@@ -1,0 +1,8 @@
+[alias]
+firmware = "build --release --package oxiflipper-firmware --target thumbv7em-none-eabihf"
+firmware-lint = "clippy --release --package oxiflipper-firmware --target thumbv7em-none-eabihf -- --deny warnings"
+screens = "run --quiet --package oxiflipper-simulator -- screens"
+brand = "run --quiet --package oxiflipper-simulator -- brand"
+
+[target.thumbv7em-none-eabihf]
+rustflags = ["-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tdefmt.x"]

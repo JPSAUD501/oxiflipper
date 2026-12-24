@@ -1,0 +1,41 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-on-dark.svg">
+  <img src="assets/brand/logo.svg" alt="Oxiflipper" width="336">
+</picture>
+
+A firmware for the Flipper Zero, written from scratch in Rust.
+
+Oxiflipper takes [Momentum](https://github.com/Next-Flip/Momentum-Firmware) as its reference for what a Flipper can do, and aims to match it or do better, in features and in how it feels to use.
+
+| | | |
+| --- | --- | --- |
+| ![Home, with the dolphin and the name](docs/screens/home.en.png) | ![The menu](docs/screens/menu.en.png) | ![About](docs/screens/about.pt-BR.png) |
+
+## Status
+
+**Just started, and never run on a device.** Do not install it on a Flipper you use.
+
+It builds for the chip, drives the display and reads the keys. A person can open the menu, choose between English and Portuguese, and see the version. The screens above come from the simulator, which runs the same code. What comes next is in the [milestones](https://github.com/JPSAUD501/oxiflipper/milestones).
+
+## Try it
+
+You need [rustup](https://rustup.rs). It installs the right Rust by itself.
+
+```sh
+cargo screens    # draws every screen into docs/screens
+cargo test
+cargo firmware   # builds for the Flipper, without installing anything
+```
+
+## Read next
+
+- [What Oxiflipper holds to](AGENTS.md#what-oxiflipper-holds-to), and what it will not become
+- [Parity](docs/product/parity.md): what there is to build, and when it counts as done
+- [Interface](docs/design/interface.md) and [Brand](docs/design/brand.md)
+- [All the documentation](docs/README.md)
+
+## License
+
+[GNU General Public License, version 3](LICENSE), the same as Momentum.
+
+Oxiflipper is an independent project. It is not affiliated with, endorsed by or supported by Flipper Devices Inc. or the Momentum team. "Flipper" and "Flipper Zero" are trademarks of Flipper Devices Inc.

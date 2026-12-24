@@ -1,0 +1,31 @@
+[workspace]
+resolver = "3"
+members = ["crates/ui", "crates/simulator", "firmware"]
+# The firmware only builds for the Flipper: `cargo firmware`.
+default-members = ["crates/ui", "crates/simulator"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+repository = "https://github.com/JPSAUD501/oxiflipper"
+publish = false
+
+[workspace.dependencies]
+embedded-graphics = "0.8.2"
+oxiflipper-ui = { path = "crates/ui" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "deny"
+
+# Size decides what fits beside the radio stack.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+debug = 2

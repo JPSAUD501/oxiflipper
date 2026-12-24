@@ -1,0 +1,16 @@
+[package]
+name = "oxiflipper-simulator"
+description = "Draws Oxiflipper's screens on a computer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+embedded-graphics.workspace = true
+png = "0.18.1"
+oxiflipper-ui.workspace = true
+
+[lints]
+workspace = true

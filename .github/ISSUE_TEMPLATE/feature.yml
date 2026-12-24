@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: Feature
+description: Something a person should be able to do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: task
+    attributes:
+      label: What the person wants to do
+      description: The situation, and what stops them today.
+    validations:
+      required: true
+  - type: textarea
+    id: upstream
+    attributes:
+      label: How it is in Momentum
+      description: The path a person takes there, and what is bad about it. Leave empty if it does not exist.
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: What someone can do and see at the end, and what has to be tried on a device.
+    validations:
+      required: true

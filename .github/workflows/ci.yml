@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Installs what rust-toolchain.toml names.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- --deny warnings
+      - run: cargo test --locked
+      - run: cargo firmware-lint
+      - run: cargo firmware --locked
+      - name: Screens and brand match the code
+        run: |
+          cargo screens
+          cargo brand
+          git add --intent-to-add .
+          git diff --exit-code --stat
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware-elf
+          path: target/thumbv7em-none-eabihf/release/oxiflipper
+          if-no-files-found: error
