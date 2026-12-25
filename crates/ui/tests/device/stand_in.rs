@@ -96,6 +96,10 @@ pub mod front {
             Change::Moved.into()
         }
 
+        fn is_unsaved(&self) -> bool {
+            false
+        }
+
         fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
             give("", Self::default());
         }
@@ -221,7 +225,7 @@ pub mod things {
                 Returned::Answer(Answer::Trashed(number)) => Line::from_format(format_args!("trash {number}")),
                 Returned::Answer(Answer::Deleted) => Line::of("deleted"),
                 Returned::Answer(Answer::NotDone(_)) => Line::of("not done"),
-                Returned::NotOpened(ProblemCode::Busy) => Line::of(common::TOO_MANY.of(Language::English)),
+                Returned::NotOpened(ProblemCode::TooManyOpen) => Line::of(common::TOO_MANY.of(Language::English)),
                 Returned::NotOpened(_) => Line::of("not here"),
             };
             Change::Returned.into()
@@ -230,6 +234,10 @@ pub mod things {
         /// What was heard of the last errand is only news.
         fn fold(&self) -> Option<Spot> {
             Some(Spot::new("things").about(self.folder.clone()).on_row(self.row))
+        }
+
+        fn is_unsaved(&self) -> bool {
+            false
         }
 
         fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
@@ -339,6 +347,10 @@ pub mod keeper {
             Step::Leave
         }
 
+        fn is_unsaved(&self) -> bool {
+            false
+        }
+
         fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
             give("", Self { errand: Errand::TakeOver(Line::of("USB")), selected: 0, answer: None });
         }
@@ -379,8 +391,12 @@ pub mod draft {
         }
 
         fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, NoOptions>) -> Step {
-            self.is_refused = with == Returned::NotOpened(ProblemCode::Busy);
+            self.is_refused = with == Returned::NotOpened(ProblemCode::TooManyOpen);
             Change::Returned.into()
+        }
+
+        fn is_unsaved(&self) -> bool {
+            false
         }
 
         fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
@@ -486,6 +502,10 @@ pub mod script {
             Ok(Self::Runs)
         }
 
+        fn is_unsaved(&self) -> bool {
+            false
+        }
+
         fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
             give("", Self::Runs);
         }
@@ -542,6 +562,10 @@ pub mod gate {
             Some(Send)
         }
 
+        fn is_unsaved(&self) -> bool {
+            false
+        }
+
         fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
             give("", Self);
         }
@@ -580,6 +604,10 @@ pub mod dolphin {
                 Touch::Repeat(_) | Touch::Release(_) => {}
             }
             Change::Moved.into()
+        }
+
+        fn is_unsaved(&self) -> bool {
+            false
         }
 
         fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
@@ -695,6 +723,10 @@ pub mod pointer {
 
         fn work(&self) -> Option<Goes> {
             (self.0 != Goes::STILL).then_some(self.0)
+        }
+
+        fn is_unsaved(&self) -> bool {
+            false
         }
 
         fn scenes(give: &mut dyn FnMut(&'static str, Self)) {

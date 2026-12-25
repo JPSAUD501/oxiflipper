@@ -50,7 +50,7 @@ const MORE: Both = Both("More", "Mais");
 const ARROWS: Both = Both("Arrows", "Setas");
 const ALL: Both = Both("All", "Tudo");
 const NO_KEYS: Both = Both("No keys yet", "Sem teclas");
-const NOT_ALL: Both = Both("Not all fit", "Não cabe tudo");
+const NOT_ALL: Both = Both("Not all fit", "Só cabe isto");
 const SENDING: Both = Both("Sending", "Enviando");
 const SENT: Both = Both("Sent", "Enviado");
 const NOT_SENT: Both = Both("Not sent", "Não enviou");
@@ -711,7 +711,7 @@ impl Area for Infrared {
             }
             Returned::Left | Returned::Answer(_) => Change::Returned.into(),
             Returned::NotOpened(code) => {
-                let why = if code == ProblemCode::Busy { common::TOO_MANY } else { Both("", "") };
+                let why = if code == ProblemCode::TooManyOpen { common::TOO_MANY } else { Both("", "") };
                 self.screen = Screen::Problem { heading: DOES_NOT_OPEN, why, before: None };
                 Change::Opened.into()
             }
@@ -745,6 +745,10 @@ impl Area for Infrared {
             Screen::Sending { sent, .. } | Screen::Sent { sent } => JobFound::SignalSend(SignalSendResult { sent }),
             _ => JobFound::Unknown,
         }
+    }
+
+    fn is_unsaved(&self) -> bool {
+        matches!(self.keys, Keys::Learned(_)) && self.keys.count() > 0
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
@@ -801,7 +805,7 @@ impl Area for Infrared {
         let keys = |selected| Screen::Keys { selected, sent: nothing };
         give("", Self::new(keys(1), saved(&names)));
         give("empty", Self::new(keys(0), saved(&[])));
-        give("too-many", Self::new(keys(100), saved(&["Key"; 101])));
+        give("too-many", Self::new(keys(99), saved(&["Key"; 101])));
         // The one that sends is not here, because it only comes from a program that asks for it.
         give("", Self::new(Screen::Sent { sent: 1 }, saved(&[])));
         give("", Self::new(Screen::Problem { heading: DOES_NOT_OPEN, why: UNKNOWN, before: None }, saved(&[])));

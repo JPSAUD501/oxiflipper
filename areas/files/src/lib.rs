@@ -24,7 +24,7 @@ use entries::{Entries, Entry};
 const FILES: Both = Both("Files", "Arquivos");
 const OPENING: Both = Both("Opening", "Abrindo");
 const USE_THIS: Both = Both("Use this", "Usar esta");
-const NOT_ALL: Both = Both("Not all fit", "Não cabe tudo");
+const NOT_ALL: Both = Both("Not all fit", "Só cabe isto");
 const NONE: Both = Both("None here", "Nenhum aqui");
 const NO_CARD: Both = Both("No SD card", "Sem cartão SD");
 const NOT_READ: Both = Both("The card was not read", "O cartão não foi lido");
@@ -251,6 +251,10 @@ impl Area for Files {
         Change::Opened.into()
     }
 
+    fn is_unsaved(&self) -> bool {
+        false
+    }
+
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
         let order = Order::FoldersFirst;
         let folder = || Line::of("/ext/infrared");
@@ -268,7 +272,9 @@ impl Area for Files {
         let some = [("TV da sala.ir", false), ("Ar.ir", false), ("assets", true)];
         give("", remote(list(&some)));
         give("empty", remote(list(&[])));
-        give("too-many", remote(list(&[("Key", true); 101])));
+        let mut entries = Entries::new(order);
+        (0..101).for_each(|_| entries.push("Key", true));
+        give("too-many", remote(Screen::List { entries, selected: 99 }));
         let title = Title::Ours(Both("Where to", "Para onde"));
         let pick = Pick { title, files: Kinds::none(), takes_folder: true, folder: folder() };
         give("folder", Self { pick, folder: folder(), screen: list(&some[2..]), order, hidden: false });

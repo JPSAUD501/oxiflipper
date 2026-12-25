@@ -94,6 +94,10 @@ impl Area for Home {
         }
     }
 
+    fn is_unsaved(&self) -> bool {
+        false
+    }
+
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
         give("", Self::default());
         give("", Self(Screen::Menu { selected: 0 }));

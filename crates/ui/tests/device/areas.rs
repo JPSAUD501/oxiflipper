@@ -110,7 +110,7 @@ fn a_program_does_not_shorten_the_way_back() {
     device.does("Draft");
     device.press(Key::Ok);
     device.press(Key::Ok);
-    assert_eq!(device.shell.open("things", None), Err(ProblemCode::Busy));
+    assert_eq!(device.shell.open("things", None), Err(ProblemCode::TooManyOpen));
     device.press(Key::Back);
     for _ in 0..4 {
         assert_eq!(device.shell.open("things", None), Ok(()));

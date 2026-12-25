@@ -84,7 +84,7 @@ message Problem {
     NOT_ANSWERED = 4;
     // The device is locked.
     LOCKED = 5;
-    // Something else is going on. When it is a job, `job` says which.
+    // Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which.
     BUSY = 6;
     // What was asked makes no sense.
     INVALID = 7;
@@ -110,6 +110,8 @@ message Problem {
     FAILED = 17;
     // There is something with that name already.
     EXISTS = 18;
+    // Too many screens are open on the device, one over the other. Go back first, and then ask again.
+    TOO_MANY_OPEN = 19;
   }
   enum Retry {
     // Asking again brings the same answer.

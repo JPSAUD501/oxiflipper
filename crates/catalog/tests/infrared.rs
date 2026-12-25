@@ -558,18 +558,32 @@ fn what_was_learned_for_a_program_stays_when_it_does_the_next_thing() {
 /// Also long after the program did something, and with a Back that opens the panel.
 #[test]
 fn back_stops_a_program_however_long_its_work_goes_on() {
+    #[derive(Clone, Copy, Debug)]
+    enum Work {
+        Sends,
+        Listens,
+        /// Its screen does not say that it is at work.
+        Reads,
+    }
     let stopped = Err(ProblemCode::StoppedByPerson);
-    let ways = [(true, 50), (true, HOLD), (false, 50), (false, HOLD)];
-    for (after, (is_sending, length)) in [500, 2500, 20_000].into_iter().flat_map(|after| ways.map(|way| (after, way)))
+    let ways = [Work::Sends, Work::Listens, Work::Reads].map(|work| [(work, 50), (work, HOLD)]);
+    for (after, (work, length)) in
+        [500, 2500, 20_000].into_iter().flat_map(|after| ways.into_iter().flatten().map(move |way| (after, way)))
     {
-        let name = format!("after {after}, sending: {is_sending}, Back for {length}");
+        let name = format!("after {after}, {work:?}, Back for {length}");
         let mut port = Port::new();
-        if is_sending {
-            port.world.is_slow = true;
-            port.ask(TV, "Power").expect("nothing goes on");
-        } else {
-            port.device.shell.open("infrared.learn", None).expect("nothing goes on");
+        match work {
+            Work::Sends => {
+                port.world.is_slow = true;
+                port.ask(TV, "Power").map(|_| ())
+            }
+            Work::Listens => port.device.shell.open("infrared.learn", None),
+            Work::Reads => {
+                port.world.hangs_after = Some(2);
+                port.device.shell.open("", Some(TV))
+            }
         }
+        .expect("nothing goes on");
         port.wait(after);
         assert!(port.device.shell.wants(port.world.jobs), "{name}");
         port.press_for(Key::Back, length);
@@ -585,6 +599,64 @@ fn back_stops_a_program_however_long_its_work_goes_on() {
         assert_eq!(port.device.screen(), "home.dolphin", "{name}");
         port.wait(10_000);
         assert!(port.ask(TV, "Power").is_ok(), "{name}");
+    }
+}
+
+/// A program was over it, and the work of the person began again since. It is still theirs, so Back leaves at once.
+#[test]
+fn what_the_person_began_stays_theirs() {
+    let mut port = Port::new();
+    port.press(&[Key::Ok, Key::Ok, Key::Up]);
+    port.world.hangs_after = Some(0);
+    port.press(&[Key::Ok]);
+    port.ask(TV, "Power").expect("nothing goes on");
+    port.world.hangs_after = None;
+    port.run();
+    port.world.hangs_after = Some(0);
+    port.wait(5000);
+    let Going { order, .. } = port.world.going.as_ref().expect("it reads again");
+    assert_eq!(
+        (order.work.name(), order.by, port.device.screen().as_str()),
+        ("files.list", By::Person, "files.pick.opening")
+    );
+    port.press(&[Key::Back]);
+    assert_eq!((port.device.screen().as_str(), port.device.shell.open("settings", None)), ("infrared", Ok(())));
+
+    // The program goes back to where they listen.
+    let mut port = Port::learning();
+    port.press(&[Key::Up]);
+    port.world.ends_with = Some(Ending::Failed(ProblemCode::Busy));
+    port.press_for(Key::Ok, HOLD);
+    assert_eq!(port.device.shell.press_key(0, Key::Back, false), Ok(()));
+    port.wait(5000);
+    let Going { order, .. } = port.world.going.as_ref().expect("it listens again");
+    assert_eq!((order.work.name(), order.by), ("infrared.learn", By::Person));
+}
+
+/// The job before still ends, at every moment around the Back that stops the program.
+#[test]
+fn no_command_of_a_program_begins_after_back_went_down() {
+    for length in [50, HOLD + 100] {
+        for ends_after in (0..1_000).step_by(20) {
+            let mut port = Port::new();
+            open(&mut port);
+            let order = |port: &mut Port, number| port.device.shell.order(|_| number);
+            // The key of the pad that is louder: one command each time.
+            assert_eq!(port.device.shell.press_key(0, Key::Up, false), Ok(()));
+            let first = order(&mut port, Some(100)).expect("it is a command");
+            port.device.wait_and(100, &mut |device| assert!(device.shell.order(|_| None).is_none()));
+            assert_eq!(port.device.shell.press_key(0, Key::Up, false), Ok(()));
+            assert!(order(&mut port, None).is_none());
+            let mut time = 0;
+            port.device.press_for(Key::Back, length, &mut |device| {
+                time += 10;
+                if time >= ends_after {
+                    device.shell.tell(first.number, Told::Over(Ending::Done));
+                }
+                let next = device.shell.order(|_| (time >= ends_after).then_some(101));
+                assert!(next.is_none(), "Back for {length}, and it ends after {ends_after}");
+            });
+        }
     }
 }
 
@@ -645,6 +717,28 @@ fn half_of_a_signal_is_no_part_of_the_next_one() {
     assert!(port.read().contains("RAW 9"), "{}", port.read());
 }
 
+/// Three keys at once, and OK is up again before what it did had its turn.
+#[test]
+fn a_tap_of_ok_after_two_other_keys_does_not_go_on() {
+    let mut port = Port::new();
+    open(&mut port);
+    port.press(&[Key::Ok, Key::Ok]);
+    assert_eq!(port.device.screen(), "infrared.remote.keys");
+    port.press_for(Key::Back, HOLD);
+    assert_eq!(port.device.screen(), "quick");
+    port.wait(1000);
+    let now = 20_000;
+    [Key::Back, Key::Left, Key::Ok].into_iter().for_each(|key| port.device.shell.down(key, now));
+    port.device.shell.up(Key::Ok, now);
+    port.run();
+    port.device.shell.tick(now + 10);
+    port.run();
+    assert_eq!(port.device.screen(), "infrared.remote.keys");
+    assert_eq!(port.device.shell.look(0).lend(|screen| screen.says), ScreenSays::Nothing);
+    // One whole code went out all the same.
+    assert_eq!(port.messages(), [nec(8)]);
+}
+
 /// Nothing of what is open is thrown away to make room for what a program wants.
 #[test]
 fn what_does_not_fit_does_not_open() {
@@ -658,8 +752,8 @@ fn what_does_not_fit_does_not_open() {
         port.press(&[Key::Down]);
     }
     let before = port.read();
-    assert_eq!(port.ask(TV, "Power"), Err(ProblemCode::Busy));
-    assert_eq!(port.device.shell.open("settings.about", None), Err(ProblemCode::Busy));
+    assert_eq!(port.ask(TV, "Power"), Err(ProblemCode::TooManyOpen));
+    assert_eq!(port.device.shell.open("settings.about", None), Err(ProblemCode::TooManyOpen));
     assert_eq!(port.read(), before);
     for _ in 0..DEEP {
         let row = port.device.shell.look(0).lend(|screen| match screen.content {
@@ -678,6 +772,15 @@ fn to_go_home_by_name_leaves_nothing_open_under_it() {
         let mut port = Port::learning();
         port.press(&[Key::Back]);
         port.wait(1000);
+        // Nobody saved what the person learned, also when something is over it.
+        assert_eq!(port.device.shell.open(name, None), Err(ProblemCode::Busy));
+        assert_eq!(port.device.screen(), "infrared.learned");
+        open(&mut port);
+        assert_eq!(port.device.shell.open(name, None), Err(ProblemCode::Busy));
+        // The person leaves the remote, and then what they learned.
+        port.press(&[Key::Back, Key::Back]);
+        assert_eq!(port.device.screen(), "home.menu");
+        open(&mut port);
         assert_eq!(port.device.shell.open(name, None), Ok(()));
         assert_eq!((port.device.screen().as_str(), port.device.shell.app().place().opening), (screen, 0));
         port.wait(3000);
