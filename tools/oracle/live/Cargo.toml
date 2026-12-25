@@ -1,0 +1,17 @@
+[package]
+name = "oxiflipper-live"
+description = "Asks the oracle and our own code the same made-up questions, and says where they differ"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-files.workspace = true
+oxiflipper-golden.workspace = true
+oxiflipper-nfc = { path = "../../../protocols/nfc" }
+serde_json = "1.0"
+
+[lints]
+workspace = true

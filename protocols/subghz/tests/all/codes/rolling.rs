@@ -228,6 +228,22 @@ fn somfy_telis_is_as_upstream_has_it() {
     Tested { protocol: Protocol::SomfyTelis, text: somfy_telis, better: &[] }.check();
 }
 
+/// Such a pulse fits no bit, and what comes after it is a part of the code only.
+#[test]
+fn a_code_of_revers_with_a_half_too_long_is_not_heard() {
+    let code = Code::new(Protocol::ReversRb2, 64, 0xFFFF_FFFF_39F9_0A00).expect("it has these bits");
+    let sent = joined(Sender::new(&code, &Secret::None).expect("it can be sent"));
+    let mut silences = (0..sent.len()).filter(|at| sent[*at].length() > 500);
+    let start = silences.next().expect("it is between two codes");
+    let one = &sent[start..=silences.next().expect("it is before the third")];
+    assert_eq!(hear(one.iter().copied()), [code]);
+    for at in 1..60 {
+        let mut damaged = one.to_vec();
+        damaged[at] = Pulse::new(damaged[at].level(), 500);
+        assert_eq!(hear(damaged), [], "{at}");
+    }
+}
+
 /// These send other bits in each code of a press, and a history that has a line for each of them would only have one
 /// remote in it. Every code is heard. The first one of a CAME TWEE has no silence before it here.
 #[test]
