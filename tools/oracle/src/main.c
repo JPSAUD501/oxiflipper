@@ -374,6 +374,7 @@ static _Noreturn void serve(char* line) {
         {"subghz", answer_subghz},
         {"subghz-engine", answer_subghz_engine},
         {"nfc", answer_nfc},
+        {"u2f", answer_u2f},
     };
 
     alarm(SECONDS_BEFORE_IT_HANGS);

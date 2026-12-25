@@ -55,7 +55,11 @@ MOMENTUM_SOURCES := \
 	applications/main/subghz/subghz_last_settings.c \
 	lib/lfrfid/lfrfid_dict_file.c lib/lfrfid/tools/fsk_demod.c lib/lfrfid/tools/fsk_ocs.c lib/lfrfid/tools/iso_3166.c \
 	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
-	lib/toolbox/bit_buffer.c lib/toolbox/simple_array.c lib/mbedtls/library/des.c lib/mbedtls/library/platform_util.c \
+	lib/toolbox/bit_buffer.c lib/toolbox/simple_array.c \
+	applications/main/u2f/u2f.c applications/main/u2f/u2f_data.c applications/main/u2f/u2f_hid.c \
+	targets/f7/furi_hal/furi_hal_usb_u2f.c \
+	$(patsubst %, lib/mbedtls/library/%.c, aes asn1parse asn1write bignum bignum_core constant_time des ecdsa ecp \
+	ecp_curves md md5 platform_util sha1 sha256) \
 	$(patsubst $(MOMENTUM)/%, %, $(filter-out $(NEEDS_A_RADIO), $(wildcard $(addprefix $(MOMENTUM)/, \
 	lib/toolbox/stream/*.c \
 	lib/flipper_format/*.c \

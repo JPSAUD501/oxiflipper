@@ -1,0 +1,19 @@
+[package]
+name = "u2f-size"
+description = "Calls all of the security key, to measure the flash that it takes on the chip"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+oxiflipper-u2f = { path = "../../protocols/u2f" }
+
+# As the firmware is built.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+
+# It builds only for the chip and is not part of the firmware, so it is no member of the workspace above.
+[workspace]
