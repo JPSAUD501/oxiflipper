@@ -28,6 +28,7 @@ const fn has_start(key: u64) -> bool {
 
 impl Paired for Holtek {
     const PROTOCOL: Protocol = Protocol::Holtek;
+    const GOES_ON: bool = true;
     const SHAPE: &'static Shape = &Shape {
         preamble: None,
         level: Level::Low,

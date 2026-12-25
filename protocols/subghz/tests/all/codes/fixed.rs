@@ -481,7 +481,9 @@ fn x10(code: &Code, facts: &[Fact]) -> String {
 }
 
 fn check(protocol: Protocol, text: fn(&Code, &[Fact]) -> String) {
-    Tested { protocol, text, better: &[] }.check();
+    let tested = Tested { protocol, text, better: &[] };
+    tested.check();
+    tested.makes_what_is_added_by_hand();
 }
 
 #[test]

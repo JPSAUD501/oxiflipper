@@ -23,6 +23,7 @@ const SENT: Sent = Sent {
 
 impl Paired for Mastercode {
     const PROTOCOL: Protocol = Protocol::Mastercode;
+    const GOES_ON: bool = true;
     const SHAPE: &'static Shape = &Shape {
         preamble: None,
         level: Level::Low,

@@ -8,8 +8,8 @@ use std::sync::LazyLock;
 use oxiflipper_golden::Case;
 use oxiflipper_signal::{Encoder, Pulse, Repeat};
 use oxiflipper_subghz::{
-    Code, Fact, Key, Learning, MakerKey, Name, Needs, New, Owner, Press, Protocol, Remote, Search, Secret, Sender,
-    Signal, Step,
+    Code, Fact, Key, Learning, MakerKey, Name, Needs, New, Owner, Press, Protocol, Refused, Remote, Search, Secret,
+    Sender, Signal, Step,
 };
 
 use crate::support::{START, hear, joined, open, pulse, text, updated, write};
@@ -174,18 +174,37 @@ impl Tested {
             }
             let heard = heard.unwrap_or_else(|| panic!("{name} is not heard"));
             let (owned, found) = self::secret(&heard);
-            assert_eq!(self.say(&owned, &found), text(case, "heard_text"), "{name}");
+            if heard.protocol() == self.protocol {
+                assert_eq!(self.say(&owned, &found), text(case, "heard_text"), "{name}");
+            }
             if case.find("heard").is_some() {
                 assert_eq!(write(owned.lines()), text(case, "heard"), "{name}");
             }
+            // Two protocols can fit the same signal, and hear it by turns.
+            let mut protocols = vec![heard.protocol()];
+            let mut later = Vec::new();
+            for code in hear(recorded.iter().copied().map(pulse)) {
+                if !protocols.contains(&code.protocol()) {
+                    protocols.push(code.protocol());
+                    later.push(write(code.lines()));
+                }
+            }
+            let expected: Vec<Vec<u8>> = case.all("heard_later").map(oxiflipper_golden::unquote).collect();
+            assert_eq!(later, expected.iter().map(|file| String::from_utf8_lossy(file)).collect::<Vec<_>>(), "{name}");
+
             let is_heard = |percent: &u32| first(*percent).is_some_and(|code| code.is_same(&heard));
             let at: Vec<u32> = (60..=140).step_by(4).filter(is_heard).collect();
             assert_eq!(at, percents(case.get("heard_at_percent")), "{name}");
 
             for (field, key) in [("up", Key::Up), ("down", Key::Down), ("left", Key::Left), ("right", Key::Right)] {
-                let Ok(other) = code.press(&Press { key, ..press }, &secret) else {
-                    assert_eq!(case.find(field), None, "{name}");
-                    continue;
+                let other = match code.press(&Press { key, ..press }, &secret) {
+                    Ok(other) => other,
+                    Err(error) => {
+                        assert_eq!(case.find(field), None, "{name}");
+                        let is_offered = code.button(key, &secret).is_some();
+                        assert_eq!(is_offered, error != Refused::NoSuchButton, "{name} {field}");
+                        continue;
+                    }
                 };
                 let expected = case.find(field).map_or(after.clone(), |_| START.to_owned() + &text(case, field));
                 assert_eq!(updated(&file, &other.sent), expected, "{name} {field}");
@@ -225,6 +244,23 @@ impl Tested {
             } else {
                 assert_eq!(write(code.lines()), file, "{}", case.name());
             }
+        });
+    }
+
+    /// What "Add manually" makes in one step upstream, from the numbers that a person would give here. For a protocol
+    /// that keeps how fast it is, that is one of these numbers.
+    pub fn makes_what_is_added_by_hand(&self) {
+        let from = format!("by hand {} ", self.protocol.name());
+        self.each("subghz/encode", |case| {
+            if !case.name().starts_with(&from) {
+                return;
+            }
+            let file = text(case, "file");
+            let (saved, _) = code_of(&(START.to_owned() + &file));
+            let remote = saved.remote(&Secret::None).expect("it has a serial");
+            let new = New { protocol: self.protocol, bits: saved.bits(), remote, seed: None };
+            let code = new.code(&Secret::None).expect("it can be made");
+            assert_eq!(write(code.with(*saved.extra()).lines()), file, "{}", case.name());
         });
     }
 

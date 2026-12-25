@@ -184,6 +184,10 @@ impl Hearing {
 pub(crate) trait Paired: Kind {
     const PROTOCOL: Protocol;
     const SHAPE: &'static Shape;
+    /// Whether the silence after a code is the start of the next one too. Most miss that one, as upstream has it, and a
+    /// protocol that comes later in the list can be heard in between. A [`Repeated`] one that goes on also still counts
+    /// the code before when another protocol was found since then.
+    const GOES_ON: bool = false;
 
     /// The code in these bits, if it is one.
     fn code(bits: Bits) -> Option<Code> {
@@ -203,7 +207,9 @@ impl<P: Paired + Default> Listener for Ears<P> {
     fn hear(&mut self, pulse: Pulse) -> Option<Code> {
         let Heard::Over(bits) = self.hearing.hear(P::SHAPE, pulse) else { return None };
         let code = P::code(bits)?;
-        self.reset();
+        if !P::GOES_ON {
+            self.reset();
+        }
         Some(code)
     }
 }
@@ -238,12 +244,18 @@ impl<P: Repeated + Default> Listener for EarsForTwo<P> {
                 let code = P::code(bits)?;
                 let is_new = core::mem::replace(&mut self.last, code.key() as u32) != self.last;
                 if !is_new && self.last != 0 {
-                    self.hearing = Hearing::default();
+                    if !P::GOES_ON {
+                        self.hearing = Hearing::default();
+                    }
                     return Some(P::timed(code, length, pulse.length()));
                 }
             }
         }
         None
+    }
+
+    fn reset(&mut self) {
+        *self = Self { last: if P::GOES_ON { self.last } else { 0 }, ..Self::default() };
     }
 }
 

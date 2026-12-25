@@ -99,8 +99,14 @@ impl Code {
 
     /// Which button a key of the Flipper stands for. None when that key does nothing.
     pub fn button(&self, key: Key, secret: &Secret) -> Option<u8> {
-        let button = self.remote(secret)?.button;
-        if key == Key::Ok { Some(button) } else { protocols::button(self.protocol(), button, key, secret) }
+        let remote = self.remote(secret)?;
+        if key == Key::Ok {
+            return Some(remote.button);
+        }
+        let button = protocols::button(self.protocol(), remote.button, key, secret)?;
+        // Some remotes have fewer buttons than others of the same protocol.
+        let is_there = self.with_remote(&Remote { button, ..remote }, secret).err() != Some(Refused::NoSuchButton);
+        is_there.then_some(button)
     }
 
     pub fn press(&self, press: &Press, secret: &Secret) -> Result<Sending, Refused> {

@@ -22,7 +22,8 @@ const SENT: Sent = Sent {
     rounds: 5,
     ..Sent::ONCE
 };
-/// What every remote has in front of the button. Its first two bits are the last ones of what goes for the serial.
+/// What every remote has in front of the button. Its first two bits are also the last ones of what is shown as the
+/// serial, so a remote keeps them whatever serial it is given.
 const FIXED: u8 = 0xD0;
 
 /// The remotes send the first sum. A receiver takes the second one too.
@@ -80,7 +81,7 @@ impl Kind for GangQi {
     fn make(code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
         let button = remote.button & 0xF;
         let [sum, _] = sums(remote.serial, button);
-        let key = (remote.serial & 0xF_FFFF) << 16 | code.key() & 0xC000;
+        let key = (remote.serial & 0xF_FFFC) << 16 | code.key() & 0x3_C000;
         Ok(code.with_key(key | u64::from(button) << 10 | u64::from(sum) << 2))
     }
 

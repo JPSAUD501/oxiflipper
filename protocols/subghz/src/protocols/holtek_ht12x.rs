@@ -18,6 +18,7 @@ const TOLERANCE: u32 = 200;
 
 impl Paired for HoltekHt12x {
     const PROTOCOL: Protocol = Protocol::HoltekHt12x;
+    const GOES_ON: bool = true;
     const SHAPE: &'static Shape = &Shape {
         preamble: None,
         level: Level::Low,

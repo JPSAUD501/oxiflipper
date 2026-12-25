@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use oxiflipper_golden::{Case, pack_pulses, quote};
 use serde::Deserialize;
@@ -111,6 +111,11 @@ fn yes() -> bool {
 struct Created {
     made: bool,
     file: String,
+}
+
+#[derive(Deserialize)]
+struct ByHand {
+    made: Vec<Created>,
 }
 
 pub fn record(oracle: &mut Oracle, book: &mut Book) {
@@ -399,6 +404,20 @@ fn remotes(oracle: &mut Oracle, keys: &[Key]) -> Vec<(String, String)> {
         }
     }
 
+    // One protocol can have more than one line there, and some only differ in the frequency.
+    let by_hand: ByHand = oracle.ask("subghz by-hand 1514968753").expect("it has no troubles");
+    let mut bodies = BTreeSet::new();
+    let mut counts = BTreeMap::new();
+    for Created { made, file } in by_hand.made {
+        if !made {
+            oracle.note(format!("not made by hand: {file}"));
+        } else if bodies.insert(body(&file).to_owned()) {
+            let count = counts.entry(protocol_of(&file).to_owned()).or_insert(0);
+            *count += 1;
+            remotes.push((format!("by hand {} {count}", protocol_of(&file)), file));
+        }
+    }
+
     // Momentum hears these, and has no way to make one. So they are made from its own functions.
     type KeyOfOne = fn(&str, KeeLoq) -> String;
     let itself: KeyOfOne = |key, _| key.to_owned();
@@ -451,6 +470,7 @@ fn remotes(oracle: &mut Oracle, keys: &[Key]) -> Vec<(String, String)> {
         ("made-up Dooya with channels", "Dooya", 40, 0xA1_B2C3_1533, ""),
         ("made-up Elplast", "Elplast", 18, 0x1_A346, ""),
         ("made-up Holtek_HT12X with a button", "Holtek_HT12X", 12, 0xA5E, "TE: 210\n"),
+        ("made-up Holtek_HT12X that is a CAME at first", "Holtek_HT12X", 12, 0xA5E, "TE: 320\n"),
         ("made-up Honeywell with a low battery", "Honeywell", 48, 0x5A3C_1012_001A, ""),
         // The last 16 bits are a checksum. Channel 2 has a polynomial of its own.
         ("made-up Honeywell Sec on channel 8", "Honeywell Sec", 64, 0xFFFE_8123_4580_8B86, ""),
@@ -532,8 +552,14 @@ fn encode(oracle: &mut Oracle, remotes: &[(String, String)]) -> Vec<Case> {
         }
 
         match hear(oracle, &encoded.pulses).as_deref() {
-            Some([message, ..]) => {
+            Some([message, others @ ..]) => {
                 add_heard(&mut case, message, &encoded.after);
+                let mut protocols = BTreeSet::from([protocol_of(&message.file)]);
+                for other in others {
+                    if protocols.insert(protocol_of(&other.file)) {
+                        case.add("heard_later", quote(&bytes(body(&other.file))));
+                    }
+                }
                 case.add("heard_at_percent", ranges(&percents(oracle, &encoded.pulses, message)));
             }
             Some([]) => case.add("heard", "nothing"),
