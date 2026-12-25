@@ -320,12 +320,14 @@ size_t furi_stream_buffer_receive(FuriStreamBuffer* stream, void* data, size_t l
 }
 
 struct FuriMutex {
-    bool is_taken;
+    FuriMutexType type;
+    size_t times_taken;
 };
 
 FuriMutex* furi_mutex_alloc(FuriMutexType type) {
-    furi_check(type == FuriMutexTypeNormal);
-    return calloc(1, sizeof(FuriMutex));
+    FuriMutex* mutex = calloc(1, sizeof(FuriMutex));
+    mutex->type = type;
+    return mutex;
 }
 
 void furi_mutex_free(FuriMutex* mutex) {
@@ -334,15 +336,16 @@ void furi_mutex_free(FuriMutex* mutex) {
 
 FuriStatus furi_mutex_acquire(FuriMutex* mutex, uint32_t timeout) {
     // On the Flipper it would wait for ever, because nobody else is here to let it go.
-    furi_check(!mutex->is_taken || timeout != FuriWaitForever, "a mutex that is never let go");
-    if(mutex->is_taken) return FuriStatusErrorTimeout;
-    mutex->is_taken = true;
+    bool is_free = !mutex->times_taken || mutex->type == FuriMutexTypeRecursive;
+    furi_check(is_free || timeout != FuriWaitForever, "a mutex that is never let go");
+    if(!is_free) return FuriStatusErrorTimeout;
+    mutex->times_taken++;
     return FuriStatusOk;
 }
 
 FuriStatus furi_mutex_release(FuriMutex* mutex) {
-    if(!mutex->is_taken) return FuriStatusErrorResource;
-    mutex->is_taken = false;
+    if(!mutex->times_taken) return FuriStatusErrorResource;
+    mutex->times_taken--;
     return FuriStatusOk;
 }
 

@@ -383,6 +383,7 @@ static _Noreturn void serve(char* line) {
         {"nfc-chip", answer_nfc_chip},
         {"cc1101", answer_cc1101},
         {"u2f", answer_u2f},
+        {"packs", answer_packs},
     };
 
     alarm(SECONDS_BEFORE_IT_HANGS);

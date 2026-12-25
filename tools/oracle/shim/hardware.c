@@ -27,9 +27,14 @@ NOT_HERE(variable_item_list_set_selected_item)
 NOT_HERE(view_dispatcher_send_custom_event)
 NOT_HERE(view_dispatcher_switch_to_view)
 NOT_HERE(furi_thread_stdin_unread)
+NOT_HERE(icon_animation_set_update_callback)
 NOT_HERE(infrared_send)
 NOT_HERE(infrared_send_raw_ext)
-NOT_HERE(storage_common_stat)
+NOT_HERE(one_shot_view_alloc)
+NOT_HERE(one_shot_view_free)
+NOT_HERE(one_shot_view_get_view)
+NOT_HERE(one_shot_view_set_interact_callback)
+NOT_HERE(one_shot_view_start_animation)
 NOT_HERE(subghz_file_encoder_worker_alloc)
 NOT_HERE(subghz_file_encoder_worker_callback_end)
 NOT_HERE(subghz_file_encoder_worker_free)
@@ -37,6 +42,14 @@ NOT_HERE(subghz_file_encoder_worker_get_level_duration)
 NOT_HERE(subghz_file_encoder_worker_is_running)
 NOT_HERE(subghz_file_encoder_worker_start)
 NOT_HERE(subghz_file_encoder_worker_stop)
+NOT_HERE(u8g2_GetKerning)
+NOT_HERE(u8g2_GetKerningByTable)
+NOT_HERE(u8x8_capture_get_pixel_1)
+NOT_HERE(u8x8_capture_get_pixel_2)
+NOT_HERE(u8x8_capture_write_pbm_buffer)
+NOT_HERE(u8x8_capture_write_pbm_pre)
+NOT_HERE(u8x8_capture_write_xbm_buffer)
+NOT_HERE(u8x8_capture_write_xbm_pre)
 
 bool imperial_units;
 
@@ -84,7 +97,11 @@ void furi_hal_random_fill_buf(uint8_t* bytes, uint32_t size) {
     }
 }
 
+bool is_chance_set;
+uint32_t chance;
+
 uint32_t furi_hal_random_get(void) {
+    if(is_chance_set) return chance;
     uint32_t number;
     furi_hal_random_fill_buf((uint8_t*)&number, sizeof(number));
     return number;
