@@ -58,20 +58,15 @@ pub enum Access {
 
 /// What the maker of a chip adds to the standard.
 pub trait Maker {
-    /// Whether the chip hears nothing but the commands of its maker now.
-    fn is_hidden(&self) -> bool {
-        false
+    /// Whether the chip hears this command now. It can be in a state that the standard does not have.
+    fn hears(&self, command: u8, to: To) -> bool {
+        let _ = (command, to);
+        true
     }
 
     /// Whether the chip never says why it refuses, and says nothing at all when the question was for everybody.
     fn is_curt(&self) -> bool {
         false
-    }
-
-    /// Whether it takes part in a search. `has_afi` is when that is for the tags of one application only.
-    fn is_found(&self, has_afi: bool) -> bool {
-        let _ = has_afi;
-        true
     }
 
     /// Whether the reader may do this now.
@@ -105,12 +100,18 @@ impl Maker for () {}
 pub struct Request<'a> {
     pub command: u8,
     pub has_option: bool,
-    /// Whether it is for this tag alone.
-    pub is_for_one: bool,
-    /// When it looks for tags too, and this one is among those that it looks for.
-    pub search: Option<Search>,
+    pub to: To,
     /// What comes after the number of the tag, or after what is searched for.
     pub data: &'a [u8],
+}
+
+/// Whom a question is for, when it is for this tag too.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum To {
+    /// This tag alone, by its number or because it was selected.
+    One,
+    Everybody,
+    Searched(Search),
 }
 
 /// Which tags a reader looks for.
@@ -211,6 +212,10 @@ impl<'a, M: Maker> Chip<'a, M> {
     pub fn maker(&self) -> &M {
         &self.maker
     }
+
+    pub fn maker_mut(&mut self) -> &mut M {
+        &mut self.maker
+    }
 }
 
 impl<M: Maker> oxiflipper_nfc::Card for Chip<'_, M> {
@@ -240,7 +245,7 @@ impl Course<'_> {
         let Some(&[flags, command, ref rest @ ..]) = frame.checked(Checksum::B) else { return Reply::Silence };
         self.pending = None;
         self.answer.clear();
-        if flags & EXTENDED != 0 || maker.is_hidden() && command < CUSTOM {
+        if flags & EXTENDED != 0 {
             return Reply::Silence;
         }
         if flags & SEARCHES != 0 {
@@ -266,14 +271,18 @@ impl Course<'_> {
             _ => return Reply::Silence,
         };
         let Some((search, data)) = Search::read(flags, rest) else { return Reply::Silence };
-        let is_found = self.state != State::Quiet && maker.is_found(search.afi.is_some());
-        if !is_found || !search.is_for(self.card) || search.extension.is_some() && !is_custom {
+        let to = To::Searched(search);
+        if self.state == State::Quiet
+            || !maker.hears(command, to)
+            || !search.is_for(self.card)
+            || search.extension.is_some() && !is_custom
+        {
             return Reply::Silence;
         }
         self.answer.push(0);
         if is_custom {
             let has_option = flags & OPTION != 0;
-            let request = Request { command, has_option, is_for_one: false, search: Some(search), data };
+            let request = Request { command, has_option, to, data };
             match maker.told(self.card, &request, &mut self.answer) {
                 Reaction::Answer | Reaction::Written => {}
                 Reaction::AnswerAndQuiet => self.state = State::Quiet,
@@ -304,10 +313,10 @@ impl Course<'_> {
             let Some((byte, later)) = rest.split_first() else { return Reply::Silence };
             (first, rest) = (Some(*byte), later);
         }
-        let is_for_one = match flags & (ADDRESSED | SELECTED) {
+        let to = match flags & (ADDRESSED | SELECTED) {
             0 if self.state == State::Quiet => return Reply::Silence,
-            0 => false,
-            SELECTED if self.state == State::Selected => true,
+            0 => To::Everybody,
+            SELECTED if self.state == State::Selected => To::One,
             ADDRESSED => {
                 let Some((uid, later)) = rest.split_first_chunk() else { return Reply::Silence };
                 rest = later;
@@ -318,17 +327,20 @@ impl Course<'_> {
                     }
                     return Reply::Silence;
                 }
-                true
+                To::One
             }
             _ => return Reply::Silence,
         };
+        if !maker.hears(command, to) {
+            return Reply::Silence;
+        }
         let has_option = flags & OPTION != 0;
         self.answer.push(0);
         let reaction = if command >= CUSTOM {
             if first != Some(self.card.uid[1]) {
                 return Reply::Silence;
             }
-            let request = Request { command, has_option, is_for_one, search: None, data: rest };
+            let request = Request { command, has_option, to, data: rest };
             maker.told(self.card, &request, &mut self.answer)
         } else {
             self.carry_out(command, has_option, flags & ADDRESSED != 0, first, rest, maker)
@@ -343,7 +355,7 @@ impl Course<'_> {
                 return Reply::Silence;
             }
             Reaction::Refuse(refusal) => {
-                if maker.is_curt() && !is_for_one {
+                if maker.is_curt() && to != To::One {
                     return Reply::Silence;
                 }
                 self.answer.clear();

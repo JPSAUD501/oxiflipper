@@ -6,7 +6,7 @@ use crate::command::{
     ADDRESSED, FAST, HAS_APPLICATION, HAS_DSFID, HAS_IC, HAS_LONG_NUMBERS, HAS_MEMORY, INFO, LONG, READ, SECURITY,
     ask_block, extend_uid,
 };
-use crate::{ANSWER, Card, Identity, answered, ask};
+use crate::{ANSWER, Card, Named, answered, ask};
 
 /// How often each thing is asked before the tag is given another chance.
 const TRIES: u8 = 3;
@@ -49,6 +49,11 @@ impl<'a> Reading<'a> {
     }
 
     pub fn card(&self) -> &Card {
+        self.card
+    }
+
+    /// For whoever stands on this and learns more about the tag.
+    pub fn card_mut(&mut self) -> &mut Card {
         self.card
     }
 
@@ -176,11 +181,11 @@ impl<'a> Reading<'a> {
     }
 }
 
-impl Dialog<Identity> for Reading<'_> {
-    fn chosen(&mut self, card: &Identity) {
+impl<I: Named> Dialog<I> for Reading<'_> {
+    fn chosen(&mut self, card: &I) {
         if self.stage == Stage::Start {
             self.card.clear();
-            self.card.uid = card.uid;
+            self.card.uid = card.uid();
             self.stage = Stage::Info;
         }
         self.tries = 0;

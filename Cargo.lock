@@ -1255,6 +1255,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-slix"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-iso15693",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-storage"
 version = "0.1.0"
 

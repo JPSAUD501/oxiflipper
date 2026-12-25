@@ -84,7 +84,7 @@ impl<const MOST: usize> Dialog<Identity> for Everyone<MOST> {
             _ => None,
         };
         match self.choosing.learn(answer, matches!(told, Told::Silence)) {
-            Choice::GoOn => {}
+            Choice::GoOn | Choice::TurnOff => {}
             Choice::Chosen(tag) => self.add(tag),
             Choice::Failed(trouble) => {
                 self.choosing = Choosing::default();

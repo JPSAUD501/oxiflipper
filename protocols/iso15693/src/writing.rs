@@ -3,7 +3,7 @@
 use oxiflipper_nfc::{Ask, Bytes, Dialog, Frame, Question, Receive, Told, Trouble};
 
 use crate::command::{LOCK, LOCK_AFI, LOCK_DSFID, READ, WRITE, WRITE_AFI, WRITE_DSFID, ask_block, ask_with};
-use crate::{ANSWER, Card, Identity, Refusal, WRITTEN, answered};
+use crate::{ANSWER, Card, Named, Refusal, WRITTEN, answered};
 
 const TRIES: u8 = 3;
 
@@ -128,9 +128,9 @@ impl<'a> Orders<'a> {
     }
 }
 
-impl Dialog<Identity> for Orders<'_> {
-    fn chosen(&mut self, card: &Identity) {
-        self.uid = card.uid;
+impl<I: Named> Dialog<I> for Orders<'_> {
+    fn chosen(&mut self, card: &I) {
+        self.uid = card.uid();
         self.telling.is_asked = false;
     }
 
@@ -257,9 +257,9 @@ impl<'a> Writing<'a> {
     }
 }
 
-impl Dialog<Identity> for Writing<'_> {
-    fn chosen(&mut self, card: &Identity) {
-        self.uid = card.uid;
+impl<I: Named> Dialog<I> for Writing<'_> {
+    fn chosen(&mut self, card: &I) {
+        self.uid = card.uid();
         self.telling.is_asked = false;
         (self.is_checking, self.tries) = (true, 0);
     }

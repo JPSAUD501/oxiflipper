@@ -26,8 +26,8 @@ mod reading;
 mod writing;
 
 pub use card::{Block, Card, LARGEST_BLOCK};
-pub use chip::{Access, Chip, Maker, Request, Search};
-pub use choosing::{ANSWER, Choosing, Identity};
+pub use chip::{Access, Chip, Maker, Reaction, Request, Search, To};
+pub use choosing::{ANSWER, Choosing, Identity, Named};
 pub use command::{Refusal, WRITTEN, answered, ask};
 pub use everyone::Everyone;
 pub use file::{Loading, Saving};

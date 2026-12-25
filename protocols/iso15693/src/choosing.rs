@@ -18,6 +18,17 @@ pub struct Identity {
     pub dsfid: u8,
 }
 
+/// Whoever says the number of a tag, so that a dialog of any tag also works with one that was found in another way.
+pub trait Named {
+    fn uid(&self) -> [u8; 8];
+}
+
+impl Named for Identity {
+    fn uid(&self) -> [u8; 8] {
+        self.uid
+    }
+}
+
 /// How a reader chooses a tag.
 ///
 /// It asks all at once. When what comes back is broken there may be several, so it asks them to answer in 16 slots, by
