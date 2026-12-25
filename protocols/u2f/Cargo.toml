@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-files.workspace = true
+oxiflipper-hash.workspace = true
 
 [dev-dependencies]
 aes = "0.9"

@@ -66,7 +66,15 @@ words! {
     Splice "splice"
     ByteLength "byteLength"
     Buffer "buffer"
+
+    // From here on, what reaches into the firmware on Momentum, and is not here.
+    Ffi "ffi"
+    FfiAddress "ffi_address"
+    FfiCbFree "ffi_cb_free"
+    GetMjs "getMJS"
     GetPtr "getPtr"
+    Mkstr "mkstr"
+    S2o "s2o"
 }
 
 impl Word {
@@ -85,5 +93,9 @@ impl Word {
     /// Whether a script finds it without an object.
     pub fn is_global(self) -> bool {
         self >= Self::Global && self < Self::Parent
+    }
+
+    pub fn is_of_the_firmware(self) -> bool {
+        self >= Self::Ffi
     }
 }

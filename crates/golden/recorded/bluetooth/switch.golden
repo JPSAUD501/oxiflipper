@@ -1,0 +1,32 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[made off]
+file: 190000000000000000
+
+[made on]
+file: 190001000000000001
+
+[on]
+read: 190001000000000001
+on: true
+
+[off]
+read: 190000000000000000
+on: false
+
+[newer]
+read: 190101000000000001
+on: false
+
+[another kind]
+read: 180001000000000001
+on: false
+
+[damaged]
+read: 190000000000000001
+on: false
+
+[empty]
+read: 1900000000000000
+on: false

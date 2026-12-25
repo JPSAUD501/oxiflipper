@@ -12,8 +12,11 @@ mod descriptor;
 mod identity;
 mod keys;
 mod report;
+mod settings;
 
 pub use descriptor::{bluetooth, usb};
-pub use identity::{Address, BluetoothIdentity, Name, UsbIdentity};
+pub use identity::{BluetoothIdentity, UsbIdentity};
 pub use keys::{Buttons, Key, Media, Modifiers};
+pub use oxiflipper_bluetooth::{Address, Name};
 pub use report::{Bytes, Keyboard, Lamps, Link, Mouse, Report, Slots};
+pub use settings::RemoteSettings;

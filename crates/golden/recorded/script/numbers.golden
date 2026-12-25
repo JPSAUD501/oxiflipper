@@ -183,3 +183,9 @@ output: "nan nan nan nan \n= undefined\n"
 
 [61]
 output: "0.000001 0.000002 \n= undefined\n"
+
+[62]
+output: "5 9 -5 1 5 true false true false true false true\n= undefined\n"
+
+[63]
+output: "\"5\"\n= undefined\n"
