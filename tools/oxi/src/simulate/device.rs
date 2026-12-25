@@ -14,7 +14,8 @@ use oxiflipper_link::{
 use oxiflipper_protocol::{
     oxi::{
         ActorWay, JobFound, Problem, ProblemCode, ProblemRetry, Reply, Request, ScreenImageResult,
-        ScreenImageResultTurn, SignalSendResult, StatusResult, TagReadResult, TagReadTechnology,
+        ScreenImageResultTurn, ScriptRunResult, ScriptRunResultEnd, ScriptTryResult, SignalSendResult, StatusResult,
+        TagReadResult, TagReadTechnology,
     },
     pb::{CommandStatus as Status, HeardMainContent as Heard, SaidMainContent as Said},
     storage::{File, FileType, InfoResponse, ListResponse, Md5sumResponse, ReadResponse, StatResponse},
@@ -128,6 +129,8 @@ struct Job {
 enum Kind {
     Tag,
     Signal,
+    Script,
+    Try,
 }
 
 /// What an answer carries. The last three are in our words, which have no status and no parts.
@@ -300,6 +303,8 @@ impl Flipper {
                 Order::Start { job, asked, .. } => {
                     let (kind, parts) = match asked {
                         Request::SignalSend(asked) => (Kind::Signal, asked.times.max(1)),
+                        Request::ScriptRun(_) => (Kind::Script, PARTS),
+                        Request::ScriptTry(_) => (Kind::Try, 1),
                         _ => (Kind::Tag, PARTS),
                     };
                     let operation = asked.operation().map_or("", |operation| operation.name());
@@ -368,6 +373,8 @@ impl Flipper {
 
     fn end_job(&mut self, end: End) {
         let Some(job) = self.job.take() else { return };
+        let is_whole = job.told == job.parts;
+        let ended = if is_whole { ScriptRunResultEnd::Done } else { ScriptRunResultEnd::Ended };
         let found = match job.kind {
             Kind::Tag => JobFound::TagRead(TagReadResult {
                 technology: TagReadTechnology::Nfc,
@@ -378,6 +385,8 @@ impl Flipper {
                 missing: &[],
             }),
             Kind::Signal => JobFound::SignalSend(SignalSendResult { sent: job.told }),
+            Kind::Script => JobFound::ScriptRun(ScriptRunResult { end: ended, line: 0, about: "" }),
+            Kind::Try => JobFound::ScriptTry(ScriptTryResult { end: ended, about: "", printed: "42\n" }),
         };
         self.link.end(job.number, end, found);
         self.notices.push(Notice::Ended { job: job.number });

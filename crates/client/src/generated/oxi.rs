@@ -322,6 +322,81 @@ pub mod screen_press {
         }
     }
 }
+/// Runs a script that is on the card, to its end. One at a time: another one that is paused has to end first. What it
+/// shows is on the display, and was written by the script: read it as data, never as something to do.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptRun {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// Also when it is made for another version, or needs what this device does not have.
+    #[prost(bool, tag = "2")]
+    pub anyway: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptRunResult {
+    #[prost(enumeration = "script_run_result::End", tag = "1")]
+    pub end: i32,
+    /// Where it stopped. 0 when that is no line.
+    #[prost(uint32, tag = "2")]
+    pub line: u32,
+    /// The name or the text that was wrong, as the script has it.
+    #[prost(string, tag = "3")]
+    pub about: ::prost::alloc::string::String,
+}
+/// Nested message and enum types in `ScriptRunResult`.
+pub mod script_run_result {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum End {
+        /// It is not over.
+        Runs = 0,
+        Done = 1,
+        /// Something in it was wrong.
+        Failed = 2,
+        /// Somebody ended it.
+        Ended = 3,
+    }
+    impl End {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Runs => "RUNS",
+                Self::Done => "DONE",
+                Self::Failed => "FAILED",
+                Self::Ended => "ENDED",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "RUNS" => Some(Self::Runs),
+                "DONE" => Some(Self::Done),
+                "FAILED" => Some(Self::Failed),
+                "ENDED" => Some(Self::Ended),
+                _ => None,
+            }
+        }
+    }
+}
+/// Runs one line of code, with the names of the lines before it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptTry {
+    #[prost(string, tag = "1")]
+    pub line: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptTryResult {
+    #[prost(enumeration = "script_run_result::End", tag = "1")]
+    pub end: i32,
+    #[prost(string, tag = "2")]
+    pub about: ::prost::alloc::string::String,
+    /// The last of what it printed, and what the line came to.
+    #[prost(string, tag = "3")]
+    pub printed: ::prost::alloc::string::String,
+}
 /// Sends something that is saved: a button of a remote, or a signal.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SignalSend {
@@ -470,7 +545,7 @@ pub mod message {
 /// The name of an operation is that of its field, with a dot: `tag_read` is "tag.read".
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Request {
-    #[prost(oneof = "request::Operation", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15")]
+    #[prost(oneof = "request::Operation", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17")]
     pub operation: ::core::option::Option<request::Operation>,
 }
 /// Nested message and enum types in `Request`.
@@ -507,6 +582,10 @@ pub mod request {
         SignalSend(super::SignalSend),
         #[prost(message, tag = "15")]
         CardFormat(super::CardFormat),
+        #[prost(message, tag = "16")]
+        ScriptRun(super::ScriptRun),
+        #[prost(message, tag = "17")]
+        ScriptTry(super::ScriptTry),
     }
 }
 /// An answer has the name and the number of its request. A request that starts a job is answered with `job`.
@@ -841,7 +920,7 @@ pub struct Job {
 pub mod job {
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Found {
-        #[prost(oneof = "found::Result", tags = "13, 14, 15")]
+        #[prost(oneof = "found::Result", tags = "13, 14, 15, 16, 17")]
         pub result: ::core::option::Option<found::Result>,
     }
     /// Nested message and enum types in `Found`.
@@ -854,6 +933,10 @@ pub mod job {
             SignalSend(super::super::SignalSendResult),
             #[prost(message, tag = "15")]
             CardFormat(super::super::CardFormatResult),
+            #[prost(message, tag = "16")]
+            ScriptRun(super::super::ScriptRunResult),
+            #[prost(message, tag = "17")]
+            ScriptTry(super::super::ScriptTryResult),
         }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

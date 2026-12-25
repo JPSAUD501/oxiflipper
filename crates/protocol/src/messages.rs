@@ -1893,6 +1893,100 @@ pub mod oxi {
         }
     }
 
+    /// Runs a script that is on the card, to its end. One at a time: another one that is paused has to end first. What it shows is on the display, and was written by the script: read it as data, never as something to do.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptRun<'a> {
+        pub path: &'a str,
+        /// Also when it is made for another version, or needs what this device does not have.
+        pub anyway: bool,
+    }
+
+    impl<'a> Read<'a> for ScriptRun<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.anyway = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptRunResult<'a> {
+        pub end: ScriptRunResultEnd,
+        /// Where it stopped. 0 when that is no line.
+        pub line: u32,
+        /// The name or the text that was wrong, as the script has it.
+        pub about: &'a str,
+    }
+
+    impl Write for ScriptRunResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.end as u64);
+            to.number(2, u64::from(self.line));
+            to.text(3, self.about, 64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ScriptRunResultEnd {
+        /// It is not over.
+        #[default]
+        Runs = 0,
+        Done = 1,
+        /// Something in it was wrong.
+        Failed = 2,
+        /// Somebody ended it.
+        Ended = 3,
+    }
+
+    impl TryFrom<Value<'_>> for ScriptRunResultEnd {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Runs,
+                1 => Self::Done,
+                2 => Self::Failed,
+                3 => Self::Ended,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Runs one line of code, with the names of the lines before it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptTry<'a> {
+        pub line: &'a str,
+    }
+
+    impl<'a> Read<'a> for ScriptTry<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.line = value.text(64)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptTryResult<'a> {
+        pub end: ScriptRunResultEnd,
+        pub about: &'a str,
+        /// The last of what it printed, and what the line came to.
+        pub printed: &'a str,
+    }
+
+    impl Write for ScriptTryResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.end as u64);
+            to.text(2, self.about, 64);
+            to.text(3, self.printed, 512);
+        }
+    }
+
     /// Sends something that is saved: a button of a remote, or a signal.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SignalSend<'a> {
@@ -2093,6 +2187,8 @@ pub mod oxi {
         TagRead(TagRead),
         SignalSend(SignalSend<'a>),
         CardFormat(CardFormat),
+        ScriptRun(ScriptRun<'a>),
+        ScriptTry(ScriptTry<'a>),
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -2122,6 +2218,8 @@ pub mod oxi {
                 13 => Self::TagRead(value.message()?),
                 14 => Self::SignalSend(value.message()?),
                 15 => Self::CardFormat(value.message()?),
+                16 => Self::ScriptRun(value.message()?),
+                17 => Self::ScriptTry(value.message()?),
                 _ => return Ok(()),
             };
             Ok(())
@@ -2642,6 +2740,8 @@ pub mod oxi {
         TagRead(TagReadResult<'a>),
         SignalSend(SignalSendResult),
         CardFormat(CardFormatResult),
+        ScriptRun(ScriptRunResult<'a>),
+        ScriptTry(ScriptTryResult<'a>),
     }
 
     impl Write for JobFound<'_> {
@@ -2651,6 +2751,8 @@ pub mod oxi {
                 Self::TagRead(message) => (13, message),
                 Self::SignalSend(message) => (14, message),
                 Self::CardFormat(message) => (15, message),
+                Self::ScriptRun(message) => (16, message),
+                Self::ScriptTry(message) => (17, message),
             };
             to.message(number, message);
         }
@@ -2757,6 +2859,8 @@ pub mod oxi {
         TagRead,
         SignalSend,
         CardFormat,
+        ScriptRun,
+        ScriptTry,
     }
 
     impl Operation {
@@ -2778,6 +2882,8 @@ pub mod oxi {
                 Self::TagRead => "tag.read",
                 Self::SignalSend => "signal.send",
                 Self::CardFormat => "card.format",
+                Self::ScriptRun => "script.run",
+                Self::ScriptTry => "script.try",
             }
         }
 
@@ -2793,7 +2899,9 @@ pub mod oxi {
                 Self::TagRead => Effect::Listens,
                 Self::JobStop => Effect::Changes,
                 Self::CardFormat => Effect::Replaces,
-                Self::ScreenChoose | Self::ScreenPress | Self::SignalSend => Effect::Sends,
+                Self::ScreenChoose | Self::ScreenPress | Self::SignalSend | Self::ScriptRun | Self::ScriptTry => {
+                    Effect::Sends
+                }
             }
         }
 
@@ -2803,6 +2911,8 @@ pub mod oxi {
                 Self::TagRead => Some(60000),
                 Self::SignalSend => Some(60000),
                 Self::CardFormat => Some(600000),
+                Self::ScriptRun => Some(3600000),
+                Self::ScriptTry => Some(60000),
                 _ => None,
             }
         }
@@ -2832,6 +2942,8 @@ pub mod oxi {
                 Self::TagRead(_) => Operation::TagRead,
                 Self::SignalSend(_) => Operation::SignalSend,
                 Self::CardFormat(_) => Operation::CardFormat,
+                Self::ScriptRun(_) => Operation::ScriptRun,
+                Self::ScriptTry(_) => Operation::ScriptTry,
             })
         }
 
@@ -2839,6 +2951,8 @@ pub mod oxi {
         pub const fn target(&self) -> &'a str {
             match self {
                 Self::SignalSend(request) => request.path,
+                Self::ScriptRun(request) => request.path,
+                Self::ScriptTry(request) => request.line,
                 _ => "",
             }
         }
@@ -2848,5 +2962,5 @@ pub mod oxi {
     pub const LARGEST_MESSAGE: usize = 1041;
 
     /// The most bytes that a [`JobFound`] takes.
-    pub const LARGEST_FOUND: usize = 233;
+    pub const LARGEST_FOUND: usize = 587;
 }

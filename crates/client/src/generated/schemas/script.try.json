@@ -1,0 +1,50 @@
+{
+  "name": "script.try",
+  "description": "Runs one line of code, with the names of the lines before it.",
+  "effect": "SENDS",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "send",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "line": {
+        "type": "string",
+        "maxLength": 64
+      }
+    },
+    "required": [
+      "line"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "end": {
+        "type": "string",
+        "enum": [
+          "RUNS",
+          "DONE",
+          "FAILED",
+          "ENDED"
+        ],
+        "description": "RUNS: It is not over. FAILED: Something in it was wrong. ENDED: Somebody ended it."
+      },
+      "about": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "printed": {
+        "type": "string",
+        "maxLength": 512,
+        "description": "The last of what it printed, and what the line came to."
+      }
+    },
+    "required": [
+      "end",
+      "about",
+      "printed"
+    ]
+  }
+}

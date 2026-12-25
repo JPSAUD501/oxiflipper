@@ -197,6 +197,10 @@ impl<'m> Memory<'m> {
         }
     }
 
+    pub fn end(self) -> &'m mut [u8] {
+        self.words.as_flattened_mut()
+    }
+
     /// Says what went wrong, once for all who hand the error on.
     pub fn raise(&self, fault: Fault) -> Raised {
         self.fault.set(fault);

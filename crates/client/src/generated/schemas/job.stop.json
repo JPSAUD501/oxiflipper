@@ -236,6 +236,66 @@
               "free_kilobytes_before",
               "free_kilobytes_after"
             ]
+          },
+          "script_run": {
+            "type": "object",
+            "properties": {
+              "end": {
+                "type": "string",
+                "enum": [
+                  "RUNS",
+                  "DONE",
+                  "FAILED",
+                  "ENDED"
+                ],
+                "description": "RUNS: It is not over. FAILED: Something in it was wrong. ENDED: Somebody ended it."
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Where it stopped. 0 when that is no line."
+              },
+              "about": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "The name or the text that was wrong, as the script has it."
+              }
+            },
+            "required": [
+              "end",
+              "line",
+              "about"
+            ]
+          },
+          "script_try": {
+            "type": "object",
+            "properties": {
+              "end": {
+                "type": "string",
+                "enum": [
+                  "RUNS",
+                  "DONE",
+                  "FAILED",
+                  "ENDED"
+                ],
+                "description": "RUNS: It is not over. FAILED: Something in it was wrong. ENDED: Somebody ended it."
+              },
+              "about": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "printed": {
+                "type": "string",
+                "maxLength": 512,
+                "description": "The last of what it printed, and what the line came to."
+              }
+            },
+            "required": [
+              "end",
+              "about",
+              "printed"
+            ]
           }
         },
         "description": "What it found. A job that stopped halfway has what it got until then. An event does not carry it: ask with \"job.get\"."

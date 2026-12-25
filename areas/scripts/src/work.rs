@@ -1,0 +1,413 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What the screens want done, and what is found.
+
+use oxiflipper_design::{Key, Line, Text};
+use oxiflipper_protocol::oxi::Effect;
+use oxiflipper_script::{Failure, Kind};
+
+/// A word or two that a script gives: a title, the name of a row, an answer.
+pub type Short = Text<64>;
+
+/// The path of a script that is kept, or of a folder inside of the ones that have scripts.
+pub type Way = Text<96>;
+
+/// How much of a text comes at a time.
+pub type Piece = Text<200>;
+
+/// How many bytes of a text are at hand at once.
+pub const ROOM: usize = 1024;
+
+/// The end of a text, for [`Run::look`] and [`Work::Printed`].
+pub const END: u32 = u32::MAX;
+
+/// How many rows of a list that a script made are at hand at once.
+pub const ROWS: usize = 16;
+
+/// The most bytes that a script can ask a person for.
+pub const BYTES: usize = 32;
+
+/// How many bytes of a drawing come at a time.
+pub const DOTS: usize = 128;
+
+#[derive(Clone, PartialEq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the paths in")]
+pub enum Work {
+    /// The scripts of a folder, inside of the two that have scripts, with the one that is paused or that ran last first.
+    List { folder: Way, last: Way },
+    /// Opens a script, says what it can do and gives a part of its text, from about this byte on.
+    Read { path: Line, from: u32 },
+    /// The line of a script with this number, and the text around it.
+    Find { path: Line, line: u32 },
+    /// A part of what the last one printed.
+    Printed { from: u32 },
+    /// Ends the one that is paused.
+    End,
+    /// Runs a script from its start, or goes on with the one that is paused.
+    Run(Run),
+    /// Runs one line, with the names of the lines before.
+    Try { line: Line, count: u32 },
+}
+
+/// It is one work for as long as the script runs. What the person does in the meantime travels in it, and does not make it
+/// another one: see [`Shell::now`](oxiflipper_ui::Shell::now).
+#[derive(Clone, Debug)]
+pub struct Run {
+    pub path: Line,
+    /// Another number each time that it is told to run or to go on.
+    pub turn: u32,
+    /// From its start, and not from where it is paused.
+    pub is_new: bool,
+    /// Nobody is asked whether it fits.
+    pub is_sure: bool,
+    pub said: Said,
+    /// What was typed or picked, for the [`Act`] that says so.
+    pub typed: Line,
+    /// The byte or the row from which on there has to be something at hand.
+    pub look: u32,
+}
+
+impl PartialEq for Run {
+    fn eq(&self, other: &Self) -> bool {
+        self.turn == other.turn && self.path == other.path
+    }
+}
+
+impl oxiflipper_ui::Work for Work {
+    fn effect(&self) -> Effect {
+        match self {
+            Self::List { .. } | Self::Read { .. } | Self::Find { .. } | Self::Printed { .. } | Self::End => {
+                Effect::Reads
+            }
+            Self::Run(_) | Self::Try { .. } => Effect::Changes,
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        match self {
+            Self::List { .. } => "scripts.list",
+            Self::Read { .. } | Self::Find { .. } => "script.read",
+            Self::Printed { .. } => "script.output",
+            Self::End => "script.end",
+            Self::Run(_) => "script.run",
+            Self::Try { .. } => "script.try",
+        }
+    }
+}
+
+/// The last things that the person did on a screen of a script.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Said {
+    last: [Option<Act>; Self::KEPT],
+    count: u32,
+}
+
+impl Said {
+    /// Whoever runs the script looks many times between two keys.
+    const KEPT: usize = 8;
+
+    pub(crate) fn push(&mut self, act: Act) {
+        self.last[self.count as usize % Self::KEPT] = Some(act);
+        self.count = self.count.wrapping_add(1);
+    }
+
+    /// What came after the first `heard`, which is counted on.
+    pub fn after(&self, heard: &mut u32) -> impl Iterator<Item = Act> + use<> {
+        let (last, count) = (self.last, self.count);
+        let new = (count.wrapping_sub(*heard) as usize).min(Self::KEPT);
+        *heard = count;
+        (0..new).filter_map(move |at| last[(count as usize + Self::KEPT - new + at) % Self::KEPT])
+    }
+}
+
+/// What a person does on a screen of a script.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Act {
+    /// On this row of a list.
+    Row(u32, Press),
+    /// This row has this one of its values now.
+    Value(u32, u32),
+    /// On a drawing or a panel, as the picture lies.
+    Key(Key, Press),
+    Answer(Side),
+    Number(i32),
+    /// What was typed is in [`Run::typed`].
+    Typed,
+    /// The same for the path that was picked, or there is none.
+    Picked(bool),
+    /// "Screen before".
+    Before,
+    /// "Run anyway".
+    Anyway,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Press {
+    /// The key is down, and stays down until [`Press::Up`].
+    Down,
+    Up,
+    /// Down and up again.
+    Tap,
+    /// It is down for so long that it is no tap any more.
+    Hold,
+    /// An arrow that is still down.
+    Repeat,
+}
+
+/// Which of three answers.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Side {
+    Left,
+    Center,
+    Right,
+}
+
+/// What a file in one of the folders is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Sort {
+    /// It types on a computer.
+    Types,
+    Program,
+    Folder,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the texts in")]
+pub enum Found {
+    /// This one is first, wherever it is. It is paused, or it ran last.
+    First {
+        path: Line,
+        is_paused: bool,
+    },
+    Entry {
+        name: Line,
+        sort: Sort,
+    },
+    /// The script that is open, and what it can do.
+    Script(Uses),
+    /// A script is paused, and has to end before another one runs.
+    Paused {
+        path: Line,
+        hears_back: bool,
+    },
+    /// A piece of the text, after the ones before.
+    Text(Piece),
+    /// All the pieces are there. They are the text from this byte on, and the whole has so many.
+    TextEnds {
+        from: u32,
+        whole: u32,
+    },
+    /// The line that was asked for begins with this byte.
+    LineAt(u32),
+    /// The script has another screen, or this one is not as it was.
+    Shows(Shows),
+    /// A row of that screen.
+    Row(u32, ListRow),
+    /// Dots of that screen, from this byte on.
+    Dots(u16, [u8; DOTS]),
+    /// The script listens to "Screen before".
+    HearsBack,
+    /// The person has to pick a file with this end, or any with "*".
+    Picks {
+        folder: Line,
+        files: Text<32>,
+    },
+    /// It is made for another version, or needs what is not here.
+    DoesNotFit(Fits),
+    /// It ran to its end, or was ended at this line.
+    Ended {
+        line: u32,
+        has_printed: bool,
+    },
+    Wrong(Wrong),
+}
+
+/// What a script can do outside of its own screens. A set of these.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Uses(u16);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Use {
+    Typing,
+    Beacon,
+    Radio,
+    Files,
+    Drive,
+    Pins,
+    /// Something whose name the script works out.
+    Unsaid,
+}
+
+impl Use {
+    /// The one that a person has to know first is first.
+    pub const ALL: [Self; 7] =
+        [Self::Typing, Self::Beacon, Self::Radio, Self::Files, Self::Drive, Self::Pins, Self::Unsaid];
+
+    /// What a module can do, if that is anything to say.
+    pub fn of(module: &str) -> Option<Self> {
+        Some(match module {
+            "badusb" => Self::Typing,
+            "blebeacon" => Self::Beacon,
+            "subghz" => Self::Radio,
+            "storage" => Self::Files,
+            "usbdisk" => Self::Drive,
+            "gpio" | "serial" | "i2c" | "spi" => Self::Pins,
+            _ => return None,
+        })
+    }
+}
+
+impl Uses {
+    #[must_use]
+    pub const fn with(self, one: Use) -> Self {
+        Self(self.0 | 1 << one as u16)
+    }
+
+    pub const fn have(self, one: Use) -> bool {
+        self.0 & 1 << one as u16 != 0
+    }
+}
+
+/// How a script and this version of the interface are to each other.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Fits {
+    /// It wants this version, and ours is lower.
+    Newer(u32, u32),
+    /// It wants this one, which was before ours.
+    Older(u32, u32),
+    /// It needs this feature.
+    Lacks(Short),
+}
+
+/// What a script puts on the display.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Shows {
+    /// Another number for each of its screens.
+    pub view: u32,
+    pub title: Short,
+    pub what: Screen,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the text in")]
+pub enum Screen {
+    /// The page with what it printed.
+    Printed,
+    /// So many rows, which come as [`Found::Row`].
+    List(ListOf, u32),
+    Text {
+        starts: Line,
+        least: u8,
+        most: u8,
+        /// The first letter takes the place of what is there.
+        clears: bool,
+        /// Also what no name of a file takes.
+        is_free: bool,
+    },
+    Bytes {
+        starts: [u8; BYTES],
+        count: u8,
+    },
+    Number {
+        starts: i32,
+        least: i32,
+        most: i32,
+    },
+    /// Its answers, in the order of [`Side`]. The text comes as [`Found::Text`].
+    Question([Text<24>; 3]),
+    Message,
+    Wait,
+    Empty,
+    Page {
+        is_even: bool,
+        at_end: bool,
+    },
+    /// 128 by 64 dots, which come as [`Found::Dots`].
+    Drawing,
+    /// 64 by 128.
+    Panel,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ListOf {
+    Rows,
+    Menu,
+    Buttons,
+    Values,
+}
+
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct ListRow {
+    pub name: Text<48>,
+    /// Of a list of values, and which one it is of so many.
+    pub value: Text<32>,
+    pub at: u32,
+    pub values: u32,
+    pub icon: Option<Small>,
+}
+
+/// A picture beside a row.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Small {
+    pub width: u8,
+    pub height: u8,
+    pub bits: [u8; Self::MOST / 8 * Self::MOST],
+}
+
+impl Small {
+    pub const MOST: usize = 16;
+}
+
+/// Why a script stopped, as the details say it.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Wrong {
+    pub why: Failure<Refusal>,
+    /// What it is about: a name, a text, the piece of the file.
+    pub about: Short,
+    pub at: Spot,
+    /// Who called that place, the nearest first.
+    pub callers: [Spot; Self::CALLERS],
+    /// The line of the script that was opened, when the mistake is in a file that it loaded. 0 when there is none.
+    pub line: u32,
+    /// Before the first line ran.
+    pub is_early: bool,
+    /// How many bytes it had left.
+    pub room: u32,
+    pub has_printed: bool,
+}
+
+impl Wrong {
+    pub const CALLERS: usize = 4;
+}
+
+/// A place in a file, or nowhere when the line is 0.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Spot {
+    pub line: u32,
+    pub file: Text<48>,
+}
+
+/// Why a module stops a script. What it is about is in [`Wrong::about`], unless it is here.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Refusal {
+    NoModule,
+    /// Momentum has it and this firmware does not.
+    Later,
+    NotLoaded,
+    Unopened,
+    /// Neither "start" nor "end".
+    UnknownWord,
+    WrongLength(u32),
+    InUse,
+    /// No room for one more timer, queue, screen or listener.
+    TooMany,
+    NotAScreen,
+    NoRows,
+    NoProperty,
+    WrongElement,
+    NoPicture,
+    BadPicture,
+    MissingProperty,
+    WrongProperty(Kind),
+    BadProperty,
+}

@@ -127,6 +127,8 @@ fn a_program_can_choose_whatever_it_reads() {
     System::scenes(&mut |_, system| {
         let mut device = Device::new(system, Turn::Landscape, Language::English);
         nodes.push(device.shell.look(0).lend(|screen| match screen.content {
+            // Only the person answers these.
+            _ if screen.says == ScreenSays::Asking => Vec::new(),
             ScreenContent::Rows(rows) => rows.rows.iter().map(|row| row.node).filter(|node| *node != 0).collect(),
             _ => Vec::new(),
         }));

@@ -14,6 +14,7 @@ package oxi;
 import "oxi_card.proto";
 import "oxi_options.proto";
 import "oxi_screen.proto";
+import "oxi_script.proto";
 import "oxi_signal.proto";
 import "oxi_tag.proto";
 
@@ -45,6 +46,8 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
+    ScriptRun script_run = 16;
+    ScriptTry script_try = 17;
   }
 }
 
@@ -215,6 +218,8 @@ message Job {
       TagReadResult tag_read = 13;
       SignalSendResult signal_send = 14;
       CardFormatResult card_format = 15;
+      ScriptRunResult script_run = 16;
+      ScriptTryResult script_try = 17;
     }
   }
 

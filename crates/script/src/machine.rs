@@ -83,6 +83,12 @@ impl<'m> Machine<'m> {
         Self { memory, names, pc: 0, unit: 0, frame: 0, scope: 0, next: None }
     }
 
+    /// Whatever was running is over.
+    pub fn forget_calls(&mut self) {
+        (self.frame, self.scope, self.next, self.memory.depth) = (0, 0, None, 0);
+        self.memory.set_root(Root::File, Value::UNDEFINED);
+    }
+
     /// The value so far below the top of the stack.
     pub fn below(&self, count: usize) -> Value {
         self.memory.stack(self.memory.depth.wrapping_sub(count + 1))

@@ -64,6 +64,18 @@ impl<'m, H: Host> Script<'m, H> {
         Ok(script)
     }
 
+    /// Ends the script, and gives its memory back for another one.
+    pub fn end(self) -> &'m mut [u8] {
+        self.machine.memory.end()
+    }
+
+    /// Lets the script go on after an [`Event::Failed`]: what ran is over, and the names and all that they have are still
+    /// there. For whoever runs one line after the other.
+    pub fn forgive(&mut self) {
+        (self.parser, self.pending, self.field, self.is_over) = (None, None, None, false);
+        self.machine.forget_calls();
+    }
+
     // Files.
 
     /// Starts to read a file, whose name is for errors.
