@@ -30,6 +30,7 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_jetpack_joyride::JetpackJoyride>();
     visit.visit::<oxiflipper_multi_converter::MultiConverter>();
     visit.visit::<oxiflipper_multi_dice::MultiDice>();
+    visit.visit::<oxiflipper_pinball0::Pinball0>();
     visit.visit::<oxiflipper_pong::Pong>();
     visit.visit::<oxiflipper_programmercalc::ProgrammerCalc>();
     visit.visit::<oxiflipper_qrcode::QrCode>();

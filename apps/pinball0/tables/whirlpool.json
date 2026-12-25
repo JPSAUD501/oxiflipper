@@ -1,0 +1,40 @@
+// Whoever gets the ball into the ring sees it go round.
+{
+    "lives": {"value": 3, "display": true, "position": [0, 0]},
+    "score": {"display": true, "position": [63, 1]},
+    "balls": [{"position": [130, 420], "velocity": [0.0, -5.0]}],
+    "flippers": [
+        {"position": [150, 1190], "side": "LEFT"},
+        {"position": [490, 1190], "side": "RIGHT"}
+    ],
+    "bumpers": [
+        {"position": [320, 420], "radius": 60},
+        {"position": [570, 900], "radius": 30}
+    ],
+    "turbos": [
+        {"position": [75, 420], "angle": 90, "boost": 6},
+        {"position": [565, 420], "angle": 270, "boost": 6}
+    ],
+    "arcs": [
+        // The ring is open at the bottom. From outside it throws the ball down again.
+        {"position": [320, 420], "radius": 300, "start_angle": 300, "end_angle": 240, "surface": "INSIDE"},
+        {"position": [320, 420], "radius": 300, "start_angle": 180, "end_angle": 240},
+        {"position": [320, 420], "radius": 300, "start_angle": 300, "end_angle": 360}
+    ],
+    "portals": [
+        // From the side into the ring.
+        {"a_start": [10, 820], "a_end": [10, 940], "b_start": [380, 220], "b_end": [260, 220]}
+    ],
+    "rollovers": [
+        {"position": [320, 760], "symbol": "O", "signal": {"tx": 1, "rx": 1}},
+        {"position": [180, 280], "symbol": "O", "signal": {"tx": 1, "rx": 1}},
+        {"position": [460, 280], "symbol": "O", "signal": {"tx": 1, "rx": 1}}
+    ],
+    "rails": [
+        {"start": [10, 420], "end": [10, 820]},
+        {"start": [10, 940], "end": [10, 1070]},
+        {"start": [10, 1070], "end": [164, 1173]},
+        {"start": [476, 1173], "end": [630, 1070]},
+        {"start": [630, 1070], "end": [630, 420]}
+    ]
+}

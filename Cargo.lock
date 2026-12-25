@@ -1610,6 +1610,7 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-multi-converter",
  "oxiflipper-multi-dice",
+ "oxiflipper-pinball0",
  "oxiflipper-pong",
  "oxiflipper-programmercalc",
  "oxiflipper-qrcode",
@@ -2294,6 +2295,17 @@ name = "oxiflipper-parts"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+]
+
+[[package]]
+name = "oxiflipper-pinball0"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]

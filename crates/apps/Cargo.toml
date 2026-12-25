@@ -25,6 +25,7 @@ oxiflipper-jetpack-joyride = { path = "../../apps/jetpack-joyride" }
 oxiflipper-kit.workspace = true
 oxiflipper-multi-converter = { path = "../../apps/multi-converter" }
 oxiflipper-multi-dice = { path = "../../apps/multi-dice" }
+oxiflipper-pinball0 = { path = "../../apps/pinball0" }
 oxiflipper-pong = { path = "../../apps/pong" }
 oxiflipper-programmercalc = { path = "../../apps/programmercalc" }
 oxiflipper-qrcode = { path = "../../apps/qrcode" }
