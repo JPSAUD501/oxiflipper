@@ -1147,6 +1147,7 @@ dependencies = [
 name = "oxiflipper-firmware-modules"
 version = "0.1.0"
 dependencies = [
+ "embassy-futures",
  "oxiflipper-badusb",
  "oxiflipper-design",
  "oxiflipper-files",

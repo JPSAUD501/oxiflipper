@@ -8,6 +8,7 @@ use core::future::{Future, poll_fn};
 use core::pin::{Pin, pin};
 use core::task::{Context, Poll};
 
+use embassy_futures::yield_now;
 use oxiflipper_design::{Touch, View};
 use oxiflipper_ui::Change;
 
@@ -30,7 +31,7 @@ pub trait Area: Default + 'static {
     fn touch(&mut self, touch: Touch, is_ok: bool) -> Step;
 
     /// Follows from the screen that is on. It starts when this asks for it, and is dropped as soon as this asks for
-    /// something else. So a work is over when what it says at its end changes this.
+    /// something else. So a work is over when what it says at its end changes this, and starts again when it does not.
     fn work(&self) -> Option<Self::Work>;
 
     fn heard(&mut self, event: Self::Event) -> Change;
@@ -56,8 +57,8 @@ pub trait Door {
 
     fn touch(&mut self, touch: Touch, is_ok: bool) -> Step;
 
-    /// Lets the work go on, and says what changed on the screen by it. Call it after each touch, because that is what the
-    /// work follows from, and whenever the waker is called.
+    /// Lets the work go on, and says the next thing that it changed on the screen. Call it after each touch, because that
+    /// is what the work follows from, and whenever the waker is called.
     fn poll(&mut self, context: &mut Context<'_>) -> Poll<Change>;
 }
 
@@ -69,13 +70,13 @@ pub struct Desk<A> {
 }
 
 impl<A: Area> Desk<A> {
-    /// Something that the work found on its way. What it says at its end is what it returns.
-    pub fn tell(&self, event: A::Event) {
-        let change = self.area.borrow_mut().heard(event);
-        // Two can come before anyone looks, and a new screen counts more than what goes on.
-        if change != Change::Stay || self.changed.get().is_none() {
-            self.changed.set(Some(change));
+    /// Something that the work found on its way. What it says at its end is what it returns. This waits until the firmware
+    /// has the change before it, so none is lost, and a work that never waits for anything else still gives way.
+    pub async fn tell(&self, event: A::Event) {
+        while self.changed.get().is_some() {
+            yield_now().await;
         }
+        self.changed.set(Some(self.area.borrow_mut().heard(event)));
     }
 
     fn work(&self) -> Option<A::Work> {
@@ -93,15 +94,9 @@ impl<A: Area> Default for Desk<A> {
 pub async fn live<A: Area>(desk: &Desk<A>, held: &mut A::Held, mut ports: Ports<'_>) -> Infallible {
     loop {
         let work = poll_fn(|_| desk.work().map_or(Poll::Pending, Poll::Ready)).await;
-        let end = {
-            let mut running = pin!(A::run(work, held, &mut ports, desk));
-            let is_wanted = || desk.work() == Some(work);
-            poll_fn(|context| if is_wanted() { running.as_mut().poll(context).map(Some) } else { Poll::Ready(None) })
-                .await
-        };
-        if let Some(event) = end {
-            desk.tell(event);
-        }
+        let mut running = pin!(async { desk.tell(A::run(work, held, &mut ports, desk).await).await });
+        let is_wanted = || desk.work() == Some(work);
+        poll_fn(|context| if is_wanted() { running.as_mut().poll(context) } else { Poll::Ready(()) }).await;
     }
 }
 

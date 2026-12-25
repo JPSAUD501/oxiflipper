@@ -24,6 +24,7 @@ bench = false
 doctest = false
 
 [dependencies]
+embassy-futures.workspace = true
 oxiflipper-badusb = { path = "../../protocols/badusb" }
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true

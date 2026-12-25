@@ -11,7 +11,7 @@
 use core::{
     alloc::Layout,
     cell::{RefCell, UnsafeCell},
-    future::poll_fn,
+    future::{Future, poll_fn},
     pin::Pin,
     sync::atomic::{AtomicU32, Ordering::Relaxed},
     task::{Context, Poll, ready},
@@ -20,12 +20,16 @@ use core::{
 use cortex_m::asm;
 use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
-use embassy_futures::join::join;
+use embassy_futures::{
+    join::join,
+    select::{Either, select},
+    yield_now,
+};
 use embassy_stm32::{
     interrupt,
     interrupt::{InterruptExt, Priority},
 };
-use embassy_time::Timer;
+use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_design::{Canvas, Frame, Key, Moment, Touch, Turn};
 use oxiflipper_firmware_modules::{
     badusb::BadUsb,
@@ -228,6 +232,18 @@ async fn refuse(arena: &Arena, found: &mut Findings) {
     let length = file().file.len();
     found.check("the right file", refusal(arena, name, file()).await, 0);
     found.check("a name that this build does not have", refusal(arena, "nfc", file()).await, 1);
+    let mut longest = Duration::MIN;
+    for (name, _) in made::FILES {
+        longest = longest.max(longest_wait(refusal(arena, name, Stored::new(name))).await);
+    }
+    found.is("while a module loads, all else waits for 1 ms at most", longest <= Duration::from_millis(1));
+    let stop = async {
+        for _ in 0..20 {
+            yield_now().await;
+        }
+    };
+    let stopped = select(refusal(arena, name, file()), stop).await;
+    found.is("loading stops halfway", matches!(stopped, Either::Second(())));
     let other = Stored { wrong: Some(HEADER - 1), ..file() };
     found.check("another build", refusal(arena, name, other).await, 3);
     found.check("one byte more", refusal(arena, name, Stored { end: length + 1, ..file() }).await, 5);
@@ -246,6 +262,20 @@ async fn refuse(arena: &Arena, found: &mut Findings) {
     let wide = arena.block(wide);
     found.check("too little memory beside something else", refusal(arena, name, file()).await, 2);
     drop(wide);
+}
+
+/// For how long this keeps everything else from its turn, at the longest.
+async fn longest_wait(work: impl Future) -> Duration {
+    let (mut longest, mut last) = (Duration::MIN, Instant::now());
+    select(work, async {
+        loop {
+            yield_now().await;
+            longest = longest.max(last.elapsed());
+            last = Instant::now();
+        }
+    })
+    .await;
+    longest.max(last.elapsed())
 }
 
 async fn use_some(arena: &Arena, found: &mut Findings) {

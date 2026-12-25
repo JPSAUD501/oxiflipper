@@ -2,6 +2,8 @@
 
 //! A script, read to its end before anyone runs it.
 
+use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
 use oxiflipper_badusb::{Check, Layout, Trouble};
 use oxiflipper_design::{Action, Content, Icon, Key, Line, Message, Picture, Touch, View};
 use oxiflipper_ui::Change;
@@ -10,6 +12,8 @@ use crate::door::{Area, Desk, Step};
 use crate::ports::Ports;
 
 const FILE: &str = "badusb/demo.txt";
+/// How far it was read. It is a `static` only so that the trial has memory that starts as zeros.
+static DONE: AtomicU32 = AtomicU32::new(0);
 
 #[derive(Default)]
 pub struct BadUsb {
@@ -70,9 +74,8 @@ impl Area for BadUsb {
         let mut check = Check::new(&Layout::US);
         let mut wrong = None;
         let mut piece = [0; 128];
-        let mut from = 0;
         loop {
-            let count = ports.files.read(FILE, from, &mut piece).await.ok()?;
+            let count = ports.files.read(FILE, DONE.load(Relaxed), &mut piece).await.ok()?;
             let found = |problem: oxiflipper_badusb::Problem| {
                 if let (None, Trouble::Fault(_)) = (wrong, problem.what) {
                     wrong = Some(problem.place.line);
@@ -83,7 +86,7 @@ impl Area for BadUsb {
                 return Some((lines, wrong));
             }
             check.read(&piece[..count], found);
-            from += count as u32;
+            DONE.fetch_add(count as u32, Relaxed);
         }
     }
 }

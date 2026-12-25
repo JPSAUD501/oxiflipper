@@ -158,13 +158,13 @@ impl Area for Infrared {
 
 async fn read(files: &mut dyn Files, desk: &Desk<Infrared>) -> Event {
     let mut header = Header::new(KINDS);
-    let done = each_part(files, Place::START, |part| {
+    let done = each_part(files, Place::START, async |part| {
         match header.read(&part) {
             Ok(_) => {}
             Err(_) => return Some(Event::Failed("The file is not a remote.")),
         }
         if let Some(name) = name(&part) {
-            desk.tell(Event::Button(Line::from_format(format_args!("{name}")), part.place));
+            desk.tell(Event::Button(Line::from_format(format_args!("{name}")), part.place)).await;
         }
         None
     });
@@ -176,7 +176,7 @@ async fn send(place: Place, held: &mut Held, ports: &mut Ports<'_>) -> Event {
     let mut raw = None;
     {
         let mut reader = SignalReader::new(&mut held.lengths);
-        let done = each_part(ports.files, place, |part| match reader.read(&part) {
+        let done = each_part(ports.files, place, async |part| match reader.read(&part) {
             Ok(None) => None,
             Ok(Some(oxiflipper_infrared::Signal::Known(code))) => {
                 known = Some(code);
@@ -229,14 +229,14 @@ async fn listen(ports: &mut Ports<'_>) -> Event {
 async fn each_part(
     files: &mut dyn Files,
     place: Place,
-    mut each: impl FnMut(Part<'_>) -> Option<Event>,
+    mut each: impl AsyncFnMut(Part<'_>) -> Option<Event>,
 ) -> Option<Event> {
     let mut reader = Reader::<256>::at(place);
     let mut piece = [0; 256];
     let mut from = place.offset;
     loop {
         let count = match files.read(FILE, from, &mut piece).await {
-            Ok(0) => return reader.finish().and_then(each),
+            Ok(0) => return each(reader.finish()?).await,
             Ok(count) => count,
             Err(Unread::NoCard) => return Some(Event::Failed("There is no SD card.")),
             Err(Unread::NoFile) => return Some(Event::Failed("The file is gone.")),
@@ -244,7 +244,7 @@ async fn each_part(
         from += count as u32;
         let mut text = &piece[..count];
         while let Some(part) = reader.next(&mut text) {
-            if let Some(event) = each(part) {
+            if let Some(event) = each(part).await {
                 return Some(event);
             }
         }

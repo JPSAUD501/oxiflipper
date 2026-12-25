@@ -5,9 +5,12 @@ use std::collections::BTreeMap;
 use object::elf::{
     R_ARM_ABS32, R_ARM_NONE, R_ARM_PC24, R_ARM_PREL31, R_ARM_REL32, R_ARM_THM_JUMP19, R_ARM_THM_JUMP24,
     R_ARM_THM_MOVT_ABS, R_ARM_THM_MOVW_ABS_NC, R_ARM_THM_PC8, R_ARM_THM_PC11, R_ARM_THM_PC22, RelocationType,
+    SHF_ALLOC,
 };
 use object::read::elf::ElfFile32;
-use object::{Object, ObjectSection, ObjectSymbol, RelocationFlags, RelocationTarget, SectionKind, SymbolIndex};
+use object::{
+    Object, ObjectSection, ObjectSymbol, RelocationFlags, RelocationTarget, SectionFlags, SectionKind, SymbolIndex,
+};
 use oxiflipper_modules::{ALIGN, Moves};
 
 /// What a linked program has that its module needs.
@@ -28,13 +31,17 @@ impl Packed {
         let mut places = BTreeMap::new();
         for section in file.sections() {
             let name = section.name().map_err(|why| why.to_string())?;
+            let SectionFlags::Elf { sh_flags, .. } = section.flags() else { continue };
+            // The others are for a debugger, and never for the chip.
+            if !sh_flags.contains(SHF_ALLOC) {
+                continue;
+            }
             let (size, kind) = match section.kind() {
                 SectionKind::Text => (&mut packed.sizes[0], "code"),
                 SectionKind::ReadOnlyData | SectionKind::ReadOnlyString => (&mut packed.sizes[1], "fixed"),
                 SectionKind::Data => (&mut packed.sizes[2], "data"),
                 SectionKind::UninitializedData => (&mut packed.zeros, "zeros"),
-                // What a debugger reads, and never the chip.
-                _ => continue,
+                _ => return Err(format!("{name} belongs in memory, and nobody knows what it is")),
             };
             *size += section.size();
             if section.align() > ALIGN as u64 {

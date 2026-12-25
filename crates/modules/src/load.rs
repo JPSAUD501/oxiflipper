@@ -2,10 +2,15 @@
 
 use core::future::Future;
 
+use embassy_futures::yield_now;
 use sha2::{Digest, Sha256};
 
 use crate::file::build_of;
 use crate::{Build, HEADER, Listed, Mover, NotAMove};
+
+/// How much is read and hashed before everything else gets a turn, in bytes. To hash it takes 40,000 instructions, which
+/// is 0.6 ms or a little more.
+const PIECE: usize = 512;
 
 /// Where the file comes from. This is all that loading asks of a card.
 pub trait Bytes {
@@ -34,6 +39,7 @@ pub enum Refusal<E> {
 }
 
 /// Reads a module to where it will run. Every byte is right when this is `Ok`, and until then none of it may run.
+/// It gives way after each [`PIECE`], also when the file never makes it wait, and can be dropped there.
 ///
 /// `into` has [`Listed::room`] bytes, and `base` is the address of the first of them.
 pub async fn read<B: Bytes>(
@@ -80,11 +86,15 @@ pub async fn read<B: Bytes>(
 async fn fill<B: Bytes>(file: &mut B, into: &mut [u8], hash: &mut Sha256) -> Result<(), Refusal<B::Error>> {
     let mut done = 0;
     while done < into.len() {
-        match file.read(&mut into[done..]).await.map_err(Refusal::Unread)? {
-            0 => return Err(Refusal::Cut),
-            count => done += count,
+        let end = into.len().min(done + PIECE);
+        let piece = &mut into[done..end];
+        let count = file.read(piece).await.map_err(Refusal::Unread)?;
+        if count == 0 {
+            return Err(Refusal::Cut);
         }
+        hash.update(&piece[..count]);
+        done += count;
+        yield_now().await;
     }
-    hash.update(into);
     Ok(())
 }
