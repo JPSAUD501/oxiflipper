@@ -137,6 +137,8 @@ pub enum Screen {
     },
     Options {
         selected: usize,
+        /// The person wants to know whether the module is there.
+        is_looking: bool,
     },
     /// A program asked for it.
     Sending {
@@ -207,6 +209,7 @@ pub enum Goal {
     Key(usize),
     Universal(usize),
     Library(usize),
+    Options(usize),
     Tried {
         at: usize,
         number: u32,
@@ -399,4 +402,4 @@ pub const ROOT: usize = 4;
 /// How many answers there are to a question about one button.
 pub const ANSWERS: usize = 2;
 /// How many settings there are.
-pub const OPTIONS: usize = 3;
+pub const OPTIONS: usize = 4;

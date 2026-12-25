@@ -15,7 +15,7 @@ use crate::{
     button::{Button, Kind, Reader},
     keys::{Keys, Learned, Purpose, State},
     screen::{
-        Asked, CARRIERS, Does, EditRow, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Naming, OPTIONS,
+        Asked, CARRIERS, Does, EditRow, Goal, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Naming, OPTIONS,
         Pressed, ROOT, Screen, Sent, Source, VERTICAL, Wanted, Write,
     },
     words,
@@ -75,8 +75,11 @@ impl Infrared {
                 let title = if let Write::Delete { .. } = write { words::DELETE } else { words::SAVE };
                 to.view("saving", &View::new(sight.say(title), Content::Loading(sight.say(words::SAVING))));
             }
-            Screen::Done { heading, body, .. } => {
-                let title = self.title(sight.language());
+            Screen::Done { heading, body, then } => {
+                let title = match then {
+                    Goal::Options(_) => Line::of(sight.say(words::REMOTES)),
+                    _ => self.title(sight.language()),
+                };
                 let content = message(Icon::Check, sight.say(*heading), sight.say(*body));
                 to.view("done", &View::new(Name(title.as_str()), content));
             }
@@ -261,7 +264,7 @@ impl Infrared {
                 };
                 to.view("tried", &View::new(Name(title.as_str()), Content::Pad(pad)));
             }
-            Screen::Options { selected } => see_options(*selected, to, sight),
+            Screen::Options { selected, .. } => see_options(*selected, self.has_module, to, sight),
             Screen::Sending { what, .. } => {
                 let title = self.title(sight.language());
                 let title = match what {
@@ -551,6 +554,7 @@ impl Infrared {
         let action = match () {
             () if is_again => Some(Action::press(sight.say(words::TRY_AGAIN)).commits()),
             () if is_missing => Some(Action::press(sight.say(words::CLOSE))),
+            () if trouble.reason == Reason::PinInUse => Some(Action::press(sight.say(words::USE_HERE))),
             () if trouble.line.is_some() => Some(Action::press(sight.say(words::DETAILS))),
             () => None,
         };
@@ -623,7 +627,7 @@ fn see_typing(what: Naming, keyboard: &Keyboard, to: &mut Shown<'_>, sight: &See
     to.view(name, &View::new(sight.say(title), Content::Keyboard { keyboard, words: commands }));
 }
 
-fn see_options(selected: usize, to: &mut Shown<'_>, sight: &See<'_>) {
+fn see_options(selected: usize, has_module: Option<bool>, to: &mut Shown<'_>, sight: &See<'_>) {
     let options = sight.options;
     let row = |at: usize, show: Give<'_>| {
         show(match at {
@@ -631,10 +635,12 @@ fn see_options(selected: usize, to: &mut Shown<'_>, sight: &See<'_>) {
             1 => {
                 let change = Action::press(sight.say(common::CHANGE));
                 match options.send_from {
-                    // A module that is looked for needs its power for that.
+                    // One that is found gets it, so there is nothing to choose.
                     SendFrom::Automatic => {
-                        let words = sight.say(SendFrom::Automatic.words());
-                        Row::fact(sight.say(words::POWER_MODULE), words)
+                        let words =
+                            if has_module == Some(false) { words::NO_MODULE } else { SendFrom::Automatic.words() };
+                        let look = Action::press(sight.say(words::LOOK));
+                        Row::new(sight.say(words::POWER_MODULE), look).detail(Detail::Text(sight.say(words).into()))
                     }
                     _ => {
                         let switch = Detail::Switch(options.power_module);
@@ -642,7 +648,8 @@ fn see_options(selected: usize, to: &mut Shown<'_>, sight: &See<'_>) {
                     }
                 }
             }
-            _ => choice::<HearAs>(words::HEAR_AS, options.hear_as, sight),
+            2 => choice::<HearAs>(words::HEAR_AS, options.hear_as, sight),
+            _ => Row::new(sight.say(words::IR_SIGNALS), Action::press(sight.say(common::OPEN))).detail(Detail::More),
         });
     };
     to.view("options", &View::new(sight.say(words::REMOTES), Content::List(list(OPTIONS, selected, &row))));

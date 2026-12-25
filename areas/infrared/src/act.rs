@@ -10,7 +10,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Around, Change, Choice, Errand, Language, Route, Step, Target, Thing};
 
 use crate::{
-    ASSETS, FOLDER, Infrared, Looks, Options, REMOTE, Reason, Trouble,
+    ASSETS, FOLDER, Infrared, Looks, Options, REMOTE, Reason, SendFrom, Trouble,
     button::{Button, Climate, Kind, Mode},
     keys::{Called, Heard, Keys, Learned, Mark, Names, Purpose, Slot, State},
     screen::{
@@ -185,6 +185,7 @@ impl Infrared {
             Goal::Key(at) => Screen::Key { at, selected: 0, is_sending: false, looks: None },
             Goal::Universal(selected) => Screen::Universal { selected },
             Goal::Library(selected) => Screen::Library { selected },
+            Goal::Options(selected) => Screen::Options { selected, is_looking: false },
             Goal::Tried { at, number } => Screen::Tried { at, number, is_sending: false },
         };
         Change::Returned.into()
@@ -192,6 +193,10 @@ impl Infrared {
 
     /// Reads the file, and then goes there. After a change this is what is true, and not what was asked for.
     pub fn reopen(&mut self, then: Goal) -> Step {
+        if let Goal::Options(_) = then {
+            // They are of no file.
+            return self.go(then);
+        }
         self.used = Used::default();
         self.keys = Keys::Saved(Names::default());
         self.screen = Screen::Opening { then };
@@ -554,8 +559,11 @@ impl Infrared {
             Screen::DeleteKey { selected, .. } => *selected = step(*selected, ANSWERS, touch),
             Screen::Universal { selected } => *selected = leap(*selected, LIBRARIES.len() + 1, touch),
             Screen::Library { selected } => *selected = leap(*selected, count + 1, touch),
-            Screen::Options { selected } => match (selected, sideways) {
-                (0, Some(key)) => around.options.send_from = beside(around.options.send_from, key),
+            Screen::Options { selected, .. } => match (selected, sideways) {
+                (0, Some(key)) => {
+                    around.options.send_from = beside(around.options.send_from, key);
+                    self.has_module = None;
+                }
                 (2, Some(key)) => around.options.hear_as = beside(around.options.hear_as, key),
                 (selected, _) => *selected = step(*selected, OPTIONS, touch),
             },
@@ -643,7 +651,7 @@ impl Infrared {
                 0 => Self::pick(words::WHICH),
                 1 => self.opened(Self::kinds(around.options.kind)),
                 2 => self.opened(Screen::Universal { selected: 0 }),
-                3 => self.opened(Screen::Options { selected: 0 }),
+                3 => self.opened(Screen::Options { selected: 0, is_looking: false }),
                 _ => self.open_draft(),
             },
             Screen::Kinds { selected } => {
@@ -786,9 +794,14 @@ impl Infrared {
                 *is_sending = true;
                 Change::Moved.into()
             }
-            Screen::Options { selected } => {
+            Screen::Options { selected: 3, .. } => Step::Go(Route::to("diagnostics.infrared")),
+            Screen::Options { selected, is_looking } => {
                 match *selected {
-                    0 => around.options.send_from = beside(around.options.send_from, Key::Right),
+                    0 => {
+                        around.options.send_from = beside(around.options.send_from, Key::Right);
+                        self.has_module = None;
+                    }
+                    1 if around.options.send_from == SendFrom::Automatic => *is_looking = true,
                     1 => around.options.power_module = !around.options.power_module,
                     _ => around.options.hear_as = beside(around.options.hear_as, Key::Right),
                 }
@@ -801,6 +814,9 @@ impl Infrared {
             Screen::Problem { again: Some((write, name)), .. } => {
                 let screen = Screen::Writing(*write, name.clone());
                 self.opened(screen)
+            }
+            Screen::Problem { trouble: Trouble { reason: Reason::PinInUse, .. }, .. } => {
+                Step::Go(Route::Errand(Errand::TakeOver(self.held_by.clone())))
             }
             Screen::Problem { trouble, before, .. } => {
                 let (trouble, before) = (*trouble, *before);
@@ -968,6 +984,7 @@ impl Infrared {
         };
         match &self.screen {
             Screen::Root { waits: None, .. } => Some(Work::Waits),
+            Screen::Options { is_looking: true, .. } => Some(Work::Module),
             Screen::Opening { .. } if matches!(self.keys, Keys::Learned(_)) => {
                 Some(Work::Draft { session: self.session })
             }
@@ -1092,6 +1109,15 @@ impl Infrared {
                 self.opened(Screen::Learned { selected: 0 })
             }
             Screen::Sending { .. } => self.opened(Screen::Sent),
+            Screen::Options { selected, is_looking: true } if self.has_module == Some(true) => {
+                let (heading, body) = (words::MODULE_THERE, oxiflipper_ui::Both("", ""));
+                let then = Goal::Options(*selected);
+                self.opened(Screen::Done { heading, body, then })
+            }
+            Screen::Options { is_looking, .. } => {
+                *is_looking = false;
+                Change::Moved.into()
+            }
             Screen::Asked(asked) => {
                 let heading = match asked {
                     Asked::List { .. } => words::READ,
@@ -1185,6 +1211,7 @@ impl Infrared {
             _ => None,
         };
         let is_broken = matches!(trouble.reason, Reason::Damaged | Reason::NotSendable | Reason::TooLong);
+        let words = if let Reason::NoPower(_) = trouble.reason { words::NO_POWER } else { words };
         let heading = at.filter(|_| is_broken).map_or(Heading::Words(words), Heading::Damaged);
         self.opened(Screen::Problem { heading, trouble, before, again: None })
     }

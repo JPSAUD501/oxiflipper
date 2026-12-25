@@ -11,7 +11,7 @@ use oxiflipper_infrared::{
     Code, Edit as Change, Editor, File as Kind, Group, Index, KINDS, Message, SILENCE, Signal, SignalReader, Spot,
     model, name,
 };
-use oxiflipper_ports::{Clock, Ear, Files, Folder, Heard as Came, Listening, Path, Saving, Sender, Stop, Unsent};
+use oxiflipper_ports::{Clock, Ear, Files, Folder, Heard as Came, Listening, Path, Pins, Saving, Sender, Stop, Unsent};
 use oxiflipper_signal::{Carrier, Pulse, Repeat};
 use oxiflipper_storage::{Error, File, Place as Entries, Stamp};
 use oxiflipper_ui::{Choice, Ending};
@@ -21,6 +21,7 @@ use crate::{
     button::{Button, Kind as Of},
     held::{Lines, OnCard},
     keys::{Heard, Learned, MOST, Purpose, State},
+    light::{Out, Unlit, find},
     screen::{LIBRARIES, Library},
     work::{Edit, How, ROWS, To, What, Which, Work, row},
 };
@@ -37,21 +38,21 @@ const EACH: u64 = 100;
 /// Between two presses that a program asked for.
 const APART: u64 = 50;
 
-/// What a work may use of the device. The one who has the drivers chooses the light that the work says, and gives a
-/// [`Sender`] only with a permit.
+/// What a work may use of the device.
 pub struct Ports<'p> {
     pub files: Files<'p>,
     pub ear: &'p mut dyn Ear,
-    pub sender: Option<Sender<'p>>,
+    pub out: Option<Out<'p>>,
+    pub pins: &'p mut dyn Pins,
     pub clock: &'p dyn Clock,
 }
 
-enum Failure {
+pub(crate) enum Failure {
     Stopped,
     Trouble(Trouble),
 }
 
-type Result<T> = core::result::Result<T, Failure>;
+pub(crate) type Result<T> = core::result::Result<T, Failure>;
 
 impl From<Reason> for Failure {
     fn from(reason: Reason) -> Self {
@@ -78,12 +79,16 @@ impl From<Error> for Failure {
 
 /// Does it to its end, or until it is told to stop.
 pub async fn run(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, tell: &Tell<'_, Found>) -> Ending {
-    let Ports { mut files, ear, sender, clock } = ports;
+    let Ports { mut files, ear, out, pins, clock } = ports;
     let result = match work {
         Work::Open { path } => stop.race(|| open(&mut files, path.as_str(), held, tell)).await,
         Work::Look { path, place } => stop.race(|| look(&mut files, path.as_str(), *place, held, tell)).await,
         Work::Remotes => stop.race(|| remotes(&mut files, tell)).await,
         Work::Waits => stop.race(|| waits(&mut files, tell)).await,
+        Work::Module => stop.race(|| find(pins, clock, tell)).await.map(|pin| {
+            drop(pin);
+            Ok(())
+        }),
         Work::Name { kind, message } => stop.race(|| name_of(&mut files, *kind, message, tell)).await,
         Work::Draft { session } => stop.race(|| draft(&mut files, *session, held, tell)).await,
         Work::Learn { hear_as, session, most, learned, path } => {
@@ -97,14 +102,18 @@ pub async fn run(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, te
         Work::List { path, name, from } => {
             stop.race(|| facts(&mut files, path.as_str(), name.as_str(), *from, held, tell)).await
         }
-        Work::Send { what, how, .. } => match sender {
-            Some(sender) => stop.race(|| send(&mut files, sender, what, *how, clock, held, stop, tell)).await,
+        Work::Send { what, how, from } => match out {
+            Some(out) => {
+                let unlit = Unlit { out, from: *from, pins, clock };
+                stop.race(|| send(&mut files, unlit, what, *how, held, stop, tell)).await
+            }
             None => Ok(Err(Failure::Stopped)),
         },
-        Work::Try { path, name, number, .. } => match sender {
-            Some(sender) => {
+        Work::Try { path, name, number, from } => match out {
+            Some(out) => {
+                let unlit = Unlit { out, from: *from, pins, clock };
                 let signals = Signals::new(path.as_str(), name.as_str(), *number);
-                stop.race(|| go_through(&mut files, sender, signals, clock, held, stop, tell)).await
+                stop.race(|| go_through(&mut files, unlit, signals, held, stop, tell)).await
             }
             None => Ok(Err(Failure::Stopped)),
         },
@@ -864,10 +873,9 @@ impl<'a> Signals<'a> {
 #[allow(clippy::too_many_arguments, reason = "each is a thing of its own")]
 async fn send(
     files: &mut Files<'_>,
-    mut sender: Sender<'_>,
+    unlit: Unlit<'_>,
     what: &What,
     how: How,
-    clock: &dyn Clock,
     held: &mut Held,
     stop: &Stop,
     tell: &Tell<'_, Found>,
@@ -875,7 +883,7 @@ async fn send(
     let is_toggled = held.toggle();
     if let What::Learned(heard) = what {
         let signal = recorded(files, *heard, held).await?;
-        return go_out(&mut sender, &signal, how, is_toggled, clock, stop, tell).await;
+        return go_out(unlit, &signal, how, is_toggled, stop, tell).await;
     }
     let found = match what {
         What::Learned(_) | What::Message(_) => None,
@@ -896,18 +904,20 @@ async fn send(
         (None, What::Message(message)) => Some(Signal::Known(*message)),
         (None, _) => None,
     };
-    go_out(&mut sender, &signal.ok_or(Reason::Gone)?, how, is_toggled, clock, stop, tell).await
+    go_out(unlit, &signal.ok_or(Reason::Gone)?, how, is_toggled, stop, tell).await
 }
 
 async fn go_out(
-    sender: &mut Sender<'_>,
+    unlit: Unlit<'_>,
     signal: &Signal<'_>,
     how: How,
     is_toggled: bool,
-    clock: &dyn Clock,
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<()> {
+    let clock = unlit.clock;
+    let mut lit = unlit.choose(tell).await?;
+    let sender = &mut lit.sender;
     match how {
         How::Held => play(sender, signal, is_toggled, || stop.is_wanted()).await,
         How::Times(times) => {
@@ -980,14 +990,15 @@ async fn model_at(files: &mut Files<'_>, file: &mut File, at: u32) -> Result<Lin
 
 async fn go_through(
     files: &mut Files<'_>,
-    mut sender: Sender<'_>,
+    unlit: Unlit<'_>,
     mut signals: Signals<'_>,
-    clock: &dyn Clock,
     held: &mut Held,
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<()> {
     let mut file = files.open(path_of(signals.path)?).await?;
+    let clock = unlit.clock;
+    let mut lit = unlit.choose(tell).await?;
     let (mut is_any, mut model) = (false, 0);
     while let Some((entry, _)) = signals.next(files, &mut file, held.room()).await? {
         let start = clock.now();
@@ -999,7 +1010,7 @@ async fn go_through(
         let is_toggled = held.toggle();
         // One that is broken is not a reason to leave the others out.
         if let Some(signal) = entry.kept.ok().and_then(|kept| kept.signal(held)) {
-            play(&mut sender, &signal, is_toggled, || false).await?;
+            play(&mut lit.sender, &signal, is_toggled, || false).await?;
         }
         if !stop.is_wanted() {
             return Err(Failure::Stopped);

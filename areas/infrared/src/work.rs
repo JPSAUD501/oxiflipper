@@ -5,6 +5,7 @@
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::{Error, Place};
 use oxiflipper_infrared::Message;
+use oxiflipper_ports::Fault;
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_ui::{Both, Choice};
 
@@ -51,6 +52,8 @@ pub enum Work {
     },
     /// Whether something was learned and not saved: [`Found::Waits`].
     Waits,
+    /// Whether there is a module on pin 2: [`Found::Module`].
+    Module,
     /// What was learned and not saved: what it is for as [`Found::Kind`], perhaps with [`Found::For`] and [`Found::Has`],
     /// and then each button as [`Found::Kept`].
     Draft {
@@ -168,13 +171,15 @@ pub enum How {
     Times(u32),
 }
 
-/// Where the light goes out. Whoever has the lights chooses the one that a work says.
+/// Where the light goes out.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Through {
     Inside,
     /// A module on pin 2, with or without 5 V on pin 1 while it sends.
     Pin2 {
         is_powered: bool,
+        /// The person said that what has the pin makes room.
+        takes_over: bool,
     },
     /// The module when there is one, with its 5 V, and if not the light inside.
     Automatic,
@@ -217,6 +222,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::List { .. }
             | Self::Remotes
             | Self::Waits
+            | Self::Module
             | Self::Name { .. }
             | Self::Draft { .. } => Effect::Reads,
             Self::Learn { .. } => Effect::Listens,
@@ -233,6 +239,7 @@ impl oxiflipper_ui::Work for Work {
             Self::List { .. } => "infrared.facts",
             Self::Remotes => "infrared.remotes",
             Self::Waits => "infrared.waits",
+            Self::Module => "infrared.module",
             Self::Name { .. } => "infrared.name",
             Self::Draft { .. } => "infrared.learned",
             Self::Learn { .. } => "infrared.learn",
@@ -275,6 +282,10 @@ pub enum Found {
     Model(Line),
     /// Something was learned and not saved.
     Waits,
+    /// Whether there is a module on pin 2. Without one, what looked for it sends from the inside.
+    Module(bool),
+    /// What has pin 2, in its own words, when that is why the work is about to fail.
+    HeldBy(Line),
     Kind(Kind),
     /// The remote that it is for.
     For(Line),
@@ -349,6 +360,10 @@ pub enum Reason {
     Taken,
     /// The signal came apart on its way out.
     Late,
+    /// Something else has pin 2.
+    PinInUse,
+    /// The 5 V of the module did not start.
+    NoPower(Fault),
     /// Nobody said why.
     Unsaid,
 }
@@ -357,12 +372,13 @@ impl Reason {
     pub const fn code(self) -> ProblemCode {
         match self {
             Self::NoCard => ProblemCode::NoCard,
-            Self::NotRead | Self::Late | Self::Unsaid => ProblemCode::Failed,
+            Self::NotRead | Self::Late | Self::NoPower(_) | Self::Unsaid => ProblemCode::Failed,
             Self::Full => ProblemCode::Full,
             Self::NotInfrared | Self::Newer => ProblemCode::Unsupported,
             Self::Damaged | Self::NotSendable | Self::TooLong => ProblemCode::Invalid,
             Self::Gone => ProblemCode::NotFound,
             Self::Taken => ProblemCode::Exists,
+            Self::PinInUse => ProblemCode::Busy,
         }
     }
 

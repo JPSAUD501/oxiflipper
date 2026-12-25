@@ -5,6 +5,7 @@
 use oxiflipper_design::{Alphabet, Key, Keyboard, LONGEST, Line, Scroll, Text};
 use oxiflipper_files::Place;
 use oxiflipper_infrared::{Message, Protocol};
+use oxiflipper_ports::Fault;
 
 use crate::{
     ASSETS, Infrared, Looks, Reason, Trouble,
@@ -67,8 +68,13 @@ pub fn all(give: &mut dyn FnMut(&'static str, Infrared)) {
     editing(give, &saved, &of_tv);
     universal(give);
 
-    give("", new(Screen::Options { selected: 0 }, Learned::new(Kind::Tv)));
-    give("power", new(Screen::Options { selected: 1 }, Learned::new(Kind::Tv)));
+    let options = |selected| new(Screen::Options { selected, is_looking: false }, Learned::new(Kind::Tv));
+    give("", options(0));
+    give("power", options(1));
+    give("signals", options(3));
+    let there =
+        Screen::Done { heading: words::MODULE_THERE, body: oxiflipper_ui::Both("", ""), then: Goal::Options(1) };
+    give("module", new(there, Learned::new(Kind::Tv)));
     problems(give, &saved, &of_tv);
 }
 
@@ -287,6 +293,8 @@ fn problems(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
         ("gone", not_sent, Reason::Gone, None),
         ("no-card", not_sent, Reason::NoCard, None),
         ("late", not_sent, Reason::Late, None),
+        ("pin", not_sent, Reason::PinInUse, None),
+        ("power", Heading::Words(words::NO_POWER), Reason::NoPower(Fault::Charging), None),
         ("not-heard", Heading::Words(words::NOT_READ), Reason::Unsaid, None),
         ("taken", Heading::Words(words::NOTHING_CHANGED), Reason::Taken, None),
         ("damaged", Heading::Damaged(11), Reason::Damaged, Some(152)),

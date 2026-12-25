@@ -12,14 +12,14 @@ use oxiflipper_area_infrared as infrared;
 use oxiflipper_catalog::{Found, Held, System, Work};
 use oxiflipper_design::{HOLD, Key, Line, Turn};
 use oxiflipper_infrared::{Decoder, Index, Message, Protocol, Raw, SILENCE};
-use oxiflipper_ports::{self as ports, Desk, Files, Sender, Slot, serve};
+use oxiflipper_ports::{self as ports, Desk, Files, Late, Pin, Sender, Slot, Taken, serve};
 use oxiflipper_pretend::{Ear, Play, Tasks};
 use oxiflipper_protocol::oxi::{
     Effect, InfraredEdit, InfraredEditChange, InfraredFacts, InfraredListen, InfraredSave, InfraredSaveResult,
     InfraredSend, InfraredSignals, InfraredTry, InfraredTryResult, JobFound, ProblemCode, Request, ScreenContent,
     ScreenSays, SignalSend, SignalSendResult,
 };
-use oxiflipper_signal::{Decoder as _, Level, Pulse};
+use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{App as _, By, Ending, Language, OPEN, Order, Permit, Rooms, Told, Work as _, settings::Units};
 
@@ -127,6 +127,34 @@ struct Room {
     ending: Cell<Option<Ending>>,
     /// Who let each of those that sent do it.
     senders: RefCell<Vec<By>>,
+    light: Cell<infrared::Light>,
+    /// Where each of them went out, and whether there were 5 V on the header.
+    lit: RefCell<Vec<(infrared::Light, bool)>>,
+}
+
+/// Notes what the emitter lights.
+struct Noted<'r> {
+    emitter: oxiflipper_pretend::Emitter,
+    room: &'r Room,
+}
+
+impl ports::Emitter for Noted<'_> {
+    fn start(&mut self, carrier: Carrier) {
+        self.room.lit.borrow_mut().push((self.room.light.get(), self.room.pretend.header.power.is_on()));
+        self.emitter.start(carrier);
+    }
+
+    fn poll_play(&mut self, cx: &mut Context<'_>, pulses: &[Pulse]) -> Poll<Result<usize, Late>> {
+        self.emitter.poll_play(cx, pulses)
+    }
+
+    fn poll_left(&mut self, cx: &mut Context<'_>, microseconds: u32) -> Poll<Result<(), Late>> {
+        self.emitter.poll_left(cx, microseconds)
+    }
+
+    fn rest(&mut self) {
+        self.emitter.rest();
+    }
 }
 
 /// The task that has the drivers.
@@ -137,13 +165,16 @@ async fn work(room: &Room) {
         let Work::Infrared(work) = work else { panic!("it is of the infrared area") };
         let (stop, tell) = (running.stop(), running.tell());
         let permit = permit.map(Allowed);
-        let (mut ear, mut emitter) = (room.pretend.ear.clone(), room.pretend.emitter.clone());
-        let sender = permit.as_ref().filter(|Allowed(permit)| permit.effect() == Effect::Sends).map(|permit| {
+        let mut ear = room.pretend.ear.clone();
+        let mut emitter = Noted { emitter: room.pretend.emitter.clone(), room };
+        let oxiflipper_pretend::Header { mut pins, mut power } = room.pretend.header.clone();
+        let out = permit.as_ref().filter(|Allowed(permit)| permit.effect() == Effect::Sends).map(|permit| {
             room.senders.borrow_mut().push(permit.0.by());
-            Sender::new(&mut emitter, permit, stop)
+            let sender = Sender::new(&mut emitter, permit, stop);
+            infrared::Out { sender, light: &room.light, power: &mut power, permit }
         });
         let clock = &room.pretend.clock;
-        let ports = infrared::Ports { files: Files::new(&room.desks[0]), ear: &mut ear, sender, clock };
+        let ports = infrared::Ports { files: Files::new(&room.desks[0]), ear: &mut ear, out, pins: &mut pins, clock };
         let held = rooms.of(place).infrared();
         room.ending.set(running.run(clock, || infrared::run(&work, ports, held, stop, &tell)).await);
     }
@@ -193,6 +224,8 @@ impl World {
             is_mounted: Cell::new(false),
             ending: Cell::new(None),
             senders: RefCell::default(),
+            light: Cell::default(),
+            lit: RefCell::default(),
         }));
         let mut tasks = Tasks::new();
         tasks.add(async move {
@@ -361,8 +394,18 @@ impl World {
 
 impl Port {
     fn new() -> Self {
-        let device = Device::new(System::default(), Turn::Landscape, Language::English);
-        Self { device, world: World::new() }
+        Self::with(System::default())
+    }
+
+    fn with(system: System) -> Self {
+        Self { device: Device::new(system, Turn::Landscape, Language::English), world: World::new() }
+    }
+
+    /// Where the light goes out is chosen in the settings.
+    fn sending_from(send_from: infrared::SendFrom) -> Self {
+        let mut system = System::default();
+        system.options.infrared.send_from = send_from;
+        Self::with(system)
     }
 
     /// Where a person has learned two buttons of a TV, and still listens.
@@ -562,6 +605,41 @@ fn a_remote_opens_on_the_keys_that_were_used_last() {
     // The others are one step back.
     port.press(&[Key::Back, Key::Up]);
     assert_eq!(port.messages(), [8, 2].map(nec));
+}
+
+/// With "Automatic" the module goes when it is there, its 5 V go with it, and the LED inside is never used in its place
+/// without a word.
+#[test]
+fn a_module_is_looked_for_before_each_send() {
+    use infrared::{Light::*, SendFrom};
+    let mut port = Port::sending_from(SendFrom::Automatic);
+    let oxiflipper_pretend::Header { pins, mut power } = port.world.room.pretend.header.clone();
+    open(&mut port);
+    port.press(&[Key::Up]);
+    pins.hold(Pin::A7, Some(false));
+    port.press(&[Key::Up]);
+    assert!(!power.is_on(), "what was turned on for the module goes off with it");
+    // The person had them on.
+    ports::Power::poll_on(&mut power, &mut Context::from_waker(Waker::noop())).is_ready();
+    port.press(&[Key::Up]);
+    assert!(power.is_on());
+    assert_eq!(port.world.room.lit.take(), [(Inside, false), (Module, true), (Module, true)]);
+
+    ports::Power::turn_off(&mut power);
+    power.fail(Some(ports::Fault::BatteryLow));
+    port.press(&[Key::Up]);
+    assert!(port.read().contains("The battery is too low"), "{}", port.read());
+    assert_eq!(port.world.room.lit.take(), []);
+}
+
+#[test]
+fn what_has_the_pin_of_the_module_is_not_disturbed() {
+    let mut port = Port::sending_from(infrared::SendFrom::Pin2);
+    port.world.room.pretend.header.pins.use_by(Taken { by: ports::Holder::of("Logger"), is_cable: false });
+    open(&mut port);
+    port.press(&[Key::Up]);
+    assert!(port.read().contains("Pin 2 is in use"), "{}", port.read());
+    assert!(port.world.plays().is_empty());
 }
 
 /// Of what went out last. A silence comes before it.

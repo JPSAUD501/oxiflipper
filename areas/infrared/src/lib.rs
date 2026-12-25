@@ -23,6 +23,7 @@ mod button;
 mod held;
 mod jobs;
 mod keys;
+mod light;
 mod scenes;
 mod screen;
 mod show;
@@ -33,6 +34,7 @@ pub use button::{Button, Kind};
 pub use held::{Hearing, Held};
 pub use jobs::{Ports, run};
 pub use keys::{Heard, Learned, State};
+pub use light::{Light, Out};
 pub use screen::Layer;
 pub use work::{Edit, Found, HearAs, How, Looks, Reason, Through, To, Trouble, What, Which, Work};
 
@@ -82,10 +84,10 @@ impl Choice for SendFrom {
 }
 
 impl Options {
-    const fn through(&self) -> Through {
+    const fn through(&self, takes_over: bool) -> Through {
         match self.send_from {
             SendFrom::Inside => Through::Inside,
-            SendFrom::Pin2 => Through::Pin2 { is_powered: self.power_module },
+            SendFrom::Pin2 => Through::Pin2 { is_powered: self.power_module, takes_over },
             SendFrom::Automatic => Through::Automatic,
         }
     }
@@ -110,6 +112,11 @@ pub struct Infrared {
     most: Option<u8>,
     /// What the work that goes on said before it fails.
     trouble: Option<Trouble>,
+    /// Whether there was a module on pin 2 when something looked last.
+    has_module: Option<bool>,
+    /// What had pin 2, and whether the person said that it makes room.
+    held_by: Line,
+    takes_over: bool,
     gave: Gave,
 }
 
@@ -144,6 +151,9 @@ impl Infrared {
             session: 0,
             most: None,
             trouble: None,
+            has_module: None,
+            held_by: Line::default(),
+            takes_over: false,
             gave: Gave::default(),
         }
     }
@@ -154,7 +164,7 @@ impl Infrared {
     }
 
     const fn goes_by(&mut self, options: &Options) {
-        (self.through, self.hear_as, self.layer) = (options.through(), options.hear_as, options.layer);
+        (self.through, self.hear_as, self.layer) = (options.through(self.takes_over), options.hear_as, options.layer);
     }
 
     fn of(path: Line, then: Goal) -> Self {
@@ -206,7 +216,7 @@ impl Area for Infrared {
             Opens::Screen(At { entry: "universal", row, .. }) => {
                 empty(Screen::Universal { selected: row.unwrap_or(0).min(LIBRARIES.len()) })
             }
-            Opens::Screen(At { entry: "options", .. }) => empty(Screen::Options { selected: 0 }),
+            Opens::Screen(At { entry: "options", .. }) => empty(Screen::Options { selected: 0, is_looking: false }),
             Opens::File(path) | Opens::Screen(At { entry: "", about: path, .. }) => {
                 Self::of(Line::whole(path)?, Goal::Remote)
             }
@@ -284,6 +294,7 @@ impl Area for Infrared {
             Screen::Learn { sent: sent @ Sent::Now, .. } => *sent = Sent::Nothing,
             Screen::Root { waits: waits @ None, .. } => *waits = Some(false),
             Screen::Naming { is_looked_up: is_looked_up @ false, .. } => *is_looked_up = true,
+            Screen::Options { is_looking: is_looking @ true, .. } => *is_looking = false,
             Screen::Learn { .. } if self.keys.count() > 0 => {
                 self.screen = Screen::Learned { selected: 0 };
                 return Change::Opened.into();
@@ -359,11 +370,20 @@ impl Area for Infrared {
                 let from = self.from;
                 self.go(from)
             }
+            // Nothing is sent by that alone: the next key does it.
+            (Returned::Answer(Answer::Yes), Screen::Problem { before, .. }) => {
+                let before = *before;
+                self.takes_over = true;
+                self.goes_by(around.options);
+                self.go(before)
+            }
             (Returned::Answer(Answer::Yes | Answer::NotDone(_)), _) => Change::Returned.into(),
             (Returned::NotOpened(code), screen) => {
                 let (heading, before) = match screen {
                     Screen::Edit { selected } => (words::NOTHING_CHANGED, Goal::Edit(*selected)),
                     Screen::Universal { selected } => (words::DOES_NOT_OPEN, Goal::Universal(*selected)),
+                    Screen::Options { selected, .. } => (words::DOES_NOT_OPEN, Goal::Options(*selected)),
+                    Screen::Problem { before, .. } => (words::DOES_NOT_OPEN, *before),
                     _ => (words::DOES_NOT_OPEN, Goal::Root(0)),
                 };
                 let heading = if code == ProblemCode::Busy { oxiflipper_ui::words::common::TOO_MANY } else { heading };
@@ -440,6 +460,8 @@ impl Infrared {
                 *waits = Some(true);
                 return Change::Moved.into();
             }
+            (Found::Module(is_there), ..) => self.has_module = Some(is_there),
+            (Found::HeldBy(name), ..) => self.held_by = name,
             (Found::Kind(kind), Screen::Opening { .. }, Keys::Learned(learned)) => *learned = Learned::new(kind),
             (Found::For(path), Screen::Opening { .. }, Keys::Learned(learned)) => {
                 learned.add();

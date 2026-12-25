@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_ports::Fault;
 use oxiflipper_ui::Both;
 
 use crate::Reason;
@@ -127,6 +128,13 @@ pub const NEW_REMOTE: Both = Both("New remote", "Novo controle");
 
 pub const SEND_FROM: Both = Both("Send from", "Enviar por");
 pub const POWER_MODULE: Both = Both("5 V out", "Saída 5 V");
+pub const IR_SIGNALS: Both = Both("IR signals", "Sinais IV");
+/// OK looks for a module on pin 2.
+pub const LOOK: Both = Both("Look", "Procurar");
+pub const MODULE_THERE: Both = Both("The module is there", "O módulo está lá");
+pub const NO_MODULE: Both = Both("No module", "Sem módulo");
+pub const NO_POWER: Both = Both("No 5 V on the pin", "Sem 5 V no pino");
+pub const USE_HERE: Both = Both("Use here", "Usar aqui");
 
 pub const READING: Both = Both("Reading", "Lendo");
 pub const READ: Both = Both("Read", "Lido");
@@ -151,6 +159,14 @@ impl Reason {
             Self::Gone => Both("It is not there any more", "Não está mais lá"),
             Self::Taken => IN_USE,
             Self::Unsaid => Both("", ""),
+            Self::PinInUse => Both("Pin 2 is in use", "O pino 2 está em uso"),
+            Self::NoPower(Fault::TooMuchCurrent) => {
+                Both("The module asks for too much. Unplug it", "O módulo puxa demais. Desligue-o")
+            }
+            Self::NoPower(Fault::BatteryLow) => Both("The battery is too low", "A bateria está fraca"),
+            Self::NoPower(Fault::Charging) => {
+                Both("USB is charging. Unplug the cable", "O USB está carregando. Tire o cabo")
+            }
             Self::Late => Both("The device was too busy", "O aparelho não deu conta"),
         }
     }
