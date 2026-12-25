@@ -10,9 +10,12 @@ publish.workspace = true
 [dependencies]
 oxiflipper-desfire = { path = "../../../protocols/desfire" }
 oxiflipper-emv = { path = "../../../protocols/emv" }
+oxiflipper-felica = { path = "../../../protocols/felica" }
 oxiflipper-files.workspace = true
 oxiflipper-golden.workspace = true
+oxiflipper-iso15693 = { path = "../../../protocols/iso15693" }
 oxiflipper-nfc = { path = "../../../protocols/nfc" }
+oxiflipper-slix = { path = "../../../protocols/slix" }
 oxiflipper-st25tb = { path = "../../../protocols/st25tb" }
 oxiflipper-type4 = { path = "../../../protocols/type4" }
 oxiflipper-ultralight = { path = "../../../protocols/ultralight" }
