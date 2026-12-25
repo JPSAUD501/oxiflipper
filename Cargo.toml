@@ -1,15 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/design", "crates/gallery", "crates/golden", "crates/ui", "crates/simulator", "firmware", "tools/oracle/recorder"]
+# A new crate in this folder is a member without a change here. Whoever needs a protocol names it by its path.
+members = ["crates/*", "firmware", "tools/oracle/recorder"]
 # The firmware only builds for the Flipper: `cargo firmware`.
-default-members = [
-    "crates/design",
-    "crates/gallery",
-    "crates/golden",
-    "crates/ui",
-    "crates/simulator",
-    "tools/oracle/recorder",
-]
+default-members = ["crates/*", "tools/oracle/recorder"]
 
 [workspace.package]
 version = "0.1.0"
@@ -23,6 +17,8 @@ oxiflipper-design = { path = "crates/design" }
 oxiflipper-gallery = { path = "crates/gallery" }
 oxiflipper-golden = { path = "crates/golden" }
 oxiflipper-ui = { path = "crates/ui" }
+# Only for tests, so none of it reaches the device.
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

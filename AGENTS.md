@@ -110,6 +110,8 @@ Most code changes need no change to the docs. Agents can read the code. But when
 - `crates/simulator` - draws on a computer, with the same code: `docs/screens`, `docs/design/gallery` and `assets/brand`.
 - `crates/golden` - what Momentum answers to signals and files, recorded for the tests of our protocols. Only tests use it.
 - `tools/oracle` - the program that records them: Momentum's own C, built for a computer.
+- `crates/signal` - what every protocol made of pulses shares: the pulse, encoders and decoders, bits and checksums.
+- `crates/files` - the text format of the Flipper's files, read, written and saved as a stream.
 - `firmware` - the device: display, keys, and the program that joins them to the UI. The only crate that knows the chip.
 - `scripts` - what is not Rust.
 

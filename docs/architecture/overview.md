@@ -7,7 +7,9 @@ flowchart LR
     ui["crates/ui<br>screens, languages"]
     gallery["crates/gallery<br>the pieces at work"]
     sim["crates/simulator<br>draws the pictures"]
-    later["one crate per protocol family<br>or file format, as they come"]
+    protocols["protocols/*<br>one crate per family"]
+    signal["crates/signal<br>pulses, encoders, decoders"]
+    files["crates/files<br>the text format of the files"]
   end
   fw["firmware<br>the chip and its peripherals"]
   ui --> design
@@ -15,7 +17,9 @@ flowchart LR
   sim --> ui
   sim --> gallery
   fw --> ui
-  fw --> later
+  fw --> protocols
+  protocols --> signal
+  protocols --> files
 ```
 
 The arrows point at what a crate depends on. Nothing depends on `firmware`.
@@ -38,7 +42,13 @@ This is what makes the project testable. A protocol is checked against captures 
 
 **No `.fap` apps.** Running apps made for other firmwares means offering their C interface, with thousands of functions and the memory model behind them, and that would decide our architecture for us. What we keep compatible is the person's files, which are the part they cannot get back.
 
+**A protocol never waits.** It is given pulses, or pieces of a file, and gives back what it found, so the same code runs against a capture and against a radio. Waiting for a card or a timer is up to whoever has it. Nothing has to fit in memory as a whole: a signal is sent a piece at a time from a `Source`, and a line of a file can be longer than the room there is for it.
+
 **Files stay compatible.** The formats are described in upstream's `documentation/file_formats`. They are part of our contract with the person.
+
+**A save copies what it does not change.** A new file is made of ranges of the old one, byte by byte, and of the lines that are new. So a comment, and a field that only another firmware knows, are still there after a change here. Upstream writes some files again from what it understood of them, and loses the rest.
+
+**Numbers in a file are read strictly.** Upstream takes the `38000` of `38000Hz`, ignores values that are left over, and reads any word that is not `true` as `false`. Here each of these is an error with its line, because a signal that is sent wrong is worse than one that is not sent.
 
 **Momentum judges our protocols, and its answers are recorded.** Its captures alone say too little: many have no expected values, and most protocols have none. So [`tools/oracle`](../../tools/oracle) builds its C for a computer and writes down what it answers, and our tests compare with that. The C stays out of `cargo test` and out of the firmware. Where Momentum itself is wrong, the oracle's README has the input that shows it, and we choose.
 
