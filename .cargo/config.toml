@@ -16,6 +16,7 @@ device-lint = [
     "--package=oxiflipper-gps",
     "--package=oxiflipper-hash",
     "--package=oxiflipper-hid",
+    "--package=oxiflipper-ibutton",
     "--package=oxiflipper-infrared",
     "--package=oxiflipper-link",
     "--package=oxiflipper-modules",
@@ -36,6 +37,8 @@ device-lint = [
 screens = "run --quiet --package oxiflipper-simulator -- screens"
 gallery = "run --quiet --package oxiflipper-simulator -- gallery"
 brand = "run --quiet --package oxiflipper-simulator -- brand"
+# Our protocols against Momentum's own code. tools/oracle/README.md says what to build first.
+oracle = "test --no-fail-fast --test oracle --"
 protocol = "run --quiet --package oxiflipper-protocol-gen"
 oxi = "run --quiet --package oxiflipper-oxi --"
 modules = "run --quiet --package oxiflipper-pack --"

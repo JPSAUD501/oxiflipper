@@ -6,6 +6,7 @@
 #include "oracle.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -197,7 +198,12 @@ void put_number(const char* key, int64_t value) {
 
 void put_double(const char* key, double value) {
     start_value(key);
-    fprintf(out, "%.9g", value);
+    // JSON has no word for what is not a number.
+    if(isfinite(value)) {
+        fprintf(out, "%.9g", value);
+    } else {
+        fputs("null", out);
+    }
 }
 
 void put_bool(const char* key, bool value) {
@@ -221,6 +227,14 @@ void put_hex(const char* key, const void* bytes, size_t size) {
         fprintf(out, "%02X", ((const uint8_t*)bytes)[i]);
     }
     fputc('"', out);
+}
+
+void put_words(const char* key, const uint32_t* items, size_t count) {
+    open_list(key);
+    for(size_t i = 0; i < count; i++) {
+        put_number(NULL, items[i]);
+    }
+    close_list();
 }
 
 void put_pulses(const char* key, const Pulses* pulses) {
@@ -381,6 +395,7 @@ static _Noreturn void serve(char* line) {
         {"nfc", answer_nfc},
         {"nfc-base", answer_nfc_base},
         {"nfc-chip", answer_nfc_chip},
+        {"ibutton", answer_ibutton},
         {"cc1101", answer_cc1101},
         {"u2f", answer_u2f},
     };

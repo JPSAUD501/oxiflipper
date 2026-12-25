@@ -3,12 +3,12 @@ resolver = "3"
 # A new crate in one of these folders is a member without a change here. Whoever needs a protocol names it by its path.
 # A new app also goes into crates/apps.
 members = [
-    "apps/*", "crates/*", "protocols/*", "firmware", "firmware/modules", "tools/modules", "tools/oracle/live",
+    "apps/*", "crates/*", "protocols/*", "firmware", "firmware/modules", "tools/modules", "tools/oracle/compare", "tools/oracle/live",
     "tools/oracle/recorder", "tools/oxi",
 ]
 # The firmware only builds for the Flipper: `cargo firmware`.
 default-members = [
-    "apps/*", "crates/*", "protocols/*", "tools/modules", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
+    "apps/*", "crates/*", "protocols/*", "tools/modules", "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
 ]
 
 [workspace.package]
@@ -31,6 +31,7 @@ oxiflipper-hash = { path = "crates/hash" }
 oxiflipper-kit = { path = "crates/kit" }
 oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
+oxiflipper-oracle = { path = "tools/oracle/compare" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-ports = { path = "crates/ports" }
 oxiflipper-protocol = { path = "crates/protocol" }
@@ -50,6 +51,9 @@ embassy-time-driver = { git = "https://github.com/embassy-rs/embassy", rev = "8d
 embassy-time-queue-utils = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
 # Only for tests, so none of it reaches the device.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+# Only for what talks to the oracle.
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
