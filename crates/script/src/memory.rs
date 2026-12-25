@@ -9,6 +9,10 @@
 //! A value names a block by its number, and the table says where the block is. So a block can move without anyone who
 //! holds it noticing: the collector slides every living block down over the dead ones, and the free part is always one
 //! piece.
+//!
+//! The number stays for as long as the block lives, so the table can end no earlier than at the highest one in use. A
+//! script that had thousands of values at the same time can leave a word for each of them behind, for as long as one of the
+//! last is in use. What it threw away one after the other leaves nothing.
 
 use core::cell::Cell;
 use core::ops::Range;
@@ -64,6 +68,7 @@ struct Entry(u32);
 impl Entry {
     const MARK: u32 = 1 << 20;
     const OWNED: u32 = 1 << 21;
+    const FREE: Self = Self(0);
 
     fn new(at: u16, shape: Shape, detail: u8) -> Self {
         Self(at as u32 | (shape as u32) << 16 | (detail as u32) << 24)
@@ -108,6 +113,10 @@ pub(crate) enum Root {
     Global,
     /// The value of the last statement, or what a function gave back to its host.
     Result,
+    /// What the last run gave to the host.
+    Returned,
+    /// What the host made or read since the last run.
+    Held,
     /// What the host asked to keep.
     Kept,
     /// The name that an error is about.
@@ -130,7 +139,7 @@ pub(crate) struct Memory<'m> {
     /// The unit that runs or is being made, and the byte where it starts.
     unit: u16,
     code: usize,
-    roots: [Value; 4],
+    roots: [Value; 6],
     /// How many blocks are [`Shape::Gone`].
     pub gone: usize,
     /// Words moved and scanned, for who counts the steps.
@@ -153,7 +162,7 @@ impl<'m> Memory<'m> {
             units: [NONE; UNITS],
             unit: NONE,
             code: 0,
-            roots: [Value::UNDEFINED; 4],
+            roots: [Value::UNDEFINED; 6],
             gone: 0,
             work: Cell::new(0),
             fault: Cell::new(Fault::Memory),
@@ -350,7 +359,7 @@ impl<'m> Memory<'m> {
     /// Makes sure that so many words more fit on the stack.
     pub fn reserve(&mut self, words: usize) -> Result<(), Raised> {
         if self.room() < words {
-            self.collect();
+            self.collect_for(words);
             if self.room() < words {
                 return Err(self.raise(Fault::Memory));
             }
@@ -395,10 +404,12 @@ impl<'m> Memory<'m> {
         if words > self.words.len() {
             return Err(self.raise(Fault::Memory));
         }
-        // One more word than the block and its head, because the table may have to grow for it.
-        self.reserve(words + 2 + HEADROOM)?;
-        if self.free == NONE {
-            self.grow_table(words + 1 + HEADROOM)?;
+        let needed = words + 1 + HEADROOM;
+        if self.room() < needed || self.free == NONE {
+            self.collect_for(needed);
+            if self.room() < needed || self.free == NONE {
+                return Err(self.raise(Fault::Memory));
+            }
         }
         let block = self.free;
         self.free = self.entry(block).at();
@@ -424,23 +435,6 @@ impl<'m> Memory<'m> {
         }
     }
 
-    /// Makes room for more blocks in the table, which moves every block up.
-    fn grow_table(&mut self, spare: usize) -> Result<(), Raised> {
-        let old = self.base;
-        let more = (old / 4).max(8).min(self.room() - spare).min(NONE as usize - old);
-        if more == 0 {
-            return Err(self.raise(Fault::Memory));
-        }
-        self.shift(old..self.top, old + more);
-        self.base += more;
-        self.top += more;
-        for block in (old..old + more).rev() {
-            self.release(block as u16);
-        }
-        self.settle();
-        Ok(())
-    }
-
     fn release(&mut self, block: u16) {
         self.set_entry(block, Entry::new(self.free, Shape::Free, 0));
         self.free = block;
@@ -458,7 +452,7 @@ impl<'m> Memory<'m> {
             let is_last = |memory: &Self| memory.head(block) + old + 1 == memory.top;
             let needed = |memory: &Self| HEADROOM + if is_last(memory) { words - old } else { words + 1 };
             if self.room() < needed(self) {
-                self.collect();
+                self.collect_for(needed(self));
                 self.reserve(needed(self))?;
             }
             if !is_last(self) {
@@ -482,8 +476,13 @@ impl<'m> Memory<'m> {
 
     // The collector.
 
-    /// Marks what the stack and the roots reach, and slides it together over the rest.
     pub fn collect(&mut self) {
+        self.collect_for(HEADROOM);
+    }
+
+    /// Marks what the stack and the roots reach, slides it together over the rest, and fits the table to it. The table
+    /// leaves so many words free, if there are any.
+    fn collect_for(&mut self, needed: usize) {
         // The blocks that are marked and not looked into yet. Each has the next one in the place of its own number, so
         // no depth of objects in objects takes memory here.
         let mut grey = NONE;
@@ -511,6 +510,8 @@ impl<'m> Memory<'m> {
             }
         }
         self.slide();
+        self.fit_table(needed);
+        self.settle();
     }
 
     fn mark(&mut self, value: Value, grey: &mut u16) {
@@ -554,13 +555,42 @@ impl<'m> Memory<'m> {
                     {
                         *unit = NONE;
                     }
-                    self.release(block);
+                    self.set_entry(block, Entry::FREE);
                 }
             }
             from += size;
         }
         self.top = to;
-        self.settle();
+    }
+
+    /// Gives the table a place for every block and for some new ones, and moves the blocks to its end. It grows with what
+    /// is in use, and never with what was thrown away: when its places run out, there is a collection first. A block keeps
+    /// its number, so the table ends at the last one that is in use, and new blocks take the lowest numbers.
+    fn fit_table(&mut self, needed: usize) {
+        let (old, mut count, mut least) = (self.base, 0, 0);
+        for block in 0..old {
+            if self.shape(block as u16) != Shape::Free {
+                count += 1;
+                least = block + 1;
+            }
+        }
+        self.add_work(old);
+        let used = self.top - old;
+        let room = self.words.len().saturating_sub(least + used + self.depth);
+        // The more there is to look at, the more blocks between two collections.
+        let spare = (32 + used / 16).min(room.saturating_sub(needed).div_ceil(4));
+        self.base = least.max(count + spare);
+        if self.base != old {
+            self.shift(old..self.top, self.base);
+            self.top = self.base + used;
+            self.fill(old, self.base.saturating_sub(old), Entry::FREE.0);
+        }
+        self.free = NONE;
+        for block in (0..self.base as u16).rev() {
+            if self.shape(block) == Shape::Free {
+                self.release(block);
+            }
+        }
     }
 
     /// The next object that its host has to let go of.

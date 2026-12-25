@@ -16,7 +16,7 @@ use crate::code::{Count, Step, TEXT_HEAD, name_value};
 use crate::fault::{Fault, Raised};
 use crate::memory::{HEADROOM, Memory, Root, Shape};
 use crate::object::Names;
-use crate::value::{Spot, Tag, Value};
+use crate::value::{Kind, Spot, Tag, Value};
 use crate::word::Word;
 
 /// Why the machine stands still.
@@ -104,18 +104,10 @@ impl<'m> Machine<'m> {
         Ok(stop)
     }
 
-    /// Hands a value to the host. What the host held until now is let go of.
+    /// Hands a value to the host.
     fn give(&mut self, value: Value) -> Stop {
         self.memory.set_root(Root::Result, value);
-        if self.frame == 0 {
-            self.memory.depth = 0;
-        }
         Stop::Returned(value)
-    }
-
-    /// Holds a value that the host has. While the script runs, its stack has no place for one.
-    pub fn hold(&mut self, value: Value) -> Result<(), Raised> {
-        if self.is_waiting() || self.is_idle() { self.push(value) } else { Ok(()) }
     }
 
     /// Runs a file. Its names go to an object.
@@ -443,9 +435,14 @@ impl<'m> Machine<'m> {
                 let value = self.get(self.below(0), name)?;
                 self.set_below(0, value);
             }
-            Step::GetKeep | Step::Method => {
+            Step::GetKeep => {
                 let value = self.get(self.below(0), name)?;
                 self.memory.push(value);
+            }
+            Step::Method => {
+                let value = self.get(self.below(0), name)?;
+                self.memory.push(value);
+                self.expect_call(value, name);
             }
             Step::Set => {
                 let value = self.below(0);
@@ -459,7 +456,10 @@ impl<'m> Machine<'m> {
                 match step {
                     Step::Index => self.replace(2, value),
                     Step::IndexKeep => self.memory.push(value),
-                    _ => self.set_below(0, value),
+                    _ => {
+                        self.set_below(0, value);
+                        self.expect_call(value, key);
+                    }
                 }
             }
             Step::SetIndex => {
@@ -598,6 +598,13 @@ impl<'m> Machine<'m> {
             Step::MisplacedReturn => return Err(self.memory.raise(Fault::MisplacedReturn)),
         }
         Ok(None)
+    }
+
+    /// A member is about to be called. When that cannot be, the script ends there, and its name is what the error is about.
+    fn expect_call(&mut self, member: Value, name: Value) {
+        if !matches!(self.kind(member), Kind::Function | Kind::Foreign) {
+            self.memory.set_root(Root::Subject, name);
+        }
     }
 
     // Values.

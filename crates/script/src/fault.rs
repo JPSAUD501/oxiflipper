@@ -18,9 +18,9 @@ pub enum Fault {
 
     /// Nothing has the name in the subject.
     NotDefined,
-    /// What is called is not a function.
+    /// What is called is not a function. The subject is its name, if it was to be a member of something.
     NotCallable,
-    /// The value has no such member.
+    /// The value has no member with the name in the subject.
     NoMember,
     /// The value does not take a member, or not there.
     NotWritable,

@@ -11,8 +11,8 @@ use crate::word::Word;
 
 /// A value of a script: a number, a text, an object. It is one word, and only the script it came from can read it.
 ///
-/// What takes memory lives for as long as the script can reach it. A host that holds a value for longer than one answer
-/// asks the script to [keep](crate::Script::keep) it.
+/// What takes memory lives for as long as the script can reach it. A host that holds a value for longer than up to the next
+/// [run](crate::Script::run) asks the script to [keep](crate::Script::keep) it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Value(NonZeroU32);
 

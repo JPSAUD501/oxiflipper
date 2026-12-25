@@ -355,6 +355,11 @@ impl Machine<'_> {
         }
     }
 
+    fn no_member(&mut self, key: Value) -> Raised {
+        self.memory.set_root(Root::Subject, key);
+        self.memory.raise(Fault::NoMember)
+    }
+
     pub fn get(&mut self, value: Value, key: Value) -> Result<Value, Raised> {
         let word = match key.tag() {
             Tag::Known(word) => Some(word),
@@ -374,10 +379,10 @@ impl Machine<'_> {
                 }
                 const METHODS: [Word; 6] =
                     [Word::At, Word::CharCodeAt, Word::IndexOf, Word::Slice, Word::ToUpperCase, Word::ToLowerCase];
-                native(&METHODS).ok_or_else(|| self.memory.raise(Fault::NoMember))
+                native(&METHODS).ok_or_else(|| self.no_member(key))
             }
-            Kind::Number => native(&[Word::ToString]).ok_or_else(|| self.memory.raise(Fault::NoMember)),
-            Kind::Function | Kind::Foreign => native(&[Word::Apply]).ok_or_else(|| self.memory.raise(Fault::NoMember)),
+            Kind::Number => native(&[Word::ToString]).ok_or_else(|| self.no_member(key)),
+            Kind::Function | Kind::Foreign => native(&[Word::Apply]).ok_or_else(|| self.no_member(key)),
             Kind::Array => {
                 if let Some(index) = index {
                     return Ok(self.element(value, index));
@@ -394,7 +399,7 @@ impl Machine<'_> {
             }
             Kind::Buffer => match word {
                 Some(Word::ByteLength) => Ok(Value::int(self.bytes(value).len() as i32)),
-                _ => native(&[Word::Slice, Word::GetPtr]).ok_or_else(|| self.memory.raise(Fault::NoMember)),
+                _ => native(&[Word::Slice, Word::GetPtr]).ok_or_else(|| self.no_member(key)),
             },
             Kind::View => {
                 let block = value.as_block().unwrap_or_default();
@@ -408,12 +413,12 @@ impl Machine<'_> {
                     _ => match (key.as_int(), index) {
                         (Some(_), Some(index)) => self.read_element(value, index),
                         (Some(_), None) => Ok(Value::UNDEFINED),
-                        _ => Err(self.memory.raise(Fault::NoMember)),
+                        _ => Err(self.no_member(key)),
                     },
                 }
             }
             Kind::Object => self.get_field(value, key),
-            Kind::Undefined | Kind::Null | Kind::Boolean => Err(self.memory.raise(Fault::NoMember)),
+            Kind::Undefined | Kind::Null | Kind::Boolean => Err(self.no_member(key)),
         }
     }
 

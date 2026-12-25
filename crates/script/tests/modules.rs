@@ -566,13 +566,13 @@ fn on_bench<T>(
     source: &[u8],
     acts: &[(u32, Act)],
     until: u32,
-    look: impl FnOnce(&Bench, Event<Call, &'static str>) -> T,
+    look: impl FnOnce(&mut Bench, Event<Call, &'static str>) -> T,
 ) -> T {
     let mut memory = vec![0; 48 * 1024];
     let mut script = Script::new(&mut memory).expect("there is memory");
     let mut bench = Bench::new(&mut script, acts);
     let end = bench.run(source, until);
-    look(&bench, end)
+    look(&mut bench, end)
 }
 
 #[test]
@@ -623,6 +623,37 @@ fn the_gui_example_goes_through_its_screens() {
     });
 }
 
+/// An app can be open for hours. What the modules hand to it, or make for nobody, does not pile up.
+#[test]
+fn a_loop_takes_no_more_memory_after_many_events() {
+    for (view, act, is_heard) in [
+        ("submenu", Act::Number("chosen", 1.0), true),
+        ("submenu", Act::Number("chosen", 0.5), true),
+        ("submenu", Act::Number("chosen", 0.5), false),
+        ("text_input", Act::Text("input", "a name that a person typed"), true),
+    ] {
+        let subscribe = if is_heard {
+            "loop.subscribe(view.chosen || view.input, function(_, item) { last = item; });"
+        } else {
+            ""
+        };
+        let source = format!(
+            "let loop = require('event_loop'); let view = require('gui/{view}').make(); let last;
+             {subscribe} require('gui').viewDispatcher.switchTo(view); loop.run('still ' + 'here');"
+        );
+        let room = |events| {
+            on_bench(source.as_bytes(), &vec![(0, act.clone()); events], 10, |bench, end| {
+                assert_eq!(end, Event::Idle, "{act:?} {events} times");
+                assert!(bench.acts.is_empty());
+                assert_eq!(bench.text(0).as_deref(), Ok("still here"));
+                bench.script.collect();
+                bench.script.room()
+            })
+        };
+        assert_eq!(room(10), room(100_000), "{act:?}");
+    }
+}
+
 /// The template of Momentum's SDK, in TypeScript, as its tools make a script of it: once as it is, and once minified.
 #[test]
 fn an_app_made_with_the_sdk_ends_with_its_button_and_with_back() {
@@ -666,7 +697,9 @@ fn a_module_says_what_is_wrong_with_a_call() {
     let given = Fault::WrongField { wanted: Kind::Text, given: Kind::Number };
     fails(&serial("setup('usart', 9600, {parity: 1})"), given.into(), "parity");
     fails(&serial("readBytes(1)"), Failure::Module("the serial port is not set up"), "");
-    fails(&serial("nothing()"), Fault::NotCallable.into(), "");
+    fails(&serial("nothing()"), Fault::NotCallable.into(), "nothing");
+    fails("let list = [1, 2];\nlist.map(function(x) { return x.y; });", Fault::NotCallable.into(), "map");
+    fails("let text = 'a,b';\ntext.split(',');", Fault::NoMember.into(), "split");
     let view = "let make = require('gui/dialog').make;\nmake();";
     fails(view, Fault::WrongThis { wanted: Kind::Object, given: Kind::Undefined }.into(), "");
 }

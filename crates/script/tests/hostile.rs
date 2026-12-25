@@ -5,7 +5,7 @@
 
 mod shell;
 
-use oxiflipper_script::{Event, Failure, Fault, Script};
+use oxiflipper_script::{Event, Failure, Fault, Function, Script, Text, Value};
 use proptest::prelude::*;
 use shell::{Outcome, Shell, cases};
 
@@ -188,6 +188,63 @@ fn a_script_that_failed_stays_that_way() {
     assert_eq!(script.run(100), Event::Failed(Failure::Script(Fault::NotDefined)));
     assert_eq!(script.run(100), Event::Idle);
     assert_eq!((script.subject(), script.place(0).map(|place| place.line)), (&b"zork"[..], Some(2)));
+}
+
+/// What was thrown away leaves its memory whole, also when it was a great many small things.
+#[test]
+fn garbage_takes_no_memory_from_what_comes_later() {
+    for garbage in ["x = x + 1", "x = 'abc'.slice(0, 2)", "x = {}", "x = [i]", "x = function() { return i; }"] {
+        for times in [0, 20_000] {
+            let source = format!(
+                "let x = 0.5; for (let i = 0; i < {times}; i++) {{ {garbage}; }} print(ArrayBuffer(47000).byteLength);"
+            );
+            assert_eq!(run(&source, 48 * 1024).printed, "47000 \n", "{garbage}, {times} times");
+        }
+    }
+}
+
+/// A radio or a timer can want something of a script that is in the middle of a loop.
+#[test]
+fn what_the_host_makes_lives_until_the_next_run() {
+    let source = "let join = function(a, b) { return a + b; }; let i = 0.5;
+        while (true) { i = i + 1; let text = 'at ' + i.toString(); if (text !== 'at ' + i.toString()) { die(text); } }";
+    let mut calls = 0;
+    for size in (700..3000).step_by(28) {
+        let mut memory = vec![0; size];
+        let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
+        script.open(b"loop.js").expect("there is memory");
+        script.read(source.as_bytes());
+        script.start(None);
+        for _ in 0..100 {
+            assert_eq!(script.run(61), Event::Paused, "in {size} bytes");
+            let (first, second) = (script.new_text(b"first text here, "), script.new_text(b"second text is here"));
+            let (number, list) = (script.new_number(0.25), script.new_list());
+            let (Ok(first), Ok(second), Ok(number), Ok(list)) = (first, second, number, list) else { continue };
+            if script.append(list, number).and_then(|()| script.append(list, second)).is_err() {
+                continue;
+            }
+            let read = |value| script.read_as(value).map(|text| script.text(text).to_vec()).unwrap_or_default();
+            assert_eq!((&*read(first), &*read(second)), (&b"first text here, "[..], &b"second text is here"[..]));
+            assert_eq!(script.element(list, 0), number);
+            assert_eq!(script.read_as(number), Some(0.25));
+            let global = script.global();
+            let Ok(join) = script.field::<Function>(global, "join") else { continue };
+            script.call(join, Value::UNDEFINED, &[first, second]);
+            let end = std::iter::repeat_with(|| script.run(5)).find(|event| *event != Event::Paused);
+            match end {
+                Some(Event::Returned(whole)) => {
+                    let whole: Text = script.read_as(whole).expect("it is a text");
+                    assert_eq!(script.text(whole), b"first text here, second text is here");
+                    calls += 1;
+                }
+                end => {
+                    assert_eq!(end, Some(Event::Failed(Failure::Script(Fault::Memory))));
+                    break;
+                }
+            }
+        }
+    }
+    assert!(calls > 5000, "{calls}");
 }
 
 /// The words that scripts are made of, in no order.

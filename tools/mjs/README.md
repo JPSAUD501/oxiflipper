@@ -47,6 +47,9 @@ Some things stop the whole device there, and are an error or just work here. The
 device: `Uint8Array(-1)`, a `return` outside of a function in a file that is loaded, and `toString(2)` of a number with 30
 digits or more in base 2.
 
+Ours has limits of its own: 63 KB of code in one file, 255 arguments written in a call, 64 files at a time, and 256 KB
+of memory. A script that goes past one ends with an error.
+
 ## What it is not
 
 It has 32 bits, unsigned `char`, the `printf` of Momentum and the `itoa` of newlib, but it is x86. A number that does not fit

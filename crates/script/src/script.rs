@@ -38,9 +38,8 @@ pub struct Kept(usize);
 /// A script and everything that it made, in one block of memory. To stop it, the host lets go of it, and of the objects
 /// that it did not hear of in an [`Event::Dropped`] yet.
 ///
-/// The values that the host makes, and those that it reads, live until it answers the call that the script waits for. When
-/// nothing runs, they live until the next function that the host calls has returned. While the script is paused, they live
-/// until its next run. For longer the host [keeps](Self::keep) them.
+/// A value that the host makes, or gets from here, lives until the next [run](Self::run), and an argument until its call is
+/// answered. For longer the host [keeps](Self::keep) it.
 pub struct Script<'m, H: Host> {
     machine: Machine<'m>,
     /// The file that is read, or the one that made no sense.
@@ -49,7 +48,7 @@ pub struct Script<'m, H: Host> {
     /// What the host did, for the next run to tell.
     pending: Option<Result<Stop, Failure<H::Fault>>>,
     is_over: bool,
-    /// The field that a fault is about.
+    /// The last field that was not as the host wants it.
     field: Option<&'static str>,
 }
 
@@ -100,6 +99,7 @@ impl<'m, H: Host> Script<'m, H> {
     /// Runs the script for about so many steps. What takes longer than one, such as a long text, counts for more. The
     /// longest is a step that has to [collect](Self::collect): it looks at all the memory that is in use.
     pub fn run(&mut self, steps: u32) -> Event<H::Function, H::Fault> {
+        self.machine.memory.set_root(Root::Held, Value::UNDEFINED);
         if let Some((function, handle)) = self.next_dropped() {
             return Event::Dropped(function, handle);
         }
@@ -110,7 +110,10 @@ impl<'m, H: Host> Script<'m, H> {
         };
         match result {
             Ok(Stop::Paused) => Event::Paused,
-            Ok(Stop::Returned(value)) => Event::Returned(value),
+            Ok(Stop::Returned(value)) => {
+                self.machine.memory.set_root(Root::Returned, value);
+                Event::Returned(value)
+            }
             Ok(Stop::Call(class, item)) => {
                 match H::CLASSES.get(class as usize).and_then(|class| class.members.get(item as usize)) {
                     Some((_, Member::Function(function))) => Event::Call(*function),
@@ -118,6 +121,11 @@ impl<'m, H: Host> Script<'m, H> {
                 }
             }
             Err(failure) => {
+                let is_field =
+                    |fault| matches!(fault, Fault::MissingField | Fault::WrongField { .. } | Fault::BadField);
+                if !matches!(failure, Failure::Script(fault) if is_field(fault)) {
+                    self.field = None;
+                }
                 self.is_over = true;
                 Event::Failed(failure)
             }
@@ -145,11 +153,11 @@ impl<'m, H: Host> Script<'m, H> {
         self.machine.memory.collect();
     }
 
-    /// Gives the script what the function that it called came to, now or any time later.
+    /// Gives the script what the function that it called came to, now or any time later. It does nothing while no function
+    /// waits, also when one that the host [called](Self::call) in the meantime has not returned.
     pub fn answer(&mut self, value: impl Into<Value>) {
         if self.machine.is_waiting() {
             self.pending = self.machine.leave(value.into()).map(Ok);
-            self.field = None;
         }
     }
 
@@ -158,8 +166,8 @@ impl<'m, H: Host> Script<'m, H> {
         self.pending = Some(Err(failure.into()));
     }
 
-    /// Calls a function of the script, also while the script waits for an answer. The next runs run it, up to
-    /// [`Event::Returned`].
+    /// Calls a function of the script, also while the script waits for an answer or is paused. The next runs run it and
+    /// nothing else, up to its [`Event::Returned`]. Between two calls there is a run.
     pub fn call(&mut self, function: Function, this: Value, arguments: &[Value]) {
         let result = self.machine.enter(function.into(), this, arguments);
         self.pending = self.told(result).map_err(Failure::from).transpose();
@@ -343,7 +351,7 @@ impl<'m, H: Host> Script<'m, H> {
         self.made(value).map(Object)
     }
 
-    /// Holds a value, such as a function to call when a button is pressed.
+    /// Holds a value until its [release](Self::release), such as a function to call when a button is pressed.
     pub fn keep(&mut self, value: Value) -> Result<Kept, Fault> {
         let place = self.machine.keep(value);
         self.told(place).map(Kept)
@@ -353,6 +361,7 @@ impl<'m, H: Host> Script<'m, H> {
         self.machine.element(self.machine.memory.root(Root::Kept), kept.0)
     }
 
+    /// Lets go of a value, also of the one that [`Self::kept`] gave.
     pub fn release(&mut self, kept: Kept) {
         self.machine.clear_element(self.machine.memory.root(Root::Kept), kept.0);
     }
@@ -374,11 +383,25 @@ impl<'m, H: Host> Script<'m, H> {
 
 /// The part of the door that is the same for every host.
 impl Machine<'_> {
-    /// Holds what was made for the host.
+    /// Holds what was made for the host, up to the next run.
     fn made(&mut self, value: Result<Value, Raised>) -> Result<Value, Raised> {
         let value = value?;
-        self.hold(value)?;
+        if matches!(value.tag(), Tag::Block(_) | Tag::Text(_) | Tag::Function(_)) {
+            self.push(value)?;
+            let result = self.list(Root::Held).and_then(|list| self.append(list, value));
+            self.memory.pop();
+            result?;
+        }
         Ok(value)
+    }
+
+    /// A list among the roots, which is made when it is first needed.
+    fn list(&mut self, root: Root) -> Result<Value, Raised> {
+        if self.memory.root(root) == Value::UNDEFINED {
+            let list = self.new_array()?;
+            self.memory.set_root(root, list);
+        }
+        Ok(self.memory.root(root))
     }
 
     /// Does something with a key, which is on the stack for as long as it takes.
@@ -408,11 +431,7 @@ impl Machine<'_> {
     }
 
     fn keep(&mut self, value: Value) -> Result<usize, Raised> {
-        if self.memory.root(Root::Kept) == Value::UNDEFINED {
-            let list = self.new_array()?;
-            self.memory.set_root(Root::Kept, list);
-        }
-        let list = self.memory.root(Root::Kept);
+        let list = self.list(Root::Kept)?;
         let place = self.first_hole(list);
         self.set(list, Value::int(place as i32), value)?;
         Ok(place)
