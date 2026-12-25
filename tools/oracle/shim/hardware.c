@@ -9,7 +9,6 @@
 #include <mbedtls/aes.h>
 #include <string.h>
 
-uint32_t crypto1_prng_successor(uint32_t state, uint32_t steps);
 _Noreturn void oracle_crash(const char* what, const char* file, int line);
 
 #define NOT_HERE(name)                                                     \
@@ -33,10 +32,6 @@ NOT_HERE(view_dispatcher_switch_to_view)
 NOT_HERE(furi_thread_stdin_unread)
 NOT_HERE(infrared_send)
 NOT_HERE(infrared_send_raw_ext)
-NOT_HERE(mf_classic_poller_sync_auth)
-NOT_HERE(mf_classic_poller_sync_detect_type)
-NOT_HERE(mf_classic_poller_sync_read)
-NOT_HERE(mf_classic_poller_sync_read_block)
 NOT_HERE(subghz_devices_is_async_complete_tx)
 
 // The oracle plays the radio itself, and gives it no name.
@@ -90,19 +85,8 @@ int32_t furi_hal_subghz_get_rolling_counter_mult(void) {
 }
 
 // Chance gives the same bytes each time: 1, 2, 3 and so on.
-bool weak_chance;
-
 void furi_hal_random_fill_buf(uint8_t* bytes, uint32_t size) {
     static uint8_t next = 1;
-    static uint32_t nonce = 0x01200145;
-    if(weak_chance && size == sizeof(nonce)) {
-        // As far as the generator of a card goes between two logins, more or less.
-        nonce = crypto1_prng_successor(nonce, 160);
-        for(uint32_t i = 0; i < size; i++) {
-            bytes[i] = nonce >> (24 - 8 * i);
-        }
-        return;
-    }
     for(uint32_t i = 0; i < size; i++) {
         bytes[i] = next++;
     }

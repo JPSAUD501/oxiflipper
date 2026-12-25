@@ -67,11 +67,11 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc access BLOCK BITS` | what each key of a MIFARE Classic may do with a block |
 | `nfc version BYTES` | which Ultralight or NTAG answers that to GET_VERSION |
 | `nfc felica KEY CHALLENGE COUNTER BLOCKS DATA` | the session key and the signatures of a FeliCa Lite-S |
-| `nfc read PROTOCOL [OPTIONS] card FILE` | how the app reads a card that Momentum itself plays: each frame, and the card it ends with. `weak-card` plays a MIFARE Classic of the first years, whose nonces can be foretold. The options are `write FILE`, `known FILE`, `dictionary KEYS`, `nested KEYS` and `password HEX\|amiibo\|xiaomi\|tonie` |
+| `nfc read PROTOCOL [OPTIONS] card FILE` | how the app reads a card that Momentum itself plays: each frame, and the card it ends with. The options are `write FILE`, `dictionary KEYS` and `password HEX\|amiibo\|xiaomi\|tonie` |
 | `nfc read PROTOCOL [OPTIONS] answers ANSWERS...` | the same, with a card whose answers come with the request, in order |
 | `nfc scan card FILE`, `nfc scan answers ANSWERS...` | which protocols the app finds |
 | `nfc emulate FILE FRAMES...` | what a Flipper that plays the card answers to each frame, and the card after them |
-| `nfc describe FILE [ASSET FILE]...` | what the plugins read out of a card for a person: NDEF, a balance, a number. An asset is a file they look into, such as `skylanders.nfc` |
+| `nfc describe FILE` | what the plugins read out of a card for a person: NDEF, a balance, a number |
 | `ibutton file TEXT` | the key in an `.ibtn` file, what a person reads, and the file that saves it again |
 | `ibutton read KIND ROM [MEMORY]` | the key that the app reads. A kind is `ds1990`, `ds1992`, `ds1996`, `ds1971`, or a blank one: `rw1990.1`, `rw1990.2`, `tm01`, `tm2004` |
 | `ibutton write id\|copy FILE KIND ROM [MEMORY]` | what is on that key after the app wrote the file to it |
@@ -230,17 +230,16 @@ and one digit per pulse that says which value it is.
 - **`nfc/radio`**: the times that each protocol gives the chip: how long the field is on before the first question, how
   long the reader waits for an answer, how long between two questions, and how long a card waits before it answers. `fc` is a
   cycle of 13.56 MHz.
-- **`nfc/readers`**, **`nfc/classic`**, **`nfc/made_up_cards`**, **`nfc/bad_answers`**, **`nfc/scans`**: a conversation, with
-  Momentum as the reader. `wait` is how long it listens from here on. `app` is what the reader tells the app, or asks it.
-  `field: off` is a reset of the card. The cards of the first two are played by Momentum, and `card_file` is what they are.
+- **`nfc/readers`**, **`nfc/made_up_cards`**, **`nfc/bad_answers`**, **`nfc/scans`**: a conversation, with Momentum as the
+  reader. `wait` is how long it listens from here on. `app` is what the reader tells the app, or asks it. `field: off` is a
+  reset of the card. The cards of the first one are played by Momentum, and `card_file` is what they are.
   Those of `made_up_cards` answer as little as the reader asks. `ends` is `read`, `read in part`, `written`, `failed`, or
   `waits` when it goes on asking.
 - **`nfc/emulations`**: the same, with Momentum as the card.
 - **`nfc/described`**: a `blank` card of `nfc/blanks` with each line that we `change`, and what a plugin, by its name, tells
   a person about it. We made all these cards up. Every byte that makes no difference to the text was put back, so what is
-  left is what the plugin looks at. The keys are the ones that a plugin knows its card by, and are in Momentum's source.
-  `\x1B#` starts a bold line, and `\x1B*` one whose letters are all as wide.
-- **`nfc/ndef`**: a `message` on a Type 4 Tag, or a `memory` from the first page of data on, on three kinds of card.
+  left is what the plugin looks at. `\x1B#` starts a bold line, and `\x1B*` one whose letters are all as wide.
+- **`nfc/ndef`**: a `message` on a Type 4 Tag, or a `memory` from the first page of data on, on two kinds of card.
 - **`ibutton/files`**: `uid`, `details`, `brief` and `error` are the texts of the screens. `after_an_edit` is the number
   once the app has corrected its check.
 - **`ibutton/keys`**, **`ibutton/blanks`**, **`ibutton/emulations`**: conversations on the 1-Wire bus with our models of a key
@@ -298,8 +297,7 @@ answer, and only a device can say. Each model is only as good as this:
 
 - **The NFC chip** ([`radio.c`](shim/radio.c)) hands frames over without time. We do not use the one of Momentum's unit
   tests, because it only knows UIDs of 7 bytes and drops parities and errors. A frame that is cut and a card that is taken
-  away are what the request says they are, and what two cards sound like that answer at once is not in here. Chance is 1, 2,
-  3, so a nested attack needs `weak-card`.
+  away are what the request says they are, and what two cards sound like that answer at once is not in here.
 - **A blank T5577 or EM4305** ([`lfrfid_blank.c`](src/lfrfid_blank.c)) reads the bits from the gaps in the field, by the
   datasheets. Assumed: it obeys block 0 as soon as it is written, takes a frame with a password when it asks for none, and
   does not mind how long the field stays on for the programming. An EM4305 that wants a login ignores what is written.
@@ -465,12 +463,9 @@ And a script that waits for the button of the Flipper cannot be paused in Moment
 - **A locked NTAG213 counts as read** with 4 of its 45 pages.
 - **A Type 4 Tag or an EMV card that was read and saved does not open as the same card.** See `opened_again`.
 - **A SLIX with a wrong password is asked for ever,** and so is an empty field while the app looks for a card.
-- **A MIFARE Classic that is emulated answers REQA after HALT,** which a card does not.
 - **Reading more blocks of an emulated FeliCa than it has reads past the end of them** (`felica_listener_i.c`, line 302).
 - **A card of a bus is told by one key.** An Ultralight whose page 4 starts with `45 D9` is an "All-In-One". Momentum's own
   capture of an empty Ultralight 21 is one.
-- **The check of a social card of Moscow leaves out the first two digits of its number,** because `hex_num` stops after 8. So
-  a card with the right digit is refused, unless those two do not count. See the last two of them in `nfc/described`.
 - **A text of NDEF with an accent is shown as hex,** and one whose language has more than two letters starts with the rest of
   the language: `-BROla`. A contact is only shown as one if its kind is `text/vcard`, not `text/x-vCard`, and a card with
   one record that is not understood says nothing at all of the others.

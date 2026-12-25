@@ -68,9 +68,8 @@ MOMENTUM_SOURCES := \
 	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
 	lib/nfc/nfc_poller.c lib/nfc/nfc_listener.c lib/nfc/nfc_scanner.c lib/nfc/protocols/nfc_poller_defs.c \
 	lib/nfc/protocols/nfc_listener_defs.c lib/toolbox/keys_dict.c \
-	applications/main/nfc/helpers/mf_classic_key_cache.c applications/main/nfc/helpers/mf_ultralight_auth.c \
-	applications/main/nfc/helpers/slix_unlock.c applications/main/nfc/helpers/nfc_emv_parser.c \
-	applications/main/nfc/api/gallagher/gallagher_util.c applications/main/nfc/api/mosgortrans/mosgortrans_util.c \
+	applications/main/nfc/helpers/mf_ultralight_auth.c applications/main/nfc/helpers/slix_unlock.c \
+	applications/main/nfc/helpers/nfc_emv_parser.c \
 	applications/services/locale/locale.c lib/datetime/datetime.c \
 	lib/toolbox/bit_buffer.c lib/toolbox/simple_array.c \
 	applications/main/u2f/u2f.c applications/main/u2f/u2f_data.c applications/main/u2f/u2f_hid.c \
@@ -86,11 +85,10 @@ MOMENTUM_SOURCES := \
 	lib/subghz/blocks/*.c lib/subghz/protocols/*.c \
 	lib/infrared/encoder_decoder/*.c lib/infrared/encoder_decoder/*/*.c lib/infrared/signal/infrared_signal.c))))
 
-# These two make a plugin of their own for each kind of card.
 PLUGINS := applications/main/nfc/plugins/supported_cards
-MANY_IN_ONE := $(PLUGINS)/ndef.c $(PLUGINS)/saflok.c
-MOMENTUM_SOURCES += $(filter-out $(MANY_IN_ONE), $(patsubst $(MOMENTUM)/%, %, $(wildcard $(MOMENTUM)/$(PLUGINS)/*.c)))
-VARIANTS := ndef_mfc ndef_slix ndef_t4t ndef_ul saflok_mfc saflok_ul
+MOMENTUM_SOURCES += $(patsubst %, $(PLUGINS)/%.c, aic all_in_one clipper emv itso mykey myki opal sonicare trt ventra)
+# Two more files make a plugin of their own for each kind of card.
+VARIANTS := ndef_slix ndef_t4t ndef_ul saflok_ul
 
 OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, $(wildcard src/*.c shim/*.c))
 THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES)) \
@@ -132,11 +130,9 @@ $(OBJECTS)/variants/$(1)_$(2).o: $(MOMENTUM)/$(PLUGINS)/$(1).c Makefile
 	@gcc $$(THEIRS) $$(SYSROOT) -D$(3) -D$(1)_plugin_ep=$(1)_$(2)_plugin_ep -MMD -c $$< -o $$@
 	@$$(ONLY_ITS_ENTRY) $$@
 endef
-$(eval $(call VARIANT,ndef,mfc,NDEF_PROTO=NDEF_PROTO_MFC))
 $(eval $(call VARIANT,ndef,slix,NDEF_PROTO=NDEF_PROTO_SLIX))
 $(eval $(call VARIANT,ndef,t4t,NDEF_PROTO=NDEF_PROTO_T4T))
 $(eval $(call VARIANT,ndef,ul,NDEF_PROTO=NDEF_PROTO_UL))
-$(eval $(call VARIANT,saflok,mfc,SL_PROTO=SL_PROTO_MFC))
 $(eval $(call VARIANT,saflok,ul,SL_PROTO=SL_PROTO_UL))
 
 # It mixes the start of a cipher with ARM instructions. The shim's cipher does not look at it.
@@ -148,8 +144,8 @@ $(OBJECTS)/theirs/lib/subghz/subghz_file_encoder_worker.o: THEIRS += -include fu
 # A Flipper is built without the checks of the strings, and one plugin asks for more letters than a number has.
 $(OBJECTS)/theirs/furi/core/string.o: THEIRS += -DNDEBUG
 
-# These use a variable that never changes where C wants a constant, which gcc only takes when it optimizes.
-$(OBJECTS)/theirs/$(PLUGINS)/banapass.o $(OBJECTS)/variants/ndef_%.o: THEIRS += -O1
+# It uses a variable that never changes where C wants a constant, which gcc only takes when it optimizes.
+$(OBJECTS)/variants/ndef_%.o: THEIRS += -O1
 
 # Bad KB has a profile of its own with the same name.
 $(OBJECTS)/theirs/applications/system/hid_app/helpers/ble_hid_ext_profile.o: \

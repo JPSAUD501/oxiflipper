@@ -68,8 +68,6 @@ extern bool imperial_units;
 /** How far the counter of a rolling code goes with each press: "Counter Incr." in the radio settings. */
 extern int32_t counter_step;
 
-/** The nonces of a MIFARE Classic come from the generator of its first years, which can be foretold. */
-extern bool weak_chance;
 /** The device as the phone apps see it, for what needs Bluetooth to be on. */
 void bluetooth_start(void);
 

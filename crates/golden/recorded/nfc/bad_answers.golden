@@ -75,24 +75,6 @@ wait: 1172
 reader: 500057CD
 ends: waits
 
-[a MIFARE Classic says no]
-protocol: Mifare Classic
-wait: 1172
-reader: 26/7
-card: 0400
-reader: 9320
-card: DEADBEEF22
-reader: 9370DEADBEEF22B99C
-card: 08B6DD
-app: card
-wait: 60000
-reader: 60FE0465
-card: 04/4
-field: off
-wait: 1172
-reader: 26/7
-ends: waits
-
 [nobody answers REQB]
 protocol: ISO14443-3B
 wait: 9000
