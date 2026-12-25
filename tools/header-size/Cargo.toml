@@ -1,0 +1,21 @@
+[package]
+name = "header-size"
+description = "Calls all of the modules on the header and all of the GPS, to measure the flash that they take on the chip"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+oxiflipper-expansion = { path = "../../protocols/expansion" }
+oxiflipper-files = { path = "../../crates/files" }
+oxiflipper-gps = { path = "../../protocols/gps" }
+
+# As the firmware is built.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+
+# It builds only for the chip and is not part of the firmware, so it is no member of the workspace above.
+[workspace]

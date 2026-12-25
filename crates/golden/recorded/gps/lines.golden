@@ -1,0 +1,734 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[RMC]
+lines: "$GPRMC,081836,A,3751.65,S,14507.36,E,000.0,360.0,130998,011.3,E*62\r\n"
+latitude: -37.8608322
+longitude: 145.122665
+satellites: 0
+time: 08:18:36
+
+[GGA]
+lines: "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n"
+latitude: 48.1172981
+longitude: 11.5166664
+satellites: 8
+time: 12:35:19
+
+[GLL]
+lines: "$GPGLL,3723.2475,N,12158.3416,W,161229.487,A,A*41\r\n"
+latitude: 37.3874588
+longitude: -121.972359
+satellites: 0
+time: 16:12:29
+
+[GLL without its last field]
+lines: "$GPGLL,3723.2475,N,12158.3416,W,161229.487,A*2C\r\n"
+latitude: 37.3874588
+longitude: -121.972359
+satellites: 0
+time: 16:12:29
+
+[other satellites]
+lines: "$GNRMC,081836.75,A,2333.0312,S,04637.9985,W,0.1,,251226,,*01\r\n"
+latitude: -23.5505199
+longitude: -46.6333084
+satellites: 0
+time: 08:18:36
+
+[a second as a module sends it]
+lines: "$GNRMC,101500.00,A,2333.03120,S,04637.99850,W,0.004,,251226,,,A,V*10\r\n$GNVTG,,T,,M,0.004,N,0.008,K,A*31\r\n$GNGGA,101500.00,2333.03120,S,04637.99850,W,1,07,1.21,760.1,M,-3.6,M,,*5F\r\n$GNGSA,A,3,10,12,23,25,32,,,,,,,,2.38,1.21,2.05,1*08\r\n$GPGSV,3,1,10,08,06,029,,10,63,150,31,12,21,238,28,16,02,101,,0*67\r\n$GNGLL,2333.03120,S,04637.99850,W,101500.00,A,A*77\r\n$GNTXT,01,01,02,ANTSTATUS=OK*25\r\n"
+latitude: -23.5505199
+longitude: -46.6333084
+satellites: 7
+time: 10:15:00
+
+[no position yet]
+lines: "$GNRMC,101500.00,V,,,,,,,251226,,,N,V*1C\r\n$GNGGA,101500.00,,,,,0,00,99.99,,,,,,*7D\r\n$GNGLL,,,,,101500.00,V,N*51\r\n"
+satellites: 0
+time: 10:15:00
+
+[nothing is known]
+lines: "$GPRMC,,V,,,,,,,,,,N*53\r\n$GPGGA,,,,,,0,,,,,,,,*66\r\n"
+satellites: 0
+time: 255:255:255
+
+[the position is lost, and repeated with a V]
+lines: "$GPRMC,081836,A,3751.65,S,14507.36,E,000.0,360.0,130998,011.3,E*62\r\n$GPRMC,081837,V,3751.65,S,14507.36,E,000.0,360.0,130998,011.3,E*74\r\n"
+latitude: -37.8608322
+longitude: 145.122665
+satellites: 0
+time: 08:18:37
+
+[the position is lost, and a GGA says 0]
+lines: "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n$GPGGA,123520,4807.038,N,01131.000,E,0,00,99.9,,,,,,*4F\r\n"
+latitude: 48.1172981
+longitude: 11.5166664
+satellites: 0
+time: 12:35:20
+
+[without a checksum]
+lines: "$GPRMC,081836,A,3751.65,S,14507.36,E,000.0,360.0,130998,011.3,E\r\n"
+latitude: -37.8608322
+longitude: 145.122665
+satellites: 0
+time: 08:18:36
+
+[with a wrong checksum]
+lines: "$GPRMC,081836,A,3751.65,S,14507.36,E,000.0,360.0,130998,011.3,E*00\r\n"
+satellites: 0
+time: 00:00:00
+
+[a checksum in small letters]
+lines: "$GPRMC,081836,a,3751.65,s,14507.36,e,000.0,360.0,130998,011.3,e*62\r\n"
+satellites: 0
+time: 00:00:00
+
+[half a checksum]
+lines: "$GPRMC,081836,A,3751.65,S,14507.36,E,000.0,360.0,130998,011.3,E*6\r\n"
+satellites: 0
+time: 00:00:00
+
+[something after the checksum]
+lines: "$GPRMC,081836,A,3751.65,S,14507.36,E,000.0,360.0,130998,011.3,E*62 \r\n"
+satellites: 0
+time: 00:00:00
+
+[without a carriage return]
+lines: "$GPRMC,081836,A,3751.65,S,14507.36,E,000.0,360.0,130998,011.3,E*62\n"
+latitude: -37.8608322
+longitude: 145.122665
+satellites: 0
+time: 08:18:36
+
+[a line that has no end yet]
+lines: "$GPRMC,081836,A,3751.65,S,14507.36,E,000.0,360.0,130998,011.3,E*62"
+satellites: 0
+time: 00:00:00
+
+[the end of a line was lost]
+lines: "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47$GPRMC,081836,A,3751.65,S,14507.36,E,000.0,360.0,130998,011.3,E*62\r\n"
+satellites: 0
+time: 00:00:00
+
+[the start of a line was lost]
+lines: "36,A,3751.65,S\r\n$GPRMC,081836,A,3751.65,S,14507.36,E,000.0,360.0,130998,011.3,E*62\r\n"
+latitude: -37.8608322
+longitude: 145.122665
+satellites: 0
+time: 08:18:36
+
+[too few fields]
+lines: "$GPRMC,081836,A,3751.65,S,14507.36*40\r\n"
+satellites: 0
+time: 00:00:00
+
+[spaces before the numbers]
+lines: "$GPGGA,123519, 4807.038,N, 1131.000,E,1, 8,0.9,545.4,M,46.9,M,,*67\r\n"
+latitude: 48.1172981
+longitude: 11.5166664
+satellites: 8
+time: 12:35:19
+
+[a side that is none]
+lines: "$GPRMC,081836,A,3751.65,X,14507.36,E,000.0,360.0,130998,011.3,E*69\r\n"
+satellites: 0
+time: 00:00:00
+
+[no side]
+lines: "$GPRMC,081836,A,3751.65,,14507.36,,000.0,360.0,130998,011.3,E*74\r\n"
+latitude: 0
+longitude: 0
+satellites: 0
+time: 08:18:36
+
+[a letter in a number that nobody needs]
+lines: "$GPRMC,081836,A,3751.65,S,14507.36,E,0x0.0,360.0,130998,,*42\r\n"
+satellites: 0
+time: 00:00:00
+
+[more degrees than there are]
+lines: "$GPRMC,081836,A,9751.65,S,18107.36,E,000.0,360.0,130998,011.3,E*60\r\n"
+latitude: -97.8608322
+longitude: 181.122665
+satellites: 0
+time: 08:18:36
+
+[61 minutes of a degree]
+lines: "$GPRMC,081836,A,3761.65,S,14507.36,E,000.0,360.0,130998,011.3,E*61\r\n"
+latitude: -38.0275002
+longitude: 145.122665
+satellites: 0
+time: 08:18:36
+
+[a minus before a latitude]
+lines: "$GPRMC,081836,A,-3751.65,S,14507.36,E,000.0,360.0,130998,011.3,E*4F\r\n"
+latitude: 37.8608322
+longitude: 145.122665
+satellites: 0
+time: 08:18:36
+
+[the 25th hour]
+lines: "$GPRMC,251836,A,3751.65,S,14507.36,E,000.0,360.0,130998,011.3,E*6D\r\n"
+latitude: -37.8608322
+longitude: 145.122665
+satellites: 0
+time: 25:18:36
+
+[many digits]
+lines: "$GPRMC,081836,A,3751.6512345678,S,14507.3612345678,E,0,,,,*35\r\n"
+latitude: -37.8608551
+longitude: 145.122681
+satellites: 0
+time: 08:18:36
+
+[300 satellites]
+lines: "$GPGGA,123519,4807.038,N,01131.000,E,1,300,0.9,545.4,M,46.9,M,,*7C\r\n"
+latitude: 48.1172981
+longitude: 11.5166664
+satellites: 300
+time: 12:35:19
+
+[a line of 200 letters]
+lines: "$GPTXT,xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx*63\r\n$GPRMC,081836,A,3751.65,S,14507.36,E,000.0,360.0,130998,011.3,E*62\r\n"
+latitude: -37.8608322
+longitude: 145.122665
+satellites: 0
+time: 08:18:36
+
+[a speed that is wrong]
+lines: "\x01\x7F~\x02|\x03\n\x01x"
+satellites: 0
+time: 00:00:00
+
+[the northernmost and the westernmost]
+lines: "$GPGLL,9000.0000,N,18000.0000,W,161229,A*37\r\n"
+latitude: 90
+longitude: -180
+satellites: 0
+time: 16:12:29
+
+[zero degrees]
+lines: "$GPGLL,0000.0000,N,00000.0000,E,161229,A*25\r\n"
+latitude: 0
+longitude: 0
+satellites: 0
+time: 16:12:29
+
+[made-up 0]
+lines: "$GLVTG,,T,,M,0.004,N,0.008,K,A*33\r\n$GLGSA,A,3,12,12,,,,,,,,,,,2.38,1.21,2.05*10\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 1]
+lines: "$GNGSA,A,3,10,12,,,,,,,,,,,2.38,1.21,2.05*12\r\n$GLGLL,8825.5828,S,11136.1145,W,042855.487,A,D*4F\r\n$GNRMC,13535,S,07613.021,E,,,,,,AA*54\r\n$GARMC,154814.00,A,8921.9216,N,10712.3478,W,0,0,010100,0,W,D,V\r\n"
+latitude: 89.3653564
+longitude: -107.205795
+satellites: 0
+time: 15:48:14
+
+[made-up 2]
+lines: "$GLRMC,184800,A,4923..364,S,13535.404,E,0,0,010100,0,W,D,V*60\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 3]
+lines: "$GAGLL,8900.7654,N,03247.9172<E,225044,A\r\n$BDGGA,224114.00,5822.295,N,01726.196,W,1,25,1.21,760.1,M,-3.6,M,,*4D\r\n$GPGLL,1505,,11336,W,174752,A,A*50\r\n"
+latitude: 58.371582
+longitude: -17.4365997
+satellites: 25
+time: 22:41:14
+
+[made-up 4]
+lines: "$GLRMC,024146,A,2158.9,N,10545.4,E,,,,,,A*6F\r\n$BDGGA,082444.487,1525,N,14915,W,5,32,1.21,760.1,M,-3.6,M,,*7E\r\n$BDGLL,0704.6,S,03945.2,E,143712.487,A,A*50\r\n$GLGLL,8944.55,N,08502.97,W,021429,A,D*40\r\n"
+latitude: 89.7425003
+longitude: -85.0494995
+satellites: 32
+time: 02:14:29
+
+[made-up 5]
+lines: "$BDRMC,170923,A,2133.01030,S,15243.79661,W,12.3,360.0,010126,011.3,E*5B\r\n$GPGSA,A,3,10,12,,,,,,,,,,,2.38,1.20,2.05*0C\r\n"
+latitude: -21.5501709
+longitude: -152.72995
+satellites: 0
+time: 17:09:23
+
+[made-up 6]
+lines: "$GLGSA,A,3,10,12,,,,,,,,,,,2.38,1.21,2.05*10\r\n$GAGGA,100641.483,7736,N,00453,E,2,07,0.9,-10,M,46.9,M,3.0,0120*69\r\n$GAGGA,212537,0451.40,N,13945.18,W,5,23,1.21,760.1,,-3.6,M,,*69\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 7]
+lines: "$GPRMC,145902,A,4052.9270,N,07514.8661,E,0.004,,251226,,*3D\r\n$GPGLL,7905,N,07625,W,034527,A,A*5F\r\n"
+latitude: 79.0833359
+longitude: -76.4166641
+satellites: 0
+time: 03:45:27
+
+[made-up 8]
+lines: "$BDGLL,7906,N,05065336,A,A*51\r\n$GLVTG,,T,,M,0.004,N,0.008,K,A*33\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 9]
+lines: "$GPVTG,,T,,M,0.804,N,0.008,K,A*2F\r\n$GARMC,222114.00,A,5751,S,12134,W,12.3,360.0,010126,011.3,E\r\n$GPRMC,094511.487,A,6957.60,N,17634.27,E,0,0,0100100,0,W,D,V*7C\r\n$BDGLL,1102.4470,S,16708.7064,W,112455.487,A,A\r\n"
+latitude: -11.0407829
+longitude: -167.145111
+satellites: 0
+time: 11:24:55
+
+[made-up 10]
+lines: "$GNGGA,165757.00,5646.3,S,14342.5,E,3,07,0.9,-10,M,46.9,M,3.0,0120*44\r\n$GNRMC,202153.487,A,8436.3,N,08053.1,W,0,0,010100,0,W,D,V*73\r\n"
+latitude: 84.6050034
+longitude: -80.8850021
+satellites: 7
+time: 20:21:53
+
+[made-up 11]
+lines: "$GAGSA,A,3,10,12,,,,,,,,,,,2.38,,1.21,2.05*1D\r\n$GNGLL,6445.115,S,15315.618,E,090152.00,A,A\r\n$BDVTG,,T,,M,0.004,N,0.008,K,A*3E\r\n"
+latitude: -64.751915
+longitude: 153.2603
+satellites: 0
+time: 09:01:52
+
+[made-up 12]
+lines: "$GNRMC,023834.487,A5902.98599,N,15601.20348,E,,,,,,A*71\r\n$GPGLL,5408.59,S,02619.65,W,122910.487,A,A*5E\r\n$BDRMC,064126,A,6415.1,N,05230.2,W,,,,,,A*75\r\n$GNVTG,,T,,M,0.004,N,0.008,K,A\r\n"
+latitude: 64.2516632
+longitude: -52.503334
+satellites: 0
+time: 06:41:26
+
+[made-up 13]
+lines: "$GPGGA,211403.487,4207.2365,N,12939.6469,E,4,28,1.1,760.1,M,-3.6,M,,\n"
+latitude: 42.1206093
+longitude: 129.660782
+satellites: 28
+time: 21:14:03
+
+[made-up 14]
+lines: "$GNGGA,221219.00,8926.30,N,09604.46,E,1,06,0.9,-10,M,46.9,M,3.0,0120*5E\n$GPVTG,,T,,M,0.0004,N,0.008,K,A*2F\n$GPRMC,230109,A,2922.658,N,12625.839,E,12.3,360.0,010126,011.3,E\r\n"
+latitude: 29.377634
+longitude: 126.430649
+satellites: 6
+time: 23:01:09
+
+[made-up 15]
+lines: "$GARMC,084122.487,A,5528.2,N,14001.4,E,0,0,010100,0,W,D,V*69\r\n$GLVTG,,T,,M,0.004,N,0.008,K,A*33\r\n$GLRMC,164312.487,A,0125.88398589,W,0.004,,251226,,\r\n$GAGGA,124916.00,8234,N,09541,W,4,25,,,,,,,0000*7E\r\n"
+latitude: 82.5666656
+longitude: -95.6833344
+satellites: 25
+time: 12:49:16
+
+[made-up 16]
+lines: "$BDGGA,042155,3007.75,S,02258.34,W,2,25,,,,,,,0000*4D\r\n"
+latitude: -30.1291676
+longitude: -22.9723339
+satellites: 25
+time: 04:21:55
+
+[made-up 17]
+lines: "$GARMC,163352,A,4146.1299,N,12043.2581,E,,,,,,A*6F\r\n$GPGSA,A,3,10,12,,,,,,,,,,,2.38,1.21,2.05*0C\r\n$GLGSA,A,3,10,12,,,,,,,,,,,2.38,1.21,2.05*10\r\n$GLGSA,A,3,10,12,,,,,,,,,,,2.38,1.21,2.05*10\r\n"
+latitude: 41.7688332
+longitude: 120.72097
+satellites: 0
+time: 16:33:52
+
+[made-up 18]
+lines: "$BDRMC,025226,A,5223.1176,S,14655.8578,W,,,,,,A*69\r\n$GLRMC,163045.00,A,7715.92,S,02600.80,E,12.3,360.0,010126,011.3,E*6D\r\n$GPGLL,6359.46543,N,01421.25126,W,063947.487,A*2F\n$BDGGA,225237.00,3715.681,N,07403.229,E,1,30,1.21,760.1,M,-3.6,M,,*51\r\n"
+latitude: 37.2613487
+longitude: 74.0538177
+satellites: 30
+time: 22:52:37
+
+[made-up 19]
+lines: "$GAGGA,024036,3708,S,08047,E,4,30,1.21,'60.1,M,-3.6,M,,*66\r\n$BDVTG,,T,,M,0.004,N,0.008,K,A*3E\n$GNRMC,194547.487,A,3015.972,S,12802.88u,E,12.3,360.0,010126,011.3,E*5F\n$BDRMC,171951,A,0654.5,N,02613.4,E,12.3,360.0,010126,011.3,E*5F\r\n"
+latitude: 6.9083333
+longitude: 26.2233334
+satellites: 0
+time: 17:19:51
+
+[made-up 20]
+lines: "$GPGLL,1528.5,S,03025.9,E,175111.00,A,D\r\n$GLGSA,A,3,10,12,,,,,,,,,,,2.38,1.21,2.05*10\n$GAGGA,224938.487,1035.7,S,16021.0,E,5,17,0.9,-10,M,46.9,M,3.0,0120*75\r\n$GNLL,8436.5,S,03942.7,W,180424.487,AA*22\r\n"
+latitude: -10.5950003
+longitude: 160.350006
+satellites: 17
+time: 22:49:38
+
+[made-up 21]
+lines: "$GNGLL,2420.3172,N,09053.8764,W,085330.487,A*3F\r\n$GNGGA,0844423,3916.6,N,17409.5,E,2,00,1.21,760.1,M,-3.6,M,,\r\n$BDGSA,A,3,10,12,,,,,,,,,,,2.38,1.21,2.05*1D\r\n"
+latitude: 39.2766685
+longitude: 174.15834
+satellites: 0
+time: 08:44:42
+
+[made-up 22]
+lines: "$GARMC,124823.487,A,0904.01390,S,16750.47123,W,0.004,,251226,,*32\r$GAVTG,,T,,M,0.004,N,0.008,K,A\r\n$BDGLL,3351.559,S,06737.946,E,135225,A\r\n$GLGSA,A,3,10,12,,,,,,,,,,,2.38,1.21<2.05\r\n"
+latitude: -33.8593178
+longitude: 67.632431
+satellites: 0
+time: 13:52:25
+
+[made-up 23]
+lines: "$GAGGA,06223144,S,112447.0679,E,4,30,,,,,,,0000*7E\r\n$GLVTG,,T,,M,0.004,N,0.008,K,A*33\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 24]
+lines: "$GNVTG,,T,,M,0.004,N,0.008,K,A*31\r\n$GPGLL,5402.810,S,12352.908,E,D*42\r\n$BDGSA,a,3,10,12,,,,,,,,,,,2.38,1.21,2.05*1D\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 25]
+lines: "$GAGSA,A,3,10,12,,,,,,,,,,,2.38,1.21,2.05*1D\r\n$BDGGA,215159.487,8036,N,12143,E,2,17,0.9,-10,M,46.9,M,3.0,0120\r\n$GAGLL,5134.2749,N,17338.1205,E,193532.487,A\r\n"
+latitude: 51.5712471
+longitude: 173.635345
+satellites: 17
+time: 19:35:32
+
+[made-up 26]
+lines: "$GPRMC,153058,A,6148.6680,S,09628.3799,E,12.3,360.0,010126,011.3,E*51\r\n$BDRMC,122736.487,A,550:.24144,S,14554.26563,E,0,0,010100,0,W,D,V*72\r\n"
+latitude: -61.8111343
+longitude: 96.4729996
+satellites: 0
+time: 15:30:58
+
+[made-up 27]
+lines: "$BDGLL,7418.6073,N,17355.8911,W,232653.00,A,A*65\r\x02$BDGLL,8236.4,N,13035.5,E,214838,A,A*58\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 28]
+lines: "$GPVTG,,T,,M,0.004,N,0.008,K,A*2F\r\n$GP\x12MC,11287,A,1715.6,N,07712.0,W,12.3,360.0,010126,011.3,E*49\r\n$BDGLL,6617.2,N,04335.8,W,172823.487,A,A\r\n"
+latitude: 66.2866669
+longitude: -43.5966682
+satellites: 0
+time: 17:28:23
+
+[made-up 29]
+lines: "$GPGLL,8906.5594,S,00335.7509,E,201904,A*3D\r\n"
+latitude: -89.1093216
+longitude: 3.59584832
+satellites: 0
+time: 20:19:04
+
+[made-up 30]
+lines: "$BDRMC,050215,A,6007.78751,N,14350.10428,E,12.3,360.0,010126,011,182806.487,7303.9197,N,13608.6512,E,4,22,1.21,760.1,M,-3.6,M,,*61\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 31]
+lines: "$GPGLL,6736.449,S,09445.680,E,172545.00,A\r\n$GNGLL,7719.214,S,17055.940,W,141441,A\r\n$GNGSA,A,3,10,12,,,,,,,,,,,2.38,1.21,2.05*12\r\n"
+latitude: -77.3202362
+longitude: -170.932327
+satellites: 0
+time: 14:14:41
+
+[made-up 32]
+lines: "$GPGLL,0728.4,S,08003.6,E,140234.00,A,D\r\n"
+latitude: -7.47333336
+longitude: 80.0599976
+satellites: 0
+time: 14:02:34
+
+[made-up 33]
+lines: "$BDRMC,024154.00,A,7130.59,S,06704.99,E,,,,,,A\n"
+latitude: -71.5098343
+longitude: 67.083168
+satellites: 0
+time: 02:41:54
+
+[made-up 34]
+lines: "$BDGSA,A,3,10,12,,,,,38,1.21,,2.05*1D\r\n$GAGLL,6713.6612,S,00615.2351,E,003651,A,D*48\r\n$GLRMC,065422,A,3330.145,N,05541.441,W,,,,,,A*7E\r\n$GARMC,215000.00,A,6101,S,09335,E,0.004,,251226,,\r\n"
+latitude: -61.0166664
+longitude: 93.5833359
+satellites: 0
+time: 21:50:00
+
+[made-up 35]
+lines: "$BDGGA,143809.487,5014.9,N,11655.9,W,614,,,,,,,0000*49\n$GPGLL,8637.49053,S,00746.51409,E,181630.00,A*19\r\n$GPGSA,A,3,10,12,,,,,,,,,,,2.38,1.21,2.05*0C\r\n$GAGGA,012342,6136.19,S,16248.68,W,1,01,0.9,-10,M,46.9,M,3.0,0120*7C\r\n"
+latitude: -86.6248398
+longitude: 7.7752347
+satellites: 0
+time: 18:16:30
+
+[made-up 36]
+lines: "$GLGLL,5942.297,N,15647.179,E,184721.487,A*22\r\n$BDVTG,,T,,M,0.004,N,0.008,K,A*3E\r\n"
+latitude: 59.7049484
+longitude: 156.786316
+satellites: 0
+time: 18:47:21
+
+[made-up 37]
+lines: "$GLGSA,A,3,10,12,,,,,,,,,,,2.38,1.21,2.05*10\r\n$GNGGA,114348,5852.358,S,09E,1,16,1.21,760.1,M,-3.6,M,,*68\r\n$BDGLL,5428.046,N,001142.746,W,102108.00,A,A\r\n"
+latitude: 54.4674339
+longitude: -11.7124329
+satellites: 0
+time: 10:21:08
+
+[made-up 38]
+lines: "$GPRMC,181921,A,4058.35346,N,11042.93450,E,,,,,,A*71\r\n$GARMC,194057.487,A,3835.44804,N,14327.09075,W,0,0,010100,0,W,D,V*?9\r\n$GLGLL,3518.5664,S,04148.2348,E,060749,A,A*40\n$GPGLL,2053.191,S,01318.344,W,0609000,A*2F\r\n"
+latitude: -35.3094406
+longitude: 41.8039131
+satellites: 0
+time: 06:07:49
+
+[made-up 39]
+lines: "$GNGLL,7353.8,N,00506.0,W,224821.487,I,D*5D\r\n$GLGGA,203828,2523.01,N,05517.68,W,3,12,,,,,,,0000*5F\n$GPGLL,5955,N,16315,E,231757,A,D*4B\r\n"
+latitude: 59.9166679
+longitude: 163.25
+satellites: 12
+time: 23:17:57
+
+[made-up 40]
+lines: "$GLGGA,231428.487,1036.3301,N,09636.1496,E,5,29,,,,,,,0000*51\r\n$GLGSA,\x01,3,10,12,,,,,,,,,,,2.38,1.21,2.05*10\r\n$GNGLL,1400,S,10100,E,203606,A,D*45\r\n"
+latitude: -14
+longitude: 101
+satellites: 29
+time: 20:36:06
+
+[made-up 41]
+lines: "$GPRMC,224328,A,4734.566,N,02837.564,W,12.3,360.0,010126,011.3,E*53\r\n$GPVTG,,T,,M,0.004,NN,0.008,K,A*2F\r\n$GLGGA,083111.487,2536.47,S,12529.16,E,4,04,0.9,-10,M,46.9,M,3.0,0120*78\r\n"
+latitude: -25.6078339
+longitude: 125.486
+satellites: 4
+time: 08:31:11
+
+[made-up 42]
+lines: "$BDVTG,,T,,M,0.004,N,0.008,K,A*3E\r\n$GARMC,163557,A,5956.056,S,08148.029,W,12.3,360.0,010126,011.3,E*5B\r\n$GNRMC,150,N,1034.36,W,0.004,,251226,,\n"
+latitude: -59.9342651
+longitude: -81.8004837
+satellites: 0
+time: 16:35:57
+
+[made-up 43]
+lines: "$BDRMC,001823,A,1541,N,08751,W,12.3,360.0,010126,011.3,E*45\r\n$GPGGA,221241.487,5251,N,16257,W,1,18,1.21,760.1,M,-3.6,M,,*64\r\n"
+latitude: 52.8499985
+longitude: -162.949997
+satellites: 18
+time: 22:12:41
+
+[made-up 44]
+lines: "$GNGSA,A,3,10,12,,,,,,,,,,,2.38,1.21,2.05*1\r\n$GAGL,0029.56,S,06335.30,E,054520.00,A*06\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 45]
+lines: "$GAGLL,8956,S,09043,E,231655,A,A*41\r\n$GLVTG,,T,,M,0.004,N,0.008,K,A\n$GPRMC,001029.00,A,0317.46,N,05318.99,W,,,,,,A*4C\r\n$GPGSA,A,3,10,12,,,,,,,,,,,2.38,1.21,2.05*0C\r\n"
+latitude: -89.9333344
+longitude: 90.7166672
+satellites: 0
+time: 23:16:55
+
+[made-up 46]
+lines: "$GPVTG,,T,,M,0.004,N,0.008,K,A*2F\r\n$GLGGA,005533,0340.3,N,1743\x18.7,W,5,01,0.9,-10,M,46.20*6D\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 47]
+lines: "$GPGGA,095124,0755.72847,S,07312.71552,E,4,07,0.9,-10,M,46.9,M,3.0,0120\x0F\n$GLRMC,065641.0,A,8657.5,S,01952.6,W,0.004,,251226,,*0A\n$GNGLL,7110.98,N,07238.16,W,065857.00,A,D*66\r\n"
+latitude: 71.1829987
+longitude: -72.6360016
+satellites: 0
+time: 06:58:57
+
+[made-up 48]
+lines: "$GLVTG,,T,,M,0.004,N,0.008,K,A\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 49]
+lines: "$GLGLL,4507.1117,N,00307..1993,W,12715.487,A,A*5E\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 50]
+lines: "$GPRMC,054946,A,7120.45,S,05355.59,E,0,0,010100,0,192642,A,2605,N,02156,E,,,,,,A*6A\r\n$GAGSA,A,3,10,12,,,,,,,,,,,2.38,1.21,2.05*1D\r\n$GLGGA,112437.00,3823.0209,N,0%137.8391,W,1,20,1.21,760.1,M,-3.6,M,,\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 51]
+lines: "$GAGGA,254453.487,6707,S,03051,W,6,08,0.9,-10,M,46.9,M,3.0,01200\r\n"
+latitude: -67.1166687
+longitude: -30.8500004
+satellites: 8
+time: 25:44:53
+
+[made-up 52]
+lines: "$GNRMC,182513,A,7350.313,S,03744.902,E,0,0,010100,0,W,D,V*68\r\n$GAGLL,2400,N,09438,E,123705,A,D*51\r\n$GLGGA,194048.00,8656.67,S,10826.74,W,6,29,,,,,,,"
+latitude: 24
+longitude: 94.6333313
+satellites: 0
+time: 12:37:05
+
+[made-up 53]
+lines: "$GPGLL,6946.756,N,12942.448,W,013234.487,A,A*4A\r\n$GNGSA,A,3,10,12,,,,,,,,,,,,2.38,1.21,2.05*12\r\n$GLRMC,051943.48,A,2038.8,S,09112.8,E,,,,,,A*6C\r\n$GPGLL,1256.1,S,09140.9,W,091758.00,A,D*65\r\n"
+latitude: -12.9350004
+longitude: -91.6816635
+satellites: 0
+time: 09:17:58
+
+[made-up 54]
+lines: "$BDGGA,234447,3252,S,05230,W,3,30,1.21,760.1,M,-3.6,M,,\"77\r\n$GPRMC,061441.487,A,6731,S,07039,E,0.004,,251226,,*37\r\n"
+latitude: -67.5166702
+longitude: 70.6500015
+satellites: 30
+time: 06:14:41
+
+[made-up 55]
+lines: "$GNGSA,A,3,10,12,,,,,,,,,,,2.38,.21,2.05\r\n$BDGLL,1310.5,N,16448.8,E,154649,A*31\r\n$GPGDL,8516.5389,S,15101.9582,W,110728.487,A*32\r\n"
+latitude: 13.1750002
+longitude: 164.813339
+satellites: 0
+time: 15:46:49
+
+[made-up 56]
+lines: "$GPVTG,,T,,M,0.004,N,0.008,K,A\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 57]
+lines: "$BDGLL,2959.9,N,8029.2,E,114330.487,A,A\r\n$BDVTG,,T,,M,0.004,N,0.008,K,A\r\n"
+latitude: 29.998333
+longitude: 80.4866638
+satellites: 0
+time: 11:43:30
+
+[made-up 58]
+lines: "$GNGLL,8936,N,17323,W,095641.00,A,A\r\n$GNVTG,,T,,M,0.,0.008,K,A\r\n$GAGGA,023024.00,2156,N,14525,E,3,22,1.21,760.1,M,-3.6,M,,*55\r\n$GLGLL,6228.379,S,07853.197,E,041634.00,A,A*69\n"
+latitude: -62.4729843
+longitude: 78.8866196
+satellites: 22
+time: 04:16:34
+
+[made-up 59]
+lines: "$GNVTGG,,T,,M,0.004,N,0.008,K,A*31\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 60]
+lines: "$BDGSA,A,3,10,12,,,,,,,,,,,2.38,1.21,2.05*1D\r\n$GLGGA,172249.00,0448.3,S,02033.9,E,4,24,.,,,,,0000\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 61]
+lines: "$BDGSA,A,3,10,12,,,,,,,,,,,2.38,1.21,2.05*1D\r\n$GLVTG,,T,,M,0.004,N,0.008,K,A*33\r\n$GNGLL,69p3.87,N,06307.76,E,152234,A\r\n$GNGLL,6858,S,10401,W,154923.00,A*1A\r\n"
+latitude: -68.9666672
+longitude: -104.01667
+satellites: 0
+time: 15:49:23
+
+[made-up 62]
+lines: "$GLGLL,6044.10933,S,08126.72757,E,075834,A,D\n$BDRMC,230800.00,A,5241,N,10530,W,0.004,,251226,,*16\r\n"
+latitude: 52.6833344
+longitude: -105.5
+satellites: 0
+time: 23:08:00
+
+[made-up 63]
+lines: "$GNRMC,145139.00,A,4251.653,S,05912.246,W,12.3,360.0,010126,011.3,E\r\n$BDGGA,082414.487,,4314,N,,W,6,06,1.21,760.1,M,-3.6,M,,*7E\r\n"
+latitude: -42.8608818
+longitude: -59.2041016
+satellites: 0
+time: 14:51:39
+
+[made-up 64]
+lines: "$GPGLL,1844.3,S,12143.7,E,201139.487,A,A\r\n"
+latitude: -18.7383327
+longitude: 121.728333
+satellites: 0
+time: 20:11:39
+
+[made-up 65]
+lines: "$GARMC,103838,A,2930.8,S,10950.8,E,0,0,010100,0,W.D,V\r\n"
+latitude: -29.5133324
+longitude: 109.846664
+satellites: 0
+time: 10:38:38
+
+[made-up 66]
+lines: "$G\x10RMC,172157,A,8423.239,S,09422.071,E,,,,,,A\r\n$BDRMC,233030,A,8950,N,03410,W,0,0,010100,0,W,D,V*68\r\n$GNGGA,192713.487,3111.4,S,02430.2,E,1\xAC09,,,,,,,0000\r\n$GLRMC,095436.00,A,7343,S,02549,W,12.3,360.0,010126,011.3,E*7D\r\n"
+latitude: -73.7166672
+longitude: -25.8166676
+satellites: 0
+time: 09:54:36
+
+[made-up 67]
+lines: "$GAGGA,001w35.00,0653,S,09219,W,2,15,0.9,-10,M,46.9,M,3.0,0120*58\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 68]
+lines: "$GLGSA,A,3,10,12,,,,,,,,,,,2.38,1.21,2.05*10\r\n$GLGGA,014436,2535.5263,N,01341.5989,W,5,04,1.21,760.1,M,-3.6,M,,*6B\r\n$GLRMC,115648,A,1611.9698,S,16617.5903,E,0,0,010100,0,W,D,V*67\r\n$GPGGA,022734,4155.675,S,12917.296,E,5,32,1.21,760.1,M,-3.6,M,,*70\r\n"
+latitude: -41.9279175
+longitude: 129.288269
+satellites: 32
+time: 02:27:34
+
+[made-up 69]
+lines: "$GPVTG,,T,,M,0.004,N,0.008,K,A*2F\r\n$GLVTG,,T,,M,0.005,N,0.008,K,A*33\r\n$BDGGA,120513.00,7939.8,S,12831.2,E,1,26,,,,,,,0000\r\n$GPVTG,,T,,M,0.04,N,0.008,K,A*2F\r\n"
+latitude: -79.6633301
+longitude: 128.520004
+satellites: 26
+time: 12:05:13
+
+[made-up 70]
+lines: "$BDVTG,,T,,M,0.004,N,0.008,K,A+3E\r\n$GLGLL,7818.0,S,16027.6,E,,A*5F\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 71]
+lines: "$GLRMC,091200.00,A,2822.21,N,07120.86,W,12.3,360.0,010126,011.3,E*6D\r\n$BDGGA,144334.00,4558,N,01646,W,1,27,0..9,-10,M,46.9,M,3.0,0120*48\r\n$GLGLL,7058.594,S,02622.319,E,104857.487,A,D*54\r\n$BDGGA,055114,8808.2529,N,01558.7604,E,5,22,1.21,760.1,M,-3.6,M,,\r\n"
+latitude: 88.1375504
+longitude: 15.9793396
+satellites: 22
+time: 05:51:14
+
+[made-up 72]
+lines: "$WNGLL,1650,S,00201,WW,191555.00,A,D*70\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 73]
+lines: "$GNGLL,3312,S,12219,W,163709.487,A,A*43\r\n$BDGGA,172501.487,8454.555,S,03048.635,E,2,15,1.21,760.1,M,-3.6,M,,\r\n$GARMC,221758,A,1002.95,S,07648.58,W,0,0,010100,0,W,D,V*72\r\n"
+latitude: -10.0491667
+longitude: -76.8096695
+satellites: 15
+time: 22:17:58
+
+[made-up 74]
+lines: "$BDGGA,122t41.00,6448.065,S,13034.675,E,1,12,1.21,760.1,M,-3.6,M,,*45\r\n$GLRMC,115325,A,2822.92,S,01559.955,E,0,0,010100,0,W,D,V*6D\r\n$BDVTG,,T,,M,0.004,N,0.008,K,A*3E\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 75]
+lines: "$FPGLL,0617.80,S,07807/08,W,005959,A*2D\r\n"
+satellites: 0
+time: 00:00:00
+
+[made-up 76]
+lines: "$GPGGA,101014,5735.8763,S,10903.8621,E,6,18,,,,,,,0000*42\r\n$BDGGA,082509,4755.49932,N,05910.94751,E,1,32,1.21,760.1,M,-3.6,M,,*7B\r\n"
+latitude: 47.9249878
+longitude: 59.182457
+satellites: 32
+time: 08:25:09
+
+[made-up 77]
+lines: "$GLRMC,182636,A,7654.5199,N,0711.0333,E,12.3,360.0,010126,011.3,E*53\r\n$GAGLL,6457.30253,S,14402.43032,W,005245.487,A,D\r\n$GPGLL,0838.3,N,17222.2,E,003900.00,A,A*65\r\n"
+latitude: 8.63833332
+longitude: 172.369995
+satellites: 0
+time: 00:39:00
+
+[made-up 78]
+lines: "$GLGGA,111955,8812.84277,N,16901.35472,E,3,09,,,,,,,0000*46\r\n$GLGLL,5742.37,S,12806.79,E,063659,A,A*4A\r\n"
+latitude: -57.7061653
+longitude: 128.113159
+satellites: 9
+time: 06:36:59
+
+[made-up 79]
+lines: "$BDRMC,101531.00,A,6146.25542,S,06517.14785,W,12.3,360.0,010126,011.3,E*78\r\n$GPGGA,105349,3410.539,N,09747.767,E,,02,1.211,760.1,M,-3.6,M,,*66\r\n"
+latitude: -61.7709236
+longitude: -65.2857971
+satellites: 0
+time: 10:15:31
