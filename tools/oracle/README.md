@@ -77,11 +77,15 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
 A frame of NFC is hex with its CRC. `/7` after it says how many bits it has, and `:0110` is a parity bit for each byte, where
-the protocol chose them itself. `silence`, `incomplete` and `bad-format` are answers too.
+the protocol chose them itself. In ISO15693, `SOF` and `EOF` are only the start and only the end of a frame. A card can also
+answer `silence`, `incomplete` (only the start of a frame came) or `bad-format` (what came is no frame). Among the frames of
+`nfc emulate`, `off` takes the field away for a moment.
 
 An answer can also have:
 
-- `refused`: the request is wrong, such as an address that the protocol has no room for. Nothing is cut to fit.
+- `refused`: the request is wrong, such as an address that the protocol has no room for. The oracle cuts nothing to fit.
+  Momentum itself does, and `subghz create` shows that: button 0x12 of a new KeeLoq becomes 0x2, and counter 0x100041 of a
+  FAAC SLH becomes 0x41.
 - `crash` and `at`: Momentum stopped the device there, or took more than 20 seconds.
 - `asserts`: a `furi_assert` that does not hold. The firmware people install leaves these checks out and goes on, so the
   oracle does too.
@@ -97,10 +101,12 @@ cargo oracle --seed 7                     # other inputs. The same number gives 
 ```
 
 Recorded answers only say something about inputs that somebody thought of. `cargo oracle` makes inputs, damaged ones too,
-asks both, and prints each difference with an input that is as short as it can make it. A crate plugs itself in with a
-file `tests/oracle.rs`: [`compare`](compare/src/lib.rs) says how, and [infrared](../../protocols/infrared/tests/oracle.rs) is
-an example. It has a list of the differences that we want, each with its reason. Only those that are not on it make the run
-fail. Where Momentum crashes, or its C does not say what comes out, there is nothing to compare, and the run counts it.
+asks both, and prints each difference with an input that is as short as it can make it. A crate plugs itself in with a file
+`tests/oracle.rs`: [`compare`](compare/src/lib.rs) says how, and [infrared](../../protocols/infrared/tests/oracle.rs) is an
+example. It has a list of the differences that we want, each with its reason. Only those that are not on it make the run
+fail. An entry that does not look at the answers forgives every mistake in the inputs that it takes. Most of badusb are like
+that: those about what a script holds, `REPEAT`, a zero, or a long way of the mouse. Where Momentum crashes, or its C does
+not say what comes out, there is nothing to compare, and the run counts it.
 
 `answer_reader` in the same crate lets our own card answer Momentum's reader, frame after frame. For our own reader, ask
 `nfc emulate` with the frames so far: the same request always gets the same answers.
@@ -140,11 +146,11 @@ and one digit per pulse that says which value it is.
 - **`lfrfid/files`**: the card in the file or `none`, and the file that saves it again. A space in a name is written `_`,
   except inside of files.
 - **`subghz/protocols`**: in the order in which they listen. The first one that knows a signal takes it, and all start again.
-- **`subghz/keys`**: the keys of makers, **all made up by us**. They open nothing. Real ones are not here and must not
-  come here. The real names are all those that `keeloq.c` and `kinggates_stylo_4k.c` treat in a way of their own, but
-  for AN-Motors and HCS101, which have no key. How each one learns is made up too. So are the tables of Nice FloR-S and
-  Alutech AT-4N, in [`src/subghz.c`](src/subghz.c): the serial and the counter of a real capture come out wrong, and
-  those of a remote we made come out right.
+- **`subghz/keys`**: the keys of makers, **all made up by us**. They open nothing. Real ones are not here and must not come
+  here. The real names are all those that `keeloq.c`, `kinggates_stylo_4k.c` and `faac_slh.c` treat in a way of their own,
+  but for AN-Motors and HCS101, which have no key. How each one learns is made up too. So are the tables of Nice FloR-S and
+  Alutech AT-4N, in [`src/subghz.c`](src/subghz.c): the serial and the counter of a real capture come out wrong, and those of
+  a remote we made come out right.
 - **`subghz/keeloq`**: the name is the data, the key and the seed.
 - **`subghz/captures`**: a message in one of Momentum's captures, cut to the shortest piece that still says it. `brief` is
   its line in the list of what was heard. `file` starts at the line `Protocol`: what comes before is always the same.
@@ -169,8 +175,7 @@ and one digit per pulse that says which value it is.
   goes out, or its pulses for a protocol that has no key of 64 bits, `text` what the screen says then, and `sent_on_release`
   what still goes out when the key is let go, because the app puts the first button back. `after` is the file when it
   changed. `has_buttons` says whether Up, Down, Left and Right do something.
-- **`subghz/raw_played`**: `rest_of_the_file` goes after the line `Protocol: RAW`. `sends_all` is `false` when the sending
-  gets ahead of the reading of the file.
+- **`subghz/raw_played`**: `rest_of_the_file` goes after the line `Protocol: RAW`.
 - **`subghz/raw_captured`**: `heard` are the pulses from the radio. `is_the_same` says that the file plays them again.
 - **`subghz/binraw`**: Momentum's raw captures without the ones that say something to another protocol. `round` is what the
   saved file sends.
@@ -253,8 +258,9 @@ Some answers come from Momentum's code and from something that we wrote to stand
 answer, and only a device can say. Each model is only as good as this:
 
 - **The NFC chip** ([`radio.c`](shim/radio.c)) hands frames over without time. We do not use the one of Momentum's unit
-  tests, because it only knows UIDs of 7 bytes and drops parities and errors. A collision, a frame that is cut and a card
-  that is taken away are what the request says they are. Chance is 1, 2, 3, so a nested attack needs `weak-card`.
+  tests, because it only knows UIDs of 7 bytes and drops parities and errors. A frame that is cut and a card that is taken
+  away are what the request says they are, and what two cards sound like that answer at once is not in here. Chance is 1, 2,
+  3, so a nested attack needs `weak-card`.
 - **A blank T5577 or EM4305** ([`lfrfid_blank.c`](src/lfrfid_blank.c)) reads the bits from the gaps in the field, by the
   datasheets. Assumed: it obeys block 0 as soon as it is written, takes a frame with a password when it asks for none, and
   does not mind how long the field stays on for the programming. An EM4305 that wants a login ignores what is written.
@@ -263,6 +269,9 @@ answer, and only a device can say. Each model is only as good as this:
   comparator of a Flipper sees a Cyfral or a Metakom is not in here.
 - **The sub-GHz app** ([`subghz_use.c`](src/subghz_use.c)) is what `subghz_scene_transmitter.c` and the menu of the signal
   settings do, in our words, around Momentum's encoders.
+- **The SD card** gives a file in no time. That matters for a raw file with more than 2,048 pulses in one line, where
+  `subghz play` loses number 2,049: Momentum waits 100 milliseconds for a free place, and as long before it sends the first
+  pulse. A Flipper takes a moment to read, so it may not lose it. Momentum itself writes 512 in a line.
 - **The cipher of the Flipper** ([`hardware.c`](shim/hardware.c)) has made-up keys for U2F, and changes nothing for the
   keystore of sub-GHz.
 
@@ -339,13 +348,13 @@ Each has an input that shows it. We decide case by case whether to do the same.
 - **The command line shows zeros for Hörmann BiSecur.** `get_string` prints fields that only `get_string_brief` works out,
   and `subghz rx` never calls that one. The app does.
 - **The lines of a `.sub` file have to be in order.** With `Key` before `Bit` it says that there is no `Key`.
-- **Up turns a saved FAAC SLH into its programming message, for good.** The file is saved like that, and neither OK nor opening
-  it again brings the remote back. See `Faac SLH` in `subghz/uses`. The makers of KeeLoq that have such a mode come back.
+- **Letting go of Up on a FAAC SLH sends a code of a remote with serial 0.** The app sends twice to get back from the
+  programming message, and the first time the library does not know yet whose remote it is. See `sent_on_release` of
+  `Faac SLH` in `subghz/uses`.
 - **"Edit counter" sends.** It is a few presses with steps of its own, so the receiver nearby hears two codes that nobody
   asked for (`subghz_scene_signal_settings.c`).
 - **An empty line, a comment or a zero ends a raw file early,** and a number that is not one takes the rest of its line with
   it. Pulses over a second become 100 microseconds. See `subghz/raw_played`.
-- **A raw file with very long lines loses pulses.** Momentum writes 512 in a line. With 3,000 in one, the sending gets ahead.
 - **A BinRAW can be nothing.** `bett_raw` is saved as 2 bits, and `vauno_en8822c_raw` sends 20 seconds of silence.
 
 ### iButton

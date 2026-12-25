@@ -52,7 +52,3 @@ sent: 100 -200
 [no pulses]
 rest_of_the_file: ""
 sent: 
-
-[3000 pulses in one line]
-rest_of_the_file: 3000 pulses of 100, -101, 102 and so on
-sends_all: false

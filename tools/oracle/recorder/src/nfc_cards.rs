@@ -2,7 +2,7 @@
 
 //! Made-up cards of the protocols that Momentum only reads. They say as much as its readers ask, and no more.
 
-use oxiflipper_oracle::Heard;
+use oxiflipper_oracle::{Answer, Heard};
 
 /// What a card answers to a command, without what the frames around it add.
 type Commands = Box<dyn FnMut(&[u8]) -> Option<Vec<u8>>>;
@@ -10,7 +10,6 @@ type Commands = Box<dyn FnMut(&[u8]) -> Option<Vec<u8>>>;
 /// A command, and the parts of its answer. An answer can have more than one, and the reader asks for each of the others.
 pub type Answers = &'static [(&'static str, &'static [&'static str])];
 
-const SILENCE: &str = "-";
 const UID: [u8; 7] = [0x04, 0x11, 0x22, 0x33, 0x44, 0x55, 0x80];
 const VERSION: &str = "04112233445580001122334401 21";
 
@@ -44,28 +43,28 @@ fn frame_b(bytes: Vec<u8>) -> String {
 pub struct Card {
     commands: Commands,
     frame: fn(Vec<u8>) -> String,
-    last: String,
+    last: Answer,
 }
 
 impl Card {
     pub fn a(commands: impl FnMut(&[u8]) -> Option<Vec<u8>> + 'static) -> Self {
-        Self { commands: Box::new(commands), frame: frame_a, last: SILENCE.into() }
+        Self { commands: Box::new(commands), frame: frame_a, last: Answer::Silence }
     }
 
     pub fn b() -> Self {
         Self { frame: frame_b, ..Self::a(|_| None) }
     }
 
-    pub fn hears(&mut self, heard: &Heard<'_>) -> String {
+    pub fn hears(&mut self, heard: &Heard<'_>) -> Answer {
         let [a, b, c, d, e, f, g] = UID;
         match heard.frame {
-            "26/7" | "52/7" => return "4403".into(),
-            "9320" => return to_hex(&[0x88, a, b, c, 0x88 ^ a ^ b ^ c]),
-            "9520" => return to_hex(&[d, e, f, g, d ^ e ^ f ^ g]),
+            "26/7" | "52/7" => return Answer::Frame("4403".into()),
+            "9320" => return Answer::Frame(to_hex(&[0x88, a, b, c, 0x88 ^ a ^ b ^ c])),
+            "9520" => return Answer::Frame(to_hex(&[d, e, f, g, d ^ e ^ f ^ g])),
             _ => {}
         }
         let frame = from_hex(heard.frame);
-        let Some(end) = frame.len().checked_sub(2) else { return SILENCE.into() };
+        let Some(end) = frame.len().checked_sub(2) else { return Answer::Silence };
         let answer = match &frame[..end] {
             // The reader did not understand, and asks for the last one again.
             [head] if head & 0xF6 == 0xB2 => return self.last.clone(),
@@ -81,7 +80,7 @@ impl Card {
             }
             _ => None,
         };
-        self.last = answer.map_or(SILENCE.into(), self.frame);
+        self.last = answer.map_or(Answer::Silence, |answer| Answer::Frame((self.frame)(answer)));
         self.last.clone()
     }
 }
@@ -178,20 +177,21 @@ pub fn bank(command: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// A ticket with 16 blocks and no protection.
-pub fn st25tb(heard: &Heard<'_>) -> String {
+pub fn st25tb(heard: &Heard<'_>) -> Answer {
     let frame = from_hex(heard.frame);
-    match frame.as_slice() {
-        [0x06, 0x00, ..] | [0x0E, 0x5A, ..] => frame_b(vec![0x5A]),
+    let answer = match frame.as_slice() {
+        [0x06, 0x00, ..] | [0x0E, 0x5A, ..] => vec![0x5A],
         // The UID says what chip it is, and comes from the end to the start.
-        [0x0B, ..] => frame_b(from_hex("66554433 2211 02D0")),
-        [0x08, 0xFF, ..] => frame_b(vec![0xFF; 4]),
-        [0x08, block, ..] if *block < 16 => frame_b(vec![*block, 1, 2, 3]),
-        _ => SILENCE.into(),
-    }
+        [0x0B, ..] => from_hex("66554433 2211 02D0"),
+        [0x08, 0xFF, ..] => vec![0xFF; 4],
+        [0x08, block, ..] if *block < 16 => vec![*block, 1, 2, 3],
+        _ => return Answer::Silence,
+    };
+    Answer::Frame(frame_b(answer))
 }
 
 /// A FeliCa Lite-S whose blocks are all zeros, but for the one that says what may be done with the others.
-pub fn felica(heard: &Heard<'_>) -> String {
+pub fn felica(heard: &Heard<'_>) -> Answer {
     const ID: &str = "01FE 010203040506";
     let frame = from_hex(heard.frame);
     let answer = match frame.as_slice() {
@@ -202,7 +202,7 @@ pub fn felica(heard: &Heard<'_>) -> String {
         }
         [0x10, 0x06, .., 0x80, 0xA0, _, _] => format!("0C 07 {ID} 01B1"),
         [0x10, 0x06, ..] => format!("1D 07 {ID} 0000 01 00000000000000000000000000000000"),
-        _ => return SILENCE.into(),
+        _ => return Answer::Silence,
     };
     let mut answer = from_hex(&answer);
     let crc = answer.iter().fold(0_u16, |crc, byte| {
@@ -210,5 +210,5 @@ pub fn felica(heard: &Heard<'_>) -> String {
         (0..8).fold(crc ^ u16::from(*byte) << 8, |crc, _| step(crc))
     });
     answer.extend(crc.to_be_bytes());
-    to_hex(&answer)
+    Answer::Frame(to_hex(&answer))
 }
