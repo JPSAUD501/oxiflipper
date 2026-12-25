@@ -95,7 +95,8 @@ fn a_text_gets_to_the_computer_whole_as_soon_as_there_is_one() {
 
 #[test]
 fn typing_stops_and_does_not_go_on_by_itself() {
-    let ways: [(End, fn(&mut Stage<Typist>)); 3] = [
+    type Way = fn(&mut Stage<Typist>);
+    let ways: [(End, Way); 3] = [
         (End::Stopped, |stage| stage.press(Key::Back)),
         (End::Stopped, |stage| stage.hold(Key::Back, HOLD + 10)),
         (End::Lost, |stage| stage.connect(Through::Cable, false)),
