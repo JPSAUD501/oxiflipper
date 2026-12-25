@@ -78,7 +78,7 @@ struct Folder {
     above: Vec<(Line, usize)>,
     found: Result<Inside, Trouble>,
     selected: usize,
-    /// None is that the first file is the answer.
+    /// None is that one file is the answer.
     picks: Option<Picks>,
 }
 
@@ -386,7 +386,7 @@ impl<A: App> Host<A> {
     fn leave(&mut self) -> Shown {
         if !self.has_left {
             self.has_left = true;
-            self.asking = None;
+            (self.asking, self.is_refused) = (None, false);
             self.call(A::leave);
             self.world.cover();
             self.world.body.give_back();
@@ -875,7 +875,7 @@ impl<A: App> Screen for Host<A> {
                 None => return self.leave(),
             }
         } else {
-            let sends = self.sends(touch, is_ok);
+            let sends = A::RIGHTS.has(Right::Keyboard) && self.sends(touch, is_ok);
             match self.call(|app, with| app.touch(touch, is_ok, with)) {
                 Change::Ask(ask @ Ask::Type { through, count, .. })
                     if sends && self.world.rights.has(Right::Keyboard) =>

@@ -72,7 +72,8 @@ pub trait App: Sized {
     }
 
     /// Gives what is typed for an [`Ask::Type`], from this stroke on, and says how many: as many as `into` has room for,
-    /// or fewer when this is the end, and that is at most [`STROKES`](crate::STROKES). It is asked while the ones before are typed, and may be asked for the same again.
+    /// which is at most [`STROKES`](crate::STROKES), or fewer when this is the end. It is asked while the ones before
+    /// are typed, and may be asked for the same again.
     fn strokes(&mut self, _from: u32, _into: &mut [Stroke], _with: &mut With<'_>) -> usize {
         0
     }
