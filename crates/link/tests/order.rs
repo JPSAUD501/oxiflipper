@@ -491,6 +491,65 @@ fn a_program_that_listens_hears_of_back_at_once_and_no_other_one_does() {
 }
 
 #[test]
+fn why_a_job_ended_is_not_told_to_another_program_as_its_own() {
+    type Ends = fn(&mut Device);
+    let ways: [(Ends, &str, &str); 2] = [
+        (|device| assert!(device.back()), "STOPPED_BY_PERSON", "OTHER_STOPPED"),
+        (
+            |device| {
+                let first = device.link.pairings()[0].expect("a pairing").program;
+                device.link.forget(&first);
+            },
+            "NOT_PAIRED",
+            "OTHER_NOT_PAIRED",
+        ),
+    ];
+    for (end, own, other) in ways {
+        let mut device = Device::new();
+        // It may go on reading as one that nobody paired.
+        let claude = device.paired_as("claude", TOKEN, LETS_IN);
+        let codex = device.paired_as("codex", [8; 16], ASKS);
+        device.ask(codex, 2, "events.follow", json!({}));
+        assert_eq!(device.ask(claude, 2, "tag.read", json!({})), [Did::Start(1)]);
+        end(&mut device);
+        assert_eq!(device.settle(), [Did::Stop(1)]);
+        device.link.end(1, End::Stopped, JobFound::Unknown);
+        let events = device.events(codex).into_iter().map(|event| event.what);
+        let codes: Vec<_> = events
+            .map(|what| match what {
+                Some(event::What::Job(job)) => job.problem.unwrap_or_default().code().as_str_name(),
+                what => panic!("{what:?}"),
+            })
+            .collect();
+        assert_eq!(codes.last(), Some(&other));
+        device.received(claude);
+        let refused_for = if own == "STOPPED_BY_PERSON" { REFUSED_FOR } else { 0 };
+        for (id, code, left) in [(claude, own, refused_for), (codex, other, 0)] {
+            device.ask(id, 3, "job.get", json!({ "job": 1 }));
+            let said = &device.replies(id)[0].1;
+            assert_eq!(said["by"]["program"], "claude");
+            assert_eq!((&said["problem"]["code"], &said["problem"]["again_after_ms"]), (&json!(code), &json!(left)));
+        }
+    }
+}
+
+#[test]
+fn a_job_from_before_the_name_is_of_the_program_that_said_it() {
+    let mut device = Device::new();
+    let id = device.paired_as("claude", TOKEN, LETS_IN);
+    device.link.close(id);
+    let id = device.link.open(ActorWay::Usb, LETS_IN).expect("a free place");
+    device.ask(id, 1, "tag.read", json!({}));
+    assert!(device.back());
+    assert_eq!(device.settle(), [Did::Stop(1)]);
+    device.link.end(1, End::Stopped, JobFound::Unknown);
+    device.ask(id, 2, "hello", claude());
+    device.received(id);
+    device.ask(id, 3, "job.get", json!({ "job": 1 }));
+    assert_eq!(device.replies(id)[0].1["problem"]["code"], "STOPPED_BY_PERSON");
+}
+
+#[test]
 fn back_is_a_key_like_any_other_when_nobody_acts() {
     let mut device = Device::new();
     let id = device.paired();
@@ -1723,9 +1782,11 @@ fn a_pairing_that_is_taken_back_after_back_frees_nobody() {
 
     // The next one gets its place in the list, and not what it did.
     let codex = device.link.open(ActorWay::Bluetooth, LETS_IN).expect("a free place");
-    device.ask(codex, 1, "pair", json!({ "program": "codex" }));
+    device.does(codex, key(1, 4, 0));
+    device.ask(codex, 2, "pair", json!({ "program": "codex" }));
     device.decide(Decision::Yes([8; 16]));
-    device.does(codex, key(2, 4, 0));
+    assert_eq!(device.settle(), []);
+    device.does(codex, key(3, 4, 1));
 }
 
 #[test]

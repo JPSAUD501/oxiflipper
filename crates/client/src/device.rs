@@ -94,7 +94,7 @@ impl<'a> Wait<'a> {
 pub enum Done {
     /// As the `outputSchema` of the operation has it.
     Said(Value),
-    /// The operation started a job, or waited for one. It can still be running.
+    /// The operation is about a job: it started one, waited for it, looked at it or stopped it. It can still be running.
     Job(Job),
     /// The picture of the display.
     Image(ScreenImageResult),
@@ -132,6 +132,7 @@ impl Device {
                 let (said, boot) = self.ask(asked, json::only_reads(operation))?;
                 match said {
                     Said::Job(started) => self.wait(started.job, Some(boot), wait).map(Done::Job),
+                    Said::JobGet(job) | Said::JobStop(job) => Ok(Done::Job(job)),
                     Said::ScreenImage(image) => Ok(Done::Image(image)),
                     said => Ok(Done::Said(result(&oxi::Reply { result: Some(said) }))),
                 }

@@ -2189,7 +2189,7 @@ pub mod oxi {
         StoppedByPerson = 13,
         /// It took longer than it may.
         TooLong = 14,
-        /// The connection ended while it was sending.
+        /// The connection of its program ended while it was sending.
         LinkLost = 15,
         /// It is not allowed where the device is.
         Region = 16,
@@ -2197,6 +2197,10 @@ pub mod oxi {
         Failed = 17,
         /// There is something with that name already.
         Exists = 18,
+        /// The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This program was not stopped.
+        OtherStopped = 19,
+        /// This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program.
+        OtherNotPaired = 20,
     }
 
     impl TryFrom<Value<'_>> for ProblemCode {
@@ -2223,6 +2227,8 @@ pub mod oxi {
                 16 => Self::Region,
                 17 => Self::Failed,
                 18 => Self::Exists,
+                19 => Self::OtherStopped,
+                20 => Self::OtherNotPaired,
                 _ => return Err(Broken::Value),
             })
         }
@@ -2672,7 +2678,7 @@ pub mod oxi {
         pub target: &'a str,
         /// How often it was done in a row.
         pub times: u32,
-        /// NONE when it worked.
+        /// NONE when it worked. What it says is about the program in `by`.
         pub problem: ProblemCode,
     }
 

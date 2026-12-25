@@ -45,9 +45,14 @@ impl Bench {
 
     /// The person answers the question of a program.
     pub fn answer(&self, device: &Device, answer: Act) -> Result<(), Error> {
+        self.answer_as("test", device, answer)
+    }
+
+    /// The same, for one that says another name.
+    pub fn answer_as(&self, program: &str, device: &Device, answer: Act) -> Result<(), Error> {
         thread::scope(|scope| {
-            let asks = scope.spawn(|| device.pair("test", 1234));
-            self.sees(|notice| *notice == Notice::Asks { program: "test".into(), code: Some(1234) });
+            let asks = scope.spawn(|| device.pair(program, 1234));
+            self.sees(|notice| *notice == Notice::Asks { program: program.into(), code: Some(1234) });
             self.flipper.act(answer);
             asks.join().expect("it does not panic")
         })

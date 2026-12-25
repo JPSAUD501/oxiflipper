@@ -365,6 +365,14 @@ impl World {
                 Some(Content::Oxi(Ours { body: Some(Body::Event(event)) })) => {
                     let is_lock = matches!(event.what, Some(event::What::Lock(_)));
                     assert!(is_lock || !self.is_locked, "{event:?} of a locked device");
+                    let Program { name, is_known, .. } = self.programs[index];
+                    if let Some(event::What::Job(job)) = event.what
+                        && is_known
+                        && job.by.as_ref().is_none_or(|by| by.program != name)
+                    {
+                        let why = job.problem.unwrap_or_default().code().as_str_name();
+                        assert!(!["STOPPED_BY_PERSON", "NOT_PAIRED"].contains(&why), "{name} hears {why} of another");
+                    }
                 }
                 Some(Content::Oxi(Ours { body: Some(Body::Reply(reply)) })) => {
                     let mut said = result(&reply);

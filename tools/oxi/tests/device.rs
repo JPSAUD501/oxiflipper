@@ -202,8 +202,11 @@ fn a_program_that_back_stopped_hears_who_did_it_and_waits() {
     bench.flipper.act(Act::Press(Key::Back));
     bench.flipper.pass(60_000);
     let later = bench.device();
+    let last = || run(&later, "history.read", json!({})).expect("it may read")["entries"][0]["number"].clone();
+    let before = last();
     let refused = later.save("/ext/b.txt", b"b", Save::New).expect_err("it does not know yet");
     assert_eq!((refused.code(), refused.again_after_ms()), ("STOPPED_BY_PERSON", 0));
+    assert_eq!(last(), before, "it does nothing more, though it is free by now");
     assert!(later.save("/ext/b.txt", b"b", Save::New).is_ok());
 }
 

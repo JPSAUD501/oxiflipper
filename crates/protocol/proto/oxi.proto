@@ -101,7 +101,7 @@ message Problem {
     STOPPED_BY_PERSON = 13;
     // It took longer than it may.
     TOO_LONG = 14;
-    // The connection ended while it was sending.
+    // The connection of its program ended while it was sending.
     LINK_LOST = 15;
     // It is not allowed where the device is.
     REGION = 16;
@@ -109,6 +109,11 @@ message Problem {
     FAILED = 17;
     // There is something with that name already.
     EXISTS = 18;
+    // The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This
+    // program was not stopped.
+    OTHER_STOPPED = 19;
+    // This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program.
+    OTHER_NOT_PAIRED = 20;
   }
   enum Retry {
     // Asking again brings the same answer.
@@ -310,7 +315,7 @@ message HistoryReadResult {
     string target = 5 [(size) = {bytes: 48}];
     // How often it was done in a row.
     uint32 times = 6;
-    // NONE when it worked.
+    // NONE when it worked. What it says is about the program in `by`.
     Problem.Code problem = 7;
   }
   repeated Entry entries = 1 [(size) = {items: 6}];

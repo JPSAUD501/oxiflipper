@@ -580,7 +580,7 @@ pub mod problem {
         StoppedByPerson = 13,
         /// It took longer than it may.
         TooLong = 14,
-        /// The connection ended while it was sending.
+        /// The connection of its program ended while it was sending.
         LinkLost = 15,
         /// It is not allowed where the device is.
         Region = 16,
@@ -588,6 +588,11 @@ pub mod problem {
         Failed = 17,
         /// There is something with that name already.
         Exists = 18,
+        /// The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This
+        /// program was not stopped.
+        OtherStopped = 19,
+        /// This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program.
+        OtherNotPaired = 20,
     }
     impl Code {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -615,6 +620,8 @@ pub mod problem {
                 Self::Region => "REGION",
                 Self::Failed => "FAILED",
                 Self::Exists => "EXISTS",
+                Self::OtherStopped => "OTHER_STOPPED",
+                Self::OtherNotPaired => "OTHER_NOT_PAIRED",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -639,6 +646,8 @@ pub mod problem {
                 "REGION" => Some(Self::Region),
                 "FAILED" => Some(Self::Failed),
                 "EXISTS" => Some(Self::Exists),
+                "OTHER_STOPPED" => Some(Self::OtherStopped),
+                "OTHER_NOT_PAIRED" => Some(Self::OtherNotPaired),
                 _ => None,
             }
         }
@@ -985,7 +994,7 @@ pub mod history_read_result {
         /// How often it was done in a row.
         #[prost(uint32, tag = "6")]
         pub times: u32,
-        /// NONE when it worked.
+        /// NONE when it worked. What it says is about the program in `by`.
         #[prost(enumeration = "super::problem::Code", tag = "7")]
         pub problem: i32,
     }

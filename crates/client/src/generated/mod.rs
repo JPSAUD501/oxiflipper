@@ -47,7 +47,7 @@ pub const OPERATIONS: [(&str, &str); 24] = [
 pub const TOOLS: [(&str, &str); 11] = [
     (
         "status",
-        "Says how the Flipper is: its battery, whether it has an SD card, whether it is locked, which job runs, and whether the person stopped you. Works before pairing. Call it first, and again when something was refused.",
+        "Says how the Flipper is: its battery, whether it has an SD card, whether it is locked, and which job runs. Works before pairing. Call it first. That the person pressed Back to stop you is not here: what was refused or stopped says it.",
     ),
     (
         "look",
@@ -89,7 +89,7 @@ pub const TOOLS: [(&str, &str); 11] = [
 ];
 
 /// Why something was not done, and what a person or a model reads about it.
-pub const PROBLEMS: [(&str, &str); 18] = [
+pub const PROBLEMS: [(&str, &str); 20] = [
     ("UNSUPPORTED", "This device does not know the operation, or cannot do it yet."),
     ("NOT_PAIRED", "Nobody paired this program. Ask with \"pair\"."),
     ("REFUSED", "The person said no. Do not ask again, unless the person says so."),
@@ -107,8 +107,16 @@ pub const PROBLEMS: [(&str, &str); 18] = [
         "The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again, and no other way either, until the person says so. `again_after_ms` is how long the device refuses.",
     ),
     ("TOO_LONG", "It took longer than it may."),
-    ("LINK_LOST", "The connection ended while it was sending."),
+    ("LINK_LOST", "The connection of its program ended while it was sending."),
     ("REGION", "It is not allowed where the device is."),
     ("FAILED", "It did not work."),
     ("EXISTS", "There is something with that name already."),
+    (
+        "OTHER_STOPPED",
+        "The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This program was not stopped.",
+    ),
+    (
+        "OTHER_NOT_PAIRED",
+        "This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program.",
+    ),
 ];

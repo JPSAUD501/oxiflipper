@@ -253,10 +253,12 @@ fn result(done: Done) -> CallToolResult {
             }
             _ => {
                 let mut result = CallToolResult::structured(job(&ended));
-                if !has_ended(&ended) {
-                    let still = format!("The job still runs. Call `wait` with job {}, or `stop` it.", ended.job);
-                    result.content.push(ContentBlock::text(still));
-                }
+                let still = match ended.state() {
+                    State::Running => format!("The job still runs. Call `wait` with job {}, or `stop` it.", ended.job),
+                    State::Stopping => format!("The job is ending. Call `wait` with job {} to see how.", ended.job),
+                    State::Done | State::Stopped | State::Failed => return result,
+                };
+                result.content.push(ContentBlock::text(still));
                 result
             }
         },

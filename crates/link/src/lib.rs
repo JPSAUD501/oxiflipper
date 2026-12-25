@@ -943,8 +943,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         }
         self.sessions[index].paired = paired;
         let now = self.actor(index);
-        let begun = self.jobs.running_mut().and_then(|job| job.by.as_mut());
-        for by in begun.into_iter().chain(self.acted.as_mut().map(|(by, _)| by)) {
+        for by in self.jobs.owners().chain(self.acted.as_mut().map(|(by, _)| by)) {
             if by.session == now.session && by.paired.is_none() {
                 *by = now;
             }
@@ -1256,7 +1255,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             self.news.lose(lost);
             self.job_changed(job);
             if let Some(started) = self.jobs.get(job) {
-                self.sessions[index].reply(command_id, Reply::Job(started.as_message(&self.stops, self.now)))?;
+                self.sessions[index]
+                    .reply(command_id, Reply::Job(started.as_message(by.place(), &self.stops, self.now)))?;
             }
             return Ok(Heard::Order(Step::Start { job, who: by.who, index }));
         }
@@ -1300,7 +1300,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 let Some(job) = self.jobs.get(asked.job) else {
                     return self.refuse(index, command_id, ProblemCode::NotFound);
                 };
-                self.sessions[index].reply(command_id, Reply::JobGet(job.as_message(&self.stops, self.now)))?;
+                self.sessions[index]
+                    .reply(command_id, Reply::JobGet(job.as_message(self.place(index), &self.stops, self.now)))?;
             }
             Request::JobStop(asked) => {
                 let Some(job) = self.jobs.get(asked.job) else {
@@ -1310,7 +1311,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                     self.write_down(index, &meaning);
                     self.stop_job(ProblemCode::Stopped);
                 }
-                let job = self.jobs.get(asked.job).map(|job| job.as_message(&self.stops, self.now));
+                let place = self.place(index);
+                let job = self.jobs.get(asked.job).map(|job| job.as_message(place, &self.stops, self.now));
                 self.sessions[index].reply(command_id, Reply::JobStop(job.unwrap_or_default()))?;
             }
             Request::EventsFollow(asked) => {
@@ -1520,7 +1522,9 @@ pub(crate) const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::Stopped
         | ProblemCode::TooLong
         | ProblemCode::LinkLost
-        | ProblemCode::Failed => ProblemRetry::Later,
+        | ProblemCode::Failed
+        | ProblemCode::OtherStopped
+        | ProblemCode::OtherNotPaired => ProblemRetry::Later,
         ProblemCode::NotPaired
         | ProblemCode::StoppedByPerson
         | ProblemCode::Locked

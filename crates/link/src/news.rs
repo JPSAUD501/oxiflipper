@@ -92,7 +92,7 @@ impl News {
             (at, EventWhat::Stopped(EventStopped { again_after_ms: stops.left(place, now) }))
         } else {
             let job = jobs.iter().find(|job| job.event == next)?;
-            (job.changed_at, EventWhat::Job(job.as_event(stops, now)))
+            (job.changed_at, EventWhat::Job(job.as_event(place, stops, now)))
         };
         Some(Event { number: next, ago_ms: ago(at, now), is_after_loss: self.lost > number, what })
     }
