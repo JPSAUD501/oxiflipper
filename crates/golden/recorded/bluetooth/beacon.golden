@@ -1,0 +1,18 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[20 20 0 01]
+asked: beacon says 01
+asked: beacon every 32 to 32, channels 7, address 665544332211 of type 0, power 00
+
+[50 150 25 0201060302EDFE]
+asked: beacon says 0201060302EDFE
+asked: beacon every 80 to 240, channels 7, address 665544332211 of type 0, power 19
+
+[1000 1150 31 0201060302EDFE]
+asked: beacon says 0201060302EDFE
+asked: beacon every 1600 to 1840, channels 7, address 665544332211 of type 0, power 1F
+
+[10240 10240 25 01]
+asked: beacon says 01
+asked: beacon every 16384 to 16384, channels 7, address 665544332211 of type 0, power 19

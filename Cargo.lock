@@ -1097,6 +1097,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-bluetooth"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-parts",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-client"
 version = "0.1.0"
 dependencies = [
@@ -1115,6 +1125,16 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-findmy"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-bluetooth",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-hash",
 ]
 
 [[package]]
@@ -1152,9 +1172,19 @@ name = "oxiflipper-golden"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-hash"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "sha2",
+]
+
+[[package]]
 name = "oxiflipper-hid"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bluetooth",
+ "oxiflipper-files",
  "oxiflipper-golden",
 ]
 
@@ -1282,6 +1312,7 @@ dependencies = [
  "ecdsa",
  "oxiflipper-files",
  "oxiflipper-golden",
+ "oxiflipper-hash",
  "p256",
  "proptest",
  "sha2",
