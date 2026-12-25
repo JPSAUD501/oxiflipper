@@ -56,8 +56,8 @@ pub trait App: Sized {
     /// The time that [`App::wakes`] said is there, or it is a little late. With `now` the app knows how much.
     ///
     /// It comes also while something of the firmware covers the screen, a question of the app too, so a timer rings and
-    /// long work is done. Of what it gives then only [`Change::Says`] gets to the person at once. The rest is there when
-    /// they are back, a [`Change::Ask`] too.
+    /// long work is done. Under a question of the app [`Change::Says`] gets to the person at once, and so it does behind the
+    /// lock. Under the panel they hear it as they close it. The rest is there when they are back, a [`Change::Ask`] too.
     fn wake(&mut self, _with: &mut With<'_>) -> Change {
         Change::Stay
     }
@@ -146,13 +146,20 @@ pub enum Ask {
     /// One of the files that end with this, in the folder of the app or in one of the folders in it. `empty` says how to
     /// get one when there is none.
     File { title: &'static str, ends: &'static str, empty: &'static str },
-    /// The same for the files of the whole card. `top` is the folder that the person cannot leave upwards:
-    /// `/ext/subghz`, or `/ext` for all of them. `at` is a file from before, and the list opens in its folder and on it,
-    /// when both are still there. Every file ends with "". What the person chooses may be read, whatever the rights of
-    /// the app are.
-    Browse { title: &'static str, ends: &'static str, empty: &'static str, top: &'static str, at: Option<Line> },
-    /// Bytes in hex, from `least` to `most` of them. When both are the same it is that many. `bytes` are there to be
-    /// changed.
+    /// The same for the files of the whole card. Of `ends` there are at most [`Ask::ENDS`], and none
+    /// is for every file. With one of them the person sees the names without it. `top` is the folder that they cannot
+    /// leave upwards: `/ext/subghz`, or `/ext` for all of them. `at` is a file from before, and the list opens in its
+    /// folder and on it, when both are still there. What the person chooses may be read, whatever the rights of the app
+    /// are.
+    Browse {
+        title: &'static str,
+        ends: &'static [&'static str],
+        empty: &'static str,
+        top: &'static str,
+        at: Option<Line>,
+    },
+    /// Bytes in hex, from `least` to `most` of them, which is from 1 to [`Bytes::MOST`]. When both are the same it is
+    /// that many. `bytes` are there to be changed.
     Hex { title: &'static str, least: usize, most: usize, bytes: Bytes },
     /// A whole number, from `least` to `most`, which is at most [`Ask::HIGHEST`]. `number` is there to be changed, and
     /// `unit` is what comes after it: "Hz", or nothing.
@@ -160,6 +167,9 @@ pub enum Ask {
 }
 
 impl Ask {
+    /// How many endings a list can be for.
+    pub const ENDS: usize = 4;
+
     /// As many digits as there is room for with the device held upright.
     pub const HIGHEST: u32 = 9_999_999;
 }

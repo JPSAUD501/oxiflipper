@@ -122,8 +122,8 @@ impl Trouble {
                 portuguese: message(Icon::SdCard, "Sem cartão SD", "Coloque um e tente de novo"),
             },
             Self::Full => Both {
-                english: message(Icon::SdCard, "The SD card is full", "Nothing was saved"),
-                portuguese: message(Icon::SdCard, "O cartão SD está cheio", "Nada foi salvo"),
+                english: message(Icon::SdCard, "The SD card is full", "Make room and try again"),
+                portuguese: message(Icon::SdCard, "O cartão SD está cheio", "Libere espaço e tente de novo"),
             },
             Self::Taken => Both {
                 english: message(Icon::Warning, "Name in use", "Nothing was saved"),

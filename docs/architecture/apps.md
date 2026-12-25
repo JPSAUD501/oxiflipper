@@ -39,12 +39,12 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 
 ## When something else is on the screen
 
-The panel and the lock cover an app at any time, and its own questions do when it asks. The platform does the same in the three cases, and `stage` does what the platform will:
+The panel and the lock cover an app at any time, and its own questions do when it asks. What the app sees is the same in the three cases, and `stage` does what the platform will:
 
 | | While it is covered |
 | --- | --- |
 | `App::wake` | Comes as ever, so a timer rings and long work is done |
-| `Change::Says` | Gets to the person at once |
+| `Change::Says` | Gets to the person at once, under a question and behind the lock. Under the panel they hear it as they close it, because the shell is quiet there. Of several only what matters most is said, so a timer is not lost under a "done" |
 | `Change::Ask` | Is there when the person is back. A second question takes the place of the first, and only the last is answered |
 | Any other change | Nobody sees it. The app shows itself as it is by then |
 | `Sound` | Stops, and takes nothing. It does not come back by itself |
@@ -53,7 +53,7 @@ The panel and the lock cover an app at any time, and its own questions do when i
 
 The light that goes off covers nothing. Nothing says that the person is back, because no app needed it so far: a game waits for a key, and what beats, such as a metronome, plays its next beat when it wakes.
 
-**The shell of the firmware lacks four things for this.** It has no way to say that it no longer covers an app: `stage` finds out because it draws again. Behind the lock it gives no signal for `Change::Says`. It locks by itself after a time without a key, also over an app that works or keeps the light on, and Momentum does not lock while an app is open. And nobody hears the clock being set.
+**The shell of the firmware lacks three things for this.** It has no way to say that it no longer covers an app: `stage` finds out because it draws again. It locks by itself after a time without a key, also over an app that works or keeps the light on, and Momentum does not lock while an app is open. And nobody hears the clock being set.
 
 ## Sound
 
@@ -80,7 +80,7 @@ They are in one constant of the app, `Both<Words>`: a struct with a field for ea
 
 **Nobody loses a file.** A save says whether it may take the place of something: `Over::Nothing` or `Over::Itself`. When it cannot be written whole, the one from before is still there, also when the card goes away in the middle. What is too large to be written at once has three more calls, and `Files` says for each what is there after the card went away: `add` to the end, as a log does, `write` over a part, as a hex editor does, and `replace`, which puts a file that was made piece by piece in the place of another. Only `write` can leave a file half new and half old, and it says where the one ends and the other begins. Whoever converts a file makes a new one with `add`, and gives it the name at the end.
 
-**An app has its own folder, and asks the person for the rest.** A name that starts with `/ext` is anywhere on the card. `Ask::Browse` is the list of the firmware for all of it, or for one folder such as `/ext/subghz`, and what the person chooses there may be read without any right, because they chose it. To look around by itself an app has `Right::AllFiles` in `App::RIGHTS`, and `Right::Write` to change what is not its own, or to put a file in the folder of another area. The person can say no to either, so `Trouble::NotAllowed` has its sentence as every other trouble. A converter that writes to `/ext/lfrfid` asks for the name with `Ask::Name` and that folder, so nothing there is lost to a name that was taken.
+**An app has its own folder, and asks the person for the rest.** A name that starts with `/ext` is anywhere on the card. `Ask::Browse` is the list of the firmware for all of it, or for one folder such as `/ext/subghz`, with one ending or a few, and what the person chooses there may be read without any right, because they chose it. To look around by itself an app has `Right::AllFiles` in `App::RIGHTS`, and `Right::Write` to change what is not its own, or to put a file in the folder of another area. The person can say no to either, so `Trouble::NotAllowed` has its sentence as every other trouble. A converter that writes to `/ext/lfrfid` asks for the name with `Ask::Name` and that folder, so nothing there is lost to a name that was taken.
 
 ## How we know that it works
 

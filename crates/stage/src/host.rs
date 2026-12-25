@@ -10,7 +10,7 @@ use oxiflipper_kit::{
     Answer, App, Ask, Both, Bytes, Change, Clock, DateTime, Files, Language, Random, Rights, SAMPLES, Trouble, With,
     file_named, name_of,
 };
-use oxiflipper_ui::{App as Screen, Change as Shown, End, Language as Spoken, Nature, Settings};
+use oxiflipper_ui::{App as Screen, Change as Shown, End, Language as Spoken, Nature, Says, Settings};
 
 use crate::{
     slot::{Reach, Slot, is_name},
@@ -25,10 +25,10 @@ pub struct Host<A> {
     pub has_left: bool,
     /// Something of the shell is over the screen. The shell says when it comes, and draws this when it is gone.
     is_covered: Cell<bool>,
+    /// What the app said meanwhile, and only what matters most of it: one thing is all that the shell says of a screen.
+    unheard: Cell<Option<Signal>>,
     /// How often the person felt something.
     pub felt: u32,
-    /// What the person was told with light, vibration and sound.
-    pub said: Vec<Signal>,
 }
 
 /// All that comes from outside of the app.
@@ -64,7 +64,8 @@ enum Way {
 struct Folder {
     /// The one that nobody leaves upwards. The one of the app is "".
     top: &'static str,
-    ends: &'static str,
+    /// None is for every file.
+    ends: Vec<&'static str>,
     /// Those that are open under it. Each has the row that was chosen in the one before.
     above: Vec<(Line, usize)>,
     found: Result<Inside, Trouble>,
@@ -182,12 +183,13 @@ impl World {
     }
 
     /// The folders first. `folder` is as the app takes it.
-    fn files(&mut self, folder: &str, ends: &str) -> Result<Inside, Trouble> {
+    fn files(&mut self, folder: &str, ends: &[&str]) -> Result<Inside, Trouble> {
         let mut inside = Inside::default();
         self.slot.list(folder, &mut |entry| {
             // A computer hides these too.
             let is_hidden = entry.name.starts_with('.');
-            if !is_hidden && (entry.is_folder || ends.is_empty() || name_of(entry.name, ends) != entry.name) {
+            let is_asked_for = ends.is_empty() || ends.iter().any(|end| name_of(entry.name, end) != entry.name);
+            if !is_hidden && (entry.is_folder || is_asked_for) {
                 let between = if folder.is_empty() { "" } else { "/" };
                 match file_named(&format!("{folder}{between}{}", entry.name), "", None) {
                     Ok(path) => inside.files.push(Found { path, is_folder: entry.is_folder }),
@@ -225,7 +227,8 @@ impl<A: App> Host<A> {
         world.slot.give_to(A::ABOUT.folder);
         world.chosen = file.map(|file| file_named(file, "", None).expect("its name is too long"));
         let app = world.lend(true, |with| A::open(file, with));
-        Self { app, world, asking: None, has_left: false, is_covered: Cell::new(false), felt: 0, said: Vec::new() }
+        let (is_covered, unheard) = (Cell::new(false), Cell::new(None));
+        Self { app, world, asking: None, has_left: false, is_covered, unheard, felt: 0 }
     }
 
     fn call<T>(&mut self, act: impl FnOnce(&mut A, &mut With<'_>) -> T) -> T {
@@ -311,6 +314,13 @@ impl<A: App> Host<A> {
         let is_asking = self.asking.is_some();
         match change {
             Change::Felt if self.is_covered.get() => Shown::Moved,
+            // What is said once is lost there. What the screen says calls the person behind the lock, and waits for them
+            // under the panel.
+            Change::Says(signal) if self.is_covered.get() => {
+                let before = self.unheard.get().filter(|before| weight(*before) > weight(signal));
+                self.unheard.set(before.or(Some(signal)));
+                Shown::Opened
+            }
             Change::Says(_) | Change::Ask(_) => self.follow(change),
             _ if is_asking => Shown::Stay,
             _ => self.follow(change),
@@ -328,19 +338,20 @@ impl<A: App> Host<A> {
                 Shown::Moved
             }
             Change::Keys => Shown::Keys,
-            Change::Says(signal) => {
-                self.said.push(signal);
-                Shown::Heard(signal)
-            }
+            Change::Says(signal) => Shown::Heard(signal),
             Change::Opened => Shown::Opened,
             Change::Returned => Shown::Returned,
             Change::Ask(ask) => {
                 let way = match &ask {
                     Ask::Text { longest, text, .. } => Way::keyboard(*longest, text.as_str()),
                     Ask::Name { name, .. } => Way::keyboard(LONGEST, name.as_str()),
-                    Ask::File { ends, .. } => Way::Files(Folder::open(&mut self.world, "", ends, None)),
+                    Ask::File { ends, .. } => {
+                        let ends = if ends.is_empty() { Vec::new() } else { vec![*ends] };
+                        Way::Files(Folder::open(&mut self.world, "", ends, None))
+                    }
                     Ask::Browse { ends, top, at, .. } => {
-                        Way::Files(Folder::open(&mut self.world, top, ends, at.as_ref()))
+                        assert!(ends.len() <= Ask::ENDS, "nobody can ask this");
+                        Way::Files(Folder::open(&mut self.world, top, ends.to_vec(), at.as_ref()))
                     }
                     Ask::Hex { least, most, bytes, .. } => {
                         let text: String = bytes.as_slice().iter().map(|byte| format!("{byte:02X}")).collect();
@@ -361,9 +372,6 @@ impl<A: App> Host<A> {
 
     fn answer(&mut self, answer: Answer<'_>) -> Shown {
         self.asking = None;
-        if let Answer::File(file) = answer {
-            self.world.chosen = Some(file.clone());
-        }
         let change = self.call(|app, with| app.answered(answer, with));
         self.follow(change)
     }
@@ -406,7 +414,7 @@ impl<A: App> Host<A> {
                 self.asking = Some(asking);
                 Shown::Moved
             }
-            (Way::Files(folder), _) => {
+            (Way::Files(folder), ask) => {
                 let (count, files) =
                     folder.found.as_ref().map_or((0, &[][..]), |inside| (inside.rows(), &inside.files));
                 let shown = if touch == Touch::Press(Key::Back) {
@@ -418,6 +426,10 @@ impl<A: App> Host<A> {
                 } else if let Some(chosen) = files.get(within(folder.selected, count)).filter(|_| is_ok) {
                     let path = chosen.path.clone();
                     if !chosen.is_folder {
+                        // The app may read its own files anyway, so one of those takes the place of nothing.
+                        if matches!(ask, Ask::Browse { .. }) {
+                            self.world.chosen = Some(path.clone());
+                        }
                         return self.answer(Answer::File(&path));
                     }
                     folder.go_down(&mut self.world, path);
@@ -443,8 +455,8 @@ impl Inside {
 
 impl Folder {
     /// `at` is a file in it, or in a folder under it.
-    fn open(world: &mut World, top: &'static str, ends: &'static str, at: Option<&Line>) -> Self {
-        let found = match world.files(top, ends) {
+    fn open(world: &mut World, top: &'static str, ends: Vec<&'static str>, at: Option<&Line>) -> Self {
+        let found = match world.files(top, &ends) {
             // Nobody made it yet.
             Err(Trouble::Gone) => Ok(Inside::default()),
             found => found,
@@ -473,14 +485,24 @@ impl Folder {
     }
 
     fn go_down(&mut self, world: &mut World, path: Line) {
-        self.found = world.files(path.as_str(), self.ends);
+        self.found = world.files(path.as_str(), &self.ends);
         self.above.push((path, std::mem::take(&mut self.selected)));
     }
 
     fn go_up(&mut self, world: &mut World) {
         let Some((_, selected)) = self.above.pop() else { return };
         let path = self.above.last().map_or(self.top, |(path, _)| path.as_str());
-        (self.found, self.selected) = (world.files(path, self.ends), selected);
+        (self.found, self.selected) = (world.files(path, &self.ends), selected);
+    }
+}
+
+/// Which of two signals a person needs more.
+fn weight(signal: Signal) -> u8 {
+    match signal {
+        Signal::Working | Signal::Sending => 0,
+        Signal::Done => 1,
+        Signal::Failed => 2,
+        Signal::Attention => 3,
     }
 }
 
@@ -548,7 +570,11 @@ impl Asking {
                     let Some(Found { path, is_folder }) = inside.files.get(at) else {
                         return show(Row::fact(words.not_shown, too_long.as_str()));
                     };
-                    let ends = if *is_folder { "" } else { ends };
+                    // With several endings the name alone does not say which file it is.
+                    let ends = match ends[..] {
+                        [end] if !is_folder => end,
+                        _ => "",
+                    };
                     let row = Row::new(Name(name_of(path.as_str(), ends)), Action::press(words.open));
                     show(if *is_folder { row.icon(Icon::Folder) } else { row });
                 };
@@ -580,11 +606,13 @@ impl Asking {
 impl<A: App> Screen for Host<A> {
     fn nature(&self) -> Nature {
         // The shell ends what has an end when it covers the screen, and this is how it says that it does.
-        Nature { end: (!self.is_covered.get()).then_some(End::Screen(u32::MAX)), ..Nature::STILL }
+        let end = (!self.is_covered.get()).then_some(End::Screen(u32::MAX));
+        Nature { says: self.unheard.get().map_or(Says::Nothing, Says::Signal), end, ..Nature::STILL }
     }
 
     fn draw(&self, canvas: &mut Canvas<'_>, settings: &Settings) {
         self.is_covered.set(false);
+        self.unheard.set(None);
         let language = language(settings.language);
         match &self.asking {
             Some(asking) => asking.draw(canvas, language),
@@ -601,6 +629,7 @@ impl<A: App> Screen for Host<A> {
 
     fn touch(&mut self, touch: Touch, is_ok: bool, settings: &mut Settings, now: u32) -> Shown {
         self.is_covered.set(false);
+        self.unheard.set(None);
         (self.world.now, self.world.turn) = (now, settings.turn);
         self.world.language = language(settings.language);
         if let Some(asking) = self.asking.take() {

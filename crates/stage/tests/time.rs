@@ -4,7 +4,7 @@
 
 mod common;
 
-use oxiflipper_design::{Content, HOLD, Icon, Key, Message, Picture, Progress, Signal, Touch, Turn, View};
+use oxiflipper_design::{Content, HOLD, Icon, Key, Line, Message, Picture, Progress, Signal, Touch, Turn, View};
 use oxiflipper_kit::{
     About, Answer, App, Ask, Bytes, Card, Change, Clock, DateTime, Hours, Language, Order, Scene, With,
 };
@@ -147,7 +147,6 @@ impl App for Work {
     fn wake(&mut self, _with: &mut With<'_>) -> Change {
         self.done += 1;
         match self.done {
-            50 => Change::Says(Signal::Attention),
             100 => {
                 self.is_going = false;
                 Change::Ask(Ask::Hex { title: "Key", least: 3, most: 3, bytes: Bytes::default() })
@@ -184,11 +183,96 @@ fn work_is_done_under_the_panel_and_its_question_waits_for_the_person() {
         assert_eq!(stage.app().pauses, 1);
         let panel = stage.draw();
         stage.wait(2_000);
-        assert_eq!((stage.app().done, stage.said()), (100, &[Signal::Attention][..]));
+        assert_eq!(stage.app().done, 100);
         assert!(stage.draw() == panel, "nothing of it is seen");
         stage.press(Key::Back);
         assert!(stage.is_typing());
         stage.type_text("0A1bFF");
         assert_eq!(stage.app().answer.as_deref(), Some(&[0x0a, 0x1b, 0xff][..]));
     }
+}
+
+/// OK starts it. It rings after 3 seconds, and a second later it says that it is done. Down asks for a name.
+struct Timer {
+    next: Option<u32>,
+    has_rung: bool,
+}
+
+impl App for Timer {
+    const ABOUT: About = common::ABOUT;
+    const SCENES: &'static [Scene] = &[];
+
+    fn open(_file: Option<&str>, _with: &mut With<'_>) -> Self {
+        Self { next: None, has_rung: false }
+    }
+
+    fn show(&self, _language: Language, show: &mut dyn FnMut(&View<'_>)) {
+        show(&common::screen("Timer"));
+    }
+
+    fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
+        if is_ok {
+            self.next = Some(with.now.wrapping_add(3_000));
+        }
+        match touch {
+            Touch::Press(Key::Down) => Change::Ask(Ask::Text { title: "Name", longest: 8, text: Line::default() }),
+            _ => Change::Moved,
+        }
+    }
+
+    fn back(&mut self, _with: &mut With<'_>) -> Option<Change> {
+        None
+    }
+
+    fn wakes(&self) -> Option<u32> {
+        self.next
+    }
+
+    fn wake(&mut self, with: &mut With<'_>) -> Change {
+        let signal = if self.has_rung { Signal::Done } else { Signal::Attention };
+        self.next = (!self.has_rung).then(|| with.now.wrapping_add(1_000));
+        self.has_rung = true;
+        Change::Says(signal)
+    }
+}
+
+/// What the shell gives to the light, the vibration and the speaker, and not what the app said.
+#[test]
+fn a_timer_that_ends_while_it_is_covered_gets_to_the_person() {
+    let (rings, done) = (Signal::Attention.pattern(), Signal::Done.pattern());
+    let started = || {
+        let mut stage = stage::<Timer>(Turn::Landscape);
+        stage.press(Key::Ok);
+        stage
+    };
+
+    let mut stage = started();
+    stage.wait(5_000);
+    assert_eq!(stage.said(), [rings, done]);
+
+    // Its own question.
+    let mut stage = started();
+    stage.press(Key::Down);
+    stage.wait(5_000);
+    assert!(stage.is_typing());
+    assert_eq!(stage.said(), [rings, done]);
+
+    // The panel. It is told once, and a timer is not lost under what came after it.
+    let mut stage = started();
+    stage.hold(Key::Back, HOLD + 10);
+    stage.wait(5_000);
+    assert_eq!(stage.said(), []);
+    stage.press(Key::Back);
+    stage.press(Key::Down);
+    stage.press(Key::Back);
+    assert_eq!(stage.said(), [rings]);
+
+    // The lock, which is the first row of the panel. The light of the display was off.
+    let mut stage = started();
+    stage.hold(Key::Back, HOLD + 10);
+    stage.press(Key::Ok);
+    stage.wait(5_000);
+    assert_eq!(stage.said(), [rings]);
+    stage.hold(Key::Back, HOLD + 10);
+    assert_eq!(stage.said(), [rings, rings]);
 }

@@ -15,7 +15,8 @@ use oxiflipper_stage::{Slot, Stage};
 const GATE: &str = "/ext/subghz/home/Gate.sub";
 const GARAGE: &str = "/ext/subghz/home/Garage.SUB";
 
-/// OK asks for a file of `subghz`, from the last one on. The rest is up to each test, in [`ACT`].
+/// OK asks for a file of `subghz`, from the last one on, and Left for one of its own. The rest is up to each test, in
+/// [`ACT`].
 struct Tool {
     file: Option<Line>,
     results: Vec<Result<usize, Trouble>>,
@@ -48,13 +49,16 @@ impl App for Tool {
             _ if is_ok => {
                 let (title, empty) = ("Signals", "Read one first");
                 let at = self.file.clone();
-                return Change::Ask(Ask::Browse { title, ends: ".sub", empty, top: "/ext/subghz", at });
+                return Change::Ask(Ask::Browse { title, ends: &[".sub"], empty, top: "/ext/subghz", at });
             }
             Touch::Press(Key::Down) => {
                 self.results.clear();
                 if let Some(act) = ACT.get() {
                     act(self, with);
                 }
+            }
+            Touch::Press(Key::Left) => {
+                return Change::Ask(Ask::File { title: "Saved", ends: ".txt", empty: "Save one first" });
             }
             Touch::Press(Key::Right) => {
                 return Change::Ask(Ask::Number { title: "How many", least: 1, most: 30, number: 40, unit: "Hz" });
@@ -144,6 +148,24 @@ fn an_app_without_a_right_has_its_own_folder_and_the_file_that_was_chosen() {
     stage.allow(Rights::NONE.with(Right::Write));
     assert_eq!(act(&mut stage, all), [Ok(4), no, no, Ok(0), Ok(1), Ok(0), Ok(9), Ok(1)]);
     assert_eq!(stage.slot().text("/ext/lfrfid/New.rfid"), Some("new"));
+}
+
+#[test]
+fn a_file_of_its_own_does_not_take_the_chosen_one_away() {
+    let mut slot = card();
+    slot.put("own.txt", b"own");
+    let mut stage = Stage::<Tool>::new(slot, Language::English, Turn::Landscape);
+    stage.allow(Rights::NONE);
+    let read: Act = |tool, with| {
+        let into = &mut [0; 4];
+        tool.results = vec![with.files.read(GATE, 0, into), with.files.read(GARAGE, 0, into)];
+    };
+    let (yes, no) = (Ok(4), Err(Trouble::NotAllowed));
+    [Key::Ok, Key::Ok, Key::Down, Key::Ok].into_iter().for_each(|key| stage.press(key));
+    assert_eq!(act(&mut stage, read), [yes, no]);
+    [Key::Left, Key::Ok].into_iter().for_each(|key| stage.press(key));
+    assert_eq!(stage.app().file.as_ref().map(Line::as_str), Some("own.txt"));
+    assert_eq!(act(&mut stage, read), [yes, no]);
 }
 
 #[test]

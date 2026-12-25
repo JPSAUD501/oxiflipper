@@ -13,7 +13,7 @@ mod host;
 mod slot;
 mod speaker;
 
-use oxiflipper_design::{DELAY, Frame, HOLD, Key, REPEAT, Signal, Touch, Turn};
+use oxiflipper_design::{DELAY, Frame, HOLD, Key, Pattern, REPEAT, Touch, Turn};
 use oxiflipper_kit::{App, Card, Clock, DateTime, Hours, Language, Order, Rights, Scene, Step};
 use oxiflipper_ui::{Change, Settings, Shell};
 
@@ -39,6 +39,7 @@ pub struct Stage<A: App> {
     lit: u32,
     /// The keys that a game knows to be down.
     held: Vec<Held>,
+    said: Vec<Pattern>,
 }
 
 struct Held {
@@ -84,7 +85,7 @@ impl<A: App> Stage<A> {
         let now = u32::MAX - 3_000;
         let clock = Clock { time: START, millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear };
         let host = Host::new(World::new(slot, clock, now, language, turn), file);
-        let mut stage = Self { shell: Shell::new(host, settings), now, lit: now, held: Vec::new() };
+        let mut stage = Self { shell: Shell::new(host, settings), now, lit: now, held: Vec::new(), said: Vec::new() };
         stage.shell.tick(now);
         stage.shell.went_on(|_| Change::Opened);
         stage.wait(LOOK);
@@ -115,6 +116,7 @@ impl<A: App> Stage<A> {
                 self.lit = now;
                 self.shell.went_on(|_| Change::Progress);
             }
+            self.said.extend(self.shell.started());
         }
     }
 
@@ -235,14 +237,16 @@ impl<A: App> Stage<A> {
         &self.shell.app().app
     }
 
-    /// How often the person felt something that they did.
+    /// How often the person would feel something that they did. The shell has no vibration without a light and a sound yet,
+    /// so this only counts what the app asked for.
     pub fn felt(&self) -> u32 {
         self.shell.app().felt
     }
 
-    /// What the person was told with light, vibration and sound, from the first on.
-    pub fn said(&self) -> &[Signal] {
-        &self.shell.app().said
+    /// What the shell gave to the light, the vibration and the speaker, from the first on. It is not what the app said:
+    /// something may be in between.
+    pub fn said(&self) -> &[Pattern] {
+        &self.said
     }
 
     /// The notes that were heard, and those that will be when nothing stops them.
