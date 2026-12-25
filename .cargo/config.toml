@@ -13,6 +13,7 @@ device-lint = [
     "--package=oxiflipper-expansion",
     "--package=oxiflipper-files",
     "--package=oxiflipper-findmy",
+    "--package=oxiflipper-flash-chips",
     "--package=oxiflipper-gps",
     "--package=oxiflipper-hash",
     "--package=oxiflipper-hid",

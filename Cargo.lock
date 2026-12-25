@@ -1756,6 +1756,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-flash-chips"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-gallery"
 version = "0.1.0"
 dependencies = [
