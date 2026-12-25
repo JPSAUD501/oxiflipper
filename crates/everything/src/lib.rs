@@ -50,8 +50,10 @@ async fn wait<T>(answer: T) -> T {
     core::hint::black_box(answer)
 }
 
+mod app;
 mod badusb;
 mod bluetooth;
+mod cc1101;
 mod design;
 mod files;
 mod findmy;
@@ -59,7 +61,9 @@ mod hash;
 mod hid;
 mod infrared;
 mod link;
+mod modules;
 mod parts;
+mod ports;
 mod protocol;
 mod script;
 mod signal;
@@ -71,8 +75,10 @@ mod ui;
 
 /// Each by the name of its crate, without `oxiflipper`.
 pub const CRATES: &[(&str, fn())] = &[
+    ("app", app::call),
     ("badusb", badusb::call),
     ("bluetooth", bluetooth::call),
+    ("cc1101", cc1101::call),
     ("design", design::call),
     ("files", files::call),
     ("findmy", findmy::call),
@@ -80,7 +86,9 @@ pub const CRATES: &[(&str, fn())] = &[
     ("hid", hid::call),
     ("infrared", infrared::call),
     ("link", link::call),
+    ("modules", modules::call),
     ("parts", parts::call),
+    ("ports", ports::call),
     ("protocol", protocol::call),
     ("script", script::call),
     ("signal", signal::call),

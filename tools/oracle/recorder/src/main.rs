@@ -7,6 +7,7 @@
 
 mod badusb;
 mod bluetooth;
+mod cc1101;
 mod findmy;
 mod format;
 mod infrared;
@@ -34,6 +35,7 @@ const AREAS: &[(&str, Record)] = &[
     ("subghz", subghz::record),
     ("subghz-engine", subghz_engine::record),
     ("nfc", nfc::record),
+    ("cc1101", cc1101::record),
     ("u2f", u2f::record),
 ];
 

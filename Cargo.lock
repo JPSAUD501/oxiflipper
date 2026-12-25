@@ -1075,6 +1075,15 @@ dependencies = [
 
 [[package]]
 name = "object"
+version = "0.40.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dd229a0361b9d0d4396176e02d65897f487eebeab7caa6d443855ee152ca0b9c"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
+name = "object"
 version = "0.41.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "61d294bc254b94d6535104c15fed6c315463ff2fd097f2c8ee4786c70431001b"
@@ -1095,6 +1104,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68f19d67e5a2795c94e73e0bb1cc1a7edeb2e28efd39e2e1c9b7a40c1108b11c"
 dependencies = [
  "num-traits",
+]
+
+[[package]]
+name = "oxiflipper-app"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
 ]
 
 [[package]]
@@ -1121,12 +1138,21 @@ name = "oxiflipper-budget"
 version = "0.1.0"
 dependencies = [
  "gimli",
- "object",
+ "object 0.41.1",
  "proc-macro2",
  "rustc-demangle",
  "serde_json",
  "syn 2.0.119",
  "toml",
+]
+
+[[package]]
+name = "oxiflipper-cc1101"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "oxiflipper-golden",
 ]
 
 [[package]]
@@ -1147,8 +1173,12 @@ name = "oxiflipper-everything"
 version = "0.1.0"
 dependencies = [
  "embassy-sync",
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "oxiflipper-app",
  "oxiflipper-badusb",
  "oxiflipper-bluetooth",
+ "oxiflipper-cc1101",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-findmy",
@@ -1156,7 +1186,9 @@ dependencies = [
  "oxiflipper-hid",
  "oxiflipper-infrared",
  "oxiflipper-link",
+ "oxiflipper-modules",
  "oxiflipper-parts",
+ "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-script",
  "oxiflipper-signal",
@@ -1202,10 +1234,27 @@ dependencies = [
  "embassy-time-queue-utils",
  "oxiflipper-design",
  "oxiflipper-everything",
+ "oxiflipper-firmware-modules",
+ "oxiflipper-infrared",
+ "oxiflipper-modules",
  "oxiflipper-parts",
+ "oxiflipper-signal",
  "oxiflipper-turns",
  "oxiflipper-ui",
  "panic-probe",
+]
+
+[[package]]
+name = "oxiflipper-firmware-modules"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "oxiflipper-badusb",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-infrared",
+ "oxiflipper-signal",
+ "oxiflipper-ui",
 ]
 
 [[package]]
@@ -1258,10 +1307,57 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-modules"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "oxiflipper-hash",
+ "proptest",
+]
+
+[[package]]
+name = "oxiflipper-pack"
+version = "0.1.0"
+dependencies = [
+ "object 0.40.0",
+ "oxiflipper-hash",
+ "oxiflipper-modules",
+]
+
+[[package]]
 name = "oxiflipper-parts"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+]
+
+[[package]]
+name = "oxiflipper-ports"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+]
+
+[[package]]
+name = "oxiflipper-pretend"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-client",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-infrared",
+ "oxiflipper-link",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+ "prost",
+ "serde_json",
 ]
 
 [[package]]

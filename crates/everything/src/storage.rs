@@ -9,7 +9,7 @@ use oxiflipper_storage::{
 
 use crate::{future, wait};
 
-type Files = Storage<Card<Bus>>;
+pub type Files = Storage<Card<Bus>>;
 
 pub fn call() {
     // The card is there for as long as the device is on.
@@ -17,11 +17,11 @@ pub fn call() {
     keep![Card::<Bus>::new, Files::new, Files::card, Files::set_now, Files::system, Card::<Bus>::identity];
     keep![mount, unmount, rest, stat, list, make_folder, delete, rename, replace, space, label, set_label, format];
     keep![open, create, read, write, shorten, File::size, save, save_more, save_read, Save::<Card<Bus>>::size, finish];
-    keep![letters, Name::text, Name::is, <Name<'_> as core::fmt::Display>::fmt];
+    keep![Place::number, Place::at, letters, Name::text, Name::is, <Name<'_> as core::fmt::Display>::fmt];
     keep![Identity::maker, Identity::brand, Identity::product, Identity::revision, Identity::serial, Identity::made];
 }
 
-struct Bus;
+pub struct Bus;
 
 impl Slot for Bus {
     type Line<'a> = Bus;

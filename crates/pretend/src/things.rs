@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+use oxiflipper_design::Signal;
+use oxiflipper_ports::{self as ports, Charge, Unkept};
+
+/// The settings, for as long as the program runs.
+#[derive(Clone, Default)]
+pub struct Store(Rc<Kept>);
+
+#[derive(Default)]
+struct Kept {
+    texts: RefCell<BTreeMap<String, Vec<u8>>>,
+    is_full: Cell<bool>,
+}
+
+impl Store {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// Whether there is no room for anything more.
+    pub fn set_full(&self, is_full: bool) {
+        self.0.is_full.set(is_full);
+    }
+
+    /// The text that has this name.
+    pub fn get(&self, name: &str) -> Option<Vec<u8>> {
+        self.0.texts.borrow().get(name).cloned()
+    }
+
+    /// What another firmware left here.
+    pub fn put(&self, name: &str, text: impl Into<Vec<u8>>) {
+        self.0.texts.borrow_mut().insert(name.to_owned(), text.into());
+    }
+}
+
+impl ports::Store for Store {
+    fn show(&self, name: &str, text: &mut dyn FnMut(&[u8])) {
+        if let Some(kept) = self.get(name) {
+            text(&kept);
+        }
+    }
+
+    fn keep(&self, name: &str, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Unkept> {
+        if self.0.is_full.get() {
+            return Err(Unkept);
+        }
+        let mut text = Vec::new();
+        let mut room = [0; 64];
+        while let count @ 1.. = fill(&mut room) {
+            text.extend_from_slice(&room[..count]);
+        }
+        self.put(name, text);
+        Ok(())
+    }
+}
+
+/// Numbers that look like chance, and are the same each time, so that a test that failed fails again.
+#[derive(Clone)]
+pub struct Random(Rc<Cell<u64>>);
+
+impl Random {
+    pub(crate) fn new() -> Self {
+        Self(Rc::new(Cell::new(1)))
+    }
+
+    /// Starts another row of numbers.
+    pub fn set_seed(&self, seed: u64) {
+        self.0.set(seed);
+    }
+}
+
+impl ports::Random for Random {
+    fn fill(&self, bytes: &mut [u8]) {
+        for bytes in bytes.chunks_mut(8) {
+            // SplitMix64, by Sebastiano Vigna.
+            self.0.set(self.0.get().wrapping_add(0x9e37_79b9_7f4a_7c15));
+            let mut number = self.0.get();
+            number = (number ^ number >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            number = (number ^ number >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
+            number ^= number >> 31;
+            bytes.copy_from_slice(&number.to_le_bytes()[..bytes.len()]);
+        }
+    }
+}
+
+/// Notes every signal that the person would get.
+#[derive(Clone, Default)]
+pub struct Person(Rc<RefCell<Vec<Said>>>);
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Said {
+    Signal(Signal),
+    Quiet,
+}
+
+impl Person {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// What was said since the last time.
+    pub fn take(&self) -> Vec<Said> {
+        self.0.take()
+    }
+}
+
+impl ports::Person for Person {
+    fn signal(&self, signal: Signal) {
+        self.0.borrow_mut().push(Said::Signal(signal));
+    }
+
+    fn quiet(&self) {
+        self.0.borrow_mut().push(Said::Quiet);
+    }
+}
+
+#[derive(Clone)]
+pub struct Battery(Rc<Cell<Charge>>);
+
+impl Battery {
+    pub(crate) fn new() -> Self {
+        Self(Rc::new(Cell::new(Charge { percent: Some(80), is_charging: false })))
+    }
+
+    pub fn set(&self, charge: Charge) {
+        self.0.set(charge);
+    }
+}
+
+impl ports::Battery for Battery {
+    fn charge(&self) -> Charge {
+        self.0.get()
+    }
+}

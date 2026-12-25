@@ -10,8 +10,13 @@ publish.workspace = true
 # Every crate that runs on the device, each with a file of its name in src.
 [dependencies]
 embassy-sync.workspace = true
+# What the board of the Sub-GHz chip is made of.
+embedded-hal = "1.0.0"
+embedded-hal-async = "1.0.0"
+oxiflipper-app.workspace = true
 oxiflipper-badusb = { path = "../../protocols/badusb" }
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
+oxiflipper-cc1101 = { path = "../cc1101" }
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-findmy = { path = "../../protocols/findmy" }
@@ -19,7 +24,9 @@ oxiflipper-hash.workspace = true
 oxiflipper-hid = { path = "../../protocols/hid" }
 oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-link = { path = "../link" }
+oxiflipper-modules.workspace = true
 oxiflipper-parts.workspace = true
+oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-script = { path = "../script" }
 oxiflipper-signal.workspace = true
