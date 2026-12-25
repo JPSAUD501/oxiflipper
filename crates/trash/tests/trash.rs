@@ -4,10 +4,12 @@
 
 use std::cell::Cell;
 
-use oxiflipper_ports::{Desk, Files, Slot, serve};
+use oxiflipper_ports::{Desk, Files, Slot, Stop, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_storage::{Error, Fault, Stamp, Storage};
-use oxiflipper_trash::{Back, MOST, Measured, Put, Who, clear, empty, measure, page, put, read, restore, totals};
+use oxiflipper_trash::{
+    Back, End, MOST, Measured, Put, Who, clear, copy, empty, measure, merge, page, put, read, restore, totals, unpack,
+};
 
 const NOW: Stamp = Stamp { year: 2026, month: 12, day: 25, hour: 14, minute: 30, second: 0 };
 const ROOM: u64 = 1 << 20;
@@ -144,7 +146,8 @@ fn a_thing_is_in_its_place_or_in_the_trash_wherever_the_card_goes_out() {
 fn a_deep_folder_is_measured_and_goes_whole_also_where_its_paths_became_too_long() {
     let name = "a folder with a long name, and thirty-two";
     let deep = [name; 5].join("/");
-    let room = Room::new(&[(&format!("{deep}/end of it with some more letters.txt"), b"end"), (&format!("{name}/b"), b"")]);
+    let room =
+        Room::new(&[(&format!("{deep}/end of it with some more letters.txt"), b"end"), (&format!("{name}/b"), b"")]);
     room.run(async |files| {
         let all = measure(files, &format!("/ext/{name}"), &mut |_| {}).await;
         assert_eq!(all, Ok(Measured { bytes: 3, files: 2, folders: 4 }));
@@ -153,4 +156,69 @@ fn a_deep_folder_is_measured_and_goes_whole_also_where_its_paths_became_too_long
         assert_eq!(empty(files, &mut |_, _| {}).await, Ok(0));
     });
     assert_eq!(room.names(".trash"), [""; 0]);
+}
+
+/// A header of tar as `tar --format=ustar` writes it, and the bytes after it.
+fn member(name: &str, kind: u8, bytes: &[u8]) -> Vec<u8> {
+    let mut block = vec![0; 512];
+    let mut put = |at: usize, text: &str| block[at..at + text.len()].copy_from_slice(text.as_bytes());
+    put(0, name);
+    put(100, "0000644");
+    put(124, &format!("{:011o}", bytes.len()));
+    put(148, "        ");
+    put(257, "ustar");
+    put(263, "00");
+    block[156] = kind;
+    let sum: u32 = block.iter().map(|byte| u32::from(*byte)).sum();
+    block[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    block.extend_from_slice(bytes);
+    block.resize(block.len().next_multiple_of(512), 0);
+    block
+}
+
+#[test]
+fn an_archive_is_there_whole_or_not_at_all() {
+    let long = format!("a/{}.txt", "n".repeat(120));
+    let mut tar = member("./a/", b'5', b"");
+    tar.extend(member("a/one.txt", b'0', &[7; 600]));
+    tar.extend(member("././@LongLink", b'L', long.as_bytes()));
+    tar.extend(member("a/nnn", b'0', b"two"));
+    let half = tar[..tar.len() - 512].to_vec();
+    tar.extend([0; 1024]);
+    let out = [member("../out.txt", b'0', b"x"), vec![0; 1024]].concat();
+    let room = Room::new(&[("a.tar", &tar), ("half.tar", &half), ("out.tar", &out), ("no.tar", b"nothing")]);
+    let unpack = |archive: &str, to: &str| {
+        let stop = Stop::new();
+        room.run(async |files| unpack(files, archive, to, &stop, &mut |_| {}).await)
+    };
+    assert_eq!(unpack("/ext/a.tar", "/ext/new"), Ok((End::Whole, 2)));
+    assert_eq!(room.device.card.file("new/a/one.txt").as_deref(), Some(&[7; 600][..]));
+    assert_eq!(room.device.card.file(&format!("new/{long}")).as_deref(), Some(&b"two"[..]));
+    assert_eq!(unpack("/ext/out.tar", "/ext/out"), Err(Error::BadName));
+    assert_eq!(unpack("/ext/no.tar", "/ext/no"), Err(Error::Corrupt));
+    assert_eq!(room.names(""), ["a.tar", "half.tar", "new", "no.tar", "out.tar"]);
+}
+
+#[test]
+fn a_copy_that_is_stopped_leaves_nothing() {
+    let room = Room::new(&[("nfc/one.nfc", &[1; 40_000]), ("nfc/in/two.nfc", b"2"), ("other/one.nfc", b"3")]);
+    let stop = Stop::new();
+    let copied = |stop: &Stop, stops_at: u64| {
+        let mut each = |done| {
+            if done >= stops_at {
+                stop.stop();
+            }
+        };
+        room.run(async |files| copy(files, "/ext/nfc", "/ext/new", &[], stop, &mut each).await)
+    };
+    assert_eq!(copied(&stop, 20_000), Ok(End::Stopped));
+    assert_eq!(room.names(""), ["nfc", "other"]);
+    assert_eq!(copied(&Stop::new(), u64::MAX), Ok(End::Whole));
+    assert_eq!(room.names(""), ["new", "nfc", "other"]);
+    assert_eq!(room.device.card.file("new/in/two.nfc").as_deref(), Some(&b"2"[..]));
+
+    // Two folders that become one keep both files of the same name.
+    assert_eq!(room.run(async |files| merge(files, "/ext/new", "/ext/other").await), Ok(1));
+    assert_eq!(room.names("other"), ["in", "one 2.nfc", "one.nfc"]);
+    assert_eq!(room.names(""), ["nfc", "other"]);
 }

@@ -1,0 +1,34 @@
+{
+  "name": "trash.restore",
+  "description": "Puts something from the trash back where it was. When its name is taken there by now, it gets a number.",
+  "effect": "CHANGES",
+  "longestMs": 60000,
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "Where it is now."
+      }
+    },
+    "required": [
+      "path"
+    ]
+  }
+}

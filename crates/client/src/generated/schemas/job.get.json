@@ -241,6 +241,159 @@
               "free_kilobytes_after"
             ]
           },
+          "file_find": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "One to a line: when it was last changed, its size in bytes or \"folder\", and its path, with a space between them. As in \"2026-12-25T14:30 1204 /ext/subghz/gate.sub\". A path can have spaces."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+              }
+            },
+            "required": [
+              "rows",
+              "next"
+            ]
+          },
+          "file_tree": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "One to a line: when it was last changed, its size in bytes or \"folder\", and its path, with a space between them. As in \"2026-12-25T14:30 1204 /ext/subghz/gate.sub\". A path can have spaces."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+              }
+            },
+            "required": [
+              "rows",
+              "next"
+            ]
+          },
+          "file_copy": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 255,
+                "description": "Where the copy is."
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "file_move": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 255,
+                "description": "Where it is now."
+              },
+              "renamed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many got a number when two folders became one."
+              }
+            },
+            "required": [
+              "path",
+              "renamed"
+            ]
+          },
+          "file_unpack": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "files"
+            ]
+          },
+          "file_delete": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Its number in the trash. 0 when it is gone for good."
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "trash_list": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "One to a line: when it was last changed, its size in bytes or \"folder\", and its path, with a space between them. As in \"2026-12-25T14:30 1204 /ext/subghz/gate.sub\". A path can have spaces."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+              }
+            },
+            "required": [
+              "rows",
+              "next"
+            ]
+          },
+          "trash_restore": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 255,
+                "description": "Where it is now."
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          "trash_empty": {
+            "type": "object",
+            "properties": {
+              "freed_kilobytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "left": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many things are still in the trash."
+              }
+            },
+            "required": [
+              "freed_kilobytes",
+              "left"
+            ]
+          },
           "look_themes": {
             "type": "object",
             "properties": {

@@ -1,0 +1,38 @@
+{
+  "name": "trash.list",
+  "description": "Lists what is in the trash, the last thing first. A row has the number for \"trash.restore\", when it was deleted, its size in bytes or \"?\", and the path that it had.",
+  "effect": "READS",
+  "longestMs": 60000,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "rows": {
+        "type": "string",
+        "maxLength": 400,
+        "description": "One to a line: when it was last changed, its size in bytes or \"folder\", and its path, with a space between them. As in \"2026-12-25T14:30 1204 /ext/subghz/gate.sub\". A path can have spaces."
+      },
+      "next": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+      }
+    },
+    "required": [
+      "rows",
+      "next"
+    ]
+  }
+}

@@ -161,6 +161,15 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::TagRead(_) => Area::Tags,
         Request::SignalSend(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
+        Request::FileFind(_)
+        | Request::FileTree(_)
+        | Request::FileCopy(_)
+        | Request::FileMove(_)
+        | Request::FileUnpack(_)
+        | Request::FileDelete(_)
+        | Request::TrashList(_)
+        | Request::TrashRestore(_)
+        | Request::TrashEmpty(_) => Area::Storage,
         Request::LookThemes(_) | Request::LookCheck(_) | Request::LookUse(_) => Area::Look,
     };
     let operation = request.operation()?;

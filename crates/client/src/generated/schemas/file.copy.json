@@ -1,0 +1,48 @@
+{
+  "name": "file.copy",
+  "description": "Copies a file, or a folder with all that is in it. When it stops halfway, nothing of the copy is left.",
+  "effect": "CHANGES",
+  "longestMs": 1800000,
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "to": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "The whole path of the copy, with its name."
+      },
+      "on_taken": {
+        "type": "string",
+        "enum": [
+          "REFUSE",
+          "NUMBER",
+          "REPLACE"
+        ],
+        "description": "REFUSE: Nothing changes, and the answer is EXISTS. NUMBER: It gets the next free name, such as \"gate 2.sub\". The answer has it. REPLACE: What was there goes to the trash."
+      }
+    },
+    "required": [
+      "path",
+      "to"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "Where the copy is."
+      }
+    },
+    "required": [
+      "path"
+    ]
+  }
+}

@@ -16,7 +16,7 @@ pub mod pb_system;
 /// The name of each operation, and the JSON of what an agent reads about it: `name`, `description`, `effect`,
 /// `longestMs` for a job, `isPlanned` for one that no firmware does yet, `tool` for one that a model gets,
 /// `inputSchema` and `outputSchema`.
-pub const OPERATIONS: [(&str, &str); 28] = [
+pub const OPERATIONS: [(&str, &str); 37] = [
     ("hello", include_str!("schemas/hello.json")),
     ("pair", include_str!("schemas/pair.json")),
     ("status", include_str!("schemas/status.json")),
@@ -32,6 +32,15 @@ pub const OPERATIONS: [(&str, &str); 28] = [
     ("tag.read", include_str!("schemas/tag.read.json")),
     ("signal.send", include_str!("schemas/signal.send.json")),
     ("card.format", include_str!("schemas/card.format.json")),
+    ("file.find", include_str!("schemas/file.find.json")),
+    ("file.tree", include_str!("schemas/file.tree.json")),
+    ("file.copy", include_str!("schemas/file.copy.json")),
+    ("file.move", include_str!("schemas/file.move.json")),
+    ("file.unpack", include_str!("schemas/file.unpack.json")),
+    ("file.delete", include_str!("schemas/file.delete.json")),
+    ("trash.list", include_str!("schemas/trash.list.json")),
+    ("trash.restore", include_str!("schemas/trash.restore.json")),
+    ("trash.empty", include_str!("schemas/trash.empty.json")),
     ("look.themes", include_str!("schemas/look.themes.json")),
     ("look.check", include_str!("schemas/look.check.json")),
     ("look.use", include_str!("schemas/look.use.json")),
