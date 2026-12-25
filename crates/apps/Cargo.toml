@@ -14,8 +14,10 @@ oxiflipper-asteroids = { path = "../../apps/asteroids" }
 oxiflipper-barcode = { path = "../../apps/barcode" }
 oxiflipper-blackjack = { path = "../../apps/blackjack" }
 oxiflipper-bomberduck = { path = "../../apps/bomberduck" }
+oxiflipper-bpm-tapper = { path = "../../apps/bpm-tapper" }
 oxiflipper-caesar-cipher = { path = "../../apps/caesar-cipher" }
 oxiflipper-calculator = { path = "../../apps/calculator" }
+oxiflipper-cntdown-tim = { path = "../../apps/cntdown-tim" }
 oxiflipper-color-guess = { path = "../../apps/color-guess" }
 oxiflipper-combo-cracker = { path = "../../apps/combo-cracker" }
 oxiflipper-counter = { path = "../../apps/counter" }
@@ -25,6 +27,7 @@ oxiflipper-etch = { path = "../../apps/etch" }
 oxiflipper-flappy-bird = { path = "../../apps/flappy-bird" }
 oxiflipper-flip-crypt = { path = "../../apps/flip-crypt" }
 oxiflipper-flipbip = { path = "../../apps/flipbip" }
+oxiflipper-flipp-pomodoro = { path = "../../apps/flipp-pomodoro" }
 oxiflipper-fmatrix = { path = "../../apps/fmatrix" }
 oxiflipper-fzspground = { path = "../../apps/fzspground" }
 oxiflipper-game15 = { path = "../../apps/game15" }
@@ -42,6 +45,7 @@ oxiflipper-morse-code = { path = "../../apps/morse-code" }
 oxiflipper-multi-converter = { path = "../../apps/multi-converter" }
 oxiflipper-multi-dice = { path = "../../apps/multi-dice" }
 oxiflipper-music-player = { path = "../../apps/music-player" }
+oxiflipper-nightstand = { path = "../../apps/nightstand" }
 oxiflipper-paint = { path = "../../apps/paint" }
 oxiflipper-passgen = { path = "../../apps/passgen" }
 oxiflipper-pinball0 = { path = "../../apps/pinball0" }
@@ -56,6 +60,7 @@ oxiflipper-slotmachine = { path = "../../apps/slotmachine" }
 oxiflipper-snake20 = { path = "../../apps/snake20" }
 oxiflipper-solitaire = { path = "../../apps/solitaire" }
 oxiflipper-t-rex-runner = { path = "../../apps/t-rex-runner" }
+oxiflipper-tasks = { path = "../../apps/tasks" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
 oxiflipper-text-viewer = { path = "../../apps/text-viewer" }
 oxiflipper-tone-gen = { path = "../../apps/tone-gen" }

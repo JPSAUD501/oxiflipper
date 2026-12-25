@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Every external app of ours, for whatever goes through all of them: the pictures, the lint for the chip, and later
-//! the program that packs them. A new app is a line here and a line in Cargo.toml, both in the order of the alphabet.
+//! the program that packs them. A new app is a line here and a line in Cargo.toml.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -20,8 +20,10 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_barcode::Barcode>();
     visit.visit::<oxiflipper_blackjack::Blackjack>();
     visit.visit::<oxiflipper_bomberduck::Bomberduck>();
+    visit.visit::<oxiflipper_bpm_tapper::BpmTapper>();
     visit.visit::<oxiflipper_caesar_cipher::CaesarCipher>();
     visit.visit::<oxiflipper_calculator::Calculator>();
+    visit.visit::<oxiflipper_cntdown_tim::Countdown>();
     visit.visit::<oxiflipper_color_guess::ColorGuess>();
     visit.visit::<oxiflipper_combo_cracker::ComboCracker>();
     visit.visit::<oxiflipper_counter::Counter>();
@@ -31,6 +33,7 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_flappy_bird::App>();
     visit.visit::<oxiflipper_flip_crypt::FlipCrypt>();
     visit.visit::<oxiflipper_flipbip::FlipBip>();
+    visit.visit::<oxiflipper_flipp_pomodoro::Pomodoro>();
     visit.visit::<oxiflipper_fmatrix::App>();
     visit.visit::<oxiflipper_fzspground::App>();
     visit.visit::<oxiflipper_game15::Game15>();
@@ -47,6 +50,7 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_multi_converter::MultiConverter>();
     visit.visit::<oxiflipper_multi_dice::MultiDice>();
     visit.visit::<oxiflipper_music_player::MusicPlayer>();
+    visit.visit::<oxiflipper_nightstand::Nightstand>();
     visit.visit::<oxiflipper_paint::App>();
     visit.visit::<oxiflipper_passgen::PasswordGenerator>();
     visit.visit::<oxiflipper_pinball0::Pinball0>();
@@ -61,6 +65,7 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_snake20::Snake20>();
     visit.visit::<oxiflipper_solitaire::Solitaire>();
     visit.visit::<oxiflipper_t_rex_runner::App>();
+    visit.visit::<oxiflipper_tasks::Tasks>();
     visit.visit::<oxiflipper_tetris::Tetris>();
     visit.visit::<oxiflipper_text_viewer::TextViewer>();
     visit.visit::<oxiflipper_tone_gen::ToneGen>();

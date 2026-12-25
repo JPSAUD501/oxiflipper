@@ -1633,8 +1633,10 @@ dependencies = [
  "oxiflipper-barcode",
  "oxiflipper-blackjack",
  "oxiflipper-bomberduck",
+ "oxiflipper-bpm-tapper",
  "oxiflipper-caesar-cipher",
  "oxiflipper-calculator",
+ "oxiflipper-cntdown-tim",
  "oxiflipper-color-guess",
  "oxiflipper-combo-cracker",
  "oxiflipper-counter",
@@ -1644,6 +1646,7 @@ dependencies = [
  "oxiflipper-flappy-bird",
  "oxiflipper-flip-crypt",
  "oxiflipper-flipbip",
+ "oxiflipper-flipp-pomodoro",
  "oxiflipper-fmatrix",
  "oxiflipper-fzspground",
  "oxiflipper-game15",
@@ -1661,6 +1664,7 @@ dependencies = [
  "oxiflipper-multi-converter",
  "oxiflipper-multi-dice",
  "oxiflipper-music-player",
+ "oxiflipper-nightstand",
  "oxiflipper-paint",
  "oxiflipper-passgen",
  "oxiflipper-pinball0",
@@ -1675,6 +1679,7 @@ dependencies = [
  "oxiflipper-snake20",
  "oxiflipper-solitaire",
  "oxiflipper-t-rex-runner",
+ "oxiflipper-tasks",
  "oxiflipper-tetris",
  "oxiflipper-text-viewer",
  "oxiflipper-tone-gen",
@@ -1926,6 +1931,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-bpm-tapper"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-timepiece",
+]
+
+[[package]]
 name = "oxiflipper-caesar-cipher"
 version = "0.1.0"
 dependencies = [
@@ -2010,6 +2025,17 @@ dependencies = [
  "protox",
  "serde_json",
  "serialport",
+]
+
+[[package]]
+name = "oxiflipper-cntdown-tim"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-timepiece",
 ]
 
 [[package]]
@@ -2196,6 +2222,17 @@ dependencies = [
  "sha2",
  "sha3",
  "zeroize",
+]
+
+[[package]]
+name = "oxiflipper-flipp-pomodoro"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-timepiece",
 ]
 
 [[package]]
@@ -2488,6 +2525,16 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-signal",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-nightstand"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-timepiece",
 ]
 
 [[package]]
@@ -2866,6 +2913,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-tasks"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-tetris"
 version = "0.1.0"
 dependencies = [
@@ -2885,6 +2942,13 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-viewer",
+]
+
+[[package]]
+name = "oxiflipper-timepiece"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
 ]
 
 [[package]]
