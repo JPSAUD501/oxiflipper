@@ -27,4 +27,5 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_yapinvaders::App>();
     visit.visit::<oxiflipper_wav_player::WavPlayer>();
     visit.visit::<oxiflipper_video_player::VideoPlayer>();
+    visit.visit::<oxiflipper_text2sam::TextToSam>();
 }

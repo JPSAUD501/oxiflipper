@@ -21,6 +21,7 @@ oxiflipper-tetris = { path = "../../apps/tetris" }
 oxiflipper-yapinvaders = { path = "../../apps/yapinvaders" }
 oxiflipper-wav-player = { path = "../../apps/wav-player" }
 oxiflipper-video-player = { path = "../../apps/video-player" }
+oxiflipper-text2sam = { path = "../../apps/text2sam" }
 oxiflipper-kit.workspace = true
 
 [lints]

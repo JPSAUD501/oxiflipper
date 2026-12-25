@@ -1587,6 +1587,7 @@ dependencies = [
  "oxiflipper-scorched-tanks",
  "oxiflipper-t-rex-runner",
  "oxiflipper-tetris",
+ "oxiflipper-text2sam",
  "oxiflipper-video-player",
  "oxiflipper-wav-player",
  "oxiflipper-yapinvaders",
@@ -2091,6 +2092,18 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-text2sam"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+ "oxiflipper-player",
+ "oxiflipper-stage",
+ "oxiflipper-voice",
 ]
 
 [[package]]

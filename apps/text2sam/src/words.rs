@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use oxiflipper_kit::Both;
+
+pub struct Words {
+    pub title: &'static str,
+    pub speak: &'static str,
+    pub play: &'static str,
+    pub write: &'static str,
+    pub first: &'static str,
+    pub change: &'static str,
+    pub more: &'static str,
+    pub new: &'static str,
+    /// The same, in less room.
+    pub new_row: &'static str,
+    pub file: &'static str,
+    pub no_files: &'static str,
+    pub open: &'static str,
+    pub tongue: &'static str,
+    pub speed: &'static str,
+    pub pitch: &'static str,
+    pub speaks: &'static str,
+    pub stop: &'static str,
+    pub nothing: [&'static str; 2],
+}
+
+pub const WORDS: Both<Words> = Both {
+    english: Words {
+        title: "Text to SAM",
+        speak: "Speak",
+        play: "Play",
+        write: "Write",
+        first: "A text",
+        change: "Change",
+        more: "More text",
+        new: "New text",
+        new_row: "New text",
+        file: "Text file",
+        no_files: "There is no .txt file here",
+        open: "Open",
+        tongue: "Voice",
+        speed: "Speed",
+        pitch: "Pitch",
+        speaks: "Speaking",
+        stop: "Stop",
+        nothing: ["Nothing to say", "The text needs letters or numbers"],
+    },
+    portuguese: Words {
+        title: "Texto para SAM",
+        speak: "Falar",
+        play: "Ouvir",
+        write: "Escrever",
+        first: "Um texto",
+        change: "Mudar",
+        more: "Mais texto",
+        new: "Novo texto",
+        new_row: "Novo",
+        file: "Arquivo",
+        no_files: "Não há arquivo .txt aqui",
+        open: "Abrir",
+        tongue: "Voz",
+        speed: "Ritmo",
+        pitch: "Tom",
+        speaks: "Falando",
+        stop: "Parar",
+        nothing: ["Nada para dizer", "O texto precisa de letras ou números"],
+    },
+};
