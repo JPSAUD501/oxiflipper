@@ -17,7 +17,8 @@ pub struct Pace {
 pub enum Stay {
     /// The time that the file of the animation has.
     AsItSays,
-    Seconds(u16),
+    /// Up to [`MOST_SECONDS`](Self::MOST_SECONDS).
+    Seconds(u32),
     Forever,
 }
 
@@ -48,17 +49,22 @@ pub struct Playing {
     paused_at: Option<u32>,
 }
 
+impl Stay {
+    /// A day, which is the longest that a person can choose in Momentum too. More counts as this.
+    pub const MOST_SECONDS: u32 = 24 * 60 * 60;
+}
+
 impl Playing {
     /// Starts with the passive part. `chance` chooses the bubbles.
     pub fn new(animation: Animation, pace: Pace, chance: u8, now: u32) -> Self {
         let speed = u32::from(animation.per_second) * u32::from(pace.speed) / 100;
         let each = 1000 / speed.clamp(1, 1000);
         let seconds = match pace.stay {
-            Stay::AsItSays => animation.seconds,
-            Stay::Seconds(seconds) => seconds,
+            Stay::AsItSays => animation.seconds.into(),
+            Stay::Seconds(seconds) => seconds.min(Stay::MOST_SECONDS),
             Stay::Forever => 0,
         };
-        let ends_at = (seconds > 0).then(|| now.wrapping_add(u32::from(seconds) * 1000));
+        let ends_at = (seconds > 0).then(|| now.wrapping_add(seconds * 1000));
         let next_at = now.wrapping_add(each);
         let mut playing =
             Self { animation, step: 0, bubbles: None, each, next_at, rests_until: None, ends_at, paused_at: None };

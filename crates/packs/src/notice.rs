@@ -12,7 +12,10 @@ pub enum Card {
     },
 }
 
-/// Something that the dolphin tells before it does anything else. It stays until the person is done with it.
+/// Something that the dolphin tells before it does anything else.
+///
+/// It stays until the person presses Right for a short time. No other key ends it, and no time does: that is Momentum's rule,
+/// and whoever has the keys is to follow it. For a [`Letter`](Self::Letter) that key also takes the dolphin up a level.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Notice {
     CardBroken,

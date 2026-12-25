@@ -8,8 +8,15 @@ use crate::Letters;
 /// Each folder in here is a pack, and its name is the name of the pack.
 pub const PACKS: &str = "/ext/asset_packs";
 
-/// Where packs were in the first versions. What is in here moves to [`PACKS`], when there is nothing of that name.
+/// Where packs were in the first versions. A pack in here moves to [`PACKS`], when there is nothing of that name. Otherwise it
+/// stays, and is not in the list.
+///
+/// That is a rule of ours. Momentum puts both folders together, and a file whose name is taken gets a number after it, which
+/// no animation and no icon asks for.
 pub const OLD_FOLDER: &str = "/ext/dolphin_custom";
+
+/// In bytes. In Momentum it is 31, and a longer one is in its list and cannot be found when it is chosen.
+pub const LONGEST_PACK_NAME: usize = 64;
 
 /// Where the animations come from. They are those of the pack when it has a [`Path::Manifest`], and else the ones that come
 /// with the firmware, all of them.
@@ -72,9 +79,10 @@ pub enum Spelling {
     TwoDigits,
 }
 
-/// Whether a folder in [`PACKS`] is a pack. The others are hidden ones.
+/// Whether a folder in [`PACKS`] is a pack. The others are hidden ones, and those with a name of more than
+/// [`LONGEST_PACK_NAME`].
 pub fn is_name(folder: &str) -> bool {
-    !folder.is_empty() && !folder.starts_with('.')
+    (1..=LONGEST_PACK_NAME).contains(&folder.len()) && !folder.starts_with('.')
 }
 
 /// The order in which a person reads the names. Capital letters are no different.

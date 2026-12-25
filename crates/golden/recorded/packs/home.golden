@@ -2,6 +2,7 @@
 # Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
 
 [a key while it walks]
+file: /ext/Manifest ""
 file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Walk\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 3\n"
 file: /ext/dolphin/Walk/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 4\nActive frames: 3\nFrames order: 0 1 0 2 3 4 5\nActive cycles: 2\nFrame rate: 2\nDuration: 60\nActive cooldown: 3\n\nBubble slots: 4\n\nSlot: 0\nX: 1\nY: 40\nText: Hello\nAlignH: Left\nAlignV: Bottom\nStartFrame: 1\nEndFrame: 2\n\nSlot: 1\nX: 2\nY: 3\nText: Two\\nlines\nAlignH: Right\nAlignV: Top\nStartFrame: 0\nEndFrame: 1\n\nSlot: 2\nX: 5\nY: 6\nText: Look\nAlignH: Center\nAlignV: Bottom\nStartFrame: 4\nEndFrame: 6\n\nSlot: 2\nX: 7\nY: 8\nText: Bye\nAlignH: Left\nAlignV: Center\nStartFrame: 7\nEndFrame: 8\n\nSlot: 3\nX: 9\nY: 10\nText: Late\nAlignH: Center\nAlignV: Center\nStartFrame: 5\nEndFrame: 9\n"
 pictures: /ext/dolphin/Walk 6
@@ -63,6 +64,7 @@ shown: 26500 Walk 16 1 1 40 Left Bottom "Hello"
 shown: 27000 Walk 16 0 1 40 Left Bottom "Hello"
 
 [the other bubbles]
+file: /ext/Manifest ""
 file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Walk\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 3\n"
 file: /ext/dolphin/Walk/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 4\nActive frames: 3\nFrames order: 0 1 0 2 3 4 5\nActive cycles: 2\nFrame rate: 2\nDuration: 60\nActive cooldown: 3\n\nBubble slots: 4\n\nSlot: 0\nX: 1\nY: 40\nText: Hello\nAlignH: Left\nAlignV: Bottom\nStartFrame: 1\nEndFrame: 2\n\nSlot: 1\nX: 2\nY: 3\nText: Two\\nlines\nAlignH: Right\nAlignV: Top\nStartFrame: 0\nEndFrame: 1\n\nSlot: 2\nX: 5\nY: 6\nText: Look\nAlignH: Center\nAlignV: Bottom\nStartFrame: 4\nEndFrame: 6\n\nSlot: 2\nX: 7\nY: 8\nText: Bye\nAlignH: Left\nAlignV: Center\nStartFrame: 7\nEndFrame: 8\n\nSlot: 3\nX: 9\nY: 10\nText: Late\nAlignH: Center\nAlignV: Center\nStartFrame: 5\nEndFrame: 9\n"
 pictures: /ext/dolphin/Walk 6
@@ -108,6 +110,7 @@ shown: 18500 Walk 16 1 2 3 Right Top "Two\nlines"
 shown: 19000 Walk 16 0
 
 [another speed]
+file: /ext/Manifest ""
 file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Walk\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 3\n"
 file: /ext/dolphin/Walk/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 4\nActive frames: 3\nFrames order: 0 1 0 2 3 4 5\nActive cycles: 2\nFrame rate: 2\nDuration: 60\nActive cooldown: 3\n\nBubble slots: 4\n\nSlot: 0\nX: 1\nY: 40\nText: Hello\nAlignH: Left\nAlignV: Bottom\nStartFrame: 1\nEndFrame: 2\n\nSlot: 1\nX: 2\nY: 3\nText: Two\\nlines\nAlignH: Right\nAlignV: Top\nStartFrame: 0\nEndFrame: 1\n\nSlot: 2\nX: 5\nY: 6\nText: Look\nAlignH: Center\nAlignV: Bottom\nStartFrame: 4\nEndFrame: 6\n\nSlot: 2\nX: 7\nY: 8\nText: Bye\nAlignH: Left\nAlignV: Center\nStartFrame: 7\nEndFrame: 8\n\nSlot: 3\nX: 9\nY: 10\nText: Late\nAlignH: Center\nAlignV: Center\nStartFrame: 5\nEndFrame: 9\n"
 pictures: /ext/dolphin/Walk 6
@@ -127,6 +130,7 @@ shown: 3663 Walk 16 0
 shown: 3996 Walk 16 1 1 40 Left Bottom "Hello"
 
 [the slowest]
+file: /ext/Manifest ""
 file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Walk\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 3\n"
 file: /ext/dolphin/Walk/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 4\nActive frames: 3\nFrames order: 0 1 0 2 3 4 5\nActive cycles: 2\nFrame rate: 2\nDuration: 60\nActive cooldown: 3\n\nBubble slots: 4\n\nSlot: 0\nX: 1\nY: 40\nText: Hello\nAlignH: Left\nAlignV: Bottom\nStartFrame: 1\nEndFrame: 2\n\nSlot: 1\nX: 2\nY: 3\nText: Two\\nlines\nAlignH: Right\nAlignV: Top\nStartFrame: 0\nEndFrame: 1\n\nSlot: 2\nX: 5\nY: 6\nText: Look\nAlignH: Center\nAlignV: Bottom\nStartFrame: 4\nEndFrame: 6\n\nSlot: 2\nX: 7\nY: 8\nText: Bye\nAlignH: Left\nAlignV: Center\nStartFrame: 7\nEndFrame: 8\n\nSlot: 3\nX: 9\nY: 10\nText: Late\nAlignH: Center\nAlignV: Center\nStartFrame: 5\nEndFrame: 9\n"
 pictures: /ext/dolphin/Walk 6
@@ -139,6 +143,7 @@ shown: 4000 Walk 16 0 2 3 Right Top "Two\nlines"
 shown: 5000 Walk 16 1 2 3 Right Top "Two\nlines"
 
 [one after the other]
+file: /ext/Manifest ""
 file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Happy\nMin butthurt: 0\nMax butthurt: 4\nMin level: 1\nMax level: 30\nWeight: 2\n\nName: Any\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 5\n\nName: Wise\nMin butthurt: 0\nMax butthurt: 14\nMin level: 10\nMax level: 30\nWeight: 7\n\nName: Angry\nMin butthurt: 8\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 200\n"
 file: /ext/dolphin/Happy/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 5\nActive cooldown: 0\n\nBubble slots: 0\n"
 pictures: /ext/dolphin/Happy 1
@@ -157,6 +162,7 @@ shown: 32000 Wise 16 0
 shown: 41000 Any 16 0
 
 [a time of the person]
+file: /ext/Manifest ""
 file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Happy\nMin butthurt: 0\nMax butthurt: 4\nMin level: 1\nMax level: 30\nWeight: 2\n\nName: Any\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 5\n\nName: Wise\nMin butthurt: 0\nMax butthurt: 14\nMin level: 10\nMax level: 30\nWeight: 7\n\nName: Angry\nMin butthurt: 8\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 200\n"
 file: /ext/dolphin/Happy/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 5\nActive cooldown: 0\n\nBubble slots: 0\n"
 pictures: /ext/dolphin/Happy 1
@@ -173,7 +179,23 @@ shown: 4000 Any 16 0
 shown: 6000 Happy 16 0
 shown: 8000 Any 16 0
 
+[a day]
+file: /ext/Manifest ""
+file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Happy\nMin butthurt: 0\nMax butthurt: 4\nMin level: 1\nMax level: 30\nWeight: 2\n\nName: Any\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 5\n\nName: Wise\nMin butthurt: 0\nMax butthurt: 14\nMin level: 10\nMax level: 30\nWeight: 7\n\nName: Angry\nMin butthurt: 8\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 200\n"
+file: /ext/dolphin/Happy/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 5\nActive cooldown: 0\n\nBubble slots: 0\n"
+pictures: /ext/dolphin/Happy 1
+file: /ext/dolphin/Any/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 7\nActive cooldown: 0\n\nBubble slots: 0\n"
+pictures: /ext/dolphin/Any 1
+file: /ext/dolphin/Wise/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 9\nActive cooldown: 0\n\nBubble slots: 0\n"
+pictures: /ext/dolphin/Wise 1
+file: /ext/dolphin/Angry/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 3\nActive cooldown: 0\n\nBubble slots: 0\n"
+pictures: /ext/dolphin/Angry 1
+script: chance 3 stay 86400 start wait 86399000 wait 2000
+shown: 0 Any 16 0
+shown: 86400000 Happy 16 0
+
 [for ever]
+file: /ext/Manifest ""
 file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Happy\nMin butthurt: 0\nMax butthurt: 4\nMin level: 1\nMax level: 30\nWeight: 2\n\nName: Any\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 5\n\nName: Wise\nMin butthurt: 0\nMax butthurt: 14\nMin level: 10\nMax level: 30\nWeight: 7\n\nName: Angry\nMin butthurt: 8\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 200\n"
 file: /ext/dolphin/Happy/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 5\nActive cooldown: 0\n\nBubble slots: 0\n"
 pictures: /ext/dolphin/Happy 1
@@ -187,6 +209,7 @@ script: chance 3 stay -1 start wait 90000
 shown: 0 Any 16 0
 
 [moods and levels]
+file: /ext/Manifest ""
 file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Happy\nMin butthurt: 0\nMax butthurt: 4\nMin level: 1\nMax level: 30\nWeight: 2\n\nName: Any\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 5\n\nName: Wise\nMin butthurt: 0\nMax butthurt: 14\nMin level: 10\nMax level: 30\nWeight: 7\n\nName: Angry\nMin butthurt: 8\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 200\n"
 file: /ext/dolphin/Happy/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 5\nActive cooldown: 0\n\nBubble slots: 0\n"
 pictures: /ext/dolphin/Happy 1
@@ -209,6 +232,7 @@ shown: 0 Wise 16 0
 shown: 0 Angry 16 0
 
 [a tired battery]
+file: /ext/Manifest ""
 file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Happy\nMin butthurt: 0\nMax butthurt: 4\nMin level: 1\nMax level: 30\nWeight: 2\n\nName: Any\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 5\n\nName: Wise\nMin butthurt: 0\nMax butthurt: 14\nMin level: 10\nMax level: 30\nWeight: 7\n\nName: Angry\nMin butthurt: 8\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 200\n"
 file: /ext/dolphin/Happy/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 5\nActive cooldown: 0\n\nBubble slots: 0\n"
 pictures: /ext/dolphin/Happy 1
@@ -224,6 +248,7 @@ shown: 0 L1_BadBattery_128x47 17 0
 shown: 0 Any 16 0
 
 [nobody fits]
+file: /ext/Manifest ""
 file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Angry\nMin butthurt: 8\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 3\n"
 file: /ext/dolphin/Angry/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 3\nActive cooldown: 0\n\nBubble slots: 0\n"
 pictures: /ext/dolphin/Angry 1
@@ -232,6 +257,7 @@ shown: 0 L1_AnimationError_128x64 0 0
 shown: 5000 Angry 16 0
 
 [an animation without its files]
+file: /ext/Manifest ""
 file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Happy\nMin butthurt: 0\nMax butthurt: 4\nMin level: 1\nMax level: 30\nWeight: 2\n\nName: Any\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 5\n\nName: Wise\nMin butthurt: 0\nMax butthurt: 14\nMin level: 10\nMax level: 30\nWeight: 7\n\nName: Angry\nMin butthurt: 8\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 200\n"
 file: /ext/dolphin/Any/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 7\nActive cooldown: 0\n\nBubble slots: 0\n"
 pictures: /ext/dolphin/Any 1
@@ -241,6 +267,7 @@ shown: 0 L1_AnimationError_128x64 0 0
 shown: 0 Any 16 0
 
 [a pack]
+file: /ext/Manifest ""
 file: /ext/asset_packs/made/Anims/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Walk\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 3\n"
 file: /ext/asset_packs/made/Anims/Walk/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 4\nActive frames: 3\nFrames order: 0 1 0 2 3 4 5\nActive cycles: 2\nFrame rate: 2\nDuration: 60\nActive cooldown: 3\n\nBubble slots: 4\n\nSlot: 0\nX: 1\nY: 40\nText: Hello\nAlignH: Left\nAlignV: Bottom\nStartFrame: 1\nEndFrame: 2\n\nSlot: 1\nX: 2\nY: 3\nText: Two\\nlines\nAlignH: Right\nAlignV: Top\nStartFrame: 0\nEndFrame: 1\n\nSlot: 2\nX: 5\nY: 6\nText: Look\nAlignH: Center\nAlignV: Bottom\nStartFrame: 4\nEndFrame: 6\n\nSlot: 2\nX: 7\nY: 8\nText: Bye\nAlignH: Left\nAlignV: Center\nStartFrame: 7\nEndFrame: 8\n\nSlot: 3\nX: 9\nY: 10\nText: Late\nAlignH: Center\nAlignV: Center\nStartFrame: 5\nEndFrame: 9\n"
 pictures: /ext/asset_packs/made/Anims/Walk 6
@@ -249,6 +276,7 @@ shown: 0 Walk 16 0 2 3 Right Top "Two\nlines"
 shown: 500 Walk 16 1 2 3 Right Top "Two\nlines"
 
 [a pack without a list]
+file: /ext/Manifest ""
 file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Walk\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 3\n"
 file: /ext/dolphin/Walk/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 4\nActive frames: 3\nFrames order: 0 1 0 2 3 4 5\nActive cycles: 2\nFrame rate: 2\nDuration: 60\nActive cooldown: 3\n\nBubble slots: 4\n\nSlot: 0\nX: 1\nY: 40\nText: Hello\nAlignH: Left\nAlignV: Bottom\nStartFrame: 1\nEndFrame: 2\n\nSlot: 1\nX: 2\nY: 3\nText: Two\\nlines\nAlignH: Right\nAlignV: Top\nStartFrame: 0\nEndFrame: 1\n\nSlot: 2\nX: 5\nY: 6\nText: Look\nAlignH: Center\nAlignV: Bottom\nStartFrame: 4\nEndFrame: 6\n\nSlot: 2\nX: 7\nY: 8\nText: Bye\nAlignH: Left\nAlignV: Center\nStartFrame: 7\nEndFrame: 8\n\nSlot: 3\nX: 9\nY: 10\nText: Late\nAlignH: Center\nAlignV: Center\nStartFrame: 5\nEndFrame: 9\n"
 pictures: /ext/dolphin/Walk 6
@@ -257,6 +285,7 @@ shown: 0 Walk 16 0 2 3 Right Top "Two\nlines"
 shown: 500 Walk 16 1 2 3 Right Top "Two\nlines"
 
 [a card that comes and goes]
+file: /ext/Manifest ""
 file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Happy\nMin butthurt: 0\nMax butthurt: 4\nMin level: 1\nMax level: 30\nWeight: 2\n\nName: Any\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 5\n\nName: Wise\nMin butthurt: 0\nMax butthurt: 14\nMin level: 10\nMax level: 30\nWeight: 7\n\nName: Angry\nMin butthurt: 8\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 200\n"
 file: /ext/dolphin/Happy/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 5\nActive cooldown: 0\n\nBubble slots: 0\n"
 pictures: /ext/dolphin/Happy 1
@@ -276,6 +305,7 @@ shown: 60000 Any 16 0
 shown: 60000 L0_NewMail_128x51 13 0
 
 [coming back]
+file: /ext/Manifest ""
 file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Walk\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 3\n"
 file: /ext/dolphin/Walk/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 4\nActive frames: 3\nFrames order: 0 1 0 2 3 4 5\nActive cycles: 2\nFrame rate: 2\nDuration: 60\nActive cooldown: 3\n\nBubble slots: 4\n\nSlot: 0\nX: 1\nY: 40\nText: Hello\nAlignH: Left\nAlignV: Bottom\nStartFrame: 1\nEndFrame: 2\n\nSlot: 1\nX: 2\nY: 3\nText: Two\\nlines\nAlignH: Right\nAlignV: Top\nStartFrame: 0\nEndFrame: 1\n\nSlot: 2\nX: 5\nY: 6\nText: Look\nAlignH: Center\nAlignV: Bottom\nStartFrame: 4\nEndFrame: 6\n\nSlot: 2\nX: 7\nY: 8\nText: Bye\nAlignH: Left\nAlignV: Center\nStartFrame: 7\nEndFrame: 8\n\nSlot: 3\nX: 9\nY: 10\nText: Late\nAlignH: Center\nAlignV: Center\nStartFrame: 5\nEndFrame: 9\n"
 pictures: /ext/dolphin/Walk 6
@@ -295,6 +325,7 @@ shown: 14100 Walk 16 5
 shown: 14600 Walk 16 0
 
 [keys in another order]
+file: /ext/Manifest ""
 file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Walk\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 3\n"
 file: /ext/dolphin/Walk/meta.txt "Filetype: Flipper Animation\nVersion: 1\nHeight: 48\nWidth: 128\nFrame rate: 2\nFrames order: 0 1\nActive frames: 0\nPassive frames: 2\nDuration: 60\nActive cooldown: 0\nActive cycles: 1\nBubble slots: 0\n"
 pictures: /ext/dolphin/Walk 2
@@ -302,6 +333,7 @@ script: start wait 600
 shown: 0 L1_AnimationError_128x64 0 0
 
 [a wrong one in the list]
+file: /ext/Manifest ""
 file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Walk\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 3\n\nName: Half\nMin butthurt: 0\n\nName: Any\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 3\n"
 file: /ext/dolphin/Walk/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 4\nActive frames: 3\nFrames order: 0 1 0 2 3 4 5\nActive cycles: 2\nFrame rate: 2\nDuration: 60\nActive cooldown: 3\n\nBubble slots: 4\n\nSlot: 0\nX: 1\nY: 40\nText: Hello\nAlignH: Left\nAlignV: Bottom\nStartFrame: 1\nEndFrame: 2\n\nSlot: 1\nX: 2\nY: 3\nText: Two\\nlines\nAlignH: Right\nAlignV: Top\nStartFrame: 0\nEndFrame: 1\n\nSlot: 2\nX: 5\nY: 6\nText: Look\nAlignH: Center\nAlignV: Bottom\nStartFrame: 4\nEndFrame: 6\n\nSlot: 2\nX: 7\nY: 8\nText: Bye\nAlignH: Left\nAlignV: Center\nStartFrame: 7\nEndFrame: 8\n\nSlot: 3\nX: 9\nY: 10\nText: Late\nAlignH: Center\nAlignV: Center\nStartFrame: 5\nEndFrame: 9\n"
 pictures: /ext/dolphin/Walk 6
@@ -311,13 +343,47 @@ script: start next next
 shown: 0 Walk 16 0 2 3 Right Top "Two\nlines"
 
 [a wrong bubble]
+file: /ext/Manifest ""
 file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Walk\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 3\n"
 file: /ext/dolphin/Walk/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 4\nActive frames: 3\nFrames order: 0 1 0 2 3 4 5\nActive cycles: 2\nFrame rate: 2\nDuration: 60\nActive cooldown: 3\n\nBubble slots: 4\n\nSlot: 0\nX: 1\nY: 40\nText: Hello\nAlignH: Left\nAlignV: Bottom\nStartFrame: 1\nEndFrame: 2\n\nSlot: 1\nX: 2\nY: 3\nText: Two\\nlines\nAlignH: Right\nAlignV: Top\nStartFrame: 0\nEndFrame: 1\n\nSlot: 2\nX: 5\nY: 6\nText: Look\nAlignH: Middle\nAlignV: Bottom\nStartFrame: 4\nEndFrame: 6\n\nSlot: 2\nX: 7\nY: 8\nText: Bye\nAlignH: Left\nAlignV: Center\nStartFrame: 7\nEndFrame: 8\n\nSlot: 3\nX: 9\nY: 10\nText: Late\nAlignH: Center\nAlignV: Center\nStartFrame: 5\nEndFrame: 9\n"
 pictures: /ext/dolphin/Walk 6
 script: chance 2 start key wait 4000
 shown: 0 L1_AnimationError_128x64 0 0
 
+[the longest text]
+file: /ext/Manifest ""
+file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Walk\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 3\n"
+file: /ext/dolphin/Walk/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 60\nActive cooldown: 0\n\nBubble slots: 1\n\nSlot: 0\nX: 0\nY: 1\nText: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n"
+pictures: /ext/dolphin/Walk 1
+script: start
+shown: 0 Walk 16 0 0 1 Left Top "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+[a text that is too long]
+file: /ext/Manifest ""
+file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Walk\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 3\n"
+file: /ext/dolphin/Walk/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 60\nActive cooldown: 0\n\nBubble slots: 1\n\nSlot: 0\nX: 0\nY: 1\nText: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n"
+pictures: /ext/dolphin/Walk 1
+script: start
+
+[all the bubbles that fit]
+file: /ext/Manifest ""
+file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Walk\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 3\n"
+file: /ext/dolphin/Walk/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 60\nActive cooldown: 0\n\nBubble slots: 20\n\nSlot: 0\nX: 0\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 1\nX: 1\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 2\nX: 2\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 3\nX: 3\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 4\nX: 4\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 5\nX: 5\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 6\nX: 6\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 7\nX: 7\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 8\nX: 8\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 9\nX: 9\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 10\nX: 10\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 11\nX: 11\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 12\nX: 12\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 13\nX: 13\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 14\nX: 14\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 15\nX: 15\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 16\nX: 16\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 17\nX: 17\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 18\nX: 18\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 19\nX: 19\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n"
+pictures: /ext/dolphin/Walk 1
+script: chance 19 start chance 20 next
+shown: 0 Walk 16 0 19 1 Left Top "Hi"
+shown: 0 Walk 16 0 0 1 Left Top "Hi"
+
+[a bubble too many]
+file: /ext/Manifest ""
+file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Walk\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 3\n"
+file: /ext/dolphin/Walk/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 60\nActive cooldown: 0\n\nBubble slots: 21\n\nSlot: 0\nX: 0\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 1\nX: 1\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 2\nX: 2\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 3\nX: 3\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 4\nX: 4\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 5\nX: 5\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 6\nX: 6\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 7\nX: 7\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 8\nX: 8\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 9\nX: 9\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 10\nX: 10\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 11\nX: 11\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 12\nX: 12\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 13\nX: 13\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 14\nX: 14\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 15\nX: 15\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 16\nX: 16\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 17\nX: 17\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 18\nX: 18\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 19\nX: 19\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n\nSlot: 20\nX: 20\nY: 1\nText: Hi\nAlignH: Left\nAlignV: Top\nStartFrame: 0\nEndFrame: 0\n"
+pictures: /ext/dolphin/Walk 1
+script: chance 19 start chance 20 next
+shown: 0 L1_AnimationError_128x64 0 0
+
 [no weights]
+file: /ext/Manifest ""
 file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Walk\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 0\n\nName: Any\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 0\n"
 file: /ext/dolphin/Walk/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 4\nActive frames: 3\nFrames order: 0 1 0 2 3 4 5\nActive cycles: 2\nFrame rate: 2\nDuration: 60\nActive cooldown: 3\n\nBubble slots: 4\n\nSlot: 0\nX: 1\nY: 40\nText: Hello\nAlignH: Left\nAlignV: Bottom\nStartFrame: 1\nEndFrame: 2\n\nSlot: 1\nX: 2\nY: 3\nText: Two\\nlines\nAlignH: Right\nAlignV: Top\nStartFrame: 0\nEndFrame: 1\n\nSlot: 2\nX: 5\nY: 6\nText: Look\nAlignH: Center\nAlignV: Bottom\nStartFrame: 4\nEndFrame: 6\n\nSlot: 2\nX: 7\nY: 8\nText: Bye\nAlignH: Left\nAlignV: Center\nStartFrame: 7\nEndFrame: 8\n\nSlot: 3\nX: 9\nY: 10\nText: Late\nAlignH: Center\nAlignV: Center\nStartFrame: 5\nEndFrame: 9\n"
 pictures: /ext/dolphin/Walk 6
@@ -326,3 +392,22 @@ pictures: /ext/dolphin/Any 1
 script: chance 2 start next
 shown: 0 Walk 16 0
 shown: 0 Any 16 0
+
+[a card without our files]
+file: /ext/dolphin/manifest.txt "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: Happy\nMin butthurt: 0\nMax butthurt: 4\nMin level: 1\nMax level: 30\nWeight: 2\n\nName: Any\nMin butthurt: 0\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 5\n\nName: Wise\nMin butthurt: 0\nMax butthurt: 14\nMin level: 10\nMax level: 30\nWeight: 7\n\nName: Angry\nMin butthurt: 8\nMax butthurt: 14\nMin level: 1\nMax level: 30\nWeight: 200\n"
+file: /ext/dolphin/Happy/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 5\nActive cooldown: 0\n\nBubble slots: 0\n"
+pictures: /ext/dolphin/Happy 1
+file: /ext/dolphin/Any/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 7\nActive cooldown: 0\n\nBubble slots: 0\n"
+pictures: /ext/dolphin/Any 1
+file: /ext/dolphin/Wise/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 9\nActive cooldown: 0\n\nBubble slots: 0\n"
+pictures: /ext/dolphin/Wise 1
+file: /ext/dolphin/Angry/meta.txt "Filetype: Flipper Animation\nVersion: 1\n\nWidth: 128\nHeight: 48\nPassive frames: 1\nActive frames: 0\nFrames order: 0\nActive cycles: 1\nFrame rate: 1\nDuration: 3\nActive cooldown: 0\n\nBubble slots: 0\n"
+pictures: /ext/dolphin/Angry 1
+script: chance 1 start check wait 60000 right right check card missing check wait 1000 card fine check right right right check
+shown: 0 L0_NoDb_128x51 13 0
+shown: 60000 L0_Url_128x51 13 0
+shown: 60000 Any 16 0
+shown: 61000 L0_SdOk_128x51 13 0
+shown: 61000 L0_NoDb_128x51 13 0
+shown: 61000 L0_Url_128x51 13 0
+shown: 61000 Any 16 0

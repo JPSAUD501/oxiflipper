@@ -7,7 +7,7 @@ mod support;
 mod theirs;
 
 use oxiflipper_golden::{open, unquote};
-use oxiflipper_packs::{Font, Moving, Size};
+use oxiflipper_packs::{Font, Letters, Moving, Path, Size};
 use support::{Files, picture, play, slides, write};
 use theirs::as_ours;
 
@@ -50,6 +50,10 @@ const DIFFERENT: &[(&str, &[&str])] = &[
             r#"4000 Walk 16 0"#,
         ],
     ),
+    // Theirs takes the bubble without its text, and stops when it has to draw that.
+    ("a text that is too long", &["0 Walk 16 0"]),
+    // Theirs cannot read the animation. Ours has the first 20.
+    ("a bubble too many", &[r#"0 Walk 16 0 19 1 Some(LeftTop) "Hi""#, r#"0 Walk 16 0 0 1 Some(LeftTop) "Hi""#]),
     // Theirs divides by zero, and then always takes the first of the list, or the second when that one plays.
     ("no weights", &["0 Any 16 0", r#"0 Walk 16 0"#]),
 ];
@@ -66,7 +70,9 @@ fn pictures() {
 
 #[test]
 fn letters() {
+    let paths = Letters::ALL.map(|letters| Path::Letters { pack: "made", letters }.to_string());
     for case in open("packs/letters").cases() {
+        assert!(paths.iter().any(|path| path == case.get("path")), "{}", case.name());
         let file = case.hex("font");
         let font = Font::new(&file).expect("it is whole");
         let text = String::from_utf8(case.quoted("text")).expect("it is a text");
@@ -121,7 +127,7 @@ fn several_pictures_in_one_file() {
 fn home() {
     let golden = open("packs/home");
     for case in golden.cases() {
-        let mut files = Files::from([("/ext/Manifest".to_owned(), Vec::new())]);
+        let mut files = Files::new();
         for file in case.all("file") {
             let (path, text) = file.split_once(' ').expect("a path and a file");
             files.insert(path.to_owned(), unquote(text));

@@ -438,15 +438,30 @@ static uint8_t display(u8x8_t* u8x8, uint8_t message, uint8_t number, void* poin
 
 // Writes the text from the dot 20 of a line that stands on row 40, as the canvas does it.
 static void answer_letters(Words* words) {
+    static const char* const names[FontTotalNumber] = {
+        [FontPrimary] = "Primary",
+        [FontSecondary] = "Secondary",
+        [FontKeyboard] = "Keyboard",
+        [FontBigNumbers] = "BigNumbers",
+        [FontBatteryPercent] = "BatteryPercent",
+    };
+    const char* name = next_name(words);
+    Font place = 0;
+    while(place < FontTotalNumber && strcmp(names[place], name) != 0) {
+        place++;
+    }
+    if(place == FontTotalNumber) refuse("there are no letters called %s", name);
     Word file = next_word(words);
     const char* text = next_name(words);
     card_put(FOLDER "/Icons/none", "", 0);
-    card_put(FOLDER "/Fonts/Primary.u8f", file.bytes, file.size);
+    char path[64];
+    snprintf(path, sizeof(path), FOLDER "/Fonts/%s.u8f", name);
+    card_put(strdup(path), file.bytes, file.size);
     load_pack();
-    const uint8_t* font = asset_packs->fonts[FontPrimary];
+    const uint8_t* font = asset_packs->fonts[place];
     put_bool("loaded", font);
     if(!font) return;
-    const CanvasFontParameters* parameters = asset_packs->font_params[FontPrimary];
+    const CanvasFontParameters* parameters = asset_packs->font_params[place];
     put_number("line", parameters->leading_default);
     put_number("above", parameters->height);
     put_number("below", parameters->descender);

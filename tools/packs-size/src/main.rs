@@ -13,6 +13,18 @@
 //!
 //! With `--no-default-features` it calls the reader of text files and nothing of the packs. The firmware has that reader
 //! already, so what the packs add is the difference.
+//!
+//! What Momentum takes for the same is in the `firmware.elf` of its SDK (`flipper-z-f7-sdk-mntm-012.zip`, in the release),
+//! without its own reader of text files and what it needs of the system:
+//!
+//! ```sh
+//! arm-none-eabi-nm -S firmware.elf | gawk '
+//!     $3 ~ /[tTrR]/ && $4 ~ /^(asset_packs_|animation_(manager|storage|handler)_|bubble_animation_|slideshow_)/ ||
+//!     $3 ~ /[tTrR]/ && $4 ~ /^(compress_(icon|alloc|free|decode)|heatshrink_decoder_)/ ||
+//!     $3 ~ /[tT]/ && $4 ~ /^(u8g2_(font_|read_font|string_width|draw_string|Draw(Glyph|UTF8)|SetFont)|u8x8_utf8)/ ||
+//!     $3 ~ /[tT]/ && $4 ~ /^u8g2_Get(Glyph|UTF8)Width/ { bytes += strtonum("0x" $2) }
+//!     END { print bytes }'
+//! ```
 
 #![no_std]
 #![no_main]

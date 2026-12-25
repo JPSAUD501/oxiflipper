@@ -7,8 +7,8 @@
 //! cargo run --release --package oxiflipper-packs --example compare CARD MORE SEED ROUNDS
 //! ```
 //!
-//! `CARD` is a folder with what a card has and `MORE` one with other files, such as the letters of the firmware. Each file is
-//! damaged `ROUNDS` times.
+//! `CARD` is a folder with what a card has and `MORE` one with other files, such as the letters of the firmware, which have the
+//! names that they have in a pack. Each file is damaged `ROUNDS` times. How to make both is in the README of the oracle.
 
 #[path = "../../../tools/oracle/recorder/src/oracle.rs"]
 #[expect(dead_code, reason = "the recorder uses the rest")]
@@ -49,6 +49,7 @@ fn main() -> ExitCode {
     for path in &files {
         check.file(path);
     }
+    check.notices();
     for (what, count) in &check.counts {
         println!("{count:>8} {what}");
     }
@@ -119,6 +120,7 @@ impl Check {
     }
 
     fn font(&mut self, path: &Path, file: &[u8]) {
+        let name = path.file_stem().and_then(|name| name.to_str()).expect("a name");
         for sample in self.samples(path, file) {
             let (kind, file) = (sample.kind(), quote(&sample.file));
             let Ok(font) = Font::new(&sample.file) else {
@@ -129,7 +131,7 @@ impl Check {
             let letters: Vec<char> = ('!'..='\u{FF}').chain('\u{400}'..='\u{45F}').collect();
             for letters in letters.chunks(12) {
                 let text: String = letters.iter().collect();
-                let question = format!("packs letters {file} {}", quote(text.as_bytes()));
+                let question = format!("packs letters {name} {file} {}", quote(text.as_bytes()));
                 let Some(answer) = self.ask(&question, &sample, "texts") else { continue };
                 let theirs = from_hex(answer["rows"].as_str().unwrap_or_default());
                 let ours = write(&font, &text);
@@ -142,11 +144,29 @@ impl Check {
             }
             for letter in letters.into_iter().filter(|letter| font.glyph(*letter).is_some()) {
                 let text = format!("{letter}{letter}");
-                let question = format!("packs letters {file} {}", quote(text.as_bytes()));
+                let question = format!("packs letters {name} {file} {}", quote(text.as_bytes()));
                 let Some(answer) = self.ask(&question, &sample, "widths") else { continue };
                 let ours = Some(i64::from(font.width(&text)));
                 self.compare(&format!("{kind} widths"), &sample, &ours, &answer["width"].as_i64());
             }
+        }
+    }
+
+    /// What the dolphin tells about cards that come and go, with and without the files of the firmware.
+    fn notices(&mut self) {
+        const EVENTS: [&str; 8] =
+            ["check", "check", "right", "right", "card missing check", "card broken check", "card fine check", "key"];
+        for _ in 0..1000 {
+            let has_files = self.chance.below(2) == 0;
+            let files: Files = has_files.then(|| ("/ext/Manifest".to_owned(), Vec::new())).into_iter().collect();
+            let mut script = String::from("start");
+            for _ in 0..20 {
+                write!(script, " {}", EVENTS[self.chance.below(8) as usize]).expect("a text can grow");
+            }
+            // Only at the end, because Right would open it, and that is another screen.
+            script += " letter 1 check";
+            let sample = Sample { file: Vec::new(), is_damaged: false, of: format!("files: {has_files}, {script}") };
+            self.home("cards that come and go", &sample, &files, &script);
         }
     }
 

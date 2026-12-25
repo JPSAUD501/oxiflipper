@@ -28,7 +28,7 @@ mod text;
 pub use animation::{Animation, AnimationReader, Bubble, BubbleReader, Tail};
 pub use choice::{Conditions, Draw, Tally};
 pub use flaw::Flaw;
-pub use folder::{Frame, Home, OLD_FOLDER, PACKS, Path, Spelling, is_name, order};
+pub use folder::{Frame, Home, LONGEST_PACK_NAME, OLD_FOLDER, PACKS, Path, Spelling, is_name, order};
 pub use font::{Font, Glyph};
 pub use manifest::{BUILT_IN, Entry, ManifestReader, Span};
 pub use notice::{Card, Notice, Notices};

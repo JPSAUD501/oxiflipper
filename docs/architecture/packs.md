@@ -19,7 +19,7 @@ What is written here was **read** in Momentum and compared with its own code on 
 ```
 
 - **Every part can be missing,** and then ours stays. With a `manifest.txt` the animations are those of the pack alone, and without one the original ones. A folder whose name starts with a dot is not a pack.
-- **Packs of the first versions** were in `/ext/dolphin_custom`. They move to the new place, unless a pack of that name is there.
+- **Packs of the first versions** were in `/ext/dolphin_custom`. Each moves to the new place at the start. One whose name is taken there stays where it is, whole, and is not in the list until a person renames it. This rule is ours, and what moves them is not written yet. Momentum puts the two folders together and gives a number to each file whose name is taken, so nothing asks for it, and what one pack does not have comes from the other.
 - **A picture** (`.bm`) is one byte that says if it is packed, and the dots: a row starts on a byte, and its first dot is the lowest bit. A packed one has a byte that means nothing and its length in two bytes, and then heatshrink with a window of 8 bits and a length of 4. It does not say its own size. An icon has it before the picture, in two numbers of four bytes, and the pictures of an animation have the size in their text file.
 - **The pictures of an animation are `frame_0.bm`, and those of an icon `frame_00.bm`.** Momentum's document has the first for both, and its packer makes the right ones. So a pack made by hand can have the other, and [`Frame`](../../crates/packs/src/folder.rs) can name both.
 - **There is no file for an icon called `.icon`.** The nearest thing is the folder of an icon that moves, whose `meta` has the width, the height, the pictures in a second and how many there are.
@@ -44,6 +44,7 @@ A pack comes from anywhere. What is wrong hides nothing else, and always has an 
 | Bubbles | 20 sets, of any number of bubbles | the first 20 count |
 | Text of a bubble | 100 bytes in the file | that bubble is left out |
 | Bubble with a wrong or a missing line | | that bubble is left out |
+| Name of a pack | 64 bytes | it is not in the list. Momentum has 31, and lists a longer one that cannot be found when it is chosen |
 | Name of an animation | 64 bytes | that entry is left out |
 | Entry of the list with a wrong or a missing line | | that entry is left out |
 | Any other number | 255, or 65,535 seconds | as large as it can be |
@@ -57,7 +58,9 @@ An animation may play when the level and the mood of the dolphin are in its rang
 
 [`Tally`](../../crates/packs/src/choice.rs) goes through the list twice, adding up and then finding, so the list stays on the card. Each animation comes as often as in Momentum. For the same number of chance it is another one, because Momentum goes through its list from the end.
 
-Before all of that comes what the dolphin has to tell: a card that is broken, one that works, one without the files of the firmware and where to get them, and a letter when it can go up a level. What is about the card is told once for each card.
+Before all of that comes what the dolphin has to tell: a card that is broken, one that works, one without the files of the firmware and where to get them, and a letter when it can go up a level. What is about the card is told once for each card. Only a short press of Right ends what the dolphin tells: no other key does, and no time.
+
+A person chooses how long an animation stays: as its file says, for ever, or any time up to a day.
 
 What a person would notice next to Momentum:
 
@@ -81,7 +84,7 @@ For whoever changes `crates/design`: what of Momentum has a place there, and wha
 
 - **Our other 32 icons have none in Momentum,** such as Gate, Car, Pencil and Trash. With a pack they stay ours, next to those that changed.
 - **Ours are 9 by 9 dots, and most of Momentum's lists have 10 by 10.** A row and a column have to go, or the lists have to make room.
-- **Most of Momentum's icons are pictures for one screen of its own,** such as the 96 for its infrared panels, the pictures next to a question and the 14 dot icons of its main menu. Our screens are laid out in another way, so these have nowhere to go.
+- **Most of Momentum's icons are pictures for one screen of its own,** such as the 96 for its infrared panels, the pictures next to a question and the 14 dot icons of its main menu. Our screens are laid out in another way, so these have nowhere to go today. A main menu, a passport or a lock that has a place for a picture of a pack needs one more kind of place in `pieces.rs`, which only knows our small `Icon`s.
 - **A `Drawing` is only made in the code,** and is `'static`. A picture of a pack is in memory that can be used again, so the pieces that draw icons need one that is borrowed. [`Picture`](../../crates/packs/src/picture.rs) has its rows in the same order of bits.
 - **The letters of design have a fixed height,** and a place for an accent. Those of a pack say their own line, above and below, and can be higher than a row. A letter that a pack does not have is best drawn as ours, since a font made for English has no "ã".
 - **A bubble has no size in the file.** It is as wide as its text in the letters that are in use, and its place is that of its corner.

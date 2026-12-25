@@ -135,18 +135,19 @@ fn draw(width: usize, height: usize, is_dark: impl Fn(usize, usize) -> bool) -> 
 fn letters(oracle: &mut Oracle) -> Vec<Case> {
     let font = font();
     let mut cases = Vec::new();
-    for (name, text) in [
-        ("capitals", "ABBA"),
-        ("small letters and a digit", "a1 ba"),
-        ("below the line and far to the left", "jaj"),
-        ("letters after the first 256", "A\u{439}\u{20AC}a"),
-        ("one that is not there", "AZa"),
-        ("beyond the edge", "ABABABABABABABABABABABABAB"),
+    for (name, file, text) in [
+        ("capitals", "Primary", "ABBA"),
+        ("small letters and a digit", "Secondary", "a1 ba"),
+        ("below the line and far to the left", "Keyboard", "jaj"),
+        ("letters after the first 256", "BigNumbers", "A\u{439}\u{20AC}a"),
+        ("one that is not there", "BatteryPercent", "AZa"),
+        ("beyond the edge", "Primary", "ABABABABABABABABABABABABAB"),
     ] {
-        let question = format!("packs letters {} {}", quote(&font), quote(text.as_bytes()));
+        let question = format!("packs letters {file} {} {}", quote(&font), quote(text.as_bytes()));
         let letters: Letters = oracle.ask(&question).expect("it is a good one");
         assert!(letters.loaded);
         let mut case = Case::new(name);
+        case.add("path", format!("/ext/asset_packs/made/Fonts/{file}.u8f"));
         case.add("font", hex(&font));
         case.add("text", quote(text.as_bytes()));
         case.add("line", letters.line);
@@ -363,35 +364,46 @@ const FIRMWARE: &str = "/ext/dolphin";
 const PACK: &str = "/ext/asset_packs/made/Anims";
 const FOR_ALL: [u8; 5] = [0, 14, 1, 30, 3];
 
+/// The home screen takes a card with this for one that has the files of the firmware.
+const FILES_ARE_HERE: &str = "/ext/Manifest";
+
 fn home(oracle: &mut Oracle) -> Vec<Case> {
     let mut cases = Vec::new();
-    let mut home = |name: &str, folder: &str, manifest: String, animations: &[(&str, Made)], script: &str| {
-        let mut question = String::from("packs home file /ext/Manifest \"\"");
-        let mut case = Case::new(name);
-        let mut file = |path: String, bytes: &[u8]| {
-            write!(question, " file {path} {}", quote(bytes)).expect("a text can grow");
-        };
-        file(format!("{folder}/manifest.txt"), manifest.as_bytes());
-        case.add("file", format!("{folder}/manifest.txt {}", quote(manifest.as_bytes())));
-        for (name, Made { meta, pictures }) in animations {
-            file(format!("{folder}/{name}/meta.txt"), meta.as_bytes());
-            case.add("file", format!("{folder}/{name}/meta.txt {}", quote(meta.as_bytes())));
-            // A picture is only its number.
-            (0..*pictures).for_each(|number| file(format!("{folder}/{name}/frame_{number}.bm"), &[0, number]));
-            case.add("pictures", format!("{folder}/{name} {pictures}"));
-        }
-        case.add("script", script);
-        // One that Momentum does not survive stays, and the test says what ours does.
-        if let Ok(Home { shown }) = oracle.ask(&format!("{question} {script}")) {
-            for Shown { at, name, y, picture, bubble } in shown {
-                let mut line = format!("{at} {name} {y} {picture}");
-                if let Some(Bubble { x, y, text, across, along }) = bubble {
-                    write!(line, " {x} {y} {across} {along} {}", quote(text.as_bytes())).expect("a text can grow");
-                }
-                case.add("shown", line);
+    let mut play =
+        |name: &str, own: &[&str], folder: &str, manifest: String, animations: &[(&str, Made)], script: &str| {
+            let mut question = String::from("packs home");
+            let mut case = Case::new(name);
+            let mut file = |path: String, bytes: &[u8]| {
+                write!(question, " file {path} {}", quote(bytes)).expect("a text can grow");
+            };
+            for path in own {
+                file((*path).to_owned(), &[]);
+                case.add("file", format!("{path} {}", quote(&[])));
             }
-        }
-        cases.push(case);
+            file(format!("{folder}/manifest.txt"), manifest.as_bytes());
+            case.add("file", format!("{folder}/manifest.txt {}", quote(manifest.as_bytes())));
+            for (name, Made { meta, pictures }) in animations {
+                file(format!("{folder}/{name}/meta.txt"), meta.as_bytes());
+                case.add("file", format!("{folder}/{name}/meta.txt {}", quote(meta.as_bytes())));
+                // A picture is only its number.
+                (0..*pictures).for_each(|number| file(format!("{folder}/{name}/frame_{number}.bm"), &[0, number]));
+                case.add("pictures", format!("{folder}/{name} {pictures}"));
+            }
+            case.add("script", script);
+            // One that Momentum does not survive stays, and the test says what ours does.
+            if let Ok(Home { shown }) = oracle.ask(&format!("{question} {script}")) {
+                for Shown { at, name, y, picture, bubble } in shown {
+                    let mut line = format!("{at} {name} {y} {picture}");
+                    if let Some(Bubble { x, y, text, across, along }) = bubble {
+                        write!(line, " {x} {y} {across} {along} {}", quote(text.as_bytes())).expect("a text can grow");
+                    }
+                    case.add("shown", line);
+                }
+            }
+            cases.push(case);
+        };
+    let mut home = |name: &str, folder: &str, manifest: String, animations: &[(&str, Made)], script: &str| {
+        play(name, &[FILES_ARE_HERE], folder, manifest, animations, script);
     };
 
     let only = || manifest(&[("Walk", FOR_ALL)]);
@@ -429,6 +441,7 @@ fn home(oracle: &mut Oracle) -> Vec<Case> {
         "chance 0 level 12 start wait 15000 chance 1000003 wait 30000",
     );
     home("a time of the person", FIRMWARE, four(), &stills(), "chance 3 stay 2 start wait 9000");
+    home("a day", FIRMWARE, four(), &stills(), "chance 3 stay 86400 start wait 86399000 wait 2000");
     home("for ever", FIRMWARE, four(), &stills(), "chance 3 stay -1 start wait 90000");
     home(
         "moods and levels",
@@ -476,12 +489,31 @@ fn home(oracle: &mut Oracle) -> Vec<Case> {
     let mut one_wrong = walk();
     one_wrong.meta = one_wrong.meta.replace("AlignH: Center\nAlignV: Bottom", "AlignH: Middle\nAlignV: Bottom");
     home("a wrong bubble", FIRMWARE, only(), &[("Walk", one_wrong)], "chance 2 start key wait 4000");
+    let talk = |sets: u8, text: &str| {
+        let mut meta = meta(1, 0, "0", 1, 1, 60, 0) + &format!("Bubble slots: {sets}\n");
+        (0..sets).for_each(|slot| meta += &bubble(slot, slot, 1, text, "Left", "Top", 0, 0));
+        Made { meta, pictures: 1 }
+    };
+    // 100 bytes in the file, and one less for a person: the end of the line has two there.
+    let longest = format!("{}\\n{}", "a".repeat(60), "b".repeat(38));
+    home("the longest text", FIRMWARE, only(), &[("Walk", talk(1, &longest))], "start");
+    home("a text that is too long", FIRMWARE, only(), &[("Walk", talk(1, &(longest + "b")))], "start");
+    home("all the bubbles that fit", FIRMWARE, only(), &[("Walk", talk(20, "Hi"))], "chance 19 start chance 20 next");
+    home("a bubble too many", FIRMWARE, only(), &[("Walk", talk(21, "Hi"))], "chance 19 start chance 20 next");
     home(
         "no weights",
         FIRMWARE,
         manifest(&[("Walk", [0, 14, 1, 30, 0]), ("Any", [0, 14, 1, 30, 0])]),
         &[("Walk", walk()), ("Any", still(3))],
         "chance 2 start next",
+    );
+    play(
+        "a card without our files",
+        &[],
+        FIRMWARE,
+        four(),
+        &stills(),
+        "chance 1 start check wait 60000 right right check card missing check wait 1000 card fine check right right right check",
     );
     cases
 }

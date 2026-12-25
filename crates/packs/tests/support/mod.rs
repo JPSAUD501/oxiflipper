@@ -19,7 +19,7 @@ pub type Files = BTreeMap<String, Vec<u8>>;
 const STEPS_BEFORE_ACTIVE: u8 = 2;
 
 /// How long one from the firmware stays. The oracle has the same for them.
-const SECONDS_OF_THE_FIRMWARE: u16 = 3600;
+const SECONDS_OF_THE_FIRMWARE: u32 = 3600;
 
 /// Reads a picture in pieces, and gives its rows as the files have them.
 pub fn picture(size: Size, file: &[u8]) -> Result<Vec<u8>, Flaw> {
@@ -182,7 +182,8 @@ impl<'s> Screen<'s> {
             "stay" => {
                 pace.stay = match number::<i32>(words) {
                     0 => Stay::AsItSays,
-                    seconds => seconds.try_into().map_or(Stay::Forever, Stay::Seconds),
+                    ..0 => Stay::Forever,
+                    seconds => Stay::Seconds(seconds.unsigned_abs()),
                 }
             }
             "all" => conditions.shows_all = number::<u8>(words) == 1,
@@ -231,7 +232,7 @@ impl<'s> Screen<'s> {
             Stay::Seconds(seconds) => Some(seconds),
             Stay::Forever => None,
         };
-        self.still_ends_at = seconds.map(|seconds| self.now + u32::from(seconds) * 1000);
+        self.still_ends_at = seconds.map(|seconds| self.now + seconds * 1000);
     }
 
     fn may_stay(&self) -> bool {

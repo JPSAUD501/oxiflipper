@@ -79,7 +79,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `packs picture WIDTH HEIGHT FILE`, `packs squeeze BYTES` | the rows of a picture, and what the firmware packs these bytes to |
 | `packs icons file PATH BYTES...` | the icon `still` and the one that moves, `moving`, as a pack with these files replaces them |
 | `packs slides FILE` | the pictures of a slideshow |
-| `packs letters FILE TEXT` | the display with that text in the letters of the file, and its measures |
+| `packs letters NAME FILE TEXT` | the display with that text in the letters of the file, and its measures. The name is that of the file in a pack, such as `Primary` |
 | `packs home file PATH BYTES... SETTINGS... start EVENTS...` | what the home screen shows, with the time of each change. A setting is a word and its value: `pack`, `speed`, `stay`, `all`, `butthurt`, `level`, `letter`, `tired`, `chance` or `card fine\|missing\|broken`. An event is `wait MS`, `key`, `right`, `check`, `next`, `leave`, `return`, or a setting again |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
@@ -206,7 +206,8 @@ and one digit per pulse that says which value it is.
   the `error` that the person reads.
 - **`packs/pictures`**, **`packs/slides`**: a `file` and its `rows`, first dot first. **All packs here are made up by us**, and the packed
   ones were packed by the C.
-- **`packs/letters`**: a small `font`, a `text` on the display from dot 20 with its line on row 40, and the measures.
+- **`packs/letters`**: a small `font`, the `path` that it has in a pack, a `text` on the display from dot 20 with its line on
+  row 40, and the measures.
 - **`packs/icons`**: the files of a pack, and for each icon that it replaces the width, the height, the pictures in a second and how many
   there are.
 - **`packs/home`**: the files of a card, where `pictures` is a folder and how many it has, then the `script`. Each `shown` is what the home
@@ -438,6 +439,9 @@ instead. What a pack is, and what we decided, is in [its page](../../docs/archit
   reads past the file.
 - **One line out of order hides the rest.** `manifest.txt` ends there without a word: `a wrong one in the list`. A `meta.txt` like that does
   not play at all: `keys in another order`. So does one with a single wrong bubble.
+- **A text of more than 100 bytes stops the device,** when it is the last bubble of its animation: `a text that is too long`. The
+  bubble stays without its text, and the check in `elements_bubble_str` fails when it has to be drawn.
+- **More than 20 sets of bubbles keep the animation from playing**: `a bubble too many`.
 - **Animations without a weight are not left to chance.** With only zeros it divides by zero, and always takes the first of its list, or
   the second while that one plays: `no weights`.
 - **Coming back from an app starts the animation again, with its active part**: `coming back`.
@@ -453,6 +457,16 @@ instead. What a pack is, and what we decided, is in [its page](../../docs/archit
 ```sh
 cargo run --release --package oxiflipper-packs --example compare CARD MORE SEED ROUNDS
 ```
+
+Momentum's own packer, `scripts/asset_packer.py`, makes both folders out of its sources, with `pillow` and `heatshrink2`:
+
+- **`CARD`** has the animations of `assets/dolphin/external`, each made by `pack_anim` and with their `manifest.txt` beside them, and
+  the two packs of `assets/packs`, made by `pack`.
+- **`MORE`** has the five fonts of the firmware, made by `pack_font`. It takes a `.c` file with one font, so each is cut out of
+  `lib/u8g2/u8g2_fonts.c`, and has the name that it has in a pack: `helvB08_tr` is `Primary`, `haxrcorp4089_tr` is `Secondary`,
+  `profont11_mr` is `Keyboard`, `profont22_tn` is `BigNumbers` and `5x7_tr` is `BatteryPercent`.
+
+With them it reads 1,562 good pictures, 720 scripts of 60 animations, 1,350 lists, 216 texts and 677 widths, whatever the seed.
 
 ### Flipper Format
 

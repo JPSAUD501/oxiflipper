@@ -23,6 +23,9 @@ fn damage() -> impl Strategy<Value = Damage> {
 
 impl Damage {
     fn to(&self, file: &mut Vec<u8>) {
+        if file.is_empty() {
+            return;
+        }
         for (at, byte) in &self.changes {
             let at = at.index(file.len());
             file[at] = *byte;
