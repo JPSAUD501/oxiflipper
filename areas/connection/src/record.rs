@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What programs did, the last thing first. There can be hundreds, so only those around the selected one are here.
+//! What programs did, the last thing first.
 
 use oxiflipper_design::{
     Action, Content, Detail, Details, Fact, Label, Line, List, Message, Name, Picture, Row, Scroll, Text, Touch, View,
     leap, within,
 };
 use oxiflipper_ports::{DeedState, PEER_NAME};
-use oxiflipper_ui::{Both, Change, Language, Shown, words::common};
+use oxiflipper_ui::{Both, Change, Language, Shown, Window, words::common};
 
 use crate::{
-    Did, Found, Next, WINDOW, Work,
+    Did, Found, Next, Work,
     links::{Links, Origin},
     words::{COMPUTER, NONE_YET, OPENING, STOPPED, THEY_DID, name_or},
 };
@@ -24,63 +24,62 @@ const RESULT: Both = Both("Result", "Resultado");
 const DONE: Both = Both("Done", "Feito");
 const GOES_ON: Both = Both("Going on", "Em curso");
 
+/// Those that are at hand.
+pub(crate) type Rows = Window<Did, 24>;
+
 pub(crate) struct Record {
     /// Only of this program, or of all when it is empty.
     of: Text<PEER_NAME>,
     /// Where the person came from. There is none when the area opened here.
     from: Option<Origin>,
-    count: u16,
     selected: u16,
-    /// The first of those that are here. There is none before the first of them came.
-    loaded: Option<u16>,
-    rows: [Option<Did>; WINDOW as usize],
+    rows: Rows,
     /// All about the selected one.
     item: Option<Scroll>,
 }
 
 impl Record {
     pub const fn new(of: Text<PEER_NAME>, from: Option<Origin>) -> Self {
-        let rows = [const { None }; WINDOW as usize];
-        Self { of, from, count: 0, selected: 0, loaded: None, rows, item: None }
+        Self { of, from, selected: 0, rows: Rows::new(), item: None }
     }
 
     pub fn of(&self) -> Option<&Text<PEER_NAME>> {
         self.item.is_none().then_some(&self.of)
     }
 
-    /// Where the window has to begin, in steps, so that not every key asks for another one. All that a display shows
-    /// around the selected row is in it.
-    const fn first(&self) -> u16 {
-        (self.selected / 3 * 3).saturating_sub(10)
-    }
-
-    fn did(&self, at: usize) -> Option<&Did> {
-        self.rows[at % self.rows.len()].as_ref().filter(|did| usize::from(did.at) == at)
+    fn count(&self) -> usize {
+        self.rows.count().unwrap_or_default().into()
     }
 
     pub fn work(&self) -> Option<Work> {
-        let first = self.first();
-        (self.loaded != Some(first)).then(|| Work::Record { of: self.of.clone(), first })
+        self.rows.wants(self.selected.into()).map(|first| Work::Record { of: self.of.clone(), first })
     }
 
-    pub fn heard(&mut self, found: Found) {
+    pub fn begins(&mut self, first: u16) {
+        self.rows.begins(first);
+    }
+
+    pub fn heard(&mut self, found: Found) -> Change {
         match found {
             Found::Count(count) => {
-                self.count = count;
+                let is_first = self.rows.count().is_none();
+                self.rows.ends(count);
                 self.selected = self.selected.min(count.saturating_sub(1));
+                if is_first { Change::Opened } else { Change::Moved }
             }
             Found::Did(did) => {
-                let at = usize::from(did.at) % self.rows.len();
-                self.rows[at] = Some(did);
+                self.rows.put(did.at, did);
+                Change::Stay
             }
-            Found::Stack(_) | Found::Thing(_) => {}
+            Found::Stack(_) | Found::Thing(_) => Change::Stay,
         }
     }
 
-    pub fn over(&mut self, first: u16) -> Change {
-        match self.loaded.replace(first) {
-            None => Change::Opened,
-            Some(_) => Change::Moved,
+    /// Back to where the person came from.
+    pub fn leave(&mut self) -> Next {
+        match self.from.take() {
+            Some(origin) => Next::Returns(Links::at(origin).into()),
+            None => Next::Leaves,
         }
     }
 
@@ -94,16 +93,13 @@ impl Record {
                 scroll.touch(touch);
                 Next::Here(Change::Stay)
             }
-            None if is_back => match self.from.take() {
-                Some(origin) => Next::Returns(Links::at(origin).into()),
-                None => Next::Leaves,
-            },
+            None if is_back => self.leave(),
             None if is_ok => {
                 self.item = Some(Scroll::down(0));
                 Next::Here(Change::Opened)
             }
             None => {
-                self.selected = leap(self.selected.into(), self.count.into(), touch) as u16;
+                self.selected = leap(self.selected.into(), self.count(), touch) as u16;
                 Next::Here(Change::Moved)
             }
         }
@@ -115,16 +111,16 @@ impl Record {
             "" => say(THEY_DID).into(),
             name => Name(name).into(),
         };
-        if self.loaded.is_none() {
+        if self.rows.count().is_none() {
             return to.view("record", &View::new(title, Content::Loading(say(OPENING))));
         }
-        let selected = within(self.selected.into(), self.count.into());
-        if let (Some(scroll), Some(did)) = (&self.item, self.did(selected)) {
+        let selected = within(self.selected.into(), self.count());
+        if let (Some(scroll), Some(did)) = (&self.item, self.rows.get(selected)) {
             return show_item(did, scroll, to, language);
         }
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             // It is there in a moment.
-            let Some(did) = self.did(at) else { return show(Row::fact("", "")) };
+            let Some(did) = self.rows.get(at) else { return show(Row::fact("", "")) };
             let (sentence, when) = (sentence(did, language), did.when.short(language));
             let value = match did.state {
                 DeedState::Done | DeedState::GoesOn => when.as_str(),
@@ -136,7 +132,7 @@ impl Record {
         };
         let (heading, body) = (say(NONE_YET), say(LISTED_HERE));
         let empty = Some(Message { picture: Picture::Dolphin, heading, body, progress: None });
-        let list = List { count: self.count.into(), selected, row: &row, empty };
+        let list = List { count: self.count(), selected, row: &row, empty };
         to.view("record", &View::new(title, Content::List(list)));
     }
 
@@ -155,10 +151,12 @@ impl Record {
             Did { at, who, operation, thing, times, when: crate::scene_time(at), state }
         };
         let with = |of, count: u16, selected| {
-            let mut record = Self { count, selected, ..Self::new(Text::of(of), None) };
-            let first = record.first();
-            (first..count.min(first + WINDOW)).for_each(|at| record.heard(Found::Did(did(at))));
-            Self { loaded: Some(first), ..record }
+            let mut record = Self { selected, ..Self::new(Text::of(of), None) };
+            let first = record.rows.wants(selected.into()).unwrap_or_default();
+            record.begins(first);
+            (first..count.min(first + Rows::ROOM)).for_each(|at| record.rows.put(at, did(at)));
+            record.rows.ends(count);
+            record
         };
         let item = |of, selected| Self { item: Some(Scroll::down(0)), ..with(of, 6, selected) };
         give("", with("", 6, 0));

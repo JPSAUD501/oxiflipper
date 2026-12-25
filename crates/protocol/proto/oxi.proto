@@ -21,6 +21,7 @@
 syntax = "proto3";
 package oxi;
 
+import "oxi_app.proto";
 import "oxi_card.proto";
 import "oxi_connection.proto";
 import "oxi_login.proto";
@@ -57,6 +58,9 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
+    AppGet app_get = 60;
+    AppInstall app_install = 61;
+    AppDelete app_delete = 62;
     ConnectionList connection_list = 80;
     ConnectionLeave connection_leave = 81;
     ConnectionForget connection_forget = 82;
@@ -234,6 +238,9 @@ message Job {
       TagReadResult tag_read = 13;
       SignalSendResult signal_send = 14;
       CardFormatResult card_format = 15;
+      AppGetResult app_get = 60;
+      AppInstallResult app_install = 61;
+      AppDeleteResult app_delete = 62;
       ConnectionForgetResult connection_forget = 82;
     }
   }

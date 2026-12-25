@@ -164,6 +164,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::TagRead(_) => Area::Tags,
         Request::SignalSend(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
+        Request::AppGet(_) | Request::AppInstall(_) | Request::AppDelete(_) => Area::Apps,
         Request::ConnectionList(_) | Request::ConnectionLeave | Request::ConnectionForget(_) => Area::Connection,
         Request::LoginRead | Request::LoginOpen => Area::Login,
     };

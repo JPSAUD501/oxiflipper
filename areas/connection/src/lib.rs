@@ -34,7 +34,7 @@ pub use program::{list, question};
 use radio::Radio;
 use record::Record;
 pub use when::When;
-pub use work::{Did, Found, Thing, WINDOW, Work};
+pub use work::{Did, Found, Thing, Work};
 pub use worker::work;
 
 const NAME: &str = "connection";
@@ -169,7 +169,12 @@ impl Area for Connection {
         match &mut self.0 {
             Screen::Links(links) => links.stop().into(),
             Screen::InUse(_) | Screen::Forget(_) => Step::Leave,
-            Screen::Record(_) | Screen::Radio(_) => Change::Stay.into(),
+            // Whoever looks for the rows gave up before all of them were there.
+            Screen::Record(record) => {
+                let next = record.leave();
+                self.follow(next)
+            }
+            Screen::Radio(_) => Change::Stay.into(),
         }
     }
 
@@ -184,8 +189,10 @@ impl Area for Connection {
     }
 
     fn begins(&mut self, work: &Work) {
-        if let Screen::Links(links) = &mut self.0 {
-            links.begins(work);
+        match (&mut self.0, work) {
+            (Screen::Links(links), work) => links.begins(work),
+            (Screen::Record(record), Work::Record { first, .. }) => record.begins(*first),
+            _ => {}
         }
     }
 
@@ -196,11 +203,7 @@ impl Area for Connection {
                 Next::Here(Change::Stay)
             }
             (Screen::Links(links), _, Told::Over(ending)) => Next::Here(links.over(ending)),
-            (Screen::Record(record), _, Told::Found(found)) => {
-                record.heard(found);
-                Next::Here(Change::Stay)
-            }
-            (Screen::Record(record), Work::Record { first, .. }, Told::Over(_)) => Next::Here(record.over(*first)),
+            (Screen::Record(record), _, Told::Found(found)) => Next::Here(record.heard(found)),
             (Screen::Radio(radio), _, Told::Found(Found::Stack(stack))) => Next::Here(radio.heard(stack)),
             (Screen::InUse(in_use), _, Told::Over(ending)) => in_use.over(ending),
             (Screen::Forget(forget), _, Told::Over(ending)) => forget.over(ending),

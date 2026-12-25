@@ -1315,6 +1315,9 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::TagRead(_)
             | Request::SignalSend(_)
             | Request::CardFormat(_)
+            | Request::AppGet(_)
+            | Request::AppInstall(_)
+            | Request::AppDelete(_)
             | Request::ConnectionList(_)
             | Request::ConnectionLeave
             | Request::ConnectionForget(_)

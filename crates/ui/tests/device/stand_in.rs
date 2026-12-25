@@ -218,6 +218,7 @@ pub mod things {
                 Returned::Left => Line::of("left"),
                 Returned::Answer(Answer::Yes) => Line::of("free"),
                 Returned::Answer(Answer::Path(path)) => path.clone(),
+                Returned::Answer(Answer::Picked(_)) => Line::of("picked"),
                 Returned::Answer(Answer::Trashed(number)) => Line::from_format(format_args!("trash {number}")),
                 Returned::Answer(Answer::Deleted) => Line::of("deleted"),
                 Returned::Answer(Answer::NotDone(_)) => Line::of("not done"),
@@ -255,7 +256,7 @@ pub mod keeper {
                     thing.name.as_str()
                 }
                 Errand::TakeOver(what) => what.as_str(),
-                Errand::Pick(_) => "",
+                Errand::Pick(_) | Errand::PickMod => "",
             }
         }
     }
@@ -269,7 +270,7 @@ pub mod keeper {
 
         fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
             let To::Errand(errand) = to else { return None };
-            let is_mine = !matches!(errand, Errand::Pick(_));
+            let is_mine = !matches!(errand, Errand::Pick(_) | Errand::PickMod);
             is_mine.then(|| Self { errand: errand.clone(), selected: 0, answer: None })
         }
 
@@ -315,7 +316,7 @@ pub mod keeper {
                 Errand::Delete(_) => Answer::Trashed(7),
                 Errand::Name(_) => other("/ext/nfc/Porta.nfc"),
                 Errand::Place(_) => other("/ext/nfc/Trabalho/Casa.nfc"),
-                Errand::TakeOver(_) | Errand::Pick(_) | Errand::Details(_) => Answer::Yes,
+                Errand::TakeOver(_) | Errand::Pick(_) | Errand::PickMod | Errand::Details(_) => Answer::Yes,
             });
             Change::Opened.into()
         }

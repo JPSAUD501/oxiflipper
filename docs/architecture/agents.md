@@ -82,7 +82,7 @@ Both write a full reader and writer for every message. Ours has one of each, and
 
 **An old message never asks the person in the name of a program that knows ours.** The device cannot tell an old program from one that lost its pairing a moment ago, and asks the person about both. So the library asks in our words first whether it may read, before each old message. That costs one more answer each time. What it asks changes nothing in the session, because several threads share one: a job is followed by its events, and whoever ends these for one thread ends them for all.
 
-**A model gets few tools.** Operations that do the same to the world share one, and an argument says which. A program for agents lets a person allow a tool as a whole, so one that reads never deletes too: the generator refuses that. A picture goes as an image, a job tells how far it is, and one that takes longer than 45 seconds is given back as a number to ask for again.
+**A model gets few tools.** Operations that do the same to the world share one, and an argument says which: `read`, or the whole name where two areas have the same word, as `app.delete` and `files.delete` do. A program for agents lets a person allow a tool as a whole, so one that reads never deletes too: the generator refuses that. A picture goes as an image, a job tells how far it is, and one that takes longer than 45 seconds is given back as a number to ask for again.
 
 **Being stopped is told as a decision, and not as a failure.** An agent treats an error as something to get around. So what it reads after Back says who stopped it, that it must not try again or look for another way, and that it can still read. The device holds it anyway.
 

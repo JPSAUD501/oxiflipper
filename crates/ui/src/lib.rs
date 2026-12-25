@@ -20,6 +20,7 @@ pub mod settings;
 mod shell;
 mod shown;
 mod system;
+mod window;
 pub mod words;
 mod work;
 
@@ -39,6 +40,7 @@ pub use shown::Shown;
 #[doc(hidden)]
 pub use system::is_name;
 pub use system::{LARGEST_AREA, LARGEST_HELD, OPEN, Registry, Screens, System, With};
+pub use window::Window;
 pub use words::{Both, Language};
 pub use work::{By, Ending, NoWork, Order, Permit, Place, Rooms, Told, Work};
 /// What [`areas!`] says of the design and of the protocol, so that a registry needs neither.

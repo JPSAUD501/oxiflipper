@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What the screens want done, and doing it with whoever has the mods.
+
+use core::ops::ControlFlow;
+
+use oxiflipper_design::{Line, Text};
+use oxiflipper_ports::{
+    Permit,
+    mods::{About, Delete, Installed, Key, Listed, Mods, Refusal, Right, Trouble, Trust, Which},
+};
+use oxiflipper_protocol::oxi::{Effect, ProblemCode};
+use oxiflipper_ui::{Ending, Told};
+
+use crate::{
+    Rows,
+    groups::{Among, Folder},
+};
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Work {
+    /// Which groups have a mod: [`Found::Folder`], and [`Found::Count`] at the end.
+    Groups,
+    /// Some rows of a list from this one on: [`Found::Row`], and [`Found::Count`] at the end.
+    List {
+        among: Among,
+        from: u16,
+    },
+    /// [`Found::About`].
+    About(What),
+    /// Opens it, and goes on until it closes. It says first what it is, with [`Found::About`]. When it does not open,
+    /// [`Found::Asks`] or [`Found::Refused`] says why.
+    Open {
+        what: What,
+        how: How,
+    },
+    Allow {
+        key: Key,
+        right: Right,
+        is_allowed: bool,
+    },
+    WaitForCard,
+    /// [`Found::Installed`].
+    Install {
+        path: Line,
+        folder: Folder,
+        is_unsigned: bool,
+    },
+    /// [`Found::Deleted`].
+    Delete {
+        key: Key,
+        how: Delete,
+    },
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
+pub enum What {
+    Key(Key),
+    /// By its file, from anywhere on the card.
+    Path(Line),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum How {
+    /// It asks when something is in the way.
+    Asking,
+    /// The person said that this one may open, although nobody we know signed it.
+    Trusted,
+    /// The person said that the script that waits may end.
+    EndsScript,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the texts in")]
+pub enum Found {
+    Folder(Folder),
+    Count(u16),
+    Row {
+        at: u16,
+        listed: Listed,
+    },
+    About(About),
+    Asks(Asks),
+    Refused(Refusal),
+    Installed(Installed),
+    /// The number in the trash, when it can come back.
+    Deleted(Option<u32>),
+}
+
+/// What only the person can answer before a mod opens.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Asks {
+    /// Nobody we know signed it.
+    ToTrust,
+    /// A script that waits has the memory that it needs.
+    ToEndScript,
+}
+
+impl oxiflipper_ui::Work for Work {
+    fn effect(&self) -> Effect {
+        match self {
+            Self::Groups | Self::List { .. } | Self::About(_) | Self::WaitForCard => Effect::Reads,
+            Self::Open { how: How::Asking, .. } => Effect::Reads,
+            Self::Open { .. } | Self::Allow { .. } | Self::Install { .. } => Effect::Changes,
+            Self::Delete { .. } => Effect::Replaces,
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Groups => "mods.groups",
+            Self::List { .. } => "mods.list",
+            Self::About(_) => "app.get",
+            Self::Open { .. } => "mods.open",
+            Self::Allow { .. } => "mods.allow",
+            Self::WaitForCard => "mods.wait",
+            Self::Install { .. } => "app.install",
+            Self::Delete { .. } => "app.delete",
+        }
+    }
+}
+
+impl What {
+    fn which(&self) -> Which<'_> {
+        match self {
+            Self::Key(key) => Which::Key(key),
+            Self::Path(path) => Which::Path(path.as_str()),
+        }
+    }
+}
+
+impl Work {
+    /// Does it, and says how it ended. `tell` gets all that comes before that. Dropping it stops it.
+    ///
+    /// To delete takes the permit of the job, so nothing does it without one.
+    pub async fn run(
+        &self,
+        mods: &mut Mods<'_>,
+        permit: Option<&dyn Permit>,
+        tell: &mut dyn FnMut(Told<Found>),
+    ) -> Ending {
+        match self.end(mods, permit, tell).await {
+            Ok(()) => Ending::Done,
+            Err(trouble) => Ending::Failed(code(trouble)),
+        }
+    }
+
+    async fn end(
+        &self,
+        mods: &mut Mods<'_>,
+        permit: Option<&dyn Permit>,
+        tell: &mut dyn FnMut(Told<Found>),
+    ) -> Result<(), Trouble> {
+        match self {
+            Self::Groups => {
+                let each = &mut |folder: &str| {
+                    if let Some(folder) = Text::whole(folder) {
+                        tell(Told::Found(Found::Folder(folder)));
+                    }
+                };
+                let count = mods.folders(each).await?;
+                tell(Told::Found(Found::Count(count)));
+            }
+            Self::List { among, from } => {
+                let mut at = *from;
+                let end = from.saturating_add(Rows::ROOM);
+                let each = &mut |listed| {
+                    tell(Told::Found(Found::Row { at, listed }));
+                    at = at.saturating_add(1);
+                    if at < end { ControlFlow::Continue(()) } else { ControlFlow::Break(()) }
+                };
+                let count = mods.list(among.port(&mut [""]), *from, each).await?;
+                tell(Told::Found(Found::Count(count)));
+            }
+            Self::About(what) => {
+                let about = mods.about(what.which()).await?;
+                tell(Told::Found(Found::About(about)));
+            }
+            Self::Open { what, how } => {
+                let found = match open(mods, what, *how, tell).await {
+                    Ok(None) => return Ok(()),
+                    Ok(Some(asks)) => Found::Asks(asks),
+                    Err(Trouble::NotFound) => Found::Refused(Refusal::Gone),
+                    Err(Trouble::Refused(refusal)) => Found::Refused(refusal),
+                    Err(trouble) => return Err(trouble),
+                };
+                tell(Told::Found(found));
+            }
+            Self::Allow { key, right, is_allowed } => mods.allow(key, *right, *is_allowed).await?,
+            Self::WaitForCard => mods.wait_for_card().await?,
+            Self::Install { path, folder, is_unsigned } => {
+                let progress = &mut |done, total| tell(Told::Progress { done, total });
+                let installed = mods.install(path.as_str(), folder.as_str(), *is_unsigned, progress).await?;
+                tell(Told::Found(Found::Installed(installed)));
+            }
+            Self::Delete { key, how } => {
+                let permit = permit.ok_or(Trouble::Failed)?;
+                let progress = &mut |done, total| tell(Told::Progress { done, total });
+                let number = mods.delete(key, *how, permit, progress).await?;
+                tell(Told::Found(Found::Deleted(number)));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Gives what the person has to answer first, or nothing when it was open and closed again.
+async fn open(
+    mods: &mut Mods<'_>,
+    what: &What,
+    how: How,
+    tell: &mut dyn FnMut(Told<Found>),
+) -> Result<Option<Asks>, Trouble> {
+    let about = mods.about(what.which()).await?;
+    let (key, trust, refused) = (about.key.clone(), about.trust, about.refused);
+    tell(Told::Found(Found::About(about)));
+    if let Some(refusal) = refused {
+        return Err(Trouble::Refused(refusal));
+    }
+    match how {
+        How::Trusted => mods.trust(&key).await?,
+        How::Asking if trust == Trust::Unknown => return Ok(Some(Asks::ToTrust)),
+        How::Asking => {}
+        How::EndsScript => mods.end_script().await?,
+    }
+    match mods.open(&key).await {
+        Err(Trouble::ScriptWaits) => Ok(Some(Asks::ToEndScript)),
+        Err(Trouble::Unsigned) => Ok(Some(Asks::ToTrust)),
+        ended => ended.map(|()| None),
+    }
+}
+
+/// The same for a person and for a program.
+fn code(trouble: Trouble) -> ProblemCode {
+    match trouble {
+        Trouble::NoCard => ProblemCode::NoCard,
+        Trouble::NotFound | Trouble::Refused(Refusal::Gone) => ProblemCode::NotFound,
+        Trouble::Busy | Trouble::ScriptWaits => ProblemCode::Busy,
+        Trouble::Refused(Refusal::Damaged | Refusal::Untold) => ProblemCode::Invalid,
+        Trouble::Refused(_) | Trouble::Unsigned => ProblemCode::Unsupported,
+        Trouble::Full => ProblemCode::Full,
+        Trouble::Failed => ProblemCode::Failed,
+    }
+}

@@ -21,7 +21,7 @@ oxiflipper_ui::areas! {
     login: Login = oxiflipper_area_login::Login, begun;
     pins: Pins = oxiflipper_area_pins::Pins;
     scripts: Scripts = oxiflipper_area_scripts::Scripts;
-    mods: Mods = oxiflipper_area_mods::Mods;
+    mods: Mods = oxiflipper_area_mods::Mods, begun;
     find: Find = oxiflipper_area_find::Find;
     look: Look = oxiflipper_area_look::Look;
     connection: Connection = oxiflipper_area_connection::Connection, begun;

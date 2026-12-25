@@ -23,6 +23,7 @@ mod ear;
 mod emitter;
 mod key_cable;
 mod links;
+pub mod mods;
 mod person;
 mod settings;
 mod stop;

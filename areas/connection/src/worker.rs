@@ -6,7 +6,7 @@ use oxiflipper_ports::{Clock, LinkTrouble, Links, Permit};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::Ending;
 
-use crate::{Did, Found, Thing, WINDOW, Work};
+use crate::{Did, Found, Thing, Work, record::Rows};
 
 /// Does it, from its start to its end. What it finds goes to `tell`, which may wait until there is room for it. It can
 /// be dropped at any time, and then what it was at is either done or not done at all.
@@ -33,16 +33,15 @@ pub async fn work(
         }
         (Work::Record { of, first }, _) => {
             let of = Some(of.as_str()).filter(|name| !name.is_empty());
-            for at in *first..first.saturating_add(WINDOW) {
+            let mut count = 0;
+            for at in *first..first.saturating_add(Rows::ROOM) {
                 let (mut did, now) = (None, clock.date());
                 let show = &mut |deed| did = Some(Did::new(at, deed, now));
-                let count = poll_fn(|cx| links.poll_deed(cx, of, at.into(), show)).await;
-                if at == *first {
-                    tell(Found::Count(count.try_into().unwrap_or(u16::MAX))).await;
-                }
+                count = poll_fn(|cx| links.poll_deed(cx, of, at.into(), show)).await;
                 let Some(did) = did else { break };
                 tell(Found::Did(did)).await;
             }
+            tell(Found::Count(count.try_into().unwrap_or(u16::MAX))).await;
             Ok(())
         }
         (Work::Forget(which), Some(permit)) => poll_fn(|cx| links.poll_forget(cx, *which, permit)).await,

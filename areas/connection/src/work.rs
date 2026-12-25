@@ -16,7 +16,7 @@ pub enum Work {
     Look,
     /// Gives only the [`Found::Stack`].
     Stack,
-    /// Gives how many there are, and then [`WINDOW`] of them from this one on.
+    /// Gives some of them from this one on, and then how many there are.
     Record {
         of: Text<PEER_NAME>,
         first: u16,
@@ -27,10 +27,6 @@ pub enum Work {
         who: Line,
     },
 }
-
-/// How many things that programs did are at hand at once. It is as many as an area has room for, and more than any
-/// display shows.
-pub const WINDOW: u16 = 24;
 
 impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {

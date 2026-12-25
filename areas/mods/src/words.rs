@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use oxiflipper_design::Text;
+use oxiflipper_ports::mods::{Bus, Refusal, Right, Wiring};
+use oxiflipper_ui::{Both, Language, words::common};
+
+pub use common::{ALLOW, DETAILS, NO, OPENING, TRY_AGAIN};
+
+pub const MODS: Both = Both("Mods", "Mods");
+pub const ALL: Both = Both("All", "Todos");
+pub const FIND: Both = Both("Find", "Procurar");
+pub const FIND_A_MOD: Both = Both("Find a mod", "Procurar mod");
+pub const ALL_MODS: Both = Both("All mods", "Todos os mods");
+pub const SPACE: Both = Both("Space", "Espaço");
+pub const ERASE: Both = Both("Erase", "Apagar");
+pub const EVERYTHING: Both = Both("All", "Tudo");
+
+pub const NONE_YET: Both = Both("None yet", "Nenhum ainda");
+pub const COPY_THEM: Both = Both("Copy them to the SD card", "Copie para o cartão SD");
+pub const PUT_BACK: Both = Both("Put back", "Repor");
+pub const KEPT_ON_IT: Both = Both("Mods are kept on it", "Os mods ficam nele");
+pub const NOTHING_FOUND: Both = Both("Nothing found", "Nada encontrado");
+pub const SHORTER: Both = Both("Try a shorter word", "Tente uma palavra menor");
+
+pub const MANAGE: Both = Both("Manage", "Gerenciar");
+pub const MAY_DO: Both = Both("May do", "Permissões");
+pub const ITS_FILES: Both = Both("Its files", "Arquivos");
+pub const FAVORITE: Both = Both("Favorite", "Favorito");
+pub const MOVE: Both = Both("Move", "Mover");
+pub const DELETE: Both = Both("Delete", "Apagar");
+
+pub const WHAT_FOR: Both = Both("What for", "Para quê");
+pub const VERSION: Both = Both("Version", "Versão");
+pub const MADE_BY: Both = Both("Made by", "Feito por");
+pub const UNKNOWN: Both = Both("Unknown", "Não se sabe");
+pub const SIZE: Both = Both("Size", "Tamanho");
+pub const ONLY_ITS_OWN: Both = Both("Only its own files", "Só os arquivos dele");
+pub const PINS: Both = Both("Pins", "Pinos");
+pub const MADE_FOR: Both = Both("Made for", "Feito para");
+pub const LICENSE: Both = Both("License", "Licença");
+pub const FILE: Both = Both("File", "Arquivo");
+pub const REASON: Both = Both("Reason", "Motivo");
+pub const ERROR: Both = Both("Error", "Erro");
+pub const THIS_ONE_HAS: Both = Both("This one has", "Este tem");
+
+pub const TRUST: Both = Both("Trust this one?", "Confiar nele?");
+pub const PAUSED: Both = Both("A script is paused", "Há um script pausado");
+pub const HAS_TO_END: Both = Both("It has to end first", "Ele precisa terminar antes");
+pub const END_IT: Both = Both("End it", "Encerrar");
+pub const UPDATE: Both = Both("Update", "Atualizar");
+
+pub const NOT_DONE: Both = Both("It did not work", "Não deu certo");
+pub const NOT_HERE: Both = Both("It is not here yet", "Ainda não existe aqui");
+pub const TOO_MANY_FAVORITES: Both = Both("There are 100 already", "Já há 100");
+pub const ONE_IS_OPEN: Both = Both("Another mod is open", "Outro mod está aberto");
+pub const INSTALLING: Both = Both("Installing", "Instalando");
+pub const INSTALLED: Both = Both("Installed", "Instalado");
+pub const DELETING: Both = Both("Deleting", "Apagando");
+pub const DELETED: Both = Both("Deleted", "Apagado");
+pub const IN_THE_TRASH: Both = Both("In the trash", "Na lixeira");
+
+pub const fn right(right: Right) -> Both {
+    match right {
+        Right::Keyboard => Both("Keyboard", "Teclado"),
+        Right::AllFiles => Both("All files", "Arquivos"),
+        Right::Write => Both("Write", "Gravar"),
+        Right::Pins => PINS,
+        Right::Radio => Both("Radio", "Rádio"),
+        Right::Card => Both("Card", "Cartão"),
+        Right::Internet => Both("Internet", "Internet"),
+    }
+}
+
+/// Why it does not open, as the details and the list say it.
+pub const fn reason(refusal: Refusal) -> Both {
+    match refusal {
+        Refusal::Gone => Both("Its file is gone", "O arquivo sumiu"),
+        Refusal::Damaged => Both("Damaged", "Com defeito"),
+        Refusal::Untold => Both("No description", "Sem descrição"),
+        Refusal::TooOld => Both("Too old", "Antigo demais"),
+        Refusal::TooNew => Both("Too new", "Novo demais"),
+        Refusal::OtherFirmware => Both("Another firmware", "Outro firmware"),
+        Refusal::Missing => Both("Needs what is not here", "Pede o que não há"),
+        Refusal::NoFiles => Both("Its files are missing", "Faltam arquivos dele"),
+        Refusal::OtherDevice => Both("For another device", "Para outro aparelho"),
+        Refusal::Part => Both("A part of another mod", "Parte de outro mod"),
+        Refusal::TooBig => Both("Not enough memory", "Falta memória"),
+        Refusal::Broke => Both("It broke", "Deu erro"),
+    }
+}
+
+/// The same in every language, for whoever asks somebody else about it.
+pub const fn code(refusal: Refusal) -> &'static str {
+    match refusal {
+        Refusal::Gone => "gone",
+        Refusal::Damaged => "broken",
+        Refusal::Untold => "no_manifest",
+        Refusal::TooOld => "too_old",
+        Refusal::TooNew => "too_new",
+        Refusal::OtherFirmware => "other_firmware",
+        Refusal::Missing => "missing",
+        Refusal::NoFiles => "needs_files",
+        Refusal::OtherDevice => "other_device",
+        Refusal::Part => "not_alone",
+        Refusal::TooBig => "too_big",
+        Refusal::Broke => "stopped",
+    }
+}
+
+/// What a person can do about it. There are fewer of these than reasons.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Remedy {
+    Find,
+    Update,
+    TryAgain,
+    None,
+}
+
+/// What a problem says, and what helps.
+pub const fn problem(refusal: Refusal) -> (Both, Both, Remedy) {
+    const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
+    const INSTALL_AGAIN: Both = Both("Install it again", "Instale de novo");
+    match refusal {
+        Refusal::Gone => (Both("It is not there any more", "Não está mais lá"), INSTALL_AGAIN, Remedy::Find),
+        Refusal::Damaged | Refusal::Untold => (DOES_NOT_OPEN, INSTALL_AGAIN, Remedy::Find),
+        Refusal::TooOld | Refusal::OtherFirmware => {
+            (DOES_NOT_OPEN, Both("Look for a new one in Mods", "Procure um novo em Mods"), Remedy::Find)
+        }
+        Refusal::TooNew | Refusal::Missing | Refusal::NoFiles => {
+            (DOES_NOT_OPEN, Both("Update Oxiflipper first", "Atualize o Oxiflipper antes"), Remedy::Update)
+        }
+        Refusal::OtherDevice | Refusal::Part | Refusal::TooBig => {
+            (DOES_NOT_OPEN, Both("It was not made to open here", "Não foi feito para abrir aqui"), Remedy::None)
+        }
+        Refusal::Broke => (Both("Stopped", "Parado"), Both("It had a problem", "Teve um problema"), Remedy::TryAgain),
+    }
+}
+
+/// "42 KB", "1.2 MB".
+pub fn size(bytes: u32, language: Language) -> Text<16> {
+    const KILOBYTE: u32 = 1024;
+    const MEGABYTE: u32 = 1024 * KILOBYTE;
+    if bytes < KILOBYTE {
+        return Text::from_format(format_args!("{bytes} B"));
+    }
+    if bytes < MEGABYTE {
+        return Text::from_format(format_args!("{} KB", bytes / KILOBYTE));
+    }
+    let point = if language == Language::English { '.' } else { ',' };
+    Text::from_format(format_args!("{}{point}{} MB", bytes / MEGABYTE, bytes % MEGABYTE * 10 / MEGABYTE))
+}
+
+/// "13 and 14, serial".
+pub fn wiring(wiring: &Wiring, language: Language) -> Text<64> {
+    use core::fmt::Write as _;
+    let mut text = Text::default();
+    let count = wiring.pins.iter().filter(|pin| **pin != 0).count();
+    let and = Both(" and ", " e ").of(language);
+    for (at, pin) in wiring.pins.iter().filter(|pin| **pin != 0).enumerate() {
+        let before = match at {
+            0 => "",
+            _ if at + 1 == count => and,
+            _ => ", ",
+        };
+        // There is room for six numbers and one word.
+        let _ = write!(text, "{before}{pin}");
+    }
+    if let Some(bus) = wiring.bus {
+        let name = match bus {
+            Bus::Serial => "serial",
+            Bus::Spi => "SPI",
+            Bus::I2c => "I2C",
+        };
+        let _ = write!(text, "{}{name}", if count > 0 { ", " } else { "" });
+    }
+    text
+}

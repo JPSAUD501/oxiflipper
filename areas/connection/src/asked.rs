@@ -50,7 +50,7 @@ impl InUse {
         Nature {
             says,
             is_awaited: matches!(self.state, State::Frees),
-            is_only_for_person: matches!(self.state, State::Asks { .. }),
+            is_only_for_person: matches!(self.state, State::Asks { selected: 1 }),
             ..Nature::STILL
         }
     }

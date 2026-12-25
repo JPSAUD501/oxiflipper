@@ -176,7 +176,8 @@ impl Links {
             Page::List { selected, .. } => {
                 matches!(self.kind(within(selected, self.rows())), Kind::ByCable | Kind::ForgetAll)
             }
-            Page::Thing { .. } | Page::Forget { .. } => true,
+            Page::Thing { .. } => true,
+            Page::Forget { selected, .. } => selected == 1,
             Page::Opening(_) | Page::Forgetting { .. } => false,
         };
         let says = match self.page {

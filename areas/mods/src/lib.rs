@@ -1,8 +1,872 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The mods and the games. It is not begun: how to begin is in docs/architecture/areas.md.
+//! The mods and the games: finding, opening and removing the apps that are on the card, and what each may do.
+//!
+//! It is also where a mod opens for all of the device: a file of one leads here, so what the person has to answer first
+//! is asked in one place. While a mod is open it has the display, and its [`Work::Open`] goes on.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
-pub type Mods = oxiflipper_ui::Planned;
+mod groups;
+mod known;
+mod questions;
+mod scenes;
+mod show;
+mod words;
+mod work;
+
+use oxiflipper_design::{
+    Alphabet, Icon, Key as Button, Keyboard, Line, Scroll, Signal, Text, Touch, Typing, leap, step,
+};
+use oxiflipper_ports::mods::{Delete, Installed, Key, Listed, ModName, Refusal, Right};
+use oxiflipper_protocol::oxi::{AppDeleteResult, AppInstallResult, JobFound, Operation, ProblemCode, Request};
+use oxiflipper_ui::{
+    Answer, Area, Around, At, Both, Card, Change, End, Ending, Entry, Errand, Favorites, Nature, NoOptions, Returned,
+    Route, Says, Shown, Sight, Spot, Step, Thing, To, Told, Window,
+    words::{card, common},
+};
+
+pub use groups::Among;
+pub use questions::{Sends, Wants, question};
+pub use work::{Asks, Found, How, What, Work};
+
+use groups::{Folder, Groups};
+use known::{Known, script, target};
+use words::*;
+
+/// The longest word to look for, in letters: as long as a name.
+const LONGEST_WORD: usize = 30;
+
+pub struct Mods {
+    screen: Screen,
+    /// It is opened for somebody who wants one, and gives it instead of opening it.
+    is_picking: bool,
+    /// Whether the groups are under the list, or it was opened by itself.
+    has_groups: bool,
+    groups: Groups,
+    group: usize,
+    /// What the list has, and the row in it. The rows of "Manage" are the same.
+    among: Among,
+    window: Rows,
+    row: usize,
+    /// The mod that the person is at, by the name that it had in the list.
+    name: ModName,
+    key: Option<Key>,
+    known: Option<Known>,
+}
+
+/// Those of the list that are at hand.
+type Rows = Window<Listed, 14>;
+
+/// Where a mod was opened from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Under {
+    Groups,
+    List,
+    Item,
+    /// Another area.
+    Nothing,
+}
+
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard in")]
+enum Screen {
+    Groups,
+    List,
+    Manage,
+    Find(Keyboard),
+    Opening {
+        under: Under,
+        what: What,
+        how: How,
+    },
+    Unknown {
+        under: Under,
+        selected: usize,
+    },
+    Paused {
+        under: Under,
+    },
+    Problem {
+        under: Under,
+        refusal: Refusal,
+    },
+    Reason {
+        under: Under,
+        refusal: Refusal,
+        scroll: Scroll,
+    },
+    /// Something that is not about whether the mod runs.
+    NotDone {
+        under: Under,
+        heading: Both,
+        why: Both,
+    },
+    /// `is_out` is whether there was one, `is_waiting` whether it goes on by itself.
+    NoCard {
+        is_out: bool,
+        is_waiting: bool,
+    },
+    Item {
+        selected: usize,
+    },
+    Details {
+        is_alone: bool,
+        scroll: Scroll,
+    },
+    Rights {
+        selected: usize,
+        change: Option<(Right, bool)>,
+    },
+    /// Only for a program. A person has the files.
+    Installing {
+        path: Line,
+        folder: Folder,
+        is_unsigned: bool,
+        percent: Option<u8>,
+    },
+    Installed(Installed),
+    /// Only for a program. A person is asked by whoever deletes all things.
+    Deleting {
+        key: Key,
+        how: Delete,
+        percent: Option<u8>,
+    },
+    Deleted(Option<u32>),
+}
+
+/// What can be done with a mod, in the order of every thing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Doing {
+    Open,
+    MayDo,
+    Files,
+    Favorite,
+    Move,
+    Details,
+    Delete,
+}
+
+impl Mods {
+    fn new(screen: Screen) -> Self {
+        Self {
+            screen,
+            is_picking: false,
+            has_groups: false,
+            groups: Groups::default(),
+            group: 0,
+            among: Among::All,
+            window: Rows::new(),
+            row: 0,
+            name: ModName::default(),
+            key: None,
+            known: None,
+        }
+    }
+
+    fn list(among: Among) -> Self {
+        Self { among, ..Self::new(Screen::List) }
+    }
+
+    fn opening(what: What) -> Self {
+        Self::new(Screen::Opening { under: Under::Nothing, what, how: How::Asking })
+    }
+
+    /// How many rows the list or "Manage" has. Neither has one while there is no mod.
+    fn rows(&self) -> usize {
+        let count = usize::from(self.window.count().unwrap_or_default());
+        let has_manage = matches!(self.screen, Screen::List) && !self.is_picking && count > 0;
+        count + usize::from(has_manage)
+    }
+
+    fn group_rows(&self) -> usize {
+        // All of them, those that there are, whether some are missing, and the search.
+        match self.groups.mods {
+            None | Some(0) => 0,
+            Some(_) => 1 + self.groups.all().count() + usize::from(self.groups.is_cut) + 1,
+        }
+    }
+
+    fn doings(&self, is_favorite: bool) -> impl Iterator<Item = Doing> + Clone + use<> {
+        let known = self.known.as_ref();
+        let may = known.is_some_and(|known| known.about.rights.asked().next().is_some());
+        let files = known.is_some_and(|known| known.files().is_some());
+        [
+            (Doing::Open, true),
+            (Doing::MayDo, may),
+            (Doing::Files, files),
+            (Doing::Favorite, true),
+            (Doing::Move, is_favorite),
+            (Doing::Details, true),
+            (Doing::Delete, true),
+        ]
+        .into_iter()
+        .filter_map(|(doing, is_there)| is_there.then_some(doing))
+    }
+
+    fn is_favorite(&self, favorites: &Favorites) -> bool {
+        self.key.as_ref().is_some_and(|key| favorites.row(&target(key)).is_some())
+    }
+
+    /// Begins the list again with other mods.
+    fn open_list(&mut self, among: Among) {
+        (self.among, self.window, self.row, self.screen) = (among, Rows::new(), 0, Screen::List);
+    }
+
+    fn find() -> Screen {
+        Screen::Find(Keyboard::new(Alphabet::Name, LONGEST_WORD))
+    }
+
+    /// The person is at this one now.
+    fn take(&mut self, listed: &Listed) {
+        (self.name, self.key, self.known) = (listed.name.clone(), Some(listed.key.clone()), None);
+    }
+
+    /// Opens the one that the person is at.
+    fn start(&mut self, under: Under, how: How) -> Step {
+        match &self.key {
+            Some(Key::Script(path)) => Step::Go(Route::File(script(path))),
+            Some(key) => {
+                self.screen = Screen::Opening { under, what: What::Key(key.clone()), how };
+                Change::Opened.into()
+            }
+            None => Change::Stay.into(),
+        }
+    }
+
+    fn back_to(&mut self, under: Under) -> Step {
+        self.screen = match under {
+            Under::Groups => Screen::Groups,
+            Under::List => Screen::List,
+            Under::Item => Screen::Item { selected: 0 },
+            Under::Nothing => return Step::Leave,
+        };
+        Change::Returned.into()
+    }
+
+    fn not_done(&mut self, under: Under, heading: Both, why: Both) -> Step {
+        self.screen = Screen::NotDone { under, heading, why };
+        Change::Opened.into()
+    }
+
+    /// Where a problem of this screen leads back to.
+    fn under(&self) -> Under {
+        match self.screen {
+            Screen::Opening { under, .. }
+            | Screen::Unknown { under, .. }
+            | Screen::Paused { under }
+            | Screen::Problem { under, .. }
+            | Screen::Reason { under, .. }
+            | Screen::NotDone { under, .. } => under,
+            Screen::Item { .. } | Screen::Rights { .. } | Screen::Details { is_alone: false, .. } => Under::Item,
+            _ => Under::Nothing,
+        }
+    }
+
+    fn back(&mut self) -> Step {
+        self.screen = match self.screen {
+            Screen::List if self.has_groups => Screen::Groups,
+            Screen::Manage => {
+                // On the row that led there.
+                self.row = usize::from(self.window.count().unwrap_or_default());
+                Screen::List
+            }
+            Screen::Find(_) if self.has_groups => Screen::Groups,
+            Screen::Reason { under, refusal, .. } => Screen::Problem { under, refusal },
+            Screen::Item { .. } if self.window.count().is_some() => Screen::Manage,
+            Screen::Details { is_alone: false, .. } => {
+                let details = self.doings(true).position(|doing| doing == Doing::Details);
+                Screen::Item { selected: details.unwrap_or_default() }
+            }
+            Screen::Rights { .. } => Screen::Item { selected: 1 },
+            Screen::Opening { under, .. }
+            | Screen::Unknown { under, .. }
+            | Screen::Paused { under }
+            | Screen::Problem { under, .. }
+            | Screen::NotDone { under, .. } => return self.back_to(under),
+            _ => return Step::Leave,
+        };
+        Change::Returned.into()
+    }
+
+    /// Goes from row to row, and through a text.
+    fn go(&mut self, touch: Touch, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        let (rows, group_rows) = (self.rows(), self.group_rows());
+        let doings = self.doings(self.is_favorite(around.favorites())).count();
+        let rights = self.known.as_ref().map_or(0, |known| known.about.rights.asked().count());
+        match &mut self.screen {
+            Screen::Groups => self.group = leap(self.group, group_rows, touch),
+            Screen::List | Screen::Manage => self.row = leap(self.row, rows, touch),
+            Screen::Unknown { selected, .. } => *selected = step(*selected, 2, touch),
+            Screen::Item { selected } => *selected = leap(*selected, doings, touch),
+            Screen::Rights { selected, .. } => *selected = step(*selected, rights, touch),
+            Screen::Reason { scroll, .. } | Screen::Details { scroll, .. } => {
+                scroll.touch(touch);
+                return Change::Stay.into();
+            }
+            Screen::Problem { under, refusal } if touch == Touch::Press(Button::Down) => {
+                self.screen = Screen::Reason { under: *under, refusal: *refusal, scroll: Scroll::default() };
+                return Change::Opened.into();
+            }
+            _ => return Change::Stay.into(),
+        }
+        Change::Moved.into()
+    }
+
+    fn type_with(&mut self, touch: Touch, is_ok: bool, around: &Around<'_, '_, NoOptions>) -> Step {
+        let Screen::Find(keyboard) = &mut self.screen else { return Change::Stay.into() };
+        match keyboard.touch(touch, is_ok, around.settings().turn, around.now) {
+            Typing::Going => Change::Moved.into(),
+            Typing::Left => self.back(),
+            Typing::Saved => {
+                let word = Text::of(keyboard.text().trim());
+                self.open_list(Among::With(word));
+                Change::Opened.into()
+            }
+        }
+    }
+
+    /// OK on a row of the list, or on the one of a list that only the empty one has.
+    fn choose(&mut self) -> Step {
+        let Some(listed) = self.window.get(self.row) else {
+            return match (&self.among, self.window.count()) {
+                (_, None) => Change::Stay.into(),
+                (Among::With(_), Some(0)) => {
+                    self.screen = Self::find();
+                    Change::Opened.into()
+                }
+                (_, Some(count)) if self.row >= usize::from(count) => {
+                    (self.screen, self.row) = (Screen::Manage, 0);
+                    Change::Opened.into()
+                }
+                _ => Change::Stay.into(),
+            };
+        };
+        if self.is_picking {
+            return Step::Give(Answer::Picked(target(&listed.key)));
+        }
+        let listed = listed.clone();
+        self.take(&listed);
+        self.start(Under::List, How::Asking)
+    }
+
+    fn choose_group(&mut self) -> Step {
+        if self.groups.mods == Some(0) {
+            return Step::Go(Route::to("update.repair"));
+        }
+        let groups = self.groups.all().count();
+        let among = match self.group {
+            0 => Among::All,
+            row if row <= groups => match self.groups.all().nth(row - 1) {
+                Some((among, _)) => among,
+                None => return Change::Stay.into(),
+            },
+            row if row + 1 == self.group_rows() => {
+                self.screen = Self::find();
+                return Change::Opened.into();
+            }
+            _ => return Change::Stay.into(),
+        };
+        self.open_list(among);
+        Change::Opened.into()
+    }
+
+    fn do_with(&mut self, selected: usize, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        let is_favorite = self.is_favorite(around.favorites());
+        let doing = self.doings(is_favorite).nth(selected);
+        let (Some(doing), Some(known), Some(key)) = (doing, &self.known, &self.key) else {
+            return Change::Stay.into();
+        };
+        match doing {
+            Doing::Open => return self.start(Under::Item, How::Asking),
+            Doing::MayDo => self.screen = Screen::Rights { selected: 0, change: None },
+            Doing::Files => {
+                let folder = known.files().unwrap_or_default();
+                return Step::Go(Route::Spot(Spot::new("files.list").about(folder)));
+            }
+            Doing::Favorite => {
+                let (target, favorites) = (target(key), around.favorites());
+                let done = if is_favorite {
+                    favorites.remove(&target).map(drop)
+                } else {
+                    favorites.add(target, None).map(drop)
+                };
+                return match done {
+                    Ok(()) => Change::Moved.into(),
+                    Err(ProblemCode::Full) => self.not_done(Under::Item, NOT_DONE, TOO_MANY_FAVORITES),
+                    Err(_) => self.not_done(Under::Item, NOT_DONE, Both("", "")),
+                };
+            }
+            Doing::Move => {
+                let row = around.favorites().row(&target(key)).unwrap_or_default();
+                return Step::Go(Route::Spot(Spot::new("settings.home.favorites").on_row(row)));
+            }
+            Doing::Details => self.screen = Screen::Details { is_alone: false, scroll: Scroll::default() },
+            Doing::Delete => {
+                let path = Line::of(known.about.path.as_str());
+                let name = known.whole(around.settings().language);
+                return Step::Go(Route::Errand(Errand::Delete(Thing { path, name, parts: &[] })));
+            }
+        }
+        Change::Opened.into()
+    }
+
+    fn is_on(&self, selected: usize, doing: Doing, around: &mut Around<'_, '_, NoOptions>) -> bool {
+        self.known.is_some() && self.doings(self.is_favorite(around.favorites())).nth(selected) == Some(doing)
+    }
+
+    /// The selected right is given or taken once whoever has the mods has written it down.
+    fn turn_right(&mut self) -> Step {
+        let Screen::Rights { selected, change } = &mut self.screen else { return Change::Stay.into() };
+        let asked = self.known.as_ref().and_then(|known| known.about.rights.asked().nth(*selected));
+        if let (Some((right, is_allowed)), None) = (asked, &change) {
+            *change = Some((right, !is_allowed));
+        }
+        Change::Moved.into()
+    }
+
+    /// What helps with a problem.
+    fn mend(&mut self, under: Under, refusal: Refusal) -> Step {
+        match problem(refusal).2 {
+            // Nobody knows what the file of it was called.
+            Remedy::Find if self.name.as_str().is_empty() => {
+                self.screen = Self::find();
+                Change::Opened.into()
+            }
+            Remedy::Find => {
+                self.open_list(Among::With(Text::of(self.name.as_str())));
+                Change::Opened.into()
+            }
+            Remedy::Update => Step::Go(Route::to("update.look")),
+            Remedy::TryAgain => self.start(under, How::Asking),
+            Remedy::None => Change::Stay.into(),
+        }
+    }
+
+    /// The mod is gone, and its mark with it.
+    fn is_deleted(&mut self, around: &mut Around<'_, '_, NoOptions>) {
+        if let Some(key) = &self.key {
+            // A mark that stays leads to a mod that is gone, which says so.
+            let _ = around.favorites().remove(&target(key));
+        }
+        self.groups.mods = None;
+        self.window.again();
+        self.known = None;
+    }
+
+    fn finds(&mut self, found: Found) -> Step {
+        match found {
+            Found::Folder(folder) => self.groups.push(folder.as_str()),
+            Found::Count(count) if matches!(self.screen, Screen::Groups) => {
+                self.groups.mods = Some(count);
+                self.group = self.group.min(self.group_rows().saturating_sub(1));
+                return Change::Opened.into();
+            }
+            Found::Count(count) => {
+                let is_first = self.window.count().is_none();
+                self.window.ends(count);
+                if count == 0 && !matches!(self.among, Among::With(_)) {
+                    // The last one of the group is gone.
+                    self.screen = Screen::Groups;
+                    return Change::Opened.into();
+                }
+                let last = self.rows().saturating_sub(1);
+                if self.row > last {
+                    self.row = last;
+                    return Change::Moved.into();
+                }
+                if is_first {
+                    return Change::Opened.into();
+                }
+            }
+            Found::Row { at, listed } => {
+                // OK has something to act on from now on, or something else.
+                let is_other = usize::from(at) == self.row && self.window.get(self.row) != Some(&listed);
+                self.window.put(at, listed);
+                if is_other && self.window.count().is_some() {
+                    return Change::Moved.into();
+                }
+            }
+            Found::About(about) => {
+                (self.name, self.key) = (about.name.clone(), Some(about.key.clone()));
+                self.known = Some(Known::new(about));
+                return match self.screen {
+                    Screen::Item { .. } | Screen::Details { .. } | Screen::Rights { .. } => Change::Opened.into(),
+                    // The name of it comes over the words.
+                    _ => Change::Progress.into(),
+                };
+            }
+            Found::Asks(asks) => {
+                let under = self.under();
+                self.screen = match asks {
+                    Asks::ToTrust => Screen::Unknown { under, selected: 0 },
+                    Asks::ToEndScript => Screen::Paused { under },
+                };
+                return Change::Opened.into();
+            }
+            Found::Refused(refusal) => {
+                self.screen = Screen::Problem { under: self.under(), refusal };
+                return Change::Opened.into();
+            }
+            Found::Installed(installed) => {
+                self.screen = Screen::Installed(installed);
+                return Change::Opened.into();
+            }
+            Found::Deleted(number) => {
+                self.screen = Screen::Deleted(number);
+                return Change::Opened.into();
+            }
+        }
+        Change::Stay.into()
+    }
+
+    /// The work of the screen is over, and gave what there was.
+    fn is_done(&mut self) -> Step {
+        match &mut self.screen {
+            // It closed. What it may do can be another now.
+            Screen::Opening { under, .. } => {
+                let under = *under;
+                self.known = None;
+                self.back_to(under)
+            }
+            Screen::Rights { change, .. } => {
+                if let (Some((right, is_allowed)), Some(known)) = (change.take(), &mut self.known) {
+                    known.allow(right, is_allowed);
+                }
+                Change::Moved.into()
+            }
+            Screen::NoCard { .. } => {
+                (self.groups, self.window) = (Groups::default(), Rows::new());
+                self.screen = if self.has_groups || self.key.is_none() && self.among == Among::All {
+                    Screen::Groups
+                } else {
+                    Screen::List
+                };
+                Change::Opened.into()
+            }
+            _ => Change::Stay.into(),
+        }
+    }
+
+    fn failed(&mut self, code: ProblemCode) -> Step {
+        if code == ProblemCode::NoCard {
+            let is_waiting = !matches!(self.screen, Screen::NoCard { .. });
+            let is_out = self.window.count().is_some() || self.groups.mods.is_some() || self.known.is_some();
+            self.screen = Screen::NoCard { is_out, is_waiting };
+            return Change::Opened.into();
+        }
+        let under = self.under();
+        let why = match code {
+            ProblemCode::NotFound => {
+                self.screen = Screen::Problem { under, refusal: Refusal::Gone };
+                return Change::Opened.into();
+            }
+            ProblemCode::Busy => ONE_IS_OPEN,
+            ProblemCode::Full => card::FULL,
+            ProblemCode::Invalid => reason(Refusal::Damaged),
+            _ => Both("", ""),
+        };
+        match &mut self.screen {
+            Screen::Groups | Screen::List | Screen::Manage => {
+                self.not_done(Under::Nothing, card::NOT_READ, Both("", ""))
+            }
+            Screen::NoCard { is_waiting, .. } => {
+                *is_waiting = false;
+                Change::Stay.into()
+            }
+            _ => self.not_done(under, NOT_DONE, why),
+        }
+    }
+}
+
+impl Area for Mods {
+    const CARD: Card = Card {
+        name: "mods",
+        title: MODS,
+        icon: Icon::Mod,
+        is_in_menu: true,
+        entries: &[Entry { name: "list", words: ALL_MODS }, Entry { name: "find", words: FIND_A_MOD }],
+        // The second kind is for another firmware. It is known here to say so.
+        files: &[".oxi", ".fap"],
+        operations: &[Operation::AppGet, Operation::AppInstall, Operation::AppDelete],
+        guests: questions::GUESTS,
+    };
+    type Options = NoOptions;
+    type Work = Work;
+    type Found = Found;
+    type Held = ();
+
+    fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+        let groups =
+            |row: Option<usize>| Self { group: row.unwrap_or_default(), has_groups: true, ..Self::new(Screen::Groups) };
+        Some(match to {
+            To::Screen(At { entry: "", row, .. }) => groups(row),
+            To::Screen(At { entry: "list", about, row }) => {
+                Self { row: row.unwrap_or_default(), ..Self::list(Among::read(about)?) }
+            }
+            To::Screen(At { entry: "find", .. }) => Self::new(Self::find()),
+            // The two that need a mod are for a favorite, an arrow and the way back, and are no entries.
+            To::Screen(At { entry: "open", about, .. }) if !about.is_empty() => {
+                Self::opening(What::Key(Key::Mod(Text::whole(about)?)))
+            }
+            To::Screen(At { entry: "item", about, row }) if !about.is_empty() => {
+                let key = Some(Key::Mod(Text::whole(about)?));
+                Self { key, ..Self::new(Screen::Item { selected: row.unwrap_or_default() }) }
+            }
+            To::File(path) => Self::opening(What::Path(Line::whole(path)?)),
+            To::Errand(Errand::PickMod) => Self { is_picking: true, ..groups(None) },
+            To::Screen(_) | To::Use(_) | To::Errand(_) => return None,
+        })
+    }
+
+    fn nature(&self) -> Nature {
+        let failed = Nature { says: Says::Signal(Signal::Failed), ..Nature::STILL };
+        match &self.screen {
+            Screen::Problem { .. } | Screen::NotDone { .. } => failed,
+            Screen::Installing { .. } | Screen::Deleting { .. } => {
+                Nature { says: Says::Signal(Signal::Working), is_awaited: true, ..Nature::STILL }
+            }
+            Screen::Installed(_) | Screen::Deleted(_) => {
+                Nature { says: Says::Signal(Signal::Done), end: Some(End::Screen(1000)), ..Nature::STILL }
+            }
+            // What a mod may do is only said with a key of the device.
+            Screen::Rights { .. } => Nature { is_only_for_person: true, ..Nature::STILL },
+            _ => Nature::STILL,
+        }
+    }
+
+    fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        self.show_screen(to, sight);
+    }
+
+    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        if matches!(self.screen, Screen::Find(_)) {
+            return self.type_with(touch, is_ok, around);
+        }
+        if touch == Touch::Press(Button::Back) {
+            return self.back();
+        }
+        if !is_ok {
+            // The arrows of a switch do what OK does.
+            let is_turn = matches!(touch, Touch::Press(Button::Left | Button::Right));
+            return match self.screen {
+                Screen::Rights { .. } if is_turn => self.turn_right(),
+                Screen::Item { selected } if is_turn && self.is_on(selected, Doing::Favorite, around) => {
+                    self.do_with(selected, around)
+                }
+                _ => self.go(touch, around),
+            };
+        }
+        match &mut self.screen {
+            Screen::Groups => self.choose_group(),
+            Screen::List => self.choose(),
+            Screen::Manage => {
+                let Some(listed) = self.window.get(self.row).cloned() else { return Change::Stay.into() };
+                self.take(&listed);
+                self.screen = Screen::Item { selected: 0 };
+                Change::Opened.into()
+            }
+            Screen::Unknown { under, selected: 0 } => {
+                let under = *under;
+                self.back_to(under)
+            }
+            Screen::Unknown { under, .. } => {
+                let under = *under;
+                self.start(under, How::Trusted)
+            }
+            Screen::Paused { under } => {
+                let under = *under;
+                self.start(under, How::EndsScript)
+            }
+            Screen::Problem { under, refusal } => {
+                let (under, refusal) = (*under, *refusal);
+                self.mend(under, refusal)
+            }
+            Screen::Item { selected } => {
+                let selected = *selected;
+                self.do_with(selected, around)
+            }
+            Screen::Rights { .. } => self.turn_right(),
+            _ => Change::Stay.into(),
+        }
+    }
+
+    fn end(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        Step::Leave
+    }
+
+    fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        match &mut self.screen {
+            // It stays as it was.
+            Screen::Rights { change: change @ Some(_), .. } => {
+                *change = None;
+                Change::Moved.into()
+            }
+            Screen::NoCard { is_waiting, .. } => {
+                *is_waiting = false;
+                Change::Stay.into()
+            }
+            Screen::Opening { under, .. } => {
+                let under = *under;
+                self.back_to(under)
+            }
+            Screen::Installing { .. } | Screen::Deleting { .. } => Step::Leave,
+            // Whoever looks for it gave up before there was all that this shows.
+            _ => self.not_done(Under::Nothing, card::NOT_READ, Both("", "")),
+        }
+    }
+
+    fn work(&self) -> Option<Work> {
+        match &self.screen {
+            Screen::Groups => self.groups.mods.is_none().then_some(Work::Groups),
+            Screen::List | Screen::Manage => {
+                let from = self.window.wants(self.row)?;
+                Some(Work::List { among: self.among.clone(), from })
+            }
+            Screen::Opening { what, how, .. } => Some(Work::Open { what: what.clone(), how: *how }),
+            Screen::NoCard { is_waiting: true, .. } => Some(Work::WaitForCard),
+            Screen::Rights { change: Some((right, is_allowed)), .. } => {
+                Some(Work::Allow { key: self.key.clone()?, right: *right, is_allowed: *is_allowed })
+            }
+            Screen::Item { .. } | Screen::Details { .. } | Screen::Rights { .. } if self.known.is_none() => {
+                Some(Work::About(What::Key(self.key.clone()?)))
+            }
+            Screen::Installing { path, folder, is_unsigned, .. } => {
+                Some(Work::Install { path: path.clone(), folder: folder.clone(), is_unsigned: *is_unsigned })
+            }
+            Screen::Deleting { key, how, .. } => Some(Work::Delete { key: key.clone(), how: *how }),
+            _ => None,
+        }
+    }
+
+    fn begins(&mut self, work: &Work) {
+        match work {
+            Work::Groups => self.groups = Groups::default(),
+            Work::List { from, .. } => self.window.begins(*from),
+            _ => {}
+        }
+    }
+
+    fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        match told {
+            Told::Found(found @ Found::Deleted(_)) => {
+                if let Work::Delete { key, .. } = work {
+                    self.key = Some(key.clone());
+                    self.is_deleted(around);
+                }
+                self.finds(found)
+            }
+            Told::Found(found) => self.finds(found),
+            Told::Progress { done, total } => {
+                if let Screen::Installing { percent, .. } | Screen::Deleting { percent, .. } = &mut self.screen {
+                    *percent = (total > 0).then(|| (u64::from(done) * 100 / u64::from(total)).min(100) as u8);
+                }
+                Change::Progress.into()
+            }
+            Told::Over(Ending::Done) => self.is_done(),
+            Told::Over(Ending::Failed(code)) => self.failed(code),
+            Told::Over(Ending::Stopped) => Change::Stay.into(),
+        }
+    }
+
+    fn returned(&mut self, with: Returned<'_>, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        match with {
+            // Its files may be others by now.
+            Returned::Left => {
+                match &mut self.screen {
+                    Screen::Item { .. } => self.known = None,
+                    // What they said yes to is over, and only a key says it again.
+                    Screen::Rights { change, .. } => *change = None,
+                    Screen::Opening { how, .. } => *how = How::Asking,
+                    _ => {}
+                }
+                Change::Returned.into()
+            }
+            Returned::Answer(Answer::Trashed(_) | Answer::Deleted) => {
+                self.is_deleted(around);
+                if self.window.count().is_none() {
+                    return Step::Leave;
+                }
+                self.screen = Screen::Manage;
+                Change::Returned.into()
+            }
+            Returned::Answer(_) => Change::Returned.into(),
+            Returned::NotOpened(code) => {
+                let why = if code == ProblemCode::Busy { common::TOO_MANY } else { NOT_HERE };
+                let under = match self.screen {
+                    Screen::Groups => Under::Groups,
+                    Screen::List => Under::List,
+                    _ => self.under(),
+                };
+                self.not_done(under, NOT_DONE, why)
+            }
+        }
+    }
+
+    fn fold(&self) -> Option<Spot> {
+        if self.is_picking {
+            return None;
+        }
+        match (&self.screen, &self.key) {
+            (Screen::Groups, _) => Some(Spot::new("mods").on_row(self.group)),
+            (Screen::List, _) => {
+                let mut about = Line::default();
+                // The longest is a word to look for, and it fits.
+                self.among.write(&mut |part| part.chars().for_each(|letter| _ = about.push(letter)));
+                Some(Spot::new("mods.list").about(about).on_row(self.row))
+            }
+            (Screen::Item { selected }, Some(Key::Mod(id))) => {
+                Some(Spot::new("mods.item").about(Line::of(id.as_str())).on_row(*selected))
+            }
+            _ => None,
+        }
+    }
+
+    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
+        let mod_with = |id: &str| match Text::whole(id) {
+            _ if id.is_empty() => Err(ProblemCode::Invalid),
+            Some(id) => Ok(Key::Mod(id)),
+            None => Err(ProblemCode::NotFound),
+        };
+        Ok(match request {
+            Request::AppGet(request) => {
+                let screen = Screen::Details { is_alone: true, scroll: Scroll::default() };
+                Self { key: Some(mod_with(request.id)?), ..Self::new(screen) }
+            }
+            Request::AppInstall(request) => {
+                let is_folder = |name: &str| !name.contains(['/', '\\', ':']) && !name.starts_with('.');
+                if !is_folder(request.group) {
+                    return Err(ProblemCode::Invalid);
+                }
+                Self::new(Screen::Installing {
+                    path: Line::whole(request.path).ok_or(ProblemCode::Invalid)?,
+                    folder: Text::whole(request.group).ok_or(ProblemCode::Invalid)?,
+                    is_unsigned: request.may_be_unsigned,
+                    percent: None,
+                })
+            }
+            Request::AppDelete(request) => {
+                let how = Delete { is_for_good: request.for_good, keeps_files: request.keep_files };
+                Self::new(Screen::Deleting { key: mod_with(request.id)?, how, percent: None })
+            }
+            _ => return Err(ProblemCode::Unsupported),
+        })
+    }
+
+    fn found(&self) -> JobFound<'_> {
+        match (&self.screen, &self.known) {
+            (Screen::Details { .. }, Some(known)) => JobFound::AppGet(known.found()),
+            (Screen::Installed(Installed { id, version, replaced }), _) => JobFound::AppInstall(AppInstallResult {
+                id: id.as_str(),
+                version: version.as_str(),
+                replaced_version: replaced.as_ref().map(Text::as_str).unwrap_or_default(),
+            }),
+            (Screen::Deleted(number), _) => JobFound::AppDelete(AppDeleteResult { trash: number.unwrap_or_default() }),
+            _ => JobFound::Unknown,
+        }
+    }
+
+    fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
+        scenes::give_all(give);
+    }
+}

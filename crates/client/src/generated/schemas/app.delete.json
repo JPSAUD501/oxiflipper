@@ -1,0 +1,39 @@
+{
+  "name": "app.delete",
+  "description": "Deletes an app with the files that it keeps. All of it goes to the trash, as one thing, unless the call says more.",
+  "effect": "REPLACES",
+  "longestMs": 600000,
+  "isPlanned": true,
+  "tool": "files_replace",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "for_good": {
+        "type": "boolean"
+      },
+      "keep_files": {
+        "type": "boolean",
+        "description": "Only the app goes, and the files that it keeps stay."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "trash": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Its number in the trash. 0 when it cannot come back."
+      }
+    },
+    "required": [
+      "trash"
+    ]
+  }
+}
