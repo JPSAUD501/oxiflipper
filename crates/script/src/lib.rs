@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Runs the scripts of the Flipper: small programs in the part of JavaScript that Momentum has.
+//! Runs the scripts of the Flipper: small programs in the part of JavaScript that Momentum has, and in more and more of the
+//! rest.
 //!
 //! ```text
 //! file --> File: lexer --> parser --> code --> Script: machine <--> values --> host and its modules

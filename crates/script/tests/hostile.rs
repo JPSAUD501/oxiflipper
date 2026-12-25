@@ -70,9 +70,15 @@ fn deep_nesting_ends_with_an_error_or_a_value() {
             let outcome = run(&source, 32 * 1024);
             assert!(outcome.trace.len() <= 1, "{open} {depth} times: {}", outcome.end);
         }
-        for (open, close) in
-            [("{", "}"), ("if (1) {", "}"), ("while (0) {", "}"), ("for (let i in a) {", "}"), ("if (0) ", ";")]
-        {
+        for (open, close) in [
+            ("try {", "} catch { }"),
+            ("try { } finally {", "}"),
+            ("{", "}"),
+            ("if (1) {", "}"),
+            ("while (0) {", "}"),
+            ("for (let i in a) {", "}"),
+            ("if (0) ", ";"),
+        ] {
             let source = format!("let a = {{}}; {}{} print('end');", open.repeat(depth), close.repeat(depth));
             let outcome = run(&source, 32 * 1024);
             assert_eq!(outcome.trace.is_empty(), outcome.printed == "end \n", "{open} {depth} times: {}", outcome.end);
@@ -102,6 +108,9 @@ fn what_is_too_large_ends_with_an_error() {
         "let a = []; a[4294967295] = 1;".to_owned(),
         "let a = []; a.length = 1e9;".to_owned(),
         "let f = function() { f(); }; f();".to_owned(),
+        "let f = function() { try { f(); } catch { f(); } finally { f(); } }; f();".to_owned(),
+        format!("{}{}", "try {".repeat(5000), "} finally { }".repeat(5000)),
+        format!("throw {}1;", "new ".repeat(5000)),
         "let f = function() { f.apply(null, [1, 2, 3]); }; f();".to_owned(),
         "let a = []; a.length = 20000; let f = function() { }; f.apply(null, a);".to_owned(),
     ] {
@@ -175,6 +184,8 @@ fn what_takes_long_uses_up_a_run() {
             "let p = print.apply; let a = [print, [1]]; a = [isNaN, a]; for (let i = 0; i < 200; i++) { a = [p, a]; }",
             "p.apply(p, a)",
         ),
+        ("let f = function(n) { if (n) { f(n - 1); } throw n; };", "try { f(400); } catch { }"),
+        ("let f = function(n) { if (n) { new f(n - 1); } throw n; };", "try { new f(400); } finally { continue; }"),
         (texts, "t === u"),
         (texts, "t + u"),
         (texts, "t.slice(1)"),
@@ -270,6 +281,8 @@ fn an_object_can_reach_itself() {
 fn a_loop_without_an_end_can_be_left_at_any_time() {
     for source in [
         "while (true) { }",
+        "while (true) { try { throw new Error('a'); } catch { continue; } finally { [1]; } }",
+        "let o = {}; o.toString = function() { return o; }; while (true) { try { '' + o; } catch { } }",
         "for (;;) { }",
         "let f = function() { return 1; }; while (f()) { f.apply(null, []); }",
         "let p = print.apply; let a = [p]; a.push(a); p.apply(p, a);",
@@ -450,6 +463,15 @@ fn what_is_cut_in_parts_comes_to_the_same() {
         ),
         ("let sum = 0; for (let key in a) { sum += a[key]; } print(sum);", "4498500"),
         (
+            "let f = function(n) { if (n === 0) { throw 'deep'; } try { [f(n - 1)]; } finally { a.pop; f.n = n; } };
+             try { f(200); } catch (error) { print(error, f.n, a.length); }",
+            "deep 200 3000",
+        ),
+        (
+            "let o = {toString: function() { a.splice(0, 1); return t + t; }}; print((o + o).length, (t + o).length, a.length);",
+            "32768 24576 2997",
+        ),
+        (
             "let o = {}; for (let i = 0; i < 900; i++) { o['k' + a[i].toString()] = i; } print(o.k0, o.k899, o.k900);",
             "0 899 undefined",
         ),
@@ -579,6 +601,18 @@ fn soup() -> impl Strategy<Value = String> {
         "\0",
         "new",
         "var",
+        "try {",
+        "} catch (a) {",
+        "} catch {",
+        "} finally {",
+        "try",
+        "catch",
+        "finally",
+        "throw",
+        "instanceof",
+        "prototype",
+        "stack",
+        "Error",
     ];
     proptest::collection::vec(proptest::sample::select(words.to_vec()), 0..60).prop_map(|words| words.join(" "))
 }

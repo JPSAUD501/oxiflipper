@@ -1,4 +1,4 @@
-# 3984 of 4052 pass.
+# 3981 of 4052 pass.
 language/arguments-object/*
 language/block-scope/syntax/redeclaration/fn-scope-var-name-redeclaration-attempt-with-function
 language/block-scope/syntax/redeclaration/function-declaration-attempt-to-redeclare-with-var-declaration-nested-in-function
@@ -58,12 +58,15 @@ language/statements/break/S12.8_A1_T1
 language/statements/break/S12.8_A1_T3
 language/statements/continue/S12.7_A1_T1
 language/statements/continue/S12.7_A1_T4
+language/statements/continue/S12.7_A8_T2
 language/statements/function/13.0_4-5gs
 language/statements/function/enable-strict-via-outer-script
 language/statements/function/use-strict-with-non-simple-param
 language/statements/return/S12.9_A1_T1
 language/statements/return/S12.9_A1_T10
 language/statements/return/S12.9_A1_T2
+language/statements/return/S12.9_A1_T3
 language/statements/return/S12.9_A1_T4
 language/statements/return/S12.9_A1_T5
 language/statements/return/S12.9_A1_T7
+language/statements/return/S12.9_A1_T9

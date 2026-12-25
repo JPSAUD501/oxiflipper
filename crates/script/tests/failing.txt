@@ -1,28 +1,12 @@
-modern/errors: throw and catch
 modern/errors: whatever is thrown is caught
-modern/errors: finally runs either way
-modern/errors: finally has the last word
-modern/errors: the value of return is worked out before finally
-modern/errors: break and continue go through finally
-modern/errors: finally inside finally
-modern/errors: an error in catch goes on
-modern/errors: an error in finally takes the place of the first one
-modern/errors: finally runs when nobody catches
-modern/errors: an error through several functions
 modern/errors: an error from a function that a list calls
 modern/errors: the errors of the language
 modern/errors: the kinds of errors
 modern/errors: an error without new, and without a message
 modern/errors: the cause of an error
 modern/errors: an error of ours
-modern/errors: several errors in one
 modern/errors: a pattern in catch
-modern/errors: stack is a text
-modern/errors: the message is a text
 modern/errors: new, and what a plain function makes
-modern/errors: new with a function that gives an object
-modern/errors: an error in the condition of a loop
-modern/errors: an error that nobody catches
 modern/iteration: an iterator of ours
 modern/iteration: an iterator is closed when it is left early
 modern/iteration: an iterator that ends by itself is not closed
@@ -138,24 +122,17 @@ modern/names: two functions share one name
 modern/names: each turn of a loop has its own name
 modern/names: a turn of a loop starts with the value that the one before left
 modern/names: var in a loop is one name
-modern/names: let before its line
-modern/names: let before its line, in a function that was called too soon
-modern/names: typeof of a name before its line
-modern/names: const does not change
 modern/names: an arrow has the this around it
 modern/names: default values
 modern/names: a default value sees the parameters before it, and no name of the body
-modern/names: a default value before its parameter
 modern/names: the rest of the arguments
 modern/names: arguments are apart from the parameters
 modern/names: the length and the name of a function
 modern/names: a closure in a parameter and one in the body
-modern/names: a name of a catch
 modern/names: a line that goes on
 modern/names: a semicolon after do
 modern/names: names with other letters
 modern/names: void and delete
-modern/noticed: a function that uses a name of the one that called it
 modern/noticed: at gives a letter
 modern/noticed: sums of bits
 modern/noticed: a checksum
@@ -166,7 +143,6 @@ modern/noticed: the oldest field is first
 modern/noticed: typeof of a list, of nothing, of a buffer and of a function of the device
 modern/noticed: __p is a field like any other
 modern/noticed: letters and not bytes
-modern/noticed: writing to a const
 modern/noticed: numbers print as they are
 modern/noticed: a text and a number
 modern/objects: the order of fields
@@ -178,7 +154,6 @@ modern/objects: defineProperty
 modern/objects: what a field is
 modern/objects: defineProperties and create
 modern/objects: a parent
-modern/objects: a parent that is its own child
 modern/objects: a setter of the parent is used
 modern/objects: a getter runs once for each time that it is read
 modern/objects: Object.is and toString
@@ -221,8 +196,6 @@ modern/ours: a function does not keep its text
 modern/ours: toLocaleString is toString
 modern/ours: symbols that are not there
 modern/ours: the lines of an error have the name of the file
-modern/ours: die cannot be caught
-modern/ours: calls without an end use up the memory, and nobody catches that
 modern/ours: names of the script are not fields of globalThis, and are fields of global
 modern/parts: test and exec
 modern/parts: the flag g goes on where it was
@@ -290,7 +263,6 @@ modern/syntax: a division and a regular expression
 modern/syntax: a class, and all that is in one
 modern/syntax: an object at the start of a line is a block
 modern/syntax: debugger does nothing
-modern/syntax: break outside of a loop
 modern/syntax: with
 modern/syntax: delete of a name
 modern/syntax: await is no name
@@ -323,7 +295,6 @@ modern/values: operands go from left to right
 modern/values: a symbol is no number and no text
 modern/values: names of nothing
 modern/values: fields of simple values
-modern/values: a field of a simple value cannot be set
 modern/values: large numbers stay whole
 modern/values: numbers that are hard to write
 modern/values: numbers that are hard to read

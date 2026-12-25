@@ -2,6 +2,7 @@
 
 //! The made-up Flipper of the engine's tests.
 
+#[allow(dead_code, reason = "the tests need the rest")]
 #[path = "../../../crates/script/tests/shell/show.rs"]
 pub mod show;
 #[allow(dead_code, reason = "the tests need the rest")]

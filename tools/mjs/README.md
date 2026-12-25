@@ -63,8 +63,8 @@ their names.
 ## Where the two differ
 
 On purpose, and each time with a script that shows it, in
-[`differences.js`](../../crates/script/tests/scripts/differences.js). A script that runs to its end on Momentum and counts
-on one of these does something else here.
+[`differences.js`](../../crates/script/tests/scripts/differences.js), or with what we do under a script of another
+file. A script that runs to its end on Momentum and counts on one of these does something else here.
 
 Some things stop the whole device there, and are an error or just work here. They are seen on a computer, and not on a
 device: `Uint8Array(-1)`, a `return` outside of a function in a file that is loaded, and `toString(2)` of a number with 30

@@ -131,6 +131,14 @@ enum Waiting {
     Bytes { call: CallId, count: usize, until: Option<u32> },
 }
 
+impl Waiting {
+    fn call(&self) -> CallId {
+        match self {
+            Self::Loop(call) | Self::File(call) | Self::Bytes { call, .. } => *call,
+        }
+    }
+}
+
 struct Bench<'m> {
     script: Script<'m>,
     now: u32,
@@ -205,7 +213,12 @@ impl<'m> Bench<'m> {
                     self.make_room();
                     self.wait();
                 }
-                event @ (Event::Failed(_) | Event::Left(_)) => return event,
+                // The function that the loop had called, or what the script waited for.
+                Event::Left(call) => match self.waiting.iter().position(|waiting| waiting.call() == call) {
+                    Some(index) => drop(self.waiting.remove(index)),
+                    None => self.running = None,
+                },
+                event @ Event::Failed(_) => return event,
             }
         }
         Event::Idle
@@ -692,6 +705,45 @@ fn the_serial_example_sends_back_what_it_hears() {
         assert_eq!(bench.sent, b"\x01\xff\x20");
         assert_eq!(bench.printed, ["0x1", "0xff", "0x20"]);
     });
+}
+
+/// A function that the loop calls can catch its own errors. Then whoever is around the loop can. Then nobody does.
+#[test]
+fn an_error_in_a_callback_goes_to_whoever_is_nearest() {
+    let ends = |inside: &str, around: &str, wanted: &[&str], end: Option<(Fault, &[u32])>| {
+        let source = format!(
+            "let loop = require('event_loop'); let serial = require('serial'); let count = 0;
+             loop.subscribe(loop.timer('periodic', 100), function() {{ count++;
+             {inside}
+             }});
+             {around}
+             print('end');"
+        );
+        on_bench(source.as_bytes(), &[], 1000, |bench, event| {
+            assert_eq!(bench.printed, wanted, "{source}: {event:?}");
+            let Some((fault, lines)) = end else {
+                return assert!(matches!(event, Event::Returned(..)), "{source}: {event:?}");
+            };
+            assert_eq!(event, Event::Failed(fault), "{source}");
+            let places = (0..).map_while(|index| bench.script.place(index)).map(|place| place.line);
+            assert_eq!(places.collect::<Vec<_>>(), lines, "{source}");
+        });
+    };
+    ends(
+        "try { if (count < 3) { throw 'no'; } loop.stop(); } catch (error) { print(error, count); }",
+        "loop.run();",
+        &["no 1", "no 2", "end"],
+        None,
+    );
+    ends(
+        "let failing = function() { throw new Error('no'); }; failing();",
+        "for (let i = 0; i < 2; i++) { try { loop.run(); print('not here'); } catch (error) { print(error, count); } }",
+        &["Error: no 1", "Error: no 2", "end"],
+        None,
+    );
+    ends("serial.readBytes(1);", "try { loop.run(); } catch (error) { print(error.name); }", &["Error", "end"], None);
+    ends("throw 'no';", "try { loop.run(); } finally { print('off'); }", &["off"], Some((Fault::Thrown, &[3, 5])));
+    ends("serial.readBytes(1);", "loop.run();", &[], Some((NO_PORT, &[3, 5])));
 }
 
 #[test]

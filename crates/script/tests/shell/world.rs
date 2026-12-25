@@ -422,7 +422,9 @@ impl World {
                     Ok(())
                 }
                 Event::Returned(_, value) => match self.waiting.pop() {
-                    Some(Waiting::Callback(subscription, _)) => self.called_back(&mut script, subscription, value, pace),
+                    Some(Waiting::Callback(subscription, _)) => {
+                        self.called_back(&mut script, subscription, value, pace)
+                    }
                     Some(Waiting::File(_, call) | Waiting::Loop(call)) => {
                         script.answer(call, value);
                         Ok(())

@@ -262,6 +262,8 @@ enum State {
     Let(Kind),
     /// After `return`.
     Return,
+    /// After `throw`.
+    Throw,
     /// After `break` and `continue`.
     Semicolon,
     OpenHead,
@@ -1459,6 +1461,14 @@ impl<'r> Parser<'r> {
                 }
                 return Ok(Next::Again);
             }
+            State::Throw => {
+                if self.is_new_line {
+                    return Err(memory.raise(Fault::Syntax));
+                }
+                self.open(memory, Open::Throw, 0, 0)?;
+                self.state = State::Operand;
+                return Ok(Next::Again);
+            }
             State::Semicolon => return self.end_simple(memory, token),
             State::OpenHead => {
                 expect(memory, token, Mark::OpenGroup)?;
@@ -1599,11 +1609,7 @@ impl<'r> Parser<'r> {
                     return Ok(Next::Again);
                 }
             }
-            State::OnlyParam
-            | State::EndStatement
-            | State::EndFunction { .. }
-            | State::Leaving(_)
-            | State::End => {
+            State::OnlyParam | State::EndStatement | State::EndFunction { .. } | State::Leaving(_) | State::End => {
                 return Err(memory.raise(Fault::Syntax));
             }
         }
@@ -1695,10 +1701,7 @@ impl<'r> Parser<'r> {
                 self.start_jump(memory, token == Token::Keyword(Keyword::Break))?;
             }
             Token::Keyword(Keyword::Try) => self.start_try(memory)?,
-            Token::Keyword(Keyword::Throw) => {
-                self.open(memory, Open::Throw, 0, 0)?;
-                self.state = State::Operand;
-            }
+            Token::Keyword(Keyword::Throw) => self.state = State::Throw,
             Token::Keyword(Keyword::Let | Keyword::Const | Keyword::Function) => {
                 return Err(memory.raise(Fault::Syntax));
             }

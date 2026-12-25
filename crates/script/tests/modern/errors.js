@@ -33,6 +33,65 @@ try { try { throw 1; } catch { throw 2; } finally { print("between"); } } catch 
 //-- an error in finally takes the place of the first one
 try { try { throw 1; } finally { throw 2; } } catch (error) { print(error); }
 
+//-- an error of the language in catch goes on with its own reason
+function f() { try { null.a; } catch (first) { throw new TypeError("then " + first.name); } }
+function g() { try { throw 1; } catch { nothing(); } }
+for (let i = 0; i < 2; i++) { try { i ? g() : f(); } catch (error) { print(error.name, error.message); } }
+//> as Node
+
+//-- an error in a catch that nobody catches
+try { throw new TypeError("first"); } catch (error) { try { throw error; } finally { throw new RangeError("second"); } }
+
+//-- what is half done is gone after an error
+function f(n) { if (n === 0) throw "deep"; return [n, f(n - 1), n]; }
+const o = { a: 1 };
+try { print("not here", 1 + f(5), { b: [f(3)] }); } catch (error) { print(error); }
+for (const key in o) { try { o[key] = [1, 2, f(2)]; } catch (error) { print(key, error, o.a); } }
+
+//-- finally in a loop in a function leaves both
+function f() { for (let i = 0; ; i++) { try { try { if (i === 2) return i * 10; continue; } finally { print("a", i); } } finally { print("b", i); if (i === 3) break; } } }
+function g() { for (;;) { try { throw 1; } finally { break; } } return "kept"; }
+function h() { let i = 0; while (i < 3) { try { return i; } finally { i++; continue; } } return i; }
+print(f()); print(g()); print(h());
+
+//-- each error keeps the names around it
+const all = [];
+for (let i = 0; i < 3; i++) { try { throw i; } catch (error) { let twice = error * 2; all.push(() => error + twice); } }
+print(all[0](), all[1](), all[2]());
+
+//-- a value that makes its own text or number
+const text = { toString: function () { return "text"; } };
+const number = { valueOf: function () { return 4; } };
+const both = { valueOf: function () { return {}; }, toString: function () { return "both"; } };
+print("a " + text, number + 1, number + number, both + "!", text + both);
+
+//-- an error in such a function goes to who asked
+const bad = { toString: function () { throw new RangeError("no text"); } };
+try { print("a" + ("b" + bad)); } catch (error) { print(error.name, error.message); }
+try { print("a" + { toString: function () { return {}; }, valueOf: undefined }); } catch (error) { print(error.name); }
+
+//-- an error in a text
+print("so: " + new TypeError("a") + ", " + new Error("") + ", " + new RangeError());
+const error = new Error("a"); error.name = "Mine"; error.message = "b"; print("" + error);
+
+//-- new finds the function first, and then its arguments
+function Outer(a) { this.inner = new Outer.Inner(a, new Outer.Inner(1)); }
+Outer.Inner = function (a, b) { this.a = a; this.b = b; };
+const made = new Outer("x");
+print(made.inner.a, made.inner.b.a, made.inner.b.b, made instanceof Outer.Inner, made.inner instanceof Outer.Inner);
+
+//-- another prototype
+function A() {}
+const before = new A();
+A.prototype = { word: "new" };
+const after = new A();
+print(before.word, after.word, before instanceof A, after instanceof A);
+
+//-- what instanceof wants
+print(1 instanceof Error, null instanceof Error, {} instanceof Object, [] instanceof Object);
+try { ({}) instanceof 5; } catch (error) { print(error.name); }
+try { ({}) instanceof (() => 1); } catch (error) { print(error.name); }
+
 //-- finally runs when nobody catches
 try { throw new TypeError("nobody"); } finally { print("led off"); }
 

@@ -916,6 +916,7 @@ impl<'m> Machine<'m> {
         self.memory.set_root(Root::Trace, Value::block(trace));
         let (fault, subject) = self.fault_of(trace).unwrap_or((fault, Value::UNDEFINED));
         self.memory.set_root(Root::Subject, subject);
+        self.thrown = Some(fault);
         self.memory.raise(fault)
     }
 

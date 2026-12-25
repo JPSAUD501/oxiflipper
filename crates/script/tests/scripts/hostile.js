@@ -65,3 +65,17 @@ let g = function(a) { return arguments.length; }; let f = function() { return g.
 let a = []; for (let n = 100; n < 12000; n = n * 2) { a.length = n; f.apply(null, a); }
 //-- memory that is asked for
 let a = []; for (let i = 0; i < 3000; i++) { a.push({i: i}); if (i % 100 === 0) { gc(); } }
+//-- errors that are thrown away
+let kept = []; for (let i = 0; i < 9000; i++) { try { throw new Error('a' + i.toString()); } catch (e) { if (i % 5 === 0) { kept[i % 90] = e; } } }
+//-- an error out of many calls
+let f = function(n) { if (n) { return [f(n - 1)]; } throw 1; }; for (let n = 10; n < 1500; n = n * 2) { try { f(n); } catch { } }
+//-- an error through many of finally
+let f = function(n) { try { if (n) { f(n - 1); } else { null.a; } } finally { n = [n]; } }; for (let n = 10; n < 1000; n = n * 2) { try { f(n); } catch { } }
+//-- calls and errors without an end
+let f = function() { try { f(); } finally { f(); } }; f();
+//-- the lines of an error
+let f = function() { return new Error('a'); }; while (true) { let e = f(); e.stack; e.stack; '' + e; }
+//-- texts that a script makes of its objects
+let t = 'ab'; let o = {toString: function() { t += t; return t; }}; while (true) { t = '' + o + o; }
+//-- new
+let F = function(a) { this.a = a; this.b = [a]; }; F.prototype.up = 1; let o = null; while (true) { o = new F(o); o.up; o instanceof F; }

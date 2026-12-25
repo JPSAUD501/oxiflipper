@@ -130,7 +130,10 @@ fn run(memory: &mut [u8], scratch: &mut [u8], source: &[u8]) -> Option<()> {
                 return None;
             }
             Event::Dropped(..) => script.collect(),
-            Event::Left(call) => script.end(black_box(if script.answer(call, Value::NULL) { Fault::Busy } else { Fault::Changed })),
+            Event::Left(call) => {
+                black_box(call);
+                script.end(Fault::Busy);
+            }
             Event::Paused { .. } => {}
             Event::Idle => return Some(()),
         }

@@ -28,6 +28,40 @@ node: "between\n2\n"
 [an error in finally takes the place of the first one]
 node: "2\n"
 
+[an error of the language in catch goes on with its own reason]
+node: "TypeError then TypeError\nReferenceError nothing is not defined\n"
+quickjs: "TypeError then TypeError\nReferenceError 'nothing' is not defined\n"
+
+[an error in a catch that nobody catches]
+node: "= RangeError\n"
+
+[what is half done is gone after an error]
+node: "deep\na deep 1\n"
+
+[finally in a loop in a function leaves both]
+node: "a 0\nb 0\na 1\nb 1\na 2\nb 2\n20\nkept\n3\n"
+
+[each error keeps the names around it]
+node: "0 3 6\n"
+
+[a value that makes its own text or number]
+node: "a text 5 8 both! textboth\n"
+
+[an error in such a function goes to who asked]
+node: "RangeError no text\nTypeError\n"
+
+[an error in a text]
+node: "so: TypeError: a, Error, RangeError\nMine: b\n"
+
+[new finds the function first, and then its arguments]
+node: "x 1 undefined false true\n"
+
+[another prototype]
+node: "undefined new false true\n"
+
+[what instanceof wants]
+node: "false false true true\nTypeError\nTypeError\n"
+
 [finally runs when nobody catches]
 node: "led off\n= TypeError\n"
 
