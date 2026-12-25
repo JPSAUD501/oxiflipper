@@ -11,7 +11,7 @@ use oxiflipper_catalog::{Found, Held, System, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::{Desk, Slot, serve};
 use oxiflipper_pretend::{Device as Hardware, Tasks};
-use oxiflipper_protocol::oxi::{Effect, FileDelete, JobFound, ProblemCode, Request, ScreenContent};
+use oxiflipper_protocol::oxi::{Effect, FileDelete, JobFound, ProblemCode, Request, ScreenContent, ScreenRow};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{App as _, Ending, Language, OPEN, Order, Rooms, Told};
 
@@ -211,23 +211,55 @@ fn what_goes_to_the_trash_comes_back() {
 
 #[test]
 fn a_copy_never_takes_the_place_of_what_has_its_name() {
-    let mut port = Port::new(&[("badusb/hello.txt", b"new"), ("notes/Hello.txt", b"old")]);
+    let mut port = Port::new(&[("badusb/olá.txt", b"new"), ("notes/Olá.txt", b"old")]);
     port.choose("badusb");
-    port.choose("hello.txt");
+    port.choose("olá.txt");
     port.choose("Copy");
     assert_eq!(port.screen(), "files.place");
     port.choose("notes");
     port.choose("Copy here");
     assert_eq!(port.screen(), "files.name");
     let title = port.device.shell.look(0).lend(|screen| format!("{:?}", screen.content));
-    assert!(title.contains("hello 2.txt") && title.contains("Name in use"), "{title}");
-    assert_eq!(port.names("notes"), ["Hello.txt"]);
+    assert!(title.contains("olá 2.txt") && title.contains("Name in use"), "{title}");
+    assert_eq!(port.names("notes"), ["Olá.txt"]);
     port.save();
     assert_eq!(port.screen(), "files.job");
     port.wait(1500);
-    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "hello 2.txt"));
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "olá 2.txt"));
     let file = |path| port.world.hardware.card.file(path);
-    assert_eq!((file("notes/Hello.txt"), file("notes/hello 2.txt")), (Some(b"old".into()), Some(b"new".into())));
+    assert_eq!((file("notes/Olá.txt"), file("notes/olá 2.txt")), (Some(b"old".into()), Some(b"new".into())));
+}
+
+#[test]
+fn a_search_finds_files_and_folders_and_what_it_found_says_all_about_itself() {
+    let files = ["asset_packs/Cool/a.txt", "notas/Crachá.txt", "notas/Lista.txt", "subghz/Cabana/a.sub"];
+    let mut port = Port::new(&files.map(|path| (path, &b"abc"[..])));
+    port.choose("More");
+    port.choose("Find");
+    [Key::Right, Key::Right, Key::Ok, Key::Left, Key::Left].into_iter().for_each(|key| port.press(key));
+    port.save();
+    let rows = |port: &mut Port, first| {
+        port.device.shell.look(first).lend(|screen| {
+            let ScreenContent::Rows(rows) = screen.content else { panic!("{} has no rows", screen.name) };
+            let row = |row: &ScreenRow<'_>| (row.text.map_or("", |text| text.text).to_owned(), row.value.to_owned());
+            rows.rows.iter().map(row).collect::<Vec<_>>()
+        })
+    };
+    let pair = |name: &str, value: &str| (name.to_owned(), value.to_owned());
+    // First where things are saved. The packs of pictures are nobody's files.
+    let found = [pair("Cabana", "/ext/subghz"), pair("Crachá.txt", "/ext/notas"), pair("Find more", "")];
+    assert_eq!((port.screen().as_str(), rows(&mut port, 0)), ("files.found", found.to_vec()));
+
+    port.choose("Crachá.txt");
+    port.choose("Details");
+    let all = [rows(&mut port, 0), rows(&mut port, 5)].concat();
+    // From RFC 1321.
+    let facts = [("Name", "Crachá.txt"), ("Folder", "/ext/notas"), ("Type", "Text"), ("Size", "3 B")];
+    for (name, value) in facts.into_iter().chain([("MD5", "900150983cd24fb0d6963f7d28e17f72")]) {
+        assert!(all.contains(&pair(name, value)), "{name} in {all:?}");
+    }
+    [Key::Back, Key::Back].into_iter().for_each(|key| port.press(key));
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.found", "Crachá.txt"));
 }
 
 #[test]
