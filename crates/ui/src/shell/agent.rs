@@ -47,14 +47,15 @@ impl<A: App> Shell<A> {
             return ScreenSays::Nothing;
         }
         match self.app.nature().says {
-            Says::Nothing | Says::Signal(Signal::Done | Signal::Failed | Signal::Attention) => ScreenSays::Nothing,
-            Says::Signal(Signal::Working) => match self.app.work().map(|work| work.effect()) {
+            Says::Signal(Signal::Working | Signal::Waiting) => match self.app.work().map(|work| work.effect()) {
                 Some(Effect::Listens) => ScreenSays::Listening,
                 _ => ScreenSays::Working,
             },
             Says::Signal(Signal::Sending) | Says::SendingWhileHeld => ScreenSays::Sending,
             Says::Critical => ScreenSays::Critical,
             Says::Asking => ScreenSays::Asking,
+            // Nothing goes on, or it is over already.
+            Says::Nothing | Says::Signal(_) => ScreenSays::Nothing,
         }
     }
 

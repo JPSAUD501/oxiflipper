@@ -5,7 +5,8 @@
 use core::{array, fmt::Write as _};
 
 use oxiflipper_design::{
-    Action, Axis, Content, Detail, Fact, Key, Label, List, Message, Name, Pad, Progress, Row, Side, Takes, Text, View,
+    Action, Axis, Content, Detail, Fact, Key, Label, List, Message, Name, Pad, Picture, Progress, Reading, Row, Side,
+    Takes, Text, View,
     system::{Lock, Passcode, Prompt, Who},
     within,
 };
@@ -19,6 +20,8 @@ const LINES: usize = 10;
 /// How long the words are that an answer has room for, in bytes.
 const TEXT: usize = 64;
 const SHORT: usize = 32;
+/// How many bytes of a memory go in one line.
+const BYTES: usize = 8;
 
 /// One of the things that a screen says.
 enum Said<'a> {
@@ -73,16 +76,20 @@ fn say(seen: Seen<'_>, window: Window, each: Each<'_>) {
     match seen {
         Seen::View(view) => say_view(view, window, each),
         Seen::Prompt(Prompt { who, what, no, yes }) => {
-            let (words, who) = match *who {
-                Who::Mod(who) | Who::Site(who) => ("", who),
-                Who::Unknown { words, number } => (words, number),
+            let (words, who, digits) = match *who {
+                Who::Mod(who) | Who::Site(who) => ("", who, ""),
+                Who::Unknown { words, number } => (words, number, ""),
+                Who::Program { name, digits } | Who::Device { name, digits } => ("", name, digits),
+                Who::Cable(words) => (words, "", ""),
             };
-            say_lines([words.into(), Name(who).into(), (*what).into()], each);
+            say_lines([words.into(), Name(who).into(), (*what).into(), digits.into()], each);
             each(Said::Ok(yes.commits()));
             each(Said::Back(no));
         }
-        Seen::Lock(Lock { time, note, hint, .. }) => {
+        Seen::Lock(Lock { time, half, date, note, hint, .. }) => {
             each(Said::News((*time).into()));
+            each(Said::Line(3, (*half).into()));
+            each(Said::Line(4, (*date).into()));
             each(Said::Line(1, (*note).into()));
             each(Said::Line(2, (*hint).into()));
         }
@@ -115,11 +122,12 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
         Content::Loading(words) => say_lines([(*words).into()], each),
         Content::Question(question) => {
             let answer = |at: usize| question.answers.get(at).map(|yes| if at == 0 { *yes } else { yes.commits() });
-            say_choice(question.thing, question.answers.len(), question.selected, &answer, window, each);
+            let about = [question.thing.into(), question.words.into(), Name(question.by).into()];
+            say_choice(&about, question.answers.len(), question.selected, &answer, window, each);
         }
         Content::Found(found) => {
             let action = |at: usize| found.actions.get(at).copied();
-            say_choice(found.thing, found.actions.len(), found.selected, &action, window, each);
+            say_choice(&[found.thing.into()], found.actions.len(), found.selected, &action, window, each);
         }
         Content::Pad(pad) => return say_pad(pad, window, each),
         Content::Value(value) => {
@@ -128,17 +136,36 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
             say_facts([number].iter().chain(value.facts), window, &|value| value.into(), each);
         }
         Content::Dial(dialing) => {
-            say_lines([Name(dialing.dial.text()).into(), dialing.unit.into(), dialing.note.into()], each);
+            let dial = dialing.dial;
+            let words = if dial.word().is_empty() { dialing.unit } else { dial.word() };
+            say_lines([Name(dial.text()).into(), words.into(), dialing.note.into()], each);
         }
         Content::Details(details) => {
             each(Said::Rows(details.facts.len()));
             say_facts(details.facts.iter(), window, &|value| Name(value).into(), each);
         }
-        Content::Page(page) => {
-            for (piece, at) in pieces(page.text).zip(0..).skip(window.first).take(window.lines) {
-                each(Said::Line(at, Name(piece).into()));
+        Content::Page(page) => match page.reading {
+            Reading::Words(text) | Reading::Columns(text) => {
+                let lines = pieces(page.notes).map(Label::from).chain(pieces(text).map(|piece| Name(piece).into()));
+                for (line, at) in lines.zip(0..).skip(window.first).take(window.lines) {
+                    each(Said::Line(at, line));
+                }
             }
-        }
+            Reading::Bytes(bytes) => {
+                // A file may have millions of them, and what tells one screen from another needs no more than a part.
+                for at in (window.first..bytes.count.div_ceil(BYTES)).take(window.lines.min(LINES)) {
+                    let mut line = Text::<SHORT>::from_format(format_args!("{:04X} ", at * BYTES));
+                    for at in (at * BYTES..bytes.count).take(BYTES) {
+                        // A text that has room takes all that it is given.
+                        let _ = match (bytes.byte)(at) {
+                            Some(byte) => write!(line, " {byte:02X}"),
+                            None => write!(line, " ??"),
+                        };
+                    }
+                    each(Said::Line(at, line.as_str().into()));
+                }
+            }
+        },
         Content::Graph(graph) => {
             each(Said::News(graph.number.into()));
             each(Said::Line(1, graph.unit.into()));
@@ -155,6 +182,15 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
 
 fn say_message(message: &Message<'_>, each: Each<'_>) {
     say_lines([message.heading.into(), message.body.into()], each);
+    match message.picture {
+        Picture::Number(number) => each(Said::Line(2, number.into())),
+        Picture::Pins(pins) => {
+            for ((pin, word), at) in pins.iter().zip(2..) {
+                each(Said::Line(at, Text::<SHORT>::from_format(format_args!("{pin} {word}")).as_str().into()));
+            }
+        }
+        _ => {}
+    }
     if let Some(Progress::Known(percent) | Progress::Paused(percent)) = message.progress {
         say_percent(percent, each);
     }
@@ -201,7 +237,7 @@ const CARRIED: &str = "carried";
 
 /// What it is about comes after the answers, as a row that says something, so that the first answer is the first row.
 fn say_choice<'a>(
-    thing: Name<'_>,
+    about: &[Label<'_>],
     count: usize,
     selected: usize,
     action: &dyn Fn(usize) -> Option<Action<'a>>,
@@ -209,9 +245,12 @@ fn say_choice<'a>(
     each: Each<'_>,
 ) {
     let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-        show(action(at).map_or(Row::fact(thing, ""), Row::of));
+        let words = about.iter().filter(|words| !words.text().is_empty());
+        let words = at.checked_sub(count).and_then(|at| words.copied().nth(at)).unwrap_or("".into());
+        show(action(at).map_or(Row::fact(words, ""), Row::of));
     };
-    say_rows(&List { count: count + 1, selected, row: &row, empty: None }, window, each);
+    let words = about.iter().filter(|words| !words.text().is_empty()).count();
+    say_rows(&List { count: count + words, selected, row: &row, empty: None }, window, each);
 }
 
 fn say_facts<'a>(

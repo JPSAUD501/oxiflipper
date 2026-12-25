@@ -6,8 +6,8 @@
 //! docs/design/shell.md.
 
 use oxiflipper_design::{
-    Action, Begins, Canvas, Color, Content, Detail, Frame, Icon, Key, Line, List, Meaning, Moment, NamesRead, Needs,
-    Pattern, Row, Signal, Status, Takes, Touch, Turn, View, step,
+    Action, Battery, Begins, Canvas, Color, Content, Detail, Frame, Icon, Key, Line, List, Mark, Meaning, Moment,
+    NamesRead, Needs, Pattern, Row, Signal, Status, Takes, Touch, Turn, View, step,
     system::{self, CLOSING, COMMAND, START},
 };
 use oxiflipper_protocol::oxi::Effect;
@@ -1441,8 +1441,9 @@ const fn key_of(touch: Touch) -> Key {
 
 impl Condition {
     pub fn status(&self, settings: &Settings) -> Status<'_> {
-        let is_silent = settings.sound == Some(false);
-        Status { time: self.time.as_str(), battery: self.battery, charging: self.charging, is_silent }
+        let marks: &[Mark] = if settings.sound == Some(false) { &[Mark::Silent] } else { &[] };
+        let battery = Battery { charge: Some(self.battery), is_charging: self.charging, ..Battery::default() };
+        Status { time: self.time.as_str(), battery, marks, ..Status::default() }
     }
 }
 

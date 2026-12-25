@@ -2,7 +2,7 @@
 
 use crate::{
     Icon,
-    action::{Action, Aside, ROW, draw_wait, filled},
+    action::{Action, Aside, ROW, Takes, draw_wait, filled},
     canvas::{Area, Canvas},
     drawing,
     drawing::Drawing,
@@ -80,6 +80,10 @@ pub struct Row<'a> {
     /// What OK does with it. It shows while the row is selected.
     pub action: Option<Action<'a>>,
     pub icon: Option<Icon>,
+    /// In the place of the icon: see [`Self::picture`].
+    picture: Option<&'a Drawing<'a>>,
+    /// What a held OK does: see [`Self::held`].
+    pub(crate) held: Option<Action<'a>>,
     pub detail: Detail<'a>,
     /// The name is the action itself, so only the mark goes beside it.
     is_action: bool,
@@ -106,7 +110,8 @@ impl<'a> Row<'a> {
     /// Something to read among things to do: "Last copy", "yesterday". OK does nothing on it.
     pub fn fact(name: impl Into<Label<'a>>, value: impl Into<Label<'a>>) -> Self {
         let detail = Detail::Text(value.into());
-        Self { name: name.into(), action: None, icon: None, detail, is_action: false, is_alone: false }
+        let (name, action, icon, picture, held) = (name.into(), None, None, None, None);
+        Self { name, action, icon, picture, held, detail, is_action: false, is_alone: false }
     }
 
     /// Something to do, such as "Lock", and not a thing to do something with.
@@ -122,6 +127,19 @@ impl<'a> Row<'a> {
         Self { icon: Some(icon), ..self }
     }
 
+    /// A picture that is not ours, from a mod, a script or a theme, in the place of the icon. One of another size is in
+    /// the middle of that place, and what goes past its edges is left out, so it never covers a word.
+    pub const fn picture(self, picture: &'a Drawing<'a>) -> Self {
+        Self { picture: Some(picture), ..self }
+    }
+
+    /// What OK does when it is held, beside what a press of it does: "Open" is a press and "Send" is held. A press only
+    /// opens something, and what is held may send or use it at once. The held one always says what it does. The press
+    /// does too, where there is room for both.
+    pub const fn held(self, held: Action<'a>) -> Self {
+        Self { held: Some(held), ..self }
+    }
+
     pub const fn detail(self, detail: Detail<'a>) -> Self {
         Self { detail, ..self }
     }
@@ -133,11 +151,11 @@ impl<'a> Row<'a> {
 
     fn places(&self, width: i32, portrait: bool, selected: bool) -> Places {
         let mut name = Area::new(2, 0, width - 3, ROW);
-        if self.icon.is_some() {
+        if self.icon.is_some() || self.picture.is_some() {
             name.take_left(if portrait { 11 } else { 12 });
         }
         let needed = Weight::Regular.width(self.name.text);
-        let action = self.action.filter(|_| selected && self.has_mark(portrait));
+        let action = self.told().filter(|_| selected && self.has_mark(portrait));
         let mark = action.map_or(0, |action| action.mark_width() + 5);
         let detail = self.detail_beside(portrait, selected).width(portrait);
         let is_under = match self.detail {
@@ -168,14 +186,24 @@ impl<'a> Row<'a> {
     /// Whether the action has a line of its own, when the name has this many at most.
     fn needs_line(&self, places: &Places, most: i32) -> bool {
         let (count, last) = self.name.shape(places.name.width, Weight::Regular);
-        let label = self.action.map_or(0, |action| action.width() + 7);
+        let label = self.told().map_or(0, |action| action.width() + 7);
         places.is_label_last && (count > most || last + label > places.name.width)
+    }
+
+    /// The action whose words have to be there: with two of them, the one that is held.
+    fn told(&self) -> Option<Action<'a>> {
+        self.held.or(self.action)
+    }
+
+    /// Whether OK does something here that the person has to know all of the name for.
+    pub(crate) fn is_guarded(&self) -> bool {
+        self.action.into_iter().chain(self.held).any(|action| action.is_guarded())
     }
 
     /// In portrait the foot of the screen says what OK does. In a choice it does the same as Right, which has its
     /// arrow.
     fn has_mark(&self, portrait: bool) -> bool {
-        let is_held = self.action.is_some_and(|action| action.is_held());
+        let is_held = self.told().is_some_and(|action| action.is_held());
         self.is_alone || !portrait && (is_held || !matches!(self.detail, Detail::Choice(_)))
     }
 
@@ -183,6 +211,8 @@ impl<'a> Row<'a> {
     fn aside(&self) -> Option<Aside<'a>> {
         let turns = |action: &Action<'_>| !action.is_held() || matches!(self.detail, Detail::Switch(_));
         let action = self.action.filter(|action| action.is_guarded() && turns(action))?;
+        let takes = if action.is_held() { Takes::Hold } else { Takes::Press };
+        let action = Action { takes, ..action };
         Some(Aside { action, is_for_value: false, repeats: false })
     }
 
@@ -198,8 +228,10 @@ impl<'a> Row<'a> {
         let (width, portrait) = (canvas.width(), canvas.is_portrait());
         let places = self.places(width, portrait, is_selected);
         let Places { name, has_label, is_label_last, is_under } = places;
-        if let Some(icon) = self.icon {
-            canvas.draw(icon.drawing(), 2, 1);
+        if let Some(picture) = self.picture.or(self.icon.map(Icon::drawing)) {
+            let place = Area::new(2, 1, Icon::SIZE, Icon::SIZE);
+            let middle = Area { x: 0, y: 0, ..place }.center(picture.width(), picture.height());
+            canvas.part(place).draw(picture, middle.x, middle.y);
         }
         let detail = (!is_under).then(|| self.detail_beside(portrait, is_selected));
         if !is_selected {
@@ -230,7 +262,7 @@ impl<'a> Row<'a> {
             }
         }
         let taken = canvas.write_target(self.name, lines, Align::Left, Weight::Regular);
-        let is_target = self.action.is_some_and(|action| action.is_guarded());
+        let is_target = self.is_guarded();
         // An arrow is not there while the name goes by, so the name comes first.
         if let Some(detail) = detail {
             detail.draw(canvas, true, self.aside(), is_target);
@@ -241,10 +273,22 @@ impl<'a> Row<'a> {
         }
         // An arrow goes on from whatever is there by now. OK is for what the person saw.
         self.detail.aim(canvas);
-        let Some(action) = &self.action else {
+        let Some(action) = &self.told() else {
             return canvas.select(canvas.area());
         };
-        let is_offered = canvas.offer(action);
+        let is_offered = match (&self.action, self.held) {
+            (Some(press), Some(held)) => {
+                canvas.offer(press);
+                canvas.offer_held(&held)
+            }
+            _ => canvas.offer(action),
+        };
+        if let Some(press) = self.action.filter(|_| self.held.is_some() && !portrait && has_label) {
+            let x = name.x + Weight::Regular.width(self.name.text) + 6;
+            if x + press.width() + 3 <= name.right() {
+                press.draw(canvas, name.right() - press.width() - 2, 0, true);
+            }
+        }
         // An answer that is held fills its whole row. Anything else fills its own mark and word.
         let fills_row = is_offered && self.is_action && action.is_filling(canvas);
         if self.has_mark(portrait) {

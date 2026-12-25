@@ -128,7 +128,7 @@ impl Locked {
             let (hint, down_for) =
                 if code.is_some() { (words::PRESS_BACK, 0) } else { (words::HOLD_BACK, state.down_for) };
             let note = if state.is_waiting { say(words::WAITING) } else { "" };
-            let lock = Lock { time: state.time, note, hint: say(hint), down_for };
+            let lock = Lock { time: state.time, note, hint: say(hint), down_for, ..Lock::default() };
             return to.see("", "lock", Seen::Lock(&lock));
         };
         let wait;
