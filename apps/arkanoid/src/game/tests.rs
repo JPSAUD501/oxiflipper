@@ -52,6 +52,20 @@ fn a_game_goes_as_in_momentum() {
     }
 }
 
+/// In Momentum it leaves the field on the right.
+#[test]
+fn the_paddle_goes_to_both_ends_of_the_field_and_no_further() {
+    for shape in [WIDE, TALL] {
+        let mut game = Arkanoid::new(shape, SPEED);
+        for (way, end) in [(-1, 0), (1, shape.width - PADDLE)] {
+            for _ in 0..shape.width {
+                game.step(way, || 1);
+            }
+            assert_eq!(game.paddle, end);
+        }
+    }
+}
+
 /// Our fields are not the one that Momentum's games were recorded in.
 #[test]
 fn both_walls_can_be_broken_and_the_ball_stays_in_the_field() {
