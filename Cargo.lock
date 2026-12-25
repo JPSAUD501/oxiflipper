@@ -1599,17 +1599,21 @@ dependencies = [
  "oxiflipper-barcode",
  "oxiflipper-blackjack",
  "oxiflipper-bomberduck",
+ "oxiflipper-caesar-cipher",
  "oxiflipper-calculator",
  "oxiflipper-color-guess",
+ "oxiflipper-combo-cracker",
  "oxiflipper-counter",
  "oxiflipper-flappy-bird",
  "oxiflipper-game15",
  "oxiflipper-geometry-flip",
  "oxiflipper-heap-defence",
  "oxiflipper-jetpack-joyride",
+ "oxiflipper-key-copier",
  "oxiflipper-kit",
  "oxiflipper-multi-converter",
  "oxiflipper-multi-dice",
+ "oxiflipper-passgen",
  "oxiflipper-pinball0",
  "oxiflipper-pong",
  "oxiflipper-programmercalc",
@@ -1870,6 +1874,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-caesar-cipher"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-calculator"
 version = "0.1.0"
 dependencies = [
@@ -1956,6 +1970,16 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-table",
+]
+
+[[package]]
+name = "oxiflipper-combo-cracker"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -2159,6 +2183,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-key-copier"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-qr",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-keypad"
 version = "0.1.0"
 dependencies = [
@@ -2295,6 +2331,16 @@ name = "oxiflipper-parts"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+]
+
+[[package]]
+name = "oxiflipper-passgen"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
