@@ -7,7 +7,7 @@ use oxiflipper_golden::{Case, pack_pulses, quote};
 use serde::Deserialize;
 
 use crate::oracle::Oracle;
-use crate::{Book, files_in, read, words};
+use crate::{Book, bytes, files_in, read, words};
 
 const TESTS: &str = "applications/debug/unit_tests/resources/unit_tests/infrared";
 const REMOTES: &str = "applications/main/infrared/resources/infrared/assets";
@@ -384,11 +384,6 @@ fn files(oracle: &mut Oracle) -> Vec<Case> {
         cases.push(case);
     }
     cases
-}
-
-/// The oracle writes each byte as one character.
-fn bytes(text: &str) -> Vec<u8> {
-    text.chars().map(|c| u8::try_from(c).expect("a byte")).collect()
 }
 
 /// The names of infrared_error_code.h, in short.

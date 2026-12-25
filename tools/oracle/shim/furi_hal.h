@@ -4,3 +4,4 @@
 #pragma once
 
 #include <furi_hal_infrared.h>
+#include <furi_hal_rtc.h>

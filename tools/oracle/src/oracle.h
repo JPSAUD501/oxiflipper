@@ -59,5 +59,9 @@ void card_put(const char* path, const void* bytes, size_t size);
 /** NULL when there is no such file. */
 const uint8_t* card_get(const char* path, size_t* size);
 
+/** Which units the person chose in the settings of the Flipper. */
+extern bool imperial_units;
+
 void answer_infrared(Words* words);
 void answer_format(Words* words);
+void answer_lfrfid(Words* words);

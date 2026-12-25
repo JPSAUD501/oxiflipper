@@ -7,6 +7,7 @@
 
 mod format;
 mod infrared;
+mod lfrfid;
 mod oracle;
 
 use std::path::{Path, PathBuf};
@@ -16,7 +17,8 @@ use oxiflipper_golden::{Case, Golden};
 
 type Record = fn(&mut Oracle, &mut Book);
 
-const AREAS: &[(&str, Record)] = &[("format", format::record), ("infrared", infrared::record)];
+const AREAS: &[(&str, Record)] =
+    &[("format", format::record), ("infrared", infrared::record), ("lfrfid", lfrfid::record)];
 
 const COMMENT: &str = "The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
 Made by tools/oracle. Do not edit: `make -C tools/oracle record`.";
@@ -71,6 +73,23 @@ fn files_in(folder: &Path) -> Vec<PathBuf> {
 
 fn read(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+/// The oracle writes each byte as one character.
+fn bytes(text: &str) -> Vec<u8> {
+    text.chars().map(|c| u8::try_from(c).expect("a byte")).collect()
+}
+
+/// Two pulses of the same level in a row become one, as they would in the air.
+fn merge(pulses: Vec<i32>) -> Vec<i32> {
+    let mut merged: Vec<i32> = Vec::new();
+    for pulse in pulses {
+        match merged.last_mut() {
+            Some(last) if last.signum() == pulse.signum() => *last += pulse,
+            _ => merged.push(pulse),
+        }
+    }
+    merged
 }
 
 fn words(pulses: &[i32]) -> String {

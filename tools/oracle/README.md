@@ -33,6 +33,11 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `infrared encode NAME ADDRESS COMMAND [FRAMES] [PRESSES]` | what is sent while the key is held, after that many presses |
 | `infrared protocols` | the size, carrier and least number of frames of each protocol |
 | `infrared file FILE` | what an `.ir` file holds, and how it is saved again |
+| `lfrfid decode ASK\|PSK PULSES...` | the cards heard, as the worker listens |
+| `lfrfid encode NAME DATA STEPS` | what a card sends, in cycles of the field (8 microseconds each) |
+| `lfrfid show NAME DATA [imperial]` | the texts that a person reads |
+| `lfrfid write NAME DATA` | the words that go into a blank T5577 and a blank EM4305 |
+| `lfrfid protocols`, `lfrfid file FILE` | as for infrared, with `.rfid` files |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
 An answer can also have:
@@ -58,6 +63,17 @@ and one digit per pulse that says which value it is.
   universal remotes, or is a frame of ours that was stretched (`at 90 percent`) or whose marks are longer or shorter
   (`with marks +100`).
 - **`infrared/files`**: the signals read until the end or the first `error`, and the file that saves them again.
+- **`lfrfid/protocols`**: the size of the data in bytes, how a reader listens (`ask`, `psk`), and how many times in a row a
+  card has to be heard again to be believed (`rereads`).
+- **`lfrfid/cards`**: what each card sends, in cycles of the field. `round` goes on for ever. `first_round` is for a card
+  that changes its frequency: every bit once from a fresh start, because the oscillator does not start the next round
+  where it started this one. Then the texts, `t5577` blocks from 0, and `em4305` words by number. `corrected` is the data
+  that Momentum writes instead. `heard` is there when Momentum hears something else than what it sent.
+- **`lfrfid/decode`**: the `pulses` of a round, in microseconds, went in `rounds` times. Each `heard` is one time that a card
+  was recognized. They are computed from what a card sends, and not captured. For a PSK card they are the phase, which is
+  what a reader gives.
+- **`lfrfid/files`**: the card in the file or `none`, and the file that saves it again. A space in a name is written `_`,
+  except inside of files.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -88,6 +104,15 @@ Each has an input that shows it. We decide case by case whether to do the same.
   `a protocol that nobody knows`.
 - **`repeat` is not set for a signal that comes from a file.** `infrared_signal_read_message` leaves what was in memory.
   Only the command line shows that field, so it does no harm today.
+
+### 125 kHz cards
+
+- **A 32-bit Radio Key is sent with another facility code.** `protocol_securakey_encoder_start` takes the low 7 bits of
+  the code from bit 3 of the data, and they are at bit 9. The card `02652DAB16E0` (code 613) goes out, and into a blank
+  card, as `02092DAB16E0` (code 521).
+- **An IoProxXSF card with many ones in a row is not heard.** The reader counts 6 waves per bit where there are 6.4, so it
+  finds one bit too many in a run of 11 or 12. `0100FF80` and `0101FFF0` are such cards. The parts of the card are
+  separated by a one, which joins them.
 
 ### Flipper Format
 

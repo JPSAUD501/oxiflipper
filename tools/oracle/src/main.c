@@ -361,6 +361,7 @@ static _Noreturn void serve(char* line) {
     } areas[] = {
         {"infrared", answer_infrared},
         {"format", answer_format},
+        {"lfrfid", answer_lfrfid},
     };
 
     alarm(SECONDS_BEFORE_IT_HANGS);
