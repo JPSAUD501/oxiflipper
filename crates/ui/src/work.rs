@@ -65,6 +65,8 @@ impl Permit {
     }
 }
 
+impl oxiflipper_ports::Permit for Permit {}
+
 pub(crate) fn needs_permit(work: &impl Work) -> bool {
     work.effect() > Effect::Listens
 }

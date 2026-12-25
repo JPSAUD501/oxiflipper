@@ -1,0 +1,15 @@
+{
+  "name": "connection.leave",
+  "description": "Gives the pairing of this program back. After that it is a stranger, and has to ask with \"pair\" to act again. The device does not ask the person.",
+  "effect": "CHANGES",
+  "isPlanned": true,
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {}
+  }
+}

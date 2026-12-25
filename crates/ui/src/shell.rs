@@ -53,7 +53,7 @@ const PAUSE: u32 = 80;
 const ACTED: u32 = 2_000;
 /// How long a program that the person stopped is refused, in milliseconds. What tries again by itself, with pauses of 1, 2
 /// and 4 seconds, has given up by then.
-const REFUSED_FOR: u32 = 10_000;
+pub const REFUSED_FOR: u32 = 10_000;
 
 /// What the device knows about itself.
 #[derive(Clone)]
@@ -1019,7 +1019,8 @@ impl<A: App> Shell<A> {
             self.allowed = Some(nature.says);
         }
         // Only the person starts to send, so it does not begin by itself, or go on after what came over it.
-        if nature.is_sending() && self.allowed.is_none() {
+        // What a guest says that a program sends is not of the screen under it.
+        if nature.is_sending() && self.allowed.is_none() && !self.guests.is_on() {
             self.with(A::stop);
             self.is_stale = true;
         }

@@ -34,7 +34,7 @@ pub use lock::Code;
 pub use look::Look;
 pub use options::{Choice, Groups, NoOptions, Options};
 pub use settings::Settings;
-pub use shell::{Condition, Has, Lets, Shell, Unchanged};
+pub use shell::{Condition, Has, Lets, REFUSED_FOR, Shell, Unchanged};
 pub use shown::Shown;
 #[doc(hidden)]
 pub use system::is_name;

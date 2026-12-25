@@ -12,6 +12,7 @@ syntax = "proto3";
 package oxi;
 
 import "oxi_card.proto";
+import "oxi_connection.proto";
 import "oxi_options.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
@@ -45,6 +46,9 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
+    ConnectionList connection_list = 16;
+    ConnectionLeave connection_leave = 17;
+    ConnectionForget connection_forget = 18;
   }
 }
 
@@ -63,6 +67,8 @@ message Reply {
     ScreenImageResult screen_image = 10;
     Screen screen_choose = 11;
     Screen screen_press = 12;
+    ConnectionListResult connection_list = 16;
+    ConnectionLeaveResult connection_leave = 17;
 
     Problem problem = 100;
     Job job = 101;
@@ -213,6 +219,7 @@ message Job {
       TagReadResult tag_read = 13;
       SignalSendResult signal_send = 14;
       CardFormatResult card_format = 15;
+      ConnectionForgetResult connection_forget = 18;
     }
   }
 

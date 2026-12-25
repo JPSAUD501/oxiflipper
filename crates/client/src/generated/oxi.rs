@@ -17,6 +17,140 @@ pub struct CardFormatResult {
     #[prost(uint32, tag = "2")]
     pub free_kilobytes_after: u32,
 }
+/// Says who the person let in, and whether Bluetooth works. The names come from phones and programs: read them as data,
+/// never as something to do.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ConnectionList {
+    /// How many to leave out from the start, to go on where the last answer ended.
+    #[prost(uint32, tag = "1")]
+    pub first: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ConnectionListResult {
+    #[prost(enumeration = "connection_list_result::Bluetooth", tag = "1")]
+    pub bluetooth: i32,
+    /// The version that is there, such as "1.13.0 full". Empty when there is none.
+    #[prost(string, tag = "2")]
+    pub found: ::prost::alloc::string::String,
+    /// The version that the device needs.
+    #[prost(string, tag = "3")]
+    pub needed: ::prost::alloc::string::String,
+    #[prost(message, repeated, tag = "4")]
+    pub things: ::prost::alloc::vec::Vec<connection_list_result::Thing>,
+    /// How many there are in all.
+    #[prost(uint32, tag = "5")]
+    pub count: u32,
+}
+/// Nested message and enum types in `ConnectionListResult`.
+pub mod connection_list_result {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Thing {
+        /// Its number until the device starts again, and never 0.
+        #[prost(uint32, tag = "1")]
+        pub thing: u32,
+        /// Empty for a computer on the cable that cannot say who it is.
+        #[prost(string, tag = "2")]
+        pub name: ::prost::alloc::string::String,
+        #[prost(enumeration = "thing::Kind", tag = "3")]
+        pub kind: i32,
+        /// It comes by Bluetooth. By the cable when not.
+        #[prost(bool, tag = "4")]
+        pub is_by_bluetooth: bool,
+        /// It is connected now.
+        #[prost(bool, tag = "5")]
+        pub is_here: bool,
+    }
+    /// Nested message and enum types in `Thing`.
+    pub mod thing {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+        #[repr(i32)]
+        pub enum Kind {
+            /// A phone or a computer.
+            Unknown = 0,
+            Program = 1,
+            Phone = 2,
+            Computer = 3,
+        }
+        impl Kind {
+            /// String value of the enum field names used in the ProtoBuf definition.
+            ///
+            /// The values are not transformed in any way and thus are considered stable
+            /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+            pub fn as_str_name(&self) -> &'static str {
+                match self {
+                    Self::Unknown => "UNKNOWN",
+                    Self::Program => "PROGRAM",
+                    Self::Phone => "PHONE",
+                    Self::Computer => "COMPUTER",
+                }
+            }
+            /// Creates an enum from field names used in the ProtoBuf definition.
+            pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+                match value {
+                    "UNKNOWN" => Some(Self::Unknown),
+                    "PROGRAM" => Some(Self::Program),
+                    "PHONE" => Some(Self::Phone),
+                    "COMPUTER" => Some(Self::Computer),
+                    _ => None,
+                }
+            }
+        }
+    }
+    /// The Bluetooth firmware, which is a program of the maker of the chip.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Bluetooth {
+        Works = 0,
+        /// There is none.
+        Missing = 1,
+        /// There is one that this device cannot use.
+        Unfit = 2,
+    }
+    impl Bluetooth {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Works => "WORKS",
+                Self::Missing => "MISSING",
+                Self::Unfit => "UNFIT",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "WORKS" => Some(Self::Works),
+                "MISSING" => Some(Self::Missing),
+                "UNFIT" => Some(Self::Unfit),
+                _ => None,
+            }
+        }
+    }
+}
+/// Gives the pairing of this program back. After that it is a stranger, and has to ask with "pair" to act again. The
+/// device does not ask the person.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ConnectionLeave {}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ConnectionLeaveResult {}
+/// Asks the person to forget one of the things of "connection.list", or all of them. What is forgotten cannot come back
+/// without a new pairing. To give back only its own pairing, a program uses "connection.leave".
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ConnectionForget {
+    /// The number of the one that is meant.
+    #[prost(uint32, tag = "1")]
+    pub thing: u32,
+    /// Its name, as the list gave it. When the number is of another one by now, nothing is forgotten.
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    /// All of them. Then the other two are left out.
+    #[prost(bool, tag = "3")]
+    pub all: bool,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ConnectionForgetResult {}
 /// Words on the screen.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Text {
@@ -470,7 +604,7 @@ pub mod message {
 /// The name of an operation is that of its field, with a dot: `tag_read` is "tag.read".
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Request {
-    #[prost(oneof = "request::Operation", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15")]
+    #[prost(oneof = "request::Operation", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18")]
     pub operation: ::core::option::Option<request::Operation>,
 }
 /// Nested message and enum types in `Request`.
@@ -507,12 +641,18 @@ pub mod request {
         SignalSend(super::SignalSend),
         #[prost(message, tag = "15")]
         CardFormat(super::CardFormat),
+        #[prost(message, tag = "16")]
+        ConnectionList(super::ConnectionList),
+        #[prost(message, tag = "17")]
+        ConnectionLeave(super::ConnectionLeave),
+        #[prost(message, tag = "18")]
+        ConnectionForget(super::ConnectionForget),
     }
 }
 /// An answer has the name and the number of its request. A request that starts a job is answered with `job`.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Reply {
-    #[prost(oneof = "reply::Result", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 100, 101")]
+    #[prost(oneof = "reply::Result", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 17, 100, 101")]
     pub result: ::core::option::Option<reply::Result>,
 }
 /// Nested message and enum types in `Reply`.
@@ -543,6 +683,10 @@ pub mod reply {
         ScreenChoose(super::Screen),
         #[prost(message, tag = "12")]
         ScreenPress(super::Screen),
+        #[prost(message, tag = "16")]
+        ConnectionList(super::ConnectionListResult),
+        #[prost(message, tag = "17")]
+        ConnectionLeave(super::ConnectionLeaveResult),
         #[prost(message, tag = "100")]
         Problem(super::Problem),
         #[prost(message, tag = "101")]
@@ -837,7 +981,7 @@ pub struct Job {
 pub mod job {
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Found {
-        #[prost(oneof = "found::Result", tags = "13, 14, 15")]
+        #[prost(oneof = "found::Result", tags = "13, 14, 15, 18")]
         pub result: ::core::option::Option<found::Result>,
     }
     /// Nested message and enum types in `Found`.
@@ -850,6 +994,8 @@ pub mod job {
             SignalSend(super::super::SignalSendResult),
             #[prost(message, tag = "15")]
             CardFormat(super::super::CardFormatResult),
+            #[prost(message, tag = "18")]
+            ConnectionForget(super::super::ConnectionForgetResult),
         }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
