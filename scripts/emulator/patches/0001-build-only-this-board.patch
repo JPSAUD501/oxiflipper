@@ -1,6 +1,9 @@
 Build QEMU for this board alone and without a window: nothing else is run, it needs fewer packages, and it is
 built in about a minute on a fast computer.
 
+QEMU's tarball is checked against the hash in this script, and no longer against its signature too. That asked a key
+server for the key, and left a gpg-agent and a dirmngr running. We checked the signature of this hash once.
+
 diff --git a/qemu/flipper.mak b/qemu/flipper.mak
 new file mode 100644
 index 0000000..c55112d
@@ -11,10 +14,37 @@ index 0000000..c55112d
 +# QEMU's ARM CPU does not link without it
 +CONFIG_ARM_GICV5=y
 diff --git a/scripts/setup_qemu.sh b/scripts/setup_qemu.sh
-index 7721a87..94ddec0 100755
+index 7721a87..d4fe4b5 100755
 --- a/scripts/setup_qemu.sh
 +++ b/scripts/setup_qemu.sh
-@@ -185,7 +185,11 @@ if [[ ! -f "$BUILD/build.ninja" ]]; then
+@@ -33,8 +33,6 @@ fi
+ 
+ QEMU_VERSION="${QEMU_VERSION:-11.1.3}"
+ QEMU_SHA256="5a8289c7940dc77d3873c81a6c29ba3afe1446fc9d36e77fa1658cdbecb84b22"
+-# QEMU release signing key (Michael Roth), used if gpg is available.
+-QEMU_KEY="CEACC9E15534EBABB82D3FA03353C9CEF108B584"
+ 
+ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ TP="$ROOT/third_party"
+@@ -99,17 +97,8 @@ if [[ ! -d "$SRC" ]]; then
+     if [[ ! -f "$TARBALL" ]]; then
+         echo ">> downloading QEMU $QEMU_VERSION"
+         curl -sSfL -o "$TARBALL" "https://download.qemu.org/qemu-$QEMU_VERSION.tar.xz"
+-        curl -sSfL -o "$TARBALL.sig" "https://download.qemu.org/qemu-$QEMU_VERSION.tar.xz.sig"
+     fi
+     echo "$QEMU_SHA256  $TARBALL" | sha256sum -c -
+-    if command -v gpg >/dev/null && [[ -f "$TARBALL.sig" ]]; then
+-        GNUPGHOME="$(mktemp -d)"; export GNUPGHOME
+-        if gpg --batch -q --keyserver hkps://keys.openpgp.org --recv-keys "$QEMU_KEY" 2>/dev/null; then
+-            gpg --batch --verify "$TARBALL.sig" "$TARBALL"
+-        else
+-            echo ">> (gpg key fetch failed; relying on the pinned SHA-256)"
+-        fi
+-    fi
+     echo ">> extracting"
+     tar -C "$TP" -xf "$TARBALL"
+ fi
+@@ -185,7 +174,11 @@ if [[ ! -f "$BUILD/build.ninja" ]]; then
      if [[ "$(uname -s)" == Darwin ]]; then
          ui=(--enable-cocoa --enable-coreaudio --disable-gtk)
      else

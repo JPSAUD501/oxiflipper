@@ -18,15 +18,17 @@ case ${1-} in
 esac
 
 missing=
-for tool in curl flex bison ninja patch pkg-config python3 xz; do
+for tool in git curl cc flex bison ninja patch pkg-config python3 xz; do
   command -v "$tool" >/dev/null || missing="$missing $tool"
 done
+python3 -c 'import ensurepip' 2>/dev/null || missing="$missing python3-venv"
 for library in glib-2.0 pixman-1; do
   pkg-config --exists "$library" 2>/dev/null || missing="$missing $library"
 done
 if [ -n "$missing" ]; then
   echo "The emulator needs what this computer does not have:$missing" >&2
-  echo "On Ubuntu: sudo apt-get install bison flex libglib2.0-dev libpixman-1-dev ninja-build python3-venv" >&2
+  echo "On Ubuntu: sudo apt-get install bison curl flex gcc git libglib2.0-dev libpixman-1-dev ninja-build patch \\" >&2
+  echo "  pkg-config python3-venv xz-utils" >&2
   exit 1
 fi
 
@@ -37,5 +39,6 @@ git fetch --quiet --depth 1 https://github.com/KaraZajac/FlipperZeroEmu.git "$re
 git checkout --quiet --force --detach FETCH_HEAD
 git clean --quiet --force -d qemu scripts
 git apply "$patches"/$wanted.patch
+rm -f build/qemu/build.ninja # Without it QEMU is configured again, as a change to the patches may ask.
 scripts/setup_qemu.sh
 echo "The emulator is in $folder"

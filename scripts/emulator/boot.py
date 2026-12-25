@@ -7,15 +7,17 @@
 FIRMWARE is an .elf, a .dfu, or an update package (.tgz). Once it shows something, the steps run in order:
 
     press:KEY[:MS]   up, down, left, right, ok or back, held for MS milliseconds (100)
-    wait:SECONDS
+    wait:SECONDS     an hour at most, as for a key
     expect:FILE      wait until the screen is this one: a picture from docs/screens, or text as `show` prints it, where
-                     a `?` stands for dots that may be anything
+                     a `?` stands for dots that may be anything. It is read before the start, so it has to be there
     shot:FILE        the screen as a picture like those in docs/screens (.png), or as text (.txt)
     show             the screen as text, printed. Without steps, this is the only one
-    log              what the firmware logged, printed. It is told after a crash too
+    log              what the firmware logged, printed. It is told after a crash too, and has the message of a panic.
+                     It takes an .elf, and defmt-print in the PATH (cargo install --locked defmt-print)
 
 It ends with 0 when the firmware held and every screen was as expected, 1 when the firmware crashed, 2 when the call was
-wrong, 3 when a screen was not as expected or never came, and 4 when the emulator did not run or stopped.
+wrong, 3 when a screen was not as expected or never came, 4 when the emulator did not run, stopped or hung, and 5 when
+this script is what broke. Only a crash of the firmware ends with 1.
 
 scripts/emulator/setup.sh gets the emulator. See docs/architecture/emulator.md.
 """
@@ -24,13 +26,16 @@ import argparse
 import json
 import os
 import shutil
+import signal
 import struct
 import subprocess
 import sys
 import tempfile
 import time
+import traceback
 import zlib
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from typing import NoReturn
 
@@ -45,7 +50,7 @@ CPU = "/machine/soc/armv7m/nvic"
 SCALE, EDGE = 4, 3
 PALETTE = bytes.fromhex("ff8c29 1b120c fff6ec")
 
-CRASHED, WRONG_CALL, OTHER_SCREEN, NO_EMULATOR = 1, 2, 3, 4
+CRASHED, WRONG_CALL, OTHER_SCREEN, NO_EMULATOR, BROKEN = 1, 2, 3, 4, 5
 
 
 class Failure(Exception):
@@ -54,12 +59,26 @@ class Failure(Exception):
         self.code = code
 
 
-if not (EMULATOR / "build/qemu/qemu-system-arm").exists():
-    print(f"There is no emulator in {EMULATOR}: run scripts/emulator/setup.sh", file=sys.stderr)
-    sys.exit(NO_EMULATOR)
 sys.path.insert(0, str(EMULATOR / "scripts"))
-import fe_screen  # noqa: E402
-from fe_monitor import Monitor  # noqa: E402
+try:
+    (EMULATOR / "build/qemu/qemu-system-arm").stat()
+    import fe_screen
+    from fe_monitor import Monitor
+except (OSError, ImportError) as error:
+    print(f"There is no whole emulator in {EMULATOR}: run scripts/emulator/setup.sh ({error})", file=sys.stderr)
+    sys.exit(NO_EMULATOR)
+
+
+class Line(Monitor):
+    """What we say to the emulator. All of it goes through `cmd`: `press` and `screenshot` call it too."""
+
+    def cmd(self, line: str) -> str:
+        try:
+            return super().cmd(line)
+        except OSError as error:
+            why = "The emulator hangs, or is gone, as it is when the firmware turns the power off."
+            raise Failure(NO_EMULATOR, f"{why}\n{error}") from None
+
 
 Dots = bytes
 """Row by row, 1 for a dark dot."""
@@ -97,7 +116,7 @@ def read_png(data: bytes) -> Dots:
     across, down, depth, color, *_ = struct.unpack(">IIBBBBB", chunks[b"IHDR"])
     landscape, portrait = [((a + 2 * EDGE) * SCALE, (b + 2 * EDGE) * SCALE) for a, b in ((WIDTH, HEIGHT), (HEIGHT, WIDTH))]
     if (across, down) not in (landscape, portrait) or (depth, color) != (8, 3):
-        raise ValueError("not a picture of one screen from `cargo screens` or `shot`")
+        raise ValueError("another size or other colors")
 
     raw, rows = zlib.decompress(chunks[b"IDAT"]), [bytes(across)]
     for y in range(down):
@@ -120,14 +139,16 @@ def read_png(data: bytes) -> Dots:
 def read_screen(path: Path) -> tuple[Dots, bytes]:
     """The dots, and which of them count."""
     data = path.read_bytes()
-    if data.startswith(b"\x89PNG"):
+    if not data.startswith(b"\x89PNG"):
+        return fe_screen.from_text(data.decode())
+    try:
         return read_png(data), b"\1" * (WIDTH * HEIGHT)
-    return fe_screen.from_text(data.decode())
+    except (struct.error, zlib.error, LookupError, ValueError) as error:
+        raise ValueError(f"{path} is not a picture of one screen from `cargo screens` or `shot`: {error}") from None
 
 
 class Flipper:
     def __init__(self, firmware: Path, card: Path | None, options: list[str], patience: float):
-        self.firmware = firmware
         self.patience = patience
         self.name = f"boot-{os.getpid()}"
         self.folder = EMULATOR / "devices" / self.name
@@ -140,8 +161,10 @@ class Flipper:
         elif firmware.suffix != ".tgz":
             call.append("--no-sd")
         with self.said.open("wb") as said:
-            self.process = subprocess.Popen(self.launcher(*call), stdin=subprocess.DEVNULL, stdout=said, stderr=said)
-        self.monitor: Monitor | None = None
+            self.process = subprocess.Popen(
+                self.launcher(*call), stdin=subprocess.DEVNULL, stdout=said, stderr=said, start_new_session=True
+            )
+        self.monitor: Line | None = None
 
     def launcher(self, *call: str) -> list[str]:
         return [sys.executable, str(EMULATOR / "flipperemu"), "--device", self.name, *call]
@@ -150,6 +173,11 @@ class Flipper:
         if self.monitor:
             self.monitor.close()
         self.process.terminate()
+        with suppress(subprocess.TimeoutExpired):
+            self.process.wait(10)
+        # The launcher passes that on. An emulator that hangs ignores it, and one that was only starting never hears of it.
+        with suppress(ProcessLookupError):
+            os.killpg(self.process.pid, signal.SIGKILL)
         self.process.wait()
         shutil.rmtree(self.folder, ignore_errors=True)
         self.scratch.cleanup()
@@ -160,7 +188,7 @@ class Flipper:
             if self.process.poll() is not None or time.monotonic() > end:
                 raise Failure(NO_EMULATOR, f"The emulator did not start.\n{self.said.read_text(errors='replace')}")
             try:
-                self.monitor = Monitor(str(self.folder / "monitor.sock"))
+                self.monitor = Line(str(self.folder / "monitor.sock"))
             except OSError:
                 time.sleep(0.05)
         if not self.wait_for(any):
@@ -168,10 +196,7 @@ class Flipper:
 
     def command(self, line: str) -> str:
         assert self.monitor
-        try:
-            return self.monitor.cmd(line)
-        except OSError:
-            raise Failure(NO_EMULATOR, "The emulator stopped, as it does when the firmware turns the power off.") from None
+        return self.monitor.cmd(line)
 
     def check(self) -> None:
         # Both are a text with JSON or a sentence in it, and empty when there is nothing to say.
@@ -179,6 +204,7 @@ class Flipper:
             raise Failure(CRASHED, "The firmware crashed.")
 
     def screen(self) -> Dots:
+        assert self.monitor
         self.check()
         picture = Path(self.scratch.name) / "screen.ppm"
         self.monitor.screenshot(str(picture))
@@ -206,12 +232,15 @@ class Flipper:
             raise Failure(OTHER_SCREEN, f"The screen is not {path}: {differing} dots differ.\n{fe_screen.to_text(now)}")
 
     def shot(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
         dots = self.screen()
-        if path.suffix == ".png":
-            write_png(dots, path)
-        else:
-            path.write_text(fe_screen.to_text(dots))
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.suffix == ".png":
+                write_png(dots, path)
+            else:
+                path.write_text(fe_screen.to_text(dots))
+        except OSError as error:
+            raise Failure(WRONG_CALL, f"The screen cannot be kept: {error}") from None
 
     def show(self) -> None:
         print(fe_screen.to_text(self.screen()), end="", flush=True)
@@ -228,17 +257,58 @@ class Flipper:
         kept = ram[ring - RAM : ring - RAM + size]
         logged = (kept[end:] + kept[:end]).lstrip(b"\0")
         reader = shutil.which("defmt-print")
-        if logged and reader and self.firmware.suffix == ".elf":
-            subprocess.run([reader, "-e", str(self.firmware)], input=logged, check=True)
+        elf = self.folder / "firmware.elf"  # The emulator keeps it when that is what it was given, whatever its name.
+        if logged and reader and elf.exists():
+            subprocess.run([reader, "-e", str(elf)], input=logged)
         elif logged:
-            print("It logged. With defmt-print (cargo install defmt-print), it is shown here.", flush=True)
+            print("It logged, and a panic says why there. Showing it takes an ELF, and defmt-print in the PATH:")
+            print("cargo install --locked defmt-print", flush=True)
 
-    def last_fault(self) -> str:
-        """In words, with the function and the line."""
+    def walk(self, steps: list[Callable[["Flipper"], None]]) -> None:
+        self.start()
+        for step in steps:
+            step(self)
+        self.check()
+
+    def status(self, *how: str) -> str:
+        """What the launcher finds out by itself. We can ask nothing more after this."""
         assert self.monitor
         self.monitor.close()  # It takes one at a time.
-        said = subprocess.run(self.launcher("status"), capture_output=True, text=True).stdout
-        return "\n".join(line for line in said.splitlines() if line.startswith(("fault", "cpu")))
+        status = subprocess.run(self.launcher("status", *how), capture_output=True, text=True)
+        if status.returncode:
+            raise Failure(NO_EMULATOR, f"The emulator does not say how the firmware is.\n{status.stdout}{status.stderr}")
+        return status.stdout
+
+    def tell_fault(self) -> None:
+        """In words, with the function and the line."""
+        lines = [line for line in self.status().splitlines() if line.startswith(("firmware", "fault"))]
+        print("\n".join(lines), file=sys.stderr)
+
+    def look_back(self) -> None:
+        """Momentum crashes without a fault: it writes why to its log and halts, or leaves a note and starts again."""
+        status = json.loads(self.status("--json"))
+        halted, note = status["halted"], status["fault"]
+        # Ours sleeps in the same two instructions as a halt. Only one that says so is one.
+        if halted and halted["kind"]:
+            raise Failure(CRASHED, f"The firmware halted: {halted['report']}")
+        if note:
+            raise Failure(CRASHED, f"The firmware crashed and started again: {note}")
+
+
+def code_of(work: Callable[[], None]) -> int:
+    try:
+        work()
+        return 0
+    except Failure as failure:
+        print(failure, file=sys.stderr, flush=True)
+        return failure.code
+
+
+def seconds(text: str) -> float:
+    value = float(text)
+    if not 0 <= value <= 3600:
+        raise ValueError(f"{text} s is not a time from 0 to an hour")
+    return value
 
 
 def step(text: str) -> Callable[[Flipper], None]:
@@ -249,10 +319,12 @@ def step(text: str) -> Callable[[Flipper], None]:
             if key not in KEYS:
                 raise ValueError(f"{text}: a key is one of {', '.join(KEYS)}")
             milliseconds = int(held or 100)
+            if not 1 <= milliseconds <= 3_600_000:
+                raise ValueError(f"{text}: a key is held from 1 ms to an hour")
             return lambda flipper: flipper.press(key, milliseconds)
         case "wait":
-            seconds = float(rest)
-            return lambda _: time.sleep(seconds)
+            pause = seconds(rest)
+            return lambda _: time.sleep(pause)
         case "expect":
             path = Path(rest)
             wanted = read_screen(path)
@@ -275,32 +347,39 @@ def main() -> int:
     parser.add_argument("firmware", type=Path, metavar="FIRMWARE")
     parser.add_argument("steps", nargs="*", metavar="STEP")
     parser.add_argument("--card", type=Path, metavar="IMAGE", help="its SD card. What it writes stays in the image")
-    parser.add_argument("--patience", type=float, default=10, metavar="SECONDS", help="how long to wait for a screen (10)")
+    parser.add_argument("--patience", type=seconds, default=10, metavar="SECONDS", help="to wait for a screen (10)")
     given = parser.parse_intermixed_args(call)
-    for path in (given.firmware, given.card):
-        if path and not path.is_file():
-            parser.error(f"{path} is not a file")
     try:
+        for path in (given.firmware, given.card):
+            if path and not path.is_file():
+                raise ValueError(f"{path} is not a file")
         steps = [step(text) for text in given.steps or ["show"]]
     except (OSError, ValueError) as error:
         parser.error(str(error))
 
+    def stop(number: int, _: object) -> NoReturn:
+        signal.signal(number, signal.SIG_IGN)  # `timeout` sends it twice, and the second would cut the end short.
+        sys.exit(128 + number)
+
+    signal.signal(signal.SIGTERM, stop)
     flipper = Flipper(given.firmware, given.card, options, given.patience)
     try:
-        flipper.start()
-        for run in steps:
-            run(flipper)
-        flipper.check()
-        return 0
-    except Failure as failure:
-        print(failure, file=sys.stderr, flush=True)
-        if failure.code == CRASHED:
-            flipper.log()
-            print(flipper.last_fault(), file=sys.stderr)
-        return failure.code
+        code = code_of(lambda: flipper.walk(steps))
+        if code == NO_EMULATOR:
+            return code
+        if code == CRASHED:
+            code_of(flipper.log)
+            code_of(flipper.tell_fault)
+            return code
+        found = code_of(flipper.look_back)
+        return CRASHED if found == CRASHED else code or found
     finally:
         flipper.close()
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception:  # Python would end with 1, which says that the firmware crashed.
+        traceback.print_exc()
+        sys.exit(BROKEN)

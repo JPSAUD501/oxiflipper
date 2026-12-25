@@ -1,7 +1,7 @@
 LPTIM: raise the reload flag as the counter goes back to 0, not one tick before.
 
 Embassy's clock on LPTIM1 adds a period of 0x10000 ticks as soon as it sees the flag. Raised while the counter was still
-at 0xFFFF, the time jumped 2 s ahead for that tick, every 2 s, and a task that slept woke up to 9.7 ms early.
+at 0xFFFF, the time jumped 2 s ahead for that tick, every 2 s.
 
 diff --git a/qemu/hw/arm/flipper/stm32wb55_lptim.c b/qemu/hw/arm/flipper/stm32wb55_lptim.c
 index b44d945..f5253e1 100644
