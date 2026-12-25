@@ -1,0 +1,101 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[serial]
+asked: public address 56341226E180
+asked: random address 563412006EED
+asked: identity key D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF
+asked: encryption key E0E1E2E3E4E5E6E7E8E9EAEBECEDEEEF
+asked: power 19, high 1
+asked: name Oracle
+asked: appearance 0086
+asked: speeds: all 0, send 2, receive 2
+asked: pairing with display only
+asked: authentication: bonding 1, mitm 1, secure connections 1, keypress 0, key 8 to 16, fixed pin forbidden, identity 0
+asked: service 180A, places 11
+asked: characteristic 2A29, always 20, properties 02, permissions 01, events 00, key 10
+asked: value 2A29, 466C6970706572204465766963657320496E632E
+asked: characteristic 2A25, always 3, properties 02, permissions 01, events 00, key 10
+asked: value 2A25, 312E30
+asked: characteristic 2A26, always 1, properties 02, permissions 01, events 00, key 10
+asked: value 2A26, 37
+asked: characteristic 2A28, always 28, properties 02, permissions 01, events 00, key 10
+asked: value 2A28, 65313738346537612064657620363931322032352D31322D32303236
+asked: characteristic 03f6666d-ae5e-47c8-8e1a-5d873eb5a933, always 4, properties 02, permissions 01, events 00, key 10
+asked: value 03f6666d-ae5e-47c8-8e1a-5d873eb5a933, 302E3235
+asked: service 180F, places 8
+asked: characteristic 2A19, always 1, properties 12, permissions 01, events 00, key 10
+asked: characteristic 2A1A, always 1, properties 12, permissions 01, events 00, key 10
+asked: service 8fe5b3d5-2e7f-4a98-2a48-7acc60fe0000, places 12
+asked: characteristic 19ed82ae-ed21-4c9d-4145-228e62fe0000, up to 486, properties 0E, permissions 09, events 01, key 10
+asked: characteristic 19ed82ae-ed21-4c9d-4145-228e61fe0000, up to 486, properties 22, permissions 01, events 00, key 10
+asked: characteristic 19ed82ae-ed21-4c9d-4145-228e63fe0000, always 4, properties 12, permissions 01, events 00, key 10
+asked: characteristic 19ed82ae-ed21-4c9d-4145-228e64fe0000, always 4, properties 1A, permissions 09, events 01, key 10
+asked: value 19ed82ae-ed21-4c9d-4145-228e64fe0000, 00 and three bytes of the memory after it
+asked: seen every 128 to 160, services 028230, name Oracle
+asked: not seen
+asked: seen every 1600 to 4000, services 028230, name Oracle
+
+[unknown case]
+asked: seen every 128 to 160, services 028030, name Oracle
+asked: seen every 1600 to 4000, services 028030, name Oracle
+
+[black case]
+asked: seen every 128 to 160, services 028130, name Oracle
+asked: seen every 1600 to 4000, services 028130, name Oracle
+
+[transparent case]
+asked: seen every 128 to 160, services 028330, name Oracle
+asked: seen every 1600 to 4000, services 028330, name Oracle
+
+[long branch]
+asked: value 2A28, 653137383465376120612D6272616E63682D776974682D612D6C6F6E672D6E616D652036393132
+
+[remote]
+asked: public address 56341326E180
+asked: random address 563412006EED
+asked: identity key D0D1D2D3D4D5D6D7D8D9DADBDCDDDEDF
+asked: encryption key E0E1E2E3E4E5E6E7E8E9EAEBECEDEEEF
+asked: power 19, high 1
+asked: name Control Oracle
+asked: appearance C103
+asked: speeds: all 0, send 2, receive 2
+asked: pairing with display and yes or no
+asked: authentication: bonding 1, mitm 1, secure connections 1, keypress 1, key 8 to 16, fixed pin forbidden, identity 0
+asked: service 180F, places 8
+asked: characteristic 2A19, always 1, properties 12, permissions 01, events 00, key 10
+asked: characteristic 2A1A, always 1, properties 12, permissions 01, events 00, key 10
+asked: service 180A, places 11
+asked: characteristic 2A29, always 20, properties 02, permissions 01, events 00, key 10
+asked: value 2A29, 466C6970706572204465766963657320496E632E
+asked: characteristic 2A25, always 3, properties 02, permissions 01, events 00, key 10
+asked: value 2A25, 312E30
+asked: characteristic 2A26, always 1, properties 02, permissions 01, events 00, key 10
+asked: value 2A26, 37
+asked: characteristic 2A28, always 28, properties 02, permissions 01, events 00, key 10
+asked: value 2A28, 65313738346537612064657620363931322032352D31322D32303236
+asked: characteristic 03f6666d-ae5e-47c8-8e1a-5d873eb5a933, always 4, properties 02, permissions 01, events 00, key 10
+asked: value 03f6666d-ae5e-47c8-8e1a-5d873eb5a933, 302E3235
+asked: service 1812, places 21
+asked: characteristic 2A4E, always 1, properties 06, permissions 00, events 01, key 10
+asked: value 2A4E, 01
+asked: characteristic 2A4D, up to 255, properties 12, permissions 00, events 00, key 10
+asked: descriptor 2908, value 0101, permissions 00, access 03
+asked: characteristic 2A4D, up to 255, properties 12, permissions 00, events 00, key 10
+asked: descriptor 2908, value 0201, permissions 00, access 03
+asked: characteristic 2A4D, up to 255, properties 12, permissions 00, events 00, key 10
+asked: descriptor 2908, value 0301, permissions 00, access 03
+asked: characteristic 2A4B, up to 255, properties 02, permissions 00, events 00, key 10
+asked: characteristic 2A4A, always 4, properties 02, permissions 00, events 00, key 10
+asked: characteristic 2A4C, always 1, properties 04, permissions 00, events 01, key 10
+asked: value 2A4B, 05010906A1018501050719E029E71500250175019508810295017508810305089508750119012908910295067508150025650507190029658100C005010902A1010901A10085020509190129031500250195037501810275019505810305010930093109381581257F750895038106C0C0050C0901A1018503150026FF0319002AFF03950175108100C0
+asked: value 2A4A, an address of 01010003
+asked: seen every 128 to 160, services 021218, name Control Oracle
+asked: not seen
+asked: seen every 1600 to 4000, services 021218, name Control Oracle
+
+[remote with a long name]
+asked: public address 56341326E180
+asked: name Sofa remote with a 
+asked: seen every 128 to 160, services 021218, name Sofa remote with a 
+asked: seen every 1600 to 4000, services 021218, name Sofa remote with a 
