@@ -131,44 +131,50 @@ impl<const SESSIONS: usize> Default for Messages<SESSIONS> {
 impl<const SESSIONS: usize> Messages<SESSIONS> {
     /// Build it where it stays, as with `StaticCell::init_with`.
     pub fn new() -> Self {
-        Self { slots: array::from_fn(|_| Slot { path: Path::EMPTY, job: None, has_hidden: false }), other: Path::EMPTY, room: [0; NAMES] }
+        Self {
+            slots: array::from_fn(|_| Slot { path: Path::EMPTY, job: None, has_hidden: false }),
+            other: Path::EMPTY,
+            room: [0; NAMES],
+        }
     }
 
     /// Takes a request over, or the next part of one. False when it is not about any of this, and another area has to
     /// answer.
-    pub async fn hear<D: Device, C: Card>(
+    pub fn hear<D: Device, C: Card>(
         &mut self,
         ticket: Ticket,
         asked: &HeardMainContent<'_>,
         has_more: bool,
         device: &mut D,
         card: &mut C,
-    ) -> bool {
+    ) -> impl Future<Output = bool> {
         let is_this = |slot: &Slot| slot.job.as_ref().is_some_and(|(own, _)| *own == ticket);
         let index =
             self.slots.iter().position(is_this).or_else(|| self.slots.iter().position(|slot| slot.job.is_none()));
-        let Some(index) = index else { return false };
-        let Slot { path, job, has_hidden } = &mut self.slots[index];
-        let before = job.take().map(|(_, job)| job);
-        // It stays so when this is dropped where it waits.
-        *job = Some((ticket, Job::Broken));
-        let result = if let HeardMainContent::StorageWriteRequest(asked) = asked {
-            write(card, path, before, (hidden(index), has_hidden), asked, has_more).await
-        } else {
-            let result = match hear_about_files(card, path, &mut self.other, asked).await {
-                Some(result) => Some(result),
-                None => hear_about_device(device, asked).await.map(Ok),
+        // It stays broken when the future is dropped, also before anything polled it.
+        let before = index.map(|index| (index, self.slots[index].job.replace((ticket, Job::Broken))));
+        async move {
+            let Some((index, before)) = before else { return false };
+            let before = before.map(|(_, job)| job);
+            let Slot { path, job, has_hidden } = &mut self.slots[index];
+            let result = if let HeardMainContent::StorageWriteRequest(asked) = asked {
+                write(card, path, before, (hidden(index), has_hidden), asked, has_more).await
+            } else {
+                let result = match hear_about_files(card, path, &mut self.other, asked).await {
+                    Some(result) => Some(result),
+                    None => hear_about_device(device, asked).await.map(Ok),
+                };
+                let Some(result) = result else {
+                    *job = None;
+                    return false;
+                };
+                result
             };
-            let Some(result) = result else {
-                *job = None;
-                return false;
-            };
-            result
-        };
-        // Nothing is left of it when the device is about to start again.
-        let new = result.unwrap_or_else(|failure| Some(Job::Say(Answer::Status(failure.status()))));
-        *job = new.map(|job| (ticket, job));
-        true
+            // Nothing is left of it when the device is about to start again.
+            let new = result.unwrap_or_else(|failure| Some(Job::Say(Answer::Status(failure.status()))));
+            *job = new.map(|job| (ticket, job));
+            true
+        }
     }
 
     /// Nobody waits for this any more.

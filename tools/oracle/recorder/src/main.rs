@@ -8,9 +8,12 @@
 mod badusb;
 mod bluetooth;
 mod cc1101;
+mod chance;
 mod console;
+mod expansion;
 mod findmy;
 mod format;
+mod gps;
 mod infrared;
 mod lfrfid;
 mod nfc;
@@ -30,8 +33,10 @@ const AREAS: &[(&str, Record)] = &[
     ("badusb", badusb::record),
     ("bluetooth", bluetooth::record),
     ("console", console::record),
+    ("expansion", expansion::record),
     ("findmy", findmy::record),
     ("format", format::record),
+    ("gps", gps::record),
     ("infrared", infrared::record),
     ("lfrfid", lfrfid::record),
     ("subghz", subghz::record),

@@ -33,12 +33,15 @@ send: "date\r"
 said: "date\r\n2027-01-02 03:04:05 6\r\n>: "
 send: "date 2027-13-02 03:04:05 6\r"
 said: "date 2027-13-02 03:04:05 6\r\nInvalid datetime data\r\n>: "
-send: "date 2027-02-31 03:04:05 6\r"
-said: "date 2027-02-31 03:04:05 6\r\nNew datetime is: 2027-02-31 03:04:05 6\r\n>: "
 send: "date 2027-01-02 24:04:05 6\r"
 said: "date 2027-01-02 24:04:05 6\r\nInvalid datetime data\r\n>: "
 send: "date 2027-01-02 03:04:05 8\r"
 said: "date 2027-01-02 03:04:05 8\r\nInvalid datetime data\r\n>: "
+
+[a day that is not in the calendar]
+card: fat32
+send: "date 2027-02-31 03:04:05 6\r"
+said: "date 2027-02-31 03:04:05 6\r\nNew datetime is: 2027-02-31 03:04:05 6\r\n>: "
 
 [how long it is on]
 card: fat32

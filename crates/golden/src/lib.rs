@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Momentum's recorded answers, for the tests of our protocols. The files are in `recorded`, and are made by
-//! `tools/oracle`, whose README says what the fields of each one mean.
+//! `tools/oracle`, whose README says what the fields of each one mean. Those of the external apps, in `recorded/apps`,
+//! are made by `tools/codes`.
 //!
 //! ```
 //! for case in oxiflipper_golden::open("infrared/decode").cases() {

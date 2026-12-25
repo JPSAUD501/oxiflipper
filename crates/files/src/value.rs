@@ -46,10 +46,12 @@ impl<'a> Value<'a> {
 
     /// All of it, with the spaces that are in it.
     pub fn text(self) -> Result<&'a str, Error> {
-        if !(self.opens && self.closes) {
-            return Err(self.error(Fault::TooLong));
-        }
-        str::from_utf8(self.text).map_err(|_| self.error(Fault::NotText))
+        str::from_utf8(self.raw()?).map_err(|_| self.error(Fault::NotText))
+    }
+
+    /// The same, whether it is a text or not. It is for what takes the bytes as they are, such as a code.
+    pub fn raw(self) -> Result<&'a [u8], Error> {
+        if self.opens && self.closes { Ok(self.text) } else { Err(self.error(Fault::TooLong)) }
     }
 
     /// As much of the text as there is and can be read, for a name that is only shown.
