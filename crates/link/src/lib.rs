@@ -135,8 +135,9 @@ pub enum Order<'a> {
     Do { ticket: Ticket, who: Who, asked: Asked<'a>, has_more: bool },
     /// Start a job. Its program was answered already. Tell how it goes with [`Link::progress`] and [`Link::end`].
     Start { job: u32, who: Who, asked: Request<'a> },
-    /// Stop a job as soon as it can be done cleanly, and then say so with [`Link::end`].
-    Stop { job: u32 },
+    /// Stop a job as soon as it can be done cleanly, and then say so with [`Link::end`]. `code` is why, as its program is
+    /// told too.
+    Stop { job: u32, code: ProblemCode },
     /// Nobody waits for this any more: its program is gone, or the person stopped it. End it as soon as that leaves
     /// nothing half done, and close its file. It needs no answer.
     Abandon(Ticket),
@@ -532,6 +533,23 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
         session.say(0, CommandStatus::Ok, false, content).map_err(|full| session.not_said(full))
     }
 
+    /// The person started a job with the keys. This gives its number, which the programs see too, or the number of the job
+    /// that is in the way. `operation` says what it is, as in `infrared.learn`, and `effect` is the strongest thing it does.
+    ///
+    /// Tell how it goes with [`Link::progress`] and [`Link::end`], as with any other. A program can ask to stop it, which
+    /// comes as an [`Order::Stop`], unless it is [`Effect::Critical`]. Back, the lock and a key that is let go are not of
+    /// the link to know.
+    pub fn begin(&mut self, operation: &'static str, effect: Effect) -> Result<u32, u32> {
+        let state = &mut self.state;
+        if let Some(job) = state.jobs.running() {
+            return Err(job.number);
+        }
+        let (job, lost) = state.jobs.start_for_person(operation, effect, state.now);
+        state.news.lose(lost);
+        state.job_changed(job);
+        Ok(job)
+    }
+
     /// How far a job is. A `total` of 0 says that nobody knows how much there is.
     pub fn progress(&mut self, job: u32, done: u32, total: u32) {
         if self.state.jobs.progress(job, done, total) {
@@ -650,7 +668,7 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
                 state.take_back(index, Some(Effect::Open), ProblemCode::Locked);
             }
         }
-        let owner = state.jobs.running().map(|job| job.by.session);
+        let owner = state.jobs.running().and_then(|job| job.by).map(|by| by.session);
         let works = |id: SessionId| state.sessions[id.index].is(id) && state.sessions[id.index].manners.works_locked;
         if owner.is_some_and(|id| !works(id)) {
             state.stop_job(ProblemCode::Locked);
@@ -734,8 +752,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         if let Some(job) = self.jobs.stop_when_too_long(self.now) {
             self.job_changed(job);
         }
-        if let Some(job) = self.jobs.next_to_tell() {
-            return Some(Order::Stop { job });
+        if let Some((job, code)) = self.jobs.next_to_tell() {
+            return Some(Order::Stop { job, code });
         }
         if let Some(ticket) = self.sessions.iter_mut().find_map(Session::next_abandoned) {
             return Some(Order::Abandon(ticket));
@@ -895,7 +913,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
     fn revoke(&mut self, index: usize, code: ProblemCode) {
         self.take_back(index, Some(Effect::Open), code);
         let id = self.id(index);
-        if self.jobs.running().is_some_and(|job| job.by.session == id) {
+        if self.jobs.running().is_some_and(|job| job.is_by(id)) {
             self.stop_job(code);
         }
         let session = &mut self.sessions[index];
@@ -910,7 +928,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         }
         self.sessions[index].paired = paired;
         let now = self.actor(index);
-        let begun = self.jobs.running_mut().map(|job| &mut job.by);
+        let begun = self.jobs.running_mut().and_then(|job| job.by.as_mut());
         for by in begun.into_iter().chain(self.acted.as_mut().map(|(by, _)| by)) {
             // One that was stopped stays with who it was, as the person may have said yes since.
             if by.session == now.session && by.paired.is_none() && !self.holds.is_held(by.who.way, None) {
@@ -928,7 +946,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 self.revoke(index, ProblemCode::NotPaired);
             }
         }
-        if self.jobs.running().is_some_and(|job| job.by.paired == Some(paired)) {
+        if self.jobs.running().and_then(|job| job.by).is_some_and(|by| by.paired == Some(paired)) {
             self.stop_job(ProblemCode::NotPaired);
         }
         // The next program that is paired can get its place.
@@ -949,7 +967,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 }
             }
         }
-        if self.jobs.running().is_some_and(|job| self.is_held(&job.by)) {
+        if self.jobs.running().and_then(|job| job.by).is_some_and(|by| self.is_held(&by)) {
             self.stop_job(ProblemCode::StoppedByPerson);
         }
         for index in 0..SESSIONS {
@@ -1364,9 +1382,9 @@ impl<const SESSIONS: usize> State<SESSIONS> {
     /// is only getting to its end.
     fn acting_at(&self, place: usize) -> Option<Actor> {
         match place {
-            0 => self.jobs.running().filter(|job| job.state == JobState::Running).map(|job| job.by),
+            0 => self.jobs.running().filter(|job| job.state == JobState::Running)?.by,
             _ if place <= SESSIONS => self.is_at_work(place - 1).then(|| self.actor(place - 1)),
-            _ if place > SESSIONS + 1 => self.jobs.running().map(|job| job.by),
+            _ if place > SESSIONS + 1 => self.jobs.running()?.by,
             _ => {
                 let (by, at) = self.acted?;
                 (self.now < at + SEEN_FOR && !self.is_held(&by)).then_some(by)

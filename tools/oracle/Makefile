@@ -76,11 +76,17 @@ MOMENTUM_SOURCES := \
 	lib/subghz/blocks/*.c lib/subghz/protocols/*.c \
 	lib/infrared/encoder_decoder/*.c lib/infrared/encoder_decoder/*/*.c lib/infrared/signal/infrared_signal.c))))
 
-OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, $(wildcard src/*.c shim/*.c))
+# The Sub-GHz chip, with a pretend one in src/cc1101.c. The drivers of the hardware that the rest of the oracle does without
+# are here, so this is one piece with one door.
+CHIP := $(patsubst %, $(OBJECTS)/cc1101/%.o, targets/f7/furi_hal/furi_hal_subghz targets/f7/furi_hal/furi_hal_region \
+	lib/drivers/cc1101 lib/subghz/devices/cc1101_configs applications/drivers/subghz/cc1101_ext/cc1101_ext \
+	applications/main/subghz/helpers/subghz_frequency_analyzer_worker) $(OBJECTS)/ours/src/cc1101.o
+
+OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, $(filter-out src/cc1101.c, $(wildcard src/*.c shim/*.c)))
 THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES))
 
 .PHONY: record
-$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o
+$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(OBJECTS)/cc1101.o
 	@gcc -m32 -static $(LIBRARIES) $^ -o $@ -lm
 
 record: $(FOLDER)/oracle
@@ -91,6 +97,12 @@ $(OBJECTS)/momentum.o: $(THEIR_OBJECTS) shim/symbols.txt
 	@ld -r -m elf_i386 $(THEIR_OBJECTS) -o $@
 	@objcopy --redefine-syms=shim/symbols.txt $@
 
+$(OBJECTS)/cc1101.o: $(CHIP) shim/symbols.txt
+	@ld -r --force-group-allocation -m elf_i386 $(CHIP) -o $@
+	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_cc1101 $@
+
+$(OBJECTS)/ours/src/cc1101.o: OURS := -Ishim/cc1101 -I$(MOMENTUM)/lib/drivers $(OURS)
+
 $(OBJECTS)/ours/%.o: %.c Makefile
 	@mkdir -p $(@D)
 	@gcc $(OURS) $(SYSROOT) -MMD -c $< -o $@
@@ -98,6 +110,17 @@ $(OBJECTS)/ours/%.o: %.c Makefile
 $(OBJECTS)/theirs/%.o: $(MOMENTUM)/%.c Makefile
 	@mkdir -p $(@D)
 	@gcc $(THEIRS) $(SYSROOT) -MMD -c $< -o $@
+
+# From where the pulses begin, these two drivers are about a timer, whose registers are not here.
+.PRECIOUS: $(OBJECTS)/cc1101/%.c
+$(OBJECTS)/cc1101/%.c: $(MOMENTUM)/%.c Makefile
+	@mkdir -p $(@D)
+	@sed -e '/^volatile uint32_t furi_hal_subghz_capture_delta_duration/,$$d' \
+		-e '/^static void subghz_device_cc1101_ext_capture_ISR/,$$d' $< > $@
+
+$(OBJECTS)/cc1101/%.o: $(OBJECTS)/cc1101/%.c
+	@gcc -Ishim/cc1101 $(THEIRS) -ffile-prefix-map=$(OBJECTS)/cc1101/= $(SYSROOT) -I$(MOMENTUM)/$(*D) \
+		-I$(MOMENTUM)/lib/drivers -MMD -c $< -o $@
 
 # It mixes the start of a cipher with ARM instructions. The shim's cipher does not look at it.
 $(OBJECTS)/theirs/lib/subghz/subghz_keystore.o: THEIRS += -Dasm= '-Dvolatile(...)='
@@ -130,4 +153,4 @@ $(OBJECTS)/theirs/$(LAST_SETTINGS).o: $(MOMENTUM)/$(LAST_SETTINGS).c Makefile
 $(OBJECTS)/theirs/lib/subghz/devices/cc1101_configs.o: THEIRS += -I$(MOMENTUM)/lib/drivers
 $(OBJECTS)/ours/src/subghz_engine.o: OURS += -I$(MOMENTUM)/$(dir $(LAST_SETTINGS))
 
--include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d)
+-include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) $(CHIP:.o=.d)
