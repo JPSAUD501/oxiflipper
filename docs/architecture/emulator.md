@@ -24,8 +24,10 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 | --- | --- |
 | Starting, clocks, interrupts, display, keys, crashes | Yes. Ours sleeps in `wfi`, and needs patch 3 for its keys to come in time. |
 | A clock on LPTIM1 | Yes, when it holds with patch 2 and without it, as ours does in its [test](hardware.md#lptim1-keeps-the-time). Not imitated are the time that the timer needs to take an alarm, and the tick between a match and its flag (**Read** in ST's errata ES0394, 2.11.3). |
-| The radio stack and the SD card | Momentum uses both there. Ours does not use them yet. |
+| The SD card | Yes: its commands, its files, and a card that is pulled out. [`run.py`](../../scripts/card-test/run.py) tests ours with it. Not imitated are its 3.3 V, so a card there goes on as if nothing was when we turn them off, the time that a card is busy, and any fault on the wires. A transfer over DMA is over at once. |
+| The radio stack | Momentum uses it there. Ours does not use it yet. |
 | How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. |
+| The date | It goes on through a reset. When the emulator is started again it is lost with our firmware, because it keeps the date and not where its clock comes from. |
 | Limits in microseconds, noise, a radio in the air, contrast of the display | No. |
 
 The model is one person's reading of the same documents and of the same upstream that we read. Where it agrees with us, we can both be wrong.

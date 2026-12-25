@@ -19,6 +19,7 @@ oxiflipper-design = { path = "crates/design" }
 oxiflipper-files = { path = "crates/files" }
 oxiflipper-gallery = { path = "crates/gallery" }
 oxiflipper-golden = { path = "crates/golden" }
+oxiflipper-hash = { path = "crates/hash" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-signal = { path = "crates/signal" }
@@ -57,4 +58,8 @@ debug = 2
 
 # Scripts wait for people and for radios, and the engine is one of the largest pieces.
 [profile.release.package.oxiflipper-script]
+opt-level = "z"
+
+# It hears a pulse every few hundred microseconds, and there are more than fifty protocols to come.
+[profile.release.package.oxiflipper-subghz]
 opt-level = "z"

@@ -1,0 +1,24 @@
+[package]
+name = "subghz-size"
+description = "Calls all of the Sub-GHz engine, to measure the flash and the RAM that it takes on the chip"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+oxiflipper-files = { path = "../../crates/files" }
+oxiflipper-signal = { path = "../../crates/signal" }
+oxiflipper-subghz = { path = "../../protocols/subghz" }
+
+# As the firmware is built.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+
+[profile.release.package.oxiflipper-subghz]
+opt-level = "z"
+
+# It builds only for the chip and is not part of the firmware, so it is no member of the workspace above.
+[workspace]

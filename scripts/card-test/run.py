@@ -97,20 +97,21 @@ def judge(report: Report) -> None:
 
 
 def walk(device: Device, count: int) -> None:
-    """While the card has no power the keys still count, and the picture comes after it."""
+    """While the card has no power two keys still count, and the picture comes after them."""
     screens = {name: ROOT / f"docs/screens/{name}.landscape.en.png" for name in ("home", "menu")}
     wanted = {name: boot.read_screen(path) for name, path in screens.items()}
     device.expect(screens["home"], wanted["home"])
     device.until("began", lambda report: report.is_copied)
     for n in range(count):
+        if n % 2 == 0:
+            cuts = device.until("let the card hang", lambda report: report.is_cut).cuts
+            device.press("ok", 40)
+            device.press("back", 40)
+            if device.report().cuts != cuts:
+                print("  those keys came after the card had its power again")
+            device.expect(screens["home"], wanted["home"])
         for key, name in (("ok", "menu"), ("back", "home")):
-            if n % 4 == 0:
-                cuts = device.until("let the card hang", lambda report: report.is_cut).cuts
-                device.press(key, 60)
-                if device.report().cuts != cuts:
-                    print("  that key came after the card had its power again")
-            else:
-                device.press(key, 60)
+            device.press(key, 60)
             device.expect(screens[name], wanted[name])
     report = device.report()
     judge(report)

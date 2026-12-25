@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_files::{Error, Fault};
+use oxiflipper_hash::sha256;
 
 use crate::certificate::{self, Pen, Signature};
 use crate::doors::{Card, Chip, ChipFault};
-use crate::hash::{SecretNumbers, hmac, is_private_key, sha256};
+use crate::hash::{SecretNumbers, hmac, is_private_key};
 use crate::message::{Consent, Handle, Hash, Request, Status};
 use crate::sites::{Site, is_made_up};
 use crate::store::{self, DeviceKey, File, Missed};

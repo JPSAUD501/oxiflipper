@@ -16,6 +16,7 @@ flowchart LR
     signal["crates/signal<br>pulses, encoders, decoders"]
     files["crates/files<br>the text format of the files"]
     storage["crates/storage<br>the SD card and its files"]
+    card["crates/card<br>who keeps the card of the device"]
   end
   fw["firmware<br>the chip and its peripherals"]
   ui --> design
@@ -32,7 +33,8 @@ flowchart LR
   fw --> protocols
   protocols --> signal
   protocols --> files
-  fw -. to come .-> storage
+  fw --> card
+  card --> storage
 ```
 
 The arrows point at what a crate depends on, and the dotted ones at what is generated. Nothing depends on `firmware`, which does not use `crates/link` yet.
