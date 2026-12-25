@@ -90,8 +90,12 @@ impl Parser<'_> {
             }
             State::EndParams => {
                 expect(memory, token, Mark::CloseGroup)?;
-                self.state =
-                    if self.top().small & IS_ARROW != 0 { State::AfterParams } else { State::OpenBody };
+                // Below the frame of the function around it, and in the second read the names of that.
+                let member = self.below(4 + self.writer.is_on as usize);
+                if member.open == Open::Method && !self.has_right_parameters(member.small) {
+                    return wrong(memory);
+                }
+                self.state = if self.top().small & IS_ARROW != 0 { State::AfterParams } else { State::OpenBody };
             }
             State::AsyncArrow => {
                 self.expect_arrow(memory, token)?;
@@ -107,6 +111,7 @@ impl Parser<'_> {
                 self.start_body(memory)?;
             }
             _ => {
+                self.frame.flags |= Frame::IN_BODY;
                 if token != Token::Mark(Mark::OpenBrace) {
                     self.open(memory, Open::Concise, 0, 0)?;
                     self.state = State::Operand;
@@ -164,7 +169,16 @@ impl Parser<'_> {
         if !self.writer.is_on && record != NOWHERE {
             self.tables.give_name(record);
         }
-        self.start_frame(memory, Frame { name, kind, flags: Frame::IS_INSIDE, ..Frame::default() })?;
+        let flags = if region == Region::Arrow {
+            self.frame.flags & (Frame::HAS_HOME | Frame::HAS_PARENT | Frame::HAS_TARGET)
+        } else if kind & Function::DERIVED != 0 {
+            Frame::HAS_HOME | Frame::HAS_PARENT | Frame::HAS_TARGET
+        } else if kind & (Function::METHOD | Function::CONSTRUCTOR) != 0 {
+            Frame::HAS_HOME | Frame::HAS_TARGET
+        } else {
+            Frame::HAS_TARGET
+        };
+        self.start_frame(memory, Frame { name, kind, flags: flags | Frame::IS_INSIDE, ..Frame::default() })?;
         self.write_body(memory)?;
         if kind & (Function::ASYNC | Function::GENERATOR) == Function::ASYNC {
             self.emit(memory, Step::Start)?;
@@ -226,8 +240,7 @@ impl Parser<'_> {
     // Parameters.
 
     fn count_param(&mut self, memory: &Memory) -> Result<(), Raised> {
-        self.frame.parameters =
-            self.frame.parameters.checked_add(1).ok_or_else(|| memory.raise(Fault::TooLarge))?;
+        self.frame.parameters = self.frame.parameters.checked_add(1).ok_or_else(|| memory.raise(Fault::TooLarge))?;
         Ok(())
     }
 
@@ -290,6 +303,7 @@ impl Parser<'_> {
         if self.frame.kind & Function::GENERATOR != 0 {
             self.emit(memory, Step::Start)?;
         }
+        self.frame.flags |= Frame::IN_BODY;
         self.state = State::Statement;
         Ok(())
     }

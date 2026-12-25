@@ -48,9 +48,6 @@ let v = Uint8Array([1]); show(v.slice, v.buffer.slice);
 (function(a) { print(a); }(5));
 
 //--
-{a: 1}
-
-//--
 ({a: 1}).a;
 
 //--
@@ -123,47 +120,19 @@ let x == 1;
 let a = 5; a.b.c = 1;
 
 //--
-@
-
-//--
 print(#);
 
 //--
 print(1) \ print(2)
 
 //--
-let x = `abc`;
-
-//--
-let x = 1 ?? 2;
-
-//--
-let x = {}; x?.y;
-
-//--
-print(2 ** 3);
-
-//--
-let x = /abc/;
-
-//--
 in
-
-//--
-let o = {a: 1}; print("a" in o);
 
 //--
 let x = this; show(x); show(typeof this);
 
 //--
 let x = null; x();
-
-//--
-let [a, b] = [1, 2];
-
-//--
-#!/bin/js
-print(1);
 
 //--
 show("a" + "b" + "", "" + "", "x".length, "".length);

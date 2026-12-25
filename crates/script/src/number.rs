@@ -176,7 +176,9 @@ pub(crate) fn parse(text: &[u8]) -> Option<f64> {
     // Neither of the last two is near any `f64`, and both would take too long.
     match count as i32 + tens {
         _ if count == 0 => Some(0.0),
-        _ if base != 10 => Some(if tens > 0 || count as u32 * base.ilog2() > 1024 { f64::INFINITY } else { big.times(0, 0) }),
+        _ if base != 10 => {
+            Some(if tens > 0 || count as u32 * base.ilog2() > 1024 { f64::INFINITY } else { big.times(0, 0) })
+        }
         ..-330 => Some(0.0),
         311.. => Some(f64::INFINITY),
         _ => Some(big.times(tens, 0)),

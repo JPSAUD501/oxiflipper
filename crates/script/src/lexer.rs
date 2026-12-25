@@ -19,8 +19,15 @@ pub(crate) enum Token {
     Text(u16),
     Number(f64),
     /// A piece of a template text: what it means, how it is written if somebody asked for that, and whether it is the last.
-    Template { text: u16, raw: u16, is_last: bool },
-    Regex { text: u16, flags: u16 },
+    Template {
+        text: u16,
+        raw: u16,
+        is_last: bool,
+    },
+    Regex {
+        text: u16,
+        flags: u16,
+    },
     Keyword(Keyword),
     Mark(Mark),
 }
@@ -337,6 +344,8 @@ enum State {
     Mark(u8),
     Text,
     Escape,
+    /// After a backslash and `\r`, which can be half of the end of a line.
+    LineEnd,
     /// After `\0`, which no digit follows.
     Zero,
     /// `\x41`, which is a byte, or `A`, which is a letter, and the digits that are missing.
@@ -516,7 +525,11 @@ impl Lexer {
             return wrong(memory);
         }
         loop {
-            if is_text { self.put(memory, writer, byte)? } else { self.put_name(memory, writer, byte)? }
+            if is_text {
+                self.put(memory, writer, byte)?
+            } else {
+                self.put_name(memory, writer, byte)?
+            }
             if left == 0 {
                 return Ok(());
             }
@@ -603,6 +616,12 @@ impl Lexer {
                 }
             },
             State::Escape => self.read_escape(memory, writer, byte)?,
+            State::LineEnd => {
+                self.state = self.after_escape();
+                if byte != b'\n' {
+                    return self.read(memory, writer, byte);
+                }
+            }
             State::Zero => {
                 self.state = self.after_escape();
                 if byte.is_ascii_digit() {
@@ -764,8 +783,7 @@ impl Lexer {
             b'v' => 11,
             b'\n' => return Ok(()),
             b'\r' => {
-                // The line can end with two bytes.
-                self.state = State::Escape;
+                self.state = State::LineEnd;
                 return Ok(());
             }
             b'0' => {
@@ -920,7 +938,8 @@ impl Lexer {
                 self.put(memory, writer, byte)?;
             }
             _ if is_name(byte) || matches!(byte, b'\\' | b'#' | 0x80..) => {
-                if is_after_number {
+                // It is a space, or makes no sense there anyway.
+                if is_after_number && byte.is_ascii() {
                     return wrong(memory);
                 }
                 (self.hash, self.word[0]) = (Hash::EMPTY, 0);

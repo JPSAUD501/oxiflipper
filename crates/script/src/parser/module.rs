@@ -330,9 +330,7 @@ impl Parser<'_> {
                 self.hint = (text, NOWHERE);
                 self.state = State::ExportDefault;
             }
-            Token::Keyword(
-                Keyword::Let | Keyword::Const | Keyword::Var | Keyword::Function | Keyword::Class,
-            )
+            Token::Keyword(Keyword::Let | Keyword::Const | Keyword::Var | Keyword::Function | Keyword::Class)
             | Token::Name(Soft::Async)
             | Token::Mark(Mark::At) => {
                 self.exports = Exports::Names;

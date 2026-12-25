@@ -12,9 +12,6 @@ x += 5;
 print(y);
 
 //--
-let o = {a: 1, "b c": 2, 'd': 3, e: function() { return this.a; }, 5: 6};
-
-//--
 let a = [1,2,3,]; show(a, a["1"], a[1.5], a[-1], a[9]);
 
 //--

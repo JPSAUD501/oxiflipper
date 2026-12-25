@@ -599,8 +599,8 @@ impl<'r> Tables<'r> {
                 Kind::Catch
             }
             (kind @ (Kind::Function | Kind::Class | Kind::Space), Kind::Space) => kind,
-            (Kind::Itself, kind) | (Kind::Var, kind @ (Kind::Var | Kind::Function)) => kind,
-            (kind @ (Kind::Function | Kind::Parameter), Kind::Var) => kind,
+            (Kind::Itself, kind) | (Kind::Var, kind @ Kind::Var) | (kind @ Kind::Parameter, Kind::Var) => kind,
+            (Kind::Var, Kind::Function) | (Kind::Function, Kind::Var) if region.has_vars() => Kind::Function,
             (Kind::Function | Kind::Parameter, Kind::Function) if region.has_vars() => Kind::Function,
             _ => return Err(Fault::Twice),
         };

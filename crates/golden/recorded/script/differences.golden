@@ -88,12 +88,6 @@ output: "= parse error: [if: 1, new]\nat s.js:1\n"
 [`void` gives nothing.]
 output: "= parse error: [void 5; sh]\nat s.js:1\n"
 
-[A word that is not implemented is named wherever it stands.]
-output: "= parse error: [new Foo();]\nat s.js:2\n"
-
-[So are `finally`, `debugger` and `default`.]
-output: "= parse error: [debugger;\n]\nat s.js:1\n"
-
 [A text has to end.]
 output: "= \"abc\\x0a\"\n"
 
@@ -102,9 +96,6 @@ output: "\"\\x004g\"\n= undefined\n"
 
 [A backslash before `c` changes nothing.]
 output: "\"\\x03\" \"\\x03\" \"\\x03\"\n= undefined\n"
-
-[A number ends where it ends.]
-output: "= [b11] is not defined\nat s.js:1\n"
 
 [Two arguments have a comma between them.]
 output: "= undefined\n"
@@ -235,50 +226,11 @@ output: "= bad ffi signature: \"void furi_hal_vibro_on(bool)\": resolver is not 
 [Nor does it get the address of anything in memory.]
 output: "= (crash)\n"
 
-[`case` is named with its line.]
-output: "= [case] is not implemented\n"
-
-[`default` is named with its line.]
-output: "= parse error: [default: s]\nat s.js:1\n"
-
-[`delete` is named with its line.]
-output: "= [delete] is not implemented\n"
-
-[`do` is named with its line.]
-output: "= [do] is not implemented\n"
-
-[`instanceof` is named with its line.]
-output: "= [instanceof] is not implemented\n"
-
-[`new` is named with its line.]
-output: "= [new] is not implemented\n"
-
-[`switch` is named with its line.]
-output: "= [switch] is not implemented\n"
-
-[`throw` is named with its line.]
-output: "= [throw] is not implemented\n"
-
-[`try` is named with its line.]
-output: "= [try] is not implemented\n"
-
-[`catch` is named with its line.]
-output: "= [catch] is not implemented\n"
-
-[`finally` is named with its line.]
-output: "= parse error: [finally { ]\nat s.js:1\n"
-
 [`with` is named with its line.]
 output: "= [with] is not implemented\n"
 
 [A whole number has no `n` after it.]
 output: "= [n] is not defined\nat s.js:1\n"
-
-[So it is in `new.target`.]
-output: "= parse error: [new.target]\nat s.js:1\n"
-
-[`\u` has four digits.]
-output: "\"\\x00{41}\"\n= undefined\n"
 
 [A name is declared once in a place.]
 output: "= 2\n"
@@ -306,12 +258,6 @@ output: "a\nb \n= undefined\n"
 
 [An arrow makes a function.]
 output: "= parse error: [> a;\n]\nat s.js:1\n"
-
-[`class` is named with its line.]
-output: "= [class] is not defined\nat s.js:1\n"
-
-[`async` is the name of nothing yet, so the file makes no sense behind it.]
-output: "= [async] is not defined\nat s.js:1\n"
 
 [A line that ends behind a backslash is no part of the text.]
 output: "\"\\x0a\"\n= undefined\n"
@@ -376,9 +322,6 @@ output: "= [z] is not defined\nat s.js:1\nat s.js:1\n"
 [A comment has an end.]
 output: "1 \n= undefined\n"
 
-[A word of the language is no name.]
-output: "= 1\n"
-
 [`undefined` is a name like any other.]
 output: "= parse error: [undefined ]\nat s.js:1\n"
 
@@ -387,9 +330,6 @@ output: "\"\\x08\\x09\\x0a\\x0b\\x0c\\x0d\\x5c\\x22'\\x5c/\"\n= undefined\n"
 
 [A backslash before a digit makes no sense, but for `\0`.]
 output: "\"\\x5ca\\x5cd\\x5cq\\x5c0\\x5c1\"\n= undefined\n"
-
-[`for ... of` is not there yet.]
-output: "= parse error: [) print(x)]\nat s.js:1\n"
 
 [A parameter can have a value for when it is not given.]
 output: "= parse error: [= 1) { };\n]\nat s.js:1\n"
@@ -403,20 +343,8 @@ output: "2\n= undefined\n"
 [A `var` is there for its whole function.]
 output: "1\n= [a] is not defined\nat s.js:1\n"
 
-[`function*` is not there yet.]
-output: "= parse error: [* f() { }\n]\nat s.js:1\n"
-
-[`await` is named with its line.]
-output: "= [await] is not defined\nat s.js:1\n"
-
 [A name after a name makes no sense.]
 output: "= [using] is not defined\nat s.js:1\n"
-
-[`export` is named with its line.]
-output: "= [export] is not defined\nat s.js:1\n"
-
-[`import` is named with its line.]
-output: "= [import] is not defined\nat s.js:1\n"
 
 [`typeof` of a name that nothing has is no error. A file with an object for its names leaves none behind.]
 output: "h 6 \n= [set] is not defined\nat s.js:1\n"

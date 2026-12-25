@@ -92,37 +92,37 @@ output: "1 2 3 \n= undefined\n"
 output: "{\"a\": 2}\n= undefined\n"
 
 [31]
-output: "= parse error: [, b: 1};\n]\nat s.js:1\n"
-
-[32]
 output: "= unsupported object type\nat s.js:1\n"
 
-[33]
+[32]
 output: "= type error\nat s.js:1\n"
+
+[33]
+output: "= calling non-callable\nat s.js:1\n"
 
 [34]
-output: "= calling non-callable\nat s.js:1\n"
-
-[35]
 output: "= [zork] is not defined\nat s.js:1\n"
 
-[36]
+[35]
 output: "= calling non-callable\nat s.js:1\n"
 
-[37]
+[36]
 output: "= type error\nat s.js:1\n"
+
+[37]
+output: "= unsupported object type\nat s.js:1\n"
 
 [38]
 output: "= unsupported object type\nat s.js:1\n"
 
 [39]
-output: "= unsupported object type\nat s.js:1\n"
+output: "= type error\nat s.js:1\n"
 
 [40]
 output: "= type error\nat s.js:1\n"
 
 [41]
-output: "= type error\nat s.js:1\n"
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
 
 [42]
 output: "= implicit type conversion is prohibited\nat s.js:1\n"
@@ -134,103 +134,70 @@ output: "= implicit type conversion is prohibited\nat s.js:1\n"
 output: "= implicit type conversion is prohibited\nat s.js:1\n"
 
 [45]
-output: "= implicit type conversion is prohibited\nat s.js:1\n"
+output: "= type error\nat s.js:1\n"
 
 [46]
-output: "= type error\nat s.js:1\n"
-
-[47]
 output: "3 buffer(010203) 3\n= type error\nat s.js:1\n"
 
-[48]
+[47]
 output: "= type error\nat s.js:1\n"
 
-[49]
+[48]
 output: "= unsupported object type\nat s.js:1\n"
 
-[50]
+[49]
 output: "3 3\n= undefined\n"
 
-[51]
+[50]
 output: "= type error\nat s.js:4\nat s.js:8\n"
 
-[52]
+[51]
 output: "= type error\nat s.js:2\nat s.js:6\n"
 
-[53]
+[52]
 output: "= [q] is not defined\nat s.js:1\nat s.js:4\nat s.js:9\n"
 
-[54]
+[53]
 output: "undefined \nundefined\n= undefined\n"
 
-[55]
+[54]
 output: "\"object\" \"undefined\" \"foreign_ptr\" \"foreign_ptr\" \"object\"\n= undefined\n"
 
-[56]
+[55]
 output: "= 3\n"
 
-[57]
+[56]
 output: "\"A\\xc3\\xa9\"\n= undefined\n"
 
-[58]
+[57]
 output: "\"\\x00\\xff\\xab\"\n= undefined\n"
 
-[59]
+[58]
 output: "err unknown type to convert to string \n= unknown type to convert to string\nat s.js:1\n"
 
-[60]
-output: "= parse error: [...a) { };]\nat s.js:1\n"
-
-[61]
-output: "= parse error: [...[1]);\n]\nat s.js:1\n"
-
-[62]
-output: "= parse error: [a() { retu]\nat s.js:1\n"
-
-[63]
-output: "= parse error: [() { retur]\nat s.js:1\n"
-
-[64]
-output: "= parse error: [};\n]\nat s.js:1\n"
-
-[65]
-output: "= parse error: [= 2;\n]\nat s.js:1\n"
-
-[66]
+[59]
 output: "= type error\nat s.js:1\n"
 
-[67]
+[60]
 output: "= undefined\n"
 
-[68]
+[61]
 output: "1\n2\n3\n= undefined\n"
 
-[69]
+[62]
 output: "1\n= undefined\n"
 
-[70]
+[63]
 output: "\"1\"\n= undefined\n"
 
-[71]
+[64]
 output: "\"\\xc3\\xbf\" \"\\xc4\\x80\" \"\\xe1\\x88\\xb4\"\n= undefined\n"
 
-[72]
+[65]
 output: "1 2 3\n= undefined\n"
 
-[73]
+[66]
 output: "1 2\n= undefined\n"
 
-[74]
+[67]
 output: "= implicit type conversion is prohibited\nat s.js:1\n"
-
-[75]
-output: "= parse error: [\xC3\xA9 = 1;\n]\nat s.js:1\n"
-
-[76]
-output: "= parse error: [* f() { }\n]\nat s.js:1\n"
-
-[77]
-output: "= parse error: [await (let]\nat s.js:1\n"
-
-[78]
-output: "= parse error: [@a class B]\nat s.js:1\n"

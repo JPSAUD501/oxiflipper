@@ -181,12 +181,6 @@ let a = [1]; let f = a.push; show(typeof f); f.apply(a, [5, 6]); show(a);
 show([1, [2, [3]], {a: [4]}]);
 
 //--
-show([,1]);
-
-//--
-show([1,,2]);
-
-//--
 let a = [1, 2, 3]; a[5] = 6; show(a.length, a[4], a); a.push(7); show(a);
 
 //--

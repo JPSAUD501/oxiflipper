@@ -118,7 +118,7 @@ impl Parser<'_> {
     }
 
     pub(super) fn can_wait(&self) -> bool {
-        self.frame.kind & Function::ASYNC != 0 || !self.frame.is(Frame::IS_INSIDE)
+        self.frame.kind & Function::ASYNC != 0 && self.frame.is(Frame::IN_BODY) || !self.frame.is(Frame::IS_INSIDE)
     }
 
     // Places.
@@ -149,9 +149,7 @@ impl Parser<'_> {
     pub(super) fn settle_for_change(&mut self, memory: &mut Memory, reads: bool) -> Result<Goal, Raised> {
         let mut goal = Goal::to_name(Named::GLOBAL);
         match core::mem::replace(&mut self.place, Place::Value) {
-            Place::Name(named)
-                if !self.hash.is_taken() && (named.home != Home::Global || named.text != UNDEFINED_NAME) =>
-            {
+            Place::Name(named) if !self.hash.is_taken() => {
                 let record = self.use_name(memory)?;
                 self.next_hint = (named.text, record);
                 goal.named = named;
@@ -269,9 +267,7 @@ impl Parser<'_> {
                 match place {
                     // It is no error that nothing has this name.
                     Place::Name(named)
-                        if step == Step::Typeof
-                            && named.home == Home::Global
-                            && named.text != UNDEFINED_NAME =>
+                        if step == Step::Typeof && named.home == Home::Global && named.text != UNDEFINED_NAME =>
                     {
                         self.use_name(memory)?;
                         self.emit_half(memory, Step::TypeofGlobal, named.text)?;
@@ -453,7 +449,8 @@ impl Parser<'_> {
                 return Ok(Next::Done);
             }
             Token::Keyword(Keyword::Yield) => {
-                if self.frame.kind & Function::GENERATOR == 0 || !self.is_at_start() {
+                let can_yield = self.frame.kind & Function::GENERATOR != 0 && self.frame.is(Frame::IN_BODY);
+                if !can_yield || !self.is_at_start() {
                     return wrong(memory);
                 }
                 self.state = State::AfterYield;
@@ -498,6 +495,9 @@ impl Parser<'_> {
             Token::Mark(Mark::Binary(Step::Less)) => return Err(memory.raise(Fault::Unsupported(Missing::Jsx))),
             _ => return wrong(memory),
         };
+        if self.top().open == Open::Extends {
+            return wrong(memory);
+        }
         self.open(memory, Open::Unary, unary as u8, 0)?;
         self.state = State::Operand;
         Ok(Next::Done)
@@ -615,6 +615,16 @@ impl Parser<'_> {
         let is_async = core::mem::take(&mut self.is_async);
         self.state = State::Operand;
         let top = self.top();
+        if top.open == Open::Extends
+            && (self.place == Place::Arrow
+                || !matches!(
+                    token,
+                    Token::Mark(Mark::Dot | Mark::Optional | Mark::OpenIndex | Mark::OpenGroup | Mark::OpenBrace)
+                        | Token::Template { .. }
+                ))
+        {
+            return wrong(memory);
+        }
         if self.place == Place::Arrow {
             return self.end_operand(memory, token);
         }
@@ -674,17 +684,17 @@ impl Parser<'_> {
         if top.open == Open::ForHead
             && top.small == 0
             && (self.place.is_written() || matches!(self.place, Place::Cover(..)))
-            && !self.writer.is_on
             && let Some(each) = self.each_word(token)
         {
-            match self.place {
-                Place::Cover(_, note) => self.tables.end_note(note, Region::Nothing),
-                _ => {
-                    self.settle_for_change(memory, false)?;
-                }
-            }
+            let is_name = matches!(self.place, Place::Name(_));
+            let named = if let Place::Cover(_, note) = self.place {
+                self.tables.end_note(note, Region::Nothing);
+                Named::GLOBAL
+            } else {
+                self.settle_for_change(memory, false)?.named
+            };
             self.next_hint = NO_HINT;
-            return self.start_each_cover(memory, each);
+            return self.start_each_cover(memory, each, is_name, named);
         }
         match token {
             Token::Mark(Mark::Dot) => {
@@ -789,8 +799,7 @@ impl Parser<'_> {
                 self.tables.end_note(note, Region::Pattern);
             }
             Token::Mark(Mark::Dot | Mark::Optional | Mark::OpenIndex | Mark::OpenGroup) | Token::Template { .. }
-                if flags & NO_VALUE == 0
-                    && (self.element_depth().is_some() || self.top().open == Open::ForHead) =>
+                if flags & NO_VALUE == 0 && (self.element_depth().is_some() || self.top().open == Open::ForHead) =>
             {
                 self.tables.end_note(note, Region::Value);
                 self.place = Place::Value;
@@ -810,8 +819,8 @@ impl Parser<'_> {
         let top = self.top();
         match token {
             Token::Keyword(Keyword::Function) => {
-                let is_statement = top.open == Open::Statement && top.small == START_OF_STATEMENT
-                    || top.open == Open::ExportDefault;
+                let is_statement =
+                    top.open == Open::Statement && top.small == START_OF_STATEMENT || top.open == Open::ExportDefault;
                 self.place = Place::Value;
                 if is_statement {
                     self.close();
@@ -821,7 +830,7 @@ impl Parser<'_> {
                 }
                 self.state = State::FunctionWord { is_statement, kind: Function::ASYNC };
             }
-            Token::Name(_) if self.is_at_start() && self.each_word(token).is_none() => {
+            Token::Name(_) if self.is_at_start() => {
                 // The scope opens at the arrow.
                 self.hash = self.word;
                 self.place = Place::Value;
@@ -949,6 +958,22 @@ impl Parser<'_> {
                 }
                 self.emit(memory, Step::Drop)?;
             }
+            // A comma where only one value can stand.
+            (
+                Open::Return
+                | Open::Throw
+                | Open::Index
+                | Open::SuperIndex
+                | Open::Template
+                | Open::Tagged
+                | Open::IfHead
+                | Open::WhileHead
+                | Open::DoHead
+                | Open::SwitchHead
+                | Open::Case
+                | Open::ForTest,
+                Token::Mark(Mark::Comma),
+            ) => self.emit(memory, Step::Drop)?,
             (Open::Statement, _) => {
                 self.discard(memory)?;
                 self.close();
@@ -1190,20 +1215,19 @@ impl Parser<'_> {
                 if token == Token::Mark(Mark::Dot) {
                     self.close();
                     self.state = State::NewTarget;
-                } else if token == Token::Keyword(Keyword::Import) {
-                    return wrong(memory);
                 } else {
                     self.state = State::Operand;
                     return Ok(Next::Again);
                 }
             }
             State::NewTarget => {
-                if token != Token::Name(Soft::Target) {
+                if token != Token::Name(Soft::Target) || !self.frame.is(Frame::HAS_TARGET) {
                     return wrong(memory);
                 }
                 self.emit(memory, Step::NewTarget)?;
                 return self.end_value();
             }
+            State::AfterSuper if !self.frame.is(Frame::HAS_HOME) => return wrong(memory),
             State::AfterSuper => match token {
                 Token::Mark(Mark::Dot) => self.state = State::SuperMember,
                 Token::Mark(Mark::OpenIndex) => {
@@ -1211,7 +1235,7 @@ impl Parser<'_> {
                     self.open(memory, Open::SuperIndex, 0, 0)?;
                     self.state = State::Operand;
                 }
-                Token::Mark(Mark::OpenGroup) if self.top().open != Open::New => {
+                Token::Mark(Mark::OpenGroup) if self.top().open != Open::New && self.frame.is(Frame::HAS_PARENT) => {
                     self.open(memory, Open::Call, 0, PARENT)?;
                     self.state = State::Argument;
                 }
@@ -1226,7 +1250,7 @@ impl Parser<'_> {
             }
             State::AfterImport => match token {
                 Token::Mark(Mark::Dot) => self.state = State::ImportMeta,
-                Token::Mark(Mark::OpenGroup) => {
+                Token::Mark(Mark::OpenGroup) if self.top().open != Open::New => {
                     self.open(memory, Open::Call, 0, IMPORT)?;
                     self.state = State::Argument;
                 }

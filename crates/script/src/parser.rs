@@ -75,7 +75,7 @@ opens! {
     /// The members of an object. `small`: [`expression::NO_NAMES`] and the others. `at`: its note.
     Object
     /// A pattern. `small`: how its names are declared, and how many keys are on the stack. `at`: how many names of keys are
-    /// below.
+    /// below, and [`pattern::IS_WHOLE`].
     ListPattern
     ObjectPattern
     /// Where a pattern is that was not used yet. `at`: its code. `small`: whose it is. Below: the jump to fill in.
@@ -455,6 +455,15 @@ impl Frame {
     const USES_SUPER: u8 = 4;
     /// A parameter before this one has a value of its own, or this one does.
     const HAS_VALUE: u8 = 8;
+    /// Its parameters are read.
+    const IN_BODY: u8 = 16;
+    // What an arrow has when the function around it does.
+    /// `super.name` means something.
+    const HAS_HOME: u8 = 32;
+    /// So does `super()`.
+    const HAS_PARENT: u8 = 64;
+    /// And `new.target`.
+    const HAS_TARGET: u8 = 128;
 
     fn is(self, flag: u8) -> bool {
         self.flags & flag != 0
@@ -1000,7 +1009,8 @@ impl<'r> Parser<'r> {
             return Ok(Named::GLOBAL);
         }
         let Some((index, up, is_inside)) = self.tables.find(self.word) else {
-            return Ok(Named { text: self.token_text(memory)?, ..Named::GLOBAL });
+            let text = self.token_text(memory)?;
+            return Ok(Named { text, is_constant: text == UNDEFINED_NAME, ..Named::GLOBAL });
         };
         let name = self.tables.name(index);
         let mut named = self.first(index, up as u8);
@@ -1090,7 +1100,8 @@ impl<'r> Parser<'r> {
             self.close();
             self.state = State::ForTest;
         } else {
-            if !has_semicolon && !self.spot.is_new_line && !matches!(token, Token::End | Token::Mark(Mark::CloseBrace)) {
+            if !has_semicolon && !self.spot.is_new_line && !matches!(token, Token::End | Token::Mark(Mark::CloseBrace))
+            {
                 return wrong(memory);
             }
             self.state = State::EndStatement;
@@ -1193,11 +1204,9 @@ impl<'r> Parser<'r> {
             | State::AttributeColon
             | State::AttributeValue
             | State::AttributeComma => self.read_module(memory, token),
-            State::OnlyParam
-            | State::EndStatement
-            | State::EndFunction { .. }
-            | State::Leaving(_)
-            | State::End => wrong(memory),
+            State::OnlyParam | State::EndStatement | State::EndFunction { .. } | State::Leaving(_) | State::End => {
+                wrong(memory)
+            }
         }
     }
 }

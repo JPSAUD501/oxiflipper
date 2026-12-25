@@ -117,6 +117,23 @@ impl Parser<'_> {
         }
     }
 
+    /// The class has a field of that name, which cannot be written.
+    fn is_static_prototype(&self, memory: &Memory) -> bool {
+        let member = self.member;
+        member.is(Member::STATIC)
+            && !member.is(Member::PRIVATE | Member::COMPUTED)
+            && self.is_named(memory, member.name, "prototype")
+    }
+
+    /// A getter takes nothing, and a setter one value.
+    pub(super) fn has_right_parameters(&self, member: u8) -> bool {
+        match member & (Member::GET | Member::SET) {
+            0 => true,
+            Member::GET => self.frame.parameters == 0,
+            _ => self.frame.parameters == 1,
+        }
+    }
+
     pub(super) fn read_class(&mut self, memory: &mut Memory, token: Token) -> Turn {
         match self.state {
             State::ClassName { is_statement } => {
@@ -230,6 +247,9 @@ impl Parser<'_> {
                 self.hash = self.word;
                 self.member.name = self.token_text(memory)?;
                 self.member.flags |= Member::PRIVATE;
+                if self.is_named(memory, self.member.name, "constructor") {
+                    return wrong(memory);
+                }
                 if self.writer.is_on {
                     self.write_first(memory, self.member.name);
                 }
@@ -319,6 +339,11 @@ impl Parser<'_> {
         } else if member.is(HAS_WORD) {
             return wrong(memory);
         } else if self.top().open == Open::Class {
+            if !member.is(Member::PRIVATE | Member::COMPUTED)
+                && (self.is_named(memory, name, "constructor") || self.is_static_prototype(memory))
+            {
+                return wrong(memory);
+            }
             let has_value = token == Token::Mark(Mark::Assign(None));
             self.start_field(memory, has_value)?;
             return if has_value { Ok(Next::Done) } else { self.end_class_line(memory, token) };
@@ -381,6 +406,8 @@ impl Parser<'_> {
             flags = Member::CONSTRUCTOR;
             kind = constructor(class.flags);
             self.hint = (class.name, NOWHERE);
+        } else if self.is_static_prototype(memory) {
+            return wrong(memory);
         } else if member.is(Member::STATIC) {
             if !member.is(Member::COMPUTED) {
                 self.emit(memory, Step::Swap)?;
@@ -427,15 +454,16 @@ impl Parser<'_> {
     /// The function of a member is on the stack.
     pub(super) fn end_method(&mut self, memory: &mut Memory, uses_super: bool) -> Result<(), Raised> {
         let Context { small: flags, at: name, .. } = self.close();
-        let is_computed = flags & Member::COMPUTED != 0;
+        let (is_computed, is_static) = (flags & Member::COMPUTED != 0, flags & Member::STATIC != 0);
+        let is_private = flags & Member::PRIVATE != 0;
+        let place = if is_private && !is_static { self.saved_named() } else { Named::GLOBAL };
         let is_class = self.top().open == Open::Class;
         self.state = if is_class { State::MemberKey } else { State::ObjectNext };
         if flags & Member::CONSTRUCTOR != 0 {
             return Ok(());
         }
-        let is_static = flags & Member::STATIC != 0;
-        let has_key = is_computed || is_static && flags & Member::PRIVATE != 0;
-        if uses_super && (!is_class || flags & Member::PRIVATE != 0) {
+        let has_key = is_computed || is_static && is_private;
+        if uses_super && (!is_class || is_private) {
             if has_key {
                 self.emit_byte(memory, Step::Reach, 2)?;
                 self.emit(memory, Step::Swap)?;
@@ -457,10 +485,9 @@ impl Parser<'_> {
                 (_, true) => self.emit(memory, Step::SetterIndex),
             };
         }
-        if flags & Member::PRIVATE != 0 {
+        if is_private {
             if !is_static {
-                let method = self.saved_named();
-                self.store(memory, method)?;
+                self.store(memory, place)?;
                 return self.emit(memory, Step::Drop);
             }
             self.emit_byte(memory, Step::AddPrivate, what)?;
@@ -503,7 +530,8 @@ impl Parser<'_> {
     fn start_part(&mut self, memory: &mut Memory, chain: usize) -> Result<(), Raised> {
         let over = self.link_part(memory, chain)?;
         self.save(memory, over as u32)?;
-        self.start_frame(memory, Frame { kind: Function::METHOD, flags: Frame::IS_INSIDE, ..Frame::default() })
+        let flags = Frame::IS_INSIDE | Frame::HAS_HOME | Frame::HAS_TARGET;
+        self.start_frame(memory, Frame { kind: Function::METHOD, flags, ..Frame::default() })
     }
 
     fn end_part(&mut self, memory: &mut Memory, chain: usize) -> Result<(), Raised> {

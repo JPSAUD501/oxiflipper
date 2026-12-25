@@ -50,6 +50,8 @@ const WHOLE: u8 = 5;
 const KINDS: [Kind; 5] = [Kind::Use, Kind::Let, Kind::Const, Kind::Var, Kind::Bound];
 const KIND: u8 = 7;
 const ONE_KEY: u8 = 8;
+/// Nothing comes after the element that takes the rest, in the number of names.
+pub(super) const IS_WHOLE: u16 = 0x8000;
 
 fn kind_of(pattern: Context) -> Kind {
     KINDS.get((pattern.small & KIND) as usize).copied().unwrap_or(Kind::Use)
@@ -122,6 +124,9 @@ impl Parser<'_> {
         let element = self.close();
         let pattern = self.top();
         let keys = pattern.small / ONE_KEY;
+        if matches!(element.small, OTHERS | FIELDS) {
+            self.set_top(Context { at: pattern.at | IS_WHOLE, ..pattern });
+        }
         match element.small {
             NEXT => self.emit_byte(memory, Step::Element, above),
             OTHERS => self.emit_byte(memory, Step::Others, above),
@@ -191,7 +196,7 @@ impl Parser<'_> {
 
     fn end_pattern(&mut self, memory: &mut Memory) -> Result<(), Raised> {
         let pattern = self.close();
-        self.tables.depth -= pattern.at as usize;
+        self.tables.depth -= (pattern.at & !IS_WHOLE) as usize;
         if pattern.open == Open::ListPattern {
             self.emit(memory, Step::CloseIterator)?;
         }
@@ -247,7 +252,12 @@ impl Parser<'_> {
         Ok(Next::Again)
     }
 
-    fn start_pattern_default(&mut self, memory: &mut Memory) -> Turn {
+    /// `=` after an element. `depth` is how far below the pattern is.
+    fn start_pattern_default(&mut self, memory: &mut Memory, depth: usize) -> Turn {
+        let pattern = self.below(depth);
+        if pattern.open == Open::Owner || pattern.at & IS_WHOLE != 0 {
+            return wrong(memory);
+        }
         let over = self.jump(memory, Step::Defined, NOWHERE)?;
         self.open(memory, Open::PatternDefault, 0, over)?;
         self.state = State::Operand;
@@ -305,7 +315,7 @@ impl Parser<'_> {
         let has_value = token == Token::Mark(Mark::Assign(None));
         let whose = self.whose();
         match whose {
-            Whose::Nested if has_value => return self.start_pattern_default(memory),
+            Whose::Nested if has_value => return self.start_pattern_default(memory, 2),
             Whose::Nested => self.end_nested(memory)?,
             Whose::Let | Whose::Assign | Whose::Parameter if has_value => {
                 if whose == Whose::Parameter {
@@ -417,12 +427,13 @@ impl Parser<'_> {
             State::PatternTarget => return self.read_target(memory, token),
             State::PatternBind => {
                 if token == Token::Mark(Mark::Assign(None)) {
-                    return self.start_pattern_default(memory);
+                    return self.start_pattern_default(memory, 3);
                 }
                 self.end_bind(memory)?;
                 return Ok(Next::Again);
             }
             State::PatternNext => match (self.top().open, token) {
+                (_, Token::Mark(Mark::Comma)) if self.top().at & IS_WHOLE != 0 => return wrong(memory),
                 (Open::ListPattern, Token::Mark(Mark::Comma)) => self.state = State::PatternElement,
                 (Open::ObjectPattern, Token::Mark(Mark::Comma)) => self.state = State::PatternKey,
                 (Open::ListPattern, Token::Mark(Mark::CloseIndex))
@@ -458,7 +469,9 @@ impl Parser<'_> {
         let is_expression =
             kind == Kind::Use && self.writer.is_on && self.tables.next_scope(self.spot.at) == Some(Region::Value);
         if !is_expression && (is_list || token == Token::Mark(Mark::OpenBrace)) {
-            if around.open == Open::Owner {
+            if self.top().small == FIELDS {
+                return wrong(memory);
+            } else if around.open == Open::Owner {
                 self.close();
             } else {
                 self.take_element(memory, 0)?;

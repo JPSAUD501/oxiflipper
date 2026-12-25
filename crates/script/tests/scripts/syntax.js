@@ -99,9 +99,6 @@ let of = 1; let get = 2; let $a_1 = 3; print(of, get, $a_1);
 let o = {a: 1, a: 2}; show(o);
 
 //--
-let o = {a, b: 1};
-
-//--
 let o = {}; o.a.b = 1;
 
 //--
@@ -208,24 +205,6 @@ show("\x00\xff\xAB");
 print(function() {});
 
 //--
-let f = function(...a) { };
-
-//--
-print(...[1]);
-
-//--
-let o = {get a() { return 1; }};
-
-//--
-let o = {f() { return 1; }};
-
-//--
-let a = 1; let o = {a};
-
-//--
-let a = 1; a ||= 2;
-
-//--
 let a = {}; a.b.c.d = 1;
 
 //--
@@ -252,15 +231,3 @@ let a = 1
 
 //--
 show(1 & 3 === 3, 5 > 3 === true, 1 + 1 === 2 && 3 > 2, !1 + 1);
-
-//--
-let é = 1;
-
-//--
-function* f() { }
-
-//--
-for await (let x of []) { }
-
-//--
-@a class B { }

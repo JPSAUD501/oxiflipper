@@ -465,6 +465,9 @@ impl Parser<'_> {
             Token::Keyword(Keyword::Return) => {
                 if !self.frame.is(Frame::IS_INSIDE) {
                     self.emit_byte(memory, Step::Misplaced, 2)?;
+                } else if self.frame.body == 0 {
+                    // The code of a class is no function.
+                    return wrong(memory);
                 }
                 self.state = State::Return;
             }
@@ -927,11 +930,13 @@ impl Parser<'_> {
         }
     }
 
-    /// In the first read: `of` or `in` after an expression.
-    pub(super) fn start_each_cover(&mut self, memory: &mut Memory, each: u8) -> Turn {
+    /// `of` or `in` after an expression. The second read goes another way when it is more than a name.
+    pub(super) fn start_each_cover(&mut self, memory: &mut Memory, each: u8, is_name: bool, named: Named) -> Turn {
         let note = self.close().at;
-        self.tables.end_note(note, Region::Each);
-        self.save_named(memory, Named::GLOBAL)?;
+        if !self.writer.is_on {
+            self.tables.end_note(note, if is_name { Region::Nothing } else { Region::Each });
+        }
+        self.save_named(memory, named)?;
         self.start_each(memory, each, NOWHERE)
     }
 
@@ -981,9 +986,7 @@ impl Parser<'_> {
             self.use_pattern(memory)?;
         } else {
             let named = self.saved_named();
-            if context.at != NOWHERE {
-                self.store(memory, named)?;
-            }
+            self.store(memory, named)?;
         }
         self.emit(memory, Step::Drop)?;
         self.start_loop(memory, around, end, next, true)

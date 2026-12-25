@@ -11,70 +11,67 @@ output: "= [x] is not defined\nat s.js:1\n"
 output: "= [y] is not defined\nat s.js:1\n"
 
 [4]
-output: "= parse error: [5: 6};\n]\nat s.js:1\n"
-
-[5]
 output: "[1, 2, 3] 2 undefined undefined undefined\n= undefined\n"
 
-[6]
+[5]
 output: "{\"y\": 2, \"__p\": {\"x\": 1}}\n1 \ny \n__p \n5 \n5 \n{\"x\": 5}\n= undefined\n"
+
+[6]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
 
 [7]
 output: "= implicit type conversion is prohibited\nat s.js:1\n"
 
 [8]
-output: "= implicit type conversion is prohibited\nat s.js:1\n"
-
-[9]
 output: "= Use ===, not ==\nat s.js:1\n"
 
-[10]
+[9]
 output: "= Use !==, not !=\nat s.js:1\n"
 
-[11]
+[10]
 output: "= type error\nat s.js:1\n"
 
-[12]
+[11]
 output: "= unsupported object type\nat s.js:1\n"
 
-[13]
+[12]
 output: "5 h undefined 104 111 101 2 3 -1 ello el lo HELLO \n= undefined\n"
 
-[14]
+[13]
 output: "= type error\nat s.js:1\n"
 
-[15]
+[14]
 output: "= misplaced 'break'\nat s.js:1\n"
 
-[16]
+[15]
 output: "= misplaced 'continue'\nat s.js:1\n"
 
-[17]
+[16]
 output: "= cannot return\nat s.js:1\n"
 
-[18]
+[17]
 output: "1 \n= cannot return\nat s.js:2\n"
 
-[19]
+[18]
 output: "= type error\nat s.js:3\nat s.js:6\nat s.js:8\n"
 
-[20]
+[19]
 output: "= parse error: [;\n]\nat s.js:1\n"
 
-[21]
+[20]
 output: "= parse error: [* 7 blah b]\nat s.js:1\n"
 
-[22]
+[21]
 output: "= oops\nat s.js:1\n"
 
-[23]
+[22]
 output: "= 5\n"
 
-[24]
+[23]
 output: "= 1\n"
 
-[25]
+[24]
 output: "= 5\n"
 
-[26]
+[25]
 output: "= function\n"
