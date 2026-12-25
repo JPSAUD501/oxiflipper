@@ -37,7 +37,7 @@ async fn shine(bus: &Bus, wishes: &Wishes, wish: &mut Wish) -> Result<Infallible
     for write in light::START {
         bus.write(ADDRESS, &write).await?;
     }
-    Timer::after_micros(light::READY_AFTER).await;
+    Timer::after_millis(light::READY_AFTER).await;
 
     let (mut color, mut level) = (None, 0);
     loop {

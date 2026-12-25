@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The I2C bus inside the device, with the light, the charger and the gauge on it. Each has a task of its own, and they
-//! take turns for one transfer at a time, so that none waits while another thinks.
+//! The I2C bus inside the device, with the light, the charger and the gauge on it. They take turns for one transfer at
+//! a time, so that none waits while another thinks.
 
 use embassy_stm32::{
     i2c::{Error, I2c, Master},

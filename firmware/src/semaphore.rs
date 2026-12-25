@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What this core and the one of the radio stack take turns with. The hardware has 32 of them, and the numbers are part of
-//! the contract with ST's binary, so they are the ones of its `hsem_map.h`.
+//! the contract with ST's binary, so they are the ones of its `hsem_map.h`. Their clock is on from the reset (RM0434,
+//! 6.4.19).
 
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use embassy_stm32::pac::{HSEM, RCC};
+use embassy_stm32::pac::HSEM;
 
 #[expect(dead_code, reason = "the radio stack, the flash and random numbers come later")]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, defmt::Format)]
@@ -48,7 +49,6 @@ pub struct Held(Semaphore);
 impl Semaphore {
     /// There is none while the other core, or something else here, has it.
     pub fn try_take(self) -> Option<Held> {
-        RCC.ahb3enr().modify(|w| w.set_hsemen(true));
         if TAKEN.fetch_or(self.bit(), Ordering::Acquire) & self.bit() != 0 {
             return None;
         }

@@ -1,6 +1,6 @@
 [alias]
 firmware = "build --release --package oxiflipper-firmware --target thumbv7em-none-eabihf"
-firmware-lint = "clippy --release --package oxiflipper-firmware --target thumbv7em-none-eabihf -- --deny warnings"
+firmware-lint = "clippy --release --package oxiflipper-firmware --target thumbv7em-none-eabihf --bins --examples -- --deny warnings"
 screens = "run --quiet --package oxiflipper-simulator -- screens"
 gallery = "run --quiet --package oxiflipper-simulator -- gallery"
 brand = "run --quiet --package oxiflipper-simulator -- brand"

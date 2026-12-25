@@ -30,14 +30,24 @@ Unless it says otherwise, everything here was **Read** in Momentum at `mntm-012`
 
 ### LPTIM1 keeps the time
 
-It is the only timer that still counts in the deep sleep that we want later, and it leaves TIM1, TIM2 and TIM17 to the radios. [`time.rs`](../../firmware/src/time.rs) is our own driver for it, on Embassy's interface for one, because Embassy's breaks two rules of this timer on this chip (**Read** in Embassy, December 2026):
+It is the only timer that still counts in the deep sleep that we want later, and it leaves TIM1, TIM2 and TIM17 to the radios. [`time.rs`](../../firmware/src/time.rs) is our own driver for it, on Embassy's interface for one. Embassy's does none of these four things on this chip (**Read** in Embassy, December 2026):
 
-- **One alarm at a time.** The timer needs two or three ticks to take an alarm, and what happens to a second one written before that is unpredictable (**Read** in ST's `stm32wbxx_ll_lptim.h`). It says when it is done, but keeps saying so until it is told that it was heard. Embassy does not clear that on this chip, so it goes on at once and the next alarm can be lost, for up to 2 s. We clear it before each alarm, as ST's own driver does.
-- **Interrupts are chosen while the timer is off.** ST's driver turns the timer off for that (**Read** in `stm32wbxx_hal_lptim.c`), and Embassy changes them with each alarm. Ours chooses once, before the start.
+- **One alarm at a time.** The timer needs a while to take an alarm, about two or three ticks (**Assumed**), and says when it has. What happens to one that is written before that is "unpredictable" (**Read** in RM0434, 30.4.10). Its answer stays until it is cleared, and Embassy does not clear it before the next one here. So it takes the old answer for the new one, and an alarm can be lost, for up to 2 s.
+- **Nobody waits for that answer.** The timer has an interrupt for it, and an alarm that comes meanwhile is set there. Embassy waits with the interrupts off, for 60 to 90 µs if the ticks above are right.
+- **A flag is cleared only in the interrupt of the timer, and only when it has one.** Otherwise the interrupt can stay on for good, and nothing else runs any more (**Read** in ES0394, 2.11.2).
+- **Interrupts are chosen while the timer is off** (**Read** in RM0434, 30.7.3). Ours chooses once, before the start. Embassy changes them with each alarm.
 
 The counter has 16 bits and goes round every 2 s. An alarm comes at least once a second, and each look at the counter adds what has passed since the one before, so there is no second interrupt that counts the rounds and could come too late.
 
-**Setting an alarm takes about 60 to 90 µs with the interrupts off** (**Assumed**, from the length of two or three ticks). So the edges of a signal are caught and made by a timer and DMA, never by an interrupt alone.
+**An alarm can be some ticks late.** The timer rings one tick after the match (**Read** in ES0394, 2.11.3), and takes its time for each alarm. So tasks wait for milliseconds with it, and never for microseconds: those take the cycle counter or a timer of their own.
+
+**[`run.py`](../../scripts/clock-test/run.py) tests it,** with alarms at random, close behind one another, at the end of a round and seconds apart. Run it when the driver, the clocks or the revision of Embassy change: in the emulator as its author wrote it, with our patches, and with [`slow-compare.patch`](../../scripts/clock-test/slow-compare.patch) too, where the timer is as slow and as strict as ST's documents allow. They differ in what nobody has seen on a chip, so the clock has to be right in all of them.
+
+### After the start, interrupts are never off for longer than 20 µs
+
+An NFC card has to answer its reader in 86 µs, so nothing waits for the hardware in a critical section. Only Embassy does, while it starts the clocks, and no radio is on then. The edges of a signal are caught and made by a timer and DMA, never by an interrupt alone.
+
+**A probe that reads the log is the exception.** While one is attached and the buffer is full, `defmt-rtt` waits for it with the interrupts off (**Read** in its version 1.3.1). So a radio that fails only with a probe attached may have nothing wrong with it.
 
 ## What the two cores take turns with
 

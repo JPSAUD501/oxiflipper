@@ -15,7 +15,8 @@ pub struct Battery {
     pub is_charging: bool,
 }
 
-pub type Batteries = Signal<NoopRawMutex, Battery>;
+/// None when nobody knows.
+pub type Batteries = Signal<NoopRawMutex, Option<Battery>>;
 
 /// How often to try to start each part, as upstream does. After that something is broken.
 const TRIES: usize = 2;
@@ -38,10 +39,11 @@ pub async fn run(bus: &Bus, batteries: &Batteries) {
         Timer::after_secs(4).await;
     }
     loop {
-        match read(bus).await {
-            Ok(battery) => batteries.signal(battery),
-            Err(error) => defmt::warn!("the battery could not be read: {}", error),
+        let battery = read(bus).await;
+        if let Err(error) = &battery {
+            defmt::warn!("the battery could not be read: {}", error);
         }
+        batteries.signal(battery.ok());
         Timer::after_secs(2).await;
     }
 }

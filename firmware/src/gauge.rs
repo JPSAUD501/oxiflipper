@@ -105,7 +105,8 @@ async fn teach(bus: &Bus) -> Result<(), Fault> {
 async fn change(bus: &Bus, entry: Entry) -> Result<(), Error> {
     let (change, length, end) = entry.change();
     bus.write(ADDRESS, &change[..length]).await?;
-    Timer::after_micros(250).await;
+    // Upstream waits a fourth of this. The clock of the tasks is too coarse for it.
+    Timer::after_millis(1).await;
     bus.write(ADDRESS, &end).await?;
     Timer::after_millis(10).await;
     Ok(())

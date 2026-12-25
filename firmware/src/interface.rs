@@ -61,7 +61,8 @@ pub async fn run(mut display: Display, mut keys: Keys, wishes: &Wishes, patterns
         if let Some(battery) = batteries.try_take() {
             // Nothing keeps the time yet.
             let time = Line::default();
-            shell.condition = Some(Condition { time, battery: battery.level, charging: battery.is_charging });
+            shell.condition =
+                battery.map(|battery| Condition { time, battery: battery.level, charging: battery.is_charging });
         }
     }
 }

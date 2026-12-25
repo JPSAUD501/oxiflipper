@@ -6,8 +6,8 @@ use oxiflipper_design::Color;
 
 pub const ADDRESS: u8 = 0x30;
 
-/// How long it takes to be ready after the last of [`START`], in microseconds. It asks for 488.
-pub const READY_AFTER: u64 = 500;
+/// How long it takes to be ready after the last of [`START`], in milliseconds. It asks for 488 µs.
+pub const READY_AFTER: u64 = 1;
 
 /// A register and its value.
 pub type Write = [u8; 2];
