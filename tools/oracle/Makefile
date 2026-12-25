@@ -108,7 +108,7 @@ VARIANTS := ndef_slix ndef_t4t ndef_ul saflok_ul
 
 # Readers and cards, and the drivers of the radios, each with a radio of our own in the file of its name. A piece has a
 # door, `answer_` and its name, so that another radio can be beside this one.
-RADIOS := nfc_base nfc_chip nfc_ultralight cc1101
+RADIOS := nfc_base nfc_chip nfc_felica nfc_ultralight cc1101
 both_sides = $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
 	$(wildcard $(MOMENTUM)/lib/nfc/protocols/$(1)/*_$(side).c)))
 
@@ -116,6 +116,8 @@ both_sides = $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, 
 nfc_base_DOORS := nfc_desfire
 nfc_base_PARTS := $(foreach family, iso14443_* mf_desfire emv st25tb, $(call both_sides,$(family))) \
 	$(OBJECTS)/theirs/lib/nfc/helpers/nxp_native_command.o $(nfc_base_DOORS:%=$(OBJECTS)/ours/src/%.o)
+
+nfc_felica_PARTS := $(foreach family, felica iso15693_3 slix, $(call both_sides,$(family)))
 
 # One parser of NDEF for each place where a message can be.
 ndef_of_ultralight := 1

@@ -2008,6 +2008,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-felica"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-files"
 version = "0.1.0"
 dependencies = [
@@ -2210,6 +2220,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-iso15693"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-jetpack-joyride"
 version = "0.1.0"
 dependencies = [
@@ -2253,9 +2273,12 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-desfire",
  "oxiflipper-emv",
+ "oxiflipper-felica",
  "oxiflipper-files",
  "oxiflipper-golden",
+ "oxiflipper-iso15693",
  "oxiflipper-nfc",
+ "oxiflipper-slix",
  "oxiflipper-st25tb",
  "oxiflipper-type4",
  "oxiflipper-ultralight",
@@ -2551,6 +2574,17 @@ dependencies = [
  "oxiflipper-stage",
  "oxiflipper-ui",
  "png",
+]
+
+[[package]]
+name = "oxiflipper-slix"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-iso15693",
+ "oxiflipper-nfc",
+ "proptest",
 ]
 
 [[package]]
