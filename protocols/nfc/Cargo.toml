@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-nfc"
+description = "What every family of NFC cards stands on: frames, time, ISO14443, the card file and the scan"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-files.workspace = true
+oxiflipper-signal.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true
