@@ -102,8 +102,8 @@ fn each_table_of_the_card_has_its_own_best() {
     stage.wait(5_000);
     assert_eq!(points(&stage, ".best/card/One.txt"), 500);
     assert_eq!(stage.slot().text(".best/card/tables/One.txt"), None);
-    // The folder of the bests is in the list here, and not on the device.
-    press(&mut stage, &[Key::Back, Key::Ok, Key::Down, Key::Ok, Key::Ok, Key::Ok]);
+    // From the end of the list, because the folder of the bests may be in it too.
+    press(&mut stage, &[Key::Back, Key::Ok, Key::Up, Key::Up, Key::Ok, Key::Ok, Key::Ok]);
     stage.wait(5_000);
     assert_eq!(points(&stage, ".best/card/tables/One.txt"), 500);
 }
