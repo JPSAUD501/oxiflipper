@@ -181,9 +181,7 @@ impl Saved {
     /// All of a file, which both apps for these sensors open.
     pub fn lines(&self) -> impl Iterator<Item = Line<'_>> {
         let (kind, name, id, bits, data) = match &self.heard {
-            Heard::Weather(reading) => {
-                (WEATHER_FILE, reading.sensor.name(), reading.id, reading.bits, reading.data)
-            }
+            Heard::Weather(reading) => (WEATHER_FILE, reading.sensor.name(), reading.id, reading.bits, reading.data),
             Heard::Tire(tire) => (TIRE_FILE, tire.sensor.name(), tire.id(), tire.sensor.bits(), tire.data),
         };
         let message = [

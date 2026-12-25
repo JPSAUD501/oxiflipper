@@ -268,7 +268,7 @@ impl<'b> SubReader<'b> {
             return Err(error);
         }
         let radio = self.radio.finish(line)?;
-        let signal =match self.named.ok_or(missing("Protocol"))? {
+        let signal = match self.named.ok_or(missing("Protocol"))? {
             Named::Raw => Signal::Raw(self.recording.ok_or(missing("RAW_Data"))?),
             Named::BinRaw if self.pulse.is_none() => return Err(missing("TE")),
             Named::BinRaw if self.bin_raw.bits() == 0 => return Err(missing("Bit_RAW")),

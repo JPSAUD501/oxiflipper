@@ -77,7 +77,10 @@ enum Step {
     /// What all models say.
     Common,
     /// What this one says after that.
-    More { common: u64, model: Model },
+    More {
+        common: u64,
+        model: Model,
+    },
 }
 
 impl Version {

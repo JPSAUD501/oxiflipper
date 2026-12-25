@@ -63,7 +63,10 @@ pub enum Start {
     /// One pair that is no bit.
     Mark(Windows),
     /// A first bit with other lengths than the rest.
-    Bit { zero: Windows, one: Windows },
+    Bit {
+        zero: Windows,
+        one: Windows,
+    },
 }
 
 #[derive(Clone, Copy, Debug)]
