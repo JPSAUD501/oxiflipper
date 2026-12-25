@@ -48,7 +48,8 @@
         "required": [
           "way",
           "program"
-        ]
+        ],
+        "description": "Nobody is here when the person started it with the keys."
       },
       "state": {
         "type": "string",

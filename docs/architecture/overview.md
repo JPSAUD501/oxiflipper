@@ -16,12 +16,25 @@ flowchart LR
     signal["crates/signal<br>pulses, encoders, decoders"]
     files["crates/files<br>the text format of the files"]
     storage["crates/storage<br>the SD card and its files"]
+    app["crates/app<br>runs the jobs"]
+    ports["crates/ports<br>what a job may ask of the device"]
+    pretend["crates/pretend<br>a device in memory, for tests"]
+    apps["apps/*<br>one crate per external app"]
+    kit["crates/kit<br>what an app is written with"]
+    stage["crates/stage<br>runs an app on a computer"]
   end
   fw["firmware<br>the chip and its peripherals"]
   ui --> design
   gallery --> ui
   sim --> ui
   sim --> gallery
+  sim --> apps
+  sim --> stage
+  stage --> ui
+  stage --> kit
+  apps --> kit
+  kit --> design
+  kit --> files
   fw --> ui
   fw --> parts
   parts --> design
@@ -32,10 +45,15 @@ flowchart LR
   fw --> protocols
   protocols --> signal
   protocols --> files
-  fw -. to come .-> storage
+  app --> ports
+  pretend --> ports
+  ports --> storage
+  ports --> signal
+  ports --> files
+  fw -. to come .-> app
 ```
 
-The arrows point at what a crate depends on, and the dotted ones at what is generated. Nothing depends on `firmware`, which does not use `crates/link` yet.
+The arrows point at what a crate depends on, and the dotted ones at what is generated. Nothing depends on `firmware`, which does not use `crates/link` yet and knows nothing of the [apps](apps.md).
 
 ## One boundary: hardware or not
 
@@ -51,7 +69,7 @@ This is what makes the project testable. A protocol is checked against captures 
 
 **One owner for each peripheral.** `Board::take` takes the chip apart once and hands each driver what is its own. What several radios need goes to the bench, and a driver borrows from it only the parts that it names ([Hardware](hardware.md#who-takes-turns)). Two radios fighting over a timer is a mistake that does not compile, and a radio beside a GPS on the header is not. A pin that sends when it is high goes back to rest by itself.
 
-**One revision of Embassy's repository.** All its crates come from the same commit, named in [`Cargo.toml`](../../Cargo.toml), and change together. Bluetooth needs `embassy-stm32-wpan`, which has only an empty release on crates.io (**Verified**, December 2026), and it does not work with the released versions of the others. The price is a first download of several hundred megabytes, and that whoever moves the revision reads what changed. Release versions come back when there is one of each. What keeps the time is ours and not Embassy's, for [what that one does wrong on this chip](hardware.md#lptim1-keeps-the-time). It costs less to avoid in about 130 lines than in a fork of the whole repository. When Embassy does it right, ours goes.
+**One revision of Embassy's repository.** All its crates come from the same commit, named in [`Cargo.toml`](../../Cargo.toml), and change together. It was chosen for `embassy-stm32-wpan`, which has only an empty release on crates.io (**Verified**, December 2026). Our driver of the second core takes nothing of that crate, only the mailbox of `embassy-stm32`, so the released versions may serve now. Nobody has tried. The price is a first download of several hundred megabytes, and that whoever moves the revision reads what changed. Release versions come back when there is one of each. What keeps the time is ours and not Embassy's, for [what that one does wrong on this chip](hardware.md#lptim1-keeps-the-time). It costs less to avoid in about 130 lines than in a fork of the whole repository. When Embassy does it right, ours goes.
 
 **One state, drawn whole.** What the person is looking at is one value. A key or the time changes it, and it is drawn as a full frame. A frame is 1 KB, so there is nothing to gain from tracking what changed, and a screen cannot be left half drawn.
 
@@ -62,6 +80,8 @@ This is what makes the project testable. A protocol is checked against captures 
 **No `.fap` apps.** Running apps made for other firmwares means offering their C interface, with thousands of functions and the memory model behind them, and that would decide our architecture for us. The apps that upstream ships are written again, on a platform of ours. What we keep compatible is the person's files, which are the part they cannot get back.
 
 **Not all of our own code lives in flash.** Upstream fills the 860 KB that the radio stack leaves, and already keeps more than half a megabyte of its own code on the SD card (**Read** in its release `mntm-012`). We expect to have to do the same (**Assumed**: the size of our own code is not measured yet). So an area that is not needed to start the device, to use it without a card or to recover it can be built as a module that is loaded from the card. A module is ours, comes from the same build as the firmware, and is refused when it does not. A table that can live on the card is not compiled in without need. [Modules](modules.md) has how they are loaded, which is proven in the emulator and not on a device, and the narrow door that this asks of each area.
+
+**A job asks through ports, and gives everything back however it ends.** What takes time, such as learning a signal, is an `async` function that knows no driver. One place starts it, stops it and numbers it, for a person and for a program alike ([Jobs](jobs.md)).
 
 **A protocol never waits.** It is given pulses, or pieces of a file, and gives back what it found, so the same code runs against a capture and against a radio. Waiting for a card or a timer is up to whoever has it. Nothing has to fit in memory as a whole: a signal is sent a piece at a time from a `Source`, and a line of a file can be longer than the room there is for it.
 

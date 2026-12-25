@@ -1089,12 +1089,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-app"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+]
+
+[[package]]
+name = "oxiflipper-apps"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-barcode",
+ "oxiflipper-counter",
+ "oxiflipper-kit",
+ "oxiflipper-qrcode",
+ "oxiflipper-tetris",
+]
+
+[[package]]
 name = "oxiflipper-badusb"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
  "oxiflipper-hid",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-barcode"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -1126,8 +1156,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-counter"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-design"
 version = "0.1.0"
+
+[[package]]
+name = "oxiflipper-expansion"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-client",
+ "oxiflipper-golden",
+ "oxiflipper-link",
+ "oxiflipper-protocol",
+ "proptest",
+ "prost",
+]
 
 [[package]]
 name = "oxiflipper-files"
@@ -1202,6 +1253,15 @@ name = "oxiflipper-golden"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-gps"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-hash"
 version = "0.1.0"
 dependencies = [
@@ -1226,6 +1286,14 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-signal",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-kit"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
 ]
 
 [[package]]
@@ -1264,6 +1332,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-ports"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+]
+
+[[package]]
+name = "oxiflipper-pretend"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-client",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-infrared",
+ "oxiflipper-link",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+ "prost",
+ "serde_json",
+]
+
+[[package]]
 name = "oxiflipper-protocol"
 version = "0.1.0"
 
@@ -1275,6 +1372,25 @@ dependencies = [
  "prost-reflect",
  "protox",
  "serde_json",
+]
+
+[[package]]
+name = "oxiflipper-qr"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+]
+
+[[package]]
+name = "oxiflipper-qrcode"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-qr",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -1315,10 +1431,22 @@ dependencies = [
 name = "oxiflipper-simulator"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-apps",
  "oxiflipper-design",
  "oxiflipper-gallery",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
  "oxiflipper-ui",
  "png",
+]
+
+[[package]]
+name = "oxiflipper-stage"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-ui",
 ]
 
 [[package]]
@@ -1333,6 +1461,17 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-signal",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-tetris"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
