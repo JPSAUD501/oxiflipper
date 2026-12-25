@@ -39,7 +39,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `lfrfid write NAME DATA` | the words that go into a blank T5577 and a blank EM4305 |
 | `lfrfid protocols`, `lfrfid file FILE` | as for infrared, with `.rfid` files |
 | `subghz decode all\|NAME PULSES...` | the messages heard: the texts a person reads and the file it is saved as |
-| `subghz encode FILE [KEY]` | what a `.sub` file sends, and the file after it. A key of 1 to 4 is Up, Down, Left, Right |
+| `subghz encode FILE [KEY]` | what a `.sub` file sends while the key is held, and the file after it. A key of 1 to 4 is Up, Down, Left, Right |
 | `subghz show FILE` | what a person reads after opening it, and the file that saves it again |
 | `subghz create NAME SERIAL BUTTON COUNTER [SEED] [MAKER]` | the file of a new remote |
 | `subghz keeloq DATA KEY SEED` | the cipher, and the key of one remote for each way of learning |
@@ -97,10 +97,15 @@ and one digit per pulse that says which value it is.
 - **`subghz/keeloq`**: the name is the data, the key and the seed.
 - **`subghz/captures`**: a message in one of Momentum's captures, cut to the shortest piece that still says it. `brief` is
   its line in the list of what was heard. `file` starts at the line `Protocol`: what comes before is always the same.
-- **`subghz/encode`**: what a remote sends for one press: `before`, then `rounds` times `round`, then `end`. `after` is the
-  file when sending changed it, which is how a rolling code goes on. `text` is what a person reads before that, and
-  `heard_text` what Momentum reads in the signal. `heard` is there when it is not the file. `heard_at_percent` says how much
-  shorter or longer all pulses can be, in steps of 4. `up`, `down`, `left` and `right` are the file after another button.
+  Momentum has no capture of X10, so we made its signals from the description in `x10.c`.
+- **`subghz/encode`**: what a remote sends while the key is held: `before`, then `rounds` times `round`, then `end`. When
+  the key is let go, the app stops at once, in the middle of a round too, so `rounds` is only the most that it sends. It
+  asks for 200 repeats (`subghz_txrx_tx_start`), and in some protocols a repeat has more than one round. Hormann HSM takes
+  10 whatever it is asked. The command line and scripts ask for a number of their own. `after` is the file when sending
+  changed it, which is how a rolling code goes on. `text` is what a person reads before that, and `heard_text` what
+  Momentum reads in the signal. `heard` is there when it is not the file. `heard_at_percent` says how much shorter or longer
+  all pulses can be, in steps of 4, before nobody hears the remote or another protocol takes it first. `up`, `down`, `left`
+  and `right` are the file after another button.
 - **`subghz/files`**: what Momentum takes for a good file.
 - **`nfc/captures`**, **`nfc/files`**: a file and the card in it, or `none`. `saved` starts at the line `Device type`: what
   comes before is always the same. `opened_again` is there when that file gives another card. `short_name` is there when it
@@ -177,10 +182,15 @@ Each has an input that shows it. We decide case by case whether to do the same.
 - **KeeLoq remotes of two ways of learning never change their code.** Those of types 7 and 8 (magic serial 2 and 3) are heard
   and shown well, but `subghz_protocol_keeloq_gen_data` has no case for them. It sends the code that it heard once more,
   which a receiver takes for a copy. See `KeeLoq of Test_Serial_2`: there is no `after`. A new one gets a key of zeros.
+- **A Princeton file without `Guard_time` stops after 10 repeats, with the key still held.** That is half a second for the
+  case `princeton`. The search for `Guard_time` runs to the end of the file, so `Repeat`, which the app adds as the last
+  line, is not found any more. `made-up Princeton with its Guard_time` goes on for 200.
 - **A new Phoenix V2 remote loses the last digit of its serial.** The app takes 8 digits, and the signal has room for 7.
   `0x1A345678` is shown on the screen, and `0x1A345670` goes out.
 - **Some protocols do not hear their own signal when it is 4 percent off.** Marantec24 needs it no longer, Feron and Nero
   Sketch no shorter (`heard_at_percent`). Remotes differ by more than that.
+- **An Elplast remote that is 4 percent slow is taken for a BETT.** Both have 18 bits, and BETT listens first. Alone, Elplast
+  still hears it. See `heard_at_percent` of `made-up Elplast`.
 - **The command line shows zeros for Hörmann BiSecur.** `get_string` prints fields that only `get_string_brief` works out,
   and `subghz rx` never calls that one. The app does.
 - **The lines of a `.sub` file have to be in order.** With `Key` before `Bit` it says that there is no `Key`.

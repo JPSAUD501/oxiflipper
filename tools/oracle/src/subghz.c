@@ -184,6 +184,10 @@ static void show(Words* words) {
     put_file("saved", saved);
 }
 
+// The app writes this into the file before it sends, and takes it out before it saves (subghz_txrx_tx_start and
+// subghz_save_protocol_to_file). A file without it is sent far fewer times.
+static const uint32_t REPEAT_OF_THE_APP = 200;
+
 static void encode(Words* words) {
     FuriString* name = furi_string_alloc();
     FlipperFormat* file = next_file(words, name);
@@ -203,6 +207,7 @@ static void encode(Words* words) {
         return;
     }
     flipper_format_rewind(file);
+    flipper_format_insert_or_update_uint32(file, "Repeat", &REPEAT_OF_THE_APP, 1);
     SubGhzProtocolStatus status = subghz_transmitter_deserialize(transmitter, file);
     put_number("status", status);
 
@@ -215,6 +220,7 @@ static void encode(Words* words) {
         }
         put_pulses("pulses", &pulses);
     }
+    flipper_format_delete_key(file, "Repeat");
     put_file("after", file);
 }
 

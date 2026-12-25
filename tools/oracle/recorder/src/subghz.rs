@@ -130,6 +130,16 @@ pub fn record(oracle: &mut Oracle, book: &mut Book) {
             remotes.push((name.clone(), message.file.clone()));
         }
     }
+    for protocol in &protocols.protocols {
+        let is_recorded = if protocol.can_be_sent {
+            remotes.iter().any(|(_, file)| protocol_of(file) == protocol.protocol)
+        } else {
+            captures.messages.iter().any(|(_, message)| message.protocol == protocol.protocol)
+        };
+        if !is_recorded {
+            oracle.note(format!("nothing is recorded of {}", protocol.protocol));
+        }
+    }
     book.write("subghz/captures", captures.cases);
     book.write("subghz/encode", encode(oracle, &remotes));
     book.write("subghz/files", files(oracle));
@@ -189,6 +199,19 @@ fn raw_pulses(file: &str) -> Vec<i32> {
         .collect()
 }
 
+/// Momentum has no capture of X10 and cannot send it, so these are made from the description in its `x10.c`.
+fn x10(messages: &[u32]) -> Vec<i32> {
+    let mut pulses = Vec::new();
+    for message in messages {
+        pulses.extend([9600, -4800]);
+        for bit in (0..32).rev() {
+            pulses.extend([600, if message >> bit & 1 == 1 { -1800 } else { -600 }]);
+        }
+        pulses.extend([600, -43200]);
+    }
+    pulses
+}
+
 struct Captures {
     cases: Vec<Case>,
     messages: Vec<(String, Message)>,
@@ -198,9 +221,17 @@ struct Captures {
 fn captures(oracle: &mut Oracle) -> Captures {
     let mut captures = Captures { cases: Vec::new(), messages: Vec::new() };
     let mut seen = BTreeSet::new();
-    for path in files_in(&oracle.momentum(CAPTURES)) {
-        let name = path.file_stem().and_then(|name| name.to_str()).expect("the names are plain").to_owned();
-        let pulses = raw_pulses(&read(&path));
+    let mut signals: Vec<(String, Vec<i32>)> = files_in(&oracle.momentum(CAPTURES))
+        .iter()
+        .map(|path| {
+            let name = path.file_stem().and_then(|name| name.to_str()).expect("the names are plain");
+            (name.to_owned(), raw_pulses(&read(path)))
+        })
+        .collect();
+    // The first and the last button, and those of a dimmer.
+    signals.push(("made-up X10".to_owned(), x10(&[0x609F_00FF, 0x24DB_7887])));
+    signals.push(("made-up X10 dimmer".to_owned(), x10(&[0x609F_9867, 0x609F_8877])));
+    for (name, pulses) in signals {
         if pulses.is_empty() {
             continue;
         }
@@ -382,6 +413,20 @@ fn remotes(oracle: &mut Oracle, keys: &[Key]) -> Vec<(String, String)> {
         "KingGates Stylo4k".to_owned(),
         key_file("KingGates Stylo4k", 89, fixed) + &format!("Data: {}\n", spaced(hop)),
     ));
+
+    // Momentum has no capture of these, or none with this field.
+    for (name, protocol, bits, key, rest) in [
+        ("made-up Cham_Code of 7 bits", "Cham_Code", 7, 0x35, ""),
+        ("made-up Cham_Code of 8 bits", "Cham_Code", 8, 0xA9, ""),
+        ("made-up Cham_Code of 9 bits", "Cham_Code", 9, 0x135, ""),
+        ("made-up Elplast", "Elplast", 18, 0x1_A346, ""),
+        // The last 16 bits are a checksum. Channel 2 has a polynomial of its own.
+        ("made-up Honeywell Sec on channel 8", "Honeywell Sec", 64, 0xFFFE_8123_4580_8B86, ""),
+        ("made-up Honeywell Sec on channel 2", "Honeywell Sec", 64, 0xFFFE_2A12_3404_A970, ""),
+        ("made-up Princeton with its Guard_time", "Princeton", 24, 0x95_D5D4, "TE: 400\nGuard_time: 20\n"),
+    ] {
+        remotes.push((name.to_owned(), key_file(protocol, bits, key) + rest));
+    }
 
     // How the counter goes on is a setting of the file.
     let simple = remotes.iter().find(|(_, file)| file.contains("Test_Simple")).map(|(_, file)| file.clone());
