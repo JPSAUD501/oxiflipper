@@ -45,7 +45,7 @@ The counter has 16 bits and goes round every 2 s. An alarm comes at least once a
 
 ### After the start, nothing may keep interrupts off for longer than 20 µs
 
-This is a rule for our code, and nobody has seen on a chip whether it holds. An NFC card has to answer its reader in 86 µs, so nothing waits for the hardware in a critical section. Only Embassy does, while it starts the clocks, and no radio is on then. The longest that we measured was 3 µs, in an emulator that reads the flash without waiting, which a chip does not. The edges of a signal are caught and made by a timer and DMA, never by an interrupt alone.
+This is a rule for our code, and nobody has seen on a chip whether it holds. An NFC card has to answer its reader in 86 µs, so nothing waits for the hardware in a critical section. Only Embassy does, while it starts the clocks, and no radio is on then. The longest that we measured was 3 µs, in an emulator that reads the flash without waiting, which a chip does not. The edges of a signal are caught and made by a timer and DMA, never by an interrupt alone. A key of 1-Wire is the one exception, because its reader decides when each bit starts.
 
 **A probe that reads the log is the exception.** While one is attached and the buffer is full, `defmt-rtt` waits for it with the interrupts off (**Read** in its version 1.3.1). So a radio that fails only with a probe attached may have nothing wrong with it.
 
@@ -99,7 +99,7 @@ There are fewer timers than radios, so the bench has what more than one of them 
 | --- | --- | --- | --- |
 | Infrared | TIM1, TIM2 | DMA2 1, 2 | A7 of the header, instead of its own LEDs |
 | RFID | TIM1, TIM2 | DMA2 1, 2 | The iButton pin, which is on its antenna, and the pin of the NFC interrupt |
-| iButton | TIM1 | | |
+| iButton | TIM1, TIM2 | DMA2 1, 2 | Line 14. The pin and the comparator of RFID, for the keys that talk by themselves |
 | NFC | TIM1, TIM17 | | SPI1 |
 | NFC as an ISO 14443-3A card | TIM1, TIM17, TIM2 | DMA2 1, 4 | SPI1, with its data pin as a plain output |
 | NFC as an ISO 15693 card | TIM1, TIM17, TIM2, TIM16 | DMA2 1 to 5 | The same |
@@ -125,6 +125,20 @@ There are fewer timers than radios, so the bench has what more than one of them 
 - **A dropped transfer can leave I2C1 stuck.** The part itself starts again, but a chip that was in the middle of a byte still holds the data line low until the clock moves. Nothing drops one today. The first driver that does has to give the bus those clock pulses, in the `rest` of `bus.rs`.
 - **Nobody is told that somebody waits.** Something that listens in the background all the time, as upstream does for modules on the serial port, has to give its turn back by itself. So the file of the header will have a function that asks its listener for the port, and whoever wants the port calls it before `take`.
 - **Eight can wait for the same part.** A ninth asks again and again until it has a place, and what is less urgent than the tasks stands still meanwhile.
+
+## Pulses in and out
+
+[`signals`](../../firmware/src/signals/mod.rs) hears and plays the pulses of infrared, RFID, iButton and the data pin of the Sub-GHz chip. It only moves numbers between registers and memory. What they mean is decided in [`edges`](../../crates/edges/src/lib.rs), on a computer too. [`run.py`](../../scripts/signals-test/run.py) tries all of it in the [emulator](emulator.md), with the display, the bus of the card and the keys at work.
+
+- **In: TIM2 runs on without a stop, and DMA takes down when the pin rose and when it fell,** each in a ring of its own. A length is the difference of two times, so it is right whatever the core did meanwhile. Upstream has an interrupt for every edge, and the shortest pulse that it can hear depends on what else runs.
+- **Out: each time that the timer goes around, DMA gives it the next time and the next level,** in two rings. Behind the last entry there is always one with the pin at rest. So a source that is late leaves a silence and hears that it was late, and nothing old is sent again.
+- **Whoever listens too late hears `Lost`,** once, and then what follows. No pulse is ever made up of two.
+- **All of them share two rings of 512 entries, 4 KB,** because only one of them has the bench. A card that turns the phase needs an entry every 16 µs. Half a ring is then 4 ms, and the display keeps the others waiting for up to 3 ms with a picture.
+- **A carrier is switched in whole waves,** so an edge can be off by half of one, 13 µs at 38 kHz. That does not add up over a signal. Upstream rounds in the same way.
+- **The antenna is compared with 0.6 V.** Upstream's name for it in ST's library is `1_2VREFINT`, which is one half of the reference and not 1.2 V (**Read** in RM0434, on `INMSEL`).
+- **What comes from the Sub-GHz chip goes through a filter of 16 µs in the timer,** as upstream has it, and then pulses under 30 µs are joined to the one before. Both ends of a pulse are late by the same, so its length is right.
+- **A key of 1-Wire answers in its interrupt.** The reader looks 15 µs after it pulls the wire. In the emulator ours pulls after 2 µs, and also understands a reader that pulls for only 1 µs and waits only 1 µs between two bits. The emulator reads the flash without waiting, so a chip is slower (**Assumed**: a few microseconds).
+- **The 5 V of the header are not turned on here.** Infrared modules and some keys need them, and the services own that switch.
 
 ## Interrupts
 
