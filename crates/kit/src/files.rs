@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use oxiflipper_design::{Icon, Message, Picture};
+use oxiflipper_files::{Error, Fault as Wrong, Line, Part, Reader, Writer};
+
+use crate::{Both, Language};
+
+/// The files of an app. A name is from the folder of the app: `Home.txt`, or `old/Home.txt`. There is no way out of
+/// that folder, except for the file that the person chose elsewhere and the app was opened with.
+///
+/// Each call is over when it returns, however long the card takes, so an app has nothing to wait for. While one runs
+/// the device still answers Back.
+pub trait Files {
+    /// Gives what is in a folder, in any order, until `each` says that it is enough. The one of the app is "", and it
+    /// is empty when it is not there.
+    fn list(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble>;
+
+    /// Fills `into` from this place on, and says how much there was. None is the end.
+    fn read(&mut self, name: &str, from: u32, into: &mut [u8]) -> Result<usize, Trouble>;
+
+    /// Writes the text that `fill` gives, piece by piece, until it gives none. When it cannot be saved whole, the file
+    /// from before is still there. It makes the folder.
+    fn save(&mut self, name: &str, over: Over, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Trouble>;
+
+    /// Refuses a name that another file has. One that only changes from "home" to "Home" is not another.
+    fn rename(&mut self, name: &str, to: &str) -> Result<(), Trouble>;
+
+    fn delete(&mut self, name: &str) -> Result<(), Trouble>;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Entry<'a> {
+    pub name: &'a str,
+    pub is_folder: bool,
+    pub size: u32,
+}
+
+/// What a save may take the place of.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Over {
+    /// It is a new file. With a name that is taken nothing is written.
+    Nothing,
+    /// It is the same file, as it is now, or a new one when it is not there.
+    Itself,
+}
+
+/// Why the card did not do it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Trouble {
+    NoCard,
+    Full,
+    /// There is a file with this name.
+    Taken,
+    /// There is none with this name.
+    Gone,
+    /// The file says that it is only for reading.
+    Protected,
+    /// The card cannot have this name, or it leads out of the folder.
+    BadName,
+    /// The card, or what it says of its files, is damaged.
+    Damaged,
+}
+
+/// Why a file could not be read.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fault {
+    Card(Trouble),
+    Content(Error),
+}
+
+impl From<Trouble> for Fault {
+    fn from(trouble: Trouble) -> Self {
+        Self::Card(trouble)
+    }
+}
+
+impl From<Error> for Fault {
+    fn from(error: Error) -> Self {
+        Self::Content(error)
+    }
+}
+
+const fn message(icon: Icon, heading: &'static str, body: &'static str) -> Message<'static> {
+    Message { picture: Picture::Icon(icon), heading, body, progress: None }
+}
+
+impl Trouble {
+    /// What to tell the person, so that it is said in the same way in every app.
+    pub fn message(self, language: Language) -> Message<'static> {
+        let words = match self {
+            Self::NoCard => Both {
+                english: message(Icon::SdCard, "No SD card", "Put one in and try again"),
+                portuguese: message(Icon::SdCard, "Sem cartão SD", "Coloque um e tente de novo"),
+            },
+            Self::Full => Both {
+                english: message(Icon::SdCard, "The SD card is full", "Nothing was saved"),
+                portuguese: message(Icon::SdCard, "O cartão SD está cheio", "Nada foi salvo"),
+            },
+            Self::Taken => Both {
+                english: message(Icon::Warning, "Name in use", "Nothing was saved"),
+                portuguese: message(Icon::Warning, "Nome em uso", "Nada foi salvo"),
+            },
+            Self::Gone => Both {
+                english: message(Icon::Warning, "The file is gone", "It is not on the SD card any more"),
+                portuguese: message(Icon::Warning, "O arquivo sumiu", "Ele não está mais no cartão SD"),
+            },
+            Self::Protected => Both {
+                english: message(Icon::Warning, "The file is protected", "It cannot be changed here"),
+                portuguese: message(Icon::Warning, "O arquivo é protegido", "Ele não pode ser mudado aqui"),
+            },
+            Self::BadName => Both {
+                english: message(Icon::Warning, "This name does not work", "Choose another one"),
+                portuguese: message(Icon::Warning, "Este nome não serve", "Escolha outro"),
+            },
+            Self::Damaged => Both {
+                english: message(Icon::SdCard, "SD card error", "It did not do what was asked"),
+                portuguese: message(Icon::SdCard, "Erro no cartão SD", "Ele não fez o que foi pedido"),
+            },
+        };
+        *words.of(language)
+    }
+}
+
+impl Fault {
+    pub fn message(self, language: Language) -> Message<'static> {
+        const HEADING: Both<&str> = Both { english: "This file does not open", portuguese: "Este arquivo não abre" };
+        let body = match self {
+            Self::Card(trouble) => return trouble.message(language),
+            Self::Content(Error { fault: Wrong::OtherKind, .. }) => {
+                Both { english: "It is of another kind", portuguese: "Ele é de outro tipo" }
+            }
+            Self::Content(Error { fault: Wrong::OtherVersion(_), .. }) => {
+                Both { english: "It is of a version that is not known", portuguese: "A versão dele não é conhecida" }
+            }
+            Self::Content(Error { fault: Wrong::Missing(_), .. }) => {
+                Both { english: "Something is missing in it", portuguese: "Falta alguma coisa nele" }
+            }
+            Self::Content(_) => {
+                Both { english: "What is in it is not right", portuguese: "O conteúdo dele está errado" }
+            }
+        };
+        message(Icon::Warning, HEADING.of(language), body.of(language))
+    }
+}
+
+/// Reads a file of the Flipper's text format, line by line. A line that is longer than `ROOM` comes in parts.
+pub fn read_lines<const ROOM: usize>(
+    files: &mut dyn Files,
+    name: &str,
+    mut each: impl FnMut(Part<'_>) -> Result<(), Error>,
+) -> Result<(), Fault> {
+    let mut reader = Reader::<ROOM>::new();
+    let mut from = 0;
+    loop {
+        let mut piece = [0; 128];
+        let count = files.read(name, from, &mut piece)?;
+        if count == 0 {
+            break;
+        }
+        from += count as u32;
+        let mut text = &piece[..count];
+        while let Some(part) = reader.next(&mut text) {
+            each(part)?;
+        }
+    }
+    reader.finish().map_or(Ok(()), |part| each(part).map_err(Fault::from))
+}
+
+pub fn save_lines<'a>(
+    files: &mut dyn Files,
+    name: &str,
+    over: Over,
+    lines: impl IntoIterator<Item = Line<'a>>,
+) -> Result<(), Trouble> {
+    let mut writer = Writer::new(lines);
+    files.save(name, over, &mut |piece| writer.fill(piece))
+}
