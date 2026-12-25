@@ -14,7 +14,9 @@ mod words;
 use oxiflipper_arcade::{Best, Record, number};
 use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Row, Touch, Turn, View, step};
 use oxiflipper_files::Kind;
-use oxiflipper_kit::{About, App, Both, Card, Change, Fault, Group, Language, Origin, Scene, Step, Trouble, With};
+use oxiflipper_kit::{
+    About, App, Both, Card, Change, Fault, Group, Language, Note, Origin, Pitch, Scene, Step, Trouble, With,
+};
 
 use draw::draw;
 use file::{Mark, Saved};
@@ -27,6 +29,15 @@ const FAST: u32 = 125;
 const SLOW: u32 = 500;
 /// What is made up for. An arrow that was just held can make the next step late by more, and that is no delay.
 const LATE: u32 = 40;
+const EATEN: Note = Note::new(Pitch::hertz(2093), 50);
+/// Three short ones, for a wall in the endless mode and for the end of a game, a won one too.
+const BUMP: [Note; 5] = [
+    Note::new(Pitch::key(63), 10),
+    Note::rest(10),
+    Note::new(Pitch::key(63), 10),
+    Note::rest(10),
+    Note::new(Pitch::key(63), 10),
+];
 /// How long the person sees where the snake is before it goes.
 const READY: u32 = 750;
 
@@ -347,8 +358,16 @@ impl App for Snake20 {
         self.has_changed = true;
         match self.game.step(|count| with.random.below(count)) {
             Stepped::On | Stepped::Stopped => Change::Progress,
-            Stepped::Ate | Stepped::Bumped => Change::Felt,
+            Stepped::Ate => {
+                with.sound.play(&[EATEN]);
+                Change::Felt
+            }
+            Stepped::Bumped => {
+                with.sound.play(&BUMP);
+                Change::Felt
+            }
             Stepped::Over => {
+                with.sound.play(&BUMP);
                 self.state = State::Over { selected: 0 };
                 self.keep(with);
                 Change::Opened

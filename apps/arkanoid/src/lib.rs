@@ -10,7 +10,7 @@ mod game;
 use oxiflipper_arcade::{Arcade, Best, Game, Went, number};
 use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, Key, LINE, Turn, Weight, drawing};
 use oxiflipper_files::Kind;
-use oxiflipper_kit::{About, Both, Card, Group, Language, License, Origin, Random, Scene, Step};
+use oxiflipper_kit::{About, Both, Card, Group, Language, License, Note, Origin, Pitch, Random, Scene, Step};
 
 use game::{Arkanoid, BALLS, Ball, FASTEST, PADDLE, TALL, WIDE};
 
@@ -80,6 +80,7 @@ impl Game for Arkanoid {
         Scene { name: "over, with a best that is not on the card", card: Card::Out, steps: LOST },
     ];
     const BEST: Best = Best::Ours(&[Kind { name: "Oxiflipper Arkanoid Best", versions: 1..=1, kind: () }]);
+    const HIT: Option<Note> = Some(Note::new(Pitch::key(72), 50));
     const PACE: u32 = PACE;
     const HOW: Both<&'static str> =
         Both { english: "OK throws the ball. Up makes it faster", portuguese: "OK lança a bola. Cima a acelera" };

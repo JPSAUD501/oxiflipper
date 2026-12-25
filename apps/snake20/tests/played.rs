@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_kit::{App, Card, Language, Trouble};
+use oxiflipper_kit::{App, Card, Language, Note, Pitch, Trouble};
 use oxiflipper_snake20::Snake20;
 use oxiflipper_stage::{Slot, Stage};
 
@@ -29,6 +29,17 @@ fn a_game_goes_on_where_it_was_when_the_app_opens_again() {
         after.tap(Key::Ok);
         assert!(after.draw() == picture);
     }
+}
+
+/// The first fruit is in the way of the snake, and then there is a wall.
+#[test]
+fn a_fruit_and_a_wall_are_heard() {
+    let mut stage = stage(empty(), Turn::Landscape);
+    stage.press(Key::Ok);
+    stage.wait(8_000);
+    let heard: Vec<_> = stage.heard().iter().filter(|heard| heard.note.volume > 0).map(|heard| heard.note).collect();
+    let bump = Note::new(Pitch::key(63), 10);
+    assert_eq!(heard, [Note::new(Pitch::hertz(2093), 50), bump, bump, bump]);
 }
 
 #[test]

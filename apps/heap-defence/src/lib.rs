@@ -14,7 +14,7 @@ use oxiflipper_arcade::{Best, Record, number};
 use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Message, Picture, Row, Touch, View, step};
 use oxiflipper_files::Kind;
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Fault, Group, Language, License, Note, Origin, Pitch, Scene, Step, Trouble, With,
 };
 
 use draw::{PORTER, draw};
@@ -211,6 +211,7 @@ impl App for HeapDefence {
             Happened::Nothing => Change::Progress,
             Happened::FullRow => Change::Felt,
             Happened::Hit => {
+                with.sound.play(&HIT);
                 self.keep(with);
                 self.state = State::Over { selected: 0 };
                 Change::Opened
@@ -229,6 +230,9 @@ impl App for HeapDefence {
         self.keep(with);
     }
 }
+
+/// What says in Momentum that something went wrong.
+const HIT: [Note; 3] = [Note::new(Pitch::key(72), 100), Note::rest(100), Note::new(Pitch::key(72), 100)];
 
 const FILE: Best = Best::Ours(&[Kind { name: "Oxiflipper Heap Defence Best", versions: 1..=1, kind: () }]);
 const BEST: Card = Card::In(&[("best.txt", "Filetype: Oxiflipper Heap Defence Best\nVersion: 1\nBest: 12\n")]);

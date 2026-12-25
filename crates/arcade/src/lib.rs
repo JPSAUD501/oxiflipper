@@ -14,7 +14,7 @@ mod sides;
 use oxiflipper_design::{
     Action, Canvas, Content, Drawing, Key, Line, List, Message, Picture, Row, Touch, Turn, View, step,
 };
-use oxiflipper_kit::{About, App, Both, Change, Language, Random, Scene, Trouble, With};
+use oxiflipper_kit::{About, App, Both, Change, Language, Note, Random, Scene, Trouble, With};
 
 pub use best::Best;
 pub use record::Record;
@@ -33,6 +33,8 @@ pub trait Game: Sized {
     const COUNTS: Both<&'static str>;
     /// What to choose before a game, when there is something: "Other bird".
     const OTHER: Option<Both<&'static str>> = None;
+    /// What a [`Went::Hit`] sounds like.
+    const HIT: Option<Note> = None;
 
     fn new() -> Self;
     /// The next one, with what the person chose for this one.
@@ -60,7 +62,7 @@ pub trait Game: Sized {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Went {
     On,
-    /// The same, and something was hit. It is for a short sound, which the kit has no way to make yet.
+    /// The same, and something was hit. It is heard when the game has a [`Game::HIT`].
     Hit,
     Over,
 }
@@ -332,7 +334,13 @@ impl<G: Game> App for Arcade<G> {
         let due = self.stepped.wrapping_add(G::PACE);
         self.stepped = if with.now.wrapping_sub(due) < MADE_UP { due } else { with.now };
         match self.game.step(self.sides.take(), with.random) {
-            Went::On | Went::Hit => Change::Progress,
+            Went::On => Change::Progress,
+            Went::Hit => {
+                if let Some(note) = G::HIT {
+                    with.sound.play(&[note]);
+                }
+                Change::Progress
+            }
             Went::Over => {
                 let before = self.best;
                 self.keep(with);
