@@ -345,6 +345,8 @@ class Trial(Flipper):
             if self.compare(heard, without_ends(debounced(pulses))) not in (0, 1):
                 off_ones.append(name)
             wanted = fields["file"].strip('"').encode().decode("unicode_escape")
+            # Who made a remote is looked for later, with the keys on the card.
+            wanted = wanted.replace("Manufacture: Unknown\n", "")
             if not said:
                 silent.append(wanted.partition("\n")[0].removeprefix("Protocol: "))
             elif said.strip() != wanted.strip():
