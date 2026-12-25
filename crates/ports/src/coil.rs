@@ -175,6 +175,47 @@ impl<'p> Loading<'p> {
     pub async fn reader(&mut self, known: bool) -> bool {
         poll_fn(|cx| self.coil.poll_reader(cx, known)).await
     }
+
+    /// Loads the field from `pulses`, and stops to say so the first time a reader's field is other than `known`. Gives
+    /// the new state, or `None` when the source has no more. [`Late`] when the card ran dry before the next pulses came.
+    ///
+    /// Loading and watching the reader share the one antenna, so they are not two calls that run at once. This is the
+    /// one that does both: between the pulses that it loads, it looks whether a reader came or went.
+    pub async fn load_until_reader(
+        &mut self,
+        pulses: &mut impl Iterator<Item = Pulse>,
+        known: bool,
+    ) -> Result<Option<bool>, Late> {
+        const PIECE: usize = 32;
+        let mut buffer = [Pulse::low(0); PIECE];
+        let mut filled = 0;
+        let mut sent = 0;
+        let mut done = false;
+        poll_fn(|cx| {
+            if let Poll::Ready(near) = self.coil.poll_reader(cx, known) {
+                return Poll::Ready(Ok(Some(near)));
+            }
+            loop {
+                if sent == filled {
+                    if done {
+                        return Poll::Ready(Ok(None));
+                    }
+                    filled = buffer.iter_mut().zip(&mut *pulses).map(|(place, pulse)| *place = pulse).count();
+                    sent = 0;
+                    done = filled < PIECE;
+                    if filled == 0 {
+                        return Poll::Ready(Ok(None));
+                    }
+                }
+                match self.coil.poll_load(cx, &buffer[sent..filled]) {
+                    Poll::Ready(Ok(taken)) => sent += taken,
+                    Poll::Ready(Err(late)) => return Poll::Ready(Err(late)),
+                    Poll::Pending => return Poll::Pending,
+                }
+            }
+        })
+        .await
+    }
 }
 
 impl Drop for Loading<'_> {
