@@ -136,7 +136,7 @@ def pull(device: Device, count: int) -> None:
 
 
 def start(given: argparse.Namespace) -> Device:
-    device = Device(given.firmware, given.card, [], 20)
+    device = Device(given.firmware, given.card, [], PATIENCE)
     try:
         device.start()
     except BaseException:
