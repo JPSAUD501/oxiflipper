@@ -6,6 +6,7 @@
 #include <furi_hal_random.h>
 #include <furi_hal_rtc.h>
 #include <furi_hal_subghz.h>
+#include <mbedtls/aes.h>
 #include <string.h>
 
 _Noreturn void oracle_crash(const char* what, const char* file, int line);
@@ -62,24 +63,79 @@ void furi_hal_random_fill_buf(uint8_t* bytes, uint32_t size) {
     }
 }
 
-// The real cipher has a key that never leaves the Flipper. This one changes nothing, so a table can be written plainly.
-bool furi_hal_crypto_enclave_load_key(uint8_t slot, const uint8_t* start) {
+uint32_t furi_hal_random_get(void) {
+    uint32_t number;
+    furi_hal_random_fill_buf((uint8_t*)&number, sizeof(number));
+    return number;
+}
+
+// The real cipher has keys that never leave the Flipper. For the keystore of sub-GHz it changes nothing here, so a table can
+// be written plainly. The two keys that U2F uses are made up: 32 times 0x22 for the one from the factory, and 32 times
+// 0x11 for the one that each Flipper makes for itself.
+#define SLOT_OF_THE_FACTORY 2
+#define SLOT_OF_ITS_OWN     FURI_HAL_CRYPTO_ENCLAVE_UNIQUE_KEY_SLOT
+
+static uint8_t loaded_slot;
+static uint8_t last_block[16];
+
+static bool is_real(void) {
+    return loaded_slot == SLOT_OF_THE_FACTORY || loaded_slot == SLOT_OF_ITS_OWN;
+}
+
+// The chip is told that its input is numbers of 32 bits (CRYPTO_DATATYPE_32B) and gets them from memory as they are, with
+// the lowest byte first. So each four bytes are the other way round from what AES has them. This is read in
+// furi_hal_crypto.c and was not seen on a device. Its functions for CTR and GCM turn each number around to agree with the
+// standard, which says the same.
+static void turn_words(uint8_t* to, const uint8_t* from, size_t size) {
+    for(size_t i = 0; i < size; i++) {
+        to[i] = from[i ^ 3];
+    }
+}
+
+static bool cipher(int mode, const uint8_t* input, uint8_t* output, size_t size) {
+    if(!is_real()) {
+        memcpy(output, input, size);
+        return true;
+    }
+    uint8_t key[32];
+    memset(key, loaded_slot == SLOT_OF_THE_FACTORY ? 0x22 : 0x11, sizeof(key));
+    mbedtls_aes_context aes;
+    mbedtls_aes_init(&aes);
+    if(mode == MBEDTLS_AES_ENCRYPT) {
+        mbedtls_aes_setkey_enc(&aes, key, 256);
+    } else {
+        mbedtls_aes_setkey_dec(&aes, key, 256);
+    }
+    for(size_t i = 0; i < size; i += 16) {
+        uint8_t block[16];
+        turn_words(block, input + i, 16);
+        mbedtls_aes_crypt_cbc(&aes, mode, 16, last_block, block, block);
+        turn_words(output + i, block, 16);
+    }
+    return true;
+}
+
+bool furi_hal_crypto_enclave_ensure_key(uint8_t slot) {
     (void)slot;
-    (void)start;
+    return true;
+}
+
+bool furi_hal_crypto_enclave_load_key(uint8_t slot, const uint8_t* start) {
+    loaded_slot = slot;
+    if(is_real()) turn_words(last_block, start, sizeof(last_block));
     return true;
 }
 
 bool furi_hal_crypto_enclave_unload_key(uint8_t slot) {
     (void)slot;
+    loaded_slot = 0;
     return true;
 }
 
 bool furi_hal_crypto_encrypt(const uint8_t* input, uint8_t* output, size_t size) {
-    memcpy(output, input, size);
-    return true;
+    return cipher(MBEDTLS_AES_ENCRYPT, input, output, size);
 }
 
 bool furi_hal_crypto_decrypt(const uint8_t* input, uint8_t* output, size_t size) {
-    memcpy(output, input, size);
-    return true;
+    return cipher(MBEDTLS_AES_DECRYPT, input, output, size);
 }
