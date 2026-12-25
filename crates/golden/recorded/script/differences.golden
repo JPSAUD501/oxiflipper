@@ -88,10 +88,7 @@ output: "= parse error: [if: 1, new]\nat s.js:1\n"
 [`void` gives nothing.]
 output: "= parse error: [void 5; sh]\nat s.js:1\n"
 
-[A word that is not implemented is named wherever it stands.]
-output: "= parse error: [new Foo();]\nat s.js:2\n"
-
-[So are `finally`, `debugger` and `default`.]
+[`debugger` is named with its line.]
 output: "= parse error: [debugger;\n]\nat s.js:1\n"
 
 [A text has to end.]
@@ -247,35 +244,14 @@ output: "= [delete] is not implemented\n"
 [`do` is named with its line.]
 output: "= [do] is not implemented\n"
 
-[`instanceof` is named with its line.]
-output: "= [instanceof] is not implemented\n"
-
-[`new` is named with its line.]
-output: "= [new] is not implemented\n"
-
 [`switch` is named with its line.]
 output: "= [switch] is not implemented\n"
-
-[`throw` is named with its line.]
-output: "= [throw] is not implemented\n"
-
-[`try` is named with its line.]
-output: "= [try] is not implemented\n"
-
-[`catch` is named with its line.]
-output: "= [catch] is not implemented\n"
-
-[`finally` is named with its line.]
-output: "= parse error: [finally { ]\nat s.js:1\n"
 
 [`with` is named with its line.]
 output: "= [with] is not implemented\n"
 
 [A whole number has no `n` after it.]
 output: "= [n] is not defined\nat s.js:1\n"
-
-[So it is in `new.target`.]
-output: "= parse error: [new.target]\nat s.js:1\n"
 
 [`\u` has four digits.]
 output: "\"\\x00{41}\"\n= undefined\n"

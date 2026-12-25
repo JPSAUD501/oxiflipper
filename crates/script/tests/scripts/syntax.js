@@ -124,6 +124,8 @@ let s = "abc"; s.x = 1; show(s);
 
 //--
 let f = function(){}; f.x = 1; show(f.x);
+//> 1
+//> = undefined
 
 //--
 let n = 5; show(n.x);
@@ -151,9 +153,12 @@ let b = Uint8Array([1,2,3]); show(b.length, b.buffer, b.byteLength); show(b.foo)
 
 //--
 let f = function(){}; show(f.foo);
+//> undefined
+//> = undefined
 
 //--
 let f = function(){}; f.foo = 1;
+//> = 1
 
 //--
 let a = 1; let b = 2; a = b = 3; show(a,b);

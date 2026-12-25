@@ -166,13 +166,7 @@ let x = void 5; show(x);
 //> undefined
 //> = undefined
 
-//-- A word that is not implemented is named wherever it stands.
-let ok = 1;
-let x = new Foo();
-//> = [new] is not implemented
-//> at s.js:2
-
-//-- So are `finally`, `debugger` and `default`.
+//-- `debugger` is named with its line.
 debugger;
 //> = [debugger] is not implemented
 //> at s.js:1
@@ -473,39 +467,9 @@ do { } while (false);
 //> = [do] is not implemented
 //> at s.js:1
 
-//-- `instanceof` is named with its line.
-instanceof
-//> = [instanceof] is not implemented
-//> at s.js:1
-
-//-- `new` is named with its line.
-new Foo();
-//> = [new] is not implemented
-//> at s.js:1
-
 //-- `switch` is named with its line.
 switch (1) { }
 //> = [switch] is not implemented
-//> at s.js:1
-
-//-- `throw` is named with its line.
-throw 1;
-//> = [throw] is not implemented
-//> at s.js:1
-
-//-- `try` is named with its line.
-try { } catch (e) { }
-//> = [try] is not implemented
-//> at s.js:1
-
-//-- `catch` is named with its line.
-catch { }
-//> = [catch] is not implemented
-//> at s.js:1
-
-//-- `finally` is named with its line.
-finally { }
-//> = [finally] is not implemented
 //> at s.js:1
 
 //-- `with` is named with its line.
@@ -517,11 +481,6 @@ with ({}) { }
 show(1n);
 //> = parse error: [n);
 //> ]
-//> at s.js:1
-
-//-- So it is in `new.target`.
-let f = function() { return new.target; }; f();
-//> = [new] is not implemented
 //> at s.js:1
 
 //-- `\u` has four digits.

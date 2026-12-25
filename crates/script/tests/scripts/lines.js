@@ -118,6 +118,8 @@ print.apply(null, [1, 2]);
 
 //--
 let f = function() {}; show(f.call);
+//> undefined
+//> = undefined
 
 //--
 let r = function(n) { return r(n + 1); }; let i = 0; print("x");
