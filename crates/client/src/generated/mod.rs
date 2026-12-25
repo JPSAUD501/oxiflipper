@@ -90,13 +90,16 @@ pub const TOOLS: [(&str, &str); 11] = [
 ];
 
 /// Why something was not done, and what a person or a model reads about it.
-pub const PROBLEMS: [(&str, &str); 18] = [
+pub const PROBLEMS: [(&str, &str); 19] = [
     ("UNSUPPORTED", "This device does not know the operation, or cannot do it yet."),
     ("NOT_PAIRED", "Nobody paired this program. Ask with \"pair\"."),
     ("REFUSED", "The person said no. Do not ask again, unless the person says so."),
     ("NOT_ANSWERED", "The person did not answer in time."),
     ("LOCKED", "The device is locked."),
-    ("BUSY", "Something else is going on. When it is a job, `job` says which."),
+    (
+        "BUSY",
+        "Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which.",
+    ),
     ("INVALID", "What was asked makes no sense."),
     ("NOT_FOUND", "There is no such file, job or row."),
     ("CHANGED", "The screen is not the one that was read. Look again."),
@@ -112,4 +115,8 @@ pub const PROBLEMS: [(&str, &str); 18] = [
     ("REGION", "It is not allowed where the device is."),
     ("FAILED", "It did not work."),
     ("EXISTS", "There is something with that name already."),
+    (
+        "TOO_MANY_OPEN",
+        "Too many screens are open on the device, one over the other. Go back first, and then ask again.",
+    ),
 ];

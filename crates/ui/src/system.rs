@@ -4,7 +4,7 @@
 //! [`areas!`](crate::areas) makes from one line for each.
 
 use oxiflipper_design::Touch;
-use oxiflipper_protocol::oxi::{Effect, JobFound, Operation, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 
 use crate::{
     app::{App, Change, Device, Nature},
@@ -26,6 +26,7 @@ pub const LARGEST_AREA: usize = 4096;
 /// The same for what the works of an area keep: the timings of a long signal, or the dump of a card of 4 KB, with what
 /// says which parts of it are known.
 pub const LARGEST_HELD: usize = 5 * 1024;
+const _: () = assert!(OPEN < Place::MOST, "the shell does not know whose each of them is");
 
 /// One of each thing, made from all areas.
 pub trait Registry: Sized + 'static {
@@ -60,6 +61,7 @@ pub trait Screens<R: Registry> {
     fn stop(&mut self, with: &mut With<'_, '_, R>) -> Step;
     fn returned(&mut self, returned: Returned<'_>, with: &mut With<'_, '_, R>) -> Step;
     fn fold(&self) -> Option<Spot>;
+    fn is_unsaved(&self) -> bool;
     fn work(&self) -> Option<R::Work>;
     fn begins(&mut self, work: &R::Work);
     fn heard(&mut self, work: &R::Work, told: Told<R::Found>, with: &mut With<'_, '_, R>) -> Step;
@@ -115,8 +117,8 @@ pub struct System<R: Registry> {
     chain: [Option<Link>; OPEN + FOLDED],
     /// How many have opened so far.
     openings: u32,
-    /// A program opened the last one, nobody did anything on it since, and it has nothing that would be lost. The next
-    /// one that a program opens takes its place.
+    /// A program opened the last one, and nobody did anything on it since. The next one that a program opens takes its
+    /// place, unless something would be lost with it.
     is_asked: bool,
     pub options: R::Options,
 }
@@ -177,7 +179,8 @@ impl<R: Registry> System<R> {
     }
 
     fn room(&self, is_asking: bool) -> Result<Room, ProblemCode> {
-        if let Some(Link::Open(at)) = self.links().last().filter(|_| is_asking && self.is_asked) {
+        if let Some(Link::Open(at)) = self.links().last().filter(|_| is_asking && self.is_asked && !self.top().is_unsaved())
+        {
             return Ok(Room::Last(at));
         }
         if let Some(at) = self.rooms.iter().position(Option::is_none) {
@@ -187,13 +190,13 @@ impl<R: Registry> System<R> {
         let below = self.links().enumerate().take(self.links().count().saturating_sub(1));
         let folds = { below }.find_map(|(link, one)| match one {
             Link::Open(at) => {
-                let spot = self.rooms[at].as_ref().and_then(|(_, here)| here.fold())?;
+                let spot = self.rooms[at].as_ref().filter(|(_, here)| !here.is_unsaved())?.1.fold()?;
                 Some(Room::Fold { link, spot })
             }
             Link::Folded(_) => None,
         });
         // A program does not take the way back from the person.
-        folds.filter(|_| !is_asking || self.folded.iter().any(Option::is_none)).ok_or(ProblemCode::Busy)
+        folds.filter(|_| !is_asking || self.folded.iter().any(Option::is_none)).ok_or(ProblemCode::TooManyOpen)
     }
 
     /// `room` is from [`System::room`].
@@ -242,7 +245,11 @@ impl<R: Registry> System<R> {
         device: &mut Device<'_>,
     ) -> Result<Change, ProblemCode> {
         if R::CARDS.first().is_some_and(|first| first.name == area) {
-            // The first screen is there already, under what is open. So to go there closes all of that.
+            // The first screen is there already, under what is open. So to go there closes all of that. The person sees
+            // what they throw away with it, and a program that says a name does not.
+            if is_asking && self.rooms.iter().flatten().any(|(_, here)| here.is_unsaved()) {
+                return Err(ProblemCode::Busy);
+            }
             if to == To::Screen(At::START) {
                 return Ok(self.close(device));
             }
@@ -395,8 +402,6 @@ impl<R: Registry> App for System<R> {
     }
 
     fn heard(&mut self, work: &R::Work, told: Told<R::Found>, device: &mut Device<'_>) -> Change {
-        // What was heard or read from a card does not come again when somebody asks for it, as a file does.
-        self.is_asked &= !matches!(told, Told::Found(_)) || work.effect() <= Effect::Reads;
         let (top, options) = self.top_mut();
         let step = top.heard(work, told, &mut With { options, device });
         self.follow_here(step, device)
@@ -690,6 +695,12 @@ macro_rules! areas {
             fn fold(&self) -> Option<$crate::Spot> {
                 match self {
                     $(Self::$Name(area) => $crate::Area::fold(area),)*
+                }
+            }
+
+            fn is_unsaved(&self) -> bool {
+                match self {
+                    $(Self::$Name(area) => $crate::Area::is_unsaved(area),)*
                 }
             }
 

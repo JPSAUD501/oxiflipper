@@ -354,8 +354,9 @@ pub enum Returned<'a> {
     /// opened over the area, which it did not ask for.
     Left,
     Answer(&'a Answer),
-    /// It did not open. [`ProblemCode::NotFound`] is for what this device does not have, and [`ProblemCode::Busy`] for
-    /// when every area that is open would lose something: [`common::TOO_MANY`](crate::words::common::TOO_MANY) says so.
+    /// It did not open. [`ProblemCode::NotFound`] is for what this device does not have, and
+    /// [`ProblemCode::TooManyOpen`] for when every area that is open would lose something:
+    /// [`common::TOO_MANY`](crate::words::common::TOO_MANY) says so.
     NotOpened(ProblemCode),
 }
 
@@ -416,12 +417,16 @@ pub trait Area: Sized {
         Change::Returned.into()
     }
 
-    /// Where to begin this again so that the person finds it as it is now, or nothing when something would be lost by that,
-    /// such as what they learned and did not save. There is room for only a few areas. When one more opens, the lowest
-    /// one that can makes room, and opens again on the way back.
+    /// Where to begin this again so that the person finds it as it is now, or nothing when something would be lost by that.
+    /// There is room for only a few areas. When one more opens, the lowest one that can makes room, and opens again on the
+    /// way back. One that [is unsaved](Area::is_unsaved) never does.
     fn fold(&self) -> Option<Spot> {
         None
     }
+
+    /// Whether something in here would be lost with it, and does not come again when somebody asks for it: a remote that
+    /// was learned, a card that was read, a text that was typed. No program closes the area then.
+    fn is_unsaved(&self) -> bool;
 
     /// One of the operations of its card. The area opens where its screen shows that, with the same work as if the person
     /// had gone there.
@@ -468,6 +473,10 @@ impl Area for Planned {
     }
 
     fn touch(&mut self, _: Touch, _: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        match *self {}
+    }
+
+    fn is_unsaved(&self) -> bool {
         match *self {}
     }
 

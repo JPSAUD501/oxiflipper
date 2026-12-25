@@ -150,6 +150,10 @@ impl Area for Settings {
         })
     }
 
+    fn is_unsaved(&self) -> bool {
+        false
+    }
+
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
         give("", Self(Screen::Rows { selected: Setting::Language }));
         give("", Self(Screen::Language { selected: Language::English }));
