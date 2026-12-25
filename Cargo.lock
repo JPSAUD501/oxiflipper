@@ -1578,9 +1578,12 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-barcode",
  "oxiflipper-counter",
+ "oxiflipper-game-2048",
  "oxiflipper-kit",
  "oxiflipper-qrcode",
+ "oxiflipper-reversi",
  "oxiflipper-tetris",
+ "oxiflipper-tictactoe",
 ]
 
 [[package]]
@@ -1722,6 +1725,16 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-game-2048"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -1900,6 +1913,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-reversi"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-script"
 version = "0.1.0"
 dependencies = [
@@ -1952,6 +1976,17 @@ dependencies = [
 
 [[package]]
 name = "oxiflipper-tetris"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-tictactoe"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",

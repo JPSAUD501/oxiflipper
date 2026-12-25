@@ -16,6 +16,11 @@ pub trait Visit {
 pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_barcode::Barcode>();
     visit.visit::<oxiflipper_counter::Counter>();
+    visit.visit::<oxiflipper_game_2048::Game2048>();
+    visit.visit::<oxiflipper_gameoflife::GameOfLife>();
     visit.visit::<oxiflipper_qrcode::QrCode>();
+    visit.visit::<oxiflipper_reversi::Reversi>();
     visit.visit::<oxiflipper_tetris::Tetris>();
+    visit.visit::<oxiflipper_tictactoe::TicTacToe>();
+    visit.visit::<oxiflipper_umpire_indicator::UmpireIndicator>();
 }
