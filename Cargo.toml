@@ -15,6 +15,7 @@ publish = false
 [workspace.dependencies]
 oxiflipper-client = { path = "crates/client" }
 oxiflipper-design = { path = "crates/design" }
+oxiflipper-expansion = { path = "protocols/expansion" }
 oxiflipper-files = { path = "crates/files" }
 oxiflipper-gallery = { path = "crates/gallery" }
 oxiflipper-golden = { path = "crates/golden" }

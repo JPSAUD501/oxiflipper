@@ -28,9 +28,15 @@ embassy-time-driver.workspace = true
 embassy-time-queue-utils.workspace = true
 panic-probe = { version = "1.0.0", features = ["print-defmt"] }
 oxiflipper-design.workspace = true
+oxiflipper-expansion.workspace = true
+oxiflipper-header.workspace = true
 oxiflipper-parts.workspace = true
 oxiflipper-turns.workspace = true
 oxiflipper-ui.workspace = true
+
+# For the examples. Embassy brings it anyway.
+[dev-dependencies]
+heapless = "0.9.4"
 
 [lints]
 workspace = true

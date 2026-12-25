@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What the serial ports do while no job has them: each waits for an expansion module, writes the log, or rests. Whoever
+//! wants one asks here, and gets it from whatever is there. The person's settings say what a port does.
+//!
+//! Waiting costs nothing. The port is off, and only the falling edge of a module that calls wakes the chip.
+
+use core::{
+    cell::Cell,
+    future::pending,
+    mem,
+    ops::{Deref, DerefMut},
+    sync::atomic::{AtomicU8, Ordering::Relaxed},
+};
+
+use embassy_futures::select::{Either, Either3, select, select3};
+use embassy_stm32::gpio::Pull;
+use embassy_sync::{
+    blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
+    pipe::Pipe,
+    signal::Signal,
+};
+use embassy_time::{Instant, Timer};
+use oxiflipper_expansion::{Host, Order, Port as ModulePort, PortUse, Power};
+use oxiflipper_header::{Asker, Line, Unfit};
+
+use super::{
+    Header, Loose,
+    edges::{self, Edges},
+    five_volts,
+    serial::{Came, Closed, Port, Ways, Which},
+};
+use crate::{
+    shared::{LowPowerSerial, Serial, Shared},
+    turns::{Rest, Turn, Turns},
+};
+
+/// What the person chose. Nobody reads the files of it yet, so it is what a new Flipper has: modules on TX and RX, and no
+/// log. (Upstream writes its log there from the start.)
+#[derive(Clone, Copy)]
+struct Settings {
+    modules: Option<Which>,
+    log: Option<(Which, Line)>,
+}
+
+static SETTINGS: CriticalSectionMutex<Cell<Settings>> =
+    CriticalSectionMutex::new(Cell::new(Settings { modules: Some(Which::Usart), log: None }));
+
+/// How many jobs have each port or wait for it.
+static WANTED: [AtomicU8; 2] = [AtomicU8::new(0), AtomicU8::new(0)];
+/// The settings are others, or somebody came or went.
+static NEWS: [Signal<CriticalSectionRawMutex, ()>; 2] = [Signal::new(), Signal::new()];
+
+fn tell_all() {
+    for news in &NEWS {
+        news.signal(());
+    }
+}
+
+/// Where to look for modules, or nowhere. One that is connected elsewhere is let go.
+pub fn listen(port: Option<Which>) {
+    SETTINGS.lock(|all| all.set(Settings { modules: port, ..all.get() }));
+    tell_all();
+}
+
+/// Where the log goes, or nowhere. A line that the port cannot do changes nothing.
+pub fn log_to(place: Option<(Which, Line)>) -> Result<(), Unfit> {
+    if let Some((port, line)) = place {
+        port.fit(line)?;
+    }
+    SETTINGS.lock(|all| all.set(Settings { log: place, ..all.get() }));
+    tell_all();
+    Ok(())
+}
+
+static LOG: Pipe<CriticalSectionRawMutex, 256> = Pipe::new();
+
+/// Some more of the log. It never waits: what has no place is lost, and it says how much was not.
+pub fn log(bytes: &[u8]) -> usize {
+    if SETTINGS.lock(|cell| cell.get()).log.is_none() {
+        return bytes.len();
+    }
+    let mut taken = 0;
+    while let Ok(more) = LOG.try_write(&bytes[taken..])
+        && taken + more < bytes.len()
+    {
+        taken += more;
+    }
+    taken
+}
+
+/// One of the ports with its pins, for a job, until this is dropped.
+pub struct Lent<T: Rest + 'static> {
+    /// Dropped first, so that what waits in the background finds the port at rest.
+    turn: Turn<'static, T>,
+    _wish: Wish,
+}
+
+impl<T: Rest> Deref for Lent<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.turn
+    }
+}
+
+impl<T: Rest> DerefMut for Lent<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.turn
+    }
+}
+
+/// While there is one, nothing in the background takes the port.
+struct Wish(Which);
+
+impl Wish {
+    fn new(port: Which) -> Self {
+        WANTED[port as usize].fetch_add(1, Relaxed);
+        NEWS[port as usize].signal(());
+        Self(port)
+    }
+}
+
+impl Drop for Wish {
+    fn drop(&mut self) {
+        WANTED[self.0 as usize].fetch_sub(1, Relaxed);
+        NEWS[self.0 as usize].signal(());
+    }
+}
+
+/// TX and RX, from a module or the log. It waits for another job that has them.
+pub async fn serial(shared: &'static Shared) -> Lent<Serial> {
+    let wish = Wish::new(Which::Usart);
+    Lent { turn: shared.serial.take().await, _wish: wish }
+}
+
+/// The same for C1 and C0, also when they are for I2C.
+pub async fn low_power_serial(shared: &'static Shared) -> Lent<LowPowerSerial> {
+    let wish = Wish::new(Which::Lpuart);
+    Lent { turn: shared.low_power_serial.take().await, _wish: wish }
+}
+
+/// Whether another job has the port or waits for it, for a screen that has to say so.
+pub fn is_lent(port: Which) -> bool {
+    WANTED[port as usize].load(Relaxed) > 0
+}
+
+/// A module that is there would lose its port, so a screen may ask first.
+pub fn has_module() -> bool {
+    HAS_MODULE.lock(|cell| cell.get())
+}
+
+static HAS_MODULE: CriticalSectionMutex<Cell<bool>> = CriticalSectionMutex::new(Cell::new(false));
+
+#[embassy_executor::task(pool_size = 2)]
+pub async fn run(port: Which, shared: &'static Shared) {
+    match port {
+        Which::Usart => serve(port, &shared.serial, |part| Header::new(None, Some(part), None)).await,
+        Which::Lpuart => serve(port, &shared.low_power_serial, |part| Header::new(None, None, Some(part))).await,
+    }
+}
+
+async fn serve<T: Rest>(port: Which, turns: &'static Turns<T>, header: fn(&mut T) -> Header<'_>) {
+    let news = &NEWS[port as usize];
+    loop {
+        let now = SETTINGS.lock(|cell| cell.get());
+        let listens = now.modules == Some(port);
+        let log = now.log.filter(|(other, _)| *other == port).map(|(_, line)| line);
+        if is_lent(port) || (!listens && log.is_none()) {
+            news.wait().await;
+            continue;
+        }
+        let mut turn = turns.take().await;
+        let header = header(&mut turn);
+        // Dropped halfway, all of it lets go: a module finds out because nobody answers.
+        if let Either::Second(Err(why)) = select(news.wait(), work(&header, port, listens, log)).await {
+            defmt::warn!("a serial port does not open: {}", defmt::Debug2Format(&why));
+            news.wait().await;
+        }
+    }
+}
+
+/// What the port is for now.
+enum Now<'h> {
+    Rests,
+    Listens(Listens<'h>),
+    Speaks(Port<'h>),
+}
+
+/// A module may call, and meanwhile the log can go out.
+struct Listens<'h> {
+    _edge: edges::Line<'h>,
+    /// Its pull holds the line up.
+    _wire: Loose<'h>,
+    log: Option<Port<'h>>,
+}
+
+enum Event {
+    Called,
+    Came(Came),
+    Time,
+    Log(usize),
+}
+
+/// The line fell while the port waited for a module.
+static CALLED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+/// What a module had is not there any more when nobody talks to it.
+struct Served;
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        HAS_MODULE.lock(|has| has.set(false));
+        five_volts::ask(Asker::Module, false);
+    }
+}
+
+async fn work(header: &Header<'_>, port: Which, listens: bool, log: Option<Line>) -> Result<(), Closed> {
+    let mut text = [0; 64];
+    if !listens {
+        let Some(line) = log else { return Ok(()) };
+        let mut open = Port::open(header, port, line, Ways::Speaks)?;
+        loop {
+            let count = LOG.read(&mut text).await;
+            open.speaks.say(&text[..count]).await;
+        }
+    }
+
+    let _served = Served;
+    let place = match port {
+        Which::Usart => ModulePort::Usart,
+        Which::Lpuart => ModulePort::Lpuart,
+    };
+    let mut host = Host::new(Some(place));
+    let mut now = Now::Rests;
+    let mut bytes = [0; 64];
+    // The ones that came and that the host did not take yet: it says when it has to do something first.
+    let mut waiting = 0..0;
+    loop {
+        while let Some(order) = host.next(millis()) {
+            match order {
+                Order::Port(PortUse::Free) => now = Now::Rests,
+                Order::Port(PortUse::Listen(_)) => {
+                    // What had the pins goes before others have them.
+                    drop(mem::replace(&mut now, Now::Rests));
+                    now = Now::Listens(listen_on(header, port, log).await?);
+                }
+                // All that was sent is out, because `say` waits for that.
+                Order::Port(PortUse::Speak { speed, .. }) => {
+                    if let Now::Speaks(open) = &mut now {
+                        open.change(Line::at(speed)).map_err(Closed::Unfit)?;
+                    } else {
+                        drop(mem::replace(&mut now, Now::Rests));
+                        now = Now::Speaks(Port::open(header, port, Line::at(speed), Ways::Both)?);
+                    }
+                }
+                Order::Send(packet) => {
+                    if let Now::Speaks(open) = &mut now {
+                        open.speaks.say(&packet).await;
+                    }
+                }
+                Order::Power(power) => five_volts::ask(Asker::Module, power == Power::On),
+                Order::Connected => {
+                    defmt::info!("a module is there");
+                    HAS_MODULE.lock(|has| has.set(true));
+                }
+                // Nobody answers the messages that go through it yet, and the module hears that.
+                Order::OpenSession => host.opened(false, millis()),
+                Order::CloseSession => {}
+                Order::Gone(why) => {
+                    defmt::info!("the module is gone: {}", defmt::Debug2Format(&why));
+                    HAS_MODULE.lock(|has| has.set(false));
+                }
+            }
+        }
+        if !waiting.is_empty() {
+            waiting.start += host.feed(&bytes[waiting.clone()], millis());
+            continue;
+        }
+
+        let time = until(host.wakes_at());
+        let event = match &mut now {
+            Now::Rests => {
+                time.await;
+                Event::Time
+            }
+            Now::Speaks(open) => match select(open.hears.hear(&mut bytes), time).await {
+                Either::First(came) => Event::Came(came),
+                Either::Second(()) => Event::Time,
+            },
+            Now::Listens(Listens { log, .. }) => {
+                let has_log = log.is_some();
+                let more = async {
+                    if !has_log {
+                        pending::<()>().await;
+                    }
+                    LOG.read(&mut text).await
+                };
+                match select3(CALLED.wait(), time, more).await {
+                    Either3::First(()) => Event::Called,
+                    Either3::Second(()) => Event::Time,
+                    Either3::Third(count) => Event::Log(count),
+                }
+            }
+        };
+        match event {
+            Event::Called => host.called(millis()),
+            Event::Came(Came::Bytes(count)) => waiting = 0..count,
+            Event::Came(Came::Quiet) => {}
+            Event::Came(Came::Late(_) | Came::Wrong(_)) => host.line_error(millis()),
+            Event::Time => host.tick(millis()),
+            Event::Log(count) => {
+                if let Now::Listens(Listens { log: Some(open), .. }) = &mut now {
+                    open.speaks.say(&text[..count]).await;
+                }
+            }
+        }
+    }
+}
+
+async fn listen_on<'h>(header: &'h Header<'_>, port: Which, log: Option<Line>) -> Result<Listens<'h>, Closed> {
+    let pin = port.hears_on();
+    let mut wire = header.pin(pin)?;
+    wire.hear(Pull::Up);
+    // The pull needs a moment for what is plugged in, and that is no call.
+    Timer::after_millis(1).await;
+    CALLED.reset();
+    let edge = edges::Line::new(header, pin, Edges::Falling, |_, _| CALLED.signal(()))?;
+    let log = log.map(|line| Port::open(header, port, line, Ways::Speaks)).transpose()?;
+    Ok(Listens { _edge: edge, _wire: wire, log })
+}
+
+/// Since the start, in milliseconds.
+fn millis() -> u64 {
+    Instant::now().as_millis()
+}
+
+async fn until(time: Option<u64>) {
+    match time {
+        Some(time) => Timer::at(Instant::from_millis(time)).await,
+        None => pending().await,
+    }
+}

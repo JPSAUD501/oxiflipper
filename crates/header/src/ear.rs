@@ -108,6 +108,16 @@ impl<const SIZE: usize> Ear<SIZE> {
         Some(Heard::Bytes(from..(from + count as usize).min(SIZE)))
     }
 
+    /// Whether [`next`](Self::next) has something.
+    pub const fn has_more(&self, left: usize) -> bool {
+        self.come(left) > 0 || self.marked > 0 || self.quiet.is_some()
+    }
+
+    /// Whether the line went quiet, and nobody was told yet.
+    pub const fn rests(&self) -> bool {
+        self.quiet.is_some()
+    }
+
     /// The reader has a copy of these many. It is no good when the DMA ran over them meanwhile, and then the next thing to
     /// hear is that it was late.
     #[must_use]

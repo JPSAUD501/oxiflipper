@@ -22,7 +22,7 @@ fn a_pin_is_found_by_its_number_and_by_both_names() {
 /// The emulator, which knows nothing of us, reads 230215 baud out of the port of upstream's log. It cuts what is 230215.8.
 #[test]
 fn a_speed_is_what_upstream_makes_of_it() {
-    let line = Line::at(230_400).for_usart(CLOCK).unwrap();
+    let line = Line::at(230_400).for_usart(CLOCK).expect("a usual speed");
     assert_eq!((line.prescaler, line.divider, line.speed), (0, 278, 230_216));
 }
 
@@ -37,7 +37,7 @@ fn a_port_takes_the_formats_that_fit_in_it() {
         (7, Parity::None, 0b10, 0x7f),
         (6, Parity::Odd, 0b10, 0x3f),
     ] {
-        let registers = line(bits, parity, Stop::Two).for_low_power(CLOCK).unwrap();
+        let registers = line(bits, parity, Stop::Two).for_low_power(CLOCK).expect("a format that fits");
         assert_eq!((registers.length, registers.mask), (length, mask), "{bits} {parity:?}");
     }
     for (bits, parity) in [(6, Parity::None), (9, Parity::Even), (5, Parity::Odd), (255, Parity::Odd)] {
@@ -73,7 +73,7 @@ proptest! {
     #[test]
     fn every_speed_comes_out_close(speed in Line::SPEEDS) {
         for registers in [Line::at(speed).for_usart(CLOCK), Line::at(speed).for_low_power(CLOCK)] {
-            let real = registers.unwrap().speed;
+            let real = registers.expect("a speed that it has").speed;
             let limit = if speed <= 1_000_000 { speed / 100 } else { speed / 25 };
             prop_assert!(real.abs_diff(speed) <= limit, "{real} for {speed}");
         }
@@ -82,7 +82,7 @@ proptest! {
     #[test]
     fn pulses_come_out_as_asked(hertz in 1..=Pulses::FASTEST, percent in 0..=100_u8) {
         for pulses in [Pulses::on_a7(hertz, percent), Pulses::on_a4(hertz, percent)] {
-            let pulses = pulses.unwrap();
+            let pulses = pulses.expect("a frequency that it has");
             prop_assert!((2..=1 << 16).contains(&pulses.period) && pulses.high <= pulses.period);
             let asked = u64::from(hertz) * 1_000;
             prop_assert!(u64::from(pulses.millihertz()).abs_diff(asked) <= asked / 300 + 1, "{pulses:?}");

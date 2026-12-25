@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Pulses that go on by themselves: TIM1 makes the ones on A7, and LPTIM2 the ones on A4.
+
+use embassy_stm32::{
+    gpio::{AfType, Level, OutputType, Speed},
+    pac::{self, lptim::vals::Presc, rcc::vals::Lptim2sel, timer::vals::Ocm},
+    peripherals::{LPTIM2, TIM1},
+    rcc,
+};
+use oxiflipper_header::{Beat, Pin, Pulses};
+
+use super::{Claim, Header, Parts, Refusal, Wire, wire};
+
+/// The pin has its pulses until this is dropped.
+pub struct Beats<'h> {
+    wire: Wire,
+    pin: Pin,
+    now: Pulses,
+    _claim: Claim<'h>,
+}
+
+impl<'h> Beats<'h> {
+    /// Up to [`Pulses::FASTEST`]. They start at the end of this, with a whole one.
+    pub fn new(header: &'h Header<'_>, pin: Pin, hertz: u32, percent: u8) -> Result<Self, Refusal> {
+        let now = pulses(pin, hertz, percent)?;
+        let timer = if pin == Pin::A7 { Parts::TIMER_1 } else { Parts::LOW_POWER_TIMER_2 };
+        let claim = header.claim(Parts::pin(pin).and(timer))?;
+        let mut beats = Self { wire: wire(pin), pin, now, _claim: claim };
+        beats.start();
+        Ok(beats)
+    }
+
+    /// Others from here on. The one that is on its way is cut short.
+    pub fn change(&mut self, hertz: u32, percent: u8) -> Result<(), Refusal> {
+        self.now = pulses(self.pin, hertz, percent)?;
+        self.start();
+        Ok(())
+    }
+
+    /// What comes out, which can be a little off from what was asked.
+    pub const fn now(&self) -> Pulses {
+        self.now
+    }
+
+    fn start(&mut self) {
+        if self.now.stands_still() {
+            self.wire.set_level(if self.now.high == 0 { Level::Low } else { Level::High });
+            self.wire.set_as_output(Speed::VeryHigh);
+            self.stop();
+            return;
+        }
+        let function = if self.pin == Pin::A7 {
+            start_timer_1(self.now);
+            1
+        } else {
+            start_low_power_timer_2(self.now);
+            14
+        };
+        self.wire.set_as_af_unchecked(function, AfType::output(OutputType::PushPull, Speed::VeryHigh));
+    }
+
+    fn stop(&self) {
+        if self.pin == Pin::A7 {
+            rcc::disable::<TIM1>();
+        } else {
+            rcc::disable::<LPTIM2>();
+        }
+    }
+}
+
+impl Drop for Beats<'_> {
+    fn drop(&mut self) {
+        // Before the timer stops, which can be in the middle of a pulse.
+        self.wire.set_as_analog();
+        self.stop();
+    }
+}
+
+fn pulses(pin: Pin, hertz: u32, percent: u8) -> Result<Pulses, Refusal> {
+    match pin {
+        Pin::A7 => Pulses::on_a7(hertz, percent),
+        Pin::A4 => Pulses::on_a4(hertz, percent),
+        _ => None,
+    }
+    .ok_or(Refusal::Unable)
+}
+
+fn start_timer_1(pulses: Pulses) {
+    rcc::enable_and_reset::<TIM1>();
+    let timer = pac::TIM1;
+    timer.psc().write_value((pulses.divider - 1) as u16);
+    timer.arr().write(|w| w.set_arr((pulses.period - 1) as u16));
+    timer.ccr(0).write(|w| w.set_ccr(pulses.high as u16));
+    timer.ccmr_output(0).write(|w| w.set_ocm(0, Ocm::PwmMode1));
+    // A7 is the other output of this channel. It is the same as the channel while that one is off.
+    timer.ccer().write(|w| w.set_ccne(0, true));
+    timer.bdtr().write(|w| w.set_moe(true));
+    timer.egr().write(|w| w.set_ug(true));
+    timer.cr1().write(|w| w.set_cen(true));
+}
+
+fn start_low_power_timer_2(pulses: Pulses) {
+    // Its clock may only change while it is off.
+    rcc::disable::<LPTIM2>();
+    cortex_m::interrupt::free(|_| {
+        pac::RCC.ccipr().modify(|w| {
+            w.set_lptim2sel(match pulses.beat {
+                Beat::Core => Lptim2sel::Pclk1,
+                Beat::Crystal => Lptim2sel::Lse,
+            });
+        });
+    });
+    rcc::enable_and_reset::<LPTIM2>();
+    let timer = pac::LPTIM2;
+    timer.cfgr().write(|w| {
+        w.set_presc(Presc::from_bits(pulses.divider.trailing_zeros() as u8));
+        // High from the start of a round to the match, as upstream has it.
+        w.set_wavpol(pac::lptim::vals::Wavpol::Negative);
+    });
+    timer.cr().write(|w| w.set_enable(true));
+    timer.arr().write(|w| w.set_arr((pulses.period - 1) as u16));
+    // With the slow crystal it takes about three ticks to have them, 0.1 ms.
+    while !timer.isr().read().arrok() {}
+    timer.cmp().write(|w| w.set_cmp(pulses.high as u16));
+    while !timer.isr().read().cmpok(0) {}
+    timer.cr().modify(|w| w.set_cntstrt(true));
+}

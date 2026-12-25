@@ -29,7 +29,7 @@ impl Port {
         for _ in 0..count {
             self.ring[self.came as usize % SIZE] = self.came as u8;
             self.came += 1;
-            if self.came as usize % SIZE == 0 {
+            if self.left() == SIZE {
                 self.ear.round();
             }
         }
@@ -90,7 +90,7 @@ proptest! {
                     }
                     Some(Heard::Late(count)) => place += count,
                     Some(Heard::Wrong(what)) => {
-                        let (mark, expected) = marks.pop_front().unwrap();
+                        let (mark, expected) = marks.pop_front().expect("nothing was wrong");
                         prop_assert_eq!(what, expected);
                         prop_assert!(mark <= place, "it was told before its place");
                     }

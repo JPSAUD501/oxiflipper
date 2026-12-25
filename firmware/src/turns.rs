@@ -17,6 +17,7 @@ use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 pub use oxiflipper_turns::Rest;
 
 pub type Turns<T> = oxiflipper_turns::Turns<CriticalSectionRawMutex, T>;
+pub type Turn<'t, T> = oxiflipper_turns::Turn<'t, CriticalSectionRawMutex, T>;
 
 /// Every register as after a reset of the chip, and the clock off. Embassy does not reset a peripheral whose clock it
 /// finds on, so that goes off first.

@@ -1,0 +1,486 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The drivers of the header, told what to do over TX and RX, one line for each thing. scripts/header-test/run.py puts them
+//! on trial with it, in the emulator. A new line drops what the one before it is doing, wherever that is, which is how a
+//! job of the firmware ends too.
+
+#![no_std]
+#![no_main]
+
+use core::fmt::Write;
+
+use cortex_m::asm;
+use defmt_rtt as _;
+use embassy_executor::InterruptExecutor;
+use embassy_futures::{
+    select::{Either, select},
+    yield_now,
+};
+use embassy_stm32::{
+    gpio::{Level, Pull},
+    interrupt,
+    interrupt::InterruptExt,
+    pac, spi,
+};
+use embassy_time::{Duration, Timer};
+use oxiflipper_header::{Asker, Line, Parity, Pin, Scale, Stop};
+use panic_probe as _;
+
+#[path = "../src/bench.rs"]
+mod bench;
+#[path = "../src/board.rs"]
+#[allow(dead_code, reason = "this takes only some of it")]
+mod board;
+#[path = "../src/bus.rs"]
+mod bus;
+#[path = "../src/clock.rs"]
+mod clock;
+#[path = "../src/display.rs"]
+#[allow(dead_code, reason = "the board has its wires")]
+mod display;
+#[path = "../src/header/mod.rs"]
+mod header;
+#[path = "../src/interrupts.rs"]
+mod interrupts;
+#[path = "../src/keys.rs"]
+#[allow(dead_code, reason = "the board has its wires")]
+mod keys;
+#[path = "../src/semaphore.rs"]
+mod semaphore;
+#[path = "../src/shared.rs"]
+mod shared;
+#[path = "../src/time.rs"]
+mod time;
+#[path = "../src/turns.rs"]
+mod turns;
+
+use header::{
+    Header,
+    converter::{Converter, Inside},
+    edges::{Change, Edges, Watch},
+    five_volts, modules,
+    one_wire::{Answerer, Answers, Asks, Presence},
+    pulses::Beats,
+    serial::{Came, Hears, Port, Speaks, Ways, Which},
+    wires::{Chip, Chips},
+};
+use shared::Shared;
+
+static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
+
+#[interrupt]
+fn LCD() {
+    // SAFETY: only this interrupt calls it, and it is masked until `start`.
+    unsafe { EXECUTOR.on_interrupt() }
+}
+
+#[cortex_m_rt::entry]
+fn main() -> ! {
+    let board = board::Board::take();
+    let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
+    interrupt::LCD.set_priority(interrupts::TASKS);
+    let tasks = EXECUTOR.start(interrupt::LCD);
+    tasks.spawn(defmt::unwrap!(five_volts::run(&shared.bus)));
+    for port in Which::ALL {
+        tasks.spawn(defmt::unwrap!(modules::run(port, shared)));
+    }
+    tasks.spawn(defmt::unwrap!(console(shared)));
+    loop {
+        asm::wfi();
+    }
+}
+
+type Text = heapless::String<160>;
+
+/// Puts what was heard together until the end of a line. What comes after that is for the next one.
+struct Lines {
+    text: Text,
+    bytes: [u8; 64],
+    waiting: core::ops::Range<usize>,
+}
+
+impl Lines {
+    const fn new() -> Self {
+        Self { text: Text::new(), bytes: [0; 64], waiting: 0..0 }
+    }
+
+    async fn next(&mut self, hears: &mut Hears) -> Text {
+        loop {
+            while let Some(place) = self.waiting.next() {
+                match self.bytes[place] {
+                    b'\n' => return core::mem::take(&mut self.text),
+                    byte => _ = self.text.push(byte.into()),
+                }
+            }
+            match hears.hear(&mut self.bytes).await {
+                Came::Bytes(count) => self.waiting = 0..count,
+                Came::Quiet => {}
+                Came::Late(_) | Came::Wrong(_) => self.text.clear(),
+            }
+        }
+    }
+}
+
+macro_rules! say {
+    ($speaks:expr, $($what:tt)*) => {{
+        let mut text = Text::new();
+        _ = writeln!(text, $($what)*);
+        $speaks.say(text.as_bytes()).await;
+    }};
+}
+
+#[embassy_executor::task]
+async fn console(shared: &'static Shared) {
+    let mut lines = Lines::new();
+    loop {
+        let away = {
+            let mut lent = modules::serial(shared).await;
+            let header = Header::new(None, Some(&mut lent), None);
+            let mut port = defmt::unwrap!(Port::open(&header, Which::Usart, Line::at(115_200), Ways::Both).ok());
+            say!(port.speaks, "ready");
+            talk(shared, &mut lines, &mut port).await
+        };
+        // A module may have the port meanwhile.
+        Timer::after_secs(away).await;
+    }
+}
+
+/// Until somebody says for how many seconds to leave.
+async fn talk(shared: &'static Shared, lines: &mut Lines, port: &mut Port<'_>) -> u64 {
+    let mut line = lines.next(&mut port.hears).await;
+    loop {
+        let mut words = line.split_ascii_whitespace();
+        if words.next() == Some("leave") {
+            say!(port.speaks, "bye");
+            return number(words.next()).into();
+        }
+        let next = {
+            let job = async {
+                let mut bench = shared.bench.take().await;
+                let mut low_power = modules::low_power_serial(shared).await;
+                let header = Header::new(Some(&mut bench), None, Some(&mut low_power));
+                if let Err(why) = act(&header, &line, &mut port.speaks).await {
+                    say!(port.speaks, "no: {why}");
+                }
+                core::future::pending::<()>().await;
+            };
+            match select(lines.next(&mut port.hears), job).await {
+                Either::First(line) => line,
+                Either::Second(()) => return 0,
+            }
+        };
+        line = next;
+    }
+}
+
+fn number(word: Option<&str>) -> u32 {
+    word.and_then(|word| match word.strip_prefix("0x") {
+        Some(hex) => u32::from_str_radix(hex, 16).ok(),
+        None => word.parse().ok(),
+    })
+    .unwrap_or(0)
+}
+
+fn pull(word: Option<&str>) -> Pull {
+    match word {
+        Some("up") => Pull::Up,
+        Some("down") => Pull::Down,
+        _ => Pull::None,
+    }
+}
+
+fn level(word: Option<&str>) -> Level {
+    if word == Some("high") { Level::High } else { Level::Low }
+}
+
+fn why(error: impl core::fmt::Debug) -> Text {
+    let mut text = Text::new();
+    _ = write!(text, "{error:?}");
+    text
+}
+
+/// What one line asks for. All that it has is let go of when the next line comes.
+async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result<(), Text> {
+    let mut words = line.split_ascii_whitespace();
+    let what = words.next().unwrap_or("");
+    let pin = |words: &mut core::str::SplitAsciiWhitespace<'_>| {
+        words.next().and_then(Pin::find).ok_or_else(|| why("which pin?"))
+    };
+    match what {
+        "rest" => say!(speaks, "rests"),
+        "hear" => {
+            let mut wire = header.pin(pin(&mut words)?).map_err(why)?;
+            wire.hear(pull(words.next()));
+            Timer::after_millis(1).await;
+            say!(speaks, "{:?}", wire.level());
+            core::future::pending().await
+        }
+        "drive" | "open" => {
+            let mut wire = header.pin(pin(&mut words)?).map_err(why)?;
+            let level = level(words.next());
+            if what == "drive" {
+                wire.drive(level);
+            } else {
+                wire.drive_open(level, pull(words.next()));
+            }
+            Timer::after_millis(1).await;
+            say!(speaks, "is {:?}", wire.level());
+            core::future::pending().await
+        }
+        // Two that want the same, in one job.
+        "twice" => {
+            let which = pin(&mut words)?;
+            let _first = header.pin(which).map_err(why)?;
+            header.pin(which).map_err(why)?;
+        }
+        "watch" => {
+            let mut watch = Watch::new(header).map_err(why)?;
+            let first = pin(&mut words)?;
+            watch.add(first, pull(words.next()), Edges::Both).map_err(why)?;
+            say!(speaks, "watching");
+            let mut last = header::edges::now();
+            loop {
+                match watch.next().await {
+                    Change::To { is_high, at, .. } => {
+                        say!(speaks, "{} after {}", if is_high { "high" } else { "low" }, at.since(last));
+                        last = at;
+                    }
+                    Change::Missed(_) => say!(speaks, "missed some"),
+                }
+            }
+        }
+        // Nobody reads for a second, and then all that is there.
+        "storm" => {
+            let mut watch = Watch::new(header).map_err(why)?;
+            watch.add(pin(&mut words)?, Pull::None, Edges::Both).map_err(why)?;
+            say!(speaks, "watching");
+            Timer::after_secs(number(words.next()).into()).await;
+            let mut heard = 0;
+            while let Change::To { .. } = watch.next().await {
+                heard += 1;
+            }
+            say!(speaks, "{heard} heard, and too late for more");
+            _ = watch.next().await;
+            say!(speaks, "and it goes on");
+        }
+        "volts" => {
+            let which = pin(&mut words)?;
+            let scale = if words.next() == Some("wide") { Scale::Wide } else { Scale::Fine };
+            let mut converter = Converter::new(header, scale).await.map_err(why)?;
+            let mut wire = header.pin(which).map_err(why)?;
+            let steps = converter.read(&mut wire).await.map_err(why)?;
+            say!(speaks, "{steps} steps, {} mV", scale.millivolts(steps));
+        }
+        "inside" => {
+            let mut converter = Converter::new(header, Scale::Wide).await.map_err(why)?;
+            let factory = Converter::factory();
+            let reference = converter.read_inside(Inside::Reference).await;
+            let heat = converter.read_inside(Inside::Heat).await;
+            let backup = converter.read_inside(Inside::Backup).await;
+            say!(
+                speaks,
+                "compares with {:?} mV, {:?} tenths of a degree, {} mV",
+                factory.compares_with(reference),
+                factory.heat(heat, Scale::Wide),
+                Scale::Wide.millivolts(backup) * 3
+            );
+        }
+        // Again and again, to be dropped in the middle of one.
+        "volts-on" => {
+            let mut converter = Converter::new(header, Scale::Fine).await.map_err(why)?;
+            say!(speaks, "on");
+            loop {
+                converter.read_inside(Inside::Reference).await;
+                // In the emulator this one and the two buses are done before anybody waits for them.
+                yield_now().await;
+            }
+        }
+        "pulses" => {
+            let which = pin(&mut words)?;
+            let (hertz, percent) = (number(words.next()), number(words.next()));
+            let beats = Beats::new(header, which, hertz, percent as u8).map_err(why)?;
+            say!(speaks, "{} mHz", beats.now().millihertz());
+            core::future::pending().await
+        }
+        "scan" => {
+            let mut chips = Chips::new(header, 100_000, Duration::from_millis(50)).map_err(why)?;
+            let found = chips.scan().await.map_err(why)?;
+            say!(speaks, "found {found:#x}");
+        }
+        "scan-on" => {
+            let mut chips = Chips::new(header, 100_000, Duration::from_millis(50)).map_err(why)?;
+            say!(speaks, "on");
+            loop {
+                chips.scan().await.map_err(why)?;
+                yield_now().await;
+            }
+        }
+        "chip" => {
+            let (address, register) = (number(words.next()) as u8, number(words.next()) as u8);
+            let mut chips = Chips::new(header, 400_000, Duration::from_millis(50)).map_err(why)?;
+            if let Some(value) = words.next() {
+                chips.bus.write(address, &[register, number(Some(value)) as u8]).await.map_err(why)?;
+                Timer::after_millis(10).await;
+            }
+            let mut bytes = [0; 2];
+            chips.bus.write_read(address, &[register], &mut bytes).await.map_err(why)?;
+            say!(speaks, "{:02x} {:02x}", bytes[0], bytes[1]);
+        }
+        // What a CC1101 says that it is.
+        "radio" => {
+            let mut chip = Chip::new(header, Pin::A4, 4_000_000, spi::MODE_0).map_err(why)?;
+            chip.select();
+            let mut bytes = WHO;
+            chip.bus.transfer_in_place(&mut bytes).await.map_err(why)?;
+            chip.let_go();
+            say!(speaks, "{:02x} {:02x}", bytes[1], bytes[3]);
+        }
+        "radio-on" => {
+            let mut chip = Chip::new(header, Pin::A4, 250_000, spi::MODE_0).map_err(why)?;
+            say!(speaks, "on");
+            chip.select();
+            loop {
+                let mut bytes = [WHO; 128];
+                chip.bus.transfer_in_place(bytes.as_flattened_mut()).await.map_err(why)?;
+                yield_now().await;
+            }
+        }
+        // Says back what comes on C0, and tells what was wrong with it.
+        "echo" => {
+            let speed = number(words.next());
+            let (bits, parity, stop) = match words.next() {
+                Some("8E1") => (8, Parity::Even, Stop::One),
+                Some("7O2") => (7, Parity::Odd, Stop::Two),
+                _ => (8, Parity::None, Stop::One),
+            };
+            let format = Line { speed, bits, parity, stop };
+            let mut port = Port::open(header, Which::Lpuart, format, Ways::Both).map_err(why)?;
+            // So that the reader comes too late.
+            let sleeps = number(words.next());
+            if let Some(word) = words.next() {
+                let turns = header.pin(Pin::find(word).ok_or_else(|| why("which pin?"))?).map_err(why)?;
+                port.speaks.take_turns(turns, Level::Low);
+            }
+            say!(speaks, "open at {}", port.speed());
+            let mut bytes = [0; 128];
+            loop {
+                if sleeps > 0 {
+                    Timer::after_millis(sleeps.into()).await;
+                }
+                match port.hears.hear(&mut bytes).await {
+                    Came::Bytes(count) => port.speaks.say(&bytes[..count]).await,
+                    Came::Quiet => {}
+                    came => say!(speaks, "{came:?}"),
+                }
+            }
+        }
+        // Says so much that the next line comes in the middle of it.
+        "chatter" => {
+            let mut port = Port::open(header, Which::Lpuart, Line::at(1_200), Ways::Both).map_err(why)?;
+            say!(speaks, "on");
+            loop {
+                port.speaks.say(&[b'x'; 200]).await;
+            }
+        }
+        "key" => {
+            let mut wire = Asks::new(header, Pin::OneWire).map_err(why)?;
+            // The times are upstream's normal ones.
+            let is_nobody = wire.slot(480, 70, 410).await;
+            if is_nobody {
+                return Err(why("nobody is there"));
+            }
+            for bit in 0..8 {
+                let (low, rest) = if 0x33 >> bit & 1 == 1 { (9, 64) } else { (64, 14) };
+                wire.slot(low, 0, rest).await;
+            }
+            let mut number = 0_u64;
+            for bit in 0..64 {
+                number |= u64::from(wire.slot(9, 6, 55).await) << bit;
+            }
+            say!(speaks, "key {:016x}", number.swap_bytes());
+        }
+        "be-a-key" => {
+            let key = cortex_m::singleton!(: Key = Key::new()).ok_or_else(|| why("only once"))?;
+            let _key = Answerer::new(header, key).map_err(why)?;
+            say!(speaks, "is a key");
+            loop {
+                // The emulator's reader waits until somebody looks at the pin, because upstream's key does nothing else.
+                _ = pac::GPIOB.idr().read();
+                yield_now().await;
+            }
+        }
+        "five" => {
+            match words.next() {
+                Some("on") => five_volts::ask(Asker::Person, true),
+                Some("off") => five_volts::ask(Asker::Person, false),
+                _ => {}
+            }
+            Timer::after_millis(300).await;
+            say!(speaks, "{:?}", five_volts::state());
+        }
+        "listen" => {
+            modules::listen(match words.next() {
+                Some("usart") => Some(Which::Usart),
+                Some("lpuart") => Some(Which::Lpuart),
+                _ => None,
+            });
+            say!(speaks, "listens");
+        }
+        "log" => {
+            let place = (words.next() == Some("on")).then_some((Which::Usart, Line::at(230_400)));
+            modules::log_to(place).map_err(why)?;
+            modules::log(b"a line of the log\r\n");
+            say!(speaks, "logs");
+        }
+        _ => return Err(why("what?")),
+    }
+    Ok(())
+}
+
+/// Asks for two of its registers that cannot be written, each with a byte in which it answers.
+const WHO: [u8; 4] = [0xf0, 0, 0xf1, 0];
+
+/// The least that is a key: it says that it is there, and its number when it is asked.
+struct Key {
+    /// The bits that came since the reset.
+    heard: u8,
+    asked: u8,
+    /// How many bits of the number are out.
+    said: u8,
+}
+
+impl Key {
+    const NUMBER: u64 = u64::from_le_bytes([0x01, 0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6, 0x8f]);
+
+    const fn new() -> Self {
+        Self { heard: 0, asked: 0, said: 0 }
+    }
+}
+
+impl Answers for Key {
+    fn fell(&mut self) -> Option<u32> {
+        if self.heard < 8 || self.asked != 0x33 || self.said >= 64 {
+            return None;
+        }
+        let is_one = Self::NUMBER >> self.said & 1 == 1;
+        self.said += 1;
+        if is_one {
+            // Nobody holds it, so this changes nothing. The emulator's reader takes it for the one, as upstream writes it.
+            pac::GPIOB.bsrr().write(|w| w.set_bs(14, true));
+            return None;
+        }
+        Some(30)
+    }
+
+    fn rose(&mut self, low: u32) -> Option<Presence> {
+        if low > 400 {
+            *self = Self::new();
+            return Some(Presence { after: 30, low: 120 });
+        }
+        if self.heard < 8 {
+            self.asked |= u8::from(low < 30) << self.heard;
+            self.heard += 1;
+        }
+        None
+    }
+}
