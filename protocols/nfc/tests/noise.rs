@@ -332,14 +332,15 @@ impl Tag for Echo {
 #[derive(Debug)]
 struct Outcome {
     result: Result<(), Trouble>,
-    /// Whether the card at the end is the one that was chosen first. That one can have a new number when `renews` is true.
+    /// Whether the card at the end is the one that was chosen first.
     is_same: bool,
     frames: usize,
 }
 
-/// `harm` gets the number of the frame. The late cards come when the first one was chosen.
+/// `renews` says whether a card makes up new numbers. Any other has to have the same one at the end. `harm` gets the number
+/// of the frame. The late cards come when the first one was chosen.
 fn read<C: Choosing, D: Dialog<C::Identity>>(
-    renews: bool,
+    renews: impl Fn(&C::Identity) -> bool,
     dialog: D,
     mut cards: Vec<Box<dyn Card>>,
     mut late: Vec<Box<dyn Card>>,
@@ -365,7 +366,7 @@ fn read<C: Choosing, D: Dialog<C::Identity>>(
             cards.append(&mut late);
         }
     }
-    let is_same = first.zip(reader.identity()).is_some_and(|(first, last)| C::is_same(&first, last, renews));
+    let is_same = first.zip(reader.identity()).is_some_and(|(first, last)| C::is_same(&first, last, renews(&first)));
     Outcome { result: reader.result().expect("it is over"), is_same, frames }
 }
 
@@ -378,7 +379,7 @@ fn survives_each_lost_frame<C: Choosing, D: Dialog<C::Identity>>(
 ) {
     let talk = |harmed: Option<(usize, Harm)>| {
         let harm = |frame| harmed.filter(|(at, _)| *at == frame).map_or(Harm::None, |(_, harm)| harm);
-        let outcome = read::<C, D>(renews, dialog(), cards(), Vec::new(), harm);
+        let outcome = read::<C, D>(|_| renews, dialog(), cards(), Vec::new(), harm);
         let is_right = outcome.result == Ok(()) && outcome.is_same;
         assert!(is_right, "{} cards of {:?}, {harmed:?}: {outcome:?}", cards().len(), C::TECHNOLOGY);
         outcome.frames
@@ -556,7 +557,7 @@ fn a_known_number_needs_no_turns() {
     for (seed, turns_off) in (0..50).flat_map(|seed| [(seed, false), (seed, true)]) {
         let card = |seed| vec![kind_of_b(Turns::None, Number::Stays, 5, seed)];
         let dialog = Asking::new(Waking::new(turns_off, 3));
-        let outcome = read::<b::Choosing, _>(false, dialog, card(seed), card(seed + 100), |_| Harm::None);
+        let outcome = read::<b::Choosing, _>(|_| false, dialog, card(seed), card(seed + 100), |_| Harm::None);
         assert!(outcome.result == Ok(()) && outcome.is_same, "{seed}: {outcome:?}");
     }
 }
@@ -617,38 +618,37 @@ impl Wallet {
         (0..self.count).map(&mut card).collect()
     }
 
-    /// Those that keep their number are all of one kind for the reader, and only those that make one up are not. One at
-    /// most takes no turns.
+    /// Those that keep their number differ in nothing else. Those that make one up are of a kind of their own, or nobody
+    /// could tell them apart. One at most takes no turns.
     fn cards_b(self) -> Vec<Box<dyn Card>> {
         let mut chance = Chance(self.seed);
         let mut card = |at: u32| {
             let turns = TURNS[chance.below(if at == 0 { 3 } else { 2 }) as usize];
             let number = CHANGES[chance.below(3) as usize];
-            let application = if number == Number::Stays { 5 } else { 10 + at as u8 };
+            let application = if number == Number::Stays { KEEPS } else { 10 + at as u8 };
             kind_of_b(turns, number, application, chance.below(1 << 16))
         };
         (0..self.count).map(&mut card).collect()
     }
 
-    fn read<C: Choosing>(self, cards: fn(Self) -> Vec<Box<dyn Card>>, harm: impl FnMut(usize) -> Harm) -> Outcome
-    where
-        Asking<Waking>: Dialog<C::Identity>,
-    {
-        let dialog = Asking::new(Waking::new(self.turns_off, self.times));
-        read::<C, _>(true, dialog, cards(self), Vec::new(), harm)
+    fn dialog(self) -> Asking<Waking> {
+        Asking::new(Waking::new(self.turns_off, self.times))
     }
 }
+
+/// The application of the cards in a wallet that keep their number.
+const KEEPS: u8 = 5;
 
 /// Counts how readings of made-up wallets end. Its numbers are for whoever changes how a card is chosen:
 /// `cargo test --release --package oxiflipper-nfc --test noise -- --ignored --nocapture`.
 #[test]
-#[ignore = "counts for minutes"]
+#[ignore = "it counts for a minute"]
 fn wallets() {
-    count_wallets::<a::Choosing>(Wallet::cards_a);
-    count_wallets::<b::Choosing>(Wallet::cards_b);
+    count_wallets::<a::Choosing>(Wallet::cards_a, |card| card.uid.is_random());
+    count_wallets::<b::Choosing>(Wallet::cards_b, |card| card.application != [KEEPS; 4]);
 }
 
-fn count_wallets<C: Choosing>(cards: fn(Wallet) -> Vec<Box<dyn Card>>)
+fn count_wallets<C: Choosing>(cards: fn(Wallet) -> Vec<Box<dyn Card>>, renews: fn(&C::Identity) -> bool)
 where
     Asking<Waking>: Dialog<C::Identity>,
 {
@@ -663,16 +663,16 @@ where
     };
     for at in 0..12_000 {
         let wallet = Wallet::new(&mut chance);
-        let outcome = wallet.read::<C>(cards, |_| Harm::None);
+        let outcome = read::<C, _>(renews, wallet.dialog(), cards(wallet), Vec::new(), |_| Harm::None);
         count(&mut clean, &outcome);
         for harmed in (1..=outcome.frames).filter(|_| at % 4 == 0) {
             for harm in [Harm::Lose, Harm::Break] {
                 let harm = |frame| if frame == harmed { harm } else { Harm::None };
-                count(&mut each, &wallet.read::<C>(cards, harm));
+                count(&mut each, &read::<C, _>(renews, wallet.dialog(), cards(wallet), Vec::new(), harm));
             }
         }
         let harm = |_| if chance.below(24) == 0 { Harm::Lose } else { Harm::None };
-        count(&mut often, &wallet.read::<C>(cards, harm));
+        count(&mut often, &read::<C, _>(renews, wallet.dialog(), cards(wallet), Vec::new(), harm));
     }
     println!("{:?}: ended well, ended in trouble, and with another card", C::TECHNOLOGY);
     println!("  nothing is lost: {clean:?}\n  each one, one at a time: {each:?}\n  1 of 24: {often:?}");
