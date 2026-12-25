@@ -11,6 +11,7 @@ publish.workspace = true
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
+oxiflipper-hid = { path = "../../protocols/hid" }
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
 

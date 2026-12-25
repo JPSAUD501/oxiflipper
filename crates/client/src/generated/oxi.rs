@@ -244,6 +244,206 @@ impl AppRefusal {
         }
     }
 }
+/// Reads a script that types and says what is wrong in it, without typing anything.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BadusbCheck {
+    /// Of the file. Without one it is `text`.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub text: ::prost::alloc::string::String,
+    /// The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
+    #[prost(string, tag = "3")]
+    pub layout: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct BadusbCheckResult {
+    #[prost(uint32, tag = "1")]
+    pub lines: u32,
+    /// How long it takes to type, in seconds.
+    #[prost(uint32, tag = "2")]
+    pub seconds: u32,
+    /// No line of it stops it.
+    #[prost(bool, tag = "3")]
+    pub can_finish: bool,
+    /// The first ones.
+    #[prost(message, repeated, tag = "4")]
+    pub troubles: ::prost::alloc::vec::Vec<BadusbTrouble>,
+    /// How many there are in all.
+    #[prost(uint32, tag = "5")]
+    pub count: u32,
+    /// The letters of ASCII that the layout does not have. Another layout may have them.
+    #[prost(string, tag = "6")]
+    pub missing: ::prost::alloc::string::String,
+    /// Other letters that the script has. No layout has any of those, and they are left out.
+    #[prost(string, tag = "7")]
+    pub never_typed: ::prost::alloc::string::String,
+    /// The name that the script gives the device, as the computer sees it.
+    #[prost(string, tag = "8")]
+    pub shown_as: ::prost::alloc::string::String,
+}
+/// A line of a script that stops it, or that does something else than what is written.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BadusbTrouble {
+    /// From 1, as an editor counts them.
+    #[prost(uint32, tag = "1")]
+    pub line: u32,
+    /// Where the line starts in the script, in bytes.
+    #[prost(uint32, tag = "2")]
+    pub offset: u32,
+    #[prost(enumeration = "badusb_trouble::Kind", tag = "3")]
+    pub kind: i32,
+    /// Its number in Unicode, or 0.
+    #[prost(uint32, tag = "4")]
+    pub letter: u32,
+}
+/// Nested message and enum types in `BadusbTrouble`.
+pub mod badusb_trouble {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Kind {
+        /// No command and no key has this name. This and the ones up to TOO_MANY_KEYS stop the script.
+        Unknown = 0,
+        LineTooLong = 1,
+        MissingValue = 2,
+        NotANumber = 3,
+        NumberTooBig = 4,
+        /// The layout has no key for `letter`.
+        NoKey = 5,
+        TooManyKeys = 6,
+        /// The script goes on after this one and the ones that follow.
+        MoreText = 7,
+        NothingToType = 8,
+        /// `letter` is left out.
+        NotTyped = 9,
+        /// They are not typed.
+        SpacesAtEnd = 10,
+        NotHeld = 11,
+        NothingToRepeat = 12,
+        IdentityTooLate = 13,
+        IdentityNotUnderstood = 14,
+        NameCut = 15,
+    }
+    impl Kind {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unknown => "UNKNOWN",
+                Self::LineTooLong => "LINE_TOO_LONG",
+                Self::MissingValue => "MISSING_VALUE",
+                Self::NotANumber => "NOT_A_NUMBER",
+                Self::NumberTooBig => "NUMBER_TOO_BIG",
+                Self::NoKey => "NO_KEY",
+                Self::TooManyKeys => "TOO_MANY_KEYS",
+                Self::MoreText => "MORE_TEXT",
+                Self::NothingToType => "NOTHING_TO_TYPE",
+                Self::NotTyped => "NOT_TYPED",
+                Self::SpacesAtEnd => "SPACES_AT_END",
+                Self::NotHeld => "NOT_HELD",
+                Self::NothingToRepeat => "NOTHING_TO_REPEAT",
+                Self::IdentityTooLate => "IDENTITY_TOO_LATE",
+                Self::IdentityNotUnderstood => "IDENTITY_NOT_UNDERSTOOD",
+                Self::NameCut => "NAME_CUT",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "UNKNOWN" => Some(Self::Unknown),
+                "LINE_TOO_LONG" => Some(Self::LineTooLong),
+                "MISSING_VALUE" => Some(Self::MissingValue),
+                "NOT_A_NUMBER" => Some(Self::NotANumber),
+                "NUMBER_TOO_BIG" => Some(Self::NumberTooBig),
+                "NO_KEY" => Some(Self::NoKey),
+                "TOO_MANY_KEYS" => Some(Self::TooManyKeys),
+                "MORE_TEXT" => Some(Self::MoreText),
+                "NOTHING_TO_TYPE" => Some(Self::NothingToType),
+                "NOT_TYPED" => Some(Self::NotTyped),
+                "SPACES_AT_END" => Some(Self::SpacesAtEnd),
+                "NOT_HELD" => Some(Self::NotHeld),
+                "NOTHING_TO_REPEAT" => Some(Self::NothingToRepeat),
+                "IDENTITY_TOO_LATE" => Some(Self::IdentityTooLate),
+                "IDENTITY_NOT_UNDERSTOOD" => Some(Self::IdentityNotUnderstood),
+                "NAME_CUT" => Some(Self::NameCut),
+                _ => None,
+            }
+        }
+    }
+}
+/// Types on the computer that the Flipper is connected to, as a keyboard. It does it for real, wherever the cursor of the
+/// person is.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BadusbType {
+    /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad".
+    #[prost(string, tag = "1")]
+    pub text: ::prost::alloc::string::String,
+    /// As in "badusb.check".
+    #[prost(string, tag = "2")]
+    pub layout: ::prost::alloc::string::String,
+    #[prost(enumeration = "badusb_type::By", tag = "3")]
+    pub by: i32,
+    /// A script with a line that stops it is INVALID, and nothing is typed. With this it runs up to that line.
+    #[prost(bool, tag = "4")]
+    pub anyway: bool,
+}
+/// Nested message and enum types in `BadusbType`.
+pub mod badusb_type {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum By {
+        /// As in the settings of the person.
+        Usual = 0,
+        Cable = 1,
+        Bluetooth = 2,
+    }
+    impl By {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Usual => "USUAL",
+                Self::Cable => "CABLE",
+                Self::Bluetooth => "BLUETOOTH",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "USUAL" => Some(Self::Usual),
+                "CABLE" => Some(Self::Cable),
+                "BLUETOOTH" => Some(Self::Bluetooth),
+                _ => None,
+            }
+        }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BadusbTypeResult {
+    /// Where it ended.
+    #[prost(uint32, tag = "1")]
+    pub line: u32,
+    #[prost(uint32, tag = "2")]
+    pub seconds: u32,
+}
+/// Lists the keyboards that a script can be typed for. In the firmware are en-US, en-UK, pt-BR, pt-PT, es-ES, es-LA, fr-FR,
+/// fr-FR-mac, fr-BE, fr-CA, fr-CH, de-CH, de-DE, de-DE-mac, it-IT, it-IT-mac, nl-NL, da-DA, nb-NO, sv-SE, fi-FI, cz_CS,
+/// sk-SK, si-SI, hr-HR, ba-BA, hu-HU, tr-TR, dvorak and colemak.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BadusbLayouts {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BadusbLayoutsResult {
+    /// The others, which are on the SD card, one to a line.
+    #[prost(string, tag = "1")]
+    pub on_card: ::prost::alloc::string::String,
+    /// Files there that are no keyboard.
+    #[prost(string, tag = "2")]
+    pub damaged: ::prost::alloc::string::String,
+}
 /// Says what the SD card is, and how much is free on it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct CardRead {}
@@ -2411,7 +2611,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -2489,6 +2689,12 @@ pub mod request {
         LoginRead(super::LoginRead),
         #[prost(message, tag = "161")]
         LoginOpen(super::LoginOpen),
+        #[prost(message, tag = "180")]
+        BadusbCheck(super::BadusbCheck),
+        #[prost(message, tag = "181")]
+        BadusbType(super::BadusbType),
+        #[prost(message, tag = "182")]
+        BadusbLayouts(super::BadusbLayouts),
         #[prost(message, tag = "240")]
         PinsLook(super::PinsLook),
         #[prost(message, tag = "241")]
@@ -2908,7 +3114,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274"
+            tags = "13, 14, 15, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -2946,6 +3152,12 @@ pub mod job {
             SettingsRestore(super::super::SettingsRestoreResult),
             #[prost(message, tag = "127")]
             DeviceRecovery(super::super::DeviceRecoveryResult),
+            #[prost(message, tag = "180")]
+            BadusbCheck(super::super::BadusbCheckResult),
+            #[prost(message, tag = "181")]
+            BadusbType(super::super::BadusbTypeResult),
+            #[prost(message, tag = "182")]
+            BadusbLayouts(super::super::BadusbLayoutsResult),
             #[prost(message, tag = "240")]
             PinsLook(super::super::PinsLookResult),
             #[prost(message, tag = "241")]

@@ -19,7 +19,7 @@ use oxiflipper_protocol::oxi::{
     SerialOpenPort,
 };
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Ending, Language, OPEN, Order, Permit, Rooms, Told, Work as _};
+use oxiflipper_ui::{Ending, Language, OPEN, Order, Rooms, Told, Work as _};
 
 mod device;
 
@@ -33,11 +33,6 @@ struct Room {
     /// How the last job ended.
     ended: Cell<Result<(), ProblemCode>>,
 }
-
-/// Only the shell makes one.
-struct Lets(#[allow(dead_code, reason = "to have it is all")] Permit);
-
-impl ports::Permit for Lets {}
 
 impl Room {
     fn new() -> Self {
@@ -65,7 +60,6 @@ impl Room {
                 files: Files::new(&self.desks[0]),
                 clock: &self.device.clock,
             };
-            let permit = permit.map(Lets);
             let permit = permit.as_ref().map(|permit| permit as &dyn ports::Permit);
             let (stop, tell) = (running.stop(), running.tell());
             let held = rooms.of(place).pins();

@@ -16,7 +16,7 @@ oxiflipper_ui::areas! {
     rfid: Rfid = oxiflipper_area_rfid::Rfid;
     ibutton: Ibutton = oxiflipper_area_ibutton::Ibutton;
     files: Files = oxiflipper_area_files::Files, begun;
-    badusb: Badusb = oxiflipper_area_badusb::Badusb;
+    badusb: Badusb = oxiflipper_area_badusb::Badusb, begun;
     computer: Computer = oxiflipper_area_computer::Computer;
     login: Login = oxiflipper_area_login::Login, begun;
     pins: Pins = oxiflipper_area_pins::Pins, begun;

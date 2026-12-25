@@ -33,11 +33,6 @@ const OTHER: &str = "https://login.example";
 const YES: u16 = 0x9000;
 const ASK_AGAIN: u16 = 0x6985;
 
-/// The permit of the shell, for the ports.
-struct Allowed(Permit);
-
-impl ports::Permit for Allowed {}
-
 impl job::KeyChip for Software {
     async fn fill_own(&mut self, _: &impl ports::Permit) -> Result<(), ChipFault> {
         self.own.get_or_insert([0x11; 32]);
@@ -96,8 +91,8 @@ async fn work(room: &Room) {
                 running.run(clock, || job::serve(parts, insists, stop, &tell)).await;
             }
             Work::Login(login::Work::Make { instead }) => {
-                let permit = Allowed(permit.expect("a key of the person began it"));
-                assert_eq!(permit.0.effect(), Effect::Changes);
+                let permit = permit.expect("a key of the person began it");
+                assert_eq!(permit.effect(), Effect::Changes);
                 running.run(clock, || job::make(files, &mut chip, clock, hid.room(), instead, &permit, &tell)).await;
                 *room.chip.borrow_mut() = chip.clone();
             }

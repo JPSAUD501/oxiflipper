@@ -222,6 +222,20 @@ pub struct Shell<A: App> {
 
 impl<A: App> Shell<A> {
     pub fn new(app: A, settings: Settings) -> Self {
+        let mut shell = Self::before_its_first_screen(app, settings);
+        shell.follow(Change::Opened);
+        shell
+    }
+
+    /// For the pictures of the documentation and the checks that go over all of them: with a scene in it, which may be of
+    /// something that sends. The person said yes to that, and nothing begins, because no key did it.
+    pub fn of_scene(app: A, settings: Settings) -> Self {
+        let mut shell = Self::before_its_first_screen(app, settings);
+        shell.follow_touch(Change::Opened, true);
+        shell
+    }
+
+    fn before_its_first_screen(app: A, settings: Settings) -> Self {
         let mut shell = Self {
             app,
             settings,
@@ -274,7 +288,6 @@ impl<A: App> Shell<A> {
             kept: 0,
         };
         shell.kept = shell.settings_in_short();
-        shell.follow(Change::Opened);
         shell
     }
 

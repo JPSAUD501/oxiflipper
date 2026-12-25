@@ -34,11 +34,6 @@ mod device;
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const NEW: &str = "/ext/update/new/update.fuf";
 
-/// The one of the shell, for whoever takes one of the ports.
-struct Permit(#[expect(dead_code, reason = "to have it is enough")] oxiflipper_ui::Permit);
-
-impl ports::Permit for Permit {}
-
 /// What lives in a `static` of the firmware.
 struct Room {
     pretend: Pretend,
@@ -62,7 +57,6 @@ async fn worker(room: &Room) {
         let (running, Order { work, permit, .. }) = room.jobs.next().await;
         let Work::Update(work) = work else { panic!("nothing else has any work") };
         let is_program = permit.as_ref().is_some_and(|permit| permit.by() == By::Agent);
-        let permit = permit.map(Permit);
         let permit = permit.as_ref().map(|permit| permit as &dyn ports::Permit);
         let ports = Ports { card: &room.desks[0], clock, battery, machine };
         let (stop, tell) = (running.stop(), running.tell());

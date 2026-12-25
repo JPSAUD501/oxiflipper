@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// Scripts that type on a computer, in the language of BadUSB. They are ".txt" files in "/ext/badusb".
+syntax = "proto3";
+package oxi;
+
+import "oxi_options.proto";
+
+// Reads a script that types and says what is wrong in it, without typing anything.
+message BadusbCheck {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 60000, tool: FILES_READ, is_planned: true};
+  // Of the file. Without one it is `text`.
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+  string text = 2 [(size) = {bytes: 255}];
+  // The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
+  string layout = 3 [(size) = {bytes: 48}];
+}
+
+message BadusbCheckResult {
+  uint32 lines = 1;
+  // How long it takes to type, in seconds.
+  uint32 seconds = 2;
+  // No line of it stops it.
+  bool can_finish = 3;
+  // The first ones.
+  repeated BadusbTrouble troubles = 4 [(size) = {items: 16}];
+  // How many there are in all.
+  uint32 count = 5;
+  // The letters of ASCII that the layout does not have. Another layout may have them.
+  string missing = 6 [(size) = {bytes: 24}];
+  // Other letters that the script has. No layout has any of those, and they are left out.
+  string never_typed = 7 [(size) = {bytes: 24}];
+  // The name that the script gives the device, as the computer sees it.
+  string shown_as = 8 [(size) = {bytes: 31}];
+}
+
+// A line of a script that stops it, or that does something else than what is written.
+message BadusbTrouble {
+  enum Kind {
+    // No command and no key has this name. This and the ones up to TOO_MANY_KEYS stop the script.
+    UNKNOWN = 0;
+    LINE_TOO_LONG = 1;
+    MISSING_VALUE = 2;
+    NOT_A_NUMBER = 3;
+    NUMBER_TOO_BIG = 4;
+    // The layout has no key for `letter`.
+    NO_KEY = 5;
+    TOO_MANY_KEYS = 6;
+    // The script goes on after this one and the ones that follow.
+    MORE_TEXT = 7;
+    NOTHING_TO_TYPE = 8;
+    // `letter` is left out.
+    NOT_TYPED = 9;
+    // They are not typed.
+    SPACES_AT_END = 10;
+    NOT_HELD = 11;
+    NOTHING_TO_REPEAT = 12;
+    IDENTITY_TOO_LATE = 13;
+    IDENTITY_NOT_UNDERSTOOD = 14;
+    NAME_CUT = 15;
+  }
+  // From 1, as an editor counts them.
+  uint32 line = 1;
+  // Where the line starts in the script, in bytes.
+  uint32 offset = 2;
+  Kind kind = 3;
+  // Its number in Unicode, or 0.
+  uint32 letter = 4;
+}
+
+// Types on the computer that the Flipper is connected to, as a keyboard. It does it for real, wherever the cursor of the
+// person is.
+message BadusbType {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 600000, tool: SEND, is_planned: true};
+  enum By {
+    // As in the settings of the person.
+    USUAL = 0;
+    CABLE = 1;
+    BLUETOOTH = 2;
+  }
+  // The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad".
+  string text = 1 [(size) = {bytes: 255, is_required: true}];
+  // As in "badusb.check".
+  string layout = 2 [(size) = {bytes: 48}];
+  By by = 3;
+  // A script with a line that stops it is INVALID, and nothing is typed. With this it runs up to that line.
+  bool anyway = 4;
+}
+
+message BadusbTypeResult {
+  // Where it ended.
+  uint32 line = 1;
+  uint32 seconds = 2;
+}
+
+// Lists the keyboards that a script can be typed for. In the firmware are en-US, en-UK, pt-BR, pt-PT, es-ES, es-LA, fr-FR,
+// fr-FR-mac, fr-BE, fr-CA, fr-CH, de-CH, de-DE, de-DE-mac, it-IT, it-IT-mac, nl-NL, da-DA, nb-NO, sv-SE, fi-FI, cz_CS,
+// sk-SK, si-SI, hr-HR, ba-BA, hu-HU, tr-TR, dvorak and colemak.
+message BadusbLayouts {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 10000, tool: FILES_READ, is_planned: true};
+}
+
+message BadusbLayoutsResult {
+  // The others, which are on the SD card, one to a line.
+  string on_card = 1 [(size) = {bytes: 256}];
+  // Files there that are no keyboard.
+  string damaged = 2 [(size) = {bytes: 96}];
+}

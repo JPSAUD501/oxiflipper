@@ -1360,7 +1360,10 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::ChipsWrite(_)
             | Request::SfpRead
             | Request::DoorRead
-            | Request::ModulesLook => {
+            | Request::ModulesLook
+            | Request::BadusbCheck(_)
+            | Request::BadusbType(_)
+            | Request::BadusbLayouts => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };

@@ -49,6 +49,8 @@ pub enum Area {
     Settings,
     /// The SD card as a whole, but for deleting it.
     Card,
+    /// Being the keyboard of a computer.
+    Typing,
 }
 
 /// The areas that this device has.
@@ -197,6 +199,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::SfpRead
         | Request::DoorRead
         | Request::ModulesLook => Area::Pins,
+        Request::BadusbCheck(_) | Request::BadusbType(_) | Request::BadusbLayouts => Area::Typing,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

@@ -15,7 +15,7 @@ pub struct Device {
 impl Device {
     pub fn new(system: System, turn: Turn, language: Language) -> Self {
         let settings = Settings::new(language, turn);
-        Self { shell: Shell::new(system, settings), now: 0 }
+        Self { shell: Shell::of_scene(system, settings), now: 0 }
     }
 
     /// Presses a key as the person sees it, and gives them the time to see what it did. `meanwhile` is done all the time.

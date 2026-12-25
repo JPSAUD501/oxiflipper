@@ -3,6 +3,7 @@
 use crate::command::{Command, Parsed, Way, is_space};
 use crate::hands::Pose;
 use crate::reader::{Piece, Reader};
+use crate::run::Delays;
 use crate::{Doubt, Identity, Layout, Place, Problem, Trouble};
 
 /// Reads a script from its start to its end without running it.
@@ -16,6 +17,29 @@ pub struct Check<'a> {
     identity: Option<Identity>,
     can_finish: bool,
     text: TextCheck,
+    delays: Delays,
+    length: Length,
+    /// How long the command takes that `REPEAT` repeats.
+    last_length: Length,
+}
+
+/// How long a script takes: all that it waits, and how many keys go down and up. How long one of those takes is for who
+/// has the computer to know. A script that asks the person for a key waits for that too, and this does not have it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Length {
+    pub waits_ms: u64,
+    pub strokes: u64,
+}
+
+impl Length {
+    const fn wait(milliseconds: u32) -> Self {
+        Self { waits_ms: milliseconds as u64, strokes: 0 }
+    }
+
+    fn add(&mut self, other: Self, times: u32) {
+        self.waits_ms = self.waits_ms.saturating_add(other.waits_ms.saturating_mul(times.into()));
+        self.strokes = self.strokes.saturating_add(other.strokes.saturating_mul(times.into()));
+    }
 }
 
 /// The text that is being read, and the first letter of it that cannot be typed.
@@ -25,11 +49,16 @@ struct TextCheck {
     place: Place,
     lost: Option<char>,
     ends_with_space: bool,
+    /// How many of the spaces read last have a key. They are only typed when something follows.
+    spaces: u64,
+    /// Around each letter.
+    delay: u32,
+    then_enter: bool,
 }
 
 impl TextCheck {
     const fn new(place: Place, way: Way) -> Self {
-        Self { way, place, lost: None, ends_with_space: false }
+        Self { way, place, lost: None, ends_with_space: false, spaces: 0, delay: 0, then_enter: false }
     }
 }
 
@@ -42,6 +71,7 @@ pub struct Summary {
     pub identity: Option<Identity>,
     /// Whether there is no [`Trouble::Fault`].
     pub can_finish: bool,
+    pub length: Length,
 }
 
 impl<'a> Check<'a> {
@@ -55,6 +85,9 @@ impl<'a> Check<'a> {
             identity: None,
             can_finish: true,
             text: TextCheck::new(Place { line: 1, offset: 0 }, Way::Keys),
+            delays: Delays::default(),
+            length: Length::default(),
+            last_length: Length::default(),
         }
     }
 
@@ -73,14 +106,20 @@ impl<'a> Check<'a> {
         if let Some(piece) = self.reader.finish(self.layout) {
             self.take(piece, &mut found);
         }
-        Summary { lines, identity: self.identity, can_finish: self.can_finish }
+        Summary { lines, identity: self.identity, can_finish: self.can_finish, length: self.length }
     }
 
     fn take(&mut self, piece: Piece, found: &mut impl FnMut(Problem)) {
         match piece {
             Piece::Byte(byte) => {
                 self.text.ends_with_space = is_space(char::from(byte));
-                if self.text.lost.is_none() && byte.is_ascii() && !self.can_type(byte) {
+                let can_type = self.can_type(byte);
+                self.text.spaces += u64::from(can_type);
+                if !self.text.ends_with_space {
+                    let strokes = core::mem::take(&mut self.text.spaces);
+                    self.takes(Length { waits_ms: strokes.saturating_mul(self.text.delay.into()), strokes });
+                }
+                if self.text.lost.is_none() && byte.is_ascii() && !can_type {
                     self.text.lost = Some(char::from(byte));
                 }
             }
@@ -90,10 +129,16 @@ impl<'a> Check<'a> {
                 for doubt in lost.into_iter().chain(spaces) {
                     found(Problem { place: self.text.place, what: Trouble::Doubt(doubt) });
                 }
+                let enter = u64::from(self.text.then_enter);
+                self.takes(Length { waits_ms: u64::from(self.text.delay) * (1 + enter), strokes: enter });
             }
             Piece::Command(place, parsed) => {
                 if let Ok(Parsed { command: Command::Text(text), .. }) = parsed {
                     self.text = TextCheck::new(place, text.way);
+                    self.text.then_enter = text.then_enter;
+                    if text.way == Way::Keys {
+                        self.text.delay = self.delays.next_text.take().unwrap_or(self.delays.text);
+                    }
                 }
                 let mut tell = |what| found(Problem { place, what });
                 let done = parsed.and_then(|parsed| {
@@ -108,6 +153,7 @@ impl<'a> Check<'a> {
                 match done {
                     Ok((command, held, doubt)) => {
                         self.held = held;
+                        self.time(command);
                         doubt.or(self.note(command)).into_iter().for_each(|doubt| tell(Trouble::Doubt(doubt)));
                         self.has_command |= command != Command::Nothing;
                     }
@@ -118,6 +164,34 @@ impl<'a> Check<'a> {
                     }
                 }
             }
+        }
+    }
+
+    /// What was read last takes so long, and once more each time that it is repeated.
+    fn takes(&mut self, length: Length) {
+        self.length.add(length, 1);
+        self.last_length.add(length, 1);
+    }
+
+    fn time(&mut self, command: Command) {
+        let before = Length::wait(self.delays.command);
+        self.length.add(before, 1);
+        match command {
+            Command::Nothing | Command::Identity(_) => return,
+            Command::Repeat(times) => {
+                self.length.add(before, times);
+                return self.length.add(self.last_length, times);
+            }
+            _ => self.last_length = Length::default(),
+        }
+        match command {
+            Command::Delay(time) => self.takes(Length::wait(time)),
+            Command::DefaultDelay(time) => self.delays.command = time,
+            Command::TextDelay(time) => self.delays.next_text = Some(time),
+            Command::DefaultTextDelay(time) => self.delays.text = time,
+            // Its letters come next, and nobody knows how long the person takes.
+            Command::Text(_) | Command::WaitForButton => {}
+            _ => self.takes(Length { waits_ms: 0, strokes: 1 }),
         }
     }
 

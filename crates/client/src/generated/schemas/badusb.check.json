@@ -1,0 +1,138 @@
+{
+  "name": "badusb.check",
+  "description": "Reads a script that types and says what is wrong in it, without typing anything.",
+  "effect": "READS",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "Of the file. Without one it is `text`."
+      },
+      "text": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "layout": {
+        "type": "string",
+        "maxLength": 48,
+        "description": "The keyboard of the computer, such as \"pt-BR\": see \"badusb.layouts\". Without one it is the one in the settings."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "lines": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How long it takes to type, in seconds."
+      },
+      "can_finish": {
+        "type": "boolean",
+        "description": "No line of it stops it."
+      },
+      "troubles": {
+        "type": "array",
+        "maxItems": 16,
+        "items": {
+          "type": "object",
+          "properties": {
+            "line": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "From 1, as an editor counts them."
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Where the line starts in the script, in bytes."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "UNKNOWN",
+                "LINE_TOO_LONG",
+                "MISSING_VALUE",
+                "NOT_A_NUMBER",
+                "NUMBER_TOO_BIG",
+                "NO_KEY",
+                "TOO_MANY_KEYS",
+                "MORE_TEXT",
+                "NOTHING_TO_TYPE",
+                "NOT_TYPED",
+                "SPACES_AT_END",
+                "NOT_HELD",
+                "NOTHING_TO_REPEAT",
+                "IDENTITY_TOO_LATE",
+                "IDENTITY_NOT_UNDERSTOOD",
+                "NAME_CUT"
+              ],
+              "description": "UNKNOWN: No command and no key has this name. This and the ones up to TOO_MANY_KEYS stop the script. NO_KEY: The layout has no key for `letter`. MORE_TEXT: The script goes on after this one and the ones that follow. NOT_TYPED: `letter` is left out. SPACES_AT_END: They are not typed."
+            },
+            "letter": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Its number in Unicode, or 0."
+            }
+          },
+          "required": [
+            "line",
+            "offset",
+            "kind",
+            "letter"
+          ]
+        },
+        "description": "The first ones."
+      },
+      "count": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many there are in all."
+      },
+      "missing": {
+        "type": "string",
+        "maxLength": 24,
+        "description": "The letters of ASCII that the layout does not have. Another layout may have them."
+      },
+      "never_typed": {
+        "type": "string",
+        "maxLength": 24,
+        "description": "Other letters that the script has. No layout has any of those, and they are left out."
+      },
+      "shown_as": {
+        "type": "string",
+        "maxLength": 31,
+        "description": "The name that the script gives the device, as the computer sees it."
+      }
+    },
+    "required": [
+      "lines",
+      "seconds",
+      "can_finish",
+      "troubles",
+      "count",
+      "missing",
+      "never_typed",
+      "shown_as"
+    ]
+  }
+}

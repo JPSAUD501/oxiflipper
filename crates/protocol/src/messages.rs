@@ -1772,6 +1772,211 @@ pub mod oxi {
         }
     }
 
+    /// Reads a script that types and says what is wrong in it, without typing anything.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbCheck<'a> {
+        /// Of the file. Without one it is `text`.
+        pub path: &'a str,
+        pub text: &'a str,
+        /// The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
+        pub layout: &'a str,
+    }
+
+    impl<'a> Read<'a> for BadusbCheck<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.text = value.text(255)?,
+                3 => self.layout = value.text(48)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbCheckResult<'a> {
+        pub lines: u32,
+        /// How long it takes to type, in seconds.
+        pub seconds: u32,
+        /// No line of it stops it.
+        pub can_finish: bool,
+        /// The first ones.
+        pub troubles: &'a [BadusbTrouble],
+        /// How many there are in all.
+        pub count: u32,
+        /// The letters of ASCII that the layout does not have. Another layout may have them.
+        pub missing: &'a str,
+        /// Other letters that the script has. No layout has any of those, and they are left out.
+        pub never_typed: &'a str,
+        /// The name that the script gives the device, as the computer sees it.
+        pub shown_as: &'a str,
+    }
+
+    impl Write for BadusbCheckResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.lines));
+            to.number(2, u64::from(self.seconds));
+            to.number(3, u64::from(self.can_finish));
+            for item in self.troubles.iter().take(16) {
+                to.message(4, item);
+            }
+            to.number(5, u64::from(self.count));
+            to.text(6, self.missing, 24);
+            to.text(7, self.never_typed, 24);
+            to.text(8, self.shown_as, 31);
+        }
+    }
+
+    /// A line of a script that stops it, or that does something else than what is written.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbTrouble {
+        /// From 1, as an editor counts them.
+        pub line: u32,
+        /// Where the line starts in the script, in bytes.
+        pub offset: u32,
+        pub kind: BadusbTroubleKind,
+        /// Its number in Unicode, or 0.
+        pub letter: u32,
+    }
+
+    impl Write for BadusbTrouble {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.line));
+            to.number(2, u64::from(self.offset));
+            to.number(3, self.kind as u64);
+            to.number(4, u64::from(self.letter));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum BadusbTroubleKind {
+        /// No command and no key has this name. This and the ones up to TOO_MANY_KEYS stop the script.
+        #[default]
+        Unknown = 0,
+        LineTooLong = 1,
+        MissingValue = 2,
+        NotANumber = 3,
+        NumberTooBig = 4,
+        /// The layout has no key for `letter`.
+        NoKey = 5,
+        TooManyKeys = 6,
+        /// The script goes on after this one and the ones that follow.
+        MoreText = 7,
+        NothingToType = 8,
+        /// `letter` is left out.
+        NotTyped = 9,
+        /// They are not typed.
+        SpacesAtEnd = 10,
+        NotHeld = 11,
+        NothingToRepeat = 12,
+        IdentityTooLate = 13,
+        IdentityNotUnderstood = 14,
+        NameCut = 15,
+    }
+
+    impl TryFrom<Value<'_>> for BadusbTroubleKind {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Unknown,
+                1 => Self::LineTooLong,
+                2 => Self::MissingValue,
+                3 => Self::NotANumber,
+                4 => Self::NumberTooBig,
+                5 => Self::NoKey,
+                6 => Self::TooManyKeys,
+                7 => Self::MoreText,
+                8 => Self::NothingToType,
+                9 => Self::NotTyped,
+                10 => Self::SpacesAtEnd,
+                11 => Self::NotHeld,
+                12 => Self::NothingToRepeat,
+                13 => Self::IdentityTooLate,
+                14 => Self::IdentityNotUnderstood,
+                15 => Self::NameCut,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Types on the computer that the Flipper is connected to, as a keyboard. It does it for real, wherever the cursor of the person is.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbType<'a> {
+        /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad".
+        pub text: &'a str,
+        /// As in "badusb.check".
+        pub layout: &'a str,
+        pub by: BadusbTypeBy,
+        /// A script with a line that stops it is INVALID, and nothing is typed. With this it runs up to that line.
+        pub anyway: bool,
+    }
+
+    impl<'a> Read<'a> for BadusbType<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.text = value.text(255)?,
+                2 => self.layout = value.text(48)?,
+                3 => self.by = value.try_into()?,
+                4 => self.anyway = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum BadusbTypeBy {
+        /// As in the settings of the person.
+        #[default]
+        Usual = 0,
+        Cable = 1,
+        Bluetooth = 2,
+    }
+
+    impl TryFrom<Value<'_>> for BadusbTypeBy {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Usual,
+                1 => Self::Cable,
+                2 => Self::Bluetooth,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbTypeResult {
+        /// Where it ended.
+        pub line: u32,
+        pub seconds: u32,
+    }
+
+    impl Write for BadusbTypeResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.line));
+            to.number(2, u64::from(self.seconds));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbLayoutsResult<'a> {
+        /// The others, which are on the SD card, one to a line.
+        pub on_card: &'a str,
+        /// Files there that are no keyboard.
+        pub damaged: &'a str,
+    }
+
+    impl Write for BadusbLayoutsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.on_card, 256);
+            to.text(2, self.damaged, 96);
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CardReadResult<'a> {
         pub state: CardReadResultState,
@@ -4143,6 +4348,9 @@ pub mod oxi {
         FindSave(FindSave<'a>),
         LoginRead,
         LoginOpen,
+        BadusbCheck(BadusbCheck<'a>),
+        BadusbType(BadusbType<'a>),
+        BadusbLayouts,
         PinsLook,
         PinsSet(PinsSet<'a>),
         PinsPower(PinsPower),
@@ -4241,6 +4449,12 @@ pub mod oxi {
                 161 => {
                     value.nothing()?;
                     Self::LoginOpen
+                }
+                180 => Self::BadusbCheck(value.message()?),
+                181 => Self::BadusbType(value.message()?),
+                182 => {
+                    value.nothing()?;
+                    Self::BadusbLayouts
                 }
                 240 => {
                     value.nothing()?;
@@ -4871,6 +5085,9 @@ pub mod oxi {
         SettingsSave(SettingsSaveResult<'a>),
         SettingsRestore(SettingsRestoreResult<'a>),
         DeviceRecovery,
+        BadusbCheck(BadusbCheckResult<'a>),
+        BadusbType(BadusbTypeResult),
+        BadusbLayouts(BadusbLayoutsResult<'a>),
         PinsLook(PinsLookResult<'a>),
         PinsSet(PinsSetResult),
         PinsPower(PinsPowerResult),
@@ -4910,6 +5127,9 @@ pub mod oxi {
                 Self::SettingsSave(message) => (125, message),
                 Self::SettingsRestore(message) => (126, message),
                 Self::DeviceRecovery => (127, &Nothing),
+                Self::BadusbCheck(message) => (180, message),
+                Self::BadusbType(message) => (181, message),
+                Self::BadusbLayouts(message) => (182, message),
                 Self::PinsLook(message) => (240, message),
                 Self::PinsSet(message) => (241, message),
                 Self::PinsPower(message) => (242, message),
@@ -5054,6 +5274,9 @@ pub mod oxi {
         FindSave,
         LoginRead,
         LoginOpen,
+        BadusbCheck,
+        BadusbType,
+        BadusbLayouts,
         PinsLook,
         PinsSet,
         PinsPower,
@@ -5121,6 +5344,9 @@ pub mod oxi {
                 Self::FindSave => "find.save",
                 Self::LoginRead => "login.read",
                 Self::LoginOpen => "login.open",
+                Self::BadusbCheck => "badusb.check",
+                Self::BadusbType => "badusb.type",
+                Self::BadusbLayouts => "badusb.layouts",
                 Self::PinsLook => "pins.look",
                 Self::PinsSet => "pins.set",
                 Self::PinsPower => "pins.power",
@@ -5166,6 +5392,8 @@ pub mod oxi {
                 | Self::UpdateLast
                 | Self::FindRead
                 | Self::LoginRead
+                | Self::BadusbCheck
+                | Self::BadusbLayouts
                 | Self::PinsLook
                 | Self::ModulesLook
                 | Self::SettingsList
@@ -5205,6 +5433,7 @@ pub mod oxi {
                 | Self::ScreenPress
                 | Self::SignalSend
                 | Self::FindStart
+                | Self::BadusbType
                 | Self::PinsSet
                 | Self::PinsPower
                 | Self::SerialOpen
@@ -5231,6 +5460,9 @@ pub mod oxi {
                 Self::SettingsSave => Some(60000),
                 Self::SettingsRestore => Some(60000),
                 Self::DeviceRecovery => Some(10000),
+                Self::BadusbCheck => Some(60000),
+                Self::BadusbType => Some(600000),
+                Self::BadusbLayouts => Some(10000),
                 Self::PinsLook => Some(5000),
                 Self::PinsSet => Some(3600000),
                 Self::PinsPower => Some(5000),
@@ -5298,6 +5530,9 @@ pub mod oxi {
                 Self::FindSave(_) => Operation::FindSave,
                 Self::LoginRead => Operation::LoginRead,
                 Self::LoginOpen => Operation::LoginOpen,
+                Self::BadusbCheck(_) => Operation::BadusbCheck,
+                Self::BadusbType(_) => Operation::BadusbType,
+                Self::BadusbLayouts => Operation::BadusbLayouts,
                 Self::PinsLook => Operation::PinsLook,
                 Self::PinsSet(_) => Operation::PinsSet,
                 Self::PinsPower(_) => Operation::PinsPower,
@@ -5334,6 +5569,7 @@ pub mod oxi {
                 Self::UpdateCheck(request) => request.path,
                 Self::UpdateInstall(request) => request.path,
                 Self::FindSave(request) => request.path,
+                Self::BadusbCheck(request) => request.path,
                 Self::SettingsSet(request) => request.key,
                 _ => "",
             }

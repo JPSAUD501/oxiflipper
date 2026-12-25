@@ -1677,6 +1677,13 @@ dependencies = [
 name = "oxiflipper-area-badusb"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-badusb",
+ "oxiflipper-design",
+ "oxiflipper-hid",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -1855,6 +1862,7 @@ dependencies = [
 name = "oxiflipper-badusb"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hid",
  "proptest",
@@ -1918,6 +1926,7 @@ dependencies = [
  "oxiflipper-area-settings",
  "oxiflipper-area-subghz",
  "oxiflipper-area-update",
+ "oxiflipper-badusb",
  "oxiflipper-bluetooth",
  "oxiflipper-bundle",
  "oxiflipper-catalog",
@@ -1926,6 +1935,7 @@ dependencies = [
  "oxiflipper-gallery",
  "oxiflipper-golden",
  "oxiflipper-hash",
+ "oxiflipper-hid",
  "oxiflipper-infrared",
  "oxiflipper-ports",
  "oxiflipper-pretend",
@@ -2215,6 +2225,7 @@ dependencies = [
  "oxiflipper-bluetooth",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-hid",
  "oxiflipper-signal",
  "oxiflipper-storage",
 ]
@@ -2229,6 +2240,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-golden",
+ "oxiflipper-hid",
  "oxiflipper-infrared",
  "oxiflipper-link",
  "oxiflipper-ports",

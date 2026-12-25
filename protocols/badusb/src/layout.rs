@@ -19,12 +19,16 @@ impl Layout {
     pub const US: Self = Self::american();
 
     pub fn read(file: &[u8]) -> Result<Self, TooShort> {
-        let (pairs, _) = file.get(..Self::FILE_SIZE).ok_or(TooShort)?.as_chunks();
+        file.first_chunk().map(Self::of).ok_or(TooShort)
+    }
+
+    pub fn of(file: &[u8; Self::FILE_SIZE]) -> Self {
+        let (pairs, _) = file.as_chunks();
         let mut keys = [0; 128];
         for (key, pair) in keys.iter_mut().zip(pairs) {
             *key = u16::from_le_bytes(*pair);
         }
-        Ok(Self(keys))
+        Self(keys)
     }
 
     /// The key of a letter, and what is held with it. None when the layout has no key for it. No layout has one for what

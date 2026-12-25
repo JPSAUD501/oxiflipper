@@ -39,6 +39,7 @@ oxiflipper-ui.workspace = true
 aes = "0.9"
 ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
 oxiflipper-app.workspace = true
+oxiflipper-badusb = { path = "../../protocols/badusb" }
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-bundle = { path = "../../tools/bundle" }
 oxiflipper-catalog = { path = ".", features = ["begun"] }
@@ -47,6 +48,7 @@ oxiflipper-files.workspace = true
 oxiflipper-gallery.workspace = true
 oxiflipper-golden.workspace = true
 oxiflipper-hash.workspace = true
+oxiflipper-hid = { path = "../../protocols/hid" }
 oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-ports.workspace = true
 oxiflipper-pretend = { path = "../pretend" }

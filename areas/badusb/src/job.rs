@@ -1,0 +1,552 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Does what the screens want, with the ports of the device.
+
+use core::future::poll_fn;
+use core::ops::ControlFlow;
+use core::task::Poll;
+
+use oxiflipper_app::Tell;
+use oxiflipper_badusb::{self as language, BuiltIn, Check, Doubt, Fault, Layout, Problem, Run, Step, Trouble};
+use oxiflipper_hid::Lamps;
+use oxiflipper_ports::{Clock, Files, Folder, Keyboard, Me, NotReady, Path, Permit, Random, Stop, Stopped, Typing};
+use oxiflipper_protocol::oxi::{BadusbTrouble, ProblemCode};
+use oxiflipper_storage::{Error, File, Place, Stamp};
+
+use crate::{
+    FOLDER,
+    keyboards::LayoutName,
+    text,
+    work::{
+        Begins, Checked, Doing, End, Found, Keys, Letters, Order, PIECE, State, TROUBLES, What, Without, Work,
+        duration, is_fault, told,
+    },
+};
+
+const SCRIPTS: Folder = Folder::new("badusb");
+const LAYOUTS: &str = "assets/layouts";
+
+/// Whoever asked for it and forgot it has nothing typed into what is plugged in an hour later.
+const LONGEST_WAIT: u64 = 120_000;
+
+/// How often the screen hears where a script is, at most.
+const TICK: u64 = 250;
+
+/// A wait that is over before this is not worth a word.
+const SHORT: u64 = 2000;
+
+/// What the works are done with.
+pub struct Ports<'a> {
+    pub files: Files<'a>,
+    pub keyboard: &'a mut dyn Keyboard,
+    pub clock: &'a dyn Clock,
+    pub random: &'a dyn Random,
+}
+
+/// A script that is paused, for the work that goes on with it.
+#[derive(Default)]
+pub struct Held(Option<Kept>);
+
+struct Kept {
+    run: Run,
+    me: Me,
+    /// By how much the bar goes, in milliseconds.
+    length: u64,
+    size: u32,
+    modified: Option<Stamp>,
+    /// The computer that it knows, by the time since when that is there.
+    since: Option<u64>,
+    /// It rests, and no key is down.
+    is_whole: bool,
+}
+
+/// What a script types goes out only with the permit of that work.
+pub async fn work(
+    work: &Work,
+    permit: Option<&impl Permit>,
+    ports: Ports<'_>,
+    held: &mut Held,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let Ports { files, keyboard, clock, random } = ports;
+    let done = match work {
+        Work::Open { what, keys } => stop.race(|| open(files, what, keys, tell)).await,
+        Work::Read { what, from } => stop.race(|| read(files, what, *from, tell)).await,
+        Work::Layouts => stop.race(|| list(files, tell)).await,
+        Work::Shuffle => {
+            let mut bytes = [0; 6];
+            random.fill(&mut bytes);
+            tell.fact(Found::Random(bytes)).await;
+            Ok(Ok(()))
+        }
+        Work::Type(order) => {
+            let Some(permit) = permit else { return Err(ProblemCode::Refused) };
+            type_it(order, permit, files, keyboard, clock, held, stop, tell).await
+        }
+    };
+    // Nobody wants to know any more.
+    done.unwrap_or(Ok(()))
+}
+
+/// A script, from the card or from who asked.
+struct Script<'a> {
+    files: Files<'a>,
+    text: Text<'a>,
+    size: u32,
+    modified: Option<Stamp>,
+}
+
+enum Text<'a> {
+    File(File),
+    Here(&'a [u8]),
+}
+
+impl<'a> Script<'a> {
+    async fn open(mut files: Files<'a>, what: &'a What) -> Result<Self, ProblemCode> {
+        let path = match what {
+            What::Text(text) => {
+                let text = text.as_str().as_bytes();
+                return Ok(Self { files, text: Text::Here(text), size: length(text.len()), modified: None });
+            }
+            What::File(path) => path.as_str(),
+        };
+        let path = path.strip_prefix(FOLDER).and_then(|path| path.strip_prefix('/')).ok_or(ProblemCode::NotFound)?;
+        let path = SCRIPTS.path(path).map_err(problem)?;
+        let info = files.stat(path).await.map_err(problem)?;
+        let file = files.open(path).await.map_err(problem)?;
+        let size = u32::try_from(file.size()).unwrap_or(u32::MAX);
+        Ok(Self { files, text: Text::File(file), size, modified: Some(info.modified) })
+    }
+
+    /// It gives less than there is room for only at the end.
+    async fn read(&mut self, from: u32, into: &mut [u8]) -> Result<usize, Error> {
+        match &mut self.text {
+            Text::File(file) => self.files.read(file, from.into(), into).await,
+            Text::Here(text) => {
+                let rest = usize::try_from(from).ok().and_then(|from| text.get(from..)).unwrap_or_default();
+                Ok(into.iter_mut().zip(rest).map(|(place, byte)| *place = *byte).count())
+            }
+        }
+    }
+
+    /// The keyboard that it is typed with. One that the person chose for this script alone, or that a program asked for,
+    /// has to be there.
+    async fn layout(&mut self, keys: &Keys) -> Result<(LayoutName, Layout, Option<Without>), ProblemCode> {
+        let Keys { by_hand, usual } = keys;
+        if !by_hand.as_str().is_empty() {
+            let layout = layout(&mut self.files, by_hand.as_str()).await.map_err(|_| ProblemCode::Invalid)?;
+            return Ok((by_hand.clone(), layout, None));
+        }
+        let mut start = [0; 512];
+        let count = self.read(0, &mut start).await.map_err(problem)?;
+        if let Some(name) = says_layout(&start[..count])
+            && let Ok(layout) = layout(&mut self.files, name.as_str()).await
+        {
+            return Ok((name, layout, None));
+        }
+        match layout(&mut self.files, usual.as_str()).await {
+            Ok(layout) if usual.as_str().is_empty() => Ok((LayoutName::of(US), layout, None)),
+            Ok(layout) => Ok((usual.clone(), layout, None)),
+            Err(without) => Ok((LayoutName::of(US), Layout::US, Some(without))),
+        }
+    }
+
+    async fn check(&mut self, keys: &Keys, tell: &Tell<'_, Found>) -> Result<(Checked, Layout), ProblemCode> {
+        let (name, layout, without) = self.layout(keys).await?;
+        let mut notes = Notes::default();
+        let mut check = Check::new(&layout);
+        let (mut bytes, mut at) = ([0; PIECE], 0);
+        loop {
+            let count = self.read(at, &mut bytes).await.map_err(problem)?;
+            if count == 0 {
+                break;
+            }
+            check.read(&bytes[..count], |problem| notes.take(problem));
+            at += length(count);
+        }
+        let summary = check.finish(|problem| notes.take(problem));
+        let Notes { first, count, missing, never } = notes;
+        for trouble in first.into_iter().flatten() {
+            tell.fact(Found::Trouble(trouble)).await;
+        }
+        let checked = Checked {
+            size: self.size,
+            lines: summary.lines,
+            length: summary.length,
+            can_finish: summary.can_finish,
+            count,
+            identity: summary.identity,
+            layout: name,
+            without,
+            missing,
+            never,
+        };
+        tell.fact(Found::Checked(checked.clone())).await;
+        Ok((checked, layout))
+    }
+}
+
+/// What a check finds.
+#[derive(Default)]
+struct Notes {
+    first: [Option<BadusbTrouble>; TROUBLES],
+    count: u32,
+    missing: Letters,
+    never: Letters,
+}
+
+impl Notes {
+    fn take(&mut self, problem: Problem) {
+        if let Trouble::Fault(Fault::NoKey(letter)) | Trouble::Doubt(Doubt::NotTyped(letter)) = problem.what {
+            if letter.is_ascii() { &mut self.missing } else { &mut self.never }.push(letter);
+        }
+        let trouble = told(problem);
+        if let Some(place) = self.first.iter_mut().find(|place| place.is_none()) {
+            *place = Some(trouble);
+        } else if is_fault(&trouble) && !self.first.iter().flatten().any(is_fault) {
+            // The one that stops it is what the person reads first.
+            self.first[TROUBLES - 1] = Some(trouble);
+        }
+        self.count = self.count.saturating_add(1);
+    }
+}
+
+const US: &str = "en-US";
+
+/// "REM layout: pt-BR", in one of the first ten lines. Whoever does not know it reads a comment.
+fn says_layout(start: &[u8]) -> Option<LayoutName> {
+    // The last line may go on after this.
+    let is_all = start.len() < 512;
+    let end = if is_all { start.len() } else { start.iter().rposition(|byte| *byte == b'\n').unwrap_or(0) };
+    start[..end].split(|byte| *byte == b'\n').take(10).find_map(|line| {
+        let comment = str::from_utf8(line).ok()?.trim().strip_prefix("REM ")?;
+        LayoutName::whole(comment.trim_start().strip_prefix("layout:")?.trim())
+    })
+}
+
+async fn layout(files: &mut Files<'_>, name: &str) -> Result<Layout, Without> {
+    if name.is_empty() {
+        return Ok(Layout::US);
+    }
+    if let Some(ours) = BuiltIn::find(name) {
+        return Ok(ours.layout());
+    }
+    let path = oxiflipper_design::Text::<96>::from_format(format_args!("{LAYOUTS}/{name}.kl"));
+    let path = SCRIPTS.path(path.as_str()).map_err(|_| Without::NotThere)?;
+    let mut file = files.open(path).await.map_err(|_| Without::NotThere)?;
+    let mut bytes = [0; Layout::FILE_SIZE];
+    if file.size() != Layout::FILE_SIZE as u64 || files.read(&mut file, 0, &mut bytes).await != Ok(bytes.len()) {
+        return Err(Without::Damaged);
+    }
+    Ok(Layout::of(&bytes))
+}
+
+fn length(bytes: usize) -> u32 {
+    u32::try_from(bytes).unwrap_or(u32::MAX)
+}
+
+fn problem(error: Error) -> ProblemCode {
+    match error {
+        Error::Gone => ProblemCode::NoCard,
+        Error::NotFound | Error::BadName => ProblemCode::NotFound,
+        _ => ProblemCode::Failed,
+    }
+}
+
+async fn open(files: Files<'_>, what: &What, keys: &Keys, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
+    let mut script = Script::open(files, what).await?;
+    give(&mut script, 0, tell).await?;
+    script.check(keys, tell).await.map(drop)
+}
+
+async fn read(files: Files<'_>, what: &What, from: u32, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
+    give(&mut Script::open(files, what).await?, from, tell).await
+}
+
+/// As much of the text as the screen keeps.
+async fn give(script: &mut Script<'_>, from: u32, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
+    for piece in 0..text::SIZE / PIECE {
+        let mut bytes = [0; PIECE];
+        let at = from.saturating_add(length(piece * PIECE));
+        let length = script.read(at, &mut bytes).await.map_err(problem)?;
+        if length == 0 {
+            break;
+        }
+        tell.fact(Found::Piece { at, bytes, length }).await;
+    }
+    Ok(())
+}
+
+/// A card that is not there has none, and those of the firmware still are.
+async fn list(mut files: Files<'_>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
+    let folder: Path<'_> = SCRIPTS.path(LAYOUTS).map_err(problem)?;
+    let mut from = Place::START;
+    loop {
+        let mut found = None;
+        let next = files.list(folder, from, |listed| {
+            let name = listed.name.strip_suffix(".kl").filter(|name| !listed.is_cut && !name.starts_with('.'));
+            let Some(name) = name.filter(|_| !listed.info.is_folder).and_then(LayoutName::whole) else {
+                return ControlFlow::Continue(());
+            };
+            if found.is_some() {
+                return ControlFlow::Break(());
+            }
+            found = Some(Found::Layout { name, is_whole: listed.info.size == Layout::FILE_SIZE as u64 });
+            ControlFlow::Continue(())
+        });
+        let next = match next.await {
+            Ok(next) => next,
+            Err(Error::Gone | Error::NotFound) => return Ok(()),
+            Err(error) => return Err(problem(error)),
+        };
+        if let Some(found) = found {
+            tell.fact(found).await;
+        }
+        match next {
+            Some(place) => from = place,
+            None => return Ok(()),
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments, reason = "each is another part of the device")]
+async fn type_it(
+    order: &Order,
+    permit: &impl Permit,
+    files: Files<'_>,
+    keyboard: &mut dyn Keyboard,
+    clock: &dyn Clock,
+    held: &mut Held,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Result<Result<(), ProblemCode>, Stopped> {
+    let prepared = stop.race(|| prepare(order, files, held, tell)).await?;
+    let mut script = match prepared {
+        Ok(Ok(script)) => script,
+        Ok(Err(end)) => return Ok(tell_end(end, tell).await),
+        Err(code) => return Ok(Err(code)),
+    };
+    let Some(kept) = &mut held.0 else { return Ok(Err(ProblemCode::Failed)) };
+    let end = match Typing::begin(keyboard, permit, &kept.me, order.takes_over) {
+        Ok(typing) => run(order.begins, &mut script, typing, clock, kept, stop, tell).await,
+        Err(NotReady::InUse(by)) => Some(End::InUse(by)),
+        Err(NotReady::Failed) => Some(End::NotStarted),
+    };
+    if !kept.is_whole {
+        held.0 = None;
+    }
+    Ok(match end {
+        Some(end) => tell_end(end, tell).await,
+        None => Ok(()),
+    })
+}
+
+async fn tell_end(end: End, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
+    let result = match end {
+        End::Done => Ok(()),
+        End::Trouble(_) => Err(ProblemCode::Invalid),
+        End::Lost => Err(ProblemCode::LinkLost),
+        End::Unreadable => Err(ProblemCode::NoCard),
+        End::InUse(_) => Err(ProblemCode::Busy),
+        End::NotStarted => Err(ProblemCode::Failed),
+        End::NobodyCame => Err(ProblemCode::NotAnswered),
+        End::Changed => Err(ProblemCode::Changed),
+    };
+    tell.fact(Found::Ended(end)).await;
+    result
+}
+
+/// Has the script open and what is typed of it in `held`, new or as it was paused.
+async fn prepare<'a>(
+    order: &'a Order,
+    files: Files<'a>,
+    held: &mut Held,
+    tell: &Tell<'_, Found>,
+) -> Result<Result<Script<'a>, End>, ProblemCode> {
+    let mut script = Script::open(files, &order.what).await?;
+    if order.begins == Begins::Start {
+        held.0 = None;
+        let (checked, layout) = script.check(&order.keys, tell).await?;
+        if !checked.can_finish && !order.anyway {
+            return Err(ProblemCode::Invalid);
+        }
+        let way = order.way.unwrap_or_else(|| order.mine.way(checked.identity.as_ref()));
+        held.0 = Some(Kept {
+            run: Run::new(&layout),
+            me: order.mine.me(way, checked.identity.as_ref()),
+            length: duration(checked.length, way),
+            size: script.size,
+            modified: script.modified,
+            since: None,
+            is_whole: false,
+        });
+        return Ok(Ok(script));
+    }
+    Ok(match &held.0 {
+        // It was not over by itself when it had to be, so nobody knows where it was.
+        None | Some(Kept { is_whole: false, .. }) => Err(End::Lost),
+        Some(kept) if (kept.size, kept.modified) != (script.size, script.modified) => Err(End::Changed),
+        Some(_) => Ok(script),
+    })
+}
+
+/// What the wait was for.
+enum Woke {
+    /// It is time, or there is something else to do.
+    Up,
+    Computer(Option<u64>),
+}
+
+/// Types until the end, or until somebody wants a pause. Then there is no end, and [`Kept`] is whole.
+async fn run(
+    begins: Begins,
+    script: &mut Script<'_>,
+    mut typing: Typing<'_>,
+    clock: &dyn Clock,
+    kept: &mut Kept,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Option<End> {
+    if let Me::Bluetooth { .. } = kept.me {
+        tell.fact(Found::Called(typing.called())).await;
+    }
+    // Nobody listens since then, so this one is always news.
+    let since = poll_fn(|cx| typing.poll_computer(cx, Some(u64::MAX))).await;
+    kept.meet(since, clock.now());
+    kept.is_whole = false;
+    if begins != Begins::Start {
+        kept.run.resume(clock.now());
+    }
+    if begins == Begins::Key {
+        kept.run.go_on(clock.now());
+    }
+    let mut news = News::default();
+    let mut lamps: Option<Lamps> = None;
+    let mut alone_since = clock.now();
+    loop {
+        let now = clock.now();
+        let is_wanted = stop.is_wanted();
+        if !is_wanted {
+            kept.run.pause(now);
+        }
+        if typing.lamps() != lamps {
+            lamps = typing.lamps();
+            lamps.into_iter().for_each(|lamps| kept.run.set_lamps(lamps));
+        }
+        if kept.since.is_some() {
+            alone_since = now;
+        }
+        let step = kept.run.next(now);
+        news.tell(kept, now, matches!(step, Step::Over(_)), tell).await;
+        let until = match step {
+            Step::Read { offset } => {
+                let mut bytes = [0; PIECE];
+                match script.read(offset, &mut bytes).await {
+                    Ok(count) => kept.run.read(&bytes[..count]),
+                    Err(_) => kept.run.cannot_read(clock.now()),
+                }
+                continue;
+            }
+            Step::Send(report) => {
+                if typing.send(&report).await.is_err() {
+                    kept.meet(None, clock.now());
+                }
+                continue;
+            }
+            Step::Over(end) => {
+                return match end {
+                    language::End::Done => Some(End::Done),
+                    language::End::Stopped => None,
+                    language::End::Disconnected => Some(End::Lost),
+                    language::End::Unreadable => Some(End::Unreadable),
+                    language::End::Fault(place, fault) => {
+                        Some(End::Trouble(told(Problem { place, what: Trouble::Fault(fault) })))
+                    }
+                };
+            }
+            // Only a moment, so that something else has its turn.
+            Step::Wait { until } if until <= now => now + 1,
+            Step::Wait { .. } | Step::Idle if !is_wanted => {
+                kept.is_whole = true;
+                return None;
+            }
+            Step::Idle if kept.since.is_none() && now >= alone_since + LONGEST_WAIT => {
+                kept.run.pause(now);
+                kept.is_whole = true;
+                return Some(End::NobodyCame);
+            }
+            Step::Idle if kept.since.is_none() => alone_since + LONGEST_WAIT,
+            Step::Idle => u64::MAX,
+            Step::Wait { until } => until.min(now + TICK),
+        };
+        let wait = poll_fn(|cx| {
+            if stop.is_wanted() != is_wanted {
+                return Poll::Ready(Woke::Up);
+            }
+            if let Poll::Ready(since) = typing.poll_computer(cx, kept.since) {
+                return Poll::Ready(Woke::Computer(since));
+            }
+            clock.poll_until(cx, until).map(|()| Woke::Up)
+        });
+        if let Ok(Woke::Computer(since)) = stop.race(|| wait).await {
+            kept.meet(since, clock.now());
+        }
+    }
+}
+
+impl Kept {
+    /// Another computer, the same one again, or none.
+    fn meet(&mut self, since: Option<u64>, now: u64) {
+        if since == self.since {
+            return;
+        }
+        if self.since.is_some() {
+            self.run.disconnected(now);
+        }
+        since.into_iter().for_each(|since| self.run.connected(since));
+        self.since = since;
+    }
+}
+
+/// What the screen heard last.
+#[derive(Default)]
+struct News {
+    state: Option<State>,
+    done: u32,
+    at: u64,
+}
+
+impl News {
+    async fn tell(&mut self, kept: &Kept, now: u64, is_over: bool, tell: &Tell<'_, Found>) {
+        let status = kept.run.status(now);
+        let waits = matches!(self.state, Some(State { doing: Doing::Waits(_), .. }));
+        let doing = match status.doing {
+            language::Doing::AwaitsComputer if kept.since.is_none() => Doing::AwaitsComputer,
+            language::Doing::AwaitsComputer => Doing::Starts,
+            language::Doing::Waits { left_ms } if waits || left_ms > SHORT => {
+                Doing::Waits(u32::try_from(left_ms.div_ceil(1000)).unwrap_or(u32::MAX))
+            }
+            language::Doing::Types | language::Doing::Waits { .. } => Doing::Types,
+            language::Doing::AwaitsButton => Doing::AwaitsKey,
+            // It is where it was.
+            language::Doing::Paused | language::Doing::Over(_) => self.state.map_or(Doing::Starts, |state| state.doing),
+        };
+        let seconds = u32::try_from(status.elapsed_ms / 1000).unwrap_or(u32::MAX);
+        let state = State { line: status.line, seconds, doing };
+        let is_other =
+            self.state.is_none_or(|old| core::mem::discriminant(&old.doing) != core::mem::discriminant(&doing));
+        if self.state == Some(state) || !is_other && !is_over && now < self.at + TICK {
+            return;
+        }
+        (self.state, self.at) = (Some(state), now);
+        tell.fact(Found::State(state)).await;
+        // How long it takes is only about right, so the bar is full when it is over and not before.
+        let done = (status.elapsed_ms.saturating_mul(1000) / kept.length.max(1)).min(999);
+        let done = u32::try_from(done).unwrap_or(999).max(self.done);
+        if done != self.done {
+            self.done = done;
+            tell.progress(done, 1000);
+        }
+    }
+}

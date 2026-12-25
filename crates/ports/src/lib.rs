@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What a job may ask of the device: to hear pulses, to read and keep files, to wait, to send, to be a key to log in, and
-//! to use what is wired to the header.
+//! What a job may ask of the device: to hear pulses, to read and keep files, to wait, to send, to be a key to log in, to
+//! type on a computer, and to use what is wired to the header.
 //!
 //! Each port has two sides. A driver writes a trait whose functions never wait: they answer, or say that they will wake
 //! the one who asked. A job uses a small type with `async` calls over a reference to that trait, such as [`Files`] over
@@ -24,6 +24,7 @@ mod ear;
 mod emitter;
 mod header;
 mod key_cable;
+mod keyboard;
 mod links;
 pub mod machine;
 pub mod mods;
@@ -43,6 +44,7 @@ pub use ear::{Ear, Heard, Listening};
 pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
 pub use header::{Drives, Fault, HeldPins, Holder, Modules, Pin, Pins, Power, Pull, Supply, Taken, Use};
 pub use key_cable::{KeyCable, NoComputer, Plugged, User};
+pub use keyboard::{Gone, Keyboard, Me, NotReady, Typing};
 pub use links::{Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackVersion, Which};
 pub use person::{Battery, Charge, Person, Random};
 pub use reader::{AtDoor, DoorCode, DoorReader};
