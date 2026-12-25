@@ -112,7 +112,10 @@ static void show_file(const char* key, const char* path) {
     printf("%s: \"", key);
     for(size_t at = 0; at < file->size; at++) {
         uint8_t letter = file->bytes[at];
-        printf(letter >= ' ' && letter <= '~' ? "%c" : "\\x%02X", letter);
+        if(letter == '\n')
+            printf("\\n");
+        else
+            printf(letter >= ' ' && letter <= '~' ? "%c" : "\\x%02X", letter);
     }
     printf("\"\n");
 }

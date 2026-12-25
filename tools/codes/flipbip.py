@@ -225,7 +225,7 @@ def record_files(program, vectors):
         out.append(f"\n[{name} {at}]\n{fields(answer)}phrase: {phrase}\n")
 
     # What the app makes of files that something else wrote or that lost something.
-    key, data = (value[1:-1].replace("\\x0A", "\n") for _, value in answers[0])
+    key, data = (value[1:-1].replace("\\n", "\n") for _, value in answers[0])
     pairs = [
         ("capitals", "fb01" + key[4:].upper(), "fb01" + data[4:].upper()),
         ("no last line", key.strip(), data.strip()),
@@ -238,7 +238,7 @@ def record_files(program, vectors):
     ]
     answers = ask(program, *(f"load {hexed(key)} {hexed(data)}" for _, key, data in pairs))
     for (name, key, data), answer in zip(pairs, answers, strict=True):
-        quoted = [(field, '"' + text.replace("\n", "\\x0A") + '"') for field, text in [("key", key), ("data", data)]]
+        quoted = [(field, '"' + text.replace("\n", "\\n") + '"') for field, text in [("key", key), ("data", data)]]
         out.append(f"\n[files with {name}]\n{fields(quoted)}{fields(answer)}")
     return out
 

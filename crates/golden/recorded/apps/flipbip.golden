@@ -12,17 +12,17 @@ account public: xpub6D3Cj1d8RgE6BRaEyYiRsJ8T17QA6Vq8F4P8f13BvDQTfgiBVT5iSdeSJ2QL
 branch private: xprvA25VBtPbnvAr4fWbUte1VJbJeaj76zGM2ExTTeRitiDJqgQZ4TyPNYMSmma2xwNzpTCHBkPnKTG21XGCUqsGwJNyvj15x3Xog1jRZmh4fyr
 branch public: xpub6F4qbPvVdHj9H9b4avB1rSY3CcZbWSzCPTt4G2qLT3kHiUjhc1HdvLfvd1aP5oCu7VbwBAAoxrsPci8JN3FJtzu2Y65vfLHAiHZQafrfVsm
 address: 1PEha8dk5Me5J1rZWpgqSt5F4BroTBLS5y
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1PEha8dk5Me5J1rZWpgqSt5F4BroTBLS5y\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1PEha8dk5Me5J1rZWpgqSt5F4BroTBLS5y\n"
 address: 1NWFrd38ng3DRt3oqAP1rAJZeDunek7E33
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1NWFrd38ng3DRt3oqAP1rAJZeDunek7E33\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1NWFrd38ng3DRt3oqAP1rAJZeDunek7E33\n"
 address: 1EuKT1cQyNtzhe7EQ4EEpcSe3XLBNkAXB9
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1EuKT1cQyNtzhe7EQ4EEpcSe3XLBNkAXB9\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1EuKT1cQyNtzhe7EQ4EEpcSe3XLBNkAXB9\n"
 address: 1Fvy57EhwBTrC2YW4FKSZVg2P5xLuZ9Eg1
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1Fvy57EhwBTrC2YW4FKSZVg2P5xLuZ9Eg1\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1Fvy57EhwBTrC2YW4FKSZVg2P5xLuZ9Eg1\n"
 address: 1DWF4jBhfco6UHPHCfUkpKSixGbdYS6zmJ
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1DWF4jBhfco6UHPHCfUkpKSixGbdYS6zmJ\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1DWF4jBhfco6UHPHCfUkpKSixGbdYS6zmJ\n"
 address: 1F6kiRf8Ckvt5g3nRampnTXyfdmkbztxp1
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1F6kiRf8Ckvt5g3nRampnTXyfdmkbztxp1\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1F6kiRf8Ckvt5g3nRampnTXyfdmkbztxp1\n"
 shown: 1PEha8dk5Me5J1rZWpgqSt5F4BroTBLS5y
 shown: 1NWFrd38ng3DRt3oqAP1rAJZeDunek7E33
 shown: 1EuKT1cQyNtzhe7EQ4EEpcSe3XLBNkAXB9
@@ -41,17 +41,17 @@ account public: xpub6D8kHgX9nQJo93qC8bv7qTPutfbzmAkKuhVnEA7AbvMprcBoG9WwfeV6xpe8
 branch private: xprvA24M5WEC9d8REscPjLaCM1oNbJrNH5sPVDWYZrUHLXAVAZBBJYy7TRXtPdC8868cD2e86RtDeLNzaBawPDZ3jye1gLjeA9kBYTM9wTJNDim
 branch public: xpub6F3hV1m5yzgiTMgrqN7Ci9k79LgrgYbErSS9NEsttrhU3MWKr6HN1DrNEu5jodJ6BRwfS9qyJX3QKpwNqCL5H9rH4DrZMENQ4oXQqtBENG1
 address: 0x6006ef1944fb519a746d00cdaf715cbd27a5a008
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x6006ef1944fb519a746d00cdaf715cbd27a5a008\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x6006ef1944fb519a746d00cdaf715cbd27a5a008\n"
 address: 0xa5cd5a7a353dad72643512f25f395ec1857bc1ca
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xa5cd5a7a353dad72643512f25f395ec1857bc1ca\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0xa5cd5a7a353dad72643512f25f395ec1857bc1ca\n"
 address: 0xb6b04040df8e63fee7105a644904826cc69de344
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xb6b04040df8e63fee7105a644904826cc69de344\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0xb6b04040df8e63fee7105a644904826cc69de344\n"
 address: 0xde0529db2f587089caac177930ef70ed00d44431
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xde0529db2f587089caac177930ef70ed00d44431\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0xde0529db2f587089caac177930ef70ed00d44431\n"
 address: 0x316ce3ae1ef6365a356f6929c59e1f1e3f458bdc
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x316ce3ae1ef6365a356f6929c59e1f1e3f458bdc\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x316ce3ae1ef6365a356f6929c59e1f1e3f458bdc\n"
 address: 0x1b70b0b9a5c425d6cf94d5494a20e6ff10a7073d
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x1b70b0b9a5c425d6cf94d5494a20e6ff10a7073d\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x1b70b0b9a5c425d6cf94d5494a20e6ff10a7073d\n"
 shown: 0x6006ef1944FB519A746d00cDAf715Cbd27a5a008
 shown: 0xA5Cd5A7a353DAD72643512f25F395eC1857Bc1CA
 shown: 0xB6b04040Df8e63FeE7105a644904826cC69De344
@@ -70,17 +70,17 @@ account public: dgub8sJNhYVW6Dj1rGhT5ArLxXWkCBxppzrkPhMM7H6tZG4w6FvkMG9TVEHE7twy
 branch private: dgpv59MjaoZKdX7VVWqeFUB2m6KVMjh9v5ruLxKmW5b2QmHkckQ1JBxvKhWvS6NirQFVp7ha62sfqwyk8TDuexTobzPHNPHAMnrxzeqXmGtM5c4
 branch public: dgub8tEkvVVDBfmpnNVoHhnzsws5pJ4nkCtcdZ6yfBz1CtLmAoWhhxWgxzva1LbomizDwxw6aEbszbhL6tnmXDPuRDiWfEzS6oqqM3jg13zXs7M
 address: DU6fgcikgcBNqDRYcyr4h3Fa2wqmv2bGX4
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DU6fgcikgcBNqDRYcyr4h3Fa2wqmv2bGX4\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DU6fgcikgcBNqDRYcyr4h3Fa2wqmv2bGX4\n"
 address: D9HjzVgk8EnRH2YGFgQhRByChyoZL9Lb2y
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D9HjzVgk8EnRH2YGFgQhRByChyoZL9Lb2y\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:D9HjzVgk8EnRH2YGFgQhRByChyoZL9Lb2y\n"
 address: DDwhJ2QvNpyx7iVUfTtnu8mNkZcH8zkyNj
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DDwhJ2QvNpyx7iVUfTtnu8mNkZcH8zkyNj\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DDwhJ2QvNpyx7iVUfTtnu8mNkZcH8zkyNj\n"
 address: DJXzeeNdt4YCmbRUGGJSDZujmvaSU1eq8q
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DJXzeeNdt4YCmbRUGGJSDZujmvaSU1eq8q\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DJXzeeNdt4YCmbRUGGJSDZujmvaSU1eq8q\n"
 address: DM6DDfZ1vrrnN46JUstu5p4Lx7oUDgErrZ
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DM6DDfZ1vrrnN46JUstu5p4Lx7oUDgErrZ\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DM6DDfZ1vrrnN46JUstu5p4Lx7oUDgErrZ\n"
 address: D9XNr6wGsyCeq3NUyNw7FxxKQoaoMNHd6D
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D9XNr6wGsyCeq3NUyNw7FxxKQoaoMNHd6D\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:D9XNr6wGsyCeq3NUyNw7FxxKQoaoMNHd6D\n"
 shown: DU6fgcikgcBNqDRYcyr4h3Fa2wqmv2bGX4
 shown: D9HjzVgk8EnRH2YGFgQhRByChyoZL9Lb2y
 shown: DDwhJ2QvNpyx7iVUfTtnu8mNkZcH8zkyNj
@@ -99,17 +99,17 @@ account public: xpub6BjXCGNy12fTxnGugy3UUUe9GqPJDPM8BRnQigQhBXyKCdfYBA2c8dmBNG6b
 branch private: xprv9zwYe1LqM8igPQCGnR1uzrzM3enKM13MxBBqiBwhGWpm1tsuZWnrv2ouWxY6DHSPxGzp3WkxpEjyU2YRAbCkbWcwqPXrqgjVtm1irAmW7XJ
 branch public: xpub6Dvu3WsjBWGybtGjtSYvMzw5bgcokTmDKQ7SWaMJprMjthD47477Tq8PNGhguzwWgdtQgWULwS2ojWnecQP5GAugPajV9u6vNXCA8Vpy8PE
 address: t1agTn6aNHF4Y7cQ7uDZ9dfoZ9f329hDNqi
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1agTn6aNHF4Y7cQ7uDZ9dfoZ9f329hDNqi\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1agTn6aNHF4Y7cQ7uDZ9dfoZ9f329hDNqi\n"
 address: t1Wgkwuj3bWY4eC4drMijtwB12BG3Kt9ESU
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1Wgkwuj3bWY4eC4drMijtwB12BG3Kt9ESU\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1Wgkwuj3bWY4eC4drMijtwB12BG3Kt9ESU\n"
 address: t1XHFWYFcJAyfFtuJzsyd2WGEvDwpMk88HZ
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1XHFWYFcJAyfFtuJzsyd2WGEvDwpMk88HZ\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1XHFWYFcJAyfFtuJzsyd2WGEvDwpMk88HZ\n"
 address: t1PswEr6NmMhWhKW5MTgH5s8Bc9FEkLh4rs
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1PswEr6NmMhWhKW5MTgH5s8Bc9FEkLh4rs\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1PswEr6NmMhWhKW5MTgH5s8Bc9FEkLh4rs\n"
 address: t1SHK6JSU5wembJWZ7NhunrLtKXFf3kWhJe
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1SHK6JSU5wembJWZ7NhunrLtKXFf3kWhJe\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1SHK6JSU5wembJWZ7NhunrLtKXFf3kWhJe\n"
 address: t1RJaMGDZU4MNxDzaKPquQn5oiJnJRASwcP
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1RJaMGDZU4MNxDzaKPquQn5oiJnJRASwcP\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1RJaMGDZU4MNxDzaKPquQn5oiJnJRASwcP\n"
 shown: t1agTn6aNHF4Y7cQ7uDZ9dfoZ9f329hDNqi
 shown: t1Wgkwuj3bWY4eC4drMijtwB12BG3Kt9ESU
 shown: t1XHFWYFcJAyfFtuJzsyd2WGEvDwpMk88HZ
@@ -128,17 +128,17 @@ account public: xpub6DS2wQR8kUPYwCuysdWgCm3mTYeK7SoV9heYdb6JTXVa7cHoWE6nJNhHeJmr
 branch private: xprvA1tpEwpYyPx4g27R66xWkAgF7JgFbxCtwJGR57TpmpWwDZENYf1E2JQF7GstAGubCTWQoShDyCtdUBS444gqoQjjR4QaGoM1LayBJVfcnST
 branch public: xpub6EtAeTMSomWMtWBtC8VX7JcyfLWk1QvkJXC1sVsSLA3v6MZX6CKUa6iixYnSFE5676j9EW3zqAWEfs9EBMPtMtZYYa7TYhSnznorkXHZ7qQ
 address: 16Cdou1mppdsajMH5wkBq4bGT4igTtn1pZ
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:16Cdou1mppdsajMH5wkBq4bGT4igTtn1pZ\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:16Cdou1mppdsajMH5wkBq4bGT4igTtn1pZ\n"
 address: 1BjJ5mArMxMfQz2sXMC3A4K94QPJ7dZNwm
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1BjJ5mArMxMfQz2sXMC3A4K94QPJ7dZNwm\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1BjJ5mArMxMfQz2sXMC3A4K94QPJ7dZNwm\n"
 address: 1HukPPnYqL4jCakxzwEcQi22DT7FHPeUCz
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1HukPPnYqL4jCakxzwEcQi22DT7FHPeUCz\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1HukPPnYqL4jCakxzwEcQi22DT7FHPeUCz\n"
 address: 1KmnWz3GhezD3kKiVSNVFdSXAJkvW3qBzD
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1KmnWz3GhezD3kKiVSNVFdSXAJkvW3qBzD\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1KmnWz3GhezD3kKiVSNVFdSXAJkvW3qBzD\n"
 address: 1DsRGimhEKG9uyLto8sjFWnEmE9eA7aDRt
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1DsRGimhEKG9uyLto8sjFWnEmE9eA7aDRt\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1DsRGimhEKG9uyLto8sjFWnEmE9eA7aDRt\n"
 address: 1DZVt65Z7PJifKQx2nVnAoaawzCar9Sz3E
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1DZVt65Z7PJifKQx2nVnAoaawzCar9Sz3E\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1DZVt65Z7PJifKQx2nVnAoaawzCar9Sz3E\n"
 shown: 16Cdou1mppdsajMH5wkBq4bGT4igTtn1pZ
 shown: 1BjJ5mArMxMfQz2sXMC3A4K94QPJ7dZNwm
 shown: 1HukPPnYqL4jCakxzwEcQi22DT7FHPeUCz
@@ -157,17 +157,17 @@ account public: xpub6CiQieZioJpjbi8kfNACr7hJHSpgrWVDp86B9HWBohbDsggUKtsUCoQSvfKL
 branch private: xprvA14mXpHckBdRhihvmckct9ZMJYGmy4XdWNtQ5eBXF4e8hNxLGYay4fHezvgMggvix6LEJeckf7dvNR52gaWDzDkPdG2d4EQHVbdpqGCsfSG
 branch public: xpub6E47wKpWaZBivCnPseHdFHW5ra7GNXFUsbozt2b8oQB7aBHUp5uDcTc8rD1Pn5N86uhryd3QkypmubfEhh79hEWzfUyTYUbufnZJNdF3Rpc
 address: 0x2ddc23d8400729462b61b2e99ea87defbb678f58
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x2ddc23d8400729462b61b2e99ea87defbb678f58\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x2ddc23d8400729462b61b2e99ea87defbb678f58\n"
 address: 0xda566925c7fd47fe3b4306103b6285fb15a63558
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xda566925c7fd47fe3b4306103b6285fb15a63558\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0xda566925c7fd47fe3b4306103b6285fb15a63558\n"
 address: 0x49ae55851c16a47912b03ae4e7b5cfe6f85e32d0
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x49ae55851c16a47912b03ae4e7b5cfe6f85e32d0\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x49ae55851c16a47912b03ae4e7b5cfe6f85e32d0\n"
 address: 0x61d14d7dfd33a531cc132078f92c905735b9da39
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x61d14d7dfd33a531cc132078f92c905735b9da39\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x61d14d7dfd33a531cc132078f92c905735b9da39\n"
 address: 0x852650e5912dea9a5d15f80124235eb402ee81bc
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x852650e5912dea9a5d15f80124235eb402ee81bc\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x852650e5912dea9a5d15f80124235eb402ee81bc\n"
 address: 0xb0d6821725884703390c1a6576b8a88feab3a1a7
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xb0d6821725884703390c1a6576b8a88feab3a1a7\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0xb0d6821725884703390c1a6576b8a88feab3a1a7\n"
 shown: 0x2DDC23D8400729462b61b2e99eA87DefBB678f58
 shown: 0xDa566925c7FD47Fe3B4306103B6285FB15A63558
 shown: 0x49aE55851c16a47912b03ae4e7B5cFe6f85e32d0
@@ -186,17 +186,17 @@ account public: dgub8rXhjphcsSwWKJRmwVjWj6ByxSH31BQWvVNz7VYZpShbTSZsMwUnUApVGCfJ
 branch private: dgpv59k1FRZmsXAynQFKVgfNqtvTiH638fKcJQpqtL23D7fnAVL7SWLpnXU9wkzotbEyA6ra4k9GvEHyRjWRP8ufPjJfSkK8LSQJZZyvZiaRr3s
 branch public: dgub8td2b7VfRfqK5FuUXvHLxkU4AqTfxnMKb1c43SR21EiniYSorGtbRpsoX1NNVhkC2PtUcPsmpTjS7BGRsHsiboXfaYoHMTGcbWwyaW2T2YQ
 address: D93PQ9nirwRWdy39nkXAKeXMxLvEzLWSba
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D93PQ9nirwRWdy39nkXAKeXMxLvEzLWSba\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:D93PQ9nirwRWdy39nkXAKeXMxLvEzLWSba\n"
 address: DFPW7roSR6JAbtsmKgVXNK4fTFPbDNW35Z
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DFPW7roSR6JAbtsmKgVXNK4fTFPbDNW35Z\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DFPW7roSR6JAbtsmKgVXNK4fTFPbDNW35Z\n"
 address: D9193psbhP6P8eJXJqXjuSccewME5xuK1K
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D9193psbhP6P8eJXJqXjuSccewME5xuK1K\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:D9193psbhP6P8eJXJqXjuSccewME5xuK1K\n"
 address: DPAbKTEB7o5TWm5tvzB3W3XJQZuTYQRNqm
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DPAbKTEB7o5TWm5tvzB3W3XJQZuTYQRNqm\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DPAbKTEB7o5TWm5tvzB3W3XJQZuTYQRNqm\n"
 address: DBXLzDCpw2EmHtnDDcAF9LXbjPB5QAzZ4v
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DBXLzDCpw2EmHtnDDcAF9LXbjPB5QAzZ4v\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DBXLzDCpw2EmHtnDDcAF9LXbjPB5QAzZ4v\n"
 address: DHjUzo6pYeapyjNzE3ueUdFeY85T7MTaMK
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DHjUzo6pYeapyjNzE3ueUdFeY85T7MTaMK\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DHjUzo6pYeapyjNzE3ueUdFeY85T7MTaMK\n"
 shown: D93PQ9nirwRWdy39nkXAKeXMxLvEzLWSba
 shown: DFPW7roSR6JAbtsmKgVXNK4fTFPbDNW35Z
 shown: D9193psbhP6P8eJXJqXjuSccewME5xuK1K
@@ -215,17 +215,17 @@ account public: xpub6CcLTcv1KGa76oexPtKfLsRzLakkoN9xpoUznYGSDH4LuCvnWqXZ8UxXqQtQ
 branch private: xprvA1cKa2tMoWsgskeqMgKrMWPy8YbmiWT9PJYqHZURJaQ7rJ9GnuxGP5CaZq6PSsPjbS9hxNF3jTRSsR8NxhHbh8vQWkfEgKCKQc2Gh8GrQPg
 branch public: xpub6EbfyYRFdtRz6EjJThrrieLhgaSG7yAzkXUS5wt2ruw6j6URLTGWvsX4R6sCDwUcrTHEdpE3BPBni4ASZXFVWoTLUsYYvSc886MiAbae2fH
 address: t1auyMdiRnQMYygE2NbC7PAo2D9hHtCtGHD
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1auyMdiRnQMYygE2NbC7PAo2D9hHtCtGHD\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1auyMdiRnQMYygE2NbC7PAo2D9hHtCtGHD\n"
 address: t1UdfH2LLcRN9cX8ojFftrXM5SYFhvsufeX
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1UdfH2LLcRN9cX8ojFftrXM5SYFhvsufeX\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1UdfH2LLcRN9cX8ojFftrXM5SYFhvsufeX\n"
 address: t1WaB9koW57hEuGpgRDyV4GMgyrZa735AzN
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1WaB9koW57hEuGpgRDyV4GMgyrZa735AzN\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1WaB9koW57hEuGpgRDyV4GMgyrZa735AzN\n"
 address: t1QxkcX2HFgvRMZjkSXxuZjyCAmAqV2Ub5K
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1QxkcX2HFgvRMZjkSXxuZjyCAmAqV2Ub5K\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1QxkcX2HFgvRMZjkSXxuZjyCAmAqV2Ub5K\n"
 address: t1WcwTKGVYS1SvPBA2J5jSrxjc2LbKE21Vm
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1WcwTKGVYS1SvPBA2J5jSrxjc2LbKE21Vm\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1WcwTKGVYS1SvPBA2J5jSrxjc2LbKE21Vm\n"
 address: t1QrEDhtaJD2fMADgdJK3x2DVosFFs54Ykk
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1QrEDhtaJD2fMADgdJK3x2DVosFFs54Ykk\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1QrEDhtaJD2fMADgdJK3x2DVosFFs54Ykk\n"
 shown: t1auyMdiRnQMYygE2NbC7PAo2D9hHtCtGHD
 shown: t1UdfH2LLcRN9cX8ojFftrXM5SYFhvsufeX
 shown: t1WaB9koW57hEuGpgRDyV4GMgyrZa735AzN
@@ -244,17 +244,17 @@ account public: xpub6DQZEqvcUVUmzsd93pkEV2utdfaAbc95ozKunBzecXP1Vom4D78RQ1QfJPF9
 branch private: xprvA2HDZpZK18Jsi1YvHTMi4z6uMkBbQ2pK41SLtnGnJbZa4Lqn1LiH2PZBqsJAaKBYP9mBw2LPKxt9UPB4Sxo5d8pcycZnJdjuS3cWH254fy9
 branch public: xpub6FGZyL6CqVsAvVdPPUtiS83dun25oVYAREMwhAgPrw6Yw9AvYt2XaBsfh9vU2c3D8sFzkGJLRvSwzmXqXAkyGkp4HukWh7oJA7Uf8cotZ4B
 address: 12Wr5H8qyTZ3XwpwZDJDjdimS1doBoj19u
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:12Wr5H8qyTZ3XwpwZDJDjdimS1doBoj19u\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:12Wr5H8qyTZ3XwpwZDJDjdimS1doBoj19u\n"
 address: 1EUW94V4ExRFEYbx4V6EDFsGjqC64yjx6b
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1EUW94V4ExRFEYbx4V6EDFsGjqC64yjx6b\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1EUW94V4ExRFEYbx4V6EDFsGjqC64yjx6b\n"
 address: 16mx7ebkVq8mbMHf9aXdEPazew3vsGAeeN
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:16mx7ebkVq8mbMHf9aXdEPazew3vsGAeeN\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:16mx7ebkVq8mbMHf9aXdEPazew3vsGAeeN\n"
 address: 1FgDFWjbBBk8pjDm7Z2iwYjoXnk79BrZ4g
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1FgDFWjbBBk8pjDm7Z2iwYjoXnk79BrZ4g\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1FgDFWjbBBk8pjDm7Z2iwYjoXnk79BrZ4g\n"
 address: 1pQrmvvZffJf6T9YNbkBWwygc492KXcYa
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1pQrmvvZffJf6T9YNbkBWwygc492KXcYa\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1pQrmvvZffJf6T9YNbkBWwygc492KXcYa\n"
 address: 1NQiRMePef2jxoA51WJcm5oAT5ZNMLuMC2
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1NQiRMePef2jxoA51WJcm5oAT5ZNMLuMC2\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1NQiRMePef2jxoA51WJcm5oAT5ZNMLuMC2\n"
 shown: 12Wr5H8qyTZ3XwpwZDJDjdimS1doBoj19u
 shown: 1EUW94V4ExRFEYbx4V6EDFsGjqC64yjx6b
 shown: 16mx7ebkVq8mbMHf9aXdEPazew3vsGAeeN
@@ -273,17 +273,17 @@ account public: xpub6DW71pZeZ12wbHtx5R1s4WicwbBR7MhTsh9QMrxzUq4ruz1E6XETcrtwDRan
 branch private: xprvA2GgfaPvBZq1XuHaf2ttw2xU59PiRtba8nRn4bxUoPnaJrpLtXjXS1j8B1CkN6pqMnkc51nQTGvsxB1d2oo1ZGe29xrof29ghNSm1DVgNG8
 branch public: xpub6FG355vp1wPJkPN3m4RuJAuCdBECqMKRW1MNrzN6MjKZBf9VS53myp3c2Hk7Ag69YDc36NZyvHVGiuAJifzzX66KoUxXAuvgu21RzKG1Zz4
 address: 0xa518bd18b6cc8a6b4642f5e71fd00302961de3a3
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xa518bd18b6cc8a6b4642f5e71fd00302961de3a3\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0xa518bd18b6cc8a6b4642f5e71fd00302961de3a3\n"
 address: 0x9679ba36218fddafba586ad9b465baa54410cac4
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x9679ba36218fddafba586ad9b465baa54410cac4\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x9679ba36218fddafba586ad9b465baa54410cac4\n"
 address: 0x442305ce4bd8a7399ef717efa297e8569f38fa64
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x442305ce4bd8a7399ef717efa297e8569f38fa64\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x442305ce4bd8a7399ef717efa297e8569f38fa64\n"
 address: 0x17775b4efa2f03b4b661a32fe0e981089763a281
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x17775b4efa2f03b4b661a32fe0e981089763a281\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x17775b4efa2f03b4b661a32fe0e981089763a281\n"
 address: 0x613cef7eec5ad9b6ed1a8e789d104d5d648dbb37
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x613cef7eec5ad9b6ed1a8e789d104d5d648dbb37\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x613cef7eec5ad9b6ed1a8e789d104d5d648dbb37\n"
 address: 0x86b7063877222ff3e48554087b1941afe77de2e1
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x86b7063877222ff3e48554087b1941afe77de2e1\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x86b7063877222ff3e48554087b1941afe77de2e1\n"
 shown: 0xa518BD18b6Cc8A6B4642F5E71fD00302961dE3a3
 shown: 0x9679ba36218fddAFbA586ad9B465baa54410Cac4
 shown: 0x442305Ce4bd8a7399EF717EFa297E8569f38FA64
@@ -302,17 +302,17 @@ account public: dgub8rX51AcWqBzvyagswb6MHMEohnnq61DiCQce4JB8UJqk2SyxqRXzcWvMAbQg
 branch private: dgpv5AjFHLrMLFUHNgEUzADGfbHjP1n1oYEKkSJSv9UYUJz2PPXrpNeTMpstyX5ebEPUP4TwEa9ZQp1zQVaJLmpMyPBYLNaVD51dWvV87bE9aMz
 branch public: dgub8ucGd2nEtQ8cfXte2PqEnSqKqa9edfG3335f5FsXGS32wSeZE9CE18HYYiiRNsuexwJWdBSV9JTBmiXbU4FErY9hjNJbGcwng2hLEoASAM5
 address: DEheH7pXRNU9GKumBz7eJ2iJCmH4dW74NR
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DEheH7pXRNU9GKumBz7eJ2iJCmH4dW74NR\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DEheH7pXRNU9GKumBz7eJ2iJCmH4dW74NR\n"
 address: DLur94soJCmQdmiUELKYZcPxnABvmGo1gU
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DLur94soJCmQdmiUELKYZcPxnABvmGo1gU\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DLur94soJCmQdmiUELKYZcPxnABvmGo1gU\n"
 address: D5tx7njKArdMiT9GJLwYAyRFV2RQ5bXmhP
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D5tx7njKArdMiT9GJLwYAyRFV2RQ5bXmhP\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:D5tx7njKArdMiT9GJLwYAyRFV2RQ5bXmhP\n"
 address: DFdmqwxhWNfSjerHHX5Xm4QY7xWEfwQtQm
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DFdmqwxhWNfSjerHHX5Xm4QY7xWEfwQtQm\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DFdmqwxhWNfSjerHHX5Xm4QY7xWEfwQtQm\n"
 address: DPq4FGe6cEC9BoCeGD59YkjpgfV6X3Kjur
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DPq4FGe6cEC9BoCeGD59YkjpgfV6X3Kjur\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DPq4FGe6cEC9BoCeGD59YkjpgfV6X3Kjur\n"
 address: DEuHwC2ZiuBzAwbcVKt6KW1L8JtnFW5RVG
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DEuHwC2ZiuBzAwbcVKt6KW1L8JtnFW5RVG\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DEuHwC2ZiuBzAwbcVKt6KW1L8JtnFW5RVG\n"
 shown: DEheH7pXRNU9GKumBz7eJ2iJCmH4dW74NR
 shown: DLur94soJCmQdmiUELKYZcPxnABvmGo1gU
 shown: D5tx7njKArdMiT9GJLwYAyRFV2RQ5bXmhP
@@ -331,17 +331,17 @@ account public: xpub6CBU2Y3XAUrzGBfcToPcUNnPhgP3aTpUm3xVqYeCzz28ZrmtTEWUKLjHA3U7
 branch private: xprvA127zTRCbU9PDMjY6hy2t7CYEyMMd4skKjM6y4FKjHJ88v7N9EjwEJyEJ9Knair9Sx8En4WMZjoeT4cnqCfpCKKYsXNnLn8cPSo2GCQhWyS
 branch public: xpub6E1UPxx6RqhgRqp1CjW3FF9Go1Br2XbbgxGhmSewHcq71iSWgn4Bn7Hi9QwcWgZyhY1ApnwRnbLitjL9T47ieFAnbMLyL3rxXkcJGxEmEYM
 address: t1KiBSeCh5EbmXWz6952Gsb5bk4tprBwY54
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1KiBSeCh5EbmXWz6952Gsb5bk4tprBwY54\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1KiBSeCh5EbmXWz6952Gsb5bk4tprBwY54\n"
 address: t1bzgMPAeekSLjHn4WgW1Eq9kzyuDwmvpQP
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1bzgMPAeekSLjHn4WgW1Eq9kzyuDwmvpQP\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1bzgMPAeekSLjHn4WgW1Eq9kzyuDwmvpQP\n"
 address: t1XFmjJhwMPvGcdfamLpYAKf4JUzvZ2wJsS
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1XFmjJhwMPvGcdfamLpYAKf4JUzvZ2wJsS\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1XFmjJhwMPvGcdfamLpYAKf4JUzvZ2wJsS\n"
 address: t1crka7apiZ1iJe71PmwvnYNMQnukaiRDt6
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1crka7apiZ1iJe71PmwvnYNMQnukaiRDt6\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1crka7apiZ1iJe71PmwvnYNMQnukaiRDt6\n"
 address: t1g6SdWEx5xXGpfj7NgWDq8zsxvQampZFLX
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1g6SdWEx5xXGpfj7NgWDq8zsxvQampZFLX\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1g6SdWEx5xXGpfj7NgWDq8zsxvQampZFLX\n"
 address: t1QuJFYkbtJT7NbAq53wTbrosmLRuSfK64t
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1QuJFYkbtJT7NbAq53wTbrosmLRuSfK64t\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1QuJFYkbtJT7NbAq53wTbrosmLRuSfK64t\n"
 shown: t1KiBSeCh5EbmXWz6952Gsb5bk4tprBwY54
 shown: t1bzgMPAeekSLjHn4WgW1Eq9kzyuDwmvpQP
 shown: t1XFmjJhwMPvGcdfamLpYAKf4JUzvZ2wJsS
@@ -360,17 +360,17 @@ account public: xpub6CBxhiSA2SxauJCdzSGvTZVhmaJF6zeirQfQCEQsAG6Yq1JPTXW8iPN89CBL
 branch private: xprvA2DEG4M6EduHR1Vfdo1niAKLToX2o5A6YWWibjqtARYcAQRYyjJ4LmFL5Bq53scaMow4dqsVm6arj9ZC5Gu38sx3xTsRHzBcBvXWvoPogoj
 branch public: xpub6FCafZsz51TadVa8jpYo5JG51qMXCXswujSKQ8FVim5b3CkhXGcJtZZovUeBA1oPazUnp1QYpM6SuaH3Fu8XQhkn7JoY5H1WrXRQ1bGrvPa
 address: 157WfKUyK9Nmm4yMhqgwaXBBASEvmUXVyf
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:157WfKUyK9Nmm4yMhqgwaXBBASEvmUXVyf\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:157WfKUyK9Nmm4yMhqgwaXBBASEvmUXVyf\n"
 address: 17WUSh6sCrdbwapm33Dss58arzgm47FT4W
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:17WUSh6sCrdbwapm33Dss58arzgm47FT4W\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:17WUSh6sCrdbwapm33Dss58arzgm47FT4W\n"
 address: 17bakrgG8wWSpXYB6KKjm34FNFvA9EM954
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:17bakrgG8wWSpXYB6KKjm34FNFvA9EM954\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:17bakrgG8wWSpXYB6KKjm34FNFvA9EM954\n"
 address: 1DX5TTXSxegevrgkZh1npbByaitT8hqPtY
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1DX5TTXSxegevrgkZh1npbByaitT8hqPtY\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1DX5TTXSxegevrgkZh1npbByaitT8hqPtY\n"
 address: 14NYtyi6nzNbkKTPdKmKyDN1TBdg2QkP4u
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:14NYtyi6nzNbkKTPdKmKyDN1TBdg2QkP4u\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:14NYtyi6nzNbkKTPdKmKyDN1TBdg2QkP4u\n"
 address: 1H9BLUrVCHhPy1ULPA4LXFQpmnUMtJhRg2
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1H9BLUrVCHhPy1ULPA4LXFQpmnUMtJhRg2\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1H9BLUrVCHhPy1ULPA4LXFQpmnUMtJhRg2\n"
 shown: 157WfKUyK9Nmm4yMhqgwaXBBASEvmUXVyf
 shown: 17WUSh6sCrdbwapm33Dss58arzgm47FT4W
 shown: 17bakrgG8wWSpXYB6KKjm34FNFvA9EM954
@@ -389,17 +389,17 @@ account public: xpub6C8YWq8EQDgUQuMV1cTUR2fq7xA5UwvTUVY1Ga7RvyWnWx42oBoDKdYPMJD9
 branch private: xprvA1E96jbje5D4K2y3QVrwHWE3DaUqUfbzskb6tMwLZZYKzZK5bvwaQXbD7AJk6zFKxekK4vb6D8gg2cGo8GBRYh9kfdre8FTS551pHT4qBUZ
 branch public: xpub6EDVWF8dUSmMXX3WWXPweeAmmcKKt8KrEyWhgkLx7u5JsMeE9UFpxKugxT7BCVBFF2Wgy9cbR4qMtn1TfkwZJx92P3wqaJk9Chndct9TDjH
 address: 0x4ecdb9722959608a43a2406856e5c10be31d1909
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x4ecdb9722959608a43a2406856e5c10be31d1909\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x4ecdb9722959608a43a2406856e5c10be31d1909\n"
 address: 0xc3444a87865e51a697db014cd72ef246d819b1f4
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xc3444a87865e51a697db014cd72ef246d819b1f4\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0xc3444a87865e51a697db014cd72ef246d819b1f4\n"
 address: 0xeab7397205eb78621133fdd5e004f08db5935661
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xeab7397205eb78621133fdd5e004f08db5935661\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0xeab7397205eb78621133fdd5e004f08db5935661\n"
 address: 0x8670bf5e1c6785db35df371dbe3a26549b9d63fa
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x8670bf5e1c6785db35df371dbe3a26549b9d63fa\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x8670bf5e1c6785db35df371dbe3a26549b9d63fa\n"
 address: 0x174a9d688cd25b9f95d2b8fcff9d4696b8d1ab14
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x174a9d688cd25b9f95d2b8fcff9d4696b8d1ab14\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x174a9d688cd25b9f95d2b8fcff9d4696b8d1ab14\n"
 address: 0x3a3cbb5badcf890fb73c48e645aa5a1952ac9448
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x3a3cbb5badcf890fb73c48e645aa5a1952ac9448\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x3a3cbb5badcf890fb73c48e645aa5a1952ac9448\n"
 shown: 0x4ECDB9722959608A43a2406856E5c10bE31D1909
 shown: 0xc3444a87865E51A697db014cD72EF246d819B1F4
 shown: 0xEaB7397205eB78621133fdD5E004f08DB5935661
@@ -418,17 +418,17 @@ account public: dgub8sYPqiwrC4q3sZCMezE65La6Xcz3KBdWTqTVLNKeA4X98V2prDCrcma4n6iq
 branch private: dgpv59PuMBJCWMRVuD25ogZAnakVPKmjHY577PAaaj8XffUEkYTDzMKfSdeniRQo3bzFHVyHGabHSs4Tx4HGiJHuciZE1L9KHPXKEDJtuE9Cp9k
 branch public: dgub8tGvgsE64W5qC4gEqvB8uSJ5qt9N7f6pPywnjqXWTnXFJbZvQ7sS5w4SHf2rxLwySEM2XRaoQyVQ2fPfS9BywvDQcfenoZpL5gujoLeT86w
 address: DQbEDL1ts52xtj3DD8VqMjYh43xGqS3nKo
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DQbEDL1ts52xtj3DD8VqMjYh43xGqS3nKo\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DQbEDL1ts52xtj3DD8VqMjYh43xGqS3nKo\n"
 address: DUNo933RxPTAC5vzui4mUYbH7KznqY99Wg
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DUNo933RxPTAC5vzui4mUYbH7KznqY99Wg\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DUNo933RxPTAC5vzui4mUYbH7KznqY99Wg\n"
 address: DKZcZWQsRVPughTatNavewQ1iDZz6oBT1B
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DKZcZWQsRVPughTatNavewQ1iDZz6oBT1B\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DKZcZWQsRVPughTatNavewQ1iDZz6oBT1B\n"
 address: D6Kxwb7HsQf13njphHZanDrWZCwa5S7Ext
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D6Kxwb7HsQf13njphHZanDrWZCwa5S7Ext\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:D6Kxwb7HsQf13njphHZanDrWZCwa5S7Ext\n"
 address: D5ncYBd6GDFDCWNvxjKg6rkUTiX4m4iPKC
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D5ncYBd6GDFDCWNvxjKg6rkUTiX4m4iPKC\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:D5ncYBd6GDFDCWNvxjKg6rkUTiX4m4iPKC\n"
 address: D6cXhLkpUtgWzZ6uHBdCibJAVfD7FaT7Qc
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D6cXhLkpUtgWzZ6uHBdCibJAVfD7FaT7Qc\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:D6cXhLkpUtgWzZ6uHBdCibJAVfD7FaT7Qc\n"
 shown: DQbEDL1ts52xtj3DD8VqMjYh43xGqS3nKo
 shown: DUNo933RxPTAC5vzui4mUYbH7KznqY99Wg
 shown: DKZcZWQsRVPughTatNavewQ1iDZz6oBT1B
@@ -447,17 +447,17 @@ account public: xpub6ByE12BZbWHh61aPgpVFWWASDJMQ66gkNRz12syeDZ14t37UaGHZQmt9SpQv
 branch private: xprv9zpHNYYZAHk9nmwgRoDHYwfdNuoMq2fEb5wNmwFVbDMbYmgHBhY1JmsjQ9MdSmHhnoKuyAc9Df2i6Fb6C7j8NY5HXXsQXqzsjwPN6z8eRNt
 branch public: xpub6Dodn45SzfJT1G29XpkHv5cMvwdrEVP5xJryaKf79YtaRa1RjErFraCDFPSZLyeeMrSCet3nGLHYxBmRi8FHwSy9CTjgfUPkAGxupd9kfEs
 address: t1NAkzFDFQhpzzJrZdviAgjXxWaZQSRPdfh
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1NAkzFDFQhpzzJrZdviAgjXxWaZQSRPdfh\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1NAkzFDFQhpzzJrZdviAgjXxWaZQSRPdfh\n"
 address: t1PyeM5JcxcYXuL15Y8oHZgFBjhwmBVh2Cy
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1PyeM5JcxcYXuL15Y8oHZgFBjhwmBVh2Cy\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1PyeM5JcxcYXuL15Y8oHZgFBjhwmBVh2Cy\n"
 address: t1ZwMfUm9CCyXSg3y26BEmRRghuurH5nnmH
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1ZwMfUm9CCyXSg3y26BEmRRghuurH5nnmH\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1ZwMfUm9CCyXSg3y26BEmRRghuurH5nnmH\n"
 address: t1dwq1uWHeUS7wPt6mTBG8FvzBDLM8sHeWm
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1dwq1uWHeUS7wPt6mTBG8FvzBDLM8sHeWm\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1dwq1uWHeUS7wPt6mTBG8FvzBDLM8sHeWm\n"
 address: t1W2chXf3p4Y8Gvcm4gfF17dDF4yvyZMVib
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1W2chXf3p4Y8Gvcm4gfF17dDF4yvyZMVib\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1W2chXf3p4Y8Gvcm4gfF17dDF4yvyZMVib\n"
 address: t1LULqBE6FH9qPHx1AReYPYThRg9ogeCiTe
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1LULqBE6FH9qPHx1AReYPYThRg9ogeCiTe\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1LULqBE6FH9qPHx1AReYPYThRg9ogeCiTe\n"
 shown: t1NAkzFDFQhpzzJrZdviAgjXxWaZQSRPdfh
 shown: t1PyeM5JcxcYXuL15Y8oHZgFBjhwmBVh2Cy
 shown: t1ZwMfUm9CCyXSg3y26BEmRRghuurH5nnmH
@@ -476,17 +476,17 @@ account public: xpub6DNsG791xdDJMqhEvQ1aBYMvtYAaUpMu6RhNRUNkYqM8KYxyUsknTM2EyMCG
 branch private: xprvA1jaDf8GnVTNeHSubeh4YU9GYQayqzJydYoGjBYngbRQ1R5SvnCS5fQ2Gff3tnYb5XtKcfMTzuDLzmvfzBKy1WvjZ7jGC62itncpucZfnnW
 branch public: xpub6EivdAfAcs1frmXNhgE4uc616SRUFT2pzmisXZxQEvxNtDQbUKWgdTiW7v1oNagxRCNvpkwWgVHY97gJZPoUAAJyh6qwyWvQ6jgtnNQBHxx
 address: 1AM5xVj4SgMUJ36ypayqCuXvxG9TfxANLC
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1AM5xVj4SgMUJ36ypayqCuXvxG9TfxANLC\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1AM5xVj4SgMUJ36ypayqCuXvxG9TfxANLC\n"
 address: 1Df36AKPVtxDWbyM6PTi2qxcdWNysE3qa1
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1Df36AKPVtxDWbyM6PTi2qxcdWNysE3qa1\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1Df36AKPVtxDWbyM6PTi2qxcdWNysE3qa1\n"
 address: 17WMPFkCRF1T3w2ytLx3YcXwAzRwBKHxg8
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:17WMPFkCRF1T3w2ytLx3YcXwAzRwBKHxg8\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:17WMPFkCRF1T3w2ytLx3YcXwAzRwBKHxg8\n"
 address: 19LYg7Wm2wDLBKnp1DY44BmcTwQFnuhbu4
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:19LYg7Wm2wDLBKnp1DY44BmcTwQFnuhbu4\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:19LYg7Wm2wDLBKnp1DY44BmcTwQFnuhbu4\n"
 address: 15Z8P7K9qA83qTB3pYEUc6cZHUSM3XfpmE
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:15Z8P7K9qA83qTB3pYEUc6cZHUSM3XfpmE\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:15Z8P7K9qA83qTB3pYEUc6cZHUSM3XfpmE\n"
 address: 1E8jLauVT1o3w7Qdrcaq4ozTBiaYQUWdvi
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1E8jLauVT1o3w7Qdrcaq4ozTBiaYQUWdvi\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1E8jLauVT1o3w7Qdrcaq4ozTBiaYQUWdvi\n"
 shown: 1AM5xVj4SgMUJ36ypayqCuXvxG9TfxANLC
 shown: 1Df36AKPVtxDWbyM6PTi2qxcdWNysE3qa1
 shown: 17WMPFkCRF1T3w2ytLx3YcXwAzRwBKHxg8
@@ -505,17 +505,17 @@ account public: xpub6DEASnbzDdRvDWfNZhEiRiNbNSCyk89CKRUyFufUPdAdSZ3hSYKx1YCxn512
 branch private: xprvA1L4bnhDi9JdEJegPiTk7LDebytBYuGfPx1vhGvw237RgdAvdb2A46P1x4kmEuvHfEYGLg58J3Nmg3DCzVMvGAS7GGQsHrNbNcPkvLDSYTP
 branch public: xpub6EKR1JE7YWrvSnj9VjzkUUAPA1ifxMzWmAwXVfLYaNeQZRW5B8LQbthVoLyzUwTqKTon5G8KXzSZ5wSsZUkUCdZGTEMo1X4YHZBVg2x4dRA
 address: 0x9be342b6020ee561afd793a107ba2e6238007eee
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x9be342b6020ee561afd793a107ba2e6238007eee\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x9be342b6020ee561afd793a107ba2e6238007eee\n"
 address: 0xb13bca34392994468ff72bfe4784031e3d79ac2b
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xb13bca34392994468ff72bfe4784031e3d79ac2b\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0xb13bca34392994468ff72bfe4784031e3d79ac2b\n"
 address: 0xb271336240a8ab10b21ec4d55e297b474f4c251d
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xb271336240a8ab10b21ec4d55e297b474f4c251d\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0xb271336240a8ab10b21ec4d55e297b474f4c251d\n"
 address: 0xa9457656767a1b6aa184d1c7d9cfe387af4c0835
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xa9457656767a1b6aa184d1c7d9cfe387af4c0835\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0xa9457656767a1b6aa184d1c7d9cfe387af4c0835\n"
 address: 0x07c81f8b2def7d17d01c785d41414e73109fc3de
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x07c81f8b2def7d17d01c785d41414e73109fc3de\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x07c81f8b2def7d17d01c785d41414e73109fc3de\n"
 address: 0x45e11101a02f94bf76c8085ca3ec049b74911067
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x45e11101a02f94bf76c8085ca3ec049b74911067\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x45e11101a02f94bf76c8085ca3ec049b74911067\n"
 shown: 0x9BE342b6020Ee561afD793a107bA2E6238007eeE
 shown: 0xB13BCA34392994468Ff72BFe4784031e3D79ac2b
 shown: 0xB271336240a8ab10b21ec4D55e297B474F4c251D
@@ -534,17 +534,17 @@ account public: dgub8s18eLbmFovdNdHmdu8sN8jE69BGaZN55gYg9bpGLN727vZ1CUagiABmCejG
 branch private: dgpv5AmRyqHNNJRAC1rdtGkS42SsmV2NnhprEs1tMwp1W4uvujSGMWq1Azr3qh8rXA1wWF1JRF8KFQACWDcq1wjDB7SBT1ZkzKbCvkKwnHXz9jf
 branch public: dgub8ueTKXDFvT5VUsWnvWNQAszUE3Q1cprZXTo6X4CzJBxwTnYxmHNmpJFhQtp5wqmiZPnTjBH4tLXMFFxYtfFiC6RobdB5K5snNpY6FJRn4Qy
 address: DHeGwhL7DqAEBFdaGkufbDtfEY3csMj1nd
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DHeGwhL7DqAEBFdaGkufbDtfEY3csMj1nd\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DHeGwhL7DqAEBFdaGkufbDtfEY3csMj1nd\n"
 address: D69S1TTUp3f15c4aKo6EZxeEhsGDfuVYr7
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D69S1TTUp3f15c4aKo6EZxeEhsGDfuVYr7\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:D69S1TTUp3f15c4aKo6EZxeEhsGDfuVYr7\n"
 address: DD82Tn89BkKSX7MQfXKdHQqgvRU6jbSyvx
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DD82Tn89BkKSX7MQfXKdHQqgvRU6jbSyvx\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DD82Tn89BkKSX7MQfXKdHQqgvRU6jbSyvx\n"
 address: DQPPNcfFDsunQqrC1PGCkRq6cMktnHDAzE
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DQPPNcfFDsunQqrC1PGCkRq6cMktnHDAzE\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DQPPNcfFDsunQqrC1PGCkRq6cMktnHDAzE\n"
 address: DALmJHvnLs46z694JkD29c3i5gcqh7xMVs
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DALmJHvnLs46z694JkD29c3i5gcqh7xMVs\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DALmJHvnLs46z694JkD29c3i5gcqh7xMVs\n"
 address: D7iUbouWm4m51rYARzS5471fkYCH6Y91wR
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D7iUbouWm4m51rYARzS5471fkYCH6Y91wR\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:D7iUbouWm4m51rYARzS5471fkYCH6Y91wR\n"
 shown: DHeGwhL7DqAEBFdaGkufbDtfEY3csMj1nd
 shown: D69S1TTUp3f15c4aKo6EZxeEhsGDfuVYr7
 shown: DD82Tn89BkKSX7MQfXKdHQqgvRU6jbSyvx
@@ -563,17 +563,17 @@ account public: xpub6Ci6tYXsdN38ffEefH8qPE6WAVf2P4kYD4LWDhnXHe6XyZbtdagJbwdrKmU4
 branch private: xprvA1L1XDHfA8oqNfsbuEyyixTbb7bmyvbUgZUCY2KFEavxPeJf7bQEUNxccT1VwniCNsojr5tmCRQUbKf9mX4cTxBxSXsSR5j1bP9ehiuZFa5
 branch public: xpub6EKMvipYzWN8b9x51GWz66QL99SGPPKL3nPoLQirnvTwGSdof8iV2BH6TjzugztoWY963mJyNqtehHLymYE9jWLhJ9edFKnXQnfxBNtJGkF
 address: t1R14BTm3sjjpBULk1PcS5TTKZ6NeKuJP8Y
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1R14BTm3sjjpBULk1PcS5TTKZ6NeKuJP8Y\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1R14BTm3sjjpBULk1PcS5TTKZ6NeKuJP8Y\n"
 address: t1U3hkyn3QBAUTQWLvq77FqwiyHG5Z9RkDA
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1U3hkyn3QBAUTQWLvq77FqwiyHG5Z9RkDA\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1U3hkyn3QBAUTQWLvq77FqwiyHG5Z9RkDA\n"
 address: t1PkeEpnCPfCALKNJFdRUApzNSs1qLPAf4P
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1PkeEpnCPfCALKNJFdRUApzNSs1qLPAf4P\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1PkeEpnCPfCALKNJFdRUApzNSs1qLPAf4P\n"
 address: t1NoZLAY2CxYLcvqLk4xFHbhKEa4pEzoNJv
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1NoZLAY2CxYLcvqLk4xFHbhKEa4pEzoNJv\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1NoZLAY2CxYLcvqLk4xFHbhKEa4pEzoNJv\n"
 address: t1fprA1ynEXDLK2cZP5JB9u6yKyvkKKSzUU
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1fprA1ynEXDLK2cZP5JB9u6yKyvkKKSzUU\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1fprA1ynEXDLK2cZP5JB9u6yKyvkKKSzUU\n"
 address: t1UbiKpYmB4a9rtRqufXFSq2hG2WNNNLCMW
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1UbiKpYmB4a9rtRqufXFSq2hG2WNNNLCMW\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1UbiKpYmB4a9rtRqufXFSq2hG2WNNNLCMW\n"
 shown: t1R14BTm3sjjpBULk1PcS5TTKZ6NeKuJP8Y
 shown: t1U3hkyn3QBAUTQWLvq77FqwiyHG5Z9RkDA
 shown: t1PkeEpnCPfCALKNJFdRUApzNSs1qLPAf4P
@@ -592,17 +592,17 @@ account public: xpub6CpjoFCMqc96tg4grBKiu4hDazuVxpbmfCq9WBUVfMnqk8yYZNmo5ALNFqM2
 branch private: xprvA1GFQynoWxD6V7Y6ZCmNKFdnuHyK1BsrFc8j6vasQxRGbkZJPwSeH6ByCUChznaWr29evkSm2V7ePHDFfYaRRe944NuNHisCPdQ2ufbcfU4
 branch public: xpub6EFbpVKhMKmPhbcZfEJNgPaXTKooQebhcq4KuJzUyHxFUYtSwUktptWT3idMKNqGm2qo4cfGNNM6dd7EnW4uAjNYrGK15udg5Druy3cWfCz
 address: 1BcPakiUSMBaB3odQaWmFrru7dgbdwvPRR
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1BcPakiUSMBaB3odQaWmFrru7dgbdwvPRR\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1BcPakiUSMBaB3odQaWmFrru7dgbdwvPRR\n"
 address: 1RSnvoNkVYMSyBZxu516HrCAHR6sJv1cP
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1RSnvoNkVYMSyBZxu516HrCAHR6sJv1cP\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1RSnvoNkVYMSyBZxu516HrCAHR6sJv1cP\n"
 address: 19xpdQVjLhKZAc1it4ZEKRRtN5Gfk235Jn
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:19xpdQVjLhKZAc1it4ZEKRRtN5Gfk235Jn\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:19xpdQVjLhKZAc1it4ZEKRRtN5Gfk235Jn\n"
 address: 1GStngKBmR2wJZuC7jtBjdYD31Y1a48GCg
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1GStngKBmR2wJZuC7jtBjdYD31Y1a48GCg\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1GStngKBmR2wJZuC7jtBjdYD31Y1a48GCg\n"
 address: 1CYswKVg11LbEaDQFnkL5fcC91q1bcr3hw
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1CYswKVg11LbEaDQFnkL5fcC91q1bcr3hw\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1CYswKVg11LbEaDQFnkL5fcC91q1bcr3hw\n"
 address: 1KVQ5fP2Cw8opUKx7J54LHrJ3LmyUyewey
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1KVQ5fP2Cw8opUKx7J54LHrJ3LmyUyewey\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1KVQ5fP2Cw8opUKx7J54LHrJ3LmyUyewey\n"
 shown: 1BcPakiUSMBaB3odQaWmFrru7dgbdwvPRR
 shown: 1RSnvoNkVYMSyBZxu516HrCAHR6sJv1cP
 shown: 19xpdQVjLhKZAc1it4ZEKRRtN5Gfk235Jn
@@ -621,17 +621,17 @@ account public: xpub6BmRADoetqC3N3szjuyv7TBg2BmYNivmNe3ZfHr4J6qBYsWVFwniceGHMWkd
 branch private: xprv9zxebcosCEh9wMTrvUYSzeB8EEAvaFAR1npqoBW4KEx1bu9BQcyy68sSXM9zvEGD1dN1Nmc3LsZuVFA6rq8CnTooKG282gyn5G8tgEiE4UA
 branch public: xpub6Dx118Lm2cFT9qYL2W5TMn7rnG1QyhtGP1kSbZufsaUzUhUKxAJDdwBvNcBi8Bh3gCCSorcwqCS4qnw4GYynzezUM4SzQYK2dKAapakrKHD
 address: 0x5dcba846d9c22782f2717af41fa916d9f3e00140
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x5dcba846d9c22782f2717af41fa916d9f3e00140\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x5dcba846d9c22782f2717af41fa916d9f3e00140\n"
 address: 0x27d8b0c6517d909297d9766798accaab82fcdf59
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x27d8b0c6517d909297d9766798accaab82fcdf59\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x27d8b0c6517d909297d9766798accaab82fcdf59\n"
 address: 0x8fbac28bc7fc2b08531ff6d1f31fb7f325cbcfc8
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x8fbac28bc7fc2b08531ff6d1f31fb7f325cbcfc8\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x8fbac28bc7fc2b08531ff6d1f31fb7f325cbcfc8\n"
 address: 0x6613c0d2e691aa70b71c7b8b15818eda5f2e49b6
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x6613c0d2e691aa70b71c7b8b15818eda5f2e49b6\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x6613c0d2e691aa70b71c7b8b15818eda5f2e49b6\n"
 address: 0x7fda41cc4fd58c107f73714896c38e9006119a15
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x7fda41cc4fd58c107f73714896c38e9006119a15\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x7fda41cc4fd58c107f73714896c38e9006119a15\n"
 address: 0x8357e6675863214183b66f9555d20253a430d350
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x8357e6675863214183b66f9555d20253a430d350\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x8357e6675863214183b66f9555d20253a430d350\n"
 shown: 0x5dcBA846d9C22782f2717Af41fa916d9f3E00140
 shown: 0x27D8b0c6517d909297D9766798accaAB82fcDf59
 shown: 0x8fBAC28BC7fc2B08531FF6d1f31fb7F325CBcfC8
@@ -650,17 +650,17 @@ account public: dgub8sHuKGV49nT1UonfJ9XzK9gLHX5bTYMUnj8qJHAxarnyPKqQDtWWm3sxuQF6
 branch private: dgpv5AxTtbV7kFWYN7WediseYHEwgEd2VSsJHViBAYHFXFCzzfDJ76cfSmekp1QNXEgxuvnxNLH4fGN3CsAccogEFhvpbWxjppGQDbkNd78tGkB
 branch public: dgub8uqVEHR1JQAseyAofxVcf8nY8nzfKZu1a6VPKegEKNG1YiKzWsAS654QPHJenoupHeuN4ZtshWa8t1QFTiFrAfPbcZvZMRAXKp8Uy5HyMBW
 address: DAJBx92JpLwRHEDLaXHybAgGZKqiWMGXP4
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DAJBx92JpLwRHEDLaXHybAgGZKqiWMGXP4\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DAJBx92JpLwRHEDLaXHybAgGZKqiWMGXP4\n"
 address: DSWzLXNhWvrHJDQAxbhCXXdqgvxKSQQHXe
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DSWzLXNhWvrHJDQAxbhCXXdqgvxKSQQHXe\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DSWzLXNhWvrHJDQAxbhCXXdqgvxKSQQHXe\n"
 address: DAiRUyWW1G8d8vvNFDpP16neuT46kykcMB
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DAiRUyWW1G8d8vvNFDpP16neuT46kykcMB\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DAiRUyWW1G8d8vvNFDpP16neuT46kykcMB\n"
 address: DQ8vmHTBsFzDM5CTJzHB5pirxBEQWoUZ15
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DQ8vmHTBsFzDM5CTJzHB5pirxBEQWoUZ15\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DQ8vmHTBsFzDM5CTJzHB5pirxBEQWoUZ15\n"
 address: D9SqeXRPi4kaQ1Df62WCzMU9BhmCWj3ZNc
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D9SqeXRPi4kaQ1Df62WCzMU9BhmCWj3ZNc\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:D9SqeXRPi4kaQ1Df62WCzMU9BhmCWj3ZNc\n"
 address: DFm8KpMY3VuHvDMW351C7iwQ5MzmqAc4KZ
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DFm8KpMY3VuHvDMW351C7iwQ5MzmqAc4KZ\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DFm8KpMY3VuHvDMW351C7iwQ5MzmqAc4KZ\n"
 shown: DAJBx92JpLwRHEDLaXHybAgGZKqiWMGXP4
 shown: DSWzLXNhWvrHJDQAxbhCXXdqgvxKSQQHXe
 shown: DAiRUyWW1G8d8vvNFDpP16neuT46kykcMB
@@ -679,17 +679,17 @@ account public: xpub6C8DwD14BhJLRuHEPUEpYoM4ydxi98KHJKLZiUkfZjYwWe55kbo14nrNb3h1
 branch private: xprv9zr2xuENXPgSzUZkXdRaXHJVwHWGfQj2n4Yv3GDAsCMx8kngiLGxMhruCKC6fYFYj2R2Bv9w53FGNu8mwztKe4axZvhBejANXaSqeQq9qtU
 branch public: xpub6DqPNQmGMmEkCxeDdexatRFEVKLm4sSt9HUWqecnRXtw1Z7qFsbCuWBP3cmZEsF27TcHavZipJuL6NU1Ux6DwbxMt3ryJg2UZy1rLFNL6ow
 address: t1YmdQpHUpm2SxwDviKi3DJEGY36FoTY2Ff
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1YmdQpHUpm2SxwDviKi3DJEGY36FoTY2Ff\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1YmdQpHUpm2SxwDviKi3DJEGY36FoTY2Ff\n"
 address: t1MJqgFmZwPe5ign1FpZijDPGnkmWk2SfxV
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1MJqgFmZwPe5ign1FpZijDPGnkmWk2SfxV\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1MJqgFmZwPe5ign1FpZijDPGnkmWk2SfxV\n"
 address: t1QmnhtgDSN57yakBwHH7CKfhuPVho6JkpN
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1QmnhtgDSN57yakBwHH7CKfhuPVho6JkpN\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1QmnhtgDSN57yakBwHH7CKfhuPVho6JkpN\n"
 address: t1QNPc5tC7QsxgbtDwnkx7BYqtryH8DD3F4
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1QNPc5tC7QsxgbtDwnkx7BYqtryH8DD3F4\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1QNPc5tC7QsxgbtDwnkx7BYqtryH8DD3F4\n"
 address: t1f6H3D2bLyPwhTC68EbJKsfP9RobZcJuXy
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1f6H3D2bLyPwhTC68EbJKsfP9RobZcJuXy\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1f6H3D2bLyPwhTC68EbJKsfP9RobZcJuXy\n"
 address: t1YmZnSp44hymY7QxHaTotmbBNg5k4BChvs
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1YmZnSp44hymY7QxHaTotmbBNg5k4BChvs\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1YmZnSp44hymY7QxHaTotmbBNg5k4BChvs\n"
 shown: t1YmdQpHUpm2SxwDviKi3DJEGY36FoTY2Ff
 shown: t1MJqgFmZwPe5ign1FpZijDPGnkmWk2SfxV
 shown: t1QmnhtgDSN57yakBwHH7CKfhuPVho6JkpN
@@ -708,17 +708,17 @@ account public: xpub6BosfCnifzxcFwrSzQiqu2DBVTshkCXacvNsWGYJVVhhawA7d4R5WSWGFNbi
 branch private: xprvA1Lvv1qpvx3f8iuRHfaEG45fyvDc3h7Ur5afz5SyRfkAsZ2765KfFfmg6Q9oEJDgf4UdYHphzzJybLykZfznUMKL2KNUU8pLRQgstN5kmFe
 branch public: xpub6ELHKXNimKbxMCytPh7EdC2QXx46T9qLDJWGnTraz1H9kMMFdcduoU69wh9cxP12wDxqAAfbaESWGYt5rREsX1J8iR2TEunvzvddduAPYcY
 address: 1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA\n"
 address: 1Ak8PffB2meyfYnbXZR9EGfLfFZVpzJvQP
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1Ak8PffB2meyfYnbXZR9EGfLfFZVpzJvQP\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1Ak8PffB2meyfYnbXZR9EGfLfFZVpzJvQP\n"
 address: 1MNF5RSaabFwcbtJirJwKnDytsXXEsVsNb
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1MNF5RSaabFwcbtJirJwKnDytsXXEsVsNb\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1MNF5RSaabFwcbtJirJwKnDytsXXEsVsNb\n"
 address: 1MVGa13XFvvpKGZdX389iU8b3qwtmAyrsJ
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1MVGa13XFvvpKGZdX389iU8b3qwtmAyrsJ\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1MVGa13XFvvpKGZdX389iU8b3qwtmAyrsJ\n"
 address: 1Gka4JdwhLxRwXaC6oLNH4YuEogeeSwqW7
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1Gka4JdwhLxRwXaC6oLNH4YuEogeeSwqW7\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1Gka4JdwhLxRwXaC6oLNH4YuEogeeSwqW7\n"
 address: 19a7HGg32ecPQo49rDeM2NSFJHPqrwSJto
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:19a7HGg32ecPQo49rDeM2NSFJHPqrwSJto\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:19a7HGg32ecPQo49rDeM2NSFJHPqrwSJto\n"
 shown: 1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA
 shown: 1Ak8PffB2meyfYnbXZR9EGfLfFZVpzJvQP
 shown: 1MNF5RSaabFwcbtJirJwKnDytsXXEsVsNb
@@ -737,17 +737,17 @@ account public: xpub6DCoCpSuQZB2jawqnGMEPS63ePKWkwWPH4TU45Q7LPXWuNd8TMtVxRrgjtEs
 branch private: xprvA1FnL2JMosgCs7rtN5tp3kM2SCDpuVtywg19QLuJDey9KbVS4zSLbELGDFdugxESvYxCU1wEJhDmMXvHKwmpCLd8QSoUJCHmVHCGvpFPxiw
 branch public: xpub6EF8jXqFeFEW5bwMU7RpQtHkzE4KJxcqJtvkCjJumzW8CPpacXkb92ek4WzLQXjL93HycJwTPUAcuNxCqFPKKU5m5Z2Vq4nCyh5CyPeBFFr
 address: 0x9858effd232b4033e47d90003d41ec34ecaeda94
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x9858effd232b4033e47d90003d41ec34ecaeda94\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x9858effd232b4033e47d90003d41ec34ecaeda94\n"
 address: 0x6fac4d18c912343bf86fa7049364dd4e424ab9c0
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x6fac4d18c912343bf86fa7049364dd4e424ab9c0\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x6fac4d18c912343bf86fa7049364dd4e424ab9c0\n"
 address: 0xb6716976a3ebe8d39aceb04372f22ff8e6802d7a
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xb6716976a3ebe8d39aceb04372f22ff8e6802d7a\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0xb6716976a3ebe8d39aceb04372f22ff8e6802d7a\n"
 address: 0xf3f50213c1d2e255e4b2bad430f8a38eef8d718e
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xf3f50213c1d2e255e4b2bad430f8a38eef8d718e\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0xf3f50213c1d2e255e4b2bad430f8a38eef8d718e\n"
 address: 0x51ca8ff9f1c0a99f88e86b8112ea3237f55374ca
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x51ca8ff9f1c0a99f88e86b8112ea3237f55374ca\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x51ca8ff9f1c0a99f88e86b8112ea3237f55374ca\n"
 address: 0xa40cfbfc8534ffc84e20a7d8bbc3729b26a35f6f
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xa40cfbfc8534ffc84e20a7d8bbc3729b26a35f6f\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0xa40cfbfc8534ffc84e20a7d8bbc3729b26a35f6f\n"
 shown: 0x9858EfFD232B4033E47d90003D41EC34EcaEda94
 shown: 0x6Fac4D18c912343BF86fa7049364Dd4E424Ab9C0
 shown: 0xb6716976A3ebe8D39aCEB04372f22Ff8e6802D7A
@@ -766,17 +766,17 @@ account public: dgub8rUhDtD3YFGZTUphBfpBbzvFxSMKQXYLzg87Me2ta78r2SdVLmypBUkkxrrn
 branch private: dgpv59vWmbkR3yoBsF1iYoQHXbxGLHAj34ez4A9o2ncYr6SHsrfL91Edp14xo29tx1a3cZA5M3o3fbr6g3ZViHrHkgSVE3WNJ23jgESJtkkL7hs
 branch public: dgub8toY7HgJc8TXA6fsb32FeTVrnqYMsBghLkw1Bu1XeDVJRun2YmnQTJUcNFPfcNs6Kf14DJo1gfKMFucNbdwQweXU1qknNHmTQfLKQLQTaS1
 address: DBus3bamQjgJULBJtYXpEzDWQRwF5iwxgC
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DBus3bamQjgJULBJtYXpEzDWQRwF5iwxgC\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DBus3bamQjgJULBJtYXpEzDWQRwF5iwxgC\n"
 address: DAcDAtJRztxBHyA6D6h8du1HguyTR43Mas
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DAcDAtJRztxBHyA6D6h8du1HguyTR43Mas\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DAcDAtJRztxBHyA6D6h8du1HguyTR43Mas\n"
 address: D8K3KyDQ9FXeC3ADCuWW7cnWC7RvjHjV8H
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D8K3KyDQ9FXeC3ADCuWW7cnWC7RvjHjV8H\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:D8K3KyDQ9FXeC3ADCuWW7cnWC7RvjHjV8H\n"
 address: D6RRdXkUbb3pazkYGXAXwbJY5iC8Tyqwzh
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D6RRdXkUbb3pazkYGXAXwbJY5iC8Tyqwzh\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:D6RRdXkUbb3pazkYGXAXwbJY5iC8Tyqwzh\n"
 address: DTdrvUHbk5oMyi62tM7LqrjAcXfqB7eaad
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DTdrvUHbk5oMyi62tM7LqrjAcXfqB7eaad\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DTdrvUHbk5oMyi62tM7LqrjAcXfqB7eaad\n"
 address: DMMuH94mkEsDP6Th6CAi2G5zXfsTxCzbA9
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DMMuH94mkEsDP6Th6CAi2G5zXfsTxCzbA9\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DMMuH94mkEsDP6Th6CAi2G5zXfsTxCzbA9\n"
 shown: DBus3bamQjgJULBJtYXpEzDWQRwF5iwxgC
 shown: DAcDAtJRztxBHyA6D6h8du1HguyTR43Mas
 shown: D8K3KyDQ9FXeC3ADCuWW7cnWC7RvjHjV8H
@@ -795,17 +795,17 @@ account public: xpub6CLX6bXDznyoBCRaHYmzfApq4dLc34UydL1gRHQTG55pNwbKSC2GvXjTQ4VS
 branch private: xprvA269EcSXgzEFzbssBzVH1jPRS4EkT9JhhcgXmbs6YcuCTk6REPSPuMGfqAea9CXzni5Xd22edwYpmCcUnxGjVvgGRRmDccfE8fB25HB9hjf
 branch public: xpub6F5Ve7yRXMnZD5xLJ22HNsL9z65Erc2Z4qc8ZzGi6xSBLYRZmvkeT9b9gTJxzratf6FvPFJgSR52CfEDNx8RXZ7BohAMdwSAsBoHEYKUXWF
 address: t1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F\n"
 address: t1aQ2b1XszNVo15BguYLbQGqETBL9QZA8Jq
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1aQ2b1XszNVo15BguYLbQGqETBL9QZA8Jq\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1aQ2b1XszNVo15BguYLbQGqETBL9QZA8Jq\n"
 address: t1gLHX58QpcZr2SfaMhc5XbxabE455KZhoA
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1gLHX58QpcZr2SfaMhc5XbxabE455KZhoA\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1gLHX58QpcZr2SfaMhc5XbxabE455KZhoA\n"
 address: t1M4FWL2VYmWy5qEuPUHrhEEcxsdkZ79xYn
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1M4FWL2VYmWy5qEuPUHrhEEcxsdkZ79xYn\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1M4FWL2VYmWy5qEuPUHrhEEcxsdkZ79xYn\n"
 address: t1QAU8388aa3G9DXnbGSverQoEoz3WeGEiy
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1QAU8388aa3G9DXnbGSverQoEoz3WeGEiy\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1QAU8388aa3G9DXnbGSverQoEoz3WeGEiy\n"
 address: t1Tgiw2AtjGLEtDRXEBGdqTeqyPNAuJTi8e
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1Tgiw2AtjGLEtDRXEBGdqTeqyPNAuJTi8e\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1Tgiw2AtjGLEtDRXEBGdqTeqyPNAuJTi8e\n"
 shown: t1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F
 shown: t1aQ2b1XszNVo15BguYLbQGqETBL9QZA8Jq
 shown: t1gLHX58QpcZr2SfaMhc5XbxabE455KZhoA
@@ -824,17 +824,17 @@ account public: xpub6CthQVddL39jW3DnuL7aHHz6CQAKmq3YkwRu13eCQFg93R5tT3Sde8Am4p1z
 branch private: xprvA1MwNcpaD5wYoZdHDuwDkZoe2bxdRAoXGcabHXXfi5UYUWjWYnFWhFm8Dm6VWfmMR6GbZ859VDecTjn7NW45A5ENiHmVadAFxrUf4iMrTZc
 branch public: xpub6EMHn8MU3TVr23hkKwUE7hkNado7pdXNdqWC5uwHGR1XMK4f6KZmF45c557wRYVE5JJbeQvpXc7zyecZ7DsB9ycAFDUxcxZCLw8ZJsk12Sp
 address: 18aG41RP699MF9CxquzXKZAny9pd8gp6Uy
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:18aG41RP699MF9CxquzXKZAny9pd8gp6Uy\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:18aG41RP699MF9CxquzXKZAny9pd8gp6Uy\n"
 address: 19n2DJd7ypH1J1Si8A5sCHETrBDQgkRAN3
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:19n2DJd7ypH1J1Si8A5sCHETrBDQgkRAN3\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:19n2DJd7ypH1J1Si8A5sCHETrBDQgkRAN3\n"
 address: 17v9sEq3v4F9zQLWgHSpBNFxhfE55ibJQ3
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:17v9sEq3v4F9zQLWgHSpBNFxhfE55ibJQ3\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:17v9sEq3v4F9zQLWgHSpBNFxhfE55ibJQ3\n"
 address: 13p8Kdz86uo8BoGauD3VUbEu54vBTLtDeF
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:13p8Kdz86uo8BoGauD3VUbEu54vBTLtDeF\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:13p8Kdz86uo8BoGauD3VUbEu54vBTLtDeF\n"
 address: 13xzwBJ3QihyasrdwXqGmEpmx8TTnuZNqG
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:13xzwBJ3QihyasrdwXqGmEpmx8TTnuZNqG\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:13xzwBJ3QihyasrdwXqGmEpmx8TTnuZNqG\n"
 address: 1HjXN3VHkvAGYEy19Wu1TANvnCKXREkvNF
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1HjXN3VHkvAGYEy19Wu1TANvnCKXREkvNF\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1HjXN3VHkvAGYEy19Wu1TANvnCKXREkvNF\n"
 shown: 18aG41RP699MF9CxquzXKZAny9pd8gp6Uy
 shown: 19n2DJd7ypH1J1Si8A5sCHETrBDQgkRAN3
 shown: 17v9sEq3v4F9zQLWgHSpBNFxhfE55ibJQ3
@@ -853,17 +853,17 @@ account public: xpub6DLPuYnczVDYASG2JfPPpUZ9Dc8V69EwWSbLJHsKPCej5rVQKais3FgGfP5H
 branch private: xprvA1eN6otTSYBV4pGQRcEESQxzTzVoYsLUCK6vSHtG6vXL7BzPqw5ABh59oKHkT2kD7ZKsUuPyu6KZvTm9fu6TdckVwvtTSkwzscPSFHQ3aRM
 branch public: xpub6EdiWKRMGujnHJLsXdmEoYuj22LHxL4KZY2XEgHsfG4JyzKYPUPQjVPdeatV14ZXswGLsBGoBZTd5rq9hKAdgZchsUBj6dTmiN2fLGiVBt8
 address: 0x76c1ab081bba887b88212bdd084a8d0a6855f0ba
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x76c1ab081bba887b88212bdd084a8d0a6855f0ba\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x76c1ab081bba887b88212bdd084a8d0a6855f0ba\n"
 address: 0x06ab9b223602e0b0d321c48e638cf259bbca6af3
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x06ab9b223602e0b0d321c48e638cf259bbca6af3\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x06ab9b223602e0b0d321c48e638cf259bbca6af3\n"
 address: 0x28a81cf8731f44f89cefee9b38ee8d3dbed6dacf
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x28a81cf8731f44f89cefee9b38ee8d3dbed6dacf\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x28a81cf8731f44f89cefee9b38ee8d3dbed6dacf\n"
 address: 0x1e591e7b903f779303466c4afeb4d9703c59ee9c
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x1e591e7b903f779303466c4afeb4d9703c59ee9c\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x1e591e7b903f779303466c4afeb4d9703c59ee9c\n"
 address: 0x8736a479eb4988ccd0be2aacfee5cee9d5a1cf6c
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x8736a479eb4988ccd0be2aacfee5cee9d5a1cf6c\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x8736a479eb4988ccd0be2aacfee5cee9d5a1cf6c\n"
 address: 0x25c28a55ba0d93e80664cbb5f9cf60a0955b1eec
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x25c28a55ba0d93e80664cbb5f9cf60a0955b1eec\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x25c28a55ba0d93e80664cbb5f9cf60a0955b1eec\n"
 shown: 0x76C1Ab081bbA887b88212Bdd084a8d0a6855f0ba
 shown: 0x06aB9b223602e0b0d321c48E638CF259bBca6af3
 shown: 0x28A81cF8731F44f89cefEe9B38eE8d3DbED6dacF
@@ -882,17 +882,17 @@ account public: dgub8sUWWmBDWVCKNcyVKSpovMjmKQduBUFcQXsFh7LSmBUvF6W3iDQ7dtWxb5To
 branch private: dgpv5AUFYWDPQgcQPbaGRDre5piyRHR3tCoYAMxWPaPfkZfuJxsMobjjnLsdCv9ApLeDeFtssQesXJ6LB5sNG5Xrbr1sccQtBxZ2fkeGnXtb7iH
 branch public: dgub8uMGtC9GxqGjgTERTTUcCgGZsqngiKqFSxjiYgneYgius1z4DNHWReHGnA3vXzNaiRpLGdCgMdVZW52UzzqBLP6DY9V3CWni6Ex7QfUSa6t
 address: DLSZJmM3v7WoVrWsRTpE3pJS8tVnR5x9UH
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DLSZJmM3v7WoVrWsRTpE3pJS8tVnR5x9UH\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DLSZJmM3v7WoVrWsRTpE3pJS8tVnR5x9UH\n"
 address: DAL8inD17ULi3rgvU7fAK7AWMxzy3An4F7
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DAL8inD17ULi3rgvU7fAK7AWMxzy3An4F7\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DAL8inD17ULi3rgvU7fAK7AWMxzy3An4F7\n"
 address: D7Yo9f34pRUkHgRAZZdjLZ9RebGmkjXAtm
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D7Yo9f34pRUkHgRAZZdjLZ9RebGmkjXAtm\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:D7Yo9f34pRUkHgRAZZdjLZ9RebGmkjXAtm\n"
 address: DPMNV2crvhh6vGysWt8tB6qd8sV1V5C96p
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DPMNV2crvhh6vGysWt8tB6qd8sV1V5C96p\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DPMNV2crvhh6vGysWt8tB6qd8sV1V5C96p\n"
 address: DR3A8H48aMTPxT3cGsxHHbtTZaiCdcNxcJ
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DR3A8H48aMTPxT3cGsxHHbtTZaiCdcNxcJ\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DR3A8H48aMTPxT3cGsxHHbtTZaiCdcNxcJ\n"
 address: D6LF24k3BBQuHLP5fbbjzvZHp9GpBXzQec
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D6LF24k3BBQuHLP5fbbjzvZHp9GpBXzQec\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:D6LF24k3BBQuHLP5fbbjzvZHp9GpBXzQec\n"
 shown: DLSZJmM3v7WoVrWsRTpE3pJS8tVnR5x9UH
 shown: DAL8inD17ULi3rgvU7fAK7AWMxzy3An4F7
 shown: D7Yo9f34pRUkHgRAZZdjLZ9RebGmkjXAtm
@@ -911,17 +911,17 @@ account public: xpub6BgGdTzxhnJXQ7gCSW92baRsfpnTmm5Qap9RNGhAh3uWWhVQqQ4eb7h4vxay
 branch private: xprv9zu1ozm3VAV6jTPZan6rARydSb1WTCbctdHVNK96JefUmXKArKHSr4JtnK7375ksbZwrKQeRLiXQw68UQGtUDVfBZvi6hQCJQLVkr9ysTrw
 branch public: xpub6DtNDWHwKY3PwwU2godrXZvMzcqzrfKUFrD6AhYhrzCTeKeKPrbhPrdNddHVzKYFFQrcajprvKNSUyTpqHT4MMyqXXBAUDpmPYyzH7kKXfL
 address: t1NXCdRU1YKT2NVNxEspF1amyvKkaVVMeJc
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1NXCdRU1YKT2NVNxEspF1amyvKkaVVMeJc\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1NXCdRU1YKT2NVNxEspF1amyvKkaVVMeJc\n"
 address: t1fr2K7T8qLAxHznFmA3Ckrc6vNotMchvGL
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1fr2K7T8qLAxHznFmA3Ckrc6vNotMchvGL\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1fr2K7T8qLAxHznFmA3Ckrc6vNotMchvGL\n"
 address: t1WVKFwpSqBjZK4cfBTcs3zsoRPBLbfnsmq
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1WVKFwpSqBjZK4cfBTcs3zsoRPBLbfnsmq\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1WVKFwpSqBjZK4cfBTcs3zsoRPBLbfnsmq\n"
 address: t1XP8actZsRbj6NVzFFDydrvV8AmE1VspTr
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1XP8actZsRbj6NVzFFDydrvV8AmE1VspTr\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1XP8actZsRbj6NVzFFDydrvV8AmE1VspTr\n"
 address: t1gQLbi6XpDTsE2GnaAipL4jhP1NVXz4VTg
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1gQLbi6XpDTsE2GnaAipL4jhP1NVXz4VTg\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1gQLbi6XpDTsE2GnaAipL4jhP1NVXz4VTg\n"
 address: t1a4nUZHmjmgfwQ1iLdaJ5H8uD82Rg3h24a
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1a4nUZHmjmgfwQ1iLdaJ5H8uD82Rg3h24a\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1a4nUZHmjmgfwQ1iLdaJ5H8uD82Rg3h24a\n"
 shown: t1NXCdRU1YKT2NVNxEspF1amyvKkaVVMeJc
 shown: t1fr2K7T8qLAxHznFmA3Ckrc6vNotMchvGL
 shown: t1WVKFwpSqBjZK4cfBTcs3zsoRPBLbfnsmq
@@ -940,17 +940,17 @@ account public: xpub6CcHZ7X47UHTKD5bbDk7esUPorpAomwM9vpMbpZjEdfKLByqaqWvM6q7AiSv
 branch private: xprv9zbwMWNd748nw9AaoUk2qwbKMrLnsvcowP3osNSnzquSFWmY3UfoVh44Sc81raPXNxT3u9UHur8smKwVRqTRoQJCr9NeuLbBtFVs1F7NBE9
 branch public: xpub6DbHm1uWwRh69dF3uWH3D5Y3utBHHPLfJbyQfkrQZBSR8K6gb1z43VNYHrmwonpdAAMDngKfmhKrbPnNRhRA4Jat4eivFMRjw7cwdTUPr5V
 address: 11W54AXHWe6eb1cGRmXbuvsgJ55pYUsUa
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:11W54AXHWe6eb1cGRmXbuvsgJ55pYUsUa\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:11W54AXHWe6eb1cGRmXbuvsgJ55pYUsUa\n"
 address: 1A7MDdtwCMfY3YyzKZhS3DVpHv3XAHRboP
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1A7MDdtwCMfY3YyzKZhS3DVpHv3XAHRboP\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1A7MDdtwCMfY3YyzKZhS3DVpHv3XAHRboP\n"
 address: 16hheLzDDLpuhvN4ZTwgMuuzr29rNaFeQt
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:16hheLzDDLpuhvN4ZTwgMuuzr29rNaFeQt\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:16hheLzDDLpuhvN4ZTwgMuuzr29rNaFeQt\n"
 address: 15HK1fC1pEmQhar8tNCQECisMqAdKvbNhK
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:15HK1fC1pEmQhar8tNCQECisMqAdKvbNhK\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:15HK1fC1pEmQhar8tNCQECisMqAdKvbNhK\n"
 address: 13bfCvvhnryQGz1YCfejFTxPFbzMPNkj5e
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:13bfCvvhnryQGz1YCfejFTxPFbzMPNkj5e\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:13bfCvvhnryQGz1YCfejFTxPFbzMPNkj5e\n"
 address: 1KWrN2c91bCJ4ysRDjCQzbztEvtsjJWfkN
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1KWrN2c91bCJ4ysRDjCQzbztEvtsjJWfkN\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: bitcoin:1KWrN2c91bCJ4ysRDjCQzbztEvtsjJWfkN\n"
 shown: 11W54AXHWe6eb1cGRmXbuvsgJ55pYUsUa
 shown: 1A7MDdtwCMfY3YyzKZhS3DVpHv3XAHRboP
 shown: 16hheLzDDLpuhvN4ZTwgMuuzr29rNaFeQt
@@ -969,17 +969,17 @@ account public: xpub6CPXJApijKApnHuftXSs4JRV7kkWDAazrW32kCrK56CJ3V3Qbzh9XMHVKo9i
 branch private: xprvA1ewK91U1Yx4MzcUUibdF7jfv8AWFTWVLgsnb4i6ZTzTDwj4YJ7zwb5gLbR56WYbsbffjQVfQUQNdFvAF1ck2KtMGcL8kzPrV3zsffrxdDT
 branch public: xpub6EeHieYMqvWMaUgwak8dcFgQU9zzevELhuoPPT7i7oXS6k4D5qSFVPQABqnKH3Vk4gyXjjWCW63uM5jz71WTGFHe3bKTDheTUnADiZnoCKb
 address: 0x2ae81564673243bc3890dcf40951eda7584c0d26
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x2ae81564673243bc3890dcf40951eda7584c0d26\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x2ae81564673243bc3890dcf40951eda7584c0d26\n"
 address: 0x5ce9f84f8f700e75b6484cf4decdc4a113cc1397
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x5ce9f84f8f700e75b6484cf4decdc4a113cc1397\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x5ce9f84f8f700e75b6484cf4decdc4a113cc1397\n"
 address: 0xa248da45de53482ab961aec2749da92d0caca9e2
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xa248da45de53482ab961aec2749da92d0caca9e2\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0xa248da45de53482ab961aec2749da92d0caca9e2\n"
 address: 0x149bcae2a6d0dd1e77baa03c600f87992524b8a0
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x149bcae2a6d0dd1e77baa03c600f87992524b8a0\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0x149bcae2a6d0dd1e77baa03c600f87992524b8a0\n"
 address: 0xeeb074d06e799576d2a3a9d549eb5695c8e92e09
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xeeb074d06e799576d2a3a9d549eb5695c8e92e09\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0xeeb074d06e799576d2a3a9d549eb5695c8e92e09\n"
 address: 0xcf0b2199dc1e678fa96357f422d2203c6d9401de
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xcf0b2199dc1e678fa96357f422d2203c6d9401de\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: ethereum:0xcf0b2199dc1e678fa96357f422d2203c6d9401de\n"
 shown: 0x2Ae81564673243bc3890DcF40951EDA7584c0D26
 shown: 0x5cE9f84F8f700e75b6484cf4deCdc4a113cC1397
 shown: 0xA248Da45DE53482ab961Aec2749Da92d0CACa9e2
@@ -998,17 +998,17 @@ account public: dgub8sHyHqeb9APBNYUbuZpfGxFjCy9oun45Qj47715mWwkZJTKjDDziTeRfvnYG
 branch private: dgpv5AcSucWUWp8DdZ6UAwp7aQoEu7549WnrbSCNt94Rs8uY3nnaoj4XdvQMjrptWVcnFDCsagd8yHSM3MtABDnwakpVHuDQuL7QFqVypebEUr4
 branch public: dgub8uVUFJSN4xnYvQkdDBS5hGLqMfSgydpZt2yb3FTQfFxYbquHDVcJHDp1K78BhngHjvs2KAZkGZWmwGSvVvE6ZZJeTe45PMi1CqZmbEKL5m7
 address: D5gxAKEPgnVRhnKjbB8yFEXDehS6z5BZov
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D5gxAKEPgnVRhnKjbB8yFEXDehS6z5BZov\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:D5gxAKEPgnVRhnKjbB8yFEXDehS6z5BZov\n"
 address: D7ouakHGgwWUfV5HFwVwnL1sf8LwcSXnhJ
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D7ouakHGgwWUfV5HFwVwnL1sf8LwcSXnhJ\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:D7ouakHGgwWUfV5HFwVwnL1sf8LwcSXnhJ\n"
 address: DFdwQnJiPT6LdnkvizSzagdYeQdzWL9yfs
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DFdwQnJiPT6LdnkvizSzagdYeQdzWL9yfs\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DFdwQnJiPT6LdnkvizSzagdYeQdzWL9yfs\n"
 address: D81YKhefE8i5sB8KzFjr9cMCBxTgd7BZqD
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D81YKhefE8i5sB8KzFjr9cMCBxTgd7BZqD\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:D81YKhefE8i5sB8KzFjr9cMCBxTgd7BZqD\n"
 address: DPfpQT1yGtThg6bppp2yJyF8sveXyNEseK
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DPfpQT1yGtThg6bppp2yJyF8sveXyNEseK\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DPfpQT1yGtThg6bppp2yJyF8sveXyNEseK\n"
 address: DALiqX2LsnRUFYrMH8YQgxsYqDLyoJXNMU
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DALiqX2LsnRUFYrMH8YQgxsYqDLyoJXNMU\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: dogecoin:DALiqX2LsnRUFYrMH8YQgxsYqDLyoJXNMU\n"
 shown: D5gxAKEPgnVRhnKjbB8yFEXDehS6z5BZov
 shown: D7ouakHGgwWUfV5HFwVwnL1sf8LwcSXnhJ
 shown: DFdwQnJiPT6LdnkvizSzagdYeQdzWL9yfs
@@ -1027,17 +1027,17 @@ account public: xpub6ByuX4dZprHDnxniRBuA6DHvAQmXCDL5Mbh9iYdZCoqeESu7wuAD9hkyv4hk
 branch private: xprv9zaN47tvWLA74HEACzP3QsHpCD8xjDUarfvvuoWHzNuuFsk2FgkLRSpyCySUnWAfjXAcqfJxkSkAbYNBNhE8uKeHtBMN5JPnrJ1ULZXsPo4
 branch public: xpub6DZiTdRpLhiQGmJdK1v3n1EYkEyT8gCSDtrXiBuuYiSt8g5AoE4ayF9T4FTFwGSyDKvnzEDtGoavwVaZWojjVBWC6AAY2SGYg16F62iNbzY
 address: t1NXRjcJyRMdUywSgKh8JSe7Z5jLJd7ES4x
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1NXRjcJyRMdUywSgKh8JSe7Z5jLJd7ES4x\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1NXRjcJyRMdUywSgKh8JSe7Z5jLJd7ES4x\n"
 address: t1ZgjufRNqT1PU5CUsQJHpz3MVCUjHTnS3Z
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1ZgjufRNqT1PU5CUsQJHpz3MVCUjHTnS3Z\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1ZgjufRNqT1PU5CUsQJHpz3MVCUjHTnS3Z\n"
 address: t1LpsPhh3g5hW7rmAW1onaAhpgi5AxxNFSS
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1LpsPhh3g5hW7rmAW1onaAhpgi5AxxNFSS\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1LpsPhh3g5hW7rmAW1onaAhpgi5AxxNFSS\n"
 address: t1d8Wpvv3V57TPiYEmb81mUaBqusb67dJNK
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1d8Wpvv3V57TPiYEmb81mUaBqusb67dJNK\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1d8Wpvv3V57TPiYEmb81mUaBqusb67dJNK\n"
 address: t1NVHsefFGxiBt9opgirj6r3FFe9AKUnAAM
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1NVHsefFGxiBt9opgirj6r3FFe9AKUnAAM\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1NVHsefFGxiBt9opgirj6r3FFe9AKUnAAM\n"
 address: t1eHDsK6ZRWfzqum6ErFFoXHhMz5YpzRCwC
-code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1eHDsK6ZRWfzqum6ErFFoXHhMz5YpzRCwC\x0A"
+code: "Filetype: QRCode\nVersion: 0\nMessage: zcash:t1eHDsK6ZRWfzqum6ErFFoXHhMz5YpzRCwC\n"
 shown: t1NXRjcJyRMdUywSgKh8JSe7Z5jLJd7ES4x
 shown: t1ZgjufRNqT1PU5CUsQJHpz3MVCUjHTnS3Z
 shown: t1LpsPhh3g5hW7rmAW1onaAhpgi5AxxNFSS
@@ -1452,38 +1452,38 @@ passphrase: "\xC3\x87"
 seed: 9e79564d7bbf83c3899a12455aa9b6a70d51afc07b4244f4b825ab739a8c469f3e384b16912657dc4fc41c3192ee4f8e97921e3be791b7d493bfebc5032fb42c
 
 [files 0]
-key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce\x0A"
-data: "fb01b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae800001cfd0ec72a657be01c3b86331c64d5e5ef8e369dc4a33e37566e0b489bd54b42d4b84cb284fb886e314d16fd52087aaf4d488399b12f6fe53ab0a0ad002457c567ca0e25889c6aa948611a599919bfdc405c43ddb5395edfa55a5c00cb69e9b47b723c4d213aecac8c421835d4cab9c9ee24dc1155ed884765d862780a48daf00594b4b47113099d81c91cfa04d8b116f81f09ebe53e71417ac082dabeaffadef7c775b329c42c2050513f58552685d1a50b8e27df0a92fd75262073b40dd2baafe5797789fa5c0122c26750ccec36192982a573b8cd683782690004551eb14f5f01e\x0A"
+key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce\n"
+data: "fb01b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae800001cfd0ec72a657be01c3b86331c64d5e5ef8e369dc4a33e37566e0b489bd54b42d4b84cb284fb886e314d16fd52087aaf4d488399b12f6fe53ab0a0ad002457c567ca0e25889c6aa948611a599919bfdc405c43ddb5395edfa55a5c00cb69e9b47b723c4d213aecac8c421835d4cab9c9ee24dc1155ed884765d862780a48daf00594b4b47113099d81c91cfa04d8b116f81f09ebe53e71417ac082dabeaffadef7c775b329c42c2050513f58552685d1a50b8e27df0a92fd75262073b40dd2baafe5797789fa5c0122c26750ccec36192982a573b8cd683782690004551eb14f5f01e\n"
 phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
 
 [files 1]
-key: "fb014945ebb8ba9552eefa012dce368807b11d20fa344e62c0b4c9334c862193fb42a123d5b95e19002d0f02bba7bcc67c8f8d7fdd0483ff028bf989bcb24e6f879564aa5f1d59dbf5779b8503caee10d42f17954cb0f9101a4d4afc3871bacdf50591988f6093e6e5d0a30c1b8695c00e09b6fae01a9b780e329e288363446135c7\x0A"
-data: "fb0148aa6dae93011d64bd69053c2704adf5f5bdc4f9308d1384088e9c60b5eeb5db76a1e3be4baaf034e70fae4ee49567e56c20dea963e4f472e1a666737f1fcf7aa52c1dfc9651cf21d93874d6868bcca2f9ac9383e6953045c809a6cca5bc5b48202da93188a64139a3faacca5fd6c8cbdd121e8963d7b718ac7a785afc6fb1a0548a21f087ca237ce4ee5e2a03c6e8e5b41970d1bdc5269016eb42422f2176828ddd611cd55135709d87113ce93336906c3170e710b33a8bc50bc4b757a7c9c5835210a2761a02949f3ee4e68e2337fc0d8af910a2218492fb2a822ed008823e46f9827e46de89a5544808043dabeb97859cccd12b1cb956ea402e5986f3990a\x0A"
+key: "fb014945ebb8ba9552eefa012dce368807b11d20fa344e62c0b4c9334c862193fb42a123d5b95e19002d0f02bba7bcc67c8f8d7fdd0483ff028bf989bcb24e6f879564aa5f1d59dbf5779b8503caee10d42f17954cb0f9101a4d4afc3871bacdf50591988f6093e6e5d0a30c1b8695c00e09b6fae01a9b780e329e288363446135c7\n"
+data: "fb0148aa6dae93011d64bd69053c2704adf5f5bdc4f9308d1384088e9c60b5eeb5db76a1e3be4baaf034e70fae4ee49567e56c20dea963e4f472e1a666737f1fcf7aa52c1dfc9651cf21d93874d6868bcca2f9ac9383e6953045c809a6cca5bc5b48202da93188a64139a3faacca5fd6c8cbdd121e8963d7b718ac7a785afc6fb1a0548a21f087ca237ce4ee5e2a03c6e8e5b41970d1bdc5269016eb42422f2176828ddd611cd55135709d87113ce93336906c3170e710b33a8bc50bc4b757a7c9c5835210a2761a02949f3ee4e68e2337fc0d8af910a2218492fb2a822ed008823e46f9827e46de89a5544808043dabeb97859cccd12b1cb956ea402e5986f3990a\n"
 phrase: void come effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold
 
 [files 2]
-key: "fb017db784b6e52a33784703ecc93f7de436d119f1573f370766c346e2c5cdf6fd28372a49845992f7d4dda0d4b7cbd7e4a495311fa31b4525b958bf8be01caba0925a7c19f87235a500eedb9b21d7184ddfb75e033fbe9f43acd7290c3cbcc8e4fb147686118a5b9bbc8cca084a98b19a1b7b480872dc2f4ae9d1bf312628f19876\x0A"
-data: "fb018fff54514b6c40e0814f5984e54f4f85789c215c825975043c9585c9de59e98a82d7ce182ff6ba4e631417640817b0b88123c1cba59e450d3a4572d48c3471ffed2d41e4f7d9145613100010bd8afb399fe390e6ca3dcdaaf41e05c8badf18b6f32647995e91c860478ff6676c9983e17304357e2c91934afb60112c630c8cefb1c8a4b045495ad9a6f3617064d54e521c80804d51ceb399b832126c67407cdeca6e137c3af3cc89e9eb3ded280ef0d940ee6213aaf50ff35fedfa8916a28dfa897176403d6693efacb81c35542c03d8f5298d7c1ebb9f4785844e47a9cf0db3c98de2d80d8ce4ba80818225c0f66cd72e64bc7e27ccf6bdbde09b22b1287635\x0A"
+key: "fb017db784b6e52a33784703ecc93f7de436d119f1573f370766c346e2c5cdf6fd28372a49845992f7d4dda0d4b7cbd7e4a495311fa31b4525b958bf8be01caba0925a7c19f87235a500eedb9b21d7184ddfb75e033fbe9f43acd7290c3cbcc8e4fb147686118a5b9bbc8cca084a98b19a1b7b480872dc2f4ae9d1bf312628f19876\n"
+data: "fb018fff54514b6c40e0814f5984e54f4f85789c215c825975043c9585c9de59e98a82d7ce182ff6ba4e631417640817b0b88123c1cba59e450d3a4572d48c3471ffed2d41e4f7d9145613100010bd8afb399fe390e6ca3dcdaaf41e05c8badf18b6f32647995e91c860478ff6676c9983e17304357e2c91934afb60112c630c8cefb1c8a4b045495ad9a6f3617064d54e521c80804d51ceb399b832126c67407cdeca6e137c3af3cc89e9eb3ded280ef0d940ee6213aaf50ff35fedfa8916a28dfa897176403d6693efacb81c35542c03d8f5298d7c1ebb9f4785844e47a9cf0db3c98de2d80d8ce4ba80818225c0f66cd72e64bc7e27ccf6bdbde09b22b1287635\n"
 phrase: gravity machine north sort system female filter attitude volume fold club stay feature office ecology stable narrow fog
 
 [our files 3]
-key: "fb01b2b998444ab52e2af9e7b58fdfdca172ba7b8b390623db721290f460f5242d9939601c72ef06ac9916ffc97447f86152f9945429edb817e4dc0f07ac006d58d3588da1715efd1b69b854f3540a7f2e72887e0a417a269ba11dc6a639f2b96a8f3f715c0c422ffff5e4790f03161520bb57241bd74a6b4024d434d37f2ebc65fd\x0A"
-data: "fb018d280505c4a9a21d32c3cc00e5f4bdd0beba7951f656aae4ac49e8ab414b2e5b0452003c878b1527e5e717c03d20fd7d846db032bce61f65b8fc1626519b80c919549269ba54d063506e5e8a0d41b3102ea941d84fff12f21ab6efdbe1fbe6a18c8ef662dc0e30af1c04039353e1602a0250d3af9c7ce05e3f45207b47ed3358f0f471a1617b0a5be984df64a428ce68a90c244d8be53e3125afac00e0a0803cface120d32e9ef0435a4fe126d90a872ffd1a390da705b0c2e7749fcba2086be99dc39b0ce5f0b46461b8a11b865666db4261bc4e8da550001b02f6b9132c0c97a5d6e07bfbbc464c9471ecb09de1ac3dd53a98a4d51e69ddb636a9847e573ea\x0A"
+key: "fb01b2b998444ab52e2af9e7b58fdfdca172ba7b8b390623db721290f460f5242d9939601c72ef06ac9916ffc97447f86152f9945429edb817e4dc0f07ac006d58d3588da1715efd1b69b854f3540a7f2e72887e0a417a269ba11dc6a639f2b96a8f3f715c0c422ffff5e4790f03161520bb57241bd74a6b4024d434d37f2ebc65fd\n"
+data: "fb018d280505c4a9a21d32c3cc00e5f4bdd0beba7951f656aae4ac49e8ab414b2e5b0452003c878b1527e5e717c03d20fd7d846db032bce61f65b8fc1626519b80c919549269ba54d063506e5e8a0d41b3102ea941d84fff12f21ab6efdbe1fbe6a18c8ef662dc0e30af1c04039353e1602a0250d3af9c7ce05e3f45207b47ed3358f0f471a1617b0a5be984df64a428ce68a90c244d8be53e3125afac00e0a0803cface120d32e9ef0435a4fe126d90a872ffd1a390da705b0c2e7749fcba2086be99dc39b0ce5f0b46461b8a11b865666db4261bc4e8da550001b02f6b9132c0c97a5d6e07bfbbc464c9471ecb09de1ac3dd53a98a4d51e69ddb636a9847e573ea\n"
 phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
 
 [our files 4]
-key: "fb012649c20df581a814778269208a48bb6f3f0b7310e72a8329beb475aaa099744a44db72caaa89abfe8a195d862b9705d3f9c9b61231f8902d73e37058194cb5243a7c2430310e8e5c9114713d4a55e03880d004628919d3cf0bdd9badce4022e38355bcb1dfbaea9a2017bab3f4eb7673f3a55813e81f80b44dc602fc7e6c3652\x0A"
-data: "fb015d38746e026d56141b4e7f692c6ff21a0f69dc5f875e0b01a97698d328cd1b231181410039683e7e38dd0d00eeeb21f2893fcbfabf7e03ba30a2a76f449715c92eb1b3c62d3e2c73d3a8342dd1a9fc6da2e22211eb22001861b326f152fd1eac1cfad100d61afb50157174142ba9b6c6a33423788f46f7f4285b3db0841008cb0cbfbc8ebc0062d673bc9c5df5280e667e8806c6494c97907b1a4ba87f1f57dd14266bc44165cf4d5062bc9f3c073f4077021e552a6afddcbc759cc820e8f20cd2be31e61e33a53242c283c47a5fbc95850395fb529b02c1aeb98b01e1cf06624ac689cfe72296362c6ee6013d5eea379c52281988f6a1a4f156bc9c1a3f09d1\x0A"
+key: "fb012649c20df581a814778269208a48bb6f3f0b7310e72a8329beb475aaa099744a44db72caaa89abfe8a195d862b9705d3f9c9b61231f8902d73e37058194cb5243a7c2430310e8e5c9114713d4a55e03880d004628919d3cf0bdd9badce4022e38355bcb1dfbaea9a2017bab3f4eb7673f3a55813e81f80b44dc602fc7e6c3652\n"
+data: "fb015d38746e026d56141b4e7f692c6ff21a0f69dc5f875e0b01a97698d328cd1b231181410039683e7e38dd0d00eeeb21f2893fcbfabf7e03ba30a2a76f449715c92eb1b3c62d3e2c73d3a8342dd1a9fc6da2e22211eb22001861b326f152fd1eac1cfad100d61afb50157174142ba9b6c6a33423788f46f7f4285b3db0841008cb0cbfbc8ebc0062d673bc9c5df5280e667e8806c6494c97907b1a4ba87f1f57dd14266bc44165cf4d5062bc9f3c073f4077021e552a6afddcbc759cc820e8f20cd2be31e61e33a53242c283c47a5fbc95850395fb529b02c1aeb98b01e1cf06624ac689cfe72296362c6ee6013d5eea379c52281988f6a1a4f156bc9c1a3f09d1\n"
 phrase: void come effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold
 
 [our files 5]
-key: "fb0149a0e44b62efd8fb234fc4d2f8096a7c3f6114a1c497b637b8a5f89a71771653076fc96e85f4f5981b61ed5bcd905cbe516fc8568b06dd1abe0c6b0cd005b39b9f718f5a6e4a27a2b79c7dbfbafc1d9a8a5f0724a58cbcbf5ea8cba0e3bb4d012a8498fa531a502facd325d08d980002023a50d1e2e9034718a61185478bb401\x0A"
-data: "fb01c59f04ccde25ec9e792b828c3672261e21d9adb690fcfedd681d5389a1d222f0f68df7d6b9817e7d830ea4cd3771974d15afe9c8e61ddef4f3c004aad68ca43fce2ccf57433d0b945f5dc7f16c2b890fef3a923d9db6113d1e346bac7905824ad67def9ad972aa76c66b9a90fdb84681988940279db0ca260614afc5b8903241e5243c718329575630a85b52686a8268256faed627e05dd28eb44377a37613e04752ce1096d512916c3ba07697ad2c464299cb39f754493cb090b8697f7e1dd6d5156ec21b9fd8356ee5f604bdb58dee208b301154cd70fe7992fb53861ed8839e02636b68aa1fe81bef8b97543ce1221536dc8a9150bba9b2eab65d6ad52167\x0A"
+key: "fb0149a0e44b62efd8fb234fc4d2f8096a7c3f6114a1c497b637b8a5f89a71771653076fc96e85f4f5981b61ed5bcd905cbe516fc8568b06dd1abe0c6b0cd005b39b9f718f5a6e4a27a2b79c7dbfbafc1d9a8a5f0724a58cbcbf5ea8cba0e3bb4d012a8498fa531a502facd325d08d980002023a50d1e2e9034718a61185478bb401\n"
+data: "fb01c59f04ccde25ec9e792b828c3672261e21d9adb690fcfedd681d5389a1d222f0f68df7d6b9817e7d830ea4cd3771974d15afe9c8e61ddef4f3c004aad68ca43fce2ccf57433d0b945f5dc7f16c2b890fef3a923d9db6113d1e346bac7905824ad67def9ad972aa76c66b9a90fdb84681988940279db0ca260614afc5b8903241e5243c718329575630a85b52686a8268256faed627e05dd28eb44377a37613e04752ce1096d512916c3ba07697ad2c464299cb39f754493cb090b8697f7e1dd6d5156ec21b9fd8356ee5f604bdb58dee208b301154cd70fe7992fb53861ed8839e02636b68aa1fe81bef8b97543ce1221536dc8a9150bba9b2eab65d6ad52167\n"
 phrase: gravity machine north sort system female filter attitude volume fold club stay feature office ecology stable narrow fog
 
 [files with capitals]
-key: "fb0139FFF84CE7D362A4F3846163F20313E44D185D5B04E1FF92375DBCEE9BD50FA0E60ECC656C7AFC6DB9F6541633B89996A149BF723710251CBEF78BA4332765A9E7A217F13E38863B10D42BA5CE92DBBBDE6C0AD54C32D3A6D670103D0EE6444CCD3213752F6F554EB617EE9B15B00E85D39D668C98C3CFDEBA0FD2666A9916CE\x0A"
-data: "fb01B9AB34CCABF15079F01A869C3147726E214553AE9DFF214E79A4AE800001CFD0EC72A657BE01C3B86331C64D5E5EF8E369DC4A33E37566E0B489BD54B42D4B84CB284FB886E314D16FD52087AAF4D488399B12F6FE53AB0A0AD002457C567CA0E25889C6AA948611A599919BFDC405C43DDB5395EDFA55A5C00CB69E9B47B723C4D213AECAC8C421835D4CAB9C9EE24DC1155ED884765D862780A48DAF00594B4B47113099D81C91CFA04D8B116F81F09EBE53E71417AC082DABEAFFADEF7C775B329C42C2050513F58552685D1A50B8E27DF0A92FD75262073B40DD2BAAFE5797789FA5C0122C26750CCEC36192982A573B8CD683782690004551EB14F5F01E\x0A"
+key: "fb0139FFF84CE7D362A4F3846163F20313E44D185D5B04E1FF92375DBCEE9BD50FA0E60ECC656C7AFC6DB9F6541633B89996A149BF723710251CBEF78BA4332765A9E7A217F13E38863B10D42BA5CE92DBBBDE6C0AD54C32D3A6D670103D0EE6444CCD3213752F6F554EB617EE9B15B00E85D39D668C98C3CFDEBA0FD2666A9916CE\n"
+data: "fb01B9AB34CCABF15079F01A869C3147726E214553AE9DFF214E79A4AE800001CFD0EC72A657BE01C3B86331C64D5E5EF8E369DC4A33E37566E0B489BD54B42D4B84CB284FB886E314D16FD52087AAF4D488399B12F6FE53AB0A0AD002457C567CA0E25889C6AA948611A599919BFDC405C43DDB5395EDFA55A5C00CB69E9B47B723C4D213AECAC8C421835D4CAB9C9EE24DC1155ED884765D862780A48DAF00594B4B47113099D81C91CFA04D8B116F81F09EBE53E71417AC082DABEAFFADEF7C775B329C42C2050513F58552685D1A50B8E27DF0A92FD75262073B40DD2BAAFE5797789FA5C0122C26750CCEC36192982A573B8CD683782690004551EB14F5F01E\n"
 phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
 
 [files with no last line]
@@ -1492,32 +1492,32 @@ data: "fb01b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae800001cfd0ec72a
 phrase: refused
 
 [files with more lines]
-key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce\x0Amore\x0A"
-data: "fb01b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae800001cfd0ec72a657be01c3b86331c64d5e5ef8e369dc4a33e37566e0b489bd54b42d4b84cb284fb886e314d16fd52087aaf4d488399b12f6fe53ab0a0ad002457c567ca0e25889c6aa948611a599919bfdc405c43ddb5395edfa55a5c00cb69e9b47b723c4d213aecac8c421835d4cab9c9ee24dc1155ed884765d862780a48daf00594b4b47113099d81c91cfa04d8b116f81f09ebe53e71417ac082dabeaffadef7c775b329c42c2050513f58552685d1a50b8e27df0a92fd75262073b40dd2baafe5797789fa5c0122c26750ccec36192982a573b8cd683782690004551eb14f5f01e\x0Amore\x0A"
+key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce\nmore\n"
+data: "fb01b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae800001cfd0ec72a657be01c3b86331c64d5e5ef8e369dc4a33e37566e0b489bd54b42d4b84cb284fb886e314d16fd52087aaf4d488399b12f6fe53ab0a0ad002457c567ca0e25889c6aa948611a599919bfdc405c43ddb5395edfa55a5c00cb69e9b47b723c4d213aecac8c421835d4cab9c9ee24dc1155ed884765d862780a48daf00594b4b47113099d81c91cfa04d8b116f81f09ebe53e71417ac082dabeaffadef7c775b329c42c2050513f58552685d1a50b8e27df0a92fd75262073b40dd2baafe5797789fa5c0122c26750ccec36192982a573b8cd683782690004551eb14f5f01e\nmore\n"
 phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
 
 [files with another mark]
-key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce\x0A"
-data: "fb02b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae800001cfd0ec72a657be01c3b86331c64d5e5ef8e369dc4a33e37566e0b489bd54b42d4b84cb284fb886e314d16fd52087aaf4d488399b12f6fe53ab0a0ad002457c567ca0e25889c6aa948611a599919bfdc405c43ddb5395edfa55a5c00cb69e9b47b723c4d213aecac8c421835d4cab9c9ee24dc1155ed884765d862780a48daf00594b4b47113099d81c91cfa04d8b116f81f09ebe53e71417ac082dabeaffadef7c775b329c42c2050513f58552685d1a50b8e27df0a92fd75262073b40dd2baafe5797789fa5c0122c26750ccec36192982a573b8cd683782690004551eb14f5f01e\x0A"
+key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce\n"
+data: "fb02b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae800001cfd0ec72a657be01c3b86331c64d5e5ef8e369dc4a33e37566e0b489bd54b42d4b84cb284fb886e314d16fd52087aaf4d488399b12f6fe53ab0a0ad002457c567ca0e25889c6aa948611a599919bfdc405c43ddb5395edfa55a5c00cb69e9b47b723c4d213aecac8c421835d4cab9c9ee24dc1155ed884765d862780a48daf00594b4b47113099d81c91cfa04d8b116f81f09ebe53e71417ac082dabeaffadef7c775b329c42c2050513f58552685d1a50b8e27df0a92fd75262073b40dd2baafe5797789fa5c0122c26750ccec36192982a573b8cd683782690004551eb14f5f01e\n"
 phrase: refused
 
 [files with another key]
-key: "fb019fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce0\x0A"
-data: "fb01b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae800001cfd0ec72a657be01c3b86331c64d5e5ef8e369dc4a33e37566e0b489bd54b42d4b84cb284fb886e314d16fd52087aaf4d488399b12f6fe53ab0a0ad002457c567ca0e25889c6aa948611a599919bfdc405c43ddb5395edfa55a5c00cb69e9b47b723c4d213aecac8c421835d4cab9c9ee24dc1155ed884765d862780a48daf00594b4b47113099d81c91cfa04d8b116f81f09ebe53e71417ac082dabeaffadef7c775b329c42c2050513f58552685d1a50b8e27df0a92fd75262073b40dd2baafe5797789fa5c0122c26750ccec36192982a573b8cd683782690004551eb14f5f01e\x0A"
+key: "fb019fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce0\n"
+data: "fb01b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae800001cfd0ec72a657be01c3b86331c64d5e5ef8e369dc4a33e37566e0b489bd54b42d4b84cb284fb886e314d16fd52087aaf4d488399b12f6fe53ab0a0ad002457c567ca0e25889c6aa948611a599919bfdc405c43ddb5395edfa55a5c00cb69e9b47b723c4d213aecac8c421835d4cab9c9ee24dc1155ed884765d862780a48daf00594b4b47113099d81c91cfa04d8b116f81f09ebe53e71417ac082dabeaffadef7c775b329c42c2050513f58552685d1a50b8e27df0a92fd75262073b40dd2baafe5797789fa5c0122c26750ccec36192982a573b8cd683782690004551eb14f5f01e\n"
 phrase: refused
 
 [files with half of the data]
-key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce\x0A"
-data: "fb01b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae800001cfd0ec72a657be01c3b86331c64d5e5ef8e369dc4a33e37566e0b489bd54b42d4b84cb284fb886e314d16fd52087aaf4d488399b12f6fe53ab0a0ad002457c567ca0e258\x0A"
+key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce\n"
+data: "fb01b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae800001cfd0ec72a657be01c3b86331c64d5e5ef8e369dc4a33e37566e0b489bd54b42d4b84cb284fb886e314d16fd52087aaf4d488399b12f6fe53ab0a0ad002457c567ca0e258\n"
 phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
 
 [files with a little of the data]
-key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce\x0A"
-data: "fb01b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae80\x0A"
+key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce\n"
+data: "fb01b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae80\n"
 phrase: refused
 
 [files with nothing]
-key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce\x0A"
+key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce\n"
 data: ""
 phrase: refused
 
