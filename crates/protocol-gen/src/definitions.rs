@@ -2,11 +2,11 @@
 
 //! The definitions, and the rules that they have to follow before anything is made from them.
 
-use std::{error::Error, path::Path};
+use std::{collections::BTreeMap, error::Error, path::Path};
 
 use prost_reflect::{
-    DescriptorPool, DynamicMessage, ExtensionDescriptor, FieldDescriptor, FileDescriptor, Kind, MessageDescriptor,
-    prost::Message as _, prost_types::FileDescriptorSet,
+    DescriptorPool, DynamicMessage, EnumDescriptor, ExtensionDescriptor, FieldDescriptor, FileDescriptor, Kind,
+    MessageDescriptor, prost::Message as _, prost_types::FileDescriptorSet,
 };
 
 pub struct Definitions {
@@ -28,6 +28,10 @@ pub struct Operation {
     pub effect: String,
     pub is_job: bool,
     pub longest_ms: u32,
+    /// No firmware does it yet.
+    pub is_planned: bool,
+    /// The name of a choice of `oxi.Tool`, when a model gets it.
+    pub tool: Option<String>,
     /// The field that says what it acts on.
     pub target: Option<FieldDescriptor>,
 }
@@ -38,6 +42,7 @@ pub struct Size {
     pub items: usize,
     pub is_target: bool,
     pub is_kept: bool,
+    pub is_required: bool,
 }
 
 impl Definitions {
@@ -45,12 +50,14 @@ impl Definitions {
         let mut compiler = protox::Compiler::new([folder.join("flipper"), folder.to_owned()])?;
         compiler.include_imports(true).include_source_info(true);
         compiler.open_file(folder.join("flipper/flipper.proto"))?;
+        compiler.open_file(folder.join("computer.proto"))?;
         let bytes = compiler.encode_file_descriptor_set();
         let pool = DescriptorPool::decode(bytes.as_slice())?;
         let extension = |name: &str| pool.get_extension_by_name(name).ok_or(format!("{name} is not defined"));
         let (operation, size) = (extension("oxi.operation")?, extension("oxi.size")?);
         let definitions = Self { set: FileDescriptorSet::decode(bytes.as_slice())?, operation, size, pool };
         definitions.check_fields()?;
+        definitions.check_tools()?;
         Ok(definitions)
     }
 
@@ -58,35 +65,46 @@ impl Definitions {
         self.pool.get_message_by_name(name).ok_or(format!("{name} is not defined"))
     }
 
-    /// The files that say what travels, without those that only tell this program something.
-    pub fn files(&self) -> Vec<FileDescriptor> {
-        self.pool.files().filter(|file| !is_ours_alone(file.name())).collect()
+    /// The files with the messages, without those that only tell this program something.
+    fn files(&self) -> impl Iterator<Item = FileDescriptor> {
+        self.pool.files().filter(|file| !is_ours_alone(file.name()))
     }
 
-    /// The same, as a program on a computer reads them.
-    pub fn for_programs(&self) -> FileDescriptorSet {
-        let mut set = self.for_types();
-        for file in &mut set.file {
-            file.source_code_info = None;
+    /// What a device hears and says, as the files of each package.
+    pub fn packages(&self) -> BTreeMap<String, Vec<FileDescriptor>> {
+        let mut packages: BTreeMap<_, Vec<_>> = BTreeMap::new();
+        for file in self.files().filter(|file| file.package_name() != COMPUTER) {
+            packages.entry(file.package_name().to_owned()).or_default().push(file);
         }
-        set
+        packages
     }
 
-    /// The same with our comments, which become those of the types. The old ones are not written for rustdoc.
+    /// All of it with our comments, which become those of the types. The old ones are not written for rustdoc.
     pub fn for_types(&self) -> FileDescriptorSet {
         let mut set = self.set.clone();
         set.file.retain(|file| !is_ours_alone(file.name()));
         for file in &mut set.file {
             file.dependency.retain(|name| !is_ours_alone(name));
-            if file.package() != "oxi" {
+            if !is_ours(file.package()) {
                 file.source_code_info = None;
             }
         }
         set
     }
 
+    /// Those that a device hears.
     pub fn operations(&self) -> Result<Vec<Operation>, Box<dyn Error>> {
-        let (requests, replies) = (self.message("oxi.Request")?, self.message("oxi.Reply")?);
+        self.operations_of("oxi")
+    }
+
+    /// Those that a program on a computer does by itself.
+    pub fn of_the_computer(&self) -> Result<Vec<Operation>, Box<dyn Error>> {
+        self.operations_of(COMPUTER)
+    }
+
+    fn operations_of(&self, package: &str) -> Result<Vec<Operation>, Box<dyn Error>> {
+        let requests = self.message(&format!("{package}.Request"))?;
+        let replies = self.message(&format!("{package}.Reply"))?;
         let found = self.message("oxi.Job.Found")?;
         let mut operations = Vec::new();
         for field in requests.fields() {
@@ -95,11 +113,14 @@ impl Definitions {
             let options = request.options();
             let option = options.get_extension(&self.operation);
             let option = option.as_message().ok_or("oxi.operation is not a message")?;
-            let effect = self.effect(option)?;
+            let effect = self.choice(option, "effect", "oxi.Effect")?;
+            let tool = self.choice(option, "tool", "oxi.Tool")?;
+            let tool = (tool != "NONE").then_some(tool);
             if effect == "UNSET" {
                 return Err(format!("{name} does not say what effect it has").into());
             }
-            let is_job = option.get_field_by_name("is_job").and_then(|value| value.as_bool()).unwrap_or(false);
+            let is = |name: &str| option.get_field_by_name(name).and_then(|value| value.as_bool()).unwrap_or(false);
+            let (is_job, is_planned) = (is("is_job"), is("is_planned"));
             let longest_ms = option.get_field_by_name("longest_ms").and_then(|value| value.as_u32()).unwrap_or(0);
             if is_job == (longest_ms == 0) {
                 return Err(format!("{name}: a job, and nothing else, says how long it may take").into());
@@ -111,15 +132,52 @@ impl Definitions {
                 .ok_or(format!("{name} has no answer with its name and number in {}", answers.full_name()))?;
             let result = message_of(&result)?;
             let target = request.fields().find(|field| self.size(field).is_target);
-            operations.push(Operation { name, field, request, result, effect, is_job, longest_ms, target });
+            operations.push(Operation {
+                name,
+                field,
+                request,
+                result,
+                effect,
+                is_job,
+                longest_ms,
+                is_planned,
+                tool,
+                target,
+            });
         }
         Ok(operations)
     }
 
-    fn effect(&self, option: &DynamicMessage) -> Result<String, String> {
-        let number = option.get_field_by_name("effect").and_then(|value| value.as_enum_number()).unwrap_or(0);
-        let effects = self.pool.get_enum_by_name("oxi.Effect").ok_or("oxi.Effect is not defined")?;
-        Ok(effects.get_value(number).ok_or("oxi.Effect has no such choice")?.name().to_owned())
+    pub fn choices(&self, name: &str) -> Result<EnumDescriptor, String> {
+        self.pool.get_enum_by_name(name).ok_or(format!("{name} is not defined"))
+    }
+
+    fn choice(&self, option: &DynamicMessage, field: &str, of: &str) -> Result<String, String> {
+        let number = option.get_field_by_name(field).and_then(|value| value.as_enum_number()).unwrap_or(0);
+        Ok(self.choices(of)?.get_value(number).ok_or(format!("{of} has no such choice"))?.name().to_owned())
+    }
+
+    /// A person allows a tool as a whole, so all that is in it does the same to the world. Its operations share their
+    /// arguments too, so one name is one kind of value.
+    fn check_tools(&self) -> Result<(), Box<dyn Error>> {
+        let mut effects = BTreeMap::new();
+        let mut arguments = BTreeMap::new();
+        for operation in self.operations()?.into_iter().chain(self.of_the_computer()?) {
+            let Some(tool) = operation.tool else { continue };
+            let effect = effects.entry(tool.clone()).or_insert(operation.effect.clone());
+            if *effect != operation.effect {
+                let (name, own) = (operation.name, operation.effect);
+                return Err(format!("{name} is {own}, and the others of the tool {tool} are {effect}").into());
+            }
+            for field in operation.request.fields() {
+                let known = arguments.entry((tool.clone(), field.name().to_owned())).or_insert(field.kind());
+                if *known != field.kind() {
+                    let full = field.full_name();
+                    return Err(format!("{full} is of another kind than its namesake in the tool {tool}").into());
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn size(&self, field: &FieldDescriptor) -> Size {
@@ -128,7 +186,13 @@ impl Definitions {
         let Some(option) = option.as_message() else { return Size::default() };
         let number = |name: &str| option.get_field_by_name(name).and_then(|value| value.as_u32()).unwrap_or(0) as usize;
         let is = |name: &str| option.get_field_by_name(name).and_then(|value| value.as_bool()).unwrap_or(false);
-        Size { bytes: number("bytes"), items: number("items"), is_target: is("is_target"), is_kept: is("is_kept") }
+        Size {
+            bytes: number("bytes"),
+            items: number("items"),
+            is_target: is("is_target"),
+            is_kept: is("is_kept"),
+            is_required: is("is_required") || is("is_target"),
+        }
     }
 
     /// The most bytes that a message of ours takes.
@@ -157,8 +221,8 @@ impl Definitions {
     }
 
     fn check_fields(&self) -> Result<(), String> {
-        for message in self.files().iter().flat_map(messages) {
-            let is_ours = message.package_name() == "oxi";
+        for message in self.files().flat_map(|file| messages(&file)) {
+            let is_ours = is_ours(message.package_name());
             for field in message.fields() {
                 let (name, kind, size) = (field.full_name(), field.kind(), self.size(&field));
                 let is_run = matches!(kind, Kind::String | Kind::Bytes);
@@ -183,6 +247,13 @@ impl Definitions {
         }
         Ok(())
     }
+}
+
+/// What the program on a computer offers, and no device hears.
+const COMPUTER: &str = "computer";
+
+fn is_ours(package: &str) -> bool {
+    matches!(package, "oxi" | COMPUTER)
 }
 
 fn is_ours_alone(file: &str) -> bool {
@@ -210,7 +281,7 @@ pub fn messages(file: &FileDescriptor) -> Vec<MessageDescriptor> {
 
 /// What our definition says above something. Each paragraph is one line.
 pub fn comment(file: &FileDescriptor, path: &[i32]) -> String {
-    if file.package_name() != "oxi" {
+    if !is_ours(file.package_name()) {
         return String::new();
     }
     let info = file.file_descriptor_proto().source_code_info.as_ref();
