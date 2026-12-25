@@ -81,11 +81,17 @@ MOMENTUM_SOURCES := \
 BLOCKS := $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
 	$(wildcard $(MOMENTUM)/lib/nfc/protocols/iso14443_*/*_$(side).c))) $(OBJECTS)/ours/src/nfc_base.o
 
-OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, $(filter-out src/nfc_base.c, $(wildcard src/*.c shim/*.c)))
+# The same for FeliCa, ISO15693 and SLIX, with the radio in src/nfc_felica.c.
+FELICA_AND_TAGS := $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach family, felica iso15693_3 slix, \
+	$(foreach side, poller poller_i listener listener_i, \
+	$(wildcard $(MOMENTUM)/lib/nfc/protocols/$(family)/*_$(side).c)))) $(OBJECTS)/ours/src/nfc_felica.o
+
+OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, \
+	$(filter-out src/nfc_base.c src/nfc_felica.c, $(wildcard src/*.c shim/*.c)))
 THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES))
 
 .PHONY: record
-$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(OBJECTS)/nfc_base.o
+$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(OBJECTS)/nfc_base.o $(OBJECTS)/nfc_felica.o
 	@gcc -m32 -static $(LIBRARIES) $^ -o $@ -lm
 
 record: $(FOLDER)/oracle
@@ -99,6 +105,10 @@ $(OBJECTS)/momentum.o: $(THEIR_OBJECTS) shim/symbols.txt
 $(OBJECTS)/nfc_base.o: $(BLOCKS) shim/symbols.txt
 	@ld -r --force-group-allocation -m elf_i386 $(BLOCKS) -o $@
 	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_nfc_base $@
+
+$(OBJECTS)/nfc_felica.o: $(FELICA_AND_TAGS) shim/symbols.txt
+	@ld -r --force-group-allocation -m elf_i386 $(FELICA_AND_TAGS) -o $@
+	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_nfc_felica $@
 
 $(OBJECTS)/ours/%.o: %.c Makefile
 	@mkdir -p $(@D)
@@ -139,4 +149,4 @@ $(OBJECTS)/theirs/$(LAST_SETTINGS).o: $(MOMENTUM)/$(LAST_SETTINGS).c Makefile
 $(OBJECTS)/theirs/lib/subghz/devices/cc1101_configs.o: THEIRS += -I$(MOMENTUM)/lib/drivers
 $(OBJECTS)/ours/src/subghz_engine.o: OURS += -I$(MOMENTUM)/$(dir $(LAST_SETTINGS))
 
--include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) $(BLOCKS:.o=.d)
+-include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) $(BLOCKS:.o=.d) $(FELICA_AND_TAGS:.o=.d)
