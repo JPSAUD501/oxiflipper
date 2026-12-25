@@ -114,7 +114,7 @@ impl Game for Invaders {
         Self::new(WIDE)
     }
 
-    fn picture(&self) -> &'static Drawing {
+    fn picture(&self) -> &'static Drawing<'static> {
         &PICTURE
     }
 

@@ -357,7 +357,8 @@ impl<B: Blocks> Storage<B> {
     }
 
     pub(crate) fn failed<T>(&mut self, error: Error) -> Result<T, Error> {
-        if error == Error::Gone {
+        // When no card is mounted there is nothing to forget, and whoever makes one ready goes on with it.
+        if error == Error::Gone && self.shape.is_some() {
             self.forget_card();
         }
         Err(error)
