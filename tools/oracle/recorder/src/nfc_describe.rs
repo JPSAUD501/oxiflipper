@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What Momentum tells a person about a card: NDEF records, and what its plugins read out of the cards of buses, laundries
-//! and toys. All of these cards are made up. The keys are the ones that a plugin knows its card by.
+//! What Momentum tells a person about a card: NDEF records, and what its plugins read out of it. All of these cards are
+//! made up.
 
 use oxiflipper_golden::{Case, quote};
 use oxiflipper_oracle::Oracle;

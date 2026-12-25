@@ -346,8 +346,8 @@ answer, and only a device can say. Each model is only as good as this:
   keystore of sub-GHz.
 
 What it does not have: the other workers, the sensors that Momentum compiles and leaves out of its list (weather, TPMS,
-POCSAG), the way a plugin finds out what card it has and asks for its blocks with keys of its own (`verify` and `read`),
-and the radios but for what the Sub-GHz chip is told.
+POCSAG), the way a plugin finds out what card it has and asks for its blocks with keys of its own (`verify` and `read`), a
+MIFARE Classic in `nfc read`, `emulate` and `describe`, and the radios but for what the Sub-GHz chip is told.
 
 ARM can join a multiplication and an addition of floats into one step with one rounding, and x86 does not, so the last
 digit of a float can differ. `strtof` is glibc's.

@@ -149,6 +149,17 @@ fn without_endless(mut lines: Vec<String>) -> Vec<String> {
     lines
 }
 
+/// A script that stops lets go of what is still held: reports with nothing but their number, and the time before them.
+fn before_the_last_let_go(typed: &str) -> &str {
+    let mut before = typed;
+    while let Some((rest, last)) = before.rsplit_once(' ')
+        && (last.len() == 2 || last.starts_with('+'))
+    {
+        before = rest;
+    }
+    before
+}
+
 /// What a script types, and how it ends.
 struct Scripts;
 
@@ -198,7 +209,7 @@ impl Subject for Scripts {
             is: |script, ours, theirs| {
                 let line = script.lets_go_of_nothing().map(|line| script.counted_by_momentum(line));
                 line.is_some_and(|line| theirs.1 == format!("script error in line {line}"))
-                    && ours.0.starts_with(&theirs.0)
+                    && ours.0.starts_with(before_the_last_let_go(&theirs.0))
             },
         },
         Difference {
