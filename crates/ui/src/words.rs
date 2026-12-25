@@ -48,6 +48,13 @@ pub mod common {
     /// What Back does while something goes on.
     pub const STOP: Both = Both("Stop", "Parar");
     pub const NEVER: Both = Both("Never", "Nunca");
+    pub const NO: Both = Both("No", "Não");
+    pub const KEEP: Both = Both("Keep", "Manter");
+    pub const ALLOW: Both = Both("Allow", "Permitir");
+    pub const DETAILS: Both = Both("Details", "Detalhes");
+    pub const TRY_AGAIN: Both = Both("Try again", "Repetir");
+    /// What stands in the place of what is on its way.
+    pub const OPENING: Both = Both("Opening", "Abrindo");
     pub const ALLOWED: Both = Both("Allowed", "Permitido");
     /// Whoever asked did not wait for the answer.
     pub const EXPIRED: Both = Both("Expired", "Expirou");
@@ -56,6 +63,26 @@ pub mod common {
     pub const NOT_ALL: Both = Both("Not all fit", "Só cabe isto");
     /// So many screens are open, each with something to lose, that there is no room for one more.
     pub const TOO_MANY: Both = Both("Go back first", "Volte antes");
+}
+
+/// What a person reads when the card is in the way, whatever they were doing.
+pub mod card {
+    use super::Both;
+
+    pub const TITLE: Both = Both("SD card", "Cartão SD");
+    pub const MISSING: Both = Both("No SD card", "Sem cartão SD");
+    pub const PUT_ONE_IN: Both = Both("Put one in to save things", "Coloque um para salvar");
+    pub const GONE: Both = Both("SD card taken out", "Cartão SD retirado");
+    pub const PUT_BACK: Both = Both("Put it back to go on", "Coloque de volta para continuar");
+    pub const LEAVE: Both = Both("Leave", "Sair");
+    pub const NOT_READ: Both = Both("SD card not read", "Cartão SD não lido");
+    pub const TRY_ANOTHER: Both =
+        Both("Take it out and put it in again, or try another", "Tire e coloque de novo, ou tente outro");
+    pub const FULL: Both = Both("The SD card is full", "O cartão SD está cheio");
+    pub const DELETE_FIRST: Both = Both("Delete something first", "Apague algo antes");
+    /// The switch on its side is set, so nothing can be saved on it.
+    pub const LOCKED: Both = Both("The card is locked", "O cartão está travado");
+    pub const ONLY_OPENS: Both = Both("It opens things, and saves nothing", "Ele abre as coisas, mas não salva");
 }
 
 /// How the device is held.

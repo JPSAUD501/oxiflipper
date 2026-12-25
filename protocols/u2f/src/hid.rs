@@ -126,6 +126,18 @@ impl Hid {
         Self { buffer: [0; LONGEST], arriving: None, lock: None, next_channel: channel }
     }
 
+    /// The same as a new one, in its place, because that one is large.
+    pub fn restart(&mut self, channel: u32) {
+        (self.arriving, self.lock, self.next_channel) = (None, None, channel);
+    }
+
+    /// The room for messages, for something else before the first of them, such as
+    /// [`Token::open`](crate::Token::open). A message that is still arriving is lost.
+    pub fn room(&mut self) -> &mut [u8; LONGEST] {
+        self.arriving = None;
+        &mut self.buffer
+    }
+
     /// When to call [`tick`](Self::tick), if no packet comes before.
     pub fn wakes_at(&self) -> Option<u64> {
         self.arriving.map(|arriving| arriving.heard + REST)

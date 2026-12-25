@@ -1317,7 +1317,9 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::CardFormat(_)
             | Request::ConnectionList(_)
             | Request::ConnectionLeave
-            | Request::ConnectionForget(_) => {
+            | Request::ConnectionForget(_)
+            | Request::LoginRead
+            | Request::LoginOpen => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };

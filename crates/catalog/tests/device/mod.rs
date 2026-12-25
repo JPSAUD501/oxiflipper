@@ -9,7 +9,7 @@ use oxiflipper_ui::{Language, Settings, Shell};
 
 pub struct Device {
     pub shell: Shell<System>,
-    now: u32,
+    pub now: u32,
 }
 
 impl Device {

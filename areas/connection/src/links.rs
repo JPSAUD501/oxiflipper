@@ -184,7 +184,7 @@ impl Links {
             Page::List { said: Some(said), .. } => Says::Signal(said),
             _ => Says::Nothing,
         };
-        Nature { says, is_awaited: matches!(self.page, Page::Forgetting { .. }), is_only_for_person, end: None }
+        Nature { says, is_awaited: matches!(self.page, Page::Forgetting { .. }), is_only_for_person, ..Nature::STILL }
     }
 
     pub fn work(&self) -> Option<Work> {

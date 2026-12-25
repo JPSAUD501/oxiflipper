@@ -7,7 +7,7 @@
 //! is down, on a locked device, or in the place of an answer that only the person can give.
 
 use oxiflipper_design::{Key, Signal, Takes, Touch};
-use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, ScreenSays};
+use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Reply, Request, ScreenSays};
 
 use super::{Digest, Does, Pending, Shell};
 use crate::{
@@ -132,6 +132,12 @@ impl<A: App> Shell<A> {
     /// What the last work gave.
     pub fn found(&self) -> JobFound<'_> {
         self.app.found()
+    }
+
+    /// Answers an operation that only reads what an area that is open knows, such as `login.read`. When none of them does,
+    /// nothing goes on there, and the reply with nothing in it says that.
+    pub fn answer(&self, request: &Request<'_>, give: &mut dyn FnMut(Reply<'_>)) -> bool {
+        self.app.answer(request, self.now, give)
     }
 
     fn begin_for_program(

@@ -23,6 +23,7 @@ package oxi;
 
 import "oxi_card.proto";
 import "oxi_connection.proto";
+import "oxi_login.proto";
 import "oxi_options.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
@@ -59,6 +60,8 @@ message Request {
     ConnectionList connection_list = 80;
     ConnectionLeave connection_leave = 81;
     ConnectionForget connection_forget = 82;
+    LoginRead login_read = 160;
+    LoginOpen login_open = 161;
   }
 }
 
@@ -79,6 +82,8 @@ message Reply {
     Screen screen_press = 12;
     ConnectionListResult connection_list = 80;
     ConnectionLeaveResult connection_leave = 81;
+    LoginResult login_read = 160;
+    LoginResult login_open = 161;
 
     Problem problem = 100;
     Job job = 101;

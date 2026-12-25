@@ -22,12 +22,10 @@ const ON_THE_PHONE: Both = Both("On the phone or PC", "No celular ou PC");
 const CANCEL: Both = Both("Cancel", "Cancelar");
 const SAME_DIGITS: Both = Both("Does it show this?", "Ele mostra isto?");
 const PAIR: Both = Both("Pair", "Parear");
-const NO: Both = Both("No", "Não");
 const FOR_GOOD: Both = Both("May always act for you?", "Pode sempre agir por você?");
 const IN_ITS_PLACE: Both = Both("Takes the place of the old one?", "Fica no lugar do antigo?");
 const UNTIL_UNPLUGGED: Both =
     Both("Allow this computer until you unplug it?", "Permitir este computador até tirar o cabo?");
-const ALLOW: Both = Both("Allow", "Permitir");
 const PAIRED: Both = Both("Paired", "Pareado");
 const HOW_TO_STOP: Both = Both("Back stops it at any time", "Voltar interrompe tudo");
 const NOT_PAIRED: Both = Both("Not paired", "Não pareou");
@@ -229,7 +227,7 @@ impl Guest for Visit {
             Self::Compare => {
                 let who = Who::Device { name: name_or(who, NEW_DEVICE, language), digits: six };
                 let yes = Action::press(say(PAIR)).commits();
-                to.prompt("compare", &Prompt { who, what: say(SAME_DIGITS), no: say(NO), yes });
+                to.prompt("compare", &Prompt { who, what: say(SAME_DIGITS), no: say(common::NO), yes });
             }
             Self::Pair | Self::PairAgain => {
                 let digits = Text::<8>::from_format(format_args!("{number:04}"));
@@ -238,12 +236,15 @@ impl Guest for Visit {
                     _ => ("pair.again", IN_ITS_PLACE),
                 };
                 let who = Who::Program { name: name_or(who, COMPUTER, language), digits: digits.as_str() };
-                to.prompt(name, &Prompt { who, what: say(what), no: say(NO), yes: Action::hold(say(ALLOW)) });
+                to.prompt(
+                    name,
+                    &Prompt { who, what: say(what), no: say(common::NO), yes: Action::hold(say(common::ALLOW)) },
+                );
             }
             Self::Old => {
-                let yes = Action::press(say(ALLOW)).commits();
+                let yes = Action::press(say(common::ALLOW)).commits();
                 let what = say(UNTIL_UNPLUGGED);
-                to.prompt("old", &Prompt { who: Who::Cable(say(BY_CABLE)), what, no: say(NO), yes });
+                to.prompt("old", &Prompt { who: Who::Cable(say(BY_CABLE)), what, no: say(common::NO), yes });
             }
             Self::Paired => to.view("done", &View::new(named(NEW_DEVICE), check(PAIRED, nothing))),
             Self::LetIn => {

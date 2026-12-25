@@ -41,6 +41,8 @@ pub enum Area {
     Signals,
     /// Who is let in.
     Connection,
+    /// The key to log in on a computer.
+    Login,
 }
 
 /// The areas that this device has.
@@ -163,6 +165,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::SignalSend(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
         Request::ConnectionList(_) | Request::ConnectionLeave | Request::ConnectionForget(_) => Area::Connection,
+        Request::LoginRead | Request::LoginOpen => Area::Login,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

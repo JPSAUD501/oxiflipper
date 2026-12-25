@@ -16,7 +16,8 @@ use oxiflipper_design::{
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, SignalSendResult};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, Change, Choice, End, Ending, Entry, Errand, Kinds, Language, Nature, Pick,
-    Returned, Route, Says, Shown, Sight, Spot, Step, Title, To, Told, options, words::common,
+    Returned, Route, Says, Shown, Sight, Spot, Step, Title, To, Told, options,
+    words::{card, common},
 };
 
 mod button;
@@ -43,7 +44,6 @@ const LEARNED: Both = Both("Remote read", "Controle lido");
 const TEST: Both = Both("Test", "Testar");
 const GO_ON: Both = Both("Read more", "Ler mais");
 const REMOTE: Both = Both("Remote", "Controle");
-const OPENING: Both = Both("Opening", "Abrindo");
 const VOLUME: Both = Both("Volume", "Volume");
 const CHANNEL: Both = Both("CH", "Canal");
 const MORE: Both = Both("More", "Mais");
@@ -55,7 +55,6 @@ const SENT: Both = Both("Sent", "Enviado");
 const NOT_SENT: Both = Both("Not sent", "Não enviou");
 const NOT_READ: Both = Both("Not read", "Não leu");
 const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
-const NO_CARD: Both = Both("No SD card", "Sem cartão SD");
 const GONE: Both = Both("It is not there any more", "Não está mais lá");
 const DAMAGED: Both = Both("Damaged", "Com defeito");
 const UNKNOWN: Both = Both("Unknown type", "Tipo desconhecido");
@@ -280,7 +279,7 @@ impl Infrared {
 
     fn fail(&mut self, heading: Both, code: ProblemCode) -> Step {
         let why = match code {
-            ProblemCode::NoCard => NO_CARD,
+            ProblemCode::NoCard => card::MISSING,
             ProblemCode::NotFound => GONE,
             ProblemCode::Invalid => DAMAGED,
             ProblemCode::Unsupported => UNKNOWN,
@@ -495,7 +494,7 @@ impl Area for Infrared {
             (Screen::Learn { .. }, Keys::Saved(_)) => {}
             (Screen::Opening, _) => {
                 let title = self.title(sight.language());
-                to.view("opening", &View::new(Name(title.as_str()), Content::Loading(sight.say(OPENING))));
+                to.view("opening", &View::new(Name(title.as_str()), Content::Loading(sight.say(common::OPENING))));
             }
             (Screen::Pad { layer, pressed }, _) => {
                 self.show_pad(*layer, pressed.map(|pressed| pressed.key), to, sight);
@@ -805,6 +804,6 @@ impl Area for Infrared {
         give("", Self::new(Screen::Sent { sent: 1 }, saved(&[])));
         give("", Self::new(Screen::Problem { heading: DOES_NOT_OPEN, why: UNKNOWN, before: None }, saved(&[])));
         give("gone", Self::new(Screen::Problem { heading: NOT_SENT, why: GONE, before: None }, saved(&[])));
-        give("no-card", Self::new(Screen::Problem { heading: NOT_SENT, why: NO_CARD, before: None }, saved(&[])));
+        give("no-card", Self::new(Screen::Problem { heading: NOT_SENT, why: card::MISSING, before: None }, saved(&[])));
     }
 }

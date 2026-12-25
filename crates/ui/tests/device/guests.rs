@@ -299,3 +299,31 @@ fn a_yes_for_all_signals_does_not_outlive_its_script() {
     is_over(&mut writes);
     assert_eq!(writes.shell.lets(JOB, Effect::WritesTag), Lets::NotYet);
 }
+
+/// The device can be set to ask once for what a script sends. What writes or logs in is asked for each time, and its yes
+/// counts all the same.
+#[test]
+fn a_yes_that_is_not_for_a_signal_counts_once_however_the_device_asks() {
+    for send in [ModsSend::EachTime, ModsSend::Once] {
+        let mut device = script();
+        device.shell.settings.mods.send = send;
+        assert_eq!(device.shell.lets(JOB, Effect::WritesTag), Lets::NotYet);
+        device.shell.tell(JOB, Told::Found(Found::Script(Script::Asks { selected: 0 })));
+        device.wait(1000);
+        say_yes(&mut device);
+        assert!(matches!(device.shell.lets(JOB, Effect::WritesTag), Lets::Yes(_)), "{send:?}");
+        assert_eq!(device.shell.lets(JOB, Effect::WritesTag), Lets::NotYet, "{send:?}");
+    }
+}
+
+/// The question went away as the person answered it, and another one is there before the work heard of the answer.
+#[test]
+fn an_answer_is_never_to_the_question_after_it() {
+    let mut device = script();
+    for _ in 0..2 {
+        device.shell.tell(JOB, Told::Found(Found::Script(Script::Asks { selected: 0 })));
+        assert_eq!(device.shell.lets(JOB, Effect::Sends), Lets::NotYet);
+        device.wait(1000);
+        say_yes(&mut device);
+    }
+}

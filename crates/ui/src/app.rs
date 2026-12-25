@@ -3,7 +3,7 @@
 //! What the [`Shell`](crate::Shell) and the screens in it tell each other.
 
 use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
 use crate::{
     area::Spot,
@@ -130,6 +130,11 @@ pub trait App {
     fn found(&self) -> JobFound<'_> {
         JobFound::Unknown
     }
+
+    /// Answers an operation that only reads what an area that is open knows. It says whether there was anything to say.
+    fn answer(&self, _: &Request<'_>, _: u32, _: &mut dyn FnMut(Reply<'_>)) -> bool {
+        false
+    }
 }
 
 /// What the shell needs to know about a screen.
@@ -145,11 +150,15 @@ pub struct Nature {
     /// it: the switch of a right, the row that takes away a pairing. A program that presses them is refused, and can still
     /// go to another row. A question of [`Says::Asking`] is that anyway.
     pub is_only_for_person: bool,
+    /// The person leaves this open and does something else, such as to log in at a computer, so the device does not lock
+    /// by itself. Unlike work that is awaited, it keeps no light on.
+    pub stays_open: bool,
 }
 
 impl Nature {
     /// Nothing goes on, and it stays until the person leaves.
-    pub const STILL: Self = Self { says: Says::Nothing, end: None, is_awaited: false, is_only_for_person: false };
+    pub const STILL: Self =
+        Self { says: Says::Nothing, end: None, is_awaited: false, is_only_for_person: false, stays_open: false };
 
     pub(crate) fn pattern(self) -> Option<Pattern> {
         match self.says {

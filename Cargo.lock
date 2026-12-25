@@ -1669,6 +1669,12 @@ dependencies = [
 name = "oxiflipper-area-login"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
+ "oxiflipper-u2f",
  "oxiflipper-ui",
 ]
 
@@ -1770,6 +1776,9 @@ dependencies = [
 name = "oxiflipper-catalog"
 version = "0.1.0"
 dependencies = [
+ "aes",
+ "ecdsa",
+ "oxiflipper-app",
  "oxiflipper-area-agents",
  "oxiflipper-area-badusb",
  "oxiflipper-area-computer",
@@ -1795,12 +1804,16 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-gallery",
  "oxiflipper-golden",
+ "oxiflipper-hash",
  "oxiflipper-infrared",
  "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-signal",
  "oxiflipper-storage",
+ "oxiflipper-u2f",
  "oxiflipper-ui",
+ "p256",
 ]
 
 [[package]]

@@ -692,7 +692,7 @@ impl App for Flows {
             screen,
             Screen::Reading { .. } | Screen::Checking | Screen::Running { .. } | Screen::Updating { .. }
         );
-        Nature { says, end, is_awaited, is_only_for_person: false }
+        Nature { says, end, is_awaited, ..Nature::STILL }
     }
 
     fn show(&self, to: &mut Shown<'_>, settings: &Settings, _: &Favorites) {

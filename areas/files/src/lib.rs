@@ -14,7 +14,7 @@ use oxiflipper_ui::{
     Answer, Area, Around, Both, Card, Change, Ending, Errand, Kinds, Language, Nature, NoOptions, Pick, Says, Shown,
     Sight, Step, Title, To, Told,
     settings::{Files as Options, Order},
-    words::common,
+    words::{card, common},
 };
 
 mod entries;
@@ -22,11 +22,8 @@ mod entries;
 use entries::{Entries, Entry};
 
 const FILES: Both = Both("Files", "Arquivos");
-const OPENING: Both = Both("Opening", "Abrindo");
 const USE_THIS: Both = Both("Use this", "Usar esta");
 const NONE: Both = Both("None here", "Nenhum aqui");
-const NO_CARD: Both = Both("No SD card", "Sem cartão SD");
-const NOT_READ: Both = Both("The card was not read", "O cartão não foi lido");
 const PUT_ONE: Both = Both("Put one in the device", "Coloque um no aparelho");
 
 pub struct Files {
@@ -167,13 +164,13 @@ impl Area for Files {
         let title = self.pick.title.label(sight.language());
         match &self.screen {
             Screen::Opening { .. } => {
-                to.view("pick.opening", &View::new(title, Content::Loading(sight.say(OPENING))));
+                to.view("pick.opening", &View::new(title, Content::Loading(sight.say(common::OPENING))));
             }
             Screen::List { entries, selected } => self.show_list(entries, *selected, to, sight),
             Screen::Problem(code) => {
                 let (heading, body) = match code {
-                    ProblemCode::NoCard => (sight.say(NO_CARD), sight.say(PUT_ONE)),
-                    _ => (sight.say(NOT_READ), ""),
+                    ProblemCode::NoCard => (sight.say(card::MISSING), sight.say(PUT_ONE)),
+                    _ => (sight.say(card::NOT_READ), ""),
                 };
                 let message = Message { picture: Picture::Icon(Icon::SdCard), heading, body, progress: None };
                 to.view("pick.problem", &View::new(title, Content::Message(message)));

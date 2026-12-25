@@ -536,7 +536,7 @@ impl<A: App> Shell<A> {
         let (is_used, is_at_work) =
             (touch.is_some() || self.fingers.keys.is_down(), !self.is_covered() && nature.is_at_work());
         // What goes on keeps the device open. The light is for a person who waits for the end of it.
-        if is_used || is_at_work {
+        if is_used || is_at_work || !self.is_covered() && nature.stays_open {
             self.used = now;
         }
         if (is_used || is_at_work && nature.is_awaited) && self.locked.is_none() {
@@ -722,6 +722,7 @@ impl<A: App> Shell<A> {
         }
         if is_heard {
             self.go_on_with(|app, device| app.heard(&work, told, device));
+            self.forget_answer();
         }
         // The mark of a key stays for its time after the command is over, and the same may have begun again since: with a
         // key, or by itself when it needs none.

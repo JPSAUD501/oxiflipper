@@ -27,6 +27,7 @@ mod sites;
 mod store;
 mod token;
 
+pub use certificate::{About, about};
 pub use doors::{Card, Chip, ChipFault, Slot};
 pub use hid::{Hid, LONGEST, Message, Packet, Packets, REPORT_MAP, Received};
 pub use sites::Site;

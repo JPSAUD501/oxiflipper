@@ -18,7 +18,7 @@ oxiflipper_ui::areas! {
     files: Files = oxiflipper_area_files::Files, begun;
     badusb: Badusb = oxiflipper_area_badusb::Badusb;
     computer: Computer = oxiflipper_area_computer::Computer;
-    login: Login = oxiflipper_area_login::Login;
+    login: Login = oxiflipper_area_login::Login, begun;
     pins: Pins = oxiflipper_area_pins::Pins;
     scripts: Scripts = oxiflipper_area_scripts::Scripts;
     mods: Mods = oxiflipper_area_mods::Mods;

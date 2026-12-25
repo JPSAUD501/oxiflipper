@@ -2,7 +2,9 @@
 
 //! What more than one screen of this area says.
 
-use oxiflipper_ui::{Both, Language};
+use oxiflipper_ui::{Both, Language, words::common};
+
+pub use common::{KEEP, OPENING};
 
 pub const CONNECTION: Both = Both("Connection", "Conexão");
 pub const BLUETOOTH: Both = Both("Bluetooth", "Bluetooth");
@@ -14,10 +16,8 @@ pub const THEY_DID: Both = Both("What they did", "O que fizeram");
 pub const FORGET: Both = Both("Forget", "Esquecer");
 pub const FORGET_IT: Both = Both("Forget it?", "Esquecer?");
 pub const FORGET_THEM: Both = Both("Forget all?", "Esquecer tudo?");
-pub const KEEP: Both = Both("Keep", "Manter");
 pub const STOPPED: Both = Both("Stopped", "Parado");
 pub const GOT_IT: Both = Both("Got it", "Entendi");
-pub const OPENING: Both = Both("Opening", "Abrindo");
 pub const FORGETTING: Both = Both("Forgetting", "Esquecendo");
 
 /// What it calls itself, or our word for one that did not say it.

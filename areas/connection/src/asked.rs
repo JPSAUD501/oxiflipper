@@ -49,9 +49,9 @@ impl InUse {
         };
         Nature {
             says,
-            end: None,
             is_awaited: matches!(self.state, State::Frees),
             is_only_for_person: matches!(self.state, State::Asks { .. }),
+            ..Nature::STILL
         }
     }
 
