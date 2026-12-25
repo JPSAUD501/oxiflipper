@@ -180,6 +180,15 @@ pub(crate) enum Purpose {
     Copy,
 }
 
+/// How far the saving of the log is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum SaveLog {
+    Asked,
+    Going,
+    Done,
+    Failed(ProblemCode),
+}
+
 /// How far the undoing is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Undoing {
@@ -251,10 +260,9 @@ pub(crate) enum Screen {
     Log {
         window: Option<LogWindow>,
         scroll: Scroll,
-        is_saving: bool,
-        /// Where it was saved, or why not.
-        saved: Option<Result<(), ProblemCode>>,
     },
+    /// A page that scrolls is no place for a yes, so it is asked here.
+    SaveLog(SaveLog),
     Undoing(Undoing),
     Numbers {
         selected: usize,
@@ -325,6 +333,7 @@ impl Screen {
             | Self::Making(_)
             | Self::NotYet
             | Self::Use { .. }
+            | Self::SaveLog(_)
             | Self::Undoing(_)
             | Self::Bytes { .. }
             | Self::Copying { .. }

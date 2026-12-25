@@ -4,19 +4,19 @@
 
 use oxiflipper_design::{
     Action, Bytes, Content, Detail, Details, Fact, Icon, Line, List, Message, Name, Page, Picture, Progress, Question,
-    Reading as Shape, Row, Scroll, Text, View,
+    Reading as Shape, Row, Scroll, Text, Turn, View,
 };
 use oxiflipper_felica::LiteBlock;
 use oxiflipper_ports::NearFault;
-use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_tags::{Doors, Hearing, Menu, Menus, Reader, Reading, Sort, Tag, commands, show_saved, why};
+use oxiflipper_tags::{Doors, Hearing, Menu, Menus, Reader, Reading, Sort, Tag, Wanted, commands, show_saved, why};
 use oxiflipper_ui::{Area, Both, Language, NoOptions, Shown, Sight, Target, words::common};
+use oxiflipper_ultralight::Model;
 
 use crate::{
     Home, InHand, Inside, Nfc, Opener,
     card::{Acts, Felica, Kind, New, Second},
     folder_of,
-    screen::{Place, Purpose, Rows, Screen, Undoing},
+    screen::{Place, Purpose, Rows, SaveLog, Screen, Undoing},
     work::{As, Copied, Data, Entry, Level, Lines, LogWindow, Method, Note, Part, Place as Where, Risk, Secret, There},
     work::{Unlocked, Wants, Window},
 };
@@ -64,6 +64,9 @@ const READER_ASKED: Both = Both("A reader asked for it", "Um leitor pediu");
 const READER_WROTE: Both = Both("The reader wrote", "O leitor escreveu");
 const IS_KEPT: Both = Both("It is kept with the card", "Fica com o cartão");
 const LOG: Both = Both("Log", "Log");
+const SAVE_LOG: Both = Both("Save the log?", "Salvar o log?");
+const NEXT_TO_CARDS: Both = Both("In the folder nfc", "Na pasta nfc");
+const NOT_SAVED: Both = Both("Not saved", "Não salvou");
 
 const CONTENTS: Both = Both("Contents", "Conteúdo");
 const HISTORY: Both = Both("History", "Histórico");
@@ -71,7 +74,7 @@ const KEYS: Both = Both("Keys", "Chaves");
 const PASSWORDS: Both = Both("Passwords", "Senhas");
 const TECHNICAL: Both = Both("Technical", "Ficha técnica");
 const UNDO: Both = Both("Undo", "Desfazer");
-const ANY_PASSWORD: Both = Both("Any password", "Aceita tudo");
+const ANY_PASSWORD: Both = Both("Takes any", "Vale tudo");
 const OTHER_TYPE: Both = Both("Other type", "Outro tipo");
 const KEY: Both = Both("Key", "Chave");
 const NOTHING_IN_IT: Both = Both("Nothing in it", "Não tem nada");
@@ -170,11 +173,11 @@ pub(crate) const fn kinds(of: Option<Kind>) -> &'static [Way] {
     const NTAG_4XX: Way = way(Both("NTAG 4xx", "NTAG 4xx"), "", As::Ntag4xx);
     const V: Way = way(Both("Any NFC-V", "NFC-V"), "", As::V);
     const A: Way = way(Both("Any NFC-A", "NFC-A"), "ISO 14443-3A", As::A);
-    const BLOCKS_A: Way = way(Both("ISO 14443-4A", "ISO 14443-4A"), "", As::BlocksA);
+    const BLOCKS_A: Way = way(Both("14443-4A", "14443-4A"), "ISO", As::BlocksA);
     const B: Way = way(Both("Any NFC-B", "NFC-B"), "ISO 14443-3B", As::B);
-    const BLOCKS_B: Way = way(Both("ISO 14443-4B", "ISO 14443-4B"), "", As::BlocksB);
+    const BLOCKS_B: Way = way(Both("14443-4B", "14443-4B"), "ISO", As::BlocksB);
     const SLIX: Way = way(Both("SLIX", "SLIX"), "", As::Slix);
-    const NTAG: Way = way(Both("NTAG, Ultralight", "NTAG, Ultralight"), "", As::Ultralight);
+    const NTAG: Way = way(Both("NTAG", "NTAG"), "Ultralight", As::Ultralight);
     const ALL: &[Way] = &[
         NTAG,
         BANK,
@@ -260,7 +263,7 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
             };
             stoppable("reading", View::new(sight.say(READING), Content::Message(message)), to, sight);
         }
-        Screen::Naming { naming, .. } => naming.show(&area.wanted(), to),
+        Screen::Naming { naming, .. } => naming.show(&Wanted { language, ..area.wanted() }, to),
         Screen::Saved { name, problem } => show_saved(name.as_str(), *problem, to, language),
         Screen::Opening => {
             to.view("opening", &View::new(Name(name), Content::Loading(sight.say(OPENING))));
@@ -287,7 +290,21 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
         Screen::Data { data, window, scroll, is_text } => {
             show_data(area, *data, window.as_ref(), scroll, *is_text, to, sight);
         }
-        Screen::Log { window, scroll, saved, .. } => show_log(window.as_ref(), scroll, Some(*saved), "log", to, sight),
+        Screen::Log { window, scroll } => {
+            let save = Action::press(sight.say(SAVE));
+            show_log(window.as_ref(), scroll, Some(save), "log", to, sight);
+        }
+        Screen::SaveLog(saving) => {
+            let save = Some(Action::press(sight.say(SAVE)).commits());
+            let content = |icon, heading, body| Content::Message(message(Picture::Icon(icon), heading, body));
+            let (action, content) = match saving {
+                SaveLog::Asked => (save, content(Icon::Folder, sight.say(SAVE_LOG), sight.say(NEXT_TO_CARDS))),
+                SaveLog::Going => (None, Content::Loading(sight.say(LOADING))),
+                SaveLog::Done => (None, content(Icon::Check, sight.say(SAVED), "")),
+                SaveLog::Failed(code) => (save, content(Icon::Warning, sight.say(NOT_SAVED), sight.say(why(*code)))),
+            };
+            to.view("log.save", &View { action, ..View::new(Name(name), content) });
+        }
         Screen::Undoing(undoing) => {
             let (icon, heading, body) = match undoing {
                 Undoing::Going => {
@@ -436,13 +453,20 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
                 show(match new {
                     New::A { is_long: true } => row.detail(Detail::Text("7 bytes".into())),
                     New::A { is_long: false } => row.detail(Detail::Text("4 bytes".into())),
+                    // The size is what tells these two apart, and it would be cut off the end of the name.
+                    New::Ultralight(Model::NtagI2cPlus1k, _) => {
+                        Row::new("NTAG I2C+", choose).detail(Detail::Text("1K".into()))
+                    }
+                    New::Ultralight(Model::NtagI2cPlus2k, _) => {
+                        Row::new("NTAG I2C+", choose).detail(Detail::Text("2K".into()))
+                    }
                     New::Ultralight(..) => row,
                 });
             };
             to.view("add", &View::new(sight.say(TYPE), Content::List(list(New::ALL.len(), selected, &row))));
         }
         Place::Undo(selected) => {
-            let answers = [Action::press(sight.say(KEEP)), Action::press(sight.say(UNDO))];
+            let answers = [Action::press(sight.say(KEEP)), Action::press(sight.say(UNDO)).commits()];
             let question =
                 Question { icon: Icon::Turn, thing: Name(name), words: "", by: "", answers: &answers, selected };
             to.view("undo", &View::new(sight.say(UNDO_CHANGES), Content::Question(question)));
@@ -486,12 +510,16 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
 
 fn show_found(hand: &InHand, selected: usize, name: &str, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
     let count = parts(hand.read.into(), hand.total.into(), sight.language());
-    let title = if hand.is_whole() { sight.say(CARD_READ) } else { count.as_str() };
+    let title = match (hand.is_whole(), sight.settings.turn) {
+        (true, _) => sight.say(CARD_READ),
+        (false, Turn::Portrait) => count.as_str().rsplit_once(' ').map_or("", |(numbers, _)| numbers),
+        (false, _) => count.as_str(),
+    };
     let second = match hand.second() {
         Second::Use => Action::press(sight.say(USE)).sends(),
         Second::Details => Action::press(sight.say(DETAILS)),
         Second::GoOn => Action::press(sight.say(GO_ON)),
-        Second::Rest => Action::press(sight.say(GET_THE_REST)),
+        Second::Rest => Action::press(sight.say(UNLOCK)),
     };
     let actions = [Action::press(sight.say(SAVE)), second, Action::press(sight.say(MORE))];
     let found = oxiflipper_design::Found { icon: Icon::Card, thing: Name(name), actions: &actions, selected };
@@ -529,6 +557,7 @@ fn show_inside(area: &Nfc, selected: usize, name: &str, to: &mut Shown<'_>, sigh
             Inside::AnyPassword => {
                 let takes = area.hand.card().and_then(|hand| hand.has.takes_any).unwrap_or(false);
                 let change = Action::press(sight.say(common::CHANGE));
+                let change = if area.hand.path().is_some() { change.commits() } else { change };
                 return show(Row::new(sight.say(ANY_PASSWORD), change).detail(Detail::Switch(takes)));
             }
         };
@@ -665,7 +694,7 @@ fn name_of(window: &Window, data: Data, kind: Option<Kind>, at: usize) -> Text<8
 fn show_log(
     window: Option<&LogWindow>,
     scroll: &Scroll,
-    saved: Option<Option<Result<(), ProblemCode>>>,
+    save: Option<Action<'_>>,
     view: &'static str,
     to: &mut Shown<'_>,
     sight: &Sight<'_, NoOptions>,
@@ -674,23 +703,9 @@ fn show_log(
         return to.view(view, &View::new(sight.say(LOG), Content::Loading(sight.say(LOADING))));
     };
     let title = Text::<24>::from_format(format_args!("{} {frames}", sight.say(LOG)));
-    // A file is not written while an answer to a reader may be due, so there is no OK over a card that is on.
-    let action = match saved {
-        None | Some(Some(Ok(()))) => None,
-        Some(_) => Some(Action::press(sight.say(SAVE))),
-    };
-    let state = match saved.flatten() {
-        Some(Ok(())) => sight.say(SAVED),
-        Some(Err(code)) => sight.say(why(code)),
-        None => "",
-    };
-    let page = Page {
-        before: *before as usize,
-        after: *after as usize,
-        state,
-        ..Page::of(Shape::Columns(text.as_str()), scroll)
-    };
-    to.view(view, &View { action, ..View::new(title.as_str(), Content::Page(page)) });
+    let page =
+        Page { before: *before as usize, after: *after as usize, ..Page::of(Shape::Columns(text.as_str()), scroll) };
+    to.view(view, &View { action: save, ..View::new(title.as_str(), Content::Page(page)) });
 }
 
 fn show_numbers(area: &Nfc, selected: usize, name: &str, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
@@ -712,7 +727,6 @@ fn show_numbers(area: &Nfc, selected: usize, name: &str, to: &mut Shown<'_>, sig
 
 /// "Put an NTAG215". A kind that is made in many sizes is asked for empty.
 fn put_a(kind: Kind, language: Language) -> Text<48> {
-    use oxiflipper_ultralight::Model;
     let name = kind.name(language);
     let is_common = matches!(
         kind,

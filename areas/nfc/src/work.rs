@@ -319,7 +319,10 @@ impl oxiflipper_ui::Work for Work {
             | Self::Tell { .. }
             | Self::List { .. }
             | Self::Bytes { .. }
-            | Self::Log { .. } => Effect::Reads,
+            | Self::Log { .. }
+            // It is in no file yet.
+            | Self::Change { path: None, .. }
+            | Self::TakeAny { path: None, .. } => Effect::Reads,
             Self::Read { .. } | Self::Look | Self::Prepare { .. } => Effect::Listens,
             Self::Save { .. } | Self::SaveLog { .. } => Effect::Changes,
             Self::Change { .. } | Self::TakeAny { .. } | Self::Undo { .. } => Effect::Replaces,

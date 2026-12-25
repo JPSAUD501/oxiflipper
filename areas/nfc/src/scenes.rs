@@ -16,7 +16,7 @@ use crate::{
     Classic, Copied, Data, Hand, InHand, Kind, Level, Lines, LogWindow, Method, Nfc, Note, Numbers, Opens, Part, Risk,
     Row, Secret, There, Uid, Unlocked, Wants, Where, Window,
     card::{Has, Secrets},
-    screen::{Place, Purpose, Rows, Screen, Undoing},
+    screen::{Place, Purpose, Rows, SaveLog, Screen, Undoing},
 };
 
 const FIGURE: &str = "/ext/nfc/Raposa.nfc";
@@ -88,7 +88,6 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
         give(words, nothing(reading(place)));
     }
     give("", nothing(Screen::At(Place::Kinds { of_card: false, row: 0 })));
-    give("end", nothing(Screen::At(Place::Kinds { of_card: false, row: 10 })));
     give("card", of(&transit, Screen::At(Place::Kinds { of_card: true, row: 1 })));
 
     give("", of(&tag, Screen::At(Place::Found(0))));
@@ -119,7 +118,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
 
     let inside = |selected| Screen::Inside { selected, is_saving: false };
     give("", Nfc { frames: 12, ..of(&changed, inside(0)) });
-    give("any", Nfc { frames: 12, ..of(&changed, inside(5)) });
+    give("any", of(&changed, inside(4)));
     give("bank", of(&bank, inside(0)));
     give("read", of(&transit, inside(0)));
     let part_of = |part, lines| Screen::Part { part, lines: Some(lines), scroll: Scroll::default() };
@@ -127,7 +126,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
         &[
             (Both("Type", "Tipo"), "NTAG215"),
             (Both("UID", "UID"), "04 A1 7C 3D 5E 2F 80"),
-            (Both("ATQA", "ATQA"), "00 44"),
+            (Both("ATQA", "ATQA"), "44 00"),
             (Both("SAK", "SAK"), "00"),
             (Both("Version", "Versão"), "00 04 04 02 01 00 11 03"),
             (Both("Pages", "Páginas"), "135 / 135"),
@@ -173,13 +172,11 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("", of(&tag, data(true, Some(window(start, 4, 540)))));
     give("empty", of(&transit, data(false, Some(window(&[], 1, 0)))));
 
-    let log = |frames, text, saved| {
-        let window = Some(LogWindow { frames, before: 0, after: 0, text: Text::of(text) });
-        Screen::Log { window, scroll: Scroll::default(), is_saving: false, saved }
-    };
-    give("", of(&saved_tag, log(7, LOG, None)));
-    give("saved", of(&saved_tag, log(7, LOG, Some(Ok(())))));
-    give("no-card", of(&saved_tag, log(7, LOG, Some(Err(ProblemCode::NoCard)))));
+    let window = Some(LogWindow { frames: 7, before: 0, after: 0, text: Text::of(LOG) });
+    give("", of(&saved_tag, Screen::Log { window, scroll: Scroll::default() }));
+    give("", of(&saved_tag, Screen::SaveLog(SaveLog::Asked)));
+    give("done", of(&saved_tag, Screen::SaveLog(SaveLog::Done)));
+    give("no-card", of(&saved_tag, Screen::SaveLog(SaveLog::Failed(ProblemCode::NoCard))));
     give("", of(&changed, Screen::At(Place::Undo(0))));
     give("", of(&saved_tag, Screen::Undoing(Undoing::Done)));
     give("failed", of(&changed, Screen::Undoing(Undoing::Failed(ProblemCode::NoCard))));
@@ -193,7 +190,6 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     let typed = Screen::Bytes { keyboard: hex(14, "04A17C3D5E2F80"), number: crate::Number::Uid };
     give("", Nfc { draft: Some(Numbers::of(&tag)), ..of(&tag, typed) });
     give("", nothing(Screen::At(Place::Add(0))));
-    give("end", nothing(Screen::At(Place::Add(14))));
 
     let copy_ready = |there| Screen::CopyReady { there, is_looking: true };
     let there = |fits| Some(There { uid: Uid::new(&[0x04, 0xC2, 0x19, 0x7A, 0x33, 0x61, 0x3E]), fits });

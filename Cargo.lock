@@ -1819,6 +1819,7 @@ dependencies = [
 name = "oxiflipper-catalog"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
  "oxiflipper-area-agents",
  "oxiflipper-area-badusb",
  "oxiflipper-area-computer",
@@ -1845,9 +1846,14 @@ dependencies = [
  "oxiflipper-gallery",
  "oxiflipper-golden",
  "oxiflipper-infrared",
+ "oxiflipper-nfc",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-signal",
+ "oxiflipper-storage",
  "oxiflipper-ui",
+ "oxiflipper-ultralight",
 ]
 
 [[package]]

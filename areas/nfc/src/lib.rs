@@ -31,7 +31,7 @@ pub use card::{Classic, InHand, Kind, New, Number, Numbers, Plus, Uid};
 pub use held::Held;
 pub use job::{Ports, work};
 pub use known::Known;
-use screen::{Hand, Place, Purpose, Rows, Screen, Undoing, Way};
+use screen::{Hand, Place, Purpose, Rows, SaveLog, Screen, Undoing, Way};
 pub use work::{
     As, Copied, Data, Entry as Row, Found, Level, Lines, LogWindow, Method, Note, Opens, Part, Place as Where, Risk,
     Secret, There, Unlocked, Wants, Window, Work,
@@ -122,7 +122,7 @@ impl Nfc {
             Place::Part(part) => Screen::Part { part, lines: None, scroll: Scroll::default() },
             Place::Contents(level, selected) => Screen::Contents(Rows::on_row(level, selected)),
             Place::Data(data) => Screen::Data { data, window: None, scroll: Scroll::default(), is_text: false },
-            Place::Log => Screen::Log { window: None, scroll: Scroll::end(), is_saving: false, saved: None },
+            Place::Log => Screen::Log { window: None, scroll: Scroll::end() },
             Place::Numbers(selected) => Screen::Numbers { selected, is_saving: false },
             Place::CopyReady => {
                 let is_looking = self.hand.card().is_some_and(InHand::is_whole);
@@ -585,10 +585,8 @@ impl Nfc {
                 *is_text = !*is_text;
                 Change::Keys.into()
             }
-            Screen::Log { is_saving, saved, .. } if *saved != Some(Ok(())) => {
-                (*is_saving, *saved) = (true, None);
-                Change::Moved.into()
-            }
+            Screen::Log { window: Some(_), .. } => self.open_screen(Screen::SaveLog(SaveLog::Asked)),
+            Screen::SaveLog(SaveLog::Asked | SaveLog::Failed(_)) => self.turn_screen(Screen::SaveLog(SaveLog::Going)),
             Screen::Undoing(Undoing::Failed(_)) => self.turn_screen(Screen::Undoing(Undoing::Going)),
             Screen::Numbers { selected, .. } => {
                 let selected = *selected;
@@ -805,6 +803,7 @@ impl Area for Nfc {
             }
             Screen::At(Place::Found(_))
             | Screen::Saved { problem: None, .. }
+            | Screen::SaveLog(SaveLog::Done)
             | Screen::Undoing(Undoing::Done)
             | Screen::Copying { over: Some(Copied::Done | Copied::Same), .. }
             | Screen::Unlocked(Unlocked::All { .. } | Unlocked::Shown(_) | Unlocked::Already) => signal(Signal::Done),
@@ -814,6 +813,7 @@ impl Area for Nfc {
                 signal(Signal::Attention)
             }
             Screen::Saved { .. }
+            | Screen::SaveLog(SaveLog::Failed(_))
             | Screen::Undoing(Undoing::Failed(_))
             | Screen::Copying { over: Some(Copied::Locked | Copied::NotTaken), .. }
             | Screen::Unlocked(Unlocked::Wrong)
@@ -822,7 +822,9 @@ impl Area for Nfc {
             _ => Says::Nothing,
         };
         let end = match self.screen {
-            Screen::Saved { problem: None, .. } | Screen::Undoing(Undoing::Done) => Some(End::Screen(1500)),
+            Screen::Saved { problem: None, .. } | Screen::SaveLog(SaveLog::Done) | Screen::Undoing(Undoing::Done) => {
+                Some(End::Screen(1500))
+            }
             Screen::Use { ends_after, shown: None, .. } if ends_after > 0 => Some(End::Screen(ends_after)),
             _ => None,
         };
@@ -964,7 +966,7 @@ impl Area for Nfc {
                 self.way.cut(|place| matches!(place, Place::Inside(_) | Place::Edit(_) | Place::Details));
                 self.turn(Place::Details)
             }
-            Screen::Use { .. } => self.back(),
+            Screen::Use { .. } | Screen::SaveLog(_) => self.back(),
             _ => Change::Stay.into(),
         }
     }
@@ -973,11 +975,10 @@ impl Area for Nfc {
         match &mut self.screen {
             Screen::Naming { is_known: is_known @ false, .. } => *is_known = true,
             Screen::Naming { saving, .. } => *saving = None,
-            Screen::Numbers { is_saving, .. } | Screen::Inside { is_saving, .. } | Screen::Log { is_saving, .. } => {
+            Screen::Numbers { is_saving, .. } | Screen::Inside { is_saving, .. } => {
                 *is_saving = false;
             }
             Screen::CopyReady { is_looking, .. } => *is_looking = false,
-            Screen::Reading { is_over: is_over @ false, .. } => *is_over = true,
             Screen::Contents(rows) => {
                 rows.is_asking = false;
                 rows.count = rows.count.or(Some(0));
@@ -1016,8 +1017,8 @@ impl Area for Nfc {
                 let is_here = window.as_ref().is_some_and(|window| window.from == from);
                 (!is_here).then_some(Work::Bytes { data: *data, from })?
             }
-            Screen::Log { is_saving: true, .. } => Work::SaveLog { name: file_name(self.hand.name(language).as_str()) },
-            Screen::Log { window, scroll, .. } => {
+            Screen::SaveLog(SaveLog::Going) => Work::SaveLog { name: file_name(self.hand.name(language).as_str()) },
+            Screen::Log { window, scroll } => {
                 let at = u32::try_from(scroll.place()).unwrap_or(u32::MAX);
                 (!view::is_in(window.as_ref(), at)).then_some(Work::Log { from: at, language })?
             }
@@ -1190,17 +1191,11 @@ impl Area for Nfc {
                 }
                 Change::Stay.into()
             }
-            (Work::SaveLog { .. }, Told::Over(ending)) => {
-                if let Screen::Log { is_saving, saved, .. } = &mut self.screen {
-                    *is_saving = false;
-                    *saved = match ending {
-                        Ending::Done => Some(Ok(())),
-                        Ending::Failed(code) => Some(Err(code)),
-                        _ => None,
-                    };
-                }
-                Change::Keys.into()
-            }
+            (Work::SaveLog { .. }, Told::Over(ending)) => self.turn_screen(Screen::SaveLog(match ending {
+                Ending::Done => SaveLog::Done,
+                Ending::Failed(code) => SaveLog::Failed(code),
+                Ending::Stopped => SaveLog::Asked,
+            })),
             (Work::Look, Told::Found(Found::There(there))) => self.see(there),
             (Work::Copy { .. }, Told::Progress { done: now, total: all }) => {
                 if let Screen::Copying { done, total, place, .. } = &mut self.screen {
@@ -1246,7 +1241,8 @@ impl Area for Nfc {
         // Another area was over it, so what was being saved may not have been. The person says it again.
         match &mut self.screen {
             Screen::Naming { saving, .. } => *saving = None,
-            Screen::Numbers { is_saving, .. } | Screen::Log { is_saving, .. } => *is_saving = false,
+            Screen::Numbers { is_saving, .. } => *is_saving = false,
+            Screen::SaveLog(saving @ SaveLog::Going) => *saving = SaveLog::Asked,
             _ => {}
         }
         match with {
