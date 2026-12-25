@@ -4,12 +4,19 @@
 
 use embassy_stm32::{
     gpio::{Level, Output},
-    mode::Blocking,
-    spi::{self, Spi, mode::Master},
+    spi::Error,
+    time::Hertz,
 };
 use embassy_time::Timer;
 use oxiflipper_design::Frame;
 use oxiflipper_parts::identity::Panel;
+
+use crate::{
+    shared::DisplayAndCard,
+    turns::{Turn, Turns},
+};
+
+const SPEED: Hertz = Hertz::mhz(4);
 
 mod command {
     pub const RESET: u8 = 0xe2;
@@ -29,10 +36,8 @@ mod command {
     pub const COLUMN_0: [u8; 2] = [0x10, 0x00];
 }
 
-/// What it is connected to.
+/// What it has for itself.
 pub struct Wires {
-    pub spi: Spi<'static, Blocking, Master>,
-    pub select: Output<'static>,
     /// High for pixels, low for commands.
     pub data: Output<'static>,
     /// The controller resets when this pin falls, so it is held for as long as the display is used.
@@ -41,18 +46,21 @@ pub struct Wires {
 
 pub struct Display {
     wires: Wires,
+    bus: &'static Turns<DisplayAndCard>,
 }
 
 impl Display {
-    pub async fn start(mut wires: Wires, panel: Panel) -> Result<Self, spi::Error> {
+    pub async fn start(mut wires: Wires, bus: &'static Turns<DisplayAndCard>, panel: Panel) -> Result<Self, Error> {
         wires.reset.set_low();
         Timer::after_millis(1).await;
         wires.reset.set_high();
         Timer::after_millis(1).await;
 
-        let mut display = Self { wires };
+        let mut display = Self { wires, bus };
+        let mut bus = display.turn().await;
         let (ratio, contrast) = panel.contrast();
         display.send(
+            &mut bus,
             Level::Low,
             &[
                 command::RESET,
@@ -66,24 +74,35 @@ impl Display {
                 command::POWER_ON,
             ],
         )?;
-        display.show(&Frame::new())?;
-        display.send(Level::Low, &[command::SHOW_MEMORY, command::DISPLAY_ON])?;
+        display.draw(&mut bus, &Frame::new())?;
+        display.send(&mut bus, Level::Low, &[command::SHOW_MEMORY, command::DISPLAY_ON])?;
         Ok(display)
     }
 
-    pub fn show(&mut self, frame: &Frame) -> Result<(), spi::Error> {
+    pub async fn show(&mut self, frame: &Frame) -> Result<(), Error> {
+        let mut bus = self.turn().await;
+        self.draw(&mut bus, frame)
+    }
+
+    async fn turn(&self) -> Turn<'static, DisplayAndCard> {
+        let mut bus = self.bus.take().await;
+        bus.set_speed(SPEED);
+        bus
+    }
+
+    fn draw(&mut self, bus: &mut DisplayAndCard, frame: &Frame) -> Result<(), Error> {
         for (strip, pixels) in (command::STRIP..).zip(frame.strips()) {
-            self.send(Level::Low, &[strip, command::COLUMN_0[0], command::COLUMN_0[1]])?;
-            self.send(Level::High, pixels)?;
+            self.send(bus, Level::Low, &[strip, command::COLUMN_0[0], command::COLUMN_0[1]])?;
+            self.send(bus, Level::High, pixels)?;
         }
         Ok(())
     }
 
-    fn send(&mut self, data: Level, bytes: &[u8]) -> Result<(), spi::Error> {
+    fn send(&mut self, bus: &mut DisplayAndCard, data: Level, bytes: &[u8]) -> Result<(), Error> {
         self.wires.data.set_level(data);
-        self.wires.select.set_low();
-        let sent = self.wires.spi.blocking_write(bytes);
-        self.wires.select.set_high();
+        bus.display.set_low();
+        let sent = bus.spi.blocking_write(bytes);
+        bus.display.set_high();
         sent
     }
 }
