@@ -25,7 +25,7 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 | Starting, clocks, interrupts, display, keys, crashes | Yes. Ours sleeps in `wfi`, and needs patch 3 for its keys to come in time. |
 | A clock on LPTIM1 | Yes, when it holds with patch 2 and without it, as ours does in its [test](hardware.md#lptim1-keeps-the-time). Not imitated are the time that the timer needs to take an alarm, and the tick between a match and its flag (**Read** in ST's errata ES0394, 2.11.3). |
 | The battery, the charger, the cable, turning off | Yes, with `set` in `boot.py`. The charger there makes no 5 V. |
-| The date and its alarm | Yes, by the clock of this computer, so an hour takes an hour. |
+| The date and its alarm | Yes, by the clock of this computer, so an hour takes an hour. The tasks go by the time that the emulated processor had, and fall behind the date when this computer is busy: 92 s in two hours, once. |
 | Deep sleep, the watchdog, a crystal that stops | No. It waits instead of stopping its clocks, and its watchdog never restarts anything. |
 | Crashes that are told after the restart, ST's bootloader | Yes: [`run.py`](../../scripts/services-test/run.py) makes every kind of crash, one after the other, and then rests with alarms. The bootloader is a loop in its place. |
 | The radio stack and the SD card | Momentum uses both there. Ours does not use them yet. |
