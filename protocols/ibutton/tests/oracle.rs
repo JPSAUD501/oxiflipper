@@ -574,6 +574,11 @@ fn with_memory() -> impl Strategy<Value = (&'static str, Model)> {
     ]
 }
 
+/// As a file has it.
+fn spaced(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" ")
+}
+
 /// The same key, read by us and by Momentum: whether its number is right, and the file that saves it.
 struct Reads;
 
@@ -582,13 +587,22 @@ impl Subject for Reads {
     type Answer = Option<(bool, String)>;
     const NAME: &'static str = "what is read from a key";
     const SHARE: u32 = SHARE;
-    const ON_PURPOSE: &'static [Difference<Self::Input, Self::Answer>] = &[Difference {
-        why: ANY_IS_VALID,
-        is: |_, ours, theirs| match (ours, theirs) {
-            (Some((false, ours)), Some((true, theirs))) => ours == theirs && ours.contains("(non-specific)"),
-            _ => false,
+    const ON_PURPOSE: &'static [Difference<Self::Input, Self::Answer>] = &[
+        Difference {
+            why: ANY_IS_VALID,
+            is: |_, ours, theirs| match (ours, theirs) {
+                (Some((false, ours)), Some((true, theirs))) => ours == theirs && ours.contains("(non-specific)"),
+                _ => false,
+            },
         },
-    }];
+        Difference {
+            why: "a key whose number starts with a zero is one too, and Momentum takes it for nothing",
+            is: |fob, ours, theirs| {
+                let is_it = |saved: &str| saved.contains(&format!("Rom Data: {}\n", spaced(&fob.rom.0)));
+                fob.rom.family() == 0 && theirs.is_none() && ours.as_ref().is_some_and(|(_, saved)| is_it(saved))
+            },
+        },
+    ];
 
     fn inputs() -> BoxedStrategy<Self::Input> {
         let kinds = prop_oneof![
