@@ -2,14 +2,15 @@
 
 use oxiflipper_signal::{Level, Pulse};
 
-use super::{Bits, Kind, Listener};
+use super::Kind;
+use super::pairs::{EarsForTwo, End, Paired, Repeated, Shape, Window};
 use crate::sender::Find;
 use crate::{Code, Extra, Fact, Key, Pace, Protocol, Refused, Remote, Secret};
 
 /// The chips PT2262 and EV1527, which are in most cheap remotes: 24 bits that never change.
 ///
 /// Each bit is a long and a short pulse. Which one is high says which bit it is, and one is three times the other.
-#[derive(Debug)]
+#[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Princeton;
 
 const BITS: u8 = 24;
@@ -19,68 +20,25 @@ const LONG: u32 = 1170;
 const TOLERANCE: u32 = 300;
 /// The silence between two codes, in short pulses, when the one that was heard cannot be it.
 pub(crate) const GUARD: u8 = 30;
+/// How fast a new remote is that upstream makes, in microseconds.
+const NEW: Pace = Pace { pulse: 400, guard: Some(GUARD) };
 
-#[derive(Clone, Copy, Default, Debug)]
-pub(crate) struct Ears {
-    step: Step,
-    bits: Bits,
-    /// How long the code was until now. It says how fast the chip is.
-    length: u32,
-    /// The code before this one. One alone could be noise, so it has to come twice.
-    last: u32,
+impl Paired for Princeton {
+    const PROTOCOL: Protocol = Protocol::Princeton;
+    const SHAPE: &'static Shape = &Shape {
+        preamble: None,
+        level: Level::Low,
+        head: &[Window::near(SHORT * 36, TOLERANCE * 36)],
+        zero: [Window::near(SHORT, TOLERANCE), Window::near(LONG, TOLERANCE * 3)],
+        one: [Window::near(LONG, TOLERANCE * 3), Window::near(SHORT, TOLERANCE)],
+        end: End::Stop(Window::from(LONG * 2)),
+    };
 }
 
-#[derive(Clone, Copy, Default, Debug)]
-enum Step {
-    #[default]
-    Waiting,
-    High,
-    /// With the length of the high pulse before it.
-    Low(u32),
-}
-
-impl Listener for Ears {
-    fn hear(&mut self, pulse: Pulse) -> Option<Code> {
-        match (self.step, pulse.level()) {
-            (Step::Waiting, Level::Low) if pulse.is_near(SHORT * 36, TOLERANCE * 36) => self.start(),
-            (Step::Waiting, _) | (Step::High, Level::Low) => {}
-            (Step::High, Level::High) => {
-                self.length = self.length.saturating_add(pulse.length());
-                self.step = Step::Low(pulse.length());
-            }
-            (Step::Low(_), Level::Low) if pulse.length() >= LONG * 2 => {
-                let code = (self.bits.count() == BITS).then_some(self.bits.number() as u32);
-                let pace = self.length / (u32::from(BITS) * 4 + 1);
-                self.start();
-                let last = code.map(|code| core::mem::replace(&mut self.last, code))?;
-                if last == self.last && last != 0 {
-                    self.step = Step::Waiting;
-                    let pace = Pace { pulse: pace, guard: Some(guard(pulse.length(), pace)) };
-                    return Some(Code::heard(Protocol::Princeton, BITS.into(), last.into()).with(Extra::Pace(pace)));
-                }
-            }
-            (Step::Low(high), Level::Low) => {
-                self.length = self.length.saturating_add(pulse.length());
-                let is_short = |length: u32| length.abs_diff(SHORT) < TOLERANCE;
-                let is_long = |length: u32| length.abs_diff(LONG) < TOLERANCE * 3;
-                self.step = Step::High;
-                if is_short(high) && is_long(pulse.length()) {
-                    self.bits.push(false);
-                } else if is_long(high) && is_short(pulse.length()) {
-                    self.bits.push(true);
-                } else {
-                    self.step = Step::Waiting;
-                }
-            }
-            (Step::Low(_), Level::High) => self.step = Step::Waiting,
-        }
-        None
-    }
-}
-
-impl Ears {
-    fn start(&mut self) {
-        *self = Self { step: Step::High, last: self.last, ..Self::default() };
+impl Repeated for Princeton {
+    fn timed(code: Code, length: u32, silence: u32) -> Code {
+        let pulse = length / (u32::from(BITS) * 4 + 1);
+        code.with(Extra::Pace(Pace { pulse, guard: Some(guard(silence, pulse)) }))
     }
 }
 
@@ -95,7 +53,7 @@ pub(crate) fn checked_guard(guard: u32) -> Option<u8> {
 }
 
 impl Kind for Princeton {
-    type Listener = Ears;
+    type Listener = EarsForTwo<Self>;
     type Frame = Code;
 
     fn fits(bits: u16) -> bool {
@@ -156,6 +114,10 @@ impl Kind for Princeton {
             Key::Right => right,
         };
         (button != 0).then_some(button)
+    }
+
+    fn blank(bits: u16) -> Option<Code> {
+        Some(Code::new(Protocol::Princeton, bits, 0)?.with(Extra::Pace(NEW)))
     }
 
     fn frame(code: &Code, _secret: &Secret) -> Result<Code, Refused> {

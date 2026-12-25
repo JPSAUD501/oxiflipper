@@ -52,6 +52,7 @@ mod nero_radio;
 mod nero_sketch;
 mod nice_flo;
 mod nice_flor_s;
+mod pairs;
 mod phoenix_v2;
 mod power_smart;
 pub(crate) mod princeton;
