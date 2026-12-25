@@ -22,8 +22,6 @@ pub enum System {
     UnloadKey(u8),
     /// It starts over, as after a reset, when it is let go again.
     Restart,
-    /// The installer gives way to the Bluetooth that is installed. The whole chip restarts then.
-    LeaveTheInstaller,
 }
 
 impl System {
@@ -40,7 +38,6 @@ impl System {
             Self::LoadKey(slot) => Packet::new(0xFC59).byte(slot),
             Self::UnloadKey(slot) => Packet::new(0xFC5E).byte(slot),
             Self::Restart => Packet::new(0xFC6F),
-            Self::LeaveTheInstaller => Packet::new(0xFC5A),
         }
     }
 }

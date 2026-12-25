@@ -69,7 +69,7 @@ pub enum State {
 pub enum Fault {
     /// Nothing is installed on the second core.
     NoStack,
-    /// Its installer runs, and not the Bluetooth that is there too. See `System::LeaveTheInstaller`.
+    /// Its installer runs, and not the Bluetooth that is there too.
     InTheInstaller,
     /// What is installed there is not what the device needs.
     Unfit(Unfit),
@@ -160,6 +160,9 @@ impl Bluetooth {
     }
 
     /// Ends the role, until nobody hears anything of the device. False when there is no Bluetooth.
+    ///
+    /// Only one place in the firmware gives the roles, and it does one change after another. When somebody else orders a
+    /// role before this is over, the device does not rest, and this goes on waiting.
     pub async fn rest(&self, state: &mut Looker<'_>) -> bool {
         // It is said once more after the order, because one from before it may still be on its way.
         state.try_get();

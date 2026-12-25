@@ -64,11 +64,13 @@ The second core uses the flash, the clocks and the random numbers too. The chip 
 - **Nothing is in the air until somebody gives it a role,** and a beacon waits for one.
 - **It can stop by a mistake of its own,** and then answers nothing any more. It leaves a mark at the start of the shared memory (**Read** in AN5289), and we look for it every five seconds. There is no Bluetooth then until the device starts again. Upstream crashes on purpose.
 - **We keep all of the memory that its pairings are in,** 2,028 bytes, in `.bt.keys`. Upstream keeps the bytes up to the end of the last change, but only the second core knows which of them count, and upstream reads the longer file too.
-- **ST's installer can run in its place,** after an update that did not end. We say so and stay there. Upstream leaves it by itself, which restarts the whole chip.
+- **ST's installer can run in its place,** after an update that did not end, or when it was asked for its state twice (**Read** in AN5185, 2.3). We say so and stay there. Upstream leaves it by itself, which restarts the whole chip.
 - **The installer writes 52 bytes about itself** where the radio stack writes 32 (**Read** in ST's `mbox_def.h`, and seen in the emulator).
+- **When its room for paired devices is full, it forgets all of them** and keeps only the new one (**Read** in AN5270, 2.5.20). It does so by itself.
+- **Some of what we ask is not in ST's list** (**Read** in AN5270 rev 36, written for 1.25.0). The light stack has no way to send twice as fast, and we go on without it when it says no. The strength of the air in a test is listed for no stack at all, and upstream asks for it too.
 - **What nobody has seen on a chip,** in the order to look at it: that it starts and says 1.20.0. That a phone pairs, and pairs again after the role changed. That the root keys of an upstream `.bt.keys` and its devices are taken, because the bytes of the devices are ST's own and no document has them. That a page of the flash is written while a phone sends. Then the power and the pace that it really sends with, against a receiver.
 
-**[`run.py`](../../scripts/bluetooth-test/run.py) tests it,** with a phone and a computer that the script plays in the [emulator](emulator.md). Run it when anything here changes.
+**[`run.py`](../../scripts/bluetooth-test/run.py) tests it,** with a phone and a computer that the script plays in the [emulator](emulator.md). [`momentum.py`](../../scripts/bluetooth-test/momentum.py) gives the `.bt.keys` of that test to Momentum, and gets one back for ours. Run both when anything here changes.
 
 ## Who is on each bus
 

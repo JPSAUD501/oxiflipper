@@ -14,8 +14,8 @@
 //! what the device should be and what it is. So a phone that leaves halfway, or somebody who changes their mind, is not a
 //! case of its own.
 //!
-//! [`system`] has the commands of ST's core that are not Bluetooth. The ones that write or delete its firmware, or that
-//! write or lock a key, are not there on purpose, so nobody can send them.
+//! [`system`] has the commands of ST's core that are not Bluetooth. The ones that write, delete or choose its firmware, or
+//! that write or lock a key, are not there on purpose, so nobody can send them.
 //!
 //! These are on purpose not as upstream has them:
 //!
