@@ -54,11 +54,12 @@ impl Part {
     ) -> Result<(), Failure> {
         let mut own = [0; NAME];
         let own = name(self.number, &mut own);
-        Ok(if replaces {
-            storage.replace(own, target.on_card()).await?
+        if replaces {
+            storage.replace(own, target.on_card()).await?;
         } else {
-            storage.rename(own, target.on_card()).await?
-        })
+            storage.rename(own, target.on_card()).await?;
+        }
+        Ok(())
     }
 }
 
