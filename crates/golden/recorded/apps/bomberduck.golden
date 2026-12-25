@@ -1,5 +1,5 @@
 # Games of Bomberduck.
-# Made by tools/codes/arcade.py, from Momentum-Apps 85b0cdb. tools/codes/bomberduck.c says what is in the lines.
+# Made by tools/codes/random_games.py, from Momentum-Apps 85b0cdb. tools/codes/bomberduck.c says what is in the lines.
 
 [game 0]
 seed: 11
