@@ -2124,6 +2124,7 @@ dependencies = [
  "oxiflipper-link",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-rfid",
  "oxiflipper-signal",
  "oxiflipper-storage",
  "prost",
