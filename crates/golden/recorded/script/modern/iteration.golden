@@ -1,0 +1,84 @@
+# What Node 24.24.0 does with crates/script/tests/modern/iteration.js, and what QuickJS 2026-06-04 does where it differs.
+# Made by tools/script-judges. Do not edit: its README says how to record it again.
+
+[an iterator of ours]
+node: "0,1,2 3 0,2\n0 1 undefined\n0\n1\n"
+
+[an iterator is closed when it is left early]
+node: "closed\nclosed\n0 1\nclosed\nout\nclosed\nclosed\n"
+
+[an iterator that ends by itself is not closed]
+node: "1\n2\n1 2 undefined\n"
+
+[an error while closing]
+node: "closing\nbody\n"
+
+[what is no iterator]
+node: "TypeError\nTypeError\nTypeError\nTypeError\nTypeError\n"
+
+[a generator]
+node: "got 5\n1 6\n11 true undefined true\n"
+
+[a generator starts with the first next]
+node: "made\nstarted\n"
+
+[return and throw in a generator]
+node: "cleaned\n9 true\ncaught x\ncleaned\n3 true\nearly\ntrue\n"
+
+[a generator that does not let itself be ended]
+node: "not yet 5 undefined\n"
+
+[one generator inside another]
+node: "inner got hello\nback\n7\n8,a,b\n"
+
+[throw goes to the inner one]
+node: "inner x after\n"
+
+[a generator without an end]
+node: "5,6,7,8\n"
+
+[generators as methods]
+node: "1,2 1,2,3,4\n"
+
+[a generator that runs cannot be asked again]
+node: "TypeError\n"
+
+[a generator keeps its place in loops and trys]
+node: "a0,f0,b0,f0,a1,f1,b1,f1\n"
+
+[arguments and this in a generator]
+node: "4,2\n"
+
+[entries, keys and values]
+node: "0,a;1,b 0,1 a 1,2 ab 0,a\n"
+
+[a list that changes under a loop]
+node: "1\n2\n4\n"
+
+[a map that changes under a loop]
+node: "1\n3\n4\n1\n"
+
+[helpers of iterators]
+node: "closed\nclosed\nclosed\nclosed\nclosed\n9,25,49 true 6 6 1,1,2,2 true\n"
+
+[Iterator.from]
+node: "0,1,2 aa,bb,cc\n"
+
+[a pattern takes only what it needs]
+node: "0\n3 3\n"
+
+[spread leaves holes undefined]
+node: "3 false true undefined\n"
+
+[async is one at a time]
+node: "1,2,3\n"
+
+[for await over a plain list]
+node: "1\n2\n"
+
+[an async generator that is left]
+node: "1\nclosed\nafter\n"
+quickjs: "1\nafter\nclosed\n"
+
+[an async iterator of ours]
+node: "0\n1\n"

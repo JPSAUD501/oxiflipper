@@ -1,0 +1,467 @@
+modern/errors: throw and catch
+modern/errors: whatever is thrown is caught
+modern/errors: finally runs either way
+modern/errors: finally has the last word
+modern/errors: the value of return is worked out before finally
+modern/errors: break and continue go through finally
+modern/errors: finally inside finally
+modern/errors: an error in catch goes on
+modern/errors: an error in finally takes the place of the first one
+modern/errors: finally runs when nobody catches
+modern/errors: an error through several functions
+modern/errors: an error from a function that a list calls
+modern/errors: the errors of the language
+modern/errors: the kinds of errors
+modern/errors: an error without new, and without a message
+modern/errors: the cause of an error
+modern/errors: an error of ours
+modern/errors: several errors in one
+modern/errors: a pattern in catch
+modern/errors: stack is a text
+modern/errors: the message is a text
+modern/errors: new, and what a plain function makes
+modern/errors: new with a function that gives an object
+modern/errors: an error in the condition of a loop
+modern/errors: an error that nobody catches
+modern/iteration: an iterator of ours
+modern/iteration: an iterator is closed when it is left early
+modern/iteration: an iterator that ends by itself is not closed
+modern/iteration: an error while closing
+modern/iteration: what is no iterator
+modern/iteration: a generator
+modern/iteration: a generator starts with the first next
+modern/iteration: return and throw in a generator
+modern/iteration: a generator that does not let itself be ended
+modern/iteration: one generator inside another
+modern/iteration: throw goes to the inner one
+modern/iteration: a generator without an end
+modern/iteration: generators as methods
+modern/iteration: a generator that runs cannot be asked again
+modern/iteration: a generator keeps its place in loops and trys
+modern/iteration: arguments and this in a generator
+modern/iteration: entries, keys and values
+modern/iteration: a list that changes under a loop
+modern/iteration: a map that changes under a loop
+modern/iteration: helpers of iterators
+modern/iteration: Iterator.from
+modern/iteration: a pattern takes only what it needs
+modern/iteration: spread leaves holes undefined
+modern/iteration: async is one at a time
+modern/iteration: for await over a plain list
+modern/iteration: an async generator that is left
+modern/iteration: an async iterator of ours
+modern/jobs: then runs after the file
+modern/jobs: jobs run in the order in which they were made
+modern/jobs: the function of a new promise runs at once
+modern/jobs: await gives way once
+modern/jobs: await of a promise and of a value take the same turns
+modern/jobs: return of a promise from then takes more turns
+modern/jobs: return of a promise from an async function
+modern/jobs: resolve with a promise
+modern/jobs: something that has then
+modern/jobs: a then that throws, and one that answers twice
+modern/jobs: errors go down the chain
+modern/jobs: an error in then
+modern/jobs: finally gives the value on
+modern/jobs: finally takes turns
+modern/jobs: a promise answers once
+modern/jobs: all
+modern/jobs: allSettled
+modern/jobs: any and race
+modern/jobs: the order of all, race and any
+modern/jobs: withResolvers
+modern/jobs: then without a function
+modern/jobs: try and await
+modern/jobs: return in try does not wait, and return await does
+modern/jobs: await in a loop
+modern/jobs: await in the middle of an expression
+modern/jobs: the left side is read before await
+modern/jobs: two async functions take turns
+modern/jobs: await at the top of a file
+modern/jobs: jobs before timers
+modern/jobs: timers in the order of their times
+modern/jobs: a timer that is taken back
+modern/jobs: an interval
+modern/jobs: a rejection that is taken later in the same turn
+modern/jobs: a rejection that nobody takes
+modern/jobs: an async function that fails and nobody takes it
+modern/jobs: an error at the top after await
+modern/jobs: a promise that never comes ends the file
+modern/jobs: async methods, arrows and this
+modern/jobs: async generators ask in order
+modern/jobs: a long chain of async calls
+modern/jobs: arguments of an async function are worked out at once
+modern/jobs: microtasks from microtasks come before timers
+modern/library: what goes over a list
+modern/library: reduce of nothing
+modern/library: push, pop and their kin
+modern/library: slice and splice
+modern/library: looking in a list
+modern/library: sort
+modern/library: sort keeps the order of what is equal
+modern/library: sort with a function that makes no sense
+modern/library: the ones that make a new list
+modern/library: flat, flatMap, concat, fill, copyWithin
+modern/library: making lists
+modern/library: the length of a list
+modern/library: holes
+modern/library: join of what is inside itself, and of nothing
+modern/library: a list and another base of its methods
+modern/library: pieces of a text
+modern/library: looking in a text
+modern/library: a text in another form
+modern/library: split and replace with texts
+modern/library: texts from numbers, and halves of letters
+modern/library: the letters of a text
+modern/library: texts in order
+modern/library: JSON of values
+modern/library: JSON with spaces, a list of names, a function and toJSON
+modern/library: JSON of a circle
+modern/library: reading JSON
+modern/library: JSON that is wrong
+modern/library: a map
+modern/library: a set, and what two of them have
+modern/library: maps that hold their keys weakly
+modern/library: Map.groupBy
+modern/library: a buffer and what looks at it
+modern/library: what fits in a typed list
+modern/library: typed lists are lists
+modern/library: subarray shares, and slice does not
+modern/library: a typed list that does not fit
+modern/library: DataView
+modern/library: text and bytes
+modern/library: addresses
+modern/library: structuredClone
+modern/library: names and lengths of the library
+modern/library: a method on what it is not made for
+modern/names: a function keeps the names around it
+modern/names: two functions share one name
+modern/names: each turn of a loop has its own name
+modern/names: a turn of a loop starts with the value that the one before left
+modern/names: var in a loop is one name
+modern/names: a name is taken from where the function is written
+modern/names: a function is there before its line
+modern/names: a function in a block is there from its start
+modern/names: var is there without its value
+modern/names: var leaves a block
+modern/names: let before its line
+modern/names: let before its line, in a function that was called too soon
+modern/names: typeof of a name before its line
+modern/names: const does not change
+modern/names: the same let twice
+modern/names: let and var with one name
+modern/names: a parameter and a let with one name
+modern/names: two parameters with one name
+modern/names: arrows
+modern/names: an arrow has the this around it
+modern/names: an arrow has the arguments around it
+modern/names: default values
+modern/names: a default value sees the parameters before it, and no name of the body
+modern/names: a default value that is a function sees its own parameters
+modern/names: a default value before its parameter
+modern/names: a default value is worked out for each call
+modern/names: the rest of the arguments
+modern/names: arguments are apart from the parameters
+modern/names: the length and the name of a function
+modern/names: a function expression has its own name inside
+modern/names: a function that is called where it stands
+modern/names: three functions deep
+modern/names: a closure in a parameter and one in the body
+modern/names: a name of a catch
+modern/names: semicolons that are not written
+modern/names: a line that goes on
+modern/names: a semicolon after do
+modern/names: names with other letters
+modern/names: void and delete
+modern/noticed: a function that uses a name of the one that called it
+modern/noticed: at gives a letter
+modern/noticed: sums of bits
+modern/noticed: a checksum
+modern/noticed: remainders of fractions, and a division by nothing
+modern/noticed: texts that are no numbers
+modern/noticed: minus in another base, and a fraction
+modern/noticed: the oldest field is first
+modern/noticed: typeof of a list, of nothing, of a buffer and of a function of the device
+modern/noticed: __p is a field like any other
+modern/noticed: letters and not bytes
+modern/noticed: a let twice in one block
+modern/noticed: a let in a loop starts empty in each turn
+modern/noticed: else without a semicolon before it
+modern/noticed: two calls on one line
+modern/noticed: two values in one let
+modern/noticed: a line end inside a text
+modern/noticed: return with its value on the next line
+modern/noticed: a sign before a letter that needs none
+modern/noticed: writing to a const
+modern/noticed: an octal number
+modern/noticed: two parameters with one name
+modern/noticed: a word that is kept
+modern/noticed: numbers print as they are
+modern/noticed: a text and a number
+modern/objects: the order of fields
+modern/objects: assign, fromEntries, groupBy
+modern/objects: a frozen object
+modern/objects: a sealed object, and one that does not grow
+modern/objects: a frozen list
+modern/objects: defineProperty
+modern/objects: what a field is
+modern/objects: defineProperties and create
+modern/objects: a parent
+modern/objects: a parent that is its own child
+modern/objects: a setter of the parent is used
+modern/objects: a getter runs once for each time that it is read
+modern/objects: Object.is and toString
+modern/objects: symbols
+modern/objects: a symbol cannot be made with new
+modern/objects: super in an object
+modern/objects: call, apply and bind
+modern/objects: a bound constructor
+modern/objects: fields of a function
+modern/objects: a class
+modern/objects: a class is no function to call
+modern/objects: a class that goes on from another
+modern/objects: this before super
+modern/objects: the order of fields and constructors
+modern/objects: the order in which a class is made
+modern/objects: private names
+modern/objects: private names of two classes from one text
+modern/objects: a private name is there only once
+modern/objects: get and set of a class
+modern/objects: fields are their own, and arrows in them keep this
+modern/objects: a field without a value
+modern/objects: new.target
+modern/objects: instanceof can be ours
+modern/objects: a list of ours
+modern/objects: an error and a map of ours
+modern/objects: a class in an expression
+modern/objects: extends something that is worked out, or nothing
+modern/objects: a method is taken from its object
+modern/objects: super in static methods, getters and arrows
+modern/objects: getOwnPropertyNames of a class
+modern/objects: globalThis does not have the names of a file
+modern/ours: letters are counted, and not bytes
+modern/ours: bytes and letters are the same text when their numbers are
+modern/ours: an encoder makes bytes of letters, whatever the text is made of
+modern/ours: the name of a field is always held as letters
+modern/ours: a buffer without new
+modern/ours: arguments are a list
+modern/ours: a function does not keep its text
+modern/ours: toLocaleString is toString
+modern/ours: symbols that are not there
+modern/ours: the lines of an error have the name of the file
+modern/ours: die cannot be caught
+modern/ours: calls without an end use up the memory, and nobody catches that
+modern/ours: names of the script are not fields of globalThis, and are fields of global
+modern/parts: test and exec
+modern/parts: the flag g goes on where it was
+modern/parts: names of groups
+modern/parts: as much and as little as possible
+modern/parts: looking ahead and behind
+modern/parts: the same again
+modern/parts: flags
+modern/parts: classes of letters
+modern/parts: match, matchAll, search
+modern/parts: replace
+modern/parts: split
+modern/parts: empty matches move on
+modern/parts: an expression as a text
+modern/parts: expressions that are wrong
+modern/parts: a card number, a time and a color
+modern/parts: the basic part of Math
+modern/parts: Math that needs more
+modern/parts: Math on whole numbers
+modern/parts: chance is between 0 and 1
+modern/parts: the constants
+modern/parts: a date from numbers, in UTC
+modern/parts: the time of the place is UTC
+modern/parts: dates from texts
+modern/parts: months that go over their end
+modern/parts: dates before 1970, and no date
+modern/parts: a date as a text
+modern/syntax: switch
+modern/syntax: switch falls through, and default is anywhere
+modern/syntax: switch works its cases out one after the other
+modern/syntax: a name in a switch belongs to all of it
+modern/syntax: a label
+modern/syntax: a label on a block
+modern/syntax: do while, and while
+modern/syntax: for in
+modern/syntax: for in goes over what is inherited
+modern/syntax: for in of nothing
+modern/syntax: for of
+modern/syntax: template texts
+modern/syntax: a tag gets the pieces
+modern/syntax: a tag gets the same pieces each time
+modern/syntax: numbers
+modern/syntax: texts with signs
+modern/syntax: short names and methods
+modern/syntax: get and set
+modern/syntax: spread in calls, lists and objects
+modern/syntax: patterns
+modern/syntax: patterns that assign
+modern/syntax: patterns in parameters
+modern/syntax: patterns in a loop
+modern/syntax: a pattern with a name that is worked out
+modern/syntax: a pattern of nothing
+modern/syntax: a question before a dot
+modern/syntax: a question keeps this
+modern/syntax: a question before a number is a choice
+modern/syntax: two questions
+modern/syntax: assignments that may not happen
+modern/syntax: power
+modern/syntax: the order of operators
+modern/syntax: choice goes to the right
+modern/syntax: arrows in a choice
+modern/syntax: an arrow with a bracket around everything
+modern/syntax: in and instanceof
+modern/syntax: in in the head of a for
+modern/syntax: a division and a regular expression
+modern/syntax: line ends in the code
+modern/syntax: a class, and all that is in one
+modern/syntax: an object at the start of a line is a block
+modern/syntax: debugger does nothing
+modern/syntax: break outside of a loop
+modern/syntax: a label that is not there
+modern/syntax: an octal number
+modern/syntax: with
+modern/syntax: delete of a name
+modern/syntax: await is no name
+modern/values: typeof
+modern/values: loose equality
+modern/values: what counts as true
+modern/values: plus
+modern/values: the other operators make numbers
+modern/values: comparing
+modern/values: divisions and remainders
+modern/values: bits have 32
+modern/values: up and down
+modern/values: numbers as texts
+modern/values: numbers in another base
+modern/values: toFixed
+modern/values: toPrecision and toExponential
+modern/values: a digit too many
+modern/values: texts as numbers
+modern/values: parseInt and parseFloat
+modern/values: questions about numbers
+modern/values: the borders of numbers
+modern/values: values as texts
+modern/values: values as objects
+modern/values: Boolean
+modern/values: valueOf and toString are asked
+modern/values: valueOf that gives an object leaves it to toString
+modern/values: an object that is no value
+modern/values: Symbol.toPrimitive says what is wanted
+modern/values: operands go from left to right
+modern/values: a symbol is no number and no text
+modern/values: names of nothing
+modern/values: fields of simple values
+modern/values: a field of a simple value cannot be set
+modern/values: large numbers stay whole
+modern/values: numbers that are hard to write
+modern/values: numbers that are hard to read
+types: brackets that are an arrow, or not
+types: parameters with types
+types: the type of what an arrow gives
+types: a choice of two arrows
+types: a choice of an arrow with the type of what it gives
+types: choices with arrows, no types
+types: choices with arrows that have types
+types: choices with an arrow on the other side
+types: choices with an arrow whose body is a block
+types: a choice inside the body of an arrow inside a choice
+types: a choice with a call in brackets
+types: a choice with as
+types: cases with brackets
+types: a case and an arrow after it, which TypeScript reads as the type of the arrow
+types: a call with types
+types: types without a call after them
+types: a tagged template with types
+types: types before a sign are two comparisons
+types: two comparisons that are a call with types
+types: types after ?.
+types: signs that close more than one type
+types: a type in front of a value
+types: async and types
+types: a function that is called async
+types: as and a comparison
+types: as and signs of types
+types: satisfies
+types: as const, and a value that goes on after a type
+types: not on the next line
+types: not nothing
+types: not, and not equal
+types: types with a choice of their own
+types: everything that a type can be
+types: a function type that gives a function type
+types: words of types as names
+types: words of types on a line of their own
+types: fields and methods called like words
+types: functions with more than one form
+types: imports of types
+types: an import whose names are only types
+types: an import of something called type
+types: names that are called type and as
+types: a file that gives types away
+types: a class with types everywhere
+types: a class that goes on from something worked out
+types: a class with parts that are only written down
+types: this as a parameter
+types: an index in a class
+types: a division and an expression after a type
+types: an enum
+types: an enum with values that are worked out
+types: an enum of constants
+types: a namespace
+types: namespaces with one name, and one inside another
+types: a namespace that belongs to a function and to a class
+types: a namespace that exports a pattern, and changes what it exports
+types: fields from the parameters of a constructor
+types: fields from parameters after super
+types: a field without a value
+types: require as an import
+types: a short name for something in a namespace
+types: export as a whole
+types: things that are declared and are not there
+types: catch, loops and patterns with types
+types: functions and methods with types
+types: the end of a line ends a type
+types: a type that goes on
+types/ts-blank-space: a.ts
+types/ts-blank-space: arrow-functions.ts
+types/ts-blank-space: asi.ts
+types/ts-blank-space: assertion-precedence-non-errors.ts
+types/ts-blank-space: b.ts
+types/ts-blank-space: modules.ts
+types/ts-blank-space: namespaces.ts
+types/ts-blank-space: parenthetised-types.ts
+programs: 01-greeting.js
+programs: 02-shopping.js
+programs: 03-cards.js
+programs: 04-first-card.js
+programs: 05-menu.js
+programs: 06-counter.js
+programs: 07-shapes.js
+programs: 08-pipeline.js
+programs: 09-timer.js
+programs: 10-button.js
+programs: 11-settings.js
+programs: 12-frames.js
+programs: 13-words.js
+programs: 14-retry.js
+programs: 15-parallel.js
+programs: 16-matrix.js
+programs: 17-tree.js
+programs: 18-events.js
+programs: 19-calculator.js
+programs: 20-log.js
+programs: 21-dates.js
+programs: 22-template.js
+programs: 23-cache.js
+programs: 24-remote.ts
+programs: 25-machine.ts
+programs: 26-result.ts
+programs: 27-queue.ts
+programs: 28-units.ts
+programs: 29-frequencies.ts
+programs: 30-dump.ts
+programs: real.ts

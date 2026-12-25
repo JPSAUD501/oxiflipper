@@ -4,6 +4,8 @@
 //! mJS does it, so that the two can be compared.
 
 pub mod cases;
+#[allow(dead_code, reason = "only what Node and test262 judge needs it")]
+pub mod judged;
 pub mod show;
 #[allow(dead_code, reason = "only the sessions need it")]
 pub mod world;

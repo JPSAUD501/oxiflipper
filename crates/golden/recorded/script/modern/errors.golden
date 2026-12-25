@@ -1,0 +1,83 @@
+# What Node 24.24.0 does with crates/script/tests/modern/errors.js, and what QuickJS 2026-06-04 does where it differs.
+# Made by tools/script-judges. Do not edit: its README says how to record it again.
+
+[throw and catch]
+node: "Error no true\n"
+
+[whatever is thrown is caught]
+node: "true\ntrue\ntrue\ntrue\n"
+
+[finally runs either way]
+node: "finally\ntried\nfinally\ncaught\n"
+
+[finally has the last word]
+node: "2 kept\n"
+
+[the value of return is worked out before finally]
+node: "1\n"
+
+[break and continue go through finally]
+node: "left 0\nleft 1\n"
+
+[finally inside finally]
+node: "1\na\n2\n3\n4\n"
+
+[an error in catch goes on]
+node: "between\n2\n"
+
+[an error in finally takes the place of the first one]
+node: "2\n"
+
+[finally runs when nobody catches]
+node: "led off\n= TypeError\n"
+
+[an error through several functions]
+node: "RangeError: deep\n"
+
+[an error from a function that a list calls]
+node: "1\nat 2\n"
+
+[the errors of the language]
+node: "ReferenceError\nTypeError\nTypeError\nTypeError\nTypeError\nTypeError\nTypeError\n"
+
+[the kinds of errors]
+node: "Error m true true Error: m\nTypeError m true true TypeError: m\nRangeError m true true RangeError: m\nSyntaxError m true true SyntaxError: m\nReferenceError m true true ReferenceError: m\nEvalError m true true EvalError: m\nURIError m true true URIError: m\n"
+
+[an error without new, and without a message]
+node: "true Error TypeError: a true false\n"
+
+[the cause of an error]
+node: "inside false\n"
+
+[an error of ours]
+node: "Missing: no a.txt a.txt true true\n"
+
+[several errors in one]
+node: "AggregateError both 2 2 true\n"
+
+[a pattern in catch]
+node: "5 five 1\n"
+
+[stack is a text]
+node: "string\n"
+
+[the message is a text]
+node: "string true null\n"
+
+[new, and what a plain function makes]
+node: "8 true true x\n"
+
+[new with a function that gives an object]
+node: "2 1\n"
+
+[an error in the condition of a loop]
+node: "5 ReferenceError\n"
+
+[an error that nobody catches]
+node: "before\n= RangeError\n"
+
+[a wrong name that nobody catches]
+node: "before\n= ReferenceError\n"
+
+[a file that makes no sense]
+node: "= SyntaxError\n"

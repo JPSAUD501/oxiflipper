@@ -1,0 +1,80 @@
+# What Node 24.24.0 does with crates/script/tests/modern/noticed.js, and what QuickJS 2026-06-04 does where it differs.
+# Made by tools/script-judges. Do not edit: its README says how to record it again.
+
+[a function that uses a name of the one that called it]
+node: "ReferenceError\n"
+
+[at gives a letter]
+node: "A string\n"
+
+[sums of bits]
+node: "-559038737 -2147483648 -2147483648 -16777216 4278190080\n"
+
+[a checksum]
+node: "-1727270228\n"
+
+[remainders of fractions, and a division by nothing]
+node: "1.5 Infinity -Infinity\n"
+
+[texts that are no numbers]
+node: "NaN 31 true NaN\n"
+
+[minus in another base, and a fraction]
+node: "-7b ff.e66666666668\n"
+
+[the oldest field is first]
+node: "abc\n"
+
+[typeof of a list, of nothing, of a buffer and of a function of the device]
+node: "object object object object function\n"
+
+[__p is a field like any other]
+node: "undefined 1\n5 __p\n"
+
+[letters and not bytes]
+node: "1 233 4 2 1\n"
+
+[a let twice in one block]
+node: "= SyntaxError\n"
+
+[a let in a loop starts empty in each turn]
+node: "undefined\nundefined\n"
+
+[else without a semicolon before it]
+node: "= SyntaxError\n"
+
+[two calls on one line]
+node: "= SyntaxError\n"
+
+[two values in one let]
+node: "= SyntaxError\n"
+
+[a line end inside a text]
+node: "= SyntaxError\n"
+
+[return with its value on the next line]
+node: "undefined\n"
+
+[a sign before a letter that needs none]
+node: "1 . a-b\n"
+
+[writing to a const]
+node: "TypeError\n1\n"
+
+[an octal number]
+node: "= SyntaxError\n"
+
+[two parameters with one name]
+node: "= SyntaxError\n"
+
+[a word that is kept]
+node: "= SyntaxError\n"
+
+[numbers print as they are]
+node: "0.1 1.0471975511965976 0.3333333333333333 1e+21 -0.5 100000000\n"
+
+[a text and a number]
+node: "a1 true 10\n"
+
+[the value of an assignment with an operation]
+node: "7 7\n"

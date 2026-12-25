@@ -1,0 +1,81 @@
+# What Node 24.24.0 does with crates/script/tests/modern/parts.js, and what QuickJS 2026-06-04 does where it differs.
+# Made by tools/script-judges. Do not edit: its README says how to record it again.
+
+[test and exec]
+node: "12-x 12 x 3 ab 12-x 3- 3 undefined null true\n"
+
+[the flag g goes on where it was]
+node: "true 2 ac null 0\nfalse true\n"
+
+[names of groups]
+node: "2026 12 12/2026 undefined\n"
+
+[as much and as little as possible]
+node: "aaa a <a><b> <a> aa aa abcd|a|bcd|\n"
+
+[looking ahead and behind]
+node: "7 8 7 7\n"
+
+[the same again]
+node: "cc \"it's\"\n"
+
+[flags]
+node: "true true false true true false true true gimsuy 1,2\n"
+
+[classes of letters]
+node: "xxx -\xC3\xA9 a1_xxx a_1_ x1 d 1-2 true true\n"
+
+[match, matchAll, search]
+node: "1,22 1 null 3 1a,22b\n"
+
+[replace]
+node: "a+b+c smith, john a[b]c a20b42 bb a[]c\n"
+
+[split]
+node: "a,b,c a,1,b,2,c a,b,c a|b|c 1\n"
+
+[empty matches move on]
+node: "-a-b-c- 4 3\n"
+
+[an expression as a text]
+node: "/a\\/b/g \\/ (?:) i true\n"
+
+[expressions that are wrong]
+node: "SyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\n"
+
+[a card number, a time and a color]
+node: "true true 30,144,255\n"
+
+[the basic part of Math]
+node: "-2 -1 3 -2 0 -1 3 -1 1.4142135623730951 3 Infinity NaN -Infinity -Infinity\n"
+
+[Math that needs more]
+node: "5 3 1.4142135623730951 3 3 0 1 0 1 0.785398163397 1.557407724655 NaN 1.175201193644 0.00000000010000000000 0\n"
+quickjs: "5 3.0000000000000004 1.4142135623730951 3 3 0 1 0 1 0.785398163397 1.557407724655 NaN 1.175201193644 0.00000000010000000000 0\n"
+
+[Math on whole numbers]
+node: "31 -5 5.5 false 0.25 NaN 0.00001 true\n"
+
+[chance is between 0 and 1]
+node: "true true\n"
+
+[the constants]
+node: "3.141592653589793 2.718281828459045 0.6931471805599453 2.302585092994046 1.4426950408889634 0.4342944819032518 0.7071067811865476\n"
+
+[a date from numbers, in UTC]
+node: "1798292730007 2026-12-26T13:45:30.007Z 2026 11 26 6 13 45 30 7 \"2026-12-26T13:45:30.007Z\"\n"
+
+[the time of the place is UTC]
+node: "2026-01-31T10:00:00.000Z 10 0 6 1\n"
+
+[dates from texts]
+node: "2026-12-26 1798243200000\n2026-12-26T10:00 1798279200000\n2026-12-26T10:00:30.5Z 1798279230500\n2026-12-26T10:00+03:00 1798268400000\n2026-12 1796083200000\n2026 1767225600000\n2026-13-01 NaN\nnonsense NaN\n2026-02-30T00:00Z 1772409600000\n"
+
+[months that go over their end]
+node: "2024-03-02T00:00:00.000Z\n2024-02-29T00:00:00.000Z\n2023-03-01T00:00:00.000Z\n2023-03-02T02:01:00.000Z\n"
+
+[dates before 1970, and no date]
+node: "1969-12-31T23:59:59.999Z NaN Invalid Date NaN true 3\nRangeError\n"
+
+[a date as a text]
+node: "Sun Dec 06 2026 03:04:05 Sun Dec 06 2026 Sun, 06 Dec 2026 03:04:05 GMT string number string number\n"
