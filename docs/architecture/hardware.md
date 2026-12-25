@@ -43,9 +43,9 @@ The counter has 16 bits and goes round every 2 s. An alarm comes at least once a
 
 **[`run.py`](../../scripts/clock-test/run.py) tests it,** with alarms at random, close behind one another, at the end of a round and seconds apart. Run it when the driver, the clocks or the revision of Embassy change: in the [emulator](emulator.md) with all our patches, in the one of `setup.sh --unassumed`, and with [`slow-compare.patch`](../../scripts/clock-test/slow-compare.patch) too, where the timer is as slow and as strict as ST's documents allow. They differ in what nobody has seen on a chip, so the clock has to be right in all of them.
 
-### After the start, interrupts are never off for longer than 20 µs
+### After the start, nothing may keep interrupts off for longer than 20 µs
 
-An NFC card has to answer its reader in 86 µs, so nothing waits for the hardware in a critical section. Only Embassy does, while it starts the clocks, and no radio is on then. The edges of a signal are caught and made by a timer and DMA, never by an interrupt alone.
+This is a rule for our code, and nobody has seen on a chip whether it holds. An NFC card has to answer its reader in 86 µs, so nothing waits for the hardware in a critical section. Only Embassy does, while it starts the clocks, and no radio is on then. The longest that we measured was 3 µs, in an emulator that reads the flash without waiting, which a chip does not. The edges of a signal are caught and made by a timer and DMA, never by an interrupt alone.
 
 **A probe that reads the log is the exception.** While one is attached and the buffer is full, `defmt-rtt` waits for it with the interrupts off (**Read** in its version 1.3.1). So a radio that fails only with a probe attached may have nothing wrong with it.
 
@@ -61,29 +61,83 @@ The second core uses the flash, the clocks and the random numbers too. The chip 
 | SPI2 | Display, SD card |
 | I2C1, internal | BQ25896 (charger), BQ27220 (battery gauge), LP5562 (backlight and LED) |
 
-Every pin is taken once, by name, in [`board.rs`](../../firmware/src/board.rs).
+## Who has what
+
+[`board.rs`](../../firmware/src/board.rs) takes every pin and peripheral once, by name, and gives it a home, also when its driver does not exist yet.
+
+| Part | Home |
+| --- | --- |
+| TIM1, TIM2, TIM17, LPTIM2, SPI1, COMP1, ADC1, VREFBUF, all of DMA2, the request generators of DMAMUX, the pins of the radios and most of the header | The [bench](../../firmware/src/bench.rs) |
+| USART1, DMA1 5 (out) and 6 (in), TX and RX | [`shared.rs`](../../firmware/src/shared.rs), as the serial port |
+| LPUART1, I2C3, DMA1 1 (out) and 7 (in), C1 and C0 | `shared.rs`, as the low-power serial port |
+| TIM16 | `shared.rs`, as the speaker |
+| `PA3`, the 3.3 V of the header and of the SD card | `shared.rs`, as the supply |
+| SPI2 with its three wires, DMA1 3 (in) and 4 (out) | `shared.rs`, as the display and the card |
+| I2C1 | [`bus.rs`](../../firmware/src/bus.rs) |
+| LPTIM1 | `time.rs`, and nobody else gets it |
+| USB | Its driver |
+| IPCC | The driver of the second core |
+| Random numbers, AES1, public keys | One driver, which asks for the semaphore first |
+| The flash | Whoever writes it |
+| The date, its alarm, the watchdog, the deep sleep of the core, and so the loop at the end of `main` | The services |
+| The memory protection of the core | Whoever runs an app |
+| The cycle counter | Everybody. The board starts it, and reading it changes nothing |
+| `PA13` and `PA14` | A debug probe |
+| LCD | Nobody. The Flipper has none, so its interrupt runs our tasks |
+| AES2 | The second core |
+| DMA1 2, COMP2, CRC, CRS, QUADSPI, SAI1, TSC, WWDG, SysTick | Nobody |
+
+**A new driver is one file.** It has the driver, its interrupts and its task. Then `main.rs` starts the task in one line, and `board.rs` stops saying that the part has no driver. What others want from it goes through functions of that file, such as `light::wish`, so no other driver changes.
+
+**The services own the loop at the end of `main`.** The core gets there when no task has anything to do. Today it waits there for the next interrupt. In the deep sleep the clocks have to be back before any interrupt runs, so the file of the services will have the function that sleeps, and the loop calls it.
 
 ## Who takes turns
 
-There are fewer timers than radios. [`bench.rs`](../../firmware/src/bench.rs) has every part that more than one of them needs, and a driver borrows only its own. Two that want the same part do not compile together. Two that share nothing do, and some have to: Sub-GHz notes the position that a GPS on the header tells, and infrared can also send through A7.
+There are fewer timers than radios, so the bench has what more than one of them needs. One job has the whole bench, and each driver in that job borrows only its own parts. Two that want the same part do not compile together. Two that share nothing do: infrared can send through its own LEDs or through A7 with the same code.
 
-| | Timers | DMA1 channels | DMA2 channels | Also |
-| --- | --- | --- | --- | --- |
-| Infrared | TIM1, TIM2 | | 1, 2 | A7 of the header, instead of its own LEDs |
-| RFID | TIM1, TIM2 | | 1, 2 | The iButton pin, which is on its antenna, and the pin of the NFC interrupt |
-| iButton | TIM1 | | | |
-| NFC | TIM1, TIM17 | | | SPI1 |
-| NFC as an ISO 14443-3A card | TIM1, TIM17, TIM2 | 1, 2 | | SPI1, with its data pin as a plain output |
-| NFC as an ISO 15693 card | TIM1, TIM17, TIM2, TIM16 | 1, 2 | 2, 3, 5 | The same |
-| Sub-GHz | TIM2 | | 1, 2 | SPI1 |
-| Sub-GHz with a CC1101 on the header | TIM17 | | 3, 4, 5 | SPI1, with the pins of the header |
-| Pulses on the header | TIM1 on A7, LPTIM2 on A4 | | | |
-| Serial ports of the header | | 6, 7 | | USART1 on TX and RX, LPUART1 on C1 and C0 |
-| Transfers over SPI1 | | | 6, 7 | |
+| | Timers | DMA | Also |
+| --- | --- | --- | --- |
+| Infrared | TIM1, TIM2 | DMA2 1, 2 | A7 of the header, instead of its own LEDs |
+| RFID | TIM1, TIM2 | DMA2 1, 2 | The iButton pin, which is on its antenna, and the pin of the NFC interrupt |
+| iButton | TIM1 | | |
+| NFC | TIM1, TIM17 | | SPI1 |
+| NFC as an ISO 14443-3A card | TIM1, TIM17, TIM2 | DMA2 1, 4 | SPI1, with its data pin as a plain output |
+| NFC as an ISO 15693 card | TIM1, TIM17, TIM2, TIM16 | DMA2 1 to 5 | The same |
+| Sub-GHz | TIM2 | DMA2 1, 2 | SPI1 |
+| Sub-GHz with a CC1101 on the header | TIM17 | DMA2 3, 4, 5 | SPI1, with the pins of the header |
+| Pulses on the header | TIM1 on A7, LPTIM2 on A4 | | |
+| Serial ports of the header | | DMA1 5, 6 and 1, 7 | USART1 on TX and RX, LPUART1 on C1 and C0 |
+| Transfers over SPI1 | | DMA2 6, 7 | |
 
-- **SPI2 needs channels of its own.** Upstream moves its data over DMA2 6 and 7 too, so there the two buses take turns. DMA1 has 3, 4 and 5 free, so ours need not.
-- **TIM16 is the speaker's.** It is not on the bench, because tones play whatever a radio does. An ISO 15693 card needs it to hear the reader, and no other timer is left then. So that driver will borrow the speaker, and there is no tone meanwhile. Sub-GHz will borrow it too, to let the person hear a signal. Nothing lends the speaker yet: that comes with the first of the two.
-- **LPTIM1 is the time,** and nobody else gets it.
+- **DMA2 is the bench's, and DMA1 is for what works beside a radio.** Any channel can serve any part, so the numbers are our choice. Upstream makes the signal of an NFC card with DMA1 1 and 2, and moves the data of SPI2 over DMA2 6 and 7, so there the two buses take turns.
+- **Each serial port has a channel for each direction,** because modules and a bridge to USB receive while they send. Upstream has one for what comes in, and the core writes what goes out.
+- **Upstream also has a reader of pulses** on TIM2 with DMA1 4 and 5, which none of its own code uses. Ours would be on the bench, with the channels of Sub-GHz.
+- **The header is in three.** Sub-GHz notes the position that a GPS tells, so each serial port has turns apart from the bench.
+- **The speaker is not on the bench,** because tones play whatever a radio does. An ISO 15693 card needs its timer to hear the reader, and Sub-GHz lets the person hear a signal. Whoever has it makes the sound, and the tones of the interface are left out meanwhile.
+
+**How a turn works.** [`turns`](../../crates/turns/src/lib.rs) gives a part to one at a time, in the order in which they asked. `take` waits, and `try_take` says at once that somebody has it, so that a screen can say so.
+
+- **A part always comes back at rest,** when a job ends and also when it is dropped halfway, because dropping the turn is what does it. The bench stops its DMA and puts its timers and SPI1 as after a reset. It also closes its interrupt lines, holds each select high, and low each pin that sends. So no driver finds what the one before it left.
+- **What is behind the part is up to the driver.** A radio chip goes to sleep in the `Drop` of its driver, over a blocking transfer. Code after an `await` does not run when a job is dropped.
+- **Whoever needs two parts takes them in the order of `Shared`,** from the top. Otherwise two could wait for each other forever.
+- **A turn on SPI2 or I2C1 is short,** a frame or a transfer, because the display and the light cannot wait. The others last as long as the job.
+- **The one long turn on SPI2 is a card that has to start again.** For 250 ms its 3.3 V are off, and the three wires, its select and its contact are low, or it would get power through them. The display stands still meanwhile, as upstream's does. The driver of the card takes the supply and then SPI2, and makes plain outputs of the wires, so if it is dropped halfway both come back at rest.
+- **A dropped transfer can leave I2C1 stuck.** The part itself starts again, but a chip that was in the middle of a byte still holds the data line low until the clock moves. Nothing drops one today. The first driver that does has to give the bus those clock pulses, in the `rest` of `bus.rs`.
+- **Nobody is told that somebody waits.** Something that listens in the background all the time, as upstream does for modules on the serial port, has to give its turn back by itself. So the file of the header will have a function that asks its listener for the port, and whoever wants the port calls it before `take`.
+- **Eight can wait for the same part.** A ninth asks again and again until it has a place, and what is less urgent than the tasks stands still meanwhile.
+
+## Interrupts
+
+Each one is bound in the file of its driver, also when what it drives takes turns, such as the serial ports. Only the ones that more than one driver needs are in [`interrupts.rs`](../../firmware/src/interrupts.rs), because each can only be bound once: those of the bench, of SPI2 and of the lines that the keys are on.
+
+| Urgency | Who |
+| --- | --- |
+| 4 | TIM1, TIM2, TIM17, line 2 (the NFC chip, or B2) and lines 10 to 15 (the iButton, and four keys) |
+| 8 | Everything else |
+| 15 | The tasks |
+
+- **A radio that has microseconds runs its code in the interrupt itself.** It borrows that right with the part, and the code is gone when the job ends. What came before the code was there never runs it. Everybody else wakes a task, which can be 2 ms late while a frame is drawn.
+- **A line belongs to a number, whatever the port.** The keys have 3, 6 and 10 to 13. So A6, B3, C3, TX and the contact that says whether there is an SD card can have no interrupt, and somebody has to look at them. Upstream stops with an error when it is asked for one of these. A7 and RX share line 7, and B2 and the NFC chip line 2.
 
 ## On the internal I2C
 
@@ -122,12 +176,12 @@ The first is the one to take. The times of the two are instructions counted in a
 
 ## Traps
 
-- **The display and the SD card share SPI2.** Hold the card's select high before talking to the display, and give the bus a single owner once both are in use. They run at different speeds.
+- **The display and the SD card share SPI2,** at different speeds. Whoever has the turn sets its own, and both selects are high in between.
 - **A card holds the bus until its select goes up,** and it needs one more byte of clocks after that, which upstream sends too. A write can keep it busy for hundreds of milliseconds, so [`sd.rs`](../../crates/storage/src/sd.rs) lets go of the bus while it waits, and the display goes on.
 - **Upstream drives the card at 32 MHz,** although it calls that 16 MHz. The limit is 25 MHz until a card is asked to change to high speed, which upstream does not do (**Assumed**, from what we know of the specification). Upstream also does not check the sums of what it reads. We ask the card to check them, check them ourselves and try again, so a card that cannot keep up is noticed.
 - **OK is the chip's boot pin.** It reads high when pressed, and the other five read low. Held during a reset, it starts ST's bootloader instead of the firmware.
 - **There are two displays,** ERC and MGG. They need different contrast settings, and the one-time memory says which one a device has. One that does not say has the ERC.
-- **RFID and NFC share a pin.** `PA2` is the RFID pull and also the interrupt of the NFC chip, so only one can be active.
+- **RFID and NFC share a pin.** `PA2` is the RFID pull and also the interrupt of the NFC chip, so only one can be active. While nobody has it, it is high, and `PB13` is low. That is how upstream leaves them at the start and after RFID, and it says that this pulls the antenna down from both sides. After NFC upstream leaves `PA2` open instead.
 - **Two pins send when they are high:** `PB9` (infrared) and `PB13` (RFID). They are held low from the start and whenever nobody uses them.
 - **The backlight is not a pin.** It is a channel of the LP5562, over I2C. Without it the display still works, but dark.
 
