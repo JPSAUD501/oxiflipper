@@ -99,6 +99,11 @@ static CITIES: [((u16, u8), City); 21] = [
     ((0x917, 7), city("Saint-Nazaire", "Stran", None, Layout::One)),
 ];
 
+/// Where a ticket is from, by its numbers.
+pub fn city_of(authority: u16, provider: u8) -> Option<&'static City> {
+    CITIES.iter().find(|(key, _)| *key == (authority, provider)).map(|(_, city)| city)
+}
+
 impl Intertic {
     pub fn new(memory: &Memory) -> Option<Self> {
         let mut bytes = [0; 64];
@@ -132,7 +137,7 @@ impl Intertic {
         let authority = bits(&sold, 12, 12) as u16;
         let provider = bits(&sold, 30, 8) as u8;
         let ends = Date::start_of(1997).plus(bits(&sold, 54, 14) as i32);
-        let city = CITIES.iter().find(|(key, _)| *key == (authority, provider)).map(|(_, city)| city);
+        let city = city_of(authority, provider);
         let mut uses = [&first[..], second].map(|bytes| Use::new(bytes, ends, city.map(|city| city.layout)));
         if bytes[27] & 1 != 0 {
             uses.reverse();

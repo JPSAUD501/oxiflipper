@@ -30,7 +30,8 @@ const fn system(application: u32, name: &'static str, company: &'static str, is_
     System { application: [high, middle, low], name, company, is_locked }
 }
 
-static SYSTEMS: [System; 89] = [
+/// All that somebody knows.
+pub static SYSTEMS: [System; 89] = [
     system(0x00_0001, "MAD TTP / MNL beep", "CRTM / AFPI", true),
     system(0x00_0002, "MNL beep", "AFPI", true),
     system(0x00_0003, "MNL beep", "AFPI", true),

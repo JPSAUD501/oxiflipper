@@ -56,18 +56,22 @@ class Golden:
     def add(self, name, **fields):
         self.text += f"\n[{name}]\n" + "".join(f"{key}: {value}\n" for key, value in fields.items())
 
-    def card(self, name, question, file, key="text"):
-        """Of a file that is almost the last one, only the lines that are not the same are written."""
+    def card(self, name, question, file, key="text", before=()):
+        """Of a file that is almost the last one, only the lines that are not the same are written. Before are the keys of
+        the texts that are not shown."""
         texts = ask(question, file=file)
-        shown = CRASHED if texts is None else quote(b"\x0c".join(texts))
-        before, now = (self.file or "").splitlines(), file.splitlines()
-        if len(before) == len(now) and [line.split(": ")[0] for line in before] == [line.split(": ")[0] for line in now]:
+        shown = {key: CRASHED}
+        if texts is not None:
+            shown = {other: quote(text) for other, text in zip(before, texts)}
+            shown[key] = quote(b"\x0c".join(texts[len(before) :]))
+        old, now = (self.file or "").splitlines(), file.splitlines()
+        if len(old) == len(now) and [line.split(": ")[0] for line in old] == [line.split(": ")[0] for line in now]:
             self.text += f"\n[{name}]\n"
-            self.text += "".join(f"with: {new}\n" for old, new in zip(before, now) if old != new)
-            self.text += f"{key}: {shown}\n"
+            self.text += "".join(f"with: {new}\n" for line, new in zip(old, now) if line != new)
+            self.text += "".join(f"{key}: {value}\n" for key, value in shown.items())
         else:
             self.file = file
-            self.add(name, file=quote(file.encode()), **{key: shown})
+            self.add(name, file=quote(file.encode()), **shown)
 
     def write(self, name):
         Path(FOLDER, name + ".golden").write_text(self.text)
@@ -161,7 +165,7 @@ def intercode_event(
 def navigo(golden):
     def card(name, contracts, events, counters="", special=(), question="saved", **environment):
         file = calypso(1234567890, intercode_environment(**environment), contracts, counters, events, special)
-        golden.card(f"navigo: {name}", question, file, key="pages")
+        golden.card(f"navigo: {name}", question, file, "pages", ["saved", "asked"] if question == "card" else [])
 
     month = intercode_contract(0x0000, serial=123456789, pay=0xB3, price=8640, ends=9891, zones=0b00011111)
     tickets = intercode_contract(0x5000, trips=2 << 11 | 10, pay=0x90, price=1690)
@@ -306,7 +310,7 @@ def intertic(golden):
         file = Path(METROFLIP, "example_file", name + ".nfc").read_text()
         golden.card(f"intertic: {name.split('(')[0]}", "intertic", file)
 
-    def ticket(name, authority, provider, product=0x19, uses=None, trips=7, last=0, country=0x250):
+    def ticket(name, authority, provider, product=0x19, uses=None, trips=7, last=0, country=0x250, nature=None):
         generator = random.Random(name)
         # Uses with a random rest, but the times are ones.
         parts = []
@@ -314,6 +318,8 @@ def intertic(golden):
             bits = [str(generator.getrandbits(1)) for _ in range(length)]
             for at in [10] + ([uses] if uses else []):
                 bits[at : at + 11] = number(generator.randrange(1440), 11)
+            if nature is not None:
+                bits[30:34] = number(nature, 4)
             parts.append("".join(bits))
         sold = number(country, 12) + number(authority, 12) + number(9, 6) + number(provider, 8)
         sold = (sold + number(0, 16) + number(10500, 14)).ljust(88, "0")
@@ -336,6 +342,8 @@ def intertic(golden):
         ticket(f"Annecy {product:02X}", 0x502, 83, product, 70)
         ticket(f"Strasbourg {product:02X}", 0x091, 1, product, 84, trips=0xFFFFFF)
         ticket(f"Nîmes {product:02X}".replace("î", "i"), 0x913, 3, product, 48, last=1)
+    ticket("a tram in Angers", 0x917, 4, uses=85, nature=1)
+    ticket("a bus in Angers", 0x917, 4, uses=85, nature=4)
     ticket("Amiens", 0x006, 1, uses=86)
     ticket("a city that nobody knows", 0x999, 1)
     ticket("the other product of the same shape", 0x908, 1, 0x11, 70)
@@ -458,7 +466,8 @@ def others(golden):
         ("no balance", ["9000", "6D00"]),
         ("a short balance", ["9000", "30399000"]),
     ]:
-        golden.add(f"tmoney: {name}", answers=" ".join(answers), text=quote(ask("tmoney", *answers)[0]))
+        asked, text = ask("tmoney", *answers)
+        golden.add(f"tmoney: {name}", asked=asked.decode(), answers=" ".join(answers), text=quote(text))
 
 
 def tables(golden):

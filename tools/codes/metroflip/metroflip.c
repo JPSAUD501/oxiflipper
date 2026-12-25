@@ -3,10 +3,11 @@
 // texts that Metroflip shows, each with a zero after it. If it crashes, the program does too.
 //
 //     saved FILE             a card of Calypso out of a file of Metroflip, page by page
-//     card FILE              the same card by radio. The first text is the file that Metroflip saves
+//     card FILE              the same card by radio. The first text is the file that Metroflip saves, and the second is
+//                            all that it asked
 //     intertic|octopus|nol|tmobilitat FILE
 //     japan FILE             the history, with a text for each entry: these are the numbers behind the pictures
-//     tmoney HEX...          what the card answers, one after the other
+//     tmoney HEX...          what the card answers, one after the other. The first text is all that Metroflip asked
 //     names TABLE            all numbers of a table that have a name
 //     stations TRANSPORT GROUP STATION PART ...
 //
@@ -201,11 +202,22 @@ bool __wrap_storage_file_open(File* file, const char* path, FS_AccessMode access
 // The cards.
 
 static char** answers;
+static char asked[2048];
+
+static void hear(const BitBuffer* tx) {
+    char* end = asked + strlen(asked);
+    if(end != asked) *end++ = ' ';
+    for(size_t i = 0; i < bit_buffer_get_size_bytes(tx); i++) {
+        end += snprintf(end, asked + sizeof(asked) - end, "%02X", bit_buffer_get_byte(tx, i));
+    }
+}
+
 static uint16_t chosen;
 
 /** A card of Calypso that has the records of the file. */
 Iso14443_4bError
     iso14443_4b_poller_send_block(Iso14443_4bPoller* poller, const BitBuffer* tx, BitBuffer* rx) {
+    hear(tx);
     const uint8_t* command = bit_buffer_get_data(tx);
     static const uint8_t found[] = {0x90, 0x00}, not_found[] = {0x6A, 0x83};
     bit_buffer_reset(rx);
@@ -225,6 +237,7 @@ Iso14443_4bError
 
 Iso14443_4aError
     iso14443_4a_poller_send_block(Iso14443_4aPoller* poller, const BitBuffer* tx, BitBuffer* rx) {
+    hear(tx);
     if(!*answers) return Iso14443_4aErrorTimeout;
     bit_buffer_reset(rx);
     unsigned byte;
@@ -410,6 +423,7 @@ int main(int count, char** words) {
         const uint8_t* file = card_get("/ext/apps_data/metroflip/out.nfc", &size);
         fwrite(file, 1, size, stdout);
         fputc(0, stdout);
+        say(asked);
         strcpy(shown, first);
         say_pages();
     } else if(strcmp(kind, "intertic") == 0) {
@@ -435,6 +449,7 @@ int main(int count, char** words) {
         answers = &words[2];
         Iso14443_4aPollerEvent event = {.type = Iso14443_4aPollerEventTypeReady};
         tmoney_poller_callback((NfcGenericEvent){NfcProtocolIso14443_4a, NULL, &event}, &app);
+        say(asked);
         say(has_shown ? shown : "none");
     } else if(strcmp(kind, "names") == 0) {
         say_names(words[2]);

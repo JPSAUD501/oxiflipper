@@ -50,6 +50,11 @@ impl Company {
 }
 
 impl Railway {
+    /// All that share a number, for a station that is not on the list.
+    pub fn with_code(code: u8) -> impl Iterator<Item = &'static Self> {
+        RAILWAYS.iter().filter(move |railway| railway.code == code)
+    }
+
     /// By the number of the line, and by its name in the list of the stations.
     pub fn find(code: u8, name: &str) -> Option<&'static Self> {
         RAILWAYS.iter().find(|railway| railway.code == code && railway.name == name)
@@ -60,7 +65,7 @@ const fn railway(code: u8, name: &'static str, letters: &'static str, company: C
     Railway { code, name, letters, company, stations }
 }
 
-const RAILWAYS: [Railway; 86] = [
+static RAILWAYS: [Railway; 86] = [
     railway(0x01, "Keihin Tohoku", "JK", Company::JrEast, 14),
     railway(0x01, "East Tokaido", "JT", Company::JrEast, 21),
     railway(0x02, "Keihin Tohoku", "JK", Company::JrEast, 22),

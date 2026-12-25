@@ -170,6 +170,32 @@ with: Block 13: 2C 51 8A C0
 with: Block 14: 33 D2 C3 71
 text: "\x1B#Star\nUID: 00 00 00 00 00 00 00 00\nCountry Code:\n0x250 (France\n\nOrganizational Authority:\n0x913\n\nContract Application\nVersion Number: 9\n\nContract Provider: 3\n\nContract End Date:\n01-10-2025\n\nCity: \nN\xC3\xAEmes\n\nSystem: \nTango / Transdev\n\nLast usage: USAGE_B\n\nRemaining Trips:\n7\n\nUSAGE A:\n\n  EventDateStamp: 11-01-2025\n  EventTimeStamp: 10:36\n  EventValidityTimeFirstStamp:\n    11:47\n\nUSAGE B:\n\n  EventDateStamp: 26-01-2024\n  EventTimeStamp: 00:39\n  EventValidityTimeFirstStamp:\n    21:12\n"
 
+[intertic: a tram in Angers]
+with: Block 1: 24 17 09 25
+with: Block 2: 90 02 00 10
+with: Block 7: AC 0A 21 A2
+with: Block 8: ED 28 93 50
+with: Block 9: 96 09 1E 59
+with: Block 10: 32 6D 68 DB
+with: Block 11: C4 B7 6B 90
+with: Block 12: CE 42 FD 57
+with: Block 13: 32 68 89 E6
+with: Block 14: 67 7F 85 08
+text: "\x1B#Star\nUID: 00 00 00 00 00 00 00 00\nCountry Code:\n0x250 (France\n\nOrganizational Authority:\n0x917\n\nContract Application\nVersion Number: 9\n\nContract Provider: 4\n\nContract End Date:\n01-10-2025\n\nCity: \nAngers\n\nSystem: \nIrigo / RATP\n\nLast usage: USAGE_A\n\nRemaining Trips:\n7\n\nUSAGE A:\n\n  DateStamp: 23-12-2023\n  TimeStamp: 17:37\n  Count: 21\n  Code/Nature:\n0x1 (tramway)\n  Code/Type: 0x4\n  GeoVehicleId: 20954\n  GeoRouteId: 11407\n  Direction: 0\n  Passengers: 1\n  ValidityTimeFirstStamp: 06:46\n\nUSAGE B:\n\n  DateStamp: 03-03-2024\n  TimeStamp: 23:18\n  Count: 62\n  Code/Nature:\n0x1 (tramway)\n  Code/Type: 0x5\n  GeoVehicleId: 34205\n  GeoRouteId: 13124\n  Direction: 2\n  Passengers: 13\n  ValidityTimeFirstStamp: 00:50\n"
+
+[intertic: a bus in Angers]
+with: Block 1: 24 17 09 25
+with: Block 2: 90 02 00 10
+with: Block 7: D9 5E A6 A0
+with: Block 8: 7C 5A 8B 0E
+with: Block 9: 7C DA E3 AA
+with: Block 10: EA 80 49 4A
+with: Block 11: 61 6C 62 84
+with: Block 12: E1 F7 60 06
+with: Block 13: 32 1B 99 E2
+with: Block 14: 0F 9B 1A 40
+text: "\x1B#Star\nUID: 00 00 00 00 00 00 00 00\nCountry Code:\n0x250 (France\n\nOrganizational Authority:\n0x917\n\nContract Application\nVersion Number: 9\n\nContract Provider: 4\n\nContract End Date:\n01-10-2025\n\nCity: \nAngers\n\nSystem: \nIrigo / RATP\n\nLast usage: USAGE_A\n\nRemaining Trips:\n7\n\nUSAGE A:\n\n  DateStamp: 29-12-2023\n  TimeStamp: 20:27\n  Count: 54\n  Code/Nature:\n0x4 (urban bus)\n  Code/Type: 0x3\n  GeoVehicleId: 46329\n  GeoRouteId: 5489\n  Direction: 3\n  Passengers: 11\n  ValidityTimeFirstStamp: 10:36\n\nUSAGE B:\n\n  DateStamp: 20-04-2024\n  TimeStamp: 18:21\n  Count: 35\n  Code/Nature:\n0x4 (urban bus)\n  Code/Type: 0x1\n  GeoVehicleId: 61379\n  GeoRouteId: 12620\n  Direction: 2\n  Passengers: 3\n  ValidityTimeFirstStamp: 13:38\n"
+
 [intertic: Amiens]
 with: Block 1: 24 06 00 25
 with: Block 7: 15 B7 8D 78
@@ -691,25 +717,31 @@ with: T1...Tk: 2A 26 FF FF FF FE
 text: "\x1B#T-Mobilitat\nCard number: 4294967294"
 
 [tmoney: a card]
+asked: 00A4040007D4100000030001 904C000004
 answers: 9000 000030399000
 text: "Balance: 12345 KRW"
 
 [tmoney: a full card]
+asked: 00A4040007D4100000030001 904C000004
 answers: 9000 0007A1209000
 text: "Balance: 500000 KRW"
 
 [tmoney: a select with an answer]
+asked: 00A4040007D4100000030001 904C000004
 answers: 6F0084009000 000000009000
 text: "Balance: 0 KRW"
 
 [tmoney: another card]
+asked: 00A4040007D4100000030001
 answers: 6A82
 text: "none"
 
 [tmoney: no balance]
+asked: 00A4040007D4100000030001 904C000004
 answers: 9000 6D00
 text: "none"
 
 [tmoney: a short balance]
+asked: 00A4040007D4100000030001 904C000004
 answers: 9000 30399000
 text: "none"

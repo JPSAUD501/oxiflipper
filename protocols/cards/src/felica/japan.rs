@@ -9,7 +9,10 @@ use oxiflipper_felica::Card;
 
 use crate::{Currency, Date, Money, Time};
 
+mod file;
+
 pub use super::railways::{Company, Railway};
+pub use file::{Loading, Log};
 
 pub const SYSTEM: u16 = 0x0003;
 /// The last 20 times that the balance changed. This is all that is shown.
@@ -143,13 +146,17 @@ impl<'a> JapanTransit<'a> {
 
     /// With the last one first.
     pub fn history(&self) -> impl Iterator<Item = Entry> + use<'a> {
-        let blocks = || {
-            let systems = self.card.systems().filter(|system| system.code == SYSTEM);
-            systems.flat_map(|system| system.blocks()).filter(|block| block.service == HISTORY)
-        };
-        let mut before = blocks().skip(1);
-        blocks().map(move |block| Entry::new(block.data, before.next().map(|block| block.data)))
+        let systems = self.card.systems().filter(|system| system.code == SYSTEM);
+        entries(
+            systems.flat_map(|system| system.blocks()).filter(|block| block.service == HISTORY).map(|block| block.data),
+        )
     }
+}
+
+/// Each block with the one after it, which is the entry before.
+fn entries<'a>(blocks: impl Iterator<Item = &'a [u8; 16]>) -> impl Iterator<Item = Entry> {
+    let mut blocks = blocks.peekable();
+    core::iter::from_fn(move || blocks.next().map(|block| Entry::new(block, blocks.peek().copied())))
 }
 
 impl Entry {
