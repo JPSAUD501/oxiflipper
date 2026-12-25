@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_signal::{Crc, Level, Manchester, Pulse, Width, bits};
+use oxiflipper_signal::{Crc, Level, Manchester, OutOfStep, Pulse, Width, bits};
 
 use super::{Kind, Listener};
 use crate::sender::Find;
@@ -49,7 +49,6 @@ impl Listener for Ears {
         let is_long = pulse.is_near(LONG, TOLERANCE);
         let is_high = pulse.level() == Level::High;
         self.step = match self.step {
-            Step::Waiting if !is_high && pulse.is_near(EDGE, TOLERANCE) => Step::Header,
             Step::Header if is_short => Step::Header,
             Step::Header if is_high && pulse.is_near(HEADER_END, TOLERANCE) => Step::Start(4),
             Step::Start(1) if is_long => {
@@ -57,37 +56,48 @@ impl Listener for Ears {
                 Step::Reading
             }
             Step::Start(left) if is_long => Step::Start(left - 1),
-            Step::Reading => return self.read(pulse.level(), pulse.length(), is_short, is_long),
-            Step::Waiting | Step::Header | Step::Start(_) => Step::Waiting,
+            Step::Reading => match self.read(pulse.level(), pulse.length(), is_short, is_long) {
+                Ok(code) => return code,
+                Err(OutOfStep) => {
+                    self.reset();
+                    return self.hear(pulse);
+                }
+            },
+            // Also after a code that broke off, so that it does not cost the one behind it.
+            _ if !is_high && pulse.is_near(EDGE, TOLERANCE) => Step::Header,
+            _ => Step::Waiting,
         };
         None
     }
 }
 
 impl Ears {
-    fn read(&mut self, level: Level, length: u32, is_short: bool, is_long: bool) -> Option<Code> {
+    fn read(&mut self, level: Level, length: u32, is_short: bool, is_long: bool) -> Result<Option<Code>, OutOfStep> {
         // The last half joins the silence, so it is the only one that may last for as long as it wants.
         if self.count == BITS && (is_short || length > SHORT) {
-            let (first, rest) = self.bytes.split_first_chunk()?;
-            let extra = Extra::Long(rest.try_into().ok()?);
-            let code = Code::heard(Protocol::HormannBiSecur, BITS.into(), u64::from_be_bytes(*first)).with(extra);
+            let code = self.code();
             self.reset();
-            return Some(code);
+            return Ok(code);
         }
         let width = match (is_short, is_long) {
-            (true, _) => Some(Width::Half),
-            (_, true) => Some(Width::Whole),
-            _ => None,
+            (true, _) => Width::Half,
+            (_, true) => Width::Whole,
+            _ => return Err(OutOfStep),
         };
-        match width.map(|width| self.halves.feed(level, width)) {
-            Some(Ok(Some(first))) if self.count < BITS => {
-                bits::write(&mut self.bytes, self.count.into(), 1, (first == Level::High).into());
-                self.count += 1;
+        if let Some(first) = self.halves.feed(level, width)? {
+            if self.count == BITS {
+                return Err(OutOfStep);
             }
-            Some(Ok(None)) => {}
-            _ => self.reset(),
+            bits::write(&mut self.bytes, self.count.into(), 1, (first == Level::High).into());
+            self.count += 1;
         }
-        None
+        Ok(None)
+    }
+
+    fn code(&self) -> Option<Code> {
+        let (first, rest) = self.bytes.split_first_chunk()?;
+        let extra = Extra::Long(rest.try_into().ok()?);
+        Some(Code::heard(Protocol::HormannBiSecur, BITS.into(), u64::from_be_bytes(*first)).with(extra))
     }
 }
 

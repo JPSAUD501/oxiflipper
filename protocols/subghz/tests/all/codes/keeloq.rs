@@ -8,7 +8,7 @@ use oxiflipper_subghz::{
 };
 
 use super::harness::{Tested, find};
-use crate::support::{START, hear, open};
+use crate::support::{START, hear, joined, open};
 
 fn serial(facts: &[Fact]) -> Option<u64> {
     find(facts, |fact| if let Fact::Serial(serial) = *fact { Some(serial) } else { None })
@@ -205,6 +205,20 @@ fn scher_khan_is_as_upstream_has_it() {
 #[test]
 fn hormann_bisecur_is_as_upstream_has_it() {
     Tested { protocol: Protocol::HormannBiSecur, text: hormann_bisecur, better: &[] }.check();
+}
+
+/// A remote says its code again and again, and upstream misses the one after a break.
+#[test]
+fn a_code_of_bisecur_that_breaks_off_does_not_cost_the_next() {
+    let file =
+        "Protocol: Hormann BiSecur\nBit: 176\nKey: 50 1C 84 A5 5B 24 54 0D E5 44 C0 70 69 73 7F 2C 7E B3 43 18 BB 1C\n";
+    let Signal::Code(code) = open(&format!("{START}{file}")).expect("it is good").signal else {
+        panic!("it has a code")
+    };
+    let round = joined(code.press(&Press::of(Key::Ok), &Secret::None).expect("it can be sent").sender);
+    for broken in (0..round.len()).step_by(2) {
+        assert_eq!(hear(round[..broken].iter().chain(&round).copied()), [code], "after {broken} pulses");
+    }
 }
 
 /// The key can be missing on this card, or nobody has it.
