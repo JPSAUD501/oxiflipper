@@ -655,9 +655,25 @@ impl Parser<'_> {
                 self.state = State::ClassName { is_statement: true };
                 return Ok(Next::Done);
             }
+            Soft::Namespace | Soft::Module if is_name && self.can_declare() => {
+                self.attempt = None;
+                self.state = State::SpaceName { is_enum: false, is_inside: false };
+                return Ok(Next::Again);
+            }
             _ => {}
         }
         wrong(memory)
+    }
+
+    /// The token is the name of a `namespace` that has only types.
+    pub(super) fn skip_space(&mut self, memory: &Memory) -> Turn {
+        self.start_ground(memory, HEAD | BODY, Typing::Called, State::Type(Typing::Erased))?;
+        Ok(Next::Again)
+    }
+
+    /// The token is the `=` of `import a = b`, which nobody uses.
+    pub(super) fn skip_alias(&mut self, memory: &Memory) -> Turn {
+        self.start_ground(memory, HEAD, Typing::Operand, State::Type(Typing::Erased))
     }
 
     /// `export default abstract class`

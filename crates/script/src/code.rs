@@ -388,7 +388,7 @@ impl Count {
 
 /// A name in the code is the place of its text. From here on it is the text itself: one of a single byte, and then one
 /// of the words that the engine knows.
-const BYTE_NAMES: u16 = 0xfb00;
+pub(crate) const BYTE_NAMES: u16 = 0xfb00;
 const KNOWN_NAMES: u16 = 0xfc00;
 pub(crate) const UNDEFINED_NAME: u16 = KNOWN_NAMES + Word::Undefined as u16;
 pub(crate) const EMPTY_NAME: u16 = KNOWN_NAMES + Word::Empty as u16;
@@ -405,6 +405,10 @@ pub(crate) fn name_value(name: u16, unit: u8) -> Value {
     } else {
         Value::text(Spot { unit, at: name })
     }
+}
+
+pub(crate) fn known_word(word: Word) -> u16 {
+    KNOWN_NAMES + word as u16
 }
 
 pub(crate) fn known_name(name: u16) -> Option<Word> {
@@ -531,7 +535,7 @@ impl Writer {
             return Ok(BYTE_NAMES | *byte as u16);
         }
         if let Some(word) = Word::find(text) {
-            return Ok(KNOWN_NAMES + word as u16);
+            return Ok(known_word(word));
         }
         let hash = text.iter().fold(0u8, |hash, byte| hash.wrapping_mul(31).wrapping_add(*byte)) as usize & 31;
         memory.add_work(size / COMPARED);

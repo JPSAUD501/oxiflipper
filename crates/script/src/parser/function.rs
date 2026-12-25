@@ -52,17 +52,38 @@ impl Parser<'_> {
                 Token::Keyword(Keyword::This) if self.is_typed && self.frame.parameters == 0 => {
                     self.state = State::EndParam;
                 }
+                Token::Keyword(Keyword::Access) | Token::Name(Soft::Readonly | Soft::Override)
+                    if self.can_have_properties() =>
+                {
+                    self.member = Member::default();
+                    self.start_param_word(memory, token)?;
+                }
                 _ => {
                     if self.starts_pattern(memory, token, Whose::Parameter, Kind::Bound)? {
                         self.frame.flags |= Frame::HAS_DEFAULT;
                         return self.count_param(memory).map(|()| Next::Done);
                     }
                     self.expect_name(memory, token)?;
-                    self.declare(memory, Kind::Parameter)?;
-                    self.add_param(memory)?;
-                    self.state = State::AfterParam;
+                    self.declare_param(memory, false)?;
                 }
             },
+            State::ParamWord => {
+                let Member { name, is_short, is_plain, .. } = self.member;
+                match token {
+                    Token::Keyword(Keyword::Access) | Token::Name(Soft::Readonly | Soft::Override) => {
+                        self.member.is_plain = true;
+                        self.start_param_word(memory, token)?;
+                    }
+                    Token::Name(_) => self.declare_param(memory, true)?,
+                    _ if is_short => {
+                        // The last of the words was the name.
+                        (self.word, self.text) = (self.hash, name);
+                        self.declare_param(memory, is_plain)?;
+                        return Ok(Next::Again);
+                    }
+                    _ => return wrong(memory),
+                }
+            }
             State::AfterParam => {
                 let index = self.frame.parameters - 1;
                 if token == Token::Mark(Mark::Assign(None)) {
@@ -260,6 +281,32 @@ impl Parser<'_> {
 
     // Parameters.
 
+    /// Whether the parameters can be fields. Only the second read knows which method is the constructor.
+    fn can_have_properties(&self) -> bool {
+        let kind = if self.writer.is_on { Function::CONSTRUCTOR } else { Function::METHOD | Function::CONSTRUCTOR };
+        self.is_typed && self.frame.kind & kind != 0
+    }
+
+    /// A word that makes a parameter a field, if it is not the name of it.
+    fn start_param_word(&mut self, memory: &mut Memory, token: Token) -> Result<(), Raised> {
+        self.member.is_short = matches!(token, Token::Name(_));
+        self.member.name = self.token_text(memory)?;
+        self.hash = self.word;
+        self.state = State::ParamWord;
+        Ok(())
+    }
+
+    fn declare_param(&mut self, memory: &mut Memory, is_field: bool) -> Result<(), Raised> {
+        self.declare(memory, Kind::Parameter)?;
+        self.add_param(memory)?;
+        if is_field && self.writer.is_on {
+            let name = self.token_text(memory)?;
+            self.add_property(memory, name)?;
+        }
+        self.state = State::AfterParam;
+        Ok(())
+    }
+
     fn count_param(&mut self, memory: &Memory) -> Result<(), Raised> {
         self.frame.parameters = self.frame.parameters.checked_add(1).ok_or_else(|| memory.raise(Fault::TooLarge))?;
         Ok(())
@@ -326,6 +373,9 @@ impl Parser<'_> {
         }
         self.frame.flags |= Frame::IN_BODY;
         self.state = State::Statement;
+        if self.frame.kind & (Function::CONSTRUCTOR | Function::DERIVED) == Function::CONSTRUCTOR {
+            self.start_properties(memory, false)?;
+        }
         Ok(())
     }
 
@@ -362,6 +412,7 @@ impl Parser<'_> {
                 self.load(memory, named)?;
                 self.emit(memory, Step::Result)?;
             }
+            self.export_field(memory, named)?;
             self.state = State::EndStatement;
         } else if self.top().open == Open::Method {
             self.end_method(memory, super_flag != 0)?;

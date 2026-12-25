@@ -18,8 +18,30 @@ pub(super) enum Exports {
     No,
     /// Others see them.
     Names,
+    /// They are fields of the `namespace` that is read.
+    Fields,
     /// Others see it under this name, which is `default`.
     Default(u16),
+}
+
+impl Exports {
+    pub fn to_word(self) -> u32 {
+        match self {
+            Self::No => 0,
+            Self::Names => 1,
+            Self::Fields => 2,
+            Self::Default(name) => 3 | (name as u32) << 16,
+        }
+    }
+
+    pub fn from_word(word: u32) -> Self {
+        match word as u16 {
+            0 => Self::No,
+            1 => Self::Names,
+            2 => Self::Fields,
+            _ => Self::Default((word >> 16) as u16),
+        }
+    }
 }
 
 impl Parser<'_> {
@@ -89,7 +111,7 @@ impl Parser<'_> {
     pub(super) fn export_declared(&mut self, memory: &mut Memory) -> Result<(), Raised> {
         let Named { text, slot, .. } = self.declared_place;
         match self.exports {
-            Exports::No => Ok(()),
+            Exports::No | Exports::Fields => Ok(()),
             Exports::Names => self.link(memory, Link::Export, text, text, slot),
             Exports::Default(alias) => self.link(memory, Link::Export, text, alias, slot),
         }
@@ -128,7 +150,7 @@ impl Parser<'_> {
     fn export(&mut self, memory: &mut Memory, alias: u16) -> Result<(), Raised> {
         self.use_name(memory)?;
         let slot = match self.tables.find(self.hash) {
-            Some((index, ..)) if self.writer.is_on => self.tables.name(index).slot,
+            Some(found) if self.writer.is_on => self.tables.name(found.index).slot,
             _ => NOWHERE,
         };
         self.link(memory, Link::Export, self.member.name, alias, slot)
@@ -142,36 +164,45 @@ impl Parser<'_> {
     pub(super) fn read_module(&mut self, memory: &mut Memory, token: Token) -> Turn {
         match self.state {
             State::Import => {
-                if let Token::Mark(Mark::Dot | Mark::OpenGroup) = token {
+                let around = self.top().open;
+                let is_plain = self.exports == Exports::No;
+                if is_plain && matches!(token, Token::Mark(Mark::Dot | Mark::OpenGroup)) {
                     self.open(memory, Open::Statement, 0, 0)?;
                     self.state = State::AfterImport;
                     return Ok(Next::Again);
-                } else if self.top().open != Open::File {
+                } else if !matches!(around, Open::File | Open::Space) {
                     return wrong(memory);
                 } else if token == Token::Name(Soft::Type) && self.can_try() {
                     self.start_type_import();
                     return Ok(Next::Done);
+                } else if let Token::Name(_) = token {
+                    self.start_linked(memory, token)?;
+                    self.state = State::ImportNext;
+                    return Ok(Next::Done);
+                } else if around != Open::File || !is_plain {
+                    return wrong(memory);
                 }
                 self.is_module = true;
                 self.first_link = NOWHERE;
-                match token {
-                    Token::Text(_) => {
-                        self.link(memory, Link::Run, NOWHERE, NOWHERE, NOWHERE)?;
-                        self.state = State::ModuleFile;
-                        return Ok(Next::Again);
-                    }
-                    Token::Name(_) => {
-                        // The other file sees it as `default`.
-                        self.import(memory, Link::ImportDefault, NOWHERE)?;
-                        self.state = State::ImportNext;
-                    }
-                    _ => {
-                        self.state = State::ImportRest;
-                        return Ok(Next::Again);
-                    }
+                if let Token::Text(_) = token {
+                    self.link(memory, Link::Run, NOWHERE, NOWHERE, NOWHERE)?;
+                    self.state = State::ModuleFile;
+                } else {
+                    self.state = State::ImportRest;
                 }
+                return Ok(Next::Again);
             }
             State::ImportNext => {
+                if self.is_typed && token == Token::Mark(Mark::Assign(None)) {
+                    return self.start_alias(memory);
+                } else if self.top().open != Open::File || self.exports != Exports::No {
+                    return wrong(memory);
+                }
+                self.is_module = true;
+                self.first_link = NOWHERE;
+                (self.word, self.text) = (self.hash, self.member.name);
+                // The other file sees it as `default`.
+                self.import(memory, Link::ImportDefault, NOWHERE)?;
                 if token != Token::Mark(Mark::Comma) {
                     self.state = State::ModuleFrom;
                     return Ok(Next::Again);
@@ -357,9 +388,32 @@ impl Parser<'_> {
     }
 
     fn start_export(&mut self, memory: &mut Memory, token: Token) -> Turn {
+        let is_file = self.top().open == Open::File;
+        let declares = match token {
+            Token::Keyword(Keyword::Let | Keyword::Const | Keyword::Var | Keyword::Function | Keyword::Class)
+            | Token::Name(Soft::Async)
+            | Token::Mark(Mark::At) => true,
+            Token::Keyword(Keyword::Enum | Keyword::Import | Keyword::Interface)
+            | Token::Name(Soft::Abstract | Soft::Declare | Soft::Module | Soft::Namespace | Soft::Type) => {
+                self.is_typed
+            }
+            _ => false,
+        };
+        if !is_file {
+            self.exports = Exports::Fields;
+            self.state = State::Statement;
+            return if declares { Ok(Next::Again) } else { wrong(memory) };
+        } else if self.is_typed && token == Token::Mark(Mark::Assign(None)) {
+            return self.start_whole(memory);
+        }
         self.is_module = true;
         self.first_link = NOWHERE;
         match token {
+            _ if declares => {
+                self.exports = Exports::Names;
+                self.state = State::Statement;
+                return Ok(Next::Again);
+            }
             Token::Mark(Mark::OpenBrace) => self.state = State::ExportName,
             Token::Mark(Mark::Binary(Step::Multiply)) => self.state = State::ExportAll,
             Token::Keyword(Keyword::Default) => {
@@ -367,20 +421,6 @@ impl Parser<'_> {
                 self.exports = Exports::Default(text);
                 self.hint = (text, NOWHERE);
                 self.state = State::ExportDefault;
-            }
-            Token::Keyword(Keyword::Let | Keyword::Const | Keyword::Var | Keyword::Function | Keyword::Class)
-            | Token::Name(Soft::Async)
-            | Token::Mark(Mark::At) => {
-                self.exports = Exports::Names;
-                self.state = State::Statement;
-                return Ok(Next::Again);
-            }
-            Token::Keyword(Keyword::Interface) | Token::Name(Soft::Abstract | Soft::Declare | Soft::Type)
-                if self.is_typed =>
-            {
-                self.exports = Exports::Names;
-                self.state = State::Statement;
-                return Ok(Next::Again);
             }
             _ => return wrong(memory),
         }

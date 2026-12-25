@@ -255,7 +255,8 @@ fn every_way_to_a_step_leaves_the_same_on_the_stack() {
 }
 
 /// What TypeScript has beside types gives code, and not always that of TypeScript.
-const MAKES_CODE: [&str; 6] = ["enum", "namespace", "fields from", "short name", "a.ts", "require as"];
+const MAKES_CODE: [&str; 7] =
+    ["enum", "namespace", "fields from", "short name", "a.ts", "require as", "a call with types"];
 
 /// Every `.ts` file is taken or not as TypeScript does, and gives the code of what TypeScript makes of it.
 #[test]

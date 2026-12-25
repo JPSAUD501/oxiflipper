@@ -816,6 +816,16 @@ impl Parser<'_> {
         Ok(Next::Done)
     }
 
+    /// `export = a` is `module.exports = a`.
+    pub(super) fn start_whole(&mut self, memory: &mut Memory) -> Turn {
+        let module = self.name_of(memory, "module")?;
+        let name = self.name_of(memory, "exports")?;
+        self.emit_half(memory, Step::Global, module)?;
+        self.open(memory, Open::Statement, 0, 0)?;
+        self.state = State::Operand;
+        self.open_assign(memory, Goal { how: TO_FIELD, name, named: Named::GLOBAL }, 0)
+    }
+
     /// In the first read: what follows a list or an object says what it is.
     fn read_cover(&mut self, memory: &mut Memory, token: Token, flags: u8, note: u16) -> Result<(), Raised> {
         match token {
@@ -960,6 +970,9 @@ impl Parser<'_> {
         self.place = Place::Value;
         self.is_wrapped = false;
         self.state = State::Operator;
+        if at & WHAT == PARENT {
+            self.start_properties(memory, true)?;
+        }
         Ok(())
     }
 
@@ -1018,6 +1031,11 @@ impl Parser<'_> {
                 self.discard(memory)?;
                 self.end_declaration(context.at);
                 return self.end_let(memory, token, Kind::from_byte(context.small));
+            }
+            (Open::EnumValue, Token::Mark(Mark::Comma | Mark::CloseBrace)) => {
+                self.close();
+                self.end_enum_value(memory, context.at, false)?;
+                return Ok(Next::Again);
             }
             (Open::OwnerValue, _) => {
                 self.close();
