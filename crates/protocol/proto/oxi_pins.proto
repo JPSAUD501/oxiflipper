@@ -1,0 +1,260 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// The header at the top of the device: its pins, 5 V, and what is wired to it.
+//
+// The holes have the numbers of the case. A program can control 2 (A7), 3 (A6), 4 (A4), 5 (B3), 6 (B2), 7 (C3), 15 (C1)
+// and 16 (C0). The voltage of 5 and 6 cannot be measured, and only 2 and 4 make a wave. All pins work with 3.3 V.
+//
+// When something else has the pins the answer is BUSY, and only the person can make it let go.
+syntax = "proto3";
+package oxi;
+
+import "oxi_options.proto";
+
+// Says what each of the 18 holes of the header does, and whether it gives 5 V.
+message PinsLook {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 5000, tool: LOOK, is_planned: true};
+}
+
+message PinsLookResult {
+  enum Does {
+    UNKNOWN = 0;
+    // Nothing uses it, and it drives nothing.
+    FREE = 1;
+    HIGH = 2;
+    LOW = 3;
+    WAVE = 4;
+    // A module, a tool or a program has it.
+    IN_USE = 5;
+    POWER_ON = 6;
+    POWER_OFF = 7;
+    GROUND = 8;
+  }
+  message Hole {
+    uint32 number = 1;
+    Does does = 2;
+  }
+  repeated Hole holes = 1 [(size) = {items: 18}];
+  PinsPowerResult.Fault last_fault = 2;
+}
+
+// Drives pins of the header for as long as this job runs. When it ends, or the person presses Back, all of them are let
+// go and drive nothing. A pin that is not named drives nothing.
+message PinsSet {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 3600000, tool: SEND, is_planned: true};
+  // The pins that go high, by their numbers with a space between them, such as "2 5 15".
+  string high = 1 [(size) = {bytes: 24}];
+  // Those that go low.
+  string low = 2 [(size) = {bytes: 24}];
+  // The one that makes a square wave: 2, 4, or 0 for none.
+  uint32 wave = 3;
+  // How fast the wave is, from 1 to 200000.
+  uint32 hertz = 4;
+  // How much of the time the wave is high, in percent, from 1 to 99. 0 is one half.
+  uint32 pulse = 5;
+  // After this long it lets go by itself. 0 is until the job is stopped.
+  uint32 for_ms = 6;
+}
+
+message PinsSetResult {
+  // This pin did not get to its level, because something else holds it. All of them were let go.
+  uint32 shorted = 1;
+}
+
+// Turns the 5 V of pin 1 on or off. It stays so after this, also while the Flipper is locked.
+message PinsPower {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 5000, tool: SEND, is_planned: true};
+  bool is_on = 1;
+}
+
+message PinsPowerResult {
+  enum Fault {
+    NONE = 0;
+    // What is plugged in asks for too much.
+    TOO_MUCH_CURRENT = 1;
+    BATTERY_LOW = 2;
+    // The cable charges the battery, and then there is no 5 V.
+    CHARGING = 3;
+  }
+  bool is_on = 1;
+  Fault fault = 2;
+}
+
+// Reads the level of one pin, and its voltage where that can be measured.
+message PinsWatch {
+  option (operation) = {effect: LISTENS, is_job: true, longest_ms: 600000, tool: LISTEN, is_planned: true};
+  enum Pull {
+    NONE = 0;
+    UP = 1;
+    DOWN = 2;
+  }
+  // 2, 3, 4, 5, 6, 7, 15 or 16.
+  uint32 pin = 1 [(size) = {is_required: true}];
+  Pull pull = 2;
+  // Goes on for this long, and counts how often the level changes. 0 reads it once.
+  uint32 for_ms = 3;
+}
+
+message PinsWatchResult {
+  bool is_high = 1;
+  uint32 changes = 2;
+  // 0 also when this pin cannot be measured.
+  uint32 millivolts = 3;
+}
+
+// Makes the Flipper an adapter from the serial pins of the header to USB, for as long as this job runs. A program on the
+// computer then opens the serial port of the Flipper. Over the same cable this can end your connection.
+message SerialOpen {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 3600000, tool: SEND, is_planned: true};
+  enum Port {
+    // 13 sends and 14 hears.
+    PINS_13_14 = 0;
+    // 15 sends and 16 hears.
+    PINS_15_16 = 1;
+  }
+  enum Format {
+    // The one that the program on the computer asks for.
+    COMPUTER = 0;
+    F_8N1 = 1;
+    F_8E1 = 2;
+    F_8O1 = 3;
+    F_7E1 = 4;
+    F_7O1 = 5;
+    F_8N2 = 6;
+  }
+  // Where RTS and DTR go, in this order.
+  enum Lines {
+    NONE = 0;
+    PINS_2_3 = 1;
+    PINS_6_7 = 2;
+    PINS_16_15 = 3;
+  }
+  Port port = 1;
+  // In baud, from 100 to 4000000. 0 is the one that the program on the computer asks for.
+  uint32 speed = 2;
+  Format format = 3;
+  Lines lines = 4;
+  // After this long it ends by itself. 0 is until the job is stopped.
+  uint32 for_ms = 5;
+}
+
+message SerialOpenResult {
+  // In bytes.
+  uint32 to_pin = 1;
+  uint32 from_pin = 2;
+  // Those that the computer did not take in time.
+  uint32 lost = 3;
+  // A program on the computer has the port open.
+  bool is_open = 4;
+}
+
+// Asks each address of I2C which chip is there: data on pin 15, clock on pin 16.
+message ChipsFind {
+  option (operation) = {effect: LISTENS, is_job: true, longest_ms: 10000, tool: LISTEN, is_planned: true};
+}
+
+message ChipsFindResult {
+  // How many answered.
+  uint32 count = 1;
+  // Their addresses in hexadecimal, of 7 bits, such as "3C 68". No more than the first 64 are here.
+  string addresses = 2 [(size) = {bytes: 192}];
+  // Data or clock never goes up, so nobody can answer. Check the power and the ground.
+  bool lines_are_low = 3;
+}
+
+// Reads bytes of a chip on I2C. It changes nothing in most chips, but a few forget what was read.
+message ChipsRead {
+  option (operation) = {effect: LISTENS, is_job: true, longest_ms: 10000, tool: LISTEN, is_planned: true};
+  // Of 7 bits, from 8 to 119.
+  uint32 address = 1 [(size) = {is_required: true}];
+  // Where to begin.
+  uint32 register = 2;
+  // How many bytes the chip takes for the number of a register: 1 or 2. With 0 it reads from where the chip is.
+  uint32 register_bytes = 3;
+  // From 1 to 256. 0 is one.
+  uint32 count = 4;
+}
+
+message ChipsReadResult {
+  bytes data = 1 [(size) = {bytes: 256}];
+  // The models that often have this address. It is a guess.
+  string maybe = 2 [(size) = {bytes: 32}];
+}
+
+// Writes bytes to a chip on I2C. A memory keeps them, so write only what the person asked for.
+message ChipsWrite {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 5000, tool: SEND, is_planned: true};
+  // Of 7 bits, from 8 to 119.
+  uint32 address = 1 [(size) = {is_required: true}];
+  uint32 register = 2;
+  // As in "chips.read".
+  uint32 register_bytes = 3;
+  bytes data = 4 [(size) = {bytes: 32, is_required: true}];
+}
+
+message ChipsWriteResult {
+  uint32 written = 1;
+}
+
+// Reads the SFP module that is wired to the header: data on pin 15, clock on pin 16.
+message SfpRead {
+  option (operation) = {effect: LISTENS, is_job: true, longest_ms: 10000, tool: LISTEN, is_planned: true};
+}
+
+message SfpReadResult {
+  string maker = 1 [(size) = {bytes: 16}];
+  string part = 2 [(size) = {bytes: 16}];
+  string serial_number = 3 [(size) = {bytes: 16}];
+  // Year, month and day, such as "211119".
+  string made_on = 4 [(size) = {bytes: 6}];
+  string connector = 5 [(size) = {bytes: 24}];
+  // Both of its checksums are right.
+  bool is_right = 6;
+  // What it measures, such as "35.5 °C, 3.30 V, 36.4 mA, out -2.1 dBm, in -".
+  string measured = 7 [(size) = {bytes: 64}];
+  // Its first 96 bytes, as SFF-8472 has them: the speed, the wavelength and the reach are in there.
+  bytes raw = 8 [(size) = {bytes: 96}];
+}
+
+// Waits until someone shows a card to a reader of doors that is wired to the header, and says what the reader gives: 5 V on
+// pin 1, D0 on pin 4, D1 on pin 2, or a contact on pin 17. It turns no power on: "pins.power" does, before it.
+message DoorRead {
+  option (operation) = {effect: LISTENS, is_job: true, longest_ms: 60000, tool: LISTEN, is_planned: true};
+}
+
+message DoorReadResult {
+  enum Way {
+    WIEGAND = 0;
+    // The contact of a key.
+    DALLAS = 1;
+  }
+  enum Check {
+    // Nobody agreed on one for this many bits.
+    NONE = 0;
+    RIGHT = 1;
+    WRONG = 2;
+  }
+  // In hexadecimal.
+  string code = 1 [(size) = {bytes: 16}];
+  uint32 bits = 2;
+  Way way = 3;
+  Check check = 4;
+  // Of a card with 26, 34 or 37 bits.
+  uint32 facility = 5;
+  uint32 card = 6;
+}
+
+// Says whether an expansion module is connected to the header, and where the Flipper looks for one.
+message ModulesLook {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 5000, tool: LOOK, is_planned: true};
+}
+
+message ModulesLookResult {
+  enum Listens {
+    OFF = 0;
+    PINS_13_14 = 1;
+    PINS_15_16 = 2;
+  }
+  bool is_connected = 1;
+  Listens listens = 2;
+}

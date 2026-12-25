@@ -258,7 +258,7 @@ impl Page {
                 Item::Open(Self::Sound),
                 Item::Open(Self::Advanced),
                 Item::Open(Self::Language),
-                Item::Area("update.look", Both("Update", "Atualização")),
+                Item::Area("update", Both("Update", "Atualização")),
                 Item::Area("diagnostics", Both("Developer", "Técnico")),
                 Item::About,
             ],

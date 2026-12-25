@@ -45,8 +45,10 @@ impl Offered {
         let asked = arguments.remove(OPERATION);
         let asked = asked.as_ref().and_then(Value::as_str);
         let choices = choices(&self.operations);
-        let chosen = choices.iter().position(|choice| Some(*choice) == asked);
-        chosen.map(|at| self.operations[at]).ok_or_else(|| choices.join(", "))
+        // The whole name is always right, whichever of the two the tool offers.
+        let is_it = |(known, choice): &(&&Operation, &&str)| [known.name, **choice].map(Some).contains(&asked);
+        let chosen = self.operations.iter().zip(&choices).find(is_it);
+        chosen.map(|(known, _)| *known).ok_or_else(|| choices.join(", "))
     }
 }
 

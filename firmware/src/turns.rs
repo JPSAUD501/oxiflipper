@@ -20,7 +20,7 @@ pub type Turns<T> = oxiflipper_turns::Turns<CriticalSectionRawMutex, T>;
 
 /// Every register as after a reset of the chip, and the clock off. Embassy does not reset a peripheral whose clock it
 /// finds on, so that goes off first.
-pub fn reset<T: PeripheralType + RccPeripheral>(_: &mut Peri<'static, T>) {
+pub fn reset<T: PeripheralType + RccPeripheral>(_: &mut Peri<'_, T>) {
     rcc::disable::<T>();
     rcc::enable_and_reset::<T>();
     rcc::disable::<T>();

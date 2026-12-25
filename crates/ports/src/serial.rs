@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use core::future::poll_fn;
+use core::task::{Context, Poll};
+
+use crate::{Permit, Pin, Taken};
+
+/// One of the two serial ports of the header.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Uart {
+    /// It sends on pin 13 and hears on pin 14.
+    First,
+    /// It sends on pin 15 and hears on pin 16.
+    Second,
+}
+
+/// How each byte is said.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ByteFormat {
+    /// From 6 to 9.
+    pub bits: u8,
+    pub parity: Parity,
+    pub stop: StopBits,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Parity {
+    None,
+    Even,
+    Odd,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum StopBits {
+    Half,
+    One,
+    OneAndHalf,
+    Two,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SerialLine {
+    pub uart: Uart,
+    /// In baud, from 100 to 4,000,000.
+    pub speed: u32,
+    pub format: ByteFormat,
+}
+
+/// Listens to a serial output.
+pub trait SerialEar {
+    /// What has the pins makes room only when the person said so. It drives no pin until something is sent.
+    fn begin(&mut self, line: &SerialLine, takes_over: bool) -> Result<(), Taken>;
+
+    /// Gives what came since the last time, in its order.
+    fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [u8]) -> Poll<HeardByte>;
+
+    /// Takes the bytes that go out next, at least one.
+    fn poll_send(&mut self, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<usize>;
+
+    fn rest(&mut self);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum HeardByte {
+    /// So many, at the start of the buffer. It is never zero.
+    Bytes(usize),
+    Broken(Broken),
+}
+
+/// What went wrong on a serial line, where it did.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Broken {
+    /// No stop bit where one had to be.
+    Frame,
+    Noise,
+    /// One was not read in time.
+    Missed,
+    Parity,
+    /// Nothing went wrong: the line went quiet.
+    Quiet,
+}
+
+/// Listens until it is dropped.
+pub struct SerialListening<'p> {
+    ear: &'p mut dyn SerialEar,
+}
+
+impl<'p> SerialListening<'p> {
+    pub fn begin(ear: &'p mut dyn SerialEar, line: &SerialLine, takes_over: bool) -> Result<Self, Taken> {
+        ear.begin(line, takes_over)?;
+        Ok(Self { ear })
+    }
+
+    pub async fn hear(&mut self, into: &mut [u8]) -> HeardByte {
+        poll_fn(|cx| self.ear.poll_hear(cx, into)).await
+    }
+
+    pub async fn send(&mut self, bytes: &[u8], _permit: &dyn Permit) {
+        let mut left = bytes;
+        while !left.is_empty() {
+            let taken = poll_fn(|cx| self.ear.poll_send(cx, left)).await;
+            left = left.get(taken..).unwrap_or_default();
+        }
+    }
+}
+
+impl Drop for SerialListening<'_> {
+    fn drop(&mut self) {
+        self.ear.rest();
+    }
+}
+
+/// How the adapter from serial to USB works.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Bridge {
+    pub uart: Uart,
+    /// There is none while it is the one that the computer asks for.
+    pub speed: Option<u32>,
+    /// The same.
+    pub format: Option<ByteFormat>,
+    /// Where RTS and DTR go.
+    pub lines: Option<[Pin; 2]>,
+    /// RTS and DTR are upside down.
+    pub inverts: bool,
+    /// On pin 4, for a transceiver of RS-485: whether it sends while the pin is high.
+    pub sends_high: Option<bool>,
+    /// It comes beside the command line, and does not take its place.
+    pub is_second: bool,
+}
+
+/// The adapter. Bytes go from one side to the other in the driver, and a job only hears how many.
+pub trait SerialBridge {
+    /// What has the pins or the cable makes room only when the person said so.
+    fn begin(&mut self, how: &Bridge, takes_over: bool) -> Result<(), Taken>;
+
+    /// Ready when something went through or the computer changed.
+    fn poll_news(&mut self, cx: &mut Context<'_>) -> Poll<BridgeNews>;
+
+    /// Gives the pins and the cable back.
+    fn rest(&mut self);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BridgeNews {
+    /// Since the last time.
+    Passed(Passed),
+    Computer(Computer),
+}
+
+/// In bytes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Passed {
+    pub to_pin: u32,
+    pub from_pin: u32,
+    /// Those that the computer did not take in time.
+    pub lost: u32,
+}
+
+/// The other end of the adapter.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Computer {
+    #[default]
+    Unplugged,
+    /// No program opened the port yet.
+    Closed,
+    /// The speed that the program asks for.
+    Open(u32),
+}
+
+/// Is an adapter until it is dropped.
+pub struct Bridging<'p> {
+    bridge: &'p mut dyn SerialBridge,
+}
+
+impl<'p> Bridging<'p> {
+    pub fn begin(
+        bridge: &'p mut dyn SerialBridge,
+        how: &Bridge,
+        takes_over: bool,
+        _permit: &'p dyn Permit,
+    ) -> Result<Self, Taken> {
+        bridge.begin(how, takes_over)?;
+        Ok(Self { bridge })
+    }
+
+    pub async fn news(&mut self) -> BridgeNews {
+        poll_fn(|cx| self.bridge.poll_news(cx)).await
+    }
+}
+
+impl Drop for Bridging<'_> {
+    fn drop(&mut self) {
+        self.bridge.rest();
+    }
+}

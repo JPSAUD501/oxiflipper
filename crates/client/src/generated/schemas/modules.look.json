@@ -1,0 +1,33 @@
+{
+  "name": "modules.look",
+  "description": "Says whether an expansion module is connected to the header, and where the Flipper looks for one.",
+  "effect": "READS",
+  "longestMs": 5000,
+  "isPlanned": true,
+  "tool": "look",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "is_connected": {
+        "type": "boolean"
+      },
+      "listens": {
+        "type": "string",
+        "enum": [
+          "OFF",
+          "PINS_13_14",
+          "PINS_15_16"
+        ]
+      }
+    },
+    "required": [
+      "is_connected",
+      "listens"
+    ]
+  }
+}

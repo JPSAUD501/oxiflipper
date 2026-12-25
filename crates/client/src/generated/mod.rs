@@ -16,7 +16,7 @@ pub mod pb_system;
 /// The name of each operation, and the JSON of what an agent reads about it: `name`, `description`, `effect`,
 /// `longestMs` for a job, `isPlanned` for one that no firmware does yet, `tool` for one that a model gets,
 /// `inputSchema` and `outputSchema`.
-pub const OPERATIONS: [(&str, &str); 60] = [
+pub const OPERATIONS: [(&str, &str); 71] = [
     ("hello", include_str!("schemas/hello.json")),
     ("pair", include_str!("schemas/pair.json")),
     ("status", include_str!("schemas/status.json")),
@@ -52,6 +52,17 @@ pub const OPERATIONS: [(&str, &str); 60] = [
     ("find.save", include_str!("schemas/find.save.json")),
     ("login.read", include_str!("schemas/login.read.json")),
     ("login.open", include_str!("schemas/login.open.json")),
+    ("pins.look", include_str!("schemas/pins.look.json")),
+    ("pins.set", include_str!("schemas/pins.set.json")),
+    ("pins.power", include_str!("schemas/pins.power.json")),
+    ("pins.watch", include_str!("schemas/pins.watch.json")),
+    ("serial.open", include_str!("schemas/serial.open.json")),
+    ("chips.find", include_str!("schemas/chips.find.json")),
+    ("chips.read", include_str!("schemas/chips.read.json")),
+    ("chips.write", include_str!("schemas/chips.write.json")),
+    ("sfp.read", include_str!("schemas/sfp.read.json")),
+    ("door.read", include_str!("schemas/door.read.json")),
+    ("modules.look", include_str!("schemas/modules.look.json")),
     ("settings.list", include_str!("schemas/settings.list.json")),
     ("settings.get", include_str!("schemas/settings.get.json")),
     ("settings.set", include_str!("schemas/settings.set.json")),

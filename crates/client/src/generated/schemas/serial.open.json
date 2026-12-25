@@ -1,0 +1,88 @@
+{
+  "name": "serial.open",
+  "description": "Makes the Flipper an adapter from the serial pins of the header to USB, for as long as this job runs. A program on the computer then opens the serial port of the Flipper. Over the same cable this can end your connection.",
+  "effect": "SENDS",
+  "longestMs": 3600000,
+  "isPlanned": true,
+  "tool": "send",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "port": {
+        "type": "string",
+        "enum": [
+          "PINS_13_14",
+          "PINS_15_16"
+        ],
+        "description": "PINS_13_14: 13 sends and 14 hears. PINS_15_16: 15 sends and 16 hears."
+      },
+      "speed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "In baud, from 100 to 4000000. 0 is the one that the program on the computer asks for."
+      },
+      "format": {
+        "type": "string",
+        "enum": [
+          "COMPUTER",
+          "F_8N1",
+          "F_8E1",
+          "F_8O1",
+          "F_7E1",
+          "F_7O1",
+          "F_8N2"
+        ],
+        "description": "COMPUTER: The one that the program on the computer asks for."
+      },
+      "lines": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "PINS_2_3",
+          "PINS_6_7",
+          "PINS_16_15"
+        ]
+      },
+      "for_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "After this long it ends by itself. 0 is until the job is stopped."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "to_pin": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "In bytes."
+      },
+      "from_pin": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "lost": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Those that the computer did not take in time."
+      },
+      "is_open": {
+        "type": "boolean",
+        "description": "A program on the computer has the port open."
+      }
+    },
+    "required": [
+      "to_pin",
+      "from_pin",
+      "lost",
+      "is_open"
+    ]
+  }
+}

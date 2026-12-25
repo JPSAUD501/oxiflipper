@@ -25,6 +25,7 @@ oxiflipper-apps = { path = "crates/apps" }
 oxiflipper-catalog = { path = "crates/catalog" }
 oxiflipper-client = { path = "crates/client" }
 oxiflipper-design = { path = "crates/design" }
+oxiflipper-edges = { path = "crates/edges" }
 oxiflipper-files = { path = "crates/files" }
 oxiflipper-gallery = { path = "crates/gallery" }
 oxiflipper-golden = { path = "crates/golden" }

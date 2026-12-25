@@ -1349,7 +1349,18 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::FindRead
             | Request::FindStart
             | Request::FindStop
-            | Request::FindSave(_) => {
+            | Request::FindSave(_)
+            | Request::PinsLook
+            | Request::PinsSet(_)
+            | Request::PinsPower(_)
+            | Request::PinsWatch(_)
+            | Request::SerialOpen(_)
+            | Request::ChipsFind
+            | Request::ChipsRead(_)
+            | Request::ChipsWrite(_)
+            | Request::SfpRead
+            | Request::DoorRead
+            | Request::ModulesLook => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };

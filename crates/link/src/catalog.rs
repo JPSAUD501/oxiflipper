@@ -186,6 +186,17 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::SettingsSave(_) | Request::SettingsRestore(_) => Area::Backup,
         Request::DeviceRecovery => Area::Power,
         Request::FindRead | Request::FindStart | Request::FindStop | Request::FindSave(_) => Area::Find,
+        Request::PinsLook
+        | Request::PinsSet(_)
+        | Request::PinsPower(_)
+        | Request::PinsWatch(_)
+        | Request::SerialOpen(_)
+        | Request::ChipsFind
+        | Request::ChipsRead(_)
+        | Request::ChipsWrite(_)
+        | Request::SfpRead
+        | Request::DoorRead
+        | Request::ModulesLook => Area::Pins,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

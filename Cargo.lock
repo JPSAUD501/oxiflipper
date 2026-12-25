@@ -1796,6 +1796,11 @@ dependencies = [
 name = "oxiflipper-area-pins"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -1969,6 +1974,16 @@ name = "oxiflipper-design"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-edges"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+ "oxiflipper-infrared",
+ "oxiflipper-signal",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-expansion"
 version = "0.1.0"
 dependencies = [
@@ -2014,13 +2029,17 @@ dependencies = [
  "embassy-time-driver",
  "embassy-time-queue-utils",
  "oxiflipper-catalog",
+ "oxiflipper-cc1101",
  "oxiflipper-design",
+ "oxiflipper-edges",
+ "oxiflipper-files",
  "oxiflipper-firmware-modules",
  "oxiflipper-infrared",
  "oxiflipper-modules",
  "oxiflipper-parts",
  "oxiflipper-rescue",
  "oxiflipper-signal",
+ "oxiflipper-subghz",
  "oxiflipper-turns",
  "oxiflipper-ui",
  "panic-probe",

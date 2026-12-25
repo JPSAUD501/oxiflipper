@@ -26,6 +26,7 @@ mod air;
 mod cable;
 mod card;
 mod clock;
+mod header;
 mod machine;
 mod tasks;
 mod things;
@@ -34,6 +35,7 @@ pub use air::{Ear, Emitter, Play};
 pub use cable::Cable;
 pub use card::Card;
 pub use clock::Clock;
+pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use machine::Machine;
 pub use tasks::{Pause, Tasks, run};
 pub use things::{Battery, Beacons, Person, Random, Said, Store};
@@ -52,6 +54,7 @@ pub struct Device {
     pub cable: Cable,
     pub machine: Machine,
     pub beacons: Beacons,
+    pub header: Header,
 }
 
 impl Device {
@@ -68,6 +71,7 @@ impl Device {
             cable: Cable::new(),
             machine: Machine::new(clock.clone()),
             beacons: Beacons::new(),
+            header: Header::default(),
             clock,
         }
     }

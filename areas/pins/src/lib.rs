@@ -1,8 +1,461 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The pins, and what is connected to them. It is not begun: how to begin is in docs/architecture/areas.md.
+//! The header at the top of the device: its pins one by one, 5 V, the adapter from serial to USB, what is wired to it,
+//! and its modules.
+//!
+//! Nothing is driven, powered or sent because a screen opened, but for the adapter, whose row says "Use". 5 V is the one
+//! thing that stays on when the person leaves, because a board is often left working on it.
 
-#![no_std]
+#![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
-pub type Pins = oxiflipper_ui::Planned;
+use oxiflipper_design::{Icon, Signal, Touch, step};
+use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request};
+use oxiflipper_ui::{
+    Answer, Area, Around, At, Card, Change, Ending, Entry, Errand, Nature, Says, Shown, Sight, Spot, Step, To, Told,
+    Work as _,
+};
+
+mod agent;
+mod baud;
+mod chips;
+mod control;
+mod door;
+mod header;
+mod home;
+mod job;
+mod list;
+mod log;
+mod modules;
+mod monitor;
+mod naming;
+mod options;
+mod over;
+mod serial;
+mod sfp;
+mod tool;
+mod words;
+mod work;
+
+use agent::Asked;
+use chips::Chips;
+use control::Control;
+use door::Door;
+pub use door::{Card as DoorCard, Code, Way};
+use home::Home;
+pub use job::{Parts, perform};
+use list::Header;
+use modules::Modules;
+use monitor::Monitor;
+use naming::{Naming, Next};
+pub use options::*;
+use over::{InUse, Over, show_no_power};
+use serial::Serial;
+use sfp::Sfp;
+pub use sfp::{Live, Module};
+use tool::{Place, Tool, Went, is_back, is_move};
+pub use work::{
+    Bridge, Broken, ChipPart, Computer, Does, Drive, Fault, Few, Found, Holder, Input, Keep, Look, NoModule, Passed,
+    Pin, Pull, Reading, Register, SerialLine, Supply, Taken, Until, Use, Wave, Work,
+};
+
+pub struct Pins {
+    tool: Current,
+    /// It hears of everything while it is there.
+    over: Option<Over>,
+    /// It was opened by the name of the tool, so there is no list to go back to.
+    is_direct: bool,
+    /// The person said that what has the pins makes room for this tool.
+    takes_over: bool,
+    /// Who has what the work wants. It is about to end because of that.
+    taken: Option<Taken>,
+    /// When the work is over that a program asked for. What the person does with it goes on until they stop it.
+    until: Until,
+    asked: Option<Asked>,
+}
+
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the text of the monitor in")]
+enum Current {
+    Home(Home),
+    Control(Control),
+    Header(Header),
+    Serial(Serial),
+    Monitor(Monitor),
+    Chips(Chips),
+    Sfp(Sfp),
+    Door(Door),
+    Modules(Modules),
+}
+
+/// Does the same with whichever tool is there.
+macro_rules! each {
+    ($current:expr, $tool:ident => $does:expr) => {
+        match $current {
+            Current::Home($tool) => $does,
+            Current::Control($tool) => $does,
+            Current::Header($tool) => $does,
+            Current::Serial($tool) => $does,
+            Current::Monitor($tool) => $does,
+            Current::Chips($tool) => $does,
+            Current::Sfp($tool) => $does,
+            Current::Door($tool) => $does,
+            Current::Modules($tool) => $does,
+        }
+    };
+}
+
+impl Current {
+    fn tool(&self) -> &dyn Tool {
+        each!(self, tool => tool)
+    }
+
+    fn tool_mut(&mut self) -> &mut dyn Tool {
+        each!(self, tool => tool)
+    }
+
+    fn open(place: Place, options: &Options) -> Self {
+        match place {
+            Place::Serial => Self::Serial(Serial::started(options)),
+            Place::Control => Self::Control(Control::last(options)),
+            Place::Chips => Self::Chips(Chips::new()),
+            Place::Header => Self::Header(Header::first()),
+            Place::Monitor => Self::Monitor(Monitor::new(options)),
+            Place::Door => Self::Door(Door::new()),
+            Place::Sfp => Self::Sfp(Sfp::new()),
+            Place::Modules => Self::Modules(Modules::new()),
+            Place::Pin(pin) => Self::Control(Control::of(pin)),
+        }
+    }
+
+    /// The list that leads here, with the row of this.
+    fn above(&self) -> Option<Self> {
+        Some(Self::Home(Home::at(match self {
+            Self::Home(_) => return None,
+            Self::Control(control) if control.from_header => {
+                return Some(Self::Header(control.number().map_or_else(Header::first, Header::at)));
+            }
+            Self::Control(_) => Place::Control,
+            Self::Header(_) => Place::Header,
+            Self::Serial(_) => Place::Serial,
+            Self::Monitor(_) => Place::Monitor,
+            Self::Chips(_) => Place::Chips,
+            Self::Sfp(_) => Place::Sfp,
+            Self::Door(_) => Place::Door,
+            Self::Modules(_) => Place::Modules,
+        })))
+    }
+}
+
+impl Pins {
+    const fn new(tool: Current) -> Self {
+        Self { tool, over: None, is_direct: false, takes_over: false, taken: None, until: Until::Stopped, asked: None }
+    }
+
+    fn went(&mut self, went: Went, around: &Around<'_, '_, Options>) -> Step {
+        match went {
+            Went::Here(change) => change.into(),
+            Went::Back => {
+                let is_from_header = matches!(&self.tool, Current::Control(control) if control.from_header);
+                let above = self.tool.above().filter(|_| !self.is_direct || is_from_header);
+                let Some(above) = above else { return Step::Leave };
+                (self.tool, self.takes_over) = (above, false);
+                Change::Returned.into()
+            }
+            Went::Open(place) => {
+                (self.tool, self.takes_over) = (Current::open(place, around.options), false);
+                Change::Opened.into()
+            }
+            Went::NoPower(fault) => self.cover(Over::NoPower(fault)),
+            Went::Save(keep, name) => self.cover(Over::Naming(Naming::new(keep, name.as_str()))),
+        }
+    }
+
+    fn cover(&mut self, over: Over) -> Step {
+        self.over = Some(over);
+        Change::Opened.into()
+    }
+
+    /// Back to the tool under what came over it.
+    fn uncover(&mut self) -> Step {
+        self.over = None;
+        Change::Returned.into()
+    }
+
+    fn next(&mut self, next: Next) -> Step {
+        match next {
+            Next::Here(change) => change.into(),
+            Next::Close => self.uncover(),
+        }
+    }
+
+    /// The person wants what could not begin after all, with a key that says so.
+    fn again(&mut self) -> Step {
+        self.over = None;
+        self.tool.tool_mut().again();
+        Change::Opened.into()
+    }
+
+    fn touch_over(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
+        match &mut self.over {
+            Some(Over::Naming(naming)) => {
+                let next = naming.touch(touch, is_ok, around);
+                self.next(next)
+            }
+            Some(Over::NoPower(_)) if is_ok => self.again(),
+            Some(Over::NoPower(_)) if is_back(touch) => self.uncover(),
+            Some(Over::InUse(question)) if is_ok || is_back(touch) => {
+                match (question.is_errand, question.is_yes && is_ok) {
+                    (true, true) => Step::Give(Answer::Yes),
+                    (true, false) => Step::Leave,
+                    (false, true) => {
+                        self.takes_over = true;
+                        self.again()
+                    }
+                    (false, false) => self.uncover(),
+                }
+            }
+            Some(Over::InUse(question)) if is_move(touch) => {
+                question.is_yes = step(usize::from(question.is_yes), 2, touch) == 1;
+                Change::Moved.into()
+            }
+            _ => Change::Stay.into(),
+        }
+    }
+
+    fn does(&self) -> Option<Does> {
+        match &self.over {
+            Some(Over::Naming(naming)) => naming.does(),
+            Some(_) => None,
+            None => self.tool.tool().does(),
+        }
+    }
+
+    fn hear(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
+        if let Some(over) = &mut self.over {
+            let Over::Naming(naming) = over else { return Change::Stay.into() };
+            let next = naming.heard(told);
+            return self.next(next);
+        }
+        match told {
+            Told::Found(Found::Taken(taken)) => {
+                self.taken = Some(taken);
+                Change::Stay.into()
+            }
+            Told::Over(Ending::Failed(ProblemCode::Busy)) => {
+                let taken = self.taken.take().unwrap_or_default();
+                // It never began, and the screen under the question says so.
+                self.tool.tool_mut().stop();
+                let sends = work.effect() == Effect::Sends;
+                self.cover(Over::InUse(InUse { taken, sends, is_errand: false, is_yes: false }))
+            }
+            told => {
+                let went = self.tool.tool_mut().heard(&work.does, told, around);
+                self.went(went, around)
+            }
+        }
+    }
+}
+
+impl Area for Pins {
+    const CARD: Card = Card {
+        name: "pins",
+        title: words::PINS,
+        icon: Icon::Pins,
+        is_in_menu: true,
+        entries: &[
+            Entry { name: "serial", words: words::SERIAL },
+            Entry { name: "pin", words: words::CONTROL },
+            Entry { name: "chips", words: words::CHIPS },
+            Entry { name: "header", words: words::ALL_PINS },
+            Entry { name: "monitor", words: words::MONITOR },
+            Entry { name: "door", words: words::DOOR },
+            Entry { name: "sfp", words: words::SFP },
+            Entry { name: "modules", words: words::MODULES },
+        ],
+        files: &[],
+        operations: agent::OPERATIONS,
+        guests: &[],
+    };
+    type Options = Options;
+    type Work = Work;
+    type Found = Found;
+    type Held = Held;
+
+    fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
+        let options = &*around.options;
+        let At { entry, about: "", row } = (match to {
+            To::Screen(at) => at,
+            To::Errand(Errand::TakeOver(by)) => {
+                let taken = Taken { by: Holder::of(by.as_str()), is_cable: false };
+                let question = InUse { taken, sends: false, is_errand: true, is_yes: false };
+                return Some(Self { over: Some(Over::InUse(question)), ..Self::new(Current::Home(Home::new(0))) });
+            }
+            To::File(_) | To::Use(_) | To::Errand(_) => return None,
+        }) else {
+            return None;
+        };
+        let tool = match entry {
+            "" => return Some(Self::new(Current::Home(Home::new(row.unwrap_or(0))))),
+            // Only a key that says so makes it begin.
+            "serial" => Current::Serial(Serial::new(options)),
+            "pin" => Current::open(Place::Control, options),
+            "chips" => Current::open(Place::Chips, options),
+            "header" => Current::Header(row.map_or_else(Header::first, Header::new)),
+            "monitor" => Current::open(Place::Monitor, options),
+            "door" => Current::open(Place::Door, options),
+            "sfp" => Current::open(Place::Sfp, options),
+            "modules" => Current::open(Place::Modules, options),
+            _ => return None,
+        };
+        Some(Self { is_direct: true, ..Self::new(tool) })
+    }
+
+    fn nature(&self) -> Nature {
+        match &self.over {
+            Some(Over::Naming(naming)) => naming.nature(),
+            Some(Over::NoPower(_)) => Nature { says: Says::Signal(Signal::Failed), ..Nature::STILL },
+            Some(Over::InUse(_)) => Nature::STILL,
+            None => self.tool.tool().nature(),
+        }
+    }
+
+    fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        match &self.over {
+            Some(Over::Naming(naming)) => naming.show(to, sight),
+            Some(Over::NoPower(fault)) => show_no_power(*fault, to, sight),
+            Some(Over::InUse(question)) => question.show(to, sight),
+            None => self.tool.tool().show(to, sight),
+        }
+    }
+
+    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
+        let before = (self.until != Until::Stopped).then(|| self.does());
+        let step = if self.over.is_some() {
+            self.touch_over(touch, is_ok, around)
+        } else {
+            let went = self.tool.tool_mut().touch(touch, is_ok, around);
+            self.went(went, around)
+        };
+        if before.is_some_and(|before| before != self.does()) {
+            self.until = Until::Stopped;
+        }
+        step
+    }
+
+    fn end(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
+        if let Some(Over::Naming(naming)) = &self.over {
+            let next = naming.end();
+            return self.next(next);
+        }
+        self.tool.tool_mut().end().into()
+    }
+
+    fn stop(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
+        match &mut self.over {
+            Some(Over::Naming(naming)) => {
+                let next = naming.stop();
+                self.next(next)
+            }
+            Some(_) => self.uncover(),
+            None => {
+                let went = self.tool.tool_mut().stop();
+                self.went(went, around)
+            }
+        }
+    }
+
+    fn work(&self) -> Option<Work> {
+        self.does().map(|does| Work { does, takes_over: self.takes_over, until: self.until })
+    }
+
+    fn begins(&mut self, work: &Work) {
+        if self.over.is_none() {
+            self.tool.tool_mut().begins(&work.does);
+        }
+    }
+
+    fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
+        let is_over = matches!(told, Told::Over(_));
+        let step = self.hear(work, told, around);
+        if let Some(asked) = &mut self.asked {
+            asked.see(&self.tool, around.options);
+        }
+        if is_over {
+            self.until = Until::Stopped;
+        }
+        step
+    }
+
+    fn fold(&self) -> Option<Spot> {
+        if self.over.is_some() {
+            return None;
+        }
+        match &self.tool {
+            Current::Home(home) => Some(Spot::new("pins").on_row(home.selected)),
+            Current::Header(header) if self.is_direct => header.row().map(|row| Spot::new("pins.header").on_row(row)),
+            // A code that somebody showed does not come again.
+            Current::Door(_) | Current::Monitor(_) | Current::Header(_) => None,
+            // The program has its answer, and what is wired is still there for the next look.
+            tool => self.asked.as_ref().map(|_| {
+                Spot::new(match tool {
+                    Current::Serial(_) => "pins.serial",
+                    Current::Control(_) => "pins.pin",
+                    Current::Chips(_) => "pins.chips",
+                    Current::Sfp(_) => "pins.sfp",
+                    _ => "pins.modules",
+                })
+            }),
+        }
+    }
+
+    fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
+        let (tool, until) = agent::open(request, around.options)?;
+        let asked = request.operation().map(Asked::new);
+        Ok(Self { is_direct: true, until, asked, ..Self::new(tool) })
+    }
+
+    fn found(&self) -> JobFound<'_> {
+        self.asked.as_ref().map_or(JobFound::Unknown, |asked| asked.found(&self.tool))
+    }
+
+    fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
+        Home::scenes(&mut |words, tool| give(words, Self::new(Current::Home(tool))));
+        Serial::scenes(&mut |words, tool| give(words, Self::new(Current::Serial(tool))));
+        Control::scenes(&mut |words, tool| give(words, Self::new(Current::Control(tool))));
+        Chips::scenes(&mut |words, tool| give(words, Self::new(Current::Chips(tool))));
+        Header::scenes(&mut |words, tool| give(words, Self::new(Current::Header(tool))));
+        Monitor::scenes(&mut |words, tool| give(words, Self::new(Current::Monitor(tool))));
+        Door::scenes(&mut |words, tool| give(words, Self::new(Current::Door(tool))));
+        Sfp::scenes(&mut |words, tool| give(words, Self::new(Current::Sfp(tool))));
+        Modules::scenes(&mut |words, tool| give(words, Self::new(Current::Modules(tool))));
+
+        let mut over = |words, over| {
+            give(words, Self { over: Some(over), ..Self::new(Current::Home(Home::new(0))) });
+        };
+        over("too-much", Over::NoPower(Fault::TooMuchCurrent));
+        over("battery", Over::NoPower(Fault::BatteryLow));
+        over("charging", Over::NoPower(Fault::Charging));
+        let taken = |by, is_cable| {
+            let taken = Taken { by: Holder::of(by), is_cable };
+            Over::InUse(InUse { taken, sends: true, is_errand: false, is_yes: false })
+        };
+        over("", taken("", false));
+        over("cable", taken("qFlipper", true));
+        Naming::scenes(&mut |words, naming| over(words, Over::Naming(naming)));
+    }
+}
+
+/// What was read and is too much to give twice: whoever does the work puts it here, whole, and saves it from here.
+#[derive(Clone, Debug)]
+pub struct Held {
+    pub(crate) registers: [u8; 256],
+    /// Which registers they are. There is none until all of them are there.
+    pub(crate) part: Option<ChipPart>,
+    pub(crate) module: Option<Module>,
+}
+
+impl Default for Held {
+    fn default() -> Self {
+        Self { registers: [0; 256], part: None, module: None }
+    }
+}

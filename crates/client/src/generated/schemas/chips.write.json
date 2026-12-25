@@ -1,0 +1,53 @@
+{
+  "name": "chips.write",
+  "description": "Writes bytes to a chip on I2C. A memory keeps them, so write only what the person asked for.",
+  "effect": "SENDS",
+  "longestMs": 5000,
+  "isPlanned": true,
+  "tool": "send",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "address": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Of 7 bits, from 8 to 119."
+      },
+      "register": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "register_bytes": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "As in \"chips.read\"."
+      },
+      "data": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 44
+      }
+    },
+    "required": [
+      "address",
+      "data"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "written": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "written"
+    ]
+  }
+}
