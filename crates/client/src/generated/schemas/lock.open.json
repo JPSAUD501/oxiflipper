@@ -1,0 +1,34 @@
+{
+  "name": "lock.open",
+  "description": "Opens the lock. It is refused with LOCKED, unless the person lets this way work while the device is locked.",
+  "effect": "CHANGES",
+  "isPlanned": true,
+  "tool": "home_change",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "is_locked": {
+        "type": "boolean"
+      },
+      "has_passcode": {
+        "type": "boolean"
+      },
+      "wait_seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "After wrong passcodes: how long nobody can try again."
+      }
+    },
+    "required": [
+      "is_locked",
+      "has_passcode",
+      "wait_seconds"
+    ]
+  }
+}

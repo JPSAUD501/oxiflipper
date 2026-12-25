@@ -1314,7 +1314,36 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::ScreenPress(_)
             | Request::TagRead(_)
             | Request::SignalSend(_)
-            | Request::CardFormat(_) => {
+            | Request::CardFormat(_)
+            | Request::FavoritesList(_)
+            | Request::FavoritesAdd(_)
+            | Request::FavoritesMove(_)
+            | Request::FavoritesRemove(_)
+            | Request::MenuList(_)
+            | Request::MenuAdd(_)
+            | Request::MenuMove(_)
+            | Request::MenuRemove(_)
+            | Request::MenuReset(_)
+            | Request::ArrowsList
+            | Request::ArrowsSet(_)
+            | Request::ArrowsReset
+            | Request::HomeOpen(_)
+            | Request::AppList(_)
+            | Request::AppFind(_)
+            | Request::AppStart(_)
+            | Request::AppStatus
+            | Request::AppExit
+            | Request::AppSignal(_)
+            | Request::LockRead
+            | Request::LockNow(_)
+            | Request::LockOpen
+            | Request::DolphinRead
+            | Request::DolphinSet(_)
+            | Request::DolphinGoUp
+            | Request::NoticeList
+            | Request::CrashList(_)
+            | Request::CrashRead(_)
+            | Request::CrashDelete(_) => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };

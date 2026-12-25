@@ -83,7 +83,7 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
 /// get to it.
 type Pose = (&'static str, bool, fn(&mut Hand));
 
-const POSES: [Pose; 13] = [
+const POSES: [Pose; 14] = [
     ("", true, |hand| {
         hand.shell.has = Has { volume: true, light: true, bluetooth: true, turn_off: true };
         hand.shell.settings.sound = Some(true);
@@ -136,6 +136,17 @@ const POSES: [Pose; 13] = [
         _ = hand.shell.open("home.passport", None);
         // Until nothing says that a program opened it.
         hand.wait(5000);
+    }),
+    ("", true, |hand| {
+        hand.shell.has.turn_off = true;
+        if let Some(condition) = &mut hand.shell.condition {
+            condition.has_cable = true;
+        }
+        // The last row of the panel.
+        hand.press(Key::Back, HOLD);
+        hand.press(Key::Up, TAP);
+        hand.press(Key::Ok, HOLD);
+        hand.wait(2000);
     }),
     ("while-an-agent-acts", true, |hand| _ = hand.shell.open("home.more", None)),
 ];

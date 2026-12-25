@@ -74,7 +74,7 @@ An area knows no other one. It gives `Step::Go` with what it wants, and hears wi
 
 **One key opens one area.** `Go` only counts as the answer to a touch. An area that wants a file and then a folder asks for the second one when the person pressed something, and not from `returned`. A build for tests stops there.
 
-**The first screen is never on top of anything, and is as the person left it.** To go to `home` by name closes what is open, and the tab and the row are still the same. `home.menu` opens that screen of it.
+**The first screen is never on top of anything, and is as the person left it.** To go to `home` by name closes what is open, and the tab and the row are still the same. `home.more` opens that tab of it. An area that shows what leads to another one asks `System::has_screen` first, because a row of an area that is not in the build is not shown.
 
 ## What is of the device
 

@@ -12,6 +12,7 @@ syntax = "proto3";
 package oxi;
 
 import "oxi_card.proto";
+import "oxi_home.proto";
 import "oxi_options.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
@@ -45,6 +46,35 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
+    FavoritesList favorites_list = 200;
+    FavoritesAdd favorites_add = 201;
+    FavoritesMove favorites_move = 202;
+    FavoritesRemove favorites_remove = 203;
+    MenuList menu_list = 204;
+    MenuAdd menu_add = 205;
+    MenuMove menu_move = 206;
+    MenuRemove menu_remove = 207;
+    MenuReset menu_reset = 208;
+    ArrowsList arrows_list = 209;
+    ArrowsSet arrows_set = 210;
+    ArrowsReset arrows_reset = 211;
+    HomeOpen home_open = 212;
+    AppList app_list = 213;
+    AppFind app_find = 214;
+    AppStart app_start = 215;
+    AppStatus app_status = 216;
+    AppExit app_exit = 217;
+    AppSignal app_signal = 218;
+    LockRead lock_read = 219;
+    LockNow lock_now = 220;
+    LockOpen lock_open = 221;
+    DolphinRead dolphin_read = 222;
+    DolphinSet dolphin_set = 223;
+    DolphinGoUp dolphin_go_up = 224;
+    NoticeList notice_list = 225;
+    CrashList crash_list = 226;
+    CrashRead crash_read = 227;
+    CrashDelete crash_delete = 228;
   }
 }
 
@@ -63,6 +93,34 @@ message Reply {
     ScreenImageResult screen_image = 10;
     Screen screen_choose = 11;
     Screen screen_press = 12;
+    ShortcutList favorites_list = 200;
+    Shortcut favorites_add = 201;
+    ShortcutChanged favorites_move = 202;
+    ShortcutChanged favorites_remove = 203;
+    ShortcutList menu_list = 204;
+    Shortcut menu_add = 205;
+    ShortcutChanged menu_move = 206;
+    ShortcutChanged menu_remove = 207;
+    MenuResetResult menu_reset = 208;
+    ArrowsListResult arrows_list = 209;
+    Arrow arrows_set = 210;
+    ArrowsListResult arrows_reset = 211;
+    HomeOpenResult home_open = 212;
+    AppListResult app_list = 213;
+    App app_find = 214;
+    AppStatusResult app_status = 216;
+    AppExitResult app_exit = 217;
+    AppSignalResult app_signal = 218;
+    LockState lock_read = 219;
+    LockState lock_now = 220;
+    LockState lock_open = 221;
+    Dolphin dolphin_read = 222;
+    Dolphin dolphin_set = 223;
+    Dolphin dolphin_go_up = 224;
+    NoticeListResult notice_list = 225;
+    CrashListResult crash_list = 226;
+    CrashReadResult crash_read = 227;
+    CrashDeleteResult crash_delete = 228;
 
     Problem problem = 100;
     Job job = 101;
@@ -213,6 +271,7 @@ message Job {
       TagReadResult tag_read = 13;
       SignalSendResult signal_send = 14;
       CardFormatResult card_format = 15;
+      AppStartResult app_start = 215;
     }
   }
 
@@ -254,6 +313,33 @@ message Event {
   message CardChanged {
     bool has_card = 1;
   }
+  message AppChanged {
+    string id = 1 [(size) = {bytes: 32}];
+    AppStatusResult.State state = 2;
+  }
+  message NoticeChanged {
+    // The name of its screen, such as "notice.crash".
+    string name = 1 [(size) = {bytes: 32}];
+    bool is_there = 2;
+  }
+  message BatteryChanged {
+    uint32 percent = 1;
+    bool is_charging = 2;
+  }
+  // The favorites, the menu or the arrows are other ones.
+  message HomeChanged {
+    enum List {
+      FAVORITES = 0;
+      MENU = 1;
+      ARROWS = 2;
+    }
+    List list = 1;
+    uint32 revision = 2;
+  }
+  message DolphinChanged {
+    uint32 level = 1;
+    bool is_ready = 2;
+  }
 
   // It only goes up, until the device starts again. A gap is fine: what something newer made useless is left out.
   uint32 number = 1;
@@ -265,6 +351,11 @@ message Event {
     Job job = 5;
     LockChanged lock = 6;
     CardChanged card = 7;
+    AppChanged app = 200;
+    NoticeChanged notice = 201;
+    BatteryChanged battery = 202;
+    HomeChanged home = 203;
+    DolphinChanged dolphin = 204;
   }
 }
 

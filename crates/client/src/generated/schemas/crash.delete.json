@@ -1,0 +1,35 @@
+{
+  "name": "crash.delete",
+  "description": "Puts one of those records in the trash.",
+  "effect": "REPLACES",
+  "isPlanned": true,
+  "tool": "files_replace",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "trash": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Its number in the trash."
+      }
+    },
+    "required": [
+      "trash"
+    ]
+  }
+}

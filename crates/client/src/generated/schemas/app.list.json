@@ -1,0 +1,102 @@
+{
+  "name": "app.list",
+  "description": "Lists what can be opened, those of the card too, a few at a time.",
+  "effect": "READS",
+  "isPlanned": true,
+  "tool": "home_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "query": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "Only those with this in their name. Empty for all."
+      },
+      "of": {
+        "type": "string",
+        "enum": [
+          "ANY",
+          "TOOL",
+          "GAME",
+          "SCRIPT",
+          "BUILT_IN",
+          "SETTINGS"
+        ],
+        "description": "ANY: Any of them. TOOL: An app of the card that is no game. BUILT_IN: A screen of the firmware."
+      },
+      "after": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many to leave out: `next` of the answer before."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "apps": {
+        "type": "array",
+        "maxItems": 4,
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "maxLength": 32
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "version": {
+              "type": "string",
+              "maxLength": 16
+            },
+            "path": {
+              "type": "string",
+              "maxLength": 128,
+              "description": "Empty for what is in the firmware."
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "ANY",
+                "TOOL",
+                "GAME",
+                "SCRIPT",
+                "BUILT_IN",
+                "SETTINGS"
+              ],
+              "description": "ANY: Any of them. TOOL: An app of the card that is no game. BUILT_IN: A screen of the firmware."
+            },
+            "refusal": {
+              "type": "string",
+              "maxLength": 16,
+              "description": "Why it does not open here: \"too_old\". Empty when it does."
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "version",
+            "path",
+            "kind",
+            "refusal"
+          ]
+        }
+      },
+      "next": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Give it as `after` to read on. 0 when there are no more."
+      }
+    },
+    "required": [
+      "apps",
+      "next"
+    ]
+  }
+}

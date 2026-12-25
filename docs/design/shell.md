@@ -73,7 +73,7 @@ A script that the person started may want to send while it runs. It is still the
 - **What comes up behind the panel waits until it closes.** A key that began over the panel does nothing under it that `commits`.
 - **The lock says once, with light and vibration, that something came,** also when that was behind the panel before it. It has "Something is waiting" until the person opens it, but never what it is. What comes again and again does not call again for five minutes, or until Back is pressed, unless the first was only news and this one wants an answer.
 - **When the device locks by itself, a question is not answered:** it waits. What comes by itself gives the person the time before the lock once more, and only once.
-- **Turning the device off and on opens nothing.** With a passcode it starts locked, also after an update.
+- **Turning the device off and on opens nothing.** With a passcode it starts locked, also after an update, unless the person turned that off and it was open when it went off.
 
 ## The quick panel
 

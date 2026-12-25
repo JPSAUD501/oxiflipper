@@ -318,11 +318,13 @@ A mod can draw a picture of anything, so what protects the person is not how a s
 - **A permission is given by the firmware,** on a screen of its own, with the mod stopped. It takes a held key pressed after the question came up, or a press for what is asked again each time, such as a login. Back is always no. The firmware writes the sentence, which says "always" when it is for good, and says who asks, with a picture of its own for each: the name of the mod, or the address of the site. So a mod called "github.com" still looks like a mod. While either cannot be read whole, or has letters or spaces that could be taken for others, there is no way to say yes. So a mod has a name of at most 30 letters, and such a sentence is at most 40.
 - **A mod asks for a signal to be sent, and the person sends it,** with OK on the firmware's screen.
 
-The device locks itself after a minute without a key, or as the person sets it, but not while something goes on. Only Back wakes it: a press asks for the passcode and, when there is none, Back has to be held. That is what protects it in a pocket. The person finds the screen as it was.
+The device locks itself after a minute without a key, or as the person sets it, but not while something goes on. Only Back wakes it: a press asks for the passcode and, when there is none, Back has to be held. That is what protects it in a pocket. The person finds the screen as it was. While the passcode is typed, Back takes one step of it away, and leaves when none is left. With a passcode, Back held on the lock opens a small panel, for turning the device off and for silence.
 
 ## The dolphin
 
 It leaps when the device starts and along an update, and it is on the lock, at the first start, where a list is still empty, and at the end of a long job. Never beside a list, a failure or a question.
+
+It also has a screen of its own at home, one Back behind the favorites, with nothing beside it but the line of the clock and the battery. Each arrow opens what the person chose for it there, pressed and held. The first visit says so, because the picture cannot. What the person does with the device makes the dolphin grow, and its passport shows how far.
 
 ## Words
 

@@ -1,0 +1,48 @@
+{
+  "name": "app.start",
+  "description": "Opens an app, and ends with it. What it then does it does for real.",
+  "effect": "SENDS",
+  "longestMs": 86400000,
+  "isPlanned": true,
+  "tool": "run",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": "string",
+        "maxLength": 40,
+        "description": "Its id or its name."
+      },
+      "text": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "What it gets to begin with, such as the path of a file."
+      },
+      "replace": {
+        "type": "boolean",
+        "description": "Closes the one that is open first, cleanly. Without this the answer is BUSY."
+      },
+      "may_be_unsigned": {
+        "type": "boolean",
+        "description": "It may be one that nobody we know signed. Without this such an app is UNSUPPORTED."
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "refusal": {
+        "type": "string",
+        "maxLength": 16,
+        "description": "Why it did not open, or closed by itself: \"too_old\", \"stopped\". Empty when it ended well."
+      }
+    },
+    "required": [
+      "refusal"
+    ]
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "name": "crash.read",
+  "description": "Reads one of those records. The file at `path` has it as text.",
+  "effect": "READS",
+  "isPlanned": true,
+  "tool": "home_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "crash": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "From 1, the last one first."
+          },
+          "date": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "When it was, by the clock of the device: \"2026-12-25 14:32\"."
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "id",
+          "date",
+          "path"
+        ]
+      },
+      "facts": {
+        "type": "array",
+        "maxItems": 8,
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 32,
+              "description": "Such as \"Reason\" and \"Stack left\"."
+            },
+            "value": {
+              "type": "string",
+              "maxLength": 72
+            }
+          },
+          "required": [
+            "name",
+            "value"
+          ]
+        }
+      }
+    },
+    "required": [
+      "facts"
+    ]
+  }
+}

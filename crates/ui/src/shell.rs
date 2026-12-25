@@ -218,6 +218,7 @@ pub struct Shell<A: App> {
     said_to_work: Option<bool>,
     /// The screen that the quick panel was to open found no room.
     is_full: bool,
+    starts_again: bool,
     /// When somebody last did something that may have changed a setting, until whoever keeps them looked.
     changes: Option<u32>,
     /// All settings as they were kept last, in short.
@@ -277,6 +278,7 @@ impl<A: App> Shell<A> {
             wish: None,
             said_to_work: None,
             is_full: false,
+            starts_again: false,
             changes: None,
             kept: 0,
         };
@@ -392,6 +394,16 @@ impl<A: App> Shell<A> {
         self.scene.is_some_and(|(scene, since)| scene == Scene::Off && self.now.wrapping_sub(since) >= CLOSING)
     }
 
+    /// A cable keeps the chip on after the power went, and the display says what to do.
+    fn is_kept_on(&self) -> bool {
+        self.is_off() && self.condition.as_ref().is_some_and(|condition| condition.has_cable)
+    }
+
+    /// Whether a key came after that, so that the device is to start again.
+    pub const fn starts_again(&self) -> bool {
+        self.starts_again
+    }
+
     /// Whether this key, as the person sees it, is not for the screen that is there.
     fn is_for_no_screen(&mut self, key: Key) -> bool {
         match self.scene {
@@ -407,7 +419,7 @@ impl<A: App> Shell<A> {
                 return key != Key::Back || !self.is_covered();
             }
             Some((Scene::Forgot, _)) => return false,
-            Some((Scene::Off, _)) => {}
+            Some((Scene::Off, _)) => self.starts_again |= self.is_kept_on(),
             None => return !self.is_covered() && self.nature().says == Says::Critical,
         }
         true
@@ -1605,6 +1617,9 @@ impl<A: App> Shell<A> {
             Some((Scene::Start, since)) => system::draw_start(canvas, self.now.wrapping_sub(since)),
             scene => {
                 self.see(&mut Painter(canvas));
+                if self.is_kept_on() {
+                    return frame;
+                }
                 if let Some((Scene::Off, since)) = scene {
                     system::close(canvas, self.now.wrapping_sub(since));
                 } else if self.is_acting() {
@@ -1620,7 +1635,12 @@ impl<A: App> Shell<A> {
         if matches!(self.scene, Some((Scene::Start, _))) {
             return;
         }
-        if self.guests.is_on() && !self.is_covered() {
+        if self.is_kept_on() {
+            let say = |words: words::Both| words.of(self.settings.language);
+            let picture = Picture::Icon(Icon::Power);
+            let message = Message { picture, heading: say(words::IS_OFF), body: say(words::UNPLUG), progress: None };
+            eye.see("", "notice.off", Seen::View(&View::new("", Content::Message(message))));
+        } else if self.guests.is_on() && !self.is_covered() {
             self.show_guest(eye);
         } else if matches!(self.scene, Some((Scene::Forgot, _))) {
             self.show_forgot(eye);

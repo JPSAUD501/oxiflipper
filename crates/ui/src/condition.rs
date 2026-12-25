@@ -21,6 +21,8 @@ pub struct Condition {
     /// From 0 to 100. There is none when the battery does not answer.
     pub battery: Option<u8>,
     pub charging: bool,
+    /// Power comes from outside, also when nothing charges.
+    pub has_cable: bool,
     /// The person chose that it never charges to its end.
     pub is_limited: bool,
     pub card: SdCard,

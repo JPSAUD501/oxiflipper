@@ -1,0 +1,35 @@
+{
+  "name": "app.signal",
+  "description": "Tells the app that is open something that only it understands.",
+  "effect": "CHANGES",
+  "isPlanned": true,
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "signal": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "value": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "answer": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "answer"
+    ]
+  }
+}
