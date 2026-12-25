@@ -85,6 +85,14 @@ pub(crate) enum Record<'a> {
     Block(StoredBlock<'a>),
 }
 
+/// What a file has in a list of its own.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Kind {
+    Area,
+    Service,
+    Block,
+}
+
 impl Service {
     /// Whether its blocks can be read without a key.
     pub fn is_public(&self) -> bool {
@@ -103,6 +111,15 @@ impl Service {
 }
 
 impl Record<'_> {
+    fn kind(&self) -> Option<Kind> {
+        match self {
+            Self::System { .. } => None,
+            Self::Area(_) => Some(Kind::Area),
+            Self::Service(_) => Some(Kind::Service),
+            Self::Block(_) => Some(Kind::Block),
+        }
+    }
+
     pub fn write(&self, room: &mut [u8; LONGEST]) -> usize {
         let kind = match *self {
             Self::System { is_listed: false } => SYSTEM,
@@ -185,31 +202,30 @@ impl<'a> System<'a> {
         self.is_listed() && self.unread().next().is_none()
     }
 
-    pub(crate) fn placed_areas(&self) -> impl Iterator<Item = (usize, Area)> + Clone + use<'a> {
-        self.records().filter_map(|(at, record)| if let Record::Area(area) = record { Some((at, area)) } else { None })
+    /// Where the records of one sort are in the memory.
+    pub(crate) fn places(&self, sort: Kind) -> impl Iterator<Item = usize> + use<'a> {
+        self.records().filter(move |(_, record)| record.kind() == Some(sort)).map(|(at, _)| at)
     }
 
-    pub(crate) fn placed_services(&self) -> impl Iterator<Item = (usize, Service)> + Clone + use<'a> {
-        self.records()
-            .filter_map(|(at, record)| if let Record::Service(service) = record { Some((at, service)) } else { None })
-    }
-
-    pub(crate) fn placed_blocks(&self) -> impl Iterator<Item = (usize, StoredBlock<'a>)> + Clone + use<'a> {
-        self.records()
-            .filter_map(|(at, record)| if let Record::Block(block) = record { Some((at, block)) } else { None })
+    pub(crate) fn place_of(&self, service: u16) -> Option<usize> {
+        self.records().find_map(|(at, record)| match record {
+            Record::Service(Service { code, .. }) if code == service => Some(at),
+            _ => None,
+        })
     }
 
     pub fn areas(&self) -> impl Iterator<Item = Area> + Clone + use<'a> {
-        self.placed_areas().map(|(_, area)| area)
+        self.records().filter_map(|(_, record)| if let Record::Area(area) = record { Some(area) } else { None })
     }
 
     pub fn services(&self) -> impl Iterator<Item = Service> + Clone + use<'a> {
-        self.placed_services().map(|(_, service)| service)
+        self.records()
+            .filter_map(|(_, record)| if let Record::Service(service) = record { Some(service) } else { None })
     }
 
     /// The blocks that were read, of all services.
     pub fn blocks(&self) -> impl Iterator<Item = StoredBlock<'a>> + Clone + use<'a> {
-        self.placed_blocks().map(|(_, block)| block)
+        self.records().filter_map(|(_, record)| if let Record::Block(block) = record { Some(block) } else { None })
     }
 
     /// The services that need no key and were not read to their end.

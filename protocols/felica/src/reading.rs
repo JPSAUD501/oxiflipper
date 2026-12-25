@@ -115,7 +115,7 @@ impl<'a> Reading<'a> {
     fn take(&mut self, rest: &[u8]) -> bool {
         self.stage = match self.stage {
             Stage::Lite(at) => {
-                let Some(block) = LiteBlock::all().nth(at) else { return false };
+                let Some(block) = LiteBlock::at(at) else { return false };
                 match blocks(rest) {
                     Some(Ok([data])) => {
                         self.card.write(block, [0, rest[1]], data);
@@ -250,7 +250,7 @@ impl Dialog<Identity> for Reading<'_> {
         let within = match self.stage {
             Stage::Start | Stage::Over => return Ask::Over,
             Stage::Lite(at) => {
-                let number = LiteBlock::all().nth(at).map_or(0, LiteBlock::number);
+                let number = LiteBlock::at(at).map_or(0, LiteBlock::number);
                 read(question, card.idm, LITE_READ, &[number]);
                 card.wait(Work::Read, 1)
             }

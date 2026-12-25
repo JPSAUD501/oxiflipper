@@ -88,7 +88,15 @@ impl LiteBlock {
 
     /// The blocks for data, and then the others.
     pub fn all() -> impl Iterator<Item = Self> {
-        (0..PADS).map(Self::Pad).chain(OTHERS)
+        (0..Self::COUNT).filter_map(Self::at)
+    }
+
+    /// The one that has this place in a file.
+    pub fn at(position: usize) -> Option<Self> {
+        match position.checked_sub(PADS.into()) {
+            None => Some(Self::Pad(position as u8)),
+            Some(other) => OTHERS.get(other).copied(),
+        }
     }
 
     /// Its place in a file, which has no gaps between the numbers.

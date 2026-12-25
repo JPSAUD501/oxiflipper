@@ -6,7 +6,7 @@
 
 use core::fmt::{self, Write};
 
-use oxiflipper_files::{Data, Error, Fault, Items, Line, Part};
+use oxiflipper_files::{Data, Error, Fault, Items, Line, Part, Value};
 use oxiflipper_nfc::Protocol;
 use oxiflipper_nfc::file::{Head, Load, Stored};
 
@@ -25,6 +25,8 @@ const SECURITY: &str = "Security Status";
 const MISSING: &str = "Blocks not read";
 
 const KEYS: [&str; 10] = [DSFID, AFI, IC, LOCK_DSFID, LOCK_AFI, COUNT, SIZE, DATA, SECURITY, MISSING];
+
+const LINES: usize = 18;
 
 /// Before version 4, the security status started with one byte for these two.
 const OLD_LOCK_DSFID: u8 = 0x01;
@@ -84,37 +86,37 @@ impl<'a> Saving<'a> {
     }
 
     /// Its part of a file, for whoever stands on it too.
-    pub fn lines<K: From<&'static str>>(&self) -> impl Iterator<Item = Line<'_, K>> {
+    pub fn lines(&self) -> impl Iterator<Item = Line<'_, &'static str>> {
+        (0..LINES).filter_map(|at| self.line(at))
+    }
+
+    /// A line by its place among all that there can be. None is one that this tag does not need.
+    fn line(&self, at: usize) -> Option<Line<'_, &'static str>> {
         let card = self.card;
-        let byte = |comment, key: &'static str, byte: &'a Option<u8>| {
-            let line = byte.as_ref().map(|byte| Line::Field(K::from(key), Data::Bytes(core::slice::from_ref(byte))));
-            line.is_some().then_some(Line::Comment(comment)).into_iter().chain(line)
+        let byte = |key, byte: &'a Option<u8>| {
+            byte.as_ref().map(|byte| Line::Field(key, Data::Bytes(core::slice::from_ref(byte))))
         };
-        let switch = |key: &'static str, is_on| Line::Field(K::from(key), Data::Switch(is_on));
-        let memory = (card.blocks() > 0).then(|| {
-            [
-                Line::Comment("Number of memory blocks, valid range = 1..256"),
-                Line::Field(K::from(COUNT), Data::Number(card.blocks().into())),
-                Line::Comment("Size of a single memory block, valid range = 01...20 (hex)"),
-                Line::Field(K::from(SIZE), Data::Bytes(core::slice::from_ref(card.size_ref()))),
-                Line::Field(K::from(DATA), Data::Items(&self.data)),
-                Line::Comment("Block Security Status: 01 = locked, 00 = not locked"),
-                Line::Field(K::from(SECURITY), Data::Items(&self.security)),
-            ]
-        });
-        let missing = (!card.is_whole()).then(|| Line::Field(K::from(MISSING), Data::Items(&self.missing)));
-        [Line::Comment("ISO15693-3 specific data")]
-            .into_iter()
-            .chain(byte("Data Storage Format Identifier", DSFID, &card.dsfid))
-            .chain(byte("Application Family Identifier", AFI, &card.afi))
-            .chain(byte("IC Reference - Vendor specific meaning", IC, &card.ic))
-            .chain([
-                Line::Comment("Lock Bits"),
-                switch(LOCK_DSFID, card.is_dsfid_locked),
-                switch(LOCK_AFI, card.is_afi_locked),
-            ])
-            .chain(memory.into_iter().flatten())
-            .chain(missing)
+        let (is_there, line) = match at {
+            0 => (true, Line::Comment("ISO15693-3 specific data")),
+            1 => (card.dsfid.is_some(), Line::Comment("Data Storage Format Identifier")),
+            2 => return byte(DSFID, &card.dsfid),
+            3 => (card.afi.is_some(), Line::Comment("Application Family Identifier")),
+            4 => return byte(AFI, &card.afi),
+            5 => (card.ic.is_some(), Line::Comment("IC Reference - Vendor specific meaning")),
+            6 => return byte(IC, &card.ic),
+            7 => (true, Line::Comment("Lock Bits")),
+            8 => (true, Line::Field(LOCK_DSFID, Data::Switch(card.is_dsfid_locked))),
+            9 => (true, Line::Field(LOCK_AFI, Data::Switch(card.is_afi_locked))),
+            10 => (card.blocks() > 0, Line::Comment("Number of memory blocks, valid range = 1..256")),
+            11 => (card.blocks() > 0, Line::Field(COUNT, Data::Number(card.blocks().into()))),
+            12 => (card.blocks() > 0, Line::Comment("Size of a single memory block, valid range = 01...20 (hex)")),
+            13 => (card.blocks() > 0, Line::Field(SIZE, Data::Bytes(core::slice::from_ref(card.size_ref())))),
+            14 => (card.blocks() > 0, Line::Field(DATA, Data::Items(&self.data))),
+            15 => (card.blocks() > 0, Line::Comment("Block Security Status: 01 = locked, 00 = not locked")),
+            16 => (card.blocks() > 0, Line::Field(SECURITY, Data::Items(&self.security))),
+            _ => (!card.is_whole(), Line::Field(MISSING, Data::Items(&self.missing))),
+        };
+        is_there.then_some(line)
     }
 }
 
@@ -180,6 +182,14 @@ impl<'a> Loading<'a> {
     }
 }
 
+fn byte(value: Value<'_>) -> Result<u8, Error> {
+    value.bytes().one()
+}
+
+fn switch(value: Value<'_>) -> Result<bool, Error> {
+    value.switches().one()
+}
+
 impl Load for Loading<'_> {
     fn open(&mut self, head: &Head) -> Result<(), Fault> {
         self.card.clear();
@@ -200,17 +210,17 @@ impl Load for Loading<'_> {
         }
         let value = field.value;
         match field.key {
-            DSFID => self.card.dsfid = Some(value.bytes().one()?),
-            AFI => self.card.afi = Some(value.bytes().one()?),
-            IC => self.card.ic = Some(value.bytes().one()?),
-            LOCK_DSFID => self.card.is_dsfid_locked = value.switches().one()?,
-            LOCK_AFI => self.card.is_afi_locked = value.switches().one()?,
+            DSFID => self.card.dsfid = Some(byte(value)?),
+            AFI => self.card.afi = Some(byte(value)?),
+            IC => self.card.ic = Some(byte(value)?),
+            LOCK_DSFID => self.card.is_dsfid_locked = switch(value)?,
+            LOCK_AFI => self.card.is_afi_locked = switch(value)?,
             COUNT => {
                 self.blocks = Some(value.numbers().one()?);
                 self.format();
             }
             SIZE => {
-                let size = value.bytes().one()?;
+                let size = byte(value)?;
                 if usize::from(size) > LARGEST_BLOCK {
                     return Err(value.error(Fault::OutOfRange));
                 }

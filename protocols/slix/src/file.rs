@@ -3,7 +3,7 @@
 //! The part of a card file that a SLIX has, after the one of every tag. A line is only there for a model that has what it
 //! says, as Momentum has it.
 
-use oxiflipper_files::{Data, Error, Fault, Line, Part};
+use oxiflipper_files::{Data, Error, Fault, Line, Part, Value};
 use oxiflipper_iso15693::Card;
 use oxiflipper_nfc::Protocol;
 use oxiflipper_nfc::file::{Head, Load, Stored};
@@ -39,6 +39,8 @@ const KEYS: [&str; 13] = [
     EAS,
 ];
 
+const LINES: usize = 19;
+
 /// What the file has for a signature that nobody read.
 const NO_SIGNATURE: [u8; 32] = [0; 32];
 
@@ -57,6 +59,53 @@ impl<'a> Saving<'a> {
         let below = oxiflipper_iso15693::Saving::new(card);
         Model::of(card.uid).map(|model| Self { below, card, slix, model })
     }
+
+    /// A line by its place among all that there can be. None is one that this model does not have.
+    fn line(&self, at: usize) -> Option<Line<'_, &'static str>> {
+        let slix = self.slix;
+        let is_slix2 = self.model == Model::Slix2;
+        let (is_there, line) = match at {
+            0 => (true, Line::Comment("SLIX specific data")),
+            1 => (
+                true,
+                Line::Comment(
+                    "SLIX capabilities field affects emulation modes. Possible options: Default, AcceptAllPasswords",
+                ),
+            ),
+            2 => {
+                let capability = if slix.takes_any_password { ANY_PASSWORD } else { DEFAULT };
+                (true, Line::Field(CAPABILITIES, Data::Text(capability)))
+            }
+            3 => {
+                (true, Line::Comment("Passwords are optional. If a password is omitted, a default value will be used"))
+            }
+            4..9 => {
+                let password = Password::ALL[at - 4];
+                let bytes = &slix.passwords[password as usize];
+                (self.model.has(password), Line::Field(KEYS[password as usize], Data::Bytes(bytes)))
+            }
+            9 => (
+                is_slix2,
+                Line::Comment(
+                    "This is the card's secp128r1 elliptic curve signature. It can not be calculated without knowing \
+                     NXP's private key.",
+                ),
+            ),
+            10 => {
+                let signature = slix.signature.as_ref().unwrap_or(&NO_SIGNATURE);
+                (is_slix2, Line::Field(SIGNATURE, Data::Bytes(signature)))
+            }
+            11 => (self.model.has(Password::Privacy), Line::Field(PRIVACY, Data::Switch(slix.is_private))),
+            12 => (is_slix2, Line::Comment("Protection pointer configuration")),
+            13 => (is_slix2, Line::Field(POINTER, Data::Bytes(core::slice::from_ref(&slix.pointer)))),
+            14 => (is_slix2, Line::Field(CONDITION, Data::Bytes(core::slice::from_ref(&slix.condition.0)))),
+            15 => (true, Line::Comment("SLIX Lock Bits")),
+            16 => (true, Line::Field(LOCK_EAS, Data::Switch(slix.is_eas_locked))),
+            17 => (is_slix2, Line::Field(LOCK_CONDITION, Data::Switch(slix.is_condition_locked))),
+            _ => (slix.has_eas, Line::Field(EAS, Data::Switch(true))),
+        };
+        is_there.then_some(line)
+    }
 }
 
 impl Stored for Saving<'_> {
@@ -71,44 +120,7 @@ impl Stored for Saving<'_> {
     }
 
     fn part(&self) -> impl Iterator<Item = Line<'_, Self::Key>> {
-        let (slix, model) = (self.slix, self.model);
-        let passwords = Password::ALL
-            .into_iter()
-            .filter(move |password| model.has(*password))
-            .map(|password| Line::Field(KEYS[password as usize], Data::Bytes(&slix.passwords[password as usize])));
-        let only = move |models: &[Model], line| models.contains(&model).then_some(line);
-        let slix2 = &[Model::Slix2][..];
-        let hides = &[Model::SlixS, Model::SlixL, Model::Slix2][..];
-        let switch = |key, is_on| Line::Field(key, Data::Switch(is_on));
-        let capability = if slix.takes_any_password { ANY_PASSWORD } else { DEFAULT };
-        let signature = slix.signature.as_ref().unwrap_or(&NO_SIGNATURE);
-        let start = [
-            Line::Comment("SLIX specific data"),
-            Line::Comment(
-                "SLIX capabilities field affects emulation modes. Possible options: Default, AcceptAllPasswords",
-            ),
-            Line::Field(CAPABILITIES, Data::Text(capability)),
-            Line::Comment("Passwords are optional. If a password is omitted, a default value will be used"),
-        ];
-        let rest = [
-            only(
-                slix2,
-                Line::Comment(
-                    "This is the card's secp128r1 elliptic curve signature. It can not be calculated without knowing \
-                     NXP's private key.",
-                ),
-            ),
-            only(slix2, Line::Field(SIGNATURE, Data::Bytes(signature))),
-            only(hides, switch(PRIVACY, slix.is_private)),
-            only(slix2, Line::Comment("Protection pointer configuration")),
-            only(slix2, Line::Field(POINTER, Data::Bytes(core::slice::from_ref(&slix.pointer)))),
-            only(slix2, Line::Field(CONDITION, Data::Bytes(core::slice::from_ref(&slix.condition.0)))),
-            Some(Line::Comment("SLIX Lock Bits")),
-            Some(switch(LOCK_EAS, slix.is_eas_locked)),
-            only(slix2, switch(LOCK_CONDITION, slix.is_condition_locked)),
-            slix.has_eas.then_some(switch(EAS, true)),
-        ];
-        self.below.lines().chain(start).chain(passwords).chain(rest.into_iter().flatten())
+        self.below.lines().chain((0..LINES).filter_map(|at| self.line(at)))
     }
 }
 
@@ -125,6 +137,10 @@ impl<'a> Loading<'a> {
     pub fn new(card: &'a mut Card, slix: &'a mut Slix) -> Self {
         Self { below: oxiflipper_iso15693::Loading::new(card), slix, seen: 0 }
     }
+}
+
+fn switch(value: Value<'_>) -> Result<bool, Error> {
+    value.switches().one()
 }
 
 impl Load for Loading<'_> {
@@ -155,12 +171,12 @@ impl Load for Loading<'_> {
                 };
             }
             SIGNATURE => self.slix.signature = Some(value.bytes().all()?).filter(|bytes| *bytes != NO_SIGNATURE),
-            PRIVACY => self.slix.is_private = value.switches().one()?,
+            PRIVACY => self.slix.is_private = switch(value)?,
             POINTER => self.slix.pointer = value.bytes().one()?,
             CONDITION => self.slix.condition = Condition(value.bytes().one()?),
-            LOCK_EAS => self.slix.is_eas_locked = value.switches().one()?,
-            LOCK_CONDITION => self.slix.is_condition_locked = value.switches().one()?,
-            EAS => self.slix.has_eas = value.switches().one()?,
+            LOCK_EAS => self.slix.is_eas_locked = switch(value)?,
+            LOCK_CONDITION => self.slix.is_condition_locked = switch(value)?,
+            EAS => self.slix.has_eas = switch(value)?,
             _ => self.slix.passwords[at] = value.bytes().all()?,
         }
         Ok(true)

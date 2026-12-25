@@ -10,7 +10,7 @@ use oxiflipper_nfc::Protocol;
 use oxiflipper_nfc::file::{Head, Load, Stored};
 
 use crate::card::MOST_SYSTEMS;
-use crate::records::{Area, Record, Service, StoredBlock, System};
+use crate::records::{self, Area, Record, Service, StoredBlock, System};
 use crate::{Card, Family, Identity, Kind, LiteBlock};
 
 const VERSION: &str = "Data format version";
@@ -269,56 +269,86 @@ impl<'a> Saving<'a> {
         }
     }
 
-    fn lite(&self) -> impl Iterator<Item = Line<'_, Key>> {
+    /// A line of a Lite by its number.
+    fn lite(&self, at: usize) -> Option<Line<'_, Key>> {
         let card = self.card;
-        let head = [
-            Line::Comment("Felica Lite specific data"),
-            Line::Field(Key::Named(BLOCKS), Data::Number(card.blocks.into())),
-            Line::Field(Key::Named(READ), Data::Number(card.read.into())),
-        ];
-        let blocks = (0..card.blocks).map(|at| Line::Field(Key::Block(at), Data::Bytes(card.cell(at.into()))));
-        let is_cut = card.missing().next().is_some();
-        let missing = is_cut.then_some(Line::Field(Key::Named(MISSING), Data::Items(&self.missing)));
-        head.into_iter().chain(blocks).chain(missing)
+        let blocks = usize::from(card.blocks);
+        Some(match at {
+            0 => Line::Comment("Felica Lite specific data"),
+            1 => Line::Field(Key::Named(BLOCKS), Data::Number(card.blocks.into())),
+            2 => Line::Field(Key::Named(READ), Data::Number(card.read.into())),
+            _ if at - 3 < blocks => Line::Field(Key::Block(at as u8 - 3), Data::Bytes(card.cell(at - 3))),
+            _ if at - 3 == blocks && card.missing().next().is_some() => {
+                Line::Field(Key::Named(MISSING), Data::Items(&self.missing))
+            }
+            _ => return None,
+        })
     }
 
-    fn standard(&self) -> impl Iterator<Item = Line<'_, Key>> {
-        let count = self.card.systems().count() as u32;
-        [Line::Comment("Felica Standard specific data"), Line::Field(Key::Named(SYSTEMS), Data::Number(count))]
-            .into_iter()
-            .chain(self.card.systems().flat_map(|system| self.system(system)))
+    fn standard(&self, at: usize) -> Option<Line<'_, Key>> {
+        match at {
+            0 => Some(Line::Comment("Felica Standard specific data")),
+            1 => Some(count(SYSTEMS, self.card.systems().count())),
+            _ => {
+                let mut at = at - 2;
+                self.card.systems().find_map(|system| self.system(system, &mut at))
+            }
+        }
     }
 
-    fn system(&self, system: System<'a>) -> impl Iterator<Item = Line<'_, Key>> {
-        let count = |key, count: usize| Line::Field(Key::Named(key), Data::Number(count as u32));
-        let record = |key: fn(u16) -> Key, (number, at)| Line::Field(key(number), Data::Item(&self.records, at));
-        let areas = (0..).zip(system.placed_areas().map(|(at, _)| at));
-        let services = (0..).zip(system.placed_services().map(|(at, _)| at));
-        let blocks = (0..).zip(system.placed_blocks().map(|(at, _)| at));
+    /// A line of a system by its number, or None with the number that is left for the next systems.
+    fn system(&self, system: System<'a>, at: &mut usize) -> Option<Line<'_, Key>> {
         let index = usize::from(system.index);
-        let cut = (!system.is_listed()).then_some(Line::Field(Key::Named(IS_CUT), Data::Switch(true)));
+        let [areas, services, blocks] =
+            [records::Kind::Area, records::Kind::Service, records::Kind::Block].map(|sort| system.places(sort).count());
+        let is_cut = !system.is_listed();
         let has_unread = system.unread().next().is_some();
-        let unread = has_unread.then_some(Line::Field(Key::Named(UNREAD), Data::Item(&self.unread, index)));
-        [
-            Line::Empty,
-            Line::Empty,
-            Line::Field(Key::System(system.index), Data::Item(&self.codes, index)),
-            Line::Empty,
-            count(AREAS, areas.clone().count()),
-        ]
-        .into_iter()
-        .chain(areas.map(move |area| record(Key::Area, area)))
-        .chain([Line::Empty, count(SERVICES, services.clone().count())])
-        .chain(services.map(move |service| record(Key::Service, service)))
-        .chain([
-            Line::Empty,
-            Line::Field(Key::Named(TREE), Data::Item(&self.tree, index)),
-            count(PUBLIC_BLOCKS, blocks.clone().count()),
-        ])
-        .chain(blocks.map(move |block| record(Key::PublicBlock, block)))
-        .chain(cut)
-        .chain(unread)
+        let lengths = [5, areas, 2, services, 3, blocks, is_cut.into(), has_unread.into()];
+        let part = lengths.iter().position(|length| {
+            let is_here = *at < *length;
+            *at -= if is_here { 0 } else { *length };
+            is_here
+        })?;
+        let record = |key: fn(u16) -> Key, sort| {
+            let place = system.places(sort).nth(*at).unwrap_or_default();
+            Line::Field(key(*at as u16), Data::Item(&self.records, place))
+        };
+        Some(match (part, *at) {
+            (0, 2) => Line::Field(Key::System(system.index), Data::Item(&self.codes, index)),
+            (0, 4) => count(AREAS, areas),
+            (1, _) => record(Key::Area, records::Kind::Area),
+            (2, 1) => count(SERVICES, services),
+            (3, _) => record(Key::Service, records::Kind::Service),
+            (4, 1) => Line::Field(Key::Named(TREE), Data::Item(&self.tree, index)),
+            (4, 2) => count(PUBLIC_BLOCKS, blocks),
+            (5, _) => record(Key::PublicBlock, records::Kind::Block),
+            (6, _) => Line::Field(Key::Named(IS_CUT), Data::Switch(true)),
+            (7, _) => Line::Field(Key::Named(UNREAD), Data::Item(&self.unread, index)),
+            _ => Line::Empty,
+        })
     }
+
+    fn line(&self, at: usize) -> Option<Line<'_, Key>> {
+        Some(match at {
+            0 => Line::Comment("FeliCa specific data"),
+            1 => count(VERSION, NOW as usize),
+            2 => Line::Field(Key::Named(IDM), Data::Bytes(&self.card.identity.idm)),
+            3 => Line::Field(Key::Named(PMM), Data::Bytes(&self.card.identity.pmm)),
+            4 => Line::Field(Key::Named(IC), Data::Item(&self.ic, 0)),
+            5 => Line::Empty,
+            _ => {
+                return match self.card.kind() {
+                    Kind::Lite => self.lite(at - 6),
+                    Kind::Standard => self.standard(at - 6),
+                    Kind::Other => None,
+                };
+            }
+        })
+    }
+}
+
+fn count(key: &'static str, count: usize) -> Line<'static, Key> {
+    Line::Field(Key::Named(key), Data::Number(count as u32))
 }
 
 impl Stored for Saving<'_> {
@@ -333,17 +363,7 @@ impl Stored for Saving<'_> {
     }
 
     fn part(&self) -> impl Iterator<Item = Line<'_, Key>> {
-        let head = [
-            Line::Comment("FeliCa specific data"),
-            Line::Field(Key::Named(VERSION), Data::Number(NOW)),
-            Line::Field(Key::Named(IDM), Data::Bytes(&self.card.identity.idm)),
-            Line::Field(Key::Named(PMM), Data::Bytes(&self.card.identity.pmm)),
-            Line::Field(Key::Named(IC), Data::Item(&self.ic, 0)),
-            Line::Empty,
-        ];
-        let lite = (self.card.kind() == Kind::Lite).then(|| self.lite());
-        let standard = (self.card.kind() == Kind::Standard).then(|| self.standard());
-        head.into_iter().chain(lite.into_iter().flatten()).chain(standard.into_iter().flatten())
+        (0..).map_while(|at| self.line(at))
     }
 }
 
@@ -358,7 +378,7 @@ pub struct Loading<'a> {
     pmm: Option<[u8; 8]>,
     has_blocks: bool,
     has_read: bool,
-    systems: Option<usize>,
+    systems: Option<u32>,
     /// The system whose lines come now.
     now: Option<Now>,
 }
@@ -376,15 +396,15 @@ struct Now {
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
 struct Counted {
-    there: u16,
-    all: Option<u16>,
+    there: u32,
+    all: Option<u32>,
 }
 
 impl Counted {
     /// Whether this line is the next one, and not one that was there before.
     fn is_next(&mut self, number: Option<u16>) -> bool {
-        let is_next = number == Some(self.there) && self.all.is_some_and(|all| self.there < all);
-        self.there += u16::from(is_next);
+        let is_next = number.map(u32::from) == Some(self.there) && self.all.is_some_and(|all| self.there < all);
+        self.there += u32::from(is_next);
         is_next
     }
 
@@ -393,7 +413,7 @@ impl Counted {
     }
 
     fn take(&mut self, value: Value<'_>) -> Result<(), Error> {
-        let all = value.numbers().one()?;
+        let all = number(value)?;
         self.all = self.all.or(Some(all));
         Ok(())
     }
@@ -423,26 +443,23 @@ impl<'a> Loading<'a> {
     fn read_lite(&mut self, key: &str, value: Value<'_>) -> Result<bool, Error> {
         match key {
             BLOCKS if !self.has_blocks => {
-                self.card.blocks = value.numbers::<u8>().one()?;
-                if usize::from(self.card.blocks) > LiteBlock::COUNT {
-                    return Err(value.error(Fault::OutOfRange));
-                }
+                self.card.blocks = count_of_blocks(value)?;
                 self.has_blocks = true;
             }
             READ if !self.has_read => {
-                self.card.read = value.numbers().one()?;
+                self.card.read = count_of_blocks(value)?;
                 self.has_read = true;
             }
             MISSING => {
-                for at in value.numbers::<usize>() {
-                    let block = LiteBlock::all().nth(at?).ok_or(value.error(Fault::OutOfRange))?;
+                for at in value.numbers::<u8>() {
+                    let block = LiteBlock::at(at?.into()).ok_or(value.error(Fault::OutOfRange))?;
                     self.card.forget(block);
                 }
             }
             BLOCKS | READ => {}
             _ => {
-                let number = key.strip_prefix(BLOCK).and_then(|number| number.parse().ok());
-                let Some(block) = number.and_then(|at| LiteBlock::all().nth(at)) else { return Ok(false) };
+                let number = key.strip_prefix(BLOCK).and_then(|number| number.parse::<u8>().ok());
+                let Some(block) = number.and_then(|at| LiteBlock::at(at.into())) else { return Ok(false) };
                 if self.card.block(block).is_none() {
                     let bytes = value.bytes().all::<18>()?;
                     let (status, data) = bytes.split_at(2);
@@ -467,8 +484,8 @@ impl<'a> Loading<'a> {
     fn read_standard(&mut self, key: &str, value: Value<'_>) -> Result<bool, Error> {
         let wrong = value.error(Fault::Unknown);
         if key == SYSTEMS {
-            let count = value.numbers::<usize>().one()?;
-            if count > MOST_SYSTEMS {
+            let count = number(value)?;
+            if count as usize > MOST_SYSTEMS {
                 return Err(value.error(Fault::OutOfRange));
             }
             self.systems = self.systems.or(Some(count));
@@ -477,8 +494,8 @@ impl<'a> Loading<'a> {
         let hex = |prefix: &str| u16::from_str_radix(key.strip_prefix(prefix)?, 16).ok();
         if let Some(index) = hex(SYSTEM) {
             let there = self.card.systems().count();
-            if usize::from(index) == there && self.systems.is_some_and(|count| there < count) {
-                let code = after(value.text()?, "").ok_or(wrong)?;
+            if usize::from(index) == there && self.systems.is_some_and(|count| there < count as usize) {
+                let code = u16::from_str_radix(value.text()?, 16).map_err(|_| wrong)?;
                 self.close();
                 self.card.add_system(code);
                 let start = self.card.add(Record::System { is_listed: true });
@@ -537,24 +554,43 @@ impl<'a> Loading<'a> {
     /// Not all blocks of a service of this system are there.
     fn leave_unread(&mut self, code: u16) {
         let last = self.card.systems().last();
-        let place = last.and_then(|system| system.placed_services().find(|(_, service)| service.code == code));
-        if let Some((at, _)) = place {
+        let place = last.and_then(|system| system.place_of(code));
+        if let Some(at) = place {
             self.card.change(at, Record::Service(Service { code, is_read: false }));
         }
     }
 }
 
+fn number(value: Value<'_>) -> Result<u32, Error> {
+    value.numbers().one()
+}
+
+fn eight_bytes(value: Value<'_>) -> Result<[u8; 8], Error> {
+    value.bytes().all()
+}
+
+/// How many blocks of a Lite there are.
+fn count_of_blocks(value: Value<'_>) -> Result<u8, Error> {
+    let count = number(value)?;
+    if count as usize > LiteBlock::COUNT { Err(value.error(Fault::OutOfRange)) } else { Ok(count as u8) }
+}
+
+/// The text that comes right after these words. The search of `core` for a text in another one takes more than a kilobyte.
+fn rest<'a>(text: &'a str, words: &str) -> Option<&'a str> {
+    let start = text.as_bytes().windows(words.len()).position(|window| window == words.as_bytes())?;
+    text.get(start + words.len()..)
+}
+
 /// The number in hexadecimal that comes right after these words.
 fn after(text: &str, words: &str) -> Option<u16> {
-    let (_, rest) = text.split_once(words)?;
-    let end = rest.find(|digit: char| !digit.is_ascii_hexdigit()).unwrap_or(rest.len());
-    u16::from_str_radix(&rest[..end], 16).ok()
+    let rest = rest(text, words)?;
+    let end = rest.bytes().position(|digit| !digit.is_ascii_hexdigit()).unwrap_or(rest.len());
+    u16::from_str_radix(rest.get(..end)?, 16).ok()
 }
 
 fn data(text: &str) -> Option<[u8; 16]> {
-    let (_, rest) = text.split_once("Data: ")?;
     let mut data = [0; 16];
-    let mut words = rest.split_ascii_whitespace();
+    let mut words = rest(text, "Data: ")?.split_ascii_whitespace();
     for byte in &mut data {
         *byte = oxiflipper_files::hex_byte(words.next()?).ok()?;
     }
@@ -575,9 +611,9 @@ impl Load for Loading<'_> {
         let (key, value) = (field.key, field.value);
         if !self.is_identified() {
             match key {
-                VERSION if self.version.is_none() => self.version = Some(value.numbers().one()?),
-                IDM if self.idm.is_none() => self.idm = Some(value.bytes().all()?),
-                PMM if self.pmm.is_none() => self.pmm = Some(value.bytes().all()?),
+                VERSION if self.version.is_none() => self.version = Some(number(value)?),
+                IDM if self.idm.is_none() => self.idm = Some(eight_bytes(value)?),
+                PMM if self.pmm.is_none() => self.pmm = Some(eight_bytes(value)?),
                 _ => return Ok(false),
             }
             self.identify();
