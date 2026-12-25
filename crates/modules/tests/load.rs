@@ -2,6 +2,8 @@
 
 //! That the image is moved right is not tested here. `cargo modules` compares each module with what the linker makes.
 
+#![allow(clippy::unwrap_used, reason = "a test that cannot go on has failed")]
+
 use embassy_futures::block_on;
 use oxiflipper_modules::{Build, Bytes, HEADER, Listed, Moves, Refusal, header, read};
 use sha2::{Digest, Sha256};

@@ -31,7 +31,7 @@ fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {
                 let hash = bytes(hash)?;
                 write!(
                     listed,
-                    "Listed {{ name: {name:?}, hash: {hash:?}, image: {image}, zeros: {zeros}, moves: {moves} }},"
+                    "oxiflipper_modules::Listed {{ name: {name:?}, hash: {hash:?}, image: {image}, zeros: {zeros}, moves: {moves} }},"
                 )?;
                 write!(files, "({name:?}, include_bytes!({:?})),", folder.join(format!("{name}.mod")))?;
             }
@@ -43,7 +43,7 @@ fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {
 
 fn describe(build: &[u8], listed: &str, files: &str) -> String {
     format!(
-        "use oxiflipper_modules::{{Build, Listed, Manifest}};
+        "use oxiflipper_modules::{{Build, Manifest}};
          pub static MANIFEST: Manifest = Manifest {{ build: Build({build:?}), modules: &[{listed}] }};
          /// The files themselves, for a test that has no card.
          pub static FILES: &[(&str, &[u8])] = &[{files}];"

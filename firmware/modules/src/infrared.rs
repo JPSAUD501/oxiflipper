@@ -40,6 +40,7 @@ pub enum Work {
     Listen,
 }
 
+#[expect(clippy::large_enum_variant, reason = "nearly all of them are buttons, and there is no heap")]
 pub enum Event {
     Button(Line, Place),
     Read,
