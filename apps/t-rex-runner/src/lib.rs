@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! T-Rex Runner. A dinosaur runs, OK or Up lets it jump, and it gets faster with each cactus that it leaves behind.
+
+#![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
+
+mod art;
+mod game;
+
+use oxiflipper_arcade::{Arcade, Best, Game, Went, number};
+use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, Key, LINE, Line, Weight, numerals_width};
+use oxiflipper_files::Kind;
+use oxiflipper_kit::{About, Both, Card, Group, Language, License, Origin, Random, Scene, Step};
+
+use art::{LARGE, Look, SMALL};
+use game::{CACTUS, PLACE, Run, TALL};
+
+pub type App = Arcade<Run>;
+
+const BEST_WORD: Both<&'static str> = Both { english: "Best", portuguese: "Recorde" };
+
+/// Steps for each leg.
+const LEG: u32 = 4;
+/// What lies on the ground, from the left and down, in dots. It comes again after the width of the display.
+const STONES: [(i32, i32, i32); 9] =
+    [(3, 3, 2), (17, 5, 3), (31, 2, 1), (44, 4, 2), (58, 6, 1), (71, 3, 3), (86, 5, 1), (101, 2, 2), (115, 5, 3)];
+
+impl Game for Run {
+    const ABOUT: About = About {
+        id: "t_rex_runner",
+        name: Both { english: "T-Rex Runner", portuguese: "T-Rex Runner" },
+        purpose: Both { english: "Run and jump over the cactuses", portuguese: "Corra e pule os cactos" },
+        group: Group::Games,
+        folder: "t_rex_runner",
+        old_folder: None,
+        origin: Origin::Follows {
+            source: "https://github.com/Next-Flip/Momentum-Apps/tree/dev/t_rex_runner",
+            authors: "Rrycbarm",
+            license: License::Gpl3,
+            notice: include_str!("../NOTICE"),
+        },
+    };
+    const SCENES: &'static [Scene] = &[
+        Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
+        Scene { name: "with a best", card: BEST, steps: &[] },
+        Scene { name: "in the middle of a game", card: BEST, steps: GAME },
+        Scene { name: "in the air", card: BEST, steps: JUMP },
+        Scene { name: "paused", card: BEST, steps: &[OK, Step::Press(Key::Back)] },
+        Scene { name: "over", card: BEST, steps: LOST },
+        Scene { name: "over, with a best that is not on the card", card: Card::Out, steps: LOST },
+    ];
+    const BEST: Best = Best::Ours(&[Kind { name: "Oxiflipper T-Rex Runner Best", versions: 1..=1, kind: () }]);
+    const PACE: u32 = 50;
+    const HOW: Both<&'static str> =
+        Both { english: "OK jumps. Avoid the cactuses", portuguese: "OK pula. Não toque nos cactos" };
+    const COUNTS: Both<&'static str> = Both { english: "Cactuses", portuguese: "Cactos" };
+
+    fn new() -> Self {
+        Self::default()
+    }
+
+    fn picture(&self) -> &'static Drawing {
+        &LARGE.runs[0]
+    }
+
+    fn score(&self) -> u32 {
+        self.passed
+    }
+
+    fn press(&mut self, key: Key, _random: &mut Random) {
+        if matches!(key, Key::Ok | Key::Up) {
+            self.jump();
+        }
+    }
+
+    fn step(&mut self, _way: i32, random: &mut Random) -> Went {
+        self.step(|count| random.below(count))
+    }
+
+    fn draw(&self, best: u32, language: Language, canvas: &mut Canvas<'_>) {
+        let (score, best) = (number(self.passed), best.max(self.passed));
+        let word = BEST_WORD.of(language);
+        if canvas.is_portrait() {
+            let middle = canvas.width() / 2;
+            canvas.write_numerals(score.as_str(), middle - numerals_width(score.as_str()) / 2, 10);
+            canvas.write(word, middle, 30, Align::Center, Weight::Regular);
+            canvas.write(number(best).as_str(), middle, 30 + LINE, Align::Center, Weight::Bold);
+            self.draw_run(&SMALL, 2, 96, canvas);
+        } else {
+            let best = Line::from_format(format_args!("{word} {best}"));
+            canvas.write(best.as_str(), 2, 2, Align::Left, Weight::Regular);
+            canvas.write(score.as_str(), canvas.width() - 2, 1, Align::Right, Weight::Bold);
+            self.draw_run(&LARGE, 1, 56, canvas);
+        }
+    }
+}
+
+impl Run {
+    /// With so many dots of the rules in one of the display, and the ground at this height.
+    fn draw_run(&self, look: &Look, scale: i32, ground: i32, canvas: &mut Canvas<'_>) {
+        let width = canvas.width();
+        canvas.fill(Area::new(0, ground, width, 1), Ink::Dark);
+        let ran = (self.ran / scale as u32 % width as u32) as i32;
+        for (x, y, length) in STONES.into_iter().filter(|(x, _, _)| *x < width) {
+            // One that leaves on the left comes in again on the right.
+            for x in [x - ran, x - ran + width] {
+                canvas.fill(Area::new(x, ground + y, length, 1), Ink::Dark);
+            }
+        }
+        let dinosaur = match self.steps / LEG % 2 {
+            _ if self.is_in_the_air() => &look.jumps,
+            0 => &look.runs[0],
+            _ => &look.runs[1],
+        };
+        canvas.draw(dinosaur, PLACE / scale, ground - (TALL + self.height()) / scale);
+        if let Some(cactus) = self.cactus {
+            canvas.draw(&look.cactus, cactus / scale, ground - CACTUS / scale);
+        }
+    }
+}
+
+const BEST: Card = Card::In(&[("best.txt", "Filetype: Oxiflipper T-Rex Runner Best\nVersion: 1\nBest: 24\n")]);
+const OK: Step = Step::Press(Key::Ok);
+/// The jump that ends the first one is over a cactus, and so is the one that ends the second.
+const JUMP: &[Step] = &[OK, OK, Step::Wait(4_000), OK];
+const GAME: &[Step] = &[OK, OK, Step::Wait(4_000), OK, Step::Wait(3_000), OK, Step::Wait(1_000)];
+const LOST: &[Step] = &[OK, OK, Step::Wait(4_000), OK, Step::Wait(3_000), OK, Step::Wait(60_000)];
