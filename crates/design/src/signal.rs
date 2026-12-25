@@ -10,8 +10,8 @@ pub enum Signal {
     Failed,
     /// The device reads, listens or counts, and nothing outside notices. It lasts for as long as the work does.
     Working,
-    /// The device acts on something else: it sends, answers a reader, or types on a computer. It lasts for as long as that
-    /// does. Only the person starts it, so it does not go on by itself after something came over it.
+    /// The device acts on something else: it sends, answers a reader, or types on a computer. It lasts for as long as
+    /// that does. Only the person starts it, so it does not go on by itself after something came over it.
     Sending,
     /// Something wants the person back. It lasts until a key is pressed.
     Attention,

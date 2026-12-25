@@ -8,7 +8,7 @@
 use std::mem::discriminant;
 
 use oxiflipper_design::{
-    Alphabet, Canvas, Dial, Frame, Icon, Key, Keyboard, Line, Scroll, Signal, Touch, Turn, Typing, free_name,
+    Alphabet, Canvas, Dial, Frame, HOLD, Icon, Key, Keyboard, Line, Scroll, Signal, Touch, Turn, Typing, free_name,
     is_same_name, leap, step, within,
 };
 use oxiflipper_ui::{App, Change, Code, Condition, End, Language, Nature, Says, Settings, Shell};
@@ -17,7 +17,7 @@ mod draw;
 mod poses;
 
 use draw::Drawing;
-pub use poses::{EXTREMES, Pose, SCREENS};
+pub use poses::{EXTREMES, MOTIONS, Pose, SCREENS};
 
 const fn say(language: Language, english: &'static str, portuguese: &'static str) -> &'static str {
     match language {
@@ -77,6 +77,8 @@ const MORE: [(&str, &str, Icon); 6] = [
     ("Scripts", "Scripts", Icon::Keyboard),
     ("Settings", "Ajustes", Icon::Settings),
 ];
+/// Where they are in it.
+const SCRIPTS: usize = 4;
 /// Names for a card, and for a signal.
 const NAMES: [[(&str, &str, Icon); 3]; 2] = [
     [("Office", "Escritório", Icon::Badge), ("School", "Escola", Icon::Card), ("Building", "Prédio", Icon::Door)],
@@ -85,6 +87,10 @@ const NAMES: [[(&str, &str, Icon); 3]; 2] = [
 /// What was heard, how strong, and the code in it.
 const HEARD: [(&str, u8, &str); 4] =
     [("Princeton", 4, "5A3F01"), ("Princeton", 3, "5A3F02"), ("CAME 12 bits", 2, "5A3"), ("Princeton", 1, "7C3F01")];
+/// From here on the new version is being written.
+const COPIED: u8 = 60;
+/// The battery that an update needs, in percent.
+const ENOUGH: u8 = 30;
 /// The longest name that is typed here.
 const LETTERS: usize = 30;
 const BUTTONS: [(&str, &str); 7] = [
@@ -108,9 +114,20 @@ const TABS: [Icon; 5] = [Icon::Read, Icon::Star, Icon::Remote, Icon::Card, Icon:
 pub enum About {
     /// A card that was read, and not saved.
     Read,
-    /// One of [`HEARD`], and not saved.
+    /// One of `HEARD`, and not saved.
     Signal(usize),
     Thing(Thing),
+}
+
+/// Why nothing is installed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoUpdate {
+    Newest,
+    Battery,
+    /// The file did not come whole. The firmware is only written from one that did.
+    Copy,
+    /// The person stopped the copy.
+    Stopped,
 }
 
 #[derive(Clone, Debug)]
@@ -127,11 +144,13 @@ pub enum Screen {
         layer: Layer,
         next: Option<Layer>,
         pressed: Option<Key>,
+        /// OK is down, and what it sends goes on.
+        is_sending: bool,
     },
     Buttons {
         thing: Thing,
         selected: usize,
-        is_sent: bool,
+        sent: Sent,
     },
     Air {
         thing: Thing,
@@ -225,7 +244,23 @@ pub enum Screen {
     Running {
         percent: u8,
     },
+    /// The person stopped it, and it can go on from there.
+    Paused {
+        percent: u8,
+    },
     Searching,
+    /// Whether there is a newer version, and what is new in it.
+    Checking,
+    Update,
+    NoUpdate(NoUpdate),
+    News {
+        scroll: Scroll,
+    },
+    /// It is copied, which can be stopped, and then it is written, which cannot.
+    Updating {
+        percent: u8,
+    },
+    Updated,
     Language {
         selected: usize,
     },
@@ -250,6 +285,15 @@ pub enum Layer {
     Arrows,
 }
 
+/// What became of a button of a remote.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Sent {
+    Nothing,
+    /// For as long as OK is down.
+    Sending,
+    Done,
+}
+
 /// What was last sent to the air conditioner, which never answers. Anything but [`Air::Off`] turns it on.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Air {
@@ -262,6 +306,8 @@ enum Air {
 pub struct Gallery {
     pub shell: Shell<Flows>,
     now: u32,
+    /// What happened outside that the shell did not take yet.
+    late: Option<fn(&mut Flows) -> Change>,
 }
 
 /// Where the person is, and what they changed.
@@ -271,7 +317,7 @@ pub struct Flows {
     selected: [usize; TABS.len()],
     keyboard: Keyboard,
     /// A name that was left before it was saved, and what it was to change.
-    draft: Option<(About, Keyboard)>,
+    drafts: Vec<(About, Keyboard)>,
     dial: Dial,
     /// From 0 to 100.
     battery: u8,
@@ -290,9 +336,15 @@ pub struct Flows {
     saved: Vec<Thing>,
     /// The last one that was taken out, and from where, so that it goes back there.
     taken_out: Option<(Thing, usize)>,
-    /// What was read last and is not saved, one of each kind. It waits in the first tab, so that neither Back nor the next
-    /// reading throws it away.
+    /// What was read last and is not saved, one of each kind. It waits in the first tab, so that neither Back nor the
+    /// next reading throws it away.
     kept: Vec<Kept>,
+    /// How far the script got that the person stopped, until they end it. "Scripts" opens it there.
+    paused: Option<u8>,
+    /// A new version was written, and the device begins again with it.
+    restarts: bool,
+    /// There is nothing newer than what it runs.
+    is_newest: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -317,11 +369,23 @@ impl Gallery {
     }
 
     fn start(turn: Turn, language: Language, screen: Option<Screen>) -> Self {
+        let settings = Settings {
+            language,
+            turn,
+            is_left_handed: false,
+            sound: Some(true),
+            code: Code::new(&PASSCODE),
+            lock_after: LOCKS[0],
+        };
+        Self::with(settings, screen)
+    }
+
+    fn with(settings: Settings, screen: Option<Screen>) -> Self {
         let mut flows = Flows {
             stack: vec![Screen::Home { tab: 1 }],
             selected: [0; _],
             keyboard: Keyboard::new(Alphabet::Name, LETTERS),
-            draft: None,
+            drafts: Vec::new(),
             dial: Dial::new("433.920"),
             battery: 78,
             is_charging: false,
@@ -338,31 +402,40 @@ impl Gallery {
             saved: Vec::new(),
             taken_out: None,
             kept: Vec::new(),
+            paused: None,
+            restarts: false,
+            is_newest: false,
         };
         if let Some(screen) = screen {
             flows.open(screen);
         }
-        let settings = Settings {
-            language,
-            turn,
-            sideways: Turn::Landscape,
-            sound: Some(true),
-            code: Code::new(&PASSCODE),
-            lock_after: LOCKS[0],
-        };
         let mut shell = Shell::new(flows, settings);
+        shell.can_turn_off = true;
         shell.condition = Some(Condition { time: line("14:32"), battery: 78, charging: false });
-        Self { shell, now: 0 }
+        Self { shell, now: 0, late: None }
     }
 
     /// Presses keys one after the other, named as the person sees them.
     pub fn press(mut self, keys: &[Key]) -> Self {
-        keys.iter().for_each(|key| self.shell.touch(Touch::Press(*key)));
+        for key in keys {
+            let key = self.turn().pressed(*key);
+            self.down(key);
+            self.up(key);
+        }
         self
     }
 
+    /// The same, by a person who reads each picture before the next key.
+    pub fn press_slowly(self, keys: &[Key]) -> Self {
+        keys.iter().fold(self, |gallery, key| gallery.press(&[*key]).after(400))
+    }
+
+    /// The same, until it counts as held.
     pub fn hold(mut self, key: Key) -> Self {
-        self.shell.touch(Touch::Hold(key));
+        let key = self.turn().pressed(key);
+        self.down(key);
+        self = self.after(HOLD);
+        self.up(key);
         self
     }
 
@@ -378,30 +451,64 @@ impl Gallery {
         self
     }
 
+    /// Something happened outside, while the shell takes it.
+    fn happened(mut self, event: impl FnOnce(&mut Flows) -> Change) -> Self {
+        assert!(self.shell.happened(event), "nobody would hear of it");
+        self
+    }
+
     /// A computer asks to log in, whatever the person is doing.
     pub fn asked(mut self) -> Self {
-        self.shell.happened(|flows| {
+        self.late = Some(|flows| {
+            // It asks again for the same, and a no is for both.
+            if flows.stack.iter().any(|screen| matches!(screen, Screen::Login)) {
+                return Change::Stay;
+            }
+            // How the last one ended is no answer to this one, so it must not come back from under it.
+            flows.stack.retain(|screen| !matches!(screen, Screen::Allowed { is_login: true } | Screen::Expired));
             flows.open(Screen::Login);
             Change::Opened
         });
+        self.give_late();
         self
     }
 
     /// The computer does not wait for the answer any longer.
     pub fn expired(mut self) -> Self {
-        self.shell.happened(|flows| {
+        let is_there = self.shell.app().stack.iter().any(|screen| matches!(screen, Screen::Login));
+        // One that nobody saw yet only goes away.
+        self.late = is_there.then_some(|flows| {
             let Some(asks) = flows.stack.last_mut().filter(|screen| matches!(screen, Screen::Login)) else {
                 return Change::Stay;
             };
             *asks = Screen::Expired;
             Change::Opened
         });
+        self.give_late();
         self
+    }
+
+    /// What the shell does not take now is given again until it does.
+    fn give_late(&mut self) {
+        self.late = self.late.filter(|event| !self.shell.happened(event));
     }
 
     /// The key as it is on the device.
     pub fn down(&mut self, key: Key) {
+        // A device that is off starts with any of them here. The real one does with Back.
+        if self.shell.is_off() {
+            let settings = Settings { code: Code::new(&PASSCODE), ..self.shell.settings };
+            *self = Self { now: self.now, ..Self::with(settings, None) };
+            return self.start_up();
+        }
         self.shell.down(key, self.now);
+    }
+
+    /// As when the device was off.
+    pub fn start_up(&mut self) {
+        // What a computer asked went away with the connection.
+        self.late = None;
+        self.shell.start_up(self.now);
     }
 
     pub fn up(&mut self, key: Key) {
@@ -411,6 +518,14 @@ impl Gallery {
     pub fn tick(&mut self, now: u32) {
         self.now = now;
         self.shell.tick(now);
+        if self.shell.app().restarts {
+            self.shell.went_on(|flows| {
+                flows.restarts = false;
+                Change::Stay
+            });
+            self.start_up();
+        }
+        self.give_late();
         self.shell.picture();
     }
 
@@ -502,11 +617,15 @@ impl App for Flows {
     fn nature(&self) -> Nature {
         let Some(screen) = self.stack.last() else { return Nature::STILL };
         let says = match screen {
-            Screen::Sending(_) => Says::SendingWhileHeld,
+            Screen::Sending(_) | Screen::Tv { is_sending: true, .. } | Screen::Buttons { sent: Sent::Sending, .. } => {
+                Says::SendingWhileHeld
+            }
             Screen::Card(_) | Screen::Running { .. } => Says::Signal(Signal::Sending),
             Screen::Hold
             | Screen::Reading { .. }
             | Screen::Searching
+            | Screen::Checking
+            | Screen::Updating { percent: 0..COPIED }
             | Screen::Live { is_on: true, .. }
             | Screen::Spectrum { is_on: true, .. } => Says::Signal(Signal::Working),
             Screen::Sent(_)
@@ -514,8 +633,12 @@ impl App for Flows {
             | Screen::Deleted { .. }
             | Screen::Allowed { .. }
             | Screen::Found { about: About::Read, .. }
+            | Screen::Updated
             | Screen::Finished => Says::Signal(Signal::Done),
-            Screen::Moved | Screen::NoCard => Says::Signal(Signal::Failed),
+            Screen::Updating { .. } => Says::Critical,
+            Screen::NoUpdate(NoUpdate::Newest) => Says::Signal(Signal::Done),
+            Screen::NoUpdate(NoUpdate::Stopped) => Says::Nothing,
+            Screen::Moved | Screen::NoCard | Screen::NoUpdate(_) => Says::Signal(Signal::Failed),
             Screen::LowBattery => Says::Signal(Signal::Attention),
             Screen::Prompt | Screen::Login => Says::Asking,
             _ => Says::Nothing,
@@ -524,15 +647,22 @@ impl App for Flows {
             Screen::Hold => Some(End::Screen(1800)),
             Screen::Live { count, is_on: true, .. } if *count < HEARD.len() => Some(End::Screen(1800)),
             Screen::Reading { .. } => Some(End::Screen(120)),
-            Screen::Running { .. } => Some(End::Screen(200)),
+            Screen::Running { .. } | Screen::Updating { .. } => Some(End::Screen(200)),
+            Screen::Checking => Some(End::Screen(2400)),
             Screen::Sent(_) | Screen::Saved { .. } | Screen::Deleted { .. } => Some(End::Screen(1300)),
             // There is a sentence to read.
             Screen::Allowed { .. } | Screen::Expired => Some(End::Screen(2000)),
-            Screen::Tv { pressed: Some(_), .. } | Screen::Air { pressed: Some(_), .. } => Some(End::Mark(200)),
-            Screen::Buttons { is_sent: true, .. } | Screen::AirMore { is_sent: true, .. } => Some(End::Mark(600)),
+            Screen::Tv { pressed: Some(_), is_sending: false, .. } | Screen::Air { pressed: Some(_), .. } => {
+                Some(End::Mark(200))
+            }
+            Screen::Buttons { sent: Sent::Done, .. } | Screen::AirMore { is_sent: true, .. } => Some(End::Mark(600)),
             _ => None,
         };
-        Nature { says, end }
+        let is_awaited = matches!(
+            screen,
+            Screen::Reading { .. } | Screen::Checking | Screen::Running { .. } | Screen::Updating { .. }
+        );
+        Nature { says, end, is_awaited }
     }
 
     fn draw(&self, canvas: &mut Canvas<'_>, settings: &Settings) {
@@ -549,7 +679,7 @@ impl App for Flows {
             Next::Stay => return Change::Stay,
             Next::Keys => return Change::Keys,
             Next::Corrected => return Change::Corrected,
-            Next::Moved => return Change::Moved,
+            Next::Moved | Next::Sending => return Change::Moved,
             Next::Sent => return Change::Sent,
             Next::Open(screen) => self.open(screen),
             Next::Replace(screen) => {
@@ -573,12 +703,23 @@ impl App for Flows {
         let next = match self.stack.last_mut() {
             Some(Screen::Hold) => Screen::Reading { parts: 1 },
             Some(Screen::Reading { parts: 16 }) => {
-                // The name that was begun was for the last one.
-                self.draft = self.draft.take().filter(|(about, _)| *about != About::Read);
+                // The name that was begun was for the last one, and this one takes its place.
+                self.drafts.retain(|(about, _)| *about != About::Read);
+                self.kept.retain(|kept| !matches!(kept, Kept::Card));
                 Screen::Found { about: About::Read, selected: 0 }
             }
             Some(Screen::Reading { parts }) => {
                 *parts += 1;
+                return Change::Progress;
+            }
+            Some(Screen::Checking) if self.is_newest => Screen::NoUpdate(NoUpdate::Newest),
+            Some(Screen::Checking) => Screen::Update,
+            Some(Screen::Updating { percent: 100 }) => {
+                (self.restarts, self.is_newest) = (true, true);
+                Screen::Updated
+            }
+            Some(Screen::Updating { percent }) => {
+                *percent = (*percent + 2).min(100);
                 return Change::Progress;
             }
             Some(Screen::Running { percent: 100 }) => Screen::Finished,
@@ -614,7 +755,11 @@ impl App for Flows {
                 *pressed = None;
                 return Change::Moved;
             }
-            Some(Screen::Buttons { is_sent, .. } | Screen::AirMore { is_sent, .. }) => {
+            Some(Screen::Buttons { sent, .. }) => {
+                *sent = Sent::Nothing;
+                return Change::Moved;
+            }
+            Some(Screen::AirMore { is_sent, .. }) => {
                 *is_sent = false;
                 return Change::Moved;
             }
@@ -623,7 +768,7 @@ impl App for Flows {
                     // These are other ones, with nothing done to them yet.
                     self.saved.clear();
                     self.kept.retain(|kept| !matches!(kept, Kept::Signals(_)));
-                    self.draft = self.draft.take().filter(|(about, _)| !matches!(about, About::Signal(_)));
+                    self.drafts.retain(|(about, _)| !matches!(about, About::Signal(_)));
                 }
                 *count += 1;
                 return Change::Heard(Signal::Done);
@@ -648,14 +793,16 @@ impl App for Flows {
                 let Screen::Reading { parts } = *screen else { return Change::Stay };
                 *screen = Screen::Stopped { parts };
             }
-            Some(Screen::Card(About::Thing(thing))) => {
-                let thing = *thing;
-                self.stack.pop();
-                // One step from using it again, however it began.
-                if !matches!(self.stack.last(), Some(Screen::Thing(_))) {
-                    self.stack.push(Screen::Thing(thing));
-                }
+            Some(screen @ Screen::Running { .. }) => {
+                let Screen::Running { percent } = *screen else { return Change::Stay };
+                *screen = Screen::Paused { percent };
+                self.paused = Some(percent);
             }
+            // Who stops this may fear that something broke.
+            Some(screen @ Screen::Updating { .. }) => *screen = Screen::NoUpdate(NoUpdate::Stopped),
+            // Something came while OK was down.
+            Some(Screen::Tv { pressed, is_sending, .. }) => (*pressed, *is_sending) = (None, false),
+            Some(Screen::Buttons { sent, .. }) => *sent = Sent::Nothing,
             _ => self.back(),
         }
         Change::Returned
@@ -676,9 +823,11 @@ impl App for Flows {
 impl Flows {
     fn back(&mut self) {
         match self.stack.pop() {
-            Some(Screen::Typing { about, .. }) if !self.keyboard.text().is_empty() => {
-                self.draft = Some((about, self.keyboard.clone()));
+            Some(Screen::Typing { about, text }) if !["", text.as_str()].contains(&self.keyboard.text()) => {
+                self.drafts.push((about, self.keyboard.clone()));
             }
+            // Its place is kept, and it is found again where it was opened. Once it is ended, its text comes.
+            Some(Screen::Paused { .. }) if self.paused.is_some() => _ = self.stack.pop(),
             Some(Screen::Found { about: About::Read, .. }) => self.keep(Kept::Card),
             Some(Screen::Stopped { parts }) => self.keep(Kept::Parts(parts)),
             Some(Screen::Spectrum { is_on: false, is_used: false }) => self.keep(Kept::Frequency),
@@ -708,12 +857,21 @@ impl Flows {
     fn open(&mut self, screen: Screen) {
         match &screen {
             Screen::Typing { about, text } => {
-                let draft = self.draft.take().filter(|(before, _)| before == about).map(|(_, keyboard)| keyboard);
+                let draft = self.drafts.iter().position(|(before, _)| before == about);
+                let draft = draft.map(|at| self.drafts.remove(at).1);
                 let Some(keyboard) = draft.or_else(|| Keyboard::new(Alphabet::Name, LETTERS).with_text(text.as_str()))
                 else {
                     return self.stack.push(Screen::LongName(*about));
                 };
                 self.keyboard = keyboard;
+            }
+            Screen::Running { .. } => self.paused = None,
+            Screen::Paused { percent } => {
+                self.paused = Some(*percent);
+                // Its text is under it for when it is ended, also when it was found again in the list.
+                if !matches!(self.stack.last(), Some(Screen::Script { .. })) {
+                    self.stack.push(Screen::Script { scroll: Scroll::default() });
+                }
             }
             Screen::Password => self.keyboard = Keyboard::new(Alphabet::Password, 63),
             Screen::Hex => self.keyboard = Keyboard::new(Alphabet::Hex, 14).with_lengths(&UIDS),
@@ -772,18 +930,40 @@ impl Flows {
                 return Next::Open(Screen::Facts { about: About::Thing(*thing), scroll: Scroll::default() });
             }
             Screen::Sent(about) if is_ok => return Next::Replace(Screen::Sending(*about)),
+            Screen::Sent(about) if touch == Touch::Press(Key::Down) => {
+                return Next::Replace(Screen::Facts { about: *about, scroll: Scroll::default() });
+            }
             Screen::Sending(about) if touch == Touch::Release(Key::Ok) => return Next::Replace(Screen::Sent(*about)),
-            Screen::Tv { thing, layer, next, pressed } => {
-                return self.touch_tv(*thing, layer, next, pressed, touch, is_ok);
+            Screen::Tv { thing, layer, next, pressed, is_sending } => {
+                if touch == Touch::Release(Key::Ok) && *is_sending {
+                    *is_sending = false;
+                    return Next::Moved;
+                }
+                let next = self.touch_tv(*thing, layer, next, pressed, touch, is_ok);
+                *is_sending = is_ok && matches!(next, Next::Sending);
+                return next;
+            }
+            // Its reader hears nothing while the person reads about it.
+            Screen::Card(About::Thing(thing)) if touch == Touch::Press(Key::Down) => {
+                let facts = Screen::Facts { about: About::Thing(*thing), scroll: Scroll::default() };
+                if let Some(Screen::Thing(_)) = self.stack.last() {
+                    return Next::Replace(facts);
+                }
+                *screen = Screen::Thing(*thing);
+                return Next::Open(facts);
+            }
+            Screen::Buttons { sent: sent @ Sent::Sending, .. } if touch == Touch::Release(Key::Ok) => {
+                *sent = Sent::Done;
+                return Next::Moved;
             }
             Screen::Buttons { .. } | Screen::AirMore { .. } if matches!(touch, Touch::Release(_)) => return Next::Stay,
             Screen::Buttons { thing, selected, .. } if is_ok && *selected == BUTTONS.len() => {
                 return Next::Open(Screen::Facts { about: About::Thing(*thing), scroll: Scroll::default() });
             }
-            Screen::Buttons { selected, is_sent, .. } => {
-                *is_sent = is_ok;
+            Screen::Buttons { selected, sent, .. } => {
+                *sent = if is_ok { Sent::Sending } else { Sent::Nothing };
                 if is_ok {
-                    return Next::Sent;
+                    return Next::Sending;
                 }
                 *selected = step(*selected, BUTTONS.len() + 1, touch);
             }
@@ -846,6 +1026,21 @@ impl Flows {
                 scroll.touch(touch);
                 return Next::Stay;
             }
+            Screen::Update | Screen::NoUpdate(NoUpdate::Battery | NoUpdate::Copy | NoUpdate::Stopped) if is_ok => {
+                // Without power halfway through there would be no firmware at all.
+                return Next::Replace(if self.battery < ENOUGH && !self.is_charging {
+                    Screen::NoUpdate(NoUpdate::Battery)
+                } else {
+                    Screen::Updating { percent: 0 }
+                });
+            }
+            Screen::Update if touch == Touch::Press(Key::Down) => {
+                return Next::Open(Screen::News { scroll: Scroll::default() });
+            }
+            Screen::News { scroll } => {
+                scroll.touch(touch);
+                return Next::Stay;
+            }
             Screen::Script { .. } if is_ok => return Next::Open(Screen::Running { percent: 0 }),
             Screen::Script { scroll } => {
                 scroll.touch(touch);
@@ -867,6 +1062,18 @@ impl Flows {
                 return Next::Open(Screen::Thing(*file));
             }
             Screen::Files { selected } => *selected = leap(*selected, self.files.len(), touch),
+            Screen::Running { .. } if is_ok => return Next::Back,
+            // OK ends it and Right pauses it and goes on, as in Momentum.
+            Screen::Running { percent } if touch == Touch::Press(Key::Right) => {
+                return Next::Replace(Screen::Paused { percent: *percent });
+            }
+            Screen::Paused { .. } if is_ok => {
+                self.paused = None;
+                return Next::Back;
+            }
+            Screen::Paused { percent } if touch == Touch::Press(Key::Right) => {
+                return Next::Replace(Screen::Running { percent: *percent });
+            }
             Screen::Stopped { parts } if is_ok => return Next::Replace(Screen::Reading { parts: *parts }),
             // The row after the last one goes on listening.
             Screen::Live { selected, count, .. } if is_ok && *selected == *count => {
@@ -899,7 +1106,7 @@ impl Flows {
                 *is_used = true;
                 return Next::Open(Screen::Live { selected: 0, count: 0, is_on: true });
             }
-            Screen::Spectrum { is_on: false, .. } if touch == Touch::Press(Key::Down) => {
+            Screen::Spectrum { is_on: false, .. } if touch == Touch::Press(Key::Right) => {
                 return Next::Replace(Screen::Spectrum { is_on: true, is_used: false });
             }
             Screen::LongName(about) if is_ok => {
@@ -907,7 +1114,7 @@ impl Flows {
             }
             Screen::Moved if is_ok => return Next::Replace(Screen::Hold),
             Screen::Welcome if is_ok => return Next::Replace(Screen::Shortcuts),
-            Screen::Shortcuts | Screen::Finished if is_ok => return Next::Back,
+            Screen::Shortcuts | Screen::Finished | Screen::Updated if is_ok => return Next::Back,
             _ => return Next::Stay,
         }
         Next::Moved
@@ -968,8 +1175,8 @@ impl Flows {
         given.map_or_else(|| about.name(language), |(_, name)| name.clone())
     }
 
-    /// Two things with the same name look the same, and nobody knows which one is sent. So the second one gets a number.
-    /// `own` is what gets the name.
+    /// Two things with the same name look the same, and nobody knows which one is sent. So the second one gets a
+    /// number. `own` is what gets the name.
     fn free_name(&self, wanted: &str, own: About) -> Line {
         let things = || [&self.favorites, &self.remotes, &self.cards, &self.files].into_iter().flatten();
         // What was only heard can be sent as well.
@@ -1087,7 +1294,7 @@ impl Flows {
         Next::Open(match thing.kind {
             Kind::Gate => Screen::Sending(About::Thing(thing)),
             Kind::Card => Screen::Card(About::Thing(thing)),
-            Kind::Tv => Screen::Tv { thing, layer: Layer::Volume, next: None, pressed: None },
+            Kind::Tv => Screen::Tv { thing, layer: Layer::Volume, next: None, pressed: None, is_sending: false },
             Kind::Air => Screen::Air { thing, pressed: None },
         })
     }
@@ -1099,7 +1306,7 @@ impl Flows {
             Touch::Press(Key::Left) | Touch::Repeat(Key::Left) => *tab = tab.saturating_sub(1),
             Touch::Press(Key::Right) | Touch::Repeat(Key::Right) => *tab = (*tab + 1).min(TABS.len() - 1),
             _ if is_ok && things.len() > selected => return self.open_thing(things[selected]),
-            // A short OK on what takes a hold shows how it is done.
+            // A press on what takes a hold opens the screen where it takes none.
             Touch::Press(Key::Ok) if things.len() > selected => return Next::Open(Screen::Thing(things[selected])),
             // Remotes come from more than one place, and "Read" has them.
             _ if is_ok && *tab == 2 => (*tab, self.selected[0]) = (0, 1),
@@ -1121,7 +1328,10 @@ impl Flows {
                     (_, 1) => Screen::Empty,
                     (_, 2) => Screen::Files { selected: 0 },
                     (_, 3) => Screen::Spectrum { is_on: true, is_used: false },
-                    (_, 4) => Screen::Script { scroll: Scroll::default() },
+                    (_, SCRIPTS) => match self.paused {
+                        Some(percent) => Screen::Paused { percent },
+                        None => Screen::Script { scroll: Scroll::default() },
+                    },
                     _ => Screen::Settings { selected: 0 },
                 });
             }
@@ -1157,12 +1367,12 @@ impl Flows {
         }
         if (*layer, key) == (Layer::More, Key::Ok) {
             (*next, *pressed) = (None, None);
-            return Next::Open(Screen::Buttons { thing, selected: 0, is_sent: false });
+            return Next::Open(Screen::Buttons { thing, selected: 0, sent: Sent::Nothing });
         }
         // The key that was used shows for a moment. Until then the others do what this layer says.
         *pressed = Some(key);
         *next = if *layer == Layer::More { Some(Layer::Volume) } else { None };
-        Next::Sent
+        if key == Key::Ok { Next::Sending } else { Next::Sent }
     }
 
     fn touch_settings(&mut self, selected: &mut usize, touch: Touch, is_ok: bool, settings: &mut Settings) -> Next {
@@ -1177,7 +1387,8 @@ impl Flows {
             }
             (Touch::Press(Key::Left | Key::Right | Key::Ok), 3) => settings.sound = settings.sound.map(|is_on| !is_on),
             (Touch::Press(Key::Left | Key::Right | Key::Ok), 4) => self.bluetooth = !self.bluetooth,
-            _ => *selected = step(*selected, 5, touch),
+            (Touch::Press(Key::Ok), 5) => return Next::Open(Screen::Checking),
+            _ => *selected = step(*selected, 6, touch),
         }
         Next::Moved
     }
@@ -1193,6 +1404,8 @@ enum Next {
     Corrected,
     /// A key of a remote was used.
     Sent,
+    /// The same, and it goes on while the key is down.
+    Sending,
     Open(Screen),
     Replace(Screen),
     /// Something from before, which is no news.
@@ -1203,549 +1416,4 @@ enum Next {
 }
 
 #[cfg(test)]
-mod tests {
-    use oxiflipper_design::Fit;
-
-    use oxiflipper_ui::System;
-
-    use super::*;
-
-    fn gallery(screen: Screen) -> Gallery {
-        Gallery::new(Turn::Landscape, Language::English).show(screen)
-    }
-
-    fn screen(gallery: &Gallery) -> Option<&Screen> {
-        gallery.shell.app().stack.last()
-    }
-
-    #[test]
-    fn a_slow_ok_opens_too() {
-        let mut gallery = gallery(Screen::Files { selected: 3 });
-        gallery.down(Key::Ok);
-        assert!(matches!(screen(&gallery.after(600)), Some(Screen::Thing(Thing { number: Some(4), .. }))));
-    }
-
-    #[test]
-    fn everything_known_about_a_thing_can_be_reached_from_its_row() {
-        for (index, thing) in FAVORITES.into_iter().enumerate() {
-            let mut keys = vec![Key::Down; index];
-            keys.extend(match thing.kind {
-                Kind::Gate | Kind::Card => &[Key::Ok, Key::Down][..],
-                Kind::Tv => &[Key::Ok, Key::Ok, Key::Ok, Key::Up, Key::Ok],
-                Kind::Air => &[Key::Ok, Key::Ok, Key::Up, Key::Ok],
-            });
-            let gallery = keys
-                .iter()
-                .fold(self::gallery(Screen::Home { tab: 1 }), |gallery, key| gallery.press(&[*key]).after(300));
-            let is_there =
-                matches!(screen(&gallery), Some(Screen::Facts { about: About::Thing(about), .. }) if *about == thing);
-            assert!(is_there, "{thing:?}: {:?}", screen(&gallery));
-            let deleting = gallery.press(&[Key::Ok, Key::Up, Key::Ok]);
-            assert!(matches!(screen(&deleting), Some(Screen::Delete { .. })), "{thing:?}");
-        }
-    }
-
-    #[test]
-    fn a_favorite_stays_where_it_was_put() {
-        let edit = |keys: &[Key]| gallery(Screen::Edit { about: About::Thing(TV), selected: 1 }).press(keys);
-        let order = |gallery: &Gallery| gallery.shell.app().favorites.clone();
-        assert_eq!(order(&edit(&[Key::Ok, Key::Ok])), FAVORITES);
-        let up = [Key::Down, Key::Ok, Key::Up, Key::Up];
-        let moved = edit(&up).press(&[Key::Ok]);
-        assert_eq!(order(&moved)[..4], [TV, GATE, BADGE, AIR]);
-        assert_eq!(order(&edit(&up).press(&[Key::Back])), FAVORITES);
-        // The quick panel begins on "Home" when it goes up from its first row.
-        assert_eq!(order(&edit(&up).hold(Key::Back).press(&[Key::Up, Key::Ok])), FAVORITES);
-        // Home is on the thing that was moved, and not on the one that is now in its place.
-        let selected = |gallery: Gallery| gallery.shell.app().selected[1];
-        assert_eq!((selected(moved), selected(edit(&up).press(&[Key::Back]))), (0, 2));
-    }
-
-    #[test]
-    fn a_long_name_goes_by_once_for_the_same_thing() {
-        let long: Thing = thing(
-            "Backup_2023_old_remotes_of_the_beach_house_and_the_farm_that_nobody_uses_front_gate_left_side_copy_2.sub",
-            "",
-            Icon::Gate,
-            Kind::Gate,
-        );
-        let offers = |gallery: &Gallery| gallery.draw().offers(Touch::Hold(Key::Ok));
-        let read = gallery(Screen::Thing(long));
-        assert!(!offers(&read));
-        let mut sent = read.after(10_000);
-        sent.down(Key::Ok);
-        sent = sent.after(600);
-        sent.up(Key::Ok);
-        assert!(matches!(screen(&sent), Some(Screen::Sent(_))) && offers(&sent));
-        let back = sent.after(1500);
-        assert!(matches!(screen(&back), Some(Screen::Thing(_))) && offers(&back));
-        // Another person may have it in the hand after the lock.
-        assert!(!offers(&back.hold(Key::Back).press(&[Key::Back])));
-    }
-
-    #[test]
-    fn a_password_does_not_show_again_after_the_quick_panel() {
-        let password = |keys: &[Key]| gallery(Screen::Password).press(keys);
-        let hidden = password(&[Key::Ok]).after(1500);
-        let back = password(&[Key::Ok]).after(1500).hold(Key::Back).press(&[Key::Back]);
-        assert!(back.draw() == hidden.draw());
-    }
-
-    #[test]
-    fn a_key_of_the_remote_does_what_the_picture_says() {
-        let more = || gallery(Screen::Tv { thing: TV, layer: Layer::More, next: None, pressed: None });
-        // Mute is still there for a moment after Power.
-        let quick = more().press(&[Key::Up]).after(100).press(&[Key::Left]);
-        assert!(matches!(
-            screen(&quick),
-            Some(Screen::Tv { layer: Layer::More, pressed: Some(Key::Left), next: Some(Layer::Volume), .. })
-        ));
-        assert!(matches!(screen(&more().hold(Key::Ok)), Some(Screen::Buttons { .. })));
-        // Down was for the arrows until just now, and it is the volume from here on.
-        let after = |pause| more().press(&[Key::Up]).after(pause);
-        let sends = |mut gallery: Gallery| {
-            gallery.down(Key::Down);
-            gallery.shell.command()
-        };
-        assert!(!sends(after(220)) && sends(after(600)));
-    }
-
-    #[test]
-    fn every_key_of_a_remote_sends_one_command() {
-        let air = || Screen::Air { thing: AIR, pressed: None };
-        let tv = |layer| Screen::Tv { thing: TV, layer, next: None, pressed: None };
-        let arrows = [Key::Up, Key::Down, Key::Left, Key::Right];
-        let sends = |screen: Screen, key| {
-            let mut gallery = gallery(screen).press(&[key]);
-            assert!(!gallery.shell.may_send());
-            (gallery.shell.command(), gallery.shell.command())
-        };
-        for key in arrows {
-            assert_eq!(sends(air(), key), (true, false));
-            assert_eq!(sends(tv(Layer::Volume), key), (true, false));
-        }
-        let more = |selected| Screen::AirMore { thing: AIR, selected, is_sent: false };
-        assert_eq!([0, 1].map(|row| sends(more(row), Key::Ok)), [(true, false); 2]);
-        for key in [Key::Left, Key::Right, Key::Ok] {
-            assert_eq!(sends(more(2), key), (true, false));
-        }
-        // It only brings up other keys, or something to read.
-        for screen in [air(), more(3), tv(Layer::Volume)] {
-            assert_eq!(sends(screen, Key::Ok), (false, false));
-        }
-        assert_eq!(sends(Screen::Home { tab: 1 }, Key::Down), (false, false));
-        // Nobody took it, and then something else came.
-        assert!(!gallery(air()).press(&[Key::Up]).asked().shell.command());
-        assert!(!gallery(air()).press(&[Key::Up]).after(10).shell.command());
-    }
-
-    /// The person was still looking at the panel when the second key went down.
-    #[test]
-    fn a_key_pressed_over_the_panel_sends_nothing_under_it() {
-        let tv = Screen::Tv { thing: TV, layer: Layer::Volume, next: None, pressed: None };
-        let screens = [
-            (Screen::Buttons { thing: TV, selected: 0, is_sent: false }, Key::Ok),
-            (tv, Key::Up),
-            (Screen::Air { thing: AIR, pressed: None }, Key::Down),
-        ];
-        for (screen, key) in screens {
-            let is_sending = |gallery: &mut Gallery| gallery.shell.command() || gallery.shell.may_send();
-            let mut gallery = gallery(screen).hold(Key::Back);
-            gallery.down(Key::Back);
-            gallery = gallery.after(60);
-            gallery.down(key);
-            for _ in 0..100 {
-                gallery = gallery.after(10);
-                assert!(!is_sending(&mut gallery), "{key:?} on {:?}", self::screen(&gallery));
-            }
-            gallery.up(Key::Back);
-            gallery.up(key);
-            assert!(!gallery.shell.is_locked() && !is_sending(&mut gallery));
-        }
-    }
-
-    /// The arrows of a remote come back as Back goes down, and the next key was for what was there before.
-    #[test]
-    fn a_key_pressed_with_back_sends_nothing_from_the_keys_that_it_brings() {
-        for layer in [Layer::More, Layer::Arrows] {
-            for key in [Key::Up, Key::Down, Key::Left, Key::Right] {
-                let mut gallery = gallery(Screen::Tv { thing: TV, layer, next: None, pressed: None });
-                gallery.down(Key::Back);
-                gallery = gallery.after(60);
-                gallery.down(key);
-                for _ in 0..100 {
-                    assert!(!gallery.shell.command(), "{key:?}");
-                    gallery = gallery.after(10);
-                }
-                gallery.up(Key::Back);
-                gallery.up(key);
-                assert!(gallery.press(&[key]).shell.command(), "{key:?}");
-            }
-        }
-    }
-
-    /// It says nothing about the picture that is there by the time it speaks.
-    #[test]
-    fn a_key_sends_what_it_was_pressed_for_or_nothing() {
-        // Right was pressed where it does nothing, and then Down goes to the mode.
-        let mut quick = gallery(Screen::AirMore { thing: AIR, selected: 1, is_sent: false });
-        let mut count = 0;
-        for key in [Key::Ok, Key::Right, Key::Down] {
-            quick.down(key);
-            count += u32::from(quick.shell.command());
-            quick = quick.after(if key == Key::Ok { 50 } else { 0 });
-        }
-        for _ in 0..100 {
-            quick = quick.after(10);
-            count += u32::from(quick.shell.command());
-        }
-        assert_eq!(count, 1);
-        // The key goes down while the name goes by, and the arrow comes under it.
-        let names = "Ar condicionado do quarto das meninas, lado norte, perto da janela, controle novo";
-        let long = thing(names, names, Icon::Air, Kind::Air);
-        let mut early = gallery(Screen::Air { thing: long, pressed: None });
-        early.down(Key::Down);
-        for _ in 0..1000 {
-            early = early.after(10);
-            assert!(!early.shell.command());
-        }
-        early.up(Key::Down);
-        assert!(early.press(&[Key::Down]).shell.command());
-    }
-
-    #[test]
-    fn a_gate_that_did_not_move_is_sent_to_again_from_the_list() {
-        // From the favorites, and from the question about one that was just heard.
-        let from = || [Screen::Home { tab: 1 }, Screen::Found { about: About::Signal(0), selected: 1 }];
-        for (pause, screen) in (50..2000).step_by(50).flat_map(|pause| from().map(|screen| (pause, screen))) {
-            let mut gallery = gallery(screen);
-            gallery.down(Key::Ok);
-            gallery = gallery.after(1000);
-            gallery.up(Key::Ok);
-            gallery = gallery.after(pause);
-            gallery.down(Key::Ok);
-            assert!(gallery.after(3000).shell.may_send(), "{pause} ms later");
-        }
-    }
-
-    #[test]
-    fn a_temperature_that_is_at_its_end_is_not_sent_again_and_again() {
-        let mut gallery = gallery(Screen::Air { thing: AIR, pressed: None });
-        gallery.down(Key::Up);
-        gallery = gallery.after(5000);
-        assert_eq!(gallery.shell.app().temperature, 30);
-        for _ in 0..100 {
-            gallery = gallery.after(10);
-            assert!(!gallery.shell.command());
-        }
-        gallery.up(Key::Up);
-        assert!(gallery.press(&[Key::Up]).shell.command());
-    }
-
-    #[test]
-    fn nothing_goes_on_sending_after_what_came_over_it() {
-        let back = gallery(Screen::Script { scroll: Scroll::default() }).hold(Key::Ok).after(1000).asked();
-        let back = back.after(300).press(&[Key::Back]).after(20_000);
-        assert!(matches!(screen(&back), Some(Screen::Script { .. })));
-        // The person allows the login, and not what was there before it.
-        for screen in [Screen::Script { scroll: Scroll::default() }, Screen::Thing(GATE), Screen::Thing(BADGE)] {
-            let mut gallery = gallery(screen);
-            gallery.down(Key::Ok);
-            gallery = gallery.after(600);
-            assert!(gallery.shell.may_send());
-            gallery = gallery.asked();
-            gallery.up(Key::Ok);
-            gallery = gallery.after(400);
-            gallery.down(Key::Ok);
-            gallery = gallery.after(600);
-            assert!(!matches!(self::screen(&gallery), Some(Screen::Login)) && !gallery.shell.may_send());
-            gallery.up(Key::Ok);
-            assert!(!gallery.after(1000).shell.may_send());
-        }
-    }
-
-    /// A no is silent, because the person chose it.
-    #[test]
-    fn a_question_that_is_over_says_how() {
-        let home = || gallery(Screen::Home { tab: 1 });
-        let answers = [
-            home().asked().after(400).hold(Key::Ok),
-            home().asked().expired(),
-            home().asked().after(400).press(&[Key::Back]),
-        ];
-        let [yes, late, no] = answers.each_ref().map(Gallery::draw);
-        assert!(yes != late && yes != no && late != no);
-        assert!(answers.into_iter().all(|gallery| gallery.after(3000).draw() == home().after(3000).draw()));
-        // It came and went in a pocket, and nothing waits there.
-        let pocket = home().locked().asked().expired();
-        assert!(pocket.draw() == home().locked().draw());
-    }
-
-    #[test]
-    fn a_key_that_turns_the_tv_off_does_it_once() {
-        for (layer, key, is_again) in
-            [(Layer::More, Key::Up, false), (Layer::Volume, Key::Up, true), (Layer::Arrows, Key::Down, true)]
-        {
-            let mut tv = gallery(Screen::Tv { thing: TV, layer, next: None, pressed: None });
-            tv.down(key);
-            let mut count = u32::from(tv.shell.command());
-            for _ in 0..200 {
-                tv = tv.after(10);
-                count += u32::from(tv.shell.command());
-            }
-            assert!(count > 0 && (count > 1) == is_again, "{layer:?} {key:?}: {count}");
-        }
-    }
-
-    #[test]
-    fn a_hold_that_began_on_the_panel_does_not_clear_a_name() {
-        let mut gallery = gallery(Screen::Typing { about: About::Thing(GATE), text: line("Portão 2") })
-            .press(&[Key::Left, Key::Down])
-            .hold(Key::Back);
-        gallery.down(Key::Back);
-        gallery = gallery.after(60);
-        gallery.down(Key::Ok);
-        gallery.up(Key::Back);
-        assert_eq!(gallery.after(1000).shell.app().keyboard.text(), "Portão 2");
-        let clears = self::gallery(Screen::Typing { about: About::Thing(GATE), text: line("Portão 2") })
-            .press(&[Key::Left, Key::Down])
-            .hold(Key::Ok);
-        assert_eq!(clears.shell.app().keyboard.text(), "");
-    }
-
-    /// Uses the keys as a child would.
-    struct Child {
-        random: u32,
-    }
-
-    impl Child {
-        /// A simple generator, so that a failure comes again (Numerical Recipes).
-        fn pick(&mut self, below: u32) -> u32 {
-            self.random = self.random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            (self.random >> 16) % below
-        }
-
-        fn play<A: App>(&mut self, mut shell: Shell<A>, name: impl Fn(&A) -> String) {
-            const KEYS: [Key; 6] = [Key::Up, Key::Down, Key::Left, Key::Right, Key::Ok, Key::Back];
-            let mut now = 0;
-            let mut wait = |shell: &mut Shell<A>, milliseconds: u32| {
-                for _ in 0..milliseconds / 10 {
-                    now += 10;
-                    shell.tick(now);
-                    shell.picture();
-                }
-                now
-            };
-            for _ in 0..200 {
-                let key = KEYS[self.pick(6) as usize];
-                let now = wait(&mut shell, 10 * self.pick(40));
-                shell.down(key, now);
-                let now = wait(&mut shell, [50, 600][usize::from(self.pick(4) == 0)]);
-                shell.up(key, now);
-                assert!(shell.draw().fit() < Fit::Broken, "{}", name(shell.app()));
-            }
-        }
-    }
-
-    /// A pose has one row selected, and another one may have longer words.
-    #[test]
-    fn the_words_of_every_row_fit_when_it_is_selected() {
-        const MOST: usize = 9;
-        for turn in Turn::ALL {
-            for language in Language::ALL {
-                for (name, pose) in poses::SCREENS {
-                    let mut gallery = pose(Gallery::new(turn, language));
-                    for row in 0..MOST {
-                        assert!(gallery.draw().fit() < Fit::Broken, "{name} {turn:?} {language:?}, {row} rows down");
-                        gallery = gallery.press(&[Key::Down]).after(300);
-                    }
-                }
-            }
-        }
-    }
-
-    /// Nothing that was found is lost by leaving, and nobody has to look for where they were.
-    #[test]
-    fn a_thing_goes_from_found_to_deleted() {
-        let home = |gallery: &Gallery| matches!(screen(gallery), Some(Screen::Home { .. }));
-        let kept = [Key::Left, Key::Up, Key::Ok];
-        let live = || gallery(Screen::Live { selected: 0, count: 2, is_on: true }).press(&[Key::Back]);
-
-        // What was left before its end goes on from there.
-        let stopped = gallery(Screen::Reading { parts: 15 }).press(&[Key::Back, Key::Back]);
-        assert!(home(&stopped));
-        assert!(matches!(screen(&stopped.press(&kept)), Some(Screen::Stopped { parts: 15 })));
-
-        let card = gallery(Screen::Found { about: About::Read, selected: 0 }).press(&[Key::Back]).after(3000);
-        assert!(home(&card));
-        let card = card.press(&kept);
-        assert!(card.shell.light().is_none(), "it is no news");
-        // It is saved as the first name there is, and home is on it.
-        let card = card.press(&[Key::Ok, Key::Ok]);
-        assert!(matches!(screen(&card), Some(Screen::Saved { is_new: true, .. })));
-        let card = card.after(2000);
-        let flows = card.shell.app();
-        assert!(matches!(screen(&card), Some(Screen::Home { tab: 3 })) && flows.selected[3] == CARDS.len());
-        assert!(flows.kept.is_empty());
-        // One that was left halfway does not take the place of one that is whole.
-        let whole = gallery(Screen::Found { about: About::Read, selected: 0 });
-        let whole = whole.press(&[Key::Back, Key::Left, Key::Ok]).after(3000);
-        let halfway = whole.press(&[Key::Back, Key::Back]);
-        assert!(matches!(halfway.shell.app().kept[..], [Kept::Card, Kept::Parts(_)]));
-
-        let spectrum = gallery(Screen::Spectrum { is_on: true, is_used: false }).press(&[Key::Back, Key::Back]);
-        assert!(home(&spectrum));
-        let spectrum = spectrum.press(&kept);
-        assert!(matches!(screen(&spectrum), Some(Screen::Spectrum { is_on: false, .. })));
-        // Once someone listened on it, it does not wait any more.
-        assert!(spectrum.press(&[Key::Ok, Key::Back, Key::Back]).shell.app().kept.is_empty());
-
-        // There are more signals to save, and those that were are marked.
-        assert!(matches!(screen(&live().press(&[Key::Back]).press(&kept)), Some(Screen::Live { count: 2, .. })));
-        let first = live().press(&[Key::Ok, Key::Ok, Key::Ok]).after(2000);
-        assert!(matches!(screen(&first), Some(Screen::Live { .. })) && first.shell.app().saved_as(0).is_some());
-        // Its row is the thing now, which nobody can save twice.
-        let again = live().press(&[Key::Ok, Key::Ok, Key::Ok]).after(2000).press(&[Key::Ok]);
-        assert!(matches!(screen(&again), Some(Screen::Thing(Thing { heard: Some(0), .. }))));
-        let both = first.press(&[Key::Down, Key::Ok, Key::Ok, Key::Ok]).after(2000).press(&[Key::Back]);
-        assert!(home(&both) && both.shell.app().kept.is_empty());
-        // The first name there is was accepted twice, and the person has to tell them apart.
-        let flows = both.shell.app();
-        let names = flows.remotes[REMOTES.len()..].iter();
-        let names: Vec<_> = names.map(|thing| flows.name_of(About::Thing(*thing), Language::English)).collect();
-        assert_eq!(names, ["Garage", "Garage 2"].map(line));
-        // What is heard another time has nothing to do with what waits from before.
-        let again = live().press(&[Key::Back, Key::Left, Key::Down, Key::Down, Key::Ok]).after(2200);
-        let again = again.press(&[Key::Ok, Key::Ok, Key::Ok]).after(1400).press(&[Key::Back, Key::Back]);
-        assert!(again.shell.app().kept.is_empty(), "{:?}", screen(&again));
-        // Remotes come from more than one place, and the empty tab brings the person to them.
-        let mut empty = gallery(Screen::Home { tab: 2 });
-        empty.shell.happened(|flows| {
-            flows.remotes.clear();
-            Change::Moved
-        });
-        let reading = empty.after(300).press(&[Key::Ok]);
-        assert!(matches!(screen(&reading), Some(Screen::Home { tab: 0 })) && reading.shell.app().selected[0] == 1);
-        // The panel comes over "Saved", and there is nothing going on under it.
-        let covered = gallery(Screen::Live { selected: 0, count: 1, is_on: true }).press(&[Key::Ok, Key::Ok, Key::Ok]);
-        let covered = covered.hold(Key::Back);
-        assert!(covered.shell.light().is_none() && matches!(screen(&covered), Some(Screen::Live { is_on: false, .. })));
-        // The first one there can be sent as it is.
-        let mut sending = live().press(&[Key::Ok, Key::Down]);
-        sending.down(Key::Ok);
-        assert!(sending.after(600).shell.may_send());
-
-        // From the row of the thing, through its details, to what can be done with it.
-        let to_edit = [Key::Ok, Key::Down, Key::Ok];
-        let deleted = card.press(&to_edit).press(&[Key::Up, Key::Ok, Key::Down]).hold(Key::Ok);
-        assert!(matches!(screen(&deleted), Some(Screen::Deleted { .. })) && deleted.shell.light().is_some());
-        let deleted = deleted.after(2000);
-        assert!(matches!(screen(&deleted), Some(Screen::Home { tab: 3 })));
-        assert_eq!(deleted.shell.app().cards, CARDS);
-    }
-
-    #[test]
-    fn files_that_are_deleted_leave_the_person_where_they_were() {
-        let to_edit = [Key::Ok, Key::Down, Key::Ok];
-        let mut files = gallery(Screen::Files { selected: 141 });
-        for count in 1..=3 {
-            files = files.press(&to_edit).press(&[Key::Up, Key::Ok, Key::Down]).hold(Key::Ok).after(2000);
-            assert!(matches!(screen(&files), Some(Screen::Files { selected: 141 })));
-            assert_eq!(files.shell.app().files[141].number, Some(142 + count));
-        }
-        // The keyboard begins with the name, and one letter more goes at its end.
-        let save = [Key::Ok, Key::Left, Key::Down, Key::Down, Key::Down, Key::Down, Key::Ok];
-        let renamed = files.press(&to_edit).press(&[Key::Ok]).press(&save);
-        assert!(matches!(screen(&renamed), Some(Screen::Saved { is_new: false, .. })));
-        let renamed = renamed.after(2000);
-        let Some(Screen::Facts { about, .. }) = screen(&renamed) else { panic!("it is not where it was") };
-        assert_eq!(renamed.shell.app().name_of(*about, Language::English).as_str(), "Remote 145a");
-    }
-
-    #[test]
-    fn a_new_name_is_free_in_both_languages() {
-        let gallery = gallery(Screen::Home { tab: 1 });
-        let flows = gallery.shell.app();
-        assert_eq!(flows.free_name("água da piscina", About::Read), line("água da piscina 2"));
-        assert_eq!(flows.free_name("Pool cover", About::Thing(WATER)), line("Pool cover"));
-        let long = "Portão da garagem do outro lad";
-        assert_eq!(flows.free_name("Controle 142", About::Read), line("Controle 142 2"));
-        assert_eq!(flows.free_name("princeton 3f02", About::Read), line("princeton 3f02 2"));
-        assert_eq!(flows.free_name("Princeton 3F02", About::Signal(1)), line("Princeton 3F02"));
-        let mut renamed = gallery;
-        renamed.shell.happened(|flows| {
-            flows.rename(About::Thing(GATE), line(long));
-            Change::Moved
-        });
-        assert_eq!(renamed.shell.app().free_name(long, About::Read), line("Portão da garagem do outro lad 2"));
-    }
-
-    #[test]
-    fn the_person_sees_the_number_of_a_typed_name_before_it_is_saved() {
-        let save = [Key::Left, Key::Down, Key::Down, Key::Down, Key::Down, Key::Ok];
-        let typed = gallery(Screen::Typing { about: About::Read, text: line("Gate") }).press(&save);
-        assert!(matches!(screen(&typed), Some(Screen::Typing { .. })));
-        assert_eq!(typed.shell.app().keyboard.text(), "Gate 2");
-        // "Name in use" is there until the next key.
-        assert!(
-            typed.draw()
-                != gallery(Screen::Typing { about: About::Read, text: line("Gate 2") }).press(&save[..5]).draw()
-        );
-        // Nobody has read it when the second half of a double tap begins, however late that one ends.
-        let mut typed = typed.after(200);
-        typed.down(Key::Ok);
-        let mut typed = typed.after(200);
-        typed.up(Key::Ok);
-        assert!(matches!(screen(&typed), Some(Screen::Typing { .. })));
-        let saved = typed.press(&[Key::Ok]);
-        let Some(Screen::Saved { about, .. }) = screen(&saved) else { panic!("it is not saved") };
-        assert_eq!(saved.shell.app().name_of(*about, Language::English), line("Gate 2"));
-    }
-
-    #[test]
-    fn the_row_that_takes_the_place_of_the_last_one_opens() {
-        let delete = [Key::Ok, Key::Down, Key::Ok, Key::Up, Key::Ok, Key::Down];
-        let files = gallery(Screen::Files { selected: FILES - 1 }).press(&delete).hold(Key::Ok).after(2000);
-        let opened = files.press(&[Key::Ok]);
-        assert!(matches!(screen(&opened), Some(Screen::Thing(file)) if file.number == Some(FILES - 1)));
-    }
-
-    /// The person cannot tell yet which one it is, so nothing answers as if it had been sent.
-    #[test]
-    fn a_remote_does_not_answer_while_its_name_goes_by() {
-        let name = "Television of the living room, upstairs, beside the window";
-        let long = thing(name, name, Icon::Tv, Kind::Tv);
-        for key in [Key::Up, Key::Down, Key::Left, Key::Right, Key::Ok] {
-            let remote = Screen::Tv { thing: long, layer: Layer::Arrows, next: None, pressed: None };
-            let mut early = gallery(remote).press(&[key]);
-            // Nor does it begin again with the name, however slow the press is.
-            let all = Screen::Buttons { thing: long, selected: 0, is_sent: false };
-            let slow = (0..8).fold(gallery(all).hold(Key::Ok), |slow, _| slow.after(500).hold(Key::Ok));
-            assert!(matches!(screen(&slow), Some(Screen::Buttons { is_sent: true, .. })));
-            assert!(!early.shell.command() && matches!(screen(&early), Some(Screen::Tv { pressed: None, .. })));
-            assert!(early.after(20_000).press(&[key]).shell.command(), "{key:?}");
-        }
-    }
-
-    #[test]
-    fn no_way_through_it_leads_to_words_that_cannot_be_read() {
-        let mut child = Child { random: 1 };
-        for turn in Turn::ALL {
-            for language in Language::ALL {
-                let mut shell = Gallery::new(turn, language).shell;
-                // Nobody finds a passcode like this.
-                shell.settings.code = None;
-                child.play(shell, |flows| format!("{:?}", flows.stack.last()));
-                let settings = Settings {
-                    language,
-                    turn,
-                    sideways: Turn::Landscape,
-                    sound: Some(true),
-                    code: None,
-                    lock_after: LOCKS[0],
-                };
-                child.play(Shell::new(System::new(), settings), |_| "a screen of the system".to_owned());
-            }
-        }
-    }
-}
+mod tests;
