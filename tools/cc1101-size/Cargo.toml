@@ -1,0 +1,21 @@
+[package]
+name = "cc1101-size"
+description = "Calls all of the driver of the Sub-GHz chip, to measure what it takes on the device"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+embedded-hal = "1.0.0"
+embedded-hal-async = "1.0.0"
+oxiflipper-cc1101 = { path = "../../crates/cc1101" }
+
+# As the firmware is built.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+
+# It builds only for the chip and is not part of the firmware, so it is no member of the workspace above.
+[workspace]

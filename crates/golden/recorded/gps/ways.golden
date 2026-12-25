@@ -1,0 +1,86 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[the same place]
+from: -23.561414 -46.655881
+to: -23.561414 -46.655881
+distance: 0.00m
+direction: E
+
+[a few steps north]
+from: -23.561414 -46.655881
+to: -23.561214 -46.655881
+distance: 22.40m
+direction: N
+
+[across the street]
+from: -23.561414 -46.655881
+to: -23.561600 -46.655600
+distance: 34.86m
+direction: SE
+
+[Sao Paulo to Rio]
+from: -23.550520 -46.633308
+to: -22.906847 -43.172897
+distance: 360.75km
+direction: E
+
+[Rio to Sao Paulo]
+from: -22.906847 -43.172897
+to: -23.550520 -46.633308
+distance: 360.75km
+direction: W
+
+[Helsinki, 1 km north and 1 km east]
+from: 60.169857 24.938379
+to: 60.178850 24.956458
+distance: 1.41km
+direction: NE
+
+[Tromso to the east]
+from: 69.649205 18.955324
+to: 69.649205 19.955324
+distance: 38.67km
+direction: E
+
+[London to New York]
+from: 51.507351 -0.127758
+to: 40.712784 -74.005941
+distance: 5570.22km
+direction: W
+
+[over the date line]
+from: -17.713371 179.900000
+to: -17.713371 -179.900000
+distance: 21.19km
+direction: W
+
+[over the pole]
+from: 89.000000 0.000000
+to: 89.000000 180.000000
+distance: 222.39km
+direction: E
+
+[one kilometer]
+from: 0.000000 0.000000
+to: 0.000000 0.008993
+distance: 999.98m
+direction: E
+
+[just over one kilometer]
+from: 0.000000 0.000000
+to: 0.008994 0.000000
+distance: 1.00km
+direction: N
+
+[southwest]
+from: 10.000000 10.000000
+to: 9.990000 9.990000
+distance: 1.56km
+direction: SW
+
+[almost to the other side]
+from: 10.000000 20.000000
+to: -9.000000 -161.000000
+distance: 19858.91km
+direction: W

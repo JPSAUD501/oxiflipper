@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use core::array;
+use core::cell::{Cell, RefCell};
+use core::future::poll_fn;
+use core::task::{Context, Poll};
+
+use oxiflipper_ports::WakerSlot;
+
+use crate::Why;
+
+/// What is told of a job. `F` is what the jobs find out, such as a signal that was heard.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum News<F> {
+    /// None of these is lost, and they come in order.
+    Fact(F),
+    /// Only the latest is told.
+    Progress(Progress),
+    /// It comes last, and everything that the job had is free again.
+    Ended(End),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Progress {
+    pub done: u32,
+    /// Zero when nobody knows.
+    pub total: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct End {
+    /// None when it ended by itself.
+    pub why: Option<Why>,
+    /// Whether it came to an end of its own, also one after it was asked to stop. If not, it was dropped where it was, or
+    /// never began.
+    pub is_whole: bool,
+}
+
+/// Where the news of the job in front waits until somebody looks.
+pub(crate) struct Board<F, const FACTS: usize> {
+    facts: RefCell<Facts<F, FACTS>>,
+    progress: Cell<Option<Progress>>,
+    /// The job, when there is no room for another fact.
+    room: WakerSlot,
+    pub(crate) reader: WakerSlot,
+}
+
+struct Facts<F, const FACTS: usize> {
+    kept: [Option<F>; FACTS],
+    first: usize,
+}
+
+impl<F, const FACTS: usize> Board<F, FACTS> {
+    pub fn new() -> Self {
+        const { assert!(FACTS > 0, "a job could not tell anything") };
+        Self {
+            facts: RefCell::new(Facts { kept: array::from_fn(|_| None), first: 0 }),
+            progress: Cell::new(None),
+            room: WakerSlot::new(),
+            reader: WakerSlot::new(),
+        }
+    }
+
+    pub fn take(&self) -> Option<News<F>> {
+        let fact = self.facts.borrow_mut().take();
+        if let Some(fact) = fact {
+            self.room.wake();
+            return Some(News::Fact(fact));
+        }
+        self.progress.take().map(News::Progress)
+    }
+}
+
+impl<F, const FACTS: usize> Facts<F, FACTS> {
+    fn take(&mut self) -> Option<F> {
+        let fact = self.kept[self.first].take()?;
+        self.first = (self.first + 1) % FACTS;
+        Some(fact)
+    }
+
+    /// Where the next one goes, if there is room.
+    fn room(&mut self) -> Option<&mut Option<F>> {
+        let place = (self.first..).take(FACTS).map(|at| at % FACTS).find(|at| self.kept[*at].is_none())?;
+        Some(&mut self.kept[place])
+    }
+}
+
+/// How a job tells what it does. `F` is what the jobs of its area find out.
+pub struct Tell<'r, F> {
+    board: &'r dyn Hears<F>,
+}
+
+pub(crate) trait Hears<F> {
+    fn poll_fact(&self, cx: &mut Context<'_>, fact: &mut Option<F>) -> Poll<()>;
+    fn progress(&self, progress: Progress);
+}
+
+impl<A, F: Into<A>, const FACTS: usize> Hears<F> for Board<A, FACTS> {
+    fn poll_fact(&self, cx: &mut Context<'_>, fact: &mut Option<F>) -> Poll<()> {
+        let mut facts = self.facts.borrow_mut();
+        let Some(room) = facts.room() else {
+            self.room.register(cx.waker());
+            return Poll::Pending;
+        };
+        *room = fact.take().map(Into::into);
+        self.reader.wake();
+        Poll::Ready(())
+    }
+
+    fn progress(&self, progress: Progress) {
+        self.progress.set(Some(progress));
+        self.reader.wake();
+    }
+}
+
+impl<'r, F> Tell<'r, F> {
+    pub(crate) fn new(board: &'r dyn Hears<F>) -> Self {
+        Self { board }
+    }
+
+    /// Tells something that must not be lost. It waits while nobody looks at the ones before.
+    pub async fn fact(&self, fact: F) {
+        let mut fact = Some(fact);
+        poll_fn(|cx| self.board.poll_fact(cx, &mut fact)).await;
+    }
+
+    /// Tells how far it is. `total` is zero when nobody knows.
+    pub fn progress(&self, done: u32, total: u32) {
+        self.board.progress(Progress { done, total });
+    }
+}
