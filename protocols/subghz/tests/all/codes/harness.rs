@@ -98,6 +98,17 @@ impl Tested {
         (self.text)(code, &facts)
     }
 
+    /// Whether it is right, as far as anybody knows.
+    fn checksum(&self, code: &Code, secret: &Secret) -> Option<bool> {
+        let mut is_right = None;
+        code.facts(secret, |fact| {
+            if let Fact::Checksum(_, known) = fact {
+                is_right = known;
+            }
+        });
+        is_right
+    }
+
     /// Goes through the cases of a golden file that are about this protocol.
     fn each(&self, golden: &str, check: impl Fn(&Case)) {
         let first = format!("Protocol: {}\n", self.protocol.name());
@@ -185,8 +196,8 @@ impl Tested {
             };
             let at: Vec<u32> = (60..=140).step_by(4).filter(is_heard).collect();
             let mut expected = percents(case.get("heard_at_percent"));
-            // Upstream only hears the second of two of these codes, and when the silence between them can pass for a part
-            // of one. We hear the first.
+            // We hear these from the first silence between two of them on, and upstream only when that silence can pass
+            // for a part of a code.
             if self.protocol == Protocol::ReversRb2 {
                 expected.extend((116..=128).step_by(4));
             }
@@ -236,6 +247,9 @@ impl Tested {
             if saved.key() == 0 {
                 let sending = code.press(&Press::of(Key::Ok), &secret).expect("it can be sent");
                 self.is_better(&code, &secret, sending.sender);
+            } else if self.checksum(&saved, &secret) == Some(false) {
+                // Upstream made it with a checksum that is not its own.
+                assert_eq!((code.key(), self.checksum(&code, &secret)), (saved.key(), Some(true)), "{}", case.name());
             } else {
                 assert_eq!(write(code.lines()), file, "{}", case.name());
             }

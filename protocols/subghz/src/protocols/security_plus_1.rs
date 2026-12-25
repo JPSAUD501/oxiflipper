@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_signal::{Level, Pulse, bits};
+use oxiflipper_signal::{Level, Pulse};
 
 use super::{Kind, Listener};
+use crate::remote::around;
 use crate::sender::Find;
 use crate::{Action, Code, Fact, PinKey, Press, Protocol, Refused, Remote, Secret, Step as CounterStep};
 
@@ -177,17 +178,17 @@ impl Kind for SecurityPlus1 {
         Ok(code(fixed, remote.counter.unwrap_or(0)))
     }
 
+    /// Its remotes count by two. Any even number fits in the twenty digits once it is turned around, and many odd ones do
+    /// not, so a step that would end on an odd one goes one further.
     fn count(counter: u32, press: &Press) -> u32 {
-        const NEARLY_LAST: u32 = u32::MAX - 1;
-        match press.step {
-            CounterStep::By(_) if counter == 0 => FIRST_COUNTER,
-            // Its remotes count by two.
-            CounterStep::By(1) => counter.wrapping_add(2),
-            CounterStep::By(step) => counter.wrapping_add_signed(step),
-            CounterStep::AroundZero if (FIRST_COUNTER..NEARLY_LAST).contains(&counter) => NEARLY_LAST,
-            CounterStep::AroundZero if counter == u32::MAX => NEARLY_LAST,
-            CounterStep::AroundZero => counter + 1,
-        }
+        let step = match press.step {
+            CounterStep::AroundZero => return around(counter, [u32::MAX - 3, u32::MAX - 1, FIRST_COUNTER]),
+            CounterStep::By(_) if counter == 0 => return FIRST_COUNTER,
+            CounterStep::By(step) => step,
+        };
+        let next = counter.checked_add_signed(step);
+        let even = next.and_then(|next| next.checked_add_signed((next % 2) as i32 * step.signum()));
+        even.unwrap_or(FIRST_COUNTER)
     }
 
     /// A remote and not a keypad.
@@ -197,10 +198,10 @@ impl Kind for SecurityPlus1 {
 
     fn frame(code: &Code, _secret: &Secret) -> Result<[u64; 2], Refused> {
         let fixed = fixed(code);
-        if fixed > MOST {
+        let counter = (code.key() as u32).reverse_bits();
+        if fixed > MOST || counter > MOST {
             return Err(Refused::CannotBeSent);
         }
-        let counter = bits::reversed(code.key() & 0xFFFF_FFFF, 32) as u32;
         let digit = |number: u32, at: u32| u64::from(number / 3_u32.pow(at) % 3);
         let half = |last: u32| {
             let digits = (last..last + 10).rev().fold((0, 0), |(said, hidden_with), at| {

@@ -2,7 +2,11 @@
 
 //! The rolling codes that have a cipher of their own.
 
-use oxiflipper_subghz::{Action, Code, Extra, Fact, Key, PinKey, Press, Protocol, Secret, Switch, Switches};
+use oxiflipper_signal::Pulse;
+use oxiflipper_subghz::{
+    Action, Code, Extra, Fact, Key, New, PinKey, Press, Protocol, Refused, Remote, Secret, Sender, Step, Switch,
+    Switches,
+};
 
 use super::harness::{Tested, find, secret};
 use crate::support::{hear, joined};
@@ -203,7 +207,9 @@ fn revers_rb2_is_as_upstream_has_it() {
 
 #[test]
 fn security_plus_1_is_as_upstream_has_it() {
-    Tested { protocol: Protocol::SecurityPlus1, text: security_plus_1, better: &[] }.check();
+    // Upstream goes to odd counters, and many of those cannot be sent.
+    let better = &["step 3", "step 5", "step 65535", "step -2147483647", "step -1", "step -3", "step -5"];
+    Tested { protocol: Protocol::SecurityPlus1, text: security_plus_1, better }.check();
 }
 
 #[test]
@@ -243,5 +249,108 @@ fn all_that_a_press_sends_is_one_code() {
             let next = hear(joined(press(&first.kept, &secret).sender));
             assert!(!next[0].is_same(&heard[0]), "{code:?}");
         }
+    }
+}
+
+/// One code of a new remote, with the silence before each of its halves.
+fn halves(protocol: Protocol, bits: u16, serial: u64, counter: u32) -> (Code, [Vec<Pulse>; 2]) {
+    let remote = Remote { serial, button: 0, counter: Some(counter) };
+    let code = New { protocol, bits, remote, seed: None }.code(&Secret::None).expect("it can be made");
+    let sender = code.press(&Press { step: Step::By(0), ..Press::of(Key::Ok) }, &Secret::None);
+    let sender = sender.expect("it can be sent").sender;
+    let pulses = joined(sender.chain(sender).chain(sender));
+    let parts = pulses.split_inclusive(|pulse| pulse.length() > 50_000).filter(|part| part.len() > 1);
+    let mut parts = parts.map(<[Pulse]>::to_vec);
+    let mut next = || parts.next().expect("it is sent three times");
+    (code, [next(), next()])
+}
+
+/// These codes have no checksum, so a pulse that is lost in the first half can change what is heard. What another remote
+/// said before cannot.
+#[test]
+fn halves_of_two_remotes_are_never_one_code() {
+    for (protocol, bits, counter) in
+        [(Protocol::SecurityPlus1, 42, 0xE600_0100), (Protocol::SecurityPlus2, 62, 0xE50_0100)]
+    {
+        let (_, [mut before, _]) = halves(protocol, bits, 0x0A_AAAA, counter);
+        let (code, [first, second]) = halves(protocol, bits, 0x05_1234, counter + 0x10_0100);
+        let silence = second[second.len() - 1];
+        let hear = |parts: &[&[Pulse]]| hear(joined([&[Pulse::high(500), silence][..], &parts.concat()].concat()));
+        assert_eq!(hear(&[&first, &second]), [code]);
+        for between in [60_000, 1_000_000, 60_000_000] {
+            *before.last_mut().expect("it has pulses") = Pulse::low(between);
+            for lost in 0..first.len() - 1 {
+                let mut damaged = first.clone();
+                damaged.remove(lost);
+                let alone = hear(&[&damaged, &second]);
+                assert_eq!(hear(&[&before, &damaged, &second]), alone, "without pulse {lost}, {between} us later");
+            }
+        }
+    }
+}
+
+#[test]
+fn whatever_security_plus_1_counts_to_is_what_it_sends() {
+    let steps = [1, 2, 3, 4, 5, 10, 50, 65535, 0, -1, -2, -3, -4, -5, -10, -50].map(Step::By);
+    for step in steps.into_iter().chain([Step::AroundZero]) {
+        let mut code = Code::new(Protocol::SecurityPlus1, 42, 0x1234_5679_E600_0000).expect("it has these bits");
+        for _ in 0..100 {
+            let sending = code.press(&Press { step, ..Press::of(Key::Ok) }, &Secret::None).expect("it can be sent");
+            assert_eq!(hear(sending.sender.chain(sending.sender))[..1], [sending.kept], "{step:?}");
+            code = sending.kept;
+        }
+    }
+    // Upstream may have left such a counter in a file. It can be counted on from there.
+    let code = Code::new(Protocol::SecurityPlus1, 42, 0x1234_5679_E600_000F).expect("it has these bits");
+    let press = |step| code.press(&Press { step: Step::By(step), ..Press::of(Key::Ok) }, &Secret::None);
+    assert_eq!(press(0).err(), Some(Refused::CannotBeSent));
+    assert_eq!(press(1).expect("it can be sent").kept.key() as u32, 0xE600_0010);
+}
+
+/// Upstream checks the code before this one.
+#[test]
+fn a_damaged_code_of_somfy_keytis_is_not_heard() {
+    let code = Code::new(Protocol::SomfyKeytis, 80, 0xA453_537C_4B98_55).expect("it has these bits");
+    let code = code.with(Extra::Held(0));
+    let new = |key| code.with_key(key).with_remote(&code.remote(&Secret::None).expect("it has one"), &Secret::None);
+    let good = new(code.key()).expect("it can be made");
+    let hear = |code: Code| hear(joined(Sender::new(&code, &Secret::None).expect("it can be sent")));
+    assert_eq!(hear(good).len(), 3);
+    assert_eq!(hear(good.with_key(good.key() ^ 1)), []);
+}
+
+#[test]
+fn without_its_table_no_new_code_of_a_remote_can_be_made() {
+    for (protocol, bits, extra) in
+        [(Protocol::NiceFlorS, 52, Extra::None), (Protocol::AlutechAt4n, 72, Extra::Checksum(0x27))]
+    {
+        let code = Code::new(protocol, bits, 0x62BE_361C_5D2D_9E35).expect("it has these bits").with(extra);
+        assert_eq!(code.remote(&Secret::None), None);
+        let remote = Remote { serial: 1, button: 1, counter: Some(1) };
+        let new = New { protocol, bits, remote, seed: None };
+        assert_eq!(new.code(&Secret::None).err(), Some(Refused::NoTable));
+    }
+}
+
+/// The two codes of upstream's capture, and the five that its source gives as examples.
+#[test]
+fn the_checksum_of_kia_fits_every_code_that_is_known() {
+    let keys: [u64; 7] = [
+        0x0F05_4A43_B04E_C109,
+        0x0F05_4B43_B04E_C1AB,
+        0x0F01_1243_B04E_C17D,
+        0x0F01_1343_B04E_C1DF,
+        0x0F01_1443_B04E_C130,
+        0x0F01_1543_B04E_C213,
+        0x0F01_1643_B04E_C3F5,
+    ];
+    for key in keys {
+        let mut checksum = None;
+        Code::new(Protocol::Kia, 61, key).expect("it has these bits").facts(&Secret::None, |fact| {
+            if let Fact::Checksum(_, is_right) = fact {
+                checksum = is_right;
+            }
+        });
+        assert_eq!(checksum, Some(true), "{key:X}");
     }
 }

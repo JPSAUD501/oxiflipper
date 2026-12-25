@@ -28,6 +28,7 @@ const HIDDEN_BITS: u32 = 44;
 const HIDDEN: u64 = (1 << HIDDEN_BITS) - 1;
 /// How many codes a press sends, each with the next number.
 const CODES: u8 = 16;
+const NUMBER_OF_NEW: u8 = 3;
 
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Ears {
@@ -206,15 +207,15 @@ impl Kind for NiceFlorS {
         Some(Remote { serial: serial.into(), button: button(code.key()), counter: Some(counter.into()) })
     }
 
-    /// Upstream gives a new one these numbers, although they are not those of one code.
+    /// A new one has the number that upstream gives it, and here its checksum too.
     fn make(code: &Code, remote: &Remote, secret: &Secret) -> Result<Code, Refused> {
         let table = table(secret).ok_or(Refused::NoTable)?;
         if remote.button > 0xF {
             return Err(Refused::NoSuchButton);
         }
         let hidden = hide(remote.counter.unwrap_or(0) as u16, remote.serial as u32 & 0x0FFF_FFFF, table);
-        let key = with_number(hidden, remote.button, 3);
-        Ok(with(code, key, more(key, 0, false)))
+        let (key, more) = numbered(&code.with_key(with_number(hidden, remote.button, 0)), NUMBER_OF_NEW);
+        Ok(with(code, key, more))
     }
 
     fn button(button: u8, key: Key, _secret: &Secret) -> Option<u8> {

@@ -48,12 +48,10 @@ impl Listener for Ears {
             return None;
         }
         let bits = self.0.hear(pulse, &LENGTHS)?;
-        if bits.count() != HEARD_BITS {
-            self.0 = Halves::from(Manchester::INSIDE_BIT);
-            return None;
-        }
+        self.0 = Halves::from(Manchester::INSIDE_BIT);
         // Here a 1 is high first.
-        Some(Code::heard(Protocol::CameAtomo, BITS, !bits.number() & ((1 << HEARD_BITS) - 1)))
+        let key = !bits.number() & ((1 << HEARD_BITS) - 1);
+        (bits.count() == HEARD_BITS).then(|| Code::heard(Protocol::CameAtomo, BITS, key))
     }
 }
 
