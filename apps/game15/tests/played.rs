@@ -31,7 +31,12 @@ fn kept(stage: &mut Stage<Game15>) -> [u8; 28] {
 #[test]
 fn who_still_plays_as_the_last_tile_arrives_does_not_begin_another_game() {
     let mut stage = stage(one_short(9));
-    [Key::Left, Key::Ok, Key::Ok, Key::Ok].iter().for_each(|key| stage.tap(*key));
+    stage.tap(Key::Left);
+    for _ in 0..7 {
+        stage.tap(Key::Ok);
+    }
+    // Another game would be on the card by now.
+    stage.press(Key::Back);
     assert_eq!(kept(&mut stage)[12..], IN_ORDER);
 }
 

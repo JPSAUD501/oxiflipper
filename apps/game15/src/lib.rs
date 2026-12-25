@@ -54,7 +54,11 @@ enum State {
         selected: usize,
     },
     /// The card does not keep the game, and leaving loses it.
-    NotKept(Trouble),
+    NotKept {
+        trouble: Trouble,
+        /// For a game that is over, whether it is a new best.
+        result: Option<bool>,
+    },
     /// Whether to begin another game, and lose this one.
     Asking {
         selected: usize,
@@ -290,7 +294,7 @@ impl App for Game15 {
                 let question = Question { icon: Icon::Game, thing: Name(thing.as_str()), answers: &answers, selected };
                 show(&View::new(words.lose_it, Content::Question(question)));
             }
-            State::NotKept(trouble) => {
+            State::NotKept { trouble, .. } => {
                 let view = View::new(words.not_saved, Content::Message(trouble.message(language)));
                 show(&View { action: Some(Action::press(words.go_on)), back: Some(words.leave), ..view });
             }
@@ -315,7 +319,11 @@ impl App for Game15 {
                 let is_best = *is_best;
                 return if matches!(touch, Touch::Press(_)) { self.show_result(is_best) } else { Change::Stay };
             }
-            State::Damaged | State::NotKept(_) => return if is_ok { self.go_on(with) } else { Change::Stay },
+            State::NotKept { result: Some(is_best), .. } if is_ok => {
+                let is_best = *is_best;
+                return self.show_result(is_best);
+            }
+            State::Damaged | State::NotKept { .. } => return if is_ok { self.go_on(with) } else { Change::Stay },
             State::Asking { selected } if is_ok => {
                 return if *selected == 0 { self.go_on(with) } else { self.begin(with) };
             }
@@ -337,7 +345,8 @@ impl App for Game15 {
             }
             Some(Entry::NewGame) => self.begin(with),
             Some(Entry::NotSaved(trouble)) => {
-                self.state = State::NotKept(trouble);
+                let result = if let State::Over { is_best, .. } = self.state { Some(is_best) } else { None };
+                self.state = State::NotKept { trouble, result };
                 Change::Opened
             }
             _ => Change::Stay,
@@ -353,7 +362,7 @@ impl App for Game15 {
         match self.state {
             State::Playing => {
                 self.stop(with);
-                self.state = State::NotKept(self.trouble?);
+                self.state = State::NotKept { trouble: self.trouble?, result: None };
                 Some(Change::Opened)
             }
             State::Solved { is_best, .. } => Some(self.show_result(is_best)),
@@ -365,7 +374,7 @@ impl App for Game15 {
                 self.state = State::Paused { selected: 0 };
                 Some(Change::Returned)
             }
-            State::NotKept(_) | State::Over { .. } | State::Damaged => None,
+            State::NotKept { .. } | State::Over { .. } | State::Damaged => None,
         }
     }
 
