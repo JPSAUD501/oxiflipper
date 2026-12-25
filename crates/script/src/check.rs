@@ -10,7 +10,8 @@ use std::{format, fs, string::String, vec};
 
 use crate::code::{Count, FILE_NAME, Step};
 use crate::memory::Memory;
-use crate::reader::{PAGE, Reader, Reading};
+use crate::reader::{File, PAGE, Reader, Reading};
+use crate::{Classes, Event, Fault, Script};
 
 /// What there is before a step: values, and scopes that were entered.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -202,5 +203,52 @@ fn a_turn_of_the_reader_is_short() {
         let (longest, code) = read(file.as_bytes()).unwrap_or_else(|| panic!("{name} can be read"));
         assert_eq!(code, Ok(()), "{name}");
         assert!(longest <= MOST_WORK, "{name}: {longest}");
+    }
+}
+
+/// Runs a script one step at a time, up to its end or for so many steps. It gives what the longest one did, and the name
+/// of what it ended with.
+fn run(source: &str, memory: usize, steps: usize) -> (u32, Event) {
+    let mut memory = vec![0; memory];
+    let classes = Classes::new(&[]);
+    let mut script = Script::new(&mut memory, &classes).expect("there is memory");
+    while !script.ready_to_read() {
+        script.run(1);
+    }
+    let mut scratch = vec![0; 16 * 1024];
+    let mut file = File::open(script.pause(), b"a.js", &mut scratch, None).expect("there is a script");
+    loop {
+        match file.read(1000) {
+            Reading::Paused => {}
+            Reading::Page(at) => file.give(&source.as_bytes()[at as usize..source.len().min(at as usize + PAGE)]),
+            Reading::Done => break,
+        }
+    }
+    let mut script = Script::resume(file.close(), &classes).expect("there is a script");
+    script.start();
+    let mut longest = 0;
+    for _ in 0..steps {
+        let event = script.run(1);
+        longest = longest.max(script.work());
+        if !matches!(event, Event::Paused { .. }) {
+            return (longest, event);
+        }
+    }
+    (longest, Event::Paused { at_rest: false })
+}
+
+/// Whatever a script does, and however much memory it has, one step of the machine does not take long.
+#[test]
+fn a_step_of_the_machine_is_short() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/scripts/hostile.js");
+    let all = format!("\n{}", fs::read_to_string(path).expect("a script is a text"));
+    for script in all.split("\n//--").skip(1) {
+        let (name, source) = script.split_once('\n').unwrap_or_default();
+        for kilobytes in [2, 8, 48, 256] {
+            let (longest, end) = run(source, kilobytes * 1024, 2_000_000);
+            let is_right = matches!(end, Event::Paused { .. } | Event::Returned(..) | Event::Failed(Fault::Memory));
+            assert!(is_right, "{name} in {kilobytes} KB: {end:?}");
+            assert!(longest <= MOST_WORK, "{name} in {kilobytes} KB: {longest}");
+        }
     }
 }

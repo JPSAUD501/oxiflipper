@@ -8,7 +8,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write;
 
-use oxiflipper_script::{Fault, Host, Kind, List, Object, Script, Text, Value};
+use oxiflipper_script::{Fault, Kind, List, Object, Text, Value, Values};
 
 /// Where a run ends that prints without an end. A list with twenty times itself in it has three million elements, as deep
 /// as `show` looks.
@@ -16,18 +16,23 @@ pub const MOST_TEXT: usize = 1 << 20;
 
 /// What an object of the host is called, for a host that has some. Then the fields of the others are in the order of their
 /// names, because it is about what a script does, and not about the order that an engine gives them.
-pub type Names<'n, H> = Option<&'n dyn Fn(&Script<H>, Value) -> Option<String>>;
+pub type Names<'n> = Option<&'n dyn Fn(&dyn Values, Value) -> Option<String>>;
+
+/// The arguments of the call that the script waits for.
+pub fn arguments(values: &dyn Values) -> Vec<Value> {
+    (0..).map_while(|index| values.given(index)).collect()
+}
 
 /// One line of `print`, with a space after each value.
-pub fn print<H: Host>(script: &Script<H>, out: &mut String) -> Result<(), Fault> {
+pub fn print(values: &dyn Values, out: &mut String) -> Result<(), Fault> {
     let mut result = Ok(());
-    for value in script.arguments() {
+    for value in arguments(values) {
         if out.len() >= MOST_TEXT {
             break;
         }
         let mut text = Vec::new();
-        if let Err(fault) = script.show(value, &mut |piece| text.extend_from_slice(piece)) {
-            text = format!("err {}", no_text(script.kind(value) == Kind::Function)).into_bytes();
+        if let Err(fault) = values.show(value, &mut |piece| text.extend_from_slice(piece)) {
+            text = format!("err {}", no_text(values.kind(value) == Kind::Function)).into_bytes();
             result = Err(fault);
         }
         *out += &String::from_utf8_lossy(&text);
@@ -39,33 +44,27 @@ pub fn print<H: Host>(script: &Script<H>, out: &mut String) -> Result<(), Fault>
 
 /// Shows a value whole, with the bytes of a text and what is inside an object. When the text has got too long it shows
 /// nothing more, and whoever called it sees that.
-pub fn show<H: Host>(script: &mut Script<H>, value: Value, name: Names<H>, out: &mut String) -> Result<(), Fault> {
-    show_at(script, value, name, 0, out)
+pub fn show(values: &mut dyn Values, value: Value, name: Names, out: &mut String) -> Result<(), Fault> {
+    show_at(values, value, name, 0, out)
 }
 
-fn show_at<H: Host>(
-    script: &mut Script<H>,
-    value: Value,
-    name: Names<H>,
-    depth: usize,
-    out: &mut String,
-) -> Result<(), Fault> {
+fn show_at(values: &mut dyn Values, value: Value, name: Names, depth: usize, out: &mut String) -> Result<(), Fault> {
     if out.len() >= MOST_TEXT {
         return Ok(());
     }
-    if let Some(name) = name.and_then(|name| name(script, value)) {
+    if let Some(name) = name.and_then(|name| name(values, value)) {
         let _ = write!(out, "<{name}>");
         return Ok(());
     }
-    let kind = script.kind(value);
+    let kind = values.kind(value);
     let word = match kind {
         Kind::Number => {
-            let number = script.read_as::<f64>(value).unwrap_or(f64::NAN);
+            let number = values.read_as::<f64>(value).unwrap_or(f64::NAN);
             *out += &shortest(number);
             return Ok(());
         }
         Kind::Text => {
-            let text = script.read_as::<Text>(value).map(|text| script.text(text).to_vec()).unwrap_or_default();
+            let text = values.read_as::<Text>(value).map(|text| values.text(text).to_vec()).unwrap_or_default();
             out.push('"');
             for byte in text {
                 if (32..127).contains(&byte) && byte != b'"' && byte != b'\\' {
@@ -78,7 +77,7 @@ fn show_at<H: Host>(
             return Ok(());
         }
         Kind::Buffer | Kind::View => {
-            let bytes = script.read_as(value).map(|bytes| script.bytes(bytes).to_vec()).unwrap_or_default();
+            let bytes = values.read_as(value).map(|bytes| values.bytes(bytes).to_vec()).unwrap_or_default();
             let digits: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
             let _ = write!(out, "{}buffer({digits})", if kind == Kind::View { "view:" } else { "" });
             return Ok(());
@@ -89,13 +88,13 @@ fn show_at<H: Host>(
                 return Ok(());
             }
             out.push('[');
-            if let Some(list) = script.read_as::<List>(value) {
-                for index in 0..script.length(list) {
+            if let Some(list) = values.read_as::<List>(value) {
+                for index in 0..values.length(list) {
                     if index > 0 {
                         *out += ", ";
                     }
-                    let element = script.element(list, index);
-                    show_at(script, element, name, depth + 1, out)?;
+                    let element = values.element(list, index);
+                    show_at(values, element, name, depth + 1, out)?;
                 }
             }
             out.push(']');
@@ -109,16 +108,16 @@ fn show_at<H: Host>(
             out.push('{');
             let start = out.len();
             let mut fields_at = Vec::new();
-            if let Some(object) = script.read_as::<Object>(value) {
-                let mut fields = script.fields(object);
-                while let Some((key, value)) = script.next_field(&mut fields)? {
+            if let Some(object) = values.read_as::<Object>(value) {
+                let mut fields = values.fields(object);
+                while let Some((key, value)) = values.next_field(&mut fields)? {
                     if !fields_at.is_empty() {
                         *out += ", ";
                     }
                     fields_at.push(out.len());
-                    show_at(script, key.into(), name, depth, out)?;
+                    show_at(values, key.into(), name, depth, out)?;
                     *out += ": ";
-                    show_at(script, value, name, depth + 1, out)?;
+                    show_at(values, value, name, depth + 1, out)?;
                 }
             }
             if name.is_some() {
@@ -228,5 +227,7 @@ pub fn words(fault: &Fault, subject: &str, wrong: Option<Value>) -> String {
         Fault::BadField => format!("bad {subject}"),
         Fault::NoText => no_text(wrong.is_some()).to_owned(),
         Fault::Died => subject.to_owned(),
+        Fault::Busy => "not at rest".to_owned(),
+        Fault::Module(number) => format!("error {number} of a module"),
     }
 }

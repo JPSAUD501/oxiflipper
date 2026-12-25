@@ -184,6 +184,12 @@ impl<'m> Script<'m> {
         self.machine.attempt(|machine| machine.call_later(function.into(), this, arguments)).map(CallId)
     }
 
+    /// What the last run did, for a test of how long one can take.
+    #[cfg(test)]
+    pub(crate) fn work(&self) -> u32 {
+        self.machine.memory.work()
+    }
+
     // Errors.
 
     /// Where the script stands: the line that runs, the one that called its function, and so on.

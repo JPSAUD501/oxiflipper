@@ -7,10 +7,11 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
 use oxiflipper_golden::{Golden, unquote};
-use oxiflipper_script::{Event, Failure, Fault, Script, Value};
+use oxiflipper_script::{CallId, Classes, Event, Fault, PAGE, Script, Value};
 
 use super::cases::{self, Case};
-use super::{Broken, Function, Module, Shell, show, start};
+use super::turns::{self, Names, Source, Steps};
+use super::{CLASSES, SCRATCH, console, show};
 
 /// The files of `tests/modern`.
 pub const TOPICS: &[&str] =
@@ -50,15 +51,14 @@ impl Judged {
     /// What is wrong, if something is.
     pub fn fault(&self) -> Option<String> {
         let run = Run::new(&self.file, self.source.as_bytes(), MEMORY);
-        let is_refused =
-            matches!(run.failure, Some(Failure::Script(Fault::Syntax | Fault::Twice | Fault::Unsupported)));
+        let is_refused = matches!(run.failure, Some(Fault::Syntax | Fault::Twice | Fault::Unsupported));
         match &self.meant {
             Meant::Prints(meant) => {
                 let ours = cases::trimmed(&run.to_string());
                 (ours != *meant).then(|| format!("meant:\n{meant}ours:\n{ours}"))
             }
             Meant::Refused => {
-                let is_right = matches!(run.failure, Some(Failure::Script(Fault::Syntax | Fault::Twice)));
+                let is_right = matches!(run.failure, Some(Fault::Syntax | Fault::Twice));
                 (!is_right).then(|| "it was taken\n".to_owned())
             }
             Meant::Taken => is_refused.then(|| "it was refused\n".to_owned()),
@@ -123,7 +123,7 @@ fn add(all: &mut Vec<Judged>, place: &str, file: &str, scripts: Vec<Case>) {
 /// What a script printed, and why it stopped if it did not come to its end.
 pub struct Run {
     pub printed: String,
-    pub failure: Option<Failure<Broken>>,
+    pub failure: Option<Fault>,
     pub is_too_long: bool,
 }
 
@@ -135,24 +135,28 @@ impl Run {
         run
     }
 
-    fn go(&mut self, name: &str, source: &[u8], memory: &mut [u8]) -> Result<(), Failure<Broken>> {
-        let mut script = Script::<Shell>::new(memory)?;
-        let console = script.module(Module::Console);
-        let global = script.global();
-        script.set(global, "console", console)?;
-        start(&mut script, name, source, None, STEPS)?;
+    fn go(&mut self, name: &str, source: &[u8], memory: &mut [u8]) -> Result<(), Fault> {
+        let classes = Classes::new(CLASSES);
+        let mut script = Script::new(memory, &classes)?;
+        let values = script.values().ok_or(Fault::Busy)?;
+        let global = values.global();
+        values.set(global, "console", console().into())?;
+        let source = Source { name, bytes: source, names: Names::Global, page: PAGE, scratch: SCRATCH };
+        let (mut script, _) = turns::load(script, &classes, &source, &mut Steps(STEPS));
         for _ in 0..MOST_STEPS / STEPS {
             if self.printed.len() >= show::MOST_TEXT {
                 break;
             }
             match script.run(STEPS) {
-                Event::Paused => {}
-                Event::Call(function) => match self.call(&mut script, function) {
-                    Ok(value) => script.answer(value),
-                    Err(fault) => script.fail(fault),
-                },
-                Event::Returned(_) => return Ok(()),
-                Event::Failed(failure) => return Err(failure),
+                Event::Paused { .. } => {}
+                Event::Call(call, class, item) => {
+                    let (class, member) = turns::name_of(CLASSES, class, item);
+                    if let Err(fault) = self.call(&mut script, call, class, member) {
+                        script.fail(fault);
+                    }
+                }
+                Event::Returned(..) => return Ok(()),
+                Event::Failed(fault) => return Err(fault),
                 event => panic!("{event:?} without a reason"),
             }
         }
@@ -160,18 +164,23 @@ impl Run {
         Ok(())
     }
 
-    fn call(&mut self, script: &mut Script<Shell>, function: Function) -> Result<Value, Fault> {
-        match function {
-            Function::Print(_) => show::print(script, &mut self.printed)?,
-            Function::Require => {
-                let name = script.arguments().next().unwrap_or(Value::UNDEFINED);
-                let module = script.new_object()?;
-                script.set(module, "name", name)?;
-                return Ok(module.into());
+    fn call(&mut self, script: &mut Script, call: CallId, class: &str, member: &str) -> Result<(), Fault> {
+        let values = script.values().ok_or(Fault::Busy)?;
+        let value = match (class, member) {
+            ("console", _) | (_, "print") => {
+                show::print(values, &mut self.printed)?;
+                Value::UNDEFINED
             }
-            Function::Show | Function::Delay | Function::Load => {}
-        }
-        Ok(Value::UNDEFINED)
+            (_, "require") => {
+                let name = values.given(0).unwrap_or(Value::UNDEFINED);
+                let module = values.new_object()?;
+                values.set(module, "name", name)?;
+                module.into()
+            }
+            _ => Value::UNDEFINED,
+        };
+        script.answer(call, value);
+        Ok(())
     }
 }
 
@@ -182,11 +191,11 @@ impl std::fmt::Display for Run {
         let error = match &self.failure {
             None if self.is_too_long => "too long",
             None => return Ok(()),
-            Some(Failure::Script(Fault::Syntax | Fault::Twice)) => "SyntaxError",
-            Some(Failure::Script(Fault::NotDefined | Fault::TooEarly)) => "ReferenceError",
-            Some(Failure::Script(Fault::Unsupported)) => "not supported",
-            Some(Failure::Script(Fault::Died)) => "died",
-            Some(Failure::Script(Fault::Memory | Fault::TooLarge | Fault::TooManyFiles)) => "too large",
+            Some(Fault::Syntax | Fault::Twice) => "SyntaxError",
+            Some(Fault::NotDefined | Fault::TooEarly) => "ReferenceError",
+            Some(Fault::Unsupported) => "not supported",
+            Some(Fault::Died) => "died",
+            Some(Fault::Memory | Fault::TooLarge | Fault::TooManyFiles) => "too large",
             Some(_) => "TypeError",
         };
         writeln!(f, "= {error}")

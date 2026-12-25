@@ -663,6 +663,9 @@ impl<'m> Machine<'m> {
     }
 
     fn turn(&mut self) -> Result<Option<Stop>, Fault> {
+        if self.is_over {
+            return Ok(Some(Stop::Idle));
+        }
         let (start, depth, next) = (self.pc, self.memory.depth, self.next);
         let result = if self.is_still() { self.go_on() } else { self.step() };
         if let Ok(stop) = result {
@@ -686,9 +689,6 @@ impl<'m> Machine<'m> {
 
     /// No code runs: goes on with what the host did.
     fn go_on(&mut self) -> Result<Option<Stop>, Raised> {
-        if self.is_over {
-            return Ok(Some(Stop::Idle));
-        }
         if self.file != 0
             && let Some(file) = self.memory.root(Root::File).as_spot()
         {

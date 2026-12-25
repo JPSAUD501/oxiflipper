@@ -13,7 +13,9 @@
 //! The script stands still from the first piece to the last, so nothing has to be told apart by when it was made. What is
 //! done and what is left is in the [`Collection`] and in the block of the script, so the block can move in between.
 
-use crate::memory::{Entry, FEWEST_FREE, HEAD, HEADROOM, Memory, NONE, PIECE, ROOT_COUNT, ROOTS, Shape, UNITS, UnitWord, WORD};
+use crate::memory::{
+    Entry, FEWEST_FREE, HEAD, HEADROOM, Memory, NONE, PIECE, ROOT_COUNT, ROOTS, Shape, UNITS, UnitWord, WORD,
+};
 use crate::state::Words;
 use crate::task::MOST;
 use crate::value::Value;
@@ -233,7 +235,8 @@ impl Memory<'_> {
             let room = (self.size() / WORD).saturating_sub(HEAD + self.collection.least + to - self.base + self.depth);
             // The more there is to look at, the more blocks between two collections.
             let spare = 32 + (to - self.base) / 16;
-            let spare = spare.min(room.saturating_sub(self.collection.needed) / 4).max(self.collection.places).min(room);
+            let spare =
+                spare.min(room.saturating_sub(self.collection.needed) / 4).max(self.collection.places).min(room);
             self.collection.to = HEAD + self.collection.least.max(self.collection.count + spare);
             self.collection.go_to(Phase::Move, 0);
             return;

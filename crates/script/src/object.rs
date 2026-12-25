@@ -907,8 +907,9 @@ impl Machine<'_> {
         let block = value.as_block().unwrap_or_default();
         let (fields, rest) = match self.kind(value) {
             Kind::Array => (self.memory.get(block, 1).as_block(), self.array_length(value).unwrap_or(0)),
-            // What the engine and the host have is in no block.
             Kind::Object if value.as_block().is_some() => (Some(block), 1),
+            // What the engine and the host have is in no block, and shows no keys.
+            Kind::Object => (None, 0),
             _ => return Ok(None),
         };
         let fields = match fields {

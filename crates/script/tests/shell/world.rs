@@ -12,16 +12,16 @@ use alloc::borrow::ToOwned;
 use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::String;
-use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt::Write;
 
 use oxiflipper_script::{
-    Bytes, Class, Event, Failure, Fault, Function, Host, Kept, Kind, List, Member, Object, PAGE, Reader, Reading,
-    Script, Text, Value,
+    Bytes, CallId, Class, ClassId, Classes, Event, Fault, Function, Kept, Kind, List, Member, Object, PAGE, Script,
+    Text, Value, Values,
 };
 
-use super::show::{self, MOST_TEXT, show};
+use super::show::{self, MOST_TEXT, arguments, show};
+use super::turns::{self, Name, Names, Pace, Source};
 
 /// What a session says.
 #[derive(Default)]
@@ -180,64 +180,55 @@ fn quoted(rest: &mut &[u8]) -> Vec<u8> {
     }
 }
 
-/// The class of a function, and its name.
-pub type Name = (&'static str, &'static str);
-
 macro_rules! classes {
     ($($class:literal: $($member:literal),* $(; const $constant:literal = $value:expr)?;)*) => {
         &[$(Class {
             name: $class,
             members: &[
-                $(($member, Member::Function(($class, $member))),)*
+                $(($member, Member::Function),)*
                 $(($constant, Member::Number($value)),)?
             ],
-            dropped: None,
+            is_owned: false,
         },)*]
     };
 }
 
-impl Host for World {
-    type Function = Name;
-    type Class = &'static str;
-    type Fault = Broken;
-
-    const CLASSES: &'static [Class<&'static str, Name>] = classes! {
-        "": "print", "show", "delay", "load", "require", "checkSdkCompatibility", "checkSdkFeatures", "doesSdkSupport",
-            "sdkCompatibilityStatus", "isSdkCompatible";
-        "console": "log", "warn", "error", "debug";
-        // Those that a script makes. A number says which one it is.
-        "gui": ;
-        "contract": ;
-        "subscription": "cancel";
-        "viewDispatcher": "switchTo", "sendTo";
-        "factory": "make", "makeWith";
-        "view": "set", "addChild", "resetChildren", "setChildren";
-        "icon": ;
-        "file": "read", "write", "close", "isOpen", "seekRelative", "seekAbsolute", "tell", "truncate", "size", "eof",
-            "copyTo";
-        "pin": "init", "write", "read", "readAnalog", "interrupt", "isPwmSupported", "pwmWrite", "isPwmRunning",
-            "pwmStop";
-        // The modules.
-        "event_loop": "subscribe", "run", "stop", "timer";
-        "gui/icon": "getBuiltin", "loadFxbm";
-        "gui/file_picker": "pickFile";
-        "flipper": "getModel", "getName", "getBatteryCharge";
-        "math": "floor", "abs", "acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "cbrt", "ceil", "clz32",
-            "cos", "exp", "max", "min", "pow", "random", "sign", "sin", "sqrt", "trunc"; const "PI" = core::f64::consts::PI;
-        "notification": "success", "error", "blink";
-        "serial": "setup", "end", "write", "read", "readln", "readAny", "readBytes", "expect";
-        "i2c": "isDeviceReady", "write", "read", "writeRead";
-        "spi": "acquire", "release", "isAcquired", "write", "read", "writeRead";
-        "subghz": "setup", "end", "setRx", "setIdle", "getRssi", "getState", "getFrequency", "setFrequency",
-            "isExternal", "transmitFile";
-        "blebeacon": "isActive", "setConfig", "setData", "start", "stop", "keepAlive";
-        "badusb": "setup", "quit", "isConnected", "press", "hold", "release", "print", "println", "altPrint",
-            "altPrintln";
-        "gpio": "get";
-        "storage": "fileExists", "directoryExists", "openFile", "remove", "rmrf", "makeDirectory", "rename", "copy";
-        "usbdisk": "createImage", "start", "stop", "detach", "attach", "wasEjected";
-    };
-}
+static CLASSES: &[Class] = classes! {
+    "": "print", "show", "delay", "load", "require", "checkSdkCompatibility", "checkSdkFeatures", "doesSdkSupport",
+        "sdkCompatibilityStatus", "isSdkCompatible";
+    "console": "log", "warn", "error", "debug";
+    // Those that a script makes. A number says which one it is.
+    "gui": ;
+    "contract": ;
+    "subscription": "cancel";
+    "viewDispatcher": "switchTo", "sendTo";
+    "factory": "make", "makeWith";
+    "view": "set", "addChild", "resetChildren", "setChildren";
+    "icon": ;
+    "file": "read", "write", "close", "isOpen", "seekRelative", "seekAbsolute", "tell", "truncate", "size", "eof",
+        "copyTo";
+    "pin": "init", "write", "read", "readAnalog", "interrupt", "isPwmSupported", "pwmWrite", "isPwmRunning",
+        "pwmStop";
+    // The modules.
+    "event_loop": "subscribe", "run", "stop", "timer";
+    "gui/icon": "getBuiltin", "loadFxbm";
+    "gui/file_picker": "pickFile";
+    "flipper": "getModel", "getName", "getBatteryCharge";
+    "math": "floor", "abs", "acos", "acosh", "asin", "asinh", "atan", "atan2", "atanh", "cbrt", "ceil", "clz32",
+        "cos", "exp", "max", "min", "pow", "random", "sign", "sin", "sqrt", "trunc"; const "PI" = core::f64::consts::PI;
+    "notification": "success", "error", "blink";
+    "serial": "setup", "end", "write", "read", "readln", "readAny", "readBytes", "expect";
+    "i2c": "isDeviceReady", "write", "read", "writeRead";
+    "spi": "acquire", "release", "isAcquired", "write", "read", "writeRead";
+    "subghz": "setup", "end", "setRx", "setIdle", "getRssi", "getState", "getFrequency", "setFrequency",
+        "isExternal", "transmitFile";
+    "blebeacon": "isActive", "setConfig", "setData", "start", "stop", "keepAlive";
+    "badusb": "setup", "quit", "isConnected", "press", "hold", "release", "print", "println", "altPrint",
+        "altPrintln";
+    "gpio": "get";
+    "storage": "fileExists", "directoryExists", "openFile", "remove", "rmrf", "makeDirectory", "rename", "copy";
+    "usbdisk": "createImage", "start", "stop", "detach", "attach", "wasEjected";
+};
 
 /// The classes of what a script makes.
 const MADE: &[&str] = &["gui", "contract", "subscription", "viewDispatcher", "factory", "view", "icon", "file", "pin"];
@@ -260,11 +251,14 @@ const VIEWS: &[(&str, &[&str])] = &[
     ("widget", &["button"]),
 ];
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Broken {
-    NoFile,
-    NoModule,
-    NotAnEvent,
+const NO_FILE: Fault = Fault::Module(0);
+const NO_MODULE: Fault = Fault::Module(1);
+const NOT_AN_EVENT: Fault = Fault::Module(2);
+
+/// The number of a class, by its name.
+fn class(name: &str) -> ClassId {
+    let place = CLASSES.iter().position(|class| class.name == name).expect("there is such a class");
+    Classes::FIRST.plus(place as u8)
 }
 
 /// Something that a script made.
@@ -296,29 +290,10 @@ struct Held {
 
 /// What has to return before the script goes on.
 enum Waiting {
-    Loop,
+    Loop(CallId),
     /// The function of this subscription runs.
     Callback(usize),
-    File(String),
-}
-
-/// How the engine is given its turns. A test only does it, and `tools/script-count` counts what each one takes.
-pub trait Pace {
-    fn read(&mut self, script: &mut Script<World>, reader: &mut Reader) -> Reading;
-    fn run(&mut self, script: &mut Script<World>) -> Event<Name, Broken>;
-}
-
-/// So many steps each time.
-pub struct Steps(pub u32);
-
-impl Pace for Steps {
-    fn read(&mut self, script: &mut Script<World>, reader: &mut Reader) -> Reading {
-        script.read(reader, self.0)
-    }
-
-    fn run(&mut self, script: &mut Script<World>) -> Event<Name, Broken> {
-        script.run(self.0)
-    }
+    File(String, CallId),
 }
 
 /// What a script did, and how it ended.
@@ -347,23 +322,22 @@ pub struct World {
     is_loop_over: bool,
 }
 
-type Values<'s, 'm> = &'s mut Script<'m, World>;
-type Failed = Failure<Broken>;
-
 /// Runs a session. `open` gives the files of `tests/scripts`.
 pub fn run(session: Session, open: &dyn Fn(&str) -> Vec<u8>, memory: &mut [u8], pace: &mut dyn Pace) -> Record {
     let main = session.files.first().map(|file| file.0.clone()).expect("a session has a script");
     let files = session.files.into_iter().map(|(path, real)| (path, open(&real))).chain(session.texts).collect();
     let Session { answers, events, stop, .. } = session;
     let mut world = World { files, answers, events, stop, ..World::default() };
-    let mut script = match Script::new(memory) {
+    let classes = Classes::new(CLASSES);
+    let started =
+        Script::new(memory, &classes).and_then(|mut script| World::set_up(&mut script, &main).map(|()| script));
+    let mut script = match started {
         Ok(script) => script,
         Err(fault) => return Record { end: show::words(&fault, "", None), ..Record::default() },
     };
-    let end = match world.start(&mut script, &main, pace) {
-        Ok(()) => world.go(&mut script, pace),
-        Err(failure) => world.failed(&script, &failure),
-    };
+    let source = world.file(&main).cloned().unwrap_or_default();
+    script = world.read(script, &classes, &main, &source, Names::Global, pace);
+    let (script, end) = world.go(script, &classes, pace);
     let place = script.place(0).filter(|_| world.has_failed);
     let place = place.map(|place| format!("{}:{}", String::from_utf8_lossy(place.file), place.line));
     Record { text: world.text, end, place }
@@ -371,98 +345,112 @@ pub fn run(session: Session, open: &dyn Fn(&str) -> Vec<u8>, memory: &mut [u8], 
 
 /// What the reader of a file gets to work in.
 const SCRATCH: usize = 16 * 1024;
-
-/// Reads a file and starts it.
-fn start(script: Values, name: &str, source: &[u8], names: Option<Object>, pace: &mut dyn Pace) -> Result<(), Fault> {
-    let mut scratch = vec![0; SCRATCH];
-    let mut reader = script.open(name.as_bytes(), &mut scratch, names)?;
-    loop {
-        match pace.read(script, &mut reader) {
-            Reading::Paused => {}
-            Reading::Page(at) => {
-                let rest = &source[at as usize..];
-                reader.give(&rest[..rest.len().min(PAGE)]);
-            }
-            Reading::Done => break,
-        }
-    }
-    script.start(reader);
-    Ok(())
-}
+/// The bytes that this host makes at most for a call, and how many values, besides an answer of the session.
+const BYTES: usize = 1024;
+const VALUES: usize = 24;
 
 impl World {
-    fn start(&mut self, script: Values, main: &str, pace: &mut dyn Pace) -> Result<(), Failed> {
-        let global = script.global();
-        let filename = script.new_text(main.as_bytes())?;
-        let folder = script.new_text(FOLDER.trim_end_matches('/').as_bytes())?;
-        let console = script.module("console");
-        script.set(global, "__filename", filename)?;
-        script.set(global, "__dirname", folder)?;
-        script.set(global, "console", console)?;
-        let source = self.file(main).cloned().unwrap_or_default();
-        Ok(start(script, main, &source, None, pace)?)
+    fn set_up(script: &mut Script, main: &str) -> Result<(), Fault> {
+        let values = script.values().ok_or(Fault::Busy)?;
+        let global = values.global();
+        let filename = values.new_text(main.as_bytes())?;
+        let folder = values.new_text(FOLDER.trim_end_matches('/').as_bytes())?;
+        values.set(global, "__filename", filename)?;
+        values.set(global, "__dirname", folder)?;
+        values.set(global, "console", class("console").into())
     }
 
-    fn go(&mut self, script: Values, pace: &mut dyn Pace) -> String {
+    /// Reads a file, which runs next.
+    fn read<'m>(
+        &self,
+        script: Script<'m>,
+        classes: &'m Classes,
+        name: &str,
+        bytes: &[u8],
+        names: Names,
+        pace: &mut dyn Pace,
+    ) -> Script<'m> {
+        turns::load(script, classes, &Source { name, bytes, names, page: PAGE, scratch: SCRATCH }, pace).0
+    }
+
+    fn go<'m>(&mut self, mut script: Script<'m>, classes: &'m Classes, pace: &mut dyn Pace) -> (Script<'m>, String) {
         loop {
             if self.is_stopped {
-                return "(stopped)".to_owned();
+                return (script, "(stopped)".to_owned());
             }
             if self.text.len() > MOST_TEXT {
-                return "(too long)".to_owned();
+                return (script, "(too long)".to_owned());
             }
-            let result = match pace.run(script) {
-                Event::Paused | Event::Dropped(..) => Ok(()),
-                Event::Call(("", "load")) => self.load(script, pace),
-                Event::Call(("event_loop", "run")) => {
-                    self.is_loop_over = false;
-                    self.waiting.push(Waiting::Loop);
-                    self.write("event_loop.run()\n");
-                    Ok(())
-                }
-                Event::Call(function) => self.call(script, function).map(|value| script.answer(value)),
-                Event::Returned(value) => match self.waiting.pop() {
-                    Some(Waiting::Callback(subscription)) => self.called_back(script, subscription, value),
-                    Some(_) => {
-                        script.answer(value);
+            let result = match pace.run(&mut script) {
+                Event::Paused { .. } | Event::Dropped(..) => Ok(()),
+                Event::Call(call, class, item) => match turns::name_of(CLASSES, class, item) {
+                    ("", "load") => match self.load(&mut script, call) {
+                        Ok((path, source, names)) => {
+                            script = self.read(script, classes, &path, &source, names, pace);
+                            Ok(())
+                        }
+                        Err(fault) => Err(fault),
+                    },
+                    ("event_loop", "run") => {
+                        self.is_loop_over = false;
+                        self.waiting.push(Waiting::Loop(call));
+                        self.write("event_loop.run()\n");
+                        Ok(())
+                    }
+                    function => self.call(&mut script, function, pace).map(|value| {
+                        script.answer(call, value);
+                    }),
+                },
+                Event::Returned(_, value) => match self.waiting.pop() {
+                    Some(Waiting::Callback(subscription)) => self.called_back(&mut script, subscription, value, pace),
+                    Some(Waiting::File(_, call) | Waiting::Loop(call)) => {
+                        script.answer(call, value);
                         Ok(())
                     }
                     None => {
                         let mut text = String::new();
-                        return match show(script, value, Some(&|script, value| self.name(script, value)), &mut text) {
-                            Ok(()) => text,
-                            Err(fault) => show::words(&fault, "", None),
-                        };
+                        let result = self.show(&mut script, value, &mut text);
+                        return (script, result.map_or_else(|fault| show::words(&fault, "", None), |()| text));
                     }
                 },
-                Event::Idle => match self.next(script) {
+                Event::Idle => match self.next(&mut script, pace) {
                     Ok(true) => Ok(()),
-                    Ok(false) => return "(waits)".to_owned(),
-                    Err(failure) => Err(failure),
+                    Ok(false) => return (script, "(waits)".to_owned()),
+                    Err(fault) => Err(fault),
                 },
-                Event::Failed(failure) => return self.failed(script, &failure),
+                Event::Failed(fault) => {
+                    let text = self.failed(&mut script, fault);
+                    return (script, text);
+                }
             };
-            if let Err(failure) = result {
-                script.fail(failure);
+            if let Err(fault) = result {
+                script.fail(fault);
             }
         }
     }
 
-    fn failed(&mut self, script: &Script<World>, failure: &Failed) -> String {
+    fn failed(&mut self, script: &mut Script, fault: Fault) -> String {
         self.has_failed = true;
-        let wrong = script.arguments().find(|value| matches!(script.kind(*value), Kind::Function));
+        let wrong = script.values().and_then(|values| {
+            arguments(values).into_iter().find(|value| matches!(values.kind(*value), Kind::Function))
+        });
         let mut text = String::new();
         for waiting in &self.waiting {
-            if let Waiting::File(name) = waiting {
+            if let Waiting::File(name, _) = waiting {
                 let _ = write!(text, "failed to exec file \"{name}\": ");
             }
         }
-        text + &match failure {
-            Failure::Module(Broken::NoFile) => "failed to read file".to_owned(),
-            Failure::Module(Broken::NoModule) => "no such module".to_owned(),
-            Failure::Module(Broken::NotAnEvent) => "not an event".to_owned(),
-            Failure::Script(fault) => show::words(fault, &String::from_utf8_lossy(script.subject()), wrong),
+        text + &match fault {
+            NO_FILE => "failed to read file".to_owned(),
+            NO_MODULE => "no such module".to_owned(),
+            NOT_AN_EVENT => "not an event".to_owned(),
+            fault => show::words(&fault, &String::from_utf8_lossy(script.subject()), wrong),
         }
+    }
+
+    fn show(&self, script: &mut Script, value: Value, out: &mut String) -> Result<(), Fault> {
+        let values = script.values().ok_or(Fault::Busy)?;
+        show(values, value, Some(&|values, value| self.name(values, value)), out)
     }
 
     /// Starts a line of the record.
@@ -485,67 +473,77 @@ impl World {
         self.files.iter().find(|file| file.0 == path).map(|file| &file.1)
     }
 
-    fn name(&self, script: &Script<World>, value: Value) -> Option<String> {
-        if let Some(index) = MADE.iter().find_map(|class| script.handle(value, class)) {
+    fn name(&self, values: &dyn Values, value: Value) -> Option<String> {
+        if let Some(index) = MADE.iter().find_map(|name| values.handle(value, class(name))) {
             return Some(self.made[index as usize].name.clone());
         }
-        World::CLASSES.iter().find(|class| value == script.module(class.name)).map(|class| class.name.to_owned())
+        CLASSES.iter().find(|module| value == class(module.name).into()).map(|module| module.name.to_owned())
     }
 
     /// Something that is counted with those of its name: the first dialog is `dialog0`.
-    fn make(&mut self, script: Values, class: &'static str, name: &str, what: What) -> Result<Object, Fault> {
+    fn make(&mut self, values: &mut dyn Values, class: &'static str, name: &str, what: What) -> Result<Object, Fault> {
         let is_one_of_them =
             |made: &&Made| made.name.strip_prefix(name).is_some_and(|rest| rest.parse::<u32>().is_ok());
         let name = format!("{name}{}", self.made.iter().filter(is_one_of_them).count());
-        self.make_named(script, class, name, what)
+        self.make_named(values, class, name, what)
     }
 
-    fn make_named(&mut self, script: Values, class: &'static str, name: String, what: What) -> Result<Object, Fault> {
+    fn make_named(
+        &mut self,
+        values: &mut dyn Values,
+        name_of_class: &str,
+        name: String,
+        what: What,
+    ) -> Result<Object, Fault> {
         self.made.push(Made { name, what });
-        script.new_handle(class, self.made.len() as u32 - 1)
+        values.new_handle(class(name_of_class), self.made.len() as u32 - 1)
     }
 
     /// The one that a function was called on.
-    fn this(&self, script: &Script<World>, class: &'static str) -> Result<usize, Fault> {
-        script.this(class).map(|index| index as usize)
+    fn this(&self, values: &dyn Values, name: &str) -> Result<usize, Fault> {
+        values.this(class(name)).map(|index| index as usize)
     }
 
-    fn value(script: Values, data: &Data) -> Result<Value, Fault> {
+    fn value(values: &mut dyn Values, data: &Data) -> Result<Value, Fault> {
         Ok(match data {
             Data::Undefined => Value::UNDEFINED,
             Data::Null => Value::NULL,
             Data::Boolean(is) => Value::bool(*is),
-            Data::Number(number) => script.new_number(*number)?,
-            Data::Text(text) => script.new_text(text)?,
-            Data::Bytes(bytes) => script.new_buffer(bytes)?,
+            Data::Number(number) => values.new_number(*number)?,
+            Data::Text(text) => values.new_text(text)?,
+            Data::Bytes(bytes) => values.new_buffer(bytes)?,
             Data::List(all) => {
-                let list = script.new_list()?;
+                let list = values.new_list()?;
                 for data in all {
-                    let value = Self::value(script, data)?;
-                    script.append(list, value)?;
+                    let value = Self::value(values, data)?;
+                    values.append(list, value)?;
                 }
                 list.into()
             }
             Data::Object(fields) => {
-                let object = script.new_object()?;
+                let object = values.new_object()?;
                 for (name, data) in fields {
-                    let value = Self::value(script, data)?;
-                    script.set(object, &String::from_utf8_lossy(name), value)?;
+                    let value = Self::value(values, data)?;
+                    values.set(object, &String::from_utf8_lossy(name), value)?;
                 }
                 object.into()
             }
         })
     }
 
-    fn text(script: &Script<World>, index: u8) -> Result<String, Fault> {
-        let text: Text = script.argument(index)?;
-        Ok(String::from_utf8_lossy(script.text(text)).into_owned())
+    fn text(values: &dyn Values, index: u8) -> Result<String, Fault> {
+        let text: Text = values.argument(index)?;
+        Ok(String::from_utf8_lossy(values.text(text)).into_owned())
     }
 
     // What a script calls.
 
     /// Writes a call down with its arguments, does it, and writes down what it gives.
-    fn call(&mut self, script: Values, (class, member): Name) -> Result<Value, Failed> {
+    fn call(&mut self, script: &mut Script, (class, member): Name, pace: &mut dyn Pace) -> Result<Value, Fault> {
+        let answer = self.answer_of(class, member);
+        let (bytes, count) = answer.map_or((0, 0), |index| self.answers[index].value.size());
+        turns::make_room(script, pace, BYTES + bytes, VALUES + count)?;
+        let values = script.values().ok_or(Fault::Busy)?;
         let prefix = match (class, member) {
             ("", "print") => Some("> ".to_owned()),
             ("console", _) => Some(format!("[{member}] ")),
@@ -553,40 +551,39 @@ impl World {
         };
         if let Some(prefix) = prefix {
             self.write(&prefix);
-            show::print(script, &mut self.text)?;
+            show::print(values, &mut self.text)?;
             return Ok(Value::UNDEFINED);
         }
         let mut line = match class {
             "" => member.to_owned(),
-            _ if MADE.contains(&class) => format!("{}.{member}", self.made[self.this(script, class)?].name),
+            _ if MADE.contains(&class) => format!("{}.{member}", self.made[self.this(values, class)?].name),
             _ => format!("{class}.{member}"),
         };
         line.push('(');
-        let arguments: Vec<Value> = script.arguments().collect();
-        for (index, value) in arguments.into_iter().enumerate() {
+        for (index, value) in arguments(values).into_iter().enumerate() {
             if index > 0 {
                 line += ", ";
             }
-            show(script, value, Some(&|script, value| self.name(script, value)), &mut line)?;
+            show(values, value, Some(&|values, value| self.name(values, value)), &mut line)?;
         }
         line.push(')');
         self.write(&line);
-        let mut result = self.act(script, (class, member));
+        let mut result = self.act(values, (class, member));
         if let Ok(None) = result {
-            result = self.answer(script, class, member).map(Some).map_err(Failed::from);
+            result = self.answer(values, answer).map(Some);
         }
         // Time passes after the line, and not before it.
         let (value, takes) = match result {
             Ok(value) => value.unwrap_or((Value::UNDEFINED, 0)),
-            Err(failure) => {
+            Err(fault) => {
                 self.text.push('\n');
-                return Err(failure);
+                return Err(fault);
             }
         };
         if value != Value::UNDEFINED {
             self.text += " = ";
             let mut text = String::new();
-            show(script, value, Some(&|script, value| self.name(script, value)), &mut text)?;
+            show(values, value, Some(&|values, value| self.name(values, value)), &mut text)?;
             self.text += &text;
         }
         self.text.push('\n');
@@ -594,140 +591,142 @@ impl World {
         Ok(value)
     }
 
-    /// The next answer of the list. The last one stays.
-    fn answer(&mut self, script: Values, class: &str, member: &str) -> Result<(Value, u32), Fault> {
+    /// Where the next answer for a function is in the list.
+    fn answer_of(&self, class: &str, member: &str) -> Option<usize> {
         let name = if class.is_empty() { member.to_owned() } else { format!("{class}.{member}") };
-        let mut places =
-            self.answers.iter().enumerate().filter(|answer| answer.1.function == name).map(|found| found.0);
-        let Some(first) = places.next() else { return Ok((Value::UNDEFINED, 0)) };
-        let Answer { takes, value, .. } = &self.answers[first];
-        let answer = (Self::value(script, value)?, *takes);
-        if places.next().is_some() {
+        self.answers.iter().position(|answer| answer.function == name)
+    }
+
+    /// The next answer of the list. The last one stays.
+    fn answer(&mut self, values: &mut dyn Values, answer: Option<usize>) -> Result<(Value, u32), Fault> {
+        let Some(first) = answer else { return Ok((Value::UNDEFINED, 0)) };
+        let Answer { takes, value, function } = &self.answers[first];
+        let answer = (Self::value(values, value)?, *takes);
+        if self.answers.iter().filter(|answer| answer.function == *function).count() > 1 {
             self.answers.remove(first);
         }
         Ok(answer)
     }
 
     /// What works for real, or nothing when the list has the answer.
-    fn act(&mut self, script: Values, function: Name) -> Result<Option<(Value, u32)>, Failed> {
+    fn act(&mut self, values: &mut dyn Values, function: Name) -> Result<Option<(Value, u32)>, Fault> {
         let value = match function {
-            ("", "delay") => return Ok(Some((Value::UNDEFINED, script.argument(0)?))),
-            ("", "require") => self.require(script)?,
+            ("", "delay") => return Ok(Some((Value::UNDEFINED, values.argument(0)?))),
+            ("", "require") => self.require(values)?,
             ("math", "floor") => {
-                let number: f64 = script.argument(0)?;
+                let number: f64 = values.argument(0)?;
                 // `floor` needs the standard library.
                 let whole = number as i64 as f64;
-                script.new_number(if whole > number { whole - 1.0 } else { whole })?
+                values.new_number(if whole > number { whole - 1.0 } else { whole })?
             }
             ("event_loop", "timer") => {
-                let often = Self::text(script, 0)?;
-                let time: u32 = script.argument(1)?;
+                let often = Self::text(values, 0)?;
+                let time: u32 = values.argument(1)?;
                 let every = (often == "periodic").then_some(time);
-                self.make(script, "contract", "timer", What::Timer { every, time })?.into()
+                self.make(values, "contract", "timer", What::Timer { every, time })?.into()
             }
-            ("event_loop", "subscribe") => self.subscribe(script)?,
+            ("event_loop", "subscribe") => self.subscribe(values)?,
             ("event_loop", "stop") => {
                 self.is_loop_over = true;
                 Value::UNDEFINED
             }
             ("subscription", "cancel") => {
-                let index = self.this(script, "subscription")?;
+                let index = self.this(values, "subscription")?;
                 if let What::Subscription(subscription) = &mut self.made[index].what
                     && let Some(held) = subscription.held.take()
                 {
-                    script.release(held.itself);
-                    script.release(held.callback);
-                    script.release(held.more);
+                    values.release(held.itself);
+                    values.release(held.callback);
+                    values.release(held.more);
                 }
                 Value::UNDEFINED
             }
             ("viewDispatcher", "switchTo") => {
-                let view: Object = script.argument(0)?;
+                let view: Object = values.argument(0)?;
                 if let Some(dispatcher) = &self.dispatcher
-                    && let Some(dispatcher) = script.read_as::<Object>(script.kept(dispatcher))
+                    && let Some(dispatcher) = values.read_as::<Object>(values.kept(dispatcher))
                 {
-                    script.set(dispatcher, "currentView", view.into())?;
+                    values.set(dispatcher, "currentView", view.into())?;
                 }
                 Value::UNDEFINED
             }
-            ("factory", _) => self.make_view(script)?,
-            ("gui/icon", _) => self.make(script, "icon", "icon", What::Plain)?.into(),
-            ("gpio", "get") => self.make(script, "pin", "pin", What::Plain)?.into(),
-            ("pin", "interrupt") => self.make(script, "contract", "interrupt", What::Plain)?.into(),
-            ("storage", "fileExists") => Value::bool(self.file(&Self::text(script, 0)?).is_some()),
-            ("storage", "openFile") => self.open(script)?,
+            ("factory", _) => self.make_view(values)?,
+            ("gui/icon", _) => self.make(values, "icon", "icon", What::Plain)?.into(),
+            ("gpio", "get") => self.make(values, "pin", "pin", What::Plain)?.into(),
+            ("pin", "interrupt") => self.make(values, "contract", "interrupt", What::Plain)?.into(),
+            ("storage", "fileExists") => Value::bool(self.file(&Self::text(values, 0)?).is_some()),
+            ("storage", "openFile") => self.open(values)?,
             ("storage", "remove") => {
-                let path = Self::text(script, 0)?;
+                let path = Self::text(values, 0)?;
                 let count = self.files.len();
                 self.files.retain(|file| file.0 != path);
                 Value::bool(self.files.len() < count)
             }
-            ("file", "write") => self.write_file(script)?,
-            ("file", "read") => self.read_file(script)?,
+            ("file", "write") => self.write_file(values)?,
+            ("file", "read") => self.read_file(values)?,
             _ => return Ok(None),
         };
         Ok(Some((value, 0)))
     }
 
-    fn require(&mut self, script: Values) -> Result<Value, Failed> {
-        let name = Self::text(script, 0)?;
+    fn require(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
+        let name = Self::text(values, 0)?;
         let name = ["@flipperdevices/fz-sdk/", "@next-flip/fz-sdk-mntm/"]
             .iter()
             .find_map(|package| name.strip_prefix(package))
             .unwrap_or(&name);
         if let Some(module) = self.modules.iter().find(|module| module.0 == name) {
-            return Ok(script.kept(&module.1));
+            return Ok(values.kept(&module.1));
         }
         let is_view = |name: &str| VIEWS.iter().any(|view| view.0 == name);
         let module = match name {
             "gui" => {
-                let gui = self.make_named(script, "gui", name.to_owned(), What::Plain)?;
-                let dispatcher = self.make_named(script, "viewDispatcher", "viewDispatcher".to_owned(), What::Plain)?;
-                let navigation = self.make_named(script, "contract", "navigation".to_owned(), What::Plain)?;
-                script.set(dispatcher, "navigation", navigation.into())?;
-                script.set(dispatcher, "currentView", Value::NULL)?;
-                script.set(gui, "viewDispatcher", dispatcher.into())?;
-                self.dispatcher = Some(script.keep(dispatcher.into())?);
+                let gui = self.make_named(values, "gui", name.to_owned(), What::Plain)?;
+                let dispatcher = self.make_named(values, "viewDispatcher", "viewDispatcher".to_owned(), What::Plain)?;
+                let navigation = self.make_named(values, "contract", "navigation".to_owned(), What::Plain)?;
+                values.set(dispatcher, "navigation", navigation.into())?;
+                values.set(dispatcher, "currentView", Value::NULL)?;
+                values.set(gui, "viewDispatcher", dispatcher.into())?;
+                self.dispatcher = Some(values.keep(dispatcher.into())?);
                 gui.into()
             }
             _ if name.strip_prefix("gui/").is_some_and(is_view) => {
-                self.make_named(script, "factory", name.to_owned(), What::Plain)?.into()
+                self.make_named(values, "factory", name.to_owned(), What::Plain)?.into()
             }
-            _ => match World::CLASSES.iter().find(|class| class.name == name && !MADE.contains(&name)) {
-                Some(class) => script.module(class.name),
-                None => return Err(Failure::Module(Broken::NoModule)),
-            },
+            _ if CLASSES.iter().any(|class| class.name == name) && !MADE.contains(&name) => class(name).into(),
+            _ => return Err(NO_MODULE),
         };
-        self.modules.push((name.to_owned(), script.keep(module)?));
+        self.modules.push((name.to_owned(), values.keep(module)?));
         Ok(module)
     }
 
-    fn make_view(&mut self, script: Values) -> Result<Value, Fault> {
-        let factory = &self.made[self.this(script, "factory")?].name;
+    fn make_view(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
+        let factory = &self.made[self.this(values, "factory")?].name;
         let kind = VIEWS.iter().find(|view| factory.strip_prefix("gui/") == Some(view.0));
         let (kind, contracts) = kind.expect("a factory is made for a view");
-        let view = self.make(script, "view", kind, What::Plain)?;
+        let view = self.make(values, "view", kind, What::Plain)?;
         let name = self.made.last().map(|made| made.name.clone()).unwrap_or_default();
         for contract in *contracts {
-            let made = self.make_named(script, "contract", format!("{name}.{contract}"), What::Plain)?;
-            script.set(view, contract, made.into())?;
+            let made = self.make_named(values, "contract", format!("{name}.{contract}"), What::Plain)?;
+            values.set(view, contract, made.into())?;
         }
         Ok(view.into())
     }
 
     // Files.
 
-    fn load(&mut self, script: Values, pace: &mut dyn Pace) -> Result<(), Failed> {
-        let path = Self::text(script, 0)?;
-        let names = script.argument::<Object>(1).ok();
-        self.waiting.push(Waiting::File(path.clone()));
-        let source = self.file(&path).cloned().ok_or(Failure::Module(Broken::NoFile))?;
-        Ok(start(script, &path, &source, names, pace)?)
+    fn load(&mut self, script: &mut Script, call: CallId) -> Result<(String, Vec<u8>, Names), Fault> {
+        let values = script.values().ok_or(Fault::Busy)?;
+        let path = Self::text(values, 0)?;
+        let names = if values.argument::<Object>(1).is_ok() { Names::Argument(1) } else { Names::Global };
+        self.waiting.push(Waiting::File(path.clone(), call));
+        let source = self.file(&path).cloned().ok_or(NO_FILE)?;
+        Ok((path, source, names))
     }
 
-    fn open(&mut self, script: Values) -> Result<Value, Fault> {
-        let path = Self::text(script, 0)?;
-        let mode = Self::text(script, 2)?;
+    fn open(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
+        let path = Self::text(values, 0)?;
+        let mode = Self::text(values, 2)?;
         if mode == "create_always" {
             self.files.retain(|file| file.0 != path);
         }
@@ -738,60 +737,60 @@ impl World {
             self.files.push((path.clone(), Vec::new()));
         }
         let place = self.file(&path).filter(|_| mode == "open_append").map_or(0, Vec::len);
-        Ok(self.make(script, "file", "file", What::File { path, place })?.into())
+        Ok(self.make(values, "file", "file", What::File { path, place })?.into())
     }
 
     /// The content of the file that a function was called on, and where in it the next byte is.
-    fn opened(&mut self, script: &Script<World>) -> Result<(&mut Vec<u8>, &mut usize), Fault> {
-        let index = self.this(script, "file")?;
+    fn opened(&mut self, values: &dyn Values) -> Result<(&mut Vec<u8>, &mut usize), Fault> {
+        let index = self.this(values, "file")?;
         let What::File { path, place } = &mut self.made[index].what else { return Err(Fault::BadArgument(0)) };
         let file = self.files.iter_mut().find(|file| file.0 == *path).ok_or(Fault::BadArgument(0))?;
         Ok((&mut file.1, place))
     }
 
-    fn write_file(&mut self, script: Values) -> Result<Value, Fault> {
-        let bytes = match script.argument::<Text>(0) {
-            Ok(text) => script.text(text).to_vec(),
-            Err(_) => script.bytes(script.argument::<Bytes>(0)?).to_vec(),
+    fn write_file(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
+        let bytes = match values.argument::<Text>(0) {
+            Ok(text) => values.text(text).to_vec(),
+            Err(_) => values.bytes(values.argument::<Bytes>(0)?).to_vec(),
         };
-        let (file, place) = self.opened(script)?;
+        let (file, place) = self.opened(values)?;
         file.truncate(*place);
         file.extend_from_slice(&bytes);
         *place = file.len();
-        script.new_number(bytes.len() as f64)
+        values.new_number(bytes.len() as f64)
     }
 
-    fn read_file(&mut self, script: Values) -> Result<Value, Fault> {
-        let mode = Self::text(script, 0)?;
-        let count: u32 = script.argument(1)?;
-        let (file, place) = self.opened(script)?;
+    fn read_file(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
+        let mode = Self::text(values, 0)?;
+        let count: u32 = values.argument(1)?;
+        let (file, place) = self.opened(values)?;
         let end = file.len().min(*place + count as usize);
         let bytes = file[*place..end].to_vec();
         *place = end;
-        if mode == "ascii" { script.new_text(&bytes) } else { script.new_buffer(&bytes) }
+        if mode == "ascii" { values.new_text(&bytes) } else { values.new_buffer(&bytes) }
     }
 
     // The event loop.
 
-    fn subscribe(&mut self, script: Values) -> Result<Value, Failed> {
-        let contract: Object = script.argument(0)?;
-        let contract = script.handle(contract.into(), "contract").ok_or(Failure::Module(Broken::NotAnEvent))? as usize;
-        let callback: Function = script.argument(1)?;
-        let arguments: Vec<Value> = script.arguments().skip(2).collect();
-        let more = script.new_list()?;
+    fn subscribe(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
+        let contract: Object = values.argument(0)?;
+        let contract = values.handle(contract.into(), class("contract")).ok_or(NOT_AN_EVENT)? as usize;
+        let callback: Function = values.argument(1)?;
+        let arguments: Vec<Value> = arguments(values).split_off(2);
+        let more = values.new_list()?;
         for value in arguments {
-            script.append(more, value)?;
+            values.append(more, value)?;
         }
         let next = match self.made[contract].what {
             What::Timer { time, .. } => Some(self.now + time),
             _ => None,
         };
         let subscription = Subscription { contract, next, held: None };
-        let itself = self.make(script, "subscription", "subscription", What::Subscription(subscription))?;
+        let itself = self.make(values, "subscription", "subscription", What::Subscription(subscription))?;
         let held = Held {
-            itself: script.keep(itself.into())?,
-            callback: script.keep(callback.into())?,
-            more: script.keep(more.into())?,
+            itself: values.keep(itself.into())?,
+            callback: values.keep(callback.into())?,
+            more: values.keep(more.into())?,
         };
         if let Some(Made { what: What::Subscription(subscription), .. }) = self.made.last_mut() {
             subscription.held = Some(held);
@@ -808,10 +807,11 @@ impl World {
     }
 
     /// Nothing runs: lets the next thing happen. Says whether anything ever will.
-    fn next(&mut self, script: Values) -> Result<bool, Failed> {
+    fn next(&mut self, script: &mut Script, pace: &mut dyn Pace) -> Result<bool, Fault> {
         if core::mem::take(&mut self.is_loop_over) {
-            self.waiting.pop();
-            script.answer(Value::UNDEFINED);
+            if let Some(Waiting::Loop(call)) = self.waiting.pop() {
+                script.answer(call, Value::UNDEFINED);
+            }
             return Ok(true);
         }
         let timer =
@@ -824,9 +824,12 @@ impl World {
                 return Ok(true);
             }
             let Some((_, name, data)) = self.events.pop_front() else { return Ok(true) };
-            let value = Self::value(script, &data)?;
+            let (bytes, count) = data.size();
+            turns::make_room(script, pace, BYTES + bytes, VALUES + count)?;
+            let values = script.values().ok_or(Fault::Busy)?;
+            let value = Self::value(values, &data)?;
             let mut shown = String::new();
-            show(script, value, Some(&|_, _| None), &mut shown)?;
+            show(values, value, Some(&|_, _| None), &mut shown)?;
             let found =
                 self.subscriptions().find(|found| self.made[found.1.contract].name == name).map(|found| found.0);
             let nobody = if found.is_none() { ", and nobody hears it" } else { "" };
@@ -847,6 +850,7 @@ impl World {
             if let What::Subscription(subscription) = &mut self.made[index].what {
                 subscription.next = every.map(|every| time + every);
             }
+            turns::make_room(script, pace, BYTES, VALUES)?;
             self.call_back(script, index, Value::UNDEFINED)?;
         } else {
             // The person can still stop it.
@@ -857,30 +861,59 @@ impl World {
         Ok(true)
     }
 
-    fn call_back(&mut self, script: Values, index: usize, item: Value) -> Result<(), Fault> {
+    fn call_back(&mut self, script: &mut Script, index: usize, item: Value) -> Result<(), Fault> {
         let What::Subscription(Subscription { held: Some(held), .. }) = &self.made[index].what else { return Ok(()) };
-        let mut arguments = Vec::from([script.kept(&held.itself), item]);
-        if let Some(more) = script.read_as::<List>(script.kept(&held.more)) {
-            arguments.extend((0..script.length(more)).map(|index| script.element(more, index)));
+        let values = script.values().ok_or(Fault::Busy)?;
+        let mut arguments = Vec::from([values.kept(&held.itself), item]);
+        if let Some(more) = values.read_as::<List>(values.kept(&held.more)) {
+            arguments.extend((0..values.length(more)).map(|index| values.element(more, index)));
         }
-        if let Some(callback) = script.read_as::<Function>(script.kept(&held.callback)) {
-            script.call(callback, Value::UNDEFINED, &arguments);
+        if let Some(callback) = values.read_as::<Function>(values.kept(&held.callback)) {
+            script.call(callback, Value::UNDEFINED, &arguments)?;
             self.waiting.push(Waiting::Callback(index));
         }
         Ok(())
     }
 
     /// A list that the function gave back is what it gets the next time, if it has the same length.
-    fn called_back(&mut self, script: Values, index: usize, value: Value) -> Result<(), Failed> {
+    fn called_back(
+        &mut self,
+        script: &mut Script,
+        index: usize,
+        value: Value,
+        pace: &mut dyn Pace,
+    ) -> Result<(), Fault> {
+        turns::make_room(script, pace, BYTES, VALUES)?;
         let What::Subscription(Subscription { held: Some(held), .. }) = &mut self.made[index].what else {
             return Ok(());
         };
-        let length = |list: Value| script.read_as::<List>(list).map(|list| script.length(list));
-        if length(value).is_some() && length(value) == length(script.kept(&held.more)) {
-            let more = script.keep(value)?;
-            script.release(core::mem::replace(&mut held.more, more));
+        let values = script.values().ok_or(Fault::Busy)?;
+        let length = |list: Value| values.read_as::<List>(list).map(|list| values.length(list));
+        if length(value).is_some() && length(value) == length(values.kept(&held.more)) {
+            let more = values.keep(value)?;
+            values.release(core::mem::replace(&mut held.more, more));
         }
         Ok(())
+    }
+}
+
+impl Data {
+    /// The bytes that it takes as a value of a script, and how many values it is. What grows is moved, so it counts twice.
+    fn size(&self) -> (usize, usize) {
+        let all = |sizes: &mut dyn Iterator<Item = (usize, usize)>| {
+            sizes.fold((32, 1), |all, one| (all.0 + 16 + one.0, all.1 + one.1))
+        };
+        match self {
+            Self::Undefined | Self::Null | Self::Boolean(_) => (0, 0),
+            Self::Number(_) => (8, 1),
+            Self::Text(bytes) => (bytes.len(), 1),
+            Self::Bytes(bytes) => (bytes.len(), 2),
+            Self::List(list) => all(&mut list.iter().map(Self::size)),
+            Self::Object(fields) => all(&mut fields.iter().map(|(name, value)| {
+                let (bytes, count) = value.size();
+                (16 + bytes + name.len(), count + 2)
+            })),
+        }
     }
 }
 

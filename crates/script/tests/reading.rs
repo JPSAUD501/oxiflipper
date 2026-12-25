@@ -7,8 +7,8 @@ extern crate alloc;
 #[allow(dead_code, reason = "the other tests need the rest")]
 mod shell;
 
-use oxiflipper_script::{Event, Failure, Fault, PAGE, Reading, Script};
-use shell::{Outcome, Pieces, SCRATCH, Shell, cases};
+use oxiflipper_script::{Classes, Event, Fault, File, PAGE, Reading, Script};
+use shell::{Outcome, Pieces, SCRATCH, cases};
 
 fn run(source: &str, memory: usize) -> Outcome {
     shell::run(cases::FILE, source.as_bytes(), &mut vec![0; memory], &cases::file)
@@ -65,25 +65,30 @@ fn too_little_room_for_the_reader_is_an_error() {
 fn a_file_that_changes_between_the_reads_is_not_run() {
     let read_both = |first: &str, second: &str| {
         let mut memory = vec![0; 8192];
-        let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
+        let classes = Classes::new(shell::CLASSES);
+        let mut script = Script::new(&mut memory, &classes).expect("there is memory");
+        while !script.ready_to_read() {
+            script.run(97);
+        }
         let mut scratch = [0; 4096];
-        let mut reader = script.open(b"a.js", &mut scratch, None).expect("there is memory");
+        let mut reader = File::open(script.pause(), b"a.js", &mut scratch, None).expect("there is a script");
         let mut file = None;
-        while let reading @ (Reading::Paused | Reading::Page(_)) = script.read(&mut reader, 97) {
+        while let reading @ (Reading::Paused | Reading::Page(_)) = reader.read(97) {
             if let Reading::Page(at) = reading {
                 // It starts again at 0.
                 file = if at == 0 && file.is_some() { Some(second) } else { file.or(Some(first)) };
                 reader.give(&file.unwrap_or_default().as_bytes()[at as usize..]);
             }
         }
-        script.start(reader);
+        let mut script = Script::resume(reader.close(), &classes).expect("there is a script");
+        script.start();
         script.run(1000)
     };
-    let changed = Event::Failed(Failure::Script(Fault::Changed));
+    let changed = Event::Failed(Fault::Changed);
     assert_eq!(read_both("let a = 1; a;", "let a = 1; a; a;"), changed);
     assert_eq!(read_both("let a = 1; a;", "let b = 1; b;"), changed);
-    assert_eq!(read_both("let f = (a) => a;", "let f = [a] => a;"), Event::Failed(Failure::Script(Fault::Syntax)));
-    assert!(matches!(read_both("let a = 1; a;", "let a = 1; a;"), Event::Returned(_)));
+    assert_eq!(read_both("let f = (a) => a;", "let f = [a] => a;"), Event::Failed(Fault::Syntax));
+    assert!(matches!(read_both("let a = 1; a;", "let a = 1; a;"), Event::Returned(..)));
 }
 
 #[test]
