@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::iter::FlatMap;
 use core::num::{IntErrorKind, ParseIntError};
-use core::str::{self, FromStr, SplitAsciiWhitespace};
+use core::str::{self, FromStr, SplitAsciiWhitespace, SplitTerminator};
 
 use crate::{Decimal, Error, Fault};
 
@@ -19,13 +20,23 @@ pub struct Value<'a> {
 }
 
 /// The words of a value, each read as the same thing.
+///
+/// What is between two of them is space, a comma, or a comma and then space. Two commas have an empty word between them,
+/// so a number that is missing there is an error and does not move the others.
 #[derive(Clone, Debug)]
 pub struct List<'a, T> {
-    words: SplitAsciiWhitespace<'a>,
+    words: Words<'a>,
     trouble: Option<Fault>,
     line: u32,
     is_whole: bool,
     read: fn(&'a str) -> Result<T, Fault>,
+}
+
+type Words<'a> = FlatMap<SplitAsciiWhitespace<'a>, SplitTerminator<'a, char>, fn(&'a str) -> SplitTerminator<'a, char>>;
+
+/// Whether a word of a list ends with this byte, so that a long line can be cut after it.
+pub(crate) fn ends_word(byte: u8) -> bool {
+    byte == b',' || byte.is_ascii_whitespace()
 }
 
 impl<'a> Value<'a> {
@@ -53,7 +64,7 @@ impl<'a> Value<'a> {
             Err(_) => ("", Some(Fault::NotText)),
             Ok(text) => (text, None),
         };
-        let words = text.split_ascii_whitespace();
+        let words: Words<'a> = text.split_ascii_whitespace().flat_map(|word| word.split_terminator(','));
         List { words, trouble, line: self.line, is_whole: self.opens && self.closes, read }
     }
 
@@ -70,8 +81,9 @@ impl<'a> Value<'a> {
         })
     }
 
-    pub fn decimals(self) -> List<'a, Decimal> {
-        self.list(str::parse)
+    /// None is `nan`, which upstream writes when it has no number, such as for the place where a signal was heard.
+    pub fn decimals(self) -> List<'a, Option<Decimal>> {
+        self.list(|word| if word.eq_ignore_ascii_case("nan") { Ok(None) } else { word.parse().map(Some) })
     }
 
     /// Bytes as the format writes them: `07 FF`.

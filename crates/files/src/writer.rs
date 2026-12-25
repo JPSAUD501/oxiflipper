@@ -19,7 +19,8 @@ pub enum Data<'a> {
     Text(&'a str),
     Number(u32),
     Signed(i32),
-    Decimal(Decimal),
+    /// None is `nan`, as in [`Value::decimals`](crate::Value::decimals).
+    Decimal(Option<Decimal>),
     Switch(bool),
     /// 16 digits.
     Hex(u64),
@@ -128,7 +129,8 @@ impl Data<'_> {
             Self::Text(text) => one_line(text, out),
             Self::Number(number) => write!(out, "{number}"),
             Self::Signed(number) => write!(out, "{number}"),
-            Self::Decimal(number) => write!(out, "{number}"),
+            Self::Decimal(Some(number)) => write!(out, "{number}"),
+            Self::Decimal(None) => out.write_str("nan"),
             Self::Switch(is_on) => write!(out, "{is_on}"),
             Self::Hex(number) => write!(out, "{number:016X}"),
             Self::Numbers(numbers) => write!(out, "{}", numbers[at]),

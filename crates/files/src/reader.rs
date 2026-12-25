@@ -3,6 +3,7 @@
 use core::str;
 
 use crate::Value;
+use crate::value::ends_word;
 
 /// Cuts text into lines as it comes, in pieces of any size.
 ///
@@ -119,12 +120,12 @@ impl<const ROOM: usize> Reader<ROOM> {
             Some(key) => key + 1,
             None => from,
         };
-        let blank = match self.key {
-            Some(_) if !closes => self.bytes[value..self.length].iter().rposition(u8::is_ascii_whitespace),
+        let cut = match self.key {
+            Some(_) if !closes => self.bytes[value..self.length].iter().rposition(|byte| ends_word(*byte)),
             _ => None,
         };
-        let to = blank.map_or(self.length, |at| value + at + 1);
-        let given = Given { from, to, closes, tears: !closes && blank.is_none() };
+        let to = cut.map_or(self.length, |at| value + at + 1);
+        let given = Given { from, to, closes, tears: !closes && cut.is_none() };
         self.given = Some(given);
 
         let mut text = &self.bytes[value..to];

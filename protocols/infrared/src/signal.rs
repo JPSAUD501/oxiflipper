@@ -88,7 +88,7 @@ impl<'a> Signal<'a> {
             Self::Raw(Raw { carrier, lengths }) => [
                 Data::Text("raw"),
                 Data::Number(carrier.frequency),
-                Data::Decimal(Decimal(carrier.duty.into())),
+                Data::Decimal(Some(Decimal(carrier.duty.into()))),
                 Data::Numbers(lengths),
             ],
         };

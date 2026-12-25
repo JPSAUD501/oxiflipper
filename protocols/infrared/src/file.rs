@@ -112,9 +112,9 @@ impl Draft {
             "command" => self.command = Some(u32::from_le_bytes(value.bytes().all()?)),
             "frequency" => self.frequency = Some(value.numbers().one()?),
             "duty_cycle" => {
-                let Decimal(duty) = value.decimals().one()?;
-                // One that is negative or too large is not a duty, and `Raw` knows what to do with that.
-                self.duty = Some(u32::try_from(duty).unwrap_or(0));
+                // One that is negative, too large or `nan` is not a duty, and `Raw` knows what to do with that.
+                let duty = value.decimals().one()?.and_then(|Decimal(duty)| u32::try_from(duty).ok());
+                self.duty = Some(duty.unwrap_or(0));
             }
             "data" => {
                 self.has_lengths = true;

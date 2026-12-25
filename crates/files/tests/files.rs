@@ -11,7 +11,8 @@ use proptest::prelude::*;
 const KINDS: &[Kind<()>] = &[Kind { name: "Flipper Format test", versions: 666..=666, kind: () }];
 
 /// The texts of upstream's own test of the format (applications/debug/unit_tests/tests/flipper_format), one as it is
-/// written, one from Windows, and one as people leave it after they edit it.
+/// written, one from Windows, and one as people leave it after they edit it. The last one is ours, with the commas that
+/// upstream has in one of its recordings (hormann_hsm_raw.sub).
 const WRITTEN: &str = "Filetype: Flipper Format test\nVersion: 666\n# This is comment\nString data: String\n\
     Int32 data: 1234 -6345 7813 0\nUint32 data: 1234 0 5678 9098 7654321\nFloat data: 1.5 1000.0\n\
     Bool data: true false\nHex data: DE AD BE";
@@ -21,6 +22,9 @@ const FROM_WINDOWS: &str = "Filetype: Flipper Format test\r\nVersion: 666\r\n# T
 const EDITED: &str = "Filetype: Flipper Format test\nVersion: 666\t\t \n# This is comment\nString data: String\n\
     Int32 data: 1234   -6345  7813 0\nUint32 data:   1234  0   5678 9098  7654321\n\
     Float data: 1.5\t \t1000.0\nBool data:\t\ttrue   false\nHex data: DE\t\tAD   BE";
+const WITH_COMMAS: &str = "Filetype: Flipper Format test\nVersion: 666\n# This is comment\nString data: String\n\
+    Int32 data: 1234, -6345, 7813, 0, \nUint32 data: 1234,0,5678,9098,7654321\nFloat data: 1.5, 1000.0\n\
+    Bool data: true, false\nHex data: DE, AD, BE";
 
 #[derive(Default, PartialEq, Debug)]
 struct Contents {
@@ -28,7 +32,7 @@ struct Contents {
     text: String,
     signed: [i32; 4],
     numbers: [u32; 5],
-    decimals: [Decimal; 2],
+    decimals: [Option<Decimal>; 2],
     switches: [bool; 2],
     bytes: [u8; 3],
 }
@@ -55,13 +59,13 @@ fn contents(text: &str) -> Result<Contents, Error> {
 
 #[test]
 fn a_file_reads_the_same_however_its_lines_end_and_its_words_are_spaced() {
-    for text in [WRITTEN, FROM_WINDOWS, EDITED] {
+    for text in [WRITTEN, FROM_WINDOWS, EDITED, WITH_COMMAS] {
         let expected = Contents {
             is_known: true,
             text: "String".into(),
             signed: [1234, -6345, 7813, 0],
             numbers: [1234, 0, 5678, 9098, 7_654_321],
-            decimals: [Decimal(1_500_000), Decimal(1_000_000_000)],
+            decimals: [Some(Decimal(1_500_000)), Some(Decimal(1_000_000_000))],
             switches: [true, false],
             bytes: [0xDE, 0xAD, 0xBE],
         };
@@ -78,10 +82,20 @@ fn what_is_wrong_is_told_with_its_line() {
     assert_eq!(contents("Uint32 data: 1 2 3 4 5 6"), fault(1, Fault::TooMany));
     assert_eq!(contents("Uint32 data: 1 2 3 4 4294967296"), fault(1, Fault::OutOfRange));
     assert_eq!(contents("Uint32 data: 1 2 3Hz 4 5"), fault(1, Fault::NotNumber));
+    assert_eq!(contents("Uint32 data: 1,,3,4,5"), fault(1, Fault::NotNumber));
+    assert_eq!(contents("Uint32 data: 1, , 3, 4, 5"), fault(1, Fault::NotNumber));
     assert_eq!(contents("#\n#\nHex data: DE A BE"), fault(3, Fault::NotHex));
     assert_eq!(contents("Hex data: +1 02 03"), fault(1, Fault::NotHex));
     assert_eq!(contents("Bool data: true 1"), fault(1, Fault::NotSwitch));
     assert_eq!(contents("Float data: 1.5 ."), fault(1, Fault::NotNumber));
+    assert_eq!(contents("Float data: 1.5x 2"), fault(1, Fault::NotNumber));
+}
+
+#[test]
+fn a_number_that_upstream_did_not_have_is_none_and_not_an_error() {
+    let read = contents("Float data: nan -0.5").map(|contents| contents.decimals);
+    assert_eq!(read, Ok([None, Some(Decimal(-500_000))]));
+    assert_eq!(write([Line::Field("Lat", Data::Decimal(None))], 2), "Lat: nan\n");
 }
 
 #[test]
@@ -146,17 +160,22 @@ fn a_list_longer_than_the_memory_is_read_whole() {
         }
     }
 
-    let mut heard = Vec::new();
-    let mut reader = Reader::<64>::new();
-    for mut piece in text.chunks(100) {
-        while let Some(part) = reader.next(&mut piece) {
-            let field = part.field.expect("every line is a field");
-            if field.key == "RAW_Data" {
-                heard.extend(field.value.numbers::<i32>().map(|number| number.expect("every word is a number")));
+    let written = String::from_utf8(text).expect("it writes UTF-8");
+    let (key, list) = written.split_once(": ").expect("it has a key");
+    for between in [" ", ", ", ","] {
+        let text = format!("{key}: {}", list.replace(' ', between));
+        let mut heard = Vec::new();
+        let mut reader = Reader::<64>::new();
+        for mut piece in text.as_bytes().chunks(100) {
+            while let Some(part) = reader.next(&mut piece) {
+                let field = part.field.expect("every line is a field");
+                if field.key == "RAW_Data" {
+                    heard.extend(field.value.numbers::<i32>().map(|number| number.expect("every word is a number")));
+                }
             }
         }
+        assert_eq!(heard, numbers, "with {between:?} between two");
     }
-    assert_eq!(heard, numbers);
 }
 
 #[test]
@@ -220,7 +239,7 @@ fn a_file_is_written_as_upstream_writes_it() {
             Line::Comment("This is comment"),
             Line::Field("String data", Data::Text("String")),
             Line::Field("Int32 data", Data::SignedNumbers(&[1234, -6345, 7813, 0])),
-            Line::Field("Float data", Data::Decimal(Decimal(-330_000))),
+            Line::Field("Float data", Data::Decimal(Some(Decimal(-330_000)))),
             Line::Field("Bool data", Data::Switch(true)),
             Line::Field("Hex data", Data::Bytes(&[0xDE, 0xAD, 0xBE])),
             Line::Field("Key", Data::Hex(0xFFFF)),

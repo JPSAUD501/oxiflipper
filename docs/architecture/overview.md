@@ -48,7 +48,7 @@ This is what makes the project testable. A protocol is checked against captures 
 
 **A save copies what it does not change.** A new file is made of ranges of the old one, byte by byte, and of the lines that are new. So a comment, and a field that only another firmware knows, are still there after a change here. Upstream writes some files again from what it understood of them, and loses the rest.
 
-**Numbers in a file are read strictly.** Upstream takes the `38000` of `38000Hz`, ignores values that are left over, and reads any word that is not `true` as `false`. Here each of these is an error with its line, because a signal that is sent wrong is worse than one that is not sent.
+**Numbers in a file are read strictly.** Upstream takes the `38000` of `38000Hz`, ignores values that are left over, and reads any word that is not `true` as `false`. Here each of these is an error with its line, because a signal that is sent wrong is worse than one that is not sent. What is between two values is space, a comma, or a comma and then space, because Momentum has recordings with commas and reads them. Two commas with no value between them are an error. A `nan` in a number with a point is no value, and not an error: Momentum writes it when it does not know the number.
 
 **Momentum judges our protocols, and its answers are recorded.** Its captures alone say too little: many have no expected values, and most protocols have none. So [`tools/oracle`](../../tools/oracle) builds its C for a computer and writes down what it answers, and our tests compare with that. The C stays out of `cargo test` and out of the firmware. Where Momentum itself is wrong, the oracle's README has the input that shows it, and we choose.
 
