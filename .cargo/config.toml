@@ -2,7 +2,7 @@
 firmware = "build --release --package oxiflipper-firmware --target thumbv7em-none-eabihf"
 firmware-lint = "clippy --release --package oxiflipper-firmware --target thumbv7em-none-eabihf --bins --examples -- --deny warnings"
 # Apart from the firmware, because its examples would bring in what only the tests of these need.
-device-lint = "clippy --release --package oxiflipper-app --package oxiflipper-badusb --package oxiflipper-files --package oxiflipper-hid --package oxiflipper-infrared --package oxiflipper-link --package oxiflipper-parts --package oxiflipper-ports --package oxiflipper-protocol --package oxiflipper-script --package oxiflipper-signal --package oxiflipper-storage --package oxiflipper-u2f --target thumbv7em-none-eabihf -- --deny warnings"
+device-lint = "clippy --release --package oxiflipper-app --package oxiflipper-badusb --package oxiflipper-files --package oxiflipper-hid --package oxiflipper-infrared --package oxiflipper-link --package oxiflipper-parts --package oxiflipper-ports --package oxiflipper-protocol --package oxiflipper-script --package oxiflipper-signal --package oxiflipper-storage --package oxiflipper-turns --package oxiflipper-u2f --target thumbv7em-none-eabihf -- --deny warnings"
 screens = "run --quiet --package oxiflipper-simulator -- screens"
 gallery = "run --quiet --package oxiflipper-simulator -- gallery"
 brand = "run --quiet --package oxiflipper-simulator -- brand"
