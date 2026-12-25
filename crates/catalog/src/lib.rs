@@ -22,7 +22,7 @@ oxiflipper_ui::areas! {
     pins: Pins = oxiflipper_area_pins::Pins;
     scripts: Scripts = oxiflipper_area_scripts::Scripts;
     mods: Mods = oxiflipper_area_mods::Mods;
-    find: Find = oxiflipper_area_find::Find;
+    find: Find = oxiflipper_area_find::Find, begun;
     look: Look = oxiflipper_area_look::Look;
     connection: Connection = oxiflipper_area_connection::Connection;
     agents: Agents = oxiflipper_area_agents::Agents;

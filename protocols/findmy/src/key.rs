@@ -3,7 +3,7 @@
 use core::fmt::{self, Write};
 
 use oxiflipper_bluetooth::Name;
-use oxiflipper_files::parts;
+use oxiflipper_files::{Part, parts};
 use oxiflipper_hash::sha256;
 
 use crate::base64::{Base64, decode};
@@ -66,16 +66,18 @@ impl PublicKey {
         }
     }
 
-    /// The first one in a `.keys` file of OpenHaystack, macless-haystack or upstream's script. The beginning of the text is
-    /// enough, up to the end of that line.
+    /// The one that this part of a `.keys` file of OpenHaystack, macless-haystack or upstream's script has, if it has one.
+    /// A file may have several, for a tag that changes its key from time to time. The private key is not looked at.
+    pub fn in_part(part: &Part<'_>) -> Option<Result<Self, KeyFileFault>> {
+        let field = part.field.filter(|field| matches!(field.key, "Public key" | "Advertisement key"))?;
+        let key = field.value.text().map_err(|_| KeyFault::NotBase64).and_then(Self::read);
+        Some(key.map_err(|fault| KeyFileFault::Key { line: part.place.line, fault }))
+    }
+
+    /// The first one in such a file. The beginning of the text is enough, up to the end of that line.
     pub fn in_file(text: &[u8]) -> Result<Self, KeyFileFault> {
         // The first one ends the reading, whether it is good or not.
-        let found = parts(text, |part| {
-            let is_key = |key| matches!(key, "Public key" | "Advertisement key");
-            let Some(field) = part.field.filter(|field| is_key(field.key)) else { return Ok(()) };
-            let key = field.value.text().map_err(|_| KeyFault::NotBase64).and_then(Self::read);
-            Err(key.map_err(|fault| KeyFileFault::Key { line: part.place.line, fault }))
-        });
+        let found = parts(text, |part| Self::in_part(&part).map_or(Ok(()), Err));
         found.err().unwrap_or(Err(KeyFileFault::NoKey))
     }
 

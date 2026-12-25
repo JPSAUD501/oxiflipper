@@ -12,6 +12,7 @@ syntax = "proto3";
 package oxi;
 
 import "oxi_card.proto";
+import "oxi_find.proto";
 import "oxi_options.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
@@ -45,6 +46,10 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
+    FindRead find_read = 140;
+    FindStart find_start = 141;
+    FindStop find_stop = 142;
+    FindSave find_save = 143;
   }
 }
 
@@ -66,6 +71,11 @@ message Reply {
 
     Problem problem = 100;
     Job job = 101;
+
+    FindState find_read = 140;
+    FindState find_start = 141;
+    FindState find_stop = 142;
+    FindState find_save = 143;
   }
 }
 

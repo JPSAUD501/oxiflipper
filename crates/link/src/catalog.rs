@@ -35,6 +35,8 @@ pub enum Area {
     Display,
     Lock,
     Pins,
+    /// The beacon that makes the device easy to find.
+    Find,
     /// The screen, as data.
     Screen,
     Tags,
@@ -160,6 +162,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::TagRead(_) => Area::Tags,
         Request::SignalSend(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
+        Request::FindRead | Request::FindStart | Request::FindStop | Request::FindSave(_) => Area::Find,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

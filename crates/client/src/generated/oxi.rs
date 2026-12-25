@@ -17,6 +17,201 @@ pub struct CardFormatResult {
     #[prost(uint32, tag = "2")]
     pub free_kilobytes_after: u32,
 }
+/// Says whether this Flipper can be found, and what it sends for that.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FindRead {}
+/// Turns on the beacon that makes this Flipper easy to find. It is only on for as long as this program is connected and the
+/// device is not locked. To leave it on, the person presses OK on the device. When the beacon of the person is on already,
+/// nothing changes. Without a finder tag it is INVALID: put one in with "find.save".
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FindStart {}
+/// Turns off the beacon that makes this Flipper easy to find, also when the person turned it on.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FindStop {}
+/// Puts in a finder tag, in the place of the one that is there. It turns nothing on. One of three: `path`; or `address`
+/// and `data`; or `key`. The private key of a tag is never needed: do not send it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FindSave {
+    /// A ".keys" file, also with several keys, or a ".txt" of nRF Connect.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// The six bytes, in the order in which a phone shows them.
+    #[prost(bytes = "vec", tag = "2")]
+    pub address: ::prost::alloc::vec::Vec<u8>,
+    /// What the tag sends: 21 bytes for Tile, and 31 for the others.
+    #[prost(bytes = "vec", tag = "3")]
+    pub data: ::prost::alloc::vec::Vec<u8>,
+    /// Only counts when the data does not say it.
+    #[prost(enumeration = "FindNetwork", tag = "4")]
+    pub network: i32,
+    /// The public key of a tag of Apple, in Base64.
+    #[prost(string, tag = "5")]
+    pub key: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FindState {
+    #[prost(bool, tag = "1")]
+    pub has_tag: bool,
+    #[prost(enumeration = "find_state::Owner", tag = "2")]
+    pub owner: i32,
+    #[prost(string, tag = "3")]
+    pub program: ::prost::alloc::string::String,
+    /// Why nothing goes out, although it is on or would be.
+    #[prost(enumeration = "find_state::Silence", tag = "4")]
+    pub silence: i32,
+    #[prost(enumeration = "FindNetwork", tag = "5")]
+    pub network: i32,
+    /// The one that goes out now. Whoever reads it can follow the person.
+    #[prost(bytes = "vec", tag = "6")]
+    pub address: ::prost::alloc::vec::Vec<u8>,
+    /// What the tag says of the battery. Only one of Apple does.
+    #[prost(enumeration = "find_state::Battery", tag = "7")]
+    pub battery: i32,
+    /// How many it goes through, 15 minutes each.
+    #[prost(uint32, tag = "8")]
+    pub keys: u32,
+    /// Only in the answer of "find.save": the file with the tag that was there before.
+    #[prost(string, tag = "9")]
+    pub old: ::prost::alloc::string::String,
+}
+/// Nested message and enum types in `FindState`.
+pub mod find_state {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Owner {
+        /// The beacon is off.
+        Nobody = 0,
+        /// It stays on, also after a restart, until it is turned off.
+        Person = 1,
+        /// `program` has it.
+        Agent = 2,
+    }
+    impl Owner {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Nobody => "NOBODY",
+                Self::Person => "PERSON",
+                Self::Agent => "AGENT",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NOBODY" => Some(Self::Nobody),
+                "PERSON" => Some(Self::Person),
+                "AGENT" => Some(Self::Agent),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Silence {
+        /// Nothing is in the way.
+        Nothing = 0,
+        /// The Bluetooth firmware is missing.
+        NoBluetooth = 1,
+        /// The one that is there cannot do it.
+        Cannot = 2,
+        /// An app has the signal, and the beacon goes on after it.
+        InUse = 3,
+    }
+    impl Silence {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Nothing => "NOTHING",
+                Self::NoBluetooth => "NO_BLUETOOTH",
+                Self::Cannot => "CANNOT",
+                Self::InUse => "IN_USE",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NOTHING" => Some(Self::Nothing),
+                "NO_BLUETOOTH" => Some(Self::NoBluetooth),
+                "CANNOT" => Some(Self::Cannot),
+                "IN_USE" => Some(Self::InUse),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Battery {
+        Unsaid = 0,
+        Full = 1,
+        Medium = 2,
+        Low = 3,
+        Critical = 4,
+    }
+    impl Battery {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unsaid => "UNSAID",
+                Self::Full => "FULL",
+                Self::Medium => "MEDIUM",
+                Self::Low => "LOW",
+                Self::Critical => "CRITICAL",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "UNSAID" => Some(Self::Unsaid),
+                "FULL" => Some(Self::Full),
+                "MEDIUM" => Some(Self::Medium),
+                "LOW" => Some(Self::Low),
+                "CRITICAL" => Some(Self::Critical),
+                _ => None,
+            }
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum FindNetwork {
+    NotSaid = 0,
+    Apple = 1,
+    Samsung = 2,
+    Tile = 3,
+}
+impl FindNetwork {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::NotSaid => "NOT_SAID",
+            Self::Apple => "APPLE",
+            Self::Samsung => "SAMSUNG",
+            Self::Tile => "TILE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "NOT_SAID" => Some(Self::NotSaid),
+            "APPLE" => Some(Self::Apple),
+            "SAMSUNG" => Some(Self::Samsung),
+            "TILE" => Some(Self::Tile),
+            _ => None,
+        }
+    }
+}
 /// Words on the screen.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Text {
@@ -470,7 +665,10 @@ pub mod message {
 /// The name of an operation is that of its field, with a dot: `tag_read` is "tag.read".
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Request {
-    #[prost(oneof = "request::Operation", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15")]
+    #[prost(
+        oneof = "request::Operation",
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 140, 141, 142, 143"
+    )]
     pub operation: ::core::option::Option<request::Operation>,
 }
 /// Nested message and enum types in `Request`.
@@ -507,12 +705,20 @@ pub mod request {
         SignalSend(super::SignalSend),
         #[prost(message, tag = "15")]
         CardFormat(super::CardFormat),
+        #[prost(message, tag = "140")]
+        FindRead(super::FindRead),
+        #[prost(message, tag = "141")]
+        FindStart(super::FindStart),
+        #[prost(message, tag = "142")]
+        FindStop(super::FindStop),
+        #[prost(message, tag = "143")]
+        FindSave(super::FindSave),
     }
 }
 /// An answer has the name and the number of its request. A request that starts a job is answered with `job`.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Reply {
-    #[prost(oneof = "reply::Result", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 100, 101")]
+    #[prost(oneof = "reply::Result", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 100, 101, 140, 141, 142, 143")]
     pub result: ::core::option::Option<reply::Result>,
 }
 /// Nested message and enum types in `Reply`.
@@ -547,6 +753,14 @@ pub mod reply {
         Problem(super::Problem),
         #[prost(message, tag = "101")]
         Job(super::Job),
+        #[prost(message, tag = "140")]
+        FindRead(super::FindState),
+        #[prost(message, tag = "141")]
+        FindStart(super::FindState),
+        #[prost(message, tag = "142")]
+        FindStop(super::FindState),
+        #[prost(message, tag = "143")]
+        FindSave(super::FindState),
     }
 }
 /// Why something was not done, or stopped halfway.

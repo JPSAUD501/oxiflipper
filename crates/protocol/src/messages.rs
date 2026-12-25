@@ -1551,6 +1551,166 @@ pub mod oxi {
         }
     }
 
+    /// Puts in a finder tag, in the place of the one that is there. It turns nothing on. One of three: `path`; or `address` and `data`; or `key`. The private key of a tag is never needed: do not send it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FindSave<'a> {
+        /// A ".keys" file, also with several keys, or a ".txt" of nRF Connect.
+        pub path: &'a str,
+        /// The six bytes, in the order in which a phone shows them.
+        pub address: &'a [u8],
+        /// What the tag sends: 21 bytes for Tile, and 31 for the others.
+        pub data: &'a [u8],
+        /// Only counts when the data does not say it.
+        pub network: FindNetwork,
+        /// The public key of a tag of Apple, in Base64.
+        pub key: &'a str,
+    }
+
+    impl<'a> Read<'a> for FindSave<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.address = value.bytes(6)?,
+                3 => self.data = value.bytes(31)?,
+                4 => self.network = value.try_into()?,
+                5 => self.key = value.text(40)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FindState<'a> {
+        pub has_tag: bool,
+        pub owner: FindStateOwner,
+        pub program: &'a str,
+        /// Why nothing goes out, although it is on or would be.
+        pub silence: FindStateSilence,
+        pub network: FindNetwork,
+        /// The one that goes out now. Whoever reads it can follow the person.
+        pub address: &'a [u8],
+        /// What the tag says of the battery. Only one of Apple does.
+        pub battery: FindStateBattery,
+        /// How many it goes through, 15 minutes each.
+        pub keys: u32,
+        /// Only in the answer of "find.save": the file with the tag that was there before.
+        pub old: &'a str,
+    }
+
+    impl Write for FindState<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.has_tag));
+            to.number(2, self.owner as u64);
+            to.text(3, self.program, 32);
+            to.number(4, self.silence as u64);
+            to.number(5, self.network as u64);
+            to.bytes(6, self.address);
+            to.number(7, self.battery as u64);
+            to.number(8, u64::from(self.keys));
+            to.text(9, self.old, 255);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum FindStateOwner {
+        /// The beacon is off.
+        #[default]
+        Nobody = 0,
+        /// It stays on, also after a restart, until it is turned off.
+        Person = 1,
+        /// `program` has it.
+        Agent = 2,
+    }
+
+    impl TryFrom<Value<'_>> for FindStateOwner {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Nobody,
+                1 => Self::Person,
+                2 => Self::Agent,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum FindStateSilence {
+        /// Nothing is in the way.
+        #[default]
+        Nothing = 0,
+        /// The Bluetooth firmware is missing.
+        NoBluetooth = 1,
+        /// The one that is there cannot do it.
+        Cannot = 2,
+        /// An app has the signal, and the beacon goes on after it.
+        InUse = 3,
+    }
+
+    impl TryFrom<Value<'_>> for FindStateSilence {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Nothing,
+                1 => Self::NoBluetooth,
+                2 => Self::Cannot,
+                3 => Self::InUse,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum FindStateBattery {
+        #[default]
+        Unsaid = 0,
+        Full = 1,
+        Medium = 2,
+        Low = 3,
+        Critical = 4,
+    }
+
+    impl TryFrom<Value<'_>> for FindStateBattery {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Unsaid,
+                1 => Self::Full,
+                2 => Self::Medium,
+                3 => Self::Low,
+                4 => Self::Critical,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum FindNetwork {
+        #[default]
+        NotSaid = 0,
+        Apple = 1,
+        Samsung = 2,
+        Tile = 3,
+    }
+
+    impl TryFrom<Value<'_>> for FindNetwork {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::NotSaid,
+                1 => Self::Apple,
+                2 => Self::Samsung,
+                3 => Self::Tile,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
     /// Words on the screen.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Text<'a> {
@@ -2093,6 +2253,10 @@ pub mod oxi {
         TagRead(TagRead),
         SignalSend(SignalSend<'a>),
         CardFormat(CardFormat),
+        FindRead,
+        FindStart,
+        FindStop,
+        FindSave(FindSave<'a>),
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -2122,6 +2286,19 @@ pub mod oxi {
                 13 => Self::TagRead(value.message()?),
                 14 => Self::SignalSend(value.message()?),
                 15 => Self::CardFormat(value.message()?),
+                140 => {
+                    value.nothing()?;
+                    Self::FindRead
+                }
+                141 => {
+                    value.nothing()?;
+                    Self::FindStart
+                }
+                142 => {
+                    value.nothing()?;
+                    Self::FindStop
+                }
+                143 => Self::FindSave(value.message()?),
                 _ => return Ok(()),
             };
             Ok(())
@@ -2148,6 +2325,10 @@ pub mod oxi {
         ScreenPress(Screen<'a>),
         Problem(Problem),
         Job(Job<'a>),
+        FindRead(FindState<'a>),
+        FindStart(FindState<'a>),
+        FindStop(FindState<'a>),
+        FindSave(FindState<'a>),
     }
 
     impl Write for Reply<'_> {
@@ -2168,6 +2349,10 @@ pub mod oxi {
                 Self::ScreenPress(message) => (12, message),
                 Self::Problem(message) => (100, message),
                 Self::Job(message) => (101, message),
+                Self::FindRead(message) => (140, message),
+                Self::FindStart(message) => (141, message),
+                Self::FindStop(message) => (142, message),
+                Self::FindSave(message) => (143, message),
             };
             to.message(number, message);
         }
@@ -2754,6 +2939,10 @@ pub mod oxi {
         TagRead,
         SignalSend,
         CardFormat,
+        FindRead,
+        FindStart,
+        FindStop,
+        FindSave,
     }
 
     impl Operation {
@@ -2775,6 +2964,10 @@ pub mod oxi {
                 Self::TagRead => "tag.read",
                 Self::SignalSend => "signal.send",
                 Self::CardFormat => "card.format",
+                Self::FindRead => "find.read",
+                Self::FindStart => "find.start",
+                Self::FindStop => "find.stop",
+                Self::FindSave => "find.save",
             }
         }
 
@@ -2786,11 +2979,12 @@ pub mod oxi {
                 | Self::EventsLeave
                 | Self::HistoryRead
                 | Self::ScreenLook
-                | Self::ScreenImage => Effect::Reads,
+                | Self::ScreenImage
+                | Self::FindRead => Effect::Reads,
                 Self::TagRead => Effect::Listens,
-                Self::JobStop => Effect::Changes,
-                Self::CardFormat => Effect::Replaces,
-                Self::ScreenChoose | Self::ScreenPress | Self::SignalSend => Effect::Sends,
+                Self::JobStop | Self::FindStop => Effect::Changes,
+                Self::CardFormat | Self::FindSave => Effect::Replaces,
+                Self::ScreenChoose | Self::ScreenPress | Self::SignalSend | Self::FindStart => Effect::Sends,
             }
         }
 
@@ -2829,6 +3023,10 @@ pub mod oxi {
                 Self::TagRead(_) => Operation::TagRead,
                 Self::SignalSend(_) => Operation::SignalSend,
                 Self::CardFormat(_) => Operation::CardFormat,
+                Self::FindRead => Operation::FindRead,
+                Self::FindStart => Operation::FindStart,
+                Self::FindStop => Operation::FindStop,
+                Self::FindSave(_) => Operation::FindSave,
             })
         }
 
@@ -2836,6 +3034,7 @@ pub mod oxi {
         pub const fn target(&self) -> &'a str {
             match self {
                 Self::SignalSend(request) => request.path,
+                Self::FindSave(request) => request.path,
                 _ => "",
             }
         }
