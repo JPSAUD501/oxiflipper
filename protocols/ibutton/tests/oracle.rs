@@ -184,7 +184,7 @@ impl Subject for Files {
                 };
                 let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
                 damages.iter().for_each(|damage| damage.apply(&mut lines));
-                lines.iter().map(|line| format!("{line}\n")).collect()
+                lines.iter().map(|line| format!("{line}\n")).collect::<String>()
             })
             .prop_filter("Momentum crashes, which says nothing and takes long", |text| has_a_known_name(text))
             .boxed()
@@ -294,7 +294,8 @@ impl Subject for Heard {
                     .map(|(pulse, noise)| pulse * percent / 100 + noise)
                     .skip(skip)
                     .collect();
-                if let Some((at, by)) = damage {
+                // One more wrong bit can make a wrong check right, and then no answer is the right one.
+                if let Some((at, by)) = damage.filter(|_| key.is_right()) {
                     let pulse = at.get_mut(&mut pulses);
                     *pulse += *pulse * by / 100;
                 }
@@ -537,8 +538,11 @@ fn at_the_key<T>(fob: &Fob, mut guess: Vec<Level>, mut read: impl FnMut(Wire<'_>
 
 /// What a reader of ours sees at our own key, as a first guess of what it sees at the one of the oracle.
 fn at_our_key<T>(fob: &Fob, mut read: impl FnMut(Wire<'_>) -> T) -> Vec<Level> {
+    let key = Dallas::of(fob.rom);
     let mut memory = fob.memory.clone();
-    let mut key = Slave::new(Dallas::of(fob.rom), &mut memory).expect("it has all of its memory");
+    // A number can be the one of a key with a memory on a key that has none. Ones are what nobody says.
+    memory.resize(size(Protocol::Dallas(key.model)), 0xFF);
+    let mut key = Slave::new(key, &mut memory).expect("it has all of its memory");
     let mut seen = Vec::new();
     read(&mut |Slot { low, look, .. }| {
         let mut is_low = false;
