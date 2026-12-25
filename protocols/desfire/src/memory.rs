@@ -20,6 +20,8 @@ pub struct Memory<'m> {
     /// Where the last entry starts.
     last: usize,
     is_full: bool,
+    /// Whether the last words were said.
+    is_closed: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -159,7 +161,7 @@ impl<'m> Memory<'m> {
     pub const ROOM_8K: usize = 10 * 1024;
 
     pub fn new(bytes: &'m mut [u8]) -> Self {
-        Self { bytes, used: 0, end: 0, last: 0, is_full: false }
+        Self { bytes, used: 0, end: 0, last: 0, is_full: false, is_closed: false }
     }
 
     /// How many bytes are in use.
@@ -168,7 +170,8 @@ impl<'m> Memory<'m> {
     }
 
     pub(crate) fn clear(&mut self) {
-        (self.used, self.end, self.last, self.is_full) = (0, 0, 0, false);
+        (self.used, self.end, self.last) = (0, 0, 0);
+        (self.is_full, self.is_closed) = (false, false);
     }
 
     pub(crate) fn entries(&self) -> Entries<'_> {
@@ -192,13 +195,17 @@ impl<'m> Memory<'m> {
         self.is_full
     }
 
+    pub(crate) fn is_closed(&self) -> bool {
+        self.is_closed
+    }
+
     fn room(&self) -> usize {
         self.bytes.len().saturating_sub(LAST_WORDS)
     }
 
     /// Whether a new entry of this length fits.
     pub(crate) fn has_room_for(&self, count: usize) -> bool {
-        count <= u16::MAX.into() && self.used + HEAD + count <= self.room()
+        !self.is_closed && count <= u16::MAX.into() && self.used + HEAD + count <= self.room()
     }
 
     /// Starts an entry, which is not there before [`keep`](Self::keep).
@@ -209,7 +216,7 @@ impl<'m> Memory<'m> {
     }
 
     pub(crate) fn add(&mut self, bytes: &[u8]) {
-        if self.end + bytes.len() > self.room() {
+        if self.is_closed || self.end + bytes.len() > self.room() {
             self.is_full = true;
             return;
         }
@@ -220,7 +227,9 @@ impl<'m> Memory<'m> {
     /// Writes over a part of the last entry.
     pub(crate) fn change(&mut self, at: usize, bytes: &[u8]) {
         let end = self.end;
-        if let Some(place) = self.bytes[..end].get_mut(self.last + HEAD + at..).and_then(|rest| rest.get_mut(..bytes.len())) {
+        if let Some(place) =
+            self.bytes[..end].get_mut(self.last + HEAD + at..).and_then(|rest| rest.get_mut(..bytes.len()))
+        {
             place.copy_from_slice(bytes);
         }
     }
@@ -258,22 +267,27 @@ impl<'m> Memory<'m> {
         self.keep();
     }
 
-    pub(crate) fn put_gap(&mut self, command: Command, reason: Reason, file: Option<u8>) {
+    /// Says that something is not here, and whether there is room to say anything else after that.
+    pub(crate) fn put_gap(&mut self, command: Command, reason: Reason, file: Option<u8>) -> bool {
         let bytes = [command as u8, reason.byte(), file.unwrap_or_default()];
+        if !self.has_room_for(bytes.len()) {
+            self.close(command, reason, file);
+            return false;
+        }
         self.put(Kind::Gap, if file.is_some() { &bytes } else { &bytes[..2] });
+        true
     }
 
-    /// The same, as the last thing of all. It has room even when nothing else has.
-    pub(crate) fn put_last_gap(&mut self, command: Command, reason: Reason, file: Option<u8>) {
-        let reason = if self.is_full { Reason::NoRoom } else { reason };
+    /// Says it as the last thing of all, where there is room even when nothing else has any.
+    pub(crate) fn close(&mut self, command: Command, reason: Reason, file: Option<u8>) {
         let start = self.used;
         let length = if file.is_some() { 3 } else { 2 };
         let bytes = [Kind::Gap as u8, length, 0, command as u8, reason.byte(), file.unwrap_or_default()];
         let bytes = &bytes[..HEAD + usize::from(length)];
-        if let Some(place) = self.bytes.get_mut(start..start + bytes.len()) {
+        if let Some(place) = self.bytes.get_mut(start..start + bytes.len()).filter(|_| !self.is_closed) {
             place.copy_from_slice(bytes);
             self.used += bytes.len();
-            (self.end, self.is_full) = (self.used, false);
+            (self.last, self.end, self.is_full, self.is_closed) = (start, self.used, false, true);
         }
     }
 

@@ -2,31 +2,19 @@
 
 //! `.nfc` files of bank cards against what Momentum makes of them.
 
-use oxiflipper_emv::{Date, Loading, Saved};
+mod common;
+
+use common::save_again;
+use oxiflipper_emv::{Date, Loading};
 use oxiflipper_files::{Error, Fault};
 use oxiflipper_golden::open;
 use oxiflipper_nfc::Protocol;
-use oxiflipper_nfc::file::{load, save};
+use oxiflipper_nfc::file::load;
 
 fn opened(file: &str) -> Result<Loading, Error> {
     let mut loading = Loading::default();
     load(file.as_bytes(), Protocol::Emv, &mut loading)?;
     Ok(loading)
-}
-
-fn save_again(file: &str) -> Result<String, Error> {
-    let loading = opened(file)?;
-    let talk = loading.talk().expect("a file that was opened has everything");
-    let card = Saved(&talk, loading.card());
-    let mut writer = save(&card);
-    let mut text = Vec::new();
-    let mut piece = [0; 7];
-    loop {
-        match writer.fill(&mut piece) {
-            0 => return Ok(String::from_utf8(text).expect("a file is text")),
-            count => text.extend_from_slice(&piece[..count]),
-        }
-    }
 }
 
 fn recorded() -> (String, String) {

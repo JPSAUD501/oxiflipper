@@ -32,8 +32,12 @@ const PART: &str = "Part";
 const NOT_READ: &str = "Not Read";
 
 /// The switches of the keys, in the order of a file, with the bit that each one is.
-const SWITCHES: [(&str, u8); 4] =
-    [("Config Changeable", 0x08), ("Free Create Delete", 0x04), ("Free Directory List", 0x02), ("Key Changeable", 0x01)];
+const SWITCHES: [(&str, u8); 4] = [
+    ("Config Changeable", 0x08),
+    ("Free Create Delete", 0x04),
+    ("Free Directory List", 0x02),
+    ("Key Changeable", 0x01),
+];
 
 /// The bytes that a line can have and that are only half of one on the card.
 const HALVES: [u8; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
@@ -162,6 +166,9 @@ impl<'a> Iterator for Lines<'a> {
     }
 }
 
+/// How many lines the settings of keys have.
+const SETTINGS_LINES: usize = 7;
+
 fn half(byte: u8) -> Data<'static> {
     Data::Bytes(&HALVES[usize::from(byte & 0x0F)..][..1])
 }
@@ -175,9 +182,7 @@ impl<'a> Lines<'a> {
             Kind::Version => only((of, VERSION, Data::Bytes(bytes))),
             Kind::FreeMemory => only((of, FREE_MEMORY, Data::Number(number(bytes, 0)))),
             Kind::KeySettings => self.settings_line([bytes[0], bytes[1]], step),
-            Kind::KeyVersions => {
-                Some((Of::Key(self.scope, step as u8), VERSION, Data::Bytes(bytes.get(step..=step)?)))
-            }
+            Kind::KeyVersions => Some((Of::Key(self.scope, step as u8), VERSION, Data::Bytes(bytes.get(step..=step)?))),
             Kind::ApplicationIds => match step {
                 0 => Some((Of::Nothing, COUNT, Data::Number((bytes.len() / 3) as u32))),
                 1 if !bytes.is_empty() => Some((Of::Nothing, IDS, Data::Bytes(bytes))),
@@ -209,9 +214,13 @@ impl<'a> Lines<'a> {
                 only((file(now.id()), if now.is_cut() { PART } else { "" }, Data::Bytes(bytes)))
             }
             Kind::Gap => match (Command::of(bytes[0]), Reason::of(bytes[1]).is_locked(), bytes.get(2)) {
-                // What Momentum writes for something that only a key opens.
-                (Some(Command::KeySettings), true, _) => {
+                // Momentum writes this for whatever it could not see the settings of, and opens no file without it.
+                (Some(Command::KeySettings | Command::Open), _, None) if step < SETTINGS_LINES => {
                     self.settings_line([0, u8::from(self.scope.is_none())], step)
+                }
+                (Some(Command::KeySettings), true, None) => None,
+                (Some(Command::KeySettings | Command::Open), _, None) => {
+                    (step == SETTINGS_LINES).then_some((of, NOT_READ, Data::Bytes(&bytes[..2])))
                 }
                 (Some(Command::Applications), true, _) => only((Of::Nothing, COUNT, Data::Number(0))),
                 (_, _, Some(id)) => only((file(*id), NOT_READ, Data::Bytes(&bytes[..2]))),
@@ -383,6 +392,15 @@ impl<'m> Loading<'m> {
     fn read_not_read(&mut self, value: Value<'_>, file: Option<u8>) -> Result<bool, Error> {
         let [command, reason] = value.bytes().all()?;
         let Some(command) = Command::of(command) else { return Ok(false) };
+        // The settings before this line were none, and this is why.
+        let locked = [Command::KeySettings as u8, Status::NEEDS_KEY.0];
+        if file.is_none()
+            && matches!(command, Command::KeySettings | Command::Open)
+            && self.memory.now().last() == Some((Kind::Gap, &locked[..]))
+        {
+            self.memory.change(0, &[command as u8, reason]);
+            return Ok(true);
+        }
         self.memory.put_gap(command, Reason::of(reason), file);
         Ok(true)
     }
@@ -497,7 +515,9 @@ impl Load for Loading<'_> {
         let (key, value) = (field.key, field.value);
         let is_ours = match key {
             COUNT => self.read_count(value)?,
-            IDS => self.grow(Kind::ApplicationIds, part, value, self.scope.is_none() && !self.has(Kind::ApplicationIds))?,
+            IDS => {
+                self.grow(Kind::ApplicationIds, part, value, self.scope.is_none() && !self.has(Kind::ApplicationIds))?
+            }
             _ => match (key.strip_prefix("PICC "), key.strip_prefix("Application ")) {
                 (Some(VERSION), _) if self.has(Kind::Version) || self.scope.is_some() => false,
                 (Some(FREE_MEMORY), _) if self.has(Kind::FreeMemory) || self.scope.is_some() => false,

@@ -46,6 +46,7 @@ pub struct Card {
     pub(crate) payments: [Payment; MOST_PAYMENTS],
     pub(crate) payment_count: usize,
     pub(crate) has_more_payments: bool,
+    pub(crate) is_cut: bool,
 }
 
 /// One of the things that a card can pay with, such as debit and credit.
@@ -157,6 +158,11 @@ impl Card {
     /// The last ones first, when the card does as the standard says.
     pub fn payments(&self) -> &[Payment] {
         &self.payments[..self.payment_count]
+    }
+
+    /// Whether the card was heard to the end. If not, what is missing here can still be on the card.
+    pub fn is_whole(&self) -> bool {
+        !self.is_cut && !self.has_more_payments
     }
 
     /// Whether it has payments that there was no room for.
@@ -340,7 +346,11 @@ impl Payment {
 
     pub fn time(&self) -> Option<Time> {
         let [hour, minute, second] = self.part(tags::TIME)?.map(decimal);
-        Some(Time { hour: hour.filter(|hour| *hour < 24)?, minute: minute.filter(is_sixtieth)?, second: second.filter(is_sixtieth)? })
+        Some(Time {
+            hour: hour.filter(|hour| *hour < 24)?,
+            minute: minute.filter(is_sixtieth)?,
+            second: second.filter(is_sixtieth)?,
+        })
     }
 }
 

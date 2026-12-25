@@ -77,7 +77,8 @@ impl<'m> Reading<'m> {
     pub fn into_memory(mut self) -> Memory<'m> {
         self.memory.undo();
         if !matches!(self.step, Step::Over | Step::Version) {
-            self.memory.put_last_gap(self.wanted(), Reason::Lost, self.file_id());
+            let reason = if self.memory.is_full() { Reason::NoRoom } else { Reason::Lost };
+            self.memory.close(self.wanted(), reason, self.file_id());
         }
         self.memory
     }
@@ -113,12 +114,15 @@ impl<'m> Reading<'m> {
 
     /// The first generation has no answer about its free memory, and nobody misses it.
     fn put_gap(&mut self, reason: Reason) {
-        match (self.wanted(), reason) {
-            (Command::FreeMemory, _) => {}
+        let (command, file) = match (self.wanted(), reason) {
+            (Command::FreeMemory, _) => return,
             // The application would not open, so nothing else of it can be asked.
-            (_, Reason::Refused(_)) if !self.is_open => self.memory.put_gap(Command::Open, reason, None),
-            (wanted, _) => self.memory.put_gap(wanted, reason, self.file_id()),
-        }
+            (_, Reason::Refused(_)) if !self.is_open => (Command::Open, None),
+            (wanted, _) => (wanted, self.file_id()),
+        };
+        // What comes after the last words is missing too, and it is the room that it is missing for.
+        let reason = if self.memory.has_room_for(3) { reason } else { Reason::NoRoom };
+        self.memory.put_gap(command, reason, file);
     }
 
     fn next_application(&mut self) {
@@ -204,7 +208,8 @@ impl<'m> Reading<'m> {
             }
             Step::KeySettings => self.memory.open().len() == 2,
             Step::KeyVersion(_) => self.memory.news() == 1,
-            Step::Applications => self.memory.open().len().is_multiple_of(3),
+            Step::Applications => are_different::<3>(self.memory.open()),
+            Step::Files => are_different::<1>(self.memory.open()),
             Step::FileSettings(_) => {
                 let settings = settings(self.file_id().unwrap_or_default(), self.memory.open());
                 if let Some(settings) = &settings {
@@ -214,12 +219,15 @@ impl<'m> Reading<'m> {
                 settings.is_some()
             }
             Step::Data(_) => self.memory.news() == self.expected,
-            Step::Files | Step::Over => true,
+            Step::Over => true,
         };
         if !is_good {
             return self.lose(Trouble::Unexpected);
         }
         self.memory.keep();
+        if self.memory.is_full() {
+            return;
+        }
         (self.tries, self.lost) = (0, 0);
         match self.step {
             Step::Version => self.step = Step::FreeMemory,
@@ -298,6 +306,12 @@ impl<'m> Reading<'m> {
     }
 }
 
+/// Whether a list has only whole numbers, and each of them once.
+fn are_different<const SIZE: usize>(list: &[u8]) -> bool {
+    let (numbers, rest) = list.as_chunks::<SIZE>();
+    rest.is_empty() && numbers.iter().enumerate().all(|(at, number)| !numbers[..at].contains(number))
+}
+
 impl Talk for Reading<'_> {
     fn chosen(&mut self, _: Introduced<'_>) {
         self.is_open = self.application.is_none();
@@ -307,7 +321,7 @@ impl Talk for Reading<'_> {
         if let Some(trouble) = self.failed {
             return Next::Fail(trouble);
         }
-        if self.step == Step::Over || self.memory.is_full() {
+        if self.step == Step::Over || self.memory.is_full() || self.memory.is_closed() {
             return Next::Over;
         }
         if core::mem::take(&mut self.wakes) {

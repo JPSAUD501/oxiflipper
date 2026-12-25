@@ -25,8 +25,8 @@ mod reading;
 
 pub use emulated::NumberOnly;
 pub use facts::{
-    Application, Changes, Cipher, Contents, File, FileKind, Generation, KeySettings, Keys, Limits, Made, Records, Rights,
-    Sharing, Storage, Version, Who,
+    Application, Changes, Cipher, Contents, File, FileKind, Generation, KeySettings, Keys, Limits, Made, Records,
+    Rights, Sharing, Storage, Version, Who,
 };
 pub use file::{Key, Loading, Saved};
 pub use memory::{Command, Gap, Memory, Reason, Status};

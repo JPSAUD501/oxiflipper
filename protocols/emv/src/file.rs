@@ -2,15 +2,15 @@
 
 //! The part of a file that is only of bank cards.
 //!
-//! After Momentum's lines come some of our own, for what it reads and forgets: the counters and the payments. It passes
-//! over them, so both open the file.
+//! After Momentum's lines come some of our own, for what it reads and forgets: the counters and the payments, and that a
+//! card left before the end. It passes over them, so both open the file.
 
 use core::fmt::{self, Display, Write};
 
 use oxiflipper_files::{Data, Error, Fault, Items, Line, Part, Value, hex_byte};
+use oxiflipper_nfc::Protocol;
 use oxiflipper_nfc::blocks::{self, CardA};
 use oxiflipper_nfc::file::{Head, Load, Stored, bytes};
-use oxiflipper_nfc::Protocol;
 
 use crate::{Card, MOST_PAYMENTS, Name, Payment};
 
@@ -33,6 +33,8 @@ const NO_PIN_TRIES: u8 = 0xFF;
 const COUNTER: &str = "Transaction counter";
 const LAST_ONLINE: &str = "Last online transaction counter";
 const PAYMENT: &str = "Transaction ";
+/// Only there when it is false.
+const IS_WHOLE: &str = "Read to the end";
 /// A byte of a payment that the card did not give.
 const UNKNOWN: &str = "??";
 
@@ -120,6 +122,7 @@ impl Stored for Saved<'_> {
             .chain(dates.map(|(key, byte)| field(key, Data::Bytes(byte))))
             .chain(end.into_iter().flatten())
             .chain(payments)
+            .chain((!card.is_whole()).then_some(field(IS_WHOLE, Data::Switch(false))))
     }
 }
 
@@ -148,7 +151,7 @@ const NEEDED: [&str; 14] = [
     EFFECTIVE[2],
     PIN_TRIES,
 ];
-const OTHERS: [&str; 5] = [HOLDER, NAME, LABEL, COUNTER, LAST_ONLINE];
+const OTHERS: [&str; 6] = [HOLDER, NAME, LABEL, COUNTER, LAST_ONLINE, IS_WHOLE];
 
 /// Reads a file of a bank card.
 #[derive(Default, Debug)]
@@ -239,6 +242,7 @@ impl Load for Loading {
             }
             COUNTER => card.counter = Some(short(value)?),
             LAST_ONLINE => card.last_online = Some(short(value)?),
+            IS_WHOLE => card.is_cut = !value.switches().one()?,
             _ => {
                 let dates = EXPIRES.iter().zip(&mut card.expires).chain(EFFECTIVE.iter().zip(&mut card.effective));
                 for (_, place) in dates.filter(|(date, _)| **date == key) {

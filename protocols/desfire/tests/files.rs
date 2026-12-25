@@ -2,27 +2,14 @@
 
 //! `.nfc` files of DESFire cards against what Momentum makes of them.
 
-use oxiflipper_desfire::{Contents, FileKind, Generation, Loading, Made, Memory, Reason, Saved, Status, Storage};
-use oxiflipper_files::{Error, Fault};
+mod common;
+
+use common::save_again;
+use oxiflipper_desfire::{Contents, FileKind, Generation, Loading, Made, Memory, Reason, Status, Storage};
+use oxiflipper_files::Fault;
 use oxiflipper_golden::open;
 use oxiflipper_nfc::Protocol;
-use oxiflipper_nfc::file::{load, save};
-
-fn save_again(file: &[u8], room: &mut [u8]) -> Result<String, Error> {
-    let mut loading = Loading::new(Memory::new(room));
-    load(file, Protocol::Desfire, &mut loading)?;
-    let talk = loading.talk().expect("a file that was opened has everything");
-    let card = Saved(&talk, loading.memory());
-    let mut writer = save(&card);
-    let mut text = Vec::new();
-    let mut piece = [0; 7];
-    loop {
-        match writer.fill(&mut piece) {
-            0 => return Ok(String::from_utf8(text).expect("a file is text")),
-            count => text.extend_from_slice(&piece[..count]),
-        }
-    }
-}
+use oxiflipper_nfc::file::load;
 
 fn recorded(name: &str) -> (Vec<u8>, String) {
     let golden = open("nfc/files");

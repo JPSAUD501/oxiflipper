@@ -37,15 +37,7 @@ enum State {
 
 impl Chip {
     pub const fn new(memory: Memory) -> Self {
-        Self {
-            memory,
-            state: State::Ready,
-            name: 0,
-            asked: 0,
-            system: [0xFF; 4],
-            renews: false,
-            answer: Frame::new(),
-        }
+        Self { memory, state: State::Ready, name: 0, asked: 0, system: [0xFF; 4], renews: false, answer: Frame::new() }
     }
 
     /// With what readers wrote.

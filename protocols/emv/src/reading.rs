@@ -46,6 +46,8 @@ pub struct Reading {
     format: Bytes<64>,
     tries: u8,
     wakes: u8,
+    /// Whether something was left out because no good answer came.
+    has_lost: bool,
     trouble: Option<Trouble>,
 }
 
@@ -79,7 +81,7 @@ impl Reading {
     /// Reads the application that the card wants to be taken first.
     pub fn new() -> Self {
         Self {
-            card: Card::default(),
+            card: Card { is_cut: true, ..Card::default() },
             stage: Stage::Directory,
             opens: Opens::No,
             wish: None,
@@ -91,6 +93,7 @@ impl Reading {
             format: Bytes::new(),
             tries: 0,
             wakes: 0,
+            has_lost: false,
             trouble: None,
         }
     }
@@ -240,13 +243,7 @@ fn fill<const ROOM: usize>(place: &mut Bytes<ROOM>, value: &[u8]) {
 }
 
 fn read_record(file: u8, record: u8) -> Command<'static> {
-    Command {
-        class: 0x00,
-        instruction: 0xB2,
-        parameters: [record, file << 3 | 0x04],
-        data: &[],
-        expects: Some(256),
-    }
+    Command { class: 0x00, instruction: 0xB2, parameters: [record, file << 3 | 0x04], data: &[], expects: Some(256) }
 }
 
 fn get_data(tag: u32) -> Command<'static> {
@@ -302,7 +299,10 @@ impl Talk for Reading {
             Stage::LogFormat => get_data(tags::LOG_FORMAT).write(command),
             Stage::Log(record) => read_record(self.log.unwrap_or_default().0, record).write(command),
             Stage::Hidden(file, record) => read_record(file, record).write(command),
-            Stage::Over => return Next::Over,
+            Stage::Over => {
+                self.card.is_cut = self.has_lost;
+                return Next::Over;
+            }
             Stage::NoBankCard => return Next::Fail(Trouble::OtherKind),
         }
         Next::Send
@@ -318,6 +318,7 @@ impl Talk for Reading {
                 if self.opens == Opens::No && self.stage != Stage::Directory {
                     self.tries += 1;
                     if self.tries == TRIES {
+                        self.has_lost = true;
                         self.go_on(true);
                     }
                 }

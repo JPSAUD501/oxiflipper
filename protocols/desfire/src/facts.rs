@@ -77,16 +77,24 @@ pub struct File<'a> {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FileKind {
-    Standard { size: u32 },
+    Standard {
+        size: u32,
+    },
     /// Like the standard one, but what is written only counts once the whole transaction does.
-    Backup { size: u32 },
+    Backup {
+        size: u32,
+    },
     Value(Limits),
     /// Records until it is full.
     Linear(Records),
     /// Records where a new one takes the place of the oldest.
     Cyclic(Records),
     /// What the card signs a transaction with.
-    TransactionMac { option: u8, version: u8, limit: u32 },
+    TransactionMac {
+        option: u8,
+        version: u8,
+        limit: u32,
+    },
     Unknown(u8),
 }
 
@@ -291,7 +299,8 @@ impl Memory<'_> {
             return Some(Command::Version);
         }
         let missing = missing_keys(card, 1);
-        let missing = missing.or((!has(card, Kind::ApplicationIds, Command::Applications)).then_some(Command::Applications));
+        let missing =
+            missing.or((!has(card, Kind::ApplicationIds, Command::Applications)).then_some(Command::Applications));
         missing.or_else(|| self.applications().find_map(|application| application.first_missing()))
     }
 
@@ -355,7 +364,9 @@ impl<'a> Application<'a> {
 
     /// Whether only a key tells which files there are.
     pub fn is_locked(&self) -> bool {
-        [Command::Open, Command::KeySettings, Command::Files].into_iter().any(|command| is_locked(self.entries(), command))
+        [Command::Open, Command::KeySettings, Command::Files]
+            .into_iter()
+            .any(|command| is_locked(self.entries(), command))
     }
 
     /// The files whose settings the card gave.
@@ -593,11 +604,7 @@ fn read_kind(kind: u8, fields: &[u8]) -> FileKind {
         }),
         3 => FileKind::Linear(records),
         4 => FileKind::Cyclic(records),
-        5 => FileKind::TransactionMac {
-            option: fields[0],
-            version: fields[1],
-            limit: number(&fields[2..]),
-        },
+        5 => FileKind::TransactionMac { option: fields[0], version: fields[1], limit: number(&fields[2..]) },
         kind => FileKind::Unknown(kind),
     }
 }
