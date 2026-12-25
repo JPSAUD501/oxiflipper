@@ -312,3 +312,17 @@ impl Machine<'_> {
         Ok(view)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    proptest! {
+        #[test]
+        fn a_text_is_found_where_it_is_first(text in "(a|ab|aab|c){0,30}", wanted in "(a|ab|aab|c){0,8}") {
+            prop_assert_eq!(find(text.as_bytes(), wanted.as_bytes()), text.find(&wanted));
+        }
+    }
+}

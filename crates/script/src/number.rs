@@ -421,10 +421,15 @@ mod tests {
             "1e-400",
             "0.000001",
             "179769313486231570000",
+            "725460526942337e28",
+            "8.5e-320",
+            "9007199254740992.99999999999999999999999",
+            "9007199254740993.00000000000000000000001",
         ] {
             assert_eq!(parse(number.as_bytes()), number.parse::<f64>().ok(), "{number}");
         }
         assert_eq!(parse(b"0xFFFFFFFFFF"), Some(1_099_511_627_775.0));
+        assert_eq!(parse(b"0x200000000000011"), Some(0x200_0000_0000_0020_u64 as f64));
         assert_eq!(parse(b"5."), Some(5.0));
         for broken in ["1e", "1e+", "0x1g", "1.toString", "12ab", "1e5.2"] {
             assert_eq!(parse(broken.as_bytes()), None, "{broken}");
@@ -457,16 +462,13 @@ mod tests {
 
     proptest! {
         #[test]
-        fn a_number_with_up_to_17_digits_is_read_right(digits in 1u64..100_000_000_000_000_000, tens in -30i32..30) {
-            let text = format!("{digits}e{tens}");
+        fn any_digits_are_read_right(text in "[0-9]{1,30}(\\.[0-9]{1,30})?(e[+-]?[0-9]{1,3})?") {
             prop_assert_eq!(parse(text.as_bytes()), text.parse::<f64>().ok());
         }
 
         #[test]
-        fn any_number_is_read_close_to_right(number in proptest::num::f64::NORMAL) {
-            let text = format!("{:e}", number.abs());
-            let read = parse(text.as_bytes()).unwrap_or(0.0);
-            prop_assert!(read.to_bits().abs_diff(number.abs().to_bits()) <= 1, "{} is not {}", read, number);
+        fn any_number_is_read_right(number in proptest::num::f64::POSITIVE | proptest::num::f64::SUBNORMAL) {
+            prop_assert_eq!(parse(format!("{number:e}").as_bytes()), Some(number));
         }
 
         #[test]

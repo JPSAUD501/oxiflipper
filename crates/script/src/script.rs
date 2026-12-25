@@ -53,7 +53,8 @@ pub struct Script<'m, H: Host> {
 }
 
 impl<'m, H: Host> Script<'m, H> {
-    /// A script takes up to 256 KB. With less than 1 KB it does not get far.
+    /// A script takes up to 256 KB. With less than 1 KB it does not get far, and with more one [run](Self::run) can take
+    /// longer.
     pub fn new(memory: &'m mut [u8]) -> Result<Self, Fault> {
         let mut machine = Machine::new(Memory::new(memory), Table::<H>::NAMES);
         let global = machine.new_object(Value::NULL).map_err(|Raised| machine.memory.fault())?;
@@ -100,8 +101,15 @@ impl<'m, H: Host> Script<'m, H> {
 
     // Running.
 
-    /// Runs the script for about so many steps. What takes longer than one, such as a long text, counts for more. The
-    /// longest is a step that has to [collect](Self::collect): it looks at all the memory that is in use.
+    /// Runs the script for about so many steps, and comes back, whatever the script is.
+    ///
+    /// A step takes up to a thousand instructions of the chip. What takes longer, such as joining two long texts, counts for
+    /// as many steps as that is, but it is not cut in two. So a run can go past its end by one such thing, and that is at
+    /// most 30 instructions for each byte of the script's memory: with 48 KB a million and a half, or about 30 ms at 64 MHz.
+    /// The longest one makes a view of a list that fills the memory. The instructions were counted on a model of this core,
+    /// and the time assumes 1.3 cycles for each.
+    ///
+    /// No other call takes longer than that, but for [`Self::fields`], which goes over a whole object.
     pub fn run(&mut self, steps: u32) -> Event<H::Function, H::Fault> {
         self.machine.memory.set_root(Root::Held, Value::UNDEFINED);
         if let Some((function, handle)) = self.next_dropped() {

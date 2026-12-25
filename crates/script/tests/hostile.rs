@@ -91,11 +91,94 @@ fn what_is_too_large_ends_with_an_error() {
         "let f = function() { f(); }; f();".to_owned(),
         "let f = function() { f.apply(null, [1, 2, 3]); }; f();".to_owned(),
         "let a = []; a.length = 20000; let f = function() { }; f.apply(null, a);".to_owned(),
+        "let p = print.apply; let a = [p]; a.push(a); p.apply(p, a);".to_owned(),
     ] {
         let is_long = source.len() > 1000;
         let outcome = run(&source, if is_long { 256 * 1024 } else { 48 * 1024 });
         let start: String = source.chars().take(60).collect();
         assert!(!outcome.end.is_empty() && outcome.end != "(too long)", "{start}: {}", outcome.end);
+    }
+}
+
+#[test]
+fn every_break_of_a_long_loop_leaves_it() {
+    for taken in [0, 254, 255, 256, 599] {
+        let breaks: String = (0..600).map(|index| format!("if ({index} === {taken}) break;")).collect();
+        let outcome = run(&format!("while (true) {{ {breaks} }} print('end');"), 32 * 1024);
+        assert_eq!(outcome.printed, "end \n", "{taken}: {}", outcome.end);
+    }
+}
+
+/// How many runs a script takes to its end, and how many times the host had to go on with its file.
+fn turns(source: &str) -> (usize, usize) {
+    let mut memory = vec![0; 128 * 1024];
+    let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
+    script.open(b"long.js").expect("there is memory");
+    let mut rest = source.as_bytes();
+    let reads = std::iter::from_fn(|| {
+        rest = &rest[script.read(rest, 97)..];
+        (!rest.is_empty()).then_some(())
+    })
+    .count();
+    script.start(None);
+    let runs = std::iter::from_fn(|| match script.run(97) {
+        Event::Paused => Some(()),
+        Event::Returned(_) => None,
+        event => panic!("{event:?}: {source:.200}"),
+    })
+    .count();
+    (reads, runs)
+}
+
+/// A step that goes over a long text or many objects takes as long as many steps, and so it has to count as many. Without
+/// that a loop of such steps keeps the device busy for seconds in a single run.
+#[test]
+fn what_takes_long_uses_up_a_run() {
+    const TIMES: usize = 50;
+    let list = "let a = []; a.length = 4000; let f = function() { };";
+    let texts = "let t = 'ab'; while (t.length < 16000) { t += t; } let u = 'a' + t.slice(1);";
+    for (first, long) in [
+        (list, "f.apply(null, a)"),
+        (list, "let b = []; b.push.apply(b, a)"),
+        (list, "a.splice(0, 1, 5)"),
+        (list, "a.splice(0, 4000); a.length = 4000"),
+        (list, "Uint8Array(a)"),
+        (list, "for (let key in a) { }"),
+        (list, "gc()"),
+        ("let a = {}; for (let i = 0; i < 1000; i++) { a = Object.create(a); }", "a.nobody"),
+        ("let a = {}; for (let i = 0; i < 1000; i++) { a = Object.create(a); }", "({}).__p = a"),
+        ("let a = {}; for (let i = 0; i < 2000; i++) { a[i] = i; }", "a.nobody"),
+        (
+            "let p = print.apply; let a = [print, [1]]; a = [isNaN, a]; for (let i = 0; i < 200; i++) { a = [p, a]; }",
+            "p.apply(p, a)",
+        ),
+        (texts, "t === u"),
+        (texts, "t + u"),
+        (texts, "t.slice(1)"),
+        (texts, "t.toUpperCase()"),
+        (texts, "t.indexOf('c')"),
+        ("let zeros = '0'; while (zeros.length < 16000) { zeros += zeros; }", "parseInt(zeros)"),
+        ("", "ArrayBuffer(50000)"),
+        ("let o = {};", "o[1.2345e300]; (1.2345e300).toString()"),
+    ] {
+        let around = |inside: &str| turns(&format!("{first} for (let i = 0; i < {TIMES}; i++) {{ {inside}; }}")).1;
+        let runs = around(long) - around("");
+        assert!(runs > TIMES / 2, "{first} {long}, {TIMES} times: {runs} runs");
+    }
+    let names = |of: fn(usize) -> usize| -> String { (0..4000).map(|index| format!("n{:04};", of(index))).collect() };
+    let file = |of| turns(&format!("if (0) {{ {} }}", names(of))).0;
+    assert!(file(|index| index) > 3 * file(|_| 1), "a name is looked for among all the others");
+}
+
+/// The host of these tests has no memory of a fixed size, and a random script finds that out.
+#[test]
+fn a_script_cannot_print_without_an_end() {
+    for source in [
+        "let a = []; for (let i = 0; i < 100; i++) { a.push(a); } show(a);",
+        "let a = []; for (let i = 0; i < 100; i++) { a.push(a); } a;",
+        "let text = 'a'; while (text.length < 16000) { text += text; } while (true) { print(text); }",
+    ] {
+        assert_eq!(run(source, 48 * 1024).end, "(too long)", "{source}");
     }
 }
 

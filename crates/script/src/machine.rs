@@ -276,7 +276,7 @@ impl<'m> Machine<'m> {
         self.memory.set_stack(base + 1, self.memory.stack(base));
         self.memory.set_stack(base, this);
         self.memory.depth = base + 2;
-        self.memory.add_work(length);
+        self.memory.add_work(2 * STEP as usize + length);
         for index in 0..length {
             self.memory.push(self.element_at(list.as_block().unwrap_or_default(), index));
         }
