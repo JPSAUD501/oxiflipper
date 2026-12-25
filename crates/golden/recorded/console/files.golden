@@ -1,0 +1,478 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[fat32: how to use it]
+card: fat32
+send: "storage\r"
+said: "storage\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+send: "storage none /ext\r"
+said: "storage none /ext\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+
+[fat32: the space]
+card: fat32
+send: "storage info /ext\r"
+said: "storage info /ext\r\nLabel: FLIPPER SD\r\nType: FAT32\r\n33792KiB total\r\n33792KiB free\r\n03SD SC16G v8.0\r\nSN:12345678 05/2021\r\n\r\n>: "
+send: "storage info /int\r"
+said: "storage info /int\r\nLabel: Lontra\r\nType: Virtual\r\n34264KiB total\r\n34225KiB free\r\n\r\n>: "
+
+[fat32: the space of what is not there]
+card: fat32
+send: "storage info /any\r"
+said: "storage info /any\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+send: "storage info /else\r"
+said: "storage info /else\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+
+[fat32: what is in a folder]
+card: fat32
+send: "storage list /\r"
+said: "storage list /\r\n\t[D] int\r\n\t[D] ext\r\n\t[D] any\r\n\r\n>: "
+send: "storage list /ext/dir\r"
+said: "storage list /ext/dir\r\n\t[D] uma pasta com nome bem longo\r\n\t[F] keep too.txt 7000b\r\n\r\n>: "
+send: "storage list /ext/empty\r"
+said: "storage list /ext/empty\r\n\tEmpty\r\n\r\n>: "
+send: "storage list /ext/none\r"
+said: "storage list /ext/none\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage list /ext/keep.txt\r"
+said: "storage list /ext/keep.txt\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage list\r"
+said: "storage list\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+send: "storage list /else\r"
+said: "storage list /else\r\nStorage error: invalid name/path\r\n\r\n>: "
+
+[fat32: names in other languages]
+card: fat32
+send: "storage list /ext\r"
+said: "storage list /ext\r\n\t[D] dir\r\n\t[D] empty\r\n\t[F] keep.txt 5000b\r\n\t[F] a remote with a long name.ir 3000b\r\n\t[F] Port\xC6o \x82 aqui.sub 1000b\r\n\t[F] \xA4and\xA3.nfc 600b\r\n\t[F] nothing 0b\r\n\t[F] pieces a.bin 9000b\r\n\t[F] pieces b.bin 9000b\r\n\t[F] last.txt 100b\r\n\r\n>: "
+
+[fat32: all that is below]
+card: fat32
+send: "storage tree /ext/dir\r"
+said: "storage tree /ext/dir\r\n\t[D] /ext/dir/uma pasta com nome bem longo\r\n\t[F] /ext/dir/uma pasta com nome bem longo/fim.txt 512b\r\n\t[F] /ext/dir/keep too.txt 7000b\r\n\r\n>: "
+send: "storage tree /ext/empty\r"
+said: "storage tree /ext/empty\r\n\tEmpty\r\n\r\n>: "
+send: "storage tree /ext/none\r"
+said: "storage tree /ext/none\r\nStorage error: file/dir not exist\r\n\r\n>: "
+
+[fat32: what a path is]
+card: fat32
+send: "storage stat /\r"
+said: "storage stat /\r\nStorage\r\n\r\n>: "
+send: "storage stat /ext\r"
+said: "storage stat /ext\r\nStorage, 34264KiB total, 34225KiB free\r\n\r\n>: "
+send: "storage stat /ext/dir\r"
+said: "storage stat /ext/dir\r\nDirectory\r\n\r\n>: "
+send: "storage stat /ext/keep.txt\r"
+said: "storage stat /ext/keep.txt\r\nFile, size: 5000b\r\n\r\n>: "
+send: "storage stat /ext/none\r"
+said: "storage stat /ext/none\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage stat /ext/none/none\r"
+said: "storage stat /ext/none/none\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage stat\r"
+said: "storage stat\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+send: "storage stat \"/ext/keep.txt\"\r"
+said: "storage stat \"/ext/keep.txt\"\r\nFile, size: 5000b\r\n\r\n>: "
+
+[fat32: a text]
+card: fat32
+send: "storage write /ext/new.txt\r"
+said: "storage write /ext/new.txt\r\nJust write your text data. New line by Ctrl+Enter, exit by Ctrl+C.\r\n"
+send: "one\rtwo"
+said: "one\rtwo"
+send: "\x03"
+said: "\r\n\r\n>: "
+send: "storage read /ext/new.txt\r"
+said: "storage read /ext/new.txt\r\nSize: 7\r\none\rtwo\r\n\r\n>: "
+send: "storage md5 /ext/new.txt\r"
+said: "storage md5 /ext/new.txt\r\n696a975a087d810a1f10fd984657e403\r\n\r\n>: "
+send: "storage stat /ext/new.txt\r"
+said: "storage stat /ext/new.txt\r\nFile, size: 7b\r\n\r\n>: "
+
+[fat32: a text that is not typed]
+card: fat32
+send: "storage write /ext/new.txt\r"
+said: "storage write /ext/new.txt\r\nJust write your text data. New line by Ctrl+Enter, exit by Ctrl+C.\r\n"
+send: "\x03"
+said: "\x03"
+
+[fat32: a text that has no place]
+card: fat32
+send: "storage write /ext/none/new.txt\r"
+said: "storage write /ext/none/new.txt\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "one\x03"
+said: "one^C\r\n>: "
+send: "storage stat /ext/none\r"
+said: "storage stat /ext/none\r\nStorage error: file/dir not exist\r\n\r\n>: "
+
+[fat32: a text after a text]
+card: fat32
+send: "storage write /ext/last.txt\r"
+said: "storage write /ext/last.txt\r\nJust write your text data. New line by Ctrl+Enter, exit by Ctrl+C.\r\n"
+send: "more\x03"
+said: "more\r\n\r\n>: "
+send: "storage stat /ext/last.txt\r"
+said: "storage stat /ext/last.txt\r\nFile, size: 104b\r\n\r\n>: "
+send: "storage write /ext/dir\r"
+said: "storage write /ext/dir\r\nStorage error: access denied\r\n\r\n>: "
+send: "x\x03"
+said: "x^C\r\n>: "
+
+[fat32: bytes]
+card: fat32
+send: "storage write_chunk /ext/new.bin 6\r"
+said: "storage write_chunk /ext/new.bin 6\r\nReady\r\n"
+send: "\x03\x00\r\nab"
+said: "\r\n>: "
+send: "storage read_chunks /ext/new.bin 4\r"
+said: "storage read_chunks /ext/new.bin 4\r\nSize: 6\r\n\r\nReady?\r\n"
+send: "y"
+said: "\x03\x00\r\n\r\nReady?\r\n"
+send: "y"
+said: "ab\r\n\r\n>: "
+send: "storage write_chunk /ext/new.bin 2\r"
+said: "storage write_chunk /ext/new.bin 2\r\nReady\r\n"
+send: "cd"
+said: "\r\n>: "
+send: "storage read_chunks /ext/new.bin 8\r"
+said: "storage read_chunks /ext/new.bin 8\r\nSize: 8\r\n\r\nReady?\r\n"
+send: "y"
+said: "\x03\x00\r\nabcd\r\n\r\n>: "
+send: "storage write_chunk /ext/none/new.bin 2\r"
+said: "storage write_chunk /ext/none/new.bin 2\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage write_chunk /ext/new.bin\r"
+said: "storage write_chunk /ext/new.bin\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+send: "storage read_chunks /ext/none 4\r"
+said: "storage read_chunks /ext/none 4\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage read_chunks /ext/new.bin 0\r"
+said: "storage read_chunks /ext/new.bin 0\r\nSize: 8\r\n\r\n\r\n>: "
+
+[fat32: what is not there]
+card: fat32
+send: "storage read /ext/none\r"
+said: "storage read /ext/none\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage md5 /ext/none\r"
+said: "storage md5 /ext/none\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage remove /ext/none\r"
+said: "storage remove /ext/none\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage copy /ext/none /ext/two\r"
+said: "storage copy /ext/none /ext/two\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage rename /ext/none /ext/two\r"
+said: "storage rename /ext/none /ext/two\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage read /ext/dir\r"
+said: "storage read /ext/dir\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage md5 /ext/dir\r"
+said: "storage md5 /ext/dir\r\nStorage error: file/dir not exist\r\n\r\n>: "
+
+[fat32: copies and moves]
+card: fat32
+send: "storage copy /ext/keep.txt /ext/copy.txt\r"
+said: "storage copy /ext/keep.txt /ext/copy.txt\r\n\r\n>: "
+send: "storage md5 /ext/copy.txt\r"
+said: "storage md5 /ext/copy.txt\r\n304d18a9a73d7341b6b8926f47f4aa72\r\n\r\n>: "
+send: "storage md5 /ext/keep.txt\r"
+said: "storage md5 /ext/keep.txt\r\n304d18a9a73d7341b6b8926f47f4aa72\r\n\r\n>: "
+send: "storage copy /ext/keep.txt /ext/copy.txt\r"
+said: "storage copy /ext/keep.txt /ext/copy.txt\r\nStorage error: file/dir already exist\r\n\r\n>: "
+send: "storage rename /ext/copy.txt /ext/moved.txt\r"
+said: "storage rename /ext/copy.txt /ext/moved.txt\r\n\r\n>: "
+send: "storage stat /ext/copy.txt\r"
+said: "storage stat /ext/copy.txt\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage stat /ext/moved.txt\r"
+said: "storage stat /ext/moved.txt\r\nFile, size: 5000b\r\n\r\n>: "
+send: "storage rename /ext/moved.txt /ext/last.txt\r"
+said: "storage rename /ext/moved.txt /ext/last.txt\r\nStorage error: file/dir already exist\r\n\r\n>: "
+send: "storage copy /ext/dir /ext/dir2\r"
+said: "storage copy /ext/dir /ext/dir2\r\n\r\n>: "
+send: "storage list /ext/dir2\r"
+said: "storage list /ext/dir2\r\n\t[D] uma pasta com nome bem longo\r\n\t[F] keep too.txt 7000b\r\n\r\n>: "
+send: "storage copy /ext/keep.txt\r"
+said: "storage copy /ext/keep.txt\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+
+[fat32: folders]
+card: fat32
+send: "storage mkdir /ext/new\r"
+said: "storage mkdir /ext/new\r\n\r\n>: "
+send: "storage mkdir /ext/new\r"
+said: "storage mkdir /ext/new\r\nStorage error: file/dir already exist\r\n\r\n>: "
+send: "storage mkdir /ext/none/new\r"
+said: "storage mkdir /ext/none/new\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage remove /ext/new\r"
+said: "storage remove /ext/new\r\n\r\n>: "
+send: "storage remove /ext/dir\r"
+said: "storage remove /ext/dir\r\nStorage error: access denied\r\n\r\n>: "
+send: "storage mkdir\r"
+said: "storage mkdir\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+send: "storage remove\r"
+said: "storage remove\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+
+[fat32: folders are put together]
+card: fat32
+send: "storage migrate /ext/dir /ext/empty\r"
+said: "storage migrate /ext/dir /ext/empty\r\n\r\n>: "
+send: "storage list /ext/empty\r"
+said: "storage list /ext/empty\r\n\t[D] uma pasta com nome bem longo\r\n\t[F] keep too.txt 7000b\r\n\r\n>: "
+send: "storage copy /ext/keep.txt /ext/empty/one.txt\r"
+said: "storage copy /ext/keep.txt /ext/empty/one.txt\r\n\r\n>: "
+send: "storage mkdir /ext/more\r"
+said: "storage mkdir /ext/more\r\n\r\n>: "
+send: "storage copy /ext/last.txt /ext/more/one.txt\r"
+said: "storage copy /ext/last.txt /ext/more/one.txt\r\n\r\n>: "
+send: "storage migrate /ext/more /ext/empty\r"
+said: "storage migrate /ext/more /ext/empty\r\n\r\n>: "
+send: "storage tree /ext/empty\r"
+said: "storage tree /ext/empty\r\n\t[D] /ext/empty/uma pasta com nome bem longo\r\n\t[F] /ext/empty/uma pasta com nome bem longo/fim.txt 512b\r\n\t[F] /ext/empty/keep too.txt 7000b\r\n\t[F] /ext/empty/one.txt 5000b\r\n\t[F] /ext/empty/one1.txt 100b\r\n\r\n>: "
+send: "storage migrate /ext/none /ext/empty\r"
+said: "storage migrate /ext/none /ext/empty\r\n\r\n>: "
+
+[fat32: the time of a change]
+card: fat32
+send: "storage timestamp /ext\r"
+said: "storage timestamp /ext\r\nTimestamp 1700000000\r\n\r\n>: "
+send: "storage timestamp /ext/keep.txt\r"
+said: "storage timestamp /ext/keep.txt\r\nTimestamp 1700000000\r\n\r\n>: "
+
+[fat32: a card made new]
+card: fat32
+send: "storage format /ext\r"
+said: "storage format /ext\r\nFormatting SD card, All data will be lost! Are you sure (y/n)?\r\n"
+send: "n"
+said: "Cancelled.\r\n\r\n>: "
+send: "storage format /int\r"
+said: "storage format /int\r\nStorage error: function not implemented\r\n\r\n>: "
+
+[exfat: how to use it]
+card: exfat
+send: "storage\r"
+said: "storage\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+send: "storage none /ext\r"
+said: "storage none /ext\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+
+[exfat: the space]
+card: exfat
+send: "storage info /ext\r"
+said: "storage info /ext\r\nLabel: FLIPPER SD\r\nType: EXFAT\r\n6144KiB total\r\n5632KiB free\r\n03SD SC16G v8.0\r\nSN:12345678 05/2021\r\n\r\n>: "
+send: "storage info /int\r"
+said: "storage info /int\r\nLabel: Lontra\r\nType: Virtual\r\n6144KiB total\r\n6052KiB free\r\n\r\n>: "
+
+[exfat: the space of what is not there]
+card: exfat
+send: "storage info /any\r"
+said: "storage info /any\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+send: "storage info /else\r"
+said: "storage info /else\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+
+[exfat: what is in a folder]
+card: exfat
+send: "storage list /\r"
+said: "storage list /\r\n\t[D] int\r\n\t[D] ext\r\n\t[D] any\r\n\r\n>: "
+send: "storage list /ext/dir\r"
+said: "storage list /ext/dir\r\n\t[D] uma pasta com nome bem longo\r\n\t[F] keep too.txt 7000b\r\n\r\n>: "
+send: "storage list /ext/empty\r"
+said: "storage list /ext/empty\r\n\tEmpty\r\n\r\n>: "
+send: "storage list /ext/none\r"
+said: "storage list /ext/none\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage list /ext/keep.txt\r"
+said: "storage list /ext/keep.txt\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage list\r"
+said: "storage list\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+send: "storage list /else\r"
+said: "storage list /else\r\nStorage error: invalid name/path\r\n\r\n>: "
+
+[exfat: names in other languages]
+card: exfat
+send: "storage list /ext\r"
+said: "storage list /ext\r\n\t[D] dir\r\n\t[D] empty\r\n\t[F] keep.txt 5000b\r\n\t[F] a remote with a long name.ir 3000b\r\n\t[F] Port\xC6o \x82 aqui.sub 1000b\r\n\t[F] \xA4and\xA3.nfc 600b\r\n\t[F] nothing 0b\r\n\t[F] pieces a.bin 9000b\r\n\t[F] pieces b.bin 9000b\r\n\t[F] last.txt 100b\r\n\r\n>: "
+
+[exfat: all that is below]
+card: exfat
+send: "storage tree /ext/dir\r"
+said: "storage tree /ext/dir\r\n\t[D] /ext/dir/uma pasta com nome bem longo\r\n\t[F] /ext/dir/uma pasta com nome bem longo/fim.txt 512b\r\n\t[F] /ext/dir/keep too.txt 7000b\r\n\r\n>: "
+send: "storage tree /ext/empty\r"
+said: "storage tree /ext/empty\r\n\tEmpty\r\n\r\n>: "
+send: "storage tree /ext/none\r"
+said: "storage tree /ext/none\r\nStorage error: file/dir not exist\r\n\r\n>: "
+
+[exfat: what a path is]
+card: exfat
+send: "storage stat /\r"
+said: "storage stat /\r\nStorage\r\n\r\n>: "
+send: "storage stat /ext\r"
+said: "storage stat /ext\r\nStorage, 6144KiB total, 6056KiB free\r\n\r\n>: "
+send: "storage stat /ext/dir\r"
+said: "storage stat /ext/dir\r\nDirectory\r\n\r\n>: "
+send: "storage stat /ext/keep.txt\r"
+said: "storage stat /ext/keep.txt\r\nFile, size: 5000b\r\n\r\n>: "
+send: "storage stat /ext/none\r"
+said: "storage stat /ext/none\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage stat /ext/none/none\r"
+said: "storage stat /ext/none/none\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage stat\r"
+said: "storage stat\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+send: "storage stat \"/ext/keep.txt\"\r"
+said: "storage stat \"/ext/keep.txt\"\r\nFile, size: 5000b\r\n\r\n>: "
+
+[exfat: a text]
+card: exfat
+send: "storage write /ext/new.txt\r"
+said: "storage write /ext/new.txt\r\nJust write your text data. New line by Ctrl+Enter, exit by Ctrl+C.\r\n"
+send: "one\rtwo"
+said: "one\rtwo"
+send: "\x03"
+said: "\r\n\r\n>: "
+send: "storage read /ext/new.txt\r"
+said: "storage read /ext/new.txt\r\nSize: 7\r\none\rtwo\r\n\r\n>: "
+send: "storage md5 /ext/new.txt\r"
+said: "storage md5 /ext/new.txt\r\n696a975a087d810a1f10fd984657e403\r\n\r\n>: "
+send: "storage stat /ext/new.txt\r"
+said: "storage stat /ext/new.txt\r\nFile, size: 7b\r\n\r\n>: "
+
+[exfat: a text that is not typed]
+card: exfat
+send: "storage write /ext/new.txt\r"
+said: "storage write /ext/new.txt\r\nJust write your text data. New line by Ctrl+Enter, exit by Ctrl+C.\r\n"
+send: "\x03"
+said: "\x03"
+
+[exfat: a text that has no place]
+card: exfat
+send: "storage write /ext/none/new.txt\r"
+said: "storage write /ext/none/new.txt\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "one\x03"
+said: "one^C\r\n>: "
+send: "storage stat /ext/none\r"
+said: "storage stat /ext/none\r\nStorage error: file/dir not exist\r\n\r\n>: "
+
+[exfat: a text after a text]
+card: exfat
+send: "storage write /ext/last.txt\r"
+said: "storage write /ext/last.txt\r\nJust write your text data. New line by Ctrl+Enter, exit by Ctrl+C.\r\n"
+send: "more\x03"
+said: "more\r\n\r\n>: "
+send: "storage stat /ext/last.txt\r"
+said: "storage stat /ext/last.txt\r\nFile, size: 104b\r\n\r\n>: "
+send: "storage write /ext/dir\r"
+said: "storage write /ext/dir\r\nStorage error: access denied\r\n\r\n>: "
+send: "x\x03"
+said: "x^C\r\n>: "
+
+[exfat: bytes]
+card: exfat
+send: "storage write_chunk /ext/new.bin 6\r"
+said: "storage write_chunk /ext/new.bin 6\r\nReady\r\n"
+send: "\x03\x00\r\nab"
+said: "\r\n>: "
+send: "storage read_chunks /ext/new.bin 4\r"
+said: "storage read_chunks /ext/new.bin 4\r\nSize: 6\r\n\r\nReady?\r\n"
+send: "y"
+said: "\x03\x00\r\n\r\nReady?\r\n"
+send: "y"
+said: "ab\r\n\r\n>: "
+send: "storage write_chunk /ext/new.bin 2\r"
+said: "storage write_chunk /ext/new.bin 2\r\nReady\r\n"
+send: "cd"
+said: "\r\n>: "
+send: "storage read_chunks /ext/new.bin 8\r"
+said: "storage read_chunks /ext/new.bin 8\r\nSize: 8\r\n\r\nReady?\r\n"
+send: "y"
+said: "\x03\x00\r\nabcd\r\n\r\n>: "
+send: "storage write_chunk /ext/none/new.bin 2\r"
+said: "storage write_chunk /ext/none/new.bin 2\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage write_chunk /ext/new.bin\r"
+said: "storage write_chunk /ext/new.bin\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+send: "storage read_chunks /ext/none 4\r"
+said: "storage read_chunks /ext/none 4\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage read_chunks /ext/new.bin 0\r"
+said: "storage read_chunks /ext/new.bin 0\r\nSize: 8\r\n\r\n\r\n>: "
+
+[exfat: what is not there]
+card: exfat
+send: "storage read /ext/none\r"
+said: "storage read /ext/none\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage md5 /ext/none\r"
+said: "storage md5 /ext/none\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage remove /ext/none\r"
+said: "storage remove /ext/none\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage copy /ext/none /ext/two\r"
+said: "storage copy /ext/none /ext/two\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage rename /ext/none /ext/two\r"
+said: "storage rename /ext/none /ext/two\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage read /ext/dir\r"
+said: "storage read /ext/dir\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage md5 /ext/dir\r"
+said: "storage md5 /ext/dir\r\nStorage error: file/dir not exist\r\n\r\n>: "
+
+[exfat: copies and moves]
+card: exfat
+send: "storage copy /ext/keep.txt /ext/copy.txt\r"
+said: "storage copy /ext/keep.txt /ext/copy.txt\r\n\r\n>: "
+send: "storage md5 /ext/copy.txt\r"
+said: "storage md5 /ext/copy.txt\r\n304d18a9a73d7341b6b8926f47f4aa72\r\n\r\n>: "
+send: "storage md5 /ext/keep.txt\r"
+said: "storage md5 /ext/keep.txt\r\n304d18a9a73d7341b6b8926f47f4aa72\r\n\r\n>: "
+send: "storage copy /ext/keep.txt /ext/copy.txt\r"
+said: "storage copy /ext/keep.txt /ext/copy.txt\r\nStorage error: file/dir already exist\r\n\r\n>: "
+send: "storage rename /ext/copy.txt /ext/moved.txt\r"
+said: "storage rename /ext/copy.txt /ext/moved.txt\r\n\r\n>: "
+send: "storage stat /ext/copy.txt\r"
+said: "storage stat /ext/copy.txt\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage stat /ext/moved.txt\r"
+said: "storage stat /ext/moved.txt\r\nFile, size: 5000b\r\n\r\n>: "
+send: "storage rename /ext/moved.txt /ext/last.txt\r"
+said: "storage rename /ext/moved.txt /ext/last.txt\r\nStorage error: file/dir already exist\r\n\r\n>: "
+send: "storage copy /ext/dir /ext/dir2\r"
+said: "storage copy /ext/dir /ext/dir2\r\n\r\n>: "
+send: "storage list /ext/dir2\r"
+said: "storage list /ext/dir2\r\n\t[D] uma pasta com nome bem longo\r\n\t[F] keep too.txt 7000b\r\n\r\n>: "
+send: "storage copy /ext/keep.txt\r"
+said: "storage copy /ext/keep.txt\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+
+[exfat: folders]
+card: exfat
+send: "storage mkdir /ext/new\r"
+said: "storage mkdir /ext/new\r\n\r\n>: "
+send: "storage mkdir /ext/new\r"
+said: "storage mkdir /ext/new\r\nStorage error: file/dir already exist\r\n\r\n>: "
+send: "storage mkdir /ext/none/new\r"
+said: "storage mkdir /ext/none/new\r\nStorage error: file/dir not exist\r\n\r\n>: "
+send: "storage remove /ext/new\r"
+said: "storage remove /ext/new\r\n\r\n>: "
+send: "storage remove /ext/dir\r"
+said: "storage remove /ext/dir\r\nStorage error: access denied\r\n\r\n>: "
+send: "storage mkdir\r"
+said: "storage mkdir\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+send: "storage remove\r"
+said: "storage remove\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+
+[exfat: folders are put together]
+card: exfat
+send: "storage migrate /ext/dir /ext/empty\r"
+said: "storage migrate /ext/dir /ext/empty\r\n\r\n>: "
+send: "storage list /ext/empty\r"
+said: "storage list /ext/empty\r\n\t[D] uma pasta com nome bem longo\r\n\t[F] keep too.txt 7000b\r\n\r\n>: "
+send: "storage copy /ext/keep.txt /ext/empty/one.txt\r"
+said: "storage copy /ext/keep.txt /ext/empty/one.txt\r\n\r\n>: "
+send: "storage mkdir /ext/more\r"
+said: "storage mkdir /ext/more\r\n\r\n>: "
+send: "storage copy /ext/last.txt /ext/more/one.txt\r"
+said: "storage copy /ext/last.txt /ext/more/one.txt\r\n\r\n>: "
+send: "storage migrate /ext/more /ext/empty\r"
+said: "storage migrate /ext/more /ext/empty\r\n\r\n>: "
+send: "storage tree /ext/empty\r"
+said: "storage tree /ext/empty\r\n\t[D] /ext/empty/uma pasta com nome bem longo\r\n\t[F] /ext/empty/uma pasta com nome bem longo/fim.txt 512b\r\n\t[F] /ext/empty/keep too.txt 7000b\r\n\t[F] /ext/empty/one.txt 5000b\r\n\t[F] /ext/empty/one1.txt 100b\r\n\r\n>: "
+send: "storage migrate /ext/none /ext/empty\r"
+said: "storage migrate /ext/none /ext/empty\r\n\r\n>: "
+
+[exfat: the time of a change]
+card: exfat
+send: "storage timestamp /ext\r"
+said: "storage timestamp /ext\r\nTimestamp 1700000000\r\n\r\n>: "
+send: "storage timestamp /ext/keep.txt\r"
+said: "storage timestamp /ext/keep.txt\r\nTimestamp 1700000000\r\n\r\n>: "
+
+[exfat: a card made new]
+card: exfat
+send: "storage format /ext\r"
+said: "storage format /ext\r\nFormatting SD card, All data will be lost! Are you sure (y/n)?\r\n"
+send: "n"
+said: "Cancelled.\r\n\r\n>: "
+send: "storage format /int\r"
+said: "storage format /int\r\nStorage error: function not implemented\r\n\r\n>: "

@@ -1,18 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-/// A picture in the code itself, one character per dot: `#` is dark and anything else is clear.
+/// A picture, one bit per dot. [`drawing!`](crate::drawing!) makes one in the code itself, with one character per dot: `#`
+/// is dark and anything else is clear.
 #[derive(Clone, Copy)]
-pub struct Drawing {
+pub struct Drawing<'a> {
     width: usize,
     height: usize,
-    bits: &'static [u8],
+    bits: &'a [u8],
 }
 
-impl Drawing {
-    /// Use [`drawing!`](crate::drawing!), which also packs the rows.
-    #[doc(hidden)]
-    pub const fn packed(width: usize, height: usize, bits: &'static [u8]) -> Self {
-        Self { width, height, bits }
+impl<'a> Drawing<'a> {
+    /// Each row starts on a byte, with its first dot in the highest bit. None when these are not the bits of a picture of
+    /// this size.
+    pub const fn packed(width: usize, height: usize, bits: &'a [u8]) -> Option<Self> {
+        if width.div_ceil(8) * height == bits.len() { Some(Self { width, height, bits }) } else { None }
+    }
+
+    pub const fn bits(&self) -> &'a [u8] {
+        self.bits
     }
 
     pub const fn width(&self) -> i32 {
@@ -62,6 +67,8 @@ macro_rules! drawing {
         const ROWS: &[&str] = &[$($row),+];
         const WIDTH: usize = ROWS[0].len();
         const BYTES: usize = ROWS.len() * WIDTH.div_ceil(8);
-        $crate::Drawing::packed(WIDTH, ROWS.len(), const { &$crate::pack::<BYTES>(ROWS) })
+        const PICTURE: $crate::Drawing<'static> = $crate::Drawing::packed(WIDTH, ROWS.len(), &$crate::pack::<BYTES>(ROWS))
+            .expect("as many bits as dots");
+        PICTURE
     }};
 }

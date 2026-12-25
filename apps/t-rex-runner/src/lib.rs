@@ -60,7 +60,7 @@ impl Game for Run {
         Self::default()
     }
 
-    fn picture(&self) -> &'static Drawing {
+    fn picture(&self) -> &'static Drawing<'static> {
         &LARGE.runs[0]
     }
 

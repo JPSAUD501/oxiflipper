@@ -1,0 +1,391 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use core::{cell::RefCell, fmt::Write as _};
+
+use oxiflipper_design::{Line, Turn};
+use oxiflipper_kit::{
+    Answer as Known, App, Ask, Bytes, Change, Entry, Files, Language, Note, Over, Random, SAMPLES, Sound, Trouble, With,
+};
+
+use crate::{
+    Answer, Called, DESK, Did, Ends, Event, REQUEST, Request, Tune, Wish, entries, read_reply,
+    view::{put_view, scroll_of},
+    wire::{Bad, Crosses, Reader, Writer},
+};
+
+/// The firmware, as an app sees it.
+pub trait Firmware {
+    /// Where both write their messages.
+    fn desk(&mut self) -> &mut [u8; DESK];
+
+    /// Gives the first bytes of the desk as a [`Request`], and says how long the answer there is.
+    fn ask(&mut self, length: usize) -> usize;
+}
+
+/// The app has more to say than there is room for, or something that is not an app's to say.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct TooMuch;
+
+/// Runs an [`App`] on its side: from what the firmware called it for to what it says. The app itself knows nothing of it.
+pub struct Inside<A> {
+    app: Option<A>,
+    random: Random,
+}
+
+impl<A: App> Default for Inside<A> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<A: App> Inside<A> {
+    pub const fn new() -> Self {
+        Self { app: None, random: Random::new(0) }
+    }
+
+    /// Does what the message on the desk is about, and leaves what the app has to say there. It says how long that is.
+    pub fn answer(&mut self, length: usize, firmware: &mut dyn Firmware) -> Result<usize, TooMuch> {
+        // Out of the desk, because the app may ask for something while it is at it.
+        let mut word = Line::default();
+        let desk = firmware.desk();
+        let called: Called<'_> =
+            desk.get(..length).ok_or(TooMuch).and_then(|bytes| Reader::new(bytes).take().map_err(|Bad| TooMuch))?;
+        let event = called.event.keep(&mut word)?;
+        let Called { now, language, turn, clock, reached, .. } = called;
+
+        let app = &mut self.app;
+        if let (Some(app), Some(reached)) = (&*app, reached) {
+            app.show(language, &mut |view| {
+                if let Some(scroll) = scroll_of(view) {
+                    scroll.reach(reached);
+                }
+            });
+        }
+        if let Kept::Open { random, .. } = event {
+            self.random = Random::new(random);
+        }
+        let firmware = &RefCell::new(firmware);
+        let (random, files, sound) = (&mut self.random, &mut Card(firmware), &mut Speaker(firmware));
+        let with = &mut With { now, language, turn, clock, random, files, sound };
+        let (app, did) = match (event, app) {
+            (Kept::Open { has_file, .. }, app) => {
+                (&*app.insert(A::open(has_file.then_some(word.as_str()), with)), Some(Change::Opened))
+            }
+            (_, None) => return Err(TooMuch),
+            (Kept::Samples, Some(app)) => return Ok(samples(app, with, firmware)),
+            (event, Some(app)) => {
+                let did = act(app, event, &word, with);
+                (&*app, did)
+            }
+        };
+        say(app, did, language, turn, now, firmware.borrow_mut().desk())
+    }
+}
+
+/// An [`Event`] with its text somewhere else.
+#[derive(Clone, Copy)]
+enum Kept {
+    Open { has_file: bool, random: u32 },
+    Touch { touch: oxiflipper_design::Touch, is_ok: bool },
+    Back,
+    Text,
+    Name,
+    File,
+    Hex(Bytes),
+    Number(u32),
+    Nothing,
+    Wake,
+    Pause,
+    Look,
+    Leave,
+    ClockSet,
+    Samples,
+}
+
+impl Event<'_> {
+    fn keep(self, word: &mut Line) -> Result<Kept, TooMuch> {
+        let mut keep = |text: &str| word.write_str(text).map_err(|_| TooMuch);
+        Ok(match self {
+            Event::Open { file, random } => {
+                file.map_or(Ok(()), &mut keep)?;
+                Kept::Open { has_file: file.is_some(), random }
+            }
+            Event::Answered(Answer::Text(text)) => keep(text).map(|()| Kept::Text)?,
+            Event::Answered(Answer::Name(name)) => keep(name).map(|()| Kept::Name)?,
+            Event::Answered(Answer::File(file)) => keep(file).map(|()| Kept::File)?,
+            Event::Answered(Answer::Hex(bytes)) => Kept::Hex(Bytes::new(bytes).ok_or(TooMuch)?),
+            Event::Answered(Answer::Number(number)) => Kept::Number(number),
+            Event::Answered(Answer::Nothing) => Kept::Nothing,
+            Event::Touch { touch, is_ok } => Kept::Touch { touch, is_ok },
+            Event::Back => Kept::Back,
+            Event::Wake => Kept::Wake,
+            Event::Pause => Kept::Pause,
+            Event::Look => Kept::Look,
+            Event::Leave => Kept::Leave,
+            Event::ClockSet => Kept::ClockSet,
+            Event::Samples => Kept::Samples,
+        })
+    }
+}
+
+/// None when the app is over.
+fn act<A: App>(app: &mut A, event: Kept, word: &Line, with: &mut With<'_>) -> Option<Change> {
+    Some(match event {
+        // It is open, and the samples were given before.
+        Kept::Open { .. } | Kept::Look | Kept::Samples => Change::Stay,
+        Kept::Touch { touch, is_ok } => app.touch(touch, is_ok, with),
+        Kept::Back => match app.back(with) {
+            Some(change) => change,
+            None => {
+                app.leave(with);
+                return None;
+            }
+        },
+        Kept::Text => app.answered(Known::Text(word.as_str()), with),
+        Kept::Name => app.answered(Known::Name(word.as_str()), with),
+        Kept::File => app.answered(Known::File(word), with),
+        Kept::Hex(bytes) => app.answered(Known::Hex(bytes.as_slice()), with),
+        Kept::Number(number) => app.answered(Known::Number(number), with),
+        Kept::Nothing => app.answered(Known::Nothing, with),
+        Kept::Wake => app.wake(with),
+        Kept::ClockSet => app.clock_set(with),
+        Kept::Pause => {
+            app.pause(with);
+            Change::Stay
+        }
+        Kept::Leave => {
+            app.leave(with);
+            return None;
+        }
+    })
+}
+
+/// Apart from the rest, because these take a kilobyte of the stack, and most apps have no stream.
+#[inline(never)]
+fn samples<A: App>(app: &mut A, with: &mut With<'_>, firmware: &Shared<'_>) -> usize {
+    let mut samples = [0; SAMPLES];
+    let count = app.samples(&mut samples, with).min(SAMPLES);
+    let mut firmware = firmware.borrow_mut();
+    let mut to = Writer::new(firmware.desk());
+    samples[..count].iter().for_each(|sample| to.put(*sample));
+    to.length()
+}
+
+/// Writes a [`Said`](crate::Said).
+fn say<A: App>(
+    app: &A,
+    did: Option<Change>,
+    language: Language,
+    turn: Turn,
+    now: u32,
+    desk: &mut [u8; DESK],
+) -> Result<usize, TooMuch> {
+    let did = match &did {
+        None => Did::Closed,
+        Some(Change::Stay) => Did::Stay,
+        Some(Change::Progress) => Did::Progress,
+        Some(Change::Moved) => Did::Moved,
+        Some(Change::Felt) => Did::Felt,
+        Some(Change::Keys) => Did::Keys,
+        Some(Change::Says(signal)) => Did::Says(*signal),
+        Some(Change::Opened) => Did::Opened,
+        Some(Change::Returned) => Did::Returned,
+        Some(Change::Ask(ask)) => Did::Ask(match ask {
+            Ask::Text { title, longest, text } => {
+                let longest = u16::try_from(*longest).unwrap_or(u16::MAX);
+                Wish::Text { title, longest, text: text.as_str() }
+            }
+            Ask::Name { title, ends, name, own } => {
+                Wish::Name { title, ends, name: name.as_str(), own: own.as_ref().map(Line::as_str) }
+            }
+            Ask::File { title, ends, empty } => Wish::File { title, ends, empty },
+            Ask::Browse { title, ends, empty, top, at } => {
+                let ends = Ends::new(ends).ok_or(TooMuch)?;
+                Wish::Browse { title, ends, empty, top, at: at.as_ref().map(Line::as_str) }
+            }
+            Ask::Hex { title, least, most, bytes } => {
+                let size = |count: usize| u16::try_from(count).map_err(|_| TooMuch);
+                Wish::Hex { title, least: size(*least)?, most: size(*most)?, bytes: bytes.as_slice() }
+            }
+            Ask::Number { title, least, most, number, unit } => {
+                Wish::Number { title, least: *least, most: *most, number: *number, unit }
+            }
+        }),
+    };
+    let mut to = Writer::new(desk);
+    to.put(did);
+    to.put(app.is_playing());
+    to.put(app.keeps_light());
+    to.put(app.wakes());
+    let mut count = 0;
+    app.show(language, &mut |view| {
+        to.put(scroll_of(view).map(|scroll| scroll.reached()));
+        put_view(&mut to, view, turn, now);
+        count += 1;
+    });
+    to.finish().filter(|_| count == 1).ok_or(TooMuch)
+}
+
+/// The files and the speaker of the app both ask the firmware, and they do it one after the other.
+type Shared<'f> = RefCell<&'f mut dyn Firmware>;
+
+/// No answer is like this. The firmware is broken, and the card may as well be.
+fn odd(_: Bad) -> Trouble {
+    Trouble::Damaged
+}
+
+/// Gives what the firmware wrote after the reply.
+fn ask<'d>(firmware: &'d mut dyn Firmware, request: Request<'_>) -> Result<Reader<'d>, Trouble> {
+    let mut to = Writer::new(&mut firmware.desk()[..REQUEST]);
+    to.put(request);
+    // Only a name is longer than there is room for.
+    let length = to.finish().ok_or(Trouble::BadName)?;
+    send(firmware, length)
+}
+
+fn send(firmware: &mut dyn Firmware, length: usize) -> Result<Reader<'_>, Trouble> {
+    let length = firmware.ask(length);
+    let mut from = Reader::new(firmware.desk().get(..length).ok_or(Trouble::Damaged)?);
+    read_reply(&mut from).map_err(odd)??;
+    Ok(from)
+}
+
+/// The files of the app, which are the firmware's to read and write.
+struct Card<'a, 'f>(&'a Shared<'f>);
+
+/// What the card changes as one. A request has room for that many bytes and the longest name.
+const BLOCK: usize = 512;
+
+impl Card<'_, '_> {
+    /// Asks for something that is only done or not.
+    fn act(&mut self, request: Request<'_>) -> Result<(), Trouble> {
+        ask(&mut **self.0.borrow_mut(), request).map(drop)
+    }
+}
+
+impl Files for Card<'_, '_> {
+    fn list(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+        let mut firmware = self.0.borrow_mut();
+        let mut from = 0;
+        loop {
+            let mut answer = ask(&mut **firmware, Request::List { folder, from })?;
+            let is_all = answer.take().map_err(odd)?;
+            let before = from;
+            for entry in entries(&mut answer) {
+                from += 1;
+                if !each(entry.map_err(odd)?) {
+                    return Ok(());
+                }
+            }
+            if is_all || from == before {
+                return Ok(());
+            }
+        }
+    }
+
+    fn read(&mut self, name: &str, from: u32, into: &mut [u8]) -> Result<usize, Trouble> {
+        let mut firmware = self.0.borrow_mut();
+        let mut done = 0;
+        while done < into.len() {
+            let most = u16::try_from(into.len() - done).unwrap_or(u16::MAX);
+            let from = from.checked_add(done as u32).ok_or(Trouble::Damaged)?;
+            let bytes = ask(&mut **firmware, Request::Read { name, from, most })?.rest();
+            if bytes.is_empty() {
+                break;
+            }
+            into.get_mut(done..done + bytes.len()).ok_or(Trouble::Damaged)?.copy_from_slice(bytes);
+            done += bytes.len();
+        }
+        Ok(done)
+    }
+
+    fn save(&mut self, name: &str, over: Over, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Trouble> {
+        let mut firmware = self.0.borrow_mut();
+        ask(&mut **firmware, Request::Save { name, over })?;
+        loop {
+            let mut to = Writer::new(&mut firmware.desk()[..REQUEST]);
+            // The app writes right behind the start of the request, which is only complete when it is known how much.
+            to.put(Request::Piece(&[]));
+            let start = to.length();
+            to.fill(&mut *fill);
+            let count = to.length() - start;
+            let [low, high, ..] = (count as u16).to_le_bytes();
+            to.change(start - 2, low);
+            to.change(start - 1, high);
+            let length = to.length();
+            if count == 0 {
+                return ask(&mut **firmware, Request::Keep).map(drop);
+            }
+            send(&mut **firmware, length)?;
+        }
+    }
+
+    fn size(&mut self, name: &str) -> Result<u32, Trouble> {
+        ask(&mut **self.0.borrow_mut(), Request::Size { name })?.take().map_err(odd)
+    }
+
+    fn write(&mut self, name: &str, at: u32, bytes: &[u8]) -> Result<usize, Trouble> {
+        let mut firmware = self.0.borrow_mut();
+        let mut done = 0;
+        loop {
+            // It goes from one block of the file to the next, so the new bytes and the old ones only meet between two.
+            let Some(at) = at.checked_add(done as u32) else { return Ok(done) };
+            let rest = &bytes[done..];
+            let piece = &rest[..rest.len().min(BLOCK - at as usize % BLOCK)];
+            let count: u16 = ask(&mut **firmware, Request::Write { name, at, bytes: piece })?.take().map_err(odd)?;
+            done += piece.len().min(count.into());
+            if done == bytes.len() || usize::from(count) < piece.len() {
+                return Ok(done);
+            }
+        }
+    }
+
+    fn add(&mut self, name: &str, bytes: &[u8]) -> Result<(), Trouble> {
+        let (first, others) = bytes.split_at(bytes.len().min(BLOCK));
+        // It makes the file also when there is nothing to put in it.
+        self.act(Request::Add { name, bytes: first })?;
+        others.chunks(BLOCK).try_for_each(|bytes| self.act(Request::Add { name, bytes }))
+    }
+
+    fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {
+        self.act(Request::Replace { name, to })
+    }
+
+    fn rename(&mut self, name: &str, to: &str) -> Result<(), Trouble> {
+        self.act(Request::Rename { name, to })
+    }
+
+    fn delete(&mut self, name: &str) -> Result<(), Trouble> {
+        self.act(Request::Delete { name })
+    }
+}
+
+/// The speaker, as far as the app has it.
+struct Speaker<'a, 'f>(&'a Shared<'f>);
+
+impl Speaker<'_, '_> {
+    /// Nothing comes of it while a call of [`Files`] runs: the desk has what that one is about.
+    fn ask<T: for<'r> Crosses<'r> + Default>(&mut self, request: Request<'_>) -> T {
+        let Ok(mut firmware) = self.0.try_borrow_mut() else { return T::default() };
+        let answer = ask(&mut **firmware, request).and_then(|mut answer| answer.take().map_err(odd));
+        answer.unwrap_or_default()
+    }
+}
+
+impl Sound for Speaker<'_, '_> {
+    fn play(&mut self, notes: &[Note]) -> usize {
+        self.ask::<u8>(Request::Play(Tune::new(notes, &mut [0; _]))).into()
+    }
+
+    fn add(&mut self, notes: &[Note]) -> usize {
+        self.ask::<u8>(Request::PlayNext(Tune::new(notes, &mut [0; _]))).into()
+    }
+
+    fn stream(&mut self, rate: u32) -> bool {
+        self.ask(Request::Stream { rate })
+    }
+
+    fn stop(&mut self) {
+        self.ask::<bool>(Request::Silence);
+    }
+}

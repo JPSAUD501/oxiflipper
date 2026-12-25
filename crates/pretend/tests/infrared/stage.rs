@@ -1,7 +1,7 @@
 //! What the firmware does around the jobs, with a pretend device: who decides what is done, a link with programs, and the
 //! task of the card.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
@@ -109,8 +109,8 @@ impl<'r> Stage<'r> {
     pub fn new(room: &'r Room) -> Self {
         let mut tasks = Tasks::new();
         tasks.add(async {
-            let mut storage = Storage::new(room.device.card.clone());
-            serve(&mut storage, &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            let storage = RefCell::new(Storage::new(room.device.card.clone()));
+            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
         });
         let link = Link::new(Areas::NONE.with(Area::Signals), [None; MOST_PAIRINGS], 1);
         let worker = tasks.add(work(room));
