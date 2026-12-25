@@ -17,7 +17,7 @@ enum Part {
     Tim17,
     LpTim2,
     Dma1Channel1,
-    Dma1Channel2,
+    Dma1Channel5,
     Dma1Channel6,
     Dma1Channel7,
     Dma2Channel1,
@@ -55,7 +55,7 @@ impl Needs {
     pub const IBUTTON: Self = Self::of(&[Radio, Tim1, IbuttonPin]);
     pub const NFC: Self = Self::of(&[Radio, Tim1, Tim17, Spi1, Dma2Channel6, Dma2Channel7, NfcPin]);
     /// To be a card of ISO 14443-3 A.
-    pub const NFC_CARD_A: Self = Self(Self::NFC.0 | Self::of(&[Tim2, Dma1Channel1, Dma1Channel2]).0);
+    pub const NFC_CARD_A: Self = Self(Self::NFC.0 | Self::of(&[Tim2, Dma2Channel1, Dma2Channel4]).0);
     /// To be a card of ISO 15693. It takes the timer of the speaker.
     pub const NFC_CARD_V: Self =
         Self(Self::NFC_CARD_A.0 | Self::of(&[Tim16, Dma2Channel2, Dma2Channel3, Dma2Channel5]).0);
@@ -79,9 +79,9 @@ impl Needs {
     ]);
 
     /// The serial port on TX and RX, where a GPS and the expansion modules are.
-    pub const SERIAL: Self = Self::of(&[Usart1, Dma1Channel6, Tx, Rx]);
+    pub const SERIAL: Self = Self::of(&[Usart1, Dma1Channel5, Dma1Channel6, Tx, Rx]);
     /// The other serial port, on C1 and C0.
-    pub const SERIAL_C: Self = Self::of(&[LpUart1, Dma1Channel7, C1, C0]);
+    pub const SERIAL_C: Self = Self::of(&[LpUart1, Dma1Channel1, Dma1Channel7, C1, C0]);
     pub const I2C: Self = Self::of(&[I2c3, C1, C0]);
     pub const SPI: Self = Self::of(&[Spi1, Dma2Channel6, Dma2Channel7, A7, A6, A4, B3]);
     pub const PULSES_A7: Self = Self::of(&[Tim1, A7]);
