@@ -67,6 +67,7 @@ mod hid;
 mod infrared;
 mod link;
 mod modules;
+mod nfc;
 mod parts;
 mod ports;
 mod protocol;
@@ -94,6 +95,7 @@ pub const CRATES: &[(&str, fn())] = &[
     ("infrared", infrared::call),
     ("link", link::call),
     ("modules", modules::call),
+    ("nfc", nfc::call),
     ("parts", parts::call),
     ("ports", ports::call),
     ("protocol", protocol::call),

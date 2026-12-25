@@ -1848,11 +1848,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-live"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "serde_json",
+]
+
+[[package]]
 name = "oxiflipper-modules"
 version = "0.1.0"
 dependencies = [
  "embassy-futures",
  "oxiflipper-hash",
+ "proptest",
+]
+
+[[package]]
+name = "oxiflipper-nfc"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-signal",
  "proptest",
 ]
 

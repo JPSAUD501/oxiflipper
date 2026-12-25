@@ -18,6 +18,7 @@ device-lint = [
     "--package=oxiflipper-infrared",
     "--package=oxiflipper-link",
     "--package=oxiflipper-modules",
+    "--package=oxiflipper-nfc",
     "--package=oxiflipper-parts",
     "--package=oxiflipper-ports",
     "--package=oxiflipper-protocol",
