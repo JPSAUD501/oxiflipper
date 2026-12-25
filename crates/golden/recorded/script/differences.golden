@@ -1,0 +1,230 @@
+# What mJS does with crates/script/tests/scripts, as Momentum mntm-012 (e1784e7) has it.
+# Made by tools/mjs. Do not edit: its README says how to record it again.
+
+[The value of an assignment with an operation is the new value, and not the old one.]
+output: "5 7\n1 6\n2 2\n= undefined\n"
+
+[It adds to the value from before the other side is worked out.]
+output: "11\n= undefined\n"
+
+[Whatever can be read with brackets can be changed in place.]
+output: "= invalid operand for ++\nat s.js:1\n"
+
+[Texts have an order.]
+output: "false false false false false false false\n= undefined\n"
+
+[There is one zero.]
+output: "false false -0 -0\n= undefined\n"
+
+[A number too large for any other one is infinite, and larger than all of them.]
+output: "-9223372036854775808 -9223372036854775808 -2147483648 \ntrue false -9.2233720368547758e+18 -9.2233720368547758e+18\n= undefined\n"
+
+[A number that 32 bits do not hold has its own text.]
+output: "-2147483648 -2147483648 -2147483648 1.00000023200000e-1 -2147483648 \n= undefined\n"
+
+[`toString` gives 15 digits of a number, and all of them are right.]
+output: "1.23456731000000e+06 0.333333333 0.3 -1.23456705000000e+08 1.50000094800000e-07 \n= undefined\n"
+
+[A number that 64 bits do not hold has a text with a power of ten.]
+output: "-9223372036854775808 -9223372036854775808 -9223372036854775808 \n= undefined\n"
+
+[`print` writes a large number with a fraction whole.]
+output: "4.294960e+09 -1.234566e+09 \n= undefined\n"
+
+[A number that 64 bits do not hold can be added to.]
+output: "-9.2233720368547758e+18 0\n= undefined\n"
+
+[Such a number is a key like any other one.]
+output: "{\"-9223372036854775808\": 1} 1 1\n= undefined\n"
+
+[`true` and `"true"` are the same key.]
+output: "{\"true\": 2} {\"true\": 2} true\n= undefined\n"
+
+[What has no text is no key.]
+output: "= 1\n"
+
+[A number can start with its point.]
+output: "= parse error: [.5, .25e1)]\nat s.js:1\n"
+
+[A number in hex can have more than 32 bits.]
+output: "4294967295\n= undefined\n"
+
+[What is left of a division is right for large numbers too.]
+output: "1\n= undefined\n"
+
+[An operation with bits takes what is no number for 0.]
+output: "nan nan nan\n= undefined\n"
+
+[A shift takes the last 32 bits of a number.]
+output: "0 1073741824\n= undefined\n"
+
+[A letter by its number takes as many bytes as UTF-8 needs.]
+output: "\"\\xe9\\xac=\\x00\"\n= undefined\n"
+
+[`~` wants a number, like every other operation.]
+output: "9.2233720368547758e+18\n= undefined\n"
+
+[A line that ends is enough to end a statement.]
+output: "= parse error: [let b = 2\n]\nat s.js:2\n"
+
+[So is a bracket that closes a block.]
+output: "= parse error: [} if (1) {]\nat s.js:1\n"
+
+[`else` can come after a statement without a block.]
+output: "= parse error: [else print]\nat s.js:1\n"
+
+[Any part of a `for` can be missing.]
+output: "= parse error: [;;) { if (]\nat s.js:1\n"
+
+[The names of a `for` can be made with `var` and `const`.]
+output: "= parse error: [var i = 0;]\nat s.js:1\n"
+
+[A comma does one thing after the other.]
+output: "= parse error: [, j--) sho]\nat s.js:1\n"
+
+[A word of the language can be the name of a field.]
+output: "= parse error: [if: 1, new]\nat s.js:1\n"
+
+[`void` gives nothing.]
+output: "= parse error: [void 5; sh]\nat s.js:1\n"
+
+[A word that is not implemented is named wherever it stands.]
+output: "= parse error: [new Foo();]\nat s.js:2\n"
+
+[So are `finally`, `debugger` and `default`.]
+output: "= parse error: [debugger;\n]\nat s.js:1\n"
+
+[A text has to end.]
+output: "= \"abc\\x0a\"\n"
+
+[The number of a letter has all its digits.]
+output: "\"\\x004g\"\n= undefined\n"
+
+[`\c` with a letter is the key pressed together with Ctrl.]
+output: "\"\\x03\" \"\\x03\" \"\\x03\"\n= undefined\n"
+
+[A number ends where it ends.]
+output: "= [b11] is not defined\nat s.js:1\n"
+
+[Two arguments have a comma between them.]
+output: "= undefined\n"
+
+[A function without a name is no statement.]
+output: "= function\n"
+
+[Only what has a place can be assigned to.]
+output: "= unsupported object type: stack underflow\nat s.js:1\n"
+
+[The name of a function inside of an expression is not a name outside of it.]
+output: "1\nfunction\n= undefined\n"
+
+[`apply` works for every function.]
+output: "foreign_ptr \"hello\" [1, 3] foreign_ptr\n= undefined\n"
+
+[`apply` gives nothing when the function gives nothing.]
+output: "function\n= undefined\n"
+
+[An object does not have the `apply` of a function.]
+output: "foreign_ptr\n= undefined\n"
+
+[An argument that is `undefined` can be left out as well.]
+output: "= BAD_ARGUMENTS\nat s.js:1\n"
+
+[An error says what is wrong with an argument.]
+output: "= BAD_ARGUMENTS\nat s.js:1\n"
+
+[A call through `apply` is one line of the way to an error, and not two.]
+output: "= [zork] is not defined\nat s.js:1\nat s.js:2\nat s.js:2\n"
+
+[A part of an `ArrayBuffer` can go up to its last byte, and be counted from its end.]
+output: "= BAD_ARGUMENTS\nat s.js:1\n"
+
+[A typed array can be made from an empty list.]
+output: "undefined\n= undefined\n"
+
+[An element of a typed array can be named by a text.]
+output: "= TYPE_ERROR\nat s.js:1\n"
+
+[Nothing is before the first element of a typed array.]
+output: "2\n= undefined\n"
+
+[Writing there is an error.]
+output: "= 5\n"
+
+[A size below zero is an error, and does not stop the device.]
+output: "= (crash)\n"
+
+[A buffer is something, and so it is true.]
+output: "true\n= undefined\n"
+
+[What has no text is written as what it is.]
+output: "TODO_typed_array TODO_typed_array TODO_foreign \n= undefined\n"
+
+[A text is written to its end, also after a byte that is 0.]
+output: "a \n= undefined\n"
+
+[A list can be made shorter and longer.]
+output: "[1, 2, 3] 3\n[1, 2, 3]\n= undefined\n"
+
+[`Object.defineProperty` gives the field its value.]
+output: "undefined\n{}\n= undefined\n"
+
+[It gives back the object without a value too.]
+output: "undefined undefined\n= undefined\n"
+
+[A field of the parent can be counted up. The object gets its own.]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[A field can be counted up before it is read, in the middle of an expression too.]
+output: "= invalid operand for ++\nat s.js:1\n"
+
+[A file gives its value each time that it is loaded.]
+output: "3 undefined\n= undefined\n"
+
+[The names of a file that a function loads are there for everyone.]
+output: "3\n= [three] is not defined\nat s.js:1\n"
+
+[What is wrong in a file is said with the line of that file.]
+output: "= failed to exec file \"bad.js\": parse error: [;\n]\nat s.js:1\nat s.js:2\n"
+
+[Each call is one line of the way to an error in a file.]
+output: "= failed to exec file \"fails.js\": type error\nat fails.js:2\nat s.js:1\nat s.js:1\nat s.js:1\nat s.js:1\n"
+
+[A file has no `return`.]
+output: "= (crash)\n"
+
+[A function cannot end the loop of the one that called it.]
+output: "= undefined\n"
+
+[A script that calls itself without an end runs out of memory.]
+output: "= (too long)\n"
+
+[A script that ends with a `for ... in` has no value.]
+output: "= \"k\"\n"
+
+[The fields that a list has by name come before its elements, whenever they were added.]
+output: "\"4\" 2\n\"x\" 1\n\"1\" 6\n\"0\" 5\n= \"k\"\n"
+
+[The elements of a list are walked over from the last to the first one, also after `splice`.]
+output: "\"2\" 8\n\"1\" 7\n\"3\" 2\n\"4\" 3\n\"0\" 1\n= \"k\"\n"
+
+[A list keeps its length when only its last elements are taken out, also when nothing is left in it.]
+output: "[]\n= undefined\n"
+
+[The parent comes after the other fields.]
+output: "{\"__p\": {\"b\": 2}, \"a\": 1}\n= undefined\n"
+
+[The functions that the device gives take no memory of the script, and are not among its fields.]
+output: "2 \"foreign_ptr\"\n= undefined\n"
+
+[A list takes memory for every element up to its last one.]
+output: "= 1\n"
+
+[An error in the head of a `for` is in the line where it is.]
+output: "= [zork] is not defined\nat s.js:3\n"
+
+[A text that goes on in the next line is one line more.]
+output: "= [zork] is not defined\nat s.js:1\n"
+
+[A text is found also when memory is cleaned up in the middle of the search.]
+output: "143\n= undefined\n"

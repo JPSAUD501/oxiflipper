@@ -31,7 +31,7 @@ The paths are in upstream, under `applications/` and `lib/`.
 | Sub-GHz | Read, save, send, raw, add by hand, frequency analyzer | `main/subghz`, `lib/subghz` | Recognize the remote first and leave radio details for later |
 | NFC | Read, write, emulate, keys, card parsers | `main/nfc`, `lib/nfc` | Show the progress of a long read, and what is missing |
 | U2F | Security key over USB | `main/u2f` | Say which site is asking |
-| Scripts | JavaScript | `system/js_app` | Decide the engine before the area starts |
+| Scripts | JavaScript | `system/js_app` | Say which line went wrong, and stop at any time |
 | Apps | The ones that ship with upstream, from the clock to the games | `external` | Only the ones people use, picked one at a time |
 | Look | Themes, asset packs, animations, menu styles | `lib/momentum`, `main/momentum_app` | One good default, and few ways to change it |
 

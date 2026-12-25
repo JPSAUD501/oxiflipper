@@ -1,0 +1,278 @@
+# What mJS does with crates/script/tests/scripts, as Momentum mntm-012 (e1784e7) has it.
+# Made by tools/mjs. Do not edit: its README says how to record it again.
+
+[1]
+output: "5 undefined 7 \n= undefined\n"
+
+[2]
+output: "1 2 \n= undefined\n"
+
+[3]
+output: "1 \n2 \n= undefined\n"
+
+[4]
+output: "3 \n= undefined\n"
+
+[5]
+output: "1 \n= undefined\n"
+
+[6]
+output: "0 \n1 \n2 \n= undefined\n"
+
+[7]
+output: "3 \n= undefined\n"
+
+[8]
+output: "0 \n1 \n2 \n= [i] is not defined\nat s.js:1\n"
+
+[9]
+output: "0 \n2 \n= undefined\n"
+
+[10]
+output: "0 \n1 \n2 \n= undefined\n"
+
+[11]
+output: "b \na \na \n= undefined\n"
+
+[12]
+output: "= [k] is not defined\nat s.js:1\n"
+
+[13]
+output: "= can't iterate over non-object value\nat s.js:1\n"
+
+[14]
+output: "1 \n0 \n= [k] is not defined\nat s.js:1\n"
+
+[15]
+output: "1 2 \n3 \n1 2 \n3 \n1 undefined \n= implicit type conversion is prohibited\nat s.js:1\nat s.js:1\n"
+
+[16]
+output: "120 \n= undefined\n"
+
+[17]
+output: "120 \n= undefined\n"
+
+[18]
+output: "undefined\nundefined\nundefined\n5\n= undefined\n"
+
+[19]
+output: "= [f] is not defined\nat s.js:1\n"
+
+[20]
+output: "true\nundefined\nundefined\n= undefined\n"
+
+[21]
+output: "= [zork] is not defined\nat s.js:1\n"
+
+[22]
+output: "= [zork] is not defined\nat s.js:1\n"
+
+[23]
+output: "2 0 3 \"x\" undefined true true false 2 5\n= undefined\n"
+
+[24]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[25]
+output: "1 2\n= 3\n"
+
+[26]
+output: "\"it\\x22s\" \"it's\"\n= undefined\n"
+
+[27]
+output: "31\n= undefined\n"
+
+[28]
+output: "2 \n1 \n= undefined\n"
+
+[29]
+output: "3 \n= undefined\n"
+
+[30]
+output: "9 \n1 \n= undefined\n"
+
+[31]
+output: "9 \n= [b] is not defined\nat s.js:1\n"
+
+[32]
+output: "= [z] is not defined\nat s.js:1\nat s.js:1\n"
+
+[33]
+output: "5 \n= undefined\n"
+
+[34]
+output: "1 \n2 \n= [zork] is not defined\nat s.js:3\n"
+
+[35]
+output: "1 \n= undefined\n"
+
+[36]
+output: "= 1\n"
+
+[37]
+output: "1 2 3 \n= undefined\n"
+
+[38]
+output: "= parse error: [undefined ]\nat s.js:1\n"
+
+[39]
+output: "{\"a\": 2}\n= undefined\n"
+
+[40]
+output: "= parse error: [, b: 1};\n]\nat s.js:1\n"
+
+[41]
+output: "= unsupported object type\nat s.js:1\n"
+
+[42]
+output: "= type error\nat s.js:1\n"
+
+[43]
+output: "= calling non-callable\nat s.js:1\n"
+
+[44]
+output: "= [zork] is not defined\nat s.js:1\n"
+
+[45]
+output: "= calling non-callable\nat s.js:1\n"
+
+[46]
+output: "= type error\nat s.js:1\n"
+
+[47]
+output: "= unsupported object type\nat s.js:1\n"
+
+[48]
+output: "= unsupported object type\nat s.js:1\n"
+
+[49]
+output: "= type error\nat s.js:1\n"
+
+[50]
+output: "= type error\nat s.js:1\n"
+
+[51]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[52]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[53]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[54]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[55]
+output: "= type error\nat s.js:1\n"
+
+[56]
+output: "3 buffer(010203) 3\n= type error\nat s.js:1\n"
+
+[57]
+output: "= type error\nat s.js:1\n"
+
+[58]
+output: "= unsupported object type\nat s.js:1\n"
+
+[59]
+output: "3 3\n= undefined\n"
+
+[60]
+output: "= type error\nat s.js:4\nat s.js:8\n"
+
+[61]
+output: "= type error\nat s.js:2\nat s.js:6\n"
+
+[62]
+output: "= [q] is not defined\nat s.js:1\nat s.js:4\nat s.js:9\n"
+
+[63]
+output: "undefined \nundefined\n= undefined\n"
+
+[64]
+output: "\"object\" \"undefined\" \"foreign_ptr\" \"foreign_ptr\" \"object\"\n= undefined\n"
+
+[65]
+output: "= 3\n"
+
+[66]
+output: "\"\\x08\\x09\\x0a\\x0b\\x0c\\x0d\\x5c\\x22'\\x5c/\"\n= undefined\n"
+
+[67]
+output: "\"\\x5ca\\x5cd\\x5cq\\x5c0\\x5c1\"\n= undefined\n"
+
+[68]
+output: "\"A\\xc3\\xa9\"\n= undefined\n"
+
+[69]
+output: "\"\\x00\\xff\\xab\"\n= undefined\n"
+
+[70]
+output: "\"a\\x0ab\"\n= undefined\n"
+
+[71]
+output: "err unknown type to convert to string \n= unknown type to convert to string\nat s.js:1\n"
+
+[72]
+output: "= parse error: [) print(x)]\nat s.js:1\n"
+
+[73]
+output: "= parse error: [= 1) { };\n]\nat s.js:1\n"
+
+[74]
+output: "= parse error: [...a) { };]\nat s.js:1\n"
+
+[75]
+output: "= parse error: [...[1]);\n]\nat s.js:1\n"
+
+[76]
+output: "= parse error: [a() { retu]\nat s.js:1\n"
+
+[77]
+output: "= parse error: [() { retur]\nat s.js:1\n"
+
+[78]
+output: "= parse error: [};\n]\nat s.js:1\n"
+
+[79]
+output: "= parse error: [= 2;\n]\nat s.js:1\n"
+
+[80]
+output: "= type error\nat s.js:1\n"
+
+[81]
+output: "= undefined\n"
+
+[82]
+output: "1\n2\n3\n= undefined\n"
+
+[83]
+output: "1\n= undefined\n"
+
+[84]
+output: "\"1\"\n= undefined\n"
+
+[85]
+output: "\"a\\x5cb\" \"\\x5c.\" \"\\x5c-\" \"\\x5c_\" \"\\x5c \" \"\\x5c(\" \"\\x5c0\" \"\\x5c8\"\n= undefined\n"
+
+[86]
+output: "\"\\xc3\\xbf\" \"\\xc4\\x80\" \"\\xe1\\x88\\xb4\"\n= undefined\n"
+
+[87]
+output: "5\n= undefined\n"
+
+[88]
+output: "1 2 3\n= undefined\n"
+
+[89]
+output: "1 2\n= undefined\n"
+
+[90]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[91]
+output: "= parse error: [\xC3\xA9 = 1;\n]\nat s.js:1\n"
+
+[92]
+output: "55 0.5 100 0 1\n= undefined\n"

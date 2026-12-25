@@ -1,0 +1,242 @@
+# What mJS does with crates/script/tests/scripts, as Momentum mntm-012 (e1784e7) has it.
+# Made by tools/mjs. Do not edit: its README says how to record it again.
+
+[1]
+output: "= 5\n"
+
+[2]
+output: "= undefined\n"
+
+[3]
+output: "= undefined\n"
+
+[4]
+output: "= undefined\n"
+
+[5]
+output: "= undefined\n"
+
+[6]
+output: "= undefined\n"
+
+[7]
+output: "= 8\n"
+
+[8]
+output: "= undefined\n"
+
+[9]
+output: "= undefined\n"
+
+[10]
+output: "= undefined\n"
+
+[11]
+output: "= undefined\n"
+
+[12]
+output: "= undefined\n"
+
+[13]
+output: "= undefined\n"
+
+[14]
+output: "= 7\n"
+
+[15]
+output: "= 1\n"
+
+[16]
+output: "1 \n= undefined\n"
+
+[17]
+output: "= 3\n"
+
+[18]
+output: "3\n{\"three\": 3}\n3\n= undefined\n"
+
+[19]
+output: "3\n= [three] is not defined\nat s.js:1\n"
+
+[20]
+output: "= undefined\n"
+
+[21]
+output: "= undefined\n"
+
+[22]
+output: "= 3\n"
+
+[23]
+output: "3 {\"three\": 3, \"w\": 1, \"__p\": {\"q\": 5}}\n= undefined\n"
+
+[24]
+output: "true \"object\" \"object\"\n= undefined\n"
+
+[25]
+output: "5 \n7 \n8 \n= undefined\n"
+
+[26]
+output: "5 \n= undefined\n"
+
+[27]
+output: "\"A\" \"\\x00\" \"\\xff\" null null \"A\"\n= undefined\n"
+
+[28]
+output: "null\n= undefined\n"
+
+[29]
+output: "null\n= undefined\n"
+
+[30]
+output: "true\n= undefined\n"
+
+[31]
+output: "= missing argument\nat s.js:1\n"
+
+[32]
+output: "= argument should be a string, number given\nat s.js:1\n"
+
+[33]
+output: "= argument should be a string, object given\nat s.js:1\n"
+
+[34]
+output: "= a\nb\nat s.js:1\nat s.js:2\n"
+
+[35]
+output: "= missing argument\nat s.js:1\n"
+
+[36]
+output: "= argument should be a object, null given\nat s.js:1\n"
+
+[37]
+output: "= argument should be a object, number given\nat s.js:1\n"
+
+[38]
+output: "5 \n= undefined\n"
+
+[39]
+output: "{\"y\": 2}\n= undefined\n"
+
+[40]
+output: "9 \n= undefined\n"
+
+[41]
+output: "= argument should be a object, array given\nat s.js:1\n"
+
+[42]
+output: "5 undefined\n= undefined\n"
+
+[43]
+output: "undefined\n= undefined\n"
+
+[44]
+output: "undefined\n= undefined\n"
+
+[45]
+output: "undefined\n= undefined\n"
+
+[46]
+output: "6 [3, 4, 5, 6, 7, 8] 6 [3, 4, 5, 6, 7, 8]\n= undefined\n"
+
+[47]
+output: "[4, 5] [3, 6]\n= undefined\n"
+
+[48]
+output: "[4, 5, 6] [3]\n[] [1, 2, 9, 3]\n= undefined\n"
+
+[49]
+output: "[6] [3, 4, 5]\n[3] [4, 5]\n[] [4, 5, \"z\"]\n[4, 5, \"z\"] []\n[] [5]\n= undefined\n"
+
+[50]
+output: "= missing argument\nat s.js:1\n"
+
+[51]
+output: "= argument should be a number, string given\nat s.js:1\n"
+
+[52]
+output: "= argument should be a number, string given\nat s.js:1\n"
+
+[53]
+output: "[4] [3, 5, 6]\n= undefined\n"
+
+[54]
+output: "4 [undefined, undefined, undefined, 1]\n[undefined, undefined, undefined, 1, 2]\n8\n8\n8\n8\n= undefined\n"
+
+[55]
+output: "1 2 undefined undefined\n= undefined\n"
+
+[56]
+output: "0\n= undefined\n"
+
+[57]
+output: "= this should be a array, undefined given\nat s.js:1\n"
+
+[58]
+output: "\"foreign_ptr\"\n[1, 5, 6]\n= undefined\n"
+
+[59]
+output: "[1, [2, [3]], {\"a\": [4]}]\n= undefined\n"
+
+[60]
+output: "= parse error: [,1]);\n]\nat s.js:1\n"
+
+[61]
+output: "= parse error: [,2]);\n]\nat s.js:1\n"
+
+[62]
+output: "6 undefined [1, 2, 3, undefined, undefined, 6]\n[1, 2, 3, undefined, undefined, 6, 7]\n= undefined\n"
+
+[63]
+output: "[5, undefined, 1] 3\n[undefined, 1] 2\n= undefined\n"
+
+[64]
+output: "[undefined] [undefined, undefined, 1]\n= undefined\n"
+
+[65]
+output: "1001\n= undefined\n"
+
+[66]
+output: "\"a\" undefined\n{\"a\": undefined}\n= undefined\n"
+
+[67]
+output: "{\"a\": undefined}\n{\"a\": null}\n= undefined\n"
+
+[68]
+output: "\"b\"\n= undefined\n"
+
+[69]
+output: "7 12\n= undefined\n"
+
+[70]
+output: "3 2\n= undefined\n"
+
+[71]
+output: "11\n{\"s\": \"ab\", \"n\": 11}\n= undefined\n"
+
+[72]
+output: "{\"b\": [{\"c\": 2}]}\n= undefined\n"
+
+[73]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[74]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[75]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[76]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[77]
+output: "{\"a\": {\"b\": {\"e\": 4, \"d\": 3, \"c\": 2}}}\n= undefined\n"
+
+[78]
+output: "{\"a\": 5, \"b\": 5}\n= undefined\n"
+
+[79]
+output: "2 undefined 2 undefined 2 undefined\n= undefined\n"
+
+[80]
+output: "4 [undefined, undefined, undefined, 1]\n= undefined\n"

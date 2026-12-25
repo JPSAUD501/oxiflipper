@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use crate::value::Kind;
+
+/// Why a script stopped. The name, the text or the piece of the file that it is about is the
+/// [subject](crate::Script::subject).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fault {
+    /// The file makes no sense from the subject on.
+    Syntax,
+    /// The subject is a word of JavaScript that scripts for the Flipper do not have, such as `new` or `try`.
+    Unsupported,
+    /// The code of one file has a limit of 63 KB, a call has one of 255 arguments.
+    TooLarge,
+    TooManyFiles,
+    /// The memory of the script is full of what it still uses.
+    Memory,
+
+    /// Nothing has the name in the subject.
+    NotDefined,
+    /// What is called is not a function.
+    NotCallable,
+    /// The value has no such member.
+    NoMember,
+    /// The value does not take a member, or not there.
+    NotWritable,
+    /// A text and a number do not add up, and nothing but numbers can be multiplied. A script uses `toString` first.
+    MixedKinds,
+    /// `for (... in ...)` of something that has no keys.
+    NoKeys,
+    /// `==` instead of `===`.
+    LooseEqual,
+    /// `!=` instead of `!==`.
+    LooseNotEqual,
+    MisplacedBreak,
+    MisplacedContinue,
+    MisplacedReturn,
+
+    /// `this` of a function of the engine or of a module.
+    WrongThis {
+        wanted: Kind,
+        given: Kind,
+    },
+    /// The first argument is number 0.
+    MissingArgument(u8),
+    WrongArgument {
+        index: u8,
+        wanted: Kind,
+        given: Kind,
+    },
+    /// The kind is right, and the value is none that the function takes.
+    BadArgument(u8),
+    /// An object that the script gave to a module lacks the field in the subject.
+    MissingField,
+    WrongField {
+        wanted: Kind,
+        given: Kind,
+    },
+    BadField,
+    /// An object, a list or a function has no text.
+    NoText,
+    /// The script called `die`, with the subject.
+    Died,
+}
+
+/// An error on its way up. What went wrong is in the memory of the script, so that handing it on takes no code.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Raised;
+
+/// Why a script stopped: for a reason of the language, or for one of the module that it called.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Failure<E> {
+    Script(Fault),
+    Module(E),
+}
+
+impl<E> From<Fault> for Failure<E> {
+    fn from(fault: Fault) -> Self {
+        Self::Script(fault)
+    }
+}
