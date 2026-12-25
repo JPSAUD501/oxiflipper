@@ -5,12 +5,15 @@
 use crate::code::{Step, Writer};
 use crate::fault::{Fault, Raised};
 use crate::memory::Memory;
+use crate::names::Hash;
 use crate::number;
+use crate::value::Value;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Token {
     End,
-    Name(u16),
+    /// Its text is the draft of the writer, and [`Lexer::hash`] is what it is known by.
+    Name,
     Text(u16),
     Number(f64),
     Keyword(Keyword),
@@ -20,6 +23,7 @@ pub(crate) enum Token {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Keyword {
     Break,
+    Const,
     Continue,
     Else,
     For,
@@ -30,42 +34,67 @@ pub(crate) enum Keyword {
     Return,
     This,
     Typeof,
+    Var,
     Void,
     While,
+    /// `null`, `true` and `false`.
+    Constant(Value),
     /// What scripts for the Flipper do not have.
     Unsupported,
+    /// What is kept for a later JavaScript, and no name.
+    Reserved,
 }
 
 const KEYWORDS: &[(&str, Keyword)] = &[
+    ("await", Keyword::Unsupported),
     ("break", Keyword::Break),
     ("case", Keyword::Unsupported),
     ("catch", Keyword::Unsupported),
-    ("const", Keyword::Let),
+    ("class", Keyword::Unsupported),
+    ("const", Keyword::Const),
     ("continue", Keyword::Continue),
     ("debugger", Keyword::Unsupported),
     ("default", Keyword::Unsupported),
     ("delete", Keyword::Unsupported),
     ("do", Keyword::Unsupported),
     ("else", Keyword::Else),
+    ("enum", Keyword::Reserved),
+    ("export", Keyword::Unsupported),
+    ("extends", Keyword::Unsupported),
+    ("false", Keyword::Constant(Value::FALSE)),
     ("finally", Keyword::Unsupported),
     ("for", Keyword::For),
     ("function", Keyword::Function),
     ("if", Keyword::If),
+    ("implements", Keyword::Reserved),
+    ("import", Keyword::Unsupported),
     ("in", Keyword::In),
     ("instanceof", Keyword::Unsupported),
+    ("interface", Keyword::Reserved),
     ("let", Keyword::Let),
     ("new", Keyword::Unsupported),
+    ("null", Keyword::Constant(Value::NULL)),
+    ("package", Keyword::Reserved),
+    ("private", Keyword::Reserved),
+    ("protected", Keyword::Reserved),
+    ("public", Keyword::Reserved),
     ("return", Keyword::Return),
+    ("static", Keyword::Reserved),
+    ("super", Keyword::Unsupported),
     ("switch", Keyword::Unsupported),
     ("this", Keyword::This),
     ("throw", Keyword::Unsupported),
+    ("true", Keyword::Constant(Value::TRUE)),
     ("try", Keyword::Unsupported),
     ("typeof", Keyword::Typeof),
-    ("var", Keyword::Let),
+    ("var", Keyword::Var),
     ("void", Keyword::Void),
     ("while", Keyword::While),
     ("with", Keyword::Unsupported),
+    ("yield", Keyword::Unsupported),
 ];
+/// The letters of the longest one.
+const LONGEST: usize = 10;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Mark {
@@ -91,6 +120,7 @@ pub(crate) enum Mark {
     Binary(Step),
     /// `=`, or a step and `=`.
     Assign(Option<Step>),
+    Arrow,
 }
 
 /// Every beginning of a mark is a mark too, so the longest one is found without looking ahead.
@@ -132,6 +162,7 @@ const MARKS: &[(&[u8], Mark)] = &[
     (b"^", Mark::Binary(Step::BitXor)),
     (b"|", Mark::Binary(Step::BitOr)),
     (b"=", Mark::Assign(None)),
+    (b"=>", Mark::Arrow),
     (b"*=", Mark::Assign(Some(Step::Multiply))),
     (b"/=", Mark::Assign(Some(Step::Divide))),
     (b"%=", Mark::Assign(Some(Step::Remainder))),
@@ -153,16 +184,17 @@ fn find_mark(text: &[u8]) -> Option<Mark> {
 enum State {
     Between,
     Name,
-    /// The byte before, which says whether a sign goes on with the number.
+    /// The byte before, which says whether a sign goes on with the number, and what there was so far.
     Number {
         before: u8,
+        has: u8,
     },
     /// How long the mark is so far.
     Mark(u8),
     Text,
     Escape,
-    /// After `\c`, which makes a control character of the letter that follows.
-    Control,
+    /// After `\0`, which no digit follows.
+    Zero,
     /// `\x41`, which is a byte, or `\u0041`, which is a letter, and the digits that are missing.
     Code {
         letter: bool,
@@ -175,8 +207,18 @@ enum State {
     },
 }
 
+/// What a number can have once.
+const HEX: u8 = 1;
+const POINT: u8 = 2;
+const POWER: u8 = 4;
+
 pub(crate) struct Lexer {
     state: State,
+    /// Whether a line ended since the last token.
+    pub is_new_line: bool,
+    /// What a name is known by, and its first letters.
+    pub hash: Hash,
+    word: [u8; LONGEST],
     quote: u8,
     mark: [u8; 4],
     /// The bytes of the name, the text or the number so far.
@@ -207,18 +249,36 @@ fn is_name(byte: u8) -> bool {
 
 impl Lexer {
     pub fn new() -> Self {
-        Self { state: State::Between, quote: 0, mark: [0; 4], size: 0, code: 0, half: 0 }
+        Self {
+            state: State::Between,
+            is_new_line: false,
+            hash: Hash::EMPTY,
+            word: [0; LONGEST],
+            quote: 0,
+            mark: [0; 4],
+            size: 0,
+            code: 0,
+            half: 0,
+        }
     }
 
-    /// Whether the file ends inside a text.
-    pub fn is_in_text(&self) -> bool {
-        matches!(self.state, State::Text | State::Escape | State::Control | State::Code { .. })
+    /// Whether the file ends inside a text or a comment.
+    pub fn is_inside(&self) -> bool {
+        !matches!(self.state, State::Between | State::LineComment)
     }
 
     fn put(&mut self, memory: &mut Memory, writer: &mut Writer, byte: u8) -> Result<(), Raised> {
         writer.set_draft(memory, self.size, byte)?;
         self.size += 1;
         Ok(())
+    }
+
+    fn put_name(&mut self, memory: &mut Memory, writer: &mut Writer, byte: u8) -> Result<(), Raised> {
+        self.hash = self.hash.with(byte);
+        if let Some(place) = self.word.get_mut(self.size) {
+            *place = byte;
+        }
+        self.put(memory, writer, byte)
     }
 
     /// A letter in UTF-8. A half without the other one is a letter too, so that no text is lost.
@@ -248,43 +308,41 @@ impl Lexer {
     pub fn read(&mut self, memory: &mut Memory, writer: &mut Writer, byte: u8) -> Result<Lexed, Raised> {
         match self.state {
             State::Between => return self.start(memory, writer, byte),
-            State::Name if is_name(byte) => self.put(memory, writer, byte)?,
+            State::Name if is_name(byte) => self.put_name(memory, writer, byte)?,
             State::Name => {
                 self.state = State::Between;
-                let text = writer.draft(memory, self.size);
-                let keyword = KEYWORDS.iter().find(|keyword| keyword.0.as_bytes() == text);
-                return Ok(Lexed::Before(match keyword {
-                    Some(keyword) => Token::Keyword(keyword.1),
-                    None => Token::Name(writer.name(memory, self.size)?),
-                }));
+                let text = self.word.get(..self.size);
+                let keyword = text.and_then(|text| KEYWORDS.iter().find(|keyword| keyword.0.as_bytes() == text));
+                return Ok(Lexed::Before(keyword.map_or(Token::Name, |keyword| Token::Keyword(keyword.1))));
             }
-            State::Number { before } => {
-                let text = writer.draft(memory, self.size);
-                let is_hex = matches!(text, [b'0', b'x' | b'X', ..]);
-                let has = |wanted: u8| text.iter().any(|byte| byte.eq_ignore_ascii_case(&wanted));
-                let goes_on = match byte {
-                    b'0'..=b'9' => true,
-                    b'x' | b'X' => text == b"0",
-                    _ if is_hex => byte.is_ascii_hexdigit(),
-                    b'.' => !has(b'.') && !has(b'e'),
-                    b'e' | b'E' => !has(b'e'),
-                    b'+' | b'-' => before.eq_ignore_ascii_case(&b'e'),
-                    _ => false,
+            State::Number { before, has } => {
+                let starts_with_zero = self.size == 1 && before == b'0';
+                let seen = match byte {
+                    b'0'..=b'9' if starts_with_zero => return Err(memory.raise(Fault::Syntax)),
+                    b'0'..=b'9' => Some(0),
+                    b'x' | b'X' if starts_with_zero => Some(HEX),
+                    _ if has & HEX != 0 => byte.is_ascii_hexdigit().then_some(0),
+                    b'.' if has & (POINT | POWER) == 0 => Some(POINT),
+                    b'e' | b'E' if has & POWER == 0 => Some(POWER),
+                    b'+' | b'-' if before.eq_ignore_ascii_case(&b'e') => Some(0),
+                    _ => None,
                 };
-                if !goes_on {
+                let Some(seen) = seen else {
                     self.state = State::Between;
-                    let number = number::parse(text).ok_or_else(|| memory.raise(Fault::Syntax))?;
+                    let number = if writer.is_on { number::parse(writer.draft(memory, self.size)) } else { Some(0.0) };
+                    let number = number.ok_or_else(|| memory.raise(Fault::Syntax))?;
                     return Ok(Lexed::Before(Token::Number(number)));
-                }
+                };
                 if self.size >= MOST_DIGITS {
                     return Err(memory.raise(Fault::TooLarge));
                 }
-                self.state = State::Number { before: byte };
+                self.state = State::Number { before: byte, has: has | seen };
                 self.put(memory, writer, byte)?;
             }
             State::Mark(length) => return self.read_mark(memory, writer, length as usize, byte),
             State::Text => match byte {
                 b'\\' => self.state = State::Escape,
+                b'\n' | b'\r' => return Err(memory.raise(Fault::Syntax)),
                 _ if byte == self.quote => {
                     self.state = State::Between;
                     return Ok(Lexed::Finished(Token::Text(writer.name(memory, self.size)?)));
@@ -310,27 +368,27 @@ impl Lexer {
                     b'b' => 8,
                     b'f' => 12,
                     b'v' => 11,
-                    b'\\' | b'\'' | b'"' | b'\n' => byte,
-                    b'c' => {
-                        self.state = State::Control;
+                    b'\n' => return Ok(Lexed::Taken),
+                    b'\r' => {
+                        // The line can end with two bytes.
+                        self.state = State::Escape;
                         return Ok(Lexed::Taken);
                     }
-                    // An escape that means nothing keeps its backslash, as in `\d` or `\/`.
-                    _ => {
-                        self.put(memory, writer, b'\\')?;
-                        byte
+                    b'0' => {
+                        self.state = State::Zero;
+                        0
                     }
+                    b'1'..=b'9' => return Err(memory.raise(Fault::Syntax)),
+                    _ => byte,
                 };
                 self.put(memory, writer, byte)?;
             }
-            State::Control => {
+            State::Zero => {
                 self.state = State::Text;
-                if !byte.is_ascii_alphabetic() {
-                    self.put(memory, writer, b'\\')?;
-                    self.put(memory, writer, b'c')?;
-                    return self.read(memory, writer, byte);
+                if byte.is_ascii_digit() {
+                    return Err(memory.raise(Fault::Syntax));
                 }
-                self.put(memory, writer, byte & 0x1f)?;
+                return self.read(memory, writer, byte);
             }
             State::Code { letter, left } => {
                 self.code = self.code << 4 | (byte as char).to_digit(16).ok_or_else(|| memory.raise(Fault::Syntax))?;
@@ -347,10 +405,12 @@ impl Lexer {
             }
             State::LineComment => {
                 if byte == b'\n' {
+                    self.is_new_line = true;
                     self.state = State::Between;
                 }
             }
             State::Comment { star } => {
+                self.is_new_line |= byte == b'\n';
                 self.state = if star && byte == b'/' { State::Between } else { State::Comment { star: byte == b'*' } };
             }
         }
@@ -370,7 +430,7 @@ impl Lexer {
             (b'.', b'0'..=b'9') => {
                 self.put(memory, writer, b'.')?;
                 self.put(memory, writer, byte)?;
-                self.state = State::Number { before: byte };
+                self.state = State::Number { before: byte, has: POINT };
             }
             _ => {
                 if let Some(place) = self.mark.get_mut(length) {
@@ -391,19 +451,23 @@ impl Lexer {
     fn start(&mut self, memory: &mut Memory, writer: &mut Writer, byte: u8) -> Result<Lexed, Raised> {
         self.size = 0;
         match byte {
-            b' ' | b'\t'..=b'\r' => return Ok(Lexed::Taken),
+            b' ' | b'\t'..=b'\r' => {
+                self.is_new_line |= byte == b'\n';
+                return Ok(Lexed::Taken);
+            }
             b'"' | b'\'' => {
                 self.quote = byte;
                 self.half = 0;
                 self.state = State::Text;
             }
             b'0'..=b'9' => {
-                self.state = State::Number { before: byte };
+                self.state = State::Number { before: byte, has: 0 };
                 self.put(memory, writer, byte)?;
             }
             _ if is_name(byte) => {
                 self.state = State::Name;
-                self.put(memory, writer, byte)?;
+                self.hash = Hash::EMPTY;
+                self.put_name(memory, writer, byte)?;
             }
             _ => {
                 self.mark[0] = byte;

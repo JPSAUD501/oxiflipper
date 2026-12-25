@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::code::TEXT_HEAD;
+use crate::code::{FILE_NAME, TEXT_HEAD};
 use crate::fault::{Failure, Fault, Raised};
 use crate::host::{Argument, Bytes, Function, Host, List, Member, Object, Site, Table, Text};
 use crate::machine::{Machine, Stop};
-use crate::memory::{Memory, Root, WORD};
-use crate::parser::Parser;
+use crate::memory::{Memory, Root, UNIT_HEAD, UnitWord, WORD};
+use crate::reader::{Reader, Reading, Wrong};
 use crate::value::{Kind, Spot, Tag, Value};
 
 /// What [`Script::run`] came to.
@@ -43,9 +43,10 @@ pub struct Kept(usize);
 /// answered. For longer the host [keeps](Self::keep) it.
 pub struct Script<'m, H: Host> {
     machine: Machine<'m>,
-    /// The file that is read, or the one that made no sense.
-    parser: Option<Parser>,
-    unit: u8,
+    /// The unit of the file that made no sense, and what was wrong with it.
+    wrong: Option<(u8, Wrong)>,
+    /// Whether anything ran since the last file was opened or read.
+    has_run: bool,
     /// What the host did, for the next run to tell.
     pending: Option<Result<Stop, Failure<H::Fault>>>,
     is_over: bool,
@@ -58,7 +59,7 @@ impl<'m, H: Host> Script<'m, H> {
     /// longer.
     pub fn new(memory: &'m mut [u8]) -> Result<Self, Fault> {
         let machine = Machine::new(Memory::new(memory), Table::<H>::NAMES);
-        let mut script = Self { machine, parser: None, unit: 0, pending: None, is_over: false, field: None };
+        let mut script = Self { machine, wrong: None, has_run: false, pending: None, is_over: false, field: None };
         let global = script.attempt(0, Value::UNDEFINED, |machine| machine.new_object(Value::NULL))?;
         script.machine.memory.set_root(Root::Global, global);
         Ok(script)
@@ -66,47 +67,58 @@ impl<'m, H: Host> Script<'m, H> {
 
     // Files.
 
-    /// Starts to read a file, whose name is for errors.
-    pub fn open(&mut self, name: &[u8]) -> Result<(), Fault> {
-        let (unit, parser) = self.attempt(name.len(), Value::UNDEFINED, |machine| {
-            let unit = machine.memory.add_unit(TEXT_HEAD + name.len())?;
-            Ok((unit, Parser::new(&mut machine.memory, name)?))
-        })?;
-        self.unit = unit;
-        self.parser = Some(parser);
-        self.machine.memory.set_root(Root::File, Value::text(Spot { unit, at: 0 }));
-        Ok(())
-    }
-
-    /// The next bytes of the file, which can come in pieces of any size. It reads for about as long as [`Self::run`] takes
-    /// for so many steps, and says how many of the bytes it took. The host gives the others again, and no byte that was
-    /// taken. It can be none, when what it did was to look for memory.
+    /// Starts to read a file, whose name is for errors. The reader works in the scratch, which has to be there up to
+    /// [`Self::start`] and is no part of the memory of the script: see [`Reader`] for how much it takes.
     ///
-    /// Between two pieces the host can [call](Self::call) a function, and goes on with the file when that has returned.
-    #[must_use]
-    pub fn read(&mut self, bytes: &[u8], steps: u32) -> usize {
-        match &mut self.parser {
-            Some(parser) => {
-                self.machine.memory.use_unit(self.unit);
-                parser.read(&mut self.machine.memory, bytes, steps)
-            }
-            None => bytes.len(),
+    /// The names at the top of the file are for every file. With an object they go there, and are looked for there first.
+    ///
+    /// It looks for memory first, so that the reader does not have to.
+    pub fn open<'r>(
+        &mut self,
+        name: &[u8],
+        scratch: &'r mut [u8],
+        names: Option<Object>,
+    ) -> Result<Reader<'r>, Fault> {
+        if names.is_some_and(|names| names.0.as_block().is_none()) {
+            return Err(Fault::NotWritable);
         }
+        self.collect();
+        let size = UNIT_HEAD + TEXT_HEAD + name.len();
+        let unit = self.attempt(size, Value::UNDEFINED, |machine| machine.memory.add_unit(size))?;
+        let memory = &mut self.machine.memory;
+        memory.set_root(Root::File, Value::text(Spot { unit, at: FILE_NAME }));
+        if let Some(Object(names)) = names {
+            memory.set_unit_word(unit, UnitWord::Names, names);
+        }
+        let reader = Reader::new(memory, unit, scratch, name, names.is_some());
+        self.told(reader)
     }
 
-    /// Runs the file that was read to its end. Its names go to the object, and are looked for there first. Without one
-    /// they are for every file. What was wrong with the file is the next event.
-    pub fn start(&mut self, names: Option<Object>) {
-        let Some(parser) = &mut self.parser else { return };
-        let names = names.map_or(self.machine.memory.root(Root::Global), Value::from);
-        self.machine.memory.use_unit(self.unit);
-        let result = parser.finish(&mut self.machine.memory).and_then(|()| {
-            self.parser = None;
-            self.machine.memory.set_root(Root::File, Value::UNDEFINED);
-            self.machine.enter_file(self.unit, names)
-        });
-        if let Err(Raised) = result {
-            self.pending = Some(Err(self.machine.memory.fault().into()));
+    /// Reads for about as long as [`Self::run`] takes for so many steps, or up to where the reader needs more of the file.
+    ///
+    /// In between the host can [call](Self::call) a function, and goes on with the file when that has returned.
+    pub fn read(&mut self, reader: &mut Reader, steps: u32) -> Reading {
+        if core::mem::take(&mut self.has_run) {
+            self.machine.memory.collect();
+        }
+        reader.read(&mut self.machine.memory, steps)
+    }
+
+    /// Runs the file that was read to its end. What was wrong with it is the next event.
+    pub fn start(&mut self, reader: Reader) {
+        let result = match reader.result() {
+            Ok(()) => {
+                let unit = reader.unit;
+                self.attempt(0, Value::UNDEFINED, |machine| machine.enter_file(unit))
+            }
+            Err(wrong) => {
+                self.wrong = Some((reader.unit, wrong));
+                Err(wrong.fault)
+            }
+        };
+        match result {
+            Ok(()) => self.machine.memory.set_root(Root::File, Value::UNDEFINED),
+            Err(fault) => self.pending = Some(Err(fault.into())),
         }
     }
 
@@ -124,6 +136,7 @@ impl<'m, H: Host> Script<'m, H> {
     /// that was measured takes longer than that one.
     pub fn run(&mut self, steps: u32) -> Event<H::Function, H::Fault> {
         self.machine.memory.set_root(Root::Held, Value::UNDEFINED);
+        self.has_run = true;
         if let Some((function, handle)) = self.next_dropped() {
             return Event::Dropped(function, handle);
         }
@@ -200,21 +213,21 @@ impl<'m, H: Host> Script<'m, H> {
 
     /// Where the script stands: the line that runs, the one that called its function, and so on.
     pub fn place(&self, index: usize) -> Option<Place<'_>> {
-        let (spot, line) = match &self.parser {
-            Some(parser) if index == 0 => (Spot { unit: self.unit, at: 0 }, parser.wrong_line()),
+        let (spot, line) = match &self.wrong {
+            Some((unit, wrong)) if index == 0 => (Spot { unit: *unit, at: FILE_NAME }, wrong.line),
             _ => {
-                let spot = self.machine.place(index - self.parser.is_some() as usize)?;
+                let spot = self.machine.place(index - self.wrong.is_some() as usize)?;
                 (spot, self.machine.line(spot))
             }
         };
-        let file = self.machine.text(Value::text(Spot { at: 0, ..spot })).unwrap_or_default();
+        let file = self.machine.text(Value::text(Spot { at: FILE_NAME, ..spot })).unwrap_or_default();
         Some(Place { file, line })
     }
 
     /// What a [`Fault`] is about.
     pub fn subject(&self) -> &[u8] {
-        match (&self.parser, self.field) {
-            (Some(parser), _) => parser.near(),
+        match (&self.wrong, self.field) {
+            (Some((_, wrong)), _) => wrong.near(),
             (_, Some(field)) => field.as_bytes(),
             _ => self.machine.text(self.machine.memory.root(Root::Subject)).unwrap_or_default(),
         }
@@ -482,54 +495,5 @@ impl Machine<'_> {
         let place = self.first_hole(list);
         self.set(list, Value::int(place as i32), value)?;
         Ok(place)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::format;
-    use std::vec;
-
-    use super::*;
-    use crate::host::Class;
-
-    struct Nobody;
-
-    impl Host for Nobody {
-        type Function = ();
-        type Class = ();
-        type Fault = ();
-        const CLASSES: &'static [Class<(), ()>] = &[];
-    }
-
-    /// Reads a file one byte at a time, and says what the longest one took.
-    fn longest_byte(script: &mut Script<Nobody>, source: &str) -> u32 {
-        script.open(b"a.js").expect("there is memory");
-        let mut longest = 0;
-        for byte in source.as_bytes() {
-            while script.read(&[*byte], 1) == 0 {
-                longest = longest.max(script.machine.memory.work());
-            }
-            longest = longest.max(script.machine.memory.work());
-        }
-        longest
-    }
-
-    /// One token can close hundreds of things, and each of them writes code. With hardly any memory left, that was a
-    /// collection for each.
-    #[test]
-    fn a_token_collects_once_however_much_it_closes() {
-        const SIZE: usize = 16 * 1024;
-        for closed in (300..1000).step_by(50) {
-            // From a memory that is too full for the file to one that has room for it.
-            for full in (0..SIZE).step_by(212) {
-                let mut memory = vec![0; SIZE];
-                let mut script = Script::<Nobody>::new(&mut memory).expect("there is memory");
-                let Ok(bytes) = script.new_buffer(&vec![0; full]) else { continue };
-                let Ok(_kept) = script.keep(bytes) else { continue };
-                let longest = longest_byte(&mut script, &format!("{}1;;", "x*=".repeat(closed)));
-                assert!(longest < SIZE as u32, "{closed} closed with {full} bytes in use: {longest}");
-            }
-        }
     }
 }

@@ -48,13 +48,17 @@ pub(crate) enum Shape {
     Buffer,
     /// The buffer that it sees. The kind of its elements is the detail of the block.
     View,
-    /// The code of a file.
+    /// The code of a file, behind the [scope or the object](UnitWord::Names) with the names at its top.
     Unit,
     /// An object that nobody reaches any more, and whose host has to hear of it.
     Gone,
+    /// Where its code is, the scope that it was made in, and its `this` if it has that from there.
+    Function,
+    /// The scope around it, and the values of its names.
+    Scope,
 }
 
-const SHAPES: [Shape; 9] = [
+const SHAPES: [Shape; 11] = [
     Shape::Free,
     Shape::Number,
     Shape::Text,
@@ -64,7 +68,21 @@ const SHAPES: [Shape; 9] = [
     Shape::View,
     Shape::Unit,
     Shape::Gone,
+    Shape::Function,
+    Shape::Scope,
 ];
+
+/// What a unit has before its code.
+#[derive(Clone, Copy)]
+pub(crate) enum UnitWord {
+    /// The scope with the names at the top of the file, or the object that they go to.
+    Names,
+    /// How many of the names other files see. As long as there is one, the file stays.
+    Seen,
+}
+
+/// The bytes of those words.
+pub(crate) const UNIT_HEAD: usize = 2 * WORD;
 
 /// Whether a range and its copy are both inside of so many places.
 fn fits(from: &Range<usize>, to: usize, all: usize) -> bool {
@@ -390,6 +408,19 @@ impl<'m> Memory<'m> {
         Ok(unit as u8)
     }
 
+    /// The file that is in a place for one, if there is any.
+    pub fn next_unit(&self, first: u8) -> Option<u8> {
+        (first..UNITS as u8).find(|&unit| self.unit_block(unit) != NONE)
+    }
+
+    pub fn unit_word(&self, unit: u8, word: UnitWord) -> Value {
+        self.get(self.unit_block(unit), word as usize)
+    }
+
+    pub fn set_unit_word(&mut self, unit: u8, word: UnitWord, value: Value) {
+        self.set(self.unit_block(unit), word as usize, value);
+    }
+
     fn unit_block(&self, unit: u8) -> u16 {
         self.units.get(unit as usize).copied().unwrap_or(NONE)
     }
@@ -425,13 +456,6 @@ impl<'m> Memory<'m> {
 
     pub fn code(&self, at: usize, length: usize) -> &[u8] {
         self.at(self.code + at..self.code + at + length)
-    }
-
-    /// Whether the code that is being made and the stack can grow by so many words.
-    pub fn need_code(&self, words: usize) -> Result<(), Raised> {
-        let old = self.words(self.unit);
-        let is_last = self.head(self.unit) + old + 1 == self.top;
-        self.need(HEADROOM + words + if is_last { 0 } else { old + 1 })
     }
 
     /// The next bytes of the code that is being made, which starts with `length` bytes.
@@ -515,7 +539,7 @@ impl<'m> Memory<'m> {
         self.free = self.entry(block).at();
         self.set_entry(block, Entry::new((self.top - self.base) as u16, shape, (words * WORD - bytes) as u8));
         self.set_word(self.top, block as u32 | (words as u32) << 16);
-        let is_values = matches!(shape, Shape::Object | Shape::Array);
+        let is_values = matches!(shape, Shape::Object | Shape::Array | Shape::Scope | Shape::Function);
         self.fill(self.top + 1, words, if is_values { Value::EMPTY.to_bits() } else { 0 });
         self.add_work(words / COPIED_WORDS);
         self.top += words + 1;
@@ -596,17 +620,28 @@ impl<'m> Memory<'m> {
         if self.unit != NONE {
             self.mark(Value::block(self.unit), &mut grey);
         }
-        self.add_work(self.depth);
+        for unit in 0..UNITS as u8 {
+            let block = self.unit_block(unit);
+            if block != NONE && self.unit_word(unit, UnitWord::Seen).as_int().is_some_and(|seen| seen > 0) {
+                self.mark(Value::block(block), &mut grey);
+            }
+        }
+        self.add_work(self.depth + UNITS);
         while grey != NONE {
             let block = grey;
             let head = self.head(block);
             let words = self.word(head) >> 16;
             grey = self.word(head) as u16;
             self.set_word(head, block as u32 | words << 16);
-            if matches!(self.shape(block), Shape::Object | Shape::Array | Shape::View) {
-                self.add_work(words as usize);
+            let words = match self.shape(block) {
+                Shape::Object | Shape::Array | Shape::View | Shape::Function | Shape::Scope => words as usize,
+                Shape::Unit => 1,
+                _ => 0,
+            };
+            if words > 0 {
+                self.add_work(words);
                 // Nothing moves while it looks, so it finds the block once and not for each word.
-                for at in head + 1..head + 1 + words as usize {
+                for at in head + 1..head + 1 + words {
                     let value = Value::from_bits(self.word(at));
                     if value.is_in_memory() {
                         self.mark(value, &mut grey);

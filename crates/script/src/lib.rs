@@ -3,10 +3,13 @@
 //! Runs the scripts of the Flipper: small programs in the part of JavaScript that Momentum has.
 //!
 //! ```text
-//! file --> lexer --> parser --> code --> machine <--> memory
-//!                                          |
-//!                                 Script <-+-> Host
+//! file --> Reader: lexer --> parser --> code --> machine <--> memory
+//!                              |                    |
+//!                            names         Script <-+-> Host
 //! ```
+//!
+//! A file is read twice. The first time says which names there are, and the second time writes the code, in which each of
+//! them is a place. What that takes is in a block of its own, which is free again when the file starts.
 //!
 //! - **It takes no more than it is given.** A script and all that it makes live in one block of bytes. When that is full of
 //!   what the script still uses, the script ends with an error, and nothing else notices.
@@ -37,14 +40,17 @@ mod host;
 mod lexer;
 mod machine;
 mod memory;
+mod names;
 mod number;
 mod object;
 mod parser;
+mod reader;
 mod script;
 mod value;
 mod word;
 
 pub use fault::{Failure, Fault};
 pub use host::{Argument, Bytes, Choice, Class, Function, Host, List, Member, Object, OneOf, Text};
+pub use reader::{PAGE, Reader, Reading};
 pub use script::{Event, Fields, Kept, Place, Script};
 pub use value::{Kind, Value};

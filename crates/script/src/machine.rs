@@ -5,17 +5,17 @@
 //! Everything that a running script holds is on the stack in its memory, as [`Value`]s, so the collector sees it all:
 //!
 //! ```text
-//! this | function | arguments | where to go on, frame before | scope | values of the expression
+//! this | function | arguments | where to go on, frame before | scope | names of the function | values of the expression
 //! What the host calls has one word more below `this`: the call that it came in front of, if there was one.
-//! scope: the scope before | how many names, or an object with them | name, value | name, value | ...
 //! ```
 //!
-//! A name is looked for in the scope, in the one before it, and so on through the functions that called this one. That is
-//! how scripts for the Flipper have always worked, and some count on it.
+//! The reader has worked out where each name is, so a step finds it by its place. A name that a function inside uses is not
+//! in the frame but in a [scope](crate::memory::Shape::Scope), which lives for as long as something reaches it. Only what a
+//! file does not have itself is looked for by its name: at the top of the other files, and then among the global names.
 
-use crate::code::{Count, Step, name_value};
+use crate::code::{Count, FILE_NAME, IS_CONSTANT, IS_HIDDEN, NAME, NAMES_HEAD, Step, TEXT_HEAD, name_value};
 use crate::fault::{Fault, Raised};
-use crate::memory::{HEADROOM, Memory, Root};
+use crate::memory::{HEADROOM, Memory, Root, Shape, UnitWord, WORD};
 use crate::object::{COMPARED, Names, Search};
 use crate::value::{Kind, Spot, Tag, Value};
 use crate::word::Word;
@@ -29,8 +29,9 @@ pub(crate) enum Stop {
     Returned(Value),
 }
 
-/// The words of a frame before its scope.
-const FRAME: usize = 2;
+/// Where the scope is in a frame, and the names of the function.
+const SCOPE: usize = 2;
+const LOCALS: usize = 3;
 /// The frame was started by the host.
 const FROM_HOST: i32 = 1 << 24;
 /// What a step takes by itself, in the measure of [`Memory::add_work`].
@@ -62,16 +63,26 @@ pub(crate) struct Machine<'m> {
     unit: u8,
     /// Where the frame is on the stack, or 0.
     frame: usize,
-    /// Where the scope is on the stack, or 0.
-    scope: usize,
     /// What the next step calls, instead of what the code says.
     next: Option<Call>,
 }
 
 /// Where a name was found.
 enum Found {
-    Stack(usize),
+    /// At the top of a file.
+    Top(Top),
+    /// In an object.
     Field(u16),
+}
+
+/// A name at the top of a file: which one, where its entry is, and what is there.
+#[derive(Clone, Copy)]
+struct Top {
+    unit: u8,
+    index: usize,
+    entry: usize,
+    name: Value,
+    flags: u8,
 }
 
 fn number_of(value: Value) -> usize {
@@ -80,7 +91,7 @@ fn number_of(value: Value) -> usize {
 
 impl<'m> Machine<'m> {
     pub fn new(memory: Memory<'m>, names: &'static dyn Names) -> Self {
-        Self { memory, names, pc: 0, unit: 0, frame: 0, scope: 0, next: None }
+        Self { memory, names, pc: 0, unit: 0, frame: 0, next: None }
     }
 
     /// The value so far below the top of the stack.
@@ -120,32 +131,42 @@ impl<'m> Machine<'m> {
         Stop::Returned(value)
     }
 
-    /// Runs a file. Its names go to an object.
-    pub fn enter_file(&mut self, unit: u8, names: Value) -> Result<(), Raised> {
-        names.as_block().ok_or_else(|| self.memory.raise(Fault::NotWritable))?;
+    /// Runs a file.
+    pub fn enter_file(&mut self, unit: u8) -> Result<(), Raised> {
         self.memory.need(HEADROOM)?;
-        self.memory.push(Call::to_value(self.next.take()));
-        self.memory.push(Value::UNDEFINED);
-        self.memory.push(Value::function(Spot { unit, at: 0 }));
+        let start = Spot { unit, at: FILE_NAME };
+        for value in [Call::to_value(self.next.take()), Value::UNDEFINED, Value::function(start)] {
+            self.memory.push(value);
+        }
         self.memory.set_root(Root::Result, Value::UNDEFINED);
-        self.push_frame(0, FROM_HOST);
-        self.push_scope(names);
-        self.go(Spot { unit, at: 0 });
+        self.push_frame(0, FROM_HOST, Value::UNDEFINED);
+        self.go(start);
         Ok(())
     }
 
-    fn push_frame(&mut self, count: usize, flags: i32) {
+    fn push_frame(&mut self, count: usize, flags: i32, scope: Value) {
         let frame = self.memory.depth;
+        let down = if self.frame == 0 { 0 } else { frame - self.frame };
         self.memory.push(Value::int(self.pc as i32 | (self.unit as i32) << 16 | flags));
-        self.memory.push(Value::int(self.frame as i32 | (count as i32) << 16));
+        self.memory.push(Value::int(down as i32 | (count as i32) << 16));
+        self.memory.push(scope);
         self.frame = frame;
     }
 
-    fn push_scope(&mut self, names: Value) {
-        let scope = self.memory.depth;
-        self.memory.push(Value::int(self.scope as i32));
-        self.memory.push(names);
-        self.scope = scope;
+    /// The frame before another one, or 0.
+    fn before(&self, frame: usize) -> usize {
+        match number_of(self.memory.stack(frame + 1)) & 0xffff {
+            0 => 0,
+            down => frame.saturating_sub(down),
+        }
+    }
+
+    fn scope(&self) -> Value {
+        self.memory.stack(self.frame + SCOPE)
+    }
+
+    fn set_scope(&mut self, scope: Value) {
+        self.memory.set_stack(self.frame + SCOPE, scope);
     }
 
     fn go(&mut self, spot: Spot) {
@@ -189,10 +210,7 @@ impl<'m> Machine<'m> {
     /// Leaves the frame, with a value for who called it.
     pub fn leave(&mut self, value: Value) -> Option<Stop> {
         let back = number_of(self.memory.stack(self.frame));
-        let before = number_of(self.memory.stack(self.frame + 1)) & 0xffff;
-        if !self.is_waiting() {
-            self.scope = number_of(self.memory.stack(self.frame + FRAME));
-        }
+        let before = self.before(self.frame);
         self.memory.depth = self.frame - self.count(self.frame) - 2;
         self.frame = before;
         self.go(Spot { unit: (back >> 16) as u8, at: back as u16 });
@@ -216,7 +234,7 @@ impl<'m> Machine<'m> {
             }
             let back = number_of(self.memory.stack(frame));
             spot = Spot { unit: (back >> 16) as u8, at: back as u16 };
-            frame = number_of(self.memory.stack(frame + 1)) & 0xffff;
+            frame = self.before(frame);
         }
         None
     }
@@ -224,15 +242,15 @@ impl<'m> Machine<'m> {
     /// The line of a step that has just run.
     pub fn line(&self, spot: Spot) -> u32 {
         let start = self.memory.unit_start(spot.unit);
-        let mut code = self.memory.at(start..start + spot.at as usize);
+        let mut code = self.memory.at(start + FILE_NAME as usize..start + spot.at as usize);
         let mut line = 1;
         while let Some((&step, after)) = code.split_first() {
             let step = Step::from_byte(step);
-            let mut size = step.size();
+            let halves = |at: usize| after.get(at..at + 2).map_or(0, |half| u16::from_le_bytes([half[0], half[1]]));
+            let size = step.size() + step.tail(halves(0), halves(2));
             match (step, after) {
                 (Step::Line, [down, ..]) => line += *down as u32,
                 (Step::Lines, [a, b, c, d, ..]) => line += u32::from_le_bytes([*a, *b, *c, *d]),
-                (Step::Text, [_, _, a, b, ..]) => size += u16::from_le_bytes([*a, *b]) as usize,
                 _ => {}
             }
             code = after.get(size..).unwrap_or_default();
@@ -243,13 +261,9 @@ impl<'m> Machine<'m> {
     /// Calls the function below its arguments.
     fn call(&mut self, Call { count, flags }: Call) -> Result<Option<Stop>, Raised> {
         match self.below(count).tag() {
-            Tag::Function(spot) => {
-                self.push_frame(count, flags);
-                self.push_scope(Value::int(0));
-                self.go(spot);
-            }
+            Tag::Block(block) if self.memory.shape(block) == Shape::Function => self.call_function(block, count, flags)?,
             Tag::Host(class, item) => {
-                self.push_frame(count, flags);
+                self.push_frame(count, flags, Value::UNDEFINED);
                 return Ok(Some(Stop::Call(class, item)));
             }
             // What it calls is a step of its own, because that can be `apply` again, without an end.
@@ -265,6 +279,33 @@ impl<'m> Machine<'m> {
             _ => return Err(self.memory.raise(Fault::NotCallable)),
         }
         Ok(None)
+    }
+
+    fn call_function(&mut self, function: u16, count: usize, flags: i32) -> Result<(), Raised> {
+        let spot = self.memory.get(function, 0).as_spot().ok_or_else(|| self.memory.raise(Fault::NotCallable))?;
+        let body = self.memory.unit_start(spot.unit) + spot.at as usize;
+        let wanted = self.memory.at(body + 1..body + 2).first().copied().unwrap_or(0) as usize;
+        self.memory.need(wanted + HEADROOM)?;
+        let this = self.memory.get(function, 2);
+        if this != Value::EMPTY {
+            self.set_below(count + 1, this);
+        }
+        for _ in count..wanted {
+            self.memory.push(Value::EMPTY);
+        }
+        self.push_frame(count.max(wanted), flags, self.memory.get(function, 1));
+        self.go(spot);
+        Ok(())
+    }
+
+    /// Makes a function whose code is there.
+    fn new_function(&mut self, at: u16, this: Value) -> Result<(), Raised> {
+        let block = self.memory.allocate(Shape::Function, 3 * WORD)?;
+        self.memory.set(block, 0, Value::function(Spot { unit: self.unit, at }));
+        self.memory.set(block, 1, self.scope());
+        self.memory.set(block, 2, this);
+        self.memory.push(Value::block(block));
+        Ok(())
     }
 
     /// `f.apply(object, list)`: puts `object`, `f` and the elements of the list in the place of the call.
@@ -289,45 +330,111 @@ impl<'m> Machine<'m> {
 
     // Names.
 
+    /// Where the entries of the names at the top of a file are, and how many there are.
+    fn tops(&self, unit: u8) -> (usize, usize) {
+        let start = self.memory.unit_start(unit) + FILE_NAME as usize;
+        let half = |at| self.memory.at(at..at + 2).try_into().map_or(0, u16::from_le_bytes) as usize;
+        let at = start + TEXT_HEAD + half(start + 3);
+        match self.memory.at(at..at + 1) {
+            [step] if *step == Step::Names as u8 => (at + NAMES_HEAD, half(at + 1)),
+            _ => (at, 0),
+        }
+    }
+
+    fn top(&self, unit: u8, index: usize) -> Top {
+        let entry = self.tops(unit).0 + index * NAME;
+        let (name, flags) = match self.memory.at(entry..entry + NAME) {
+            &[a, b, flags] => (name_value(u16::from_le_bytes([a, b]), unit), flags),
+            _ => (Value::UNDEFINED, IS_HIDDEN),
+        };
+        Top { unit, index, entry, name, flags }
+    }
+
+    fn top_value(&self, unit: u8, index: usize) -> Value {
+        let names = self.memory.unit_word(unit, UnitWord::Names).as_block().unwrap_or_default();
+        self.memory.get(names, 1 + index)
+    }
+
+    fn set_top(&mut self, unit: u8, index: usize, value: Value) {
+        if let Some(names) = self.memory.unit_word(unit, UnitWord::Names).as_block() {
+            self.memory.set(names, 1 + index, value);
+        }
+    }
+
+    /// Finds a name at the top of the files, but for one of them.
+    fn find_top(&self, search: &mut Search, but: Option<u8>) -> Option<Top> {
+        let mut first = 0;
+        while let Some(unit) = self.memory.next_unit(first) {
+            first = unit + 1;
+            self.memory.add_work(1);
+            let seen = self.memory.unit_word(unit, UnitWord::Seen).as_int().unwrap_or(0);
+            if seen == 0 || but == Some(unit) {
+                continue;
+            }
+            let (_, count) = self.tops(unit);
+            self.memory.add_work(count);
+            let found = (0..count).map(|index| self.top(unit, index));
+            if let Some(top) =
+                found.into_iter().find(|top| top.flags & IS_HIDDEN == 0 && self.is_it(search, top.name))
+            {
+                return Some(top);
+            }
+        }
+        None
+    }
+
     fn find(&self, name: Value) -> Result<Option<Found>, Raised> {
         let mut search = self.search(name);
-        let mut scope = self.scope;
-        let mut seen = 0;
-        let mut found = None;
-        while scope != 0 && found.is_none() {
-            let names = self.memory.stack(scope + 1);
-            found = match names.as_int() {
-                Some(count) => {
-                    seen += count as usize;
-                    self.find_in(scope, count as usize, &mut search).map(Found::Stack)
-                }
-                None => self.find_name(names, &mut search),
-            };
-            scope = number_of(self.memory.stack(scope));
-            seen += 1;
-        }
-        self.memory.add_work(seen);
-        let found = found.or_else(|| self.find_name(self.memory.root(Root::Global), &mut search));
+        let own = self.memory.unit_word(self.unit, UnitWord::Names);
+        let own = own.as_block().filter(|&names| self.memory.shape(names) == Shape::Object);
+        let found = own
+            .and_then(|own| self.find_name(own, &mut search))
+            .or_else(|| self.find_top(&mut search, None).map(Found::Top))
+            .or_else(|| self.find_name(self.memory.root(Root::Global).as_block()?, &mut search));
         self.check(&search)?;
         Ok(found)
     }
 
-    fn find_name(&self, names: Value, search: &mut Search) -> Option<Found> {
-        let object = names.as_block()?;
+    fn find_name(&self, object: u16, search: &mut Search) -> Option<Found> {
         self.find_field(object, search).ok().map(|_| Found::Field(object))
     }
 
-    /// Where the value of a name in this scope is. The last one with the name counts.
-    fn find_in(&self, scope: usize, count: usize, search: &mut Search) -> Option<usize> {
-        let end = scope + 2 + 2 * count;
-        let (names, _) = self.memory.stacked(scope + 2..end).as_chunks();
-        let place = names.iter().position(|&[_, name]| self.is_it(search, Value::from_word(name)))?;
-        Some(end - 1 - 2 * place)
+    /// What a script has under a name that is at the top of a file.
+    pub fn get_top(&mut self, name: Value) -> Result<Option<Value>, Raised> {
+        let mut search = self.search(name);
+        let top = self.find_top(&mut search, None);
+        self.check(&search)?;
+        top.map(|top| self.checked(self.top_value(top.unit, top.index), top.name)).transpose()
+    }
+
+    /// Writes such a name, if there is one.
+    pub fn put_top(&mut self, name: Value, value: Value) -> Result<bool, Raised> {
+        let mut search = self.search(name);
+        let top = self.find_top(&mut search, None);
+        self.check(&search)?;
+        if let Some(top) = top {
+            self.write_top(top, value)?;
+        }
+        Ok(top.is_some())
+    }
+
+    fn write_top(&mut self, top: Top, value: Value) -> Result<(), Raised> {
+        self.checked(self.top_value(top.unit, top.index), top.name)?;
+        if top.flags & IS_CONSTANT != 0 {
+            return Err(self.unknown(top.name, Fault::Constant));
+        }
+        self.set_top(top.unit, top.index, value);
+        Ok(())
+    }
+
+    /// The value of a name, which has to have one.
+    fn checked(&mut self, value: Value, name: Value) -> Result<Value, Raised> {
+        if value == Value::EMPTY { Err(self.unknown(name, Fault::TooEarly)) } else { Ok(value) }
     }
 
     fn load(&mut self, name: Value) -> Result<Value, Raised> {
         match self.find(name)? {
-            Some(Found::Stack(at)) => Ok(self.memory.stack(at)),
+            Some(Found::Top(top)) => self.checked(self.top_value(top.unit, top.index), name),
             Some(Found::Field(object)) => {
                 Ok(self.field(object, name).map_or(Value::UNDEFINED, |at| self.memory.get(object, at)))
             }
@@ -352,10 +459,7 @@ impl<'m> Machine<'m> {
     fn store(&mut self, name: Value) -> Result<(), Raised> {
         let value = self.below(0);
         match self.find(name)? {
-            Some(Found::Stack(at)) => {
-                self.memory.set_stack(at, value);
-                Ok(())
-            }
+            Some(Found::Top(top)) => self.write_top(top, value),
             Some(Found::Field(object)) => self.set_field(object, name, value),
             None => {
                 self.load(name)?;
@@ -365,24 +469,31 @@ impl<'m> Machine<'m> {
         }
     }
 
-    fn declare(&mut self, name: Value, value: Value) -> Result<(), Raised> {
-        let names = self.memory.stack(self.scope + 1);
-        if let Some(count) = names.as_int() {
-            let mut search = self.search(name);
-            self.memory.add_work(count as usize);
-            let found = self.find_in(self.scope, count as usize, &mut search);
-            self.check(&search)?;
-            if found.is_none() {
-                self.memory.push(name);
-                self.memory.push(value);
-                self.memory.set_stack(self.scope + 1, Value::int(count + 1));
-            }
-        } else if let Some(object) = names.as_block()
-            && self.field(object, name).is_none()
-        {
-            self.set_field(object, name, value)?;
+    /// Hides the name of this file in the ones before it.
+    fn publish(&mut self, index: usize) -> Result<(), Raised> {
+        let mut search = self.search(self.top(self.unit, index).name);
+        let top = self.find_top(&mut search, Some(self.unit));
+        self.check(&search)?;
+        if let Some(top) = top {
+            self.memory.write(top.entry + 2, &[top.flags | IS_HIDDEN]);
+            let seen = number_of(self.memory.unit_word(top.unit, UnitWord::Seen));
+            self.memory.set_unit_word(top.unit, UnitWord::Seen, Value::int(seen as i32 - 1));
         }
         Ok(())
+    }
+
+    /// The scope so many scopes up.
+    fn outer(&self, up: u8) -> u16 {
+        let mut scope = self.scope().as_block().unwrap_or_default();
+        for _ in 0..up {
+            scope = self.memory.get(scope, 0).as_block().unwrap_or_default();
+        }
+        scope
+    }
+
+    /// Where an argument of the function is on the stack.
+    fn argument_place(&self, index: u8) -> usize {
+        self.frame - self.count(self.frame) + index as usize
     }
 
     // Steps.
@@ -430,6 +541,31 @@ impl<'m> Machine<'m> {
             }
             Step::Text => self.pc += self.memory.code_half(at + 2) as usize,
             Step::Line | Step::Lines => {}
+            Step::Body => {
+                let count = self.memory.code_byte(at + 1) as usize;
+                self.memory.need(count + HEADROOM)?;
+                for _ in 0..count {
+                    self.memory.push(Value::UNDEFINED);
+                }
+            }
+            Step::Names => {
+                let count = half as usize;
+                let names = self.memory.allocate(Shape::Scope, (1 + count) * WORD)?;
+                self.memory.set_unit_word(self.unit, UnitWord::Names, Value::block(names));
+                self.memory.set_unit_word(self.unit, UnitWord::Seen, Value::int(count as i32));
+                self.memory.push(Value::int(count as i32));
+                self.pc += count * NAME;
+            }
+            Step::Publish => match number_of(self.below(0)) {
+                0 => {
+                    self.memory.pop();
+                }
+                left => {
+                    self.publish(left - 1)?;
+                    self.set_below(0, Value::int(left as i32 - 1));
+                    self.pc = at - 1;
+                }
+            },
 
             Step::Undefined => self.memory.push(Value::UNDEFINED),
             Step::Null => self.memory.push(Value::NULL),
@@ -451,20 +587,90 @@ impl<'m> Machine<'m> {
             }
             Step::Literal => self.memory.push(name),
 
-            Step::Load => {
+            Step::Local => {
+                self.memory.push(self.memory.stack(self.frame + LOCALS + self.memory.code_byte(at) as usize));
+            }
+            Step::SetLocal => {
+                let place = self.frame + LOCALS + self.memory.code_byte(at) as usize;
+                self.memory.set_stack(place, self.below(0));
+            }
+            Step::Argument => {
+                let value = self.memory.stack(self.argument_place(self.memory.code_byte(at)));
+                self.memory.push(if value == Value::EMPTY { Value::UNDEFINED } else { value });
+            }
+            Step::SetArgument => {
+                self.memory.set_stack(self.argument_place(self.memory.code_byte(at)), self.below(0));
+            }
+            Step::Outer | Step::SetOuter => {
+                let scope = self.outer(self.memory.code_byte(at));
+                let index = 1 + self.memory.code_half(at + 1) as usize;
+                if step == Step::Outer {
+                    self.memory.push(self.memory.get(scope, index));
+                } else {
+                    self.memory.set(scope, index, self.below(0));
+                }
+            }
+            Step::File => {
+                let value = self.top_value(self.unit, half as usize);
+                if value == Value::EMPTY {
+                    self.checked(value, self.top(self.unit, half as usize).name)?;
+                }
+                self.memory.push(value);
+            }
+            Step::SetFile => {
+                let top = Top { flags: 0, ..self.top(self.unit, half as usize) };
+                self.write_top(top, self.below(0))?;
+            }
+            Step::InitFile => self.set_top(self.unit, half as usize, self.below(0)),
+            Step::Global => {
                 let value = self.load(name)?;
                 self.memory.push(value);
             }
-            Step::Store => self.store(name)?,
-            Step::Declare => self.declare(name, Value::UNDEFINED)?,
-            Step::Param => {
-                let index = number_of(self.memory.stack(self.scope + 1));
-                let value = self.argument(index).unwrap_or(Value::UNDEFINED);
-                self.memory.push(name);
-                self.memory.push(value);
-                self.memory.set_stack(self.scope + 1, Value::int(index as i32 + 1));
+            Step::SetGlobal => self.store(name)?,
+            Step::Declare => {
+                let names = self.memory.unit_word(self.unit, UnitWord::Names).as_block().unwrap_or_default();
+                if self.field(names, name).is_none() {
+                    self.set_field(names, name, Value::UNDEFINED)?;
+                }
             }
-            Step::Itself => self.declare(name, self.function(self.frame))?,
+            Step::Itself => self.memory.push(self.function(self.frame)),
+            Step::Blank => {
+                let place = self.frame + LOCALS + self.memory.code_byte(at) as usize;
+                self.memory.set_stack(place, Value::EMPTY);
+            }
+            Step::Check => {
+                self.checked(self.below(0), name)?;
+            }
+            Step::Constant => return Err(self.unknown(name, Fault::Constant)),
+
+            Step::Enter => {
+                let scope = self.memory.allocate(Shape::Scope, (1 + half as usize) * WORD)?;
+                self.memory.set(scope, 0, self.scope());
+                self.set_scope(Value::block(scope));
+            }
+            Step::Leave => {
+                let scope = self.outer(self.memory.code_byte(at) - 1);
+                self.set_scope(self.memory.get(scope, 0));
+            }
+            Step::Renew => {
+                let old = self.outer(0);
+                let new = self.memory.allocate(Shape::Scope, self.memory.words(old) * WORD)?;
+                self.memory.copy(self.memory.span(old), self.memory.span(new).start);
+                self.set_scope(Value::block(new));
+            }
+            Step::Given => {
+                let value = self.memory.stack(self.argument_place(self.memory.code_byte(at)));
+                if value != Value::EMPTY && value != Value::UNDEFINED {
+                    self.pc = self.memory.code_half(at + 1) as usize;
+                }
+            }
+            Step::Rest => {
+                let first = self.argument_place(self.memory.code_byte(at));
+                let end = (first..self.frame).find(|&index| self.memory.stack(index) == Value::EMPTY);
+                let list = self.new_array()?;
+                self.append_all(list.as_block().unwrap_or_default(), first, end.unwrap_or(self.frame) - first)?;
+                self.memory.push(list);
+            }
 
             Step::Get => {
                 let value = self.get(self.below(0), name)?;
@@ -577,10 +783,12 @@ impl<'m> Machine<'m> {
                 let value = self.below(0);
                 return Ok(self.leave(value));
             }
-            Step::Function => {
-                self.memory.push(Value::function(Spot { unit: self.unit, at: self.pc as u16 }));
+            Step::Function | Step::Arrow => {
+                let this = if step == Step::Arrow { self.this() } else { Value::EMPTY };
+                self.new_function(self.pc as u16, this)?;
                 self.pc = half as usize;
             }
+            Step::Closure => self.new_function(half, Value::EMPTY)?,
 
             Step::Array => {
                 let array = self.new_array()?;
@@ -600,21 +808,15 @@ impl<'m> Machine<'m> {
                 self.memory.pop();
             }
 
-            Step::Enter => self.push_scope(Value::int(0)),
-            Step::Leave => {
-                self.memory.depth = self.scope;
-                self.scope = number_of(self.memory.stack(self.scope));
-            }
             Step::Walk => {
                 let cursor = self.first_key(self.below(0)).ok_or_else(|| self.memory.raise(Fault::NoKeys))?;
                 self.memory.push(cursor);
             }
             Step::NextKey => {
-                let object = self.memory.stack(self.scope - 2);
-                match self.next_key(object, self.memory.stack(self.scope - 1)) {
+                match self.next_key(self.below(1), self.below(0)) {
                     Some((key, _, cursor)) => {
                         let key = self.key_text(key)?;
-                        self.memory.set_stack(self.scope - 1, cursor);
+                        self.set_below(0, cursor);
                         self.memory.push(key);
                     }
                     None => self.pc = half as usize,
@@ -630,9 +832,15 @@ impl<'m> Machine<'m> {
             }
             Step::Clear => self.memory.set_root(Root::Result, Value::UNDEFINED),
 
-            Step::MisplacedBreak => return Err(self.memory.raise(Fault::MisplacedBreak)),
-            Step::MisplacedContinue => return Err(self.memory.raise(Fault::MisplacedContinue)),
-            Step::MisplacedReturn => return Err(self.memory.raise(Fault::MisplacedReturn)),
+            Step::Misplaced => {
+                return Err(self.memory.raise(match self.memory.code_byte(at) {
+                    0 => Fault::MisplacedBreak,
+                    1 => Fault::MisplacedContinue,
+                    _ => Fault::MisplacedReturn,
+                }));
+            }
+            // The reader does not write the others yet.
+            _ => return Err(self.memory.raise(Fault::Unsupported)),
         }
         Ok(None)
     }

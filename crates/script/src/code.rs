@@ -4,15 +4,19 @@
 //!
 //! A name or a text is in the code once, where it was first met, and every other step points there. So the code needs
 //! nothing beside it, and two names of a file are the same exactly when they are in the same place.
+//!
+//! ```text
+//! | the names at the top, how many others see | the name of the file | the code, with every function where it stands |
+//! ```
 
 use crate::fault::{Fault, Raised};
-use crate::memory::Memory;
+use crate::memory::{Memory, UNIT_HEAD};
 use crate::object::COMPARED;
 use crate::value::{Spot, Value};
 use crate::word::Word;
 
 macro_rules! steps {
-    ($($(#[$note:meta])* $name:ident $size:literal)*) => {
+    ($($(#[$note:meta])* $name:ident $size:literal $takes:literal $gives:literal)*) => {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         #[repr(u8)]
         pub(crate) enum Step {
@@ -20,122 +24,275 @@ macro_rules! steps {
         }
 
         const STEPS: &[(Step, u8)] = &[$((Step::$name, $size)),*];
+
+        /// How many values each step takes off the stack, and how many it puts there.
+        #[cfg(test)]
+        const HEIGHTS: &[(u8, u8)] = &[$(($takes, $gives)),*];
     };
 }
 
+// The steps of the whole language: the bytes after the step, the values that it takes and those that it gives when the
+// code goes on behind it. What `check.rs` says is where the others go on, and what an operand adds to these numbers. The
+// reader writes none that the machine does not have.
 steps! {
     /// The end of a file.
-    End 0
+    End 0 0 0
     /// A text, which the machine steps over: the text before it with the same hash, how long it is, and its bytes.
-    Text 4
+    Text 4 0 0
     /// The code from here on is so many lines further down.
-    Line 1
+    Line 1 0 0
     /// The same, for more lines than a byte can say.
-    Lines 4
+    Lines 4 0 0
+    /// The start of a function: how many parameters it has, and how many names of its own in its frame.
+    Body 2 0 0
+    /// How many names are at the top of a file. Each follows, with whether it is constant.
+    Names 2 0 1
+    /// Hides one name of the older files that is at the top of this one too. How many are left is on the stack.
+    Publish 0 1 0
 
-    Undefined 0
-    Null 0
-    True 0
-    False 0
-    This 0
-    Byte 1
-    Whole 4
-    Float 8
-    Literal 2
+    Undefined 0 0 1
+    Null 0 0 1
+    True 0 0 1
+    False 0 0 1
+    This 0 0 1
+    Byte 1 0 1
+    Whole 4 0 1
+    Float 8 0 1
+    Literal 2 0 1
+    /// No value: a hole in a list, or a class without a parent.
+    Nothing 0 0 1
 
-    Load 2
-    Store 2
-    Declare 2
-    /// The next argument of the call gets this name.
-    Param 2
-    /// The function that runs gets this name.
-    Itself 2
+    /// A name in the frame.
+    Local 1 0 1
+    SetLocal 1 1 1
+    Argument 1 0 1
+    SetArgument 1 1 1
+    /// A name that lives longer than its function: so many scopes up, and which one there.
+    Outer 3 0 1
+    SetOuter 3 1 1
+    /// A name at the top of the file, which is an error as long as it has no value.
+    File 2 0 1
+    SetFile 2 1 1
+    /// Gives it its first value.
+    InitFile 2 1 1
+    /// A name that this file does not have.
+    Global 2 0 1
+    SetGlobal 2 1 1
+    TypeofGlobal 2 0 1
+    /// A name at the top of a file whose names go to an object. It is `undefined` there until it is written.
+    Declare 2 0 0
+    /// A name of another file.
+    Import 2 0 1
+    /// Everything that a file exports, as an object.
+    ImportAll 2 0 1
+    /// The function that runs.
+    Itself 0 0 1
+    /// A name in the frame has no value yet.
+    Blank 1 0 0
+    /// The value of this name was read. It is an error if there is none yet.
+    Check 2 1 1
+    /// This name is written, and cannot be.
+    Constant 2 1 1
 
-    Get 2
+    /// Makes a scope for so many names.
+    Enter 2 0 0
+    /// Leaves so many scopes.
+    Leave 1 0 0
+    /// The next turn of a loop has names of its own.
+    Renew 0 0 0
+    /// Goes to this place when the argument was given.
+    Given 3 0 0
+    /// A list of the arguments from this one on.
+    Rest 1 0 1
+
+    Get 2 1 1
     /// The object stays below the value of its field, for the step that writes it back.
-    GetKeep 2
-    Set 2
+    GetKeep 2 1 2
+    Set 2 2 1
     /// The field, with its object below as `this`.
-    Method 2
-    Index 0
-    IndexKeep 0
-    SetIndex 0
-    MethodIndex 0
+    Method 2 1 2
+    Index 0 2 1
+    IndexKeep 0 2 3
+    SetIndex 0 3 1
+    MethodIndex 0 2 2
+    Delete 0 2 1
+    /// A key of its own for a `#name`.
+    PrivateKey 2 0 1
+    GetPrivate 0 2 1
+    GetPrivateKeep 0 2 3
+    SetPrivate 0 3 1
+    AddPrivate 0 3 1
+    MethodPrivate 0 2 2
+    HasPrivate 0 2 1
+    GetSuper 0 1 1
+    SetSuper 0 2 1
+    MethodSuper 0 1 2
     /// `++` and `--`. See [`Count`].
-    Count 1
+    Count 1 1 2
 
-    Negate 0
-    Not 0
-    BitNot 0
-    Typeof 0
-    Void 0
+    Plus 0 1 1
+    Negate 0 1 1
+    Not 0 1 1
+    BitNot 0 1 1
+    Typeof 0 1 1
+    Void 0 1 1
 
-    Multiply 0
-    Divide 0
-    Remainder 0
-    Add 0
-    Subtract 0
-    ShiftLeft 0
-    ShiftRight 0
-    ShiftRightZero 0
-    Less 0
-    LessEqual 0
-    Greater 0
-    GreaterEqual 0
-    Equal 0
-    NotEqual 0
-    LooseEqual 0
-    LooseNotEqual 0
-    BitAnd 0
-    BitXor 0
-    BitOr 0
+    Multiply 0 2 1
+    Divide 0 2 1
+    Remainder 0 2 1
+    Add 0 2 1
+    Subtract 0 2 1
+    ShiftLeft 0 2 1
+    ShiftRight 0 2 1
+    ShiftRightZero 0 2 1
+    Less 0 2 1
+    LessEqual 0 2 1
+    Greater 0 2 1
+    GreaterEqual 0 2 1
+    Equal 0 2 1
+    NotEqual 0 2 1
+    LooseEqual 0 2 1
+    LooseNotEqual 0 2 1
+    BitAnd 0 2 1
+    BitXor 0 2 1
+    BitOr 0 2 1
+    Power 0 2 1
+    In 0 2 1
+    InstanceOf 0 2 1
 
-    Jump 2
-    JumpUnless 2
+    Jump 2 0 0
+    JumpUnless 2 1 0
     /// Jumps and keeps the value when it is false, and drops it otherwise.
-    And 2
-    Or 2
+    And 2 1 0
+    Or 2 1 0
+    /// The same when it is neither `null` nor `undefined`.
+    Nullish 2 1 0
+    /// `?.`: jumps with `undefined` in the place of a value that is `null` or `undefined`.
+    Optional 2 1 1
+    /// The same for a function with its `this` below.
+    OptionalCall 2 2 2
 
     /// Puts `undefined` below the function, as its `this`.
-    Under 0
-    Call 1
-    Return 0
+    Under 0 1 2
+    /// With so many arguments.
+    Call 1 2 1
+    /// With the arguments in a list.
+    CallAll 0 3 1
+    New 1 1 1
+    NewAll 0 2 1
+    SuperCall 1 0 1
+    SuperCallAll 0 1 1
+    NewTarget 0 0 1
+    ImportMeta 0 0 1
+    ImportCall 0 1 1
+    Return 0 1 0
     /// A function whose code follows, up to this place.
-    Function 2
+    Function 2 0 1
+    /// The same, with the `this` of where it is made.
+    Arrow 2 0 1
+    /// A function whose code is at this place.
+    Closure 2 0 1
 
-    Array 0
-    Append 0
-    Object 0
-    Field 2
+    Array 0 0 1
+    Append 0 2 1
+    /// Every value that an iterator gives.
+    AppendAll 0 2 1
+    Object 0 0 1
+    Field 2 2 1
+    FieldIndex 0 3 1
+    Getter 2 2 1
+    GetterIndex 0 3 1
+    Setter 2 2 1
+    SetterIndex 0 3 1
+    /// Every field of another object.
+    Fields 0 2 1
+    /// An object without so many of its keys, which are on the stack above it.
+    FieldsBut 1 1 1
+    /// Its text, and its flags.
+    Regex 4 0 1
+    /// Joins so many values as texts.
+    Join 1 0 1
+    /// The texts of a tagged template, which are a list in the code.
+    Tagged 2 0 1
 
-    Enter 0
-    Leave 0
+    /// The parent and the constructor become the class and its prototype.
+    Class 0 2 2
+    /// Its name, and what it is: a method, a getter or a setter.
+    ClassMethod 3 2 1
+    ClassMethodIndex 1 3 1
+    /// The function that makes the fields of each new object.
+    ClassFields 0 2 1
+
     /// Puts where to go on above the object whose keys are walked.
-    Walk 0
+    Walk 0 1 2
     /// The next key, or a jump when there is none.
-    NextKey 2
+    NextKey 2 2 3
+    /// The iterator of a value and its `next`. It is an `async` one or not.
+    Iterate 1 1 2
+    /// The next value, or a jump when there is none.
+    Next 2 2 3
+    /// What an `async` iterator gave, before and after waiting for it.
+    NextPromise 0 2 3
+    NextResult 2 3 3
+    CloseIterator 0 2 0
 
-    Drop 0
+    /// The arguments of a generator have their names. It stands still, and the call gives the generator.
+    Start 0 0 0
+    Yield 0 1 1
+    YieldAll 0 1 1
+    Await 0 1 1
+
+    Throw 0 1 0
+    /// From here on an error goes on at this place, with its value on the stack.
+    Try 2 0 0
+    EndTry 0 0 0
+    /// Goes to a `finally`, which goes back behind this step.
+    Aside 2 0 0
+    Back 0 1 0
+    /// A `break`, a `continue` or a `return` that stands where none can. It is an error when it is reached.
+    Misplaced 1 0 0
+
+    Drop 0 1 0
+    Copy 0 1 2
+    Swap 0 2 2
+    /// The value on the top goes below the two others.
+    Turn 0 3 3
     /// The value of a statement, which is the value of the file when it is the last one.
-    Result 0
-    Clear 0
-
-    MisplacedBreak 0
-    MisplacedContinue 0
-    MisplacedReturn 0
+    Result 0 1 0
+    Clear 0 0 0
 }
 
 /// The bytes of a [`Step::Text`] before the text.
 pub(crate) const TEXT_HEAD: usize = 5;
+/// The bytes of a [`Step::Names`] before the names, and those of each: the name, and whether it is constant or hidden.
+pub(crate) const NAMES_HEAD: usize = 3;
+pub(crate) const NAME: usize = 3;
+pub(crate) const IS_CONSTANT: u8 = 1;
+pub(crate) const IS_HIDDEN: u8 = 2;
 
 impl Step {
     pub fn from_byte(byte: u8) -> Self {
         STEPS.get(byte as usize).map_or(Self::End, |step| step.0)
     }
 
-    /// The bytes after the step, without the bytes of a text.
+    /// The bytes after the step, without those of a text or of the names of a file.
     pub fn size(self) -> usize {
         STEPS.get(self as usize).map_or(0, |step| step.1 as usize)
+    }
+
+    /// The bytes that come after those, by the two halves behind the step.
+    pub fn tail(self, first: u16, second: u16) -> usize {
+        match self {
+            Self::Text => second as usize,
+            Self::Names => first as usize * NAME,
+            _ => 0,
+        }
+    }
+
+    #[cfg(test)]
+    pub fn heights(self) -> (usize, usize) {
+        let (takes, gives) = HEIGHTS[self as usize];
+        (takes as usize, gives as usize)
     }
 }
 
@@ -161,10 +318,13 @@ impl Count {
 
 /// A name in the code is the place of its text. From here on it is the text itself: one of a single byte, and then one
 /// of the words that the engine knows.
-const BYTE_NAMES: u16 = 0xfe00;
-const KNOWN_NAMES: u16 = 0xff00;
+const BYTE_NAMES: u16 = 0xfb00;
+const KNOWN_NAMES: u16 = 0xfc00;
+pub(crate) const UNDEFINED_NAME: u16 = KNOWN_NAMES + Word::Undefined as u16;
 /// No place in the code, and no name.
 pub(crate) const NOWHERE: u16 = u16::MAX;
+/// The name of a file is the first text of its code.
+pub(crate) const FILE_NAME: u16 = UNIT_HEAD as u16;
 
 pub(crate) fn name_value(name: u16, unit: u8) -> Value {
     if let Some(word) = known_name(name) {
@@ -180,24 +340,27 @@ pub(crate) fn known_name(name: u16) -> Option<Word> {
     name.checked_sub(KNOWN_NAMES).map(|index| Word::from_index(index as u32))
 }
 
-/// Writes the code of one file, from its start to its end.
+/// Writes the code of one file, from its start to its end. While the file is read for the first time, it writes nothing.
 pub(crate) struct Writer {
+    pub is_on: bool,
     length: u16,
     /// The line of the last step.
     line: u32,
     /// The last text of each hash.
-    last: [u16; 16],
+    last: [u16; 32],
+    /// How long the draft is, if it is a name that nobody has asked for yet. It stays ahead of the code.
+    pub waiting: usize,
 }
 
 impl Writer {
-    /// The name of the file is the first text of its code.
     pub fn new(memory: &mut Memory, file: &[u8]) -> Result<Self, Raised> {
-        let mut writer = Self { length: 0, line: 1, last: [NOWHERE; 16] };
-        if file.len() >= BYTE_NAMES as usize - TEXT_HEAD {
+        let mut writer = Self { is_on: true, length: FILE_NAME, line: 1, last: [NOWHERE; 32], waiting: 0 };
+        if file.len() >= BYTE_NAMES as usize - UNIT_HEAD - TEXT_HEAD {
             return Err(memory.raise(Fault::TooLarge));
         }
-        memory.extend_code(TEXT_HEAD, file)?;
+        memory.extend_code(UNIT_HEAD + TEXT_HEAD, file)?;
         writer.keep_draft(memory, file.len(), NOWHERE)?;
+        writer.is_on = false;
         Ok(writer)
     }
 
@@ -205,10 +368,17 @@ impl Writer {
         self.length
     }
 
-    fn put(&mut self, memory: &mut Memory, bytes: &[u8]) -> Result<(), Raised> {
+    pub fn put(&mut self, memory: &mut Memory, bytes: &[u8]) -> Result<(), Raised> {
+        if !self.is_on {
+            return Ok(());
+        }
         let end = self.length as usize + bytes.len();
         if end >= BYTE_NAMES as usize {
             return Err(memory.raise(Fault::TooLarge));
+        }
+        for index in (0..self.waiting).rev() {
+            let byte = memory.code_byte(self.length as usize + TEXT_HEAD + index);
+            memory.extend_code(end + TEXT_HEAD + index, &[byte])?;
         }
         memory.extend_code(self.length as usize, bytes)?;
         self.length = end as u16;
@@ -216,7 +386,17 @@ impl Writer {
     }
 
     pub fn step(&mut self, memory: &mut Memory, line: u32, step: Step, operand: &[u8]) -> Result<(), Raised> {
+        if !self.is_on {
+            return Ok(());
+        }
         memory.add_work(3);
+        self.go_to_line(memory, line)?;
+        self.put(memory, &[step as u8])?;
+        self.put(memory, operand)
+    }
+
+    /// The next step is on this line.
+    pub fn go_to_line(&mut self, memory: &mut Memory, line: u32) -> Result<(), Raised> {
         let down = line.saturating_sub(self.line);
         if let Ok(down @ 1..) = u8::try_from(down) {
             self.put(memory, &[Step::Line as u8, down])?;
@@ -224,18 +404,26 @@ impl Writer {
             self.put(memory, &[Step::Lines as u8])?;
             self.put(memory, &down.to_le_bytes())?;
         }
-        self.line += down;
-        self.put(memory, &[step as u8])?;
-        self.put(memory, operand)
+        if self.is_on {
+            self.line += down;
+        }
+        Ok(())
     }
 
     /// Makes every jump of a chain go here. Until then the operand of each one is the place of the operand of the one
     /// before.
     pub fn land(&mut self, memory: &mut Memory, mut chain: u16) {
-        while chain != NOWHERE {
+        while self.is_on && chain != NOWHERE {
             let before = memory.code_half(chain as usize);
             memory.set_code(chain as usize, &self.length.to_le_bytes());
             chain = before;
+        }
+    }
+
+    /// Fills in what was not known when a step was written.
+    pub fn set(&mut self, memory: &mut Memory, at: u16, bytes: &[u8]) {
+        if self.is_on {
+            memory.set_code(at as usize, bytes);
         }
     }
 
@@ -245,7 +433,7 @@ impl Writer {
         if at >= BYTE_NAMES as usize {
             return Err(memory.raise(Fault::TooLarge));
         }
-        memory.extend_code(at, &[byte])
+        if self.is_on { memory.extend_code(at, &[byte]) } else { Ok(()) }
     }
 
     pub fn draft<'a>(&self, memory: &'a Memory, size: usize) -> &'a [u8] {
@@ -263,14 +451,18 @@ impl Writer {
 
     /// The name of the draft.
     pub fn name(&mut self, memory: &mut Memory, size: usize) -> Result<u16, Raised> {
+        if !self.is_on {
+            return Ok(NOWHERE);
+        }
+        self.waiting = 0;
         let text = self.draft(memory, size);
         if let [byte] = text {
             return Ok(BYTE_NAMES | *byte as u16);
         }
         if let Some(word) = Word::find(text) {
-            return Ok(KNOWN_NAMES | word as u16);
+            return Ok(KNOWN_NAMES + word as u16);
         }
-        let hash = text.iter().fold(0u8, |hash, byte| hash.wrapping_mul(31).wrapping_add(*byte)) as usize & 15;
+        let hash = text.iter().fold(0u8, |hash, byte| hash.wrapping_mul(31).wrapping_add(*byte)) as usize & 31;
         memory.add_work(size / COMPARED);
         let mut place = self.last[hash];
         while place != NOWHERE {

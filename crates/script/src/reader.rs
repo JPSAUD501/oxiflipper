@@ -1,0 +1,284 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Reads a file twice, and turns it into code.
+//!
+//! The first time finds out which names there are and who uses them. The second time writes the code, where every name is a
+//! place already. Both go the same way through the same [`Parser`], and the first one writes nothing.
+//!
+//! The file comes from the host in pages, by their place. Neither the page nor what the reader keeps is in the memory of
+//! the script: only the code is.
+
+use crate::fault::{Fault, Raised};
+use crate::lexer::{Lexed, Lexer, Token};
+use crate::machine::STEP;
+use crate::memory::Memory;
+use crate::names::{NONE, Tables};
+use crate::parser::Parser;
+
+/// The most bytes of a file that a reader takes at a time.
+pub const PAGE: usize = 512;
+const PAGE_WORDS: usize = PAGE / 4;
+
+/// What [`Script::read`](crate::Script::read) came to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Reading {
+    /// The steps are used up.
+    Paused,
+    /// It wants the bytes of the file from this place on: [`Reader::give`].
+    Page(u32),
+    /// The file is read, and can [start](crate::Script::start).
+    Done,
+}
+
+/// The bytes of the file that an error shows.
+const NEAR: usize = 10;
+
+/// What was wrong with a file, and where.
+#[derive(Clone, Copy)]
+pub(crate) struct Wrong {
+    pub fault: Fault,
+    pub line: u32,
+    near: [u8; NEAR],
+    length: u8,
+}
+
+impl Wrong {
+    pub fn near(&self) -> &[u8] {
+        self.near.get(..self.length as usize).unwrap_or_default()
+    }
+}
+
+/// How far the end of the file is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum End {
+    Ahead,
+    /// The last token has to end.
+    Reached,
+    /// The parser has to hear of it.
+    Told,
+}
+
+/// What a byte does in the measure of [`Memory::add_work`].
+const BYTE: u32 = 3;
+
+/// A file on its way into a script. It works in the memory that it is given, which has room for a page and for what is to
+/// be known about the names of the file: 4 KB are enough for most, and a file of 98 KB with 1,000 names takes 16.
+pub struct Reader<'r> {
+    page: &'r mut [[u8; 4]],
+    /// Where the page starts in the file, and how long it is.
+    start: u32,
+    length: usize,
+    /// The next byte of the file.
+    at: u32,
+    end: End,
+    /// The length of the file, when it was read once.
+    whole: Option<u32>,
+    lexer: Lexer,
+    parser: Parser<'r>,
+    /// A token that the parser is not done with, and where it started.
+    token: Option<Token>,
+    started: u32,
+    line: u32,
+    wrong: Wrong,
+    is_wrong: bool,
+    is_done: bool,
+    pub(crate) unit: u8,
+}
+
+impl<'r> Reader<'r> {
+    /// Starts a file in the unit that the memory has in use.
+    pub(crate) fn new(
+        memory: &mut Memory,
+        unit: u8,
+        scratch: &'r mut [u8],
+        file: &[u8],
+        is_apart: bool,
+    ) -> Result<Self, Raised> {
+        let (words, _) = scratch.as_chunks_mut();
+        let Some((page, tables)) = words.split_at_mut_checked(PAGE_WORDS) else {
+            return Err(memory.raise(Fault::TooLarge));
+        };
+        Ok(Self {
+            page,
+            start: 0,
+            length: 0,
+            at: 0,
+            end: End::Ahead,
+            whole: None,
+            lexer: Lexer::new(),
+            parser: Parser::new(memory, Tables::new(tables), file, is_apart)?,
+            token: None,
+            started: 0,
+            line: 1,
+            wrong: Wrong { fault: Fault::Syntax, line: 1, near: [0; NEAR], length: 0 },
+            is_wrong: false,
+            is_done: false,
+            unit,
+        })
+    }
+
+    /// The bytes that [`Reading::Page`] asked for, up to [`PAGE`] of them, and none at the end of the file.
+    pub fn give(&mut self, bytes: &[u8]) {
+        let bytes = bytes.get(..PAGE).unwrap_or(bytes);
+        if let Some(place) = self.page.as_flattened_mut().get_mut(..bytes.len()) {
+            place.copy_from_slice(bytes);
+        }
+        self.start = self.at;
+        self.length = bytes.len();
+        if bytes.is_empty() && self.end == End::Ahead {
+            self.end = End::Reached;
+        }
+    }
+
+    /// Whether the file can run.
+    pub(crate) fn result(&self) -> Result<(), Wrong> {
+        match (self.is_wrong, self.is_done) {
+            (false, true) => Ok(()),
+            (true, _) => Err(self.wrong),
+            // Whoever has it did not read it to its end.
+            _ => Err(Wrong { fault: Fault::Changed, ..self.wrong }),
+        }
+    }
+
+    /// Reads for as long as so many steps take.
+    pub(crate) fn read(&mut self, memory: &mut Memory, steps: u32) -> Reading {
+        memory.use_unit(self.unit);
+        let mut left = steps.saturating_mul(STEP);
+        while !self.is_done {
+            if left == 0 {
+                return Reading::Paused;
+            }
+            memory.begin();
+            self.parser.tables.work = 0;
+            let byte = (self.at - self.start < self.length as u32)
+                .then(|| self.page.as_flattened().get((self.at - self.start) as usize).copied().unwrap_or(0));
+            if byte.is_none() && self.end == End::Ahead && self.wants_byte() {
+                return Reading::Page(self.at);
+            }
+            if self.is_wrong {
+                self.read_near(byte);
+            } else if let Err(Raised) = self.advance(memory, byte) {
+                self.is_wrong = true;
+                self.wrong.fault = memory.fault();
+            }
+            left = left.saturating_sub(BYTE.saturating_add(memory.work()).saturating_add(self.parser.tables.work as u32));
+        }
+        Reading::Done
+    }
+
+    fn wants_byte(&self) -> bool {
+        self.is_wrong || !self.parser.is_busy() && self.token.is_none()
+    }
+
+    /// Goes on up to what an error shows. What is about a word shows that, and nothing after it.
+    fn read_near(&mut self, byte: Option<u8>) {
+        let is_word = matches!(self.wrong.fault, Fault::Unsupported | Fault::Twice);
+        match byte {
+            Some(byte) if !is_word && (self.wrong.length as usize) < NEAR => {
+                self.put_near(byte);
+                self.at += 1;
+            }
+            _ => self.is_done = true,
+        }
+    }
+
+    fn put_near(&mut self, byte: u8) {
+        if let Some(place) = self.wrong.near.get_mut(self.wrong.length as usize) {
+            *place = byte;
+            self.wrong.length += 1;
+        }
+    }
+
+    fn advance(&mut self, memory: &mut Memory, byte: Option<u8>) -> Result<(), Raised> {
+        if self.parser.is_busy() {
+            return self.parser.go_on(memory);
+        }
+        if let Some(token) = self.token {
+            if self.parser.take(memory, &self.lexer, token)? {
+                self.token = None;
+                self.parser.writer.waiting = 0;
+            }
+            return Ok(());
+        }
+        match (byte, self.end) {
+            (Some(byte), _) => {
+                if self.read_byte(memory, byte)? {
+                    self.at += 1;
+                    self.line += (byte == b'\n') as u32;
+                }
+                Ok(())
+            }
+            (None, End::Told) => self.end_read(memory),
+            (None, _) => {
+                if self.read_byte(memory, b'\n')? {
+                    if self.lexer.is_inside() {
+                        return Err(memory.raise(Fault::Syntax));
+                    }
+                    self.start_token();
+                    self.end_token(Token::End);
+                    self.end = End::Told;
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Reads a byte, and says whether it is used up. If it is not, it is read again after the token that it ends.
+    fn read_byte(&mut self, memory: &mut Memory, byte: u8) -> Result<bool, Raised> {
+        let lexed = self.lexer.read(memory, &mut self.parser.writer, byte);
+        match lexed {
+            Ok(Lexed::Before(token)) => {
+                self.end_token(token);
+                return Ok(false);
+            }
+            Ok(Lexed::Started) => self.start_token(),
+            Ok(Lexed::Finished(token)) => self.end_token(token),
+            Ok(Lexed::Taken) | Err(Raised) => {}
+        }
+        if self.end == End::Ahead {
+            self.put_near(byte);
+        }
+        if lexed.is_err() {
+            self.at += 1;
+        }
+        lexed.map(|_| true)
+    }
+
+    /// A token starts, or a comment.
+    fn start_token(&mut self) {
+        self.wrong.length = 0;
+        self.wrong.line = self.line;
+        self.started = self.at;
+    }
+
+    fn end_token(&mut self, token: Token) {
+        self.token = Some(token);
+        if token == Token::Name {
+            self.parser.writer.waiting = self.lexer.size;
+        }
+        self.parser.start_token(self.started, self.wrong.line, core::mem::take(&mut self.lexer.is_new_line));
+    }
+
+    /// The file was read to its end, once or twice.
+    fn end_read(&mut self, memory: &mut Memory) -> Result<(), Raised> {
+        if self.parser.tables.scope != NONE {
+            return Err(memory.raise(Fault::Changed));
+        }
+        match self.whole {
+            None => {
+                self.whole = Some(self.at);
+                (self.at, self.line, self.end) = (0, 1, End::Ahead);
+                (self.start, self.length) = (0, 0);
+                self.lexer = Lexer::new();
+                self.start_token();
+                self.parser.start_writing(memory)?;
+            }
+            Some(whole) if whole != self.at => return Err(memory.raise(Fault::Changed)),
+            Some(_) => {
+                self.parser.finish(memory)?;
+                self.is_done = true;
+            }
+        }
+        Ok(())
+    }
+}

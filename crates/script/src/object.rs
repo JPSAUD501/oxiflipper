@@ -186,6 +186,7 @@ impl Machine<'_> {
                 Shape::Array => Kind::Array,
                 Shape::Buffer => Kind::Buffer,
                 Shape::View => Kind::View,
+                Shape::Function => Kind::Function,
                 _ => Kind::Object,
             },
         }
@@ -502,7 +503,11 @@ impl Machine<'_> {
     fn get_field(&mut self, mut object: Value, key: Value) -> Result<Value, Raised> {
         let global = self.memory.root(Root::Global);
         if object == global && self.field(global.as_block().unwrap_or_default(), key).is_none() {
-            return Ok(self.global(key)?.unwrap_or(Value::UNDEFINED));
+            let found = match self.get_top(key)? {
+                Some(value) => Some(value),
+                None => self.global(key)?,
+            };
+            return Ok(found.unwrap_or(Value::UNDEFINED));
         }
         let mut search = self.search(key);
         loop {
@@ -535,6 +540,7 @@ impl Machine<'_> {
         let Some(block) = target.as_block() else { return Err(self.memory.raise(Fault::NotWritable)) };
         match self.memory.shape(block) {
             Shape::Object if key == Value::known(Word::Parent) => self.set_parent(block, value),
+            Shape::Object if target == self.memory.root(Root::Global) && self.put_top(key, value)? => Ok(()),
             Shape::Object => self.set_field(block, key, value),
             Shape::Array => {
                 if let Some(index) = index {

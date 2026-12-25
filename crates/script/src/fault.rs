@@ -10,16 +10,24 @@ pub enum Fault {
     Syntax,
     /// The subject is a word of JavaScript that scripts for the Flipper do not have, such as `new` or `try`.
     Unsupported,
-    /// A file has at most 63 KB of code, 1024 digits in a number, and around a thousand things open at a time, such as
-    /// brackets. A call has at most 255 arguments, or 16,383 with `apply`. One search for a name compares no more bytes than
-    /// the script has.
+    /// A file has at most 62 KB of code, 1024 digits in a number, and around a thousand things open at a time, such as
+    /// brackets, and its names fit in the memory of its [reader](crate::Reader). A call has at most 255 arguments, or
+    /// 16,383 with `apply`. One search for a name compares no more bytes than the script has.
     TooLarge,
     TooManyFiles,
+    /// The file is not the one that was read first: it is read twice.
+    Changed,
+    /// The subject is declared twice in the same place.
+    Twice,
     /// The memory of the script is full of what it still uses.
     Memory,
 
     /// Nothing has the name in the subject.
     NotDefined,
+    /// The name in the subject is used before the line that gives it its first value.
+    TooEarly,
+    /// The name in the subject is a `const`, and is written.
+    Constant,
     /// The subject is how a script on Momentum calls the functions of the firmware by name, or reads its memory, such as
     /// `ffi` or `mkstr`. No script can do that here.
     OfTheFirmware,
