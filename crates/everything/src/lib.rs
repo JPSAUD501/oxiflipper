@@ -73,6 +73,7 @@ mod ports;
 mod protocol;
 mod script;
 mod signal;
+mod st25r3916;
 mod storage;
 mod subghz;
 mod turns;
@@ -101,6 +102,7 @@ pub const CRATES: &[(&str, fn())] = &[
     ("protocol", protocol::call),
     ("script", script::call),
     ("signal", signal::call),
+    ("st25r3916", st25r3916::call),
     ("storage", storage::call),
     ("subghz", subghz::call),
     ("turns", turns::call),

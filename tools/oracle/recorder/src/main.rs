@@ -17,6 +17,7 @@ mod infrared;
 mod lfrfid;
 mod nfc;
 mod nfc_base;
+mod nfc_chip;
 mod oracle;
 mod subghz;
 mod subghz_engine;
@@ -42,6 +43,7 @@ const AREAS: &[(&str, Record)] = &[
     ("subghz-engine", subghz_engine::record),
     ("nfc", nfc::record),
     ("nfc-base", nfc_base::record),
+    ("nfc-chip", nfc_chip::record),
     ("cc1101", cc1101::record),
     ("u2f", u2f::record),
 ];

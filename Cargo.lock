@@ -2013,6 +2013,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-st25r3916"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-stage"
 version = "0.1.0"
 dependencies = [
