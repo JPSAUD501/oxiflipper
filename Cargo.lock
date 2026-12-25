@@ -1579,6 +1579,7 @@ dependencies = [
  "oxiflipper-arkanoid",
  "oxiflipper-barcode",
  "oxiflipper-counter",
+ "oxiflipper-doom",
  "oxiflipper-flappy-bird",
  "oxiflipper-geometry-flip",
  "oxiflipper-jetpack-joyride",
@@ -1674,6 +1675,17 @@ dependencies = [
 [[package]]
 name = "oxiflipper-design"
 version = "0.1.0"
+
+[[package]]
+name = "oxiflipper-doom"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
 
 [[package]]
 name = "oxiflipper-expansion"
