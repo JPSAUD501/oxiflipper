@@ -86,5 +86,6 @@ void answer_nfc(Words* words);
 void answer_nfc_base(Words* words);
 void answer_nfc_ultralight(Words* words);
 void answer_nfc_chip(Words* words);
+void answer_nfc_desfire(Words* words);
 void answer_cc1101(Words* words);
 void answer_u2f(Words* words);

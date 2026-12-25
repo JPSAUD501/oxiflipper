@@ -382,6 +382,7 @@ static _Noreturn void serve(char* line) {
         {"nfc-base", answer_nfc_base},
         {"nfc-ultralight", answer_nfc_ultralight},
         {"nfc-chip", answer_nfc_chip},
+        {"nfc-desfire", answer_nfc_desfire},
         {"cc1101", answer_cc1101},
         {"u2f", answer_u2f},
     };

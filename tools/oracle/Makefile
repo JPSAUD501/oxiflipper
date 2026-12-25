@@ -83,11 +83,15 @@ MOMENTUM_SOURCES := \
 
 # Readers and cards, and the drivers of the radios, each with a radio of our own in the file of its name. A piece has one
 # door, `answer_` and its name, so that another radio can be beside this one.
-RADIOS := nfc_base nfc_chip nfc_ultralight cc1101
+RADIOS := nfc_base nfc_chip nfc_ultralight nfc_desfire cc1101
 both_sides = $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
 	$(wildcard $(MOMENTUM)/lib/nfc/protocols/$(1)/*_$(side).c)))
 
 nfc_base_PARTS := $(call both_sides,iso14443_*)
+
+# The families that talk in blocks. They have the radio of src/nfc_base.c.
+nfc_desfire_PARTS := $(nfc_base_PARTS) $(foreach family, mf_desfire emv st25tb, $(call both_sides,$(family))) \
+	$(OBJECTS)/theirs/lib/nfc/helpers/nxp_native_command.o $(OBJECTS)/ours/src/nfc_base.o
 
 # One parser of NDEF for each place where a message can be.
 ndef_of_ultralight := 1
