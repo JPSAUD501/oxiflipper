@@ -173,14 +173,14 @@ impl Run<'_> {
     fn go(&mut self, script: &mut Script<Shell>, (): ()) -> String {
         let mut left = MOST_STEPS;
         loop {
+            // A loop that calls the host each time around never pauses, so each turn counts and not each pause.
+            left = left.saturating_sub(97);
+            if left == 0 {
+                return "(too long)".to_owned();
+            }
             // A number that no loop of a script has, so that it stops in the middle of everything.
             match script.run(97) {
-                Event::Paused => {
-                    left = left.saturating_sub(97);
-                    if left == 0 {
-                        return "(too long)".to_owned();
-                    }
-                }
+                Event::Paused => {}
                 Event::Call(Function::Load) => match self.load(script) {
                     Ok(true) => {}
                     Ok(false) => script.answer(Value::UNDEFINED),
