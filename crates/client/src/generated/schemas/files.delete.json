@@ -1,0 +1,28 @@
+{
+  "name": "files.delete",
+  "description": "Deletes a file or an empty folder.",
+  "effect": "REPLACES",
+  "tool": "files_replace",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "What goes away."
+      },
+      "with_contents": {
+        "type": "boolean",
+        "description": "A folder goes with all that is in it."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {}
+  }
+}
