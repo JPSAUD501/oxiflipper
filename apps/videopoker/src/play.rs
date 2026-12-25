@@ -60,14 +60,17 @@ impl Play {
         are_there
     }
 
-    /// Ten less, and all the money after the smallest bet.
-    pub fn lower(&mut self) {
-        self.bet = if self.bet >= 2 * BET { self.bet - BET } else { self.money };
-    }
-
-    /// Ten more, and the smallest bet after all the money.
-    pub fn raise(&mut self) {
-        self.bet = if self.bet < self.money { (self.bet + BET).min(self.money) } else { BET.min(self.money) };
+    /// Ten more or less. At its ends the bet goes round between the smallest one and all the money, but not by itself
+    /// while the key stays down.
+    pub fn change_bet(&mut self, is_more: bool, is_held: bool) {
+        let (least, most) = (BET.min(self.money), self.money);
+        self.bet = match is_more {
+            true if self.bet < most => (self.bet + BET).min(most),
+            false if self.bet >= least + BET => self.bet - BET,
+            _ if is_held => self.bet,
+            true => least,
+            false => most,
+        };
     }
 
     pub fn deal(&mut self, random: &mut Random) {

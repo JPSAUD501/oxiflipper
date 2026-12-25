@@ -42,3 +42,25 @@ fn a_game_with_less_money_than_its_bet_goes_on() {
     let text = slot.text("game.txt").expect("a game that goes on");
     assert!(text.contains("Money: 100\n") && text.contains("Bet: 90\n"), "{text}");
 }
+
+/// A press at the smallest bet is all the money, as in Momentum. Nobody gets there by holding the key.
+#[test]
+fn a_bet_goes_round_with_a_press_and_not_with_a_held_key() {
+    for (bet, key, time, then) in [
+        (60, Key::Left, 60, 50),
+        (60, Key::Left, 1_500, 10),
+        (10, Key::Left, 60, 1000),
+        (940, Key::Right, 1_500, 1000),
+        (1000, Key::Right, 60, 10),
+    ] {
+        let mut slot = Slot::new(Card::In(&[]));
+        let text = format!("Filetype: Oxiflipper Video Poker\nVersion: 1\nMoney: 1000\nBet: {bet}\n");
+        slot.put("game.txt", text.as_bytes());
+        let mut stage = Stage::<VideoPoker>::new(slot, Language::English, Turn::Landscape);
+        stage.press(Key::Ok);
+        stage.hold(key, time);
+        stage.press(Key::Back);
+        let text = stage.slot().text("game.txt").expect("a game that goes on");
+        assert!(text.contains(&format!("Bet: {then}\n")), "{bet}, {key:?} for {time} ms: {text}");
+    }
+}

@@ -7,7 +7,7 @@
 //   AS 2C ... / ...   round, the cards from the top of the deck
 //
 // The answer to the second is one word for each round: the cards of the player, those of the dealer, and the money
-// after it. A double that the app does not offer is a hit. The game ends without money, or with no more rounds.
+// after it. A last word says whether the app then ended the game. A double that it does not offer is a hit.
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -140,7 +140,7 @@ static void play(char* line) {
         players = state.player_card_count ? state.player_card_count : players;
     }
     tell();
-    printf("\n");
+    printf("%d\n", state.state == GameStateGameOver);
 }
 
 int main(void) {

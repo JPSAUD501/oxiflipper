@@ -94,10 +94,14 @@ impl VideoPoker {
         !matches!(self.play.stage, Stage::Hold { .. })
     }
 
-    fn change_game(&mut self, is_next: bool) {
+    /// The first one comes after the last one, but not by itself while the key stays down.
+    fn change_game(&mut self, is_next: bool, is_held: bool) {
         let at = Game::ALL.iter().position(|game| *game == self.game).unwrap_or(0);
-        let by = if is_next { 1 } else { Game::ALL.len() - 1 };
-        self.game = Game::ALL[(at + by) % Game::ALL.len()];
+        let last = Game::ALL.len() - 1;
+        if is_held && at == if is_next { last } else { 0 } {
+            return;
+        }
+        self.game = Game::ALL[(at + if is_next { 1 } else { last }) % Game::ALL.len()];
         self.is_new = true;
         // A hand that is paid would now say another price.
         if matches!(self.play.stage, Stage::Paid { .. }) {
@@ -108,8 +112,7 @@ impl VideoPoker {
     fn press(&mut self, key: Key, with: &mut With<'_>) -> Change {
         self.is_new = true;
         match (&mut self.play.stage, key) {
-            (Stage::Bet, Key::Left) => self.play.lower(),
-            (Stage::Bet, Key::Right) => self.play.raise(),
+            (Stage::Bet, Key::Left | Key::Right) => self.play.change_bet(key == Key::Right, false),
             (Stage::Bet, Key::Up) => {
                 self.play.bet = self.play.money;
                 return Change::Felt;
@@ -196,14 +199,24 @@ impl VideoPoker {
 
     /// What is on the screen, for whoever does not see the picture.
     fn title(&self, words: &Words) -> Line {
-        let (bet, title) = (dollars(self.play.bet), words.title);
-        match &self.play.stage {
-            Stage::Bet => Line::from_format(format_args!("{title}, {} {}", words.bet, bet.as_str())),
-            Stage::Hold { hand: [a, b, c, d, e], .. } => {
-                Line::from_format(format_args!("{title}, {a} {b} {c} {d} {e}"))
+        let (money, bet) = (dollars(self.play.money), dollars(self.play.bet));
+        let (title, money, bet) = (words.title, money.as_str(), bet.as_str());
+        let mut line = Line::from_format(format_args!("{title}, {}: {money}, {}: {bet}", words.money, words.bet));
+        let (hand, held, is) = match &self.play.stage {
+            Stage::Bet => return line,
+            Stage::Hold { hand, held, .. } => (hand, held, None),
+            Stage::Paid { hand, held, is } => (hand, held, Some(*is)),
+        };
+        for (card, is_held) in hand.iter().zip(held) {
+            _ = write!(line, ", {card}");
+            if *is_held {
+                _ = write!(line, " {}", words.held);
             }
-            Stage::Paid { is, .. } => Line::from_format(format_args!("{title}, {}", words.hand(*is))),
         }
+        if let Some(is) = is {
+            _ = write!(line, ", {}", words.hand(is));
+        }
+        line
     }
 }
 
@@ -258,13 +271,16 @@ impl App for VideoPoker {
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         let (menu, at) = match self.screen {
             Screen::Table => {
-                let key = match (touch, &self.play.stage) {
-                    (Touch::Press(key), _) => key,
+                return match (touch, &self.play.stage) {
+                    (Touch::Press(key), _) => self.press(key, with),
                     // A large bet is a long way.
-                    (Touch::Repeat(key @ (Key::Left | Key::Right)), Stage::Bet) => key,
-                    _ => return Change::Stay,
+                    (Touch::Repeat(key @ (Key::Left | Key::Right)), Stage::Bet) => {
+                        self.play.change_bet(key == Key::Right, true);
+                        self.is_new = true;
+                        Change::Progress
+                    }
+                    _ => Change::Stay,
                 };
-                return self.press(key, with);
             }
             Screen::Pays { .. } => {
                 self.scroll.touch(touch);
@@ -278,7 +294,7 @@ impl App for VideoPoker {
                 Touch::Press(key @ (Key::Left | Key::Right)) | Touch::Repeat(key @ (Key::Left | Key::Right))
                     if entry == Some(Entry::Game) && self.can_change_game() =>
                 {
-                    self.change_game(key == Key::Right);
+                    self.change_game(key == Key::Right, matches!(touch, Touch::Repeat(_)));
                 }
                 _ => {
                     let selected = step(at, self.entries(menu).count(), touch);
@@ -351,8 +367,8 @@ mod scenes {
     )]);
     const ROYAL: Card = Card::In(&[(
         "game.txt",
-        "Filetype: Oxiflipper Video Poker\nVersion: 1\nBest: 48250\nGame: Double Bonus Bonus\nMoney: 482500\n\
-         Most: 482500\nBet: 20000\nHand: 10D JD QD KD AD\nHeld: 1 1 1 1 1\n",
+        "Filetype: Oxiflipper Video Poker\nVersion: 1\nBest: 48250\nGame: Double Bonus Bonus\nMoney: 100000\n\
+         Most: 101000\nBet: 1000\nHand: 10D JD QD KD AD\nHeld: 1 1 1 1 1\n",
     )]);
     const LAST: Card = Card::In(&[(
         "game.txt",

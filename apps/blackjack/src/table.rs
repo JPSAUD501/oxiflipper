@@ -7,7 +7,7 @@ use oxiflipper_design::{Align, Area, Canvas, LINE, Line, Weight, wrap};
 
 use crate::{
     Blackjack, Notice, Step,
-    round::{Outcome, total},
+    round::total,
     words::{Words, dollars},
 };
 
@@ -75,8 +75,14 @@ impl Blackjack {
         }
     }
 
+    /// What the cards of the dealer and of the player count, as far as they can be seen.
+    pub(crate) fn counts(&self) -> (u8, u8) {
+        let (dealer, player) = self.cards();
+        (total(dealer.seen()), total(player.seen()))
+    }
+
     fn cards(&self) -> (Cards<'_>, Cards<'_>) {
-        let Some(round) = &self.round else {
+        let Some(round) = &self.play.round else {
             let none = || Cards { cards: &[], is_hidden: false, way: None };
             return (none(), none());
         };
@@ -102,8 +108,8 @@ impl Blackjack {
     }
 
     fn draw_money(&self, words: &Words, canvas: &mut Canvas<'_>) {
-        let money = dollars(self.money);
-        let bet = self.round.as_ref().filter(|_| !self.is_settled()).map(|round| dollars(round.bet));
+        let money = dollars(self.play.money);
+        let bet = self.play.round.as_ref().filter(|_| !self.is_settled()).map(|round| dollars(round.bet));
         let right = canvas.width() - 1;
         canvas.write(money.as_str(), right, 1, Align::Right, Weight::Bold);
         if let Some(bet) = bet {
@@ -119,7 +125,7 @@ impl Blackjack {
     }
 
     fn draw_choices(&self, words: &Words, canvas: &mut Canvas<'_>) {
-        let money = dollars(self.money);
+        let money = dollars(self.play.money);
         let is_tall = canvas.is_portrait();
         if is_tall {
             canvas.write(words.money, 1, 1, Align::Left, Weight::Regular);
@@ -138,15 +144,8 @@ impl Blackjack {
     }
 
     fn draw_notice(&self, notice: Notice, words: &Words, canvas: &mut Canvas<'_>) {
-        let text = match notice {
-            Notice::NewRound => words.new_round,
-            Notice::DealersTurn => words.dealers_turn,
-            Notice::Outcome(Outcome::Won) => words.won,
-            Notice::Outcome(Outcome::Lost) => words.lost,
-            Notice::Outcome(Outcome::Busted) => words.busted,
-            Notice::Outcome(Outcome::Drawn) => words.drawn,
-        };
-        let money = dollars(self.money);
+        let text = words.says(notice);
+        let money = dollars(self.play.money);
         let mut room = canvas.area();
         let is_tall = canvas.is_portrait();
         if is_tall {
@@ -195,10 +194,15 @@ impl Cards<'_> {
         }
     }
 
+    /// Those that are there and face up.
+    fn seen(&self) -> &[Card] {
+        let there = self.cards.len() - usize::from(self.way.is_some());
+        self.cards[..there].get(usize::from(self.is_hidden)..).unwrap_or_default()
+    }
+
     /// Only what can be seen counts.
     fn draw_count(&self, area: Area, name: &str, canvas: &mut Canvas<'_>) {
-        let there = self.cards.len() - usize::from(self.way.is_some());
-        let seen = self.cards[..there].get(usize::from(self.is_hidden)..).unwrap_or_default();
+        let seen = self.seen();
         let count = Line::from_format(format_args!("{}", total(seen)));
         canvas.write(name, area.x + 1, area.y, Align::Left, Weight::Regular);
         if !seen.is_empty() {

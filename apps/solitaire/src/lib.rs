@@ -25,6 +25,9 @@ use words::{WORDS, Words};
 const DEAL: u32 = 110;
 /// The same for one that goes home by itself. Momentum takes a quarter of a second.
 const HOME: u32 = 250;
+/// A key this soon after the picture changed by itself came for what was there before, as the shell has it for all
+/// other screens.
+const SETTLE: u32 = 300;
 /// From one picture of what moves to the next.
 const FRAME: u32 = 40;
 /// How many steps a falling card takes in that time.
@@ -64,14 +67,13 @@ enum State {
         since: u32,
     },
     Falling {
-        is_best: bool,
+        since: u32,
     },
     Paused {
         selected: usize,
     },
     Solved {
         selected: usize,
-        is_best: bool,
     },
 }
 
@@ -105,17 +107,15 @@ impl Solitaire {
         Change::Opened
     }
 
-    /// The clock stops, and what goes on by itself is done.
+    /// Whatever goes on is done, and the list is there. A card on its way is home, and it may be the last one.
     fn stop(&mut self, now: u32) {
         self.stop_clock(now);
-        match self.state {
-            State::Finishing { card, home, .. } => {
-                self.table.homes[home] = Some(card);
-                self.state = State::Paused { selected: 0 };
-            }
-            State::Dealing { .. } | State::Playing => self.state = State::Paused { selected: 0 },
-            State::Falling { is_best } => self.state = State::Solved { selected: 0, is_best },
-            State::Paused { .. } | State::Solved { .. } => {}
+        if let State::Finishing { card, home, .. } = self.state {
+            self.table.homes[home] = Some(card);
+        }
+        if self.is_playing() {
+            self.state =
+                if self.table.is_solved() { State::Solved { selected: 0 } } else { State::Paused { selected: 0 } };
         }
     }
 
@@ -125,12 +125,21 @@ impl Solitaire {
         }
     }
 
+    /// In seconds.
+    const fn time(&self) -> u32 {
+        self.played / 1000
+    }
+
     fn keep(&mut self, with: &mut With<'_>) {
         let is_over = self.table.is_solved();
         if !is_over && !self.is_begun && self.trouble.is_none() {
             return;
         }
-        let game = (!is_over).then_some((&self.table, self.played / 1000));
+        let time = self.time();
+        if is_over {
+            self.best = Some(self.best.map_or(time, |best| best.min(time)));
+        }
+        let game = (!is_over).then_some((&self.table, time));
         match saved::keep(with.files, self.best, game) {
             Ok(best) => (self.best, self.trouble) = (best, None),
             Err(trouble) => self.trouble = Some(trouble),
@@ -139,11 +148,8 @@ impl Solitaire {
 
     fn solve(&mut self, with: &mut With<'_>) -> Change {
         self.stop_clock(with.now);
-        let time = self.played / 1000;
-        let before = self.best;
-        self.best = Some(before.map_or(time, |best| best.min(time)));
         self.keep(with);
-        self.state = State::Falling { is_best: before.is_none_or(|before| time < before) && self.best == Some(time) };
+        self.state = State::Falling { since: with.now };
         self.falling.begin(self.table.homes, with.turn == Turn::Portrait);
         self.moved = with.now;
         Change::Says(Signal::Done)
@@ -188,7 +194,7 @@ impl Solitaire {
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.entries().nth(at) {
             Some(Entry::GoOn) => show(Row::of(Action::press(words.go_on))),
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
-            Some(Entry::Time) => show(Row::fact(words.time, clock(self.played / 1000).as_str())),
+            Some(Entry::Time) => show(Row::fact(words.time, clock(self.time()).as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, clock(self.best.unwrap_or(0)).as_str())),
             Some(Entry::NotSaved(trouble)) => {
                 show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
@@ -291,8 +297,9 @@ impl App for Solitaire {
             }
             State::Falling { .. } => show(&View::new(words.solved, Content::Drawing(&falling))),
             State::Paused { selected } => self.show_list(words.paused, selected, language, show),
-            State::Solved { selected, is_best } => {
-                self.show_list(if is_best { words.new_best } else { words.solved }, selected, language, show);
+            State::Solved { selected } => {
+                let is_best = self.best == Some(self.time());
+                self.show_list(if is_best { words.best_time } else { words.solved }, selected, language, show);
             }
         }
     }
@@ -308,23 +315,23 @@ impl App for Solitaire {
         }
         let at = match &mut self.state {
             State::Playing => return self.play(touch, with),
-            State::Falling { .. } if matches!(touch, Touch::Press(_)) => {
+            State::Falling { since } if matches!(touch, Touch::Press(_)) && with.now.wrapping_sub(*since) >= SETTLE => {
                 self.stop(with.now);
                 return Change::Opened;
             }
-            State::Finishing { .. } if matches!(touch, Touch::Press(Key::Ok)) => {
-                self.stop(with.now);
+            State::Finishing { card, home, .. } if touch == Touch::Press(Key::Ok) => {
+                self.table.homes[*home] = Some(*card);
                 while let Some((card, _, home)) = self.table.take_next() {
                     self.table.homes[home] = Some(card);
                 }
                 return self.solve(with);
             }
             State::Dealing { .. } | State::Falling { .. } | State::Finishing { .. } => return Change::Stay,
-            State::Paused { selected } | State::Solved { selected, .. } if !is_ok => {
+            State::Paused { selected } | State::Solved { selected } if !is_ok => {
                 *selected = step(*selected, count, touch);
                 return Change::Moved;
             }
-            State::Paused { selected } | State::Solved { selected, .. } => *selected,
+            State::Paused { selected } | State::Solved { selected } => *selected,
         };
         match self.entries().nth(at) {
             Some(Entry::GoOn) => {
@@ -359,7 +366,8 @@ impl App for Solitaire {
     fn wake(&mut self, with: &mut With<'_>) -> Change {
         self.moved = with.now;
         match self.state {
-            State::Dealing { since } if with.now.wrapping_sub(since) >= DEAL * DEALT as u32 => {
+            // All the cards are there for a moment before the keys are those of the game.
+            State::Dealing { since } if with.now.wrapping_sub(since) >= DEAL * DEALT as u32 + SETTLE => {
                 self.go_on(with);
                 Change::Progress
             }

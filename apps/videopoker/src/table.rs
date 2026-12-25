@@ -61,16 +61,18 @@ pub fn draw_table(play: &Play, game: Game, words: &Words, canvas: &mut Canvas<'_
         Stage::Paid { is, .. } => {
             let (name, times) = (words.hand(*is), game.pays(*is));
             let won = dollars(play.bet.saturating_mul(times));
-            let won = Line::from_format(format_args!("{times}x {}", won.as_str()));
             let middle = rest.width() / 2;
             if times == 0 {
                 let (x, align) = if is_tall { (middle, Align::Center) } else { (1, Align::Left) };
                 rest.write(name, x, 1, align, Weight::Regular);
             } else if is_tall {
                 rest.write(name, middle, 1, Align::Center, Weight::Regular);
-                rest.write(won.as_str(), middle, 2 + LINE, Align::Center, Weight::Bold);
-                rest.select(Area::new(0, 0, rest.width(), 2 * LINE + 3));
+                let times = Line::from_format(format_args!("{times}x"));
+                rest.write(times.as_str(), middle, 2 + LINE, Align::Center, Weight::Regular);
+                rest.write(won.as_str(), middle, 3 + 2 * LINE, Align::Center, Weight::Bold);
+                rest.select(Area::new(0, 0, rest.width(), 3 * LINE + 4));
             } else {
+                let won = Line::from_format(format_args!("{times}x {}", won.as_str()));
                 rest.write(name, 3, 1, Align::Left, Weight::Regular);
                 rest.write(won.as_str(), rest.width() - 3, 1, Align::Right, Weight::Bold);
                 rest.select(rest.area());

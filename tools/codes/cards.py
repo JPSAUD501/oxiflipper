@@ -83,11 +83,12 @@ def record_blackjack(apps, folder):
     out += [f"{count}: {' '.join(hand)}\n" for hand, count in zip(hands, counts, strict=True)]
     for at, ((money, price, actions, rounds), answer) in enumerate(zip(games, plays, strict=True)):
         out.append(f"\n[game {at}]\nmoney: {money}\nprice: {price}\nactions: {actions}\n")
-        for given, end in zip(rounds, answer.split()):
+        *ends, is_over = answer.split()
+        for given, end in zip(rounds, ends):
             players, dealers, after = end.split(":")
             used = given.split()[: int(players) + int(dealers)]
             out.append(f"round: {' '.join(used)}\nends: {players} {dealers} {after}\n")
-        out.append(f"over: {int(int(after) < price)}\n")
+        out.append(f"over: {is_over}\n")
     (folder / "blackjack.golden").write_text("".join(out))
 
 

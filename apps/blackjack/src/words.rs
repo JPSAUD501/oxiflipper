@@ -3,6 +3,8 @@
 use oxiflipper_design::Line;
 use oxiflipper_kit::Both;
 
+use crate::{Notice, round::Outcome};
+
 pub struct Words {
     pub title: &'static str,
     pub paused: &'static str,
@@ -20,6 +22,8 @@ pub struct Words {
     pub price: &'static str,
     pub card: &'static str,
     pub notice: &'static str,
+    /// Of a bet: there would be no other round in the game that is paused.
+    pub too_much: &'static str,
     /// A message that goes away when the person says so.
     pub until_ok: &'static str,
 
@@ -30,12 +34,12 @@ pub struct Words {
     pub double: &'static str,
     pub bet: &'static str,
 
-    pub new_round: &'static str,
-    pub dealers_turn: &'static str,
-    pub won: &'static str,
-    pub lost: &'static str,
-    pub busted: &'static str,
-    pub drawn: &'static str,
+    new_round: &'static str,
+    dealers_turn: &'static str,
+    won: &'static str,
+    lost: &'static str,
+    busted: &'static str,
+    drawn: &'static str,
     /// Between a number and its part, as the language has it.
     pub point: char,
 }
@@ -57,6 +61,7 @@ pub const WORDS: Both<Words> = Both {
         price: "Bet",
         card: "Card takes",
         notice: "Message",
+        too_much: "More than you have",
         until_ok: "Until OK",
         dealer: "Dealer",
         you: "You",
@@ -88,6 +93,7 @@ pub const WORDS: Both<Words> = Both {
         price: "Aposta",
         card: "Carta leva",
         notice: "Aviso",
+        too_much: "Mais que o saldo",
         until_ok: "Até o OK",
         dealer: "Banca",
         you: "Você",
@@ -104,6 +110,19 @@ pub const WORDS: Both<Words> = Both {
         point: ',',
     },
 };
+
+impl Words {
+    pub(crate) const fn says(&self, notice: Notice) -> &'static str {
+        match notice {
+            Notice::NewRound => self.new_round,
+            Notice::DealersTurn => self.dealers_turn,
+            Notice::Outcome(Outcome::Won) => self.won,
+            Notice::Outcome(Outcome::Lost) => self.lost,
+            Notice::Outcome(Outcome::Busted) => self.busted,
+            Notice::Outcome(Outcome::Drawn) => self.drawn,
+        }
+    }
+}
 
 /// Short enough for a corner of the table: "$190", "$12K".
 pub fn dollars(amount: u32) -> Line {

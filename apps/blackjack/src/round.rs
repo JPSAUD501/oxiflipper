@@ -25,6 +25,13 @@ pub struct Round {
     pub is_dealers: bool,
 }
 
+/// What a game is about.
+pub struct Play {
+    /// Without what is on the table.
+    pub money: u32,
+    pub round: Option<Round>,
+}
+
 /// Who is next.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Turn {
@@ -49,12 +56,45 @@ pub fn total(cards: &[Card]) -> u8 {
     if has_ace && least + 10 <= MOST { least + 10 } else { least }
 }
 
-impl Round {
-    pub fn new(bet: u32, random: &mut Random) -> Self {
-        Self::with(Deck::new(random), bet)
+impl Play {
+    /// Whether there is another round for this price. The game is over when there is none.
+    pub const fn can_begin(&self, price: u32) -> bool {
+        self.money >= price
     }
 
-    fn with(deck: Deck<PACKS>, bet: u32) -> Self {
+    pub fn begin(&mut self, price: u32, deck: Deck<PACKS>) {
+        self.money -= price.min(self.money);
+        self.round = Some(Round::new(price, deck));
+    }
+
+    /// Whether the player has as much again as they put in.
+    pub fn can_double(&self) -> bool {
+        self.round.as_ref().is_some_and(|round| self.money >= round.bet)
+    }
+
+    /// Puts as much in again for just one more card.
+    pub fn double(&mut self) {
+        let Some(round) = &mut self.round else { return };
+        self.money -= round.bet.min(self.money);
+        round.bet = round.bet.saturating_mul(2);
+        round.draw();
+        round.is_dealers = true;
+    }
+
+    /// The player gets back what this pays.
+    pub fn end(&mut self, outcome: Outcome) {
+        let bet = self.round.as_ref().map_or(0, |round| round.bet);
+        let pays = match outcome {
+            Outcome::Won => bet.saturating_mul(2),
+            Outcome::Drawn => bet,
+            Outcome::Lost | Outcome::Busted => 0,
+        };
+        self.money = self.money.saturating_add(pays);
+    }
+}
+
+impl Round {
+    fn new(bet: u32, deck: Deck<PACKS>) -> Self {
         let mut round = Self { deck, dealer: Pile::EMPTY, player: Pile::EMPTY, bet, is_dealers: false };
         for _ in 0..2 {
             round.deal(true);
@@ -97,22 +137,6 @@ impl Round {
             Turn::Player => self.deal(false),
             Turn::Dealer => self.deal(true),
             Turn::Over(_) => {}
-        }
-    }
-
-    /// Puts as much in again for just one more card.
-    pub fn double(&mut self) {
-        self.bet = self.bet.saturating_mul(2);
-        self.draw();
-        self.is_dealers = true;
-    }
-
-    /// What the player gets back.
-    pub fn pays(&self, outcome: Outcome) -> u32 {
-        match outcome {
-            Outcome::Won => self.bet.saturating_mul(2),
-            Outcome::Drawn => self.bet,
-            Outcome::Lost | Outcome::Busted => 0,
         }
     }
 }

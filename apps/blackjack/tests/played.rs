@@ -71,3 +71,23 @@ fn settings_that_could_not_be_read_are_not_lost() {
     let slot = close(stage);
     assert_eq!(slot.text("blackjack.settings"), Some(THEIRS.replace("RoundPrice: 30", "RoundPrice: 40").as_str()));
 }
+
+/// Any key goes past a card on its way, and one that is a little late for that asks for no other card.
+#[test]
+fn a_key_for_a_card_that_just_came_draws_no_other() {
+    const HAND: &str = "Filetype: Oxiflipper Blackjack\nVersion: 1\nMoney: 940\nBet: 50\nDealer: 10H 6S\n\
+                        Player: 2D 2C\nStays: false\n";
+    // A card takes 800 ms.
+    for (wait, count) in [(400, 3), (790, 3), (800, 3), (1_090, 3), (1_110, 4)] {
+        let mut stage = open(&Slot::new(Card::In(&[("game.txt", HAND)])));
+        stage.press(Key::Ok);
+        stage.down(Key::Ok);
+        stage.wait(60);
+        stage.up(Key::Ok);
+        stage.wait(wait - 60);
+        stage.tap(Key::Ok);
+        let slot = close(stage);
+        let player = slot.text("game.txt").and_then(|text| text.lines().find_map(|line| line.strip_prefix("Player: ")));
+        assert_eq!(player.map(|cards| cards.split(' ').count()), Some(count), "after {wait} ms");
+    }
+}

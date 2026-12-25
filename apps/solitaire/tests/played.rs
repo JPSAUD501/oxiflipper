@@ -63,3 +63,24 @@ fn a_best_time_that_was_not_saved_is_saved_once_there_is_a_card() {
         assert_eq!(line(stage.slot(), "Time: "), None, "the game is over");
     }
 }
+
+/// Also while the last card is on its way home: a game that is not in the file was won, and its time is there.
+#[test]
+fn a_game_that_finishes_is_there_or_won_whenever_it_is_left() {
+    for wait in (0..2_000).step_by(50) {
+        let mut stage =
+            Stage::<Solitaire>::play(scene("when it can finish by itself"), Language::English, Turn::Landscape);
+        stage.hold(Key::Ok, 510);
+        stage.wait(wait);
+        stage.press(Key::Back);
+        let (best, time) = (line(stage.slot(), "Best: "), line(stage.slot(), "Time: "));
+        let is_won = best.as_deref() != Some("400");
+        assert_eq!(time.is_none(), is_won, "after {wait} ms: {best:?}, {time:?}");
+        // Only when there is no game to go on with are new cards dealt, here and the next time.
+        let again = Stage::<Solitaire>::new(stage.slot().clone(), Language::English, Turn::Landscape);
+        stage.press(Key::Ok);
+        for app in [stage.app(), again.app()] {
+            assert_eq!(app.wakes().is_some(), is_won, "after {wait} ms");
+        }
+    }
+}

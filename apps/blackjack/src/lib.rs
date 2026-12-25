@@ -11,12 +11,13 @@ mod settings;
 mod table;
 mod words;
 
+use oxiflipper_cards::Deck;
 use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Row, Touch, View, step};
 use oxiflipper_kit::{
     About, App, Both, Change, Fault, Group, Language, License, Origin, Scene, Step as Do, Trouble, With,
 };
 
-use round::{Outcome, Round, Turn, total};
+use round::{Outcome, Play, Round, Turn};
 use saved::{Game, Table};
 use settings::{Setting, Settings};
 use words::{WORDS, Words, dollars, seconds};
@@ -25,6 +26,9 @@ use words::{WORDS, Words, dollars, seconds};
 const FRAME: u32 = 40;
 /// No card is longer on its way and no message stays longer, whatever a file says.
 const LONGEST: u32 = 10_000;
+/// A key this soon after the picture changed by itself came for what was there before, as the shell has it for all
+/// other screens.
+const SETTLE: u32 = 300;
 
 pub struct Blackjack {
     settings: Settings,
@@ -33,17 +37,17 @@ pub struct Blackjack {
     /// They are not on the card yet.
     has_new_settings: bool,
     screen: Screen,
-    /// What the money is now, without what is on the table.
-    money: u32,
+    play: Play,
     /// The most that there ever was, as far as this app knows.
     best: u32,
-    round: Option<Round>,
     /// Something of the game is not on the card yet.
     is_new: bool,
     step: Step,
     /// When it began, and when the picture last moved.
     since: u32,
     moved: u32,
+    /// When the table came, or something else for the keys to do came to it by itself.
+    settles: Option<u32>,
     /// What OK does. It stays from one card to the next.
     choice: Choice,
     /// Why something is not on the card.
@@ -139,15 +143,14 @@ impl Blackjack {
     fn new_game(&mut self, with: &mut With<'_>) -> Change {
         self.read_settings(with);
         // Momentum ends the game at once when the first round costs more than there is.
-        self.money = self.settings.money.max(self.settings.price);
-        self.best = self.best.max(self.money);
+        self.play = Play { money: self.settings.money.max(self.settings.price), round: None };
+        self.best = self.best.max(self.play.money);
         self.new_round(with);
         self.go_on(with)
     }
 
     fn new_round(&mut self, with: &mut With<'_>) {
-        self.money -= self.settings.price.min(self.money);
-        self.round = Some(Round::new(self.settings.price, with.random));
+        self.play.begin(self.settings.price, Deck::new(with.random));
         self.choice = Choice::Hit;
         self.begin(Step::Deal(0), with);
     }
@@ -163,13 +166,13 @@ impl Blackjack {
     /// The table is there again, and what went on there begins its time again.
     fn go_on(&mut self, with: &With<'_>) -> Change {
         // The price may be another one since.
-        self.screen = if self.round.is_none() && self.money < self.settings.price {
+        self.screen = if self.play.round.is_none() && !self.play.can_begin(self.settings.price) {
             self.is_new = true;
             Screen::Menu { menu: Menu::Over, selected: 0 }
         } else {
             Screen::Table
         };
-        (self.since, self.moved) = (with.now, with.now);
+        (self.since, self.moved, self.settles) = (with.now, with.now, Some(with.now));
         Change::Opened
     }
 
@@ -192,13 +195,13 @@ impl Blackjack {
             Step::Deal(_) | Step::Draw { is_dealers: false } => self.ask_or_tell(with),
             Step::Draw { is_dealers: true } | Step::Say(Notice::DealersTurn) => self.play_dealer(with),
             Step::Say(Notice::NewRound) => self.new_round(with),
-            Step::Say(Notice::Outcome(_)) if self.money < self.settings.price => {
-                self.round = None;
+            Step::Say(Notice::Outcome(_)) if !self.play.can_begin(self.settings.price) => {
+                self.play.round = None;
                 self.screen = Screen::Menu { menu: Menu::Over, selected: 0 };
                 self.keep(with);
             }
             Step::Say(Notice::Outcome(_)) => {
-                self.round = None;
+                self.play.round = None;
                 self.begin(Step::Say(Notice::NewRound), with);
             }
         }
@@ -206,16 +209,16 @@ impl Blackjack {
 
     /// The player has all the cards of now.
     fn ask_or_tell(&mut self, with: &mut With<'_>) {
-        match self.round.as_ref().map(Round::turn) {
+        match self.play.round.as_ref().map(Round::turn) {
             Some(Turn::Player) => {
-                if self.choice == Choice::Double && !self.can_double() {
+                if self.choice == Choice::Double && !self.play.can_double() {
                     self.choice = Choice::Hit;
                 }
                 self.begin(Step::Choose, with);
             }
             Some(Turn::Over(Outcome::Busted)) => self.end(Outcome::Busted, with),
             _ => {
-                if let Some(round) = &mut self.round {
+                if let Some(round) = &mut self.play.round {
                     round.is_dealers = true;
                 }
                 self.begin(Step::Say(Notice::DealersTurn), with);
@@ -224,7 +227,7 @@ impl Blackjack {
     }
 
     fn play_dealer(&mut self, with: &mut With<'_>) {
-        let Some(round) = &mut self.round else { return };
+        let Some(round) = &mut self.play.round else { return };
         if let Turn::Over(outcome) = round.turn() {
             return self.end(outcome, with);
         }
@@ -234,23 +237,18 @@ impl Blackjack {
 
     /// The money moves as soon as it is known where to, so that it is right wherever the person stops.
     fn end(&mut self, outcome: Outcome, with: &mut With<'_>) {
-        let pays = self.round.as_ref().map_or(0, |round| round.pays(outcome));
-        self.money = self.money.saturating_add(pays);
-        self.best = self.best.max(self.money);
+        self.play.end(outcome);
+        self.best = self.best.max(self.play.money);
         self.begin(Step::Say(Notice::Outcome(outcome)), with);
     }
 
-    fn can_double(&self) -> bool {
-        self.round.as_ref().is_some_and(|round| self.money >= round.bet)
-    }
-
     fn choices(&self) -> impl Iterator<Item = Choice> + use<> {
-        let can_double = self.can_double();
+        let can_double = self.play.can_double();
         Choice::ALL.into_iter().filter(move |choice| *choice != Choice::Double || can_double)
     }
 
     fn choose(&mut self, with: &mut With<'_>) {
-        let Some(round) = &mut self.round else { return };
+        let Some(round) = &mut self.play.round else { return };
         match self.choice {
             Choice::Hit => {
                 round.draw();
@@ -261,15 +259,17 @@ impl Blackjack {
                 self.begin(Step::Say(Notice::DealersTurn), with);
             }
             Choice::Double => {
-                self.money -= round.bet.min(self.money);
-                round.double();
+                self.play.double();
                 self.begin(Step::Draw { is_dealers: false }, with);
             }
         }
     }
 
-    fn play(&mut self, touch: Touch, with: &mut With<'_>) -> Change {
+    fn press(&mut self, touch: Touch, with: &mut With<'_>) -> Change {
         let Touch::Press(key) = touch else { return Change::Stay };
+        if self.settles.is_some_and(|since| with.now.wrapping_sub(since) < SETTLE) {
+            return Change::Stay;
+        }
         if self.step != Step::Choose {
             // Any key goes past what only moves.
             self.advance(with);
@@ -290,7 +290,7 @@ impl Blackjack {
 
     /// The round is over, and its money is where it goes.
     fn is_settled(&self) -> bool {
-        self.round.is_none() || matches!(self.step, Step::Say(Notice::Outcome(_)))
+        self.play.round.is_none() || matches!(self.step, Step::Say(Notice::Outcome(_)))
     }
 
     fn keep(&mut self, with: &mut With<'_>) {
@@ -300,15 +300,15 @@ impl Blackjack {
         };
         self.trouble = None;
         if self.is_new {
-            let round = self.round.as_ref().filter(|_| !self.is_settled());
+            let round = self.play.round.as_ref().filter(|_| !self.is_settled());
             let table = round.map(|round| Table {
                 bet: round.bet,
                 dealer: round.dealer,
                 player: round.player,
                 is_dealers: round.is_dealers,
             });
-            let is_on = table.is_some() || self.money > 0;
-            let game = (is_on && menu == Menu::Paused).then_some(Game { money: self.money, table });
+            let is_on = table.is_some() || self.play.money > 0;
+            let game = (is_on && menu == Menu::Paused).then_some(Game { money: self.play.money, table });
             match saved::keep(with.files, self.best, game.as_ref()) {
                 Ok(best) => (self.best, self.is_new) = (best, false),
                 Err(trouble) => self.trouble = Some(trouble),
@@ -324,14 +324,15 @@ impl Blackjack {
 
     /// What was on the table as the app closed.
     fn put_back(&mut self, game: Game, with: &mut With<'_>) {
-        self.money = game.money;
-        let on_table = game
+        let round = game
             .table
             .and_then(|table| Round::from_table(table.dealer, table.player, table.bet, table.is_dealers, with.random));
-        self.round = on_table;
-        self.step = match self.round.as_ref().map(Round::turn) {
+        self.play = Play { money: game.money, round };
+        self.step = match self.play.round.as_ref().map(Round::turn) {
             None => Step::Say(Notice::NewRound),
             Some(Turn::Player) => Step::Choose,
+            // The last card comes once more, and then it says that it was one too many.
+            Some(Turn::Over(Outcome::Busted)) => Step::Draw { is_dealers: false },
             // It says again whose turn it is, or how the round ended.
             Some(_) => Step::Say(Notice::DealersTurn),
         };
@@ -345,7 +346,7 @@ impl Blackjack {
             // Who still plays when the game ends does not begin another one.
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
             Some(Entry::Settings) => show(Row::new(words.settings, Action::press(words.open)).detail(Detail::More)),
-            Some(Entry::Money) => show(Row::fact(words.money, dollars(self.money).as_str())),
+            Some(Entry::Money) => show(Row::fact(words.money, dollars(self.play.money).as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, dollars(self.best).as_str())),
             Some(Entry::NotSaved(trouble)) => {
                 show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
@@ -361,7 +362,7 @@ impl Blackjack {
         show(&View::new(title, Content::List(list)));
     }
 
-    fn show_settings(&self, selected: usize, words: &Words, show: &mut dyn FnMut(&View<'_>)) {
+    fn show_settings(&self, menu: Menu, selected: usize, words: &Words, show: &mut dyn FnMut(&View<'_>)) {
         let Settings { card, notice, money, price, .. } = self.settings;
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let (name, value) = match Setting::ALL[at] {
@@ -374,16 +375,23 @@ impl Blackjack {
             show(Row::fact(name, "").detail(Detail::Choice(value.as_str().into())));
         };
         let list = List { count: Setting::ALL.len(), selected, row: &row, empty: None };
-        show(&View::new(words.settings, Content::List(list)));
+        // The next round of the game that is paused would be its end.
+        let is_too_much =
+            menu == Menu::Paused && Setting::ALL.get(selected) == Some(&Setting::Price) && !self.play.can_begin(price);
+        show(&View::new(if is_too_much { words.too_much } else { words.settings }, Content::List(list)));
     }
 
     /// What is on the screen, for whoever does not see the picture.
     fn title(&self, words: &Words) -> Line {
-        let cards = self.round.as_ref().map(|round| (total(&round.player), total(&round.dealer[1..])));
-        let (you, dealer) = cards.unwrap_or_default();
-        let money = dollars(self.money);
-        let title = words.title;
-        Line::from_format(format_args!("{title}, {}: {you}, {}: {dealer}, {}", words.you, words.dealer, money.as_str()))
+        let (dealer, you) = self.counts();
+        let money = dollars(self.play.money);
+        let (between, now) = match self.step {
+            Step::Choose => (", ", self.choice.word(words)),
+            Step::Say(notice) => (", ", words.says(notice)),
+            Step::Deal(_) | Step::Draw { .. } => ("", ""),
+        };
+        let Words { title, you: name, dealer: other, .. } = words;
+        Line::from_format(format_args!("{title}, {name}: {you}, {other}: {dealer}, {}{between}{now}", money.as_str()))
     }
 }
 
@@ -416,13 +424,13 @@ impl App for Blackjack {
             are_settings_missing: true,
             has_new_settings: false,
             screen: Screen::Menu { menu: Menu::Start, selected: 0 },
-            money: 0,
+            play: Play { money: 0, round: None },
             best: saved.best.unwrap_or(0),
-            round: None,
             is_new: false,
             step: Step::Say(Notice::NewRound),
             since: with.now,
             moved: with.now,
+            settles: None,
             choice: Choice::Hit,
             trouble: None,
         };
@@ -442,7 +450,7 @@ impl App for Blackjack {
                 show(&View::new(self.title(words).as_str(), Content::Drawing(&picture)));
             }
             Screen::Menu { menu, selected } => self.show_menu(menu, selected, language, show),
-            Screen::Settings { selected, .. } => self.show_settings(selected, words, show),
+            Screen::Settings { menu, selected } => self.show_settings(menu, selected, words, show),
         }
     }
 
@@ -452,7 +460,7 @@ impl App for Blackjack {
             Screen::Table | Screen::Settings { .. } => Setting::ALL.len(),
         };
         let (menu, at) = match &mut self.screen {
-            Screen::Table => return self.play(touch, with),
+            Screen::Table => return self.press(touch, with),
             Screen::Settings { selected, .. } => {
                 match touch {
                     Touch::Press(key @ (Key::Left | Key::Right)) | Touch::Repeat(key @ (Key::Left | Key::Right)) => {
@@ -515,6 +523,10 @@ impl App for Blackjack {
         self.moved = with.now;
         if self.lasts().is_some_and(|time| with.now.wrapping_sub(self.since) >= time) {
             self.advance(with);
+            // From one card to the next, any key still does the same.
+            if matches!(self.step, Step::Choose | Step::Say(Notice::Outcome(_))) {
+                self.settles = Some(with.now);
+            }
         }
         self.seen()
     }
@@ -587,6 +599,11 @@ mod scenes {
                 "Filetype: Blackjack config file\nVersion: 1\nMessageDuration: 100\n",
             )]),
             steps: &[DOWN, OK, DOWN, DOWN, DOWN, Do::Press(Key::Left)],
+        },
+        Scene {
+            name: "a bet that is too much for the game that is paused",
+            card: LAST,
+            steps: &[Do::Press(Key::Up), Do::Press(Key::Up), Do::Press(Key::Up), OK, DOWN],
         },
         Scene { name: "while a card is on its way", card: EMPTY, steps: &[OK, Do::Wait(1_000)] },
         Scene { name: "what to do", card: SOME, steps: &[OK] },
