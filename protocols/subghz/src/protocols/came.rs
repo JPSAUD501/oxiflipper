@@ -71,7 +71,7 @@ impl Kind for Came {
     }
 
     fn pulse(code: &Code, at: u32) -> Option<Pulse> {
-        // Each kind of receiver wants another silence before a code. Upstream measured these.
+        // Each kind of remote has another silence before a code, as upstream has them.
         let silence = SHORT
             * match code.bits() {
                 24 | 42 => 76,

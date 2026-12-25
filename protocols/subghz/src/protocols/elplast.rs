@@ -6,7 +6,7 @@ use super::Kind;
 use super::pairs::{Ears, End, Paired, Sent, Shape, Window};
 use crate::{Code, Protocol, Refused, Secret};
 
-/// The remotes P-11B and 3BK, also sold as E.C.A. Nobody knows what their bits mean.
+/// The remotes P-11B and 3BK, also sold as E.C.A. Upstream does not say what their bits mean.
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Elplast;
 

@@ -3,7 +3,7 @@
 //! What most remotes with a fixed code have in common: a start that is easy to tell, and bits of two pulses whose
 //! lengths say which bit it is.
 //!
-//! What differs is data, so all of them share the same few instructions, and one more costs about a hundred bytes.
+//! What differs is data, so all of them share the same few instructions.
 
 use core::marker::PhantomData;
 
@@ -24,6 +24,11 @@ impl Window {
     /// Around a length. One that is off by the whole tolerance does not count, as in [`Pulse::is_near`].
     pub const fn near(expected: u32, tolerance: u32) -> Self {
         Self { shortest: (expected + 1).saturating_sub(tolerance) as u16, longest: (expected + tolerance - 1) as u16 }
+    }
+
+    /// Both of these count.
+    pub const fn between(shortest: u32, longest: u32) -> Self {
+        Self { shortest: shortest as u16, longest: longest as u16 }
     }
 
     /// Whatever lasts at least this long.
@@ -121,10 +126,11 @@ impl Hearing {
                     self.step = Step::First;
                     return Heard::Nothing;
                 }
-                let is_zero = shape.zero[0].has(first);
+                let is_one = shape.one[0].has(first);
                 match end {
-                    End::Second(end) if end.has(length) && (is_zero || shape.one[0].has(first)) => {
-                        self.bits.push(!is_zero);
+                    // A pulse that fits both says nothing.
+                    End::Second(end) if end.has(length) && is_one != shape.zero[0].has(first) => {
+                        self.bits.push(is_one);
                         return self.over(shape, pulse);
                     }
                     End::Stop(end) if end.has(length) => return self.over(shape, pulse),

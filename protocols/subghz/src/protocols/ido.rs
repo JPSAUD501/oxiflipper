@@ -6,7 +6,7 @@ use super::Kind;
 use super::pairs::{Ears, End, Paired, Shape, Window};
 use crate::{Code, Fact, Protocol, Secret};
 
-/// The rolling code of iDo. Nobody knows how to make the next one.
+/// The rolling code of iDo. Upstream has no way to make the next one.
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Ido;
 

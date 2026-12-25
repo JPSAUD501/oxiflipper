@@ -7,7 +7,7 @@ use super::pairs::{Ears, End, Paired, Preamble, Sent, Shape, Window};
 use crate::sender::Find;
 use crate::{Code, Fact, Protocol, Refused, Secret};
 
-/// A gate remote. The last byte looks like a check, but nobody knows how to make it.
+/// A gate remote. The last byte looks like a check, and upstream has no way to make it.
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct NeroRadio;
 

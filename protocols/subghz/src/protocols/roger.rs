@@ -61,7 +61,7 @@ impl Kind for Roger {
             (last, button) if old == Some(last) => button,
             (0x23, 1) => 0x20,
             (0x20, 2) => 0x23,
-            // Nobody has seen what the other buttons of such a remote send.
+            // Upstream knows no other pair.
             _ => return Err(Refused::NoSuchButton),
         };
         let button = u64::from(remote.button & 0xF);

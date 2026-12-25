@@ -28,7 +28,8 @@ impl Paired for Mastercode {
         level: Level::Low,
         head: &[GAP],
         zero: [Window::near(SHORT, TOLERANCE), Window::near(LONG, TOLERANCE * 8)],
-        one: [Window::near(LONG, TOLERANCE * 8), Window::near(SHORT, TOLERANCE)],
+        // What is short enough for a 0 is no 1, although the tolerance would allow both.
+        one: [Window::between(SHORT + TOLERANCE, LONG + TOLERANCE * 8 - 1), Window::near(SHORT, TOLERANCE)],
         end: End::Second(GAP),
     };
 }

@@ -7,7 +7,7 @@ use super::pairs::{Ears, End, Paired, Preamble, Sent, Shape, Window};
 use crate::sender::Find;
 use crate::{Code, Protocol, Refused, Secret};
 
-/// A gate remote. Nobody knows what its bits mean.
+/// A gate remote. Upstream does not say what its bits mean.
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct NeroSketch;
 
