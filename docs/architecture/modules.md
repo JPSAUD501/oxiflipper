@@ -35,9 +35,9 @@ Until every byte is right, nothing of the file runs, and after a refusal its mem
 
 ## Memory
 
-[`memory.x`](../../firmware/memory.x) gives the first 52 KB of RAM to what is always there, with the stack at their end. The other 140 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing gets the lowest gap that it fits in and stays there, because it has addresses of itself. Today what is always there takes 7 KB without the stack.
+[`memory.x`](../../firmware/memory.x) gives the first 52 KB of RAM to what is always there, with the stack at their end. The other 140 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing gets the lowest gap that it fits in and stays there, because it has addresses of itself. Today what is always there takes 16 KB without the stack.
 
-The arena is where it is so that the memory protection of the chip can cover it to the byte with three of its eight regions. A region is a power of two in size, starts at a multiple of it, and can leave out any of its eighths (**Read** in the ARMv7-M Architecture Reference Manual, B3.5). Nobody uses the protection yet.
+The arena is where it is so that the memory protection of the chip can cover it to the byte with three of its eight regions. A region is a power of two in size, starts at a multiple of it, and can leave out any of its eighths (**Read** in the ARMv7-M Architecture Reference Manual, B3.5). Regions 6 and 7 are of [`crash.rs`](../../firmware/src/crash.rs), and the others are free.
 
 | Region | Size | Eighths that are left out | What it covers |
 | --- | --- | --- | --- |
@@ -72,7 +72,7 @@ The call itself costs the same everywhere. A generic one carries its drivers wit
 
 **An area opens with its `Default`, and not from a constant.** A constant is in the file whole, with every zero of a list that is still empty. It was 4 KB of infrared.
 
-**A module that panics stops the device,** as any other code of ours. The log has the file and the line in the module, without the message: the code that puts one together would be in each module.
+**A module that panics restarts the device,** as any other code of ours. The report of the crash has the file and the line in the module, without the message: the code that puts one together would be in each module.
 
 ## What it costs
 

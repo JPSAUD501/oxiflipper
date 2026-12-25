@@ -14,7 +14,7 @@ scripts/emulator/boot.py target/thumbv7em-none-eabihf/release/oxiflipper \
 [`boot.py`](../../scripts/emulator/boot.py) lists its steps and what each exit code means at its top. The two things to know:
 
 - **`expect` takes the pictures of `cargo screens`.** The display of the emulator has to be the same dot for dot, so a picture we already keep is also the test of the firmware that draws it. Where the device shows what no picture knows, such as its battery, give the screen as text, with a `?` for those dots. Expect the home before the first key: the display comes on before the firmware listens to a long press.
-- **A crash is an answer.** It ends with 1, and nothing else does: a wrong call, an emulator that stopped and a mistake in the script have codes of their own. It names the function and the line where the chip stopped. After a panic that is always the panic handler. Which line panicked, and why, is in the log, and reading that takes an ELF and `defmt-print` in the `PATH` (`cargo install --locked defmt-print`).
+- **A crash is an answer.** It ends with 1, and nothing else does: a wrong call, an emulator that stopped and a mistake in the script have codes of their own. It names the function and the line where the chip stopped. Our own firmware starts again after a crash, and its record of it stays in memory, which is how `boot.py` knows. What went wrong is in the log, and reading that takes an ELF and `defmt-print` in the `PATH` (`cargo install --locked defmt-print`).
 
 It also boots a release of Momentum, an update package as it is downloaded, and ends with 1 when that crashes too: Momentum halts, or starts again and shows a message. The next key wipes that message and the only trace of the crash, so `boot.py` looks for it before each key. A script that presses keys through `flipperemu` has to do the same. That is the way to ask whether a failure is ours or the emulator's, and to see how upstream behaves without a device. For more than keys and the screen, such as cards, radio signals, a serial port or GDB, call `flipperemu` in the emulator's folder. Its README is long and exact.
 
@@ -24,6 +24,10 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 | --- | --- |
 | Starting, clocks, interrupts, display, keys, crashes | Yes. Ours sleeps in `wfi`, and needs patch 3 for its keys to come in time. |
 | A clock on LPTIM1 | Yes, when it holds with patch 2 and without it, as ours does in its [test](hardware.md#lptim1-keeps-the-time). Not imitated are the time that the timer needs to take an alarm, and the tick between a match and its flag (**Read** in ST's errata ES0394, 2.11.3). |
+| The battery, the charger, the cable, turning off | Yes, with `set` in `boot.py`. The charger there makes no 5 V. |
+| The date and its alarm | Yes, by the clock of this computer, so an hour takes an hour. |
+| Deep sleep, the watchdog, a crystal that stops | No. It waits instead of stopping its clocks, and its watchdog never restarts anything. |
+| Crashes that are told after the restart, ST's bootloader | Yes: [`run.py`](../../scripts/services-test/run.py) makes every kind of crash, one after the other, and then rests with alarms. The bootloader is a loop in its place. |
 | The radio stack and the SD card | Momentum uses both there. Ours does not use them yet. |
 | How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. |
 | Limits in microseconds, noise, a radio in the air, contrast of the display | No. |
