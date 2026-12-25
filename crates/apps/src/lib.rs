@@ -26,6 +26,7 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_combo_cracker::ComboCracker>();
     visit.visit::<oxiflipper_counter::Counter>();
     visit.visit::<oxiflipper_flappy_bird::App>();
+    visit.visit::<oxiflipper_flip_crypt::FlipCrypt>();
     visit.visit::<oxiflipper_game15::Game15>();
     visit.visit::<oxiflipper_geometry_flip::GeometryFlip>();
     visit.visit::<oxiflipper_heap_defence::HeapDefence>();
