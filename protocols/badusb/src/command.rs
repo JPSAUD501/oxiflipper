@@ -3,7 +3,7 @@
 use core::num::{IntErrorKind, ParseIntError};
 use core::str::FromStr;
 
-use oxiflipper_hid::{Address, BluetoothIdentity, Buttons, Key, Media, Modifiers, UsbIdentity, usb};
+use oxiflipper_hid::{Address, Buttons, Key, Media, Modifiers, Name, UsbIdentity, usb};
 
 use crate::{Layout, names};
 
@@ -12,14 +12,13 @@ use crate::{Layout, names};
 pub enum Fault {
     /// No command and no key has this name.
     Unknown,
-    /// A command, which is not text, has more than 128 bytes.
+    /// The line has more than 128 bytes, and the command may go on after them. A text can have any length.
     LineTooLong,
     MissingValue,
     NotANumber,
     NumberTooBig,
     /// The layout has no key for this letter.
     NoKey(char),
-    NothingHeld,
     /// A keyboard says up to six keys at once. Modifiers and the buttons of the mouse do not count.
     TooManyKeys,
 }
@@ -40,8 +39,8 @@ pub enum Doubt {
     /// The identity is only taken from the first command. The computer already knows the device when the others come.
     IdentityTooLate,
     IdentityNotUnderstood,
-    /// A name has more letters than there is room for, and only the first are said.
-    NameTooLong,
+    /// A name has more letters than there is room for, or some that are not UTF-8. Only the first are said.
+    NameCut,
 }
 
 /// Who the device should say it is, and with that, which way the script wants to take to the computer.
@@ -50,7 +49,11 @@ pub enum Doubt {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Identity {
     Usb(UsbIdentity),
-    Bluetooth(BluetoothIdentity),
+    /// An address that is None was not given. See `BluetoothIdentity::of` for what stands in its place.
+    Bluetooth {
+        address: Option<Address>,
+        name: Name<19>,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -193,7 +196,23 @@ impl Parsed {
     pub const NOTHING: Self = Self { command: Command::Nothing, doubt: None };
 
     /// What a line says that has no space at its ends. What a text says is not in the line: see [`Command::Text`].
-    pub fn read(line: &str, layout: &Layout) -> Result<Self, Fault> {
+    ///
+    /// When the line goes on after what is here, `cut` says why that could not be kept. It does not matter when the
+    /// command is over before the end.
+    pub fn read(line: &str, cut: Option<Fault>, layout: &Layout) -> Result<Self, Fault> {
+        let mut parsed = Self::read_whole(line, layout)?;
+        if let Some(cut) = cut
+            && parsed.doubt.is_none()
+        {
+            match parsed.command {
+                Command::Identity(_) => parsed.doubt = Some(Doubt::NameCut),
+                _ => return Err(cut),
+            }
+        }
+        Ok(parsed)
+    }
+
+    fn read_whole(line: &str, layout: &Layout) -> Result<Self, Fault> {
         let (name, rest) = line.split_once(is_space).unwrap_or((line, ""));
         let mut values = Values { rest: rest.trim_start(), has_more: false };
         let command = match name {
@@ -312,7 +331,7 @@ fn only_letter(word: &str) -> Result<char, Fault> {
 fn identity(read: Option<(Identity, bool)>) -> Parsed {
     match read {
         Some((identity, is_whole)) => {
-            Parsed { command: Command::Identity(identity), doubt: (!is_whole).then_some(Doubt::NameTooLong) }
+            Parsed { command: Command::Identity(identity), doubt: (!is_whole).then_some(Doubt::NameCut) }
         }
         None => Parsed { command: Command::Nothing, doubt: Some(Doubt::IdentityNotUnderstood) },
     }
@@ -320,33 +339,39 @@ fn identity(read: Option<(Identity, bool)>) -> Parsed {
 
 /// `046D:C529 Manufacturer:Product`, with the names or without. A number of zero stands for the usual one.
 fn usb_identity(value: &str) -> Option<(Identity, bool)> {
-    let (numbers, names) = value.split_once(is_space).unwrap_or((value, ""));
-    let (vendor, product) = numbers.split_once(':')?;
-    let number = |text: &str, usual| match u16::from_str_radix(text, 16) {
-        Ok(0) => Some(usual),
-        number => number.ok(),
-    };
+    let (vendor, rest) = hexadecimal(value)?;
+    let (product, rest) = hexadecimal(rest.strip_prefix(':')?.trim_start())?;
+    // What is written against the number is not part of it, and not of the names either.
+    let names = rest.split_once(is_space).map_or("", |(_, names)| names.trim_start());
     let (manufacturer, name) = names.split_once(':').unwrap_or((names, ""));
+    let or_usual = |number, usual| if number == 0 { usual } else { number };
     let identity = UsbIdentity {
-        vendor: number(vendor, usb::VENDOR)?,
-        product: number(product, usb::PRODUCT)?,
-        manufacturer: oxiflipper_hid::Name::new(manufacturer),
-        name: oxiflipper_hid::Name::new(name),
+        vendor: or_usual(vendor, usb::VENDOR),
+        product: or_usual(product, usb::PRODUCT),
+        manufacturer: Name::new(manufacturer),
+        name: Name::new(name),
     };
     let is_whole = identity.manufacturer.as_str() == manufacturer && identity.name.as_str() == name;
     Some((Identity::Usb(identity), is_whole))
 }
 
-/// `AA:BB:CC:DD:EE:FF Name`. Anything can be between the numbers.
+/// `AA:BB:CC:DD:EE:FF Name`. Each number has its place, and any one letter can be between two of them.
 fn bluetooth_identity(value: &str) -> Option<(Identity, bool)> {
-    let (numbers, name) = value.split_once(is_space).unwrap_or((value, ""));
     let mut address = [0; 6];
-    if numbers.len() != address.len() * 3 - 1 {
-        return None;
-    }
     for (i, byte) in address.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(numbers.get(i * 3..i * 3 + 2)?, 16).ok()?;
+        let (number, _) = hexadecimal(value.get(i * 3..i * 3 + 2)?.trim_start())?;
+        *byte = u8::try_from(number).ok()?;
     }
-    let identity = BluetoothIdentity { address: Address(address), name: oxiflipper_hid::Name::new(name) };
-    Some((Identity::Bluetooth(identity), identity.name.as_str() == name))
+    let mut rest = value.get(address.len() * 3 - 1..)?.chars();
+    rest.next();
+    let name = Name::new(rest.as_str());
+    Some((Identity::Bluetooth { address: Address::chosen(address), name }, name.as_str() == rest.as_str()))
+}
+
+/// The number that the text starts with, with `0x` before it or without, and what follows it.
+fn hexadecimal(text: &str) -> Option<(u16, &str)> {
+    let text = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")).unwrap_or(text);
+    let digits = text.bytes().take_while(u8::is_ascii_hexdigit).count();
+    let (number, rest) = text.split_at(digits);
+    Some((u16::from_str_radix(number, 16).ok()?, rest))
 }

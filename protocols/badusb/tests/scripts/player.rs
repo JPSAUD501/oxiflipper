@@ -16,6 +16,8 @@ pub enum Event {
     /// Pauses, or goes on.
     Pause,
     Disconnect,
+    /// The card is pulled out.
+    Unreadable,
 }
 
 /// All that a computer saw, and what the person saw at the end. What is typed is written as the golden files have
@@ -68,6 +70,7 @@ pub fn play(script: &[u8], setup: &Setup) -> Seen {
                 (Event::Pause, Doing::Paused) => run.resume(now),
                 (Event::Pause, _) => run.pause(now),
                 (Event::Disconnect, _) => run.disconnected(now),
+                (Event::Unreadable, _) => run.cannot_read(now),
             }
         }
         let next = events.peek().map(|(at, _)| *at);

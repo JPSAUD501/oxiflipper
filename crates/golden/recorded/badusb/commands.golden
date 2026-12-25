@@ -123,6 +123,21 @@ typed: 01040046 0104004604 01 01040046 010400461E 01
 state: done
 line: 2 of 2
 
+[an empty file]
+link: usb
+script: ""
+typed: 
+state: script error
+line: 0 of 0
+error: 0 ""
+
+[a file of blank lines]
+link: usb
+script: "\n\n\n"
+typed: 
+state: done
+line: 2 of 2
+
 [text]
 link: usb
 script: "STRING Hello, World!"
@@ -458,6 +473,13 @@ typed: +50 01000004 01 +50 01000005 01 +50 01000004 01 01000005 01
 state: done
 line: 3 of 3
 
+[string delay and letters that no layout has]
+link: usb
+script: "STRING_DELAY 50\nSTRING a\xC3\xA9b"
+typed: +50 01000004 01 +150 01000005 01
+state: done
+line: 2 of 2
+
 [string delay and default delay]
 link: usb
 script: "DEFAULT_DELAY 200\nSTRING_DELAY 50\nSTRING ab\nENTER"
@@ -608,6 +630,13 @@ script: "HOLD a\nHOLD b\nHOLD c\nHOLD d\nHOLD e\nHOLD f\nSTRING g"
 typed: 01000004 0100000405 010000040506 01000004050607 0100000405060708 010000040506070809 01
 state: done
 line: 7 of 7
+
+[hold the same twice]
+link: usb
+script: "HOLD SHIFT\nHOLD SHIFT\nRELEASE SHIFT\nRELEASE SHIFT\nENTER"
+typed: 0102 01 01000028 01
+state: done
+line: 5 of 5
 
 [hold nothing]
 link: usb
@@ -824,6 +853,34 @@ script: "STRING a\nWAIT_FOR_BUTTON_PRESS\nSTRING b"
 typed: 01000004 01
 state: wait for button
 line: 2 of 3
+
+[commands with a long text after them]
+link: usb
+script: "DELAY 100 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nENTER xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nCTRL c xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nMOUSEMOVE 1 2 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nMEDIA MUTE xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nALTCHAR 65 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nREPEAT 1 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n"
+typed: +100 01000028 01 01010006 01 02000102 03E2 03 01000083 01 0104 0104005E 0104 0104005D 0104 01 01000083 01 0104 0104005E 0104 0104005D 0104 01
+state: done
+line: 7 of 7
+
+[a key with many spaces after it]
+link: usb
+script: "ENTER                                                                                                                                                                                                        \nTAB"
+typed: 01000028 01 0100002B 01
+state: done
+line: 2 of 2
+
+[a value after 128 bytes]
+link: usb
+script: "DELAY 000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000005\nTAB"
+typed: +5 0100002B 01
+state: done
+line: 2 of 2
+
+[a long identity]
+link: usb
+script: "ID 1234:abcd Maker:abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnop\nENTER"
+typed: 01000028 01
+state: done
+line: 2 of 2
 
 [a button lets it go on]
 link: usb

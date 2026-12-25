@@ -68,7 +68,6 @@ impl Pose {
         let mut doubt = None;
         match command {
             Command::Hold(chord) => self = fits(&[*chord])?,
-            Command::Release(_) if self == Self::default() => return Err(Fault::NothingHeld),
             Command::Release(chord) => doubt = (!self.release(*chord)).then_some(Doubt::NotHeld),
             Command::Tap(chord) | Command::Globe(chord) => {
                 fits(&[*chord])?;

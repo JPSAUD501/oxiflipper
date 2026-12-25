@@ -23,7 +23,7 @@ fn typed(script: &str) -> String {
 
 #[test]
 fn a_check_finds_each_problem_where_it_is() {
-    let long = format!("DELAY {}", "1".repeat(200));
+    let long = format!("DELAY {}", "0".repeat(200));
     let lines: &[(&str, Option<Trouble>)] = &[
         ("REM the first command is far below", None),
         ("", None),
@@ -37,8 +37,6 @@ fn a_check_finds_each_problem_where_it_is() {
         ("STRING", Some(Trouble::Doubt(Doubt::NothingToType))),
         ("DELAY 100ms", Some(Trouble::Doubt(Doubt::MoreText))),
         ("ENTER now", Some(Trouble::Doubt(Doubt::MoreText))),
-        ("RELEASE a", Some(Trouble::Fault(Fault::NothingHeld))),
-        ("HOLD SHIFT", None),
         ("RELEASE a", Some(Trouble::Doubt(Doubt::NotHeld))),
         ("HELLO", Some(Trouble::Fault(Fault::Unknown))),
         (&long, Some(Trouble::Fault(Fault::LineTooLong))),
@@ -86,6 +84,13 @@ fn six_keys_are_the_most_for_a_check_too() {
         });
         assert_eq!(fault, wanted, "{line}");
     }
+}
+
+#[test]
+fn a_text_that_cannot_be_typed_is_not_taken_for_the_one_before_it() {
+    let script = "STRING abc\nHOLD a\nHOLD b\nHOLD c\nHOLD d\nHOLD e\nHOLD f\nSTRING def ";
+    let found: Vec<(u32, Trouble)> = check(script.as_bytes()).0.iter().map(|p| (p.place.line, p.what)).collect();
+    assert_eq!(found, [(8, Trouble::Fault(Fault::TooManyKeys)), (8, Trouble::Doubt(Doubt::SpacesAtEnd))]);
 }
 
 #[test]
@@ -155,6 +160,10 @@ fn is_pressed_in_the_end(typed: &str) -> bool {
     buttons || last("01").is_some_and(|word| word != "01") || last("03").is_some_and(|word| word != "03")
 }
 
+fn last_event() -> impl Strategy<Value = Event> {
+    prop::sample::select(vec![Event::Ok, Event::Pause, Event::Unreadable])
+}
+
 proptest! {
     #[test]
     fn how_a_file_is_cut_changes_nothing(script in script(), part in 1..300_usize) {
@@ -176,8 +185,8 @@ proptest! {
     }
 
     #[test]
-    fn no_key_stays_down(script in script(), pause in 0..50_u64, stop in 0..200_u64, stops in any::<bool>()) {
-        let events = [(pause, Event::Pause), (pause + stop, if stops { Event::Ok } else { Event::Pause })];
+    fn no_key_stays_down(script in script(), pause in 0..50_u64, stop in 0..200_u64, last in last_event()) {
+        let events = [(pause, Event::Pause), (pause + stop, last)];
         for lamps in [None, Some(DARK)] {
             let seen = play(script.as_bytes(), &Setup { lamps, events: &events, ..Setup::default() });
             prop_assert!(seen.end.is_some());

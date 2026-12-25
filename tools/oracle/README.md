@@ -185,7 +185,19 @@ the cases, with what we type instead.
 - **`SYSRQ` takes the key from the layout.** Linux knows it by its place, so `SYSRQ b` is another request on other
   layouts.
 - **A script from Windows has `\r` in its Bluetooth name,** and one that starts with a byte order mark loses its first line.
+- **The names of an `ID` are what follows the first space of the line.** `ID 1234: abcd Maker:Product` names the maker
+  `abcd Maker`, and with two spaces before `Maker` there are no names. A tab or a space too many elsewhere does the like.
+- **Each byte of a USB name is a letter,** so `ID 1234:abcd Câmera:X`, written in UTF-8, is `CÃ¢mera` to the computer.
+- **A letter that is not typed takes time.** With `STRING_DELAY 50`, `STRING aéb` waits twice for the `é`, once for each
+  byte.
 - **Held keys stay down in a pause.**
+
+In these, Momentum takes what our own code does not:
+
+- **A command that needs more than 128 bytes of its line,** such as `DELAY` with 200 zeros before the number. What only
+  follows a command can have any length, and so can a text.
+- **An identity whose numbers have a sign or more than four digits,** not counting zeros before them. Momentum keeps the
+  last four of `ID 12345:abcde`. Of a USB name that is not UTF-8, we say what comes before the first wrong byte.
 
 ### Flipper Format
 

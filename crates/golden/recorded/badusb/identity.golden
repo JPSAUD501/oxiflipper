@@ -97,6 +97,38 @@ product: BCDE
 manufacturer: "A"
 product_name: "B"
 
+[cable, numbers with 0x]
+script: "ID 0x046D:0XC529 Logitech:Keyboard"
+link: usb
+vendor: 046D
+product: C529
+manufacturer: "Logitech"
+product_name: "Keyboard"
+
+[cable, letters after the numbers]
+script: "ID 1234:abcdh Maker:Product"
+link: usb
+vendor: 1234
+product: ABCD
+manufacturer: "Maker"
+product_name: "Product"
+
+[cable, a space between the numbers]
+script: "ID 1234: abcd Maker:Product"
+link: usb
+vendor: 1234
+product: ABCD
+manufacturer: "abcd Maker"
+product_name: "Product"
+
+[cable, no colon]
+script: "ID 1234 abcd Maker:Product"
+link: usb
+vendor: 1234
+product: C529
+manufacturer: ""
+product_name: ""
+
 [cable, not numbers]
 script: "ID hello:world A:B"
 link: usb
@@ -107,6 +139,70 @@ product_name: ""
 
 [cable, no value]
 script: "ID"
+link: usb
+vendor: 046D
+product: C529
+manufacturer: ""
+product_name: ""
+
+[cable, two spaces before the numbers]
+script: "ID  1234:abcd Maker:Product"
+link: usb
+vendor: 1234
+product: ABCD
+manufacturer: "1234"
+product_name: "abcd Maker:Product"
+
+[cable, two spaces before the names]
+script: "ID 1234:abcd  Maker:Product"
+link: usb
+vendor: 1234
+product: ABCD
+manufacturer: ""
+product_name: ""
+
+[cable, a tab before the names]
+script: "ID 1234:abcd\tMaker:Product"
+link: usb
+vendor: 1234
+product: ABCD
+manufacturer: "234"
+product_name: "abcd\tMaker:Product"
+
+[cable, spaces at the end]
+script: "ID 1234:abcd Maker:Product  "
+link: usb
+vendor: 1234
+product: ABCD
+manufacturer: "Maker"
+product_name: "Product  "
+
+[cable, a product of 120]
+script: "ID 1234:abcd Maker:abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnop\nENTER"
+link: usb
+vendor: 1234
+product: ABCD
+manufacturer: "Maker"
+product_name: "abcdefghijklmnopqrstuvwxyzabcde"
+
+[cable, names that are not UTF-8]
+script: "ID 1234:abcd Maker:C\xE2mera"
+link: usb
+vendor: 1234
+product: ABCD
+manufacturer: "Maker"
+product_name: "C\xE2mera"
+
+[cable, spaces before it]
+script: "  ID 1234:abcd Maker:Product"
+link: usb
+vendor: 046D
+product: C529
+manufacturer: ""
+product_name: ""
+
+[cable, after a mark at the start of the file]
+script: "\xEF\xBB\xBFID 1234:abcd Maker:Product"
 link: usb
 vendor: 046D
 product: C529
@@ -145,6 +241,58 @@ name: "Smart Fridge"
 script: "BLE_ID AA-BB-CC-DD-EE-FF Smart Fridge"
 link: bluetooth
 address: FFEEDDCCBBAA
+name: "Smart Fridge"
+
+[bluetooth, spaces]
+script: "BLE_ID AA BB CC DD EE FF Smart Fridge"
+link: bluetooth
+address: FFEEDDCCBBAA
+name: "Smart Fridge"
+
+[bluetooth, short numbers]
+script: "BLE_ID A: B:CC:DD:EE:FF Smart Fridge"
+link: bluetooth
+address: 0F0E0D0C0B0A
+name: "mart Fridge"
+
+[bluetooth, no separators]
+script: "BLE_ID AABBCCDDEEFF Smart Fridge"
+link: usb
+vendor: 046D
+product: C529
+manufacturer: ""
+product_name: ""
+
+[bluetooth, two spaces before the address]
+script: "BLE_ID  AA:BB:CC:DD:EE:FF Smart Fridge"
+link: usb
+vendor: 046D
+product: C529
+manufacturer: ""
+product_name: ""
+
+[bluetooth, two spaces before the name]
+script: "BLE_ID AA:BB:CC:DD:EE:FF  Smart Fridge"
+link: bluetooth
+address: FFEEDDCCBBAA
+name: " Smart Fridge"
+
+[bluetooth, zeros]
+script: "BLE_ID 00:00:00:00:00:00 Smart Fridge"
+link: bluetooth
+address: 54341326E180
+name: "Smart Fridge"
+
+[bluetooth, the address of the Flipper]
+script: "BLE_ID 80:E1:26:12:34:56 Smart Fridge"
+link: bluetooth
+address: 54341326E180
+name: "Smart Fridge"
+
+[bluetooth, the address of nobody]
+script: "BLE_ID 72:57:AC:D8:7A:6C Smart Fridge"
+link: bluetooth
+address: 54341326E180
 name: "Smart Fridge"
 
 [bluetooth, windows line ends]

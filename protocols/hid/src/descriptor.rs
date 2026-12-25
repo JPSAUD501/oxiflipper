@@ -61,6 +61,8 @@ pub mod usb {
     pub const PRODUCT: u16 = 0xC529;
     /// The release of the device, in its descriptor.
     pub const RELEASE: u16 = 0x0100;
+    /// The version of the class HID, in the descriptor of the interface. Momentum says 1.00.
+    pub const HID_VERSION: u16 = 0x0100;
     /// The subclass and the protocol of the interface say that it can be the keyboard of a BIOS.
     pub const SUBCLASS_BOOT: u8 = 1;
     pub const PROTOCOL_KEYBOARD: u8 = 1;
@@ -69,6 +71,8 @@ pub mod usb {
     pub const PACKET_SIZE: u16 = 16;
     pub const MAX_CONTROL_PACKET_SIZE: u8 = 8;
     pub const MAX_POWER_MA: u16 = 500;
+    /// The attributes of the configuration: it has a battery, and does not wake the computer.
+    pub const ATTRIBUTES: u8 = 0xC0;
     pub const REPORT_MAP: [u8; 139] = super::report_map(2);
 }
 

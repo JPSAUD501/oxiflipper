@@ -5,7 +5,7 @@
 use crate::player::{Event, Setup, play};
 use oxiflipper_badusb::{Check, End, Identity, Layout, Place};
 use oxiflipper_golden::{Case, open};
-use oxiflipper_hid::{BluetoothIdentity, Link, UsbIdentity};
+use oxiflipper_hid::{Address, BluetoothIdentity, Link, UsbIdentity};
 
 fn layout(name: &str) -> Layout {
     let golden = open("badusb/layouts");
@@ -25,6 +25,7 @@ fn ending(end: Option<End>) -> String {
         Some(End::Done) => "done".to_owned(),
         Some(End::Stopped) => "idle".to_owned(),
         Some(End::Disconnected) => "not connected".to_owned(),
+        Some(End::Unreadable) => "file error".to_owned(),
         Some(End::Fault(Place { line, .. }, _)) => format!("script error in line {line}"),
         None => "wait for button".to_owned(),
     }
@@ -113,7 +114,7 @@ fn the_device_says_it_is_the_same() {
     };
     for case in open("badusb/identity").cases() {
         let ours = checked(&case.quoted("script"));
-        let text = |key| String::from_utf8(case.quoted(key)).expect("it is text");
+        let text = |key| String::from_utf8_lossy(&case.quoted(key)).into_owned();
         let momentum = match case.get("link") {
             "usb" => {
                 let number = |key| u16::from_str_radix(case.get(key), 16).expect("a number");
@@ -123,7 +124,10 @@ fn the_device_says_it_is_the_same() {
             _ => (case.get("address").to_owned(), String::new(), text("name")),
         };
         let ours = match ours {
-            Some(Identity::Bluetooth(BluetoothIdentity { mut address, name })) => {
+            Some(Identity::Bluetooth { address, name }) => {
+                // The Flipper of the oracle, in tools/oracle/shim/computer.c.
+                let flipper = Address([0x80, 0xE1, 0x26, 0x12, 0x34, 0x56]);
+                let BluetoothIdentity { mut address, name } = BluetoothIdentity::of(flipper, "Oracle", address, name);
                 address.0.reverse();
                 let address: String = address.0.iter().map(|byte| format!("{byte:02X}")).collect();
                 (address, String::new(), name.as_str().to_owned())
@@ -147,24 +151,41 @@ fn the_device_says_it_is_the_same() {
 
 /// Where we say something else on purpose: the numbers or the address, the manufacturer, and the name.
 const OTHER_IDENTITIES: &[(&str, &str, &str, &str)] = &[
-    // Without names, Momentum takes the numbers for them.
+    // Momentum looks for the names after the first space of the line, and takes for them what it finds there.
     ("cable, only numbers", "(1234, ABCD)", "", ""),
+    ("cable, a space between the numbers", "(1234, ABCD)", "Maker", "Product"),
+    ("cable, two spaces before the numbers", "(1234, ABCD)", "Maker", "Product"),
+    ("cable, two spaces before the names", "(1234, ABCD)", "Maker", "Product"),
+    ("cable, a tab before the names", "(1234, ABCD)", "Maker", "Product"),
+    // It takes the first number, and stays with the link that it had. Here half an identity is none.
+    ("cable, no colon", "(46D, C529)", "", ""),
+    // Spaces at the end of a line are not meant.
+    ("cable, spaces at the end", "(1234, ABCD)", "Maker", "Product"),
+    // Each byte is a letter there, which is right for this file, and wrong for one in UTF-8. Here a name is UTF-8.
+    ("cable, names that are not UTF-8", "(1234, ABCD)", "Maker", "C"),
     // It loses the product when there is no manufacturer, or when that one is too long.
     ("cable, no maker", "(1234, ABCD)", "", "Product"),
     ("cable, a maker of 32", "(1234, ABCD)", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "B"),
     // It cuts the first digit off. A number of five digits is not understood here, and the device stays as it is.
     ("cable, numbers with five digits", "(46D, C529)", "", ""),
-    // It only looks at the first line, comments and empty lines too.
+    // It only looks at the very start of the file. Here the identity can come after comments and empty lines.
+    ("cable, spaces before it", "(1234, ABCD)", "Maker", "Product"),
+    ("cable, after a mark at the start of the file", "(1234, ABCD)", "Maker", "Product"),
     ("cable, on the second line", "(1234, ABCD)", "A", "B"),
     ("cable, after a blank line", "(1234, ABCD)", "A", "B"),
     // The end of a line of Windows gets into the name.
     ("bluetooth, windows line ends", "FFEEDDCCBBAA", "", "Smart Fridge"),
-    // It ignores the address when there is no name.
-    ("bluetooth, no name", "FFEEDDCCBBAA", "", ""),
+    // It ignores the address when there is no name, and when there is a space too many before it.
+    ("bluetooth, no name", "FFEEDDCCBBAA", "", "BadKB Oracle"),
+    ("bluetooth, two spaces before the address", "FFEEDDCCBBAA", "", "Smart Fridge"),
 ];
 
 /// Where we do something else on purpose: what is typed, and how it ends.
 const DIFFERENT: &[(&str, &str, &str)] = &[
+    // There is nothing to do. `Summary::lines` lets a screen say so.
+    ("an empty file", "", "done"),
+    // Without a heap, only the first 128 bytes of a command are kept.
+    ("a value after 128 bytes", "", "script error in line 1"),
     // A command without its value reads its own name from the second letter on.
     ("text without text", "", "done"),
     ("text with enter and without text", "01000028 01", "done"),
@@ -194,8 +215,12 @@ const DIFFERENT: &[(&str, &str, &str)] = &[
     ("delay of zero", "01000004 01 01000005 01", "done"),
     ("repeat zero times", "01000028 01 0100002B 01", "done"),
     ("string delay of zero over the one for all", "01000004 01 01000005 01 +50 01000006 01 +50 01000007 01", "done"),
+    // It waits for each byte of a letter that it does not type.
+    ("string delay and letters that no layout has", "+50 01000004 01 +50 01000005 01", "done"),
     // Nobody means to repeat a comment.
     ("repeat after a comment", "01000028 01 01000028 01 01000028 01 0100002B 01", "done"),
+    // To let go of what is not held does no harm. Momentum stops when nothing is held at all.
+    ("release with nothing held", "", "done"),
     // What is held stays held until it is let go of, whatever is pressed in between.
     ("hold a modifier while typing", "0102 01020004 0102 01020005 0102 01020006 0102 01", "done"),
     ("hold a modifier and tap it", "0101 01010006 0101 0101002B 0101 01", "done"),

@@ -27,8 +27,9 @@ impl Layout {
         Ok(Self(keys))
     }
 
-    /// None when the layout has no key for it. No layout has one for what is not ASCII.
-    pub(crate) fn stroke(&self, letter: char) -> Option<(Modifiers, Key)> {
+    /// The key of a letter, and what is held with it. None when the layout has no key for it. No layout has one for what
+    /// is not ASCII.
+    pub fn stroke(&self, letter: char) -> Option<(Modifiers, Key)> {
         let [key, modifiers] = self.0.get(usize::try_from(u32::from(letter)).ok()?)?.to_le_bytes();
         Some((Modifiers::new(modifiers), Key::new(key)?))
     }

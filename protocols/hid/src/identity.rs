@@ -24,7 +24,7 @@ pub struct UsbIdentity {
     pub name: Name<31>,
 }
 
-/// Who the device says it is by Bluetooth.
+/// Who the device says it is by Bluetooth. Make one with [`BluetoothIdentity::of`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct BluetoothIdentity {
     pub address: Address,
@@ -71,16 +71,30 @@ impl Default for UsbIdentity {
     }
 }
 
+impl Address {
+    /// The one that Momentum's Bluetooth has before it gets a real one. It is the same in every Flipper.
+    const OF_NOBODY: Self = Self([0x72, 0x57, 0xAC, 0xD8, 0x7A, 0x6C]);
+
+    /// What a person wrote as an address. In scripts and in the settings zeros say that there is none.
+    pub fn chosen(bytes: [u8; 6]) -> Option<Self> {
+        (bytes != [0; 6]).then_some(Self(bytes))
+    }
+}
+
 impl BluetoothIdentity {
-    /// The one of a Flipper whose person chose none. The address is next to the Flipper's own, so that a phone that
-    /// knows the Flipper does not take the keyboard for it.
-    pub fn of(flipper: Address, name: &str) -> Self {
-        let mut keyboard = flipper;
-        let [_, _, _, middle, _, last] = &mut keyboard.0;
+    /// What the person chose, and the usual in place of an address or a name that they did not choose. The usual address
+    /// is next to the Flipper's own, so that a phone that knows the Flipper does not take the keyboard for it. So who
+    /// chooses the Flipper's own gets that one too.
+    pub fn of(flipper: Address, flipper_name: &str, address: Option<Address>, name: Name<19>) -> Self {
+        let mut usual = flipper;
+        let [_, _, _, middle, _, last] = &mut usual.0;
         *middle = middle.wrapping_add(1);
         *last ^= 2;
-        let mut full = Name::new("BadKB ");
-        full.push(name);
-        Self { address: keyboard, name: full }
+        let mut usual_name = Name::new("BadKB ");
+        usual_name.push(flipper_name);
+        Self {
+            address: address.filter(|address| ![flipper, Address::OF_NOBODY].contains(address)).unwrap_or(usual),
+            name: if name.is_empty() { usual_name } else { name },
+        }
     }
 }

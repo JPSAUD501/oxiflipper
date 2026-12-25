@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::command::{Command, Way, is_space};
+use crate::command::{Command, Parsed, Way, is_space};
 use crate::hands::Pose;
 use crate::reader::{Piece, Reader};
 use crate::{Doubt, Identity, Layout, Place, Problem, Trouble};
@@ -35,6 +35,7 @@ impl TextCheck {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Summary {
+    /// Zero for a file that is empty. Momentum calls that an error, and a [`crate::Run`] of it is over at once.
     pub lines: u32,
     /// Who the device should say it is. It has to be so before the computer sees the device, so a script does not do this
     /// by itself when it runs.
@@ -91,6 +92,9 @@ impl<'a> Check<'a> {
                 }
             }
             Piece::Command(place, parsed) => {
+                if let Ok(Parsed { command: Command::Text(text), .. }) = parsed {
+                    self.text = TextCheck::new(place, text.way);
+                }
                 let mut tell = |what| found(Problem { place, what });
                 let done = parsed.and_then(|parsed| {
                     parsed.doubt.into_iter().for_each(|doubt| tell(Trouble::Doubt(doubt)));
@@ -104,7 +108,7 @@ impl<'a> Check<'a> {
                 match done {
                     Ok((command, held, doubt)) => {
                         self.held = held;
-                        doubt.or(self.note(place, command)).into_iter().for_each(|doubt| tell(Trouble::Doubt(doubt)));
+                        doubt.or(self.note(command)).into_iter().for_each(|doubt| tell(Trouble::Doubt(doubt)));
                         self.has_command |= command != Command::Nothing;
                     }
                     Err(fault) => {
@@ -124,18 +128,13 @@ impl<'a> Check<'a> {
         }
     }
 
-    fn note(&mut self, place: Place, command: Command) -> Option<Doubt> {
+    fn note(&mut self, command: Command) -> Option<Doubt> {
         match command {
             Command::Nothing => {}
             Command::Identity(_) if self.has_command => return Some(Doubt::IdentityTooLate),
             Command::Identity(identity) => self.identity = Some(identity),
             Command::Repeat(_) => return self.last.is_none().then_some(Doubt::NothingToRepeat),
-            command => {
-                self.last = Some(command);
-                if let Command::Text(text) = command {
-                    self.text = TextCheck::new(place, text.way);
-                }
-            }
+            command => self.last = Some(command),
         }
         None
     }

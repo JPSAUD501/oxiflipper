@@ -205,10 +205,10 @@ fn layouts(oracle: &mut Oracle) -> Vec<Case> {
 fn identities(oracle: &mut Oracle) -> Vec<Case> {
     let mut cases = Vec::new();
     for (name, script) in IDENTITIES {
-        let play = Play { link: "usb", layout: None, script: script.as_bytes(), events: &[] };
+        let play = Play { link: "usb", layout: None, script, events: &[] };
         let Some(seen) = ask(oracle, &play) else { continue };
         let mut case = Case::new(*name);
-        case.add("script", quote(script.as_bytes()));
+        case.add("script", quote(script));
         case.add("link", &seen.interface);
         add_identity(&mut case, &seen.identity);
         cases.push(case);
@@ -244,6 +244,12 @@ fn commands(oracle: &mut Oracle) -> Vec<Case> {
     for (name, script) in COMMANDS {
         add(name, "usb", None, script, &[]);
     }
+    let long = "x".repeat(200);
+    let long_lines: String = LONG_LINES.iter().map(|line| format!("{line} {long}\n")).collect();
+    add("commands with a long text after them", "usb", None, &long_lines, &[]);
+    add("a key with many spaces after it", "usb", None, &format!("ENTER{}\nTAB", " ".repeat(200)), &[]);
+    add("a value after 128 bytes", "usb", None, &format!("DELAY {}5\nTAB", "0".repeat(200)), &[]);
+    add("a long identity", "usb", None, LONG_PRODUCT, &[]);
     for (name, script, events) in EVENTS {
         add(name, "usb", None, script, events);
     }
@@ -253,35 +259,61 @@ fn commands(oracle: &mut Oracle) -> Vec<Case> {
 const A_BIT_OF_ALL: &str = "STRING aZ!\nHOLD CTRL\nTAB\nRELEASE CTRL\nGLOBE f\nMEDIA MUTE\nMOUSEMOVE 1 -1\n\
                             MOUSESCROLL 2\nSYSRQ b\nHOLD a";
 
-const IDENTITIES: &[(&str, &str)] = &[
-    ("cable, all of it", "ID 1234:abcd Flipper Devices:Flipper Zero"),
-    ("cable, only numbers", "ID 1234:abcd"),
-    ("cable, no product", "ID 1234:abcd Maker"),
-    ("cable, no maker", "ID 1234:abcd :Product"),
-    ("cable, short numbers", "ID 1:2 A:B"),
-    ("cable, a colon in the product", "ID 1234:abcd A:B:C"),
-    ("cable, zeros", "ID 0:0 A:B"),
-    ("cable, windows line ends", "ID 1234:abcd Maker:Product\r"),
-    ("cable, names of 31", "ID 1234:abcd aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
-    ("cable, a product of 32", "ID 1234:abcd A:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbB"),
-    ("cable, a maker of 32", "ID 1234:abcd aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA:B"),
-    ("cable, numbers with five digits", "ID 12345:abcde A:B"),
-    ("cable, not numbers", "ID hello:world A:B"),
-    ("cable, no value", "ID"),
-    ("cable, on the second line", "REM first\nID 1234:abcd A:B"),
-    ("cable, after a blank line", "\nID 1234:abcd A:B"),
-    ("bluetooth", "BLE_ID AA:BB:CC:DD:EE:FF Smart Fridge"),
-    ("bluetooth, the old name", "BT_ID aa:bb:cc:dd:ee:ff Smart Fridge"),
-    ("bluetooth, dashes", "BLE_ID AA-BB-CC-DD-EE-FF Smart Fridge"),
-    ("bluetooth, windows line ends", "BLE_ID AA:BB:CC:DD:EE:FF Smart Fridge\r"),
-    ("bluetooth, no name", "BLE_ID AA:BB:CC:DD:EE:FF"),
-    ("bluetooth, not an address", "BLE_ID hello world, it is me"),
-    ("bluetooth, a name of 40", "BLE_ID AA:BB:CC:DD:EE:FF abcdefghijklmnopqrstuvwxyzabcdefghijklmn"),
+/// An identity of more than 128 bytes, and a command after it.
+const LONG_PRODUCT: &str = "ID 1234:abcd Maker:abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrst\
+                            uvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnop\nENTER";
+
+const IDENTITIES: &[(&str, &[u8])] = &[
+    ("cable, all of it", b"ID 1234:abcd Flipper Devices:Flipper Zero"),
+    ("cable, only numbers", b"ID 1234:abcd"),
+    ("cable, no product", b"ID 1234:abcd Maker"),
+    ("cable, no maker", b"ID 1234:abcd :Product"),
+    ("cable, short numbers", b"ID 1:2 A:B"),
+    ("cable, a colon in the product", b"ID 1234:abcd A:B:C"),
+    ("cable, zeros", b"ID 0:0 A:B"),
+    ("cable, windows line ends", b"ID 1234:abcd Maker:Product\r"),
+    ("cable, names of 31", b"ID 1234:abcd aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"),
+    ("cable, a product of 32", b"ID 1234:abcd A:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbB"),
+    ("cable, a maker of 32", b"ID 1234:abcd aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA:B"),
+    ("cable, numbers with five digits", b"ID 12345:abcde A:B"),
+    ("cable, numbers with 0x", b"ID 0x046D:0XC529 Logitech:Keyboard"),
+    ("cable, letters after the numbers", b"ID 1234:abcdh Maker:Product"),
+    ("cable, a space between the numbers", b"ID 1234: abcd Maker:Product"),
+    ("cable, no colon", b"ID 1234 abcd Maker:Product"),
+    ("cable, not numbers", b"ID hello:world A:B"),
+    ("cable, no value", b"ID"),
+    ("cable, two spaces before the numbers", b"ID  1234:abcd Maker:Product"),
+    ("cable, two spaces before the names", b"ID 1234:abcd  Maker:Product"),
+    ("cable, a tab before the names", b"ID 1234:abcd\tMaker:Product"),
+    ("cable, spaces at the end", b"ID 1234:abcd Maker:Product  "),
+    ("cable, a product of 120", LONG_PRODUCT.as_bytes()),
+    ("cable, names that are not UTF-8", b"ID 1234:abcd Maker:C\xE2mera"),
+    ("cable, spaces before it", b"  ID 1234:abcd Maker:Product"),
+    ("cable, after a mark at the start of the file", b"\xEF\xBB\xBFID 1234:abcd Maker:Product"),
+    ("cable, on the second line", b"REM first\nID 1234:abcd A:B"),
+    ("cable, after a blank line", b"\nID 1234:abcd A:B"),
+    ("bluetooth", b"BLE_ID AA:BB:CC:DD:EE:FF Smart Fridge"),
+    ("bluetooth, the old name", b"BT_ID aa:bb:cc:dd:ee:ff Smart Fridge"),
+    ("bluetooth, dashes", b"BLE_ID AA-BB-CC-DD-EE-FF Smart Fridge"),
+    ("bluetooth, spaces", b"BLE_ID AA BB CC DD EE FF Smart Fridge"),
+    ("bluetooth, short numbers", b"BLE_ID A: B:CC:DD:EE:FF Smart Fridge"),
+    ("bluetooth, no separators", b"BLE_ID AABBCCDDEEFF Smart Fridge"),
+    ("bluetooth, two spaces before the address", b"BLE_ID  AA:BB:CC:DD:EE:FF Smart Fridge"),
+    ("bluetooth, two spaces before the name", b"BLE_ID AA:BB:CC:DD:EE:FF  Smart Fridge"),
+    ("bluetooth, zeros", b"BLE_ID 00:00:00:00:00:00 Smart Fridge"),
+    ("bluetooth, the address of the Flipper", b"BLE_ID 80:E1:26:12:34:56 Smart Fridge"),
+    ("bluetooth, the address of nobody", b"BLE_ID 72:57:AC:D8:7A:6C Smart Fridge"),
+    ("bluetooth, windows line ends", b"BLE_ID AA:BB:CC:DD:EE:FF Smart Fridge\r"),
+    ("bluetooth, no name", b"BLE_ID AA:BB:CC:DD:EE:FF"),
+    ("bluetooth, not an address", b"BLE_ID hello world, it is me"),
+    ("bluetooth, a name of 40", b"BLE_ID AA:BB:CC:DD:EE:FF abcdefghijklmnopqrstuvwxyzabcdefghijklmn"),
 ];
 
 /// Each command, and what people write by mistake. `MOUSEMOVE 10` and `MOUSESCROLL` are not here, because Momentum reads
 /// past the end of the line there.
 const COMMANDS: &[(&str, &str)] = &[
+    ("an empty file", ""),
+    ("a file of blank lines", "\n\n\n"),
     ("text", "STRING Hello, World!"),
     ("text with enter", "STRINGLN Hello, World!"),
     ("text with spaces around it", "STRING  a b  "),
@@ -329,6 +361,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("string delay over the one for all", "DEFAULT_STRING_DELAY 50\nSTRING_DELAY 10\nSTRING ab\nSTRING cd"),
     ("string delay of zero over the one for all", "DEFAULT_STRING_DELAY 50\nSTRING_DELAY 0\nSTRING ab\nSTRING cd"),
     ("string delay and a repeat", "STRING_DELAY 50\nSTRING ab\nREPEAT 1"),
+    ("string delay and letters that no layout has", "STRING_DELAY 50\nSTRING a\u{e9}b"),
     ("string delay and default delay", "DEFAULT_DELAY 200\nSTRING_DELAY 50\nSTRING ab\nENTER"),
     ("repeat", "STRING ab\nREPEAT 3\nENTER"),
     ("repeat a delay", "DELAY 100\nREPEAT 3\nENTER"),
@@ -350,6 +383,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("hold seven", "HOLD a\nHOLD b\nHOLD c\nHOLD d\nHOLD e\nHOLD f\nHOLD g"),
     ("hold six with modifiers", "HOLD CTRL\nHOLD SHIFT\nHOLD ALT\nHOLD GUI\nHOLD a\nHOLD b\nHOLD c"),
     ("hold six and tap", "HOLD a\nHOLD b\nHOLD c\nHOLD d\nHOLD e\nHOLD f\nSTRING g"),
+    ("hold the same twice", "HOLD SHIFT\nHOLD SHIFT\nRELEASE SHIFT\nRELEASE SHIFT\nENTER"),
     ("hold nothing", "HOLD"),
     ("hold a word that nobody knows", "HOLD HELLO"),
     ("release with nothing held", "RELEASE a"),
@@ -381,6 +415,9 @@ const COMMANDS: &[(&str, &str)] = &[
     ("mouse with a word", "MOUSEMOVE x y"),
     ("a button before going on", "STRING a\nWAIT_FOR_BUTTON_PRESS\nSTRING b"),
 ];
+
+/// Commands that have all they need long before the end of their line.
+const LONG_LINES: &[&str] = &["DELAY 100", "ENTER", "CTRL c", "MOUSEMOVE 1 2", "MEDIA MUTE", "ALTCHAR 65", "REPEAT 1"];
 
 /// What the person and the computer do while a script runs. A pause ends a wait of Momentum at its next tenth of a
 /// second, so all these are at one.

@@ -15,8 +15,8 @@ pub struct Place {
 
 /// Finds commands and texts in a script that comes byte by byte.
 ///
-/// A command has to fit in here, and is read when its line ends. A text can have any length, so each of its bytes goes
-/// out as it comes.
+/// A command has to fit in here, and is read when its line ends. What follows it in the line does not. A text can have
+/// any length, so each of its bytes goes out as it comes.
 pub(crate) struct Reader {
     state: State,
     command: [u8; LONGEST_COMMAND],
@@ -31,7 +31,8 @@ pub(crate) struct Reader {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
     Command,
-    TooLong,
+    /// A command whose line is longer than what is kept of it.
+    Cut,
     Comment,
     Text,
 }
@@ -122,7 +123,7 @@ impl Reader {
             b'\r' => None,
             _ if is_mark => None,
             _ => match self.state {
-                State::Comment | State::TooLong => None,
+                State::Comment | State::Cut => None,
                 State::Text => {
                     if byte.is_ascii() {
                         self.letter.break_off();
@@ -157,7 +158,9 @@ impl Reader {
                 *slot = byte;
                 self.length += 1;
             }
-            None => self.state = State::TooLong,
+            // Spaces at the end of a line say nothing, however many there are.
+            None if is_space(char::from(byte)) => {}
+            None => self.state = State::Cut,
         }
         None
     }
@@ -175,18 +178,21 @@ impl Reader {
         self.line = Place { line: place.line + 1, offset: self.offset };
         match core::mem::replace(&mut self.state, State::Command) {
             State::Comment => Some(Piece::Command(place, Ok(Parsed::NOTHING))),
-            State::TooLong => Some(Piece::Command(place, Err(Fault::LineTooLong))),
             State::Text => {
                 self.letter.break_off();
                 Some(Piece::TextEnd(self.letter.first.take()))
             }
-            State::Command => {
-                let read = match self.command.get(..length).map(str::from_utf8)? {
-                    Ok(line) => match line.trim_end() {
-                        "" => return None,
-                        line => Parsed::read(line, layout),
-                    },
-                    Err(_) => Err(Fault::Unknown),
+            state => {
+                let chunk = self.command.get(..length)?.utf8_chunks().next()?;
+                let cut = match state {
+                    State::Cut => Some(Fault::LineTooLong),
+                    _ if chunk.invalid().is_empty() => None,
+                    _ => Some(Fault::Unknown),
+                };
+                let read = match (chunk.valid().trim_end(), cut) {
+                    ("", None) => return None,
+                    ("", Some(cut)) => Err(cut),
+                    (line, cut) => Parsed::read(line, cut, layout),
                 };
                 Some(Piece::Command(place, read))
             }

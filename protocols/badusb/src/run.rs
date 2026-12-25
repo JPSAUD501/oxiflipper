@@ -68,6 +68,8 @@ pub enum End {
     Stopped,
     /// The computer went away.
     Disconnected,
+    /// The file cannot be read any more.
+    Unreadable,
     Fault(Place, Fault),
 }
 
@@ -218,6 +220,11 @@ impl<'a> Run<'a> {
         self.file.fill(part);
     }
 
+    /// The file cannot be read, as when the card is pulled out. It ends the script as [`Run::stop`] does.
+    pub fn cannot_read(&mut self, now: u64) {
+        self.finish(now, End::Unreadable);
+    }
+
     /// The computer is there since this time, which can be long ago.
     pub fn connected(&mut self, since: u64) {
         if self.computer == Computer::Away {
@@ -269,8 +276,12 @@ impl<'a> Run<'a> {
 
     /// Ends the script. A key that is going down and up does so first.
     pub fn stop(&mut self, now: u64) {
+        self.finish(now, End::Stopped);
+    }
+
+    fn finish(&mut self, now: u64, end: End) {
         self.count(now);
-        self.end = self.end.or(Some(End::Stopped));
+        self.end = self.end.or(Some(end));
     }
 
     pub fn status(&self, now: u64) -> Status {

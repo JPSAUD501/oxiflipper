@@ -5,7 +5,7 @@
 
 use oxiflipper_golden::{Case, Golden, open};
 use oxiflipper_hid::{
-    Address, BluetoothIdentity, Buttons, Key, Keyboard, Lamps, Link, Media, Mouse, Report, Slots, UsbIdentity,
+    Address, BluetoothIdentity, Buttons, Key, Keyboard, Lamps, Link, Media, Mouse, Name, Report, Slots, UsbIdentity,
     bluetooth, usb,
 };
 
@@ -41,9 +41,11 @@ fn the_cable_describes_what_momentum_does() {
     let configuration = momentum.hex("configuration");
     let (head, rest) = configuration.split_at(9);
     let (interface, rest) = rest.split_at(9);
-    let (_hid, endpoint) = rest.split_at(9);
+    let (hid, endpoint) = rest.split_at(9);
+    assert_eq!(head[7], usb::ATTRIBUTES);
     assert_eq!(u16::from(head[8]) * 2, usb::MAX_POWER_MA);
     assert_eq!(interface[6..8], [usb::SUBCLASS_BOOT, usb::PROTOCOL_KEYBOARD]);
+    assert_eq!(hid[2..4], usb::HID_VERSION.to_le_bytes());
     assert_eq!(endpoint[4..6], usb::PACKET_SIZE.to_le_bytes());
     assert_eq!(endpoint[6], usb::INTERVAL_MS);
 }
@@ -59,7 +61,7 @@ fn bluetooth_describes_what_momentum_does() {
     assert_eq!(bluetooth::INTERVAL.end().to_string(), momentum.get("interval_to"));
 
     // The Flipper of the oracle, in tools/oracle/shim/computer.c.
-    let identity = BluetoothIdentity::of(Address([0x80, 0xE1, 0x26, 0x12, 0x34, 0x56]), "Oracle");
+    let identity = BluetoothIdentity::of(Address([0x80, 0xE1, 0x26, 0x12, 0x34, 0x56]), "Oracle", None, Name::EMPTY);
     let mut address = identity.address.0;
     address.reverse();
     assert_eq!(address.to_vec(), momentum.hex("address"));
