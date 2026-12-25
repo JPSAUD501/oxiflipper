@@ -16,9 +16,9 @@ scripts/reference.sh && scripts/ledger.py missing   # what upstream's source has
 | Field | What it holds |
 | --- | --- |
 | `id` | Its name, used once in the whole ledger. It never changes, not even when the line moves to another page |
-| `what` | What someone can do or see, in a sentence |
+| `what` | What someone can do or see, in a sentence. Functions that do one thing together may share a line, and `values` names them |
 | `values` | Every choice, limit or name that counts, when there are any |
-| `source` | Where upstream does it, as `file:line` or `file:first-last` at the revision in [`reference.sh`](../../../scripts/reference.sh). `assets/protobuf/` and `applications/external/` are its submodules at that revision. What another program does is a permanent link to its source |
+| `source` | Where upstream does it, as `file:line` or `file:first-last` at the revision in [`reference.sh`](../../../scripts/reference.sh). `assets/protobuf/` and `applications/external/` are its submodules at that revision. A place is as narrow as the thing, because a stretch of a file also answers for all else that is in it. What another program does is a permanent link to its source |
 | `class` | How it closes, from the table below |
 | `owner` | Who closes it, one of the [owners](#owners) |
 | `pointer` | Only where the class asks for one: what of ours answers the line |
@@ -39,12 +39,13 @@ scripts/reference.sh && scripts/ledger.py missing   # what upstream's source has
 | `client` | What qFlipper, the phone apps, web tools and the npm kit expect | Their bytes pass against ours | |
 | `document` | Guides and descriptions of formats | It is explained in ours | |
 
-A line that is not `person` or `asset` asks for less, so its class is given twice, by two people or agents who do not see each other's. Where they differ, it is `person`.
+A line that is not `person` or `asset` asks for less, so its class is given twice, by two people or agents who do not see each other's. Where they differ, it is `person`. The second one is written in `evidence`, and no such line closes without it.
 
 ## Closing a line
 
 - **`built`** has evidence from a computer, and **`done`** has a device too.
-- **Evidence** is a path in this repository, with `#name` for one test in a file. Ours against ours is not evidence. When there was nothing outside to compare with, it says `only from our reading`, and the line is among the first to try on a device.
+- **Evidence** is a path in this repository, with `#name` for one test in a file. The ledger is not evidence of itself, and ours against ours is not evidence. When there was nothing outside to compare with, `only from our reading` stands beside the path, never in its place, and the line is among the first to try on a device.
+- **The second reading** of a class is `class: <who gave the same one, and when>`.
 - **A line for a person** also names the operation that does the same for a paired agent, as `agent: <operation>`. When seeing it is all there is to do, that is `agent: screen`.
 - **A device** is `device: <what was tried, against what, and when>`.
 - **`dropped`** takes the yes of the person who owns this project, written as `yes: <when and why>`. Nobody else drops a line.
@@ -64,7 +65,7 @@ A message and the function of the same name are two lines, since one is for a cl
 
 ## How the first classes were given
 
-Once, by these rules, in this order. A later one wins. Mixed groups were read line by line. The second reading is still to come, and until then a class other than `person` or `asset` is a proposal: no line closes by it.
+Once, by these rules, in this order. A later one wins. Mixed groups were read line by line. The second reading is still to come, and until then a class other than `person` or `asset` is a proposal: `check` closes no line by it.
 
 1. A feature, option, gesture, command, protocol or format is `person`, a function is `developer`, a file that ships is `asset`, and what the chip is told is `inside`.
 2. Everything in an external app is `person`, also its wiring and the functions it offers to scripts of its own. A person installs it for them.
@@ -77,10 +78,13 @@ Once, by these rules, in this order. A later one wins. Mixed groups were read li
 
 ## What `missing` can and cannot find
 
-It reads the source by a route of its own: scenes, menu entries, protocol tables, commands and their words, messages and their fields, script commands and modules, notifications, keys and types of files, and apps. It takes a thing as covered when a line points at that place, or when a line about the same file or folder names it.
+It reads the source by a route of its own: scenes, menu entries, protocol tables, commands and their words, messages and their fields, script commands and modules, notifications, keys and types of files, every function and variable that upstream offers to apps, pictures and animations, and apps. A thing is covered when a line points at a place where the source has it. A line that only names it does not count. What an app can call needs a line of class `developer`: that a screen uses it does not answer the app.
+
+CI runs it when the ledger, the program or the pinned revision changes.
 
 - It cannot see what has no table in the source, such as a gesture, a limit or what a screen does when something goes wrong. Those are in the ledger from reading, and nothing proves that all of them are.
-- A line about something else can hold the same word, and a key of a file counts as covered when any line names it, also the line of a screen that shows it. An empty list means that nothing is missing by name.
+- It knows places, not meaning. A line that points at the right place and says the wrong thing counts, and so does one that points at more than it says.
+- A key of a file that many places read is one thing for each app or library, so one of its places is enough.
 - Of an external app it checks only that the app has lines. `reference.sh` says how to bring them.
 
 ## Owners
@@ -166,22 +170,23 @@ A port is what an app or a script asks us for. The name says the subject, and wh
 
 | Port | What it answers |
 | --- | --- |
-| `apps` | Starting an app, and what it was started with |
+| `apps` | Starting an app, what it was started with, and finding a service by its name |
 | `bluetooth` | The keyboard, the beacon and the serial link by radio |
-| `clock` | Time, date and timers |
+| `chip` | The chip itself: memory and its protection, clocks, interrupts, flash |
+| `clock` | Time, date, timers and waiting |
 | `commands` | Adding a command to the command line |
 | `draw` | Screens and their pieces |
 | `files` | Files, folders and their formats |
-| `header` | Pins and buses |
+| `header` | Pins and buses, the signals on them, and expansion modules |
 | `home` | The dolphin, the lock and the desktop |
 | `ibutton` | Reading, writing and emulating touch keys |
-| `identity` | Name, serial number and version |
+| `identity` | Name, serial number, version, and the report of all that the device says about itself |
 | `infrared` | Receiving and sending infrared |
 | `keys` | The six buttons |
-| `keystore` | Encryption, and keys that stay in the device |
+| `keystore` | Encryption, random numbers, and keys that stay in the device |
 | `link` | Messages to and from a computer or phone |
-| `log` | The log |
-| `modules` | A part of an app loaded when it is needed |
+| `log` | The log, crashes, and what a developer measures |
+| `modules` | Apps and parts of apps, loaded from the card when they are needed |
 | `nfc` | Reading, writing and emulating cards |
 | `power` | Battery, charging and the pins that give power |
 | `rfid` | Reading, writing and emulating 125 kHz cards |
@@ -189,6 +194,7 @@ A port is what an app or a script asks us for. The name says the subject, and wh
 | `settings` | What a person chose, and what an app keeps |
 | `signals` | Light, vibration and sound |
 | `subghz` | Receiving and sending Sub-GHz |
-| `tasks` | Work that goes on at the same time |
-| `text` | Text, numbers and checksums |
+| `tasks` | Work that goes on at the same time, and what passes between its parts |
+| `text` | Text, numbers, bits and checksums |
+| `update` | The package of an update, and what the next start does |
 | `usb` | The role taken on a cable |

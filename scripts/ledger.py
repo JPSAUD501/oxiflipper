@@ -14,6 +14,8 @@ read from there, so a name is added in one place.
 import ast
 import bisect
 import collections
+import csv
+import functools
 import json
 import pathlib
 import re
@@ -27,8 +29,9 @@ CLASSES = ["person", "developer", "asset", "workshop", "absent", "inside", "clie
 STATES = ["open", "built", "done", "dropped"]
 NEEDS_POINTER = {"developer", "workshop", "absent"}
 NEEDS_POINTER_TO_CLOSE = NEEDS_POINTER | {"inside"}
-# What evidence can be besides a path in the repository. AGENT is what a closed line for a person cannot lack.
-AGENT, DEVICE, OUR_READING, YES = "agent: ", "device: ", "only from our reading", "yes: "
+ASKS_FOR_LESS = set(CLASSES) - {"person", "asset"}
+# What stands in evidence beside the paths in the repository. None of it closes a line without a path.
+AGENT, CLASS, DEVICE, OUR_READING, YES = "agent: ", "class: ", "device: ", "only from our reading", "yes: "
 # A place in Momentum, as file:line or file:first-last. What another program does is a permanent link to its source.
 PLACE, WEB = re.compile(r"([^:]+):(\d+)(?:-(\d+))?"), "https://"
 
@@ -76,11 +79,18 @@ def is_texts(value):
     return is_list(value) and all(is_text(one) for one in value)
 
 
+@functools.cache
+def text_of(file):
+    return file.read_text(encoding="utf-8", errors="replace")
+
+
 def is_here(evidence):
-    """A file of this repository, or a name in it, as path#name."""
-    path, _, name = evidence.partition("#")
+    """A file of this repository, or a name in it, as path#name. The ledger says nothing about itself."""
+    path, mark, name = evidence.partition("#")
     file = (ROOT / path).resolve()
-    return file.is_relative_to(ROOT) and file.is_file() and name in file.read_text(encoding="utf-8", errors="replace")
+    if not file.is_relative_to(ROOT) or file.is_relative_to(LEDGER) or not file.is_file():
+        return False
+    return not mark or name != "" and name in text_of(file)
 
 
 def faults(row, page, owners, ports):
@@ -118,14 +128,17 @@ def faults(row, page, owners, ports):
 
     evidence = row.get("evidence")
     evidence = evidence if is_texts(evidence) else []
-    for one in evidence:
-        if one != OUR_READING and not one.startswith((AGENT, DEVICE, YES)) and not is_here(one):
-            yield f"evidence {one} is not in the repository"
+    paths = [one for one in evidence if one != OUR_READING and not one.startswith((AGENT, CLASS, DEVICE, YES))]
+    for one in paths:
+        if not is_here(one):
+            yield f"evidence {one} is not in the repository, or is the ledger itself"
     if state == "dropped" and not any(one.startswith(YES) for one in evidence):
         yield "only the owner's yes drops a line, and it is written in evidence"
     if closed:
-        if not any(not one.startswith((AGENT, DEVICE, YES)) for one in evidence):
+        if not paths:
             yield "closed without evidence"
+        if kind in ASKS_FOR_LESS and not any(one.startswith(CLASS) for one in evidence):
+            yield f"closed as {kind} without a second reading of its class"
         if kind == "person" and not any(one.startswith(AGENT) for one in evidence):
             yield "closed without the operation of an agent"
         if state == "done" and not any(one.startswith(DEVICE) for one in evidence):
@@ -206,14 +219,12 @@ def table():
 
 # --- missing: a route of its own through the source, which knows nothing of how the ledger was written
 
-Item = collections.namedtuple("Item", "kind name path first last")
+# A thing, and every place where the source has it, as (file, first line, last line). A line that points at one of them
+# covers it. A place that ends in / is a folder, and WHOLE is the last line of any file.
+Item = collections.namedtuple("Item", "kind name places")
+WHOLE = 10**9
 STRING = r'"((?:[^"\\]|\\.)*)"'
-NOT_READ = ("applications/debug/unit_tests/", "applications/examples/", "applications/external/", "lib/u8g2/")
-
-
-def words(text):
-    text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", str(text))
-    return " " + " ".join(re.findall(r"[a-z0-9]+", text.lower())) + " "
+NOT_READ = ("applications/debug/unit_tests/", "applications/examples/", "applications/external/", "lib/u8g2/", "targets/f18/")
 
 
 def without_comments(text):
@@ -230,7 +241,7 @@ class Source:
         self.folder = folder
         self.files = {}
         self.constants = collections.defaultdict(dict)
-        for top in ("applications", "lib", "targets"):
+        for top in ("applications", "furi", "lib", "targets"):
             for path in sorted((folder / top).rglob("*.[ch]")):
                 name = path.relative_to(folder).as_posix()
                 if name.startswith(NOT_READ):
@@ -244,8 +255,11 @@ class Source:
             starts[name] = [found.start() for found in re.finditer(r"^", self.files[name], re.M)]
         return bisect.bisect_right(starts[name], offset)
 
+    def place(self, path, first, last):
+        return path, self.line(path, first), self.line(path, last)
+
     def item(self, kind, name, path, first, last):
-        return Item(kind, name, path, self.line(path, first), self.line(path, last))
+        return Item(kind, name, (self.place(path, first, last),))
 
     def text(self, argument, path):
         """The words that an argument stands for, or none when only the running program knows."""
@@ -253,7 +267,8 @@ class Source:
         if parts and not re.sub(rf"{STRING}|\s", "", argument):
             return "".join(part for part, _ in parts)
         found = self.constants.get(argument.strip(), {})
-        return found.get(path) or (next(iter(found.values())) if len(set(found.values())) == 1 else None)
+        elsewhere = set(found.values()) if argument.isupper() else ()  # only a macro is known outside its file
+        return found.get(path) or (elsewhere.pop() if len(elsewhere) == 1 else None)
 
     def calls(self, pattern, where=""):
         """Each call of a function whose name fits: its file, name, arguments, start and end."""
@@ -297,7 +312,9 @@ class Source:
 
 def scenes(source):
     for path, _, arguments, first, last in source.calls("ADD_SCENE"):
-        yield source.item("scene", arguments[1], path, first, last)
+        ends = f"_scene_{arguments[1]}.c"
+        files = [(file, 1, WHOLE) for file in source.files if file.endswith(ends) and app_folder(file) == app_folder(path)]
+        yield Item("scene", arguments[1], (source.place(path, first, last), *files))
 
 
 def menus(source):
@@ -322,7 +339,8 @@ def protocols(source):
     registry = "lib/subghz/protocols/protocol_items.c"
     for number, line in enumerate((source.folder / registry).read_text(encoding="utf-8").splitlines(), 1):
         if found := re.search(r"&subghz_protocol_(\w+),", line):
-            yield Item("Sub-GHz protocol", found[1], registry, number, number)
+            files = [(file, 1, WHOLE) for file in source.files if file == f"lib/subghz/protocols/{found[1]}.c"]
+            yield Item("Sub-GHz protocol", found[1], ((registry, number, number), *files))
 
 
 def commands(source):
@@ -334,7 +352,7 @@ def commands(source):
         if "cli" not in path.rpartition("/")[2] and "/cli/" not in path:
             continue
         for found in re.finditer(rf"furi_string_\w*(?:cmp|equal)\w*\(\s*\w+,\s*{STRING}", text):
-            if words(found[1]).strip():
+            if re.search(r"\w", found[1]):
                 yield source.item("word of a command", found[1], path, *found.span())
         if path.startswith("applications/main/nfc/cli/commands/"):
             for found in re.finditer(rf"\.(?:name|long_name) = {STRING}", text):
@@ -352,7 +370,7 @@ def messages(source):
         for number, line in enumerate(text.splitlines(), 1):
             if found := re.match(r"\s*message (\w+)|\s*(\w+) = \d+;|\s*(?:repeated )?[\w.]+ (\w+) = \d+", line):
                 kind = "message" if found[1] else "value of a message" if found[2] else "field of a message"
-                yield Item(kind, found[1] or found[2] or found[3], name, number, number)
+                yield Item(kind, found[1] or found[2] or found[3], ((name, number, number),))
 
 
 def scripts_that_type(source):
@@ -367,7 +385,7 @@ def script_modules(source):
     folder = "applications/system/js_app/"
     for path, app in apps(source, folder):
         if app["appid"].startswith("js_"):
-            yield Item("script module", app["appid"].removeprefix("js_"), path, app["line"], app["line"])
+            yield Item("script module", app["appid"].removeprefix("js_"), ((path, app["line"], app["line"]),))
     for path, text in source.files.items():
         if not path.startswith(folder):
             continue
@@ -386,15 +404,50 @@ def notifications(source):
 
 
 def file_keys(source):
-    values = r"(?:string|hex|bool|float|u?int32|header)\w*"
+    """A key is one thing in each part of the source, however many places there read or write it."""
+    values, keys = r"(?:string|hex|bool|float|u?int32|header)\w*", collections.defaultdict(list)
     for path, name, arguments, first, last in source.calls(rf"flipper_format_(?:read|write|update|insert_or_update)_{values}"):
         if path.startswith(("lib/flipper_format/", "applications/services/rpc/")) or len(arguments) < 2:
             continue
         key = source.text(arguments[1], path)
         if key and "comment" not in name:
-            yield source.item("type of a file" if "write_header" in name else "key of a file", key, path, first, last)
+            kind = "type of a file" if "write_header" in name else "key of a file"
+            keys[kind, key, app_folder(path)].append(source.place(path, first, last))
+    for (kind, key, _), places in keys.items():
+        yield Item(kind, key, tuple(places))
     settings = "lib/momentum/settings.c"
     yield from source.entries("key of a file", settings, r"momentum_settings_entries\[\]", r"setting_\w+\((\w+)")
+
+
+def functions(source):
+    """What an app can call: upstream's own table, which its build checks against the headers. The place is where the
+    source declares it. A row of the table is the place only of what comes from outside, such as the C library."""
+    table, shown = "targets/f7/api_symbols.csv", collections.defaultdict(list)
+    for path, text in source.files.items():
+        for found in re.finditer(r"^[A-Za-z][\w\s*]*?\b(\w+)\s*(?:\(|(?:\[\w*\])?\s*[;=])", text, re.M):
+            shown[found[1]].append(source.place(path, found.start(), text.find(";", found.end() - 1)))
+    with (source.folder / table).open(encoding="utf-8", newline="") as file:
+        for number, (kind, status, name, *_) in enumerate(csv.reader(file), 1):
+            if status == "+" and kind in ("Function", "Variable") and not name.startswith(("I_", "A_")):
+                yield Item(f"{kind.lower()} for apps", name, tuple(shown[name]) or ((table, number, number),))
+
+
+def pictures(source):
+    """Files that are drawn. One that moves is a folder with its frames. An asset pack replaces one by its name."""
+    found = {}
+    for top in ("assets/icons", "assets/slideshow", "applications"):
+        for path in (source.folder / top).rglob("*.png"):
+            moves = (path.parent / "frame_rate").exists() or top == "assets/slideshow"
+            name = path.relative_to(source.folder).as_posix()
+            if not name.startswith(NOT_READ):
+                found[name.rpartition("/")[0] + "/" if moves else name] = path.parent.name if moves else path.stem
+    for name, short in found.items():
+        yield Item("picture", short, ((name, 1, WHOLE),))
+    for path in sorted((source.folder / "assets/dolphin").rglob("manifest.txt")):
+        name = path.relative_to(source.folder).as_posix()
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if line.startswith("Name: "):
+                yield Item("animation", line.removeprefix("Name: "), ((name, number, number),))
 
 
 def apps(source, where):
@@ -412,54 +465,57 @@ def every_app(source):
         folder = path.rpartition("/")[0]
         if path.startswith(NOT_READ[:2]) or app["kind"] in ("METAPACKAGE", "STARTUP") or "/js_app/" in path:
             continue
-        yield Item("app", app.get("name") or app["appid"], folder + "/", app["line"], app["line"])
+        yield Item("app", app.get("name") or app["appid"], ((folder + "/", 1, WHOLE),))
 
 
-EXTRACT = [scenes, menus, protocols, commands, messages, scripts_that_type, script_modules, notifications, file_keys, every_app]
+EXTRACT = [
+    scenes,
+    menus,
+    protocols,
+    commands,
+    messages,
+    scripts_that_type,
+    script_modules,
+    notifications,
+    file_keys,
+    functions,
+    pictures,
+    every_app,
+]
 
 
-def owner_folder(path):
-    """Where a thing with a short name may be named by a line that points at the file next to it."""
+def app_folder(path):
+    """The app or library that a file is part of."""
     parts = path.split("/")
-    depth = 3 if parts[0] == "applications" else 2
-    return "/".join(parts[:depth])
+    return "/".join(parts[: 3 if parts[0] == "applications" else 2])
 
 
 def missing(folder):
     if not (folder / "applications").is_dir():
         sys.exit(f"{folder} has no copy of Momentum: run scripts/reference.sh")
-    places, texts = collections.defaultdict(list), collections.defaultdict(list)
-    for row in (row for path in pages() for row in read(path)):
-        text = words(" ".join([row["id"].partition(".")[2], row["what"], *map(str, row.get("values", []))]))
-        for place in row["source"]:
-            if place.startswith(WEB):
-                continue
-            path, first, last = PLACE.fullmatch(place).groups()
-            places[path].append((int(first), int(last or first)))
-            for near in {path, owner_folder(path)}:
-                texts[near].append(text)
-    joined = {near: "|".join(set(found)) for near, found in texts.items()}
-    everything = "|".join(joined.values())
-    cited = "\n".join(places)
+    cited = collections.defaultdict(list)
+    for row, place in ((row, place) for path in pages() for row in read(path) for place in row["source"]):
+        if not place.startswith(WEB):
+            path, start, end = PLACE.fullmatch(place).groups()
+            for_apps = row["class"] == "developer"
+            cited[path].append((int(start), int(end or start), for_apps))
+            for parent in pathlib.PurePosixPath(path).parents:
+                cited[f"{parent}/"].append((1, 1, for_apps))
 
     def covered(item):
-        if item.kind == "app":
-            return item.path in cited
-        if item.kind == "scene" and re.search(rf"^{re.escape(owner_folder(item.path))}/.*scene_{item.name}\.c$", cited, re.M):
-            return True
-        if any(first <= item.last and item.first <= last for first, last in places.get(item.path, [])):
-            return True
-        if item.name is None:
-            return item.path in places
-        if item.kind.endswith("of a file"):  # a format is told once, and many places read it
-            return words(item.name) in everything
-        return any(words(item.name) in joined.get(near, "") for near in (item.path, owner_folder(item.path)))
+        """What an app can call needs a line for developers. That a screen or a driver uses it does not answer the app."""
+        any_class = not item.kind.endswith("for apps")
+        return any(
+            start <= last and first <= end and (for_apps or any_class)
+            for path, first, last in item.places
+            for start, end, for_apps in cited.get(path, [])
+        )
 
     source = Source(folder)
     print("| what | found | without a line |\n| --- | ---: | ---: |")
     holes = []
     for extract in EXTRACT:
-        items = sorted(set(extract(source)), key=lambda item: (item.kind, item.path, item.first))
+        items = sorted(set(extract(source)), key=lambda item: (item.kind, item.places))
         for kind in dict.fromkeys(item.kind for item in items):
             group = [item for item in items if item.kind == kind]
             open_ones = [item for item in group if not covered(item)]
@@ -467,7 +523,8 @@ def missing(folder):
             holes += open_ones
     print()
     for item in holes:
-        print(f"{item.path}:{item.first}: {item.kind}: {item.name}")
+        path, first, _ = item.places[-1] if item.kind.endswith("for apps") else item.places[0]
+        print(f"{path}:{first}: {item.kind}: {item.name}")
     return bool(holes)
 
 
