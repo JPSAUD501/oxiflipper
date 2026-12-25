@@ -66,8 +66,8 @@ fn a_card_is_believed_as_itself() {
     let cards = [
         // Eight bits that are the same may be heard as nine. Upstream takes this one for 4944544BA3C2D007.
         ("Idteck 4944544BA3C2D00E", 0),
-        // Whoever expects the wave in the wrong place loses the short bits, and what is left is Keri 81FFFFFF.
-        ("Indala26 7BDBD5B0", 12),
+        // Whoever expects the wave in the wrong place loses the short bits, and what is left is Keri C1FFFFFF.
+        ("Indala26 5AAADAA8", 12),
         // The checksum ends in as many ones as the start has, which makes a row of 16. Upstream never hears it.
         ("PAC/Stanley FB158F00", 0),
         // It ends as a Noralsy starts, and the zeros behind it add up. Upstream takes it for that.
