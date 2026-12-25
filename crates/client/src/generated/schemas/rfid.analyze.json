@@ -1,0 +1,81 @@
+{
+  "name": "rfid.analyze",
+  "description": "Looks for a card in a recording that is already on the SD card.",
+  "effect": "READS",
+  "longestMs": 10000,
+  "isPlanned": true,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "One of the `.ask.raw` or `.psk.raw` files, or the name without the end."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "frequency": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The field it was recorded in."
+      },
+      "duty": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "warnings": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Waves whose high is as long as their period, or longer: it was recorded badly or is noise."
+      },
+      "high_sum": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The sum of the highs, and of the periods."
+      },
+      "period_sum": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "kind": {
+        "type": "string",
+        "maxLength": 16,
+        "description": "The card that was found, empty when there is none."
+      },
+      "number": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 24
+      },
+      "at": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many waves came before it."
+      }
+    },
+    "required": [
+      "frequency",
+      "duty",
+      "warnings",
+      "high_sum",
+      "period_sum",
+      "kind",
+      "number",
+      "at"
+    ]
+  }
+}

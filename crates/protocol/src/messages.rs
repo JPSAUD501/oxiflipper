@@ -1930,12 +1930,14 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagRead {
         pub technology: TagReadTechnology,
+        pub way: TagReadWay,
     }
 
     impl Read<'_> for TagRead {
         fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
             match number {
                 1 => self.technology = value.try_into()?,
+                2 => self.way = value.try_into()?,
                 _ => {}
             }
             Ok(())
@@ -1961,6 +1963,31 @@ pub mod oxi {
                 1 => Self::Nfc,
                 2 => Self::Rfid,
                 3 => Self::Ibutton,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// For 125 kHz: which way to listen. The others listen whatever is said.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum TagReadWay {
+        /// Both, one after the other, until a card begins to answer.
+        #[default]
+        AnyWay = 0,
+        /// The strength of the field: most cards.
+        Most = 1,
+        /// The phase: Indala and Keri.
+        Indala = 2,
+    }
+
+    impl TryFrom<Value<'_>> for TagReadWay {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::AnyWay,
+                1 => Self::Most,
+                2 => Self::Indala,
                 _ => return Err(Broken::Value),
             })
         }
@@ -2208,6 +2235,9 @@ pub mod oxi {
         pub part: TagCopyPart,
         /// The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one that answers.
         pub over: &'a [u8],
+        /// For 125 kHz: the password that the blank has now, and the one to lock the copy with. Four bytes, or empty for none. 00000000 is a password like any other, so empty, not zero, says that there is none.
+        pub password: &'a [u8],
+        pub lock: &'a [u8],
     }
 
     impl<'a> Read<'a> for TagCopy<'a> {
@@ -2218,6 +2248,8 @@ pub mod oxi {
                 3 => self.number = value.bytes(16)?,
                 4 => self.part = value.try_into()?,
                 5 => self.over = value.bytes(16)?,
+                6 => self.password = value.bytes(4)?,
+                7 => self.lock = value.bytes(4)?,
                 _ => {}
             }
             Ok(())
@@ -2254,6 +2286,8 @@ pub mod oxi {
         /// How many bytes of the memory it has by now, of all.
         pub written: u32,
         pub total: u32,
+        /// For 125 kHz: whether the copy has a password now.
+        pub is_locked: bool,
     }
 
     impl Write for TagCopyResult<'_> {
@@ -2263,6 +2297,7 @@ pub mod oxi {
             to.text(3, self.blank, 16);
             to.number(4, u64::from(self.written));
             to.number(5, u64::from(self.total));
+            to.number(6, u64::from(self.is_locked));
         }
     }
 
@@ -2347,6 +2382,201 @@ pub mod oxi {
         }
     }
 
+    /// Lists the 25 kinds of 125 kHz cards that there are, a page at a time.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidKinds {
+        /// The first one to tell. The result says how many there are in all.
+        pub from: u32,
+    }
+
+    impl Read<'_> for RfidKinds {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.from = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidKindsResult<'a> {
+        pub from: u32,
+        pub kinds: &'a [RfidKindsResultKind<'a>],
+        pub total: u32,
+    }
+
+    impl Write for RfidKindsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.from));
+            for item in self.kinds.iter().take(6) {
+                to.message(2, item);
+            }
+            to.number(3, u64::from(self.total));
+        }
+    }
+
+    /// Takes the password from a locked T5577, trying one after another, and leaves it an open card with the number it had.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidUnlock<'a> {
+        /// Tried first, in this order: four bytes for each, one after the other.
+        pub passwords: &'a [u8],
+        /// After those, try the ones that card copiers are known to use.
+        pub and_known: bool,
+        /// The number that the card to open says now. Any other is left alone. Empty is the first one that answers.
+        pub over: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for RfidUnlock<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.passwords = value.bytes(32)?,
+                2 => self.and_known = value.number()? != 0,
+                3 => self.over = value.bytes(16)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidUnlockResult<'a> {
+        /// The same list as `tag.copy`, where COPIED means that it was opened.
+        pub end: TagCopyResultEnd,
+        /// The one that opened it. Four bytes, or empty.
+        pub password: &'a [u8],
+        /// Whether the card still says the number it had before.
+        pub kept_number: bool,
+    }
+
+    impl Write for RfidUnlockResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.end as u64);
+            to.bytes(2, self.password);
+            to.number(3, u64::from(self.kept_number));
+        }
+    }
+
+    /// Records both halves of a 125 kHz signal to the SD card, for a card that no protocol reads.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidRecord<'a> {
+        /// Without the end of its name: the two halves are `.ask.raw` and `.psk.raw`. INVALID when it is taken, with a free one.
+        pub path: &'a str,
+        /// How long each half is. 5 when 0.
+        pub seconds: u32,
+    }
+
+    impl<'a> Read<'a> for RfidRecord<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.seconds = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidRecordResult<'a> {
+        /// Where it was saved, without the end of its name.
+        pub path: &'a str,
+        /// How many waves were recorded, of both halves.
+        pub pulses: u32,
+        /// How many were lost because the SD card was slow.
+        pub lost: u32,
+    }
+
+    impl Write for RfidRecordResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 255);
+            to.number(2, u64::from(self.pulses));
+            to.number(3, u64::from(self.lost));
+        }
+    }
+
+    /// Plays a recording to a reader again and again, until it is stopped.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidSend<'a> {
+        /// One of the `.ask.raw` or `.psk.raw` files, or the name without the end.
+        pub path: &'a str,
+        /// 0 is until somebody stops it.
+        pub seconds: u32,
+    }
+
+    impl<'a> Read<'a> for RfidSend<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.seconds = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidSendResult {
+        /// How long it played, in milliseconds.
+        pub played: u32,
+        /// How many waves were lost because the SD card was slow.
+        pub lost: u32,
+    }
+
+    impl Write for RfidSendResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.played));
+            to.number(2, u64::from(self.lost));
+        }
+    }
+
+    /// Looks for a card in a recording that is already on the SD card.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidAnalyze<'a> {
+        /// One of the `.ask.raw` or `.psk.raw` files, or the name without the end.
+        pub path: &'a str,
+    }
+
+    impl<'a> Read<'a> for RfidAnalyze<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidAnalyzeResult<'a> {
+        /// The field it was recorded in.
+        pub frequency: u32,
+        pub duty: u32,
+        /// Waves whose high is as long as their period, or longer: it was recorded badly or is noise.
+        pub warnings: u32,
+        /// The sum of the highs, and of the periods.
+        pub high_sum: u32,
+        pub period_sum: u32,
+        /// The card that was found, empty when there is none.
+        pub kind: &'a str,
+        pub number: &'a [u8],
+        /// How many waves came before it.
+        pub at: u32,
+    }
+
+    impl Write for RfidAnalyzeResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.frequency));
+            to.number(2, u64::from(self.duty));
+            to.number(3, u64::from(self.warnings));
+            to.number(4, u64::from(self.high_sum));
+            to.number(5, u64::from(self.period_sum));
+            to.text(6, self.kind, 16);
+            to.bytes(7, self.number);
+            to.number(8, u64::from(self.at));
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagReadResultMissing {
         pub part: u32,
@@ -2405,6 +2635,43 @@ pub mod oxi {
             to.number(3, u64::from(self.number));
             to.number(4, u64::from(self.memory));
             to.number(5, u64::from(self.can_be_copied));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidKindsResultKind<'a> {
+        /// Such as "EM4100".
+        pub name: &'a str,
+        pub maker: &'a str,
+        /// How many bytes it has.
+        pub bytes: u32,
+        /// The numbers that a person can type, each with its name and the largest it can be. A kind has at most four.
+        pub numbers: &'a [RfidKindsResultKindNumber<'a>],
+    }
+
+    impl Write for RfidKindsResultKind<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 16);
+            to.text(2, self.maker, 16);
+            to.number(3, u64::from(self.bytes));
+            for item in self.numbers.iter().take(4) {
+                to.message(4, item);
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidKindsResultKindNumber<'a> {
+        /// Such as "Facility" or "Number".
+        pub name: &'a str,
+        /// The largest that it can be, in decimal, as some do not fit in a number of four bytes.
+        pub most: &'a str,
+    }
+
+    impl Write for RfidKindsResultKindNumber<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 16);
+            to.text(2, self.most, 20);
         }
     }
 
@@ -2477,6 +2744,11 @@ pub mod oxi {
         TagCopy(TagCopy<'a>),
         IbuttonKinds,
         IbuttonSearch(IbuttonSearch),
+        RfidKinds(RfidKinds),
+        RfidUnlock(RfidUnlock<'a>),
+        RfidRecord(RfidRecord<'a>),
+        RfidSend(RfidSend<'a>),
+        RfidAnalyze(RfidAnalyze<'a>),
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -2506,17 +2778,22 @@ pub mod oxi {
                 13 => Self::TagRead(value.message()?),
                 14 => Self::SignalSend(value.message()?),
                 15 => Self::CardFormat(value.message()?),
-                16 => Self::TagFacts(value.message()?),
-                17 => Self::TagSave(value.message()?),
-                18 => Self::TagEdit(value.message()?),
-                19 => Self::TagContents(value.message()?),
-                20 => Self::TagUse(value.message()?),
-                21 => Self::TagCopy(value.message()?),
-                22 => {
+                280 => Self::TagFacts(value.message()?),
+                281 => Self::TagSave(value.message()?),
+                282 => Self::TagEdit(value.message()?),
+                283 => Self::TagContents(value.message()?),
+                284 => Self::TagUse(value.message()?),
+                285 => Self::TagCopy(value.message()?),
+                286 => {
                     value.nothing()?;
                     Self::IbuttonKinds
                 }
-                23 => Self::IbuttonSearch(value.message()?),
+                287 => Self::IbuttonSearch(value.message()?),
+                288 => Self::RfidKinds(value.message()?),
+                289 => Self::RfidUnlock(value.message()?),
+                290 => Self::RfidRecord(value.message()?),
+                291 => Self::RfidSend(value.message()?),
+                292 => Self::RfidAnalyze(value.message()?),
                 _ => return Ok(()),
             };
             Ok(())
@@ -3042,6 +3319,11 @@ pub mod oxi {
         TagCopy(TagCopyResult<'a>),
         IbuttonKinds(IbuttonKindsResult<'a>),
         IbuttonSearch(IbuttonSearchResult<'a>),
+        RfidKinds(RfidKindsResult<'a>),
+        RfidUnlock(RfidUnlockResult<'a>),
+        RfidRecord(RfidRecordResult<'a>),
+        RfidSend(RfidSendResult),
+        RfidAnalyze(RfidAnalyzeResult<'a>),
     }
 
     impl Write for JobFound<'_> {
@@ -3051,14 +3333,19 @@ pub mod oxi {
                 Self::TagRead(message) => (13, message),
                 Self::SignalSend(message) => (14, message),
                 Self::CardFormat(message) => (15, message),
-                Self::TagFacts(message) => (16, message),
-                Self::TagSave(message) => (17, message),
-                Self::TagEdit(message) => (18, message),
-                Self::TagContents(message) => (19, message),
-                Self::TagUse(message) => (20, message),
-                Self::TagCopy(message) => (21, message),
-                Self::IbuttonKinds(message) => (22, message),
-                Self::IbuttonSearch(message) => (23, message),
+                Self::TagFacts(message) => (280, message),
+                Self::TagSave(message) => (281, message),
+                Self::TagEdit(message) => (282, message),
+                Self::TagContents(message) => (283, message),
+                Self::TagUse(message) => (284, message),
+                Self::TagCopy(message) => (285, message),
+                Self::IbuttonKinds(message) => (286, message),
+                Self::IbuttonSearch(message) => (287, message),
+                Self::RfidKinds(message) => (288, message),
+                Self::RfidUnlock(message) => (289, message),
+                Self::RfidRecord(message) => (290, message),
+                Self::RfidSend(message) => (291, message),
+                Self::RfidAnalyze(message) => (292, message),
             };
             to.message(number, message);
         }
@@ -3173,6 +3460,11 @@ pub mod oxi {
         TagCopy,
         IbuttonKinds,
         IbuttonSearch,
+        RfidKinds,
+        RfidUnlock,
+        RfidRecord,
+        RfidSend,
+        RfidAnalyze,
     }
 
     impl Operation {
@@ -3202,6 +3494,11 @@ pub mod oxi {
                 Self::TagCopy => "tag.copy",
                 Self::IbuttonKinds => "ibutton.kinds",
                 Self::IbuttonSearch => "ibutton.search",
+                Self::RfidKinds => "rfid.kinds",
+                Self::RfidUnlock => "rfid.unlock",
+                Self::RfidRecord => "rfid.record",
+                Self::RfidSend => "rfid.send",
+                Self::RfidAnalyze => "rfid.analyze",
             }
         }
 
@@ -3216,12 +3513,16 @@ pub mod oxi {
                 | Self::ScreenImage
                 | Self::TagFacts
                 | Self::TagContents
-                | Self::IbuttonKinds => Effect::Reads,
+                | Self::IbuttonKinds
+                | Self::RfidKinds
+                | Self::RfidAnalyze => Effect::Reads,
                 Self::TagRead | Self::IbuttonSearch => Effect::Listens,
-                Self::JobStop | Self::TagSave => Effect::Changes,
+                Self::JobStop | Self::TagSave | Self::RfidRecord => Effect::Changes,
                 Self::CardFormat | Self::TagEdit => Effect::Replaces,
-                Self::ScreenChoose | Self::ScreenPress | Self::SignalSend | Self::TagUse => Effect::Sends,
-                Self::TagCopy => Effect::WritesTag,
+                Self::ScreenChoose | Self::ScreenPress | Self::SignalSend | Self::TagUse | Self::RfidSend => {
+                    Effect::Sends
+                }
+                Self::TagCopy | Self::RfidUnlock => Effect::WritesTag,
             }
         }
 
@@ -3239,6 +3540,11 @@ pub mod oxi {
                 Self::TagCopy => Some(300000),
                 Self::IbuttonKinds => Some(1000),
                 Self::IbuttonSearch => Some(60000),
+                Self::RfidKinds => Some(1000),
+                Self::RfidUnlock => Some(300000),
+                Self::RfidRecord => Some(120000),
+                Self::RfidSend => Some(600000),
+                Self::RfidAnalyze => Some(10000),
                 _ => None,
             }
         }
@@ -3276,6 +3582,11 @@ pub mod oxi {
                 Self::TagCopy(_) => Operation::TagCopy,
                 Self::IbuttonKinds => Operation::IbuttonKinds,
                 Self::IbuttonSearch(_) => Operation::IbuttonSearch,
+                Self::RfidKinds(_) => Operation::RfidKinds,
+                Self::RfidUnlock(_) => Operation::RfidUnlock,
+                Self::RfidRecord(_) => Operation::RfidRecord,
+                Self::RfidSend(_) => Operation::RfidSend,
+                Self::RfidAnalyze(_) => Operation::RfidAnalyze,
             })
         }
 
@@ -3287,14 +3598,16 @@ pub mod oxi {
                 Self::TagSave(request) => request.path,
                 Self::TagEdit(request) => request.path,
                 Self::TagContents(request) => request.path,
+                Self::RfidRecord(request) => request.path,
+                Self::RfidAnalyze(request) => request.path,
                 _ => "",
             }
         }
     }
 
     /// The most bytes that a [`Message`] takes.
-    pub const LARGEST_MESSAGE: usize = 1041;
+    pub const LARGEST_MESSAGE: usize = 1421;
 
     /// The most bytes that a [`JobFound`] takes.
-    pub const LARGEST_FOUND: usize = 452;
+    pub const LARGEST_FOUND: usize = 1294;
 }

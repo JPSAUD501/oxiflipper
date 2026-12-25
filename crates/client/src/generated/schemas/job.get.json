@@ -547,6 +547,10 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295
+              },
+              "is_locked": {
+                "type": "boolean",
+                "description": "For 125 kHz: whether the copy has a password now."
               }
             },
             "required": [
@@ -554,7 +558,8 @@
               "had",
               "blank",
               "written",
-              "total"
+              "total",
+              "is_locked"
             ]
           },
           "ibutton_kinds": {
@@ -625,6 +630,220 @@
             "required": [
               "numbers",
               "wrong"
+            ]
+          },
+          "rfid_kinds": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "kinds": {
+                "type": "array",
+                "maxItems": 6,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 16,
+                      "description": "Such as \"EM4100\"."
+                    },
+                    "maker": {
+                      "type": "string",
+                      "maxLength": 16
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "How many bytes it has."
+                    },
+                    "numbers": {
+                      "type": "array",
+                      "maxItems": 4,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "maxLength": 16,
+                            "description": "Such as \"Facility\" or \"Number\"."
+                          },
+                          "most": {
+                            "type": "string",
+                            "maxLength": 20,
+                            "description": "The largest that it can be, in decimal, as some do not fit in a number of four bytes."
+                          }
+                        },
+                        "required": [
+                          "name",
+                          "most"
+                        ]
+                      },
+                      "description": "The numbers that a person can type, each with its name and the largest it can be. A kind has at most four."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "maker",
+                    "bytes",
+                    "numbers"
+                  ]
+                }
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "from",
+              "kinds",
+              "total"
+            ]
+          },
+          "rfid_unlock": {
+            "type": "object",
+            "properties": {
+              "end": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "COPIED",
+                  "SAME",
+                  "NO_CARD_THERE",
+                  "OTHER_CARD",
+                  "OTHER_KIND",
+                  "NO_CHANGE"
+                ],
+                "description": "The same list as `tag.copy`, where COPIED means that it was opened. NONE: It did not come to an end. COPIED: It was read back, and is the same. SAME: It was the same before, and nothing was written. NO_CARD_THERE: Nothing answered. OTHER_CARD: It is not the one that `over` says, or another one came. That one was not written. OTHER_KIND: This kind does not take it. NO_CHANGE: It is locked, or was not made for it."
+              },
+              "password": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 8,
+                "description": "The one that opened it. Four bytes, or empty."
+              },
+              "kept_number": {
+                "type": "boolean",
+                "description": "Whether the card still says the number it had before."
+              }
+            },
+            "required": [
+              "end",
+              "password",
+              "kept_number"
+            ]
+          },
+          "rfid_record": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 255,
+                "description": "Where it was saved, without the end of its name."
+              },
+              "pulses": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many waves were recorded, of both halves."
+              },
+              "lost": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many were lost because the SD card was slow."
+              }
+            },
+            "required": [
+              "path",
+              "pulses",
+              "lost"
+            ]
+          },
+          "rfid_send": {
+            "type": "object",
+            "properties": {
+              "played": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How long it played, in milliseconds."
+              },
+              "lost": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many waves were lost because the SD card was slow."
+              }
+            },
+            "required": [
+              "played",
+              "lost"
+            ]
+          },
+          "rfid_analyze": {
+            "type": "object",
+            "properties": {
+              "frequency": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The field it was recorded in."
+              },
+              "duty": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "warnings": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Waves whose high is as long as their period, or longer: it was recorded badly or is noise."
+              },
+              "high_sum": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The sum of the highs, and of the periods."
+              },
+              "period_sum": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "The card that was found, empty when there is none."
+              },
+              "number": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 24
+              },
+              "at": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many waves came before it."
+              }
+            },
+            "required": [
+              "frequency",
+              "duty",
+              "warnings",
+              "high_sum",
+              "period_sum",
+              "kind",
+              "number",
+              "at"
             ]
           }
         },

@@ -1,0 +1,63 @@
+{
+  "name": "rfid.unlock",
+  "description": "Takes the password from a locked T5577, trying one after another, and leaves it an open card with the number it had.",
+  "effect": "WRITES_TAG",
+  "longestMs": 300000,
+  "isPlanned": true,
+  "tool": "write_tag",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "passwords": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 44,
+        "description": "Tried first, in this order: four bytes for each, one after the other."
+      },
+      "and_known": {
+        "type": "boolean",
+        "description": "After those, try the ones that card copiers are known to use."
+      },
+      "over": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 24,
+        "description": "The number that the card to open says now. Any other is left alone. Empty is the first one that answers."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "end": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "COPIED",
+          "SAME",
+          "NO_CARD_THERE",
+          "OTHER_CARD",
+          "OTHER_KIND",
+          "NO_CHANGE"
+        ],
+        "description": "The same list as `tag.copy`, where COPIED means that it was opened. NONE: It did not come to an end. COPIED: It was read back, and is the same. SAME: It was the same before, and nothing was written. NO_CARD_THERE: Nothing answered. OTHER_CARD: It is not the one that `over` says, or another one came. That one was not written. OTHER_KIND: This kind does not take it. NO_CHANGE: It is locked, or was not made for it."
+      },
+      "password": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 8,
+        "description": "The one that opened it. Four bytes, or empty."
+      },
+      "kept_number": {
+        "type": "boolean",
+        "description": "Whether the card still says the number it had before."
+      }
+    },
+    "required": [
+      "end",
+      "password",
+      "kept_number"
+    ]
+  }
+}

@@ -35,6 +35,17 @@
         "contentEncoding": "base64",
         "maxLength": 24,
         "description": "The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one that answers."
+      },
+      "password": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 8,
+        "description": "For 125 kHz: the password that the blank has now, and the one to lock the copy with. Four bytes, or empty for none. 00000000 is a password like any other, so empty, not zero, says that there is none."
+      },
+      "lock": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 8
       }
     },
     "additionalProperties": false
@@ -76,6 +87,10 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295
+      },
+      "is_locked": {
+        "type": "boolean",
+        "description": "For 125 kHz: whether the copy has a password now."
       }
     },
     "required": [
@@ -83,7 +98,8 @@
       "had",
       "blank",
       "written",
-      "total"
+      "total",
+      "is_locked"
     ]
   }
 }

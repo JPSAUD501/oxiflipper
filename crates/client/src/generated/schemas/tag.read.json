@@ -17,6 +17,15 @@
           "IBUTTON"
         ],
         "description": "ANY: Whichever is there."
+      },
+      "way": {
+        "type": "string",
+        "enum": [
+          "ANY_WAY",
+          "MOST",
+          "INDALA"
+        ],
+        "description": "ANY_WAY: Both, one after the other, until a card begins to answer. MOST: The strength of the field: most cards. INDALA: The phase: Indala and Keri."
       }
     },
     "additionalProperties": false

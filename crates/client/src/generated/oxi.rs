@@ -344,6 +344,8 @@ pub struct SignalSendResult {
 pub struct TagRead {
     #[prost(enumeration = "tag_read::Technology", tag = "1")]
     pub technology: i32,
+    #[prost(enumeration = "tag_read::Way", tag = "2")]
+    pub way: i32,
 }
 /// Nested message and enum types in `TagRead`.
 pub mod tag_read {
@@ -376,6 +378,39 @@ pub mod tag_read {
                 "NFC" => Some(Self::Nfc),
                 "RFID" => Some(Self::Rfid),
                 "IBUTTON" => Some(Self::Ibutton),
+                _ => None,
+            }
+        }
+    }
+    /// For 125 kHz: which way to listen. The others listen whatever is said.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Way {
+        /// Both, one after the other, until a card begins to answer.
+        AnyWay = 0,
+        /// The strength of the field: most cards.
+        Most = 1,
+        /// The phase: Indala and Keri.
+        Indala = 2,
+    }
+    impl Way {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::AnyWay => "ANY_WAY",
+                Self::Most => "MOST",
+                Self::Indala => "INDALA",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "ANY_WAY" => Some(Self::AnyWay),
+                "MOST" => Some(Self::Most),
+                "INDALA" => Some(Self::Indala),
                 _ => None,
             }
         }
@@ -611,6 +646,12 @@ pub struct TagCopy {
     /// that answers.
     #[prost(bytes = "vec", tag = "5")]
     pub over: ::prost::alloc::vec::Vec<u8>,
+    /// For 125 kHz: the password that the blank has now, and the one to lock the copy with. Four bytes, or empty for none.
+    /// 00000000 is a password like any other, so empty, not zero, says that there is none.
+    #[prost(bytes = "vec", tag = "6")]
+    pub password: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bytes = "vec", tag = "7")]
+    pub lock: ::prost::alloc::vec::Vec<u8>,
 }
 /// Nested message and enum types in `TagCopy`.
 pub mod tag_copy {
@@ -657,6 +698,9 @@ pub struct TagCopyResult {
     pub written: u32,
     #[prost(uint32, tag = "5")]
     pub total: u32,
+    /// For 125 kHz: whether the copy has a password now.
+    #[prost(bool, tag = "6")]
+    pub is_locked: bool,
 }
 /// Nested message and enum types in `TagCopyResult`.
 pub mod tag_copy_result {
@@ -752,6 +796,148 @@ pub struct IbuttonSearchResult {
     #[prost(uint32, tag = "2")]
     pub wrong: u32,
 }
+/// Lists the 25 kinds of 125 kHz cards that there are, a page at a time.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidKinds {
+    /// The first one to tell. The result says how many there are in all.
+    #[prost(uint32, tag = "1")]
+    pub from: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct RfidKindsResult {
+    #[prost(uint32, tag = "1")]
+    pub from: u32,
+    #[prost(message, repeated, tag = "2")]
+    pub kinds: ::prost::alloc::vec::Vec<rfid_kinds_result::Kind>,
+    #[prost(uint32, tag = "3")]
+    pub total: u32,
+}
+/// Nested message and enum types in `RfidKindsResult`.
+pub mod rfid_kinds_result {
+    #[derive(Clone, PartialEq, ::prost::Message)]
+    pub struct Kind {
+        /// Such as "EM4100".
+        #[prost(string, tag = "1")]
+        pub name: ::prost::alloc::string::String,
+        #[prost(string, tag = "2")]
+        pub maker: ::prost::alloc::string::String,
+        /// How many bytes it has.
+        #[prost(uint32, tag = "3")]
+        pub bytes: u32,
+        /// The numbers that a person can type, each with its name and the largest it can be. A kind has at most four.
+        #[prost(message, repeated, tag = "4")]
+        pub numbers: ::prost::alloc::vec::Vec<kind::Number>,
+    }
+    /// Nested message and enum types in `Kind`.
+    pub mod kind {
+        #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+        pub struct Number {
+            /// Such as "Facility" or "Number".
+            #[prost(string, tag = "1")]
+            pub name: ::prost::alloc::string::String,
+            /// The largest that it can be, in decimal, as some do not fit in a number of four bytes.
+            #[prost(string, tag = "2")]
+            pub most: ::prost::alloc::string::String,
+        }
+    }
+}
+/// Takes the password from a locked T5577, trying one after another, and leaves it an open card with the number it had.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidUnlock {
+    /// Tried first, in this order: four bytes for each, one after the other.
+    #[prost(bytes = "vec", tag = "1")]
+    pub passwords: ::prost::alloc::vec::Vec<u8>,
+    /// After those, try the ones that card copiers are known to use.
+    #[prost(bool, tag = "2")]
+    pub and_known: bool,
+    /// The number that the card to open says now. Any other is left alone. Empty is the first one that answers.
+    #[prost(bytes = "vec", tag = "3")]
+    pub over: ::prost::alloc::vec::Vec<u8>,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidUnlockResult {
+    /// The same list as `tag.copy`, where COPIED means that it was opened.
+    #[prost(enumeration = "tag_copy_result::End", tag = "1")]
+    pub end: i32,
+    /// The one that opened it. Four bytes, or empty.
+    #[prost(bytes = "vec", tag = "2")]
+    pub password: ::prost::alloc::vec::Vec<u8>,
+    /// Whether the card still says the number it had before.
+    #[prost(bool, tag = "3")]
+    pub kept_number: bool,
+}
+/// Records both halves of a 125 kHz signal to the SD card, for a card that no protocol reads.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidRecord {
+    /// Without the end of its name: the two halves are `.ask.raw` and `.psk.raw`. INVALID when it is taken, with a free one.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// How long each half is. 5 when 0.
+    #[prost(uint32, tag = "2")]
+    pub seconds: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidRecordResult {
+    /// Where it was saved, without the end of its name.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// How many waves were recorded, of both halves.
+    #[prost(uint32, tag = "2")]
+    pub pulses: u32,
+    /// How many were lost because the SD card was slow.
+    #[prost(uint32, tag = "3")]
+    pub lost: u32,
+}
+/// Plays a recording to a reader again and again, until it is stopped.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidSend {
+    /// One of the `.ask.raw` or `.psk.raw` files, or the name without the end.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// 0 is until somebody stops it.
+    #[prost(uint32, tag = "2")]
+    pub seconds: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidSendResult {
+    /// How long it played, in milliseconds.
+    #[prost(uint32, tag = "1")]
+    pub played: u32,
+    /// How many waves were lost because the SD card was slow.
+    #[prost(uint32, tag = "2")]
+    pub lost: u32,
+}
+/// Looks for a card in a recording that is already on the SD card.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidAnalyze {
+    /// One of the `.ask.raw` or `.psk.raw` files, or the name without the end.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RfidAnalyzeResult {
+    /// The field it was recorded in.
+    #[prost(uint32, tag = "1")]
+    pub frequency: u32,
+    #[prost(uint32, tag = "2")]
+    pub duty: u32,
+    /// Waves whose high is as long as their period, or longer: it was recorded badly or is noise.
+    #[prost(uint32, tag = "3")]
+    pub warnings: u32,
+    /// The sum of the highs, and of the periods.
+    #[prost(uint32, tag = "4")]
+    pub high_sum: u32,
+    #[prost(uint32, tag = "5")]
+    pub period_sum: u32,
+    /// The card that was found, empty when there is none.
+    #[prost(string, tag = "6")]
+    pub kind: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", tag = "7")]
+    pub number: ::prost::alloc::vec::Vec<u8>,
+    /// How many waves came before it.
+    #[prost(uint32, tag = "8")]
+    pub at: u32,
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Message {
     #[prost(oneof = "message::Body", tags = "1, 2, 3")]
@@ -776,7 +962,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -814,22 +1000,32 @@ pub mod request {
         SignalSend(super::SignalSend),
         #[prost(message, tag = "15")]
         CardFormat(super::CardFormat),
-        #[prost(message, tag = "16")]
+        #[prost(message, tag = "280")]
         TagFacts(super::TagFacts),
-        #[prost(message, tag = "17")]
+        #[prost(message, tag = "281")]
         TagSave(super::TagSave),
-        #[prost(message, tag = "18")]
+        #[prost(message, tag = "282")]
         TagEdit(super::TagEdit),
-        #[prost(message, tag = "19")]
+        #[prost(message, tag = "283")]
         TagContents(super::TagContents),
-        #[prost(message, tag = "20")]
+        #[prost(message, tag = "284")]
         TagUse(super::TagUse),
-        #[prost(message, tag = "21")]
+        #[prost(message, tag = "285")]
         TagCopy(super::TagCopy),
-        #[prost(message, tag = "22")]
+        #[prost(message, tag = "286")]
         IbuttonKinds(super::IbuttonKinds),
-        #[prost(message, tag = "23")]
+        #[prost(message, tag = "287")]
         IbuttonSearch(super::IbuttonSearch),
+        #[prost(message, tag = "288")]
+        RfidKinds(super::RfidKinds),
+        #[prost(message, tag = "289")]
+        RfidUnlock(super::RfidUnlock),
+        #[prost(message, tag = "290")]
+        RfidRecord(super::RfidRecord),
+        #[prost(message, tag = "291")]
+        RfidSend(super::RfidSend),
+        #[prost(message, tag = "292")]
+        RfidAnalyze(super::RfidAnalyze),
     }
 }
 /// An answer has the name and the number of its request. A request that starts a job is answered with `job`.
@@ -1160,7 +1356,10 @@ pub struct Job {
 pub mod job {
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Found {
-        #[prost(oneof = "found::Result", tags = "13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23")]
+        #[prost(
+            oneof = "found::Result",
+            tags = "13, 14, 15, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292"
+        )]
         pub result: ::core::option::Option<found::Result>,
     }
     /// Nested message and enum types in `Found`.
@@ -1173,22 +1372,32 @@ pub mod job {
             SignalSend(super::super::SignalSendResult),
             #[prost(message, tag = "15")]
             CardFormat(super::super::CardFormatResult),
-            #[prost(message, tag = "16")]
+            #[prost(message, tag = "280")]
             TagFacts(super::super::TagFactsResult),
-            #[prost(message, tag = "17")]
+            #[prost(message, tag = "281")]
             TagSave(super::super::TagFactsResult),
-            #[prost(message, tag = "18")]
+            #[prost(message, tag = "282")]
             TagEdit(super::super::TagFactsResult),
-            #[prost(message, tag = "19")]
+            #[prost(message, tag = "283")]
             TagContents(super::super::TagContentsResult),
-            #[prost(message, tag = "20")]
+            #[prost(message, tag = "284")]
             TagUse(super::super::TagUseResult),
-            #[prost(message, tag = "21")]
+            #[prost(message, tag = "285")]
             TagCopy(super::super::TagCopyResult),
-            #[prost(message, tag = "22")]
+            #[prost(message, tag = "286")]
             IbuttonKinds(super::super::IbuttonKindsResult),
-            #[prost(message, tag = "23")]
+            #[prost(message, tag = "287")]
             IbuttonSearch(super::super::IbuttonSearchResult),
+            #[prost(message, tag = "288")]
+            RfidKinds(super::super::RfidKindsResult),
+            #[prost(message, tag = "289")]
+            RfidUnlock(super::super::RfidUnlockResult),
+            #[prost(message, tag = "290")]
+            RfidRecord(super::super::RfidRecordResult),
+            #[prost(message, tag = "291")]
+            RfidSend(super::super::RfidSendResult),
+            #[prost(message, tag = "292")]
+            RfidAnalyze(super::super::RfidAnalyzeResult),
         }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

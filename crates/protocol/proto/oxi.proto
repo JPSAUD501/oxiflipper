@@ -8,6 +8,16 @@
 //
 // What belongs to one area, such as tags, is in a file of its own. Here is what all of them share, and the list of every
 // operation.
+//
+// From 20 on, each area has twenty numbers of its own in the lists of operations, the same in `Request`, `Reply` and
+// `Job`, so that two people can add to two areas at once. This is where each begins. A new area takes the next twenty.
+//
+//    20 files          120 updates          220 computer
+//    40 look           140 find             240 pins and modules
+//    60 apps           160 login            260 settings
+//    80 connection     180 badusb           280 tags
+//   100 `problem`      200 scripts          300 signals
+//       and `job`
 syntax = "proto3";
 package oxi;
 
@@ -45,14 +55,19 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
-    TagFacts tag_facts = 16;
-    TagSave tag_save = 17;
-    TagEdit tag_edit = 18;
-    TagContents tag_contents = 19;
-    TagUse tag_use = 20;
-    TagCopy tag_copy = 21;
-    IbuttonKinds ibutton_kinds = 22;
-    IbuttonSearch ibutton_search = 23;
+    TagFacts tag_facts = 280;
+    TagSave tag_save = 281;
+    TagEdit tag_edit = 282;
+    TagContents tag_contents = 283;
+    TagUse tag_use = 284;
+    TagCopy tag_copy = 285;
+    IbuttonKinds ibutton_kinds = 286;
+    IbuttonSearch ibutton_search = 287;
+    RfidKinds rfid_kinds = 288;
+    RfidUnlock rfid_unlock = 289;
+    RfidRecord rfid_record = 290;
+    RfidSend rfid_send = 291;
+    RfidAnalyze rfid_analyze = 292;
   }
 }
 
@@ -221,14 +236,19 @@ message Job {
       TagReadResult tag_read = 13;
       SignalSendResult signal_send = 14;
       CardFormatResult card_format = 15;
-      TagFactsResult tag_facts = 16;
-      TagFactsResult tag_save = 17;
-      TagFactsResult tag_edit = 18;
-      TagContentsResult tag_contents = 19;
-      TagUseResult tag_use = 20;
-      TagCopyResult tag_copy = 21;
-      IbuttonKindsResult ibutton_kinds = 22;
-      IbuttonSearchResult ibutton_search = 23;
+      TagFactsResult tag_facts = 280;
+      TagFactsResult tag_save = 281;
+      TagFactsResult tag_edit = 282;
+      TagContentsResult tag_contents = 283;
+      TagUseResult tag_use = 284;
+      TagCopyResult tag_copy = 285;
+      IbuttonKindsResult ibutton_kinds = 286;
+      IbuttonSearchResult ibutton_search = 287;
+      RfidKindsResult rfid_kinds = 288;
+      RfidUnlockResult rfid_unlock = 289;
+      RfidRecordResult rfid_record = 290;
+      RfidSendResult rfid_send = 291;
+      RfidAnalyzeResult rfid_analyze = 292;
     }
   }
 

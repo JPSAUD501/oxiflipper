@@ -1,0 +1,55 @@
+{
+  "name": "rfid.record",
+  "description": "Records both halves of a 125 kHz signal to the SD card, for a card that no protocol reads.",
+  "effect": "CHANGES",
+  "longestMs": 120000,
+  "isPlanned": true,
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "Without the end of its name: the two halves are `.ask.raw` and `.psk.raw`. INVALID when it is taken, with a free one."
+      },
+      "seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How long each half is. 5 when 0."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "Where it was saved, without the end of its name."
+      },
+      "pulses": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many waves were recorded, of both halves."
+      },
+      "lost": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many were lost because the SD card was slow."
+      }
+    },
+    "required": [
+      "path",
+      "pulses",
+      "lost"
+    ]
+  }
+}
