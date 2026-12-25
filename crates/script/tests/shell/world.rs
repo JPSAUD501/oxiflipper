@@ -179,7 +179,7 @@ fn quoted(rest: &mut &[u8]) -> Vec<u8> {
 }
 
 /// The class of a function, and its name.
-type Name = (&'static str, &'static str);
+pub type Name = (&'static str, &'static str);
 
 macro_rules! classes {
     ($($class:literal: $($member:literal),* $(; const $constant:literal = $value:expr)?;)*) => {

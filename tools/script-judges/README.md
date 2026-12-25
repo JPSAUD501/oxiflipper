@@ -66,3 +66,8 @@ The harness of test262 needs functions with fields, `new` and `try` before the f
 ours, in the language that the engine has had from the start, in `tests/test262/harness`. A test gets only the pieces that it
 uses, and `assert.sameValue(` becomes `assert_sameValue(` before it runs. Its other files are taken as test262 has them. The
 moment theirs runs on our engine, ours can go.
+
+## How long a step takes
+
+[`tools/script-count`](../script-count/src/main.rs) counts the instructions of a script or a session on a model of the chip:
+the longest `read(1)` and `run(1)`, and all of it.
