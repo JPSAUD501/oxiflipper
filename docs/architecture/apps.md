@@ -61,6 +61,8 @@ The light that goes off covers nothing. Nothing says that the person is back, be
 
 **The person says how loud, and an app never asks.** With the sound off everything takes the same time in silence. An app has its own volume below that of the person, and a switch of its own only where Momentum's has one.
 
+**A moment has one sound.** `Change::Says` brings the sound of its signal with it. So where an app plays notes of its own for a moment, such as the end of a game, it returns `Change::Felt`, or whatever else is true of the screen, and not `Says`.
+
 What the speaker can do, and what that asks of whoever writes its driver:
 
 - **Read,** in Momentum's `furi_hal_speaker.c`: a tone is TIM16 on its pin, and how wide the pulses are is how loud it is, up to half of the time. The volume is cubed first, so that its steps are even to the ear, and ours are the same numbers. Its timer counts at 128 kHz, which makes high notes wrong: 4186 Hz, the highest C of a piano, comes out as 4267 Hz. The timer can count at 64 MHz, and nothing here needs it slower than the lowest note asks for.

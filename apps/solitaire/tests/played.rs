@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_kit::{App, Card, Language, Scene};
+use oxiflipper_kit::{App, Card, Language, Pitch, Scene};
 use oxiflipper_solitaire::Solitaire;
 use oxiflipper_stage::{Slot, Stage};
 
@@ -28,6 +28,20 @@ fn a_game_that_was_closed_goes_on() {
     again.press(Key::Ok);
     first.press(Key::Ok);
     assert!(again.draw() == first.draw());
+}
+
+/// The tune is over when the game begins, a wrong move sounds, and so does the end.
+#[test]
+fn a_game_is_heard() {
+    let mut stage = Stage::<Solitaire>::play(scene("when it can finish by itself"), Language::English, Turn::Landscape);
+    assert!(!stage.is_sounding());
+    let before = stage.heard().len();
+    stage.tap(Key::Up);
+    stage.tap(Key::Down);
+    stage.hold(Key::Ok, 1_000);
+    stage.tap(Key::Ok);
+    let heard = &stage.heard()[before..];
+    assert!(heard.iter().rev().take(4).rev().map(|heard| heard.note.pitch).eq([60, 64, 67, 69].map(Pitch::key)));
 }
 
 /// Nobody gets a worse time because something covered the game, or a better one.

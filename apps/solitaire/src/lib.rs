@@ -10,10 +10,11 @@ mod board;
 mod falling;
 mod game;
 mod saved;
+mod tunes;
 mod words;
 
 use oxiflipper_cards::{Card, Deck};
-use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Signal, Touch, Turn, View, step};
+use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, Turn, View, step};
 use oxiflipper_kit::{About, App, Both, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With};
 
 use board::{Board, Flight};
@@ -102,7 +103,8 @@ impl Solitaire {
         Change::Opened
     }
 
-    fn go_on(&mut self, with: &With<'_>) -> Change {
+    fn go_on(&mut self, with: &mut With<'_>) -> Change {
+        with.sound.stop();
         (self.state, self.since, self.held) = (State::Playing, with.now, None);
         Change::Opened
     }
@@ -152,7 +154,8 @@ impl Solitaire {
         self.state = State::Falling { since: with.now };
         self.falling.begin(self.table.homes, with.turn == Turn::Portrait);
         self.moved = with.now;
-        Change::Says(Signal::Done)
+        with.sound.play(&tunes::CHEER);
+        Change::Felt
     }
 
     /// The next card on its way home, until there is none.
@@ -185,7 +188,10 @@ impl Solitaire {
             Did::Finish => self.finish_next(with),
             Did::Done if self.table.is_solved() => self.solve(with),
             Did::Done => Change::Progress,
-            Did::Refused => Change::Says(Signal::Failed),
+            Did::Refused => {
+                with.sound.play(&tunes::MISTAKE);
+                Change::Felt
+            }
         }
     }
 
@@ -278,6 +284,7 @@ impl App for Solitaire {
             Some((table, time)) => (app.table, app.played) = (table, time.saturating_mul(1000)),
             None => _ = app.begin(with),
         }
+        with.sound.play(&tunes::WELCOME);
         app
     }
 
