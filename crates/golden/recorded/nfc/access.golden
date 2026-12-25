@@ -1,0 +1,174 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[000 block 0]
+bits: FF0F00
+a: read increment decrement
+b: read increment decrement
+value: true
+
+[000 block 4]
+bits: FF0F00
+a: read write increment decrement
+b: read write increment decrement
+
+[000 block 7]
+bits: FF0F00
+a: write_a read_b write_b read_bits
+b: write_a read_b write_b read_bits
+
+[001 block 0]
+bits: FF00F0
+a: read decrement
+b: read decrement
+value: true
+
+[001 block 4]
+bits: FF00F0
+a: read decrement
+b: read decrement
+value: true
+
+[001 block 7]
+bits: FF00F0
+a: write_a read_b write_b read_bits write_bits
+b: write_a read_b write_b read_bits write_bits
+
+[010 block 0]
+bits: 0F0F0F
+a: read
+b: read
+
+[010 block 4]
+bits: 0F0F0F
+a: read
+b: read
+
+[010 block 7]
+bits: 0F0F0F
+a: read_b read_bits
+b: read_b read_bits
+
+[011 block 0]
+bits: 0F00FF
+a: 
+b: read
+
+[011 block 4]
+bits: 0F00FF
+a: 
+b: read write
+
+[011 block 7]
+bits: 0F00FF
+a: read_bits
+b: write_a write_b read_bits write_bits
+
+[100 block 0]
+bits: F0FF00
+a: read
+b: read
+
+[100 block 4]
+bits: F0FF00
+a: read
+b: read write
+
+[100 block 7]
+bits: F0FF00
+a: read_bits
+b: write_a write_b read_bits
+
+[101 block 0]
+bits: F0F0F0
+a: 
+b: read
+
+[101 block 4]
+bits: F0F0F0
+a: 
+b: read
+
+[101 block 7]
+bits: F0F0F0
+a: read_bits
+b: read_bits write_bits
+
+[110 block 0]
+bits: 00FF0F
+a: read decrement
+b: read increment decrement
+value: true
+
+[110 block 4]
+bits: 00FF0F
+a: read decrement
+b: read write increment decrement
+value: true
+
+[110 block 7]
+bits: 00FF0F
+a: read_bits
+b: read_bits
+
+[111 block 0]
+bits: 00F0FF
+a: 
+b: 
+
+[111 block 4]
+bits: 00F0FF
+a: 
+b: 
+
+[111 block 7]
+bits: 00F0FF
+a: read_bits
+b: read_bits
+
+[000 001 010 011 block 4]
+bits: 3F05AC
+a: read write increment decrement
+b: read write increment decrement
+
+[000 001 010 011 block 5]
+bits: 3F05AC
+a: read decrement
+b: read decrement
+value: true
+
+[000 001 010 011 block 6]
+bits: 3F05AC
+a: read
+b: read
+
+[000 001 010 011 block 7]
+bits: 3F05AC
+a: read_bits
+b: write_a write_b read_bits write_bits
+
+[000 001 010 011 block 128]
+bits: 3F05AC
+a: read write increment decrement
+b: read write increment decrement
+
+[000 001 010 011 block 132]
+bits: 3F05AC
+a: read write increment decrement
+b: read write increment decrement
+
+[000 001 010 011 block 133]
+bits: 3F05AC
+a: read decrement
+b: read decrement
+value: true
+
+[000 001 010 011 block 142]
+bits: 3F05AC
+a: read
+b: read
+
+[000 001 010 011 block 143]
+bits: 3F05AC
+a: read_bits
+b: write_a write_b read_bits write_bits

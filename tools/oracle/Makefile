@@ -13,21 +13,32 @@ ABI := -m32 -msse2 -mfpmath=sse -funsigned-char -fshort-enums -fsingle-precision
 
 INCLUDES := -Ishim/furi -Ishim \
 	$(addprefix -I$(MOMENTUM)/, . furi lib lib/mlib lib/mbedtls/include lib/toolbox lib/flipper_format lib/infrared \
-	lib/infrared/encoder_decoder lib/infrared/worker lib/lfrfid lib/subghz targets/furi_hal_include targets/f7/furi_hal \
-	applications/services lib/ble_profile lib/libusb_stm32/inc targets/f7/ble_glue)
+	lib/infrared/encoder_decoder lib/infrared/worker lib/lfrfid lib/nfc lib/subghz targets/furi_hal_include \
+	targets/f7/furi_hal applications/services lib/ble_profile lib/libusb_stm32/inc targets/f7/ble_glue)
+
+# What a variable holds before someone sets it, and how the code is laid out. No answer may depend on them.
+UNSET := pattern
+OPTIMIZE := -O2
 
 # An error at an index, a shift or a cast that C does not define is written down in the answer (see src/main.c).
 CHECKS := -fsanitize=bounds,shift-exponent,integer-divide-by-zero,float-cast-overflow
 
-FLAGS := -std=gnu2x -O2 -g $(ABI) -include shim/newlib.h -D_GNU_SOURCE '-DM_MEMORY_FULL(x)=abort()' $(INCLUDES)
+# Where GCC checks calls to the C library by default, it renames them (`__vsnprintf_chk`), and they would go past the shim to
+# the printf of the computer.
+FORTIFY := -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0
+
+FLAGS := -std=gnu2x $(FORTIFY) $(OPTIMIZE) -g $(ABI) -include shim/newlib.h -D_GNU_SOURCE '-DM_MEMORY_FULL(x)=abort()' \
+	'-DMBEDTLS_CONFIG_FILE="mbedtls_cfg.h"' $(INCLUDES)
 OURS := $(FLAGS) -Wall -Wextra -Werror
-THEIRS := $(FLAGS) $(CHECKS) -w -ftrivial-auto-var-init=pattern -ffile-prefix-map=$(MOMENTUM)/=
+THEIRS := $(FLAGS) $(CHECKS) -w -ftrivial-auto-var-init=$(UNSET) -ffile-prefix-map=$(MOMENTUM)/=
 
 ifneq ($(LIBC32),)
 SYSROOT := -nostdinc -isystem $(GCC)/include -isystem $(LIBC32)/usr/include \
 	-isystem $(LIBC32)/usr/include/x86_64-linux-gnu
 LIBRARIES := -B$(LIBC32)/usr/lib32 -L$(LIBC32)/usr/lib32 -B$(LIBC32)/$(GCC)/32 -L$(LIBC32)/$(GCC)/32
 endif
+
+NEEDS_A_RADIO := %/nxp_native_command.c %_poller.c %_poller_i.c %_poller_sync.c %_listener.c %_listener_i.c
 
 MOMENTUM_SOURCES := \
 	furi/core/string.c \
@@ -42,12 +53,15 @@ MOMENTUM_SOURCES := \
 	lib/subghz/environment.c lib/subghz/receiver.c lib/subghz/registry.c lib/subghz/subghz_keystore.c \
 	lib/subghz/transmitter.c \
 	lib/lfrfid/lfrfid_dict_file.c lib/lfrfid/tools/fsk_demod.c lib/lfrfid/tools/fsk_ocs.c lib/lfrfid/tools/iso_3166.c \
-	$(patsubst $(MOMENTUM)/%, %, $(wildcard $(addprefix $(MOMENTUM)/, \
+	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
+	lib/toolbox/bit_buffer.c lib/toolbox/simple_array.c lib/mbedtls/library/des.c lib/mbedtls/library/platform_util.c \
+	$(patsubst $(MOMENTUM)/%, %, $(filter-out $(NEEDS_A_RADIO), $(wildcard $(addprefix $(MOMENTUM)/, \
 	lib/toolbox/stream/*.c \
 	lib/flipper_format/*.c \
 	lib/lfrfid/protocols/*.c \
+	lib/nfc/helpers/*.c lib/nfc/protocols/*/*.c \
 	lib/subghz/blocks/*.c lib/subghz/protocols/*.c \
-	lib/infrared/encoder_decoder/*.c lib/infrared/encoder_decoder/*/*.c lib/infrared/signal/infrared_signal.c)))
+	lib/infrared/encoder_decoder/*.c lib/infrared/encoder_decoder/*/*.c lib/infrared/signal/infrared_signal.c))))
 
 OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, $(wildcard src/*.c shim/*.c))
 THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES))
@@ -74,5 +88,18 @@ $(OBJECTS)/theirs/%.o: $(MOMENTUM)/%.c Makefile
 
 # It mixes the start of a cipher with ARM instructions. The shim's cipher does not look at it.
 $(OBJECTS)/theirs/lib/subghz/subghz_keystore.o: THEIRS += -Dasm= '-Dvolatile(...)='
+
+# The parities of a Pyramid card come from memory that is not part of the card, and change from run to run (see the README).
+# This is the only file that we correct, so that the card has the parities it is meant to have.
+PYRAMID := lib/lfrfid/protocols/protocol_pyramid
+$(OBJECTS)/corrected/$(PYRAMID).c: $(MOMENTUM)/$(PYRAMID).c Makefile
+	@mkdir -p $(@D)
+	@sed -e 's|^    int x;$$|    int x = 0;|' \
+		-e 's|source + length / 2|(uint8_t[]){source[1] << 4 \| source[2] >> 4, source[2] << 4}|' $< > $@
+	@test $$(diff $< $@ | grep -c '^>') = 2
+
+$(OBJECTS)/theirs/$(PYRAMID).o: $(OBJECTS)/corrected/$(PYRAMID).c
+	@mkdir -p $(@D)
+	@gcc $(THEIRS) $(SYSROOT) -I$(MOMENTUM)/$(dir $(PYRAMID)) -MMD -c $< -o $@
 
 -include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d)

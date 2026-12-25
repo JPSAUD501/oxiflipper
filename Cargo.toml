@@ -13,12 +13,23 @@ repository = "https://github.com/JPSAUD501/oxiflipper"
 publish = false
 
 [workspace.dependencies]
+oxiflipper-client = { path = "crates/client" }
 oxiflipper-design = { path = "crates/design" }
 oxiflipper-files = { path = "crates/files" }
 oxiflipper-gallery = { path = "crates/gallery" }
 oxiflipper-golden = { path = "crates/golden" }
+oxiflipper-parts = { path = "crates/parts" }
+oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-signal = { path = "crates/signal" }
 oxiflipper-ui = { path = "crates/ui" }
+# Every Embassy crate comes from this one revision, so they change together. See docs/architecture/overview.md.
+embassy-executor = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
+embassy-futures = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
+embassy-stm32 = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
+embassy-sync = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
+embassy-time = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
+embassy-time-driver = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
+embassy-time-queue-utils = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
 # Only for tests, so none of it reaches the device.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 

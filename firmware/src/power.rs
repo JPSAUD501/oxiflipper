@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The charger, and how full the battery is.
+
+use embassy_stm32::i2c::Error;
+use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
+use embassy_time::Timer;
+use oxiflipper_parts::charger::{self, ADDRESS};
+
+use crate::{bus::Bus, gauge};
+
+pub struct Battery {
+    /// From 0 to 100.
+    pub level: u8,
+    pub is_charging: bool,
+}
+
+/// None when nobody knows.
+pub type Batteries = Signal<NoopRawMutex, Option<Battery>>;
+
+/// How often to try to start each part, as upstream does. After that something is broken.
+const TRIES: usize = 2;
+
+pub async fn run(bus: &Bus, batteries: &Batteries) {
+    for _ in 0..TRIES {
+        let Err(error) = start_charger(bus).await else { break };
+        defmt::warn!("the charger does not answer: {}", error);
+        Timer::after_secs(2).await;
+    }
+    let mut left = TRIES;
+    while let Err(fault) = gauge::start(bus).await {
+        defmt::warn!("the gauge is not ready: {}", fault);
+        left -= 1;
+        if left == 0 {
+            // A gauge that does not know the battery says any number, so the person sees none.
+            return;
+        }
+        // Upstream found that it does not answer for as long as this after something went wrong.
+        Timer::after_secs(4).await;
+    }
+    loop {
+        let battery = read(bus).await;
+        if let Err(error) = &battery {
+            defmt::warn!("the battery could not be read: {}", error);
+        }
+        batteries.signal(battery.ok());
+        Timer::after_secs(2).await;
+    }
+}
+
+async fn start_charger(bus: &Bus) -> Result<(), Error> {
+    bus.write(ADDRESS, &charger::RESET).await?;
+    for change in charger::START {
+        let [old] = bus.read(ADDRESS, change.register).await?;
+        bus.write(ADDRESS, &[change.register, change.over(old)]).await?;
+    }
+    Ok(())
+}
+
+async fn read(bus: &Bus) -> Result<Battery, Error> {
+    let level = gauge::level(bus).await?;
+    let [status] = bus.read(ADDRESS, charger::STATUS).await?;
+    Ok(Battery { level, is_charging: charger::is_charging(status) })
+}

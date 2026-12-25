@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What each message asks for: the area it belongs to, what it does to the world, and its name in the record. Every
+//! message of the old protocol is here by an exhaustive match, also when no area does it yet.
+
+use oxiflipper_protocol::{
+    oxi::{Effect, Request},
+    pb::HeardMainContent as Old,
+};
+
+/// The part of the firmware that does it. One that the device does not have answers that it is not implemented.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Area {
+    /// This crate answers by itself.
+    Link,
+    /// What the device says about itself.
+    Device,
+    Clock,
+    /// Turning off and on again.
+    Power,
+    /// The light, the sound and the vibration that say "here I am".
+    Alert,
+    Update,
+    FactoryReset,
+    Storage,
+    /// The copy of what is in the internal memory.
+    Backup,
+    Apps,
+    Keys,
+    /// The picture that is on the display, sent to a program that shows it.
+    Mirror,
+    /// The display, drawn by a program.
+    Display,
+    Lock,
+    Pins,
+    /// The screen, as data.
+    Screen,
+    Tags,
+    Signals,
+}
+
+/// The areas that this device has.
+#[derive(Clone, Copy, Debug)]
+pub struct Areas(u32);
+
+impl Areas {
+    pub const NONE: Self = Self(1 << Area::Link as u32);
+
+    pub const fn with(self, area: Area) -> Self {
+        Self(self.0 | 1 << area as u32)
+    }
+
+    pub(crate) const fn has(self, area: Area) -> bool {
+        self.0 & 1 << area as u32 != 0
+    }
+}
+
+/// What a message asks for.
+#[derive(Clone, Copy)]
+pub(crate) struct Meaning<'a> {
+    pub area: Area,
+    pub effect: Effect,
+    pub name: &'static str,
+    /// What it acts on.
+    pub target: &'a str,
+}
+
+const fn means<'a>(area: Area, effect: Effect, name: &'static str, target: &'a str) -> Meaning<'a> {
+    Meaning { area, effect, name, target }
+}
+
+pub(crate) fn of_old<'a>(message: &Old<'a>) -> Option<Meaning<'a>> {
+    use Effect::{Changes, Critical, Open, Reads, Replaces, Sends};
+    Some(match message {
+        // Ours has a meaning of its own.
+        Old::Unknown | Old::Oxi(_) => return None,
+
+        Old::SystemPingRequest(_) => means(Area::Link, Open, "device.ping", ""),
+        Old::SystemProtobufVersionRequest => means(Area::Link, Open, "device.protocol", ""),
+        Old::StopSession => means(Area::Link, Open, "session.end", ""),
+        Old::DesktopIsLockedRequest => means(Area::Link, Open, "lock.read", ""),
+        Old::DesktopStatusSubscribeRequest => means(Area::Link, Open, "lock.follow", ""),
+        Old::DesktopStatusUnsubscribeRequest => means(Area::Link, Open, "lock.leave", ""),
+
+        // A client has to read these before it knows what the device is, and so before a person can say yes to it.
+        Old::SystemDeviceInfoRequest => means(Area::Device, Open, "device.info", ""),
+        Old::SystemPowerInfoRequest => means(Area::Device, Open, "device.power", ""),
+        Old::PropertyGetRequest(asked) => means(Area::Device, Open, "device.property", asked.key),
+        Old::SystemGetDatetimeRequest => means(Area::Clock, Open, "clock.read", ""),
+
+        Old::SystemSetDatetimeRequest(_) => means(Area::Clock, Changes, "clock.set", ""),
+        Old::SystemPlayAudiovisualAlertRequest => means(Area::Alert, Changes, "device.alert", ""),
+        Old::SystemRebootRequest(_) => means(Area::Power, Changes, "device.reboot", ""),
+        Old::SystemUpdateRequest(asked) => means(Area::Update, Critical, "device.update", asked.update_manifest),
+        Old::SystemFactoryResetRequest => means(Area::FactoryReset, Critical, "device.reset", ""),
+
+        Old::StorageInfoRequest(asked) => means(Area::Storage, Reads, "storage.info", asked.path),
+        Old::StorageTimestampRequest(asked) => means(Area::Storage, Reads, "storage.time", asked.path),
+        Old::StorageStatRequest(asked) => means(Area::Storage, Reads, "storage.stat", asked.path),
+        Old::StorageListRequest(asked) => means(Area::Storage, Reads, "storage.list", asked.path),
+        Old::StorageReadRequest(asked) => means(Area::Storage, Reads, "storage.read", asked.path),
+        Old::StorageMd5sumRequest(asked) => means(Area::Storage, Reads, "storage.md5", asked.path),
+        Old::StorageMkdirRequest(asked) => means(Area::Storage, Changes, "storage.mkdir", asked.path),
+        Old::StorageWriteRequest(asked) => means(Area::Storage, Replaces, "storage.write", asked.path),
+        Old::StorageDeleteRequest(asked) => means(Area::Storage, Replaces, "storage.delete", asked.path),
+        Old::StorageRenameRequest(asked) => means(Area::Storage, Replaces, "storage.move", asked.old_path),
+        Old::StorageTarExtractRequest(asked) => means(Area::Storage, Replaces, "storage.extract", asked.out_path),
+        Old::StorageBackupCreateRequest(asked) => means(Area::Backup, Replaces, "backup.create", asked.archive_path),
+        Old::StorageBackupRestoreRequest(asked) => means(Area::Backup, Critical, "backup.restore", asked.archive_path),
+
+        // An application does what it does once it runs, and it can send as soon as it has a file.
+        Old::AppStartRequest(asked) => means(Area::Apps, Sends, "app.start", asked.name),
+        Old::AppLoadFileRequest(asked) => means(Area::Apps, Sends, "app.load", asked.path),
+        Old::AppButtonPressRequest(asked) => means(Area::Apps, Sends, "app.press", asked.args),
+        Old::AppButtonPressReleaseRequest(asked) => means(Area::Apps, Sends, "app.tap", asked.args),
+        Old::AppDataExchangeRequest(_) => means(Area::Apps, Sends, "app.data", ""),
+        // These two end what goes on, so nothing may stand in their way once the program could start it.
+        Old::AppButtonReleaseRequest => means(Area::Apps, Reads, "app.release", ""),
+        Old::AppExitRequest => means(Area::Apps, Reads, "app.exit", ""),
+        Old::AppLockStatusRequest => means(Area::Apps, Reads, "app.status", ""),
+        Old::AppGetErrorRequest => means(Area::Apps, Reads, "app.error", ""),
+
+        // A key does whatever the screen says, so it counts as the strongest that a person can do with one.
+        Old::GuiSendInputEventRequest(event) => {
+            let effect = if event.r#type == oxiflipper_protocol::gui::InputType::Release { Reads } else { Sends };
+            means(Area::Keys, effect, "key.press", "")
+        }
+        Old::GuiSendAsciiEventRequest(_) => means(Area::Keys, Sends, "key.type", ""),
+
+        Old::GuiStartScreenStreamRequest => means(Area::Mirror, Reads, "mirror.start", ""),
+        Old::GuiStopScreenStreamRequest => means(Area::Mirror, Reads, "mirror.stop", ""),
+        Old::GuiStartVirtualDisplayRequest(_) => means(Area::Display, Changes, "display.start", ""),
+        // They only do something after a start, which is what counts.
+        Old::GuiScreenFrame(_) => means(Area::Display, Reads, "display.draw", ""),
+        Old::GuiStopVirtualDisplayRequest => means(Area::Display, Reads, "display.stop", ""),
+
+        Old::DesktopUnlockRequest => means(Area::Lock, Changes, "lock.open", ""),
+
+        Old::GpioGetPinMode(_) => means(Area::Pins, Reads, "pin.mode", ""),
+        Old::GpioReadPin(_) => means(Area::Pins, Reads, "pin.read", ""),
+        Old::GpioGetOtgMode => means(Area::Pins, Reads, "pin.power", ""),
+        Old::GpioSetPinMode(_) => means(Area::Pins, Sends, "pin.set_mode", ""),
+        Old::GpioSetInputPull(_) => means(Area::Pins, Sends, "pin.set_pull", ""),
+        Old::GpioWritePin(_) => means(Area::Pins, Sends, "pin.write", ""),
+        Old::GpioSetOtgMode(_) => means(Area::Pins, Sends, "pin.set_power", ""),
+    })
+}
+
+pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
+    let area = match request {
+        Request::Unknown => return None,
+        Request::Hello(_) | Request::Pair(_) | Request::HistoryRead(_) => Area::Link,
+        Request::JobGet(_) | Request::JobStop(_) | Request::EventsFollow(_) | Request::EventsLeave => Area::Link,
+        Request::Status => Area::Device,
+        Request::ScreenLook(_) | Request::ScreenImage | Request::ScreenChoose(_) | Request::ScreenPress(_) => {
+            Area::Screen
+        }
+        Request::TagRead(_) => Area::Tags,
+        Request::SignalSend(_) => Area::Signals,
+    };
+    let operation = request.operation()?;
+    Some(means(area, operation.effect(), operation.name(), request.target()))
+}
