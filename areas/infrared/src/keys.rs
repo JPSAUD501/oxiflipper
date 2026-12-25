@@ -1,45 +1,59 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::Line;
+use oxiflipper_design::{LONGEST, Line, free_name, is_same_name};
 use oxiflipper_files::Place;
 use oxiflipper_infrared::Message;
 use oxiflipper_ui::Language;
 
-use crate::{Button, Kind, What};
+use crate::{
+    What,
+    button::{Button, Buttons, Climate, Climates, Kind},
+};
 
-/// How many keys of one remote there is room for, and how many bytes for all their names.
-const MOST: usize = 100;
+/// How many buttons of one remote there is room for, and how many bytes for all their names.
+pub(crate) const MOST: usize = 100;
 const NAMES: usize = 1000;
-/// How many keys can be learned beside those that were asked for.
+/// How many can be learned beside those that were asked for.
 const EXTRA: usize = 16;
 
-/// What the keys of a remote are called, and where each one is in the file. The signals stay on the card.
-pub struct Saved {
-    path: Line,
+/// What the buttons of a file are called, in its order. The signals stay on the card.
+pub struct Names {
     names: [u8; NAMES],
-    /// Where the name of each key ends, and the place of its signal.
-    keys: [Option<(u16, Place)>; MOST],
+    /// Where the name of each one ends, and what else is known of it.
+    all: [Option<(u16, Mark)>; MOST],
     count: usize,
-    /// It has more keys than there is room for.
+    /// There are more than there is room for.
     is_cut: bool,
 }
 
-impl Saved {
-    pub fn new(path: Line) -> Self {
-        Self { path, names: [0; NAMES], keys: [None; MOST], count: 0, is_cut: false }
-    }
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mark {
+    Signal {
+        place: Place,
+        state: State,
+    },
+    /// So many signals of a library have this name.
+    Group(u32),
+}
 
-    pub fn path(&self) -> &Line {
-        &self.path
-    }
+/// What a file has for a button.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum State {
+    Known,
+    /// Only its lengths, because no protocol knew it.
+    Raw,
+    /// It cannot be sent.
+    Broken,
+}
 
-    /// Of the file, without its folder and its type.
-    pub fn title(&self) -> &str {
-        let name = self.path.as_str().rsplit('/').next().unwrap_or_default();
-        name.rsplit_once('.').map_or(name, |(name, _)| name)
+impl Default for Names {
+    fn default() -> Self {
+        Self { names: [0; NAMES], all: [None; MOST], count: 0, is_cut: false }
     }
+}
 
-    pub fn push(&mut self, name: &str, place: Place) {
+impl Names {
+    pub fn push(&mut self, name: &str, mark: Mark) {
         let start = self.end(self.count);
         let end = start + name.len();
         // One that comes after others that had no room would seem to be next to them.
@@ -47,33 +61,66 @@ impl Saved {
         match self.names.get_mut(start..end).filter(|_| is_room) {
             Some(room) => {
                 room.copy_from_slice(name.as_bytes());
-                self.keys[self.count] = Some((end as u16, place));
+                self.all[self.count] = Some((end as u16, mark));
                 self.count += 1;
             }
             None => self.is_cut = true,
         }
     }
 
-    /// Where the names of the keys before this one end.
+    /// Where the names before this one end.
     fn end(&self, at: usize) -> usize {
-        at.checked_sub(1).and_then(|before| self.keys[before]).map_or(0, |(end, _)| end.into())
+        at.checked_sub(1).and_then(|before| self.all[before]).map_or(0, |(end, _)| end.into())
     }
 
     pub const fn is_cut(&self) -> bool {
         self.is_cut
     }
 
-    fn name(&self, at: usize) -> &str {
-        str::from_utf8(&self.names[self.end(at)..self.end(at + 1)]).unwrap_or_default()
+    pub fn name(&self, at: usize) -> &str {
+        if at < self.count {
+            str::from_utf8(&self.names[self.end(at)..self.end(at + 1)]).unwrap_or_default()
+        } else {
+            ""
+        }
     }
 
-    fn what(&self, at: usize) -> Option<What> {
-        let (_, place) = (*self.keys.get(at)?)?;
-        Some(What::Saved { path: self.path.clone(), place })
+    pub fn mark(&self, at: usize) -> Option<Mark> {
+        self.all.get(at).copied().flatten().map(|(_, mark)| mark)
+    }
+
+    pub fn state(&self, at: usize) -> Option<State> {
+        match self.mark(at)? {
+            Mark::Signal { state, .. } => Some(state),
+            Mark::Group(_) => None,
+        }
+    }
+
+    /// How many are like this.
+    pub fn count_of(&self, state: State) -> usize {
+        (0..self.count).filter(|at| self.state(*at) == Some(state)).count()
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        (0..self.count).any(|at| is_same_name(self.name(at), name))
+    }
+
+    fn buttons(&self) -> Buttons {
+        (0..self.count).filter_map(|at| Button::named(self.name(at))).fold(Buttons::default(), Buttons::with)
+    }
+
+    pub fn climate(&self, at: usize) -> Option<Climate> {
+        Climate::named(self.name(at))
+    }
+
+    fn climates(&self) -> Climates {
+        let mut all = Climates::default();
+        (0..self.count).filter_map(|at| self.climate(at)).for_each(|climate| all.add(climate));
+        all
     }
 }
 
-/// What was heard of a key.
+/// What was heard of a button.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Heard {
     Known(Message),
@@ -84,86 +131,248 @@ pub enum Heard {
     },
 }
 
-/// The keys that were just learned, and are not in a file yet.
+/// Buttons that were just learned, and are not in a file yet.
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Learned {
     kind: Kind,
-    known: [Option<Heard>; Button::ALL.len()],
-    more: [Option<Heard>; EXTRA],
+    purpose: Purpose,
+    /// What the remote that they are for has already.
+    has: Buttons,
+    climates: Climates,
+    /// In the order that the kind asks for them.
+    known: [Option<Heard>; Button::OF_TV],
+    more: [Option<(Heard, Called)>; EXTRA],
+    /// The names that the person typed, each on a line.
+    typed: Line,
+}
+
+/// What becomes of them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Purpose {
+    /// A new remote.
+    New,
+    /// They go to the end of a remote that is saved.
+    Add,
+    /// One of them takes the place of the signal of this button, and keeps its name.
+    Replace(usize),
+}
+
+/// The name of a button that nobody asked for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Called {
+    /// What it says: "NEC 08".
+    Own,
+    Button(Button),
+    Climate(Climate),
+    /// The person typed it. It is on this line.
+    Typed(usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Slot {
+    Asked(usize),
+    More(usize),
 }
 
 impl Learned {
-    /// How many keys there is room for.
-    pub const MOST: usize = Button::ALL.len() + EXTRA;
+    /// How many there is room for.
+    pub const MOST: usize = Button::OF_TV + EXTRA;
 
-    pub const fn new(kind: Kind) -> Self {
-        Self { kind, known: [None; Button::ALL.len()], more: [None; EXTRA] }
+    pub fn new(kind: Kind) -> Self {
+        Self {
+            kind,
+            purpose: Purpose::New,
+            has: Buttons::default(),
+            climates: Climates::default(),
+            known: [None; Button::OF_TV],
+            more: [None; EXTRA],
+            typed: Line::default(),
+        }
     }
 
-    const fn asked(&self) -> &'static [Button] {
-        self.kind.asks_for()
+    /// More buttons for this remote: only what it lacks is asked for.
+    pub fn more_for(names: &Names) -> Self {
+        let has = names.buttons();
+        Self { purpose: Purpose::Add, has, climates: names.climates(), ..Self::new(Kind::like(has)) }
     }
 
-    /// Whether every button that such a remote should have was heard.
+    /// Another signal for this button.
+    pub fn again(names: &Names, at: usize) -> Self {
+        Self { purpose: Purpose::Replace(at), typed: Line::of(names.name(at)), ..Self::new(Kind::Any) }
+    }
+
+    pub const fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    pub const fn purpose(&self) -> Purpose {
+        self.purpose
+    }
+
+    /// The buttons that are asked for.
+    fn asked(&self) -> impl Iterator<Item = (usize, Button)> + Clone {
+        self.kind.asks_for().iter().copied().enumerate().filter(|(_, button)| !self.has.has(*button))
+    }
+
+    /// Whether all that was asked for was heard.
     pub fn has_all(&self) -> bool {
-        let asked = self.asked().len();
-        asked > 0 && self.known[..asked].iter().all(Option::is_some)
+        self.purpose == Purpose::Add && self.asked().next().is_none()
+            || self.asked().next().is_some() && self.asked().all(|(at, _)| self.known[at].is_some())
     }
 
     pub fn count(&self) -> usize {
         self.all().count()
     }
 
-    fn all(&self) -> impl Iterator<Item = (Option<Button>, Heard)> {
-        let known = self.asked().iter().zip(&self.known).filter_map(|(button, heard)| Some((Some(*button), (*heard)?)));
-        known.chain(self.more.iter().flatten().map(|heard| (None, *heard)))
+    pub fn all(&self) -> impl Iterator<Item = (Slot, Heard)> {
+        let known = self.asked().filter_map(|(at, _)| Some((Slot::Asked(at), self.known[at]?)));
+        let more = self.more.iter().enumerate().filter_map(|(at, more)| Some((Slot::More(at), (*more)?.0)));
+        known.chain(more)
     }
 
-    /// The buttons that were asked for, the others that came, and one more while there is room.
+    /// What was asked for, what else came, and one more while there is room.
     pub fn rows(&self) -> usize {
         let more = self.more.iter().flatten().count();
-        self.asked().len() + more + usize::from(more < EXTRA)
+        let most = if let Purpose::Replace(_) = self.purpose { 1 } else { EXTRA };
+        self.asked().count() + (more + 1).min(most)
     }
 
-    /// What is on a row of the list. There is no button on those that nobody asked for, and nothing on "one more".
-    pub fn row(&self, at: usize) -> (Option<Button>, Option<Heard>) {
-        match self.asked().get(at) {
-            Some(button) => (Some(*button), self.known[at]),
-            None => (None, self.more.get(at - self.asked().len()).copied().flatten()),
+    pub fn slot(&self, row: usize) -> Slot {
+        let asked = self.asked().count();
+        self.asked().nth(row).map_or(Slot::More(row.saturating_sub(asked)), |(at, _)| Slot::Asked(at))
+    }
+
+    /// What is on a row of the list.
+    pub fn heard(&self, slot: Slot) -> Option<Heard> {
+        match slot {
+            Slot::Asked(at) => self.known.get(at).copied().flatten(),
+            Slot::More(at) => self.more.get(at).copied().flatten().map(|(heard, _)| heard),
         }
     }
 
-    /// Puts it on this row, and says which one waits for the next. None when it was there, as when somebody holds the
-    /// button.
-    pub fn hear(&mut self, at: usize, heard: Heard) -> Option<usize> {
+    /// The button that a row asks for.
+    pub fn asks(&self, slot: Slot) -> Option<Button> {
+        match slot {
+            Slot::Asked(at) => self.kind.asks_for().get(at).copied(),
+            Slot::More(_) => None,
+        }
+    }
+
+    /// Puts it on this row, in the place of what was there, and says where. None when it was there already, as when
+    /// somebody holds the button.
+    pub fn hear(&mut self, row: usize, heard: Heard) -> Option<Slot> {
         if self.all().any(|(_, other)| other == heard) {
             return None;
         }
-        let asked = self.asked().len();
-        let place = if at < asked { self.known.get_mut(at) } else { self.more.get_mut(at - asked) }?;
-        *place = Some(heard);
-        Some(self.next())
+        let slot = self.slot(row);
+        match slot {
+            Slot::Asked(at) => *self.known.get_mut(at)? = Some(heard),
+            Slot::More(at) => {
+                let first = if let Purpose::Replace(_) = self.purpose { Called::Typed(0) } else { Called::Own };
+                let place = self.more.get_mut(at)?;
+                *place = Some((heard, place.map_or(first, |(_, called)| called)));
+            }
+        }
+        Some(slot)
     }
 
-    /// The first one that is missing.
+    /// The first row that waits for something.
     pub fn next(&self) -> usize {
-        (0..self.rows()).find(|at| self.row(*at).1.is_none()).unwrap_or(0)
+        let is_empty = |row: &usize| self.heard(self.slot(*row)).is_none();
+        (0..self.rows()).find(is_empty).unwrap_or(0)
     }
 
-    /// What a key that nobody asked for is called: "NEC 08", or "RAW 67", for its 67 lengths, when no protocol knows it.
-    /// When another one would be the same, it has its address too, or its place.
-    pub fn name(&self, heard: Heard) -> Line {
-        let others = || self.more.iter().flatten().filter(|other| **other != heard);
+    /// Whether nobody said yet what this one is called.
+    pub fn has_no_name(&self, at: usize) -> bool {
+        matches!(self.more.get(at), Some(Some((_, Called::Own))))
+    }
+
+    pub fn call(&mut self, at: usize, called: Called) {
+        if let Some((_, own)) = self.more.get_mut(at).and_then(Option::as_mut) {
+            *own = called;
+        }
+        if let Called::Climate(climate) = called {
+            self.climates.add(climate);
+        }
+    }
+
+    /// Keeps a name that was typed. There may be no room for it.
+    pub fn typed(&mut self, name: &str) -> Option<Called> {
+        let line = self.typed.as_str().lines().count();
+        let is_room = self.typed.as_str().len() + name.len() < 4 * LONGEST;
+        is_room.then(|| {
+            self.typed = Line::from_format(format_args!("{}{name}\n", self.typed.as_str()));
+            Called::Typed(line)
+        })
+    }
+
+    /// The buttons that a new one may be, because neither the remote nor what was learned has them.
+    pub fn free_buttons(&self) -> impl Iterator<Item = Button> + Clone {
+        let kind = if self.kind == Kind::Any { Kind::Tv } else { self.kind };
+        kind.asks_for().iter().copied().filter(|button| !self.has_button(*button))
+    }
+
+    pub fn free_climates(&self) -> impl Iterator<Item = Climate> {
+        self.climates.next()
+    }
+
+    fn has_button(&self, button: Button) -> bool {
+        let is_heard = self.asked().any(|(at, asked)| asked == button && self.known[at].is_some());
+        let is_called = self.more.iter().flatten().any(|(_, called)| *called == Called::Button(button));
+        self.has.has(button) || is_heard || is_called
+    }
+
+    /// The name that a file has for it.
+    pub fn name(&self, slot: Slot) -> Line {
+        match slot {
+            Slot::Asked(at) => Line::of(self.kind.asks_for().get(at).map_or("", |button| button.name())),
+            Slot::More(at) => match self.more.get(at).copied().flatten() {
+                Some((heard, called)) => self.name_of(heard, called),
+                None => Line::of(self.typed.as_str().lines().next().unwrap_or_default()),
+            },
+        }
+    }
+
+    fn name_of(&self, heard: Heard, called: Called) -> Line {
+        match called {
+            Called::Own => self.own_name(heard),
+            Called::Button(button) => Line::of(button.name()),
+            Called::Climate(climate) => climate.name(),
+            Called::Typed(line) => Line::of(self.typed.as_str().lines().nth(line).unwrap_or_default()),
+        }
+    }
+
+    pub fn say(&self, slot: Slot, language: Language) -> Line {
+        let name = self.name(slot);
+        let words = Button::named(name.as_str()).map(|button| Line::of(button.words().of(language)));
+        words.or_else(|| Climate::named(name.as_str()).map(|climate| climate.say(language))).unwrap_or(name)
+    }
+
+    /// A name like this that nothing else has. The one that a button has now is free for it.
+    pub fn free(&self, wanted: &str, at: usize) -> Option<Line> {
+        let is_taken = |name: &str| {
+            let is_other = |(slot, _)| slot != Slot::More(at) && is_same_name(self.name(slot).as_str(), name);
+            Button::named(name).is_some_and(|button| self.has.has(button)) || self.all().any(is_other)
+        };
+        if is_taken(wanted) { free_name(wanted, is_taken) } else { Line::whole(wanted) }
+    }
+
+    /// What a button that nobody asked for is called at first: "NEC 08", or "RAW 67", for its 67 lengths, when no
+    /// protocol knows it. When another one would be the same, it has its address too, or its place.
+    fn own_name(&self, heard: Heard) -> Line {
+        let others = || self.more.iter().flatten().map(|(other, _)| *other).filter(|other| *other != heard);
         match heard {
             Heard::Known(message) => {
-                let is_like = |other: &Heard| matches!(other, Heard::Known(other) if (other.protocol(), other.command()) == (message.protocol(), message.command()));
-                let (protocol, address, command) = (message.protocol().name(), message.address(), message.command());
+                let (protocol, address, command) = (message.protocol(), message.address(), message.command());
+                let is_like = |other| matches!(other, Heard::Known(other) if (other.protocol(), other.command()) == (protocol, command));
+                let protocol = protocol.name();
                 match others().any(is_like) {
                     true => Line::from_format(format_args!("{protocol} {address:02X} {command:02X}")),
                     false => Line::from_format(format_args!("{protocol} {command:02X}")),
                 }
             }
             Heard::Recorded { at, lengths } => {
-                match others().any(|other| matches!(other, Heard::Recorded { lengths: other, .. } if *other == lengths))
+                match others().any(|other| matches!(other, Heard::Recorded { lengths: other, .. } if other == lengths))
                 {
                     true => Line::from_format(format_args!("RAW {lengths} #{}", at + 1)),
                     false => Line::from_format(format_args!("RAW {lengths}")),
@@ -173,51 +382,79 @@ impl Learned {
     }
 }
 
-/// The keys of a remote, wherever they are.
+/// The buttons of a remote, wherever they are.
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the names in")]
 pub enum Keys {
-    Saved(Saved),
+    Saved(Names),
+    /// Of many devices, so each name is there many times.
+    Library(Names),
     Learned(Learned),
 }
 
 impl Keys {
     pub fn count(&self) -> usize {
         match self {
-            Self::Saved(saved) => saved.count,
+            Self::Saved(names) | Self::Library(names) => names.count,
             Self::Learned(learned) => learned.count(),
         }
     }
 
-    pub fn what(&self, at: usize) -> Option<What> {
+    pub fn names(&self) -> Option<&Names> {
         match self {
-            Self::Saved(saved) => saved.what(at),
+            Self::Saved(names) | Self::Library(names) => Some(names),
+            Self::Learned(_) => None,
+        }
+    }
+
+    pub fn what(&self, at: usize, path: &Line) -> Option<What> {
+        match self {
+            Self::Saved(names) | Self::Library(names) => match names.mark(at)? {
+                Mark::Signal { place, .. } => Some(What::Saved { path: path.clone(), place }),
+                Mark::Group(_) => None,
+            },
             Self::Learned(learned) => learned.all().nth(at).map(|(_, heard)| What::Learned(heard)),
+        }
+    }
+
+    /// The name that the file has, or will have.
+    pub fn name(&self, at: usize) -> Line {
+        match self {
+            Self::Saved(names) | Self::Library(names) => Line::of(names.name(at)),
+            Self::Learned(learned) => learned.all().nth(at).map_or(Line::default(), |(slot, _)| learned.name(slot)),
         }
     }
 
     fn button(&self, at: usize) -> Option<Button> {
         match self {
-            Self::Saved(saved) => Button::named(saved.name(at)),
-            Self::Learned(learned) => learned.all().nth(at).and_then(|(button, _)| button),
+            Self::Saved(names) | Self::Library(names) => Button::named(names.name(at)),
+            Self::Learned(_) => Button::named(self.name(at).as_str()),
         }
     }
 
-    /// The key that does this.
+    /// The one that does this.
     pub fn find(&self, button: Button) -> Option<usize> {
         (0..self.count()).find(|at| self.button(*at) == Some(button))
     }
 
-    /// What the person reads. Two keys that would have the same words have their names instead.
+    /// The first of these that is there.
+    pub fn first<const COUNT: usize>(&self, pairs: [[Button; 2]; COUNT]) -> Option<[Button; 2]> {
+        pairs.into_iter().find(|pair| pair.iter().any(|button| self.find(*button).is_some()))
+    }
+
+    /// What the person reads. Two that would have the same words have their names instead.
     pub fn say(&self, at: usize, language: Language) -> Line {
-        let is_other = |button| (0..self.count()).any(|other| other != at && self.button(other) == Some(button));
-        match (self.button(at).filter(|button| !is_other(*button)), self) {
-            (Some(button), _) => Line::of(button.words().of(language)),
+        let words = |button: Button| button.words().of(language);
+        let own = self.button(at).map(words);
+        let is_other = |own| (0..self.count()).any(|other| other != at && self.button(other).map(words) == Some(own));
+        let name = self.name(at);
+        match own.filter(|own| !is_other(*own)) {
+            Some(own) => Line::of(own),
             // One without a name is known by its place.
-            (None, Self::Saved(saved)) if saved.name(at).is_empty() => Line::from_format(format_args!("#{}", at + 1)),
-            (None, Self::Saved(saved)) => Line::of(saved.name(at)),
-            (None, Self::Learned(learned)) => {
-                learned.all().nth(at).map_or(Line::default(), |(_, heard)| learned.name(heard))
-            }
+            None if name.as_str().is_empty() => Line::from_format(format_args!("#{}", at + 1)),
+            None => match Climate::named(name.as_str()) {
+                Some(climate) => climate.say(language),
+                None => name,
+            },
         }
     }
 }
