@@ -1297,6 +1297,16 @@ name = "oxiflipper-storage"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-subghz"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-signal",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-turns"
 version = "0.1.0"
 dependencies = [

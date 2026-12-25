@@ -19,6 +19,7 @@ device-lint = [
     "--package=oxiflipper-script",
     "--package=oxiflipper-signal",
     "--package=oxiflipper-storage",
+    "--package=oxiflipper-subghz",
     "--package=oxiflipper-turns",
     "--package=oxiflipper-u2f",
     "--", "--deny", "warnings",
