@@ -124,7 +124,7 @@ def pull(device: Device, count: int) -> None:
         time.sleep(random.uniform(0.05, 0.8))
         before = device.report()
         device.card(True)
-        report = device.until("came back", lambda report: report.saved > before.saved + 1)
+        report = device.until("came back", lambda report: report.right > before.right + 3)
         judge(report)
     print(f"  {count} pulls: {device.report()}", flush=True)
 
