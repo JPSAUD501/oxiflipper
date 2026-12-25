@@ -4,6 +4,7 @@ firmware-lint = "clippy --release --package oxiflipper-firmware --package oxifli
 # Apart from the firmware, because its examples would bring in what only the tests of these need.
 device-lint = [
     "clippy", "--release", "--target=thumbv7em-none-eabihf",
+    "--package=oxiflipper-app",
     "--package=oxiflipper-badusb",
     "--package=oxiflipper-bluetooth",
     "--package=oxiflipper-cc1101",
@@ -16,6 +17,7 @@ device-lint = [
     "--package=oxiflipper-modules",
     "--package=oxiflipper-packs",
     "--package=oxiflipper-parts",
+    "--package=oxiflipper-ports",
     "--package=oxiflipper-protocol",
     "--package=oxiflipper-script",
     "--package=oxiflipper-signal",

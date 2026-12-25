@@ -5,6 +5,7 @@ Start with [AGENTS.md](../AGENTS.md), which has the rules, the checks and what t
 - [Parity](product/parity.md): what there is to build, and when it counts as done. [Its ledger](product/parity/README.md) has every single thing, one per line.
 - [Architecture](architecture/overview.md): the crates, the boundary between them, and the decisions behind it.
 - [Hardware](architecture/hardware.md): pins, buses, memory, traps and recovery.
+- [Jobs](architecture/jobs.md): how what takes time is started, stopped and given the hardware, and what it costs in RAM.
 - [Modules](architecture/modules.md): the parts of our own code that are loaded from the card, and what may cross to them.
 - [Asset packs](architecture/packs.md): the files that change how the device looks, which animation plays, and what a pack replaces.
 - [Emulator](architecture/emulator.md): running the firmware without a device, and what that proves.
