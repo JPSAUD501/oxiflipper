@@ -45,6 +45,7 @@ oxiflipper-pretend = { path = "crates/pretend" }
 oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-qr = { path = "crates/qr" }
 oxiflipper-sandbox = { path = "crates/sandbox" }
+oxiflipper-second-core = { path = "crates/second-core" }
 oxiflipper-signal = { path = "crates/signal" }
 oxiflipper-stage = { path = "crates/stage" }
 oxiflipper-storage = { path = "crates/storage" }
@@ -91,4 +92,8 @@ opt-level = "z"
 
 # It hears a pulse every few hundred microseconds, and there are more than fifty protocols to come.
 [profile.release.package.oxiflipper-subghz]
+opt-level = "z"
+
+# It has milliseconds for each decision.
+[profile.release.package.oxiflipper-second-core]
 opt-level = "z"

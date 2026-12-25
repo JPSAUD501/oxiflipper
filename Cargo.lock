@@ -1953,6 +1953,7 @@ dependencies = [
  "embassy-time-queue-utils",
  "heapless",
  "oxiflipper-barcode",
+ "oxiflipper-bluetooth",
  "oxiflipper-calls",
  "oxiflipper-card",
  "oxiflipper-catalog",
@@ -1961,12 +1962,14 @@ dependencies = [
  "oxiflipper-expansion",
  "oxiflipper-firmware-modules",
  "oxiflipper-header",
+ "oxiflipper-hid",
  "oxiflipper-infrared",
  "oxiflipper-kit",
  "oxiflipper-modules",
  "oxiflipper-parts",
  "oxiflipper-qrcode",
  "oxiflipper-sandbox",
+ "oxiflipper-second-core",
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-tetris",
@@ -2358,6 +2361,16 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-second-core"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-bluetooth",
+ "oxiflipper-golden",
+ "oxiflipper-hid",
+ "oxiflipper-parts",
 ]
 
 [[package]]

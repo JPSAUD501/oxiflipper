@@ -11,12 +11,16 @@ use embassy_executor::InterruptExecutor;
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 
 mod bench;
+#[expect(dead_code, reason = "no screen and no setting for it yet")]
+mod bluetooth;
 mod board;
 mod bus;
 mod card;
 mod clock;
 mod display;
 mod feedback;
+#[expect(dead_code, reason = "nobody writes it yet")]
+mod flash;
 mod gauge;
 mod header;
 mod interface;
@@ -24,6 +28,12 @@ mod interrupts;
 mod keys;
 mod light;
 mod power;
+#[expect(dead_code, reason = "nobody keeps the pairings yet")]
+mod random;
+#[expect(dead_code, reason = "nobody writes the flash or keeps the pairings yet")]
+mod second_core;
+#[expect(dead_code, reason = "nobody opens a file with these keys yet")]
+mod secrets;
 mod semaphore;
 mod shared;
 mod speaker;
@@ -62,6 +72,7 @@ fn main() -> ! {
     for port in header::serial::Which::ALL {
         tasks.spawn(defmt::unwrap!(header::modules::run(port, shared)));
     }
+    tasks.spawn(defmt::unwrap!(bluetooth::run(board.mailbox, &shared.second_core, &shared.random, &shared.bluetooth)));
     let panel = board.identity.panel;
     tasks.spawn(defmt::unwrap!(interface::run(board.display, panel, &shared.display_and_card, board.keys)));
     // The services will sleep here instead: see docs/architecture/hardware.md.
