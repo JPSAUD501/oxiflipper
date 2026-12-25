@@ -1165,6 +1165,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-header"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-hid"
 version = "0.1.0"
 dependencies = [

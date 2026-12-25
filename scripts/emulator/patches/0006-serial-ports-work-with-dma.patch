@@ -1,0 +1,200 @@
+The serial ports: sending with DMA works, and a test can break a byte on the line.
+
+The port never asked DMA for the next byte to send, because Momentum writes each one itself. Ours sends with DMA, and
+waited forever. The model also calls itself then, as the one of SPI did, so it needs the same leave from QEMU. The
+change is one to QEMU's own tree, so it goes to the others in qemu/patches, which setup_qemu.sh applies.
+
+The register that clears flags (USART_ICR in RM0434) has no bit for "a byte came" and "the next one can go". Of the
+flags that the model has, it clears 0x00121B5F. The model cleared whatever was written. A driver that writes back what
+it read, as Embassy's does, lost the byte that waited, or stopped sending.
+
+This one is assumed. When a driver asks for an interrupt for each byte and for DMA too, the interrupt comes although
+DMA takes the byte: the flag asks for both, and DMA needs some cycles to clear it. The model gave the byte to DMA
+first and never told the core. Embassy counts on the same (`eager_reads`). If it is wrong, our port hears a byte only
+when the line goes quiet or half its ring is full, and loses nothing.
+
+Noise was not an interrupt here, only a wrong stop bit was. The chip has both under one bit, EIE.
+
+The line in this emulator has no noise, no parity and no byte that comes too soon. So `qom-set PORT next-fault N` says
+what is wrong with the next byte, in the bits of ISR: 1 parity, 2 stop bit, 4 noise, 8 one lost before it.
+
+diff --git a/qemu/hw/arm/flipper/stm32wb55_soc.c b/qemu/hw/arm/flipper/stm32wb55_soc.c
+--- a/qemu/hw/arm/flipper/stm32wb55_soc.c
++++ b/qemu/hw/arm/flipper/stm32wb55_soc.c
+@@ -323,14 +323,18 @@
+ }
+ 
+ /*
+- * A UART's request to the DMA controller while it has a byte. The line is
+- * an addition to QEMU's model (qemu/patches/0007); a source tree without it
+- * still gives a machine that runs, whose UARTs receive by interrupt only.
+- */
+-static void soc_uart_dma_rx(DeviceState *dev, qemu_irq request)
++ * A UART's requests to the DMA controller, while it has a byte and while it
++ * can take one. The lines are additions to QEMU's model (qemu/patches/0007
++ * and 0026); a source tree without them still gives a machine that runs,
++ * whose UARTs work by interrupt only.
++ */
++static void soc_uart_dma(DeviceState *dev, qemu_irq rx, qemu_irq tx)
+ {
+     if (object_property_find(OBJECT(dev), "dma-rx[0]")) {
+-        qdev_connect_gpio_out_named(dev, "dma-rx", 0, request);
++        qdev_connect_gpio_out_named(dev, "dma-rx", 0, rx);
++    }
++    if (object_property_find(OBJECT(dev), "dma-tx[0]")) {
++        qdev_connect_gpio_out_named(dev, "dma-tx", 0, tx);
+     }
+ }
+ 
+@@ -625,14 +629,14 @@
+     qdev_connect_clock_in(dev, "clk", hclk);
+     soc_map(SYS_BUS_DEVICE(dev), 0x40013800, errp);
+     sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0, NVIC(WB55_IRQ_USART1));
+-    soc_uart_dma_rx(dev, DREQ(WB55_DREQ_USART1_RX));
++    soc_uart_dma(dev, DREQ(WB55_DREQ_USART1_RX), DREQ(WB55_DREQ_USART1_TX));
+     wb55_rcc_add_reset_hook(&s->rcc, WB55_RCC_APB2RSTR, 14, dev);
+     dev = DEVICE(&s->lpuart1);
+     qdev_prop_set_chr(dev, "chardev", serial_hd(1));
+     qdev_connect_clock_in(dev, "clk", hclk);
+     soc_map(SYS_BUS_DEVICE(dev), 0x40008000, errp);
+     sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0, NVIC(WB55_IRQ_LPUART1));
+-    soc_uart_dma_rx(dev, DREQ(WB55_DREQ_LPUART1_RX));
++    soc_uart_dma(dev, DREQ(WB55_DREQ_LPUART1_RX), DREQ(WB55_DREQ_LPUART1_TX));
+     wb55_rcc_add_reset_hook(&s->rcc, WB55_RCC_APB1RSTR2, 0, dev);
+ 
+     /* ---- USB FS device (+ built-in host): registers, packet memory */
+diff --git a/qemu/patches/0026-stm32l4x5_usart-transmission-by-dma.patch b/qemu/patches/0026-stm32l4x5_usart-transmission-by-dma.patch
+new file mode 100644
+--- /dev/null
++++ b/qemu/patches/0026-stm32l4x5_usart-transmission-by-dma.patch
+@@ -0,0 +1,130 @@
++hw/char/stm32l4x5_usart: transmission by DMA
++
++- DMAT: a request to the DMA controller while TDR is free ("dma-tx").
++- The device answers DMA from inside a write to one of its registers.
++- ICR clears the flags that it has a bit for, and not RXNE or TXE.
++- With RXNEIE and DMAR, each character is an interrupt although the DMA
++  takes it.
++- Noise is an error interrupt (EIE), as a framing error is.
++- "next-fault", for a test: what is wrong with the next character.
++
++--- a/hw/char/stm32l4x5_usart.c
+++++ b/hw/char/stm32l4x5_usart.c
++@@ -167,6 +167,12 @@
++  */
++ #define USART_IDLE_MIN_NS (2 * SCALE_MS)
++ 
+++/*
+++ * What a write to ICR clears of the flags in ISR that this model has.  The
+++ * bits of RXNE and TXE are other flags' there, or nobody's.
+++ */
+++#define USART_ICR_FLAGS 0x00121B5F
+++
++ static void stm32l4x5_update_isr(Stm32l4x5UsartBaseState *s)
++ {
++     if (s->cr1 & R_CR1_TE_MASK) {
++@@ -185,11 +191,26 @@
++ static void stm32l4x5_update_irq(Stm32l4x5UsartBaseState *s)
++ {
++     /*
++-     * The request to the DMA first: its transfer reads RDR, which comes
++-     * back here and changes the flags the interrupt line is made of.
+++     * With an interrupt for each character too, that one is on its way by
+++     * the time the DMA has taken the character: the line goes up at once,
+++     * and the transfer takes some cycles.
+++     */
+++    if ((s->cr3 & R_CR3_DMAR_MASK) && (s->cr1 & R_CR1_RXNEIE_MASK) &&
+++        (s->isr & R_ISR_RXNE_MASK)) {
+++        qemu_irq_raise(s->irq);
+++    }
+++
+++    /*
+++     * The requests to the DMA first: its transfer reads RDR or writes TDR,
+++     * which comes back here and changes the flags the interrupt line is
+++     * made of.
++      */
++     qemu_set_irq(s->dma_rx, (s->cr3 & R_CR3_DMAR_MASK) &&
++                             (s->isr & R_ISR_RXNE_MASK));
+++    qemu_set_irq(s->dma_tx, (s->cr3 & R_CR3_DMAT_MASK) &&
+++                            (s->cr1 & R_CR1_UE_MASK) &&
+++                            (s->cr1 & R_CR1_TE_MASK) &&
+++                            (s->isr & R_ISR_TXE_MASK));
++ 
++     if (((s->isr & R_ISR_WUF_MASK) && (s->cr3 & R_CR3_WUFIE_MASK))        ||
++         ((s->isr & R_ISR_CMF_MASK) && (s->cr1 & R_CR1_CMIE_MASK))         ||
++@@ -204,8 +225,8 @@
++         ((s->isr & R_ISR_IDLE_MASK) && (s->cr1 & R_CR1_IDLEIE_MASK))      ||
++         ((s->isr & R_ISR_ORE_MASK) &&
++             ((s->cr1 & R_CR1_RXNEIE_MASK) || (s->cr3 & R_CR3_EIE_MASK)))  ||
++-        /* TODO: Handle NF ? */
++-        ((s->isr & R_ISR_FE_MASK) && (s->cr3 & R_CR3_EIE_MASK))           ||
+++        ((s->isr & (R_ISR_FE_MASK | R_ISR_NF_MASK)) &&
+++            (s->cr3 & R_CR3_EIE_MASK))                                    ||
++         ((s->isr & R_ISR_PE_MASK) && (s->cr1 & R_CR1_PEIE_MASK))) {
++         qemu_irq_raise(s->irq);
++         trace_stm32l4x5_usart_irq_raised(s->isr);
++@@ -408,6 +429,9 @@
++         }
++         trace_stm32l4x5_usart_rx(s->rdr);
++     }
+++    s->isr |= s->next_fault & (R_ISR_PE_MASK | R_ISR_FE_MASK |
+++                               R_ISR_NF_MASK | R_ISR_ORE_MASK);
+++    s->next_fault = 0;
++ 
++     /* Before the flags go out: a DMA transfer takes the character at once */
++     s->rx_next = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + usart_frame_ns(s);
++@@ -794,8 +818,8 @@
++                       "%s: ISR is read only !\n", __func__);
++         return;
++     case A_ICR:
++-        /* Clear the status flags */
++-        s->isr &= ~value;
+++        /* Clear the status flags, of which RXNE and TXE are none */
+++        s->isr &= ~(value & USART_ICR_FLAGS);
++         stm32l4x5_update_irq(s);
++         return;
++     case A_RDR:
++@@ -850,6 +874,7 @@
++ 
++     sysbus_init_irq(SYS_BUS_DEVICE(obj), &s->irq);
++     qdev_init_gpio_out_named(DEVICE(obj), &s->dma_rx, "dma-rx", 1);
+++    qdev_init_gpio_out_named(DEVICE(obj), &s->dma_tx, "dma-tx", 1);
++     qdev_init_gpio_out_named(DEVICE(obj), &s->rx_unheard, "rx-unheard", 1);
++     timer_init_ns(&s->rx_timer, QEMU_CLOCK_VIRTUAL, usart_rx_timer, s);
++     timer_init_ns(&s->tx_timer, QEMU_CLOCK_VIRTUAL, usart_tx_timer, s);
++@@ -857,10 +882,17 @@
++                                    OBJ_PROP_FLAG_READWRITE);
++     object_property_set_description(obj, "line-baud",
++         "The baud rate of what is wired to the port; 0: the guest's own");
+++    object_property_add_uint32_ptr(obj, "next-fault", &s->next_fault,
+++                                   OBJ_PROP_FLAG_READWRITE);
+++    object_property_set_description(obj, "next-fault",
+++        "The next character comes with these flags of ISR: 1 a wrong parity, "
+++        "2 a wrong stop bit, 4 noise, 8 one lost before it");
++     timer_init_ns(&s->idle_timer, QEMU_CLOCK_VIRTUAL, usart_idle_timer, s);
++ 
++     memory_region_init_io(&s->mmio, obj, &stm32l4x5_usart_base_ops, s,
++                           TYPE_STM32L4X5_USART_BASE, 0x400);
+++    /* A write that asks for DMA has its answer before it is over */
+++    s->mmio.disable_reentrancy_guard = true;
++     sysbus_init_mmio(SYS_BUS_DEVICE(obj), &s->mmio);
++ 
++     s->clk = qdev_init_clock_in(DEVICE(s), "clk", NULL, s, 0);
++--- a/include/hw/char/stm32l4x5_usart.h
+++++ b/include/hw/char/stm32l4x5_usart.h
++@@ -58,6 +58,7 @@
++     CharFrontend chr;
++     qemu_irq irq;
++     qemu_irq dma_rx;        /* a character waits, and the DMA is to take it */
+++    qemu_irq dma_tx;        /* TDR is free, and the DMA is to fill it */
++     qemu_irq rx_unheard;    /* a character came while the receiver was off */
++     guint watch_tag;
++ 
++@@ -78,6 +79,7 @@
++     uint16_t rx_more_fe;    /* ... the stop bit of each was missing */
++     uint8_t rx_more_n, rx_more_at;
++     int64_t line_free;      /* the sender's character is over then */
+++    uint32_t next_fault;    /* for a test: what is wrong with the next one */
++ 
++     /* Transmission at the line's speed */
++     QEMUTimer tx_timer;     /* the character on the line has been sent */

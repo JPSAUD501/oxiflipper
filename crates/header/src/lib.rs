@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The pins on top of the device: what each one can do, and what their driver has to work out before it touches the chip.
+//! The driver is in `firmware/src/header`.
+//!
+//! - [`Pin`] is a pin by its number, by the name on the case or by the one of the chip, with what it can do.
+//! - [`Line`] is the speed and the format of a serial port, and what its registers need for it.
+//! - [`Ear`] keeps account of the bytes that DMA puts into a ring: which are new, which were lost, and where the line was
+//!   wrong. It is the answer to a reader that comes late.
+//! - [`Pulses`] is a frequency and a duty as a timer takes them, and what comes out in the end.
+//! - [`Factory`] and [`Scale`] turn what the converter says into volts and degrees.
+//! - [`Moment`] is a time in microseconds, from a clock that is coarse and one that goes round.
+//! - [`FiveVolts`] is when the battery feeds pin 1, for whom, and why it stopped.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+mod ear;
+mod five_volts;
+mod line;
+mod moment;
+mod pin;
+mod pulses;
+mod volts;
+
+pub use ear::{Ear, Heard, Wrong};
+pub use five_volts::{Asker, Do, FiveVolts, Seen, State, Why};
+pub use line::{Line, Parity, Registers, Stop, Unfit};
+pub use moment::Moment;
+pub use pin::Pin;
+pub use pulses::{Beat, Pulses};
+pub use volts::{Factory, Scale};
