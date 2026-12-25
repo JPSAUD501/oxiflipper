@@ -36,7 +36,10 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_game15::Game15>();
     visit.visit::<oxiflipper_geometry_flip::GeometryFlip>();
     visit.visit::<oxiflipper_heap_defence::HeapDefence>();
+    visit.visit::<oxiflipper_hex_editor::HexEditor>();
+    visit.visit::<oxiflipper_hex_viewer::HexViewer>();
     visit.visit::<oxiflipper_iconedit::IconEdit>();
+    visit.visit::<oxiflipper_image_viewer::ImageViewer>();
     visit.visit::<oxiflipper_jetpack_joyride::JetpackJoyride>();
     visit.visit::<oxiflipper_key_copier::KeyCopier>();
     visit.visit::<oxiflipper_metronome::Metronome>();
@@ -59,6 +62,7 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_solitaire::Solitaire>();
     visit.visit::<oxiflipper_t_rex_runner::App>();
     visit.visit::<oxiflipper_tetris::Tetris>();
+    visit.visit::<oxiflipper_text_viewer::TextViewer>();
     visit.visit::<oxiflipper_tone_gen::ToneGen>();
     visit.visit::<oxiflipper_tuning_fork::TuningFork>();
     visit.visit::<oxiflipper_videopoker::VideoPoker>();

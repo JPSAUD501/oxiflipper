@@ -1649,7 +1649,10 @@ dependencies = [
  "oxiflipper-game15",
  "oxiflipper-geometry-flip",
  "oxiflipper-heap-defence",
+ "oxiflipper-hex-editor",
+ "oxiflipper-hex-viewer",
  "oxiflipper-iconedit",
+ "oxiflipper-image-viewer",
  "oxiflipper-jetpack-joyride",
  "oxiflipper-key-copier",
  "oxiflipper-kit",
@@ -1673,6 +1676,7 @@ dependencies = [
  "oxiflipper-solitaire",
  "oxiflipper-t-rex-runner",
  "oxiflipper-tetris",
+ "oxiflipper-text-viewer",
  "oxiflipper-tone-gen",
  "oxiflipper-tuning-fork",
  "oxiflipper-videopoker",
@@ -2287,6 +2291,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-hex-editor"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-viewer",
+]
+
+[[package]]
+name = "oxiflipper-hex-viewer"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-viewer",
+]
+
+[[package]]
 name = "oxiflipper-hid"
 version = "0.1.0"
 dependencies = [
@@ -2307,6 +2332,17 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "png",
+]
+
+[[package]]
+name = "oxiflipper-image-viewer"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-viewer",
 ]
 
 [[package]]
@@ -2841,6 +2877,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-text-viewer"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-viewer",
+]
+
+[[package]]
 name = "oxiflipper-tone-gen"
 version = "0.1.0"
 dependencies = [
@@ -2917,6 +2964,15 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-viewer"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
 ]
 
 [[package]]

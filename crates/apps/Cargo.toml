@@ -30,7 +30,10 @@ oxiflipper-fzspground = { path = "../../apps/fzspground" }
 oxiflipper-game15 = { path = "../../apps/game15" }
 oxiflipper-geometry-flip = { path = "../../apps/geometry-flip" }
 oxiflipper-heap-defence = { path = "../../apps/heap-defence" }
+oxiflipper-hex-editor = { path = "../../apps/hex-editor" }
+oxiflipper-hex-viewer = { path = "../../apps/hex-viewer" }
 oxiflipper-iconedit = { path = "../../apps/iconedit" }
+oxiflipper-image-viewer = { path = "../../apps/image-viewer" }
 oxiflipper-jetpack-joyride = { path = "../../apps/jetpack-joyride" }
 oxiflipper-key-copier = { path = "../../apps/key-copier" }
 oxiflipper-kit.workspace = true
@@ -54,6 +57,7 @@ oxiflipper-snake20 = { path = "../../apps/snake20" }
 oxiflipper-solitaire = { path = "../../apps/solitaire" }
 oxiflipper-t-rex-runner = { path = "../../apps/t-rex-runner" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
+oxiflipper-text-viewer = { path = "../../apps/text-viewer" }
 oxiflipper-tone-gen = { path = "../../apps/tone-gen" }
 oxiflipper-tuning-fork = { path = "../../apps/tuning-fork" }
 oxiflipper-videopoker = { path = "../../apps/videopoker" }
