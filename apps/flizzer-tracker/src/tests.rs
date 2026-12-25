@@ -111,13 +111,12 @@ fn a_pattern_is_cut_and_pasted_and_nothing_else_moves() {
         (0..downs).for_each(|_| stage.press(Key::Down));
         stage.press(Key::Ok);
     };
-    // The lead is in pattern 1 and the bass in pattern 4, and with the cursor on the note there are three rows more.
+    // The lead is in pattern 1 and the bass in pattern 4.
     menu(&mut stage, 5);
     stage.hold(Key::Right, 400);
     stage.wait(700);
     assert_eq!(stage.app().cursor.channel(), 1);
-    let down = if stage.app().cursor.field().is_note() { 6 } else { 4 };
-    menu(&mut stage, down);
+    menu(&mut stage, 6);
     press(&mut stage, &[Key::Down, Key::Ok]);
 
     let after = &stage.app().song;
