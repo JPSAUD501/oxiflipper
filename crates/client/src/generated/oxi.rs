@@ -112,6 +112,10 @@ pub struct Problem {
     /// The job that is in the way.
     #[prost(uint32, tag = "3")]
     pub job: u32,
+    /// For how much longer the device refuses this program, when that is only for a time. That it is over does not mean that
+    /// the person agrees.
+    #[prost(uint32, tag = "4")]
+    pub again_after_ms: u32,
 }
 /// Nested message and enum types in `Problem`.
 pub mod problem {
@@ -144,7 +148,8 @@ pub mod problem {
         Full = 11,
         /// A program asked the job to stop.
         Stopped = 12,
-        /// The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device.
+        /// The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again,
+        /// and no other way either, until the person says so. `again_after_ms` is how long the device refuses.
         StoppedByPerson = 13,
         /// It took longer than it may.
         TooLong = 14,
@@ -456,7 +461,7 @@ pub struct Event {
     /// There was more before this one, and it is gone. Read the state again.
     #[prost(bool, tag = "3")]
     pub is_after_loss: bool,
-    #[prost(oneof = "event::What", tags = "4, 5, 6, 7")]
+    #[prost(oneof = "event::What", tags = "4, 5, 6, 7, 8")]
     pub what: ::core::option::Option<event::What>,
 }
 /// Nested message and enum types in `Event`.
@@ -476,6 +481,12 @@ pub mod event {
         #[prost(bool, tag = "1")]
         pub has_card: bool,
     }
+    /// The person pressed Back to stop this program, as `Problem.STOPPED_BY_PERSON` says. No other program hears it.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Stopped {
+        #[prost(uint32, tag = "1")]
+        pub again_after_ms: u32,
+    }
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum What {
         #[prost(message, tag = "4")]
@@ -486,6 +497,8 @@ pub mod event {
         Lock(LockChanged),
         #[prost(message, tag = "7")]
         Card(CardChanged),
+        #[prost(message, tag = "8")]
+        Stopped(Stopped),
     }
 }
 /// Sends each event as it happens, from the one after a number.

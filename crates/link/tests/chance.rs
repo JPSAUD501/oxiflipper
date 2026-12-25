@@ -2,6 +2,10 @@
 
 //! Three programs, a person and a device do things in an order that comes from chance, always the same one. What Back and
 //! the lock promise has to hold in each. Every review found an order that nobody had thought of, so this looks for them.
+//!
+//! One of the programs has two connections. Each is what it says it is, but it does not always say it at first.
+
+use std::collections::HashMap;
 
 use oxiflipper_client::{
     oxi::{Message as Ours, event, message::Body},
@@ -9,17 +13,19 @@ use oxiflipper_client::{
     pb_app, pb_gui, pb_storage as storage, result,
 };
 use oxiflipper_link::{
-    Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, SessionId, Ticket,
+    Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, SessionId, Ticket, Who,
 };
 use oxiflipper_protocol::{
     app::AppState,
     gui::{InputKey, InputType, ScreenFrame},
-    oxi::{ActorWay, JobFound},
+    oxi::{ActorWay, JobFound, Request},
     pb::{CommandStatus, HeardMainContent as Heard, SaidMainContent},
 };
 use prost::Message as _;
 use serde_json::{Value, json};
 
+/// How long a program that Back stopped can only read.
+const REFUSED_FOR: u64 = 10_000;
 const RUNS: u64 = 400;
 const STEPS: u64 = 150;
 
@@ -38,19 +44,29 @@ impl Chance {
     }
 }
 
-/// A program as it really is. The link only knows what it says of itself.
+/// A connection of a program. No two have the same name and come the same way.
 struct Program {
     name: &'static str,
-    /// It always comes by the same one, as the link cannot know one that nobody paired when it comes by another.
     way: ActorWay,
     session: Option<SessionId>,
-    /// What it got when it was paired. It does not always show it.
-    secret: Option<Value>,
+    /// It showed in this session that it is the paired one.
+    is_known: bool,
     sends: Vec<u8>,
     command_id: u32,
     file: Option<u32>,
-    /// By Back, and the person did not let it go on or pair it since.
-    is_stopped: bool,
+    /// Where it last did more than listen.
+    acted_in: Option<SessionId>,
+    /// Back stopped it in a session, then.
+    stopped: Option<(SessionId, u64)>,
+}
+
+/// What a pairing is, whoever shows it.
+#[derive(Default)]
+struct Pairing {
+    secret: Option<Value>,
+    stopped_at: Option<u64>,
+    /// Back stopped it, and it did not hear of it.
+    is_unaware: bool,
 }
 
 /// What the device was told to do. It does it at once, and answers later.
@@ -67,12 +83,16 @@ enum What {
 }
 
 struct World {
-    link: Link<3>,
+    link: Link<4>,
     chance: Chance,
     now: u64,
-    programs: [Program; 3],
+    programs: [Program; 4],
+    pairings: HashMap<&'static str, Pairing>,
+    /// When Back stopped one that nobody paired and that came this way.
+    strangers: HashMap<u8, u64>,
     is_locked: bool,
-    question: Option<(u32, String, bool)>,
+    /// Its number, who asks, and whether that is to be paired.
+    question: Option<(u32, usize, bool)>,
     /// What waits for its answer, and what it holds.
     waits: Vec<(Ticket, What)>,
     keys: Vec<InputKey>,
@@ -81,6 +101,8 @@ struct World {
     files: Vec<Ticket>,
     /// The job, and whether it was told to stop.
     job: Option<(u32, bool)>,
+    /// Who began it, and where.
+    job_of: (usize, Option<SessionId>),
     secrets: u8,
     acts: u32,
 }
@@ -93,11 +115,12 @@ impl World {
             name,
             way,
             session: None,
-            secret: None,
+            is_known: false,
             sends: Vec::new(),
             command_id: 0,
             file: None,
-            is_stopped: false,
+            acted_in: None,
+            stopped: None,
         };
         Self {
             link: Link::new(areas, [None; MOST_PAIRINGS], 7),
@@ -107,7 +130,10 @@ impl World {
                 program("claude", ActorWay::Usb),
                 program("codex", ActorWay::Bluetooth),
                 program("goose", ActorWay::Usb),
+                program("claude", ActorWay::Bluetooth),
             ],
+            pairings: HashMap::new(),
+            strangers: HashMap::new(),
             is_locked: false,
             question: None,
             waits: Vec::new(),
@@ -116,6 +142,7 @@ impl World {
             app: None,
             files: Vec::new(),
             job: None,
+            job_of: (0, None),
             secrets: 0,
             acts: 0,
         }
@@ -133,18 +160,98 @@ impl World {
         self.says(index, Content::Oxi(Ours { body: Some(Body::Request(request)) }));
     }
 
+    /// Not always with the secret at first, but one that showed it does not hide it.
     fn says_hello(&mut self, index: usize) {
-        let name = self.programs[index].name;
-        let secret = self.programs[index].secret.clone().filter(|_| self.chance.below(3) > 0);
+        let Program { name, is_known, .. } = self.programs[index];
+        let shows = is_known || self.chance.below(3) > 0;
+        let secret = self.pairings.entry(name).or_default().secret.clone().filter(|_| shows);
         self.asks(index, "hello", json!({ "program": name, "token": secret.unwrap_or(json!("")) }));
     }
 
-    /// Nobody whom the person stopped does more than read, and nobody does on a locked device.
-    fn acts(&mut self, name: &str) {
+    fn index(&self, who: &Who) -> usize {
+        let is_it = |program: &Program| program.name == who.program.as_str() && program.way == who.way;
+        self.programs.iter().position(is_it).expect("one of them")
+    }
+
+    /// Nobody whom the person stopped does more than read before the time is over and it heard of it, and nobody does on a
+    /// locked device.
+    fn acts(&mut self, index: usize) {
         self.acts += 1;
+        // What the link said until now tells who it takes them for.
+        for index in 0..self.programs.len() {
+            self.hears(index);
+        }
+        let now = self.now;
+        let holds = |at: u64| now < at + REFUSED_FOR;
+        let program = &mut self.programs[index];
+        let name = program.name;
         assert!(!self.is_locked, "{name} acts on a locked device");
-        let is_stopped = self.programs.iter().any(|program| program.name == name && program.is_stopped);
-        assert!(!is_stopped, "{name} acts after Back");
+        let here = program.stopped.filter(|(session, _)| Some(*session) == program.session).map(|(_, at)| at);
+        assert!(!here.is_some_and(holds), "{name} acts after Back in the same session");
+        if program.is_known {
+            let pairing = self.pairings.entry(name).or_default();
+            assert!(!pairing.stopped_at.is_some_and(holds), "{name} acts after Back");
+            assert!(!pairing.is_unaware, "{name} acts and does not know of Back");
+        } else {
+            let stopped_at = self.strangers.get(&(program.way as u8)).copied();
+            assert!(!stopped_at.is_some_and(holds), "{name} acts after Back, and nobody paired it");
+        }
+    }
+
+    /// What Back promises about a program. One that did it all in a session that is over, before it said who it is, can be
+    /// anyone, so nothing is promised about the one that comes after it.
+    fn is_stopped(&mut self, index: usize) {
+        let program = &self.programs[index];
+        let (name, way, is_known) = (program.name, program.way, program.is_known);
+        let is_here = match self.job {
+            Some(_) if self.job_of.0 == index => self.job_of.1 == program.session,
+            _ => program.acted_in == program.session,
+        };
+        if program.session.is_none() || !is_here {
+            return;
+        }
+        if !is_known {
+            self.strangers.insert(way as u8, self.now);
+            self.programs[index].stopped = program.session.map(|session| (session, self.now));
+            return;
+        }
+        let pairing = self.pairings.entry(name).or_default();
+        (pairing.stopped_at, pairing.is_unaware) = (Some(self.now), true);
+        for program in self.programs.iter_mut().filter(|program| program.name == name && program.is_known) {
+            program.stopped = program.session.map(|session| (session, self.now));
+        }
+    }
+
+    /// The link takes it for the paired one from now on. When Back stopped it before, that is no longer about others.
+    fn is_known(&mut self, index: usize) {
+        let program = &mut self.programs[index];
+        if !program.is_known && program.stopped.is_some_and(|(session, _)| Some(session) == program.session) {
+            self.strangers.remove(&(program.way as u8));
+        }
+        program.is_known = true;
+    }
+
+    /// The link takes it for a stranger from now on. What it did as the paired one is not what this one did.
+    fn is_unknown(&mut self, index: usize) {
+        let program = &mut self.programs[index];
+        if std::mem::take(&mut program.is_known) {
+            program.acted_in = None;
+            if self.job_of.0 == index {
+                self.job_of.1 = None;
+            }
+        }
+    }
+
+    /// The pairing with this name is gone.
+    fn is_forgotten(&mut self, name: &str) {
+        for index in 0..self.programs.len() {
+            if self.programs[index].name == name {
+                self.is_unknown(index);
+            }
+        }
+        if let Some(pairing) = self.pairings.get_mut(name) {
+            (pairing.stopped_at, pairing.is_unaware) = (None, false);
+        }
     }
 
     fn holds_nothing(&self) -> bool {
@@ -158,7 +265,6 @@ impl World {
         let Some(order) = self.link.next(self.now) else { return false };
         match order {
             Order::Do { ticket, who, asked, has_more } => {
-                let name = who.program;
                 let what = match asked {
                     Asked::Old(Heard::GuiSendInputEventRequest(event)) => match event.r#type {
                         InputType::Press => What::Press(event.key),
@@ -181,13 +287,20 @@ impl World {
                 }
                 self.waits.push((ticket, what));
                 if what != What::LetGo {
-                    self.acts(name.as_str());
+                    let index = self.index(&who);
+                    self.acts(index);
+                    self.programs[index].acted_in = self.programs[index].session;
                 }
             }
-            Order::Start { job, who, .. } => {
-                let name = who.program;
+            Order::Start { job, who, asked } => {
+                let is_seen = !matches!(asked, Request::TagRead(_));
                 assert_eq!(self.job.replace((job, false)), None);
-                self.acts(name.as_str());
+                let index = self.index(&who);
+                self.job_of = (index, self.programs[index].session);
+                self.acts(index);
+                if is_seen {
+                    self.programs[index].acted_in = self.programs[index].session;
+                }
             }
             Order::Stop { job, .. } => assert_eq!(self.job.replace((job, true)), Some((job, false))),
             Order::Abandon(ticket) => {
@@ -196,7 +309,7 @@ impl World {
             }
             Order::Ask(question) => {
                 assert!(!self.is_locked, "a question on a locked device");
-                self.question = Some((question.number, question.who.program.as_str().into(), question.code.is_some()));
+                self.question = Some((question.number, self.index(&question.who), question.code.is_some()));
             }
             Order::AskNoMore => self.question = None,
             Order::Release(key) => self.keys.retain(|own| *own != key),
@@ -255,8 +368,18 @@ impl World {
                 }
                 Some(Content::Oxi(Ours { body: Some(Body::Reply(reply)) })) => {
                     let mut said = result(&reply);
+                    let name = self.programs[index].name;
                     if said["token"].is_string() {
-                        self.programs[index].secret = Some(said["token"].take());
+                        self.pairings.entry(name).or_default().secret = Some(said["token"].take());
+                    }
+                    match said["is_paired"].as_bool() {
+                        Some(true) => self.is_known(index),
+                        // It asked twice before it heard anything, and did not show its secret the second time.
+                        Some(false) => self.is_unknown(index),
+                        None => {}
+                    }
+                    if said["code"] == "STOPPED_BY_PERSON" && self.programs[index].is_known {
+                        self.pairings.entry(name).or_default().is_unaware = false;
                     }
                 }
                 _ => {}
@@ -292,6 +415,7 @@ impl World {
         if self.programs[index].session.is_none() {
             let manners = Manners { asks: self.chance.is(), works_locked: false };
             self.programs[index].session = self.link.open(self.programs[index].way, manners);
+            self.programs[index].is_known = false;
             return self.says_hello(index);
         }
         match self.chance.below(12) {
@@ -348,29 +472,26 @@ impl World {
             5 | 6 => {
                 self.link.ask_again(ActorWay::Usb);
                 self.link.ask_again(ActorWay::Bluetooth);
-                self.link.let_go_on();
-                for program in &mut self.programs {
-                    program.is_stopped = false;
-                }
             }
             _ => {
                 let pairing = self.link.pairings().iter().flatten().next().copied();
                 if let Some(pairing) = pairing {
                     self.link.forget(&pairing.program);
+                    self.is_forgotten(pairing.program.as_str());
                 }
             }
         }
     }
 
     fn person_answers(&mut self) {
-        let Some((number, name, is_pairing)) = self.question.take() else { return };
+        let Some((number, index, is_pairing)) = self.question.take() else { return };
         let is_yes = self.chance.below(6) > 0;
         self.secrets += 1;
         self.link.decide(number, if is_yes { Decision::Yes([self.secrets; 16]) } else { Decision::No });
         if is_yes && is_pairing {
-            for program in self.programs.iter_mut().filter(|program| program.name == name) {
-                program.is_stopped = false;
-            }
+            self.is_forgotten(self.programs[index].name);
+            self.is_known(index);
+            self.programs[index].stopped = None;
         }
         self.settle();
     }
@@ -382,18 +503,16 @@ impl World {
         assert!(!self.is_locked || self.holds_nothing(), "something is held after the lock");
     }
 
-    /// As often as it stops someone.
+    /// As often as it stops someone. Each press stops another one of the three pairings, or all strangers of one of the two
+    /// ways.
     fn presses_back(&mut self) {
-        for _ in 0..=self.programs.len() {
+        for _ in 0..=5 {
             let acting = self.link.acting();
-            if !self.link.stop() {
+            if !self.link.stop(self.now) {
                 self.settle();
                 return assert!(self.holds_nothing(), "something is held after Back");
             }
-            let name = acting.expect("who is stopped").program;
-            for program in self.programs.iter_mut().filter(|program| program.name == name.as_str()) {
-                program.is_stopped = true;
-            }
+            self.is_stopped(self.index(&acting.expect("who is stopped")));
         }
         panic!("Back never ends");
     }
@@ -407,12 +526,12 @@ impl World {
         }
         match self.chance.below(10) {
             0..=5 => {
-                let index = self.chance.below(3) as usize;
+                let index = self.chance.below(4) as usize;
                 self.program_does_something(index);
             }
             6 | 7 => self.person_does_something(),
             8 => {
-                self.now += self.chance.below(3_000);
+                self.now += self.chance.below(8_000);
                 self.link.screen_changed(1);
                 self.link.card_changed(true);
                 self.link.drawn();

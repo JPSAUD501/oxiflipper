@@ -10,7 +10,7 @@ use oxiflipper_protocol::{
     oxi::{Effect, Job as Message, JobFound, JobState, LARGEST_FOUND, Operation, ProblemCode},
 };
 
-use crate::{Actor, SessionId, history::actor, pairings::Paired, problem};
+use crate::{Actor, SessionId, history::actor, pairings::Paired, problem, stops::Stops};
 
 /// How many are kept, with the one that runs. An agent asks for the result after the job ended.
 const MOST: usize = 4;
@@ -84,7 +84,11 @@ impl Job {
     }
 
     /// Without what it found, as an event has it.
-    pub fn as_event(&self) -> Message<'_> {
+    pub fn as_event(&self, stops: &Stops, now: u64) -> Message<'_> {
+        let why = match &self.by {
+            Some(by) => stops.explain(self.code, by.place(), now),
+            None => problem(self.code),
+        };
         Message {
             job: self.number,
             operation: self.operation,
@@ -92,13 +96,13 @@ impl Job {
             state: self.state,
             done: self.done,
             total: self.total,
-            problem: (self.code != ProblemCode::None).then(|| problem(self.code)),
+            problem: (self.code != ProblemCode::None).then_some(why),
             found: Kept::default(),
         }
     }
 
-    pub fn as_message(&self) -> Message<'_> {
-        Message { found: Kept(&self.found[..self.found_length]), ..self.as_event() }
+    pub fn as_message(&self, stops: &Stops, now: u64) -> Message<'_> {
+        Message { found: Kept(&self.found[..self.found_length]), ..self.as_event(stops, now) }
     }
 }
 

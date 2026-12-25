@@ -706,6 +706,8 @@ pub mod oxi {
         pub retry: ProblemRetry,
         /// The job that is in the way.
         pub job: u32,
+        /// For how much longer the device refuses this program, when that is only for a time. That it is over does not mean that the person agrees.
+        pub again_after_ms: u32,
     }
 
     impl Write for Problem {
@@ -713,6 +715,7 @@ pub mod oxi {
             to.number(1, self.code as u64);
             to.number(2, self.retry as u64);
             to.number(3, u64::from(self.job));
+            to.number(4, u64::from(self.again_after_ms));
         }
     }
 
@@ -745,7 +748,7 @@ pub mod oxi {
         Full = 11,
         /// A program asked the job to stop.
         Stopped = 12,
-        /// The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device.
+        /// The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again, and no other way either, until the person says so. `again_after_ms` is how long the device refuses.
         StoppedByPerson = 13,
         /// It took longer than it may.
         TooLong = 14,
@@ -1054,6 +1057,7 @@ pub mod oxi {
         Job(Job<'a>),
         Lock(EventLockChanged),
         Card(EventCardChanged),
+        Stopped(EventStopped),
     }
 
     impl Write for EventWhat<'_> {
@@ -1064,6 +1068,7 @@ pub mod oxi {
                 Self::Job(message) => (5, message),
                 Self::Lock(message) => (6, message),
                 Self::Card(message) => (7, message),
+                Self::Stopped(message) => (8, message),
             };
             to.message(number, message);
         }
@@ -1567,6 +1572,18 @@ pub mod oxi {
     impl Write for EventCardChanged {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.has_card));
+        }
+    }
+
+    /// The person pressed Back to stop this program, as `Problem.STOPPED_BY_PERSON` says. No other program hears it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EventStopped {
+        pub again_after_ms: u32,
+    }
+
+    impl Write for EventStopped {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.again_after_ms));
         }
     }
 

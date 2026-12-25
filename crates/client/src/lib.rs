@@ -14,8 +14,10 @@ use prost_reflect::{
 use serde_json::Value;
 
 mod generated;
+mod words;
 
 pub use generated::*;
+pub use words::stopped_by_person;
 
 static DEFINITIONS: LazyLock<DescriptorPool> = LazyLock::new(|| {
     DescriptorPool::decode(include_bytes!("generated/definitions.bin").as_slice())
