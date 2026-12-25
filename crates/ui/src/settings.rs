@@ -31,6 +31,7 @@ pub struct Settings {
     pub mods: Mods,
     pub connection: Connection,
     pub files: Files,
+    pub look: Look,
 }
 
 impl Default for Settings {
@@ -54,6 +55,7 @@ impl Settings {
             mods: Mods::default(),
             connection: Connection::default(),
             files: Files::default(),
+            look: Look::default(),
         }
     }
 
@@ -177,6 +179,10 @@ macro_rules! choice {
         }
     };
 }
+
+mod look;
+
+pub use look::{Every, Look, Menu, NextOne, Rainbow};
 
 /// In every language.
 const fn same(words: &'static str) -> Both {
@@ -327,6 +333,7 @@ impl Groups for Settings {
         self.mods.each(&mut |setting| to("mods", setting));
         self.connection.each(&mut |setting| to("connection", setting));
         self.files.each(&mut |setting| to("files", setting));
+        self.look.each(&mut |setting| to("look", setting));
     }
 
     fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {
@@ -338,6 +345,7 @@ impl Groups for Settings {
             Some(("mods", key)) => self.mods.set(key, to, by),
             Some(("connection", key)) => self.connection.set(key, to, by),
             Some(("files", key)) => self.files.set(key, to, by),
+            Some(("look", key)) => self.look.set(key, to, by),
             _ => Err(Unset::NotFound),
         }
     }
