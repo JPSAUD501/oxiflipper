@@ -76,12 +76,17 @@ MOMENTUM_SOURCES := \
 	lib/subghz/blocks/*.c lib/subghz/protocols/*.c \
 	lib/infrared/encoder_decoder/*.c lib/infrared/encoder_decoder/*/*.c lib/infrared/signal/infrared_signal.c))))
 
-# The readers and cards of ISO14443, with a radio of our own in src/nfc_base.c. They are one piece with one door, so that
-# another radio can be beside this one.
-BLOCKS := $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
-	$(wildcard $(MOMENTUM)/lib/nfc/protocols/iso14443_*/*_$(side).c))) $(OBJECTS)/ours/src/nfc_base.o
+# The readers and cards of ISO14443 and of the families in ON_BLOCKS, with a radio of our own in src/nfc_base.c. They are one
+# piece with only the doors in BLOCKS_DOORS, so that another radio can be beside this one.
+ON_BLOCKS := mf_desfire emv st25tb
+BLOCKS_DOORS := nfc_base nfc_desfire
+BLOCKS := $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM)/lib/nfc/helpers/nxp_native_command.c \
+	$(foreach side, poller poller_i listener listener_i, $(wildcard $(patsubst %, \
+	$(MOMENTUM)/lib/nfc/protocols/%/*_$(side).c, iso14443_* $(ON_BLOCKS))))) \
+	$(patsubst %, $(OBJECTS)/ours/src/%.o, $(BLOCKS_DOORS))
 
-OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, $(filter-out src/nfc_base.c, $(wildcard src/*.c shim/*.c)))
+OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, $(filter-out $(patsubst %, src/%.c, $(BLOCKS_DOORS)), \
+	$(wildcard src/*.c shim/*.c)))
 THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES))
 
 .PHONY: record
@@ -98,7 +103,8 @@ $(OBJECTS)/momentum.o: $(THEIR_OBJECTS) shim/symbols.txt
 
 $(OBJECTS)/nfc_base.o: $(BLOCKS) shim/symbols.txt
 	@ld -r --force-group-allocation -m elf_i386 $(BLOCKS) -o $@
-	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_nfc_base $@
+	@objcopy --redefine-syms=shim/symbols.txt \
+		$(patsubst %, --keep-global-symbol=answer_%, $(BLOCKS_DOORS)) $@
 
 $(OBJECTS)/ours/%.o: %.c Makefile
 	@mkdir -p $(@D)
