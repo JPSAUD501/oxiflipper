@@ -1235,7 +1235,9 @@ impl Parser<'_> {
                     self.open(memory, Open::SuperIndex, 0, 0)?;
                     self.state = State::Operand;
                 }
-                Token::Mark(Mark::OpenGroup) if self.top().open != Open::New && self.frame.is(Frame::HAS_PARENT) => {
+                Token::Mark(Mark::OpenGroup)
+                    if self.top().open != Open::New && (self.frame.is(Frame::HAS_PARENT) || !self.writer.is_on) =>
+                {
                     self.open(memory, Open::Call, 0, PARENT)?;
                     self.state = State::Argument;
                 }

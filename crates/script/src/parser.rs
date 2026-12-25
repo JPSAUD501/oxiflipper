@@ -460,7 +460,7 @@ impl Frame {
     // What an arrow has when the function around it does.
     /// `super.name` means something.
     const HAS_HOME: u8 = 32;
-    /// So does `super()`.
+    /// So does `super()`, as far as the second read knows.
     const HAS_PARENT: u8 = 64;
     /// And `new.target`.
     const HAS_TARGET: u8 = 128;

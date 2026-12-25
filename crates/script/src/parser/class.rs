@@ -247,7 +247,7 @@ impl Parser<'_> {
                 self.hash = self.word;
                 self.member.name = self.token_text(memory)?;
                 self.member.flags |= Member::PRIVATE;
-                if self.is_named(memory, self.member.name, "constructor") {
+                if self.is_named(memory, self.member.name, "#constructor") {
                     return wrong(memory);
                 }
                 if self.writer.is_on {
