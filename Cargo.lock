@@ -1612,6 +1612,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-avr"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-badusb"
 version = "0.1.0"
 dependencies = [

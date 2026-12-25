@@ -8,6 +8,7 @@ MOMENTUM_APPS is a clone of github.com/Next-Flip/Momentum-Apps at 85b0cdb4e7dec0
 needed. The sources of the two apps run as they are, over chips that are made up here.
 """
 
+import json
 import subprocess
 import sys
 import tempfile
@@ -57,7 +58,8 @@ def main(apps, folder):
             for case, words in cases:
                 words = [str(word) for word in words]
                 answer = subprocess.run([program, *words], capture_output=True, check=True, text=True).stdout
-                out.append(f"\n[{case}]\n{answer}")
+                asked = f"text: {json.dumps(words[1])}\n" if words[0] == "hex" else ""
+                out.append(f"\n[{case}]\n{asked}{answer}")
             text = "\n".join(line.rstrip() for line in "".join(out).splitlines())
             (folder / f"{file}.golden").write_text(text + "\n")
 
@@ -83,6 +85,53 @@ def main(apps, folder):
             "flash",
             source,
             [("table", ["table"]), *((" ".join(map(str, words)), words) for words in jobs)],
+        )
+
+        page = bytes(range(128))
+        across = bytes(255 - value for value in range(128))
+        said = [
+            "3020", "3020", "3120", "418020", "418120", "418220", "419320", "418920",
+            # ATmega328P: pages of 128 bytes, 1024 bytes of EEPROM and 32768 of flash.
+            "42" "8600000101010103ffffffff" "0080" "0400" "00008000" "20", "450504d7c20020",
+            "5020", "7520", "565000000020", "56ac80000020", "5020",
+            "55000020", f"64008046{page.hex()}20", "7400804620",
+            # From the middle of a page to the middle of the next one.
+            "55600020", f"64008046{across.hex()}20", f"64000446{page[:4].hex()}20",
+            "55000020", "7401004620", "7400804620",
+            "55040020", f"64000545{page[1:6].hex()}20", "7400084520", "7400045820",
+            "20", "3031", "5320", "5355", "5120", "5120", "3020",
+        ]  # fmt: skip
+        good = ":100000000C9434000C943E000C943E000C943E0082\r\n:00000001FF\r\n"
+        texts = [
+            good, good.lower(), good.replace("\r", ""), "; a note :020000040001F9\r\n" + good, good.split("\n")[0] + "\n",
+            good.replace("82\r", "83\r"), good.replace("0C94", "0G94", 1), good.replace("3E0082", ""), "a note\r\n" + good,
+        ]  # fmt: skip
+        jobs = [
+            ("enter", "ATmega328P", 1000000, 1000000),
+            ("enter", "ATmega328P", 250000, 400000),
+            ("enter", "ATmega328P", 1000, 1000),
+            ("enter", "ATmega328P", 0, 5000),
+            ("detect", "ATmega328P", "62D9FFFF"),
+            ("detect", "ATtiny13A", "6AFF00FF"),
+            ("detect", "ATtiny10", "FF0000FF"),
+            ("read", "ATtiny13A", "6AFF00FF"),
+            ("read", "ATtiny441", "62DFFFFC"),
+            ("segments", "ATmega2560"),
+            ("write", "ATtiny13A", 1024),
+            ("write", "ATmega8", 1000),
+            ("fuses", "ATmega328P", "62D9FFFF", "FFDEFDCF"),
+            ("fuses", "ATtiny13A", "6AFF00FF", "7AFF00FF"),
+        ]
+        record(
+            "AVR chips",
+            "avr",
+            join(apps / "avr_isp", AVR),
+            [
+                ("table", ["table"]),
+                *((" ".join(map(str, words)), words) for words in jobs),
+                *((f"hex {at}", ["hex", text]) for at, text in enumerate(texts)),
+                ("serial ATmega328P", ["serial", "ATmega328P", *said]),
+            ],
         )
 
 
