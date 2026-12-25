@@ -36,7 +36,8 @@ const Computer* computer(void) {
 // The cable. The device answers by callbacks that it registers in `device`, as in libusb_stm32.
 
 static usbd_device device;
-static uint8_t lamps_report[2] = {1};
+static uint8_t sent[64];
+static size_t sent_size;
 
 static uint8_t usb_connect(bool connect) {
     UNUSED(connect);
@@ -60,8 +61,8 @@ static int32_t usb_ep_write(uint8_t endpoint, const void* bytes, uint16_t size) 
 
 static int32_t usb_ep_read(uint8_t endpoint, void* bytes, uint16_t size) {
     UNUSED(endpoint);
-    size_t count = MIN(size, sizeof(lamps_report));
-    memcpy(bytes, lamps_report, count);
+    size_t count = MIN(size, sent_size);
+    memcpy(bytes, sent, count);
     return count;
 }
 
@@ -98,6 +99,21 @@ size_t computer_ask_descriptor(uint8_t kind, const void** bytes) {
     furi_check(device.control_callback(&device, &request, &callback) == usbd_ack);
     *bytes = device.status.data_ptr;
     return device.status.data_count;
+}
+
+void computer_put_string(const char* key, const struct usb_string_descriptor* string) {
+    char text[HID_MANUF_PRODUCT_NAME_LEN] = {0};
+    for(size_t i = 0; string && i < (string->bLength - 2u) / 2; i++) {
+        text[i] = string->wString[i];
+    }
+    put_text(key, text);
+}
+
+void computer_send(const void* bytes, size_t size) {
+    furi_check(size <= sizeof(sent));
+    memcpy(sent, bytes, size);
+    sent_size = size;
+    device.endpoint[1](&device, usbd_evt_eprx, 1);
 }
 
 // Bluetooth.
@@ -236,8 +252,8 @@ void computer_disconnect(void) {
 // On a device they never get here: the interface has no way in, and refuses the request that would bring them.
 void computer_set_lamps(uint8_t lamps) {
     if(state.is_bluetooth) refuse("Momentum does not hear of the lamps by Bluetooth");
-    lamps_report[1] = lamps;
-    device.endpoint[1](&device, usbd_evt_eprx, 1);
+    uint8_t report[] = {1, lamps};
+    computer_send(report, sizeof(report));
 }
 
 // The Flipper that types.
