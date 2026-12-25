@@ -49,6 +49,7 @@ void close_object(void);
 void open_list(const char* key);
 void close_list(void);
 void put_number(const char* key, int64_t value);
+/** NaN and the infinities become null. */
 void put_double(const char* key, double value);
 void put_bool(const char* key, bool value);
 void put_text(const char* key, const char* value);

@@ -3,9 +3,9 @@
 use std::fmt::Write;
 
 use oxiflipper_golden::{Case, quote};
+use oxiflipper_oracle::Oracle;
 use serde::Deserialize;
 
-use crate::oracle::Oracle;
 use crate::{Book, bytes, files_in, read};
 
 const CAPTURES: &str = "applications/debug/unit_tests/resources/unit_tests/nfc";

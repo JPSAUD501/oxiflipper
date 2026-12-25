@@ -10,13 +10,12 @@ mod format;
 mod infrared;
 mod lfrfid;
 mod nfc;
-mod oracle;
 mod subghz;
 
 use std::path::{Path, PathBuf};
 
-use oracle::Oracle;
 use oxiflipper_golden::{Case, Golden};
+use oxiflipper_oracle::Oracle;
 
 type Record = fn(&mut Oracle, &mut Book);
 
@@ -34,7 +33,7 @@ Made by tools/oracle. Do not edit: `make -C tools/oracle record`.";
 
 fn main() {
     let wanted: Vec<String> = std::env::args().skip(1).collect();
-    let mut oracle = Oracle::start(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/oracle"));
+    let mut oracle = Oracle::start();
     let mut book = Book::default();
     for (name, record) in AREAS {
         if wanted.is_empty() || wanted.iter().any(|area| area == name) {

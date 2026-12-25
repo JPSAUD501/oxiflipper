@@ -207,7 +207,7 @@ static void encode(Words* words) {
     FuriString* name = furi_string_alloc();
     FlipperFormat* file = next_file(words, name);
     const char* protocol = furi_string_get_cstr(name);
-    uint8_t button = more_words(words) ? next_number_between(words, 0, UINT8_MAX) : 0;
+    uint8_t button = more_words(words) ? next_number_between(words, SUBGHZ_CUSTOM_BTN_OK, SUBGHZ_CUSTOM_BTN_RIGHT) : 0;
     if(more_words(words)) counter_step = next_number_between(words, INT32_MIN, INT32_MAX);
 
     open_object("opened");

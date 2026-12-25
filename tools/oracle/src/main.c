@@ -6,6 +6,7 @@
 #include "oracle.h"
 
 #include <inttypes.h>
+#include <math.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -197,7 +198,12 @@ void put_number(const char* key, int64_t value) {
 
 void put_double(const char* key, double value) {
     start_value(key);
-    fprintf(out, "%.9g", value);
+    // JSON has no word for what is not a number.
+    if(isfinite(value)) {
+        fprintf(out, "%.9g", value);
+    } else {
+        fputs("null", out);
+    }
 }
 
 void put_bool(const char* key, bool value) {
