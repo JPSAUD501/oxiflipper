@@ -1,74 +1,74 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What our small arcade games share: the screen before a game, the pause, the end, the best on the card, and a
-//! [`Field`] that turns with the device. A game is a [`Game`], and [`Arcade`] makes an app of it.
+//! What our small arcade games share: the screen before a game, the pause, the end, the fingers on Left and Right, and
+//! the best on the card. A game is a [`Game`], and [`Arcade`] makes an app of it.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
 mod best;
-mod field;
+mod sides;
 
-use oxiflipper_design::{Action, Canvas, Content, Drawing, Key, Line, List, Message, Picture, Row, Touch, View, step};
-use oxiflipper_files::Kind;
-use oxiflipper_kit::{About, App, Both, Change, Fault, Language, License, Origin, Random, Scene, Trouble, With};
-
-pub use field::{ACROSS, ALONG, Field};
-
-/// Milliseconds from one step of a game to the next.
-const PACE: u32 = 40;
-
-/// These games follow no other. The kit has no origin for that yet, so it is said as what it is: our own source.
-pub const OURS: Origin = Origin::Follows {
-    source: "https://github.com/JPSAUD501/oxiflipper",
-    authors: "The authors of Oxiflipper",
-    license: License::Gpl3,
-    notice: "An original game of Oxiflipper, under the GNU General Public License, version 3.",
+use oxiflipper_design::{
+    Action, Canvas, Content, Drawing, Key, Line, List, Message, Picture, Row, Touch, Turn, View, step,
 };
+use oxiflipper_kit::{About, App, Both, Change, Language, Random, Scene, Trouble, With};
 
+pub use best::Best;
+use sides::Sides;
+
+/// The rules and the picture of a game. Time only comes in steps.
 pub trait Game: Sized {
     const ABOUT: About;
     const SCENES: &'static [Scene];
-    /// The file with the best, with one kind and one version.
-    const BEST: &'static [Kind<()>];
+    const BEST: Best;
+    /// Milliseconds from one step to the next.
+    const PACE: u32;
     /// What to do, for the screen before the first game.
     const HOW: Both<&'static str>;
     /// What is counted.
     const COUNTS: Both<&'static str>;
-    /// Who it is about.
-    const PICTURE: &'static Drawing;
+    /// What to choose before a game, when there is something: "Other bird".
+    const OTHER: Option<Both<&'static str>> = None;
 
-    fn new(random: &mut Random) -> Self;
-    fn score(&self) -> u16;
-    /// How many more mistakes it takes, for a game that allows some.
-    fn left(&self) -> u8 {
-        0
+    fn new() -> Self;
+    /// The next one, with what the person chose for this one.
+    fn again(&self) -> Self {
+        Self::new()
     }
-    fn press(&mut self, key: Key);
-    fn release(&mut self, _key: Key) {}
-    /// No key is down any more, whatever was before.
-    fn let_go(&mut self) {}
-    /// Whether the game goes on after this step.
-    fn step(&mut self, random: &mut Random) -> bool;
-    fn draw(&self, field: &mut Field<'_, '_>);
+    /// The next of those that [`Game::OTHER`] offers.
+    fn choose(&mut self) {}
+    /// Over the screen before a game.
+    fn name(&self, language: Language) -> &'static str {
+        Self::ABOUT.name.of(language)
+    }
+    fn picture(&self) -> &'static Drawing;
+    fn score(&self) -> u32;
+    /// How the person holds the device, each time that the game begins or goes on.
+    fn turn(&mut self, _turn: Turn) {}
+    /// Any key but Left, Right and Back, as it goes down.
+    fn press(&mut self, key: Key, random: &mut Random);
+    /// `way` is -1 while Left is down, 1 while Right is, and else 0.
+    fn step(&mut self, way: i32, random: &mut Random) -> Went;
+    fn draw(&self, best: u32, language: Language, canvas: &mut Canvas<'_>);
 }
 
-/// Which way a key goes across the field. Two of them do the same, because across is up and down in landscape, and left
-/// and right in portrait.
-pub const fn way(key: Key) -> Option<i32> {
-    match key {
-        Key::Up | Key::Left => Some(-1),
-        Key::Down | Key::Right => Some(1),
-        Key::Ok | Key::Back => None,
-    }
+/// What came of a step.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Went {
+    On,
+    /// The same, and something was hit. It is for a short sound, which the kit has no way to make yet.
+    Hit,
+    Over,
 }
 
 pub struct Arcade<G> {
     game: G,
     state: State,
-    /// When the game last made a step.
+    sides: Sides,
+    /// When the last step was due.
     stepped: u32,
-    best: u16,
+    best: u32,
     /// Why the best is not on the card.
     trouble: Option<Trouble>,
 }
@@ -84,9 +84,11 @@ enum State {
 enum Entry {
     GoOn,
     NewGame,
+    NotSaved,
+    Why(Trouble),
+    Choose(Both<&'static str>),
     Score,
     Best,
-    NotSaved(Trouble),
 }
 
 struct Words {
@@ -98,6 +100,10 @@ struct Words {
     new_game: &'static str,
     best: &'static str,
     not_saved: &'static str,
+    no_card: &'static str,
+    full: &'static str,
+    protected: &'static str,
+    card_error: &'static str,
 }
 
 const WORDS: Both<Words> = Both {
@@ -110,6 +116,10 @@ const WORDS: Both<Words> = Both {
         new_game: "New game",
         best: "Best",
         not_saved: "Not saved",
+        no_card: "No SD card",
+        full: "Card is full",
+        protected: "Read only",
+        card_error: "Card error",
     },
     portuguese: Words {
         play: "Jogar",
@@ -120,10 +130,30 @@ const WORDS: Both<Words> = Both {
         new_game: "Novo jogo",
         best: "Recorde",
         not_saved: "Não salvo",
+        no_card: "Sem cartão",
+        full: "Cartão cheio",
+        protected: "Só leitura",
+        card_error: "Erro no SD",
     },
 };
 
-fn number(count: u16) -> Line {
+impl Words {
+    /// Shorter than what the kit says, so that it is whole in a row in portrait.
+    const fn why(&self, trouble: Trouble) -> &'static str {
+        match trouble {
+            Trouble::NoCard => self.no_card,
+            Trouble::Full => self.full,
+            Trouble::Protected => self.protected,
+            Trouble::Taken | Trouble::Gone | Trouble::BadName | Trouble::Damaged => self.card_error,
+        }
+    }
+}
+
+/// Steps that come late are made up for up to here, in milliseconds.
+const MADE_UP: u32 = 200;
+
+/// A count, to be written on a picture or in a row.
+pub fn number(count: u32) -> Line {
     Line::from_format(format_args!("{count}"))
 }
 
@@ -132,15 +162,26 @@ impl<G: Game> Arcade<G> {
         &self.game
     }
 
+    /// The rows of the list, when nobody plays.
     fn entries(&self) -> impl Iterator<Item = Entry> + use<G> {
-        let go_on = matches!(self.state, State::Paused { .. }).then_some(Entry::GoOn);
-        let not_saved = self.trouble.map(Entry::NotSaved);
-        go_on.into_iter().chain([Entry::NewGame, Entry::Score, Entry::Best]).chain(not_saved)
+        let first = match self.state {
+            State::Paused { .. } => [Some(Entry::GoOn), Some(Entry::NewGame)],
+            // Who chooses another one ends this game, so it is not among what can be done in a pause.
+            _ => [Some(Entry::NewGame), None],
+        };
+        let choose = G::OTHER.filter(|_| matches!(self.state, State::Over { .. })).map(Entry::Choose);
+        let not_saved = self.trouble.map(|trouble| [Entry::NotSaved, Entry::Why(trouble)]);
+        first
+            .into_iter()
+            .flatten()
+            .chain(not_saved.into_iter().flatten())
+            .chain(choose)
+            .chain([Entry::Score, Entry::Best])
     }
 
     fn go_on(&mut self, with: &With<'_>) -> Change {
-        self.game.let_go();
-        (self.state, self.stepped) = (State::Playing, with.now);
+        self.game.turn(with.turn);
+        (self.state, self.stepped, self.sides) = (State::Playing, with.now, Sides::default());
         Change::Opened
     }
 
@@ -148,7 +189,7 @@ impl<G: Game> Arcade<G> {
         // What the card did not take before is tried again.
         if self.game.score() > self.best || self.trouble.is_some() {
             self.best = self.best.max(self.game.score());
-            match best::keep(with.files, G::BEST, self.best) {
+            match G::BEST.keep(with.files, self.best) {
                 Ok(best) => (self.best, self.trouble) = (best, None),
                 Err(trouble) => self.trouble = Some(trouble),
             }
@@ -162,11 +203,12 @@ impl<G: Game> Arcade<G> {
             Some(Entry::GoOn) => show(Row::of(Action::press(words.go_on))),
             // Who still plays when the game ends does not begin another one.
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
+            Some(Entry::Choose(other)) => show(Row::of(Action::press(other.of(language)))),
             Some(Entry::Score) => show(Row::fact(*G::COUNTS.of(language), number(score).as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, number(self.best.max(score)).as_str())),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            // In rows of their own, because side by side they do not fit in portrait.
+            Some(Entry::NotSaved) => show(Row::fact(words.not_saved, "")),
+            Some(Entry::Why(trouble)) => show(Row::fact(words.why(trouble), "")),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -180,36 +222,41 @@ impl<G: Game> App for Arcade<G> {
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
         Self {
-            game: G::new(with.random),
+            game: G::new(),
             state: State::Ready,
+            sides: Sides::default(),
             stepped: with.now,
             // With no card there is still a game. It is only said when there is something to keep.
-            best: best::read(with.files, G::BEST).unwrap_or(0),
+            best: G::BEST.read(with.files).unwrap_or(0),
             trouble: None,
         }
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let words = WORDS.of(language);
-        let name = G::ABOUT.name.of(language);
         match self.state {
             State::Ready => {
+                let best = if self.best == 0 {
+                    Line::default()
+                } else {
+                    Line::from_format(format_args!("{}: {}", words.best, self.best))
+                };
                 let message = Message {
-                    picture: Picture::Large(G::PICTURE),
-                    heading: "",
+                    picture: Picture::Large(self.game.picture()),
+                    heading: best.as_str(),
                     body: G::HOW.of(language),
                     progress: None,
                 };
-                let view = View::new(*name, Content::Message(message));
-                show(&View { action: Some(Action::press(words.play)), ..view });
+                show(&View {
+                    action: Some(Action::press(words.play)),
+                    right: G::OTHER.as_ref().map(|other| Action::press(other.of(language))),
+                    ..View::new(self.game.name(language), Content::Message(message))
+                });
             }
             State::Playing => {
-                let (score, left) = (number(self.game.score()), self.game.left());
-                let picture = |canvas: &mut Canvas<'_>| {
-                    field::draw_top(score.as_str(), left, canvas);
-                    self.game.draw(&mut Field::new(canvas));
-                };
-                let title = Line::from_format(format_args!("{name}, {}: {}", G::COUNTS.of(language), score.as_str()));
+                let picture = |canvas: &mut Canvas<'_>| self.game.draw(self.best, language, canvas);
+                let (name, counts) = (self.game.name(language), G::COUNTS.of(language));
+                let title = Line::from_format(format_args!("{name}, {counts}: {}", self.game.score()));
                 show(&View::new(title.as_str(), Content::Drawing(&picture)));
             }
             State::Paused { selected } => self.show_list(words.paused, selected, language, show),
@@ -223,11 +270,16 @@ impl<G: Game> App for Arcade<G> {
         let count = self.entries().count();
         let at = match &mut self.state {
             State::Ready if is_ok => return self.go_on(with),
+            State::Ready if touch == Touch::Press(Key::Right) && G::OTHER.is_some() => {
+                self.game.choose();
+                return Change::Moved;
+            }
             State::Ready => return Change::Stay,
             State::Playing => {
                 match touch {
-                    Touch::Press(key) => self.game.press(key),
-                    Touch::Release(key) => self.game.release(key),
+                    Touch::Press(key) if !self.sides.press(key) => self.game.press(key, with.random),
+                    Touch::Press(_) => {}
+                    Touch::Release(key) => self.sides.release(key),
                     _ => return Change::Stay,
                 }
                 return Change::Progress;
@@ -242,8 +294,13 @@ impl<G: Game> App for Arcade<G> {
             Some(Entry::GoOn) => self.go_on(with),
             Some(Entry::NewGame) => {
                 self.keep(with);
-                self.game = G::new(with.random);
+                self.game = self.game.again();
                 self.go_on(with)
+            }
+            Some(Entry::Choose(_)) => {
+                self.keep(with);
+                (self.game, self.state) = (self.game.again(), State::Ready);
+                Change::Opened
             }
             _ => Change::Stay,
         }
@@ -262,19 +319,24 @@ impl<G: Game> App for Arcade<G> {
     }
 
     fn wakes(&self) -> Option<u32> {
-        self.is_playing().then(|| self.stepped.wrapping_add(PACE))
+        self.is_playing().then(|| self.stepped.wrapping_add(G::PACE))
     }
 
     fn wake(&mut self, with: &mut With<'_>) -> Change {
-        // One step, however late it is: a game that hung does not jump into a wall.
-        self.stepped = with.now;
-        if self.game.step(with.random) {
-            return Change::Progress;
+        // Later than this, the game goes on from where it is, so that it does not run away from the person.
+        let due = self.stepped.wrapping_add(G::PACE);
+        self.stepped = if with.now.wrapping_sub(due) < MADE_UP { due } else { with.now };
+        match self.game.step(self.sides.take(), with.random) {
+            Went::On | Went::Hit => Change::Progress,
+            Went::Over => {
+                let before = self.best;
+                self.keep(with);
+                // One that is not on the card is a best only until the app closes.
+                let is_best = self.trouble.is_none() && self.game.score() > before && self.best == self.game.score();
+                self.state = State::Over { selected: 0, is_best };
+                Change::Opened
+            }
         }
-        let is_best = self.game.score() > self.best;
-        self.keep(with);
-        self.state = State::Over { selected: 0, is_best: is_best && self.best == self.game.score() };
-        Change::Opened
     }
 
     fn pause(&mut self, _with: &mut With<'_>) {

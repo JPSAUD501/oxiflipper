@@ -8,14 +8,14 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+oxiflipper-arkanoid = { path = "../../apps/arkanoid" }
 oxiflipper-barcode = { path = "../../apps/barcode" }
 oxiflipper-counter = { path = "../../apps/counter" }
-oxiflipper-firefly = { path = "../../apps/firefly" }
-oxiflipper-gecko = { path = "../../apps/gecko" }
-oxiflipper-geode = { path = "../../apps/geode" }
-oxiflipper-night-garden = { path = "../../apps/night-garden" }
+oxiflipper-flappy-bird = { path = "../../apps/flappy-bird" }
 oxiflipper-qrcode = { path = "../../apps/qrcode" }
+oxiflipper-t-rex-runner = { path = "../../apps/t-rex-runner" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
+oxiflipper-yapinvaders = { path = "../../apps/yapinvaders" }
 oxiflipper-kit.workspace = true
 
 [lints]
