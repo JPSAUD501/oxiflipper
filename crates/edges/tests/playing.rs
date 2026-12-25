@@ -29,7 +29,7 @@ fn play<P: Plan>(
     mut turn: impl FnMut(&mut Levels, Entry),
 ) -> (Levels, Progress) {
     let mut ring = [plan.rest(); RING];
-    let mut queue = Queue::new(RING as u32, P::AHEAD);
+    let mut queue = Queue::new(RING as u32, plan.ahead());
     let mut pulses = pulses.iter();
     let mut levels = Levels::new();
     let (mut taken, mut next_time, mut is_ended) = (0, 0, false);
@@ -58,13 +58,13 @@ fn play<P: Plan>(
         (ring[time].time, ring[pin].pin) = (plan.rest().time, plan.rest().pin);
         queue.wrote(count);
 
-        if taken == 0 && P::AHEAD == 1 {
+        if taken == 0 && plan.ahead() == 1 {
             next_time = ring[0].time;
             taken = 1;
         }
         for _ in 0..comes_after() {
             let entry = ring[taken % RING];
-            let time = if P::AHEAD == 1 { core::mem::replace(&mut next_time, entry.time) } else { entry.time };
+            let time = if plan.ahead() == 1 { core::mem::replace(&mut next_time, entry.time) } else { entry.time };
             taken += 1;
             queue.follow((RING - taken % RING) as u32);
             if queue.progress() == Progress::Over {

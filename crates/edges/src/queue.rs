@@ -24,7 +24,7 @@ pub enum Progress {
 }
 
 impl Queue {
-    /// `ahead` is [`Plan::AHEAD`](crate::Plan::AHEAD).
+    /// `ahead` is [`Plan::ahead`](crate::Plan::ahead).
     pub const fn new(length: u32, ahead: u32) -> Self {
         Self { length, ahead, written: 0, taken: 0 }
     }

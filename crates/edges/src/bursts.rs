@@ -38,7 +38,9 @@ impl Bursts {
 }
 
 impl Plan for Bursts {
-    const AHEAD: u32 = 1;
+    fn ahead(&self) -> u32 {
+        1
+    }
 
     fn feed(&mut self, pulse: Pulse) {
         self.level = pulse.level();

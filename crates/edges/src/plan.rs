@@ -14,7 +14,7 @@ pub struct Entry {
 /// Makes entries of pulses. A pulse can make some, or none yet.
 pub trait Plan {
     /// By how many entries the timer takes the time of one before its pin.
-    const AHEAD: u32;
+    fn ahead(&self) -> u32;
 
     /// Takes one pulse more. Two of the same level in a row are one longer pulse. Whatever the last one made has to be
     /// taken out first.

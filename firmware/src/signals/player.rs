@@ -2,8 +2,12 @@
 
 use core::{
     future::{Future, poll_fn},
+    ops::Range,
     pin::Pin,
-    sync::atomic::{Ordering::Relaxed, fence},
+    sync::atomic::{
+        Ordering::{Relaxed, SeqCst},
+        fence,
+    },
     task::Poll,
 };
 
@@ -48,111 +52,178 @@ pub(super) struct Feed<'b> {
 
 /// Plays a whole signal, and comes back when its last pulse is over. `connect` gives the pin to the timer, which has the
 /// first entry by then.
-pub(super) async fn play<S: Source, P: Plan>(
+pub(super) async fn play<S: Source>(
     feed: Feed<'_>,
-    mut plan: P,
+    mut plan: impl Plan,
     source: &mut S,
     connect: impl FnOnce(),
 ) -> Result<(), Stopped<S::Error>> {
-    let Feed { dma, request, to: Registers { timer, time, pin } } = feed;
-    for place in 0..LENGTH {
-        put((place, place), plan.rest());
-    }
-    // It is dropped after the transfers.
-    let _quiet = Quiet { timer, pin, rest: plan.rest() };
-    let mut times = Channel::new(dma.first, Interrupts);
-    let mut pins = Channel::new(dma.second, Interrupts);
-    let mut quiet = TransferOptions::default();
-    quiet.circular = true;
-    quiet.complete_transfer_ir = false;
-    let mut waking = quiet;
-    waking.priority = Priority::High;
-    waking.half_transfer_ir = true;
-    waking.complete_transfer_ir = true;
-    // SAFETY: the rings are never freed, and nobody else has the channels that they belong to. The registers are of a
-    // timer that the caller has.
-    let mut ring = unsafe {
-        Ring {
-            times: times.write_raw(request, RINGS[0].as_slice() as *const _ as *const [u32], time.as_ptr(), quiet),
-            pins: pins.write_raw(request, RINGS[1].as_slice() as *const _ as *const [u32], pin.as_ptr(), waking),
-        }
-    };
-
-    let mut queue = Queue::new(LENGTH as u32, P::AHEAD);
+    let Feed { dma, request, to } = feed;
+    let mut channels = [Channel::new(dma.first, Interrupts), Channel::new(dma.second, Interrupts)];
+    let mut player = Player::new(&mut channels, request, to, &mut plan);
     let mut connect = Some(connect);
-    let mut pulses = [Pulse::low(0); 16];
-    let mut waiting = 0..0;
-    let mut is_over = false;
     loop {
-        queue.follow(ring.to_go());
-        if !is_over && queue.progress() != Progress::Playing {
-            return Err(Stopped::Late);
+        match player.write() {
+            Need::Pulses if connect.is_some() => {
+                let filled = source.fill(&mut player.pulses).await;
+                player.came(filled.map_err(Stopped::Source)?);
+            }
+            Need::Pulses => {
+                let Player { pulses, ring, queue, .. } = &mut player;
+                match select(source.fill(pulses), ring.runs_dry(queue)).await {
+                    Either::First(filled) => player.came(filled.map_err(Stopped::Source)?),
+                    Either::Second(()) => return Err(Stopped::Late),
+                }
+            }
+            need => {
+                if let Some(connect) = connect.take() {
+                    player.prepare();
+                    connect();
+                    player.start();
+                }
+                match need {
+                    Need::Time => player.ring.half().await,
+                    Need::Nothing => {
+                        player.last().await;
+                        return Ok(());
+                    }
+                    Need::Pulses | Need::Late => return Err(Stopped::Late),
+                }
+            }
         }
-        let room = queue.room();
+    }
+}
+
+/// What a player waits for.
+enum Need {
+    /// More of the signal.
+    Pulses,
+    /// Room in the ring.
+    Time,
+    /// The end: it has all of the signal.
+    Nothing,
+    /// It is too late for anything.
+    Late,
+}
+
+/// All of it that is the same for every source, so that it is in flash once.
+struct Player<'a> {
+    ring: Ring<'a>,
+    /// It is dropped after the transfers.
+    quiet: Quiet,
+    plan: &'a mut dyn Plan,
+    queue: Queue,
+    pulses: [Pulse; 16],
+    waiting: Range<usize>,
+    is_over: bool,
+}
+
+impl<'a> Player<'a> {
+    fn new(channels: &'a mut [Channel<'_>; 2], request: Request, to: Registers, plan: &'a mut dyn Plan) -> Self {
+        let Registers { timer, time, pin } = to;
+        for place in 0..LENGTH {
+            put((place, place), plan.rest());
+        }
+        let [times, pins] = channels;
+        let mut quiet = TransferOptions::default();
+        quiet.circular = true;
+        quiet.complete_transfer_ir = false;
+        let mut waking = quiet;
+        waking.priority = Priority::High;
+        waking.half_transfer_ir = true;
+        waking.complete_transfer_ir = true;
+        // SAFETY: the rings are never freed, and nobody else has the channels that they belong to. The registers are of a
+        // timer that the caller has.
+        let ring = unsafe {
+            Ring {
+                times: times.write_raw(request, RINGS[0].as_slice() as *const _ as *const [u32], time.as_ptr(), quiet),
+                pins: pins.write_raw(request, RINGS[1].as_slice() as *const _ as *const [u32], pin.as_ptr(), waking),
+            }
+        };
+        Self {
+            ring,
+            quiet: Quiet { timer, pin, rest: plan.rest() },
+            queue: Queue::new(LENGTH as u32, plan.ahead()),
+            plan,
+            pulses: [Pulse::low(0); 16],
+            waiting: 0..0,
+            is_over: false,
+        }
+    }
+
+    /// So many pulses are there now, and none is the end.
+    fn came(&mut self, count: usize) {
+        self.waiting = 0..count;
+        if count == 0 {
+            self.plan.end();
+            self.is_over = true;
+        }
+    }
+
+    /// Writes as much as there is, and as fits.
+    fn write(&mut self) -> Need {
+        self.queue.follow(self.ring.to_go());
+        if !self.is_over && self.queue.progress() != Progress::Playing {
+            return Need::Late;
+        }
+        let room = self.queue.room();
         // Everything goes behind the entry at rest, and the one that takes its place goes last. So the timer sees all of
         // it or nothing.
         let mut first = None;
         let mut count = 0;
         while count < room {
-            if let Some(entry) = plan.next() {
+            if let Some(entry) = self.plan.next() {
                 match first {
                     None => first = Some(entry),
-                    Some(_) => put(queue.place(count), entry),
+                    Some(_) => put(self.queue.place(count), entry),
                 }
                 count += 1;
-            } else if let Some(pulse) = waiting.next() {
-                plan.feed(pulses[pulse]);
+            } else if let Some(pulse) = self.waiting.next() {
+                self.plan.feed(self.pulses[pulse]);
             } else {
                 break;
             }
         }
         if let Some(first) = first {
-            put(queue.place(count), plan.rest());
-            fence(core::sync::atomic::Ordering::SeqCst);
-            put(queue.place(0), first);
-            fence(core::sync::atomic::Ordering::SeqCst);
-            queue.follow(ring.to_go());
-            if queue.progress() != Progress::Playing {
-                return Err(Stopped::Late);
+            put(self.queue.place(count), self.plan.rest());
+            fence(SeqCst);
+            put(self.queue.place(0), first);
+            fence(SeqCst);
+            self.queue.follow(self.ring.to_go());
+            if self.queue.progress() != Progress::Playing {
+                return Need::Late;
             }
-            queue.wrote(count);
+            self.queue.wrote(count);
         }
+        match (count == room, self.is_over) {
+            (true, _) => Need::Time,
+            (false, false) => Need::Pulses,
+            (false, true) => Need::Nothing,
+        }
+    }
 
-        let is_full = count == room;
-        if !is_full && !is_over {
-            let filled = match connect {
-                Some(_) => source.fill(&mut pulses).await,
-                None => match select(source.fill(&mut pulses), ring.runs_dry(&mut queue)).await {
-                    Either::First(filled) => filled,
-                    Either::Second(()) => return Err(Stopped::Late),
-                },
-            };
-            waiting = 0..filled.map_err(Stopped::Source)?;
-            if waiting.is_empty() {
-                plan.end();
-                is_over = true;
-            }
-            continue;
+    /// Gives the timer the first entry. A field runs all the time, and stands still from here to the start, for a few beats
+    /// in the part of a wave that is off.
+    fn prepare(&mut self) {
+        let timer = self.quiet.timer;
+        timer.cr1().modify(|w| w.set_cen(false));
+        timer.dier().modify(|w| w.set_ude(true));
+        self.ring.step(timer);
+    }
+
+    fn start(&mut self) {
+        let timer = self.quiet.timer;
+        for _ in 0..self.plan.ahead() {
+            self.ring.step(timer);
         }
-        if let Some(connect) = connect.take() {
-            // A field runs all the time. It stands still for these few beats, in the part of a wave that is off.
-            timer.cr1().modify(|w| w.set_cen(false));
-            timer.dier().modify(|w| w.set_ude(true));
-            ring.step(timer);
-            connect();
-            for _ in 0..P::AHEAD {
-                ring.step(timer);
-            }
-            timer.cr1().modify(|w| w.set_cen(true));
-        }
-        if is_full {
-            ring.half().await;
-        } else {
-            while queue.progress() != Progress::Over {
-                Timer::after_millis(1).await;
-                queue.follow(ring.to_go());
-            }
-            return Ok(());
+        timer.cr1().modify(|w| w.set_cen(true));
+    }
+
+    /// Comes back when the last pulse is over.
+    async fn last(&mut self) {
+        while self.queue.progress() != Progress::Over {
+            Timer::after_millis(1).await;
+            self.queue.follow(self.ring.to_go());
         }
     }
 }

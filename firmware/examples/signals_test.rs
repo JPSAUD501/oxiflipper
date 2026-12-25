@@ -220,7 +220,7 @@ async fn press(wires: keys::Wires) {
 async fn try_all(bench: &'static Turns<Bench>) {
     let mut turn = bench.take().await;
     let bench = &mut *turn;
-    for trial in 1.. {
+    for trial in 1..=u32::MAX {
         REPORT.trial.store(trial, Relaxed);
         let work = async {
             match trial {

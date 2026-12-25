@@ -67,7 +67,9 @@ impl Waves {
 }
 
 impl Plan for Waves {
-    const AHEAD: u32 = 0;
+    fn ahead(&self) -> u32 {
+        0
+    }
 
     fn feed(&mut self, pulse: Pulse) {
         let ticks = self.steps.of(pulse.length());
