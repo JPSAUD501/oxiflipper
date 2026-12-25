@@ -261,7 +261,9 @@ impl<'m> Machine<'m> {
     /// Calls the function below its arguments.
     fn call(&mut self, Call { count, flags }: Call) -> Result<Option<Stop>, Raised> {
         match self.below(count).tag() {
-            Tag::Block(block) if self.memory.shape(block) == Shape::Function => self.call_function(block, count, flags)?,
+            Tag::Block(block) if self.memory.shape(block) == Shape::Function => {
+                self.call_function(block, count, flags)?
+            }
             Tag::Host(class, item) => {
                 self.push_frame(count, flags, Value::UNDEFINED);
                 return Ok(Some(Stop::Call(class, item)));
@@ -374,8 +376,7 @@ impl<'m> Machine<'m> {
             let (_, count) = self.tops(unit);
             self.memory.add_work(count);
             let found = (0..count).map(|index| self.top(unit, index));
-            if let Some(top) =
-                found.into_iter().find(|top| top.flags & IS_HIDDEN == 0 && self.is_it(search, top.name))
+            if let Some(top) = found.into_iter().find(|top| top.flags & IS_HIDDEN == 0 && self.is_it(search, top.name))
             {
                 return Some(top);
             }
@@ -433,15 +434,17 @@ impl<'m> Machine<'m> {
     }
 
     fn load(&mut self, name: Value) -> Result<Value, Raised> {
+        self.look_up(name)?.ok_or_else(|| self.unknown(name, Fault::NotDefined))
+    }
+
+    /// The value of a name that the file does not have itself, if there is one.
+    fn look_up(&mut self, name: Value) -> Result<Option<Value>, Raised> {
         match self.find(name)? {
-            Some(Found::Top(top)) => self.checked(self.top_value(top.unit, top.index), name),
+            Some(Found::Top(top)) => self.checked(self.top_value(top.unit, top.index), name).map(Some),
             Some(Found::Field(object)) => {
-                Ok(self.field(object, name).map_or(Value::UNDEFINED, |at| self.memory.get(object, at)))
+                Ok(Some(self.field(object, name).map_or(Value::UNDEFINED, |at| self.memory.get(object, at))))
             }
-            None => match self.global(name)? {
-                Some(value) => Ok(value),
-                None => Err(self.unknown(name, Fault::NotDefined)),
-            },
+            None => self.global(name),
         }
     }
 
@@ -627,6 +630,10 @@ impl<'m> Machine<'m> {
                 self.memory.push(value);
             }
             Step::SetGlobal => self.store(name)?,
+            Step::TypeofGlobal => {
+                let value = self.look_up(name)?.unwrap_or(Value::UNDEFINED);
+                self.memory.push(Value::known(self.type_word(value)));
+            }
             Step::Declare => {
                 let names = self.memory.unit_word(self.unit, UnitWord::Names).as_block().unwrap_or_default();
                 if self.field(names, name).is_none() {
@@ -812,16 +819,14 @@ impl<'m> Machine<'m> {
                 let cursor = self.first_key(self.below(0)).ok_or_else(|| self.memory.raise(Fault::NoKeys))?;
                 self.memory.push(cursor);
             }
-            Step::NextKey => {
-                match self.next_key(self.below(1), self.below(0)) {
-                    Some((key, _, cursor)) => {
-                        let key = self.key_text(key)?;
-                        self.set_below(0, cursor);
-                        self.memory.push(key);
-                    }
-                    None => self.pc = half as usize,
+            Step::NextKey => match self.next_key(self.below(1), self.below(0)) {
+                Some((key, _, cursor)) => {
+                    let key = self.key_text(key)?;
+                    self.set_below(0, cursor);
+                    self.memory.push(key);
                 }
-            }
+                None => self.pc = half as usize,
+            },
 
             Step::Drop => {
                 self.memory.pop();

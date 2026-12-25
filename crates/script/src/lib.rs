@@ -34,6 +34,8 @@
 extern crate std;
 
 mod builtin;
+#[cfg(test)]
+mod check;
 mod code;
 mod fault;
 mod host;

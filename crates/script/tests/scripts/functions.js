@@ -6,12 +6,6 @@
 let s = {b: 5}; load("adds.js", s); show(s);
 
 //--
-let hidden = 6; load("usesprint.js", {}); show(typeof set);
-
-//--
-let hidden = 6; let s = {hidden: 7}; load("usesprint.js", s); show(s, hidden); show(typeof set);
-
-//--
 let hidden = 6; load("usesprint.js"); show(hidden); show(set);
 
 //--

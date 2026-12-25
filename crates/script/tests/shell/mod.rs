@@ -139,8 +139,20 @@ const MOST_STEPS: u32 = 3_000_000;
 const NOBODY: Names<Shell> = None;
 const TOO_LONG: &str = "(too long)";
 
+/// How a file is given to its reader.
+#[derive(Clone, Copy)]
+pub struct Pieces {
+    /// The steps of each turn.
+    pub steps: u32,
+    /// The most bytes of the file at a time.
+    pub page: usize,
+    /// The bytes that the reader has to work in.
+    pub scratch: usize,
+}
+
 struct Run<'f> {
     files: Files<'f>,
+    pieces: Pieces,
     printed: String,
     /// The names of the files that wait for another one.
     loading: Vec<String>,
@@ -150,7 +162,12 @@ type Answer = Result<Value, Failure<Broken>>;
 
 /// Runs a file in so much memory.
 pub fn run(name: &str, source: &[u8], memory: &mut [u8], files: Files) -> Outcome {
-    let mut run = Run { files, printed: String::new(), loading: Vec::new() };
+    run_in(name, source, memory, files, Pieces { steps: 97, page: PAGE, scratch: SCRATCH })
+}
+
+/// The same, with every file in pieces.
+pub fn run_in(name: &str, source: &[u8], memory: &mut [u8], files: Files, pieces: Pieces) -> Outcome {
+    let mut run = Run { files, pieces, printed: String::new(), loading: Vec::new() };
     let mut script = match Script::<Shell>::new(memory) {
         Ok(script) => script,
         Err(fault) => return Outcome { end: words(&fault.into(), "", None), ..Outcome::default() },
@@ -175,7 +192,7 @@ impl Run<'_> {
         script.set(global, "__filename", filename)?;
         script.set(global, "__dirname", folder)?;
         script.set(global, "console", console)?;
-        Ok(start(script, name, source, None, 97)?)
+        Ok(start_in(script, name, source, None, self.pieces)?)
     }
 
     fn go(&mut self, script: &mut Script<Shell>, (): ()) -> String {
@@ -230,7 +247,7 @@ impl Run<'_> {
         let names = script.argument::<Object>(1).ok();
         self.loading.push(path.clone());
         let source = (self.files)(&path).ok_or(Broken::NoFile).map_err(Failure::Module)?;
-        start(script, &path, &source, names, 1)?;
+        start_in(script, &path, &source, names, self.pieces)?;
         Ok(true)
     }
 
@@ -274,9 +291,19 @@ pub fn start<H: Host>(
     names: Option<Object>,
     steps: u32,
 ) -> Result<(), Fault> {
-    let mut scratch = vec![0; SCRATCH];
+    start_in(script, name, source, names, Pieces { steps, page: PAGE, scratch: SCRATCH })
+}
+
+fn start_in<H: Host>(
+    script: &mut Script<H>,
+    name: &str,
+    source: &[u8],
+    names: Option<Object>,
+    pieces: Pieces,
+) -> Result<(), Fault> {
+    let mut scratch = vec![0; pieces.scratch];
     let mut reader = script.open(name.as_bytes(), &mut scratch, names)?;
-    while read(script, &mut reader, source, steps, PAGE) != Reading::Done {}
+    while read(script, &mut reader, source, pieces.steps, pieces.page) != Reading::Done {}
     script.start(reader);
     Ok(())
 }

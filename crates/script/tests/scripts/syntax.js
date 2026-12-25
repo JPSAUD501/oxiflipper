@@ -55,9 +55,6 @@ function fact(n) { return n ? n * fact(n - 1) : 1; } print(fact(5));
 let o = {f: function() { return this; }}; show(o.f() === o); let g = o.f; show(g()); show(this);
 
 //--
-print(typeof 1, typeof "a", typeof true, typeof null, typeof undefined, typeof {}, typeof [], typeof print, typeof function(){}, typeof ArrayBuffer(4), typeof Uint8Array(4), typeof zork);
-
-//--
 print(typeof zork.y);
 
 //--

@@ -134,41 +134,23 @@ modern/library: addresses
 modern/library: structuredClone
 modern/library: names and lengths of the library
 modern/library: a method on what it is not made for
-modern/names: a function keeps the names around it
 modern/names: two functions share one name
 modern/names: each turn of a loop has its own name
 modern/names: a turn of a loop starts with the value that the one before left
 modern/names: var in a loop is one name
-modern/names: a name is taken from where the function is written
-modern/names: a function is there before its line
-modern/names: a function in a block is there from its start
-modern/names: var is there without its value
-modern/names: var leaves a block
 modern/names: let before its line
 modern/names: let before its line, in a function that was called too soon
 modern/names: typeof of a name before its line
 modern/names: const does not change
-modern/names: the same let twice
-modern/names: let and var with one name
-modern/names: a parameter and a let with one name
-modern/names: two parameters with one name
-modern/names: arrows
 modern/names: an arrow has the this around it
-modern/names: an arrow has the arguments around it
 modern/names: default values
 modern/names: a default value sees the parameters before it, and no name of the body
-modern/names: a default value that is a function sees its own parameters
 modern/names: a default value before its parameter
-modern/names: a default value is worked out for each call
 modern/names: the rest of the arguments
 modern/names: arguments are apart from the parameters
 modern/names: the length and the name of a function
-modern/names: a function expression has its own name inside
-modern/names: a function that is called where it stands
-modern/names: three functions deep
 modern/names: a closure in a parameter and one in the body
 modern/names: a name of a catch
-modern/names: semicolons that are not written
 modern/names: a line that goes on
 modern/names: a semicolon after do
 modern/names: names with other letters
@@ -184,18 +166,7 @@ modern/noticed: the oldest field is first
 modern/noticed: typeof of a list, of nothing, of a buffer and of a function of the device
 modern/noticed: __p is a field like any other
 modern/noticed: letters and not bytes
-modern/noticed: a let twice in one block
-modern/noticed: a let in a loop starts empty in each turn
-modern/noticed: else without a semicolon before it
-modern/noticed: two calls on one line
-modern/noticed: two values in one let
-modern/noticed: a line end inside a text
-modern/noticed: return with its value on the next line
-modern/noticed: a sign before a letter that needs none
 modern/noticed: writing to a const
-modern/noticed: an octal number
-modern/noticed: two parameters with one name
-modern/noticed: a word that is kept
 modern/noticed: numbers print as they are
 modern/noticed: a text and a number
 modern/objects: the order of fields
@@ -224,6 +195,7 @@ modern/objects: this before super
 modern/objects: the order of fields and constructors
 modern/objects: the order in which a class is made
 modern/objects: private names
+modern/objects: a private name that nobody declared
 modern/objects: private names of two classes from one text
 modern/objects: a private name is there only once
 modern/objects: get and set of a class
@@ -310,19 +282,15 @@ modern/syntax: two questions
 modern/syntax: assignments that may not happen
 modern/syntax: power
 modern/syntax: the order of operators
-modern/syntax: choice goes to the right
 modern/syntax: arrows in a choice
 modern/syntax: an arrow with a bracket around everything
 modern/syntax: in and instanceof
 modern/syntax: in in the head of a for
 modern/syntax: a division and a regular expression
-modern/syntax: line ends in the code
 modern/syntax: a class, and all that is in one
 modern/syntax: an object at the start of a line is a block
 modern/syntax: debugger does nothing
 modern/syntax: break outside of a loop
-modern/syntax: a label that is not there
-modern/syntax: an octal number
 modern/syntax: with
 modern/syntax: delete of a name
 modern/syntax: await is no name
@@ -359,17 +327,13 @@ modern/values: a field of a simple value cannot be set
 modern/values: large numbers stay whole
 modern/values: numbers that are hard to write
 modern/values: numbers that are hard to read
-types: brackets that are an arrow, or not
 types: parameters with types
 types: the type of what an arrow gives
-types: a choice of two arrows
 types: a choice of an arrow with the type of what it gives
 types: choices with arrows, no types
 types: choices with arrows that have types
 types: choices with an arrow on the other side
 types: choices with an arrow whose body is a block
-types: a choice inside the body of an arrow inside a choice
-types: a choice with a call in brackets
 types: a choice with as
 types: cases with brackets
 types: a case and an arrow after it, which TypeScript reads as the type of the arrow

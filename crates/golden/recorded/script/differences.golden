@@ -417,3 +417,12 @@ output: "= [export] is not defined\nat s.js:1\n"
 
 [`import` is named with its line.]
 output: "= [import] is not defined\nat s.js:1\n"
+
+[`typeof` of a name that nothing has is no error. A file with an object for its names leaves none behind.]
+output: "h 6 \n= [set] is not defined\nat s.js:1\n"
+
+[Such a file writes to the names of its object first.]
+output: "h 7 \n{\"set\": 1, \"hidden\": 8} 6\n= [set] is not defined\nat s.js:1\n"
+
+[`typeof` gives the kinds that mJS has, and `undefined` for what is not there.]
+output: "= [zork] is not defined\nat s.js:1\n"

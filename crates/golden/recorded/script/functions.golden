@@ -5,58 +5,58 @@
 output: "{\"b\": 5}\n= undefined\n"
 
 [2]
-output: "h 6 \n= [set] is not defined\nat s.js:1\n"
-
-[3]
-output: "h 7 \n{\"set\": 1, \"hidden\": 8} 6\n= [set] is not defined\nat s.js:1\n"
-
-[4]
 output: "h 6 \n8\n1\n= undefined\n"
 
-[5]
+[3]
 output: "5\n= undefined\n"
 
-[6]
+[4]
 output: "1\n= undefined\n"
 
-[7]
+[5]
 output: "[1, 3, 2]\n= undefined\n"
 
-[8]
+[6]
 output: "7\n= undefined\n"
 
-[9]
+[7]
 output: "f \ng \nh \n{\"k\": 1}\nf \ng \nh \n{\"k\": 2}\n= undefined\n"
 
-[10]
+[8]
 output: "[\"a\", \"b\", \"c\"]\n= undefined\n"
 
-[11]
+[9]
 output: "2\n2\n= undefined\n"
 
-[12]
+[10]
 output: "5\n= undefined\n"
 
-[13]
+[11]
 output: "5 5 7\n= undefined\n"
 
-[14]
+[12]
 output: "0 0 \n1 0 \n= undefined\n"
 
-[15]
+[13]
 output: "15 \n= undefined\n"
 
-[16]
+[14]
 output: "4\n= undefined\n"
 
-[17]
+[15]
 output: "1 \n2 \n3 \n= undefined\n"
 
-[18]
+[16]
 output: "1 \n4 \n= undefined\n"
 
-[19]
+[17]
 output: "1 \n2 \n= undefined\n"
+
+[18]
+output: "1 \n= undefined\n"
+
+[19]
+output: "1 \n= undefined\n"
 
 [20]
 output: "1 \n= undefined\n"
@@ -65,58 +65,52 @@ output: "1 \n= undefined\n"
 output: "1 \n= undefined\n"
 
 [22]
-output: "1 \n= undefined\n"
-
-[23]
-output: "1 \n= undefined\n"
-
-[24]
 output: "1 \n2 \n3 \n= undefined\n"
 
-[25]
+[23]
 output: "= type error\nat s.js:1\n"
+
+[24]
+output: "= calling non-callable\nat s.js:1\n"
+
+[25]
+output: "= calling non-callable\nat s.js:1\n"
 
 [26]
 output: "= calling non-callable\nat s.js:1\n"
 
 [27]
-output: "= calling non-callable\nat s.js:1\n"
+output: "1 \n= calling non-callable\nat s.js:1\n"
 
 [28]
 output: "= calling non-callable\nat s.js:1\n"
 
 [29]
-output: "1 \n= calling non-callable\nat s.js:1\n"
+output: "= calling non-callable\nat s.js:1\n"
 
 [30]
-output: "= calling non-callable\nat s.js:1\n"
+output: "= unsupported object type\nat s.js:1\n"
 
 [31]
-output: "= calling non-callable\nat s.js:1\n"
+output: "= unsupported object type\nat s.js:1\n"
 
 [32]
-output: "= unsupported object type\nat s.js:1\n"
-
-[33]
-output: "= unsupported object type\nat s.js:1\n"
-
-[34]
 output: "1 \"2\" \"1x\"\n= undefined\n"
 
-[35]
+[33]
 output: "[2, 3]\n[2, \"x\", \"y\", 3] 4\n= undefined\n"
 
-[36]
+[34]
 output: "= parse error: [1: 2};\n]\nat s.js:1\n"
 
-[37]
+[35]
 output: "2 3\n= undefined\n"
 
-[38]
+[36]
 output: "null \nnot \n= undefined\n"
 
-[39]
+[37]
 output: "3.333333 1 30 7 13 2 11 9 80 5 15 \n= undefined\n"
 
-[40]
+[38]
 output: "yes \n= undefined\n"

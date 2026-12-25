@@ -73,12 +73,7 @@ impl<'m, H: Host> Script<'m, H> {
     /// The names at the top of the file are for every file. With an object they go there, and are looked for there first.
     ///
     /// It looks for memory first, so that the reader does not have to.
-    pub fn open<'r>(
-        &mut self,
-        name: &[u8],
-        scratch: &'r mut [u8],
-        names: Option<Object>,
-    ) -> Result<Reader<'r>, Fault> {
+    pub fn open<'r>(&mut self, name: &[u8], scratch: &'r mut [u8], names: Option<Object>) -> Result<Reader<'r>, Fault> {
         if names.is_some_and(|names| names.0.as_block().is_none()) {
             return Err(Fault::NotWritable);
         }

@@ -161,9 +161,21 @@ impl<'r> Reader<'r> {
                 self.is_wrong = true;
                 self.wrong.fault = memory.fault();
             }
-            left = left.saturating_sub(BYTE.saturating_add(memory.work()).saturating_add(self.parser.tables.work as u32));
+            left =
+                left.saturating_sub(BYTE.saturating_add(memory.work()).saturating_add(self.parser.tables.work as u32));
         }
         Reading::Done
+    }
+
+    /// How long the code is, and what the last thing did that was read.
+    #[cfg(test)]
+    pub(crate) fn length(&self) -> usize {
+        self.parser.writer.here() as usize
+    }
+
+    #[cfg(test)]
+    pub(crate) fn work(&self, memory: &Memory) -> u32 {
+        memory.work() + self.parser.tables.work as u32
     }
 
     fn wants_byte(&self) -> bool {

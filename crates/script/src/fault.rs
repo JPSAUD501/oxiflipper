@@ -10,8 +10,8 @@ pub enum Fault {
     Syntax,
     /// The subject is a word of JavaScript that scripts for the Flipper do not have, such as `new` or `try`.
     Unsupported,
-    /// A file has at most 62 KB of code, 1024 digits in a number, and around a thousand things open at a time, such as
-    /// brackets, and its names fit in the memory of its [reader](crate::Reader). A call has at most 255 arguments, or
+    /// A file has at most 62 KB of code and 1024 digits in a number, and its names and the brackets that are open fit in the
+    /// memory of its [reader](crate::Reader). A call has at most 255 arguments, or
     /// 16,383 with `apply`. One search for a name compares no more bytes than the script has.
     TooLarge,
     TooManyFiles,

@@ -780,3 +780,21 @@ export * as a from "b";
 import("a");
 //> = [import] is not implemented
 //> at s.js:1
+
+//-- `typeof` of a name that nothing has is no error. A file with an object for its names leaves none behind.
+let hidden = 6; load("usesprint.js", {}); show(typeof set);
+//> h 6
+//> "undefined"
+//> = undefined
+
+//-- Such a file writes to the names of its object first.
+let hidden = 6; let s = {hidden: 7}; load("usesprint.js", s); show(s, hidden); show(typeof set);
+//> h 7
+//> {"set": 1, "hidden": 8} 6
+//> "undefined"
+//> = undefined
+
+//-- `typeof` gives the kinds that mJS has, and `undefined` for what is not there.
+print(typeof 1, typeof "a", typeof true, typeof null, typeof undefined, typeof {}, typeof [], typeof print, typeof function(){}, typeof ArrayBuffer(4), typeof Uint8Array(4), typeof zork);
+//> number string boolean null undefined object array foreign_ptr function array_buf data_view undefined
+//> = undefined

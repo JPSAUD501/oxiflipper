@@ -54,16 +54,8 @@ pub(crate) enum Kind {
     Arguments,
 }
 
-const KINDS: [Kind; 8] = [
-    Kind::Use,
-    Kind::Let,
-    Kind::Const,
-    Kind::Var,
-    Kind::Function,
-    Kind::Parameter,
-    Kind::Itself,
-    Kind::Arguments,
-];
+const KINDS: [Kind; 8] =
+    [Kind::Use, Kind::Let, Kind::Const, Kind::Var, Kind::Function, Kind::Parameter, Kind::Itself, Kind::Arguments];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -81,15 +73,8 @@ pub(crate) enum Region {
     Group,
 }
 
-const REGIONS: [Region; 7] = [
-    Region::File,
-    Region::Function,
-    Region::Expression,
-    Region::Arrow,
-    Region::Block,
-    Region::Body,
-    Region::Group,
-];
+const REGIONS: [Region; 7] =
+    [Region::File, Region::Function, Region::Expression, Region::Arrow, Region::Block, Region::Body, Region::Group];
 
 impl Region {
     pub fn is_function(self) -> bool {
@@ -160,8 +145,9 @@ type Record = [[u8; 4]; 3];
 
 impl Name {
     fn to_record(self) -> Record {
-        let last = self.kind as u32 | (self.flags | Self::IS_NAME) as u32 * 0x100 | (self.slot as u32) << 16;
-        [self.hash.0.to_le_bytes(), self.hash.1.to_le_bytes(), last.to_le_bytes()]
+        let [a, b] = self.slot.to_le_bytes();
+        let last = [self.kind as u8, self.flags | Self::IS_NAME, a, b];
+        [self.hash.0.to_le_bytes(), self.hash.1.to_le_bytes(), last]
     }
 
     fn from_record([a, b, [kind, flags, c, d]]: Record) -> Self {
@@ -492,7 +478,8 @@ impl<'r> Tables<'r> {
         self.closing = None;
         scope.count = self.records as u16 - scope.names;
         self.set(self.scope, scope);
-        if self.records == self.scope as usize + 1 && matches!(scope.region, Region::Block | Region::Body | Region::Group)
+        if self.records == self.scope as usize + 1
+            && matches!(scope.region, Region::Block | Region::Body | Region::Group)
         {
             // Nothing is in it that the second read has to know.
             let (from, end) = (self.records, self.records + self.open);

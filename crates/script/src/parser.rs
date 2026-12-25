@@ -3,8 +3,8 @@
 //! Turns the tokens of a file into code, one token at a time.
 //!
 //! What a token means depends on the [`State`], and on the constructs that are still open. Those are [`Context`]s on the
-//! stack of the reader, one word each, and not on the stack of the firmware. One token can close them all, so there are
-//! never more than [`MOST_OPEN`].
+//! stack of the reader, one word each, and not on the stack of the firmware. One token can close them all, and gets a turn
+//! for each. So there can be as many as the reader has room for, and no turn is long.
 //!
 //! It goes through a file twice in the same way. The first time the [`Tables`] learn of every scope and every name, and the
 //! second time they know them all. A bracket can be a value or the parameters of an arrow: the first time it is read as
@@ -179,8 +179,7 @@ struct Named {
 }
 
 impl Named {
-    const GLOBAL: Self =
-        Self { home: Home::Global, slot: 0, text: NOWHERE, is_early: false, is_constant: false };
+    const GLOBAL: Self = Self { home: Home::Global, slot: 0, text: NOWHERE, is_early: false, is_constant: false };
 
     fn to_words(self) -> [u32; 2] {
         let (home, up) = match self.home {
@@ -267,6 +266,8 @@ enum State {
     AfterParam,
     AfterParams,
     OpenBody,
+    /// After the name before an arrow.
+    OnlyParam,
     ArrowBody,
     /// Whether the value of an arrow stands without a `return`.
     EndFunction {
@@ -275,8 +276,6 @@ enum State {
     End,
 }
 
-/// How many words the constructs that are open can take.
-const MOST_OPEN: usize = 1024;
 /// How many jumps go to the end of a loop by themselves. The token that ends the loop fills them all in.
 const MOST_BREAKS: u8 = 255;
 /// The names that a frame can have.
@@ -314,6 +313,29 @@ struct Frame {
     is_inside: bool,
 }
 
+/// What is done with every name of a scope that opens, in this order.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    /// It gets its place.
+    Places,
+    /// At the top of a file, it is written down.
+    Tops,
+    /// It gets its first value, if it has one from the start.
+    Values,
+    /// The function is made that is declared under it.
+    Functions,
+}
+
+/// The scope that opens.
+#[derive(Clone, Copy)]
+struct Entering {
+    phase: Phase,
+    /// The record of the next name.
+    next: u16,
+    /// How many names are in a block of memory.
+    captured: u16,
+}
+
 /// Whether the token is used up, or has a meaning in the next state too.
 #[derive(PartialEq, Eq)]
 enum Next {
@@ -328,6 +350,7 @@ pub(crate) struct Parser<'r> {
     place: Place,
     current: Loop,
     frame: Frame,
+    entering: Option<Entering>,
     /// The names at the top go to an object.
     is_apart: bool,
     /// Where the names at the top are written down.
@@ -361,6 +384,8 @@ fn level(step: Step) -> u8 {
 
 const AND: u8 = 2;
 const OR: u8 = 1;
+/// Also what is no operation of two values, up to what the expression stands in.
+const ANY: u8 = 0;
 
 fn told<T>(memory: &Memory, result: Result<T, Fault>) -> Result<T, Raised> {
     result.map_err(|fault| memory.raise(fault))
@@ -379,6 +404,7 @@ impl<'r> Parser<'r> {
             place: Place::Value,
             current: NO_LOOP,
             frame: Frame::default(),
+            entering: None,
             is_apart,
             tops: 0,
             hash: Hash::EMPTY,
@@ -419,7 +445,8 @@ impl<'r> Parser<'r> {
 
     /// Whether there is something to do before the next token.
     pub fn is_busy(&self) -> bool {
-        self.tables.is_closing() || matches!(self.state, State::EndStatement | State::EndFunction { .. })
+        let is_between = matches!(self.state, State::EndStatement | State::EndFunction { .. } | State::OnlyParam);
+        is_between || self.tables.is_closing() || self.entering.is_some()
     }
 
     pub fn go_on(&mut self, memory: &mut Memory) -> Result<(), Raised> {
@@ -427,7 +454,16 @@ impl<'r> Parser<'r> {
             return told(memory, self.tables.close_some());
         }
         memory.add_work(TOKEN);
+        if let Some(entering) = self.entering {
+            return self.enter_some(memory, entering);
+        }
         match self.state {
+            State::OnlyParam => {
+                self.add_param(memory)?;
+                self.end_param(memory, self.declared, 0)?;
+                self.state = State::ArrowBody;
+                Ok(())
+            }
             State::EndFunction { is_concise } => self.end_function(memory, is_concise),
             _ => self.end_statement(memory),
         }
@@ -471,9 +507,6 @@ impl<'r> Parser<'r> {
     // What is open.
 
     fn save(&mut self, memory: &Memory, word: u32) -> Result<(), Raised> {
-        if self.tables.depth >= MOST_OPEN {
-            return Err(memory.raise(Fault::TooLarge));
-        }
         told(memory, self.tables.push(word))
     }
 
@@ -558,90 +591,115 @@ impl<'r> Parser<'r> {
         self.tables.leave().is_entered
     }
 
-    /// Gives every name of the next scope its place, and those that have a value from the start that value.
-    fn enter_scope(&mut self, memory: &mut Memory) -> Result<(), Raised> {
+    /// Opens the next scope. [`Self::enter_some`] goes on with it.
+    fn enter_scope(&mut self, memory: &Memory) -> Result<(), Raised> {
         self.save(memory, self.frame.locals as u32)?;
-        let mut scope = self.tables.enter();
-        let names = scope.names as usize..scope.names as usize + scope.count as usize;
-        let mut captured = 0;
-        self.tables.work += 4 * names.len();
-        for index in names.clone() {
-            let mut name = self.tables.name(index);
-            if scope.region == Region::File {
-                name.slot = (index - names.start) as u16;
-            } else if name.is(Name::CAPTURED)
-                || name.kind == Kind::Parameter && name.is(Name::EARLY)
-                || !matches!(name.kind, Kind::Parameter | Kind::Itself) && self.frame.locals == MOST_LOCALS
-            {
-                name = name.with(Name::CAPTURED);
-                name.slot = captured;
-                captured += 1;
-            } else if !matches!(name.kind, Kind::Parameter | Kind::Itself) {
-                name.slot = self.frame.locals as u16;
-                self.frame.locals += 1;
-                self.frame.most = self.frame.most.max(self.frame.locals);
-            }
-            self.tables.set_name(index, name);
-        }
-        if scope.region == Region::File {
-            self.write_tops(memory, names.clone())?;
-        } else if captured > 0 {
-            scope.is_entered = true;
-            self.emit_half(memory, Step::Enter, captured)?;
-            self.current.scopes = self.current.scopes.checked_add(1).ok_or_else(|| memory.raise(Fault::TooLarge))?;
-        }
-        let is_file = scope.region == Region::File;
-        for index in names.clone() {
-            let name = self.tables.name(index);
-            let step = match name.kind {
-                Kind::Var if if is_file { !self.is_apart } else { name.is(Name::CAPTURED) } => Step::Undefined,
-                Kind::Itself if name.is(Name::CAPTURED) => Step::Itself,
-                Kind::Arguments => {
-                    self.emit_byte(memory, Step::Rest, 0)?;
-                    self.put_first(memory, index)?;
-                    continue;
-                }
-                Kind::Let | Kind::Const
-                    if name.is(Name::EARLY) && !name.is(Name::CAPTURED) && !is_file =>
-                {
-                    self.emit_byte(memory, Step::Blank, name.slot as u8)?;
-                    continue;
-                }
-                _ => continue,
-            };
-            self.emit(memory, step)?;
-            self.put_first(memory, index)?;
-        }
-        // The place of every step from here on can be worked out: they are all on this line.
-        self.writer.go_to_line(memory, self.before)?;
-        scope.code = self.writer.here();
-        self.tables.set(self.tables.scope, scope);
-        for index in names {
-            if self.tables.name(index).kind == Kind::Function {
-                self.emit_half(memory, Step::Closure, NOWHERE)?;
-                self.put_first(memory, index)?;
-            }
-        }
+        self.entering = Some(Entering { phase: Phase::Places, next: self.tables.enter().names, captured: 0 });
         Ok(())
     }
 
-    /// Writes the start of a file. The texts of its names come when they are declared.
-    fn write_tops(&mut self, memory: &mut Memory, names: core::ops::Range<usize>) -> Result<(), Raised> {
-        self.tops = self.writer.here() + if self.is_apart { 1 } else { 3 };
-        if self.is_apart {
-            for _ in names {
-                self.emit_half(memory, Step::Declare, NOWHERE)?;
+    /// Does one thing for one name of the scope that opens.
+    fn enter_some(&mut self, memory: &mut Memory, mut entering: Entering) -> Result<(), Raised> {
+        let mut scope = self.tables.get(self.tables.scope);
+        let is_file = scope.region == Region::File;
+        if entering.next < scope.names + scope.count {
+            let index = entering.next as usize;
+            entering.next += 1;
+            match entering.phase {
+                Phase::Places => self.give_place(index, is_file, entering.next - scope.names - 1, &mut entering.captured),
+                Phase::Tops if self.is_apart => self.emit_half(memory, Step::Declare, NOWHERE)?,
+                Phase::Tops => {
+                    let is_constant = self.tables.name(index).kind == Kind::Const;
+                    self.writer.put(memory, &[u8::MAX, u8::MAX, if is_constant { IS_CONSTANT } else { 0 }])?;
+                }
+                Phase::Values => self.give_value(memory, index, is_file)?,
+                Phase::Functions => {
+                    if self.tables.name(index).kind == Kind::Function {
+                        self.emit_half(memory, Step::Closure, NOWHERE)?;
+                        self.put_first(memory, index)?;
+                    }
+                }
             }
-        } else if !names.is_empty() {
-            self.emit_half(memory, Step::Names, names.len() as u16)?;
-            for index in names {
-                let is_constant = self.tables.name(index).kind == Kind::Const;
-                self.writer.put(memory, &[u8::MAX, u8::MAX, if is_constant { IS_CONSTANT } else { 0 }])?;
-            }
-            self.emit(memory, Step::Publish)?;
+            self.entering = Some(entering);
+            return Ok(());
         }
-        self.frame.body = self.writer.here();
-        self.writer.step(memory, self.before, Step::Body, &[0, 0])
+        let has_table = !self.is_apart && scope.count > 0;
+        let phase = match entering.phase {
+            Phase::Places if is_file => {
+                if has_table {
+                    self.emit_half(memory, Step::Names, scope.count)?;
+                }
+                // Where the name is in the first of the entries or of the steps.
+                self.tops = self.writer.here() + self.is_apart as u16;
+                Phase::Tops
+            }
+            Phase::Places => {
+                if entering.captured > 0 {
+                    scope.is_entered = true;
+                    self.emit_half(memory, Step::Enter, entering.captured)?;
+                    let scopes = self.current.scopes.checked_add(1);
+                    self.current.scopes = scopes.ok_or_else(|| memory.raise(Fault::TooLarge))?;
+                }
+                Phase::Values
+            }
+            Phase::Tops => {
+                if has_table {
+                    self.emit(memory, Step::Publish)?;
+                }
+                self.frame.body = self.writer.here();
+                self.writer.step(memory, self.before, Step::Body, &[0, 0])?;
+                Phase::Values
+            }
+            Phase::Values => {
+                // The place of every step from here on can be worked out: they are all on this line.
+                self.writer.go_to_line(memory, self.before)?;
+                scope.code = self.writer.here();
+                Phase::Functions
+            }
+            Phase::Functions => {
+                self.entering = None;
+                return Ok(());
+            }
+        };
+        self.tables.set(self.tables.scope, scope);
+        self.entering = Some(Entering { phase, next: scope.names, ..entering });
+        Ok(())
+    }
+
+    fn give_place(&mut self, index: usize, is_file: bool, top: u16, captured: &mut u16) {
+        let mut name = self.tables.name(index);
+        let is_local = !matches!(name.kind, Kind::Parameter | Kind::Itself);
+        if is_file {
+            name.slot = top;
+        } else if name.is(Name::CAPTURED)
+            || name.kind == Kind::Parameter && name.is(Name::EARLY)
+            || is_local && self.frame.locals == MOST_LOCALS
+        {
+            name = name.with(Name::CAPTURED);
+            name.slot = *captured;
+            *captured += 1;
+        } else if is_local {
+            name.slot = self.frame.locals as u16;
+            self.frame.locals += 1;
+            self.frame.most = self.frame.most.max(self.frame.locals);
+        }
+        self.tables.set_name(index, name);
+    }
+
+    fn give_value(&mut self, memory: &mut Memory, index: usize, is_file: bool) -> Result<(), Raised> {
+        let name = self.tables.name(index);
+        match name.kind {
+            Kind::Var if if is_file { !self.is_apart } else { name.is(Name::CAPTURED) } => {
+                self.emit(memory, Step::Undefined)?;
+            }
+            Kind::Itself if name.is(Name::CAPTURED) => self.emit(memory, Step::Itself)?,
+            Kind::Arguments => self.emit_byte(memory, Step::Rest, 0)?,
+            Kind::Let | Kind::Const if name.is(Name::EARLY) && !name.is(Name::CAPTURED) && !is_file => {
+                return self.emit_byte(memory, Step::Blank, name.slot as u8);
+            }
+            _ => return Ok(()),
+        }
+        self.put_first(memory, index)
     }
 
     /// Gives a name of the scope that is open its first value, and drops that.
@@ -762,14 +820,7 @@ impl<'r> Parser<'r> {
 
     // Statements.
 
-    fn start_loop(
-        &mut self,
-        memory: &mut Memory,
-        breaks: u16,
-        next: u16,
-        again: u16,
-        small: u8,
-    ) -> Result<(), Raised> {
+    fn start_loop(&mut self, memory: &mut Memory, breaks: u16, next: u16, again: u16, small: u8) -> Result<(), Raised> {
         self.save_loop(memory)?;
         self.open(memory, Open::Loop, small, again)?;
         self.current = Loop { breaks, count: 0, next, scopes: 0, is_loop: true };
@@ -897,59 +948,58 @@ impl<'r> Parser<'r> {
         }
     }
 
-    /// Applies what stands before the operand.
-    fn end_unary(&mut self, memory: &mut Memory) -> Result<(), Raised> {
-        loop {
-            let context = self.top();
-            match context.open {
-                Open::Unary => {
+    /// Ends the last of the operations that wait for the value of an expression, if it holds that at least so strong, and
+    /// says whether there was one. The token comes again then. Without one, the value is on the stack.
+    fn end_operation(&mut self, memory: &mut Memory, least: u8) -> Result<bool, Raised> {
+        let (context, place) = (self.top(), self.place);
+        match context.open {
+            Open::Unary => match place {
+                // It is no error that nothing has this name.
+                Place::Name(named)
+                    if context.small == Step::Typeof as u8
+                        && named.home == Home::Global
+                        && named.text != UNDEFINED_NAME =>
+                {
+                    self.use_name(memory)?;
+                    self.emit_half(memory, Step::TypeofGlobal, named.text)?;
+                }
+                _ => {
                     self.settle(memory)?;
                     self.emit(memory, Step::from_byte(context.small))?;
                 }
-                Open::Count => self.emit_count(memory, context.small != 0, false)?,
-                _ => return Ok(()),
+            },
+            Open::Count => self.emit_count(memory, context.small != 0, false)?,
+            Open::Binary if level(Step::from_byte(context.small)) >= least => {
+                self.settle(memory)?;
+                self.emit(memory, Step::from_byte(context.small))?;
             }
-            self.close();
-        }
-    }
-
-    /// Applies the steps that hold their sides at least so strong.
-    fn end_binary(&mut self, memory: &mut Memory, least: u8) -> Result<(), Raised> {
-        self.end_unary(memory)?;
-        self.settle(memory)?;
-        loop {
-            let context = self.top();
-            match context.open {
-                Open::Binary if level(Step::from_byte(context.small)) >= least => {
-                    self.emit(memory, Step::from_byte(context.small))?;
-                }
-                Open::Both if context.small >= least => self.writer.land(memory, context.at),
-                _ => return Ok(()),
+            Open::Both if context.small >= least => {
+                self.settle(memory)?;
+                self.writer.land(memory, context.at);
             }
-            self.close();
-        }
-    }
-
-    fn end_expression(&mut self, memory: &mut Memory) -> Result<Context, Raised> {
-        loop {
-            self.end_binary(memory, 0)?;
-            let context = self.top();
-            match context.open {
-                Open::Otherwise => {
-                    self.writer.land(memory, context.at);
-                    self.close();
+            Open::Otherwise if least == ANY => {
+                self.settle(memory)?;
+                self.writer.land(memory, context.at);
+            }
+            Open::Assign if least == ANY => {
+                self.settle(memory)?;
+                self.close();
+                let named = self.saved_named();
+                if context.small & 0x3f != 0 {
+                    self.emit(memory, Step::from_byte(Step::Multiply as u8 + (context.small & 0x3f) - 1))?;
                 }
-                Open::Assign => {
-                    self.close();
-                    let named = self.saved_named();
-                    if context.small & 0x3f != 0 {
-                        self.emit(memory, Step::from_byte(Step::Multiply as u8 + (context.small & 0x3f) - 1))?;
-                    }
-                    self.emit_store(memory, context.small >> 6, context.at, named)?;
-                }
-                _ => return Ok(context),
+                self.emit_store(memory, context.small >> 6, context.at, named)?;
+                self.save(memory, context.to_word())?;
+            }
+            _ => {
+                self.settle(memory)?;
+                return Ok(false);
             }
         }
+        self.close();
+        self.place = if place == Place::Arrow { place } else { Place::Value };
+        self.state = State::Operator;
+        Ok(true)
     }
 
     // Tokens.
@@ -1047,8 +1097,7 @@ impl<'r> Parser<'r> {
             State::OpenFor => {
                 expect(memory, token, Mark::OpenGroup)?;
                 let has_scope = self.open_scope(memory, Region::Block)?;
-                let is_entered = has_scope && self.writer.is_on && self.tables.get(self.tables.scope).is_entered;
-                self.save(memory, has_scope as u32 | (is_entered as u32) << 1)?;
+                self.save(memory, has_scope as u32)?;
                 self.state = State::ForStart;
             }
             State::ForStart => match token {
@@ -1180,7 +1229,7 @@ impl<'r> Parser<'r> {
                     return Ok(Next::Again);
                 }
             }
-            State::EndStatement | State::EndFunction { .. } | State::End => return Err(memory.raise(Fault::Syntax)),
+            State::OnlyParam | State::EndStatement | State::EndFunction { .. } | State::End => return Err(memory.raise(Fault::Syntax)),
         }
         Ok(Next::Done)
     }
@@ -1216,8 +1265,8 @@ impl<'r> Parser<'r> {
         let can_declare = matches!(self.top().open, Open::File | Open::Block | Open::Function);
         match token {
             Token::Mark(Mark::OpenBrace) => {
-                let has_scope = self.open_scope(memory, Region::Block)?;
                 self.clear(memory)?;
+                let has_scope = self.open_scope(memory, Region::Block)?;
                 self.open(memory, Open::Block, has_scope as u8, 0)?;
             }
             Token::Mark(Mark::CloseBrace) => match self.top().open {
@@ -1389,7 +1438,6 @@ impl<'r> Parser<'r> {
                     self.place = Place::Value;
                     self.has_name = true;
                     self.start_function(memory, Region::Arrow)?;
-                    self.state = State::ArrowBody;
                     return Ok(Next::Done);
                 }
                 Token::Mark(mark @ (Mark::Comma | Mark::CloseGroup | Mark::Assign(None)))
@@ -1437,17 +1485,23 @@ impl<'r> Parser<'r> {
                 self.state = State::Operator;
             }
             Token::Mark(Mark::Binary(step)) => {
-                self.end_binary(memory, level(step))?;
+                if self.end_operation(memory, level(step))? {
+                    return Ok(Next::Again);
+                }
                 self.open(memory, Open::Binary, step as u8, 0)?;
             }
             Token::Mark(mark @ (Mark::And | Mark::Or)) => {
                 let (step, level) = if mark == Mark::And { (Step::And, AND) } else { (Step::Or, OR) };
-                self.end_binary(memory, level)?;
+                if self.end_operation(memory, level)? {
+                    return Ok(Next::Again);
+                }
                 let end = self.jump(memory, step, NOWHERE)?;
                 self.open(memory, Open::Both, level, end)?;
             }
             Token::Mark(Mark::Question) => {
-                self.end_binary(memory, 0)?;
+                if self.end_operation(memory, OR)? {
+                    return Ok(Next::Again);
+                }
                 let other = self.jump(memory, Step::JumpUnless, NOWHERE)?;
                 self.open(memory, Open::Choice, 0, other)?;
             }
@@ -1467,7 +1521,10 @@ impl<'r> Parser<'r> {
 
     /// The expression ends here, and what it stands in goes on.
     fn end_operand(&mut self, memory: &mut Memory, token: Token) -> Result<Next, Raised> {
-        let context = self.end_expression(memory)?;
+        if self.end_operation(memory, ANY)? {
+            return Ok(Next::Again);
+        }
+        let context = self.top();
         match (context.open, token) {
             (Open::Statement | Open::ForStep, Token::Mark(Mark::Comma)) => {
                 self.emit(memory, Step::Drop)?;
@@ -1639,7 +1696,8 @@ impl<'r> Parser<'r> {
 
     /// The next turn of a `for` has names of its own, if something keeps them.
     fn renew(&mut self, memory: &mut Memory) -> Result<(), Raised> {
-        if self.tables.below(0) & 2 != 0 { self.emit(memory, Step::Renew) } else { Ok(()) }
+        let is_entered = self.tables.below(0) != 0 && self.tables.get(self.tables.scope).is_entered;
+        if is_entered { self.emit(memory, Step::Renew) } else { Ok(()) }
     }
 
     /// The step of a `for` stands before its body, and runs after it.
@@ -1697,8 +1755,8 @@ impl<'r> Parser<'r> {
         } else {
             self.declared = told(memory, self.tables.declare(name, Kind::Parameter, Name::PENDING))?;
         }
-        self.add_param(memory)?;
-        self.end_param(memory, self.declared, 0)
+        self.state = State::OnlyParam;
+        Ok(())
     }
 
     /// Puts away what is known about the function around this one, whose code begins.
