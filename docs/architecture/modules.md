@@ -74,7 +74,7 @@ The call itself costs the same everywhere. A generic one carries its drivers wit
 
 ## What it costs
 
-- **In flash:** the loader takes 3,390 bytes. SHA-256 is the small one of its crate, by a setting in [`.cargo/config.toml`](../../.cargo/config.toml): 360 bytes of code and not 7 KB.
+- **In flash:** the loader takes 3,384 bytes. SHA-256 is the small one of its crate, by a setting in [`.cargo/config.toml`](../../.cargo/config.toml): 360 bytes of code and not 7 KB.
 - **In time:** 1.9 million instructions for infrared, so about 30 ms on the chip, and then the card, which nobody has measured.
 - **In RAM:** infrared takes 24 KB for itself and 9 KB for what it holds while it is open. BadUSB takes 16 KB and less than 1.
 - **To open it again** it is loaded again, because the first time changed its data.
