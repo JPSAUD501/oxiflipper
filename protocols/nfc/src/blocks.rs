@@ -306,7 +306,10 @@ impl AskingCourse {
         let (kind, is_even, bytes) = split(block).ok_or(Trouble::Unexpected)?;
         let is_next = is_even == (self.number == 0);
         match (kind, sent) {
-            (Kind::End, Block::End) => Ok(Stage::Wake { turns_off: false }),
+            (Kind::End, Block::End) => {
+                self.tries = 0;
+                Ok(Stage::Wake { turns_off: false })
+            }
             (_, Block::End) => Err(Trouble::Unexpected),
             (Kind::Information { has_more }, _) if is_next => {
                 match self.part {
@@ -370,6 +373,7 @@ impl AskingCourse {
         });
         result.unwrap_or_else(|trouble| {
             if sent == Block::End {
+                self.tries = 0;
                 return Stage::Wake { turns_off: true };
             }
             talk.told(Err(trouble));
@@ -679,6 +683,7 @@ impl AnsweringCourse {
         if !is_for_me || has_address && !self.ats.takes_addresses() {
             return Reaction::Silence;
         }
+        self.rates_for = None;
         let card = has_number.then_some(self.card);
         let number = u8::from(!is_even);
         let is_same = number == self.number;
@@ -730,15 +735,14 @@ impl AnsweringCourse {
 
     fn told(&mut self, told: Told<'_>, answer: &mut Frame, application: &mut dyn Application) -> Reaction {
         let Told::Checked(block) = told else { return Reaction::Silence };
-        // For another card, which changes nothing here, or too late.
-        if matches!(block, [first, ..] if first & 0xF0 == RATES && self.rates_for != Some(first & 0x0F)) {
-            return Reaction::Silence;
-        }
-        self.rates_for = None;
         match *block {
             [INTRODUCE, reader] if !self.is_open => self.introduce(reader, answer),
             _ if !self.is_open => Reaction::Silence,
             [first, ref rates @ ..] if first & 0xF0 == RATES => {
+                // For another card, which changes nothing here, or too late.
+                if self.rates_for.take_if(|number| *number == first & 0x0F).is_none() {
+                    return Reaction::Silence;
+                }
                 // Agreeing to a faster rate and then not taking it ends the conversation. A reader that hears nothing
                 // stays with the one there is.
                 let is_faster = matches!(rates, [has_rates, rate, ..] if has_rates & 0x10 != 0 && rate & 0x0F != 0);

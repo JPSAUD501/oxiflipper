@@ -27,6 +27,11 @@ pub trait Choosing: Default + Debug {
     /// Who a card says it is.
     type Identity: Clone + Debug;
 
+    /// Starts to look for the card from before, and not for any card as the default does. Others can be there too, and are
+    /// only chosen when that one says nothing. `was_off` is when all of them lost the field, so that all listen to the first
+    /// question. If they did not, the card from before can still be listening to its family.
+    fn again(before: &Self::Identity, was_off: bool) -> Self;
+
     /// Writes the next question.
     fn ask(&mut self, question: &mut Frame) -> Listen;
     fn told(&mut self, heard: Heard<'_>) -> Choice<Self::Identity>;
@@ -245,37 +250,48 @@ impl<C: Choosing> Course<C> {
                 }
             }
             Ask::Wake { turns_off } => {
-                self.choosing = C::default();
                 self.tries = 0;
-                if turns_off { Stage::TurnOff(OFF) } else { Stage::Choose }
+                if turns_off {
+                    Stage::TurnOff(OFF)
+                } else {
+                    self.look();
+                    Stage::Choose
+                }
             }
             Ask::Over => Stage::Over(Ok(())),
             Ask::Fail(trouble) => Stage::Over(Err(trouble)),
         };
     }
 
+    /// Starts to look for the card, or for any when none was chosen yet.
+    fn look(&mut self) {
+        self.choosing = self.identity.as_ref().map_or_else(C::default, |before| C::again(before, self.was_off));
+    }
+
     fn choose(&mut self, heard: Heard<'_>, dialog: &mut dyn Dialog<C::Identity>) -> Stage {
-        match self.choosing.told(heard) {
-            Choice::GoOn => Stage::Choose,
+        let trouble = match self.choosing.told(heard) {
+            Choice::GoOn => return Stage::Choose,
             Choice::Chosen(now) => {
-                if self.identity.as_ref().is_some_and(|before| !C::is_same(before, &now, self.was_off)) {
-                    return Stage::Over(Err(Trouble::OtherCard));
+                if self.identity.as_ref().is_none_or(|before| C::is_same(before, &now, self.was_off)) {
+                    self.was_off = false;
+                    dialog.chosen(self.identity.insert(now));
+                    return Stage::Talk;
                 }
-                self.was_off = false;
-                dialog.chosen(self.identity.insert(now));
-                Stage::Talk
+                // The right one can be there too, and did not come through this time.
+                Trouble::OtherCard
             }
-            Choice::Failed(trouble) => {
-                self.choosing = C::default();
-                self.tries += 1;
-                match trouble {
-                    _ if self.tries == TRIES => Stage::Over(Err(trouble)),
-                    Trouble::Gone if self.identity.is_none() => Stage::Choose,
-                    // Somebody is there, and can have taken a question for another one. Only without the field it surely
-                    // hears the first one again.
-                    _ => Stage::TurnOff(OFF),
-                }
+            Choice::Failed(trouble) => trouble,
+        };
+        self.tries += 1;
+        match trouble {
+            _ if self.tries == TRIES => Stage::Over(Err(trouble)),
+            Trouble::Gone if self.identity.is_none() => {
+                self.look();
+                Stage::Choose
             }
+            // Somebody is there, and can have taken a question for another one. Only without the field it surely hears the
+            // first one again.
+            _ => Stage::TurnOff(OFF),
         }
     }
 
@@ -287,6 +303,7 @@ impl<C: Choosing> Course<C> {
             Stage::TurnOff(time) => {
                 self.stage = Stage::Choose;
                 self.was_off = true;
+                self.look();
                 self.gap = C::WARM_UP;
                 return Step::Reset(time);
             }
