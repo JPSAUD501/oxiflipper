@@ -1,0 +1,48 @@
+# What Node 24.24.0 does with crates/script/tests/modern/ours.js, and what QuickJS 2026-06-04 does where it differs.
+# Made by tools/script-judges. Do not edit: its README says how to record it again.
+
+[letters are counted, and not bytes]
+node: "4 2 1\n"
+
+[a text of bytes]
+node: "= ReferenceError\n"
+
+[bytes and letters are the same text when their numbers are]
+node: "= ReferenceError\n"
+
+[a letter goes into a text of bytes with all of its bytes]
+node: "= ReferenceError\n"
+
+[an encoder makes bytes of letters, whatever the text is made of]
+node: "= ReferenceError\n"
+
+[the name of a field is always held as letters]
+node: "= ReferenceError\n"
+
+[a buffer without new]
+node: "= TypeError\n"
+
+[arguments are a list]
+node: "false\n"
+
+[a function does not keep its text]
+node: "function add(a, b) { return a + b; }\n"
+
+[toLocaleString is toString]
+node: "1,234.5 1,000\n"
+quickjs: "1234.5 1000\n"
+
+[symbols that are not there]
+node: "Symbol(Symbol.species) Symbol(Symbol.match) Symbol(Symbol.unscopables)\n"
+
+[the lines of an error have the name of the file]
+node: "\n"
+
+[die cannot be caught]
+node: "caught\ncleaned\n"
+
+[calls without an end use up the memory, and nobody catches that]
+node: "caught\n"
+
+[names of the script are not fields of globalThis, and are fields of global]
+node: "undefined undefined\n"

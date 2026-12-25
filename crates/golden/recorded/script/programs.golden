@@ -1,0 +1,95 @@
+# What Node 24.24.0 does with crates/script/tests/programs, after TypeScript 5.8.3.
+# Made by tools/script-judges. Do not edit: its README says how to record it again.
+
+[01-greeting.js]
+node: "Hello, Flipper!!!\nHello, Flipper!!\nHello, Flipper!\n"
+
+[02-shopping.js]
+node: "eggs.. 12\nmilk..  2\nbread.  1\n3 things, 15 in all\n"
+
+[03-cards.js]
+node: "new 04A32F9B NTAG213\nnew DEADBEEF unknown\nagain 04A32F9B NTAG213\ntimeout no card in 100 ms\n2 cards\n"
+
+[04-first-card.js]
+node: "NTAG213 e1101200 no page\n(the reader is off)\n"
+
+[05-menu.js]
+node: "[Menu: >About, Count, Leave]\n[Made by hand / v1.0]\n[Menu: About, >Count, Leave]\n[3]\n[2]\n[1]\n(success)\n[Menu: About, Count, >Leave]\n"
+
+[06-counter.js]
+node: "up 1\nup 6\n{\"count\":0,\"last\":\"down\"}\n"
+
+[07-shapes.js]
+node: "circle of 0.8\ncircle of 3.1\nsquare of 4.0\nrectangle of 6.0\n4 2 4\n1 true SIDES,change,changes\n"
+
+[08-pipeline.js]
+node: "00 17 2e 45 5c\n73 8a a1 b8 cf\ne6 fd\n"
+
+[09-timer.js]
+node: "2\n1\n0\ntime is up\nstopped\n"
+
+[10-button.js]
+node: "led on\nled off\nTypeError: PA7 is for reading\n2 presses 1.65 V\n"
+
+[11-settings.js]
+node: "(/ext/apps_data/demo/settings.json has 106 letters)\n5 a,b {\"key\":false,\"end\":false} 1\nfalse volume=5&names=a,b\n"
+
+[12-frames.js]
+node: "01 03 de ad be ef de 2f\n{\"address\":1,\"command\":3,\"value\":3735928559,\"isWhole\":true}\nfalse\n"
+
+[13-words.js]
+node: "a: *****\nabre: ***\nchave: ***\nporta: **\n8 words A Chave Abre A Porta.\n"
+
+[14-retry.js]
+node: "try 1: busy 1, waiting 1\ntry 2: busy 2, waiting 2\nfine at 3\ntry 1: busy 1, waiting 1\ntry 2: busy 2, waiting 2\nGaveUp: after 2 tries true busy 2 true\n"
+
+[15-parallel.js]
+node: "0:20,1:5,2:5,3:5 2\nfulfilled a; rejected b; fulfilled c\n"
+
+[16-matrix.js]
+node: "......\n......\n...#..\n....#.\n..###.\n......\n"
+
+[17-tree.js]
+node: "root\n  a\n    a1\n    a2\n  b\nroot/a/a1 true\n3\n"
+
+[18-events.js]
+node: "key ok\nonly ok false\nkey back\ntrue true false\n"
+
+[19-calculator.js]
+node: "1 + 2 * 3 = 7\n(1 + 2) * 3 = 9\n0.1 + 0.2 = 0.30000000000000004\n-(4 - 6) / 8 = 0.25\n1 / 0 = Infinity\n2 * (3 SyntaxError a bracket is open\n2 * SyntaxError the end is no number\n"
+
+[20-log.js]
+node: "[INFO started / DEBUG a {\"index\":0} / DEBUG b {\"index\":1}]\n[Delete the log? Delete]\nfalse notes.csv\nmissing\n"
+
+[21-dates.js]
+node: "New Year 01/01 6 days\nChristmas 25/12 364 days\nLeap day 29/02 430 days\n1970-01-01T00:00:00.000Z Sat\n"
+
+[22-template.js]
+node: "<ul><li>&lt;Ana&gt;</li><li>Tom &amp; Co</li></ul>\nnested twice 2 \\n is two letters\n"
+
+[23-cache.js]
+node: "1,4,9,1,16,1,4 5\n1548008755920\n"
+
+[24-remote.ts]
+node: "Power NEC 04 08 F7\nVolume is not on this remote\nMute Samsung32 07 0F F0\n"
+
+[25-machine.ts]
+node: "gate Opening 10\ngate Open 11\ngate Closing 20\ngarage Closing 20\ngarage Closed 0\ngate,garage\n"
+
+[26-result.ts]
+node: "10\n\"12\" is no PIN\ntoo simple\n"
+
+[27-queue.ts]
+node: "early\na\nb\nlast\nclosed\n"
+
+[28-units.ts]
+node: "inside 70.7 294.6 K\noutside -40 233.1 K\n-40 21.5 61.5\n"
+
+[29-frequencies.ts]
+node: "315.00 MHz # Car (1)\n433.92 MHz #### Gate (2)\n868.35 MHz ## ? (1)\n"
+
+[30-dump.ts]
+node: "0   04A32F9B ../. 19\n2   E1101200 .... 227\nnone 4\n"
+
+[real.ts]
+node: "(/ext/apps_data/cards/log.json has 83 letters)\n(success)\n[Cards (1): >NTAG213 1    1x 04:A3:2F:9B, Sort, Leave]\n[NTAG213 1    1x 04:A3:2F:9B]\n(/ext/apps_data/cards/log.json has 162 letters)\n(success)\n[Cards (2): Card 2       1x DE:AD:BE:EF, >NTAG213 1    1x 04:A3:2F:9B, Sort, Leave]\n[NTAG213 1    1x 04:A3:2F:9B]\n(/ext/apps_data/cards/log.json has 162 letters)\n(blink)\n[Cards (2): Card 2       1x DE:AD:BE:EF, NTAG213 1    2x 04:A3:2F:9B, >Sort, Leave]\n[Cards (2): Card 2       1x DE:AD:BE:EF, NTAG213 1    2x 04:A3:2F:9B, Sort, >Leave]\ndone [object Object]\n"

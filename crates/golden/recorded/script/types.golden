@@ -1,0 +1,300 @@
+# What TypeScript 5.8.3 makes of crates/script/tests/types/table.ts, and what Node 24.24.0 does with that.
+# Made by tools/script-judges. Do not edit: its README says how to record it again.
+
+[brackets that are an arrow, or not]
+js: "let a = 1, b = 2;\nprint((a, b));\nprint(((a, b) => a)(3, 4));\n"
+node: "2\n3\n"
+
+[parameters with types]
+js: "const f = (a, b, ...rest) => a + b + rest.length;\nprint(f(\"x\"), f(\"y\", 1, \"z\"));\n"
+node: "xundefined0 y11\n"
+
+[a type inside brackets that are no arrow]
+error: "line 1: '=>' expected."
+
+[the type of what an arrow gives]
+js: "const f = (a) => a, g = (a) => ({ x: a }), h = ({ a, b = 2 }) => [a, b];\nprint(f(\"s\"), g(5).x, h({ a: 1 }).join());\n"
+node: "s 5 1,2\n"
+
+[brackets in the middle of a choice]
+js: "let a = 1, b = 2, c = true;\nprint(c ? (a) : b, c ? (a) : (b), !c ? (a, b) : (a));\n"
+node: "1 1 1\n"
+
+[a choice of two arrows]
+js: "const c = 1;\nprint((c ? (x) => (x) : (y) => (y))(5));\nprint((c ? (x) => x : y => y + 1)(6));\n"
+node: "5\n6\n"
+
+[a choice inside a choice]
+js: "const c = 1, d = 0, x = \"x\", y = \"y\", z = \"z\";\nprint(c ? d ? (x) : (y) : (z));\n"
+node: "y\n"
+
+[a choice of an arrow with the type of what it gives]
+js: "const c = 1, b = 2;\nconst f = c ? (a) => a + \"!\" : (b);\nprint(typeof f, f(\"a\"));\n"
+node: "function a!\n"
+
+[choices with arrows, no types]
+js: "const c = 1, x = 1, y = 2, z = 3;\nprint(typeof (c ? (x) : (y) => y), typeof (c ? (x) => x : z), typeof (c ? (x, y) => x : (z)), typeof (c ? () => { } : 1), typeof (c ? async (x) => x : z));\n"
+node: "number function function function function\n"
+
+[choices with arrows that have types]
+js: "const c = 1, z = 3;\nprint((c ? (x) => x + 1 : z)(1), (c ? (x) => x + 2 : z)(1), (c ? (x) => x : z)(3), (c ? ({ x }) => x : z)({ x: 4 }));\n"
+node: "2 3 3 4\n"
+
+[choices with an arrow on the other side]
+js: "const c = 0, x = 1;\nprint((c ? (x) : (y) => y)(1), (c ? x : (y) => (y))(2), (c ? [x] : (y) => y)(3), (c ? { x } : (y = 1) => y)(4));\n"
+node: "1 2 3 4\n"
+
+[choices with an arrow whose body is a block]
+js: "const c = 1, z = 3;\nprint((c ? (x) => { return x; } : z)(1), (c ? (x) => { return x; } : z)(2));\n"
+node: "1 2\n"
+
+[a choice inside the body of an arrow inside a choice]
+js: "const c = 1, z = 3;\nprint((c ? (x) => x ? (1) : (2) : z)(0), (c ? x => (x) ? (y => y)(5) : 6 : z)(1));\n"
+node: "2 5\n"
+
+[brackets and a choice in the first branch]
+js: "const a = 1, b = 2, c = 3;\nprint(a ? (b) ? (c) : (b) : (a), a ? (b, c) : a, a ? (b) + (c) : a, a ? (b).toString() : (c));\n"
+node: "3 3 5 2\n"
+
+[a choice with a call in brackets]
+js: "const c = 1, f = n => n * 2, x = 4;\nprint(c ? (f)(x) : (x), c ? f(x) : (x), c ? (f(x)) : x => x);\n"
+node: "8 8 8\n"
+
+[a choice with as]
+js: "const c = 1, x = 2, y = 3;\nprint(c ? x : y, c ? x : y, c ? x : y);\n"
+node: "2 2 2\n"
+
+[cases with brackets]
+js: "const a = 1, b = 2;\nswitch (1) {\n    case (a):\n        print(\"a\");\n        break;\n    case (b): print(\"b\");\n}\n"
+node: "a\n"
+
+[a case and an arrow after it, which TypeScript reads as the type of the arrow]
+error: "line 1: ':' expected."
+
+[a call with types]
+js: "const id = (x) => x;\nclass Box {\n    x;\n    constructor(x) {\n        this.x = x;\n    }\n}\nprint(id(\"a\"), id([[1]]).length, new Box(new Map()).x.size, new Map().size);\n"
+node: "a 1 0 0\n"
+
+[types without a call after them]
+js: "const id = (x) => x;\nconst text = (id);\nconst m = new Map;\nprint(text(\"a\"), m.size, [(id), 1].length);\n"
+node: "a 0 2\n"
+
+[a tagged template with types]
+js: "const tag = (parts, ...rest) => parts.join(\"|\") + rest.join();\nprint(tag `a${1}b`);\n"
+node: "a|b1\n"
+
+[less than and more than]
+js: "const a = 1, b = 2, c = 3, d = 0;\nprint(a < b && c > d, a < b || c > (d), a < 3 && b > (2));\nif (a < b || c > d)\n    print(\"yes\");\n"
+node: "true true false\nyes\n"
+
+[types before a sign are two comparisons]
+js: "const f = 1, T = 2;\nprint(f < T > -1, f < T > +1);\n"
+node: "true false\n"
+
+[two comparisons that are a call with types]
+js: "const f = (x) => typeof x, a = (d) => d + 1, b = 0, c = 0, d = 5;\nprint(f(a(d)));\n"
+node: "number\n"
+
+[types after ?.]
+js: "const o = { f: (x) => x };\nconst n = undefined;\nprint(o.f?.(\"x\"), n?.f(1), n?.(\"x\"));\n"
+node: "x undefined undefined\n"
+
+[signs that close more than one type]
+js: "let a = new Map();\nlet b = [];\nprint(a.size, b.length, 16 >> 2, 16 >>> 2, 3 >= 2);\n"
+node: "0 0 4 4 true\n"
+
+[a type in front of a value]
+js: "const x = \"text\";\nprint(x.length, x, ((x) => x)(1), ((x) => x)(2), ((x) => x)({}) !== undefined);\n"
+node: "4 text 1 2 true\n"
+
+[async and types]
+js: "const f = async (x) => x;\nf(1).then(n => print(n));\nconst g = async (x) => x;\ng(2).then(n => print(n));\n"
+node: "1\n2\n"
+
+[a function that is called async]
+js: "const async = (x) => x;\nprint(async(5), async(6));\n"
+node: "5 6\n"
+
+[as and a comparison]
+js: "const a = 1;\nprint(a < 5, a > 5, a + 1);\n"
+node: "true false 2\n"
+
+[as and signs of types]
+js: "const x = 6, y = 3;\nprint(typeof x);\nprint(typeof x);\n"
+node: "number\nnumber\n"
+
+[satisfies]
+js: "const x = { a: 1 };\nprint(x.a, [1, 2]);\n"
+node: "1 1,2\n"
+
+[as const, and a value that goes on after a type]
+js: "const x = [1, \"a\"], y = x;\nprint(y.length + 1, x[1], x[0] * 2);\n"
+node: "3 a 2\n"
+
+[not on the next line]
+js: "let x = 1;\nlet y = x;\nas: {\n    print(\"a label\");\n}\nlet z = x;\n!z;\nprint(z);\n"
+node: "a label\n1\n"
+
+[not nothing]
+js: "let x = 1;\nconst o = { a: [1] };\nprint(x, x + 1, o.a[0], x.toString());\nx = 5;\nx++;\nx = x * 2;\nx += 1;\no.a[0] = 7;\nprint(x, o.a[0]);\n[x] = [9];\nfor (x of [3])\n    print(x);\n"
+node: "1 2 1 1\n13 7\n3\n"
+
+[not, and not equal]
+js: "const a = 1;\nprint(a !== 2, a !== 2, !a, !a, a != 1);\n"
+node: "true true false false false\n"
+
+[types with a choice of their own]
+js: "const f = (x) => x;\nconst bar = \"x\";\nlet v = 1;\nprint(f(1), v);\n"
+node: "1 1\n"
+
+[everything that a type can be]
+js: "let k = 1;\nlet l = [], m, n;\nfunction is(x) { return true; }\nfunction sure(x) { }\nfunction yes(x) { }\nprint(k, l.length, is(1), sure(1), yes(1));\n"
+node: "1 0 true undefined undefined\n"
+
+[a function type that gives a function type]
+js: "const f = (g) => g(1);\nprint(f(a => b => a + b)(2));\nlet h = () => { }, i = [{ a() { } }];\nprint(typeof h, i.length);\n"
+node: "3\nfunction 1\n"
+
+[words of types as names]
+js: "let type = 1, declare = 2, abstract = 3, namespace = 4, of = 5, as = 6, get = 7, set = 8, is = 9, readonly = 10, satisfies = 11, module = 12, any = 13, number = 14, keyof = 15, infer = 16, override = 17;\ntype = 20;\ntype;\nprint(type, declare + abstract, namespace * of, as, get, set, is, readonly, satisfies, module, any, number, keyof, infer, override);\n"
+node: "20 5 20 6 7 8 9 10 11 12 13 14 15 16 17\n"
+
+[words of types on a line of their own]
+js: "var type, declare, abstract, namespace, interface_;\ntype;\nFoo = 1;\nvar Foo;\ndeclare;\nvar x = 2;\nabstract;\nclass A {\n}\nnamespace;\n{\n    print(\"block\");\n}\nprint(Foo, x, typeof A);\n"
+node: "block\n1 2 function\n"
+
+[fields and methods called like words]
+js: "class A {\n    type = 1;\n    declare = 2;\n    get = 3;\n    static = 4;\n    async = 5;\n    readonly = 6;\n    abstract() { return 7; }\n    public() { return 8; }\n    override;\n    set;\n    static static = 9;\n    readonly = 10;\n}\nconst a = new A();\nprint(a.type, a.declare, a.get, a.static, a.async, a.readonly, a.abstract(), a.public(), A.static, \"override\" in a, \"set\" in a);\n"
+node: "1 2 3 4 5 10 7 8 9 true true\n"
+
+[functions with more than one form]
+js: "function f(a) { return a; }\nclass A {\n    go(a) { print(\"go\", a); }\n    constructor(a) { }\n}\nprint(f(1));\nnew A().go(\"x\");\n"
+node: "1\ngo x\n"
+
+[imports of types]
+js: "print(\"read\");\n"
+node: "read\n"
+
+[an import whose names are only types]
+js: "import { count } from \"values\";\nlet c, o;\nprint(count, c);\n"
+node: "3 undefined\n"
+
+[an import of something called type]
+js: "import type from \"values\";\nprint(type);\n"
+node: "the whole\n"
+
+[names that are called type and as]
+js: "import { type as as } from \"values\";\nprint(as);\n"
+node: "a name\n"
+
+[a file that gives types away]
+js: "class K {\n}\nexport { K };\nprint(\"read\");\n"
+node: "read\n"
+
+[a class with types everywhere]
+js: "class B {\n    v = 1;\n}\nclass A extends B {\n    x = 1;\n    static y;\n    z;\n    v = 2;\n    #p = \"p\";\n    static { this.y = \"y\"; }\n    get p() { return this.#p; }\n    set p(v) { this.#p = v; }\n}\nconst a = new A();\na.p = \"q\";\nprint(Object.keys(a).join(), a.p, \"w\" in a, \"z\" in a, \"y\" in A);\n"
+node: "v,x,z q false true true\n"
+
+[a class that goes on from something worked out]
+js: "class B {\n    hi() { return \"hi\"; }\n}\nconst mix = (b) => class extends b {\n    yes = true;\n};\nclass A extends mix(B) {\n}\nclass C extends B {\n}\nprint(new A().yes, new A().hi(), new C().hi());\n"
+node: "true hi hi\n"
+
+[a class with parts that are only written down]
+js: "class A {\n    run() { this.go(); return this; }\n}\nclass B extends A {\n    name = \"b\";\n    go() { print(\"go\", this.name); }\n    get x() { return 1; }\n    y = 2;\n}\nprint(new B().run().x);\n"
+node: "go b\n1\n"
+
+[this as a parameter]
+js: "function f(a) { return this.n + a; }\nprint(f.call({ n: 1 }, 2), f.length);\nfunction g() { }\nprint(g.length);\n"
+node: "3 1\n0\n"
+
+[an index in a class]
+js: "class A {\n    [\"a\" + 1] = 5;\n    [Symbol.iterator] = 6;\n}\nconst a = new A();\nprint(Object.keys(a).join(), a.a1);\n"
+node: "a1 5\n"
+
+[a division and an expression after a type]
+js: "let g = 2, i = 1;\nconst a = 8 / g / i;\nprint(a);\nlet x;\n/2/g.test(\"2\") ? print(\"text\") : print(\"no\");\n"
+node: "4\ntext\n"
+
+[an enum]
+js: "var Mode;\n(function (Mode) {\n    Mode[Mode[\"Read\"] = 0] = \"Read\";\n    Mode[Mode[\"Write\"] = 4] = \"Write\";\n    Mode[Mode[\"Both\"] = 4] = \"Both\";\n    Mode[Mode[\"Next\"] = 5] = \"Next\";\n    Mode[\"Name\"] = \"name\";\n    Mode[Mode[\"with space\"] = 9] = \"with space\";\n})(Mode || (Mode = {}));\nprint(Mode.Read, Mode.Both, Mode.Next, Mode[4], Mode.Name, Mode[\"with space\"], Mode[\"name\"], Object.keys(Mode).join());\n"
+node: "0 4 5 Both name 9 undefined 0,4,5,9,Read,Write,Both,Next,Name,with space\n"
+
+[an enum with values that are worked out]
+js: "const start = 3;\nvar A;\n(function (A) {\n    A[A[\"X\"] = 3] = \"X\";\n    A[A[\"Y\"] = \"ab\".length] = \"Y\";\n    A[A[\"Z\"] = A.Y + 1] = \"Z\";\n    A[\"S\"] = \"t1\";\n})(A || (A = {}));\n(function (A) {\n    A[A[\"W\"] = 100] = \"W\";\n})(A || (A = {}));\nprint(A.X, A.Y, A.Z, A.S, A.W, A[2]);\n"
+node: "3 2 3 t1 100 Y\n"
+
+[an enum of constants]
+js: "var Bits;\n(function (Bits) {\n    Bits[Bits[\"A\"] = 1] = \"A\";\n    Bits[Bits[\"B\"] = 2] = \"B\";\n    Bits[Bits[\"C\"] = 4] = \"C\";\n    Bits[Bits[\"All\"] = 7] = \"All\";\n})(Bits || (Bits = {}));\nprint(Bits.All, Bits.B, -Bits.C);\nprint(typeof Not, typeof Nor);\n"
+node: "7 2 -4\nundefined undefined\n"
+
+[a namespace]
+js: "var Tools;\n(function (Tools) {\n    const hidden = 1;\n    Tools.a = hidden + 1;\n    function b() { return Tools.a * 10; }\n    Tools.b = b;\n    class C {\n        x = Tools.a;\n    }\n    Tools.C = C;\n    let E;\n    (function (E) {\n        E[E[\"One\"] = 1] = \"One\";\n    })(E = Tools.E || (Tools.E = {}));\n})(Tools || (Tools = {}));\nprint(Tools.a, Tools.b(), new Tools.C().x, Tools.E.One, Object.keys(Tools).join());\n"
+node: "2 20 2 1 a,b,C,E\n"
+
+[namespaces with one name, and one inside another]
+js: "var A;\n(function (A) {\n    A.n = 1;\n    A.up = () => { A.n++; };\n})(A || (A = {}));\n(function (A) {\n    A.read = () => A.n;\n})(A || (A = {}));\n(function (A) {\n    var B;\n    (function (B) {\n        var C;\n        (function (C) {\n            C.x = 5;\n        })(C = B.C || (B.C = {}));\n    })(B = A.B || (A.B = {}));\n})(A || (A = {}));\nA.up();\nprint(A.n, A.read(), A.B.C.x);\n"
+node: "2 2 5\n"
+
+[a namespace that belongs to a function and to a class]
+js: "function f() { return f.count; }\n(function (f) {\n    f.count = 7;\n})(f || (f = {}));\nclass K {\n    static a = 1;\n}\n(function (K) {\n    K.b = K.a + 1;\n})(K || (K = {}));\nprint(f(), K.b);\nprint(typeof Types);\n"
+node: "7 2\nundefined\n"
+
+[a namespace that exports a pattern, and changes what it exports]
+js: "var N;\n(function (N) {\n    var _a;\n    _a = { a: 1, b: [2] }, N.a = _a.a, N.c = _a.b[0];\n    N.d = 1;\n    N.d += 4;\n    N.e = N.d;\n})(N || (N = {}));\nprint(N.a, N.c, N.d, N.e);\n"
+node: "1 2 5 5\n"
+
+[fields from the parameters of a constructor]
+js: "class A {\n    a;\n    b;\n    c;\n    sum = this.a + 1;\n    constructor(a, b = 2, c, d = 5) {\n        this.a = a;\n        this.b = b;\n        this.c = c;\n        print(this.a, this.b, this.c, d, this.sum);\n    }\n}\nprint(Object.keys(new A(1)).join());\n"
+node: "1 2 undefined 5 NaN\na,b,c,sum\n"
+
+[fields from parameters after super]
+js: "class Up {\n    constructor(n) { print(\"up\", n); }\n}\nclass A extends Up {\n    x;\n    own = 1;\n    constructor(x) {\n        print(\"before\");\n        super(x * 2);\n        this.x = x;\n        print(this.x, this.own);\n    }\n}\nprint(Object.keys(new A(4)).join());\n"
+node: "before\nup 8\n4 1\nx,own\n"
+
+[a field without a value]
+js: "class Up {\n    x = 1;\n}\nclass A extends Up {\n    x;\n}\nclass B extends Up {\n}\nprint(new A().x, new B().x);\n"
+node: "undefined 1\n"
+
+[require as an import]
+js: "const gui = require(\"gui\");\nprint(gui.name);\n"
+node: "gui\n"
+
+[a short name for something in a namespace]
+js: "var A;\n(function (A) {\n    var B;\n    (function (B) {\n        B.c = 1;\n    })(B = A.B || (A.B = {}));\n})(A || (A = {}));\nvar B = A.B;\nvar c = A.B.c;\nprint(B.c, c);\n"
+node: "1 1\n"
+
+[export as a whole]
+js: "const api = { a: 1 };\nprint(api.a);\nmodule.exports = api;\n"
+node: "1\n"
+
+[things that are declared and are not there]
+js: "print(typeof a, typeof b, typeof f, typeof K, typeof N);\n"
+node: "undefined undefined undefined undefined undefined\n"
+
+[catch, loops and patterns with types]
+js: "try {\n    throw 5;\n}\ncatch (error) {\n    print(error);\n}\nfor (const x of [1, 2])\n    print(x);\nfor (let i = 0; i < 1; i++)\n    print(i);\nconst { k, l: [m] } = { k: 1, l: [\"m\"] };\nprint(k, m);\nfor (const k in { a: 1 })\n    print(k);\n"
+node: "5\n1\n2\n0\n1 m\na\n"
+
+[functions and methods with types]
+js: "const o = { f(a) { return a; }, async g() { }, get x() { return 1; }, *h() { yield 1; }, [\"c\" + 1]() { } };\nconst f = function (x) { return x; };\nfunction* g(x) { yield x; }\nprint(o.f(1), o.x, [...o.h()].join(), f(2), [...g(3)].join());\n"
+node: "1 1 1 2 3\n"
+
+[the end of a line ends a type]
+js: "let a;\nlet b = \"b\";\n[1].forEach(n => print(n));\nprint(a, b);\n"
+node: "1\nundefined b\n"
+
+[a type that goes on]
+js: "let x = \"a\";\nconst y = x;\nprint(x, y);\nprint(\"end\");\n"
+node: "a a\nend\n"
+
+[a type that does not end]
+error: "line 1: '>' expected."
+
+[a type that is not there]
+error: "line 1: Type expected."
+
+[an interface without a name]
+error: "line 1: Interface must be given a name."
+
+[a decorator in the wrong place]
+error: "line 1: Expression expected."

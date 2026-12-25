@@ -1,0 +1,130 @@
+# What Node 24.24.0 does with crates/script/tests/modern/library.js, and what QuickJS 2026-06-04 does where it differs.
+# Made by tools/script-judges. Do not edit: its README says how to record it again.
+
+[what goes over a list]
+node: "0,1,4 3,2 6 2-1-3 true false 1 1 2 -1\n3 0 true\n1 1 true\n2 2 true\n"
+
+[reduce of nothing]
+node: "TypeError\nstart 5\n"
+
+[push, pop and their kin]
+node: "5 5 1 5 8,9,2,3,4 undefined undefined\n"
+
+[slice and splice]
+node: "2,3,4,5 4,5 1,2,3,4 0\n1,2 0,a,b,c,3,4,5\n4,5 0,a,b,c,3 0 0,x,a,b,c,3\n"
+
+[looking in a list]
+node: "0 3 -1 true false 3 1 undefined -1\n"
+
+[sort]
+node: "1,10,100,9 1,9,10,100 5 B,a,z,\xC3\xA9 1,3,\n"
+
+[sort keeps the order of what is equal]
+node: "0,3,6,9,12,15,18,21,24,27,30,33,36,39,1,4,7,10,13,16,19,22,25,28,31,34,37,2,5,8,11,14,17,20,23,26,29,32,35,38\n"
+
+[sort with a function that makes no sense]
+node: "5,3,1,4,2\nTypeError\nstop\n"
+
+[the ones that make a new list]
+node: "1,2,3 2,1,3 3,9,2 1,2 3,1,2 true 2,1,3\n"
+
+[flat, flatMap, concat, fill, copyWithin]
+node: "3 1,2,3,4 4 4 0,0,0 1,9,9,4 4,5,3,4,5\n"
+
+[making lists]
+node: "3 1,2 1 a,b x, 2 true false\nRangeError\n"
+
+[the length of a list]
+node: "1\n5 1,,,,5 false\nundefined\n0 name\n"
+
+[holes]
+node: "2 3 0,2 -1 true 1 [1,null,3]\n"
+
+[join of what is inside itself, and of nothing]
+node: "1|||2,3|[object Object]|\n"
+quickjs: "= InternalError\n"
+
+[a list and another base of its methods]
+node: "aa,bb,cc a+b\n"
+
+[pieces of a text]
+node: "World ll ll Wo d o true 101 72 H 12\n"
+
+[looking in a text]
+node: "2 5 5 true true true 0 -1 1\n"
+
+[a text in another form]
+node: "AB\xC3\x89 \xC3\xA0b a b| a a| 005 abxyx ababab SS a1null\nRangeError\n"
+
+[split and replace with texts]
+node: "4 a-b-c a,b 1 1 0 a-b.c a-b-c aBc a[b$ac]c\n"
+
+[texts from numbers, and halves of letters]
+node: "Hi 2 128512 56832 1 false 65533 true\n"
+
+[the letters of a text]
+node: "3 5 56832 4 z z\xF0\x9F\x98\x80\xC3\xB1a\n"
+
+[texts in order]
+node: "-1 0 a,b,C false true true\n"
+quickjs: "-1 0 C,a,b false true true\n"
+
+[JSON of values]
+node: "{\"a\":1,\"b\":[true,null,\"x\"],\"e\":null,\"f\":{\"g\":0},\"h\":\"1970-01-01T00:00:00.000Z\"} [null,null,null] \"a\\\"b\\\\\\n\\u0001\xC3\xA9\\ud800\" undefined null {\"1\":2,\"2\":1}\n"
+
+[JSON with spaces, a list of names, a function and toJSON]
+node: "{\n  \"a\": [\n    1,\n    {\n      \"b\": 2\n    }\n  ],\n  \"c\": {},\n  \"d\": []\n}\n{\"c\":3,\"a\":1} {\"a\":2,\"b\":\"x\"} {\"is\":5} [\n--1\n]\n"
+
+[JSON of a circle]
+node: "TypeError\n"
+
+[reading JSON]
+node: "1,2500,0,true, 2 a,b,a b\n2 2,4\n"
+
+[JSON that is wrong]
+node: "SyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\n"
+
+[a map]
+node: "5 one text object undefined nan zero false true false 4\ntext,object,nan,zero\n0\n"
+
+[a set, and what two of them have]
+node: "3 true 4 3 1,2 1,2,4 false true true true\n"
+
+[maps that hold their keys weakly]
+node: "1 false true true false\nTypeError\n"
+
+[Map.groupBy]
+node: "2,3 1\n"
+
+[a buffer and what looks at it]
+node: "8 0,0,52,18,0,0,0,44 2 2 true true 2\n"
+
+[what fits in a typed list]
+node: "0,255,1,3,0 -128,127 255,0,2,2 -25536 4294967295 0.10000000149011612 0.1\n"
+
+[typed lists are lists]
+node: "44,100,200 3,2 1,2,3 1,2,3 2 2,3 1 false 3 3 2,3 1 6 [object Uint8Array] 1\n1,9,8\nundefined 3 1,1,1 1,1,1\n"
+
+[subarray shares, and slice does not]
+node: "0,5,0,0\n"
+
+[a typed list that does not fit]
+node: "RangeError\nRangeError\nRangeError\nRangeError\nRangeError\n"
+
+[DataView]
+node: "18 52 12343412 1.5 3.141592653589793 13330 16\nRangeError\n"
+
+[text and bytes]
+node: "195,169,240,159,152,128,195,169 true 65533 aGkh hi!\ntrue\n"
+
+[addresses]
+node: "a%20b%26%C3%A7%2F%3F a%20b&%C3%A7/? a b\xC3\xA7 %2F \nURIError\n"
+
+[structuredClone]
+node: "2 true 5 1,2 true true\ntrue\n"
+
+[names and lengths of the library]
+node: "map 1 replaceAll 1 2 2 2 parseInt 1 2\nTypeError\n"
+
+[a method on what it is not made for]
+node: "TypeError\nTypeError\nTypeError\nTypeError\nTypeError\nTypeError\n"

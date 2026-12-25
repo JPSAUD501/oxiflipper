@@ -1,0 +1,147 @@
+# What Node 24.24.0 does with crates/script/tests/modern/names.js, and what QuickJS 2026-06-04 does where it differs.
+# Made by tools/script-judges. Do not edit: its README says how to record it again.
+
+[a function keeps the names around it]
+node: "3 1\n"
+
+[two functions share one name]
+node: "7\n"
+
+[each turn of a loop has its own name]
+node: "0,1,2\n"
+
+[a turn of a loop starts with the value that the one before left]
+node: "1,3,5\n"
+
+[var in a loop is one name]
+node: "3,3,3 3\n"
+
+[a name is taken from where the function is written]
+node: "outsideinside\n"
+
+[a block hides a name]
+node: "3\n2\n1\n"
+
+[a function is there before its line]
+node: "here\n"
+
+[a function in a block is there from its start]
+node: "block\nundefined\n"
+
+[var is there without its value]
+node: "undefined undefined\n5\n"
+
+[var leaves a block]
+node: "1\n"
+
+[let before its line]
+node: "ReferenceError\n"
+
+[let before its line, in a function that was called too soon]
+node: "ReferenceError\n1\n"
+
+[typeof of a name before its line]
+node: "ReferenceError\nundefined\n"
+
+[const does not change]
+node: "TypeError\n1\n"
+
+[a const object can change inside]
+node: "5\n"
+
+[the same let twice]
+node: "= SyntaxError\n"
+
+[let and var with one name]
+node: "= SyntaxError\n"
+quickjs: ""
+
+[a parameter and a let with one name]
+node: "= SyntaxError\n"
+
+[two parameters with one name]
+node: "= SyntaxError\n"
+
+[a name that nobody declared]
+node: "= ReferenceError\n"
+
+[arrows]
+node: "3 8 undefined 1\n"
+
+[an arrow has the this around it]
+node: "5\n"
+
+[an arrow has the arguments around it]
+node: "5\n"
+
+[a function without an object has no this]
+node: "undefined\n"
+
+[default values]
+node: "1,2,4 1,5,10 1,2,3 1,,0\n"
+
+[a default value sees the parameters before it, and no name of the body]
+node: "2outsideinside\n"
+quickjs: "1outsideinside\n"
+
+[a default value that is a function sees its own parameters]
+node: "5\n"
+quickjs: "1\n"
+
+[a default value before its parameter]
+node: "ReferenceError\n3\n"
+
+[a default value is worked out for each call]
+node: "2\n"
+
+[the rest of the arguments]
+node: "0: 1:2 3:2-3-4\n"
+
+[arguments are apart from the parameters]
+node: "9,2,2\n"
+
+[the length and the name of a function]
+node: "2 arrow method 1 f true\n"
+
+[a function expression has its own name inside]
+node: "120 undefined\n"
+
+[a function calls itself deeply]
+node: "20100\n"
+
+[functions that call each other]
+node: "true true false\n"
+
+[a function that is called where it stands]
+node: "2 5 6\n"
+
+[three functions deep]
+node: "6\n"
+
+[a closure in a parameter and one in the body]
+node: "2,2,1\n"
+quickjs: "2,1,1\n"
+
+[a name of a catch]
+node: "inside\noutside\n"
+
+[semicolons that are not written]
+node: "1 2\nundefined\n"
+
+[a line that goes on]
+node: "3 3,6,9\n"
+
+[a semicolon after do]
+node: "3\n"
+
+[comma]
+node: "3 5 5\n"
+
+[names with other letters]
+node: "10\n"
+
+[words that are names in some places]
+node: "28 2\n"
+
+[void and delete]
+node: "undefined true false true 2\n"

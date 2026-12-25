@@ -1,0 +1,171 @@
+# What Node 24.24.0 does with crates/script/tests/modern/syntax.js, and what QuickJS 2026-06-04 does where it differs.
+# Made by tools/script-judges. Do not edit: its README says how to record it again.
+
+[switch]
+node: "one few few many many\n"
+
+[switch falls through, and default is anywhere]
+node: "1d2 2 3 d2\n"
+
+[switch works its cases out one after the other]
+node: "1,2,in\n"
+
+[a name in a switch belongs to all of it]
+node: "= ReferenceError\n"
+
+[a label]
+node: "00,10\n"
+
+[a label on a block]
+node: "in\nafter\n"
+
+[do while, and while]
+node: "1\n"
+
+[for without its parts]
+node: "5\n"
+
+[for in]
+node: "1,2,b,a\n"
+
+[for in goes over what is inherited]
+node: "b,a\n"
+
+[for in of nothing]
+node: "0 string\n1 string\n"
+
+[for of]
+node: "1\n2\na 1\n\xC3\xB1 1\n\xF0\x9F\x98\x80 2\n"
+
+[template texts]
+node: "a is 5, and more than 3 9 ${a} 12\n"
+
+[a tag gets the pieces]
+node: "a|\n|b/1|2/a|\\n|b 3\n"
+
+[a tag gets the same pieces each time]
+node: "true true\n"
+
+[numbers]
+node: "255 5 15 1000000 0.5 5 1000 0.01 8191\n"
+
+[texts with signs]
+node: "5 ab '\" 1 2 q\n"
+
+[short names and methods]
+node: "3 3 4 5\n"
+
+[get and set]
+node: "5 10\n"
+
+[spread in calls, lists and objects]
+node: "1-2-3-4-a-b 4 a,2;b,3\n"
+
+[patterns]
+node: "1 5 4,5 1 7 p,q\n"
+
+[patterns that assign]
+node: "2 1 5 9 x\n"
+
+[patterns in parameters]
+node: "1,3,4,5 1,2,,6\n"
+
+[patterns in a loop]
+node: "1 a\n2 undefined\n"
+
+[a pattern with a name that is worked out]
+node: "2 none\n"
+
+[a pattern of nothing]
+node: "TypeError\nTypeError\n"
+
+[a question before a dot]
+node: "5 undefined undefined undefined 1 true undefined\n"
+
+[a question keeps this]
+node: "3 3 3\n"
+
+[a question before a number is a choice]
+node: "0.5\n"
+
+[two questions]
+node: "1 2 0  false 6\n"
+
+[assignments that may not happen]
+node: "1 3 5 1,3,5\n"
+
+[power]
+node: "1024 512 4 0.5\n9\n"
+
+[the order of operators]
+node: "5 8 5 2 1 true a12 3a number1\n"
+
+[choice goes to the right]
+node: "minus zero many some\n"
+
+[arrows in a choice]
+node: "1 1\n"
+
+[an arrow with a bracket around everything]
+node: "3\n"
+
+[in and instanceof]
+node: "true true false true true true false\n"
+
+[in in the head of a for]
+node: "1\n"
+
+[a division and a regular expression]
+node: "4 true 4 1\n"
+
+[a comment with a line end ends the line]
+node: "1 2\n"
+
+[line ends in the code]
+node: "1\nnext\n"
+quickjs: "= SyntaxError\n"
+
+[a class, and all that is in one]
+node: "12 5 a h5 true false\n"
+
+[an object at the start of a line is a block]
+node: "block\n"
+
+[debugger does nothing]
+node: "went on\n"
+
+[a wrong assignment]
+node: "= SyntaxError\n"
+
+[a wrong target in a pattern]
+node: "= SyntaxError\n"
+
+[break outside of a loop]
+node: "= SyntaxError\n"
+
+[a label that is not there]
+node: "= SyntaxError\n"
+
+[a bracket that is not closed]
+node: "= SyntaxError\n"
+
+[a text that does not end]
+node: "= SyntaxError\n"
+
+[an octal number]
+node: "= SyntaxError\n"
+
+[with]
+node: "= SyntaxError\n"
+
+[delete of a name]
+node: "= SyntaxError\n"
+
+[await is no name]
+node: "= SyntaxError\n"
+
+[questions and an or without brackets]
+node: "= SyntaxError\n"
+
+[minus before a power]
+node: "= SyntaxError\n"

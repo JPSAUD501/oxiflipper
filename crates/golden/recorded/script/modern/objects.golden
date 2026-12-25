@@ -1,0 +1,128 @@
+# What Node 24.24.0 does with crates/script/tests/modern/objects.js, and what QuickJS 2026-06-04 does where it differs.
+# Made by tools/script-judges. Do not edit: its README says how to record it again.
+
+[the order of fields]
+node: "9,10,a,-1,01,c,b 4,2,3,5,6,7,8 9:4\n"
+
+[assign, fromEntries, groupBy]
+node: "3 2 2\n1,3 2,4 null\n"
+
+[a frozen object]
+node: "TypeError\nTypeError\nTypeError\n1 5 true true false true\n"
+
+[a sealed object, and one that does not grow]
+node: "TypeError\nTypeError\nTypeError\n2 a true false false\n"
+
+[a frozen list]
+node: "TypeError\nTypeError\nTypeError\n1,2\n"
+
+[defineProperty]
+node: "TypeError\nTypeError\nTypeError\n1 2 b a,b\n"
+
+[what a field is]
+node: "1 true true true function undefined true undefined\n"
+
+[defineProperties and create]
+node: "1 5 6 a {\"a\":5}\n"
+
+[a parent]
+node: "hi b true true false true true\nundefined undefined\n"
+
+[a parent that is its own child]
+node: "TypeError\n"
+
+[a setter of the parent is used]
+node: "4 y\n"
+
+[a getter runs once for each time that it is read]
+node: "TypeError 2\nTypeError 3\n"
+
+[Object.is and toString]
+node: "true false [object Object] [object Array] [object Null] [object Card]\n"
+
+[symbols]
+node: "false Symbol(a) a 1 undefined c 1 true x\n"
+
+[a symbol cannot be made with new]
+node: "TypeError\n"
+
+[super in an object]
+node: "up and down\n"
+
+[call, apply and bind]
+node: "1,2,3 1,2,3 1,2,3 bound f 1 ,1, 1,2,5\n"
+
+[a bound constructor]
+node: "1 2 true true\n"
+
+[fields of a function]
+node: "2 count object true undefined\n"
+
+[a class]
+node: "A5 0 function A 1 n 0\n"
+
+[a class is no function to call]
+node: "TypeError\nTypeError\n"
+
+[a class that goes on from another]
+node: "1 2 AB true C true\n"
+
+[this before super]
+node: "ReferenceError\nReferenceError\n"
+
+[the order of fields and constructors]
+node: "before; field a; body A; hook B undefined; field b; body B field b\n"
+
+[the order in which a class is made]
+node: "a,b,c,value b,block\nvalue a\n"
+
+[private names]
+node: "2,4,1 3,6,2 3 true false 0 undefined\nTypeError\n"
+
+[a private name that nobody declared]
+node: "= SyntaxError\n"
+
+[private names of two classes from one text]
+node: "true false\n"
+
+[a private name is there only once]
+node: "true\nTypeError\n"
+
+[get and set of a class]
+node: "212 1\nTypeError\n"
+
+[fields are their own, and arrows in them keep this]
+node: "5 0 false\n"
+
+[a field without a value]
+node: "5,a,b c undefined true\n"
+
+[new.target]
+node: "call object A B\n"
+
+[instanceof can be ours]
+node: "true false\nTypeError\n"
+
+[a list of ours]
+node: "6 3 true true 1,2,,,,3\n"
+
+[an error and a map of ours]
+node: "E: x 1 none 1 true\n"
+
+[a class in an expression]
+node: "Inner Inner undefined 1 true\n"
+
+[extends something that is worked out, or nothing]
+node: "ma\n1 null\nTypeError\n"
+
+[a method is taken from its object]
+node: "undefined\n"
+
+[super in static methods, getters and arrows]
+node: "s! g2?\n"
+
+[getOwnPropertyNames of a class]
+node: "constructor,a,b f,x\n"
+
+[globalThis does not have the names of a file]
+node: "undefined 2 object true undefined\n"
