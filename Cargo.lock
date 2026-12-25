@@ -932,6 +932,7 @@ dependencies = [
  "embassy-time-queue-utils",
  "oxiflipper-design",
  "oxiflipper-parts",
+ "oxiflipper-turns",
  "oxiflipper-ui",
  "panic-probe",
 ]
@@ -1028,6 +1029,14 @@ dependencies = [
  "oxiflipper-gallery",
  "oxiflipper-ui",
  "png",
+]
+
+[[package]]
+name = "oxiflipper-turns"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "embassy-sync",
 ]
 
 [[package]]

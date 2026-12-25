@@ -1,85 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! How two that need the same part take turns with it. The rules are in docs/architecture/hardware.md.
+//! Turns with a part of the chip, and what it takes to leave one at rest.
 
-use core::ops::{Deref, DerefMut};
-
-use embassy_futures::yield_now;
 use embassy_stm32::{
     Peri, PeripheralType,
-    pac::bdma::{Dma, regs::Cr},
+    gpio::{Level, Output, Pin, Speed},
+    pac::{
+        EXTI,
+        bdma::{Dma, regs::Cr},
+        exti::regs::Lines,
+    },
     rcc::{self, RccPeripheral},
 };
-use embassy_sync::{
-    blocking_mutex::raw::CriticalSectionRawMutex,
-    mutex::{Mutex, MutexGuard},
-    semaphore::{FairSemaphore, Semaphore, SemaphoreReleaser},
-};
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 
-/// A part that can be left ready for anybody, whatever its last user was in the middle of.
-pub trait Rest {
-    fn rest(&mut self);
-}
+pub use oxiflipper_turns::Rest;
 
-/// More can wait for a part, but only this many keep their place.
-const PLACES: usize = 8;
-
-/// A part that one has at a time, in the order in which they asked.
-pub struct Turns<T: Rest> {
-    /// Embassy's mutex remembers only one that waits, and two would wake each other without end.
-    queue: FairSemaphore<CriticalSectionRawMutex, PLACES>,
-    part: Mutex<CriticalSectionRawMutex, T>,
-}
-
-impl<T: Rest> Turns<T> {
-    pub const fn new(part: T) -> Self {
-        Self { queue: FairSemaphore::new(1), part: Mutex::new(part) }
-    }
-
-    pub async fn take(&self) -> Turn<'_, T> {
-        loop {
-            if let Ok(place) = self.queue.acquire(1).await
-                && let Ok(part) = self.part.try_lock()
-            {
-                return Turn { part, _place: place };
-            }
-            yield_now().await;
-        }
-    }
-
-    /// There is none while somebody has it or waits for it.
-    pub fn try_take(&self) -> Option<Turn<'_, T>> {
-        let place = self.queue.try_acquire(1)?;
-        Some(Turn { part: self.part.try_lock().ok()?, _place: place })
-    }
-}
-
-/// The part, until this is dropped. Then it rests, and is the next one's.
-pub struct Turn<'t, T: Rest> {
-    part: MutexGuard<'t, CriticalSectionRawMutex, T>,
-    /// Dropped after the part, so that whoever comes next finds it free.
-    _place: SemaphoreReleaser<'t, FairSemaphore<CriticalSectionRawMutex, PLACES>>,
-}
-
-impl<T: Rest> Deref for Turn<'_, T> {
-    type Target = T;
-
-    fn deref(&self) -> &T {
-        &self.part
-    }
-}
-
-impl<T: Rest> DerefMut for Turn<'_, T> {
-    fn deref_mut(&mut self) -> &mut T {
-        &mut self.part
-    }
-}
-
-impl<T: Rest> Drop for Turn<'_, T> {
-    fn drop(&mut self) {
-        self.part.rest();
-    }
-}
+pub type Turns<T> = oxiflipper_turns::Turns<CriticalSectionRawMutex, T>;
 
 /// Every register as after a reset of the chip, and the clock off. Embassy does not reset a peripheral whose clock it
 /// finds on, so that goes off first.
@@ -94,4 +31,19 @@ pub fn stop(dma: Dma, channels: impl IntoIterator<Item = usize>) {
     for channel in channels {
         dma.ch(channel).cr().write_value(Cr(0));
     }
+}
+
+/// Nothing comes from these lines any more, and what came is forgotten.
+pub fn close(lines: impl IntoIterator<Item = usize>) {
+    let lines = lines.into_iter().fold(0, |lines, line| lines | 1 << line);
+    // The keys are in the same registers.
+    cortex_m::interrupt::free(|_| {
+        EXTI.cpu(0).imr(0).modify(|w| w.0 &= !lines);
+        EXTI.pr(0).write_value(Lines(lines));
+    });
+}
+
+/// The pin stays like this after the borrow ends, because nothing lets go of it.
+pub fn hold(pin: Peri<'_, impl Pin>, level: Level) {
+    core::mem::forget(Output::new(pin, level, Speed::Low));
 }

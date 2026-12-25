@@ -55,6 +55,7 @@ fn main() -> ! {
     tasks.spawn(defmt::unwrap!(feedback::run(board.motor, &shared.speaker)));
     let panel = board.identity.panel;
     tasks.spawn(defmt::unwrap!(interface::run(board.display, panel, &shared.display_and_card, board.keys)));
+    // The services will sleep here instead: see docs/architecture/hardware.md.
     loop {
         asm::wfi();
     }

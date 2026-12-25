@@ -4,17 +4,15 @@
 
 use embassy_stm32::{
     gpio::{Level, Output},
-    spi::Error,
+    mode::Blocking,
+    spi::{Config, Error, Spi, mode::Master},
     time::Hertz,
 };
 use embassy_time::Timer;
 use oxiflipper_design::Frame;
 use oxiflipper_parts::identity::Panel;
 
-use crate::{
-    shared::DisplayAndCard,
-    turns::{Turn, Turns},
-};
+use crate::{shared::DisplayAndCard, turns::Turns};
 
 const SPEED: Hertz = Hertz::mhz(4);
 
@@ -56,11 +54,10 @@ impl Display {
         wires.reset.set_high();
         Timer::after_millis(1).await;
 
-        let mut display = Self { wires, bus };
-        let mut bus = display.turn().await;
+        let mut turn = bus.take().await;
+        let mut link = Link::new(&mut wires.data, &mut turn);
         let (ratio, contrast) = panel.contrast();
-        display.send(
-            &mut bus,
+        link.send(
             Level::Low,
             &[
                 command::RESET,
@@ -74,35 +71,47 @@ impl Display {
                 command::POWER_ON,
             ],
         )?;
-        display.draw(&mut bus, &Frame::new())?;
-        display.send(&mut bus, Level::Low, &[command::SHOW_MEMORY, command::DISPLAY_ON])?;
-        Ok(display)
+        link.draw(&Frame::new())?;
+        link.send(Level::Low, &[command::SHOW_MEMORY, command::DISPLAY_ON])?;
+        drop(link);
+        Ok(Self { wires, bus })
     }
 
     pub async fn show(&mut self, frame: &Frame) -> Result<(), Error> {
-        let mut bus = self.turn().await;
-        self.draw(&mut bus, frame)
+        let mut turn = self.bus.take().await;
+        Link::new(&mut self.wires.data, &mut turn).draw(frame)
+    }
+}
+
+/// What it says while it has its turn.
+struct Link<'t> {
+    spi: Spi<'t, Blocking, Master>,
+    select: &'t mut Output<'static>,
+    data: &'t mut Output<'static>,
+}
+
+impl<'t> Link<'t> {
+    fn new(data: &'t mut Output<'static>, bus: &'t mut DisplayAndCard) -> Self {
+        let mut config = Config::default();
+        config.frequency = SPEED;
+        let spi =
+            Spi::new_blocking_txonly(bus.spi.reborrow(), bus.spi_clock.reborrow(), bus.spi_out.reborrow(), config);
+        Self { spi, select: &mut bus.display, data }
     }
 
-    async fn turn(&self) -> Turn<'static, DisplayAndCard> {
-        let mut bus = self.bus.take().await;
-        bus.set_speed(SPEED);
-        bus
-    }
-
-    fn draw(&mut self, bus: &mut DisplayAndCard, frame: &Frame) -> Result<(), Error> {
+    fn draw(&mut self, frame: &Frame) -> Result<(), Error> {
         for (strip, pixels) in (command::STRIP..).zip(frame.strips()) {
-            self.send(bus, Level::Low, &[strip, command::COLUMN_0[0], command::COLUMN_0[1]])?;
-            self.send(bus, Level::High, pixels)?;
+            self.send(Level::Low, &[strip, command::COLUMN_0[0], command::COLUMN_0[1]])?;
+            self.send(Level::High, pixels)?;
         }
         Ok(())
     }
 
-    fn send(&mut self, bus: &mut DisplayAndCard, data: Level, bytes: &[u8]) -> Result<(), Error> {
-        self.wires.data.set_level(data);
-        bus.display.set_low();
-        let sent = bus.spi.blocking_write(bytes);
-        bus.display.set_high();
+    fn send(&mut self, data: Level, bytes: &[u8]) -> Result<(), Error> {
+        self.data.set_level(data);
+        self.select.set_low();
+        let sent = self.spi.blocking_write(bytes);
+        self.select.set_high();
         sent
     }
 }

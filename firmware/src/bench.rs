@@ -8,7 +8,7 @@
 
 use embassy_stm32::{
     Peri,
-    gpio::{Level, Output, Pin, Speed},
+    gpio::{Level, Output, Pin},
     interrupt::typelevel as vector,
     pac::{self, vrefbuf::vals::Hiz},
     peripherals::*,
@@ -16,7 +16,7 @@ use embassy_stm32::{
 
 use crate::{
     interrupts::Direct,
-    turns::{Rest, reset, stop},
+    turns::{Rest, close, hold, reset, stop},
 };
 
 pub struct Bench {
@@ -30,8 +30,6 @@ pub struct Bench {
     pub timer_17: Peri<'static, TIM17>,
     pub timer_17_interrupt: Direct<vector::TIM1_TRG_COM_TIM17>,
 
-    pub dma1_channel_1: Peri<'static, DMA1_CH1>,
-    pub dma1_channel_2: Peri<'static, DMA1_CH2>,
     pub dma2_channel_1: Peri<'static, DMA2_CH1>,
     pub dma2_channel_2: Peri<'static, DMA2_CH2>,
     pub dma2_channel_3: Peri<'static, DMA2_CH3>,
@@ -57,7 +55,7 @@ pub struct Bench {
     /// High while nobody talks to the ST25R3916.
     pub nfc_select: Output<'static>,
 
-    /// The interrupt of the NFC chip, and what pulls the antenna of RFID.
+    /// The interrupt of the NFC chip, and what pulls the antenna of RFID. High while nobody has it, as upstream leaves it.
     pub nfc_or_rfid: Peri<'static, PA2>,
     /// For that pin or for B2, which have the same number.
     pub line_2: Peri<'static, EXTI2>,
@@ -98,7 +96,6 @@ pub struct Header {
 
 impl Rest for Bench {
     fn rest(&mut self) {
-        stop(pac::DMA1, 0..2);
         stop(pac::DMA2, 0..7);
         for generator in 0..4 {
             pac::DMAMUX1.rgcr(generator).write_value(Default::default());
@@ -108,12 +105,15 @@ impl Rest for Bench {
         reset(&mut self.timer_17);
         reset(&mut self.spi);
         pac::COMP1.csr().write_value(Default::default());
+        // The ones with a pin, and the one of the comparator.
+        close([2, 4, 14, 20]);
 
         self.infrared_out.rest();
         self.rfid_out.rest();
         self.subghz_select.set_high();
         self.subghz_antenna.set_low();
         self.nfc_select.set_high();
+        hold(self.nfc_or_rfid.reborrow(), Level::High);
 
         reset(&mut self.header.low_power_timer_2);
         reset(&mut self.header.converter);
@@ -130,9 +130,7 @@ pub struct Silent<P: Pin>(Peri<'static, P>);
 
 impl<P: Pin> Silent<P> {
     pub fn new(pin: Peri<'static, P>) -> Self {
-        let mut silent = Self(pin);
-        silent.rest();
-        silent
+        Self(pin)
     }
 
     pub fn lend(&mut self) -> Lent<'_, P> {
@@ -142,7 +140,7 @@ impl<P: Pin> Silent<P> {
 
 impl<P: Pin> Rest for Silent<P> {
     fn rest(&mut self) {
-        hold_low(self.0.reborrow());
+        hold(self.0.reborrow(), Level::Low);
     }
 }
 
@@ -157,11 +155,6 @@ impl<P: Pin> Lent<'_, P> {
 
 impl<P: Pin> Drop for Lent<'_, P> {
     fn drop(&mut self) {
-        hold_low(self.0.reborrow());
+        hold(self.0.reborrow(), Level::Low);
     }
-}
-
-/// The pin stays like this after the borrow ends, because nothing lets go of it.
-fn hold_low(pin: Peri<'_, impl Pin>) {
-    core::mem::forget(Output::new(pin, Level::Low, Speed::Low));
 }
