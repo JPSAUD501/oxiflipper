@@ -1578,9 +1578,22 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-barcode",
  "oxiflipper-counter",
+ "oxiflipper-firefly",
+ "oxiflipper-gecko",
+ "oxiflipper-geode",
  "oxiflipper-kit",
+ "oxiflipper-night-garden",
  "oxiflipper-qrcode",
  "oxiflipper-tetris",
+]
+
+[[package]]
+name = "oxiflipper-arcade"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
 ]
 
 [[package]]
@@ -1678,6 +1691,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-firefly"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-arcade",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+]
+
+[[package]]
 name = "oxiflipper-firmware"
 version = "0.1.0"
 dependencies = [
@@ -1722,6 +1745,27 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-gecko"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-arcade",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-geode"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-arcade",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
 ]
 
 [[package]]
@@ -1789,6 +1833,16 @@ dependencies = [
  "embassy-futures",
  "oxiflipper-hash",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-night-garden"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-arcade",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
 ]
 
 [[package]]

@@ -10,6 +10,10 @@ publish.workspace = true
 [dependencies]
 oxiflipper-barcode = { path = "../../apps/barcode" }
 oxiflipper-counter = { path = "../../apps/counter" }
+oxiflipper-firefly = { path = "../../apps/firefly" }
+oxiflipper-gecko = { path = "../../apps/gecko" }
+oxiflipper-geode = { path = "../../apps/geode" }
+oxiflipper-night-garden = { path = "../../apps/night-garden" }
 oxiflipper-qrcode = { path = "../../apps/qrcode" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
 oxiflipper-kit.workspace = true
