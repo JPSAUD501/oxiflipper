@@ -8,7 +8,8 @@ use oxiflipper_pinball0::Pinball0;
 use oxiflipper_stage::{Slot, Stage};
 
 const BEST: &str = ".best/ours/whirlpool.txt";
-const TABLE: &str = "{\"lives\": {\"value\": 1}, \"balls\": [{\"position\": [300, 100]}], \"bumpers\": [{\"position\": [310, 400]}]}";
+const TABLE: &str =
+    "{\"lives\": {\"value\": 1}, \"balls\": [{\"position\": [300, 100]}], \"bumpers\": [{\"position\": [310, 400]}]}";
 
 fn best(points: u32) -> String {
     format!("Filetype: Oxiflipper Pinball0 Best\nVersion: 1\nPoints: {points}\n")
@@ -44,8 +45,7 @@ fn points(stage: &Stage<Pinball0>, file: &str) -> u32 {
 #[test]
 fn the_best_is_kept_however_the_game_ends() {
     // The person pauses, plays to the end, or puts the device down.
-    let ways: [&dyn Fn(&mut Stage<Pinball0>); 3] =
-        [&|stage| stage.press(Key::Back), &|stage| lose(stage), &|stage| stage.wait(150_000)];
+    let ways: [fn(&mut Stage<Pinball0>); 3] = [|stage| stage.press(Key::Back), lose, |stage| stage.wait(150_000)];
     for (at, end) in ways.iter().enumerate() {
         let mut stage = stage(Card::In(&[]));
         play(&mut stage);

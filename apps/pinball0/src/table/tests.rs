@@ -57,7 +57,9 @@ fn the_line_that_is_wrong_is_the_one_that_is_named() {
     for (text, wrong) in cases {
         assert_eq!(read(&text).err(), Some(wrong), "{text}");
     }
-    let table = read(&format!("{{{ball},\n\"rails\": [\n{{\"start\": [1, 1]}}, {{}}]}}")).ok().expect("a table");
+    let Ok(table) = read(&format!("{{{ball},\n\"rails\": [\n{{\"start\": [1, 1]}}, {{}}]}}")) else {
+        panic!("a table")
+    };
     assert_eq!((table.left_out, table.things.len()), (Some(3), 0));
 }
 
@@ -71,7 +73,7 @@ fn whatever_fits_in_a_file_fits_in_a_table() {
         count += 1;
     }
     text.push_str("]}");
-    assert_eq!(read(&text).ok().expect("a table").things.len(), count);
+    assert_eq!(read(&text).map(|table| table.things.len()), Ok(count));
 }
 
 #[test]
