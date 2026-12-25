@@ -58,7 +58,9 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc felica KEY CHALLENGE COUNTER BLOCKS DATA` | the session key and the signatures of a FeliCa Lite-S |
 | `nfc-base ask a\|b DO,DO,... ANSWERS...` | what Momentum's reader says to a card that answers so, and what it makes of it. It can `choose`, get the `ats`, `send=BYTES`, send a part with `more=BYTES`, `wait=BYTES` for a card that asks for time, ask for its `presence`, `deselect` and `halt`. An answer is `BYTES`, `+BYTES` with the checksum added, `-` for silence or `!` for a broken one |
 | `nfc-base card FILE FRAMES...` | what the emulated card of a file says to each frame. An app answers each command with the command and `9000` |
-| `nfc-chip SUPPLY STEPS...` | what the driver of the NFC chip tells it. The supply is what the chip measures, in steps of 23.4 mV. A step is `init`, `wake`, `rest`, `watch`, `unwatch`, `reset`, `field`, `stop`, `sleep`, `idle`, `chosen`, `reqa`, `wupa`, `start-only`, `reader=a`, `card=v`, `ask=BYTES`, `hear=BYTES`, `answer=BYTES`, or one of [these](src/nfc_chip.c) with a parity of its own |
+| `nfc-chip SUPPLY STEPS...` | what the driver of the NFC chip tells it. The supply is what the chip measures, in steps of 23.4 mV. A step is `init`, `wake`, `rest`, `watch`, `unwatch`, `reset`, `field`, `stop`, `sleep`, `idle`, `chosen`, `reqa`, `wupa`, `start-only`, `reader=a`, `card=v`, `ask=BYTES`, `ask-number=BYTES`, `hear=BYTES`, `answer=BYTES`, or one of [these](src/nfc_chip.c) with a parity of its own |
+| `u2f talk CERTIFICATE CERTIFICATE_KEY KEY COUNTER EVENTS...` | what the security key answers with these files on the card, and the files after it. An empty word is a file that is not there. An event is `500:ok`, or `500:00000001...` for a packet, where the zeros at its end can be left out |
+| `u2f describe` | how the security key describes itself to a computer |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
 An answer can also have:
@@ -155,6 +157,13 @@ and one digit per pulse that says which value it is.
   `ticks` are the pulses that the driver plays itself, on a clock of 64 MHz. `heard` is what the caller gets, `error` the
   number of a `FuriHalNfcError`. As a card of ISO15693, `hear` has a bit for each place where a pause can be, and as its
   reader one for each half of a bit. The start of the chip is there once, in the first cases.
+- **`u2f/describe`**: the descriptors by cable.
+- **`u2f/talks`**: the files before, with a certificate that we made up, then what happens: `in` is a packet to the key with its
+  time in milliseconds, `out` one from it, `agrees` a press of OK while a question is on the screen, and `shown` what the
+  app hears of. Zeros at the end of a packet are left out. `key_after` and the like are files that changed. The keys of the
+  chip are made up too: 32 times `22` for the one of the factory, and 32 times `11` for the one of the device. Of the 48
+  bytes of `Data` Momentum sets 32, and the others are written here as zeros. The files of `files that Oxiflipper made`
+  are ours.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -166,7 +175,7 @@ They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we ar
 - Each request has a process of its own, so none sees what another one left.
 - Chance gives 1, 2, 3 and so on, and the clock always says the same.
 
-Bad KB is the one worker that is here, with [a clock](shim/worker.c) that only goes by while it waits, and [a
+Bad KB and U2F are the workers that are here, with [a clock](shim/worker.c) that only goes by while it waits, and [a
 computer](shim/computer.c) that takes each report at once. So the times are those that the script asks for, and not how
 fast a real computer listens. It never answers `SET_REPORT`, because the interface refuses it.
 
@@ -189,6 +198,19 @@ time and no air: nothing is late, and nobody answers but the request.
 
 ARM can join a multiplication and an addition of floats into one step with one rounding, and x86 does not, so the last
 digit of a float can differ. `strtof` is glibc's.
+
+## Ask both of us
+
+A recorded answer is one that somebody thought of. [`live`](live) makes up questions instead, asks the oracle and our own
+code, and says where they differ:
+
+```sh
+cargo run --release --package oxiflipper-live -- nfc-base 600 1
+```
+
+The area comes first, then how much to ask, and then a number to start chance from. The program knows each reason to differ,
+all of them below, and checks that it is the one. A difference without a reason is shown with its question, and the program
+fails.
 
 To add a library, list its files in the [`Makefile`](Makefile), an area in [`src`](src) and its questions in
 [`recorder`](recorder/src). A call to the hardware does not link until someone decides in [`shim`](shim) what it does.
@@ -306,7 +328,20 @@ In these, Momentum takes what our own code does not:
 - **A card that asks for time gets 5 seconds, however little it asks for.** `iso14443_4a_poller_send_block_pwt_ext` takes the
   larger of two times where it means the smaller. In type B, a card that asks for time is one that failed.
 - **An emulated card does not say its last answer again.** It takes R(NAK) for a question and sends one back, so an answer
-  that got lost is lost. See `an answer that was lost` in `nfc-base/cards`.
+  that got lost is lost. See `an answer that was lost` in `nfc-base/cards`. The standard asks for the last block again, or
+  for R(ACK) when the last one of the reader did not come. Before there is any, a card that is asked for its last block says
+  nothing, and Momentum's sends R(NAK) here too: see `nothing to say again`.
+- **An emulated card answers for another one.** It never looks at the number in R(ACK) and R(NAK), so two cards at one reader
+  talk at the same time. See `a block for another card`. A bit rate that is offered to another number gets a yes too, when
+  the card in the file takes no numbers: see `a bit rate for a card without numbers`, where the number is the right one.
+- **An emulated card takes for a block what is none.** The masks for R and S look at two bits each, so `C301` is a goodbye and
+  `AFE54690` gets R(NAK). See `what is no block`. The standard has the card stay silent.
+- **An emulated card says goodbye with whatever came after it.** See `a goodbye and more`. The answer to a goodbye has nothing
+  in it.
+- **An emulated card goes to sleep at `5000` while it takes blocks.** That is a command of ISO14443-3, and no block. A card
+  that takes blocks leaves with a goodbye only, or without the field.
+- **An emulated card forgets the address FE.** `iso14443_4_layer.c` has that number for "no address", so the answer to
+  `+06FEF911` comes without it, from a card with `TC(1): 01`.
 - **An emulated card gives an app half of a command.** See `a command in two parts`: the first is answered as if it were all.
 - **An emulated card agrees to a bit rate and then stays with the old one.** See `a faster bit rate`.
 - **A number whose check byte is wrong is believed.** See `a number with a wrong check` in `nfc-base/readers`.
@@ -323,8 +358,33 @@ In these, Momentum takes what our own code does not:
 - **The driver waits for ever for the end of an answer.** `furi_hal_nfc_wait_for_specific_irq` has a limit, and the wait
   between the start and the end of a frame in `nfc_poller_trx_state_machine` has none. ST's library knows of frames so
   damaged that the chip never says that they are over. Seen in the source.
+- **What does not fit in a card file goes away without a word.** A byte too many, a word with more than two letters
+  (`4FyFD` is `4F`), and all that an ATS says when its `T0` is not there. We say what is wrong and in which line. And the
+  lines have to be in order, as in a `.sub` file: with `SAK` before `ATQA` it does not open. Ours does.
 - **Block 0 counts as a block with a value.** `nfc access 0 FF0F00`: nobody may write it, and Momentum takes that for a sign
   of a value block.
+
+### U2F
+
+Our own code does otherwise in all of these. [Its test](../../protocols/u2f/tests/momentum.rs) has a list of the cases,
+with what we answer instead.
+
+- **A touch goes to whoever asks next.** The person agrees to register at one site, and if another program asks first, it is
+  registered at that one. See `a touch for another site`. A request that only checks a key uses the touch up.
+- **A key file that cannot be read is replaced by a new key,** and every registration is lost without a word: `a damaged
+  key`. A counter file that cannot be read starts again from 0, and a site that remembers more locks the key out.
+- **It asks for a touch before it looks whose key it is,** so with two keys plugged in this one asks for the other's sites:
+  `a key of someone else`.
+- **Any consent but the usual one signs without asking.** The specification knows only 8 for that. The signature does say
+  that nobody agreed.
+- **The length and the class of a message do not count.** Half a registration is answered with a question.
+- **It has one error for all, `1`, and often none.** A program that comes in between ends the message of the first one, and
+  neither hears of it. A message that stops is waited for without end.
+- **It does as if it had no lock, and has half of one.** `LOCK` gets no answer. When the time is over, one more request is
+  refused, and all later locks end at once, because nobody takes back the signal that the time is over (read in `u2f_hid.c`).
+- **Starting over on a channel is refused.** Google's own test of a key asks for it.
+- **A signature leaves even when the counter could not be saved.** Read in `u2f_authenticate`, which does not look at what
+  `u2f_data_cnt_write` says.
 
 ### Flipper Format
 

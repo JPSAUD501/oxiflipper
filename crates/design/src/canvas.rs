@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    action::{Action, Sends},
+    action::{Action, Aside},
     drawing::Drawing,
     frame::{Fit, Frame, HEIGHT, Ink, NamesRead, WIDTH, digest},
     keys::{Key, Turn},
     letters::Weight,
-    list::{TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
+    list::{EARLY_LEFT, EARLY_RIGHT, TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
 };
 
 /// A rectangle, in dots.
@@ -93,6 +93,11 @@ pub struct Moment {
     pub names_read: NamesRead,
     /// The mark of a held action is away for now. It blinks when a person only tapped OK.
     pub hides_hold: bool,
+    /// What an [`Action::commits`] does is not there yet, because nobody had the time to read what it is about. For
+    /// each key, in the order of [`Key`].
+    pub too_early: [bool; 6],
+    /// The key that is down for what is done as it comes up.
+    pub armed: Option<Key>,
 }
 
 /// A part of the picture. It starts at 0, 0 whatever part it is, and nothing drawn on it leaves it.
@@ -216,7 +221,7 @@ impl<'f> Canvas<'f> {
         self.frame.aim(target);
     }
 
-    /// The same, for a [`Name`](crate::Name). An arrow that sends needs one.
+    /// The same, for a [`Name`](crate::Name).
     pub(crate) fn aim_at_name(&mut self, name: &str) {
         self.frame.aim_at_name(name);
     }
@@ -233,8 +238,8 @@ impl<'f> Canvas<'f> {
     }
 
     /// For words that are ours. What came from somewhere else is a [`Name`](crate::Name) or the value of a
-    /// [`Fact`](crate::Fact) of [`Details`](crate::Details), which tell apart letters that we do not have and spaces that
-    /// nobody would see. Here nothing does, so a picture where OK needs them is broken.
+    /// [`Fact`](crate::Fact) of [`Details`](crate::Details), which tell apart letters that we do not have and spaces
+    /// that nobody would see. Here nothing does, so a picture where OK needs them is broken.
     pub(crate) fn need_clear(&mut self, words: &str) {
         let is_clear = words.is_empty() || words.split([' ', '\n']).all(|word| !word.is_empty());
         if !is_clear || words.chars().any(|letter| !matches!(letter, ' ' | '\n') && !Weight::Regular.has(letter)) {
@@ -242,11 +247,16 @@ impl<'f> Canvas<'f> {
         }
     }
 
-    /// Makes OK do this, and says whether it does, so that its mark is not drawn if not. Draw everything else first: what
-    /// comes later can only take it back. Without words that can be read nobody knows what it does.
+    /// OK answers or types here: see [`Frame::is_answered`].
+    pub(crate) fn answer(&mut self) {
+        self.frame.answer();
+    }
+
+    /// Makes OK do this, and says whether it does, so that its mark is not drawn if not. Draw everything else first:
+    /// what comes later can only take it back. Without words that can be read nobody knows what it does.
     pub(crate) fn offer(&mut self, action: &Action<'_>) -> bool {
         self.need_words(action.label);
-        let is_safe = !action.needs_name() || self.can_offer_hold();
+        let is_safe = !action.is_guarded() || self.can_offer_hold();
         if is_safe {
             self.frame.offer(action);
         } else {
@@ -263,27 +273,76 @@ impl<'f> Canvas<'f> {
         }
     }
 
-    /// The arrow of a key that does something at once. `sends` is what it sends, when it does that, as with an
-    /// [`Action::sends`]. While nobody can tell what it acts on there is no such arrow.
-    pub(crate) fn draw_arrow(&mut self, key: Key, x: i32, y: i32, sends: Option<Sends<'_>>) {
+    /// The arrow of a key that does something at once. `does` is for one that acts on something, as an
+    /// [`Action::sends`] or an [`Action::commits`] does. While nobody can tell on what, there is no such arrow.
+    pub(crate) fn draw_arrow(&mut self, key: Key, x: i32, y: i32, does: Option<Aside<'_>>) {
+        let is_early = does.is_some_and(|does| self.is_too_early(key, &does.action));
         let drawing = match key {
+            // Nothing that these do `commits`.
             Key::Up => &TO_UP,
             Key::Down => &TO_DOWN,
+            Key::Left if is_early => &EARLY_LEFT,
+            Key::Right if is_early => &EARLY_RIGHT,
             Key::Left => &TO_LEFT,
             Key::Right => &TO_RIGHT,
             Key::Ok | Key::Back => return,
         };
+        self.draw_arrow_as(drawing, key, x, y, does);
+    }
+
+    pub(crate) fn draw_arrow_as(&mut self, drawing: &Drawing, key: Key, x: i32, y: i32, does: Option<Aside<'_>>) {
         let place = Area::new(self.part.x + x, self.part.y + y, drawing.width(), drawing.height());
         if place.common(self.visible) != place {
             return self.worsen(Fit::Broken);
         }
-        if let Some(sends) = sends {
-            self.frame.add_arrow(key, sends);
+        if let Some(does) = does {
+            self.frame.add_arrow(key, does);
             if !self.can_offer_hold() {
                 return;
             }
         }
         self.draw(drawing, x, y);
+    }
+
+    /// For keys that do something without an arrow of their own, as those beside a switch.
+    pub(crate) fn act_aside(&mut self, keys: [Key; 2], does: Option<Aside<'_>>) {
+        for (key, does) in keys.into_iter().zip([does; 2]) {
+            if let Some(does) = does {
+                self.frame.add_arrow(key, does);
+            }
+        }
+    }
+
+    /// Whether this key does not do it yet: see [`Moment::too_early`].
+    pub(crate) const fn is_too_early(&self, key: Key, action: &Action<'_>) -> bool {
+        action.commits && self.moment.too_early[key as usize]
+    }
+
+    /// Shows that the finger is on the key that does this. It is done as the key comes up, and there is still a way
+    /// out.
+    pub(crate) fn press_in(&mut self, key: Key, action: &Action<'_>, area: Area) {
+        if action.commits && self.moment.armed == Some(key) {
+            self.select(area);
+        }
+    }
+
+    /// The same for a part of the selected row, all but the edge around it. Give it before the row is turned over. The
+    /// tails of the letters are on the lower edge, so it leaves a dot free on each side of them, or a "g" would be a
+    /// "q".
+    pub(crate) fn press_row_in(&mut self, key: Key, action: &Action<'_>, area: Area) {
+        if !action.commits || self.moment.armed != Some(key) {
+            return;
+        }
+        self.select(area);
+        let edge = area.bottom();
+        let (mut before, mut is_tail) = (false, self.is_dark(area.x, edge));
+        for x in area.x..area.right().min(self.width()) {
+            let after = self.is_dark(x + 1, edge);
+            if before || is_tail || after {
+                self.dot(x, edge, Ink::Flip);
+            }
+            (before, is_tail) = (is_tail, after);
+        }
     }
 
     /// Whether the picture so far is whole enough for an action that takes a held key.

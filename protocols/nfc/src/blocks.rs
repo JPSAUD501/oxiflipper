@@ -9,7 +9,7 @@ use oxiflipper_files::{Data, Error, Fault, Line, Part};
 
 use crate::file::{Head, Load, Stored, bytes};
 use crate::frame::LONGEST_FRAME;
-use crate::{Ask, Bytes, Chosen, Cycles, Dialog, Frame, Protocol, Question, Reaction, Tag, Told, Trouble, a, b};
+use crate::{Ask, Bytes, Chosen, Cycles, Dialog, Frame, Hears, Protocol, Question, Reaction, Tag, Told, Trouble, a, b};
 
 /// The longest command or answer: 255 bytes with a head of 5, and 256 bytes with a status of 2.
 pub const LONGEST_MESSAGE: usize = 264;
@@ -138,6 +138,10 @@ impl Ats {
             0 | 15 => Cycles(0),
             code => Cycles((4096 + 384) << code),
         }
+    }
+
+    fn takes_addresses(&self) -> bool {
+        self.tc().is_some_and(|tc| tc & 0x01 != 0)
     }
 
     fn takes_numbers(&self) -> bool {
@@ -554,11 +558,14 @@ pub struct Answering<A> {
 struct AnsweringCourse {
     ats: Ats,
     is_open: bool,
-    /// Whether the reader can still ask for another bit rate, which it can only do first of all.
-    takes_rates: bool,
+    /// While the reader can still ask for another bit rate, which it can only do first of all: the number that it calls the
+    /// card by. It gives one before it knows if the card has any use for it.
+    rates_for: Option<u8>,
     takes_numbers: bool,
-    /// The number that the reader gave this card.
+    /// The number of this card. One that takes none is 0.
     card: u8,
+    /// Whom the reader calls inside of the card. The answer has it too.
+    address: Option<u8>,
     /// The longest frame that the reader takes.
     longest: usize,
     /// Of the last block.
@@ -584,9 +591,10 @@ impl<A: Application> Answering<A> {
         let course = AnsweringCourse {
             ats,
             is_open: false,
-            takes_rates: false,
+            rates_for: None,
             takes_numbers: false,
             card: 0,
+            address: None,
             longest: 0,
             number: 1,
             sent: Sent::Nothing,
@@ -604,9 +612,10 @@ impl<A: Application> Answering<A> {
 impl AnsweringCourse {
     fn introduce(&mut self, reader: u8, out: &mut Frame) -> Reaction {
         self.is_open = true;
-        self.takes_rates = true;
+        let number = reader & 0x0F;
+        self.rates_for = Some(number);
         self.takes_numbers = self.ats.takes_numbers();
-        self.card = if self.takes_numbers { reader & 0x0F } else { 0 };
+        self.card = if self.takes_numbers { number } else { 0 };
         self.longest = longest(reader >> 4);
         out.push(self.ats.bytes.len() as u8 + 1);
         out.extend(&self.ats.bytes);
@@ -614,7 +623,8 @@ impl AnsweringCourse {
     }
 
     fn part_from(&self, start: usize) -> Sent {
-        let room = self.longest - AROUND - usize::from(self.card != 0);
+        let has_address = start == 0 && self.address.is_some();
+        let room = self.longest - AROUND - usize::from(self.card != 0) - usize::from(has_address);
         Sent::Information(start, self.answer.len().min(start + room))
     }
 
@@ -665,8 +675,8 @@ impl AnsweringCourse {
         let Some((kind, is_even, bytes)) = split(block) else { return Reaction::Silence };
         let has_number = block[0] & HAS_NUMBER != 0;
         let is_for_me = if has_number { self.takes_numbers && block[1] & 0x0F == self.card } else { self.card == 0 };
-        // An address is something else than the number of a card, and no reader is known to send one.
-        if !is_for_me || matches!(kind, Kind::Information { .. }) && block[0] & HAS_ADDRESS != 0 {
+        let has_address = matches!(kind, Kind::Information { .. }) && block[0] & HAS_ADDRESS != 0;
+        if !is_for_me || has_address && !self.ats.takes_addresses() {
             return Reaction::Silence;
         }
         let card = has_number.then_some(self.card);
@@ -674,6 +684,10 @@ impl AnsweringCourse {
         let is_same = number == self.number;
         if let Kind::Information { .. } = kind {
             self.number = number;
+            // Only the first block of a command has it.
+            if self.sent != Sent::Received {
+                self.address = has_address.then(|| block[1 + usize::from(has_number)]);
+            }
         }
         if kind == Kind::End {
             start(out, END, card);
@@ -689,7 +703,11 @@ impl AnsweringCourse {
             Sent::Nothing => return Reaction::Silence,
             Sent::Received => start(out, RECEIVED | self.number, card),
             Sent::Information(from, to) => {
-                start(out, INFORMATION | self.number | if to < self.answer.len() { MORE } else { 0 }, card);
+                let address = self.address.filter(|_| from == 0);
+                let has_address = if address.is_some() { HAS_ADDRESS } else { 0 };
+                let has_more = if to < self.answer.len() { MORE } else { 0 };
+                start(out, INFORMATION | self.number | has_address | has_more, card);
+                address.into_iter().for_each(|address| out.push(address));
                 out.extend(&self.answer[from..to]);
             }
             Sent::Wait(times) => {
@@ -702,7 +720,7 @@ impl AnsweringCourse {
 
     fn chosen(&mut self, reader: Chosen) {
         self.is_open = false;
-        self.takes_rates = false;
+        self.rates_for = None;
         self.number = 1;
         self.sent = Sent::Nothing;
         if let Chosen::B { longest, number } = reader {
@@ -712,15 +730,15 @@ impl AnsweringCourse {
 
     fn told(&mut self, told: Told<'_>, answer: &mut Frame, application: &mut dyn Application) -> Reaction {
         let Told::Checked(block) = told else { return Reaction::Silence };
-        let takes_rates = core::mem::replace(&mut self.takes_rates, false);
+        let rates_for = self.rates_for.take();
         match *block {
             [INTRODUCE, reader] if !self.is_open => self.introduce(reader, answer),
             _ if !self.is_open => Reaction::Silence,
-            [first, ref rates @ ..] if takes_rates && first & 0xF0 == RATES => {
+            [first, ref rates @ ..] if rates_for.is_some() && first & 0xF0 == RATES => {
                 // Agreeing to a faster rate and then not taking it ends the conversation. A reader that hears nothing
                 // stays with the one there is.
                 let is_faster = matches!(rates, [has_rates, rate, ..] if has_rates & 0x10 != 0 && rate & 0x0F != 0);
-                if first & 0x0F != self.card || is_faster {
+                if Some(first & 0x0F) != rates_for || is_faster {
                     return Reaction::Silence;
                 }
                 answer.push(first);
@@ -735,6 +753,10 @@ impl<A: Application> Tag for Answering<A> {
     fn chosen(&mut self, reader: Chosen) {
         self.course.chosen(reader);
         self.application.chosen();
+    }
+
+    fn hears(&self) -> Hears {
+        if self.course.is_open { Hears::Blocks } else { Hears::Commands }
     }
 
     fn told(&mut self, told: Told<'_>, answer: &mut Frame) -> Reaction {

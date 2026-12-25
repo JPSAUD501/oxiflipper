@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
 # A new crate in one of these folders is a member without a change here. Whoever needs a protocol names it by its path.
-members = ["crates/*", "protocols/*", "firmware", "tools/oracle/recorder"]
+members = ["crates/*", "protocols/*", "firmware", "tools/oracle/live", "tools/oracle/recorder"]
 # The firmware only builds for the Flipper: `cargo firmware`.
-default-members = ["crates/*", "protocols/*", "tools/oracle/recorder"]
+default-members = ["crates/*", "protocols/*", "tools/oracle/live", "tools/oracle/recorder"]
 
 [workspace.package]
 version = "0.1.0"
@@ -40,6 +40,10 @@ unused_must_use = "deny"
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "deny"
 unwrap_used = "deny"
+
+# The tests draw thousands of pictures. This way they take a fifth of the time, and still check what they assert.
+[profile.dev]
+opt-level = 2
 
 # Size decides what fits beside the radio stack.
 [profile.release]

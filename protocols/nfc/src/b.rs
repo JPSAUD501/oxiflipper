@@ -156,6 +156,9 @@ const ANSWER_AFTER: Cycles = Cycles(64 * 16);
 /// A card of type B, that lets itself be chosen and then gives the word to its family.
 ///
 /// The chip of the Flipper has no mode for it, and Momentum none either.
+///
+/// A reader can ask for the cards of one kind of application only, such as transport. This card stays silent then, and
+/// answers who asks for all.
 #[derive(Debug)]
 pub struct Chip<T> {
     course: Course,
@@ -255,10 +258,6 @@ impl Course {
 impl<T: Tag> Card for Chip<T> {
     fn heard(&mut self, frame: &Frame) -> Reply<'_> {
         self.course.heard(frame, &mut self.tag)
-    }
-
-    fn chosen(&mut self) {
-        self.course.state = State::Chosen;
     }
 
     fn field_lost(&mut self) {

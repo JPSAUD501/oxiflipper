@@ -19,7 +19,7 @@ pub enum Technology {
 ///
 /// It can be left at any moment, and what it read until then is still in it.
 pub trait Reader {
-    /// The next thing to do. Asked again before anything was heard, it is the same one.
+    /// The next thing to do. A [`Step::Send`] stays the same one until something was heard.
     fn next(&mut self) -> Step<'_>;
 
     /// What came after a [`Step::Send`].
@@ -86,8 +86,9 @@ pub trait Card {
     /// no frame is not for the card, which stays silent.
     fn heard(&mut self, frame: &Frame) -> Reply<'_>;
 
-    /// The radio answered the questions that choose this card by itself.
-    fn chosen(&mut self);
+    /// The radio answered the questions that choose this card by itself. That of the Flipper does it in type A and FeliCa.
+    /// The other cards choose for themselves, and this changes nothing for them.
+    fn chosen(&mut self) {}
 
     /// The field is gone, and with it all that the card remembers without its battery.
     fn field_lost(&mut self);

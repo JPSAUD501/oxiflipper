@@ -74,3 +74,4 @@ void answer_subghz(Words* words);
 void answer_nfc(Words* words);
 void answer_nfc_base(Words* words);
 void answer_nfc_chip(Words* words);
+void answer_u2f(Words* words);
