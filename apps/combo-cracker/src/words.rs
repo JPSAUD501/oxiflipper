@@ -67,8 +67,8 @@ pub const WORDS: Both<Words> = Both {
             Pull half as hard and turn right until the dial sticks. Do it a few times to be sure. It can be a half, \
             such as 14.5.\n\n\
             Third number\n\
-            Find codes gives two of them. Go to each one, pull hard, and see how far the dial still moves. The one \
-            that gives more is right, and leaves 8 codes to try.\n\n\
+            Find codes shows what it can be. Go to each of them, pull hard, and see how far the dial still moves. The \
+            one that gives more is right, and leaves 8 codes to try.\n\n\
             The method is by Samy Kamkar: samy.pl/master",
     },
     portuguese: Words {
@@ -108,8 +108,8 @@ pub const WORDS: Both<Words> = Both {
             Puxe com metade da força e gire à direita até o disco travar. Repita para ter certeza. Pode ser um \
             meio, como 14.5.\n\n\
             Terceiro número\n\
-            Ver códigos mostra dois. Vá até cada um, puxe com força e veja quanto o disco ainda anda. O que cede \
-            mais é o certo, e sobram 8 códigos para tentar.\n\n\
+            Ver códigos mostra qual pode ser. Vá até cada um, puxe com força e veja quanto o disco ainda anda. O que \
+            cede mais é o certo, e sobram 8 códigos para tentar.\n\n\
             O método é de Samy Kamkar: samy.pl/master",
     },
 };

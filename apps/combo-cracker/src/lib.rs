@@ -181,7 +181,7 @@ impl App for ComboCracker {
         Scene {
             name: "grooves with four third numbers",
             card: Card::Out,
-            steps: &[OK, UP, DOWN, DOWN, OK, UP, UP, OK],
+            steps: &[DOWN, OK, UP, UP, OK],
         },
         Scene { name: "grooves without a code", card: Card::Out, steps: &[RIGHT, UP, OK] },
         Scene {
