@@ -171,14 +171,6 @@ impl Play {
         if let Some(order) = self.shell.order(|_| number) {
             self.begin(order);
         }
-        // While a key is down, or the job before still ends, what the screen wants waits.
-        if self.going.is_none() && self.down == [false; 6] && !self.is_covered() {
-            let app = self.shell.app();
-            let says =
-                matches!(app.nature().says, Says::Signal(Signal::Working | Signal::Sending) | Says::SendingWhileHeld);
-            let is_waited_for = app.work().is_some_and(|work| work.effect() <= Effect::Listens);
-            assert!(!says && !is_waited_for, "nothing does what the screen says");
-        }
     }
 
     fn is_covered(&mut self) -> bool {
@@ -219,6 +211,19 @@ impl Play {
             self.now += 10;
             self.shell.tick(self.now);
             self.run();
+            self.look_for_what_goes_on();
+        }
+    }
+
+    /// The screen never says that something goes on when nothing does.
+    fn look_for_what_goes_on(&mut self) {
+        // While a key is down, or the job before still ends, what the screen wants waits.
+        if self.going.is_none() && self.down == [false; 6] && !self.is_covered() {
+            let app = self.shell.app();
+            let says =
+                matches!(app.nature().says, Says::Signal(Signal::Working | Signal::Sending) | Says::SendingWhileHeld);
+            let is_waited_for = app.work().is_some_and(|work| work.effect() <= Effect::Listens);
+            assert!(!says && !is_waited_for, "nothing does what the screen says");
         }
     }
 
@@ -383,7 +388,7 @@ fn back_stops_a_program_and_leads_out_whatever_goes_on() {
                 // On a screen that is at work it is refused.
                 let _ = play.send();
             }
-            let wait = play.random.one(&[0, 100, 3_000]);
+            let wait = play.random.one(&[10, 100, 3_000]);
             play.wait(wait);
             play.is_ending = seed % 2 == 0;
             let steps = play.random.below(60);

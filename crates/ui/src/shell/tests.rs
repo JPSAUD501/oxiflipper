@@ -1172,6 +1172,92 @@ fn a_command_waits_for_the_one_before() {
     assert!(!remote.tell(1, Told::Over(Ending::Done)));
 }
 
+/// It writes a tag when somebody presses OK, for as long as that takes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Writer {
+    Ready,
+    Writing,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Writing;
+
+impl Work for Writing {
+    fn effect(&self) -> Effect {
+        Effect::WritesTag
+    }
+
+    fn name(&self) -> &'static str {
+        "test.write"
+    }
+}
+
+impl App for Writer {
+    type Work = Writing;
+    type Found = NoWork;
+
+    fn work(&self) -> Option<Writing> {
+        (*self == Self::Writing).then_some(Writing)
+    }
+
+    fn nature(&self) -> Nature {
+        let says = if *self == Self::Writing { Says::Signal(Signal::Working) } else { Says::Nothing };
+        Nature { says, ..Nature::STILL }
+    }
+
+    fn show(&self, to: &mut Shown<'_>, _: &Settings) {
+        let action = if *self == Self::Writing { Action::press("Look") } else { Action::press("Write").commits() };
+        let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| show(Row::of(action));
+        to.view("test", &View::new("Tag", Content::Menu(List { count: 1, selected: 0, row: &row, empty: None })));
+    }
+
+    fn touch(&mut self, _: Touch, is_ok: bool, _: &mut Settings, _: u32) -> Change {
+        if *self == Self::Writing || !is_ok {
+            return Change::Moved;
+        }
+        *self = Self::Writing;
+        Change::Opened
+    }
+
+    fn end(&mut self) -> Change {
+        Change::Stay
+    }
+
+    fn stop(&mut self) -> Change {
+        *self = Self::Ready;
+        Change::Returned
+    }
+
+    fn home(&mut self) {
+        *self = Self::Ready;
+    }
+}
+
+/// The job before may take long to end, and the person goes on using the keys.
+#[test]
+fn a_screen_that_says_it_writes_does_or_ends() {
+    for key in Key::ALL {
+        let mut writer = Shell::new(Writer::Ready, shell(Screen::Home).settings);
+        writer.tick(1000);
+        for key in [Key::Ok, key] {
+            writer.down(key, writer.now);
+            assert!(writer.order(|_| None).is_none());
+            writer.up(key, writer.now + 50);
+            writer.tick(writer.now + 1000);
+        }
+        let is_begun = writer.order(|_| Some(1)).is_some_and(|order| order.permit.is_some());
+        assert_eq!((is_begun, *writer.app() == Writer::Writing), (key != Key::Back, key != Key::Back), "{key:?}");
+    }
+    // No touch began this one.
+    let mut writer = Shell::new(Writer::Ready, shell(Screen::Home).settings);
+    happen(&mut writer, |app| {
+        *app = Writer::Writing;
+        Change::Opened
+    });
+    writer.tick(10);
+    assert_eq!((writer.order(|_| Some(1)).is_none(), *writer.app()), (true, Writer::Ready));
+}
+
 /// A list that is longer than what a program reads at once.
 struct Rows {
     names: [&'static str; 40],

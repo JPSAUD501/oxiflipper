@@ -499,6 +499,23 @@ impl<A: App> Shell<A> {
         }
     }
 
+    /// What writes or erases only begins with a touch, too. A screen that is at it with nothing that does it, and nothing
+    /// that waits to, would say so for ever. To send has [`Shell::may_send`].
+    fn end_what_nobody_may_begin(&mut self) {
+        let is_stuck = !self.is_covered()
+            && !self.is_stopping()
+            && self.pending.is_none()
+            && self.app.nature().is_at_work()
+            && self
+                .app
+                .work()
+                .is_some_and(|work| needs_permit(&work) && work.effect() != Effect::Sends && !self.is_going(&work));
+        if is_stuck {
+            let change = self.app.stop();
+            self.follow(change);
+        }
+    }
+
     /// Call it a hundred times a second while a key is down or a light is on, and never less than ten, with a clock
     /// that may go round.
     pub fn tick(&mut self, now: u32) {
@@ -509,6 +526,7 @@ impl<A: App> Shell<A> {
         let touch = self.fingers.keys.tick(now);
         self.take(touch);
         self.end_with_the_key();
+        self.end_what_nobody_may_begin();
         match touch {
             // Now it is no tap any more.
             Some(Touch::Hold(Key::Ok)) => self.fingers.forget(),
@@ -851,8 +869,13 @@ impl<A: App> Shell<A> {
     /// What a key began and nobody took is not for the screen that came. How another job goes on is no reason to lose it.
     fn take_back(&mut self, change: Change) {
         if !matches!(change, Change::Stay | Change::Progress | Change::Heard(_)) {
-            self.pending = None;
+            self.take_back_command();
         }
+    }
+
+    /// A command is only for its moment. What a screen says to be going on waits for as long as the screen wants it.
+    fn take_back_command(&mut self) {
+        self.pending = self.pending.take().filter(|pending| !pending.is_command);
     }
 
     /// Something waits behind the lock, and the person may be away. Whatever comes after it, they are called once until
@@ -1083,7 +1106,7 @@ impl<A: App> Shell<A> {
         let turn = self.settings.turn;
         (self.is_stale, self.tapped) = (true, None);
         if !matches!(touch, Touch::Release(_)) {
-            self.pending = None;
+            self.take_back_command();
         }
         let is_tap = is_person && touch == Touch::Press(Key::Ok) && self.takes() == Some(Takes::Hold);
         // A slow press is still a press.
