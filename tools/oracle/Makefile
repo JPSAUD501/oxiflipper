@@ -58,12 +58,16 @@ MOMENTUM_SOURCES := \
 	lib/ibutton/ibutton_key.c lib/ibutton/ibutton_protocols.c lib/toolbox/pretty_format.c \
 	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
 	lib/nfc/nfc_poller.c lib/nfc/nfc_listener.c lib/nfc/nfc_scanner.c lib/nfc/protocols/nfc_poller_defs.c \
-	lib/nfc/protocols/nfc_listener_defs.c lib/toolbox/keys_dict.c lib/mbedtls/library/sha1.c \
+	lib/nfc/protocols/nfc_listener_defs.c lib/toolbox/keys_dict.c \
 	applications/main/nfc/helpers/mf_classic_key_cache.c applications/main/nfc/helpers/mf_ultralight_auth.c \
 	applications/main/nfc/helpers/slix_unlock.c applications/main/nfc/helpers/nfc_emv_parser.c \
 	applications/main/nfc/api/gallagher/gallagher_util.c applications/main/nfc/api/mosgortrans/mosgortrans_util.c \
 	applications/services/locale/locale.c lib/datetime/datetime.c \
-	lib/toolbox/bit_buffer.c lib/toolbox/simple_array.c lib/mbedtls/library/des.c lib/mbedtls/library/platform_util.c \
+	lib/toolbox/bit_buffer.c lib/toolbox/simple_array.c \
+	applications/main/u2f/u2f.c applications/main/u2f/u2f_data.c applications/main/u2f/u2f_hid.c \
+	targets/f7/furi_hal/furi_hal_usb_u2f.c \
+	$(patsubst %, lib/mbedtls/library/%.c, aes asn1parse asn1write bignum bignum_core constant_time des ecdsa ecp \
+	ecp_curves md md5 platform_util sha1 sha256) \
 	$(patsubst $(MOMENTUM)/%, %, $(filter-out $(NEEDS_THREADS), $(wildcard $(addprefix $(MOMENTUM)/, \
 	lib/toolbox/stream/*.c \
 	lib/flipper_format/*.c \

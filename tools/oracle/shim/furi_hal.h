@@ -15,4 +15,5 @@
 #include <furi_hal_subghz.h>
 #include <furi_hal_usb.h>
 #include <furi_hal_usb_hid.h>
+#include <furi_hal_usb_hid_u2f.h>
 #include <furi_hal_version.h>

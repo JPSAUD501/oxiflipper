@@ -72,7 +72,8 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `ibutton write id\|copy FILE KIND ROM [MEMORY]` | what is on that key after the app wrote the file to it |
 | `ibutton emulate FILE STEPS...` | what a reader hears from a Flipper that plays the key. A step is `reset`, `write HEX`, `read COUNT`, `search ROM`, `wait MICROSECONDS`, `fast` or `slow` |
 | `ibutton encode FILE STEPS`, `ibutton decode CYCLES...` | the signal of a Cyfral or a Metakom, in cycles of the processor, 64 in a microsecond |
-| `u2f CERTIFICATE KEY_FILE STEPS...` | what a security key answers, and its files after that. A step is `open`, `plug`, `unplug`, `press` for a person who confirms, `message HEX`, `wink`, or `key FILE` and `counter FILE` for files that were there before |
+| `u2f talk CERTIFICATE CERTIFICATE_KEY KEY COUNTER EVENTS...` | what the security key answers with these files on the card, and the files after it. An empty word is a file that is not there. An event is `500:ok`, or `500:00000001...` for a packet, where the zeros at its end can be left out |
+| `u2f describe` | how the security key describes itself to a computer |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
 A frame of NFC is hex with its CRC. `/7` after it says how many bits it has, and `:0110` is a parity bit for each byte, where
@@ -216,9 +217,13 @@ and one digit per pulse that says which value it is.
 - **`ibutton/keys`**, **`ibutton/blanks`**, **`ibutton/emulations`**: conversations on the 1-Wire bus with our models of a key
   and of a reader, and what is left on the key.
 - **`ibutton/signals`**: `sent` is one round in microseconds, and `after_pulses` how many of them it took to be `heard`.
-- **`u2f/talks`**: `do` is a step of the table, and `event` what the screen is told. The certificate and the keys are made
-  up. A signature takes chance, so check it with the public key and not byte by byte. The files are without the last 16
-  bytes of their `Data`, which Momentum does not set.
+- **`u2f/describe`**: the descriptors by cable.
+- **`u2f/talks`**: the files before, with a certificate that we made up, then what happens: `in` is a packet to the key with its
+  time in milliseconds, `out` one from it, `agrees` a press of OK while a question is on the screen, and `shown` what the
+  app hears of. Zeros at the end of a packet are left out. `key_after` and the like are files that changed. The keys of the
+  chip are made up too: 32 times `22` for the one of the factory, and 32 times `11` for the one of the device. Of the 48
+  bytes of `Data` Momentum sets 32, and the others are written here as zeros. The files of `files that Oxiflipper made`
+  are ours.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -230,8 +235,8 @@ They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we ar
 - Each request has a process of its own, so none sees what another one left.
 - Chance gives 1, 2, 3 and so on, and the clock always says the same.
 
-A thread takes its turn when the one before it [waits](shim/worker.c), and the clock only goes by then. For Bad KB, [a
-computer](shim/computer.c) takes each report at once. So the times are those that the script asks for, and not how
+A thread takes its turn when the one before it [waits](shim/worker.c), and the clock only goes by then. For Bad KB and U2F,
+[a computer](shim/computer.c) takes each report at once. So the times are those that the script asks for, and not how
 fast a real computer listens. It never answers `SET_REPORT`, because the interface refuses it.
 
 C also lets a program read past an array or before a variable is set, and the oracle does not see that. Such an answer
@@ -258,11 +263,12 @@ answer, and only a device can say. Each model is only as good as this:
   comparator of a Flipper sees a Cyfral or a Metakom is not in here.
 - **The sub-GHz app** ([`subghz_use.c`](src/subghz_use.c)) is what `subghz_scene_transmitter.c` and the menu of the signal
   settings do, in our words, around Momentum's encoders.
-- **The cipher of the Flipper** changes nothing here, so the key files of U2F show their keys.
+- **The cipher of the Flipper** ([`hardware.c`](shim/hardware.c)) has made-up keys for U2F, and changes nothing for the
+  keystore of sub-GHz.
 
 What it does not have: the other workers, the sensors that Momentum compiles and leaves out of its list (weather, TPMS,
 POCSAG), the way a plugin finds out what card it has and asks for its blocks with keys of its own (`verify` and `read`),
-the frames of U2F on USB (`u2f_hid.c`), and the radios themselves.
+and the radios themselves.
 
 ARM can join a multiplication and an addition of floats into one step with one rounding, and x86 does not, so the last
 digit of a float can differ. `strtof` is glibc's.
@@ -352,13 +358,6 @@ Each has an input that shows it. We decide case by case whether to do the same.
   with MATCH ROM hears nothing. And a DS1990 that is played answers a search for another key to its end.
 - **A Metakom whose parity is wrong is saved and sent, and nobody hears it.**
 
-### U2F
-
-- **A counter that cannot be read starts again at 0 without a word.** A site takes that for a copy of the key and can refuse
-  it for good.
-- **The key files end with 16 bytes that were in memory.** `u2f_data_key_generate` writes 48, and only 32 are set.
-- **A press is used up by a login that is refused,** so a browser that tries two handles needs a second one.
-
 ### Bad KB
 
 Our own code does otherwise in all of these. [Its test](../../protocols/badusb/tests/scripts/momentum.rs) has a list of
@@ -429,6 +428,28 @@ And a script that waits for the button of the Flipper cannot be paused in Moment
   one record that is not understood says nothing at all of the others.
 - **Block 0 counts as a block with a value.** `nfc access 0 FF0F00`: nobody may write it, and Momentum takes that for a sign
   of a value block.
+
+### U2F
+
+Our own code does otherwise in all of these. [Its test](../../protocols/u2f/tests/momentum.rs) has a list of the cases,
+with what we answer instead.
+
+- **A touch goes to whoever asks next.** The person agrees to register at one site, and if another program asks first, it is
+  registered at that one. See `a touch for another site`. A request that only checks a key uses the touch up.
+- **A key file that cannot be read is replaced by a new key,** and every registration is lost without a word: `a damaged
+  key`. A counter file that cannot be read starts again from 0, and a site that remembers more locks the key out.
+- **It asks for a touch before it looks whose key it is,** so with two keys plugged in this one asks for the other's sites:
+  `a key of someone else`.
+- **Any consent but the usual one signs without asking.** The specification knows only 8 for that. The signature does say
+  that nobody agreed.
+- **The length and the class of a message do not count.** Half a registration is answered with a question.
+- **It has one error for all, `1`, and often none.** A program that comes in between ends the message of the first one, and
+  neither hears of it. A message that stops is waited for without end.
+- **It does as if it had no lock, and has half of one.** `LOCK` gets no answer. When the time is over, one more request is
+  refused, and all later locks end at once, because nobody takes back the signal that the time is over (read in `u2f_hid.c`).
+- **Starting over on a channel is refused.** Google's own test of a key asks for it.
+- **A signature leaves even when the counter could not be saved.** Read in `u2f_authenticate`, which does not look at what
+  `u2f_data_cnt_write` says.
 
 ### Flipper Format
 

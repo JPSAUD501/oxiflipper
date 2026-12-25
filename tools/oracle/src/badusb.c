@@ -79,14 +79,6 @@ static void plan(BadUsbScript* script, const char* text) {
     refuse("%s is not an event", text);
 }
 
-static void put_string(const char* key, const struct usb_string_descriptor* string) {
-    char text[HID_MANUF_PRODUCT_NAME_LEN] = {0};
-    for(size_t i = 0; string && i < (string->bLength - 2u) / 2; i++) {
-        text[i] = string->wString[i];
-    }
-    put_text(key, text);
-}
-
 static void put_identity(const Computer* seen) {
     open_object("identity");
     if(seen->is_bluetooth) {
@@ -97,8 +89,8 @@ static void put_identity(const Computer* seen) {
     } else {
         put_number("vendor", seen->usb->dev_descr->idVendor);
         put_number("product", seen->usb->dev_descr->idProduct);
-        put_string("manufacturer", seen->usb->str_manuf_descr);
-        put_string("product_name", seen->usb->str_prod_descr);
+        computer_put_string("manufacturer", seen->usb->str_manuf_descr);
+        computer_put_string("product_name", seen->usb->str_prod_descr);
     }
     close_object();
 }

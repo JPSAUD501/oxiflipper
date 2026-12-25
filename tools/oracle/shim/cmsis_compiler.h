@@ -19,3 +19,7 @@ typedef struct {
 
 uint32_t cycles_now(void);
 #define DWT (&(Cycles){cycles_now()})
+
+static inline uint32_t __REV(uint32_t value) {
+    return __builtin_bswap32(value);
+}

@@ -2,18 +2,21 @@
 
 use crate::{
     Icon,
-    action::{Action, ROW, Sends, filled},
+    action::{Action, Aside, ROW, draw_wait, filled},
     canvas::{Area, Canvas},
     drawing,
     drawing::Drawing,
     frame::Ink,
     keys::{Key, Touch},
     letters::{Align, LINE, Label, Rule, Weight},
-    message::{Message, Progress},
+    message::Message,
 };
 
 pub(crate) const TO_LEFT: Drawing = drawing!("..#" ".##" "###" ".##" "..#");
 pub(crate) const TO_RIGHT: Drawing = drawing!("#.." "##." "###" "##." "#..");
+/// The same while it is too early for what they do.
+pub(crate) const EARLY_LEFT: Drawing = drawing!("..#" ".#." "#.." ".#." "..#");
+pub(crate) const EARLY_RIGHT: Drawing = drawing!("#.." ".#." "..#" ".#." "#..");
 pub(crate) const TO_UP: Drawing = drawing!("..#.." ".###." "#####");
 pub(crate) const TO_DOWN: Drawing = drawing!("#####" ".###." "..#..");
 /// Full is on and empty is off, also when the row is selected. The knob is on the side that says the same.
@@ -40,7 +43,7 @@ const CHOSEN: Drawing = drawing!("......#" ".....##" "#...##." "##.##.." ".###..
 /// Four bars and the gaps between them.
 const STRENGTH: i32 = 7;
 /// The arrows on both sides of a choice, and their air.
-const ARROWS: i32 = 14;
+const ARROWS: i32 = 13;
 /// The bar in the place of the arrows, while a name goes by.
 const WAIT: i32 = 20;
 /// The dots in the place of a value that only fits when its row is selected.
@@ -55,8 +58,8 @@ pub enum Detail<'a> {
     None,
     /// Something to read: how many, how long ago. What a radio, a tag or a file gave is a [`Name`](crate::Name).
     Text(Label<'a>),
-    /// The same, for what changes by itself again and again and does not matter to what OK does: "−67 dBm", "2 s ago". A
-    /// held key gets to its end while it changes, when the event that brings it is a `Change::Stay`.
+    /// The same, for what changes by itself again and again and does not matter to what OK does: "−67 dBm", "2 s ago".
+    /// A held key gets to its end while it changes, when the event that brings it is a `Change::Stay`.
     News(Label<'a>),
     /// A setting that Left and Right change on the spot.
     Choice(Label<'a>),
@@ -88,7 +91,7 @@ pub struct Row<'a> {
 struct Places {
     name: Area,
     has_label: bool,
-    /// It is held, so what it does has to be there. It goes after the end of a long name.
+    /// It sends or cannot be taken back, so what it does has to be there. It goes after the end of a long name.
     is_label_last: bool,
     /// The value has rows of its own, under the name. While the row is not selected it only has them to say so.
     is_under: bool,
@@ -147,12 +150,13 @@ impl<'a> Row<'a> {
         } else if !selected && needed + HIDDEN + 4 <= name.width {
             name.take_right(HIDDEN + 4);
         }
-        // Beside a switch, the word would only repeat what it says. What is held is never left out.
-        let label = action.filter(|_| !self.is_action);
-        let has_label = label.is_some_and(|action| {
-            (action.held || !matches!(self.detail, Detail::Switch(_))) && needed + action.width() + 5 <= name.width
-        });
-        let is_label_last = !has_label && label.is_some_and(|action| action.held);
+        // Beside a switch, the word would only repeat what it says. "Open" may give its place to a long name. What
+        // sends and what is held are always there, or nobody could tell a row that only opens from one that acts at
+        // once.
+        let is_switch = matches!(self.detail, Detail::Switch(_));
+        let label = action.filter(|action| !self.is_action && (action.is_held() || !is_switch));
+        let has_label = label.is_some_and(|action| needed + action.width() + 5 <= name.width);
+        let is_label_last = !has_label && label.is_some_and(|action| action.is_guarded());
         name.take_right(match (label, has_label) {
             (Some(action), true) => action.width() + 5,
             _ if is_label_last => 0,
@@ -168,16 +172,18 @@ impl<'a> Row<'a> {
         places.is_label_last && (count > most || last + label > places.name.width)
     }
 
-    /// In portrait the foot of the screen says what OK does. In a choice it does the same as Right, which has its arrow.
+    /// In portrait the foot of the screen says what OK does. In a choice it does the same as Right, which has its
+    /// arrow.
     fn has_mark(&self, portrait: bool) -> bool {
-        let is_held = self.action.is_some_and(|action| action.held);
+        let is_held = self.action.is_some_and(|action| action.is_held());
         self.is_alone || !portrait && (is_held || !matches!(self.detail, Detail::Choice(_)))
     }
 
-    /// Left and Right do the same as OK here. When it has to be held they only choose, and what sends is OK.
-    fn sends(&self) -> Option<Sends<'a>> {
-        let action = self.action.filter(|action| action.sends && !action.held)?;
-        Some(Sends { words: action.label, repeats: false })
+    /// Left and Right do the same as OK here, and by the same rules. When it has to be held they only choose.
+    fn aside(&self) -> Option<Aside<'a>> {
+        let turns = |action: &Action<'_>| !action.is_held() || matches!(self.detail, Detail::Switch(_));
+        let action = self.action.filter(|action| action.is_guarded() && turns(action))?;
+        Some(Aside { action, is_for_value: false, repeats: false })
     }
 
     /// The selected row says everything. It takes the lines it needs, instead of going by while the person waits.
@@ -224,14 +230,14 @@ impl<'a> Row<'a> {
             }
         }
         let taken = canvas.write_target(self.name, lines, Align::Left, Weight::Regular);
-        let is_target = self.action.is_some_and(|action| action.needs_name());
+        let is_target = self.action.is_some_and(|action| action.is_guarded());
         // An arrow is not there while the name goes by, so the name comes first.
         if let Some(detail) = detail {
-            detail.draw(canvas, true, self.sends(), is_target);
+            detail.draw(canvas, true, self.aside(), is_target);
         }
         if is_under {
             let area = Area::new(0, 1 + (taken + own) * LINE, width, value * LINE);
-            self.detail.draw_under(&mut canvas.part(area), self.sends(), is_target);
+            self.detail.draw_under(&mut canvas.part(area), self.aside(), is_target);
         }
         // An arrow goes on from whatever is there by now. OK is for what the person saw.
         self.detail.aim(canvas);
@@ -257,12 +263,15 @@ impl<'a> Row<'a> {
             } else {
                 action.draw_wait(canvas, x, y, has_label);
             }
-        } else if let (Some(percent), false, false) = (canvas.name_passed(), portrait, is_under) {
+        } else if !portrait && !is_under {
             // The arrows of a choice are its marks, and they are not there yet.
             let place = Area::new(name.right() - WAIT, 2, WAIT, 7);
             if name.x + Weight::Regular.width(self.name.text) + 6 <= place.x {
-                Progress::Known(percent).draw(&mut canvas.part(place));
+                draw_wait(canvas, place);
             }
+        }
+        if is_offered && self.has_mark(portrait) {
+            canvas.press_row_in(Key::Ok, action, canvas.area().inset(1, 1));
         }
         let filled = if fills_row { filled(width, canvas.moment().ok_down_for) } else { width };
         canvas.select(Area { width: filled, ..canvas.area() });
@@ -302,9 +311,9 @@ impl Detail<'_> {
         }
     }
 
-    /// `is_target` is whether OK does something with it that cannot be taken back. Then no two of them look the same, and
-    /// all of a long one goes by first.
-    fn draw(&self, canvas: &mut Canvas<'_>, selected: bool, sends: Option<Sends<'_>>, is_target: bool) {
+    /// `is_target` is whether OK does something with it that cannot be taken back. Then no two of them look the same,
+    /// and all of a long one goes by first.
+    fn draw(&self, canvas: &mut Canvas<'_>, selected: bool, acts: Option<Aside<'_>>, is_target: bool) {
         let right = canvas.width() - 1;
         let write = |canvas: &mut Canvas<'_>, text: Label<'_>, right| {
             self.write(canvas, text, Area::new(0, 1, right, LINE), Align::Right, is_target);
@@ -315,11 +324,22 @@ impl Detail<'_> {
             Self::Choice(text) => {
                 write(canvas, *text, right - 5);
                 if selected {
-                    canvas.draw_arrow(Key::Left, right - text.width(Weight::Regular) - 11, 3, sends);
-                    canvas.draw_arrow(Key::Right, right - 3, 3, sends);
+                    let left = right - text.width(Weight::Regular) - 10;
+                    canvas.draw_arrow(Key::Left, left, 3, acts);
+                    canvas.draw_arrow(Key::Right, right - 3, 3, acts);
+                    // To the end of the row and past it, so that no edge touches the arrow.
+                    press_choice_in(canvas, acts, Area::new(left - 2, 1, canvas.width(), canvas.height() - 2));
                 }
             }
-            Self::Switch(on) => canvas.draw(if *on { &ON } else { &OFF }, right - ON.width(), 2),
+            Self::Switch(on) => {
+                const SIDES: [Key; 2] = [Key::Left, Key::Right];
+                canvas.act_aside(SIDES, acts);
+                canvas.draw(if *on { &ON } else { &OFF }, right - ON.width(), 2);
+                if let Some(Aside { action, .. }) = &acts {
+                    let place = Area::new(right - ON.width() - 1, 1, ON.width() + 2, ON.height() + 2);
+                    SIDES.into_iter().for_each(|key| canvas.press_in(key, action, place));
+                }
+            }
             Self::Chosen(true) => canvas.draw(&CHOSEN, right - CHOSEN.width(), 2),
             Self::More => canvas.draw(&TO_RIGHT, right - TO_RIGHT.width(), 3),
             Self::Carried => {
@@ -344,15 +364,24 @@ impl Detail<'_> {
         }
     }
 
-    fn draw_under(&self, canvas: &mut Canvas<'_>, sends: Option<Sends<'_>>, is_target: bool) {
+    fn draw_under(&self, canvas: &mut Canvas<'_>, acts: Option<Aside<'_>>, is_target: bool) {
         let area = canvas.area();
         let words = area.inset(ARROWS / 2 + 1, 0);
         let (Self::Text(text) | Self::News(text) | Self::Choice(text)) = self else { return };
         self.write(canvas, *text, words, Align::Center, is_target);
         if matches!(self, Self::Choice(_)) {
-            canvas.draw_arrow(Key::Left, 2, area.height / 2 - 2, sends);
-            canvas.draw_arrow(Key::Right, area.width - 5, area.height / 2 - 2, sends);
+            canvas.draw_arrow(Key::Left, 2, area.height / 2 - 2, acts);
+            canvas.draw_arrow(Key::Right, area.width - 5, area.height / 2 - 2, acts);
+            press_choice_in(canvas, acts, Area { height: area.height - 1, ..area.inset(1, 0) });
         }
+    }
+}
+
+/// The value goes with its arrows. One of them alone would look like one more letter of it.
+fn press_choice_in(canvas: &mut Canvas<'_>, acts: Option<Aside<'_>>, area: Area) {
+    if let Some(Aside { action, .. }) = &acts {
+        // OK does the same as Right.
+        [Key::Left, Key::Right, Key::Ok].into_iter().for_each(|key| canvas.press_row_in(key, action, area));
     }
 }
 
@@ -441,6 +470,7 @@ pub fn within(selected: usize, count: usize) -> usize {
 
 /// Where Left and Right go in a long list with no tabs and nothing to change in its rows: a few rows at once.
 pub fn leap(selected: usize, count: usize, touch: Touch) -> usize {
+    let selected = within(selected, count);
     match touch {
         Touch::Press(Key::Left) | Touch::Repeat(Key::Left) => selected.saturating_sub(LEAP),
         Touch::Press(Key::Right) | Touch::Repeat(Key::Right) => (selected + LEAP).min(count.saturating_sub(1)),
@@ -462,14 +492,53 @@ pub(crate) fn scroll_bar(canvas: &mut Canvas<'_>, first: i32, shown: i32, count:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Content, Frame, Moment, Name, Turn, View};
+    use crate::{Content, Fit, Frame, Moment, Name, Turn, View};
 
     #[test]
-    fn what_a_held_ok_does_is_there_however_long_the_name_is() {
-        let long = "Controle_da_garagem_da_casa_de_praia que ninguem usa mais, copia antiga do lado esquerdo 2.sub";
-        let draw = |name, detail, verb, turn| {
+    fn a_leap_begins_at_the_row_that_is_drawn_as_selected() {
+        assert_eq!(leap(299, 200, Touch::Press(Key::Left)), 199 - LEAP);
+        assert_eq!(leap(299, 200, Touch::Press(Key::Right)), 199);
+    }
+
+    #[test]
+    fn the_arrows_of_a_setting_go_by_the_rules_of_its_action() {
+        let actions = [(Action::press("Change"), false), (Action::press("Change").commits(), true)];
+        let details = [Detail::Choice("7 days".into()), Detail::Switch(false)];
+        let kinds = actions.into_iter().flat_map(|(action, commits)| details.map(|detail| (action, commits, detail)));
+        for turn in Turn::ALL {
+            let hold = Action::hold("Change");
             let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| {
-                show(Row::new(Name(name), Action::hold(verb)).icon(Icon::Radio).detail(detail));
+                show(Row::new("Sharing", hold).detail(Detail::Switch(false)));
+            };
+            let list = List { count: 1, selected: 0, row: &row, empty: None };
+            let mut frame = Frame::new();
+            View::new("Settings", Content::List(list)).draw(&mut Canvas::new(&mut frame, turn, Moment::default()));
+            let is_still = |key| frame.is_too_soon(Touch::Press(key)) && frame.is_too_soon(Touch::Repeat(key));
+            assert!(frame.offers(Touch::Hold(Key::Ok)) && is_still(Key::Left) && is_still(Key::Right), "{turn:?}");
+        }
+        for ((action, commits, detail), turn) in kinds.flat_map(|kind| Turn::ALL.map(|turn| (kind, turn))) {
+            let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| {
+                show(Row::new("Captures", action).detail(detail));
+            };
+            let list = List { count: 1, selected: 0, row: &row, empty: None };
+            let mut frame = Frame::new();
+            View::new("Settings", Content::List(list)).draw(&mut Canvas::new(&mut frame, turn, Moment::default()));
+            assert!(frame.fit() == Fit::Whole && frame.offers(Touch::Press(Key::Ok)), "{turn:?}");
+            assert!([Key::Ok, Key::Left, Key::Right].iter().all(|key| frame.commits(*key) == commits), "{turn:?}");
+            // The picture says when it is too early for it.
+            let mut early = Frame::new();
+            let moment = Moment { too_early: [true; 6], ..Moment::default() };
+            View::new("Settings", Content::List(list)).draw(&mut Canvas::new(&mut early, turn, moment));
+            assert!(early.strips().eq(frame.strips()) != commits, "{turn:?}");
+        }
+    }
+
+    #[test]
+    fn what_acts_at_once_says_so_however_long_the_name_is() {
+        let long = "Controle_da_garagem_da_casa_de_praia que ninguem usa mais, copia antiga do lado esquerdo 2.sub";
+        let draw = |name, detail, action, turn| {
+            let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| {
+                show(Row::new(Name(name), action).icon(Icon::Radio).detail(detail));
             };
             let list = List { count: 3, selected: 1, row: &row, empty: None };
             let mut frame = Frame::new();
@@ -482,9 +551,16 @@ mod tests {
                 [Detail::None, Detail::Text("2 min".into()), Detail::Choice("1 s".into()), Detail::Switch(true)];
             for (length, detail) in (1..=long.len()).flat_map(|length| details.map(|detail| (length, detail))) {
                 let name = &long[..length];
-                let (sends, deletes) = (draw(name, detail, "Send", turn), draw(name, detail, "Delete", turn));
-                assert!(sends.offers(Touch::Hold(Key::Ok)) && deletes.offers(Touch::Hold(Key::Ok)), "{name}");
-                assert!(!sends.strips().eq(deletes.strips()), "{turn:?}: {name}");
+                let differ = |one, other| {
+                    let (one, other) = (draw(name, detail, one, turn), draw(name, detail, other, turn));
+                    assert!(one.offers(Touch::Hold(Key::Ok)) && other.offers(Touch::Hold(Key::Ok)), "{name}");
+                    assert!(!one.strips().eq(other.strips()), "{turn:?}: {name}");
+                };
+                differ(Action::hold("Send"), Action::hold("Delete"));
+                // The arrows of a choice and the knob of a switch say what a press does there.
+                if matches!(detail, Detail::None | Detail::Text(_)) {
+                    differ(Action::press("Use").sends(), Action::press("Open"));
+                }
             }
         }
     }

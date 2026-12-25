@@ -4,15 +4,16 @@ use core::fmt;
 
 use crate::{
     Drawing, Icon,
-    action::{Action, Foot},
+    action::{Action, Foot, Needs},
     canvas::{Area, Canvas},
     drawing,
     frame::{Fit, Ink},
     keyboard::{Commands, Keyboard},
-    letters::{Align, LINE, Label, Rule, Weight, fits},
+    letters::{Align, LINE, Label, Rule, Weight, count_lines, fits},
     line::Line,
     list::List,
-    message::{Message, Question},
+    message::{Found, Journey, Message, Question},
+    motion::{self, STEP},
     pad::Pad,
     value::{Details, Dialing, Graph, Page, Value},
 };
@@ -30,22 +31,32 @@ pub struct View<'a> {
     pub action: Option<Action<'a>>,
     /// What Back does, when it does more than go back: "Stops sending".
     pub back: Option<&'a str>,
-    /// What Down opens: "Details", for all there is to know about the thing in the title, and all that can be done with it.
-    /// Only on a [`Content::Message`], a [`Content::Invite`] or a [`Content::Graph`], where Down does nothing else.
+    /// What Down opens: "Details", for all there is to know about the thing in the title, and all that can be done with
+    /// it. Only on a [`Content::Message`], a [`Content::Invite`] or a [`Content::Graph`], where Down does nothing else.
     pub more: Option<&'a str>,
+    /// What Right does, beside what OK does: a script that is paused goes on with it, and OK ends it. It is a press,
+    /// and counts as OK would. Only on a [`Content::Message`] or a [`Content::Graph`], where Right does nothing else.
+    /// On a text it goes on reading.
+    pub right: Option<Action<'a>>,
 }
 
 #[derive(Clone, Copy)]
 pub enum Content<'a> {
     /// Things to choose from. A row that is a [`Name`](crate::Name) is what its own action acts on.
     List(List<'a>),
-    /// What can be done with the thing in the title, or the buttons of its remote. All of it acts on that thing, whatever the
-    /// rows say, so its name has to be read first.
+    /// What can be done with the thing in the title, or the buttons of its remote. All of it acts on that thing,
+    /// whatever the rows say, so its name has to be read first.
     Menu(List<'a>),
     Message(Message<'a>),
-    /// How to use what is in the title: "Hold OK". While a long name goes by OK does nothing yet, so the words come after it.
+    /// How to use what is in the title: "Hold OK". While a long name goes by OK does nothing yet, so the words come
+    /// after it.
     Invite(Message<'a>),
+    /// A long job with an end that the person waits for, such as an update.
+    Journey(Journey<'a>),
+    /// Something that is there in a moment, in our words. They only come when it takes longer than that.
+    Loading(&'a str),
     Question(Question<'a>),
+    Found(Found<'a>),
     Pad(Pad<'a>),
     Value(Value<'a>),
     Dial(Dialing<'a>),
@@ -100,7 +111,16 @@ const BOLT: Drawing = drawing!(
 impl<'a> View<'a> {
     /// `title` is ours, or the [`Name`](crate::Name) of the thing the screen is about.
     pub fn new(title: impl Into<Label<'a>>, content: Content<'a>) -> Self {
-        Self { title: title.into(), tabs: None, status: None, content, action: None, back: None, more: None }
+        Self {
+            title: title.into(),
+            tabs: None,
+            status: None,
+            content,
+            action: None,
+            back: None,
+            more: None,
+            right: None,
+        }
     }
 
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
@@ -139,16 +159,22 @@ impl<'a> View<'a> {
         if self.more.is_some() && !matches!(content, Content::Message(_) | Content::Invite(_) | Content::Graph(_)) {
             canvas.worsen(Fit::Broken);
         }
+        if self.right.is_some() && !matches!(content, Content::Message(_) | Content::Graph(_)) {
+            canvas.worsen(Fit::Broken);
+        }
 
         let part = &mut canvas.part(area);
-        let is_target = self.action.is_some_and(|action| action.needs_name());
+        let is_target = self.is_guarded();
         match content {
             Content::List(list) | Content::Menu(list) => list.draw(part),
             Content::Invite(message) if is_target && !part.can_offer_hold() => {
                 Message { heading: "", body: "", ..*message }.draw(part);
             }
             Content::Message(message) | Content::Invite(message) => message.draw(part),
+            Content::Journey(journey) => journey.draw(part),
+            Content::Loading(words) => load(part, words),
             Content::Question(question) => question.draw(part),
+            Content::Found(found) => found.draw(part),
             Content::Pad(pad) => pad.draw(part),
             Content::Value(value) => value.draw(part),
             Content::Dial(dialing) => dialing.draw(part),
@@ -164,6 +190,11 @@ impl<'a> View<'a> {
         self.foot(content, portrait, &mut |part| part.draw(&mut canvas.part(foot)));
     }
 
+    /// Whether something here acts on the thing in the title.
+    fn is_guarded(&self) -> bool {
+        self.action.into_iter().chain(self.right).any(|action| action.is_guarded())
+    }
+
     /// Gives the foot of this screen to whoever draws it.
     fn foot(&self, content: &Content<'_>, portrait: bool, show: &mut dyn FnMut(Foot<'_>)) {
         let state = match content {
@@ -175,7 +206,7 @@ impl<'a> View<'a> {
         let has_rule = portrait || list.is_none();
         let keeps_place = portrait && list.is_some_and(|list| list.selected().is_some());
         let mut show = |action: Option<Action<'_>>| {
-            show(Foot { action, back: self.back, more: self.more, state, has_rule, keeps_place });
+            show(Foot { action, back: self.back, more: self.more, right: self.right, state, has_rule, keeps_place });
         };
         match list {
             // In landscape the row itself says what OK does with it.
@@ -200,10 +231,20 @@ impl<'a> View<'a> {
                 // It may be done to the thing in the title, or to one of the others, and nothing says which.
                 if self.title.rule == Rule::Name
                     && !has_own_name
-                    && row.action.is_some_and(|action| action.needs_name())
+                    && row.action.is_some_and(|action| action.is_guarded())
                 {
                     canvas.worsen(Fit::Broken);
                 }
+            });
+        }
+        // In a menu the name of a row is only what is done, or what is changed.
+        if let (Content::Menu(list), Rule::Ours) = (content, self.title.rule) {
+            list.selected().into_iter().for_each(|selected| {
+                (list.row)(selected, &mut |row| {
+                    if row.action.is_some_and(|action| action.needs() == Needs::Name) {
+                        canvas.worsen(Fit::Broken);
+                    }
+                });
             });
         }
         // What is done to a thing is the same from any list that has it.
@@ -211,7 +252,8 @@ impl<'a> View<'a> {
             if self.title.rule == Rule::Name {
                 canvas.aim_at_name(self.title.text);
             } else {
-                // Our own words may tick: "Playing 0:12". What cannot be taken back is still only done under the same ones.
+                // Our own words may tick: "Playing 0:12". What cannot be taken back is still only done under the same
+                // ones.
                 canvas.aim_with_words(self.title.text);
             }
         }
@@ -240,9 +282,9 @@ impl<'a> View<'a> {
             canvas.write(count.as_str(), room.right(), room.y + 1, Align::Right, Weight::Regular);
             room.take_right(Weight::Regular.width(count.as_str()) + 4);
         }
-        // Where OK acts on the thing in the title, its name has the lines it needs. Any name typed here fits whole. Where it
-        // only says what goes on, the rest of the picture matters more.
-        let is_target = self.action.is_some_and(|action| action.needs_name());
+        // Where OK acts on the thing in the title, its name has the lines it needs. Any name typed here fits whole.
+        // Where it only says what goes on, the rest of the picture matters more.
+        let is_target = self.is_guarded();
         let is_about_title = is_menu
             || matches!(content, Content::Message(_) | Content::Invite(_) | Content::Details(_) | Content::Page(_));
         let most = match (content, portrait) {
@@ -262,7 +304,8 @@ impl<'a> View<'a> {
         let weight = self.title.weight(room.width, most);
         room.height = self.title.lines(room.width, weight).min(most) * LINE;
         let align = if portrait && self.tabs.is_some() { Align::Center } else { Align::Left };
-        // The next screens may have less room for it than the row that opened them. Who read it there does not wait here.
+        // The next screens may have less room for it than the row that opened them. Who read it there does not wait
+        // here.
         let is_remote = matches!(content, Content::Pad(_) | Content::Value(Value { sends: true, .. }));
         if is_about_title || is_remote || (is_target && list.is_none()) {
             canvas.write_target(self.title, room, align, weight);
@@ -278,11 +321,27 @@ impl<'a> View<'a> {
         let is_tight = !portrait && (self.tabs.is_some() || list.is_some_and(|list| list.overflows(area.height - 2)));
         if !is_tight {
             let line = area.take_top(2);
-            if self.tabs.is_none() {
+            // The field of a keyboard has a line of its own.
+            if self.tabs.is_none() && !matches!(content, Content::Keyboard { .. }) {
                 canvas.part(line).rule(1);
             }
         }
     }
+}
+
+/// What takes less than this is not worth a picture that goes away again.
+const PATIENCE: u32 = 4 * STEP;
+
+fn load(canvas: &mut Canvas<'_>, words: &str) {
+    let Some(age) = canvas.moment().age.checked_sub(PATIENCE) else { return };
+    let mut area = canvas.area().inset(2, 0);
+    let height = count_lines(words, area.width, Weight::Regular) * LINE;
+    area.take_top((area.height - height - 16) / 2);
+    let way = area.take_top(8);
+    let way = way.center(way.width.min(72), 8);
+    motion::swim(&mut canvas.part(way), age);
+    area.take_top(6);
+    canvas.write_lines(words, area, Align::Center, Weight::Regular);
 }
 
 impl<'a> Content<'a> {
@@ -373,8 +432,32 @@ mod tests {
         }
     }
 
-    /// What the person reads is what they allow. When any of it changes, a key that is on its way is for something else.
-    /// Only [`Detail::News`] and what moves by itself, such as [`Progress`], say that they do not matter.
+    /// The first part is often the slowest, and that is where a person wonders whether it stopped.
+    #[test]
+    fn a_job_that_goes_on_moves_however_little_is_done() {
+        for (turn, percent) in Turn::ALL.into_iter().flat_map(|turn| (0..=100).map(move |percent| (turn, percent))) {
+            let count_changes = |progress| {
+                let draw = |step| {
+                    let mut frame = Frame::new();
+                    let message = Message {
+                        picture: Picture::Icon(Icon::Card),
+                        heading: "Reading",
+                        body: "",
+                        progress: Some(progress),
+                    };
+                    let moment = Moment { age: 10_000 + step * STEP, ..Moment::default() };
+                    View::new("Card", Content::Message(message)).draw(&mut Canvas::new(&mut frame, turn, moment));
+                    frame
+                };
+                (0..40).filter(|step| draw(*step) != draw(step + 1)).count()
+            };
+            assert!(count_changes(Progress::Known(percent)) > 3, "{turn:?} {percent}");
+            assert_eq!(count_changes(Progress::Paused(percent)), 0);
+        }
+    }
+
+    /// What the person reads is what they allow. When any of it changes, a key that is on its way is for something
+    /// else. Only [`Detail::News`] and what moves by itself, such as [`Progress`], say that they do not matter.
     #[test]
     fn a_held_ok_is_for_every_word_on_the_picture() {
         const WORDS: usize = 4;
@@ -507,29 +590,72 @@ mod tests {
         }
     }
 
+    /// Two rooms have the same menu, whatever its rows are called.
+    #[test]
+    fn a_menu_that_sends_says_to_what_in_its_title() {
+        let fit = |turn, title: Label<'_>, action| {
+            let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| {
+                show(Row::new(Name("Modo"), action).detail(Detail::Choice("Frio".into())));
+            };
+            let list = List { count: 1, selected: 0, row: &row, empty: None };
+            let mut frame = Frame::new();
+            View::new(title, Content::Menu(list)).draw(&mut Canvas::new(&mut frame, turn, Moment::default()));
+            frame.fit()
+        };
+        let (send, open) = (Action::press("Mudar").sends(), Action::press("Mudar"));
+        for turn in Turn::ALL {
+            assert_eq!(fit(turn, "Quarto".into(), send), Fit::Broken, "{turn:?}");
+            assert_eq!(fit(turn, "Quarto".into(), open), Fit::Whole, "{turn:?}");
+            assert_eq!(fit(turn, Name("Quarto").into(), send), Fit::Whole, "{turn:?}");
+        }
+    }
+
+    /// What sends says to what by a name, whichever key does it. For anything else our words are enough.
+    #[test]
+    fn what_right_does_goes_by_the_rules_of_its_action() {
+        let words = Message { picture: Picture::Icon(Icon::Card), heading: "7 days", body: "", progress: None };
+        let draw = |turn, title: Label<'_>, right, too_early| {
+            let mut frame = Frame::new();
+            let canvas = &mut Canvas::new(&mut frame, turn, Moment { too_early, ..Moment::default() });
+            View { right: Some(right), ..View::new(title, Content::Message(words)) }.draw(canvas);
+            frame
+        };
+        let (delete, send) = (Action::press("Apagar").commits(), Action::press("Enviar").sends());
+        for turn in Turn::ALL {
+            let frame = draw(turn, "Capturas".into(), delete, [false; 6]);
+            assert!(frame.fit() == Fit::Whole && frame.commits(Key::Right), "{turn:?}");
+            assert!(!frame.strips().eq(draw(turn, "Capturas".into(), delete, [true; 6]).strips()), "{turn:?}");
+            assert!(draw(turn, Name("Portão").into(), send, [false; 6]).sends(Touch::Press(Key::Right)), "{turn:?}");
+            assert_eq!(draw(turn, "Portão".into(), send, [false; 6]).fit(), Fit::Broken, "{turn:?}");
+        }
+    }
+
     /// A key that went down for one number does not send another one.
     #[test]
-    fn ok_is_for_the_value_that_was_there() {
+    fn a_key_is_for_the_value_that_was_there() {
         const SEND: Action<'static> = Action::press("Enviar").sends();
-        fn meaning(turn: Turn, content: Content<'_>) -> Option<Meaning> {
+        /// Of OK, and of Right where it does something.
+        fn meanings(turn: Turn, content: Content<'_>) -> [Option<Meaning>; 2] {
             let mut frame = Frame::new();
             let action = content.list().is_none().then_some(SEND);
-            let view = View { action, ..View::new(Name("Portão"), content) };
+            let right = matches!(content, Content::Graph(_)).then_some(SEND);
+            let view = View { action, right, ..View::new(Name("Portão"), content) };
             view.draw(&mut Canvas::new(&mut frame, turn, Moment::default()));
             assert!(frame.sends(Touch::Press(Key::Ok)));
-            frame.meaning(Key::Ok)
+            [Key::Ok, Key::Right].map(|key| frame.meaning(key))
         }
         for turn in Turn::ALL {
             let dial =
-                |number| meaning(turn, Content::Dial(Dialing { dial: &Dial::new(number), unit: "MHz", note: "" }));
+                |number| meanings(turn, Content::Dial(Dialing { dial: &Dial::new(number), unit: "MHz", note: "" }));
             let graph =
-                |number| meaning(turn, Content::Graph(Graph { number, unit: "MHz", samples: &[], threshold: 45 }));
+                |number| meanings(turn, Content::Graph(Graph { number, unit: "MHz", samples: &[], threshold: 45 }));
             let row = |detail: Detail<'_>| {
                 let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| show(Row::new("Modo", SEND).detail(detail));
-                meaning(turn, Content::Menu(List { count: 1, selected: 0, row: &row, empty: None }))
+                meanings(turn, Content::Menu(List { count: 1, selected: 0, row: &row, empty: None }))
             };
             assert!(dial("433.920") != dial("315.000") && dial("433.920") == dial("433.920"), "{turn:?}");
-            assert!(graph("433.92") != graph("315.00"), "{turn:?}");
+            let ([ok, right], other) = (graph("433.92"), graph("315.00"));
+            assert!(right.is_some() && ok != other[0] && right != other[1], "{turn:?}");
             assert!(row(Detail::Choice("Frio".into())) != row(Detail::Choice("Quente".into())), "{turn:?}");
             assert!(row(Detail::Switch(true)) != row(Detail::Switch(false)), "{turn:?}");
         }
@@ -717,7 +843,7 @@ mod tests {
                     let view = View { title: Name(&name[..end]).into(), ..view };
                     let mut frame = Frame::new();
                     view.draw(&mut Canvas::new(&mut frame, turn, Moment { age: 60_000, ..Moment::default() }));
-                    let touch = if action.held { Touch::Hold(Key::Ok) } else { Touch::Press(Key::Ok) };
+                    let touch = if action.is_held() { Touch::Hold(Key::Ok) } else { Touch::Press(Key::Ok) };
                     assert!(frame.offers(touch), "{turn:?}: {at} with {:?}", &name[..end]);
                 }
             }

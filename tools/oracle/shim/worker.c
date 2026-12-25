@@ -39,6 +39,15 @@ static FuriThread* thread;
 static ucontext_t waiting_place;
 static bool in_thread;
 
+// One is enough: only U2F has a timer.
+struct FuriTimer {
+    FuriTimerCallback callback;
+    void* context;
+    uint32_t ends;
+};
+
+static FuriTimer timer = {.ends = UINT32_MAX};
+
 uint32_t worker_now(void) {
     return now;
 }
@@ -56,6 +65,13 @@ void worker_run(uint32_t last_flags) {
 }
 
 static bool next_event(uint32_t until) {
+    uint32_t next_plan = plans_done < plans_count ? plans[plans_done].at : UINT32_MAX;
+    if(timer.ends != UINT32_MAX && timer.ends <= MIN(until, next_plan)) {
+        now = MAX(now, timer.ends);
+        timer.ends = UINT32_MAX;
+        timer.callback(timer.context);
+        return true;
+    }
     if(plans_done == plans_count || plans[plans_done].at > until) return false;
     const Plan* plan = &plans[plans_done++];
     now = MAX(now, plan->at);
@@ -160,6 +176,27 @@ __FuriCriticalInfo __furi_critical_enter(void) {
 
 void __furi_critical_exit(__FuriCriticalInfo info) {
     UNUSED(info);
+}
+
+FuriTimer* furi_timer_alloc(FuriTimerCallback callback, FuriTimerType type, void* context) {
+    furi_check(type == FuriTimerTypeOnce && !timer.callback);
+    timer.callback = callback;
+    timer.context = context;
+    return &timer;
+}
+
+void furi_timer_free(FuriTimer* freed) {
+    freed->callback = NULL;
+}
+
+FuriStatus furi_timer_start(FuriTimer* started, uint32_t ticks) {
+    started->ends = now + ticks;
+    return FuriStatusOk;
+}
+
+FuriStatus furi_timer_stop(FuriTimer* stopped) {
+    stopped->ends = UINT32_MAX;
+    return FuriStatusOk;
 }
 
 FuriThread* furi_thread_alloc_ex(

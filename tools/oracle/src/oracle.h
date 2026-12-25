@@ -79,3 +79,4 @@ void answer_subghz(Words* words);
 void answer_nfc(Words* words);
 void nfc_describe(Words* words);
 void answer_ibutton(Words* words);
+void answer_u2f(Words* words);

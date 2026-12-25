@@ -3,7 +3,7 @@
 use core::cell::Cell;
 
 use crate::{
-    action::{ROW, Sends},
+    action::{Aside, ROW},
     canvas::{Area, Canvas},
     drawing,
     drawing::Drawing,
@@ -39,7 +39,8 @@ pub struct Value<'a> {
     pub state: &'a str,
     /// Each change is sent as it is made, as with an [`Action::sends`](crate::Action::sends).
     pub sends: bool,
-    /// The key that was just used, as on a [`Pad`](crate::Pad). At its end the number stays the same, and this still shows.
+    /// The key that was just used, as on a [`Pad`](crate::Pad). At its end the number stays the same, and this still
+    /// shows.
     pub pressed: Option<Key>,
 }
 
@@ -80,8 +81,8 @@ impl Value<'_> {
         aim_with_facts(canvas, self.facts);
     }
 
-    /// What Up or Down does, to be told apart from the same key for another number of the same thing: a temperature is not
-    /// a time. The number itself may change while the key is down, and what comes with it stays.
+    /// What Up or Down does, to be told apart from the same key for another number of the same thing: a temperature is
+    /// not a time. The number itself may change while the key is down, and what comes with it stays.
     fn step(&self, sign: &str) -> Line {
         let mut step = Line::from_format(format_args!("{sign}"));
         let is_of_number = |letter: &char| letter.is_ascii_digit() || matches!(letter, '-' | '−' | '+' | '.' | ',');
@@ -109,7 +110,7 @@ impl Value<'_> {
         // The arrows go over the digits and leave out the unit.
         let middle = place.x + numerals_width(self.number.trim_end_matches('°')) / 2;
         let (more, less) = (self.step("+"), self.step("−"));
-        let [more, less] = [&more, &less].map(|step| Sends { words: step.as_str(), repeats: true });
+        let [more, less] = [&more, &less].map(|step| Aside::sends(step.as_str(), true));
         canvas.draw_arrow(Key::Up, middle - 2, place.y - 6, self.sends.then_some(more));
         canvas.draw_arrow(Key::Down, middle - 2, place.bottom() + 3, self.sends.then_some(less));
         for (key, y) in [(Key::Up, place.y - 7), (Key::Down, place.bottom() + 2)] {
@@ -179,7 +180,8 @@ impl Packing {
 }
 
 impl Fact<'_> {
-    /// In a place this wide, beside a large number: its value has a line of its own when it does not fit after the name.
+    /// In a place this wide, beside a large number: its value has a line of its own when it does not fit after the
+    /// name.
     fn height_as(&self, packing: Packing, width: i32) -> i32 {
         let (weight, arrows) = match packing {
             Packing::Airy | Packing::Close => (Weight::Bold, if self.sideways { 18 } else { 9 }),
@@ -211,7 +213,7 @@ impl Fact<'_> {
             canvas.write(short.as_str(), right, y, Align::Right, weight);
             canvas.worsen(Fit::Shortened);
         }
-        let sends = of.sends.then_some(Sends { words: self.name, repeats: false });
+        let sends = of.sends.then_some(Aside::sends(self.name, false));
         if self.sideways {
             for (key, x) in [(Key::Left, right - width - 6), (Key::Right, right + 3)] {
                 canvas.draw_arrow(key, x, y + 1, sends);
@@ -299,8 +301,8 @@ impl Dialing<'_> {
 
 /// Which of several texts, and how far into it. A text that changes does not move the ones after it.
 type Place = (usize, usize);
-/// Gives where each line starts.
-type Starts<'a> = dyn Fn(&mut dyn FnMut(Place)) + 'a;
+/// Gives where each line starts, and how tall it is.
+type Lines<'a> = dyn Fn(&mut dyn FnMut(Place, i32)) + 'a;
 
 /// How far into a text the person is. It is a place in the text and not a number of lines, because the lines are others
 /// when the device is turned.
@@ -310,37 +312,48 @@ pub struct Scroll {
     at: Cell<Place>,
     /// The lines to go over in the next picture, which knows where they are.
     steps: Cell<i32>,
+    /// The same in pages. Only the picture knows how many lines a page has.
+    pages: Cell<i32>,
 }
 
 impl Scroll {
     /// This many lines under the start.
     pub const fn down(lines: i32) -> Self {
-        Self { at: Cell::new((0, 0)), steps: Cell::new(lines) }
+        Self { at: Cell::new((0, 0)), steps: Cell::new(lines), pages: Cell::new(0) }
     }
 
-    /// Up and Down go line by line.
+    /// Up and Down go line by line, and Left and Right page by page. A page ends with the line that the next one begins
+    /// with, so nobody goes over a line that was not there.
     pub fn touch(&self, touch: Touch) {
-        match touch {
-            Touch::Press(Key::Down) | Touch::Repeat(Key::Down) => self.steps.set(self.steps.get().saturating_add(1)),
-            Touch::Press(Key::Up) | Touch::Repeat(Key::Up) => self.steps.set(self.steps.get().saturating_sub(1)),
-            _ => {}
-        }
+        let (Touch::Press(key) | Touch::Repeat(key)) = touch else { return };
+        let (count, by) = match key {
+            Key::Up => (&self.steps, -1),
+            Key::Down => (&self.steps, 1),
+            Key::Left => (&self.pages, -1),
+            Key::Right => (&self.pages, 1),
+            Key::Ok | Key::Back => return,
+        };
+        count.set(count.get().saturating_add(by));
     }
 
-    /// The first line in sight, and at most this one. `each_start` gives where each line starts. Only the person changes the
-    /// place: what one way to hold the device cannot show is there again in the other.
-    fn first(&self, each_start: &Starts<'_>, furthest: usize) -> usize {
+    /// The first line in sight, and at most this one. Only the person changes the place: what one way to hold the
+    /// device cannot show is there again in the other.
+    fn first(&self, each_line: &Lines<'_>, furthest: usize, height: i32) -> usize {
         let at = self.at.get();
         let (mut line, mut count) = (0_usize, 0);
-        each_start(&mut |start| {
+        each_line(&mut |start, _| {
             line = if start <= at { count } else { line };
             count += 1;
         });
         let line = line.min(furthest);
-        let next = line.saturating_add_signed(self.steps.take() as isize).min(furthest);
+        let mut next = line.saturating_add_signed(self.steps.take() as isize).min(furthest);
+        let pages = self.pages.take();
+        for _ in 0..pages.unsigned_abs() {
+            next = Self::page_from(each_line, next, height, pages > 0).min(furthest);
+        }
         if next != line {
             let mut index = 0;
-            each_start(&mut |start| {
+            each_line(&mut |start, _| {
                 if index == next {
                     self.at.set(start);
                 }
@@ -351,16 +364,43 @@ impl Scroll {
     }
 }
 
+impl Scroll {
+    /// The first line of the page after the one that starts with this line, or of the one before it. They share a line,
+    /// when more than one fits.
+    fn page_from(each_line: &Lines<'_>, line: usize, height: i32, is_next: bool) -> usize {
+        // How far down the page starts, or ends.
+        let (mut edge, mut y, mut index) = (0, 0, 0);
+        each_line(&mut |_, tall| {
+            let is_before = if is_next { index < line } else { index <= line };
+            edge += if is_before { tall } else { 0 };
+            index += 1;
+        });
+        let mut page = None;
+        index = 0;
+        each_line(&mut |_, tall| {
+            if is_next && y + tall <= edge + height {
+                page = Some(index);
+            } else if !is_next && y + height >= edge {
+                page = page.or(Some(index));
+            }
+            y += tall;
+            index += 1;
+        });
+        let page = page.unwrap_or(line);
+        if is_next { page.max(line + 1) } else { page.min(line.saturating_sub(1)) }
+    }
+}
+
 /// Where a part of a text starts in it.
 fn start_in(text: &str, part: &str) -> usize {
     part.as_ptr() as usize - text.as_ptr() as usize
 }
 
-/// Everything known about a thing. Up and Down go through it line by line.
+/// Everything known about a thing: see [`Scroll::touch`].
 #[derive(Clone, Copy)]
 pub struct Details<'a> {
-    /// The names are ours, and a value can come from anywhere. Where OK does something that takes the name of a thing, every
-    /// letter and space of a value is told apart, as in a [`Page`] that OK runs.
+    /// The names are ours, and a value can come from anywhere. Where OK does something that takes the name of a thing,
+    /// every letter and space of a value is told apart, as in a [`Page`] that OK runs.
     pub facts: &'a [Fact<'a>],
     pub scroll: &'a Scroll,
 }
@@ -417,7 +457,10 @@ impl<'a> Details<'a> {
             furthest += usize::from(below > height);
             below -= part.height();
         });
-        let first = self.scroll.first(&|show| self.each(width, is_exact, &mut |start, _| show(start)), furthest);
+        let each_line = |show: &mut dyn FnMut(Place, i32)| {
+            self.each(width, is_exact, &mut |start, part| show(start, part.height()));
+        };
+        let first = self.scroll.first(&each_line, furthest, height);
         // OK is about all of it, and not only what is in sight.
         aim_with_facts(canvas, self.facts);
         for fact in self.facts {
@@ -465,7 +508,7 @@ impl<'a> Details<'a> {
 /// Before a line that goes on from the one over it.
 const GOES_ON: Drawing = drawing!("#...." "#..#." "#####" "...#.");
 
-/// A text to read. Up and Down go line by line.
+/// A text to read: see [`Scroll::touch`].
 #[derive(Clone, Copy)]
 pub struct Page<'a> {
     pub text: &'a str,
@@ -489,7 +532,9 @@ impl Page<'_> {
         let (mut count, shown) = (0_usize, (canvas.height() / LINE) as usize);
         each(&mut |_| count += 1);
         let furthest = count.saturating_sub(shown);
-        let first = self.scroll.first(&|show| each(&mut |line| show((0, start_in(self.text, line.line)))), furthest);
+        let each_line =
+            |show: &mut dyn FnMut(Place, i32)| each(&mut |line| show((0, start_in(self.text, line.line)), LINE));
+        let first = self.scroll.first(&each_line, furthest, canvas.height());
         if furthest > 0 {
             let bar = canvas.area().take_right(3);
             scroll_bar(&mut canvas.part(bar), first as i32, shown as i32, count as i32);
@@ -669,6 +714,58 @@ mod tests {
                 scroll.touch(Touch::Press(Key::Down));
                 assert!(draw(&scroll, turn) == before);
             }
+        }
+    }
+
+    /// OK runs or writes all of it, so who goes through it page by page has to see all of it.
+    #[test]
+    fn no_page_goes_over_a_line_that_was_not_there() {
+        const LINES: usize = 40;
+        let text = (0..LINES).map(|line| std::format!("L{line:02}\n")).collect::<String>();
+        let facts = [Fact::new("Id", "7"); LINES];
+        let titles = ["demo.txt", "remote_of_the_gate_at_home_old_201.sub", &"long_name_".repeat(6)];
+        let draw = |name, scroll: &Scroll, is_page, turn| {
+            let content = match is_page {
+                true => Content::Page(Page { text: &text, scroll }),
+                false => Content::Details(Details { facts: &facts, scroll }),
+            };
+            let view = View { action: Some(Action::press("Run").sends()), ..View::new(Name(name), content) };
+            view.draw(&mut Canvas::new(&mut Frame::new(), turn, Moment::default()));
+            let (fact, letter) = scroll.at.get();
+            if is_page { letter / 4 } else { fact / 2 }
+        };
+        for (turn, name) in Turn::ALL.into_iter().flat_map(|turn| titles.map(|name| (turn, name))) {
+            for is_page in [true, false] {
+                let furthest = draw(name, &Scroll::down(i32::MAX), is_page, turn);
+                let shown = LINES - furthest;
+                for (key, start, end) in [(Key::Right, 0, furthest), (Key::Left, i32::MAX, 0)] {
+                    let scroll = Scroll::down(start);
+                    let mut at = draw(name, &scroll, is_page, turn);
+                    while at != end {
+                        scroll.touch(Touch::Press(key));
+                        let next = draw(name, &scroll, is_page, turn);
+                        let lines = next.abs_diff(at);
+                        assert!((1..shown.max(2)).contains(&lines), "{turn:?} {name} {key:?}: {lines} of {shown}");
+                        at = next;
+                    }
+                }
+            }
+        }
+    }
+
+    /// However tall its lines are.
+    #[test]
+    fn a_page_has_as_much_as_fits_and_a_line_of_the_one_before() {
+        let tall = [11, 10, 10, 10, 11, 11, 10, 11, 10, 10, 10, 10, 10, 11];
+        let sum = |from: usize, to: usize| tall[from..=to].iter().sum::<i32>();
+        let each_line = |show: &mut dyn FnMut(Place, i32)| tall.iter().for_each(|tall| show((0, 0), *tall));
+        for (height, line) in (5..70).flat_map(|height| (0..tall.len()).map(move |line| (height, line))) {
+            let next = Scroll::page_from(&each_line, line, height, true);
+            assert!(next == line + 1 || sum(line, next) <= height && next < tall.len(), "{height} {line}: {next}");
+            assert!(next + 1 >= tall.len() || sum(line, next + 1) > height, "{height} {line}: {next}");
+            let before = Scroll::page_from(&each_line, line, height, false);
+            assert!(before == line.saturating_sub(1) || sum(before, line) <= height, "{height} {line}: {before}");
+            assert!(before == 0 || sum(before - 1, line) > height, "{height} {line}: {before}");
         }
     }
 
