@@ -1,0 +1,29 @@
+Build QEMU for this board alone and without a window: nothing else is run, it needs fewer packages, and it is
+built in about a minute on a fast computer.
+
+diff --git a/qemu/flipper.mak b/qemu/flipper.mak
+new file mode 100644
+index 0000000..c55112d
+--- /dev/null
++++ b/qemu/flipper.mak
+@@ -0,0 +1,3 @@
++CONFIG_FLIPPER_ZERO=y
++# QEMU's ARM CPU does not link without it
++CONFIG_ARM_GICV5=y
+diff --git a/scripts/setup_qemu.sh b/scripts/setup_qemu.sh
+index 7721a87..94ddec0 100755
+--- a/scripts/setup_qemu.sh
++++ b/scripts/setup_qemu.sh
+@@ -185,7 +185,11 @@ if [[ ! -f "$BUILD/build.ninja" ]]; then
+     if [[ "$(uname -s)" == Darwin ]]; then
+         ui=(--enable-cocoa --enable-coreaudio --disable-gtk)
+     else
+-        ui=(--enable-gtk)
++        # no window, and no board or device but this one
++        ui=(--without-default-features --enable-tcg --enable-pixman
++            --enable-plugins --enable-tools
++            --without-default-devices --with-devices-arm=flipper)
++        cp "$ROOT/qemu/flipper.mak" "$SRC/configs/devices/arm-softmmu/"
+     fi
+     (cd "$BUILD" && "$SRC/configure" \
+         --target-list=arm-softmmu \

@@ -1,0 +1,39 @@
+LPTIM: do not lose a compare that comes while the model is at work.
+
+The model handled what had happened up to one reading of the clock, and planned what comes next from a second one. A
+compare between the two was neither: it was only seen after the counter had gone round, up to 2 s late. With a firmware
+that keeps time with LPTIM1 this happened about once in ten runs of three seconds.
+
+diff --git a/qemu/hw/arm/flipper/stm32wb55_lptim.c b/qemu/hw/arm/flipper/stm32wb55_lptim.c
+index e191db2..640af4c 100644
+--- a/qemu/hw/arm/flipper/stm32wb55_lptim.c
++++ b/qemu/hw/arm/flipper/stm32wb55_lptim.c
+@@ -92,8 +92,8 @@ static void lptim_schedule(WB55LptimState *s)
+         timer_del(s->timer);
+         return;
+     }
+-    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+-    uint64_t t = lptim_ticks(s, now);
++    /* from the last tick processed, not from now: one in between would be lost */
++    uint64_t t = s->stopped_cnt;
+     uint32_t cmp = s->cmp & 0xFFFF, arr = s->arr & 0xFFFF;
+     uint64_t next;
+ 
+@@ -284,11 +284,17 @@ static void wb55_lptim_write(void *opaque, hwaddr addr, uint64_t val64,
+         }
+         break;
+     case 0x14:
++        if (s->running) {
++            lptim_timer_cb(s);          /* what is past went by the old value */
++        }
+         s->cmp = val & 0xFFFF;
+         s->isr |= ISR_CMPOK;
+         lptim_schedule(s);
+         break;
+     case 0x18:
++        if (s->running) {
++            lptim_timer_cb(s);          /* what is past went by the old value */
++        }
+         s->arr = val & 0xFFFF;
+         s->isr |= ISR_ARROK;
+         lptim_schedule(s);
