@@ -1583,8 +1583,10 @@ dependencies = [
  "oxiflipper-geometry-flip",
  "oxiflipper-jetpack-joyride",
  "oxiflipper-kit",
+ "oxiflipper-minesweeper-redux",
  "oxiflipper-qrcode",
  "oxiflipper-scorched-tanks",
+ "oxiflipper-simon-says",
  "oxiflipper-t-rex-runner",
  "oxiflipper-tetris",
  "oxiflipper-yapinvaders",
@@ -1852,6 +1854,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-minesweeper-redux"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-modules"
 version = "0.1.0"
 dependencies = [
@@ -2011,6 +2024,17 @@ name = "oxiflipper-signal"
 version = "0.1.0"
 dependencies = [
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-simon-says"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
