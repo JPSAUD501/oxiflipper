@@ -51,6 +51,7 @@ mod clock;
 mod loader;
 #[path = "trial/report.rs"]
 mod report;
+#[expect(dead_code, reason = "nobody asks who has it here")]
 #[path = "../src/semaphore.rs"]
 mod semaphore;
 #[path = "../src/time.rs"]

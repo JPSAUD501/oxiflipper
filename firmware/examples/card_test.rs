@@ -24,6 +24,9 @@ use panic_probe as _;
 
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/bluetooth.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod bluetooth;
 #[path = "../src/board.rs"]
 mod board;
 #[path = "../src/bus.rs"]
@@ -36,6 +39,9 @@ mod clock;
 mod display;
 #[path = "../src/feedback.rs"]
 mod feedback;
+#[path = "../src/flash.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod flash;
 #[path = "../src/gauge.rs"]
 mod gauge;
 #[path = "../src/header/mod.rs"]
@@ -50,6 +56,15 @@ mod keys;
 mod light;
 #[path = "../src/power.rs"]
 mod power;
+#[path = "../src/random.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod random;
+#[path = "../src/second_core.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod second_core;
+#[path = "../src/secrets.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod secrets;
 #[path = "../src/semaphore.rs"]
 mod semaphore;
 #[path = "../src/shared.rs"]
@@ -146,6 +161,7 @@ fn main() -> ! {
     for port in header::serial::Which::ALL {
         tasks.spawn(defmt::unwrap!(header::modules::run(port, shared)));
     }
+    tasks.spawn(defmt::unwrap!(bluetooth::run(board.mailbox, &shared.second_core, &shared.random, &shared.bluetooth)));
     let panel = board.identity.panel;
     tasks.spawn(defmt::unwrap!(interface::run(board.display, panel, &shared.display_and_card, board.keys)));
 

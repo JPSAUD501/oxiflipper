@@ -67,6 +67,11 @@ class Trial:
 
     def after(self, mark: bytes) -> bytes | None:
         """What is in memory behind this mark, or nothing while it is not there."""
+        found = self.find(mark)
+        return found and found[1]
+
+    def find(self, mark: bytes) -> tuple[int, bytes] | None:
+        """The same, with its address before it."""
         memory = Path(self.scratch.name) / "ram"
         if self._try(f'pmemsave {RAM} {RAM_SIZE} "{memory}"') is None:
             return None
@@ -74,7 +79,8 @@ class Trial:
         # Linux writes a file that is replaced to the disk at once, and the emulator would stand still for as long.
         memory.unlink()
         at = ram.find(mark)
-        return ram[at + len(mark) :] if at >= 0 else None
+        end = at + len(mark)
+        return (RAM + end, ram[end:]) if at >= 0 else None
 
     def fault(self) -> str:
         """What stopped the chip, or nothing. A panic is one too."""

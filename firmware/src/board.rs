@@ -13,10 +13,15 @@ use oxiflipper_parts::identity::{self, Identity};
 
 use crate::{
     bench::{Bench, Header, Silent},
+    bluetooth::Bluetooth,
     bus::{self, Bus},
     clock, display,
+    flash::Flash,
     interrupts::{self, Direct},
     keys,
+    random::Random,
+    second_core::SecondCore,
+    secrets::Secrets,
     shared::{DisplayAndCard, LowPowerSerial, Probe, Serial, Shared, Speaker, Supply},
     time,
     turns::Turns,
@@ -31,15 +36,13 @@ pub struct Board {
     pub card: Card,
     #[expect(dead_code, reason = "no driver yet")]
     pub usb: Usb,
+    /// How the two cores call each other.
+    pub mailbox: Peri<'static, IPCC>,
+    /// The second core uses it as well, so `semaphore.rs` comes before it.
     #[expect(dead_code, reason = "no driver yet")]
-    pub second_core: SecondCore,
-    #[expect(dead_code, reason = "no driver yet")]
-    pub secrets: Secrets,
+    pub public_key: Peri<'static, PKA>,
     #[expect(dead_code, reason = "no driver yet")]
     pub services: Services,
-    /// For who writes the flash. Reading it needs nobody's leave.
-    #[expect(dead_code, reason = "no driver yet")]
-    pub flash: Peri<'static, FLASH>,
     /// For who runs an app, to keep it to its own memory.
     #[expect(dead_code, reason = "no driver yet")]
     pub memory_protection: cortex_m::peripheral::MPU,
@@ -56,20 +59,6 @@ pub struct Usb {
     pub usb: Peri<'static, USB>,
     pub minus: Peri<'static, PA11>,
     pub plus: Peri<'static, PA12>,
-}
-
-#[expect(dead_code, reason = "no driver yet")]
-pub struct SecondCore {
-    /// How the two cores call each other.
-    pub mailbox: Peri<'static, IPCC>,
-}
-
-/// The second core uses the first two as well, so `semaphore.rs` comes before them.
-#[expect(dead_code, reason = "no driver yet")]
-pub struct Secrets {
-    pub random: Peri<'static, RNG>,
-    pub public_key: Peri<'static, PKA>,
-    pub aes: Peri<'static, AES1>,
 }
 
 #[expect(dead_code, reason = "no driver yet")]
@@ -173,6 +162,11 @@ impl Board {
                     display: Output::new(p.PC11, Level::High, Speed::Low),
                     card: Output::new(p.PC12, Level::High, Speed::Low),
                 }),
+                second_core: SecondCore::new(),
+                secrets: Secrets::new(p.AES1),
+                flash: Flash::new(p.FLASH),
+                random: Random::new(p.RNG),
+                bluetooth: Bluetooth::new(),
                 bus: Bus::new(bus::Wires { i2c: p.I2C1, clock: p.PA9, data: p.PA10 }, bus_speed(&identity)),
             },
             identity,
@@ -191,10 +185,9 @@ impl Board {
             motor: Output::new(p.PA8, Level::Low, Speed::Low),
             card: Card { detect: p.PC10 },
             usb: Usb { usb: p.USB, minus: p.PA11, plus: p.PA12 },
-            second_core: SecondCore { mailbox: p.IPCC },
-            secrets: Secrets { random: p.RNG, public_key: p.PKA, aes: p.AES1 },
+            mailbox: p.IPCC,
+            public_key: p.PKA,
             services: Services { clock: p.RTC, watchdog: p.IWDG, core: core.SCB },
-            flash: p.FLASH,
             memory_protection: core.MPU,
         }
     }

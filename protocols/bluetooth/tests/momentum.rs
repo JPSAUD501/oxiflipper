@@ -235,12 +235,7 @@ fn a_beacon_asks_what_momentum_asks() {
         let mut words = case.name().split(' ');
         let mut number = || words.next().expect("four words").parse::<u32>().expect("it is a number");
         let (least, most, step) = (number(), number(), number());
-        // The steps 0, 25 and 31 of the radio.
-        let power = Power::up_to_dbm(match step {
-            0 => -40,
-            25 => 0,
-            _ => 6,
-        });
+        let power = u8::try_from(step).ok().and_then(Power::of_step).expect("the radio has it");
         let says = case.get("asked").strip_prefix("beacon says ").expect("the data is first");
         let data: Vec<u8> = says
             .as_bytes()

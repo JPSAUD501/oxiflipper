@@ -13,7 +13,12 @@ use embassy_stm32::{
 
 use crate::{
     bench::{Bench, Silent},
+    bluetooth::Bluetooth,
     bus::Bus,
+    flash::Flash,
+    random::Random,
+    second_core::SecondCore,
+    secrets::Secrets,
     turns::{Rest, Turns, close, hold, reset, stop},
 };
 
@@ -26,6 +31,11 @@ pub struct Shared {
     pub speaker: Turns<Speaker>,
     pub supply: Turns<Supply>,
     pub display_and_card: Turns<DisplayAndCard>,
+    pub secrets: Secrets,
+    pub flash: Flash,
+    pub random: Random,
+    pub second_core: SecondCore,
+    pub bluetooth: Bluetooth,
     pub bus: Bus,
 }
 
