@@ -9,5 +9,6 @@ brand = "run --quiet --package oxiflipper-simulator -- brand"
 protocol = "run --quiet --package oxiflipper-protocol-gen"
 modules = "run --quiet --package oxiflipper-pack --"
 
+# The small SHA-256: 360 bytes, where the fast one has 7 KB and only loads a module 10 ms sooner.
 [target.thumbv7em-none-eabihf]
-rustflags = ["-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tdefmt.x"]
+rustflags = ["-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tdefmt.x", "--cfg", 'sha2_backend_soft="compact"']
