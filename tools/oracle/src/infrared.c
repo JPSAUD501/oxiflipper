@@ -40,13 +40,17 @@ static void decode(Words* words) {
     close_list();
 }
 
+static uint32_t next_number_of_bits(Words* words, uint8_t bits) {
+    return next_number_between(words, 0, (INT64_C(1) << bits) - 1);
+}
+
 // Gives the frame, and then what the encoder sends while the key is still held.
 static void encode(Words* words) {
     const char* name = next_name(words);
     InfraredMessage message = {.protocol = infrared_get_protocol_by_name(name)};
     if(message.protocol == InfraredProtocolUnknown) refuse("there is no protocol %s", name);
-    message.address = next_number(words);
-    message.command = next_number(words);
+    message.address = next_number_of_bits(words, infrared_get_protocol_address_length(message.protocol));
+    message.command = next_number_of_bits(words, infrared_get_protocol_command_length(message.protocol));
     int64_t frames = more_words(words) ? next_number(words) : 1;
     int64_t presses = more_words(words) ? next_number(words) : 1;
 

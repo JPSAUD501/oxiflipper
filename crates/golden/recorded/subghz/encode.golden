@@ -535,6 +535,188 @@ down: "Protocol: KeeLoq\nBit: 64\nKey: 45 F3 8D B0 E6 A2 C5 82\nManufacture: Kin
 left: "Protocol: KeeLoq\nBit: 64\nKey: 6A D0 4B 04 E6 A2 C5 81\nManufacture: Kingates_Stylo4k\n"
 right: "Protocol: KeeLoq\nBit: 64\nKey: 93 D8 2F AC E6 A2 C5 85\nManufacture: Kingates_Stylo4k\n"
 
+[new KeeLoq 0x1A34567 0x2 0x41 0 NICE_MHOUSE]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 6E 7A 1D E4 E6 A2 C5 84\nManufacture: NICE_MHOUSE\n"
+round: 400 -400 -4000 800 -800 -16000 / (01)11 023131(04)6 3104043131043131310431(04)5 31040404313131(04)4 313104(0431)3 31310431040431313104310404(31)4 0431310405
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:6E7A1DE4E6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0x27B85E76    Btn:2\r\nMF:NICE_MHOUSE"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 3F 64 5F 71 E6 A2 C5 84\nManufacture: NICE_MHOUSE\n"
+heard_text: "KeeLoq 64bit\r\nKey:3F645F71E6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0x8EFA26FC    Btn:2\r\nMF:NICE_MHOUSE"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: 6A D6 75 5F E6 A2 C5 88\nManufacture: NICE_MHOUSE\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: 21 D6 C6 BF E6 A2 C5 82\nManufacture: NICE_MHOUSE\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: 07 1E 21 11 E6 A2 C5 81\nManufacture: NICE_MHOUSE\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: 91 38 BD 52 E6 A2 C5 8F\nManufacture: NICE_MHOUSE\n"
+
+[new KeeLoq 0x1A34567 0x2 0x41 0 JCM_Tech]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 36 62 04 B0 E6 A2 C5 84\nManufacture: JCM_Tech\n"
+round: 400 -400 -4000 -800 800 -16000 / (01)11 02030341(03)4 414103414141(03)6 410341034141(03)4 41(03)5 414103(0341)3 41410341030341414103410303(41)4 0341410305
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:366204B0E6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0x0D20466C    Btn:2\r\nMF:JCM_Tech"
+after: "Protocol: KeeLoq\nBit: 64\nKey: DE 47 EA 7B E6 A2 C5 84\nManufacture: JCM_Tech\n"
+heard_text: "KeeLoq 64bit\r\nKey:DE47EA7BE6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0xDE57E27B    Btn:2\r\nMF:JCM_Tech"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: CF 6A 3E 3C E6 A2 C5 88\nManufacture: JCM_Tech\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: E2 F1 05 A2 E6 A2 C5 82\nManufacture: JCM_Tech\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: D1 94 D9 29 E6 A2 C5 81\nManufacture: JCM_Tech\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: D0 76 C8 1D E6 A2 C5 85\nManufacture: JCM_Tech\n"
+
+[new KeeLoq 0x1A34567 0x2 0x41 0 Novoferm]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 0F 40 10 90 E6 A2 C5 84\nManufacture: Novoferm\n"
+round: 400 -400 -4000 800 -800 -16000 / (01)11 02313104040431043131040431310404(31)5 (04)4 31310404313131(04)4 313104(0431)3 31310431040431313104310404(31)4 0431310405
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:0F401090E6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0x090802F0    Btn:2\r\nMF:Novoferm"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 3A 66 0F 31 E6 A2 C5 84\nManufacture: Novoferm\n"
+heard_text: "KeeLoq 64bit\r\nKey:3A660F31E6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0x8CF0665C    Btn:2\r\nMF:Novoferm"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: E6 9D 8A 20 E6 A2 C5 88\nManufacture: Novoferm\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: F9 47 1F 2E E6 A2 C5 82\nManufacture: Novoferm\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: 6A 60 9C BE E6 A2 C5 81\nManufacture: Novoferm\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: 13 06 45 1C E6 A2 C5 89\nManufacture: Novoferm\n"
+
+[new KeeLoq 0x1A34567 0x2 0x41 0 EcoStar]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 19 70 6F B9 E6 A2 C5 84\nManufacture: EcoStar\n"
+round: 400 -400 -4000 -800 800 -16000 / (01)11 020341(4103)3 (03)8 410303410341(03)5 4141030341030303414103(0341)3 41410341030341414103410303(41)4 0341410305
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:19706FB9E6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0x9DF60E98    Btn:2\r\nMF:EcoStar"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 95 FF 6B E6 E6 A2 C5 84\nManufacture: EcoStar\n"
+heard_text: "KeeLoq 64bit\r\nKey:95FF6BE6E6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0x67D6FFA9    Btn:2\r\nMF:EcoStar"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: 95 9A 00 A9 E6 A2 C5 88\nManufacture: EcoStar\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: E6 9D 23 41 E6 A2 C5 82\nManufacture: EcoStar\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: 79 F8 6D BE E6 A2 C5 81\nManufacture: EcoStar\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: 79 7E 16 E5 E6 A2 C5 86\nManufacture: EcoStar\n"
+
+[new KeeLoq 0x1A34567 0x2 0x41 0 FAAC_RC,XT]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 41 C4 02 97 E6 A2 C5 84\nManufacture: FAAC_RC,XT\n"
+round: 400 -400 -4000 800 -800 -16000 / (01)11 02310431(3104)3 0431043104043104(31)5 0404043104(31)4 (04)4 313104(0431)3 31310431040431313104310404(31)4 0431310405
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:41C40297E6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0xE9402382    Btn:2\r\nMF:FAAC_RC,XT"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 4A D6 83 A1 E6 A2 C5 84\nManufacture: FAAC_RC,XT\n"
+heard_text: "KeeLoq 64bit\r\nKey:4AD683A1E6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0x85C16B52    Btn:2\r\nMF:FAAC_RC,XT"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: DC 44 56 E5 E6 A2 C5 88\nManufacture: FAAC_RC,XT\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: 72 1F E9 31 E6 A2 C5 82\nManufacture: FAAC_RC,XT\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: 95 BB 74 B7 E6 A2 C5 81\nManufacture: FAAC_RC,XT\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: B1 37 F5 2B E6 A2 C5 8D\nManufacture: FAAC_RC,XT\n"
+
+[new KeeLoq 0x1A34567 0x2 0x41 0 Mutanco_Mutancode]
+file: "Protocol: KeeLoq\nBit: 64\nKey: F0 E2 46 E8 E6 A2 C5 84\nManufacture: Mutanco_Mutancode\n"
+round: 400 -400 -4000 -800 800 -16000 / (01)11 02030303410341410341410303410341(03)4 4103410303414103(41)5 030303414103(0341)3 41410341030341414103410303(41)4 0341410305
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:F0E246E8E6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0x1762470F    Btn:2\r\nMF:Mutanco_Mutancode"
+after: "Protocol: KeeLoq\nBit: 64\nKey: E9 35 EB 20 E6 A2 C5 84\nManufacture: Mutanco_Mutancode\n"
+heard_text: "KeeLoq 64bit\r\nKey:E935EB20E6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0x04D7AC97    Btn:2\r\nMF:Mutanco_Mutancode"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: 0C C7 36 4E E6 A2 C5 88\nManufacture: Mutanco_Mutancode\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: 5B 47 02 39 E6 A2 C5 82\nManufacture: Mutanco_Mutancode\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: 1D 57 29 C8 E6 A2 C5 81\nManufacture: Mutanco_Mutancode\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: DC 20 F4 BB E6 A2 C5 85\nManufacture: Mutanco_Mutancode\n"
+
+[new KeeLoq 0x1A34567 0x2 0x41 0 Came_Space]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 75 5A A9 4C E6 A2 C5 84\nManufacture: Came_Space\n"
+round: 400 -400 -4000 -800 800 -16000 / (01)11 020341030341034141410341414103414103(41)7 0341(03)4 41(03)4 414103(0341)3 41410341030341414103410303(41)4 0341410305
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:755AA94CE6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0x32955AAE    Btn:2\r\nMF:Came_Space"
+after: "Protocol: KeeLoq\nBit: 64\nKey: B4 44 80 BD E6 A2 C5 84\nManufacture: Came_Space\n"
+heard_text: "KeeLoq 64bit\r\nKey:B44480BDE6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0xBD01222D    Btn:2\r\nMF:Came_Space"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: A6 15 86 7C E6 A2 C5 88\nManufacture: Came_Space\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: 6C D3 C1 70 E6 A2 C5 82\nManufacture: Came_Space\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: AF FC 10 DC E6 A2 C5 81\nManufacture: Came_Space\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: 8B D1 F7 C7 E6 A2 C5 85\nManufacture: Came_Space\n"
+
+[new KeeLoq 0x1A34567 0x2 0x41 0 Genius_Bravo]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 76 D8 57 9E E6 A2 C5 84\nManufacture: Genius_Bravo\n"
+round: 400 -400 -4000 800 -800 -16000 / (01)11 0231043104040431313104310404313131040431043131310404043131043131(04)4 313104(0431)3 31310431040431313104310404(31)4 0431310405
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:76D8579EE6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0x79EA1B6E    Btn:2\r\nMF:Genius_Bravo"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 5C 58 D1 C9 E6 A2 C5 84\nManufacture: Genius_Bravo\n"
+heard_text: "KeeLoq 64bit\r\nKey:5C58D1C9E6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0x938B1A3A    Btn:2\r\nMF:Genius_Bravo"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: 6F 34 59 54 E6 A2 C5 88\nManufacture: Genius_Bravo\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: 38 18 7D 90 E6 A2 C5 82\nManufacture: Genius_Bravo\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: 59 E6 0C 22 E6 A2 C5 81\nManufacture: Genius_Bravo\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: 94 B0 5E CE E6 A2 C5 85\nManufacture: Genius_Bravo\n"
+
+[new KeeLoq 0x1A34567 0x2 0x41 0 GSN]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 32 49 41 15 E6 A2 C5 84\nManufacture: GSN\n"
+round: 400 -400 -4000 800 -800 -16000 / (01)11 02(31)5 0404043104(0431)3 31(04)4 3131043104313131(04)6 313104(0431)3 31310431040431313104310404(31)4 0431310405
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:32494115E6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0xA882924C    Btn:2\r\nMF:GSN"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 07 6A 79 47 E6 A2 C5 84\nManufacture: GSN\n"
+heard_text: "KeeLoq 64bit\r\nKey:076A7947E6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0xE29E56E0    Btn:2\r\nMF:GSN"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: 95 7F 4B BD E6 A2 C5 88\nManufacture: GSN\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: 3B 01 9A AC E6 A2 C5 82\nManufacture: GSN\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: 88 AF 7C 82 E6 A2 C5 81\nManufacture: GSN\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: 4C 32 84 5B E6 A2 C5 85\nManufacture: GSN\n"
+
+[new KeeLoq 0x1A34567 0x2 0x41 0 Rosh]
+file: "Protocol: KeeLoq\nBit: 64\nKey: CF E6 2F 53 E6 A2 C5 84\nManufacture: Rosh\n"
+round: 400 -400 -4000 800 -800 -16000 / (01)11 023131310431043131310431(3104)3 0404043104(31)4 04310431(04)5 313104(0431)3 31310431040431313104310404(31)4 0431310405
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:CFE62F53E6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0xCAF467F3    Btn:2\r\nMF:Rosh"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 14 4A F4 2B E6 A2 C5 84\nManufacture: Rosh\n"
+heard_text: "KeeLoq 64bit\r\nKey:144AF42BE6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0xD42F5228    Btn:2\r\nMF:Rosh"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: 79 88 0D 47 E6 A2 C5 88\nManufacture: Rosh\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: DA 30 A7 79 E6 A2 C5 82\nManufacture: Rosh\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: 4E E5 3E 64 E6 A2 C5 81\nManufacture: Rosh\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: F8 CB AE C7 E6 A2 C5 85\nManufacture: Rosh\n"
+
+[new KeeLoq 0x1A34567 0x2 0x41 0 Rossi]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 74 45 6C 21 E6 A2 C5 84\nManufacture: Rossi\n"
+round: 400 -400 -4000 800 -800 -16000 / (01)11 023131040404(31)4 04(31)4 04(31)4 04(31)4 0404310431(04)6 313104(0431)3 31310431040431313104310404(31)4 0431310405
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:74456C21E6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0x8436A22E    Btn:2\r\nMF:Rossi"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 38 42 10 D7 E6 A2 C5 84\nManufacture: Rossi\n"
+heard_text: "KeeLoq 64bit\r\nKey:384210D7E6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0xEB08421C    Btn:2\r\nMF:Rossi"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: 65 ED 47 7A E6 A2 C5 88\nManufacture: Rossi\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: A5 41 C1 01 E6 A2 C5 82\nManufacture: Rossi\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: ED DB 8D 4A E6 A2 C5 81\nManufacture: Rossi\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: 92 8F EA 17 E6 A2 C5 85\nManufacture: Rossi\n"
+
+[new KeeLoq 0x1A34567 0x2 0x41 0 Pecinin]
+file: "Protocol: KeeLoq\nBit: 64\nKey: F8 2B 30 ED E6 A2 C5 84\nManufacture: Pecinin\n"
+round: 400 -400 -4000 800 -800 -16000 / (01)11 023104313131(04)4 31043104(31)4 04043104(0431)3 04043131(04)4 313104(0431)3 31310431040431313104310404(31)4 0431310405
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:F82B30EDE6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0xB70CD41F    Btn:2\r\nMF:Pecinin"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 47 A8 6D 59 E6 A2 C5 84\nManufacture: Pecinin\n"
+heard_text: "KeeLoq 64bit\r\nKey:47A86D59E6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0x9AB615E2    Btn:2\r\nMF:Pecinin"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: 0B 3D 52 33 E6 A2 C5 88\nManufacture: Pecinin\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: 7C AA E7 9E E6 A2 C5 82\nManufacture: Pecinin\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: 92 32 C2 5A E6 A2 C5 81\nManufacture: Pecinin\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: 8A 27 C8 7A E6 A2 C5 85\nManufacture: Pecinin\n"
+
+[new KeeLoq 0x1A34567 0x2 0x41 0 Steelmate]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 5C 22 1D AA E6 A2 C5 84\nManufacture: Steelmate\n"
+round: 400 -400 -4000 -800 800 -16000 / (01)11 02(0341)3 41410303034103(41)4 (03)8 410341410341(03)4 414103(0341)3 41410341030341414103410303(41)4 0341410305
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:5C221DAAE6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0x55B8443A    Btn:2\r\nMF:Steelmate"
+after: "Protocol: KeeLoq\nBit: 64\nKey: A8 E8 7F A5 E6 A2 C5 84\nManufacture: Steelmate\n"
+heard_text: "KeeLoq 64bit\r\nKey:A8E87FA5E6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0xA5FE1715    Btn:2\r\nMF:Steelmate"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: C9 8A F0 52 E6 A2 C5 88\nManufacture: Steelmate\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: 1A 56 C2 D4 E6 A2 C5 82\nManufacture: Steelmate\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: DF 17 1B 1F E6 A2 C5 81\nManufacture: Steelmate\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: 81 63 AE 1D E6 A2 C5 85\nManufacture: Steelmate\n"
+
+[new KeeLoq 0x1A34567 0x2 0x41 0 Merlin]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 93 7B 94 7A E6 A2 C5 84\nManufacture: Merlin\n"
+round: 400 -400 -4000 800 -800 -16000 / (01)11 02313104313131040404310404313131043131(04)4 (31)4 (04)4 31(04)4 313104(0431)3 31310431040431313104310404(31)4 0431310405
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:937B947AE6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0x5E29DEC9    Btn:2\r\nMF:Merlin"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 23 B1 3C 3D E6 A2 C5 84\nManufacture: Merlin\n"
+heard_text: "KeeLoq 64bit\r\nKey:23B13C3DE6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0xBC3C8DC4    Btn:2\r\nMF:Merlin"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: 88 95 89 F7 E6 A2 C5 88\nManufacture: Merlin\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: A0 67 A9 6B E6 A2 C5 82\nManufacture: Merlin\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: 37 11 C0 C3 E6 A2 C5 81\nManufacture: Merlin\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: 0F FA 77 B5 E6 A2 C5 85\nManufacture: Merlin\n"
+
 [new KeeLoq 0x1A34567 0x2 0xFFFE 0 Test_Simple]
 file: "Protocol: KeeLoq\nBit: 64\nKey: F7 91 15 30 E6 A2 C5 84\nManufacture: Test_Simple\n"
 round: 400 -400 -4000 -800 800 -16000 / (01)11 0203414103414141034103030341(03)4 41414103(41)4 0341410341(03)5 414103(0341)3 41410341030341414103410303(41)4 0341410305
@@ -679,23 +861,31 @@ down: "Protocol: Nice FloR-S\nBit: 72\nKey: 00 04 4E B2 75 BC 5A 78\nData: 58932
 left: "Protocol: Nice FloR-S\nBit: 72\nKey: 00 08 8E B2 75 BC 5A 78\nData: 589483\n"
 right: "Protocol: Nice FloR-S\nBit: 72\nKey: 00 03 3E B2 75 BC 5A 78\nData: 589374\n"
 
-[new Alutech AT-4N 0x1A345678 0x2 0x41 0 ]
-file: "Protocol: Alutech AT-4N\nBit: 72\nKey: 19 89 64 99 5B 3E 9E 21\nCRC: 228\n"
-round: 400 -400 -4000 800 -800 -16800 / (01)11 0231040431313104043104313131040431313104043131(04)4 3104(31)4 04313104040431043131(04)4 (31)4 0431043131(04)4 310431(04)7 313105
+[new Alutech AT-4N 0x1A345678 0x44 0x41 0 ]
+file: "Protocol: Alutech AT-4N\nBit: 72\nKey: 62 BE 36 1C 5D 2D 9E 35\nCRC: 27\n"
+round: 400 -400 -4000 800 -800 -16400 / (01)11 02313104040431040431(04)4 3131(04)4 31310431040431040404310404043104310404(31)5 (04)5 310404043131043131310431313104043104043131043135
 rounds: 200
-text: "Alutech AT-4N\r\nKey:0x198964995B3E9E21\nCRC:E4  72bit\r\nSn:0x1A345678  Btn:0x2\r\nCnt:0042\r\n"
-after: "Protocol: Alutech AT-4N\nBit: 72\nKey: 63 46 33 D0 9D 3C 29 EB\nCRC: 249\n"
-heard_text: "Alutech AT-4N\r\nKey:0x634633D09D3C29EB\nCRC:F9  72bit\r\nSn:0x1A345678  Btn:0x2\r\nCnt:0043\r\n"
+text: "Alutech AT-4N\r\nKey:0x62BE361C5D2D9E35\nCRC:1B  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:0042\r\n"
+after: "Protocol: Alutech AT-4N\nBit: 72\nKey: 3B 79 E5 BB AC 1F 72 23\nCRC: 100\n"
+heard_text: "Alutech AT-4N\r\nKey:0x3B79E5BBAC1F7223\nCRC:64  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:0043\r\n"
 heard_at_percent: 68-116
+up: "Protocol: Alutech AT-4N\nBit: 72\nKey: A4 49 CA 30 E7 05 84 99\nCRC: 78\n"
+down: "Protocol: Alutech AT-4N\nBit: 72\nKey: E3 DA B9 65 03 E8 66 43\nCRC: 39\n"
+left: "Protocol: Alutech AT-4N\nBit: 72\nKey: 0D 61 DA D5 08 E8 4C 15\nCRC: 185\n"
+right: "Protocol: Alutech AT-4N\nBit: 72\nKey: 5A 69 25 60 D4 34 69 B7\nCRC: 210\n"
 
-[new Alutech AT-4N 0x1A345678 0x2 0xFFFF 0 ]
-file: "Protocol: Alutech AT-4N\nBit: 72\nKey: 43 56 77 7F 78 B0 FA 5F\nCRC: 16\n"
-round: 400 -400 -4000 800 -800 -16400 / (01)11 023104313104(31)4 04040431040404313131040431313104313131(04)5 310431043131(04)4 31040404(31)4 04040431310404(31)5 040431(04)4 3135
+[new Alutech AT-4N 0x1A345678 0x44 0xFFFF 0 ]
+file: "Protocol: Alutech AT-4N\nBit: 72\nKey: B0 1F AF C6 C4 7C F6 AB\nCRC: 19\n"
+round: 400 -400 -4000 800 -800 -16800 / (01)11 02310404313104(0431)3 (04)4 3104(31)5 0431040431313104(31)4 040404313131(04)4 31310404043104(0431)3 31043104043131(04)5 3105
 rounds: 200
-text: "Alutech AT-4N\r\nKey:0x4356777F78B0FA5F\nCRC:10  72bit\r\nSn:0x1A345678  Btn:0x2\r\nCnt:0000\r\n"
-after: "Protocol: Alutech AT-4N\nBit: 72\nKey: 48 77 18 8F A9 EE 1C C1\nCRC: 188\n"
-heard_text: "Alutech AT-4N\r\nKey:0x4877188FA9EE1CC1\nCRC:BC  72bit\r\nSn:0x1A345678  Btn:0x2\r\nCnt:0001\r\n"
+text: "Alutech AT-4N\r\nKey:0xB01FAFC6C47CF6AB\nCRC:13  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:0000\r\n"
+after: "Protocol: Alutech AT-4N\nBit: 72\nKey: 66 AF 41 62 1C 79 DA 96\nCRC: 125\n"
+heard_text: "Alutech AT-4N\r\nKey:0x66AF41621C79DA96\nCRC:7D  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:0001\r\n"
 heard_at_percent: 68-116
+up: "Protocol: Alutech AT-4N\nBit: 72\nKey: 19 87 20 AD 86 1E 83 A0\nCRC: 22\n"
+down: "Protocol: Alutech AT-4N\nBit: 72\nKey: 0B C9 55 BB 7A A9 E9 70\nCRC: 160\n"
+left: "Protocol: Alutech AT-4N\nBit: 72\nKey: AE 4F 02 2D B2 24 16 D8\nCRC: 238\n"
+right: "Protocol: Alutech AT-4N\nBit: 72\nKey: EC EE 54 E1 2A 48 EC B2\nCRC: 125\n"
 
 [new CAME Atomo 0x1A345678 0x2 0x41 0 ]
 file: "Protocol: CAME Atomo\nBit: 62\nKey: 08 4F BD B9 9E 88 26 6F\n"
@@ -747,23 +937,31 @@ up: "Protocol: Somfy Telis\nBit: 56\nKey: 00 A7 B5 B5 B4 AE 9A CC\n"
 down: "Protocol: Somfy Telis\nBit: 56\nKey: 00 A7 E0 E0 E1 FB CF 99\n"
 left: "Protocol: Somfy Telis\nBit: 56\nKey: 00 A7 2C 2C 2D 37 03 55\n"
 
-[new Security+ 2.0 0x1A345678 0x2 0x41 0 ]
-file: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 02 4E 44 F3 84\nSecplus_packet_1: 00 00 3C 09 3D 9E F7 EC\n"
-round: 250 -250 -500 500 -68000 / (01)15 020101013(10)5 23101023(10)4 2013201310232310102013101010232013234(01)15 0201010132310(23)4 2013101020132(01)6 3232010131010232310104
+[new Security+ 2.0 0x1A345678 0x68 0x41 0 ]
+file: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 02 4E 44 F3 84\nSecplus_packet_1: 00 00 3C 09 39 1C FF EC\n"
+round: 250 -250 -500 500 -68000 / (01)15 020101013(10)5 231010231010102(01)5 310201013101023(10)4 232013234(01)15 0201010132310(23)4 2013101020132(01)6 3232010131010232310104
 rounds: 200
-text: "Security+ 2.0 62b\r\nPk1:0x3C093D9EF7EC\r\nPk2:0x3D024E44F384\r\nSn:0x1A345678  Btn:0x2\r\nCnt:0000042\r\n"
-after: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 2A B1 BF AE 28\nSecplus_packet_1: 00 00 3C 08 83 65 18 5A\n"
-heard_text: "Security+ 2.0 62b\r\nPk1:0x3C088365185A\r\nPk2:0x3D2AB1BFAE28\r\nSn:0x1A345678  Btn:0x2\r\nCnt:0000043\r\n"
+text: "Security+ 2.0 62b\r\nPk1:0x3C09391CFFEC\r\nPk2:0x3D024E44F384\r\nSn:0x1A345678  Btn:0x68\r\nCnt:0000042\r\n"
+after: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 2A B1 BF AE 28\nSecplus_packet_1: 00 00 3C 08 87 E7 10 5A\n"
+heard_text: "Security+ 2.0 62b\r\nPk1:0x3C0887E7105A\r\nPk2:0x3D2AB1BFAE28\r\nSn:0x1A345678  Btn:0x68\r\nCnt:0000043\r\n"
 heard_at_percent: 80-108
+up: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 2A B1 BF AE 28\nSecplus_packet_1: 00 00 3C 08 A3 65 10 5A\n"
+down: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 2A B1 BF AE 28\nSecplus_packet_1: 00 00 3C 08 A3 65 11 5A\n"
+left: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 2A B1 BF AE 28\nSecplus_packet_1: 00 00 3C 08 A7 E5 18 5A\n"
+right: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 2A B1 BF AE 28\nSecplus_packet_1: 00 00 3C 08 87 F7 10 5A\n"
 
-[new Security+ 2.0 0x1A345678 0x2 0xFFFF 0 ]
-file: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 0A 54 09 65 04\nSecplus_packet_1: 00 00 3C 09 99 2C BE C9\n"
-round: 250 -250 -500 500 -68000 / (01)15 020101013(10)5 23102320132010132013232(01)4 3231020132(01)6 04(01)15 02010101323(10)4 201323231020101013231010231020132310201010132320104
+[new Security+ 2.0 0x1A345678 0x68 0xFFFF 0 ]
+file: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 0A 54 09 65 04\nSecplus_packet_1: 00 00 3C 09 9D AE B6 C9\n"
+round: 250 -250 -500 500 -68000 / (01)15 020101013(10)5 2310232013232310232323201(0132)3 (01)6 04(01)15 02010101323(10)4 201323231020101013231010231020132310201010132320104
 rounds: 200
-text: "Security+ 2.0 62b\r\nPk1:0x3C09992CBEC9\r\nPk2:0x3D0A54096504\r\nSn:0x1A345678  Btn:0x2\r\nCnt:0010000\r\n"
-after: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 06 A7 A2 69 EB\nSecplus_packet_1: 00 00 3C 09 6E D7 D3 7F\n"
-heard_text: "Security+ 2.0 62b\r\nPk1:0x3C096ED7D37F\r\nPk2:0x3D06A7A269EB\r\nSn:0x1A345678  Btn:0x2\r\nCnt:0010001\r\n"
+text: "Security+ 2.0 62b\r\nPk1:0x3C099DAEB6C9\r\nPk2:0x3D0A54096504\r\nSn:0x1A345678  Btn:0x68\r\nCnt:0010000\r\n"
+after: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 06 A7 A2 69 EB\nSecplus_packet_1: 00 00 3C 09 6A 55 DB 7F\n"
+heard_text: "Security+ 2.0 62b\r\nPk1:0x3C096A55DB7F\r\nPk2:0x3D06A7A269EB\r\nSn:0x1A345678  Btn:0x68\r\nCnt:0010001\r\n"
 heard_at_percent: 80-108
+up: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 06 A7 A2 69 EB\nSecplus_packet_1: 00 00 3C 09 4E D7 DB 7F\n"
+down: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 06 A7 A2 69 EB\nSecplus_packet_1: 00 00 3C 09 4E D7 DA 7F\n"
+left: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 06 A7 A2 69 EB\nSecplus_packet_1: 00 00 3C 09 4A 57 D3 7F\n"
+right: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 06 A7 A2 69 EB\nSecplus_packet_1: 00 00 3C 09 6A 45 DB 7F\n"
 
 [new Phoenix_V2 0x1A345678 0x2 0x41 0 ]
 file: "Protocol: Phoenix_V2\nBit: 52\nKey: 00 1E 6A 2C 58 80 47 C5\n"
@@ -808,6 +1006,89 @@ rounds: 200
 text: "KeeLoq 64bit\r\nKey:654E2B95E6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0xA9D472A6    Btn:2\r\nMF:Test_Serial_3"
 heard_text: "KeeLoq 64bit\r\nKey:654E2B95E6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0xA9D472A6    Btn:2\r\nMF:Test_Serial_3"
 heard_at_percent: 68-116
+
+[KeeLoq of Test_Any that learns as 1]
+file: "Protocol: KeeLoq\nBit: 64\nKey: FA 3C 51 69 E6 A2 C5 84\nManufacture: Test_Any\n"
+round: 400 -400 -4000 -800 800 -16000 / (01)11 0203034103414141030341410341410341(03)5 4141410303034103414141030303414103(0341)3 41410341030341414103410303(41)4 0341410305
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:FA3C5169E6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0x968A3C5F    Btn:2\r\nMF:Test_Any"
+after: "Protocol: KeeLoq\nBit: 64\nKey: D1 92 F8 E8 E6 A2 C5 84\nManufacture: Test_Any\n"
+heard_text: "KeeLoq 64bit\r\nKey:D192F8E8E6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0x171F498B    Btn:2\r\nMF:Test_Any"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: 85 26 5A 29 E6 A2 C5 88\nManufacture: Test_Any\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: 25 C2 E1 82 E6 A2 C5 82\nManufacture: Test_Any\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: 41 D5 D0 71 E6 A2 C5 81\nManufacture: Test_Any\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: 76 6B F8 5F E6 A2 C5 85\nManufacture: Test_Any\n"
+
+[KeeLoq of Test_Any that learns as 1, with the key backwards]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 11 83 96 2B E6 A2 C5 84\nManufacture: Test_Any\n"
+round: 400 -400 -4000 -800 800 -16000 / (01)11 0203034103414141030341410341410341(03)5 4141410303034103414141030303414103(0341)3 41410341030341414103410303(41)4 0341410305
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:1183962BE6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0xD469C188    Btn:2\r\nMF:Test_Any"
+after: "Protocol: KeeLoq\nBit: 64\nKey: D1 92 F8 E8 E6 A2 C5 84\nManufacture: Test_Any\n"
+heard_text: "KeeLoq 64bit\r\nKey:D192F8E8E6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0x171F498B    Btn:2\r\nMF:Test_Any"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: 85 26 5A 29 E6 A2 C5 88\nManufacture: Test_Any\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: 25 C2 E1 82 E6 A2 C5 82\nManufacture: Test_Any\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: 41 D5 D0 71 E6 A2 C5 81\nManufacture: Test_Any\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: 76 6B F8 5F E6 A2 C5 85\nManufacture: Test_Any\n"
+
+[KeeLoq of Test_Any that learns as 2]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 8C 13 1A EE E6 A2 C5 84\nManufacture: Test_Any\n"
+round: 400 -400 -4000 -800 800 -16000 / (01)11 020303410341(03)4 41034141034103(41)4 03034103414141034141(03)5 414103(0341)3 41410341030341414103410303(41)4 0341410305
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:8C131AEEE6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0x7758C831    Btn:2\r\nMF:Test_Any"
+after: "Protocol: KeeLoq\nBit: 64\nKey: D7 A5 0D 13 E6 A2 C5 84\nManufacture: Test_Any\n"
+heard_text: "KeeLoq 64bit\r\nKey:D7A50D13E6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0xC8B0A5EB    Btn:2\r\nMF:Test_Any"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: 0C 78 EF FD E6 A2 C5 88\nManufacture: Test_Any\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: 74 3D 31 D0 E6 A2 C5 82\nManufacture: Test_Any\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: BE 78 4C 3F E6 A2 C5 81\nManufacture: Test_Any\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: 72 DF B7 F0 E6 A2 C5 85\nManufacture: Test_Any\n"
+
+[KeeLoq of Test_Any that learns as 3]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 61 F1 C7 DB E6 A2 C5 84\nManufacture: Test_Any\n"
+round: 400 -400 -4000 -800 800 -16000 / (01)11 0203414141030341030341030303410341410341(03)4 4141410341034141(03)4 414103(0341)3 41410341030341414103410303(41)4 0341410305
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:61F1C7DBE6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0xDBE38F86    Btn:2\r\nMF:Test_Any"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 8D BA 5E 29 E6 A2 C5 84\nManufacture: Test_Any\n"
+heard_text: "KeeLoq 64bit\r\nKey:8DBA5E29E6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0x947A5DB1    Btn:2\r\nMF:Test_Any"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: 99 47 F8 AA E6 A2 C5 88\nManufacture: Test_Any\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: 1E B5 AF 17 E6 A2 C5 82\nManufacture: Test_Any\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: A9 5B 90 01 E6 A2 C5 81\nManufacture: Test_Any\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: D4 67 57 03 E6 A2 C5 85\nManufacture: Test_Any\n"
+
+[KeeLoq of Test_Any that learns as 4]
+file: "Protocol: KeeLoq\nBit: 64\nKey: DE 1A 37 76 E6 A2 C5 84\nManufacture: Test_Any\n"
+round: 400 -400 -4000 -800 800 -16000 / (01)11 02030341410303414141(03)4 4141(03)8 414103(41)4 0341030303414103(0341)3 41410341030341414103410303(41)4 0341410305
+rounds: 200
+text: "KeeLoq 64bit\r\nKey:DE1A3776E6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0x6EEC587B    Btn:2\r\nMF:Test_Any"
+after: "Protocol: KeeLoq\nBit: 64\nKey: CC 79 FE 42 E6 A2 C5 84\nManufacture: Test_Any\n"
+heard_text: "KeeLoq 64bit\r\nKey:CC79FE42E6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0x427F9E33    Btn:2\r\nMF:Test_Any"
+heard_at_percent: 68-116
+up: "Protocol: KeeLoq\nBit: 64\nKey: 13 45 1B 54 E6 A2 C5 88\nManufacture: Test_Any\n"
+down: "Protocol: KeeLoq\nBit: 64\nKey: 38 E6 0E A7 E6 A2 C5 82\nManufacture: Test_Any\n"
+left: "Protocol: KeeLoq\nBit: 64\nKey: 75 01 E3 EA E6 A2 C5 81\nManufacture: Test_Any\n"
+right: "Protocol: KeeLoq\nBit: 64\nKey: 4F A7 69 0E E6 A2 C5 85\nManufacture: Test_Any\n"
+
+[Star Line of Test_Any that learns as 1]
+file: "Protocol: Star Line\nBit: 64\nKey: FB 96 28 8B 6A 2C 58 40\nManufacture: Test_Any\n"
+round: 1000 -1000 500 -500 250 -250 / (01)6 23454545(23)5 45234523(45)4 2323452345232345232323452345454523(2345)3 45452345232345454523452323(45)4 23(45)6
+rounds: 200
+text: "Star Line 64bit\r\nKey:FB96288B6A2C5840\r\nFix:0x021A3456    Cnt:0041\r\nHop:0xD11469DF    Btn:02\r\nMF:Test_Any\r\n"
+after: "Protocol: Star Line\nBit: 64\nKey: 8F A8 6B 74 6A 2C 58 40\nManufacture: Test_Any\n"
+heard_text: "Star Line 64bit\r\nKey:8FA86B746A2C5840\r\nFix:0x021A3456    Cnt:0042\r\nHop:0x2ED615F1    Btn:02\r\nMF:Test_Any\r\n"
+heard_at_percent: 80-120
+
+[Star Line of Test_Any that learns as 2]
+file: "Protocol: Star Line\nBit: 64\nKey: 01 F6 45 EA 6A 2C 58 40\nManufacture: Test_Any\n"
+round: 1000 -1000 500 -500 250 -250 / (01)6 232345232345(23)5 45454523454523(45)5 2345(23)5 45454523(2345)3 45452345232345454523452323(45)4 23(45)6
+rounds: 200
+text: "Star Line 64bit\r\nKey:01F645EA6A2C5840\r\nFix:0x021A3456    Cnt:0041\r\nHop:0x57A26F80    Btn:02\r\nMF:Test_Any\r\n"
+after: "Protocol: Star Line\nBit: 64\nKey: DB E2 41 7C 6A 2C 58 40\nManufacture: Test_Any\n"
+heard_text: "Star Line 64bit\r\nKey:DBE2417C6A2C5840\r\nFix:0x021A3456    Cnt:0042\r\nHop:0x3E8247DB    Btn:02\r\nMF:Test_Any\r\n"
+heard_at_percent: 80-120
 
 [KingGates Stylo4k]
 file: "Protocol: KingGates Stylo4k\nBit: 89\nKey: 00 1C 90 37 F0 C8 00 00\nData: 00 00 00 0D 4D 64 70 D0\n"
@@ -882,7 +1163,100 @@ down: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 95 D5 D1\nTE: 400\nGuar
 left: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 95 D5 D8\nTE: 400\nGuard_time: 20\n"
 right: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 95 D5 DF\nTE: 400\nGuard_time: 20\n"
 
-[counter mode 1]
+[Nice FloR-S with CounterMode 1]
+file: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 02 E1 61 A8 73 95 B7\nCounterMode: 1\n"
+round: -18500 1500 -1500 500 -1000 1000 -500 / 0123434563456563456345656345634(56)4 (3456)5 34345656345634345656345634345634(56)4 (34)4 10123434563456563434345656345634(56)4 (3456)5 34345656345634345656345634345634(56)4 (34)4 101234345634(56)4 345656345634(56)4 (3456)5 34345656345634345656345634345634(56)4 (34)4 10123434563456565634345656345634(56)4 (3456)5 34345656345634345656345634345634(56)4 (34)4 10123434563456343456345656345634(56)4 (3456)5 34345656345634345656345634345634(56)4 (34)4 10123434563456(34)4 5656345634(56)4 (3456)5 34345656345634345656345634345634(56)4 (34)4 101234(3456)3 56345656345634(56)4 (3456)5 34345656345634345656345634345634(56)4 (34)4 101234(3456)3 34345656345634(56)4 (3456)5 34345656345634345656345634345634(56)4 (34)4 101234345634(3456)3 56345634(56)4 (3456)5 34345656345634345656345634345634(56)4 (34)4 10123434563434563434345656345634(56)4 (3456)5 34345656345634345656345634345634(56)4 (34)4 10123434563434565656345656345634(56)4 (3456)5 34345656345634345656345634345634(56)4 (34)4 10123434563434565634345656345634(56)4 (3456)5 34345656345634345656345634345634(56)4 (34)4 1012343456(34)4 56345656345634(56)4 (3456)5 34345656345634345656345634345634(56)4 (34)4 1012343456(34)6 5656345634(56)4 (3456)5 34345656345634345656345634345634(56)4 (34)4 10123434563434345656345656345634(56)4 (3456)5 34345656345634345656345634345634(56)4 (34)4 10123434563434345634345656345634(56)4 (3456)5 34345656345634345656345634345634(56)4 (34)4 1
+rounds: 200
+text: "Nice FloR-S 52bit\r\nKey:0x2E161A87395B7\r\nSn:1A34567\r\nCnt:0041 Btn:02\r\n"
+after: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 02 26 BD 55 34 D2 F0\nCounterMode: 1\n"
+heard_text: "Nice FloR-S 52bit\r\nKey:0x2D6BD5534D2F0\r\nSn:1A34567\r\nCnt:FFFE Btn:02\r\n"
+heard: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 02 D6 BD 55 34 D2 F0\n"
+heard_at_percent: 84-116
+up: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 01 16 BD 55 34 D2 F0\nCounterMode: 1\n"
+down: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 04 46 BD 55 34 D2 F0\nCounterMode: 1\n"
+left: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 08 86 BD 55 34 D2 F0\nCounterMode: 1\n"
+right: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 03 36 BD 55 34 D2 F0\nCounterMode: 1\n"
+
+[Nice FloR-S with CounterMode 2]
+file: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 02 E1 61 A8 73 95 B7\nCounterMode: 2\n"
+round: -18500 1500 -1500 500 -1000 1000 -500 / 01234345634565634(56)4 34563456563434563434565656345634565634(56)4 3434345634565634563434(56)4 3434341012343456345656343456565634563456563434563434565656345634565634(56)4 3434345634565634563434(56)4 343434101234345634(56)7 34563456563434563434565656345634565634(56)4 3434345634565634563434(56)4 3434341012343456345656563456565634563456563434563434565656345634565634(56)4 3434345634565634563434(56)4 343434101234345634563434(56)4 34563456563434563434565656345634565634(56)4 3434345634565634563434(56)4 3434341012343456345634343456565634563456563434563434565656345634565634(56)4 3434345634565634563434(56)4 343434101234(3456)3 (56)4 34563456563434563434565656345634565634(56)4 3434345634565634563434(56)4 343434101234(3456)4 565634563456563434563434565656345634565634(56)4 3434345634565634563434(56)4 343434101234345634345634(56)4 34563456563434563434565656345634565634(56)4 3434345634565634563434(56)4 3434341012343456343456343456565634563456563434563434565656345634565634(56)4 3434345634565634563434(56)4 34343410123434563434(56)6 34563456563434563434565656345634565634(56)4 3434345634565634563434(56)4 3434341012343456343456563456565634563456563434563434565656345634565634(56)4 3434345634565634563434(56)4 3434341012343456(34)4 (56)4 34563456563434563434565656345634565634(56)4 3434345634565634563434(56)4 3434341012343456(34)5 56565634563456563434563434565656345634565634(56)4 3434345634565634563434(56)4 3434341012343456343434(56)5 34563456563434563434565656345634565634(56)4 3434345634565634563434(56)4 3434341012343456343434563456565634563456563434563434565656345634565634(56)4 3434345634565634563434(56)4 3434341
+rounds: 200
+text: "Nice FloR-S 52bit\r\nKey:0x2E161A87395B7\r\nSn:1A34567\r\nCnt:0041 Btn:02\r\n"
+after: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 02 2E B2 75 BC 5A 78\nCounterMode: 2\n"
+heard_text: "Nice FloR-S 52bit\r\nKey:0x2DEB275BC5A78\r\nSn:1A34567\r\nCnt:0000 Btn:02\r\n"
+heard: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 02 DE B2 75 BC 5A 78\n"
+heard_at_percent: 84-116
+up: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 01 1E B2 75 BC 5A 78\nCounterMode: 2\n"
+down: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 04 4E B2 75 BC 5A 78\nCounterMode: 2\n"
+left: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 08 8E B2 75 BC 5A 78\nCounterMode: 2\n"
+right: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 03 3E B2 75 BC 5A 78\nCounterMode: 2\n"
+
+[CAME Atomo with CounterMode 1]
+file: "Protocol: CAME Atomo\nBit: 62\nKey: 08 4F BD B9 9E 88 26 6F\nCounterMode: 1\n"
+round: 18000 -72000 1200 -600 600 -1200 -68000 / 012(34)4 5434343234(3452)4 34345432(34)4 525254323454343432(34)4 525234345432543262343434543254323454343254343234(5432)3 345432343434525434325(43)4 25432345432345234343462345434343234345(43)4 23454325252345434325432(34)7 54325434325234343454325234543234346234543434325(43)6 254343234(5432)3 345432343434525434325(43)4 254323454323452343434623454343432525(43)5 25434323454323452523452343434523452543432343434543432343452343452343462(34)5 525(43)15 234343454325234345432523434525254323454343432(34)6 62(34)5 52(34)8 543434325(43)4 234345(43)5 234345234543254325254325254343432343462(34)5 5432(34)5 5254323434525254343432345(43)4 2345(43)6 234345234543254325234346
+rounds: 200
+text: "CAME Atomo 62b\r\nKey:7B042466177D9900\r\nSn:0x1A345678       Btn:1\r\nCnt:0041\r\nBtn_Cnt:0x7E"
+after: "Protocol: CAME Atomo\nBit: 62\nKey: 08 50 23 35 BD A3 C7 77\nCounterMode: 1\n"
+heard_text: "CAME Atomo 62b\r\nKey:0F1248C159E0A360\r\nSn:0x1A345678       Btn:1\r\nCnt:FFFE\r\nBtn_Cnt:0x0A"
+heard: "Protocol: CAME Atomo\nBit: 62\nKey: 1F 0E DB 73 EA 61 F5 C9\n"
+heard_at_percent: 88-112
+up: "Protocol: CAME Atomo\nBit: 62\nKey: 08 50 23 35 BD A3 C7 75\nCounterMode: 1\n"
+down: "Protocol: CAME Atomo\nBit: 62\nKey: 08 50 23 35 BD A3 C7 73\nCounterMode: 1\n"
+left: "Protocol: CAME Atomo\nBit: 62\nKey: 08 50 23 35 BD A3 C7 71\nCounterMode: 1\n"
+
+[CAME Atomo with CounterMode 2]
+file: "Protocol: CAME Atomo\nBit: 62\nKey: 08 4F BD B9 9E 88 26 6F\nCounterMode: 2\n"
+round: 18000 -72000 1200 -600 600 -1200 -68000 / 012(34)4 54343(4325)3 43432345432543432(34)4 525254323454343432(34)4 5252343454325432623434345432543252343452(34)4 54343432345432345432343434525434325(43)4 254323454323452343434623454343432343452343434543234345254323454325432(34)7 543254343252343434543252345432343462345434343254343234343452(34)4 54343432345432345432343434525434325(43)4 2543234543234523434346234543434325252(34)4 (5234)3 5432523452343434523452543432343434543432343452343452343462(34)5 525432(34)7 543434325432343454325234345432523434525254323454343432(34)6 62(34)5 5234345(43)5 234543252525234345(43)5 234345234543254325254325254343432343462(34)5 5432345434343252(34)4 5(43)7 2345(43)4 2345(43)6 234345234543254325234346
+rounds: 200
+text: "CAME Atomo 62b\r\nKey:7B042466177D9900\r\nSn:0x1A345678       Btn:1\r\nCnt:0041\r\nBtn_Cnt:0x7E"
+after: "Protocol: CAME Atomo\nBit: 62\nKey: 08 57 DB 65 BD A3 C7 77\nCounterMode: 2\n"
+heard_text: "CAME Atomo 62b\r\nKey:0F6DCDC159E0A360\r\nSn:0x1A345678       Btn:1\r\nCnt:807B\r\nBtn_Cnt:0x0A"
+heard: "Protocol: CAME Atomo\nBit: 62\nKey: 1F 09 23 23 EA 61 F5 C9\n"
+heard_at_percent: 88-112
+up: "Protocol: CAME Atomo\nBit: 62\nKey: 08 57 DB 65 BD A3 C7 75\nCounterMode: 2\n"
+down: "Protocol: CAME Atomo\nBit: 62\nKey: 08 57 DB 65 BD A3 C7 73\nCounterMode: 2\n"
+left: "Protocol: CAME Atomo\nBit: 62\nKey: 08 57 DB 65 BD A3 C7 71\nCounterMode: 2\n"
+
+[CAME Atomo with CounterMode 3]
+file: "Protocol: CAME Atomo\nBit: 62\nKey: 08 4F BD B9 9E 88 26 6F\nCounterMode: 3\n"
+round: 18000 -72000 1200 -600 600 -1200 -68000 / 012(34)4 5(43)6 254325(43)4 25(43)4 2(34)4 525254323454343432(34)4 52523434543254326234343454325434343234345234343452345234345432345432343434525434325(43)4 254323454323452343434623454343432(34)7 54323434345(2543)3 2(34)7 54325434325234343454325234543234346234543434325432(34)4 5234343452345234345432345432343434525434325(43)4 25432345432345234343462345434343252(34)6 523454343234543432523452343434523452543432343434543432343452343452343462(34)5 5252(34)8 52(34)4 52343454325234345432523434525254323454343432(34)6 62(34)5 52345(43)6 23452523434345234345(43)5 234345234543254325254325254343432343462(34)5 54325(43)4 25234345432525(43)4 2345(43)4 2345(43)6 234345234543254325234346
+rounds: 200
+text: "CAME Atomo 62b\r\nKey:7B042466177D9900\r\nSn:0x1A345678       Btn:1\r\nCnt:0041\r\nBtn_Cnt:0x7E"
+after: "Protocol: CAME Atomo\nBit: 62\nKey: 08 5F D8 C5 BD A3 C7 77\nCounterMode: 3\n"
+heard_text: "CAME Atomo 62b\r\nKey:0FEDF7C159E0A360\r\nSn:0x1A345678       Btn:1\r\nCnt:0041\r\nBtn_Cnt:0x0A"
+heard: "Protocol: CAME Atomo\nBit: 62\nKey: 1F 01 20 83 EA 61 F5 C9\n"
+heard_at_percent: 88-112
+up: "Protocol: CAME Atomo\nBit: 62\nKey: 08 5F D8 C5 BD A3 C7 75\nCounterMode: 3\n"
+down: "Protocol: CAME Atomo\nBit: 62\nKey: 08 5F D8 C5 BD A3 C7 73\nCounterMode: 3\n"
+left: "Protocol: CAME Atomo\nBit: 62\nKey: 08 5F D8 C5 BD A3 C7 71\nCounterMode: 3\n"
+
+[Alutech AT-4N with CounterMode 1]
+file: "Protocol: Alutech AT-4N\nBit: 72\nKey: 62 BE 36 1C 5D 2D 9E 35\nCRC: 27\nCounterMode: 1\n"
+round: 400 -400 -4000 800 -800 -16400 / (01)11 0231(04)4 313131(04)6 31040431043131043104313104310404310431040404310431310431(3104)4 3131(3104)3 (31)5 043104310404310435
+rounds: 200
+text: "Alutech AT-4N\r\nKey:0x62BE361C5D2D9E35\nCRC:1B  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:0042\r\n"
+after: "Protocol: Alutech AT-4N\nBit: 72\nKey: 78 FD A5 2D 74 95 45 41\nCRC: 90\nCounterMode: 1\n"
+heard_text: "Alutech AT-4N\r\nKey:0x78FDA52D74954541\nCRC:5A  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:FFFE\r\n"
+heard_at_percent: 68-116
+up: "Protocol: Alutech AT-4N\nBit: 72\nKey: 7A 1D 01 20 33 54 A9 A2\nCRC: 162\nCounterMode: 1\n"
+down: "Protocol: Alutech AT-4N\nBit: 72\nKey: DE 63 9C 66 5D 85 A2 84\nCRC: 69\nCounterMode: 1\n"
+left: "Protocol: Alutech AT-4N\nBit: 72\nKey: EB C3 5A FF 61 93 B1 31\nCRC: 139\nCounterMode: 1\n"
+right: "Protocol: Alutech AT-4N\nBit: 72\nKey: 23 D7 10 DC 17 13 65 B9\nCRC: 151\nCounterMode: 1\n"
+
+[Alutech AT-4N with CounterMode 2]
+file: "Protocol: Alutech AT-4N\nBit: 72\nKey: 62 BE 36 1C 5D 2D 9E 35\nCRC: 27\nCounterMode: 2\n"
+round: 400 -400 -4000 -800 800 -16800 / (01)11 0203410303(41)7 (03)6 410341(03)6 414141030341030341414103414141(03)5 4141(03)4 4103(0341)4 03034141410341410305
+rounds: 200
+text: "Alutech AT-4N\r\nKey:0x62BE361C5D2D9E35\nCRC:1B  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:0042\r\n"
+after: "Protocol: Alutech AT-4N\nBit: 72\nKey: B0 1F AF C6 C4 7C F6 AB\nCRC: 19\nCounterMode: 2\n"
+heard_text: "Alutech AT-4N\r\nKey:0xB01FAFC6C47CF6AB\nCRC:13  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:0000\r\n"
+heard_at_percent: 68-116
+up: "Protocol: Alutech AT-4N\nBit: 72\nKey: B3 5F CC 54 D5 15 D2 CA\nCRC: 226\nCounterMode: 2\n"
+down: "Protocol: Alutech AT-4N\nBit: 72\nKey: 3A C7 85 84 DF 10 9C 57\nCRC: 188\nCounterMode: 2\n"
+left: "Protocol: Alutech AT-4N\nBit: 72\nKey: D9 95 7D 77 D8 79 AF 6D\nCRC: 98\nCounterMode: 2\n"
+right: "Protocol: Alutech AT-4N\nBit: 72\nKey: 70 6C 71 65 FD F5 79 DD\nCRC: 211\nCounterMode: 2\n"
+
+[KeeLoq with CounterMode 1]
 file: "Protocol: KeeLoq\nBit: 64\nKey: 82 B6 1E 3A E6 A2 C5 84\nManufacture: Test_Simple\nCounterMode: 1\n"
 round: 400 -400 -4000 -800 800 -16000 / (01)11 02(03)4 41(03)4 414103414141034141(4103)3 41410303(41)4 030303414103(0341)3 41410341030341414103410303(41)4 0341410305
 rounds: 200
@@ -895,7 +1269,7 @@ down: "Protocol: KeeLoq\nBit: 64\nKey: 2D A7 AF 46 E6 A2 C5 82\nManufacture: Tes
 left: "Protocol: KeeLoq\nBit: 64\nKey: 10 F5 6E 4C E6 A2 C5 81\nManufacture: Test_Simple\nCounterMode: 1\n"
 right: "Protocol: KeeLoq\nBit: 64\nKey: B2 E0 76 B2 E6 A2 C5 85\nManufacture: Test_Simple\nCounterMode: 1\n"
 
-[counter mode 2]
+[KeeLoq with CounterMode 2]
 file: "Protocol: KeeLoq\nBit: 64\nKey: 82 B6 1E 3A E6 A2 C5 84\nManufacture: Test_Simple\nCounterMode: 2\n"
 round: 400 -400 -4000 800 -800 -16000 / (01)11 02310404310431310404313104310404313104043104(31)4 (0431)3 31040404313104(0431)3 31310431040431313104310404(31)4 0431310405
 rounds: 200
@@ -908,7 +1282,7 @@ down: "Protocol: KeeLoq\nBit: 64\nKey: 26 02 79 A5 E6 A2 C5 82\nManufacture: Tes
 left: "Protocol: KeeLoq\nBit: 64\nKey: 0F B6 C6 74 E6 A2 C5 81\nManufacture: Test_Simple\nCounterMode: 2\n"
 right: "Protocol: KeeLoq\nBit: 64\nKey: 87 47 BA 50 E6 A2 C5 85\nManufacture: Test_Simple\nCounterMode: 2\n"
 
-[counter mode 3]
+[KeeLoq with CounterMode 3]
 file: "Protocol: KeeLoq\nBit: 64\nKey: 82 B6 1E 3A E6 A2 C5 84\nManufacture: Test_Simple\nCounterMode: 3\n"
 round: 400 -400 -4000 -800 800 -16000 / (01)11 020303(41)4 034103414103414103(41)5 0303034103414141030341(03)4 414103(0341)3 41410341030341414103410303(41)4 0341410305
 rounds: 200
@@ -921,7 +1295,7 @@ down: "Protocol: KeeLoq\nBit: 64\nKey: 9E 55 BD AD E6 A2 C5 82\nManufacture: Tes
 left: "Protocol: KeeLoq\nBit: 64\nKey: 37 0B 31 DB E6 A2 C5 81\nManufacture: Test_Simple\nCounterMode: 3\n"
 right: "Protocol: KeeLoq\nBit: 64\nKey: AD E0 C1 62 E6 A2 C5 85\nManufacture: Test_Simple\nCounterMode: 3\n"
 
-[counter mode 4]
+[KeeLoq with CounterMode 4]
 file: "Protocol: KeeLoq\nBit: 64\nKey: 82 B6 1E 3A E6 A2 C5 84\nManufacture: Test_Simple\nCounterMode: 4\n"
 round: 400 -400 -4000 800 -800 -16000 / (01)11 02310404313131040431040431(04)4 31040431040431(04)6 313131040404313104(0431)3 31310431040431313104310404(31)4 0431310405
 rounds: 200
@@ -934,7 +1308,7 @@ down: "Protocol: KeeLoq\nBit: 64\nKey: 43 E3 FD 84 E6 A2 C5 82\nManufacture: Tes
 left: "Protocol: KeeLoq\nBit: 64\nKey: 91 19 14 75 E6 A2 C5 81\nManufacture: Test_Simple\nCounterMode: 4\n"
 right: "Protocol: KeeLoq\nBit: 64\nKey: F9 90 EB 73 E6 A2 C5 85\nManufacture: Test_Simple\nCounterMode: 4\n"
 
-[counter mode 5]
+[KeeLoq with CounterMode 5]
 file: "Protocol: KeeLoq\nBit: 64\nKey: 82 B6 1E 3A E6 A2 C5 84\nManufacture: Test_Simple\nCounterMode: 5\n"
 round: 400 -400 -4000 -800 800 -16000 / (01)11 0203414103414141034103030341(03)4 41414103(41)4 0341410341(03)5 414103(0341)3 41410341030341414103410303(41)4 0341410305
 rounds: 200
@@ -947,7 +1321,7 @@ down: "Protocol: KeeLoq\nBit: 64\nKey: 6B AD B4 67 E6 A2 C5 82\nManufacture: Tes
 left: "Protocol: KeeLoq\nBit: 64\nKey: 7D 1E 7B 33 E6 A2 C5 81\nManufacture: Test_Simple\nCounterMode: 5\n"
 right: "Protocol: KeeLoq\nBit: 64\nKey: 07 90 9F BD E6 A2 C5 85\nManufacture: Test_Simple\nCounterMode: 5\n"
 
-[counter mode 6]
+[KeeLoq with CounterMode 6]
 file: "Protocol: KeeLoq\nBit: 64\nKey: 82 B6 1E 3A E6 A2 C5 84\nManufacture: Test_Simple\nCounterMode: 6\n"
 round: 400 -400 -4000 -800 800 -16000 / (01)11 0203(41)5 034103410303410303(41)4 (03)4 414141030303410341030303414103(0341)3 41410341030341414103410303(41)4 0341410305
 rounds: 200

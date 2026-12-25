@@ -36,6 +36,11 @@ fn main() {
     let mut book = Book::default();
     for (name, record) in AREAS {
         if wanted.is_empty() || wanted.iter().any(|area| area == name) {
+            // So that a file that is no longer written does not stay behind.
+            let folder = oxiflipper_golden::folder().join(name);
+            if folder.exists() {
+                std::fs::remove_dir_all(folder).expect("the folder can be emptied");
+            }
             record(&mut oracle, &mut book);
         }
     }

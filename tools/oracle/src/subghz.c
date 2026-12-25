@@ -16,8 +16,9 @@
 #define NICE_PATH    "/ext/nice"
 #define ALUTECH_PATH "/ext/alutech"
 
-// Every key here is made up. None opens anything. A name that a manufacturer has is here when Momentum treats that name
-// in a way of its own. The second number is how the key of one remote comes out of it (see keeloq_common.h).
+// Every key here is made up. None opens anything. The names of manufacturers are those that keeloq.c and
+// kinggates_stylo_4k.c treat in a way of their own: all but AN-Motors and HCS101, which have no key. The second number is
+// how the key of one remote comes out of it (see keeloq_common.h).
 static const char KEYS[] = "Filetype: Flipper SubGhz Keystore File\n"
                            "Version: 0\n"
                            "Encryption: 0\n"
@@ -38,7 +39,21 @@ static const char KEYS[] = "Filetype: Flipper SubGhz Keystore File\n"
                            "F8091A2B3C4D5E6F:1:NICE_Smilo\n"
                            "091A2B3C4D5E6F70:1:DTM_Neo\n"
                            "8A9BACBDCEDFE0F1:1:Beninca\n"
-                           "9BACBDCEDFE0F102:1:Kingates_Stylo4k\n";
+                           "9BACBDCEDFE0F102:1:Kingates_Stylo4k\n"
+                           "ACBDCEDFE0F10213:1:NICE_MHOUSE\n"
+                           "BDCEDFE0F1021324:1:JCM_Tech\n"
+                           "CEDFE0F102132435:1:Novoferm\n"
+                           "DFE0F10213243546:1:EcoStar\n"
+                           "E0F1021324354657:2:FAAC_RC,XT\n"
+                           "F102132435465768:2:Mutanco_Mutancode\n"
+                           "0213243546576879:1:Came_Space\n"
+                           "132435465768798A:2:Genius_Bravo\n"
+                           "2435465768798A9B:2:GSN\n"
+                           "35465768798A9BAC:1:Rosh\n"
+                           "465768798A9BACBD:1:Rossi\n"
+                           "5768798A9BACBDCE:1:Pecinin\n"
+                           "68798A9BACBDCEDF:2:Steelmate\n"
+                           "798A9BACBDCEDFE0:4:Merlin\n";
 
 // Made up too. Momentum only takes such a table encrypted, and the shim's cipher changes nothing. In the one of Alutech
 // the first word has to be 32 times the seventh, and the fourth the opposite of the seventh, or its cipher never ends.
@@ -192,15 +207,18 @@ static void encode(Words* words) {
     FuriString* name = furi_string_alloc();
     FlipperFormat* file = next_file(words, name);
     const char* protocol = furi_string_get_cstr(name);
-    int64_t button = more_words(words) ? next_number(words) : 0;
+    uint8_t button = more_words(words) ? next_number_between(words, 0, UINT8_MAX) : 0;
+    if(more_words(words)) counter_step = next_number_between(words, INT32_MIN, INT32_MAX);
 
     open_object("opened");
     open_file(file, decoder_of(protocol));
     close_object();
-    if(!subghz_custom_btn_set(button)) {
-        put_bool("has_button", false);
+    // As the view of the app: without buttons only OK does something, and a key that has none sends the first one.
+    if(button && !subghz_custom_btn_is_allowed()) {
+        put_bool("has_buttons", false);
         return;
     }
+    if(subghz_custom_btn_get_original()) subghz_custom_btn_set(button);
     SubGhzTransmitter* transmitter = subghz_transmitter_alloc_init(environment, protocol);
     if(!transmitter) {
         put_bool("can_be_sent", false);
@@ -227,10 +245,11 @@ static void encode(Words* words) {
 // Makes the file of a new remote, as the app does in "Add manually".
 static void create(Words* words) {
     const char* name = next_name(words);
-    uint32_t serial = next_number(words);
-    uint8_t button = next_number(words);
-    uint32_t counter = next_number(words);
-    uint32_t seed = more_words(words) ? next_number(words) : 0;
+    bool long_counter = strcmp(name, "Faac SLH") == 0 || strcmp(name, "Security+ 2.0") == 0;
+    uint32_t serial = next_number_between(words, 0, UINT32_MAX);
+    uint8_t button = next_number_between(words, 0, UINT8_MAX);
+    uint32_t counter = next_number_between(words, 0, long_counter ? UINT32_MAX : UINT16_MAX);
+    uint32_t seed = more_words(words) ? next_number_between(words, 0, UINT32_MAX) : 0;
     const char* maker = more_words(words) ? next_name(words) : "";
 
     SubGhzTransmitter* transmitter = subghz_transmitter_alloc_init(environment, name);

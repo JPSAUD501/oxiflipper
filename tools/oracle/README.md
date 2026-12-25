@@ -1,7 +1,8 @@
 # The oracle
 
 Momentum's own C, built for a computer, as the judge of our protocols. Someone asks it what a signal means or how a
-message is sent, and it answers what a Flipper with Momentum would. It is never part of the firmware.
+message is sent, and it answers what a Flipper with Momentum would. It is never part of the firmware. Momentum's captures
+alone say too little: many come without the values in them, and 20 of the 25 protocols of 125 kHz cards have none.
 
 The answers that our tests need are recorded in [`crates/golden/recorded`](../../crates/golden/recorded). So `cargo test`
 needs neither C nor Momentum. Only someone who wants new answers builds this.
@@ -39,7 +40,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `lfrfid write NAME DATA` | the words that go into a blank T5577 and a blank EM4305 |
 | `lfrfid protocols`, `lfrfid file FILE` | as for infrared, with `.rfid` files |
 | `subghz decode all\|NAME PULSES...` | the messages heard: the texts a person reads and the file it is saved as |
-| `subghz encode FILE [KEY]` | what a `.sub` file sends while the key is held, and the file after it. A key of 1 to 4 is Up, Down, Left, Right |
+| `subghz encode FILE [KEY [STEP]]` | what a `.sub` file sends while the key is held, and the file after it. A key of 0 to 4 is OK, Up, Down, Left, Right. The step is how far a counter goes, 1 if nobody says |
 | `subghz show FILE` | what a person reads after opening it, and the file that saves it again |
 | `subghz create NAME SERIAL BUTTON COUNTER [SEED] [MAKER]` | the file of a new remote |
 | `subghz keeloq DATA KEY SEED` | the cipher, and the key of one remote for each way of learning |
@@ -57,6 +58,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 
 An answer can also have:
 
+- `refused`: the request is wrong, such as an address that the protocol has no room for. Nothing is cut to fit.
 - `crash` and `at`: Momentum stopped the device there, or took more than 20 seconds.
 - `asserts`: a `furi_assert` that does not hold. The firmware people install leaves these checks out and goes on, so the
   oracle does too.
@@ -90,9 +92,10 @@ and one digit per pulse that says which value it is.
 - **`lfrfid/files`**: the card in the file or `none`, and the file that saves it again. A space in a name is written `_`,
   except inside of files.
 - **`subghz/protocols`**: in the order in which they listen. The first one that knows a signal takes it, and all start again.
-- **`subghz/keys`**: the keys of makers, **all made up by us**. They open nothing. Real ones are not here and must not come
-  here. A real name is there when Momentum treats that name in a way of its own. The tables of Nice FloR-S and Alutech AT-4N
-  are made up too, in [`src/subghz.c`](src/subghz.c), so the serial and the counter of a real capture come out wrong, and
+- **`subghz/keys`**: the keys of makers, **all made up by us**. They open nothing. Real ones are not here and must not
+  come here. The real names are all those that `keeloq.c` and `kinggates_stylo_4k.c` treat in a way of their own, but
+  for AN-Motors and HCS101, which have no key. How each one learns is made up too. So are the tables of Nice FloR-S and
+  Alutech AT-4N, in [`src/subghz.c`](src/subghz.c): the serial and the counter of a real capture come out wrong, and
   those of a remote we made come out right.
 - **`subghz/keeloq`**: the name is the data, the key and the seed.
 - **`subghz/captures`**: a message in one of Momentum's captures, cut to the shortest piece that still says it. `brief` is
@@ -104,8 +107,16 @@ and one digit per pulse that says which value it is.
   10 whatever it is asked. The command line and scripts ask for a number of their own. `after` is the file when sending
   changed it, which is how a rolling code goes on. `text` is what a person reads before that, and `heard_text` what
   Momentum reads in the signal. `heard` is there when it is not the file. `heard_at_percent` says how much shorter or longer
-  all pulses can be, in steps of 4, before nobody hears the remote or another protocol takes it first. `up`, `down`, `left`
-  and `right` are the file after another button.
+  all pulses can be before nobody hears the remote or another protocol takes it first. Only 60 to 140 was tried, in steps
+  of 4, so a range that ends there can go on. `up`, `down`, `left` and `right` are the file while that key is held, where
+  it is not the one of OK. When the key is let go, the app puts the first button back (`subghz_scene_transmitter.c`).
+- **`subghz/presses`**: how one remote of each protocol goes on. `counter` is the one it starts with, as a person reads
+  it, and the others are the counters after each of seven presses. `step` is "Counter Incr." in the radio settings: +1,
+  +2 and +3 for everyone, and the others in debug mode, where 65535 is called OVFL and -2147483647 OFEX. `mode` is a
+  line `CounterMode` in the file, which does not look at the step. `button` says which button Up, Down, Left and Right
+  make of that one, for each button that can be reached from the one in the file. A key that has none sends the first
+  button again. A `-` is a message without a button: the programming mode of a FAAC. Without these lines only OK sends.
+  KeeLoq has other buttons on the last key for some makers: see `right` in `subghz/encode`.
 - **`subghz/files`**: what Momentum takes for a good file.
 - **`nfc/captures`**, **`nfc/files`**: a file and the card in it, or `none`. `saved` starts at the line `Device type`: what
   comes before is always the same. `opened_again` is there when that file gives another card. `short_name` is there when it
@@ -134,16 +145,22 @@ They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we ar
 - Chance gives 1, 2, 3 and so on, and the clock always says the same.
 
 C also lets a program read past an array or before a variable is set, and the oracle does not see that. Such an answer
-changes with the build. So this has to leave no difference in git, and then build it the usual way again:
+changes with the build. So this has to leave no difference in git:
 
 ```sh
 make -C tools/oracle -B -j8 record OPTIMIZE=-O0 UNSET=zero
+make -C tools/oracle -B -j8 # the usual build again. Without -B, make sees nothing to do
 ```
 
-What it does not have: the workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and leaves out of
-its list (weather, TPMS, POCSAG), a conversation with an NFC card (pollers, listeners, the blocks of ISO14443-4), the
-plugins that read the cards of transport companies, the radios and anything that waits. ARM can join a multiplication and an addition of
-floats into one step with one rounding, and x86 does not, so the last digit of a float can differ. `strtof` is glibc's.
+What it does not have: the workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and leaves out
+of its list (weather, TPMS, POCSAG), a conversation with an NFC card (pollers, listeners, the blocks of ISO14443-4), the
+plugins that read the cards of transport companies, the radios and anything that waits. Nor what the sub-GHz app keeps
+in memory from one press to the next, such as the way back from the programming mode of a BFT or a FAAC. "Edit counter" of
+the app is a few presses with steps of its own (`subghz_scene_signal_settings.c`): the oracle answers each, and none is
+recorded.
+
+ARM can join a multiplication and an addition of floats into one step with one rounding, and x86 does not, so the last
+digit of a float can differ. `strtof` is glibc's.
 
 To add a library, list its files in the [`Makefile`](Makefile), an area in [`src`](src) and its questions in
 [`recorder`](recorder/src). A call to the hardware does not link until someone decides in [`shim`](shim) what it does.
@@ -182,6 +199,15 @@ Each has an input that shows it. We decide case by case whether to do the same.
 - **KeeLoq remotes of two ways of learning never change their code.** Those of types 7 and 8 (magic serial 2 and 3) are heard
   and shown well, but `subghz_protocol_keeloq_gen_data` has no case for them. It sends the code that it heard once more,
   which a receiver takes for a copy. See `KeeLoq of Test_Serial_2`: there is no `after`. A new one gets a key of zeros.
+- **A KeeLoq maker whose key is stored backwards is heard and then sent with the wrong key.** For a key of type 0, the search
+  also tries its bytes in the other order, and does not remember that it had to. See `KeeLoq of Test_Any that learns as 1,
+  with the key backwards`: its `after` is the one of the case without that. `star_line.c` has the same lines.
+- **Letting go of Up, Down, Left or Right moves the counter two more times in a file with `CounterMode`.** To put the first
+  button back, the app sends twice for a moment with a step of 0 (`subghz_scene_transmitter.c`), and the modes do not look
+  at the step. `subghz encode FILE 0 0` with the file of `KeeLoq with CounterMode 1` goes from `0041` to `FFFE`. Only the
+  modes that keep the counter where it is are safe from that.
+- **Counting backwards does not work for FAAC SLH and Hay21, and stops at 0 for most others.** The first two cut the
+  step to the size of their counter, so -1 is a large number: see `step -1` in `subghz/presses`.
 - **A Princeton file without `Guard_time` stops after 10 repeats, with the key still held.** That is half a second for the
   case `princeton`. The search for `Guard_time` runs to the end of the file, so `Repeat`, which the app adds as the last
   line, is not found any more. `made-up Princeton with its Guard_time` goes on for 200.

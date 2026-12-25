@@ -48,9 +48,11 @@ float locale_celsius_to_fahrenheit(float celsius) {
     return celsius * 1.8f + 32.0f;
 }
 
-// How far the counter of a rolling code goes with each press. This is what a new Flipper has.
+// This is what a new Flipper has.
+int32_t counter_step = 1;
+
 int32_t furi_hal_subghz_get_rolling_counter_mult(void) {
-    return 1;
+    return counter_step;
 }
 
 // Chance gives the same bytes each time: 1, 2, 3 and so on.
