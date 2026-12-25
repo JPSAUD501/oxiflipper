@@ -2,6 +2,8 @@
 
 //! What is done with a folder and all that is in it, one entry at a time.
 
+use core::mem;
+
 use oxiflipper_storage::{Blocks, Error, File, Info, Place, Storage};
 
 use crate::{
@@ -69,18 +71,25 @@ impl Walk {
 /// Deletes something with all that is in it. True once there is nothing left. The path leads to what goes next.
 pub(crate) struct Remove {
     start: usize,
+    /// The call that deletes what the path leads to did not come back yet, or was dropped.
+    is_deleting: bool,
 }
 
 impl Remove {
     pub fn new(path: &Path) -> Result<Self, Failure> {
-        if path.is_root() { Err(Failure::BadName) } else { Ok(Self { start: path.len() }) }
+        if path.is_root() { Err(Failure::BadName) } else { Ok(Self { start: path.len(), is_deleting: false }) }
     }
 
     pub async fn step<B: Blocks>(&mut self, storage: &mut Storage<B>, path: &mut Path) -> Result<bool, Failure> {
-        match storage.delete(path.on_card()).await {
-            // It is gone already when the call that deleted it was dropped.
+        let was_dropped = mem::replace(&mut self.is_deleting, true);
+        let result = storage.delete(path.on_card()).await;
+        self.is_deleting = false;
+        match result {
             Ok(()) | Err(Error::NotFound) if path.len() == self.start => return Ok(true),
-            Ok(()) | Err(Error::NotFound) => path.pop(),
+            Ok(()) => path.pop(),
+            // The call that was dropped deleted it. If none was, the card lists a name by which it cannot be found, and it
+            // would be the next one again and again.
+            Err(Error::NotFound) if was_dropped => path.pop(),
             Err(Error::NotEmpty) => {
                 path.enter(storage, Place::START).await?.ok_or(Failure::Internal)?;
             }

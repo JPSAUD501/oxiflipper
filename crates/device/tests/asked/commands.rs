@@ -383,13 +383,16 @@ fn to_look_at_the_old_internal_memory_writes_nothing() {
         ("stat /int/x", missing),
         ("read /int/x", missing),
         ("md5 /int/x", missing),
+        ("rename /ext/none /int/x", missing),
+        ("copy /ext/none /int/x", missing),
         ("copy /int /ext/copy", ""),
         ("migrate /int /ext/other", ""),
     ] {
         assert_eq!(terminal.says(&format!("storage {line}")), says, "{line}");
+        assert!(!terminal.files.has(".int"), "{line}");
     }
     assert!(terminal.says("storage stat /int").starts_with("Storage, "));
-    assert!(terminal.files.has("copy") && !terminal.files.has(".int"));
+    assert!(terminal.files.has("copy"));
     for line in ["storage mkdir /int/keys", "storage copy /ext/copy /int/copy", "storage rename /ext/copy /int/moved"] {
         terminal.says("storage remove /ext/.int/keys");
         terminal.says("storage remove /ext/.int/copy");

@@ -241,7 +241,8 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// The same as [`Storage::format`] in short pieces, for who has something else to do between them. Nothing on the card
-    /// changes yet, but it is no longer mounted.
+    /// changes yet, but it is no longer mounted. Until the last piece, calls about files give [`Error::Gone`] and hurt
+    /// nothing.
     pub async fn start_format(&mut self, label: &str, serial: u32) -> Result<Format, Error> {
         self.forget_card();
         self.card.start().await?;
@@ -254,8 +255,8 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// Does the next piece, and says how much is done, in percent. With the last one the card is mounted. A piece that was
-    /// dropped is done again by the next call. After someone else mounted a card, it is [`Error::Changed`], because that
-    /// can be another one.
+    /// dropped is done again by the next call. After someone else mounted a card, let go of it or began to format it, it is
+    /// [`Error::Changed`], because it can be another one.
     pub async fn go_on_formatting(&mut self, format: &mut Format) -> Result<(u8, Option<System>), Error> {
         if format.changes != self.changes {
             return Err(Error::Changed);

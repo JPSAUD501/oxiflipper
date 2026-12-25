@@ -602,7 +602,6 @@ async fn carry_out<C: Card>(
         }
         HeardMainContent::StorageRenameRequest(asked) => {
             other.set(asked.new_path)?;
-            other.prepare(storage).await?;
             rename(storage, path, other).await?;
         }
         _ => {
@@ -618,6 +617,7 @@ async fn carry_out<C: Card>(
 /// A file takes the place of another one, and a folder does not.
 async fn rename<B: Blocks>(storage: &mut Storage<B>, from: &Path, to: &Path) -> Result<(), Failure> {
     let is_folder = storage.stat(from.on_card()).await?.is_folder;
+    to.prepare(storage).await?;
     if !is_folder {
         return match storage.replace(from.on_card(), to.on_card()).await {
             Err(Error::IsAFolder) => Err(Failure::Exists),

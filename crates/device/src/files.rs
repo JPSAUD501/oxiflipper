@@ -378,6 +378,8 @@ impl<C: Card> FileCommands<C> {
             Run::Remove if path.is_root() => return Err(Failure::BadName),
             Run::Remove => storage.delete(path.on_card()).await?,
             Run::Rename => {
+                // When there is nothing to move, nothing is made for it.
+                storage.stat(path.on_card()).await?;
                 other.prepare(storage).await?;
                 storage.rename(path.on_card(), other.on_card()).await?;
             }

@@ -51,7 +51,7 @@ impl Desk {
 
     /// Hands over what came, and works for as long as there is something to do and room to say it.
     fn settle(&mut self) {
-        loop {
+        for _ in 0..10_000 {
             while let Some(order) = self.link.next(1_000) {
                 match order {
                     Order::Do { ticket, asked: Asked::Old(asked), has_more, .. } => {
@@ -66,9 +66,10 @@ impl Desk {
             }
             let work = self.messages.work(&mut self.link, &mut self.device, &mut self.files);
             if run_within(&mut self.polls, work) == Some(false) {
-                break;
+                return;
             }
         }
+        panic!("it never ends");
     }
 
     /// What comes back for these bytes, before anything is made of either.
@@ -249,6 +250,41 @@ fn an_upload_that_is_dropped_leaves_a_whole_file_and_gets_one_answer() {
     }
 }
 
+#[test]
+fn a_folder_is_deleted_or_an_error_whatever_is_in_it() {
+    let files = empty_card();
+    let mut desk = Desk::new(files.clone());
+    let id = desk.connect();
+    for path in ["/ext/d", "/ext/d/in", "/ext/d/in/empty"] {
+        assert_eq!(desk.ask(id, make_folder(path)), done());
+    }
+    files.save("d/in/1", b"1");
+    files.save("d/Xqzwyk long.txt", b"2");
+    let whole = files.ram.image();
+    // Half of a letter, which no text can say. Only a damaged card has it.
+    let mut damaged = whole.clone();
+    let start = "Xqzwy".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>();
+    let is_name = |entry: &&mut [u8; 32]| entry[1..11] == start;
+    let entry = damaged.blocks.values_mut().flat_map(|block| block.as_chunks_mut().0).find(is_name);
+    entry.expect("a long name")[1..3].copy_from_slice(&0xd800u16.to_le_bytes());
+
+    for (image, result) in [(whole, done()), (damaged, Err(Status::Error))] {
+        for polls in 0.. {
+            let mut desk = Desk::new(Files::new(image.clone()));
+            let id = desk.connect();
+            desk.polls = Some(polls);
+            let answer = desk.ask(id, delete("/ext/d", true));
+            let is_whole = desk.polls.take().is_some();
+            // When it was dropped before anything was deleted, nobody knows how far it came.
+            assert!(answer == result || !is_whole && answer == Err(Status::Error), "{polls}: {answer:?}");
+            assert!(answer.is_err() || !desk.files.has("d"), "{polls}");
+            if is_whole {
+                break;
+            }
+        }
+    }
+}
+
 impl Desk {
     /// The status of all that is answered, also to what was asked before.
     fn ask_with_other(&mut self, id: SessionId, content: Content) -> Vec<Status> {
@@ -375,7 +411,7 @@ fn to_look_at_the_old_internal_memory_writes_nothing() {
     let folder = storage::File { r#type: storage::file::FileType::Dir as i32, ..Default::default() };
     let expected = Content::StorageStatResponse(storage::StatResponse { file: Some(folder) });
     assert_eq!(desk.ask(id, stat("/int")), Ok(vec![expected]));
-    for asked in [stat("/int/x"), read("/int/x"), md5("/int/x")] {
+    for asked in [stat("/int/x"), read("/int/x"), md5("/int/x"), rename("/ext/none", "/int/x")] {
         assert_eq!(desk.ask(id, asked), Err(Status::ErrorStorageNotExist));
     }
     assert!(!desk.files.has(".int"));
