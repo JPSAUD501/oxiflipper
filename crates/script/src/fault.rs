@@ -12,8 +12,8 @@ use crate::word::Word;
 pub enum Fault {
     /// The file makes no sense from the subject on.
     Syntax,
-    /// The subject is a word of JavaScript that scripts for the Flipper do not have, such as `class`.
-    Unsupported,
+    /// A part of JavaScript that scripts for the Flipper do not have.
+    Unsupported(Missing),
     /// A file has at most 62 KB of code and 1024 digits in a number, and its names and the brackets that are open fit in the
     /// scratch of the [`File`](crate::File). A call has at most 255 arguments, or 16,383 with `apply`.
     TooLarge,
@@ -88,10 +88,47 @@ pub enum Fault {
     Module(u16),
 }
 
+/// What scripts for the Flipper do not have.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Missing {
+    /// `eval` and `new Function`: code that is made while the script runs.
+    Eval,
+    With,
+    BigInt,
+    /// `Proxy` and `Reflect`.
+    Proxy,
+    Intl,
+    /// `@name`, and `accessor`.
+    Decorator,
+    /// `<b>text</b>` in a script.
+    Jsx,
+    /// `WeakRef` and `FinalizationRegistry`.
+    WeakRef,
+    /// `SharedArrayBuffer` and `Atomics`.
+    SharedMemory,
+    /// The flag `v` of a regular expression.
+    UnicodeClass,
+    /// The engine takes it, and cannot run it yet.
+    NotYet,
+}
+
+const MISSING: [Missing; 11] = [
+    Missing::Eval,
+    Missing::With,
+    Missing::BigInt,
+    Missing::Proxy,
+    Missing::Intl,
+    Missing::Decorator,
+    Missing::Jsx,
+    Missing::WeakRef,
+    Missing::SharedMemory,
+    Missing::UnicodeClass,
+    Missing::NotYet,
+];
+
 /// The faults that are nothing but their name.
-const PLAIN: [Fault; 27] = [
+const PLAIN: [Fault; 26] = [
     Fault::Syntax,
-    Fault::Unsupported,
     Fault::TooLarge,
     Fault::TooManyFiles,
     Fault::Changed,
@@ -119,7 +156,7 @@ const PLAIN: [Fault; 27] = [
     Fault::Died,
 ];
 /// The code of the first one of them, behind [`Fault::Busy`].
-const FIRST_PLAIN: u32 = 8;
+const FIRST_PLAIN: u32 = 9;
 
 /// As one word, which is not 0 and has 30 bits, so that it is also a whole number of a script.
 impl Fault {
@@ -134,6 +171,7 @@ impl Fault {
             Self::BadArgument(place) => 5 | index(place),
             Self::WrongField { wanted, given } => 6 | kinds(wanted, given),
             Self::Module(reason) => 7 | (reason as u32) << 14,
+            Self::Unsupported(what) => 8 | index(what as u8),
             plain => FIRST_PLAIN + PLAIN.iter().position(|other| *other == plain).unwrap_or(0) as u32,
         }
     }
@@ -151,6 +189,7 @@ impl Fault {
             5 => Self::BadArgument(index),
             6 => Self::WrongField { wanted, given },
             7 => Self::Module((bits >> 14) as u16),
+            8 => Self::Unsupported(*MISSING.get(index as usize)?),
             plain => *PLAIN.get((plain - FIRST_PLAIN) as usize)?,
         })
     }
@@ -165,7 +204,7 @@ impl Fault {
         match self {
             Self::NotDefined | Self::TooEarly => Word::ReferenceError,
             Self::Syntax
-            | Self::Unsupported
+            | Self::Unsupported(_)
             | Self::Twice
             | Self::MisplacedBreak
             | Self::MisplacedContinue
@@ -187,7 +226,7 @@ impl Fault {
         // `$` is the subject, `#` the number, and `<` and `>` are what was wanted and what was given.
         let text = match self {
             Self::Syntax => "unexpected $",
-            Self::Unsupported => "$ is not supported",
+            Self::Unsupported(_) => "$ is not supported",
             Self::TooLarge => "too large",
             Self::TooManyFiles => "too many files",
             Self::Changed => "the file changed while it was read",

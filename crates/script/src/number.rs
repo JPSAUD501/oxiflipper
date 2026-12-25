@@ -117,10 +117,12 @@ fn round(bits: u64, power: i32) -> f64 {
     f64::from_bits((exponent << 52) + kept)
 }
 
-/// Reads a number as a script writes it: `12`, `0x1F`, `1.5e-3`.
+/// Reads a number as a script writes it, without its `_`: `12`, `0x1F`, `1.5e-3`.
 pub(crate) fn parse(text: &[u8]) -> Option<f64> {
     let (base, mut rest) = match text {
         [b'0', b'x' | b'X', digits @ ..] => (16, digits),
+        [b'0', b'o' | b'O', digits @ ..] => (8, digits),
+        [b'0', b'b' | b'B', digits @ ..] => (2, digits),
         _ => (10, text),
     };
     let mut big = Big::new(0);
@@ -174,7 +176,9 @@ pub(crate) fn parse(text: &[u8]) -> Option<f64> {
     // Neither of the last two is near any `f64`, and both would take too long.
     match count as i32 + tens {
         _ if count == 0 => Some(0.0),
-        _ if base == 16 => Some(if count > 256 { f64::INFINITY } else { big.times(0, 0) }),
+        _ if base != 10 => {
+            Some(if tens > 0 || count as u32 * base.ilog2() > 1024 { f64::INFINITY } else { big.times(0, 0) })
+        }
         ..-330 => Some(0.0),
         311.. => Some(f64::INFINITY),
         _ => Some(big.times(tens, 0)),

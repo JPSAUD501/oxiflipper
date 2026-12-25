@@ -43,12 +43,18 @@ steps! {
     Line 1 0 0
     /// The same, for more lines than a byte can say.
     Lines 4 0 0
-    /// The start of a function: how many parameters it has, and how many names of its own in its frame.
-    Body 2 0 0
+    /// The start of a function: how many parameters it has, how many names of its own in its frame, what it is (see
+    /// [`Function`]), its `length`, and its name.
+    Body 6 0 0
     /// How many names are at the top of a file. Each follows, with whether it is constant.
     Names 2 0 1
     /// Hides one name of the older files that is at the top of this one too. How many are left is on the stack.
     Publish 0 1 0
+    /// The file is a module: its first [`Step::Link`], and whether it waits at the top.
+    Module 3 0 0
+    /// What a module takes from another file or gives to others, for whoever joins them: what it does (see [`Link`]), the
+    /// next one of the file, the other file, the name there, the name that others see, and which name at the top it is.
+    Link 11 0 0
 
     Undefined 0 0 1
     Null 0 0 1
@@ -104,6 +110,12 @@ steps! {
     Given 3 0 0
     /// A list of the arguments from this one on.
     Rest 1 0 1
+    /// Jumps and keeps the value, or drops it when it is `undefined`.
+    Defined 2 1 0
+    /// The value is taken apart. It is an error if it is `null` or `undefined`.
+    Some 0 1 1
+    /// The value that has so many above it, once more.
+    Reach 1 1 2
 
     Get 2 1 1
     /// The object stays below the value of its field, for the step that writes it back.
@@ -121,7 +133,8 @@ steps! {
     GetPrivate 0 2 1
     GetPrivateKeep 0 2 3
     SetPrivate 0 3 1
-    AddPrivate 0 3 1
+    /// It is what [`Step::ClassMethod`] says, or 0 for a value.
+    AddPrivate 1 3 1
     MethodPrivate 0 2 2
     HasPrivate 0 2 1
     GetSuper 0 1 1
@@ -178,6 +191,8 @@ steps! {
     Call 1 2 1
     /// With the arguments in a list.
     CallAll 0 3 1
+    /// Puts so many values in a list.
+    Gather 1 0 1
     New 1 1 1
     NewAll 0 2 1
     SuperCall 1 0 1
@@ -194,12 +209,17 @@ steps! {
     Closure 2 0 1
 
     Array 0 0 1
+    /// [`Step::Nothing`] leaves a hole.
     Append 0 2 1
     /// Every value that an iterator gives.
     AppendAll 0 2 1
     Object 0 0 1
     Field 2 2 1
     FieldIndex 0 3 1
+    /// `__proto__: ...`
+    Proto 0 2 1
+    /// The function on the top is a method of the object below it, which is where its `super` starts.
+    Home 0 2 2
     Getter 2 2 1
     GetterIndex 0 3 1
     Setter 2 2 1
@@ -212,12 +232,15 @@ steps! {
     Regex 4 0 1
     /// Joins so many values as texts.
     Join 1 0 1
-    /// The texts of a tagged template, which are a list in the code.
+    /// The texts of a tagged template, which are a list in the code. It is the same list each time.
     Tagged 2 0 1
+    /// That list, which the machine steps over: how many there are, and for each one what it means, if anything, and how it
+    /// is written.
+    Texts 1 0 0
 
     /// The parent and the constructor become the class and its prototype.
     Class 0 2 2
-    /// Its name, and what it is: a method, a getter or a setter.
+    /// Its name, and what it is: [`METHOD`], [`GETTER`] or [`SETTER`]. The function has the object below it as its home.
     ClassMethod 3 2 1
     ClassMethodIndex 1 3 1
     /// The function that makes the fields of each new object.
@@ -227,16 +250,23 @@ steps! {
     Walk 0 1 2
     /// The next key, or a jump when there is none.
     NextKey 2 2 3
-    /// The iterator of a value and its `next`. It is an `async` one or not.
+    /// The iterator of a value and its `next`. It is an `async` one or not. An error that passes them closes the iterator.
     Iterate 1 1 2
-    /// The next value, or a jump when there is none.
+    /// The next value, or a jump when there is none. An iterator that has ended is not closed any more.
     Next 2 2 3
+    /// The next value, or `undefined` when there is none, with so many values above the iterator.
+    Element 1 2 3
+    /// A list of all that are left, in the same way.
+    Others 1 2 3
     /// What an `async` iterator gave, before and after waiting for it.
     NextPromise 0 2 3
     NextResult 2 3 3
     CloseIterator 0 2 0
+    /// The same for an `async` one. It gives what to wait for.
+    CloseAsync 0 2 1
 
-    /// The arguments of a generator have their names. It stands still, and the call gives the generator.
+    /// The call gives its generator or its promise, and what follows belongs to that. In a generator the parameters have
+    /// their values by then, and it stands still.
     Start 0 0 0
     Yield 0 1 1
     YieldAll 0 1 1
@@ -285,6 +315,7 @@ impl Step {
         match self {
             Self::Text => second as usize,
             Self::Names => first as usize * NAME,
+            Self::Texts => (first & 0xff) as usize * 4,
             _ => 0,
         }
     }
@@ -294,6 +325,45 @@ impl Step {
         let (takes, gives) = HEIGHTS[self as usize];
         (takes as usize, gives as usize)
     }
+}
+
+// What a method is.
+pub(crate) const METHOD: u8 = 1;
+pub(crate) const GETTER: u8 = 2;
+pub(crate) const SETTER: u8 = 3;
+
+/// What a function is, in its [`Step::Body`].
+pub(crate) struct Function;
+
+impl Function {
+    pub const ASYNC: u8 = 1;
+    pub const GENERATOR: u8 = 2;
+    /// It has no `new`.
+    pub const METHOD: u8 = 4;
+    /// It has nothing but `new`.
+    pub const CONSTRUCTOR: u8 = 8;
+    /// The one of a class with a parent.
+    pub const DERIVED: u8 = 16;
+}
+
+/// What a [`Step::Link`] does.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(u8)]
+pub(crate) enum Link {
+    /// The other file runs before this one.
+    Run,
+    /// A name of the other file.
+    Import,
+    /// The same for what the other file has under `default`.
+    ImportDefault,
+    /// Everything of the other file, as an object.
+    ImportAll,
+    /// A name at the top of this file.
+    Export,
+    /// A name of the other file, which is none here.
+    ExportFrom,
+    ExportAll,
+    ExportAllAs,
 }
 
 /// How [`Step::Count`] counts.
@@ -321,6 +391,7 @@ impl Count {
 const BYTE_NAMES: u16 = 0xfb00;
 const KNOWN_NAMES: u16 = 0xfc00;
 pub(crate) const UNDEFINED_NAME: u16 = KNOWN_NAMES + Word::Undefined as u16;
+pub(crate) const EMPTY_NAME: u16 = KNOWN_NAMES + Word::Empty as u16;
 /// No place in the code, and no name.
 pub(crate) const NOWHERE: u16 = u16::MAX;
 /// The name of a file is the first text of its code.

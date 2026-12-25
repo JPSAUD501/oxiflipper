@@ -23,7 +23,7 @@ use core::cmp::Ordering;
 
 use crate::code::{Count, FILE_NAME, IS_CONSTANT, IS_HIDDEN, NAME, NAMES_HEAD, Step, TEXT_HEAD, name_value};
 use crate::door::Classes;
-use crate::fault::{Fault, Raised};
+use crate::fault::{Fault, Missing, Raised};
 use crate::memory::{End, HEADROOM, Memory, PIECE, Root, Shape, UnitWord, WORD};
 use crate::object::FUNCTION_WORDS;
 use crate::value::{Kind, Spot, Tag, Value};
@@ -1291,6 +1291,8 @@ impl<'m> Machine<'m> {
                 let value = Value::bool(self.is_made_by(self.below(1), self.below(0))?);
                 self.replace(2, value);
             }
+            // It does nothing to a number, and a script gives it nothing else until there are conversions.
+            Step::Plus => {}
             Step::LooseEqual => return Err(self.memory.raise(Fault::LooseEqual)),
             Step::LooseNotEqual => return Err(self.memory.raise(Fault::LooseNotEqual)),
 
@@ -1409,8 +1411,8 @@ impl<'m> Machine<'m> {
                     _ => Fault::MisplacedReturn,
                 }));
             }
-            // The reader does not write the others yet.
-            _ => return Err(self.memory.raise(Fault::Unsupported)),
+            // The reader writes them already.
+            _ => return Err(self.memory.raise(Fault::Unsupported(Missing::NotYet))),
         }
         Ok(None)
     }

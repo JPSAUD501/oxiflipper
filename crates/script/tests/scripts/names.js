@@ -106,6 +106,8 @@ let f = function() { return }; let g = function() { return; print(1) }; show(f()
 
 //--
 let f = function() { return 1, 2; }; show(f());
+//> 2
+//> = undefined
 
 //--
 let f = function() { return function() { return 5; } }; show(f()());

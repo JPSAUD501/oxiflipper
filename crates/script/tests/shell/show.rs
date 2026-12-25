@@ -205,7 +205,7 @@ pub fn thrown(script: &mut Script) -> Option<String> {
 pub fn words(fault: &Fault, subject: &str, wrong: Option<Value>) -> String {
     match fault {
         Fault::Syntax => format!("parse error: [{subject}]"),
-        Fault::Unsupported => format!("[{subject}] is not implemented"),
+        Fault::Unsupported(_) => format!("[{subject}] is not implemented"),
         Fault::TooLarge => "too large".to_owned(),
         Fault::TooManyFiles => "too many files".to_owned(),
         Fault::Changed => "the file changed".to_owned(),

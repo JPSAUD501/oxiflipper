@@ -106,9 +106,6 @@ let a = 1; show(a.toString().length, (a + 1).toString(), a.toString() + "x");
 let a = [1, 2, 3]; a.splice(0, 1); show(a); a.splice(1, 0, "x", "y"); show(a, a.length);
 
 //--
-let o = {1: 2};
-
-//--
 let o = {"1": 2, "x y": 3}; show(o[1], o["x y"]);
 
 //--

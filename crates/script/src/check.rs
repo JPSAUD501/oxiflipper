@@ -78,7 +78,13 @@ impl<'c> Checker<'c> {
         let (byte, place) = (self.code.get(at + 1).copied().unwrap_or(0), self.half(at + 1) as usize);
         let (mut takes, mut gives) = step.heights();
         match step {
-            Step::Call | Step::New | Step::SuperCall | Step::Join | Step::FieldsBut => takes += byte as usize,
+            Step::Call | Step::New | Step::SuperCall | Step::Join | Step::FieldsBut | Step::Gather => {
+                takes += byte as usize;
+            }
+            Step::Reach | Step::Element | Step::Others => {
+                takes += byte as usize;
+                gives += byte as usize;
+            }
             Step::Count => {
                 takes += Count::from_byte(byte).below as usize;
                 gives += Count::from_byte(byte).below as usize;
@@ -107,7 +113,7 @@ impl<'c> Checker<'c> {
         match step {
             Step::Jump => return self.go(place, after, frame),
             Step::JumpUnless => self.go(place, after, frame)?,
-            Step::And | Step::Or | Step::Nullish => self.go(place, before, frame)?,
+            Step::And | Step::Or | Step::Nullish | Step::Defined => self.go(place, before, frame)?,
             Step::Optional | Step::NextKey | Step::Next => self.go(place, before, frame)?,
             Step::OptionalCall | Step::NextResult => self.go(place, with(before.values - 1), frame)?,
             Step::Try | Step::Aside => self.go(place, with(before.values + 1), frame)?,
@@ -125,16 +131,19 @@ impl<'c> Checker<'c> {
 }
 
 /// Reads a file with the least work at a time. It gives what the longest turn did, and whether the code is right.
-fn read(source: &[u8]) -> Option<(u32, Result<(), String>)> {
+fn read(name: &[u8], source: &[u8]) -> Result<(u32, Result<(), String>), String> {
     let mut bytes = vec![0; 128 * 1024];
-    let mut memory = Memory::new(&mut bytes).ok()?;
+    let mut memory = Memory::new(&mut bytes).map_err(|_| "no room")?;
     memory.begin_whole();
-    let unit = memory.add_unit(64).ok()?;
+    let unit = memory.add_unit(64).map_err(|_| "no room")?;
     let mut scratch = vec![0; 64 * 1024];
-    let mut reader = Reader::new(&mut memory, unit, &mut scratch, b"a.js", false).ok()?;
+    let mut reader = Reader::new(&mut memory, unit, &mut scratch, name, false).map_err(|_| "no room")?;
     memory.task.end();
     let mut longest = 0;
+    let mut turns = 0;
     loop {
+        turns += 1;
+        assert!(turns < 400 * (source.len() + 100), "it never ends:\n{}", String::from_utf8_lossy(source));
         match reader.read(&mut memory, 1) {
             Reading::Paused => {}
             Reading::Page(at) => reader.give(&source[at as usize..source.len().min(at as usize + PAGE)]),
@@ -142,9 +151,11 @@ fn read(source: &[u8]) -> Option<(u32, Result<(), String>)> {
         }
         longest = longest.max(reader.work(&memory));
     }
-    reader.result().ok()?;
+    reader.result().map_err(|wrong| {
+        format!("{:?} at line {}, near {}", wrong.fault, wrong.line, String::from_utf8_lossy(wrong.near()))
+    })?;
     let start = memory.unit_start(unit);
-    Some((longest, Checker::check(memory.at(start..start + reader.length()))))
+    Ok((longest, Checker::check(memory.at(start..start + reader.length()))))
 }
 
 /// Every script of the tests, also those that others wrote.
@@ -167,12 +178,54 @@ fn every_way_to_a_step_leaves_the_same_on_the_stack() {
     let mut taken = 0;
     for (path, script) in all {
         // The rest of the line is the name of the script.
-        if let Some((_, code)) = read(format!("//{script}").as_bytes()) {
+        if let Ok((_, code)) = read(b"a.js", format!("//{script}").as_bytes()) {
             taken += 1;
             assert_eq!(code, Ok(()), "{}:\n{script}", path.display());
         }
     }
     assert!(taken > 600, "{taken}");
+}
+
+/// The same for the files of test262, if `tools/script-judges/fetch.sh` was here: every one that makes sense can be read,
+/// but for what the engine leaves out.
+#[test]
+#[ignore = "it needs test262"]
+fn test262_can_be_read() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/judges/test262/test");
+    let mut all = Vec::new();
+    scripts(&root.join("language"), &mut all);
+    scripts(&root.join("built-ins"), &mut all);
+    let (mut taken, mut wrong) = (0, String::new());
+    const OUT: [&str; 7] = [
+        "noStrict",
+        "raw",
+        "phase: parse",
+        "decorators",
+        "explicit-resource-management",
+        "import-defer",
+        "source-phase-imports",
+    ];
+    for (path, script) in all {
+        let name = path.to_string_lossy();
+        // `await` is no name in any file.
+        let is_out = name.contains("_FIXTURE") || name.contains("await");
+        if is_out || OUT.iter().any(|word| script.contains(word)) {
+            continue;
+        }
+        let why = match read(b"a.js", script.as_bytes()) {
+            Ok((_, Ok(()))) => {
+                taken += 1;
+                continue;
+            }
+            Ok((_, code)) => format!("{code:?}"),
+            // Some have thousands of names.
+            Err(why) if why.starts_with("Unsupported") || why.starts_with("TooLarge") => continue,
+            Err(why) => why,
+        };
+        let path = path.strip_prefix(&root).expect("it is inside").display();
+        wrong += &format!("{path}: {why}\n");
+    }
+    assert!(wrong.is_empty() && taken > 36_000, "{taken} are right, but not these:\n{wrong}");
 }
 
 /// What [`Memory::add_work`] counts to for 100,000 instructions.
@@ -200,7 +253,7 @@ fn a_turn_of_the_reader_is_short() {
         ("if", format!("{};", "if (1) ".repeat(300))),
     ];
     for (name, file) in files {
-        let (longest, code) = read(file.as_bytes()).unwrap_or_else(|| panic!("{name} can be read"));
+        let (longest, code) = read(b"a.js", file.as_bytes()).unwrap_or_else(|wrong| panic!("{name}: {wrong}"));
         assert_eq!(code, Ok(()), "{name}");
         assert!(longest <= MOST_WORK, "{name}: {longest}");
     }

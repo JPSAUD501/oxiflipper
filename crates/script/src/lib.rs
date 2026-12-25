@@ -62,7 +62,7 @@ mod word;
 pub use door::{
     Argument, Bytes, Choice, Class, ClassId, Classes, Fields, Function, Kept, List, Member, Object, OneOf, Text, Values,
 };
-pub use fault::Fault;
+pub use fault::{Fault, Missing};
 pub use reader::{File, PAGE, Reading};
 pub use script::{CallId, Event, Place, Script};
 pub use value::{Kind, Value};

@@ -122,7 +122,6 @@ modern/names: two functions share one name
 modern/names: each turn of a loop has its own name
 modern/names: a turn of a loop starts with the value that the one before left
 modern/names: var in a loop is one name
-modern/names: an arrow has the this around it
 modern/names: default values
 modern/names: a default value sees the parameters before it, and no name of the body
 modern/names: the rest of the arguments
@@ -130,8 +129,6 @@ modern/names: arguments are apart from the parameters
 modern/names: the length and the name of a function
 modern/names: a closure in a parameter and one in the body
 modern/names: a line that goes on
-modern/names: a semicolon after do
-modern/names: names with other letters
 modern/names: void and delete
 modern/noticed: at gives a letter
 modern/noticed: sums of bits
@@ -170,7 +167,6 @@ modern/objects: this before super
 modern/objects: the order of fields and constructors
 modern/objects: the order in which a class is made
 modern/objects: private names
-modern/objects: a private name that nobody declared
 modern/objects: private names of two classes from one text
 modern/objects: a private name is there only once
 modern/objects: get and set of a class
@@ -228,8 +224,6 @@ modern/syntax: switch falls through, and default is anywhere
 modern/syntax: switch works its cases out one after the other
 modern/syntax: a name in a switch belongs to all of it
 modern/syntax: a label
-modern/syntax: a label on a block
-modern/syntax: do while, and while
 modern/syntax: for in
 modern/syntax: for in goes over what is inherited
 modern/syntax: for in of nothing
@@ -255,17 +249,12 @@ modern/syntax: two questions
 modern/syntax: assignments that may not happen
 modern/syntax: power
 modern/syntax: the order of operators
-modern/syntax: arrows in a choice
 modern/syntax: an arrow with a bracket around everything
 modern/syntax: in and instanceof
 modern/syntax: in in the head of a for
 modern/syntax: a division and a regular expression
 modern/syntax: a class, and all that is in one
-modern/syntax: an object at the start of a line is a block
-modern/syntax: debugger does nothing
 modern/syntax: with
-modern/syntax: delete of a name
-modern/syntax: await is no name
 modern/values: typeof
 modern/values: loose equality
 modern/values: what counts as true
@@ -289,7 +278,6 @@ modern/values: values as objects
 modern/values: Boolean
 modern/values: valueOf and toString are asked
 modern/values: valueOf that gives an object leaves it to toString
-modern/values: an object that is no value
 modern/values: Symbol.toPrimitive says what is wanted
 modern/values: operands go from left to right
 modern/values: a symbol is no number and no text
@@ -301,7 +289,6 @@ modern/values: numbers that are hard to read
 types: parameters with types
 types: the type of what an arrow gives
 types: a choice of an arrow with the type of what it gives
-types: choices with arrows, no types
 types: choices with arrows that have types
 types: choices with an arrow on the other side
 types: choices with an arrow whose body is a block
@@ -322,7 +309,6 @@ types: as and a comparison
 types: as and signs of types
 types: satisfies
 types: as const, and a value that goes on after a type
-types: not on the next line
 types: not nothing
 types: not, and not equal
 types: types with a choice of their own

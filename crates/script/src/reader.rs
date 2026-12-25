@@ -16,7 +16,7 @@ use crate::lexer::{Lexed, Lexer, Token};
 use crate::machine::STEP;
 use crate::memory::{Memory, Root, UNIT_HEAD, UnitWord};
 use crate::names::{NONE, Tables};
-use crate::parser::Parser;
+use crate::parser::{Parser, Start};
 use crate::state::Words;
 use crate::value::{Spot, Value};
 
@@ -214,7 +214,7 @@ impl<'r> Reader<'r> {
             at: 0,
             end: End::Ahead,
             whole: None,
-            lexer: Lexer::new(),
+            lexer: Lexer::new(true),
             parser: Parser::new(memory, Tables::new(tables), file, is_apart)?,
             token: None,
             started: 0,
@@ -285,12 +285,12 @@ impl<'r> Reader<'r> {
     }
 
     fn wants_byte(&self) -> bool {
-        self.wrong.fault.is_some() || !self.parser.is_busy() && self.token.is_none()
+        self.wrong.fault.is_some() || !self.parser.is_busy() && self.token.is_none() && !self.lexer.is_again()
     }
 
     /// Goes on up to what an error shows. What is about a word shows that, and nothing after it.
     fn read_near(&mut self, byte: Option<u8>) {
-        let is_word = matches!(self.wrong.fault, Some(Fault::Unsupported | Fault::Twice));
+        let is_word = matches!(self.wrong.fault, Some(Fault::Unsupported(_) | Fault::Twice));
         match byte {
             Some(byte) if !is_word && (self.wrong.length as usize) < NEAR => {
                 self.put_near(byte);
@@ -312,9 +312,18 @@ impl<'r> Reader<'r> {
             return self.parser.go_on(memory);
         }
         if let Some(token) = self.token {
-            if self.parser.take(memory, &self.lexer, token)? {
+            if self.parser.take(memory, token)? {
                 self.token = None;
                 self.parser.writer.waiting = 0;
+            }
+            if let Some(spot) = self.parser.back.take() {
+                self.go_back(spot);
+            }
+            return Ok(());
+        }
+        if self.lexer.is_again() {
+            if let Some(token) = self.lexer.read_again(memory, &mut self.parser.writer)? {
+                self.end_token(token);
             }
             return Ok(());
         }
@@ -341,8 +350,22 @@ impl<'r> Reader<'r> {
         }
     }
 
+    /// Reads on from the start of an earlier token.
+    fn go_back(&mut self, spot: Start) {
+        (self.at, self.line, self.end, self.token) = (spot.at, spot.line, End::Ahead, None);
+        self.parser.writer.waiting = 0;
+        self.lexer = Lexer::new(false);
+        self.lexer.is_new_line = spot.is_new_line;
+        if self.at < self.start || self.at >= self.start + self.length as u32 {
+            (self.start, self.length) = (self.at, 0);
+        }
+    }
+
     /// Reads a byte, and says whether it is used up. If it is not, it is read again after the token that it ends.
     fn read_byte(&mut self, memory: &mut Memory, byte: u8) -> Result<bool, Raised> {
+        if self.lexer.is_between() {
+            self.lexer.want = self.parser.want();
+        }
         let lexed = self.lexer.read(memory, &mut self.parser.writer, byte);
         match lexed {
             Ok(Lexed::Before(token)) => {
@@ -371,10 +394,12 @@ impl<'r> Reader<'r> {
 
     fn end_token(&mut self, token: Token) {
         self.token = Some(token);
-        if token == Token::Name {
-            self.parser.writer.waiting = self.lexer.size;
+        let size = self.lexer.size;
+        if matches!(token, Token::Name(_) | Token::Private | Token::Keyword(_)) {
+            self.parser.writer.waiting = size;
         }
-        self.parser.start_token(self.started, self.wrong.line, core::mem::take(&mut self.lexer.is_new_line));
+        let is_new_line = core::mem::take(&mut self.lexer.is_new_line);
+        self.parser.start_token(Start { at: self.started, line: self.wrong.line, is_new_line }, self.lexer.hash, size);
     }
 
     /// The file was read to its end, once or twice.
@@ -387,7 +412,7 @@ impl<'r> Reader<'r> {
                 self.whole = Some(self.at);
                 (self.at, self.line, self.end) = (0, 1, End::Ahead);
                 (self.start, self.length) = (0, 0);
-                self.lexer = Lexer::new();
+                self.lexer = Lexer::new(true);
                 self.start_token();
                 self.parser.start_writing(memory)?;
             }

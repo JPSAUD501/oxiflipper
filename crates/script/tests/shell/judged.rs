@@ -51,7 +51,7 @@ impl Judged {
     /// What is wrong, if something is.
     pub fn fault(&self) -> Option<String> {
         let run = Run::new(&self.file, self.source.as_bytes(), MEMORY);
-        let is_refused = matches!(run.failure, Some(Fault::Syntax | Fault::Twice | Fault::Unsupported));
+        let is_refused = matches!(run.failure, Some(Fault::Syntax | Fault::Twice | Fault::Unsupported(_)));
         match &self.meant {
             Meant::Prints(meant) => {
                 let ours = cases::trimmed(&run.to_string());
@@ -211,7 +211,7 @@ impl std::fmt::Display for Run {
         let error = match &self.failure {
             None if self.is_too_long => "too long",
             None => return Ok(()),
-            Some(Fault::Unsupported) => "not supported",
+            Some(Fault::Unsupported(_)) => "not supported",
             Some(Fault::Died) => "died",
             Some(Fault::Memory | Fault::TooLarge | Fault::TooManyFiles) => "too large",
             Some(fault) => fault.error(),

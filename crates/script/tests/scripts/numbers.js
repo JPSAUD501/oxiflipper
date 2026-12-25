@@ -19,6 +19,9 @@ print((10).toString("a"));
 
 //--
 show(0x);
+//> = parse error: [0x);
+//> ]
+//> at s.js:1
 
 //--
 show(1.5.toString());

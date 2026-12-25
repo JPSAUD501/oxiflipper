@@ -101,16 +101,13 @@ output: "1 \"2\" \"1x\"\n= undefined\n"
 output: "[2, 3]\n[2, \"x\", \"y\", 3] 4\n= undefined\n"
 
 [34]
-output: "= parse error: [1: 2};\n]\nat s.js:1\n"
-
-[35]
 output: "2 3\n= undefined\n"
 
-[36]
+[35]
 output: "null \nnot \n= undefined\n"
 
-[37]
+[36]
 output: "3.333333 1 30 7 13 2 11 9 80 5 15 \n= undefined\n"
 
-[38]
+[37]
 output: "yes \n= undefined\n"

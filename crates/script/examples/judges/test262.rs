@@ -234,7 +234,7 @@ impl Test {
         let run = panic::catch_unwind(|| Run::new("test.js", source.as_bytes(), MEMORY));
         let Ok(run) = run else { return Some("the engine panics".to_owned()) };
         if self.is_wrong() {
-            let is_refused = matches!(run.failure, Some(Fault::Syntax | Fault::Twice | Fault::Unsupported));
+            let is_refused = matches!(run.failure, Some(Fault::Syntax | Fault::Twice | Fault::Unsupported(_)));
             return (!is_refused).then(|| "it is taken".to_owned());
         }
         let text = run.to_string();

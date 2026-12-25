@@ -12,10 +12,10 @@
 //! A name that is used waits in the scope that is open. When that closes, what it did not declare goes to the scope around
 //! it. So a scope has no name twice, neither as a use nor as a declaration, and a closed one has only what it declares.
 //!
-//! Between the scopes are notes: what the second read has to know of a place before it has read on, such as that a `try` has
-//! a `finally`.
-//!
 //! No letters are kept. Two names are the same when two different hashes of 32 bits are.
+//!
+//! Between the scopes are notes: what the second read has to know of a place before it has read on, such as that a bracket
+//! is a pattern.
 
 use crate::fault::Fault;
 
@@ -28,9 +28,22 @@ impl Hash {
     pub const ARGUMENTS: Self = Self::of(b"arguments");
     const EVAL: Self = Self::of(b"eval");
 
+    /// What `export default` gives, if it has no name of its own.
+    pub const DEFAULT: Self = Self(0, 1);
+
+    /// A name that no script can say, for what is made at a place of the file.
+    pub fn hidden(at: u32) -> Self {
+        Self(at, 0)
+    }
+
     /// Whether a script can use the name and not declare it.
-    fn is_taken(self) -> bool {
+    pub fn is_taken(self) -> bool {
         self == Self::ARGUMENTS || self == Self::EVAL
+    }
+
+    /// Half of it, for a label.
+    pub fn short(self) -> u32 {
+        self.1
     }
 
     pub const fn with(self, byte: u8) -> Self {
@@ -61,11 +74,22 @@ pub(crate) enum Kind {
     Itself,
     /// The list of the arguments.
     Arguments,
+    /// A name in a parameter that is taken apart.
+    Bound,
+    Class,
+    /// A name of another file.
+    Import,
     /// The error of a `catch`.
     Catch,
+    /// `#x`
+    Private,
+    /// An `enum` or a `namespace`.
+    Space,
+    /// What the reader keeps for itself.
+    Hidden,
 }
 
-const KINDS: [Kind; 9] = [
+const KINDS: [Kind; 15] = [
     Kind::Use,
     Kind::Let,
     Kind::Const,
@@ -74,8 +98,24 @@ const KINDS: [Kind; 9] = [
     Kind::Parameter,
     Kind::Itself,
     Kind::Arguments,
+    Kind::Bound,
+    Kind::Class,
+    Kind::Import,
     Kind::Catch,
+    Kind::Private,
+    Kind::Space,
+    Kind::Hidden,
 ];
+
+impl Kind {
+    pub fn from_byte(byte: u8) -> Self {
+        KINDS.get(byte as usize).copied().unwrap_or(Self::Use)
+    }
+
+    pub fn is_parameter(self) -> bool {
+        matches!(self, Self::Parameter | Self::Bound)
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -91,17 +131,27 @@ pub(crate) enum Region {
     Body,
     /// A bracket, which turns out to be the parameters of an arrow or nothing.
     Group,
+    /// The block of a `switch`, where a name can be passed over.
+    Switch,
+    /// The value of a field of a class, or a `static` block. It runs in a function that all of them share.
+    Fields,
 
     // From here on, what is no scope but a note.
     /// Nothing worth to know.
     Nothing,
+    /// `[` or `{` of a pattern that is written.
+    Pattern,
+    /// `[` or `{` in a pattern that is the start of an expression.
+    Value,
+    /// In a `for`, what each value goes to is an expression or a pattern.
+    Each,
     /// A `try` with a `finally`.
     Finally,
     /// The same, with a `catch`.
     CatchFinally,
 }
 
-const REGIONS: [Region; 10] = [
+const REGIONS: [Region; 15] = [
     Region::File,
     Region::Function,
     Region::Expression,
@@ -109,14 +159,24 @@ const REGIONS: [Region; 10] = [
     Region::Block,
     Region::Body,
     Region::Group,
+    Region::Switch,
+    Region::Fields,
     Region::Nothing,
+    Region::Pattern,
+    Region::Value,
+    Region::Each,
     Region::Finally,
     Region::CatchFinally,
 ];
 
 impl Region {
     pub fn is_function(self) -> bool {
-        matches!(self, Self::Function | Self::Expression | Self::Arrow)
+        matches!(self, Self::Function | Self::Expression | Self::Arrow | Self::Fields)
+    }
+
+    /// Whether the second read goes by without it when it has no names.
+    fn can_go(self) -> bool {
+        matches!(self, Self::Block | Self::Body | Self::Group | Self::Switch | Self::Fields)
     }
 
     /// Whether a `var` stays in it.
@@ -159,9 +219,14 @@ impl Name {
     pub const PENDING: u8 = 4;
     /// It stands where a parameter would, if this is an arrow.
     pub const CANDIDATE: u8 = 8;
-    const TWICE: u8 = 16;
+    pub const TWICE: u8 = 16;
+    /// The getter of a private name, and its setter: the only two that can have one.
+    pub const GETTER: u8 = Self::CANDIDATE;
+    pub const SETTER: u8 = Self::TWICE;
     /// In the second read: it has its value.
     pub const DONE: u8 = 32;
+    /// A function or a class takes its name from it. For an import: it is used.
+    pub const NAMED: u8 = 64;
     const IS_NAME: u8 = 128;
 
     pub fn is(self, flag: u8) -> bool {
@@ -175,7 +240,7 @@ impl Name {
 
     /// Whether there is a time at which it has no value.
     pub fn can_be_early(self) -> bool {
-        matches!(self.kind, Kind::Let | Kind::Const | Kind::Parameter)
+        matches!(self.kind, Kind::Let | Kind::Const | Kind::Class | Kind::Parameter | Kind::Bound)
     }
 }
 
@@ -191,7 +256,7 @@ impl Name {
     fn from_record([a, b, [kind, flags, c, d]]: Record) -> Self {
         Self {
             hash: Hash(u32::from_le_bytes(a), u32::from_le_bytes(b)),
-            kind: KINDS.get(kind as usize).copied().unwrap_or(Kind::Use),
+            kind: Kind::from_byte(kind),
             flags,
             slot: u16::from_le_bytes([c, d]),
         }
@@ -199,7 +264,7 @@ impl Name {
 }
 
 impl Scope {
-    const ENTERED: u8 = 16;
+    const ENTERED: u8 = 32;
 
     fn to_record(self) -> Record {
         let [a, b, c, _] = self.start.to_le_bytes();
@@ -212,7 +277,7 @@ impl Scope {
 
     fn from_record([[a, b, c, kind], [d, e, f, g], [h, i, j, k]]: Record) -> Self {
         Self {
-            region: REGIONS.get((kind & 15) as usize).copied().unwrap_or(Region::Nothing),
+            region: REGIONS.get((kind & 31) as usize).copied().unwrap_or(Region::Nothing),
             is_entered: kind & Self::ENTERED != 0,
             start: u32::from_le_bytes([a, b, c, 0]),
             names: u16::from_le_bytes([d, e]),
@@ -278,7 +343,7 @@ impl<'r> Tables<'r> {
         self.words.get(at).map_or(0, |word| u32::from_le_bytes(*word))
     }
 
-    /// The word that was put there when the stack was so deep.
+    /// The word that was on the top when there were so many.
     pub fn at(&self, depth: usize) -> u32 {
         self.below(self.depth.wrapping_sub(depth))
     }
@@ -368,7 +433,7 @@ impl<'r> Tables<'r> {
         }
     }
 
-    /// Takes the last record that is done away.
+    /// Takes away the last of the records that are done.
     fn drop_last(&mut self) {
         let (from, end) = (self.records, self.records + self.open);
         self.words.copy_within(from * RECORD..end * RECORD, (from - 1) * RECORD);
@@ -395,13 +460,18 @@ impl<'r> Tables<'r> {
         self.add(Name { hash, kind, flags, slot: 0 })
     }
 
+    /// A name that can turn out to be a parameter, or one in a parameter that is taken apart.
+    pub fn add_candidate(&mut self, hash: Hash, flags: u8, is_apart: bool) -> Result<u16, Fault> {
+        self.add(Name { hash, kind: Kind::Use, flags: flags | Name::CANDIDATE, slot: is_apart as u16 })
+    }
+
     /// The parameter that a name in the block of a function would hide.
     fn hides_parameter(&mut self, scope: Scope, hash: Hash) -> bool {
         let first = self.get(scope.parent).names;
         scope.region == Region::Body
             && self
                 .find_open(hash, first as usize, scope.names as usize)
-                .is_some_and(|index| self.name(index).kind == Kind::Parameter)
+                .is_some_and(|index| self.name(index).kind.is_parameter())
     }
 
     /// A declared name has its value from here on.
@@ -409,6 +479,51 @@ impl<'r> Tables<'r> {
         let index = self.records + open as usize;
         let mut name = self.name(index);
         name.flags &= !Name::PENDING;
+        self.set_name(index, name);
+    }
+
+    /// For a while, it can be read before it has one.
+    pub fn start_pending(&mut self, open: u16) {
+        let index = self.records + open as usize;
+        self.set_name(index, self.name(index).with(Name::PENDING));
+    }
+
+    /// All names that were declared in the scope that is open have their values.
+    pub fn end_all_pending(&mut self) {
+        let first = self.records + self.get(self.scope).names as usize;
+        for index in first..self.records + self.open {
+            let mut name = self.name(index);
+            name.flags &= !Name::PENDING;
+            self.set_name(index, name);
+            self.work += 1;
+        }
+    }
+
+    /// A function or a class that follows takes its name from this one.
+    pub fn give_name(&mut self, open: u16) {
+        let index = self.records + open as usize;
+        self.set_name(index, self.name(index).with(Name::NAMED));
+    }
+
+    /// The same in the second read.
+    pub fn end_all_marked(&mut self) {
+        let scope = self.get(self.scope);
+        for index in scope.names..scope.names + scope.count {
+            let name = self.name(index as usize);
+            self.work += 1;
+            if name.is(Name::PENDING) {
+                self.set_done(index as usize);
+            }
+        }
+    }
+
+    /// In the second read: a name has its value. In a `switch` nobody knows.
+    pub fn set_done(&mut self, index: usize) {
+        let mut name = self.name(index);
+        name.flags &= !Name::PENDING;
+        if self.get(self.scope).region != Region::Switch {
+            name.flags |= Name::DONE;
+        }
         self.set_name(index, name);
     }
 
@@ -421,6 +536,9 @@ impl<'r> Tables<'r> {
                 Kind::Function => {}
                 _ => return Err(Fault::Twice),
             }
+        }
+        if scope.region == Region::Switch && matches!(new.kind, Kind::Let | Kind::Const | Kind::Class) {
+            new.flags |= Name::EARLY;
         }
         let index = match self.find_open(new.hash, scope.names as usize, self.open) {
             Some(index) => {
@@ -440,7 +558,16 @@ impl<'r> Tables<'r> {
 
     fn merge(&mut self, region: Region, index: usize, new: Name) -> Result<(), Fault> {
         let mut old = self.name(index);
-        old.flags |= new.flags & (Name::CAPTURED | Name::CANDIDATE)
+        if old.kind == Kind::Private && new.kind == Kind::Private {
+            const PAIR: u8 = Name::GETTER | Name::SETTER;
+            if old.flags & new.flags & PAIR != 0 || (old.flags | new.flags) & PAIR != PAIR {
+                return Err(Fault::Twice);
+            }
+            self.set_name(index, old.with(new.flags));
+            return Ok(());
+        }
+        old.slot |= new.slot;
+        old.flags |= new.flags & (Name::CAPTURED | Name::CANDIDATE | Name::NAMED)
             | if old.is(Name::PENDING) { Name::EARLY } else { 0 }
             | if old.is(Name::CANDIDATE) && new.is(Name::CANDIDATE) { Name::TWICE } else { 0 };
         old.kind = match (old.kind, new.kind) {
@@ -449,11 +576,20 @@ impl<'r> Tables<'r> {
                     old.flags |= Name::EARLY;
                 }
                 old.flags |= new.flags & Name::PENDING;
+                match kind {
+                    Kind::Private => old.flags |= new.flags & Name::SETTER,
+                    // It was used, or this would be no second time.
+                    Kind::Import => old.flags |= Name::NAMED,
+                    _ => {}
+                }
                 kind
             }
             (kind, Kind::Use) => {
-                if kind != Kind::Parameter {
+                if !kind.is_parameter() {
                     old.flags |= new.flags & Name::EARLY;
+                }
+                if kind == Kind::Import {
+                    old.flags |= Name::NAMED;
                 }
                 kind
             }
@@ -462,8 +598,9 @@ impl<'r> Tables<'r> {
                 old.flags |= Name::TWICE;
                 Kind::Catch
             }
-            (Kind::Itself, kind) | (Kind::Var, kind @ (Kind::Var | Kind::Function)) => kind,
-            (kind @ (Kind::Function | Kind::Parameter), Kind::Var) => kind,
+            (kind @ (Kind::Function | Kind::Class | Kind::Space), Kind::Space) => kind,
+            (Kind::Itself, kind) | (Kind::Var, kind @ Kind::Var) | (kind @ Kind::Parameter, Kind::Var) => kind,
+            (Kind::Var, Kind::Function) | (Kind::Function, Kind::Var) if region.has_vars() => Kind::Function,
             (Kind::Function | Kind::Parameter, Kind::Function) if region.has_vars() => Kind::Function,
             _ => return Err(Fault::Twice),
         };
@@ -486,7 +623,7 @@ impl<'r> Tables<'r> {
                 if name.hash.is_taken() {
                     return Err(Fault::Syntax);
                 }
-                name.kind = Kind::Parameter;
+                name.kind = if name.slot == 0 { Kind::Parameter } else { Kind::Bound };
                 name.flags &= !Name::CANDIDATE;
                 self.set_name(index, name);
             }
@@ -523,6 +660,9 @@ impl<'r> Tables<'r> {
                 self.finish_record(None, name.to_record());
                 self.set_name(index + 1, Name { kind: Kind::Var, flags: Name::IS_NAME, ..name });
                 return Ok(());
+            }
+            if name.hash == Hash::ARGUMENTS && scope.region == Region::Fields {
+                return Err(Fault::Syntax);
             }
             if name.hash == Hash::ARGUMENTS && matches!(scope.region, Region::Function | Region::Expression) {
                 name.kind = Kind::Arguments;
@@ -566,9 +706,7 @@ impl<'r> Tables<'r> {
         self.closing = None;
         scope.count = self.records as u16 - scope.names;
         self.set(self.scope, scope);
-        if self.records == self.scope as usize + 1
-            && matches!(scope.region, Region::Block | Region::Body | Region::Group)
-        {
+        if self.records == self.scope as usize + 1 && scope.region.can_go() {
             // Nothing is in it that the second read has to know.
             self.drop_last();
         }
