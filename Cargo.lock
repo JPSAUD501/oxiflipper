@@ -1754,7 +1754,6 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-qr",
  "oxiflipper-stage",
- "proptest",
  "ripemd",
  "sha2",
  "sha3",

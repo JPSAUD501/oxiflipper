@@ -73,6 +73,8 @@ struct Draft {
 }
 
 enum Screen {
+    /// Before the card was read. [`App::open`] gives the app away, and the words would stay where it was made.
+    Opening,
     Home,
     Size {
         selected: usize,
@@ -510,11 +512,13 @@ impl FlipBip {
 /// through the keys takes.
 #[inline(never)]
 fn wipe_stack() {
-    let mut place = [0_u8; 4096];
+    let mut place = [0_u8; 10 * 1024];
     place.zeroize();
     black_box(&mut place);
 }
 
+/// None of these goes into whoever calls it. What they move from one place to another stays in memory where it was, and
+/// only what is under the caller is gone over at the end.
 impl App for FlipBip {
     const ABOUT: About = About {
         id: "flipbip",
@@ -536,9 +540,10 @@ impl App for FlipBip {
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 
+    #[inline(never)]
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app = Self {
-            screen: Screen::Home,
+        Self {
+            screen: Screen::Opening,
             home: 0,
             phrase: None,
             is_saved: false,
@@ -549,15 +554,15 @@ impl App for FlipBip {
             due: with.now,
             code: None,
             draft: None,
-        };
-        app.load(with);
-        app
+        }
     }
 
+    #[inline(never)]
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         self.show_screen(language, show);
     }
 
+    #[inline(never)]
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         match &mut self.screen {
             Screen::Home => self.touch_home(touch, is_ok, with),
@@ -638,12 +643,13 @@ impl App for FlipBip {
         }
     }
 
+    #[inline(never)]
     fn back(&mut self, _with: &mut With<'_>) -> Option<Change> {
         let screen = match core::mem::replace(&mut self.screen, Screen::Home) {
             Screen::Home if self.phrase.is_some() && !self.is_saved => {
                 return Some(self.open(Screen::Sure { doubt: Doubt::Leave, selected: 0 }));
             }
-            Screen::Home => return None,
+            Screen::Opening | Screen::Home => return None,
             Screen::Die(size) => Screen::Size { selected: place_of(size), is_new: true },
             Screen::Roll { rolls, .. } if rolls.count() == 0 => {
                 Screen::Size { selected: place_of(rolls.size()), is_new: true }
@@ -685,6 +691,7 @@ impl App for FlipBip {
         self.go_back(screen)
     }
 
+    #[inline(never)]
     fn answered(&mut self, answer: Answer<'_>, _with: &mut With<'_>) -> Change {
         let Answer::Text(text) = answer else { return Change::Returned };
         if !passphrase::can_be(text) {
@@ -700,10 +707,15 @@ impl App for FlipBip {
     }
 
     fn wakes(&self) -> Option<u32> {
-        self.work.is_some().then_some(self.due)
+        (self.work.is_some() || matches!(self.screen, Screen::Opening)).then_some(self.due)
     }
 
+    #[inline(never)]
     fn wake(&mut self, with: &mut With<'_>) -> Change {
+        if let Screen::Opening = self.screen {
+            self.load(with);
+            return self.open(Screen::Home);
+        }
         let Some(work) = &mut self.work else { return Change::Stay };
         self.due = with.now;
         let before = work.percent();
@@ -714,6 +726,7 @@ impl App for FlipBip {
         if work.percent() == before { Change::Stay } else { Change::Progress }
     }
 
+    #[inline(never)]
     fn leave(&mut self, _with: &mut With<'_>) {
         self.wipe();
     }

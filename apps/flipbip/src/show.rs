@@ -47,6 +47,7 @@ impl FlipBip {
             show(&View { action: Some(Action::press(action)), ..View::new(words.title, message(icon, told)) });
         };
         match &self.screen {
+            Screen::Opening => show_list(words.title, 0, 0, &|_, _| {}, show),
             Screen::Home => self.show_home(words, show),
             Screen::Size { selected, .. } => {
                 let row = |at: usize, show: ShowRow<'_>| {

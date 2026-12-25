@@ -129,7 +129,10 @@ fn the_files_of_momentum_open() {
                 // wallet when a computer saved the file. All of it is there.
                 "refused" if case.name() == "files with no last line" => assert!(opened.is_ok()),
                 "refused" => assert_eq!(opened.err(), Some(Lack::Broken), "{}", case.name()),
-                phrase => assert_eq!(opened.expect(case.name()).text().as_str(), phrase, "{}", case.name()),
+                phrase => {
+                    let opened = opened.map(|opened| opened.text().as_str().to_owned());
+                    assert_eq!(opened.as_deref(), Ok(phrase), "{}", case.name());
+                }
             }
         }
     }

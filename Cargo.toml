@@ -76,3 +76,10 @@ opt-level = "z"
 # It hears a pulse every few hundred microseconds, and there are more than fifty protocols to come.
 [profile.release.package.oxiflipper-subghz]
 opt-level = "z"
+
+# Its sums are done in pieces, so they may take longer. The library of the curve is smaller and faster this way.
+[profile.release.package.oxiflipper-flipbip]
+opt-level = "z"
+
+[profile.release.package.k256]
+opt-level = "z"

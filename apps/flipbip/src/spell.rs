@@ -3,6 +3,8 @@
 //! Finds a word by its letters, without the keyboard. The list has 2048 words, so a few choices are enough, and none of
 //! them can be a mistake that is not a word. The keyboard of the firmware would keep what is typed, too.
 
+use zeroize::Zeroizing;
+
 use crate::phrase::{word, words_from};
 
 /// With this many words or fewer, all of them are there to choose from.
@@ -10,10 +12,10 @@ const FEW: usize = 8;
 const LETTERS: usize = 26;
 
 /// The words that begin with some letters, in groups to choose from.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct Spell {
     /// Where each group begins, and after them where the last one ends.
-    starts: [u16; LETTERS + 1],
+    starts: Zeroizing<[u16; LETTERS + 1]>,
     count: usize,
     /// How many letters the words have in common.
     letters: usize,
@@ -33,7 +35,7 @@ impl Spell {
     }
 
     fn among(from: u16, to: u16, letters: usize) -> Self {
-        let mut spell = Self { starts: [to; LETTERS + 1], count: 0, letters };
+        let mut spell = Self { starts: Zeroizing::new([to; LETTERS + 1]), count: 0, letters };
         let is_few = usize::from(to - from) <= FEW;
         let mut before = None;
         for (number, word) in (from..to).zip(words_from(from)) {
@@ -72,7 +74,8 @@ impl Spell {
         for _ in 1..self.letters {
             spell = spell.go_on(spell.group_of(here));
         }
-        (self.letters > 0).then(|| (spell, spell.group_of(here)))
+        let selected = spell.group_of(here);
+        (self.letters > 0).then_some((spell, selected))
     }
 
     fn group_of(&self, text: &str) -> usize {
