@@ -1,0 +1,346 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use oxiflipper_signal::{Level, Manchester, Pulse, Width};
+
+use crate::register::{Register, first};
+use crate::{Card, Demodulation, Protocol};
+
+/// Hears every protocol at once.
+///
+/// The protocols that send the same way share what hears them: one of these for each kind of line, not one for each
+/// protocol. A card is given at the end of each round, before it is sure of anything: [`Reader`](crate::Reader) says
+/// when to believe it.
+#[derive(Clone, Debug)]
+pub struct Decoder {
+    demodulation: Demodulation,
+    last: Option<Level>,
+    rf64: Halves<4>,
+    rf32: Halves<3>,
+    rf16: Halves<3>,
+    ask: Ask,
+    psk: Psk,
+}
+
+impl Decoder {
+    pub const fn new(demodulation: Demodulation) -> Self {
+        Self {
+            demodulation,
+            last: None,
+            rf64: Halves::new(256, 100),
+            rf32: Halves::new(128, 50),
+            rf16: Halves::new(64, 25),
+            ask: Ask::NEW,
+            psk: Psk::NEW,
+        }
+    }
+}
+
+impl oxiflipper_signal::Decoder for Decoder {
+    type Found = Card;
+
+    fn feed(&mut self, pulse: Pulse) -> Option<Card> {
+        if self.last.replace(pulse.level()) == Some(pulse.level()) {
+            self.reset();
+            self.last = Some(pulse.level());
+        }
+        let strong = [
+            self.rf64.feed(pulse, &[Protocol::Em4100, Protocol::Electra]),
+            self.rf32.feed(pulse, &[Protocol::Em4100Rf32]),
+            self.rf16.feed(pulse, &[Protocol::Em4100Rf16]),
+        ];
+        let other = match self.demodulation {
+            Demodulation::Ask => self.ask.feed(pulse),
+            Demodulation::Psk => self.psk.feed(pulse),
+        };
+        strong.into_iter().fold(other, first)
+    }
+
+    fn reset(&mut self) {
+        *self = Self::new(self.demodulation);
+    }
+}
+
+/// The lines that only cards have that change the strength of the field.
+#[derive(Clone, Copy, Debug)]
+struct Ask {
+    rf32: Terminated,
+    rf40: Halves<3>,
+    fdx_b: Changes<5>,
+    rf64: Changes<3>,
+    waves: Waves,
+    direct: Direct,
+}
+
+impl Ask {
+    const NEW: Self = Self {
+        rf32: Terminated { halves: Halves::new(128, 60), next: Terminator::Long },
+        rf40: Halves::new(160, 64),
+        fdx_b: Changes::new(128, 60),
+        rf64: Changes::new(256, 120),
+        waves: Waves::NEW,
+        direct: Direct { is_inverted: false, register: Register::EMPTY },
+    };
+
+    fn feed(&mut self, pulse: Pulse) -> Option<Card> {
+        [
+            self.waves.feed(pulse),
+            self.fdx_b.feed(pulse, &[Protocol::FdxB]),
+            self.rf32.feed(pulse),
+            self.rf64.feed(pulse, &[Protocol::Jablotron, Protocol::GProx2]),
+            self.direct.feed(pulse),
+            self.rf40.feed(pulse, &[Protocol::RadioKey]),
+        ]
+        .into_iter()
+        .fold(None, first)
+    }
+}
+
+/// Bits whose halves have different levels.
+#[derive(Clone, Copy, Debug)]
+struct Halves<const WORDS: usize> {
+    half: u16,
+    tolerance: u16,
+    place: Manchester,
+    register: Register<[u32; WORDS]>,
+}
+
+impl<const WORDS: usize> Halves<WORDS> {
+    const fn new(half: u16, tolerance: u16) -> Self {
+        Self { half, tolerance, place: Manchester::INSIDE_BIT, register: Register::EMPTY }
+    }
+
+    fn feed(&mut self, pulse: Pulse, protocols: &[Protocol]) -> Option<Card> {
+        let (half, tolerance) = (self.half.into(), self.tolerance.into());
+        let register: &mut Register<[u32]> = &mut self.register;
+        let width = if pulse.is_near(half, tolerance) {
+            Width::Half
+        } else if pulse.is_near(2 * half, tolerance) {
+            Width::Whole
+        } else {
+            self.place = Manchester::INSIDE_BIT;
+            register.clear();
+            return None;
+        };
+        let bit = self.place.feed(pulse.level(), width).unwrap_or_else(|_| {
+            // Only the second half of a bit and the first of the next make a whole one, so now the place is known.
+            self.place = Manchester::INSIDE_BIT;
+            register.clear();
+            Some(pulse.level())
+        })?;
+        register.hear(bit == Level::High, 1, protocols)
+    }
+}
+
+/// The bits of the cards that take 32 cycles for each, some of which are T5577 chips that mark where their code starts.
+///
+/// The mark is a long pulse, a short one, and then two halves that are high. When the first bit starts high, all of that
+/// is one pulse. A decoder that does not know the mark loses the first bits after it.
+#[derive(Clone, Copy, Debug)]
+struct Terminated {
+    halves: Halves<8>,
+    next: Terminator,
+}
+
+/// What has to come next of the mark.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Terminator {
+    Long,
+    Short,
+    High,
+}
+
+impl Terminated {
+    fn feed(&mut self, pulse: Pulse) -> Option<Card> {
+        const CLOCK: u32 = 256;
+        // Upstream's InstaFob takes this much.
+        const TOLERANCE: u32 = 51;
+
+        let next = core::mem::replace(&mut self.next, Terminator::Long);
+        let register: &mut Register<[u32]> = &mut self.halves.register;
+        match (next, pulse.level()) {
+            (_, Level::High) if next != Terminator::High && pulse.is_near(400, TOLERANCE) => {
+                self.next = Terminator::Short;
+                // The mark starts with a one of its own.
+                let card = (register.fresh() > Protocol::InstaFob.shape().round)
+                    .then(|| register.find(Protocol::InstaFob, 1))
+                    .flatten();
+                register.clear();
+                return card;
+            }
+            (Terminator::Short, Level::Low) if pulse.is_near(CLOCK / 2, TOLERANCE) => {
+                self.next = Terminator::High;
+                return None;
+            }
+            (Terminator::High, Level::High) if pulse.is_near(CLOCK, TOLERANCE) => {
+                self.halves.place = Manchester::BETWEEN_BITS;
+                return None;
+            }
+            (Terminator::High, Level::High) if pulse.is_near(CLOCK + CLOCK / 2, TOLERANCE) => {
+                self.halves.place = Manchester::INSIDE_BIT;
+                register.push(true);
+                return None;
+            }
+            _ => {}
+        }
+        self.halves.feed(pulse, &[Protocol::Viking, Protocol::Gallagher, Protocol::Noralsy])
+    }
+}
+
+/// Bits that start with a change of the level, half of which change again inside.
+#[derive(Clone, Copy, Debug)]
+struct Changes<const WORDS: usize> {
+    half: u16,
+    tolerance: u16,
+    is_inside: bool,
+    register: Register<[u32; WORDS]>,
+}
+
+impl<const WORDS: usize> Changes<WORDS> {
+    const fn new(half: u16, tolerance: u16) -> Self {
+        // One that is off by all of the tolerance is taken here, as in upstream.
+        Self { half, tolerance: tolerance + 1, is_inside: false, register: Register::EMPTY }
+    }
+
+    fn feed(&mut self, pulse: Pulse, protocols: &[Protocol]) -> Option<Card> {
+        let (half, tolerance) = (self.half.into(), self.tolerance.into());
+        let register: &mut Register<[u32]> = &mut self.register;
+        let is_inside = core::mem::take(&mut self.is_inside);
+        if pulse.is_near(half, tolerance) {
+            self.is_inside = !is_inside;
+            return if is_inside { register.hear(false, 1, protocols) } else { None };
+        }
+        // A whole bit cannot come inside of another one, so what looked like the first half was not.
+        if is_inside || !pulse.is_near(2 * half, tolerance) {
+            register.clear();
+        }
+        if pulse.is_near(2 * half, tolerance) { register.hear(true, 1, protocols) } else { None }
+    }
+}
+
+/// Bits made of short or of long waves.
+#[derive(Clone, Copy, Debug)]
+struct Waves {
+    high: u32,
+    is_long: bool,
+    count: u8,
+    rf50: Register<[u32; 7]>,
+    rf64: Register<[u32; 2]>,
+}
+
+impl Waves {
+    const NEW: Self = Self { high: 0, is_long: false, count: 0, rf50: Register::EMPTY, rf64: Register::EMPTY };
+
+    fn feed(&mut self, pulse: Pulse) -> Option<Card> {
+        const PROTOCOLS: [Protocol; 7] = [
+            Protocol::H10301,
+            Protocol::Awid,
+            Protocol::FdxA,
+            Protocol::HidProx,
+            Protocol::HidExtended,
+            Protocol::Pyramid,
+            Protocol::Paradox,
+        ];
+        if pulse.level() == Level::High {
+            self.high = pulse.length();
+            return None;
+        }
+        let is_long = match self.high.saturating_add(pulse.length()) {
+            44..72 => false,
+            72..100 => true,
+            // One wave that is out of shape changes nothing, because the others still tell how many bits there are. Where
+            // a whole bit is missing they do not.
+            0..400 => return None,
+            _ => {
+                *self = Self::NEW;
+                return None;
+            }
+        };
+        if is_long == self.is_long {
+            self.count = self.count.saturating_add(1);
+            return None;
+        }
+        let cycles = u32::from(self.count) * if self.is_long { 10 } else { 8 };
+        let bit = core::mem::replace(&mut self.is_long, is_long);
+        self.count = 1;
+        let (rf50, rf64): (&mut Register<[u32]>, &mut Register<[u32]>) = (&mut self.rf50, &mut self.rf64);
+        first(rf50.hear(bit, (cycles + 25) / 50, &PROTOCOLS), rf64.hear(bit, (cycles + 32) / 64, &[Protocol::IoProx]))
+    }
+}
+
+/// Bits that are nothing but a level, 32 cycles each.
+#[derive(Clone, Copy, Debug)]
+struct Direct {
+    is_inverted: bool,
+    register: Register<[u32; 5]>,
+}
+
+impl Direct {
+    fn feed(&mut self, pulse: Pulse) -> Option<Card> {
+        let register: &mut Register<[u32]> = &mut self.register;
+        let bits = match pulse.length() {
+            61..128 => 1,
+            length @ 128..=4000 => (length + 128) / 256,
+            _ => {
+                register.clear();
+                return None;
+            }
+        };
+        // Each letter has a zero before it and a one behind it, so only the ones of the start are as many.
+        if bits > 8 {
+            self.is_inverted = pulse.level() == Level::Low;
+        }
+        register.hear((pulse.level() == Level::High) != self.is_inverted, bits, &[Protocol::PacStanley])
+    }
+}
+
+/// Bits whose level is the phase of the wave.
+///
+/// The phase has no name, so a card may come with all bits turned around. And a reader that found the wave in the wrong
+/// place gives pulses that are too short in one phase and too long in the other. So the same bits are heard in four ways.
+#[derive(Clone, Copy, Debug)]
+struct Psk([Register<[u32; 4]>; 4]);
+
+impl Psk {
+    const NEW: Self = Self([Register::EMPTY; 4]);
+
+    fn feed(&mut self, pulse: Pulse) -> Option<Card> {
+        const PROTOCOLS: [Protocol; 4] = [Protocol::Idteck, Protocol::Indala26, Protocol::Keri, Protocol::Nexwatch];
+        /// How much of a pulse goes to the other phase when the wave is found in the wrong place, as upstream has it.
+        const SHIFT: u32 = 120;
+
+        let is_high = pulse.level() == Level::High;
+        let length = pulse.length();
+        let shifted = match length {
+            0..64 => 0,
+            _ if is_high => length + SHIFT,
+            64..=SHIFT => length,
+            _ => length - SHIFT,
+        };
+        let whole = if length > 127 { length } else { 0 };
+
+        let mut found = None;
+        let mut fresh = u8::MAX;
+        for (register, (length, is_inverted)) in
+            self.0.iter_mut().zip([(whole, false), (whole, true), (shifted, false), (shifted, true)])
+        {
+            let register: &mut Register<[u32]> = register;
+            // Upstream takes a bit for 255 µs, one less than it is.
+            let bits = (length + 127) / 255;
+            // No code has as many bits that are the same.
+            if bits >= 96 {
+                register.clear();
+                continue;
+            }
+            if let Some(card) = register.hear(is_high != is_inverted, bits, &PROTOCOLS) {
+                found = first(found, Some(card));
+                fresh = fresh.min(register.fresh());
+            }
+        }
+        // The other ways hear the same round, some of them a pulse later.
+        for register in &mut self.0 {
+            let register: &mut Register<[u32]> = register;
+            register.limit(fresh);
+        }
+        found
+    }
+}

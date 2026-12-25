@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What is heard in a signal, against what Momentum hears in the same one.
+
+use oxiflipper_golden::Case;
+use oxiflipper_rfid::{CYCLE, Decoder, Demodulation, Reader};
+use oxiflipper_signal::{Decoder as _, Level, Pulse};
+use proptest::prelude::*;
+
+use crate::{card, name};
+
+/// A low pulse is below zero.
+fn pulse(signed: i32) -> Pulse {
+    Pulse::new(if signed > 0 { Level::High } else { Level::Low }, signed.unsigned_abs())
+}
+
+fn demodulation(case: &Case) -> Demodulation {
+    match case.get("demodulation") {
+        "ASK" => Demodulation::Ask,
+        "PSK" => Demodulation::Psk,
+        other => panic!("nobody listens as {other}"),
+    }
+}
+
+/// The pulses of all the rounds, one after the other.
+fn signal(case: &Case) -> Vec<i32> {
+    let mut signal: Vec<i32> = Vec::new();
+    let rounds = case.get("rounds").parse().expect("it is a number");
+    for length in case.pulses("pulses").repeat(rounds) {
+        match signal.last_mut() {
+            Some(last) if last.signum() == length.signum() => *last += length,
+            _ => signal.push(length),
+        }
+    }
+    signal
+}
+
+fn hear(demodulation: Demodulation, signal: &[i32]) -> Vec<String> {
+    let mut decoder = Decoder::new(demodulation);
+    signal.iter().filter_map(|length| decoder.feed(pulse(*length))).map(|card| name(&card)).collect()
+}
+
+/// We hear a card in every round, and upstream mostly in every second one: it forgets what it had of the next.
+#[test]
+fn upstreams_signals_are_heard_as_the_same_cards() {
+    let mut wrong = Vec::new();
+    for case in oxiflipper_golden::open("lfrfid/decode").cases() {
+        let ours = hear(demodulation(case), &signal(case));
+        let recorded: Vec<&str> = case.all("heard").collect();
+        let is_known = |heard: &String| match recorded.as_slice() {
+            // Where upstream hears nothing we may, but no other card than the one that was sent.
+            [] => case.name().starts_with(heard),
+            _ => recorded.contains(&heard.as_str()),
+        };
+        if ours.len() < recorded.len() || !ours.iter().all(is_known) {
+            wrong.push(format!("{}: {ours:?}\n    upstream: {recorded:?}", case.name()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn a_card_is_believed_when_it_came_often_enough() {
+    let card = card("EM4100 5800856402");
+    let mut reader = Reader::new(Demodulation::Ask);
+    // The same card has to come four times, after at most two rounds to find where it starts. One is 64 bits of 64 cycles.
+    let round = 64 * 64 * CYCLE;
+    let mut time = 0;
+    let heard = card.encoder().find_map(|pulse| {
+        time += pulse.length();
+        reader.feed(pulse)
+    });
+    assert_eq!(heard, Some(card));
+    assert!((4 * round..6 * round).contains(&time), "{} rounds", time / round);
+}
+
+proptest! {
+    /// Whatever comes from the field, it is no reason to stop.
+    #[test]
+    fn noise_does_no_harm(
+        is_ask: bool,
+        signal in prop::collection::vec(prop_oneof![1..700i32, Just(64), Just(256), Just(1_000_000)], 0..3000),
+    ) {
+        let mut reader = Reader::new(if is_ask { Demodulation::Ask } else { Demodulation::Psk });
+        for (at, length) in signal.into_iter().enumerate() {
+            reader.feed(pulse(if at % 2 == 0 { length } else { -length }));
+        }
+    }
+}

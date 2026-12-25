@@ -9,6 +9,7 @@ mod badusb;
 mod format;
 mod infrared;
 mod lfrfid;
+mod lfrfid_tools;
 mod nfc;
 mod oracle;
 mod subghz;
@@ -25,6 +26,7 @@ const AREAS: &[(&str, Record)] = &[
     ("format", format::record),
     ("infrared", infrared::record),
     ("lfrfid", lfrfid::record),
+    ("lfrfid_tools", lfrfid_tools::record),
     ("subghz", subghz::record),
     ("nfc", nfc::record),
 ];

@@ -39,6 +39,10 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `lfrfid show NAME DATA [imperial]` | the texts that a person reads |
 | `lfrfid write NAME DATA` | the words that go into a blank T5577 and a blank EM4305 |
 | `lfrfid protocols`, `lfrfid file FILE` | as for infrared, with `.rfid` files |
+| `lfrfid_tools t5577 MASK PASSWORD BLOCKS...` | the field while the blocks of the mask are written. A password of `""` is none |
+| `lfrfid_tools em4305 MASK WORDS...` | the same for an EM4305 |
+| `lfrfid_tools open_raw FILE` | what a recording (`.ask.raw`, `.psk.raw`) has: each time that the signal is high, and that with the low one after it |
+| `lfrfid_tools save_raw FREQUENCY WAVES...` | a recording of those |
 | `subghz decode all\|NAME PULSES...` | the messages heard: the texts a person reads and the file it is saved as |
 | `subghz encode FILE [KEY [STEP]]` | what a `.sub` file sends while the key is held, and the file after it. A key of 0 to 4 is OK, Up, Down, Left, Right. The step is how far a counter goes, 1 if nobody says |
 | `subghz show FILE` | what a person reads after opening it, and the file that saves it again |
@@ -93,6 +97,10 @@ and one digit per pulse that says which value it is.
   what a reader gives.
 - **`lfrfid/files`**: the card in the file or `none`, and the file that saves it again. A space in a name is written `_`,
   except inside of files.
+- **`lfrfid_tools/t5577`** and **`lfrfid_tools/em4305`**: the name is the place, the data and the password. `field` is for
+  how many microseconds the field is on, and below zero for how many it is off.
+- **`lfrfid_tools/raw`**: the bytes of a recording, and its `waves` until the end or the first error. The writer of these
+  files drops the last buffer when a person stops it. In the ones here that buffer is there.
 - **`subghz/protocols`**: in the order in which they listen. The first one that knows a signal takes it, and all start again.
 - **`subghz/keys`**: the keys of makers, **all made up by us**. They open nothing. Real ones are not here and must not
   come here. The real names are all those that `keeloq.c` and `kinggates_stylo_4k.c` treat in a way of their own, but
@@ -207,6 +215,13 @@ Each has an input that shows it. We decide case by case whether to do the same.
   3. The checksum is over the wrong bit, so Momentum hears the card, but a door that looks at the parity does not have to.
   `lfrfid write Pyramid 1A008564` gave `082A9245` or `082A91A7` as block 4, and the second one is right. This is the one file
   that the [`Makefile`](Makefile) corrects, so the recorded cards have the right parities.
+
+- **The first bit of a Gallagher card is missing on an EM4305.** `protocol_gallagher_write_data` starts one bit too far,
+  so what the blank sends is no Gallagher card, and Momentum does not read it back.
+- **The digits of most HID cards are wrong.** `protocol_hid_generic_string_cat_protocol_bits` goes on four bits behind the
+  first digit, also when that one has fewer. The 42 bits of `5800856402FC` are `1800856402F`, and it shows `100215900BF`.
+- **A card that nobody can read is written all the same.** `lfrfid write AWID 5800856402FC31EA7D` gives the blocks of a card
+  that Momentum never hears, so it writes and reads until the person gives up.
 
 ### Sub-GHz
 

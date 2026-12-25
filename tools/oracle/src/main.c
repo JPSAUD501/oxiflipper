@@ -371,6 +371,7 @@ static _Noreturn void serve(char* line) {
         {"infrared", answer_infrared},
         {"format", answer_format},
         {"lfrfid", answer_lfrfid},
+        {"lfrfid_tools", answer_lfrfid_tools},
         {"subghz", answer_subghz},
         {"nfc", answer_nfc},
     };
