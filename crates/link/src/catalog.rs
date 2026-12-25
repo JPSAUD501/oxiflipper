@@ -39,6 +39,8 @@ pub enum Area {
     Screen,
     Tags,
     Signals,
+    /// What is inside, and a test for each part of the device.
+    Diagnostics,
 }
 
 /// The areas that this device has.
@@ -160,6 +162,22 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::TagRead(_) => Area::Tags,
         Request::SignalSend(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
+        Request::RegistersRead(_)
+        | Request::MemoryRead
+        | Request::TasksRead(_)
+        | Request::LogRead(_)
+        | Request::LightSet(_)
+        | Request::VibrationSet(_)
+        | Request::SoundPlay(_)
+        | Request::KeysFollow(_)
+        | Request::DisplayTest(_)
+        | Request::RadioListen(_)
+        | Request::RadioSend(_)
+        | Request::InfraredTest
+        | Request::FieldSet(_)
+        | Request::UsbLook
+        | Request::UsbSet(_)
+        | Request::CardFollow(_) => Area::Diagnostics,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))
