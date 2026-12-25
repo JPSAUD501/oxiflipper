@@ -61,6 +61,9 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc access BLOCK BITS` | what each key of a MIFARE Classic may do with a block |
 | `nfc version BYTES` | which Ultralight or NTAG answers that to GET_VERSION |
 | `nfc felica KEY CHALLENGE COUNTER BLOCKS DATA` | the session key and the signatures of a FeliCa Lite-S |
+| `nfc-base ask a\|b DO,DO,... ANSWERS...` | what Momentum's reader says to a card that answers so, and what it makes of it. It can `choose`, get the `ats`, `send=BYTES`, send a part with `more=BYTES`, `wait=BYTES` for a card that asks for time, ask for its `presence`, `deselect` and `halt`. An answer is `BYTES`, `+BYTES` with the checksum added, `-` for silence or `!` for a broken one |
+| `nfc-base card FILE FRAMES...` | what the emulated card of a file says to each frame. An app answers each command with the command and `9000` |
+| `nfc-chip SUPPLY STEPS...` | what the driver of the NFC chip tells it. The supply is what the chip measures, in steps of 23.4 mV. A step is `init`, `wake`, `rest`, `watch`, `unwatch`, `reset`, `field`, `stop`, `sleep`, `idle`, `chosen`, `reqa`, `wupa`, `start-only`, `reader=a`, `card=v`, `ask=BYTES`, `ask-number=BYTES`, `hear=BYTES`, `answer=BYTES`, or one of [these](src/nfc_chip.c) with a parity of its own |
 | `console CARD WORDS...` | what comes out of the cable by itself, and then after each word that a terminal or a program sends, and what the device did. The card is a file of `crates/storage/tests/files/cards` |
 | `cc1101 run inside\|module\|amplifier\|other-select STEPS...` | what the driver of the Sub-GHz chip does to it and to its pins. The steps are at the top of [`src/cc1101.c`](src/cc1101.c) |
 | `cc1101 check inside\|module REGION EXTENDED BYPASS HERTZ...` | whether it may send there, with the number of the region that the factory wrote and the two settings |
@@ -178,6 +181,15 @@ and one digit per pulse that says which value it is.
 - **`nfc/felica`**: the name is the card key, the challenge, the write counter, the blocks and what is in them. `read_mac`
   signs what the card reads out, and `write_mac` a write of the first 16 bytes.
 - **`nfc/crc`**, **`nfc/nonces`**, **`nfc/versions`**: as in the table above.
+- **`nfc-base/readers`**, **`nfc-base/cards`**: a conversation, line by line. `reader` is a frame with its checksum, or bytes, a
+  slash and the number of bits. After `within` comes how long it waits for the answer, in cycles of the field. `card` is
+  the answer, and `did` what the caller gets. `then` is how it ended, or that the card is `asleep`.
+- **`nfc-base/files`**: two files as they are saved, whole, and what the names of versions 2 and 3 are called now.
+- **`nfc-chip/transfers`**: what `do` made the driver tell the chip. Each `spi` is one transfer, with what it `gives` back.
+  The chip only remembers what it is told, says at once that it did it, and starts with the registers of its data sheet.
+  `ticks` are the pulses that the driver plays itself, on a clock of 64 MHz. `heard` is what the caller gets, `error` the
+  number of a `FuriHalNfcError`. As a card of ISO15693, `hear` has a bit for each place where a pause can be, and as its
+  reader one for each half of a bit. The start of the chip is there once, in the first cases.
 - **`cc1101/transfers`**: each `event` is what happened next. A line of hex is one time that the chip was selected, and each
   word in it one call to the bus: an address and what is written there, or an order. What is read is written `00`.
   `switch` is the pin of the antenna, `c3` the one of a module's amplifier, `a4` the select pin that is kept high for the
@@ -255,15 +267,30 @@ make -C tools/oracle -B -j8 # the usual build again. Without -B, make sees nothi
 ```
 
 What it does not have: the other workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and leaves out
-of its list (weather, TPMS, POCSAG), a conversation with an NFC card (pollers, listeners, the blocks of ISO14443-4), the
-plugins that read the cards of transport companies, the radios but for what the Sub-GHz chip is told, and anything that
-waits. Nor what the sub-GHz app keeps
-in memory from one press to the next, such as the way back from the programming mode of a BFT or a FAAC. "Edit counter" of
-the app is a few presses with steps of its own (`subghz_scene_signal_settings.c`): the oracle answers each, and none is
-recorded.
+of its list (weather, TPMS, POCSAG), a conversation with an NFC card above the blocks of ISO14443-4, the plugins that read the
+cards of transport companies, the radios but for what the Sub-GHz chip is told, and anything that waits. `nfc-base` calls the
+functions of the pollers and the listeners one by one, so the order is the one that the request gives, and not the one of
+their state machines. Nor what the sub-GHz app keeps in memory from one press to the next, such as the way back from the
+programming mode of a BFT or a FAAC. "Edit counter" of the app is a few presses with steps of its own
+(`subghz_scene_signal_settings.c`): the oracle answers each, and none is recorded. And `nfc-chip` has no
+time and no air: nothing is late, and nobody answers but the request.
 
 ARM can join a multiplication and an addition of floats into one step with one rounding, and x86 does not, so the last
 digit of a float can differ. `strtof` is glibc's.
+
+## Ask both of us
+
+A recorded answer is one that somebody thought of. [`live`](live) makes up questions instead, asks the oracle and our own
+code, and says where they differ:
+
+```sh
+cargo run --release --package oxiflipper-live -- nfc-base 600 1
+```
+
+The area comes first, then how much to ask, and then a number to start chance from. The program knows each reason to differ
+and checks that it is the one. Most are below. Two are choices of ours: our reader asks again where Momentum's gives up, and
+we refuse an ATS with more than 64 bytes after its length. A difference without a reason is shown with its question, and the
+program fails.
 
 To add a library, list its files in the [`Makefile`](Makefile), an area in [`src`](src) and its questions in
 [`recorder`](recorder/src). A call to the hardware does not link until someone decides in [`shim`](shim) what it does.
@@ -394,6 +421,47 @@ In these, Momentum takes what our own code does not:
   writes no such file itself, unless a card says that it has no key.
 - **An old MIFARE Classic file loses everything when it is saved again.** With `Data format version: 1` all keys and blocks
   count as not read, so a card that is opened and renamed is written as `??`. See `Mifare Classic of version 2`.
+- **An empty block stops the device.** `iso14443_4_layer_decode_response` copies what comes after the first byte, and
+  `bit_buffer_copy_right` does not take nothing. `nfc-base ask a choose,ats,send=00A4 0400 DEADBEEF22 +20 +0578807100 +02` is a
+  card that does it to the reader, and `+E080 +02` a reader that does it to an emulated card.
+- **The rest of a long answer goes to the next command.** The reader does not know that more comes, so it drops the first
+  part. See `an answer in two parts` in `nfc-base/readers`: the answer to `01` is the end of the one to `00A4`.
+- **A card that asks for time gets 5 seconds, however little it asks for.** `iso14443_4a_poller_send_block_pwt_ext` takes the
+  larger of two times where it means the smaller. In type B, a card that asks for time is one that failed.
+- **An emulated card does not say its last answer again.** It takes R(NAK) for a question and sends one back, so an answer
+  that got lost is lost. See `an answer that was lost` in `nfc-base/cards`. The standard asks for the last block again, or
+  for R(ACK) when the last one of the reader did not come. Before there is any, a card that is asked for its last block says
+  nothing, and Momentum's sends R(NAK) here too: see `nothing to say again`.
+- **An emulated card answers for another one.** It never looks at the number in R(ACK) and R(NAK), so two cards at one reader
+  talk at the same time. See `a block for another card`. A bit rate that is offered to another number gets a yes too, when
+  the card in the file takes no numbers: see `a bit rate for a card without numbers`, where the number is the right one.
+- **An emulated card takes for a block what is none.** The masks for R and S look at two bits each, so `C301` is a goodbye and
+  `AFE54690` gets R(NAK). See `what is no block`. The standard has the card stay silent.
+- **An emulated card says goodbye with whatever came after it.** See `a goodbye and more`. The answer to a goodbye has nothing
+  in it.
+- **An emulated card goes to sleep at `5000` while it takes blocks.** That is a command of ISO14443-3, and no block. A card
+  that takes blocks leaves with a goodbye only, or without the field.
+- **An emulated card forgets the address FE.** `iso14443_4_layer.c` has that number for "no address", so the answer to
+  `+06FEF911` comes without it, from a card with `TC(1): 01`.
+- **An emulated card gives an app half of a command.** See `a command in two parts`: the first is answered as if it were all.
+- **An emulated card agrees to a bit rate and then stays with the old one.** See `a faster bit rate`.
+- **A number whose check byte is wrong is believed.** See `a number with a wrong check` in `nfc-base/readers`.
+- **Some cards of type B are not chosen.** One that has a byte more in its answer, and one that says how long a chain it
+  takes. Both are in `nfc-base/readers`, and in ISO14443-3.
+- **A question of more than 31 bytes to a card of ISO15693 stops the device.** The driver codes it into 128 bytes, four for
+  each. `nfc-chip 200 init wake reader=v field ask=…` with 32 bytes does it.
+- **An emulated card of ISO15693 does not hear a reader that says a byte with each pause.** `zero_found` is never false
+  again after the first silence, so the next pause is a mistake. See `one of 256` in `nfc-chip/transfers`. The standard has
+  both codings, and a reader can choose.
+- **An emulated card of FeliCa works with other settings than the driver wants.** To become one it puts all registers back,
+  and what `furi_hal_nfc_init` set is gone: how much the field is loaded, the voltages at which a field is there and is
+  gone, and that the chip may get hot. See `a card of FeliCa`.
+- **The driver waits for ever for the end of an answer.** `furi_hal_nfc_wait_for_specific_irq` has a limit, and the wait
+  between the start and the end of a frame in `nfc_poller_trx_state_machine` has none. ST's library knows of frames so
+  damaged that the chip never says that they are over. Seen in the source.
+- **What does not fit in a card file goes away without a word.** A byte too many, a word with more than two letters
+  (`4FyFD` is `4F`), and all that an ATS says when its `T0` is not there. We say what is wrong and in which line. And the
+  lines have to be in order, as in a `.sub` file: with `SAK` before `ATQA` it does not open. Ours does.
 - **Block 0 counts as a block with a value.** `nfc access 0 FF0F00`: nobody may write it, and Momentum takes that for a sign
   of a value block.
 
