@@ -19,6 +19,8 @@ oxiflipper-parts.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-script = { path = "../script" }
 oxiflipper-signal.workspace = true
+oxiflipper-storage = { path = "../storage" }
+oxiflipper-u2f = { path = "../../protocols/u2f" }
 oxiflipper-ui.workspace = true
 
 [lints]

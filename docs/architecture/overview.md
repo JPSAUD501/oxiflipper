@@ -15,6 +15,7 @@ flowchart LR
     protocols["protocols/*<br>one crate per family"]
     signal["crates/signal<br>pulses, encoders, decoders"]
     files["crates/files<br>the text format of the files"]
+    storage["crates/storage<br>the SD card and its files"]
   end
   fw["firmware<br>the chip and its peripherals"]
   ui --> design
@@ -31,6 +32,7 @@ flowchart LR
   fw --> protocols
   protocols --> signal
   protocols --> files
+  fw -. to come .-> storage
 ```
 
 The arrows point at what a crate depends on, and the dotted ones at what is generated. Nothing depends on `firmware`, which does not use `crates/link` yet.
@@ -68,6 +70,27 @@ This is what makes the project testable. A protocol is checked against captures 
 **Files stay compatible.** The formats are described in upstream's `documentation/file_formats`. They are part of our contract with the person.
 
 **A save copies what it does not change.** A new file is made of ranges of the old one, byte by byte, and of the lines that are new. So a comment, and a field that only another firmware knows, are still there after a change here. Upstream writes some files again from what it understood of them, and loses the rest.
+
+**The file system is our own.** Every key can stop what is going on, and in `async` code that means dropping a call wherever it waits. We ran the crates that write files without a heap on images of cards, cut the power before each write, and dropped the call at each wait where the crate has any (December 2026). With `deluge-embedded-fatfs`, `exfat-slim` and `sdmmc-async`, a dropped call could lose a file, or leave it under no name or cut short, and with `sdmmc-async` one could lose the whole card. `hadris-fat` recovers from a dropped call on FAT, but not from a power cut in a rename, and it cannot write exFAT without a heap, which is what cards over 32 GB come with. `file_allocation_table` has no `async`, no exFAT, and leaves two names after the same cut. So [`crates/storage`](../../crates/storage) makes one promise for FAT12, FAT16, FAT32 and exFAT: dropping any call at any point leaves the card as if the call was done or was never made.
+
+It holds because a change is first prepared where nobody sees it, in clusters that belong to no file and entries that are not in use. Then it is decided at once, with no wait in between, as a short list of bytes to write. The next call, whatever it is, completes a decided list and gives back what belongs to an undecided one.
+
+A power cut leaves nobody to complete the list, so most lists are in an order that can stop after any block: the block that makes the others count goes last. A few cannot. In a rename, a file has its new name and still the old one for a moment. Such a list is first saved in a hidden file, `OXIFLIP.LOG`, and the next mount completes it. It does so only if the block that makes the change was written, and if nobody touched those same files since. That is a block that comes out different, or nobody could tell. Until it is written nothing had changed for anyone, and a computer may have given the clusters to a file of its own, or deleted the folder. A card can have no room for the hidden file, or something else with its name, or a block that no longer works. Then a change that needs it is refused with the reason, and everything else still works. What has the name is a file like any other: it can be read and deleted, but nothing can be saved over it.
+
+The table of FAT12 gets by without the hidden file, although one of its numbers can lie across two blocks. Such a number never goes from one cluster to another, only between the end of a file and a cluster, and we choose a cluster that keeps every half-written number an end too, for any system that reads it. Half of the free clusters fit, or one in 32, by which half comes first.
+
+`unmount` is the call before a card is taken out or given to a computer: it completes what is pending. A mount trusts only the card, never what was in memory, because the card may have been changed elsewhere in between. So a mount without an unmount is the same as a power cut. For the same reason, a card that lost its power is gone until the next mount, even if it is back at once.
+
+These limits are known:
+
+- A power cut, or a mount after a dropped call with nothing in between, can leave clusters marked as in use that no file has, or parts of a name that every system skips. It costs space, and a computer can check the card to get it back.
+- If the card goes to another device right after a cut, before we mount it again, a file that was being renamed, moved or put in the place of another can show under both names. Whoever deletes one of them there also takes the bytes of the other, and a mount cannot undo that.
+- On exFAT, the entry of a file can lie across two blocks. If a change to it is cut between them and the card goes to another device before we mount it, FatFs cannot list that folder, and `fsck.exfat -y` deletes the file, with what it had before too. A mount of ours that comes first repairs it. FatFs leaves the same when its own write is cut there (**Verified** on a computer).
+- If a block of a folder can still be read but takes no write again, and a rename was cut there, every mount tries to complete it, and every change after that gives `Damaged`. From then on the card can only be read. To give up instead would leave two names for the same bytes, and nobody would know that deleting one takes the other.
+- On FAT12, a file or a folder can be told that the card is full while there is still room, when its last cluster is one of the few whose number lies across two blocks and none of the clusters that fit is free. On cards of 1 and 2 MB this happened with up to 14% free. A new file or a `Save` still takes that room. For the same reason a file that was cut shorter can keep more clusters than it needs, until it grows again.
+- Writing over the middle of a file is only whole for each block of 512 bytes, so a file that must never be half new is replaced with a `Save`.
+- A file whose size or first cluster cannot be true is refused as damaged, and deleting it frees nothing. A wrong size on exFAT that still fits on the card cannot be told from a right one, so deleting that file can free clusters of another.
+- Upstream cannot read the root of an exFAT card once it has more files than fit in one cluster (**Verified** with its code on a computer). Ours can make such a root. It does read other folders that we made longer than that.
 
 **Numbers in a file are read strictly.** Upstream takes the `38000` of `38000Hz`, ignores values that are left over, and reads any word that is not `true` as `false`. Here each of these is an error with its line, because a signal that is sent wrong is worse than one that is not sent. What is between two values is space, a comma, or a comma and then space, because Momentum has recordings with commas and reads them. Two commas with no value between them are an error. A `nan` in a number with a point is no value, and not an error: Momentum writes it when it does not know the number.
 

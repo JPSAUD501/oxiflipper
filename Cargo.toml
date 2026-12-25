@@ -42,6 +42,10 @@ unused_must_use = "deny"
 undocumented_unsafe_blocks = "deny"
 unwrap_used = "deny"
 
+# The tests draw thousands of pictures. This way they take a fifth of the time, and still check what they assert.
+[profile.dev]
+opt-level = 2
+
 # Size decides what fits beside the radio stack.
 [profile.release]
 opt-level = "s"

@@ -26,7 +26,7 @@ use checkout::Checkout;
 use measure::Measure;
 use table::number;
 
-/// Flash for the image with everything. The linker stops at the 860 KB that the radio stack leaves, and what is between
+/// Flash for a whole image. The linker stops at the 860 KB that the radio stack leaves, and what is between
 /// is for what is not written yet.
 const FLASH_LIMIT: u64 = 800 * 1024;
 /// Memory outside of the arena that areas and modules share: what is static, and the stack.
@@ -61,14 +61,15 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         println!("\nThe base has no `crates/everything`, so there is nothing to compare with.");
     }
 
-    let (flash, memory) = (now.together.size.flash(), now.together.memory());
-    for (what, takes, limit) in [("flash", flash, FLASH_LIMIT), ("memory", memory, MEMORY_LIMIT)] {
-        if takes > limit {
-            wrong.push(format!(
-                "all of it together takes {} bytes of {what} more than the limit of {}",
-                number(takes - limit),
-                number(limit)
-            ));
+    // The firmware can need the most memory of the two: where all is called, the compiler folds less into one frame.
+    for (name, whole) in [("the firmware", &now.image), ("the firmware with all that the crates offer", &now.together)]
+    {
+        let (flash, memory) = (whole.size.flash(), whole.memory());
+        for (what, takes, limit) in [("flash", flash, FLASH_LIMIT), ("memory", memory, MEMORY_LIMIT)] {
+            if takes > limit {
+                let over = number(takes - limit);
+                wrong.push(format!("{name} takes {over} bytes of {what} more than the limit of {}", number(limit)));
+            }
         }
     }
     if wrong.is_empty() {

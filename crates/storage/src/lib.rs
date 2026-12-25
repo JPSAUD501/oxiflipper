@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The files of the SD card, and the card itself.
+//!
+//! [`Storage`] has the files, over anything that is [`Blocks`]. It reads and writes FAT12, FAT16, FAT32 and exFAT.
+//! [`sd::Card`] is an SD card over SPI, as [`Blocks`].
+//!
+//! Dropping any call at any point leaves the card as if the call was done or was never made. What it left halfway
+//! is completed or given back by the next call, so nobody has to do anything about it. The last of the calls is
+//! [`Storage::unmount`].
+//!
+//! When the power goes, or the card is pulled out or mounted again without that, it is the same for the files, but
+//! clusters that were being taken or freed can stay marked as in use, which costs space. For a few changes, mostly
+//! giving a file another name, this takes a hidden file in the root. On a card that is too full for it, or that has
+//! something else with its name, those are refused.
+//!
+//! A path has its folders separated by `/`, and starts at the root of the card.
+
+#![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
+
+mod blocks;
+mod cache;
+mod entry;
+mod file;
+mod folder;
+mod format;
+mod names;
+mod plan;
+mod save;
+pub mod sd;
+mod shape;
+mod stamp;
+mod storage;
+mod table;
+
+pub use blocks::{BLOCK, Block, Blocks, Fault};
+pub use file::File;
+pub use names::{LONGEST_NAME, Name};
+pub use save::Save;
+pub use shape::System;
+pub use stamp::Stamp;
+pub use storage::{Entry, Info, Place, Space, Storage};
+
+/// Why something could not be done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    /// No card is mounted, or it stopped answering. [`Storage::mount`] starts again.
+    Gone,
+    /// The card says that it could not read or write a block.
+    Damaged,
+    /// The card has no file system that we know.
+    Unknown,
+    /// What the card says about its files makes no sense.
+    Corrupt,
+    /// There is no room on the card, for this or for the hidden file that keeps a change whole. A small card of
+    /// FAT12 can also say it of a file or folder that cannot grow into the clusters that are free.
+    Full,
+    /// The folder has as many files as it can have. The root of a small card has the lowest limit, and when that is
+    /// where the hidden file finds no room, this can come from a change in any folder.
+    FolderFull,
+    BadName,
+    NotFound,
+    /// Something has that name already.
+    Exists,
+    /// The change needs the hidden file, and the `OXIFLIP.LOG` in the root is not one that it can use: someone else put
+    /// it there, or the card no longer reads or writes its block. It then shows like any other file. No file can be
+    /// saved under that name, but it can always be deleted, and then this works again.
+    NoLog,
+    NotAFolder,
+    IsAFolder,
+    NotEmpty,
+    /// It cannot be changed, because it says that it is only for reading.
+    Protected,
+    /// A folder cannot go into itself.
+    Inside,
+    /// Longer than a file can be on this card.
+    TooLarge,
+    /// The file is not where it was when it was opened: it was renamed or deleted, or the card is another one.
+    Changed,
+}
+
+impl From<Fault> for Error {
+    fn from(fault: Fault) -> Self {
+        match fault {
+            Fault::Gone => Self::Gone,
+            Fault::Damaged => Self::Damaged,
+        }
+    }
+}

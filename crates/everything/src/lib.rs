@@ -13,6 +13,8 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+use core::task::Poll;
+
 /// Keeps functions whole. A generic one that takes a closure is called from a function here, which is kept instead.
 macro_rules! keep {
     ($($function:expr),+ $(,)?) => {
@@ -42,6 +44,12 @@ fn future<F: Future>(future: F) {
     core::hint::black_box(&future);
 }
 
+/// Takes the place of the hardware: it can take any time, and nothing is known of what comes back.
+async fn wait<T>(answer: T) -> T {
+    core::future::poll_fn(|_| if core::hint::black_box(true) { Poll::Ready(()) } else { Poll::Pending }).await;
+    core::hint::black_box(answer)
+}
+
 mod badusb;
 mod design;
 mod files;
@@ -52,6 +60,8 @@ mod parts;
 mod protocol;
 mod script;
 mod signal;
+mod storage;
+mod u2f;
 mod ui;
 
 /// Each by the name of its crate, without `oxiflipper`.
@@ -66,6 +76,8 @@ pub const CRATES: &[(&str, fn())] = &[
     ("protocol", protocol::call),
     ("script", script::call),
     ("signal", signal::call),
+    ("storage", storage::call),
+    ("u2f", u2f::call),
     ("ui", ui::call),
 ];
 

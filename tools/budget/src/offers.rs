@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use proc_macro2::Span;
 use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
-use syn::{Attribute, ImplItemFn, Item, ItemFn, ItemImpl, ItemMod, Meta, Signature, Visibility};
+use syn::{Attribute, Block, ImplItemFn, Item, ItemFn, ItemImpl, ItemMod, Meta, Signature, Visibility};
 
 use crate::program::{Part, Source};
 
@@ -43,14 +43,15 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
-    fn offer(&mut self, start: Span, signature: &Signature) {
-        let mut add = |part| {
-            let (file, line) = (self.file.to_string_lossy().into_owned(), start.start().line as u64);
+    fn offer(&mut self, start: Span, signature: &Signature, body: &Block) {
+        let mut add = |part, at: Span| {
+            let (file, line) = (self.file.to_string_lossy().into_owned(), at.start().line as u64);
             self.offers.push(Offer { name: signature.ident.to_string(), source: Source { file, line, part } });
         };
-        add(Part::Function);
+        add(Part::Function, start);
         if signature.asyncness.is_some() {
-            add(Part::Future);
+            // For the compiler, the future is a function of its own that starts where the body does.
+            add(Part::Future, body.span());
         }
     }
 }
@@ -81,7 +82,7 @@ impl<'ast> Visit<'ast> for Reader<'_> {
 
     fn visit_item_fn(&mut self, function: &'ast ItemFn) {
         if let Visibility::Public(public) = &function.vis {
-            self.offer(public.span(), &function.sig);
+            self.offer(public.span(), &function.sig, &function.block);
         }
     }
 
@@ -96,8 +97,8 @@ impl<'ast> Visit<'ast> for Reader<'_> {
 
     fn visit_impl_item_fn(&mut self, function: &'ast ImplItemFn) {
         match &function.vis {
-            Visibility::Public(public) => self.offer(public.span(), &function.sig),
-            _ if self.is_answer => self.offer(function.sig.span(), &function.sig),
+            Visibility::Public(public) => self.offer(public.span(), &function.sig, &function.block),
+            _ if self.is_answer => self.offer(function.sig.span(), &function.sig, &function.block),
             _ => {}
         }
     }
