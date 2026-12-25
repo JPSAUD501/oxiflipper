@@ -84,6 +84,12 @@ int32_t furi_hal_subghz_get_rolling_counter_mult(void) {
     return counter_step;
 }
 
+int32_t chance;
+
+int flipper_rand(void) {
+    return chance;
+}
+
 // Chance gives the same bytes each time: 1, 2, 3 and so on.
 void furi_hal_random_fill_buf(uint8_t* bytes, uint32_t size) {
     static uint8_t next = 1;
