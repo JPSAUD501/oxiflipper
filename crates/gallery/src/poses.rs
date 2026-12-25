@@ -7,10 +7,13 @@ use oxiflipper_design::{
     Message, Moment, Name, NamesRead, Pad, Picture, Progress, Question, Row, Scroll, Side, Touch, Turn, Value, View,
     system::{Passcode, Prompt, Who},
 };
-use oxiflipper_ui::{Change, Language};
+use oxiflipper_ui::{Change, Language, settings::LockAfter};
 
 use crate::{
-    AIR, About, BADGE, GATE, Gallery, Layer, NoUpdate, PASSCODE, Screen, Sent, TV, draw::show_paused, line, say,
+    AIR, About, BADGE, GATE, Gallery, Layer, NoUpdate, PASSCODE, Screen, Sent, TV,
+    draw::show_paused,
+    guests::{ALARM, BATTERY, FORMAT, PAIRING},
+    line, say,
 };
 
 pub type Pose = (&'static str, fn(Gallery) -> Gallery);
@@ -45,7 +48,10 @@ pub const SCREENS: &[Pose] = &[
     ("home-more", |gallery| gallery.press(&[Key::Right, Key::Right, Key::Right])),
     ("home-read", |gallery| gallery.press(&[Key::Left])),
     ("panel", |gallery| gallery.hold(Key::Back)),
+    ("panel-more", |gallery| gallery.hold(Key::Back).press(&[Key::Down; 4])),
+    ("panel-last", |gallery| gallery.hold(Key::Back).press(&[Key::Up])),
     ("lock", Gallery::locked),
+    ("alarm", |gallery| gallery.locked().comes(&ALARM)),
     ("lock-waiting", |gallery| gallery.locked().asked()),
     ("passcode", |gallery| gallery.locked().press(&[Key::Back]).press(&PASSCODE[..3])),
     ("passcode-wrong", |gallery| gallery.locked().press(&[Key::Back]).press(&[Key::Up; PASSCODE.len()]).after(500)),
@@ -218,6 +224,14 @@ pub const SCREENS: &[Pose] = &[
     ("allowed", |gallery| gallery.asked().after(800).press(&[Key::Ok]).after(500)),
     ("mod-allowed", |gallery| gallery.show(Screen::Prompt).after(400).hold(Key::Ok).after(500)),
     ("expired", |gallery| gallery.asked().expired().after(500)),
+    ("pairing", |gallery| gallery.comes(&PAIRING)),
+    ("pairing-allowed", |gallery| gallery.comes(&PAIRING).press(&[Key::Ok]).after(500)),
+    ("pairing-expired", |mut gallery| {
+        gallery.shell.settings.lock.after = LockAfter::Never;
+        gallery.comes(&PAIRING).after(60_000)
+    }),
+    ("format", |gallery| gallery.comes(&FORMAT)),
+    ("battery-low", |gallery| gallery.comes(&BATTERY)),
     ("welcome", |gallery| gallery.show(Screen::Welcome).after(500)),
     ("shortcuts", |gallery| gallery.show(Screen::Shortcuts)),
     ("file", |gallery| gallery.show(Screen::Files { selected: 141 }).press(&[Key::Ok])),
@@ -230,7 +244,7 @@ type Motion = (&'static str, fn(Gallery) -> Gallery, u32);
 /// Everything that moves.
 pub const MOTIONS: &[Motion] = &[
     ("start", started, 160),
-    ("off", |gallery| gallery.hold(Key::Back).press(&[Key::Down; 3]).hold(Key::Ok), 80),
+    ("off", |gallery| gallery.hold(Key::Back).press(&[Key::Up]).hold(Key::Ok), 80),
     ("dolphin", |gallery| gallery.show(Screen::Welcome), 80),
     ("done", |gallery| gallery.show(Screen::Saved { about: About::Thing(BADGE), is_new: true }), 80),
     ("failed", |gallery| gallery.show(Screen::Moved), 80),

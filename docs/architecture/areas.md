@@ -54,6 +54,7 @@ An area knows no other one. It gives `Step::Go` with what it wants, and hears wi
 
 - **`Route::Spot`** goes to a place in the device: an area or one of its entries, what it is about, such as a folder or a pairing, and the row to begin on. `Route::to("settings")` is the short way to say one with only a name.
 - **`Route::File`** goes to the area that opens this file.
+- **`Route::Use`** goes to the same area, which uses or sends it at once. The key of that row said that it sends, and its permit goes along. The work is of the area that opens, and when it is over that one leaves by itself.
 - **`Route::Errand`** asks for what one area does for all of them, and waits for the answer.
 
 | `Errand` | What comes back |
@@ -85,6 +86,18 @@ Some things belong to no area, because several go by them. They are in [`Setting
 - `Shell::has_settings_to_keep` says when to write the file: two seconds after the last key, so that going through the values of one writes once, and at once when the device locks or turns off. `Shell::setting_to_keep` gives its lines and `Shell::bring_back` takes them. One that is damaged, or that this version does not know, changes nothing.
 
 **A favorite is a `Target`:** a thing, a mod, a file, a folder, a screen or something that the device does. The hundred paths stay on the card, because they would be 26 KB, and in RAM there are 4 bytes for each. With these an area knows at once whether something is one, and on which row. Each change is made there at once and waits as an `Edit` for whoever has the file. Whoever renames, moves or deletes something says so with `moved` or `remove`, which gives the row that it had, and nobody else has to. As one area does each of these for all, that is one place.
+
+## What comes by itself
+
+A question of a pairing, a battery that is almost empty and an alarm come over any screen. Each is a `static` that has the trait [`Guest`](../../crates/ui/src/guests.rs), and is on the card of its area. It says what it shows, how much it matters and where a yes leads, and nothing of when it comes: that is [in the shell](../design/shell.md#what-comes-by-itself), once for all.
+
+- **`Shell::come`** lets one come and gives it a number. What is different each time is in the `Arrival`: who asks, what it is about and a number. A name that does not fit is no arrival, because nobody says yes to half of one. There is room for four at a time, in 1,056 bytes, and a fifth is `BUSY`.
+- **`Shell::reply`** gives what the person said, once, to whoever has the number: `Yes`, `No`, `NotAnswered`, `Locked`, or `NotDone` when what the yes leads to did not open.
+- **`Shell::withdraw`** is for whoever does not wait any more.
+
+**An operation that no program ever does alone** says `needs_yes` in the `.proto` files, and one guest says that it is the question for it. `Shell::come_for` lets that come, and `Shell::ask` takes the `Yes` that it gave, for that operation and no other. The link does not do this yet, so such an operation is still planned.
+
+**A work that wants to send while it runs,** as a script does, asks with `Shell::lets`. When that says `NotYet`, the work tells its screen, which becomes a question with the same `work`, and says what the person answered with `around.lets`. The work asks again and has its `Permit`, or a no.
 
 ## An area on the card
 

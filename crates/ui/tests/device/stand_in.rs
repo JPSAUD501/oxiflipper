@@ -4,12 +4,14 @@
 //! and one area that deletes, names and places for all of them.
 
 use oxiflipper_design::{
-    Action, Content, Icon, Key, Line, List, Message, Name, Picture, Question, Row, Text, Touch, View, step,
+    Action, Content, HOLD, Icon, Key, Line, List, Message, Name, Picture, Question, Row, Signal, Text, Touch, View,
+    step,
 };
-use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_protocol::oxi::{Effect, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Both, Card, Change, End, Errand, Language, Nature, NoOptions, NoWork, Returned, Route,
-    Says, Settings, Shell, Shown, Sight, Spot, Step, Target, Thing, To, options, words::common,
+    Answer, Area, Around, Arrival, At, Both, Card, Change, End, Errand, Guest, Language, Nature, NoOptions, NoWork,
+    Rank, Returned, Route, Says, Settings, Shell, Shown, Sight, Spot, Step, Target, Thing, To, Told, Wish, options,
+    words::common,
 };
 
 oxiflipper_ui::areas! {
@@ -17,6 +19,8 @@ oxiflipper_ui::areas! {
     things: Things = super::stand_in::things::Things;
     keeper: Keeper = super::stand_in::keeper::Keeper;
     draft: Draft = super::stand_in::draft::Draft;
+    script: Script = super::stand_in::script::Script;
+    gate: Gate = super::stand_in::gate::Gate;
 }
 
 const fn card(name: &'static str) -> Card {
@@ -28,6 +32,7 @@ const fn card(name: &'static str) -> Card {
         entries: &[],
         files: &[],
         operations: &[],
+        guests: &[],
     }
 }
 
@@ -45,6 +50,9 @@ pub mod front {
         row: usize,
     }
 
+    /// Its row sends while it is held.
+    const HELD: usize = 3;
+
     impl Area for Front {
         const CARD: Card = Card { is_in_menu: false, ..card("front") };
         type Options = NoOptions;
@@ -56,22 +64,31 @@ pub mod front {
             matches!(to, To::Screen(_)).then(Self::default)
         }
 
+        /// What is on the right is for the person alone.
+        fn nature(&self) -> Nature {
+            Nature { is_only_for_person: self.tab == 1, ..Nature::STILL }
+        }
+
         fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                show(Row::new(["Cards", "Gates", "Remotes"][at], Action::press("Open")));
+                let action = if at == HELD { Action::hold("Send").sends() } else { Action::press("Open") };
+                show(Row::new(Name(["Cards", "Gates", "Remotes", "Gate"][at]), action));
             };
-            let list = List { count: 3, selected: self.row, row: &row, empty: None };
+            let list = List { count: 4, selected: self.row, row: &row, empty: None };
             to.view(["left", "right"][self.tab], &View::new("Front", Content::List(list)));
         }
 
         fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
             match touch {
+                Touch::Hold(Key::Ok) if is_ok && self.row == HELD => {
+                    return Step::Go(Route::Use(Line::of("/ext/subghz/Gate.sub")));
+                }
                 _ if is_ok => {
                     let folder = Line::of(["/ext/nfc", "/ext/subghz", "/ext/infrared"][self.row]);
                     return Step::Go(Route::Spot(Spot::new("things").about(folder)));
                 }
                 Touch::Press(Key::Left | Key::Right) => (self.tab, self.row) = (1 - self.tab, 0),
-                _ => self.row = step(self.row, 3, touch),
+                _ => self.row = step(self.row, 4, touch),
             }
             Change::Moved.into()
         }
@@ -103,7 +120,7 @@ pub mod things {
         heard: Line,
     }
 
-    pub const ACTIONS: [&str; 7] = ["Delete", "Rename", "Move", "Details", "Use", "Draft", "Favorite"];
+    pub const ACTIONS: [&str; 8] = ["Delete", "Rename", "Move", "Details", "Use", "Draft", "Favorite", "Lock"];
 
     impl Things {
         fn new(folder: &str, row: usize) -> Self {
@@ -160,6 +177,10 @@ pub mod things {
                     };
                     self.heard = Line::of(done.unwrap_or("no card"));
                     Change::Moved.into()
+                }
+                Some(7) if is_ok => {
+                    around.asks(Wish::Lock);
+                    Change::Stay.into()
                 }
                 Some(at) if is_ok => Step::Go(match at {
                     0 => Route::Errand(Errand::Delete(self.thing())),
@@ -364,9 +385,221 @@ pub mod draft {
     }
 }
 
+/// It runs what the person wrote, which may want to send.
+pub mod script {
+    use super::*;
+
+    /// What the one that runs says of itself.
+    pub enum Script {
+        Runs,
+        Asks { selected: usize },
+        Sends,
+    }
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub struct Run;
+
+    impl oxiflipper_ui::Work for Run {
+        fn effect(&self) -> Effect {
+            Effect::Changes
+        }
+
+        fn name(&self) -> &'static str {
+            "script.run"
+        }
+    }
+
+    impl Area for Script {
+        const CARD: Card = Card {
+            operations: &[Operation::CardFormat],
+            guests: &[&PAIRING, &NEWS, &ALARM, &FORMAT, &RUN],
+            ..card("script")
+        };
+        type Options = NoOptions;
+        type Work = Run;
+        type Found = Script;
+        type Held = ();
+
+        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+            (to == To::Screen(At::START)).then_some(Self::Runs)
+        }
+
+        fn nature(&self) -> Nature {
+            let says = match self {
+                Self::Runs => Says::Signal(Signal::Working),
+                Self::Asks { .. } => Says::Asking,
+                Self::Sends => Says::Signal(Signal::Sending),
+            };
+            Nature { says, ..Nature::STILL }
+        }
+
+        fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
+            match *self {
+                Self::Runs => to.view("", &View::new("Script", message("Runs"))),
+                Self::Sends => to.view("sends", &View::new("Script", message("Sends"))),
+                Self::Asks { selected } => {
+                    let answers = &[Action::press("No"), Action::press("Send").sends().commits()];
+                    let question = Question { icon: Icon::Warning, thing: Name("Gate"), answers, selected };
+                    to.view("asks", &View::new("Send?", Content::Question(question)));
+                }
+            }
+        }
+
+        fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
+            let Self::Asks { selected } = self else { return Change::Stay.into() };
+            if !is_ok {
+                *selected = step(*selected, 2, touch);
+                return Change::Moved.into();
+            }
+            let is_yes = *selected == 1;
+            around.lets(is_yes);
+            *self = Self::Runs;
+            if is_yes { Change::Opened } else { Change::Returned }.into()
+        }
+
+        fn stop(&mut self, around: &mut Around<'_, '_, NoOptions>) -> Step {
+            match self {
+                Self::Runs => return Step::Leave,
+                Self::Asks { .. } => around.lets(false),
+                Self::Sends => {}
+            }
+            *self = Self::Runs;
+            Change::Returned.into()
+        }
+
+        fn work(&self) -> Option<Run> {
+            Some(Run)
+        }
+
+        fn heard(&mut self, _: &Run, told: Told<Self>, _: &mut Around<'_, '_, NoOptions>) -> Step {
+            let Told::Found(now) = told else { return Change::Stay.into() };
+            *self = now;
+            Change::Opened.into()
+        }
+
+        fn ask(_: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
+            Ok(Self::Runs)
+        }
+
+        fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
+            give("", Self::Runs);
+        }
+    }
+}
+
+/// What it opens for goes out for as long as OK is down.
+pub mod gate {
+    use super::*;
+
+    pub struct Gate;
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub struct Send;
+
+    impl oxiflipper_ui::Work for Send {
+        fn effect(&self) -> Effect {
+            Effect::Sends
+        }
+
+        fn name(&self) -> &'static str {
+            "gate.send"
+        }
+    }
+
+    impl Area for Gate {
+        const CARD: Card = Card { files: &[".sub"], ..card("gate") };
+        type Options = NoOptions;
+        type Work = Send;
+        type Found = NoWork;
+        type Held = ();
+
+        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+            matches!(to, To::Use(_)).then_some(Self)
+        }
+
+        fn nature(&self) -> Nature {
+            Nature { says: Says::SendingWhileHeld, ..Nature::STILL }
+        }
+
+        fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
+            to.view("sends", &View::new("Gate", message("Sends")));
+        }
+
+        fn touch(&mut self, _: Touch, _: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
+            Change::Stay.into()
+        }
+
+        fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
+            Step::Leave
+        }
+
+        fn work(&self) -> Option<Send> {
+            Some(Send)
+        }
+
+        fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
+            give("", Self);
+        }
+    }
+}
+
+/// What comes by itself here.
+pub struct Comes {
+    name: &'static str,
+    rank: Rank,
+    /// With one there is only the yes.
+    answers: &'static [&'static str],
+    opens: Option<&'static str>,
+    operation: Option<Operation>,
+}
+
+const fn comes(name: &'static str, rank: Rank, answers: &'static [&'static str]) -> Comes {
+    Comes { name, rank, answers, opens: None, operation: None }
+}
+
+pub static PAIRING: Comes = comes("pairing", Rank::Question, &["Allow"]);
+pub static NEWS: Comes = Comes { opens: Some("things"), ..comes("news", Rank::Notice, &["See"]) };
+pub static ALARM: Comes = comes("alarm", Rank::Alarm, &["Stop"]);
+pub static FORMAT: Comes =
+    Comes { operation: Some(Operation::CardFormat), ..comes("format", Rank::Question, &["Keep", "Format"]) };
+pub static RUN: Comes = Comes { opens: Some("script"), ..comes("run", Rank::Question, &["No", "Run"]) };
+
+impl Guest for Comes {
+    fn area(&self) -> &'static str {
+        "script"
+    }
+
+    fn rank(&self) -> Rank {
+        self.rank
+    }
+
+    fn count(&self) -> usize {
+        self.answers.len()
+    }
+
+    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, _: Language) {
+        let answers = self.answers.iter().map(|answer| Action::press(answer).commits()).collect::<Vec<_>>();
+        let question =
+            Question { icon: Icon::Warning, thing: Name(arrival.thing.as_str()), answers: &answers, selected };
+        to.view(self.name, &View::new(Name(arrival.who.as_str()), Content::Question(question)));
+    }
+
+    fn opens(&self, _: &Arrival) -> Option<Spot> {
+        self.opens.map(Spot::new)
+    }
+
+    fn operation(&self) -> Option<Operation> {
+        self.operation
+    }
+
+    fn scene(&'static self) -> Arrival {
+        Arrival::new(self).from("Maria's phone").and_then(|arrival| arrival.about("SD card")).expect("it is short")
+    }
+}
+
 pub struct Device {
     pub shell: Shell<System>,
-    now: u32,
+    pub now: u32,
 }
 
 impl Device {
@@ -381,6 +614,20 @@ impl Device {
         self.wait(50);
         self.shell.up(key, self.now);
         self.wait(700);
+    }
+
+    pub fn hold(&mut self, key: Key) {
+        self.shell.down(key, self.now);
+        self.wait(HOLD + 100);
+        self.shell.up(key, self.now);
+        self.wait(700);
+    }
+
+    /// Lets it come, and gives it the time that the person needs to see it.
+    pub fn come(&mut self, guest: &'static Comes) -> u32 {
+        let number = self.shell.come(guest.scene()).expect("there is room for one more");
+        self.wait(1000);
+        number
     }
 
     pub fn wait(&mut self, milliseconds: u32) {

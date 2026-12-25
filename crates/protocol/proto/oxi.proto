@@ -11,6 +11,7 @@
 syntax = "proto3";
 package oxi;
 
+import "oxi_card.proto";
 import "oxi_options.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
@@ -43,6 +44,7 @@ message Request {
     ScreenPress screen_press = 12;
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
+    CardFormat card_format = 15;
   }
 }
 
@@ -210,6 +212,7 @@ message Job {
     oneof result {
       TagReadResult tag_read = 13;
       SignalSendResult signal_send = 14;
+      CardFormatResult card_format = 15;
     }
   }
 

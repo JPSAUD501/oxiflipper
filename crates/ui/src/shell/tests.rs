@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Axis, Graph, HOLD, Message, Name, Pad, Picture, Progress, Value, system::ASKING};
+use oxiflipper_design::{Axis, Graph, HOLD, Message, Name, Pad, Picture, Progress, Value, step, system::ASKING};
 use oxiflipper_protocol::oxi::ProblemCode;
 
 use super::*;
@@ -75,7 +75,7 @@ impl App for Screen {
             Self::Layer => (Says::Nothing, Some(End::Mark(200))),
             _ => (Says::Nothing, None),
         };
-        Nature { says, end, is_awaited: *self == Self::Script }
+        Nature { says, end, is_awaited: *self == Self::Script, is_only_for_person: false }
     }
 
     fn show(&self, to: &mut Shown<'_>, _: &Settings, _: &Favorites) {
@@ -368,28 +368,6 @@ fn it_locks_by_itself_when_nobody_uses_it_and_nothing_goes_on() {
 }
 
 #[test]
-fn the_panel_goes_home_from_work_that_goes_on() {
-    for start in (0..200).step_by(10) {
-        let mut shell = shell(Screen::Script);
-        wait(&mut shell, start);
-        shell.down(Key::Back, start);
-        for _ in 0..6 {
-            wait(&mut shell, 100);
-            shell.went_on(|_| Change::Progress);
-        }
-        let now = shell.now;
-        for key in [Key::Back, Key::Up, Key::Ok] {
-            if key != Key::Back {
-                shell.down(key, now);
-            }
-            shell.up(key, now);
-            shell.went_on(|_| Change::Moved);
-        }
-        assert!(!shell.is_covered() && shell.app == Screen::Home, "{start}");
-    }
-}
-
-#[test]
 fn a_question_that_came_up_on_the_way_to_the_panel_waits_behind_it() {
     for before in [100, 300, 450] {
         let mut shell = shell(Screen::Home);
@@ -516,7 +494,12 @@ impl App for Ticking {
     }
 
     fn nature(&self) -> Nature {
-        Nature { says: Says::Signal(Signal::Working), end: None, is_awaited: self.is_awaited }
+        Nature {
+            says: Says::Signal(Signal::Working),
+            end: None,
+            is_awaited: self.is_awaited,
+            is_only_for_person: false,
+        }
     }
 
     fn show(&self, to: &mut Shown<'_>, _: &Settings, _: &Favorites) {

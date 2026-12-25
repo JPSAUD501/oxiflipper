@@ -35,6 +35,13 @@ fn each_new_scene(mut give: impl FnMut(&str, Device)) {
                 let name = format!("{} {words}, {turn:?}, {language:?}", device.screen());
                 give(&name, device);
             });
+            for guest in System::guests() {
+                let mut device = Device::new(System::default(), turn, language);
+                assert!(device.shell.come(guest.scene()).is_ok(), "there is room for one");
+                device.wait_and(100, &mut |_| {});
+                let name = format!("{}, {turn:?}, {language:?}", device.screen());
+                give(&name, device);
+            }
         }
     }
 }

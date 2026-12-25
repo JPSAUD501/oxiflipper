@@ -46,6 +46,7 @@ impl Area for Settings {
         entries: &[Entry { name: "language", words: LANGUAGE }, Entry { name: "about", words: ABOUT }],
         files: &[],
         operations: &[],
+        guests: &[],
     };
     type Options = NoOptions;
     type Work = NoWork;
@@ -59,7 +60,7 @@ impl Area for Settings {
             },
             To::Screen(At { entry: "language", .. }) => Screen::Language { selected: around.settings().language },
             To::Screen(At { entry: "about", .. }) => Screen::About,
-            To::Screen(_) | To::File(_) | To::Errand(_) => return None,
+            To::Screen(_) | To::File(_) | To::Use(_) | To::Errand(_) => return None,
         }))
     }
 

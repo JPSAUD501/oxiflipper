@@ -35,6 +35,7 @@ impl Area for Home {
         entries: &[Entry { name: "menu", words: MENU }],
         files: &[],
         operations: &[],
+        guests: &[],
     };
     type Options = NoOptions;
     type Work = NoWork;
@@ -45,7 +46,7 @@ impl Area for Home {
         match to {
             To::Screen(At { entry: "", .. }) => Some(Self::default()),
             To::Screen(At { entry: "menu", row, .. }) => Some(Self(Screen::Menu { selected: row.unwrap_or(0) })),
-            To::Screen(_) | To::File(_) | To::Errand(_) => None,
+            To::Screen(_) | To::File(_) | To::Use(_) | To::Errand(_) => None,
         }
     }
 

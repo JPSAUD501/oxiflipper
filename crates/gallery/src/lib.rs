@@ -11,14 +11,15 @@ use oxiflipper_design::{
     Alphabet, Dial, Frame, HOLD, Icon, Key, Keyboard, Line, Scroll, Signal, Touch, Turn, Typing, free_name,
     is_same_name, leap, step, within,
 };
-use oxiflipper_protocol::oxi::Effect;
+use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_ui::{
-    App, Change, Code, Condition, Device, End, Favorites, Language, Nature, NoWork, Says, Settings, Shell, Shown, Work,
-    settings::LockAfter,
+    App, Change, Code, Condition, Device, End, Favorites, Guest as _, Has, Language, Nature, NoWork, Says, Settings,
+    Shell, Shown, Spot, Work, settings::LockAfter,
 };
 
 mod child;
 mod draw;
+mod guests;
 mod poses;
 
 pub use child::Child;
@@ -409,7 +410,7 @@ impl Gallery {
             flows.open(screen);
         }
         let mut shell = Shell::new(flows, settings);
-        shell.can_turn_off = true;
+        shell.has = Has { volume: true, light: true, bluetooth: true, turn_off: true };
         shell.condition = Some(Condition { time: line("14:32"), battery: 78, charging: false });
         Self { shell, now: 0, late: None }
     }
@@ -448,6 +449,13 @@ impl Gallery {
     pub fn locked(mut self) -> Self {
         self.shell.lock();
         self
+    }
+
+    /// One of these comes by itself, and the person has the time to see it.
+    fn comes(mut self, guest: &'static guests::Made) -> Self {
+        let number = self.shell.come(guest.scene());
+        assert!(number.is_ok(), "there is no room for it");
+        self.after(1000)
     }
 
     /// Something happened outside, while the shell takes it.
@@ -682,7 +690,7 @@ impl App for Flows {
             screen,
             Screen::Reading { .. } | Screen::Checking | Screen::Running { .. } | Screen::Updating { .. }
         );
-        Nature { says, end, is_awaited }
+        Nature { says, end, is_awaited, is_only_for_person: false }
     }
 
     fn show(&self, to: &mut Shown<'_>, settings: &Settings, _: &Favorites) {
@@ -826,6 +834,15 @@ impl App for Flows {
             _ => self.back(),
         }
         Change::Returned
+    }
+
+    fn has(&self, area: &str) -> bool {
+        area == "settings"
+    }
+
+    fn go(&mut self, _: &Spot, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        self.open(Screen::Settings { selected: 0 });
+        Ok(Change::Opened)
     }
 
     fn home(&mut self, _: &mut Device<'_>) {

@@ -142,6 +142,7 @@ impl Area for Files {
         entries: &[],
         files: &[],
         operations: &[],
+        guests: &[],
     };
     type Options = NoOptions;
     type Work = Work;

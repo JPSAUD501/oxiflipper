@@ -119,3 +119,13 @@ fn a_program_does_not_shorten_the_way_back() {
     device.press(Key::Back);
     assert_eq!(screen(&mut device), "draft");
 }
+
+/// The first Back only shows the lock, and the screen is there as it was.
+#[test]
+fn an_area_can_lock_the_device() {
+    let mut device = things(0);
+    device.does("Lock");
+    assert!(device.shell.is_locked());
+    device.hold(Key::Back);
+    assert_eq!(screen(&mut device), "things.does");
+}

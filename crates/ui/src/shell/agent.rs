@@ -12,6 +12,7 @@ use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, ScreenSay
 use super::{Digest, Does, Pending, Shell};
 use crate::{
     app::{App, Change, Device, Says},
+    guests::Yes,
     look::{Finder, Look, Reader, Way},
     work::{By, Order, Work as _},
 };
@@ -46,7 +47,7 @@ impl<A: App> Shell<A> {
         if self.is_covered() {
             return ScreenSays::Nothing;
         }
-        match self.app.nature().says {
+        match self.nature().says {
             Says::Nothing | Says::Signal(Signal::Done | Signal::Failed | Signal::Attention) => ScreenSays::Nothing,
             Says::Signal(Signal::Working) => match self.app.work().map(|work| work.effect()) {
                 Some(Effect::Listens) => ScreenSays::Listening,
@@ -95,8 +96,15 @@ impl<A: App> Shell<A> {
 
     /// Does what a program asks for by the name of the operation, and gives the work for it, which is to begin at once. The
     /// screen that shows it opens over the one that is there. `number` is the one that the link gave the job.
-    pub fn ask(&mut self, number: u32, request: &Request<'_>) -> Result<Order<A::Work>, ProblemCode> {
-        let effect = request.operation().ok_or(ProblemCode::Unsupported)?.effect();
+    ///
+    /// What [`Operation::needs_yes`](oxiflipper_protocol::oxi::Operation::needs_yes) is only done with the yes that the
+    /// person gave to [`Shell::come_for`], and nothing here does it without one.
+    pub fn ask(&mut self, number: u32, request: &Request<'_>, yes: Option<Yes>) -> Result<Order<A::Work>, ProblemCode> {
+        let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
+        if operation.needs_yes() && yes.and_then(|yes| yes.operation) != Some(operation) {
+            return Err(ProblemCode::Refused);
+        }
+        let effect = operation.effect();
         self.begin_for_program(effect, |app, device| app.ask(request, device))?;
         // It is what was asked for, and nothing stronger.
         let work = self.app.work().filter(|work| work.effect() <= effect);
@@ -126,6 +134,8 @@ impl<A: App> Shell<A> {
             return Err(ProblemCode::Busy);
         }
         let change = self.with(begin)?;
+        // It comes again when the program is done.
+        self.guests.step_aside();
         self.acts();
         self.follow_touch(change, effect >= Effect::Sends);
         self.pending = None;
@@ -141,11 +151,11 @@ impl<A: App> Shell<A> {
         if self.is_locked() {
             return Err(ProblemCode::Locked);
         }
-        let says = self.app.nature().says;
+        let says = self.nature().says;
         if self.scene.is_some() || self.fingers.keys.is_down() || says == Says::Critical {
             return Err(ProblemCode::Busy);
         }
-        if says == Says::Asking && !self.is_covered() {
+        if says == Says::Asking && !self.is_covered() || self.is_ringing() {
             return Err(ProblemCode::Refused);
         }
         if revision != 0 && revision != self.revision() {
@@ -177,6 +187,9 @@ impl<A: App> Shell<A> {
         if shown.is_too_soon(touch) || is_ok && !does.is_ok {
             return Err(ProblemCode::Invalid);
         }
+        if self.is_only_for_person(touch) {
+            return Err(ProblemCode::Refused);
+        }
         self.act_as_program(touch, does);
         Ok(())
     }
@@ -184,10 +197,25 @@ impl<A: App> Shell<A> {
     fn act_as_program(&mut self, touch: Touch, does: Does) {
         self.sent = None;
         self.acts();
+        let before = self.only_of_person();
         self.act(touch, does);
+        debug_assert!(before == self.only_of_person(), "only the person may change this: see `Nature`");
         // Nothing that the person was about to press was for this.
         self.settle();
         self.fingers.forget();
+    }
+
+    /// All settings that only the person changes, in short.
+    fn only_of_person(&self) -> u32 {
+        let mut digest = Digest::new();
+        if cfg!(debug_assertions) {
+            self.each_setting(&mut |_, setting| {
+                if setting.is_only_for_person {
+                    digest.add(setting.now.as_bytes());
+                }
+            });
+        }
+        digest.sum()
     }
 
     pub(super) fn acts(&mut self) {

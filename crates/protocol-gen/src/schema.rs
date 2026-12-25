@@ -24,6 +24,9 @@ pub fn all(definitions: &Definitions) -> Result<Vec<(String, String)>, Box<dyn E
         if operation.is_planned {
             schema.insert("isPlanned".into(), json!(true));
         }
+        if operation.needs_yes {
+            schema.insert("needsYes".into(), json!(true));
+        }
         if let Some(tool) = &operation.tool {
             schema.insert("tool".into(), json!(tool.to_lowercase()));
         }

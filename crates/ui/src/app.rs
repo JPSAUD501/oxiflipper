@@ -3,10 +3,12 @@
 //! What the [`Shell`](crate::Shell) and the screens in it tell each other.
 
 use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
-use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 
 use crate::{
+    area::Spot,
     favorites::Favorites,
+    guests::Guest,
     options::{Groups, NoOptions},
     settings::Settings,
     shown::Shown,
@@ -18,6 +20,29 @@ pub struct Device<'a> {
     pub settings: &'a mut Settings,
     pub favorites: &'a mut Favorites,
     pub now: u32,
+    /// What the shell is to do once this touch is over.
+    pub(crate) wish: &'a mut Option<Wish>,
+    pub(crate) lets: &'a mut Option<bool>,
+}
+
+impl Device<'_> {
+    pub const fn asks(&mut self, wish: Wish) {
+        *self.wish = Some(wish);
+    }
+}
+
+/// What the device does over every screen, for an area that has a key for it. It only counts as the answer to a touch.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Wish {
+    /// With the passcode, if there is one.
+    Lock,
+    /// Only the keys: nothing asks for the passcode.
+    LockKeys,
+    LockAndTurnOff,
+    /// Where it cannot be done, nothing happens.
+    TurnOff,
+    /// The quick panel.
+    Panel,
 }
 
 /// What the shell runs: the screens, and what they are about.
@@ -76,6 +101,21 @@ pub trait App {
         Err(ProblemCode::Unsupported)
     }
 
+    /// Opens a place over what is there, for a key of the person that is not of a screen.
+    fn go(&mut self, _: &Spot, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        Err(ProblemCode::Unsupported)
+    }
+
+    /// Whether there is an area with this name.
+    fn has(&self, _: &str) -> bool {
+        false
+    }
+
+    /// The question that asks the person for this operation, when it needs one.
+    fn question(&self, _: Operation) -> Option<&'static dyn Guest> {
+        None
+    }
+
     /// The settings that are of its areas and not of the device.
     fn options(&self) -> &dyn Groups {
         &NoOptions
@@ -101,11 +141,15 @@ pub struct Nature {
     /// It is work that will be over, however long it takes, so the light of the display stays on for who waits for it.
     /// To listen, or to use a badge, has no end.
     pub is_awaited: bool,
+    /// What OK, Left and Right do right now is for the person alone, because it would let a program do more than they let
+    /// it: the switch of a right, the row that takes away a pairing. A program that presses them is refused, and can still
+    /// go to another row. A question of [`Says::Asking`] is that anyway.
+    pub is_only_for_person: bool,
 }
 
 impl Nature {
     /// Nothing goes on, and it stays until the person leaves.
-    pub const STILL: Self = Self { says: Says::Nothing, end: None, is_awaited: false };
+    pub const STILL: Self = Self { says: Says::Nothing, end: None, is_awaited: false, is_only_for_person: false };
 
     pub(crate) fn pattern(self) -> Option<Pattern> {
         match self.says {

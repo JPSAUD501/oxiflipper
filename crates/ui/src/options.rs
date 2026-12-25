@@ -109,6 +109,11 @@ impl Value for bool {
 pub struct Number<const LEAST: i32, const MOST: i32, const STEP: i32 = 1>(i32);
 
 impl<const LEAST: i32, const MOST: i32, const STEP: i32> Number<LEAST, MOST, STEP> {
+    /// So many steps more, or less, up to its ends.
+    pub const fn step(self, steps: i32) -> Self {
+        Self::near(self.0.saturating_add(steps * STEP))
+    }
+
     /// The closest one that it can be, going down.
     pub const fn near(number: i32) -> Self {
         const { assert!(LEAST < MOST && STEP > 0 && (MOST - LEAST) % STEP == 0, "it never gets to its end") };

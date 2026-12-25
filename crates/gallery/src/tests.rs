@@ -47,8 +47,6 @@ fn a_favorite_stays_where_it_was_put() {
     let moved = edit(&up).press(&[Key::Ok]);
     assert_eq!(order(&moved)[..4], [TV, GATE, BADGE, AIR]);
     assert_eq!(order(&edit(&up).press(&[Key::Back])), FAVORITES);
-    // The quick panel begins on "Home" when it goes up from its first row.
-    assert_eq!(order(&edit(&up).hold(Key::Back).press(&[Key::Up, Key::Ok])), FAVORITES);
     // Home is on the thing that was moved, and not on the one that is now in its place.
     let selected = |gallery: Gallery| gallery.shell.app().selected[1];
     assert_eq!((selected(moved), selected(edit(&up).press(&[Key::Back]))), (0, 2));
@@ -316,7 +314,7 @@ fn a_double_tap_only_opens_what_would_send() {
     }
     // The first one closes the panel.
     for (pause, sends) in [(100, false), (400, true)] {
-        let turned = taps(gallery(Screen::Thing(GATE)).hold(Key::Back).press(&[Key::Down]), pause);
+        let turned = taps(gallery(Screen::Thing(GATE)).hold(Key::Back).press(&[Key::Down; 3]), pause);
         assert_eq!(matches!(screen(&turned), Some(Screen::Sent(_))), sends, "{pause}");
     }
     // The second tap would type a letter, or answer the question that came.
@@ -824,7 +822,7 @@ fn a_held_key_that_lights_the_display_loses_nothing() {
         // Taps take their letters away at once.
         assert_eq!(typed(&lit.press(&[Key::Ok, Key::Ok])).len(), 1, "{turn:?}");
     }
-    let panel = || gallery(Screen::Home { tab: 1 }).hold(Key::Back).press(&[Key::Down; 3]);
+    let panel = || gallery(Screen::Home { tab: 1 }).hold(Key::Back).press(&[Key::Up]);
     for (time, is_off) in [(35_000, false), (800, true)] {
         assert_eq!(panel().after(time).hold(Key::Ok).after(1000).shell.is_off(), is_off, "{time}");
     }
@@ -920,7 +918,7 @@ fn nothing_stops_an_update_halfway() {
 
 #[test]
 fn turning_it_off_and_on_again_does_not_open_it() {
-    let mut gallery = gallery(Screen::Home { tab: 1 }).hold(Key::Back).press(&[Key::Down; 3]);
+    let mut gallery = gallery(Screen::Home { tab: 1 }).hold(Key::Back).press(&[Key::Up]);
     assert!(!gallery.shell.is_off());
     gallery = gallery.press(&[Key::Ok]).after(2000);
     assert!(!gallery.shell.is_off(), "a press is not enough");
@@ -1203,4 +1201,22 @@ fn no_way_through_it_leads_to_words_that_cannot_be_read() {
             child.play(shell, "home");
         }
     }
+}
+
+#[test]
+fn the_quick_panel_changes_what_it_shows() {
+    let panel = |down: usize| gallery(Screen::Thing(GATE)).hold(Key::Back).press(&[Key::Down; 6][..down]);
+    let louder = panel(2).press(&[Key::Left; 3]);
+    assert_eq!(louder.shell.settings.speaker.volume.get(), 85);
+    // Whoever changes it wants to hear it.
+    let mut silent = panel(2);
+    silent.shell.settings.sound = Some(false);
+    let heard = silent.press(&[Key::Left]);
+    assert_eq!(heard.shell.settings.sound, Some(true));
+    let dark = panel(4).press(&[Key::Left; 30]);
+    assert_eq!(dark.shell.settings.display.light.get(), 5, "the way back can be seen");
+    assert!(panel(6).press(&[Key::Ok]).shell.settings.connection.bluetooth);
+    let settings = panel(5).press(&[Key::Ok]).after(400);
+    assert!(matches!(screen(&settings), Some(Screen::Settings { .. })));
+    assert!(matches!(screen(&settings.press(&[Key::Back])), Some(Screen::Thing(GATE))));
 }

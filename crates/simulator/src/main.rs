@@ -59,6 +59,11 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
                 }
             });
             result?;
+            for guest in System::guests() {
+                let mut shell = shell(System::default());
+                shell.come(guest.scene()).map_err(|problem| format!("a guest has no room: {problem:?}"))?;
+                save(shell, None, "")?;
+            }
 
             // What the device shows by itself is the same over every area.
             let mut quick = shell(System::default());

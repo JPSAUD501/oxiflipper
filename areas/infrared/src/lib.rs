@@ -414,6 +414,7 @@ impl Area for Infrared {
         entries: &[Entry { name: "learn", words: LEARN }],
         files: &[".ir"],
         operations: &[Operation::SignalSend],
+        guests: &[],
     };
     type Options = Options;
     type Work = Work;
@@ -435,7 +436,8 @@ impl Area for Infrared {
                 let keys = Keys::Saved(Saved::new(Line::whole(path)?));
                 Some(Self::new(Screen::Opening, keys))
             }
-            To::Screen(_) | To::Errand(_) => None,
+            // A remote has many buttons, so none is meant.
+            To::Screen(_) | To::Use(_) | To::Errand(_) => None,
         }
     }
 
@@ -456,7 +458,7 @@ impl Area for Infrared {
             Screen::Sent { .. } => Some(End::Screen(1000)),
             _ => None,
         };
-        Nature { says, end, is_awaited: matches!(self.screen, Screen::Sending { .. }) }
+        Nature { says, end, is_awaited: matches!(self.screen, Screen::Sending { .. }), ..Nature::STILL }
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {

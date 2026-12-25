@@ -1521,6 +1521,36 @@ pub mod system {
 pub mod oxi {
     use super::*;
 
+    /// Formats the SD card, which deletes everything that is on it. The person has to say yes on the device first.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CardFormat {
+        /// The serial number of the card that is meant, so that no other one is formatted.
+        pub serial: u32,
+    }
+
+    impl Read<'_> for CardFormat {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.serial = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CardFormatResult {
+        pub free_kilobytes_before: u32,
+        pub free_kilobytes_after: u32,
+    }
+
+    impl Write for CardFormatResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.free_kilobytes_before));
+            to.number(2, u64::from(self.free_kilobytes_after));
+        }
+    }
+
     /// Words on the screen.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Text<'a> {
@@ -2057,6 +2087,7 @@ pub mod oxi {
         ScreenPress(ScreenPress),
         TagRead(TagRead),
         SignalSend(SignalSend<'a>),
+        CardFormat(CardFormat),
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -2085,6 +2116,7 @@ pub mod oxi {
                 12 => Self::ScreenPress(value.message()?),
                 13 => Self::TagRead(value.message()?),
                 14 => Self::SignalSend(value.message()?),
+                15 => Self::CardFormat(value.message()?),
                 _ => return Ok(()),
             };
             Ok(())
@@ -2601,6 +2633,7 @@ pub mod oxi {
         Unknown,
         TagRead(TagReadResult<'a>),
         SignalSend(SignalSendResult),
+        CardFormat(CardFormatResult),
     }
 
     impl Write for JobFound<'_> {
@@ -2609,6 +2642,7 @@ pub mod oxi {
                 Self::Unknown => return,
                 Self::TagRead(message) => (13, message),
                 Self::SignalSend(message) => (14, message),
+                Self::CardFormat(message) => (15, message),
             };
             to.message(number, message);
         }
@@ -2714,6 +2748,7 @@ pub mod oxi {
         ScreenPress,
         TagRead,
         SignalSend,
+        CardFormat,
     }
 
     impl Operation {
@@ -2734,6 +2769,7 @@ pub mod oxi {
                 Self::ScreenPress => "screen.press",
                 Self::TagRead => "tag.read",
                 Self::SignalSend => "signal.send",
+                Self::CardFormat => "card.format",
             }
         }
 
@@ -2748,6 +2784,7 @@ pub mod oxi {
                 | Self::ScreenImage => Effect::Reads,
                 Self::TagRead => Effect::Listens,
                 Self::JobStop => Effect::Changes,
+                Self::CardFormat => Effect::Replaces,
                 Self::ScreenChoose | Self::ScreenPress | Self::SignalSend => Effect::Sends,
             }
         }
@@ -2757,8 +2794,14 @@ pub mod oxi {
             match self {
                 Self::TagRead => Some(60000),
                 Self::SignalSend => Some(60000),
+                Self::CardFormat => Some(600000),
                 _ => None,
             }
+        }
+
+        /// Whether only the person says yes to it, with a key of the device, however much the program may do.
+        pub const fn needs_yes(self) -> bool {
+            matches!(self, Self::CardFormat)
         }
     }
 
@@ -2780,6 +2823,7 @@ pub mod oxi {
                 Self::ScreenPress(_) => Operation::ScreenPress,
                 Self::TagRead(_) => Operation::TagRead,
                 Self::SignalSend(_) => Operation::SignalSend,
+                Self::CardFormat(_) => Operation::CardFormat,
             })
         }
 

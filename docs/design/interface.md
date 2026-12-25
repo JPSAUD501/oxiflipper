@@ -46,12 +46,13 @@ A screen says a few things about itself, and the pieces and the [`Shell`](../../
 | `Says::SendingWhileHeld` | It sends until OK is up |
 | `Says::Critical` | It breaks when it stops halfway. It does not begin while `Shell::is_stopping` |
 | `Says::Asking` | Only the person can allow it. A yes opens a screen that says so |
+| `is_only_for_person` | A program may not use what is here, such as the switch of a right. It can still go through the rows |
 | `end` | The screen leaves, or a mark goes, by itself after a while |
 | `is_awaited` | The person waits for it, however unknown the time is, so the light stays on |
 
 **What a touch or an event did** is a `Change`. Say `Opened` only for a new screen, and `Progress` or `Heard` for what gets further on the same one.
 
-**What comes from outside** goes through `Shell::happened`, which may refuse it for now. Keep it and give it again, or drop it when it is too late, as the gallery does with a login. What comes of the work on the screen itself comes by `Shell::tell`, to `heard`.
+**What comes by itself over any screen** is a [`Guest`](../../crates/ui/src/guests.rs): a notice, a question or an alarm. It is on the card of its area, and the shell knows when each may come ([Areas](../architecture/areas.md#what-comes-by-itself)). What happens to the screen that is on goes through `Shell::happened`, which may refuse it for now. What comes of the work on the screen itself comes by `Shell::tell`, to `heard`.
 
 ## How long things take
 
@@ -75,9 +76,9 @@ The person never has to know these. The pieces and the shell keep them, and nobo
 
 - **Start from the thing, not the technology.** "Gate" and "Badge", not "Sub-GHz" and "NFC". The technical name is in the details, for who wants it.
 - **What will happen is read whole before OK does it, and the thing is told apart from the others.** Two gates whose names only differ at the end never look the same where one of them is about to open.
-- **The gesture matches the consequence, and one is enough.** Volume and temperature act on the key itself, with nothing to select or confirm. A badge is used with one press, right from the list, for as long as the person wants. A gate has its own screen, and there it is sent to from the moment OK goes down until it comes up, as with the remote it stands for. A screen that asks already, or that shows what will happen, takes a press: "Delete", "Run", "Log in".
+- **The gesture matches the consequence, and one is enough.** Volume and temperature act on the key itself, with nothing to select or confirm. A press opens a thing, whatever it is, and sends nothing. On its screen OK does what it is for: a badge is used for as long as the person wants, and a gate is sent to from the moment OK goes down until it comes up, as with the remote it stands for. OK held on its row skips that screen, so a favorite is still one key. A screen that asks already, or that shows what will happen, takes a press: "Delete", "Run", "Log in".
 - **A held key is the shortcut that skips the screen that would ask.** The one thing that has both a question and a held key is what a mod may do from now on, because it is given for good.
-- **The details of a thing never need it to be used.** Those of a gate are under Down on its screen. A card, a tag and a key are the exception: the OK that opens one already uses it, as in Momentum, and Down stops it and shows them.
+- **The details of a thing never need it to be used.** They are under Down on its screen, and a gate, a card and a key are alike in that.
 - **From a thing there is always a way to the rest of it.** Its details, its other name, whether it is a favorite and how to delete it are one step from where it is used, and nobody has to look for its file. That is Down, or the last row under "More" when the thing needs all of its keys.
 - **The end of a job says what was done, and leaves the person where they were.** After "Deleted" the list is there again, on the row that took the place. After "Renamed" it is the thing itself, with its new name. Among the signals that were heard, those that were saved have their name and a check, and open as the thing they are now. Only what was saved alone brings home, on the new thing.
 - **Stopping is not leaving.** The first Back stops a reading or a listening, and what was found stays, with a way to go on. The second one leaves, and what was not saved waits as the last row of "Read". A script that is paused goes on from there: "Scripts" says "40%" in its list, and opens it where it was paused, until it is ended. What goes on after a stop does so with OK when nothing else is worth more there. If something is, it is on Right, or on the last row of a list.
@@ -95,7 +96,7 @@ The person never has to know these. The pieces and the shell keep them, and nobo
 | **OK**, while it is down | Sends, on the screen of what is sent to |
 | **OK**, held | The shortcut where the mark is a dot with a track: sends from the list, clears, turns off. Until it is done only Back is the way out, and the arrows do nothing |
 | **Back** | Goes one step back. While something goes on, it stops that first, and keeps what was found. A script pauses, as with Right, which also goes on with it. OK ends it, running or paused |
-| **Back**, held | Opens the quick panel: lock, turn the picture, sound, turn off, home |
+| **Back**, held | Opens the quick panel: lock, sound, volume, turn, display light, settings, Bluetooth, turn off. What this device cannot do is not there |
 | **Up**, **Down** | Go through what is on the screen, or change its value. Down opens the details where the screen says so |
 | **Left**, **Right** | Go to the tab beside this one, or change the selected setting. In a long list with neither, go over five rows, and in a text over a page. Right does more where the foot of the screen says so |
 
@@ -296,8 +297,8 @@ The display takes a moment to change a dot, so motion is in few and large steps,
 
 A mod can draw a picture of anything, so what protects the person is not how a screen looks. It is what a mod cannot get:
 
-- **Back never reaches a mod.** It always leaves, and held it always opens the quick panel.
-- **The passcode is only asked after Back.** On a false lock, Back leaves the mod, so a passcode is never typed into one. After three wrong ones in a row, none is taken for 30 seconds, and for twice as long each time after that, up to four minutes. One that was begun and left for 10 seconds has to begin again.
+- **Back always ends what is sent, and held it always opens the quick panel.** Neither reaches a mod. A short Back goes to it only while nothing is sent, and then it goes one step back in the mod, or closes it when there is none.
+- **The passcode is only asked after Back.** The real lock takes no other key, and asks for it with the display of the firmware. A mod can draw a false lock and hear a short Back on it, so whoever is not sure holds Back: over a mod that is the quick panel, and never a lock. After three wrong ones in a row, none is taken for 30 seconds, and for twice as long each time after that, up to four minutes. One that was begun and left for 10 seconds has to begin again.
 - **A permission is given by the firmware,** on a screen of its own, with the mod stopped. It takes a held key pressed after the question came up, or a press for what is asked again each time, such as a login. Back is always no. The firmware writes the sentence, which says "always" when it is for good, and says who asks, with a picture of its own for each: the name of the mod, or the address of the site. So a mod called "github.com" still looks like a mod. While either cannot be read whole, or has letters or spaces that could be taken for others, there is no way to say yes. So a mod has a name of at most 30 letters, and such a sentence is at most 40.
 - **A mod asks for a signal to be sent, and the person sends it,** with OK on the firmware's screen.
 

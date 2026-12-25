@@ -25,6 +25,8 @@ pub struct Settings {
     pub sound: Option<bool>,
     /// Whoever keeps the settings keeps this apart from them: it is in no file, and no program reads it.
     pub code: Option<Code>,
+    pub display: Display,
+    pub speaker: Speaker,
     pub lock: Lock,
     pub mods: Mods,
     pub connection: Connection,
@@ -46,6 +48,8 @@ impl Settings {
             is_left_handed: turn == Turn::LeftHanded,
             sound: None,
             code: None,
+            display: Display::default(),
+            speaker: Speaker::default(),
             lock: Lock::default(),
             mods: Mods::default(),
             connection: Connection::default(),
@@ -57,6 +61,22 @@ impl Settings {
     pub fn turn_with(&mut self, key: Key) {
         let step = if key == Key::Left { Turn::ALL.len() - 1 } else { 1 };
         self.turn = Turn::ALL[(self.turn as usize + step) % Turn::ALL.len()];
+    }
+}
+
+options! {
+    pub struct Display on "settings.display" {
+        /// In percent, while it is on. At 0 it is never on.
+        pub light: Number<0, 100, 5> = Number::near(100) => words::DISPLAY_LIGHT,
+        /// Black and white changed over.
+        pub dark: bool = false => Both("Dark", "Escura"),
+    }
+}
+
+options! {
+    pub struct Speaker on "settings.sound" {
+        /// In percent.
+        pub volume: Number<0, 100, 5> = Number::near(100) => words::VOLUME,
     }
 }
 
@@ -86,6 +106,7 @@ options! {
 
 options! {
     pub struct Connection on "connection" {
+        pub bluetooth: bool = false => words::BLUETOOTH,
         /// For a program on the cable that cannot say who it is, such as qFlipper.
         pub by_cable: ByCable = ByCable::Ask => @person @next_connection Both("By cable", "Pelo cabo"),
     }
@@ -300,6 +321,8 @@ impl Settings {
 impl Groups for Settings {
     fn each(&self, to: &mut dyn FnMut(&'static str, &Setting<'_>)) {
         self.each_of_device(to);
+        self.display.each(&mut |setting| to("display", setting));
+        self.speaker.each(&mut |setting| to("speaker", setting));
         self.lock.each(&mut |setting| to("lock", setting));
         self.mods.each(&mut |setting| to("mods", setting));
         self.connection.each(&mut |setting| to("connection", setting));
@@ -309,6 +332,8 @@ impl Groups for Settings {
     fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {
         match name.split_once('.') {
             Some((DEVICE, key)) => self.set_of_device(key, to),
+            Some(("display", key)) => self.display.set(key, to, by),
+            Some(("speaker", key)) => self.speaker.set(key, to, by),
             Some(("lock", key)) => self.lock.set(key, to, by),
             Some(("mods", key)) => self.mods.set(key, to, by),
             Some(("connection", key)) => self.connection.set(key, to, by),

@@ -4,12 +4,13 @@
 //! [`areas!`](crate::areas) makes from one line for each.
 
 use oxiflipper_design::Touch;
-use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{Effect, JobFound, Operation, ProblemCode, Request};
 
 use crate::{
     app::{App, Change, Device, Nature},
     area::{Answer, Around, At, Card, Returned, Route, Spot, Step, To},
     favorites::Favorites,
+    guests::Guest,
     options::Groups,
     settings::Settings,
     shown::Shown,
@@ -140,6 +141,11 @@ impl<R: Registry> System<R> {
         R::CARDS.iter().copied().filter(|card| !card.name.is_empty())
     }
 
+    /// What can come by itself, of all areas.
+    pub fn guests() -> impl Iterator<Item = &'static dyn Guest> {
+        Self::cards().flat_map(|card| card.guests).copied()
+    }
+
     /// Gives each screen of each area with made-up things in it, and with a word for what is special about it. The
     /// pictures of the documentation come from here, and so do the checks that go over all screens.
     pub fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
@@ -228,7 +234,13 @@ impl<R: Registry> System<R> {
     }
 
     /// `area` is empty for whoever opens this.
-    fn go(&mut self, area: &str, to: To<'_>, is_asking: bool, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
+    fn open_in(
+        &mut self,
+        area: &str,
+        to: To<'_>,
+        is_asking: bool,
+        device: &mut Device<'_>,
+    ) -> Result<Change, ProblemCode> {
         if R::CARDS.first().is_some_and(|first| first.name == area) {
             // The first screen is there already, under what is open. So to go there closes all of that.
             if to == To::Screen(At::START) {
@@ -242,7 +254,7 @@ impl<R: Registry> System<R> {
         }
         let room = self.room(is_asking)?;
         let cards = Self::cards().filter(|card| match to {
-            To::File(path) => card.opens(path) && (area.is_empty() || card.name == area),
+            To::File(path) | To::Use(path) => card.opens(path) && (area.is_empty() || card.name == area),
             // Only one has an answer.
             To::Errand(_) => true,
             To::Screen(_) => card.name == area,
@@ -257,10 +269,11 @@ impl<R: Registry> System<R> {
         let opened = match &route {
             Route::Spot(Spot { screen, about, row }) => {
                 let (area, entry) = parts(screen);
-                self.go(area, To::Screen(At { entry, about: about.as_str(), row: *row }), false, device)
+                self.open_in(area, To::Screen(At { entry, about: about.as_str(), row: *row }), false, device)
             }
-            Route::File(path) => self.go("", To::File(path.as_str()), false, device),
-            Route::Errand(errand) => self.go("", To::Errand(errand), false, device),
+            Route::File(path) => self.open_in("", To::File(path.as_str()), false, device),
+            Route::Use(path) => self.open_in("", To::Use(path.as_str()), false, device),
+            Route::Errand(errand) => self.open_in("", To::Errand(errand), false, device),
         };
         opened.unwrap_or_else(|code| {
             let (top, options) = self.top_mut();
@@ -404,7 +417,20 @@ impl<R: Registry> App for System<R> {
     fn open(&mut self, name: &str, file: Option<&str>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         let (area, entry) = parts(name);
         let to = file.map_or(To::Screen(At::entry(entry)), To::File);
-        self.go(area, to, true, device)
+        self.open_in(area, to, true, device)
+    }
+
+    fn go(&mut self, Spot { screen, about, row }: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        let (area, entry) = parts(screen);
+        self.open_in(area, To::Screen(At { entry, about: about.as_str(), row: *row }), false, device)
+    }
+
+    fn has(&self, area: &str) -> bool {
+        Self::cards().any(|card| card.name == area)
+    }
+
+    fn question(&self, operation: Operation) -> Option<&'static dyn Guest> {
+        Self::guests().find(|guest| guest.operation() == Some(operation))
     }
 
     fn options(&self) -> &dyn Groups {

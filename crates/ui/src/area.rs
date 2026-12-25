@@ -10,8 +10,9 @@ use oxiflipper_design::{Icon, Label, Line, Name, Text, Touch};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 
 use crate::{
-    app::{Change, Device, Nature},
+    app::{Change, Device, Nature, Wish},
     favorites::Favorites,
+    guests::Guest,
     options::{NoOptions, Options},
     settings::Settings,
     shown::Shown,
@@ -33,6 +34,8 @@ pub struct Card {
     pub files: &'static [&'static str],
     /// What a program can ask of it by name. Two areas may have the same one, each for its own files.
     pub operations: &'static [Operation],
+    /// Its screens that come by themselves.
+    pub guests: &'static [&'static dyn Guest],
 }
 
 /// A screen that can be opened from anywhere.
@@ -105,6 +108,9 @@ pub enum To<'a> {
     Screen(At<'a>),
     /// A file that its card says it opens.
     File(&'a str),
+    /// The same file, to use or to send it at once: the key that opens this said so. The area opens where it does that,
+    /// and goes back by itself when it is over. One that cannot does not open.
+    Use(&'a str),
     /// Something for another area, which waits for the [`Answer`]. One area does each kind for all of them, and the others
     /// do not open.
     Errand(&'a Errand),
@@ -234,6 +240,17 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
         self.device.favorites
     }
 
+    /// What the device does over every screen, once this touch is over.
+    pub const fn asks(&mut self, wish: Wish) {
+        self.device.asks(wish);
+    }
+
+    /// What the person says to its own work, which goes on and asked for this: see [`Shell::lets`](crate::Shell::lets). A
+    /// yes is only one when the picture said so: it `commits` or `sends`.
+    pub const fn lets(&mut self, is_yes: bool) {
+        *self.device.lets = Some(is_yes);
+    }
+
     /// The areas that the menu shows, in its order.
     pub fn menu(&self) -> impl Iterator<Item = &'static Card> + Clone + use<O> {
         menu(self.cards)
@@ -303,6 +320,9 @@ pub enum Route {
     Spot(Spot),
     /// To the area that opens this file.
     File(Line),
+    /// The same, and it is used or sent at once. The picture has to say that this key sends, and what: the yes of the
+    /// person goes along with it.
+    Use(Line),
     Errand(Errand),
 }
 
@@ -432,6 +452,7 @@ impl Area for Planned {
         entries: &[],
         files: &[],
         operations: &[],
+        guests: &[],
     };
     type Options = NoOptions;
     type Work = NoWork;
