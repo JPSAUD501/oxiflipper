@@ -3,11 +3,11 @@
 //! The clocks: 64 MHz from the 32 MHz crystal, and the time from the one of 32,768 Hz. The reasons are in
 //! docs/architecture/hardware.md.
 
-use cortex_m::peripheral::SCB;
+use cortex_m::peripheral::{DWT, SCB};
 use embassy_stm32::{
     Config, Peripherals, interrupt,
     interrupt::InterruptExt,
-    pac::{EXTI, PWR, RCC, rcc::regs::Hsecr, rcc::vals},
+    pac::{EXTI, PWR, RCC, RTC, rcc::regs::Hsecr, rcc::vals, rtc::vals::Key},
     rcc::{
         AHBPrescaler, APBPrescaler, Hse, HseMode, HsePrescaler, LsConfig, LseConfig, LseDrive, LseMode, Pll, PllMul,
         PllPreDiv, PllQDiv, PllRDiv, PllSource, RtcClockSource, Sysclk, mux,
@@ -17,9 +17,17 @@ use embassy_stm32::{
 
 use crate::semaphore::Semaphore;
 
-/// Starts every clock, whatever the firmware before this one left behind.
-pub fn start() -> Peripherals {
-    forget_a_failure();
+/// What was in the part that stays on with the device off, when that has to start from nothing: the registers of the date,
+/// and the ones that a program keeps there.
+pub struct Saved {
+    pub time: u32,
+    pub date: u32,
+    pub kept: [u32; 20],
+}
+
+/// Starts every clock, whatever the firmware before this one left behind. The cycle counter has to go already.
+pub fn start() -> (Peripherals, Option<Saved>) {
+    let saved = start_the_slow_crystal();
     tune_the_crystal();
     let peripherals = embassy_stm32::init(config());
     save_power();
@@ -29,7 +37,7 @@ pub fn start() -> Peripherals {
         Some(held) => core::mem::forget(held),
         None => defmt::warn!("the 48 MHz belong to somebody else"),
     }
-    peripherals
+    (peripherals, saved)
 }
 
 fn config() -> Config {
@@ -71,7 +79,7 @@ fn config() -> Config {
         lsi: true,
         lse: Some(LseConfig { frequency: Hertz(32_768), mode: LseMode::Oscillator(LseDrive::High) }),
     };
-    // Embassy writes this one a second time, and what it writes by default takes the clock away from the date.
+    // Embassy writes this one again after the line above, with what is here. Without it the date has no clock.
     rcc.mux.rtcsel = mux::Rtcsel::Lse;
     rcc.mux.lptim1sel = mux::Lptimsel::Lse;
     rcc.mux.clk48sel = mux::Clk48sel::Pllsai1Q;
@@ -81,15 +89,56 @@ fn config() -> Config {
     config
 }
 
-/// Clock security turns the slow crystal off for good when it fails, and that lasts through a reset. Turned off here, it
-/// is not what [`config`] asks for, so all that is kept with it starts again.
-fn forget_a_failure() {
-    if RCC.bdcr().read().lsecssd() {
-        defmt::warn!("the slow crystal had stopped, so the date is lost");
-        PWR.cr1().modify(|w| w.set_dbp(true));
-        while !PWR.cr1().read().dbp() {}
+/// Makes sure that the slow crystal goes, because Embassy waits for it without an end. Clock security turns it off for
+/// good when it fails, and that lasts through a reset, or it may not come up at all. Then everything that is kept with it
+/// starts from nothing, as often as it takes, and the date stood still since the failure.
+fn start_the_slow_crystal() -> Option<Saved> {
+    PWR.cr1().modify(|w| w.set_dbp(true));
+    while !PWR.cr1().read().dbp() {}
+    if !RCC.bdcr().read().lsecssd() && slow_crystal_starts() {
+        return None;
+    }
+    let saved = save();
+    loop {
         RCC.bdcr().modify(|w| w.set_lsecsson(false));
         RCC.bdcr().modify(|w| w.set_lseon(false));
+        RCC.bdcr().modify(|w| w.set_bdrst(true));
+        RCC.bdcr().modify(|w| w.set_bdrst(false));
+        if slow_crystal_starts() {
+            return Some(saved);
+        }
+    }
+}
+
+fn slow_crystal_starts() -> bool {
+    /// In cycles of the 4 MHz that the chip has after a reset, so 2 s. Upstream gives up after 300 ms.
+    const PATIENCE: u32 = 8_000_000;
+    if RCC.bdcr().read().lserdy() {
+        return true;
+    }
+    RCC.bdcr().modify(|w| w.set_lsedrv(vals::Lsedrv::High));
+    RCC.bdcr().modify(|w| w.set_lseon(true));
+    let start = DWT::cycle_count();
+    while DWT::cycle_count().wrapping_sub(start) < PATIENCE {
+        if RCC.bdcr().read().lserdy() {
+            return true;
+        }
+    }
+    false
+}
+
+/// The copy that a program reads needs the crystal, so this reads the date itself.
+fn save() -> Saved {
+    RCC.apb1enr1().modify(|w| w.set_rtcapben(true));
+    while !RCC.apb1enr1().read().rtcapben() {}
+    // The erasing turns it off again.
+    RTC.wpr().write(|w| w.set_key(Key::Deactivate1));
+    RTC.wpr().write(|w| w.set_key(Key::Deactivate2));
+    RTC.cr().modify(|w| w.set_bypshad(true));
+    Saved {
+        time: RTC.tr().read().0,
+        date: RTC.dr().read().0,
+        kept: core::array::from_fn(|register| RTC.bkpr(register).read().0),
     }
 }
 

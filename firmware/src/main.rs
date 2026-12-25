@@ -4,9 +4,8 @@
 #![no_main]
 
 use defmt_rtt as _;
-use panic_probe as _;
 
-use cortex_m::asm;
+use cortex_m::peripheral::SCB;
 use embassy_executor::InterruptExecutor;
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 
@@ -15,33 +14,44 @@ mod bench;
 mod bluetooth;
 mod board;
 mod bus;
+mod calendar;
 mod card;
 mod clock;
+mod crash;
 mod display;
 mod feedback;
 #[expect(dead_code, reason = "nobody writes it yet")]
 mod flash;
 mod gauge;
 mod header;
+mod held;
 mod interface;
 mod interrupts;
 mod keys;
 mod light;
+mod log;
 mod power;
 #[expect(dead_code, reason = "nobody keeps the pairings yet")]
 mod random;
+mod restart;
 #[expect(dead_code, reason = "nobody writes the flash or keeps the pairings yet")]
 mod second_core;
 #[expect(dead_code, reason = "nobody opens a file with these keys yet")]
 mod secrets;
 mod semaphore;
 mod shared;
+mod sleep;
 mod speaker;
+mod strip;
 mod time;
 mod trial;
 mod turns;
+mod watch;
 
 use board::Board;
+use header::{modules, serial::Which};
+use oxiflipper_header::Line;
+use oxiflipper_services::{glow::Comfort, kept::LogPort, log::Level};
 use shared::Shared;
 
 /// Every task runs in the interrupt of a peripheral that the Flipper does not have. What is below it, where `main` ends
@@ -56,28 +66,60 @@ fn LCD() {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
-    let board = Board::take();
-    defmt::info!("board {}, name {}", board.identity.board, board.identity.name());
+    let mut core = start();
+    loop {
+        sleep::rest(&mut core);
+    }
+}
+
+/// Gives every driver its part. It takes several kilobytes of the stack, and what `main` takes is never free again.
+#[inline(never)]
+fn start() -> SCB {
+    let mut board = Board::take();
+    crash::protect(&mut board.memory_protection);
+    crash::look_back();
+    calendar::start(board.services.clock, board.services.saved);
+    take_settings();
+    let identity = &board.identity;
+    let (version, name) = (identity.board.unwrap_or_default(), identity.name().unwrap_or_default());
+    log::say!(Level::Info, "start", "{name}, board {version}, serial number {}", identity.serial);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
 
     interrupt::LCD.set_priority(interrupts::TASKS);
     let tasks = EXECUTOR.start(interrupt::LCD);
     // One line for each driver, with what is only its own and what it takes turns with.
-    tasks.spawn(defmt::unwrap!(light::run(&shared.bus)));
+    watch::start(board.services.watchdog);
+    tasks.spawn(defmt::unwrap!(watch::run()));
+    tasks.spawn(defmt::unwrap!(calendar::run()));
+    tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
-    tasks.spawn(defmt::unwrap!(feedback::run(board.motor, &shared.speaker)));
+    tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     let card: &card::Keeper =
         defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
     tasks.spawn(defmt::unwrap!(card::run(card)));
-    tasks.spawn(defmt::unwrap!(header::five_volts::run(&shared.bus)));
-    for port in header::serial::Which::ALL {
-        tasks.spawn(defmt::unwrap!(header::modules::run(port, shared)));
+    for port in Which::ALL {
+        tasks.spawn(defmt::unwrap!(modules::run(port, shared)));
     }
     tasks.spawn(defmt::unwrap!(bluetooth::run(board.mailbox, &shared.second_core, &shared.random, &shared.bluetooth)));
     let panel = board.identity.panel;
     tasks.spawn(defmt::unwrap!(interface::run(board.display, panel, &shared.display_and_card, board.keys)));
-    // The services will sleep here instead: see docs/architecture/hardware.md.
-    loop {
-        asm::wfi();
+    board.services.core
+}
+
+/// What the person chose in either firmware, as far as it is kept with the date.
+fn take_settings() {
+    let system = calendar::system();
+    log::take_up_to(system.log_level());
+    let port = match system.log_port() {
+        LogPort::None => None,
+        LogPort::Serial(speed) => Some((Which::Usart, Line::at(speed))),
+        LogPort::LowPowerSerial(speed) => Some((Which::Lpuart, Line::at(speed))),
+    };
+    if let Err(why) = modules::log_to(port) {
+        log::say!(Level::Error, "start", "the log cannot go out: {why:?}");
+    }
+    sleep::only_lightly(system.sleeps_lightly());
+    if system.is_silent() {
+        light::set_comfort(Comfort { volume: 0, vibrates: false, ..Comfort::default() });
     }
 }

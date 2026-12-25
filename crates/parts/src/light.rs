@@ -29,8 +29,9 @@ pub const START: [Write; 7] = [
     [0x00, 0b1100_0000],
 ];
 
-pub const fn color(color: Option<Color>) -> [Write; 3] {
-    let [red, green, blue] = match color {
+/// `strength` is how bright the person wants it, from 0 to 100.
+pub fn color(color: Option<Color>, strength: u8) -> [Write; 3] {
+    let full: [u8; 3] = match color {
         None => [0, 0, 0],
         Some(Color::Green) => [0, 255, 0],
         Some(Color::Red) => [255, 0, 0],
@@ -40,6 +41,7 @@ pub const fn color(color: Option<Color>) -> [Write; 3] {
         Some(Color::Amber) => [255, 170, 0],
         Some(Color::White) => [255, 255, 255],
     };
+    let [red, green, blue] = full.map(|part| (u16::from(part) * u16::from(strength.min(100)) / 100) as u8);
     [[0x04, red], [0x03, green], [0x02, blue]]
 }
 

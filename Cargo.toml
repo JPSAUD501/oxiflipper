@@ -48,6 +48,7 @@ oxiflipper-qr = { path = "crates/qr" }
 oxiflipper-rescue = { path = "crates/rescue" }
 oxiflipper-sandbox = { path = "crates/sandbox" }
 oxiflipper-second-core = { path = "crates/second-core" }
+oxiflipper-services = { path = "crates/services" }
 oxiflipper-signal = { path = "crates/signal" }
 oxiflipper-stage = { path = "crates/stage" }
 oxiflipper-storage = { path = "crates/storage" }

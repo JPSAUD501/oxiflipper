@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The whole firmware, and with it three jobs that never leave the SD card alone. scripts/card-test/run.py runs it in the
+//! The firmware without Bluetooth and modules, and with it three jobs that never leave the SD card alone. scripts/card-test/run.py runs it in the
 //! emulator, pulls the card out, cuts the power, walks through the menu, and says if everything held.
 //!
 //! It writes only in its own folders, `oxi` and `copied`, but it must not run on a device whose card somebody needs.
@@ -27,10 +27,14 @@ mod bench;
 #[path = "../src/bluetooth.rs"]
 #[allow(dead_code, reason = "it has no job here")]
 mod bluetooth;
+#[allow(dead_code, reason = "this needs only some of it")]
 #[path = "../src/board.rs"]
 mod board;
 #[path = "../src/bus.rs"]
 mod bus;
+#[path = "../src/calendar.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod calendar;
 #[path = "../src/card.rs"]
 mod card;
 #[path = "../src/clock.rs"]
@@ -46,19 +50,29 @@ mod flash;
 mod gauge;
 #[path = "../src/header/mod.rs"]
 mod header;
+#[path = "../src/held.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod held;
 #[path = "../src/interface.rs"]
 mod interface;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/keys.rs"]
 mod keys;
+#[allow(dead_code, reason = "this needs only some of it")]
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/log.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod log;
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/random.rs"]
 #[allow(dead_code, reason = "it has no job here")]
 mod random;
+#[path = "../src/restart.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod restart;
 #[path = "../src/second_core.rs"]
 #[allow(dead_code, reason = "it has no job here")]
 mod second_core;
@@ -69,14 +83,23 @@ mod secrets;
 mod semaphore;
 #[path = "../src/shared.rs"]
 mod shared;
+#[path = "../src/sleep.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod sleep;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[path = "../src/strip.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod strip;
 #[path = "../src/time.rs"]
 mod time;
 #[path = "../src/trial.rs"]
 mod trial;
 #[path = "../src/turns.rs"]
 mod turns;
+#[path = "../src/watch.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod watch;
 
 use board::Board;
 use shared::Shared;
@@ -149,29 +172,32 @@ fn LCD() {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
+    start();
+    loop {
+        asm::wfi();
+    }
+}
+
+/// What this takes of the stack is free again after it, as in the firmware.
+#[inline(never)]
+fn start() {
     let board = Board::take();
+    calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     interrupt::LCD.set_priority(interrupts::TASKS);
     let tasks = EXECUTOR.start(interrupt::LCD);
-    tasks.spawn(defmt::unwrap!(light::run(&shared.bus)));
+    tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
-    tasks.spawn(defmt::unwrap!(feedback::run(board.motor, &shared.speaker)));
+    tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     let keeper: &card::Keeper =
         defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
-    tasks.spawn(defmt::unwrap!(header::five_volts::run(&shared.bus)));
-    for port in header::serial::Which::ALL {
-        tasks.spawn(defmt::unwrap!(header::modules::run(port, shared)));
-    }
-    tasks.spawn(defmt::unwrap!(bluetooth::run(board.mailbox, &shared.second_core, &shared.random, &shared.bluetooth)));
+    // Not Bluetooth and the modules on the header: the files here take their room, and what they leave is for the stack.
     let panel = board.identity.panel;
     tasks.spawn(defmt::unwrap!(interface::run(board.display, panel, &shared.display_and_card, board.keys)));
 
     tasks.spawn(defmt::unwrap!(count(keeper)));
     tasks.spawn(defmt::unwrap!(go_through(keeper, shared)));
-    loop {
-        asm::wfi();
-    }
 }
 
 #[embassy_executor::task]

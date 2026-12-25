@@ -28,6 +28,7 @@ use embassy_time::Timer;
 use oxiflipper_header::{Ear, Heard, Line, Pin, Registers, Unfit, Wrong};
 
 use super::{Claim, Header, Loose, Parts, Refusal, Wire, set, wire};
+use crate::{held::Held, sleep};
 
 bind_interrupts!(struct Interrupts {
     DMA1_CHANNEL1 => dma::InterruptHandler<DMA1_CH1>;
@@ -288,6 +289,8 @@ struct Open<'h> {
     line: Registers,
     _pins: [Option<Wire>; 2],
     _claim: Claim<'h>,
+    /// The port needs its clock, also when who has it only waits.
+    _awake: Held,
 }
 
 impl<'h> Open<'h> {
@@ -345,7 +348,7 @@ impl<'h> Open<'h> {
             // SAFETY: its handler is above, and shares nothing outside of a critical section.
             unsafe { vector.enable() };
         }
-        Ok(Self { which, line: registers, _pins: [out, into], _claim: claim })
+        Ok(Self { which, line: registers, _pins: [out, into], _claim: claim, _awake: sleep::stay_awake() })
     }
 }
 

@@ -37,6 +37,7 @@ device-lint = [
     "--package=oxiflipper-sandbox",
     "--package=oxiflipper-script",
     "--package=oxiflipper-second-core",
+    "--package=oxiflipper-services",
     "--package=oxiflipper-signal",
     "--package=oxiflipper-st25r3916",
     "--package=oxiflipper-storage",

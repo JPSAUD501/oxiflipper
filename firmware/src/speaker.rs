@@ -29,8 +29,9 @@ impl<'s> Tones<'s> {
         tones
     }
 
-    /// Plays this one as loud as it gets, until the next.
-    pub fn play(&mut self, hertz: u16) {
+    /// Plays this one until the next. `push` says how long to push in each wave, from the longest that makes sense, which
+    /// is half a wave and the loudest.
+    pub fn play(&mut self, hertz: u16, push: impl FnOnce(u16) -> u16) {
         /// The timer, on this pin.
         const TIMER_16: u8 = 14;
         if self.timer.try_set_frequency(Hertz(hertz.into()), RoundTo::Slower).is_err() {
@@ -38,7 +39,7 @@ impl<'s> Tones<'s> {
         }
         let timer = self.timer.regs_1ch_cmp();
         let half = timer.arr().read().arr() / 2;
-        timer.ccr(0).write(|w| w.set_ccr(half));
+        timer.ccr(0).write(|w| w.set_ccr(push(half)));
         self.timer.generate_update_event();
         self.timer.start();
         self.pin.set_as_af_unchecked(TIMER_16, AfType::output(OutputType::PushPull, Speed::Low));

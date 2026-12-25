@@ -8,7 +8,6 @@ use embassy_stm32::{
     spi::{Config, Error, Spi, mode::Master},
     time::Hertz,
 };
-use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::Timer;
 use oxiflipper_design::Frame;
 use oxiflipper_parts::identity::Panel;
@@ -16,7 +15,7 @@ use oxiflipper_parts::identity::Panel;
 use crate::{shared::DisplayAndCard, turns::Turns};
 
 /// SPI2, while the display has it.
-type Turn<'t> = oxiflipper_turns::Turn<'t, CriticalSectionRawMutex, DisplayAndCard>;
+type Turn<'t> = crate::turns::Turn<'t, DisplayAndCard>;
 
 const SPEED: Hertz = Hertz::mhz(4);
 

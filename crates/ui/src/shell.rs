@@ -5,6 +5,8 @@
 //! [`Nature`](crate::Nature), and only gets the touches that are meant for it. What each rule is for is in
 //! docs/design/shell.md.
 
+use core::mem::MaybeUninit;
+
 use oxiflipper_design::{
     Action, Battery, Begins, Canvas, Color, Content, Detail, Frame, Icon, Key, Light, Line, List, Mark, Meaning,
     Moment, NamesRead, Needs, Pattern, Row, Signal, Status, Takes, Touch, Turn, View, leap,
@@ -225,7 +227,21 @@ pub struct Shell<A: App> {
 
 impl<A: App> Shell<A> {
     pub fn new(app: A, settings: Settings) -> Self {
-        let mut shell = Self {
+        let mut shell = Self::closed(app, settings);
+        shell.first_look();
+        shell
+    }
+
+    /// The same where there is no room on the stack for one that is moved to its place.
+    pub fn new_in(place: &mut MaybeUninit<Self>, app: A, settings: Settings) -> &mut Self {
+        let shell = place.write(Self::closed(app, settings));
+        shell.first_look();
+        shell
+    }
+
+    #[inline]
+    fn closed(app: A, settings: Settings) -> Self {
+        Self {
             app,
             settings,
             favorites: Favorites::default(),
@@ -274,10 +290,12 @@ impl<A: App> Shell<A> {
             is_full: false,
             changes: None,
             kept: 0,
-        };
-        shell.kept = shell.settings_in_short();
-        shell.follow(Change::Opened);
-        shell
+        }
+    }
+
+    fn first_look(&mut self) {
+        self.kept = self.settings_in_short();
+        self.follow(Change::Opened);
     }
 
     /// The device was off, or an update restarted it. Its first screen comes when the picture of the start is over, and

@@ -2002,6 +2002,7 @@ dependencies = [
  "oxiflipper-rescue",
  "oxiflipper-sandbox",
  "oxiflipper-second-core",
+ "oxiflipper-services",
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-tetris",
@@ -2440,6 +2441,16 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-hid",
  "oxiflipper-parts",
+]
+
+[[package]]
+name = "oxiflipper-services"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-parts",
+ "oxiflipper-storage",
+ "proptest",
 ]
 
 [[package]]

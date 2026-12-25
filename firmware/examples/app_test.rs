@@ -38,6 +38,7 @@ mod arena;
 #[path = "../src/cage.rs"]
 mod cage;
 #[path = "../src/clock.rs"]
+#[expect(dead_code, reason = "it has no date to put back")]
 mod clock;
 #[path = "trial/report.rs"]
 mod report;
@@ -75,8 +76,8 @@ fn LCD() {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
-    let peripherals = clock::start();
-    time::start(peripherals.LPTIM1);
+    let (peripherals, _) = clock::start();
+    time::start(peripherals.LPTIM1, |_| {});
     // SAFETY: nobody else here has them.
     let mut core = unsafe { cortex_m::Peripherals::steal() };
     let seat = cage::start(&mut core.SCB, core.MPU);

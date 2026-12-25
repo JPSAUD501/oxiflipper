@@ -36,24 +36,48 @@ mod bluetooth;
 mod board;
 #[path = "../src/bus.rs"]
 mod bus;
+#[path = "../src/calendar.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod calendar;
 #[path = "../src/clock.rs"]
 mod clock;
 #[path = "../src/display.rs"]
 #[allow(dead_code, reason = "the board has its wires")]
 mod display;
+#[path = "../src/feedback.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod feedback;
 #[path = "../src/flash.rs"]
 #[allow(dead_code, reason = "the board has it")]
 mod flash;
+#[path = "../src/gauge.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod gauge;
 #[path = "../src/header/mod.rs"]
 mod header;
+#[path = "../src/held.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/keys.rs"]
 #[allow(dead_code, reason = "the board has its wires")]
 mod keys;
+#[path = "../src/light.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod light;
+#[path = "../src/log.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod log;
+#[path = "../src/power.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod power;
 #[path = "../src/random.rs"]
 #[allow(dead_code, reason = "the board has it")]
 mod random;
+#[path = "../src/restart.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod restart;
 #[path = "../src/second_core.rs"]
 #[allow(dead_code, reason = "the board has it")]
 mod second_core;
@@ -64,10 +88,22 @@ mod secrets;
 mod semaphore;
 #[path = "../src/shared.rs"]
 mod shared;
+#[path = "../src/sleep.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod sleep;
+#[path = "../src/speaker.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod speaker;
+#[path = "../src/strip.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod strip;
 #[path = "../src/time.rs"]
 mod time;
 #[path = "../src/turns.rs"]
 mod turns;
+#[path = "../src/watch.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod watch;
 
 use header::{
     Header,
@@ -96,7 +132,7 @@ fn main() -> ! {
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     interrupt::LCD.set_priority(interrupts::TASKS);
     let tasks = EXECUTOR.start(interrupt::LCD);
-    tasks.spawn(defmt::unwrap!(five_volts::run(&shared.bus)));
+    tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     for port in Which::ALL {
         tasks.spawn(defmt::unwrap!(modules::run(port, shared)));
     }
@@ -535,7 +571,7 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
         "log" => {
             let place = (words.next() == Some("on")).then_some((Which::Usart, Line::at(230_400)));
             modules::log_to(place).map_err(why)?;
-            modules::log(b"a line of the log\r\n");
+            log::say!(oxiflipper_services::log::Level::Info, "test", "a line of the log");
             say!(speaks, "logs");
         }
         _ => return Err(why("what?")),

@@ -38,9 +38,13 @@ use panic_probe as _;
 #[path = "../src/bluetooth.rs"]
 mod bluetooth;
 #[path = "../src/clock.rs"]
+#[expect(dead_code, reason = "it has no date to put back")]
 mod clock;
 #[path = "../src/flash.rs"]
 mod flash;
+#[path = "../src/held.rs"]
+#[expect(dead_code, reason = "nobody asks who holds it here")]
+mod held;
 #[path = "../src/random.rs"]
 mod random;
 #[path = "../src/second_core.rs"]
@@ -49,9 +53,19 @@ mod second_core;
 mod secrets;
 #[path = "../src/semaphore.rs"]
 mod semaphore;
+/// This one never sleeps deeply.
+mod sleep {
+    use crate::held::{Count, Held};
+
+    static AWAKE: Count = Count::new();
+
+    pub fn stay_awake() -> Held {
+        AWAKE.hold()
+    }
+}
 #[path = "../src/time.rs"]
 mod time;
-#[expect(dead_code, unused_imports, reason = "only one part rests here")]
+#[expect(dead_code, reason = "only one part rests here")]
 #[path = "../src/turns.rs"]
 mod turns;
 
@@ -137,8 +151,8 @@ fn LCD() {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
-    let p = clock::start();
-    time::start(p.LPTIM1);
+    let (p, _) = clock::start();
+    time::start(p.LPTIM1, |_| {});
     let parts: &Parts = defmt::unwrap!(cortex_m::singleton!(: Parts = Parts {
         second_core: SecondCore::new(),
         random: Random::new(p.RNG),

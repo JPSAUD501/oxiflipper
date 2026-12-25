@@ -68,8 +68,8 @@ impl<'a> Module<'a> {
 
 fn panicked(at: Option<&Location<'_>>) -> ! {
     match at {
-        Some(at) => defmt::panic!("a module panicked at {}:{}", at.file(), at.line()),
-        None => defmt::panic!("a module panicked"),
+        Some(at) => panic!("a module panicked at {}:{}", at.file(), at.line()),
+        None => panic!("a module panicked"),
     }
 }
 
