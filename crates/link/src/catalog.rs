@@ -165,7 +165,12 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::TagUse(_)
         | Request::TagCopy(_)
         | Request::IbuttonKinds
-        | Request::IbuttonSearch(_) => Area::Tags,
+        | Request::IbuttonSearch(_)
+        | Request::RfidKinds(_)
+        | Request::RfidUnlock(_)
+        | Request::RfidRecord(_)
+        | Request::RfidSend(_)
+        | Request::RfidAnalyze(_) => Area::Tags,
         Request::SignalSend(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
     };

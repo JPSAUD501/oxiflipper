@@ -2409,7 +2409,7 @@ pub mod oxi {
     impl Write for RfidKindsResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.from));
-            for item in self.kinds.iter().take(6) {
+            for item in self.kinds.iter().take(4) {
                 to.message(2, item);
             }
             to.number(3, u64::from(self.total));
@@ -2671,7 +2671,7 @@ pub mod oxi {
     impl Write for RfidKindsResultKindNumber<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.name, 16);
-            to.text(2, self.most, 20);
+            to.text(2, self.most, 16);
         }
     }
 
@@ -3606,8 +3606,8 @@ pub mod oxi {
     }
 
     /// The most bytes that a [`Message`] takes.
-    pub const LARGEST_MESSAGE: usize = 1421;
+    pub const LARGEST_MESSAGE: usize = 1041;
 
     /// The most bytes that a [`JobFound`] takes.
-    pub const LARGEST_FOUND: usize = 1294;
+    pub const LARGEST_FOUND: usize = 804;
 }

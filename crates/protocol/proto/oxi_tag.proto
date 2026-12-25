@@ -246,7 +246,7 @@ message RfidKindsResult {
       // Such as "Facility" or "Number".
       string name = 1 [(size) = {bytes: 16}];
       // The largest that it can be, in decimal, as some do not fit in a number of four bytes.
-      string most = 2 [(size) = {bytes: 20}];
+      string most = 2 [(size) = {bytes: 16}];
     }
     // Such as "EM4100".
     string name = 1 [(size) = {bytes: 16}];
@@ -257,7 +257,7 @@ message RfidKindsResult {
     repeated Number numbers = 4 [(size) = {items: 4}];
   }
   uint32 from = 1;
-  repeated Kind kinds = 2 [(size) = {items: 6}];
+  repeated Kind kinds = 2 [(size) = {items: 4}];
   uint32 total = 3;
 }
 

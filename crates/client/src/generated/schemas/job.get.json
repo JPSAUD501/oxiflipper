@@ -642,7 +642,7 @@
               },
               "kinds": {
                 "type": "array",
-                "maxItems": 6,
+                "maxItems": 4,
                 "items": {
                   "type": "object",
                   "properties": {
@@ -674,7 +674,7 @@
                           },
                           "most": {
                             "type": "string",
-                            "maxLength": 20,
+                            "maxLength": 16,
                             "description": "The largest that it can be, in decimal, as some do not fit in a number of four bytes."
                           }
                         },
