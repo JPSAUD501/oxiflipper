@@ -658,6 +658,10 @@ impl Nfc {
     }
 
     fn heard_card(&mut self, work: &Work, mut card: InHand) -> Step {
+        // What was said to a reader before is not about this one.
+        if matches!(work, Work::Open { .. } | Work::Make { .. } | Work::Use { .. }) {
+            self.frames = 0;
+        }
         match work {
             Work::Open { path } => {
                 card.path = Some(path.clone());
