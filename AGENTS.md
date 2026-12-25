@@ -33,7 +33,7 @@ Read these instructions as good defaults. If one fights the task in front of you
 ## Ways to hurt someone
 
 1. **Flashing a real device.** Never write to a Flipper unless the person asked for that, for that device, in this task. Theirs may be in daily use with another firmware. Building needs no device.
-2. **Writing where there is no way back.** Never write the option bytes, the one-time memory, the radio stack or the secure keys that come with the device. The option bytes hold what lets it be recovered with a key, and the keys cannot be made again ([Hardware](docs/architecture/hardware.md#the-way-back)).
+2. **Writing where there is no way back.** Never write the option bytes, the one-time memory or the secure keys that come with the device. The option bytes hold what lets it be recovered with a key, and the keys cannot be made again ([Hardware](docs/architecture/hardware.md#the-way-back)). The radio stack is only ever written by an update that the person confirmed on that screen, and by nothing at all until the first tests on a device are done.
 3. **Transmitting.** A transmission can open a neighbor's gate or break the law where the person lives. No test, demo or script starts one by itself.
 4. **Killing by pattern.** Never `pkill -f`, or kill a process you found by matching a name or a path. The machine runs other agents. Kill only a process you started and whose id you kept.
 5. **Contacting upstream.** Momentum does not accept contributions made with AI. Open nothing there: no issue, pull request, comment or patch.
