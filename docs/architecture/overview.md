@@ -7,6 +7,7 @@ flowchart LR
     ui["crates/ui<br>screens, languages"]
     gallery["crates/gallery<br>the pieces at work"]
     sim["crates/simulator<br>draws the pictures"]
+    storage["crates/storage<br>the SD card and its files"]
     later["one crate per protocol family<br>or file format, as they come"]
   end
   fw["firmware<br>the chip and its peripherals"]
@@ -15,6 +16,7 @@ flowchart LR
   sim --> ui
   sim --> gallery
   fw --> ui
+  fw -. to come .-> storage
   fw --> later
 ```
 
@@ -41,6 +43,12 @@ This is what makes the project testable. A protocol is checked against captures 
 **Not all of our own code lives in flash.** Upstream fills the 860 KB that the radio stack leaves, and already keeps more than half a megabyte of its own code on the SD card (**Read** in its release `mntm-012`). We expect to have to do the same (**Assumed**: the size of our own code is not measured yet). So an area that is not needed to start the device, to use it without a card or to recover it can be built as a module that is loaded from the card. A module is ours, comes from the same commit as the firmware, and is refused when it does not. A table that can live on the card is not compiled in without need. How modules are loaded is still to be proven, so nothing may count on it yet. What it asks of the code today is that each area has a narrow door.
 
 **Files stay compatible.** The formats are described in upstream's `documentation/file_formats`. They are part of our contract with the person.
+
+**The file system is our own.** Every key can stop what is going on, and in `async` code that means dropping a call wherever it waits. We ran the asynchronous crates that write files (`deluge-embedded-fatfs`, `exfat-slim` and `sdmmc-async`, December 2026) on images of cards, cut the power before each write and dropped the call at each wait. Each of them could lose a file, or leave it under no name or cut short, and with `sdmmc-async` one dropped call could lose the whole card. None of them covers FAT12, FAT16, FAT32 and exFAT. So [`crates/storage`](../../crates/storage) makes one promise: dropping any call at any point leaves the card as if the call was done or was never made.
+
+It holds because a change is first prepared where nobody sees it, in clusters that belong to no file and entries that are not in use. Then it is decided at once, with no wait in between, as a short list of bytes to write. The next call, whatever it is, completes a decided list and gives back what belongs to an undecided one. A list that touches more than one block is also saved in a hidden file, `OXIFLIP.LOG`, so that a power cut in the middle is completed by the next mount.
+
+Three limits are known. A power cut can leave clusters marked as in use that no file has: it costs space, and a computer can check the card to get it back. If the card goes to another device right after a cut, before we mount it again, a file that was being renamed or moved can show under both names. And writing over the middle of a file is only whole for each block of 512 bytes, so a file that must never be half new is replaced with a `Save`.
 
 **The radio stack stays as it is.** It is a closed binary from ST that already comes on the device. We talk to it and never replace it. The Embassy crate for it, `embassy-stm32-wpan`, has only an empty release on crates.io (**Verified**, December 2026), so Bluetooth will mean pinning a revision of Embassy's repository.
 

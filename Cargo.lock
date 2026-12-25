@@ -809,6 +809,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-storage"
+version = "0.1.0"
+
+[[package]]
 name = "oxiflipper-ui"
 version = "0.1.0"
 dependencies = [

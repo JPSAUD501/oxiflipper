@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/design", "crates/gallery", "crates/ui", "crates/simulator", "firmware"]
+members = ["crates/design", "crates/gallery", "crates/storage", "crates/ui", "crates/simulator", "firmware"]
 # The firmware only builds for the Flipper: `cargo firmware`.
-default-members = ["crates/design", "crates/gallery", "crates/ui", "crates/simulator"]
+default-members = ["crates/design", "crates/gallery", "crates/storage", "crates/ui", "crates/simulator"]
 
 [workspace.package]
 version = "0.1.0"

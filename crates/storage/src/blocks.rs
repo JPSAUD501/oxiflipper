@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+/// How many bytes a card reads or writes at a time.
+pub const BLOCK: usize = 512;
+pub type Block = [u8; BLOCK];
+
+/// What can go wrong with the card itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// It is not in the slot, or it no longer answers.
+    Gone,
+    /// It answers, and says that it could not do it. The other blocks may be fine.
+    Damaged,
+}
+
+/// A card, as numbered blocks.
+///
+/// Whoever implements this promises two things, because the files stand on them:
+///
+/// - A block is written whole or not at all, also when the power goes.
+/// - A call can be dropped at any point. Each of its blocks then has what it had or what it was to get, and the
+///   next call works. A block that was written stays written before a later one.
+#[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
+pub trait Blocks {
+    /// Finds the card that is in the slot now. After [`Fault::Gone`] nothing works until this did.
+    async fn start(&mut self) -> Result<(), Fault>;
+    fn count(&self) -> u32;
+    async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault>;
+    async fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault>;
+    async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault>;
+}
