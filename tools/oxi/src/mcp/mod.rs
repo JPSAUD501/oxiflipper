@@ -9,7 +9,7 @@ use std::{
     io,
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     },
     time::Duration,
 };
@@ -61,8 +61,8 @@ struct Inner {
     tools: Vec<Offered>,
     /// It goes up when a call starts and when it ends.
     calls: AtomicU64,
-    /// The last job that was seen still ran.
-    has_job: AtomicBool,
+    /// The last job that still ran when it was seen, or 0.
+    job: AtomicU32,
 }
 
 /// Serves the program that started this one, until it leaves.
@@ -85,7 +85,7 @@ impl Server {
             device: Mutex::default(),
             tools: offered(is_planned),
             calls: AtomicU64::new(0),
-            has_job: AtomicBool::new(false),
+            job: AtomicU32::new(0),
         }))
     }
 
@@ -121,12 +121,15 @@ impl Inner {
 
     /// What sends would stop if the connection ended, so it stays while a job runs.
     fn close_when_idle(&self) -> bool {
-        if self.has_job.load(Ordering::Relaxed) {
-            let status = self.device().and_then(|device| device.run("status", json!({}), &mut Wait::for_the_end()));
-            if status.is_ok_and(|status| status.into_json()["job"] != 0) {
+        let job = self.job.load(Ordering::Relaxed);
+        if job != 0 {
+            let mut now = Wait::at_most(Duration::ZERO);
+            let found = self.device().and_then(|device| device.run("job.wait", json!({ "job": job }), &mut now));
+            if matches!(found, Ok(Done::Job(job)) if !has_ended(&job)) {
                 return false;
             }
-            self.has_job.store(false, Ordering::Relaxed);
+            // Another call may have seen a newer one meanwhile.
+            let _ = self.job.compare_exchange(job, 0, Ordering::Relaxed, Ordering::Relaxed);
         }
         // A call that still runs uses it, and the next one has to find it here. It is closed after the last of them.
         self.device.lock().unwrap_or_else(PoisonError::into_inner).take_if(|device| Arc::strong_count(device) == 1);
@@ -142,11 +145,13 @@ impl Inner {
         });
         let done = device.run(name, arguments, &mut wait);
         drop(wait);
-        if let Ok(Done::Job(job)) = &done {
-            let runs = !has_ended(job);
-            self.has_job.store(runs, Ordering::Relaxed);
+        // One that ended says nothing of the one that runs now.
+        if let Ok(Done::Job(job)) = &done
+            && !has_ended(job)
+        {
+            self.job.store(job.job, Ordering::Relaxed);
             // Nobody wants to know any more, and whoever started it is the one who stops it.
-            if runs && !is_wanted && name != "job.wait" {
+            if !is_wanted && name != "job.wait" {
                 device.run("job.stop", json!({ "job": job.job }), &mut Wait::for_the_end())?;
             }
         }

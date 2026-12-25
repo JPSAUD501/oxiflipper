@@ -77,8 +77,10 @@ impl Device {
                     if !is_same && session.stat(&asked.to)?.is_some() {
                         return Err(Problem::new(Code::Exists, Retry::AfterChange).into());
                     }
-                    session.rename(&asked.path, &asked.to)?;
-                    if is_same { session.check_name(&asked.to) } else { Ok(()) }
+                    let renamed = session.rename(&asked.path, &asked.to);
+                    // Then Momentum changes nothing. It says that a file was renamed, and that a folder has a wrong name.
+                    let is_unclear = renamed.as_ref().err().is_none_or(|error| error.is(Code::Invalid));
+                    if is_same && is_unclear { session.check_name(&asked.to) } else { renamed }
                 })?;
                 Done::FilesMove(FilesMoveResult {})
             }
@@ -169,7 +171,7 @@ impl Session {
         Ok(files)
     }
 
-    /// When only large and small letters differ, Momentum says that it renamed a file and does nothing.
+    /// Whether something has this name, with the same large and small letters.
     fn check_name(&self, path: &str) -> Result<(), Error> {
         let (folder, name) = path.rsplit_once('/').unwrap_or_default();
         if self.list(folder)?.iter().any(|file| file.name == name) {

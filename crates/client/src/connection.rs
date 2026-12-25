@@ -33,11 +33,12 @@ const NONSENSE: usize = 0x1_0000;
 
 const LOST: Error = Error::LinkLost { may_be_done: false };
 
-/// A device at the other end of a [`Stream`]. When it is dropped, the device hears that it is over.
+/// A device at the other end of a [`Stream`]. The stream goes when the connection is over, and does not wait until nobody
+/// has the connection any more: a computer gives a port to someone else, or its name to a cable that is back, only after
+/// it was closed.
 pub struct Connection {
-    write: Mutex<Box<dyn Write + Send>>,
     shared: Arc<Shared>,
-    reader: Option<JoinHandle<()>>,
+    reader: Mutex<Option<JoinHandle<()>>>,
     /// A device keeps one old message at a time, and a second one would hold up all that comes after it, a stop too.
     old: Mutex<()>,
     /// It takes four requests of ours. One at a time is enough, as each is answered at once.
@@ -45,6 +46,8 @@ pub struct Connection {
 }
 
 struct Shared {
+    /// None once it is over. The other half of the stream belongs to the thread that reads, which ends then.
+    write: Mutex<Option<Box<dyn Write + Send>>>,
     waiting: Mutex<Waiting>,
     is_over: AtomicBool,
 }
@@ -67,6 +70,8 @@ impl Shared {
         self.is_over.store(true, Ordering::Relaxed);
         let mut waiting = self.waiting();
         drop((mem::take(&mut waiting.answers), mem::take(&mut waiting.followers)));
+        drop(waiting);
+        drop(lock(&self.write).take());
     }
 
     fn read(&self, mut from: Box<dyn Read + Send>) {
@@ -127,18 +132,16 @@ fn next(heard: &[u8]) -> Result<Option<(Main, usize)>, ()> {
 impl Connection {
     /// From where messages start.
     pub fn over(stream: Stream) -> Self {
-        let shared = Arc::new(Shared { waiting: Mutex::default(), is_over: AtomicBool::new(false) });
+        let shared = Arc::new(Shared {
+            write: Mutex::new(Some(stream.write)),
+            waiting: Mutex::default(),
+            is_over: AtomicBool::new(false),
+        });
         let reader = {
             let shared = shared.clone();
             thread::spawn(move || shared.read(stream.read))
         };
-        Self {
-            write: Mutex::new(stream.write),
-            shared,
-            reader: Some(reader),
-            old: Mutex::default(),
-            ours: Mutex::default(),
-        }
+        Self { shared, reader: Mutex::new(Some(reader)), old: Mutex::default(), ours: Mutex::default() }
     }
 
     /// The device is gone, or it said something that is no message.
@@ -247,26 +250,32 @@ impl Connection {
 
     fn send(&self, command_id: u32, has_next: bool, content: Content) -> Result<(), Error> {
         let main = Main { command_id, has_next, content: Some(content), ..Default::default() };
-        let mut write = lock(&self.write);
-        let sent = write.write_all(&main.encode_length_delimited_to_vec()).and_then(|()| write.flush());
+        let sent = match lock(&self.shared.write).as_mut() {
+            Some(write) => write.write_all(&main.encode_length_delimited_to_vec()).and_then(|()| write.flush()),
+            None => return Err(LOST),
+        };
         sent.map_err(|_| {
             self.shared.end();
             LOST
         })
     }
-}
 
-impl Drop for Connection {
-    fn drop(&mut self) {
+    /// Ends it for everyone who has it. The port is free afterwards.
+    pub fn close(&self) {
         if !self.is_over() {
             // The cable is a terminal again for the next one. If it does not hear this, it hears that the port closed.
             let _ = self.send(0, false, Content::StopSession(StopSession {}));
         }
         self.shared.end();
-        if let Some(reader) = self.reader.take() {
-            // The port is only free once nobody reads.
+        if let Some(reader) = lock(&self.reader).take() {
             let _ = reader.join();
         }
+    }
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.close();
     }
 }
 
@@ -279,4 +288,44 @@ fn failed(main: &Main) -> Option<Problem> {
 /// What is behind these locks is whole after each change, also when a thread ended in the middle of something else.
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use super::*;
+
+    /// One half of a port, which is open as long as one of them is there. The cable is out.
+    struct Half {
+        _port: Arc<()>,
+    }
+
+    impl Read for Half {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+    }
+
+    impl Write for Half {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_cable_that_is_out_frees_its_port_while_someone_still_has_the_connection() {
+        let port = Arc::new(());
+        let half = || Box::new(Half { _port: port.clone() });
+        let connection = Connection::over(Stream { read: half(), write: half() });
+        // Nobody asks for anything, and nobody closes it.
+        let reader = lock(&connection.reader).take().expect("a thread that reads");
+        reader.join().expect("it does not panic");
+        assert!(connection.is_over());
+        assert_eq!(Arc::strong_count(&port), 1);
+    }
 }

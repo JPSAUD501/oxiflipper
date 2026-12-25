@@ -245,12 +245,14 @@ impl Device {
         let session = self.session()?;
         let boot = session.hello()?.boot;
         let events = session.follow(after)?;
-        Ok(Events { device: self, session, events, after, boot, has_failed: false })
+        Ok(Events { device: self, events, after, boot, has_failed: false })
     }
 
-    /// Leaves the device to another program. It is opened again when it is needed.
+    /// Leaves the device to another program. It is opened again when it is needed, also by a thread that waits for a job.
     pub fn close(&self) {
-        drop(lock(&self.session).take());
+        if let Some(session) = lock(&self.session).take() {
+            session.connection.close();
+        }
     }
 
     pub(crate) fn session(&self) -> Result<Arc<Session>, Error> {
@@ -265,8 +267,9 @@ impl Device {
         {
             return Ok(session.clone());
         }
-        // The port is only free once the last one is gone.
-        drop(open.take());
+        if let Some(session) = open.take() {
+            session.connection.close();
+        }
         loop {
             match Session::open(&self.address, &self.keys) {
                 Err(Error::PortTaken(_)) if Instant::now() < until => thread::sleep(BETWEEN_TRIES),
@@ -284,10 +287,15 @@ impl Device {
         let until = Instant::now() + self.patience;
         loop {
             match self.session_until(until) {
-                Err(Error::LinkLost { .. } | Error::NotThere { .. } | Error::ShutOut(_)) if Instant::now() < until => {
+                // One that says nothing for a while is a Flipper as before, and not something else.
+                Err(Error::LinkLost { .. } | Error::NotThere { .. } | Error::ShutOut(_) | Error::NotUnderstood(_))
+                    if Instant::now() < until =>
+                {
                     thread::sleep(BETWEEN_TRIES)
                 }
-                Err(Error::NotThere { .. }) => return Err(Error::LinkLost { may_be_done: false }),
+                Err(Error::NotThere { .. } | Error::NotUnderstood(_)) => {
+                    return Err(Error::LinkLost { may_be_done: false });
+                }
                 done => return done,
             }
         }
@@ -426,7 +434,6 @@ impl Session {
 /// What changes on a device, as it happens. After a connection that was lost it goes on where it was.
 pub struct Events<'d> {
     device: &'d Device,
-    session: Arc<Session>,
     events: Receiver<oxi::Event>,
     /// The last one that was given, and the start of the device that its number belongs to.
     after: u32,
@@ -436,13 +443,20 @@ pub struct Events<'d> {
 
 impl Events<'_> {
     fn go_on(&mut self) -> Result<(), Error> {
-        self.session = self.device.patient()?;
-        let boot = self.session.hello()?.boot;
-        if boot != self.boot {
-            (self.boot, self.after) = (boot, 0);
+        loop {
+            let session = self.device.patient()?;
+            let boot = session.hello()?.boot;
+            if boot != self.boot {
+                (self.boot, self.after) = (boot, 0);
+            }
+            match session.follow(self.after) {
+                Err(error) if error.is_lost() => {}
+                events => {
+                    self.events = events?;
+                    return Ok(());
+                }
+            }
         }
-        self.events = self.session.follow(self.after)?;
-        Ok(())
     }
 }
 
@@ -458,14 +472,12 @@ impl Iterator for Events<'_> {
                     self.after = event.number;
                     return Some(Ok(event));
                 }
-                Err(_) => match self.go_on() {
-                    Err(error) if error.is_lost() && !self.session.connection.is_over() => {}
-                    Err(error) => {
+                Err(_) => {
+                    if let Err(error) = self.go_on() {
                         self.has_failed = true;
                         return Some(Err(error));
                     }
-                    Ok(()) => {}
-                },
+                }
             }
         }
         None

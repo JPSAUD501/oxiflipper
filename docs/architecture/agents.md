@@ -76,6 +76,8 @@ Both write a full reader and writer for every message. Ours has one of each, and
 
 **A connection that is lost comes back by itself, and nothing is done twice.** What only reads is asked again. What changes something is not: nobody knows whether it was done, the error says so, and the record of the device can tell. A job is found again by its number, as long as `boot` is the same.
 
+**The port is closed when the connection ends, whoever still has it.** Several threads share a connection, and one of them may not notice for a while that it is over. As long as its port is open, Linux gives a Flipper that is plugged in again another name, and `oxi` would look for it under the old one. The port would also be taken for `oxi` itself. So what carries the bytes goes with the connection, and not with the last one who holds it.
+
 **A file is there whole or not at all.** It is sent under a name beside it that nothing has, compared by its MD5 and then renamed. The old protocol says nothing when it replaces a file, so `oxi` looks first, and only `files.replace` takes the place of one. When a save fails, what was sent is deleted again. That is not possible after a lost connection, or when Back stopped the program, which may only read then: a file that ends in `.part` can stay.
 
 **An old message never asks the person in the name of a program that knows ours.** The device cannot tell an old program from one that lost its pairing a moment ago, and asks the person about both. So the library asks in our words first whether it may read, before each old message. That costs one more answer each time. What it asks changes nothing in the session, because several threads share one: a job is followed by its events, and whoever ends these for one thread ends them for all.

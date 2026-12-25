@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The MCP server of `oxi` over HTTP, on this computer alone. `oxi` itself has no such door: this is for the conformance
-//! suite of the protocol, which knows no other way in.
+//! suite of the protocol, which knows no other way in. Each line has a terminal of its own, because the first two go on
+//! until someone ends them, and the simulated device ends when nobody can type there. The suite needs Node 22 or newer.
 //!
 //! ```sh
-//! oxi simulate &
+//! cargo oxi simulate
 //! cargo run -p oxiflipper-oxi --example mcp_http -- sim:4242 8931
 //! npx @modelcontextprotocol/conformance@0.2.0 server --url http://127.0.0.1:8931/mcp
 //! ```
