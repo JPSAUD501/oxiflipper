@@ -120,7 +120,8 @@ impl<'m, H: Host> Script<'m, H> {
     /// that is 1.6 million, or 32 ms at 64 MHz, which is just inside a frame, and with more memory it is not. The
     /// instructions were counted on a model of this core, and the time assumes 1.3 cycles for each.
     ///
-    /// No other call takes longer than that, but for [`Self::fields`], which goes over a whole object.
+    /// Looking for memory is a turn of its own and takes about half as long. No call of a script does it twice, and none
+    /// that was measured takes longer than that one.
     pub fn run(&mut self, steps: u32) -> Event<H::Function, H::Fault> {
         self.machine.memory.set_root(Root::Held, Value::UNDEFINED);
         if let Some((function, handle)) = self.next_dropped() {
