@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Action, Axis, Canvas, Commands, Content, Detail, Details, Dialing, Fact, Found, Graph, Icon, Journey, Line, List,
-    Message, Name, Pad, Page, Picture, Progress, Question, Row, Side, Status, Tabs, Value, View,
+    Action, Axis, Commands, Content, Detail, Details, Dialing, Fact, Found, Graph, Icon, Journey, Line, List, Message,
+    Name, Pad, Page, Picture, Progress, Question, Row, Side, Status, Tabs, Value, View,
     system::{Prompt, Who},
 };
-use oxiflipper_ui::{Language, Settings};
+use oxiflipper_ui::{Language, Settings, Shown, words};
 
 use crate::{
     About, Air, BUTTONS, COPIED, Edit, Flows, HEARD, Kept, Kind, Layer, MODES, MORE, NoUpdate, READING, SCRIPTS,
@@ -17,8 +17,25 @@ const SAMPLES: [u8; 40] = [
     4, 9, 7, 5, 6, 8,
 ];
 
+/// None of them has a name of its own, because no program ever reads them.
+trait Show {
+    fn show(&self, to: &mut Shown<'_>);
+}
+
+impl Show for View<'_> {
+    fn show(&self, to: &mut Shown<'_>) {
+        to.view("", self);
+    }
+}
+
+impl Show for Prompt<'_> {
+    fn show(&self, to: &mut Shown<'_>) {
+        to.prompt("", self);
+    }
+}
+
 /// A script that can go on from where it is.
-pub(crate) fn draw_paused(canvas: &mut Canvas<'_>, language: Language, name: &str, percent: u8) {
+pub(crate) fn show_paused(language: Language, name: &str, percent: u8, show: &mut dyn FnMut(&View<'_>)) {
     let done = done(language, percent);
     let message = Message {
         picture: Picture::Icon(Icon::Keyboard),
@@ -29,7 +46,7 @@ pub(crate) fn draw_paused(canvas: &mut Canvas<'_>, language: Language, name: &st
     // It loses the place, and a key that is pressed only to see the display does not.
     let action = Some(Action::press(say(language, "End", "Encerrar")).commits());
     let right = Some(go_on(language));
-    View { action, right, ..View::new(Name(name), Content::Message(message)) }.draw(canvas);
+    show(&View { action, right, ..View::new(Name(name), Content::Message(message)) });
 }
 
 fn go_on(language: Language) -> Action<'static> {
@@ -85,7 +102,7 @@ impl Drawing<'_> {
         }
     }
 
-    fn draw_home(&self, canvas: &mut Canvas<'_>, tab: usize) {
+    fn draw_home(&self, to: &mut Shown<'_>, tab: usize) {
         let (selected, things) = (self.flows.selected_in(tab), self.flows.things(tab));
         let row = |index: usize, show: &mut dyn FnMut(Row<'_>)| {
             if let Some(thing) = things.get(index) {
@@ -145,10 +162,10 @@ impl Drawing<'_> {
             action,
             ..View::new(title, Content::List(List { count, selected, row: &row, empty: Some(empty) }))
         }
-        .draw(canvas);
+        .show(to);
     }
 
-    pub fn draw(&self, canvas: &mut Canvas<'_>, screen: &Screen) {
+    pub fn draw(&self, to: &mut Shown<'_>, screen: &Screen) {
         let icon = |icon, heading, body| Message { picture: Picture::Icon(icon), heading, body, progress: None };
         let view = |title, content| View::new(title, content);
         let named = |name, content| View::new(Name(name), content);
@@ -156,7 +173,7 @@ impl Drawing<'_> {
         let keep = |label| Some(Action::press(label));
         let more = Some(self.say("Details", "Detalhes"));
         match screen {
-            Screen::Home { tab } => self.draw_home(canvas, *tab),
+            Screen::Home { tab } => self.draw_home(to, *tab),
             Screen::Thing(thing) => View {
                 more,
                 action: Some(if thing.kind == Kind::Gate { self.send() } else { self.action_of(*thing) }),
@@ -172,18 +189,18 @@ impl Drawing<'_> {
                     )),
                 )
             }
-            .draw(canvas),
+            .show(to),
             Screen::Sending(about) => named(self.name(*about).as_str(),
                 Content::Message(Message {
                     picture: Picture::Emitting(about.icon()),
                     ..icon(about.icon(), self.say("Sending", "Enviando"), self.say("Let go of OK to stop", "Solte OK para parar"))
                 }),
             )
-            .draw(canvas),
+            .show(to),
             Screen::Sent(about) => {
                 let message = icon(Icon::Check, self.say("Sent", "Enviado"), "");
                 View { action: Some(self.send()), more, ..named(self.name(*about).as_str(), Content::Message(message)) }
-                    .draw(canvas);
+                    .show(to);
             }
             Screen::Tv { thing, layer, pressed, .. } => {
                 let pressed = *pressed;
@@ -207,7 +224,7 @@ impl Drawing<'_> {
                         pressed,
                     },
                 };
-                named(self.name(About::Thing(*thing)).as_str(), Content::Pad(pad)).draw(canvas);
+                named(self.name(About::Thing(*thing)).as_str(), Content::Pad(pad)).show(to);
             }
             Screen::Buttons { thing, selected, sent } => {
                 let row = |index: usize, show: &mut dyn FnMut(Row<'_>)| {
@@ -218,7 +235,7 @@ impl Drawing<'_> {
                     show(row.detail(Detail::Chosen(*sent != Sent::Nothing && index == *selected)));
                 };
                 let list = List { count: BUTTONS.len() + 1, selected: *selected, row: &row, empty: None };
-                named(self.name(About::Thing(*thing)).as_str(), Content::Menu(list)).draw(canvas);
+                named(self.name(About::Thing(*thing)).as_str(), Content::Menu(list)).show(to);
             }
             Screen::Air { thing, pressed } => {
                 let number = Line::from_format(format_args!("{}°", self.flows.temperature));
@@ -238,7 +255,7 @@ impl Drawing<'_> {
                 };
                 let value = Value { number: number.as_str(), facts: &facts, state, sends: true, pressed: *pressed };
                 View { action: keep(self.say("More", "Mais")), ..named(self.name(About::Thing(*thing)).as_str(), Content::Value(value)) }
-                    .draw(canvas);
+                    .show(to);
             }
             Screen::AirMore { thing, selected, is_sent } => {
                 let row = |index: usize, show: &mut dyn FnMut(Row<'_>)| {
@@ -256,14 +273,14 @@ impl Drawing<'_> {
                     });
                 };
                 let list = List { count: 4, selected: *selected, row: &row, empty: None };
-                named(self.name(About::Thing(*thing)).as_str(), Content::Menu(list)).draw(canvas);
+                named(self.name(About::Thing(*thing)).as_str(), Content::Menu(list)).show(to);
             }
             Screen::Card(about) => {
                 let picture = about.icon();
                 let words = icon(picture, self.say("On", "Ativo"), self.say("Hold it to the reader", "Encoste no leitor"));
                 let content = Content::Message(Message { picture: Picture::Emitting(picture), ..words });
                 let more = more.filter(|_| matches!(about, About::Thing(_)));
-                View { back: stop, more, ..named(self.name(*about).as_str(), content) }.draw(canvas);
+                View { back: stop, more, ..named(self.name(*about).as_str(), content) }.show(to);
             }
             Screen::Hold => View {
                 back: stop,
@@ -279,7 +296,7 @@ impl Drawing<'_> {
                     }),
                 )
             }
-            .draw(canvas),
+            .show(to),
             Screen::Reading { parts } | Screen::Stopped { parts } => {
                 let done = match self.settings.language {
                     Language::English => Line::from_format(format_args!("{parts} of 16 parts")),
@@ -292,10 +309,10 @@ impl Drawing<'_> {
                 if let Screen::Stopped { .. } = screen {
                     let words = message(self.say("Stopped", "Parado"), Progress::Paused(percent));
                     let stopped = view(self.say("Read a card", "Ler cartão"), words);
-                    View { action: keep(self.say("Go on", "Continuar")), ..stopped }.draw(canvas);
+                    View { action: keep(self.say("Go on", "Continuar")), ..stopped }.show(to);
                 } else {
                     let words = message(self.say("Hold it still", "Não tire o cartão"), Progress::Known(percent));
-                    View { back: stop, ..view(self.say("Reading", "Lendo"), words) }.draw(canvas);
+                    View { back: stop, ..view(self.say("Reading", "Lendo"), words) }.show(to);
                 }
             }
             Screen::Found { about, selected } => {
@@ -312,7 +329,7 @@ impl Drawing<'_> {
                 ];
                 let name = self.name(*about);
                 let found = Found { icon, thing: Name(name.as_str()), actions: &actions, selected: *selected };
-                view(title, Content::Found(found)).draw(canvas);
+                view(title, Content::Found(found)).show(to);
             }
             Screen::Names { about, selected } => {
                 let names = about.names();
@@ -326,7 +343,7 @@ impl Drawing<'_> {
                     });
                 };
                 let list = List { count: names.len() + 1, selected: *selected, row: &row, empty: None };
-                view(self.say("Save as", "Salvar como"), Content::List(list)).draw(canvas);
+                view(self.say("Save as", "Salvar como"), Content::List(list)).show(to);
             }
             Screen::Typing { .. } | Screen::Password | Screen::Hex => {
                 let title = match screen {
@@ -341,11 +358,11 @@ impl Drawing<'_> {
                     all: self.say("All", "Tudo"),
                     taken: self.say("Name in use", "Nome em uso"),
                 };
-                view(title, Content::Keyboard { keyboard: &self.flows.keyboard, words }).draw(canvas);
+                view(title, Content::Keyboard { keyboard: &self.flows.keyboard, words }).show(to);
             }
             Screen::Deleted { name } => {
                 let message = icon(Icon::Check, self.say("Deleted", "Apagado"), "");
-                named(name.as_str(), Content::Message(message)).draw(canvas);
+                named(name.as_str(), Content::Message(message)).show(to);
             }
             Screen::Saved { about, is_new } => {
                 let (heading, body) = match about {
@@ -355,7 +372,7 @@ impl Drawing<'_> {
                     }
                     _ => (self.say("Saved", "Salvo"), self.say("It is in Remotes", "Está em Controles")),
                 };
-                named(self.name(*about).as_str(), Content::Message(icon(Icon::Check, heading, body))).draw(canvas);
+                named(self.name(*about).as_str(), Content::Message(icon(Icon::Check, heading, body))).show(to);
             }
             Screen::Facts { about, scroll } => {
                 let card = [
@@ -399,7 +416,7 @@ impl Drawing<'_> {
                     action: keep(action),
                     ..named(self.name(*about).as_str(), Content::Details(Details { facts, scroll }))
                 }
-                .draw(canvas);
+                .show(to);
             }
             Screen::Edit { about, selected } => {
                 let rows = self.flows.edits(*about);
@@ -416,7 +433,7 @@ impl Drawing<'_> {
                     });
                 };
                 let list = List { count: rows.len(), selected: *selected, row: &row, empty: None };
-                named(self.name(*about).as_str(), Content::Menu(list)).draw(canvas);
+                named(self.name(*about).as_str(), Content::Menu(list)).show(to);
             }
             Screen::Move { thing, .. } => {
                 let selected = self.flows.place_of(*thing).unwrap_or(0);
@@ -427,7 +444,7 @@ impl Drawing<'_> {
                     show(if index == selected { row.detail(Detail::Carried) } else { row });
                 };
                 let list = List { count: self.flows.favorites.len(), selected, row: &row, empty: None };
-                view(self.say("Move", "Mover"), Content::List(list)).draw(canvas);
+                view(self.say("Move", "Mover"), Content::List(list)).show(to);
             }
             Screen::Delete { about, selected } => {
                 let answers = [
@@ -440,7 +457,7 @@ impl Drawing<'_> {
                     self.say("Delete for good?", "Apagar de vez?"),
                     Content::Question(Question { icon: Icon::Trash, thing, answers: &answers, selected: *selected }),
                 )
-                .draw(canvas);
+                .show(to);
             }
             Screen::Moved => View {
                 action: keep(self.say("Try again", "Repetir")),
@@ -453,7 +470,7 @@ impl Drawing<'_> {
                     )),
                 )
             }
-            .draw(canvas),
+            .show(to),
             Screen::NoCard => view(
                 self.say("Files", "Arquivos"),
                 Content::Message(icon(
@@ -462,7 +479,7 @@ impl Drawing<'_> {
                     self.say("Put one in to save things", "Coloque um para salvar"),
                 )),
             )
-            .draw(canvas),
+            .show(to),
             Screen::LowBattery => view(
                 self.say("Battery", "Bateria"),
                 Content::Message(icon(
@@ -471,7 +488,7 @@ impl Drawing<'_> {
                     self.say("Plug it in", "Ligue na tomada"),
                 )),
             )
-            .draw(canvas),
+            .show(to),
             Screen::LongName(_) => View {
                 action: keep(self.say("New name", "Novo nome")),
                 ..view(
@@ -483,21 +500,21 @@ impl Drawing<'_> {
                     )),
                 )
             }
-            .draw(canvas),
+            .show(to),
             Screen::Empty => View {
                 ..view(
                     self.say("Games", "Jogos"),
                     Content::Message(Message { body: self.say("Copy them to the SD card", "Copie para o cartão SD"), ..self.none_yet() }),
                 )
             }
-            .draw(canvas),
-            Screen::Settings { selected } => self.draw_settings(canvas, *selected),
+            .show(to),
+            Screen::Settings { selected } => self.draw_settings(to, *selected),
             Screen::Files { selected } => {
                 let row = |index: usize, show: &mut dyn FnMut(Row<'_>)| {
                     show(Row::new(Name(self.name(About::Thing(self.flows.files[index])).as_str()), Action::press(self.say("Open", "Abrir"))));
                 };
                 let list = List { count: self.flows.files.len(), selected: *selected, row: &row, empty: Some(self.none_yet()) };
-                view(self.say("Files", "Arquivos"), Content::List(list)).draw(canvas);
+                view(self.say("Files", "Arquivos"), Content::List(list)).show(to);
             }
             Screen::Live { selected, count, is_on } => {
                 let row = |index: usize, show: &mut dyn FnMut(Row<'_>)| {
@@ -526,7 +543,7 @@ impl Drawing<'_> {
                 };
                 let count = *count + usize::from(!*is_on);
                 let list = List { count, selected: *selected, row: &row, empty: Some(empty) };
-                View { back, ..view(title, Content::List(list)) }.draw(canvas);
+                View { back, ..view(title, Content::List(list)) }.show(to);
             }
             Screen::Frequency => {
                 let (action, note) = if can_use(&self.flows.dial) {
@@ -535,7 +552,7 @@ impl Drawing<'_> {
                     (None, self.say("Out of reach for this radio", "Este rádio não alcança"))
                 };
                 let dialing = Dialing { dial: &self.flows.dial, unit: "MHz", note };
-                View { action, ..view(self.say("Frequency", "Frequência"), Content::Dial(dialing)) }.draw(canvas);
+                View { action, ..view(self.say("Frequency", "Frequência"), Content::Dial(dialing)) }.show(to);
             }
             Screen::Spectrum { is_on, .. } => {
                 let graph = Content::Graph(Graph { number: "433.92", unit: "MHz", samples: &SAMPLES, threshold: 45 });
@@ -548,7 +565,7 @@ impl Drawing<'_> {
                         ..view(self.say("Strongest signal", "Sinal mais forte"), graph)
                     }
                 }
-                .draw(canvas);
+                .show(to);
             }
             Screen::Script { scroll } => View {
                 action: Some(Action::press(self.say("Run", "Rodar")).sends().commits()),
@@ -559,7 +576,7 @@ impl Drawing<'_> {
                     }),
                 )
             }
-            .draw(canvas),
+            .show(to),
             Screen::Running { percent } | Screen::Paused { percent } => {
                 let done = done(self.settings.language, *percent);
                 let message = |heading, progress| Message {
@@ -568,13 +585,13 @@ impl Drawing<'_> {
                 };
                 let end = Action::press(self.say("End", "Encerrar"));
                 if let Screen::Paused { .. } = screen {
-                    draw_paused(canvas, self.settings.language, "demo.txt", *percent);
+                    show_paused(self.settings.language, "demo.txt", *percent, &mut |view| view.show(to));
                 } else {
                     let picture = Picture::Emitting(Icon::Keyboard);
                     let content = Content::Message(Message { picture, ..message(self.say("Typing", "Digitando"), Progress::Known(*percent)) });
                     let pause = self.say("Pause", "Pausar");
                     let (back, right) = (Some(pause), Some(Action::press(pause)));
-                    View { action: Some(end), back, right, ..named("demo.txt", content) }.draw(canvas);
+                    View { action: Some(end), back, right, ..named("demo.txt", content) }.show(to);
                 }
             }
             Screen::Searching => View {
@@ -591,12 +608,12 @@ impl Drawing<'_> {
                     }),
                 )
             }
-            .draw(canvas),
+            .show(to),
             Screen::Checking => View {
                 back: stop,
                 ..view(self.say("Update", "Atualização"), Content::Loading(self.say("Looking for a new version", "Procurando uma versão nova")))
             }
-            .draw(canvas),
+            .show(to),
             Screen::Update => View {
                 action: Some(Action::press(self.say("Install", "Instalar")).commits()),
                 more: Some(self.say("What is new", "Novidades")),
@@ -609,7 +626,7 @@ impl Drawing<'_> {
                     )),
                 )
             }
-            .draw(canvas),
+            .show(to),
             Screen::NoUpdate(why) => {
                 let (action, picture, heading, body) = match why {
                     NoUpdate::Newest => (
@@ -638,24 +655,24 @@ impl Drawing<'_> {
                     ),
                 };
                 let message = Content::Message(icon(picture, heading, body));
-                View { action, ..view(self.say("Update", "Atualização"), message) }.draw(canvas);
+                View { action, ..view(self.say("Update", "Atualização"), message) }.show(to);
             }
             Screen::News { scroll } => {
                 let text = self.say(
                     "A badge is used with one press.\nA script goes on from where it stopped.\nThe dolphin leaps when the device starts.",
                     "O crachá é usado com um toque.\nUm script continua de onde parou.\nO golfinho salta quando o aparelho liga.",
                 );
-                view("Oxiflipper 1.3", Content::Page(Page { text, scroll })).draw(canvas);
+                view("Oxiflipper 1.3", Content::Page(Page { text, scroll })).show(to);
             }
             Screen::Updating { percent } => {
                 let journey = |heading, body| Content::Journey(Journey { heading, body, percent: *percent });
                 let title = self.say("Update", "Atualização");
                 if *percent < COPIED {
                     let copying = journey(self.say("Copying", "Copiando"), "");
-                    View { back: stop, ..view(title, copying) }.draw(canvas);
+                    View { back: stop, ..view(title, copying) }.show(to);
                 } else {
                     let keep_on = self.say("Do not turn it off", "Não desligue");
-                    view(title, journey(self.say("Installing", "Instalando"), keep_on)).draw(canvas);
+                    view(title, journey(self.say("Installing", "Instalando"), keep_on)).show(to);
                 }
             }
             Screen::Updated => View {
@@ -668,7 +685,7 @@ impl Drawing<'_> {
                     }),
                 )
             }
-            .draw(canvas),
+            .show(to),
             Screen::Language { selected } => {
                 let row = |index: usize, show: &mut dyn FnMut(Row<'_>)| {
                     let name = Language::ALL[index].name();
@@ -676,7 +693,7 @@ impl Drawing<'_> {
                     show(Row::new(name, choose).detail(Detail::Chosen(Language::ALL[index] == self.settings.language)));
                 };
                 let list = List { count: 2, selected: *selected, row: &row, empty: None };
-                view(self.say("Language", "Idioma"), Content::List(list)).draw(canvas);
+                view(self.say("Language", "Idioma"), Content::List(list)).show(to);
             }
             Screen::Prompt => Prompt {
                 who: Who::Mod(self.say("Weather", "Clima")),
@@ -684,26 +701,26 @@ impl Drawing<'_> {
                 no: self.say("No", "Não"),
                 yes: Action::hold(self.say("Allow", "Permitir")),
             }
-            .draw(canvas),
+            .show(to),
             Screen::Login => Prompt {
                 who: Who::Site("github.com"),
                 what: self.say("wants you to log in", "pede para entrar"),
                 no: self.say("No", "Não"),
                 yes: Action::press(self.say("Log in", "Entrar")),
             }
-            .draw(canvas),
+            .show(to),
             Screen::Allowed { is_login } => {
                 let (title, body) = if *is_login {
                     ("github.com", self.say("Go on at the computer", "Continue no computador"))
                 } else {
                     (self.say("Weather", "Clima"), self.say("It can always listen to the radio", "Sempre pode ouvir o rádio"))
                 };
-                named(title, Content::Message(icon(Icon::Check, self.say("Allowed", "Permitido"), body))).draw(canvas);
+                named(title, Content::Message(icon(Icon::Check, self.say("Allowed", "Permitido"), body))).show(to);
             }
             Screen::Expired => {
                 let body = self.say("The computer did not wait", "O computador não esperou");
                 named("github.com", Content::Message(icon(Icon::Clock, self.say("Expired", "Expirou"), body)))
-                    .draw(canvas);
+                    .show(to);
             }
             Screen::Welcome => View {
                 action: keep(self.say("Start", "Começar")),
@@ -715,7 +732,7 @@ impl Drawing<'_> {
                     }),
                 )
             }
-            .draw(canvas),
+            .show(to),
             Screen::Shortcuts => View {
                 action: keep(self.say("Got it", "Entendi")),
                 ..view(
@@ -727,7 +744,7 @@ impl Drawing<'_> {
                     )),
                 )
             }
-            .draw(canvas),
+            .show(to),
             Screen::Finished => View {
                 action: keep(self.say("Close", "Fechar")),
                 ..named(
@@ -738,18 +755,19 @@ impl Drawing<'_> {
                     }),
                 )
             }
-            .draw(canvas),
+            .show(to),
         }
     }
 
-    fn draw_settings(&self, canvas: &mut Canvas<'_>, selected: usize) {
+    fn draw_settings(&self, to: &mut Shown<'_>, selected: usize) {
         let language = self.settings.language;
         let minutes = ["1 min", "5 min", self.say("Never", "Nunca")][lock(self.settings)];
         let row = |index: usize, show: &mut dyn FnMut(Row<'_>)| {
             let (open, change) = (Action::press(self.say("Open", "Abrir")), Action::press(self.say("Change", "Mudar")));
             show(match index {
                 0 => Row::new(self.say("Language", "Idioma"), open).detail(Detail::More),
-                1 => Row::new(language.grip(), change).detail(Detail::Choice(language.turn(self.settings.turn).into())),
+                1 => Row::new(words::GRIP.of(language), change)
+                    .detail(Detail::Choice(words::turn(self.settings.turn).of(language).into())),
                 2 => Row::new(self.say("Lock", "Bloqueio"), change).detail(Detail::Choice(minutes.into())),
                 3 => Row::new(self.say("Sound", "Som"), change)
                     .detail(Detail::Switch(self.settings.sound.unwrap_or_default())),
@@ -758,6 +776,6 @@ impl Drawing<'_> {
             });
         };
         let list = List { count: 6, selected, row: &row, empty: None };
-        View::new(self.say("Settings", "Ajustes"), Content::List(list)).draw(canvas);
+        View::new(self.say("Settings", "Ajustes"), Content::List(list)).show(to);
     }
 }

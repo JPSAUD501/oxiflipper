@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Canvas, Key, Line, Touch,
+    Key, Line, Touch,
     system::{Lock, Passcode},
 };
 
-use crate::language::Text;
+use crate::{
+    shown::{Eye, Seen},
+    words::{self, Language},
+};
 
 /// How many steps a passcode has.
 const SHORTEST: usize = 4;
@@ -119,24 +122,28 @@ impl Locked {
         self.waiting.map_or(0, |since| wait.saturating_sub(now.wrapping_sub(since)))
     }
 
-    pub fn draw(&self, canvas: &mut Canvas<'_>, text: &Text, code: Option<&Code>, state: &State<'_>, now: u32) {
+    pub fn show(&self, to: &mut dyn Eye, language: Language, code: Option<&Code>, state: &State<'_>, now: u32) {
+        let say = |words: words::Both| words.of(language);
         let (Some(given), Some(Code(steps))) = (self.given, code) else {
-            let (hint, down_for) = if code.is_some() { (text.press_back, 0) } else { (text.hold_back, state.down_for) };
-            let note = if state.is_waiting { text.waiting } else { "" };
-            return Lock { time: state.time, note, hint, down_for }.draw(canvas);
+            let (hint, down_for) =
+                if code.is_some() { (words::PRESS_BACK, 0) } else { (words::HOLD_BACK, state.down_for) };
+            let note = if state.is_waiting { say(words::WAITING) } else { "" };
+            let lock = Lock { time: state.time, note, hint: say(hint), down_for };
+            return to.see("", "lock", Seen::Lock(&lock));
         };
         let wait;
         let hint = match self.wait(now) {
-            0 if self.wrong > 0 && given.count() == 0 => text.wrong,
-            0 => text.arrows_and_ok,
+            0 if self.wrong > 0 && given.count() == 0 => say(words::WRONG),
+            0 => say(words::ARROWS_AND_OK),
             left => {
-                wait = Line::from_format(format_args!("{} {} s", text.wrong_wait, left.div_ceil(1000)));
+                wait = Line::from_format(format_args!("{} {} s", say(words::WRONG_WAIT), left.div_ceil(1000)));
                 wait.as_str()
             }
         };
         let refused_for = self.refused.filter(|_| given.count() == 0).map(|since| now.wrapping_sub(since));
-        let heading = text.passcode;
-        Passcode { heading, length: steps.count(), given: given.count(), refused_for, hint }.draw(canvas);
+        let heading = say(words::PASSCODE);
+        let passcode = Passcode { heading, length: steps.count(), given: given.count(), refused_for, hint };
+        to.see("", "lock.passcode", Seen::Passcode(&passcode));
     }
 }
 

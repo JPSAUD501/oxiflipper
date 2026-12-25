@@ -5,6 +5,7 @@
 
 use std::collections::VecDeque;
 
+use oxiflipper_catalog::System;
 use oxiflipper_design::{Key, Line, Turn};
 use oxiflipper_link::{
     Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, Pairing, Program, SessionId,
@@ -19,7 +20,7 @@ use oxiflipper_protocol::{
     storage::{File, FileType, InfoResponse, ListResponse, Md5sumResponse, ReadResponse, StatResponse},
     system::DeviceInfoResponse,
 };
-use oxiflipper_ui::{Condition, Language, Settings, Shell, System};
+use oxiflipper_ui::{Condition, Language, Settings, Shell};
 
 use super::card::{Card, Entry};
 use crate::picture::Picture;
@@ -288,7 +289,7 @@ impl Flipper {
                         Request::ScreenImage => {
                             Content::Image { revision: self.revision, picture: self.picture.clone() }
                         }
-                        // The shell has no way to do these yet.
+                        // The shell can do these, and nothing here asks it to yet.
                         _ => Content::Unsupported,
                     };
                     self.answers.push_back((ticket, Answer::with(content)));
@@ -405,7 +406,7 @@ fn shell() -> Shell<System> {
         code: None,
         lock_after: None,
     };
-    let mut shell = Shell::new(System::new(), settings);
+    let mut shell = Shell::new(System::default(), settings);
     shell.condition = Some(Condition { time: Line::from_format(format_args!("12:00")), battery: 87, charging: false });
     shell
 }

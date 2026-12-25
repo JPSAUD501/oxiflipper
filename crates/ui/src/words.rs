@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What a person reads. A sentence is there in every language or it does not compile, and one that nothing shows is a
+//! warning, because each is a constant of its own.
+
+use oxiflipper_design::Turn;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Language {
+    English,
+    Portuguese,
+}
+
+impl Language {
+    pub const ALL: [Self; 2] = [Self::English, Self::Portuguese];
+
+    /// Its name in the language itself, so a person finds it whatever the current one is.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::English => "English",
+            Self::Portuguese => "Português",
+        }
+    }
+}
+
+/// The same words in both languages, English first. A sentence is always one of these, whole: never put one together
+/// from pieces.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Both(pub &'static str, pub &'static str);
+
+impl Both {
+    pub const fn of(self, language: Language) -> &'static str {
+        match language {
+            Language::English => self.0,
+            Language::Portuguese => self.1,
+        }
+    }
+}
+
+/// What more than one area says, so that all of them say it the same way.
+pub mod common {
+    use super::Both;
+
+    pub const OPEN: Both = Both("Open", "Abrir");
+    pub const CHANGE: Both = Both("Change", "Mudar");
+    pub const USE: Both = Both("Use", "Usar");
+    pub const SEND: Both = Both("Send", "Enviar");
+    /// What Back does while something goes on.
+    pub const STOP: Both = Both("Stop", "Parar");
+}
+
+/// How the device is held.
+pub const fn turn(turn: Turn) -> Both {
+    match turn {
+        Turn::Landscape => Both("Sideways", "Deitado"),
+        Turn::LeftHanded => Both("Left hand", "Canhoto"),
+        Turn::Portrait => Both("Upright", "Em pé"),
+    }
+}
+
+/// What the settings of the device are called.
+pub const GRIP: Both = Both("Grip", "Posição");
+pub const LANGUAGE: Both = Both("Language", "Idioma");
+
+pub(crate) const QUICK: Both = Both("Shortcuts", "Atalhos");
+pub(crate) const LOCK: Both = Both("Lock", "Bloquear");
+pub(crate) const TURN: Both = Both("Turn", "Girar tela");
+pub(crate) const SOUND: Both = Both("Sound", "Som");
+pub(crate) const GO_HOME: Both = Both("Go home", "Ir ao início");
+pub(crate) const TURN_OFF: Both = Both("Turn off", "Desligar");
+pub(crate) const WAITING: Both = Both("Something is waiting", "Algo espera você");
+pub(crate) const PRESS_BACK: Both = Both("Press Back", "Aperte Voltar");
+pub(crate) const HOLD_BACK: Both = Both("Hold Back", "Segure Voltar");
+pub(crate) const PASSCODE: Both = Both("Passcode", "Código");
+pub(crate) const ARROWS_AND_OK: Both = Both("Arrows and OK", "Setas e OK");
+pub(crate) const WRONG: Both = Both("Wrong. Try again", "Errado. Tente de novo");
+/// Followed by how many seconds are left.
+pub(crate) const WRONG_WAIT: Both = Both("Wrong. Wait", "Errado. Espere");

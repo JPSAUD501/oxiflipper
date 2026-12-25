@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-area-infrared"
+description = "The remotes of TVs and of everything else that listens to infrared light"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-infrared = { path = "../../protocols/infrared" }
+oxiflipper-protocol.workspace = true
+oxiflipper-signal.workspace = true
+oxiflipper-ui.workspace = true
+
+[lints]
+workspace = true

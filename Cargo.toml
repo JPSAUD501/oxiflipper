@@ -1,14 +1,14 @@
 [workspace]
 resolver = "3"
 # A new crate in one of these folders is a member without a change here. Whoever needs a protocol names it by its path.
-# A new app also goes into crates/apps.
+# A new app also goes into crates/apps, and a new area into crates/catalog.
 members = [
-    "apps/*", "crates/*", "protocols/*", "firmware", "firmware/modules", "tools/modules", "tools/oracle/compare",
+    "apps/*", "areas/*", "crates/*", "protocols/*", "firmware", "firmware/modules", "tools/modules", "tools/oracle/compare",
     "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
 ]
 # The firmware only builds for the Flipper: `cargo firmware`.
 default-members = [
-    "apps/*", "crates/*", "protocols/*", "tools/modules", "tools/oracle/compare", "tools/oracle/live",
+    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/modules", "tools/oracle/compare", "tools/oracle/live",
     "tools/oracle/recorder", "tools/oxi",
 ]
 
@@ -23,6 +23,7 @@ publish = false
 oxiflipper-app = { path = "crates/app" }
 oxiflipper-apps = { path = "crates/apps" }
 oxiflipper-arcade = { path = "crates/arcade" }
+oxiflipper-catalog = { path = "crates/catalog" }
 oxiflipper-client = { path = "crates/client" }
 oxiflipper-design = { path = "crates/design" }
 oxiflipper-expansion = { path = "protocols/expansion" }
