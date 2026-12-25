@@ -1,0 +1,1624 @@
+# Wallets of FlipBIP. tools/codes/flipbip.c says what is in the fields.
+# Made by tools/codes/flipbip.py, from Momentum-Apps 85b0cdb. BIP39, BIP32 and bip-utils 2.14.1 say the same.
+
+[wallet 0]
+coin: BTC
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "TREZOR"
+seed: c55257c360c07c72029aebc1b53c05ed0362ada38ead3e3e9efa3708e53495531f09a6987599d18264c1e1c92f2cf141630c7a3c4ab7c81b2f001698e7463b04
+root private: xprv9s21ZrQH143K3h3fDYiay8mocZ3afhfULfb5GX8kCBdno77K4HiA15Tg23wpbeF1pLfs1c5SPmYHrEpTuuRhxMwvKDwqdKiGJS9XFKzUsAF
+account private: xprv9z3rKW6EbJfnxwVmsXBRWABiT5Zfh37GsqTXrcdaMssUntP2wumTtqKxSkZsytaxQZknwAhb3U8UR5cc3cxoMxdo4871tPPCTmeqckJyrWL
+account public: xpub6D3Cj1d8RgE6BRaEyYiRsJ8T17QA6Vq8F4P8f13BvDQTfgiBVT5iSdeSJ2QLSRijq2PMBXRSgduEUq11mYggQz6vUEe7Ga9e86urZjkrmeR
+branch private: xprvA25VBtPbnvAr4fWbUte1VJbJeaj76zGM2ExTTeRitiDJqgQZ4TyPNYMSmma2xwNzpTCHBkPnKTG21XGCUqsGwJNyvj15x3Xog1jRZmh4fyr
+branch public: xpub6F4qbPvVdHj9H9b4avB1rSY3CcZbWSzCPTt4G2qLT3kHiUjhc1HdvLfvd1aP5oCu7VbwBAAoxrsPci8JN3FJtzu2Y65vfLHAiHZQafrfVsm
+address: 1PEha8dk5Me5J1rZWpgqSt5F4BroTBLS5y
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1PEha8dk5Me5J1rZWpgqSt5F4BroTBLS5y\x0A"
+address: 1NWFrd38ng3DRt3oqAP1rAJZeDunek7E33
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1NWFrd38ng3DRt3oqAP1rAJZeDunek7E33\x0A"
+address: 1EuKT1cQyNtzhe7EQ4EEpcSe3XLBNkAXB9
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1EuKT1cQyNtzhe7EQ4EEpcSe3XLBNkAXB9\x0A"
+address: 1Fvy57EhwBTrC2YW4FKSZVg2P5xLuZ9Eg1
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1Fvy57EhwBTrC2YW4FKSZVg2P5xLuZ9Eg1\x0A"
+address: 1DWF4jBhfco6UHPHCfUkpKSixGbdYS6zmJ
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1DWF4jBhfco6UHPHCfUkpKSixGbdYS6zmJ\x0A"
+address: 1F6kiRf8Ckvt5g3nRampnTXyfdmkbztxp1
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1F6kiRf8Ckvt5g3nRampnTXyfdmkbztxp1\x0A"
+shown: 1PEha8dk5Me5J1rZWpgqSt5F4BroTBLS5y
+shown: 1NWFrd38ng3DRt3oqAP1rAJZeDunek7E33
+shown: 1EuKT1cQyNtzhe7EQ4EEpcSe3XLBNkAXB9
+shown: 1Fvy57EhwBTrC2YW4FKSZVg2P5xLuZ9Eg1
+shown: 1DWF4jBhfco6UHPHCfUkpKSixGbdYS6zmJ
+shown: 1F6kiRf8Ckvt5g3nRampnTXyfdmkbztxp1
+
+[wallet 1]
+coin: ETH
+phrase: legal winner thank year wave sausage worth useful legal winner thank yellow
+passphrase: "TREZOR"
+seed: 2e8905819b8723fe2c1d161860e5ee1830318dbf49a83bd451cfb8440c28bd6fa457fe1296106559a3c80937a1c1069be3a3a5bd381ee6260e8d9739fce1f607
+root private: xprv9s21ZrQH143K2gA81bYFHqU68xz1cX2APaSq5tt6MFSLeXnCKV1RVUJt9FWNTbrrryem4ZckN8k4Ls1H6nwdvDTvnV7zEXs2HgPezuVccsq
+account private: xprv9z9PtAzFx2kVvZkj2aP7UKTBLdmWMi2UYUaBRmhZ3apqyoreicCh7rAd7WXbEdprE2Z6xwB9EgP1QT58sDUUAE3MzBgnLAVgEayZoTZVdvq
+account public: xpub6D8kHgX9nQJo93qC8bv7qTPutfbzmAkKuhVnEA7AbvMprcBoG9WwfeV6xpe8yYoTnJnPwKu3E2WiXZ4PMcUrpxE9B5X4cAsve2YwE81jyEj
+branch private: xprvA24M5WEC9d8REscPjLaCM1oNbJrNH5sPVDWYZrUHLXAVAZBBJYy7TRXtPdC8868cD2e86RtDeLNzaBawPDZ3jye1gLjeA9kBYTM9wTJNDim
+branch public: xpub6F3hV1m5yzgiTMgrqN7Ci9k79LgrgYbErSS9NEsttrhU3MWKr6HN1DrNEu5jodJ6BRwfS9qyJX3QKpwNqCL5H9rH4DrZMENQ4oXQqtBENG1
+address: 0x6006ef1944fb519a746d00cdaf715cbd27a5a008
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x6006ef1944fb519a746d00cdaf715cbd27a5a008\x0A"
+address: 0xa5cd5a7a353dad72643512f25f395ec1857bc1ca
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xa5cd5a7a353dad72643512f25f395ec1857bc1ca\x0A"
+address: 0xb6b04040df8e63fee7105a644904826cc69de344
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xb6b04040df8e63fee7105a644904826cc69de344\x0A"
+address: 0xde0529db2f587089caac177930ef70ed00d44431
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xde0529db2f587089caac177930ef70ed00d44431\x0A"
+address: 0x316ce3ae1ef6365a356f6929c59e1f1e3f458bdc
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x316ce3ae1ef6365a356f6929c59e1f1e3f458bdc\x0A"
+address: 0x1b70b0b9a5c425d6cf94d5494a20e6ff10a7073d
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x1b70b0b9a5c425d6cf94d5494a20e6ff10a7073d\x0A"
+shown: 0x6006ef1944FB519A746d00cDAf715Cbd27a5a008
+shown: 0xA5Cd5A7a353DAD72643512f25F395eC1857Bc1CA
+shown: 0xB6b04040Df8e63FeE7105a644904826cC69De344
+shown: 0xde0529Db2f587089caAC177930ef70ED00d44431
+shown: 0x316Ce3AE1ef6365A356f6929C59E1F1E3f458bdc
+shown: 0x1b70b0B9A5C425D6Cf94D5494a20E6Ff10a7073d
+
+[wallet 2]
+coin: DOGE
+phrase: letter advice cage absurd amount doctor acoustic avoid letter advice cage above
+passphrase: "TREZOR"
+seed: d71de856f81a8acc65e6fc851a38d4d7ec216fd0796d0a6827a3ad6ed5511a30fa280f12eb2e47ed2ac03b5c462a0358d18d69fe4f985ec81778c1b370b652a8
+root private: dgpv51eADS3spNJh8jzLk6rK2RUuQwRN5SaeFkwx4krhRgFVegW1sT8SNkDMbjMgbjzgqoTzxfA8ibaEz73ERy4dBADqFBKkd6KAQJPaR28ugnQ
+account private: dgpv58RMMrZcY54gZR3J2wENqfy9jdbBzsq376a8xAhum91vYCp3wVbgqvsaYe5dZ47wuXNjXVtVtWksJUEjd5qJGcX5vJowwH1zWfRvHkVfziF
+account public: dgub8sJNhYVW6Dj1rGhT5ArLxXWkCBxppzrkPhMM7H6tZG4w6FvkMG9TVEHE7twyuh5tBcDkn8fpTg5X7mMnzbNHGBvqsiXjBeAgsEhKSYnFQX4
+branch private: dgpv59MjaoZKdX7VVWqeFUB2m6KVMjh9v5ruLxKmW5b2QmHkckQ1JBxvKhWvS6NirQFVp7ha62sfqwyk8TDuexTobzPHNPHAMnrxzeqXmGtM5c4
+branch public: dgub8tEkvVVDBfmpnNVoHhnzsws5pJ4nkCtcdZ6yfBz1CtLmAoWhhxWgxzva1LbomizDwxw6aEbszbhL6tnmXDPuRDiWfEzS6oqqM3jg13zXs7M
+address: DU6fgcikgcBNqDRYcyr4h3Fa2wqmv2bGX4
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DU6fgcikgcBNqDRYcyr4h3Fa2wqmv2bGX4\x0A"
+address: D9HjzVgk8EnRH2YGFgQhRByChyoZL9Lb2y
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D9HjzVgk8EnRH2YGFgQhRByChyoZL9Lb2y\x0A"
+address: DDwhJ2QvNpyx7iVUfTtnu8mNkZcH8zkyNj
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DDwhJ2QvNpyx7iVUfTtnu8mNkZcH8zkyNj\x0A"
+address: DJXzeeNdt4YCmbRUGGJSDZujmvaSU1eq8q
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DJXzeeNdt4YCmbRUGGJSDZujmvaSU1eq8q\x0A"
+address: DM6DDfZ1vrrnN46JUstu5p4Lx7oUDgErrZ
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DM6DDfZ1vrrnN46JUstu5p4Lx7oUDgErrZ\x0A"
+address: D9XNr6wGsyCeq3NUyNw7FxxKQoaoMNHd6D
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D9XNr6wGsyCeq3NUyNw7FxxKQoaoMNHd6D\x0A"
+shown: DU6fgcikgcBNqDRYcyr4h3Fa2wqmv2bGX4
+shown: D9HjzVgk8EnRH2YGFgQhRByChyoZL9Lb2y
+shown: DDwhJ2QvNpyx7iVUfTtnu8mNkZcH8zkyNj
+shown: DJXzeeNdt4YCmbRUGGJSDZujmvaSU1eq8q
+shown: DM6DDfZ1vrrnN46JUstu5p4Lx7oUDgErrZ
+shown: D9XNr6wGsyCeq3NUyNw7FxxKQoaoMNHd6D
+
+[wallet 3]
+coin: ZEC
+phrase: zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong
+passphrase: "TREZOR"
+seed: ac27495480225222079d7be181583751e86f571027b0497b5b5d11218e0a8a13332572917f0f8e5a589620c6f15b11c61dee327651a14c34e18231052e48c069
+root private: xprv9s21ZrQH143K2V4oox4M8Zmhi2Fjx5XK4Lf7GKRvPSgydU3mjZuKGCTg7UPiBUD7ydVPvSLtg9hjp7MQTYsW67rZHAXeccqYqrsx8LcXnyd
+account private: xprv9xkAnkr5Af7AkJCSawWU7LhQioYoovdGpCrovJ15dCSLKqLPdciMaqShWzp5fuT4evLNuZ993LynmD4ijsVyCD5yC2MEHs1fFUgs6ALnzXK
+account public: xpub6BjXCGNy12fTxnGugy3UUUe9GqPJDPM8BRnQigQhBXyKCdfYBA2c8dmBNG6bdJ9XTtcMRMJWcEtC2Lh6WwaMzfJ4XYC8bw6f2QvTWLwsaLp
+branch private: xprv9zwYe1LqM8igPQCGnR1uzrzM3enKM13MxBBqiBwhGWpm1tsuZWnrv2ouWxY6DHSPxGzp3WkxpEjyU2YRAbCkbWcwqPXrqgjVtm1irAmW7XJ
+branch public: xpub6Dvu3WsjBWGybtGjtSYvMzw5bgcokTmDKQ7SWaMJprMjthD47477Tq8PNGhguzwWgdtQgWULwS2ojWnecQP5GAugPajV9u6vNXCA8Vpy8PE
+address: t1agTn6aNHF4Y7cQ7uDZ9dfoZ9f329hDNqi
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1agTn6aNHF4Y7cQ7uDZ9dfoZ9f329hDNqi\x0A"
+address: t1Wgkwuj3bWY4eC4drMijtwB12BG3Kt9ESU
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1Wgkwuj3bWY4eC4drMijtwB12BG3Kt9ESU\x0A"
+address: t1XHFWYFcJAyfFtuJzsyd2WGEvDwpMk88HZ
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1XHFWYFcJAyfFtuJzsyd2WGEvDwpMk88HZ\x0A"
+address: t1PswEr6NmMhWhKW5MTgH5s8Bc9FEkLh4rs
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1PswEr6NmMhWhKW5MTgH5s8Bc9FEkLh4rs\x0A"
+address: t1SHK6JSU5wembJWZ7NhunrLtKXFf3kWhJe
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1SHK6JSU5wembJWZ7NhunrLtKXFf3kWhJe\x0A"
+address: t1RJaMGDZU4MNxDzaKPquQn5oiJnJRASwcP
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1RJaMGDZU4MNxDzaKPquQn5oiJnJRASwcP\x0A"
+shown: t1agTn6aNHF4Y7cQ7uDZ9dfoZ9f329hDNqi
+shown: t1Wgkwuj3bWY4eC4drMijtwB12BG3Kt9ESU
+shown: t1XHFWYFcJAyfFtuJzsyd2WGEvDwpMk88HZ
+shown: t1PswEr6NmMhWhKW5MTgH5s8Bc9FEkLh4rs
+shown: t1SHK6JSU5wembJWZ7NhunrLtKXFf3kWhJe
+shown: t1RJaMGDZU4MNxDzaKPquQn5oiJnJRASwcP
+
+[wallet 4]
+coin: BTC
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon agent
+passphrase: "TREZOR"
+seed: 035895f2f481b1b0f01fcf8c289c794660b289981a78f8106447707fdd9666ca06da5a9a565181599b79f53b844d8a71dd9f439c52a3d7b3e8a79c906ac845fa
+root private: xprv9s21ZrQH143K3mEDrypcZ2usWqFgzKB6jBBx9B6GfC7fu26X6hPRzVjzkqkPvDqp6g5eypdk6cyhGnBngbjeHTe4LsuLG1cCmKJka5SMkmU
+account private: xprv9zSgXttEv6qFiiqWmbyfqd72uWophz5dnUiwqCgguBxbEoxexgnXkaNoo2ADLT8GiVrr6oMYq8RHUqVWTcj4cFYbzH8yC8rNrMREtFJjqKN
+account public: xpub6DS2wQR8kUPYwCuysdWgCm3mTYeK7SoV9heYdb6JTXVa7cHoWE6nJNhHeJmrpbytNpfozQ8p8zkgkPUBsxEf8VR8eiERQkivL4hdAzqZWKC
+branch private: xprvA1tpEwpYyPx4g27R66xWkAgF7JgFbxCtwJGR57TpmpWwDZENYf1E2JQF7GstAGubCTWQoShDyCtdUBS444gqoQjjR4QaGoM1LayBJVfcnST
+branch public: xpub6EtAeTMSomWMtWBtC8VX7JcyfLWk1QvkJXC1sVsSLA3v6MZX6CKUa6iixYnSFE5676j9EW3zqAWEfs9EBMPtMtZYYa7TYhSnznorkXHZ7qQ
+address: 16Cdou1mppdsajMH5wkBq4bGT4igTtn1pZ
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:16Cdou1mppdsajMH5wkBq4bGT4igTtn1pZ\x0A"
+address: 1BjJ5mArMxMfQz2sXMC3A4K94QPJ7dZNwm
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1BjJ5mArMxMfQz2sXMC3A4K94QPJ7dZNwm\x0A"
+address: 1HukPPnYqL4jCakxzwEcQi22DT7FHPeUCz
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1HukPPnYqL4jCakxzwEcQi22DT7FHPeUCz\x0A"
+address: 1KmnWz3GhezD3kKiVSNVFdSXAJkvW3qBzD
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1KmnWz3GhezD3kKiVSNVFdSXAJkvW3qBzD\x0A"
+address: 1DsRGimhEKG9uyLto8sjFWnEmE9eA7aDRt
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1DsRGimhEKG9uyLto8sjFWnEmE9eA7aDRt\x0A"
+address: 1DZVt65Z7PJifKQx2nVnAoaawzCar9Sz3E
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1DZVt65Z7PJifKQx2nVnAoaawzCar9Sz3E\x0A"
+shown: 16Cdou1mppdsajMH5wkBq4bGT4igTtn1pZ
+shown: 1BjJ5mArMxMfQz2sXMC3A4K94QPJ7dZNwm
+shown: 1HukPPnYqL4jCakxzwEcQi22DT7FHPeUCz
+shown: 1KmnWz3GhezD3kKiVSNVFdSXAJkvW3qBzD
+shown: 1DsRGimhEKG9uyLto8sjFWnEmE9eA7aDRt
+shown: 1DZVt65Z7PJifKQx2nVnAoaawzCar9Sz3E
+
+[wallet 5]
+coin: ETH
+phrase: legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal will
+passphrase: "TREZOR"
+seed: f2b94508732bcbacbcc020faefecfc89feafa6649a5491b8c952cede496c214a0c7b3c392d168748f2d4a612bada0753b52a1c7ac53c1e93abd5c6320b9e95dd
+root private: xprv9s21ZrQH143K3Lv9MZLj16np5GzLe7tDKQfVusBni7toqJGcnKRtHSxUwbKUyUWiwpK55g1DUSsw76TF1T93VT4gz4wt5RM23pkaQLnvBh7
+account private: xprv9yj4K92pxwGSPE4HZLdCUykZjQzCT3mNSuAaLu6aFN4EztMKnMZDf15y5PQNnTknMUL8AcYv7uH7rWimS37rxhvR4QyuhjvGoQp7KNSrtnU
+account public: xpub6CiQieZioJpjbi8kfNACr7hJHSpgrWVDp86B9HWBohbDsggUKtsUCoQSvfKL1Rse4Bdzb8KfQURkwKeCBierBfqw3ATeAP3ACoUasg6zY4w
+branch private: xprvA14mXpHckBdRhihvmckct9ZMJYGmy4XdWNtQ5eBXF4e8hNxLGYay4fHezvgMggvix6LEJeckf7dvNR52gaWDzDkPdG2d4EQHVbdpqGCsfSG
+branch public: xpub6E47wKpWaZBivCnPseHdFHW5ra7GNXFUsbozt2b8oQB7aBHUp5uDcTc8rD1Pn5N86uhryd3QkypmubfEhh79hEWzfUyTYUbufnZJNdF3Rpc
+address: 0x2ddc23d8400729462b61b2e99ea87defbb678f58
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x2ddc23d8400729462b61b2e99ea87defbb678f58\x0A"
+address: 0xda566925c7fd47fe3b4306103b6285fb15a63558
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xda566925c7fd47fe3b4306103b6285fb15a63558\x0A"
+address: 0x49ae55851c16a47912b03ae4e7b5cfe6f85e32d0
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x49ae55851c16a47912b03ae4e7b5cfe6f85e32d0\x0A"
+address: 0x61d14d7dfd33a531cc132078f92c905735b9da39
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x61d14d7dfd33a531cc132078f92c905735b9da39\x0A"
+address: 0x852650e5912dea9a5d15f80124235eb402ee81bc
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x852650e5912dea9a5d15f80124235eb402ee81bc\x0A"
+address: 0xb0d6821725884703390c1a6576b8a88feab3a1a7
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xb0d6821725884703390c1a6576b8a88feab3a1a7\x0A"
+shown: 0x2DDC23D8400729462b61b2e99eA87DefBB678f58
+shown: 0xDa566925c7FD47Fe3B4306103B6285FB15A63558
+shown: 0x49aE55851c16a47912b03ae4e7B5cFe6f85e32d0
+shown: 0x61D14d7Dfd33a531cc132078F92c905735b9da39
+shown: 0x852650E5912dEA9a5d15F80124235eb402eE81bC
+shown: 0xb0d6821725884703390c1A6576b8a88FEAb3a1a7
+
+[wallet 6]
+coin: DOGE
+phrase: letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter always
+passphrase: "TREZOR"
+seed: 107d7c02a5aa6f38c58083ff74f04c607c2d2c0ecc55501dadd72d025b751bc27fe913ffb796f841c49b1d33b610cf0e91d3aa239027f5e99fe4ce9e5088cd65
+root private: dgpv51eADS3spNJh9Mfsy3KUaCSkVb2cg1r8KQZuFmkUjGeicvjSeJgupLNHBGqbjoeHzCHfhX4D6mFTvpaMe7BrGmwdpbhqgsU6gq6o3uLnGYo
+account private: dgpv57egQ8mjKJHB2SmcuG7YcEePVsuQB4NodtbmxP9b2KeauPTAxAw1psQqgzo3wati9NXHkebWFj1PZwzxWCqYkEs3FwuSDyaqp6iZnkR3PQy
+account public: dgub8rXhjphcsSwWKJRmwVjWj6ByxSH31BQWvVNz7VYZpShbTSZsMwUnUApVGCfJhFTiqa2ttC4ntV7be3rBXDyKVJbgAXpjHS2EKYbr1LFEADS
+branch private: dgpv59k1FRZmsXAynQFKVgfNqtvTiH638fKcJQpqtL23D7fnAVL7SWLpnXU9wkzotbEyA6ra4k9GvEHyRjWRP8ufPjJfSkK8LSQJZZyvZiaRr3s
+branch public: dgub8td2b7VfRfqK5FuUXvHLxkU4AqTfxnMKb1c43SR21EiniYSorGtbRpsoX1NNVhkC2PtUcPsmpTjS7BGRsHsiboXfaYoHMTGcbWwyaW2T2YQ
+address: D93PQ9nirwRWdy39nkXAKeXMxLvEzLWSba
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D93PQ9nirwRWdy39nkXAKeXMxLvEzLWSba\x0A"
+address: DFPW7roSR6JAbtsmKgVXNK4fTFPbDNW35Z
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DFPW7roSR6JAbtsmKgVXNK4fTFPbDNW35Z\x0A"
+address: D9193psbhP6P8eJXJqXjuSccewME5xuK1K
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D9193psbhP6P8eJXJqXjuSccewME5xuK1K\x0A"
+address: DPAbKTEB7o5TWm5tvzB3W3XJQZuTYQRNqm
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DPAbKTEB7o5TWm5tvzB3W3XJQZuTYQRNqm\x0A"
+address: DBXLzDCpw2EmHtnDDcAF9LXbjPB5QAzZ4v
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DBXLzDCpw2EmHtnDDcAF9LXbjPB5QAzZ4v\x0A"
+address: DHjUzo6pYeapyjNzE3ueUdFeY85T7MTaMK
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DHjUzo6pYeapyjNzE3ueUdFeY85T7MTaMK\x0A"
+shown: D93PQ9nirwRWdy39nkXAKeXMxLvEzLWSba
+shown: DFPW7roSR6JAbtsmKgVXNK4fTFPbDNW35Z
+shown: D9193psbhP6P8eJXJqXjuSccewME5xuK1K
+shown: DPAbKTEB7o5TWm5tvzB3W3XJQZuTYQRNqm
+shown: DBXLzDCpw2EmHtnDDcAF9LXbjPB5QAzZ4v
+shown: DHjUzo6pYeapyjNzE3ueUdFeY85T7MTaMK
+
+[wallet 7]
+coin: ZEC
+phrase: zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo when
+passphrase: "TREZOR"
+seed: 0cd6e5d827bb62eb8fc1e262254223817fd068a74b5b449cc2f667c3f1f985a76379b43348d952e2265b4cd129090758b3e3c2c49103b5051aac2eaeb890a528
+root private: xprv9s21ZrQH143K36Ao5jHRVhFGDbLP6FCx8BEEmpru77ef3bmA928BxsqvVM27WnvvyfWywiFN8K6yToqMaGYfzS6Db1EHAXT5TuyCLBXUfdm
+account private: xprv9ycz47P7Uu1otKaVHrneyjVFnYvGPuS7TaZPz9rpewXN2QbdyJDJage3z7pY1KmWwZo75s9ret56gmiJcYKsdek17rK2LX5SKmi27vemeuF
+account public: xpub6CcLTcv1KGa76oexPtKfLsRzLakkoN9xpoUznYGSDH4LuCvnWqXZ8UxXqQtQcz4tRyv3Vc3RECVs5Hug9Y2z488pajQCXY5zg7U38mYk5PX
+branch private: xprvA1cKa2tMoWsgskeqMgKrMWPy8YbmiWT9PJYqHZURJaQ7rJ9GnuxGP5CaZq6PSsPjbS9hxNF3jTRSsR8NxhHbh8vQWkfEgKCKQc2Gh8GrQPg
+branch public: xpub6EbfyYRFdtRz6EjJThrrieLhgaSG7yAzkXUS5wt2ruw6j6URLTGWvsX4R6sCDwUcrTHEdpE3BPBni4ASZXFVWoTLUsYYvSc886MiAbae2fH
+address: t1auyMdiRnQMYygE2NbC7PAo2D9hHtCtGHD
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1auyMdiRnQMYygE2NbC7PAo2D9hHtCtGHD\x0A"
+address: t1UdfH2LLcRN9cX8ojFftrXM5SYFhvsufeX
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1UdfH2LLcRN9cX8ojFftrXM5SYFhvsufeX\x0A"
+address: t1WaB9koW57hEuGpgRDyV4GMgyrZa735AzN
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1WaB9koW57hEuGpgRDyV4GMgyrZa735AzN\x0A"
+address: t1QxkcX2HFgvRMZjkSXxuZjyCAmAqV2Ub5K
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1QxkcX2HFgvRMZjkSXxuZjyCAmAqV2Ub5K\x0A"
+address: t1WcwTKGVYS1SvPBA2J5jSrxjc2LbKE21Vm
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1WcwTKGVYS1SvPBA2J5jSrxjc2LbKE21Vm\x0A"
+address: t1QrEDhtaJD2fMADgdJK3x2DVosFFs54Ykk
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1QrEDhtaJD2fMADgdJK3x2DVosFFs54Ykk\x0A"
+shown: t1auyMdiRnQMYygE2NbC7PAo2D9hHtCtGHD
+shown: t1UdfH2LLcRN9cX8ojFftrXM5SYFhvsufeX
+shown: t1WaB9koW57hEuGpgRDyV4GMgyrZa735AzN
+shown: t1QxkcX2HFgvRMZjkSXxuZjyCAmAqV2Ub5K
+shown: t1WcwTKGVYS1SvPBA2J5jSrxjc2LbKE21Vm
+shown: t1QrEDhtaJD2fMADgdJK3x2DVosFFs54Ykk
+
+[wallet 8]
+coin: BTC
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art
+passphrase: "TREZOR"
+seed: bda85446c68413707090a52022edd26a1c9462295029f2e60cd7c4f2bbd3097170af7a4d73245cafa9c3cca8d561a7c3de6f5d4a10be8ed2a5e608d68f92fcc8
+root private: xprv9s21ZrQH143K32qBagUJAMU2LsHg3ka7jqMcV98Y7gVeVyNStwYS3U7yVVoDZ4btbRNf4h6ibWpY22iRmXq35qgLs79f312g2kj5539ebPM
+account private: xprv9zRCqLPie7vUnPYfwoDE7tyA5djgC9RESmQJyob34Br2d1RufZpArD6BT5cSehpCWUh5XrUdHGjaBm89pj3uHjzv5utZ8WCrkxmwJpVfqeQ
+account public: xpub6DQZEqvcUVUmzsd93pkEV2utdfaAbc95ozKunBzecXP1Vom4D78RQ1QfJPF9cLG5jawrpaopqg1PqTUEPwgkTLQ2H6WjFZ4hB9NBe2RG6Rx
+branch private: xprvA2HDZpZK18Jsi1YvHTMi4z6uMkBbQ2pK41SLtnGnJbZa4Lqn1LiH2PZBqsJAaKBYP9mBw2LPKxt9UPB4Sxo5d8pcycZnJdjuS3cWH254fy9
+branch public: xpub6FGZyL6CqVsAvVdPPUtiS83dun25oVYAREMwhAgPrw6Yw9AvYt2XaBsfh9vU2c3D8sFzkGJLRvSwzmXqXAkyGkp4HukWh7oJA7Uf8cotZ4B
+address: 12Wr5H8qyTZ3XwpwZDJDjdimS1doBoj19u
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:12Wr5H8qyTZ3XwpwZDJDjdimS1doBoj19u\x0A"
+address: 1EUW94V4ExRFEYbx4V6EDFsGjqC64yjx6b
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1EUW94V4ExRFEYbx4V6EDFsGjqC64yjx6b\x0A"
+address: 16mx7ebkVq8mbMHf9aXdEPazew3vsGAeeN
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:16mx7ebkVq8mbMHf9aXdEPazew3vsGAeeN\x0A"
+address: 1FgDFWjbBBk8pjDm7Z2iwYjoXnk79BrZ4g
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1FgDFWjbBBk8pjDm7Z2iwYjoXnk79BrZ4g\x0A"
+address: 1pQrmvvZffJf6T9YNbkBWwygc492KXcYa
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1pQrmvvZffJf6T9YNbkBWwygc492KXcYa\x0A"
+address: 1NQiRMePef2jxoA51WJcm5oAT5ZNMLuMC2
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1NQiRMePef2jxoA51WJcm5oAT5ZNMLuMC2\x0A"
+shown: 12Wr5H8qyTZ3XwpwZDJDjdimS1doBoj19u
+shown: 1EUW94V4ExRFEYbx4V6EDFsGjqC64yjx6b
+shown: 16mx7ebkVq8mbMHf9aXdEPazew3vsGAeeN
+shown: 1FgDFWjbBBk8pjDm7Z2iwYjoXnk79BrZ4g
+shown: 1pQrmvvZffJf6T9YNbkBWwygc492KXcYa
+shown: 1NQiRMePef2jxoA51WJcm5oAT5ZNMLuMC2
+
+[wallet 9]
+coin: ETH
+phrase: legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth title
+passphrase: "TREZOR"
+seed: bc09fca1804f7e69da93c2f2028eb238c227f2e9dda30cd63699232578480a4021b146ad717fbb7e451ce9eb835f43620bf5c514db0f8add49f5d121449d3e87
+root private: xprv9s21ZrQH143K3Y1sd2XVu9wtqxJRvybCfAetjUrMMco6r3v9qZTBeXiBZkS8JxWbcGJZyio8TrZtm6pkbzG8SYt1sxwNLh3Wx7to5pgiVFU
+account private: xprv9zWkcK2kidUeNopUyPUrhNmtPZLvhtycWUDoZUZNvVXt3Bg5YyvD54aTNAC1WWXEJUVmXWKPfWtt7yRNiaa7nkV5YYZbGrCebq6L8LRsiPN
+account public: xpub6DW71pZeZ12wbHtx5R1s4WicwbBR7MhTsh9QMrxzUq4ruz1E6XETcrtwDRanP3YEgJ5nNZT24diPqWDdMkHNJ5goMMBtQe8ojXqq9v8tc9h
+branch private: xprvA2GgfaPvBZq1XuHaf2ttw2xU59PiRtba8nRn4bxUoPnaJrpLtXjXS1j8B1CkN6pqMnkc51nQTGvsxB1d2oo1ZGe29xrof29ghNSm1DVgNG8
+branch public: xpub6FG355vp1wPJkPN3m4RuJAuCdBECqMKRW1MNrzN6MjKZBf9VS53myp3c2Hk7Ag69YDc36NZyvHVGiuAJifzzX66KoUxXAuvgu21RzKG1Zz4
+address: 0xa518bd18b6cc8a6b4642f5e71fd00302961de3a3
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xa518bd18b6cc8a6b4642f5e71fd00302961de3a3\x0A"
+address: 0x9679ba36218fddafba586ad9b465baa54410cac4
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x9679ba36218fddafba586ad9b465baa54410cac4\x0A"
+address: 0x442305ce4bd8a7399ef717efa297e8569f38fa64
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x442305ce4bd8a7399ef717efa297e8569f38fa64\x0A"
+address: 0x17775b4efa2f03b4b661a32fe0e981089763a281
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x17775b4efa2f03b4b661a32fe0e981089763a281\x0A"
+address: 0x613cef7eec5ad9b6ed1a8e789d104d5d648dbb37
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x613cef7eec5ad9b6ed1a8e789d104d5d648dbb37\x0A"
+address: 0x86b7063877222ff3e48554087b1941afe77de2e1
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x86b7063877222ff3e48554087b1941afe77de2e1\x0A"
+shown: 0xa518BD18b6Cc8A6B4642F5E71fD00302961dE3a3
+shown: 0x9679ba36218fddAFbA586ad9B465baa54410Cac4
+shown: 0x442305Ce4bd8a7399EF717EFa297E8569f38FA64
+shown: 0x17775B4EfA2f03B4B661a32fE0E981089763A281
+shown: 0x613CEF7eEC5AD9B6ED1a8e789D104d5d648Dbb37
+shown: 0x86b7063877222fF3E48554087b1941Afe77dE2E1
+
+[wallet 10]
+coin: DOGE
+phrase: letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless
+passphrase: "TREZOR"
+seed: c0c519bd0e91a2ed54357d9d1ebef6f5af218a153624cf4f2da911a0ed8f7a09e2ef61af0aca007096df430022f7a2b6fb91661a9589097069720d015e4e982f
+root private: dgpv51eADS3spNJh94jTmTGBijXDWbuJbZHzpHwcTe429K8mVf8HqdpzZxGSoS5HueZ8w64jWFVPZAC1VVBhi7rpALbH9hAhGh8dNQna9634LE7
+account private: dgpv57e3fUgdH3Lbgj2iuMUPAVhDFERCFtBzuoqRuBn9gBnjUPsGRezDyDWhbNP6erRK7DkKFvVcS2y4kzYvEhZxWZCNjKyRFD6RpD9LtJB1PQp
+account public: dgub8rX51AcWqBzvyagswb6MHMEohnnq61DiCQce4JB8UJqk2SyxqRXzcWvMAbQggV8oB99DHgzJPMNfRANmGfwni2YLuo3xdX6C7GCYJxmmVtt
+branch private: dgpv5AjFHLrMLFUHNgEUzADGfbHjP1n1oYEKkSJSv9UYUJz2PPXrpNeTMpstyX5ebEPUP4TwEa9ZQp1zQVaJLmpMyPBYLNaVD51dWvV87bE9aMz
+branch public: dgub8ucGd2nEtQ8cfXte2PqEnSqKqa9edfG3335f5FsXGS32wSeZE9CE18HYYiiRNsuexwJWdBSV9JTBmiXbU4FErY9hjNJbGcwng2hLEoASAM5
+address: DEheH7pXRNU9GKumBz7eJ2iJCmH4dW74NR
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DEheH7pXRNU9GKumBz7eJ2iJCmH4dW74NR\x0A"
+address: DLur94soJCmQdmiUELKYZcPxnABvmGo1gU
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DLur94soJCmQdmiUELKYZcPxnABvmGo1gU\x0A"
+address: D5tx7njKArdMiT9GJLwYAyRFV2RQ5bXmhP
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D5tx7njKArdMiT9GJLwYAyRFV2RQ5bXmhP\x0A"
+address: DFdmqwxhWNfSjerHHX5Xm4QY7xWEfwQtQm
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DFdmqwxhWNfSjerHHX5Xm4QY7xWEfwQtQm\x0A"
+address: DPq4FGe6cEC9BoCeGD59YkjpgfV6X3Kjur
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DPq4FGe6cEC9BoCeGD59YkjpgfV6X3Kjur\x0A"
+address: DEuHwC2ZiuBzAwbcVKt6KW1L8JtnFW5RVG
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DEuHwC2ZiuBzAwbcVKt6KW1L8JtnFW5RVG\x0A"
+shown: DEheH7pXRNU9GKumBz7eJ2iJCmH4dW74NR
+shown: DLur94soJCmQdmiUELKYZcPxnABvmGo1gU
+shown: D5tx7njKArdMiT9GJLwYAyRFV2RQ5bXmhP
+shown: DFdmqwxhWNfSjerHHX5Xm4QY7xWEfwQtQm
+shown: DPq4FGe6cEC9BoCeGD59YkjpgfV6X3Kjur
+shown: DEuHwC2ZiuBzAwbcVKt6KW1L8JtnFW5RVG
+
+[wallet 11]
+coin: ZEC
+phrase: zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo vote
+passphrase: "TREZOR"
+seed: dd48c104698c30cfe2b6142103248622fb7bb0ff692eebb00089b32d22484e1613912f0a5b694407be899ffd31ed3992c456cdf60f5d4564b8ba3f05a69890ad
+root private: xprv9s21ZrQH143K2WFF16X85T2QCpndrGwx6GueB72Zf3AHwHJaknRXNF37ZmDrtHrrLSHvbuRejXcnYxoZKvRquTPyp2JiNG3XcjQyzSEgqCB
+account private: xprv9yC7d2WdL7Jh3hb9Mmrc7Eqf9eYZB16dPq2u3AEbSeV9h4SjuhCDmYQoJokwm2etGYsezE89jnqVnM1sfZznYm5SSHguMmv86jyYvxysXx4
+account public: xpub6CBU2Y3XAUrzGBfcToPcUNnPhgP3aTpUm3xVqYeCzz28ZrmtTEWUKLjHA3U7DVzWaR9aCfRi5hKEE2KHGw3KiXpQ73JUhL8Yctb4W9gFEuU
+branch private: xprvA127zTRCbU9PDMjY6hy2t7CYEyMMd4skKjM6y4FKjHJ88v7N9EjwEJyEJ9Knair9Sx8En4WMZjoeT4cnqCfpCKKYsXNnLn8cPSo2GCQhWyS
+branch public: xpub6E1UPxx6RqhgRqp1CjW3FF9Go1Br2XbbgxGhmSewHcq71iSWgn4Bn7Hi9QwcWgZyhY1ApnwRnbLitjL9T47ieFAnbMLyL3rxXkcJGxEmEYM
+address: t1KiBSeCh5EbmXWz6952Gsb5bk4tprBwY54
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1KiBSeCh5EbmXWz6952Gsb5bk4tprBwY54\x0A"
+address: t1bzgMPAeekSLjHn4WgW1Eq9kzyuDwmvpQP
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1bzgMPAeekSLjHn4WgW1Eq9kzyuDwmvpQP\x0A"
+address: t1XFmjJhwMPvGcdfamLpYAKf4JUzvZ2wJsS
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1XFmjJhwMPvGcdfamLpYAKf4JUzvZ2wJsS\x0A"
+address: t1crka7apiZ1iJe71PmwvnYNMQnukaiRDt6
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1crka7apiZ1iJe71PmwvnYNMQnukaiRDt6\x0A"
+address: t1g6SdWEx5xXGpfj7NgWDq8zsxvQampZFLX
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1g6SdWEx5xXGpfj7NgWDq8zsxvQampZFLX\x0A"
+address: t1QuJFYkbtJT7NbAq53wTbrosmLRuSfK64t
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1QuJFYkbtJT7NbAq53wTbrosmLRuSfK64t\x0A"
+shown: t1KiBSeCh5EbmXWz6952Gsb5bk4tprBwY54
+shown: t1bzgMPAeekSLjHn4WgW1Eq9kzyuDwmvpQP
+shown: t1XFmjJhwMPvGcdfamLpYAKf4JUzvZ2wJsS
+shown: t1crka7apiZ1iJe71PmwvnYNMQnukaiRDt6
+shown: t1g6SdWEx5xXGpfj7NgWDq8zsxvQampZFLX
+shown: t1QuJFYkbtJT7NbAq53wTbrosmLRuSfK64t
+
+[wallet 12]
+coin: BTC
+phrase: ozone drill grab fiber curtain grace pudding thank cruise elder eight picnic
+passphrase: "TREZOR"
+seed: 274ddc525802f7c828d8ef7ddbcdc5304e87ac3535913611fbbfa986d0c9e5476c91689f9c8a54fd55bd38606aa6a8595ad213d4c9c9f9aca3fb217069a41028
+root private: xprv9s21ZrQH143K2oZ9stBYpoaZ2ktHj7jLz7iMqpgg1En8kKFTXJHsjxry1JbKH19YrDTicVwKPehFKTbmaxgVEc5TpHdS1aYhB2s9aFJBeJH
+account private: xprv9yCcJCuGC5QHgp8AtQjv6RYyDYTkhXvsVBjoPr1FbvZZxCyEuzBtAb3eHtoe4GzoZbE7Zh2LyXU9qF1vxgqCQWYTUPw1MbKUF5c3DCuJcDv
+account public: xpub6CBxhiSA2SxauJCdzSGvTZVhmaJF6zeirQfQCEQsAG6Yq1JPTXW8iPN89CBLQWxiJgyvdiqkadezzKeCRrD2XEp6wM9hWfFyFiu3o6egrHy
+branch private: xprvA2DEG4M6EduHR1Vfdo1niAKLToX2o5A6YWWibjqtARYcAQRYyjJ4LmFL5Bq53scaMow4dqsVm6arj9ZC5Gu38sx3xTsRHzBcBvXWvoPogoj
+branch public: xpub6FCafZsz51TadVa8jpYo5JG51qMXCXswujSKQ8FVim5b3CkhXGcJtZZovUeBA1oPazUnp1QYpM6SuaH3Fu8XQhkn7JoY5H1WrXRQ1bGrvPa
+address: 157WfKUyK9Nmm4yMhqgwaXBBASEvmUXVyf
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:157WfKUyK9Nmm4yMhqgwaXBBASEvmUXVyf\x0A"
+address: 17WUSh6sCrdbwapm33Dss58arzgm47FT4W
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:17WUSh6sCrdbwapm33Dss58arzgm47FT4W\x0A"
+address: 17bakrgG8wWSpXYB6KKjm34FNFvA9EM954
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:17bakrgG8wWSpXYB6KKjm34FNFvA9EM954\x0A"
+address: 1DX5TTXSxegevrgkZh1npbByaitT8hqPtY
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1DX5TTXSxegevrgkZh1npbByaitT8hqPtY\x0A"
+address: 14NYtyi6nzNbkKTPdKmKyDN1TBdg2QkP4u
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:14NYtyi6nzNbkKTPdKmKyDN1TBdg2QkP4u\x0A"
+address: 1H9BLUrVCHhPy1ULPA4LXFQpmnUMtJhRg2
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1H9BLUrVCHhPy1ULPA4LXFQpmnUMtJhRg2\x0A"
+shown: 157WfKUyK9Nmm4yMhqgwaXBBASEvmUXVyf
+shown: 17WUSh6sCrdbwapm33Dss58arzgm47FT4W
+shown: 17bakrgG8wWSpXYB6KKjm34FNFvA9EM954
+shown: 1DX5TTXSxegevrgkZh1npbByaitT8hqPtY
+shown: 14NYtyi6nzNbkKTPdKmKyDN1TBdg2QkP4u
+shown: 1H9BLUrVCHhPy1ULPA4LXFQpmnUMtJhRg2
+
+[wallet 13]
+coin: ETH
+phrase: gravity machine north sort system female filter attitude volume fold club stay feature office ecology stable narrow fog
+passphrase: "TREZOR"
+seed: 628c3827a8823298ee685db84f55caa34b5cc195a778e52d45f59bcf75aba68e4d7590e101dc414bc1bbd5737666fbbef35d1f1903953b66624f910feef245ac
+root private: xprv9s21ZrQH143K3uT8eQowUjsxrmsA9YUuQQK1RLqFufzybxD6DH6gPY7NjJ5G3EPHjsWDrs9iivSbmvjc9DQJbJGatfa9pv4MZ3wjr8qWPAK
+account private: xprv9y9C7KbLZr8BCRH1uavU3tj6ZvKb5VCc7GcQUBhpNdyoe9itFeUxmqDuW4j8qjJ5SuB9E6jgaMQDUz9fSAwgSxBkocGziBDgKxmoRr3fehz
+account public: xpub6C8YWq8EQDgUQuMV1cTUR2fq7xA5UwvTUVY1Ga7RvyWnWx42oBoDKdYPMJD9wq4yVL1GkBooofheeMrcDDWnMgPf2j8NUJT6DkYH6oxHjhd
+branch private: xprvA1E96jbje5D4K2y3QVrwHWE3DaUqUfbzskb6tMwLZZYKzZK5bvwaQXbD7AJk6zFKxekK4vb6D8gg2cGo8GBRYh9kfdre8FTS551pHT4qBUZ
+branch public: xpub6EDVWF8dUSmMXX3WWXPweeAmmcKKt8KrEyWhgkLx7u5JsMeE9UFpxKugxT7BCVBFF2Wgy9cbR4qMtn1TfkwZJx92P3wqaJk9Chndct9TDjH
+address: 0x4ecdb9722959608a43a2406856e5c10be31d1909
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x4ecdb9722959608a43a2406856e5c10be31d1909\x0A"
+address: 0xc3444a87865e51a697db014cd72ef246d819b1f4
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xc3444a87865e51a697db014cd72ef246d819b1f4\x0A"
+address: 0xeab7397205eb78621133fdd5e004f08db5935661
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xeab7397205eb78621133fdd5e004f08db5935661\x0A"
+address: 0x8670bf5e1c6785db35df371dbe3a26549b9d63fa
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x8670bf5e1c6785db35df371dbe3a26549b9d63fa\x0A"
+address: 0x174a9d688cd25b9f95d2b8fcff9d4696b8d1ab14
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x174a9d688cd25b9f95d2b8fcff9d4696b8d1ab14\x0A"
+address: 0x3a3cbb5badcf890fb73c48e645aa5a1952ac9448
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x3a3cbb5badcf890fb73c48e645aa5a1952ac9448\x0A"
+shown: 0x4ECDB9722959608A43a2406856E5c10bE31D1909
+shown: 0xc3444a87865E51A697db014cD72EF246d819B1F4
+shown: 0xEaB7397205eB78621133fdD5E004f08DB5935661
+shown: 0x8670BF5e1c6785Db35dF371dBE3A26549b9d63fa
+shown: 0x174A9D688CD25b9f95D2b8fcfF9D4696b8D1aB14
+shown: 0x3A3CbB5BaDcF890fb73C48e645aA5a1952aC9448
+
+[wallet 14]
+coin: DOGE
+phrase: hamster diagram private dutch cause delay private meat slide toddler razor book happy fancy gospel tennis maple dilemma loan word shrug inflict delay length
+passphrase: "TREZOR"
+seed: 64c87cde7e12ecf6704ab95bb1408bef047c22db4cc7491c4271d170a1b213d20b385bc1588d9c7b38f1b39d415665b8a9030c9ec653d75e65f847d8fc1fc440
+root private: dgpv51eADS3spNJh8Pjr54b3Vj4fcYdSeAYjaeNK9iQoevfQYyq3Hx3q5xwG6RGiptDHZkoU2wRYZvVLzn4rgxLFzyewx8px4pJ25XmSPXoXzdX
+account private: dgpv58fNW31xdvAiahYCckc7xV2W54cQV4boBEgHBFvfMwU8aRv8SSf5yUARCqBkcsQw1QUkMyj69twozxf4QGyeY3WaEuziCSdHqXVMJSCTFig
+account public: dgub8sYPqiwrC4q3sZCMezE65La6Xcz3KBdWTqTVLNKeA4X98V2prDCrcma4n6iqVV4m7qTk5GiZH1agARmGuhKUbQrhJNbVdssiwsBHBvu9q6D
+branch private: dgpv59PuMBJCWMRVuD25ogZAnakVPKmjHY577PAaaj8XffUEkYTDzMKfSdeniRQo3bzFHVyHGabHSs4Tx4HGiJHuciZE1L9KHPXKEDJtuE9Cp9k
+branch public: dgub8tGvgsE64W5qC4gEqvB8uSJ5qt9N7f6pPywnjqXWTnXFJbZvQ7sS5w4SHf2rxLwySEM2XRaoQyVQ2fPfS9BywvDQcfenoZpL5gujoLeT86w
+address: DQbEDL1ts52xtj3DD8VqMjYh43xGqS3nKo
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DQbEDL1ts52xtj3DD8VqMjYh43xGqS3nKo\x0A"
+address: DUNo933RxPTAC5vzui4mUYbH7KznqY99Wg
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DUNo933RxPTAC5vzui4mUYbH7KznqY99Wg\x0A"
+address: DKZcZWQsRVPughTatNavewQ1iDZz6oBT1B
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DKZcZWQsRVPughTatNavewQ1iDZz6oBT1B\x0A"
+address: D6Kxwb7HsQf13njphHZanDrWZCwa5S7Ext
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D6Kxwb7HsQf13njphHZanDrWZCwa5S7Ext\x0A"
+address: D5ncYBd6GDFDCWNvxjKg6rkUTiX4m4iPKC
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D5ncYBd6GDFDCWNvxjKg6rkUTiX4m4iPKC\x0A"
+address: D6cXhLkpUtgWzZ6uHBdCibJAVfD7FaT7Qc
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D6cXhLkpUtgWzZ6uHBdCibJAVfD7FaT7Qc\x0A"
+shown: DQbEDL1ts52xtj3DD8VqMjYh43xGqS3nKo
+shown: DUNo933RxPTAC5vzui4mUYbH7KznqY99Wg
+shown: DKZcZWQsRVPughTatNavewQ1iDZz6oBT1B
+shown: D6Kxwb7HsQf13njphHZanDrWZCwa5S7Ext
+shown: D5ncYBd6GDFDCWNvxjKg6rkUTiX4m4iPKC
+shown: D6cXhLkpUtgWzZ6uHBdCibJAVfD7FaT7Qc
+
+[wallet 15]
+coin: ZEC
+phrase: scheme spot photo card baby mountain device kick cradle pact join borrow
+passphrase: "TREZOR"
+seed: ea725895aaae8d4c1cf682c1bfd2d358d52ed9f0f0591131b559e2724bb234fca05aa9c02c57407e04ee9dc3b454aa63fbff483a8b11de949624b9f1831a9612
+root private: xprv9s21ZrQH143K3FperxDp8vFsFycKCRcJGAFmcV7umQmcnMZaLtZRt13QJDsoS5F6oYT6BB4sS6zmTmyQAEkJKxJ7yByDNtRe5asP2jFGhT6
+account private: xprv9xysbWefm8jPsXVvanxF9NDhfGWugdxu1D4QEVa2fDU61EnL2iyJryZfbZVSiL1ZGTE6ewa8mKRdQahgErgxTo9j7nKWicjBNGVXDqpvsRh
+account public: xpub6ByE12BZbWHh61aPgpVFWWASDJMQ66gkNRz12syeDZ14t37UaGHZQmt9SpQvWjZkbmCF9w45kVJdsWvCkeLRrcmA2AXcn8C8Dfxn7QKWEiy
+branch private: xprv9zpHNYYZAHk9nmwgRoDHYwfdNuoMq2fEb5wNmwFVbDMbYmgHBhY1JmsjQ9MdSmHhnoKuyAc9Df2i6Fb6C7j8NY5HXXsQXqzsjwPN6z8eRNt
+branch public: xpub6Dodn45SzfJT1G29XpkHv5cMvwdrEVP5xJryaKf79YtaRa1RjErFraCDFPSZLyeeMrSCet3nGLHYxBmRi8FHwSy9CTjgfUPkAGxupd9kfEs
+address: t1NAkzFDFQhpzzJrZdviAgjXxWaZQSRPdfh
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1NAkzFDFQhpzzJrZdviAgjXxWaZQSRPdfh\x0A"
+address: t1PyeM5JcxcYXuL15Y8oHZgFBjhwmBVh2Cy
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1PyeM5JcxcYXuL15Y8oHZgFBjhwmBVh2Cy\x0A"
+address: t1ZwMfUm9CCyXSg3y26BEmRRghuurH5nnmH
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1ZwMfUm9CCyXSg3y26BEmRRghuurH5nnmH\x0A"
+address: t1dwq1uWHeUS7wPt6mTBG8FvzBDLM8sHeWm
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1dwq1uWHeUS7wPt6mTBG8FvzBDLM8sHeWm\x0A"
+address: t1W2chXf3p4Y8Gvcm4gfF17dDF4yvyZMVib
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1W2chXf3p4Y8Gvcm4gfF17dDF4yvyZMVib\x0A"
+address: t1LULqBE6FH9qPHx1AReYPYThRg9ogeCiTe
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1LULqBE6FH9qPHx1AReYPYThRg9ogeCiTe\x0A"
+shown: t1NAkzFDFQhpzzJrZdviAgjXxWaZQSRPdfh
+shown: t1PyeM5JcxcYXuL15Y8oHZgFBjhwmBVh2Cy
+shown: t1ZwMfUm9CCyXSg3y26BEmRRghuurH5nnmH
+shown: t1dwq1uWHeUS7wPt6mTBG8FvzBDLM8sHeWm
+shown: t1W2chXf3p4Y8Gvcm4gfF17dDF4yvyZMVib
+shown: t1LULqBE6FH9qPHx1AReYPYThRg9ogeCiTe
+
+[wallet 16]
+coin: BTC
+phrase: horn tenant knee talent sponsor spell gate clip pulse soap slush warm silver nephew swap uncle crack brave
+passphrase: "TREZOR"
+seed: fd579828af3da1d32544ce4db5c73d53fc8acc4ddb1e3b251a31179cdb71e853c56d2fcb11aed39898ce6c34b10b5382772db8796e52837b54468aeb312cfc3d
+root private: xprv9s21ZrQH143K3R1SfVZZLtVbXEB9ryVxmVtVMsMwmEyEvgXN6Q84LKkLRmf4ST6QrLeBm3jQsb9gx1uo23TS7vo3vAkZGZz71uuLCcywUkt
+account private: xprv9zPWrbc88Ff19McmpNUZpQRCLWL65Me3jCmmd5y8zVp9SkdpwLSXuYhm82Td2oNh33nmsb26mU6BRN6X5Jo5feLb9ewyugCN1NTQjzkvB6u
+account public: xpub6DNsG791xdDJMqhEvQ1aBYMvtYAaUpMu6RhNRUNkYqM8KYxyUsknTM2EyMCG2KMskCcmvy5jKmkoU7Nivz6qrvwfiF59mYdPvfj97yKUb6o
+branch private: xprvA1jaDf8GnVTNeHSubeh4YU9GYQayqzJydYoGjBYngbRQ1R5SvnCS5fQ2Gff3tnYb5XtKcfMTzuDLzmvfzBKy1WvjZ7jGC62itncpucZfnnW
+branch public: xpub6EivdAfAcs1frmXNhgE4uc616SRUFT2pzmisXZxQEvxNtDQbUKWgdTiW7v1oNagxRCNvpkwWgVHY97gJZPoUAAJyh6qwyWvQ6jgtnNQBHxx
+address: 1AM5xVj4SgMUJ36ypayqCuXvxG9TfxANLC
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1AM5xVj4SgMUJ36ypayqCuXvxG9TfxANLC\x0A"
+address: 1Df36AKPVtxDWbyM6PTi2qxcdWNysE3qa1
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1Df36AKPVtxDWbyM6PTi2qxcdWNysE3qa1\x0A"
+address: 17WMPFkCRF1T3w2ytLx3YcXwAzRwBKHxg8
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:17WMPFkCRF1T3w2ytLx3YcXwAzRwBKHxg8\x0A"
+address: 19LYg7Wm2wDLBKnp1DY44BmcTwQFnuhbu4
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:19LYg7Wm2wDLBKnp1DY44BmcTwQFnuhbu4\x0A"
+address: 15Z8P7K9qA83qTB3pYEUc6cZHUSM3XfpmE
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:15Z8P7K9qA83qTB3pYEUc6cZHUSM3XfpmE\x0A"
+address: 1E8jLauVT1o3w7Qdrcaq4ozTBiaYQUWdvi
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1E8jLauVT1o3w7Qdrcaq4ozTBiaYQUWdvi\x0A"
+shown: 1AM5xVj4SgMUJ36ypayqCuXvxG9TfxANLC
+shown: 1Df36AKPVtxDWbyM6PTi2qxcdWNysE3qa1
+shown: 17WMPFkCRF1T3w2ytLx3YcXwAzRwBKHxg8
+shown: 19LYg7Wm2wDLBKnp1DY44BmcTwQFnuhbu4
+shown: 15Z8P7K9qA83qTB3pYEUc6cZHUSM3XfpmE
+shown: 1E8jLauVT1o3w7Qdrcaq4ozTBiaYQUWdvi
+
+[wallet 17]
+coin: ETH
+phrase: panda eyebrow bullet gorilla call smoke muffin taste mesh discover soft ostrich alcohol speed nation flash devote level hobby quick inner drive ghost inside
+passphrase: "TREZOR"
+seed: 72be8e052fc4919d2adf28d5306b5474b0069df35b02303de8c1729c9538dbb6fc2d731d5f832193cd9fb6aeecbc469594a70e3dd50811b5067f3b88b28c3e8d
+root private: xprv9s21ZrQH143K2WNnKmssvZYM96VAr47iHUQUTUyUXH3sAGNjhJANddnhw3i3y3pBbRAVk5M5qUGFr4rHbEWwXgX4qrvrceifCYQJbbFDems
+account private: xprv9zEp3H56PFsd12auTfhi4aRrpQNVLfRLxCZNTXFrqHdeZkiYu11hTjtUvp2zz51GBW5hxm2q8tPLFPbAafdpm5p3vPwDfNbsJweNbQrtbLn
+account public: xpub6DEASnbzDdRvDWfNZhEiRiNbNSCyk89CKRUyFufUPdAdSZ3hSYKx1YCxn512962zBRAvKahL2UimqSW9HHYwyEjxu6Aw5oQGLiAMMMabFvY
+branch private: xprvA1L4bnhDi9JdEJegPiTk7LDebytBYuGfPx1vhGvw237RgdAvdb2A46P1x4kmEuvHfEYGLg58J3Nmg3DCzVMvGAS7GGQsHrNbNcPkvLDSYTP
+branch public: xpub6EKR1JE7YWrvSnj9VjzkUUAPA1ifxMzWmAwXVfLYaNeQZRW5B8LQbthVoLyzUwTqKTon5G8KXzSZ5wSsZUkUCdZGTEMo1X4YHZBVg2x4dRA
+address: 0x9be342b6020ee561afd793a107ba2e6238007eee
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x9be342b6020ee561afd793a107ba2e6238007eee\x0A"
+address: 0xb13bca34392994468ff72bfe4784031e3d79ac2b
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xb13bca34392994468ff72bfe4784031e3d79ac2b\x0A"
+address: 0xb271336240a8ab10b21ec4d55e297b474f4c251d
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xb271336240a8ab10b21ec4d55e297b474f4c251d\x0A"
+address: 0xa9457656767a1b6aa184d1c7d9cfe387af4c0835
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xa9457656767a1b6aa184d1c7d9cfe387af4c0835\x0A"
+address: 0x07c81f8b2def7d17d01c785d41414e73109fc3de
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x07c81f8b2def7d17d01c785d41414e73109fc3de\x0A"
+address: 0x45e11101a02f94bf76c8085ca3ec049b74911067
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x45e11101a02f94bf76c8085ca3ec049b74911067\x0A"
+shown: 0x9BE342b6020Ee561afD793a107bA2E6238007eeE
+shown: 0xB13BCA34392994468Ff72BFe4784031e3D79ac2b
+shown: 0xB271336240a8ab10b21ec4D55e297B474F4c251D
+shown: 0xa9457656767a1B6Aa184d1c7D9cFe387AF4c0835
+shown: 0x07C81f8b2def7d17D01c785D41414e73109FC3dE
+shown: 0x45E11101A02F94bF76C8085Ca3eC049B74911067
+
+[wallet 18]
+coin: DOGE
+phrase: cat swing flag economy stadium alone churn speed unique patch report train
+passphrase: "TREZOR"
+seed: deb5f45449e615feff5640f2e49f933ff51895de3b4381832b3139941c57b59205a42480c52175b6efcffaa58a2503887c1e8b363a707256bdd2b587b46541f5
+root private: dgpv51eADS3spNJhA8JpAqzMV3vrtSpmYdWqvCWAVkH5ejuYH5mKPngusef56UG1ScPT17sE2ivY6KDHfEgCqhYaW5WFwG8SdPPsnyWX5kgpPrE
+account private: dgpv5887JefshfGJ5mdcbfWuFHBddaodkSLMo5mTzVRHYF41ZsSJni2v4rn7dRv7hqh317NKmJYWkici2rrdUtCyu7zmr3nxSQy65FpGism4nvA
+account public: dgub8s18eLbmFovdNdHmdu8sN8jE69BGaZN55gYg9bpGLN727vZ1CUagiABmCejG1LR7gZSUBSM85fJo74GJJz6UbTf2rBDf5rcBqddcpxfFYAo
+branch private: dgpv5AmRyqHNNJRAC1rdtGkS42SsmV2NnhprEs1tMwp1W4uvujSGMWq1Azr3qh8rXA1wWF1JRF8KFQACWDcq1wjDB7SBT1ZkzKbCvkKwnHXz9jf
+branch public: dgub8ueTKXDFvT5VUsWnvWNQAszUE3Q1cprZXTo6X4CzJBxwTnYxmHNmpJFhQtp5wqmiZPnTjBH4tLXMFFxYtfFiC6RobdB5K5snNpY6FJRn4Qy
+address: DHeGwhL7DqAEBFdaGkufbDtfEY3csMj1nd
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DHeGwhL7DqAEBFdaGkufbDtfEY3csMj1nd\x0A"
+address: D69S1TTUp3f15c4aKo6EZxeEhsGDfuVYr7
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D69S1TTUp3f15c4aKo6EZxeEhsGDfuVYr7\x0A"
+address: DD82Tn89BkKSX7MQfXKdHQqgvRU6jbSyvx
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DD82Tn89BkKSX7MQfXKdHQqgvRU6jbSyvx\x0A"
+address: DQPPNcfFDsunQqrC1PGCkRq6cMktnHDAzE
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DQPPNcfFDsunQqrC1PGCkRq6cMktnHDAzE\x0A"
+address: DALmJHvnLs46z694JkD29c3i5gcqh7xMVs
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DALmJHvnLs46z694JkD29c3i5gcqh7xMVs\x0A"
+address: D7iUbouWm4m51rYARzS5471fkYCH6Y91wR
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D7iUbouWm4m51rYARzS5471fkYCH6Y91wR\x0A"
+shown: DHeGwhL7DqAEBFdaGkufbDtfEY3csMj1nd
+shown: D69S1TTUp3f15c4aKo6EZxeEhsGDfuVYr7
+shown: DD82Tn89BkKSX7MQfXKdHQqgvRU6jbSyvx
+shown: DQPPNcfFDsunQqrC1PGCkRq6cMktnHDAzE
+shown: DALmJHvnLs46z694JkD29c3i5gcqh7xMVs
+shown: D7iUbouWm4m51rYARzS5471fkYCH6Y91wR
+
+[wallet 19]
+coin: ZEC
+phrase: light rule cinnamon wrap drastic word pride squirrel upgrade then income fatal apart sustain crack supply proud access
+passphrase: "TREZOR"
+seed: 4cbdff1ca2db800fd61cae72a57475fdc6bab03e441fd63f96dabd1f183ef5b782925f00105f318309a7e9c3ea6967c7801e46c8a58082674c860a37b93eda02
+root private: xprv9s21ZrQH143K3wtsvY8L2aZyxkiWULZH4vyQE5XkHTXkmx8gHo6RUEfH3Jyr6NwkJhvano7Xb2o6UqFKWHVo5scE31SGDCAUsgVhiUuUDyh
+account private: xprv9yikV2zynzUqTBABZFbq269mcTpXyc2gqqQuRKNujJZZ6mGk63N449KNUWwyS4SuSYqySXo1H8jp8xuX5FjX4hGGhGCiAaPzMZNyb4ZXuoe
+account public: xpub6Ci6tYXsdN38ffEefH8qPE6WAVf2P4kYD4LWDhnXHe6XyZbtdagJbwdrKmU4gG6V2wz73U4hQvQMbZPrhZz4jQJgZMY4DeT21XeeCHmESv8
+branch private: xprvA1L1XDHfA8oqNfsbuEyyixTbb7bmyvbUgZUCY2KFEavxPeJf7bQEUNxccT1VwniCNsojr5tmCRQUbKf9mX4cTxBxSXsSR5j1bP9ehiuZFa5
+branch public: xpub6EKMvipYzWN8b9x51GWz66QL99SGPPKL3nPoLQirnvTwGSdof8iV2BH6TjzugztoWY963mJyNqtehHLymYE9jWLhJ9edFKnXQnfxBNtJGkF
+address: t1R14BTm3sjjpBULk1PcS5TTKZ6NeKuJP8Y
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1R14BTm3sjjpBULk1PcS5TTKZ6NeKuJP8Y\x0A"
+address: t1U3hkyn3QBAUTQWLvq77FqwiyHG5Z9RkDA
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1U3hkyn3QBAUTQWLvq77FqwiyHG5Z9RkDA\x0A"
+address: t1PkeEpnCPfCALKNJFdRUApzNSs1qLPAf4P
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1PkeEpnCPfCALKNJFdRUApzNSs1qLPAf4P\x0A"
+address: t1NoZLAY2CxYLcvqLk4xFHbhKEa4pEzoNJv
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1NoZLAY2CxYLcvqLk4xFHbhKEa4pEzoNJv\x0A"
+address: t1fprA1ynEXDLK2cZP5JB9u6yKyvkKKSzUU
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1fprA1ynEXDLK2cZP5JB9u6yKyvkKKSzUU\x0A"
+address: t1UbiKpYmB4a9rtRqufXFSq2hG2WNNNLCMW
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1UbiKpYmB4a9rtRqufXFSq2hG2WNNNLCMW\x0A"
+shown: t1R14BTm3sjjpBULk1PcS5TTKZ6NeKuJP8Y
+shown: t1U3hkyn3QBAUTQWLvq77FqwiyHG5Z9RkDA
+shown: t1PkeEpnCPfCALKNJFdRUApzNSs1qLPAf4P
+shown: t1NoZLAY2CxYLcvqLk4xFHbhKEa4pEzoNJv
+shown: t1fprA1ynEXDLK2cZP5JB9u6yKyvkKKSzUU
+shown: t1UbiKpYmB4a9rtRqufXFSq2hG2WNNNLCMW
+
+[wallet 20]
+coin: BTC
+phrase: all hour make first leader extend hole alien behind guard gospel lava path output census museum junior mass reopen famous sing advance salt reform
+passphrase: "TREZOR"
+seed: 26e975ec644423f4a4c4f4215ef09b4bd7ef924e85d1d17c4cf3f136c2863cf6df0a475045652c57eb5fb41513ca2a2d67722b77e954b4b3fc11f7590449191d
+root private: xprv9s21ZrQH143K3rEfqSM4QZRVmiMuSWY9wugscmaCjYja3SbUD3KPEB1a7QXJoajyR2T1SiXU7rFVRXMV9XdYVSZe7JoUXdP4SRHTxsT1nzm
+account private: xprv9yqPPjfU1EaogBzDk9niXvkV2y51ZMsvHyuYho4t72FrsLeQ1qTYXN1tQZnRN4JyamCeHi4Me4cXrHq1Dc3LkaLC82jQhMHkTypVkS3GQUt
+account public: xpub6CpjoFCMqc96tg4grBKiu4hDazuVxpbmfCq9WBUVfMnqk8yYZNmo5ALNFqM2t68KZabEZGhkh38s8oBPbo5j6NuST8Trd23SVJogu2xKWj2
+branch private: xprvA1GFQynoWxD6V7Y6ZCmNKFdnuHyK1BsrFc8j6vasQxRGbkZJPwSeH6ByCUChznaWr29evkSm2V7ePHDFfYaRRe944NuNHisCPdQ2ufbcfU4
+branch public: xpub6EFbpVKhMKmPhbcZfEJNgPaXTKooQebhcq4KuJzUyHxFUYtSwUktptWT3idMKNqGm2qo4cfGNNM6dd7EnW4uAjNYrGK15udg5Druy3cWfCz
+address: 1BcPakiUSMBaB3odQaWmFrru7dgbdwvPRR
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1BcPakiUSMBaB3odQaWmFrru7dgbdwvPRR\x0A"
+address: 1RSnvoNkVYMSyBZxu516HrCAHR6sJv1cP
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1RSnvoNkVYMSyBZxu516HrCAHR6sJv1cP\x0A"
+address: 19xpdQVjLhKZAc1it4ZEKRRtN5Gfk235Jn
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:19xpdQVjLhKZAc1it4ZEKRRtN5Gfk235Jn\x0A"
+address: 1GStngKBmR2wJZuC7jtBjdYD31Y1a48GCg
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1GStngKBmR2wJZuC7jtBjdYD31Y1a48GCg\x0A"
+address: 1CYswKVg11LbEaDQFnkL5fcC91q1bcr3hw
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1CYswKVg11LbEaDQFnkL5fcC91q1bcr3hw\x0A"
+address: 1KVQ5fP2Cw8opUKx7J54LHrJ3LmyUyewey
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1KVQ5fP2Cw8opUKx7J54LHrJ3LmyUyewey\x0A"
+shown: 1BcPakiUSMBaB3odQaWmFrru7dgbdwvPRR
+shown: 1RSnvoNkVYMSyBZxu516HrCAHR6sJv1cP
+shown: 19xpdQVjLhKZAc1it4ZEKRRtN5Gfk235Jn
+shown: 1GStngKBmR2wJZuC7jtBjdYD31Y1a48GCg
+shown: 1CYswKVg11LbEaDQFnkL5fcC91q1bcr3hw
+shown: 1KVQ5fP2Cw8opUKx7J54LHrJ3LmyUyewey
+
+[wallet 21]
+coin: ETH
+phrase: vessel ladder alter error federal sibling chat ability sun glass valve picture
+passphrase: "TREZOR"
+seed: 2aaa9242daafcee6aa9d7269f17d4efe271e1b9a529178d7dc139cd18747090bf9d60295d0ce74309a78852a9caadf0af48aae1c6253839624076224374bc63f
+root private: xprv9s21ZrQH143K2QWV9Wn8Vvs6jbqfF1YbTCdURQW9dLFKDovpKaKrqS3SEWsXCu6ZNky9PSAENg6c9AQYHcg4PjopRGGKmdD313ZHszymnps
+account private: xprv9xn4kiGm4Tdk9ZoXdtSukKEwU9w3yGCv1R7xruSSjmJCg5BLiQUU4qwoWFsk22GsyWurQMRP4ENxDpYqk6zgMCoohpPnSDt8wA9NJH1S2D9
+account public: xpub6BmRADoetqC3N3szjuyv7TBg2BmYNivmNe3ZfHr4J6qBYsWVFwniceGHMWkdG45QKGjDKQNZLNqnR9bMSfRh5XihctnskYwAaT5otauxm5m
+branch private: xprv9zxebcosCEh9wMTrvUYSzeB8EEAvaFAR1npqoBW4KEx1bu9BQcyy68sSXM9zvEGD1dN1Nmc3LsZuVFA6rq8CnTooKG282gyn5G8tgEiE4UA
+branch public: xpub6Dx118Lm2cFT9qYL2W5TMn7rnG1QyhtGP1kSbZufsaUzUhUKxAJDdwBvNcBi8Bh3gCCSorcwqCS4qnw4GYynzezUM4SzQYK2dKAapakrKHD
+address: 0x5dcba846d9c22782f2717af41fa916d9f3e00140
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x5dcba846d9c22782f2717af41fa916d9f3e00140\x0A"
+address: 0x27d8b0c6517d909297d9766798accaab82fcdf59
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x27d8b0c6517d909297d9766798accaab82fcdf59\x0A"
+address: 0x8fbac28bc7fc2b08531ff6d1f31fb7f325cbcfc8
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x8fbac28bc7fc2b08531ff6d1f31fb7f325cbcfc8\x0A"
+address: 0x6613c0d2e691aa70b71c7b8b15818eda5f2e49b6
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x6613c0d2e691aa70b71c7b8b15818eda5f2e49b6\x0A"
+address: 0x7fda41cc4fd58c107f73714896c38e9006119a15
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x7fda41cc4fd58c107f73714896c38e9006119a15\x0A"
+address: 0x8357e6675863214183b66f9555d20253a430d350
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x8357e6675863214183b66f9555d20253a430d350\x0A"
+shown: 0x5dcBA846d9C22782f2717Af41fa916d9f3E00140
+shown: 0x27D8b0c6517d909297D9766798accaAB82fcDf59
+shown: 0x8fBAC28BC7fc2B08531FF6d1f31fb7F325CBcfC8
+shown: 0x6613c0D2E691Aa70B71c7B8b15818edA5f2E49B6
+shown: 0x7fdA41cc4fD58c107F73714896C38e9006119A15
+shown: 0x8357E6675863214183b66f9555D20253A430D350
+
+[wallet 22]
+coin: DOGE
+phrase: scissors invite lock maple supreme raw rapid void congress muscle digital elegant little brisk hair mango congress clump
+passphrase: "TREZOR"
+seed: 7b4a10be9d98e6cba265566db7f136718e1398c71cb581e1b2f464cac1ceedf4f3e274dc270003c670ad8d02c4558b2f8e39edea2775c9e232c7cb798b069e88
+root private: dgpv51eADS3spNJhASX6w7KpnSmCz7oYsms4trBQx4vrkQMM3aqS9D8QFDk5awb7UaJWSPv6fHUxpNDQxmqhaAHZDQc9BbUoXqhDgwFJzBLsggG
+account private: dgpv58QsyaZAbdngBx8WFuv2CJ8jpxhxdRKmW8Md9AmynjjxqGihp7xk7kUKL8TKdCLdM95cvryt572ouQ4LXnfEvfeNvBeCRFGiZYSQqxUB38R
+account public: dgub8sHuKGV49nT1UonfJ9XzK9gLHX5bTYMUnj8qJHAxarnyPKqQDtWWm3sxuQF6UpHWbmqMCBY11sKLmfX1nFYMeBNzA2d8rsgjNUxDMHnWjxC
+branch private: dgpv5AxTtbV7kFWYN7WediseYHEwgEd2VSsJHViBAYHFXFCzzfDJ76cfSmekp1QNXEgxuvnxNLH4fGN3CsAccogEFhvpbWxjppGQDbkNd78tGkB
+branch public: dgub8uqVEHR1JQAseyAofxVcf8nY8nzfKZu1a6VPKegEKNG1YiKzWsAS654QPHJenoupHeuN4ZtshWa8t1QFTiFrAfPbcZvZMRAXKp8Uy5HyMBW
+address: DAJBx92JpLwRHEDLaXHybAgGZKqiWMGXP4
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DAJBx92JpLwRHEDLaXHybAgGZKqiWMGXP4\x0A"
+address: DSWzLXNhWvrHJDQAxbhCXXdqgvxKSQQHXe
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DSWzLXNhWvrHJDQAxbhCXXdqgvxKSQQHXe\x0A"
+address: DAiRUyWW1G8d8vvNFDpP16neuT46kykcMB
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DAiRUyWW1G8d8vvNFDpP16neuT46kykcMB\x0A"
+address: DQ8vmHTBsFzDM5CTJzHB5pirxBEQWoUZ15
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DQ8vmHTBsFzDM5CTJzHB5pirxBEQWoUZ15\x0A"
+address: D9SqeXRPi4kaQ1Df62WCzMU9BhmCWj3ZNc
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D9SqeXRPi4kaQ1Df62WCzMU9BhmCWj3ZNc\x0A"
+address: DFm8KpMY3VuHvDMW351C7iwQ5MzmqAc4KZ
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DFm8KpMY3VuHvDMW351C7iwQ5MzmqAc4KZ\x0A"
+shown: DAJBx92JpLwRHEDLaXHybAgGZKqiWMGXP4
+shown: DSWzLXNhWvrHJDQAxbhCXXdqgvxKSQQHXe
+shown: DAiRUyWW1G8d8vvNFDpP16neuT46kykcMB
+shown: DQ8vmHTBsFzDM5CTJzHB5pirxBEQWoUZ15
+shown: D9SqeXRPi4kaQ1Df62WCzMU9BhmCWj3ZNc
+shown: DFm8KpMY3VuHvDMW351C7iwQ5MzmqAc4KZ
+
+[wallet 23]
+coin: ZEC
+phrase: void come effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold
+passphrase: "TREZOR"
+seed: 01f5bced59dec48e362f2c45b5de68b9fd6c92c6634f44d6d40aab69056506f0e35524a518034ddc1192e1dacd32c1ed3eaa3c3b131c88ed8e7e54c49a5d0998
+root private: xprv9s21ZrQH143K39rnQJknpH1WEPFJrzmAqqasiDcVrNuk926oizzJDDQkdiTvNPr2FYDYzWgiMiC63YmfPAa2oPyNB23r2g7d1yiK6WpqaQS
+account private: xprv9y8sXhUAMKk3DRCmHShpBfQLRc8DjfbRw6Qxv6M41Q1xdqjwD4UkWzXtjnHxzNCMPBafBe9Q5HG65tgvgpadnBVxm1KbnEs8jN1U4vkRBXt
+account public: xpub6C8DwD14BhJLRuHEPUEpYoM4ydxi98KHJKLZiUkfZjYwWe55kbo14nrNb3h1a3BEdfuThJ8B4xeb46uYboYsYwDVLdURRihvoidgBPGPR5u
+branch private: xprv9zr2xuENXPgSzUZkXdRaXHJVwHWGfQj2n4Yv3GDAsCMx8kngiLGxMhruCKC6fYFYj2R2Bv9w53FGNu8mwztKe4axZvhBejANXaSqeQq9qtU
+branch public: xpub6DqPNQmGMmEkCxeDdexatRFEVKLm4sSt9HUWqecnRXtw1Z7qFsbCuWBP3cmZEsF27TcHavZipJuL6NU1Ux6DwbxMt3ryJg2UZy1rLFNL6ow
+address: t1YmdQpHUpm2SxwDviKi3DJEGY36FoTY2Ff
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1YmdQpHUpm2SxwDviKi3DJEGY36FoTY2Ff\x0A"
+address: t1MJqgFmZwPe5ign1FpZijDPGnkmWk2SfxV
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1MJqgFmZwPe5ign1FpZijDPGnkmWk2SfxV\x0A"
+address: t1QmnhtgDSN57yakBwHH7CKfhuPVho6JkpN
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1QmnhtgDSN57yakBwHH7CKfhuPVho6JkpN\x0A"
+address: t1QNPc5tC7QsxgbtDwnkx7BYqtryH8DD3F4
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1QNPc5tC7QsxgbtDwnkx7BYqtryH8DD3F4\x0A"
+address: t1f6H3D2bLyPwhTC68EbJKsfP9RobZcJuXy
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1f6H3D2bLyPwhTC68EbJKsfP9RobZcJuXy\x0A"
+address: t1YmZnSp44hymY7QxHaTotmbBNg5k4BChvs
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1YmZnSp44hymY7QxHaTotmbBNg5k4BChvs\x0A"
+shown: t1YmdQpHUpm2SxwDviKi3DJEGY36FoTY2Ff
+shown: t1MJqgFmZwPe5ign1FpZijDPGnkmWk2SfxV
+shown: t1QmnhtgDSN57yakBwHH7CKfhuPVho6JkpN
+shown: t1QNPc5tC7QsxgbtDwnkx7BYqtryH8DD3F4
+shown: t1f6H3D2bLyPwhTC68EbJKsfP9RobZcJuXy
+shown: t1YmZnSp44hymY7QxHaTotmbBNg5k4BChvs
+
+[wallet 24]
+coin: BTC
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: ""
+seed: 5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc19a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4
+root private: xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriDvSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu
+account private: xprv9xpXFhFpqdQK3TmytPBqXtGSwS3DLjojFhTGht8gwAAii8py5X6pxeBnQ6ehJiyJ6nDjWGJfZ95WxByFXVkDxHXrqu53WCRGypk2ttuqncb
+account public: xpub6BosfCnifzxcFwrSzQiqu2DBVTshkCXacvNsWGYJVVhhawA7d4R5WSWGFNbi8Aw6ZRc1brxMyWMzG3DSSSSoekkudhUd9yLb6qx39T9nMdj
+branch private: xprvA1Lvv1qpvx3f8iuRHfaEG45fyvDc3h7Ur5afz5SyRfkAsZ2765KfFfmg6Q9oEJDgf4UdYHphzzJybLykZfznUMKL2KNUU8pLRQgstN5kmFe
+branch public: xpub6ELHKXNimKbxMCytPh7EdC2QXx46T9qLDJWGnTraz1H9kMMFdcduoU69wh9cxP12wDxqAAfbaESWGYt5rREsX1J8iR2TEunvzvddduAPYcY
+address: 1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA\x0A"
+address: 1Ak8PffB2meyfYnbXZR9EGfLfFZVpzJvQP
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1Ak8PffB2meyfYnbXZR9EGfLfFZVpzJvQP\x0A"
+address: 1MNF5RSaabFwcbtJirJwKnDytsXXEsVsNb
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1MNF5RSaabFwcbtJirJwKnDytsXXEsVsNb\x0A"
+address: 1MVGa13XFvvpKGZdX389iU8b3qwtmAyrsJ
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1MVGa13XFvvpKGZdX389iU8b3qwtmAyrsJ\x0A"
+address: 1Gka4JdwhLxRwXaC6oLNH4YuEogeeSwqW7
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1Gka4JdwhLxRwXaC6oLNH4YuEogeeSwqW7\x0A"
+address: 19a7HGg32ecPQo49rDeM2NSFJHPqrwSJto
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:19a7HGg32ecPQo49rDeM2NSFJHPqrwSJto\x0A"
+shown: 1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA
+shown: 1Ak8PffB2meyfYnbXZR9EGfLfFZVpzJvQP
+shown: 1MNF5RSaabFwcbtJirJwKnDytsXXEsVsNb
+shown: 1MVGa13XFvvpKGZdX389iU8b3qwtmAyrsJ
+shown: 1Gka4JdwhLxRwXaC6oLNH4YuEogeeSwqW7
+shown: 19a7HGg32ecPQo49rDeM2NSFJHPqrwSJto
+
+[wallet 25]
+coin: ETH
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: ""
+seed: 5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc19a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4
+root private: xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriDvSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu
+account private: xprv9zDSoJv1aBcjX6sNgEpE2J9K6MV2MUnXuqXsFgzVn3zY2aHyupaFQdYCtdCbNMkvcTdx9FeN49sgXw6mjrhrFLRSzJVnRYPfSCCgjeg4GxY
+account public: xpub6DCoCpSuQZB2jawqnGMEPS63ePKWkwWPH4TU45Q7LPXWuNd8TMtVxRrgjtEshuqpK3mdhaWHPFsBngh5GFZaM6si3yZdUsT8ddYM3PwnATt
+branch private: xprvA1FnL2JMosgCs7rtN5tp3kM2SCDpuVtywg19QLuJDey9KbVS4zSLbELGDFdugxESvYxCU1wEJhDmMXvHKwmpCLd8QSoUJCHmVHCGvpFPxiw
+branch public: xpub6EF8jXqFeFEW5bwMU7RpQtHkzE4KJxcqJtvkCjJumzW8CPpacXkb92ek4WzLQXjL93HycJwTPUAcuNxCqFPKKU5m5Z2Vq4nCyh5CyPeBFFr
+address: 0x9858effd232b4033e47d90003d41ec34ecaeda94
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x9858effd232b4033e47d90003d41ec34ecaeda94\x0A"
+address: 0x6fac4d18c912343bf86fa7049364dd4e424ab9c0
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x6fac4d18c912343bf86fa7049364dd4e424ab9c0\x0A"
+address: 0xb6716976a3ebe8d39aceb04372f22ff8e6802d7a
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xb6716976a3ebe8d39aceb04372f22ff8e6802d7a\x0A"
+address: 0xf3f50213c1d2e255e4b2bad430f8a38eef8d718e
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xf3f50213c1d2e255e4b2bad430f8a38eef8d718e\x0A"
+address: 0x51ca8ff9f1c0a99f88e86b8112ea3237f55374ca
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x51ca8ff9f1c0a99f88e86b8112ea3237f55374ca\x0A"
+address: 0xa40cfbfc8534ffc84e20a7d8bbc3729b26a35f6f
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xa40cfbfc8534ffc84e20a7d8bbc3729b26a35f6f\x0A"
+shown: 0x9858EfFD232B4033E47d90003D41EC34EcaEda94
+shown: 0x6Fac4D18c912343BF86fa7049364Dd4E424Ab9C0
+shown: 0xb6716976A3ebe8D39aCEB04372f22Ff8e6802D7A
+shown: 0xF3f50213C1d2e255e4B2bAD430F8A38EEF8D718E
+shown: 0x51cA8ff9f1C0a99f88E86B8112eA3237F55374cA
+shown: 0xA40cFBFc8534FFC84E20a7d8bBC3729B26a35F6f
+
+[wallet 26]
+coin: DOGE
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: ""
+seed: 5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc19a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4
+root private: dgpv51eADS3spNJh98bWAfYnAW8K1gMy86HKmH1dpyT8kLsUKBqssT3jsLLFWyK4zbruL51UjejFDzrFzBcwjjA57rSv6D2978QigKG4xbCfJV6
+account private: dgpv57bftCH9z6cEAdAY9SCDV9NfVsygaQWdi5LuCXdumz5qUPWnw1S3YBM7PdHXMvA8oSGS6Pbes1xEHMd5Zi2qHVK45y5FKKXzBXsZcTtYmX5
+account public: dgub8rUhDtD3YFGZTUphBfpBbzvFxSMKQXYLzg87Me2ta78r2SdVLmypBUkkxrrn9RTnchsyiJSkHZyLWxD13ibBiXtuFWktBoDaGaZjQUBLNLs
+branch private: dgpv59vWmbkR3yoBsF1iYoQHXbxGLHAj34ez4A9o2ncYr6SHsrfL91Edp14xo29tx1a3cZA5M3o3fbr6g3ZViHrHkgSVE3WNJ23jgESJtkkL7hs
+branch public: dgub8toY7HgJc8TXA6fsb32FeTVrnqYMsBghLkw1Bu1XeDVJRun2YmnQTJUcNFPfcNs6Kf14DJo1gfKMFucNbdwQweXU1qknNHmTQfLKQLQTaS1
+address: DBus3bamQjgJULBJtYXpEzDWQRwF5iwxgC
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DBus3bamQjgJULBJtYXpEzDWQRwF5iwxgC\x0A"
+address: DAcDAtJRztxBHyA6D6h8du1HguyTR43Mas
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DAcDAtJRztxBHyA6D6h8du1HguyTR43Mas\x0A"
+address: D8K3KyDQ9FXeC3ADCuWW7cnWC7RvjHjV8H
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D8K3KyDQ9FXeC3ADCuWW7cnWC7RvjHjV8H\x0A"
+address: D6RRdXkUbb3pazkYGXAXwbJY5iC8Tyqwzh
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D6RRdXkUbb3pazkYGXAXwbJY5iC8Tyqwzh\x0A"
+address: DTdrvUHbk5oMyi62tM7LqrjAcXfqB7eaad
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DTdrvUHbk5oMyi62tM7LqrjAcXfqB7eaad\x0A"
+address: DMMuH94mkEsDP6Th6CAi2G5zXfsTxCzbA9
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DMMuH94mkEsDP6Th6CAi2G5zXfsTxCzbA9\x0A"
+shown: DBus3bamQjgJULBJtYXpEzDWQRwF5iwxgC
+shown: DAcDAtJRztxBHyA6D6h8du1HguyTR43Mas
+shown: D8K3KyDQ9FXeC3ADCuWW7cnWC7RvjHjV8H
+shown: D6RRdXkUbb3pazkYGXAXwbJY5iC8Tyqwzh
+shown: DTdrvUHbk5oMyi62tM7LqrjAcXfqB7eaad
+shown: DMMuH94mkEsDP6Th6CAi2G5zXfsTxCzbA9
+
+[wallet 27]
+coin: ZEC
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: ""
+seed: 5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc19a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4
+root private: xprv9s21ZrQH143K3GJpoapnV8SFfukcVBSfeCficPSGfubmSFDxo1kuHnLisriDvSnRRuL2Qrg5ggqHKNVpxR86QEC8w35uxmGoggxtQTPvfUu
+account private: xprv9yMAh5zLARRVxiM7BXEzJ2t6WbW7dbm8G765ctzqhjYqW9GAtei2NjQyYmDsoVoWxTdfY5D1uDAm58bcTb35GHTxKRCVzpv42SfuxTfPTCm
+account public: xpub6CLX6bXDznyoBCRaHYmzfApq4dLc34UydL1gRHQTG55pNwbKSC2GvXjTQ4VS3n6P24fRd14uKz7P92xJQ3MWdRzUxGkqiftZf3riboiJLJs
+branch private: xprvA269EcSXgzEFzbssBzVH1jPRS4EkT9JhhcgXmbs6YcuCTk6REPSPuMGfqAea9CXzni5Xd22edwYpmCcUnxGjVvgGRRmDccfE8fB25HB9hjf
+branch public: xpub6F5Ve7yRXMnZD5xLJ22HNsL9z65Erc2Z4qc8ZzGi6xSBLYRZmvkeT9b9gTJxzratf6FvPFJgSR52CfEDNx8RXZ7BohAMdwSAsBoHEYKUXWF
+address: t1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F\x0A"
+address: t1aQ2b1XszNVo15BguYLbQGqETBL9QZA8Jq
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1aQ2b1XszNVo15BguYLbQGqETBL9QZA8Jq\x0A"
+address: t1gLHX58QpcZr2SfaMhc5XbxabE455KZhoA
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1gLHX58QpcZr2SfaMhc5XbxabE455KZhoA\x0A"
+address: t1M4FWL2VYmWy5qEuPUHrhEEcxsdkZ79xYn
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1M4FWL2VYmWy5qEuPUHrhEEcxsdkZ79xYn\x0A"
+address: t1QAU8388aa3G9DXnbGSverQoEoz3WeGEiy
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1QAU8388aa3G9DXnbGSverQoEoz3WeGEiy\x0A"
+address: t1Tgiw2AtjGLEtDRXEBGdqTeqyPNAuJTi8e
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1Tgiw2AtjGLEtDRXEBGdqTeqyPNAuJTi8e\x0A"
+shown: t1XVXWCvpMgBvUaed4XDqWtgQgJSu1Ghz7F
+shown: t1aQ2b1XszNVo15BguYLbQGqETBL9QZA8Jq
+shown: t1gLHX58QpcZr2SfaMhc5XbxabE455KZhoA
+shown: t1M4FWL2VYmWy5qEuPUHrhEEcxsdkZ79xYn
+shown: t1QAU8388aa3G9DXnbGSverQoEoz3WeGEiy
+shown: t1Tgiw2AtjGLEtDRXEBGdqTeqyPNAuJTi8e
+
+[wallet 28]
+coin: BTC
+phrase: boost catalog maple thumb smart post hidden virus liberty thumb title trash
+passphrase: "a"
+seed: 72beb3187c616b660da477de0033b37055cc34b571f73640e377bd0257ae747930590298ccd5fc121606cd7228c39706fa4e5e300ae21dd2a06464f23842a98f
+root private: xprv9s21ZrQH143K38eTVE3Xtdp6yZtosemZfkgvXXo9qLpxDDN1DMbXDo7dkuWYQwM9bimeH1XfgTr9tQXrFYGx28DNhbUpKZJCAUy8GMHLkzV
+account private: xprv9yuLzz6jVfbSHZ9KoJaZvA3MeNKqNNKhPiWJCfEaqv9AAckjuW8P6KrHDZBbs6QJZYTcMeFUKHCnxf4YVcFu6baaFcs8NMrgTtpeRkesCZy
+account public: xpub6CthQVddL39jW3DnuL7aHHz6CQAKmq3YkwRu13eCQFg93R5tT3Sde8Am4p1zMtqvd7DEap7TQBRY2j6txUfCx8ytssu6evALVtmFwGEf8GJ
+branch private: xprvA1MwNcpaD5wYoZdHDuwDkZoe2bxdRAoXGcabHXXfi5UYUWjWYnFWhFm8Dm6VWfmMR6GbZ859VDecTjn7NW45A5ENiHmVadAFxrUf4iMrTZc
+branch public: xpub6EMHn8MU3TVr23hkKwUE7hkNado7pdXNdqWC5uwHGR1XMK4f6KZmF45c557wRYVE5JJbeQvpXc7zyecZ7DsB9ycAFDUxcxZCLw8ZJsk12Sp
+address: 18aG41RP699MF9CxquzXKZAny9pd8gp6Uy
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:18aG41RP699MF9CxquzXKZAny9pd8gp6Uy\x0A"
+address: 19n2DJd7ypH1J1Si8A5sCHETrBDQgkRAN3
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:19n2DJd7ypH1J1Si8A5sCHETrBDQgkRAN3\x0A"
+address: 17v9sEq3v4F9zQLWgHSpBNFxhfE55ibJQ3
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:17v9sEq3v4F9zQLWgHSpBNFxhfE55ibJQ3\x0A"
+address: 13p8Kdz86uo8BoGauD3VUbEu54vBTLtDeF
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:13p8Kdz86uo8BoGauD3VUbEu54vBTLtDeF\x0A"
+address: 13xzwBJ3QihyasrdwXqGmEpmx8TTnuZNqG
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:13xzwBJ3QihyasrdwXqGmEpmx8TTnuZNqG\x0A"
+address: 1HjXN3VHkvAGYEy19Wu1TANvnCKXREkvNF
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1HjXN3VHkvAGYEy19Wu1TANvnCKXREkvNF\x0A"
+shown: 18aG41RP699MF9CxquzXKZAny9pd8gp6Uy
+shown: 19n2DJd7ypH1J1Si8A5sCHETrBDQgkRAN3
+shown: 17v9sEq3v4F9zQLWgHSpBNFxhfE55ibJQ3
+shown: 13p8Kdz86uo8BoGauD3VUbEu54vBTLtDeF
+shown: 13xzwBJ3QihyasrdwXqGmEpmx8TTnuZNqG
+shown: 1HjXN3VHkvAGYEy19Wu1TANvnCKXREkvNF
+
+[wallet 29]
+coin: ETH
+phrase: design lens path convince kit fan dumb topic sword erode rule train educate cart hen intact field beyond
+passphrase: "with spaces  and   more"
+seed: 049319e5616ecea8e59d1105071c2350b205234963cd0484d425dafe133d3f76641eb2a9bc66d2fd4350490f34838e64c44adc208c0ac3fa27353419f30eac92
+root private: xprv9s21ZrQH143K4QyBjm4HkSZMY16PGdT8e6kg1PG3GCCakPgdyNedchm45JSEnb7w6tx71jpiJdLNDJKoVVSh2weaQbfYq5oJa9zkLqGnUB9
+account private: xprv9zM3W3FjA7fEwxBZCdrPTLcQfaHzggX69DfjVuThps7kD4AFn3QcVTMnp68uS662FZ7hJwrwvhT2UkQ1LNefyYERXXyarQhh8sjtNZS3ZCt
+account public: xpub6DLPuYnczVDYASG2JfPPpUZ9Dc8V69EwWSbLJHsKPCej5rVQKais3FgGfP5HxZ4mf1xaAJzjUQkVfbSppQSGHccu6qtonXuAESaTZy9UvAo
+branch private: xprvA1eN6otTSYBV4pGQRcEESQxzTzVoYsLUCK6vSHtG6vXL7BzPqw5ABh59oKHkT2kD7ZKsUuPyu6KZvTm9fu6TdckVwvtTSkwzscPSFHQ3aRM
+branch public: xpub6EdiWKRMGujnHJLsXdmEoYuj22LHxL4KZY2XEgHsfG4JyzKYPUPQjVPdeatV14ZXswGLsBGoBZTd5rq9hKAdgZchsUBj6dTmiN2fLGiVBt8
+address: 0x76c1ab081bba887b88212bdd084a8d0a6855f0ba
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x76c1ab081bba887b88212bdd084a8d0a6855f0ba\x0A"
+address: 0x06ab9b223602e0b0d321c48e638cf259bbca6af3
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x06ab9b223602e0b0d321c48e638cf259bbca6af3\x0A"
+address: 0x28a81cf8731f44f89cefee9b38ee8d3dbed6dacf
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x28a81cf8731f44f89cefee9b38ee8d3dbed6dacf\x0A"
+address: 0x1e591e7b903f779303466c4afeb4d9703c59ee9c
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x1e591e7b903f779303466c4afeb4d9703c59ee9c\x0A"
+address: 0x8736a479eb4988ccd0be2aacfee5cee9d5a1cf6c
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x8736a479eb4988ccd0be2aacfee5cee9d5a1cf6c\x0A"
+address: 0x25c28a55ba0d93e80664cbb5f9cf60a0955b1eec
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x25c28a55ba0d93e80664cbb5f9cf60a0955b1eec\x0A"
+shown: 0x76C1Ab081bbA887b88212Bdd084a8d0a6855f0ba
+shown: 0x06aB9b223602e0b0d321c48E638CF259bBca6af3
+shown: 0x28A81cF8731F44f89cefEe9B38eE8d3DbED6dacF
+shown: 0x1E591e7b903F779303466c4AFEb4d9703c59eE9C
+shown: 0x8736A479eb4988Ccd0bE2aaCFeE5cee9D5a1cf6c
+shown: 0x25C28A55bA0d93e80664cBb5F9Cf60a0955b1eEC
+
+[wallet 30]
+coin: DOGE
+phrase: captain harsh example aerobic donkey income innocent roof october caution edit divert omit diary describe estate pulp forum enforce bleak material urban exact either
+passphrase: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+seed: 948319aff8412daefe7673a61ae1a7cdbca98d958da09b861b76343b7d878f9aadb323c2c194197e25a5e08015908187e1f0df756e12fb4bbcc371bbf25ba901
+root private: dgpv51eADS3spNJhA7sZEiuQTorexpW3s1ZFyrBme5H72MkB6AejuD2yL9XzQFCKv5oQuVJp463vsSXfHs7EyNbn1ykCFje7VP91N28CBycnduM
+account private: dgpv58bVB5FKxLXz5mKLHDCqoWCArrGGMMDu7w63XzwTy4Ruh3PMJSrLzb7K1sRjjnQf7pz8LzmqDzKad3hvo1eecPBvyCdXGGTff2UAvRSWc2s
+account public: dgub8sUWWmBDWVCKNcyVKSpovMjmKQduBUFcQXsFh7LSmBUvF6W3iDQ7dtWxb5TonPgqhm9eJcbz3bzvfQJiPoejRRBFdtd2aWRpvrvfrhb9hKH
+branch private: dgpv5AUFYWDPQgcQPbaGRDre5piyRHR3tCoYAMxWPaPfkZfuJxsMobjjnLsdCv9ApLeDeFtssQesXJ6LB5sNG5Xrbr1sccQtBxZ2fkeGnXtb7iH
+branch public: dgub8uMGtC9GxqGjgTERTTUcCgGZsqngiKqFSxjiYgneYgius1z4DNHWReHGnA3vXzNaiRpLGdCgMdVZW52UzzqBLP6DY9V3CWni6Ex7QfUSa6t
+address: DLSZJmM3v7WoVrWsRTpE3pJS8tVnR5x9UH
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DLSZJmM3v7WoVrWsRTpE3pJS8tVnR5x9UH\x0A"
+address: DAL8inD17ULi3rgvU7fAK7AWMxzy3An4F7
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DAL8inD17ULi3rgvU7fAK7AWMxzy3An4F7\x0A"
+address: D7Yo9f34pRUkHgRAZZdjLZ9RebGmkjXAtm
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D7Yo9f34pRUkHgRAZZdjLZ9RebGmkjXAtm\x0A"
+address: DPMNV2crvhh6vGysWt8tB6qd8sV1V5C96p
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DPMNV2crvhh6vGysWt8tB6qd8sV1V5C96p\x0A"
+address: DR3A8H48aMTPxT3cGsxHHbtTZaiCdcNxcJ
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DR3A8H48aMTPxT3cGsxHHbtTZaiCdcNxcJ\x0A"
+address: D6LF24k3BBQuHLP5fbbjzvZHp9GpBXzQec
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D6LF24k3BBQuHLP5fbbjzvZHp9GpBXzQec\x0A"
+shown: DLSZJmM3v7WoVrWsRTpE3pJS8tVnR5x9UH
+shown: DAL8inD17ULi3rgvU7fAK7AWMxzy3An4F7
+shown: D7Yo9f34pRUkHgRAZZdjLZ9RebGmkjXAtm
+shown: DPMNV2crvhh6vGysWt8tB6qd8sV1V5C96p
+shown: DR3A8H48aMTPxT3cGsxHHbtTZaiCdcNxcJ
+shown: D6LF24k3BBQuHLP5fbbjzvZHp9GpBXzQec
+
+[wallet 31]
+coin: ZEC
+phrase: bind wheat glimpse off denial two toy dog room entry inflict mistake
+passphrase: "Senha 123"
+seed: 8447882531f7333e9ce8a387ad65392447565c41bb503288879ba69d25f1049bda00f61ffab3099730e06fdd7ef69acd056a0b314a4e77d76fcbf1fcb2096987
+root private: xprv9s21ZrQH143K3Rw3NXkBimwUU1FLqkyBEFV9y56UwQXzjk2mTuxrd14cDhFnA4vYpVA1ZVd2HSWozEHgstCxmg4cBV4H8KWZX51vDv6xYbv
+account private: xprv9xgvDxU4sQkEBdbjLUc2ESV97nwyNJMZDbDpZtHZ8iNXduAGHrkQ3KNb5hgJRe3wQTrrsGSJNKXh5tXQzEEB95YV8rpfRo1ESzzow674ttu
+account public: xpub6BgGdTzxhnJXQ7gCSW92baRsfpnTmm5Qap9RNGhAh3uWWhVQqQ4eb7h4vxaytABbxqHhXt2iLsWwn3VKePk3k1koiL6z1XjxjviyuqKfXkJ
+branch private: xprv9zu1ozm3VAV6jTPZan6rARydSb1WTCbctdHVNK96JefUmXKArKHSr4JtnK7375ksbZwrKQeRLiXQw68UQGtUDVfBZvi6hQCJQLVkr9ysTrw
+branch public: xpub6DtNDWHwKY3PwwU2godrXZvMzcqzrfKUFrD6AhYhrzCTeKeKPrbhPrdNddHVzKYFFQrcajprvKNSUyTpqHT4MMyqXXBAUDpmPYyzH7kKXfL
+address: t1NXCdRU1YKT2NVNxEspF1amyvKkaVVMeJc
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1NXCdRU1YKT2NVNxEspF1amyvKkaVVMeJc\x0A"
+address: t1fr2K7T8qLAxHznFmA3Ckrc6vNotMchvGL
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1fr2K7T8qLAxHznFmA3Ckrc6vNotMchvGL\x0A"
+address: t1WVKFwpSqBjZK4cfBTcs3zsoRPBLbfnsmq
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1WVKFwpSqBjZK4cfBTcs3zsoRPBLbfnsmq\x0A"
+address: t1XP8actZsRbj6NVzFFDydrvV8AmE1VspTr
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1XP8actZsRbj6NVzFFDydrvV8AmE1VspTr\x0A"
+address: t1gQLbi6XpDTsE2GnaAipL4jhP1NVXz4VTg
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1gQLbi6XpDTsE2GnaAipL4jhP1NVXz4VTg\x0A"
+address: t1a4nUZHmjmgfwQ1iLdaJ5H8uD82Rg3h24a
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1a4nUZHmjmgfwQ1iLdaJ5H8uD82Rg3h24a\x0A"
+shown: t1NXCdRU1YKT2NVNxEspF1amyvKkaVVMeJc
+shown: t1fr2K7T8qLAxHznFmA3Ckrc6vNotMchvGL
+shown: t1WVKFwpSqBjZK4cfBTcs3zsoRPBLbfnsmq
+shown: t1XP8actZsRbj6NVzFFDydrvV8AmE1VspTr
+shown: t1gQLbi6XpDTsE2GnaAipL4jhP1NVXz4VTg
+shown: t1a4nUZHmjmgfwQ1iLdaJ5H8uD82Rg3h24a
+
+[wallet 32]
+coin: BTC
+phrase: sand pink valve fatigue one salute visual mask science speak demand mesh glove battle flag fashion twin margin
+passphrase: "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+seed: f58706744268b8d0fb46d660d877013e67c82de60dda06898aabb82d86be303a6c2671a7ed9db95435445fb5736cd6a402e51e496fa90baea11df0e4b6e56a44
+root private: xprv9s21ZrQH143K2gabJz9aB4opFw45qrMtTsSQuPCVobC3p5PqAxiJF8koj3nbNh4TSAVTZT6VBpjYJjtyeLqBM8PQ3a1Hs6g7mxwoVeW5v4R
+account private: xprv9ycw9bzAH6jA6j18VCD7HjXfFpygQKDVnhtkoSA7gJ8LTPeh3JCfoJWdKQ5gWPbZMuy5UJBdKnNehagCZfm4cMVh3FwhfyFfk7puoGBkymy
+account public: xpub6CcHZ7X47UHTKD5bbDk7esUPorpAomwM9vpMbpZjEdfKLByqaqWvM6q7AiSvCU6zB9rsrRdRMf9Y1wWYCvBMmGoEqEczApf7CKu1MigkW53
+branch private: xprv9zbwMWNd748nw9AaoUk2qwbKMrLnsvcowP3osNSnzquSFWmY3UfoVh44Sc81raPXNxT3u9UHur8smKwVRqTRoQJCr9NeuLbBtFVs1F7NBE9
+branch public: xpub6DbHm1uWwRh69dF3uWH3D5Y3utBHHPLfJbyQfkrQZBSR8K6gb1z43VNYHrmwonpdAAMDngKfmhKrbPnNRhRA4Jat4eivFMRjw7cwdTUPr5V
+address: 11W54AXHWe6eb1cGRmXbuvsgJ55pYUsUa
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:11W54AXHWe6eb1cGRmXbuvsgJ55pYUsUa\x0A"
+address: 1A7MDdtwCMfY3YyzKZhS3DVpHv3XAHRboP
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1A7MDdtwCMfY3YyzKZhS3DVpHv3XAHRboP\x0A"
+address: 16hheLzDDLpuhvN4ZTwgMuuzr29rNaFeQt
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:16hheLzDDLpuhvN4ZTwgMuuzr29rNaFeQt\x0A"
+address: 15HK1fC1pEmQhar8tNCQECisMqAdKvbNhK
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:15HK1fC1pEmQhar8tNCQECisMqAdKvbNhK\x0A"
+address: 13bfCvvhnryQGz1YCfejFTxPFbzMPNkj5e
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:13bfCvvhnryQGz1YCfejFTxPFbzMPNkj5e\x0A"
+address: 1KWrN2c91bCJ4ysRDjCQzbztEvtsjJWfkN
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: bitcoin:1KWrN2c91bCJ4ysRDjCQzbztEvtsjJWfkN\x0A"
+shown: 11W54AXHWe6eb1cGRmXbuvsgJ55pYUsUa
+shown: 1A7MDdtwCMfY3YyzKZhS3DVpHv3XAHRboP
+shown: 16hheLzDDLpuhvN4ZTwgMuuzr29rNaFeQt
+shown: 15HK1fC1pEmQhar8tNCQECisMqAdKvbNhK
+shown: 13bfCvvhnryQGz1YCfejFTxPFbzMPNkj5e
+shown: 1KWrN2c91bCJ4ysRDjCQzbztEvtsjJWfkN
+
+[wallet 33]
+coin: ETH
+phrase: today merge author change whip about rapid pole output media pride clarify father clutch icon bar marriage estate eyebrow cook beauty innocent good cup
+passphrase: "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"
+seed: 837c780b26b75758c052f325d64e813f16402a4f997a73065dde4e16c673dccce0fabe2b2dec7d114be69e399e085227d4ac68b154c6bd0bc380c9161333e974
+root private: xprv9s21ZrQH143K3emEFyevvHG4oVCEc1nNVtPPocJx5HYk7XTs5MKyoMnX6oPNHfSwSLcxeE2TGjuaDiWZwKA3NGhQxTZAsGziDeTE6A1WZZS
+account private: xprv9yQAtfHptwcXZoqCnVurhAUkZiv1ohs9VH7RwpShWkfKAgiG4TNtyYy1UVmUzKdDmrTYRpPqyUdbHCUcpvfMVV3A28UPDyBXFgRcNAzSagw
+account public: xpub6CPXJApijKApnHuftXSs4JRV7kkWDAazrW32kCrK56CJ3V3Qbzh9XMHVKo9iEH5cfsE71pktKPEHZuuFGnfpvPRRoVd8gzc1AXz5DEYRkPP
+branch private: xprvA1ewK91U1Yx4MzcUUibdF7jfv8AWFTWVLgsnb4i6ZTzTDwj4YJ7zwb5gLbR56WYbsbffjQVfQUQNdFvAF1ck2KtMGcL8kzPrV3zsffrxdDT
+branch public: xpub6EeHieYMqvWMaUgwak8dcFgQU9zzevELhuoPPT7i7oXS6k4D5qSFVPQABqnKH3Vk4gyXjjWCW63uM5jz71WTGFHe3bKTDheTUnADiZnoCKb
+address: 0x2ae81564673243bc3890dcf40951eda7584c0d26
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x2ae81564673243bc3890dcf40951eda7584c0d26\x0A"
+address: 0x5ce9f84f8f700e75b6484cf4decdc4a113cc1397
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x5ce9f84f8f700e75b6484cf4decdc4a113cc1397\x0A"
+address: 0xa248da45de53482ab961aec2749da92d0caca9e2
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xa248da45de53482ab961aec2749da92d0caca9e2\x0A"
+address: 0x149bcae2a6d0dd1e77baa03c600f87992524b8a0
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0x149bcae2a6d0dd1e77baa03c600f87992524b8a0\x0A"
+address: 0xeeb074d06e799576d2a3a9d549eb5695c8e92e09
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xeeb074d06e799576d2a3a9d549eb5695c8e92e09\x0A"
+address: 0xcf0b2199dc1e678fa96357f422d2203c6d9401de
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: ethereum:0xcf0b2199dc1e678fa96357f422d2203c6d9401de\x0A"
+shown: 0x2Ae81564673243bc3890DcF40951EDA7584c0D26
+shown: 0x5cE9f84F8f700e75b6484cf4deCdc4a113cC1397
+shown: 0xA248Da45DE53482ab961Aec2749Da92d0CACa9e2
+shown: 0x149bcaE2A6D0DD1e77bAa03C600F87992524B8a0
+shown: 0xEeB074d06E799576D2a3A9D549eB5695c8e92e09
+shown: 0xcf0B2199dc1e678FA96357F422D2203C6d9401De
+
+[wallet 34]
+coin: DOGE
+phrase: family path brother critic upper access float crater source define mad silk
+passphrase: "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"
+seed: a350f1e630fd487f01a8e91dbb1935d860c3967a522fe8d36368c458ca7b28a417d895ad6ed0e89ec8d7aaabb7c70df892f143b167a3e6c493656ce727c19044
+root private: dgpv51eADS3spNJhA4W6hEBybDGMp5U3kQ9Sai14rvkPPaUNfVVuqmZ69i3cUUacqWb1AToBYMpwrDEKSwjG17jos5vYwL9Bfw1R2jHXZiszfFJ
+account private: dgpv58Qwx9ihb1ir5gpSsLChA6i8kQnB5f2N88GtwtgniphYkQD2oTSwpM22MXiiv2fGkg3T28aH5sUhwe3YQaZ7WkkHBSr2Vyst8vGJpsJRXyv
+account public: dgub8sHyHqeb9APBNYUbuZpfGxFjCy9oun45Qj47715mWwkZJTKjDDziTeRfvnYG4usYxziqP1jorrkJiDGR5nxavNGAKLcsYJmocQc1dQ2HZG1
+branch private: dgpv5AcSucWUWp8DdZ6UAwp7aQoEu7549WnrbSCNt94Rs8uY3nnaoj4XdvQMjrptWVcnFDCsagd8yHSM3MtABDnwakpVHuDQuL7QFqVypebEUr4
+branch public: dgub8uVUFJSN4xnYvQkdDBS5hGLqMfSgydpZt2yb3FTQfFxYbquHDVcJHDp1K78BhngHjvs2KAZkGZWmwGSvVvE6ZZJeTe45PMi1CqZmbEKL5m7
+address: D5gxAKEPgnVRhnKjbB8yFEXDehS6z5BZov
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D5gxAKEPgnVRhnKjbB8yFEXDehS6z5BZov\x0A"
+address: D7ouakHGgwWUfV5HFwVwnL1sf8LwcSXnhJ
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D7ouakHGgwWUfV5HFwVwnL1sf8LwcSXnhJ\x0A"
+address: DFdwQnJiPT6LdnkvizSzagdYeQdzWL9yfs
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DFdwQnJiPT6LdnkvizSzagdYeQdzWL9yfs\x0A"
+address: D81YKhefE8i5sB8KzFjr9cMCBxTgd7BZqD
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:D81YKhefE8i5sB8KzFjr9cMCBxTgd7BZqD\x0A"
+address: DPfpQT1yGtThg6bppp2yJyF8sveXyNEseK
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DPfpQT1yGtThg6bppp2yJyF8sveXyNEseK\x0A"
+address: DALiqX2LsnRUFYrMH8YQgxsYqDLyoJXNMU
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: dogecoin:DALiqX2LsnRUFYrMH8YQgxsYqDLyoJXNMU\x0A"
+shown: D5gxAKEPgnVRhnKjbB8yFEXDehS6z5BZov
+shown: D7ouakHGgwWUfV5HFwVwnL1sf8LwcSXnhJ
+shown: DFdwQnJiPT6LdnkvizSzagdYeQdzWL9yfs
+shown: D81YKhefE8i5sB8KzFjr9cMCBxTgd7BZqD
+shown: DPfpQT1yGtThg6bppp2yJyF8sveXyNEseK
+shown: DALiqX2LsnRUFYrMH8YQgxsYqDLyoJXNMU
+
+[wallet 35]
+coin: ZEC
+phrase: gift permit type uphold trial salon east work public input fox patient afraid hammer start pattern race coin
+passphrase: "~!@#$%^&*()"
+seed: 152d4eb361d169c2ddf1dff5bacf3415b8bc960a4afb4657ef2e51f4216e7bfc77f8b58c53b260bf26a27339f39e99663b1b7927be2e93be41a42a45abd0f22a
+root private: xprv9s21ZrQH143K2qynXWAsVrQGdsXdGYypmKBNyXtTyHRgPnMHy2AYF8KtcybDdGeqCaZmS7wj6Snu82cEbCW1H5j5D64aJah6bSaQ2aSA1su
+account private: xprv9xzZ7Z6fzUivaUiFKAN9j5MBcNw2nkcDzNmYvADweUJfMeZyQMqxbuSW4puspMdaMSasUje5EFJqjA2x9oRSETWj2eywunJAyL91FDc8ENp
+account public: xpub6ByuX4dZprHDnxniRBuA6DHvAQmXCDL5Mbh9iYdZCoqeESu7wuAD9hkyv4hkQVFQHUrTi7LcQfWWRfiTKjod9zoibdfXxjSKuaDr8C7FEgY
+branch private: xprv9zaN47tvWLA74HEACzP3QsHpCD8xjDUarfvvuoWHzNuuFsk2FgkLRSpyCySUnWAfjXAcqfJxkSkAbYNBNhE8uKeHtBMN5JPnrJ1ULZXsPo4
+branch public: xpub6DZiTdRpLhiQGmJdK1v3n1EYkEyT8gCSDtrXiBuuYiSt8g5AoE4ayF9T4FTFwGSyDKvnzEDtGoavwVaZWojjVBWC6AAY2SGYg16F62iNbzY
+address: t1NXRjcJyRMdUywSgKh8JSe7Z5jLJd7ES4x
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1NXRjcJyRMdUywSgKh8JSe7Z5jLJd7ES4x\x0A"
+address: t1ZgjufRNqT1PU5CUsQJHpz3MVCUjHTnS3Z
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1ZgjufRNqT1PU5CUsQJHpz3MVCUjHTnS3Z\x0A"
+address: t1LpsPhh3g5hW7rmAW1onaAhpgi5AxxNFSS
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1LpsPhh3g5hW7rmAW1onaAhpgi5AxxNFSS\x0A"
+address: t1d8Wpvv3V57TPiYEmb81mUaBqusb67dJNK
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1d8Wpvv3V57TPiYEmb81mUaBqusb67dJNK\x0A"
+address: t1NVHsefFGxiBt9opgirj6r3FFe9AKUnAAM
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1NVHsefFGxiBt9opgirj6r3FFe9AKUnAAM\x0A"
+address: t1eHDsK6ZRWfzqum6ErFFoXHhMz5YpzRCwC
+code: "Filetype: QRCode\x0AVersion: 0\x0AMessage: zcash:t1eHDsK6ZRWfzqum6ErFFoXHhMz5YpzRCwC\x0A"
+shown: t1NXRjcJyRMdUywSgKh8JSe7Z5jLJd7ES4x
+shown: t1ZgjufRNqT1PU5CUsQJHpz3MVCUjHTnS3Z
+shown: t1LpsPhh3g5hW7rmAW1onaAhpgi5AxxNFSS
+shown: t1d8Wpvv3V57TPiYEmb81mUaBqusb67dJNK
+shown: t1NVHsefFGxiBt9opgirj6r3FFe9AKUnAAM
+shown: t1eHDsK6ZRWfzqum6ErFFoXHhMz5YpzRCwC
+
+[words 0]
+entropy: 00000000000000000000000000000000
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+
+[words 1]
+entropy: 7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f
+phrase: legal winner thank year wave sausage worth useful legal winner thank yellow
+
+[words 2]
+entropy: 80808080808080808080808080808080
+phrase: letter advice cage absurd amount doctor acoustic avoid letter advice cage above
+
+[words 3]
+entropy: ffffffffffffffffffffffffffffffff
+phrase: zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong
+
+[words 4]
+entropy: 000000000000000000000000000000000000000000000000
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon agent
+
+[words 5]
+entropy: 7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f
+phrase: legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal will
+
+[words 6]
+entropy: 808080808080808080808080808080808080808080808080
+phrase: letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter always
+
+[words 7]
+entropy: ffffffffffffffffffffffffffffffffffffffffffffffff
+phrase: zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo when
+
+[words 8]
+entropy: 0000000000000000000000000000000000000000000000000000000000000000
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art
+
+[words 9]
+entropy: 7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f
+phrase: legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth title
+
+[words 10]
+entropy: 8080808080808080808080808080808080808080808080808080808080808080
+phrase: letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless
+
+[words 11]
+entropy: ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+phrase: zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo vote
+
+[words 12]
+entropy: 9e885d952ad362caeb4efe34a8e91bd2
+phrase: ozone drill grab fiber curtain grace pudding thank cruise elder eight picnic
+
+[words 13]
+entropy: 6610b25967cdcca9d59875f5cb50b0ea75433311869e930b
+phrase: gravity machine north sort system female filter attitude volume fold club stay feature office ecology stable narrow fog
+
+[words 14]
+entropy: 68a79eaca2324873eacc50cb9c6eca8cc68ea5d936f98787c60c7ebc74e6ce7c
+phrase: hamster diagram private dutch cause delay private meat slide toddler razor book happy fancy gospel tennis maple dilemma loan word shrug inflict delay length
+
+[words 15]
+entropy: c0ba5a8e914111210f2bd131f3d5e08d
+phrase: scheme spot photo card baby mountain device kick cradle pact join borrow
+
+[words 16]
+entropy: 6d9be1ee6ebd27a258115aad99b7317b9c8d28b6d76431c3
+phrase: horn tenant knee talent sponsor spell gate clip pulse soap slush warm silver nephew swap uncle crack brave
+
+[words 17]
+entropy: 9f6a2878b2520799a44ef18bc7df394e7061a224d2c33cd015b157d746869863
+phrase: panda eyebrow bullet gorilla call smoke muffin taste mesh discover soft ostrich alcohol speed nation flash devote level hobby quick inner drive ghost inside
+
+[words 18]
+entropy: 23db8160a31d3e0dca3688ed941adbf3
+phrase: cat swing flag economy stadium alone churn speed unique patch report train
+
+[words 19]
+entropy: 8197a4a47f0425faeaa69deebc05ca29c0a5b5cc76ceacc0
+phrase: light rule cinnamon wrap drastic word pride squirrel upgrade then income fatal apart sustain crack supply proud access
+
+[words 20]
+entropy: 066dca1a2bb7e8a1db2832148ce9933eea0f3ac9548d793112d9a95c9407efad
+phrase: all hour make first leader extend hole alien behind guard gospel lava path output census museum junior mass reopen famous sing advance salt reform
+
+[words 21]
+entropy: f30f8c1da665478f49b001d94c5fc452
+phrase: vessel ladder alter error federal sibling chat ability sun glass valve picture
+
+[words 22]
+entropy: c10ec20dc3cd9f652c7fac2f1230f7a3c828389a14392f05
+phrase: scissors invite lock maple supreme raw rapid void congress muscle digital elegant little brisk hair mango congress clump
+
+[words 23]
+entropy: f585c11aec520db57dd353c69554b21a89b20fb0650966fa0a9d6f74fd989d8f
+phrase: void come effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold
+
+[check 0]
+text: "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+is taken: yes
+
+[check 1]
+text: "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon"
+is taken: no
+
+[check 2]
+text: "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abou"
+is taken: no
+
+[check 3]
+text: "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon aboutt"
+is taken: no
+
+[check 4]
+text: "ABANDON ABANDON ABANDON ABANDON ABANDON ABANDON ABANDON ABANDON ABANDON ABANDON ABANDON ABOUT"
+is taken: no
+
+[check 5]
+text: "Abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+is taken: no
+
+[check 6]
+text: "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about "
+is taken: no
+
+[check 7]
+text: " abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+is taken: no
+
+[check 8]
+text: "abandon  abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+is taken: no
+
+[check 9]
+text: "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon"
+is taken: no
+
+[check 10]
+text: "baby mass dust captain baby mass dust captain baby mass dust captain baby mass echo"
+is taken: no
+
+[check 11]
+text: "captain baby mass dust captain baby mass dust captain baby mass dust captain baby mass dust captain baby mass dust coin"
+is taken: no
+
+[check 12]
+text: "void come effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold void come effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold"
+is taken: no
+
+[check 13]
+text: "zoo"
+is taken: no
+
+[check 14]
+text: "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo"
+is taken: no
+
+[accents 0]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "Cora\xC3\xA7\xC3\xA3o"
+seed: 77c1d7523caf5187a84b2a00f2fe3c0eb6d870a05d58943ed889226b570a08e574e0b0fb26873de414792d2dee4b7683a8c2ba999674ae17a32ccbe83613550f
+
+[accents 1]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "cora\xC3\xA7\xC3\xA3o de le\xC3\xA3o \xC3\xA0s 5"
+seed: db769b989b33a3d7403aa3a3704f4cc53604e96a76900de3431585b03e1ca754418479ae63fa8c36412a3cf4221ddd95876263266eac0c82cf2088369474d629
+
+[accents 2]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xA0"
+seed: 73c3035f9ebdab8a30a8d3c99b2765d2778e16af3adb66f2871a42d0489b175a021fe72cad9102487b5228ef06fd8fbedbf21ee07b995ecb8180f49f0fc0ad56
+
+[accents 3]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xA8"
+seed: a8833f3a19bb5fd5a133ceedfbcc1892e83d41c43773bfe3cf5af8c1dc3500c638762a7aaa5ad25da74718ec685da843589391ec34aa93f3fa6e36aa7ee7acf1
+
+[accents 4]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xAC"
+seed: 59fca4778d5ef47c118a523dbf0323c02afc9fdac3529a130a0ce5164dcf4a579781cfbbf975ce4d84a3eff8168dbfb4c0fb14c2f38dc1c5162cd599337f1baa
+
+[accents 5]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xB2"
+seed: 0e4d502e6571de070824004a60e4e3b92fc7347cbfd0b1819a29450dd53b33f1c1067da9a48dc7cce62064b89c83e707ef077b5b814e4038801c47b01cbfd980
+
+[accents 6]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xB9"
+seed: 79e59c479a919b8d23490e0da8fe1765a556d451103470522dc403096f210ef48448427a9aed494e852214205ee67baf63f76162f0dff5cad0c3db0d743a1195
+
+[accents 7]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x80"
+seed: 718a1c55f10f51f32462e2d2e09b5508b90309ccfa9cd95430e1bf8e4a682c704c81c2a22588030df0a56f1f2f4641ff24d60a5880abf9f6271e33ab73486ac7
+
+[accents 8]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x88"
+seed: e937f0601adb54e5fa5153a4f6264eac293ce5b3cfa4874cbcadc7eb7ff0f6dbe8d64354abf2905144e2ee9ff497784bbea4a8dafa857e5a70fb41353e30c629
+
+[accents 9]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x8C"
+seed: c2bd3c31fb42ca03687b839f3d9e38ab538a1e38f544d9c1e039e41ba85a5d991054278973af3519b9aaa527231cb7bea2d9236d7d737ad07d3ef2a0e0c09e77
+
+[accents 10]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x92"
+seed: 3926d9f933ed1fe38b31fb3459c06857d34c512c52294b6f72e2547d4ca56414130ffb610c2020d31624aa4d958954de2c6504b4477761e3be4226920d95dc98
+
+[accents 11]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x99"
+seed: 93538789dddda93e06a2406b46bd3fbdd8f1c9acf5628c403a372172e7b7aab3e2b3b673d7f57d405529fead428dd8280ed8ff3db7a7ed4cd2b4ecf1831a1e72
+
+[accents 12]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xA1"
+seed: 76ca8c8cc1d529a134ff03a1b92bf6f44d04729b45a1f74b4941bb7fc5c439ade4ca64a81c565a16ace02666ad8c9daea60b7eaa02a1bd4b0329ed8523a3b6b2
+
+[accents 13]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xA9"
+seed: f37f8652bf7004d4bd4ba7702e70e647f54965758656423dde58d64fa725c1e8be1b0416864e10f714c0730e46f9676079b4fd4f72fcf0c09a120ae65589c091
+
+[accents 14]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xAD"
+seed: 61fa8114b9c323eae75bcb2e07c41e267dd0c9fd604f4bc1593ac5c0ba6ee08d3a62e78c460019fac3d7c9507babce633f3f70849a456d3a8ae951f0c1ccf1e9
+
+[accents 15]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xB3"
+seed: c6da5c87b89f80b6ba891dbef9889926303e2191c01d47e2dc492ef599695397a89ab79ca4b77ee25eea628ffcfbcca4997fd6b237a779e488c06433a20c49f8
+
+[accents 16]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xBA"
+seed: 5099bf9221d68bf37d2adf843bba5ee20e024e3ca0e6fbc7f27d9dc20d79ee4f9de696e2a5ad11ce277e95308bae8274fcb82d4828fd87d4ad3272988cef83c2
+
+[accents 17]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x81"
+seed: 73e01fb69c9360b0c41a2c0ec3b65c228ffe87c276f9c832f710b57f542cffdcf94fecc4ba30b378b9c69d6eafa9d65e32c38dea193bcbd55f117d185e7ac3ec
+
+[accents 18]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x89"
+seed: 797a8553cb826190b17ab03990249e4a3c3e501c687caa01126d94869da284a82c87f154f0493959b535ebaf8b1a549e06c6331c35b19d9893ae15056dca3aa0
+
+[accents 19]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x8D"
+seed: f751811491e4faf2e4ac6cf3fd1b85a72dcfc5e83de065e26a5b647fdb6c1875ea5896a7e48f27ab2a6747df3bbe250a6a754aae5675276c12d0c77a5ddc99c6
+
+[accents 20]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x93"
+seed: 70209510731116b2073fdfe47c07861a2191cbdac73c0306f398acbafb49bcd266d40f00e7100c2008a5717563f7b7137f63741fb5697980b2996965f011700f
+
+[accents 21]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x9A"
+seed: a3965909b48a77a84bd757c135529ef8703715045f9e42a98ee9516e059465d48680b6416fb66a2277cc0ff507ca5e9f17e466efc1c6ec25041cc7a7d4ce5eeb
+
+[accents 22]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xA2"
+seed: 8aef0be364c362193f80f93996df51afb6d8f0379f72806e51e3dbce0c7740f84a6f62614242f52a5a1361616664bd773fa2b60bdb0b34bf85fb480a84bec182
+
+[accents 23]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xAA"
+seed: 655d1e98364004cd6b351c01744c8392d2593f686b335c99d1fb56ae57b2d25dac694a0fc96f64afabd916f0f7ecc926323c14c884cdc69d1760600111c331de
+
+[accents 24]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xAE"
+seed: 279dc64a4f61c3b2cd0d803a972e093d4536748e1cd63b589644a4f6131d683e397add24ea08f58fb695be51952ec938ff925640160282a011e9b9f0aa392b83
+
+[accents 25]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xB4"
+seed: 61d24c5b981cfcbba654e261e27df6b7f85fbd6d5d9a183393b405323b5d1ad562b81e3ca928159ff92c0c386d19b64fd889af746d4d5d606be82881a1931710
+
+[accents 26]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xBB"
+seed: db7d015d5c298a981d9cf4875fb385473e106cb8426d2bb921b8ef294e5804fbd1593c4d1bbe0ab09b1cb0fd387c7feb04716fb93d82526a8d9a7e946ac6e116
+
+[accents 27]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x82"
+seed: 2505156fae84fa12c7050796a979641be4cfb340aaa27dfc811aad492a3234a0549a358f84d7c3a6195eb0e8a1a0af70fbc0b965d7c9a316639967c7ee8c4134
+
+[accents 28]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x8A"
+seed: 570ac72aebbe30bd51607e2c83a1a08d5c7dc5dba068b34be76358b85bbc92277f2a2d0a52840c3bb443ccd78edd34e41d833b2f519143aea9a2d1ec79c55d69
+
+[accents 29]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x8E"
+seed: 9330536563d1e1dd01ca7746873447cd3e082e0e63abb2f3035793e89710090ed8157604121aa32223f57c0f25023ac317991355bd95aa07fea0198a8c310b23
+
+[accents 30]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x94"
+seed: ed18776773ef6b1da62d77a3e30c54e2944b23240621162c026fffd9434b2281ac5ed44f683c29ec40c11eec9cd21407e725d58008d180651e34424848462db8
+
+[accents 31]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x9B"
+seed: c9ebbbabaecc3b7fb0adf1c364a0be8af5cd28bfd6519eb0633759759876124f3b81fead632655ab8968572b037c0779e15b29005c1e332ccf6ecd57d2d36507
+
+[accents 32]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xA3"
+seed: 8df72d5525241eb1b91a83fe4111777605a16b6f9d6713bbbd4c6ea3846dfb095e353541ce0db0c3300ce61d3b76b84fc06bcfc21335f3a1d45c9b9252824341
+
+[accents 33]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xB5"
+seed: 9c3faa4ffb549c64d4cfa78d3bb6caf7cb2fab6fc393c806750f24493cc268d9229d244b35a601eaa9da2025e95f3f92b38899522799cd1fc254bbc1857fd46f
+
+[accents 34]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xB1"
+seed: 14b9255ee82a5fb944b79441392f4949dce12d162857118c7047ce047675c41c435e0c0677da116fe57698bc0e3f43964853638ba10903d8c968c8b7e77595eb
+
+[accents 35]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x83"
+seed: 40cb9d0896b61d1929045501a7ef152e61d6f79a282f5e66f5c358599831f11699d0b798120124fb41cd7f7c5734133bbcd6dfa08e2de907886edf9600d01a42
+
+[accents 36]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x95"
+seed: b5105d5002e3c7077f20eda5e05f9b927a270b48e40129e71475626004a3ed16e05596273aa17fdbb77c9f4ad93cbf7ff52358c6ed1128fdbd4d2abaeaa20e7c
+
+[accents 37]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x91"
+seed: 75321890d2ac7ab3c1c3195f2e44a3c2cec7a12f9e6f6238f5fa31dd14ab4d973678b1a5667b6d0d8a2c73cbda3bca41d1518d43435e12c73e65892ec6d1f478
+
+[accents 38]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xA4"
+seed: a4e6c289231e61a92d20af1c510edfaf4574afd6c9e13128cd1d6257822f3f644014fd67bdab2b00509826a8349adcfb829e7a6b1e7f6a12c59cf6ab11558257
+
+[accents 39]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xAB"
+seed: 8b25074e6c514246e8d969e46df216e63772934e3b7c9e90f1c46de1d64fc703645a542c63ae41090f07d82eee8071f6c750ef63806e230df323a4adb7b0a141
+
+[accents 40]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xAF"
+seed: 83d9a3d50844122807bf7ca22bb6f2ce914e5ff69b7f7e37f07b1dd3ee85855683df370e9f274b881b5028a4c4db7c4a9b50ab1a5411488338308c87c7c1e706
+
+[accents 41]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xB6"
+seed: cd8bf8291e871cdb425143ba1f76bb67be975412e300ace247e0c4ee80ce6c37676ece3eb9ad4e5ca8944e79bd709bf5c058db85d1701971410cb5293a769deb
+
+[accents 42]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xBC"
+seed: 014b76e8bd6869d5ea777179a6a07d2489d9278aa4d81b6f6257d681d9474436978a308d64bc732220aefdf20e91b1c8b79979116d2398402d41e341fc036434
+
+[accents 43]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x84"
+seed: 1bf8f83acbc601f1400283bd0313afd912c480c1ceb5ede05616b2ac87da8cc3d478b16a076c9de8a86ffa8296c55ff14b0e4dc718b272d02f9362b9c326734e
+
+[accents 44]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x8B"
+seed: 2bc81d3d22f5f97572c2a8b21ab352b67c5372186a6254445c76fd56caa2187d8a7970f1c02b09ca2b4279571c9981a1e92d4ea1d7d04b55ccfd816bb16b2e42
+
+[accents 45]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x8F"
+seed: bb7d6fa3a077ccb8a62868f44e01a2be02c9a3b6fd1485f078bcd69ce00d4f2b822fc7a01c0255ba4ffbb522311a2f490bd3910309371ea7f0fcfb5664e8e84a
+
+[accents 46]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x96"
+seed: 49713922dfc54f1c54a6bc4dfb714055ce7e8cc0ac90fa73061ef3f4a398d549f2423b02ffb50a933b263d1354b3db1ead47c2d8d74e4e2a257afae55e0ec987
+
+[accents 47]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x9C"
+seed: ea1da0dd24aaeec8ae3e9ff6b149332167164e8550b4b51768994d0efcc563def9352ff4da0cacd6aca67b2bd9249d6cd1e0e46cb646e98d0d45cb97494271c3
+
+[accents 48]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\xA7"
+seed: 0038a5b09ead66ff5d33bc6a174a32e4398887d58e7f8bfc13585d74fc7d45bfdb842aa70e997db17348bae4de1af0b4a5a231048b8f97be58d9d5d953368570
+
+[accents 49]
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+passphrase: "\xC3\x87"
+seed: 9e79564d7bbf83c3899a12455aa9b6a70d51afc07b4244f4b825ab739a8c469f3e384b16912657dc4fc41c3192ee4f8e97921e3be791b7d493bfebc5032fb42c
+
+[files 0]
+key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce\x0A"
+data: "fb01b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae800001cfd0ec72a657be01c3b86331c64d5e5ef8e369dc4a33e37566e0b489bd54b42d4b84cb284fb886e314d16fd52087aaf4d488399b12f6fe53ab0a0ad002457c567ca0e25889c6aa948611a599919bfdc405c43ddb5395edfa55a5c00cb69e9b47b723c4d213aecac8c421835d4cab9c9ee24dc1155ed884765d862780a48daf00594b4b47113099d81c91cfa04d8b116f81f09ebe53e71417ac082dabeaffadef7c775b329c42c2050513f58552685d1a50b8e27df0a92fd75262073b40dd2baafe5797789fa5c0122c26750ccec36192982a573b8cd683782690004551eb14f5f01e\x0A"
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+
+[files 1]
+key: "fb014945ebb8ba9552eefa012dce368807b11d20fa344e62c0b4c9334c862193fb42a123d5b95e19002d0f02bba7bcc67c8f8d7fdd0483ff028bf989bcb24e6f879564aa5f1d59dbf5779b8503caee10d42f17954cb0f9101a4d4afc3871bacdf50591988f6093e6e5d0a30c1b8695c00e09b6fae01a9b780e329e288363446135c7\x0A"
+data: "fb0148aa6dae93011d64bd69053c2704adf5f5bdc4f9308d1384088e9c60b5eeb5db76a1e3be4baaf034e70fae4ee49567e56c20dea963e4f472e1a666737f1fcf7aa52c1dfc9651cf21d93874d6868bcca2f9ac9383e6953045c809a6cca5bc5b48202da93188a64139a3faacca5fd6c8cbdd121e8963d7b718ac7a785afc6fb1a0548a21f087ca237ce4ee5e2a03c6e8e5b41970d1bdc5269016eb42422f2176828ddd611cd55135709d87113ce93336906c3170e710b33a8bc50bc4b757a7c9c5835210a2761a02949f3ee4e68e2337fc0d8af910a2218492fb2a822ed008823e46f9827e46de89a5544808043dabeb97859cccd12b1cb956ea402e5986f3990a\x0A"
+phrase: void come effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold
+
+[files 2]
+key: "fb017db784b6e52a33784703ecc93f7de436d119f1573f370766c346e2c5cdf6fd28372a49845992f7d4dda0d4b7cbd7e4a495311fa31b4525b958bf8be01caba0925a7c19f87235a500eedb9b21d7184ddfb75e033fbe9f43acd7290c3cbcc8e4fb147686118a5b9bbc8cca084a98b19a1b7b480872dc2f4ae9d1bf312628f19876\x0A"
+data: "fb018fff54514b6c40e0814f5984e54f4f85789c215c825975043c9585c9de59e98a82d7ce182ff6ba4e631417640817b0b88123c1cba59e450d3a4572d48c3471ffed2d41e4f7d9145613100010bd8afb399fe390e6ca3dcdaaf41e05c8badf18b6f32647995e91c860478ff6676c9983e17304357e2c91934afb60112c630c8cefb1c8a4b045495ad9a6f3617064d54e521c80804d51ceb399b832126c67407cdeca6e137c3af3cc89e9eb3ded280ef0d940ee6213aaf50ff35fedfa8916a28dfa897176403d6693efacb81c35542c03d8f5298d7c1ebb9f4785844e47a9cf0db3c98de2d80d8ce4ba80818225c0f66cd72e64bc7e27ccf6bdbde09b22b1287635\x0A"
+phrase: gravity machine north sort system female filter attitude volume fold club stay feature office ecology stable narrow fog
+
+[our files 3]
+key: "fb01b2b998444ab52e2af9e7b58fdfdca172ba7b8b390623db721290f460f5242d9939601c72ef06ac9916ffc97447f86152f9945429edb817e4dc0f07ac006d58d3588da1715efd1b69b854f3540a7f2e72887e0a417a269ba11dc6a639f2b96a8f3f715c0c422ffff5e4790f03161520bb57241bd74a6b4024d434d37f2ebc65fd\x0A"
+data: "fb018d280505c4a9a21d32c3cc00e5f4bdd0beba7951f656aae4ac49e8ab414b2e5b0452003c878b1527e5e717c03d20fd7d846db032bce61f65b8fc1626519b80c919549269ba54d063506e5e8a0d41b3102ea941d84fff12f21ab6efdbe1fbe6a18c8ef662dc0e30af1c04039353e1602a0250d3af9c7ce05e3f45207b47ed3358f0f471a1617b0a5be984df64a428ce68a90c244d8be53e3125afac00e0a0803cface120d32e9ef0435a4fe126d90a872ffd1a390da705b0c2e7749fcba2086be99dc39b0ce5f0b46461b8a11b865666db4261bc4e8da550001b02f6b9132c0c97a5d6e07bfbbc464c9471ecb09de1ac3dd53a98a4d51e69ddb636a9847e573ea\x0A"
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+
+[our files 4]
+key: "fb012649c20df581a814778269208a48bb6f3f0b7310e72a8329beb475aaa099744a44db72caaa89abfe8a195d862b9705d3f9c9b61231f8902d73e37058194cb5243a7c2430310e8e5c9114713d4a55e03880d004628919d3cf0bdd9badce4022e38355bcb1dfbaea9a2017bab3f4eb7673f3a55813e81f80b44dc602fc7e6c3652\x0A"
+data: "fb015d38746e026d56141b4e7f692c6ff21a0f69dc5f875e0b01a97698d328cd1b231181410039683e7e38dd0d00eeeb21f2893fcbfabf7e03ba30a2a76f449715c92eb1b3c62d3e2c73d3a8342dd1a9fc6da2e22211eb22001861b326f152fd1eac1cfad100d61afb50157174142ba9b6c6a33423788f46f7f4285b3db0841008cb0cbfbc8ebc0062d673bc9c5df5280e667e8806c6494c97907b1a4ba87f1f57dd14266bc44165cf4d5062bc9f3c073f4077021e552a6afddcbc759cc820e8f20cd2be31e61e33a53242c283c47a5fbc95850395fb529b02c1aeb98b01e1cf06624ac689cfe72296362c6ee6013d5eea379c52281988f6a1a4f156bc9c1a3f09d1\x0A"
+phrase: void come effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold
+
+[our files 5]
+key: "fb0149a0e44b62efd8fb234fc4d2f8096a7c3f6114a1c497b637b8a5f89a71771653076fc96e85f4f5981b61ed5bcd905cbe516fc8568b06dd1abe0c6b0cd005b39b9f718f5a6e4a27a2b79c7dbfbafc1d9a8a5f0724a58cbcbf5ea8cba0e3bb4d012a8498fa531a502facd325d08d980002023a50d1e2e9034718a61185478bb401\x0A"
+data: "fb01c59f04ccde25ec9e792b828c3672261e21d9adb690fcfedd681d5389a1d222f0f68df7d6b9817e7d830ea4cd3771974d15afe9c8e61ddef4f3c004aad68ca43fce2ccf57433d0b945f5dc7f16c2b890fef3a923d9db6113d1e346bac7905824ad67def9ad972aa76c66b9a90fdb84681988940279db0ca260614afc5b8903241e5243c718329575630a85b52686a8268256faed627e05dd28eb44377a37613e04752ce1096d512916c3ba07697ad2c464299cb39f754493cb090b8697f7e1dd6d5156ec21b9fd8356ee5f604bdb58dee208b301154cd70fe7992fb53861ed8839e02636b68aa1fe81bef8b97543ce1221536dc8a9150bba9b2eab65d6ad52167\x0A"
+phrase: gravity machine north sort system female filter attitude volume fold club stay feature office ecology stable narrow fog
+
+[files with capitals]
+key: "fb0139FFF84CE7D362A4F3846163F20313E44D185D5B04E1FF92375DBCEE9BD50FA0E60ECC656C7AFC6DB9F6541633B89996A149BF723710251CBEF78BA4332765A9E7A217F13E38863B10D42BA5CE92DBBBDE6C0AD54C32D3A6D670103D0EE6444CCD3213752F6F554EB617EE9B15B00E85D39D668C98C3CFDEBA0FD2666A9916CE\x0A"
+data: "fb01B9AB34CCABF15079F01A869C3147726E214553AE9DFF214E79A4AE800001CFD0EC72A657BE01C3B86331C64D5E5EF8E369DC4A33E37566E0B489BD54B42D4B84CB284FB886E314D16FD52087AAF4D488399B12F6FE53AB0A0AD002457C567CA0E25889C6AA948611A599919BFDC405C43DDB5395EDFA55A5C00CB69E9B47B723C4D213AECAC8C421835D4CAB9C9EE24DC1155ED884765D862780A48DAF00594B4B47113099D81C91CFA04D8B116F81F09EBE53E71417AC082DABEAFFADEF7C775B329C42C2050513F58552685D1A50B8E27DF0A92FD75262073B40DD2BAAFE5797789FA5C0122C26750CCEC36192982A573B8CD683782690004551EB14F5F01E\x0A"
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+
+[files with no last line]
+key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce"
+data: "fb01b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae800001cfd0ec72a657be01c3b86331c64d5e5ef8e369dc4a33e37566e0b489bd54b42d4b84cb284fb886e314d16fd52087aaf4d488399b12f6fe53ab0a0ad002457c567ca0e25889c6aa948611a599919bfdc405c43ddb5395edfa55a5c00cb69e9b47b723c4d213aecac8c421835d4cab9c9ee24dc1155ed884765d862780a48daf00594b4b47113099d81c91cfa04d8b116f81f09ebe53e71417ac082dabeaffadef7c775b329c42c2050513f58552685d1a50b8e27df0a92fd75262073b40dd2baafe5797789fa5c0122c26750ccec36192982a573b8cd683782690004551eb14f5f01e"
+phrase: refused
+
+[files with more lines]
+key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce\x0Amore\x0A"
+data: "fb01b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae800001cfd0ec72a657be01c3b86331c64d5e5ef8e369dc4a33e37566e0b489bd54b42d4b84cb284fb886e314d16fd52087aaf4d488399b12f6fe53ab0a0ad002457c567ca0e25889c6aa948611a599919bfdc405c43ddb5395edfa55a5c00cb69e9b47b723c4d213aecac8c421835d4cab9c9ee24dc1155ed884765d862780a48daf00594b4b47113099d81c91cfa04d8b116f81f09ebe53e71417ac082dabeaffadef7c775b329c42c2050513f58552685d1a50b8e27df0a92fd75262073b40dd2baafe5797789fa5c0122c26750ccec36192982a573b8cd683782690004551eb14f5f01e\x0Amore\x0A"
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+
+[files with another mark]
+key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce\x0A"
+data: "fb02b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae800001cfd0ec72a657be01c3b86331c64d5e5ef8e369dc4a33e37566e0b489bd54b42d4b84cb284fb886e314d16fd52087aaf4d488399b12f6fe53ab0a0ad002457c567ca0e25889c6aa948611a599919bfdc405c43ddb5395edfa55a5c00cb69e9b47b723c4d213aecac8c421835d4cab9c9ee24dc1155ed884765d862780a48daf00594b4b47113099d81c91cfa04d8b116f81f09ebe53e71417ac082dabeaffadef7c775b329c42c2050513f58552685d1a50b8e27df0a92fd75262073b40dd2baafe5797789fa5c0122c26750ccec36192982a573b8cd683782690004551eb14f5f01e\x0A"
+phrase: refused
+
+[files with another key]
+key: "fb019fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce0\x0A"
+data: "fb01b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae800001cfd0ec72a657be01c3b86331c64d5e5ef8e369dc4a33e37566e0b489bd54b42d4b84cb284fb886e314d16fd52087aaf4d488399b12f6fe53ab0a0ad002457c567ca0e25889c6aa948611a599919bfdc405c43ddb5395edfa55a5c00cb69e9b47b723c4d213aecac8c421835d4cab9c9ee24dc1155ed884765d862780a48daf00594b4b47113099d81c91cfa04d8b116f81f09ebe53e71417ac082dabeaffadef7c775b329c42c2050513f58552685d1a50b8e27df0a92fd75262073b40dd2baafe5797789fa5c0122c26750ccec36192982a573b8cd683782690004551eb14f5f01e\x0A"
+phrase: refused
+
+[files with half of the data]
+key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce\x0A"
+data: "fb01b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae800001cfd0ec72a657be01c3b86331c64d5e5ef8e369dc4a33e37566e0b489bd54b42d4b84cb284fb886e314d16fd52087aaf4d488399b12f6fe53ab0a0ad002457c567ca0e258\x0A"
+phrase: abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about
+
+[files with a little of the data]
+key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce\x0A"
+data: "fb01b9ab34ccabf15079f01a869c3147726e214553ae9dff214e79a4ae80\x0A"
+phrase: refused
+
+[files with nothing]
+key: "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996a149bf723710251cbef78ba4332765a9e7a217f13e38863b10d42ba5ce92dbbbde6c0ad54c32d3a6d670103d0ee6444ccd3213752f6f554eb617ee9b15b00e85d39d668c98c3cfdeba0fd2666a9916ce\x0A"
+data: ""
+phrase: refused
+
+[path 0]
+seed: 000102030405060708090a0b0c0d0e0f
+indexes: -
+private: xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi
+public: xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8
+
+[path 1]
+seed: 000102030405060708090a0b0c0d0e0f
+indexes: 2147483648
+private: xprv9uHRZZhk6KAJC1avXpDAp4MDc3sQKNxDiPvvkX8Br5ngLNv1TxvUxt4cV1rGL5hj6KCesnDYUhd7oWgT11eZG7XnxHrnYeSvkzY7d2bhkJ7
+public: xpub68Gmy5EdvgibQVfPdqkBBCHxA5htiqg55crXYuXoQRKfDBFA1WEjWgP6LHhwBZeNK1VTsfTFUHCdrfp1bgwQ9xv5ski8PX9rL2dZXvgGDnw
+
+[path 2]
+seed: 000102030405060708090a0b0c0d0e0f
+indexes: 2147483648 1
+private: xprv9wTYmMFdV23N2TdNG573QoEsfRrWKQgWeibmLntzniatZvR9BmLnvSxqu53Kw1UmYPxLgboyZQaXwTCg8MSY3H2EU4pWcQDnRnrVA1xe8fs
+public: xpub6ASuArnXKPbfEwhqN6e3mwBcDTgzisQN1wXN9BJcM47sSikHjJf3UFHKkNAWbWMiGj7Wf5uMash7SyYq527Hqck2AxYysAA7xmALppuCkwQ
+
+[path 3]
+seed: 000102030405060708090a0b0c0d0e0f
+indexes: 2147483648 1 2147483650
+private: xprv9z4pot5VBttmtdRTWfWQmoH1taj2axGVzFqSb8C9xaxKymcFzXBDptWmT7FwuEzG3ryjH4ktypQSAewRiNMjANTtpgP4mLTj34bhnZX7UiM
+public: xpub6D4BDPcP2GT577Vvch3R8wDkScZWzQzMMUm3PWbmWvVJrZwQY4VUNgqFJPMM3No2dFDFGTsxxpG5uJh7n7epu4trkrX7x7DogT5Uv6fcLW5
+
+[path 4]
+seed: 000102030405060708090a0b0c0d0e0f
+indexes: 2147483648 1 2147483650 2
+private: xprvA2JDeKCSNNZky6uBCviVfJSKyQ1mDYahRjijr5idH2WwLsEd4Hsb2Tyh8RfQMuPh7f7RtyzTtdrbdqqsunu5Mm3wDvUAKRHSC34sJ7in334
+public: xpub6FHa3pjLCk84BayeJxFW2SP4XRrFd1JYnxeLeU8EqN3vDfZmbqBqaGJAyiLjTAwm6ZLRQUMv1ZACTj37sR62cfN7fe5JnJ7dh8zL4fiyLHV
+
+[path 5]
+seed: 000102030405060708090a0b0c0d0e0f
+indexes: 2147483648 1 2147483650 2 1000000000
+private: xprvA41z7zogVVwxVSgdKUHDy1SKmdb533PjDz7J6N6mV6uS3ze1ai8FHa8kmHScGpWmj4WggLyQjgPie1rFSruoUihUZREPSL39UNdE3BBDu76
+public: xpub6H1LXWLaKsWFhvm6RVpEL9P4KfRZSW7abD2ttkWP3SSQvnyA8FSVqNTEcYFgJS2UaFcxupHiYkro49S8yGasTvXEYBVPamhGW6cFJodrTHy
+
+[path 6]
+seed: fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a29f9c999693908d8a8784817e7b7875726f6c696663605d5a5754514e4b484542
+indexes: -
+private: xprv9s21ZrQH143K31xYSDQpPDxsXRTUcvj2iNHm5NUtrGiGG5e2DtALGdso3pGz6ssrdK4PFmM8NSpSBHNqPqm55Qn3LqFtT2emdEXVYsCzC2U
+public: xpub661MyMwAqRbcFW31YEwpkMuc5THy2PSt5bDMsktWQcFF8syAmRUapSCGu8ED9W6oDMSgv6Zz8idoc4a6mr8BDzTJY47LJhkJ8UB7WEGuduB
+
+[path 7]
+seed: fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a29f9c999693908d8a8784817e7b7875726f6c696663605d5a5754514e4b484542
+indexes: 0
+private: xprv9vHkqa6EV4sPZHYqZznhT2NPtPCjKuDKGY38FBWLvgaDx45zo9WQRUT3dKYnjwih2yJD9mkrocEZXo1ex8G81dwSM1fwqWpWkeS3v86pgKt
+public: xpub69H7F5d8KSRgmmdJg2KhpAK8SR3DjMwAdkxj3ZuxV27CprR9LgpeyGmXUbC6wb7ERfvrnKZjXoUmmDznezpbZb7ap6r1D3tgFxHmwMkQTPH
+
+[path 8]
+seed: fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a29f9c999693908d8a8784817e7b7875726f6c696663605d5a5754514e4b484542
+indexes: 0 4294967295
+private: xprv9wSp6B7kry3Vj9m1zSnLvN3xH8RdsPP1Mh7fAaR7aRLcQMKTR2vidYEeEg2mUCTAwCd6vnxVrcjfy2kRgVsFawNzmjuHc2YmYRmagcEPdU9
+public: xpub6ASAVgeehLbnwdqV6UKMHVzgqAG8Gr6riv3Fxxpj8ksbH9ebxaEyBLZ85ySDhKiLDBrQSARLq1uNRts8RuJiHjaDMBU4Zn9h8LZNnBC5y4a
+
+[path 9]
+seed: fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a29f9c999693908d8a8784817e7b7875726f6c696663605d5a5754514e4b484542
+indexes: 0 4294967295 1
+private: xprv9zFnWC6h2cLgpmSA46vutJzBcfJ8yaJGg8cX1e5StJh45BBciYTRXSd25UEPVuesF9yog62tGAQtHjXajPPdbRCHuWS6T8XA2ECKADdw4Ef
+public: xpub6DF8uhdarytz3FWdA8TvFSvvAh8dP3283MY7p2V4SeE2wyWmG5mg5EwVvmdMVCQcoNJxGoWaU9DCWh89LojfZ537wTfunKau47EL2dhHKon
+
+[path 10]
+seed: fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a29f9c999693908d8a8784817e7b7875726f6c696663605d5a5754514e4b484542
+indexes: 0 4294967295 1 4294967294
+private: xprvA1RpRA33e1JQ7ifknakTFpgNXPmW2YvmhqLQYMmrj4xJXXWYpDPS3xz7iAxn8L39njGVyuoseXzU6rcxFLJ8HFsTjSyQbLYnMpCqE2VbFWc
+public: xpub6ERApfZwUNrhLCkDtcHTcxd75RbzS1ed54G1LkBUHQVHQKqhMkhgbmJbZRkrgZw4koxb5JaHWkY4ALHY2grBGRjaDMzQLcgJvLJuZZvRcEL
+
+[path 11]
+seed: fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a29f9c999693908d8a8784817e7b7875726f6c696663605d5a5754514e4b484542
+indexes: 0 4294967295 1 4294967294 2
+private: xprvA2nrNbFZABcdryreWet9Ea4LvTJcGsqrMzxHx98MMrotbir7yrKCEXw7nadnHM8Dq38EGfSh6dqA9QWTyefMLEcBYJUuekgW4BYPJcr9E7j
+public: xpub6FnCn6nSzZAw5Tw7cgR9bi15UV96gLZhjDstkXXxvCLsUXBGXPdSnLFbdpq8p9HmGsApME5hQTZ3emM2rnY5agb9rXpVGyy3bdW6EEgAtqt
+
+[path 12]
+seed: 4b381541583be4423346c643850da4b320e46a87ae3d2a4e6da11eba819cd4acba45d239319ac14f863b8d5ab5a0d0c64d2e8a1e7d1457df2e5a3c51c73235be
+indexes: -
+private: xprv9s21ZrQH143K25QhxbucbDDuQ4naNntJRi4KUfWT7xo4EKsHt2QJDu7KXp1A3u7Bi1j8ph3EGsZ9Xvz9dGuVrtHHs7pXeTzjuxBrCmmhgC6
+public: xpub661MyMwAqRbcEZVB4dScxMAdx6d4nFc9nvyvH3v4gJL378CSRZiYmhRoP7mBy6gSPSCYk6SzXPTf3ND1cZAceL7SfJ1Z3GC8vBgp2epUt13
+
+[path 13]
+seed: 4b381541583be4423346c643850da4b320e46a87ae3d2a4e6da11eba819cd4acba45d239319ac14f863b8d5ab5a0d0c64d2e8a1e7d1457df2e5a3c51c73235be
+indexes: 2147483648
+private: xprv9uPDJpEQgRQfDcW7BkF7eTya6RPxXeJCqCJGHuCJ4GiRVLzkTXBAJMu2qaMWPrS7AANYqdq6vcBcBUdJCVVFceUvJFjaPdGZ2y9WACViL4L
+public: xpub68NZiKmJWnxxS6aaHmn81bvJeTESw724CRDs6HbuccFQN9Ku14VQrADWgqbhhTHBaohPX4CjNLf9fq9MYo6oDaPPLPxSb7gwQN3ih19Zm4Y
+
+[path 14]
+seed: 3ddd5602285899a946114506157c7997e5444528f3003f6134712147db19b678
+indexes: -
+private: xprv9s21ZrQH143K48vGoLGRPxgo2JNkJ3J3fqkirQC2zVdk5Dgd5w14S7fRDyHH4dWNHUgkvsvNDCkvAwcSHNAQwhwgNMgZhLtQC63zxwhQmRv
+public: xpub661MyMwAqRbcGczjuMoRm6dXaLDEhW1u34gKenbeYqAix21mdUKJyuyu5F1rzYGVxyL6tmgBUAEPrEz92mBXjByMRiJdba9wpnN37RLLAXa
+
+[path 15]
+seed: 3ddd5602285899a946114506157c7997e5444528f3003f6134712147db19b678
+indexes: 2147483648
+private: xprv9vB7xEWwNp9kh1wQRfCCQMnZUEG21LpbR9NPCNN1dwhiZkjjeGRnaALmPXCX7SgjFTiCTT6bXes17boXtjq3xLpcDjzEuGLQBM5ohqkao9G
+public: xpub69AUMk3qDBi3uW1sXgjCmVjJ2G6WQoYSnNHyzkmdCHEhSZ4tBok37xfFEqHd2AddP56Tqp4o56AePAgCjYdvpW2PU2jbUPFKsav5ut6Ch1m
+
+[path 16]
+seed: 3ddd5602285899a946114506157c7997e5444528f3003f6134712147db19b678
+indexes: 2147483648 2147483649
+private: xprv9xJocDuwtYCMNAo3Zw76WENQeAS6WGXQ55RCy7tDJ8oALr4FWkuVoHJeHVAcAqiZLE7Je3vZJHxspZdFHfnBEjHqU5hG1Jaj32dVoS6XLT1
+public: xpub6BJA1jSqiukeaesWfxe6sNK9CCGaujFFSJLomWHprUL9DePQ4JDkM5d88n49sMGJxrhpjazuXYWdMf17C9T5XnxkopaeS7jGk1GyyVziaMt
