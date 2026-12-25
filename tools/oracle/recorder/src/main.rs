@@ -12,6 +12,7 @@ mod lfrfid;
 mod nfc;
 mod oracle;
 mod subghz;
+mod u2f;
 
 use std::path::{Path, PathBuf};
 
@@ -27,6 +28,7 @@ const AREAS: &[(&str, Record)] = &[
     ("lfrfid", lfrfid::record),
     ("subghz", subghz::record),
     ("nfc", nfc::record),
+    ("u2f", u2f::record),
 ];
 
 const COMMENT: &str = "The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
