@@ -7,8 +7,12 @@
 
 mod badusb;
 mod bluetooth;
+mod cc1101;
+mod chance;
+mod expansion;
 mod findmy;
 mod format;
+mod gps;
 mod ibutton;
 mod infrared;
 mod lfrfid;
@@ -34,13 +38,16 @@ type Record = fn(&mut Oracle, &mut Book);
 const AREAS: &[(&str, &[Record])] = &[
     ("badusb", &[badusb::record]),
     ("bluetooth", &[bluetooth::record]),
+    ("expansion", &[expansion::record]),
     ("findmy", &[findmy::record]),
     ("format", &[format::record]),
+    ("gps", &[gps::record]),
     ("infrared", &[infrared::record]),
     ("lfrfid", &[lfrfid::record, lfrfid_blank::record]),
     ("subghz", &[subghz::record, subghz_raw::record, subghz_use::record]),
     ("subghz-engine", &[subghz_engine::record]),
     ("nfc", &[nfc::record, nfc_talk::record, nfc_describe::record]),
+    ("cc1101", &[cc1101::record]),
     ("ibutton", &[ibutton::record]),
     ("u2f", &[u2f::record]),
 ];

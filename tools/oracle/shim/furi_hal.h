@@ -12,6 +12,8 @@
 #include <furi_hal_random.h>
 #include <furi_hal_rfid.h>
 #include <furi_hal_rtc.h>
+#include <furi_hal_serial.h>
+#include <furi_hal_serial_control.h>
 #include <furi_hal_subghz.h>
 #include <furi_hal_usb.h>
 #include <furi_hal_usb_hid.h>

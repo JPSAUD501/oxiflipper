@@ -195,9 +195,10 @@ impl Subject for Scripts {
         },
         Difference {
             why: "to let go of what is not held does no harm, and Momentum stops when nothing is held at all",
-            is: |script, _, theirs| {
+            is: |script, ours, theirs| {
                 let line = script.lets_go_of_nothing().map(|line| script.counted_by_momentum(line));
                 line.is_some_and(|line| theirs.1 == format!("script error in line {line}"))
+                    && ours.0.starts_with(&theirs.0)
             },
         },
         Difference {
