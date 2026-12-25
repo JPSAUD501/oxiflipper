@@ -20,7 +20,7 @@ use oxiflipper_protocol::{
     storage::{File, FileType, InfoResponse, ListResponse, Md5sumResponse, ReadResponse, StatResponse},
     system::DeviceInfoResponse,
 };
-use oxiflipper_ui::{Condition, Language, Settings, Shell};
+use oxiflipper_ui::{Condition, Settings, Shell, settings::LockAfter};
 
 use super::card::{Card, Entry};
 use crate::picture::Picture;
@@ -401,14 +401,8 @@ fn areas(is_planned: bool) -> Areas {
 }
 
 fn shell() -> Shell<System> {
-    let settings = Settings {
-        language: Language::English,
-        turn: Turn::Landscape,
-        is_left_handed: false,
-        sound: Some(false),
-        code: None,
-        lock_after: None,
-    };
+    let mut settings = Settings { sound: Some(false), ..Settings::default() };
+    settings.lock.after = LockAfter::Never;
     let mut shell = Shell::new(System::default(), settings);
     shell.condition = Some(Condition { time: Line::from_format(format_args!("12:00")), battery: 87, charging: false });
     shell

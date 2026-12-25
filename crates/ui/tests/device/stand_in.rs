@@ -4,12 +4,12 @@
 //! and one area that deletes, names and places for all of them.
 
 use oxiflipper_design::{
-    Action, Content, Icon, Key, Line, List, Message, Name, Picture, Question, Row, Touch, View, step,
+    Action, Content, Icon, Key, Line, List, Message, Name, Picture, Question, Row, Text, Touch, View, step,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, Change, End, Errand, Language, Nature, NoOptions, NoWork, Returned, Route,
-    Says, Settings, Shell, Shown, Sight, Spot, Step, Thing, To, words::common,
+    Says, Settings, Shell, Shown, Sight, Spot, Step, Target, Thing, To, options, words::common,
 };
 
 oxiflipper_ui::areas! {
@@ -52,7 +52,7 @@ pub mod front {
         type Found = NoWork;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, NoOptions>) -> Option<Self> {
+        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
             matches!(to, To::Screen(_)).then(Self::default)
         }
 
@@ -64,7 +64,7 @@ pub mod front {
             to.view(["left", "right"][self.tab], &View::new("Front", Content::List(list)));
         }
 
-        fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Around<'_, NoOptions>) -> Step {
+        fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
             match touch {
                 _ if is_ok => {
                     let folder = Line::of(["/ext/nfc", "/ext/subghz", "/ext/infrared"][self.row]);
@@ -86,6 +86,13 @@ pub mod front {
 pub mod things {
     use super::*;
 
+    options! {
+        pub struct Options {
+            pub label: Text<32> = Text::default() => Both("Label", "Etiqueta"),
+            pub is_long: bool = false => Both("Long", "Longa"),
+        }
+    }
+
     pub struct Things {
         folder: Line,
         row: usize,
@@ -96,7 +103,7 @@ pub mod things {
         heard: Line,
     }
 
-    pub const ACTIONS: [&str; 6] = ["Delete", "Rename", "Move", "Details", "Use", "Draft"];
+    pub const ACTIONS: [&str; 7] = ["Delete", "Rename", "Move", "Details", "Use", "Draft", "Favorite"];
 
     impl Things {
         fn new(folder: &str, row: usize) -> Self {
@@ -111,12 +118,12 @@ pub mod things {
 
     impl Area for Things {
         const CARD: Card = Card { files: &[".nfc"], ..card("things") };
-        type Options = NoOptions;
+        type Options = Options;
         type Work = NoWork;
         type Found = NoWork;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, NoOptions>) -> Option<Self> {
+        fn open(to: To<'_>, _: &mut Around<'_, '_, Options>) -> Option<Self> {
             match to {
                 To::Screen(At { entry: "", about, row }) => Some(Self::new(about, row.unwrap_or(0).min(2))),
                 To::File(path) => Some(Self::new(path, 0)),
@@ -124,7 +131,7 @@ pub mod things {
             }
         }
 
-        fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
+        fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, Options>) {
             let (count, selected) =
                 (if self.does.is_some() { ACTIONS.len() } else { 3 }, self.does.unwrap_or(self.row));
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
@@ -142,8 +149,18 @@ pub mod things {
             );
         }
 
-        fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Around<'_, NoOptions>) -> Step {
+        fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
             match self.does {
+                Some(6) if is_ok => {
+                    let target = Target::Thing(self.thing().path);
+                    let favorites = around.favorites();
+                    let done = match favorites.row(&target) {
+                        Some(_) => favorites.remove(&target).map(|_| "no favorite"),
+                        None => favorites.add(target, None).map(|_| "favorite"),
+                    };
+                    self.heard = Line::of(done.unwrap_or("no card"));
+                    Change::Moved.into()
+                }
                 Some(at) if is_ok => Step::Go(match at {
                     0 => Route::Errand(Errand::Delete(self.thing())),
                     1 => Route::Errand(Errand::Name(self.thing())),
@@ -172,7 +189,7 @@ pub mod things {
             }
         }
 
-        fn returned(&mut self, with: Returned<'_>) -> Step {
+        fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Options>) -> Step {
             self.heard = match with {
                 Returned::Left => Line::of("left"),
                 Returned::Answer(Answer::Yes) => Line::of("free"),
@@ -226,7 +243,7 @@ pub mod keeper {
         type Found = NoWork;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, NoOptions>) -> Option<Self> {
+        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
             let To::Errand(errand) = to else { return None };
             let is_mine = !matches!(errand, Errand::Pick(_));
             is_mine.then(|| Self { errand: errand.clone(), selected: 0, answer: None })
@@ -253,7 +270,7 @@ pub mod keeper {
             }
         }
 
-        fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Around<'_, NoOptions>) -> Step {
+        fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
             if self.answer.is_some() || matches!(self.errand, Errand::Details(_)) {
                 return if touch == Touch::Press(Key::Back) { Step::Leave } else { Change::Stay.into() };
             }
@@ -278,11 +295,22 @@ pub mod keeper {
             Change::Opened.into()
         }
 
-        fn end(&mut self) -> Step {
+        /// The mark of a thing goes with it, whoever wanted this done.
+        fn end(&mut self, around: &mut Around<'_, '_, NoOptions>) -> Step {
+            let favorites = around.favorites();
+            let _ = match (&self.errand, &self.answer) {
+                (Errand::Name(thing) | Errand::Place(thing), Some(Answer::Path(to))) => {
+                    favorites.moved(&thing.path, to, false)
+                }
+                (Errand::Delete(thing), Some(Answer::Trashed(_) | Answer::Deleted)) => {
+                    favorites.remove(&Target::Thing(thing.path.clone())).map(|_| ())
+                }
+                _ => Ok(()),
+            };
             self.answer.take().map_or(Step::Leave, Step::Give)
         }
 
-        fn stop(&mut self) -> Step {
+        fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
             Step::Leave
         }
 
@@ -307,7 +335,7 @@ pub mod draft {
         type Found = NoWork;
         type Held = ();
 
-        fn open(to: To<'_>, _: &mut Around<'_, NoOptions>) -> Option<Self> {
+        fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
             matches!(to, To::Screen(_)).then_some(Self { is_refused: false })
         }
 
@@ -317,7 +345,7 @@ pub mod draft {
             to.view(if self.is_refused { "full" } else { "" }, &View { action, ..View::new("Draft", message(body)) });
         }
 
-        fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Around<'_, NoOptions>) -> Step {
+        fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
             match touch {
                 _ if is_ok => Step::Go(Route::to("draft")),
                 Touch::Press(Key::Back) => Step::Leave,
@@ -325,7 +353,7 @@ pub mod draft {
             }
         }
 
-        fn returned(&mut self, with: Returned<'_>) -> Step {
+        fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, NoOptions>) -> Step {
             self.is_refused = with == Returned::NotOpened(ProblemCode::Busy);
             Change::Returned.into()
         }
@@ -343,15 +371,7 @@ pub struct Device {
 
 impl Device {
     pub fn new() -> Self {
-        let settings = Settings {
-            language: Language::English,
-            turn: oxiflipper_design::Turn::Landscape,
-            is_left_handed: false,
-            sound: None,
-            code: None,
-            lock_after: None,
-        };
-        let mut device = Self { shell: Shell::new(System::default(), settings), now: 0 };
+        let mut device = Self { shell: Shell::new(System::default(), Settings::default()), now: 0 };
         device.wait(1000);
         device
     }

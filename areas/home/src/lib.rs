@@ -41,7 +41,7 @@ impl Area for Home {
     type Found = NoWork;
     type Held = ();
 
-    fn open(to: To<'_>, _: &mut Around<'_, NoOptions>) -> Option<Self> {
+    fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
         match to {
             To::Screen(At { entry: "", .. }) => Some(Self::default()),
             To::Screen(At { entry: "menu", row, .. }) => Some(Self(Screen::Menu { selected: row.unwrap_or(0) })),
@@ -70,7 +70,7 @@ impl Area for Home {
         }
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, NoOptions>) -> Step {
+    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let count = around.menu().count();
         match self.0 {
             Screen::Dolphin if is_ok => {

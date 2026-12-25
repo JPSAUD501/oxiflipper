@@ -52,7 +52,7 @@ impl Area for Settings {
     type Found = NoWork;
     type Held = ();
 
-    fn open(to: To<'_>, around: &mut Around<'_, NoOptions>) -> Option<Self> {
+    fn open(to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
         Some(Self(match to {
             To::Screen(At { entry: "", row, .. }) => Screen::Rows {
                 selected: row.and_then(|row| Setting::ALL.get(row).copied()).unwrap_or(Setting::Language),
@@ -101,7 +101,7 @@ impl Area for Settings {
         }
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, NoOptions>) -> Step {
+    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let is_back = touch == Touch::Press(Key::Back);
         self.0 = match self.0 {
             Screen::Rows { selected: Setting::Language } if is_ok => {

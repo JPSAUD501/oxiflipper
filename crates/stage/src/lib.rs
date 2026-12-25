@@ -14,7 +14,7 @@ mod slot;
 
 use oxiflipper_design::{DELAY, Frame, HOLD, Key, REPEAT, Touch, Turn};
 use oxiflipper_kit::{App, Card, Language, Random, Scene, Step};
-use oxiflipper_ui::{Change, Settings, Shell};
+use oxiflipper_ui::{Change, Settings, Shell, settings::LockAfter};
 
 use host::{Host, World};
 pub use slot::Slot;
@@ -74,8 +74,8 @@ impl<A: App> Stage<A> {
             Language::English => oxiflipper_ui::Language::English,
             Language::Portuguese => oxiflipper_ui::Language::Portuguese,
         };
-        let settings =
-            Settings { language: spoken, turn, is_left_handed: false, sound: None, code: None, lock_after: None };
+        let mut settings = Settings::new(spoken, turn);
+        settings.lock.after = LockAfter::Never;
         // Not at zero, because no app may count on it.
         let now = u32::MAX - 3_000;
         let host = Host::new(World { now, language, turn, random: Random::new(2026), slot }, file);

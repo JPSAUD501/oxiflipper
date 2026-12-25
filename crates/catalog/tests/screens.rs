@@ -10,7 +10,7 @@ use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_gallery::Child;
 use oxiflipper_protocol::oxi::{ScreenAction, ScreenContent, ScreenSays};
 use oxiflipper_ui::{
-    Both, By, Ending, Groups as _, Language, Options, Told, Work as _, options,
+    Both, By, Ending, Groups, Language, Settings, Told, Work as _, groups, options,
     options::{Kind, Number, Rgb, Setting, Unset},
 };
 
@@ -211,22 +211,29 @@ options! {
     }
 }
 
+#[derive(Default)]
+struct One {
+    kinds: Kinds,
+}
+
+groups! { One { kinds } }
+
 /// The settings of the areas and of the device, as whoever keeps them in a file goes through them, and as a program does.
 #[test]
 fn every_setting_can_be_given_back_as_it_was_read() {
-    fn keep(options: &dyn Options) -> Vec<(String, String, Kind, bool)> {
+    fn keep(options: &dyn Groups) -> Vec<(String, String, Kind, bool)> {
         let mut kept = Vec::new();
-        options.each(&mut |Setting { key, words, kind, is_only_for_person }, now| {
+        options.each(&mut |group, Setting { key, words, kind, is_only_for_person, now, .. }| {
             assert!(!words.0.is_empty() && !words.1.is_empty(), "{key}");
-            kept.push(((*key).to_owned(), now.to_owned(), *kind, *is_only_for_person));
+            kept.push((format!("{group}.{key}"), (*now).to_owned(), *kind, *is_only_for_person));
         });
         kept
     }
-    fn check(options: &mut dyn Options) {
+    fn check(options: &mut dyn Groups) {
         for (key, now, kind, is_only_for_person) in keep(options) {
             assert!(options.set(&key, Some(&now), By::Person).is_ok(), "{key} is {now}");
             let agent = options.set(&key, Some(&now), By::Agent);
-            assert_eq!(matches!(agent, Err(Unset::OnlyForPerson)), is_only_for_person, "{key}");
+            assert_eq!(matches!(agent, Err(Unset::OnlyForPerson(_))), is_only_for_person, "{key}");
             // What it says that it can be, it can be.
             let ends = match kind {
                 Kind::Switch => vec!["on".to_owned(), "off".to_owned()],
@@ -251,10 +258,10 @@ fn every_setting_can_be_given_back_as_it_was_read() {
             }
             assert!(options.set(&key, None, By::Person).is_ok());
         }
-        assert!(matches!(options.set("nobody", None, By::Person), Err(Unset::NotFound)));
+        assert!(matches!(options.set("kinds.nobody", None, By::Person), Err(Unset::NotFound)));
     }
 
-    let mut kinds = Kinds::default();
+    let mut kinds = One::default();
     let first = keep(&kinds);
     check(&mut kinds);
     // Without a value each has its first one again.
@@ -262,11 +269,11 @@ fn every_setting_can_be_given_back_as_it_was_read() {
         kept.iter().map(|(key, now, ..)| (key.clone(), now.clone())).collect::<Vec<_>>()
     };
     assert_eq!(texts(&keep(&kinds)), texts(&first));
-    assert_eq!(kinds.contrast.get(), 2);
+    assert_eq!(kinds.kinds.contrast.get(), 2);
 
     // Through a file, with whatever a person can type.
-    kinds.name = Text::of(" #a: b ");
-    kinds.contrast = Number::near(-8);
+    kinds.kinds.name = Text::of(" #a: b ");
+    kinds.kinds.contrast = Number::near(-8);
     let kept = keep(&kinds);
     let lines = kept.iter().map(|(key, now, ..)| Line::Field(key, Data::Text(now)));
     let mut writer = Writer::new(lines);
@@ -275,7 +282,7 @@ fn every_setting_can_be_given_back_as_it_was_read() {
     while let count @ 1.. = writer.fill(&mut piece) {
         file.extend_from_slice(&piece[..count]);
     }
-    let mut back = Kinds::default();
+    let mut back = One::default();
     parts(&file, |part| {
         if let Some(field) = part.field {
             back.set(field.key, Some(field.value.text().expect(field.key)), By::Person).expect(field.key);
@@ -286,14 +293,7 @@ fn every_setting_can_be_given_back_as_it_was_read() {
     assert_eq!(texts(&keep(&back)), texts(&kept));
 
     let mut system = System::default();
-    let mut names = Vec::new();
-    system.options.each(&mut |area, setting, now| names.push((format!("{area}.{}", setting.key), now.to_owned())));
-    assert!(!names.is_empty());
-    for (name, now) in names {
-        assert!(system.options.set(&name, Some(&now), By::Agent).is_ok(), "{name} is {now}");
-    }
-    check(&mut system.options.infrared);
-    let mut settings = Device::new(system, Turn::Landscape, Language::Portuguese).shell.settings;
-    settings.sound = Some(true);
-    check(&mut settings);
+    assert!(!keep(&system.options).is_empty());
+    check(&mut system.options);
+    check(&mut Settings { sound: Some(true), ..Settings::new(Language::Portuguese, Turn::Landscape) });
 }

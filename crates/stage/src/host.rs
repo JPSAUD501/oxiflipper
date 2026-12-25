@@ -6,7 +6,8 @@ use oxiflipper_design::{
 };
 use oxiflipper_kit::{Answer, App, Ask, Both, Change, Files, Language, Random, Trouble, With, file_named, name_of};
 use oxiflipper_ui::{
-    App as Screen, Change as Shown, End, Language as Spoken, Nature, NoWork, Settings, Shown as Display,
+    App as Screen, Change as Shown, Device, End, Favorites, Language as Spoken, Nature, NoWork, Settings,
+    Shown as Display,
 };
 
 use crate::slot::{Slot, is_name};
@@ -337,7 +338,7 @@ impl<A: App> Screen for Host<A> {
         Nature { end: is_running.then_some(End::Screen(u32::MAX)), ..Nature::STILL }
     }
 
-    fn show(&self, to: &mut Display<'_>, settings: &Settings) {
+    fn show(&self, to: &mut Display<'_>, settings: &Settings, _: &Favorites) {
         let language = language(settings.language);
         match &self.asking {
             Some(asking) => asking.show(to, language),
@@ -352,9 +353,9 @@ impl<A: App> Screen for Host<A> {
         }
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, settings: &mut Settings, now: u32) -> Shown {
-        (self.world.now, self.world.turn) = (now, settings.turn);
-        self.world.language = language(settings.language);
+    fn touch(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Shown {
+        (self.world.now, self.world.turn) = (device.now, device.settings.turn);
+        self.world.language = language(device.settings.language);
         if let Some(asking) = self.asking.take() {
             return self.touch_asking(asking, touch, is_ok);
         }
@@ -372,17 +373,17 @@ impl<A: App> Screen for Host<A> {
         self.follow(change)
     }
 
-    fn end(&mut self, _: &mut Settings, _: u32) -> Shown {
+    fn end(&mut self, _: &mut Device<'_>) -> Shown {
         self.app.pause(&mut self.world.with());
         assert!(!self.app.is_playing(), "nobody sees the game that goes on");
         Shown::Stay
     }
 
-    fn stop(&mut self, _: &mut Settings, _: u32) -> Shown {
+    fn stop(&mut self, _: &mut Device<'_>) -> Shown {
         Shown::Stay
     }
 
-    fn home(&mut self) {
+    fn home(&mut self, _: &mut Device<'_>) {
         self.leave();
     }
 }

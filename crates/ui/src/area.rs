@@ -10,9 +10,10 @@ use oxiflipper_design::{Icon, Label, Line, Name, Text, Touch};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 
 use crate::{
-    app::{Change, Nature},
+    app::{Change, Device, Nature},
+    favorites::Favorites,
     options::{NoOptions, Options},
-    shell::Settings,
+    settings::Settings,
     shown::Shown,
     words::{Both, Language},
     work::{NoWork, Told, Work},
@@ -207,26 +208,30 @@ impl Kinds {
 }
 
 /// What an area has at hand when something is done in it.
-pub struct Around<'a, O> {
+pub struct Around<'a, 'b, O> {
     pub options: &'a mut O,
-    settings: &'a mut Settings,
+    device: &'a mut Device<'b>,
     pub now: u32,
     cards: &'static [&'static Card],
 }
 
-impl<'a, O> Around<'a, O> {
-    pub fn new(options: &'a mut O, settings: &'a mut Settings, now: u32, cards: &'static [&'static Card]) -> Self {
-        Self { options, settings, now, cards }
+impl<'a, 'b, O> Around<'a, 'b, O> {
+    pub fn new(options: &'a mut O, device: &'a mut Device<'b>, cards: &'static [&'static Card]) -> Self {
+        Self { options, now: device.now, device, cards }
     }
 
     /// Those of the device.
     pub const fn settings(&self) -> &Settings {
-        self.settings
+        self.device.settings
     }
 
     /// Only an area about the device itself changes them.
     pub const fn change_device(&mut self) -> &mut Settings {
-        self.settings
+        self.device.settings
+    }
+
+    pub const fn favorites(&mut self) -> &mut Favorites {
+        self.device.favorites
     }
 
     /// The areas that the menu shows, in its order.
@@ -239,12 +244,18 @@ impl<'a, O> Around<'a, O> {
 pub struct Sight<'a, O> {
     pub options: &'a O,
     pub settings: &'a Settings,
+    pub favorites: &'a Favorites,
     cards: &'static [&'static Card],
 }
 
 impl<'a, O> Sight<'a, O> {
-    pub const fn new(options: &'a O, settings: &'a Settings, cards: &'static [&'static Card]) -> Self {
-        Self { options, settings, cards }
+    pub const fn new(
+        options: &'a O,
+        settings: &'a Settings,
+        favorites: &'a Favorites,
+        cards: &'static [&'static Card],
+    ) -> Self {
+        Self { options, settings, favorites, cards }
     }
 
     /// In the language of the person.
@@ -347,7 +358,7 @@ pub trait Area: Sized {
     type Held: Default;
 
     /// There is none when it does not have this, as when a file is not what its name says.
-    fn open(to: To<'_>, around: &mut Around<'_, Self::Options>) -> Option<Self>;
+    fn open(to: To<'_>, around: &mut Around<'_, '_, Self::Options>) -> Option<Self>;
 
     fn nature(&self) -> Nature {
         Nature::STILL
@@ -355,13 +366,13 @@ pub trait Area: Sized {
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Self::Options>);
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, Self::Options>) -> Step;
+    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Self::Options>) -> Step;
 
-    fn end(&mut self) -> Step {
+    fn end(&mut self, _: &mut Around<'_, '_, Self::Options>) -> Step {
         Change::Stay.into()
     }
 
-    fn stop(&mut self) -> Step {
+    fn stop(&mut self, _: &mut Around<'_, '_, Self::Options>) -> Step {
         Change::Stay.into()
     }
 
@@ -374,13 +385,13 @@ pub trait Area: Sized {
     /// first files of a folder. What it gives only once stays, such as a key that was learned.
     fn begins(&mut self, _: &Self::Work) {}
 
-    fn heard(&mut self, _: &Self::Work, _: Told<Self::Found>) -> Step {
+    fn heard(&mut self, _: &Self::Work, _: Told<Self::Found>, _: &mut Around<'_, '_, Self::Options>) -> Step {
         Change::Stay.into()
     }
 
     /// The area is on again, after another one was over it. One that goes to a file or lets the person pick has to have an
     /// answer for each [`Returned`]: whether something opens is not for it to know.
-    fn returned(&mut self, with: Returned<'_>) -> Step {
+    fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Self::Options>) -> Step {
         debug_assert!(!matches!(with, Returned::NotOpened(_)), "nothing says so to the person");
         Change::Returned.into()
     }
@@ -394,7 +405,7 @@ pub trait Area: Sized {
 
     /// One of the operations of its card. The area opens where its screen shows that, with the same work as if the person
     /// had gone there.
-    fn ask(_: &Request<'_>, _: &mut Around<'_, Self::Options>) -> Result<Self, ProblemCode> {
+    fn ask(_: &Request<'_>, _: &mut Around<'_, '_, Self::Options>) -> Result<Self, ProblemCode> {
         Err(ProblemCode::Unsupported)
     }
 
@@ -427,7 +438,7 @@ impl Area for Planned {
     type Found = NoWork;
     type Held = ();
 
-    fn open(_: To<'_>, _: &mut Around<'_, NoOptions>) -> Option<Self> {
+    fn open(_: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
         None
     }
 
@@ -435,7 +446,7 @@ impl Area for Planned {
         match *self {}
     }
 
-    fn touch(&mut self, _: Touch, _: bool, _: &mut Around<'_, NoOptions>) -> Step {
+    fn touch(&mut self, _: Touch, _: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
         match *self {}
     }
 

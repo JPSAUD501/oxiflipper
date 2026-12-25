@@ -420,7 +420,7 @@ impl Area for Infrared {
     type Found = Found;
     type Held = Held;
 
-    fn open(to: To<'_>, around: &mut Around<'_, Options>) -> Option<Self> {
+    fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
         let kind = around.options.kind;
         match to {
             To::Screen(At { entry: "", about: "", row }) => {
@@ -534,7 +534,7 @@ impl Area for Infrared {
         }
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, Options>) -> Step {
+    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
         let is_back = touch == Touch::Press(Key::Back);
         let rows = self.rows();
         match &mut self.screen {
@@ -602,7 +602,7 @@ impl Area for Infrared {
         }
     }
 
-    fn end(&mut self) -> Step {
+    fn end(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
         match &mut self.screen {
             Screen::Pad { pressed, .. } => *pressed = None,
             Screen::Learn { sent, .. } | Screen::Keys { sent, .. } => *sent = Sent::Nothing,
@@ -612,7 +612,7 @@ impl Area for Infrared {
         Change::Moved.into()
     }
 
-    fn stop(&mut self) -> Step {
+    fn stop(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
         match &mut self.screen {
             Screen::Pad { pressed, .. } => *pressed = None,
             Screen::Keys { sent, .. } => *sent = Sent::Nothing,
@@ -653,7 +653,7 @@ impl Area for Infrared {
         }
     }
 
-    fn heard(&mut self, work: &Work, told: Told<Found>) -> Step {
+    fn heard(&mut self, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, Options>) -> Step {
         match (work, told) {
             (Work::Open { .. }, Told::Found(Found::Key { name, place })) => {
                 if let Keys::Saved(saved) = &mut self.keys {
@@ -701,7 +701,7 @@ impl Area for Infrared {
         }
     }
 
-    fn returned(&mut self, with: Returned<'_>) -> Step {
+    fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Options>) -> Step {
         match with {
             Returned::Answer(Answer::Path(path)) => {
                 (self.screen, self.keys) = (Screen::Opening, Keys::Saved(Saved::new(path.clone())));
@@ -730,7 +730,7 @@ impl Area for Infrared {
         }
     }
 
-    fn ask(request: &Request<'_>, _: &mut Around<'_, Options>) -> Result<Self, ProblemCode> {
+    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
         let Request::SignalSend(request) = request else { return Err(ProblemCode::Unsupported) };
         let path = Line::whole(request.path).ok_or(ProblemCode::Invalid)?;
         let name = Text::whole(request.button).ok_or(ProblemCode::NotFound)?;

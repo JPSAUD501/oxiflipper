@@ -6,10 +6,19 @@ use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 
 use crate::{
-    shell::Settings,
+    favorites::Favorites,
+    options::{Groups, NoOptions},
+    settings::Settings,
     shown::Shown,
     work::{Place, Told, Work},
 };
+
+/// What there is one of in the device, for all that is done on a screen.
+pub struct Device<'a> {
+    pub settings: &'a mut Settings,
+    pub favorites: &'a mut Favorites,
+    pub now: u32,
+}
 
 /// What the shell runs: the screens, and what they are about.
 ///
@@ -24,21 +33,21 @@ pub trait App {
     fn nature(&self) -> Nature;
 
     /// Shows the screen that is on, once. A program reads the same.
-    fn show(&self, to: &mut Shown<'_>, settings: &Settings);
+    fn show(&self, to: &mut Shown<'_>, settings: &Settings, favorites: &Favorites);
 
     /// `is_ok` is whether the touch does what the picture says OK does. A held Back never gets here.
-    fn touch(&mut self, touch: Touch, is_ok: bool, settings: &mut Settings, now: u32) -> Change;
+    fn touch(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change;
 
     /// The time of this screen is over.
-    fn end(&mut self, settings: &mut Settings, now: u32) -> Change;
+    fn end(&mut self, device: &mut Device<'_>) -> Change;
 
     /// The person stops the work, or says no to the question. It also comes when the work is over and the screen still
     /// wants it. What was found so far stays on the screen. When there is nothing to keep, it goes one step back. After
     /// this, [`App::work`] is another one or none.
-    fn stop(&mut self, settings: &mut Settings, now: u32) -> Change;
+    fn stop(&mut self, device: &mut Device<'_>) -> Change;
 
     /// Closes all that is over the first screen, which stays as the person left it. Nothing goes on there.
-    fn home(&mut self);
+    fn home(&mut self, device: &mut Device<'_>);
 
     /// What the screen that is on wants done, for as long as it does. See [`Shell::order`](crate::Shell::order).
     fn work(&self) -> Option<Self::Work>;
@@ -52,19 +61,28 @@ pub trait App {
     fn begins(&mut self, _: &Self::Work) {}
 
     /// What a work that it asked for says.
-    fn heard(&mut self, _: &Self::Work, _: Told<Self::Found>, _: &mut Settings, _: u32) -> Change {
+    fn heard(&mut self, _: &Self::Work, _: Told<Self::Found>, _: &mut Device<'_>) -> Change {
         Change::Stay
     }
 
     /// Does what a program asks for by the name of the operation, on the screen that shows it. That screen wants the work
     /// for it as soon as it is there. What does nothing yet, or not with this, is a problem, and then nothing changes.
-    fn ask(&mut self, _: &Request<'_>, _: &mut Settings, _: u32) -> Result<Change, ProblemCode> {
+    fn ask(&mut self, _: &Request<'_>, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
         Err(ProblemCode::Unsupported)
     }
 
     /// Opens a screen by its name, such as "infrared.learn", or the one for a file.
-    fn open(&mut self, _: &str, _: Option<&str>, _: &mut Settings, _: u32) -> Result<Change, ProblemCode> {
+    fn open(&mut self, _: &str, _: Option<&str>, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
         Err(ProblemCode::Unsupported)
+    }
+
+    /// The settings that are of its areas and not of the device.
+    fn options(&self) -> &dyn Groups {
+        &NoOptions
+    }
+
+    fn options_mut(&mut self) -> Option<&mut dyn Groups> {
+        None
     }
 
     /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,

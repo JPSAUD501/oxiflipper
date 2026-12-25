@@ -9,26 +9,30 @@
 
 mod app;
 mod area;
+mod favorites;
 mod fingers;
 mod guards;
 mod lock;
 mod look;
 pub mod options;
+pub mod settings;
 mod shell;
 mod shown;
 mod system;
 pub mod words;
 mod work;
 
-pub use app::{App, Change, End, Nature, Says};
+pub use app::{App, Change, Device, End, Nature, Says};
 pub use area::{
     Answer, Area, Around, At, Card, Entry, Errand, Kinds, Pick, Planned, Returned, Route, Sight, Spot, Step, Thing,
     Title, To,
 };
+pub use favorites::{Edit, Favorites, Target};
 pub use lock::Code;
 pub use look::Look;
 pub use options::{Choice, Groups, NoOptions, Options};
-pub use shell::{Condition, Settings, Shell};
+pub use settings::Settings;
+pub use shell::{Condition, Shell, Unchanged};
 pub use shown::Shown;
 #[doc(hidden)]
 pub use system::is_name;

@@ -1,22 +1,38 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The settings of an area. The screen, a program and the file where they are kept all go through the same definition:
-//! what a setting is called, what can be said for it, and who may change it.
+//! The settings, of the device and of each area. The screen, a program and the file where they are kept all go through the
+//! same definition: what a setting is called, what can be said for it, when it counts, and who may change it.
 
 use oxiflipper_design::Text;
 
 use crate::{words::Both, work::By};
 
-/// What the rest of the device knows about a setting.
+/// What the rest of the device knows about a setting, and what it is now.
 #[derive(Clone, Copy, Debug)]
-pub struct Setting {
-    /// The same in every language, and never another one: "kind". With the name of its area it is "infrared.kind".
+pub struct Setting<'a> {
+    /// The same in every language, and never another one: "kind". With the name of its group it is "infrared.kind".
     pub key: &'static str,
     /// What the person reads.
     pub words: Both,
     pub kind: Kind,
     /// Whether a program may read it and not change it, because it would let the program do more than the person did.
     pub is_only_for_person: bool,
+    /// The screen where the person changes it, as in a [`Spot`](crate::Spot). It is empty when that is the first one of
+    /// the area with the name of its group.
+    pub page: &'static str,
+    pub counts: Counts,
+    pub now: &'a str,
+    /// What it is until somebody changes it.
+    pub first: &'a str,
+}
+
+/// From when on a change counts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Counts {
+    AtOnce,
+    /// Whoever is connected goes on as before.
+    NextConnection,
+    NextStart,
 }
 
 /// What can be said for a setting. A program gets this, also when it said something else.
@@ -121,8 +137,14 @@ impl<const LEAST: i32, const MOST: i32, const STEP: i32> Value for Number<LEAST,
     }
 }
 
+/// The longest text that a setting can be, in bytes. A line of the file has room for it.
+pub const LONGEST: usize = 96;
+
 impl<const MOST: usize> Value for Text<MOST> {
-    const KIND: Kind = Kind::Text { most: MOST };
+    const KIND: Kind = {
+        assert!(MOST <= LONGEST, "a line of the file has no room for it");
+        Kind::Text { most: MOST }
+    };
 
     fn say(&self, give: &mut dyn FnMut(&str)) {
         give(self.as_str());
@@ -160,14 +182,13 @@ pub enum Unset {
     NotFound,
     /// It cannot be that. This is what it can be.
     Invalid(Kind),
-    /// See [`Setting::is_only_for_person`].
-    OnlyForPerson,
+    /// See [`Setting::is_only_for_person`]. This is its [`Setting::page`].
+    OnlyForPerson(&'static str),
 }
 
 /// All the settings of an area. [`options!`](crate::options) makes one.
 pub trait Options {
-    /// Gives each one with what it is now.
-    fn each(&self, give: &mut dyn FnMut(&Setting, &str));
+    fn each(&self, give: &mut dyn FnMut(&Setting<'_>));
 
     /// Changes one by its key, or gives it its first value back when `to` says nothing. Whoever kept the settings brings
     /// them back as the person, who chose them.
@@ -177,8 +198,8 @@ pub trait Options {
 /// The settings of several groups, each with a name of its own: those of an area have the name of the area.
 /// [`groups!`](crate::groups) makes one from a struct with a field for each.
 pub trait Groups {
-    /// Gives each one: the group, the setting and what it is now.
-    fn each(&self, give: &mut dyn FnMut(&'static str, &Setting, &str));
+    /// Gives each one with the name of its group.
+    fn each(&self, give: &mut dyn FnMut(&'static str, &Setting<'_>));
 
     /// The same as [`Options::set`], with the name of the group: "infrared.kind".
     fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset>;
@@ -189,8 +210,8 @@ pub trait Groups {
 macro_rules! groups {
     ($name:ident { $($field:ident)* }) => {
         impl $crate::Groups for $name {
-            fn each(&self, give: &mut dyn FnMut(&'static str, &$crate::options::Setting, &str)) {
-                $($crate::Options::each(&self.$field, &mut |setting, now| give(stringify!($field), setting, now));)*
+            fn each(&self, give: &mut dyn FnMut(&'static str, &$crate::options::Setting<'_>)) {
+                $($crate::Options::each(&self.$field, &mut |setting| give(stringify!($field), setting));)*
             }
 
             fn set(
@@ -213,7 +234,15 @@ macro_rules! groups {
 pub struct NoOptions;
 
 impl Options for NoOptions {
-    fn each(&self, _: &mut dyn FnMut(&Setting, &str)) {}
+    fn each(&self, _: &mut dyn FnMut(&Setting<'_>)) {}
+
+    fn set(&mut self, _: &str, _: Option<&str>, _: By) -> Result<(), Unset> {
+        Err(Unset::NotFound)
+    }
+}
+
+impl Groups for NoOptions {
+    fn each(&self, _: &mut dyn FnMut(&'static str, &Setting<'_>)) {}
 
     fn set(&mut self, _: &str, _: Option<&str>, _: By) -> Result<(), Unset> {
         Err(Unset::NotFound)
@@ -225,8 +254,19 @@ pub fn read<V: Value>(to: Option<&str>, first: V) -> Result<V, Unset> {
     to.map_or(Some(first), V::read).ok_or(Unset::Invalid(V::KIND))
 }
 
-/// The settings of an area, each with what it is until somebody changes it, and what the person reads. The name of the
-/// field is its key. `@person` is for one that only the person may change.
+/// Gives a setting with both of its values as texts.
+#[doc(hidden)]
+pub fn give<V: Value>(setting: Setting<'_>, now: &V, first: &V, give: &mut dyn FnMut(&Setting<'_>)) {
+    now.say(&mut |now| first.say(&mut |first| give(&Setting { now, first, ..setting })));
+}
+
+/// The settings of a group, each with what it is until somebody changes it, and what the person reads. The name of the
+/// field is its key.
+///
+/// - `on "settings.lock"`, after the name of the type, is the screen where the person changes them. Without it, it is the
+///   first screen of the area.
+/// - `@person` is for one that only the person may change.
+/// - `@next_connection` and `@next_start` are for one that does not count at once.
 ///
 /// ```
 /// # use oxiflipper_ui::{Both, By, Options as _, options::Number};
@@ -243,14 +283,24 @@ pub fn read<V: Value>(to: Option<&str>, first: V) -> Result<V, Unset> {
 /// ```
 #[macro_export]
 macro_rules! options {
-    (@is_only_for) => { false };
-    (@is_only_for person) => { true };
-    ($(#[$note:meta])* $sight:vis struct $name:ident {
-        $($(#[$about:meta])* $seen:vis $field:ident: $kind:ty = $first:expr => $(@$who:ident)? $words:expr),* $(,)?
+    (@is_person) => { false };
+    (@is_person person $($mark:ident)*) => { true };
+    (@is_person $other:ident $($mark:ident)*) => { $crate::options!(@is_person $($mark)*) };
+    (@counts) => { $crate::options::Counts::AtOnce };
+    (@counts next_connection $($mark:ident)*) => { $crate::options::Counts::NextConnection };
+    (@counts next_start $($mark:ident)*) => { $crate::options::Counts::NextStart };
+    (@counts person $($mark:ident)*) => { $crate::options!(@counts $($mark)*) };
+    ($(#[$note:meta])* $sight:vis struct $name:ident $(on $page:literal)? {
+        $($(#[$about:meta])* $seen:vis $field:ident: $kind:ty = $first:expr => $(@$mark:ident)* $words:expr),* $(,)?
     }) => {
         $(#[$note])*
         $sight struct $name {
             $($(#[$about])* $seen $field: $kind,)*
+        }
+
+        impl $name {
+            /// Where the person changes them.
+            pub const PAGE: &'static str = concat!($($page)?);
         }
 
         impl ::core::default::Default for $name {
@@ -260,23 +310,27 @@ macro_rules! options {
         }
 
         impl $crate::Options for $name {
-            fn each(&self, give: &mut dyn FnMut(&$crate::options::Setting, &str)) {
+            fn each(&self, give: &mut dyn FnMut(&$crate::options::Setting<'_>)) {
                 $({
                     let setting = $crate::options::Setting {
                         key: stringify!($field),
                         words: $words,
                         kind: <$kind as $crate::options::Value>::KIND,
-                        is_only_for_person: $crate::options!(@is_only_for $($who)?),
+                        is_only_for_person: $crate::options!(@is_person $($mark)*),
+                        page: Self::PAGE,
+                        counts: $crate::options!(@counts $($mark)*),
+                        now: "",
+                        first: "",
                     };
-                    $crate::options::Value::say(&self.$field, &mut |now| give(&setting, now));
+                    $crate::options::give::<$kind>(setting, &self.$field, &$first, give);
                 })*
             }
 
             fn set(&mut self, key: &str, to: Option<&str>, by: $crate::By) -> Result<(), $crate::options::Unset> {
                 match key {
                     $(stringify!($field) => {
-                        if $crate::options!(@is_only_for $($who)?) && by != $crate::By::Person {
-                            return Err($crate::options::Unset::OnlyForPerson);
+                        if $crate::options!(@is_person $($mark)*) && by != $crate::By::Person {
+                            return Err($crate::options::Unset::OnlyForPerson(Self::PAGE));
                         }
                         self.$field = $crate::options::read::<$kind>(to, $first)?;
                         Ok(())

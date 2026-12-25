@@ -64,6 +64,8 @@ pub(crate) struct State<'a> {
 /// be held, because one touch is not enough to be on purpose.
 #[derive(Default)]
 pub(crate) struct Locked {
+    /// What opens it, when it asks for something.
+    code: Option<Code>,
     /// What was given, once the passcode is asked for.
     given: Option<Steps>,
     /// When the last key was.
@@ -76,11 +78,15 @@ pub(crate) struct Locked {
 }
 
 impl Locked {
+    pub fn new(code: Option<Code>) -> Self {
+        Self { code, ..Self::default() }
+    }
+
     /// Whether this touch opens the device.
-    pub fn touch(&mut self, touch: Touch, code: Option<&Code>, now: u32) -> bool {
+    pub fn touch(&mut self, touch: Touch, now: u32) -> bool {
         let is_waiting = self.wait(now) > 0;
         self.touched = now;
-        match (touch, &mut self.given, code) {
+        match (touch, &mut self.given, &self.code) {
             (Touch::Hold(Key::Back), None, None) => return true,
             (Touch::Press(Key::Back) | Touch::Hold(Key::Back), None, Some(_)) => self.given = Some(Steps::default()),
             (Touch::Press(Key::Back), Some(_), _) => self.given = None,
@@ -122,11 +128,11 @@ impl Locked {
         self.waiting.map_or(0, |since| wait.saturating_sub(now.wrapping_sub(since)))
     }
 
-    pub fn show(&self, to: &mut dyn Eye, language: Language, code: Option<&Code>, state: &State<'_>, now: u32) {
+    pub fn show(&self, to: &mut dyn Eye, language: Language, state: &State<'_>, now: u32) {
         let say = |words: words::Both| words.of(language);
-        let (Some(given), Some(Code(steps))) = (self.given, code) else {
+        let (Some(given), Some(Code(steps))) = (self.given, &self.code) else {
             let (hint, down_for) =
-                if code.is_some() { (words::PRESS_BACK, 0) } else { (words::HOLD_BACK, state.down_for) };
+                if self.code.is_some() { (words::PRESS_BACK, 0) } else { (words::HOLD_BACK, state.down_for) };
             let note = if state.is_waiting { say(words::WAITING) } else { "" };
             let lock = Lock { time: state.time, note, hint: say(hint), down_for };
             return to.see("", "lock", Seen::Lock(&lock));
@@ -154,9 +160,8 @@ mod tests {
     #[test]
     fn wrong_passcodes_make_the_person_wait_and_the_right_one_opens() {
         let right = [Key::Up, Key::Ok, Key::Down, Key::Left];
-        let code = Code::new(&right);
-        let mut locked = Locked::default();
-        let mut give = |keys: &[Key], now| keys.iter().any(|key| locked.touch(Touch::Press(*key), code.as_ref(), now));
+        let mut locked = Locked::new(Code::new(&right));
+        let mut give = |keys: &[Key], now| keys.iter().any(|key| locked.touch(Touch::Press(*key), now));
         assert!(!give(&right, 0), "nobody asked for it yet");
         assert!(!give(&[Key::Back], 0));
         for _ in 0..TRIES {
@@ -172,12 +177,11 @@ mod tests {
 
     #[test]
     fn a_passcode_that_was_left_has_to_begin_again() {
-        let code = Code::new(&[Key::Up, Key::Ok, Key::Down, Key::Left]);
-        let mut locked = Locked::default();
+        let mut locked = Locked::new(Code::new(&[Key::Up, Key::Ok, Key::Down, Key::Left]));
         for key in [Key::Back, Key::Up, Key::Ok] {
-            locked.touch(Touch::Press(key), code.as_ref(), 0);
+            locked.touch(Touch::Press(key), 0);
         }
         locked.tick(PATIENCE);
-        assert!(![Key::Down, Key::Left].iter().any(|key| locked.touch(Touch::Press(*key), code.as_ref(), PATIENCE)));
+        assert!(![Key::Down, Key::Left].iter().any(|key| locked.touch(Touch::Press(*key), PATIENCE)));
     }
 }

@@ -7,10 +7,11 @@ use oxiflipper_design::Touch;
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request};
 
 use crate::{
-    app::{App, Change, Nature},
+    app::{App, Change, Device, Nature},
     area::{Answer, Around, At, Card, Returned, Route, Spot, Step, To},
+    favorites::Favorites,
     options::Groups,
-    shell::Settings,
+    settings::Settings,
     shown::Shown,
     work::{Place, Told, Work},
 };
@@ -42,39 +43,38 @@ pub trait Registry: Sized + 'static {
 
 /// One of the areas, as the system uses it.
 pub trait Screens<R: Registry> {
-    fn open(name: &str, to: To<'_>, with: &mut With<'_, R>) -> Option<Self>
+    fn open(name: &str, to: To<'_>, with: &mut With<'_, '_, R>) -> Option<Self>
     where
         Self: Sized;
-    fn ask(name: &str, request: &Request<'_>, with: &mut With<'_, R>) -> Result<Self, ProblemCode>
+    fn ask(name: &str, request: &Request<'_>, with: &mut With<'_, '_, R>) -> Result<Self, ProblemCode>
     where
         Self: Sized;
     fn scenes(give: &mut dyn FnMut(&'static str, Self))
     where
         Self: Sized;
     fn nature(&self) -> Nature;
-    fn show(&self, to: &mut Shown<'_>, options: &R::Options, settings: &Settings);
-    fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_, R>) -> Step;
-    fn end(&mut self) -> Step;
-    fn stop(&mut self) -> Step;
-    fn returned(&mut self, returned: Returned<'_>) -> Step;
+    fn show(&self, to: &mut Shown<'_>, options: &R::Options, settings: &Settings, favorites: &Favorites);
+    fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_, '_, R>) -> Step;
+    fn end(&mut self, with: &mut With<'_, '_, R>) -> Step;
+    fn stop(&mut self, with: &mut With<'_, '_, R>) -> Step;
+    fn returned(&mut self, returned: Returned<'_>, with: &mut With<'_, '_, R>) -> Step;
     fn fold(&self) -> Option<Spot>;
     fn work(&self) -> Option<R::Work>;
     fn begins(&mut self, work: &R::Work);
-    fn heard(&mut self, work: &R::Work, told: Told<R::Found>) -> Step;
+    fn heard(&mut self, work: &R::Work, told: Told<R::Found>, with: &mut With<'_, '_, R>) -> Step;
     fn found(&self) -> JobFound<'_>;
 }
 
 /// What is at hand when something is done in an area.
-pub struct With<'a, R: Registry> {
+pub struct With<'a, 'b, R: Registry> {
     pub options: &'a mut R::Options,
-    pub settings: &'a mut Settings,
-    pub now: u32,
+    pub device: &'a mut Device<'b>,
 }
 
-impl<R: Registry> With<'_, R> {
+impl<'b, R: Registry> With<'_, 'b, R> {
     /// For one of them, which sees its own options and no others.
-    pub fn around<O>(&mut self, options: impl FnOnce(&mut R::Options) -> &mut O) -> Around<'_, O> {
-        Around::new(options(self.options), self.settings, self.now, R::CARDS)
+    pub fn around<O>(&mut self, options: impl FnOnce(&mut R::Options) -> &mut O) -> Around<'_, 'b, O> {
+        Around::new(options(self.options), self.device, R::CARDS)
     }
 }
 
@@ -117,7 +117,6 @@ pub struct System<R: Registry> {
     /// A program opened the last one, nobody did anything on it since, and it has nothing that would be lost. The next
     /// one that a program opens takes its place.
     is_asked: bool,
-    /// Whoever keeps the settings reads them here, and fills them before the shell gets this.
     pub options: R::Options,
 }
 
@@ -229,22 +228,15 @@ impl<R: Registry> System<R> {
     }
 
     /// `area` is empty for whoever opens this.
-    fn go(
-        &mut self,
-        area: &str,
-        to: To<'_>,
-        is_asking: bool,
-        settings: &mut Settings,
-        now: u32,
-    ) -> Result<Change, ProblemCode> {
+    fn go(&mut self, area: &str, to: To<'_>, is_asking: bool, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         if R::CARDS.first().is_some_and(|first| first.name == area) {
             // The first screen is there already, under what is open. So to go there closes all of that.
             if to == To::Screen(At::START) {
-                return Ok(self.close());
+                return Ok(self.close(device));
             }
-            let with = &mut With { options: &mut self.options, settings, now };
+            let with = &mut With { options: &mut self.options, device };
             let first = R::First::open(area, to, with).ok_or(ProblemCode::NotFound)?;
-            self.close();
+            self.close(device);
             self.first = first;
             return Ok(Change::Opened);
         }
@@ -255,33 +247,34 @@ impl<R: Registry> System<R> {
             To::Errand(_) => true,
             To::Screen(_) => card.name == area,
         });
-        let with = &mut With { options: &mut self.options, settings, now };
+        let with = &mut With { options: &mut self.options, device };
         let here = { cards }.find_map(|card| R::Here::open(card.name, to, with));
         Ok(self.put(room, here.ok_or(ProblemCode::NotFound)?, is_asking))
     }
 
-    fn follow(&mut self, step: Step, settings: &mut Settings, now: u32) -> Change {
-        let Step::Go(route) = step else { return self.follow_here(step, settings, now) };
+    fn follow(&mut self, step: Step, device: &mut Device<'_>) -> Change {
+        let Step::Go(route) = step else { return self.follow_here(step, device) };
         let opened = match &route {
             Route::Spot(Spot { screen, about, row }) => {
                 let (area, entry) = parts(screen);
-                self.go(area, To::Screen(At { entry, about: about.as_str(), row: *row }), false, settings, now)
+                self.go(area, To::Screen(At { entry, about: about.as_str(), row: *row }), false, device)
             }
-            Route::File(path) => self.go("", To::File(path.as_str()), false, settings, now),
-            Route::Errand(errand) => self.go("", To::Errand(errand), false, settings, now),
+            Route::File(path) => self.go("", To::File(path.as_str()), false, device),
+            Route::Errand(errand) => self.go("", To::Errand(errand), false, device),
         };
         opened.unwrap_or_else(|code| {
-            let step = self.top_mut().0.returned(Returned::NotOpened(code));
-            self.follow_here(step, settings, now)
+            let (top, options) = self.top_mut();
+            let step = top.returned(Returned::NotOpened(code), &mut With { options, device });
+            self.follow_here(step, device)
         })
     }
 
     /// For what comes by itself, which never opens another area over what the person sees.
-    fn follow_here(&mut self, step: Step, settings: &mut Settings, now: u32) -> Change {
+    fn follow_here(&mut self, step: Step, device: &mut Device<'_>) -> Change {
         match step {
             Step::Here(change) => change,
-            Step::Leave => self.leave(None, settings, now),
-            Step::Give(answer) => self.leave(Some(answer), settings, now),
+            Step::Leave => self.leave(None, device),
+            Step::Give(answer) => self.leave(Some(answer), device),
             Step::Go(_) => {
                 debug_assert!(false, "it goes to another area, and no key said so");
                 Change::Stay
@@ -289,7 +282,7 @@ impl<R: Registry> System<R> {
         }
     }
 
-    fn leave(&mut self, answer: Option<Answer>, settings: &mut Settings, now: u32) -> Change {
+    fn leave(&mut self, answer: Option<Answer>, device: &mut Device<'_>) -> Change {
         let mut with = answer.as_ref().map_or(Returned::Left, Returned::Answer);
         // There is nowhere to go from the first screen.
         let Some(last) = self.links().count().checked_sub(1) else { return Change::Stay };
@@ -301,32 +294,33 @@ impl<R: Registry> System<R> {
             && let Some(Link::Folded(place)) = self.chain[link]
         {
             self.chain[link] = None;
-            if self.unfold(place, settings, now) {
+            if self.unfold(place, device) {
                 break;
             }
             // Whoever wanted the answer is not there any more.
             with = Returned::Left;
         }
-        let step = self.top_mut().0.returned(with);
-        self.follow_here(step, settings, now)
+        let (top, options) = self.top_mut();
+        let step = top.returned(with, &mut With { options, device });
+        self.follow_here(step, device)
     }
 
     /// Says whether it opened. The file that it was about may be gone.
-    fn unfold(&mut self, place: usize, settings: &mut Settings, now: u32) -> bool {
+    fn unfold(&mut self, place: usize, device: &mut Device<'_>) -> bool {
         let (Some(spot), Ok(room)) = (self.folded[place].take(), self.room(false)) else { return false };
         let (area, entry) = parts(spot.screen);
         let to = To::Screen(At { entry, about: spot.about.as_str(), row: spot.row });
-        let here = R::Here::open(area, to, &mut With { options: &mut self.options, settings, now });
+        let here = R::Here::open(area, to, &mut With { options: &mut self.options, device });
         here.map(|here| self.put(room, here, false)).is_some()
     }
 
     /// Closes all that is over the first screen, which is as it was.
-    fn close(&mut self) -> Change {
+    fn close(&mut self, device: &mut Device<'_>) -> Change {
         self.rooms = [const { None }; OPEN];
         self.folded = [const { None }; FOLDED];
         self.chain = [None; OPEN + FOLDED];
         self.is_asked = false;
-        match self.first.returned(Returned::Left) {
+        match self.first.returned(Returned::Left, &mut With { options: &mut self.options, device }) {
             Step::Here(change) => change,
             _ => Change::Returned,
         }
@@ -346,29 +340,31 @@ impl<R: Registry> App for System<R> {
         self.top().nature()
     }
 
-    fn show(&self, to: &mut Shown<'_>, settings: &Settings) {
-        self.top().show(to, &self.options, settings);
+    fn show(&self, to: &mut Shown<'_>, settings: &Settings, favorites: &Favorites) {
+        self.top().show(to, &self.options, settings, favorites);
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, settings: &mut Settings, now: u32) -> Change {
+    fn touch(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
         self.is_asked = false;
         let (top, options) = self.top_mut();
-        let step = top.touch(touch, is_ok, &mut With { options, settings, now });
-        self.follow(step, settings, now)
+        let step = top.touch(touch, is_ok, &mut With { options, device });
+        self.follow(step, device)
     }
 
-    fn end(&mut self, settings: &mut Settings, now: u32) -> Change {
-        let step = self.top_mut().0.end();
-        self.follow_here(step, settings, now)
+    fn end(&mut self, device: &mut Device<'_>) -> Change {
+        let (top, options) = self.top_mut();
+        let step = top.end(&mut With { options, device });
+        self.follow_here(step, device)
     }
 
-    fn stop(&mut self, settings: &mut Settings, now: u32) -> Change {
-        let step = self.top_mut().0.stop();
-        self.follow_here(step, settings, now)
+    fn stop(&mut self, device: &mut Device<'_>) -> Change {
+        let (top, options) = self.top_mut();
+        let step = top.stop(&mut With { options, device });
+        self.follow_here(step, device)
     }
 
-    fn home(&mut self) {
-        self.close();
+    fn home(&mut self, device: &mut Device<'_>) {
+        self.close(device);
     }
 
     fn work(&self) -> Option<R::Work> {
@@ -385,14 +381,15 @@ impl<R: Registry> App for System<R> {
         self.top_mut().0.begins(work);
     }
 
-    fn heard(&mut self, work: &R::Work, told: Told<R::Found>, settings: &mut Settings, now: u32) -> Change {
+    fn heard(&mut self, work: &R::Work, told: Told<R::Found>, device: &mut Device<'_>) -> Change {
         // What was heard or read from a card does not come again when somebody asks for it, as a file does.
         self.is_asked &= !matches!(told, Told::Found(_)) || work.effect() <= Effect::Reads;
-        let step = self.top_mut().0.heard(work, told);
-        self.follow_here(step, settings, now)
+        let (top, options) = self.top_mut();
+        let step = top.heard(work, told, &mut With { options, device });
+        self.follow_here(step, device)
     }
 
-    fn ask(&mut self, request: &Request<'_>, settings: &mut Settings, now: u32) -> Result<Change, ProblemCode> {
+    fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
         let target = request.target();
         let mut cards = Self::cards().filter(|card| card.operations.contains(&operation)).peekable();
@@ -400,20 +397,22 @@ impl<R: Registry> App for System<R> {
         // Two areas may do the same, each with its own files.
         let card = cards.find(|card| target.is_empty() || card.opens(target)).ok_or(ProblemCode::Invalid)?;
         let room = self.room(true)?;
-        let here = R::Here::ask(card.name, request, &mut With { options: &mut self.options, settings, now })?;
+        let here = R::Here::ask(card.name, request, &mut With { options: &mut self.options, device })?;
         Ok(self.put(room, here, true))
     }
 
-    fn open(
-        &mut self,
-        name: &str,
-        file: Option<&str>,
-        settings: &mut Settings,
-        now: u32,
-    ) -> Result<Change, ProblemCode> {
+    fn open(&mut self, name: &str, file: Option<&str>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         let (area, entry) = parts(name);
         let to = file.map_or(To::Screen(At::entry(entry)), To::File);
-        self.go(area, to, true, settings, now)
+        self.go(area, to, true, device)
+    }
+
+    fn options(&self) -> &dyn Groups {
+        &self.options
+    }
+
+    fn options_mut(&mut self) -> Option<&mut dyn Groups> {
+        Some(&mut self.options)
     }
 
     fn found(&self) -> JobFound<'_> {
@@ -575,7 +574,7 @@ macro_rules! areas {
 
         #[allow(unreachable_patterns, reason = "there is only one kind of first screen")]
         impl $crate::Screens<Areas> for $Some {
-            fn open(name: &str, to: $crate::To<'_>, with: &mut $crate::With<'_, Areas>) -> Option<Self> {
+            fn open(name: &str, to: $crate::To<'_>, with: &mut $crate::With<'_, '_, Areas>) -> Option<Self> {
                 match name {
                     $(stringify!($field) => {
                         let around = &mut with.around(|options| &mut options.$field);
@@ -588,7 +587,7 @@ macro_rules! areas {
             fn ask(
                 name: &str,
                 request: &$crate::oxi::Request<'_>,
-                with: &mut $crate::With<'_, Areas>,
+                with: &mut $crate::With<'_, '_, Areas>,
             ) -> Result<Self, $crate::oxi::ProblemCode> {
                 match name {
                     $(stringify!($field) => {
@@ -609,10 +608,16 @@ macro_rules! areas {
                 }
             }
 
-            fn show(&self, to: &mut $crate::Shown<'_>, options: &Options, settings: &$crate::Settings) {
+            fn show(
+                &self,
+                to: &mut $crate::Shown<'_>,
+                options: &Options,
+                settings: &$crate::Settings,
+                favorites: &$crate::Favorites,
+            ) {
                 match self {
                     $(Self::$Name(area) => {
-                        let sight = $crate::Sight::new(&options.$field, settings, CARDS);
+                        let sight = $crate::Sight::new(&options.$field, settings, favorites, CARDS);
                         $crate::Area::show(area, &mut to.of(stringify!($field)), &sight);
                     })*
                 }
@@ -622,7 +627,7 @@ macro_rules! areas {
                 &mut self,
                 touch: $crate::Touch,
                 is_ok: bool,
-                with: &mut $crate::With<'_, Areas>,
+                with: &mut $crate::With<'_, '_, Areas>,
             ) -> $crate::Step {
                 match self {
                     $(Self::$Name(area) => {
@@ -632,21 +637,27 @@ macro_rules! areas {
                 }
             }
 
-            fn end(&mut self) -> $crate::Step {
+            fn end(&mut self, with: &mut $crate::With<'_, '_, Areas>) -> $crate::Step {
                 match self {
-                    $(Self::$Name(area) => $crate::Area::end(area),)*
+                    $(Self::$Name(area) => $crate::Area::end(area, &mut with.around(|options| &mut options.$field)),)*
                 }
             }
 
-            fn stop(&mut self) -> $crate::Step {
+            fn stop(&mut self, with: &mut $crate::With<'_, '_, Areas>) -> $crate::Step {
                 match self {
-                    $(Self::$Name(area) => $crate::Area::stop(area),)*
+                    $(Self::$Name(area) => $crate::Area::stop(area, &mut with.around(|options| &mut options.$field)),)*
                 }
             }
 
-            fn returned(&mut self, returned: $crate::Returned<'_>) -> $crate::Step {
+            fn returned(
+                &mut self,
+                returned: $crate::Returned<'_>,
+                with: &mut $crate::With<'_, '_, Areas>,
+            ) -> $crate::Step {
                 match self {
-                    $(Self::$Name(area) => $crate::Area::returned(area, returned),)*
+                    $(Self::$Name(area) => {
+                        $crate::Area::returned(area, returned, &mut with.around(|options| &mut options.$field))
+                    })*
                 }
             }
 
@@ -670,7 +681,12 @@ macro_rules! areas {
             }
 
             /// What comes of a work goes to the area that asked for it, and to no other.
-            fn heard(&mut self, work: &Work, told: $crate::Told<Found>) -> $crate::Step {
+            fn heard(
+                &mut self,
+                work: &Work,
+                told: $crate::Told<Found>,
+                with: &mut $crate::With<'_, '_, Areas>,
+            ) -> $crate::Step {
                 match (self, work) {
                     $((Self::$Name(area), Work::$Name(work)) => {
                         let told = told.of(|found| match found {
@@ -678,7 +694,8 @@ macro_rules! areas {
                             _ => None,
                         });
                         let stay = $crate::Change::Stay.into();
-                        told.map_or(stay, |told| $crate::Area::heard(area, work, told))
+                        let around = &mut with.around(|options| &mut options.$field);
+                        told.map_or(stay, |told| $crate::Area::heard(area, work, told, around))
                     })*
                     _ => $crate::Change::Stay.into(),
                 }

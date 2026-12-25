@@ -11,7 +11,7 @@ use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, ScreenSay
 
 use super::{Digest, Does, Pending, Shell};
 use crate::{
-    app::{App, Change, Says},
+    app::{App, Change, Device, Says},
     look::{Finder, Look, Reader, Way},
     work::{By, Order, Work as _},
 };
@@ -97,7 +97,7 @@ impl<A: App> Shell<A> {
     /// screen that shows it opens over the one that is there. `number` is the one that the link gave the job.
     pub fn ask(&mut self, number: u32, request: &Request<'_>) -> Result<Order<A::Work>, ProblemCode> {
         let effect = request.operation().ok_or(ProblemCode::Unsupported)?.effect();
-        self.begin_for_program(effect, |app, settings, now| app.ask(request, settings, now))?;
+        self.begin_for_program(effect, |app, device| app.ask(request, device))?;
         // It is what was asked for, and nothing stronger.
         let work = self.app.work().filter(|work| work.effect() <= effect);
         debug_assert!(work.is_some(), "its screen does not do what it was asked for");
@@ -108,7 +108,7 @@ impl<A: App> Shell<A> {
     /// Opens a screen by its name, or the one for a file, without going through the menus. Nothing is sent by it. What it
     /// wants to read or to listen to comes from [`Shell::order`].
     pub fn open(&mut self, name: &str, file: Option<&str>) -> Result<(), ProblemCode> {
-        self.begin_for_program(Effect::Listens, |app, settings, now| app.open(name, file, settings, now))
+        self.begin_for_program(Effect::Listens, |app, device| app.open(name, file, device))
     }
 
     /// What the last work gave.
@@ -119,13 +119,13 @@ impl<A: App> Shell<A> {
     fn begin_for_program(
         &mut self,
         effect: Effect,
-        begin: impl FnOnce(&mut A, &mut super::Settings, u32) -> Result<Change, ProblemCode>,
+        begin: impl FnOnce(&mut A, &mut Device<'_>) -> Result<Change, ProblemCode>,
     ) -> Result<(), ProblemCode> {
         self.admit(0)?;
         if self.is_covered() || self.app.nature().goes_on() {
             return Err(ProblemCode::Busy);
         }
-        let change = begin(&mut self.app, &mut self.settings, self.now)?;
+        let change = self.with(begin)?;
         self.acts();
         self.follow_touch(change, effect >= Effect::Sends);
         self.pending = None;
@@ -134,7 +134,7 @@ impl<A: App> Shell<A> {
     }
 
     /// Whether a program may do something now, to the screen that it read.
-    fn admit(&mut self, revision: u32) -> Result<(), ProblemCode> {
+    pub(super) fn admit(&mut self, revision: u32) -> Result<(), ProblemCode> {
         if self.refused.is_some() {
             return Err(ProblemCode::StoppedByPerson);
         }
@@ -190,7 +190,7 @@ impl<A: App> Shell<A> {
         self.fingers.forget();
     }
 
-    fn acts(&mut self) {
+    pub(super) fn acts(&mut self) {
         self.doer = By::Agent;
         (self.acted, self.lit, self.is_stale) = (Some(self.now), Some(self.now), true);
     }

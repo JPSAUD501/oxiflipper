@@ -37,8 +37,7 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
     for (language, suffix) in [(Language::English, "en"), (Language::Portuguese, "pt-BR")] {
         for (turn, held) in [(Turn::Landscape, "landscape"), (Turn::Portrait, "portrait")] {
             let shell = |system| {
-                let settings =
-                    Settings { language, turn, is_left_handed: false, sound: None, code: None, lock_after: None };
+                let settings = Settings::new(language, turn);
                 Shell::new(system, settings)
             };
             let save = |mut shell: Shell<System>, area: Option<&str>, words: &str| {

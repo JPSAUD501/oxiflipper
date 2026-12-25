@@ -12,7 +12,10 @@ use oxiflipper_design::{
     is_same_name, leap, step, within,
 };
 use oxiflipper_protocol::oxi::Effect;
-use oxiflipper_ui::{App, Change, Code, Condition, End, Language, Nature, NoWork, Says, Settings, Shell, Shown, Work};
+use oxiflipper_ui::{
+    App, Change, Code, Condition, Device, End, Favorites, Language, Nature, NoWork, Says, Settings, Shell, Shown, Work,
+    settings::LockAfter,
+};
 
 mod child;
 mod draw;
@@ -107,7 +110,7 @@ const BUTTONS: [(&str, &str); 7] = [
 ];
 const MODES: [(&str, &str); 4] = [("Cool", "Frio"), ("Heat", "Quente"), ("Dry", "Seco"), ("Fan only", "Só vento")];
 /// After how long without a key it locks, in milliseconds.
-const LOCKS: [Option<u32>; 3] = [Some(60_000), Some(300_000), None];
+const LOCKS: [LockAfter; 3] = [LockAfter::Minute, LockAfter::Minutes5, LockAfter::Never];
 /// How many digits the number of a card has.
 const UIDS: [usize; 2] = [8, 14];
 const TABS: [Icon; 5] = [Icon::Read, Icon::Star, Icon::Remote, Icon::Card, Icon::All];
@@ -372,14 +375,7 @@ impl Gallery {
     }
 
     fn start(turn: Turn, language: Language, screen: Option<Screen>) -> Self {
-        let settings = Settings {
-            language,
-            turn,
-            is_left_handed: false,
-            sound: Some(true),
-            code: Code::new(&PASSCODE),
-            lock_after: LOCKS[0],
-        };
+        let settings = Settings { sound: Some(true), code: Code::new(&PASSCODE), ..Settings::new(language, turn) };
         Self::with(settings, screen)
     }
 
@@ -500,7 +496,7 @@ impl Gallery {
     pub fn down(&mut self, key: Key) {
         // A device that is off starts with any of them here. The real one does with Back.
         if self.shell.is_off() {
-            let settings = Settings { code: Code::new(&PASSCODE), ..self.shell.settings };
+            let settings = Settings { code: Code::new(&PASSCODE), ..core::mem::take(&mut self.shell.settings) };
             *self = Self { now: self.now, ..Self::with(settings, None) };
             return self.start_up();
         }
@@ -547,7 +543,7 @@ impl Gallery {
 
 /// Which of [`LOCKS`] is set.
 fn lock(settings: &Settings) -> usize {
-    LOCKS.iter().position(|after| *after == settings.lock_after).unwrap_or(0)
+    LOCKS.iter().position(|after| *after == settings.lock.after).unwrap_or(0)
 }
 
 fn line(text: &str) -> Line {
@@ -689,15 +685,15 @@ impl App for Flows {
         Nature { says, end, is_awaited }
     }
 
-    fn show(&self, to: &mut Shown<'_>, settings: &Settings) {
+    fn show(&self, to: &mut Shown<'_>, settings: &Settings, _: &Favorites) {
         if let Some(screen) = self.stack.last() {
             Drawing { flows: self, settings }.draw(to, screen);
         }
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, settings: &mut Settings, now: u32) -> Change {
+    fn touch(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
         let Some(mut screen) = self.stack.pop() else { return Change::Stay };
-        let next = self.touch_screen(&mut screen, touch, is_ok, settings, now);
+        let next = self.touch_screen(&mut screen, touch, is_ok, device.settings, device.now);
         self.stack.push(screen);
         match next {
             Next::Stay => return Change::Stay,
@@ -714,7 +710,7 @@ impl App for Flows {
                 self.open(screen);
                 return Change::Returned;
             }
-            Next::End => return self.end(settings, now),
+            Next::End => return self.end(device),
             Next::Back => {
                 self.back();
                 return Change::Returned;
@@ -723,7 +719,7 @@ impl App for Flows {
         Change::Opened
     }
 
-    fn end(&mut self, _: &mut Settings, _: u32) -> Change {
+    fn end(&mut self, _: &mut Device<'_>) -> Change {
         let next = match self.stack.last_mut() {
             Some(Screen::Hold) => Screen::Reading { parts: 1 },
             Some(Screen::Reading { parts: 16 }) => {
@@ -810,7 +806,7 @@ impl App for Flows {
         Change::Opened
     }
 
-    fn stop(&mut self, _: &mut Settings, _: u32) -> Change {
+    fn stop(&mut self, _: &mut Device<'_>) -> Change {
         match self.stack.last_mut() {
             Some(Screen::Live { count: 1.., is_on, .. } | Screen::Spectrum { is_on, .. }) => *is_on = false,
             Some(screen @ Screen::Reading { .. }) => {
@@ -832,7 +828,7 @@ impl App for Flows {
         Change::Returned
     }
 
-    fn home(&mut self) {
+    fn home(&mut self, _: &mut Device<'_>) {
         // One that was not put down goes back to its place.
         if let Some(Screen::Move { thing, from }) = self.stack.last() {
             self.carry(*thing, *from);
@@ -1407,7 +1403,7 @@ impl Flows {
             (Touch::Press(key @ (Key::Left | Key::Right | Key::Ok)), 1) => settings.turn_with(key),
             (Touch::Press(key @ (Key::Left | Key::Right | Key::Ok)), 2) => {
                 let next = if key == Key::Left { LOCKS.len() - 1 } else { 1 };
-                settings.lock_after = LOCKS[(lock(settings) + next) % LOCKS.len()];
+                settings.lock.after = LOCKS[(lock(settings) + next) % LOCKS.len()];
             }
             (Touch::Press(Key::Left | Key::Right | Key::Ok), 3) => settings.sound = settings.sound.map(|is_on| !is_on),
             (Touch::Press(Key::Left | Key::Right | Key::Ok), 4) => self.bluetooth = !self.bluetooth,

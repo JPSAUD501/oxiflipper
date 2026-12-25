@@ -676,7 +676,7 @@ fn a_quick_thumb_gets_from_a_gate_to_its_details() {
 #[test]
 fn a_key_that_comes_up_in_the_dark_gives_the_time_to_read_too() {
     let mut dark = gallery(Screen::Home { tab: 1 });
-    dark.shell.settings.lock_after = None;
+    dark.shell.settings.lock.after = LockAfter::Never;
     dark.down(Key::Up);
     dark = dark.asked().after(60_000);
     while dark.shell.is_lit() {

@@ -2,11 +2,10 @@
 
 //! The way between the areas of a device: what one asks of another, what comes back, and how deep it goes.
 
-mod stand_in;
-
 use oxiflipper_design::Key;
 use oxiflipper_protocol::oxi::ProblemCode;
-use stand_in::Device;
+
+use super::stand_in::Device;
 
 fn screen(device: &mut Device) -> String {
     device.sees().0
