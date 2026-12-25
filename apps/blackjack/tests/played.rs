@@ -46,7 +46,9 @@ fn closing_the_app_undoes_no_round() {
 #[test]
 fn a_round_goes_on_as_it_was() {
     let scene = Blackjack::SCENES.iter().find(|scene| scene.name == "what to do").expect("the scene");
-    let stage = Stage::<Blackjack>::play(scene, Language::English, Turn::Portrait);
+    let mut stage = Stage::<Blackjack>::play(scene, Language::English, Turn::Portrait);
+    // One more card, which only this game knows.
+    stage.press(Key::Ok);
     let before = stage.draw();
     let slot = close(stage);
     let mut again = Stage::<Blackjack>::new(slot, Language::English, Turn::Portrait);
