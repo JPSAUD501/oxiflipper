@@ -1,0 +1,26 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[open, forgets]
+asked: pairing with display and yes or no
+asked: authentication: bonding 0, mitm 0, secure connections 1, keypress 1, key 8 to 16, fixed pin allowed, identity 0
+
+[open, keeps]
+asked: pairing with display and yes or no
+asked: authentication: bonding 1, mitm 0, secure connections 1, keypress 1, key 8 to 16, fixed pin allowed, identity 0
+
+[shows a code, forgets]
+asked: pairing with display only
+asked: authentication: bonding 0, mitm 1, secure connections 1, keypress 0, key 8 to 16, fixed pin forbidden, identity 0
+
+[shows a code, keeps]
+asked: pairing with display only
+asked: authentication: bonding 1, mitm 1, secure connections 1, keypress 0, key 8 to 16, fixed pin forbidden, identity 0
+
+[compares codes, forgets]
+asked: pairing with display and yes or no
+asked: authentication: bonding 0, mitm 1, secure connections 1, keypress 1, key 8 to 16, fixed pin forbidden, identity 0
+
+[compares codes, keeps]
+asked: pairing with display and yes or no
+asked: authentication: bonding 1, mitm 1, secure connections 1, keypress 1, key 8 to 16, fixed pin forbidden, identity 0

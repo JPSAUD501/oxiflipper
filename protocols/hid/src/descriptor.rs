@@ -77,12 +77,69 @@ pub mod usb {
 }
 
 /// The device by Bluetooth: HID over GATT.
+///
+/// Upstream lets anybody read the reports, and Bluetooth's HID Service does not allow that: they are what a person types.
+/// Here the link has to be encrypted, which it is as soon as the two have paired, with a code or without.
 pub mod bluetooth {
+    pub use oxiflipper_bluetooth::INTERVAL;
+    use oxiflipper_bluetooth::{Characteristic, Properties, ReportReference, Security, Service, Size, Uuid};
+
     /// The characteristic HID Information: version 1.1, no country, can wake the computer, stays connectable.
     pub const INFORMATION: [u8; 4] = [0x01, 0x01, 0x00, 0x03];
+    /// The value of [`Part::Protocol`] until the computer writes another: the reports are the ones of the map. Zero would
+    /// be the ones that a BIOS knows, and a computer can only ask for those of a device that has them.
+    pub const PROTOCOL: u8 = 1;
     /// A keyboard.
     pub const APPEARANCE: u16 = 0x03C1;
-    /// How often the two talk, at least and at most, in units of 1.25 ms.
-    pub const INTERVAL: core::ops::RangeInclusive<u16> = 6..=36;
     pub const REPORT_MAP: [u8; 139] = super::report_map(1);
+
+    pub(crate) const SERVICE_NUMBER: u16 = 0x1812;
+
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    pub enum Part {
+        /// See [`PROTOCOL`].
+        Protocol,
+        /// The bytes of a [`Report`](crate::Report), each kind in its own.
+        Keyboard,
+        Mouse,
+        Media,
+        /// [`REPORT_MAP`]
+        ReportMap,
+        /// [`INFORMATION`]
+        Information,
+        /// The computer says that it goes to sleep, with 0, or that it woke up, with 1.
+        Sleep,
+        /// What the computer writes is for [`Lamps::read`](crate::Lamps::read).
+        Lamps,
+    }
+
+    /// The lamps are upstream's missing part, and come last so that the others keep their places.
+    pub const SERVICE: Service<Part> = {
+        use Properties as P;
+        const fn part(number: u16, properties: Properties, length: u16) -> Characteristic {
+            let (uuid, size) = (Uuid::Short(number), Size::Always(length));
+            Characteristic { uuid, properties, security: Security::Encrypted, size, report: None }
+        }
+        const fn report(report: ReportReference, properties: Properties, length: u16) -> Characteristic {
+            Characteristic { report: Some(report), ..part(0x2A4D, properties, length) }
+        }
+        const fn input(number: u8, length: u16) -> Characteristic {
+            report(ReportReference::Input(number), P::READ.and(P::NOTIFY), length)
+        }
+        const LAMPS: Characteristic =
+            report(ReportReference::Output(1), P::READ.and(P::WRITE).and(P::WRITE_WITHOUT_RESPONSE), 1);
+        Service::new(
+            Uuid::Short(SERVICE_NUMBER),
+            &[
+                (Part::Protocol, part(0x2A4E, P::READ.and(P::WRITE_WITHOUT_RESPONSE), 1)),
+                (Part::Keyboard, input(1, 8)),
+                (Part::Mouse, input(2, 4)),
+                (Part::Media, input(3, 2)),
+                (Part::ReportMap, part(0x2A4B, P::READ, REPORT_MAP.len() as u16)),
+                (Part::Information, part(0x2A4A, P::READ, INFORMATION.len() as u16)),
+                (Part::Sleep, part(0x2A4C, P::WRITE_WITHOUT_RESPONSE, 1)),
+                (Part::Lamps, LAMPS),
+            ],
+        )
+    };
 }

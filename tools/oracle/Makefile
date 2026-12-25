@@ -14,7 +14,9 @@ ABI := -m32 -msse2 -mfpmath=sse -funsigned-char -fshort-enums -fsingle-precision
 INCLUDES := -Ishim/furi -Ishim \
 	$(addprefix -I$(MOMENTUM)/, . furi lib lib/mlib lib/mbedtls/include lib/toolbox lib/flipper_format lib/infrared \
 	lib/infrared/encoder_decoder lib/infrared/worker lib/lfrfid lib/nfc lib/subghz targets/furi_hal_include \
-	targets/f7/furi_hal applications/services lib/ble_profile lib/libusb_stm32/inc targets/f7/ble_glue)
+	targets/f7/furi_hal applications/services applications lib/ble_profile lib/libusb_stm32/inc \
+	targets/f7/ble_glue applications/system/findmy lib/stm32wb_copro/wpan \
+	lib/stm32wb_copro/wpan/interface/patterns/ble_thread/tl)
 
 # What a variable holds before someone sets it, and how the code is laid out. No answer may depend on them.
 UNSET := pattern
@@ -46,6 +48,12 @@ MOMENTUM_SOURCES := \
 	applications/main/bad_usb/helpers/ducky_script.c applications/main/bad_usb/helpers/ducky_script_commands.c \
 	applications/main/bad_usb/helpers/ducky_script_keycodes.c \
 	targets/f7/furi_hal/furi_hal_usb_hid.c lib/ble_profile/extra_profiles/hid_profile.c \
+	lib/ble_profile/extra_services/hid_service.c applications/system/hid_app/helpers/ble_hid_ext_profile.c \
+	$(patsubst %, targets/f7/ble_glue/%.c, extra_beacon gap furi_ble/event_dispatcher furi_ble/gatt \
+	profiles/serial_profile services/battery_service services/dev_info_service services/serial_service) \
+	applications/services/bt/bt_service/bt_keys_storage.c applications/services/bt/bt_settings.c \
+	applications/system/findmy/findmy_state.c applications/system/findmy/helpers/base64.c \
+	applications/system/findmy/scenes/findmy_scene_config_import.c lib/toolbox/path.c lib/toolbox/saved_struct.c \
 	lib/print/printf_tiny.c lib/print/wrappers.c \
 	lib/toolbox/float_tools.c lib/toolbox/hex.c lib/toolbox/strint.c \
 	lib/toolbox/manchester_decoder.c lib/toolbox/manchester_encoder.c \
@@ -101,6 +109,10 @@ $(OBJECTS)/theirs/%.o: $(MOMENTUM)/%.c Makefile
 
 # It mixes the start of a cipher with ARM instructions. The shim's cipher does not look at it.
 $(OBJECTS)/theirs/lib/subghz/subghz_keystore.o: THEIRS += -Dasm= '-Dvolatile(...)='
+
+# Bad KB has a profile of its own with the same name.
+$(OBJECTS)/theirs/applications/system/hid_app/helpers/ble_hid_ext_profile.o: \
+	THEIRS += -Dble_profile_hid_ext=ble_profile_hid_remote
 
 # The parities of a Pyramid card come from memory that is not part of the card, and change from run to run (see the README).
 # This is the only file that we correct, so that the card has the parities it is meant to have.
