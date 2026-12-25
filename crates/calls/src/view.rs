@@ -3,9 +3,9 @@
 use core::ops::Range;
 
 use oxiflipper_design::{
-    Action, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Does, Drawing, Fact, Found, Frame, Graph,
-    HEIGHT, Icon, Journey, LINE, Label, List, Marks, Message, Moment, Name, Pad, Page, Picture, Progress, Question,
-    ROW, Reached, Reading, Row, Scroll, Side, Tabs, Takes, Text, Turn, Value, View, WIDTH, within,
+    Action, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Fact, Found, Frame, Graph, HEIGHT,
+    Icon, Journey, LINE, Label, List, Marks, Message, Moment, Name, Pad, Page, Picture, Progress, Question, ROW,
+    Reached, Reading, Row, Scroll, Side, SideDoes, Tabs, Takes, Text, Turn, Value, View, WIDTH, within,
 };
 
 use crate::VERSION;
@@ -196,10 +196,10 @@ impl<'a> Crosses<'a> for Drawing<'a> {
 impl<'a> Crosses<'a> for Side<'a> {
     fn write(&self, to: &mut Writer<'_>) {
         to.put::<u8>(match self.does() {
-            Does::Sends => 0,
-            Does::Repeats => 1,
-            Does::Shows => 2,
-            Does::Holds => 3,
+            SideDoes::Sends => 0,
+            SideDoes::Repeats => 1,
+            SideDoes::Shows => 2,
+            SideDoes::Holds => 3,
         });
         to.put(self.words());
     }
@@ -474,7 +474,7 @@ pub(crate) const fn scroll_of<'a>(view: &View<'a>) -> Option<&'a Scroll> {
     }
 }
 
-/// Writes a screen as it is now. The bar with the time and the keyboard are the firmware's, so a view with one of them does
+/// Writes a screen as it is now. The bar with the time and the keyboards are the firmware's, so a view with one of them does
 /// not cross.
 pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u32) {
     if view.status.is_some() {
@@ -508,7 +508,7 @@ pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u3
         Content::Page(_) => 12,
         Content::Graph(_) => 13,
         Content::Drawing(_) => 14,
-        Content::Keyboard { .. } => return to.refuse(),
+        Content::Keyboard { .. } | Content::Typewriter { .. } => return to.refuse(),
     };
     to.put(kind);
     match view.content {
@@ -574,7 +574,7 @@ pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u3
             draw(&mut Canvas::new(&mut frame, turn, Moment { now, ..Moment::default() }));
             frame.strips().for_each(|strip| to.raw(strip));
         }
-        Content::Keyboard { .. } => {}
+        Content::Keyboard { .. } | Content::Typewriter { .. } => {}
     }
 }
 

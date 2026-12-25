@@ -22,12 +22,12 @@ pub enum Axis<'a> {
 #[derive(Clone, Copy)]
 pub struct Side<'a> {
     words: &'a str,
-    does: Does,
+    does: SideDoes,
 }
 
 /// As in [`Side::once`], [`Side::repeated`] and [`Side::shows`].
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Does {
+pub enum SideDoes {
     Sends,
     Repeats,
     Holds,
@@ -37,44 +37,46 @@ pub enum Does {
 impl<'a> Side<'a> {
     /// It sends once, however long the key is down: Power, which would turn the thing on and off again.
     pub const fn once(words: &'a str) -> Self {
-        Self { words, does: Does::Sends }
+        Self { words, does: SideDoes::Sends }
     }
 
     /// It sends again and again while the key is down: an arrow that goes through a menu.
     pub const fn repeated(words: &'a str) -> Self {
-        Self { words, does: Does::Repeats }
+        Self { words, does: SideDoes::Repeats }
     }
 
     /// It acts for as long as the key is down, and two of them act together: the pointer of a computer, or a key that
     /// the computer itself repeats. The screen gets a [`Touch::Hold`](crate::Touch::Hold) and a
     /// [`Touch::Release`](crate::Touch::Release).
     pub const fn held(words: &'a str) -> Self {
-        Self { words, does: Does::Holds }
+        Self { words, does: SideDoes::Holds }
     }
 
     /// It only brings up other keys, and sends nothing.
     pub const fn shows(words: &'a str) -> Self {
-        Self { words, does: Does::Shows }
+        Self { words, does: SideDoes::Shows }
     }
 
     pub const fn words(self) -> &'a str {
         self.words
     }
 
-    pub const fn does(self) -> Does {
+    pub const fn does(self) -> SideDoes {
         self.does
     }
 
     /// Whether the key sends, and does not only bring up other keys.
     pub const fn is_command(self) -> bool {
-        !matches!(self.does, Does::Shows)
+        !matches!(self.does, SideDoes::Shows)
     }
 
     const fn sends(self, words: &str) -> Option<Aside<'_>> {
         match self.does {
-            Does::Shows => None,
-            Does::Holds => Some(Aside { action: Action::at_once(words).sends(), is_for_value: false, repeats: false }),
-            does => Some(Aside::sends(words, matches!(does, Does::Repeats))),
+            SideDoes::Shows => None,
+            SideDoes::Holds => {
+                Some(Aside { action: Action::at_once(words).sends(), is_for_value: false, repeats: false })
+            }
+            does => Some(Aside::sends(words, matches!(does, SideDoes::Repeats))),
         }
     }
 }
