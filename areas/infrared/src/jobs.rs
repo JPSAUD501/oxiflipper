@@ -8,11 +8,12 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, free_name, is_same_name};
 use oxiflipper_files::{Header, Line as Text, Part, Place, header};
 use oxiflipper_infrared::{
-    Decoder, Edit as Change, Editor, File as Kind, KINDS, Message, Raw, SILENCE, Signal, SignalReader, name,
+    Edit as Change, Editor, File as Kind, Group, Index, KINDS, Message, SILENCE, Signal, SignalReader, Spot, model,
+    name,
 };
 use oxiflipper_ports::{Clock, Ear, Files, Folder, Heard as Came, Listening, Path, Saving, Sender, Stop, Unsent};
-use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse, Repeat};
-use oxiflipper_storage::{Error, File, Place as Entries};
+use oxiflipper_signal::{Carrier, Pulse, Repeat};
+use oxiflipper_storage::{Error, File, Place as Entries, Stamp};
 use oxiflipper_ui::{Choice, Ending};
 
 use crate::{
@@ -180,7 +181,7 @@ struct Entry {
     is_closed: bool,
     /// Where the next one is.
     next: Option<Place>,
-    /// How many times the file says before it, and after it, that what follows is of another device.
+    /// Where the file says which device it is of, and after it which one the next is of. 0 when it does not.
     models: [u32; 2],
 }
 
@@ -189,7 +190,7 @@ async fn next(files: &mut Files<'_>, file: &mut File, from: Place, lengths: &mut
     let mut reader = SignalReader::new(lengths);
     let mut entry: Option<Entry> = None;
     let mut kept = None;
-    let mut models = 0;
+    let mut before = 0;
     let see = |part: Part<'_>| {
         match (name(&part), &mut entry) {
             (Some(_), Some(_)) => return ControlFlow::Break(part.place),
@@ -206,15 +207,17 @@ async fn next(files: &mut Files<'_>, file: &mut File, from: Place, lengths: &mut
                     end: 0,
                     is_closed: false,
                     next: None,
-                    models: [models, 0],
+                    models: [before, 0],
                 });
             }
             (None, Some(entry)) => match part.field {
                 Some(field) if field.key != "name" => entry.digest = digest(entry.digest, part.raw),
                 Some(_) => {}
-                None => entry.models[1] += u32::from(is_model(part.raw)),
+                None if model(part.raw).is_some() => entry.models[1] = part.place.offset,
+                None => {}
             },
-            (None, None) => models += u32::from(is_model(part.raw)),
+            (None, None) if model(part.raw).is_some() => before = part.place.offset,
+            (None, None) => {}
         }
         if let Some(entry) = &mut entry {
             if part.field.is_some() {
@@ -245,9 +248,56 @@ fn digest(start: u32, bytes: &[u8]) -> u32 {
     bytes.fold(start, |digest, byte| (digest ^ u32::from(*byte)).wrapping_mul(0x0100_0193))
 }
 
-/// Libraries say which device the signals that follow are of: "# Model: LG 32LD320".
-fn is_model(line: &[u8]) -> bool {
-    line.strip_prefix(b"#").is_some_and(|rest| rest.trim_ascii_start().starts_with(b"Model"))
+/// The index of a library, which is a file beside it.
+struct Shelf {
+    file: File,
+    index: Index,
+}
+
+impl Shelf {
+    /// There is none for a library of the person, nor for one of ours that they changed.
+    async fn of(files: &mut Files<'_>, path: &str) -> Option<Self> {
+        let library = files.stat(path_of(path).ok()?).await.ok()?;
+        let shelf = Self::any(files, path, Some(library.modified)).await?;
+        (u64::from(shelf.index.library) == library.size).then_some(shelf)
+    }
+
+    /// The one that has this name, whatever became of the library. `at_least` is how new it has to be.
+    async fn any(files: &mut Files<'_>, path: &str, at_least: Option<Stamp>) -> Option<Self> {
+        let beside = Line::from_format(format_args!("{path}{}", Index::TYPE));
+        let there = files.stat(path_of(beside.as_str()).ok()?).await.ok()?;
+        let mut file = files.open(path_of(beside.as_str()).ok()?).await.ok()?;
+        let index = Index::of(&record(files, &mut file, 0).await?)?;
+        let is_whole = index.end() == there.size && at_least.is_none_or(|stamp| stamp <= there.modified);
+        is_whole.then_some(Self { file, index })
+    }
+
+    async fn group(&mut self, files: &mut Files<'_>, at: u8) -> Option<Group> {
+        if at >= self.index.names {
+            return None;
+        }
+        Some(Group::of(&record(files, &mut self.file, self.index.name_at(at.into())).await?))
+    }
+
+    async fn named(&mut self, files: &mut Files<'_>, name: &str) -> Option<Group> {
+        for at in 0..self.index.names {
+            let group = self.group(files, at).await?;
+            if is_same_name(group.name(), name) {
+                return Some(group);
+            }
+        }
+        None
+    }
+
+    async fn spot(&mut self, files: &mut Files<'_>, at: u32) -> Option<Spot> {
+        Some(Spot::of(&record(files, &mut self.file, self.index.spot_at(at)).await?))
+    }
+}
+
+async fn record<const SIZE: usize>(files: &mut Files<'_>, file: &mut File, at: u64) -> Option<[u8; SIZE]> {
+    let mut bytes = [0; SIZE];
+    let count = files.read(file, at, &mut bytes).await.ok()?;
+    (count == SIZE).then_some(bytes)
 }
 
 /// What kind of file it is.
@@ -267,7 +317,13 @@ async fn kind(files: &mut Files<'_>, file: &mut File) -> Result<Kind> {
 async fn open(files: &mut Files<'_>, path: &str, held: &mut Held, tell: &Tell<'_, Found>) -> Result<()> {
     let mut file = files.open(path_of(path)?).await?;
     if kind(files, &mut file).await? == Kind::Library {
-        return count(files, &mut file, path.starts_with(ASSETS), held, tell).await;
+        let is_ours = path.starts_with(ASSETS);
+        if let Some(mut shelf) = Shelf::of(files, path).await
+            && listed(files, &mut shelf, is_ours, tell).await.is_some()
+        {
+            return Ok(());
+        }
+        return count(files, &mut file, is_ours, held, tell).await;
     }
     let mut from = Some(Place::START);
     while let Some(place) = from {
@@ -281,6 +337,28 @@ async fn open(files: &mut Files<'_>, path: &str, held: &mut Held, tell: &Tell<'_
         tell.fact(Found::Key { name: entry.name, place: entry.place, state }).await;
     }
     Ok(())
+}
+
+/// When the turn of a name of a library is.
+fn turn(name: &str, is_ours: bool) -> u32 {
+    Button::named(name).filter(|_| is_ours).map_or(Button::ALL.len() as u32, |button| button as u32)
+}
+
+/// The names of a library as its index has them, in the same order as [`count`].
+async fn listed(files: &mut Files<'_>, shelf: &mut Shelf, is_ours: bool, tell: &Tell<'_, Found>) -> Option<()> {
+    let mut turns = [u32::MAX; MOST];
+    let turns = turns.get_mut(..shelf.index.names.into())?;
+    for (at, own) in (0..).zip(turns.iter_mut()) {
+        *own = turn(shelf.group(files, at).await?.name(), is_ours);
+    }
+    // Before the first one is told, because nobody can take that back.
+    for _ in 0..turns.len() {
+        let (at, next) = (0..).zip(turns.iter_mut()).min_by_key(|(_, turn)| **turn)?;
+        *next = u32::MAX;
+        let group = shelf.group(files, at).await?;
+        tell.fact(Found::Group { name: Line::of(group.name()), count: group.count }).await;
+    }
+    Some(())
 }
 
 /// The different names of a library, with how many signals each one has. Those of the device are in the order that people
@@ -310,8 +388,7 @@ async fn count(
             Some([_, count, _, _, last, _]) => (*count, *last) = (*count + 1, entry.digest),
             None => {
                 let Some(new) = all.get_mut(groups) else { continue };
-                let known = Button::named(entry.name.as_str()).filter(|_| is_ours);
-                let turn = known.map_or(Button::ALL.len() as u32, |button| button as u32);
+                let turn = turn(entry.name.as_str(), is_ours);
                 *new = [own, 1, entry.place.offset, entry.place.line, entry.digest, turn];
                 groups += 1;
             }
@@ -361,7 +438,7 @@ async fn facts(
         }
         let (known, raw) = match entry.kept.ok().and_then(|kept| kept.signal(held)) {
             Some(Signal::Known(message)) => (Some(message), None),
-            Some(Signal::Raw(raw)) => (recognize(&raw), Some((raw.carrier().frequency, raw.lengths().len()))),
+            Some(Signal::Raw(raw)) => (raw.message(), Some((raw.carrier().frequency, raw.lengths().len()))),
             None => (None, None),
         };
         let row = row(position as usize, known, raw, entry.name.as_str());
@@ -373,15 +450,6 @@ async fn facts(
         tell.fact(Found::Row(row)).await;
     }
     Ok(())
-}
-
-/// What a protocol makes of a recording.
-fn recognize(raw: &Raw<'_>) -> Option<Message> {
-    let mut decoder = Decoder::default();
-    let levels = [Level::High, Level::Low].into_iter().cycle();
-    let pulses = raw.lengths().iter().zip(levels).map(|(length, level)| Pulse::new(level, *length));
-    let found = pulses.into_iter().find_map(|pulse| decoder.feed(pulse));
-    found.or_else(|| decoder.silence()).map(|found| found.message)
 }
 
 async fn remotes(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<()> {
@@ -669,14 +737,29 @@ struct Signals<'a> {
     from: u32,
     number: u32,
     last: Option<u32>,
-    /// Which device this one is of, counted from the start of the file.
+    /// Where the file says which device this one is of. 0 when it does not.
     model: u32,
     place: Option<Place>,
+    way: Way,
+}
+
+/// How the next signal is found.
+enum Way {
+    Unknown,
+    /// By the index. `left` is how often this one still goes out.
+    Index {
+        shelf: Shelf,
+        group: Group,
+        place: Place,
+        left: u8,
+    },
+    /// By reading all that is before it.
+    Reading,
 }
 
 impl<'a> Signals<'a> {
     const fn new(path: &'a str, name: &'a str, from: u32) -> Self {
-        Self { path, name, from, number: 0, last: None, model: 0, place: Some(Place::START) }
+        Self { path, name, from, number: 0, last: None, model: 0, place: Some(Place::START), way: Way::Unknown }
     }
 
     /// The next one, and whether it is the one before again.
@@ -686,11 +769,28 @@ impl<'a> Signals<'a> {
         file: &mut File,
         lengths: &mut [u32],
     ) -> Result<Option<(Entry, bool)>> {
+        if let Way::Unknown = self.way {
+            self.way = self.by_index(files).await.unwrap_or(Way::Reading);
+        }
+        if let Way::Index { .. } = self.way {
+            match self.next_spot(files).await {
+                Some(None) => return Ok(None),
+                Some(Some((place, is_again))) => {
+                    let entry = next(files, file, place, lengths).await?;
+                    if let Some(entry) = entry.filter(|entry| is_same_name(entry.name.as_str(), self.name)) {
+                        return Ok(Some((entry, is_again)));
+                    }
+                }
+                None => {}
+            }
+            // It is not the index of this file, whatever it says. The number is still the one that is wanted.
+            (self.from, self.number, self.way) = (self.number.max(1), 0, Way::Reading);
+        }
         while let Some(place) = self.place {
             let Some(entry) = next(files, file, place, lengths).await? else { break };
             self.place = entry.next;
             let [before, after] = entry.models;
-            self.model += before;
+            self.model = if before > 0 { before } else { self.model };
             let is_it = is_same_name(entry.name.as_str(), self.name);
             let is_again = self.last == Some(entry.digest);
             if is_it {
@@ -699,9 +799,32 @@ impl<'a> Signals<'a> {
             if is_it && self.number >= self.from {
                 return Ok(Some((entry, is_again)));
             }
-            self.model += after;
+            self.model = if after > 0 { after } else { self.model };
         }
         Ok(None)
+    }
+
+    async fn by_index(&self, files: &mut Files<'_>) -> Option<Way> {
+        let mut shelf = Shelf::of(files, self.path).await?;
+        let group = shelf.named(files, self.name).await?;
+        Some(Way::Index { shelf, group, place: Place::START, left: 0 })
+    }
+
+    /// Where the next one is, and whether it is the one before again. There is none after the last one, and no answer
+    /// when the index has none.
+    async fn next_spot(&mut self, files: &mut Files<'_>) -> Option<Option<(Place, bool)>> {
+        let Way::Index { shelf, group, place, left } = &mut self.way else { return None };
+        if let Some(less) = left.checked_sub(1) {
+            *left = less;
+            return Some(Some((*place, true)));
+        }
+        self.number = (self.number + 1).max(self.from);
+        if self.number > group.count {
+            return Some(None);
+        }
+        let spot = shelf.spot(files, group.first + self.number - 1).await?;
+        (*place, *left, self.model) = (spot.place, spot.times.saturating_sub(1), spot.model);
+        Some(Some((spot.place, false)))
     }
 }
 
@@ -1085,7 +1208,7 @@ async fn collect<'f>(
     while let Some(place) = from {
         let Some(entry) = next(files, &mut file, place, &mut []).await? else { break };
         let [before, after] = entry.models;
-        at += before;
+        at = if before > 0 { before } else { at };
         let is_like = model > 0 && at == model || remote.is_some() && whose(&entry.kept) == remote;
         let own = own(&entry.name);
         if is_like
@@ -1095,7 +1218,7 @@ async fn collect<'f>(
             *new = [own, entry.place.offset, entry.end, entry.is_closed.into()];
             count += 1;
         }
-        at += after;
+        at = if after > 0 { after } else { at };
         from = entry.next;
     }
 

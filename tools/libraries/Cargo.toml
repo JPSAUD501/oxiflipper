@@ -1,0 +1,15 @@
+[package]
+name = "oxiflipper-libraries"
+description = "Puts the universal remotes in a folder for the SD card, each with an index beside it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-files.workspace = true
+oxiflipper-infrared = { path = "../../protocols/infrared" }
+
+[lints]
+workspace = true

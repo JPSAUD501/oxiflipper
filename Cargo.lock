@@ -1796,6 +1796,7 @@ dependencies = [
  "oxiflipper-gallery",
  "oxiflipper-golden",
  "oxiflipper-infrared",
+ "oxiflipper-libraries",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
@@ -1963,6 +1964,14 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
+]
+
+[[package]]
+name = "oxiflipper-libraries"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-infrared",
 ]
 
 [[package]]

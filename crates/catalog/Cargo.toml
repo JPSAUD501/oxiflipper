@@ -43,6 +43,7 @@ oxiflipper-files.workspace = true
 oxiflipper-gallery.workspace = true
 oxiflipper-golden.workspace = true
 oxiflipper-infrared = { path = "../../protocols/infrared" }
+oxiflipper-libraries = { path = "../../tools/libraries" }
 oxiflipper-ports.workspace = true
 oxiflipper-pretend = { path = "../pretend" }
 oxiflipper-protocol.workspace = true

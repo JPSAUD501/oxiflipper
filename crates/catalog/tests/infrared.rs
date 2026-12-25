@@ -11,7 +11,7 @@ use oxiflipper_area_files as files;
 use oxiflipper_area_infrared as infrared;
 use oxiflipper_catalog::{Found, Held, System, Work};
 use oxiflipper_design::{HOLD, Key, Line, Turn};
-use oxiflipper_infrared::{Decoder, Message, Protocol, Raw, SILENCE};
+use oxiflipper_infrared::{Decoder, Index, Message, Protocol, Raw, SILENCE};
 use oxiflipper_ports::{self as ports, Desk, Files, Sender, Slot, serve};
 use oxiflipper_pretend::{Ear, Play, Tasks};
 use oxiflipper_protocol::oxi::{
@@ -171,6 +171,8 @@ struct World {
     is_cut: bool,
     /// How much of what was sent nobody asks about any more.
     seen: usize,
+    /// How often a task went on, which it does for each question to the card.
+    steps: usize,
 }
 
 struct Going {
@@ -208,6 +210,7 @@ impl World {
             hangs_after: None,
             is_cut: false,
             seen: 0,
+            steps: 0,
         };
         world.put(ON_CARD, FILE);
         world
@@ -215,8 +218,12 @@ impl World {
 
     /// A computer puts a file on the card.
     fn put(&mut self, path: &str, text: &str) {
+        self.put_bytes(path, text.as_bytes());
+    }
+
+    fn put_bytes(&mut self, path: &str, bytes: &[u8]) {
         let room = self.room;
-        room.pretend.card.put(path, text.as_bytes());
+        room.pretend.card.put(path, bytes);
         room.is_mounted.set(false);
         self.tasks.add(async move {
             room.is_mounted.set(Slot::new(&room.desks[1]).mount().await.is_ok());
@@ -325,7 +332,10 @@ impl World {
                 device.shell.tell(number, Told::Over(ending));
                 self.going = None;
             }
-            Poll::Pending => return self.tasks.step(),
+            Poll::Pending => {
+                self.steps += 1;
+                return self.tasks.step();
+            }
         }
         true
     }
@@ -903,8 +913,45 @@ fn a_recording_gets_another_carrier() {
 
 #[test]
 fn a_remote_that_is_lost_is_found_by_trying() {
+    // With the index that comes with it, without one, and with one that is wrong about where they are.
+    let mut index = oxiflipper_libraries::index(LIBRARY.as_bytes()).expect("it is a library");
+    find_by_trying(Some(&index));
+    find_by_trying(None);
+    let spots = Index::of(index.first_chunk().expect("it has a head")).expect("it is an index").spot_at(0) as usize;
+    index[spots..].fill(0xFF);
+    find_by_trying(Some(&index));
+}
+
+/// The last signal of a library goes out as soon as the first one, whatever is before it.
+#[test]
+fn the_end_of_a_library_is_as_near_as_its_start() {
+    let library = include_bytes!("../../../protocols/infrared/libraries/tv.ir");
+    let mut port = Port::new();
+    port.world.put_bytes("infrared/assets/tv.ir", library);
+    port.world.put_bytes("infrared/assets/tv.ir.index", &oxiflipper_libraries::index(library).expect("it is one"));
+    let mut tries = |from| {
+        let steps = port.world.steps;
+        let path = "/ext/infrared/assets/tv.ir";
+        let tries = Request::InfraredTry(InfraredTry { path, button: "Power", from });
+        let number = port.ask_for(&tries).expect("nothing goes on");
+        port.run();
+        let JobFound::InfraredTry(InfraredTryResult { last }) = port.device.shell.found() else { panic!() };
+        let steps = port.world.steps - steps;
+        assert!(port.device.shell.stop(number));
+        port.wait(5000);
+        (last, steps)
+    };
+    let ((first, near), (last, far)) = (tries(1), tries(300));
+    assert_eq!((first, last), (1, 300));
+    assert!(far < near + 20, "{far} steps to the last one, and {near} to the first");
+}
+
+fn find_by_trying(index: Option<&[u8]>) {
     let mut port = Port::new();
     port.world.put("infrared/assets/tv.ir", LIBRARY);
+    if let Some(index) = index {
+        port.world.put_bytes("infrared/assets/tv.ir.index", index);
+    }
     port.press(UNIVERSAL);
     assert_eq!(port.device.screen(), "infrared.universal");
     port.press(&[Key::Ok]);

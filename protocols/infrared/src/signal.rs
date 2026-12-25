@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_files::{Data, Decimal, Line};
-use oxiflipper_signal::{self as signal, Carrier, Level, Pulse};
+use oxiflipper_signal::{self as signal, Carrier, Decoder as _, Level, Pulse};
 
-use crate::{Encoder, Message};
+use crate::{Decoder, Encoder, Message};
 
 /// What a button of a remote sends.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -50,6 +50,15 @@ impl<'a> Raw<'a> {
 
     pub const fn lengths(&self) -> &'a [u32] {
         self.lengths
+    }
+
+    /// What a protocol makes of it, when one knows it.
+    pub fn message(&self) -> Option<Message> {
+        let mut decoder = Decoder::default();
+        let levels = [Level::High, Level::Low].into_iter().cycle();
+        let mut pulses = self.lengths.iter().zip(levels).map(|(length, level)| Pulse::new(level, *length));
+        let found = pulses.find_map(|pulse| decoder.feed(pulse));
+        found.or_else(|| decoder.silence()).map(|found| found.message)
     }
 }
 

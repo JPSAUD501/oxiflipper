@@ -51,6 +51,13 @@ pub fn name<'a>(part: &Part<'a>) -> Option<&'a str> {
     }
 }
 
+/// Which device the signals after this line are of, when it is a comment that says so: "# Model: LG 32LD320".
+pub fn model(line: &[u8]) -> Option<&str> {
+    let words = str::from_utf8(line).ok()?.strip_prefix('#')?.trim_start_matches('#').trim();
+    let model = words.strip_prefix("Model")?.trim_start_matches(':').trim_start();
+    (!model.is_empty()).then_some(model)
+}
+
 impl<'b> SignalReader<'b> {
     /// The lengths of a recording go to `lengths`. One that has more than fit is an error.
     pub fn new(lengths: &'b mut [u32]) -> Self {

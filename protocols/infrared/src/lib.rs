@@ -14,12 +14,14 @@ mod decoder;
 mod edit;
 mod encoder;
 mod file;
+mod index;
 mod protocol;
 mod signal;
 
 pub use decoder::{Decoder, Found, SILENCE};
 pub use edit::{Edit, Editor};
 pub use encoder::Encoder;
-pub use file::{File, KINDS, SignalReader, name};
+pub use file::{File, KINDS, SignalReader, model, name};
+pub use index::{Code, Group, Index, Spot};
 pub use protocol::{Message, Protocol};
 pub use signal::{Playback, Raw, Signal};
