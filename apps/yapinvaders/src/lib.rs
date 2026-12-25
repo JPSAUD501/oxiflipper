@@ -17,7 +17,7 @@ use game::{BARRIER, Invaders, TALL, WIDE};
 pub type App = Arcade<Invaders>;
 
 /// A yap with its mouth shut and open, by turns.
-const YAP: [Drawing; 2] = [
+const YAP: [Drawing<'static>; 2] = [
     drawing!(
         "##.....##"
         "#########"
@@ -114,7 +114,7 @@ impl Game for Invaders {
         Self::new(WIDE)
     }
 
-    fn picture(&self) -> &'static Drawing {
+    fn picture(&self) -> &'static Drawing<'static> {
         &PICTURE
     }
 
