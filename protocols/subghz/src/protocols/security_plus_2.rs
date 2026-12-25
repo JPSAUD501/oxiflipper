@@ -19,6 +19,9 @@ const BITS: u8 = 62;
 const HALF: u32 = 250;
 const LENGTHS: Lengths = Lengths { half: HALF, tolerance: 110, end: 1110 };
 const SENT: Sent = Sent { bits: BITS as u32, half: HALF, one: Level::Low, silence: 68_000 };
+/// How long the silence before each half is when it is heard.
+const SILENCE: u32 = 65_000;
+const SILENCE_TOLERANCE: u32 = 11_000;
 const HEADER: u64 = 0x3C00_0000_0000;
 const HEADER_MASK: u64 = 0xFFFF_3C00_0000_0000;
 const SECOND: u64 = 0x100_0000_0000;
@@ -41,16 +44,15 @@ const INVERTED: [u8; 9] = [0b110, 0b010, 0b001, 0b111, 0b101, 0b011, 0b100, 0b00
 #[derive(Clone, Copy, Default, Debug)]
 pub(crate) struct Ears {
     halves: Halves,
-    /// The first half, when the last silence came right after it and was the one between two halves.
+    /// The first half, when it was the last thing that ended and no long silence came after it.
     first: LongBits,
 }
 
 impl Listener for Ears {
     fn hear(&mut self, pulse: Pulse) -> Option<Code> {
-        let is_silence = pulse.level() == Level::Low && pulse.is_near(65_000, 11_000);
         let start = Self { halves: Halves::from(Manchester::BETWEEN_BITS), ..Self::default() };
         if !self.halves.is_reading() {
-            if is_silence {
+            if pulse.level() == Level::Low && pulse.is_near(SILENCE, SILENCE_TOLERANCE) {
                 *self = start;
             }
             return None;
@@ -63,7 +65,7 @@ impl Listener for Ears {
             return None;
         }
         match half & WHICH_MASK {
-            0 if is_silence => self.first = bits,
+            0 if pulse.length() < SILENCE + SILENCE_TOLERANCE => self.first = bits,
             SECOND if first.count() == BITS => {
                 let first = Extra::FirstHalf(first.number());
                 return Some(Code::heard(Protocol::SecurityPlus2, BITS.into(), half).with(first));

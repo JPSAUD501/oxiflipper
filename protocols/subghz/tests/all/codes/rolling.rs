@@ -207,7 +207,8 @@ fn revers_rb2_is_as_upstream_has_it() {
 
 #[test]
 fn security_plus_1_is_as_upstream_has_it() {
-    // Upstream goes to odd counters, and many of those cannot be sent.
+    // In each of these upstream comes to an odd counter that does not fit in the code, such as E6A38BCF, and sends another
+    // one. We go on to the next that does.
     let better = &["step 3", "step 5", "step 65535", "step -2147483647", "step -1", "step -3", "step -5"];
     Tested { protocol: Protocol::SecurityPlus1, text: security_plus_1, better }.check();
 }
@@ -304,7 +305,7 @@ fn whatever_security_plus_1_counts_to_is_what_it_sends() {
     let code = Code::new(Protocol::SecurityPlus1, 42, 0x1234_5679_E600_000F).expect("it has these bits");
     let press = |step| code.press(&Press { step: Step::By(step), ..Press::of(Key::Ok) }, &Secret::None);
     assert_eq!(press(0).err(), Some(Refused::CannotBeSent));
-    assert_eq!(press(1).expect("it can be sent").kept.key() as u32, 0xE600_0010);
+    assert_eq!(press(1).expect("it can be sent").kept.key() as u32, 0xE600_0011);
 }
 
 /// Upstream checks the code before this one.

@@ -127,6 +127,11 @@ const fn fixed(code: &Code) -> u32 {
     (code.key() >> 32) as u32
 }
 
+/// The number that the digits of a counter are. None when there are not enough of them for it.
+fn digits(counter: u32) -> Option<u32> {
+    Some(counter.reverse_bits()).filter(|number| *number <= MOST)
+}
+
 impl Kind for SecurityPlus1 {
     type Listener = Ears;
     /// The digits as they are sent, in two bits each, the first one the highest.
@@ -178,17 +183,22 @@ impl Kind for SecurityPlus1 {
         Ok(code(fixed, remote.counter.unwrap_or(0)))
     }
 
-    /// Its remotes count by two. Any even number fits in the twenty digits once it is turned around, and many odd ones do
-    /// not, so a step that would end on an odd one goes one further.
     fn count(counter: u32, press: &Press) -> u32 {
         let step = match press.step {
-            CounterStep::AroundZero => return around(counter, [u32::MAX - 3, u32::MAX - 1, FIRST_COUNTER]),
+            CounterStep::AroundZero => {
+                return around(counter, [u32::MAX - 3, u32::MAX - 1, FIRST_COUNTER, FIRST_COUNTER + 2]);
+            }
             CounterStep::By(_) if counter == 0 => return FIRST_COUNTER,
+            // Its remotes count by two.
+            CounterStep::By(1) => 2,
             CounterStep::By(step) => step,
         };
-        let next = counter.checked_add_signed(step);
-        let even = next.and_then(|next| next.checked_add_signed((next % 2) as i32 * step.signum()));
-        even.unwrap_or(FIRST_COUNTER)
+        let next = counter.checked_add_signed(step).and_then(|next| match digits(next) {
+            Some(_) => Some(next),
+            // Only an odd number can be like that, so the one after it can be sent.
+            None => next.checked_add_signed(step.signum()),
+        });
+        next.unwrap_or(FIRST_COUNTER)
     }
 
     /// A remote and not a keypad.
@@ -197,11 +207,8 @@ impl Kind for SecurityPlus1 {
     }
 
     fn frame(code: &Code, _secret: &Secret) -> Result<[u64; 2], Refused> {
-        let fixed = fixed(code);
-        let counter = (code.key() as u32).reverse_bits();
-        if fixed > MOST || counter > MOST {
-            return Err(Refused::CannotBeSent);
-        }
+        let fixed = Some(fixed(code)).filter(|fixed| *fixed <= MOST).ok_or(Refused::CannotBeSent)?;
+        let counter = digits(code.key() as u32).ok_or(Refused::CannotBeSent)?;
         let digit = |number: u32, at: u32| u64::from(number / 3_u32.pow(at) % 3);
         let half = |last: u32| {
             let digits = (last..last + 10).rev().fold((0, 0), |(said, hidden_with), at| {
