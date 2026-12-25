@@ -1,0 +1,111 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Asks the oracle about Momentum's own captures and some of ours, and writes the answers to `crates/golden/recorded`.
+//! `make -C tools/oracle record` runs it. Name areas after it to record only those.
+
+#![forbid(unsafe_code)]
+
+mod badusb;
+mod format;
+mod infrared;
+mod lfrfid;
+mod nfc;
+mod oracle;
+mod subghz;
+
+use std::path::{Path, PathBuf};
+
+use oracle::Oracle;
+use oxiflipper_golden::{Case, Golden};
+
+type Record = fn(&mut Oracle, &mut Book);
+
+const AREAS: &[(&str, Record)] = &[
+    ("badusb", badusb::record),
+    ("format", format::record),
+    ("infrared", infrared::record),
+    ("lfrfid", lfrfid::record),
+    ("subghz", subghz::record),
+    ("nfc", nfc::record),
+];
+
+const COMMENT: &str = "The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+Made by tools/oracle. Do not edit: `make -C tools/oracle record`.";
+
+fn main() {
+    let wanted: Vec<String> = std::env::args().skip(1).collect();
+    let mut oracle = Oracle::start(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/oracle"));
+    let mut book = Book::default();
+    for (name, record) in AREAS {
+        if wanted.is_empty() || wanted.iter().any(|area| area == name) {
+            // So that a file that is no longer written does not stay behind.
+            let folder = oxiflipper_golden::folder().join(name);
+            if folder.exists() {
+                std::fs::remove_dir_all(folder).expect("the folder can be emptied");
+            }
+            record(&mut oracle, &mut book);
+        }
+    }
+
+    let troubles = oracle.finish();
+    println!("\nTo look at: {}", troubles.len());
+    for trouble in troubles {
+        println!("- {trouble}");
+    }
+    println!("\n{} bytes in all", book.size);
+}
+
+/// Where the golden files go.
+#[derive(Default)]
+pub struct Book {
+    size: usize,
+}
+
+impl Book {
+    pub fn write(&mut self, name: &str, cases: Vec<Case>) {
+        let mut golden = Golden::new(COMMENT);
+        let count = cases.len();
+        for case in cases {
+            golden.add(case);
+        }
+        let path = oxiflipper_golden::folder().join(name).with_extension("golden");
+        let text = golden.to_string();
+        std::fs::create_dir_all(path.parent().expect("it is in a folder")).expect("the folder can be made");
+        std::fs::write(&path, &text).expect("the file can be written");
+        println!("{name}: {count} cases, {} bytes", text.len());
+        self.size += text.len();
+    }
+}
+
+/// The files of a folder, in the order of their names.
+fn files_in(folder: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(folder).unwrap_or_else(|error| panic!("{}: {error}", folder.display()));
+    let mut files: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).filter(|path| path.is_file()).collect();
+    files.sort();
+    files
+}
+
+fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+/// The oracle writes each byte as one character.
+fn bytes(text: &str) -> Vec<u8> {
+    text.chars().map(|c| u8::try_from(c).expect("a byte")).collect()
+}
+
+/// Two pulses of the same level in a row become one, as they would in the air.
+fn merge(pulses: Vec<i32>) -> Vec<i32> {
+    let mut merged: Vec<i32> = Vec::new();
+    for pulse in pulses {
+        match merged.last_mut() {
+            Some(last) if last.signum() == pulse.signum() => *last += pulse,
+            _ => merged.push(pulse),
+        }
+    }
+    merged
+}
+
+fn words(pulses: &[i32]) -> String {
+    pulses.iter().map(i32::to_string).collect::<Vec<_>>().join(" ")
+}

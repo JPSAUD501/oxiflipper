@@ -1,0 +1,156 @@
+LPTIM: a compare takes time to arrive, and what ST warns of is counted.
+
+This is a timer that is as hard on its driver as ST's documents allow, to test the clock with. It is no statement about the
+chip. Nobody has measured how long a compare takes, and that one which is written too early is lost is the worst reading of
+"unpredictable results" (RM0434 30.4.10).
+
+It goes on top of the patches of scripts/emulator, in an emulator of its own:
+
+    export OXIFLIPPER_EMULATOR=~/.cache/oxiflipper/emulator-slow
+    scripts/emulator/setup.sh
+    patch -d "$OXIFLIPPER_EMULATOR" -p1 < scripts/clock-test/slow-compare.patch
+    "$OXIFLIPPER_EMULATOR/scripts/setup_qemu.sh" --build
+
+--- a/qemu/hw/arm/flipper/stm32wb55_lptim.c
++++ b/qemu/hw/arm/flipper/stm32wb55_lptim.c
+@@ -24,6 +24,13 @@
+  * so one tick earlier would send their clock a period ahead for that tick.
+  * Not checked on a chip.
+  *
++ * A compare takes 2 to 3 ticks to get from the bus to the counter, CMPOK comes
++ * only then, and one that is written before that is lost and counted: RM0434
++ * 30.4.10 calls what happens "unpredictable".  CMPM comes one tick after the
++ * match (ES0394 2.11.3), and never for one that is not below the reload value
++ * (RM0434 30.7.7).  Clearing a flag outside of the timer's interrupt, or
++ * one without an interrupt, is counted too (ES0394 2.11.2).
++ *
+  * Copyright (c) 2026, Kara Zajac
+  * SPDX-License-Identifier: BSD-3-Clause
+  */
+@@ -32,6 +39,7 @@
+ #include "hw/core/irq.h"
+ #include "migration/vmstate.h"
+ #include "wb55.h"
++#include "cpu.h"
+ 
+ #define ISR_CMPM  (1u << 0)
+ #define ISR_ARRM  (1u << 1)
+@@ -61,7 +69,8 @@
+ /* is an interrupt on that the counter can raise? */
+ static bool lptim_wanted(WB55LptimState *s)
+ {
+-    return s->ier & (ISR_CMPM | ISR_ARRM);
++    return (s->ier & (ISR_CMPM | ISR_ARRM)) ||
++           (s->cmp_landing && (s->ier & ISR_CMPOK));
+ }
+ 
+ static uint64_t lptim_ticks(WB55LptimState *s, int64_t now)
+@@ -106,12 +115,15 @@
+         uint32_t period = lptim_period(s);
+         uint64_t base = t - (t % period);
+         uint32_t pos = t % period;
+-        if (cmp > pos && cmp <= arr) {
+-            next = base + cmp;
++        if (cmp + 1 > pos && cmp < arr) {
++            next = base + cmp + 1;
+         } else {
+             next = base + period;
+         }
+     }
++    if (s->cmp_landing) {
++        next = MIN(next, s->cmp_lands);
++    }
+     timer_mod(s->timer, lptim_tick_time(s, next));
+ }
+ 
+@@ -143,9 +155,10 @@
+     }
+     uint32_t a = from % period, b = to % period;
+     bool wrapped = b < a || (to - from) >= period;
+-    if ((!wrapped && a < cmp && cmp <= b) ||
+-        (wrapped && (cmp > a || cmp <= b))) {
+-        if (cmp <= arr) {
++    uint32_t match = (cmp + 1) % period;
++    if ((!wrapped && a < match && match <= b) ||
++        (wrapped && (match > a || match <= b))) {
++        if (cmp < arr) {
+             s->isr |= ISR_CMPM;
+         }
+     }
+@@ -164,6 +177,13 @@
+         return;
+     }
+     t = lptim_ticks(s, now);
++    if (s->cmp_landing && t >= s->cmp_lands) {
++        lptim_events(s, s->stopped_cnt, s->cmp_lands);
++        s->stopped_cnt = s->cmp_lands;
++        s->cmp = s->next_cmp;
++        s->cmp_landing = false;
++        s->isr |= ISR_CMPOK;
++    }
+     lptim_events(s, s->stopped_cnt, t);
+     if (s->running) {
+         s->stopped_cnt = t;             /* last tick processed */
+@@ -253,6 +273,12 @@
+ 
+     switch (addr) {
+     case 0x04:                          /* ICR */
++        if ((val & 0x7F) && s->ier) {
++            int exception = ARM_CPU(first_cpu)->env.v7m.exception;
++            bool in_handler = exception == 16 + WB55_IRQ_LPTIM1 ||
++                              exception == 16 + WB55_IRQ_LPTIM2;
++            s->unsafe_clears += !in_handler || (val & 0x7F & ~s->ier);
++        }
+         s->isr &= ~(val & 0x7F);
+         break;
+     case 0x08:
+@@ -286,6 +312,15 @@
+     case 0x14:
+         if (s->running) {
+             lptim_timer_cb(s);          /* what is past went by the old value */
++            if (s->cmp_landing) {
++                s->lost_compares++;
++                break;
++            }
++            s->next_cmp = val & 0xFFFF;
++            s->cmp_lands = s->stopped_cnt + 3;
++            s->cmp_landing = true;
++            lptim_schedule(s);
++            break;
+         }
+         s->cmp = val & 0xFFFF;
+         s->isr |= ISR_CMPOK;
+@@ -328,6 +363,7 @@
+ 
+     s->isr = s->ier = s->cfgr = s->cr = s->cmp = s->or_ = 0;
+     s->arr = 1;
++    s->cmp_landing = false;
+     s->running = false;
+     s->stopped_cnt = 0;
+     timer_del(s->timer);
+@@ -345,6 +381,10 @@
+     sysbus_init_mmio(SYS_BUS_DEVICE(obj), &s->mmio);
+     sysbus_init_irq(SYS_BUS_DEVICE(obj), &s->irq);
+     s->timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, lptim_timer_cb, s);
++    object_property_add_uint32_ptr(obj, "lost-compares", &s->lost_compares,
++                                   OBJ_PROP_FLAG_READ);
++    object_property_add_uint32_ptr(obj, "unsafe-clears", &s->unsafe_clears,
++                                   OBJ_PROP_FLAG_READ);
+ }
+ 
+ static const VMStateDescription vmstate_wb55_lptim = {
+--- a/qemu/hw/arm/flipper/wb55.h
++++ b/qemu/hw/arm/flipper/wb55.h
+@@ -533,6 +533,12 @@
+     bool running, oneshot;
+     int64_t start_ns;            /* counter == 0 at this time */
+     uint64_t stopped_cnt;        /* ticks since then, up to the last look */
++    /* a compare on its way, and the tick at which it is there */
++    bool cmp_landing;
++    uint32_t next_cmp;
++    uint64_t cmp_lands;
++    /* what a driver did that ST says not to do: qom-get /machine/soc/lptim1 */
++    uint32_t lost_compares, unsafe_clears;
+     /* the SoC's: the timer's clock in Hz, as RCC_CCIPR picks it (none: LSE) */
+     uint32_t (*clock_hz)(void *opaque);
+     void *clock_opaque;

@@ -1,0 +1,153 @@
+# Each message of the old protocol, and its bytes as Momentum's own definitions give them.
+#
+# The first line of each is what it says, in the text format of protobuf. The second is written by
+# `scripts/old-messages.py`, with the length in front as it travels.
+
+command_id: 1 command_status: ERROR_STORAGE_DIR_NOT_EMPTY empty {}
+= 06080110122200
+command_id: 300 has_next: true empty {}
+= 0708ac0218012200
+command_id: 2 system_ping_request { data: "\000\377ping" }
+= 0c08022a080a0600ff70696e67
+command_id: 2 system_ping_response { data: "\000\377ping" }
+= 0c080232080a0600ff70696e67
+command_id: 3 storage_list_request { path: "/ext/subghz" include_md5: true filter_max_size: 1000000 }
+= 1708033a130a0b2f6578742f73756267687a100118c0843d
+command_id: 3 has_next: true storage_list_response { file { type: DIR name: "assets" } file { name: "gate.sub" size: 4294967295 md5sum: "d41d8cd98f00b204e9800998ecf8427e" } }
+= 460803180142400a0a080112066173736574730a321208676174652e73756218ffffffff0f2a206434316438636439386630306232303465393830303939386563663834323765
+command_id: 4 storage_read_request { path: "/ext/nfc/card.nfc" }
+= 1708044a130a112f6578742f6e66632f636172642e6e6663
+command_id: 4 has_next: true storage_read_response { file { data: "Filetype: Flipper NFC device\nVersion: 4\n# 0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789\n" } }
+= 9c01080418015295010a9201228f0146696c65747970653a20466c6970706572204e4643206465766963650a56657273696f6e3a20340a2320303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738393031323334353637383930313233343536373839303132333435363738390a
+command_id: 5 has_next: true storage_write_request { path: "/ext/infrared/tv.ir" file { data: "Filetype: IR signals file\n" } }
+= 39080518015a330a132f6578742f696e6672617265642f74762e6972121c221a46696c65747970653a204952207369676e616c732066696c650a
+command_id: 6 storage_delete_request { path: "/ext/old" recursive: true }
+= 100806620c0a082f6578742f6f6c641001
+command_id: 7 storage_mkdir_request { path: "/ext/new" }
+= 0e08076a0a0a082f6578742f6e6577
+command_id: 8 storage_md5sum_request { path: "/ext/update/f7.tar" }
+= 18080872140a122f6578742f7570646174652f66372e746172
+command_id: 8 storage_md5sum_response { md5sum: "d41d8cd98f00b204e9800998ecf8427e" }
+= 2608087a220a206434316438636439386630306232303465393830303939386563663834323765
+command_id: 9 app_start_request { name: "NFC" args: "RPC" }
+= 0f080982010a0a034e46431203525043
+command_id: 10 app_lock_status_request {}
+= 05080a8a0100
+command_id: 10 app_lock_status_response { locked: true }
+= 07080a9201020801
+command_id: 11 stop_session {}
+= 05080b9a0100
+command_id: 12 gui_start_screen_stream_request {}
+= 05080ca20100
+command_id: 13 gui_stop_screen_stream_request {}
+= 05080daa0100
+gui_screen_frame { data: "\001\002\003" orientation: VERTICAL_FLIP bg_color: 16746496 fg_color: 1 }
+= 11b2010e0a030102031003188090fe072001
+command_id: 14 gui_send_input_event_request { key: BACK type: LONG }
+= 09080eba010408051003
+command_id: 15 storage_stat_request { path: "/any/apps" }
+= 10080fc2010b0a092f616e792f61707073
+command_id: 15 storage_stat_response { file { type: DIR } }
+= 09080fca01040a020801
+command_id: 16 gui_start_virtual_display_request { first_frame { data: "\377" } send_input: true }
+= 0c0810d201070a030a01ff1001
+command_id: 17 gui_stop_virtual_display_request {}
+= 050811da0100
+command_id: 18 storage_info_request { path: "/ext" }
+= 0b0812e201060a042f657874
+command_id: 18 storage_info_response { total_space: 63864569856 free_space: 63000000000 }
+= 130812ea010e08808080f5ed011080ecded8ea01
+command_id: 19 storage_rename_request { old_path: "/ext/a" new_path: "/ext/b" }
+= 150813f201100a062f6578742f6112062f6578742f62
+command_id: 20 system_reboot_request { mode: UPDATE }
+= 070814fa01020802
+command_id: 21 system_device_info_request {}
+= 050815820200
+command_id: 21 has_next: true system_device_info_response { key: "hardware_model" value: "Flipper Zero" }
+= 25081518018a021e0a0e68617264776172655f6d6f64656c120c466c6970706572205a65726f
+command_id: 22 system_factory_reset_request {}
+= 050816920200
+command_id: 23 system_get_datetime_request {}
+= 0508179a0200
+command_id: 23 system_get_datetime_response { datetime { hour: 23 minute: 59 second: 58 day: 31 month: 12 year: 2026 weekday: 4 } }
+= 160817a202110a0f0817103b183a201f280c30ea0f3804
+command_id: 24 system_set_datetime_request { datetime { hour: 1 day: 1 month: 1 year: 2027 weekday: 5 } }
+= 120818aa020d0a0b08012001280130eb0f3805
+command_id: 25 system_play_audiovisual_alert_request {}
+= 050819b20200
+command_id: 26 system_protobuf_version_request {}
+= 05081aba0200
+command_id: 26 system_protobuf_version_response { minor: 25 }
+= 07081ac202021019
+command_id: 27 system_update_request { update_manifest: "/ext/update/update.fuf" }
+= 1d081bca02180a162f6578742f7570646174652f7570646174652e667566
+command_id: 27 system_update_response { code: UnspecifiedError }
+= 07081bf20202080a
+command_id: 28 storage_backup_create_request { archive_path: "/ext/backup.tar" }
+= 16081cd202110a0f2f6578742f6261636b75702e746172
+command_id: 29 storage_backup_restore_request { archive_path: "/ext/backup.tar" }
+= 16081dda02110a0f2f6578742f6261636b75702e746172
+command_id: 30 system_power_info_request {}
+= 05081ee20200
+command_id: 30 has_next: true system_power_info_response { key: "charge_level" value: "87" }
+= 19081e1801ea02120a0c6368617267655f6c6576656c12023837
+command_id: 31 app_exit_request {}
+= 05081ffa0200
+command_id: 32 app_load_file_request { path: "/ext/subghz/gate.sub" }
+= 1b08208203160a142f6578742f73756267687a2f676174652e737562
+command_id: 33 app_button_press_request { args: "Power" index: -1 }
+= 1708218a03120a05506f77657210ffffffffffffffffff01
+command_id: 34 app_button_release_request {}
+= 050822920300
+command_id: 35 app_button_press_release_request { args: "Mute" index: 7 }
+= 0d0823da04080a044d7574651007
+command_id: 36 gpio_set_pin_mode { pin: PA7 mode: INPUT }
+= 0908249a030408071001
+command_id: 37 gpio_set_input_pull { pin: PC3 pull_mode: DOWN }
+= 090825a2030408021002
+command_id: 38 gpio_get_pin_mode { pin: PB2 }
+= 070826aa03020803
+command_id: 38 gpio_get_pin_mode_response { mode: INPUT }
+= 070826b203020801
+command_id: 39 gpio_read_pin {}
+= 050827ba0300
+command_id: 39 gpio_read_pin_response { value: 1 }
+= 070827c203021001
+command_id: 40 gpio_write_pin { pin: PA4 value: 1 }
+= 090828ca030408051001
+command_id: 41 gpio_get_otg_mode {}
+= 050829c20400
+command_id: 41 gpio_get_otg_mode_response { mode: ON }
+= 070829ca04020801
+command_id: 42 gpio_set_otg_mode { mode: ON }
+= 07082ad204020801
+app_state_response { state: APP_STARTED }
+= 05d203020801
+command_id: 43 storage_timestamp_request { path: "/ext/nfc" }
+= 0f082bda030a0a082f6578742f6e6663
+command_id: 43 storage_timestamp_response { timestamp: 1798156800 }
+= 0b082be203060880e4b6d906
+command_id: 44 property_get_request { key: "devinfo" }
+= 0e082cea03090a07646576696e666f
+command_id: 44 has_next: true property_get_response { key: "devinfo.hardware.uid" value: "0011223344556677" }
+= 2f082c1801f203280a14646576696e666f2e68617264776172652e756964121030303131323233333434353536363737
+command_id: 45 app_get_error_request {}
+= 05082dfa0300
+command_id: 45 app_get_error_response { code: 2 text: "Can't load file" }
+= 18082d8204130802120f43616e2774206c6f61642066696c65
+command_id: 46 app_data_exchange_request { data: "\000\001" }
+= 09082e8a04040a020001
+command_id: 47 desktop_is_locked_request {}
+= 05082f920400
+command_id: 48 desktop_unlock_request {}
+= 0508309a0400
+command_id: 49 desktop_status_subscribe_request {}
+= 050831a20400
+command_id: 50 desktop_status_unsubscribe_request {}
+= 050832aa0400
+desktop_status { locked: true }
+= 05b204020801
+command_id: 51 storage_tar_extract_request { tar_path: "/ext/a.tar" out_path: "/ext/a" }
+= 190833ba04140a0a2f6578742f612e74617212062f6578742f61
+command_id: 52 gui_send_ascii_event_request { value: 65 }
+= 070834a206020841

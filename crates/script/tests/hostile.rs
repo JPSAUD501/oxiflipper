@@ -1,0 +1,369 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Scripts that nobody should write, and memory that is too small. Whatever comes, the engine answers, and what it answers
+//! is right or an error.
+
+mod shell;
+
+use oxiflipper_script::{Event, Failure, Fault, Function, Script, Text, Value};
+use proptest::prelude::*;
+use shell::{Outcome, Shell, cases};
+
+fn run(source: &str, memory: usize) -> Outcome {
+    shell::run(cases::FILE, source.as_bytes(), &mut vec![0; memory], &cases::file)
+}
+
+/// The end of a script that needs more memory than there is.
+fn is_out_of_memory(outcome: &Outcome) -> bool {
+    outcome.end.ends_with("out of memory")
+}
+
+#[test]
+fn too_little_memory_never_changes_what_a_script_does() {
+    for topic in cases::TOPICS {
+        for case in cases::read(topic) {
+            let whole = cases::run_ours(&case.source);
+            // Each size has the collector at work in other places.
+            for size in (256..2048).step_by(52).chain((2048..8192).step_by(516)) {
+                let small = run(&case.source, size);
+                if is_out_of_memory(&small) {
+                    assert!(whole.printed.starts_with(&small.printed), "{topic} {} in {size} bytes", case.name);
+                } else {
+                    assert_eq!(small, whole, "{topic} {} in {size} bytes:\n{}", case.name, case.source);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn deep_nesting_ends_with_an_error_or_a_value() {
+    for depth in [10, 200, 5000, 100_000] {
+        for (open, inside, close) in [
+            ("(", "1", ")"),
+            ("[", "1", "]"),
+            ("{a: ", "1", "}"),
+            ("!", "1", ""),
+            ("-", "1", ""),
+            ("typeof ", "1", ""),
+            ("function() { return ", "1", "; }"),
+            ("a(", "1", ")"),
+            ("a[", "1", "]"),
+            ("1 ? ", "1", " : 2"),
+            ("1 + (", "1", ")"),
+            ("a = ", "1", ""),
+        ] {
+            let source = format!("let a = {}{inside}{};", open.repeat(depth), close.repeat(depth));
+            let outcome = run(&source, 32 * 1024);
+            assert!(outcome.trace.len() <= 1, "{open} {depth} times: {}", outcome.end);
+        }
+        for (open, close) in
+            [("{", "}"), ("if (1) {", "}"), ("while (0) {", "}"), ("for (let i in a) {", "}"), ("if (0) ", ";")]
+        {
+            let source = format!("let a = {{}}; {}{} print('end');", open.repeat(depth), close.repeat(depth));
+            let outcome = run(&source, 32 * 1024);
+            assert_eq!(outcome.trace.is_empty(), outcome.printed == "end \n", "{open} {depth} times: {}", outcome.end);
+        }
+    }
+}
+
+#[test]
+fn what_is_too_large_ends_with_an_error() {
+    let long = "x".repeat(70_000);
+    for source in [
+        format!("let {long} = 1; print({long});"),
+        format!("let a = '{long}';"),
+        format!("let a = {};", "9".repeat(70_000)),
+        format!("let a = [{}];", "1,".repeat(70_000)),
+        format!("let a = {{{}}};", "a: 1,".repeat(70_000)),
+        format!("print({});", "1,".repeat(70_000)),
+        format!("function f({}b) {{ }} f();", "a,".repeat(300)),
+        "print('hello');\n".repeat(10_000),
+        "let a = 'aaaaaaaa'; while (true) { a += a; }".to_owned(),
+        "let a = []; while (true) { a.push(a.length); }".to_owned(),
+        "let a = {}; let i = 0; while (true) { a['k' + i.toString()] = i++; }".to_owned(),
+        "let a = null; while (true) { a = {a: a}; }".to_owned(),
+        "let a = []; let i = 0; while (true) { a.splice(0, 0, i++, i++, i++); }".to_owned(),
+        "ArrayBuffer(4294967295);".to_owned(),
+        "ArrayBuffer(1e300);".to_owned(),
+        "let a = []; a[4294967295] = 1;".to_owned(),
+        "let a = []; a.length = 1e9;".to_owned(),
+        "let f = function() { f(); }; f();".to_owned(),
+        "let f = function() { f.apply(null, [1, 2, 3]); }; f();".to_owned(),
+        "let a = []; a.length = 20000; let f = function() { }; f.apply(null, a);".to_owned(),
+    ] {
+        let is_long = source.len() > 1000;
+        let outcome = run(&source, if is_long { 256 * 1024 } else { 48 * 1024 });
+        let start: String = source.chars().take(60).collect();
+        assert!(!outcome.end.is_empty() && outcome.end != "(too long)", "{start}: {}", outcome.end);
+    }
+}
+
+#[test]
+fn numbers_at_their_limits_are_no_trouble() {
+    let limits = [
+        "0",
+        "1",
+        "(-1)",
+        "2147483647",
+        "2147483648",
+        "(-2147483648)",
+        "4294967295",
+        "4294967296",
+        "1073741823",
+        "1073741824",
+        "(-1073741824)",
+        "(-1073741825)",
+        "9223372036854775807",
+        "(-9223372036854775808)",
+        "1e300",
+        "(-1e300)",
+        "5e-324",
+        "NaN",
+        "(1e300 * 1e300)",
+        "65535",
+        "65536",
+        "0.5",
+    ];
+    for one in limits {
+        let mut source = format!("let a = [1, 2, 3]; let b = Uint8Array([1, 2]); let n = {one}; n++; ~{one};\n");
+        for other in limits {
+            for operation in ["+", "-", "*", "/", "%", "<<", ">>", ">>>", "&", "|", "^", "<", "===", "&&"] {
+                source += &format!("{one} {operation} {other};");
+            }
+            source +=
+                &format!("'abc'.slice({one}, {other}); b.buffer.slice({one}, {other}); a.splice({one}, {other});\n");
+        }
+        source += &format!("show(({one}).toString(), a[{one}], b[{one}], 'abc'.at({one})); print({one}, 'end');");
+        let outcome = run(&source, 128 * 1024);
+        assert!(outcome.printed.ends_with(" end \n"), "{one}: {outcome:?}");
+        for call in ["chr", "Uint8Array", "ArrayBuffer", "isNaN", "a.push", "(5).toString", "'abc'.indexOf", "parseInt"]
+        {
+            run(&format!("let a = [1]; {call}({one}); parseInt('zz', {one});"), 4096);
+        }
+        for change in ["a.length = N", "a[N] = 1", "b[N] = N", "b[0] = N"] {
+            run(&format!("let a = [1]; let b = Uint8Array(2); {};", change.replace('N', one)), 4096);
+        }
+    }
+}
+
+#[test]
+fn an_object_can_reach_itself() {
+    let outcome = run(
+        "let kept = {name: 'kept'}; kept.me = kept; kept.list = [kept, [kept]];
+         for (let i = 0; i < 2000; i++) { let a = {}; let b = [a]; a.b = b; a.a = a; }
+         print(kept.me.list[1][0].name);",
+        2048,
+    );
+    assert_eq!(outcome.printed, "kept \n");
+    let outcome = run("let a = {}; let b = Object.create(a); a.__p = b; print(a.nobody);", 4096);
+    assert!(outcome.trace.len() == 1 || outcome.printed == "undefined \n", "{outcome:?}");
+}
+
+#[test]
+fn a_loop_without_an_end_can_be_left_at_any_time() {
+    for source in
+        ["while (true) { }", "for (;;) { }", "let f = function() { return 1; }; while (f()) { f.apply(null, []); }"]
+    {
+        let mut memory = vec![0; 2048];
+        let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
+        script.open(b"loop.js").expect("there is memory");
+        script.read(source.as_bytes());
+        script.start(None);
+        for _ in 0..10_000 {
+            assert_eq!(script.run(10), Event::Paused, "{source}");
+        }
+        // Whoever has the memory can use it for the next script.
+        assert_eq!(shell::run("next.js", b"print(1);", &mut memory, &cases::file).printed, "1 \n");
+    }
+}
+
+#[test]
+fn a_script_that_failed_stays_that_way() {
+    let mut memory = vec![0; 2048];
+    let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
+    script.open(b"a.js").expect("there is memory");
+    script.read(b"let a = 1;\nzork;\nprint(a);");
+    script.start(None);
+    assert_eq!(script.run(100), Event::Failed(Failure::Script(Fault::NotDefined)));
+    assert_eq!(script.run(100), Event::Idle);
+    assert_eq!((script.subject(), script.place(0).map(|place| place.line)), (&b"zork"[..], Some(2)));
+}
+
+/// What was thrown away leaves its memory whole, also when it was a great many small things.
+#[test]
+fn garbage_takes_no_memory_from_what_comes_later() {
+    for garbage in ["x = x + 1", "x = 'abc'.slice(0, 2)", "x = {}", "x = [i]", "x = function() { return i; }"] {
+        for times in [0, 20_000] {
+            let source = format!(
+                "let x = 0.5; for (let i = 0; i < {times}; i++) {{ {garbage}; }} print(ArrayBuffer(47000).byteLength);"
+            );
+            assert_eq!(run(&source, 48 * 1024).printed, "47000 \n", "{garbage}, {times} times");
+        }
+    }
+}
+
+/// A radio or a timer can want something of a script that is in the middle of a loop.
+#[test]
+fn what_the_host_makes_lives_until_the_next_run() {
+    let source = "let join = function(a, b) { return a + b; }; let i = 0.5;
+        while (true) { i = i + 1; let text = 'at ' + i.toString(); if (text !== 'at ' + i.toString()) { die(text); } }";
+    let mut calls = 0;
+    for size in (700..3000).step_by(28) {
+        let mut memory = vec![0; size];
+        let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
+        script.open(b"loop.js").expect("there is memory");
+        script.read(source.as_bytes());
+        script.start(None);
+        for _ in 0..100 {
+            assert_eq!(script.run(61), Event::Paused, "in {size} bytes");
+            let (first, second) = (script.new_text(b"first text here, "), script.new_text(b"second text is here"));
+            let (number, list) = (script.new_number(0.25), script.new_list());
+            let (Ok(first), Ok(second), Ok(number), Ok(list)) = (first, second, number, list) else { continue };
+            if script.append(list, number).and_then(|()| script.append(list, second)).is_err() {
+                continue;
+            }
+            let read = |value| script.read_as(value).map(|text| script.text(text).to_vec()).unwrap_or_default();
+            assert_eq!((&*read(first), &*read(second)), (&b"first text here, "[..], &b"second text is here"[..]));
+            assert_eq!(script.element(list, 0), number);
+            assert_eq!(script.read_as(number), Some(0.25));
+            let global = script.global();
+            let Ok(join) = script.field::<Function>(global, "join") else { continue };
+            script.call(join, Value::UNDEFINED, &[first, second]);
+            let end = std::iter::repeat_with(|| script.run(5)).find(|event| *event != Event::Paused);
+            match end {
+                Some(Event::Returned(whole)) => {
+                    let whole: Text = script.read_as(whole).expect("it is a text");
+                    assert_eq!(script.text(whole), b"first text here, second text is here");
+                    calls += 1;
+                }
+                end => {
+                    assert_eq!(end, Some(Event::Failed(Failure::Script(Fault::Memory))));
+                    break;
+                }
+            }
+        }
+    }
+    assert!(calls > 5000, "{calls}");
+}
+
+/// The words that scripts are made of, in no order.
+fn soup() -> impl Strategy<Value = String> {
+    let words = [
+        "let",
+        "a",
+        "b",
+        "f",
+        "=",
+        "==",
+        "===",
+        "+",
+        "++",
+        "--",
+        "+=",
+        "-",
+        "*",
+        "/",
+        "%",
+        "(",
+        ")",
+        "[",
+        "]",
+        "{",
+        "}",
+        ";",
+        ",",
+        ".",
+        ":",
+        "?",
+        "!",
+        "~",
+        "&&",
+        "||",
+        "<",
+        "<<",
+        ">>>",
+        "1",
+        "0x",
+        "1.5",
+        "\"x\"",
+        "'",
+        "\\",
+        "\n",
+        "function",
+        "return",
+        "if",
+        "else",
+        "while",
+        "for",
+        "in",
+        "of",
+        "break",
+        "continue",
+        "this",
+        "typeof",
+        "void",
+        "null",
+        "true",
+        "undefined",
+        "load",
+        "\"three.js\"",
+        "\"bad.js\"",
+        "print",
+        "show",
+        "Object",
+        "create",
+        "__p",
+        "length",
+        "splice",
+        "slice",
+        "apply",
+        "Uint8Array",
+        "buffer",
+        "die",
+        "gc",
+        "chr",
+        "toString",
+        "//",
+        "/*",
+        "*/",
+        "é",
+        "\0",
+        "new",
+        "var",
+    ];
+    proptest::collection::vec(proptest::sample::select(words.to_vec()), 0..60).prop_map(|words| words.join(" "))
+}
+
+/// A script that works, with a piece of it somewhere else.
+fn broken() -> impl Strategy<Value = String> {
+    let all: Vec<String> = cases::TOPICS.iter().flat_map(|topic| cases::read(topic)).map(|case| case.source).collect();
+    let place = any::<prop::sample::Index>;
+    (proptest::sample::select(all.clone()), proptest::sample::select(all), place(), place(), place(), place()).prop_map(
+        |(one, other, from, to, start, end)| {
+            let (one, other): (Vec<char>, Vec<char>) = (one.chars().collect(), other.chars().collect());
+            let (from, to) = (from.index(one.len()), to.index(one.len()));
+            let (start, end) = (start.index(other.len()), end.index(other.len()));
+            one[..from].iter().chain(&other[start.min(end)..start.max(end)]).chain(&one[to..]).collect()
+        },
+    )
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(4000))]
+
+    #[test]
+    fn words_in_any_order_are_answered(source in soup(), memory in 0usize..6000) {
+        run(&source, memory);
+    }
+
+    #[test]
+    fn a_broken_script_is_answered(source in broken(), memory in 200usize..6000) {
+        run(&source, memory);
+    }
+
+    #[test]
+    fn any_bytes_are_answered(source in proptest::collection::vec(any::<u8>(), 0..200)) {
+        shell::run(cases::FILE, &source, &mut vec![0; 4096], &cases::file);
+    }
+}

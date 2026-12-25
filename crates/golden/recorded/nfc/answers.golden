@@ -1,0 +1,95 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[ats 067577810280]
+saved: "# ISO14443-3A specific data\nATQA: 00 00\nSAK: 00\n# ISO14443-4A specific data\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n"
+
+[ats 0675778102]
+saved: none
+
+[ats 0578807100]
+saved: "# ISO14443-3A specific data\nATQA: 00 00\nSAK: 00\n# ISO14443-4A specific data\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+
+[ats 0278]
+saved: none
+
+[ats 01]
+saved: "# ISO14443-3A specific data\nATQA: 00 00\nSAK: 00\n# ISO14443-4A specific data\n"
+
+[ats 051233]
+saved: none
+
+[ats 04105566]
+saved: "# ISO14443-3A specific data\nATQA: 00 00\nSAK: 00\n# ISO14443-4A specific data\nT0: 10\nTA(1): 55\nT1...Tk: 66\n"
+
+[ats 0A7577810280C1052F2F]
+saved: "# ISO14443-3A specific data\nATQA: 00 00\nSAK: 00\n# ISO14443-4A specific data\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80 C1 05 2F 2F\n"
+
+[iso15693_system_info 000F81DCD049080104E0013D030301]
+saved: "# ISO15693-3 specific data\n# Data Storage Format Identifier\nDSFID: 01\n# Application Family Identifier\nAFI: 3D\n# IC Reference - Vendor specific meaning\nIC Reference: 01\n# Lock Bits\nLock DSFID: false\nLock AFI: false\n# Number of memory blocks, valid range = 1..256\nBlock Count: 4\n# Size of a single memory block, valid range = 01...20 (hex)\nBlock Size: 04\nData Content: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n# Block Security Status: 01 = locked, 00 = not locked\nSecurity Status: 00 00 00 00\n"
+
+[iso15693_system_info 000081DCD049080104E0]
+saved: "# ISO15693-3 specific data\n# Lock Bits\nLock DSFID: false\nLock AFI: false\n"
+
+[iso15693_system_info 000481DCD049080104E0FF00]
+saved: "# ISO15693-3 specific data\n# Lock Bits\nLock DSFID: false\nLock AFI: false\n# Number of memory blocks, valid range = 1..256\nBlock Count: 256\n# Size of a single memory block, valid range = 01...20 (hex)\nBlock Size: 01\nData Content: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n# Block Security Status: 01 = locked, 00 = not locked\nSecurity Status: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n"
+
+[iso15693_system_info 000481DCD049080104E0001F]
+saved: "# ISO15693-3 specific data\n# Lock Bits\nLock DSFID: false\nLock AFI: false\n# Number of memory blocks, valid range = 1..256\nBlock Count: 1\n# Size of a single memory block, valid range = 01...20 (hex)\nBlock Size: 20\nData Content: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n# Block Security Status: 01 = locked, 00 = not locked\nSecurity Status: 00\n"
+
+[iso15693_system_info 000281DCD049080104E03D]
+saved: "# ISO15693-3 specific data\n# Application Family Identifier\nAFI: 3D\n# Lock Bits\nLock DSFID: false\nLock AFI: false\n"
+
+[iso15693_system_info 000F81DCD049080104E0013D0303]
+saved: none
+
+[iso15693_system_info 010F]
+saved: none
+
+[desfire_key_settings 0F01]
+saved: "PICC Change Key ID: 00\nPICC Config Changeable: true\nPICC Free Create Delete: true\nPICC Free Directory List: true\nPICC Key Changeable: true\nPICC Flags: 00\nPICC Max Keys: 01\n"
+
+[desfire_key_settings 0901]
+saved: "PICC Change Key ID: 00\nPICC Config Changeable: true\nPICC Free Create Delete: false\nPICC Free Directory List: false\nPICC Key Changeable: true\nPICC Flags: 00\nPICC Max Keys: 01\n"
+
+[desfire_key_settings 1F8E]
+saved: "PICC Change Key ID: 01\nPICC Config Changeable: true\nPICC Free Create Delete: true\nPICC Free Directory List: true\nPICC Key Changeable: true\nPICC Flags: 08\nPICC Max Keys: 0E\n"
+
+[desfire_key_settings F043]
+saved: "PICC Change Key ID: 0F\nPICC Config Changeable: false\nPICC Free Create Delete: false\nPICC Free Directory List: false\nPICC Key Changeable: false\nPICC Flags: 04\nPICC Max Keys: 03\n"
+
+[desfire_key_settings 0F]
+saved: none
+
+[desfire_file_settings 000000E0200000]
+saved: "File Type: 00\nFile Communication Settings: 00\nFile Access Rights: 00 E0\nFile Size: 32\n"
+
+[desfire_file_settings 01033412200000]
+saved: "File Type: 01\nFile Communication Settings: 03\nFile Access Rights: 34 12\nFile Size: 32\n"
+
+[desfire_file_settings 020300E000000000E80300000500000001]
+saved: "File Type: 02\nFile Communication Settings: 03\nFile Access Rights: 00 E0\nFile Hi Limit: 1000\nFile Lo Limit: 0\nFile Limited Credit Value: 5\nFile Limited Credit Enabled: true\n"
+
+[desfire_file_settings 030100E0200000050000020000]
+saved: "File Type: 03\nFile Communication Settings: 01\nFile Access Rights: 00 E0\nFile Size: 32\nFile Max: 5\nFile Cur: 2\n"
+
+[desfire_file_settings 040100E0200000050000050000]
+saved: "File Type: 04\nFile Communication Settings: 01\nFile Access Rights: 00 E0\nFile Size: 32\nFile Max: 5\nFile Cur: 5\n"
+
+[desfire_file_settings 050000E00201]
+saved: "File Type: 05\nFile Communication Settings: 00\nFile Access Rights: 00 E0\nFile Key Option: 02\nFile Key Version: 01\nFile Counter Limit: 0\n"
+
+[desfire_file_settings 052000E0020100000064]
+saved: "File Type: 05\nFile Communication Settings: 00\nFile Access Rights: 00 E0\nFile Key Option: 02\nFile Key Version: 01\nFile Counter Limit: 100\n"
+
+[desfire_file_settings 052000E000010064]
+saved: "File Type: 05\nFile Communication Settings: 00\nFile Access Rights: 00 E0\nFile Key Option: 00\nFile Key Version: 01\nFile Counter Limit: 100\n"
+
+[desfire_file_settings 008000E02000000211223344]
+saved: "File Type: 00\nFile Communication Settings: 00\nFile Access Rights: 00 E0 02 11 22 33\nFile Size: 32\n"
+
+[desfire_file_settings 060000E0200000]
+saved: none
+
+[desfire_file_settings 000000E020]
+saved: none

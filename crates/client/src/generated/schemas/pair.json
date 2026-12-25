@@ -1,0 +1,36 @@
+{
+  "name": "pair",
+  "description": "Asks the person, on the device, to let this program act for them. It is answered when the person decides.",
+  "effect": "OPEN",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "program": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "The person reads it in the question. In plain letters: ASCII, and no more than 32.\n\nIt is the name of one program. When another one is paired with the same name, the token of the first is of no use any more, so two computers need two names."
+      },
+      "code": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "From 0 to 9999, picked by the program and shown by it and by the question, so the person sees that they are the same."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "token": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 24,
+        "description": "Keep it secret, and give it in \"hello\". Whoever has it can do all that the person can."
+      }
+    },
+    "required": [
+      "token"
+    ]
+  }
+}
