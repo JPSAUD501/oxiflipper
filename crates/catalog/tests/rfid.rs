@@ -310,3 +310,47 @@ fn a_saved_card_is_copied_to_a_blank_and_read_back() {
     assert!(writes.iter().any(|write| write.gaps == gaps), "a T5577 write went out: {writes:?}");
     assert!(port.screen().starts_with("rfid.copy"), "{}", port.screen());
 }
+
+impl Port {
+    /// Whether a file is on the SD card, by its path under the folder of the area. Works for the binary `.raw` files too.
+    fn has(&self, path: &str) -> bool {
+        self.world.room.pretend.card.file(path).is_some()
+    }
+
+    /// Starts a recording of the card that is held: to the recordings list, the Record row, then start.
+    fn start_recording(&mut self) {
+        self.world.hold(a_card(), false);
+        self.open("rfid.recordings", None);
+        self.wait(500);
+        // The first row of the list makes a new recording, and then OK starts it.
+        self.press(&[Key::Ok]);
+        self.wait(200);
+        self.press(&[Key::Ok]);
+    }
+}
+
+#[test]
+fn a_recording_is_made_in_both_halves_and_kept() {
+    let mut port = Port::new();
+    port.start_recording();
+    // Both halves, five seconds each after the field settles.
+    port.wait(13000);
+    assert!(port.has("lfrfid/Record 1.ask.raw"), "the first half is on the card");
+    assert!(port.has("lfrfid/Record 1.psk.raw"), "the second half is on the card");
+    assert_ne!(port.screen(), "rfid.not.recorded", "it did not fail");
+}
+
+#[test]
+fn a_recording_stopped_in_the_second_half_keeps_nothing() {
+    let mut port = Port::new();
+    port.start_recording();
+    // Far enough that the first half is whole and the second one is under way.
+    port.wait(7000);
+    assert!(port.has("lfrfid/Record 1.ask.raw"), "the first half was written");
+    // Back stops it, and nothing half done is kept.
+    port.press(&[Key::Back]);
+    port.wait(1500);
+    assert!(!port.has("lfrfid/Record 1.ask.raw"), "the first half is taken away");
+    assert!(!port.has("lfrfid/Record 1.psk.raw"), "the second half is taken away");
+    assert_eq!(port.screen(), "rfid.record.ready", "it goes back to the ready screen: {}", port.screen());
+}
