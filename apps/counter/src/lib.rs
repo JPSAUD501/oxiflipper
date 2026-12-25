@@ -79,8 +79,9 @@ impl App for Counter {
             Touch::Hold(Key::Ok) if is_ok => self.count = 0,
             // One press is one, however long it takes.
             Touch::Press(Key::Up | Key::Ok) => {
+                let counts = self.count < MOST;
                 (self.count, self.pressed) = ((self.count + 1).min(MOST), Some(Key::Up));
-                if self.vibrates {
+                if self.vibrates && counts {
                     return Change::Felt;
                 }
             }
