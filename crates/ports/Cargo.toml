@@ -1,0 +1,17 @@
+[package]
+name = "oxiflipper-ports"
+description = "What a job may ask of the device, with no knowledge of the hardware"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-signal.workspace = true
+oxiflipper-storage.workspace = true
+
+[lints]
+workspace = true

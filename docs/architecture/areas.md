@@ -39,7 +39,7 @@ What one work finds and the next one needs can be too large for a screen: the 1,
 
 [`Rooms`](../../crates/ui/src/work.rs) has one for each area that can be open, and `Order::place` says which one a work has. It is empty when another area opened there. So an area that is still under another one finds what it had when the person comes back.
 
-At most three areas are open over the first screen. In RAM that is 12 KB at most for their screens and 15 KB for what they hold. With what is there now it is 9,492 and 13,956 bytes, and in the firmware, where the largest areas are not shown yet, almost nothing (measured with the compiler for the chip, December 2026). Nothing in the firmware has the rooms yet. An area that holds nothing costs nothing, and only the largest counts.
+At most three areas are open over the first screen. In RAM that is 12 KB at most for their screens and 15 KB for what they hold. With what is there now it is 9,492 and 13,956 bytes, and in the firmware, where the largest areas are not shown yet, almost nothing (measured with the compiler for the chip, December 2026). The rooms belong in the [arena](modules.md#memory), with whoever does the work. Nothing in the firmware has them yet.
 
 ## Another area
 
@@ -54,4 +54,4 @@ An area knows no other one. It gives `Step::Go` with what it wants, and hears wi
 
 ## An area on the card
 
-An area whose code is loaded from the card ([why](overview.md)) has to fit the same definition. So what crosses it is a value, or a call that is over when it returns, and a line of the registry can stand for code that is somewhere else. An area gives a `View` and never draws: one with a `Content::Drawing` would need a copy of all of `crates/design` in its module. That this is enough is **Assumed**, as no area is loaded yet.
+An area whose code is [loaded from the card](modules.md) has to fit the same definition. So what crosses it is a value, or a call that is over when it returns, and a line of the registry can stand for code that is somewhere else. An area gives a `View` and never draws: one with a `Content::Drawing` would need a copy of all of `crates/design` in its module. That this is enough is **Assumed**: the two modules that exist are for a trial, and have a small definition of their own.
