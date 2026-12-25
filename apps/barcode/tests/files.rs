@@ -63,6 +63,36 @@ fn an_edited_one_keeps_its_data_when_the_card_is_full() {
 }
 
 #[test]
+fn one_in_a_folder_is_not_the_one_with_the_same_name_outside() {
+    let book = file("EAN-13", "9780306406157");
+    let mut stage = stage(&[("Book.txt", &book), ("shop/Book.txt", "Type: CODE-39\nData: *ABC*\n")]);
+    // The folder is over the files.
+    let edit = |stage: &mut Stage<Barcode>, before: &[Key]| {
+        press(stage, before);
+        press(stage, &[Key::Ok, Key::Ok, Key::Ok]);
+    };
+    edit(&mut stage, &[Key::Down]);
+    press(&mut stage, &[Key::Down, Key::Down, Key::Down, Key::Ok]);
+    assert_eq!(stage.slot().text("Book.txt"), Some(book.as_str()));
+    assert_eq!(stage.slot().text("shop/Book.txt"), Some(file("CODE-39", "*ABC*").as_str()));
+
+    // A new name leaves it where it is, and nobody there has the name of the other.
+    for name in ["Novel", "Book"] {
+        edit(&mut stage, &[Key::Back]);
+        press(&mut stage, &[Key::Down, Key::Ok]);
+        stage.type_text(name);
+        assert!(!stage.is_typing());
+        press(&mut stage, &[Key::Down, Key::Down, Key::Ok]);
+        assert_eq!(stage.slot().names().collect::<Vec<_>>(), ["Book.txt", &format!("shop/{name}.txt")]);
+    }
+
+    edit(&mut stage, &[Key::Back]);
+    press(&mut stage, &[Key::Up, Key::Ok, Key::Down, Key::Ok]);
+    assert_eq!(stage.slot().names().collect::<Vec<_>>(), ["Book.txt"]);
+    assert_eq!(stage.slot().text("Book.txt"), Some(book.as_str()));
+}
+
+#[test]
 fn a_file_is_only_deleted_after_the_question() {
     let mut stage = stage(&[("Book.txt", &file("EAN-13", "9780306406157"))]);
     press(&mut stage, EDIT);

@@ -26,7 +26,7 @@ fn is_room(case: &Case) -> bool {
 fn a_text_gives_the_same_dots_as_in_momentum() {
     let golden = oxiflipper_golden::open("apps/qr");
     let codes = golden.cases().iter().filter(|case| !is_room(case)).collect::<Vec<_>>();
-    assert_eq!(codes.len(), 48);
+    assert_eq!(codes.len(), 49);
     for case in codes {
         let version = case.get("version").parse().expect("a version is a number");
         let text = case.quoted("text");

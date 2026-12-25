@@ -21,16 +21,14 @@ use words::{WORDS, Words};
 
 /// Milliseconds for each row while Down is held.
 const FAST: u32 = 50;
-/// For how long a key that repeats counts as held: a little more than until it comes again.
-const HELD: u32 = 130;
 
 pub struct Tetris {
     game: Game,
     state: State,
     /// When the piece last went down a row.
     fell: u32,
-    /// Until when Down is held.
-    fast_until: Option<u32>,
+    /// Down is held.
+    is_fast: bool,
     /// The most lines that a game had, as far as this app knows.
     best: u16,
     /// Why the best is not on the card.
@@ -61,7 +59,7 @@ impl Tetris {
     }
 
     fn go_on(&mut self, with: &With<'_>) -> Change {
-        (self.state, self.fell, self.fast_until) = (State::Playing, with.now, None);
+        (self.state, self.fell, self.is_fast) = (State::Playing, with.now, false);
         Change::Opened
     }
 
@@ -96,9 +94,12 @@ impl Tetris {
         match touch {
             Touch::Press(Key::Left) | Touch::Repeat(Key::Left) => _ = self.game.slide(-1),
             Touch::Press(Key::Right) | Touch::Repeat(Key::Right) => _ = self.game.slide(1),
-            Touch::Press(Key::Ok) | Touch::Hold(Key::Ok) => _ = self.game.turn(),
-            Touch::Press(Key::Down) => return Self::seen(self.fall(with)),
-            Touch::Repeat(Key::Down) => self.fast_until = Some(with.now.wrapping_add(HELD)),
+            Touch::Press(Key::Ok) | Touch::Repeat(Key::Ok) => _ = self.game.turn(),
+            Touch::Press(Key::Down) => {
+                self.is_fast = true;
+                return Self::seen(self.fall(with));
+            }
+            Touch::Release(Key::Down) => self.is_fast = false,
             Touch::Press(Key::Up) => {
                 let mut fell = Fell::Further;
                 while fell == Fell::Further {
@@ -170,7 +171,7 @@ impl App for Tetris {
             game: Game::new(with.random),
             state: State::Playing,
             fell: with.now,
-            fast_until: None,
+            is_fast: false,
             // With no card there is still a game. It is only said when there is something to keep.
             best: best::read(with.files).unwrap_or(0),
             trouble: None,
@@ -212,6 +213,10 @@ impl App for Tetris {
         }
     }
 
+    fn is_playing(&self) -> bool {
+        matches!(self.state, State::Playing)
+    }
+
     /// The first one stops the game, and the next one closes the app.
     fn back(&mut self, _with: &mut With<'_>) -> Option<Change> {
         matches!(self.state, State::Playing).then(|| {
@@ -222,9 +227,8 @@ impl App for Tetris {
 
     fn wakes(&self) -> Option<u32> {
         let State::Playing = self.state else { return None };
-        let fast = self.fell.wrapping_add(FAST);
-        let is_fast = self.fast_until.is_some_and(|until| until.wrapping_sub(fast) as i32 >= 0);
-        Some(if is_fast { fast } else { self.fell.wrapping_add(self.game.pace) })
+        let pace = if self.is_fast { FAST.min(self.game.pace) } else { self.game.pace };
+        Some(self.fell.wrapping_add(pace))
     }
 
     fn wake(&mut self, with: &mut With<'_>) -> Change {

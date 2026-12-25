@@ -16,7 +16,7 @@ use oxiflipper_design::{
     View, step,
 };
 use oxiflipper_kit::{About, Answer, App, Ask, Both, Card, Change, Group, Language, Origin, Scene, Step, With};
-use oxiflipper_kit::{Fault, License, Over, Trouble};
+use oxiflipper_kit::{Fault, License, Over, Trouble, file_named, name_of};
 
 use bars::{Bars, Kind, ROOM, Wrong};
 use file::ENDS;
@@ -74,7 +74,7 @@ struct Shown {
 }
 
 struct Draft {
-    /// The name of its file, without the ending. None is a new one.
+    /// What it is on the card, with its folder. None is a new one.
     file: Option<Line>,
     kind: Kind,
     name: Line,
@@ -108,16 +108,6 @@ fn line(text: &str) -> Line {
     Line::from_format(format_args!("{text}"))
 }
 
-/// The name of a file, without its folder and its ending.
-fn name_of(file: &str) -> Line {
-    let name = file.rsplit('/').next().unwrap_or(file);
-    line(name.strip_suffix(ENDS).unwrap_or(name))
-}
-
-fn file_of(name: &Line) -> Line {
-    Line::from_format(format_args!("{}{ENDS}", name.as_str()))
-}
-
 impl Draft {
     fn new() -> Self {
         Self { file: None, kind: Kind::UpcA, name: Line::default(), data: Line::default(), has_changed: false }
@@ -126,6 +116,20 @@ impl Draft {
     /// Only what is on the card can be deleted.
     fn fields(&self) -> &'static [Field] {
         if self.file.is_some() { &FIELDS } else { &FIELDS[..4] }
+    }
+
+    /// With another name it stays in the folder that it is in.
+    fn save(&mut self, with: &mut With<'_>) -> Result<(), Trouble> {
+        let file = file_named(self.name.as_str(), ENDS, self.file.as_ref())?;
+        let over = if self.file.is_some() { Over::Itself } else { Over::Nothing };
+        if let Some(old) = self.file.as_mut().filter(|old| **old != file) {
+            // It has its new name before anything is written, so one of them is always whole.
+            with.files.rename(old.as_str(), file.as_str())?;
+            *old = file.clone();
+        }
+        file::save(with.files, file.as_str(), over, self.kind, self.data.as_str())?;
+        (self.file, self.has_changed) = (Some(file), false);
+        Ok(())
     }
 }
 
@@ -154,8 +158,9 @@ impl Doubt {
 impl Barcode {
     fn load(&mut self, file: &str, with: &mut With<'_>) -> Change {
         let saved = file::read(with.files, file).map_err(Problem::File);
-        let shown = saved
-            .and_then(|saved| Shown::new(name_of(file), saved.kind.ok_or(Problem::OtherKind)?, saved.data.as_str()));
+        let shown = saved.and_then(|saved| {
+            Shown::new(line(name_of(file, ENDS)), saved.kind.ok_or(Problem::OtherKind)?, saved.data.as_str())
+        });
         self.show_code(shown, false)
     }
 
@@ -170,13 +175,13 @@ impl Barcode {
         Change::Opened
     }
 
-    fn edit(&mut self, file: &str, with: &mut With<'_>) -> Change {
-        self.screen = match file::read(with.files, file) {
+    fn edit(&mut self, file: &Line, with: &mut With<'_>) -> Change {
+        self.screen = match file::read(with.files, file.as_str()) {
             Ok(saved) => {
-                let name = name_of(file);
+                let name = line(name_of(file.as_str(), ENDS));
                 // As in Momentum, the first type takes the place of one that is not known.
                 let (kind, has_changed) = saved.kind.map_or((Kind::UpcA, true), |kind| (kind, false));
-                self.draft = Draft { file: Some(name.clone()), kind, name, data: saved.data, has_changed };
+                self.draft = Draft { file: Some(file.clone()), kind, name, data: saved.data, has_changed };
                 Screen::Editor { selected: 0 }
             }
             Err(fault) => Screen::Problem { problem: Problem::File(fault), is_editing: false },
@@ -198,29 +203,17 @@ impl Barcode {
             self.screen = Screen::Problem { problem: Problem::Data(draft.kind, wrong), is_editing: true };
             return Change::Opened;
         }
-        let name = file_of(&draft.name);
-        let saved = match &draft.file {
-            // The old file has its new name before anything is written, so one of them is always whole.
-            Some(old) if *old != draft.name => with.files.rename(file_of(old).as_str(), name.as_str()),
-            _ => Ok(()),
-        };
-        let over = if draft.file.is_some() { Over::Itself } else { Over::Nothing };
-        let saved = saved.and_then(|()| {
-            draft.file = draft.file.take().map(|_| draft.name.clone());
-            file::save(with.files, name.as_str(), over, draft.kind, draft.data.as_str())
-        });
-        if let Err(trouble) = saved {
+        if let Err(trouble) = draft.save(with) {
             self.screen = Screen::Problem { problem: Problem::File(Fault::Card(trouble)), is_editing: true };
             return Change::Opened;
         }
-        (draft.file, draft.has_changed) = (Some(draft.name.clone()), false);
         let shown = Shown::new(draft.name.clone(), draft.kind, draft.data.as_str());
         self.show_code(shown, true)
     }
 
     fn delete(&mut self, with: &mut With<'_>) -> Change {
         let Some(file) = &self.draft.file else { return Change::Stay };
-        self.screen = match with.files.delete(file_of(file).as_str()) {
+        self.screen = match with.files.delete(file.as_str()) {
             Ok(()) | Err(Trouble::Gone) => {
                 self.draft = Draft::new();
                 Screen::Deleted
@@ -424,6 +417,7 @@ impl App for Barcode {
             ],
         },
         Scene { name: "what goes in each type", card: EXAMPLES, steps: &[Step::Press(Key::Up), Step::Press(Key::Ok)] },
+        Scene { name: "a folder among the files", card: SHOP, steps: &[Step::Press(Key::Ok)] },
         Scene { name: "none yet", card: Card::In(&[]), steps: &[Step::Press(Key::Ok)] },
         Scene { name: "no card", card: Card::Out, steps: &[Step::Press(Key::Ok)] },
     ];
@@ -527,7 +521,7 @@ impl App for Barcode {
                 return if matches!(HOME[self.home], Home::Edit) {
                     self.edit(file, with)
                 } else {
-                    self.load(file, with)
+                    self.load(file.as_str(), with)
                 };
             }
             Answer::Name(name) => (self.draft.name, self.draft.has_changed) = (line(name), true),
@@ -548,5 +542,10 @@ const EDIT: &[Step] = &[Step::Press(Key::Down), Step::Press(Key::Ok), Step::Pres
 const EXAMPLES: Card = Card::In(&[
     ("Book.txt", "Filetype: Barcode\nVersion: 1\nType: EAN-13\nData: 9780306406157\n"),
     ("Parcel.txt", "Filetype: Barcode\nVersion: 1\nType: CODE-128\nData: Box 42\n"),
+]);
+const SHOP: Card = Card::In(&[
+    ("Book.txt", "Filetype: Barcode\nVersion: 1\nType: EAN-13\nData: 9780306406157\n"),
+    ("shop/Bread.txt", "Filetype: Barcode\nVersion: 1\nType: EAN-8\nData: 96385074\n"),
+    ("shop/Milk.txt", "Filetype: Barcode\nVersion: 1\nType: EAN-8\nData: 73513537\n"),
 ]);
 const TOO_WIDE: Card = Card::In(&[("Shelf.txt", "Filetype: Barcode\nVersion: 1\nType: CODE-39\nData: SHELF 42 B\n")]);

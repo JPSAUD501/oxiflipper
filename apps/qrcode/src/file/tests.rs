@@ -5,10 +5,14 @@ use oxiflipper_stage::Slot;
 
 use super::*;
 
-fn read_text(text: &str) -> Result<(Text, Wish), Problem> {
+fn read_bytes(text: &[u8]) -> Result<(Text, Wish), Problem> {
     let mut slot = Slot::new(Card::In(&[]));
-    slot.put("One.qrcode", text.as_bytes());
+    slot.put("One.qrcode", text);
     read(&mut slot, "One.qrcode")
+}
+
+fn read_text(text: &str) -> Result<(Text, Wish), Problem> {
+    read_bytes(text.as_bytes())
 }
 
 /// Both are in the README of Momentum's app.
@@ -22,6 +26,15 @@ fn the_files_that_momentum_describes_open() {
     let (text, wish) = read_text(whole).expect("a file");
     assert_eq!(text.as_str(), "your content here\nmulti-line content is possible");
     assert_eq!(wish, Wish { mode: Some(Mode::Bytes), version: Some(6), level: Some(Level::Low) });
+}
+
+/// The dots of these four bytes are in `crates/golden/recorded/apps/qr.golden`.
+#[test]
+fn the_bytes_of_a_file_go_into_the_code_as_they_are() {
+    for bytes in [&b"Jos\xe9"[..], "José".as_bytes()] {
+        let file = [b"Filetype: QRCode\nVersion: 1\nMessage: ", bytes, b"\n"].concat();
+        assert_eq!(read_bytes(&file).expect("a file").0.bytes(), bytes);
+    }
 }
 
 #[test]

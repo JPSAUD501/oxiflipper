@@ -19,9 +19,11 @@ fn a_typed_text_is_there_until_it_is_saved() {
         assert!(!stage.is_typing(), "{turn:?}");
         press(&mut stage, &[Key::Back, Key::Right, Key::Up, Key::Ok, Key::Back]);
         assert_eq!(stage.slot().names().count(), 0, "{turn:?}");
+        // Nobody loses it with one key too many.
+        press(&mut stage, &[Key::Back, Key::Back, Key::Ok]);
 
         stage.change_slot(|slot| slot.trouble = None);
-        press(&mut stage, &[Key::Ok]);
+        press(&mut stage, &[Key::Right, Key::Up, Key::Ok]);
         stage.type_text("Greeting");
         let saved = "Filetype: QRCode\nVersion: 0\nMessage: Hello\n";
         assert_eq!(stage.slot().text("Greeting.qrcode"), Some(saved), "{turn:?}");

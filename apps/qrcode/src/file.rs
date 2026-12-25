@@ -13,7 +13,8 @@ const KINDS: &[Kind<()>] = &[Kind { name: "QRCode", versions: 0..=1, kind: () }]
 /// As many digits as the largest code has room for, and nothing takes less room than a digit.
 const LONGEST: usize = 772;
 
-/// The text in a code.
+/// The text in a code. In a file it may be any bytes: a program on a computer may have written it in Latin-1, and the
+/// code has them as they are.
 #[derive(Clone)]
 pub struct Text {
     bytes: [u8; LONGEST],
@@ -32,13 +33,13 @@ impl Text {
 
     pub fn new(text: &str) -> Result<Self, Problem> {
         let mut new = Self::EMPTY;
-        new.push(text)?;
+        new.push(text.as_bytes())?;
         Ok(new)
     }
 
-    fn push(&mut self, text: &str) -> Result<(), Problem> {
+    fn push(&mut self, text: &[u8]) -> Result<(), Problem> {
         let end = self.length + text.len();
-        self.bytes.get_mut(self.length..end).ok_or(Problem::TooLong)?.copy_from_slice(text.as_bytes());
+        self.bytes.get_mut(self.length..end).ok_or(Problem::TooLong)?.copy_from_slice(text);
         self.length = end;
         Ok(())
     }
@@ -87,12 +88,15 @@ pub fn read(files: &mut dyn Files, name: &str) -> Result<(Text, Wish), Problem> 
             }
             "Message" => {
                 // A line that comes in parts is longer than any code.
-                let line = if part.is_first && part.is_last { Ok(field.value.text()?) } else { Err(Problem::TooLong) };
+                let line = if part.is_first && part.is_last { Ok(field.value.raw()?) } else { Err(Problem::TooLong) };
                 text = Some(match text.take() {
-                    None => line.and_then(Text::new),
+                    None => line.and_then(|line| {
+                        let mut new = Text::EMPTY;
+                        new.push(line).map(|()| new)
+                    }),
                     // Each more is a line of the text, since version 1.
                     Some(Ok(mut before)) if version >= 1 => {
-                        line.and_then(|line| before.push("\n").and_then(|()| before.push(line)).map(|()| before))
+                        line.and_then(|line| before.push(b"\n").and_then(|()| before.push(line)).map(|()| before))
                     }
                     Some(before) => before,
                 });

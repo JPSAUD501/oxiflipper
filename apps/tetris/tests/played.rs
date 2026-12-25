@@ -24,6 +24,23 @@ fn a_held_down_makes_the_piece_faster() {
 }
 
 #[test]
+fn ok_turns_the_piece_as_it_goes_down_and_again_while_it_stays_there() {
+    let (mut held, mut left_alone) = (stage(), stage());
+    held.down(Key::Ok);
+    let mut turns = 0;
+    for at in 0..200 {
+        let before = if at == 0 { (stage().draw(), left_alone.draw()) } else { (held.draw(), left_alone.draw()) };
+        held.wait(10);
+        left_alone.wait(10);
+        // What both do is only a row down.
+        let has_turned = held.draw() != before.0 && left_alone.draw() == before.1;
+        assert!(at > 0 || has_turned, "the finger is still on the key");
+        turns += u32::from(has_turned);
+    }
+    assert!(turns > 1);
+}
+
+#[test]
 fn nothing_falls_while_it_is_paused() {
     let mut stage = stage();
     let before = stage.draw();

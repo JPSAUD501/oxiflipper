@@ -20,7 +20,18 @@ pub trait App: Sized {
 
     /// `is_ok` is whether the touch does what the picture says OK does. On a
     /// [`Content::Drawing`](oxiflipper_design::Content::Drawing) the picture says nothing, so it never is.
+    ///
+    /// While [`App::is_playing`] the keys come in another way, which it says.
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change;
+
+    /// Whether the keys belong to a game right now. Everywhere else a short OK is only known as it comes up, and
+    /// nothing says that an arrow did. While this is true each key but Back is by itself, OK like the arrows, and
+    /// several of them at once: a [`Touch::Press`] as it goes down, a [`Touch::Repeat`] for as long as it stays there,
+    /// and a [`Touch::Release`] as it comes up. A key from before the game began or stopped says nothing until it is
+    /// pressed again, so whoever keeps in mind that a key is down forgets it as the game goes on.
+    fn is_playing(&self) -> bool {
+        false
+    }
 
     /// One step back. None is that there is nothing to go back to, and then the app closes.
     fn back(&mut self, with: &mut With<'_>) -> Option<Change>;
@@ -41,7 +52,8 @@ pub trait App: Sized {
     }
 
     /// Something of the firmware covers the screen, such as the panel or the lock. A game stops until the person is
-    /// back. A stopwatch goes on, so it does nothing here. It may come more than once.
+    /// back, so it is not [`App::is_playing`] after this. A stopwatch goes on, so it does nothing here. It may come more
+    /// than once.
     fn pause(&mut self, _with: &mut With<'_>) {}
 
     /// The app closes, whatever the way: the last moment to save. It is not called when the power goes away, so what
@@ -75,6 +87,9 @@ pub enum Change {
     Progress,
     /// Another thing is selected, or was used, on the same screen.
     Moved,
+    /// The same, and the person feels it: a short vibration, with no light and no sound. It is for what they do again
+    /// and again without a look at the device.
+    Felt,
     /// The keys do something else now, on the same screen. The one that is down has to be pressed again.
     Keys,
     /// The person is told this once, on the same screen.
@@ -95,10 +110,12 @@ pub enum Ask {
     /// Any text but an empty one, with at most this many letters. `text` is there to be changed.
     Text { title: &'static str, longest: usize, text: Line },
     /// A name for a file, without `ends`, which every file of the app has: ".txt". The person is offered another when
-    /// it is taken, so a file is never lost to one with the same name. `name` is there to be changed. `own` is the name
-    /// of the file on the card, when there is one, and it is not taken by itself.
+    /// it is taken, so a file is never lost to one with the same name. `name` is there to be changed. `own` is the file
+    /// on the card that has it now, as [`Answer::File`] gave it, when there is one. The new name is looked for in the
+    /// folder of that file, and not taken by it. [`file_named`](crate::file_named) puts the file together.
     Name { title: &'static str, ends: &'static str, name: Line, own: Option<Line> },
-    /// One of the files in the folder of the app that end with this. `empty` says how to get one when there is none.
+    /// One of the files that end with this, in the folder of the app or in one of the folders in it. `empty` says how to
+    /// get one when there is none.
     File { title: &'static str, ends: &'static str, empty: &'static str },
 }
 
@@ -107,8 +124,9 @@ pub enum Answer<'a> {
     Text(&'a str),
     /// Without its ending.
     Name(&'a str),
-    /// With its ending, as [`Files`] takes it.
-    File(&'a str),
+    /// With its folders and its ending, as [`Files`] takes it: `shop/Book.txt`. What acts on the file needs all of it,
+    /// because a file with the same name may be in another folder. [`name_of`](crate::name_of) is what to show.
+    File(&'a Line),
     /// The person went back.
     Nothing,
 }

@@ -36,7 +36,8 @@ impl Shape {
         let mode = wish.mode.map_or(least, |mode| mode.max(least));
         let mode = modes(text).filter(|other| *other <= mode).last()?;
         let first = versions(text, mode).next()?;
-        let version = wish.version.map_or(first, |version| version.clamp(first, LAST));
+        // As in Momentum, a version that there is no room for on the display is as good as none.
+        let version = wish.version.filter(|version| *version <= LAST).map_or(first, |version| version.max(first));
         let most = levels(text, mode, version).last()?;
         Some(Self { mode, version, level: wish.level.map_or(most, |level| level.min(most)) })
     }
@@ -104,7 +105,7 @@ mod tests {
         let small = Wish { mode: Some(Mode::Numbers), version: Some(1), level: Some(Level::High) };
         assert_eq!(shape(b"more than seventeen", small), Some((Mode::Bytes, 2, Level::Quartile)));
         let large = Wish { mode: Some(Mode::Bytes), version: Some(40), level: Some(Level::Medium) };
-        assert_eq!(shape(b"7", large), Some((Mode::Bytes, LAST, Level::Medium)));
+        assert_eq!(shape(b"7", large), Some((Mode::Bytes, 1, Level::Medium)));
         // As digits it fits, and as anything else it does not.
         assert_eq!(shape(&[b'7'; 700], large), Some((Mode::Numbers, LAST, Level::Low)));
         assert_eq!(shape(&[b'a'; 322], any), None);

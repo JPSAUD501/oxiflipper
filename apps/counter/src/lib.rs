@@ -5,7 +5,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_design::{Action, Content, Fact, Key, Line, Signal, Touch, Value, View};
+use oxiflipper_design::{Action, Content, Fact, Key, Line, Touch, Value, View};
 use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, Origin, Scene, Step, With};
 
 struct Words {
@@ -21,9 +21,10 @@ const WORDS: Both<Words> = Both {
     portuguese: Words { title: "Contador", zero: "Zerar", vibrate: "Vibrar", on: "Sim", off: "Não" },
 };
 
-/// What the large numbers have room for.
-const LEAST: i32 = -999;
-const MOST: i32 = 9999;
+/// As far as Momentum's app counts.
+const MOST: i32 = 99_999;
+/// As many digits as the large numbers have room for beside the sign.
+const LEAST: i32 = -9999;
 
 pub struct Counter {
     count: i32,
@@ -77,14 +78,13 @@ impl App for Counter {
         match touch {
             Touch::Hold(Key::Ok) if is_ok => self.count = 0,
             // One press is one, however long it takes.
-            Touch::Press(key @ (Key::Up | Key::Down)) => {
-                let step = if key == Key::Up { 1 } else { -1 };
-                self.count = (self.count + step).clamp(LEAST, MOST);
-                self.pressed = Some(key);
-                if self.vibrates && key == Key::Up {
-                    return Change::Says(Signal::Done);
+            Touch::Press(Key::Up | Key::Ok) => {
+                (self.count, self.pressed) = ((self.count + 1).min(MOST), Some(Key::Up));
+                if self.vibrates {
+                    return Change::Felt;
                 }
             }
+            Touch::Press(Key::Down) => (self.count, self.pressed) = ((self.count - 1).max(LEAST), Some(Key::Down)),
             Touch::Press(key @ (Key::Left | Key::Right)) => {
                 (self.vibrates, self.pressed) = (!self.vibrates, Some(key));
             }

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Action, Alphabet, Canvas, Commands, Content, Key, Keyboard, LONGEST, Line, List, Message, Name, Picture, Row,
+    Action, Alphabet, Canvas, Commands, Content, Icon, Key, Keyboard, LONGEST, Line, List, Message, Name, Picture, Row,
     Touch, Turn, Typing, View, free_name, is_same_name, leap, within,
 };
-use oxiflipper_kit::{Answer, App, Ask, Both, Change, Files, Language, Random, Trouble, With};
+use oxiflipper_kit::{Answer, App, Ask, Both, Change, Files, Language, Random, Trouble, With, file_named, name_of};
 use oxiflipper_ui::{App as Screen, Change as Shown, End, Language as Spoken, Nature, Settings};
 
 use crate::slot::{Slot, is_name};
@@ -15,6 +15,8 @@ pub struct Host<A> {
     pub world: World,
     asking: Option<Asking>,
     pub has_left: bool,
+    /// How often the person felt something.
+    pub felt: u32,
 }
 
 /// All that comes from outside of the app.
@@ -34,10 +36,21 @@ struct Asking {
 enum Way {
     /// The words say why it holds another name than the one that was typed.
     Keyboard(Box<Keyboard>, Refused),
-    Files {
-        found: Result<Vec<String>, Trouble>,
-        selected: usize,
-    },
+    Files(Folder),
+}
+
+/// The files to choose from, one folder at a time.
+struct Folder {
+    /// Those that are open, from the one of the app on. Each has the row that was chosen in it.
+    above: Vec<(Line, usize)>,
+    found: Result<Vec<Found>, Trouble>,
+    selected: usize,
+}
+
+struct Found {
+    /// From the folder of the app.
+    path: Line,
+    is_folder: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -98,20 +111,28 @@ impl World {
         }
     }
 
-    fn files(&mut self, ends: &str) -> Result<Vec<String>, Trouble> {
+    /// The folders first. `folder` is from the one of the app, which is "".
+    fn files(&mut self, folder: &str, ends: &str) -> Result<Vec<Found>, Trouble> {
         let mut found = Vec::new();
-        self.slot.list("", &mut |entry| {
-            if !entry.is_folder && entry.name.ends_with(ends) {
-                found.push(entry.name.to_owned());
+        self.slot.list(folder, &mut |entry| {
+            if entry.is_folder || entry.name.ends_with(ends) {
+                let between = if folder.is_empty() { "" } else { "/" };
+                // What is too long for a line has no name to be opened with.
+                if let Ok(path) = file_named(&format!("{folder}{between}{}", entry.name), "", None) {
+                    found.push(Found { path, is_folder: entry.is_folder });
+                }
             }
             true
         })?;
+        found.sort_by_key(|found| !found.is_folder);
         Ok(found)
     }
 
     /// The name itself when the file can have it, or the closest one that it can have and why.
-    fn check(&self, typed: &str, own: &str, ends: &str) -> Result<(), (String, Refused)> {
-        let is_taken = |name: &str| !is_same_name(name, own) && self.slot.has(&format!("{name}{ends}"));
+    fn check(&self, typed: &str, own: Option<&Line>, ends: &str) -> Result<(), (String, Refused)> {
+        let is_own = |name: &str| own.is_some_and(|own| is_same_name(name, name_of(own.as_str(), ends)));
+        let is_there = |name: &str| file_named(name, ends, own).is_ok_and(|file| self.slot.has(file.as_str()));
+        let is_taken = |name: &str| !is_own(name) && is_there(name);
         let clean = typed.replace(|letter: char| !is_name(&format!("{letter}_")), "-");
         let clean = clean.trim().trim_end_matches('.');
         let clean = if clean.is_empty() { "-" } else { clean };
@@ -129,11 +150,22 @@ impl World {
 impl<A: App> Host<A> {
     pub fn new(mut world: World, file: Option<&str>) -> Self {
         let app = A::open(file, &mut world.with());
-        Self { app, world, asking: None, has_left: false }
+        Self { app, world, asking: None, has_left: false, felt: 0 }
     }
 
     pub fn wake(&mut self) -> Shown {
         let change = self.app.wake(&mut self.world.with());
+        self.follow(change)
+    }
+
+    /// Whether the keys go to a game, and not through the shell.
+    pub fn is_playing(&self) -> bool {
+        self.asking.is_none() && !self.has_left && self.app.is_playing()
+    }
+
+    /// A key of a game.
+    pub fn play(&mut self, touch: Touch) -> Shown {
+        let change = self.app.touch(touch, false, &mut self.world.with());
         self.follow(change)
     }
 
@@ -163,6 +195,11 @@ impl<A: App> Host<A> {
             Change::Stay => Shown::Stay,
             Change::Progress => Shown::Progress,
             Change::Moved => Shown::Moved,
+            // The shell has no vibration without a light and a sound yet.
+            Change::Felt => {
+                self.felt += 1;
+                Shown::Moved
+            }
             Change::Keys => Shown::Keys,
             Change::Says(signal) => Shown::Heard(signal),
             Change::Opened => Shown::Opened,
@@ -171,7 +208,10 @@ impl<A: App> Host<A> {
                 let way = match &ask {
                     Ask::Text { longest, text, .. } => Way::keyboard(*longest, text.as_str()),
                     Ask::Name { name, .. } => Way::keyboard(LONGEST, name.as_str()),
-                    Ask::File { ends, .. } => Way::Files { found: self.world.files(ends), selected: 0 },
+                    Ask::File { ends, .. } => {
+                        let found = self.world.files("", ends);
+                        Way::Files(Folder { above: Vec::new(), found, selected: 0 })
+                    }
                 };
                 self.asking = Some(Asking { ask, way });
                 Shown::Opened
@@ -196,8 +236,7 @@ impl<A: App> Host<A> {
                         let Ask::Name { ends, own, .. } = ask else {
                             return self.answer(Answer::Text(&typed));
                         };
-                        let own = own.as_ref().map_or("", Line::as_str);
-                        match self.world.check(&typed, own, ends) {
+                        match self.world.check(&typed, own.as_ref(), ends) {
                             Ok(()) => return self.answer(Answer::Name(typed.trim())),
                             Err((other, why)) => {
                                 keyboard.offer(&other);
@@ -211,19 +250,30 @@ impl<A: App> Host<A> {
                 self.asking = Some(asking);
                 Shown::Moved
             }
-            (Way::Files { found, selected }, _) => {
-                let names = found.as_deref().unwrap_or_default();
-                if touch == Touch::Press(Key::Back) {
-                    return self.answer(Answer::Nothing);
-                }
-                if let Some(name) = names.get(within(*selected, names.len())).filter(|_| is_ok) {
-                    return self.answer(Answer::File(&name.clone()));
-                }
-                let next = leap(*selected, names.len(), touch);
-                let has_moved = std::mem::replace(selected, next) != next;
+            (Way::Files(folder), Ask::File { ends, .. }) => {
+                let found = folder.found.as_deref().unwrap_or_default();
+                let shown = if touch == Touch::Press(Key::Back) {
+                    let Some((_, selected)) = folder.above.pop() else { return self.answer(Answer::Nothing) };
+                    let path = folder.above.last().map_or("", |(path, _)| path.as_str());
+                    (folder.found, folder.selected) = (self.world.files(path, ends), selected);
+                    Shown::Returned
+                } else if let Some(chosen) = found.get(within(folder.selected, found.len())).filter(|_| is_ok) {
+                    let path = chosen.path.clone();
+                    if !chosen.is_folder {
+                        return self.answer(Answer::File(&path));
+                    }
+                    folder.found = self.world.files(path.as_str(), ends);
+                    folder.above.push((path, std::mem::take(&mut folder.selected)));
+                    Shown::Opened
+                } else {
+                    let next = leap(folder.selected, found.len(), touch);
+                    let has_moved = std::mem::replace(&mut folder.selected, next) != next;
+                    if has_moved { Shown::Moved } else { Shown::Stay }
+                };
                 self.asking = Some(asking);
-                if has_moved { Shown::Moved } else { Shown::Stay }
+                shown
             }
+            (Way::Files(_), Ask::Text { .. } | Ask::Name { .. }) => Shown::Stay,
         }
     }
 }
@@ -249,16 +299,22 @@ impl Asking {
                 let Words { save, space, erase, all, .. } = *words;
                 Content::Keyboard { keyboard, words: Commands { save, space, erase, all, taken } }
             }
-            Way::Files { found: Err(trouble), .. } => Content::Message(trouble.message(language)),
-            Way::Files { found: Ok(names), selected } => {
+            Way::Files(Folder { found: Err(trouble), .. }) => Content::Message(trouble.message(language)),
+            Way::Files(Folder { above, found: Ok(found), selected }) => {
                 let Ask::File { ends, empty, .. } = self.ask else { return };
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                    let name = names[at].strip_suffix(ends).unwrap_or(&names[at]);
-                    show(Row::new(Name(name), Action::press(words.open)));
+                    let Found { path, is_folder } = &found[at];
+                    let ends = if *is_folder { "" } else { ends };
+                    let row = Row::new(Name(name_of(path.as_str(), ends)), Action::press(words.open));
+                    show(if *is_folder { row.icon(Icon::Folder) } else { row });
                 };
                 let empty = Message { picture: Picture::Dolphin, heading: words.nothing, body: empty, progress: None };
-                let list = List { count: names.len(), selected: *selected, row: &row, empty: Some(empty) };
-                return View::new(*title, Content::List(list)).draw(canvas);
+                let content =
+                    Content::List(List { count: found.len(), selected: *selected, row: &row, empty: Some(empty) });
+                return match above.last() {
+                    Some((path, _)) => View::new(Name(name_of(path.as_str(), "")), content).draw(canvas),
+                    None => View::new(*title, content).draw(canvas),
+                };
             }
         };
         View::new(*title, content).draw(canvas);
@@ -268,7 +324,7 @@ impl Asking {
 impl<A: App> Screen for Host<A> {
     fn nature(&self) -> Nature {
         // The shell ends what has an end when it covers the screen, and this is how it says that it does.
-        let is_running = self.asking.is_none() && self.app.wakes().is_some();
+        let is_running = self.asking.is_none() && self.app.wakes().is_some() || self.is_playing();
         Nature { end: is_running.then_some(End::Screen(u32::MAX)), ..Nature::STILL }
     }
 
@@ -293,6 +349,9 @@ impl<A: App> Screen for Host<A> {
         if let Some(asking) = self.asking.take() {
             return self.touch_asking(asking, touch, is_ok);
         }
+        if self.is_playing() && touch != Touch::Press(Key::Back) {
+            return Shown::Stay;
+        }
         let change = if touch == Touch::Press(Key::Back) {
             match self.app.back(&mut self.world.with()) {
                 Some(change) => change,
@@ -306,6 +365,7 @@ impl<A: App> Screen for Host<A> {
 
     fn end(&mut self) -> Shown {
         self.app.pause(&mut self.world.with());
+        assert!(!self.app.is_playing(), "nobody sees the game that goes on");
         Shown::Stay
     }
 

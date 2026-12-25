@@ -252,7 +252,12 @@ impl Kind {
             Self::UpcA => 11,
             Self::Ean8 => 7,
             Self::Ean13 => 12,
-            Self::Code39 => return spell(data, |letter| letter != b'*' && has(&CODE_39, letter)),
+            // A star begins the code and another one ends it. As in Momentum, a file may have them or leave them out.
+            Self::Code39 => {
+                let data = data.strip_prefix('*').unwrap_or(data);
+                let data = data.strip_suffix('*').unwrap_or(data);
+                return spell(data, |letter| letter != b'*' && has(&CODE_39, letter));
+            }
             Self::Code128 => {
                 let is_all = !data.is_empty() && data.bytes().all(|letter| matches!(letter, b' '..=b'~'));
                 return if is_all { Ok(line(data)) } else { Err(Wrong::Data) };

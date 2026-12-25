@@ -12,7 +12,7 @@
 mod host;
 mod slot;
 
-use oxiflipper_design::{Frame, HOLD, Key, Turn};
+use oxiflipper_design::{DELAY, Frame, HOLD, Key, REPEAT, Touch, Turn};
 use oxiflipper_kit::{App, Card, Language, Random, Scene, Step};
 use oxiflipper_ui::{Change, Settings, Shell};
 
@@ -33,6 +33,14 @@ pub struct Stage<A: App> {
     shell: Shell<Host<A>>,
     now: u32,
     lit: u32,
+    /// The keys that a game knows to be down.
+    held: Vec<Held>,
+}
+
+struct Held {
+    key: Key,
+    /// When it says again that it is down.
+    next: u32,
 }
 
 impl<A: App> Stage<A> {
@@ -71,7 +79,7 @@ impl<A: App> Stage<A> {
         // Not at zero, because no app may count on it.
         let now = u32::MAX - 3_000;
         let host = Host::new(World { now, language, turn, random: Random::new(2026), slot }, file);
-        let mut stage = Self { shell: Shell::new(host, settings), now, lit: now };
+        let mut stage = Self { shell: Shell::new(host, settings), now, lit: now, held: Vec::new() };
         stage.shell.tick(now);
         stage.shell.went_on(|_| Change::Opened);
         stage.wait(LOOK);
@@ -84,6 +92,7 @@ impl<A: App> Stage<A> {
             self.now = self.now.wrapping_add(TICK);
             self.shell.tick(self.now);
             let now = self.now;
+            self.repeat();
             if self.app().wakes().is_some_and(|then| (now.wrapping_sub(then) as i32) >= 0) && !self.has_left() {
                 self.shell.went_on(|host| {
                     host.world.now = now;
@@ -97,12 +106,64 @@ impl<A: App> Stage<A> {
         }
     }
 
-    /// The key as the person means it, whichever way they hold the device.
+    /// The finger goes on this key, as the person means it, whichever way they hold the device.
+    pub fn down(&mut self, key: Key) {
+        // Who only lights the display does not play yet, and Back is never a key of the game.
+        let is_for_game = self.is_playing() && self.is_lit() && key != Key::Back;
+        self.shell.down(self.shell.settings.turn.pressed(key), self.now);
+        if is_for_game {
+            self.held.push(Held { key, next: self.now.wrapping_add(DELAY) });
+            self.give(Touch::Press(key));
+        }
+    }
+
+    /// The finger is off it again.
+    pub fn up(&mut self, key: Key) {
+        self.shell.up(self.shell.settings.turn.pressed(key), self.now);
+        let before = self.held.len();
+        self.held.retain(|held| held.key != key);
+        if self.held.len() < before {
+            self.give(Touch::Release(key));
+        }
+    }
+
+    fn is_playing(&self) -> bool {
+        self.shell.app().is_playing()
+    }
+
+    fn give(&mut self, touch: Touch) {
+        let now = self.now;
+        self.shell.went_on(|host| {
+            host.world.now = now;
+            host.play(touch)
+        });
+        self.forget();
+    }
+
+    /// The keys that were down as the game stopped are for nothing that comes after it.
+    fn forget(&mut self) {
+        if !self.is_playing() {
+            self.held.clear();
+        }
+    }
+
+    fn repeat(&mut self) {
+        self.forget();
+        for key in Key::ALL {
+            let now = self.now;
+            let is_due = |held: &&mut Held| held.key == key && (now.wrapping_sub(held.next) as i32) >= 0;
+            if let Some(held) = self.held.iter_mut().find(is_due) {
+                held.next = now.wrapping_add(REPEAT);
+                self.give(Touch::Repeat(key));
+            }
+        }
+    }
+
+    /// A finger on this key for this long.
     pub fn hold(&mut self, key: Key, time: u32) {
-        let pressed = self.shell.settings.turn.pressed(key);
-        self.shell.down(pressed, self.now);
+        self.down(key);
         self.wait(time);
-        self.shell.up(pressed, self.now);
+        self.up(key);
         self.wait(APART);
     }
 
@@ -146,6 +207,11 @@ impl<A: App> Stage<A> {
 
     pub fn app(&self) -> &A {
         &self.shell.app().app
+    }
+
+    /// How often the person felt something that they did.
+    pub fn felt(&self) -> u32 {
+        self.shell.app().felt
     }
 
     /// Whether the keyboard is there.

@@ -6,12 +6,12 @@
     venv/bin/python tools/codes/record.py MOMENTUM_APPS crates/golden/recorded/apps
 
 MOMENTUM_APPS is a clone of github.com/Next-Flip/Momentum-Apps at 85b0cdb4e7dec08d16db6ceea3ec3fc5078bedb4, and gcc is
-needed for its QR library and its Tetris.
+needed for its QR library, its CODE-39 and its Tetris.
 
 Nothing here is made by us alone. The QR codes are drawn by the library of Momentum's app, and how much fits is what
-segno says. The bars of EAN and UPC are drawn by zxing. Those of the others are put together here from the tables of
-Momentum's app. Then zxing reads every code and has to find the text in it. The games are played by the rules of
-Momentum's Tetris.
+segno says. The bars of EAN and UPC are drawn by zxing. Those of CODE-39 are what the loader of Momentum's app gives, and
+those of the others are put together here from its tables. Then zxing reads every code and has to find the text in it.
+The games are played by the rules of Momentum's Tetris.
 """
 
 import bisect
@@ -39,7 +39,9 @@ READ = f" zxing {ZXING} reads the text in each of them."
 
 
 def quote(text):
-    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    """As crates/golden reads it. A letter past ASCII is its one byte in Latin-1."""
+    plain = text.replace("\\", "\\\\").replace('"', '\\"')
+    return '"' + "".join(letter if " " <= letter <= "~" else f"\\x{ord(letter):02X}" for letter in plain) + '"'
 
 
 def build(place, source, *more):
@@ -49,9 +51,9 @@ def build(place, source, *more):
     return program
 
 
-def ask(program, lines):
-    text = "".join(f"{line}\n" for line in lines)
-    return subprocess.run([program], input=text, capture_output=True, text=True, check=True).stdout.splitlines()
+def ask(program, lines, *more):
+    text = "".join(f"{line}\n" for line in lines).encode("latin-1")
+    return subprocess.run([program, *more], input=text, capture_output=True, check=True).stdout.decode().splitlines()
 
 
 def read(dots, format, text):
@@ -90,6 +92,8 @@ def record_qr(apps, folder):
             text = text.ljust(length, "7").strip().ljust(length, "7")
             questions.append((mode, version, level, text))
     questions += [(0, 1, 3, "7"), (1, 1, 0, "WIFI:"), (2, 4, 1, "https://flipperzero.one"), (2, 11, 0, "a")]
+    # Four bytes that are no UTF-8. A reader takes them for Latin-1.
+    questions.append((2, 1, 3, "Jos\xe9"))
 
     with tempfile.TemporaryDirectory() as place:
         theirs = apps / "qrcode"
@@ -143,10 +147,20 @@ def record_barcodes(apps, folder):
             row = numpy.array(drawn)[0]
             cases.append((name, format, whole, "".join("1" if dot == 0 else "0" for dot in row)))
 
-    code_39 = table(apps, "code39_encodings.txt")
-    for text in chunks("".join(letter for letter in code_39 if letter != "*"), 9):
-        text = text.strip() or "0"
-        cases.append(("CODE-39", Format.Code39, text, "0".join(alternate(code_39[letter]) for letter in f"*{text}*")))
+    letters = "".join(letter for letter in table(apps, "code39_encodings.txt") if letter != "*")
+    code_39 = [text.strip() or "0" for text in chunks(letters, 9)]
+    # A file may have the stars that begin and end the code, or leave them to the app.
+    stars = ["ABC", "*ABC*", "*ABC", "ABC*"]
+    with tempfile.TemporaryDirectory() as place:
+        source = (apps / "barcode_gen/barcode_validator.c").read_text()
+        loader = "void code_39_loader" + source.split("void code_39_loader")[1].split("\n}\n")[0] + "\n}\n"
+        (Path(place) / "code_39_loader.c").write_text(loader)
+        program = build(place, "code39.c", f"-I{place}")
+        encodings = apps / "barcode_gen/barcode_encoding_files/code39_encodings.txt"
+        answers = ask(program, code_39 + stars, encodings)
+    drawn = ["0".join(alternate(letter) for letter in chunks(answer, 9)) for answer in answers]
+    drawn = [("CODE-39", Format.Code39, text, dots) for text, dots in zip(code_39 + stars, drawn, strict=True)]
+    cases += drawn[: len(code_39)]
 
     codabar = table(apps, "codabar_encodings.txt")
     middle = "".join(letter for letter in codabar if letter not in "ABCD")
@@ -170,10 +184,13 @@ def record_barcodes(apps, folder):
         values = [int(pair) for pair in chunks(text, 2)]
         cases.append(("CODE-128C", Format.Code128, text, code_128(105, values)))
 
+    cases += drawn[len(code_39) :]
+
     out = [COMMENT.format(what="Barcodes, from the first bar to the last: a 1 is dark.", more=READ)]
     for at, (name, format, text, dots) in enumerate(cases):
-        # To the reader a UPC-A is an EAN-13 that starts with 0, which it is.
-        read([[int(dot) for dot in dots]] * 20, format, f"0{text}" if name == "UPC-A" else text)
+        # To the reader a UPC-A is an EAN-13 that starts with 0, which it is, and the stars are not in the text.
+        seen = {"UPC-A": f"0{text}", "CODE-39": text.strip("*")}.get(name, text)
+        read([[int(dot) for dot in dots]] * 20, format, seen)
         out.append(f"\n[{name} {at}]\ntype: {name}\ntext: {quote(text)}\nbars: {dots}\n")
     (folder / "barcode.golden").write_text("".join(out))
 

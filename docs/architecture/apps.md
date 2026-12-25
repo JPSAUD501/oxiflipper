@@ -25,6 +25,8 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 
 **A game gives a `Content::Drawing`.** Then the canvas is all its own, and so is the work: it looks at the size and draws well in both ways to hold the device. The shell knows nothing of what is there, so OK does what the app says and the picture has no mark for it. Its title is all that an agent can read of it, so it says what counts, such as the lines so far. What is around the game, from the pause to the end, is lists again.
 
+**A game asks for its keys with `App::is_playing`.** Everywhere else OK counts as it comes up, because it can also be held, and nobody hears that an arrow came up: too late for a game. While `is_playing` is true, each key but Back is a `Press` as it goes down, a `Repeat` while it stays there and a `Release` as it comes up, and two of them can be down at once. It is true while the game runs, and false in its pause and at its end, where the lists want the keys as usual. Back stays `App::back`. `stage` does this for the tests. **The shell of the firmware does not yet,** and has to when the platform comes.
+
 **A game says when it goes on, with `App::wakes`,** and is not called before that. Time is a number in `With::now`, from a clock that goes round. When something covers the screen, `App::pause` says so, and a game does not go on by itself.
 
 ## Words
@@ -34,6 +36,8 @@ They are in one constant of the app, `Both<Words>`: a struct with a field for ea
 ## Files
 
 **They are those of Momentum's app,** in the same folder and with the same names, so a person can go back and forth. What an app reads there it reads here, also from older versions. What is new, such as the best of a game, goes in a file that Momentum's app never looks at. A setting that Momentum's app would not know never goes into a file of its own.
+
+**A file is its whole path.** The list of files goes into the folders of the app's folder, as Momentum's does. So `Answer::File` is `shop/Book.txt`, and there may be another `Book.txt` outside. What acts on a file keeps the path as it came. The name without folder and ending is only for the person, and `file_named` puts a new one in the same folder.
 
 **Nobody loses a file.** A save says whether it may take the place of something: `Over::Nothing` or `Over::Itself`. When it cannot be written whole, the one from before is still there. An app sees its own folder, and the one file that the person opened with it.
 
@@ -48,7 +52,9 @@ They are in one constant of the app, `Both<Words>`: a struct with a field for ea
 `About::origin` says how the app came to be, and there are two ways:
 
 - **`Origin::Follows`:** Momentum's app has a license that goes with GPL 3.0, and ours follows its source closely. Its authors keep their notice: `NOTICE` beside `Cargo.toml` has who they are, and the whole text when the license asks for it. It is a part of the app, so it goes wherever the app goes.
-- **`Origin::Behavior`:** the authors gave no license, so nobody may copy from it. Whoever writes ours does not open the source. They work from the README, the pictures, the lines of [the ledger](../product/parity/README.md) and the files that the app writes. Somebody else may record what it does, as a table of questions and answers.
+- **`Origin::Behavior`:** the authors gave no license, so nobody may copy from it. Whoever writes ours does not open the source. They work from the README, the pictures, the lines of [the ledger](../product/parity/README.md) and the files that the app writes.
+
+**An app from behavior begins with a record, by somebody who does not write it.** A README leaves things out: that of Counter does not say that OK counts too, nor how far it goes, and both were missing in ours. So before the first line of ours, somebody reads the source and writes lines in the ledger: on each screen what every key does, short and held, the limits and the first values, what is heard, felt and lit, and what is saved. They are facts in their own words, and no code. What the lines do not say is asked, and not guessed.
 
 A picture, a font, a sound or a list of words has a license of its own. One that is not clear is made again.
 

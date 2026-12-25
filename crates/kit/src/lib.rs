@@ -14,6 +14,7 @@
 mod about;
 mod app;
 mod files;
+mod path;
 mod random;
 mod scene;
 mod words;
@@ -21,6 +22,7 @@ mod words;
 pub use about::{About, Group, License, Origin};
 pub use app::{Answer, App, Ask, Change, With};
 pub use files::{Entry, Fault, Files, Over, Trouble, read_lines, save_lines};
+pub use path::{file_named, name_of};
 pub use random::Random;
 pub use scene::{Card, Scene, Step};
 pub use words::{Both, Language};

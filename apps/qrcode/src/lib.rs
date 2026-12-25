@@ -10,10 +10,11 @@ mod shape;
 mod words;
 
 use oxiflipper_design::{
-    Action, Area, Canvas, Content, Detail, Icon, Ink, Key, Line, List, Message, Name, Picture, Row, Touch, View, step,
+    Action, Area, Canvas, Content, Detail, Icon, Ink, Key, Line, List, Message, Name, Picture, Question, Row, Touch,
+    View, step,
 };
 use oxiflipper_kit::{About, Answer, App, Ask, Both, Card, Change, Group, Language, Origin, Scene, Step, With};
-use oxiflipper_kit::{License, Trouble};
+use oxiflipper_kit::{License, Trouble, file_named, name_of};
 use oxiflipper_qr::Code;
 
 use file::{ENDS, Problem, Text};
@@ -34,6 +35,10 @@ enum Screen {
     },
     Code,
     Details {
+        selected: usize,
+    },
+    /// Whether to lose a code that was not saved.
+    Sure {
         selected: usize,
     },
     Problem(Problem),
@@ -75,15 +80,14 @@ impl Shown {
     }
 }
 
-/// The name of a file, without its folder and its ending.
-fn name_of(file: &str) -> Line {
-    let name = file.rsplit('/').next().unwrap_or(file);
-    Line::from_format(format_args!("{}", name.strip_suffix(ENDS).unwrap_or(name)))
+fn line(text: &str) -> Line {
+    Line::from_format(format_args!("{text}"))
 }
 
 impl QrCode {
     fn load(&mut self, file: &str, with: &mut With<'_>) -> Change {
-        let shown = file::read(with.files, file).and_then(|(text, wish)| Shown::new(Some(name_of(file)), text, wish));
+        let name = line(name_of(file, ENDS));
+        let shown = file::read(with.files, file).and_then(|(text, wish)| Shown::new(Some(name), text, wish));
         self.screen = match shown {
             Ok(shown) => {
                 self.shown = Some(shown);
@@ -96,19 +100,15 @@ impl QrCode {
 
     fn save(&mut self, name: &str, with: &mut With<'_>) -> Change {
         let Some(shown) = &mut self.shown else { return Change::Stay };
-        let file = Line::from_format(format_args!("{name}{ENDS}"));
-        self.screen = match file::save(with.files, file.as_str(), &shown.text) {
+        let saved = file_named(name, ENDS, None).and_then(|file| file::save(with.files, file.as_str(), &shown.text));
+        self.screen = match saved {
             Ok(()) => {
-                shown.name = Some(name_of(file.as_str()));
+                shown.name = Some(line(name));
                 Screen::Code
             }
             Err(trouble) => Screen::NotSaved(trouble),
         };
         Change::Opened
-    }
-
-    fn unsaved(&self) -> Option<&Shown> {
-        self.shown.as_ref().filter(|shown| shown.name.is_none())
     }
 
     fn details<'a>(&self, shown: &'a Shown, selected: usize, words: &'a Words, show: &mut dyn FnMut(&View<'_>)) {
@@ -202,6 +202,17 @@ impl App for QrCode {
                 Step::Press(Key::Up),
             ],
         },
+        Scene {
+            name: "leaving a code that was not saved",
+            card: EXAMPLES,
+            steps: &[
+                Step::Press(Key::Down),
+                Step::Press(Key::Ok),
+                Step::Type("Hello"),
+                Step::Press(Key::Back),
+                Step::Press(Key::Back),
+            ],
+        },
         Scene { name: "no codes yet", card: Card::In(&[]), steps: &[Step::Press(Key::Ok)] },
         Scene { name: "no card", card: Card::Out, steps: &[Step::Press(Key::Ok)] },
         Scene {
@@ -252,7 +263,13 @@ impl App for QrCode {
                 show(&View::new(Name(name), Content::Drawing(&|canvas| draw(&shown.code, canvas))));
             }
             (Screen::Details { selected }, Some(shown)) => self.details(shown, selected, words, show),
-            (Screen::Problem(Problem::TooLong) | Screen::Code | Screen::Details { .. }, _) => {
+            (Screen::Sure { selected }, Some(shown)) => {
+                let answers = [Action::press(words.go_on), Action::press(words.leave)];
+                let question =
+                    Question { icon: Icon::Pencil, thing: Name(shown.text.as_str()), answers: &answers, selected };
+                show(&View::new(words.leave_it, Content::Question(question)));
+            }
+            (Screen::Problem(Problem::TooLong) | Screen::Code | Screen::Details { .. } | Screen::Sure { .. }, _) => {
                 show(&View::new(words.title, Content::Message(message(words.too_long, words.too_long_body))));
             }
             (Screen::Problem(Problem::File(fault)), _) => {
@@ -271,9 +288,7 @@ impl App for QrCode {
                 Change::Ask(Ask::File { title: words.saved, ends: ENDS, empty: words.none_yet })
             }
             (Screen::Home { .. }, _) if is_ok => {
-                // What was typed and not saved is there again.
-                let text = self.unsaved().map(|shown| Line::from_format(format_args!("{}", shown.text.as_str())));
-                Change::Ask(Ask::Text { title: words.text, longest: 64, text: text.unwrap_or_default() })
+                Change::Ask(Ask::Text { title: words.text, longest: 64, text: Line::default() })
             }
             (Screen::Home { selected }, _) => {
                 *selected = step(*selected, 2, touch);
@@ -282,6 +297,14 @@ impl App for QrCode {
             (screen @ Screen::Code, Some(_)) if matches!(touch, Touch::Press(Key::Right | Key::Ok)) => {
                 *screen = Screen::Details { selected: 0 };
                 Change::Opened
+            }
+            (Screen::Sure { selected }, _) if is_ok => {
+                self.screen = if *selected == 0 { Screen::Code } else { Screen::Home { selected: NEW } };
+                Change::Returned
+            }
+            (Screen::Sure { selected }, _) => {
+                *selected = step(*selected, 2, touch);
+                Change::Moved
             }
             (Screen::Details { selected }, Some(shown)) => {
                 let is_sideways = matches!(touch, Touch::Press(Key::Left | Key::Right));
@@ -309,10 +332,12 @@ impl App for QrCode {
 
     fn back(&mut self, _with: &mut With<'_>) -> Option<Change> {
         self.screen = match self.screen {
-            Screen::Details { .. } | Screen::NotSaved(_) => Screen::Code,
-            Screen::Code | Screen::Problem(_) if !self.has_no_home => {
-                Screen::Home { selected: if self.unsaved().is_some() { NEW } else { SAVED } }
+            Screen::Details { .. } | Screen::NotSaved(_) | Screen::Sure { .. } => Screen::Code,
+            Screen::Code if self.shown.as_ref().is_some_and(|shown| shown.name.is_none()) => {
+                self.screen = Screen::Sure { selected: 0 };
+                return Some(Change::Opened);
             }
+            Screen::Code | Screen::Problem(_) if !self.has_no_home => Screen::Home { selected: SAVED },
             _ => return None,
         };
         Some(Change::Returned)
@@ -320,7 +345,7 @@ impl App for QrCode {
 
     fn answered(&mut self, answer: Answer<'_>, with: &mut With<'_>) -> Change {
         match answer {
-            Answer::File(file) => self.load(file, with),
+            Answer::File(file) => self.load(file.as_str(), with),
             Answer::Name(name) => self.save(name, with),
             Answer::Text(text) => match Text::new(text).and_then(|text| Shown::new(None, text, Wish::default())) {
                 Ok(shown) => {
