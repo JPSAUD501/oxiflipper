@@ -219,9 +219,10 @@ impl<'a> Emulated<'a> {
     }
 
     fn add(&mut self, at: u8, more: u32) -> bool {
-        let counter = self.card.counters.get_mut(usize::from(at)).and_then(Option::as_mut);
-        let Some(counter) = counter.filter(|counter| **counter + more <= MOST) else { return false };
-        *counter += more;
+        let Some(Some(counter)) = self.card.counters.get_mut(usize::from(at)) else { return false };
+        // One from a file can be larger than any of a tag.
+        let Some(sum) = counter.checked_add(more).filter(|sum| *sum <= MOST) else { return false };
+        *counter = sum;
         self.has_changed |= more != 0;
         true
     }
