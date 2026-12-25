@@ -76,16 +76,30 @@ MOMENTUM_SOURCES := \
 	lib/subghz/blocks/*.c lib/subghz/protocols/*.c \
 	lib/infrared/encoder_decoder/*.c lib/infrared/encoder_decoder/*/*.c lib/infrared/signal/infrared_signal.c))))
 
-# The readers and cards of ISO14443, with a radio of our own in src/nfc_base.c. They are one piece with one door, so that
-# another radio can be beside this one.
-BLOCKS := $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
-	$(wildcard $(MOMENTUM)/lib/nfc/protocols/iso14443_*/*_$(side).c))) $(OBJECTS)/ours/src/nfc_base.o
+# Readers and cards, each family with a radio of our own in the file of its name. A piece has one door, `answer_` and its
+# name, so that another radio can be beside this one.
+RADIOS := nfc_base nfc_ultralight
+both_sides = $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
+	$(wildcard $(MOMENTUM)/lib/nfc/protocols/$(1)/*_$(side).c)))
 
-OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, $(filter-out src/nfc_base.c, $(wildcard src/*.c shim/*.c)))
+nfc_base_PARTS := $(call both_sides,iso14443_*)
+
+# One parser of NDEF for each place where a message can be.
+ndef_of_ultralight := 1
+ndef_of_classic := 2
+ndef_of_slix := 3
+ndef_of_type_4 := 4
+NDEF := $(patsubst %, $(OBJECTS)/ndef/ndef_of_%.o, ultralight classic slix type_4)
+nfc_ultralight_PARTS := $(NDEF) $(foreach family, iso14443_3a mf_ultralight type_4_tag ntag4xx mf_desfire, \
+	$(call both_sides,$(family))) $(patsubst %, $(OBJECTS)/theirs/%.o, lib/nfc/helpers/nxp_native_command \
+	lib/toolbox/pretty_format applications/main/nfc/helpers/mf_ultralight_auth)
+
+OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, \
+	$(filter-out $(RADIOS:%=src/%.c), $(wildcard src/*.c shim/*.c)))
 THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES))
 
 .PHONY: record
-$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(OBJECTS)/nfc_base.o
+$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(RADIOS:%=$(OBJECTS)/%.o)
 	@gcc -m32 -static $(LIBRARIES) $^ -o $@ -lm
 
 record: $(FOLDER)/oracle
@@ -96,9 +110,15 @@ $(OBJECTS)/momentum.o: $(THEIR_OBJECTS) shim/symbols.txt
 	@ld -r -m elf_i386 $(THEIR_OBJECTS) -o $@
 	@objcopy --redefine-syms=shim/symbols.txt $@
 
-$(OBJECTS)/nfc_base.o: $(BLOCKS) shim/symbols.txt
-	@ld -r --force-group-allocation -m elf_i386 $(BLOCKS) -o $@
-	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_nfc_base $@
+.SECONDEXPANSION:
+$(RADIOS:%=$(OBJECTS)/%.o): $(OBJECTS)/%.o: $(OBJECTS)/ours/src/%.o $$($$*_PARTS) shim/symbols.txt
+	@ld -r --force-group-allocation -m elf_i386 $(filter %.o, $^) -o $@
+	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_$* $@
+
+$(NDEF): $(OBJECTS)/ndef/%.o: $(MOMENTUM)/applications/main/nfc/plugins/supported_cards/ndef.c Makefile
+	@mkdir -p $(@D)
+	@gcc $(THEIRS) $(SYSROOT) $(addprefix -I$(MOMENTUM)/lib/, flipper_application bit_lib) -DNDEF_PROTO=$($*) \
+		-Dndef_plugin_ep=$* $(foreach part, record message tlv, -Dndef_parse_$(part)=$*_$(part)) -MMD -c $< -o $@
 
 $(OBJECTS)/ours/%.o: %.c Makefile
 	@mkdir -p $(@D)
@@ -139,4 +159,5 @@ $(OBJECTS)/theirs/$(LAST_SETTINGS).o: $(MOMENTUM)/$(LAST_SETTINGS).c Makefile
 $(OBJECTS)/theirs/lib/subghz/devices/cc1101_configs.o: THEIRS += -I$(MOMENTUM)/lib/drivers
 $(OBJECTS)/ours/src/subghz_engine.o: OURS += -I$(MOMENTUM)/$(dir $(LAST_SETTINGS))
 
--include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) $(BLOCKS:.o=.d)
+-include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) \
+	$(foreach radio, $(RADIOS), $($(radio)_PARTS:.o=.d) $(OBJECTS)/ours/src/$(radio).d)

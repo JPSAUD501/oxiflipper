@@ -9,8 +9,8 @@ pub const WRITE: u8 = 0xA2;
 /// The older form of a write, with the page first and then 16 bytes, of which 4 count.
 pub const OLD_WRITE: u8 = 0xA0;
 /// All 64 bytes of the fast memory of an NTAG I2C Plus.
-pub const FAST_WRITE: [u8; 3] = [0xA6, 0xF0, 0xFF];
-pub const SIGNATURE: [u8; 2] = [0x3C, 0x00];
+pub const FAST_WRITE: u8 = 0xA6;
+pub const SIGNATURE: u8 = 0x3C;
 pub const COUNTER: u8 = 0x39;
 pub const ADD: u8 = 0xA5;
 pub const TEARING: u8 = 0x3E;

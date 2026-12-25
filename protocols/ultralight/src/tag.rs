@@ -178,16 +178,17 @@ impl<'a> Emulated<'a> {
         if self.show(page, settings.as_ref()).is_none() {
             return REFUSED;
         }
-        let mut at = page;
+        let mut next = Some(page);
         for _ in 0..4 {
-            let is_hole = self.card.model.has_sectors() && self.page_at(at).is_none();
-            let shown = self.show(at, settings.as_ref()).or(is_hole.then_some([0; 4])).unwrap_or_else(|| {
+            let shown = next.and_then(|at| self.show(at, settings.as_ref()));
+            let is_hole = self.card.model.has_sectors() && next.is_none_or(|at| self.page_at(at).is_none());
+            let shown = shown.or(is_hole.then_some([0; 4])).unwrap_or_else(|| {
                 // It starts again after the last page that it may show.
-                at = 0;
+                next = Some(0);
                 self.show(0, settings.as_ref()).unwrap_or_default()
             });
             answer.extend(&shown);
-            at = at.wrapping_add(1);
+            next = next.and_then(|at| at.checked_add(1));
         }
         self.count_reading(settings.as_ref());
         Said::This
@@ -349,15 +350,18 @@ impl<'a> Emulated<'a> {
                 answer.extend(&self.card.version);
                 Said::This
             }
-            _ if command == command::SIGNATURE && model.has_signature() => {
+            [command::SIGNATURE, _] if model.has_signature() => {
                 answer.extend(&self.card.signature);
                 Said::This
             }
             [command::PASSWORD, a, b, c, d] => self.check_password([a, b, c, d], answer),
-            _ if command == command::KEY && model == Model::UltralightC => self.start_proof(answer),
-            _ if command == command::SECTOR && model.has_sectors() => {
-                self.doing = Doing::Sector;
-                Said::Yes
+            _ if command == command::KEY => match model {
+                Model::UltralightC => self.start_proof(answer),
+                _ => REFUSED,
+            },
+            _ if command == command::SECTOR => {
+                self.doing = if model.has_sectors() { Doing::Sector } else { Doing::Nothing };
+                yes_if(model.has_sectors())
             }
             [command::COUNTER, at] => {
                 let is_shown = match model.counters() {
@@ -399,26 +403,13 @@ impl<'a> Emulated<'a> {
                     None => Said::NoCommand,
                 }
             }
-            _ => match command.strip_prefix(&command::FAST_WRITE).map(<[Page; 16]>::try_from_pages) {
-                Some(Some(memory)) if model.is_plus() => {
-                    self.fast_memory = Some(memory);
-                    Said::Yes
-                }
-                _ => Said::NoCommand,
-            },
+            [command::FAST_WRITE, first, last, ref bytes @ ..] if model.is_plus() && bytes.len() == 64 => {
+                let is_all = (first, last) == (FAST_MEMORY, 0xFF);
+                self.fast_memory = is_all.then(|| bytes.as_chunks().0.try_into().ok()).flatten().or(self.fast_memory);
+                yes_if(is_all)
+            }
+            _ => Said::NoCommand,
         }
-    }
-}
-
-/// The pages in the bytes of a frame, when these are just as many.
-trait FromPages: Sized {
-    fn try_from_pages(bytes: &[u8]) -> Option<Self>;
-}
-
-impl FromPages for [Page; 16] {
-    fn try_from_pages(bytes: &[u8]) -> Option<Self> {
-        let (pages, rest) = bytes.as_chunks();
-        pages.try_into().ok().filter(|_| rest.is_empty())
     }
 }
 

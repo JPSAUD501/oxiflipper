@@ -86,7 +86,8 @@ impl<'a> Writing<'a> {
         }
     }
 
-    /// The pages that are not as in the card, because the tag did not let them be written.
+    /// The pages that are not as in the card. The tag did not let them be written, or it shows something else there: an NTAG can
+    /// lay its number and its counter over them.
     pub fn stayed(&self) -> impl Iterator<Item = u16> {
         (0..self.stayed.total()).filter(|at| self.stayed.has(*at))
     }
@@ -177,7 +178,7 @@ impl Dialog<a::Identity> for Writing<'_> {
     }
 
     fn told(&mut self, told: Told<'_>) {
-        let said = match self.link.told(told) {
+        let said = match self.link.told(told, matches!(self.stage, Stage::Find(_))) {
             Said::NotYet => return,
             // To a question about the model, silence is an answer.
             Said::Lost(trouble) if !matches!(self.stage, Stage::Find(_)) || trouble != Trouble::Silent => {

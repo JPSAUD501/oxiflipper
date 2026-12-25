@@ -14,6 +14,9 @@ const NO_ANSWER: Cycles = Cycles::micros(1500);
 
 /// How often a question is asked in all, when nothing comes back that makes sense.
 const TRIES: u8 = 3;
+/// The same for what tells the models apart, where silence is an answer too. One that was only bad air would leave a card with
+/// the wrong model.
+const TRIES_TO_FIND: u8 = 5;
 
 /// What opens a tag.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -58,7 +61,11 @@ pub enum Said<'a> {
 pub struct Link {
     is_awake: bool,
     losses: u8,
-    sector: u8,
+    /// None is when it is not sure any more. Not every tag goes back to the first one when it is chosen again: Momentum's
+    /// does not.
+    sector: Option<u8>,
+    /// No question was answered in this sector yet, so a no can also be that of a tag that still waits to hear which one.
+    is_new_there: bool,
     doing: Doing,
     secret: Option<Secret>,
     /// Whether one that got no answer may be sent again, because the tag does not count the wrong ones.
@@ -85,7 +92,8 @@ impl Link {
         Self {
             is_awake: false,
             losses: 0,
-            sector: 0,
+            sector: Some(0),
+            is_new_there: false,
             doing: Doing::Question,
             secret: None,
             may_repeat: false,
@@ -97,7 +105,8 @@ impl Link {
 
     /// The tag was chosen, which makes it forget everything.
     pub fn woke(&mut self) {
-        (self.is_awake, self.is_open, self.sector) = (true, false, 0);
+        (self.is_awake, self.is_open) = (true, false);
+        self.sector = self.sector.filter(|sector| *sector == 0);
         self.doing = Doing::Question;
     }
 
@@ -160,9 +169,9 @@ impl Link {
                         }
                     };
                 }
-                (_, Some(sector)) if sector != self.sector => {
+                (_, sector @ Some(there)) if sector != self.sector => {
                     question.extend(&command::SECTOR);
-                    self.doing = Doing::Sector(sector);
+                    self.doing = Doing::Sector(there);
                 }
                 _ => {
                     self.doing = Doing::Question;
@@ -178,21 +187,24 @@ impl Link {
         Ask::Send(Question::new(ANSWER))
     }
 
-    pub fn told<'a>(&mut self, told: Told<'a>) -> Said<'a> {
+    pub fn told<'a>(&mut self, told: Told<'a>, is_finding: bool) -> Said<'a> {
+        let tries = if is_finding { TRIES_TO_FIND } else { TRIES };
         let doing = mem::replace(&mut self.doing, Doing::Question);
         let said = match told {
             Told::Checked(bytes) => Said::Bytes(bytes),
             Told::Raw(frame) if frame.bits() == 4 => match frame.bytes() {
                 [command::YES] => Said::Yes,
                 // It heard something else, so it is asked again. Some say this to a command that they do not know.
-                [command::NOT_UNDERSTOOD] if self.losses + 1 < TRIES => Said::Lost(Trouble::Damaged),
+                [command::NOT_UNDERSTOOD] if self.losses + 1 < tries => Said::Lost(Trouble::Damaged),
                 _ => Said::No,
             },
             Told::Raw(_) | Told::Broken => Said::Lost(Trouble::Damaged),
             Told::Silence => Said::Lost(Trouble::Silent),
         };
         match (doing, said) {
-            (Doing::SectorEnd(sector), Said::Lost(Trouble::Silent)) => self.sector = sector,
+            (Doing::SectorEnd(sector), Said::Lost(Trouble::Silent)) => {
+                (self.sector, self.is_new_there) = (Some(sector), true);
+            }
             (Doing::Sector(sector), Said::Yes) => self.doing = Doing::SectorEnd(sector),
             (Doing::Password, Said::Bytes(&[first, second])) => {
                 self.answer = [first, second];
@@ -202,18 +214,22 @@ impl Link {
             (Doing::Proof([_, before]), Said::Bytes(&[0, ref theirs @ ..])) if theirs.len() == 8 => {
                 self.check_proof(before, theirs);
             }
-            (_, Said::Lost(trouble)) => return self.lose(doing, trouble),
+            (_, Said::Lost(trouble)) => return self.lose(doing, trouble, tries),
             (Doing::Password | Doing::Key | Doing::Proof(_), _) => {
                 self.login = Login::Wrong;
                 (self.is_awake, self.losses) = (false, 0);
+            }
+            (_, Said::No) if self.is_new_there && self.losses + 1 < tries => {
+                self.losses += 1;
+                (self.is_awake, self.sector, self.is_new_there) = (false, None, false);
             }
             (_, Said::No) => {
                 (self.is_awake, self.losses) = (false, 0);
                 return Said::No;
             }
-            (Doing::Sector(_) | Doing::SectorEnd(_), _) => return self.lose(doing, Trouble::Unexpected),
+            (Doing::Sector(_) | Doing::SectorEnd(_), _) => return self.lose(doing, Trouble::Unexpected, tries),
             (_, said) => {
-                self.losses = 0;
+                (self.losses, self.is_new_there) = (0, false);
                 return said;
             }
         }
@@ -250,11 +266,11 @@ impl Link {
         }
     }
 
-    fn lose<'a>(&mut self, doing: Doing, trouble: Trouble) -> Said<'a> {
+    fn lose<'a>(&mut self, doing: Doing, trouble: Trouble, tries: u8) -> Said<'a> {
         self.is_awake = false;
         self.losses += 1;
         let is_login = matches!(doing, Doing::Password | Doing::Key | Doing::Proof(_)) && self.login != Login::Right;
-        if self.losses < TRIES && (!is_login || self.may_repeat) {
+        if self.losses < tries && (!is_login || self.may_repeat) {
             return Said::NotYet;
         }
         self.losses = 0;

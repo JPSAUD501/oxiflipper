@@ -10,7 +10,10 @@ publish.workspace = true
 [dependencies]
 oxiflipper-files.workspace = true
 oxiflipper-golden.workspace = true
+oxiflipper-ndef = { path = "../../../protocols/ndef" }
 oxiflipper-nfc = { path = "../../../protocols/nfc" }
+oxiflipper-type4 = { path = "../../../protocols/type4" }
+oxiflipper-ultralight = { path = "../../../protocols/ultralight" }
 serde_json = "1.0"
 
 [lints]

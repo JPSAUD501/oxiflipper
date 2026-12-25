@@ -377,6 +377,7 @@ static _Noreturn void serve(char* line) {
         {"subghz-engine", answer_subghz_engine},
         {"nfc", answer_nfc},
         {"nfc-base", answer_nfc_base},
+        {"nfc-ultralight", answer_nfc_ultralight},
         {"u2f", answer_u2f},
     };
 

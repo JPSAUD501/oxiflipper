@@ -171,12 +171,14 @@ impl<'a> Reading<'a> {
     fn keep_pages(&mut self, at: u16, bytes: &[u8]) {
         let (count, is_fast) = self.span(at);
         let hidden = self.card.model().hidden();
-        let first =
-            self.card.model().place(at).and_then(|(place, _)| self.card.model().page_at(Place { page: 0, ..place }));
+        let sector = self.card.model().place(at).map_or(0, |(place, _)| place.sector);
+        let first = self.card.model().page_at(Place { sector, page: 0 });
         for (page, bytes) in (at..at + count).zip(bytes.as_chunks::<4>().0) {
-            // After the last page that it shows, a tag starts again with the first one of the sector. When the two look the same, the page is
-            // asked for by itself: only then is it surely not the first one.
-            if page != at && !is_fast && first.and_then(|first| self.card.page(first)) == Some(*bytes) {
+            // After the last page that it shows, a tag starts again with the first one, and Momentum's does so in every sector
+            // with the first of all. When the two look the same, the page is asked for by itself: only then is it surely not
+            // that one.
+            let is_first = |first: Option<u16>| first.and_then(|first| self.card.page(first)) == Some(*bytes);
+            if page != at && !is_fast && (is_first(first) || is_first(Some(0))) {
                 break;
             }
             if !hidden.contains(&page) {
@@ -211,7 +213,7 @@ impl Dialog<a::Identity> for Reading<'_> {
         }
         match self.stage {
             Stage::Find(find) => find.ask(question),
-            Stage::Signature => question.extend(&command::SIGNATURE),
+            Stage::Signature => question.extend(&[command::SIGNATURE, 0]),
             Stage::Pages(at) => {
                 let page = place.map_or(0, |place| place.page);
                 match self.span(at) {
@@ -227,13 +229,15 @@ impl Dialog<a::Identity> for Reading<'_> {
     }
 
     fn told(&mut self, told: Told<'_>) {
-        let said = self.link.told(told);
+        let said = self.link.told(told, matches!(self.stage, Stage::Find(_)));
         if let Said::NotYet = said {
             return;
         }
         self.stage = match self.stage {
-            // It is not a no, so it says nothing about the model.
-            Stage::Find(_) if matches!(said, Said::Lost(Trouble::Damaged)) => {
+            // It is not a no. Silence can be one: some tags say nothing to what they do not know.
+            Stage::Find(_) | Stage::Signature | Stage::Counter(_) | Stage::Tearing(_)
+                if matches!(said, Said::Lost(Trouble::Damaged)) =>
+            {
                 self.trouble = Some(Trouble::Damaged);
                 self.stage
             }
