@@ -8,8 +8,8 @@ use std::sync::LazyLock;
 use oxiflipper_golden::Case;
 use oxiflipper_signal::{Encoder, Pulse, Repeat};
 use oxiflipper_subghz::{
-    Code, Fact, Key, Learning, MakerKey, Name, Needs, New, Owner, Press, Protocol, Remote, Search, Secret, Sender,
-    Signal, Step,
+    Code, Fact, Key, Learning, MakerKey, Name, Needs, New, Owner, Press, Protocol, Refused, Remote, Search, Secret,
+    Sender, Signal, Step,
 };
 
 use crate::support::{START, hear, joined, open, pulse, text, updated, write};
@@ -19,7 +19,7 @@ pub struct Tested {
     /// What a person reads of a code in the other firmware.
     pub text: fn(&Code, &[Fact]) -> String,
     /// Cases of `encode` where upstream sends something else than the remote would, so ours has to differ. What we send
-    /// is only heard again then.
+    /// is only heard again then. A line of `presses` can be here too, and is not asked.
     pub better: &'static [&'static str],
 }
 
@@ -174,23 +174,44 @@ impl Tested {
             }
             let heard = heard.unwrap_or_else(|| panic!("{name} is not heard"));
             let (owned, found) = self::secret(&heard);
-            assert_eq!(self.say(&owned, &found), text(case, "heard_text"), "{name}");
+            if heard.protocol() == self.protocol {
+                assert_eq!(self.say(&owned, &found), text(case, "heard_text"), "{name}");
+            }
             if case.find("heard").is_some() {
                 assert_eq!(write(owned.lines()), text(case, "heard"), "{name}");
             }
+            // Two protocols can fit the same signal, and hear it by turns.
+            let mut protocols = vec![heard.protocol()];
+            let mut later = Vec::new();
+            for code in hear(recorded.iter().copied().map(pulse)) {
+                if !protocols.contains(&code.protocol()) {
+                    protocols.push(code.protocol());
+                    later.push(write(code.lines()));
+                }
+            }
+            let expected: Vec<Vec<u8>> = case.all("heard_later").map(oxiflipper_golden::unquote).collect();
+            assert_eq!(later, expected.iter().map(|file| String::from_utf8_lossy(file)).collect::<Vec<_>>(), "{name}");
+
             let is_heard = |percent: &u32| first(*percent).is_some_and(|code| code.is_same(&heard));
             let at: Vec<u32> = (60..=140).step_by(4).filter(is_heard).collect();
             assert_eq!(at, percents(case.get("heard_at_percent")), "{name}");
 
             for (field, key) in [("up", Key::Up), ("down", Key::Down), ("left", Key::Left), ("right", Key::Right)] {
-                let Ok(other) = code.press(&Press { key, ..press }, &secret) else {
-                    assert_eq!(case.find(field), None, "{name}");
-                    continue;
+                let other = match code.press(&Press { key, ..press }, &secret) {
+                    Ok(other) => other,
+                    Err(error) => {
+                        assert_eq!(case.find(field), None, "{name}");
+                        let is_offered = code.button(key, &secret).is_some();
+                        assert_eq!(is_offered, error != Refused::NoSuchButton, "{name} {field}");
+                        continue;
+                    }
                 };
                 let expected = case.find(field).map_or(after.clone(), |_| START.to_owned() + &text(case, field));
                 assert_eq!(updated(&file, &other.sent), expected, "{name} {field}");
                 // The button that was saved stays. Only its counter moves, and not when another one teaches a receiver.
-                assert!([code, sending.kept].contains(&other.kept), "{name} {field}");
+                let is_that_button = code.button(key, &secret) == code.button(Key::Ok, &secret);
+                let kept = if is_that_button { vec![other.sent] } else { vec![code, sending.kept] };
+                assert!(kept.contains(&other.kept), "{name} {field}");
             }
         });
     }
@@ -213,9 +234,11 @@ impl Tested {
                 }),
                 _ => secret(&saved).1,
             };
-            // Upstream does not always take the button that it is asked for.
+            // Upstream does not always take the button that it is asked for, and some protocols count once before they
+            // write the file.
             let button = saved.button(Key::Ok, &secret).expect("it has one");
-            let remote = Remote { serial: number(serial).into(), button, counter: Some(number(counter)) };
+            let counted = saved.remote(&secret).and_then(|remote| remote.counter);
+            let remote = Remote { serial: number(serial).into(), button, counter: counted.or(Some(number(counter))) };
             let seed = Some(number(seed)).filter(|seed| *seed != 0);
             let new = New { protocol: self.protocol, bits: saved.bits(), remote, seed };
             let code = new.code(&secret).expect("it can be made");
@@ -225,6 +248,23 @@ impl Tested {
             } else {
                 assert_eq!(write(code.lines()), file, "{}", case.name());
             }
+        });
+    }
+
+    /// What "Add manually" makes in one step upstream, from the numbers that a person would give here. For a protocol
+    /// that keeps how fast it is, that is one of these numbers.
+    pub fn makes_what_is_added_by_hand(&self) {
+        let from = format!("by hand {} ", self.protocol.name());
+        self.each("subghz/encode", |case| {
+            if !case.name().starts_with(&from) {
+                return;
+            }
+            let file = text(case, "file");
+            let (saved, _) = code_of(&(START.to_owned() + &file));
+            let remote = saved.remote(&Secret::None).expect("it has a serial");
+            let new = New { protocol: self.protocol, bits: saved.bits(), remote, seed: None };
+            let code = new.code(&Secret::None).expect("it can be made");
+            assert_eq!(write(code.with(*saved.extra()).lines()), file, "{}", case.name());
         });
     }
 
@@ -251,17 +291,24 @@ impl Tested {
         for (key, value) in case.fields() {
             let expected: Vec<&str> = value.split(' ').collect();
             let (what, which) = key.split_once(' ').unwrap_or_default();
+            let step = |key| match which {
+                "-2147483647" => Press { step: Step::AroundZero, ..Press::of(key) },
+                _ => Press { step: Step::By(which.parse().expect("it is a number")), ..Press::of(key) },
+            };
             let press = match what {
-                "step" if which == "-2147483647" => Press { step: Step::AroundZero, ..Press::of(Key::Ok) },
-                "step" => Press { step: Step::By(which.parse().expect("it is a number")), ..Press::of(Key::Ok) },
+                "step" => step(Key::Ok),
+                "up" => step(Key::Up),
                 "mode" => Press { mode: which.parse().expect("it is a number"), ..Press::of(Key::Ok) },
                 "button" => {
-                    let is_it = |code: &&Code| read_out(&say(code), "Btn:") == which;
+                    // The code that teaches a receiver may say no button.
+                    let button =
+                        |code: &Code| say(code).contains("Btn:").then(|| read_out(&say(code), "Btn:").to_owned());
+                    let is_it = |code: &&Code| button(code).as_deref() == Some(which);
                     let from = *known.iter().find(is_it).unwrap_or_else(|| panic!("no key leads to {which}"));
                     let mut buttons = Vec::new();
                     for key in [Key::Up, Key::Down, Key::Left, Key::Right] {
                         let sent = from.press(&Press::of(key), &secret).ok().map(|sending| sending.sent);
-                        buttons.push(sent.map_or(which.to_owned(), |sent| read_out(&say(&sent), "Btn:").to_owned()));
+                        buttons.push(sent.as_ref().and_then(button).unwrap_or(which.to_owned()));
                         known.extend(sent);
                     }
                     // Upstream has two ways to say that a key does nothing, and one of them sends what was saved.
@@ -272,9 +319,12 @@ impl Tested {
                 }
                 _ => continue,
             };
+            if self.better.contains(&key) {
+                continue;
+            }
             let mut code = code;
             for counter in expected {
-                code = code.press(&press, &secret).expect("it can be sent").kept;
+                code = code.press(&press, &secret).expect("it can be sent").sent;
                 assert_eq!(read_out(&say(&code), "Cnt:"), counter, "{} {key}", case.name());
             }
         }

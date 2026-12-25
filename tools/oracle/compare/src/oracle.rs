@@ -16,9 +16,10 @@ pub struct Oracle {
     questions: ChildStdin,
     answers: BufReader<ChildStdout>,
     troubles: Vec<String>,
+    last: String,
 }
 
-/// Why an answer is not recorded. All of these are defects of Momentum, or of a question that no Flipper would ask.
+/// Why an answer is not to be used. All of these are defects of Momentum, or of a question that no Flipper would ask.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Trouble {
     /// Momentum stopped the device, or would have hung.
@@ -37,19 +38,21 @@ impl fmt::Display for Trouble {
 }
 
 impl Oracle {
-    pub fn start(folder: &Path) -> Self {
+    /// Starts the one that `make -C tools/oracle` built.
+    pub fn start() -> Self {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/oracle");
         let path = folder.join("oracle");
-        let mut program = Command::new(&path)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap_or_else(|error| panic!("{}: {error}. Run make -C tools/oracle", path.display()));
+        let mut program =
+            Command::new(&path).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap_or_else(|error| {
+                panic!("{}: {error}. Run tools/oracle/fetch.sh and make -C tools/oracle", path.display())
+            });
         Self {
-            folder: folder.to_owned(),
+            folder,
             questions: program.stdin.take().expect("it is piped"),
             answers: BufReader::new(program.stdout.take().expect("it is piped")),
             program,
             troubles: Vec::new(),
+            last: String::new(),
         }
     }
 
@@ -58,8 +61,9 @@ impl Oracle {
         self.folder.join("momentum").join(path)
     }
 
-    /// Asks one question. A refused one is a mistake in the recorder.
+    /// Asks one question. A refused one is a mistake of whoever asks.
     pub fn ask<T: DeserializeOwned>(&mut self, question: &str) -> Result<T, Trouble> {
+        question.clone_into(&mut self.last);
         writeln!(self.questions, "{question}").expect("the oracle listens");
         let mut line = String::new();
         self.answers.read_line(&mut line).expect("the oracle answers");
@@ -80,6 +84,11 @@ impl Oracle {
         };
         self.note(format!("{trouble}: {}", shorten(question)));
         Err(trouble)
+    }
+
+    /// The last question, as it can be asked by hand.
+    pub fn last_question(&self) -> &str {
+        &self.last
     }
 
     /// Writes down something that a person has to look at.
