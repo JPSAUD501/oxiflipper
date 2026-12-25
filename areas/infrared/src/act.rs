@@ -14,7 +14,7 @@ use crate::{
     keys::{Called, Keys, Learned, Mark, Names, Purpose, Slot, State},
     screen::{
         ANSWERS, Asked, CARRIERS, Does, EditRow, Goal, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Library,
-        Naming, OPTIONS, Pressed, ROOT, SECOND, Screen, Sent, Source, VERTICAL, Write,
+        Naming, OPTIONS, Pressed, ROOT, SECOND, Screen, Sent, Source, VERTICAL, Wanted, Write,
     },
     words,
     work::{Edit, How, To, What, Which, Work},
@@ -939,7 +939,13 @@ impl Infrared {
                 let what = What::Numbered { path: path(), name: self.keys.name(*at), number: *number };
                 Some(send(what, How::Held))
             }
-            Screen::Sending { what, times } => Some(send(what.clone(), How::Times(*times))),
+            Screen::Sending { what, times } => {
+                let what = match what {
+                    Wanted::Named(name) => What::Named { path: path(), name: name.clone() },
+                    Wanted::Message(message) => What::Message(*message),
+                };
+                Some(send(what, How::Times(*times)))
+            }
             Screen::Asked(Asked::List { name, from }) => {
                 Some(Work::List { path: path(), name: name.clone(), from: *from })
             }

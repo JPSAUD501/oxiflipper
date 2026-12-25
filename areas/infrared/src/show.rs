@@ -16,10 +16,10 @@ use crate::{
     keys::{Keys, Learned, Purpose, State},
     screen::{
         Asked, CARRIERS, Does, EditRow, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Naming, OPTIONS,
-        Pressed, ROOT, Screen, Sent, Source, VERTICAL, Write,
+        Pressed, ROOT, Screen, Sent, Source, VERTICAL, Wanted, Write,
     },
     words,
-    work::{HearAs, What},
+    work::HearAs,
 };
 
 type See<'a> = Sight<'a, Options>;
@@ -256,10 +256,10 @@ impl Infrared {
             Screen::Sending { what, .. } => {
                 let title = self.title(sight.language());
                 let title = match what {
-                    What::Named { name, .. } if !name.as_str().is_empty() => {
+                    Wanted::Named(name) if !name.as_str().is_empty() => {
                         Line::from_format(format_args!("{}, {}", title.as_str(), name.as_str()))
                     }
-                    What::Message(message) => {
+                    Wanted::Message(message) => {
                         let (address, command) = (message.address(), message.command());
                         Line::from_format(format_args!("{} {address:02X} {command:02X}", message.protocol().name()))
                     }

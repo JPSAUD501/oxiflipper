@@ -10,8 +10,8 @@ use crate::{
     Gave, Infrared, Options, REMOTE,
     button::Kind,
     keys::{Heard, Keys, Learned, Mark, Names, Slot},
-    screen::{Asked, Goal, Screen},
-    work::{Edit, HearAs, ROWS, What, Which},
+    screen::{Asked, Goal, Screen, Wanted},
+    work::{Edit, HearAs, ROWS, Which},
 };
 
 type Result<T> = core::result::Result<T, ProblemCode>;
@@ -54,16 +54,15 @@ impl Infrared {
         let gave = Gave { operation, ..Gave::default() };
         let area = match request {
             Request::SignalSend(asked) => {
-                let area = of(asked.path)?;
-                let what = What::Named { path: area.path.clone(), name: whole(asked.button, ProblemCode::NotFound)? };
-                Self { screen: Screen::Sending { what, times: asked.times.max(1) }, ..area }
+                let what = Wanted::Named(whole(asked.button, ProblemCode::NotFound)?);
+                Self { screen: Screen::Sending { what, times: asked.times.max(1) }, ..of(asked.path)? }
             }
             Request::InfraredFacts(asked) => {
                 let name = whole(asked.button, ProblemCode::NotFound)?;
                 Self { screen: Screen::Asked(Asked::List { name, from: asked.from }), ..of(asked.path)? }
             }
             Request::InfraredSend(asked) => {
-                let what = What::Message(message(asked.protocol, asked.address, asked.command)?);
+                let what = Wanted::Message(message(asked.protocol, asked.address, asked.command)?);
                 Self { screen: Screen::Sending { what, times: asked.times.max(1) }, ..of("")? }
             }
             Request::InfraredTry(asked) => {

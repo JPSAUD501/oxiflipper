@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Icon, Key, Keyboard, Line, Scroll, Text};
+use oxiflipper_infrared::Message;
 use oxiflipper_ui::Both;
 
 use crate::{
     Looks, Trouble,
     button::{Button, Kind},
-    work::{Edit, NAME, What},
+    work::{Edit, NAME},
 };
 
 pub enum Screen {
@@ -133,7 +134,7 @@ pub enum Screen {
     },
     /// A program asked for it.
     Sending {
-        what: What,
+        what: Wanted,
         times: u32,
     },
     Sent,
@@ -151,6 +152,14 @@ pub enum Screen {
         before: Goal,
         scroll: Scroll,
     },
+}
+
+/// What a program wants to send.
+#[derive(Clone)]
+pub enum Wanted {
+    /// The button of the remote that is open.
+    Named(Text<NAME>),
+    Message(Message),
 }
 
 /// What a program asked for that has no other screen.
