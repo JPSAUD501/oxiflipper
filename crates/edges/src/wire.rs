@@ -96,12 +96,14 @@ pub struct Responder<K> {
     fell: Option<u32>,
     /// It has to be pulled for this long when the alarm rings.
     pull: Option<u32>,
+    /// The key itself holds the wire low now.
+    is_pulling: bool,
 }
 
 impl<K: Key> Responder<K> {
     pub fn new(key: K) -> Self {
         let answer = key.answer();
-        Self { key, answer, fell: None, pull: None }
+        Self { key, answer, fell: None, pull: None, is_pulling: false }
     }
 
     pub const fn key(&mut self) -> &mut K {
@@ -113,6 +115,10 @@ impl<K: Key> Responder<K> {
     /// Two edges can be so close that there is one interrupt for both. Then the wire is where it was before, and there
     /// was a short pulse that is over.
     pub fn moved(&mut self, is_high: bool, now: u32) -> Action {
+        // When the reader let go before the key answered, the key makes the wire fall again, and that is no news.
+        if self.is_pulling && !is_high && self.fell.is_some() {
+            return Action::None;
+        }
         match (self.fell.take(), is_high) {
             (Some(fell), true) => self.rose(now.wrapping_sub(fell) / PER_MICRO),
             (None, false) => self.fall(now),
@@ -134,15 +140,16 @@ impl<K: Key> Responder<K> {
 
     /// The time is over.
     pub fn ring(&mut self) -> Action {
-        match self.pull.take() {
-            Some(low) => Action::Pull(low),
-            None => Action::LetGo,
-        }
+        let pull = self.pull.take();
+        self.is_pulling = pull.is_some();
+        pull.map_or(Action::LetGo, Action::Pull)
     }
 
     fn fall(&mut self, now: u32) -> Action {
         self.fell = Some(now);
-        self.answer.take().map_or(Action::None, Action::Pull)
+        let answer = self.answer.take();
+        self.is_pulling = answer.is_some();
+        answer.map_or(Action::None, Action::Pull)
     }
 
     fn rose(&mut self, low: u32) -> Action {

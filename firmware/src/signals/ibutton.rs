@@ -145,7 +145,6 @@ pub async fn be_key<K: Key + Send>(wire: Wire<'_>, key: &mut K) -> ! {
     });
     let _edge = edge.run(|| {
         if pac::EXTI.pr(0).read().line(LINE) {
-            pac::EXTI.pr(0).write_value(Lines(1 << LINE));
             There::answer(|device| device.moved());
         }
     });
@@ -193,7 +192,15 @@ trait Answers {
 
 impl<K: Key> Answers for Device<'_, '_, K> {
     fn moved(&mut self) {
-        let action = self.responder.moved(self.contact.is_high(), DWT::cycle_count());
+        // An edge between the two would count now and ask for another interrupt too, so then it looks again.
+        let is_high = loop {
+            pac::EXTI.pr(0).write_value(Lines(1 << LINE));
+            let is_high = self.contact.is_high();
+            if !pac::EXTI.pr(0).read().line(LINE) {
+                break is_high;
+            }
+        };
+        let action = self.responder.moved(is_high, DWT::cycle_count());
         self.act(action);
     }
 

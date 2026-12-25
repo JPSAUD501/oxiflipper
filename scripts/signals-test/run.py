@@ -314,10 +314,6 @@ class Trial(Flipper):
             pulses = without_ends(made(3000, shortest, span))
             heard, _ = self.play_in("ir", [abs(pulse) for pulse in pulses], 400)
             off = self.compare(heard, pulses)
-            if off is None:
-                row = without_ends([pulse for pulse in heard if pulse not in (SILENCE, LOST)])
-                at = next((i for i, (a, b) in enumerate(zip(row, pulses)) if a != b), 9)
-                print("DEBUG", heard.count(LOST), heard.count(SILENCE), len(row), len(pulses), at, row[at-5:at+9], pulses[at-5:at+9])
             self.tell(f"3000 pulses from {shortest} us", off is not None and off <= 1, f"off by {off} us")
         self.tell_load(start, self.report())
 

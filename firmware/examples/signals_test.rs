@@ -324,16 +324,19 @@ impl Iterator for Pulses {
 }
 
 /// Has some pulses, and then none for longer than the ring lasts.
-struct Slow(Pulses);
+struct Slow {
+    pulses: Pulses,
+    was_away: bool,
+}
 
 impl Source for Slow {
     type Error = Infallible;
 
     async fn fill(&mut self, pulses: &mut [Pulse]) -> Result<usize, Infallible> {
-        if self.0.left == 500 {
-            Timer::after_secs(3).await;
+        if self.pulses.left < 500 && !core::mem::replace(&mut self.was_away, true) {
+            Timer::after_secs(10).await;
         }
-        self.0.fill(pulses).await
+        self.pulses.fill(pulses).await
     }
 }
 
@@ -523,20 +526,17 @@ async fn send_infrared(bench: &mut Bench) {
         OK.wait().await;
         let light = infrared::Light::Inside(&mut bench.infrared_out);
         let carrier = Carrier { frequency, duty };
-        let sent = infrared::send(
-            bench.timer_1.reborrow(),
-            dma!(bench),
-            light,
-            carrier,
-            &mut Pulses::new(1000, 100, 900),
-        ).await;
+        let sent =
+            infrared::send(bench.timer_1.reborrow(), dma!(bench), light, carrier, &mut Pulses::new(1000, 100, 900))
+                .await;
         judge(sent.is_ok());
     }
     OK.wait().await;
     let has_module = infrared::has_module(bench.header.a7.reborrow()).await;
     let light = infrared::Light::Module(bench.header.a7.reborrow());
     let carrier = Carrier { frequency: 38_000, duty: 330_000 };
-    let sent = infrared::send(bench.timer_1.reborrow(), dma!(bench), light, carrier, &mut Pulses::new(100, 100, 900)).await;
+    let sent =
+        infrared::send(bench.timer_1.reborrow(), dma!(bench), light, carrier, &mut Pulses::new(100, 100, 900)).await;
     judge(sent.is_ok() && !has_module);
 }
 
@@ -573,7 +573,8 @@ async fn be_a_key_that_talks(bench: &mut Bench) {
         bench.ibutton.reborrow(),
         bench.nfc_or_rfid.reborrow(),
         &mut Pulses::new(2000, 38, 200),
-    ).await;
+    )
+    .await;
     judge(sent.is_ok());
 }
 
@@ -614,7 +615,7 @@ async fn stop_halfway(bench: &mut Bench) {
                 let mut sender =
                     subghz::Sender::new(bench.timer_2.reborrow(), dma!(bench), bench.subghz_data.reborrow());
                 matches!(
-                    sender.send(&mut Slow(Pulses::new(2000, 100, 900))).await,
+                    sender.send(&mut Slow { pulses: Pulses::new(2000, 100, 900), was_away: false }).await,
                     Err(signals::Stopped::Late)
                 )
             }

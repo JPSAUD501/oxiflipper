@@ -25,7 +25,7 @@ impl Key for Bits {
 
 fn after_reset(bits: &[bool]) -> Responder<Bits> {
     let mut key = Responder::new(Bits { bits: bits.into(), lows: vec![] });
-    assert_eq!(key.moved(false, 0 * PER_MICRO), Action::None);
+    assert_eq!(key.moved(false, 0), Action::None);
     assert_eq!(key.moved(true, 480 * PER_MICRO), Action::Wait(20));
     assert_eq!(key.ring(), Action::Pull(100));
     assert_eq!(key.moved(false, 500 * PER_MICRO), Action::None);
@@ -51,6 +51,7 @@ fn two_edges_in_one_interrupt_are_still_two() {
     let mut key = after_reset(&[true, false]);
     assert_eq!(key.moved(true, 1000 * PER_MICRO), Action::None);
     assert_eq!(key.moved(true, 1070 * PER_MICRO), Action::Pull(30));
+    assert_eq!(key.moved(false, 1071 * PER_MICRO), Action::None);
     assert_eq!(key.ring(), Action::LetGo);
     assert_eq!(key.moved(true, 1101 * PER_MICRO), Action::None);
     assert_eq!(key.key().lows, [480, 100, 1, 31]);
