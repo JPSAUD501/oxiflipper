@@ -254,6 +254,24 @@ impl Card {
         Self::open(self.protocol, &self.code())
     }
 
+    /// The card that a blank becomes, which is also what is read back from it. Mostly the one [that a reader
+    /// hears](Self::as_heard).
+    ///
+    /// Two kinds are put right where their data breaks a rule of the card itself, as upstream does: an AWID card of a
+    /// length that nobody has gets 26, and an FDX-A chip its parities. None for all others that no reader would hear.
+    pub fn as_written(&self) -> Option<Self> {
+        self.corrected().as_heard()
+    }
+
+    pub(crate) fn corrected(mut self) -> Self {
+        match self.protocol {
+            Protocol::Awid => Awid::correct(&mut self.data),
+            Protocol::FdxA => FdxA::correct(&mut self.data),
+            _ => {}
+        }
+        self
+    }
+
     pub(crate) fn code(&self) -> Code {
         let mut code = Code::EMPTY;
         let (data, into) = (&self.data, &mut code);

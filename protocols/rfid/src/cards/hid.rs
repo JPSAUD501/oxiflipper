@@ -213,6 +213,10 @@ impl FdxA {
         self.id.iter().all(|part| *part < 0x80)
     }
 
+    pub(super) fn correct(data: &mut Bytes) {
+        Self::read(data).write(data);
+    }
+
     pub(super) fn has_parity(data: &Bytes) -> bool {
         data[..5].iter().all(|byte| odd_parity((*byte).into()) == 0)
     }

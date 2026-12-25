@@ -37,17 +37,21 @@ pub fn record(oracle: &mut Oracle, book: &mut Book) {
 /// The field while one block, or one word, is written. The first block of the card EM4100 5800856402 is here as it is and
 /// with a password, and its others, and the block of the password.
 fn t5577(oracle: &mut Oracle) -> Vec<Case> {
-    const WRITES: [(usize, usize, u32, Option<u32>); 13] = [
+    const WRITES: [(usize, usize, u32, Option<u32>); 17] = [
         (0, 0, 0x0014_8040, None),
         (0, 0, 0x0014_8050, None),
         (0, 1, 0xFFAA_2004, None),
         (0, 2, 0x54C4_80A0, None),
         (0, 7, 0x1234_5678, None),
+        (0, 7, 0, None),
         (0, 0, 0x0014_8040, Some(0)),
+        (0, 0, 0x0014_8040, Some(0x1234_5678)),
         (0, 0, 0x0014_8050, Some(0x1234_5678)),
         (0, 0, 0x0014_8050, Some(0xCAFE_BABE)),
         (0, 1, 0xFFAA_2004, Some(0x1234_5678)),
         (0, 2, 0x54C4_80A0, Some(0x1234_5678)),
+        (0, 1, 0xFFAA_2004, Some(0xCAFE_BABE)),
+        (0, 2, 0x54C4_80A0, Some(0xCAFE_BABE)),
         (0, 7, 0xCAFE_BABE, Some(0x1234_5678)),
         (0, 7, 0, Some(0x1234_5678)),
         (1, 3, 0x89AB_CDEF, Some(0x1234_5678)),

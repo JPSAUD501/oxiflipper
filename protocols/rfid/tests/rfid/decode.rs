@@ -7,7 +7,7 @@ use oxiflipper_rfid::{CYCLE, Decoder, Demodulation, Reader};
 use oxiflipper_signal::{Decoder as _, Level, Pulse};
 use proptest::prelude::*;
 
-use crate::{card, name};
+use crate::{card, name, seen};
 
 /// A low pulse is below zero.
 fn pulse(signed: i32) -> Pulse {
@@ -47,18 +47,29 @@ fn hear(demodulation: Demodulation, signal: &[i32]) -> Vec<String> {
 fn upstreams_signals_are_heard_as_the_same_cards() {
     let mut wrong = Vec::new();
     for case in oxiflipper_golden::open("lfrfid/decode").cases() {
+        let sent = card(case.name()).as_heard().map(|card| name(&card)).expect("upstream hears it");
         let ours = hear(demodulation(case), &signal(case));
-        let recorded: Vec<&str> = case.all("heard").collect();
-        let is_known = |heard: &String| match recorded.as_slice() {
-            // Where upstream hears nothing we may, but no other card than the one that was sent.
-            [] => case.name().starts_with(heard),
-            _ => recorded.contains(&heard.as_str()),
-        };
-        if ours.len() < recorded.len() || !ours.iter().all(is_known) {
-            wrong.push(format!("{}: {ours:?}\n    upstream: {recorded:?}", case.name()));
+        // A card takes its clock from the field, so a phase is never percents too long. Upstream mostly hears nothing then,
+        // or cards that nobody sent.
+        let is_possible = demodulation(case) == Demodulation::Ask || !case.name().ends_with("percent");
+        let theirs = case.all("heard").filter(|heard| *heard == sent).count();
+        if ours.iter().any(|heard| *heard != sent) || is_possible && ours.len() < theirs {
+            wrong.push(format!("{}: {ours:?}, and upstream {theirs} times", case.name()));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The start of these is all that tells them from others, and eight bits that are the same may be heard as nine. Upstream
+/// takes this one for 4944544BA3C2D007.
+#[test]
+fn an_idteck_is_not_taken_for_another() {
+    let sent = card("Idteck 4944544BA3C2D00E");
+    for skip in 0..64 {
+        let mut reader = Reader::new(Demodulation::Psk);
+        let heard = seen(&sent).skip(skip).take(1000).find_map(|pulse| reader.feed(pulse));
+        assert_eq!(heard, Some(sent), "from pulse {skip} on");
+    }
 }
 
 /// Both of these send what a HID card may send too. Whoever starts to listen in the middle of a round has heard enough for

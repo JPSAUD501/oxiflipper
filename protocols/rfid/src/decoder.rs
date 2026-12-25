@@ -354,8 +354,7 @@ impl Psk {
             self.0.iter_mut().zip([(whole, false), (whole, true), (shifted, false), (shifted, true)])
         {
             let register: &mut Register<[u32]> = register;
-            // Upstream takes a bit for 255 µs, one less than it is.
-            let bits = (length + 127) / 255;
+            let bits = (length + 128) / 256;
             // No code has as many bits that are the same.
             if bits >= 96 {
                 register.clear();

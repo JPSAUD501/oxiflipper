@@ -11,7 +11,7 @@ use oxiflipper_rfid::{
 };
 use oxiflipper_signal::{Decoder as _, Level, Pulse, bits};
 
-use crate::{card, hex, name};
+use crate::{card, hex, name, seen};
 
 /// Below zero when it is low.
 fn cycles(pulse: Pulse) -> i32 {
@@ -205,22 +205,6 @@ fn a_card_sends_what_upstream_sends() {
     }
 }
 
-/// What a reader sees: the level, or for the cards that turn the phase of a wave of two cycles, that phase.
-fn seen(card: &Card) -> impl Iterator<Item = Pulse> {
-    let is_phase = card.protocol().demodulation() == Demodulation::Psk;
-    let sent = card.encoder().flat_map(|pulse| (0..pulse.length() / CYCLE).map(move |_| pulse.level()));
-    let mut levels = sent.step_by(if is_phase { 2 } else { 1 }).peekable();
-    let step = if is_phase { 2 * CYCLE } else { CYCLE };
-    std::iter::from_fn(move || {
-        let level = levels.next()?;
-        let mut length = step;
-        while levels.next_if_eq(&level).is_some() {
-            length += step;
-        }
-        Some(Pulse::new(level, length))
-    })
-}
-
 /// Whether upstream sends a card that says something else. It mixes up the site of the longer cards of Securakey.
 fn is_sent_wrong(card: &Card) -> bool {
     matches!(card.facts(), Facts::RadioKey(RadioKey::Door { length: RadioKeyLength::Bits32, .. }))
@@ -274,8 +258,11 @@ fn a_blank_gets_what_upstream_writes() {
             words.sort();
             words.join(" ")
         });
-        if card.as_heard().is_none() {
-            // Upstream writes these too, and then reads them back until the person gives up.
+        // Upstream names the data as it is written where it is not what was typed.
+        let recorded = case.find("corrected").map_or(card, crate::card);
+        assert_eq!(card.as_written(), recorded.as_heard(), "{}", case.name());
+        if card.as_written().is_none() {
+            // Upstream writes these too, and then reads until the person gives up: there is no card that it could hear.
             assert_eq!((t5577, em4305), (None, None), "{}", case.name());
             continue;
         }

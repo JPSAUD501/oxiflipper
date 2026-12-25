@@ -127,14 +127,14 @@ impl Card {
             Line::Biphase { .. } => Modulation::Biphase,
             _ => return None,
         };
-        self.as_heard()?;
+        self.as_written()?;
         let rate = match line.cycles() {
             16 => Rate::Rf16,
             32 => Rate::Rf32,
             40 => Rate::Rf40,
             _ => Rate::Rf64,
         };
-        let code = self.code();
+        let code = self.corrected().code();
         let data: [u32; 4] = core::array::from_fn(|index| {
             // The lowest bit is the first one sent, and the chip splits the zeros.
             let bits = code.word(index).reverse_bits();
@@ -153,8 +153,7 @@ impl Image {
         (image.count > 0).then_some(image)
     }
 
-    /// Each word and its place, in the order in which they are written. The one that says how to send is the last, as for
-    /// the [T5577](crate::t5577::Image::write).
+    /// Each word and its place, in the order in which they are written. The one that says how to send is the last.
     pub fn words(&self) -> impl Iterator<Item = (u8, u32)> {
         let data = self.data.into_iter().take(self.count.into());
         (CONFIG + 1..).zip(data).chain([(CONFIG, self.config)])

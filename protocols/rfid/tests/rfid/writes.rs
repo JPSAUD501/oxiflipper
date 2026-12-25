@@ -42,31 +42,73 @@ fn a_t5577_is_written_with_every_kind_of_password() {
     let image = card(CARD).t5577().expect("a reader hears it");
     let write = |old, new| field(image.write(old, new).expect("it has place for a password"));
 
-    let plain = ["1 FFAA2004", "2 54C480A0", "0 00148040"];
+    let plain = ["0 00148040", "1 FFAA2004", "2 54C480A0"];
     assert_eq!(write(None, None), blocks(&golden, &plain));
 
-    // The password is there before the card asks for it.
-    let locked = ["1 FFAA2004", "2 54C480A0", "7 12345678", "0 00148050"];
+    // The password is there before the card asks for it, and is sent twice because nobody could know another one.
+    let locked = ["7 12345678", "7 12345678", "0 00148050", "1 FFAA2004 with 12345678", "2 54C480A0 with 12345678"];
     assert_eq!(write(None, OLD), blocks(&golden, &locked));
 
-    let same = ["1 FFAA2004 with 12345678", "2 54C480A0 with 12345678", "0 00148050 with 12345678"];
+    let same = ["0 00148050 with 12345678", "1 FFAA2004 with 12345678", "2 54C480A0 with 12345678"];
     assert_eq!(write(OLD, OLD), blocks(&golden, &same));
 
     // From the moment that block 7 has the new one, the card wants that.
     let changed = [
-        "1 FFAA2004 with 12345678",
-        "2 54C480A0 with 12345678",
         "7 CAFEBABE with 12345678",
         "0 00148050 with CAFEBABE",
+        "1 FFAA2004 with CAFEBABE",
+        "2 54C480A0 with CAFEBABE",
     ];
     assert_eq!(write(OLD, NEW), blocks(&golden, &changed));
-    let opened = [
-        "1 FFAA2004 with 12345678",
-        "2 54C480A0 with 12345678",
-        "7 00000000 with 12345678",
-        "0 00148040 with 00000000",
-    ];
+    let opened = ["0 00148040 with 12345678", "1 FFAA2004", "2 54C480A0", "7 00000000"];
     assert_eq!(write(OLD, None), blocks(&golden, &opened));
+}
+
+/// A T5577 as its data sheet has it: a write has as many bits as the password bit of block 0 asks for, and the password is
+/// what block 7 has.
+#[derive(Clone)]
+struct Chip([u32; 8]);
+
+impl Chip {
+    /// Takes all but the command that is lost, and says how many there were.
+    fn take(&mut self, write: t5577::Write, lost: Option<usize>) -> usize {
+        // A command starts after the field was on for long, and the shorter of its bits is a zero.
+        let times: Vec<u32> = write.filter(|pulse| pulse.level() == Level::High).map(Pulse::length).collect();
+        let bits = |command: &[u32]| command.iter().fold(0, |bits, time| bits << 1 | u128::from(*time > 40 * 8));
+        // Two bits are no more than a new start.
+        let commands: Vec<&[u32]> = times.split(|time| *time > 100 * 8).filter(|command| command.len() > 2).collect();
+        for (at, command) in commands.iter().enumerate() {
+            let bits = bits(command);
+            let is_right = match self.0[0] & 1 << 4 {
+                0 => command.len() == 38,
+                _ => command.len() == 70 && (bits >> 36) as u32 == self.0[7],
+            };
+            if is_right && lost != Some(at) {
+                self.0[(bits & 7) as usize] = (bits >> 3) as u32;
+            }
+        }
+        commands.len()
+    }
+}
+
+#[test]
+fn the_next_try_makes_good_what_a_t5577_has_lost() {
+    let image = card(CARD).t5577().expect("a reader hears it");
+    for (old, new) in [(None, None), (None, NEW), (OLD, NEW), (OLD, OLD), (OLD, None)] {
+        let write = || image.write(old, new).expect("it has place for a password");
+        let lock = |password: Option<u32>| if password.is_some() { 1 << 4 } else { 0 };
+        let mut before = Chip([0; 8]);
+        before.0[0] = lock(old);
+        before.0[7] = old.unwrap_or(0);
+        for lost in 0..before.clone().take(write(), None) {
+            let mut chip = before.clone();
+            chip.take(write(), Some(lost));
+            chip.take(write(), None);
+            let blocks = image.blocks();
+            let expected = [blocks[0] | lock(new), blocks[1], blocks[2], 0, 0, 0, 0, new.unwrap_or(0)];
+            assert_eq!(chip.0, expected, "from {old:X?} to {new:X?} without command {lost}");
+        }
+    }
 }
 
 #[test]
@@ -211,10 +253,15 @@ fn a_write_is_over_when_the_card_says_what_it_should() {
     assert_eq!(writing.judge(None, 10_001), Progress::Slow);
 }
 
-/// A Keri card always has its first bit, whatever a file says. Upstream never finds what it wrote.
+/// Upstream writes the same, compares what it reads with the bytes as they were typed, and never finds them.
 #[test]
-fn a_file_that_a_card_cannot_say_whole_is_written_as_what_it_can() {
-    let mut writing = Writing::new(&card("Keri 01234567")).expect("a reader hears it");
-    assert_eq!(writing.judge(Some(card("Keri 81234567")), 0), Progress::Written);
-    assert!(Writing::new(&card("AWID 000000000000000000")).is_none());
+fn what_is_read_back_is_the_card_as_it_was_written() {
+    let expect = |typed: &str, read: &str| {
+        let mut writing = Writing::new(&card(typed)).expect("a reader hears it");
+        assert_eq!(writing.judge(Some(card(read)), 0), Progress::Written, "{typed}");
+    };
+    expect("Keri 01234567", "Keri 81234567");
+    expect("AWID 5800856402FC31EA7D", "AWID 1A00856402FC31EA40");
+    expect("FDX-A 5800856402", "FDX-A 5880856402");
+    assert!(Writing::new(&card("Noralsy 000000000000000000000000")).is_none());
 }

@@ -14,6 +14,9 @@ const BLOCKS: usize = 8;
 /// The block with the password. It is one like the others when the card has none.
 const PASSWORD: usize = 7;
 
+/// Each block once, and that one twice.
+const STEPS: usize = BLOCKS + 1;
+
 const HAS_PASSWORD: u32 = 1 << 4;
 
 /// How a chip sends, which is what its first block says. The password is not here, because it has to come together with
@@ -121,8 +124,8 @@ pub type Password = Option<u32>;
 impl Card {
     /// None for a card that no reader would hear.
     pub fn t5577(&self) -> Option<Image> {
-        self.as_heard()?;
-        let code = self.code();
+        self.as_written()?;
+        let code = self.corrected().code();
         let data: [u32; PASSWORD] = core::array::from_fn(|index| code.word(index));
         Image::new(self.config(), &data[..usize::from(self.round() / 32)])
     }
@@ -168,8 +171,15 @@ impl Image {
 
     /// Writes all of it. `old` is the password that the card has now, and `new` the one that it gets.
     ///
-    /// The first block comes last. So a card that is taken away too early never asks for a password that was not written
-    /// yet, which nobody would know. Upstream starts with it.
+    /// The chip does not say whether it took a block, so some may be lost. Then the same write is done again, with the same
+    /// `old`. First the card gets the password that it should have, and then all the rest is written with that one, so
+    /// each command is either right for the card as the last try left it or ignored. It rests on the data sheet of the
+    /// ATA5577C (table 5-1): a write is 38 bits for a chip without a password and 70 for one with it, and the 38 bits are
+    /// a read for the latter.
+    ///
+    /// Two things nobody can make good. A first password that is lost while block 0 is not leaves a card that asks for
+    /// what block 7 had before. So it is sent twice, and a new blank most likely has zero there, which [`unlock`] takes
+    /// away. And a card that leaves the field while its chip changes block 7 may keep neither password.
     ///
     /// None when the card needs all of its blocks and so has no place for a password: it would send it to everybody.
     pub fn write(&self, old: Password, new: Password) -> Option<Write> {
@@ -177,17 +187,26 @@ impl Image {
         if is_full && new.is_some() {
             return None;
         }
-        // What block 7 has at the end. The chip knows no other password than what is there.
-        let last = new.unwrap_or(self.blocks[PASSWORD]);
         let mut write = Write::EMPTY;
-        for (at, data) in (1..PASSWORD).zip(self.blocks().iter().skip(1)) {
-            write.push(at, *data, old);
-        }
-        if is_full || old != new {
-            write.push(PASSWORD, last, old);
-        }
         let config = self.blocks[0] | if new.is_some() { HAS_PASSWORD } else { 0 };
-        write.push(0, config, old.map(|_| last));
+        match (old, new) {
+            (None, Some(password)) => {
+                write.push(PASSWORD, password, None);
+                write.push(PASSWORD, password, None);
+                write.push(0, config, None);
+            }
+            (Some(old), Some(password)) if old != password => {
+                write.push(PASSWORD, password, Some(old));
+                write.push(0, config, new);
+            }
+            _ => write.push(0, config, old),
+        }
+        for (at, data) in (1..).zip(self.blocks().iter().skip(1)) {
+            write.push(at, *data, new);
+        }
+        if old.is_some() && new.is_none() && !is_full {
+            write.push(PASSWORD, 0, None);
+        }
         Some(write)
     }
 }
@@ -233,7 +252,7 @@ pub const BETWEEN: u32 = 8;
 /// A write, as the times for which the field is on (high) and off (low). The field is on after it too.
 #[derive(Clone, Debug)]
 pub struct Write {
-    steps: [Step; BLOCKS],
+    steps: [Step; STEPS],
     count: u8,
     step: u8,
     /// Each is a time with the field on and the gap that ends it.
@@ -261,7 +280,7 @@ const ONE: u32 = 56;
 
 impl Write {
     const EMPTY: Self = Self {
-        steps: [Step { page: Page::First, at: 0, data: 0, is_locked: false, password: None }; BLOCKS],
+        steps: [Step { page: Page::First, at: 0, data: 0, is_locked: false, password: None }; STEPS],
         count: 0,
         step: 0,
         pair: 0,

@@ -74,6 +74,12 @@ impl Awid {
         Self::read(data) == *self
     }
 
+    pub(super) fn correct(data: &mut Bytes) {
+        if Self::read(data).wiegand.is_none() {
+            data[0] = Format::H10301.length();
+        }
+    }
+
     /// The numbers that are on the card. Only the 26 bits have a parity that is known.
     ///
     /// Where they are in the other lengths was read in Proxmark3, `client/src/cmdlfawid.c`. Upstream shows those as hex.

@@ -6,6 +6,9 @@ use crate::Card;
 ///
 /// Nobody knows either which chip a blank has. So each try writes it as a [T5577](crate::t5577) and as an
 /// [EM4305](crate::em4305), and then reads.
+///
+/// It says nothing about the password of the card, which does not come with what is read. And a card that had the same
+/// data before is as it should be from the start, whether it took anything or not.
 #[derive(Clone, Copy, Debug)]
 pub struct Writing {
     wanted: Card,
@@ -35,9 +38,10 @@ impl Writing {
     /// How often another card is read before it is clear that this one does not change.
     const REFUSALS: u8 = 5;
 
-    /// None for a card that no reader would hear, so that nobody could tell whether it was written.
+    /// What has to come back is the card [as it is written](Card::as_written), not as it was typed. None where that is
+    /// none, so that nobody could tell whether it is there.
     pub fn new(card: &Card) -> Option<Self> {
-        card.as_heard().map(|wanted| Self { wanted, others: 0 })
+        card.as_written().map(|wanted| Self { wanted, others: 0 })
     }
 
     /// What a try did, by the card that was read after it, if any, and the time since the first one started.

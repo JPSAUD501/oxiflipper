@@ -217,13 +217,31 @@ Each has an input that shows it. We decide case by case whether to do the same.
   3. The checksum is over the wrong bit, so Momentum hears the card, but a door that looks at the parity does not have to.
   `lfrfid write Pyramid 1A008564` gave `082A9245` or `082A91A7` as block 4, and the second one is right. This is the one file
   that the [`Makefile`](Makefile) corrects, so the recorded cards have the right parities.
-
 - **The first bit of a Gallagher card is missing on an EM4305.** `protocol_gallagher_write_data` starts one bit too far,
   so what the blank sends is no Gallagher card, and Momentum does not read it back.
 - **The digits of most HID cards are wrong.** `protocol_hid_generic_string_cat_protocol_bits` goes on four bits behind the
   first digit, also when that one has fewer. The 42 bits of `5800856402FC` are `1800856402F`, and it shows `100215900BF`.
-- **A card that nobody can read is written all the same.** `lfrfid write AWID 5800856402FC31EA7D` gives the blocks of a card
-  that Momentum never hears, so it writes and reads until the person gives up.
+- **One clean Idteck card in about twenty is read as another.** The decoders that expect the wave in the wrong place count
+  nine bits in a clean run of eight or more, so they hear a round of 65. Idteck has no parity, no checksum and no start
+  that has to come again, so the wrong number passes, comes first, and is the same in each round. `4944544BA3C2D00E` is
+  believed as `4944544BA3C2D007`, and 44 of 999 random ones went the same way.
+- **Some InstaFob cards are read as a Noralsy card of zeros.** `InstaFob 00107060FFFBF3BB` is
+  `Noralsy BB0000000000000000000000`, again and again. The decoder of Noralsy looks at twelve bits and at sums, and zeros
+  add up.
+- **A Pyramid card may be heard as an AWID too.** `Pyramid 1AA223EF` gives `AWID 253B2838B000000000` in between, so neither
+  comes often enough in a row.
+- **Some cards are written well and never found again.** The app compares what it reads with the bytes as they were typed,
+  and the write corrects them first: an AWID of a length that nobody has gets 26 and loses its last six bits, an FDX-A
+  gets its parities, and a Keri its first bit. `lfrfid write AWID 5800856402FC31EA7D` gives the blocks of
+  `1A00856402FC31EA40`, which Momentum reads, and still says that the card cannot be written.
+- **A card that nobody can read is written all the same.** Noralsy, Nexwatch and GProxII have sums that the write does not
+  correct. `lfrfid write Noralsy 000000000000000000000000` gives the blocks of a card that Momentum never hears.
+- **A write that sets a password cannot be tried again.** `lfrfid_worker_mode_write_and_set_pass_process` sends every block
+  with the password 0, first the one that locks the card and last the one that holds the password. From then on the card
+  ignores 0, so a block that was lost in between stays lost, however long the app goes on.
+- **An InstaFob that gets a password sends it to everybody.** It uses all blocks, and the password replaces the last.
+- **A raw recording loses its end, and its header decides how much memory is taken.** `lfrfid_raw_read_worker_thread` stops
+  without the buffer that is not full yet, and `lfrfid_raw_file_read_header` allocates as much as the file says.
 
 ### Sub-GHz
 
