@@ -519,7 +519,8 @@ fn what_changes_after_it_was_copied_changes_nothing() {
 fn an_app_that_is_over_stays_over() {
     let room = Room::new();
     let screen = Screen::new();
-    let mut guest = Guest::new(script(vec![says(Did::Stay, None), says(Did::Closed, None)]), room.home(), Mute, &screen);
+    let mut guest =
+        Guest::new(script(vec![says(Did::Stay, None), says(Did::Closed, None)]), room.home(), Mute, &screen);
     let mut tell = |event| room.run(guest.tell(event, NOW, |_| ()));
     assert_eq!(tell(Event::Wake), Ok(()));
     assert_eq!(tell(Event::Back), Ok(()));

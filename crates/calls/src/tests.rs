@@ -9,8 +9,8 @@ use oxiflipper_design::{
 };
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
-    About, App, Both, Change, Clock, DateTime, Group, Hours, Language, License, NOTES, Note, Order, Origin, Over, Pitch, Right,
-    Rights, SAMPLES, Scene, With,
+    About, App, Both, Change, Clock, DateTime, Group, Hours, Language, License, NOTES, Note, Order, Origin, Over,
+    Pitch, Right, Rights, SAMPLES, Scene, With,
 };
 use proptest::prelude::*;
 
@@ -326,7 +326,9 @@ fn a_question_without_an_answer_is_none() {
     for wish in [hex(1, 32, &[7; 32]), hex(4, 4, &[]), number(0, 9_999_999), number(5, 5)] {
         assert!(is_asked(wish), "{wish:?}");
     }
-    for wish in [hex(0, 4, &[]), hex(5, 4, &[]), hex(1, 33, &[]), hex(1, 2, &[7; 3]), number(5, 4), number(0, 10_000_000)] {
+    for wish in
+        [hex(0, 4, &[]), hex(5, 4, &[]), hex(1, 33, &[]), hex(1, 2, &[7; 3]), number(5, 4), number(0, 10_000_000)]
+    {
         assert!(!is_asked(wish), "{wish:?}");
     }
 }

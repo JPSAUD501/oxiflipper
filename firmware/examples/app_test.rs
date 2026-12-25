@@ -24,7 +24,8 @@ use oxiflipper_calls::{Answer, Did, Event, LONGEST_CARD};
 use oxiflipper_counter::Counter;
 use oxiflipper_design::{Canvas, Frame, Key, Line, Moment, Touch, Turn, View};
 use oxiflipper_kit::{
-    Answer as Known, App, Clock, DateTime, Entry, Files, Hours, Language, Note, Order, Over, Random, Sound, Trouble, With,
+    Answer as Known, App, Clock, DateTime, Entry, Files, Hours, Language, Note, Order, Over, Random, Sound, Trouble,
+    With,
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_qrcode::QrCode;

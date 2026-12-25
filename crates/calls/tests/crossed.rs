@@ -3,8 +3,8 @@
 //! Every screen of every app is the same when all that the app hears and says crosses as bytes.
 
 use oxiflipper_calls::{
-    Answer as Known, Called, Crosses, DESK, Did, Event, Firmware, Inside, REQUEST, Reader, Request, Said, Tune, Wish, Writer,
-    put_entry, put_reply, read_samples, show,
+    Answer as Known, Called, Crosses, DESK, Did, Event, Firmware, Inside, REQUEST, Reader, Request, Said, Tune, Wish,
+    Writer, put_entry, put_reply, read_samples, show,
 };
 use oxiflipper_design::{Drawing, Line, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
