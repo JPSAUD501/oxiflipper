@@ -22,6 +22,8 @@ embassy-futures = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc
 embassy-stm32 = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
 embassy-sync = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
 embassy-time = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
+embassy-time-driver = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
+embassy-time-queue-utils = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

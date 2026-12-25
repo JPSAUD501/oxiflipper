@@ -30,10 +30,14 @@ Unless it says otherwise, everything here was **Read** in Momentum at `mntm-012`
 
 ### LPTIM1 keeps the time
 
-It is the only timer that still counts in the deep sleep that we want later, and it leaves TIM1, TIM2 and TIM17 to the radios. It has two traps:
+It is the only timer that still counts in the deep sleep that we want later, and it leaves TIM1, TIM2 and TIM17 to the radios. [`time.rs`](../../firmware/src/time.rs) is our own driver for it, on Embassy's interface for one, because Embassy's breaks two rules of this timer on this chip (**Read** in Embassy, December 2026):
 
-- **An alarm can be lost.** Embassy waits for the chip to say that it took an alarm, but on this chip never clears what it said about the one before (**Read** in Embassy, December 2026). Two alarms within about 90 µs could then lose one, for up to 2 s (**Assumed**). We turn on the interrupt that clears it, which leaves one rare case: two alarms set inside the same critical section.
-- **Setting one takes about 60 to 90 µs with the interrupts off** (**Assumed**, from the length of two or three ticks). So the edges of a signal are caught and made by a timer and DMA, never by an interrupt alone.
+- **One alarm at a time.** The timer needs two or three ticks to take an alarm, and what happens to a second one written before that is unpredictable (**Read** in ST's `stm32wbxx_ll_lptim.h`). It says when it is done, but keeps saying so until it is told that it was heard. Embassy does not clear that on this chip, so it goes on at once and the next alarm can be lost, for up to 2 s. We clear it before each alarm, as ST's own driver does.
+- **Interrupts are chosen while the timer is off.** ST's driver turns the timer off for that (**Read** in `stm32wbxx_hal_lptim.c`), and Embassy changes them with each alarm. Ours chooses once, before the start.
+
+The counter has 16 bits and goes round every 2 s. An alarm comes at least once a second, and each look at the counter adds what has passed since the one before, so there is no second interrupt that counts the rounds and could come too late.
+
+**Setting an alarm takes about 60 to 90 µs with the interrupts off** (**Assumed**, from the length of two or three ticks). So the edges of a signal are caught and made by a timer and DMA, never by an interrupt alone.
 
 ## What the two cores take turns with
 
@@ -51,18 +55,25 @@ Every pin is taken once, by name, in [`board.rs`](../../firmware/src/board.rs).
 
 ## Who takes turns
 
-There are fewer timers than radios. [`bench.rs`](../../firmware/src/bench.rs) lends them to one at a time, and asking for a second one while the first is there does not compile.
+There are fewer timers than radios. [`bench.rs`](../../firmware/src/bench.rs) has every part that more than one of them needs, and a driver borrows only its own. Two that want the same part do not compile together. Two that share nothing do, and some have to: Sub-GHz notes the position that a GPS on the header tells, and infrared can also send through A7.
 
-| | Timers | DMA2 channels | Also |
-| --- | --- | --- | --- |
-| Infrared | TIM1, TIM2 | 1, 2 | |
-| RFID | TIM1, TIM2 | 1, 2 | The iButton pin, which is on its antenna, and the pin of the NFC interrupt |
-| iButton | TIM1 | | |
-| NFC | TIM1, TIM17 | | SPI1 |
-| Sub-GHz | TIM2 | 1, 2 | SPI1 |
-| Header | TIM1, TIM17, LPTIM2 | 3, 4, 5 | SPI1 |
+| | Timers | DMA1 channels | DMA2 channels | Also |
+| --- | --- | --- | --- | --- |
+| Infrared | TIM1, TIM2 | | 1, 2 | A7 of the header, instead of its own LEDs |
+| RFID | TIM1, TIM2 | | 1, 2 | The iButton pin, which is on its antenna, and the pin of the NFC interrupt |
+| iButton | TIM1 | | | |
+| NFC | TIM1, TIM17 | | | SPI1 |
+| NFC as an ISO 14443-3A card | TIM1, TIM17, TIM2 | 1, 2 | | SPI1, with its data pin as a plain output |
+| NFC as an ISO 15693 card | TIM1, TIM17, TIM2, TIM16 | 1, 2 | 2, 3, 5 | The same |
+| Sub-GHz | TIM2 | | 1, 2 | SPI1 |
+| Sub-GHz with a CC1101 on the header | TIM17 | | 3, 4, 5 | SPI1, with the pins of the header |
+| Pulses on the header | TIM1 on A7, LPTIM2 on A4 | | | |
+| Serial ports of the header | | 6, 7 | | USART1 on TX and RX, LPUART1 on C1 and C0 |
+| Transfers over SPI1 | | | 6, 7 | |
 
-LPTIM1 (the time) and TIM16 (the speaker) are never lent.
+- **SPI2 needs channels of its own.** Upstream moves its data over DMA2 6 and 7 too, so there the two buses take turns. DMA1 has 3, 4 and 5 free, so ours need not.
+- **TIM16 is the speaker's.** It is not on the bench, because tones play whatever a radio does. An ISO 15693 card needs it to hear the reader, and no other timer is left then. So that driver will borrow the speaker, and there is no tone meanwhile. Sub-GHz will borrow it too, to let the person hear a signal. Nothing lends the speaker yet: that comes with the first of the two.
+- **LPTIM1 is the time,** and nobody else gets it.
 
 ## On the internal I2C
 

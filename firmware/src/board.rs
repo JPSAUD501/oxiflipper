@@ -15,12 +15,13 @@ use embassy_time::Duration;
 use oxiflipper_parts::identity::{self, Identity};
 
 use crate::{
-    bench::{Bench, HeaderPins},
+    bench::{Bench, Header, Silent},
     bus::Bus,
     clock,
     display::Wires,
     keys::Keys,
     speaker::Speaker,
+    time,
 };
 
 bind_interrupts!(struct Interrupts {
@@ -47,6 +48,7 @@ pub struct Board {
 impl Board {
     pub fn take() -> Self {
         let p = clock::start();
+        time::start(p.LPTIM1);
         let identity = read_identity();
         let high = Level::High;
         let low = Level::Low;
@@ -60,32 +62,37 @@ impl Board {
         inside.frequency = if is_early { Hertz::khz(100) } else { Hertz::khz(400) };
         inside.timeout = Duration::from_millis(50);
 
-        let mut bench = Bench {
+        let bench = Bench {
             timer_1: p.TIM1,
             timer_2: p.TIM2,
             timer_17: p.TIM17,
-            low_power_timer_2: p.LPTIM2,
-            dma_1: p.DMA2_CH1,
-            dma_2: p.DMA2_CH2,
-            dma_3: p.DMA2_CH3,
-            dma_4: p.DMA2_CH4,
-            dma_5: p.DMA2_CH5,
+            dma1_channel_1: p.DMA1_CH1,
+            dma1_channel_2: p.DMA1_CH2,
+            dma1_channel_6: p.DMA1_CH6,
+            dma1_channel_7: p.DMA1_CH7,
+            dma2_channel_1: p.DMA2_CH1,
+            dma2_channel_2: p.DMA2_CH2,
+            dma2_channel_3: p.DMA2_CH3,
+            dma2_channel_4: p.DMA2_CH4,
+            dma2_channel_5: p.DMA2_CH5,
+            dma2_channel_6: p.DMA2_CH6,
+            dma2_channel_7: p.DMA2_CH7,
             spi: p.SPI1,
             spi_clock: p.PA5,
             spi_in: p.PB4,
             spi_out: p.PB5,
             infrared_in: p.PA0,
-            infrared_out: p.PB9,
+            infrared_out: Silent::new(p.PB9),
             subghz_select: Output::new(p.PD0, high, Speed::Low),
             subghz_data: p.PA1,
             subghz_antenna: Output::new(p.PC4, low, Speed::Low),
             nfc_select: Output::new(p.PE4, high, Speed::Low),
             nfc_or_rfid: p.PA2,
             rfid_carrier: p.PA15,
-            rfid_out: p.PB13,
+            rfid_out: Silent::new(p.PB13),
             rfid_in: p.PC5,
             ibutton: p.PB14,
-            header: HeaderPins {
+            header: Header {
                 a7: p.PA7,
                 a6: p.PA6,
                 a4: p.PA4,
@@ -94,9 +101,14 @@ impl Board {
                 c3: p.PC3,
                 c1: p.PC1,
                 c0: p.PC0,
+                tx: p.PB6,
+                rx: p.PB7,
+                serial: p.USART1,
+                low_power_serial: p.LPUART1,
+                i2c: p.I2C3,
+                low_power_timer_2: p.LPTIM2,
             },
         };
-        bench.rest();
 
         Self {
             identity,

@@ -7,7 +7,7 @@ use cortex_m::peripheral::SCB;
 use embassy_stm32::{
     Config, Peripherals, interrupt,
     interrupt::InterruptExt,
-    pac::{EXTI, LPTIM1, PWR, RCC, rcc::regs::Hsecr, rcc::vals},
+    pac::{EXTI, PWR, RCC, rcc::regs::Hsecr, rcc::vals},
     rcc::{
         AHBPrescaler, APBPrescaler, Hse, HseMode, HsePrescaler, LsConfig, LseConfig, LseDrive, LseMode, Pll, PllMul,
         PllPreDiv, PllQDiv, PllRDiv, PllSource, RtcClockSource, Sysclk, mux,
@@ -22,7 +22,6 @@ pub fn start() -> Peripherals {
     forget_a_failure();
     tune_the_crystal();
     let peripherals = embassy_stm32::init(config());
-    acknowledge_every_alarm();
     save_power();
     watch_the_crystals();
     // The second core turns the 48 MHz off when it is done with them, unless somebody holds this. It is never given back.
@@ -97,13 +96,6 @@ fn tune_the_crystal() {
     const KEY: u32 = 0xcafe_cafe;
     RCC.hsecr().write_value(Hsecr(KEY));
     RCC.hsecr().modify(|w| w.set_hsetune(0x26));
-}
-
-/// LPTIM1 says when it has taken an alarm, and Embassy waits for that before it goes on, but on this chip it does not
-/// clear what it said about the one before. The next alarm could then be lost while the first is on its way, and with it
-/// up to two seconds. This makes the interrupt come, which clears it.
-fn acknowledge_every_alarm() {
-    LPTIM1.ier().modify(|w| w.set_cmpokie(0, true));
 }
 
 fn save_power() {

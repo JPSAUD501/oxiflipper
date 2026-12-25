@@ -28,6 +28,7 @@ mod light;
 mod power;
 mod semaphore;
 mod speaker;
+mod time;
 
 use board::Board;
 use display::Display;
