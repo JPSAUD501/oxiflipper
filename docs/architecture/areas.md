@@ -39,6 +39,7 @@ When the quick panel, the lock or something of an agent comes over a screen, wha
 
 - **What the work gives again goes away first.** The shell tells the area with `begins` whenever a work begins, the first time too. `areas/files` empties its list there, or each file would be in it twice. What comes only once stays, such as the keys of a remote that were learned.
 - **What is half done belongs to the work,** and is gone with it. So whoever does it makes that new for each job, as `Hearing` and `Opening` in `areas/infrared`, and never puts it in `Held`.
+- **What cannot be found again keeps its screen.** The next thing that a program asks for takes the place of a screen that it opened, unless something was found there that may not come again, such as a card that was read. `Work::finds_again` says which it is. A work that sends and only hears how the link is says that it finds the same again, as in [`areas/computer`](../../areas/computer/src/work.rs). Without that, a program would have no screen left after a few operations.
 
 ## What a work keeps
 

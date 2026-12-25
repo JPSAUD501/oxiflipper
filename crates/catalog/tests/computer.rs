@@ -4,7 +4,7 @@
 //! a pretend one, and all else is what runs on the device.
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -355,6 +355,29 @@ fn a_letter_is_the_key_that_the_computer_has_for_it() {
     assert_eq!(port.sent(), tap(NONE, letter('q')));
 }
 
+/// Somebody goes over all of it for long enough to press each key.
+#[test]
+fn every_key_of_a_keyboard_and_of_its_numbers_is_there() {
+    // By page 7 of USB's HID Usage Tables. 0x32 is on no American keyboard, and nor is what is after F12.
+    let all: Vec<u8> = (0x04..=0x31).chain(0x33..=0x38).chain(0x3A..=0x45).chain(0x4A..=0x52).collect();
+    // The numbers have codes of their own, not those of the row over the letters.
+    let numbers: Vec<u8> = [Usage::BACKSPACE.usage()].into_iter().chain(0x53..=0x63).collect();
+    for (remote, expected, all_modifiers) in [("keyboard", all, 0x0F), ("numbers", numbers, 0)] {
+        let mut port = Port::on(remote);
+        let (mut keys, mut modifiers, mut random) = (BTreeSet::new(), 0, 1u32);
+        for _ in 0..6000 {
+            random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            port.press(&[[Key::Ok, Key::Up, Key::Down, Key::Left, Key::Right][(random >> 16) as usize % 5]]);
+            for report in port.sent() {
+                let Report::Keyboard(keyboard) = report else { panic!("it is only a keyboard: {report:?}") };
+                keys.extend((1..=0xFF).filter(|key| Usage::new(*key).is_some_and(|key| keyboard.keys.contains(key))));
+                modifiers |= keyboard.modifiers.bits();
+            }
+        }
+        assert_eq!((keys.into_iter().collect::<Vec<_>>(), modifiers), (expected, all_modifiers), "{remote}");
+    }
+}
+
 #[test]
 fn num_lock_is_as_the_computer_says() {
     let mut port = Port::on("numbers");
@@ -493,6 +516,35 @@ fn a_computer_stays_awake_and_its_pointer_where_it_was() {
     port.press(&[Key::Back]);
     port.wait(20_000);
     assert_eq!((port.device.screen().as_str(), port.sent()), ("computer.awake", vec![]));
+
+    let mut system = System::default();
+    for (key, value) in [("awake", "random"), ("awake_least", "2"), ("awake_most", "3")] {
+        assert!(system.options.set(&format!("computer.{key}"), Some(value), By::Person).is_ok());
+    }
+    let mut port = Port::with(system, Turn::Landscape, Language::English);
+    port.open("awake");
+    port.press(&[Key::Ok]);
+    port.wait(3_600_000);
+    let moves = port.world.parts.computer.take();
+    let waits: BTreeSet<_> = moves.windows(2).map(|two| two[1].at - two[0].at).collect();
+    assert!(waits.len() > 10 && waits.iter().all(|wait| (119_900..=180_100).contains(wait)), "{waits:?}");
+}
+
+#[test]
+fn the_pointer_is_on_the_video_before_the_first_swipe() {
+    let mut port = Port::on("shorts");
+    let wheel = |reports: &[Report]| -> i32 {
+        reports.iter().map(|report| if let Report::Mouse(mouse) = report { mouse.wheel.into() } else { 0 }).sum()
+    };
+    port.press(&[Key::Down]);
+    port.wait(500);
+    let (first, back) = (port.sent(), (-127 * 8 + 10, -127 * 8 + 120));
+    assert_eq!((way(&first), wheel(&first)), (back, -110), "to the corner, onto the video, and to the next one");
+    port.press(&[Key::Up]);
+    let second = port.sent();
+    assert_eq!((way(&second), wheel(&second)), ((0, 0), 110));
+    port.press_for(Key::Ok, HOLD);
+    assert_eq!(port.sent(), [click(Buttons::LEFT), click(Buttons::LEFT)].concat());
 }
 
 /// They are no scenes, because nothing sends until somebody asked for it.

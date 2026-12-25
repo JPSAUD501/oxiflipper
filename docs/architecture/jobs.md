@@ -6,7 +6,7 @@ Nothing here ran on a device yet, and no driver is behind a port. The firmware d
 
 ## How a job lives
 
-**One is in front, and it ends in one way.** However a job ends, everything it had was given back before anybody hears that it is over. So the next one never finds a radio still in use, and no screen shows "stopped" while something is still sent. Each port rests when what holds it is dropped, so this needs no care from who writes a job, and it holds for one that is dropped halfway.
+**One is in front, and it ends in one way.** However a job ends, everything it had was given back before anybody hears that it is over. So the next one never finds a radio still in use, and no screen shows "stopped" while something is still sent. Each port rests when what holds it is dropped, but for [a link that lasts](#the-shape-of-a-port), so this needs no care from who writes a job, and it holds for one that is dropped halfway.
 
 **What is wanted is decided in one place, and that is the shell.** It gives each work once, and says after every key and every piece of news whether that is still wanted, by the screen that is on and the key that is held. So a way out of a screen that somebody adds later cannot forget to stop a job. The runner starts and stops what it is told and compares nothing. If it did, a held key would send a signal that has an end over and over, and a job that fails at once would start again without end. The two are not joined yet.
 
@@ -27,6 +27,8 @@ Nothing here ran on a device yet, and no driver is behind a port. The firmware d
 **A signal is asked for as late as it can be,** about 50 ms before it has to go out. When the sender took as many pulses as there was room for, a key that was let go went on for 1.7 seconds, since a repeat of NEC is only four pulses in 108 ms.
 
 **What sends takes a `Permit`.** It is made where a key or a paired agent is known to have asked. It cannot be copied, so it moves with the work through the runner to the task that has the drivers, and is gone with the job. That task has no way to make one, and without one there is no `Sender`. `ports` only says that there is such a thing. The type itself is of the shell.
+
+**A link can last longer than a job.** With [`Computer`](../../crates/ports/src/computer.rs) there is a new job for nearly every key of the person, and a computer needs seconds to accept a keyboard. So this port does not rest at once when what holds it is dropped. What is down comes up after 50 ms, which leaves time for the next job to keep it down, and the cable and the radio are given back after 5 seconds. Both times are starting points. A job that ends lets go of what it pressed itself. What the person holds on purpose, such as Shift or a drag, comes up with those 50 ms when no other job asks for it.
 
 ## The card
 
