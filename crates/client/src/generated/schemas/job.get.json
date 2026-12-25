@@ -192,6 +192,16 @@
                   ]
                 },
                 "description": "The first ones that are missing."
+              },
+              "is_wrong": {
+                "type": "boolean",
+                "description": "What it says does not add up, so it was read badly or was made that way."
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many were there at once. This is one of them."
               }
             },
             "required": [
@@ -200,7 +210,9 @@
               "id",
               "read",
               "total",
-              "missing"
+              "missing",
+              "is_wrong",
+              "count"
             ]
           },
           "signal_send": {
@@ -233,6 +245,386 @@
             "required": [
               "free_kilobytes_before",
               "free_kilobytes_after"
+            ]
+          },
+          "tag_facts": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 255,
+                "description": "Where it is saved."
+              },
+              "technology": {
+                "type": "string",
+                "enum": [
+                  "ANY",
+                  "NFC",
+                  "RFID",
+                  "IBUTTON"
+                ],
+                "description": "ANY: Whichever is there."
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "Such as \"DS1990\"."
+              },
+              "maker": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "number": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 24,
+                "description": "The number, in the order in which it is shown."
+              },
+              "is_wrong": {
+                "type": "boolean",
+                "description": "Its check or its parity is not that of the rest."
+              },
+              "check": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "For a kind that has one. When it is wrong, the two are not the same."
+              },
+              "right_check": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "memory": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many bytes of memory it has."
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Another number whenever what is saved is something else."
+              }
+            },
+            "required": [
+              "path",
+              "technology",
+              "kind",
+              "maker",
+              "number",
+              "is_wrong",
+              "check",
+              "right_check",
+              "memory",
+              "revision"
+            ]
+          },
+          "tag_save": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 255,
+                "description": "Where it is saved."
+              },
+              "technology": {
+                "type": "string",
+                "enum": [
+                  "ANY",
+                  "NFC",
+                  "RFID",
+                  "IBUTTON"
+                ],
+                "description": "ANY: Whichever is there."
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "Such as \"DS1990\"."
+              },
+              "maker": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "number": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 24,
+                "description": "The number, in the order in which it is shown."
+              },
+              "is_wrong": {
+                "type": "boolean",
+                "description": "Its check or its parity is not that of the rest."
+              },
+              "check": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "For a kind that has one. When it is wrong, the two are not the same."
+              },
+              "right_check": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "memory": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many bytes of memory it has."
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Another number whenever what is saved is something else."
+              }
+            },
+            "required": [
+              "path",
+              "technology",
+              "kind",
+              "maker",
+              "number",
+              "is_wrong",
+              "check",
+              "right_check",
+              "memory",
+              "revision"
+            ]
+          },
+          "tag_edit": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 255,
+                "description": "Where it is saved."
+              },
+              "technology": {
+                "type": "string",
+                "enum": [
+                  "ANY",
+                  "NFC",
+                  "RFID",
+                  "IBUTTON"
+                ],
+                "description": "ANY: Whichever is there."
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "Such as \"DS1990\"."
+              },
+              "maker": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "number": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 24,
+                "description": "The number, in the order in which it is shown."
+              },
+              "is_wrong": {
+                "type": "boolean",
+                "description": "Its check or its parity is not that of the rest."
+              },
+              "check": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "For a kind that has one. When it is wrong, the two are not the same."
+              },
+              "right_check": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "memory": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many bytes of memory it has."
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Another number whenever what is saved is something else."
+              }
+            },
+            "required": [
+              "path",
+              "technology",
+              "kind",
+              "maker",
+              "number",
+              "is_wrong",
+              "check",
+              "right_check",
+              "memory",
+              "revision"
+            ]
+          },
+          "tag_contents": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "contents": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 344,
+                "description": "As many as there are from there on, and 256 at most."
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Of all of the memory."
+              }
+            },
+            "required": [
+              "from",
+              "contents",
+              "total"
+            ]
+          },
+          "tag_use": {
+            "type": "object",
+            "properties": {
+              "asked": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How often a reader asked for the number and got it. Not every kind can know."
+              }
+            },
+            "required": [
+              "asked"
+            ]
+          },
+          "tag_copy": {
+            "type": "object",
+            "properties": {
+              "end": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "COPIED",
+                  "SAME",
+                  "NO_CARD_THERE",
+                  "OTHER_CARD",
+                  "OTHER_KIND",
+                  "NO_CHANGE"
+                ],
+                "description": "NONE: It did not come to an end. COPIED: It was read back, and is the same. SAME: It was the same before, and nothing was written. NO_CARD_THERE: Nothing answered. OTHER_CARD: It is not the one that `over` says, or another one came. That one was not written. OTHER_KIND: This kind does not take it. NO_CHANGE: It is locked, or was not made for it."
+              },
+              "had": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 24,
+                "description": "What it said before."
+              },
+              "blank": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "What sort of blank it is, such as \"RW1990\"."
+              },
+              "written": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many bytes of the memory it has by now, of all."
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "end",
+              "had",
+              "blank",
+              "written",
+              "total"
+            ]
+          },
+          "ibutton_kinds": {
+            "type": "object",
+            "properties": {
+              "kinds": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 32
+                    },
+                    "family": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "The first byte of its number, which is stamped on it. 0 is for any."
+                    },
+                    "number": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "How many bytes its number has, and its memory."
+                    },
+                    "memory": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "can_be_copied": {
+                      "type": "boolean",
+                      "description": "Whether there is a blank that takes its number."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "family",
+                    "number",
+                    "memory",
+                    "can_be_copied"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kinds"
+            ]
+          },
+          "ibutton_search": {
+            "type": "object",
+            "properties": {
+              "numbers": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 172,
+                "description": "Eight bytes for each, one after the other."
+              },
+              "wrong": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "One bit for each whose check is wrong. The lowest is for the first."
+              }
+            },
+            "required": [
+              "numbers",
+              "wrong"
             ]
           }
         },

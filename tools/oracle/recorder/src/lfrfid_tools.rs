@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use oxiflipper_golden::{Case, pack_pulses, quote};
 use serde::Deserialize;
 
-use crate::oracle::Oracle;
 use crate::{Book, words};
+use oxiflipper_oracle::Oracle;
 
 #[derive(Deserialize)]
 struct Written {

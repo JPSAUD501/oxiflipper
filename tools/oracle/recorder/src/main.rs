@@ -13,41 +13,49 @@ mod expansion;
 mod findmy;
 mod format;
 mod gps;
+mod ibutton;
 mod infrared;
 mod lfrfid;
+mod lfrfid_blank;
 mod lfrfid_tools;
 mod nfc;
 mod nfc_base;
+mod nfc_cards;
 mod nfc_chip;
-mod oracle;
+mod nfc_describe;
+mod nfc_talk;
 mod subghz;
 mod subghz_engine;
+mod subghz_raw;
+mod subghz_use;
 mod u2f;
 
 use std::path::{Path, PathBuf};
 
-use oracle::Oracle;
 use oxiflipper_golden::{Case, Golden};
+use oxiflipper_oracle::Oracle;
 
 type Record = fn(&mut Oracle, &mut Book);
 
-const AREAS: &[(&str, Record)] = &[
-    ("badusb", badusb::record),
-    ("bluetooth", bluetooth::record),
-    ("expansion", expansion::record),
-    ("findmy", findmy::record),
-    ("format", format::record),
-    ("gps", gps::record),
-    ("infrared", infrared::record),
-    ("lfrfid", lfrfid::record),
-    ("lfrfid_tools", lfrfid_tools::record),
-    ("subghz", subghz::record),
-    ("subghz-engine", subghz_engine::record),
-    ("nfc", nfc::record),
-    ("nfc-base", nfc_base::record),
-    ("nfc-chip", nfc_chip::record),
-    ("cc1101", cc1101::record),
-    ("u2f", u2f::record),
+/// The folder of each area, and who writes in it.
+const AREAS: &[(&str, &[Record])] = &[
+    ("badusb", &[badusb::record]),
+    ("bluetooth", &[bluetooth::record]),
+    ("expansion", &[expansion::record]),
+    ("findmy", &[findmy::record]),
+    ("format", &[format::record]),
+    ("gps", &[gps::record]),
+    ("infrared", &[infrared::record]),
+    ("lfrfid", &[lfrfid::record, lfrfid_blank::record]),
+    ("lfrfid_tools", &[lfrfid_tools::record]),
+    ("subghz", &[subghz::record, subghz_raw::record, subghz_use::record]),
+    ("subghz-engine", &[subghz_engine::record]),
+    ("nfc", &[nfc::record, nfc_talk::record, nfc_describe::record]),
+    ("nfc-base", &[nfc_base::record]),
+    ("nfc-chip", &[nfc_chip::record]),
+    ("cc1101", &[cc1101::record]),
+    ("ibutton", &[ibutton::record]),
+    ("u2f", &[u2f::record]),
 ];
 
 const COMMENT: &str = "The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
@@ -55,16 +63,18 @@ Made by tools/oracle. Do not edit: `make -C tools/oracle record`.";
 
 fn main() {
     let wanted: Vec<String> = std::env::args().skip(1).collect();
-    let mut oracle = Oracle::start(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/oracle"));
+    let mut oracle = Oracle::start();
     let mut book = Book::default();
-    for (name, record) in AREAS {
+    for (name, records) in AREAS {
         if wanted.is_empty() || wanted.iter().any(|area| area == name) {
             // So that a file that is no longer written does not stay behind.
             let folder = oxiflipper_golden::folder().join(name);
             if folder.exists() {
                 std::fs::remove_dir_all(folder).expect("the folder can be emptied");
             }
-            record(&mut oracle, &mut book);
+            for record in *records {
+                record(&mut oracle, &mut book);
+            }
         }
     }
 

@@ -1,0 +1,95 @@
+{
+  "name": "tag.facts",
+  "description": "Says what is known about a card or a key that is saved.",
+  "effect": "READS",
+  "longestMs": 10000,
+  "isPlanned": true,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "Where it is saved."
+      },
+      "technology": {
+        "type": "string",
+        "enum": [
+          "ANY",
+          "NFC",
+          "RFID",
+          "IBUTTON"
+        ],
+        "description": "ANY: Whichever is there."
+      },
+      "kind": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "Such as \"DS1990\"."
+      },
+      "maker": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "number": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 24,
+        "description": "The number, in the order in which it is shown."
+      },
+      "is_wrong": {
+        "type": "boolean",
+        "description": "Its check or its parity is not that of the rest."
+      },
+      "check": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "For a kind that has one. When it is wrong, the two are not the same."
+      },
+      "right_check": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "memory": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many bytes of memory it has."
+      },
+      "revision": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Another number whenever what is saved is something else."
+      }
+    },
+    "required": [
+      "path",
+      "technology",
+      "kind",
+      "maker",
+      "number",
+      "is_wrong",
+      "check",
+      "right_check",
+      "memory",
+      "revision"
+    ]
+  }
+}

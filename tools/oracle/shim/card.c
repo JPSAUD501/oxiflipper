@@ -185,6 +185,11 @@ bool storage_common_exists(Storage* storage, const char* path) {
     return storage_file_exists(storage, path);
 }
 
+FS_Error storage_common_stat(Storage* storage, const char* path, FileInfo* info) {
+    furi_check(!info, "the oracle only knows if a file is there");
+    return storage_file_exists(storage, path) ? FSE_OK : FSE_NOT_EXIST;
+}
+
 FS_Error storage_common_remove(Storage* storage, const char* path) {
     UNUSED(storage);
     Entry* entry = find(path);

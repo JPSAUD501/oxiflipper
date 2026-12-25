@@ -6,8 +6,8 @@
 use oxiflipper_golden::{Case, quote};
 use serde::Deserialize;
 
-use crate::oracle::Oracle;
 use crate::{Book, bytes};
+use oxiflipper_oracle::Oracle;
 
 #[derive(Deserialize)]
 struct Conversation {

@@ -115,9 +115,12 @@ pub struct System<R: Registry> {
     chain: [Option<Link>; OPEN + FOLDED],
     /// How many have opened so far.
     openings: u32,
-    /// A program opened the last one, nobody did anything on it since, and it has nothing that would be lost. The next
-    /// one that a program opens takes its place.
+    /// A program opened the last one, and nobody did anything on it since. The next one that a program opens takes its
+    /// place, when nothing is lost by that.
     is_asked: bool,
+    /// The last one heard something, or read it from a card. That does not come again when somebody asks for it, as a
+    /// file does.
+    has_heard: bool,
     pub options: R::Options,
 }
 
@@ -130,6 +133,7 @@ impl<R: Registry> Default for System<R> {
             chain: [None; OPEN + FOLDED],
             openings: 0,
             is_asked: false,
+            has_heard: false,
             options: R::Options::default(),
         }
     }
@@ -178,7 +182,10 @@ impl<R: Registry> System<R> {
 
     fn room(&self, is_asking: bool) -> Result<Room, ProblemCode> {
         if let Some(Link::Open(at)) = self.links().last().filter(|_| is_asking && self.is_asked) {
-            return Ok(Room::Last(at));
+            let is_in_a_file = || self.rooms[at].as_ref().is_some_and(|(_, here)| here.fold().is_some());
+            if !self.has_heard || is_in_a_file() {
+                return Ok(Room::Last(at));
+            }
         }
         if let Some(at) = self.rooms.iter().position(Option::is_none) {
             return Ok(Room::Free(at));
@@ -209,7 +216,7 @@ impl<R: Registry> System<R> {
         if is_over && let Some(end) = self.chain.iter_mut().find(|link| link.is_none()) {
             *end = Some(Link::Open(at));
         }
-        self.is_asked = is_asking;
+        (self.is_asked, self.has_heard) = (is_asking, false);
         Change::Opened
     }
 
@@ -395,8 +402,7 @@ impl<R: Registry> App for System<R> {
     }
 
     fn heard(&mut self, work: &R::Work, told: Told<R::Found>, device: &mut Device<'_>) -> Change {
-        // What was heard or read from a card does not come again when somebody asks for it, as a file does.
-        self.is_asked &= !matches!(told, Told::Found(_)) || work.effect() <= Effect::Reads;
+        self.has_heard |= matches!(told, Told::Found(_)) && work.effect() > Effect::Reads;
         let (top, options) = self.top_mut();
         let step = top.heard(work, told, &mut With { options, device });
         self.follow_here(step, device)

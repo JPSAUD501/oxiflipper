@@ -83,6 +83,16 @@
           ]
         },
         "description": "The first ones that are missing."
+      },
+      "is_wrong": {
+        "type": "boolean",
+        "description": "What it says does not add up, so it was read badly or was made that way."
+      },
+      "count": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many were there at once. This is one of them."
       }
     },
     "required": [
@@ -91,7 +101,9 @@
       "id",
       "read",
       "total",
-      "missing"
+      "missing",
+      "is_wrong",
+      "count"
     ]
   }
 }
