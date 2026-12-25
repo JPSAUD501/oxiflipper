@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Screens that belong to the firmware alone. What mods are given must leave this module out. A mod can still
+//! draw something alike, but it cannot get anything from it: Back never reaches a mod, the passcode is only asked after
+//! Back, and a permission is given by the firmware itself.
+
+use crate::{
+    Icon,
+    action::{Action, Foot, ROW, filled},
+    brand::MARK,
+    canvas::{Area, Canvas},
+    frame::{Fit, Ink},
+    letters::{Align, LINE, Label, Rule, Weight, count_lines},
+    numerals::{NUMERAL_HEIGHT, numerals_width},
+    signal::{Color, Light, Pattern},
+};
+
+/// What a [`Prompt`] looks and feels like when it comes up. It is not one of the signals a mod can give.
+pub const ASKING: Pattern =
+    Pattern { color: Color::White, light: Light::Steady, vibration: &[80, 80, 280], tones: &[(1319, 150)] };
+
+/// A key of a remote gave one command. The finger felt it already, so there is only a light, and it stays on while the key
+/// repeats.
+pub const COMMAND: Pattern = Pattern { color: Color::Purple, light: Light::Once(&[150]), vibration: &[], tones: &[] };
+
+/// Who asks. The firmware knows it, and each has its own picture, so that a mod called "github.com" is still a mod.
+#[derive(Clone, Copy)]
+pub enum Who<'a> {
+    /// By its name. The firmware does not take one that is too long for this, or that differs from another only in capitals
+    /// or spaces.
+    Mod(&'a str),
+    /// By its address.
+    Site(&'a str),
+    /// A computer asked for a site that the firmware has no address for. The words say so, and the number is the same each
+    /// time the same site asks.
+    Unknown { words: &'a str, number: &'a str },
+}
+
+/// Asks for something in the name of a mod or of a computer. Back means no, and yes always takes a held key. While the
+/// question cannot be read whole there is no yes, neither to see nor to take. Call [`Keys::settle`](crate::Keys::settle)
+/// when it comes up, so that a key from before does not answer it.
+pub struct Prompt<'a> {
+    pub who: Who<'a>,
+    /// What they get. The firmware writes it.
+    pub what: &'a str,
+    pub no: &'a str,
+    pub yes: &'a str,
+}
+
+impl Prompt<'_> {
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        const BAND: i32 = 17;
+        let mut area = canvas.area();
+        let band = if canvas.is_portrait() { area.take_top(BAND) } else { area.take_left(BAND) };
+        let (icon, words, who) = match self.who {
+            Who::Mod(name) => (Icon::Mod, "", name),
+            Who::Site(address) => (Icon::Globe, "", address),
+            Who::Unknown { words, number } => (Icon::Warning, words, number),
+        };
+        let edge = (BAND - Icon::SIZE) / 2;
+        canvas.draw(Icon::Shield.drawing(), band.x + edge, band.y + edge);
+        canvas.draw(icon.drawing(), band.right() - edge - Icon::SIZE, band.bottom() - edge - Icon::SIZE);
+        canvas.fill(band, Ink::Flip);
+
+        let action = Some(Action::hold(self.yes));
+        let foot = Foot { action, back: Some(self.no), more: None, state: "", has_rule: true, keeps_place: false };
+        let place = area.take_bottom(foot.height(canvas));
+
+        // A name with nothing in it, or with spaces that nobody sees, could be taken for another.
+        if [who, self.what].iter().any(|text| text.split(char::is_whitespace).any(str::is_empty)) {
+            canvas.worsen(Fit::Broken);
+        }
+        let mut room = area.inset(3, 2);
+        let taken = canvas.write_lines(words, room, Align::Left, Weight::Regular);
+        room.take_top(taken * LINE);
+        // Who asks has the lines that what they get leaves.
+        let what = count_lines(self.what, room.width, Weight::Regular);
+        let name = Area { height: (room.height / LINE - what).max(1) * LINE, ..room };
+        let label = Label { text: who, rule: Rule::Identity };
+        let taken = canvas.write_lines(label, name, Align::Left, label.weight(name.width, name.height / LINE));
+        room.take_top(taken * LINE);
+        canvas.write_lines(self.what, room, Align::Left, Weight::Regular);
+        [words, who, self.what].into_iter().for_each(|text| canvas.aim(text));
+        foot.draw(&mut canvas.part(place));
+    }
+}
+
+/// The locked device.
+pub struct Lock<'a> {
+    /// Empty while the device does not know it.
+    pub time: &'a str,
+    /// What the person should know before opening it, without what it is about: anyone can read it. Empty for nothing.
+    pub note: &'a str,
+    pub hint: &'a str,
+    /// For how long Back is down, in milliseconds, when that opens it. The hint fills as it gets to the end.
+    pub down_for: u32,
+}
+
+impl Lock<'_> {
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let mut area = canvas.area();
+        let picture = if canvas.is_portrait() { area.take_top(76) } else { area.take_left(56) };
+        let place = picture.center(MARK.width(), MARK.height());
+        canvas.draw(&MARK, place.x, place.y);
+        let clock = if self.time.is_empty() { 0 } else { NUMERAL_HEIGHT + 5 };
+        let note = count_lines(self.note, area.width - 2, Weight::Bold) * LINE;
+        let words = area.center(numerals_width(self.time), clock + note + LINE);
+        let top = if canvas.is_portrait() { area.y } else { words.y };
+        canvas.write_numerals(self.time, words.x, top);
+        area.take_top(top + clock - area.y);
+        canvas.write_lines(self.note, area.inset(1, 0), Align::Center, Weight::Bold);
+        area.take_top(note);
+        canvas.write_lines(self.hint, area.inset(1, 0), Align::Center, Weight::Regular);
+        let width = Weight::Regular.width(self.hint) + 4;
+        let hint = Area::new(area.x + (area.width - width) / 2, area.y - 1, width, ROW);
+        canvas.select(Area { width: filled(width, self.down_for), ..hint });
+    }
+}
+
+/// How many of the steps of the passcode were given. Which ones is never shown.
+pub struct Passcode<'a> {
+    pub heading: &'a str,
+    pub length: usize,
+    pub given: usize,
+    pub hint: &'a str,
+}
+
+impl Passcode<'_> {
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let whole = canvas.area();
+        let x = whole.width / 2;
+        const STEP: i32 = 10;
+        let length = self.length as i32;
+        // A long one takes two rows.
+        let in_row = if length * STEP > whole.width { (length + 1) / 2 } else { length };
+        let slots = whole.center(in_row * STEP - 2, if in_row < length { 2 * STEP - 2 } else { STEP - 2 });
+        canvas.draw(Icon::Lock.drawing(), x - Icon::SIZE / 2, slots.y - 24);
+        canvas.write(self.heading, x, slots.y - 11, Align::Center, Weight::Bold);
+        for slot in 0..length {
+            let place = Area::new(slots.x + slot % in_row * STEP, slots.y + slot / in_row * STEP, STEP - 2, STEP - 2);
+            canvas.outline(place);
+            if slot < self.given as i32 {
+                canvas.fill(place.inset(2, 2), Ink::Dark);
+            }
+        }
+        let mut below = whole.inset(2, 0);
+        below.take_top(slots.bottom() + 5);
+        canvas.write_lines(self.hint, below, Align::Center, Weight::Regular);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Who::*, *};
+    use crate::{Frame, Key, Moment, Touch, Turn};
+
+    #[test]
+    fn a_question_that_cannot_be_read_whole_has_no_yes() {
+        let long = "wants to read, change and delete every file on the SD card, and to send what it finds to a computer \
+                    over the cable or by radio, now and every time it starts, without asking again";
+        let hidden =
+            "github.com.with-a-very-long-beginning-that-would-push-the-end-out-of-sight.so-nobody-sees.example";
+        let prompts = [
+            (Mod("Weather"), "wants to listen to the radio", true),
+            (Mod("Weather"), long, false),
+            (Site("login.company.example.net"), "wants you to log in", true),
+            (Site(hidden), "wants you to log in and stay", false),
+            (Site(""), "wants you to log in", false),
+            (Mod("Weather"), "", false),
+            (Mod("Weather"), "\n", false),
+            (Mod("Weather\n"), "wants to listen to the radio", false),
+            (Mod("Weather…"), "wants to listen to the radio", false),
+            (Mod("Weather  forecast"), "wants to listen to the radio", false),
+            (Unknown { words: "Unknown site", number: "3F2A 91C0" }, "wants you to log in", true),
+            (Unknown { words: "Unknown site", number: "" }, "wants you to log in", false),
+        ];
+        for turn in Turn::ALL {
+            for (at, (who, what, can_be_allowed)) in prompts.into_iter().enumerate() {
+                let mut frame = Frame::new();
+                Prompt { who, what, no: "No", yes: "Allow" }.draw(&mut Canvas::new(
+                    &mut frame,
+                    turn,
+                    Moment::default(),
+                ));
+                assert_eq!(frame.offers(Touch::Hold(Key::Ok)), can_be_allowed, "{turn:?}: {at}, {what}");
+                assert!(!frame.offers(Touch::Press(Key::Ok)));
+            }
+            for yes in ["", " ", "Ж"] {
+                let mut frame = Frame::new();
+                let prompt = Prompt { who: Mod("Weather"), what: "wants to listen", no: "No", yes };
+                prompt.draw(&mut Canvas::new(&mut frame, turn, Moment::default()));
+                assert!(!frame.offers(Touch::Hold(Key::Ok)), "{turn:?}: nobody can read {yes:?}");
+            }
+            let mut frame = Frame::new();
+            let yes = "Allow access";
+            Prompt { who: Mod("Weather"), what: "wants to listen", no: "No", yes }.draw(&mut Canvas::new(
+                &mut frame,
+                turn,
+                Moment::default(),
+            ));
+            let is_whole = turn != Turn::Portrait;
+            assert_eq!(frame.offers(Touch::Hold(Key::Ok)), is_whole, "{turn:?}: the answer is part of the question");
+        }
+    }
+}

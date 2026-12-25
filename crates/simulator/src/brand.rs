@@ -4,13 +4,8 @@
 
 use std::{error::Error, fmt::Write as _, fs, path::Path};
 
-use embedded_graphics::{
-    image::{Image, ImageRaw},
-    pixelcolor::BinaryColor,
-    prelude::*,
-};
-use oxiflipper_ui::{
-    Frame, HEIGHT, WIDTH,
+use oxiflipper_design::{
+    Drawing,
     brand::{MARK, WORDMARK},
 };
 
@@ -21,8 +16,8 @@ const FOAM: &str = "#FFF6EC";
 
 pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
     fs::create_dir_all(folder)?;
-    let mark = |x, y, color| shape(&MARK, Point::new(x, y), color);
-    let name = |x, y, color| shape(&WORDMARK, Point::new(x, y), color);
+    let mark = |x, y, color| shape(&MARK, x, y, color);
+    let name = |x, y, color| shape(&WORDMARK, x, y, color);
 
     let files = [
         ("mark.svg", svg(32, 32, &mark(0, 0, RUST))),
@@ -48,17 +43,16 @@ fn svg(width: u32, height: u32, content: &str) -> String {
 }
 
 /// The picture as one path, a rectangle for each run of pixels.
-fn shape(picture: &ImageRaw<'_, BinaryColor>, at: Point, color: &str) -> String {
-    let mut frame = Frame::new();
-    let Ok(()) = Image::new(picture, at).draw(&mut frame);
-
+fn shape(picture: &Drawing, left: i32, top: i32, color: &str) -> String {
     let mut path = String::new();
-    for y in 0..HEIGHT as i32 {
+    for y in 0..picture.height() {
         let mut x = 0;
-        while x < WIDTH as i32 {
-            let run = (x..WIDTH as i32).take_while(|x| frame.is_on(Point::new(*x, y))).count() as i32;
+        while x < picture.width() {
+            let run = (x..picture.width()).take_while(|x| picture.is_dark(*x, y)).count() as i32;
             if run > 0 {
-                let Ok(()) = write!(path, "M{x} {y}h{run}v1h-{run}z") else { unreachable!("a String takes any text") };
+                let Ok(()) = write!(path, "M{} {}h{run}v1h-{run}z", left + x, top + y) else {
+                    unreachable!("a String takes any text")
+                };
             }
             x += run + 1;
         }

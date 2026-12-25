@@ -1,0 +1,258 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use crate::{
+    action::{Action, Sends},
+    canvas::{Area, Canvas},
+    frame::{Fit, Ink},
+    keys::Key,
+    letters::{Align, LINE, Weight, count_lines, wrap},
+    line::Line,
+    message::Progress,
+};
+
+/// Two directions that belong together.
+#[derive(Clone, Copy)]
+pub enum Axis<'a> {
+    /// More and less of the same thing, such as "Volume".
+    Adjust(&'a str),
+    /// A thing on each side: up and down, or left and right. A key without one has no arrow, and does nothing.
+    Pair(Option<Side<'a>>, Option<Side<'a>>),
+}
+
+/// What one key of a [`Pad`] does. More and less of something always repeats.
+#[derive(Clone, Copy)]
+pub struct Side<'a> {
+    words: &'a str,
+    does: Does,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Does {
+    Sends,
+    Repeats,
+    Shows,
+}
+
+impl<'a> Side<'a> {
+    /// It sends once, however long the key is down: Power, which would turn the thing on and off again.
+    pub const fn once(words: &'a str) -> Self {
+        Self { words, does: Does::Sends }
+    }
+
+    /// It sends again and again while the key is down: an arrow that goes through a menu.
+    pub const fn repeated(words: &'a str) -> Self {
+        Self { words, does: Does::Repeats }
+    }
+
+    /// It only brings up other keys, and sends nothing.
+    pub const fn shows(words: &'a str) -> Self {
+        Self { words, does: Does::Shows }
+    }
+
+    const fn sends(self, words: &str) -> Option<Sends<'_>> {
+        match self.does {
+            Does::Shows => None,
+            does => Some(Sends { words, repeats: matches!(does, Does::Repeats) }),
+        }
+    }
+}
+
+/// The keys of a remote, each with what it sends. Nothing is selected first: a press is the action.
+#[derive(Clone, Copy)]
+pub struct Pad<'a> {
+    pub vertical: Axis<'a>,
+    pub horizontal: Axis<'a>,
+    /// What OK does. It is a press, as with the other keys.
+    pub center: Action<'a>,
+    /// The key that was just used.
+    pub pressed: Option<Key>,
+}
+
+fn tall(words: &str, width: i32) -> i32 {
+    count_lines(words, width, Weight::Regular) * LINE
+}
+
+/// Whether two words have room side by side.
+fn fits_under(left: &str, right: &str, width: i32) -> bool {
+    Weight::Regular.width(left) + Weight::Regular.width(right) + 10 <= width
+}
+
+/// Around the words of a pressed key, on each side.
+const EDGE: i32 = 3;
+
+impl Pad<'_> {
+    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
+        let (width, height) = (canvas.width(), canvas.height());
+        let (x, y) = (width / 2, height / 2);
+        let button = canvas.area().center((Weight::Regular.width(self.center.label) + 9).max(15), 15);
+
+        for name in [self.vertical, self.horizontal].into_iter().flat_map(Axis::names).flatten() {
+            canvas.need_words(name);
+        }
+        let (words, aside) = (self.vertical.words(true), self.horizontal.words(false));
+        let arrow = |canvas: &mut Canvas<'_>, key, x, y, words: &Line| {
+            let words = words.as_str();
+            let side = match (key, self.vertical, self.horizontal) {
+                (Key::Up | Key::Down, Axis::Adjust(_), _) | (Key::Left | Key::Right, _, Axis::Adjust(_)) => {
+                    Some(Side::repeated(words))
+                }
+                (Key::Up, Axis::Pair(side, _), _) | (Key::Down, Axis::Pair(_, side), _) => side,
+                (Key::Left, _, Axis::Pair(side, _)) | (_, _, Axis::Pair(_, side)) => side,
+                _ => None,
+            };
+            if let Some(side) = side {
+                canvas.draw_arrow(key, x, y, side.sends(words));
+            }
+        };
+        arrow(canvas, Key::Up, x - 2, 1, &words.0);
+        arrow(canvas, Key::Down, x - 2, height - 4, &words.1);
+
+        // How much there is for words beside the center, in landscape. With a name over its arrow, both are in the middle.
+        let beside = button.x - 9 - 2 * EDGE;
+        let is_stacked = !canvas.is_portrait()
+            && matches!(self.horizontal, Axis::Adjust(name) if Weight::Regular.width(name) + Weight::Regular.width(" +") + 1 > beside);
+        let side_y = if is_stacked { y + LINE / 2 } else { y };
+        // Long words in portrait have their own rows, one over the center and one under it, and the arrows go there with them.
+        let beside_arrow = width - 9 - EDGE;
+        let (left_y, right_y) = match self.horizontal {
+            Axis::Pair(..) if canvas.is_portrait() && !fits_under(aside.0.as_str(), aside.1.as_str(), width) => {
+                (y - 10 - tall(aside.0.as_str(), beside_arrow) / 2, y + 10 + tall(aside.1.as_str(), beside_arrow) / 2)
+            }
+            _ => (side_y, side_y),
+        };
+        arrow(canvas, Key::Left, 2, left_y - 2, &aside.0);
+        arrow(canvas, Key::Right, width - 5, right_y - 2, &aside.1);
+
+        let across = canvas.area().inset(EDGE, 0);
+        let (up, down) = match (self.vertical, words) {
+            // A sign that has to be on a line of its own is beside its arrow.
+            (Axis::Adjust(name), (up, _)) if Weight::Regular.width(up.as_str()) > across.width => {
+                (Line::from_format(format_args!("+\n{name}")), Line::from_format(format_args!("{name}\n−")))
+            }
+            (_, words) => words,
+        };
+        let over = Area { y: 5, height: tall(up.as_str(), across.width), ..across };
+        self.label(canvas, Key::Up, up.as_str(), over, Align::Center);
+        let tall_down = tall(down.as_str(), across.width);
+        let under = Area { y: height - 5 - tall_down, height: tall_down, ..across };
+        self.label(canvas, Key::Down, down.as_str(), under, Align::Center);
+
+        match (self.horizontal, canvas.is_portrait()) {
+            // There is no room beside the center, so the signs go beside the arrows and the name under all of it.
+            (Axis::Adjust(name), true) => {
+                let sign = Weight::Regular.width("+");
+                let place = across.inset(EDGE + 1, 0);
+                // Under the arrows when the center is wide, and then the name goes between them if it fits.
+                let is_wide = button.x - EDGE < place.x + sign + EDGE;
+                let place = Area { y: if is_wide { y + 10 } else { y - 5 }, height: LINE, ..place };
+                self.label(canvas, Key::Left, "−", place, Align::Left);
+                self.label(canvas, Key::Right, "+", place, Align::Right);
+                let is_between = Weight::Regular.width(name) <= place.width - 2 * (sign + 2 * EDGE);
+                let under = if is_wide && !is_between { LINE + 1 } else { 0 };
+                let place = Area { y: y + 10 + under, height: tall(name, across.width), ..across };
+                canvas.write_lines(name, place, Align::Center, Weight::Regular);
+            }
+            // Both words go under their arrows.
+            (Axis::Pair(..), true) if fits_under(aside.0.as_str(), aside.1.as_str(), width) => {
+                let place = Area { y: y + 10, height: LINE, ..across.inset(1, 0) };
+                self.label(canvas, Key::Left, aside.0.as_str(), place, Align::Left);
+                self.label(canvas, Key::Right, aside.1.as_str(), place, Align::Right);
+            }
+            (Axis::Pair(..), true) => {
+                let (left, right) = (aside.0.as_str(), aside.1.as_str());
+                let place = |x, y, words| Area::new(x, y, beside_arrow, tall(words, beside_arrow));
+                let over = place(9, y - 10 - tall(left, beside_arrow), left);
+                self.label(canvas, Key::Left, left, over, Align::Left);
+                self.label(canvas, Key::Right, right, place(EDGE, y + 10, right), Align::Right);
+            }
+            (axis, false) => {
+                let (left, right) = aside;
+                let left_place = Area { x: 9, y: side_y - y, width: beside, height };
+                let right_place = Area { x: width - 9 - left_place.width, ..left_place };
+                let sides =
+                    [(Key::Left, left, left_place, Align::Left), (Key::Right, right, right_place, Align::Right)];
+                for (key, words, place, align) in sides {
+                    match axis {
+                        // A sign alone on a second line says nothing, so it goes beside the arrow and the name over it.
+                        Axis::Adjust(name) if is_stacked => {
+                            let sign = if key == Key::Left { "−" } else { "+" };
+                            self.label(canvas, key, sign, place, align);
+                            // It starts over the arrow, to stay away from the words in the middle.
+                            let aside = Area {
+                                x: if align == Align::Left { 2 } else { place.x },
+                                width: place.width + 7,
+                                ..place
+                            };
+                            let height = tall(name, aside.width);
+                            let over = Area { y: side_y - LINE / 2 - height, height, ..aside };
+                            canvas.write_lines(name, over, align, Weight::Regular);
+                        }
+                        _ => self.label(canvas, key, words.as_str(), place, align),
+                    }
+                }
+            }
+        }
+        self.draw_center(canvas, button);
+    }
+
+    /// Last, because everything else decides whether OK may send. Until it may, how much of the name went by is there.
+    fn draw_center(&self, canvas: &mut Canvas<'_>, button: Area) {
+        canvas.outline(button);
+        let (x, y) = (canvas.width() / 2, button.y + 5);
+        canvas.write(self.center.label, x, y, Align::Center, Weight::Regular);
+        if self.center.held {
+            canvas.worsen(Fit::Broken);
+        }
+        if canvas.offer(&self.center) {
+            if self.pressed == Some(Key::Ok) {
+                canvas.select(button);
+            }
+        } else {
+            canvas.fill(button, Ink::Clear);
+            if let Some(percent) = canvas.name_passed() {
+                Progress::Known(percent).draw(&mut canvas.part(button.inset(0, (button.height - 7) / 2)));
+            }
+        }
+    }
+
+    /// In the middle of the height of its place, on as many lines as it takes.
+    fn label(&self, canvas: &mut Canvas<'_>, key: Key, words: &str, area: Area, align: Align) {
+        let lines = || wrap(words, area.width, Weight::Regular);
+        let widest = lines().map(|line| Weight::Regular.width(line)).max().unwrap_or(0);
+        let tall = tall(words, area.width);
+        let place = Area { y: area.y + (area.height - tall) / 2, height: tall, ..area };
+        canvas.write_lines(words, place, align, Weight::Regular);
+        if self.pressed == Some(key) {
+            let left = match align {
+                Align::Left => area.x,
+                Align::Center => area.x + (area.width - widest) / 2,
+                Align::Right => area.right() - widest,
+            };
+            canvas.select(Area::new(left - EDGE, place.y - 1, widest + 2 * EDGE, tall + 1));
+        }
+    }
+}
+
+impl<'a> Axis<'a> {
+    /// What the application calls it, for the keys that do something.
+    fn names(self) -> [Option<&'a str>; 2] {
+        match self {
+            Self::Adjust(name) => [Some(name), None],
+            Self::Pair(one, other) => [one, other].map(|side| side.map(|side| side.words)),
+        }
+    }
+
+    /// For Up or Left, and for Down or Right. More is up, and more is right.
+    fn words(&self, is_vertical: bool) -> (Line, Line) {
+        match self {
+            Self::Adjust(name) => {
+                let [less, more] = ['−', '+'].map(|sign| Line::from_format(format_args!("{name} {sign}")));
+                if is_vertical { (more, less) } else { (less, more) }
+            }
+            Self::Pair(one, other) => {
+                let [one, other] = [one, other].map(|side| side.map_or("", |side| side.words));
+                (Line::from_format(format_args!("{one}")), Line::from_format(format_args!("{other}")))
+            }
+        }
+    }
+}

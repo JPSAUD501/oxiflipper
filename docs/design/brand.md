@@ -6,7 +6,7 @@
 
 *Oxi* is oxide: rust, and the language the firmware is written in. *Flipper* is the device, and a dolphin's fin. The brand is a dolphin the color of rust, made of the same pixels the device shows.
 
-**Everything is drawn in pixels, once.** The mark and the name are rows of `#` and `.` in [`brand.rs`](../../crates/ui/src/brand.rs). The display draws them, and `cargo brand` turns the same rows into the files in `assets/brand`. To change the brand, change the rows.
+**Everything is drawn in pixels, once.** The mark and the name are rows of `#` and `.` in [`brand.rs`](../../crates/design/src/brand.rs). The display draws them, and `cargo brand` turns the same rows into the files in `assets/brand`. To change the brand, change the rows.
 
 ## Name
 
@@ -50,7 +50,7 @@ The orange of the pictures in `docs/screens` is the display's backlight, not a c
 
 ## Type
 
-- **On the device,** the interface's own fonts ([Interface](interface.md#measures)).
+- **On the device,** the interface's own letters ([Interface](interface.md#letters)).
 - **Anywhere else,** the system's font for text, and its monospace for code. The pixel lettering is only for the name. Do not write other words with it.
 
 ## Voice

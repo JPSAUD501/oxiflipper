@@ -12,13 +12,16 @@ use embassy_stm32::{
     spi::{self, Spi},
     time::Hertz,
 };
-use oxiflipper_ui::{Key, Language, System};
+use oxiflipper_design::{Key, Turn};
+use oxiflipper_ui::{Language, Settings, Shell, System};
 
 mod display;
 mod keys;
 
 use display::Display;
-use keys::{Button, Keys};
+use keys::{Button, Buttons};
+
+const MINUTE: u32 = 60_000;
 
 #[embassy_executor::main]
 async fn main(_spawner: Spawner) {
@@ -39,7 +42,7 @@ async fn main(_spawner: Spawner) {
         .await
     );
 
-    let mut keys = Keys::new([
+    let mut buttons = Buttons::new([
         Button::new(Key::Up, Input::new(p.PB10, Pull::Up), Level::Low),
         Button::new(Key::Down, Input::new(p.PC6, Pull::Up), Level::Low),
         Button::new(Key::Left, Input::new(p.PB11, Pull::Up), Level::Low),
@@ -48,9 +51,19 @@ async fn main(_spawner: Spawner) {
         Button::new(Key::Back, Input::new(p.PC13, Pull::Up), Level::Low),
     ]);
 
-    let mut system = System::new(Language::English);
+    let settings = Settings {
+        language: Language::English,
+        turn: Turn::Landscape,
+        sideways: Turn::Landscape,
+        sound: None,
+        code: None,
+        lock_after: Some(MINUTE),
+    };
+    let mut shell = Shell::new(System::new(), settings);
     loop {
-        defmt::unwrap!(display.show(&system.draw()));
-        system.press(keys.next().await);
+        if let Some(picture) = shell.picture() {
+            defmt::unwrap!(display.show(picture));
+        }
+        buttons.read(&mut shell).await;
     }
 }

@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/ui", "crates/simulator", "firmware"]
+members = ["crates/design", "crates/gallery", "crates/ui", "crates/simulator", "firmware"]
 # The firmware only builds for the Flipper: `cargo firmware`.
-default-members = ["crates/ui", "crates/simulator"]
+default-members = ["crates/design", "crates/gallery", "crates/ui", "crates/simulator"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,7 +12,8 @@ repository = "https://github.com/JPSAUD501/oxiflipper"
 publish = false
 
 [workspace.dependencies]
-embedded-graphics = "0.8.2"
+oxiflipper-design = { path = "crates/design" }
+oxiflipper-gallery = { path = "crates/gallery" }
 oxiflipper-ui = { path = "crates/ui" }
 
 [workspace.lints.rust]

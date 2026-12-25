@@ -1,0 +1,11 @@
+[package]
+name = "oxiflipper-design"
+description = "The pieces every screen of Oxiflipper is made of"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

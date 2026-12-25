@@ -8,8 +8,9 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-embedded-graphics.workspace = true
 png = "0.18.1"
+oxiflipper-design.workspace = true
+oxiflipper-gallery.workspace = true
 oxiflipper-ui.workspace = true
 
 [lints]

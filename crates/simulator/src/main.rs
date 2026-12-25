@@ -2,58 +2,51 @@
 
 //! Draws on a computer what the firmware draws on the Flipper, with the same code.
 
-use std::{env, error::Error, fs, io::BufWriter, path::Path};
+use std::{env, error::Error, path::Path};
 
-use oxiflipper_ui::{Frame, HEIGHT, Key, Language, System, WIDTH};
+use oxiflipper_design::{Fit, Key, Touch, Turn};
+use oxiflipper_ui::{Language, Settings, Shell, System};
 
 mod brand;
+mod gallery;
+mod sheet;
 
-/// Each pixel of the display becomes a square this wide.
-const SCALE: usize = 4;
-/// The display's own light, and its dots.
-const LIT: [u8; 3] = [0xff, 0x8c, 0x29];
-const DOT: [u8; 3] = [0x1b, 0x12, 0x0c];
+use sheet::Sheet;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize()?;
     match env::args().nth(1).as_deref() {
         Some("screens") => screens(&root.join("docs/screens")),
+        Some("gallery") => gallery::write(&root.join("docs/design/gallery")),
         Some("brand") => brand::write(&root.join("assets/brand")),
-        _ => Err("say what to draw: screens or brand".into()),
+        _ => Err("say what to draw: screens, gallery or brand".into()),
     }
 }
 
+/// Each screen in both ways to hold the device and in both languages.
 fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
-    const PATHS: [(&str, &[Key]); 4] = [
+    const PATHS: [(&str, &[Touch]); 6] = [
         ("home", &[]),
-        ("menu", &[Key::Ok]),
-        ("language", &[Key::Ok, Key::Ok]),
-        ("about", &[Key::Ok, Key::Down, Key::Ok]),
+        ("menu", &[Touch::Press(Key::Ok)]),
+        ("language", &[Touch::Press(Key::Ok), Touch::Press(Key::Ok)]),
+        ("about", &[Touch::Press(Key::Ok), Touch::Press(Key::Up), Touch::Press(Key::Ok)]),
+        ("quick", &[Touch::Hold(Key::Back)]),
+        ("lock", &[Touch::Hold(Key::Back), Touch::Press(Key::Ok)]),
     ];
     for (language, suffix) in [(Language::English, "en"), (Language::Portuguese, "pt-BR")] {
-        for (name, keys) in PATHS {
-            let mut system = System::new(language);
-            keys.iter().for_each(|key| system.press(*key));
-            save(&system.draw(), &folder.join(format!("{name}.{suffix}.png")))?;
+        for (turn, held) in [(Turn::Landscape, "landscape"), (Turn::Portrait, "portrait")] {
+            for (name, touches) in PATHS {
+                let settings =
+                    Settings { language, turn, sideways: Turn::Landscape, sound: None, code: None, lock_after: None };
+                let mut shell = Shell::new(System::new(), settings);
+                touches.iter().for_each(|touch| shell.touch(*touch));
+                let frame = shell.draw();
+                // These words are all ours, so they fit whole.
+                gallery::check(&format!("{name} in {held}, {suffix}"), &frame, Fit::Whole)?;
+                let sheet = Sheet { scale: 4, columns: 1, turn };
+                sheet.save(&[frame], &folder.join(format!("{name}.{held}.{suffix}.png")))?;
+            }
         }
     }
-    Ok(())
-}
-
-fn save(frame: &Frame, path: &Path) -> Result<(), Box<dyn Error>> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder)?;
-    }
-    let mut pixels = Vec::with_capacity(WIDTH * HEIGHT * SCALE * SCALE);
-    for y in 0..HEIGHT * SCALE {
-        for x in 0..WIDTH * SCALE {
-            pixels.push(u8::from(frame.is_on(((x / SCALE) as i32, (y / SCALE) as i32).into())));
-        }
-    }
-    let file = BufWriter::new(fs::File::create(path)?);
-    let mut encoder = png::Encoder::new(file, (WIDTH * SCALE) as u32, (HEIGHT * SCALE) as u32);
-    encoder.set_color(png::ColorType::Indexed);
-    encoder.set_palette([LIT, DOT].concat());
-    encoder.write_header()?.write_image_data(&pixels)?;
     Ok(())
 }

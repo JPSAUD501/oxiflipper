@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use core::fmt;
+
+/// The longest text a person can type, in characters. Every one the keyboard has takes at most two bytes.
+pub const LONGEST: usize = 64;
+
+/// Any name that can be typed, and the words and numbers that are put together for a screen.
+pub type Line = Text<{ 2 * LONGEST }>;
+
+/// A text that is made while the device runs, in at most this many bytes. What does not fit is left out.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Text<const BYTES: usize> {
+    bytes: [u8; BYTES],
+    length: usize,
+}
+
+/// The name to give to a thing when somebody wants this one: the same, or with a number when it is taken. From two equal
+/// names nobody can tell which thing OK acts on. `is_taken` has to know every thing that can be there beside it, in every
+/// language, and [`is_same_name`] is what it compares with.
+///
+/// It always comes after the whole name, and never in the place of a number that is there: "Casa 13" may be another house.
+/// Only what says the type of a file comes after it, so that it still does: "gate 2.sub". When it makes the name longer
+/// than [`LONGEST`], the name loses its last letters. There is none when it does not fit in a [`Line`] as it is.
+pub fn free_name(wanted: &str, is_taken: impl Fn(&str) -> bool) -> Option<Line> {
+    let mut name = Line::default();
+    if !wanted.chars().all(|letter| name.push(letter)) {
+        return None;
+    }
+    if !is_taken(name.as_str()) {
+        return Some(name);
+    }
+    // "433.92" has no type.
+    let is_type = |end: &str| {
+        (1..=4).contains(&end.len())
+            && end.bytes().all(|byte| byte.is_ascii_alphanumeric())
+            && end.bytes().any(|byte| byte.is_ascii_alphabetic())
+    };
+    let (stem, kind) = match wanted.rsplit_once('.') {
+        Some((stem, end)) if !stem.is_empty() && is_type(end) => wanted.split_at(stem.len()),
+        _ => (wanted, ""),
+    };
+    let longest = wanted.chars().count().max(LONGEST);
+    (2u32..).find_map(|number| {
+        let end = Text::<24>::from_format(format_args!(" {number}{kind}"));
+        let ends = stem.char_indices().map(|(at, letter)| at + letter.len_utf8()).take(longest - end.count());
+        let cut = ends.take_while(|cut| *cut <= 2 * LONGEST - end.length).last().unwrap_or(0);
+        let name = Line::from_format(format_args!("{}{}", stem[..cut].trim_end(), end.as_str()));
+        (!is_taken(name.as_str())).then_some(name)
+    })
+}
+
+/// Whether a person could take one for the other: "garage" is "Garage".
+pub fn is_same_name(one: &str, other: &str) -> bool {
+    one.chars().flat_map(char::to_lowercase).eq(other.chars().flat_map(char::to_lowercase))
+}
+
+impl<const BYTES: usize> Default for Text<BYTES> {
+    fn default() -> Self {
+        Self { bytes: [0; BYTES], length: 0 }
+    }
+}
+
+impl<const BYTES: usize> Text<BYTES> {
+    /// For numbers and names together: `Line::from_format(format_args!("{at}/{of}"))`.
+    pub fn from_format(text: fmt::Arguments<'_>) -> Self {
+        let mut line = Self::default();
+        // The only error is that it is full, and then it keeps the beginning.
+        let _ = fmt::write(&mut line, text);
+        line
+    }
+
+    /// Whether there was room for it.
+    pub fn push(&mut self, character: char) -> bool {
+        let end = self.length + character.len_utf8();
+        let Some(room) = self.bytes.get_mut(self.length..end) else { return false };
+        character.encode_utf8(room);
+        self.length = end;
+        true
+    }
+
+    /// Puts a character before the one at this place, counted in characters. Says whether there was room for it.
+    pub fn insert(&mut self, at: usize, character: char) -> bool {
+        let start = self.byte_of(at);
+        let length = self.length;
+        if !self.push(character) {
+            return false;
+        }
+        self.bytes[start..self.length].rotate_right(self.length - length);
+        true
+    }
+
+    /// Takes away the character at this place.
+    pub fn remove(&mut self, at: usize) {
+        let (start, end) = (self.byte_of(at), self.byte_of(at + 1));
+        self.bytes.copy_within(end..self.length, start);
+        self.length -= end - start;
+    }
+
+    /// Where the character at this place starts, or the end.
+    fn byte_of(&self, at: usize) -> usize {
+        self.as_str().char_indices().nth(at).map_or(self.length, |(byte, _)| byte)
+    }
+
+    /// In bytes.
+    pub(crate) fn room(&self) -> usize {
+        BYTES - self.length
+    }
+
+    pub fn count(&self) -> usize {
+        self.as_str().chars().count()
+    }
+
+    pub fn as_str(&self) -> &str {
+        // Only whole characters go in, so this is always a text.
+        str::from_utf8(&self.bytes[..self.length]).unwrap_or_default()
+    }
+
+    /// Puts another character of one byte in the place of one. Used for digits.
+    pub(crate) fn replace_ascii(&mut self, at: usize, with: u8) {
+        if let Some(byte) = self.bytes[..self.length].get_mut(at).filter(|byte| byte.is_ascii() && with.is_ascii()) {
+            *byte = with;
+        }
+    }
+}
+
+impl<const BYTES: usize> fmt::Write for Text<BYTES> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        if text.chars().all(|character| self.push(character)) { Ok(()) } else { Err(fmt::Error) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+
+    use std::string::String;
+
+    use super::*;
+
+    #[test]
+    fn a_name_that_is_taken_gets_a_number() {
+        let free = |wanted: &str, taken: &[&str]| {
+            let name = free_name(wanted, |name| taken.iter().any(|other| is_same_name(other, name)));
+            name.map(|name| String::from(name.as_str()))
+        };
+        assert_eq!(free("Garagem", &["Portão"]).as_deref(), Some("Garagem"));
+        assert_eq!(free("garagem", &["Garagem", "Garagem 2"]).as_deref(), Some("garagem 3"));
+        assert_eq!(free("remote_201.sub", &["remote_201.sub"]).as_deref(), Some("remote_201 2.sub"));
+        assert_eq!(free("Rádio 433.92", &["Rádio 433.92"]).as_deref(), Some("Rádio 433.92 2"));
+        assert_eq!(free("Casa 12", &["Casa 12", "Casa 12 2"]).as_deref(), Some("Casa 12 3"));
+        // The longest that can be typed is still one that can be changed later.
+        let long = "ã".repeat(LONGEST);
+        assert_eq!(free(&long, &[&long]).map(|name| name.chars().count()), Some(LONGEST));
+        assert_eq!(free(&"ã".repeat(LONGEST + 1), &[]), None);
+    }
+}

@@ -3,12 +3,17 @@
 ```mermaid
 flowchart LR
   subgraph computer["Builds and is tested on a computer"]
-    ui["crates/ui<br>screens, languages, brand"]
-    sim["crates/simulator<br>draws the screens"]
+    design["crates/design<br>every piece of the interface"]
+    ui["crates/ui<br>screens, languages"]
+    gallery["crates/gallery<br>the pieces at work"]
+    sim["crates/simulator<br>draws the pictures"]
     later["one crate per protocol family<br>or file format, as they come"]
   end
   fw["firmware<br>the chip and its peripherals"]
+  ui --> design
+  gallery --> ui
   sim --> ui
+  sim --> gallery
   fw --> ui
   fw --> later
 ```
@@ -25,7 +30,11 @@ This is what makes the project testable. A protocol is checked against captures 
 
 **Embassy, with no operating system.** Each task is an `async` function, and waiting for a key, a timer or a transfer lets the others run. Upstream gives each task a thread with a stack of its own, which is where much of its RAM goes. The price is that a task that never waits holds up the rest. So timing that cannot slip, such as the edges of a signal, belongs to a timer, a DMA channel or an interrupt.
 
-**One state, drawn whole.** `System` holds what the person is looking at. A key changes it and it draws a full frame. A frame is 1 KB, so there is nothing to gain from tracking what changed, and a screen cannot be left half drawn.
+**One state, drawn whole.** What the person is looking at is one value. A key or the time changes it, and it is drawn as a full frame. A frame is 1 KB, so there is nothing to gain from tracking what changed, and a screen cannot be left half drawn.
+
+**One shell around every screen.** [`Shell`](../../crates/ui/src/shell.rs) has the keys, the time, the quick panel, the lock and the signals. A screen says what it is like: whether it is at work or asks something, and when it goes on by itself. What a radio, a cable or a mod brings comes in by one door, `Shell::happened`. The shell does the rest: Back stops the work before it leaves, a held one does so before the panel opens, no key lands on a screen it was not meant for, nothing starts behind the lock, and the light ends with what it says. Whoever sends, whether by radio, to a reader or to a computer, only goes by `Shell::may_send`. An action that says it sends, `Action::sends`, has to start it, done by the person on the picture that shows it, and not a screen, an event or the answer to something else, and it is over as soon as anything covers the screen that sends, something else takes its place there, or the key is up when it was to be held. A key of a remote is one command, and `Shell::command` gives it once: only for a key that the picture shows, and never for an event. Whoever sends asks after every key and tick, because the next one takes it back. So who writes a screen does not have to remember any of it, and cannot forget. The gallery runs in the same shell.
+
+**A screen says what, and `design` decides where.** A screen gives a `View`: a title, a content and what OK does. One place lays it out for each way to hold the device, so no screen handles portrait by itself. A mod will give the same `View` from its own side of the sandbox, as data, and will look and turn like the rest without being trusted with the display.
 
 **No `.fap` apps.** Running apps made for other firmwares means offering their C interface, with thousands of functions and the memory model behind them, and that would decide our architecture for us. What we keep compatible is the person's files, which are the part they cannot get back.
 
