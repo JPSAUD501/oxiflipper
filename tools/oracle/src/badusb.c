@@ -102,6 +102,17 @@ static BadUsbHidInterface next_interface(Words* words) {
     refuse("%s is not usb or bluetooth", name);
 }
 
+static void put_reports(const Computer* seen) {
+    open_list("reports");
+    for(size_t i = 0; i < seen->count; i++) {
+        open_list(NULL);
+        put_number(NULL, seen->items[i].at);
+        put_hex(NULL, seen->items[i].bytes, seen->items[i].size);
+        close_list();
+    }
+    close_list();
+}
+
 static void run(Words* words) {
     BadUsbHidInterface interface = next_interface(words);
     Word layout = next_word(words);
@@ -125,14 +136,7 @@ static void run(Words* words) {
     const Computer* seen = computer();
     put_text("interface", seen->is_bluetooth ? "bluetooth" : "usb");
     put_identity(seen);
-    open_list("reports");
-    for(size_t i = 0; i < seen->count; i++) {
-        open_list(NULL);
-        put_number(NULL, seen->items[i].at);
-        put_hex(NULL, seen->items[i].bytes, seen->items[i].size);
-        close_list();
-    }
-    close_list();
+    put_reports(seen);
 
     const BadUsbState* state = bad_usb_script_get_state(script);
     put_text("state", states[state->state]);
@@ -174,12 +178,48 @@ static void describe(Words* words) {
     put_identity(seen);
 }
 
+// The functions that every app with a keyboard calls, without a script between them and us.
+static void press(Words* words) {
+    BadUsbHidInterface interface = next_interface(words);
+    const BadUsbHidApi* api = bad_usb_hid_get_interface(interface);
+    BadUsbHidConfig config = {.ble = {.bonding = true, .pairing = GapPairingPinCodeVerifyYesNo}};
+    void* keyboard = api->init(&config);
+    computer_connect();
+
+    while(more_words(words)) {
+        const char* step = next_name(words);
+        if(strcmp(step, "press") == 0) {
+            api->kb_press(keyboard, next_number_between(words, 0, UINT16_MAX));
+        } else if(strcmp(step, "release") == 0) {
+            api->kb_release(keyboard, next_number_between(words, 0, UINT16_MAX));
+        } else if(strcmp(step, "press_media") == 0) {
+            api->consumer_press(keyboard, next_number_between(words, 0, UINT16_MAX));
+        } else if(strcmp(step, "release_media") == 0) {
+            api->consumer_release(keyboard, next_number_between(words, 0, UINT16_MAX));
+        } else if(strcmp(step, "press_mouse") == 0) {
+            api->mouse_press(keyboard, next_number_between(words, 0, UINT8_MAX));
+        } else if(strcmp(step, "release_mouse") == 0) {
+            api->mouse_release(keyboard, next_number_between(words, 0, UINT8_MAX));
+        } else if(strcmp(step, "move") == 0) {
+            int8_t x = next_number_between(words, INT8_MIN, INT8_MAX);
+            api->mouse_move(keyboard, x, next_number_between(words, INT8_MIN, INT8_MAX));
+        } else if(strcmp(step, "scroll") == 0) {
+            api->mouse_scroll(keyboard, next_number_between(words, INT8_MIN, INT8_MAX));
+        } else {
+            refuse("a keyboard has no %s", step);
+        }
+    }
+    put_reports(computer());
+}
+
 void answer_badusb(Words* words) {
     const char* question = next_name(words);
     if(strcmp(question, "run") == 0) {
         run(words);
     } else if(strcmp(question, "describe") == 0) {
         describe(words);
+    } else if(strcmp(question, "press") == 0) {
+        press(words);
     } else {
         refuse("badusb cannot %s", question);
     }

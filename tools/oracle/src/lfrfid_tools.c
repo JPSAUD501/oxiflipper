@@ -1,57 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // How a blank 125 kHz card is written, and the recordings of a signal.
 #include "oracle.h"
+#include "wire.h"
 
 #include <furi.h>
-#include <furi_hal_rfid.h>
 #include <lfrfid/lfrfid_raw_file.h>
 #include <lfrfid/tools/em4305.h>
 #include <lfrfid/tools/t5577.h>
 #include <lfrfid/tools/varint_pair.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define RAW_PATH "/ext/in.raw"
 // As lfrfid_raw_worker.c has it.
 #define RAW_BUFFER_SIZE 2048
 
-// The field while a card is written. Nothing changes it but these calls, and nothing takes time but the delays.
+// The field while a card is written.
 static Pulses field;
-static bool is_on;
 
-void furi_hal_rfid_tim_read_start(float frequency, float duty_cycle) {
-    if(frequency != 125000 || duty_cycle != 0.5f) refuse("a card is written with another field");
-    is_on = true;
-}
-
-void furi_hal_rfid_tim_read_pause(void) {
-    is_on = false;
-}
-
-void furi_hal_rfid_tim_read_continue(void) {
-    is_on = true;
-}
-
-void furi_hal_rfid_tim_read_stop(void) {
-    is_on = false;
-}
-
-void furi_hal_rfid_pin_pull_release(void) {
-}
-
-void furi_hal_rfid_pins_reset(void) {
-}
-
-void furi_delay_us(uint32_t microseconds) {
-    add_pulse(&field, is_on, microseconds);
-}
-
-// There is nobody who could interrupt.
-__FuriCriticalInfo __furi_critical_enter(void) {
-    return (__FuriCriticalInfo){0};
-}
-
-void __furi_critical_exit(__FuriCriticalInfo info) {
-    UNUSED(info);
+static void on_field_change(void* context, int32_t microseconds) {
+    UNUSED(context);
+    add_pulse(&field, microseconds > 0, abs(microseconds));
 }
 
 static void t5577(Words* words) {
@@ -63,6 +32,7 @@ static void t5577(Words* words) {
         image.block[i] = next_number_between(words, 0, UINT32_MAX);
     }
     uint32_t number = password[0] << 24 | password[1] << 16 | password[2] << 8 | password[3];
+    field_connect(on_field_change, NULL);
     t5577_write_with_mask(&image, page, password_size, password_size ? number : 0);
     put_pulses("field", &field);
 }
@@ -72,6 +42,7 @@ static void em4305(Words* words) {
     for(size_t i = 0; more_words(words) && i < EM4x05_WORD_COUNT; i++) {
         image.word[i] = next_number_between(words, 0, UINT32_MAX);
     }
+    field_connect(on_field_change, NULL);
     em4305_write(&image);
     put_pulses("field", &field);
 }

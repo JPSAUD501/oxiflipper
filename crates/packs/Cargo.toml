@@ -13,6 +13,7 @@ oxiflipper-files.workspace = true
 
 [dev-dependencies]
 oxiflipper-golden.workspace = true
+oxiflipper-oracle.workspace = true
 proptest.workspace = true
 serde = "1.0"
 serde_json = "1.0"
