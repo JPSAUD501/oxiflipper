@@ -1,0 +1,237 @@
+# The colors of [GB] Photo, and an image that it makes. tools/codes/nfc_files.py says what is in the lines.
+# Made by it, from Momentum-Apps 85b0cdb.
+
+[palette 0]
+name: "B&W"
+colors: FFFFFF AAAAAA 555555 000000
+
+[palette 1]
+name: "Original"
+colors: 9BBC0F 77A112 306230 0F380F
+
+[palette 2]
+name: "Splash Up"
+colors: FFFFFF FFAD63 833100 000000
+
+[palette 3]
+name: "GB Light"
+colors: 1DDECE 19C7B3 16A596 0B7A6D
+
+[palette 4]
+name: "Pocket"
+colors: C4CFA1 8B956D 4D533C 1F1F1F
+
+[palette 5]
+name: "aqpp"
+colors: EBEEE7 868779 FA2B25 2A201E
+
+[palette 6]
+name: "azc"
+colors: 47FF99 32B66D 124127 000000
+
+[palette 7]
+name: "banana"
+colors: FDFE0A FED638 977B25 221A09
+
+[palette 8]
+name: "bgb"
+colors: E0F8D0 88C070 346856 081820
+
+[palette 9]
+name: "blackzero"
+colors: 7E8416 577B46 385D49 2E463D
+
+[palette 10]
+name: "cctr"
+colors: E6AEC4 E65790 8F0039 380016
+
+[palette 11]
+name: "cfp"
+colors: CF9255 CF7163 B01553 3F1711
+
+[palette 12]
+name: "cga1"
+colors: FFFFFF 55FFFF FF55FF 000000
+
+[palette 13]
+name: "cga2"
+colors: FFFFFF 55FFFF FF5555 000000
+
+[palette 14]
+name: "chig"
+colors: D0D058 A0A840 708028 405010
+
+[palette 15]
+name: "cmyk"
+colors: FFFF00 0BE8FD FB00FA 373737
+
+[palette 16]
+name: "cybl"
+colors: 9EFBE3 21AFF5 1E4793 0E1E3D
+
+[palette 17]
+name: "d2kr"
+colors: FBF1CD C09E7D 725441 000000
+
+[palette 18]
+name: "datn"
+colors: A9B0B3 586164 20293F 030C22
+
+[palette 19]
+name: "dhg"
+colors: A1D909 467818 27421F 000000
+
+[palette 20]
+name: "dimwm"
+colors: FFDBCB F27D7A 558429 222903
+
+[palette 21]
+name: "ffs"
+colors: E9D9CC C5C5CE 75868F 171F62
+
+[palette 22]
+name: "fsil"
+colors: EAF5FA 5FB1F5 D23C4E 4C1C2D
+
+[palette 23]
+name: "gbcd"
+colors: FFFFA5 FE9494 9394FE 000000
+
+[palette 24]
+name: "gbcda"
+colors: FFFFFF FFFF00 FE0000 000000
+
+[palette 25]
+name: "gbcdb"
+colors: FFFFFF FFFF00 7D4900 000000
+
+[palette 26]
+name: "gbceuus"
+colors: FFFFFF 7BFF30 0163C6 000000
+
+[palette 27]
+name: "gbcl"
+colors: FFFFFF 65A49B 0000FE 000000
+
+[palette 28]
+name: "gbcla"
+colors: FFFFFF 8B8CDE 53528C 000000
+
+[palette 29]
+name: "gbclb"
+colors: FFFFFF A5A5A5 525252 000000
+
+[palette 30]
+name: "gbcr"
+colors: FFFFFF 51FF00 FF4200 000000
+
+[palette 31]
+name: "gbcrb"
+colors: 000000 008486 FFDE00 FFFFFF
+
+[palette 32]
+name: "gbcua"
+colors: FFFFFF FF8F84 943A3A 000000
+
+[palette 33]
+name: "gbcub"
+colors: FFE7C5 CE9C85 846B29 5B3109
+
+[palette 34]
+name: "gelc"
+colors: FF9C00 C27600 4F3000 000000
+
+[palette 35]
+name: "glmo"
+colors: FFBF98 A1A8B8 514F6C 2F1C35
+
+[palette 36]
+name: "grafixkidgray"
+colors: E0DBCD A89F94 706B66 2B2B26
+
+[palette 37]
+name: "grafixkidgreen"
+colors: DBF4B4 ABC396 7B9278 4C625A
+
+[palette 38]
+name: "hipster"
+colors: FDFEF5 DEA963 9E754F 241606
+
+[palette 39]
+name: "kditw"
+colors: FFFE6E D5690F 3C3CA9 2C2410
+
+[palette 40]
+name: "llawk"
+colors: FFFFB5 7BC67B 6B8C42 5A3921
+
+[palette 41]
+name: "marmx"
+colors: AEDF1E 047E60 B62558 2C1700
+
+[palette 42]
+name: "nc"
+colors: FCFE54 54FEFC 04AAAC 0402AC
+
+[palette 43]
+name: "ppr"
+colors: ADFFFC 8570B2 FF0084 68006A
+
+[palette 44]
+name: "rcs"
+colors: EDB4A1 A96868 764462 2C2137
+
+[palette 45]
+name: "roga"
+colors: EBC4AB 649A57 574431 323727
+
+[palette 46]
+name: "sfh"
+colors: FFFF55 FF5555 881400 000000
+
+[palette 47]
+name: "shmgy"
+colors: F7E7C6 D68E49 A63725 331E50
+
+[palette 48]
+name: "shzol"
+colors: F8E3C4 CC3495 6B1FB1 0B0630
+
+[palette 49]
+name: "slmem"
+colors: 869AD9 6D53BD 6F2096 4F133F
+
+[palette 50]
+name: "spezi"
+colors: FEDA1B DF7925 B60077 382977
+
+[palette 51]
+name: "tdoyc"
+colors: B5FF32 FF2261 462917 1D1414
+
+[palette 52]
+name: "tpa"
+colors: F3C677 E64A4E 912978 0C0A3E
+
+[palette 53]
+name: "tsk"
+colors: F5DB37 37CAE5 0F86B6 123F77
+
+[palette 54]
+name: "vb85"
+colors: FF0000 DB0000 520000 000000
+
+[palette 55]
+name: "wtfp"
+colors: CECECE 6F9EDF 42678E 102533
+
+[palette 56]
+name: "yirl"
+colors: CEF7F7 F78E50 9E0000 1E0000
+
+[image with palette 1]
+length: 43062
+head: 424d36a800000000000036000000280000008000000090ffffff01001800000000000000000000000000000000000000000000000000
+row 0: 0fbc9b0fbc9b0fbc9b0fbc9b0fbc9b30623030623030623030623012a17712a17712a17712a1770f380f0fbc9b12a17712a17712a17712a17712a17712a1770fbc9b12a1773062300fbc9b0f380f0f380f0f380f3062300f380f0f380f12a1770f380f0f380f0f380f0f380f30623012a1773062303062300fbc9b0f380f0f380f0f380f3062300fbc9b0fbc9b12a1770f380f0f380f0f380f30623012a1770f380f12a1773062300fbc9b0f380f0f380f30623012a1770fbc9b0f380f12a1770f380f0f380f0f380f0fbc9b0f380f3062303062303062300fbc9b0f380f0f380f0fbc9b3062300f380f0fbc9b12a1770f380f0f380f0f380f0fbc9b3062300fbc9b12a1773062300fbc9b0f380f30623012a17712a1770f380f0f380f12a1770f380f0f380f30623012a17712a17712a1773062303062300fbc9b0f380f30623012a17712a1770fbc9b0fbc9b12a1770f380f0f380f0fbc9b0f380f3062300f380f12a1773062300fbc9b0f380f0fbc9b0f380f3062300fbc9b0f380f12a177
+row 13: 0fbc9b0fbc9b0fbc9b0f380f3062300f380f12a1773062300f380f0fbc9b0fbc9b0f380f3062300fbc9b0f380f12a1770fbc9b0fbc9b0fbc9b0f380f0fbc9b3062303062303062300f380f0fbc9b0fbc9b30623012a1770f380f0fbc9b12a1770fbc9b0fbc9b0fbc9b30623012a1770fbc9b12a1773062300f380f0fbc9b0fbc9b0fbc9b3062300f380f0f380f12a1770fbc9b0fbc9b0fbc9b0fbc9b30623012a1773062303062300f380f0fbc9b0fbc9b0fbc9b3062300fbc9b0fbc9b12a17712a17712a17712a17712a17712a1770f380f12a17730623030623012a17712a17712a17712a1770fbc9b0f380f12a1770f380f0f380f0f380f0f380f0f380f3062303062303062300fbc9b0f380f0f380f0f380f3062300f380f0fbc9b12a1770f380f0f380f0f380f0f380f3062300fbc9b12a1773062300fbc9b0f380f0f380f30623012a1770f380f0f380f12a1770f380f0f380f0f380f30623012a17712a1773062303062300fbc9b0f380f0f380f30623012a1770fbc9b0fbc9b12a177
+row 111: 0f380f0f380f0f380f0f380f3062300fbc9b12a1773062300fbc9b0f380f0f380f30623012a1770f380f0f380f12a1770f380f0f380f0f380f30623012a17712a1773062303062300fbc9b0f380f0f380f30623012a1770fbc9b0fbc9b12a1770f380f0f380f0f380f0fbc9b3062300f380f12a1773062300fbc9b0f380f0f380f0fbc9b3062300fbc9b0f380f12a1770f380f0f380f0f380f0fbc9b0fbc9b3062303062303062300fbc9b0f380f30623012a17712a1770f380f0fbc9b12a1770f380f0f380f30623012a17712a1770fbc9b12a1773062300fbc9b0f380f0fbc9b0f380f3062300f380f0f380f12a1770f380f0f380f0fbc9b0f380f30623012a1773062303062300fbc9b0f380f0fbc9b0f380f3062300fbc9b0fbc9b12a1770f380f0f380f0fbc9b30623012a1770f380f12a1773062300fbc9b0f380f0fbc9b30623012a1770fbc9b0f380f12a1770f380f0f380f0fbc9b0fbc9b0f380f3062303062303062300fbc9b0f380f0fbc9b0fbc9b3062300f380f0fbc9b12a177

@@ -48,12 +48,14 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_image_viewer::ImageViewer>();
     visit.visit::<oxiflipper_jetpack_joyride::JetpackJoyride>();
     visit.visit::<oxiflipper_key_copier::KeyCopier>();
+    visit.visit::<oxiflipper_malveke_gb_photo::GbPhoto>();
     visit.visit::<oxiflipper_metronome::Metronome>();
     visit.visit::<oxiflipper_minesweeper_redux::MineSweeper>();
     visit.visit::<oxiflipper_morse_code::MorseCode>();
     visit.visit::<oxiflipper_multi_converter::MultiConverter>();
     visit.visit::<oxiflipper_multi_dice::MultiDice>();
     visit.visit::<oxiflipper_music_player::MusicPlayer>();
+    visit.visit::<oxiflipper_nfc_maker::NfcMaker>();
     visit.visit::<oxiflipper_nightstand::Nightstand>();
     visit.visit::<oxiflipper_paint::App>();
     visit.visit::<oxiflipper_passgen::PasswordGenerator>();

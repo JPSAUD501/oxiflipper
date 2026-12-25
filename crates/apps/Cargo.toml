@@ -43,12 +43,14 @@ oxiflipper-image-viewer = { path = "../../apps/image-viewer" }
 oxiflipper-jetpack-joyride = { path = "../../apps/jetpack-joyride" }
 oxiflipper-key-copier = { path = "../../apps/key-copier" }
 oxiflipper-kit.workspace = true
+oxiflipper-malveke-gb-photo = { path = "../../apps/malveke-gb-photo" }
 oxiflipper-metronome = { path = "../../apps/metronome" }
 oxiflipper-minesweeper-redux = { path = "../../apps/minesweeper-redux" }
 oxiflipper-morse-code = { path = "../../apps/morse-code" }
 oxiflipper-multi-converter = { path = "../../apps/multi-converter" }
 oxiflipper-multi-dice = { path = "../../apps/multi-dice" }
 oxiflipper-music-player = { path = "../../apps/music-player" }
+oxiflipper-nfc-maker = { path = "../../apps/nfc-maker" }
 oxiflipper-nightstand = { path = "../../apps/nightstand" }
 oxiflipper-paint = { path = "../../apps/paint" }
 oxiflipper-passgen = { path = "../../apps/passgen" }
