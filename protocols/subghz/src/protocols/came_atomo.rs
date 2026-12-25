@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_signal::{Level, Manchester, Pulse, Width};
+use oxiflipper_signal::{Level, Manchester, Pulse};
 
-use super::{Bits, Kind, Listener};
+use super::rolling::{Halves, Lengths};
+use super::{Kind, Listener};
 use crate::remote::{around, next};
 use crate::sender::Find;
 use crate::{Code, Fact, Key, Press, Protocol, Refused, Remote, Secret, Step};
@@ -16,9 +17,12 @@ pub(crate) struct CameAtomo;
 
 /// The first two start the code: a level that is high for one bit and a half.
 const BITS: u16 = 62;
+/// Without the first one of the code, which is always 0 and nobody can hear.
+const HEARD_BITS: u8 = 61;
 const HALF: u32 = 600;
 const WHOLE: u32 = 1200;
 const TOLERANCE: u32 = 250;
+const LENGTHS: Lengths = Lengths { half: HALF, tolerance: TOLERANCE, end: WHOLE * 2 + TOLERANCE };
 
 /// How long the button has been held, in the codes that upstream sends one after the other. A receiver wants to see
 /// this number grow and start again.
@@ -30,45 +34,24 @@ const SILENCE: u32 = 68_000;
 /// The start, two halves for each bit, and the silence.
 const PULSES: u32 = 2 + 60 * 2 + 1;
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Ears {
-    is_reading: bool,
-    halves: Manchester,
-    /// Without the first one of the code, which is always 0 and nobody can hear.
-    bits: Bits,
-}
-
-impl Default for Ears {
-    fn default() -> Self {
-        Self { is_reading: false, halves: Manchester::INSIDE_BIT, bits: Bits::EMPTY }
-    }
-}
+#[derive(Clone, Copy, Default, Debug)]
+pub(crate) struct Ears(Halves);
 
 impl Listener for Ears {
     fn hear(&mut self, pulse: Pulse) -> Option<Code> {
-        let is_low = pulse.level() == Level::Low;
-        if !self.is_reading {
+        if !self.0.is_reading() {
             // The silence before a code is the long one in TOP42R and TOP44R, and the short one in TOP44RBN.
             let is_header = pulse.is_near(WHOLE * 10, TOLERANCE * 20) || pulse.is_near(WHOLE * 60, TOLERANCE * 40);
-            self.is_reading = is_low && is_header;
+            if pulse.level() == Level::Low && is_header {
+                self.0 = Halves::from(Manchester::INSIDE_BIT);
+            }
             return None;
         }
-        let width = if pulse.is_near(HALF, TOLERANCE) {
-            Width::Half
-        } else if pulse.is_near(WHOLE, TOLERANCE) {
-            Width::Whole
-        } else {
-            let is_end = is_low && pulse.length() >= WHOLE * 2 + TOLERANCE;
-            let code = (is_end && self.bits.count() == BITS as u8 - 1).then_some(self.bits.number());
-            *self = Self { is_reading: is_end && code.is_none(), ..Self::default() };
-            return code.map(|key| Code::heard(Protocol::CameAtomo, BITS, key));
-        };
-        match self.halves.feed(pulse.level(), width) {
-            Ok(Some(first)) => self.bits.push(first == Level::High),
-            Ok(None) => {}
-            Err(_) => self.bits = Bits::SPOILED,
-        }
-        None
+        let bits = self.0.hear(pulse, &LENGTHS)?;
+        self.0 = Halves::from(Manchester::INSIDE_BIT);
+        // Here a 1 is high first.
+        let key = !bits.number() & ((1 << HEARD_BITS) - 1);
+        (bits.count() == HEARD_BITS).then(|| Code::heard(Protocol::CameAtomo, BITS, key))
     }
 }
 
@@ -158,6 +141,12 @@ impl Kind for CameAtomo {
     fn after(code: &Code) -> Code {
         let mut parts = open(code.key());
         parts[0] = parts[0].wrapping_add(1);
+        code.with_key(close(parts))
+    }
+
+    fn of_press(code: &Code) -> Code {
+        let mut parts = open(code.key());
+        parts[0] = 0;
         code.with_key(close(parts))
     }
 
