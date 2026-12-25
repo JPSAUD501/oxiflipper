@@ -2,7 +2,7 @@
 
 An app that somebody else wrote runs on the device without being trusted. It cannot reach the firmware, the chip or any file outside of one folder, it cannot keep the device from answering, and the person can always leave it. This page is about how that holds, and what it asks of whoever touches it. [External apps](apps.md) is about writing one.
 
-It runs in the [emulator](emulator.md), and was never tried on a device. The firmware that a person gets opens no app yet: the driver of the card and the list of apps are not there. [What the emulator proves](#what-the-emulator-proves) says what to try first.
+It runs in the [emulator](emulator.md), and was never tried on a device. The firmware that a person gets opens no app yet: nothing there starts one, and the list of apps is not there. [What the emulator proves](#what-the-emulator-proves) says what to try first.
 
 | | A [module](modules.md) | An app |
 | --- | --- | --- |

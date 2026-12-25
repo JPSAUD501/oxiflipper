@@ -1828,6 +1828,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-card"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "embassy-sync",
+ "oxiflipper-storage",
+ "oxiflipper-turns",
+]
+
+[[package]]
 name = "oxiflipper-catalog"
 version = "0.1.0"
 dependencies = [
@@ -1944,6 +1954,7 @@ dependencies = [
  "heapless",
  "oxiflipper-barcode",
  "oxiflipper-calls",
+ "oxiflipper-card",
  "oxiflipper-catalog",
  "oxiflipper-counter",
  "oxiflipper-design",
@@ -1957,6 +1968,7 @@ dependencies = [
  "oxiflipper-qrcode",
  "oxiflipper-sandbox",
  "oxiflipper-signal",
+ "oxiflipper-storage",
  "oxiflipper-tetris",
  "oxiflipper-turns",
  "oxiflipper-ui",

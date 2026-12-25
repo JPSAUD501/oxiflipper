@@ -8,11 +8,15 @@ use embassy_stm32::{
     spi::{Config, Error, Spi, mode::Master},
     time::Hertz,
 };
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::Timer;
 use oxiflipper_design::Frame;
 use oxiflipper_parts::identity::Panel;
 
 use crate::{shared::DisplayAndCard, turns::Turns};
+
+/// SPI2, while the display has it.
+type Turn<'t> = oxiflipper_turns::Turn<'t, CriticalSectionRawMutex, DisplayAndCard>;
 
 const SPEED: Hertz = Hertz::mhz(4);
 
@@ -44,11 +48,10 @@ pub struct Wires {
 
 pub struct Display {
     wires: Wires,
-    bus: &'static Turns<DisplayAndCard>,
 }
 
 impl Display {
-    pub async fn start(mut wires: Wires, bus: &'static Turns<DisplayAndCard>, panel: Panel) -> Result<Self, Error> {
+    pub async fn start(mut wires: Wires, bus: &Turns<DisplayAndCard>, panel: Panel) -> Result<Self, Error> {
         wires.reset.set_low();
         Timer::after_millis(1).await;
         wires.reset.set_high();
@@ -74,11 +77,10 @@ impl Display {
         link.draw(&Frame::new())?;
         link.send(Level::Low, &[command::SHOW_MEMORY, command::DISPLAY_ON])?;
         drop(link);
-        Ok(Self { wires, bus })
+        Ok(Self { wires })
     }
 
-    pub async fn show(&mut self, frame: &Frame) -> Result<(), Error> {
-        let mut turn = self.bus.take().await;
+    pub fn show(&mut self, mut turn: Turn<'_>, frame: &Frame) -> Result<(), Error> {
         Link::new(&mut self.wires.data, &mut turn).draw(frame)
     }
 }
