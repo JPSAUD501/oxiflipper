@@ -14,6 +14,37 @@ use crate::{
     work::By,
 };
 
+/// Makes a [`Choice`] of an enum: the key and the words of each.
+macro_rules! choice {
+    ($name:ident { $($one:ident = $key:literal $words:expr,)* }) => {
+        impl Choice for $name {
+            const ALL: &'static [Self] = &[$(Self::$one),*];
+
+            fn key(self) -> &'static str {
+                match self {
+                    $(Self::$one => $key,)*
+                }
+            }
+
+            fn words(self) -> Both {
+                match self {
+                    $(Self::$one => $words,)*
+                }
+            }
+        }
+    };
+}
+
+mod alarms;
+mod pages;
+
+pub use alarms::{Alarm, Alarms, Days};
+pub use pages::{
+    Advanced, AngrierAfter, CaseColor, Clock, DateOrder, Dolphin, Home, Hours, Identity, KEYS_VIBRATE, KeysWhen,
+    LockShows, LongNames, Midnight, Names, NamesBy, OffAfter, OpensOn, OwnName, Power, StatusLine, StaysLit, Units,
+    Vibration,
+};
+
 /// All of them, and what is kept with them and is no setting that somebody may read.
 pub struct Settings {
     pub language: Language,
@@ -27,7 +58,18 @@ pub struct Settings {
     pub code: Option<Code>,
     pub display: Display,
     pub speaker: Speaker,
+    pub vibration: Vibration,
+    pub clock: Clock,
+    pub alarms: Alarms,
+    pub power: Power,
+    pub names: Names,
+    pub identity: Identity,
+    pub advanced: Advanced,
     pub lock: Lock,
+    pub lock_shows: LockShows,
+    pub line: StatusLine,
+    pub dolphin: Dolphin,
+    pub home: Home,
     pub mods: Mods,
     pub connection: Connection,
     pub files: Files,
@@ -50,7 +92,18 @@ impl Settings {
             code: None,
             display: Display::default(),
             speaker: Speaker::default(),
+            vibration: Vibration::default(),
+            clock: Clock::default(),
+            alarms: Alarms::default(),
+            power: Power::default(),
+            names: Names::default(),
+            identity: Identity::default(),
+            advanced: Advanced::default(),
             lock: Lock::default(),
+            lock_shows: LockShows::default(),
+            line: StatusLine::default(),
+            dolphin: Dolphin::default(),
+            home: Home::default(),
             mods: Mods::default(),
             connection: Connection::default(),
             files: Files::default(),
@@ -66,10 +119,15 @@ impl Settings {
 
 options! {
     pub struct Display on "settings.display" {
+        pub stays_lit: StaysLit = StaysLit::Seconds30 => Both("Stays lit", "Fica acesa"),
         /// In percent, while it is on. At 0 it is never on.
         pub light: Number<0, 100, 5> = Number::near(100) => words::DISPLAY_LIGHT,
         /// Black and white changed over.
-        pub dark: bool = false => Both("Dark", "Escura"),
+        pub dark: bool = false => Both("Dark", "Escuro"),
+        /// More is darker. It counts from the first picture on, and waits for no card.
+        pub contrast: Number<-8, 8> = Number::near(0) => Both("Contrast", "Contraste"),
+        /// The light that says something, in percent.
+        pub status_light: Number<0, 100, 5> = Number::near(100) => Both("Status light", "Luz de aviso"),
     }
 }
 
@@ -90,6 +148,8 @@ options! {
         /// While a computer or a phone is connected and may act.
         pub waits_for_link: bool = false => Both("Stay open when linked", "Aberto em conexão"),
         pub at_start: bool = true => @person Both("Locked at start", "Ligar bloqueado"),
+        /// From the quick panel, without the passcode. It starts locked again.
+        pub turns_off: bool = true => Both("Turn off while locked", "Desligar bloqueado"),
         /// A program that is paired can then use the device, and open it.
         pub usb: bool = false => @person Both("USB while locked", "USB bloqueado"),
         pub bluetooth: bool = false => @person Both("Bluetooth while locked", "Bluetooth bloqueado"),
@@ -157,27 +217,6 @@ impl LockAfter {
     }
 }
 
-/// Makes a [`Choice`] of an enum: the key and the words of each.
-macro_rules! choice {
-    ($name:ident { $($one:ident = $key:literal $words:expr,)* }) => {
-        impl Choice for $name {
-            const ALL: &'static [Self] = &[$(Self::$one),*];
-
-            fn key(self) -> &'static str {
-                match self {
-                    $(Self::$one => $key,)*
-                }
-            }
-
-            fn words(self) -> Both {
-                match self {
-                    $(Self::$one => $words,)*
-                }
-            }
-        }
-    };
-}
-
 /// In every language.
 const fn same(words: &'static str) -> Both {
     Both(words, words)
@@ -204,8 +243,8 @@ pub enum ModsSend {
 }
 
 choice!(ModsSend {
-    EachTime = "each_time" Both("Ask each time", "Pedir sempre"),
-    Once = "once" Both("Ask once", "Pedir uma vez"),
+    EachTime = "each_time" Both("Ask each time", "Pede sempre"),
+    Once = "once" Both("Ask once", "Pede 1 vez"),
 });
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -323,7 +362,18 @@ impl Groups for Settings {
         self.each_of_device(to);
         self.display.each(&mut |setting| to("display", setting));
         self.speaker.each(&mut |setting| to("speaker", setting));
+        self.vibration.each(&mut |setting| to("vibration", setting));
+        self.clock.each(&mut |setting| to("clock", setting));
+        self.alarms.each(&mut |setting| to("alarms", setting));
+        self.power.each(&mut |setting| to("power", setting));
+        self.names.each(&mut |setting| to("names", setting));
+        self.identity.each(&mut |setting| to("identity", setting));
+        self.advanced.each(&mut |setting| to("advanced", setting));
         self.lock.each(&mut |setting| to("lock", setting));
+        self.lock_shows.each(&mut |setting| to("lock_shows", setting));
+        self.line.each(&mut |setting| to("line", setting));
+        self.dolphin.each(&mut |setting| to("dolphin", setting));
+        self.home.each(&mut |setting| to("home", setting));
         self.mods.each(&mut |setting| to("mods", setting));
         self.connection.each(&mut |setting| to("connection", setting));
         self.files.each(&mut |setting| to("files", setting));
@@ -334,7 +384,18 @@ impl Groups for Settings {
             Some((DEVICE, key)) => self.set_of_device(key, to),
             Some(("display", key)) => self.display.set(key, to, by),
             Some(("speaker", key)) => self.speaker.set(key, to, by),
+            Some(("vibration", key)) => self.vibration.set(key, to, by),
+            Some(("clock", key)) => self.clock.set(key, to, by),
+            Some(("alarms", key)) => self.alarms.set(key, to, by),
+            Some(("power", key)) => self.power.set(key, to, by),
+            Some(("names", key)) => self.names.set(key, to, by),
+            Some(("identity", key)) => self.identity.set(key, to, by),
+            Some(("advanced", key)) => self.advanced.set(key, to, by),
             Some(("lock", key)) => self.lock.set(key, to, by),
+            Some(("lock_shows", key)) => self.lock_shows.set(key, to, by),
+            Some(("line", key)) => self.line.set(key, to, by),
+            Some(("dolphin", key)) => self.dolphin.set(key, to, by),
+            Some(("home", key)) => self.home.set(key, to, by),
             Some(("mods", key)) => self.mods.set(key, to, by),
             Some(("connection", key)) => self.connection.set(key, to, by),
             Some(("files", key)) => self.files.set(key, to, by),
