@@ -35,8 +35,8 @@ pub use job::{Ports, work};
 pub use known::Known;
 use screen::{Hand, Place, Purpose, Rows, SaveLog, Screen, Undoing, Way};
 pub use work::{
-    As, Copied, Data, Edit, Entry as Row, Found, Level, Lines, LogWindow, Method, Note, Opens, Part, Place as Where, Risk,
-    Secret, Source, There, Unlocked, Wants, Window, Work,
+    As, Copied, Data, Edit, Entry as Row, Found, Level, Lines, LogWindow, Method, Note, Opens, Part, Place as Where,
+    Risk, Secret, Source, There, Unlocked, Wants, Window, Work,
 };
 
 /// Where cards are saved, here and in Momentum.
@@ -1042,7 +1042,10 @@ impl Area for Nfc {
             | Screen::Undoing(Undoing::Done)
             | Screen::Copying { over: Some(Copied::Done | Copied::Same), .. }
             | Screen::Unlocked(Unlocked::All { .. } | Unlocked::Shown(_) | Unlocked::Already) => signal(Signal::Done),
-            Screen::Copying { over: Some(Copied::Partly(_) | Copied::Password | Copied::Another | Copied::Nobody), .. }
+            Screen::Copying {
+                over: Some(Copied::Partly(_) | Copied::Password | Copied::Another | Copied::Nobody),
+                ..
+            }
             | Screen::NotYet
             | Screen::Unlocked(Unlocked::Some { .. } | Unlocked::NoPassword | Unlocked::Another) => {
                 signal(Signal::Attention)
@@ -1233,9 +1236,7 @@ impl Area for Nfc {
             Screen::Editing { edit, revision } => {
                 Work::Edit { path: self.hand.path()?.clone(), edit: *edit, revision: *revision }
             }
-            Screen::At(Place::Add(_))
-                if self.asked.as_ref().is_some_and(|asked| asked.is_list() && !asked.is_told) =>
-            {
+            Screen::At(Place::Add(_)) if self.asked.as_ref().is_some_and(|asked| asked.is_list() && !asked.is_told) => {
                 Work::Kinds
             }
             Screen::Read { .. } => Work::Read { ways: self.ways, goes_on: false, language },

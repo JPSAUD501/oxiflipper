@@ -10,7 +10,9 @@ use oxiflipper_ui::Language;
 
 use crate::{
     card::{InHand, New, Number, Uid, stem},
-    work::{Copied, Data, Edit, Entry, Level, Lines, LogWindow, Part, Place as Where, Risk, Secret, There, Unlocked, Window},
+    work::{
+        Copied, Data, Edit, Entry, Level, Lines, LogWindow, Part, Place as Where, Risk, Secret, There, Unlocked, Window,
+    },
 };
 
 /// What the screens are about.

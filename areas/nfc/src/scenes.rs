@@ -208,7 +208,8 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
         ("nobody", Copied::Nobody),
     ] {
         let to = There { uid, fits: true };
-        let over = Screen::Copying { to, place: Where::Here, done: 135, total: 135, over: Some(copied), is_asked: false };
+        let over =
+            Screen::Copying { to, place: Where::Here, done: 135, total: 135, over: Some(copied), is_asked: false };
         give(words, of(&saved_tag, over));
     }
 

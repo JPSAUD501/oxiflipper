@@ -21,11 +21,7 @@ fn made(new: New, uid: Uid, held: &mut Held) {
 }
 
 /// Brings the card that a work is about into the memory, and says what it is. None when it is there already.
-pub(super) async fn bring(
-    files: &mut Files<'_>,
-    of: &Source,
-    held: &mut Held,
-) -> Result<Option<InHand>, Trouble> {
+pub(super) async fn bring(files: &mut Files<'_>, of: &Source, held: &mut Held) -> Result<Option<InHand>, Trouble> {
     if !matches!(held.dump, Dump::Nothing) {
         return Ok(None);
     }
@@ -40,11 +36,7 @@ pub(super) async fn bring(
 }
 
 /// Makes a card and says where its file goes, which is there for nobody else.
-pub(super) async fn plan(
-    files: &mut Files<'_>,
-    path: &Line,
-    is_numbered: bool,
-) -> Result<Line, Trouble> {
+pub(super) async fn plan(files: &mut Files<'_>, path: &Line, is_numbered: bool) -> Result<Line, Trouble> {
     if !file::is_there(files, path.as_str()).await? {
         return Ok(path.clone());
     }

@@ -358,9 +358,8 @@ fn a_program_makes_a_tag_changes_it_and_puts_it_on_another_one() {
     let room = Room::new();
     let mut stage = Stage::new(&room, "nfc", None);
     let uid = [4, 1, 2, 3, 4, 5, 6];
-    let save = |on_taken| {
-        Request::TagSave(TagSave { path: FOX, kind: "NTAG213", number: &uid, as_typed: false, on_taken })
-    };
+    let save =
+        |on_taken| Request::TagSave(TagSave { path: FOX, kind: "NTAG213", number: &uid, as_typed: false, on_taken });
     let Ok(JobFound::TagSave(made)) = stage.ask(&save(TagSaveOnTaken::Refuse), 300) else { panic!("it is saved") };
     assert_eq!((made.path, made.kind, made.number, made.memory), (FOX, "NTAG213", &uid[..], 180));
     let first = made.revision;

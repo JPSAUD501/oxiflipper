@@ -815,9 +815,7 @@ fn show_copied(copied: Copied, name: &str, to: &mut Shown<'_>, sight: &Sight<'_,
     };
     let action = match copied {
         Copied::Done | Copied::Partly(_) => Some(ANOTHER),
-        Copied::Password | Copied::Locked | Copied::NotTaken | Copied::Another | Copied::Nobody => {
-            Some(TRY_AGAIN)
-        },
+        Copied::Password | Copied::Locked | Copied::NotTaken | Copied::Another | Copied::Nobody => Some(TRY_AGAIN),
         Copied::Same => None,
     };
     let action = action.map(|words| Action::press(sight.say(words)));

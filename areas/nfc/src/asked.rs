@@ -113,9 +113,7 @@ impl Nfc {
             Request::TagEdit(request) => {
                 let edit = match (request.number, request.contents) {
                     (number @ [_, ..], []) => Edit::Number(uid(number)?),
-                    ([], contents @ [_, ..]) => {
-                        Edit::memory(request.from, contents).ok_or(ProblemCode::Invalid)?
-                    }
+                    ([], contents @ [_, ..]) => Edit::memory(request.from, contents).ok_or(ProblemCode::Invalid)?,
                     _ => return Err(ProblemCode::Invalid),
                 };
                 (Hand::File(file(request.path)?), Screen::Editing { edit, revision: request.revision })
