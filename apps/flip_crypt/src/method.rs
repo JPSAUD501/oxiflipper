@@ -91,7 +91,7 @@ pub struct Keys {
 impl Group {
     pub const ALL: [Self; 3] = [Self::Ciphers, Self::Hashes, Self::Encodings];
 
-    /// In the order of the alphabet.
+    /// In the order of Momentum's app.
     pub const fn methods(self) -> &'static [Method] {
         use Method::*;
         match self {

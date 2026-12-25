@@ -132,7 +132,7 @@ fn sort(text: &str, rows: usize, order: impl Iterator<Item = usize> + Clone, out
 
 /// Puts back what [`sort`] did.
 fn unsort(text: &str, order: impl Iterator<Item = usize> + Clone, out: &mut Made) {
-    /// More rows than any key gives.
+    /// The most that a key gives.
     const ROWS: usize = 26;
     let mut lengths = [0; ROWS];
     text.chars().zip(order.clone()).for_each(|(_, row)| lengths[row] += 1);
