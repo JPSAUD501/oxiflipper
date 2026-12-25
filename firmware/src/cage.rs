@@ -14,7 +14,6 @@ use core::{
     future::poll_fn,
     mem::offset_of,
     ops::Range,
-    sync::atomic::{AtomicBool, Ordering},
     task::{Poll, Waker},
 };
 
@@ -156,42 +155,47 @@ fn what_broke() -> Fault {
 pub struct Cage<'a> {
     memory: Block<'a>,
     desk: Range<usize>,
+    /// How it goes on, and where on its stack the core takes that from.
+    frame: Frame,
+    stack: usize,
     /// What is left of [`PATIENCE`].
     left: Duration,
+    seat: &'a mut Seat,
 }
 
-static IS_TAKEN: AtomicBool = AtomicBool::new(false);
+/// The one place where an app can be, because there is one memory protection. Whoever opens an app lends it, so there is
+/// never a second one.
+pub struct Seat(MPU);
 
 impl<'a> Cage<'a> {
-    /// None when another app is there, or when this one is not where it can be protected. `memory` has what `placed` says.
-    pub fn new(mut memory: Block<'a>, placed: &Placed) -> Option<Self> {
+    /// `memory` has what `placed` says. None when it is not where it can be protected, which it always is when it was asked
+    /// for with [`Package::memory`](oxiflipper_sandbox::Package::memory).
+    pub fn new(seat: &'a mut Seat, memory: Block<'a>, placed: &Placed) -> Option<Self> {
         let base = memory.start().addr().get() as u32;
         let regions = placed.regions(base)?;
-        if IS_TAKEN.swap(true, Ordering::Relaxed) {
-            return None;
-        }
-        let top = placed.stack.end & !7;
-        let stack = top - size_of::<Frame>() as u32;
-        let frame = Frame { at: base + placed.entry, status: 1 << 24, ..Frame::EMPTY };
-        for (place, word) in memory.bytes()[stack as usize..].as_chunks_mut().0.iter_mut().zip(frame.words()) {
-            *place = word.to_le_bytes();
-        }
         // SAFETY: there is one `Cage`, so no app is in. If one was stopped just now it never writes any of this.
         unsafe {
             let context = CONTEXT.0.get();
-            (*context).stack = base + stack;
             (*context).low = [0; _];
             (*context).floats = [0; _];
         }
-        // What was just written has to be there before the core fetches it as code.
+        // What the loader wrote has to be there before the core fetches it as code.
         asm::dsb();
-        protect(regions);
-        Some(Self { memory, desk: placed.desk.start as usize..placed.desk.end as usize, left: Duration::MIN })
+        seat.protect(regions);
+        Some(Self {
+            memory,
+            desk: placed.desk.start as usize..placed.desk.end as usize,
+            frame: Frame { at: base + placed.entry, status: 1 << 24, ..Frame::EMPTY },
+            stack: (placed.stack.end & !7) as usize - size_of::<Frame>(),
+            left: Duration::MIN,
+            seat,
+        })
     }
 
     async fn run(&mut self, length: usize) -> Left {
-        if let Some(place) = self.frame(0) {
-            *place = (length as u32).to_le_bytes();
+        self.frame.registers[0] = length as u32;
+        if self.give_back().is_none() {
+            return Left::Broke(Fault::Stack);
         }
         let start = Instant::now();
         let out = match select(In::go(), Timer::after(self.left)).await {
@@ -200,24 +204,37 @@ impl<'a> Cage<'a> {
         };
         self.left = self.left.checked_sub(start.elapsed() + PRICE).unwrap_or(Duration::MIN);
         match out {
-            Out::Called => {
-                let mut register = |at| self.frame(at).map(|bytes| u32::from_le_bytes(*bytes));
-                match (register(0), register(1)) {
-                    (Some(number), Some(length)) => Left::Called { number, length },
-                    _ => Left::Broke(Fault::Stack),
-                }
-            }
+            Out::Called => match self.keep() {
+                Some(Frame { registers: [number, length, ..], .. }) => Left::Called { number, length },
+                None => Left::Broke(Fault::Stack),
+            },
             Out::Broke(fault) => Left::Broke(fault),
             Out::Taken => Left::Hung,
         }
     }
 
-    /// A register that the core put on the stack of the app. The app decides where its stack is, so it may be nowhere.
-    fn frame(&mut self, at: usize) -> Option<&mut [u8; 4]> {
+    /// Copies what the core put on the stack of the app as it came out, before anything else is written there.
+    ///
+    /// The app decides where its stack is, and may have it on the desk, under the answer that it asks for. The core believes
+    /// what it takes back: with another number of an exception in its status, the fault would be one of the firmware.
+    fn keep(&mut self) -> Option<Frame> {
         // SAFETY: the app is out.
         let stack = unsafe { (*CONTEXT.0.get()).stack } as usize;
-        let start = stack.checked_sub(self.memory.start().addr().get())?.checked_add(4 * at)?;
-        self.memory.bytes().get_mut(start..)?.first_chunk_mut()
+        self.stack = stack.checked_sub(self.memory.start().addr().get())?;
+        let bytes = self.memory.bytes().get(self.stack..)?.first_chunk::<{ size_of::<Frame>() }>()?;
+        self.frame = Frame::from_words(bytes.as_chunks().0.iter().map(|word| u32::from_le_bytes(*word)));
+        Some(self.frame)
+    }
+
+    /// Puts it back, as the last thing that is written there before the app goes on.
+    fn give_back(&mut self) -> Option<()> {
+        let place = self.memory.bytes().get_mut(self.stack..)?.first_chunk_mut::<{ size_of::<Frame>() }>()?;
+        for (place, word) in place.as_chunks_mut().0.iter_mut().zip(self.frame.words()) {
+            *place = word.to_le_bytes();
+        }
+        // SAFETY: the app is out.
+        unsafe { (*CONTEXT.0.get()).stack = (self.memory.start().addr().get() + self.stack) as u32 };
+        Some(())
     }
 }
 
@@ -239,13 +256,12 @@ impl Runs for Cage<'_> {
 impl Drop for Cage<'_> {
     fn drop(&mut self) {
         // Whoever waited for it was dropped before this, so the app does not run any more. The memory goes after it.
-        protect([None; _]);
-        IS_TAKEN.store(false, Ordering::Relaxed);
+        self.seat.protect([None; _]);
     }
 }
 
-/// What the core takes from the stack as it goes in.
-#[repr(C)]
+/// What the core puts on the stack as the app comes out, and takes from there as it goes in.
+#[derive(Clone, Copy)]
 struct Frame {
     /// R0 to R3, R12, and who called.
     registers: [u32; 6],
@@ -261,6 +277,16 @@ impl Frame {
 
     fn words(self) -> impl Iterator<Item = u32> {
         self.registers.into_iter().chain([self.at, self.status]).chain(self.floats)
+    }
+
+    fn from_words(mut words: impl Iterator<Item = u32>) -> Self {
+        let mut next = || words.next().unwrap_or_default();
+        Self {
+            registers: core::array::from_fn(|_| next()),
+            at: next(),
+            status: next(),
+            floats: core::array::from_fn(|_| next()),
+        }
     }
 }
 
@@ -313,7 +339,7 @@ impl Drop for In {
 }
 
 /// Once, before the first app: what the core has to be told.
-pub fn start(core: &mut SCB) {
+pub fn start(core: &mut SCB, protection: MPU) -> Seat {
     /// The registers for floats go to the stack with the others, and not when somebody else needs them. The stack is the
     /// app's, and whoever that is could not say what went wrong there.
     const NOT_LATER: u32 = !(1 << 30);
@@ -323,41 +349,43 @@ pub fn start(core: &mut SCB) {
         core.set_priority(SystemHandler::PendSV, 0xF0);
         FPCCR.write_volatile(FPCCR.read_volatile() & NOT_LATER);
     }
+    Seat(protection)
 }
 
-/// Gives the regions to the chip. The other two are left for the firmware itself.
-fn protect(regions: [Option<(Region, Access)>; 6]) {
-    const VALID: u32 = 1 << 4;
-    /// Normal memory that is inside of the chip.
-    const INSIDE: u32 = 0b110 << 16;
-    const READ_AND_WRITE: u32 = 0b011 << 24 | 1 << 28;
-    const READ_AND_RUN: u32 = 0b110 << 24;
-    /// The firmware goes on as if there was no protection, wherever there is no region.
-    const ON: u32 = 0b101;
-    asm::dmb();
-    for (number, region) in (0..).zip(regions) {
-        let (start, attributes) = match region {
-            None => (0, 0),
-            Some((Region { start, size, left_out }, access)) => {
-                let access = match access {
-                    Access::Data => READ_AND_WRITE,
-                    Access::Code => READ_AND_RUN,
-                };
-                (start, access | INSIDE | u32::from(left_out) << 8 | (size.ilog2() - 1) << 1 | 1)
+impl Seat {
+    /// Gives the regions to the chip. The other two are left for the firmware itself.
+    fn protect(&mut self, regions: [Option<(Region, Access)>; 6]) {
+        const VALID: u32 = 1 << 4;
+        /// Normal memory that is inside of the chip.
+        const INSIDE: u32 = 0b110 << 16;
+        const READ_AND_WRITE: u32 = 0b011 << 24 | 1 << 28;
+        const READ_AND_RUN: u32 = 0b110 << 24;
+        /// The firmware goes on as if there was no protection, wherever there is no region.
+        const ON: u32 = 0b101;
+        asm::dmb();
+        for (number, region) in (0..).zip(regions) {
+            let (start, attributes) = match region {
+                None => (0, 0),
+                Some((Region { start, size, left_out }, access)) => {
+                    let access = match access {
+                        Access::Data => READ_AND_WRITE,
+                        Access::Code => READ_AND_RUN,
+                    };
+                    (start, access | INSIDE | u32::from(left_out) << 8 | (size.ilog2() - 1) << 1 | 1)
+                }
+            };
+            // SAFETY: a region only takes something from the firmware that it does not do: to run what is data, and to write
+            // code. Its memory belongs to the app until they are gone again.
+            unsafe {
+                self.0.rbar.write(start | VALID | number);
+                self.0.rasr.write(attributes);
             }
-        };
-        // SAFETY: a region only takes something from the firmware that it does not do: to run what is data, and to write
-        // code. Its memory belongs to the app until they are gone again.
-        unsafe {
-            let chip = &*MPU::PTR;
-            chip.rbar.write(start | VALID | number);
-            chip.rasr.write(attributes);
         }
+        // SAFETY: as above.
+        unsafe { self.0.ctrl.write(ON) };
+        asm::dsb();
+        asm::isb();
     }
-    // SAFETY: as above.
-    unsafe { (*MPU::PTR).ctrl.write(ON) };
-    asm::dsb();
-    asm::isb();
 }
 
 /// Goes into the app, and comes back when it is out.

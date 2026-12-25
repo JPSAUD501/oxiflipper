@@ -13,7 +13,7 @@ use proptest::prelude::*;
 
 use crate::{
     Answer, Called, Card, DESK, Did, Event, Reader, Request, Said, Wish, Writer, Written,
-    view::{ICONS, put_view, scroll_of, show},
+    view::{ICONS, ICONS_OF, put_view, scroll_of, show},
     wire::Crosses,
 };
 
@@ -238,8 +238,7 @@ fn card() -> Vec<u8> {
 #[test]
 fn what_version_1_says_stays_as_it_is() {
     let mut screens = Vec::new();
-    // Those that there were.
-    each_screen(&ICONS[..46], &mut |view| screens.push(written(view, Turn::Landscape)));
+    each_screen(&ICONS[..ICONS_OF[0]], &mut |view| screens.push(written(view, Turn::Landscape)));
     // The version of this firmware is in it, which is another one with each release.
     let made_for = env!("CARGO_PKG_VERSION").as_bytes();
     let mut card = card();

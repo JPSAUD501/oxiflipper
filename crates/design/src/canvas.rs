@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::ops::Range;
+
 use crate::{
     action::{Action, Aside},
     drawing::Drawing,
@@ -156,6 +158,11 @@ impl<'f> Canvas<'f> {
 
     pub const fn moment(&self) -> Moment {
         self.moment
+    }
+
+    /// The columns of this part that anyone can see.
+    pub(crate) const fn columns_in_sight(&self) -> Range<i32> {
+        self.visible.x - self.part.x..self.visible.right() - self.part.x
     }
 
     /// Whether the display is taller than it is wide, whatever the size of this part.

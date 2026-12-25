@@ -8,9 +8,10 @@ use oxiflipper_design::{
     Side, Tabs, Takes, Turn, Value, View, WIDTH, within,
 };
 
+use crate::VERSION;
 use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
 
-/// The most of each that a screen can have here.
+/// The most of each that a screen can have here. An app with more ends as it writes it, and says so.
 const MOST_ICONS: usize = 16;
 const MOST_FACTS: usize = 48;
 const MOST_ACTIONS: usize = 8;
@@ -68,7 +69,13 @@ pub(crate) const ICONS: [Icon; 46] = [
     Icon::Play,
     Icon::Stop,
 ];
-const _: () = assert!(ICONS.len() == Icon::ALL.len(), "a new icon goes to the end of `ICONS` too");
+/// How many of them each version has, from the first on. An older firmware does not know an icon that came later, so it has
+/// to know that the app is too new for it.
+pub(crate) const ICONS_OF: [usize; VERSION as usize] = [46];
+const _: () = {
+    assert!(ICONS.len() == Icon::ALL.len(), "a new icon goes to the end of `ICONS` too");
+    assert!(ICONS.len() == ICONS_OF[ICONS_OF.len() - 1], "a new icon is a new version of the calls");
+};
 
 crosses_as!(Takes { 0 => Press, 1 => Hold, 2 => Down });
 crosses_whole!(Action<'a> { label, takes, sends, commits });
@@ -279,7 +286,7 @@ pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u3
     to.put(view.title);
     to.put(view.tabs.is_some());
     if let Some(tabs) = view.tabs {
-        to.many(tabs.icons);
+        to.many(tabs.icons, MOST_ICONS);
         put_count(to, tabs.selected);
     }
     to.put(view.action);
@@ -315,7 +322,7 @@ pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u3
             to.put(icon);
             to.put(thing.0);
             put_count(to, selected);
-            to.many(actions);
+            to.many(actions, MOST_ACTIONS);
         }
         Content::Pad(pad) => to.put(pad),
         Content::Value(Value { number, facts, state, sends, pressed }) => {
@@ -323,7 +330,7 @@ pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u3
             to.put(state);
             to.put(sends);
             to.put(pressed);
-            to.many(facts);
+            to.many(facts, MOST_FACTS);
         }
         Content::Dial(Dialing { dial, unit, note }) => {
             to.put(dial.text());
@@ -331,7 +338,7 @@ pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u3
             to.put(unit);
             to.put(note);
         }
-        Content::Details(Details { facts, .. }) => to.many(facts),
+        Content::Details(Details { facts, .. }) => to.many(facts, MOST_FACTS),
         Content::Page(Page { text, .. }) => to.put(text),
         Content::Graph(graph) => to.put(graph),
         Content::Drawing(draw) => {

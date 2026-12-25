@@ -1,6 +1,6 @@
 # Sandbox
 
-An app that somebody else wrote runs on the device without being trusted. It cannot reach the firmware, the chip or the files of others, it cannot keep the device from answering, and the person can always leave it. This page is about how that holds, and what it asks of whoever touches it. [External apps](apps.md) is about writing one.
+An app that somebody else wrote runs on the device without being trusted. It cannot reach the firmware, the chip or any file outside of one folder, it cannot keep the device from answering, and the person can always leave it. This page is about how that holds, and what it asks of whoever touches it. [External apps](apps.md) is about writing one.
 
 It runs in the [emulator](emulator.md), and was never tried on a device. The firmware that a person gets opens no app yet: the driver of the card and the list of apps are not there. [What the emulator proves](#what-the-emulator-proves) says what to try first.
 
@@ -31,7 +31,11 @@ An app becomes a package with one file in [`firmware/apps/src/bin`](../../firmwa
 
 **It comes in by the return of an exception and leaves by one:** by its own `svc`, by a fault, or by `PendSV` when the firmware stops waiting for it. In each case the firmware goes on in the same place, [`run_next`](../../firmware/src/cage.rs), as if a function had returned. What waits for an app is a future, and to drop it is to stop the app for good. That is all that Back has to do.
 
-**It gets two seconds of its own for each event.** What the firmware or the card takes meanwhile does not count, but each thing that it asks for costs it at least 100 µs, so one that asks forever ends too. One that always wants to go on at once is called again after 10 ms.
+**What the core takes back is the firmware's own copy.** When an app comes out, the core leaves its registers on the stack of the app, with where it goes on and its status. The app chooses where that is, and it may be on the desk, right under the answer that it asks for. The core believes that status: with the number of an exception in it, the way in fails as a fault of the firmware, and the device stops. So the firmware copies those 104 bytes before it writes anything, and puts them back as the last thing before the app goes on. What the app loses then is its own answer.
+
+**One app is open at a time,** because there is one memory protection. Whoever opens an app lends it the only [`Seat`](../../firmware/src/cage.rs), so a second one does not compile while the first is there.
+
+**It gets two seconds of its own for each event.** What the firmware or the card takes meanwhile does not count, but each thing that it asks for costs it at least 100 µs, so one that asks forever ends too. That is still up to 20,000 requests for one event, and nobody knows how long a card takes for them, because its driver is not there. Whoever brings it measures that, and limits their number if it is too long. One that always wants to go on at once is called again after 10 ms.
 
 **The firmware draws, and never the app.** After each event an app says its whole screen, and [`Screen`](../../crates/sandbox/src/guest.rs) keeps it. So the screen, the clock, the light and Back work while the app is busy or hangs.
 
@@ -59,7 +63,7 @@ The plan was five. What an app can ask for grows with every area, and a call for
 
 ## What an app may do
 
-**Without asking: a screen, and files in one folder of its own** in `/ext/apps_data`, and the one file that the person opened it with, only to read. A name that leads anywhere else has nothing behind it. [`Right`](../../crates/kit/src/rights.rs) is what it can ask for besides that. Nothing answers to these yet: an area that lets an app use it checks the right where it answers the request.
+**Without asking: a screen, and files in one folder of its own** in `/ext/apps_data`, and the one file that the person opened it with, only to read. A name that leads anywhere else has nothing behind it. **But the package itself says which folder that is,** so one can name the folder of another app, and read and change what is there. Nothing stops that yet. Whoever writes the list of apps has to settle whose a folder is before the first app opens from it. [`Right`](../../crates/kit/src/rights.rs) is what it can ask for besides that. Nothing answers to these yet: an area that lets an app use it checks the right where it answers the request.
 
 **There is no right to send.** An app that listens to a radio says so with a right, and one that sends gets a key of the person for each signal. The firmware makes the event of a key, so it knows whether the person just pressed one, on which screen, and that it is not used up. The answer to a request to send has to go by that, and a setting for one yes for a session belongs in the same place. An app that says that it is sending is not believed either: the light for that only comes from whoever sends.
 
@@ -119,4 +123,6 @@ Read from what the linker made, and for Momentum from the `firmware.elf` and the
 
 **An app of ours is much larger, and that is the price of the wall.** Momentum's apps can call more than 2,600 functions of the firmware directly, with nothing between them. Ours bring their own copy of what they use of `kit` and `design`, both languages, a desk, and a stack that is large enough for the deepest call. The arena has 140 KB, so one app fits at a time, with room for a module beside most of them.
 
-**A hard screen takes long to draw.** A text of 3,900 bytes, the longest that fits on the desk, took up to 90 ms for each picture in the emulator, because it is laid out again each time. No app can make it worse than that, and meanwhile keys wait. To lay out text once belongs in `design`.
+**A hard screen keeps everything else waiting for up to 115 ms.** The firmware draws it in one go, in a task, and a text is laid out again for each picture: once to know how long it is, once for each page that the person turns, and once to draw it. A screen has room for 3,900 bytes of it. We looked for the worst among 66 texts, from line breaks and letters that the display does not have to mixes of both, in every kind of screen that has a text, in one part and in 48, from different places in it and in the ways to hold the device. It is one value of letters that the display does not have, two pages further: 114.7 ms. The trial has two of the hardest beside a task that wants its turn every 10 ms, and fails when that waits longer than 130 ms. This counts instructions too, and a real core waits for its flash as well.
+
+Only a page and details have to be laid out to their end. A number with facts took up to 60 ms, and every other kind of screen up to 32 ms, however long its words are.

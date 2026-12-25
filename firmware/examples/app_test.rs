@@ -44,7 +44,7 @@ mod semaphore;
 mod time;
 
 use arena::Arena;
-use cage::Cage;
+use cage::{Cage, Seat};
 use report::Findings;
 
 mod made {
@@ -52,7 +52,7 @@ mod made {
 }
 
 /// The one file that there is, whatever app it is for.
-const FILE: &str = "Book.txt";
+const FILE: &str = "Book";
 const BOOK: &str = "Filetype: Barcode\nVersion: 1\nType: EAN-13\nData: 9780306406157\n";
 const LINK: &str = "Filetype: QRCode\nVersion: 0\nMessage: https://flipperzero.one\n";
 /// Where the numbers of both an app here and its twin in a package start.
@@ -72,10 +72,10 @@ fn main() -> ! {
     time::start(peripherals.LPTIM1);
     // SAFETY: nobody else here has them.
     let mut core = unsafe { cortex_m::Peripherals::steal() };
-    cage::start(&mut core.SCB);
+    let seat = cage::start(&mut core.SCB, core.MPU);
     interrupt::LCD.set_priority(Priority::P15);
     let spawner = EXECUTOR.start(interrupt::LCD);
-    spawner.spawn(defmt::unwrap!(run()));
+    spawner.spawn(defmt::unwrap!(run(seat)));
     loop {
         cage::run_next();
         // An interrupt that comes after the question still ends the sleep.
@@ -88,9 +88,9 @@ fn main() -> ! {
 }
 
 #[embassy_executor::task]
-async fn run() {
+async fn run(mut seat: Seat) {
     let mut found = Findings;
-    let screen = &Screen::new();
+    let (screen, seat) = (&Screen::new(), &mut seat);
     let arena = defmt::unwrap!(Arena::take());
     let all = arena.free();
     let whole = defmt::unwrap!(Layout::from_size_align(all, 8).ok());
@@ -102,9 +102,9 @@ async fn run() {
         1 => Event::Touch { touch: Touch::Release(keys[at / 3 % keys.len()]), is_ok: false },
         _ => Event::Wake,
     };
-    compare::<Tetris>(&arena, screen, &mut found, "a game of Tetris, step by step", 100, play).await;
+    compare::<Tetris>(&arena, seat, screen, &mut found, "a game of Tetris, step by step", 100, play).await;
     let count = |at: usize| Event::Touch { touch: Touch::Press(keys[at % keys.len()]), is_ok: false };
-    compare::<Counter>(&arena, screen, &mut found, "Counter, key by key", 12, count).await;
+    compare::<Counter>(&arena, seat, screen, &mut found, "Counter, key by key", 12, count).await;
     // The person chooses a file, and looks at what is in it.
     let show = |at: usize| match at {
         0 => OK,
@@ -112,13 +112,14 @@ async fn run() {
         2 => Event::Touch { touch: Touch::Press(Key::Right), is_ok: false },
         _ => Event::Touch { touch: Touch::Press(Key::Down), is_ok: false },
     };
-    compare::<QrCode>(&arena, screen, &mut found, "QR code opens a file and shows it", 4, show).await;
-    compare::<Barcode>(&arena, screen, &mut found, "Barcode opens a file and shows it", 2, show).await;
+    compare::<QrCode>(&arena, seat, screen, &mut found, "QR code opens a file and shows it", 4, show).await;
+    compare::<Barcode>(&arena, seat, screen, &mut found, "Barcode opens a file and shows it", 2, show).await;
     found.check("bytes free after all four", arena.free() as u32, all as u32);
 
     refuse(&arena, &mut found).await;
-    attack(&arena, screen, &mut found).await;
-    compare::<Tetris>(&arena, screen, &mut found, "Tetris after all of that", 30, play).await;
+    attack(&arena, seat, screen, &mut found).await;
+    hold(&arena, seat, screen, &mut found).await;
+    compare::<Tetris>(&arena, seat, screen, &mut found, "Tetris after all of that", 30, play).await;
     found.check("bytes free at the end", arena.free() as u32, all as u32);
     found.is("they are in one piece", arena.block(whole).is_some());
     found.end();
@@ -152,7 +153,13 @@ impl Bytes for Stored {
     }
 }
 
-async fn open<'a>(arena: &'a Arena, name: &str, files: Memory, screen: &'a Screen) -> Guest<'a, Cage<'a>, Memory> {
+async fn open<'a>(
+    arena: &'a Arena,
+    seat: &'a mut Seat,
+    name: &str,
+    files: Memory,
+    screen: &'a Screen,
+) -> Guest<'a, Cage<'a>, Memory> {
     let mut room = [0; LONGEST_CARD];
     let checked = defmt::unwrap!(Checked::new(&mut Stored::new(name), &mut room).await.ok());
     let mut block = defmt::unwrap!(arena.block(checked.package().memory()));
@@ -160,7 +167,7 @@ async fn open<'a>(arena: &'a Arena, name: &str, files: Memory, screen: &'a Scree
     let allowed = checked.allow(checked.package().card.rights);
     let placed = defmt::unwrap!(load(&mut Stored::new(name), &allowed, block.bytes(), base).await.ok());
     // The trial is where it can go wrong, so it says why and does not go on.
-    Guest::new(defmt::unwrap!(Cage::new(block, &placed)), files, screen)
+    Guest::new(defmt::unwrap!(Cage::new(seat, block, &placed)), files, screen)
 }
 
 async fn refuse(arena: &Arena, found: &mut Findings) {
@@ -184,6 +191,7 @@ async fn refuse(arena: &Arena, found: &mut Findings) {
 /// What happens to an app here and to the same one in a cage, and whether both show the same after each step.
 async fn compare<A: App>(
     arena: &Arena,
+    seat: &mut Seat,
     screen: &Screen,
     found: &mut Findings,
     what: &str,
@@ -191,7 +199,7 @@ async fn compare<A: App>(
     step: impl Fn(usize) -> Event<'static>,
 ) {
     let text = if A::ABOUT.id == QrCode::ABOUT.id { LINK } else { BOOK };
-    let mut guest = open(arena, A::ABOUT.id, Memory { text }, screen).await;
+    let mut guest = open(arena, seat, A::ABOUT.id, Memory { text }, screen).await;
     let (mut random, mut files) = (Random::new(RANDOM), Memory { text });
     let mut now = u32::MAX - 3_000;
     let mut with =
@@ -247,9 +255,9 @@ fn draw(view: &View<'_>, frame: &mut Frame) {
 }
 
 /// Every deed of firmware/apps/examples/hostile.rs, and how it has to end.
-async fn attack(arena: &Arena, screen: &Screen, found: &mut Findings) {
+async fn attack(arena: &Arena, seat: &mut Seat, screen: &Screen, found: &mut Findings) {
     const RAM: End = End::Broke(Fault::Memory(Some(0x2000_0000)));
-    let deeds: [(&str, Option<End>); 14] = [
+    let deeds: [(&str, Option<End>); 19] = [
         ("/loop", Some(End::Hung)),
         ("/write outside", Some(RAM)),
         // Where that is depends on where the app is.
@@ -264,12 +272,18 @@ async fn attack(arena: &Arena, screen: &Screen, found: &mut Findings) {
         ("/fill the stack", None),
         ("/ask forever", Some(End::Hung)),
         ("/panic", Some(End::Failed)),
+        ("/panic in a save", Some(End::Failed)),
+        ("/panic later in a save", Some(End::Failed)),
         ("/long save", Some(End::Hung)),
+        // It goes on where it was, whatever is there by then, and says something that is no call.
+        ("/frame under a list", Some(End::Nonsense)),
+        ("/frame under what is read", Some(End::Nonsense)),
+        ("/place under what is read", Some(End::Nonsense)),
     ];
     let all = arena.free();
     for (deed, wanted) in deeds {
         let asked = Cell::new(0);
-        let mut guest = open(arena, "hostile", Memory { text: "" }, screen).await;
+        let mut guest = open(arena, seat, "hostile", Memory { text: BOOK }, screen).await;
         let opened = guest.tell(Event::Open { file: Some(deed), random: 0 }, at(0), |_| ()).await;
         let before = picture(screen);
         let start = Instant::now();
@@ -286,7 +300,7 @@ async fn attack(arena: &Arena, screen: &Screen, found: &mut Findings) {
             found.is("  others had their turn, and its screen was there", ticks >= took / 10 / 2 && is_shown);
             found.is("  it was stopped in time", took <= 2_600);
         }
-        if deed == "/panic" {
+        if end == Err(End::Failed) {
             let mut is_named = false;
             screen.place(&mut |place| is_named = place.contains("hostile.rs:"));
             found.is("  it says where", is_named);
@@ -301,24 +315,58 @@ async fn attack(arena: &Arena, screen: &Screen, found: &mut Findings) {
     }
 
     // One that wants its turn again at once, for ever, does not get it more often than the display has pictures.
-    let mut guest = open(arena, "hostile", Memory { text: "" }, screen).await;
+    let mut guest = open(arena, seat, "hostile", Memory { text: BOOK }, screen).await;
     let file = Some("/say forever");
     let opened = guest.tell(Event::Open { file, random: 0 }, at(1000), |_| ()).await;
     found.is("one that says it has more to do is asked 10 ms later", opened.is_ok() && screen.wakes() == Some(1010));
     drop(guest);
 
     // The person leaves in the middle, and another app comes at once.
-    let mut guest = open(arena, "hostile", Memory { text: "" }, screen).await;
+    let mut guest = open(arena, seat, "hostile", Memory { text: BOOK }, screen).await;
     let _ = guest.tell(Event::Open { file: Some("/loop"), random: 0 }, at(0), |_| ()).await;
     let left = select(guest.tell(OK, at(20), |_| ()), Timer::after_millis(30)).await;
     drop(guest);
     found.is("Back stops one in the middle", matches!(left, Either::Second(())) && arena.free() == all);
-    let mut guest = open(arena, "hostile", Memory { text: "" }, screen).await;
+    let mut guest = open(arena, seat, "hostile", Memory { text: BOOK }, screen).await;
     let opened = guest.tell(Event::Open { file: None, random: 0 }, at(0), |_| ()).await;
     let did = guest.tell(OK, at(20), |did| did == Did::Moved).await;
     found.is("the next one runs", opened.is_ok() && did == Ok(true));
     let left = guest.tell(Event::Back, at(40), |did| did == Did::Closed).await;
     found.is("it closes by itself", left == Ok(true) && guest.tell(OK, at(60), |_| ()).await == Err(End::Stopped));
+}
+
+/// The longest that a picture of an app may keep everything else waiting, in milliseconds. The two are the hardest ones for
+/// what draws them, which was looked for among the texts that a message has room for.
+const LONGEST_WAIT: u32 = 130;
+
+async fn hold(arena: &Arena, seat: &mut Seat, screen: &Screen, found: &mut Findings) {
+    for (file, what) in [
+        ("/long details", "ms that others wait for the longest details"),
+        ("/long page", "ms that others wait for the longest page"),
+    ] {
+        let mut guest = open(arena, seat, "hostile", Memory { text: "" }, screen).await;
+        let mut is_right = guest.tell(Event::Open { file: Some(file), random: 0 }, at(0), |_| ()).await.is_ok();
+        let longest = Cell::new(0);
+        let others = async {
+            loop {
+                let before = Instant::now();
+                Timer::after(Duration::from_millis(10)).await;
+                longest.set(longest.get().max(before.elapsed().as_millis() as u32));
+            }
+        };
+        let app = async {
+            for (turn, now) in Turn::ALL.into_iter().cycle().zip(1..=6) {
+                let mut frame = Frame::new();
+                is_right &= screen.show(&mut |view| view.draw(&mut Canvas::new(&mut frame, turn, Moment::default())));
+                is_right &= screen.wakes() == Some(now * 10);
+                Timer::after_millis(10).await;
+                is_right &= guest.tell(Event::Wake, at(now * 10), |_| ()).await.is_ok();
+            }
+        };
+        let _ = select(app, others).await;
+        found.is(file, is_right);
+        found.check(what, longest.get().max(LONGEST_WAIT), LONGEST_WAIT);
+    }
 }
 
 const OK: Event<'static> = Event::Touch { touch: Touch::Release(Key::Ok), is_ok: true };

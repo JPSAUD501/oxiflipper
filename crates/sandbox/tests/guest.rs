@@ -314,6 +314,18 @@ fn a_file_that_is_half_saved_is_never_there() {
         assert_eq!(room.play(vec![save(), go_on(asks(Request::Piece(b"after"))), go_on(step)]), Err(end));
         assert_eq!(room.device.card.file("apps_data/mine/old.txt"), Some(b"before".to_vec()));
     }
+    // What fills a piece is the app's own code, so this is where it may notice a mistake of its own.
+    for pieces in 0..2 {
+        let mut steps = vec![save()];
+        steps.extend((0..pieces).map(|_| go_on(asks(Request::Piece(b"after")))));
+        steps.push(go_on(Box::new(|desk, _| left(Call::Fail, write(desk, |to| to.raw(b"app.rs:7"))))));
+        let screen = Screen::new();
+        let end = room.run(Guest::new(script(steps), room.home(), &screen).tell(Event::Wake, NOW, |_| ()));
+        let mut place = String::new();
+        screen.place(&mut |text| place.push_str(text));
+        assert_eq!((end, place.as_str()), (Err(End::Failed), "app.rs:7"));
+        assert_eq!(room.device.card.file("apps_data/mine/old.txt"), Some(b"before".to_vec()));
+    }
     let whole = vec![
         save(),
         go_on(asks(Request::Piece(b"aft"))),

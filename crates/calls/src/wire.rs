@@ -122,9 +122,9 @@ impl Writer<'_> {
         value.write(self);
     }
 
-    /// At most 255.
-    pub(crate) fn many<'v, T: Crosses<'v>>(&mut self, all: &[T]) {
-        let Ok(count) = u8::try_from(all.len()) else { return self.refuse() };
+    /// `most` is what the other side has room for, which is never more than 255.
+    pub(crate) fn many<'v, T: Crosses<'v>>(&mut self, all: &[T], most: usize) {
+        let (Ok(count), true) = (u8::try_from(all.len()), all.len() <= most) else { return self.refuse() };
         self.put(count);
         all.iter().for_each(|value| value.write(self));
     }

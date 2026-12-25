@@ -172,6 +172,17 @@ impl<'s, C: Cage, F: Files> Guest<'s, C, F> {
 
     /// Whether it closed.
     async fn answer(&mut self, event: Event<'_>, now: Now) -> Result<bool, End> {
+        self.talk(event, now).await.map_err(|quit| match quit {
+            Quit::Is(end) => end,
+            Quit::Fails(length) => {
+                let mut last = self.screen.0.borrow_mut();
+                last.length = copy(&mut self.cage, &mut last.said[..LONGEST_PLACE], length).map_or(0, |it| it.len());
+                End::Failed
+            }
+        })
+    }
+
+    async fn talk(&mut self, event: Event<'_>, now: Now) -> Result<bool, Quit> {
         let Now { time, language, turn } = now;
         let reached = {
             let last = self.screen.0.borrow();
@@ -186,32 +197,47 @@ impl<'s, C: Cage, F: Files> Guest<'s, C, F> {
         let mut request = [0; REQUEST];
         loop {
             left = match called(left)? {
-                (Call::Next, length) => return self.screen.0.borrow_mut().take(&mut self.cage, length, time),
-                (Call::Ask, length) => {
+                Wants::Next(length) => return Ok(self.screen.0.borrow_mut().take(&mut self.cage, length, time)?),
+                Wants::Answer(length) => {
                     let request = asked(copy(&mut self.cage, &mut request, length)?)?;
                     let length = act(&mut self.cage, &mut self.files, request).await?;
                     self.cage.go_on(length).await
-                }
-                (Call::Fail, length) => {
-                    let mut last = self.screen.0.borrow_mut();
-                    last.length =
-                        copy(&mut self.cage, &mut last.said[..LONGEST_PLACE], length).map_or(0, |it| it.len());
-                    return Err(End::Failed);
                 }
             };
         }
     }
 }
 
-/// The app came out by itself, for something that there is.
-fn called(left: Left) -> Result<(Call, usize), End> {
-    match left {
-        Left::Called { number, length } => {
-            let call = Call::of(number).ok_or(End::Nonsense)?;
-            Ok((call, usize::try_from(length).map_err(|_| End::Nonsense)?))
-        }
-        Left::Broke(fault) => Err(End::Broke(fault)),
-        Left::Hung => Err(End::Hung),
+/// An app came out by itself and goes on. It wrote this many bytes on the desk.
+enum Wants {
+    Next(usize),
+    Answer(usize),
+}
+
+/// It does not go on, wherever it was.
+enum Quit {
+    Is(End),
+    /// By its own word. This many bytes on the desk say where.
+    Fails(usize),
+}
+
+impl From<End> for Quit {
+    fn from(end: End) -> Self {
+        Self::Is(end)
+    }
+}
+
+fn called(left: Left) -> Result<Wants, Quit> {
+    let (number, length) = match left {
+        Left::Called { number, length } => (number, length),
+        Left::Broke(fault) => return Err(End::Broke(fault).into()),
+        Left::Hung => return Err(End::Hung.into()),
+    };
+    let length = usize::try_from(length).map_err(|_| End::Nonsense)?;
+    match Call::of(number).ok_or(End::Nonsense)? {
+        Call::Next => Ok(Wants::Next(length)),
+        Call::Ask => Ok(Wants::Answer(length)),
+        Call::Fail => Err(Quit::Fails(length)),
     }
 }
 
@@ -231,7 +257,7 @@ fn asked(request: &[u8]) -> Result<Request<'_>, End> {
 }
 
 /// Does what the app asked for, and says how long the answer is that is on the desk now.
-async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>) -> Result<usize, End> {
+async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>) -> Result<usize, Quit> {
     let reply = match request {
         Request::List { folder, from } => {
             let mut answer = [0; REQUEST];
@@ -265,15 +291,15 @@ async fn act(cage: &mut impl Cage, files: &mut impl Files, request: Request<'_>)
             read.map(drop)
         }
         Request::Save { name, over } => {
-            let mut pieces = Asked { cage, piece: [0; _], end: None };
+            let mut pieces = Asked { cage, piece: [0; _], quit: None };
             let saved = files.save(name, over, &mut pieces).await;
-            if let Some(end) = pieces.end {
-                return Err(end);
+            if let Some(quit) = pieces.quit {
+                return Err(quit);
             }
             saved
         }
         // Only `Asked` waits for these.
-        Request::Piece(_) | Request::Keep => return Err(End::Nonsense),
+        Request::Piece(_) | Request::Keep => return Err(End::Nonsense.into()),
         Request::Rename { name, to } => files.rename(name, to).await,
         Request::Delete { name } => files.delete(name).await,
     };
@@ -296,19 +322,19 @@ struct Asked<'c, C> {
     cage: &'c mut C,
     piece: [u8; REQUEST],
     /// It ended on the way.
-    end: Option<End>,
+    quit: Option<Quit>,
 }
 
 impl<C: Cage> Asked<'_, C> {
     /// Whether there is a piece, which is at this place then.
-    async fn go_on(&mut self) -> Result<Option<Range<usize>>, End> {
+    async fn go_on(&mut self) -> Result<Option<Range<usize>>, Quit> {
         let length = answer(self.cage, Ok(()));
-        let (Call::Ask, length) = called(self.cage.go_on(length).await)? else { return Err(End::Nonsense) };
+        let Wants::Answer(length) = called(self.cage.go_on(length).await)? else { return Err(End::Nonsense.into()) };
         let request = copy(self.cage, &mut self.piece, length)?;
         match asked(request)? {
             Request::Piece(bytes) => Ok(Some(length - bytes.len()..length)),
             Request::Keep => Ok(None),
-            _ => Err(End::Nonsense),
+            _ => Err(End::Nonsense.into()),
         }
     }
 }
@@ -318,8 +344,8 @@ impl<C: Cage> Pieces for Asked<'_, C> {
         match self.go_on().await {
             Ok(Some(place)) => Piece::Bytes(&self.piece[place]),
             Ok(None) => Piece::End,
-            Err(end) => {
-                self.end = Some(end);
+            Err(quit) => {
+                self.quit = Some(quit);
                 Piece::Nobody
             }
         }
