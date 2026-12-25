@@ -116,7 +116,7 @@ pub struct With<'a> {
     pub language: Language,
     /// How the person wants to read what is measured.
     pub units: Units,
-    /// What the device is called, such as "Kerfus", for others that see several of them.
+    /// What the device is called, for others that see several of them.
     pub name: &'a str,
     /// How the person holds the device.
     pub turn: Turn,

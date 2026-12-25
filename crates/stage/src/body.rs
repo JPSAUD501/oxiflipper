@@ -47,7 +47,7 @@ impl Body {
     /// `random` is what the chip gives: see [`Body::random`].
     pub fn new(battery: Battery, random: Vec<u8>) -> Self {
         let (shaken, deeds) = (Vec::new(), Vec::new());
-        let (units, name) = (Units::Metric, "Kerfus");
+        let (units, name) = (Units::Metric, "Flipper");
         Self { battery, units, name, random, given: 0, glow: None, backlight: None, blink: None, shaken, deeds }
     }
 
