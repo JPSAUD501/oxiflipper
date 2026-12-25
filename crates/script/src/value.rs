@@ -170,12 +170,26 @@ impl Value {
         }
     }
 
+    /// Whether there is more to it than the word, somewhere in the memory.
+    pub(crate) fn is_in_memory(self) -> bool {
+        self.to_bits() & 1 == 0 && self.to_bits() & 0b110 != SMALL
+    }
+
+    pub(crate) fn from_word(word: [u8; 4]) -> Self {
+        Self::from_bits(u32::from_le_bytes(word))
+    }
+
     pub(crate) fn as_int(self) -> Option<i32> {
         (self.to_bits() & 1 != 0).then_some(self.to_bits() as i32 >> 1)
     }
 
     pub(crate) fn as_block(self) -> Option<u16> {
         (self.to_bits() & 0b111 == BLOCK).then_some((self.to_bits() >> 3) as u16)
+    }
+
+    /// Where a text or a function is in the code.
+    pub(crate) fn as_spot(self) -> Option<Spot> {
+        (self.to_bits() & 0b101 == TEXT & FUNCTION).then_some(Spot::unpack(self.to_bits() >> 3))
     }
 }
 

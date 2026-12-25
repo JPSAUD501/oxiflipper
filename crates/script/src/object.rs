@@ -2,7 +2,7 @@
 
 //! Texts, objects and lists: how they are laid out in blocks, and how a script reads and writes what is in them.
 //!
-//! A method that may collect says so by taking `&mut self`. Who calls it has the values that it needs on the stack.
+//! What makes something new can [lack](crate::memory::Memory::make_room) the memory for it. Then it has changed nothing.
 
 use core::ops::Range;
 
@@ -10,7 +10,7 @@ use crate::code::TEXT_HEAD;
 use crate::fault::{Fault, Raised};
 use crate::machine::Machine;
 use crate::memory::{Root, Shape};
-use crate::number::Digits;
+use crate::number::{self, Digits};
 use crate::value::{HANDLE_MAX, Kind, Tag, Value};
 use crate::word::Word;
 
@@ -33,6 +33,20 @@ enum Place {
     Memory(Range<usize>),
 }
 
+/// A key that is looked for in objects or scopes, one after the other.
+///
+/// A script can have two texts that are long and nearly the same, and one of them as a name in every one of a thousand
+/// objects. So a search does not compare more bytes than the script has in all, which is what a single object with a
+/// different name in each field can come to. One that would is an error.
+pub(crate) struct Search {
+    key: Value,
+    /// Where the key is, when it is a text that can be in the memory twice. Nothing moves during a search.
+    text: Option<Range<usize>>,
+    /// How many bytes may still be compared.
+    left: usize,
+    is_spent: bool,
+}
+
 /// Every byte, for the texts that are only one.
 static BYTES: [u8; 256] = {
     let mut bytes = [0; 256];
@@ -48,6 +62,8 @@ static BYTES: [u8; 256] = {
 const OBJECT_HEAD: usize = 1;
 const ARRAY_HEAD: usize = 2;
 const WORD: usize = crate::memory::WORD;
+/// How many bytes of two texts are compared in the time of one [`add_work`](crate::memory::Memory::add_work).
+pub(crate) const COMPARED: usize = 8;
 
 /// The elements of a view: their bytes, and whether they have a sign.
 fn element_of(detail: u8) -> (usize, bool) {
@@ -214,8 +230,18 @@ impl Machine<'_> {
     }
 
     pub fn new_array(&mut self) -> Result<Value, Raised> {
-        let block = self.memory.allocate(Shape::Array, (ARRAY_HEAD + 4) * WORD)?;
-        self.memory.set(block, 0, Value::int(0));
+        self.new_array_from(0, 0..0)
+    }
+
+    /// A list with some elements of another one, which has them.
+    pub fn new_array_from(&mut self, list: u16, part: Range<usize>) -> Result<Value, Raised> {
+        let count = part.len();
+        let block = self.memory.allocate(Shape::Array, (ARRAY_HEAD + count.max(4)) * WORD)?;
+        self.memory.set(block, 0, Value::int(count as i32));
+        self.memory.add_work(count);
+        for (index, from) in part.enumerate() {
+            self.memory.set(block, ARRAY_HEAD + index, self.element_at(list, from));
+        }
         Ok(Value::block(block))
     }
 
@@ -240,7 +266,10 @@ impl Machine<'_> {
             Tag::Int(_) | Tag::Known(_) => return Ok(value),
             Tag::Constant(word) => return Ok(Value::known(word)),
             _ => match self.number(value) {
-                Some(number) => return self.new_text(Digits::shown(number).text()),
+                Some(number) => {
+                    self.memory.add_work(Digits::WORK);
+                    return self.new_text(Digits::shown(number).text());
+                }
                 None => self.text(value).ok_or_else(|| self.memory.raise(Fault::NoText))?,
             },
         };
@@ -276,10 +305,45 @@ impl Machine<'_> {
         }
     }
 
-    /// Two keys that [`Self::key`] gave.
-    pub fn is_same_key(&self, left: Value, right: Value) -> bool {
-        let in_memory = |value: Value| matches!(value.tag(), Tag::Text(_) | Tag::Block(_));
-        left == right || in_memory(left) && in_memory(right) && self.text(left) == self.text(right)
+    /// Starts to look for a key that [`Self::key`] gave.
+    pub fn search(&self, key: Value) -> Search {
+        let text = match self.text_place(key) {
+            Some(Place::Memory(span)) => Some(span),
+            _ => None,
+        };
+        Search { key, text, left: self.memory.size(), is_spent: false }
+    }
+
+    pub fn is_it(&self, search: &mut Search, key: Value) -> bool {
+        key == search.key || search.text.is_some() && key.is_in_memory() && self.is_same_text(search, key)
+    }
+
+    fn is_same_text(&self, search: &mut Search, key: Value) -> bool {
+        if let (Some(one), Some(other)) = (key.as_spot(), search.key.as_spot())
+            && one.unit == other.unit
+        {
+            // A name is in the code of a file once.
+            return false;
+        }
+        let (Some(text), Some(Place::Memory(other))) = (&search.text, self.text_place(key)) else { return false };
+        let length = text.len();
+        if length != other.len() {
+            return false;
+        }
+        self.memory.add_work(1 + length / COMPARED);
+        match search.left.checked_sub(length) {
+            Some(left) => search.left = left,
+            None => {
+                search.is_spent = true;
+                return false;
+            }
+        }
+        self.memory.at(text.clone()) == self.memory.at(other)
+    }
+
+    /// Whether what a search found, or did not find, is so.
+    pub fn check(&self, search: &Search) -> Result<(), Raised> {
+        if search.is_spent { Err(self.memory.raise(Fault::TooLarge)) } else { Ok(()) }
     }
 
     /// A key as a script sees it.
@@ -292,39 +356,44 @@ impl Machine<'_> {
 
     // Fields.
 
-    /// Where the value of a field of the object itself is.
-    pub fn field(&self, object: u16, key: Value) -> Option<usize> {
-        let words = self.memory.words(object);
-        let mut at = OBJECT_HEAD;
-        let mut found = None;
-        while at + 1 < words && found.is_none() {
-            let other = self.memory.get(object, at);
-            if other == Value::EMPTY {
+    /// Where the value of a field of the object itself is, or where the key of a new one goes.
+    pub fn find_field(&self, object: u16, search: &mut Search) -> Result<usize, usize> {
+        let (fields, _) = self.memory.values(object).get(OBJECT_HEAD..).unwrap_or_default().as_chunks();
+        let (mut at, mut is_found) = (OBJECT_HEAD, false);
+        for &[key, _] in fields {
+            let key = Value::from_word(key);
+            is_found = self.is_it(search, key);
+            if is_found || key == Value::EMPTY {
                 break;
             }
             at += 2;
-            found = self.is_same_key(other, key).then_some(at - 1);
         }
-        self.memory.add_work(at / 32);
-        found
+        // An object without the field takes as long as two fields.
+        self.memory.add_work(1 + at / 2);
+        if is_found { Ok(at + 1) } else { Err(at) }
+    }
+
+    /// Where the value of a field of the object itself is. No two of its keys are the same, so looking at them all is never
+    /// too much.
+    pub fn field(&self, object: u16, key: Value) -> Option<usize> {
+        self.find_field(object, &mut self.search(key)).ok()
     }
 
     fn fields(&self, object: u16) -> usize {
-        let words = self.memory.words(object);
-        let is_free = |at: &usize| self.memory.get(object, *at) == Value::EMPTY;
-        let end = (OBJECT_HEAD..words).step_by(2).find(is_free).unwrap_or(words);
-        (end - OBJECT_HEAD) / 2
+        self.find_field(object, &mut self.search(Value::EMPTY)).map_or_else(|end| end, |empty| empty - 1) / 2
     }
 
     pub fn set_field(&mut self, object: u16, key: Value, value: Value) -> Result<(), Raised> {
-        if let Some(at) = self.field(object, key) {
-            self.memory.set(object, at, value);
-            return Ok(());
-        }
-        let at = OBJECT_HEAD + 2 * self.fields(object);
+        let at = match self.find_field(object, &mut self.search(key)) {
+            Ok(at) => {
+                self.memory.set(object, at, value);
+                return Ok(());
+            }
+            Err(at) => at,
+        };
         let words = self.memory.words(object);
         if at >= words {
-            self.memory.resize(object, words + 4 + words / 8 * 2)?;
+            self.memory.resize(object, words + 2, 2 + words / 8 * 2)?;
         }
         self.memory.set(object, at, key);
         self.memory.set(object, at + 1, value);
@@ -435,10 +504,13 @@ impl Machine<'_> {
         if object == global && self.field(global.as_block().unwrap_or_default(), key).is_none() {
             return Ok(self.global(key)?.unwrap_or(Value::UNDEFINED));
         }
+        let mut search = self.search(key);
         loop {
             match object.tag() {
                 Tag::Block(block) => {
-                    if let Some(at) = self.field(block, key) {
+                    let found = self.find_field(block, &mut search);
+                    self.check(&search)?;
+                    if let Ok(at) = found {
                         return Ok(self.memory.get(block, at));
                     }
                     object = self.memory.get(block, 0);
@@ -458,7 +530,6 @@ impl Machine<'_> {
         }
     }
 
-    /// The value, the key and what they go to are on the stack.
     pub fn set(&mut self, target: Value, key: Value, value: Value) -> Result<(), Raised> {
         let index = key.as_int().and_then(|index| usize::try_from(index).ok());
         let Some(block) = target.as_block() else { return Err(self.memory.raise(Fault::NotWritable)) };
@@ -494,6 +565,7 @@ impl Machine<'_> {
             if block == object {
                 return Err(self.memory.raise(Fault::NotWritable));
             }
+            self.memory.add_work(1);
             above = self.memory.get(block, 0);
         }
         if above != Value::NULL && above != Value::UNDEFINED && !matches!(above.tag(), Tag::Class(_)) {
@@ -511,11 +583,18 @@ impl Machine<'_> {
     }
 
     pub fn element(&self, value: Value, index: usize) -> Value {
-        let Some(array) = self.block_of(value, Shape::Array) else { return Value::UNDEFINED };
-        if index < self.array_length(value).unwrap_or(0) && !self.is_hole(array, index) {
-            return self.memory.get(array, ARRAY_HEAD + index);
+        match value.as_block() {
+            Some(array) if index < self.array_length(value).unwrap_or(0) => self.element_at(array, index),
+            _ => Value::UNDEFINED,
         }
-        Value::UNDEFINED
+    }
+
+    /// An element that the list has.
+    pub fn element_at(&self, array: u16, index: usize) -> Value {
+        match self.memory.get(array, ARRAY_HEAD + index) {
+            Value::EMPTY => Value::UNDEFINED,
+            value => value,
+        }
     }
 
     fn is_hole(&self, array: u16, index: usize) -> bool {
@@ -550,6 +629,18 @@ impl Machine<'_> {
         self.set_element(array, self.array_length(list).unwrap_or(0), value)
     }
 
+    /// Puts so many values of the stack behind the last element of a list.
+    pub fn append_all(&mut self, array: u16, first: usize, count: usize) -> Result<(), Raised> {
+        let length = self.array_length(Value::block(array)).unwrap_or(0);
+        // Once for all of them, and not for each one.
+        self.set_array_length(array, length + count)?;
+        self.memory.add_work(count);
+        for index in 0..count {
+            self.memory.set(array, ARRAY_HEAD + length + index, self.memory.stack(first + index));
+        }
+        Ok(())
+    }
+
     fn set_array_length(&mut self, array: u16, length: usize) -> Result<(), Raised> {
         // The memory holds fewer words than this.
         if length > u16::MAX as usize {
@@ -559,12 +650,11 @@ impl Machine<'_> {
         let old = self.array_length(Value::block(array)).unwrap_or(0);
         let needed = ARRAY_HEAD + length;
         if needed > words {
-            // One more element leaves room for the next ones, if there is any.
-            let ahead = if length == old + 1 { words / 2 } else { 0 };
-            self.memory.resize(array, needed + ahead).or_else(|_| self.memory.resize(array, needed))?;
-        }
-        for index in length..old {
-            self.memory.set(array, ARRAY_HEAD + index, Value::EMPTY);
+            // A list that grows a little grows again, so it gets room for the next elements.
+            let spare = if needed <= words + words / 2 { words / 4 * 2 } else { 0 };
+            self.memory.resize(array, needed, spare)?;
+        } else if length < old {
+            self.memory.clear(array, needed..ARRAY_HEAD + old);
         }
         self.memory.set(array, 0, Value::int(length as i32));
         Ok(())
@@ -612,7 +702,7 @@ impl Machine<'_> {
     }
 
     pub fn write_element(&mut self, view: u16, index: usize, value: Value) -> Result<(), Raised> {
-        let number = self.number(value).unwrap_or((value == Value::TRUE) as u8 as f64) as i64;
+        let number = self.whole(value);
         let (size, _) = element_of(self.memory.detail(view));
         let buffer = self.memory.get(view, 0).as_block().ok_or_else(|| self.memory.raise(Fault::NotWritable))?;
         let place = index.checked_mul(size).and_then(|at| self.memory.bytes_mut(buffer).get_mut(at..at + size));
@@ -622,6 +712,29 @@ impl Machine<'_> {
             None => return Err(self.memory.raise(Fault::NotWritable)),
         }
         Ok(())
+    }
+
+    /// Writes a list into the buffer of a view that has room for it.
+    pub fn write_elements(&mut self, buffer: u16, size: usize, array: u16, count: usize) {
+        let from = self.memory.span(array).start / WORD + ARRAY_HEAD;
+        let mut to = self.memory.span(buffer).start;
+        self.memory.add_work(2 * count);
+        for index in from..from + count {
+            // Nothing moves here, so the elements are read from where they are.
+            for byte in self.whole(self.memory.value(index)).to_le_bytes().into_iter().take(size) {
+                self.memory.set_byte(to, byte);
+                to += 1;
+            }
+        }
+    }
+
+    /// What a view keeps of a value.
+    fn whole(&self, value: Value) -> i64 {
+        match (value.as_int(), value.as_block()) {
+            (Some(number), _) => number as i64,
+            (_, Some(block)) => self.memory.number(block).map_or(0, number::whole),
+            _ => (value == Value::TRUE) as i64,
+        }
     }
 
     // Walking over keys, from the newest to the oldest one: first the fields, and then the elements of a list or the
@@ -637,29 +750,33 @@ impl Machine<'_> {
         Some(Value::int((fields as i32) << 16 | rest as i32))
     }
 
-    pub fn next_key(&self, value: Value, cursor: Value) -> Option<(Value, Value)> {
+    /// The key, what is there, and the cursor for the one after it.
+    pub fn next_key(&self, value: Value, cursor: Value) -> Option<(Value, Value, Value)> {
         let cursor = cursor.as_int()?;
         let (mut fields, mut rest) = ((cursor >> 16 & 0x7fff) as usize, (cursor & 0xffff) as usize);
         let block = value.as_block()?;
         let is_array = self.memory.shape(block) == Shape::Array;
         let holder = if is_array { self.memory.get(block, 1).as_block() } else { Some(block) };
         loop {
-            let key = if fields > 0 {
+            self.memory.add_work(1);
+            let (key, value) = if fields > 0 {
                 fields -= 1;
-                let key = self.memory.get(holder?, OBJECT_HEAD + 2 * fields);
-                (!matches!(key.tag(), Tag::Class(_))).then_some(key)
+                let at = OBJECT_HEAD + 2 * fields;
+                (self.memory.get(holder?, at), self.memory.get(holder?, at + 1))
             } else if rest > 0 {
                 rest -= 1;
                 if is_array {
-                    (!self.is_hole(block, rest)).then_some(Value::int(rest as i32))
+                    (Value::int(rest as i32), self.memory.get(block, ARRAY_HEAD + rest))
                 } else {
-                    self.memory.get(block, 0).as_block().map(|_| Value::known(Word::Parent))
+                    (Value::known(Word::Parent), self.memory.get(block, 0))
                 }
             } else {
                 return None;
             };
-            if let Some(key) = key {
-                return Some((key, Value::int((fields as i32) << 16 | rest as i32)));
+            let is_parent = !is_array && fields == 0 && rest == 0 && key == Value::known(Word::Parent);
+            let is_there = value != Value::EMPTY && !matches!(key.tag(), Tag::Class(_));
+            if is_there && (!is_parent || value.as_block().is_some()) {
+                return Some((key, value, Value::int((fields as i32) << 16 | rest as i32)));
             }
         }
     }

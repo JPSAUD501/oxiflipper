@@ -7,6 +7,7 @@
 
 use crate::fault::{Fault, Raised};
 use crate::memory::Memory;
+use crate::object::COMPARED;
 use crate::value::{Spot, Value};
 use crate::word::Word;
 
@@ -29,6 +30,8 @@ steps! {
     Text 4
     /// The code from here on is so many lines further down.
     Line 1
+    /// The same, for more lines than a byte can say.
+    Lines 4
 
     Undefined 0
     Null 0
@@ -190,9 +193,10 @@ impl Writer {
     /// The name of the file is the first text of its code.
     pub fn new(memory: &mut Memory, file: &[u8]) -> Result<Self, Raised> {
         let mut writer = Self { length: 0, line: 1, last: [NOWHERE; 16] };
-        for (index, &byte) in file.iter().enumerate() {
-            writer.set_draft(memory, index, byte)?;
+        if file.len() >= BYTE_NAMES as usize - TEXT_HEAD {
+            return Err(memory.raise(Fault::TooLarge));
         }
+        memory.extend_code(TEXT_HEAD, file)?;
         writer.keep_draft(memory, file.len(), NOWHERE)?;
         Ok(writer)
     }
@@ -212,11 +216,15 @@ impl Writer {
     }
 
     pub fn step(&mut self, memory: &mut Memory, line: u32, step: Step, operand: &[u8]) -> Result<(), Raised> {
-        while self.line < line {
-            let down = (line - self.line).min(255);
-            self.put(memory, &[Step::Line as u8, down as u8])?;
-            self.line += down;
+        memory.add_work(3);
+        let down = line.saturating_sub(self.line);
+        if let Ok(down @ 1..) = u8::try_from(down) {
+            self.put(memory, &[Step::Line as u8, down])?;
+        } else if down > 0 {
+            self.put(memory, &[Step::Lines as u8])?;
+            self.put(memory, &down.to_le_bytes())?;
         }
+        self.line += down;
         self.put(memory, &[step as u8])?;
         self.put(memory, operand)
     }
@@ -263,11 +271,17 @@ impl Writer {
             return Ok(KNOWN_NAMES | word as u16);
         }
         let hash = text.iter().fold(0u8, |hash, byte| hash.wrapping_mul(31).wrapping_add(*byte)) as usize & 15;
+        memory.add_work(size / COMPARED);
         let mut place = self.last[hash];
         while place != NOWHERE {
             let at = place as usize;
-            if memory.code_half(at + 3) as usize == size && memory.code(at + TEXT_HEAD, size) == text {
-                return Ok(place);
+            memory.add_work(1);
+            if memory.code_half(at + 3) as usize == size {
+                // All the texts of the same size are together no longer than the code.
+                memory.add_work(1 + size / COMPARED);
+                if memory.code(at + TEXT_HEAD, size) == text {
+                    return Ok(place);
+                }
             }
             place = memory.code_half(at + 1);
         }

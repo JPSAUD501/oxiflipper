@@ -6,16 +6,17 @@
 //!
 //! ```text
 //! this | function | arguments | where to go on, frame before | scope | values of the expression
+//! What the host calls has one word more below `this`: the call that it came in front of, if there was one.
 //! scope: the scope before | how many names, or an object with them | name, value | name, value | ...
 //! ```
 //!
 //! A name is looked for in the scope, in the one before it, and so on through the functions that called this one. That is
 //! how scripts for the Flipper have always worked, and some count on it.
 
-use crate::code::{Count, Step, TEXT_HEAD, name_value};
+use crate::code::{Count, Step, name_value};
 use crate::fault::{Fault, Raised};
-use crate::memory::{HEADROOM, Memory, Root, Shape};
-use crate::object::Names;
+use crate::memory::{HEADROOM, Memory, Root};
+use crate::object::{COMPARED, Names, Search};
 use crate::value::{Kind, Spot, Tag, Value};
 use crate::word::Word;
 
@@ -32,8 +33,27 @@ pub(crate) enum Stop {
 const FRAME: usize = 2;
 /// The frame was started by the host.
 const FROM_HOST: i32 = 1 << 24;
+/// What a step takes by itself, in the measure of [`Memory::add_work`].
+pub(crate) const STEP: u32 = 8;
 /// More arguments than the word of a frame has room for.
 const MOST_ARGUMENTS: usize = 1 << 14;
+
+/// A function on the stack that is to be called: how many arguments are above it, and the flags of its frame.
+#[derive(Clone, Copy)]
+struct Call {
+    count: usize,
+    flags: i32,
+}
+
+impl Call {
+    fn to_value(call: Option<Self>) -> Value {
+        call.map_or(Value::UNDEFINED, |call| Value::int(call.count as i32 | call.flags))
+    }
+
+    fn from_value(value: Value) -> Option<Self> {
+        value.as_int().map(|bits| Self { count: (bits & !FROM_HOST) as usize, flags: bits & FROM_HOST })
+    }
+}
 
 pub(crate) struct Machine<'m> {
     pub memory: Memory<'m>,
@@ -44,6 +64,8 @@ pub(crate) struct Machine<'m> {
     frame: usize,
     /// Where the scope is on the stack, or 0.
     scope: usize,
+    /// What the next step calls, instead of what the code says.
+    next: Option<Call>,
 }
 
 /// Where a name was found.
@@ -58,19 +80,7 @@ fn number_of(value: Value) -> usize {
 
 impl<'m> Machine<'m> {
     pub fn new(memory: Memory<'m>, names: &'static dyn Names) -> Self {
-        Self { memory, names, pc: 0, unit: 0, frame: 0, scope: 0 }
-    }
-
-    pub fn push(&mut self, value: Value) -> Result<(), Raised> {
-        // Nothing else may reach the value yet, so it is on the stack before anything collects.
-        if self.memory.room() == 0 {
-            return Err(self.memory.raise(Fault::Memory));
-        }
-        self.memory.push(value);
-        if self.memory.room() < HEADROOM {
-            self.memory.collect();
-        }
-        Ok(())
+        Self { memory, names, pc: 0, unit: 0, frame: 0, scope: 0, next: None }
     }
 
     /// The value so far below the top of the stack.
@@ -90,30 +100,31 @@ impl<'m> Machine<'m> {
 
     // Frames.
 
-    /// Calls a function for the host. One of the engine is done at once.
-    pub fn enter(&mut self, function: Value, this: Value, arguments: &[Value]) -> Result<Option<Stop>, Raised> {
-        let frame = self.frame;
-        for &value in [this, function].iter().chain(arguments) {
-            self.push(value)?;
+    /// Has the next step call a function for the host.
+    pub fn enter(&mut self, function: Value, this: Value, arguments: &[Value]) -> Result<(), Raised> {
+        if arguments.len() >= MOST_ARGUMENTS {
+            return Err(self.memory.raise(Fault::TooLarge));
         }
-        let stop = self.call(arguments.len(), FROM_HOST)?;
-        if stop.is_none() && self.frame == frame {
-            let value = self.memory.pop();
-            return Ok(Some(self.give(value)));
+        self.memory.need(arguments.len() + HEADROOM)?;
+        for &value in [Call::to_value(self.next), this, function].iter().chain(arguments) {
+            self.memory.push(value);
         }
-        Ok(stop)
+        self.next = Some(Call { count: arguments.len(), flags: FROM_HOST });
+        Ok(())
     }
 
-    /// Hands a value to the host.
+    /// Hands to the host what a function came to that it called. The script goes on with what it was about to do.
     fn give(&mut self, value: Value) -> Stop {
-        self.memory.set_root(Root::Result, value);
+        self.next = Call::from_value(self.memory.pop());
+        self.memory.set_root(Root::Returned, value);
         Stop::Returned(value)
     }
 
     /// Runs a file. Its names go to an object.
     pub fn enter_file(&mut self, unit: u8, names: Value) -> Result<(), Raised> {
         names.as_block().ok_or_else(|| self.memory.raise(Fault::NotWritable))?;
-        self.memory.reserve(HEADROOM)?;
+        self.memory.need(HEADROOM)?;
+        self.memory.push(Call::to_value(self.next.take()));
         self.memory.push(Value::UNDEFINED);
         self.memory.push(Value::function(Spot { unit, at: 0 }));
         self.memory.set_root(Root::Result, Value::UNDEFINED);
@@ -168,11 +179,11 @@ impl<'m> Machine<'m> {
 
     /// Whether the script waits for the host.
     pub fn is_waiting(&self) -> bool {
-        self.frame != 0 && matches!(self.function(self.frame).tag(), Tag::Host(..))
+        self.next.is_none() && self.frame != 0 && matches!(self.function(self.frame).tag(), Tag::Host(..))
     }
 
     pub fn is_idle(&self) -> bool {
-        self.frame == 0
+        self.next.is_none() && self.frame == 0
     }
 
     /// Leaves the frame, with a value for who called it.
@@ -213,45 +224,47 @@ impl<'m> Machine<'m> {
     /// The line of a step that has just run.
     pub fn line(&self, spot: Spot) -> u32 {
         let start = self.memory.unit_start(spot.unit);
-        let mut at = 0;
+        let mut code = self.memory.at(start..start + spot.at as usize);
         let mut line = 1;
-        while at < spot.at as usize {
-            let Some((&step, after)) = self.memory.at(start + at..start + at + TEXT_HEAD).split_first() else { break };
+        while let Some((&step, after)) = code.split_first() {
             let step = Step::from_byte(step);
+            let mut size = step.size();
             match (step, after) {
                 (Step::Line, [down, ..]) => line += *down as u32,
-                (Step::Text, [_, _, a, b]) => at += u16::from_le_bytes([*a, *b]) as usize,
+                (Step::Lines, [a, b, c, d, ..]) => line += u32::from_le_bytes([*a, *b, *c, *d]),
+                (Step::Text, [_, _, a, b, ..]) => size += u16::from_le_bytes([*a, *b]) as usize,
                 _ => {}
             }
-            at += 1 + step.size();
+            code = after.get(size..).unwrap_or_default();
         }
         line
     }
 
-    /// Calls the function below so many arguments.
-    fn call(&mut self, mut count: usize, flags: i32) -> Result<Option<Stop>, Raised> {
-        loop {
-            self.memory.reserve(HEADROOM)?;
-            match self.below(count).tag() {
-                Tag::Function(spot) => {
-                    self.push_frame(count, flags);
-                    self.push_scope(Value::int(0));
-                    self.go(spot);
-                    return Ok(None);
-                }
-                Tag::Host(class, item) => {
-                    self.push_frame(count, flags);
-                    return Ok(Some(Stop::Call(class, item)));
-                }
-                Tag::Native(Word::Apply) => count = self.spread(count)?,
-                Tag::Native(word) => {
-                    let value = self.call_native(word, count)?;
-                    self.replace(count + 2, value);
-                    return Ok(None);
-                }
-                _ => return Err(self.memory.raise(Fault::NotCallable)),
+    /// Calls the function below its arguments.
+    fn call(&mut self, Call { count, flags }: Call) -> Result<Option<Stop>, Raised> {
+        match self.below(count).tag() {
+            Tag::Function(spot) => {
+                self.push_frame(count, flags);
+                self.push_scope(Value::int(0));
+                self.go(spot);
             }
+            Tag::Host(class, item) => {
+                self.push_frame(count, flags);
+                return Ok(Some(Stop::Call(class, item)));
+            }
+            // What it calls is a step of its own, because that can be `apply` again, without an end.
+            Tag::Native(Word::Apply) => self.next = Some(Call { count: self.spread(count)?, flags }),
+            Tag::Native(word) => {
+                let value = self.call_native(word, count)?;
+                self.replace(count + 2, value);
+                if flags & FROM_HOST != 0 {
+                    self.memory.pop();
+                    return Ok(Some(self.give(value)));
+                }
+            }
+            _ => return Err(self.memory.raise(Fault::NotCallable)),
         }
+        Ok(None)
     }
 
     /// `f.apply(object, list)`: puts `object`, `f` and the elements of the list in the place of the call.
@@ -260,23 +273,24 @@ impl<'m> Machine<'m> {
         let given = |index| if index < count { self.memory.stack(base + 2 + index) } else { Value::UNDEFINED };
         let (this, list) = (given(0), given(1));
         let length = self.array_length(list).unwrap_or(0);
-        self.memory.reserve(length + HEADROOM)?;
         if length >= MOST_ARGUMENTS {
             return Err(self.memory.raise(Fault::TooLarge));
         }
+        self.memory.need(length + HEADROOM)?;
         self.memory.set_stack(base + 1, self.memory.stack(base));
         self.memory.set_stack(base, this);
         self.memory.depth = base + 2;
+        self.memory.add_work(length);
         for index in 0..length {
-            let element = self.element(list, index);
-            self.memory.push(element);
+            self.memory.push(self.element_at(list.as_block().unwrap_or_default(), index));
         }
         Ok(length)
     }
 
     // Names.
 
-    fn find(&self, name: Value) -> Option<Found> {
+    fn find(&self, name: Value) -> Result<Option<Found>, Raised> {
+        let mut search = self.search(name);
         let mut scope = self.scope;
         let mut seen = 0;
         let mut found = None;
@@ -285,31 +299,34 @@ impl<'m> Machine<'m> {
             found = match names.as_int() {
                 Some(count) => {
                     seen += count as usize;
-                    self.find_in(scope, count as usize, name).map(Found::Stack)
+                    self.find_in(scope, count as usize, &mut search).map(Found::Stack)
                 }
-                None => names.as_block().filter(|&object| self.field(object, name).is_some()).map(Found::Field),
+                None => self.find_name(names, &mut search),
             };
             scope = number_of(self.memory.stack(scope));
             seen += 1;
         }
-        self.memory.add_work(seen / 8);
-        found.or_else(|| {
-            let global = self.memory.root(Root::Global).as_block()?;
-            self.field(global, name).map(|_| Found::Field(global))
-        })
+        self.memory.add_work(seen);
+        let found = found.or_else(|| self.find_name(self.memory.root(Root::Global), &mut search));
+        self.check(&search)?;
+        Ok(found)
     }
 
-    fn find_in(&self, scope: usize, count: usize, name: Value) -> Option<usize> {
-        let first = scope + 2;
-        (0..count)
-            .rev()
-            .map(|index| first + 2 * index)
-            .find(|&at| self.is_same_key(self.memory.stack(at), name))
-            .map(|at| at + 1)
+    fn find_name(&self, names: Value, search: &mut Search) -> Option<Found> {
+        let object = names.as_block()?;
+        self.find_field(object, search).ok().map(|_| Found::Field(object))
+    }
+
+    /// Where the value of a name in this scope is. The last one with the name counts.
+    fn find_in(&self, scope: usize, count: usize, search: &mut Search) -> Option<usize> {
+        let end = scope + 2 + 2 * count;
+        let (names, _) = self.memory.stacked(scope + 2..end).as_chunks();
+        let place = names.iter().position(|&[_, name]| self.is_it(search, Value::from_word(name)))?;
+        Some(end - 1 - 2 * place)
     }
 
     fn load(&mut self, name: Value) -> Result<Value, Raised> {
-        match self.find(name) {
+        match self.find(name)? {
             Some(Found::Stack(at)) => Ok(self.memory.stack(at)),
             Some(Found::Field(object)) => {
                 Ok(self.field(object, name).map_or(Value::UNDEFINED, |at| self.memory.get(object, at)))
@@ -334,7 +351,7 @@ impl<'m> Machine<'m> {
     /// Gives the value on the stack to a name.
     fn store(&mut self, name: Value) -> Result<(), Raised> {
         let value = self.below(0);
-        match self.find(name) {
+        match self.find(name)? {
             Some(Found::Stack(at)) => {
                 self.memory.set_stack(at, value);
                 Ok(())
@@ -351,7 +368,11 @@ impl<'m> Machine<'m> {
     fn declare(&mut self, name: Value, value: Value) -> Result<(), Raised> {
         let names = self.memory.stack(self.scope + 1);
         if let Some(count) = names.as_int() {
-            if self.find_in(self.scope, count as usize, name).is_none() {
+            let mut search = self.search(name);
+            self.memory.add_work(count as usize);
+            let found = self.find_in(self.scope, count as usize, &mut search);
+            self.check(&search)?;
+            if found.is_none() {
                 self.memory.push(name);
                 self.memory.push(value);
                 self.memory.set_stack(self.scope + 1, Value::int(count + 1));
@@ -367,19 +388,36 @@ impl<'m> Machine<'m> {
     // Steps.
 
     pub fn run(&mut self, budget: u32) -> Result<Stop, Raised> {
-        let mut left = budget;
+        let mut left = budget.saturating_mul(STEP);
         while left > 0 {
-            self.memory.work.set(0);
-            if let Some(stop) = self.step()? {
-                return Ok(stop);
+            self.memory.begin();
+            let (start, depth, next) = (self.pc, self.memory.depth, self.next);
+            match self.step() {
+                Ok(Some(stop)) => return Ok(stop),
+                Ok(None) => {}
+                Err(Raised) => {
+                    let end = core::mem::replace(&mut self.pc, start);
+                    (self.memory.depth, self.next) = (depth, next);
+                    if !self.memory.make_room(0) {
+                        // An error is where the step ends.
+                        self.pc = end;
+                        return Err(Raised);
+                    }
+                    // The next turn does the step again, unless that was all that there was time for.
+                }
             }
-            left = left.saturating_sub(1 + self.memory.work.get());
+            left = left.saturating_sub(STEP.saturating_add(self.memory.work()));
         }
         Ok(Stop::Paused)
     }
 
+    /// Does one step. As long as it can still give up for want of memory, it takes nothing off the stack, and changes
+    /// nothing that it would find changed when it begins again.
     fn step(&mut self) -> Result<Option<Stop>, Raised> {
-        self.memory.reserve(HEADROOM)?;
+        self.memory.need(HEADROOM)?;
+        if let Some(call) = self.next.take() {
+            return self.call(call);
+        }
         let at = self.pc + 1;
         let step = Step::from_byte(self.memory.code_byte(self.pc));
         self.pc = at + step.size();
@@ -391,7 +429,7 @@ impl<'m> Machine<'m> {
                 return Ok(self.leave(result));
             }
             Step::Text => self.pc += self.memory.code_half(at + 2) as usize,
-            Step::Line => {}
+            Step::Line | Step::Lines => {}
 
             Step::Undefined => self.memory.push(Value::UNDEFINED),
             Step::Null => self.memory.push(Value::NULL),
@@ -529,10 +567,12 @@ impl<'m> Machine<'m> {
             }
 
             Step::Under => {
+                // It is no member, so an error about it is not about the member that was asked for before it.
+                self.expect_call(self.below(0), Value::UNDEFINED);
                 self.memory.push(self.below(0));
                 self.set_below(1, Value::UNDEFINED);
             }
-            Step::Call => return self.call(self.memory.code_byte(at) as usize, 0),
+            Step::Call => return self.call(Call { count: self.memory.code_byte(at) as usize, flags: 0 }),
             Step::Return => {
                 let value = self.below(0);
                 return Ok(self.leave(value));
@@ -572,9 +612,9 @@ impl<'m> Machine<'m> {
             Step::NextKey => {
                 let object = self.memory.stack(self.scope - 2);
                 match self.next_key(object, self.memory.stack(self.scope - 1)) {
-                    Some((key, cursor)) => {
-                        self.memory.set_stack(self.scope - 1, cursor);
+                    Some((key, _, cursor)) => {
                         let key = self.key_text(key)?;
+                        self.memory.set_stack(self.scope - 1, cursor);
                         self.memory.push(key);
                     }
                     None => self.pc = half as usize,
@@ -609,9 +649,7 @@ impl<'m> Machine<'m> {
     pub fn number(&self, value: Value) -> Option<f64> {
         match value.tag() {
             Tag::Int(number) => Some(number as f64),
-            Tag::Block(block) if self.memory.shape(block) == Shape::Number => {
-                Some(f64::from_le_bytes(self.memory.bytes(block).try_into().unwrap_or_default()))
-            }
+            Tag::Block(block) => self.memory.number(block),
             _ => None,
         }
     }
@@ -672,7 +710,7 @@ impl<'m> Machine<'m> {
         let order = if let (Some(left), Some(right)) = (self.number(left), self.number(right)) {
             left.partial_cmp(&right)
         } else if let (Some(left), Some(right)) = (self.text(left), self.text(right)) {
-            self.memory.add_work(left.len().min(right.len()) / 32);
+            self.memory.add_work(left.len().min(right.len()) / COMPARED);
             Some(left.cmp(right))
         } else if left == right {
             return matches!(step, Step::Equal);
