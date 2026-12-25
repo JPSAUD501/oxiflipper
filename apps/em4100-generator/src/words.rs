@@ -25,7 +25,7 @@ pub const WORDS: Both<Words> = Both {
     english: Words {
         title: "EM4100 Generator",
         heading: "Codes like your card",
-        body: "Makes a list of 38 codes to try with RFID Fuzzer",
+        body: "Makes 38 codes for the RFID Fuzzer",
         choose: "Choose",
         card: "Which card?",
         no_cards: "Read one with RFID first",
@@ -41,12 +41,12 @@ pub const WORDS: Both<Words> = Both {
     portuguese: Words {
         title: "Gerador EM4100",
         heading: "Códigos do seu cartão",
-        body: "Cria uma lista de 38 códigos para testar no RFID Fuzzer",
+        body: "Cria 38 códigos para o RFID Fuzzer",
         choose: "Escolher",
         card: "Qual cartão?",
         no_cards: "Leia um no RFID antes",
         is_there: "Já existe uma lista",
-        keep: "Manter as duas",
+        keep: "As duas",
         replace: "Substituir",
         saved: "38 códigos salvos",
         saved_body: ["Abra ", " no RFID Fuzzer"],

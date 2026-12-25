@@ -21,8 +21,9 @@ pub enum Way {
 }
 
 type Serial = [u8; 6];
+type Convert = fn([u8; 2]) -> Serial;
 
-const CYFRAL: [(&str, fn([u8; 2]) -> Serial); 8] = [
+const CYFRAL: [(&str, Convert); 8] = [
     ("C1", |[a, b]| [a, b, 1, 0, 0, 0]),
     ("C2", |[a, b]| [a | (b & 0x02) << 5, b | (b & 0x08) >> 3, 1, 0, 0, 0]),
     ("C2 Alt", |[a, b]| {

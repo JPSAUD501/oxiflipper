@@ -114,11 +114,7 @@ impl App for SubAnalyzer {
         Scene { name: "how far it goes", card: FILES, steps: &[OK, OK, DOWN, DOWN, DOWN, OK] },
         Scene { name: "its key", card: FILES, steps: &[OK, OK, DOWN, DOWN, DOWN, DOWN, OK] },
         Scene { name: "more of its key", card: FILES, steps: &[OK, OK, DOWN, DOWN, DOWN, DOWN, OK, RIGHT] },
-        Scene {
-            name: "a recording",
-            card: FILES,
-            steps: &[OK, DOWN, OK, DOWN, OK, Step::Wait(1_000)],
-        },
+        Scene { name: "a recording", card: FILES, steps: &[OK, DOWN, OK, DOWN, OK, Step::Wait(1_000)] },
         Scene { name: "more of a recording", card: FILES, steps: &[OK, DOWN, OK, DOWN, OK, Step::Wait(1_000), RIGHT] },
         Scene { name: "a protocol that nobody here knows", card: NEW, steps: &[OK, OK, OK] },
         Scene { name: "its times and all that is known", card: NEW, steps: &[OK, OK, DOWN, DOWN, OK] },
@@ -231,7 +227,7 @@ const FILES: Card = Card::In(&[
          Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 95 D5 D4\nTE: 400\nGuard_time: 30\n",
     ),
     (
-        "/ext/subghz/Heard at the gate.sub",
+        "/ext/subghz/Heard.sub",
         "Filetype: Flipper SubGhz RAW File\nVersion: 1\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetOok650Async\n\
          Protocol: RAW\nRAW_Data: 361 -1068 1097 -354 363 -1066 361 -1070 1095 -358 1091 -360 361 -11380\n\
          RAW_Data: 363 -1066 1095 -356 361 -1068 365 -1064 1097 -354 1093 -360 359 -11382\n",

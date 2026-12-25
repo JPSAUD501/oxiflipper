@@ -11,6 +11,7 @@ publish.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-kit.workspace = true
+oxiflipper-signal.workspace = true
 oxiflipper-subghz = { path = "../../protocols/subghz" }
 
 [dev-dependencies]

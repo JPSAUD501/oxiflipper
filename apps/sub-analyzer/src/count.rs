@@ -38,17 +38,21 @@ impl Counting {
         let mut piece = [0; 2048];
         let count = files.read(name, self.from, &mut piece)?;
         self.from += count as u32;
-        let mut text = &piece[..count];
+        self.feed(&piece[..count]);
+        Ok(())
+    }
+
+    /// The next piece of the file. An empty one is its end.
+    pub fn feed(&mut self, mut text: &[u8]) {
+        self.is_over = text.is_empty();
         while let Some(read) = self.reader.next(&mut text) {
             self.counts.take(read);
         }
-        if count == 0
+        if self.is_over
             && let Some(read) = self.reader.finish()
         {
             self.counts.take(read);
         }
-        self.is_over = count == 0;
-        Ok(())
     }
 }
 

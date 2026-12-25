@@ -19,7 +19,7 @@ pub const WORDS: Both<Words> = Both {
         title: "Sub-GHz Analyzer",
         heading: "Look into a file",
         body: "See what a saved signal says. Nothing is sent.",
-        choose: "Choose a file",
+        choose: "Choose",
         which: "Which signal?",
         no_files: "Save a signal with Sub-GHz first",
         open: "Open",
@@ -33,6 +33,6 @@ pub const WORDS: Both<Words> = Both {
         which: "Qual sinal?",
         no_files: "Salve antes um sinal com o Sub-GHz",
         open: "Abrir",
-        another: "Outro arquivo",
+        another: "Outro",
     },
 };

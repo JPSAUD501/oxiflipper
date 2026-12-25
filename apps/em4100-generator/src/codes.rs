@@ -22,7 +22,7 @@ pub fn codes([first, second]: [u8; 2]) -> impl Iterator<Item = u64> {
 /// The text of the whole list.
 pub fn list(start: [u8; 2]) -> [u8; SIZE] {
     let mut text = [0; SIZE];
-    for (line, code) in text.chunks_exact_mut(LINE).zip(codes(start)) {
+    for (line, code) in text.as_chunks_mut::<LINE>().0.iter_mut().zip(codes(start)) {
         line.copy_from_slice(b"0000000000\r\n");
         for (at, digit) in line[..10].iter_mut().rev().enumerate() {
             *digit = b"0123456789ABCDEF"[(code >> (4 * at) & 0xF) as usize];

@@ -34,7 +34,7 @@ pub fn add(sheet: &mut Sheet, language: Language, fact: Fact) {
         Fact::Seed(Some(seed)) => sheet.add(say("Seed", "Semente"), format_args!("{seed:08X}")),
         Fact::Seed(None) => sheet.add(say("Seed", "Semente"), format_args!("{}", say("Not known", "Não se sabe"))),
         Fact::Fixed(part) => sheet.add(say("Fixed part", "Parte fixa"), format_args!("{part:08X}")),
-        Fact::Hopping(part) => sheet.add(say("Rolling part", "Parte rolante"), format_args!("{part:08X}")),
+        Fact::Hopping(part) => sheet.add(say("Rolling part", "Parte móvel"), format_args!("{part:08X}")),
         Fact::Switches(row) => sheet.add(say("Switches", "Chaves DIP"), format_args!("{}", Positions(row))),
         Fact::FactorySwitches(row) => sheet.add(say("Factory set", "De fábrica"), format_args!("{}", Positions(row))),
         Fact::Pulse(time) => sheet.add(say("Pulse", "Pulso"), format_args!("{}", Time(time.into()))),
@@ -218,6 +218,10 @@ pub struct Time(pub u64);
 impl Display for Time {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let (whole, rest) = (self.0 / 1_000, self.0 % 1_000);
-        if whole < 1_000 { write!(f, "{whole}.{rest:03} ms") } else { write!(f, "{}.{:03} s", whole / 1_000, whole % 1_000) }
+        if whole < 1_000 {
+            write!(f, "{whole}.{rest:03} ms")
+        } else {
+            write!(f, "{}.{:03} s", whole / 1_000, whole % 1_000)
+        }
     }
 }

@@ -1579,12 +1579,17 @@ dependencies = [
  "oxiflipper-arkanoid",
  "oxiflipper-barcode",
  "oxiflipper-counter",
+ "oxiflipper-em4100-generator",
  "oxiflipper-flappy-bird",
+ "oxiflipper-fmf-to-sub",
  "oxiflipper-geometry-flip",
+ "oxiflipper-ibutton-converter",
  "oxiflipper-jetpack-joyride",
  "oxiflipper-kit",
  "oxiflipper-qrcode",
  "oxiflipper-scorched-tanks",
+ "oxiflipper-sub-analyzer",
+ "oxiflipper-subghz-playlist-creator",
  "oxiflipper-t-rex-runner",
  "oxiflipper-tetris",
  "oxiflipper-yapinvaders",
@@ -1678,6 +1683,18 @@ name = "oxiflipper-design"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-em4100-generator"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-rfid",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-expansion"
 version = "0.1.0"
 dependencies = [
@@ -1758,6 +1775,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-fmf-to-sub"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-subghz",
+]
+
+[[package]]
 name = "oxiflipper-gallery"
 version = "0.1.0"
 dependencies = [
@@ -1818,6 +1847,18 @@ dependencies = [
  "oxiflipper-signal",
  "proptest",
  "serde",
+]
+
+[[package]]
+name = "oxiflipper-ibutton-converter"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-ibutton",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -2079,6 +2120,19 @@ name = "oxiflipper-storage"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-sub-analyzer"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-signal",
+ "oxiflipper-stage",
+ "oxiflipper-subghz",
+]
+
+[[package]]
 name = "oxiflipper-subghz"
 version = "0.1.0"
 dependencies = [
@@ -2086,6 +2140,15 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-signal",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-subghz-playlist-creator"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]

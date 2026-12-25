@@ -44,7 +44,9 @@ enum Screen {
     Help(Scroll),
     Converting(Conversion),
     /// The recording is made, and another file has its name. The answers are those of [`answers`].
-    IsThere { selected: usize },
+    IsThere {
+        selected: usize,
+    },
     Saved,
     Silent,
     Problem(Fault),

@@ -30,6 +30,7 @@ pub struct IButtonConverter {
     has_no_home: bool,
 }
 
+#[expect(clippy::large_enum_variant, reason = "there is no heap")]
 enum Screen {
     Home,
     Loaded(Loaded),
@@ -213,11 +214,7 @@ impl App for IButtonConverter {
             card: KEYS,
             steps: &[Step::Press(Key::Ok), Step::Press(Key::Down), Step::Press(Key::Ok)],
         },
-        Scene {
-            name: "a file that is no key",
-            card: Card::In(&[("/ext/ibutton/Notes.ibtn", "Hello\n")]),
-            steps: OPEN,
-        },
+        Scene { name: "a file that is no key", card: Card::In(&[("/ext/ibutton/Notes.ibtn", "Hello\n")]), steps: OPEN },
         Scene { name: "no keys", card: Card::In(&[]), steps: &[Step::Press(Key::Ok)] },
         Scene { name: "no card", card: Card::Out, steps: &[Step::Press(Key::Ok)] },
     ];
@@ -309,16 +306,10 @@ impl App for IButtonConverter {
 const OPEN: &[Step] = &[Step::Press(Key::Ok), Step::Press(Key::Ok)];
 
 const KEYS: Card = Card::In(&[
-    (
-        "/ext/ibutton/Garage.ibtn",
-        "Filetype: Flipper iButton key\nVersion: 2\nProtocol: Cyfral\nData: A3 5C\n",
-    ),
+    ("/ext/ibutton/Garage.ibtn", "Filetype: Flipper iButton key\nVersion: 2\nProtocol: Cyfral\nData: A3 5C\n"),
     (
         "/ext/ibutton/Office.ibtn",
         "Filetype: Flipper iButton key\nVersion: 2\nProtocol: DS1990\nRom Data: 01 A2 B3 C4 D5 E6 00 5B\n",
     ),
-    (
-        "/ext/ibutton/Stairs.ibtn",
-        "Filetype: Flipper iButton key\nVersion: 2\nProtocol: Metakom\nData: 27 4B 8D 12\n",
-    ),
+    ("/ext/ibutton/Stairs.ibtn", "Filetype: Flipper iButton key\nVersion: 2\nProtocol: Metakom\nData: 27 4B 8D 12\n"),
 ]);

@@ -27,7 +27,7 @@ fn log2(number: u32) -> u32 {
     let mut rest = u64::from(number.max(1)) << 30 >> whole;
     let mut log = whole;
     for _ in 0..16 {
-        rest = rest * rest >> 30;
+        rest = (rest * rest) >> 30;
         let is_over = rest >> 31;
         rest >>= is_over;
         log = log << 1 | is_over as u32;
@@ -108,10 +108,8 @@ impl Pace {
         let off = u64::from(self.delay.unwrap_or(0)) * 1_000 * repeats.saturating_sub(1);
         let time = on.saturating_add(off);
         let share = |of: u64| (u128::from(on) * u128::from(of) / u128::from(time.max(1))) as u64;
-        let rest = (off > 0).then(|| Rest {
-            duty: share(100) as u32,
-            current: (WAITING + share(SENDING - WAITING)) as u32,
-        });
+        let rest =
+            (off > 0).then(|| Rest { duty: share(100) as u32, current: (WAITING + share(SENDING - WAITING)) as u32 });
         Some(Sending { once, all: (repeats > 1).then_some(All { time, rest }) })
     }
 }
@@ -154,7 +152,7 @@ impl Chance {
                 known += u64::from(times) * u64::from(log2(times));
             }
         }
-        let hundredths = |log: u64| (log * 100 / u64::from(count) >> 16) as u32;
+        let hundredths = |log: u64| ((log * 100 / u64::from(count)) >> 16) as u32;
         let most = u64::from(count) * u64::from(log2(count));
         let pattern = match (different, first) {
             (1, 0x00) => Some(Pattern::Zeros),

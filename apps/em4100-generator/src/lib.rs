@@ -25,6 +25,7 @@ pub struct Em4100Generator {
     has_no_home: bool,
 }
 
+#[expect(clippy::large_enum_variant, reason = "there is no heap")]
 enum Screen {
     Home,
     /// A list from before is there. The answers are those of [`answers`].
@@ -193,12 +194,6 @@ impl App for Em4100Generator {
 const OPEN: &[Step] = &[Step::Press(Key::Ok), Step::Press(Key::Ok)];
 
 const CARDS: Card = Card::In(&[
-    (
-        "/ext/lfrfid/Gym.rfid",
-        "Filetype: Flipper RFID key\nVersion: 1\nKey type: EM4100\nData: DC 69 66 0F 12\n",
-    ),
-    (
-        "/ext/lfrfid/Work.rfid",
-        "Filetype: Flipper RFID key\nVersion: 1\nKey type: H10301\nData: 2A 1F 40\n",
-    ),
+    ("/ext/lfrfid/Gym.rfid", "Filetype: Flipper RFID key\nVersion: 1\nKey type: EM4100\nData: DC 69 66 0F 12\n"),
+    ("/ext/lfrfid/Work.rfid", "Filetype: Flipper RFID key\nVersion: 1\nKey type: H10301\nData: 2A 1F 40\n"),
 ]);

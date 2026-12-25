@@ -296,11 +296,7 @@ impl App for PlaylistCreator {
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: SIGNALS, steps: &[] },
-        Scene {
-            name: "a new one",
-            card: SIGNALS,
-            steps: &[Step::Press(Key::Ok), Step::Type("Home")],
-        },
+        Scene { name: "a new one", card: SIGNALS, steps: &[Step::Press(Key::Ok), Step::Type("Home")] },
         Scene {
             name: "a signal for it",
             card: SIGNALS,
@@ -309,12 +305,7 @@ impl App for PlaylistCreator {
         Scene {
             name: "one signal is in it",
             card: SIGNALS,
-            steps: &[
-                Step::Press(Key::Ok),
-                Step::Type("Home"),
-                Step::Press(Key::Ok),
-                Step::Press(Key::Ok),
-            ],
+            steps: &[Step::Press(Key::Ok), Step::Type("Home"), Step::Press(Key::Ok), Step::Press(Key::Ok)],
         },
         Scene { name: "one from before", card: SIGNALS, steps: EDIT },
         Scene { name: "what to do with a signal", card: SIGNALS, steps: SIGNAL },
@@ -346,7 +337,13 @@ impl App for PlaylistCreator {
         Scene {
             name: "it is saved",
             card: SIGNALS,
-            steps: &[Step::Press(Key::Down), Step::Press(Key::Ok), Step::Press(Key::Ok), Step::Press(Key::Up), Step::Press(Key::Ok)],
+            steps: &[
+                Step::Press(Key::Down),
+                Step::Press(Key::Ok),
+                Step::Press(Key::Ok),
+                Step::Press(Key::Up),
+                Step::Press(Key::Ok),
+            ],
         },
         Scene {
             name: "no signals",
@@ -406,12 +403,9 @@ impl App for PlaylistCreator {
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         let words = WORDS.of(with.language);
         match self.screen {
-            Screen::Home if is_ok && self.home == 0 => Change::Ask(Ask::Name {
-                title: words.name,
-                ends: ENDS,
-                name: Line::default(),
-                own: Some(line(FOLDER)),
-            }),
+            Screen::Home if is_ok && self.home == 0 => {
+                Change::Ask(Ask::Name { title: words.name, ends: ENDS, name: Line::default(), own: Some(line(FOLDER)) })
+            }
             Screen::Home if is_ok => Change::Ask(Ask::Browse {
                 title: words.which,
                 ends: &[ENDS],
@@ -478,8 +472,7 @@ impl App for PlaylistCreator {
 }
 
 const EDIT: &[Step] = &[Step::Press(Key::Down), Step::Press(Key::Ok), Step::Press(Key::Ok)];
-const SIGNAL: &[Step] =
-    &[Step::Press(Key::Down), Step::Press(Key::Ok), Step::Press(Key::Ok), Step::Press(Key::Ok)];
+const SIGNAL: &[Step] = &[Step::Press(Key::Down), Step::Press(Key::Ok), Step::Press(Key::Ok), Step::Press(Key::Ok)];
 
 const SIGNALS: Card = Card::In(&[
     ("/ext/subghz/Awning.sub", "Filetype: Flipper SubGhz Key File\n"),

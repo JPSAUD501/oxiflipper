@@ -209,8 +209,8 @@ fn timing(sheet: &mut Sheet, said: &Said, language: Language) {
         let ((least, rest), (usual, tenth)) = (kilo(baud.into()), kilo(2 * u64::from(baud)));
         sheet.add(say("Bit", "Bit"), format_args!("{}", Time(u64::from(1_000_000 / baud))));
         sheet.add(say("Speed", "Velocidade"), format_args!("{}.{:02} kbps", baud / 1_000, baud % 1_000 / 10));
-        sheet.add(say("Least width", "Largura mín."), format_args!("{least}.{rest} kHz"));
-        sheet.add(say("Usual width", "Largura usual"), format_args!("{usual}.{tenth} kHz"));
+        sheet.add(say("Least width", "Banda mín."), format_args!("{least}.{rest} kHz"));
+        sheet.add(say("Usual width", "Banda usual"), format_args!("{usual}.{tenth} kHz"));
     }
     if let Some(sending) = pace.sending() {
         sheet.add(say("One time", "Uma vez"), format_args!("{}", Time(sending.once)));
@@ -249,7 +249,7 @@ fn key(sheet: &mut Sheet, said: &Said, language: Language) {
     sheet.add("Bytes", format_args!("{}", key.len()));
     if let Some(needed) = said.needed() {
         let fits = if needed == key.len() { say("Yes", "Sim") } else { say("No", "Não") };
-        sheet.add(say("Fits the bits", "Cabe nos bits"), format_args!("{fits}"));
+        sheet.add(say("Fits the bits", "Tem os bits"), format_args!("{fits}"));
     }
     if whole > key.len() {
         sheet.add(say("Zeros before", "Zeros antes"), format_args!("{} bytes", whole - key.len()));
@@ -265,7 +265,7 @@ fn key(sheet: &mut Sheet, said: &Said, language: Language) {
     }
     sheet.add(say("Different", "Diferentes"), format_args!("{} / {}", chance.different, key.len()));
     let (whole, rest) = (chance.entropy / 100, chance.entropy % 100);
-    sheet.add(say("Entropy", "Entropia"), format_args!("{whole}.{rest:02} bits/byte"));
+    sheet.add(say("Entropy", "Entropia"), format_args!("{whole}.{rest:02} bits"));
     let randomness = match chance.randomness() {
         Randomness::Low => say("Low", "Baixo"),
         Randomness::Medium => say("Medium", "Médio"),
