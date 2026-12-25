@@ -83,7 +83,7 @@ MOMENTUM_SOURCES := \
 
 # Readers and cards, and the drivers of the radios, each with a radio of our own in the file of its name. A piece has only
 # the doors in its `_DOORS`, and without them one, `answer_` and its name, so that another radio can be beside this one.
-RADIOS := nfc_base nfc_chip nfc_ultralight cc1101
+RADIOS := nfc_base nfc_chip nfc_felica nfc_ultralight cc1101
 nfc_base_DOORS := nfc_base nfc_desfire
 doors = $(or $($(1)_DOORS),$(1))
 both_sides = $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
@@ -91,6 +91,7 @@ both_sides = $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, 
 
 nfc_base_PARTS := $(OBJECTS)/theirs/lib/nfc/helpers/nxp_native_command.o \
 	$(foreach family, iso14443_* mf_desfire emv st25tb, $(call both_sides,$(family)))
+nfc_felica_PARTS := $(foreach family, felica iso15693_3 slix, $(call both_sides,$(family)))
 
 # One parser of NDEF for each place where a message can be.
 ndef_of_ultralight := 1
@@ -197,5 +198,5 @@ $(OBJECTS)/theirs/$(LAST_SETTINGS).o: $(MOMENTUM)/$(LAST_SETTINGS).c Makefile
 $(OBJECTS)/theirs/lib/subghz/devices/cc1101_configs.o: THEIRS += -I$(MOMENTUM)/lib/drivers
 $(OBJECTS)/ours/src/subghz_engine.o: OURS += -I$(MOMENTUM)/$(dir $(LAST_SETTINGS))
 
--include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) \
-	$(foreach radio, $(RADIOS), $($(radio)_PARTS:.o=.d) $(OBJECTS)/ours/src/$(radio).d)
+-include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) $(foreach radio, $(RADIOS), $($(radio)_PARTS:.o=.d) \
+	$(patsubst %, $(OBJECTS)/ours/src/%.d, $(call doors,$(radio))))
