@@ -122,9 +122,11 @@ fn readers(oracle: &mut Oracle) -> Vec<Case> {
 
 const START: &str = "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ";
 const NUMBER: &str = "ISO14443-3A\nUID: DE AD BE EF\nATQA: 00 04\nSAK: 08\n";
-/// It takes numbers and addresses, as TC(1) says.
+/// It takes numbers, as TC(1) says.
 const NUMBERED: &str = "ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): \
                         81\nTC(1): 02\nT1...Tk: 80\n";
+/// The same one, which takes addresses too.
+const ADDRESSED: &str = "ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 45\nTC(1): 03\n";
 const SIMPLE: &str = "ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): \
                       71\nTC(1): 00\n";
 const SILENT: &str = "ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\n";
@@ -160,12 +162,19 @@ fn cards(oracle: &mut Oracle) -> Vec<Case> {
     be("the usual bit rate", NUMBERED, "+E080 +D01100 +0200A4");
     be("a faster bit rate", NUMBERED, "+E080 +D01105");
     be("a bit rate for another card", NUMBERED, "+E080 +D11100 +0200A4");
+    be("a bit rate for a card without numbers", SIMPLE, "+E081 +D11100 +0200A4");
     be("a bit rate too late", NUMBERED, "+E080 +0200A4 +D01100");
     be("a question if it is there", SIMPLE, "+E080 +0200A4 +B3 +B3");
     be("an answer that was lost", SIMPLE, "+E080 +0200A4 +B2");
     be("a command in two parts", SIMPLE, "+E080 +1200A4 +030400");
     be("a wrong checksum", SIMPLE, "+E080 0200A40000 +0200A4");
     be("an address", SIMPLE, "+E080 +060000A4");
+    be("an address that the card takes", ADDRESSED, "+E080 +062100A4 +0301 +E080");
+    be("a number and an address", ADDRESSED, "+E081 +0E012100A4 +0F013201 +0A0102");
+    be("nothing to say again", SIMPLE, "+E080 +B3");
+    be("a block for another card", NUMBERED, "+E081 +0A0100A4 +B3");
+    be("a goodbye and more", SIMPLE, "+E080 +C20102");
+    be("what is no block", SIMPLE, "+E080 +E3 +C301");
     cases
 }
 

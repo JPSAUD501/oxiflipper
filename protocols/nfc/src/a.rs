@@ -9,8 +9,8 @@ use oxiflipper_files::{Data, Error, Fault, Line, Part};
 use crate::file::{Head, Load, Stored};
 use crate::tag::reply;
 use crate::{
-    Bytes, Card, Checksum, Choice, Chosen, Cycles, Dialog, Frame, Heard, Listen, Protocol, Reaction, Receive, Reply,
-    Session, Tag, Technology, Told, Trouble,
+    Bytes, Card, Checksum, Choice, Chosen, Cycles, Dialog, Frame, Heard, Hears, Listen, Protocol, Reaction, Receive,
+    Reply, Session, Tag, Technology, Told, Trouble,
 };
 
 /// How long a reader waits for a card to answer while it chooses. A card answers after 1172 or 1236 cycles. Momentum
@@ -353,8 +353,10 @@ impl Course {
                 Reaction::Silence
             })
         } else {
-            let told = if tag.is_raw() { Told::Raw(frame) } else { Told::new(frame, Checksum::A) };
+            let hears = tag.hears();
+            let told = if hears == Hears::Raw { Told::Raw(frame) } else { Told::new(frame, Checksum::A) };
             match told {
+                told if hears == Hears::Blocks => tag.told(told, &mut self.answer),
                 Told::Checked(bytes) if *bytes == HALT => Reaction::Sleep,
                 Told::Raw(frame) if frame.bits() == 7 && matches!(frame.bytes(), [WAKE_ALL | WAKE_NEW]) => {
                     self.state = State::Idle;

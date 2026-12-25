@@ -7,13 +7,16 @@ const ROOTS: [Protocol; 5] =
 
 /// Finds out what a card is, by trying one protocol after the other.
 ///
-/// It only knows the order. Whoever has the families asks the [next](Self::next) one if it knows the card, which is a
-/// [`Reader`](crate::Reader) that ends well or not, and says so with [`tried`](Self::tried). A card or a phone can be
+/// It only knows the order. Whoever has the families asks the [next](Self::next) one if it knows the card, which is a new
+/// [`Session`](crate::Session) that ends well or not, and says so with [`tried`](Self::tried). A card or a phone can be
 /// several things at once.
 ///
+/// A new session starts without the field. The one before can have left the card where it only hears blocks, and it would
+/// seem to be gone.
+///
 /// First the protocols that stand on none are tried in a circle, until one is there and all others had their turn after
-/// it. Then come those that stand on what was found. What the parent of a protocol found out can be used again, with
-/// [`Session::then`](crate::Session::then).
+/// it. Then come those that stand on what was found. The first of these can go on with the session of its parent, with
+/// [`Session::then`](crate::Session::then), when that was the last one to talk to the card.
 #[derive(Clone, PartialEq, Eq, Default, Debug)]
 pub struct Scan {
     stage: Stage,

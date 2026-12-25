@@ -9,13 +9,24 @@ pub trait Tag {
     /// A reader starts from the beginning.
     fn chosen(&mut self, reader: Chosen);
 
-    /// Whether it wants the next frame just as it is, because the reader encrypts it now.
-    fn is_raw(&self) -> bool {
-        false
+    /// How it takes the next frame.
+    fn hears(&self) -> Hears {
+        Hears::Commands
     }
 
     /// What the reader sent: [`Told::Checked`] or [`Told::Raw`]. The answer goes into an empty frame.
     fn told(&mut self, told: Told<'_>, answer: &mut Frame) -> Reaction;
+}
+
+/// How a card that was chosen takes a frame.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Hears {
+    /// With its checksum. The questions that wake a card or send it to sleep are not for the family.
+    Commands,
+    /// With its checksum, and as a block of ISO14443-4, whatever it is. Only a goodbye in a block ends that.
+    Blocks,
+    /// Just as it is, because the reader encrypts it now.
+    Raw,
 }
 
 /// What the reader said about itself while it chose the card.

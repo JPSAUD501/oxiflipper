@@ -183,6 +183,19 @@ programming mode of a BFT or a FAAC. "Edit counter" of the app is a few presses 
 ARM can join a multiplication and an addition of floats into one step with one rounding, and x86 does not, so the last
 digit of a float can differ. `strtof` is glibc's.
 
+## Ask both of us
+
+A recorded answer is one that somebody thought of. [`live`](live) makes up questions instead, asks the oracle and our own
+code, and says where they differ:
+
+```sh
+cargo run --release --package oxiflipper-live -- nfc-base 600 1
+```
+
+The area comes first, then how much to ask, and then a number to start chance from. The program knows each reason to differ,
+all of them below, and checks that it is the one. A difference without a reason is shown with its question, and the program
+fails.
+
 To add a library, list its files in the [`Makefile`](Makefile), an area in [`src`](src) and its questions in
 [`recorder`](recorder/src). A call to the hardware does not link until someone decides in [`shim`](shim) what it does.
 
@@ -299,12 +312,28 @@ In these, Momentum takes what our own code does not:
 - **A card that asks for time gets 5 seconds, however little it asks for.** `iso14443_4a_poller_send_block_pwt_ext` takes the
   larger of two times where it means the smaller. In type B, a card that asks for time is one that failed.
 - **An emulated card does not say its last answer again.** It takes R(NAK) for a question and sends one back, so an answer
-  that got lost is lost. See `an answer that was lost` in `nfc-base/cards`.
+  that got lost is lost. See `an answer that was lost` in `nfc-base/cards`. The standard asks for the last block again, or
+  for R(ACK) when the last one of the reader did not come. Before there is any, a card that is asked for its last block says
+  nothing, and Momentum's sends R(NAK) here too: see `nothing to say again`.
+- **An emulated card answers for another one.** It never looks at the number in R(ACK) and R(NAK), so two cards at one reader
+  talk at the same time. See `a block for another card`. A bit rate that is offered to another number gets a yes too, when
+  the card in the file takes no numbers: see `a bit rate for a card without numbers`, where the number is the right one.
+- **An emulated card takes for a block what is none.** The masks for R and S look at two bits each, so `C301` is a goodbye and
+  `AFE54690` gets R(NAK). See `what is no block`. The standard has the card stay silent.
+- **An emulated card says goodbye with whatever came after it.** See `a goodbye and more`. The answer to a goodbye has nothing
+  in it.
+- **An emulated card goes to sleep at `5000` while it takes blocks.** That is a command of ISO14443-3, and no block. A card
+  that takes blocks leaves with a goodbye only, or without the field.
+- **An emulated card forgets the address FE.** `iso14443_4_layer.c` has that number for "no address", so the answer to
+  `+06FEF911` comes without it, from a card with `TC(1): 01`.
 - **An emulated card gives an app half of a command.** See `a command in two parts`: the first is answered as if it were all.
 - **An emulated card agrees to a bit rate and then stays with the old one.** See `a faster bit rate`.
 - **A number whose check byte is wrong is believed.** See `a number with a wrong check` in `nfc-base/readers`.
 - **Some cards of type B are not chosen.** One that has a byte more in its answer, and one that says how long a chain it
   takes. Both are in `nfc-base/readers`, and in ISO14443-3.
+- **What does not fit in a card file goes away without a word.** A byte too many, a word with more than two letters
+  (`4FyFD` is `4F`), and all that an ATS says when its `T0` is not there. We say what is wrong and in which line. And the
+  lines have to be in order, as in a `.sub` file: with `SAK` before `ATQA` it does not open. Ours does.
 - **Block 0 counts as a block with a value.** `nfc access 0 FF0F00`: nobody may write it, and Momentum takes that for a sign
   of a value block.
 

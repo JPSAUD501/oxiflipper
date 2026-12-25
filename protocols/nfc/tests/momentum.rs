@@ -80,8 +80,9 @@ impl Talk for Script {
 }
 
 /// Gives a reader the answers of a card one by one, and then silence. The frames that it sent come back, with how long
-/// it wants to wait for each answer.
+/// it wants to wait for each answer. It starts without the field, as Momentum's does.
 fn play(reader: &mut impl Reader, answers: &[&str]) -> Vec<(String, u32)> {
+    assert!(matches!(reader.next(), Step::Reset(_)));
     let mut answers = answers.iter();
     let mut sent = Vec::new();
     loop {
@@ -107,22 +108,24 @@ fn play(reader: &mut impl Reader, answers: &[&str]) -> Vec<(String, u32)> {
 /// Momentum gives up at the first thing that goes wrong. We ask again, as the standard says, so a card that is held badly
 /// is read all the same.
 fn ours(name: &str) -> Option<(&'static [&'static str], Result<(), Trouble>)> {
-    // Choosing it from the start, with a card that does not answer any more.
-    const AGAIN: &[&str] = &["52/7", "52/7"];
-    // Turning the field off is the way to make a card listen to the same question again.
-    const INTRODUCED_AGAIN: &[&str] = &["off", "52/7", "52/7", "52/7"];
+    // Turning the field off is the way to make a card listen to the same question again. This one does not answer any
+    // more. A card that was talking goes to sleep at the first question, and wakes at the second.
+    const AGAIN: &[&str] = &["off", "52/7", "52/7", "52/7", "52/7"];
+    // It was chosen once, so it is somewhere near. The recording has an answer to Momentum's next command, which our first
+    // question gets.
+    const INTRODUCED_AGAIN: &[&str] = &["off", "52/7", "off", "52/7", "52/7", "off", "52/7", "52/7"];
     const BLOCK_AGAIN: &[&str] = &["B267C7", "B267C7", "B267C7"];
     Some(match name {
-        // A card that was talking goes to sleep at the first question, and wakes at the second.
-        "nobody there" => (&["52/7"], Err(Trouble::Gone)),
+        // One question can get lost, so it is asked again. That takes a few milliseconds.
+        "nobody there" => (&["52/7"; 5], Err(Trouble::Gone)),
         "half an ATQA" | "a broken ATQA" | "silent after the ATQA" | "a number without its check" => {
             (AGAIN, Err(Trouble::Gone))
         }
         "a SAK that does not come" | "a SAK with a wrong checksum" | "a SAK of two bytes" => {
             (AGAIN, Err(Trouble::Gone))
         }
-        // Momentum takes a number that did not come through for the one of the card.
-        "a number with a wrong check" => (&["52/7", "52/7", "52/7"], Err(Trouble::Gone)),
+        // Momentum takes a number that did not come through for the one of the card, and goes on to its next command.
+        "a number with a wrong check" => (&["off", "52/7", "off", "52/7", "52/7"], Err(Trouble::Gone)),
         // Momentum drops the first part and never asks for the second. The next command gets that as its answer. We ask
         // for it, and the recording ends before our next command has an answer.
         "an answer in two parts" => (&["A36FC6", "0201993C", "B267C7", "B267C7", "B267C7"], Err(Trouble::Silent)),
@@ -137,12 +140,16 @@ fn ours(name: &str) -> Option<(&'static [&'static str], Result<(), Trouble>)> {
         "an ATS that is too short" | "an ATS with a wrong length" | "an ATS that does not come" => {
             (INTRODUCED_AGAIN, Err(Trouble::Gone))
         }
-        "type B, nobody there" => (&[], Err(Trouble::Gone)),
+        "type B, nobody there" => (&["0500083973"; 2], Err(Trouble::Gone)),
         // There can be several, so it asks them to take turns, and then all of them once more.
-        "type B, broken" => (&["05000A2B50", "1554B7", "25D786", "355696", "0500083973"], Err(Trouble::Gone)),
+        "type B, broken" => {
+            (&["05000A2B50", "1554B7", "25D786", "355696", "off", "0500083973", "0500083973"], Err(Trouble::Gone))
+        }
         // The standard has a longer answer too.
-        "type B with 13 bytes" => (&["1D1122334400080100DB35", "0500083973"], Err(Trouble::Gone)),
-        "type B that is not chosen" | "type B that takes another number" => (&["0500083973"], Err(Trouble::Gone)),
+        "type B with 13 bytes" => (&["1D1122334400080100DB35", "off", "0500083973", "0500083973"], Err(Trouble::Gone)),
+        "type B that is not chosen" | "type B that takes another number" => {
+            (&["off", "0500083973", "0500083973"], Err(Trouble::Gone))
+        }
         // The upper half of the byte says how long a chain can be, and is no reason to refuse the card.
         "type B that says how long a chain can be" => (&[], Ok(())),
         "type B that needs time" => (&["F2017651", "B2E166", "B2E166", "B2E166"], Err(Trouble::Silent)),
@@ -334,6 +341,13 @@ fn our_answers(name: &str) -> Option<&'static [Option<&'static str>]> {
         "a command in two parts" => &[ATS, Some("A2E6D7"), Some("0300A4040090002C83")],
         // It cannot talk any faster, so it does not say that it will.
         "a faster bit rate" => &[Some("06757781028002F0"), None],
+        // These get nothing from a card in the standard. There is no block to say again, the block is for another card, or
+        // it is none at all.
+        "nothing to say again" => &[ATS, None],
+        "a block for another card" => &[Some("06757781028002F0"), Some("0A0100A490001260"), None],
+        "what is no block" => &[ATS, None, None],
+        // The goodbye alone, as a card says it.
+        "a goodbye and more" => &[ATS, Some("C2E0B4")],
         _ => return None,
     })
 }

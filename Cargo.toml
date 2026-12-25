@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
 # A new crate in one of these folders is a member without a change here. Whoever needs a protocol names it by its path.
-members = ["crates/*", "protocols/*", "firmware", "tools/oracle/recorder"]
+members = ["crates/*", "protocols/*", "firmware", "tools/oracle/live", "tools/oracle/recorder"]
 # The firmware only builds for the Flipper: `cargo firmware`.
-default-members = ["crates/*", "protocols/*", "tools/oracle/recorder"]
+default-members = ["crates/*", "protocols/*", "tools/oracle/live", "tools/oracle/recorder"]
 
 [workspace.package]
 version = "0.1.0"

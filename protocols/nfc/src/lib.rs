@@ -27,7 +27,11 @@
 //!
 //! All of this was read in Momentum and in ST's library, and none of it was tried on a device.
 //!
-//! - Start a [`Send`] once the air was quiet for its `gap`, and not before. Later is always fine.
+//! - Turn the field off for a [`Step::Reset`], each time and for at least as long as it says. Every reader starts with
+//!   one, because only that brings back a card that another reader talked to.
+//! - Start a [`Send`] right when the air was quiet for its `gap`, by a timer that starts with the end of the last frame.
+//!   What does not get ready in time goes out late, and that is always fine for the card. A family that needs the same
+//!   time before each question asks for a [`pause`](Question::pause) that is long enough to get ready.
 //! - Tell the reader about [`Heard::Silence`] when no answer *started* until `within` was over. An answer that started
 //!   is heard to its end, however long that takes. The chip notices a start late, by up to 500 cycles in Momentum, and
 //!   the times here have that in them.
@@ -70,5 +74,5 @@ pub use radio::{Card, Heard, Listen, Reader, Receive, Reply, Send, Step, Technol
 pub use scan::Scan;
 pub use seen::Seen;
 pub use session::{Ask, Choice, Choosing, Dialog, Question, Session, Told};
-pub use tag::{Chosen, Reaction, Tag};
+pub use tag::{Chosen, Hears, Reaction, Tag};
 pub use time::Cycles;

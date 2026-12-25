@@ -4,10 +4,13 @@ use core::fmt::Debug;
 
 use crate::{Checksum, Cycles, Frame, Heard, Listen, Reader, Receive, Send, Step, Technology, Trouble};
 
-/// How long the field is off, so that every card forgets. The standard asks for 5 ms, and Momentum takes this.
+/// How long the field is off before a session, because whoever talked to the card before can have left it where it only
+/// hears blocks. Momentum has this between two readers, and the standard asks for 5 ms.
+const OFF_BEFORE: Cycles = Cycles::millis(10);
+/// How long it is off for a card that went wrong, or that a family wants to start over. Momentum takes this.
 const OFF: Cycles = Cycles::millis(100);
 
-/// How often a card that is there is chosen, when something breaks on the way.
+/// How often a card is looked for each time that it is chosen. One frame that gets lost is no reason to give up.
 const TRIES: u8 = 3;
 
 /// How a technology finds out which card is there and talks to that one only.
@@ -70,7 +73,9 @@ pub enum Ask {
 pub struct Question {
     /// How long to wait for the answer to start.
     pub within: Cycles,
-    /// The least before it is sent, when the card asked for more than its technology does.
+    /// The least before it is sent, when that is more than the technology asks for. A card can want it. So can a family that
+    /// needs the same time before each question, as the nested logins of MIFARE Classic do: the question goes out right
+    /// when the pause is over, if the pause is longer than what the driver needs to get ready.
     pub pause: Cycles,
     /// Whether the checksum goes after it.
     pub has_checksum: bool,
@@ -118,6 +123,8 @@ impl<I> Dialog<I> for () {
 }
 
 /// A [`Reader`] that chooses a card, and then lets a family talk to it.
+///
+/// It starts without the field, so it finds the card whatever was said to it before.
 #[derive(Debug)]
 pub struct Session<C: Choosing, D> {
     course: Course<C>,
@@ -139,7 +146,8 @@ struct Course<C: Choosing> {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Stage {
-    TurnOff,
+    /// For at least this long.
+    TurnOff(Cycles),
     Choose,
     Talk,
     Asked(Question),
@@ -150,7 +158,7 @@ impl<C: Choosing, D: Dialog<C::Identity>> Session<C, D> {
     pub fn new(dialog: D) -> Self {
         let course = Course {
             choosing: C::default(),
-            stage: Stage::Choose,
+            stage: Stage::TurnOff(OFF_BEFORE),
             question: Frame::new(),
             gap: C::WARM_UP,
             tries: 0,
@@ -239,7 +247,7 @@ impl<C: Choosing> Course<C> {
             Ask::Wake { turns_off } => {
                 self.choosing = C::default();
                 self.tries = 0;
-                if turns_off { Stage::TurnOff } else { Stage::Choose }
+                if turns_off { Stage::TurnOff(OFF) } else { Stage::Choose }
             }
             Ask::Over => Stage::Over(Ok(())),
             Ask::Fail(trouble) => Stage::Over(Err(trouble)),
@@ -260,7 +268,13 @@ impl<C: Choosing> Course<C> {
             Choice::Failed(trouble) => {
                 self.choosing = C::default();
                 self.tries += 1;
-                if trouble == Trouble::Gone || self.tries == TRIES { Stage::Over(Err(trouble)) } else { Stage::Choose }
+                match trouble {
+                    _ if self.tries == TRIES => Stage::Over(Err(trouble)),
+                    Trouble::Gone if self.identity.is_none() => Stage::Choose,
+                    // Somebody is there, and can have taken a question for another one. Only without the field it surely
+                    // hears the first one again.
+                    _ => Stage::TurnOff(OFF),
+                }
             }
         }
     }
@@ -270,11 +284,11 @@ impl<C: Choosing> Course<C> {
             self.talk(dialog);
         }
         let (gap, listen) = match self.stage {
-            Stage::TurnOff => {
+            Stage::TurnOff(time) => {
                 self.stage = Stage::Choose;
                 self.was_off = true;
                 self.gap = C::WARM_UP;
-                return Step::Reset(OFF);
+                return Step::Reset(time);
             }
             Stage::Choose => {
                 self.question.clear();
@@ -299,7 +313,7 @@ impl<C: Choosing> Course<C> {
                 });
                 self.stage = Stage::Talk;
             }
-            Stage::TurnOff | Stage::Talk | Stage::Over(_) => {}
+            Stage::TurnOff(_) | Stage::Talk | Stage::Over(_) => {}
         }
     }
 }

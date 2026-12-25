@@ -167,6 +167,18 @@ reader: D111008EFC
 reader: 0200A482F3
 card: 0200A490003563
 
+[a bit rate for a card without numbers]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E081B862
+card: 05788071006F7C
+reader: D111008EFC
+card: D1FA96
+reader: 0200A482F3
+card: 0200A490003563
+
 [a bit rate too late]
 file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n"
 uid: 04112233445580
@@ -235,3 +247,75 @@ sak: 20
 reader: E0803173
 card: 05788071006F7C
 reader: 060000A4B4FE
+
+[an address that the card takes]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 45\nTC(1): 03\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 0345033540
+reader: 062100A453A7
+card: 062100A490007731
+reader: 03014125
+card: 030190004C30
+reader: E0803173
+
+[a number and an address]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 45\nTC(1): 03\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E081B862
+card: 0345033540
+reader: 0E012100A49CC7
+card: 0E012100A49000131B
+reader: 0F013201BE2A
+card: 0F01320190007B37
+reader: 0A0102A4EC
+card: 0A01029000A0FC
+
+[nothing to say again]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 05788071006F7C
+reader: B3EED6
+card: B267C7
+
+[a block for another card]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E081B862
+card: 06757781028002F0
+reader: 0A0100A45C33
+card: 0A0100A490001260
+reader: B3EED6
+card: B267C7
+
+[a goodbye and more]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 05788071006F7C
+reader: C20102FC20
+card: C20102FC20
+then: asleep
+
+[what is no block]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+uid: 04112233445580
+atqa: 4403
+sak: 20
+reader: E0803173
+card: 05788071006F7C
+reader: E36B84
+reader: C301EBEF
+card: C301EBEF
+then: asleep
