@@ -18,7 +18,7 @@ macro_rules! sign {
 }
 
 /// The first row is at the top of the capitals.
-const fn sign(letter: char) -> Option<&'static Drawing> {
+const fn sign(letter: char) -> Option<&'static Drawing<'static>> {
     Some(match letter {
         '×' => sign!["....." "#...#" ".#.#." "..#.." ".#.#." "#...#"],
         '÷' => sign!["....." "..#.." "....." "#####" "....." "..#.."],

@@ -32,6 +32,7 @@ jobs:
       - run: cargo device-lint
       - run: cargo firmware --locked
       - run: cargo modules --example module_test
+      - run: cargo apps --example app_test
       - name: Screens, brand and protocol match the code
         run: |
           cargo screens

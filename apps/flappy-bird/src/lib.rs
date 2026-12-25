@@ -76,7 +76,7 @@ impl Game for Flight {
         }
     }
 
-    fn picture(&self) -> &'static Drawing {
+    fn picture(&self) -> &'static Drawing<'static> {
         &look(self.bird).on
     }
 
