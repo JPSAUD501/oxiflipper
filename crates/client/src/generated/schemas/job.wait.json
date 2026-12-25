@@ -235,6 +235,90 @@
               "free_kilobytes_before",
               "free_kilobytes_after"
             ]
+          },
+          "computer_connect": {
+            "type": "object",
+            "properties": {
+              "way": {
+                "type": "string",
+                "enum": [
+                  "AS_SET",
+                  "CABLE",
+                  "BLUETOOTH"
+                ],
+                "description": "How somebody is connected. AS_SET: As the person set it: usually the cable when a computer is there, and Bluetooth if not."
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "The name that has to be chosen in the Bluetooth of the computer or the phone."
+              }
+            },
+            "required": [
+              "way",
+              "name"
+            ]
+          },
+          "computer_press": {
+            "type": "object",
+            "properties": {
+              "pressed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "pressed"
+            ]
+          },
+          "computer_type": {
+            "type": "object",
+            "properties": {
+              "typed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Letters that were typed. The next try begins after them."
+              }
+            },
+            "required": [
+              "typed"
+            ]
+          },
+          "computer_point": {
+            "type": "object",
+            "properties": {}
+          },
+          "computer_click": {
+            "type": "object",
+            "properties": {
+              "clicked": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "clicked"
+            ]
+          },
+          "computer_keep_awake": {
+            "type": "object",
+            "properties": {
+              "moved": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "moved"
+            ]
+          },
+          "meeting_press": {
+            "type": "object",
+            "properties": {}
           }
         },
         "description": "What it found. A job that stopped halfway has what it got until then. An event does not carry it: ask with \"job.get\"."

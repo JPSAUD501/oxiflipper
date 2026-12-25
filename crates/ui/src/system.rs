@@ -4,7 +4,7 @@
 //! [`areas!`](crate::areas) makes from one line for each.
 
 use oxiflipper_design::Touch;
-use oxiflipper_protocol::oxi::{Effect, JobFound, Operation, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 
 use crate::{
     app::{App, Change, Device, Nature},
@@ -395,8 +395,7 @@ impl<R: Registry> App for System<R> {
     }
 
     fn heard(&mut self, work: &R::Work, told: Told<R::Found>, device: &mut Device<'_>) -> Change {
-        // What was heard or read from a card does not come again when somebody asks for it, as a file does.
-        self.is_asked &= !matches!(told, Told::Found(_)) || work.effect() <= Effect::Reads;
+        self.is_asked &= !matches!(told, Told::Found(_)) || work.finds_again();
         let (top, options) = self.top_mut();
         let step = top.heard(work, told, &mut With { options, device });
         self.follow_here(step, device)
@@ -547,6 +546,12 @@ macro_rules! areas {
             fn name(&self) -> &'static str {
                 match self {
                     $(Self::$Name(work) => $crate::Work::name(work),)*
+                }
+            }
+
+            fn finds_again(&self) -> bool {
+                match self {
+                    $(Self::$Name(work) => $crate::Work::finds_again(work),)*
                 }
             }
         }

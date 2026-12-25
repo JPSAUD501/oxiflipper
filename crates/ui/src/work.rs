@@ -12,6 +12,12 @@ pub trait Work: Clone + PartialEq {
 
     /// What it is called while it goes on, for whoever asks the device what it does: "infrared.send".
     fn name(&self) -> &'static str;
+
+    /// Whether whoever asks again finds the same, as with a file. What was heard or read from a card may not come again,
+    /// so its screen stays open under what a program asks for next.
+    fn finds_again(&self) -> bool {
+        self.effect() <= Effect::Reads
+    }
 }
 
 /// For an area that never needs any.

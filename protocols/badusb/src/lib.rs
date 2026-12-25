@@ -25,6 +25,7 @@ mod run;
 pub use check::{Check, Summary};
 pub use command::{Doubt, Fault, Identity};
 pub use layout::{Layout, TooShort};
+pub use names::{key, media, modifier};
 pub use reader::Place;
 pub use run::{Doing, End, Run, Status, Step};
 

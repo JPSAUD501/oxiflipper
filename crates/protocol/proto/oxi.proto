@@ -12,6 +12,7 @@ syntax = "proto3";
 package oxi;
 
 import "oxi_card.proto";
+import "oxi_computer.proto";
 import "oxi_options.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
@@ -45,6 +46,13 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
+    ComputerConnect computer_connect = 40;
+    ComputerPress computer_press = 41;
+    ComputerType computer_type = 42;
+    ComputerPoint computer_point = 43;
+    ComputerClick computer_click = 44;
+    ComputerKeepAwake computer_keep_awake = 45;
+    MeetingPress meeting_press = 46;
   }
 }
 
@@ -213,6 +221,13 @@ message Job {
       TagReadResult tag_read = 13;
       SignalSendResult signal_send = 14;
       CardFormatResult card_format = 15;
+      ComputerConnectResult computer_connect = 40;
+      ComputerPressResult computer_press = 41;
+      ComputerTypeResult computer_type = 42;
+      ComputerPointResult computer_point = 43;
+      ComputerClickResult computer_click = 44;
+      ComputerKeepAwakeResult computer_keep_awake = 45;
+      MeetingPressResult meeting_press = 46;
     }
   }
 

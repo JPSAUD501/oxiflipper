@@ -1,0 +1,39 @@
+{
+  "name": "computer.keep_awake",
+  "description": "Moves the pointer a little now and then, so that the computer does not sleep, until it is stopped.",
+  "effect": "SENDS",
+  "longestMs": 43200000,
+  "isPlanned": true,
+  "tool": "computer",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "every_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How often. 0 is every 5 seconds."
+      },
+      "for_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "0 is until it is stopped, for 12 hours at most."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "moved": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "moved"
+    ]
+  }
+}

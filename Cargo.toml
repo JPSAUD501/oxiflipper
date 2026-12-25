@@ -33,6 +33,7 @@ oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-ports = { path = "crates/ports" }
+oxiflipper-pretend = { path = "crates/pretend" }
 oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-qr = { path = "crates/qr" }
 oxiflipper-signal = { path = "crates/signal" }

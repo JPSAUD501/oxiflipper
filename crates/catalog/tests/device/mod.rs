@@ -8,7 +8,8 @@ use oxiflipper_ui::{Language, Settings, Shell};
 
 pub struct Device {
     pub shell: Shell<System>,
-    now: u32,
+    /// In milliseconds.
+    pub now: u32,
 }
 
 impl Device {

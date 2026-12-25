@@ -39,6 +39,8 @@ pub enum Area {
     Screen,
     Tags,
     Signals,
+    /// The device as the keyboard and the mouse of a computer.
+    Computer,
 }
 
 /// The areas that this device has.
@@ -160,6 +162,13 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::TagRead(_) => Area::Tags,
         Request::SignalSend(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
+        Request::ComputerConnect(_)
+        | Request::ComputerPress(_)
+        | Request::ComputerType(_)
+        | Request::ComputerPoint(_)
+        | Request::ComputerClick(_)
+        | Request::ComputerKeepAwake(_)
+        | Request::MeetingPress(_) => Area::Computer,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

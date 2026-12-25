@@ -35,13 +35,17 @@ oxiflipper-area-update = { path = "../../areas/update" }
 oxiflipper-ui.workspace = true
 
 [dev-dependencies]
+oxiflipper-badusb = { path = "../../protocols/badusb" }
 # The tests go over what is only begun, too.
 oxiflipper-catalog = { path = ".", features = ["begun"] }
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-gallery.workspace = true
 oxiflipper-golden.workspace = true
+oxiflipper-hid = { path = "../../protocols/hid" }
 oxiflipper-infrared = { path = "../../protocols/infrared" }
+oxiflipper-ports.workspace = true
+oxiflipper-pretend.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-signal.workspace = true
 
