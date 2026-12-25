@@ -118,6 +118,11 @@ impl<'a> Row<'a> {
         Self { is_alone: true, ..Self::of(action) }
     }
 
+    /// Whether it is [`Row::of`] an action.
+    pub const fn is_action(&self) -> bool {
+        self.is_action
+    }
+
     pub const fn icon(self, icon: Icon) -> Self {
         Self { icon: Some(icon), ..self }
     }

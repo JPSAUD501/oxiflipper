@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use oxiflipper_design::{Key, Reached, Touch, Turn};
+use oxiflipper_kit::{Clock, DateTime, Hours, Language, Order};
+
+use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
+
+/// The firmware calls the app. It is all that the app gets to know at once.
+#[derive(Clone, Copy, Debug)]
+pub struct Called<'a> {
+    /// In milliseconds, from a clock that goes round.
+    pub now: u32,
+    pub language: Language,
+    pub turn: Turn,
+    pub clock: Clock,
+    /// How far into the page of its last screen the person is. The firmware draws that page, so only it knows.
+    pub reached: Option<Reached>,
+    pub event: Event<'a>,
+}
+
+/// Each is a method of [`App`](oxiflipper_kit::App).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Event<'a> {
+    /// The first one, and only once. `random` is where its [`Random`](oxiflipper_kit::Random) starts.
+    Open {
+        file: Option<&'a str>,
+        random: u32,
+    },
+    Touch {
+        touch: Touch,
+        is_ok: bool,
+    },
+    Back,
+    Answered(Answer<'a>),
+    Wake,
+    Pause,
+    /// The language is another one, or the way to hold the device. It only has to show its screen again.
+    Look,
+    /// The app closes, whatever it says.
+    Leave,
+    /// Somebody set the clock.
+    ClockSet,
+    /// The speaker needs the next samples. This is the only one that is not answered with a [`Said`](crate::Said), but with
+    /// what [`read_samples`](crate::read_samples) reads.
+    Samples,
+}
+
+/// What the person answered to a [`Wish`](crate::Wish).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Answer<'a> {
+    Text(&'a str),
+    Name(&'a str),
+    File(&'a str),
+    Nothing,
+    Hex(&'a [u8]),
+    Number(u32),
+}
+
+crosses_whole!(Called<'a> { now, language, turn, clock, reached, event });
+
+crosses_as!(Event<'a> {
+    0 => Open { file, random },
+    1 => Touch { touch, is_ok },
+    2 => Back,
+    3 => Answered(answer),
+    4 => Wake,
+    5 => Pause,
+    6 => Look,
+    7 => Leave,
+    8 => ClockSet,
+    9 => Samples,
+});
+
+crosses_as!(Answer<'a> {
+    0 => Text(text),
+    1 => Name(name),
+    2 => File(file),
+    3 => Nothing,
+    4 => Hex(bytes),
+    5 => Number(number),
+});
+
+crosses_whole!(Clock { time, millisecond, hours, order });
+
+crosses_as!(Hours { 0 => Day, 1 => Half { midnight } });
+
+crosses_as!(Order { 0 => DayMonthYear, 1 => MonthDayYear, 2 => YearMonthDay });
+
+impl Crosses<'_> for DateTime {
+    fn write(&self, to: &mut Writer<'_>) {
+        to.put(self.seconds());
+    }
+
+    fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
+        from.take().map(Self::from_seconds)
+    }
+}
+
+crosses_as!(Language { 0 => English, 1 => Portuguese });
+
+crosses_as!(Turn { 0 => Landscape, 1 => LeftHanded, 2 => Portrait });
+
+crosses_as!(Key { 0 => Up, 1 => Down, 2 => Left, 3 => Right, 4 => Ok, 5 => Back });
+
+crosses_as!(Touch { 0 => Press(key), 1 => Repeat(key), 2 => Hold(key), 3 => Release(key) });
+
+/// Nobody presses more keys than this between two pictures. Each page is a way through the whole text, so without a limit an
+/// app could keep the firmware at it for hours.
+const MOST_PAGES: i32 = 2;
+const MOST_STEPS: i32 = 100;
+
+impl Crosses<'_> for Reached {
+    fn write(&self, to: &mut Writer<'_>) {
+        let (Ok(text), Ok(byte)) = (u16::try_from(self.at.0), u16::try_from(self.at.1)) else { return to.refuse() };
+        to.put(text);
+        to.put(byte);
+        to.put(self.steps.clamp(-MOST_STEPS, MOST_STEPS));
+        to.put(self.pages.clamp(-MOST_PAGES, MOST_PAGES));
+    }
+
+    fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
+        let at = (from.take::<u16>()?.into(), from.take::<u16>()?.into());
+        let (steps, pages) = (from.take::<i32>()?, from.take::<i32>()?);
+        let is_right = steps.abs_diff(0) <= MOST_STEPS as u32 && pages.abs_diff(0) <= MOST_PAGES as u32;
+        if is_right { Ok(Self { at, steps, pages }) } else { Err(Bad) }
+    }
+}

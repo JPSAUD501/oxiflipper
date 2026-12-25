@@ -417,6 +417,7 @@ impl<T: Tag> Card for Chip<T> {
     fn field_lost(&mut self) {
         self.course.state = State::Idle;
         self.course.is_asleep = false;
+        self.tag.field_lost();
     }
 }
 

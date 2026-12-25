@@ -32,7 +32,7 @@ pub enum Picture<'a> {
     Receiving(Icon),
     /// For the moments that are ours: the first start, an empty list, the end of a long job.
     Dolphin,
-    Large(&'a Drawing),
+    Large(&'a Drawing<'a>),
 }
 
 #[derive(Clone, Copy)]
