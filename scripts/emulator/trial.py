@@ -5,6 +5,7 @@ The emulator counts instructions here, 16 ns for each, so what a program finds d
 is."""
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -22,12 +23,12 @@ class NoEmulator(Exception):
 
 
 class Trial:
-    """A program that runs, for as long as this is open. `emulator` is a folder where scripts/setup_qemu.sh of
-    FlipperZeroEmu was run."""
+    """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made."""
 
     def __init__(self, firmware: Path, emulator: Path):
         sys.path.insert(0, str(emulator / "scripts"))
-        name = f"trial-{time.time_ns()}"
+        # Short, because the path of a socket has at most 107 bytes.
+        name = f"trial-{os.getpid()}"
         self.emulator = emulator
         self.device = emulator / "devices" / name
         self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
@@ -51,19 +52,8 @@ class Trial:
 
     def after(self, mark: bytes) -> bytes | None:
         """What is in memory behind this mark, or nothing while it is not there."""
-        from fe_monitor import Monitor
-
-        if self.process.poll() is not None:
-            raise NoEmulator(f"{self.emulator} did not run it.\n{self.said.read_text(errors='replace')}")
         memory = Path(self.scratch.name) / "ram"
-        try:
-            self.monitor = self.monitor or Monitor(str(self.device / "monitor.sock"))
-            self.monitor.cmd(f'pmemsave {RAM} {RAM_SIZE} "{memory}"')
-        except OSError:
-            # It is not there yet, or this computer was so busy that the answer came too late. Next time it is asked again.
-            if self.monitor:
-                self.monitor.close()
-            self.monitor = None
+        if self._try(f'pmemsave {RAM} {RAM_SIZE} "{memory}"') is None:
             return None
         ram = memory.read_bytes()
         # Linux writes a file that is replaced to the disk at once, and the emulator would stand still for as long.
@@ -77,5 +67,26 @@ class Trial:
 
     def ask(self, line: str) -> str:
         """The emulator itself."""
-        assert self.monitor
-        return self.monitor.cmd(line)
+        until = time.monotonic() + PATIENCE
+        while time.monotonic() < until:
+            answer = self._try(line)
+            if answer is not None:
+                return answer
+            time.sleep(0.2)
+        raise NoEmulator(f"{self.emulator} did not answer.")
+
+    def _try(self, line: str) -> str | None:
+        """Nothing when it is not there yet, or when this computer was so busy that the answer came too late."""
+        from fe_monitor import Monitor
+
+        if self.process.poll() is not None:
+            raise NoEmulator(f"{self.emulator} did not run it.\n{self.said.read_text(errors='replace')}")
+        try:
+            self.monitor = self.monitor or Monitor(str(self.device / "monitor.sock"))
+            return self.monitor.cmd(line)
+        except OSError:
+            # A late answer would be taken for that of the next question.
+            if self.monitor:
+                self.monitor.close()
+            self.monitor = None
+            return None

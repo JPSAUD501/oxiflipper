@@ -4,16 +4,16 @@
 # stays out of this repository, in ~/.cache/oxiflipper/emulator or where OXIFLIPPER_EMULATOR says. Run it again after a
 # change to the revision or to a patch. See docs/architecture/emulator.md.
 #
-# --unassumed builds a second one beside it, without the only patch that says how the chip behaves. What holds in one and
-# not in the other rests on that patch. Its name is short because the path of a socket has at most 107 bytes.
+# --unassumed builds a second one beside it, without the only patch that assumes how the chip behaves. What holds in one
+# and not in the other rests on that patch. Its name is short because the path of a socket has at most 107 bytes.
 set -eu
 
 revision=e641edb824730869cb2c494fa1c8d831a11a5979 # 2026-12-23
 patches=$(cd "$(dirname "$0")/patches" && pwd)
 folder=${OXIFLIPPER_EMULATOR:-${XDG_CACHE_HOME:-$HOME/.cache}/oxiflipper/emulator}
 case ${1-} in
-  '') wanted='*' ;;
-  --unassumed) wanted='000[!2]-*' folder=$folder-unassumed ;;
+  '') left_out=none ;;
+  --unassumed) left_out=0002 folder=$folder-unassumed ;;
   *) echo "usage: setup.sh [--unassumed]" >&2; exit 2 ;;
 esac
 
@@ -38,7 +38,9 @@ cd "$folder"
 git fetch --quiet --depth 1 https://github.com/KaraZajac/FlipperZeroEmu.git "$revision"
 git checkout --quiet --force --detach FETCH_HEAD
 git clean --quiet --force -d qemu scripts
-git apply "$patches"/$wanted.patch
+for patch in "$patches"/*.patch; do
+  case ${patch##*/} in "$left_out"-*) ;; *) git apply "$patch" ;; esac
+done
 rm -f build/qemu/build.ninja # Without it QEMU is configured again, as a change to the patches may ask.
 scripts/setup_qemu.sh
 echo "The emulator is in $folder"

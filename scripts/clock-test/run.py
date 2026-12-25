@@ -5,8 +5,8 @@
     cargo firmware --example clock_test
     run.py [--seconds N] target/thumbv7em-none-eabihf/release/examples/clock_test EMULATOR...
 
-An EMULATOR is a folder where scripts/setup_qemu.sh of FlipperZeroEmu was run. Run it at least in one as its author made it
-and in one with slow-compare.patch, which says how to build it: no one knows which of them is like the chip.
+An EMULATOR is a folder that scripts/emulator/setup.sh made. Run it at least in the two that it makes, without and with
+--unassumed, and in one with slow-compare.patch, which says how to build it: no one knows which is like the chip.
 
 The emulator counts instructions here, 16 ns for each, so the numbers do not depend on how busy this computer is. It ends
 with 0 when the clock held in all of them, 1 when it did not, and 4 when an emulator did not run.
