@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Our own code that is not in flash: the file that has a part of the firmware, how it is checked and put in its place,
+//! and which memory it gets.
+//!
+//! A module is native code of the same build as the firmware, with nothing between the two. So only the exact file of
+//! this build may ever run. The firmware has a [`Manifest`] with the hash of each, and [`read`] compares it before anyone
+//! jumps there. This crate only moves bytes, and the jump is in `firmware`.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+mod file;
+mod load;
+mod moves;
+mod shelf;
+
+pub use file::{ALIGN, Build, HEADER, Listed, Manifest, header};
+pub use load::{Bytes, Refusal, read};
+pub use moves::{Mover, Moves, NotAMove};
+pub use shelf::Shelf;
