@@ -10,9 +10,18 @@ use oxiflipper_table::Kept;
 const FILE: &str = "score.txt";
 const KINDS: &[Kind<()>] = &[Kind { name: "Oxiflipper Multi-Dice Score", versions: 1..=1, kind: () }];
 
+/// There is room for this beside a card. A held OK takes hours to get there.
+pub const MOST: u32 = 99_999;
+
 /// Of the player on the left, and of the one on the right.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Score(pub [u32; 2]);
+
+impl Score {
+    pub fn count(&mut self, player: usize) {
+        self.0[player] = (self.0[player] + 1).min(MOST);
+    }
+}
 
 impl Kept for Score {
     const NEW: Self = Self([0; 2]);
@@ -28,7 +37,7 @@ impl Kept for Score {
             Ok(())
         });
         match result {
-            Ok(()) if start.missing().is_none() => Ok(score),
+            Ok(()) if start.missing().is_none() => Ok(score.filter(|Self(won)| won.iter().all(|won| *won <= MOST))),
             Ok(()) | Err(Fault::Content(_) | Fault::Card(Trouble::Gone)) => Ok(None),
             Err(Fault::Card(trouble)) => Err(trouble),
         }

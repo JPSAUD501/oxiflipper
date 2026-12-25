@@ -92,8 +92,7 @@ impl MultiDice {
     fn count_result(&mut self) {
         self.results = self.results.saturating_add(1);
         if let Some((_, Fell::Cards([one, other]))) = self.last {
-            let won = &mut self.score.0[usize::from(other > one)];
-            *won = won.saturating_add(1);
+            self.score.count(usize::from(other > one));
         }
     }
 
@@ -293,7 +292,7 @@ mod tests {
         let (mut random, mut slot) = (Random::new(1), Slot::new(Card::Out));
         let mut with = With { now: 0, language, turn, random: &mut random, files: &mut slot };
         let mut app = MultiDice::open(None, &mut with);
-        (app.results, app.score) = (99, Score([1_200, 999]));
+        (app.results, app.score) = (99, Score([score::MOST, 999]));
         let mut broken = Vec::new();
         for (at, kind) in Kind::ALL.into_iter().enumerate() {
             app.kind = at;
