@@ -163,3 +163,17 @@ fn a_game_is_on_the_card_before_the_power_goes_away() {
     let other = Stage::<MineSweeper>::new(kept, Language::English, Turn::Landscape);
     assert!(stage.app().field.has_begun() && other.app().field == stage.app().field);
 }
+
+#[test]
+fn a_best_time_that_was_not_saved_is_saved_once_there_is_a_card() {
+    let mut stage = stage(ALMOST);
+    stage.change_slot(|slot| *slot = Slot::new(Card::Out));
+    stage.tap(Key::Ok);
+    stage.tap(Key::Ok);
+    assert!(stage.app().is_best && stage.app().trouble == Some(Trouble::NoCard));
+    stage.change_slot(|slot| *slot = Slot::new(Card::In(&[])));
+    stage.press(Key::Back);
+    assert_eq!(stage.app().trouble, None);
+    let expected = "Filetype: Oxiflipper Mine Sweeper Times\nVersion: 1\nTime: 16 7 0 1 83\n";
+    assert_eq!(stage.slot().text("best.txt"), Some(expected));
+}

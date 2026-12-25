@@ -63,6 +63,7 @@ pub struct MineSweeper {
     /// The game is not on the card as it is now.
     is_unsaved: bool,
     are_settings_unsaved: bool,
+    are_times_unsaved: bool,
     /// Why something is not on the card.
     trouble: Option<Trouble>,
     /// How the device was held the last time that something was asked of the app.
@@ -194,20 +195,27 @@ impl MineSweeper {
         (self.counted, self.is_best, self.is_unsaved) = (0, false, false);
     }
 
+    /// Tries whatever is not on the card as it is now, also what the card did not take before.
     fn save(&mut self, with: &mut With<'_>) {
+        let mut trouble = None;
+        if self.are_settings_unsaved {
+            let result = file::save_settings(with.files, self.settings);
+            self.are_settings_unsaved = result.is_err();
+            trouble = trouble.or(result.err());
+        }
+        if self.are_times_unsaved {
+            let result = file::keep_times(with.files, &mut self.times);
+            self.are_times_unsaved = result.is_err();
+            trouble = trouble.or(result.err());
+        }
         if self.is_unsaved && self.field.has_begun() && !self.field.is_over() {
             let game =
                 Game { field: self.field.clone(), at: self.at, no_guess: self.no_guess, seconds: self.seconds() };
-            self.trouble = file::save_game(with.files, &game).err();
-            (self.is_kept, self.is_unsaved) = (self.trouble.is_none(), false);
+            let result = file::save_game(with.files, &game);
+            (self.is_unsaved, self.is_kept) = (result.is_err(), self.is_kept || result.is_ok());
+            trouble = trouble.or(result.err());
         }
-    }
-
-    fn save_settings(&mut self, with: &mut With<'_>) {
-        if self.are_settings_unsaved {
-            self.trouble = file::save_settings(with.files, self.settings).err();
-            self.are_settings_unsaved = self.trouble.is_some();
-        }
+        self.trouble = trouble;
     }
 
     /// The game that is on the card does not go on.
@@ -239,13 +247,12 @@ impl MineSweeper {
             Came::Won => {
                 let time = Time { plan: self.field.plan, no_guess: self.no_guess, seconds: self.seconds() };
                 self.is_best = self.times.keep(time);
-                if self.is_best {
-                    self.trouble = file::keep_times(with.files, &mut self.times).err();
-                }
+                self.are_times_unsaved |= self.is_best;
                 Signal::Done
             }
         };
         self.forget(with);
+        self.save(with);
         if self.settings.has_effects { Change::Says(signal) } else { Change::Keys }
     }
 
@@ -321,6 +328,7 @@ impl MineSweeper {
             Some(Entry::Play | Entry::NewGame) => {
                 self.forget(with);
                 self.renew();
+                self.save(with);
                 self.enter(with.now)
             }
             Some(Entry::Settings) => {
@@ -444,7 +452,6 @@ impl MineSweeper {
         if matches!(self.state, State::Making(_)) {
             self.field.mines = Tiles::NONE;
         }
-        self.save_settings(with);
         self.save(with);
     }
 }
@@ -502,6 +509,7 @@ impl App for MineSweeper {
             is_kept: game.is_some(),
             is_unsaved: false,
             are_settings_unsaved: false,
+            are_times_unsaved: false,
             trouble: None,
             turn: with.turn,
         };
@@ -577,6 +585,7 @@ impl App for MineSweeper {
         }
         // Nobody waits for the card between two quick keys.
         if with.now.wrapping_sub(self.touched) >= QUIET {
+            self.touched = with.now;
             self.save(with);
         }
         Change::Stay
