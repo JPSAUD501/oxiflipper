@@ -8,7 +8,7 @@ use serde::Deserialize;
 use crate::oracle::Oracle;
 use crate::{Book, bytes, files_in, read, words};
 
-const CAPTURES: &str = "applications/debug/unit_tests/resources/unit_tests/subghz";
+pub const CAPTURES: &str = "applications/debug/unit_tests/resources/unit_tests/subghz";
 
 /// A long capture of many remotes, and how many messages Momentum's own test expects in it.
 const MANY_REMOTES: (&str, usize) = ("test_random_raw", 328);
@@ -201,7 +201,7 @@ fn hear(oracle: &mut Oracle, pulses: &[i32]) -> Option<Vec<Message>> {
 }
 
 /// The pulses of a raw `.sub` file, as Momentum plays it: one that is longer than a second becomes 100 microseconds.
-fn raw_pulses(file: &str) -> Vec<i32> {
+pub fn raw_pulses(file: &str) -> Vec<i32> {
     file.lines()
         .filter_map(|line| line.strip_prefix("RAW_Data:"))
         .flat_map(|line| line.split([' ', ',']))
@@ -449,6 +449,9 @@ fn remotes(oracle: &mut Oracle, keys: &[Key]) -> Vec<(String, String)> {
         ("made-up Honeywell Sec on channel 8", "Honeywell Sec", 64, 0xFFFE_8123_4580_8B86, ""),
         ("made-up Honeywell Sec on channel 2", "Honeywell Sec", 64, 0xFFFE_2A12_3404_A970, ""),
         ("made-up Princeton with its Guard_time", "Princeton", 24, 0x95_D5D4, "TE: 400\nGuard_time: 20\n"),
+        // The seed 89ABCDEF and the counter 43 are in the code, and its file does not have to know them.
+        ("made-up Faac SLH of a master remote", "Faac SLH", 64, 0x520F_5744_7566_4300, "Seed: 00 00 00 00\n"),
+        ("made-up Faac SLH without its seed", "Faac SLH", 64, 0xA345_6786_DBEA_9D64, "Seed: 00 00 00 00\n"),
     ] {
         remotes.push((name.to_owned(), key_file(protocol, bits, key) + rest));
     }
@@ -551,12 +554,20 @@ fn presses(oracle: &mut Oracle, protocols: &[Protocol], remotes: &[(String, Stri
         if let Some(counter) = counter.filter(|_| moves) {
             case.add("counter", counter);
             for step in COUNTER_STEPS {
-                case.add(&format!("step {step}"), counters(oracle, file, step));
+                case.add(&format!("step {step}"), counters(oracle, file, 0, step));
             }
             let modes =
                 COUNTER_MODES.iter().find(|(name, _)| *name == protocol.protocol).map_or(0, |(_, modes)| *modes);
             for mode in 1..=modes {
-                case.add(&format!("mode {mode}"), counters(oracle, &with_mode(file, mode), 1));
+                case.add(&format!("mode {mode}"), counters(oracle, &with_mode(file, mode), 0, 1));
+            }
+        }
+        let is_teaching = press(oracle, file, 1, 1).is_some_and(|after| {
+            read_out(oracle, &after, "Btn:").is_none() && read_out(oracle, &after, "Cnt:").is_some()
+        });
+        if is_teaching {
+            for step in COUNTER_STEPS {
+                case.add(&format!("up {step}"), counters(oracle, file, 1, step));
             }
         }
         let has_buttons = add_buttons(oracle, &mut case, file);
@@ -567,11 +578,11 @@ fn presses(oracle: &mut Oracle, protocols: &[Protocol], remotes: &[(String, Stri
     cases
 }
 
-fn counters(oracle: &mut Oracle, file: &str, step: i32) -> String {
+fn counters(oracle: &mut Oracle, file: &str, key: u32, step: i32) -> String {
     let mut file = file.to_owned();
     let mut counters = Vec::new();
     for _ in 0..PRESSES {
-        file = press(oracle, &file, 0, step).expect("it was sent before");
+        file = press(oracle, &file, key, step).expect("it was sent before");
         counters.push(read_out(oracle, &file, "Cnt:").expect("it was shown before"));
     }
     counters.join(" ")

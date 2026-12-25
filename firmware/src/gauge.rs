@@ -12,6 +12,9 @@ use oxiflipper_parts::gauge::{
 
 use crate::bus::Bus;
 
+/// How long it takes to have an answer ready. Upstream gives it 1 ms, and `after_millis(1)` can be a little less.
+const ANSWER: Duration = Duration::from_millis(2);
+
 #[derive(defmt::Format)]
 pub enum Fault {
     Bus(Error),
@@ -37,7 +40,7 @@ pub async fn level(bus: &Bus) -> Result<u8, Error> {
 /// Makes sure that it knows the battery. It nearly always does, because it stays on with the device off.
 pub async fn start(bus: &Bus) -> Result<(), Fault> {
     order(bus, order::NUMBER).await?;
-    Timer::after_millis(1).await;
+    Timer::after(ANSWER).await;
     let number = word(bus, DATA).await?;
     if number != NUMBER {
         return Err(Fault::IsNot(number));
@@ -69,9 +72,9 @@ async fn knows_battery(bus: &Bus) -> Result<bool, Error> {
 async fn has_battery(bus: &Bus) -> Result<bool, Error> {
     for entry in BATTERY {
         bus.write(ADDRESS, &entry.select()).await?;
-        Timer::after_millis(1).await;
+        Timer::after(ANSWER).await;
         let data = bus.read(ADDRESS, DATA).await?;
-        Timer::after_millis(1).await;
+        Timer::after(ANSWER).await;
         if !entry.is(data) {
             return Ok(false);
         }

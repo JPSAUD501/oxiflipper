@@ -1,8 +1,8 @@
 # Agents, phones and computers
 
-How a program outside the device talks to it, and what it may do. `crates/protocol` has the messages and their framing, `crates/link` decides who acts and in which order, and `crates/client` is the other end, for a program on a computer. The first two are state machines: bytes and time go in, bytes and orders come out.
+How a program outside the device talks to it, and what it may do. `crates/protocol` has the messages and their framing, and `crates/link` decides who acts and in which order. Both are state machines: bytes and time go in, bytes and orders come out. `crates/client` is the other end, a library for a program on a computer, and `tools/oxi` is that program.
 
-The firmware does not use them yet, and nothing here was tried on a device or against a real app. What is said of upstream was **Read** in Momentum at `mntm-012` and in the definitions that it pins.
+The firmware does not use them yet, and nothing here was tried on a device or against a real app. The simulated device of `oxi` uses them all. What is said of upstream was **Read** in Momentum at `mntm-012` and in the definitions that it pins.
 
 ## One protocol, and ours inside it
 
@@ -18,7 +18,13 @@ The number has to stay free in every firmware that a program may meet. In Decemb
 
 ## One source for every type
 
-The `.proto` files say it all: the messages, how large each text can be, and for each operation what it does to the world and for how long. `cargo protocol` makes from them the types of the device, those of a computer and a JSON Schema for each operation, which is what an agent gets as the description of a tool. It refuses an operation with no effect, a text with no size and an answer that does not match its request. CI fails when what is committed is not what the definitions give.
+The `.proto` files say it all: the messages, how large each text can be, and for each operation what it does to the world, for how long, and which tool of a model it belongs to. `cargo protocol` makes from them the types of the device, those of a computer and a JSON Schema for each operation. It refuses an operation with no effect, a text with no size and an answer that does not match its request. CI fails when what is committed is not what the definitions give.
+
+**A new operation is a change to a `.proto` file, and to the device.** `oxi` makes its commands, their help, its tools and its JSON from the definitions when it runs. Each area has a file of its own, so that two people can add to two areas at once, and `oxi.proto` lists every operation.
+
+**What a computer does by itself is defined in the same way,** in `computer.proto`. Saving a file takes a run of old messages, and nobody who asks for it should have to know that. The device never hears of these, and no code for them goes to it.
+
+**What no device does yet says so.** An operation is marked `is_planned` until a firmware does it. Until then no tool and no help offers it, and the simulated device answers `UNSUPPORTED`. Whoever builds it takes the mark away and teaches it to the simulated device, and a test fails when only one of the two happened.
 
 **The types of the device come from a generator of ours.** Flash is the scarcest thing we have, and upstream does all of its RPC, handlers too, in 25,591 bytes. These are the same messages in each, for the chip, with the firmware's own settings, on top of a program with none:
 
@@ -58,11 +64,39 @@ Both write a full reader and writer for every message. Ours has one of each, and
 
 **Back stays a key for an old app, which never says what it is.** Someone who uses the phone as a remote control presses Back all the time, and must not be shut out for it. So `Link::stop` stops nothing then, and the shell does what Back does on that screen: it leaves it, and ends what the screen sends. An app that the phone leads is such a screen. When the phone has the display, a short Back goes to it like any other key, and one that is held takes the display from it.
 
+## The program on a computer
+
+`oxi` is a command line for a person and a script, and `oxi mcp` serves the same to a model. The library is in `crates`, where any other program can use it. The program is in `tools`, as nothing depends on it. Both build with the rest, in one repository, because a change to the protocol changes both ends.
+
+**The secret of a pairing is in a file that only the person can read,** in `~/.config/oxi/keys`, one for each device. A keychain would need a session with a desktop, and an agent often runs without one. Any program of that person can ask a keychain too, so it would protect little more. `oxi` refuses a file that others can read.
+
+**One pairing is for one computer,** and every agent on it acts by that name. The person chose to let agents of that computer in, and a secret for each of them could be read by all the others.
+
+**Nothing runs in the background.** A serial port has room for one program. So `oxi mcp` gives it back when nobody asked for anything in a second and no job runs, and every `oxi` that finds it taken waits ten seconds for it. Two agents, or an agent and a person, then take turns without noticing. Only a job or a program that keeps the port, such as qFlipper, is in the way for longer, and the error says so.
+
+**A connection that is lost comes back by itself, and nothing is done twice.** What only reads is asked again. What changes something is not: nobody knows whether it was done, the error says so, and the record of the device can tell. A job is found again by its number, as long as `boot` is the same.
+
+**The port is closed when the connection ends, whoever still has it.** Several threads share a connection, and one of them may not notice for a while that it is over. As long as its port is open, Linux gives a Flipper that is plugged in again another name, and `oxi` would look for it under the old one. The port would also be taken for `oxi` itself. So what carries the bytes goes with the connection, and not with the last one who holds it.
+
+**A file is there whole or not at all.** It is sent under a name beside it that nothing has, compared by its MD5 and then renamed. The old protocol says nothing when it replaces a file, so `oxi` looks first, and only `files.replace` takes the place of one. When a save fails, what was sent is deleted again. That is not possible after a lost connection, or when Back stopped the program, which may only read then: a file that ends in `.part` can stay.
+
+**An old message never asks the person in the name of a program that knows ours.** The device cannot tell an old program from one that lost its pairing a moment ago, and asks the person about both. So the library asks in our words first whether it may read, before each old message. That costs one more answer each time. What it asks changes nothing in the session, because several threads share one: a job is followed by its events, and whoever ends these for one thread ends them for all.
+
+**A model gets few tools.** Operations that do the same to the world share one, and an argument says which. A program for agents lets a person allow a tool as a whole, so one that reads never deletes too: the generator refuses that. A picture goes as an image, a job tells how far it is, and one that takes longer than 45 seconds is given back as a number to ask for again.
+
+**Being stopped is told as a decision, and not as a failure.** An agent treats an error as something to get around. So what it reads after Back says who stopped it, that it must not try again or look for another way, and that it can still read. The device holds it anyway.
+
+**The simulated device has its keys somewhere else.** `oxi simulate` runs `crates/link` and `crates/ui` with files in memory, on a socket that only this computer reaches. Whoever started it presses the keys by typing there. No message can press one or answer the question of a pairing, or an agent could say yes to itself.
+
+**The model context protocol comes from its official SDK for Rust.** In December 2026 the version in use was `2026-07-28`, which has no session, and many programs still spoke `2025-11-25`. The SDK answers both. `tools/oxi/examples/mcp_http.rs` says how to run the conformance suite. What fails there is what we do not have and do not announce: prompts, resources, completion, and the made-up tools that the suite asks for by name.
+
+**Bluetooth from a computer is not there yet.** An address that starts with `bluetooth:` says so.
+
 ## What happens at the same time
 
 **Old messages wait for each other, and ours do not.** An old program expects its answers in order. Ours overlap, up to four in one session, and a stop is heard while other things run. An old message waits in the only buffer that a session has. So a program sends one of them at a time, or its stop waits behind the second.
 
-**A job answers at once, and then goes on.** One runs at a time, as the radios have one owner. The last four are kept with what they found, so a program that lost its connection can ask for the result. When the connection ends, what sends stops, and what reads or writes a tag gets to its end: half a tag is worse than one that nobody waits for. When its pairing goes, or it says that it is another program, any job of it stops. Each job has a longest time.
+**A job answers at once, and then goes on.** One runs at a time, as the radios have one owner, and one that the person started with the keys counts too: it has a number like any other, and a program can look at it and stop it ([Jobs](jobs.md)). The last four are kept with what they found, so a program that lost its connection can ask for the result. When the connection ends, what sends stops, and what reads or writes a tag gets to its end: half a tag is worse than one that nobody waits for. When its pairing goes, or it says that it is another program, any job of it stops. Each job has a longest time.
 
 **An event says what is true now.** Only the last change of each thing is kept. Nothing fills up, and a slow program gets fewer events and not old ones. The picture of the display goes out only when no answer waits.
 
@@ -84,7 +118,7 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 
 ## What the shell needs to offer
 
-None of this exists yet, and `screen.*` answers `UNSUPPORTED` until it does.
+None of this exists yet, and `screen.look`, `screen.choose` and `screen.press` answer `UNSUPPORTED` until it does. `screen.image` needs only the picture.
 
 - **A screen as a tree.** The same `View` that is drawn has to be readable as data: its kind, the title, the rows with what OK does on each, and what Back does. One walk over the `View` for the painter and for the link, or the two will say different things.
 - **A name for each screen** that is the same in every language.

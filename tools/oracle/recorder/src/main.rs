@@ -6,7 +6,13 @@
 #![forbid(unsafe_code)]
 
 mod badusb;
+mod bluetooth;
+mod cc1101;
+mod chance;
+mod expansion;
+mod findmy;
 mod format;
+mod gps;
 mod infrared;
 mod lfrfid;
 mod nfc;
@@ -14,6 +20,7 @@ mod nfc_base;
 mod nfc_chip;
 mod oracle;
 mod subghz;
+mod subghz_engine;
 mod u2f;
 
 use std::path::{Path, PathBuf};
@@ -25,13 +32,19 @@ type Record = fn(&mut Oracle, &mut Book);
 
 const AREAS: &[(&str, Record)] = &[
     ("badusb", badusb::record),
+    ("bluetooth", bluetooth::record),
+    ("expansion", expansion::record),
+    ("findmy", findmy::record),
     ("format", format::record),
+    ("gps", gps::record),
     ("infrared", infrared::record),
     ("lfrfid", lfrfid::record),
     ("subghz", subghz::record),
+    ("subghz-engine", subghz_engine::record),
     ("nfc", nfc::record),
     ("nfc-base", nfc_base::record),
     ("nfc-chip", nfc_chip::record),
+    ("cc1101", cc1101::record),
     ("u2f", u2f::record),
 ];
 

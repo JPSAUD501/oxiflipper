@@ -1,0 +1,381 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! One file for each protocol, and the list that joins them.
+//!
+//! A protocol is a type without values that says how to do each thing as a [`Kind`]. Nothing here is a trait object: the
+//! compiler makes one function out of all of them for each question, and drops what nobody asks.
+
+use core::fmt::Debug;
+
+use oxiflipper_signal::Pulse;
+
+use crate::{Code, Fact, Key, MakerKey, Owner, Press, Protocol, Refused, Remote, Secret, Selection, remote};
+
+mod alutech_at_4n;
+mod ansonic;
+mod bett;
+mod came;
+mod came_atomo;
+mod came_twee;
+mod cham_code;
+mod clemsa;
+mod dickert_mahs;
+mod doitrand;
+mod dooya;
+mod elplast;
+mod faac_slh;
+mod feron;
+mod gang_qi;
+mod gate_tx;
+mod hay21;
+mod hollarm;
+mod holtek;
+mod holtek_ht12x;
+mod honeywell;
+mod honeywell_sec;
+mod hormann_bisecur;
+mod hormann_hsm;
+mod ido;
+mod intertechno_v3;
+mod keeloq;
+mod kia;
+mod king_gates_stylo_4k;
+mod legrand;
+mod linear;
+mod linear_delta3;
+mod magellan;
+mod marantec;
+mod marantec24;
+mod mastercode;
+mod mega_code;
+mod nero_radio;
+mod nero_sketch;
+mod nice_flo;
+mod nice_flor_s;
+mod pairs;
+mod phoenix_v2;
+mod power_smart;
+pub(crate) mod princeton;
+mod revers_rb2;
+mod roger;
+mod scher_khan;
+mod security_plus_1;
+mod security_plus_2;
+mod smc5326;
+mod somfy_keytis;
+mod somfy_telis;
+mod star_line;
+mod x10;
+
+/// What a protocol knows. Whatever it does not answer has the answer of one that can do nothing.
+pub(crate) trait Kind {
+    /// What it remembers while it hears a code. All of them are in memory at once, so each byte counts.
+    type Listener: Listener;
+    /// What [`pulse`](Self::pulse) needs: the code itself, or what is slow to work out from it.
+    type Frame: Copy + Debug;
+
+    /// Whether a code can have that many bits.
+    fn fits(_bits: u16) -> bool {
+        true
+    }
+
+    fn facts(_code: &Code, _secret: &Secret, _tell: &mut dyn FnMut(Fact)) {}
+
+    fn remote(_code: &Code, _secret: &Secret) -> Option<Remote> {
+        None
+    }
+
+    /// The code of the same remote with these numbers.
+    fn make(_code: &Code, _remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
+        Err(Refused::NoSuchButton)
+    }
+
+    /// Which button Up, Down, Left and Right stand for, when this is the one that was saved.
+    fn button(_button: u8, _key: Key, _secret: &Secret) -> Option<u8> {
+        None
+    }
+
+    fn count(counter: u32, press: &Press) -> u32 {
+        remote::next(counter, press.step)
+    }
+
+    /// Whether the counter does not move when this key sends this button, which shows the remote to a receiver and opens
+    /// nothing.
+    fn keeps_counter(_button: u8, _key: Key, _secret: &Secret) -> bool {
+        false
+    }
+
+    /// A code with nothing in it yet, to make a new remote of.
+    fn blank(_bits: u16) -> Option<Code> {
+        None
+    }
+
+    /// Who made the remote, when the code or its file is enough to know.
+    fn owner_without_key(_code: &Code) -> Option<Owner> {
+        None
+    }
+
+    /// Whether the remote belongs to this key.
+    fn owner(_code: &Code, _key: &MakerKey) -> Option<Owner> {
+        None
+    }
+
+    /// The code with what its file says about who made it, or that nobody knows.
+    fn owned(code: &Code, _owner: Option<&Owner>) -> Code {
+        *code
+    }
+
+    /// The code once it was sent, when a remote changes more in it than the counter.
+    fn after(code: &Code) -> Code {
+        *code
+    }
+
+    fn frame(_code: &Code, _secret: &Secret) -> Result<Self::Frame, Refused> {
+        Err(Refused::CannotBeSent)
+    }
+
+    /// The pulse at this place. None after the last one, which is where the code may start again.
+    fn pulse(_frame: &Self::Frame, _at: u32) -> Option<Pulse> {
+        None
+    }
+}
+
+/// Hears one protocol.
+pub(crate) trait Listener: Default {
+    /// A code, when this pulse ends one. After it, the listener is as after a [`reset`](Self::reset), unless there is
+    /// something about this code that it has to remember.
+    fn hear(&mut self, pulse: Pulse) -> Option<Code>;
+
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// Hears nothing.
+#[derive(Clone, Copy, Default, Debug)]
+pub(crate) struct Deaf;
+
+impl Listener for Deaf {
+    fn hear(&mut self, _pulse: Pulse) -> Option<Code> {
+        None
+    }
+}
+
+/// The bits of a code while they come, the first one the highest. It has no `u64`, whose alignment would cost each
+/// listener four bytes.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub(crate) struct Bits {
+    high: u32,
+    low: u32,
+    count: u8,
+}
+
+impl Bits {
+    pub const EMPTY: Self = Self { high: 0, low: 0, count: 0 };
+    /// More than any code has, however many still come.
+    pub const SPOILED: Self = Self { high: 0, low: 0, count: u8::MAX };
+
+    /// The first ones are lost when there are more than 64, and still count.
+    pub fn push(&mut self, bit: bool) {
+        self.high = self.high << 1 | self.low >> 31;
+        self.low = self.low << 1 | u32::from(bit);
+        self.skip();
+    }
+
+    /// Counts a bit that does not belong to the number.
+    pub fn skip(&mut self) {
+        self.count = self.count.saturating_add(1);
+    }
+
+    pub const fn count(self) -> u8 {
+        self.count
+    }
+
+    pub const fn number(self) -> u64 {
+        (self.high as u64) << 32 | self.low as u64
+    }
+}
+
+/// Writes out a question once for each protocol.
+macro_rules! protocols {
+    ($($file:ident: $Name:ident,)+) => {
+        /// In the order in which they hear.
+        pub(crate) const ALL: [Protocol; Protocol::COUNT] = [$(Protocol::$Name),+];
+
+        #[derive(Clone, Default, Debug)]
+        pub(crate) struct Listeners {
+            $($file: <$file::$Name as Kind>::Listener,)+
+        }
+
+        #[derive(Clone, Copy, Debug)]
+        pub(crate) enum Frame {
+            $($Name(<$file::$Name as Kind>::Frame),)+
+        }
+
+        impl Listeners {
+            /// Whoever comes after the one that found a code hears its last pulse as the first of the next one, as
+            /// upstream has it.
+            pub fn hear(&mut self, selection: Selection, pulse: Pulse) -> Option<Code> {
+                let mut found = None;
+                $(if selection.has(Protocol::$Name) && let Some(code) = self.$file.hear(pulse) {
+                    found = found.or(Some(code));
+                    self.reset_but(Some(Protocol::$Name));
+                })+
+                found
+            }
+
+            pub fn reset(&mut self) {
+                self.reset_but(None);
+            }
+
+            fn reset_but(&mut self, finder: Option<Protocol>) {
+                $(if finder != Some(Protocol::$Name) {
+                    self.$file.reset();
+                })+
+            }
+        }
+
+        pub(crate) fn fits(protocol: Protocol, bits: u16) -> bool {
+            match protocol {
+                $(Protocol::$Name => $file::$Name::fits(bits),)+
+            }
+        }
+
+        pub(crate) fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
+            match code.protocol() {
+                $(Protocol::$Name => $file::$Name::facts(code, secret, tell),)+
+            }
+        }
+
+        pub(crate) fn remote(code: &Code, secret: &Secret) -> Option<Remote> {
+            match code.protocol() {
+                $(Protocol::$Name => $file::$Name::remote(code, secret),)+
+            }
+        }
+
+        pub(crate) fn make(code: &Code, remote: &Remote, secret: &Secret) -> Result<Code, Refused> {
+            match code.protocol() {
+                $(Protocol::$Name => $file::$Name::make(code, remote, secret),)+
+            }
+        }
+
+        pub(crate) fn button(protocol: Protocol, button: u8, key: Key, secret: &Secret) -> Option<u8> {
+            match protocol {
+                $(Protocol::$Name => $file::$Name::button(button, key, secret),)+
+            }
+        }
+
+        pub(crate) fn count(protocol: Protocol, counter: u32, press: &Press) -> u32 {
+            match protocol {
+                $(Protocol::$Name => $file::$Name::count(counter, press),)+
+            }
+        }
+
+        pub(crate) fn keeps_counter(protocol: Protocol, button: u8, key: Key, secret: &Secret) -> bool {
+            match protocol {
+                $(Protocol::$Name => $file::$Name::keeps_counter(button, key, secret),)+
+            }
+        }
+
+        pub(crate) fn blank(protocol: Protocol, bits: u16) -> Option<Code> {
+            match protocol {
+                $(Protocol::$Name => $file::$Name::blank(bits),)+
+            }
+        }
+
+        pub(crate) fn owner_without_key(code: &Code) -> Option<Owner> {
+            match code.protocol() {
+                $(Protocol::$Name => $file::$Name::owner_without_key(code),)+
+            }
+        }
+
+        pub(crate) fn owner(code: &Code, key: &MakerKey) -> Option<Owner> {
+            match code.protocol() {
+                $(Protocol::$Name => $file::$Name::owner(code, key),)+
+            }
+        }
+
+        pub(crate) fn owned(code: &Code, owner: Option<&Owner>) -> Code {
+            match code.protocol() {
+                $(Protocol::$Name => $file::$Name::owned(code, owner),)+
+            }
+        }
+
+        pub(crate) fn after(code: &Code) -> Code {
+            match code.protocol() {
+                $(Protocol::$Name => $file::$Name::after(code),)+
+            }
+        }
+
+        pub(crate) fn frame(code: &Code, secret: &Secret) -> Result<Frame, Refused> {
+            match code.protocol() {
+                $(Protocol::$Name => $file::$Name::frame(code, secret).map(Frame::$Name),)+
+            }
+        }
+
+        pub(crate) fn pulse(frame: &Frame, at: u32) -> Option<Pulse> {
+            match frame {
+                $(Frame::$Name(frame) => $file::$Name::pulse(frame, at),)+
+            }
+        }
+    };
+}
+
+// The order is upstream's (`lib/subghz/protocols/protocol_items.c`). Some signals can be read as more than one
+// protocol, and then the first of them counts.
+protocols! {
+    gate_tx: GateTx,
+    keeloq: KeeLoq,
+    star_line: StarLine,
+    nice_flo: NiceFlo,
+    came: Came,
+    faac_slh: FaacSlh,
+    nice_flor_s: NiceFlorS,
+    came_twee: CameTwee,
+    came_atomo: CameAtomo,
+    nero_sketch: NeroSketch,
+    ido: Ido,
+    kia: Kia,
+    hormann_hsm: HormannHsm,
+    nero_radio: NeroRadio,
+    somfy_telis: SomfyTelis,
+    somfy_keytis: SomfyKeytis,
+    scher_khan: ScherKhan,
+    princeton: Princeton,
+    linear: Linear,
+    security_plus_2: SecurityPlus2,
+    security_plus_1: SecurityPlus1,
+    mega_code: MegaCode,
+    holtek: Holtek,
+    cham_code: ChamCode,
+    power_smart: PowerSmart,
+    marantec: Marantec,
+    bett: Bett,
+    doitrand: Doitrand,
+    phoenix_v2: PhoenixV2,
+    honeywell_sec: HoneywellSec,
+    honeywell: Honeywell,
+    magellan: Magellan,
+    intertechno_v3: IntertechnoV3,
+    clemsa: Clemsa,
+    ansonic: Ansonic,
+    smc5326: Smc5326,
+    holtek_ht12x: HoltekHt12x,
+    linear_delta3: LinearDelta3,
+    dooya: Dooya,
+    alutech_at_4n: AlutechAt4n,
+    king_gates_stylo_4k: KingGatesStylo4k,
+    mastercode: Mastercode,
+    x10: X10,
+    hormann_bisecur: HormannBiSecur,
+    legrand: Legrand,
+    dickert_mahs: DickertMahs,
+    gang_qi: GangQi,
+    marantec24: Marantec24,
+    hollarm: Hollarm,
+    hay21: Hay21,
+    revers_rb2: ReversRb2,
+    feron: Feron,
+    roger: Roger,
+    elplast: Elplast,
+}

@@ -14,7 +14,9 @@ ABI := -m32 -msse2 -mfpmath=sse -funsigned-char -fshort-enums -fsingle-precision
 INCLUDES := -Ishim/furi -Ishim \
 	$(addprefix -I$(MOMENTUM)/, . furi lib lib/mlib lib/mbedtls/include lib/toolbox lib/flipper_format lib/infrared \
 	lib/infrared/encoder_decoder lib/infrared/worker lib/lfrfid lib/nfc lib/subghz targets/furi_hal_include \
-	targets/f7/furi_hal applications/services lib/ble_profile lib/libusb_stm32/inc targets/f7/ble_glue)
+	targets/f7/furi_hal applications/services applications lib/ble_profile lib/libusb_stm32/inc \
+	targets/f7/ble_glue applications/system/findmy lib/stm32wb_copro/wpan \
+	lib/stm32wb_copro/wpan/interface/patterns/ble_thread/tl)
 
 # What a variable holds before someone sets it, and how the code is laid out. No answer may depend on them.
 UNSET := pattern
@@ -46,15 +48,24 @@ MOMENTUM_SOURCES := \
 	applications/main/bad_usb/helpers/ducky_script.c applications/main/bad_usb/helpers/ducky_script_commands.c \
 	applications/main/bad_usb/helpers/ducky_script_keycodes.c \
 	targets/f7/furi_hal/furi_hal_usb_hid.c lib/ble_profile/extra_profiles/hid_profile.c \
+	lib/ble_profile/extra_services/hid_service.c applications/system/hid_app/helpers/ble_hid_ext_profile.c \
+	$(patsubst %, targets/f7/ble_glue/%.c, extra_beacon gap furi_ble/event_dispatcher furi_ble/gatt \
+	profiles/serial_profile services/battery_service services/dev_info_service services/serial_service) \
+	applications/services/bt/bt_service/bt_keys_storage.c applications/services/bt/bt_settings.c \
+	applications/system/findmy/findmy_state.c applications/system/findmy/helpers/base64.c \
+	applications/system/findmy/scenes/findmy_scene_config_import.c lib/toolbox/path.c lib/toolbox/saved_struct.c \
 	lib/print/printf_tiny.c lib/print/wrappers.c \
 	lib/toolbox/float_tools.c lib/toolbox/hex.c lib/toolbox/strint.c \
 	lib/toolbox/manchester_decoder.c lib/toolbox/manchester_encoder.c \
 	lib/toolbox/protocols/protocol_dict.c lib/bit_lib/bit_lib.c \
 	lib/subghz/environment.c lib/subghz/receiver.c lib/subghz/registry.c lib/subghz/subghz_keystore.c \
-	lib/subghz/transmitter.c \
+	lib/subghz/transmitter.c lib/subghz/subghz_setting.c lib/subghz/devices/cc1101_configs.c \
+	applications/main/subghz/subghz_last_settings.c \
 	lib/lfrfid/lfrfid_dict_file.c lib/lfrfid/tools/fsk_demod.c lib/lfrfid/tools/fsk_ocs.c lib/lfrfid/tools/iso_3166.c \
 	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
 	lib/toolbox/bit_buffer.c lib/toolbox/simple_array.c \
+	applications/main/subghz/helpers/minmea.c applications/main/subghz/helpers/subghz_gps.c \
+	applications/services/expansion/expansion_settings.c applications/services/expansion/expansion_worker.c \
 	applications/main/u2f/u2f.c applications/main/u2f/u2f_data.c applications/main/u2f/u2f_hid.c \
 	targets/f7/furi_hal/furi_hal_usb_u2f.c \
 	$(patsubst %, lib/mbedtls/library/%.c, aes asn1parse asn1write bignum bignum_core constant_time des ecdsa ecp \
@@ -74,20 +85,26 @@ BLOCKS := $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, pol
 
 # The driver of the NFC chip, with a chip of our own in src/nfc_chip.c. It is a piece with one door too, because it moves
 # pins and waits for them, and nothing else here has any.
-CHIP := $(patsubst %.c, $(OBJECTS)/theirs/%.o, lib/drivers/st25r3916.c lib/drivers/st25r3916_reg.c \
+NFC_CHIP := $(patsubst %.c, $(OBJECTS)/theirs/%.o, lib/drivers/st25r3916.c lib/drivers/st25r3916_reg.c \
 	$(addprefix targets/f7/furi_hal/furi_hal_nfc, .c _event.c _felica.c _irq.c _iso14443a.c _iso14443b.c _iso15693.c) \
 	lib/digital_signal/digital_signal.c lib/digital_signal/presets/nfc/iso14443_3a_signal.c \
 	lib/digital_signal/presets/nfc/iso15693_signal.c lib/signal_reader/parsers/iso15693/iso15693_parser.c) \
 	$(OBJECTS)/ours/src/nfc_chip.o
-$(CHIP): OURS := -Ishim/chip $(OURS)
-$(CHIP): THEIRS := -Ishim/chip $(THEIRS)
+$(NFC_CHIP): OURS := -Ishim/chip $(OURS)
+$(NFC_CHIP): THEIRS := -Ishim/chip $(THEIRS)
+
+# The Sub-GHz chip, with a pretend one in src/cc1101.c. The drivers of the hardware that the rest of the oracle does without
+# are here, so this is one piece with one door.
+SUBGHZ_CHIP := $(patsubst %, $(OBJECTS)/cc1101/%.o, targets/f7/furi_hal/furi_hal_subghz targets/f7/furi_hal/furi_hal_region \
+	lib/drivers/cc1101 lib/subghz/devices/cc1101_configs applications/drivers/subghz/cc1101_ext/cc1101_ext \
+	applications/main/subghz/helpers/subghz_frequency_analyzer_worker) $(OBJECTS)/ours/src/cc1101.o
 
 OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, \
-	$(filter-out src/nfc_base.c src/nfc_chip.c, $(wildcard src/*.c shim/*.c)))
+	$(filter-out src/nfc_base.c src/nfc_chip.c src/cc1101.c, $(wildcard src/*.c shim/*.c)))
 THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES))
 
 .PHONY: record
-$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(OBJECTS)/nfc_base.o $(OBJECTS)/nfc_chip.o
+$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(OBJECTS)/nfc_base.o $(OBJECTS)/nfc_chip.o $(OBJECTS)/cc1101.o
 	@gcc -m32 -static $(LIBRARIES) $^ -o $@ -lm
 
 record: $(FOLDER)/oracle
@@ -102,9 +119,15 @@ $(OBJECTS)/nfc_base.o: $(BLOCKS) shim/symbols.txt
 	@ld -r --force-group-allocation -m elf_i386 $(BLOCKS) -o $@
 	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_nfc_base $@
 
-$(OBJECTS)/nfc_chip.o: $(CHIP) shim/symbols.txt
-	@ld -r --force-group-allocation -m elf_i386 $(CHIP) -o $@
+$(OBJECTS)/nfc_chip.o: $(NFC_CHIP) shim/symbols.txt
+	@ld -r --force-group-allocation -m elf_i386 $(NFC_CHIP) -o $@
 	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_nfc_chip $@
+
+$(OBJECTS)/cc1101.o: $(SUBGHZ_CHIP) shim/symbols.txt
+	@ld -r --force-group-allocation -m elf_i386 $(SUBGHZ_CHIP) -o $@
+	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_cc1101 $@
+
+$(OBJECTS)/ours/src/cc1101.o: OURS := -Ishim/cc1101 -I$(MOMENTUM)/lib/drivers $(OURS)
 
 $(OBJECTS)/ours/%.o: %.c Makefile
 	@mkdir -p $(@D)
@@ -114,8 +137,23 @@ $(OBJECTS)/theirs/%.o: $(MOMENTUM)/%.c Makefile
 	@mkdir -p $(@D)
 	@gcc $(THEIRS) $(SYSROOT) -MMD -c $< -o $@
 
+# From where the pulses begin, these two drivers are about a timer, whose registers are not here.
+.PRECIOUS: $(OBJECTS)/cc1101/%.c
+$(OBJECTS)/cc1101/%.c: $(MOMENTUM)/%.c Makefile
+	@mkdir -p $(@D)
+	@sed -e '/^volatile uint32_t furi_hal_subghz_capture_delta_duration/,$$d' \
+		-e '/^static void subghz_device_cc1101_ext_capture_ISR/,$$d' $< > $@
+
+$(OBJECTS)/cc1101/%.o: $(OBJECTS)/cc1101/%.c
+	@gcc -Ishim/cc1101 $(THEIRS) -ffile-prefix-map=$(OBJECTS)/cc1101/= $(SYSROOT) -I$(MOMENTUM)/$(*D) \
+		-I$(MOMENTUM)/lib/drivers -MMD -c $< -o $@
+
 # It mixes the start of a cipher with ARM instructions. The shim's cipher does not look at it.
 $(OBJECTS)/theirs/lib/subghz/subghz_keystore.o: THEIRS += -Dasm= '-Dvolatile(...)='
+
+# Bad KB has a profile of its own with the same name.
+$(OBJECTS)/theirs/applications/system/hid_app/helpers/ble_hid_ext_profile.o: \
+	THEIRS += -Dble_profile_hid_ext=ble_profile_hid_remote
 
 # The parities of a Pyramid card come from memory that is not part of the card, and change from run to run (see the README).
 # This is the only file that we correct, so that the card has the parities it is meant to have.
@@ -130,4 +168,15 @@ $(OBJECTS)/theirs/$(PYRAMID).o: $(OBJECTS)/corrected/$(PYRAMID).c
 	@mkdir -p $(@D)
 	@gcc $(THEIRS) $(SYSROOT) -I$(MOMENTUM)/$(dir $(PYRAMID)) -MMD -c $< -o $@
 
--include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) $(BLOCKS:.o=.d) $(CHIP:.o=.d)
+# It includes all of the app, by a path from where it lies. A copy that lies elsewhere finds the shim's.
+LAST_SETTINGS := applications/main/subghz/subghz_last_settings
+$(OBJECTS)/theirs/$(LAST_SETTINGS).o: $(MOMENTUM)/$(LAST_SETTINGS).c Makefile
+	@mkdir -p $(@D) $(OBJECTS)/moved
+	@cp $< $(OBJECTS)/moved/subghz_last_settings.c
+	@gcc $(THEIRS) $(SYSROOT) -Ishim/subghz -I$(MOMENTUM)/$(dir $(LAST_SETTINGS)) -MMD \
+		-c $(OBJECTS)/moved/subghz_last_settings.c -o $@
+
+$(OBJECTS)/theirs/lib/subghz/devices/cc1101_configs.o: THEIRS += -I$(MOMENTUM)/lib/drivers
+$(OBJECTS)/ours/src/subghz_engine.o: OURS += -I$(MOMENTUM)/$(dir $(LAST_SETTINGS))
+
+-include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) $(BLOCKS:.o=.d) $(NFC_CHIP:.o=.d) $(SUBGHZ_CHIP:.o=.d)
