@@ -39,10 +39,16 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `lfrfid show NAME DATA [imperial]` | the texts that a person reads |
 | `lfrfid write NAME DATA` | the words that go into a blank T5577 and a blank EM4305 |
 | `lfrfid protocols`, `lfrfid file FILE` | as for infrared, with `.rfid` files |
+| `lfrfid_tools t5577 PAGE MASK PASSWORD BLOCKS...` | the field while the blocks of the mask are written. A password of `""` is none |
+| `lfrfid_tools em4305 MASK WORDS...` | the same for an EM4305 |
+| `lfrfid_tools settings` | the bits of each setting of both chips |
+| `lfrfid_tools open_raw FILE` | what a recording (`.ask.raw`, `.psk.raw`) has: each time that the signal is high, and that with the low one after it |
+| `lfrfid_tools save_raw FREQUENCY WAVES...` | a recording of those |
 | `subghz decode all\|NAME PULSES...` | the messages heard: the texts a person reads and the file it is saved as |
 | `subghz encode FILE [KEY [STEP]]` | what a `.sub` file sends while the key is held, and the file after it. A key of 0 to 4 is OK, Up, Down, Left, Right. The step is how far a counter goes, 1 if nobody says |
 | `subghz show FILE` | what a person reads after opening it, and the file that saves it again |
 | `subghz create NAME SERIAL BUTTON COUNTER [SEED] [MAKER]` | the file of a new remote |
+| `subghz by-hand NUMBER` | the files of the remotes that "Add manually" makes in one step, when that is the number that chance gives |
 | `subghz keeloq DATA KEY SEED` | the cipher, and the key of one remote for each way of learning |
 | `subghz protocols`, `subghz keys` | the protocols of the firmware, in order, and our made-up keys |
 | `subghz-engine settings FILE` | the frequencies, those to hop through and the presets, with this `setting_user` file |
@@ -65,6 +71,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc-base card FILE FRAMES...` | what the emulated card of a file says to each frame. An app answers each command with the command and `9000` |
 | `nfc-felica read felica\|iso15693\|slix SECRET ANSWERS...` | the whole reading of a card that answers so, and the file of it. A secret is the key of a Lite, the passwords of a SLIX, or `-` |
 | `nfc-felica card FILE FRAMES...` | what the emulated FeliCa, ISO15693 or SLIX card of a file says to each frame, and the file after it. `end` is the end of a frame alone, and `off` a field that goes away |
+| `nfc-chip SUPPLY STEPS...` | what the driver of the NFC chip tells it. The supply is what the chip measures, in steps of 23.4 mV. A step is `init`, `wake`, `rest`, `watch`, `unwatch`, `reset`, `field`, `stop`, `sleep`, `idle`, `chosen`, `reqa`, `wupa`, `start-only`, `reader=a`, `card=v`, `ask=BYTES`, `ask-number=BYTES`, `hear=BYTES`, `answer=BYTES`, or one of [these](src/nfc_chip.c) with a parity of its own |
 | `cc1101 run inside\|module\|amplifier\|other-select STEPS...` | what the driver of the Sub-GHz chip does to it and to its pins. The steps are at the top of [`src/cc1101.c`](src/cc1101.c) |
 | `cc1101 check inside\|module REGION EXTENDED BYPASS HERTZ...` | whether it may send there, with the number of the region that the factory wrote and the two settings |
 | `cc1101 real HERTZ...`, `cc1101 strength` | what the chip is really tuned to, and the dBm of each byte that it can say |
@@ -121,6 +128,11 @@ and one digit per pulse that says which value it is.
   what a reader gives.
 - **`lfrfid/files`**: the card in the file or `none`, and the file that saves it again. A space in a name is written `_`,
   except inside of files.
+- **`lfrfid_tools/t5577`** and **`lfrfid_tools/em4305`**: the name is the place, the data and the password. `field` is for
+  how many microseconds the field is on, and below zero for how many it is off.
+- **`lfrfid_tools/settings`**: the bits of each setting of a T5577 and an EM4305, in the word that has all of them.
+- **`lfrfid_tools/raw`**: the bytes of a recording, and its `waves` until the end or the first error. The writer of these
+  files drops the last buffer when a person stops it. In the ones here that buffer is there.
 - **`subghz/protocols`**: in the order in which they listen. The first one that knows a signal takes it, and all start again.
 - **`subghz/keys`**: the keys of makers, **all made up by us**. They open nothing. Real ones are not here and must not
   come here. The real names are all those that `keeloq.c` and `kinggates_stylo_4k.c` treat in a way of their own, but
@@ -136,7 +148,8 @@ and one digit per pulse that says which value it is.
   asks for 200 repeats (`subghz_txrx_tx_start`), and in some protocols a repeat has more than one round. Hormann HSM takes
   10 whatever it is asked. The command line and scripts ask for a number of their own. `after` is the file when sending
   changed it, which is how a rolling code goes on. `text` is what a person reads before that, and `heard_text` what
-  Momentum reads in the signal. `heard` is there when it is not the file. `heard_at_percent` says how much shorter or longer
+  Momentum reads in the signal. `heard` is there when it is not the file. `heard_later` is what else it hears in the
+  same signal, when one that is held can be read as two protocols. `heard_at_percent` says how much shorter or longer
   all pulses can be before nobody hears the remote or another protocol takes it first. Only 60 to 140 was tried, in steps
   of 4, so a range that ends there can go on. `up`, `down`, `left` and `right` are the file while that key is held, where
   it is not the one of OK. When the key is let go, the app puts the first button back (`subghz_scene_transmitter.c`).
@@ -188,6 +201,11 @@ and one digit per pulse that says which value it is.
 - **`nfc-felica/felica-cards`**, **`nfc-felica/tags`**, **`nfc-felica/slix-tags`**: a conversation as in `nfc-base/cards`, with the
   `file` of the card before it. The cards are made up.
 - **`nfc-felica/readings`**: a reading in the same way, the `secret` that the person knew, and the file that is `saved`.
+- **`nfc-chip/transfers`**: what `do` made the driver tell the chip. Each `spi` is one transfer, with what it `gives` back.
+  The chip only remembers what it is told, says at once that it did it, and starts with the registers of its data sheet.
+  `ticks` are the pulses that the driver plays itself, on a clock of 64 MHz. `heard` is what the caller gets, `error` the
+  number of a `FuriHalNfcError`. As a card of ISO15693, `hear` has a bit for each place where a pause can be, and as its
+  reader one for each half of a bit. The start of the chip is there once, in the first cases.
 - **`cc1101/transfers`**: each `event` is what happened next. A line of hex is one time that the chip was selected, and each
   word in it one call to the bus: an address and what is written there, or an order. What is read is written `00`.
   `switch` is the pin of the antenna, `c3` the one of a module's amplifier, `a4` the select pin that is kept high for the
@@ -264,7 +282,7 @@ their state machines. `nfc-felica` runs those as they are. There, a search for a
 the Flipper answers it and not the program, and the check of a Lite's memory (CRC_CHECK) is not asked for. Nor what the
 sub-GHz app keeps in memory from one press to the next, such as the way back from the programming mode of a BFT or a FAAC.
 "Edit counter" of the app is a few presses with steps of its own (`subghz_scene_signal_settings.c`): the oracle answers each,
-and none is recorded.
+and none is recorded. And `nfc-chip` has no time and no air: nothing is late, and nobody answers but the request.
 
 ARM can join a multiplication and an addition of floats into one step with one rounding, and x86 does not, so the last
 digit of a float can differ. `strtof` is glibc's.
@@ -314,6 +332,36 @@ Each has an input that shows it. We decide case by case whether to do the same.
   3. The checksum is over the wrong bit, so Momentum hears the card, but a door that looks at the parity does not have to.
   `lfrfid write Pyramid 1A008564` gave `082A9245` or `082A91A7` as block 4, and the second one is right. This is the one file
   that the [`Makefile`](Makefile) corrects, so the recorded cards have the right parities.
+- **The first bit of a Gallagher card is missing on an EM4305.** `protocol_gallagher_write_data` starts one bit too far,
+  so what the blank sends is no Gallagher card, and Momentum does not read it back.
+- **The digits of most HID cards are wrong.** `protocol_hid_generic_string_cat_protocol_bits` goes on four bits behind the
+  first digit, also when that one has fewer. The 42 bits of `5800856402FC` are `1800856402F`, and it shows `100215900BF`.
+- **One clean Idteck card in about twenty is read as another.** The decoders that expect the wave in the wrong place count
+  nine bits in a clean run of eight or more, so they hear a round of 65. Idteck has no parity, no checksum and no start
+  that has to come again, so the wrong number passes, comes first, and is the same in each round. `4944544BA3C2D00E` is
+  believed as `4944544BA3C2D007`, and 44 of 999 random ones went the same way.
+- **One PAC/Stanley card in 35 is never read.** `protocol_pac_stanley_decoder_feed` takes no pulse beyond 4,000 us. The last
+  letter is a checksum, and where it is 0x7E its six ones, its parity, its last bit and the eight ones of the next start are
+  one pulse of 4,096 us. `PAC/Stanley FB158F00` is such a card. So were 288 of 10,000 random ones, and none of them was
+  heard.
+- **Some InstaFob cards are read as a Noralsy card.** `InstaFob 00107060FFFBF3BB` is `Noralsy BB0000000000000000000000`, and
+  `InstaFob 00107060777614C9` is `Noralsy BB0A64800000000000000000`, again and again. The decoder of Noralsy looks at twelve
+  bits and at sums, and the zeros of an InstaFob add up.
+- **A Pyramid card may be heard as an AWID too.** `Pyramid 1AA223EF` gives `AWID 253B2838B000000000` in between, so neither
+  comes often enough in a row.
+- **Some cards are written well and never found again.** The app compares what it reads with the bytes as they were typed,
+  and not all of those reach the card. An AWID of a length that nobody has gets 26 and loses its last six bits, an FDX-A
+  gets its parities, a Keri its first bit, and an Idteck and an InstaFob the start that all of them have. Indala26, Paradox,
+  Gallagher and Radio Key have bits in the file that the card has no place for. `lfrfid write AWID 5800856402FC31EA7D` gives
+  the blocks of `1A00856402FC31EA40`, which Momentum reads, and still says that the card cannot be written.
+- **A card that nobody can read is written all the same.** Noralsy, Nexwatch and GProxII have sums that the write does not
+  correct. `lfrfid write Noralsy 000000000000000000000000` gives the blocks of a card that Momentum never hears.
+- **A write that sets a password cannot be tried again.** `lfrfid_worker_mode_write_and_set_pass_process` sends every block
+  with the password 0, first the one that locks the card and last the one that holds the password. From then on the card
+  ignores 0, so a block that was lost in between stays lost, however long the app goes on.
+- **An InstaFob that gets a password sends it to everybody.** It uses all blocks, and the password replaces the last.
+- **A raw recording loses its end, and its header decides how much memory is taken.** `lfrfid_raw_read_worker_thread` stops
+  without the buffer that is not full yet, and `lfrfid_raw_file_read_header` allocates as much as the file says.
 
 ### Sub-GHz
 
@@ -439,6 +487,17 @@ In these, Momentum takes what our own code does not:
 - **A number whose check byte is wrong is believed.** See `a number with a wrong check` in `nfc-base/readers`.
 - **Some cards of type B are not chosen.** One that has a byte more in its answer, and one that says how long a chain it
   takes. Both are in `nfc-base/readers`, and in ISO14443-3.
+- **A question of more than 31 bytes to a card of ISO15693 stops the device.** The driver codes it into 128 bytes, four for
+  each. `nfc-chip 200 init wake reader=v field ask=…` with 32 bytes does it.
+- **An emulated card of ISO15693 does not hear a reader that says a byte with each pause.** `zero_found` is never false
+  again after the first silence, so the next pause is a mistake. See `one of 256` in `nfc-chip/transfers`. The standard has
+  both codings, and a reader can choose.
+- **An emulated card of FeliCa works with other settings than the driver wants.** To become one it puts all registers back,
+  and what `furi_hal_nfc_init` set is gone: how much the field is loaded, the voltages at which a field is there and is
+  gone, and that the chip may get hot. See `a card of FeliCa`.
+- **The driver waits for ever for the end of an answer.** `furi_hal_nfc_wait_for_specific_irq` has a limit, and the wait
+  between the start and the end of a frame in `nfc_poller_trx_state_machine` has none. ST's library knows of frames so
+  damaged that the chip never says that they are over. Seen in the source.
 - **What does not fit in a card file goes away without a word.** A byte too many, a word with more than two letters
   (`4FyFD` is `4F`), and all that an ATS says when its `T0` is not there. We say what is wrong and in which line. And the
   lines have to be in order, as in a `.sub` file: with `SAK` before `ATQA` it does not open. Ours does.
