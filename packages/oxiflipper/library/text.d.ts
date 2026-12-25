@@ -87,6 +87,7 @@ declare var String: StringConstructor;
 
 interface Number {
   toString(radix?: number): string;
+  toLocaleString(): string;
   toFixed(digits?: number): string;
   toExponential(digits?: number): string;
   toPrecision(digits?: number): string;
@@ -212,7 +213,6 @@ interface RegExpStringIterator<T> extends IteratorObject<T, BuiltinIteratorRetur
 interface RegExp {
   exec(text: string): RegExpExecArray | null;
   test(text: string): boolean;
-  toString(): string;
   readonly source: string;
   readonly flags: string;
   readonly dotAll: boolean;

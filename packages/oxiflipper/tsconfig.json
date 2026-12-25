@@ -8,14 +8,15 @@
     "moduleDetection": "force",
     "allowImportingTsExtensions": true,
     "resolveJsonModule": false,
+    "noUncheckedSideEffectImports": true,
     "isolatedModules": true,
     "useDefineForClassFields": true,
     "noEmit": true,
 
     // The package has the library of the device. TypeScript's own has names that the device lacks.
     "noLib": true,
-    // Found beside this file, so that a copy of the folder is enough and nothing has to be installed.
-    "typeRoots": [".."],
+    // Found from this file, so that a copy of the folder is enough and nothing has to be installed.
+    "typeRoots": ["./types"],
     "types": ["oxiflipper"],
 
     "strict": true,

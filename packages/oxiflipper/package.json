@@ -5,20 +5,20 @@
   "description": "Types for scripts that run on a Flipper Zero with Oxiflipper",
   "license": "GPL-3.0-only AND Apache-2.0",
   "type": "module",
-  "types": "./index.d.ts",
+  "types": "./types/oxiflipper/index.d.ts",
   "exports": {
-    ".": { "types": "./index.d.ts" },
+    ".": { "types": "./types/oxiflipper/index.d.ts" },
     "./tsconfig.json": "./tsconfig.json",
     "./old-scripts.json": "./old-scripts.json",
     "./*": { "types": "./modules/*.d.ts" }
   },
   "files": [
-    "index.d.ts",
     "device.d.ts",
     "library",
     "modules",
     "old",
     "shared",
+    "types",
     "tsconfig.json",
     "old-scripts.json"
   ],
