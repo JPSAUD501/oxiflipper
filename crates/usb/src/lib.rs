@@ -3,9 +3,9 @@
 //! What a Flipper is to the computer at its cable: one thing at a time.
 //!
 //! [`Serial`] is one port or two, for the command line, for agents and for the bridge to a UART. [`Keyboard`] is also a
-//! mouse and media keys. [`SecurityKey`] is for logins, and [`Disk`] is an image file. Each starts from the hardware's
-//! driver and a [`Room`], and gives a [`Device`] that somebody has to run while the role lasts. Without any of them the
-//! computer sees nothing.
+//! mouse and media keys. [`SecurityKey`] is for logins, [`Disk`] is an image file, and [`CardReader`] has a smart card that
+//! is a program. Each starts from the hardware's driver and a [`Room`], and gives a [`Device`] that somebody has to run
+//! while the role lasts. Without any of them the computer sees nothing.
 //!
 //! [`Cable`] says whose turn it is: a job borrows the cable for its role, and when it ends or is dropped the command line
 //! gets it back.
@@ -19,11 +19,14 @@
 //! - Every report that the computer asks for is the one that it asked for.
 //! - A port that was open when the computer went to sleep is open when it wakes. There, it is dead until a program opens
 //!   it again.
+//! - The card reader says that it gives 5 V, where there it says that it gives none, and names no serial number, where
+//!   there it has one that cannot be read. It answers every message, and a card that was turned off is off.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
 mod cable;
+mod card_reader;
 mod device;
 mod disk;
 mod hid;
@@ -33,6 +36,7 @@ mod security_key;
 mod serial;
 
 pub use cable::{Cable, Loan};
+pub use card_reader::{CardReader, CardReaderState, READER, Slot, SmartCard};
 pub use device::{Device, Room};
 pub use disk::{Disk, DiskState, Ended};
 pub use embassy_usb::{

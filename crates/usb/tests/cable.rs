@@ -67,7 +67,10 @@ fn the_command_line_makes_room_for_a_job_and_comes_back() {
     assert!(log.borrow().is_empty(), "the command line never had to leave");
 
     // While the device is locked there is no command line, and a job still has its turn.
+    let mut closed = pin!(cable.closed());
+    assert!(poll_once(closed.as_mut()).is_pending());
     cable.close(true);
+    assert!(poll_once(closed.as_mut()).is_ready());
     goes_on();
     let mut disk = Box::pin(job("disk"));
     assert!(poll_once(disk.as_mut()).is_pending());

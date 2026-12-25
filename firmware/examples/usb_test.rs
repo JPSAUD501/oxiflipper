@@ -19,7 +19,7 @@ use embassy_stm32::{
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_hid::{Key, Keyboard as Keys, Name, Report, UsbIdentity};
-use oxiflipper_usb::{AsyncBlockDevice, Gone, Unsent};
+use oxiflipper_usb::{AsyncBlockDevice, Gone, READER, SmartCard, Unsent};
 use panic_probe as _;
 
 #[path = "../src/clock.rs"]
@@ -34,7 +34,7 @@ mod turns;
 #[path = "../src/usb.rs"]
 mod usb;
 
-use usb::{Cable, Disk, Keyboard, Reader, SecurityKey, Serial, Wires, Writer};
+use usb::{Cable, CardReader, Disk, Keyboard, Reader, SecurityKey, Serial, Wires, Writer};
 
 const NAME: Option<&str> = Some("usbmom-1");
 /// In beats of the core, 60 ms. The computer in the emulator asks something every 54.
@@ -44,6 +44,7 @@ const BLOCKS: usize = 48;
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 static WISH: Signal<CriticalSectionRawMutex, Wish> = Signal::new();
+static TAKEN_OUT: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 #[derive(Clone, Copy)]
 enum Wish {
@@ -60,6 +61,7 @@ enum Role {
     Keyboard,
     SecurityKey,
     Disk,
+    CardReader,
 }
 
 impl Wish {
@@ -70,6 +72,7 @@ impl Wish {
             b"n" => Self::Named,
             b"s" => Self::Role(Role::SecurityKey),
             b"d" => Self::Role(Role::Disk),
+            b"c" => Self::Role(Role::CardReader),
             b"x" => Self::Drops,
             b"l" => Self::Lock,
             _ => return None,
@@ -159,6 +162,7 @@ async fn play(role: Role, wires: &mut Wires, image: &mut Image) {
             };
             usb::disk(wires, NAME, "small", serve).await;
         }
+        Role::CardReader => usb::card_reader(wires, &READER, be_a_card).await,
     }
 }
 
@@ -223,6 +227,38 @@ async fn answer(mut key: SecurityKey<'_>) {
         }
     }
     let _: Result<(), Gone> = key.settle().await;
+}
+
+/// Turns each command round. After one that starts with a 0 it is taken out, and the reader goes a little later.
+struct Card;
+
+impl SmartCard for Card {
+    async fn turn_on(&mut self, room: &mut [u8]) -> usize {
+        room[..2].copy_from_slice(&[0x3B, 0]);
+        2
+    }
+
+    async fn answer(&mut self, command: &[u8], room: &mut [u8]) -> usize {
+        for (to, from) in room.iter_mut().zip(command) {
+            *to = !from;
+        }
+        room[command.len()..][..2].copy_from_slice(&[0x90, 0]);
+        if command[0] == 0 {
+            TAKEN_OUT.signal(());
+        }
+        command.len() + 2
+    }
+}
+
+async fn be_a_card(mut reader: CardReader<'_>) {
+    let slot = reader.slot();
+    slot.insert();
+    let end = async {
+        TAKEN_OUT.wait().await;
+        slot.remove();
+        Timer::after_secs(1).await;
+    };
+    select(reader.serve(&mut Card), end).await;
 }
 
 struct Image([u8; BLOCK * BLOCKS]);

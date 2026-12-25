@@ -228,6 +228,38 @@ def disk(flipper: Flipper) -> None:
     flipper.is_command_line()
 
 
+def ask_reader(computer: Computer, kind: int, data: bytes = b"") -> tuple[int, int, bytes]:
+    """What the slot has, with whether it was refused, then why, and what came back."""
+    message = struct.pack("<BIBB3x", kind, len(data), 0, 7) + data
+    for at in range(0, len(message), 64):
+        computer.write(1, message[at : at + 64])
+    answer = computer.read(2)
+    while len(answer) % 64 == 0:
+        answer += computer.read(2)
+    _, length, slot, number, has, why, _ = struct.unpack_from("<BIBBBBB", answer)
+    assert (length, slot, number) == (len(answer) - 10, 0, 7), answer.hex()
+    return has, why, answer[10:]
+
+
+def card_reader(flipper: Flipper) -> None:
+    with flipper.become(b"c") as computer:
+        # Nobody named it, it has no serial number, and it gives 5 V: see crates/usb/tests/roles.rs.
+        found, wanted = computer.describe(), upstream("card-reader")
+        assert found["device"] == wanted["device"][:14] + bytes(3) + wanted["device"][17:], found
+        assert found["configuration"] == wanted["configuration"][:23] + b"\1" + wanted["configuration"][24:], found
+        assert ask_reader(computer, 0x62) == (0, 0, b"\x3b\0")
+        # The second ends with its packet.
+        for length in (4, 54, 255):
+            question = b"\1" + os.urandom(length - 1)
+            assert ask_reader(computer, 0x6F, question) == (0, 0, bytes(byte ^ 0xFF for byte in question) + b"\x90\0")
+        assert ask_reader(computer, 0x63) == (1, 0, b"")
+        assert ask_reader(computer, 0x62) == (0, 0, b"\x3b\0")
+        ask_reader(computer, 0x6F, bytes(4))
+        assert ask_reader(computer, 0x65) == (2, 0, b""), "the card is out"
+        wait_until_gone(computer)
+    flipper.is_command_line()
+
+
 def pulled_cable(flipper: Flipper) -> None:
     """In the middle of a write that nobody takes, and of a read of the disk."""
     with flipper.computer() as computer:
@@ -290,6 +322,7 @@ STEPS: dict[str, Callable[[Flipper], None]] = {
     "a keyboard with another name": lambda flipper: keyboard(flipper, b"n", "keyboard-named"),
     "a security key": security_key,
     "a disk": disk,
+    "a card reader": card_reader,
     "a cable that is pulled": pulled_cable,
     "jobs that are dropped": dropped_jobs,
     "a lock": lock,

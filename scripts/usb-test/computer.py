@@ -94,7 +94,8 @@ class Computer:
             length, kind = whole[at : at + 2]
             if kind == 4:
                 interface = whole[at + 2]
-            elif kind == HID:
+            # A card reader has one of the same kind, and it is longer.
+            elif kind == HID and length == 9:
                 size = struct.unpack_from("<H", whole, at + 7)[0]
                 found["report map"] = self.descriptor(REPORT, 0, interface, size)
             at += length

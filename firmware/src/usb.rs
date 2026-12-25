@@ -29,6 +29,7 @@ pub type Writer<'d> = oxiflipper_usb::Writer<'d, Driver<'d>>;
 pub type Keyboard<'d> = oxiflipper_usb::Keyboard<'d, Driver<'d>>;
 pub type SecurityKey<'d> = oxiflipper_usb::SecurityKey<'d, Driver<'d>>;
 pub type Disk<'d> = oxiflipper_usb::Disk<'d, Driver<'d>>;
+pub type CardReader<'d> = oxiflipper_usb::CardReader<'d, Driver<'d>>;
 
 /// For a computer that stopped reading. One that reads takes a packet about every millisecond.
 const LAST_WORDS: Duration = Duration::from_millis(100);
@@ -109,7 +110,7 @@ pub async fn command_line(cable: &Cable, name: Option<&str>, session: impl Async
     }
 }
 
-/// One port, or two, of which the first is the command line.
+/// One port, or two, of which the first is the command line. That one has to go when the cable is [closed](Cable::closed).
 pub async fn serial<const PORTS: usize, R>(
     wires: &mut Wires,
     name: Option<&str>,
@@ -150,4 +151,15 @@ pub async fn disk<R>(
     let mut plugged = Plugged::new(wires).await;
     let (device, disk) = Disk::start(plugged.driver(), &mut room, name, image);
     during(device, job(disk)).await
+}
+
+pub async fn card_reader<R>(
+    wires: &mut Wires,
+    identity: &UsbIdentity,
+    job: impl for<'d> AsyncFnOnce(CardReader<'d>) -> R,
+) -> R {
+    let mut room = Room::default();
+    let mut plugged = Plugged::new(wires).await;
+    let (device, reader) = CardReader::start(plugged.driver(), &mut room, identity);
+    during(device, job(reader)).await
 }

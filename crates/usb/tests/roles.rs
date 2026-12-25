@@ -12,8 +12,8 @@ use embassy_futures::{
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_hid::{Buttons, Key, Keyboard as Keys, Lamps, Mouse, Name, Report, UsbIdentity, usb};
 use oxiflipper_usb::{
-    AsyncBlockDevice, Device, Disk, Ended, GAP, Gone, Keyboard, LineCoding, ParityType, Room, SecurityKey, Serial,
-    StopBits, Unsent,
+    AsyncBlockDevice, CardReader, Device, Disk, Ended, GAP, Gone, Keyboard, LineCoding, ParityType, READER, Room,
+    SecurityKey, Serial, SmartCard, StopBits, Unsent,
 };
 
 mod computer;
@@ -92,6 +92,18 @@ fn a_computer_reads_what_it_reads_from_momentum() {
         let (mut device, _disk) = Disk::start(Driver(cable.clone()), &mut room, NAME, "small");
         with(&mut device, cable.set_up()).await;
         assert_eq!(with(&mut device, cable.describe()).await, upstream("disk"));
+    });
+    run(async {
+        let cable = Cable::default();
+        let mut room = Room::default();
+        let (mut device, _reader) = CardReader::start(Driver(cable.clone()), &mut room, &READER);
+        with(&mut device, cable.set_up()).await;
+        // On purpose: nobody named it, it has no serial number, and it gives 5 V.
+        let mut wanted = upstream("card-reader");
+        wanted.get_mut("device").unwrap()[14..17].fill(0);
+        assert_eq!(std::mem::replace(&mut wanted.get_mut("configuration").unwrap()[23], 1), 0);
+        wanted.insert("languages".to_owned(), vec![4, 3, 9, 4]);
+        assert_eq!(with(&mut device, cable.describe()).await, wanted);
     });
 }
 
@@ -472,6 +484,78 @@ fn a_disk_is_the_image_until_it_is_ejected() {
             assert_eq!(ended, Ended::Gone);
         })
         .await;
+    });
+}
+
+/// Says its command again, and what the longest answer needs besides.
+struct Parrot;
+
+impl SmartCard for Parrot {
+    async fn turn_on(&mut self, room: &mut [u8]) -> usize {
+        room[..2].copy_from_slice(&[0x3B, 0]);
+        2
+    }
+
+    async fn answer(&mut self, command: &[u8], room: &mut [u8]) -> usize {
+        room[..command.len().min(256)].copy_from_slice(&command[..command.len().min(256)]);
+        room[256..].copy_from_slice(&[0x90, 0]);
+        258
+    }
+}
+
+/// The messages are as in the specification of USB for smart cards, version 1.10, sections 6.1 and 6.2.
+#[test]
+fn a_card_reader_answers_whatever_it_is_asked() {
+    run(async {
+        let cable = Cable::default();
+        let mut room = Room::default();
+        let (mut device, mut reader) = CardReader::start(Driver(cable.clone()), &mut room, &READER);
+        let slot = reader.slot();
+        let ask = async |kind: u8, slot: u8, own: u8, data: &[u8]| {
+            let mut message = vec![kind];
+            message.extend((data.len() as u32).to_le_bytes());
+            message.extend([slot, 7, own, 0, 0]);
+            message.extend(data);
+            for part in message.chunks(64) {
+                cable.write(0x01, part).await;
+            }
+            let mut answer = cable.read(0x82).await;
+            while answer.len().is_multiple_of(64) {
+                answer.extend(cable.read(0x82).await);
+            }
+            assert_eq!((answer[1..5].to_vec(), answer[6]), (((answer.len() - 10) as u32).to_le_bytes().to_vec(), 7));
+            (answer[0], answer[7], answer[8], answer[10..].to_vec())
+        };
+        let computer = async {
+            cable.set_up().await;
+            assert_eq!(cable.ask(0xA1, 0x02, 0, 0, 4).await, Ok(16_000_u32.to_le_bytes().to_vec()));
+            assert_eq!(ask(0x65, 0, 0, &[]).await, (0x81, 2, 0, vec![]), "nothing is there");
+            assert_eq!(ask(0x62, 0, 0, &[]).await, (0x80, 0x42, 0xFE, vec![]));
+
+            slot.insert();
+            assert_eq!(ask(0x65, 0, 0, &[]).await, (0x81, 0, 0, vec![]));
+            assert_eq!(ask(0x62, 0, 0, &[]).await, (0x80, 0, 0, vec![0x3B, 0]));
+            assert_eq!(ask(0x61, 0, 0, &[0x11, 0, 0, 10, 0]).await, (0x82, 0, 0, vec![0x11, 0, 0, 10, 0]));
+            // The longest command, and one that ends with its packet.
+            for length in [261, 54] {
+                let command: Vec<_> = (0..length).map(|at| at as u8).collect();
+                let (kind, has, why, answer) = ask(0x6F, 0, 0, &command).await;
+                assert_eq!((kind, has, why, answer.len()), (0x80, 0, 0, 258));
+                assert!(answer.starts_with(&command[..command.len().min(256)]) && answer.ends_with(&[0x90, 0]));
+            }
+
+            assert_eq!(ask(0x61, 0, 1, &[0; 7]).await, (0x82, 0x40, 7, vec![]), "T=1");
+            assert_eq!(ask(0x6F, 0, 0, &[0; 3000]).await, (0x80, 0x40, 1, vec![]), "too long");
+            assert_eq!(ask(0x6F, 1, 0, &[0; 4]).await, (0x80, 0x42, 5, vec![]), "another slot");
+            assert_eq!(ask(0x6B, 0, 0, &[1, 2]).await, (0x81, 0x40, 0, vec![]), "an unknown message");
+            assert_eq!(cable.tell(0x21, 0x01, 0, 0, &[]).await, Err(Refused));
+
+            assert_eq!(ask(0x63, 0, 0, &[]).await, (0x81, 1, 0, vec![]));
+            assert_eq!(ask(0x6F, 0, 0, &[0; 4]).await, (0x80, 0x41, 0xFE, vec![]), "it is off");
+            slot.remove();
+            assert_eq!(ask(0x65, 0, 0, &[]).await, (0x81, 2, 0, vec![]));
+        };
+        with(&mut device, select(reader.serve(&mut Parrot), computer)).await;
     });
 }
 

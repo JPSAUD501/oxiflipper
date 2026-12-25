@@ -67,6 +67,12 @@ impl<M: RawMutex, T: Rest> Cable<M, T> {
         self.until(Wishes::want_it).await;
     }
 
+    /// Ends when the device is locked, if the person did not allow the command line then. A job looks for it when one of
+    /// its ports is the command line, because [`recalled`](Self::recalled) says nothing to it.
+    pub async fn closed(&self) {
+        self.until(|wishes| wishes.is_closed).await;
+    }
+
     /// Takes the usual role away while the device is locked, if the person did not allow it there. A job that is under
     /// way goes on: the person started it.
     pub fn close(&self, is_closed: bool) {
