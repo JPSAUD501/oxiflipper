@@ -82,11 +82,20 @@ impl Checkout {
 
     /// The crates that `cargo device-lint` knows and [`EVERYTHING`] does not.
     pub fn not_measured(&self) -> Result<Vec<String>, Box<dyn Error>> {
-        let config = fs::read_to_string(self.root.join(".cargo/config.toml"))?;
-        let words =
-            config.lines().find(|line| line.starts_with("device-lint")).ok_or("there is no cargo device-lint")?;
-        let named = words.split_whitespace().filter_map(|word| word.strip_prefix("oxiflipper-"));
-        Ok(named.filter(|name| self.crates.iter().all(|one| one.name != *name)).map(String::from).collect())
+        let config: toml::Table = fs::read_to_string(self.root.join(".cargo/config.toml"))?.parse()?;
+        // Cargo takes an alias as one text or as a list of words.
+        let words: Vec<&str> = match config.get("alias").and_then(|aliases| aliases.get("device-lint")) {
+            Some(toml::Value::String(text)) => text.split_whitespace().collect(),
+            Some(toml::Value::Array(words)) => words.iter().filter_map(toml::Value::as_str).collect(),
+            _ => return Err("there is no cargo device-lint".into()),
+        };
+        let names = words.iter().filter_map(|word| word.trim_start_matches("--package=").strip_prefix("oxiflipper-"));
+        let names: Vec<&str> = names.collect();
+        if names.is_empty() {
+            return Err("cargo device-lint names no crate".into());
+        }
+        let is_measured = |name: &str| self.crates.iter().any(|one| one.name == name);
+        Ok(names.into_iter().filter(|name| !is_measured(name)).map(String::from).collect())
     }
 
     fn run(&self, build: Build<'_>, profile: &str) -> Result<Program, Box<dyn Error>> {
