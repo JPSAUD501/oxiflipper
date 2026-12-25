@@ -81,33 +81,29 @@ fn start() -> Packet {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SystemEvent {
     /// It is up, with Bluetooth or with ST's installer.
-    Up {
-        with_the_installer: bool,
-    },
+    Up { with_the_installer: bool },
     /// The pairings changed, from this address on and this long.
-    PairingsChanged {
-        address: u32,
-        length: u32,
-    },
+    PairingsChanged { address: u32, length: u32 },
     /// Something in it went wrong, with ST's number for it.
     Trouble(u8),
-    Other(u16),
+    /// Nothing that matters here.
+    Other,
 }
 
 impl SystemEvent {
-    /// The packet begins with the kind of the event, which is 0xFF for all of these, and its length.
-    pub fn read(packet: &[u8]) -> Option<Self> {
-        let [0xFF, _, low, high, rest @ ..] = packet else { return None };
-        Some(match (u16::from_le_bytes([*low, *high]), rest) {
+    /// A packet of the system channel. The ones of Bluetooth begin in the same way, with 0xFF and the length, so only the
+    /// channel tells them apart.
+    pub fn read(packet: &[u8]) -> Self {
+        let [0xFF, _, low, high, rest @ ..] = packet else { return Self::Other };
+        match (u16::from_le_bytes([*low, *high]), rest) {
             (0x9200, [with, ..]) => Self::Up { with_the_installer: *with != 0 },
             (0x9201, [why, ..]) => Self::Trouble(*why),
-            (0x9202, _) => {
-                let (address, rest) = rest.split_first_chunk()?;
-                let length = rest.first_chunk()?;
-                Self::PairingsChanged { address: u32::from_le_bytes(*address), length: u32::from_le_bytes(*length) }
-            }
-            (other, _) => Self::Other(other),
-        })
+            (0x9202, [a, b, c, d, e, f, g, h, ..]) => Self::PairingsChanged {
+                address: u32::from_le_bytes([*a, *b, *c, *d]),
+                length: u32::from_le_bytes([*e, *f, *g, *h]),
+            },
+            _ => Self::Other,
+        }
     }
 }
 

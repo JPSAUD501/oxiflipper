@@ -136,18 +136,18 @@ impl Stack {
 }
 
 impl Found {
-    /// How many words there are to read.
-    pub const WORDS: usize = 8;
+    /// How many words the second core may write. Bluetooth writes the first 8, and the installer writes all.
+    pub const WORDS: usize = 13;
 
     /// From the place in the shared memory where the second core writes it. The installer writes the same in another
     /// order, and says so in the first word.
     pub const fn read(words: &[u32; Self::WORDS]) -> Self {
         const BY_THE_INSTALLER: u32 = 0xA946_56B9;
         let (installer, installer_memory, version, memory, kind) = match *words {
-            [BY_THE_INSTALLER, _, _, installer, installer_memory, version, memory, kind] => {
+            [BY_THE_INSTALLER, _, _, installer, installer_memory, version, memory, kind, ..] => {
                 (installer, installer_memory, version, memory, kind)
             }
-            [_, installer, installer_memory, _, version, memory, kind, _] => {
+            [_, installer, installer_memory, _, version, memory, kind, ..] => {
                 (installer, installer_memory, version, memory, kind)
             }
         };

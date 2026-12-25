@@ -102,10 +102,7 @@ impl Flash {
 impl Writer<'_> {
     /// Every byte of these pages becomes 0xFF.
     pub async fn erase(&mut self, pages: impl IntoIterator<Item = Page>) -> Result<(), Fault> {
-        // It keeps some time free from the radio for this.
-        if self.line.is_up() {
-            self.line.erasing(true).await.map_err(Fault::SecondCore)?;
-        }
+        self.line.erasing(true).await.map_err(Fault::SecondCore)?;
         let mut result = Ok(());
         for page in pages {
             result = self
@@ -122,9 +119,7 @@ impl Writer<'_> {
             }
         }
         forget_what_was_read();
-        if self.line.is_up() {
-            self.line.erasing(false).await.map_err(Fault::SecondCore)?;
-        }
+        self.line.erasing(false).await.map_err(Fault::SecondCore)?;
         result
     }
 

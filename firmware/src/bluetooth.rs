@@ -386,7 +386,7 @@ fn tell(bluetooth: &Bluetooth, event: SystemEvent) {
             bluetooth.pairings.signal(Mailbox::known_up_to(address, length).max(before));
         }
         SystemEvent::Trouble(why) => defmt::error!("the second core has trouble: {=u8:#x}", why),
-        SystemEvent::Up { .. } | SystemEvent::Other(_) => {}
+        SystemEvent::Up { .. } | SystemEvent::Other => {}
     }
 }
 

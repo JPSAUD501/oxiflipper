@@ -82,6 +82,8 @@ struct Report {
     flash_faults: AtomicU32,
     key_faults: AtomicU32,
     has_own_key: AtomicU32,
+    /// [`SEALED`] under the key of the first slot.
+    sealed: [AtomicU32; 8],
     random: [AtomicU32; 4],
     /// The pairings as `.bt.keys` has them. run.py can leave one here before the first key.
     file_length: AtomicU32,
@@ -102,6 +104,7 @@ static REPORT: Report = Report {
     flash_faults: AtomicU32::new(0),
     key_faults: AtomicU32::new(0),
     has_own_key: AtomicU32::new(0),
+    sealed: [const { AtomicU32::new(0) }; 8],
     random: [const { AtomicU32::new(0) }; 4],
     file_length: AtomicU32::new(0),
     file: [const { AtomicU8::new(0) }; Pairings::LONGEST],
@@ -186,7 +189,7 @@ async fn person(keys: Keys, parts: &'static Parts) {
 
     let mut is_keyboard = false;
     let mut has_beacon = false;
-    let mut before = [true; 6];
+    let mut before = [false; 6];
     let mut look = Ticker::every(Duration::from_millis(20));
     loop {
         look.next().await;
@@ -215,8 +218,8 @@ async fn person(keys: Keys, parts: &'static Parts) {
             bluetooth.order(Order::Beacon(beacon().filter(|_| has_beacon))).await;
         }
         if back {
-            bluetooth.order(Order::Answer(false)).await;
-            bluetooth.order(Order::Disconnect).await;
+            let is_comparing = REPORT.state.load(Relaxed) == state::COMPARES_CODES;
+            bluetooth.order(if is_comparing { Order::Answer(false) } else { Order::Disconnect }).await;
         }
         if ok {
             match REPORT.state.load(Relaxed) {
@@ -406,6 +409,9 @@ const KNOWN: [(u128, u128, u128); 10] = [
     (0x4f3c4377deed79a18d4c1ffddb96872e, 0x77b81b90b4b732768f8a5706c7dd0890, 0xc9f703f16c65ad4974be0054fda69c32),
 ];
 
+/// It goes under a key and comes back. The start is what comes first.
+const SEALED: ([u8; 16], [Block; 2]) = (*b"what comes first", [*b"two blocks, each", *b" after the other"]);
+
 async fn try_the_keys(parts: &Parts) {
     /// Each four bytes the other way round, which is the order of the standard.
     fn turned(block: u128) -> Block {
@@ -416,18 +422,29 @@ async fn try_the_keys(parts: &Parts) {
     let (secrets, core) = (&parts.secrets, &parts.second_core);
     for (at, (start, block, answer)) in (1..).zip(KNOWN) {
         let slot = defmt::unwrap!(Slot::new(at));
-        for (direction, from, to) in [(Direction::Encrypt, block, answer), (Direction::Decrypt, answer, block)] {
-            let mut blocks = [turned(from)];
-            let is_right = match secrets.open(core, slot, direction, &turned(start)).await {
-                Ok(mut cipher) => {
-                    cipher.go_on(&mut blocks);
-                    // Dropped with the key inside every other time, as when somebody goes back.
-                    (at % 2 == 0 || cipher.close().await.is_ok()) && blocks == [turned(to)]
+        let mut blocks = [turned(block)];
+        let mut is_right = match secrets.open(core, slot, Direction::Encrypt, &turned(start)).await {
+            Ok(mut cipher) => {
+                cipher.go_on(&mut blocks);
+                // Dropped with the key inside every other time, as when somebody goes back.
+                (at % 2 == 0 || cipher.close().await.is_ok()) && blocks == [turned(answer)]
+            }
+            Err(_) => false,
+        };
+        let (start, mut blocks) = SEALED;
+        for direction in [Direction::Encrypt, Direction::Decrypt] {
+            match secrets.open(core, slot, direction, &start).await {
+                // One at a time, because each depends on the one before.
+                Ok(mut cipher) => blocks.chunks_mut(1).for_each(|block| cipher.go_on(block)),
+                Err(_) => is_right = false,
+            }
+            if at == 1 && direction == Direction::Encrypt {
+                for (to, word) in REPORT.sealed.iter().zip(blocks.as_flattened().as_chunks().0) {
+                    to.store(u32::from_le_bytes(*word), Relaxed);
                 }
-                Err(_) => false,
-            };
-            REPORT.key_faults.fetch_add((!is_right).into(), Relaxed);
+            }
         }
+        REPORT.key_faults.fetch_add((!is_right || blocks != SEALED.1).into(), Relaxed);
     }
     let has = async |number| secrets.has_key(core, defmt::unwrap!(Slot::new(number))).await;
     REPORT.key_faults.fetch_add((has(100).await != Ok(false)).into(), Relaxed);

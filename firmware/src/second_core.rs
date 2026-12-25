@@ -252,13 +252,15 @@ pub struct Line {
     /// None while it is not running.
     channel: Option<IpccTxChannel<'static>>,
     is_silent: bool,
+    /// It is ST's installer, which has no radio and does not know what the flash is needed for.
+    is_the_installer: bool,
     /// Whoever erased the flash was dropped before the end.
     is_erasing: bool,
 }
 
 impl SecondCore {
     pub const fn new() -> Self {
-        Self { line: Mutex::new(Line { channel: None, is_silent: false, is_erasing: false }) }
+        Self { line: Mutex::new(Line { channel: None, is_silent: false, is_the_installer: false, is_erasing: false }) }
     }
 
     /// Once whoever has it is done.
@@ -268,13 +270,10 @@ impl SecondCore {
 }
 
 impl Line {
-    pub const fn is_up(&self) -> bool {
-        self.channel.is_some()
-    }
-
-    /// Before the first page of the flash is erased, and after the last.
+    /// Before the first page of the flash is erased, and after the last. The radio keeps some time free for it.
     pub async fn erasing(&mut self, is_on: bool) -> Result<(), Fault> {
-        if self.is_erasing != is_on {
+        let has_a_radio = self.channel.is_some() && !self.is_the_installer;
+        if has_a_radio && self.is_erasing != is_on {
             self.is_erasing = true;
             self.ask(System::Erasing(is_on)).await?;
             self.is_erasing = is_on;
@@ -391,7 +390,8 @@ impl Mailbox {
             // It wants to keep this one (ST's `shci_tl.h`).
             channels.read = None;
         }
-        (line.channel, line.is_erasing) = (Some(system), false);
+        line.channel = Some(system);
+        (line.is_the_installer, line.is_erasing) = (is_the_installer, false);
         Ok(Started { found: Found::read(&shared().about.get()), is_the_installer })
     }
 
@@ -465,14 +465,15 @@ impl Channels {
         // A flag stays up until its queue is empty, so nothing is lost when this is dropped halfway.
         let radio = self.events.receive(|| shared().radio_events.take());
         let system = self.system_events.receive(|| shared().system_events.take());
-        let (Either::First(packet) | Either::Second(packet)) = select(radio, system).await;
+        let heard = select(radio, system).await;
+        let (Either::First(packet) | Either::Second(packet)) = heard;
         let event = shared().event_at(packet);
         // An answer to a command has a place of its own, and is not one that goes back.
         let is_answer = matches!(event, [0x0E | 0x0F, ..]);
         self.read = (!is_answer).then_some(packet);
-        match SystemEvent::read(event) {
-            Some(system) => Heard::System(system),
-            None => Heard::Radio(event),
+        match heard {
+            Either::First(_) => Heard::Radio(event),
+            Either::Second(_) => Heard::System(SystemEvent::read(event)),
         }
     }
 }
@@ -504,7 +505,8 @@ fn let_it_run() {
     embassy_stm32::pac::PWR.cr4().modify(|w| w.set_c2boot(true));
 }
 
-/// The devices that the second core knows, as only it can read them. The second core waits while somebody has this.
+/// The devices that the second core knows, as only it can read them. The second core waits while somebody has this. There
+/// is nothing in it when what is installed leaves us no room.
 pub struct Known(#[expect(dead_code, reason = "it is given back when this is dropped")] Held);
 
 impl Known {
@@ -517,8 +519,11 @@ impl Known {
         }
     }
 
-    fn bytes(&mut self) -> &mut [u8; Pairings::MOST_DEVICE_BYTES] {
-        // SAFETY: the semaphore keeps the other core out, and there is one of this at a time.
+    fn bytes(&mut self) -> &mut [u8] {
+        if !has_room() {
+            return &mut [];
+        }
+        // SAFETY: it is ours. The semaphore keeps the other core out, and there is one of this at a time.
         unsafe { &mut *shared().pairings.get() }
     }
 
