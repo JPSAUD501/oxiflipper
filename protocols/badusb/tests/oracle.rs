@@ -51,11 +51,47 @@ impl Script {
         let lines: Vec<&str> = self.lines.iter().map(|line| line.trim()).filter(|line| !line.is_empty()).collect();
         lines.windows(2).any(|pair| pair[0].starts_with(first) && pair[1].starts_with(second))
     }
+
+    /// Whether something is typed after a HOLD.
+    fn types_while_it_holds(&self) -> bool {
+        let does_not_type = ["HOLD", "RELEASE", "DELAY", "REM", "WAIT_FOR", "DEFAULT", "STRING_DELAY", "STRINGDELAY"];
+        let mut lines = self.lines.iter().map(|line| line.trim()).skip_while(|line| !line.starts_with("HOLD"));
+        lines.any(|line| !line.is_empty() && !does_not_type.iter().any(|word| line.starts_with(word)))
+    }
+
+    /// The first RELEASE with no HOLD left for it, from 1 on.
+    fn lets_go_of_nothing(&self) -> Option<u32> {
+        let mut held = 0;
+        let lines = self.lines.iter().zip(1..);
+        let mut held_after = lines.map(|(line, number)| {
+            held += i32::from(line.starts_with("HOLD")) - i32::from(line.starts_with("RELEASE"));
+            (held, number)
+        });
+        held_after.find(|(held, _)| *held < 0).map(|(_, number)| number)
+    }
+
+    fn holds_twice(&self) -> bool {
+        let holds: Vec<&String> = self.lines.iter().filter(|line| line.starts_with("HOLD")).collect();
+        holds.iter().enumerate().any(|(at, line)| holds[..at].contains(line))
+    }
+
+    /// How many of the first lines Momentum counts. It takes two empty lines for one, and one for none.
+    fn counted_by_momentum(&self, lines: u32) -> u32 {
+        let mut counted = 0;
+        let mut is_after_an_empty_one = false;
+        for line in self.lines.iter().take(lines as usize) {
+            is_after_an_empty_one = line.is_empty() && !is_after_an_empty_one;
+            counted += u32::from(!is_after_an_empty_one);
+        }
+        counted
+    }
 }
 
 const SPECIAL: &str = "DOWN LEFT RIGHT UP ENTER PAUSE CAPSLOCK DELETE BACKSPACE END ESC HOME INSERT PAGEUP PAGEDOWN \
                        PRINTSCREEN SCROLLLOCK SPACE TAB MENU F1 F12 F13 F24";
 const MEDIA: &str = "POWER SLEEP HOME BACK PLAY NEXT_TRACK MUTE VOLUME_UP VOLUME_DOWN BRIGHT_UP FN";
+
+const HELD: &str = "[a-z0-9]|CTRL|SHIFT|ALT|GUI|ENTER|LEFTCLICK|RIGHTCLICK";
 
 fn any_line() -> impl Strategy<Value = String> {
     let one_of = |words: &'static str| prop::sample::select(words.split_whitespace().collect::<Vec<_>>());
@@ -65,7 +101,6 @@ fn any_line() -> impl Strategy<Value = String> {
         .prop_map(|all| all.into_iter().map(|(modifier, after)| modifier + &after).collect::<String>());
     let way = || prop_oneof![9 => -127..=127, 1 => -1000..=1000];
     let time = || prop_oneof![19 => 1..400_u32, 1 => Just(0)];
-    let held = prop_oneof![letter.prop_map(|key| key), "(CTRL|SHIFT|ALT|GUI|ENTER|LEFTCLICK|RIGHTCLICK)"];
     prop_oneof![
         4 => "STRING(LN)? [ -~]{1,12}",
         4 => one_of(SPECIAL).prop_map(str::to_owned),
@@ -75,7 +110,7 @@ fn any_line() -> impl Strategy<Value = String> {
         1 => ("(DEFAULT_STRING_DELAY|DEFAULTSTRINGDELAY|STRING_DELAY|STRINGDELAY)", time())
             .prop_map(|(command, time)| format!("{command} {time}")),
         2 => (1..4_u32).prop_map(|times| format!("REPEAT {times}")),
-        2 => ("(HOLD|RELEASE)", held).prop_map(|(command, key)| format!("{command} {key}")),
+        2 => ("(HOLD|RELEASE)", HELD).prop_map(|(command, key)| format!("{command} {key}")),
         1 => "SYSRQ [a-z]",
         1 => "ALTCHAR [0-9]{1,4}",
         1 => "ALT(STRING|CODE) [ -~]{1,6}",
@@ -92,6 +127,13 @@ fn any_line() -> impl Strategy<Value = String> {
         1 => "(ENTER|TAB|MEDIA MUTE|DELAY 10|ALTCHAR 65) {1,2}[ -~]{0,8}",
         1 => "[A-Z]{2,8}",
     ]
+}
+
+/// A line, or a few of them that say more together.
+fn any_lines() -> impl Strategy<Value = Vec<String>> {
+    let held_for_a_while = (HELD, 1..400_u32)
+        .prop_map(|(key, time)| vec![format!("HOLD {key}"), format!("DELAY {time}"), format!("RELEASE {key}")]);
+    prop_oneof![19 => any_line().prop_map(|line| vec![line]), 1 => held_for_a_while]
 }
 
 /// Momentum repeats a REPEAT for ever, and there is nothing to learn from that.
@@ -141,8 +183,60 @@ impl Subject for Scripts {
             is: |script, _, _| script.has_after("REM", "REPEAT"),
         },
         Difference {
+            why: "empty lines are not what REPEAT repeats, and two of them are for Momentum",
+            is: |script, _, _| {
+                let mut lines = script.lines.windows(3);
+                lines.any(|three| three[0].is_empty() && three[1].is_empty() && three[2].starts_with("REPEAT"))
+            },
+        },
+        Difference {
             why: "what is held stays held until it is let go of, whatever is typed in between",
-            is: |script, _, _| script.has(|line| line.starts_with("HOLD") || line.starts_with("RELEASE")),
+            is: |script, _, _| script.types_while_it_holds(),
+        },
+        Difference {
+            why: "to let go of what is not held does no harm, and Momentum stops when nothing is held at all",
+            is: |script, _, theirs| {
+                let line = script.lets_go_of_nothing().map(|line| script.counted_by_momentum(line));
+                line.is_some_and(|line| theirs.1 == format!("script error in line {line}"))
+            },
+        },
+        Difference {
+            why: "a key that is down is not pressed again, and Momentum gives it a second place",
+            is: |script, _, _| script.holds_twice(),
+        },
+        Difference {
+            why: "nothing stays down in a pause",
+            is: |script, ours, theirs| {
+                (ours.1.as_str(), theirs.1.as_str()) == ("paused", "paused")
+                    && ours.0.starts_with(&theirs.0)
+                    && script.has(|line| line.starts_with("HOLD"))
+            },
+        },
+        Difference {
+            why: "what is held is not let go of when nobody listens any more, and Momentum says so to nobody",
+            is: |script, ours, theirs| {
+                (ours.1.as_str(), theirs.1.as_str()) == ("not connected", "not connected")
+                    && theirs.0.starts_with(&ours.0)
+                    && script.has(|line| line.starts_with("HOLD"))
+            },
+        },
+        Difference {
+            why: "what is held is let go of when the script ends, and by Momentum after one more default delay",
+            is: |script, ours, theirs| {
+                let reports = |typed: &str| -> Vec<String> {
+                    typed.split(' ').filter(|word| !word.starts_with('+')).map(str::to_owned).collect()
+                };
+                script.has(|line| line.starts_with("HOLD"))
+                    && script.has(|line| line.starts_with("DEFAULT_DELAY") || line.starts_with("DEFAULTDELAY"))
+                    && ours.1 == theirs.1
+                    && reports(&ours.0) == reports(&theirs.0)
+            },
+        },
+        Difference {
+            why: "a button of the mouse does not outlive the script, and by cable Momentum forgets it",
+            is: |script, _, _| {
+                script.link == Link::Usb && script.has(|line| line.starts_with("HOLD") && line.ends_with("CLICK"))
+            },
         },
         Difference {
             why: "a long way of the mouse is cut into parts, and Momentum goes only what is left of it",
@@ -155,7 +249,7 @@ impl Subject for Scripts {
             why: "a wait for the person can be paused, and Momentum does not hear that key there",
             is: |script, ours, theirs| {
                 script.has(|line| line.starts_with("WAIT_FOR"))
-                    && ours.0 == theirs.0
+                    && ours.0.starts_with(&theirs.0)
                     && (ours.1.as_str(), theirs.1.as_str()) == ("paused", "wait for button")
             },
         },
@@ -173,8 +267,8 @@ impl Subject for Scripts {
         // At a tenth of a second, because Momentum only looks up then.
         let event = (1..15_u32, prop::sample::select(&[Event::Ok, Event::Pause, Event::Disconnect][..]));
         let event = prop::option::weighted(0.4, event.prop_map(|(at, event)| (at * 100, event)));
-        (link, prop::collection::vec(any_line(), 1..7), event)
-            .prop_map(|(link, lines, event)| Script { link, lines: without_endless(lines), event })
+        (link, prop::collection::vec(any_lines(), 1..7), event)
+            .prop_map(|(link, lines, event)| Script { link, lines: without_endless(lines.concat()), event })
             .boxed()
     }
 
@@ -188,9 +282,7 @@ impl Subject for Scripts {
             Some(End::Disconnected) => "not connected".to_owned(),
             Some(End::Unreadable) => "file error".to_owned(),
             Some(End::Fault(Place { line, .. }, _)) => {
-                // Momentum does not count the lines that are empty.
-                let empty = script.lines.iter().take(line as usize).filter(|line| line.is_empty()).count();
-                format!("script error in line {}", line as usize - empty)
+                format!("script error in line {}", script.counted_by_momentum(line))
             }
             None if script.event.is_some_and(|(_, event)| matches!(event, Event::Pause)) => "paused".to_owned(),
             None => "wait for button".to_owned(),

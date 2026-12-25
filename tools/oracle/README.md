@@ -104,8 +104,8 @@ fail. Where Momentum crashes, or its C does not say what comes out, there is not
 `answer_reader` in the same crate lets our own card answer Momentum's reader, frame after frame. For our own reader, ask
 `nfc emulate` with the frames so far: the same request always gets the same answers.
 
-To see that a comparison sees something, break our code on purpose and run it. One that finds nothing then is not worth
-having.
+To see that a comparison sees something, break our code on purpose and run it. When it finds nothing, its inputs do not
+get there, or a difference on the list takes in too much.
 
 [Every night](../../.github/workflows/nightly.yml) CI does this with 50,000 other inputs for each comparison, and records
 everything again with another build. No pull request waits for it.
@@ -379,7 +379,8 @@ the cases, with what we type instead.
 - **A long way of the mouse is cut off.** `MOUSEMOVE 300 -200` moves by 44 and 56. `MOUSEMOVE  10 20`, with two spaces,
   moves by 10 and 10.
 - **A seventh key is lost without a word** when six are held and a text is typed.
-- **`REPEAT` after a comment repeats the comment,** and one `REPEAT` after another never ends: `a`, `REPEAT 2`, `REPEAT 1`.
+- **`REPEAT` after a comment repeats the comment,** and after two empty lines it repeats nothing. One `REPEAT` after
+  another never ends: `a`, `REPEAT 2`, `REPEAT 1`.
 - **`SYSRQ` takes the key from the layout.** Linux knows it by its place, so `SYSRQ b` is another request on other
   layouts.
 - **A script from Windows has `\r` in its Bluetooth name,** and one that starts with a byte order mark loses its first line.
