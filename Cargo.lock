@@ -1646,6 +1646,13 @@ dependencies = [
 name = "oxiflipper-area-ibutton"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ibutton",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -1793,9 +1800,13 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-gallery",
  "oxiflipper-golden",
+ "oxiflipper-ibutton",
  "oxiflipper-infrared",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-signal",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 

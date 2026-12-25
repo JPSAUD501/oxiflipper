@@ -14,7 +14,7 @@ oxiflipper_ui::areas! {
     subghz: Subghz = oxiflipper_area_subghz::Subghz;
     nfc: Nfc = oxiflipper_area_nfc::Nfc;
     rfid: Rfid = oxiflipper_area_rfid::Rfid;
-    ibutton: Ibutton = oxiflipper_area_ibutton::Ibutton;
+    ibutton: Ibutton = oxiflipper_area_ibutton::Ibutton, begun;
     files: Files = oxiflipper_area_files::Files, begun;
     badusb: Badusb = oxiflipper_area_badusb::Badusb;
     computer: Computer = oxiflipper_area_computer::Computer;

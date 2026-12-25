@@ -1,0 +1,53 @@
+{
+  "name": "tag.contents",
+  "description": "Reads a part of the memory of a card or a key that is saved.",
+  "effect": "READS",
+  "longestMs": 10000,
+  "isPlanned": true,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "from": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "contents": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 344,
+        "description": "As many as there are from there on, and 256 at most."
+      },
+      "total": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Of all of the memory."
+      }
+    },
+    "required": [
+      "from",
+      "contents",
+      "total"
+    ]
+  }
+}

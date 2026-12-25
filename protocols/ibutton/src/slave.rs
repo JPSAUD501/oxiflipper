@@ -152,6 +152,11 @@ impl<'a> Slave<'a> {
         self.news.take()
     }
 
+    /// Whether the reader told it to go on at overdrive speed, so that the driver has no time to lose.
+    pub const fn is_fast(&self) -> bool {
+        self.is_fast
+    }
+
     /// For how long to pull the wire too when the reader pulls it the next time. None is not at all.
     pub fn answer(&self) -> Option<u32> {
         let bit = match self.talk {

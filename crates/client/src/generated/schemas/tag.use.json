@@ -1,0 +1,48 @@
+{
+  "name": "tag.use",
+  "description": "Is a card or a key for whatever reader it is held to.",
+  "effect": "SENDS",
+  "longestMs": 600000,
+  "isPlanned": true,
+  "tool": "send",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "A saved one. When it is empty, `kind` and `number` say what it is."
+      },
+      "kind": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "number": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 24
+      },
+      "seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "0 is until somebody stops it."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "asked": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How often a reader asked for the number and got it. Not every kind can know."
+      }
+    },
+    "required": [
+      "asked"
+    ]
+  }
+}
