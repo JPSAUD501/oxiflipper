@@ -5,7 +5,7 @@
 
 use oxiflipper_client::{
     oxi::{Event, Message as Ours, event, message::Body},
-    pb::{CommandStatus as Status, Main, main::Content},
+    pb::{CommandStatus as Status, Empty, Main, main::Content},
     pb_app, pb_gui, pb_storage as storage, pb_system as system, result,
 };
 use oxiflipper_link::{Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, SessionId, Ticket};
@@ -907,6 +907,53 @@ fn a_message_that_is_not_understood_ends_nothing_and_one_that_is_none_ends_the_s
         let said = Main::decode_length_delimited(&room[..length]).expect("a message");
         assert_eq!((said.command_id, said.command_status()), (0, Status::ErrorDecode));
         assert_eq!(device.settle(), [Did::Close(id)]);
+    }
+}
+
+/// What Momentum's own test sends to a session (`test_ping` and `test_rpc_feed_rubbish`), and what it expects of one.
+#[test]
+fn pings_and_rubbish_are_answered_as_upstream_answers_them() {
+    let data = |command_id: u32| command_id.to_le_bytes().to_vec();
+    let ping = |id| old(id, Content::SystemPingRequest(system::PingRequest { data: data(id) }));
+    let pong = |id| old(id, Content::SystemPingResponse(system::PingResponse { data: data(id) }));
+    let failed = |id, status: Status| Main { command_status: status.into(), ..old(id, Content::Empty(Empty {})) };
+    let numbers = [0, 1, 0, 500, u32::MAX, 700, 1];
+    let answered = (numbers.map(ping).to_vec(), numbers.map(pong).to_vec());
+    let not_for_a_device = [8, 9].map(|id| failed(id, Status::ErrorNotImplemented)).to_vec();
+    for (rubbish, length, (before, mut expected)) in [
+        (&b"\x12\x30rubbi\x42sh\0"[..], 50, (vec![], vec![])),
+        (b"\x02\x02\x02\x05\x99\x01\0", 30, (vec![ping(2)], vec![pong(2)])),
+        (b"\x99\x02\x02\x05\x99\x01\0", 300, answered),
+        (b"\x01\x99\x02\x05\x99\x01\0", 300, (vec![], vec![])),
+        (b"\x12\x30rubbi\x42sh\0", 50, (vec![pong(8), pong(9)], not_for_a_device)),
+    ] {
+        let mut device = Device::new();
+        let (id, other) = (device.paired(), device.paired_as("another", [8; 16], ASKS));
+        for main in before {
+            assert_eq!(device.send(id, main), []);
+        }
+        let rubbish: Vec<u8> = rubbish.iter().copied().cycle().take(length).collect();
+        assert_eq!(device.send_bytes(id, &rubbish), []);
+        assert_eq!(device.send(id, ping(3)), []);
+
+        let (mut bytes, mut packet, mut did) = (Vec::new(), [0; 64], Vec::new());
+        while did.is_empty() {
+            let length = device.link.take(id, &mut packet);
+            bytes.extend_from_slice(&packet[..length]);
+            did = device.settle();
+        }
+        assert_eq!(did, [Did::Close(id)]);
+        let mut bytes = bytes.as_slice();
+        let said: Vec<Main> = std::iter::from_fn(|| {
+            (!bytes.is_empty()).then(|| Main::decode_length_delimited(&mut bytes).expect("a message"))
+        })
+        .collect();
+        expected.push(failed(0, Status::ErrorDecode));
+        assert_eq!(said, expected);
+
+        // Nobody else hears of it.
+        device.send(other, ping(4));
+        assert_eq!(device.received(other), [pong(4)]);
     }
 }
 
