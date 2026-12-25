@@ -3,10 +3,9 @@
 use crate::{
     canvas::{Area, Canvas},
     drawing,
-    frame::Fit,
+    frame::{Fit, Ink},
     keys::{HOLD, Key},
     letters::{Align, Weight},
-    message::Progress,
     {Drawing, Icon},
 };
 
@@ -32,44 +31,105 @@ const HELD: Drawing = drawing!(
     ".###......."
 );
 
+/// The same while it is too early for it: see [`Moment::too_early`](crate::Moment::too_early).
+const EARLY_PRESS: Drawing = drawing!(
+    ".###."
+    "#...#"
+    "#...#"
+    "#...#"
+    ".###."
+);
+const EARLY_HELD: Drawing = drawing!(
+    ".###......."
+    "#...#.#####"
+    "#...#.#...#"
+    "#...#.#####"
+    ".###......."
+);
+
+/// Right, before its word, and while it is too early for it.
+const GO: Drawing = drawing!("#..." "##.." "###." "####" "###." "##.." "#...");
+const EARLY_GO: Drawing = drawing!("#..." "##.." "#.#." "#..#" "#.#." "##.." "#...");
+
+/// What the person does with OK for it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Takes {
+    Press,
+    /// It has to stay down for [`HOLD`]. This is for what skips the screen that would ask: a gate that opens from a
+    /// list, everything that was typed and goes at once.
+    Hold,
+    /// It starts as OK goes down, and what lasts goes on until it is up, as with any remote. The screen gets a
+    /// [`Touch::Hold`](crate::Touch::Hold) and a [`Touch::Release`](crate::Touch::Release).
+    Down,
+}
+
 /// What OK does here. Drawing it is what makes OK do it: a screen asks [`Frame::offers`](crate::Frame::offers) about a
 /// touch, so what it says and what it does are the same.
 #[derive(Clone, Copy)]
 pub struct Action<'a> {
     pub label: &'a str,
-    /// It takes a held key, for what cannot be taken back: a signal that opens a gate, a file that is deleted.
-    pub held: bool,
-    /// It makes the device act on something else: a radio, a reader, a computer. The shell only lets out what began with
-    /// one of these.
+    pub takes: Takes,
+    /// It makes the device act on something else: a radio, a reader, a computer. The shell only lets out what began
+    /// with one of these.
     pub sends: bool,
+    /// It cannot be taken back, gives something away, or keeps something under the name that is there.
+    pub commits: bool,
+}
+
+/// What has to be on the picture before an action counts. OK, the arrows and the marks of all of them go by this.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Needs {
+    Nothing,
+    /// Our words, clear and whole. If what it acts on has a name, the person could read all of it.
+    Words,
+    /// The same, and there has to be a [`Name`](crate::Name): two gates have the same words.
+    Name,
 }
 
 /// What a key does on a picture, to be compared with what it does on another one.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Meaning {
-    pub held: bool,
+    pub takes: Takes,
     pub sends: bool,
+    pub commits: bool,
+    /// What the person does with the key does not say it: a press deletes, too.
+    pub needs: Needs,
     /// Again and again while the key is down.
     pub(crate) repeats: bool,
-    /// What it does, to what, and with which value, each in short. They are apart, because a room with the name "Hall" and
-    /// the value "Bedroom" is not the other way round.
+    /// What it does, to what, and with which value, each in short. They are apart, because a room with the name "Hall"
+    /// and the value "Bedroom" is not the other way round.
     pub(crate) label: u32,
     pub(crate) target: u32,
     pub(crate) values: u32,
 }
 
-/// What an arrow sends as its key goes down.
+/// What an arrow does as its key goes down, when that is more than to go through what is on the screen.
 #[derive(Clone, Copy)]
-pub(crate) struct Sends<'a> {
-    pub words: &'a str,
+pub(crate) struct Aside<'a> {
+    pub action: Action<'a>,
+    /// It is for the value that the person saw, as OK is. Without this it goes on from whatever is there by then.
+    pub is_for_value: bool,
     /// Again and again while it is down. More of something does, and what turns a thing on and off does not.
     pub repeats: bool,
 }
 
+impl<'a> Aside<'a> {
+    /// A command of a remote.
+    pub const fn sends(words: &'a str, repeats: bool) -> Self {
+        Self { action: Action::press(words).sends(), is_for_value: false, repeats }
+    }
+}
+
 impl Meaning {
-    /// Whether both do the same to the same thing, whatever else there is to know about it.
+    /// Whether both do the same to the same thing, whatever else there is to know about it. A list takes a held key for
+    /// what the screen of the thing does at once.
     pub fn is_for_the_same(self, other: Self) -> bool {
-        Self { values: other.values, ..self } == other
+        Self { values: other.values, ..self }.is_like(other)
+    }
+
+    /// Whether it does the same, whatever the person does with the key and has to see before.
+    pub fn is_like(self, other: Self) -> bool {
+        Self { takes: other.takes, commits: other.commits, needs: other.needs, ..self } == other
     }
 }
 
@@ -80,25 +140,59 @@ pub(crate) fn filled(width: i32, down_for: u32) -> i32 {
 
 impl<'a> Action<'a> {
     pub const fn press(label: &'a str) -> Self {
-        Self { label, held: false, sends: false }
+        Self { label, takes: Takes::Press, sends: false, commits: false }
     }
 
-    /// It fills as OK gets to [`HOLD`].
+    /// It does not wait for OK to come up.
+    pub const fn at_once(label: &'a str) -> Self {
+        Self { label, takes: Takes::Down, sends: false, commits: false }
+    }
+
+    /// It fills as OK gets to [`HOLD`]. It [`commits`](Self::commits), because nothing asks after it, unless it is
+    /// [`harmless`](Self::harmless).
     pub const fn hold(label: &'a str) -> Self {
-        Self { label, held: true, sends: false }
+        Self { label, takes: Takes::Hold, sends: false, commits: true }
+    }
+
+    /// For a held key that is there at once, also when it lights the display. A gate can be sent again, and who holds
+    /// OK in the dark wants it to open.
+    pub const fn harmless(self) -> Self {
+        Self { commits: false, ..self }
     }
 
     pub const fn sends(self) -> Self {
         Self { sends: true, ..self }
     }
 
-    /// Whether the person has to see all of the name of what it acts on before it is there.
-    pub(crate) const fn needs_name(&self) -> bool {
-        self.held || self.sends
+    /// For what cannot be taken back, such as to delete, for a permission, and for a name that is given. It is there
+    /// when the person could see all of what it is about, whether it takes a press or a held key, and neither the
+    /// second half of a double tap nor a key right after the display was dark does it. A [`Question`](crate::Question)
+    /// and a [`Prompt`](crate::system::Prompt) say so by themselves. It is never done as OK goes down, because then
+    /// there is no way out of it.
+    pub const fn commits(self) -> Self {
+        let takes = if matches!(self.takes, Takes::Hold) { Takes::Hold } else { Takes::Press };
+        Self { commits: true, takes, ..self }
+    }
+
+    pub(crate) const fn needs(&self) -> Needs {
+        match self {
+            Self { sends: true, .. } => Needs::Name,
+            Self { commits: true, .. } | Self { takes: Takes::Hold, .. } => Needs::Words,
+            _ => Needs::Nothing,
+        }
+    }
+
+    /// Whether the person has to see all of what it acts on before it is there.
+    pub(crate) fn is_guarded(&self) -> bool {
+        self.needs() != Needs::Nothing
+    }
+
+    pub(crate) const fn is_held(&self) -> bool {
+        matches!(self.takes, Takes::Hold)
     }
 
     const fn mark(&self) -> Drawing {
-        if self.held { HELD } else { PRESS }
+        if self.is_held() { HELD } else { PRESS }
     }
 
     pub(crate) fn width(&self) -> i32 {
@@ -107,13 +201,17 @@ impl<'a> Action<'a> {
 
     /// Whether OK is on its way to it. What is under it is then clear, and it fills with black.
     pub(crate) const fn is_filling(&self, canvas: &Canvas<'_>) -> bool {
-        self.held && canvas.moment().ok_down_for > 0
+        self.is_held() && canvas.moment().ok_down_for > 0
     }
 
     /// Draws it in one row, from this corner. Beside a long name there is only room for the mark.
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, x: i32, y: i32, has_label: bool) {
-        let mark = self.mark();
-        if !(self.held && canvas.moment().hides_hold) {
+        let mark = match self.is_held() {
+            _ if !canvas.is_too_early(Key::Ok, self) => self.mark(),
+            true => EARLY_HELD,
+            false => EARLY_PRESS,
+        };
+        if !(self.is_held() && canvas.moment().hides_hold) {
             canvas.draw(&mark, x, y + 3);
         }
         if has_label {
@@ -131,11 +229,8 @@ impl<'a> Action<'a> {
 
     /// While a long name goes by OK does nothing yet. How much of it did is in the place of the action.
     pub(crate) fn draw_wait(&self, canvas: &mut Canvas<'_>, x: i32, y: i32, has_label: bool) {
-        if let Some(percent) = canvas.name_passed() {
-            // Inside the selected row, away from its edge.
-            let place = Area { y: y + 2, height: 7, ..self.area(x, y, has_label) }.inset(1, 0);
-            Progress::Known(percent).draw(&mut canvas.part(place));
-        }
+        // Inside the selected row, away from its edge.
+        draw_wait(canvas, Area { y: y + 2, height: 7, ..self.area(x, y, has_label) }.inset(1, 0));
     }
 
     /// The place it is drawn in, from the same corner.
@@ -148,12 +243,24 @@ impl<'a> Action<'a> {
     }
 }
 
+/// How much of a long name went by, in the place of what waits for all of it: a line over the dots that are still to
+/// come. It does not look like a [`Progress`](crate::Progress), because no work goes on.
+pub(crate) fn draw_wait(canvas: &mut Canvas<'_>, place: Area) {
+    if let Some(percent) = canvas.name_passed() {
+        let y = place.y + place.height / 2;
+        let done = place.width * i32::from(percent.min(100)) / 100;
+        canvas.fill(Area::new(place.x, y - 1, done, 3), Ink::Dark);
+        (done + 1..place.width).step_by(3).for_each(|x| canvas.dot(place.x + x, y, Ink::Dark));
+    }
+}
+
 /// The strip at the end of a screen: what OK does and, when it does more than go back, what Back does.
 pub(crate) struct Foot<'a> {
     pub action: Option<Action<'a>>,
     pub back: Option<&'a str>,
     /// What Down opens.
     pub more: Option<&'a str>,
+    pub right: Option<Action<'a>>,
     /// What became of the last press, or why there is nothing on OK. In portrait the content has room for it.
     pub state: &'a str,
     /// A list needs the dot that the line over it takes.
@@ -164,11 +271,22 @@ pub(crate) struct Foot<'a> {
 
 /// From the arrow of what Down opens to its word.
 const ARROW: i32 = 8;
+/// The same for Right, whose arrow is not as wide.
+const NARROW_ARROW: i32 = 7;
+/// What the arrow of Right takes beside the mark of Back, when both keys do the same.
+const BESIDE: i32 = 7;
 
 impl Foot<'_> {
+    /// Whether Right does what Back does, so that one word is enough for both.
+    fn shares_a_word(&self) -> bool {
+        self.right.is_some_and(|right| !right.is_guarded() && self.back == Some(right.label))
+    }
+
     pub fn height(&self, canvas: &Canvas<'_>) -> i32 {
         let has_action = self.action.is_some() || self.keeps_place;
-        let lines = [has_action, self.back.is_some(), self.more.is_some()].into_iter().map(i32::from).sum();
+        let lines =
+            [has_action, self.back.is_some(), self.more.is_some(), self.right.is_some() && !self.shares_a_word()];
+        let lines = lines.into_iter().map(i32::from).sum();
         match lines {
             0 if canvas.is_portrait() || self.state.is_empty() => 0,
             _ if canvas.is_portrait() => 1 + lines * ROW,
@@ -186,10 +304,15 @@ impl Foot<'_> {
         }
         let (mut left, mut top) = (2, if portrait { 1 } else { bottom });
         if let Some(back) = self.back {
-            let total = Icon::BACK.width() + 3 + Weight::Regular.width(back);
+            let arrow = if self.shares_a_word() { BESIDE } else { 0 };
+            let marks = Icon::BACK.width() + arrow + 3;
+            let total = marks + Weight::Regular.width(back);
             let x = if portrait { (width - total) / 2 } else { left };
             canvas.draw(&Icon::BACK, x, top + 2);
-            canvas.write(back, x + Icon::BACK.width() + 3, top + 2, Align::Left, Weight::Regular);
+            if arrow > 0 {
+                canvas.draw_arrow_as(&GO, Key::Right, x + Icon::BACK.width() + 3, top + 2, None);
+            }
+            canvas.write(back, x + marks, top + 2, Align::Left, Weight::Regular);
             (left, top) = if portrait { (left, top + ROW) } else { (x + total + 6, top) };
         }
         if let Some(more) = self.more {
@@ -197,6 +320,26 @@ impl Foot<'_> {
             let x = if portrait { (width - total) / 2 } else { left };
             canvas.draw_arrow(Key::Down, x, top + 4, None);
             canvas.write(more, x + ARROW, top + 2, Align::Left, Weight::Regular);
+            (left, top) = if portrait { (left, top + ROW) } else { (x + total + 6, top) };
+        }
+        if let Some(right) = self.right.filter(|_| !self.shares_a_word()) {
+            let total = NARROW_ARROW + Weight::Regular.width(right.label);
+            let x = if portrait { (width - total) / 2 } else { left };
+            canvas.need_words(right.label);
+            // Nobody sees that an arrow has to be held.
+            if right.takes != Takes::Press {
+                canvas.worsen(Fit::Broken);
+            }
+            let does = right.is_guarded().then_some(Aside { action: right, is_for_value: true, repeats: false });
+            let arrow = if canvas.is_too_early(Key::Right, &right) { &EARLY_GO } else { &GO };
+            canvas.draw_arrow_as(arrow, Key::Right, x, top + 2, does);
+            if does.is_none() || canvas.can_offer_hold() {
+                canvas.write(right.label, x + NARROW_ARROW, top + 2, Align::Left, Weight::Regular);
+                canvas.press_in(Key::Right, &right, Area::new(x - 2, top, total + 4, ROW));
+            } else if !portrait || self.action.is_none_or(|action| !action.is_guarded()) {
+                // In portrait the line of OK is under it, and both wait for the same name.
+                draw_wait(canvas, Area::new(x, top + 2, total, 7));
+            }
             left = x + total + 6;
         }
         if !portrait && !self.state.is_empty() {
@@ -214,6 +357,7 @@ impl Foot<'_> {
             if canvas.offer(action) {
                 action.draw(canvas, x, bottom, true);
                 action.fill(canvas, x, bottom, true);
+                canvas.press_in(Key::Ok, action, action.area(x, bottom, true));
             } else {
                 action.draw_wait(canvas, x, bottom, true);
             }

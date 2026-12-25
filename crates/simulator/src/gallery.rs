@@ -5,10 +5,13 @@
 use std::{error::Error, path::Path};
 
 use oxiflipper_design::{Align, Canvas, Fit, Frame, Icon, Moment, Turn, Weight};
-use oxiflipper_gallery::{EXTREMES, Gallery, Pose, SCREENS};
+use oxiflipper_gallery::{EXTREMES, Gallery, MOTIONS, Pose, SCREENS};
 use oxiflipper_ui::Language;
 
 use crate::sheet::Sheet;
+
+/// How many pictures there are of each thing that moves.
+const MOMENTS: usize = 10;
 
 /// Draws them, and refuses a screen with words that cannot be read.
 pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
@@ -29,6 +32,19 @@ pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
                 Sheet { scale: 3, columns, turn }.save(&frames, &folder.join(format!("{kind}{name}.{suffix}.png")))?;
             }
         }
+    }
+    // One row for each thing that moves, from left to right.
+    for (turn, name) in [(Turn::Landscape, "landscape"), (Turn::Portrait, "portrait")] {
+        let mut frames = Vec::new();
+        for (pose, begin, apart) in MOTIONS {
+            let mut gallery = begin(Gallery::new(turn, Language::English));
+            for _ in 0..MOMENTS {
+                frames.push(gallery.draw());
+                check(&format!("{pose} in {name}, as it moves"), &frames[frames.len() - 1], Fit::Shortened)?;
+                gallery = gallery.after(*apart);
+            }
+        }
+        Sheet { scale: 2, columns: MOMENTS, turn }.save(&frames, &folder.join(format!("motion.{name}.png")))?;
     }
     let letters = REGULAR.map(|lines| letters(Weight::Regular, lines)).into_iter();
     let frames = letters.chain(BOLD.map(|lines| self::letters(Weight::Bold, lines))).chain([icons()]);

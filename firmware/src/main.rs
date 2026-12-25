@@ -12,6 +12,7 @@ use embassy_stm32::{
     spi::{self, Spi},
     time::Hertz,
 };
+use embassy_time::Instant;
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ui::{Language, Settings, Shell, System};
 
@@ -60,6 +61,7 @@ async fn main(_spawner: Spawner) {
         lock_after: Some(MINUTE),
     };
     let mut shell = Shell::new(System::new(), settings);
+    shell.start_up(Instant::now().as_millis() as u32);
     loop {
         if let Some(picture) = shell.picture() {
             defmt::unwrap!(display.show(picture));

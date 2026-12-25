@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{
-    Action, Canvas, Content, Detail, Key, List, Message, Picture, Row, Touch, View, brand::MARK, step,
-};
+use oxiflipper_design::{Action, Canvas, Content, Detail, Key, List, Message, Picture, Row, Touch, View, step};
 
 use crate::{App, Change, Language, Nature, Settings};
 
@@ -110,7 +108,7 @@ impl App for System {
         match self.screen {
             // Until there are favorites to open on, home is the name of the firmware and the way to the menu.
             Screen::Home => {
-                let picture = Picture::Large(&MARK);
+                let picture = Picture::Dolphin;
                 let message = Message { picture, heading: "Oxiflipper", body: text.tagline, progress: None };
                 View { action: Some(Action::press(text.menu)), ..View::new("", Content::Message(message)) }
                     .draw(canvas);
@@ -140,12 +138,8 @@ impl App for System {
                 View::new(text.language, Content::List(list)).draw(canvas);
             }
             Screen::About => {
-                let message = Message {
-                    picture: Picture::Large(&MARK),
-                    heading: text.version,
-                    body: text.about_body,
-                    progress: None,
-                };
+                let message =
+                    Message { picture: Picture::Dolphin, heading: text.version, body: text.about_body, progress: None };
                 View::new(text.about, Content::Message(message)).draw(canvas);
             }
         }

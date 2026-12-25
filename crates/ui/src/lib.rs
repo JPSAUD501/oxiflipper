@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Every screen of Oxiflipper: keys go in, pictures come out. Nothing here knows the hardware, so the
-//! firmware and the simulator run the same code.
+//! Every screen of Oxiflipper: keys go in, pictures come out. Nothing here knows the hardware, so the firmware and the
+//! simulator run the same code.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod fingers;
+mod guards;
 mod language;
 mod lock;
 mod shell;
