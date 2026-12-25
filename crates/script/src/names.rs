@@ -313,13 +313,15 @@ pub(crate) struct Tables<'r> {
     /// In the second read: the scope that opens next, if the file did not change.
     next: usize,
     closing: Option<Closing>,
+    /// What is imported and not used is a type.
+    pub is_typed: bool,
     /// The records that were looked at, for whoever measures the time.
     pub work: usize,
 }
 
 impl<'r> Tables<'r> {
     pub fn new(words: &'r mut [[u8; 4]]) -> Self {
-        Self { words, records: 0, open: 0, depth: 0, scope: NONE, next: 0, closing: None, work: 0 }
+        Self { words, records: 0, open: 0, depth: 0, scope: NONE, next: 0, closing: None, is_typed: false, work: 0 }
     }
 
     // The stack of the parser.
@@ -668,7 +670,8 @@ impl<'r> Tables<'r> {
                 name.kind = Kind::Arguments;
             }
             name.flags &= !(Name::CANDIDATE | Name::TWICE);
-            let goes_up = name.kind == Kind::Use || name.kind == Kind::Var && !scope.region.has_vars();
+            let is_type = self.is_typed && name.kind == Kind::Import && !name.is(Name::NAMED);
+            let goes_up = is_type || name.kind == Kind::Use || name.kind == Kind::Var && !scope.region.has_vars();
             if !goes_up {
                 self.finish_record(Some(at), name.to_record());
                 return Ok(());
@@ -690,7 +693,13 @@ impl<'r> Tables<'r> {
             if let Some(found) = found {
                 self.merge(parent.region, found, name)?;
             }
-            if found.is_some() || scope.region == Region::File {
+            if scope.region == Region::File {
+                // The names at the top keep the order of the file.
+                let end = self.records + self.open;
+                self.words.copy_within((index + 1) * RECORD..end * RECORD, index * RECORD);
+                self.work += (end - index) / 4;
+                self.open -= 1;
+            } else if found.is_some() {
                 self.open -= 1;
                 let last = self.record(self.records + self.open);
                 self.set_record(index, last);

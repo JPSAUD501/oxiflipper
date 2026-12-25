@@ -41,17 +41,26 @@ impl Parser<'_> {
         let none = u8::MAX;
         self.writer.step(memory, self.before, Step::Link, &[link as u8, none, none, none, none, a, b, c, d, e, f])?;
         let at = self.writer.here() - LINK;
-        self.writer.set(memory, self.links, &at.to_le_bytes());
-        self.links = at + NEXT;
+        let before = core::mem::replace(&mut self.links, at + NEXT);
+        self.writer.set(memory, before, &at.to_le_bytes());
         if self.first_link == NOWHERE {
-            self.first_link = at;
+            (self.first_link, self.link_before) = (at, before);
         }
         Ok(())
     }
 
-    /// The links of this statement go to another file. Without one, every name has to be here.
+    /// Without any name, the other file still runs.
+    fn need_link(&mut self, memory: &mut Memory) -> Result<(), Raised> {
+        if self.first_link != NOWHERE {
+            return Ok(());
+        }
+        self.link(memory, Link::Run, NOWHERE, NOWHERE, NOWHERE)
+    }
+
+    /// The links of this statement go to another file. Without one, every name has to be here. In a `.ts` file one that is
+    /// not is a type, and its link is left out.
     fn end_links(&mut self, memory: &mut Memory, file: Option<u16>) -> Result<(), Raised> {
-        let mut at = self.first_link;
+        let (mut at, mut before) = (self.first_link, self.link_before);
         while self.writer.is_on && at != NOWHERE {
             memory.add_work(1);
             if let Some(file) = file {
@@ -60,9 +69,18 @@ impl Parser<'_> {
                     self.writer.set(memory, at + 1, &[Link::ExportFrom as u8]);
                 }
             } else if memory.code_half((at + SLOT) as usize) == NOWHERE {
-                return wrong(memory);
+                if !self.is_typed {
+                    return wrong(memory);
+                }
+                at = memory.code_half((at + NEXT) as usize);
+                self.writer.set(memory, before, &at.to_le_bytes());
+                if at == NOWHERE {
+                    self.links = before;
+                }
+                continue;
             }
-            at = memory.code_half((at + NEXT) as usize);
+            before = at + NEXT;
+            at = memory.code_half(before as usize);
         }
         Ok(())
     }
@@ -97,6 +115,10 @@ impl Parser<'_> {
 
     /// The name that was read last means something of another file here.
     fn import(&mut self, memory: &mut Memory, link: Link, name: u16) -> Result<(), Raised> {
+        if self.is_typed && self.writer.is_on && self.tables.find(self.word).is_none() {
+            // Nobody uses it but types.
+            return Ok(());
+        }
         self.declare(memory, Kind::Import)?;
         self.end_declaration(self.declared);
         self.link(memory, link, name, NOWHERE, self.declared_place.slot)
@@ -257,6 +279,7 @@ impl Parser<'_> {
                     self.end_links(memory, None)?;
                     return self.end_simple(memory, token);
                 }
+                self.need_link(memory)?;
                 self.state = State::ModuleFile;
             }
             State::ExportAll => {
@@ -276,6 +299,9 @@ impl Parser<'_> {
             State::ModuleFrom => {
                 if token != Token::Name(Soft::From) {
                     return wrong(memory);
+                }
+                if !self.is_typed {
+                    self.need_link(memory)?;
                 }
                 self.state = State::ModuleFile;
             }

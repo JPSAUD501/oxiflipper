@@ -560,6 +560,8 @@ pub(crate) struct Parser<'r> {
     /// The places of the last link of the module, and of the first one of the statement.
     links: u16,
     first_link: u16,
+    /// Where the place of that one is written.
+    link_before: u16,
     /// The name that was read last, and the record of the one that was declared last.
     hash: Hash,
     declared: u16,
@@ -627,6 +629,7 @@ impl<'r> Parser<'r> {
             tops: 0,
             links: NOWHERE,
             first_link: NOWHERE,
+            link_before: NOWHERE,
             hash: Hash::EMPTY,
             declared: 0,
             declared_place: Named::GLOBAL,
@@ -646,6 +649,7 @@ impl<'r> Parser<'r> {
             attempt: None,
             answer: NO_ANSWER,
         };
+        parser.tables.is_typed = is_typed;
         told(memory, parser.tables.open_scope(Region::File, 0))?;
         parser.open(memory, Open::File, 0, 0)?;
         Ok(parser)
