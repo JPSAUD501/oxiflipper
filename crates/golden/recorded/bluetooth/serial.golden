@@ -1,0 +1,42 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[room]
+events: 1024 phone:200 read phone:200 phone:200 phone:200 phone:200 phone:24 read phone:1 read
+asked: value 19ed82ae-ed21-4c9d-4145-228e63fe0000, 00000400
+asked: received 200
+asked: received 200
+asked: received 200
+asked: received 200
+asked: received 200
+asked: received 24
+asked: value 19ed82ae-ed21-4c9d-4145-228e63fe0000, 00000400
+asked: received 1
+
+[too much]
+events: 64 phone:60 phone:10 read phone:65 read
+asked: value 19ed82ae-ed21-4c9d-4145-228e63fe0000, 00000040
+asked: received 60
+asked: received 10
+asked: value 19ed82ae-ed21-4c9d-4145-228e63fe0000, 00000040
+asked: received 65
+asked: value 19ed82ae-ed21-4c9d-4145-228e63fe0000, 00000040
+
+[session]
+events: 1024 open session:00 session:00000000 session:01 session:01000000 close
+asked: value 19ed82ae-ed21-4c9d-4145-228e63fe0000, 00000400
+asked: value 19ed82ae-ed21-4c9d-4145-228e64fe0000, 01 and three bytes of the memory after it
+asked: start over
+asked: start over
+asked: value 19ed82ae-ed21-4c9d-4145-228e64fe0000, 00 and three bytes of the memory after it
+
+[messages]
+events: 1024 send:1 send:243 send:244 send:486 send:487
+asked: value 19ed82ae-ed21-4c9d-4145-228e63fe0000, 00000400
+asked: value 19ed82ae-ed21-4c9d-4145-228e61fe0000, 1 bytes at 0 of 1, then an indication
+asked: value 19ed82ae-ed21-4c9d-4145-228e61fe0000, 243 bytes at 0 of 243, then an indication
+asked: value 19ed82ae-ed21-4c9d-4145-228e61fe0000, 243 bytes at 0 of 244
+asked: value 19ed82ae-ed21-4c9d-4145-228e61fe0000, 1 bytes at 243 of 244, then an indication
+asked: value 19ed82ae-ed21-4c9d-4145-228e61fe0000, 243 bytes at 0 of 486
+asked: value 19ed82ae-ed21-4c9d-4145-228e61fe0000, 243 bytes at 243 of 486, then an indication
+asked: too long

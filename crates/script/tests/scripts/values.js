@@ -242,3 +242,24 @@ let a = [1, 2]; show(a["1"], a["1.0"], a[1.0], a[0.9], a["length"], a["nope"]);
 
 //--
 let a = []; a["3"] = 1; show(a.length, a);
+
+//--
+let a = [1]; show(a.map, a.filter, a.join, a.forEach, a.indexOf, a.slice, a.pop, a.shift, a.concat, a.sort);
+
+//--
+print(typeof 1, typeof "a", typeof true, typeof null, typeof undefined, typeof {}, typeof [], typeof print, typeof function() { }, typeof ArrayBuffer(4), typeof Uint8Array(4));
+
+//--
+print(true, false, null, undefined);
+
+//--
+let o = {a: 1, "b c": 2, 'd': 3}; show(o, o["b c"]);
+
+//--
+let o = {a: 1, b: 2, c: 3}; for (let k in o) print(k, o[k]); print("end");
+
+//--
+let v = Uint16Array([1, 70000, -1, 2.9]); show(v, v.length, v.byteLength, v[1]);
+
+//--
+show(ArrayBuffer(3).byteLength);

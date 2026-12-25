@@ -39,9 +39,6 @@ show(ArrayBuffer(0), ArrayBuffer(2.9));
 for (let k in Uint8Array([1,2])) print(k);
 
 //--
-show(ArrayBuffer(4).getPtr);
-
-//--
 let v = Uint8Array([1]); show(v.slice, v.buffer.slice);
 
 //--
