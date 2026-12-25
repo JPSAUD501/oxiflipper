@@ -337,9 +337,8 @@ class Trial(Flipper):
         for name, fields in golden("subghz/captures"):
             fields = dict(fields)
             pulses = joined(unpack(fields["pulses"]))
-            if pulses[-1] < 0:
-                # The low that ends a code is only over when something else begins.
-                pulses.append(100)
+            # A low that a code begins or ends with is as long as the capture says only between two highs.
+            pulses = [100] * (pulses[0] < 0) + pulses + [100] * (pulses[-1] < 0)
             self.forget()
             heard, said = self.play_in("subghz", pulses, 400)
             if self.compare(heard, without_ends(debounced(pulses))) not in (0, 1):
@@ -347,9 +346,10 @@ class Trial(Flipper):
             wanted = fields["file"].strip('"').encode().decode("unicode_escape")
             # Who made a remote is looked for later, with the keys on the card.
             wanted = wanted.replace("Manufacture: Unknown\n", "")
-            if not said:
+            codes = [code for code in said.split("\n\n") if code]
+            if not codes:
                 silent.append(wanted.partition("\n")[0].removeprefix("Protocol: "))
-            elif said.strip() != wanted.strip():
+            elif any(code != wanted.strip() for code in codes):
                 wrong.append(f"{name} ({said!r}, and not {wanted!r})")
             count, pulses_in = count + 1, pulses_in + len(pulses)
         self.tell(f"{count} captures of Momentum, {pulses_in} pulses, are heard as they were", not off_ones,

@@ -13,6 +13,7 @@
 use core::{
     convert::Infallible,
     fmt::{self, Write},
+    ops::Deref,
     sync::atomic::{AtomicI32, AtomicU8, AtomicU32, Ordering::Relaxed},
 };
 
@@ -76,7 +77,7 @@ use turns::Turns;
 /// What run.py finds in the memory, by its mark. The order is the one there.
 #[repr(C)]
 struct Report {
-    mark: [u8; 16],
+    mark: [AtomicU8; 16],
     trial: AtomicU32,
     /// How often a part of a trial was over.
     done: AtomicU32,
@@ -99,19 +100,31 @@ const SAID: usize = 8192;
 const SILENCE: i32 = 0;
 const LOST: i32 = i32::MIN;
 
-static REPORT: Report = Report {
-    mark: *b"oxi signal test1",
-    trial: AtomicU32::new(0),
-    done: AtomicU32::new(0),
-    millis: AtomicU32::new(0),
-    pictures: AtomicU32::new(0),
-    blocks: AtomicU32::new(0),
-    keys: AtomicU32::new(0),
-    heard_length: AtomicU32::new(0),
-    said_length: AtomicU32::new(0),
-    heard: [const { AtomicI32::new(0) }; HEARD],
-    said: [const { AtomicU8::new(0) }; SAID],
-};
+/// It is as big as the memory that is always there, so it lies in the arena, which no module uses here.
+struct InTheArena;
+
+static REPORT: InTheArena = InTheArena;
+
+impl Deref for InTheArena {
+    type Target = Report;
+
+    fn deref(&self) -> &Report {
+        unsafe extern "C" {
+            static _arena_start: Report;
+        }
+        // SAFETY: the arena has 140 KB at an address that suits any number, nothing else is in it, and whatever it starts
+        // with is a value of these.
+        unsafe { &_arena_start }
+    }
+}
+
+impl Report {
+    fn start(&self) {
+        let counts = [&self.trial, &self.done, &self.millis, &self.pictures, &self.blocks, &self.keys];
+        counts.into_iter().chain([&self.heard_length, &self.said_length]).for_each(|count| count.store(0, Relaxed));
+        self.mark.iter().zip(b"oxi signal test1").for_each(|(place, letter)| place.store(*letter, Relaxed));
+    }
+}
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -127,6 +140,7 @@ fn LCD() {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
+    REPORT.start();
     let board = Board::take();
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     interrupt::LCD.set_priority(interrupts::TASKS);
