@@ -16,6 +16,7 @@ device-lint = [
     "--package=oxiflipper-hash",
     "--package=oxiflipper-hid",
     "--package=oxiflipper-infrared",
+    "--package=oxiflipper-keypad",
     "--package=oxiflipper-link",
     "--package=oxiflipper-modules",
     "--package=oxiflipper-parts",

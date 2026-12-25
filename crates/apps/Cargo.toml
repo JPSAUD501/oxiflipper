@@ -9,9 +9,14 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-barcode = { path = "../../apps/barcode" }
+oxiflipper-calculator = { path = "../../apps/calculator" }
 oxiflipper-counter = { path = "../../apps/counter" }
+oxiflipper-multi-converter = { path = "../../apps/multi-converter" }
+oxiflipper-programmercalc = { path = "../../apps/programmercalc" }
 oxiflipper-qrcode = { path = "../../apps/qrcode" }
+oxiflipper-resistors = { path = "../../apps/resistors" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
+oxiflipper-voltcalc = { path = "../../apps/voltcalc" }
 oxiflipper-kit.workspace = true
 
 [lints]

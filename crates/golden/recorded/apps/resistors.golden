@@ -1,0 +1,1010 @@
+# Resistors by the colors of their bands, where black is 0 and silver is 11.
+# Made by tools/codes/calculators.py, from Momentum-Apps 85b0cdb.
+
+[resistor 0]
+bands: 3
+colors: 1 5 0
+value: "15  x 10^0"
+tolerance: -
+coefficient: -
+
+[resistor 1]
+bands: 3
+colors: 8 8 0
+value: "88  x 10^0"
+tolerance: -
+coefficient: -
+
+[resistor 2]
+bands: 3
+colors: 1 3 0
+value: "13  x 10^0"
+tolerance: -
+coefficient: -
+
+[resistor 3]
+bands: 3
+colors: 9 9 1
+value: "99  x 10^1"
+tolerance: -
+coefficient: -
+
+[resistor 4]
+bands: 3
+colors: 8 6 1
+value: "86  x 10^1"
+tolerance: -
+coefficient: -
+
+[resistor 5]
+bands: 3
+colors: 9 8 1
+value: "98  x 10^1"
+tolerance: -
+coefficient: -
+
+[resistor 6]
+bands: 3
+colors: 7 9 2
+value: "79  x 10^2"
+tolerance: -
+coefficient: -
+
+[resistor 7]
+bands: 3
+colors: 7 3 2
+value: "73  x 10^2"
+tolerance: -
+coefficient: -
+
+[resistor 8]
+bands: 3
+colors: 0 9 2
+value: "9   x 10^2"
+tolerance: -
+coefficient: -
+
+[resistor 9]
+bands: 3
+colors: 1 1 3
+value: "11  x 10^3"
+tolerance: -
+coefficient: -
+
+[resistor 10]
+bands: 3
+colors: 4 1 3
+value: "41  x 10^3"
+tolerance: -
+coefficient: -
+
+[resistor 11]
+bands: 3
+colors: 7 0 3
+value: "70  x 10^3"
+tolerance: -
+coefficient: -
+
+[resistor 12]
+bands: 3
+colors: 7 5 4
+value: "75  x 10^4"
+tolerance: -
+coefficient: -
+
+[resistor 13]
+bands: 3
+colors: 3 6 4
+value: "36  x 10^4"
+tolerance: -
+coefficient: -
+
+[resistor 14]
+bands: 3
+colors: 4 5 4
+value: "45  x 10^4"
+tolerance: -
+coefficient: -
+
+[resistor 15]
+bands: 3
+colors: 5 6 5
+value: "56  x 10^5"
+tolerance: -
+coefficient: -
+
+[resistor 16]
+bands: 3
+colors: 8 1 5
+value: "81  x 10^5"
+tolerance: -
+coefficient: -
+
+[resistor 17]
+bands: 3
+colors: 5 1 5
+value: "51  x 10^5"
+tolerance: -
+coefficient: -
+
+[resistor 18]
+bands: 3
+colors: 8 8 6
+value: "88  x 10^6"
+tolerance: -
+coefficient: -
+
+[resistor 19]
+bands: 3
+colors: 4 4 6
+value: "44  x 10^6"
+tolerance: -
+coefficient: -
+
+[resistor 20]
+bands: 3
+colors: 7 2 6
+value: "72  x 10^6"
+tolerance: -
+coefficient: -
+
+[resistor 21]
+bands: 3
+colors: 9 4 7
+value: "94  x 10^7"
+tolerance: -
+coefficient: -
+
+[resistor 22]
+bands: 3
+colors: 0 5 7
+value: "5   x 10^7"
+tolerance: -
+coefficient: -
+
+[resistor 23]
+bands: 3
+colors: 5 7 7
+value: "57  x 10^7"
+tolerance: -
+coefficient: -
+
+[resistor 24]
+bands: 3
+colors: 6 1 8
+value: "61  x 10^8"
+tolerance: -
+coefficient: -
+
+[resistor 25]
+bands: 3
+colors: 6 9 8
+value: "69  x 10^8"
+tolerance: -
+coefficient: -
+
+[resistor 26]
+bands: 3
+colors: 8 7 8
+value: "87  x 10^8"
+tolerance: -
+coefficient: -
+
+[resistor 27]
+bands: 3
+colors: 1 6 9
+value: "16  x 10^9"
+tolerance: -
+coefficient: -
+
+[resistor 28]
+bands: 3
+colors: 8 9 9
+value: "89  x 10^9"
+tolerance: -
+coefficient: -
+
+[resistor 29]
+bands: 3
+colors: 7 6 9
+value: "76  x 10^9"
+tolerance: -
+coefficient: -
+
+[resistor 30]
+bands: 3
+colors: 8 4 10
+value: "84  x 10^-1"
+tolerance: -
+coefficient: -
+
+[resistor 31]
+bands: 3
+colors: 6 9 10
+value: "69  x 10^-1"
+tolerance: -
+coefficient: -
+
+[resistor 32]
+bands: 3
+colors: 7 8 10
+value: "78  x 10^-1"
+tolerance: -
+coefficient: -
+
+[resistor 33]
+bands: 3
+colors: 8 0 11
+value: "80  x 10^-2"
+tolerance: -
+coefficient: -
+
+[resistor 34]
+bands: 3
+colors: 9 3 11
+value: "93  x 10^-2"
+tolerance: -
+coefficient: -
+
+[resistor 35]
+bands: 3
+colors: 2 0 11
+value: "20  x 10^-2"
+tolerance: -
+coefficient: -
+
+[resistor 36]
+bands: 4
+colors: 8 1 0 1
+value: "81  x 10^0"
+tolerance: 1%
+coefficient: -
+
+[resistor 37]
+bands: 4
+colors: 9 6 0 1
+value: "96  x 10^0"
+tolerance: 1%
+coefficient: -
+
+[resistor 38]
+bands: 4
+colors: 7 2 0 1
+value: "72  x 10^0"
+tolerance: 1%
+coefficient: -
+
+[resistor 39]
+bands: 4
+colors: 7 3 1 2
+value: "73  x 10^1"
+tolerance: 2%
+coefficient: -
+
+[resistor 40]
+bands: 4
+colors: 1 7 1 2
+value: "17  x 10^1"
+tolerance: 2%
+coefficient: -
+
+[resistor 41]
+bands: 4
+colors: 7 8 1 2
+value: "78  x 10^1"
+tolerance: 2%
+coefficient: -
+
+[resistor 42]
+bands: 4
+colors: 4 8 2 3
+value: "48  x 10^2"
+tolerance: 3%
+coefficient: -
+
+[resistor 43]
+bands: 4
+colors: 6 4 2 3
+value: "64  x 10^2"
+tolerance: 3%
+coefficient: -
+
+[resistor 44]
+bands: 4
+colors: 8 8 2 3
+value: "88  x 10^2"
+tolerance: 3%
+coefficient: -
+
+[resistor 45]
+bands: 4
+colors: 7 6 3 4
+value: "76  x 10^3"
+tolerance: 4%
+coefficient: -
+
+[resistor 46]
+bands: 4
+colors: 6 3 3 4
+value: "63  x 10^3"
+tolerance: 4%
+coefficient: -
+
+[resistor 47]
+bands: 4
+colors: 4 4 3 4
+value: "44  x 10^3"
+tolerance: 4%
+coefficient: -
+
+[resistor 48]
+bands: 4
+colors: 0 0 4 5
+value: "0   x 10^4"
+tolerance: 0.5%
+coefficient: -
+
+[resistor 49]
+bands: 4
+colors: 2 9 4 5
+value: "29  x 10^4"
+tolerance: 0.5%
+coefficient: -
+
+[resistor 50]
+bands: 4
+colors: 7 8 4 5
+value: "78  x 10^4"
+tolerance: 0.5%
+coefficient: -
+
+[resistor 51]
+bands: 4
+colors: 7 5 5 6
+value: "75  x 10^5"
+tolerance: 0.25%
+coefficient: -
+
+[resistor 52]
+bands: 4
+colors: 3 4 5 6
+value: "34  x 10^5"
+tolerance: 0.25%
+coefficient: -
+
+[resistor 53]
+bands: 4
+colors: 7 7 5 6
+value: "77  x 10^5"
+tolerance: 0.25%
+coefficient: -
+
+[resistor 54]
+bands: 4
+colors: 8 7 6 7
+value: "87  x 10^6"
+tolerance: 0.1%
+coefficient: -
+
+[resistor 55]
+bands: 4
+colors: 6 8 6 7
+value: "68  x 10^6"
+tolerance: 0.1%
+coefficient: -
+
+[resistor 56]
+bands: 4
+colors: 0 4 6 7
+value: "4   x 10^6"
+tolerance: 0.1%
+coefficient: -
+
+[resistor 57]
+bands: 4
+colors: 5 7 7 8
+value: "57  x 10^7"
+tolerance: 0.05%
+coefficient: -
+
+[resistor 58]
+bands: 4
+colors: 1 7 7 8
+value: "17  x 10^7"
+tolerance: 0.05%
+coefficient: -
+
+[resistor 59]
+bands: 4
+colors: 8 4 7 8
+value: "84  x 10^7"
+tolerance: 0.05%
+coefficient: -
+
+[resistor 60]
+bands: 4
+colors: 7 2 8 10
+value: "72  x 10^8"
+tolerance: 5%
+coefficient: -
+
+[resistor 61]
+bands: 4
+colors: 6 7 8 10
+value: "67  x 10^8"
+tolerance: 5%
+coefficient: -
+
+[resistor 62]
+bands: 4
+colors: 1 4 8 10
+value: "14  x 10^8"
+tolerance: 5%
+coefficient: -
+
+[resistor 63]
+bands: 4
+colors: 7 5 9 11
+value: "75  x 10^9"
+tolerance: 10%
+coefficient: -
+
+[resistor 64]
+bands: 4
+colors: 1 3 9 11
+value: "13  x 10^9"
+tolerance: 10%
+coefficient: -
+
+[resistor 65]
+bands: 4
+colors: 6 2 9 11
+value: "62  x 10^9"
+tolerance: 10%
+coefficient: -
+
+[resistor 66]
+bands: 4
+colors: 7 0 10 10
+value: "70  x 10^-1"
+tolerance: 5%
+coefficient: -
+
+[resistor 67]
+bands: 4
+colors: 1 0 10 10
+value: "10  x 10^-1"
+tolerance: 5%
+coefficient: -
+
+[resistor 68]
+bands: 4
+colors: 7 9 10 10
+value: "79  x 10^-1"
+tolerance: 5%
+coefficient: -
+
+[resistor 69]
+bands: 4
+colors: 8 1 11 11
+value: "81  x 10^-2"
+tolerance: 10%
+coefficient: -
+
+[resistor 70]
+bands: 4
+colors: 9 3 11 11
+value: "93  x 10^-2"
+tolerance: 10%
+coefficient: -
+
+[resistor 71]
+bands: 4
+colors: 3 1 11 11
+value: "31  x 10^-2"
+tolerance: 10%
+coefficient: -
+
+[resistor 72]
+bands: 5
+colors: 9 0 8 0 1
+value: "908 x 10^0"
+tolerance: 1%
+coefficient: -
+
+[resistor 73]
+bands: 5
+colors: 4 5 2 0 1
+value: "452 x 10^0"
+tolerance: 1%
+coefficient: -
+
+[resistor 74]
+bands: 5
+colors: 0 5 9 0 1
+value: "59  x 10^0"
+tolerance: 1%
+coefficient: -
+
+[resistor 75]
+bands: 5
+colors: 9 7 2 1 2
+value: "972 x 10^1"
+tolerance: 2%
+coefficient: -
+
+[resistor 76]
+bands: 5
+colors: 8 3 7 1 2
+value: "837 x 10^1"
+tolerance: 2%
+coefficient: -
+
+[resistor 77]
+bands: 5
+colors: 9 2 9 1 2
+value: "929 x 10^1"
+tolerance: 2%
+coefficient: -
+
+[resistor 78]
+bands: 5
+colors: 8 4 1 2 3
+value: "841 x 10^2"
+tolerance: 3%
+coefficient: -
+
+[resistor 79]
+bands: 5
+colors: 6 2 2 2 3
+value: "622 x 10^2"
+tolerance: 3%
+coefficient: -
+
+[resistor 80]
+bands: 5
+colors: 9 4 8 2 3
+value: "948 x 10^2"
+tolerance: 3%
+coefficient: -
+
+[resistor 81]
+bands: 5
+colors: 6 6 2 3 4
+value: "662 x 10^3"
+tolerance: 4%
+coefficient: -
+
+[resistor 82]
+bands: 5
+colors: 8 3 6 3 4
+value: "836 x 10^3"
+tolerance: 4%
+coefficient: -
+
+[resistor 83]
+bands: 5
+colors: 0 1 6 3 4
+value: "16  x 10^3"
+tolerance: 4%
+coefficient: -
+
+[resistor 84]
+bands: 5
+colors: 1 0 5 4 5
+value: "105 x 10^4"
+tolerance: 0.5%
+coefficient: -
+
+[resistor 85]
+bands: 5
+colors: 5 0 0 4 5
+value: "500 x 10^4"
+tolerance: 0.5%
+coefficient: -
+
+[resistor 86]
+bands: 5
+colors: 8 7 5 4 5
+value: "875 x 10^4"
+tolerance: 0.5%
+coefficient: -
+
+[resistor 87]
+bands: 5
+colors: 4 7 5 5 6
+value: "475 x 10^5"
+tolerance: 0.25%
+coefficient: -
+
+[resistor 88]
+bands: 5
+colors: 1 7 7 5 6
+value: "177 x 10^5"
+tolerance: 0.25%
+coefficient: -
+
+[resistor 89]
+bands: 5
+colors: 9 9 2 5 6
+value: "992 x 10^5"
+tolerance: 0.25%
+coefficient: -
+
+[resistor 90]
+bands: 5
+colors: 2 9 8 6 7
+value: "298 x 10^6"
+tolerance: 0.1%
+coefficient: -
+
+[resistor 91]
+bands: 5
+colors: 3 6 9 6 7
+value: "369 x 10^6"
+tolerance: 0.1%
+coefficient: -
+
+[resistor 92]
+bands: 5
+colors: 5 7 9 6 7
+value: "579 x 10^6"
+tolerance: 0.1%
+coefficient: -
+
+[resistor 93]
+bands: 5
+colors: 3 1 8 7 8
+value: "318 x 10^7"
+tolerance: 0.05%
+coefficient: -
+
+[resistor 94]
+bands: 5
+colors: 6 0 3 7 8
+value: "603 x 10^7"
+tolerance: 0.05%
+coefficient: -
+
+[resistor 95]
+bands: 5
+colors: 2 0 8 7 8
+value: "208 x 10^7"
+tolerance: 0.05%
+coefficient: -
+
+[resistor 96]
+bands: 5
+colors: 0 7 3 8 10
+value: "73  x 10^8"
+tolerance: 5%
+coefficient: -
+
+[resistor 97]
+bands: 5
+colors: 7 0 2 8 10
+value: "702 x 10^8"
+tolerance: 5%
+coefficient: -
+
+[resistor 98]
+bands: 5
+colors: 8 3 8 8 10
+value: "838 x 10^8"
+tolerance: 5%
+coefficient: -
+
+[resistor 99]
+bands: 5
+colors: 2 2 2 9 11
+value: "222 x 10^9"
+tolerance: 10%
+coefficient: -
+
+[resistor 100]
+bands: 5
+colors: 6 4 6 9 11
+value: "646 x 10^9"
+tolerance: 10%
+coefficient: -
+
+[resistor 101]
+bands: 5
+colors: 8 6 1 9 11
+value: "861 x 10^9"
+tolerance: 10%
+coefficient: -
+
+[resistor 102]
+bands: 5
+colors: 6 4 2 10 10
+value: "642 x 10^-1"
+tolerance: 5%
+coefficient: -
+
+[resistor 103]
+bands: 5
+colors: 5 2 4 10 10
+value: "524 x 10^-1"
+tolerance: 5%
+coefficient: -
+
+[resistor 104]
+bands: 5
+colors: 7 7 6 10 10
+value: "776 x 10^-1"
+tolerance: 5%
+coefficient: -
+
+[resistor 105]
+bands: 5
+colors: 4 7 2 11 11
+value: "472 x 10^-2"
+tolerance: 10%
+coefficient: -
+
+[resistor 106]
+bands: 5
+colors: 5 8 7 11 11
+value: "587 x 10^-2"
+tolerance: 10%
+coefficient: -
+
+[resistor 107]
+bands: 5
+colors: 7 1 8 11 11
+value: "718 x 10^-2"
+tolerance: 10%
+coefficient: -
+
+[resistor 108]
+bands: 6
+colors: 8 4 1 0 1 2
+value: "841 x 10^0"
+tolerance: 1%
+coefficient: 50
+
+[resistor 109]
+bands: 6
+colors: 3 0 1 0 1 4
+value: "301 x 10^0"
+tolerance: 1%
+coefficient: 25
+
+[resistor 110]
+bands: 6
+colors: 5 6 8 0 1 7
+value: "568 x 10^0"
+tolerance: 1%
+coefficient: 5
+
+[resistor 111]
+bands: 6
+colors: 2 0 5 1 2 2
+value: "205 x 10^1"
+tolerance: 2%
+coefficient: 50
+
+[resistor 112]
+bands: 6
+colors: 5 8 9 1 2 6
+value: "589 x 10^1"
+tolerance: 2%
+coefficient: 10
+
+[resistor 113]
+bands: 6
+colors: 3 1 9 1 2 7
+value: "319 x 10^1"
+tolerance: 2%
+coefficient: 5
+
+[resistor 114]
+bands: 6
+colors: 4 8 9 2 3 7
+value: "489 x 10^2"
+tolerance: 3%
+coefficient: 5
+
+[resistor 115]
+bands: 6
+colors: 3 9 4 2 3 6
+value: "394 x 10^2"
+tolerance: 3%
+coefficient: 10
+
+[resistor 116]
+bands: 6
+colors: 4 8 2 2 3 1
+value: "482 x 10^2"
+tolerance: 3%
+coefficient: 100
+
+[resistor 117]
+bands: 6
+colors: 4 1 6 3 4 2
+value: "416 x 10^3"
+tolerance: 4%
+coefficient: 50
+
+[resistor 118]
+bands: 6
+colors: 1 0 5 3 4 7
+value: "105 x 10^3"
+tolerance: 4%
+coefficient: 5
+
+[resistor 119]
+bands: 6
+colors: 2 1 8 3 4 3
+value: "218 x 10^3"
+tolerance: 4%
+coefficient: 15
+
+[resistor 120]
+bands: 6
+colors: 4 9 1 4 5 3
+value: "491 x 10^4"
+tolerance: 0.5%
+coefficient: 15
+
+[resistor 121]
+bands: 6
+colors: 5 2 4 4 5 3
+value: "524 x 10^4"
+tolerance: 0.5%
+coefficient: 15
+
+[resistor 122]
+bands: 6
+colors: 1 0 6 4 5 3
+value: "106 x 10^4"
+tolerance: 0.5%
+coefficient: 15
+
+[resistor 123]
+bands: 6
+colors: 6 0 0 5 6 1
+value: "600 x 10^5"
+tolerance: 0.25%
+coefficient: 100
+
+[resistor 124]
+bands: 6
+colors: 3 0 4 5 6 1
+value: "304 x 10^5"
+tolerance: 0.25%
+coefficient: 100
+
+[resistor 125]
+bands: 6
+colors: 1 8 9 5 6 3
+value: "189 x 10^5"
+tolerance: 0.25%
+coefficient: 15
+
+[resistor 126]
+bands: 6
+colors: 5 7 9 6 7 7
+value: "579 x 10^6"
+tolerance: 0.1%
+coefficient: 5
+
+[resistor 127]
+bands: 6
+colors: 9 0 6 6 7 3
+value: "906 x 10^6"
+tolerance: 0.1%
+coefficient: 15
+
+[resistor 128]
+bands: 6
+colors: 9 3 9 6 7 4
+value: "939 x 10^6"
+tolerance: 0.1%
+coefficient: 25
+
+[resistor 129]
+bands: 6
+colors: 6 1 5 7 8 6
+value: "615 x 10^7"
+tolerance: 0.05%
+coefficient: 10
+
+[resistor 130]
+bands: 6
+colors: 4 6 4 7 8 3
+value: "464 x 10^7"
+tolerance: 0.05%
+coefficient: 15
+
+[resistor 131]
+bands: 6
+colors: 0 6 0 7 8 3
+value: "60  x 10^7"
+tolerance: 0.05%
+coefficient: 15
+
+[resistor 132]
+bands: 6
+colors: 5 4 1 8 10 3
+value: "541 x 10^8"
+tolerance: 5%
+coefficient: 15
+
+[resistor 133]
+bands: 6
+colors: 6 5 9 8 10 1
+value: "659 x 10^8"
+tolerance: 5%
+coefficient: 100
+
+[resistor 134]
+bands: 6
+colors: 8 5 3 8 10 6
+value: "853 x 10^8"
+tolerance: 5%
+coefficient: 10
+
+[resistor 135]
+bands: 6
+colors: 0 1 2 9 11 6
+value: "12  x 10^9"
+tolerance: 10%
+coefficient: 10
+
+[resistor 136]
+bands: 6
+colors: 1 1 0 9 11 2
+value: "110 x 10^9"
+tolerance: 10%
+coefficient: 50
+
+[resistor 137]
+bands: 6
+colors: 8 5 9 9 11 7
+value: "859 x 10^9"
+tolerance: 10%
+coefficient: 5
+
+[resistor 138]
+bands: 6
+colors: 4 0 6 10 10 6
+value: "406 x 10^-1"
+tolerance: 5%
+coefficient: 10
+
+[resistor 139]
+bands: 6
+colors: 2 5 6 10 10 4
+value: "256 x 10^-1"
+tolerance: 5%
+coefficient: 25
+
+[resistor 140]
+bands: 6
+colors: 6 3 6 10 10 7
+value: "636 x 10^-1"
+tolerance: 5%
+coefficient: 5
+
+[resistor 141]
+bands: 6
+colors: 3 2 2 11 11 6
+value: "322 x 10^-2"
+tolerance: 10%
+coefficient: 10
+
+[resistor 142]
+bands: 6
+colors: 0 8 8 11 11 4
+value: "88  x 10^-2"
+tolerance: 10%
+coefficient: 25
+
+[resistor 143]
+bands: 6
+colors: 4 2 3 11 11 1
+value: "423 x 10^-2"
+tolerance: 10%
+coefficient: 100

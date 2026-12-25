@@ -1317,6 +1317,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
+name = "libm"
+version = "0.2.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1577,10 +1583,15 @@ name = "oxiflipper-apps"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-barcode",
+ "oxiflipper-calculator",
  "oxiflipper-counter",
  "oxiflipper-kit",
+ "oxiflipper-multi-converter",
+ "oxiflipper-programmercalc",
  "oxiflipper-qrcode",
+ "oxiflipper-resistors",
  "oxiflipper-tetris",
+ "oxiflipper-voltcalc",
 ]
 
 [[package]]
@@ -1611,6 +1622,18 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-parts",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-calculator"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-keypad",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -1765,6 +1788,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-keypad"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+]
+
+[[package]]
 name = "oxiflipper-kit"
 version = "0.1.0"
 dependencies = [
@@ -1789,6 +1821,17 @@ dependencies = [
  "embassy-futures",
  "oxiflipper-hash",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-multi-converter"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-keypad",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -1858,6 +1901,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-programmercalc"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-keypad",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-protocol"
 version = "0.1.0"
 
@@ -1897,6 +1951,17 @@ dependencies = [
  "oxiflipper-golden",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "oxiflipper-resistors"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-keypad",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -1988,6 +2053,17 @@ name = "oxiflipper-ui"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+]
+
+[[package]]
+name = "oxiflipper-voltcalc"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-keypad",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
