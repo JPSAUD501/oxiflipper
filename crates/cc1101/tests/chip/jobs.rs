@@ -178,17 +178,22 @@ fn what_an_earlier_job_left_in_the_chip_is_not_a_packet() {
 #[test]
 fn a_packet_is_gone_when_send_says_so_however_late_it_looks() {
     let longest = [7; LONGEST_PACKET];
-    for late in [0, 2_000, 5_000, 15_000, 33_000] {
+    for (late, interrupted) in [(0, 0), (2_000, 0), (5_000, 0), (15_000, 0), (33_000, 0), (0, 150), (0, 400)] {
         for preset in [Preset::GFSK, Preset::MSK] {
             for length in [1, 5, 20, LONGEST_PACKET] {
                 for (fault, sent, packets) in [(None, Ok(()), 1), (Some(Fault::Mute), Err(Trouble::Stuck), 0)] {
                     let bench = Bench::new(fault);
                     bench.chip().late = late;
+                    bench.chip().interrupted = interrupted;
                     let mut radio = bench.radio("inside");
                     let mut tuned = run(radio.tune(&preset, at(433_920_000))).expect("it tunes");
                     let payload = Payload::new(&longest[..length]).expect("it fits");
-                    assert_eq!(run(tuned.send(&EUROPE, payload)), sent, "{length} bytes, {late} us late");
-                    assert_eq!(bench.chip().sent.len(), packets, "{length} bytes, {late} us late");
+                    assert_eq!(
+                        run(tuned.send(&EUROPE, payload)),
+                        sent,
+                        "{length} bytes, {late} and {interrupted} us late"
+                    );
+                    assert_eq!(bench.chip().sent.len(), packets, "{length} bytes, {late} and {interrupted} us late");
                 }
             }
         }

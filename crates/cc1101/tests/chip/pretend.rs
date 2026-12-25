@@ -101,12 +101,16 @@ pub struct Chip {
     pub sent: Vec<Vec<u8>>,
     /// In microseconds: how much later than it asked for a job goes on, because another one had the processor.
     pub late: u64,
+    /// The same before each transfer, because an interrupt came.
+    pub interrupted: u64,
     now: u64,
     ready_at: u64,
     /// MARCSTATE, and what it will be when.
     state: u8,
     plan: VecDeque<(u64, u8)>,
     to_send: VecDeque<u8>,
+    /// Until when some of the packet that is on the air is still in the memory.
+    empty_at: u64,
     received: VecDeque<u8>,
     selected: bool,
     next: Next,
@@ -138,11 +142,13 @@ impl Chip {
             air: Vec::new(),
             sent: Vec::new(),
             late: 0,
+            interrupted: 0,
             now: 0,
             ready_at: 0,
             state: IDLE,
             plan: VecDeque::new(),
             to_send: VecDeque::new(),
+            empty_at: 0,
             received: VecDeque::new(),
             selected: false,
             next: Next::Header,
@@ -178,6 +184,7 @@ impl Chip {
         self.state = IDLE;
         self.plan.clear();
         self.to_send.clear();
+        self.empty_at = 0;
         self.received.clear();
     }
 
@@ -187,7 +194,7 @@ impl Chip {
         assert_eq!(self.state, RECEIVING, "nobody listens");
         assert_eq!(self.registers[PKTCTRL0] & 0b0011_0011, 0b0000_0001, "it wants packets with a length");
         assert_ne!(self.registers[PKTCTRL1] & 0b100, 0, "it says how strong they were");
-        // The data sheet forbids 0. Upstream's chat writes it and hears its packets, so here it means that there is no limit.
+        // The data sheet forbids 0. Upstream writes it all the same, so here it means that there is no limit (assumed).
         let limit = self.registers[PKTLEN];
         if limit != 0 && payload.len() > usize::from(limit) {
             return;
@@ -230,6 +237,8 @@ impl Chip {
         let rate = (256 + u64::from(self.registers[MDMCFG3])) << (self.registers[MDMCFG4] & 0xF);
         let baud = (rate * 26_000_000) >> 28;
         self.plan.push_back((self.now + bits * 1_000_000 / baud, IDLE));
+        // The last byte and the checksum are on their way after the memory is empty.
+        self.empty_at = self.now + (bits - 24) * 1_000_000 / baud;
         self.sent.push(self.to_send.drain(..).collect());
     }
 
@@ -258,6 +267,7 @@ impl Chip {
         if self.selected {
             return;
         }
+        self.wait(self.interrupted);
         self.selected = true;
         self.next = Next::Header;
         self.power_index = 0;
@@ -327,10 +337,10 @@ impl Chip {
         match order {
             0x30 => {
                 let (fault, now, ready_at) = (self.fault, self.now, self.now + 200);
-                let outside = (self.switch, self.amplifier, self.strength, self.late);
+                let outside = (self.switch, self.amplifier, self.strength, self.late, self.interrupted);
                 let (air, sent) = (std::mem::take(&mut self.air), std::mem::take(&mut self.sent));
                 *self = Self { now, ready_at, selected: true, air, sent, ..Self::new(fault) };
-                (self.switch, self.amplifier, self.strength, self.late) = outside;
+                (self.switch, self.amplifier, self.strength, self.late, self.interrupted) = outside;
             }
             0x33 => {
                 assert_eq!(self.state, IDLE, "it calibrates from idle");
@@ -372,6 +382,7 @@ impl Chip {
             0x3B => {
                 assert!([IDLE, UNDERFLOW].contains(&self.state), "flushed while it sends");
                 self.to_send.clear();
+                self.empty_at = 0;
                 self.state = IDLE;
             }
             0x3D => {}
@@ -391,6 +402,7 @@ impl Chip {
             0x33 => 0x80 | 0x2A,
             0x34 => self.strength,
             0x35 => self.state,
+            0x3A if self.now < self.empty_at => 1,
             0x3A => self.to_send.len() as u8 | u8::from(self.state == UNDERFLOW) << 7,
             0x3B => self.received.len() as u8 | u8::from(self.state == OVERFLOW) << 7,
             0x3F => {

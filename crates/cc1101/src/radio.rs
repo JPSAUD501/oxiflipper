@@ -18,7 +18,7 @@ const POLL: u32 = 1_000;
 /// The slowest rate that the chip has is 0.6 kBaud, and 64 bytes take 0.9 s there.
 const SENDING_POLLS: u32 = 2_000;
 
-/// Why the chip did not do it. Before any of these is given, the chip was told to stop.
+/// Why the chip did not do it. Whoever still holds a [`Receiving`] or a [`Sending`] then drops it, and the chip stops.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Trouble {
     /// Nothing answers, or what answers forgets what it is told.
@@ -423,12 +423,13 @@ impl<B: Board> Tuned<'_, B, Packets> {
         for _ in 0..SENDING_POLLS {
             // The chip leaves for the air in less than this, so one that is idle after it has sent, or never will.
             active.0.chip.wait(POLL).await;
-            // Nobody waits to see it send, because a look that comes late finds a short packet gone. What is left of the
-            // packet is asked first, so that idle after it means that all of it is over.
-            let left = active.0.chip.steady(Status::ToSend)?;
+            // Nobody waits to see it send, because a look that comes late finds a short packet gone.
             match active.0.chip.state()? {
-                // A module that lost its power halfway is idle and empty too.
-                Some(State::Idle) if left == 0 => return active.0.confirm(State::Idle),
+                // Idle comes first: only then is what is left in the memory not about to go. A module that lost its power
+                // halfway is idle and empty too.
+                Some(State::Idle) if active.0.chip.steady(Status::ToSend)? == 0 => {
+                    return active.0.confirm(State::Idle);
+                }
                 Some(State::Idle | State::Underflow) => break,
                 _ => {}
             }
