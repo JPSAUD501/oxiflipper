@@ -17,7 +17,6 @@ pub struct Words {
     pub new_account: &'static str,
     pub settings: &'static str,
     pub lock_now: &'static str,
-    pub lock: &'static str,
     pub open: &'static str,
 
     pub no_name: &'static str,
@@ -107,6 +106,11 @@ pub struct Words {
     pub pin_changed: &'static str,
     pub pin_removed: &'static str,
     pub deleted: &'static str,
+    pub renewed: &'static str,
+    pub old_file: &'static str,
+
+    /// In the order of the numbers in the file.
+    pub layouts: [&'static str; 7],
 
     pub not_ready: Told,
     pub failed: Told,
@@ -131,7 +135,6 @@ pub const WORDS: Both<Words> = Both {
         new_account: "New account",
         settings: "Settings",
         lock_now: "Lock now",
-        lock: "Lock",
         open: "Open",
 
         no_name: "No name",
@@ -221,6 +224,10 @@ pub const WORDS: Both<Words> = Both {
         pin_changed: "PIN changed",
         pin_removed: "PIN removed",
         deleted: "Deleted",
+        renewed: "Updated",
+        old_file: "The file from before is in backups",
+
+        layouts: ["QWERTY", "AZERTY", "QWERTZ", "Czech", "Dvorak", "Hungarian", "Slovak"],
 
         not_ready: ("Not ready yet", "This firmware cannot open the keys of the device"),
         failed: ("It did not work", "The device refused. Try again"),
@@ -243,7 +250,6 @@ pub const WORDS: Both<Words> = Both {
         new_account: "Nova conta",
         settings: "Ajustes",
         lock_now: "Trancar já",
-        lock: "Trancar",
         open: "Abrir",
 
         no_name: "Sem nome",
@@ -333,6 +339,10 @@ pub const WORDS: Both<Words> = Both {
         pin_changed: "PIN mudado",
         pin_removed: "PIN tirado",
         deleted: "Apagada",
+        renewed: "Atualizado",
+        old_file: "O arquivo de antes está em backups",
+
+        layouts: ["QWERTY", "AZERTY", "QWERTZ", "Tcheco", "Dvorak", "Húngaro", "Eslovaco"],
 
         not_ready: ("Ainda não dá", "Este firmware não abre as chaves do aparelho"),
         failed: ("Não deu certo", "O aparelho recusou. Tente de novo"),

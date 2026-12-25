@@ -521,6 +521,16 @@ impl Book {
         read_account(files, from).map(|(account, _)| account)
     }
 
+    /// Where the first account is.
+    pub const fn start(&self) -> u32 {
+        self.first
+    }
+
+    /// The account here, and where the next one is. So who goes through all of them reads the file once.
+    pub fn account_at(&self, files: &mut dyn Files, from: u32) -> Result<(Account, u32), Fault> {
+        read_account(files, from)
+    }
+
     /// The one after the last is where the file ends.
     fn start_of(&self, files: &mut dyn Files, index: usize) -> Result<u32, Fault> {
         if index == 0 {
