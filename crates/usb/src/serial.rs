@@ -2,6 +2,7 @@
 
 use core::{array, cell::Cell};
 
+use embassy_futures::select::select;
 use embassy_usb::{
     Builder,
     class::cdc_acm::{LineCoding, ParityType, StopBits},
@@ -12,7 +13,7 @@ use oxiflipper_hid::Name;
 
 use crate::{
     Device, Gone, Line, MANUFACTURER, Room, VENDOR,
-    device::{Role, add_in, add_out, config},
+    device::{Role, add_in, add_out, config, settle},
 };
 
 /// ST's for a serial port. Programs find the Flipper by it and by [`VENDOR`].
@@ -145,6 +146,18 @@ impl<'d, D: Driver<'d>> Serial<'d, D> {
             signals: Signals { line, port },
         }
     }
+
+    /// Gives each program that opens the port one session, which is dropped when the program closes it. A program that is
+    /// still there after its session ended gets no other until it opens the port again.
+    ///
+    /// A computer that sleeps closes the port, so when it wakes the same program gets a new session.
+    pub async fn serve(&mut self, session: impl AsyncFn(&mut Self)) -> ! {
+        loop {
+            let visit = self.signals.opened().await;
+            select(session(self), visit.closed()).await;
+            visit.closed().await;
+        }
+    }
 }
 
 impl<const PORTS: usize> SerialState<PORTS> {
@@ -215,12 +228,19 @@ impl<'d, D: Driver<'d>> Reader<'d, D> {
 }
 
 impl<'d, D: Driver<'d>> Writer<'d, D> {
-    /// Ends when the last packet has a place in the hardware. The computer gets all of it, without waiting for more.
+    /// Ends when the last packet has a place in the hardware. The computer gets all of it without waiting for more, unless
+    /// the port goes away first: see [`settle`](Self::settle).
     pub async fn write(&mut self, bytes: &[u8]) -> Result<(), Gone> {
         if bytes.is_empty() {
             return Ok(());
         }
         self.line.while_here(self.endpoint.write_transfer(bytes, true)).await
+    }
+
+    /// Ends when the computer has taken all that was written, so do it before the port goes away. When nobody listens it
+    /// may never end.
+    pub async fn settle(&mut self) -> Result<(), Gone> {
+        settle(self.line, &mut self.endpoint).await
     }
 }
 

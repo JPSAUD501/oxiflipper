@@ -32,8 +32,8 @@ pub struct Disk<'d, D: Driver<'d>> {
 
 pub struct DiskState<'d> {
     name: Name<16>,
-    /// The name of the image, which tells the computer one disk from another.
-    number: Name<31>,
+    /// The name of the image, which tells the computer one disk from another. USB has no room for a longer one.
+    number: Name<126>,
     class: State<'d>,
 }
 

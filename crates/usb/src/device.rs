@@ -9,10 +9,10 @@ use embassy_usb::{
     Builder, Config, EndpointOptions, Handler, InterfaceAltBuilder, UsbDevice, UsbVersion,
     control::{InResponse, OutResponse, Request},
     descriptor::{SynchronizationType, UsageType},
-    driver::{Direction, Driver, Endpoint, EndpointAddress, EndpointInterval, EndpointType},
+    driver::{Direction, Driver, Endpoint, EndpointAddress, EndpointIn, EndpointInterval, EndpointType},
 };
 
-use crate::{GAP, Line, RELEASE};
+use crate::{GAP, Gone, Line, RELEASE};
 
 /// The control channel moves this much in each packet.
 const CONTROL_PACKET: u8 = 8;
@@ -42,7 +42,8 @@ pub(crate) struct Pages {
     /// Two serial ports take 141.
     configuration: [u8; 144],
     capabilities: [u8; 16],
-    control: [u8; 64],
+    /// The longest name that USB has takes 254, and Embassy leaves one byte free.
+    control: [u8; 256],
 }
 
 /// The device as the computer sees it, which is only there while this runs.
@@ -116,11 +117,24 @@ pub(crate) fn add_out<'d, D: Driver<'d>>(
     endpoint
 }
 
-/// A bulk endpoint keeps two packets, so that one goes while the other is made.
 pub(crate) fn options(kind: EndpointType) -> EndpointOptions {
     let mut options = EndpointOptions::new();
-    options.buffers = if kind == EndpointType::Bulk { 2 } else { 1 };
+    options.buffers = places(kind);
     options
+}
+
+/// How many packets an endpoint keeps. A bulk one has two, so that one goes while the other is made.
+const fn places(kind: EndpointType) -> u8 {
+    if matches!(kind, EndpointType::Bulk) { 2 } else { 1 }
+}
+
+/// Ends when the computer has taken all that was written. The last of these empty packets finds a place only then, and a
+/// computer makes nothing of them.
+pub(crate) async fn settle(line: &Line, endpoint: &mut impl EndpointIn) -> Result<(), Gone> {
+    for _ in 0..places(endpoint.info().ep_type) {
+        line.while_here(endpoint.write_transfer(&[], false)).await?;
+    }
+    Ok(())
 }
 
 fn describe<'d, D: Driver<'d>>(it: &mut InterfaceAltBuilder<'_, 'd, D>, endpoint: &impl Endpoint, interval: u8) {
@@ -165,11 +179,14 @@ impl<'d, D: Driver<'d>> Device<'d, D> {
     }
 
     async fn sleep(&mut self) {
-        if let Either::Second(()) = select(self.usb.wait_resume(), self.line.has_to_wake()).await {
+        let has_to_wake = async {
+            self.line.has_to_wake().await;
             Timer::after(REST_OF_SILENCE).await;
-            if self.usb.remote_wakeup().await.is_err() {
-                self.line.stays_asleep();
-            }
+        };
+        if let Either::Second(()) = select(self.usb.wait_resume(), has_to_wake).await
+            && self.usb.remote_wakeup().await.is_err()
+        {
+            self.line.stays_asleep();
         }
     }
 }

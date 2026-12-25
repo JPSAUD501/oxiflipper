@@ -8,7 +8,7 @@ use oxiflipper_u2f::{Packet, REPORT_MAP};
 
 use crate::{
     Device, Gone, Line, MANUFACTURER, Room, VENDOR,
-    device::{Role, add_in, add_out, config},
+    device::{Role, add_in, add_out, config, settle},
     hid,
 };
 
@@ -60,6 +60,11 @@ impl<'d, D: Driver<'d>> SecurityKey<'d, D> {
     /// Ends when the packet has the hardware's one place, so when the computer took the one before it.
     pub async fn write(&mut self, packet: &Packet) -> Result<(), Gone> {
         self.line.while_here(self.to_computer.write_transfer(packet, false)).await
+    }
+
+    /// Ends when the computer has taken every packet, so do it before the key goes away.
+    pub async fn settle(&mut self) -> Result<(), Gone> {
+        settle(self.line, &mut self.to_computer).await
     }
 }
 

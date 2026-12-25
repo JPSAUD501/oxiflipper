@@ -44,7 +44,7 @@ impl<M: RawMutex, T: Rest> Cable<M, T> {
         Self { turns: Turns::new(part), wishes: Mutex::new(RefCell::new(wishes)) }
     }
 
-    /// For a job. The usual role lets go at once, and another job when it is done.
+    /// For a job. The usual role lets go when it is recalled, and another job when it is done.
     pub async fn borrow(&self) -> Loan<'_, M, T> {
         let wish = Wish::new(self);
         Loan { turn: self.turns.take().await, _wish: wish }

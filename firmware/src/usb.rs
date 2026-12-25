@@ -11,7 +11,7 @@ use embassy_stm32::{
     usb,
 };
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
-use embassy_time::{Instant, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_hid::UsbIdentity;
 use oxiflipper_usb::{Device, GAP, Room};
 
@@ -29,6 +29,9 @@ pub type Writer<'d> = oxiflipper_usb::Writer<'d, Driver<'d>>;
 pub type Keyboard<'d> = oxiflipper_usb::Keyboard<'d, Driver<'d>>;
 pub type SecurityKey<'d> = oxiflipper_usb::SecurityKey<'d, Driver<'d>>;
 pub type Disk<'d> = oxiflipper_usb::Disk<'d, Driver<'d>>;
+
+/// For a computer that stopped reading. One that reads takes a packet about every millisecond.
+const LAST_WORDS: Duration = Duration::from_millis(100);
 
 pub struct Wires {
     pub port: Peri<'static, USB>,
@@ -87,13 +90,22 @@ async fn during<'d, R>(device: Device<'d, Driver<'d>>, job: impl Future<Output =
     }
 }
 
-/// The usual role: one serial port for the command line and for agents. A session gets the port when the computer sees
-/// it, and is dropped when a job wants the cable or the device is locked.
-pub async fn command_line(cable: &Cable, name: Option<&str>, session: impl AsyncFn(Serial<'_>)) -> ! {
+/// The usual role: one serial port for the command line and for agents, with a session for each program that opens it, as
+/// [`Serial::serve`] says. The computer goes on seeing the device between two sessions.
+///
+/// When a job wants the cable, or the device is locked, the session is dropped. What it had written still arrives, so it
+/// can answer and then start a job.
+pub async fn command_line(cable: &Cable, name: Option<&str>, session: impl AsyncFn(&mut Serial<'_>)) -> ! {
     loop {
         let mut wires = cable.idle().await;
-        let role = serial(&mut wires, name, async |[port]| session(port).await);
-        select(role, cable.recalled()).await;
+        let mut room = Room::default();
+        let Either::First(mut plugged) = select(Plugged::new(&mut wires), cable.recalled()).await else { continue };
+        let (device, [mut port]) = Serial::start(plugged.driver(), &mut room, name);
+        let sessions = async {
+            select(port.serve(&session), cable.recalled()).await;
+            select(port.writer.settle(), Timer::after(LAST_WORDS)).await;
+        };
+        during(device, sessions).await;
     }
 }
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Every role on the cable, for scripts/usb-test/run.py, which plays the computer in the emulator. The command line sends
-//! back what it gets, and a packet of one letter asks for another role.
+//! back what it gets. A packet of one letter asks for another role, or ends the session.
 
 #![no_std]
 #![no_main]
@@ -104,23 +104,26 @@ fn main() -> ! {
 
 #[embassy_executor::task]
 async fn command_line(cable: &'static Cable) {
+    let session = async |port: &mut Serial<'_>| {
+        let _: Result<(), Gone> = echo(port).await;
+    };
     usb::command_line(cable, NAME, session).await
-}
-
-async fn session(mut port: Serial<'_>) {
-    loop {
-        let visit = port.signals.opened().await;
-        select(echo(&mut port), visit.closed()).await;
-    }
 }
 
 async fn echo(port: &mut Serial<'_>) -> Result<(), Gone> {
     let mut packet = [0; 64];
     loop {
         let length = port.reader.read(&mut packet).await?;
-        match Wish::read(&packet[..length]) {
-            Some(wish) => WISH.signal(wish),
-            None => port.writer.write(&packet[..length]).await?,
+        let packet = &packet[..length];
+        if packet == b"q" {
+            return Ok(());
+        }
+        if let Some(wish) = Wish::read(packet) {
+            // The role may change at once.
+            port.writer.write(b"yes").await?;
+            WISH.signal(wish);
+        } else {
+            port.writer.write(packet).await?;
         }
     }
 }
@@ -210,15 +213,16 @@ async fn press_and_release(keyboard: &mut Keyboard<'_>) -> Result<(), Unsent> {
     keyboard.settle().await
 }
 
-/// Sends every packet back with its bytes turned round, until one starts with a 0 or the computer is gone.
+/// Sends every packet back with its bytes turned round. One that starts with a 0 is the last.
 async fn answer(mut key: SecurityKey<'_>) {
     key.line().here().await;
     while let Ok(question) = key.read().await {
         let answer = array::from_fn(|at| !question[at]);
-        if question[0] == 0 || key.write(&answer).await.is_err() {
-            return;
+        if key.write(&answer).await.is_err() || question[0] == 0 {
+            break;
         }
     }
+    let _: Result<(), Gone> = key.settle().await;
 }
 
 struct Image([u8; BLOCK * BLOCKS]);

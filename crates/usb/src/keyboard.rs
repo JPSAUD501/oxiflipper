@@ -99,7 +99,8 @@ impl<'d, D: Driver<'d>> Keyboard<'d, D> {
         self.line.until(|| Some(self.lamps()).filter(|lamps| *lamps != known)).await
     }
 
-    /// Asks a computer that sleeps to wake up, which it may take seconds for. Not every computer lets a keyboard do it.
+    /// Asks a computer that sleeps to wake up, which it may take seconds for. Not every computer lets a keyboard do it. A
+    /// cable that is out looks like a computer that sleeps, so this can also be `Ok` when nobody is there.
     pub async fn wake(&self) -> Result<(), Gone> {
         self.line.wake().await
     }

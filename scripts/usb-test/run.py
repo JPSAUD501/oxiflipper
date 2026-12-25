@@ -28,6 +28,8 @@ from trial import Trial  # noqa: E402
 UPSTREAM = Path(__file__).parents[2] / "crates/usb/tests/upstream"
 LINE_CODING = struct.pack("<IBBB", 9600, 2, 2, 7)
 BLOCK = 512
+GAP = 0.5
+"""For how many seconds a computer sees nothing between two roles."""
 
 
 def upstream(name: str) -> dict[str, bytes]:
@@ -59,13 +61,19 @@ class Flipper(Trial):
     def computer(self) -> Computer:
         return Computer(self.port, patience=60)
 
+    def next(self, seen: float) -> Computer:
+        """The computer that sees another role, after the one before was last seen."""
+        computer = self.computer()
+        away = time.monotonic() - seen
+        assert away >= GAP, f"it was away for {away:.3f} s"
+        return computer
+
     def become(self, letter: bytes) -> Computer:
         """Asks the command line for another role, and is the computer that sees it."""
         with self.computer() as computer:
             open_port(computer)
-            computer.write(1, letter)
-            wait_until_gone(computer)
-        return self.computer()
+            seen = last_answer(computer, 2, letter, b"yes")
+        return self.next(seen)
 
     def is_command_line(self) -> None:
         with self.computer() as computer:
@@ -79,6 +87,17 @@ def open_port(computer: Computer, port: int = 0) -> None:
     computer.tell(0x21, 0x22, 3, port * 2)
 
 
+def last_answer(computer: Computer, back: int, question: bytes, wanted: bytes) -> float:
+    """The answer comes, although the role goes away right after it. A computer has its read ready before it asks. Gives
+    when it asked, because the role was still there."""
+    answer = computer.start_read(back)
+    asked = time.monotonic()
+    computer.write(1, question)
+    assert (found := computer.wait(answer)) == wanted, found
+    wait_until_gone(computer)
+    return asked
+
+
 def wait_until_gone(computer: Computer) -> None:
     with suppress(OSError, Refused):
         while True:
@@ -86,8 +105,19 @@ def wait_until_gone(computer: Computer) -> None:
             time.sleep(0.02)
 
 
+def stays(computer: Computer) -> None:
+    end = time.monotonic() + 2
+    while time.monotonic() < end:
+        computer.descriptor(1, length=18)
+        time.sleep(0.02)
+
+
 def echo(computer: Computer, out: int, back: int, data: bytes, port: int = 0) -> None:
     open_port(computer, port)
+    exchange(computer, out, back, data)
+
+
+def exchange(computer: Computer, out: int, back: int, data: bytes) -> None:
     sent = computer.line.submit(out, False, data=data)
     found = b""
     while len(found) < len(data):
@@ -101,8 +131,35 @@ def serial(flipper: Flipper) -> None:
         assert not (other := differing(computer.describe(), "serial")), other
         computer.tell(0x21, 0x20, 0, 0, LINE_CODING)
         assert computer.ask(0xA1, 0x21, 0, 0, 7) == LINE_CODING
+        # Nobody reads yet. Two packets have a place on each way, and the session has one in its hands.
+        open_port(computer)
+        for letter in "ABCDE":
+            computer.write(1, letter.encode())
+        assert b"".join(computer.read(2) for _ in range(5)) == b"ABCDE"
         for length in (1, 63, 64, 65, 128, 4096):
             echo(computer, 1, 2, bytes(at % 251 for at in range(length)))
+
+
+def visits(flipper: Flipper) -> None:
+    """Neither a session that ends nor a program that leaves takes the device from the computer."""
+    with flipper.computer() as computer:
+        echo(computer, 1, 2, b"first")
+        computer.write(1, b"q")
+        stays(computer)
+        for data in (b"second", b"third"):
+            computer.tell(0x21, 0x22, 0, 0)
+            stays(computer)
+            computer.tell(0x21, 0x22, 3, 0)
+            exchange(computer, 1, 2, data)
+
+
+def last_answers(flipper: Flipper) -> None:
+    for _ in range(10):
+        with flipper.become(b"s") as computer:
+            computer.configure()
+            seen = last_answer(computer, 1, bytes(64), b"\xff" * 64)
+        with flipper.next(seen):
+            pass
 
 
 def two_ports(flipper: Flipper) -> None:
@@ -137,8 +194,7 @@ def security_key(flipper: Flipper) -> None:
             question = b"\1" + os.urandom(63)
             computer.write(1, question)
             assert computer.read(1) == bytes(byte ^ 0xFF for byte in question)
-        computer.write(1, bytes(64))
-        wait_until_gone(computer)
+        last_answer(computer, 1, bytes(64), b"\xff" * 64)
     flipper.is_command_line()
 
 
@@ -220,15 +276,15 @@ def dropped_jobs(flipper: Flipper) -> None:
 def lock(flipper: Flipper) -> None:
     with flipper.computer() as computer:
         open_port(computer)
-        computer.write(1, b"l")
-        wait_until_gone(computer)
-    gone = time.monotonic()
+        seen = last_answer(computer, 2, b"l", b"yes")
     flipper.is_command_line()
-    assert time.monotonic() - gone > 2, "it was there while it was locked"
+    assert time.monotonic() - seen > 3, "it was there while it was locked"
 
 
 STEPS: dict[str, Callable[[Flipper], None]] = {
     "the command line": serial,
+    "programs that come and go": visits,
+    "answers right before a change": last_answers,
     "two ports": two_ports,
     "a keyboard": lambda flipper: keyboard(flipper, b"k", "keyboard"),
     "a keyboard with another name": lambda flipper: keyboard(flipper, b"n", "keyboard-named"),

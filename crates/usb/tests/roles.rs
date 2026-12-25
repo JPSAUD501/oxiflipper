@@ -2,7 +2,7 @@
 
 #![allow(clippy::unwrap_used, reason = "a test that cannot go on has failed")]
 
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{cell::Cell, collections::BTreeMap, fs, path::Path, pin::pin};
 
 use embassy_futures::{
     join::join,
@@ -95,6 +95,31 @@ fn a_computer_reads_what_it_reads_from_momentum() {
     });
 }
 
+/// Two images are two disks also when only the ends of their names differ.
+#[test]
+fn a_computer_reads_the_longest_name_whole() {
+    let descriptor = |name: &str| {
+        let letters = name.encode_utf16().flat_map(u16::to_le_bytes);
+        [2 + 2 * name.len() as u8, 3].into_iter().chain(letters).collect::<Vec<_>>()
+    };
+    let (image, name) = (format!("{:x>126}", 1), format!("{:x>31}", 1));
+    run(async {
+        let cable = Cable::default();
+        let mut room = Room::default();
+        let (mut device, _disk) = Disk::start(Driver(cable.clone()), &mut room, NAME, &image);
+        with(&mut device, cable.set_up()).await;
+        assert_eq!(with(&mut device, cable.describe()).await["serial"], descriptor(&image));
+    });
+    let identity = UsbIdentity { name: Name::new(&name), ..UsbIdentity::default() };
+    run(async {
+        let cable = Cable::default();
+        let mut room = Room::default();
+        let (mut device, _keyboard) = Keyboard::start(Driver(cable.clone()), &mut room, &identity);
+        with(&mut device, cable.set_up()).await;
+        assert_eq!(with(&mut device, cable.describe()).await["product"], descriptor(&name));
+    });
+}
+
 #[test]
 fn a_port_moves_bytes_both_ways() {
     run(async {
@@ -119,8 +144,16 @@ fn a_port_moves_bytes_both_ways() {
             })
             .await;
             assert_eq!((sent, packets), (Ok(()), [64, 64, 0]));
-            assert_eq!(bridge.writer.write(b"OK").await, Ok(()));
-            assert_eq!(cable.read(0x85).await, b"OK");
+            assert_eq!(bridge.writer.write(b"O").await, Ok(()));
+            assert_eq!(bridge.writer.write(b"K").await, Ok(()));
+            {
+                let mut settle = pin!(bridge.writer.settle());
+                for letter in [b"O", b"K"] {
+                    assert!(poll_once(settle.as_mut()).is_pending());
+                    assert_eq!(cable.read(0x85).await, letter);
+                }
+                assert_eq!(settle.await, Ok(()));
+            }
 
             // One that is dropped while it waits takes nothing with it.
             assert!(poll_once(line.reader.read(&mut buffer)).is_pending());
@@ -183,6 +216,35 @@ fn a_port_knows_who_listens_and_what_they_want() {
             assert!(!line.signals.is_open(), "the program has to open it again");
         })
         .await;
+    });
+}
+
+#[test]
+fn each_program_that_opens_the_port_has_a_session() {
+    run(async {
+        let cable = Cable::default();
+        let mut room = Room::default();
+        let (mut device, [mut port]) = Serial::start(Driver(cable.clone()), &mut room, NAME);
+        let sessions = Cell::new(0);
+        let count_until_told = async |port: &mut Serial<'_, Driver>| {
+            sessions.update(|sessions| sessions + 1);
+            assert!(port.reader.read(&mut [0; 64]).await.is_ok());
+        };
+        let program = async {
+            cable.set_up().await;
+            let open = async |is_open| {
+                cable.tell(0x21, 0x22, u16::from(is_open), 0, &[]).await.unwrap();
+                Timer::after_millis(1).await;
+                sessions.get()
+            };
+            assert_eq!(sessions.get(), 0, "nobody opened it yet");
+            assert_eq!(open(true).await, 1);
+            cable.write(0x01, b"go").await;
+            assert_eq!(open(true).await, 1, "its session ended, and it is still the same program");
+            assert_eq!((open(false).await, open(true).await), (1, 2));
+            assert_eq!((open(false).await, open(true).await), (2, 3), "the session before was in the middle");
+        };
+        with(&mut device, select(port.serve(count_until_told), program)).await;
     });
 }
 
@@ -284,6 +346,17 @@ fn a_keyboard_wakes_a_computer_that_lets_it() {
             cable.sleep();
             keyboard.line().gone().await;
             assert_eq!(keyboard.send(nothing).await, Err(Unsent::Gone));
+            // This time it wakes by itself, just after the key.
+            let (woken, ()) = join(keyboard.wake(), async {
+                Timer::after_millis(1).await;
+                cable.wake();
+            })
+            .await;
+            assert_eq!(woken, Ok(()));
+            assert!(matches!(select(cable.asked_to_wake(), Timer::after_millis(20)).await, Either::Second(())));
+
+            cable.sleep();
+            keyboard.line().gone().await;
             assert_eq!(keyboard.wake().await, Ok(()));
             cable.asked_to_wake().await;
             cable.wake();
