@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Writes crates/golden/recorded/apps/scorched.golden and geometry.golden, which our games of those names follow.
 
-    tools/codes/arcade.py MOMENTUM_APPS crates/golden/recorded/apps
+    tools/codes/scorched_geometry.py MOMENTUM_APPS crates/golden/recorded/apps
 
 MOMENTUM_APPS is a clone of github.com/Next-Flip/Momentum-Apps at 85b0cdb4e7dec08d16db6ceea3ec3fc5078bedb4, and gcc is
 needed. scorched.c and geometry.c play the source of the apps, and say how they are asked.
@@ -31,7 +31,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-COMMENT = """# {what}. tools/codes/arcade.py says what is in the lines.
+COMMENT = """# {what}. tools/codes/scorched_geometry.py says what is in the lines.
 # Made by it, from Momentum-Apps 85b0cdb.{more}
 """
 
