@@ -146,7 +146,8 @@ pub struct Stack {
     pub version: [u8; 3],
 }
 
-/// The light, the motor, the speaker and the voltages of the display.
+/// The light, the motor, the speaker and the voltages of the display. While a test has them, what the device itself says
+/// with its light or its speaker does not come in between.
 pub trait Body {
     fn light(&mut self, light: Rgb);
 

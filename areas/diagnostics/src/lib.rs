@@ -28,7 +28,8 @@ mod work;
 use oxiflipper_design::{Icon, Key, Signal, Touch, View};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_ui::{
-    Area, Around, At, Both, Card, Change, Ending, Entry, Nature, Returned, Shown, Sight, Spot, Step, To, Told, options,
+    Area, Around, At, Both, Card, Change, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot, Step, To, Told,
+    options,
     options::{Choice, Number},
 };
 
@@ -312,7 +313,14 @@ impl Area for Diagnostics {
     }
 
     fn nature(&self) -> Nature {
-        if self.problem.is_some() { at_work(Signal::Failed) } else { self.screen.page().nature() }
+        if self.problem.is_some() {
+            return at_work(Signal::Failed);
+        }
+        let nature = self.screen.page().nature();
+        // A page may say nothing while a person uses it. What a program began always says so, or Back would not stop it.
+        let is_for_program = self.limit.is_some_and(|limit| limit > 0) && self.what().is_some();
+        let is_quiet = nature.says == Says::Nothing;
+        if is_for_program && is_quiet { Nature { says: Says::Signal(Signal::Waiting), ..nature } } else { nature }
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
