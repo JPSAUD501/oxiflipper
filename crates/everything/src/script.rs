@@ -1,24 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Calls everything that the script engine has for a host, so that the linker keeps all of it. It is only measured, and
-//! never runs. When the firmware runs scripts, the firmware is what to measure, and this can go.
-//!
-//! ```sh
-//! export RUSTFLAGS="-C link-arg=--entry=_start -C target-cpu=cortex-m4"
-//! cargo build --locked --release --manifest-path tools/script-size/Cargo.toml --target-dir target/script-size \
-//!     --target thumbv7em-none-eabihf
-//! size -A target/script-size/thumbv7em-none-eabihf/release/script-size    # .text and .rodata
-//! ```
-
-#![no_std]
-#![no_main]
-
 use core::hint::black_box;
-use core::panic::PanicInfo;
 
-use oxiflipper_script::{
-    Choice, Class, Event, Fault, Function, Host, List, Member, Object, OneOf, Script, Text, Value,
-};
+use oxiflipper_script::{Choice, Class, Fault, Function, Host, List, Member, Object, OneOf, Script, Text, Value};
+
+type Ours<'m> = Script<'m, Device>;
+
+pub fn call() {
+    keep![Ours::new, Ours::open, Ours::read, Ours::start, Ours::run, Ours::collect, Ours::call, answer, fail];
+    keep![Ours::place, Ours::subject, Ours::handle, Ours::kind, Ours::bytes, Ours::length, Ours::room];
+    keep![Ours::global, Ours::module, Ours::read_as::<f64>, Ours::read_as::<i32>, Ours::read_as::<bool>];
+}
+
+fn fail(script: &mut Ours<'_>, fault: Fault) {
+    script.fail(fault);
+}
 
 #[derive(Clone, Copy)]
 enum Call {
@@ -69,7 +65,15 @@ impl Host for Device {
     ];
 }
 
-fn answer(script: &mut Script<Device>, call: Call) -> Result<Value, Fault> {
+/// What a host does with a call, with each kind of value that it can ask for and give back.
+fn answer(script: &mut Ours<'_>, call: Call) {
+    match result(script, call) {
+        Ok(value) => script.answer(value),
+        Err(fault) => script.fail(fault),
+    }
+}
+
+fn result(script: &mut Ours<'_>, call: Call) -> Result<Value, Fault> {
     match call {
         Call::Print => {
             for index in 0..script.arguments().count() {
@@ -109,53 +113,4 @@ fn answer(script: &mut Script<Device>, call: Call) -> Result<Value, Fault> {
         }
         Call::Dropped => Ok(Value::NULL),
     }
-}
-
-#[inline(never)]
-fn run(memory: &mut [u8], file: &[u8]) {
-    let Ok(mut script) = Script::<Device>::new(memory) else { return };
-    let timer = script.module(Module::Timer);
-    let global = script.global();
-    black_box(script.set(global, "timer", timer)).ok();
-    black_box(script.open(b"main.js")).ok();
-    script.read(file);
-    script.start(None);
-    loop {
-        match script.run(black_box(1000)) {
-            Event::Call(call) => match answer(&mut script, call) {
-                Ok(value) => script.answer(value),
-                Err(fault) => script.fail(fault),
-            },
-            Event::Returned(value) => {
-                if let Some(function) = script.read_as(value) {
-                    script.call(function, Value::NULL, &[value]);
-                }
-            }
-            Event::Failed(failure) => {
-                black_box((failure, script.subject()));
-                let mut index = 0;
-                while let Some(place) = script.place(index) {
-                    black_box(place);
-                    index += 1;
-                }
-                return;
-            }
-            Event::Dropped(..) => script.collect(),
-            Event::Paused => {}
-            Event::Idle => return,
-        }
-    }
-}
-
-#[panic_handler]
-fn panic(_: &PanicInfo) -> ! {
-    loop {}
-}
-
-// SAFETY: this program has no other function with that name, and nothing calls this one.
-#[unsafe(no_mangle)]
-extern "C" fn _start() -> ! {
-    let mut memory = [0; 4096];
-    run(black_box(&mut memory), black_box(b"print(1)"));
-    loop {}
 }

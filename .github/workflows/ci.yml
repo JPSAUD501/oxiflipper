@@ -44,3 +44,21 @@ jobs:
           name: firmware-elf
           path: target/thumbv7em-none-eabihf/release/oxiflipper
           if-no-files-found: error
+
+  budget:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # With the commit that this one is compared with: the base of the pull request, or main before it.
+          fetch-depth: 2
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: What each crate takes on the chip
+        # With pipefail, so that a limit that is passed also fails the job.
+        shell: bash
+        run: |
+          git worktree add "$RUNNER_TEMP/base" HEAD^1
+          cargo budget --base "$RUNNER_TEMP/base" | tee --append "$GITHUB_STEP_SUMMARY"

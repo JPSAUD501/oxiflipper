@@ -629,6 +629,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gimli"
+version = "0.34.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2b83c778dfa203a4d6e56e6669997027f9ff599f84068cb77b1384f4f2a6628b"
+dependencies = [
+ "stable_deref_trait",
+]
+
+[[package]]
 name = "hash32"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -871,6 +880,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "object"
+version = "0.41.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "61d294bc254b94d6535104c15fed6c315463ff2fd097f2c8ee4786c70431001b"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -895,6 +913,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-budget"
+version = "0.1.0"
+dependencies = [
+ "gimli",
+ "object",
+ "proc-macro2",
+ "rustc-demangle",
+ "serde_json",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "oxiflipper-client"
 version = "0.1.0"
 dependencies = [
@@ -906,6 +936,23 @@ dependencies = [
 [[package]]
 name = "oxiflipper-design"
 version = "0.1.0"
+
+[[package]]
+name = "oxiflipper-everything"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-badusb",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-hid",
+ "oxiflipper-infrared",
+ "oxiflipper-link",
+ "oxiflipper-parts",
+ "oxiflipper-protocol",
+ "oxiflipper-script",
+ "oxiflipper-signal",
+ "oxiflipper-ui",
+]
 
 [[package]]
 name = "oxiflipper-files"
@@ -931,6 +978,7 @@ dependencies = [
  "embassy-time-driver",
  "embassy-time-queue-utils",
  "oxiflipper-design",
+ "oxiflipper-everything",
  "oxiflipper-parts",
  "oxiflipper-ui",
  "panic-probe",
@@ -1279,6 +1327,12 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
+
+[[package]]
+name = "rustc-demangle"
+version = "0.1.28"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb"
 
 [[package]]
 name = "rustc_version"

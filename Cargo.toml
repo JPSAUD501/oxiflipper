@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
 # A new crate in one of these folders is a member without a change here. Whoever needs a protocol names it by its path.
-members = ["crates/*", "protocols/*", "firmware", "tools/oracle/recorder"]
+members = ["crates/*", "protocols/*", "firmware", "tools/budget", "tools/oracle/recorder"]
 # The firmware only builds for the Flipper: `cargo firmware`.
-default-members = ["crates/*", "protocols/*", "tools/oracle/recorder"]
+default-members = ["crates/*", "protocols/*", "tools/budget", "tools/oracle/recorder"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,6 +15,7 @@ publish = false
 [workspace.dependencies]
 oxiflipper-client = { path = "crates/client" }
 oxiflipper-design = { path = "crates/design" }
+oxiflipper-everything = { path = "crates/everything" }
 oxiflipper-files = { path = "crates/files" }
 oxiflipper-gallery = { path = "crates/gallery" }
 oxiflipper-golden = { path = "crates/golden" }
@@ -47,6 +48,11 @@ opt-level = "s"
 lto = "fat"
 codegen-units = 1
 debug = 2
+
+# To see which functions `cargo budget` calls: nothing is folded away, so each keeps a place of its own.
+[profile.called]
+inherits = "dev"
+opt-level = 0
 
 # Scripts wait for people and for radios, and the engine is one of the largest pieces.
 [profile.release.package.oxiflipper-script]

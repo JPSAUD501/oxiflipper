@@ -45,6 +45,8 @@ fn LCD() {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
+    #[cfg(feature = "everything")]
+    oxiflipper_everything::all();
     let board = Board::take();
     // Below every driver, so that none waits for a picture to be drawn.
     interrupt::LCD.set_priority(Priority::P15);

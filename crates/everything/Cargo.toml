@@ -1,0 +1,25 @@
+[package]
+name = "oxiflipper-everything"
+description = "Calls all that the crates of the device offer, to measure them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Every crate that runs on the device, each with a file of its name in src.
+[dependencies]
+oxiflipper-badusb = { path = "../../protocols/badusb" }
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-hid = { path = "../../protocols/hid" }
+oxiflipper-infrared = { path = "../../protocols/infrared" }
+oxiflipper-link = { path = "../link" }
+oxiflipper-parts.workspace = true
+oxiflipper-protocol.workspace = true
+oxiflipper-script = { path = "../script" }
+oxiflipper-signal.workspace = true
+oxiflipper-ui.workspace = true
+
+[lints]
+workspace = true
