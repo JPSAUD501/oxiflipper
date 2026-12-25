@@ -2,10 +2,13 @@
 #include "worker.h"
 
 #include <furi.h>
+#include <ucontext.h>
 
 #include "../src/oracle.h"
 
-#define PLANS_CAPACITY 64
+#define PLANS_CAPACITY  16384
+#define ASIDES_CAPACITY 1024
+#define ASIDE_STACK     (64 << 10)
 
 typedef struct {
     uint32_t at;
@@ -27,6 +30,24 @@ static uint32_t now;
 static uint32_t flags_at_the_end;
 static bool is_over;
 static FuriThread* thread;
+
+// A second thread, for whoever has to wait while the worker goes on. It only runs when something is given to it, or when
+// what it waits for came.
+static struct {
+    ucontext_t here;
+    ucontext_t worker;
+    char* stack;
+    bool runs;
+    FuriSemaphore* waits_for;
+    uint32_t until;
+    struct {
+        Event event;
+        void* context;
+        uint32_t value;
+    } given[ASIDES_CAPACITY];
+    size_t count;
+    size_t done;
+} aside;
 
 // One is enough: nothing here has two at the same time.
 struct FuriTimer {
@@ -52,6 +73,45 @@ void worker_run(uint32_t last_flags) {
     thread->callback(thread->context);
 }
 
+static void do_aside(void) {
+    while(true) {
+        while(aside.done < aside.count) {
+            size_t i = aside.done++;
+            aside.given[i].event(aside.given[i].context, aside.given[i].value);
+        }
+        swapcontext(&aside.here, &aside.worker);
+    }
+}
+
+static void go_aside(void) {
+    aside.runs = true;
+    swapcontext(&aside.worker, &aside.here);
+    aside.runs = false;
+}
+
+void worker_aside(Event event, void* context, uint32_t value) {
+    if(aside.count == ASIDES_CAPACITY) refuse("more than %d things aside", ASIDES_CAPACITY);
+    aside.given[aside.count].event = event;
+    aside.given[aside.count].context = context;
+    aside.given[aside.count++].value = value;
+    if(aside.waits_for) return;
+    if(!aside.stack) {
+        aside.stack = malloc(ASIDE_STACK);
+        getcontext(&aside.here);
+        aside.here.uc_stack.ss_sp = aside.stack;
+        aside.here.uc_stack.ss_size = ASIDE_STACK;
+        makecontext(&aside.here, do_aside, 0);
+    }
+    go_aside();
+}
+
+void worker_end_aside(void) {
+    aside.count = 0;
+    aside.done = 0;
+    aside.waits_for = NULL;
+    aside.stack = NULL;
+}
+
 void worker_end(void* context, uint32_t value) {
     UNUSED(context);
     UNUSED(value);
@@ -61,6 +121,11 @@ void worker_end(void* context, uint32_t value) {
 static bool next_event(uint32_t until) {
     if(is_over) return false;
     uint32_t next_plan = plans_done < plans_count ? plans[plans_done].at : UINT32_MAX;
+    if(aside.waits_for && aside.until <= until && aside.until < next_plan) {
+        now = MAX(now, aside.until);
+        go_aside();
+        return true;
+    }
     if(timer.ends != UINT32_MAX && timer.ends <= MIN(until, next_plan)) {
         now = MAX(now, timer.ends);
         timer.ends = UINT32_MAX;
@@ -77,6 +142,11 @@ static bool next_event(uint32_t until) {
 uint32_t furi_get_tick(void) {
     // Zero is how the worker writes "do not count this time".
     return now + 1;
+}
+
+// The Flipper has a thousand in a second too.
+uint32_t furi_ms_to_ticks(uint32_t milliseconds) {
+    return milliseconds;
 }
 
 void furi_delay_ms(uint32_t milliseconds) {
@@ -118,6 +188,12 @@ FuriThread* furi_thread_alloc_ex(
     thread->callback = callback;
     thread->context = context;
     return thread;
+}
+
+// The worker shares the time with nobody.
+void furi_thread_set_priority(FuriThread* of, FuriThreadPriority priority) {
+    UNUSED(of);
+    UNUSED(priority);
 }
 
 // It runs in worker_run, when all that will happen is known.
@@ -171,7 +247,6 @@ uint32_t furi_thread_flags_wait(uint32_t flags, uint32_t options, uint32_t timeo
     return set;
 }
 
-// Only one thread is here, so nobody waits for another one.
 struct FuriSemaphore {
     uint32_t count;
 };
@@ -184,10 +259,16 @@ FuriSemaphore* furi_semaphore_alloc(uint32_t max_count, uint32_t initial_count) 
 }
 
 FuriStatus furi_semaphore_acquire(FuriSemaphore* semaphore, uint32_t timeout) {
-    if(!semaphore->count) {
+    if(!semaphore->count && aside.runs) {
+        aside.waits_for = semaphore;
+        aside.until = now + timeout;
+        swapcontext(&aside.here, &aside.worker);
+        aside.waits_for = NULL;
+    } else if(!semaphore->count) {
+        // The worker waits alone: nobody else is there to release it.
         now += timeout;
-        return FuriStatusErrorTimeout;
     }
+    if(!semaphore->count) return FuriStatusErrorTimeout;
     semaphore->count--;
     return FuriStatusOk;
 }
@@ -195,7 +276,47 @@ FuriStatus furi_semaphore_acquire(FuriSemaphore* semaphore, uint32_t timeout) {
 FuriStatus furi_semaphore_release(FuriSemaphore* semaphore) {
     if(semaphore->count) return FuriStatusErrorResource;
     semaphore->count = 1;
+    if(aside.waits_for == semaphore) go_aside();
     return FuriStatusOk;
+}
+
+void furi_semaphore_free(FuriSemaphore* semaphore) {
+    free(semaphore);
+}
+
+// Nobody waits for room or for bytes: the only callers ask with a timeout of zero.
+struct FuriStreamBuffer {
+    size_t room;
+    size_t size;
+    uint8_t bytes[];
+};
+
+FuriStreamBuffer* furi_stream_buffer_alloc(size_t size, size_t trigger_level) {
+    UNUSED(trigger_level);
+    FuriStreamBuffer* stream = calloc(1, sizeof(FuriStreamBuffer) + size);
+    stream->room = size;
+    return stream;
+}
+
+void furi_stream_buffer_free(FuriStreamBuffer* stream) {
+    free(stream);
+}
+
+size_t furi_stream_buffer_send(FuriStreamBuffer* stream, const void* data, size_t length, uint32_t timeout) {
+    furi_check(!timeout);
+    size_t taken = MIN(length, stream->room - stream->size);
+    memcpy(stream->bytes + stream->size, data, taken);
+    stream->size += taken;
+    return taken;
+}
+
+size_t furi_stream_buffer_receive(FuriStreamBuffer* stream, void* data, size_t length, uint32_t timeout) {
+    furi_check(!timeout);
+    size_t taken = MIN(length, stream->size);
+    memcpy(data, stream->bytes, taken);
+    stream->size -= taken;
+    memmove(stream->bytes, stream->bytes + taken, stream->size);
+    return taken;
 }
 
 struct FuriMutex {

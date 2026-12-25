@@ -21,6 +21,9 @@ flowchart LR
     app["crates/app<br>runs the jobs"]
     ports["crates/ports<br>what a job may ask of the device"]
     pretend["crates/pretend<br>a device in memory, for tests"]
+    apps["apps/*<br>one crate per external app"]
+    kit["crates/kit<br>what an app is written with"]
+    stage["crates/stage<br>runs an app on a computer"]
   end
   fw["firmware<br>the chip and its peripherals"]
   catalog --> areas
@@ -32,6 +35,13 @@ flowchart LR
   sim --> catalog
   sim --> gallery
   fw --> catalog
+  sim --> apps
+  sim --> stage
+  stage --> ui
+  stage --> kit
+  apps --> kit
+  kit --> design
+  kit --> files
   fw --> parts
   parts --> design
   fw --> link
@@ -49,7 +59,7 @@ flowchart LR
   fw -. to come .-> app
 ```
 
-The arrows point at what a crate depends on, and the dotted ones at what is generated. Nothing depends on `firmware`, which does not use `crates/link` yet.
+The arrows point at what a crate depends on, and the dotted ones at what is generated. Nothing depends on `firmware`, which does not use `crates/link` yet and knows nothing of the [apps](apps.md).
 
 ## One boundary: hardware or not
 

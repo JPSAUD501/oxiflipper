@@ -8,6 +8,7 @@ use oxiflipper_catalog::System;
 use oxiflipper_design::{Fit, HOLD, Key, Turn};
 use oxiflipper_ui::{Language, Settings, Shell};
 
+mod apps;
 mod brand;
 mod gallery;
 mod sheet;
@@ -17,7 +18,10 @@ use sheet::Sheet;
 fn main() -> Result<(), Box<dyn Error>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize()?;
     match env::args().nth(1).as_deref() {
-        Some("screens") => screens(&root.join("docs/screens")),
+        Some("screens") => {
+            screens(&root.join("docs/screens"))?;
+            apps::write(&root.join("docs/screens/apps"))
+        }
         Some("gallery") => gallery::write(&root.join("docs/design/gallery")),
         Some("brand") => brand::write(&root.join("assets/brand")),
         _ => Err("say what to draw: screens, gallery or brand".into()),
