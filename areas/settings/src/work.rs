@@ -1,0 +1,250 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What the pages want done, and who does it with the ports.
+
+use oxiflipper_ports::{
+    Clock, Stop,
+    machine::{Ask, CardIs, Erase, Facts, Machine, Power, Speeds, Start, Told as Answer, Trouble, Whole},
+};
+use oxiflipper_protocol::oxi::{Effect, ProblemCode};
+use oxiflipper_storage::Stamp;
+use oxiflipper_ui::{Ending, Told};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Work {
+    /// Says what these are now, again and again, for as long as the page is on.
+    Watch(&'static [Topic]),
+    /// The same, once.
+    Read(Topic),
+    /// The seconds are at 0 when it does this, and the day stays.
+    SetTime {
+        hour: u8,
+        minute: u8,
+    },
+    /// The time goes on.
+    SetDate {
+        year: u16,
+        month: u8,
+        day: u8,
+    },
+    Release,
+    TakeBack,
+    Measure,
+    /// This card, and no other one.
+    Format {
+        serial: Option<u32>,
+    },
+    Restart(Start),
+    Reset,
+    Wipe,
+}
+
+/// What a page shows and does not know by itself.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Topic {
+    Now,
+    Power,
+    Card,
+    Facts,
+}
+
+impl oxiflipper_ui::Work for Work {
+    fn effect(&self) -> Effect {
+        match self {
+            Self::Watch(_) | Self::Read(_) => Effect::Reads,
+            Self::SetTime { .. }
+            | Self::SetDate { .. }
+            | Self::Release
+            | Self::TakeBack
+            | Self::Measure
+            | Self::Restart(_) => Effect::Changes,
+            Self::Format { .. } | Self::Reset | Self::Wipe => Effect::Replaces,
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Watch(_) => "settings.watch",
+            Self::Read(Topic::Now) => "clock.read",
+            Self::Read(Topic::Power) => "battery.read",
+            Self::Read(Topic::Card) => "card.read",
+            Self::Read(Topic::Facts) => "device.read",
+            Self::SetTime { .. } | Self::SetDate { .. } => "clock.set",
+            Self::Release => "card.release",
+            Self::TakeBack => "card.use",
+            Self::Measure => "card.measure",
+            Self::Format { .. } => "card.format",
+            Self::Restart(_) => "device.restart",
+            Self::Reset => "device.reset",
+            Self::Wipe => "device.wipe",
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the facts in")]
+pub enum Found {
+    Now(Stamp),
+    /// None while the gauge does not answer.
+    Power(Option<Power>),
+    Card(CardIs),
+    Facts(Facts),
+    Speeds(Speeds),
+    /// Why it is about to end without what it was for.
+    Trouble(Trouble),
+}
+
+impl Found {
+    fn of(answer: Answer) -> Option<Self> {
+        Some(match answer {
+            Answer::Done => return None,
+            Answer::Facts(facts) => Self::Facts(facts),
+            Answer::Power(power) => Self::Power(power),
+            Answer::Card(card) => Self::Card(card),
+            Answer::Speeds(speeds) => Self::Speeds(speeds),
+        })
+    }
+}
+
+/// How often what is on a page is looked at again, in milliseconds.
+const OFTEN: u64 = 2_000;
+/// With a clock on it.
+const EACH_SECOND: u64 = 1_000;
+
+/// The yes of the shell, for a port that knows no shell.
+struct Yes<'a>(#[expect(dead_code, reason = "to have it is what counts")] &'a oxiflipper_ui::Permit);
+
+impl oxiflipper_ports::Permit for Yes<'_> {}
+
+/// Does one work. Whoever has the drivers calls this for each [`Order`](oxiflipper_ui::Order) of this area, passes what
+/// it tells to the shell, and then how it ended.
+pub async fn run(
+    work: Work,
+    permit: Option<oxiflipper_ui::Permit>,
+    (clock, machine): (&dyn Clock, &dyn Machine),
+    stop: &Stop,
+    tell: &mut dyn FnMut(Told<Found>),
+) -> Ending {
+    let whole = Whole::new(machine);
+    let ending = match work {
+        Work::Watch(topics) => watch(topics, clock, &whole, stop, tell).await,
+        Work::Read(topic) => read(topic, clock, &whole, stop, tell).await,
+        Work::SetTime { hour, minute } => {
+            ask(Ask::SetDate(Stamp { hour, minute, second: 0, ..clock.date() }), &whole, stop, tell).await
+        }
+        Work::SetDate { year, month, day } => {
+            ask(Ask::SetDate(Stamp { year, month, day, ..clock.date() }), &whole, stop, tell).await
+        }
+        Work::Release => ask(Ask::Release, &whole, stop, tell).await,
+        Work::TakeBack => ask(Ask::TakeBack, &whole, stop, tell).await,
+        Work::Measure => ask(Ask::Measure, &whole, stop, tell).await,
+        Work::Restart(start) => ask(Ask::Restart(start), &whole, stop, tell).await,
+        Work::Format { serial } => erase(Erase::Card { serial }, permit.as_ref(), &whole, tell).await,
+        Work::Reset => erase(Erase::Settings, permit.as_ref(), &whole, tell).await,
+        Work::Wipe => erase(Erase::Everything, permit.as_ref(), &whole, tell).await,
+    };
+    match ending {
+        Ok(ending) => ending,
+        Err(trouble) => {
+            tell(Told::Found(Found::Trouble(trouble)));
+            Ending::Failed(problem(trouble))
+        }
+    }
+}
+
+const fn problem(trouble: Trouble) -> ProblemCode {
+    match trouble {
+        Trouble::NoCard => ProblemCode::NoCard,
+        Trouble::OtherCard => ProblemCode::Invalid,
+        Trouble::InUse => ProblemCode::Busy,
+        Trouble::Full => ProblemCode::Full,
+        // Nothing can be written there, and that is not the lock of the device.
+        Trouble::Locked | Trouble::Failed => ProblemCode::Failed,
+    }
+}
+
+async fn ask(
+    what: Ask,
+    whole: &Whole<'_>,
+    stop: &Stop,
+    tell: &mut dyn FnMut(Told<Found>),
+) -> Result<Ending, Trouble> {
+    let mut progress = |done, total| tell(Told::Progress { done, total });
+    let Ok(answer) = stop.race(|| whole.ask(what, &mut progress)).await else { return Ok(Ending::Stopped) };
+    if let Some(found) = Found::of(answer?) {
+        tell(Told::Found(found));
+    }
+    Ok(Ending::Done)
+}
+
+/// It is not stopped: half of a card is no card.
+async fn erase(
+    what: Erase,
+    permit: Option<&oxiflipper_ui::Permit>,
+    whole: &Whole<'_>,
+    tell: &mut dyn FnMut(Told<Found>),
+) -> Result<Ending, Trouble> {
+    let Some(permit) = permit else { return Ok(Ending::Failed(ProblemCode::Refused)) };
+    let mut progress = |done, total| tell(Told::Progress { done, total });
+    if let Some(found) = Found::of(whole.erase(&Yes(permit), what, &mut progress).await?) {
+        tell(Told::Found(found));
+    }
+    Ok(Ending::Done)
+}
+
+/// For a program, which wants an answer or the reason why there is none.
+async fn read(
+    topic: Topic,
+    clock: &dyn Clock,
+    whole: &Whole<'_>,
+    stop: &Stop,
+    tell: &mut dyn FnMut(Told<Found>),
+) -> Result<Ending, Trouble> {
+    let what = match topic {
+        Topic::Now => {
+            tell(Told::Found(Found::Now(clock.date())));
+            return Ok(Ending::Done);
+        }
+        Topic::Power => Ask::Power,
+        Topic::Card => Ask::Card,
+        Topic::Facts => Ask::Facts,
+    };
+    let mut progress = |_, _| {};
+    let Ok(answer) = stop.race(|| whole.ask(what, &mut progress)).await else { return Ok(Ending::Stopped) };
+    let answer = answer?;
+    let trouble = match &answer {
+        Answer::Power(None) => Some(Trouble::Failed),
+        Answer::Card(CardIs::None) => Some(Trouble::NoCard),
+        _ => None,
+    };
+    if let Some(found) = Found::of(answer) {
+        tell(Told::Found(found));
+    }
+    trouble.map_or(Ok(Ending::Done), Err)
+}
+
+async fn watch(
+    topics: &[Topic],
+    clock: &dyn Clock,
+    whole: &Whole<'_>,
+    stop: &Stop,
+    tell: &mut dyn FnMut(Told<Found>),
+) -> Result<Ending, Trouble> {
+    let pause = if topics.contains(&Topic::Now) { EACH_SECOND } else { OFTEN };
+    let mut is_first = true;
+    loop {
+        for topic in topics {
+            // What the device is does not change.
+            if *topic == Topic::Facts && !is_first {
+                continue;
+            }
+            // One that does not answer now may do so the next time, and the others go on.
+            let _ = read(*topic, clock, whole, stop, tell).await;
+        }
+        is_first = false;
+        if stop.race(|| clock.sleep(pause)).await.is_err() {
+            break;
+        }
+    }
+    Ok(Ending::Stopped)
+}

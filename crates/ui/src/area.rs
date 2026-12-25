@@ -255,6 +255,11 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
     pub fn menu(&self) -> impl Iterator<Item = &'static Card> + Clone + use<O> {
         menu(self.cards)
     }
+
+    /// Whether this device has a screen of this name, for a row that opens it.
+    pub fn has(&self, screen: &str) -> bool {
+        has(self.cards, screen)
+    }
 }
 
 /// What an area has at hand when it is shown.
@@ -288,10 +293,21 @@ impl<'a, O> Sight<'a, O> {
     pub fn menu(&self) -> impl Iterator<Item = &'static Card> + Clone + use<O> {
         menu(self.cards)
     }
+
+    /// The same as [`Around::has`].
+    pub fn has(&self, screen: &str) -> bool {
+        has(self.cards, screen)
+    }
 }
 
 fn menu(cards: &'static [&'static Card]) -> impl Iterator<Item = &'static Card> + Clone {
     cards.iter().copied().filter(|card| card.is_in_menu)
+}
+
+fn has(cards: &[&Card], screen: &str) -> bool {
+    let (area, entry) = screen.split_once('.').unwrap_or((screen, ""));
+    let card = cards.iter().find(|card| card.name == area);
+    card.is_some_and(|card| entry.is_empty() || card.entries.iter().any(|other| other.name == entry))
 }
 
 /// What came of a touch, the time or a work.

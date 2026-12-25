@@ -56,6 +56,9 @@ pub struct Settings {
     pub sound: Option<bool>,
     /// Whoever keeps the settings keeps this apart from them: it is in no file, and no program reads it.
     pub code: Option<Code>,
+    /// How many wrong ones in a row were given to change it. It is here so that nobody gets around the wait by leaving
+    /// the screen that asks. The lock has a count of its own.
+    pub wrong_codes: u32,
     pub display: Display,
     pub speaker: Speaker,
     pub vibration: Vibration,
@@ -90,6 +93,7 @@ impl Settings {
             is_left_handed: turn == Turn::LeftHanded,
             sound: None,
             code: None,
+            wrong_codes: 0,
             display: Display::default(),
             speaker: Speaker::default(),
             vibration: Vibration::default(),

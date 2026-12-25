@@ -8,7 +8,7 @@ use oxiflipper_catalog::System;
 use oxiflipper_design::{Fit, HOLD, Key, Takes, Text, Turn};
 use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_gallery::Child;
-use oxiflipper_protocol::oxi::{ScreenAction, ScreenContent, ScreenSays};
+use oxiflipper_protocol::oxi::{ProblemCode, ScreenAction, ScreenContent, ScreenSays};
 use oxiflipper_ui::{
     Both, By, Ending, Groups, Language, Settings, Told, Work as _, groups, options,
     options::{Kind, Number, Rgb, Setting, Unset},
@@ -93,16 +93,18 @@ fn what_an_area_offers_opens_by_its_name() {
 fn a_program_reads_what_the_person_sees() {
     each_scene(|name, mut device| {
         let frame = device.shell.draw();
-        let look = device.shell.look(0);
-        let told = look.lend(|screen| {
-            // The key OK of a pad is a row too.
-            let of_rows = match screen.content {
-                ScreenContent::Rows(rows) => {
-                    rows.rows.iter().find(|row| row.is_selected || row.value == "OK").and_then(|row| row.ok)
-                }
-                _ => None,
-            };
-            of_rows.or(screen.ok).map(|ScreenAction { is_held, sends, .. }| (is_held, sends))
+        // An answer has a few rows, and the selected one may be in a later answer.
+        let told = (0..50).step_by(5).find_map(|first| {
+            device.shell.look(first).lend(|screen| {
+                // The key OK of a pad is a row too.
+                let of_rows = match screen.content {
+                    ScreenContent::Rows(rows) => {
+                        rows.rows.iter().find(|row| row.is_selected || row.value == "OK").and_then(|row| row.ok)
+                    }
+                    _ => None,
+                };
+                of_rows.or(screen.ok).map(|ScreenAction { is_held, sends, .. }| (is_held, sends))
+            })
         });
         // The keyboard says what its own keys do.
         let seen =
@@ -129,7 +131,9 @@ fn a_program_can_choose_whatever_it_reads() {
                     let mut device = Device::new(system, Turn::Landscape, Language::English);
                     let look = device.shell.look(0);
                     let done = device.shell.choose(look.revision(), node);
-                    assert_eq!(done, Ok(()), "{} {words}, {node}", look.name());
+                    // What would let a program do more than the person did is for the person alone.
+                    let is_answered = matches!(done, Ok(()) | Err(ProblemCode::Refused));
+                    assert!(is_answered, "{} {words}, {node}: {done:?}", look.name());
                 }
                 scene += 1;
             });
@@ -173,8 +177,10 @@ fn turning_it_back_keeps_the_hand_that_holds_it() {
     ] {
         let mut device = Device::new(System::default(), hand, Language::English);
         device.shell.settings.is_left_handed = hand == Turn::LeftHanded;
-        [Key::Ok, Key::Up, Key::Ok, Key::Down].into_iter().for_each(|key| press(&mut device, key));
-        assert_eq!(device.screen(), "settings");
+        assert_eq!(device.shell.open("settings.display", None), Ok(()));
+        // A key does nothing right after a program changed the picture.
+        device.wait_and(1_000, &mut |_| {});
+        press(&mut device, Key::Down);
         (0..steps).for_each(|_| device.press_for(key, length, &mut |_| {}));
         assert!(device.shell.settings.turn == Turn::Portrait, "{key:?} {steps}");
         let turns = [turn(&mut device), turn(&mut device), turn(&mut device)];
@@ -185,9 +191,9 @@ fn turning_it_back_keeps_the_hand_that_holds_it() {
 #[test]
 fn the_back_that_stops_a_program_does_not_leave_the_screen_too() {
     let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
-    assert_eq!(device.shell.open("settings.about", None), Ok(()));
+    assert_eq!(device.shell.open("settings.display", None), Ok(()));
     press(&mut device, Key::Back);
-    assert_eq!(device.screen(), "settings.about");
+    assert_eq!(device.screen(), "settings.display");
     press(&mut device, Key::Back);
     assert_eq!(device.screen(), "settings");
 }
