@@ -82,8 +82,8 @@ fn start() -> Packet {
 pub enum SystemEvent {
     /// It is up, with Bluetooth or with ST's installer.
     Up { with_the_installer: bool },
-    /// The pairings changed, from this address on and this long.
-    PairingsChanged { address: u32, length: u32 },
+    /// The pairings changed. It also says which bytes, and nobody says how many of them all count.
+    PairingsChanged,
     /// Something in it went wrong, with ST's number for it.
     Trouble(u8),
     /// Nothing that matters here.
@@ -98,10 +98,7 @@ impl SystemEvent {
         match (u16::from_le_bytes([*low, *high]), rest) {
             (0x9200, [with, ..]) => Self::Up { with_the_installer: *with != 0 },
             (0x9201, [why, ..]) => Self::Trouble(*why),
-            (0x9202, [a, b, c, d, e, f, g, h, ..]) => Self::PairingsChanged {
-                address: u32::from_le_bytes([*a, *b, *c, *d]),
-                length: u32::from_le_bytes([*e, *f, *g, *h]),
-            },
+            (0x9202, _) => Self::PairingsChanged,
             _ => Self::Other,
         }
     }

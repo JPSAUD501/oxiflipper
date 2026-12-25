@@ -20,7 +20,7 @@ use core::sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed};
 use cortex_m::asm;
 use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
-use embassy_futures::select::{Either3, select3};
+use embassy_futures::select::{Either3, select, select3};
 use embassy_stm32::{
     gpio::{Input, Pull},
     interrupt,
@@ -58,7 +58,7 @@ mod turns;
 use bluetooth::{Bluetooth, Order, ROOM, State};
 use flash::{Flash, Page};
 use random::Random;
-use second_core::{Known, SecondCore};
+use second_core::SecondCore;
 use secrets::{Block, Direction, Secrets, Slot};
 
 /// What run.py finds in the memory, by its mark. The order is the one there.
@@ -181,6 +181,7 @@ mod state {
 #[embassy_executor::task]
 async fn person(keys: Keys, parts: &'static Parts) {
     let bluetooth = &parts.bluetooth;
+    let mut state = defmt::unwrap!(bluetooth.state());
     let mut numbers = [0; 16];
     parts.random.fill(&mut numbers).await;
     for (to, word) in REPORT.random.iter().zip(numbers.as_chunks().0) {
@@ -204,14 +205,15 @@ async fn person(keys: Keys, parts: &'static Parts) {
         let [up, down, left, right, ok, back] = core::array::from_fn(|key| now[key] && !before[key]);
         before = now;
 
-        if (up || down) && bluetooth.rest().await {
+        if (up || down) && bluetooth.rest(&mut state).await {
             is_keyboard = down;
-            let root_keys = load_the_file(&parts.random).await;
-            bluetooth.order(Order::Be(role(is_keyboard), root_keys)).await;
+            let root_keys = load_the_file(parts).await;
+            // It is still known in the role that begins after it.
             bluetooth.order(Order::Battery(42, battery::state(true, false))).await;
+            bluetooth.order(Order::Be(role(is_keyboard), root_keys)).await;
         }
         if left {
-            bluetooth.rest().await;
+            bluetooth.rest(&mut state).await;
         }
         if right {
             has_beacon = !has_beacon;
@@ -264,18 +266,18 @@ fn beacon() -> Option<Beacon> {
 }
 
 /// The pairings that were kept, or none and new keys.
-async fn load_the_file(random: &Random) -> RootKeys {
+async fn load_the_file(parts: &Parts) -> RootKeys {
     let mut file = [0; Pairings::LONGEST];
     file.iter_mut().zip(&REPORT.file).for_each(|(to, from)| *to = from.load(Relaxed));
     let length = REPORT.file_length.load(Relaxed) as usize;
     match Pairings::read(&file[..length.min(file.len())]) {
         Ok(pairings) => {
-            Known::take().await.load(pairings.devices);
+            parts.bluetooth.load(pairings.devices).await;
             pairings.keys
         }
         Err(_) => {
-            Known::take().await.load(&[]);
-            let keys = random.root_keys().await;
+            parts.bluetooth.load(&[]).await;
+            let keys = parts.random.root_keys().await;
             keep(&keys, &[]);
             keys
         }
@@ -292,19 +294,17 @@ fn keep(keys: &RootKeys, devices: &[u8]) {
 /// Shows what the person would see, and keeps the pairings when they change.
 #[embassy_executor::task]
 async fn watch(bluetooth: &'static Bluetooth) {
-    let mut states = defmt::unwrap!(bluetooth.state());
+    let mut state = defmt::unwrap!(bluetooth.state());
+    let mut devices = [0; Pairings::MOST_DEVICE_BYTES];
     loop {
-        match select3(states.changed(), bluetooth.pairings.wait(), bluetooth.lamps.wait()).await {
+        match select3(state.changed(), bluetooth.changed(&mut devices), bluetooth.lamps.wait()).await {
             Either3::First(now) => show(bluetooth, now),
-            Either3::Second(length) => {
-                let mut devices = [0; Pairings::MOST_DEVICE_BYTES];
-                let devices = &mut devices[..length];
-                Known::take().await.read(0, devices);
+            Either3::Second(()) => {
                 let mut file = [0; Pairings::LONGEST];
                 file.iter_mut().zip(&REPORT.file).for_each(|(to, from)| *to = from.load(Relaxed));
                 let file = &file[..REPORT.file_length.load(Relaxed) as usize];
                 if let Ok(Pairings { keys, .. }) = Pairings::read(file) {
-                    keep(&keys, devices);
+                    keep(&keys, &devices);
                 }
             }
             Either3::Third(lamps) => {
@@ -357,9 +357,17 @@ fn show(bluetooth: &Bluetooth, now: State) {
     REPORT.state.store(state, Relaxed);
 }
 
-/// Sends back what the phone sends.
 #[embassy_executor::task]
 async fn answer(bluetooth: &'static Bluetooth) {
+    let mut state = defmt::unwrap!(bluetooth.state());
+    loop {
+        state.get_and(|state| matches!(state, State::Paired(_))).await;
+        select(state.changed(), echo(bluetooth)).await;
+    }
+}
+
+/// Sends back what the phone sends.
+async fn echo(bluetooth: &Bluetooth) {
     let mut bytes = [0; 200];
     loop {
         let length = bluetooth.read(&mut bytes).await;

@@ -4,11 +4,13 @@
 //! its program from the same flash, so both take turns with it as ST says in AN5289.
 //!
 //! This core stands still while a page is erased, for about 22 ms, because its program is there too. So this is not for
-//! the middle of something whose time counts.
+//! the middle of something whose time counts. Whatever else waits has its turn after each page, and after each piece that
+//! is written.
 
 use core::ptr;
 
 use cortex_m::asm;
+use embassy_futures::yield_now;
 use embassy_stm32::{
     Peri,
     pac::{self, FLASH as REGISTERS, flash::regs::Sr},
@@ -102,79 +104,70 @@ impl Flash {
 impl Writer<'_> {
     /// Every byte of these pages becomes 0xFF.
     pub async fn erase(&mut self, pages: impl IntoIterator<Item = Page>) -> Result<(), Fault> {
-        self.line.erasing(true).await.map_err(Fault::SecondCore)?;
-        let mut result = Ok(());
+        let _erasing = self.line.erasing().await.map_err(Fault::SecondCore)?;
+        let _caches = Caches;
         for page in pages {
-            result = self
-                .one(|| {
-                    REGISTERS.cr().modify(|w| {
-                        w.set_per(true);
-                        w.set_pnb(page.0);
-                        w.set_strt(true);
-                    })
+            one(|| {
+                REGISTERS.cr().modify(|w| {
+                    w.set_per(true);
+                    w.set_pnb(page.0);
+                    w.set_strt(true);
                 })
-                .await;
-            if result.is_err() {
-                break;
-            }
+            })
+            .await?;
         }
-        forget_what_was_read();
-        self.line.erasing(false).await.map_err(Fault::SecondCore)?;
-        result
+        Ok(())
     }
 
     /// From a place in the page on, that is counted in pieces. What does not fit in the page is left out.
     pub async fn write(&mut self, page: Page, from: u32, pieces: &[Piece]) -> Result<(), Fault> {
         const PIECE: u32 = size_of::<Piece>() as u32;
-        let mut result = Ok(());
+        let _caches = Caches;
         for (at, piece) in (from..PAGE / PIECE).zip(pieces) {
             let place = (page.address() + at * PIECE) as *mut u32;
             let [a, b, c, d, e, f, g, h] = *piece;
-            result = self
-                .one(|| {
-                    REGISTERS.cr().modify(|w| w.set_pg(true));
-                    // SAFETY: the page is one that nobody runs a program from, and the place is inside of it.
-                    unsafe {
-                        ptr::write_volatile(place, u32::from_le_bytes([a, b, c, d]));
-                        asm::isb();
-                        ptr::write_volatile(place.add(1), u32::from_le_bytes([e, f, g, h]));
-                    }
-                })
-                .await;
-            if result.is_err() {
-                break;
-            }
-        }
-        forget_what_was_read();
-        result
-    }
-
-    /// Erases or writes one thing, when neither the second core nor its radio needs the flash.
-    async fn one(&mut self, start: impl FnOnce()) -> Result<(), Fault> {
-        let until = Instant::now() + PATIENCE;
-        let mut start = Some(start);
-        loop {
-            // It can take a break of its own, and says so here.
-            if !REGISTERS.sr().read().pesd() {
-                let turn = cortex_m::interrupt::free(|_| {
-                    // Nothing can come between this look and the start.
-                    let free = Semaphore::FlashNotForRadio.is_free().then(|| Semaphore::FlashNotForUs.try_take());
-                    let turn = free.flatten()?;
-                    let start = start.take()?;
-                    unlock();
-                    REGISTERS.sr().write_value(ERRORS);
-                    start();
-                    Some(turn)
-                });
-                if let Some(turn) = turn {
-                    return finish(turn);
+            one(|| {
+                REGISTERS.cr().modify(|w| w.set_pg(true));
+                // SAFETY: the page is one that nobody runs a program from, and the place is inside of it.
+                unsafe {
+                    ptr::write_volatile(place, u32::from_le_bytes([a, b, c, d]));
+                    asm::isb();
+                    ptr::write_volatile(place.add(1), u32::from_le_bytes([e, f, g, h]));
                 }
-            }
-            if Instant::now() > until {
-                return Err(Fault::Busy);
-            }
-            Timer::after_ticks(1).await;
+            })
+            .await?;
         }
+        Ok(())
+    }
+}
+
+/// Erases or writes one thing, when neither the second core nor its radio needs the flash. Only for a [`Writer`].
+async fn one(start: impl FnOnce()) -> Result<(), Fault> {
+    let until = Instant::now() + PATIENCE;
+    let mut start = Some(start);
+    loop {
+        // It can take a break of its own, and says so here.
+        if !REGISTERS.sr().read().pesd() {
+            let turn = cortex_m::interrupt::free(|_| {
+                // Nothing can come between this look and the start.
+                let free = Semaphore::FlashNotForRadio.is_free().then(|| Semaphore::FlashNotForUs.try_take());
+                let turn = free.flatten()?;
+                let start = start.take()?;
+                unlock();
+                REGISTERS.sr().write_value(ERRORS);
+                start();
+                Some(turn)
+            });
+            if let Some(turn) = turn {
+                let result = finish(turn);
+                yield_now().await;
+                return result;
+            }
+        }
+        if Instant::now() > until {
+            return Err(Fault::Busy);
+        }
+        Timer::after_ticks(1).await;
     }
 }
 
@@ -221,25 +214,29 @@ fn unlock() {
     }
 }
 
-/// The caches keep what was there before.
-fn forget_what_was_read() {
-    let registers = pac::FLASH.acr();
-    cortex_m::interrupt::free(|_| {
-        registers.modify(|w| {
-            w.set_icen(false);
-            w.set_dcen(false);
+/// They keep what was there before the flash changed, and forget it when this is dropped.
+struct Caches;
+
+impl Drop for Caches {
+    fn drop(&mut self) {
+        let registers = pac::FLASH.acr();
+        cortex_m::interrupt::free(|_| {
+            registers.modify(|w| {
+                w.set_icen(false);
+                w.set_dcen(false);
+            });
+            registers.modify(|w| {
+                w.set_icrst(true);
+                w.set_dcrst(true);
+            });
+            registers.modify(|w| {
+                w.set_icrst(false);
+                w.set_dcrst(false);
+            });
+            registers.modify(|w| {
+                w.set_icen(true);
+                w.set_dcen(true);
+            });
         });
-        registers.modify(|w| {
-            w.set_icrst(true);
-            w.set_dcrst(true);
-        });
-        registers.modify(|w| {
-            w.set_icrst(false);
-            w.set_dcrst(false);
-        });
-        registers.modify(|w| {
-            w.set_icen(true);
-            w.set_dcen(true);
-        });
-    });
+    }
 }

@@ -200,11 +200,7 @@ fn a_beacon_asks_what_momentum_asks() {
         let mut words = case.name().split(' ');
         let mut number = || words.next().expect("four words").parse::<u32>().expect("it is a number");
         let (least, most, step) = (number(), number(), number());
-        let power = Power::up_to_dbm(match step {
-            0 => -40,
-            25 => 0,
-            _ => 6,
-        });
+        let power = u8::try_from(step).ok().and_then(Power::of_step).expect("the radio has it");
         let says = case.get("asked").strip_prefix("beacon says ").expect("the data is first");
         let address = Address([0x11, 0x22, 0x33, 0x44, 0x55, 0x66]);
         let beacon = Beacon::new(address, AddressKind::Public, Pace::between(least, most), power, &from_hex(says));

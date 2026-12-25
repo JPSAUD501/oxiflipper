@@ -160,6 +160,8 @@ class Serial:
         phone.subscribe(self.of, indicate=True)
         phone.subscribe(self.room)
         self.left = int.from_bytes(phone.read(self.room), "big")
+        # What it was told before that is older.
+        phone.notes.clear()
 
     def listen(self, seconds: float) -> None:
         self.phone.pump(seconds)

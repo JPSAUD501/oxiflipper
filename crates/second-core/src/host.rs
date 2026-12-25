@@ -361,6 +361,11 @@ impl Host {
         }
     }
 
+    /// What [`News::Received`] gave did not fit, so bytes are missing and the session ends.
+    pub fn overrun(&mut self) {
+        self.leave(Why::Overrun);
+    }
+
     /// Beside whatever the role does.
     pub fn beacon(&mut self, beacon: Option<Beacon>) {
         if matches!(self.stage, Stage::Starting(_) | Stage::Running) {

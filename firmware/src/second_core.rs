@@ -13,7 +13,10 @@ use core::{
 };
 
 use cortex_m::asm;
-use embassy_futures::select::{Either, select};
+use embassy_futures::{
+    poll_once,
+    select::{Either, select},
+};
 use embassy_stm32::{
     Peri, bind_interrupts,
     ipcc::{self, Ipcc, IpccRxChannel, IpccTxChannel},
@@ -38,8 +41,8 @@ bind_interrupts!(struct Interrupts {
     IPCC_C1_TX => ipcc::TransmitInterruptHandler;
 });
 
-/// ST's own patience. It is only this long when the second core has to finish with its flash first.
-const ANSWER_WITHIN: Duration = Duration::from_secs(33);
+/// As long as for a command of Bluetooth. ST waits 33 seconds, for commands that write the flash, and there are none here.
+const ANSWER_WITHIN: Duration = Duration::from_secs(5);
 /// What upstream gives it to start.
 const UP_WITHIN: Duration = Duration::from_secs(1);
 /// What upstream waits after it told the second core to start over.
@@ -254,9 +257,15 @@ pub struct Line {
     is_silent: bool,
     /// It is ST's installer, which has no radio and does not know what the flash is needed for.
     is_the_installer: bool,
-    /// Whoever erased the flash was dropped before the end.
+    /// It was told that the flash is being erased, and not yet that it is over.
     is_erasing: bool,
 }
+
+/// The kind of all that is asked on that channel.
+const SYSTEM_COMMAND: u8 = 0x10;
+
+/// The radio keeps some time free for whoever erases the flash, for as long as this is there.
+pub struct Erasing<'l>(&'l mut Line);
 
 impl SecondCore {
     pub const fn new() -> Self {
@@ -265,25 +274,30 @@ impl SecondCore {
 
     /// Once whoever has it is done.
     pub async fn line(&self) -> MutexGuard<'_, CriticalSectionRawMutex, Line> {
-        self.line.lock().await
+        let mut line = self.line.lock().await;
+        if line.is_erasing {
+            // Whoever wanted to erase was dropped before the second core had answered.
+            _ = line.ask(System::Erasing(false)).await;
+            line.is_erasing = false;
+        }
+        line
     }
 }
 
 impl Line {
-    /// Before the first page of the flash is erased, and after the last. The radio keeps some time free for it.
-    pub async fn erasing(&mut self, is_on: bool) -> Result<(), Fault> {
-        let has_a_radio = self.channel.is_some() && !self.is_the_installer;
-        if has_a_radio && self.is_erasing != is_on {
-            self.is_erasing = true;
-            self.ask(System::Erasing(is_on)).await?;
-            self.is_erasing = is_on;
+    /// Before the first page of the flash is erased.
+    pub async fn erasing(&mut self) -> Result<Erasing<'_>, Fault> {
+        let erasing = Erasing(self);
+        let has_a_radio = erasing.0.channel.is_some() && !erasing.0.is_the_installer;
+        if has_a_radio {
+            erasing.0.is_erasing = true;
+            erasing.0.ask(System::Erasing(true)).await?;
         }
-        Ok(())
+        Ok(erasing)
     }
 
     pub async fn ask(&mut self, command: System) -> Result<(), Fault> {
         let channel = self.channel.as_mut().ok_or(if self.is_silent { Fault::Silent } else { Fault::Off })?;
-        const SYSTEM_COMMAND: u8 = 0x10;
         let packet = command.packet();
         let asked = async {
             channel.send(|| shared().system_command.write_command(SYSTEM_COMMAND, &packet)).await;
@@ -312,6 +326,16 @@ impl Line {
     fn lose(&mut self) {
         defmt::error!("the second core does not answer");
         (self.channel, self.is_silent) = (None, true);
+    }
+}
+
+impl Drop for Erasing<'_> {
+    /// Says that it is over. The next command waits for the answer, so nobody does here.
+    fn drop(&mut self) {
+        let Line { channel: Some(channel), is_erasing: is_erasing @ true, .. } = &mut *self.0 else { return };
+        let packet = System::Erasing(false).packet();
+        let said = poll_once(channel.send(|| shared().system_command.write_command(SYSTEM_COMMAND, &packet)));
+        *is_erasing = said.is_pending();
     }
 }
 
@@ -447,13 +471,6 @@ impl Mailbox {
         self.core.line().await.lose();
         self.channels = None;
     }
-
-    /// How many bytes of [`Known`] count, after [`SystemEvent::PairingsChanged`].
-    pub fn known_up_to(address: u32, length: u32) -> usize {
-        let start = shared().pairings.get() as u32;
-        let end = address.saturating_sub(start).saturating_add(length) as usize;
-        if address < start { 0 } else { end.min(Pairings::MOST_DEVICE_BYTES) }
-    }
 }
 
 impl Channels {
@@ -534,9 +551,7 @@ impl Known {
         room.iter_mut().zip(devices).for_each(|(to, from)| *to = *from);
     }
 
-    /// A part of them, from a place on.
-    pub fn read(&mut self, from: usize, to: &mut [u8]) {
-        let bytes = self.bytes().get(from..).unwrap_or(&[]);
-        to.iter_mut().zip(bytes).for_each(|(to, from)| *to = *from);
+    pub fn read(&mut self, to: &mut [u8]) {
+        to.iter_mut().zip(self.bytes()).for_each(|(to, from)| *to = *from);
     }
 }
