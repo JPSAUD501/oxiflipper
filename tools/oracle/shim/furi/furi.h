@@ -9,7 +9,9 @@
 #include "core/check.h"
 #include "core/memmgr.h"
 #include <core/common_defines.h>
+#include <core/event_flag.h>
 #include <core/event_loop.h>
+#include <core/event_loop_timer.h>
 #include <core/kernel.h>
 #include <core/log.h>
 #include <core/message_queue.h>

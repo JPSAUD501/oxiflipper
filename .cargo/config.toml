@@ -1,6 +1,6 @@
 [alias]
 firmware = "build --release --package oxiflipper-firmware --target thumbv7em-none-eabihf"
-firmware-lint = "clippy --release --package oxiflipper-firmware --package oxiflipper-firmware-modules --target thumbv7em-none-eabihf --bins --examples -- --deny warnings"
+firmware-lint = "clippy --release --package oxiflipper-firmware --package oxiflipper-firmware-modules --package oxiflipper-firmware-apps --package oxiflipper-firmware-rescue --target thumbv7em-none-eabihf --bins --examples -- --deny warnings"
 # Apart from the firmware, because its examples would bring in what only the tests of these need.
 device-lint = [
     "clippy", "--release", "--target=thumbv7em-none-eabihf",
@@ -9,8 +9,12 @@ device-lint = [
     "--package=oxiflipper-arcade",
     "--package=oxiflipper-badusb",
     "--package=oxiflipper-bluetooth",
+    "--package=oxiflipper-calls",
+    "--package=oxiflipper-card",
     "--package=oxiflipper-catalog",
     "--package=oxiflipper-cc1101",
+    "--package=oxiflipper-console",
+    "--package=oxiflipper-device",
     "--package=oxiflipper-expansion",
     "--package=oxiflipper-files",
     "--package=oxiflipper-findmy",
@@ -22,21 +26,28 @@ device-lint = [
     "--package=oxiflipper-keypad",
     "--package=oxiflipper-link",
     "--package=oxiflipper-modules",
+    "--package=oxiflipper-ndef",
     "--package=oxiflipper-nfc",
     "--package=oxiflipper-packs",
     "--package=oxiflipper-parts",
     "--package=oxiflipper-ports",
     "--package=oxiflipper-protocol",
+    "--package=oxiflipper-rescue",
     "--package=oxiflipper-rfid",
+    "--package=oxiflipper-sandbox",
     "--package=oxiflipper-scenery",
     "--package=oxiflipper-script",
+    "--package=oxiflipper-second-core",
     "--package=oxiflipper-signal",
     "--package=oxiflipper-sketch",
     "--package=oxiflipper-st25r3916",
     "--package=oxiflipper-storage",
     "--package=oxiflipper-subghz",
     "--package=oxiflipper-turns",
+    "--package=oxiflipper-type4",
     "--package=oxiflipper-u2f",
+    "--package=oxiflipper-ultralight",
+    "--package=oxiflipper-update",
     "--", "--deny", "warnings",
 ]
 screens = "run --quiet --package oxiflipper-simulator -- screens"
@@ -46,7 +57,9 @@ brand = "run --quiet --package oxiflipper-simulator -- brand"
 oracle = "test --no-fail-fast --test oracle --"
 protocol = "run --quiet --package oxiflipper-protocol-gen"
 oxi = "run --quiet --package oxiflipper-oxi --"
-modules = "run --quiet --package oxiflipper-pack --"
+modules = "run --quiet --package oxiflipper-pack --bin oxiflipper-pack --"
+apps = "run --quiet --package oxiflipper-pack --bin apps --"
+bundle = "run --quiet --package oxiflipper-bundle --"
 
 [target.thumbv7em-none-eabihf]
 rustflags = [

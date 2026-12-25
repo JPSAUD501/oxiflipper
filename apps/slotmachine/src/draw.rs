@@ -98,7 +98,7 @@ fn on_reel(app: &SlotMachine, at: usize, step: i32) -> Symbol {
     Symbol::ALL[(last + STEPS - step).rem_euclid(Symbol::ALL.len() as i32) as usize]
 }
 
-const fn symbol(symbol: Symbol) -> &'static Drawing {
+const fn symbol(symbol: Symbol) -> &'static Drawing<'static> {
     match symbol {
         Symbol::PlainTwo => {
             const {

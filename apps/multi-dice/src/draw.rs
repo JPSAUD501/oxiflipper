@@ -178,7 +178,7 @@ fn draw_cards(cards: [Option<Card>; 2], app: &MultiDice, words: &Words, canvas: 
     }
 }
 
-const fn suit(suit: Suit) -> &'static Drawing {
+const fn suit(suit: Suit) -> &'static Drawing<'static> {
     match suit {
         Suit::Hearts => {
             const {

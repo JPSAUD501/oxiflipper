@@ -7,9 +7,9 @@ use oxiflipper_design::{Drawing, drawing};
 
 pub struct Look {
     /// The legs while it runs, by turns.
-    pub runs: [Drawing; 2],
-    pub jumps: Drawing,
-    pub cactus: Drawing,
+    pub runs: [Drawing<'static>; 2],
+    pub jumps: Drawing<'static>,
+    pub cactus: Drawing<'static>,
 }
 
 pub const LARGE: Look = Look {

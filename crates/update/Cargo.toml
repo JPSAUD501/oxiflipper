@@ -1,0 +1,22 @@
+[package]
+name = "oxiflipper-update"
+description = "Reads the packages of any firmware for the Flipper, and installs them so that a loss of power is no accident"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+miniz_oxide = { version = "0.9.1", default-features = false }
+oxiflipper-files.workspace = true
+oxiflipper-rescue.workspace = true
+oxiflipper-storage.workspace = true
+
+[dev-dependencies]
+oxiflipper-bundle = { path = "../../tools/bundle" }
+oxiflipper-pretend = { path = "../pretend" }
+proptest.workspace = true
+
+[lints]
+workspace = true

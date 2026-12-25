@@ -7,9 +7,9 @@ use oxiflipper_design::{Drawing, drawing};
 use crate::game::Bird;
 
 pub struct Look {
-    pub up: Drawing,
-    pub on: Drawing,
-    pub down: Drawing,
+    pub up: Drawing<'static>,
+    pub on: Drawing<'static>,
+    pub down: Drawing<'static>,
     /// From the corner of the bird in the rules to the corner of the drawing, so that what is seen is what is hit.
     pub right: i32,
     pub under: i32,

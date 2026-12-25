@@ -13,6 +13,7 @@
 
 mod chance;
 mod nfc_base;
+mod nfc_ultralight;
 mod oracle;
 mod tally;
 
@@ -24,7 +25,7 @@ use tally::Tally;
 
 type Compare = fn(&mut Oracle, &mut Chance, usize) -> Vec<Tally>;
 
-const AREAS: &[(&str, Compare)] = &[("nfc-base", nfc_base::compare)];
+const AREAS: &[(&str, Compare)] = &[("nfc-base", nfc_base::compare), ("nfc-ultralight", nfc_ultralight::compare)];
 
 fn main() -> ExitCode {
     let words: Vec<String> = std::env::args().skip(1).collect();
