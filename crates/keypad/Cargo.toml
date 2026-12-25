@@ -1,0 +1,16 @@
+[package]
+name = "oxiflipper-keypad"
+description = "What our calculators share: a keypad as a drawing, and numbers as a person reads them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-kit.workspace = true
+
+[lints]
+workspace = true

@@ -18,6 +18,7 @@ device-lint = [
     "--package=oxiflipper-header",
     "--package=oxiflipper-hid",
     "--package=oxiflipper-infrared",
+    "--package=oxiflipper-keypad",
     "--package=oxiflipper-link",
     "--package=oxiflipper-modules",
     "--package=oxiflipper-nfc",

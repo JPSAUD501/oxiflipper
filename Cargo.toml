@@ -30,6 +30,7 @@ oxiflipper-gallery = { path = "crates/gallery" }
 oxiflipper-golden = { path = "crates/golden" }
 oxiflipper-hash = { path = "crates/hash" }
 oxiflipper-header = { path = "crates/header" }
+oxiflipper-keypad = { path = "crates/keypad" }
 oxiflipper-kit = { path = "crates/kit" }
 oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
@@ -50,6 +51,8 @@ embassy-sync = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2
 embassy-time = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
 embassy-time-driver = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
 embassy-time-queue-utils = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
+# The sine and the like, which Rust only has where there is a system.
+libm = { version = "0.2.15", default-features = false }
 # Only for tests, so none of it reaches the device.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 
