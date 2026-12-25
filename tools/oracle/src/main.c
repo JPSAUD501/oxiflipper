@@ -391,6 +391,7 @@ static _Noreturn void serve(char* line) {
         {"subghz-engine", answer_subghz_engine},
         {"nfc", answer_nfc},
         {"ibutton", answer_ibutton},
+        {"cc1101", answer_cc1101},
         {"u2f", answer_u2f},
     };
 

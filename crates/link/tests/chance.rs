@@ -189,7 +189,7 @@ impl World {
                 assert_eq!(self.job.replace((job, false)), None);
                 self.acts(name.as_str());
             }
-            Order::Stop { job } => assert_eq!(self.job.replace((job, true)), Some((job, false))),
+            Order::Stop { job, .. } => assert_eq!(self.job.replace((job, true)), Some((job, false))),
             Order::Abandon(ticket) => {
                 self.waits.retain(|(own, _)| *own != ticket);
                 self.files.retain(|own| *own != ticket);

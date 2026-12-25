@@ -1,0 +1,18 @@
+[package]
+name = "oxiflipper-cc1101"
+description = "The Sub-GHz chip: the one inside, and the one of a module on the header"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+embedded-hal = "1.0.0"
+embedded-hal-async = "1.0.0"
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+
+[lints]
+workspace = true

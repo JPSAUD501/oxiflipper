@@ -1,11 +1,13 @@
 [alias]
 firmware = "build --release --package oxiflipper-firmware --target thumbv7em-none-eabihf"
-firmware-lint = "clippy --release --package oxiflipper-firmware --target thumbv7em-none-eabihf --bins --examples -- --deny warnings"
+firmware-lint = "clippy --release --package oxiflipper-firmware --package oxiflipper-firmware-modules --target thumbv7em-none-eabihf --bins --examples -- --deny warnings"
 # Apart from the firmware, because its examples would bring in what only the tests of these need.
 device-lint = [
     "clippy", "--release", "--target=thumbv7em-none-eabihf",
+    "--package=oxiflipper-app",
     "--package=oxiflipper-badusb",
     "--package=oxiflipper-bluetooth",
+    "--package=oxiflipper-cc1101",
     "--package=oxiflipper-files",
     "--package=oxiflipper-findmy",
     "--package=oxiflipper-hash",
@@ -13,7 +15,9 @@ device-lint = [
     "--package=oxiflipper-ibutton",
     "--package=oxiflipper-infrared",
     "--package=oxiflipper-link",
+    "--package=oxiflipper-modules",
     "--package=oxiflipper-parts",
+    "--package=oxiflipper-ports",
     "--package=oxiflipper-protocol",
     "--package=oxiflipper-script",
     "--package=oxiflipper-signal",
@@ -29,6 +33,7 @@ brand = "run --quiet --package oxiflipper-simulator -- brand"
 # Our protocols against Momentum's own code. tools/oracle/README.md says what to build first.
 oracle = "test --no-fail-fast --test oracle --"
 protocol = "run --quiet --package oxiflipper-protocol-gen"
+modules = "run --quiet --package oxiflipper-pack --"
 
 [target.thumbv7em-none-eabihf]
 rustflags = ["-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tdefmt.x"]
