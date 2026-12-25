@@ -23,6 +23,8 @@ pub trait Subject {
     type Answer: PartialEq + Debug + 'static;
 
     const NAME: &'static str;
+    /// It gets one in so many of the inputs that were asked for, when Momentum takes long to answer.
+    const SHARE: u32 = 1;
     /// The first one that fits a difference is its reason.
     const ON_PURPOSE: &'static [Difference<Self::Input, Self::Answer>];
 
@@ -89,7 +91,7 @@ pub struct Run {
 impl Run {
     pub fn compare<S: Subject>(&mut self) {
         let oracle = &mut self.oracle;
-        let report = Report::of::<S>(self.seed, self.times, |input| {
+        let report = Report::of::<S>(self.seed, self.times.div_ceil(S::SHARE), |input| {
             let answer = S::theirs(oracle, input);
             (answer, oracle.last_question().to_owned())
         });

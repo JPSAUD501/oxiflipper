@@ -1,30 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_ibutton::{Cyfral, Decoder, Encoder, Key, Metakom};
-use oxiflipper_signal::{Decoder as _, Encoder as _, Level, Pulse};
+use oxiflipper_ibutton::{Cyfral, Decoder, Key, Metakom};
+use oxiflipper_signal::{Decoder as _, Level, Pulse};
 use proptest::prelude::*;
 
-/// Several rounds, as the wire has them.
-fn play(mut encoder: Encoder, rounds: usize) -> Vec<Pulse> {
-    let mut pulses: Vec<Pulse> = Vec::new();
-    for _ in 0..rounds {
-        for pulse in encoder.by_ref() {
-            match pulses.last_mut() {
-                Some(last) if last.level() == pulse.level() => {
-                    *last = Pulse::new(last.level(), last.length() + pulse.length());
-                }
-                _ => pulses.push(pulse),
-            }
-        }
-        encoder.again();
-    }
-    pulses
-}
-
-fn hear(pulses: &[Pulse]) -> Vec<Key> {
-    let mut decoder = Decoder::new();
-    pulses.iter().filter_map(|pulse| decoder.feed(*pulse)).collect()
-}
+use crate::shared::{hear, play};
 
 /// One or two in three parts of a bit, or a whole one, as a letter.
 fn letters(pulses: impl Iterator<Item = Pulse>) -> String {
@@ -61,7 +41,7 @@ fn a_metakom_is_sent_with_the_pulses_of_upstream() {
 fn every_cyfral_is_heard_again() {
     for number in 0..=u16::MAX {
         let key = Cyfral(number.to_le_bytes());
-        assert_eq!(hear(&play(key.encoder(), 2)), [Key::Cyfral(key)]);
+        assert_eq!(hear(play(key.encoder(), 2)), [Key::Cyfral(key)]);
     }
 }
 
@@ -72,7 +52,7 @@ fn metakom() -> impl Strategy<Value = Metakom> {
 proptest! {
     #[test]
     fn a_metakom_is_heard_wherever_the_listening_starts(key in metakom(), skip in 0usize..70) {
-        let heard = hear(&play(key.encoder(), 5)[skip..]);
+        let heard = hear(play(key.encoder(), 5).into_iter().skip(skip));
         prop_assert!(heard.len() >= 2, "{heard:?}");
         prop_assert!(heard.iter().all(|heard| *heard == Key::Metakom(key)), "{heard:?}");
     }
@@ -91,7 +71,7 @@ proptest! {
             for (pulse, noise) in pulses.iter_mut().zip(&noise) {
                 *pulse = Pulse::new(pulse.level(), (pulse.length() * percent / 100).saturating_add_signed(*noise));
             }
-            let heard = hear(&pulses);
+            let heard = hear(pulses);
             prop_assert!(heard.len() >= 2 && heard.iter().all(|heard| *heard == key), "{heard:?}");
         }
     }
@@ -110,6 +90,15 @@ proptest! {
 fn a_metakom_with_a_wrong_bit_is_not_heard() {
     for bit in 0..32 {
         let key = Metakom((0x81FF_0003u32 ^ 1 << bit).to_le_bytes());
-        assert_eq!(hear(&play(key.encoder(), 5)), []);
+        assert_eq!(hear(play(key.encoder(), 5)), []);
     }
+}
+
+/// `cargo oracle` found this one, which was taken for the Cyfral 6B E8 when its clock is fast.
+#[test]
+fn a_metakom_that_looks_like_a_cyfral_is_a_metakom() {
+    let key = Metakom([0x2F, 0x87, 0x7B, 0xEB]);
+    let pulses = play(key.encoder(), 5).into_iter().map(|pulse| Pulse::new(pulse.level(), pulse.length() * 6 / 10));
+    let heard = hear(pulses);
+    assert!(heard.len() >= 2 && heard.iter().all(|heard| *heard == Key::Metakom(key)), "{heard:?}");
 }

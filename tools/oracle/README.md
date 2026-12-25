@@ -71,6 +71,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `ibutton read KIND ROM [MEMORY]` | the key that the app reads. A kind is `ds1990`, `ds1992`, `ds1996`, `ds1971`, or a blank one: `rw1990.1`, `rw1990.2`, `tm01`, `tm2004` |
 | `ibutton write id\|copy FILE KIND ROM [MEMORY]` | what is on that key after the app wrote the file to it |
 | `ibutton emulate FILE STEPS...` | what a reader hears from a Flipper that plays the key. A step is `reset`, `write HEX`, `read COUNT`, `search ROM`, `wait MICROSECONDS`, `fast` or `slow` |
+| `ibutton slots SLOTS... key KIND ROM [MEMORY]` | what a reader of ours sees on that key, one digit for each slot, and the key after them. A slot is `LOW/LOOK/REST` in microseconds, or `LOW/-/REST` when nobody looks |
 | `ibutton encode FILE STEPS`, `ibutton decode CYCLES...` | the signal of a Cyfral or a Metakom, in cycles of the processor, 64 in a microsecond |
 | `u2f talk CERTIFICATE CERTIFICATE_KEY KEY COUNTER EVENTS...` | what the security key answers with these files on the card, and the files after it. An empty word is a file that is not there. An event is `500:ok`, or `500:00000001...` for a packet, where the zeros at its end can be left out |
 | `u2f describe` | how the security key describes itself to a computer |

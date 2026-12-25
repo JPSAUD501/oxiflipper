@@ -2,53 +2,12 @@
 
 //! What a reader gets from an emulated key, against the examples and the tables in the datasheets.
 
-use oxiflipper_ibutton::{Dallas, Hold, Rom, Served, Slave};
+use oxiflipper_ibutton::{Dallas, Hold, Rom, Served};
 
+use crate::shared::Reader;
 use crate::{pattern, rom};
 
-/// A reader with the shortest and the longest pulses that a datasheet allows.
-struct Reader<'a> {
-    key: Slave<'a>,
-    one: u32,
-    zero: u32,
-    reset: u32,
-}
-
-impl<'a> Reader<'a> {
-    fn new(rom: Rom, memory: &'a mut [u8]) -> Self {
-        let key = Slave::new(Dallas::of(rom), memory).expect("it has all of its memory");
-        Self { key, one: 1, zero: 60, reset: 480 }
-    }
-
-    fn reset(&mut self) -> Option<Hold> {
-        let hold = self.key.rose(self.reset);
-        if let Some(hold) = hold {
-            assert_eq!(self.key.rose(hold.low), None);
-        }
-        hold
-    }
-
-    fn write_bit(&mut self, bit: bool) {
-        assert_eq!(self.key.answer(), None, "nobody asked it anything");
-        self.key.rose(if bit { self.one } else { self.zero });
-    }
-
-    fn read_bit(&mut self) -> bool {
-        let hold = self.key.answer();
-        self.key.rose(hold.unwrap_or(0).max(self.one));
-        hold.is_none()
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        for byte in bytes {
-            (0..8).for_each(|bit| self.write_bit(byte >> bit & 1 == 1));
-        }
-    }
-
-    fn read(&mut self, count: usize) -> Vec<u8> {
-        (0..count).map(|_| (0..8).fold(0, |byte, bit| byte | u8::from(self.read_bit()) << bit)).collect()
-    }
-
+impl Reader<'_> {
     /// A reset, and then these bytes.
     fn tell(&mut self, bytes: &[u8]) {
         assert!(self.reset().is_some());
@@ -63,7 +22,7 @@ fn a_reader_writes_to_a_ds1996_as_in_its_datasheet() {
         let mut memory = pattern(8192);
         let mut expected = memory.clone();
         expected[0x26..0x28].copy_from_slice(&[0xBE, 0xEF]);
-        let mut reader = Reader::new(rom(0x0C, [1, 2, 3, 4, 5, 6]), &mut memory);
+        let mut reader = Reader::new(Dallas::of(rom(0x0C, [1, 2, 3, 4, 5, 6])), &mut memory);
         if is_fast {
             reader.tell(&[0x3C]);
             (reader.one, reader.zero, reader.reset) = (2, 6, 79);
@@ -89,7 +48,7 @@ fn a_reader_writes_to_a_ds1971_as_in_its_datasheet() {
     let mut memory = pattern(32);
     let mut expected = memory.clone();
     expected[6..8].copy_from_slice(&[0xBE, 0xEF]);
-    let mut reader = Reader::new(rom(0x14, [1, 2, 3, 4, 5, 6]), &mut memory);
+    let mut reader = Reader::new(Dallas::of(rom(0x14, [1, 2, 3, 4, 5, 6])), &mut memory);
     // "If one intends to copy the entire data memory to the scratchpad without reading data, a starting address is not
     // required."
     reader.tell(&[0xCC, 0xF0]);
@@ -105,7 +64,7 @@ fn a_reader_writes_to_a_ds1971_as_in_its_datasheet() {
 #[test]
 fn a_wrong_pattern_copies_nothing() {
     let mut memory = pattern(128);
-    let mut reader = Reader::new(rom(0x08, [1, 2, 3, 4, 5, 6]), &mut memory);
+    let mut reader = Reader::new(Dallas::of(rom(0x08, [1, 2, 3, 4, 5, 6])), &mut memory);
     reader.tell(&[0xCC, 0x0F, 0x20, 0x00, 1, 2, 3]);
     reader.tell(&[0xCC, 0x55, 0x20, 0x00, 0x03]);
     assert!(reader.read_bit());
@@ -122,7 +81,7 @@ fn a_wrong_pattern_copies_nothing() {
 fn a_key_is_picked_by_its_number() {
     let number = rom(0x0C, [1, 2, 3, 4, 5, 6]);
     let mut memory = pattern(8192);
-    let mut reader = Reader::new(number, &mut memory);
+    let mut reader = Reader::new(Dallas::of(number), &mut memory);
     let with = |command: u8, number: Rom| [&[command][..], &number.0].concat();
 
     reader.tell(&with(0x55, number));
@@ -148,7 +107,7 @@ fn a_key_is_picked_by_its_number() {
 fn a_search_goes_on_only_with_the_bits_of_this_key() {
     let number = rom(0x01, [1, 2, 3, 4, 5, 6]);
     let bits: Vec<bool> = (0..64).map(|at| u64::from_le_bytes(number.0) >> at & 1 == 1).collect();
-    let mut reader = Reader::new(number, &mut []);
+    let mut reader = Reader::new(Dallas::of(number), &mut []);
     reader.tell(&[0xF0]);
     for bit in &bits {
         assert_eq!((reader.read_bit(), reader.read_bit()), (*bit, !bit));
@@ -169,7 +128,7 @@ fn each_key_says_its_number_to_the_commands_that_it_knows() {
     for (family, old) in [(0x01, true), (0x81, true), (0x08, false), (0x0C, false), (0x14, false), (0x42, false)] {
         let number = rom(family, [6, 5, 4, 3, 2, 1]);
         let mut memory = [0; 8192];
-        let mut reader = Reader::new(number, &mut memory);
+        let mut reader = Reader::new(Dallas::of(number), &mut memory);
         reader.tell(&[0x33]);
         assert_eq!(reader.read(8), number.0);
         reader.tell(&[0x0F]);
@@ -183,7 +142,7 @@ fn a_key_takes_the_whole_range_of_a_datasheet() {
     let number = rom(0x0C, [1, 2, 3, 4, 5, 6]);
     for (one, zero, reset) in [(1, 60, 480), (15, 120, 960)] {
         let mut memory = pattern(8192);
-        let mut reader = Reader { one, zero, reset, ..Reader::new(number, &mut memory) };
+        let mut reader = Reader { one, zero, reset, ..Reader::new(Dallas::of(number), &mut memory) };
         let hold = reader.reset().expect("it says that it is there");
         assert!((15..60).contains(&hold.after) && (60..240).contains(&hold.low));
         reader.write(&[0x33]);
@@ -192,7 +151,7 @@ fn a_key_takes_the_whole_range_of_a_datasheet() {
     }
     for (one, zero, reset) in [(1, 6, 48), (2, 16, 80)] {
         let mut memory = pattern(8192);
-        let mut reader = Reader::new(number, &mut memory);
+        let mut reader = Reader::new(Dallas::of(number), &mut memory);
         reader.tell(&[0x3C]);
         (reader.one, reader.zero, reader.reset) = (one, zero, reset);
         let hold = reader.reset().expect("it says that it is there");

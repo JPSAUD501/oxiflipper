@@ -19,7 +19,7 @@ pub struct Decoder {
 
 impl Decoder {
     pub const fn new() -> Self {
-        Self { last: None, cyfral: CyfralBits(0), metakom: MetakomBits::NEW }
+        Self { last: None, cyfral: CyfralBits::NEW, metakom: MetakomBits::NEW }
     }
 }
 
@@ -50,27 +50,40 @@ impl oxiflipper_signal::Decoder for Decoder {
     }
 }
 
-/// The last bits, the newest one lowest. Each is low first and then high, and is a one when it is high for longer.
+/// Each bit is low first and then high, and is a one when it is high for longer.
 #[derive(Clone, Copy, Debug)]
-struct CyfralBits(u64);
+struct CyfralBits {
+    /// The last ones, the newest one lowest.
+    bits: u64,
+    /// How long four of them take together, by the ones so far.
+    four: u32,
+}
 
 impl CyfralBits {
+    const NEW: Self = Self { bits: 0, four: 0 };
     /// A longer bit, in microseconds, is none.
     const LONGEST: u32 = 230;
     /// Both before a key and after it.
     const START: u64 = 0b0001;
 
     fn feed(&mut self, low: u32, high: u32) -> Option<Cyfral> {
-        if low + high > Self::LONGEST {
-            self.0 = 0;
+        let length = low + high;
+        if length > Self::LONGEST {
+            *self = Self::NEW;
             return None;
         }
-        self.0 = self.0 << 1 | u64::from(high >= low);
-        if self.0 & 0xF != Self::START || self.0 >> 36 & 0xF != Self::START {
+        // A third more or a quarter less is no bit of the same key. The bits of a Metakom can look like a Cyfral, but cut in
+        // this way they are not all as long, and there is always a gap between two rounds in them.
+        if length * 3 > self.four || length * 16 < self.four * 3 {
+            *self = Self { bits: 0, four: length * 4 };
+        }
+        self.four = self.four - self.four / 4 + length;
+        self.bits = self.bits << 1 | u64::from(high >= low);
+        if self.bits & 0xF != Self::START || self.bits >> 36 & 0xF != Self::START {
             return None;
         }
         let number = (1..=8).rev().try_fold(0u16, |number, place| {
-            let pair = match self.0 >> (4 * place) & 0xF {
+            let pair = match self.bits >> (4 * place) & 0xF {
                 0b1110 => 3,
                 0b1101 => 2,
                 0b1011 => 1,

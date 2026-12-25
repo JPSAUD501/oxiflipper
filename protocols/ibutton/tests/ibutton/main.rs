@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Touch keys, against the sources of Momentum, its documentation and the datasheets of the keys.
+//! Touch keys, against what Momentum answers, its sources and documentation, and the datasheets of the keys.
 
 mod bus;
 mod files;
 mod keys;
 mod memory;
 mod pulses;
+mod recorded;
+#[path = "../shared/mod.rs"]
+mod shared;
 mod slave;
 mod wire;
 mod writing;

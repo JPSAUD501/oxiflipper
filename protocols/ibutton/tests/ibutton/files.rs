@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_files::{Error, Fault, Header, Writer, parts};
-use oxiflipper_ibutton::{
-    Cyfral, Dallas, Image, KINDS, Key, KeyReader, LARGEST, Memory, Metakom, Model, Protocol, Rom,
-};
+use oxiflipper_files::Fault;
+use oxiflipper_ibutton::{Cyfral, Dallas, Key, LARGEST, Metakom, Model, Protocol, Rom};
 
+use crate::shared::{read, save};
 use crate::{pattern, rom};
 
 /// From the documentation of upstream.
@@ -14,35 +13,6 @@ Protocol: DS1992
 Rom Data: 08 DE AD BE EF FA CE 4E
 Sram Data: 4E 65 76 65 72 47 6F 6E 6E 61 47 69 76 65 59 6F 75 55 70 4E 65 76 65 72 47 6F 6E 6E 61 4C 65 74 59 6F 75 44 6F 77 6E 4E 65 76 65 72 47 6F 6E 6E 61 52 75 6E 41 72 6F 75 6E 64 41 6E 64 44 65 73 65 72 74 59 6F 75 4E 65 76 65 72 47 6F 6E 6E 61 4D 61 6B 65 59 6F 75 43 72 79 4E 65 76 65 72 47 6F 6E 6E 61 53 61 79 47 6F 6F 64 62 79 65 4E 65 76 65 72 47 6F 6E 6E 61 54 65 6C 6C 41 4C 69 65
 ";
-
-fn read(text: &str, memory: &mut Memory) -> Result<Key, Error> {
-    let mut header = Header::new(KINDS);
-    let mut version = None;
-    parts(text.as_bytes(), |part| {
-        version = version.or(header.read(&part)?.map(|(_, version)| version));
-        Ok::<(), Error>(())
-    })?;
-    let mut reader = KeyReader::new(version.expect("it has a header"), memory);
-    let mut key = None;
-    parts(text.as_bytes(), |part| {
-        key = key.or(reader.read(&part)?);
-        Ok::<(), Error>(())
-    })?;
-    key.ok_or_else(|| reader.finish().expect("a file without a key has something wrong"))
-}
-
-fn save(key: Key, memory: &[u8]) -> String {
-    let image = Image::new(key, memory).expect("the memory is large enough");
-    let mut writer = Writer::new(image.lines());
-    let mut text = String::new();
-    let mut piece = [0; 100];
-    loop {
-        match writer.fill(&mut piece) {
-            0 => return text,
-            length => text.push_str(str::from_utf8(&piece[..length]).expect("it is ASCII")),
-        }
-    }
-}
 
 #[test]
 fn the_documented_file_is_read_and_saved_the_same() {
