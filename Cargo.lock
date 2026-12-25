@@ -1642,18 +1642,21 @@ dependencies = [
  "oxiflipper-counter",
  "oxiflipper-doom",
  "oxiflipper-dtmf-dolphin",
+ "oxiflipper-em4100-generator",
  "oxiflipper-etch",
  "oxiflipper-flappy-bird",
  "oxiflipper-flip-crypt",
  "oxiflipper-flipbip",
  "oxiflipper-flipp-pomodoro",
  "oxiflipper-fmatrix",
+ "oxiflipper-fmf-to-sub",
  "oxiflipper-fzspground",
  "oxiflipper-game15",
  "oxiflipper-geometry-flip",
  "oxiflipper-heap-defence",
  "oxiflipper-hex-editor",
  "oxiflipper-hex-viewer",
+ "oxiflipper-ibutton-converter",
  "oxiflipper-iconedit",
  "oxiflipper-image-viewer",
  "oxiflipper-jetpack-joyride",
@@ -1678,6 +1681,8 @@ dependencies = [
  "oxiflipper-slotmachine",
  "oxiflipper-snake20",
  "oxiflipper-solitaire",
+ "oxiflipper-sub-analyzer",
+ "oxiflipper-subghz-playlist-creator",
  "oxiflipper-t-rex-runner",
  "oxiflipper-tasks",
  "oxiflipper-tetris",
@@ -2096,6 +2101,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-em4100-generator"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-rfid",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-etch"
 version = "0.1.0"
 dependencies = [
@@ -2248,6 +2265,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-fmf-to-sub"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-subghz",
+]
+
+[[package]]
 name = "oxiflipper-fzspground"
 version = "0.1.0"
 dependencies = [
@@ -2358,6 +2387,30 @@ dependencies = [
  "oxiflipper-oracle",
  "proptest",
  "serde",
+]
+
+[[package]]
+name = "oxiflipper-ibutton"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-oracle",
+ "oxiflipper-signal",
+ "proptest",
+ "serde",
+]
+
+[[package]]
+name = "oxiflipper-ibutton-converter"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-ibutton",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -2883,6 +2936,19 @@ name = "oxiflipper-storage"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-sub-analyzer"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-signal",
+ "oxiflipper-stage",
+ "oxiflipper-subghz",
+]
+
+[[package]]
 name = "oxiflipper-subghz"
 version = "0.1.0"
 dependencies = [
@@ -2890,6 +2956,15 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-signal",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-subghz-playlist-creator"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
