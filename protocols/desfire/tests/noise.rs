@@ -33,13 +33,25 @@ fn whole(name: &str) -> String {
     read(&mut [&mut card], &mut [0; ROOM], 5000, |_| Harm::None).file.expect("nothing is in the way")
 }
 
+/// Whether a file opens again, says the same then, and says nothing twice.
+fn check_file(file: &str, room: usize) -> Result<(), TestCaseError> {
+    prop_assert_eq!(save_again(file.as_bytes(), &mut vec![0; room]), Ok(file.to_owned()));
+    let keys = file.lines().filter_map(|line| line.split_once(": ")).map(|(key, _)| key);
+    let mut keys: Vec<&str> = keys.filter(|key| !key.ends_with("Not Read")).collect();
+    let count = keys.len();
+    keys.sort_unstable();
+    keys.dedup();
+    prop_assert_eq!(keys.len(), count, "{}", file);
+    Ok(())
+}
+
 /// Whether a reading has nothing that is not in the whole one, and says what it does not have.
 fn check(name: &str, read: &Read, room: usize) -> Result<(), TestCaseError> {
     let Some(file) = &read.file else {
         prop_assert!(!read.is_whole);
         return Ok(());
     };
-    prop_assert_eq!(save_again(file.as_bytes(), &mut vec![0; room]), Ok(file.clone()));
+    check_file(file, room)?;
     let whole = whole(name);
     // The ATQA is the one thing that a card says without a checksum.
     let file = &file
@@ -58,12 +70,6 @@ fn check(name: &str, read: &Read, room: usize) -> Result<(), TestCaseError> {
         .map(|(scope, _)| scope)
         .collect();
     prop_assert!(file.contains("Not Read"), "{}", file);
-    let mut keys: Vec<&str> = file.lines().filter_map(|line| line.split_once(": ")).map(|(key, _)| key).collect();
-    keys.retain(|key| !key.ends_with("Not Read"));
-    let count = keys.len();
-    keys.sort_unstable();
-    keys.dedup();
-    prop_assert_eq!(keys.len(), count, "{}", file);
     for line in file.lines().filter(|line| !line.contains("Not Read")) {
         let line = line.replacen(" Part: ", ": ", 1);
         let is_known = whole.lines().any(|other| other.starts_with(&line));
@@ -175,7 +181,7 @@ proptest! {
         let read = read(&mut [&mut card], &mut vec![0; room], 20_000, |_| Harm::None);
         prop_assert!(read.result.is_some());
         let file = read.file.expect("it says its version");
-        prop_assert_eq!(save_again(file.as_bytes(), &mut vec![0; room]), Ok(file));
+        check_file(&file, room)?;
     }
 
     #[test]
@@ -194,8 +200,7 @@ proptest! {
         let read = read(&mut [&mut card], &mut room, 1_000_000, |_| Harm::None);
         prop_assert!(read.result.is_some());
         if let Some(file) = read.file {
-            let mut room = vec![0; room.len()];
-            prop_assert_eq!(save_again(file.as_bytes(), &mut room), Ok(file.clone()));
+            check_file(&file, room.len())?;
         }
     }
 }

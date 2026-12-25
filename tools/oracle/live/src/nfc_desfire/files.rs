@@ -52,7 +52,11 @@ pub fn files(oracle: &mut Oracle, chance: &mut Chance, count: usize) -> Tally {
             match (&ours, &theirs) {
                 (_, Err(Crash(place))) => format!("{line:?}: it stopped at {place}"),
                 (Err(error), _) => format!("{line:?}: we say {:?}", error.fault),
-                (Ok(_), Ok(None)) => format!("{line:?}: only we open it"),
+                (Ok(ours), Ok(None)) => {
+                    let whole = own_lines(&whole);
+                    let changed: Vec<_> = only_in(ours, &whole).chain(only_in(&whole, ours)).collect();
+                    format!("{line:?}: only we open it, where these changed: {changed:?}")
+                }
                 (Ok(ours), Ok(Some(theirs))) => format!(
                     "{line:?}: ours {:?}, theirs {:?}",
                     only_in(ours, theirs).collect::<Vec<_>>(),
@@ -148,12 +152,18 @@ impl<'a> Pair<'a> {
             return Some("a name that is too long goes over what Momentum has after it");
         }
         let moved = self.moved();
-        let is_in_place = |key: &str| self.has(key) && !moved.iter().any(|line| key_of(line) == key);
-        let is_unlisted =
-            |line: &str| line.split_once(" File ").is_some_and(|(scope, _)| !is_in_place(&format!("{scope} File IDs")));
+        let place = |key: &str| self.file.lines().position(|line| key_of(line) == key);
+        // Momentum goes on from the line that it found, so whatever is before one that came late is not there for it.
+        let is_before_late =
+            |list: usize| moved.first().and_then(|late| place(key_of(late))).is_some_and(|late| late >= list);
+        let is_unlisted = |line: &str| {
+            let scope = line.split_once(" File ").map(|(scope, _)| scope);
+            scope.is_some_and(|scope| place(&format!("{scope} File IDs")).is_none_or(is_before_late))
+        };
         let are_ours_alone = only_in(theirs, ours).next().is_none();
-        (are_ours_alone && only_in(&of_both(ours), theirs).all(is_unlisted))
-            .then_some("only we have the files of an application whose list comes after them or not at all")
+        (are_ours_alone && only_in(&of_both(ours), theirs).all(is_unlisted)).then_some(
+            "only we have the files of an application whose list is not there, or before a line that came too late",
+        )
     }
 }
 

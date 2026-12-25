@@ -92,6 +92,12 @@ fn a_fault_says_what_it_is() {
     assert_eq!(fault("Application Count: 2", "Application Count: 3"), Some(Fault::TooFew));
     assert_eq!(fault("Application 010203 File 5 Max: 3\n", ""), Some(Fault::Missing("Access Rights")));
     assert_eq!(fault("Access Rights: 12 34 56 78", "Access Rights: 12 34 56"), Some(Fault::TooFew));
+    // The list of one application among the lines of the next one. Momentum refuses it too.
+    let list = "Application 010203 File IDs: 01 02 03 04 05 0A\n";
+    let of_next = "Application f48440 Max Keys: 01\n";
+    let moved = file.replace(list, "").replace(of_next, &format!("{of_next}{list}"));
+    let error = save_again(moved.as_bytes(), &mut [0; 1024]).expect_err("it would lose the files");
+    assert_eq!(error.fault, Fault::Missing("File IDs"));
     // Momentum opens these too.
     assert_eq!(fault("PICC Flags: 00\n", ""), None);
     assert_eq!(fault("PICC Free Memory: 7424\n", ""), None);

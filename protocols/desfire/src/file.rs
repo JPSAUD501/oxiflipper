@@ -128,7 +128,7 @@ impl Stored for Saved<'_> {
 
     fn part(&self) -> impl Iterator<Item = Line<'_, Key>> {
         let Self(talk, memory) = self;
-        let own = Lines { rest: memory.entries(), now: None, step: 0, scope: None, file: None };
+        let own = Lines { rest: memory.entries(), now: None, step: 0, scope: None, has_settings: false, file: None };
         let title = core::iter::once(Line::Comment("Mifare DESFire specific data"));
         talk.identity.lines().chain(talk.ats.lines()).chain(title).chain(own)
     }
@@ -140,6 +140,8 @@ struct Lines<'a> {
     /// Which line of it comes next.
     step: usize,
     scope: Scope,
+    /// Whether the settings of the keys were written, of the application or of the card.
+    has_settings: bool,
     file: Option<File<'a>>,
 }
 
@@ -155,10 +157,13 @@ impl<'a> Iterator for Lines<'a> {
                     return Some(Line::Field(Key { of, name }, data));
                 }
             }
+            self.has_settings |= matches!(self.now, Some((Kind::KeySettings, _)));
             self.now = Some(self.rest.next()?);
             self.step = 0;
             match self.now {
-                Some((Kind::Application, bytes)) => self.scope = bytes.first_chunk().copied(),
+                Some((Kind::Application, bytes)) => {
+                    (self.scope, self.has_settings) = (bytes.first_chunk().copied(), false);
+                }
                 Some((Kind::File, bytes)) => self.file = Some(File::new(bytes, self.rest)),
                 _ => {}
             }
@@ -212,6 +217,10 @@ impl<'a> Lines<'a> {
             Kind::Data => {
                 let now = self.file?;
                 only((file(now.id()), if now.is_cut() { PART } else { "" }, Data::Bytes(bytes)))
+            }
+            // It opened once and not again, after the card was lost in between.
+            Kind::Gap if self.has_settings && bytes[0] == Command::Open as u8 => {
+                only((of, NOT_READ, Data::Bytes(&bytes[..2])))
             }
             Kind::Gap => match (Command::of(bytes[0]), Reason::of(bytes[1]).is_locked(), bytes.get(2)) {
                 // Momentum writes this for whatever it could not see the settings of, and opens no file without it.
@@ -392,6 +401,11 @@ impl<'m> Loading<'m> {
         is_next
     }
 
+    fn has_empty_list(&self, id: [u8; 3]) -> bool {
+        let application = self.memory.applications().find(|application| application.id == id);
+        application.is_some_and(|application| application.has_empty_list())
+    }
+
     /// Of the card itself, only the list can end this late.
     fn read_not_read(&mut self, value: Value<'_>, file: Option<u8>, is_of_card: bool) -> Result<bool, Error> {
         let [command, reason] = value.bytes().all()?;
@@ -544,6 +558,8 @@ impl Load for Loading<'_> {
                 (Some(NOT_READ), _) => self.read_not_read(value, None, true)?,
                 (_, Some(rest)) => match rest.split_once(' ').and_then(|(id, name)| Some((scope(id)?, name))) {
                     Some((id, name)) if self.enter(id) => self.read_scoped(name, part, value)?,
+                    // It was taken for one without files.
+                    Some((id, FILES)) if self.has_empty_list(id) => return Err(value.error(Fault::Missing(FILES))),
                     _ => false,
                 },
                 _ => false,

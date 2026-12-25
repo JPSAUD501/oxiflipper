@@ -370,6 +370,10 @@ impl<'a> Application<'a> {
     }
 
     /// The files whose settings the card gave.
+    pub(crate) fn has_empty_list(&self) -> bool {
+        self.entries().find_kind(Kind::FileIds).is_some_and(<[u8]>::is_empty)
+    }
+
     pub fn files(&self) -> impl Iterator<Item = File<'a>> {
         files(self.entries())
     }
