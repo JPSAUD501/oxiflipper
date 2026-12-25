@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Every external app of ours, for whatever goes through all of them: the pictures, the lint for the chip, and later
-//! the program that packs them. A new app is a line here and a line in Cargo.toml, both in the order of the alphabet.
+//! the program that packs them. A new app is a line here and a line in Cargo.toml.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -25,4 +25,9 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_t_rex_runner::App>();
     visit.visit::<oxiflipper_tetris::Tetris>();
     visit.visit::<oxiflipper_yapinvaders::App>();
+    visit.visit::<oxiflipper_nightstand::Nightstand>();
+    visit.visit::<oxiflipper_cntdown_tim::Countdown>();
+    visit.visit::<oxiflipper_flipp_pomodoro::Pomodoro>();
+    visit.visit::<oxiflipper_bpm_tapper::BpmTapper>();
+    visit.visit::<oxiflipper_tasks::Tasks>();
 }
