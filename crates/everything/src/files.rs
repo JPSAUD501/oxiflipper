@@ -13,6 +13,7 @@ pub fn call() {
     keep![Saved::read, saved_header];
     keep![
         Value::text,
+        Value::raw,
         Value::beginning,
         Value::words,
         Value::numbers::<u32>,

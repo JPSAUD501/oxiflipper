@@ -18,8 +18,10 @@ oxiflipper-badusb = { path = "../../protocols/badusb" }
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-cc1101 = { path = "../cc1101" }
 oxiflipper-design.workspace = true
+oxiflipper-expansion = { path = "../../protocols/expansion" }
 oxiflipper-files.workspace = true
 oxiflipper-findmy = { path = "../../protocols/findmy" }
+oxiflipper-gps = { path = "../../protocols/gps" }
 oxiflipper-hash.workspace = true
 oxiflipper-hid = { path = "../../protocols/hid" }
 oxiflipper-infrared = { path = "../../protocols/infrared" }

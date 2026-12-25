@@ -5,8 +5,11 @@
 //! None of it ever does something: it is linked and measured. The linker keeps only what is called, and the compiler
 //! folds away what it can work out. So each file here gives the compiler the address of every function of its crate
 //! that nobody inside of it calls, and the compiler has to keep these whole, as if anyone could call them with anything.
-//! What is generic is named with the types that the device is expected to use. `cargo budget` says when a function is
-//! missing. It cannot say it of a table of constants, so one that only the firmware reads has to be thought of.
+//! What is generic is named with the types that the device is expected to use.
+//!
+//! `cargo budget` says when a function is missing. These it cannot say, so they have to be thought of: a table of
+//! constants that only the firmware reads, what a `derive` writes, and the other types of what is generic or comes from
+//! a macro that is used many times, once one of them is called.
 //!
 //! A new crate has a dependency in Cargo.toml, a file of its name, and a line in [`CRATES`].
 
@@ -55,8 +58,10 @@ mod badusb;
 mod bluetooth;
 mod cc1101;
 mod design;
+mod expansion;
 mod files;
 mod findmy;
+mod gps;
 mod hash;
 mod hid;
 mod infrared;
@@ -80,8 +85,10 @@ pub const CRATES: &[(&str, fn())] = &[
     ("bluetooth", bluetooth::call),
     ("cc1101", cc1101::call),
     ("design", design::call),
+    ("expansion", expansion::call),
     ("files", files::call),
     ("findmy", findmy::call),
+    ("gps", gps::call),
     ("hash", hash::call),
     ("hid", hid::call),
     ("infrared", infrared::call),

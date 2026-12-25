@@ -6,8 +6,8 @@ use core::hint::black_box;
 use embedded_hal::digital::{ErrorType as PinType, InputPin, OutputPin};
 use embedded_hal::spi::{ErrorType as BusType, SpiBus};
 use oxiflipper_cc1101::{
-    Band, Board, DataPin, Direct, Frequency, LONGEST_PACKET, Packets, Payload, Place, Preset, Pull, Receiving, Register,
-    Registers, Rules, Sending, Strength, Tuned,
+    Band, Board, DataPin, Direct, Frequency, LONGEST_PACKET, Packets, Payload, Place, Preset, Pull, Receiving,
+    Register, Registers, Rules, Sending, Strength, Tuned,
 };
 
 use crate::{future, wait};
