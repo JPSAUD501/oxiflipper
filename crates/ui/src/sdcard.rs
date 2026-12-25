@@ -104,6 +104,7 @@ impl Trouble {
         language: Language,
         to: &mut Shown<'_>,
     ) {
+        let title: Label<'_> = title.into();
         let say = |words: Both| words.of(language);
         let missing;
         let (name, heading, body) = match self {
