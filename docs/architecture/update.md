@@ -28,11 +28,11 @@ So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), a
 
 ## The updater
 
-It is loaded to the start of the RAM and started there, in the way that Momentum starts its own (**Read** in `targets/f7/src/update.c`). So a Momentum can install Oxiflipper with nothing but a package on the card. It takes 116 KB, and Momentum's takes 118 KB. The place has room for 128 KB, and the stack and 54 KB of work have to fit behind it.
+It is loaded to the start of the RAM and started there, in the way that Momentum starts its own (**Read** in `targets/f7/src/update.c`). So a Momentum can install Oxiflipper with nothing but a package on the card. It takes 117 KB, and Momentum's takes 118 KB. The place has room for 128 KB, and the stack and 54 KB of work have to fit behind it.
 
 **The updater of another firmware is never started.** Its last part would write the option bytes and ST's radio stack. Our updater reads the package of the other firmware and writes its flash itself. What comes after that is up to the other firmware, which does it when it starts: it brings back the settings that we saved for it and puts its files on the card. A copy of our updater stays in `update/.updater`, because the package of another firmware has none that could go on after a cut.
 
-**Its code does not wait.** `async` functions as large as an installation cost 14 KB of flash and 50 KB of stack more here, where nothing else runs. What the firmware will call too is still `async`: the check of a package, the files and the settings.
+**Its code does not wait.** `async` functions as large as an installation cost 14 KB of flash and 50 KB of stack more here, where nothing else runs. What the firmware calls too is still `async`: the check of a package, the files and the settings. It reaches the card through the trait [`Files`](../../crates/update/src/card.rs), because the updater has the card for itself and an area of the firmware shares it with everything else.
 
 ## What is never written
 
@@ -61,11 +61,23 @@ The updater notes in the journal that the firmware is not whole, writes page aft
 
 Files are unpacked to `update/.new`, compared with their list, and moved into place, and the list comes last. Files that came with the version before and are not in the new one are taken away. If the person changed one, it goes to `.trash`, and no other file of theirs is touched.
 
-The settings are saved to `backup.tar` beside the package, in the shape that Momentum has. `update/.last` says how the last update ended: the package, whether it worked, the step and the reason, and the number that Momentum shows for the same.
+The settings are saved to `backup.tar` beside the package, in the shape that Momentum has. `update/.last` says how the last update ended: the package, whether it worked, the step, the reason and the file that it is about, and the number that Momentum shows for the same. It also says how many files of the person went to the trash.
 
 ## How a firmware asks for an update
 
 It writes the path of the package to `.fupdate` in the root of the card, puts the mode for an update into the words beside the clock, and restarts. The file, the place and the numbers are Momentum's (**Read** in `lib/update_util/update_operation.c` and `targets/f7/furi_hal/furi_hal_rtc.h`), so each firmware can start what the other one left. [`Mode`](../../crates/rescue/src/boot.rs) has them. The check has to come first, and the person's yes.
+
+[`areas/update`](../../areas/update/src/doing.rs) does that, and holds to more than the updater asks for:
+
+- **It reads the whole package before it restarts,** so what is wrong is said on a screen, while the version of before is in use.
+- **It does not begin below 30 percent without a cable.** A cut does no harm, but a device that is empty in the middle cannot go on.
+- **It asks before every package whether the person trusts it,** because none has a signature yet. A program has to say `may_be_unsigned`.
+- **It writes `update/.asked`:** which package, from which version, when, and whether a person or a program wanted it. The updater does not know these and `update/.last` does not have them, so the screen after the restart reads both. When they are not about the same folder, as after an installation from the recovery, only `.last` counts.
+- **It takes `.fupdate` away** when the device is still there five seconds after it was told to restart, so that no update begins later that nobody expects.
+
+What is new in a version is in `news.en.txt` and `news.pt.txt` beside the description. They are plain text, and a package without them has no such screen. `cargo bundle` does not write them yet.
+
+**Files can be put back** from the package of the version in use, for as long as it is on the card. What is missing comes back at once. What is different asks first, because it may be the person's, and then theirs goes to `.trash`.
 
 ## The recovery
 

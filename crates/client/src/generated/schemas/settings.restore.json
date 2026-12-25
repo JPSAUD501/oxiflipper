@@ -13,9 +13,6 @@
         "maxLength": 100
       }
     },
-    "required": [
-      "path"
-    ],
     "additionalProperties": false
   },
   "outputSchema": {

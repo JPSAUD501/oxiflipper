@@ -119,7 +119,7 @@ message UpdateLastResult {
 message SettingsSave {
   option (operation) = {effect: CHANGES, is_job: true, longest_ms: 60000, tool: FILES_WRITE, is_planned: true};
   // Such as "/ext/backup/before.tar". Without it the file has the date in its name. It never writes over another one.
-  string path = 1 [(size) = {bytes: 100, is_target: true}];
+  string path = 1 [(size) = {bytes: 100}];
 }
 
 message SettingsSaveResult {
@@ -130,7 +130,7 @@ message SettingsSaveResult {
 // Puts the settings of a copy in the place of those of now, which are saved first.
 message SettingsRestore {
   option (operation) = {effect: REPLACES, is_job: true, longest_ms: 60000, tool: FILES_REPLACE, is_planned: true};
-  string path = 1 [(size) = {bytes: 100, is_target: true}];
+  string path = 1 [(size) = {bytes: 100}];
 }
 
 message SettingsRestoreResult {

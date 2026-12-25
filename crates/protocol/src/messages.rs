@@ -3180,8 +3180,6 @@ pub mod oxi {
                 Self::SignalSend(request) => request.path,
                 Self::UpdateCheck(request) => request.path,
                 Self::UpdateInstall(request) => request.path,
-                Self::SettingsSave(request) => request.path,
-                Self::SettingsRestore(request) => request.path,
                 _ => "",
             }
         }

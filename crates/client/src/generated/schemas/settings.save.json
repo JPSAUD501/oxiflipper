@@ -14,9 +14,6 @@
         "description": "Such as \"/ext/backup/before.tar\". Without it the file has the date in its name. It never writes over another one."
       }
     },
-    "required": [
-      "path"
-    ],
     "additionalProperties": false
   },
   "outputSchema": {
