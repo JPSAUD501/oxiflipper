@@ -10,6 +10,8 @@ device-lint = [
     "--package=oxiflipper-badusb",
     "--package=oxiflipper-bluetooth",
     "--package=oxiflipper-cc1101",
+    "--package=oxiflipper-dither",
+    "--package=oxiflipper-esp-boot",
     "--package=oxiflipper-expansion",
     "--package=oxiflipper-files",
     "--package=oxiflipper-findmy",
@@ -31,6 +33,7 @@ device-lint = [
     "--package=oxiflipper-subghz",
     "--package=oxiflipper-turns",
     "--package=oxiflipper-u2f",
+    "--package=oxiflipper-uhf",
     "--", "--deny", "warnings",
 ]
 screens = "run --quiet --package oxiflipper-simulator -- screens"
