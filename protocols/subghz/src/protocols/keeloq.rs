@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::mem;
+
 use oxiflipper_signal::{Level, Pulse, bits};
 
+use super::pairs::{End, Heard, Pairs, Reading, Span};
 use super::{Bits, Kind, Listener};
 use crate::keeloq::{decrypt, discriminator, encrypt, key_of_remote};
 use crate::owner::Lock;
@@ -18,9 +21,14 @@ use crate::{
 pub(crate) struct KeeLoq;
 
 const BITS: u8 = 64;
-const SHORT: u32 = 400;
-const LONG: u32 = 800;
-const TOLERANCE: u32 = 140;
+const SHORT: Span = Span::new(400, 140);
+const LONG: Span = Span::new(800, 280);
+const PAIRS: Pairs =
+    Pairs { first: Level::High, zero: [LONG, SHORT], one: [SHORT, LONG], end: End::Second(940), kept: BITS };
+
+const HEADER: Pulse = Pulse::high(400);
+const HEADER_TOLERANCE: u32 = 140;
+const HEADER_END: Pulse = Pulse::low(4000);
 /// The least short pulses that have to come before a code.
 const LEAST_HEADER: u8 = 3;
 
@@ -33,8 +41,7 @@ pub(crate) struct Ears {
     step: Listening,
     /// How many short pulses came. It stays when a reset comes between them.
     header: u8,
-    bits: Bits,
-    /// What was found last. A remote says the same again for as long as it is held, and that is not a new code.
+    /// What was found last.
     last: Bits,
 }
 
@@ -44,51 +51,36 @@ enum Listening {
     Waiting,
     /// After a high pulse of the header.
     Header,
-    High,
-    /// With the length of the high pulse before it.
-    Low(u32),
+    Reading(Reading),
 }
 
 impl Listener for Ears {
     fn hear(&mut self, pulse: Pulse) -> Option<Code> {
-        match (self.step, pulse.level()) {
-            (Listening::Waiting, Level::High) if pulse.is_near(SHORT, TOLERANCE) => {
+        let is_header = pulse.is_near(HEADER.length(), HEADER_TOLERANCE);
+        match &mut self.step {
+            Listening::Waiting if is_header && pulse.level() == Level::High => {
                 self.header = self.header.saturating_add(1);
                 self.step = Listening::Header;
             }
-            (Listening::Waiting, _) | (Listening::High, Level::Low) => {}
-            (Listening::Header, Level::Low) if pulse.is_near(SHORT, TOLERANCE) => self.step = Listening::Waiting,
-            (Listening::Header, Level::Low)
-                if self.header >= LEAST_HEADER && pulse.is_near(SHORT * 10, TOLERANCE * 10) =>
+            Listening::Waiting => {}
+            Listening::Header if is_header => self.step = Listening::Waiting,
+            Listening::Header
+                if self.header >= LEAST_HEADER && pulse.is_near(HEADER_END.length(), HEADER_TOLERANCE * 10) =>
             {
-                self.step = Listening::High;
-                self.bits = Bits::EMPTY;
+                self.step = Listening::Reading(Reading::default());
             }
-            (Listening::High, Level::High) => self.step = Listening::Low(pulse.length()),
-            (Listening::Low(_), Level::Low) if pulse.length() >= SHORT * 2 + TOLERANCE => {
-                self.step = Listening::Waiting;
-                // Two more bits say that the battery is weak, and that this is a repeat. Some remotes leave them out.
-                if (BITS..=BITS + 2).contains(&self.bits.count()) {
-                    self.header = 0;
-                    let last = core::mem::replace(&mut self.last, self.bits).number();
-                    let key = self.bits.number();
-                    return (key != last).then(|| Code::heard(Protocol::KeeLoq, BITS.into(), key));
+            Listening::Header => (self.step, self.header) = (Listening::Waiting, 0),
+            Listening::Reading(reading) => match PAIRS.hear(reading, pulse) {
+                Heard::More => {}
+                Heard::Wrong => (self.step, self.header) = (Listening::Waiting, 0),
+                Heard::End(bits) => {
+                    self.step = Listening::Waiting;
+                    if is_whole(bits) {
+                        self.header = 0;
+                    }
+                    return unless_again(Protocol::KeeLoq, bits, &mut self.last);
                 }
-            }
-            (Listening::Low(high), Level::Low) => {
-                let high = Pulse::high(high);
-                let bit = if high.is_near(SHORT, TOLERANCE) && pulse.is_near(LONG, TOLERANCE * 2) {
-                    true
-                } else if high.is_near(LONG, TOLERANCE * 2) && pulse.is_near(SHORT, TOLERANCE) {
-                    false
-                } else {
-                    self.start_over();
-                    return None;
-                };
-                self.step = Listening::High;
-                if self.bits.count() < BITS { self.bits.push(bit) } else { self.bits.skip() }
-            }
-            (Listening::Header | Listening::Low(_), _) => self.start_over(),
+            },
         }
         None
     }
@@ -98,10 +90,18 @@ impl Listener for Ears {
     }
 }
 
-impl Ears {
-    fn start_over(&mut self) {
-        (self.step, self.header) = (Listening::Waiting, 0);
+/// Two more bits say that the battery is weak, and that this is a repeat. Some remotes leave them out.
+fn is_whole(bits: Bits) -> bool {
+    (BITS..=BITS + 2).contains(&bits.count())
+}
+
+/// The code with these bits. A remote says the same again for as long as it is held, and that is not a new code.
+pub(super) fn unless_again(protocol: Protocol, bits: Bits, last: &mut Bits) -> Option<Code> {
+    if !is_whole(bits) {
+        return None;
     }
+    let last = mem::replace(last, bits).number();
+    (bits.number() != last).then(|| Code::heard(protocol, BITS.into(), bits.number()))
 }
 
 /// The two halves of a code.
@@ -164,6 +164,14 @@ fn name(secret: &Secret) -> &str {
     }
 }
 
+/// Who made the remote, as far as its file or a key says.
+pub(super) fn maker(code: &Code, secret: &Secret) -> Option<Name> {
+    match secret {
+        Secret::Maker(owner) => Some(*owner.name()),
+        _ => code.maker().name.filter(|name| *name != Name::UNKNOWN),
+    }
+}
+
 impl Kind for KeeLoq {
     type Listener = Ears;
     type Frame = u64;
@@ -181,10 +189,7 @@ impl Kind for KeeLoq {
         }
         tell(Fact::Fixed(halves.fixed));
         tell(Fact::Hopping(halves.hopping));
-        let maker = match secret {
-            Secret::Maker(owner) => Some(*owner.name()),
-            _ => code.maker().name.filter(|name| *name != Name::UNKNOWN),
-        };
+        let maker = maker(code, secret);
         tell(Fact::Maker(maker));
         if let Some(maker) = maker.filter(|maker| maker.as_str() == BFT) {
             tell(Fact::Seed(Some(seed(&maker, code.maker().seed, halves.serial()))));
@@ -328,16 +333,11 @@ impl Kind for KeeLoq {
 
     fn pulse(key: &u64, at: u32) -> Option<Pulse> {
         let mut find = Find(at);
-        find.times(11, &[Pulse::high(SHORT), Pulse::low(SHORT)])
-            .or_else(|| find.pulses(&[Pulse::high(SHORT), Pulse::low(SHORT * 10)]))
-            .or_else(|| {
-                let zero = [Pulse::high(LONG), Pulse::low(SHORT)];
-                find.pairs(*key, BITS.into(), zero, [Pulse::high(SHORT), Pulse::low(LONG)])
-            })
+        find.times(11, &[HEADER, Pulse::low(HEADER.length())])
+            .or_else(|| find.pulses(&[HEADER, HEADER_END]))
+            .or_else(|| PAIRS.send(&mut find, *key, BITS))
             // Two more bits, of which the receiver only hears the first.
-            .or_else(|| {
-                let end = [Pulse::high(SHORT), Pulse::low(LONG), Pulse::high(SHORT), Pulse::low(SHORT * 40)];
-                find.pulses(&end)
-            })
+            .or_else(|| PAIRS.send(&mut find, 1, 1))
+            .or_else(|| find.pulses(&[HEADER, Pulse::low(16_000)]))
     }
 }

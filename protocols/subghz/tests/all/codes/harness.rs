@@ -19,7 +19,7 @@ pub struct Tested {
     /// What a person reads of a code in the other firmware.
     pub text: fn(&Code, &[Fact]) -> String,
     /// Cases of `encode` where upstream sends something else than the remote would, so ours has to differ. What we send
-    /// is only heard again then.
+    /// is only heard again then. A line of `presses` can be here too, and is not asked.
     pub better: &'static [&'static str],
 }
 
@@ -213,9 +213,11 @@ impl Tested {
                 }),
                 _ => secret(&saved).1,
             };
-            // Upstream does not always take the button that it is asked for.
+            // Upstream does not always take the button that it is asked for, and some protocols count once before they
+            // write the file.
             let button = saved.button(Key::Ok, &secret).expect("it has one");
-            let remote = Remote { serial: number(serial).into(), button, counter: Some(number(counter)) };
+            let counted = saved.remote(&secret).and_then(|remote| remote.counter);
+            let remote = Remote { serial: number(serial).into(), button, counter: counted.or(Some(number(counter))) };
             let seed = Some(number(seed)).filter(|seed| *seed != 0);
             let new = New { protocol: self.protocol, bits: saved.bits(), remote, seed };
             let code = new.code(&secret).expect("it can be made");
@@ -256,12 +258,15 @@ impl Tested {
                 "step" => Press { step: Step::By(which.parse().expect("it is a number")), ..Press::of(Key::Ok) },
                 "mode" => Press { mode: which.parse().expect("it is a number"), ..Press::of(Key::Ok) },
                 "button" => {
-                    let is_it = |code: &&Code| read_out(&say(code), "Btn:") == which;
+                    // The code that teaches a receiver may say no button.
+                    let button =
+                        |code: &Code| say(code).contains("Btn:").then(|| read_out(&say(code), "Btn:").to_owned());
+                    let is_it = |code: &&Code| button(code).as_deref() == Some(which);
                     let from = *known.iter().find(is_it).unwrap_or_else(|| panic!("no key leads to {which}"));
                     let mut buttons = Vec::new();
                     for key in [Key::Up, Key::Down, Key::Left, Key::Right] {
                         let sent = from.press(&Press::of(key), &secret).ok().map(|sending| sending.sent);
-                        buttons.push(sent.map_or(which.to_owned(), |sent| read_out(&say(&sent), "Btn:").to_owned()));
+                        buttons.push(sent.as_ref().and_then(button).unwrap_or(which.to_owned()));
                         known.extend(sent);
                     }
                     // Upstream has two ways to say that a key does nothing, and one of them sends what was saved.
@@ -272,6 +277,9 @@ impl Tested {
                 }
                 _ => continue,
             };
+            if self.better.contains(&key) {
+                continue;
+            }
             let mut code = code;
             for counter in expected {
                 code = code.press(&press, &secret).expect("it can be sent").kept;
