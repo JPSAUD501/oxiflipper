@@ -1716,8 +1716,10 @@ dependencies = [
 name = "oxiflipper-area-rfid"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-rfid",
  "oxiflipper-signal",
