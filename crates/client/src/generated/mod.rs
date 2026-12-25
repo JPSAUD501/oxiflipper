@@ -16,7 +16,7 @@ pub mod pb_system;
 /// The name of each operation, and the JSON of what an agent reads about it: `name`, `description`, `effect`,
 /// `longestMs` for a job, `isPlanned` for one that no firmware does yet, `tool` for one that a model gets,
 /// `inputSchema` and `outputSchema`.
-pub const OPERATIONS: [(&str, &str); 25] = [
+pub const OPERATIONS: [(&str, &str); 40] = [
     ("hello", include_str!("schemas/hello.json")),
     ("pair", include_str!("schemas/pair.json")),
     ("status", include_str!("schemas/status.json")),
@@ -32,6 +32,21 @@ pub const OPERATIONS: [(&str, &str); 25] = [
     ("tag.read", include_str!("schemas/tag.read.json")),
     ("signal.send", include_str!("schemas/signal.send.json")),
     ("card.format", include_str!("schemas/card.format.json")),
+    ("settings.list", include_str!("schemas/settings.list.json")),
+    ("settings.get", include_str!("schemas/settings.get.json")),
+    ("settings.set", include_str!("schemas/settings.set.json")),
+    ("alarm.list", include_str!("schemas/alarm.list.json")),
+    ("alarm.save", include_str!("schemas/alarm.save.json")),
+    ("alarm.delete", include_str!("schemas/alarm.delete.json")),
+    ("alarm.answer", include_str!("schemas/alarm.answer.json")),
+    ("device.off", include_str!("schemas/device.off.json")),
+    ("battery.read", include_str!("schemas/battery.read.json")),
+    ("card.read", include_str!("schemas/card.read.json")),
+    ("card.release", include_str!("schemas/card.release.json")),
+    ("card.use", include_str!("schemas/card.use.json")),
+    ("card.measure", include_str!("schemas/card.measure.json")),
+    ("device.reset", include_str!("schemas/device.reset.json")),
+    ("device.wipe", include_str!("schemas/device.wipe.json")),
     ("info", include_str!("schemas/info.json")),
     ("files.list", include_str!("schemas/files.list.json")),
     ("files.read", include_str!("schemas/files.read.json")),
@@ -45,7 +60,7 @@ pub const OPERATIONS: [(&str, &str); 25] = [
 ];
 
 /// The tools that a model gets, and what it reads about each.
-pub const TOOLS: [(&str, &str); 11] = [
+pub const TOOLS: [(&str, &str); 14] = [
     (
         "status",
         "Says how the Flipper is: its battery, whether it has an SD card, whether it is locked, which job runs, and whether the person stopped you. Works before pairing. Call it first, and again when something was refused.",
@@ -86,6 +101,18 @@ pub const TOOLS: [(&str, &str); 11] = [
     (
         "act",
         "Uses the Flipper as a person does, by its screen and its keys. OK can transmit or delete, so look at the screen first and do only what the person asked for.",
+    ),
+    (
+        "settings_read",
+        "Reads the settings of the Flipper, its alarms, its battery and what the SD card is. Ask here what a setting can be before you change it.",
+    ),
+    (
+        "settings_change",
+        "Changes a setting or an alarm of the Flipper, lets go of the SD card or turns the Flipper off. Each of these can be changed back, and the person sees it on the display.",
+    ),
+    (
+        "erase",
+        "Deletes an alarm, or asks the person to reset the Flipper or to delete all that is on it. There is no way back, so do it only when the person asked for exactly that.",
     ),
 ];
 

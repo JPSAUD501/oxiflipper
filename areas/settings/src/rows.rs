@@ -338,9 +338,7 @@ impl Page {
                 Item::NewAlarm,
             ],
             Self::Alarm => &[Item::AlarmTime, Item::AlarmOn, Item::Repeats, Item::DeleteAlarm],
-            Self::Days => {
-                &[Item::On(0), Item::On(1), Item::On(2), Item::On(3), Item::On(4), Item::On(5), Item::On(6)]
-            }
+            Self::Days => &[Item::On(0), Item::On(1), Item::On(2), Item::On(3), Item::On(4), Item::On(5), Item::On(6)],
             Self::Display => &[
                 Item::Set("display.stays_lit"),
                 Item::Set("device.grip"),
@@ -550,7 +548,7 @@ fn short_name(item: Item) -> Option<Both> {
         Item::LockKeys => Both("Keys only", "Só as teclas"),
         Item::LockAndTurnOff => Both("And turn off", "E desligar"),
         Item::Set("lock_shows.line") => Both("Status", "Status"),
-        Item::Set("lock_shows.hint") => Both("How to", "Como"),
+        Item::Set("lock_shows.hint") => Both("Hint", "Dica"),
         Item::Set("lock_shows.dolphin") => Both("Dolphin", "Golfinho"),
         Item::Set("line.dark_band") => Both("Band", "Faixa"),
         Item::Set(ANGRIER_AFTER) => Both("Angrier", "Mais bravo"),

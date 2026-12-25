@@ -1,0 +1,109 @@
+{
+  "name": "settings.get",
+  "description": "Says all about one setting: what it is, and what it can be.",
+  "effect": "READS",
+  "isPlanned": true,
+  "tool": "settings_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string",
+        "maxLength": 48,
+        "description": "Such as \"display.light\"."
+      }
+    },
+    "required": [
+      "key"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string",
+        "maxLength": 48
+      },
+      "page": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "The screen where the person changes it."
+      },
+      "english": {
+        "type": "string",
+        "maxLength": 40
+      },
+      "portuguese": {
+        "type": "string",
+        "maxLength": 40
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "SWITCH",
+          "CHOICE",
+          "NUMBER",
+          "TEXT",
+          "COLOR"
+        ],
+        "description": "SWITCH: \"on\" or \"off\". CHOICE: One of `choices`. NUMBER: From `least` to `most`, in steps of `step`. COLOR: Such as \"#FF8000\"."
+      },
+      "value": {
+        "type": "string",
+        "maxLength": 96
+      },
+      "first": {
+        "type": "string",
+        "maxLength": 96,
+        "description": "What it is until somebody changes it."
+      },
+      "choices": {
+        "type": "string",
+        "maxLength": 256,
+        "description": "With a space between two of them."
+      },
+      "least": {
+        "type": "string",
+        "maxLength": 8
+      },
+      "most": {
+        "type": "string",
+        "maxLength": 8
+      },
+      "step": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "counts": {
+        "type": "string",
+        "enum": [
+          "AT_ONCE",
+          "NEXT_CONNECTION",
+          "NEXT_START"
+        ],
+        "description": "NEXT_CONNECTION: Whoever is connected goes on as before."
+      },
+      "is_only_for_person": {
+        "type": "boolean",
+        "description": "A program can read it and not change it. The person does, on `page`."
+      }
+    },
+    "required": [
+      "key",
+      "page",
+      "english",
+      "portuguese",
+      "kind",
+      "value",
+      "first",
+      "choices",
+      "least",
+      "most",
+      "step",
+      "counts",
+      "is_only_for_person"
+    ]
+  }
+}

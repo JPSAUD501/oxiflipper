@@ -10,7 +10,7 @@
 
 use oxiflipper_design::{Alphabet, Dial, Icon, Key, Keyboard, Scroll, Signal, Text, Touch, Typing, leap, step};
 use oxiflipper_ports::machine::{CardIs, Facts, Power, Speeds, Start, Trouble};
-use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
     Area, At, Both, Card, Change, Code, End, Ending, Entry, Language, Nature, NoOptions, Returned, Route, Says,
@@ -20,12 +20,16 @@ use oxiflipper_ui::{
     words::{LANGUAGE, common},
 };
 
+mod agent;
+mod guests;
 mod passcode;
 mod rows;
 mod say;
 mod show;
 mod work;
 
+use agent::Wanted;
+pub use agent::answer;
 use passcode::{After, Asking, Given};
 use rows::{ABOUT, BATTERY, CARD, DELETE_ALL, FORMAT, Item, NAME, NO_CARD, Note, Page, RESET, SPEED, Seen, TURN_OFF};
 use say::short;
@@ -53,6 +57,8 @@ pub struct Settings {
     note: Note,
     /// Where the person came from elsewhere, and goes back from.
     entered: Option<&'static str>,
+    /// What a program asked for, when one did.
+    wanted: Option<Wanted>,
 }
 
 /// What the works found so far.
@@ -178,6 +184,7 @@ impl Settings {
             is_gone: false,
             note: None,
             entered: None,
+            wanted: None,
         }
     }
 
@@ -408,9 +415,7 @@ impl Settings {
                     Change::Moved.into()
                 }
                 Item::AlarmOn => self.change_alarm(settings, |alarm| alarm.is_on = !alarm.is_on),
-                Item::On(day) => {
-                    self.change_alarm(settings, |alarm| alarm.days = alarm.days.turned(day))
-                }
+                Item::On(day) => self.change_alarm(settings, |alarm| alarm.days = alarm.days.turned(day)),
                 Item::Repeats => {
                     const ALL: [Days; 4] = [Days::NONE, Days::EVERY, Days::WEEK, Days::WEEKEND];
                     self.change_alarm(settings, |alarm| {
@@ -636,10 +641,7 @@ impl Settings {
                 }
             }
             Screen::Speeds(..) if is_ok => self.begin(Screen::Speed(Some(0)), Work::Measure),
-            Screen::Battery(scroll)
-            | Screen::Card(scroll)
-            | Screen::About(scroll)
-            | Screen::Speeds(_, scroll) => {
+            Screen::Battery(scroll) | Screen::Card(scroll) | Screen::About(scroll) | Screen::Speeds(_, scroll) => {
                 scroll.touch(touch);
                 stay
             }
@@ -694,9 +696,7 @@ impl Settings {
             | Screen::Out
             | Screen::Speed(None)
             | Screen::Asks(Asks::Format, _) => Work::Watch(&[Topic::Card]),
-            Screen::List(Page::Name | Page::Advanced, _) | Screen::Asks(Asks::Reset, _) => {
-                Work::Read(Topic::Facts)
-            }
+            Screen::List(Page::Name | Page::Advanced, _) | Screen::Asks(Asks::Reset, _) => Work::Read(Topic::Facts),
             Screen::Asks(Asks::Wipe, _) => Work::Watch(&[Topic::Facts, Topic::Card]),
             Screen::About(_) => Work::Watch(&[Topic::Facts, Topic::Power]),
             _ => return None,
@@ -712,7 +712,12 @@ impl Settings {
             }
             Found::Power(power) => self.known.power = Some(power),
             Found::Facts(facts) => self.known.facts = Some(facts),
-            Found::Speeds(speeds) => self.screen = Screen::Speeds(speeds, Scroll::default()),
+            Found::Speeds(speeds) => {
+                if let Some(wanted) = &mut self.wanted {
+                    wanted.measured(&speeds);
+                }
+                self.screen = Screen::Speeds(speeds, Scroll::default());
+            }
             Found::Trouble(trouble) => self.trouble = Some(trouble),
             Found::Card(card) => return self.find_card(card),
         }
@@ -720,6 +725,9 @@ impl Settings {
     }
 
     fn find_card(&mut self, card: CardIs) -> Step {
+        if let Some(wanted) = &mut self.wanted {
+            wanted.see(&card);
+        }
         let kind = |card: &Option<CardIs>| card.as_ref().map(core::mem::discriminant);
         let before = kind(&self.known.card);
         let is_out = card == CardIs::None;
@@ -748,7 +756,11 @@ impl Settings {
         let is_done = ending == Ending::Done;
         match work {
             Work::Watch(_) | Work::Read(_) | Work::SetTime { .. } | Work::SetDate { .. } => Change::Stay.into(),
-            Work::Release if is_done => self.open(Screen::Out),
+            Work::Release if is_done => {
+                let step = self.open(Screen::Out);
+                self.known.card = Some(CardIs::Released);
+                step
+            }
             Work::TakeBack if is_done => {
                 self.go(Screen::List(Page::Card, Item::FreeSpace));
                 Change::Returned.into()
@@ -818,8 +830,17 @@ impl Area for Settings {
             Entry { name: "about", words: ABOUT },
         ],
         files: &[],
-        operations: &[],
-        guests: &[],
+        operations: &[
+            Operation::BatteryRead,
+            Operation::CardRead,
+            Operation::CardRelease,
+            Operation::CardUse,
+            Operation::CardMeasure,
+            Operation::CardFormat,
+            Operation::DeviceReset,
+            Operation::DeviceWipe,
+        ],
+        guests: &[&guests::CARD_FORMAT, &guests::RESET, &guests::WIPE],
     };
     type Options = NoOptions;
     type Work = Work;
@@ -966,6 +987,14 @@ impl Area for Settings {
         Change::Returned.into()
     }
 
+    fn ask(request: &Request<'_>, around: &mut Around<'_, '_>) -> Result<Self, ProblemCode> {
+        Self::for_program(request, around.settings())
+    }
+
+    fn found(&self) -> JobFound<'_> {
+        self.job_found()
+    }
+
     fn fold(&self) -> Option<Spot> {
         let Screen::List(page, item) = self.screen else { return None };
         Page::of(page.name())?;
@@ -986,10 +1015,8 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     let list = |page: Page| Settings::new(Screen::List(page, page.first(&Device::default())));
     let on = |page: Page, item: Item| Settings::new(Screen::List(page, item));
     let known = |settings: Settings| Settings { known: made_up(), ..settings };
-    let with_card = |card: CardIs, settings: Settings| Settings {
-        known: Known { card: Some(card), ..made_up() },
-        ..settings
-    };
+    let with_card =
+        |card: CardIs, settings: Settings| Settings { known: Known { card: Some(card), ..made_up() }, ..settings };
     let with_alarms = |settings: Settings| Settings { alarms: made_up_alarms(), ..settings };
     let asks = |asks| known(Settings::new(Screen::Asks(asks, 0)));
     let top = Scroll::default;
@@ -1006,11 +1033,13 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", known(with_alarms(list(Page::Clock))));
     give("unknown", list(Page::Clock));
     give("", known(list(Page::FirstClock)));
-    let at = |hour, minute, what| Settings::new(Screen::Time {
-        dial: show::dial(hour, minute, &Device::default()),
-        began: Alarm::at(14, 32),
-        what,
-    });
+    let at = |hour, minute, what| {
+        Settings::new(Screen::Time {
+            dial: show::dial(hour, minute, &Device::default()),
+            began: Alarm::at(14, 32),
+            what,
+        })
+    };
     give("", at(14, 32, What::Clock));
     give("changed", at(15, 32, What::Clock));
     give("wrong", at(27, 40, What::Clock));
@@ -1027,10 +1056,8 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", known(list(Page::Battery)));
     give("restart", known(on(Page::Battery, Item::Restart)));
     give("", known(list(Page::Off)));
-    let battery = |power| Settings {
-        known: Known { power: Some(power), ..made_up() },
-        ..Settings::new(Screen::Battery(top()))
-    };
+    let battery =
+        |power| Settings { known: Known { power: Some(power), ..made_up() }, ..Settings::new(Screen::Battery(top())) };
     let power = made_up_power();
     give("", battery(Some(power)));
     give("a-lot", battery(Some(Power { milliamps: -132, ..power })));
@@ -1045,9 +1072,7 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", known(list(Page::Card)));
     give("names", known(on(Page::Card, Item::NewNames)));
     give("reading", list(Page::Card));
-    for (words, card) in
-        [("no-card", CardIs::None), ("not-read", CardIs::NotRead), ("released", CardIs::Released)]
-    {
+    for (words, card) in [("no-card", CardIs::None), ("not-read", CardIs::NotRead), ("released", CardIs::Released)] {
         give(words, with_card(card, list(Page::Card)));
     }
     give("", known(Settings::new(Screen::Card(top()))));
@@ -1074,9 +1099,7 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("not-read", with_card(CardIs::NotRead, Settings::new(Screen::Asks(Asks::Format, 0))));
     give("reading", Settings::new(Screen::Asks(Asks::Format, 0)));
     give("", Settings::new(Screen::Ready));
-    for (words, trouble) in
-        [("", Trouble::Failed), ("locked", Trouble::Locked), ("taken-out", Trouble::OtherCard)]
-    {
+    for (words, trouble) in [("", Trouble::Failed), ("locked", Trouble::Locked), ("taken-out", Trouble::OtherCard)] {
         give(words, Settings::new(Screen::Trouble(Does::Format, trouble)));
     }
 

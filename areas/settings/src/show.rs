@@ -3,8 +3,8 @@
 //! The screens that are no list: what is known, what is asked, what goes on and what went wrong.
 
 use oxiflipper_design::{
-    Action, Commands, Content, Details, Dial, Dialing, Fact, Icon, Journey, Keyboard, List, Message, Name, Page as Text,
-    Picture, Progress, Question, Row, Scroll, Turn, View,
+    Action, Commands, Content, Details, Dial, Dialing, Fact, Icon, Journey, Keyboard, List, Message, Name,
+    Page as Text, Picture, Progress, Question, Row, Scroll, Turn, View,
 };
 use oxiflipper_ports::machine::{CardIs, Case, Charging, Power, Speeds, Trouble};
 use oxiflipper_ui::{
@@ -17,7 +17,7 @@ use oxiflipper_ui::{
 use crate::{
     Asks, Does, Known, Lack, Screen, Settings, What,
     rows::{
-        ABOUT, BATTERY, CARD, CHARGE, DELETE, DELETE_ALL, FORMAT, NAME, NEW, NEXT, NO_CARD, Page, PASSCODE, POINTS,
+        ABOUT, BATTERY, CARD, CHARGE, DELETE, DELETE_ALL, FORMAT, NAME, NEW, NEXT, NO_CARD, PASSCODE, POINTS, Page,
         RESET, Rows, SAVE, SPEED, Seen, TIME, USE_IT, name,
     },
     say::{self, NOTHING, Short, short},
@@ -127,21 +127,14 @@ impl Lack {
         match self {
             Self::Missing => (
                 Icon::SdCard,
-                Notice::new(
-                    "card.missing",
-                    CARD,
-                    NO_CARD,
-                    Both("Put one in to save things", "Coloque um para salvar"),
-                ),
+                Notice::new("card.missing", CARD, NO_CARD, Both("Put one in to save things", "Coloque um para salvar")),
             ),
             Self::Gone => {
                 let body = Both("Put it back to go on", "Coloque de volta para continuar");
                 let back = Some(Both("Leave", "Sair"));
                 (Icon::Warning, Notice { back, ..Notice::new("card.gone", CARD, TAKEN_OUT, body) })
             }
-            Self::NotRead => {
-                (Icon::Warning, Notice::new("card.bad", CARD, NOT_READ, PUT_AGAIN).ok(CARD, false))
-            }
+            Self::NotRead => (Icon::Warning, Notice::new("card.bad", CARD, NOT_READ, PUT_AGAIN).ok(CARD, false)),
             Self::Released => {
                 let heading = Both("Take it out now", "Pode tirar");
                 let body = Both("The device let go of it", "O aparelho soltou o cartão");
@@ -205,8 +198,7 @@ pub(crate) fn dial(hour: u8, minute: u8, settings: &Device) -> Dial {
         Hours::H24 => Dial::new(short!("{hour:02}:{minute:02}").as_str()),
         Hours::H12 => {
             let of_12 = say::hour_of_12(hour, settings.clock.midnight);
-            Dial::new(short!("{of_12:02}:{minute:02}").as_str())
-                .with_words(&say::HALVES, usize::from(hour >= 12))
+            Dial::new(short!("{of_12:02}:{minute:02}").as_str()).with_words(&say::HALVES, usize::from(hour >= 12))
         }
     }
 }
@@ -263,7 +255,7 @@ impl Written {
         };
         let state = match power.state {
             Charging::InUse => Both("In use", "Em uso"),
-            Charging::Charging => Both("Charging", "Carregando"),
+            Charging::Charging => Both("Charging", "Em carga"),
             Charging::Full => Both("Full", "Cheia"),
             Charging::Held => Both("Held at", "Parada em"),
             Charging::Resting => Both("Resting", "Descansando"),
@@ -324,8 +316,7 @@ fn show_card(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'
     let Some(CardIs::InUse(card)) = &known.card else {
         return to.view("card.details", &View::new(say(CARD), Content::Loading(say(READING))));
     };
-    let (free, all) =
-        (say::size(card.free_kilobytes, sight.language()), say::size(card.kilobytes, sight.language()));
+    let (free, all) = (say::size(card.free_kilobytes, sight.language()), say::size(card.kilobytes, sight.language()));
     let revision = short!("{}.{}", card.revision.0, card.revision.1);
     let serial = short!("{:08X}", card.serial);
     let made = short!("{:02}/{}", card.month, card.year);
@@ -375,10 +366,7 @@ fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<
         Fact::new(say(HEALTH), written.health.as_str()),
         Fact::new(say(VOLTAGE), written.voltage.as_str()),
         Fact::new(say(*flow), flows.as_str()),
-        Fact::new(
-            "Oxiflipper",
-            say(Both("Unofficial and free, under GPL 3.0", "Não oficial e livre, sob GPL 3.0")),
-        ),
+        Fact::new("Oxiflipper", say(Both("Unofficial and free, under GPL 3.0", "Não oficial e livre, sob GPL 3.0"))),
         Fact::new(say(Both("Made on", "Feita em")), made.as_str()),
         Fact::new("Commit", text(|facts| facts.commit.as_str())),
         Fact::new(say(Both("For agents", "Para agentes")), agents.as_str()),
@@ -402,10 +390,7 @@ fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<
         Fact::new("China", "SRRC, 5.0 V, 1.0 A"),
         Fact::new(say(Both("Mexico", "México")), "NOM, NYCE"),
         Fact::new("Taiwan", "NCC"),
-        Fact::new(
-            say(Both("Address", "Endereço")),
-            "Suite B #551, 2803 Philadelphia Pike, Claymont, DE, USA 19703",
-        ),
+        Fact::new(say(Both("Address", "Endereço")), "Suite B #551, 2803 Philadelphia Pike, Claymont, DE, USA 19703"),
         Fact::new(say(Both("On the web", "Na web")), "www.flipp.dev/compliance"),
     ];
     details("about", say(ABOUT), &facts, scroll, to);
@@ -486,9 +471,7 @@ impl Settings {
             Screen::Time { dial, began, what } => {
                 let (name, title, ok) = match what {
                     What::Clock => ("clock.time", TIME, Action::press(say(Both("Set", "Acertar"))).commits()),
-                    What::Alarm(_) => {
-                        ("alarm.time", Both("Rings at", "Toca às"), Action::press(say(SAVE)).commits())
-                    }
+                    What::Alarm(_) => ("alarm.time", Both("Rings at", "Toca às"), Action::press(say(SAVE)).commits()),
                 };
                 let time = read(dial);
                 let note = if time.is_some() { "" } else { say(NO_SUCH_TIME) };
@@ -517,8 +500,7 @@ impl Settings {
                 notice.ok(Both("Measure", "Medir"), true).show(Icon::SdCard, None, to, language);
             }
             Screen::Speed(Some(percent)) => {
-                let notice =
-                    Notice::new("card.measuring", SPEED, Both("Measuring", "Medindo"), LEAVE_IN);
+                let notice = Notice::new("card.measuring", SPEED, Both("Measuring", "Medindo"), LEAVE_IN);
                 let notice = Notice { back: Some(common::STOP), ..notice };
                 notice.show(Icon::SdCard, Some(Progress::Known(*percent)), to, language);
             }
@@ -615,15 +597,9 @@ impl Settings {
             }
             Asks::Wipe => {
                 let words = if self.known.card == Some(CardIs::None) {
-                    Both(
-                        "Settings, passcode, pairings. No SD card",
-                        "Ajustes, código, pareamentos. Sem cartão SD",
-                    )
+                    Both("Settings, passcode, pairings. No SD card", "Ajustes, código, pareamentos. Sem cartão SD")
                 } else {
-                    Both(
-                        "Settings, passcode, pairings and the SD card",
-                        "Ajustes, código, pareamentos e o cartão SD",
-                    )
+                    Both("Settings, passcode, pairings and the SD card", "Ajustes, código, pareamentos e o cartão SD")
                 };
                 Asked::wipe(flipper, say(words), "").show("wipe", selected, to, language);
             }

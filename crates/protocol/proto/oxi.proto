@@ -12,6 +12,7 @@ syntax = "proto3";
 package oxi;
 
 import "oxi_card.proto";
+import "oxi_device.proto";
 import "oxi_options.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
@@ -45,6 +46,21 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
+    SettingsList settings_list = 60;
+    SettingsGet settings_get = 61;
+    SettingsSet settings_set = 62;
+    AlarmList alarm_list = 63;
+    AlarmSave alarm_save = 64;
+    AlarmDelete alarm_delete = 65;
+    AlarmAnswer alarm_answer = 66;
+    DeviceOff device_off = 67;
+    BatteryRead battery_read = 68;
+    CardRead card_read = 69;
+    CardRelease card_release = 70;
+    CardUse card_use = 71;
+    CardMeasure card_measure = 72;
+    DeviceReset device_reset = 73;
+    DeviceWipe device_wipe = 74;
   }
 }
 
@@ -63,6 +79,14 @@ message Reply {
     ScreenImageResult screen_image = 10;
     Screen screen_choose = 11;
     Screen screen_press = 12;
+    SettingsListResult settings_list = 60;
+    SettingsGetResult settings_get = 61;
+    SettingsSetResult settings_set = 62;
+    AlarmListResult alarm_list = 63;
+    Alarm alarm_save = 64;
+    Alarm alarm_delete = 65;
+    AlarmAnswerResult alarm_answer = 66;
+    DeviceOffResult device_off = 67;
 
     Problem problem = 100;
     Job job = 101;
@@ -213,6 +237,13 @@ message Job {
       TagReadResult tag_read = 13;
       SignalSendResult signal_send = 14;
       CardFormatResult card_format = 15;
+      BatteryReadResult battery_read = 68;
+      CardReadResult card_read = 69;
+      CardReleaseResult card_release = 70;
+      CardUseResult card_use = 71;
+      CardMeasureResult card_measure = 72;
+      DeviceResetResult device_reset = 73;
+      DeviceWipeResult device_wipe = 74;
     }
   }
 

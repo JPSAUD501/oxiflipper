@@ -139,7 +139,14 @@ pub async fn run(
         Work::TakeBack => ask(Ask::TakeBack, &whole, stop, tell).await,
         Work::Measure => ask(Ask::Measure, &whole, stop, tell).await,
         Work::Restart(start) => ask(Ask::Restart(start), &whole, stop, tell).await,
-        Work::Format { serial } => erase(Erase::Card { serial }, permit.as_ref(), &whole, tell).await,
+        Work::Format { serial } => {
+            // How much was free until now is told first.
+            let mut progress = |_, _| {};
+            if let Ok(Answer::Card(card)) = whole.ask(Ask::Card, &mut progress).await {
+                tell(Told::Found(Found::Card(card)));
+            }
+            erase(Erase::Card { serial }, permit.as_ref(), &whole, tell).await
+        }
         Work::Reset => erase(Erase::Settings, permit.as_ref(), &whole, tell).await,
         Work::Wipe => erase(Erase::Everything, permit.as_ref(), &whole, tell).await,
     };
@@ -163,12 +170,7 @@ const fn problem(trouble: Trouble) -> ProblemCode {
     }
 }
 
-async fn ask(
-    what: Ask,
-    whole: &Whole<'_>,
-    stop: &Stop,
-    tell: &mut dyn FnMut(Told<Found>),
-) -> Result<Ending, Trouble> {
+async fn ask(what: Ask, whole: &Whole<'_>, stop: &Stop, tell: &mut dyn FnMut(Told<Found>)) -> Result<Ending, Trouble> {
     let mut progress = |done, total| tell(Told::Progress { done, total });
     let Ok(answer) = stop.race(|| whole.ask(what, &mut progress)).await else { return Ok(Ending::Stopped) };
     if let Some(found) = Found::of(answer?) {

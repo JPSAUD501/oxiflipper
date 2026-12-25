@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// The device itself: its settings, its alarms, its battery, and what is done to all of it at once. The clock and the start
+// again have the messages that every Flipper has.
+syntax = "proto3";
+package oxi;
+
+import "oxi_options.proto";
+
+// From when on a change of a setting counts.
+enum SettingCounts {
+  AT_ONCE = 0;
+  // Whoever is connected goes on as before.
+  NEXT_CONNECTION = 1;
+  NEXT_START = 2;
+}
+
+// Lists the settings of the device and of its areas, a few at a time.
+message SettingsList {
+  option (operation) = {effect: READS, tool: SETTINGS_READ, is_planned: true};
+  // Only those of one screen, such as "settings.display". Empty for all of them.
+  string page = 1 [(size) = {bytes: 32}];
+  // How many to leave out: `next` of the answer before.
+  uint32 after = 2;
+}
+
+message SettingsListResult {
+  message Listed {
+    // Such as "display.light".
+    string key = 1 [(size) = {bytes: 48}];
+    // What the person reads, in English.
+    string words = 2 [(size) = {bytes: 32}];
+    string value = 3 [(size) = {bytes: 48}];
+  }
+  repeated Listed settings = 1 [(size) = {items: 6}];
+  // Give it as `after` to read on. 0 when there are no more.
+  uint32 next = 2;
+}
+
+// Says all about one setting: what it is, and what it can be.
+message SettingsGet {
+  option (operation) = {effect: READS, tool: SETTINGS_READ, is_planned: true};
+  // Such as "display.light".
+  string key = 1 [(size) = {bytes: 48, is_required: true}];
+}
+
+message SettingsGetResult {
+  enum Kind {
+    // "on" or "off".
+    SWITCH = 0;
+    // One of `choices`.
+    CHOICE = 1;
+    // From `least` to `most`, in steps of `step`.
+    NUMBER = 2;
+    TEXT = 3;
+    // Such as "#FF8000".
+    COLOR = 4;
+  }
+  string key = 1 [(size) = {bytes: 48}];
+  // The screen where the person changes it.
+  string page = 2 [(size) = {bytes: 32}];
+  string english = 3 [(size) = {bytes: 40}];
+  string portuguese = 4 [(size) = {bytes: 40}];
+  Kind kind = 5;
+  string value = 6 [(size) = {bytes: 96}];
+  // What it is until somebody changes it.
+  string first = 7 [(size) = {bytes: 96}];
+  // With a space between two of them.
+  string choices = 8 [(size) = {bytes: 256}];
+  string least = 9 [(size) = {bytes: 8}];
+  string most = 10 [(size) = {bytes: 8}];
+  uint32 step = 11;
+  SettingCounts counts = 12;
+  // A program can read it and not change it. The person does, on `page`.
+  bool is_only_for_person = 13;
+}
+
+// Changes a setting. What would let a program do more than the person did is refused.
+message SettingsSet {
+  option (operation) = {effect: CHANGES, tool: SETTINGS_CHANGE, is_planned: true};
+  string key = 1 [(size) = {bytes: 48, is_target: true}];
+  string value = 2 [(size) = {bytes: 96}];
+  // Gives it the value that it came with, and `value` says nothing.
+  bool is_first = 3;
+  // The value that you read. When it is another one by now, nothing is changed. Empty to change it anyway.
+  string was = 4 [(size) = {bytes: 96}];
+}
+
+message SettingsSetResult {
+  string before = 1 [(size) = {bytes: 96}];
+  string after = 2 [(size) = {bytes: 96}];
+  SettingCounts counts = 3;
+}
+
+// One alarm.
+message Alarm {
+  // From 1. When one is deleted, those after it go down by one.
+  uint32 number = 1;
+  uint32 hour = 2;
+  uint32 minute = 3;
+  // Such as "mon tue wed thu fri sat sun". Empty when it rings only once.
+  string days = 4 [(size) = {bytes: 32}];
+  bool is_off = 5;
+  // How many minutes there are until it rings. 0 when it is off.
+  uint32 rings_in = 6;
+}
+
+// Lists the alarms of the device. There are eight at most.
+message AlarmList {
+  option (operation) = {effect: READS, tool: SETTINGS_READ, is_planned: true};
+}
+
+message AlarmListResult {
+  repeated Alarm alarms = 1 [(size) = {items: 8}];
+}
+
+// Makes an alarm, or changes one.
+message AlarmSave {
+  option (operation) = {effect: CHANGES, tool: SETTINGS_CHANGE, is_planned: true};
+  // 0 for a new one.
+  uint32 number = 1;
+  uint32 hour = 2;
+  uint32 minute = 3;
+  // Such as "mon wed fri". Empty to ring only once.
+  string days = 4 [(size) = {bytes: 32}];
+  bool is_off = 5;
+}
+
+// Deletes an alarm. The answer says which one it was, so it can be made again.
+message AlarmDelete {
+  option (operation) = {effect: REPLACES, tool: ERASE, is_planned: true};
+  uint32 number = 1 [(size) = {is_required: true}];
+}
+
+// Answers the alarm that rings right now, as a key of the device does.
+message AlarmAnswer {
+  option (operation) = {effect: CHANGES, tool: SETTINGS_CHANGE, is_planned: true};
+  enum Answer {
+    STOP = 0;
+    // It rings again in a few minutes.
+    LATER = 1;
+  }
+  Answer answer = 1;
+}
+
+message AlarmAnswerResult {
+  // How many minutes there are until it rings again. 0 when it does not.
+  uint32 rings_in = 1;
+}
+
+// Reads the battery.
+message BatteryRead {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 5000, tool: SETTINGS_READ, is_planned: true};
+}
+
+message BatteryReadResult {
+  enum State {
+    IN_USE = 0;
+    CHARGING = 1;
+    FULL = 2;
+    // The person wants no more in it than `charge_up_to`.
+    HELD = 3;
+    // It is too low to be measured, and rests until it is not.
+    RESTING = 4;
+  }
+  uint32 percent = 1;
+  State state = 2;
+  uint32 millivolts = 3;
+  // What goes in while it charges, and what goes out while it does not.
+  uint32 milliamps_in = 4;
+  uint32 milliamps_out = 5;
+  // In tenths of a degree Celsius.
+  uint32 tenths_of_a_degree = 6;
+  bool is_below_zero = 7;
+  // How much it can still hold of what it held when it was new.
+  uint32 health_percent = 8;
+  // In percent.
+  uint32 charge_up_to = 9;
+  // Since the device started.
+  uint32 on_for_seconds = 10;
+}
+
+// Turns the device off, and the connection ends. Nothing turns it on again but the person.
+message DeviceOff {
+  option (operation) = {effect: CHANGES, tool: SETTINGS_CHANGE, is_planned: true};
+}
+
+message DeviceOffResult {}
+
+// Brings the settings back to how they came, and forgets the passcode and the pairings, this one too. The SD card stays.
+// The person has to say yes on the device first.
+message DeviceReset {
+  option (operation) = {effect: REPLACES, is_job: true, longest_ms: 60000, tool: ERASE, is_planned: true, needs_yes: true};
+}
+
+message DeviceResetResult {}
+
+// Does what "device.reset" does, and deletes all that is on the SD card too. The person has to say yes on the device
+// first.
+message DeviceWipe {
+  option (operation) = {effect: REPLACES, is_job: true, longest_ms: 600000, tool: ERASE, is_planned: true, needs_yes: true};
+}
+
+message DeviceWipeResult {}

@@ -6,6 +6,71 @@ package oxi;
 
 import "oxi_options.proto";
 
+// Says what the SD card is, and how much is free on it.
+message CardRead {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 5000, tool: SETTINGS_READ, is_planned: true};
+}
+
+message CardReadResult {
+  enum State {
+    IN_USE = 0;
+    // The person may take it out. "card.use" takes it back.
+    RELEASED = 1;
+    // It is there, and the device cannot read it. Nothing else is known of it.
+    NOT_READ = 2;
+    // It just came.
+    STARTING = 3;
+  }
+  State state = 1;
+  string name = 2 [(size) = {bytes: 32}];
+  // Such as "FAT32".
+  string format = 3 [(size) = {bytes: 8}];
+  uint32 kilobytes = 4;
+  uint32 free_kilobytes = 5;
+  string maker = 6 [(size) = {bytes: 16}];
+  string product = 7 [(size) = {bytes: 8}];
+  // Such as "8.5".
+  string revision = 8 [(size) = {bytes: 8}];
+  // "card.format" wants it, so that no other card is formatted.
+  uint32 serial = 9;
+  uint32 made_in_month = 10;
+  uint32 made_in_year = 11;
+}
+
+// Lets go of the SD card, so that the person can take it out. Nothing is read or saved until "card.use".
+message CardRelease {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 10000, tool: SETTINGS_CHANGE, is_planned: true};
+}
+
+message CardReleaseResult {
+  CardReadResult.State state = 1;
+}
+
+// Uses the SD card again, after "card.release".
+message CardUse {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 10000, tool: SETTINGS_CHANGE, is_planned: true};
+}
+
+message CardUseResult {
+  CardReadResult.State state = 1;
+}
+
+// Measures how fast the SD card is. It writes one file of its own and deletes it.
+message CardMeasure {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 120000, tool: SETTINGS_CHANGE, is_planned: true};
+}
+
+message CardMeasureResult {
+  message Speed {
+    // How many bytes went at once.
+    uint32 block = 1;
+    // In bytes each second.
+    uint32 written = 2;
+    uint32 read = 3;
+  }
+  repeated Speed speeds = 1 [(size) = {items: 6}];
+}
+
 // Formats the SD card, which deletes everything that is on it. The person has to say yes on the device first.
 message CardFormat {
   option (operation) = {effect: REPLACES, is_job: true, longest_ms: 600000, tool: FILES_REPLACE, is_planned: true, needs_yes: true};
