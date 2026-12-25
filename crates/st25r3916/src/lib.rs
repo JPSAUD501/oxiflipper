@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The ST25R3916, the NFC chip of the Flipper: a [`Reader`](oxiflipper_nfc::Reader) or a
+//! [`Card`](oxiflipper_nfc::Card) talks through it, or somebody waits for the field of another reader.
+//!
+//! None of it was tried on a device. What the chip does was read in its data sheet, DS12484 revision 8, and in Momentum,
+//! whose driver runs on many of them. What only ST's own library says about it is marked where it is used.
+//!
+//! # What the board gives
+//!
+//! - The SPI, in mode 1 and at 10 MHz or less, as a [`SpiDevice`]. It is the blocking one on purpose. A transfer takes a
+//!   few microseconds, less than a task needs to go to sleep and wake up, and 300 for the longest one. A future that is
+//!   dropped then never leaves a transfer halfway, and dropping it can still tell the chip to rest. Waiting for the chip
+//!   is what takes long, and that is asynchronous.
+//! - The interrupt line and a clock, as a [`Line`].
+//! - For cards, both lines as plain wires, as [`Wires`].
+//!
+//! # Rest
+//!
+//! Between two jobs the chip rests: the field is off, and so are the oscillator and the receiver. A job that ends, that
+//! fails or that is dropped halfway puts it back there.
+//!
+//! # Time
+//!
+//! A card of type A answers 86 microseconds after the question, and the chip keeps that moment by itself when the answer
+//! is in its FIFO by then. So a [`Radio::emulate`] belongs where nothing keeps it waiting for long, such as an executor
+//! that runs in an interrupt. What comes too late goes out at the next moment that the standard allows. A reader, and
+//! the wait for a field, can run anywhere.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+mod bus;
+mod card;
+mod doors;
+mod field;
+mod load;
+mod reader;
+mod registers;
+mod settings;
+mod v;
+
+use embedded_hal::spi::SpiDevice;
+use oxiflipper_nfc::frame::LONGEST_STREAM;
+use oxiflipper_nfc::{Cycles, Frame};
+
+use bus::Bus;
+use registers::{Command, Interrupts, Register, display, operation};
+
+pub use card::Guise;
+pub use doors::{Line, Moment, Wires};
+pub use field::Watching;
+pub use load::Load;
+pub use reader::Reading;
+
+/// Why the chip cannot go on. Whatever goes wrong with a card is not here: the reader is told about that.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Fault {
+    Bus,
+    /// Something else answers, or nothing.
+    WrongChip,
+    /// The crystal does not start.
+    Oscillator,
+    /// The chip does not say that it did what it was told to.
+    Stuck,
+}
+
+/// The top five bits of [`Register::Identity`]. The others are the revision.
+const IDENTITY: u8 = 0b00101;
+
+/// When the supply is below this, the regulators have to know that it is not the 5 V one. It is 3.6 V, in steps of
+/// 23.4 mV.
+const LOW_SUPPLY: u8 = 154;
+
+/// The longest that the chip takes for a measurement. The data sheet says 5 ms.
+const MEASURED_WITHIN: Cycles = Cycles::millis(100);
+const STARTS_WITHIN: Cycles = Cycles::millis(10);
+
+/// How often the line can be high with nothing to tell, before it is not the chip that holds it.
+const RIDDLES: usize = 8;
+
+/// The chip, at rest.
+pub struct Radio<S: SpiDevice, L: Line> {
+    bus: Bus<S>,
+    line: L,
+    /// The last frame that was heard.
+    frame: Frame,
+    /// For what goes to the FIFO and comes from it.
+    room: [u8; LONGEST_STREAM],
+}
+
+impl<S: SpiDevice, L: Line> Radio<S, L> {
+    /// Checks that the chip is there, and gets it ready for what the supply gives now. It takes a few milliseconds, so
+    /// each app that needs the chip can do it again, as the battery gets low.
+    pub async fn start(spi: S, line: L) -> Result<Self, Fault> {
+        let mut radio = Self { bus: Bus::new(spi), line, frame: Frame::new(), room: [0; LONGEST_STREAM] };
+        Job(&mut radio).set_up().await?;
+        Ok(radio)
+    }
+
+    /// Waits for one of the interrupts that pull the line. Nothing is when the other moment came first.
+    async fn next(&mut self, until: Option<Moment>) -> Result<Option<(Interrupts, Moment)>, Fault> {
+        for _ in 0..RIDDLES {
+            let Some(at) = self.line.rise(until).await else { return Ok(None) };
+            let happened = self.bus.interrupts()?;
+            if happened != Interrupts::NONE {
+                return Ok(Some((happened, at)));
+            }
+        }
+        Err(Fault::Stuck)
+    }
+
+    /// Starts the oscillator and whatever else is asked for, and says what happened in the meantime.
+    async fn turn_on(&mut self, parts: u8) -> Result<Interrupts, Fault> {
+        self.bus.listen_for(Interrupts::OSCILLATOR)?;
+        self.bus.write(Register::Operation, &[operation::ON | parts])?;
+        let until = self.line.now().plus(STARTS_WITHIN);
+        let happened = self.next(Some(until)).await?.map_or(Interrupts::NONE, |(happened, _)| happened);
+        match self.display()? & display::OSCILLATOR {
+            0 => Err(Fault::Oscillator),
+            _ => Ok(happened),
+        }
+    }
+
+    fn display(&mut self) -> Result<u8, Fault> {
+        let [display] = self.bus.read(Register::Display)?;
+        Ok(display)
+    }
+
+    async fn measure(&mut self, command: Command) -> Result<(), Fault> {
+        self.bus.command(command)?;
+        let until = self.line.now().plus(MEASURED_WITHIN);
+        self.next(Some(until)).await?.map(drop).ok_or(Fault::Stuck)
+    }
+
+    fn rest(&mut self) -> Result<(), Fault> {
+        // Each one is tried, whatever came of the one before.
+        let stopped = self.bus.command(Command::Stop);
+        self.bus.write(Register::Operation, &[0])?;
+        self.bus.listen_for(Interrupts::NONE)?;
+        stopped
+    }
+}
+
+/// The chip at work. It rests again when this goes, whatever the reason.
+struct Job<'a, S: SpiDevice, L: Line>(&'a mut Radio<S, L>);
+
+impl<S: SpiDevice, L: Line> Job<'_, S, L> {
+    async fn set_up(&mut self) -> Result<(), Fault> {
+        let radio = &mut *self.0;
+        radio.bus.command(Command::SetDefault)?;
+        radio.bus.write(Register::Operation, &[0])?;
+        radio.bus.allow_full_heat()?;
+        // No clock for the processor, which has its own. The pins of the chip are strong, because the wires are fast.
+        const STRONG: u8 = 0x04;
+        radio.bus.write(Register::Pins, &[0x07, STRONG])?;
+        let [identity] = radio.bus.read(Register::Identity)?;
+        if identity >> 3 != IDENTITY {
+            return Err(Fault::WrongChip);
+        }
+        settings::prepare(&mut radio.bus)?;
+        radio.bus.interrupts()?;
+
+        radio.turn_on(0).await?;
+        radio.bus.listen_for(Interrupts::DONE)?;
+        radio.measure(Command::MeasureSupply).await?;
+        let [supply] = radio.bus.read(Register::Converter)?;
+        radio.bus.write(Register::Pins, &[0x07, STRONG | u8::from(supply < LOW_SUPPLY) << 7])?;
+        // The chip only looks for the best voltage after somebody else set one.
+        radio.bus.write(Register::Regulators, &[0x80])?;
+        radio.bus.write(Register::Regulators, &[0x00])?;
+        radio.measure(Command::AdjustRegulators).await
+    }
+}
+
+impl<S: SpiDevice, L: Line> Drop for Job<'_, S, L> {
+    fn drop(&mut self) {
+        // Nobody is left who could do something about a bus that fails now. The next job finds out.
+        let _ = self.0.rest();
+    }
+}

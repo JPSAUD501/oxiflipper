@@ -68,11 +68,22 @@ MOMENTUM_SOURCES := \
 BLOCKS := $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
 	$(wildcard $(MOMENTUM)/lib/nfc/protocols/iso14443_*/*_$(side).c))) $(OBJECTS)/ours/src/nfc_base.o
 
-OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, $(filter-out src/nfc_base.c, $(wildcard src/*.c shim/*.c)))
+# The driver of the NFC chip, with a chip of our own in src/nfc_chip.c. It is a piece with one door too, because it moves
+# pins and waits for them, and nothing else here has any.
+CHIP := $(patsubst %.c, $(OBJECTS)/theirs/%.o, lib/drivers/st25r3916.c lib/drivers/st25r3916_reg.c \
+	$(addprefix targets/f7/furi_hal/furi_hal_nfc, .c _event.c _felica.c _irq.c _iso14443a.c _iso14443b.c _iso15693.c) \
+	lib/digital_signal/digital_signal.c lib/digital_signal/presets/nfc/iso14443_3a_signal.c \
+	lib/digital_signal/presets/nfc/iso15693_signal.c lib/signal_reader/parsers/iso15693/iso15693_parser.c) \
+	$(OBJECTS)/ours/src/nfc_chip.o
+$(CHIP): OURS := -Ishim/chip $(OURS)
+$(CHIP): THEIRS := -Ishim/chip $(THEIRS)
+
+OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, \
+	$(filter-out src/nfc_base.c src/nfc_chip.c, $(wildcard src/*.c shim/*.c)))
 THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES))
 
 .PHONY: record
-$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(OBJECTS)/nfc_base.o
+$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(OBJECTS)/nfc_base.o $(OBJECTS)/nfc_chip.o
 	@gcc -m32 -static $(LIBRARIES) $^ -o $@ -lm
 
 record: $(FOLDER)/oracle
@@ -86,6 +97,10 @@ $(OBJECTS)/momentum.o: $(THEIR_OBJECTS) shim/symbols.txt
 $(OBJECTS)/nfc_base.o: $(BLOCKS) shim/symbols.txt
 	@ld -r --force-group-allocation -m elf_i386 $(BLOCKS) -o $@
 	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_nfc_base $@
+
+$(OBJECTS)/nfc_chip.o: $(CHIP) shim/symbols.txt
+	@ld -r --force-group-allocation -m elf_i386 $(CHIP) -o $@
+	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_nfc_chip $@
 
 $(OBJECTS)/ours/%.o: %.c Makefile
 	@mkdir -p $(@D)
@@ -111,4 +126,4 @@ $(OBJECTS)/theirs/$(PYRAMID).o: $(OBJECTS)/corrected/$(PYRAMID).c
 	@mkdir -p $(@D)
 	@gcc $(THEIRS) $(SYSROOT) -I$(MOMENTUM)/$(dir $(PYRAMID)) -MMD -c $< -o $@
 
--include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) $(BLOCKS:.o=.d)
+-include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) $(BLOCKS:.o=.d) $(CHIP:.o=.d)

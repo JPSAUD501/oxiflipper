@@ -58,6 +58,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc felica KEY CHALLENGE COUNTER BLOCKS DATA` | the session key and the signatures of a FeliCa Lite-S |
 | `nfc-base ask a\|b DO,DO,... ANSWERS...` | what Momentum's reader says to a card that answers so, and what it makes of it. It can `choose`, get the `ats`, `send=BYTES`, send a part with `more=BYTES`, `wait=BYTES` for a card that asks for time, ask for its `presence`, `deselect` and `halt`. An answer is `BYTES`, `+BYTES` with the checksum added, `-` for silence or `!` for a broken one |
 | `nfc-base card FILE FRAMES...` | what the emulated card of a file says to each frame. An app answers each command with the command and `9000` |
+| `nfc-chip SUPPLY STEPS...` | what the driver of the NFC chip tells it. The supply is what the chip measures, in steps of 23.4 mV. A step is `init`, `wake`, `rest`, `watch`, `unwatch`, `reset`, `field`, `stop`, `sleep`, `idle`, `chosen`, `reqa`, `wupa`, `start-only`, `reader=a`, `card=v`, `ask=BYTES`, `hear=BYTES`, `answer=BYTES`, or one of [these](src/nfc_chip.c) with a parity of its own |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
 An answer can also have:
@@ -149,6 +150,11 @@ and one digit per pulse that says which value it is.
   slash and the number of bits. After `within` comes how long it waits for the answer, in cycles of the field. `card` is
   the answer, and `did` what the caller gets. `then` is how it ended, or that the card is `asleep`.
 - **`nfc-base/files`**: two files as they are saved, whole, and what the names of versions 2 and 3 are called now.
+- **`nfc-chip/transfers`**: what `do` made the driver tell the chip. Each `spi` is one transfer, with what it `gives` back.
+  The chip only remembers what it is told, says at once that it did it, and starts with the registers of its data sheet.
+  `ticks` are the pulses that the driver plays itself, on a clock of 64 MHz. `heard` is what the caller gets, `error` the
+  number of a `FuriHalNfcError`. As a card of ISO15693, `hear` has a bit for each place where a pause can be, and as its
+  reader one for each half of a bit. The start of the chip is there once, in the first cases.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -178,7 +184,8 @@ plugins that read the cards of transport companies, the radios and anything that
 of the pollers and the listeners one by one, so the order is the one that the request gives, and not the one of their
 state machines. Nor what the sub-GHz app keeps in memory from one press to the next, such as the way back from the
 programming mode of a BFT or a FAAC. "Edit counter" of the app is a few presses with steps of its own
-(`subghz_scene_signal_settings.c`): the oracle answers each, and none is recorded.
+(`subghz_scene_signal_settings.c`): the oracle answers each, and none is recorded. And `nfc-chip` has no
+time and no air: nothing is late, and nobody answers but the request.
 
 ARM can join a multiplication and an addition of floats into one step with one rounding, and x86 does not, so the last
 digit of a float can differ. `strtof` is glibc's.
@@ -305,6 +312,17 @@ In these, Momentum takes what our own code does not:
 - **A number whose check byte is wrong is believed.** See `a number with a wrong check` in `nfc-base/readers`.
 - **Some cards of type B are not chosen.** One that has a byte more in its answer, and one that says how long a chain it
   takes. Both are in `nfc-base/readers`, and in ISO14443-3.
+- **A question of more than 31 bytes to a card of ISO15693 stops the device.** The driver codes it into 128 bytes, four for
+  each. `nfc-chip 200 init wake reader=v field ask=…` with 32 bytes does it.
+- **An emulated card of ISO15693 does not hear a reader that says a byte with each pause.** `zero_found` is never false
+  again after the first silence, so the next pause is a mistake. See `one of 256` in `nfc-chip/transfers`. The standard has
+  both codings, and a reader can choose.
+- **An emulated card of FeliCa works with other settings than the driver wants.** To become one it puts all registers back,
+  and what `furi_hal_nfc_init` set is gone: how much the field is loaded, the voltages at which a field is there and is
+  gone, and that the chip may get hot. See `a card of FeliCa`.
+- **The driver waits for ever for the end of an answer.** `furi_hal_nfc_wait_for_specific_irq` has a limit, and the wait
+  between the start and the end of a frame in `nfc_poller_trx_state_machine` has none. ST's library knows of frames so
+  damaged that the chip never says that they are over. Seen in the source.
 - **Block 0 counts as a block with a value.** `nfc access 0 FF0F00`: nobody may write it, and Momentum takes that for a sign
   of a value block.
 
