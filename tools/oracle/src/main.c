@@ -385,6 +385,7 @@ static _Noreturn void serve(char* line) {
         {"expansion", answer_expansion},
         {"gps", answer_gps},
         {"bluetooth", answer_bluetooth},
+        {"console", answer_console},
         {"findmy", answer_findmy},
         {"infrared", answer_infrared},
         {"format", answer_format},

@@ -83,6 +83,7 @@ void answer_badusb(Words* words);
 void answer_expansion(Words* words);
 void answer_gps(Words* words);
 void answer_bluetooth(Words* words);
+void answer_console(Words* words);
 void answer_findmy(Words* words);
 void answer_infrared(Words* words);
 void answer_format(Words* words);
