@@ -46,7 +46,7 @@ What one work finds and the next one needs can be too large for a screen: the 1,
 
 [`Rooms`](../../crates/ui/src/work.rs) has one for each area that can be open, and `Order::place` says which one a work has. It is empty when another area opened there. So an area that is still under another one finds what it had when the person comes back.
 
-At most three areas are open over the first screen. In RAM that is 12 KB at most for their screens and 15 KB for what they hold. With what is there now, where `areas/files` is the largest, it is about 11.7 and 15.1 KB, and in the firmware, where the largest areas are not shown yet, almost nothing (measured with the compiler for the chip, December 2026). The rooms belong in the [arena](modules.md#memory), with whoever does the work. Nothing in the firmware has them yet.
+At most three areas are open over the first screen. In RAM that is 12 KB at most for their screens and 15 KB for what they hold. With what is there now, where `areas/files` is the largest, it is 11,712 and 15,120 bytes, and in the firmware, where the largest areas are not shown yet, almost nothing (measured with the compiler for the chip, December 2026). The rooms belong in the [arena](modules.md#memory), with whoever does the work. Nothing in the firmware has them yet.
 
 ## Another area
 
