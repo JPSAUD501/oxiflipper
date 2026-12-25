@@ -1,0 +1,18 @@
+[package]
+name = "oxiflipper-modules"
+description = "The files that our own code is loaded from when it does not fit in flash"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+sha2 = { version = "0.11.0", default-features = false }
+
+[dev-dependencies]
+embassy-futures.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

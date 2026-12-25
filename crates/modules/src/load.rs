@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use core::future::Future;
+
+use sha2::{Digest, Sha256};
+
+use crate::file::build_of;
+use crate::{Build, HEADER, Listed, Mover, NotAMove};
+
+/// Where the file comes from. This is all that loading asks of a card.
+pub trait Bytes {
+    /// Why there are no bytes, such as a card that was pulled out.
+    type Error;
+
+    /// Writes the bytes that come next at the start of `into`, and says how many. The file is over when it is none.
+    fn read(&mut self, into: &mut [u8]) -> impl Future<Output = Result<usize, Self::Error>>;
+}
+
+/// Why a module does not run.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Refusal<E> {
+    /// This firmware was not made with a module of that name.
+    Unknown,
+    /// There is not enough memory for it beside what is open.
+    NoRoom,
+    /// The file is from another version of the firmware.
+    OtherBuild,
+    /// The file ends too early, as when it was not copied to its end.
+    Cut,
+    /// The file is not the one that this firmware was made with.
+    Changed,
+    /// The file could not be read.
+    Unread(E),
+}
+
+/// Reads a module to where it will run. Every byte is right when this is `Ok`, and until then none of it may run.
+///
+/// `into` has [`Listed::room`] bytes, and `base` is the address of the first of them.
+pub async fn read<B: Bytes>(
+    listed: &Listed,
+    build: Build,
+    file: &mut B,
+    into: &mut [u8],
+    base: u32,
+) -> Result<(), Refusal<B::Error>> {
+    let (image, zeros) = into.split_at_mut_checked(listed.image as usize).ok_or(Refusal::NoRoom)?;
+    let zeros = zeros.get_mut(..listed.zeros as usize).ok_or(Refusal::NoRoom)?;
+    let mut hash = Sha256::new();
+
+    let mut header = [0; HEADER];
+    fill(file, &mut header, &mut hash).await?;
+    match build_of(&header) {
+        None => return Err(Refusal::Changed),
+        Some(other) if other != build => return Err(Refusal::OtherBuild),
+        Some(_) => {}
+    }
+
+    fill(file, image, &mut hash).await?;
+    let mut mover = Mover::new(base);
+    let mut is_right = true;
+    let mut left = listed.moves as usize;
+    let mut piece = [0; 128];
+    while left > 0 {
+        let piece = &mut piece[..left.min(128)];
+        fill(file, piece, &mut hash).await?;
+        for word in piece.as_chunks().0 {
+            // The hash would tell too. Reading on is what tells a changed file from one that is also cut.
+            is_right &= mover.feed(u16::from_le_bytes(*word), image) != Err(NotAMove);
+        }
+        left -= piece.len();
+    }
+    let is_over = file.read(&mut [0]).await.map_err(Refusal::Unread)? == 0;
+    if !(is_right && is_over && mover.is_done() && hash.finalize()[..] == listed.hash) {
+        return Err(Refusal::Changed);
+    }
+    zeros.fill(0);
+    Ok(())
+}
+
+async fn fill<B: Bytes>(file: &mut B, into: &mut [u8], hash: &mut Sha256) -> Result<(), Refusal<B::Error>> {
+    let mut done = 0;
+    while done < into.len() {
+        match file.read(&mut into[done..]).await.map_err(Refusal::Unread)? {
+            0 => return Err(Refusal::Cut),
+            count => done += count,
+        }
+    }
+    hash.update(into);
+    Ok(())
+}

@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: GPL-3.0-only
+"""Runs a program that tests a part of the firmware by itself, and reads what it found out of its memory.
+
+The emulator counts instructions here, 16 ns for each, so what a program finds does not depend on how busy this computer
+is."""
+
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+RAM, RAM_SIZE = 0x2000_0000, 192 * 1024
+PATIENCE = 20
+"""For how many seconds here a program may find nothing new."""
+
+
+class NoEmulator(Exception):
+    pass
+
+
+class Trial:
+    """A program that runs, for as long as this is open. `emulator` is a folder where scripts/setup_qemu.sh of
+    FlipperZeroEmu was run."""
+
+    def __init__(self, firmware: Path, emulator: Path):
+        sys.path.insert(0, str(emulator / "scripts"))
+        name = f"trial-{time.time_ns()}"
+        self.emulator = emulator
+        self.device = emulator / "devices" / name
+        self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
+        self.said = Path(self.scratch.name) / "said"
+        self.monitor = None
+        call = [sys.executable, str(emulator / "flipperemu"), "--device", name, "run", "--firmware", str(firmware)]
+        call += ["--headless", "--audio", "none", "--no-sd", "--", "-icount", "shift=4,sleep=off"]
+        with self.said.open("wb") as output:
+            self.process = subprocess.Popen(call, stdin=subprocess.DEVNULL, stdout=output, stderr=output)
+
+    def __enter__(self) -> "Trial":
+        return self
+
+    def __exit__(self, *_) -> None:
+        if self.monitor:
+            self.monitor.close()
+        self.process.terminate()
+        self.process.wait()
+        shutil.rmtree(self.device, ignore_errors=True)
+        self.scratch.cleanup()
+
+    def after(self, mark: bytes) -> bytes | None:
+        """What is in memory behind this mark, or nothing while it is not there."""
+        from fe_monitor import Monitor
+
+        if self.process.poll() is not None:
+            raise NoEmulator(f"{self.emulator} did not run it.\n{self.said.read_text(errors='replace')}")
+        memory = Path(self.scratch.name) / "ram"
+        try:
+            self.monitor = self.monitor or Monitor(str(self.device / "monitor.sock"))
+            self.monitor.cmd(f'pmemsave {RAM} {RAM_SIZE} "{memory}"')
+        except OSError:
+            return None
+        ram = memory.read_bytes()
+        at = ram.find(mark)
+        return ram[at + len(mark) :] if at >= 0 else None
+
+    def fault(self) -> str:
+        """What stopped the chip, or nothing. A panic is one too."""
+        return json.loads(self.ask("qom-get /machine/soc/armv7m/nvic last-fault"))
+
+    def ask(self, line: str) -> str:
+        """The emulator itself."""
+        assert self.monitor
+        return self.monitor.cmd(line)

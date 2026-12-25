@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use sha2::{Digest, Sha256};
+
+/// How a module starts, whatever build it is of.
+const MARK: [u8; 8] = *b"OXIFLIP\0";
+/// The mark and the build.
+pub const HEADER: usize = MARK.len() + 16;
+/// Where an image may start: at any multiple of this.
+pub const ALIGN: usize = 8;
+
+/// One run of the tool that makes the modules, in short. Two have the same when all their modules are the same, byte by
+/// byte, and then it does not matter which one a file is from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Build(pub [u8; 16]);
+
+impl Build {
+    /// `hashes` are of what comes after the header, in the order of the [`Manifest`].
+    pub fn of<'a>(hashes: impl IntoIterator<Item = &'a [u8; 32]>) -> Self {
+        let mut all = Sha256::new();
+        for hash in hashes {
+            all.update(hash);
+        }
+        let mut short = [0; 16];
+        short.copy_from_slice(&all.finalize()[..16]);
+        Self(short)
+    }
+}
+
+/// What the firmware knows of the modules that were made with it. It is in flash, so the files on a card are compared
+/// with it, and never the other way round.
+#[derive(Clone, Copy, Debug)]
+pub struct Manifest {
+    pub build: Build,
+    pub modules: &'static [Listed],
+}
+
+/// One module. All lengths are in bytes. The file is a header, the image and the [moves](crate::Moves). What else the
+/// module needs in memory is not in the file, because it starts as zeros.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Listed {
+    pub name: &'static str,
+    /// Of the whole file, by SHA-256.
+    pub hash: [u8; 32],
+    pub image: u32,
+    pub zeros: u32,
+    pub moves: u32,
+}
+
+impl Manifest {
+    pub fn find(&self, name: &str) -> Option<&'static Listed> {
+        self.modules.iter().find(|listed| listed.name == name)
+    }
+}
+
+impl Listed {
+    /// How much memory it takes to load it.
+    pub const fn room(&self) -> usize {
+        self.image as usize + self.zeros as usize
+    }
+}
+
+pub fn header(build: Build) -> [u8; HEADER] {
+    let mut header = [0; HEADER];
+    header[..MARK.len()].copy_from_slice(&MARK);
+    header[MARK.len()..].copy_from_slice(&build.0);
+    header
+}
+
+/// The build that a header names, when it is one.
+pub(crate) fn build_of(header: &[u8; HEADER]) -> Option<Build> {
+    header.strip_prefix(&MARK)?.try_into().ok().map(Build)
+}
