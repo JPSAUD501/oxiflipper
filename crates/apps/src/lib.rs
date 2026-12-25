@@ -23,6 +23,7 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_bpm_tapper::BpmTapper>();
     visit.visit::<oxiflipper_caesar_cipher::CaesarCipher>();
     visit.visit::<oxiflipper_calculator::Calculator>();
+    visit.visit::<oxiflipper_chess::Chess>();
     visit.visit::<oxiflipper_cntdown_tim::Countdown>();
     visit.visit::<oxiflipper_color_guess::ColorGuess>();
     visit.visit::<oxiflipper_combo_cracker::ComboCracker>();

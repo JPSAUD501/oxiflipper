@@ -17,6 +17,7 @@ oxiflipper-bomberduck = { path = "../../apps/bomberduck" }
 oxiflipper-bpm-tapper = { path = "../../apps/bpm-tapper" }
 oxiflipper-caesar-cipher = { path = "../../apps/caesar-cipher" }
 oxiflipper-calculator = { path = "../../apps/calculator" }
+oxiflipper-chess = { path = "../../apps/chess" }
 oxiflipper-cntdown-tim = { path = "../../apps/cntdown-tim" }
 oxiflipper-color-guess = { path = "../../apps/color-guess" }
 oxiflipper-combo-cracker = { path = "../../apps/combo-cracker" }

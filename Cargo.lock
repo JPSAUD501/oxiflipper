@@ -1636,6 +1636,7 @@ dependencies = [
  "oxiflipper-bpm-tapper",
  "oxiflipper-caesar-cipher",
  "oxiflipper-calculator",
+ "oxiflipper-chess",
  "oxiflipper-cntdown-tim",
  "oxiflipper-color-guess",
  "oxiflipper-combo-cracker",
@@ -2062,6 +2063,17 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "oxiflipper-golden",
+]
+
+[[package]]
+name = "oxiflipper-chess"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
