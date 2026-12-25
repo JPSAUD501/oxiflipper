@@ -187,7 +187,7 @@ impl World {
         self.slot.list(folder, &mut |entry| {
             // A computer hides these too.
             let is_hidden = entry.name.starts_with('.');
-            if !is_hidden && (entry.is_folder || entry.name.ends_with(ends)) {
+            if !is_hidden && (entry.is_folder || ends.is_empty() || name_of(entry.name, ends) != entry.name) {
                 let between = if folder.is_empty() { "" } else { "/" };
                 match file_named(&format!("{folder}{between}{}", entry.name), "", None) {
                     Ok(path) => inside.files.push(Found { path, is_folder: entry.is_folder }),
@@ -228,16 +228,8 @@ impl<A: App> Host<A> {
         Self { app, world, asking: None, has_left: false, is_covered: Cell::new(false), felt: 0, said: Vec::new() }
     }
 
-    fn is_on(&self) -> bool {
-        self.asking.is_none() && !self.is_covered() && !self.has_left
-    }
-
-    pub fn is_covered(&self) -> bool {
-        self.is_covered.get()
-    }
-
     fn call<T>(&mut self, act: impl FnOnce(&mut A, &mut With<'_>) -> T) -> T {
-        let is_on = self.is_on();
+        let is_on = self.asking.is_none() && !self.is_covered.get() && !self.has_left;
         self.world.lend(is_on, |with| act(&mut self.app, with))
     }
 
@@ -318,7 +310,7 @@ impl<A: App> Host<A> {
     fn follow_unseen(&mut self, change: Change) -> Shown {
         let is_asking = self.asking.is_some();
         match change {
-            Change::Felt if self.is_covered() => Shown::Moved,
+            Change::Felt if self.is_covered.get() => Shown::Moved,
             Change::Says(_) | Change::Ask(_) => self.follow(change),
             _ if is_asking => Shown::Stay,
             _ => self.follow(change),
@@ -588,7 +580,7 @@ impl Asking {
 impl<A: App> Screen for Host<A> {
     fn nature(&self) -> Nature {
         // The shell ends what has an end when it covers the screen, and this is how it says that it does.
-        Nature { end: (!self.is_covered()).then_some(End::Screen(u32::MAX)), ..Nature::STILL }
+        Nature { end: (!self.is_covered.get()).then_some(End::Screen(u32::MAX)), ..Nature::STILL }
     }
 
     fn draw(&self, canvas: &mut Canvas<'_>, settings: &Settings) {

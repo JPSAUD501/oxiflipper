@@ -98,10 +98,6 @@ impl<A: App> Stage<A> {
             self.shell.tick(self.now);
             let now = self.now;
             self.repeat();
-            // Only what it draws says whether the shell still covers the app.
-            if self.shell.app().is_covered() {
-                self.shell.draw();
-            }
             if self.app().wakes().is_some_and(|then| (now.wrapping_sub(then) as i32) >= 0) && !self.has_left() {
                 self.shell.went_on(|host| {
                     host.world.now = now;
@@ -207,7 +203,11 @@ impl<A: App> Stage<A> {
 
     /// Somebody sets the clock, or the person writes the time in another way.
     pub fn set_clock(&mut self, change: impl FnOnce(&mut Clock)) {
-        self.shell.went_on(|host| host.set_clock(change));
+        let now = self.now;
+        self.shell.went_on(|host| {
+            host.world.now = now;
+            host.set_clock(change)
+        });
     }
 
     /// The person gives the app these rights, and no others. Until then it has all that it asks for.

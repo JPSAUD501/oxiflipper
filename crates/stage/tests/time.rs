@@ -82,12 +82,16 @@ fn a_clock_is_right_through_the_minutes_the_panel_and_somebody_who_sets_it() {
     assert_eq!(stage.app().text(), "25/12/2026 14:35");
     stage.press(Key::Back);
 
+    // Not at a moment when the app was just called.
+    stage.wait(5_000);
     let eve = DateTime::new([2026, 12, 31], [23, 59, 50]).expect("a time");
     stage.set_clock(|clock| {
         *clock = Clock { time: eve, millisecond: 0, hours: Hours::Half { midnight: 12 }, order: Order::MonthDayYear };
     });
     assert_eq!(stage.app().text(), "12/31/2026 11:59 PM");
-    stage.wait(10_000);
+    stage.wait(9_900);
+    assert_eq!(stage.app().text(), "12/31/2026 11:59 PM");
+    stage.wait(200);
     assert_eq!(stage.app().text(), "01/01/2027 12:00 AM");
 }
 

@@ -35,7 +35,7 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 
 **The device has no time zone.** Its clock has what the person reads on the wall, and so do the files of Momentum's apps. An app that needs UTC, as a TOTP does, asks for the distance and keeps it in its own settings, as Momentum's does.
 
-**Work that takes minutes is done in pieces.** While there is more to do, `wakes` gives a time that is over, and the app is called again as soon as the keys and the display had their turn. A piece takes about a frame, or one call of the card. Each one returns `Change::Progress`, and a `Message` or a `Journey` shows how far it is. Back comes between two pieces, and the app stops there.
+**Work that takes minutes is done in pieces.** While there is more to do, `wakes` gives a time that is over, and the app is called again after the 10 ms that the keys and the display get. A piece takes about 30 ms, or one call of the card. Each one returns `Change::Progress`, and a `Message` or a `Journey` shows how far it is. Back comes between two pieces, and the app stops there.
 
 ## When something else is on the screen
 
@@ -51,7 +51,7 @@ The panel and the lock cover an app at any time, and its own questions do when i
 | `App::pause` | Comes once or more for the panel and the lock, and not for the app's own question |
 | `App::clock_set` | Comes as ever |
 
-Nothing says that the person is back, because no app needed it so far: a game waits for a key, and what beats, such as a metronome, plays its next beat when it wakes.
+The light that goes off covers nothing. Nothing says that the person is back, because no app needed it so far: a game waits for a key, and what beats, such as a metronome, plays its next beat when it wakes.
 
 **The shell of the firmware lacks four things for this.** It has no way to say that it no longer covers an app: `stage` finds out because it draws again. Behind the lock it gives no signal for `Change::Says`. It locks by itself after a time without a key, also over an app that works or keeps the light on, and Momentum does not lock while an app is open. And nobody hears the clock being set.
 

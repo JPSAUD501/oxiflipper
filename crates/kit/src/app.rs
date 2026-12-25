@@ -46,8 +46,9 @@ pub trait App: Sized {
     /// When [`App::wake`] is next, by the clock of [`With::now`]. One that is over is now.
     ///
     /// Work that takes longer than a moment is done like this, a piece in each `wake`, with "now" here until it is done.
-    /// Between two pieces the keys and the display have their turn, so a piece takes a frame, which is about 30 ms, or
-    /// one call of [`Files`]. [`Change::Progress`] shows how far it is, and [`App::back`] stops it.
+    /// Between two pieces the keys and the display have their turn, which is 10 ms. So a piece takes about 30 ms, or one
+    /// call of [`Files`]: a shorter one waits more than it works, and with a longer one a key feels late.
+    /// [`Change::Progress`] shows how far it is, and [`App::back`] stops it.
     fn wakes(&self) -> Option<u32> {
         None
     }

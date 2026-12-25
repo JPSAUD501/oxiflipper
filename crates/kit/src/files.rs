@@ -20,6 +20,7 @@ use crate::{Both, Language};
 /// - [`save`](Files::save), [`rename`](Files::rename), [`replace`](Files::replace) and [`delete`](Files::delete) are
 ///   done or were never made. No file is lost, and none is there halfway.
 /// - [`add`](Files::add) with up to 512 bytes is there whole or not at all. Of more than that the beginning may be.
+///   A file that it was to make may be there with nothing in it.
 /// - [`write`](Files::write) changes a file in its place, so what was there before is gone. The file may have the
 ///   first of the new bytes and the last of the old ones, and changes from one to the other at a multiple of 512. One
 ///   that makes no sense like that is saved, or made anew with `add` under another name and then given its own with

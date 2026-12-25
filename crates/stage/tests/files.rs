@@ -4,14 +4,16 @@
 
 mod common;
 
+use std::cell::Cell;
+
 use oxiflipper_design::{Key, Line, Touch, Turn, View};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Card, Change, Files, Language, Over, Right, Rights, Scene, Trouble, With,
+    About, Answer, App, Ask, Card, Change, Entry, Files, Language, Over, Right, Rights, Scene, Trouble, With,
 };
 use oxiflipper_stage::{Slot, Stage};
 
 const GATE: &str = "/ext/subghz/home/Gate.sub";
-const GARAGE: &str = "/ext/subghz/home/Garage.sub";
+const GARAGE: &str = "/ext/subghz/home/Garage.SUB";
 
 /// OK asks for a file of `subghz`, from the last one on. The rest is up to each test, in [`ACT`].
 struct Tool {
@@ -20,9 +22,11 @@ struct Tool {
     number: Option<u32>,
 }
 
+type Act = fn(&mut Tool, &mut With<'_>);
+
 thread_local! {
-    /// What Down does. It is asked for as the key goes down.
-    static ACT: std::cell::Cell<Option<fn(&mut Tool, &mut With<'_>)>> = const { std::cell::Cell::new(None) };
+    /// What Down does.
+    static ACT: Cell<Option<Act>> = const { Cell::new(None) };
 }
 
 impl App for Tool {
@@ -83,7 +87,7 @@ fn card() -> Slot {
     slot
 }
 
-fn act(stage: &mut Stage<Tool>, act: fn(&mut Tool, &mut With<'_>)) -> Vec<Result<usize, Trouble>> {
+fn act(stage: &mut Stage<Tool>, act: Act) -> Vec<Result<usize, Trouble>> {
     ACT.set(Some(act));
     stage.press(Key::Down);
     stage.app().results.clone()
@@ -110,10 +114,10 @@ fn a_person_goes_through_the_folders_and_comes_back_to_the_last_file() {
 #[test]
 fn an_app_without_a_right_has_its_own_folder_and_the_file_that_was_chosen() {
     let mut stage = Stage::<Tool>::with_file(card(), GATE, Language::English, Turn::Landscape);
-    let all: fn(&mut Tool, &mut With<'_>) = |tool, with| {
+    let all: Act = |tool, with| {
         let list = |files: &mut dyn Files, folder| {
             let mut count = 0;
-            let each = &mut |_: oxiflipper_kit::Entry<'_>| {
+            let each = &mut |_: Entry<'_>| {
                 count += 1;
                 true
             };
