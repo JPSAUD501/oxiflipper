@@ -104,10 +104,10 @@ impl<'m, H: Host> Script<'m, H> {
     /// Runs the script for about so many steps, and comes back, whatever the script is.
     ///
     /// A step takes up to a thousand instructions of the chip. What takes longer, such as joining two long texts, counts for
-    /// as many steps as that is, but it is not cut in two. So a run can go past its end by one such thing, and that is at
-    /// most 30 instructions for each byte of the script's memory: with 48 KB a million and a half, or about 30 ms at 64 MHz.
-    /// The longest one makes a view of a list that fills the memory. The instructions were counted on a model of this core,
-    /// and the time assumes 1.3 cycles for each.
+    /// as many steps as that is, but it is not cut in two. So a run can go past its end by one such thing. The longest that
+    /// was found makes a view of a list of fractions that fills the memory: 32 instructions for each byte of it. With 48 KB
+    /// that is 1.6 million, or 32 ms at 64 MHz, which is just inside a frame, and with more memory it is not. The
+    /// instructions were counted on a model of this core, and the time assumes 1.3 cycles for each.
     ///
     /// No other call takes longer than that, but for [`Self::fields`], which goes over a whole object.
     pub fn run(&mut self, steps: u32) -> Event<H::Function, H::Fault> {

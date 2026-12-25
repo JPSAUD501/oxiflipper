@@ -336,7 +336,7 @@ pub(crate) fn whole(number: f64) -> i64 {
         ..-52 => 0,
         -52..0 => digits >> -power,
         0..=10 => digits << power,
-        _ if number.is_nan() => 0,
+        _ if bits << 1 > f64::INFINITY.to_bits() << 1 => 0,
         _ => i64::MAX as u64,
     } as i64;
     match (bits >> 63 == 1, size) {

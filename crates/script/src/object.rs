@@ -731,9 +731,9 @@ impl Machine<'_> {
 
     /// What a view keeps of a value.
     fn whole(&self, value: Value) -> i64 {
-        match value.tag() {
-            Tag::Int(number) => number as i64,
-            Tag::Block(_) => self.number(value).map_or(0, number::whole),
+        match (value.as_int(), value.as_block()) {
+            (Some(number), _) => number as i64,
+            (_, Some(block)) => self.memory.number(block).map_or(0, number::whole),
             _ => (value == Value::TRUE) as i64,
         }
     }

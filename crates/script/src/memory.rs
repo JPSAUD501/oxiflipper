@@ -83,8 +83,8 @@ impl Entry {
         Self(self.0 & !0xffff | at as u32)
     }
 
-    fn is_free(self) -> bool {
-        self.0 & 0xf_0000 == Shape::Free as u32
+    fn is(self, shape: Shape) -> bool {
+        self.0 >> 16 & 0xf == shape as u32
     }
 
     fn shape(self) -> Shape {
@@ -274,10 +274,14 @@ impl<'m> Memory<'m> {
         self.set_word(self.head(block) + 1 + index, value.to_bits());
     }
 
-    /// What a [`Shape::Number`] holds.
-    pub fn number(&self, block: u16) -> f64 {
-        let at = self.head(block) + 1;
-        f64::from_bits(self.word(at) as u64 | (self.word(at + 1) as u64) << 32)
+    /// What a [`Shape::Number`] holds. A list can have thousands of them, so this looks the block up once.
+    pub fn number(&self, block: u16) -> Option<f64> {
+        let entry = self.entry(block);
+        if !entry.is(Shape::Number) {
+            return None;
+        }
+        let at = self.base + entry.at() as usize + 1;
+        Some(f64::from_bits(self.word(at) as u64 | (self.word(at + 1) as u64) << 32))
     }
 
     /// Where the bytes of a text or a buffer are, in bytes, as is every place from here on up to the stack.
@@ -578,7 +582,7 @@ impl<'m> Memory<'m> {
             _ => return,
         };
         let entry = self.entry(block);
-        if block as usize >= self.base || entry.has(Entry::MARK) || entry.is_free() {
+        if block as usize >= self.base || entry.has(Entry::MARK) || entry.is(Shape::Free) {
             return;
         }
         self.set_entry(block, Entry(entry.0 | Entry::MARK));
@@ -627,7 +631,7 @@ impl<'m> Memory<'m> {
     fn fit_table(&mut self, needed: usize) {
         let (old, mut count, mut least) = (self.base, 0, 0);
         for block in 0..old {
-            if !self.entry(block as u16).is_free() {
+            if !self.entry(block as u16).is(Shape::Free) {
                 count += 1;
                 least = block + 1;
             }
@@ -645,7 +649,7 @@ impl<'m> Memory<'m> {
         }
         self.free = NONE;
         for block in (0..self.base as u16).rev() {
-            if self.entry(block).is_free() {
+            if self.entry(block).is(Shape::Free) {
                 self.release(block);
             }
         }

@@ -14,7 +14,7 @@
 
 use crate::code::{Count, Step, name_value};
 use crate::fault::{Fault, Raised};
-use crate::memory::{HEADROOM, Memory, Root, Shape};
+use crate::memory::{HEADROOM, Memory, Root};
 use crate::object::{COMPARED, Names, Search};
 use crate::value::{Kind, Spot, Tag, Value};
 use crate::word::Word;
@@ -626,7 +626,7 @@ impl<'m> Machine<'m> {
     pub fn number(&self, value: Value) -> Option<f64> {
         match value.tag() {
             Tag::Int(number) => Some(number as f64),
-            Tag::Block(block) if self.memory.shape(block) == Shape::Number => Some(self.memory.number(block)),
+            Tag::Block(block) => self.memory.number(block),
             _ => None,
         }
     }
