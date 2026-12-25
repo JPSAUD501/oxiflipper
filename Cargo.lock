@@ -1102,6 +1102,18 @@ name = "oxiflipper-design"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-expansion"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-client",
+ "oxiflipper-golden",
+ "oxiflipper-link",
+ "oxiflipper-protocol",
+ "proptest",
+ "prost",
+]
+
+[[package]]
 name = "oxiflipper-files"
 version = "0.1.0"
 dependencies = [
@@ -1141,6 +1153,15 @@ dependencies = [
 [[package]]
 name = "oxiflipper-golden"
 version = "0.1.0"
+
+[[package]]
+name = "oxiflipper-gps"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "proptest",
+]
 
 [[package]]
 name = "oxiflipper-hid"
