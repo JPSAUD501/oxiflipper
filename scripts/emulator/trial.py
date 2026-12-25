@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Runs a program that tests a part of the firmware by itself, and reads what it found out of its memory.
 
-The emulator counts instructions here, 16 ns for each, so what a program finds does not depend on how busy this computer
-is."""
+Unless asked for something else, the emulator counts instructions, 16 ns for each, so what a program finds does not depend
+on how busy this computer is."""
 
 import json
 import os
@@ -16,6 +16,7 @@ from contextlib import suppress
 from pathlib import Path
 
 RAM, RAM_SIZE = 0x2000_0000, 192 * 1024
+COUNTING = ("--", "-icount", "shift=4,sleep=off")
 PATIENCE = 60
 """For how many seconds here a program may find nothing new."""
 
@@ -27,22 +28,24 @@ class NoEmulator(Exception):
 class Trial:
     """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made."""
 
-    def __init__(self, firmware: Path, emulator: Path):
+    def __init__(self, firmware: Path, emulator: Path, options: tuple[str, ...] = COUNTING):
         sys.path.insert(0, str(emulator / "scripts"))
         # Short, because the path of a socket has at most 107 bytes.
-        name = f"trial-{os.getpid()}"
+        self.name = f"trial-{os.getpid()}"
         self.emulator = emulator
-        self.device = emulator / "devices" / name
+        self.device = emulator / "devices" / self.name
         shutil.rmtree(self.device, ignore_errors=True)
         self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
         self.said = Path(self.scratch.name) / "said"
         self.monitor = None
-        call = [sys.executable, str(emulator / "flipperemu"), "--device", name, "run", "--firmware", str(firmware)]
-        call += ["--headless", "--audio", "none", "--no-sd", "--", "-icount", "shift=4,sleep=off"]
+        call = self.launcher("run", "--firmware", str(firmware), "--headless", "--audio", "none", "--no-sd", *options)
         with self.said.open("wb") as output:
             self.process = subprocess.Popen(
                 call, stdin=subprocess.DEVNULL, stdout=output, stderr=output, start_new_session=True
             )
+
+    def launcher(self, *call: str) -> list[str]:
+        return [sys.executable, str(self.emulator / "flipperemu"), "--device", self.name, *call]
 
     def __enter__(self) -> "Trial":
         return self

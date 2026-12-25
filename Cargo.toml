@@ -39,6 +39,7 @@ oxiflipper-stage = { path = "crates/stage" }
 oxiflipper-storage = { path = "crates/storage" }
 oxiflipper-turns = { path = "crates/turns" }
 oxiflipper-ui = { path = "crates/ui" }
+oxiflipper-usb = { path = "crates/usb" }
 # Every Embassy crate comes from this one revision, so they change together. See docs/architecture/overview.md.
 embassy-executor = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
 embassy-futures = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
@@ -47,6 +48,7 @@ embassy-sync = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2
 embassy-time = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
 embassy-time-driver = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
 embassy-time-queue-utils = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
+embassy-usb = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f", default-features = false, features = ["device"] }
 # Only for tests, so none of it reaches the device.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 

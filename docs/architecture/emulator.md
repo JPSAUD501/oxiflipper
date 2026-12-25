@@ -24,6 +24,7 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 | --- | --- |
 | Starting, clocks, interrupts, display, keys, crashes | Yes. Ours sleeps in `wfi`, and needs patch 3 for its keys to come in time. |
 | A clock on LPTIM1 | Yes, when it holds with patch 2 and without it, as ours does in its [test](hardware.md#lptim1-keeps-the-time). Not imitated are the time that the timer needs to take an alarm, and the tick between a match and its flag (**Read** in ST's errata ES0394, 2.11.3). |
+| USB | Yes: what a computer reads, data both ways, and a cable that is pulled. [`scripts/usb-test/run.py`](../../scripts/usb-test/run.py) plays the computer for each role. Not waking a computer up, which the model does not know, nor how a real one takes its time. |
 | The radio stack and the SD card | Momentum uses both there. Ours does not use them yet. |
 | How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. |
 | Limits in microseconds, noise, a radio in the air, contrast of the display | No. |

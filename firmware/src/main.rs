@@ -27,6 +27,8 @@ mod shared;
 mod speaker;
 mod time;
 mod turns;
+#[expect(dead_code, reason = "no command line, script, security key or disk yet")]
+mod usb;
 
 use board::Board;
 use shared::Shared;

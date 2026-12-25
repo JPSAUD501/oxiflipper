@@ -9,6 +9,7 @@ use embassy_stm32::{
     peripherals::*,
     time::Hertz,
 };
+use embassy_time::Instant;
 use oxiflipper_parts::identity::{self, Identity};
 
 use crate::{
@@ -20,6 +21,7 @@ use crate::{
     shared::{DisplayAndCard, LowPowerSerial, Serial, Shared, Speaker, Supply},
     time,
     turns::Turns,
+    usb::{self, Cable},
 };
 
 pub struct Board {
@@ -30,8 +32,6 @@ pub struct Board {
     pub motor: Output<'static>,
     #[expect(dead_code, reason = "no driver yet")]
     pub card: Card,
-    #[expect(dead_code, reason = "no driver yet")]
-    pub usb: Usb,
     #[expect(dead_code, reason = "no driver yet")]
     pub second_core: SecondCore,
     #[expect(dead_code, reason = "no driver yet")]
@@ -51,13 +51,6 @@ pub struct Board {
 pub struct Card {
     /// Low while there is a card. Its line is the one of Up, so somebody has to look.
     pub detect: Peri<'static, PC10>,
-}
-
-#[expect(dead_code, reason = "no driver yet")]
-pub struct Usb {
-    pub usb: Peri<'static, USB>,
-    pub minus: Peri<'static, PA11>,
-    pub plus: Peri<'static, PA12>,
 }
 
 #[expect(dead_code, reason = "no driver yet")]
@@ -144,6 +137,7 @@ impl Board {
                         reference: p.VREFBUF,
                     },
                 }),
+                cable: Cable::new(usb::Wires { port: p.USB, minus: p.PA11, plus: p.PA12, quiet_since: Instant::now() }),
                 serial: Turns::new(Serial {
                     tx: p.PB6,
                     rx: p.PB7,
@@ -191,7 +185,6 @@ impl Board {
             },
             motor: Output::new(p.PA8, Level::Low, Speed::Low),
             card: Card { detect: p.PC10 },
-            usb: Usb { usb: p.USB, minus: p.PA11, plus: p.PA12 },
             second_core: SecondCore { mailbox: p.IPCC },
             secrets: Secrets { random: p.RNG, public_key: p.PKA, aes: p.AES1 },
             services: Services { clock: p.RTC, watchdog: p.IWDG, core: core.SCB },

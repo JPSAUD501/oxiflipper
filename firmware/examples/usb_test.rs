@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Every role on the cable, for scripts/usb-test/run.py, which plays the computer in the emulator. The command line sends
+//! back what it gets, and a packet of one letter asks for another role.
+
+#![no_std]
+#![no_main]
+
+use core::array;
+
+use cortex_m::asm;
+use defmt_rtt as _;
+use embassy_executor::InterruptExecutor;
+use embassy_futures::{join::join, select::select};
+use embassy_stm32::{
+    interrupt,
+    interrupt::{InterruptExt, Priority},
+};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
+use embassy_time::{Duration, Instant, Timer};
+use oxiflipper_hid::{Key, Keyboard as Keys, Name, Report, UsbIdentity};
+use oxiflipper_usb::{AsyncBlockDevice, Gone, Unsent};
+use panic_probe as _;
+
+#[path = "../src/clock.rs"]
+mod clock;
+#[path = "../src/semaphore.rs"]
+mod semaphore;
+#[path = "../src/time.rs"]
+mod time;
+#[path = "../src/turns.rs"]
+#[expect(dead_code, reason = "the other drivers use the rest")]
+mod turns;
+#[path = "../src/usb.rs"]
+mod usb;
+
+use usb::{Cable, Disk, Keyboard, Reader, SecurityKey, Serial, Wires, Writer};
+
+const NAME: Option<&str> = Some("usbmom-1");
+/// In beats of the core, 60 ms. The computer in the emulator asks something every 54.
+const STILL: u32 = 64_000 * 60;
+const BLOCK: usize = 512;
+const BLOCKS: usize = 48;
+
+static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
+static WISH: Signal<CriticalSectionRawMutex, Wish> = Signal::new();
+
+#[derive(Clone, Copy)]
+enum Wish {
+    Named,
+    Role(Role),
+    /// Every role again and again, each dropped wherever it is.
+    Drops,
+    Lock,
+}
+
+#[derive(Clone, Copy)]
+enum Role {
+    TwoPorts,
+    Keyboard,
+    SecurityKey,
+    Disk,
+}
+
+impl Wish {
+    fn read(packet: &[u8]) -> Option<Self> {
+        Some(match packet {
+            b"2" => Self::Role(Role::TwoPorts),
+            b"k" => Self::Role(Role::Keyboard),
+            b"n" => Self::Named,
+            b"s" => Self::Role(Role::SecurityKey),
+            b"d" => Self::Role(Role::Disk),
+            b"x" => Self::Drops,
+            b"l" => Self::Lock,
+            _ => return None,
+        })
+    }
+}
+
+#[interrupt]
+fn LCD() {
+    // SAFETY: only this interrupt calls it, and it is masked until `start`.
+    unsafe { EXECUTOR.on_interrupt() }
+}
+
+#[cortex_m_rt::entry]
+fn main() -> ! {
+    let peripherals = clock::start();
+    time::start(peripherals.LPTIM1);
+    let wires =
+        Wires { port: peripherals.USB, minus: peripherals.PA11, plus: peripherals.PA12, quiet_since: Instant::now() };
+    let cable: &Cable = defmt::unwrap!(cortex_m::singleton!(: Cable = Cable::new(wires)));
+    let image = defmt::unwrap!(cortex_m::singleton!(: Image = Image([0; _])));
+
+    interrupt::USB_LP.set_priority(Priority::P8);
+    interrupt::LCD.set_priority(Priority::P15);
+    let tasks = EXECUTOR.start(interrupt::LCD);
+    tasks.spawn(defmt::unwrap!(command_line(cable)));
+    tasks.spawn(defmt::unwrap!(jobs(cable, image)));
+    loop {
+        asm::wfi();
+    }
+}
+
+#[embassy_executor::task]
+async fn command_line(cable: &'static Cable) {
+    usb::command_line(cable, NAME, session).await
+}
+
+async fn session(mut port: Serial<'_>) {
+    loop {
+        let visit = port.signals.opened().await;
+        select(echo(&mut port), visit.closed()).await;
+    }
+}
+
+async fn echo(port: &mut Serial<'_>) -> Result<(), Gone> {
+    let mut packet = [0; 64];
+    loop {
+        let length = port.reader.read(&mut packet).await?;
+        match Wish::read(&packet[..length]) {
+            Some(wish) => WISH.signal(wish),
+            None => port.writer.write(&packet[..length]).await?,
+        }
+    }
+}
+
+#[embassy_executor::task]
+async fn jobs(cable: &'static Cable, image: &'static mut Image) {
+    loop {
+        match WISH.wait().await {
+            Wish::Named => {
+                let (manufacturer, name) = (Name::new("Made By"), Name::new("A Keyboard"));
+                let identity = UsbIdentity { vendor: 0x1234, product: 0x5678, manufacturer, name };
+                usb::keyboard(&mut *cable.borrow().await, &identity, type_until_caps_lock).await;
+            }
+            Wish::Role(role) => play(role, &mut *cable.borrow().await, image).await,
+            Wish::Drops => drop_them(&mut *cable.borrow().await, image).await,
+            Wish::Lock => {
+                cable.close(true);
+                Timer::after_secs(3).await;
+                cable.close(false);
+            }
+        }
+    }
+}
+
+async fn play(role: Role, wires: &mut Wires, image: &mut Image) {
+    match role {
+        Role::TwoPorts => usb::serial(wires, NAME, cross).await,
+        Role::Keyboard => usb::keyboard(wires, &UsbIdentity::default(), type_until_caps_lock).await,
+        Role::SecurityKey => usb::security_key(wires, answer).await,
+        Role::Disk => {
+            let serve = async |mut disk: Disk<'_>| {
+                defmt::info!("the disk ended: {}", defmt::Debug2Format(&disk.serve(image, &mut [0; 4 * BLOCK]).await));
+            };
+            usb::disk(wires, NAME, "small", serve).await;
+        }
+    }
+}
+
+/// Each lasts a little longer than the one before. At its end the tasks stand still, so that the computer asks
+/// something that nobody takes any more.
+async fn drop_them(wires: &mut Wires, image: &mut Image) {
+    for (round, role) in [Role::TwoPorts, Role::Keyboard, Role::SecurityKey, Role::Disk].into_iter().cycle().enumerate()
+    {
+        if round == 40 {
+            return;
+        }
+        let end = Duration::from_millis(400) + Duration::from_micros(37_300) * round as u32;
+        let wait = async {
+            Timer::after(end).await;
+            asm::delay(STILL);
+        };
+        select(play(role, wires, image), wait).await;
+    }
+}
+
+/// What comes in at one port goes out at the other, until the first is closed.
+async fn cross(ports: [Serial<'_>; 2]) {
+    let [mut one, mut other] = ports;
+    let visit = one.signals.opened().await;
+    let moves = join(pass(&mut one.reader, &mut other.writer), pass(&mut other.reader, &mut one.writer));
+    select(moves, visit.closed()).await;
+}
+
+async fn pass(from: &mut Reader<'_>, to: &mut Writer<'_>) -> Result<(), Gone> {
+    let mut packet = [0; 64];
+    loop {
+        let length = from.read(&mut packet).await?;
+        to.write(&packet[..length]).await?;
+    }
+}
+
+/// An A whenever the lamps change.
+async fn type_until_caps_lock(mut keyboard: Keyboard<'_>) {
+    keyboard.line().here().await;
+    let mut lamps = keyboard.lamps();
+    while !lamps.caps_lock {
+        lamps = keyboard.lamps_other_than(lamps).await;
+        let _: Result<(), Unsent> = press_and_release(&mut keyboard).await;
+    }
+}
+
+async fn press_and_release(keyboard: &mut Keyboard<'_>) -> Result<(), Unsent> {
+    let mut keys = Keys::default();
+    keys.keys.press(Key::A);
+    keyboard.send(Report::Keyboard(keys)).await?;
+    keyboard.send(Report::Keyboard(Keys::default())).await?;
+    keyboard.settle().await
+}
+
+/// Sends every packet back with its bytes turned round, until one starts with a 0 or the computer is gone.
+async fn answer(mut key: SecurityKey<'_>) {
+    key.line().here().await;
+    while let Ok(question) = key.read().await {
+        let answer = array::from_fn(|at| !question[at]);
+        if question[0] == 0 || key.write(&answer).await.is_err() {
+            return;
+        }
+    }
+}
+
+struct Image([u8; BLOCK * BLOCKS]);
+
+impl AsyncBlockDevice for Image {
+    type Error = ();
+
+    fn block_size(&self) -> u32 {
+        BLOCK as u32
+    }
+
+    fn block_count(&self) -> u32 {
+        BLOCKS as u32
+    }
+
+    async fn read_blocks(&mut self, first: u32, room: &mut [u8]) -> Result<(), ()> {
+        let from = first as usize * BLOCK;
+        room.copy_from_slice(self.0.get(from..from + room.len()).ok_or(())?);
+        Ok(())
+    }
+
+    async fn write_blocks(&mut self, first: u32, data: &[u8]) -> Result<(), ()> {
+        let from = first as usize * BLOCK;
+        self.0.get_mut(from..from + data.len()).ok_or(())?.copy_from_slice(data);
+        Ok(())
+    }
+
+    async fn flush(&mut self) -> Result<(), ()> {
+        Ok(())
+    }
+}
