@@ -4,11 +4,13 @@
 
 mod cards;
 mod readers;
+mod type_4;
 
 use oxiflipper_golden::quote;
-use oxiflipper_nfc::file::{load, save};
+use oxiflipper_nfc::file::{Stored, load, save};
 use oxiflipper_nfc::{Card as _, Frame, Protocol, Reply, a};
 use oxiflipper_ultralight::{Card, Emulated, Loading, Model};
+use serde_json::Value;
 
 use crate::chance::Chance;
 use crate::nfc_base::{frame, talk, unhex, written};
@@ -19,6 +21,7 @@ pub fn compare(oracle: &mut Oracle, chance: &mut Chance, scale: usize) -> Vec<Ta
     let mut tallies = vec![cards::any_frames(oracle, chance, 20 * scale)];
     tallies.extend(readers::reading(oracle, chance, scale / 2));
     tallies.extend(readers::writing(oracle, chance, scale / 2));
+    tallies.extend(type_4::compare(oracle, chance, scale));
     tallies
 }
 
@@ -26,11 +29,11 @@ pub fn compare(oracle: &mut Oracle, chance: &mut Chance, scale: usize) -> Vec<Ta
 const RANDOM: u64 = 0x0102_0304_0506_0708;
 
 /// The file of a card, as a word for the oracle.
-fn file(card: &Card) -> String {
+fn file(card: &impl Stored) -> String {
     quote(text(card).as_bytes())
 }
 
-fn text(card: &Card) -> String {
+fn text(card: &impl Stored) -> String {
     let mut writer = save(card);
     let mut text = Vec::new();
     let mut piece = [0; 256];
@@ -40,6 +43,30 @@ fn text(card: &Card) -> String {
             count => text.extend_from_slice(&piece[..count]),
         }
     }
+}
+
+/// The file that Momentum saved.
+fn saved(answer: &Value) -> String {
+    answer["saved"].as_str().expect("the card is saved").to_owned()
+}
+
+/// Lets a reader of Momentum's talk with a card of ours. The oracle has no way to ask us in the middle, so it is told what our
+/// card would say to what it said the last time, until that is what it was told. `replay` takes such a talk to a new card.
+fn agree<R>(oracle: &mut Oracle, question: &str, replay: impl Fn(&[&str]) -> (Vec<String>, R)) -> (Value, R) {
+    let mut answers = Vec::new();
+    for _ in 0..1000 {
+        let value = match oracle.ask(&format!("{question} {}", answers.join(" "))) {
+            Ok(value) => value,
+            Err(crash) => panic!("{} at {question}", crash.0),
+        };
+        let talk = talk(&value);
+        let (said, result) = replay(&talk);
+        if talk.iter().filter_map(|line| line.strip_prefix("card ")).eq(&said) {
+            return (value, result);
+        }
+        answers = said;
+    }
+    panic!("the two never agree: {question}")
 }
 
 fn loaded(text: &str) -> Card {

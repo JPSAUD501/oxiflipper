@@ -1206,7 +1206,6 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
- "oxiflipper-ndef",
  "oxiflipper-nfc",
  "oxiflipper-type4",
  "oxiflipper-ultralight",

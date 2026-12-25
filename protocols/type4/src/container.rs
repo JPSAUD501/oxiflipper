@@ -33,13 +33,13 @@ impl Container {
         most_read: MOST_AT_ONCE,
         most_written: MOST_AT_ONCE,
         file: 0xE104,
-        size: 2 + 2048,
+        size: 2048,
         reading: 0,
         writing: 0,
     };
 
     /// How a DESFire is formatted. The frames of the first ones have no room for more.
-    pub const FORMATTED: Self = Self { most_read: 0x3A, most_written: 0x34, size: 2048, ..Self::DEFAULT };
+    pub const FORMATTED: Self = Self { most_read: 0x3A, most_written: 0x34, ..Self::DEFAULT };
 
     /// None is when it does not say where a message is.
     pub fn read(bytes: &[u8]) -> Option<Self> {

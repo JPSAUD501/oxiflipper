@@ -66,6 +66,8 @@ pub struct Link {
     sector: Option<u8>,
     /// No question was answered in this sector yet, so a no can also be that of a tag that still waits to hear which one.
     is_new_there: bool,
+    /// How often it said no right after a change of sector. This is not a loss: that of the change can go before it.
+    refusals: u8,
     doing: Doing,
     secret: Option<Secret>,
     /// Whether one that got no answer may be sent again, because the tag does not count the wrong ones.
@@ -94,6 +96,7 @@ impl Link {
             losses: 0,
             sector: Some(0),
             is_new_there: false,
+            refusals: 0,
             doing: Doing::Question,
             secret: None,
             may_repeat: false,
@@ -136,6 +139,11 @@ impl Link {
         self.secret.filter(|_| self.login == Login::Right).map(|secret| (secret, self.answer))
     }
 
+    /// What was sent and got no answer.
+    pub fn unheard(&self) -> Option<Secret> {
+        self.secret.filter(|_| self.login == Login::Unheard)
+    }
+
     pub fn forget_login(&mut self) {
         (self.secret, self.login) = (None, Login::NotTried);
     }
@@ -143,7 +151,7 @@ impl Link {
     /// Writes what has to come before the next question, if anything does. That one is for this sector, or for any.
     pub fn prepare(&mut self, sector: Option<u8>, question: &mut Frame) -> Option<Ask> {
         if !self.is_awake {
-            return Some(Ask::Wake { turns_off: self.losses > 1 });
+            return Some(Ask::Wake { turns_off: self.losses + self.refusals > 1 });
         }
         let mut within = ANSWER;
         match self.doing {
@@ -219,17 +227,17 @@ impl Link {
                 self.login = Login::Wrong;
                 (self.is_awake, self.losses) = (false, 0);
             }
-            (_, Said::No) if self.is_new_there && self.losses + 1 < tries => {
-                self.losses += 1;
+            (_, Said::No) if self.is_new_there && self.refusals + 1 < tries => {
+                self.refusals += 1;
                 (self.is_awake, self.sector, self.is_new_there) = (false, None, false);
             }
             (_, Said::No) => {
-                (self.is_awake, self.losses) = (false, 0);
+                (self.is_awake, self.losses, self.refusals) = (false, 0, 0);
                 return Said::No;
             }
             (Doing::Sector(_) | Doing::SectorEnd(_), _) => return self.lose(doing, Trouble::Unexpected, tries),
             (_, said) => {
-                (self.losses, self.is_new_there) = (0, false);
+                (self.losses, self.refusals, self.is_new_there) = (0, 0, false);
                 return said;
             }
         }
@@ -273,7 +281,7 @@ impl Link {
         if self.losses < tries && (!is_login || self.may_repeat) {
             return Said::NotYet;
         }
-        self.losses = 0;
+        (self.losses, self.refusals) = (0, 0);
         if is_login {
             self.login = Login::Unheard;
             return Said::NotYet;

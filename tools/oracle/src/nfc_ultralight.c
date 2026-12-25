@@ -360,10 +360,8 @@ static NfcCommand tell_the_app(NfcGenericEvent event, void* context) {
         happened->data->poller_mode = app->mode;
         break;
     case MfUltralightPollerEventTypeAuthRequest:
-        if(app->mode == MfUltralightPollerModeDictAttack) {
-            happened->data->key_request_data.key_provided = false;
-            happened->data->auth_context.skip_auth = false;
-        } else {
+        // Momentum's app for lists says nothing here, and the last key is still there.
+        if(app->mode != MfUltralightPollerModeDictAttack) {
             happened->data->auth_context.skip_auth = !next_secret(app, happened->data);
         }
         break;

@@ -58,7 +58,8 @@ impl<'a> Reading<'a> {
     /// Opens the tag with this before the rest. After a [`Login::Wrong`], the next one of a list can be tried right away, with
     /// [`Session::then`](oxiflipper_nfc::Session::then).
     ///
-    /// Three tries at most, and only when the settings are known and have no [`Limit`]. Any other gets one.
+    /// Three tries at most, and only when the settings are known and have no [`Limit`]. Any other gets one, and what nobody
+    /// heard is tried again at the end if the settings came in the meantime.
     pub fn open_with(mut self, secret: Secret) -> Self {
         (self.secret, self.is_factory) = (Some(secret), false);
         if !matches!(self.stage, Stage::Find(_) | Stage::Signature) {
@@ -118,7 +119,10 @@ impl<'a> Reading<'a> {
                 Stage::Tearing(at) => Stage::Tearing(at + 1),
                 Stage::Factory => {
                     let has_no_limit = self.card.settings().is_some_and(|settings| settings.limit == Limit::None);
-                    if has_no_limit && self.login() == Login::NotTried && self.card.password().is_none() {
+                    if has_no_limit && let Some(secret) = self.link.unheard() {
+                        self.secret = Some(secret);
+                        Stage::Login
+                    } else if has_no_limit && self.login() == Login::NotTried && self.card.password().is_none() {
                         (self.secret, self.is_factory) = (Some(Secret::Password(FACTORY)), true);
                         Stage::Login
                     } else {

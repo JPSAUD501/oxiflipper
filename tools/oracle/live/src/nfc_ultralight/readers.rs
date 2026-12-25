@@ -4,10 +4,10 @@ use std::cell::RefCell;
 
 use oxiflipper_nfc::air::{Harm, meet};
 use oxiflipper_nfc::{Chosen, Dialog, Frame, Reaction, Tag, Technology, Told, Trouble, a};
-use oxiflipper_ultralight::{Card, Counters, Limit, Mirror, Model, Reading, Secret, Settings, Writing};
+use oxiflipper_ultralight::{Card, Counters, Login, Mirror, Model, Reading, Secret, Settings, Writing};
 use serde_json::Value;
 
-use super::{OurCard, a_card, file, loaded, talk, text};
+use super::{OurCard, a_card, agree, file, loaded, saved, talk, text};
 use crate::chance::Chance;
 use crate::nfc_base::{hex, unhex};
 use crate::oracle::Oracle;
@@ -37,10 +37,6 @@ impl<'a> TheirCard<'a> {
     fn saved(&self) -> String {
         saved(&self.ask())
     }
-}
-
-fn saved(answer: &Value) -> String {
-    answer["saved"].as_str().expect("the card is saved").to_owned()
 }
 
 impl Tag for TheirCard<'_> {
@@ -80,31 +76,20 @@ impl Tag for TheirCard<'_> {
     }
 }
 
-/// Momentum's reader with our card. The oracle has no way to ask us in the middle, so it is told what our card would say, until
-/// that is what it was told.
+/// Momentum's reader with our card, and the card afterwards.
 fn their_reader(oracle: &mut Oracle, question: &str, original: &Card) -> (Value, Card) {
-    let mut answers: Vec<String> = Vec::new();
-    for _ in 0..1000 {
-        let value = match oracle.ask(&format!("{question} {}", answers.join(" "))) {
-            Ok(value) => value,
-            Err(crash) => panic!("{} at {question}", crash.0),
-        };
+    agree(oracle, question, |talk| {
         let mut card = original.clone();
         let mut ours = OurCard::new(&mut card);
-        let (mut said, mut heard) = (Vec::new(), Vec::new());
-        for line in talk(&value) {
-            match (line.strip_prefix("reader "), line.strip_prefix("card ")) {
-                (Some(question), _) => said.push(ours.hears(question).unwrap_or("-".to_owned())),
-                (_, Some(answer)) => heard.push(answer),
-                _ => ours.feels(line),
+        let mut said = Vec::new();
+        for line in talk {
+            match line.strip_prefix("reader ") {
+                Some(question) => said.push(ours.hears(question).unwrap_or("-".to_owned())),
+                None => ours.feels(line),
             }
         }
-        if said == heard {
-            return (value, card);
-        }
-        answers = said;
-    }
-    panic!("the two never agree: {question}")
+        (said, card)
+    })
 }
 
 /// Lets one of our readers talk with a card through air that loses and breaks one in so many answers.
@@ -170,26 +155,28 @@ pub fn reading(oracle: &mut Oracle, chance: &mut Chance, count: usize) -> Vec<Ta
         let mut read_through = |bad| {
             let mut read = Card::new();
             let mut ends = Vec::new();
+            let mut login = Login::NotTried;
             for _ in 0..40 {
                 let dialog = match secret {
                     Some(secret) => Reading::new(&mut read).open_with(secret),
                     None => Reading::new(&mut read),
                 };
                 let mut chip = a::Chip::new(card.identity, TheirCard::new(&oracle, &card));
-                let (result, _) = talk_with(dialog, &mut chip, chance, bad);
+                let (result, reading) = talk_with(dialog, &mut chip, chance, bad);
                 ends.push(result);
+                login = reading.login();
                 if result.is_ok() {
                     break;
                 }
             }
-            (ends, read)
+            (ends, read, login)
         };
-        let (ends, read) = read_through(None);
+        let (ends, read, _) = read_through(None);
         let ours = format!("{}\n{}", if ends == [Ok(())] { "read" } else { "failed" }, text(&read));
         let why = why_readers(&card, &read, &loaded(&saved(&theirs)));
         compare(&mut our_tally, why, &ours, &ending(&theirs), about);
-        let (_, again) = read_through(Some(12));
-        let why = why_in_bad_air(&card, &again, &read);
+        let (_, again, login) = read_through(Some(12));
+        let why = why_in_bad_air(&card, &again, &read, login);
         compare(&mut bad_tally, why, &text(&again), &text(&read), about);
     }
     vec![their_tally, our_tally, bad_tally]
@@ -258,15 +245,13 @@ fn why_readers(card: &Card, ours: &Card, theirs: &Card) -> Option<&'static str> 
     }
 }
 
-fn why_in_bad_air(card: &Card, bad: &Card, good: &Card) -> Option<&'static str> {
+fn why_in_bad_air(card: &Card, bad: &Card, good: &Card, login: Login) -> Option<&'static str> {
     if !is_true(bad, card) {
         return None;
     }
     let is_missing = |at: u16| bad.page(at).is_none() && good.page(at).is_some();
     if (0..good.total()).any(is_missing) {
-        // The settings can be behind the password too.
-        let may_count = bad.settings().is_none_or(|it| it.limit != Limit::None);
-        return may_count
+        return (login == Login::Unheard)
             .then_some("a password that was not heard is not sent again when the tag may count the wrong ones");
     }
     if (good.counters, good.tearing) != (bad.counters, bad.tearing) && card.model().counters() == Counters::Three

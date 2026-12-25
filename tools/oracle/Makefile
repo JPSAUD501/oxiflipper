@@ -115,9 +115,10 @@ $(RADIOS:%=$(OBJECTS)/%.o): $(OBJECTS)/%.o: $(OBJECTS)/ours/src/%.o $$($$*_PARTS
 	@ld -r --force-group-allocation -m elf_i386 $(filter %.o, $^) -o $@
 	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_$* $@
 
+# It has the length of a text as a constant, which gcc only works out when it optimizes.
 $(NDEF): $(OBJECTS)/ndef/%.o: $(MOMENTUM)/applications/main/nfc/plugins/supported_cards/ndef.c Makefile
 	@mkdir -p $(@D)
-	@gcc $(THEIRS) $(SYSROOT) $(addprefix -I$(MOMENTUM)/lib/, flipper_application bit_lib) -DNDEF_PROTO=$($*) \
+	@gcc $(THEIRS) $(OPTIMIZE:-O0=-O1) $(SYSROOT) $(addprefix -I$(MOMENTUM)/lib/, flipper_application bit_lib) -DNDEF_PROTO=$($*) \
 		-Dndef_plugin_ep=$* $(foreach part, record message tlv, -Dndef_parse_$(part)=$*_$(part)) -MMD -c $< -o $@
 
 $(OBJECTS)/ours/%.o: %.c Makefile
