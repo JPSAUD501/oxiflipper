@@ -48,6 +48,7 @@ fn only_the_person_lets_a_program_in() {
     assert_eq!(bench.answer(&device, Act::No).map_err(|error| error.code()), Err("REFUSED"));
     assert_eq!(device.pair("test", 1).map_err(|error| error.code()), Err("REFUSED"));
     bench.flipper.act(Act::Unplug);
+    let device = bench.device();
     bench.answer(&device, Act::Yes).expect("the person changed their mind");
     assert!(run(&device, "files.list", json!({ "path": "/ext" })).is_ok());
 
