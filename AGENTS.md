@@ -42,11 +42,11 @@ Read these instructions as good defaults. If one fights the task in front of you
 
 The most common defect is a change that works where it was tried and is missing everywhere else. Before you call something done, walk this list:
 
-- **Both languages.** English and Brazilian Portuguese, in [`language.rs`](crates/ui/src/language.rs). A sentence is translated whole, and has to fit whole in portrait too.
+- **Both languages.** English and Brazilian Portuguese, as [`Both`](crates/ui/src/words.rs) of them. A sentence is translated whole, and has to fit whole in portrait too.
 - **Both ways to hold it.** Landscape and portrait, with the keys turned to match. A `View` gives both, and the picture proves it.
 - **The way back.** Back leaves every screen, and stops what the screen started.
 - **Nothing there, too much there, and gone wrong.** An empty list, a list longer than the display, a missing SD card, a card pulled out halfway.
-- **Simulator and firmware.** What a person sees lives in `crates/ui`, so both get it.
+- **Simulator and firmware.** What a person sees lives in `areas` and `crates/ui`, so both get it. An area that is only `begun` is not in the firmware.
 - **Files.** What one firmware saves, the other opens.
 
 ## Verifying
@@ -66,7 +66,7 @@ cargo screens && cargo gallery && cargo brand   # must leave no difference in gi
 cargo protocol                                  # the same, for the types made from the .proto files
 ```
 
-- **A change someone can see** is looked at. Run `cargo screens` and open the images in `docs/screens`, in both languages and both ways to hold it. Add a new screen to [the list](crates/simulator/src/main.rs). When a piece of the design system changes, run `cargo gallery` and look at [its sheets](docs/design/gallery) whole: a change to one piece reaches every screen.
+- **A change someone can see** is looked at. Run `cargo screens` and open the images in `docs/screens`, in both languages and both ways to hold it. Add a new screen to the `scenes` of its area. When a piece of the design system changes, run `cargo gallery` and look at [its sheets](docs/design/gallery) whole: a change to one piece reaches every screen.
 - **"It compiles" says nothing about the hardware.** When a change touches a pin, a clock, a bus or a radio and was not tried on a device, say so in the pull request.
 - **Size counts.** Say in the pull request how much a new dependency or protocol added to the firmware.
 
@@ -110,7 +110,9 @@ Most code changes need no change to the docs. Agents can read the code. But when
 ## Where code lives
 
 - `crates/design` - the design system: letters, icons, every piece of a screen, what a touch of a key means, and the signals of light, vibration and sound. No dependencies.
-- `crates/ui` - every screen, in both languages, and the shell they all run in: keys and time go in, frames and signals come out. It knows no hardware.
+- `areas/*` - one crate for each thing that a person uses the device for, with its screens, its words, its settings and what a program can ask of it. No hardware ([How to add one](docs/architecture/areas.md)).
+- `crates/catalog` - the registry: one line for each area.
+- `crates/ui` - what an area is, and the shell they all run in: keys and time go in, frames, signals and work to do come out. It knows no hardware.
 - `crates/gallery` - the pieces at work with made-up things, for what no real screen uses yet. When a real screen covers a piece, its made-up one goes.
 - `crates/simulator` - draws on a computer, with the same code: `docs/screens`, `docs/design/gallery` and `assets/brand`.
 - `protocols/*` - one crate per family of protocols, with its codes and its files. No screens, no hardware, no waiting. `protocols/infrared` is the first, and shows the shape.
@@ -127,6 +129,7 @@ New logic starts in a crate of its own that builds on a computer, and `firmware`
 | Area | Page |
 | --- | --- |
 | How the pieces fit, and what was decided | [Architecture](docs/architecture/overview.md) |
+| A new area, or a new screen in one | [Areas](docs/architecture/areas.md) |
 | Pins, buses, memory, recovery | [Hardware](docs/architecture/hardware.md) |
 | What agents, phones and computers can do | [Agents](docs/architecture/agents.md) |
 | An external app | [Apps](docs/architecture/apps.md) |

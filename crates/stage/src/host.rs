@@ -3,14 +3,16 @@
 use std::cell::Cell;
 
 use oxiflipper_design::{
-    Action, Alphabet, Canvas, Commands, Content, Dial, Dialing, Icon, Key, Keyboard, LONGEST, Line, List, Message,
-    Name, Picture, Row, Signal, Touch, Turn, Typing, View, free_name, is_same_name, leap, within,
+    Action, Alphabet, Commands, Content, Dial, Dialing, Icon, Key, Keyboard, LONGEST, Line, List, Message, Name,
+    Picture, Row, Signal, Touch, Turn, Typing, View, free_name, is_same_name, leap, within,
 };
 use oxiflipper_kit::{
     Answer, App, Ask, Both, Bytes, Change, Clock, DateTime, Files, Language, Random, Rights, SAMPLES, Trouble, With,
     file_named, name_of,
 };
-use oxiflipper_ui::{App as Screen, Change as Shown, End, Language as Spoken, Nature, Says, Settings};
+use oxiflipper_ui::{
+    App as Screen, Change as Shown, End, Language as Spoken, Nature, NoWork, Says, Settings, Shown as Display,
+};
 
 use crate::{
     slot::{Reach, Slot, is_name},
@@ -546,7 +548,7 @@ impl Way {
 }
 
 impl Asking {
-    fn draw(&self, canvas: &mut Canvas<'_>, language: Language) {
+    fn show(&self, to: &mut Display<'_>, language: Language) {
         let words = WORDS.of(language);
         let (title, empty) = match &self.ask {
             Ask::Text { title, .. } | Ask::Name { title, .. } | Ask::Hex { title, .. } | Ask::Number { title, .. } => {
@@ -582,8 +584,8 @@ impl Asking {
                 let content =
                     Content::List(List { count: inside.rows(), selected: *selected, row: &row, empty: Some(empty) });
                 return match above.last() {
-                    Some((path, _)) => View::new(Name(name_of(path.as_str(), "")), content).draw(canvas),
-                    None => View::new(title, content).draw(canvas),
+                    Some((path, _)) => to.view("files", &View::new(Name(name_of(path.as_str(), "")), content)),
+                    None => to.view("files", &View::new(title, content)),
                 };
             }
             Way::Dial(dial) => {
@@ -596,30 +598,37 @@ impl Asking {
                 let note = if is_in { "" } else { limits.as_str() };
                 let action = is_in.then_some(Action::press(words.save));
                 let content = Content::Dial(Dialing { dial, unit, note });
-                return View { action, ..View::new(title, content) }.draw(canvas);
+                return to.view("number", &View { action, ..View::new(title, content) });
             }
         };
-        View::new(title, content).draw(canvas);
+        to.view("keyboard", &View::new(title, content));
     }
 }
 
 impl<A: App> Screen for Host<A> {
+    type Work = NoWork;
+    type Found = NoWork;
+
+    fn work(&self) -> Option<NoWork> {
+        None
+    }
+
     fn nature(&self) -> Nature {
         // The shell ends what has an end when it covers the screen, and this is how it says that it does.
         let end = (!self.is_covered.get()).then_some(End::Screen(u32::MAX));
         Nature { says: self.unheard.get().map_or(Says::Nothing, Says::Signal), end, ..Nature::STILL }
     }
 
-    fn draw(&self, canvas: &mut Canvas<'_>, settings: &Settings) {
+    fn show(&self, to: &mut Display<'_>, settings: &Settings) {
         self.is_covered.set(false);
         self.unheard.set(None);
         let language = language(settings.language);
         match &self.asking {
-            Some(asking) => asking.draw(canvas, language),
+            Some(asking) => asking.show(to, language),
             None => {
                 let mut count = 0;
                 self.app.show(language, &mut |view| {
-                    view.draw(canvas);
+                    to.view("app", view);
                     count += 1;
                 });
                 assert_eq!(count, 1, "an app shows one thing at a time");

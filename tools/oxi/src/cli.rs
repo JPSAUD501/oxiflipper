@@ -296,8 +296,18 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
         }
         ("events", _) => {
             for heard in device()?.events(inner.get_one::<u32>("after").copied().unwrap_or(0))? {
-                let heard = event(&heard?);
-                print(&if is_json { heard.to_string() } else { text::event(&heard) });
+                let mut heard = event(&heard?);
+                if !is_json {
+                    print(&text::event(&heard));
+                    continue;
+                }
+                if let Some(job) = heard.get_mut("job") {
+                    with_words(job);
+                }
+                if let Some(stopped) = heard.get_mut("stopped") {
+                    stopped["says"] = json!(text::stopped(stopped));
+                }
+                print(&heard.to_string());
             }
         }
         ("mcp", _) => {
@@ -328,10 +338,12 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
 
 fn show(operation: &Operation, done: Done, typed: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
     if let Done::Job(job) = &done {
+        let mut said = oxiflipper_client::job(job);
         if is_json {
-            print(&oxiflipper_client::job(job).to_string());
+            with_words(&mut said);
+            print(&said.to_string());
         } else {
-            print(&text::job(&oxiflipper_client::job(job)));
+            print(&text::job(&said));
         }
         return Ok(ended(job));
     }
@@ -357,6 +369,13 @@ fn show(operation: &Operation, done: Done, typed: &ArgMatches, is_json: bool) ->
         print(&text::value(&said));
     }
     Ok(None)
+}
+
+/// Why a job ended is a code, and a program reads what it means beside it.
+fn with_words(job: &mut Value) {
+    if let Some(why) = text::why(&job["problem"]) {
+        job["problem"]["says"] = json!(why);
+    }
 }
 
 /// A file as it is, so that it can go on to another program.
@@ -503,7 +522,13 @@ fn here(what: &str, why: io::Error) -> Error {
 /// An error, as a program reads it.
 fn problem(error: &Error) -> Value {
     let retry = Retry::as_str_name(&error.retry());
-    json!({ "problem": { "code": error.code(), "retry": retry, "job": error.job(), "says": error.to_string() } })
+    json!({ "problem": {
+        "code": error.code(),
+        "retry": retry,
+        "job": error.job(),
+        "again_after_ms": error.again_after_ms(),
+        "says": error.to_string(),
+    } })
 }
 
 fn hint(code: &str) -> Option<&'static str> {

@@ -17,6 +17,7 @@ mod clock;
 mod display;
 mod feedback;
 mod gauge;
+mod header;
 mod interface;
 mod interrupts;
 mod keys;
@@ -53,6 +54,10 @@ fn main() -> ! {
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(feedback::run(board.motor, &shared.speaker)));
+    tasks.spawn(defmt::unwrap!(header::five_volts::run(&shared.bus)));
+    for port in header::serial::Which::ALL {
+        tasks.spawn(defmt::unwrap!(header::modules::run(port, shared)));
+    }
     let panel = board.identity.panel;
     tasks.spawn(defmt::unwrap!(interface::run(board.display, panel, &shared.display_and_card, board.keys)));
     // The services will sleep here instead: see docs/architecture/hardware.md.

@@ -82,7 +82,7 @@ message Problem {
     NOT_ANSWERED = 4;
     // The device is locked.
     LOCKED = 5;
-    // Something else is going on. When it is a job, `job` says which.
+    // Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which.
     BUSY = 6;
     // What was asked makes no sense.
     INVALID = 7;
@@ -96,11 +96,12 @@ message Problem {
     FULL = 11;
     // A program asked the job to stop.
     STOPPED = 12;
-    // The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device.
+    // The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again,
+    // and no other way either, until the person says so. `again_after_ms` is how long the device refuses.
     STOPPED_BY_PERSON = 13;
     // It took longer than it may.
     TOO_LONG = 14;
-    // The connection ended while it was sending.
+    // The connection of its program ended while it was sending.
     LINK_LOST = 15;
     // It is not allowed where the device is.
     REGION = 16;
@@ -108,6 +109,13 @@ message Problem {
     FAILED = 17;
     // There is something with that name already.
     EXISTS = 18;
+    // The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This
+    // program was not stopped.
+    OTHER_STOPPED = 19;
+    // This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program.
+    OTHER_NOT_PAIRED = 20;
+    // Too many screens are open on the device, one over the other. Go back first, and then ask again.
+    TOO_MANY_OPEN = 21;
   }
   enum Retry {
     // Asking again brings the same answer.
@@ -122,6 +130,9 @@ message Problem {
   Retry retry = 2;
   // The job that is in the way.
   uint32 job = 3;
+  // For how much longer the device refuses this program, when that is only for a time. That it is over does not mean that
+  // the person agrees.
+  uint32 again_after_ms = 4;
 }
 
 // Someone who acts on the device from outside.
@@ -192,8 +203,6 @@ message StatusResult {
   bool is_locked = 7;
   // The job that runs, or 0. It is 0 also when `has_card` does not say it.
   uint32 job = 8;
-  // The person stopped this program with Back. It can only read until they let it go on, on the device.
-  bool is_stopped = 9;
 }
 
 // Work that goes on after its answer. One runs at a time.
@@ -251,6 +260,10 @@ message Event {
   message CardChanged {
     bool has_card = 1;
   }
+  // The person pressed Back to stop this program, as `Problem.STOPPED_BY_PERSON` says. No other program hears it.
+  message Stopped {
+    uint32 again_after_ms = 1;
+  }
 
   // It only goes up, until the device starts again. A gap is fine: what something newer made useless is left out.
   uint32 number = 1;
@@ -262,6 +275,7 @@ message Event {
     Job job = 5;
     LockChanged lock = 6;
     CardChanged card = 7;
+    Stopped stopped = 8;
   }
 }
 
@@ -303,7 +317,7 @@ message HistoryReadResult {
     string target = 5 [(size) = {bytes: 48}];
     // How often it was done in a row.
     uint32 times = 6;
-    // NONE when it worked.
+    // NONE when it worked. What it says is about the program in `by`.
     Problem.Code problem = 7;
   }
   repeated Entry entries = 1 [(size) = {items: 6}];

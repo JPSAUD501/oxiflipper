@@ -3,9 +3,9 @@
 use std::collections::BTreeMap;
 
 use oxiflipper_golden::{Case, pack_pulses, quote};
+use oxiflipper_oracle::Oracle;
 use serde::Deserialize;
 
-use crate::oracle::Oracle;
 use crate::{Book, words};
 
 #[derive(Deserialize)]

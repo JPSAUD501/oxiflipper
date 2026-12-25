@@ -1,0 +1,53 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[the id of a DS1990 to a rw1990.1]
+written: true
+rom: 01123456789ABC3D
+
+[the id of a DS1990 to a rw1990.2]
+written: true
+rom: 01123456789ABC3D
+
+[the id of a DS1990 to a tm01]
+written: true
+rom: 01123456789ABC3D
+
+[the id of a DS1990 to a tm2004]
+written: true
+rom: 01123456789ABC3D
+
+[the id of a DS1990 to a ds1990]
+written: false
+rom: 010000000000003D
+
+[the copy of a DS1992 to a ds1992]
+written: true
+rom: 0800000000000067
+memory_is_the_same: true
+
+[the copy of a DS1996 to a ds1996]
+written: true
+rom: 0C00000000000000
+memory_is_the_same: true
+
+[the copy of a DS1971 to a ds1971]
+written: true
+rom: 1400000000000000
+memory_is_the_same: true
+
+[the id of a DS1992 to a tm2004]
+written: true
+rom: 08123456789ABCF1
+
+[the id of a DS1992 to a rw1990.1]
+written: false
+rom: 010000000000003D
+
+[the copy of a DS1992 to a ds1971]
+written: false
+rom: 1400000000000000
+
+[the copy of a DS1992 to a ds1990]
+written: false
+rom: 010000000000003D

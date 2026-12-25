@@ -3,9 +3,10 @@
 use std::{fmt, io, path::PathBuf};
 
 use crate::{
-    Address, Found, PROBLEMS, Refused,
+    Address, Found, Refused,
     oxi::{self, problem::Code, problem::Retry},
     pb::CommandStatus,
+    words,
 };
 
 /// Why something was not done.
@@ -53,17 +54,19 @@ pub struct Problem {
     pub retry: Retry,
     /// The job that is in the way, or 0.
     pub job: u32,
+    /// For how much longer the device refuses, or 0.
+    pub again_after_ms: u32,
     /// More than the code says.
     pub detail: Option<&'static str>,
 }
 
 impl Problem {
     pub(crate) const fn new(code: Code, retry: Retry) -> Self {
-        Self { code, retry, job: 0, detail: None }
+        Self { code, retry, job: 0, again_after_ms: 0, detail: None }
     }
 
     pub(crate) const fn invalid(detail: &'static str) -> Self {
-        Self { code: Code::Invalid, retry: Retry::Never, job: 0, detail: Some(detail) }
+        Self { detail: Some(detail), ..Self::new(Code::Invalid, Retry::Never) }
     }
 
     /// What an old message was answered with.
@@ -101,7 +104,7 @@ impl From<oxi::Problem> for Problem {
         // A newer device can have a reason that this does not know.
         let code = Code::try_from(problem.code).unwrap_or(Code::Failed);
         let retry = Retry::try_from(problem.retry).unwrap_or(Retry::Never);
-        Self { code, retry, job: problem.job, detail: None }
+        Self { job: problem.job, again_after_ms: problem.again_after_ms, ..Self::new(code, retry) }
     }
 }
 
@@ -141,6 +144,14 @@ impl Error {
         }
     }
 
+    /// For how much longer the device refuses, or 0.
+    pub fn again_after_ms(&self) -> u32 {
+        match self {
+            Self::Problem(problem) => problem.again_after_ms,
+            _ => 0,
+        }
+    }
+
     pub(crate) const fn is_lost(&self) -> bool {
         matches!(self, Self::LinkLost { .. })
     }
@@ -154,9 +165,8 @@ impl fmt::Display for Error {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Problem(problem) => {
-                let name = problem.code.as_str_name();
-                let said = PROBLEMS.iter().find(|(code, _)| *code == name).map(|(_, said)| *said);
-                to.write_str(problem.detail.or(said).unwrap_or("It did not work."))
+                let said = words::said(problem.code.as_str_name(), problem.again_after_ms);
+                to.write_str(problem.detail.or(said.as_deref()).unwrap_or("It did not work."))
             }
             Self::Refused(why) => write!(to, "What was asked makes no sense: {why}."),
             Self::NoDevice => to.write_str("No Flipper is connected. Plug it in with a cable that carries data."),

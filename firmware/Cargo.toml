@@ -27,13 +27,17 @@ embassy-time = { workspace = true, features = ["defmt", "tick-hz-32_768"] }
 embassy-time-driver.workspace = true
 embassy-time-queue-utils.workspace = true
 panic-probe = { version = "1.0.0", features = ["print-defmt"] }
+oxiflipper-catalog.workspace = true
 oxiflipper-design.workspace = true
+oxiflipper-expansion.workspace = true
+oxiflipper-header.workspace = true
 oxiflipper-parts.workspace = true
 oxiflipper-turns.workspace = true
 oxiflipper-ui.workspace = true
 
-# What only the examples use.
+# What only the examples use. Embassy brings the first one anyway.
 [dev-dependencies]
+heapless = "0.9.4"
 oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-modules.workspace = true

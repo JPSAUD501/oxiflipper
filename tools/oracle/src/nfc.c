@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // What an NFC card holds, how a file keeps it, and the ciphers that need no radio.
-#include "oracle.h"
+#include "nfc.h"
 
 #include <flipper_format/flipper_format.h>
 #include <nfc/helpers/crypto1.h>
@@ -8,7 +8,6 @@
 #include <nfc/helpers/iso13239_crc.h>
 #include <nfc/helpers/iso14443_crc.h>
 #include <nfc/helpers/nfc_data_generator.h>
-#include <nfc/nfc_device.h>
 #include <nfc/protocols/felica/felica.h>
 #include <nfc/protocols/iso14443_4a/iso14443_4a_i.h>
 #include <nfc/protocols/iso15693_3/iso15693_3_i.h>
@@ -27,7 +26,7 @@ static void put_saved(void) {
     put_bytes_as_text("saved", bytes, size);
 }
 
-static void put_device(NfcDevice* device) {
+void put_device(NfcDevice* device) {
     NfcProtocol protocol = nfc_device_get_protocol(device);
     size_t uid_size;
     const uint8_t* uid = nfc_device_get_uid(device, &uid_size);
@@ -43,11 +42,16 @@ static void put_device(NfcDevice* device) {
     put_bool("same_again", nfc_device_load(again, SAVED_PATH) && nfc_device_is_equal(device, again));
 }
 
-static void file(Words* words) {
+NfcDevice* next_device(Words* words) {
     Word text = next_word(words);
     card_put(INPUT_PATH, text.bytes, text.size);
     NfcDevice* device = nfc_device_alloc();
-    if(nfc_device_load(device, INPUT_PATH)) put_device(device);
+    return nfc_device_load(device, INPUT_PATH) ? device : NULL;
+}
+
+static void file(Words* words) {
+    NfcDevice* device = next_device(words);
+    if(device) put_device(device);
 }
 
 static void blank(Words* words) {
@@ -293,6 +297,7 @@ void answer_nfc(Words* words) {
         {"version", version},
         {"parse", parse},
         {"felica", felica},
+        {"describe", nfc_describe},
     };
     const char* question = next_name(words);
     for(size_t i = 0; i < COUNT_OF(questions); i++) {
@@ -301,5 +306,5 @@ void answer_nfc(Words* words) {
             return;
         }
     }
-    refuse("nfc cannot %s", question);
+    if(!answer_nfc_talk(question, words)) refuse("nfc cannot %s", question);
 }

@@ -3,9 +3,9 @@
 use std::fmt::Write;
 
 use oxiflipper_golden::{Case, quote};
+use oxiflipper_oracle::{Oracle, typed};
 use serde::Deserialize;
 
-use crate::oracle::Oracle;
 use crate::{Book, bytes, files_in};
 
 const RESOURCES: &str = "applications/main/bad_usb/resources/badusb";
@@ -145,41 +145,13 @@ fn play(oracle: &mut Oracle, name: &str, play: &Play) -> Option<Case> {
         case.add("event", format!("{at} {event}"));
     }
     case.add("script", quote(play.script));
-    case.add("typed", typed(&seen.reports));
+    case.add("typed", typed(&seen.reports, STARTED));
     case.add("state", &seen.state);
     case.add("line", format!("{} of {}", seen.line, seen.lines));
     if let (Some(line), Some(error)) = (seen.error_line, seen.error) {
         case.add("error", format!("{line} {}", quote(&bytes(&error))));
     }
     Some(case)
-}
-
-/// Each report without the zeros at its end, and `+100` where time goes by. A report that says again what the last one of
-/// its kind said is left out, because a computer does nothing with it.
-fn typed(reports: &[(u32, String)]) -> String {
-    let mut words = Vec::new();
-    let mut time = STARTED;
-    let mut last = ["01", "0200", "03"].map(str::to_owned);
-    for (at, report) in reports {
-        let mut short = report.as_str();
-        while let Some(rest) = short.strip_suffix("00") {
-            short = rest;
-        }
-        let kind = usize::from_str_radix(&report[..2], 16).expect("a report starts with its number") - 1;
-        // What a mouse says after its buttons is how far it goes. To go there again is not the same, and to stand still
-        // is nothing.
-        let (pressed, is_moving) = if kind == 1 { (&report[..4], short.len() > 4) } else { (short, false) };
-        let is_news = last[kind] != pressed || is_moving;
-        pressed.clone_into(&mut last[kind]);
-        if is_news {
-            if *at != time {
-                words.push(format!("+{}", at - time));
-                time = *at;
-            }
-            words.push(short.to_owned());
-        }
-    }
-    words.join(" ")
 }
 
 /// The file of each layout, and what is typed for every character in it.
@@ -196,7 +168,7 @@ fn layouts(oracle: &mut Oracle) -> Vec<Case> {
         let mut case = Case::new(&*name);
         case.add("file", file.iter().map(|byte| format!("{byte:02X}")).collect::<String>());
         case.add("text", quote(&text));
-        case.add("typed", typed(&seen.reports));
+        case.add("typed", typed(&seen.reports, STARTED));
         cases.push(case);
     }
     cases
@@ -433,6 +405,7 @@ const LONG_LINES: &[&str] = &["DELAY 100", "ENTER", "CTRL c", "MOUSEMOVE 1 2", "
 /// second, so all these are at one.
 const EVENTS: &[(&str, &str, &Events)] = &[
     ("a button lets it go on", "STRING a\nWAIT_FOR_BUTTON_PRESS\nSTRING b", &[(700, "ok")]),
+    ("a button and then the default delay", "DEFAULT_DELAY 100\nWAIT_FOR_BUTTON_PRESS\nENTER", &[(700, "ok")]),
     ("stopped", "HOLD SHIFT\nDELAY 1000\nENTER", &[(300, "ok")]),
     ("stopped between two letters", "DEFAULT_STRING_DELAY 100\nSTRING abcdef", &[(250, "ok")]),
     ("paused and gone on", "STRING a\nDELAY 500\nSTRING b", &[(200, "pause"), (900, "pause")]),

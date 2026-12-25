@@ -8,14 +8,17 @@
 use std::mem::discriminant;
 
 use oxiflipper_design::{
-    Alphabet, Canvas, Dial, Frame, HOLD, Icon, Key, Keyboard, Line, Scroll, Signal, Touch, Turn, Typing, free_name,
+    Alphabet, Dial, Frame, HOLD, Icon, Key, Keyboard, Line, Scroll, Signal, Touch, Turn, Typing, free_name,
     is_same_name, leap, step, within,
 };
-use oxiflipper_ui::{App, Change, Code, Condition, End, Language, Nature, Says, Settings, Shell};
+use oxiflipper_protocol::oxi::Effect;
+use oxiflipper_ui::{App, Change, Code, Condition, End, Language, Nature, NoWork, Says, Settings, Shell, Shown, Work};
 
+mod child;
 mod draw;
 mod poses;
 
+pub use child::Child;
 use draw::Drawing;
 pub use poses::{EXTREMES, MOTIONS, Pose, SCREENS};
 
@@ -613,7 +616,28 @@ impl Edit {
     }
 }
 
+/// Whatever the made-up screens send.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Sending;
+
+impl Work for Sending {
+    fn effect(&self) -> Effect {
+        Effect::Sends
+    }
+
+    fn name(&self) -> &'static str {
+        "gallery.send"
+    }
+}
+
 impl App for Flows {
+    type Work = Sending;
+    type Found = NoWork;
+
+    fn work(&self) -> Option<Sending> {
+        Some(Sending)
+    }
+
     fn nature(&self) -> Nature {
         let Some(screen) = self.stack.last() else { return Nature::STILL };
         let says = match screen {
@@ -665,9 +689,9 @@ impl App for Flows {
         Nature { says, end, is_awaited }
     }
 
-    fn draw(&self, canvas: &mut Canvas<'_>, settings: &Settings) {
+    fn show(&self, to: &mut Shown<'_>, settings: &Settings) {
         if let Some(screen) = self.stack.last() {
-            Drawing { flows: self, settings }.draw(canvas, screen);
+            Drawing { flows: self, settings }.draw(to, screen);
         }
     }
 

@@ -178,7 +178,7 @@ fn a_long_folder_comes_in_parts() {
 }
 
 #[test]
-fn back_stops_a_program_until_the_person_lets_it_go_on() {
+fn a_program_that_back_stopped_hears_who_did_it_and_waits() {
     let (bench, device) = Bench::paired("back", true);
     let ended = job(&bench, &device, "tag.read", json!({}), || {
         bench.flipper.pass(500);
@@ -188,14 +188,26 @@ fn back_stops_a_program_until_the_person_lets_it_go_on() {
     assert_eq!((ended.state(), why(&ended)), (State::Stopped, Code::StoppedByPerson));
 
     let write = || run(&device, "files.write", json!({ "path": "/ext/a.txt", "text": "a" }));
-    // The old messages say nothing of it, and the library finds out why.
+    // A file is saved with old messages, which have no word for it.
     assert_eq!(write(), Err("STOPPED_BY_PERSON"));
-    assert_eq!(run(&device, "tag.read", json!({})), Err("STOPPED_BY_PERSON"));
-    assert_eq!(run(&device, "status", json!({})).expect("it can read")["is_stopped"], true);
+    let refused = device.run("tag.read", json!({}), &mut Wait::for_the_end()).expect_err("it is too soon");
+    assert_eq!((refused.code(), refused.again_after_ms()), ("STOPPED_BY_PERSON", 10_000));
     assert!(run(&device, "files.list", json!({ "path": "/ext" })).is_ok());
 
-    bench.flipper.act(Act::LetGoOn);
+    bench.flipper.pass(10_000);
     assert_eq!(write(), Ok(json!({ "size": 1 })));
+
+    // The display still says that it acts, and it is not there any more. It hears of it when it comes back.
+    device.close();
+    bench.flipper.act(Act::Press(Key::Back));
+    bench.flipper.pass(60_000);
+    let later = bench.device();
+    let last = || run(&later, "history.read", json!({})).expect("it may read")["entries"][0]["number"].clone();
+    let before = last();
+    let refused = later.save("/ext/b.txt", b"b", Save::New).expect_err("it does not know yet");
+    assert_eq!((refused.code(), refused.again_after_ms()), ("STOPPED_BY_PERSON", 0));
+    assert_eq!(last(), before, "it does nothing more, though it is free by now");
+    assert!(later.save("/ext/b.txt", b"b", Save::New).is_ok());
 }
 
 #[test]

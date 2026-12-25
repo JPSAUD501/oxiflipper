@@ -18,15 +18,10 @@
 #define LAST_SETTINGS_PATH "/ext/subghz/assets/last_subghz.settings"
 #define RECORDING_PATH     "/ext/subghz/recording.sub"
 
-// The three functions of the device that this part asks. The ranges are those of furi_hal_subghz.c.
+// The ranges are those of furi_hal_subghz.c.
 bool furi_hal_subghz_is_frequency_valid(uint32_t value) {
     return (value >= 281000000 && value <= 361000000) || (value >= 378000000 && value <= 481000000) ||
            (value >= 749000000 && value <= 962000000);
-}
-
-FS_Error storage_sd_status(Storage* storage) {
-    UNUSED(storage);
-    return FSE_OK;
 }
 
 static float next_float(Words* words) {

@@ -8,7 +8,7 @@ Our firmware runs whole, as the ELF that `cargo firmware` makes, on a computer t
 scripts/emulator/setup.sh       # fetches, patches and builds it, once
 cargo firmware --locked
 scripts/emulator/boot.py target/thumbv7em-none-eabihf/release/oxiflipper \
-  expect:docs/screens/home.landscape.en.png press:ok shot:/tmp/menu.png show
+  expect:docs/screens/home/dolphin.landscape.en.png press:ok shot:/tmp/menu.png show
 ```
 
 [`boot.py`](../../scripts/emulator/boot.py) lists its steps and what each exit code means at its top. The two things to know:
@@ -32,13 +32,23 @@ The model is one person's reading of the same documents and of the same upstream
 
 ## What our patches assume
 
-They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each with its reason. Only the second assumes how the chip behaves. `setup.sh --unassumed` builds a second emulator without it, and `OXIFLIPPER_EMULATOR` picks which one `boot.py` uses. What holds only with that patch is not proven.
+They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each with its reason. The second and the sixth assume how the chip behaves. `setup.sh --unassumed` builds a second emulator without the second, and `OXIFLIPPER_EMULATOR` picks which one `boot.py` uses. What holds only with one of the two is not proven.
 
 1. **Build only this board,** and ask no key server on the way. It changes how it is built, and not what the chip does.
 2. **LPTIM raises its reload flag when the counter goes back to 0,** and not one tick before, at `ARR`. ST's errata says that the flag comes one clock late, and draws it there (**Read** in ES0394 Rev 18, 2.11.3 and its figure 2). Nobody has looked at a chip. Embassy's driver counts a whole period as soon as it sees the flag, so without this patch its time jumps 2 s ahead for one tick, every 2 s. **If the patch is wrong, a firmware that keeps time that way has a wrong clock on every device.** To know, read the flag on one while the counter is at `0xFFFF`. Our clock only reads the counter, and does not need the answer.
 3. **A firmware that sleeps with interrupts on has not halted.** The emulator slows a chip that stopped for good down to a hundredth, and takes a loop around `wfi` for that. Then a key is seen too late, or not at all, and it looks like a mistake of the firmware. This is about the speed of the emulator: if it is wrong, only the computer's time is lost.
 4. **LPTIM does not lose a compare that comes while the model is at work.** That is a race inside the model, and no statement about the chip. Without it an alarm can come up to 2 s late.
 5. **SPI works with DMA.** The model called itself in a way that QEMU refuses, so a transfer that starts with a write to the SPI, as Embassy's do, ended in a bus error. Momentum starts its own at the DMA, and they worked. It sent the next byte before DMA had taken the last one, which no wire is fast enough for. And an overrun stayed after what ST says clears it (**Read** in its driver, `LL_SPI_ClearFlag_OVR`). A firmware that sends at least two bytes more than it receives, both with DMA, waits forever here, and would not on the chip.
+6. **The serial ports work with DMA.** The port never asked DMA for a byte to send, because Momentum writes each one itself. It also called itself, as SPI did, and forgot flags that its clear register does not have (**Read** in RM0434, `USART_ICR`). It handed a damaged byte to DMA like a good one, and the chip does not, unless `DDRE` is on (**Read** in RM0434, `USART_CR3`). One part is assumed: with an interrupt for each byte and DMA both on, **the interrupt comes although DMA takes the byte.** If that is wrong, a port of ours hears a lone byte only when the line goes quiet, and loses nothing. To know, send one byte to a device and see when it is answered.
+
+## The header
+
+[`run.py`](../../scripts/header-test/run.py) plugs things into the header and tells [an example of the firmware](../../firmware/examples/header_console.rs) what to do with them, over the serial port that is on trial itself. Run it when a file in `firmware/src/header`, the board or the revision of Embassy changes. What it cannot say:
+
+- **A transfer on I2C or SPI and a conversion take no time here,** so a job is only dropped between two of them, and never in the middle of one. A serial port takes its time, and is dropped in the middle of a byte.
+- **The reader of 1-Wire keys only moves when somebody looks at the pin,** because upstream's key does nothing else. Ours sleeps, so the example looks for it. That proves the order of the bits and nothing about their time.
+- **An emulated key loses a bit now and then** when the computer is busy, also when each slot of the firmware is right to the third of a microsecond.
+- **Nobody draws too much from the 5 V,** and no wire has noise that nobody asked for.
 
 ## Somebody else's code
 

@@ -48,6 +48,15 @@ impl<'a> Side<'a> {
         Self { words, does: Does::Shows }
     }
 
+    pub const fn words(&self) -> &'a str {
+        self.words
+    }
+
+    /// Whether the key sends, and does not only bring up other keys.
+    pub const fn is_command(&self) -> bool {
+        !matches!(self.does, Does::Shows)
+    }
+
     const fn sends(self, words: &str) -> Option<Aside<'_>> {
         match self.does {
             Does::Shows => None,

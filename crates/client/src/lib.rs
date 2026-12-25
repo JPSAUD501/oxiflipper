@@ -25,6 +25,7 @@ mod generated;
 mod json;
 mod keys;
 mod shell;
+mod words;
 
 pub use connection::Connection;
 pub use device::{Device, Done, Events, Greeting, Wait};
@@ -34,3 +35,4 @@ pub use files::Save;
 pub use generated::*;
 pub use json::{Operation, Operations, Refused, computed, event, job, operations, request, result};
 pub use keys::{Key, Keys};
+pub use words::said;

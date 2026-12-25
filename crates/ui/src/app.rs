@@ -2,16 +2,29 @@
 
 //! What the [`Shell`](crate::Shell) and the screens in it tell each other.
 
-use oxiflipper_design::{Canvas, Pattern, Signal, Touch, system::ASKING};
+use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
+use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 
-use crate::shell::Settings;
+use crate::{
+    shell::Settings,
+    shown::Shown,
+    work::{Place, Told, Work},
+};
 
 /// What the shell runs: the screens, and what they are about.
+///
+/// The areas of the device do not write this. They are each an [`Area`](crate::Area), and the registry makes one of these
+/// from all of them.
 pub trait App {
+    type Work: Work;
+    /// What a work finds.
+    type Found;
+
     /// What the screen that is on is like. It is asked again whenever something changes.
     fn nature(&self) -> Nature;
 
-    fn draw(&self, canvas: &mut Canvas<'_>, settings: &Settings);
+    /// Shows the screen that is on, once. A program reads the same.
+    fn show(&self, to: &mut Shown<'_>, settings: &Settings);
 
     /// `is_ok` is whether the touch does what the picture says OK does. A held Back never gets here.
     fn touch(&mut self, touch: Touch, is_ok: bool, settings: &mut Settings, now: u32) -> Change;
@@ -19,12 +32,47 @@ pub trait App {
     /// The time of this screen is over.
     fn end(&mut self) -> Change;
 
-    /// The person stops the work, or says no to the question. What was found so far stays on the screen. When there is
-    /// nothing to keep, it goes one step back.
+    /// The person stops the work, or says no to the question. It also comes when the work is over and the screen still
+    /// wants it, and when the person stopped the program that asked for the work, also where [`App::nature`] does not say
+    /// that anything goes on. What was found so far stays on the screen. When there is nothing to keep, it goes one step
+    /// back. After this, [`App::work`] is another one or none.
     fn stop(&mut self) -> Change;
 
     /// To the first screen, where nothing goes on.
     fn home(&mut self);
+
+    /// What the screen that is on wants done, for as long as it does. See [`Shell::order`](crate::Shell::order).
+    fn work(&self) -> Option<Self::Work>;
+
+    /// Whose work that is.
+    fn place(&self) -> Place {
+        Place::default()
+    }
+
+    /// See [`Area::begins`](crate::Area::begins).
+    fn begins(&mut self, _: &Self::Work) {}
+
+    /// What a work that it asked for says.
+    fn heard(&mut self, _: &Self::Work, _: Told<Self::Found>) -> Change {
+        Change::Stay
+    }
+
+    /// Does what a program asks for by the name of the operation, on the screen that shows it. That screen wants the work
+    /// for it as soon as it is there. What does nothing yet, or not with this, is a problem, and then nothing changes.
+    fn ask(&mut self, _: &Request<'_>, _: &mut Settings, _: u32) -> Result<Change, ProblemCode> {
+        Err(ProblemCode::Unsupported)
+    }
+
+    /// Opens a screen by its name, such as "infrared.learn", or the one for a file.
+    fn open(&mut self, _: &str, _: Option<&str>, _: &mut Settings, _: u32) -> Result<Change, ProblemCode> {
+        Err(ProblemCode::Unsupported)
+    }
+
+    /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,
+    /// because the screen may be gone after that.
+    fn found(&self) -> JobFound<'_> {
+        JobFound::Unknown
+    }
 }
 
 /// What the shell needs to know about a screen.
@@ -111,7 +159,7 @@ pub enum Change {
     Progress,
     /// Another thing is selected, or was used, on the same screen. What was being sent is over.
     Moved,
-    /// The same, and it gave one command, as a key of a remote does: see [`Shell::command`](crate::Shell::command).
+    /// The same, and it gave one command, as a key of a remote does: see [`Shell::order`](crate::Shell::order).
     Sent,
     /// The keys do something else now, on the same screen. The one that is down has to be pressed again.
     Keys,

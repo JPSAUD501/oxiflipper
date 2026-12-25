@@ -36,7 +36,7 @@ pub use icons::Icon;
 pub use keyboard::{Alphabet, Commands, Keyboard, Typing};
 pub use keys::{Begins, DELAY, HOLD, Key, Keys, REPEAT, TAP, Touch, Turn};
 pub use letters::{Align, LINE, Label, Name, Weight, wrap};
-pub use line::{LONGEST, Line, free_name, is_same_name};
+pub use line::{LONGEST, Line, Text, free_name, is_same_name};
 pub use list::{Detail, List, Row, Rows, leap, step, within};
 pub use message::{Found, Journey, Message, Picture, Progress, Question};
 pub use numerals::{NUMERAL_HEIGHT, numerals_width};

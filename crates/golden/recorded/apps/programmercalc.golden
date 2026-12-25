@@ -1,0 +1,1082 @@
+# Whole numbers from one base to another. An answer may be only Error.
+# Made by tools/codes/calculators.py, from Momentum-Apps 85b0cdb.
+
+[number 0]
+bases: DEC BIN
+typed: 0
+shows: 0
+
+[number 1]
+bases: DEC BIN
+typed: 1
+shows: 1
+
+[number 2]
+bases: DEC BIN
+typed: 2
+shows: 10
+
+[number 3]
+bases: DEC BIN
+typed: 9
+shows: 1001
+
+[number 4]
+bases: DEC BIN
+typed: 10
+shows: 1010
+
+[number 5]
+bases: DEC BIN
+typed: 15
+shows: 1111
+
+[number 6]
+bases: DEC BIN
+typed: 16
+shows: 10000
+
+[number 7]
+bases: DEC BIN
+typed: 255
+shows: 11111111
+
+[number 8]
+bases: DEC BIN
+typed: 256
+shows: 100000000
+
+[number 9]
+bases: DEC BIN
+typed: 65535
+shows: 1111111111111111
+
+[number 10]
+bases: DEC BIN
+typed: 4294967295
+shows: 11111111111111111111111111111111
+
+[number 11]
+bases: DEC BIN
+typed: 4294967296
+shows: 100000000000000000000000000000000
+
+[number 12]
+bases: DEC BIN
+typed: 34359738367
+shows: 11111111111111111111111111111111111
+
+[number 13]
+bases: DEC BIN
+typed: 34359738368
+shows: Error
+
+[number 14]
+bases: DEC BIN
+typed: 9999999999999999
+shows: Error
+
+[number 15]
+bases: DEC BIN
+typed: 41875
+shows: 1010001110010011
+
+[number 16]
+bases: DEC BIN
+typed: 7316
+shows: 1110010010100
+
+[number 17]
+bases: DEC BIN
+typed: 730617917231587
+shows: Error
+
+[number 18]
+bases: DEC BIN
+typed: 453
+shows: 111000101
+
+[number 19]
+bases: DEC BIN
+typed: 29277767085
+shows: 11011010001000101110100010110101101
+
+[number 20]
+bases: DEC BIN
+typed: 1565709933160892
+shows: Error
+
+[number 21]
+bases: DEC BIN
+typed: 52968994726624
+shows: Error
+
+[number 22]
+bases: DEC BIN
+typed: 697
+shows: 1010111001
+
+[number 23]
+bases: DEC BIN
+typed: 2393
+shows: 100101011001
+
+[number 24]
+bases: DEC BIN
+typed: 40619428995
+shows: Error
+
+[number 25]
+bases: DEC BIN
+typed: 810506982112
+shows: Error
+
+[number 26]
+bases: DEC BIN
+typed: 118843725371714
+shows: Error
+
+[number 27]
+bases: DEC BIN
+typed: 3266
+shows: 110011000010
+
+[number 28]
+bases: DEC BIN
+typed: 7
+shows: 111
+
+[number 29]
+bases: DEC BIN
+typed: 12815
+shows: 11001000001111
+
+[number 30]
+bases: DEC BIN
+typed: 14070
+shows: 11011011110110
+
+[number 31]
+bases: DEC BIN
+typed: 262021465
+shows: 1111100111100010000101011001
+
+[number 32]
+bases: DEC BIN
+typed: 6699273039
+shows: 110001111010011101100101101001111
+
+[number 33]
+bases: DEC BIN
+typed: 1055266264355
+shows: Error
+
+[number 34]
+bases: DEC BIN
+typed: 1824241974343640
+shows: Error
+
+[number 35]
+bases: DEC BIN
+typed: 149601622254
+shows: Error
+
+[number 36]
+bases: DEC BIN
+typed: 960972
+shows: 11101010100111001100
+
+[number 37]
+bases: DEC BIN
+typed: 8440762677
+shows: 111110111000110111101000100110101
+
+[number 38]
+bases: DEC BIN
+typed: 3188
+shows: 110001110100
+
+[number 39]
+bases: DEC BIN
+typed: 8095575894901540
+shows: Error
+
+[number 40]
+bases: DEC BIN
+typed: 814
+shows: 1100101110
+
+[number 41]
+bases: DEC HEX
+typed: 0
+shows: 0
+
+[number 42]
+bases: DEC HEX
+typed: 1
+shows: 1
+
+[number 43]
+bases: DEC HEX
+typed: 2
+shows: 2
+
+[number 44]
+bases: DEC HEX
+typed: 9
+shows: 9
+
+[number 45]
+bases: DEC HEX
+typed: 10
+shows: A
+
+[number 46]
+bases: DEC HEX
+typed: 15
+shows: F
+
+[number 47]
+bases: DEC HEX
+typed: 16
+shows: 10
+
+[number 48]
+bases: DEC HEX
+typed: 255
+shows: FF
+
+[number 49]
+bases: DEC HEX
+typed: 256
+shows: 100
+
+[number 50]
+bases: DEC HEX
+typed: 65535
+shows: FFFF
+
+[number 51]
+bases: DEC HEX
+typed: 4294967295
+shows: FFFFFFFF
+
+[number 52]
+bases: DEC HEX
+typed: 4294967296
+shows: 100000000
+
+[number 53]
+bases: DEC HEX
+typed: 34359738367
+shows: 7FFFFFFFF
+
+[number 54]
+bases: DEC HEX
+typed: 34359738368
+shows: 800000000
+
+[number 55]
+bases: DEC HEX
+typed: 9999999999999999
+shows: 2386F26FC0FFFF
+
+[number 56]
+bases: DEC HEX
+typed: 1534379800
+shows: 5B74C718
+
+[number 57]
+bases: DEC HEX
+typed: 507862197
+shows: 1E455CB5
+
+[number 58]
+bases: DEC HEX
+typed: 76200
+shows: 129A8
+
+[number 59]
+bases: DEC HEX
+typed: 1711
+shows: 6AF
+
+[number 60]
+bases: DEC HEX
+typed: 567682
+shows: 8A982
+
+[number 61]
+bases: DEC HEX
+typed: 904123695178
+shows: D281F8C04A
+
+[number 62]
+bases: DEC HEX
+typed: 334474048488068
+shows: 13033CED8C284
+
+[number 63]
+bases: DEC HEX
+typed: 50466696
+shows: 3020F88
+
+[number 64]
+bases: DEC HEX
+typed: 165360053842371
+shows: 9664E344F1C3
+
+[number 65]
+bases: DEC HEX
+typed: 88
+shows: 58
+
+[number 66]
+bases: DEC HEX
+typed: 3633306414921
+shows: 34DF1F02F49
+
+[number 67]
+bases: DEC HEX
+typed: 2670107270760
+shows: 26DAECB9E68
+
+[number 68]
+bases: DEC HEX
+typed: 434080
+shows: 69FA0
+
+[number 69]
+bases: DEC HEX
+typed: 408
+shows: 198
+
+[number 70]
+bases: DEC HEX
+typed: 12
+shows: C
+
+[number 71]
+bases: DEC HEX
+typed: 758944
+shows: B94A0
+
+[number 72]
+bases: DEC HEX
+typed: 115
+shows: 73
+
+[number 73]
+bases: DEC HEX
+typed: 32470005
+shows: 1EF73F5
+
+[number 74]
+bases: DEC HEX
+typed: 73938807
+shows: 4683777
+
+[number 75]
+bases: DEC HEX
+typed: 780162
+shows: BE782
+
+[number 76]
+bases: DEC HEX
+typed: 957813238443074
+shows: 3672045D6AC42
+
+[number 77]
+bases: DEC HEX
+typed: 2833982063919713
+shows: A117DDE384261
+
+[number 78]
+bases: DEC HEX
+typed: 421535169808534
+shows: 17F624E0E8896
+
+[number 79]
+bases: DEC HEX
+typed: 18537829158652
+shows: 10DC2CB8CEFC
+
+[number 80]
+bases: DEC HEX
+typed: 16390249526
+shows: 3D0EF5C36
+
+[number 81]
+bases: DEC HEX
+typed: 124196934
+shows: 7671846
+
+[number 82]
+bases: HEX BIN
+typed: 0
+shows: 0000
+
+[number 83]
+bases: HEX BIN
+typed: 1
+shows: 0001
+
+[number 84]
+bases: HEX BIN
+typed: 2
+shows: 0010
+
+[number 85]
+bases: HEX BIN
+typed: 9
+shows: 1001
+
+[number 86]
+bases: HEX BIN
+typed: A
+shows: 1010
+
+[number 87]
+bases: HEX BIN
+typed: F
+shows: 1111
+
+[number 88]
+bases: HEX BIN
+typed: 10
+shows: 00010000
+
+[number 89]
+bases: HEX BIN
+typed: FF
+shows: 11111111
+
+[number 90]
+bases: HEX BIN
+typed: 100
+shows: 000100000000
+
+[number 91]
+bases: HEX BIN
+typed: FFFF
+shows: 1111111111111111
+
+[number 92]
+bases: HEX BIN
+typed: FFFFFFFF
+shows: 11111111111111111111111111111111
+
+[number 93]
+bases: HEX BIN
+typed: 100000000
+shows: Error
+
+[number 94]
+bases: HEX BIN
+typed: 7FFFFFFFF
+shows: Error
+
+[number 95]
+bases: HEX BIN
+typed: 800000000
+shows: Error
+
+[number 96]
+bases: HEX BIN
+typed: FFFFFFFFFFFFFFFF
+shows: Error
+
+[number 97]
+bases: HEX BIN
+typed: 16865906F594CF
+shows: Error
+
+[number 98]
+bases: HEX BIN
+typed: 168247
+shows: 000101101000001001000111
+
+[number 99]
+bases: HEX BIN
+typed: 3829BF2
+shows: 0011100000101001101111110010
+
+[number 100]
+bases: HEX BIN
+typed: 48E449800
+shows: Error
+
+[number 101]
+bases: HEX BIN
+typed: 10E0
+shows: 0001000011100000
+
+[number 102]
+bases: HEX BIN
+typed: 1BE8
+shows: 0001101111101000
+
+[number 103]
+bases: HEX BIN
+typed: D9294
+shows: 11011001001010010100
+
+[number 104]
+bases: HEX BIN
+typed: B6
+shows: 10110110
+
+[number 105]
+bases: HEX BIN
+typed: 366F94
+shows: 001101100110111110010100
+
+[number 106]
+bases: HEX BIN
+typed: 41D65F45B6
+shows: Error
+
+[number 107]
+bases: HEX BIN
+typed: 28EE8B9E7C
+shows: Error
+
+[number 108]
+bases: HEX BIN
+typed: 10B1E7
+shows: 000100001011000111100111
+
+[number 109]
+bases: HEX BIN
+typed: 1018D7F5
+shows: 00010000000110001101011111110101
+
+[number 110]
+bases: HEX BIN
+typed: 1A87A141CD81B0
+shows: Error
+
+[number 111]
+bases: HEX BIN
+typed: F0D
+shows: 111100001101
+
+[number 112]
+bases: HEX BIN
+typed: 4
+shows: 0100
+
+[number 113]
+bases: HEX BIN
+typed: 300F
+shows: 0011000000001111
+
+[number 114]
+bases: HEX BIN
+typed: 143A6779082C
+shows: Error
+
+[number 115]
+bases: HEX BIN
+typed: ECE30FF
+shows: 1110110011100011000011111111
+
+[number 116]
+bases: HEX BIN
+typed: 1E93A2E0DF084E
+shows: Error
+
+[number 117]
+bases: HEX BIN
+typed: 80CEEC79B3BE
+shows: Error
+
+[number 118]
+bases: HEX BIN
+typed: 2D9BDD11AD49D
+shows: Error
+
+[number 119]
+bases: HEX BIN
+typed: DF
+shows: 11011111
+
+[number 120]
+bases: HEX BIN
+typed: 4C01F500D19
+shows: Error
+
+[number 121]
+bases: HEX BIN
+typed: 29835E7286B1B
+shows: Error
+
+[number 122]
+bases: HEX BIN
+typed: 39AFF44577C
+shows: Error
+
+[number 123]
+bases: HEX BIN
+typed: 7DA13
+shows: 01111101101000010011
+
+[number 124]
+bases: HEX BIN
+typed: 131B
+shows: 0001001100011011
+
+[number 125]
+bases: HEX BIN
+typed: 16A89
+shows: 00010110101010001001
+
+[number 126]
+bases: HEX BIN
+typed: 6C075F0E1D
+shows: Error
+
+[number 127]
+bases: HEX BIN
+typed: 16C83
+shows: 00010110110010000011
+
+[number 128]
+bases: HEX BIN
+typed: 3047816254C3F0
+shows: Error
+
+[number 129]
+bases: HEX BIN
+typed: 6BC5B3B3
+shows: 01101011110001011011001110110011
+
+[number 130]
+bases: HEX BIN
+typed: 80368AE
+shows: 1000000000110110100010101110
+
+[number 131]
+bases: HEX BIN
+typed: E8CB0
+shows: 11101000110010110000
+
+[number 132]
+bases: HEX BIN
+typed: 4145FE39F13D7
+shows: Error
+
+[number 133]
+bases: HEX BIN
+typed: 3A6EF
+shows: 00111010011011101111
+
+[number 134]
+bases: HEX DEC
+typed: 0
+shows: 0
+
+[number 135]
+bases: HEX DEC
+typed: 1
+shows: 1
+
+[number 136]
+bases: HEX DEC
+typed: 2
+shows: 2
+
+[number 137]
+bases: HEX DEC
+typed: 9
+shows: 9
+
+[number 138]
+bases: HEX DEC
+typed: A
+shows: 10
+
+[number 139]
+bases: HEX DEC
+typed: F
+shows: 15
+
+[number 140]
+bases: HEX DEC
+typed: 10
+shows: 16
+
+[number 141]
+bases: HEX DEC
+typed: FF
+shows: 255
+
+[number 142]
+bases: HEX DEC
+typed: 100
+shows: 256
+
+[number 143]
+bases: HEX DEC
+typed: FFFF
+shows: 65535
+
+[number 144]
+bases: HEX DEC
+typed: FFFFFFFF
+shows: 4294967295
+
+[number 145]
+bases: HEX DEC
+typed: 100000000
+shows: 4294967296
+
+[number 146]
+bases: HEX DEC
+typed: 7FFFFFFFF
+shows: 34359738367
+
+[number 147]
+bases: HEX DEC
+typed: 800000000
+shows: 34359738368
+
+[number 148]
+bases: HEX DEC
+typed: FFFFFFFFFFFFFFFF
+shows: 18446744073709551615
+
+[number 149]
+bases: HEX DEC
+typed: F8A88CE1B
+shows: 66748730907
+
+[number 150]
+bases: HEX DEC
+typed: 11BF8650931BA9
+shows: 4995658202422185
+
+[number 151]
+bases: HEX DEC
+typed: 5BC
+shows: 1468
+
+[number 152]
+bases: HEX DEC
+typed: 1CC51478B93
+shows: 1977048599443
+
+[number 153]
+bases: HEX DEC
+typed: 198A6F09DF2986B2
+shows: 1840405485923698354
+
+[number 154]
+bases: HEX DEC
+typed: 4698D43CC531
+shows: 77622209725745
+
+[number 155]
+bases: HEX DEC
+typed: 66EDC78752D
+shows: 7073215051053
+
+[number 156]
+bases: HEX DEC
+typed: EB255BEE8F77
+shows: 258545688678263
+
+[number 157]
+bases: HEX DEC
+typed: 4FEBEC794A0DF05
+shows: 359934784637558533
+
+[number 158]
+bases: HEX DEC
+typed: A217E1
+shows: 10622945
+
+[number 159]
+bases: HEX DEC
+typed: 1F07E4275E1A38
+shows: 8734400772446776
+
+[number 160]
+bases: HEX DEC
+typed: 26680CB9D2149
+shows: 675653311340873
+
+[number 161]
+bases: HEX DEC
+typed: 158E9C
+shows: 1412764
+
+[number 162]
+bases: HEX DEC
+typed: 43BB235BE2
+shows: 290902465506
+
+[number 163]
+bases: HEX DEC
+typed: CE56
+shows: 52822
+
+[number 164]
+bases: HEX DEC
+typed: 3
+shows: 3
+
+[number 165]
+bases: HEX DEC
+typed: 169297D61B
+shows: 96948704795
+
+[number 166]
+bases: HEX DEC
+typed: 1ADC2823E3122
+shows: 472525897085218
+
+[number 167]
+bases: HEX DEC
+typed: 245
+shows: 581
+
+[number 168]
+bases: HEX DEC
+typed: 27BBD42EDFFA9
+shows: 699002755350441
+
+[number 169]
+bases: HEX DEC
+typed: 18
+shows: 24
+
+[number 170]
+bases: HEX DEC
+typed: 12BF16
+shows: 1228566
+
+[number 171]
+bases: HEX DEC
+typed: 248A89CF79
+shows: 156943110009
+
+[number 172]
+bases: HEX DEC
+typed: 1827637C119A
+shows: 26557451866522
+
+[number 173]
+bases: HEX DEC
+typed: 2BBF22899147E0
+shows: 12313579056351200
+
+[number 174]
+bases: HEX DEC
+typed: 5
+shows: 5
+
+[number 175]
+bases: HEX DEC
+typed: 948A023907
+shows: 637970561287
+
+[number 176]
+bases: HEX DEC
+typed: 1D19A
+shows: 119194
+
+[number 177]
+bases: HEX DEC
+typed: 82
+shows: 130
+
+[number 178]
+bases: HEX DEC
+typed: BC6A10481DFA
+shows: 207163725716986
+
+[number 179]
+bases: HEX DEC
+typed: 3F9C2A2DC0
+shows: 273202949568
+
+[number 180]
+bases: HEX DEC
+typed: 6CD1
+shows: 27857
+
+[number 181]
+bases: HEX DEC
+typed: DB7C0C7045
+shows: 942679027781
+
+[number 182]
+bases: HEX DEC
+typed: 30C
+shows: 780
+
+[number 183]
+bases: HEX DEC
+typed: 29DF0BDDE
+shows: 11239734750
+
+[number 184]
+bases: HEX DEC
+typed: B212
+shows: 45586
+
+[number 185]
+bases: BIN DEC
+typed: 0
+shows: 0
+
+[number 186]
+bases: BIN DEC
+typed: 1
+shows: 1
+
+[number 187]
+bases: BIN DEC
+typed: 10
+shows: 2
+
+[number 188]
+bases: BIN DEC
+typed: 1001
+shows: 9
+
+[number 189]
+bases: BIN DEC
+typed: 1010
+shows: 10
+
+[number 190]
+bases: BIN DEC
+typed: 1111
+shows: 15
+
+[number 191]
+bases: BIN DEC
+typed: 10000
+shows: 16
+
+[number 192]
+bases: BIN DEC
+typed: 11111111
+shows: 255
+
+[number 193]
+bases: BIN DEC
+typed: 100000000
+shows: 256
+
+[number 194]
+bases: BIN DEC
+typed: 1111111111111111
+shows: 65535
+
+[number 195]
+bases: BIN DEC
+typed: 111111001111010
+shows: 32378
+
+[number 196]
+bases: BIN DEC
+typed: 100011010
+shows: 282
+
+[number 197]
+bases: BIN DEC
+typed: 111111010101
+shows: 4053
+
+[number 198]
+bases: BIN DEC
+typed: 101
+shows: 5
+
+[number 199]
+bases: BIN DEC
+typed: 11001100
+shows: 204
+
+[number 200]
+bases: BIN DEC
+typed: 100111111001
+shows: 2553
+
+[number 201]
+bases: BIN DEC
+typed: 1000
+shows: 8
+
+[number 202]
+bases: BIN HEX
+typed: 0
+shows: 0
+
+[number 203]
+bases: BIN HEX
+typed: 1
+shows: 1
+
+[number 204]
+bases: BIN HEX
+typed: 10
+shows: 2
+
+[number 205]
+bases: BIN HEX
+typed: 1001
+shows: 9
+
+[number 206]
+bases: BIN HEX
+typed: 1010
+shows: A
+
+[number 207]
+bases: BIN HEX
+typed: 1111
+shows: F
+
+[number 208]
+bases: BIN HEX
+typed: 10000
+shows: 10
+
+[number 209]
+bases: BIN HEX
+typed: 11111111
+shows: FF
+
+[number 210]
+bases: BIN HEX
+typed: 100000000
+shows: 100
+
+[number 211]
+bases: BIN HEX
+typed: 1111111111111111
+shows: FFFF
+
+[number 212]
+bases: BIN HEX
+typed: 101001100111
+shows: A67
+
+[number 213]
+bases: BIN HEX
+typed: 10001
+shows: 11
+
+[number 214]
+bases: BIN HEX
+typed: 101111
+shows: 2F
+
+[number 215]
+bases: BIN HEX
+typed: 1011010010111
+shows: 1697

@@ -43,10 +43,6 @@
         "minimum": 0,
         "maximum": 4294967295,
         "description": "The job that runs, or 0. It is 0 also when `has_card` does not say it."
-      },
-      "is_stopped": {
-        "type": "boolean",
-        "description": "The person stopped this program with Back. It can only read until they let it go on, on the device."
       }
     },
     "required": [
@@ -57,8 +53,7 @@
       "is_charging",
       "has_card",
       "is_locked",
-      "job",
-      "is_stopped"
+      "job"
     ]
   }
 }

@@ -91,6 +91,8 @@ pub struct Moment {
     pub ok_down_for: u32,
     /// The long names that the person already read: see [`Frame::names_read`]. They rest at their end from the start.
     pub names_read: NamesRead,
+    /// Whoever looks reads all of a name at once, as a program does. None has to go by first.
+    pub reads_all: bool,
     /// The mark of a held action is away for now. It blinks when a person only tapped OK.
     pub hides_hold: bool,
     /// What an [`Action::commits`] does is not there yet, because nobody had the time to read what it is about. For
@@ -213,7 +215,7 @@ impl<'f> Canvas<'f> {
 
     /// Whether it did before, on another screen of the same thing.
     pub(crate) fn is_name_read(&self, name: &str) -> bool {
-        self.moment.names_read.has(digest(0, name))
+        self.moment.reads_all || self.moment.names_read.has(digest(0, name))
     }
 
     /// What OK acts on, whose name is drawn here.
@@ -359,7 +361,7 @@ impl<'f> Canvas<'f> {
     }
 
     /// Also just outside of this part.
-    fn is_dark(&self, x: i32, y: i32) -> bool {
+    pub(crate) fn is_dark(&self, x: i32, y: i32) -> bool {
         let (x, y) = (self.part.x + x, self.part.y + y);
         whole(self.turn).contains(x, y) && {
             let (column, row) = turned(self.turn, x as usize, y as usize);
