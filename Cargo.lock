@@ -1598,6 +1598,7 @@ dependencies = [
  "oxiflipper-barcode",
  "oxiflipper-blackjack",
  "oxiflipper-calculator",
+ "oxiflipper-color-guess",
  "oxiflipper-counter",
  "oxiflipper-flappy-bird",
  "oxiflipper-game15",
@@ -1605,16 +1606,20 @@ dependencies = [
  "oxiflipper-jetpack-joyride",
  "oxiflipper-kit",
  "oxiflipper-multi-converter",
+ "oxiflipper-multi-dice",
  "oxiflipper-programmercalc",
  "oxiflipper-qrcode",
  "oxiflipper-resistors",
+ "oxiflipper-rubiks-cube-scrambler",
  "oxiflipper-scorched-tanks",
+ "oxiflipper-slotmachine",
  "oxiflipper-solitaire",
  "oxiflipper-t-rex-runner",
  "oxiflipper-tetris",
  "oxiflipper-videopoker",
  "oxiflipper-voltcalc",
  "oxiflipper-yapinvaders",
+ "oxiflipper-yatzee",
 ]
 
 [[package]]
@@ -1909,6 +1914,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-color-guess"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-table",
+]
+
+[[package]]
 name = "oxiflipper-counter"
 version = "0.1.0"
 dependencies = [
@@ -2154,6 +2171,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-multi-dice"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-table",
+]
+
+[[package]]
 name = "oxiflipper-nfc"
 version = "0.1.0"
 dependencies = [
@@ -2328,6 +2357,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-rubiks-cube-scrambler"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-table",
+]
+
+[[package]]
 name = "oxiflipper-scorched-tanks"
 version = "0.1.0"
 dependencies = [
@@ -2364,6 +2405,18 @@ dependencies = [
  "oxiflipper-stage",
  "oxiflipper-ui",
  "png",
+]
+
+[[package]]
+name = "oxiflipper-slotmachine"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-table",
 ]
 
 [[package]]
@@ -2421,6 +2474,14 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-table"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
 ]
 
 [[package]]
@@ -2497,6 +2558,18 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-yatzee"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-table",
 ]
 
 [[package]]
