@@ -1065,6 +1065,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "object"
+version = "0.40.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dd229a0361b9d0d4396176e02d65897f487eebeab7caa6d443855ee152ca0b9c"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "once_cell"
 version = "1.21.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1154,10 +1163,27 @@ dependencies = [
  "embassy-time-driver",
  "embassy-time-queue-utils",
  "oxiflipper-design",
+ "oxiflipper-firmware-modules",
+ "oxiflipper-infrared",
+ "oxiflipper-modules",
  "oxiflipper-parts",
+ "oxiflipper-signal",
  "oxiflipper-turns",
  "oxiflipper-ui",
  "panic-probe",
+]
+
+[[package]]
+name = "oxiflipper-firmware-modules"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "oxiflipper-badusb",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-infrared",
+ "oxiflipper-signal",
+ "oxiflipper-ui",
 ]
 
 [[package]]
@@ -1207,6 +1233,24 @@ dependencies = [
  "oxiflipper-protocol",
  "prost",
  "serde_json",
+]
+
+[[package]]
+name = "oxiflipper-modules"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "oxiflipper-hash",
+ "proptest",
+]
+
+[[package]]
+name = "oxiflipper-pack"
+version = "0.1.0"
+dependencies = [
+ "object",
+ "oxiflipper-hash",
+ "oxiflipper-modules",
 ]
 
 [[package]]
