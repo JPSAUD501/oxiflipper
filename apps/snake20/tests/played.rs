@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use oxiflipper_design::{Key, Turn};
+use oxiflipper_kit::{App, Card, Language};
+use oxiflipper_snake20::Snake20;
+use oxiflipper_stage::{Slot, Stage};
+
+const SAVE: &str = "snake2.save";
+
+fn stage(slot: Slot, turn: Turn) -> Stage<Snake20> {
+    Stage::new(slot, Language::English, turn)
+}
+
+fn empty() -> Slot {
+    Slot::new(Card::In(&[]))
+}
+
+#[test]
+fn a_game_goes_on_where_it_was_when_the_app_opens_again() {
+    for turn in [Turn::Landscape, Turn::Portrait] {
+        let mut before = stage(empty(), turn);
+        before.press(Key::Ok);
+        before.press(Key::Down);
+        let picture = before.draw();
+        before.tap(Key::Back);
+        // As when the power goes away in the pause: nothing closes the app.
+        let mut after = stage(before.slot().clone(), turn);
+        assert!(!after.app().is_playing());
+        after.tap(Key::Ok);
+        assert!(after.draw() == picture);
+    }
+}
+
+#[test]
+fn a_file_with_no_game_in_it_gives_a_new_one_and_stays_as_it_is() {
+    let mut played = stage(empty(), Turn::Landscape);
+    played.press(Key::Ok);
+    let fresh = played.draw();
+    played.wait(500);
+    played.tap(Key::Back);
+    let good = played.slot().text(SAVE).expect("a game").as_bytes().to_vec();
+    let with = |at: usize, byte: u8| {
+        let mut bytes = good.clone();
+        bytes[at] = byte;
+        bytes
+    };
+    // Short, a cell outside of the field, a length past the last cell and before the first one, no way, no fruit, no
+    // state, and a game that was lost.
+    let files =
+        [good[..951].to_vec(), with(4, 31), with(5, 15), with(935, 2), with(934, 6), with(936, 4), with(938, 99)];
+    for bytes in files.into_iter().chain([with(940, 4), with(940, 3), Vec::new()]) {
+        let mut slot = empty();
+        slot.put(SAVE, &bytes);
+        let mut opened = stage(slot.clone(), Turn::Landscape);
+        opened.press(Key::Back);
+        assert!(opened.has_left());
+        assert_eq!(opened.slot().text(SAVE).map(str::as_bytes), Some(&bytes[..]));
+
+        let mut opened = stage(slot, Turn::Landscape);
+        opened.press(Key::Ok);
+        assert!(opened.draw() == fresh);
+    }
+}
+
+#[test]
+fn what_was_not_saved_is_saved_once_there_is_a_card() {
+    const BETTER: &str = "Filetype: Oxiflipper Snake 2.0 Best\nVersion: 1\nScore: 42\n";
+    const ONE: &str = "Filetype: Oxiflipper Snake 2.0 Best\nVersion: 1\nScore: 1\n";
+    for (card, kept) in [(Card::In(&[]), ONE), (Card::In(&[("best.txt", BETTER)]), BETTER)] {
+        // The last scene has no card, and one fruit is eaten in it.
+        let scene = Snake20::SCENES.last().expect("a scene");
+        let mut stage = Stage::<Snake20>::play(scene, Language::English, Turn::Landscape);
+        stage.change_slot(|slot| *slot = Slot::new(card));
+        stage.press(Key::Back);
+        assert!(stage.has_left());
+        assert_eq!(stage.slot().text("best.txt"), Some(kept));
+        assert!(stage.slot().text(SAVE).is_some());
+    }
+}
+
+/// How long it takes the snake to the first fruit, which is ten cells on.
+#[test]
+fn an_arrow_that_is_held_changes_the_pace() {
+    let time = |held: Option<Key>| {
+        let mut stage = stage(empty(), Turn::Landscape);
+        stage.tap(Key::Ok);
+        if let Some(key) = held {
+            stage.down(key);
+        }
+        (0..1_000)
+            .take_while(|_| {
+                stage.wait(10);
+                stage.felt() == 0
+            })
+            .count()
+    };
+    assert!(time(Some(Key::Right)) * 3 < time(None) * 2);
+    assert!(time(Some(Key::Left)) * 2 > time(None) * 3);
+}

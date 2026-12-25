@@ -1578,9 +1578,13 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-barcode",
  "oxiflipper-counter",
+ "oxiflipper-heap-defence",
  "oxiflipper-kit",
+ "oxiflipper-pong",
  "oxiflipper-qrcode",
+ "oxiflipper-snake20",
  "oxiflipper-tetris",
+ "oxiflipper-zombiez",
 ]
 
 [[package]]
@@ -1746,6 +1750,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-heap-defence"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-hid"
 version = "0.1.0"
 dependencies = [
@@ -1826,6 +1841,17 @@ name = "oxiflipper-parts"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+]
+
+[[package]]
+name = "oxiflipper-pong"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -1928,6 +1954,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-snake20"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-stage"
 version = "0.1.0"
 dependencies = [
@@ -1988,6 +2025,17 @@ name = "oxiflipper-ui"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+]
+
+[[package]]
+name = "oxiflipper-zombiez"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
