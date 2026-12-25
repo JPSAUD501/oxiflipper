@@ -12,6 +12,7 @@ oxiflipper-arkanoid = { path = "../../apps/arkanoid" }
 oxiflipper-barcode = { path = "../../apps/barcode" }
 oxiflipper-counter = { path = "../../apps/counter" }
 oxiflipper-flappy-bird = { path = "../../apps/flappy-bird" }
+oxiflipper-flizzer-tracker = { path = "../../apps/flizzer-tracker" }
 oxiflipper-geometry-flip = { path = "../../apps/geometry-flip" }
 oxiflipper-jetpack-joyride = { path = "../../apps/jetpack-joyride" }
 oxiflipper-qrcode = { path = "../../apps/qrcode" }

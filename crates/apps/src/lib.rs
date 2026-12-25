@@ -18,6 +18,7 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_barcode::Barcode>();
     visit.visit::<oxiflipper_counter::Counter>();
     visit.visit::<oxiflipper_flappy_bird::App>();
+    visit.visit::<oxiflipper_flizzer_tracker::FlizzerTracker>();
     visit.visit::<oxiflipper_geometry_flip::GeometryFlip>();
     visit.visit::<oxiflipper_jetpack_joyride::JetpackJoyride>();
     visit.visit::<oxiflipper_qrcode::QrCode>();

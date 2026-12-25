@@ -20,8 +20,11 @@ fn a_song_of_momentum_sounds_the_same_and_is_saved_the_same() {
         let mut player = Player::default();
         player.play(&song);
         let (mut ticks, mut hash, mut first) = (0, 0x811c_9dc5u32, Vec::new());
-        let samples: Vec<u16> =
-            case.get("samples").split_whitespace().map(|sample| u16::from_str_radix(sample, 16).unwrap()).collect();
+        let samples: Vec<u16> = case
+            .get("samples")
+            .split_whitespace()
+            .map(|sample| u16::from_str_radix(sample, 16).expect("it is hex"))
+            .collect();
         for (piece, sound) in case.get("sound").split_whitespace().enumerate() {
             loop {
                 if player.until_tick >= RATE {
@@ -31,7 +34,7 @@ fn a_song_of_momentum_sounds_the_same_and_is_saved_the_same() {
                     }
                     ticks += 1;
                 }
-                let level = level(player.next(&song).unwrap());
+                let level = level(player.next(&song).expect("it goes on"));
                 if first.len() < samples.len() && (level != 512 || !first.is_empty()) {
                     first.push(level);
                     assert!(samples.starts_with(&first), "{name}: {first:x?} is not {samples:x?}");

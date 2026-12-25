@@ -1580,6 +1580,7 @@ dependencies = [
  "oxiflipper-barcode",
  "oxiflipper-counter",
  "oxiflipper-flappy-bird",
+ "oxiflipper-flizzer-tracker",
  "oxiflipper-geometry-flip",
  "oxiflipper-jetpack-joyride",
  "oxiflipper-kit",

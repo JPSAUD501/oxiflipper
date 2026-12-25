@@ -159,12 +159,21 @@ impl<'a> Source<'a> {
     }
 }
 
-/// Puts the song of a file in the place of this one, which stays as it is when the file cannot be read whole.
-pub fn read_song(files: &mut dyn Files, name: &str, song: &mut Song) -> Result<(), Fault> {
+/// Goes through a file, and says whether there is a song in it that can be opened.
+pub fn check_song(files: &mut dyn Files, name: &str) -> Result<(), Fault> {
     let mut read = |from, into: &mut [u8]| files.read(name, from, into);
-    Source::open(&mut read, SONG_MARK)?.song(None)?;
+    Source::open(&mut read, SONG_MARK)?.song(None)
+}
+
+/// Puts the song of a file in the place of this one. When the card goes away halfway it is a new song, and not half of
+/// one, so a file is checked before this.
+pub fn load_song(files: &mut dyn Files, name: &str, song: &mut Song) -> Result<(), Fault> {
     let mut read = |from, into: &mut [u8]| files.read(name, from, into);
-    Source::open(&mut read, SONG_MARK)?.song(Some(song))
+    let loaded = Source::open(&mut read, SONG_MARK).and_then(|mut source| source.song(Some(song)));
+    if loaded.is_err() {
+        song.clear();
+    }
+    loaded
 }
 
 pub fn read_instrument(files: &mut dyn Files, name: &str) -> Result<Instrument, Fault> {
@@ -223,8 +232,7 @@ impl Bytes {
 
 fn song_bytes(song: &Song) -> impl Iterator<Item = u8> {
     let ([rows, rows_high], [positions, positions_high]) = (song.rows().to_le_bytes(), song.positions().to_le_bytes());
-    let numbers =
-        [song.loop_start, song.loop_end, rows, rows_high, song.speed, song.rate, positions, positions_high];
+    let numbers = [song.loop_start, song.loop_end, rows, rows_high, song.speed, song.rate, positions, positions_high];
     let steps = (0..song.patterns()).flat_map(|pattern| song.pattern(pattern)).flat_map(|step| step.0);
     let instruments = song.instruments();
     SONG_MARK
@@ -242,9 +250,7 @@ fn song_bytes(song: &Song) -> impl Iterator<Item = u8> {
 
 fn save(files: &mut dyn Files, name: &str, over: Over, bytes: impl Iterator<Item = u8>) -> Result<(), Trouble> {
     let mut bytes = bytes.fuse();
-    files.save(name, over, &mut |piece| {
-        piece.iter_mut().zip(bytes.by_ref()).map(|(place, byte)| *place = byte).count()
-    })
+    files.save(name, over, &mut |piece| piece.iter_mut().zip(bytes.by_ref()).map(|(place, byte)| *place = byte).count())
 }
 
 pub fn save_song(files: &mut dyn Files, name: &str, over: Over, song: &Song) -> Result<(), Trouble> {
@@ -268,7 +274,7 @@ pub fn has_kept(files: &mut dyn Files) -> bool {
 
 /// The song that was kept, if there is one, and the file that it is a change of.
 pub fn read_kept(files: &mut dyn Files, song: &mut Song) -> Result<Option<Line>, Fault> {
-    read_song(files, KEPT, song)?;
+    load_song(files, KEPT, song)?;
     let mut read = |from, into: &mut [u8]| files.read(KEPT, from, into);
     let mut source = Source::open(&mut read, SONG_MARK)?;
     source.song(None)?;
@@ -279,7 +285,7 @@ pub fn read_kept(files: &mut dyn Files, song: &mut Song) -> Result<Option<Line>,
     }
     let mut file = Line::default();
     let is_whole = str::from_utf8(name).is_ok_and(|name| name.chars().all(|letter| file.push(letter)));
-    Ok(Some(file).filter(|_| is_whole && !name.is_empty()))
+    Ok((is_whole && !name.is_empty()).then_some(file))
 }
 
 pub fn forget_kept(files: &mut dyn Files) -> Result<(), Trouble> {
@@ -314,6 +320,11 @@ pub fn read_and_save(bytes: &[u8]) -> (Song, Vec<u8>) {
     };
     let source = Source::open(&mut read, SONG_MARK);
     source.and_then(|mut source| source.song(Some(&mut song))).expect("it is a song");
-    let saved = song_bytes(&song).collect();
+    let saved = bytes_of(&song);
     (song, saved)
+}
+
+#[cfg(test)]
+pub fn bytes_of(song: &Song) -> Vec<u8> {
+    song_bytes(song).collect()
 }

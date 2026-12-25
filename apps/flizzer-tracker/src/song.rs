@@ -7,8 +7,6 @@ use oxiflipper_synth::VOICES;
 pub const MOST_ROWS: u16 = 256;
 pub const MOST_POSITIONS: u16 = 256;
 pub const MOST_INSTRUMENTS: u8 = 31;
-/// A file counts them in one byte.
-pub const MOST_PATTERNS: u8 = 255;
 /// The steps of all patterns together: 160 patterns with 64 rows. Every other one of them is in the memory of the app
 /// all the time, so this is what makes a song too large.
 pub const ROOM: usize = 10_240;
@@ -346,8 +344,9 @@ impl Song {
     /// A new pattern after the last one, which has something in it, or it is as good as new itself.
     pub fn add_pattern(&mut self) -> Option<u8> {
         let new = self.patterns;
+        // A file counts them in one byte.
         let size = Size { patterns: new.checked_add(1)?, ..self.size() };
-        if new > MOST_PATTERNS || !size.fits() || new > 0 && self.is_empty(new - 1) {
+        if !size.fits() || new > 0 && self.is_empty(new - 1) {
             return None;
         }
         self.patterns = size.patterns;

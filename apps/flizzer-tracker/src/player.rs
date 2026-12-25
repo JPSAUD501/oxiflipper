@@ -497,7 +497,7 @@ impl Player {
                 0x1 if is_first => track.bend(i32::from(digit)),
                 0x2 if is_first => track.bend(-i32::from(digit)),
                 0x3 if is_first => voice.mix = Mix::from_byte(digit),
-                0x9 if digit > 0 && tick % digit == 0 => {
+                0x9 if digit > 0 && tick.is_multiple_of(digit) => {
                     let volumes = (track.volume, voice.envelope.volume);
                     if let (Some(instrument), last) = (track.instrument, track.last) {
                         self.trigger(number, instrument, last, song);

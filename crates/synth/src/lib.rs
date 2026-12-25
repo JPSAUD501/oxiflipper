@@ -141,14 +141,14 @@ impl Synth {
         voice.went_round = after > TURN;
         voice.at = after & (TURN - 1);
         // It can listen to itself, so this comes after its own turn.
-        let source = Some(voice.sync).filter(|_| voice.is_synced).and_then(|sync| sync.of(own));
+        let source = voice.is_synced.then_some(voice.sync).and_then(|sync| sync.of(own));
         let is_reset = source.is_some_and(|source| self.voices[source].went_round);
         let voice = &mut self.voices[own];
         if is_reset {
             voice.at = 0;
         }
         voice.output = voice.wave.at(before, voice.at, voice.width, &mut voice.noise) - HEIGHT / 2;
-        if let Some(source) = Some(voice.ring).filter(|_| voice.is_ringing).and_then(|ring| ring.of(own)) {
+        if let Some(source) = voice.is_ringing.then_some(voice.ring).and_then(|ring| ring.of(own)) {
             // Each is at most half of HEIGHT, so this fits.
             let output = self.voices[own].output * self.voices[source].output / HEIGHT;
             self.voices[own].output = output;
