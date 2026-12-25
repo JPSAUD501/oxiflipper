@@ -1,0 +1,16 @@
+[package]
+name = "oxiflipper-client"
+description = "The protocol of a Flipper as a program on a computer sees it"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+prost = "0.14.6"
+prost-reflect = { version = "0.16.5", features = ["serde"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[lints]
+workspace = true

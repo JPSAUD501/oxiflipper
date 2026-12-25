@@ -13,6 +13,16 @@ const CAPTURES: &str = "applications/debug/unit_tests/resources/unit_tests/subgh
 /// A long capture of many remotes, and how many messages Momentum's own test expects in it.
 const MANY_REMOTES: (&str, usize) = ("test_random_raw", 328);
 
+/// How many other ways to count a file can ask for with `CounterMode` (`subghz_scene_signal_settings.c`).
+const COUNTER_MODES: [(&str, u32); 4] = [("Nice FloR-S", 2), ("CAME Atomo", 3), ("Alutech AT-4N", 2), ("KeeLoq", 6)];
+
+/// What "Counter Incr." in the radio settings offers (`subghz_scene_radio_settings.c`), the first three to everyone and
+/// the others in debug mode.
+const COUNTER_STEPS: [i32; 17] = [1, 2, 3, 4, 5, 10, 50, 65535, -2147483647, 0, -1, -2, -3, -4, -5, -10, -50];
+
+/// Enough for each `CounterMode` to start again.
+const PRESSES: usize = 7;
+
 #[derive(Deserialize)]
 struct Protocols {
     protocols: Vec<Protocol>,
@@ -90,7 +100,7 @@ struct Encoded {
     #[serde(default)]
     after: String,
     #[serde(default = "yes")]
-    has_button: bool,
+    has_buttons: bool,
 }
 
 fn yes() -> bool {
@@ -130,8 +140,19 @@ pub fn record(oracle: &mut Oracle, book: &mut Book) {
             remotes.push((name.clone(), message.file.clone()));
         }
     }
+    for protocol in &protocols.protocols {
+        let is_recorded = if protocol.can_be_sent {
+            remotes.iter().any(|(_, file)| protocol_of(file) == protocol.protocol)
+        } else {
+            captures.messages.iter().any(|(_, message)| message.protocol == protocol.protocol)
+        };
+        if !is_recorded {
+            oracle.note(format!("nothing is recorded of {}", protocol.protocol));
+        }
+    }
     book.write("subghz/captures", captures.cases);
     book.write("subghz/encode", encode(oracle, &remotes));
+    book.write("subghz/presses", presses(oracle, &protocols.protocols, &remotes));
     book.write("subghz/files", files(oracle));
 }
 
@@ -189,6 +210,19 @@ fn raw_pulses(file: &str) -> Vec<i32> {
         .collect()
 }
 
+/// Momentum has no capture of X10 and cannot send it, so these are made from the description in its `x10.c`.
+fn x10(messages: &[u32]) -> Vec<i32> {
+    let mut pulses = Vec::new();
+    for message in messages {
+        pulses.extend([9600, -4800]);
+        for bit in (0..32).rev() {
+            pulses.extend([600, if message >> bit & 1 == 1 { -1800 } else { -600 }]);
+        }
+        pulses.extend([600, -43200]);
+    }
+    pulses
+}
+
 struct Captures {
     cases: Vec<Case>,
     messages: Vec<(String, Message)>,
@@ -198,9 +232,17 @@ struct Captures {
 fn captures(oracle: &mut Oracle) -> Captures {
     let mut captures = Captures { cases: Vec::new(), messages: Vec::new() };
     let mut seen = BTreeSet::new();
-    for path in files_in(&oracle.momentum(CAPTURES)) {
-        let name = path.file_stem().and_then(|name| name.to_str()).expect("the names are plain").to_owned();
-        let pulses = raw_pulses(&read(&path));
+    let mut signals: Vec<(String, Vec<i32>)> = files_in(&oracle.momentum(CAPTURES))
+        .iter()
+        .map(|path| {
+            let name = path.file_stem().and_then(|name| name.to_str()).expect("the names are plain");
+            (name.to_owned(), raw_pulses(&read(path)))
+        })
+        .collect();
+    // The first and the last button, and those of a dimmer.
+    signals.push(("made-up X10".to_owned(), x10(&[0x609F_00FF, 0x24DB_7887])));
+    signals.push(("made-up X10 dimmer".to_owned(), x10(&[0x609F_9867, 0x609F_8877])));
+    for (name, pulses) in signals {
         if pulses.is_empty() {
             continue;
         }
@@ -332,18 +374,19 @@ fn remotes(oracle: &mut Oracle, keys: &[Key]) -> Vec<(String, String)> {
     }
     wanted.push(format!("KeeLoq {SERIAL} 0x41 0 AN-Motors"));
     wanted.push(format!("KeeLoq {SERIAL} 0x41 0 HCS101"));
-    for (protocol, serial, makers) in [
-        ("Star Line", "0x1A3456", ["Test_Simple", "Test_Normal"].as_slice()),
-        ("Nice FloR-S", "0x1A34567", &["flor", "one"]),
-        ("Alutech AT-4N", "0x1A345678", &[""]),
-        ("CAME Atomo", "0x1A345678", &[""]),
-        ("Somfy Telis", "0x1A3456", &[""]),
-        ("Security+ 2.0", "0x1A345678", &[""]),
-        ("Phoenix_V2", "0x1A345678", &[""]),
+    // The button is one that the remotes of that protocol have, or the keys of the Flipper would not lead to another.
+    for (protocol, serial_and_button, makers) in [
+        ("Star Line", "0x1A3456 0x2", ["Test_Simple", "Test_Normal"].as_slice()),
+        ("Nice FloR-S", "0x1A34567 0x2", &["flor", "one"]),
+        ("Alutech AT-4N", "0x1A345678 0x44", &[""]),
+        ("CAME Atomo", "0x1A345678 0x2", &[""]),
+        ("Somfy Telis", "0x1A3456 0x2", &[""]),
+        ("Security+ 2.0", "0x1A345678 0x68", &[""]),
+        ("Phoenix_V2", "0x1A345678 0x2", &[""]),
     ] {
         for maker in makers {
             for counter in ["0x41", "0xFFFF"] {
-                wanted.push(format!("\"{protocol}\" {serial} 0x2 {counter} 0 \"{maker}\""));
+                wanted.push(format!("\"{protocol}\" {serial_and_button} {counter} 0 \"{maker}\""));
             }
         }
     }
@@ -357,18 +400,31 @@ fn remotes(oracle: &mut Oracle, keys: &[Key]) -> Vec<(String, String)> {
     }
 
     // Momentum hears these, and has no way to make one. So they are made from its own functions.
-    for (maker, learning) in [("Test_Serial_2", "2"), ("Test_Serial_3", "3")] {
+    type KeyOfOne = fn(&str, KeeLoq) -> String;
+    let itself: KeyOfOne = |key, _| key.to_owned();
+    let backwards: KeyOfOne = |key, _| format!("{:016X}", hex(key).swap_bytes());
+    let normal: KeyOfOne = |_, answer| answer.normal;
+    for (name, protocol, maker, key_of_one) in [
+        ("KeeLoq of Test_Serial_2", "KeeLoq", "Test_Serial_2", (|_, answer| answer.magic_serial_2) as KeyOfOne),
+        ("KeeLoq of Test_Serial_3", "KeeLoq", "Test_Serial_3", |_, answer| answer.magic_serial_3),
+        ("KeeLoq of Test_Any that learns as 1", "KeeLoq", "Test_Any", itself),
+        ("KeeLoq of Test_Any that learns as 1, with the key backwards", "KeeLoq", "Test_Any", backwards),
+        ("KeeLoq of Test_Any that learns as 2", "KeeLoq", "Test_Any", normal),
+        ("KeeLoq of Test_Any that learns as 3", "KeeLoq", "Test_Any", |_, answer| answer.secure),
+        ("KeeLoq of Test_Any that learns as 4", "KeeLoq", "Test_Any", |_, answer| answer.magic_xor_1),
+        ("Star Line of Test_Any that learns as 1", "Star Line", "Test_Any", itself),
+        ("Star Line of Test_Any that learns as 2", "Star Line", "Test_Any", normal),
+    ] {
         let key = keys.iter().find(|key| key.name == maker).expect("it is in the list");
-        let fixed: u32 = 0x21A3_4567;
-        let plain: u32 = 0x2167_0041;
+        let (fixed, plain): (u32, u32) =
+            if protocol == "KeeLoq" { (0x21A3_4567, 0x2167_0041) } else { (0x021A_3456, 0x0256_0041) };
         let mut ask = |data: u32, key: &str| {
             oracle.ask::<KeeLoq>(&format!("subghz keeloq {data:08X} {key} 00000000")).expect("it has no troubles")
         };
-        let answer = ask(fixed, &key.key);
-        let own = if learning == "2" { answer.magic_serial_2 } else { answer.magic_serial_3 };
+        let own = key_of_one(&key.key, ask(fixed, &key.key));
         let hop = hex(&ask(plain, &own).encrypted);
         let code = (u64::from(fixed) << 32 | hop).reverse_bits();
-        remotes.push((format!("KeeLoq of {maker}"), key_file("KeeLoq", 64, code) + &format!("Manufacture: {maker}\n")));
+        remotes.push((name.to_owned(), key_file(protocol, 64, code) + &format!("Manufacture: {maker}\n")));
     }
     let key = keys.iter().find(|key| key.name == "Kingates_Stylo4k").expect("it is in the list");
     let fixed: u64 = 0x001C_9037_F0C8_0000;
@@ -383,14 +439,40 @@ fn remotes(oracle: &mut Oracle, keys: &[Key]) -> Vec<(String, String)> {
         key_file("KingGates Stylo4k", 89, fixed) + &format!("Data: {}\n", spaced(hop)),
     ));
 
-    // How the counter goes on is a setting of the file.
-    let simple = remotes.iter().find(|(_, file)| file.contains("Test_Simple")).map(|(_, file)| file.clone());
-    for mode in 1..=6 {
-        if let Some(file) = &simple {
-            remotes.push((format!("counter mode {mode}"), format!("{file}CounterMode: {mode}\n")));
+    // Momentum has no capture of these, or none with this field.
+    for (name, protocol, bits, key, rest) in [
+        ("made-up Cham_Code of 7 bits", "Cham_Code", 7, 0x35, ""),
+        ("made-up Cham_Code of 8 bits", "Cham_Code", 8, 0xA9, ""),
+        ("made-up Cham_Code of 9 bits", "Cham_Code", 9, 0x135, ""),
+        ("made-up Elplast", "Elplast", 18, 0x1_A346, ""),
+        // The last 16 bits are a checksum. Channel 2 has a polynomial of its own.
+        ("made-up Honeywell Sec on channel 8", "Honeywell Sec", 64, 0xFFFE_8123_4580_8B86, ""),
+        ("made-up Honeywell Sec on channel 2", "Honeywell Sec", 64, 0xFFFE_2A12_3404_A970, ""),
+        ("made-up Princeton with its Guard_time", "Princeton", 24, 0x95_D5D4, "TE: 400\nGuard_time: 20\n"),
+    ] {
+        remotes.push((name.to_owned(), key_file(protocol, bits, key) + rest));
+    }
+
+    for (protocol, modes) in COUNTER_MODES {
+        let file = one_of(&remotes, protocol).expect("we made one").to_owned();
+        for mode in 1..=modes {
+            remotes.push((format!("{protocol} with CounterMode {mode}"), with_mode(&file, mode)));
         }
     }
     remotes
+}
+
+/// The file of a remote of this protocol, and if we can one that we made, because its counter is low and its keys are ours.
+fn one_of<'a>(remotes: &'a [(String, String)], protocol: &str) -> Option<&'a str> {
+    remotes
+        .iter()
+        .filter(|(_, file)| protocol_of(file) == protocol)
+        .min_by_key(|(name, _)| !name.starts_with("new "))
+        .map(|(_, file)| file.as_str())
+}
+
+fn with_mode(file: &str, mode: u32) -> String {
+    format!("{file}CounterMode: {mode}\n")
 }
 
 fn hex(text: &str) -> u64 {
@@ -444,7 +526,7 @@ fn encode(oracle: &mut Oracle, remotes: &[(String, String)]) -> Vec<Case> {
         // Another key of the Flipper is another button of the remote.
         for (number, key) in [(1, "up"), (2, "down"), (3, "left"), (4, "right")] {
             if let Ok(pressed) = oracle.ask::<Encoded>(&format!("{question} {number}"))
-                && pressed.has_button
+                && pressed.has_buttons
                 && pressed.status == 0
                 && pressed.after != encoded.after
             {
@@ -454,6 +536,81 @@ fn encode(oracle: &mut Oracle, remotes: &[(String, String)]) -> Vec<Case> {
         cases.push(case);
     }
     cases
+}
+
+/// How one remote of each protocol goes on from press to press, for all that a person can choose.
+fn presses(oracle: &mut Oracle, protocols: &[Protocol], remotes: &[(String, String)]) -> Vec<Case> {
+    let mut cases = Vec::new();
+    for protocol in protocols {
+        let Some(file) = one_of(remotes, &protocol.protocol) else { continue };
+        let mut case = Case::new(&protocol.protocol);
+        case.add("file", quote(&bytes(body(file))));
+
+        let counter = read_out(oracle, file, "Cnt:");
+        let moves = press(oracle, file, 0, 1).is_some_and(|after| read_out(oracle, &after, "Cnt:") != counter);
+        if let Some(counter) = counter.filter(|_| moves) {
+            case.add("counter", counter);
+            for step in COUNTER_STEPS {
+                case.add(&format!("step {step}"), counters(oracle, file, step));
+            }
+            let modes =
+                COUNTER_MODES.iter().find(|(name, _)| *name == protocol.protocol).map_or(0, |(_, modes)| *modes);
+            for mode in 1..=modes {
+                case.add(&format!("mode {mode}"), counters(oracle, &with_mode(file, mode), 1));
+            }
+        }
+        let has_buttons = add_buttons(oracle, &mut case, file);
+        if moves || has_buttons {
+            cases.push(case);
+        }
+    }
+    cases
+}
+
+fn counters(oracle: &mut Oracle, file: &str, step: i32) -> String {
+    let mut file = file.to_owned();
+    let mut counters = Vec::new();
+    for _ in 0..PRESSES {
+        file = press(oracle, &file, 0, step).expect("it was sent before");
+        counters.push(read_out(oracle, &file, "Cnt:").expect("it was shown before"));
+    }
+    counters.join(" ")
+}
+
+/// Which button Up, Down, Left and Right make of the one that the remote has, and of each that comes out of that.
+fn add_buttons(oracle: &mut Oracle, case: &mut Case, file: &str) -> bool {
+    let mut found: Vec<(String, String)> =
+        read_out(oracle, file, "Btn:").map(|button| (button, file.to_owned())).into_iter().collect();
+    let mut next = 0;
+    while let Some((button, file)) = found.get(next).cloned() {
+        next += 1;
+        let mut buttons = Vec::new();
+        for key in 1..=4 {
+            let after = press(oracle, &file, key, 1);
+            let other = after.and_then(|after| read_out(oracle, &after, "Btn:").map(|other| (other, after)));
+            buttons.push(other.as_ref().map_or("-".to_owned(), |(other, _)| other.clone()));
+            found.extend(other.filter(|(other, _)| found.iter().all(|(known, _)| known != other)));
+        }
+        if buttons.iter().all(|other| other == "-") {
+            return false;
+        }
+        case.add(&format!("button {button}"), buttons.join(" "));
+    }
+    !found.is_empty()
+}
+
+/// The file after a key was pressed, or none when only OK sends this remote.
+fn press(oracle: &mut Oracle, file: &str, key: u32, step: i32) -> Option<String> {
+    let question = format!("subghz encode {} {key} {step}", quote(&bytes(file)));
+    let encoded: Encoded = oracle.ask(&question).ok()?;
+    (encoded.has_buttons && encoded.status == 0).then_some(encoded.after)
+}
+
+/// The word after a label, in what a person reads of this file.
+fn read_out(oracle: &mut Oracle, file: &str, label: &str) -> Option<String> {
+    let shown: Shown = oracle.ask(&format!("subghz show {}", quote(&bytes(file)))).ok()?;
+    let (_, rest) = shown.text.split_once(label)?;
+    rest.split_whitespace().next().map(str::to_owned)
 }
 
 fn add_heard(case: &mut Case, message: &Message, sent: &str) {

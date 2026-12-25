@@ -5,9 +5,11 @@
 
 #![forbid(unsafe_code)]
 
+mod badusb;
 mod format;
 mod infrared;
 mod lfrfid;
+mod nfc;
 mod oracle;
 mod subghz;
 
@@ -19,10 +21,12 @@ use oxiflipper_golden::{Case, Golden};
 type Record = fn(&mut Oracle, &mut Book);
 
 const AREAS: &[(&str, Record)] = &[
+    ("badusb", badusb::record),
     ("format", format::record),
     ("infrared", infrared::record),
     ("lfrfid", lfrfid::record),
     ("subghz", subghz::record),
+    ("nfc", nfc::record),
 ];
 
 const COMMENT: &str = "The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
@@ -34,6 +38,11 @@ fn main() {
     let mut book = Book::default();
     for (name, record) in AREAS {
         if wanted.is_empty() || wanted.iter().any(|area| area == name) {
+            // So that a file that is no longer written does not stay behind.
+            let folder = oxiflipper_golden::folder().join(name);
+            if folder.exists() {
+                std::fs::remove_dir_all(folder).expect("the folder can be emptied");
+            }
             record(&mut oracle, &mut book);
         }
     }

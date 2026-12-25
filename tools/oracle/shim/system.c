@@ -76,7 +76,15 @@ void furi_log_print_format(FuriLogLevel level, const char* tag, const char* form
     UNUSED(format);
 }
 
+void* oracle_bluetooth(void);
+
+void furi_log_print_raw_format(FuriLogLevel level, const char* format, ...) {
+    UNUSED(level);
+    UNUSED(format);
+}
+
 void* furi_record_open(const char* name) {
+    if(strcmp(name, "bt") == 0) return oracle_bluetooth();
     furi_check(strcmp(name, RECORD_STORAGE) == 0, "a record that the oracle does not have");
     return (void*)name;
 }

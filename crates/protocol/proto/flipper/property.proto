@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// What the device says about itself, by name.
+syntax = "proto3";
+package PB_Property;
+
+message GetRequest {
+  string key = 1;
+}
+
+message GetResponse {
+  string key = 1;
+  string value = 2;
+}

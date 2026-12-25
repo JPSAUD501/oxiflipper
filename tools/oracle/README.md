@@ -1,7 +1,8 @@
 # The oracle
 
 Momentum's own C, built for a computer, as the judge of our protocols. Someone asks it what a signal means or how a
-message is sent, and it answers what a Flipper with Momentum would. It is never part of the firmware.
+message is sent, and it answers what a Flipper with Momentum would. It is never part of the firmware. Momentum's captures
+alone say too little: many come without the values in them, and 20 of the 25 protocols of 125 kHz cards have none.
 
 The answers that our tests need are recorded in [`crates/golden/recorded`](../../crates/golden/recorded). So `cargo test`
 needs neither C nor Momentum. Only someone who wants new answers builds this.
@@ -39,15 +40,27 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `lfrfid write NAME DATA` | the words that go into a blank T5577 and a blank EM4305 |
 | `lfrfid protocols`, `lfrfid file FILE` | as for infrared, with `.rfid` files |
 | `subghz decode all\|NAME PULSES...` | the messages heard: the texts a person reads and the file it is saved as |
-| `subghz encode FILE [KEY]` | what a `.sub` file sends, and the file after it. A key of 1 to 4 is Up, Down, Left, Right |
+| `subghz encode FILE [KEY [STEP]]` | what a `.sub` file sends while the key is held, and the file after it. A key of 0 to 4 is OK, Up, Down, Left, Right. The step is how far a counter goes, 1 if nobody says |
 | `subghz show FILE` | what a person reads after opening it, and the file that saves it again |
 | `subghz create NAME SERIAL BUTTON COUNTER [SEED] [MAKER]` | the file of a new remote |
 | `subghz keeloq DATA KEY SEED` | the cipher, and the key of one remote for each way of learning |
 | `subghz protocols`, `subghz keys` | the protocols of the firmware, in order, and our made-up keys |
+| `badusb run usb\|bluetooth LAYOUT SCRIPT EVENTS...` | what a script types: each report with its time, and how it ended. An empty layout is the built-in one. An event is `500:ok`, `pause`, `connect`, `disconnect` or `lamps=1` |
+| `badusb describe usb\|bluetooth` | how the keyboard describes itself to a computer |
+| `nfc file FILE` | the card in an `.nfc` file, the file that saves it again, and if that one opens as the same card |
+| `nfc blanks`, `nfc blank NAME` | the blank cards that the app offers, with a made-up UID |
+| `nfc parse KIND BYTES` | what is kept of a card's answer. A kind is `ats`, `iso15693_system_info`, `desfire_key_settings` or `desfire_file_settings` |
+| `nfc crc KIND BYTES` | the two bytes that go after them. A kind is `iso14443a`, `iso14443b`, `iso13239`, `picopass` or `felica` |
+| `nfc crypto1 KEY UID NT NR FRAME [nested]` | the login of a MIFARE Classic reader, and one more frame |
+| `nfc nonce NONCE STEPS` | the nonce that comes that many steps later, and if it is one of the weak ones |
+| `nfc access BLOCK BITS` | what each key of a MIFARE Classic may do with a block |
+| `nfc version BYTES` | which Ultralight or NTAG answers that to GET_VERSION |
+| `nfc felica KEY CHALLENGE COUNTER BLOCKS DATA` | the session key and the signatures of a FeliCa Lite-S |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
 An answer can also have:
 
+- `refused`: the request is wrong, such as an address that the protocol has no room for. Nothing is cut to fit.
 - `crash` and `at`: Momentum stopped the device there, or took more than 20 seconds.
 - `asserts`: a `furi_assert` that does not hold. The firmware people install leaves these checks out and goes on, so the
   oracle does too.
@@ -81,18 +94,55 @@ and one digit per pulse that says which value it is.
 - **`lfrfid/files`**: the card in the file or `none`, and the file that saves it again. A space in a name is written `_`,
   except inside of files.
 - **`subghz/protocols`**: in the order in which they listen. The first one that knows a signal takes it, and all start again.
-- **`subghz/keys`**: the keys of makers, **all made up by us**. They open nothing. Real ones are not here and must not come
-  here. A real name is there when Momentum treats that name in a way of its own. The tables of Nice FloR-S and Alutech AT-4N
-  are made up too, in [`src/subghz.c`](src/subghz.c), so the serial and the counter of a real capture come out wrong, and
+- **`subghz/keys`**: the keys of makers, **all made up by us**. They open nothing. Real ones are not here and must not
+  come here. The real names are all those that `keeloq.c` and `kinggates_stylo_4k.c` treat in a way of their own, but
+  for AN-Motors and HCS101, which have no key. How each one learns is made up too. So are the tables of Nice FloR-S and
+  Alutech AT-4N, in [`src/subghz.c`](src/subghz.c): the serial and the counter of a real capture come out wrong, and
   those of a remote we made come out right.
 - **`subghz/keeloq`**: the name is the data, the key and the seed.
 - **`subghz/captures`**: a message in one of Momentum's captures, cut to the shortest piece that still says it. `brief` is
   its line in the list of what was heard. `file` starts at the line `Protocol`: what comes before is always the same.
-- **`subghz/encode`**: what a remote sends for one press: `before`, then `rounds` times `round`, then `end`. `after` is the
-  file when sending changed it, which is how a rolling code goes on. `text` is what a person reads before that, and
-  `heard_text` what Momentum reads in the signal. `heard` is there when it is not the file. `heard_at_percent` says how much
-  shorter or longer all pulses can be, in steps of 4. `up`, `down`, `left` and `right` are the file after another button.
+  Momentum has no capture of X10, so we made its signals from the description in `x10.c`.
+- **`subghz/encode`**: what a remote sends while the key is held: `before`, then `rounds` times `round`, then `end`. When
+  the key is let go, the app stops at once, in the middle of a round too, so `rounds` is only the most that it sends. It
+  asks for 200 repeats (`subghz_txrx_tx_start`), and in some protocols a repeat has more than one round. Hormann HSM takes
+  10 whatever it is asked. The command line and scripts ask for a number of their own. `after` is the file when sending
+  changed it, which is how a rolling code goes on. `text` is what a person reads before that, and `heard_text` what
+  Momentum reads in the signal. `heard` is there when it is not the file. `heard_at_percent` says how much shorter or longer
+  all pulses can be before nobody hears the remote or another protocol takes it first. Only 60 to 140 was tried, in steps
+  of 4, so a range that ends there can go on. `up`, `down`, `left` and `right` are the file while that key is held, where
+  it is not the one of OK. When the key is let go, the app puts the first button back (`subghz_scene_transmitter.c`).
+- **`subghz/presses`**: how one remote of each protocol goes on. `counter` is the one it starts with, as a person reads
+  it, and the others are the counters after each of seven presses. `step` is "Counter Incr." in the radio settings: +1,
+  +2 and +3 for everyone, and the others in debug mode, where 65535 is called OVFL and -2147483647 OFEX. `mode` is a
+  line `CounterMode` in the file, which does not look at the step. `button` says which button Up, Down, Left and Right
+  make of that one, for each button that can be reached from the one in the file. A key that has none sends the first
+  button again. A `-` is a message without a button: the programming mode of a FAAC. Without these lines only OK sends.
+  KeeLoq has other buttons on the last key for some makers: see `right` in `subghz/encode`.
 - **`subghz/files`**: what Momentum takes for a good file.
+- **`badusb/describe`**: the descriptors by cable, and what a computer reads by Bluetooth. The `address` is as the radio
+  has it, last byte first.
+- **`badusb/identity`**: who the device says it is after the first line of a script.
+- **`badusb/layouts`**: a `.kl` file, every character that it has a key for, and what `STRING` types for them.
+- **`badusb/demos`**, **`badusb/commands`**: what a script types. Each word of `typed` is a report without the zeros at its
+  end, by Bluetooth too with its number first: 1 for keys, 2 for the mouse, 3 for media. `+100` is a time in milliseconds
+  that goes by. A report that repeats the last one of its number is left out. An `event` has its time from the start of
+  the script. `line` and `error` count lines as Momentum does, without the empty ones.
+- **`nfc/captures`**, **`nfc/files`**: a file and the card in it, or `none`. `saved` starts at the line `Device type`: what
+  comes before is always the same. `opened_again` is there when that file gives another card. `short_name` is there when it
+  is not the name. The captures are Momentum's, and the others are made up by us.
+- **`nfc/blanks`**: the same, for a blank card. The ones with more than 5,000 bytes are left out: they have more zeros.
+- **`nfc/answers`**: the kind of answer and its bytes, and the lines of a file that keep it. An ATS comes with the lines of
+  ISO14443-3A before it, which are zeros here.
+- **`nfc/crypto1`**: the name is the key, the UID, the nonce of the card, the nonce of the reader, and a frame. `nonce` is
+  what the card sends in a nested login, `reader` the 8 bytes that the reader sends, `card` the 4 that prove the card. A
+  digit of `parity` is the bit that goes after each byte, which is encrypted too. The first case is the example that the
+  tool mfkey64 is published with.
+- **`nfc/access`**: C1 C2 C3 of the four places of a sector, or of each, and the number of the block. `a` and `b` are the two
+  keys. `value` says that Momentum takes it for a block with a value.
+- **`nfc/felica`**: the name is the card key, the challenge, the write counter, the blocks and what is in them. `read_mac`
+  signs what the card reads out, and `write_mac` a write of the first 16 bytes.
+- **`nfc/crc`**, **`nfc/nonces`**, **`nfc/versions`**: as in the table above.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -102,10 +152,29 @@ They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we ar
 - 32 bits, unsigned `char`, short enums and floats that never become doubles.
 - Memory that starts as zeros, and Momentum's own `printf`, which rounds in its own way.
 - Each request has a process of its own, so none sees what another one left.
+- Chance gives 1, 2, 3 and so on, and the clock always says the same.
 
-What it does not have: the workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and leaves out of
-its list (weather, TPMS, POCSAG), the radios and anything that waits. ARM can join a multiplication and an addition of
-floats into one step with one rounding, and x86 does not, so the last digit of a float can differ. `strtof` is glibc's.
+Bad KB is the one worker that is here, with [a clock](shim/worker.c) that only goes by while it waits, and [a
+computer](shim/computer.c) that takes each report at once. So the times are those that the script asks for, and not how
+fast a real computer listens. It never answers `SET_REPORT`, because the interface refuses it.
+
+C also lets a program read past an array or before a variable is set, and the oracle does not see that. Such an answer
+changes with the build. So this has to leave no difference in git:
+
+```sh
+make -C tools/oracle -B -j8 record OPTIMIZE=-O0 UNSET=zero
+make -C tools/oracle -B -j8 # the usual build again. Without -B, make sees nothing to do
+```
+
+What it does not have: the other workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and leaves out
+of its list (weather, TPMS, POCSAG), a conversation with an NFC card (pollers, listeners, the blocks of ISO14443-4), the
+plugins that read the cards of transport companies, the radios and anything that waits. Nor what the sub-GHz app keeps
+in memory from one press to the next, such as the way back from the programming mode of a BFT or a FAAC. "Edit counter" of
+the app is a few presses with steps of its own (`subghz_scene_signal_settings.c`): the oracle answers each, and none is
+recorded.
+
+ARM can join a multiplication and an addition of floats into one step with one rounding, and x86 does not, so the last
+digit of a float can differ. `strtof` is glibc's.
 
 To add a library, list its files in the [`Makefile`](Makefile), an area in [`src`](src) and its questions in
 [`recorder`](recorder/src). A call to the hardware does not link until someone decides in [`shim`](shim) what it does.
@@ -133,19 +202,90 @@ Each has an input that shows it. We decide case by case whether to do the same.
 - **An IoProxXSF card with many ones in a row is not heard.** The reader counts 6 waves per bit where there are 6.4, so it
   finds one bit too many in a run of 11 or 12. `0100FF80` and `0101FFF0` are such cards. The parts of the card are
   separated by a one, which joins them.
+- **Both parities of a Pyramid card are chance.** `protocol_pyramid_get_parity` counts from a number that nobody set, and
+  `protocol_pyramid_add_wiegand_parity` skips 12 bytes where it wants to skip 12 bits, so it reads 9 bytes past its array of
+  3. The checksum is over the wrong bit, so Momentum hears the card, but a door that looks at the parity does not have to.
+  `lfrfid write Pyramid 1A008564` gave `082A9245` or `082A91A7` as block 4, and the second one is right. This is the one file
+  that the [`Makefile`](Makefile) corrects, so the recorded cards have the right parities.
 
 ### Sub-GHz
 
 - **KeeLoq remotes of two ways of learning never change their code.** Those of types 7 and 8 (magic serial 2 and 3) are heard
   and shown well, but `subghz_protocol_keeloq_gen_data` has no case for them. It sends the code that it heard once more,
   which a receiver takes for a copy. See `KeeLoq of Test_Serial_2`: there is no `after`. A new one gets a key of zeros.
+- **A KeeLoq maker whose key is stored backwards is heard and then sent with the wrong key.** For a key of type 0, the search
+  also tries its bytes in the other order, and does not remember that it had to. See `KeeLoq of Test_Any that learns as 1,
+  with the key backwards`: its `after` is the one of the case without that. `star_line.c` has the same lines.
+- **Letting go of Up, Down, Left or Right moves the counter two more times in a file with `CounterMode`.** To put the first
+  button back, the app sends twice for a moment with a step of 0 (`subghz_scene_transmitter.c`), and the modes do not look
+  at the step. `subghz encode FILE 0 0` with the file of `KeeLoq with CounterMode 1` goes from `0041` to `FFFE`. Only the
+  modes that keep the counter where it is are safe from that.
+- **Counting backwards does not work for FAAC SLH and Hay21, and stops at 0 for most others.** The first two cut the
+  step to the size of their counter, so -1 is a large number: see `step -1` in `subghz/presses`.
+- **A Princeton file without `Guard_time` stops after 10 repeats, with the key still held.** That is half a second for the
+  case `princeton`. The search for `Guard_time` runs to the end of the file, so `Repeat`, which the app adds as the last
+  line, is not found any more. `made-up Princeton with its Guard_time` goes on for 200.
 - **A new Phoenix V2 remote loses the last digit of its serial.** The app takes 8 digits, and the signal has room for 7.
   `0x1A345678` is shown on the screen, and `0x1A345670` goes out.
 - **Some protocols do not hear their own signal when it is 4 percent off.** Marantec24 needs it no longer, Feron and Nero
   Sketch no shorter (`heard_at_percent`). Remotes differ by more than that.
+- **An Elplast remote that is 4 percent slow is taken for a BETT.** Both have 18 bits, and BETT listens first. Alone, Elplast
+  still hears it. See `heard_at_percent` of `made-up Elplast`.
 - **The command line shows zeros for Hörmann BiSecur.** `get_string` prints fields that only `get_string_brief` works out,
   and `subghz rx` never calls that one. The app does.
 - **The lines of a `.sub` file have to be in order.** With `Key` before `Bit` it says that there is no `Key`.
+
+### Bad KB
+
+Our own code does otherwise in all of these. [Its test](../../protocols/badusb/tests/scripts/momentum.rs) has a list of
+the cases, with what we type instead.
+
+- **A button of the mouse stays down.** `furi_hal_hid_mouse_release(0)` takes no bit away, so by cable `HOLD LEFTCLICK`
+  outlives the script, also when it is stopped. By Bluetooth it does not.
+- **A word that nobody knows is typed as its first letter.** `HELLO` types `h`, and `CTRL ALT DEL` types Ctrl+Alt+D. The
+  error that it writes for the person is never shown.
+- **A command without a value reads its own name.** `STRING` types `TRING`, `HOLD` holds `o`, and `ID 1234:abcd` names the
+  device `234` and `abcd`. `MOUSEMOVE 10` reads past the end of the line.
+- **Num Lock is key 0x83,** *Locking Num Lock*, which is above the 101 of its own descriptor. So `ALTCHAR` does nothing for
+  Num Lock. It also never hears of the lamps, because the interface refuses `SET_REPORT`.
+- **F13 to F24 are above 101 too,** so a computer can ignore them.
+- **What is held is lost.** With `HOLD SHIFT`, `STRING aBc` types `ABc`, because the Shift of the `B` takes the held one
+  with it. `SYSRQ` lets go of everything. `HOLD CTRL SHIFT` holds only Ctrl.
+- **`CTRL LEFTCLICK` types Ctrl+L,** and `CTRL +` on an American layout is Ctrl and `=`.
+- **A long way of the mouse is cut off.** `MOUSEMOVE 300 -200` moves by 44 and 56. `MOUSEMOVE  10 20`, with two spaces,
+  moves by 10 and 10.
+- **A seventh key is lost without a word** when six are held and a text is typed.
+- **`REPEAT` after a comment repeats the comment,** and one `REPEAT` after another never ends: `a`, `REPEAT 2`, `REPEAT 1`.
+- **`SYSRQ` takes the key from the layout.** Linux knows it by its place, so `SYSRQ b` is another request on other
+  layouts.
+- **A script from Windows has `\r` in its Bluetooth name,** and one that starts with a byte order mark loses its first line.
+- **The names of an `ID` are what follows the first space of the line.** `ID 1234: abcd Maker:Product` names the maker
+  `abcd Maker`, and with two spaces before `Maker` there are no names. A tab or a space too many elsewhere does the like.
+- **Each byte of a USB name is a letter,** so `ID 1234:abcd Câmera:X`, written in UTF-8, is `CÃ¢mera` to the computer.
+- **A letter that is not typed takes time.** With `STRING_DELAY 50`, `STRING aéb` waits twice for the `é`, once for each
+  byte.
+- **Held keys stay down in a pause.**
+
+In these, Momentum takes what our own code does not:
+
+- **A command that needs more than 128 bytes of its line,** such as `DELAY` with 200 zeros before the number. What only
+  follows a command can have any length, and so can a text.
+- **An identity whose numbers have a sign or more than four digits,** not counting zeros before them. Momentum keeps the
+  last four of `ID 12345:abcde`. Of a USB name that is not UTF-8, we say what comes before the first wrong byte.
+### NFC
+
+- **Locked blocks of an old ISO15693 file are lost.** `iso15693_3_load_security_legacy` copies from the new card to the old
+  data, and not the other way. See `ISO15693-3 of version 3, with locked blocks` in `nfc/files`: 1 and 3 are locked, and none
+  after it was opened.
+- **The access rights that a DESFire file has besides the first are off by one byte.** `mf_desfire_file_settings_parse`
+  copies from the byte with their number. `nfc parse desfire_file_settings 008000E02000000211223344` keeps `02 11 22 33`
+  where the card said `11 22 33 44`.
+- **A DESFire file with `PICC Max Keys: 00` stops the device.** `simple_array_init` does not take a size of zero. Momentum
+  writes no such file itself, unless a card says that it has no key.
+- **An old MIFARE Classic file loses everything when it is saved again.** With `Data format version: 1` all keys and blocks
+  count as not read, so a card that is opened and renamed is written as `??`. See `Mifare Classic of version 2`.
+- **Block 0 counts as a block with a value.** `nfc access 0 FF0F00`: nobody may write it, and Momentum takes that for a sign
+  of a value block.
 
 ### Flipper Format
 
@@ -158,5 +298,7 @@ Each has an input that shows it. We decide case by case whether to do the same.
 - **An empty value takes the next line.** In `"B:\nC: x\n"`, `read_string B` gives `C: x`. With no space after the colon,
   the first letter is lost: `Filetype:Flipper test` is read as `lipper test`.
 - **Numbers are read halfway.** `5x` is 5, `1.5` is 1 and `0x10` is 10.
+- **A float above a thousand million is saved a little wrong.** The printf works out the exponent with constants cut to
+  single precision, so `write_float A -2000000000` writes `-1.999997e+09`.
 - **`realloc` reads past the end of the old block when it grows.** `furi/core/memmgr.c` copies as many bytes as the new
   size. Seen in the source: the oracle does not check memory.

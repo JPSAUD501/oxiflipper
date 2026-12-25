@@ -1,0 +1,43 @@
+{
+  "name": "signal.send",
+  "description": "Sends something that is saved: a button of a remote, or a signal.",
+  "effect": "SENDS",
+  "longestMs": 60000,
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "button": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "Which button, when the file has more than one."
+      },
+      "times": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "0 is once."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "sent": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "sent"
+    ]
+  }
+}

@@ -25,6 +25,8 @@ bool more_words(Words* words);
 Word next_word(Words* words);
 const char* next_name(Words* words);
 int64_t next_number(Words* words);
+/** Refuses any other, so that none is cut to fit without a word. */
+int64_t next_number_between(Words* words, int64_t least, int64_t most);
 /** Bytes written as hex, without spaces. Returns how many there were. */
 size_t next_hex(Words* words, uint8_t* bytes, size_t capacity);
 
@@ -61,8 +63,12 @@ const uint8_t* card_get(const char* path, size_t* size);
 
 /** Which units the person chose in the settings of the Flipper. */
 extern bool imperial_units;
+/** How far the counter of a rolling code goes with each press: "Counter Incr." in the radio settings. */
+extern int32_t counter_step;
 
+void answer_badusb(Words* words);
 void answer_infrared(Words* words);
 void answer_format(Words* words);
 void answer_lfrfid(Words* words);
 void answer_subghz(Words* words);
+void answer_nfc(Words* words);

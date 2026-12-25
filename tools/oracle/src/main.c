@@ -316,6 +316,14 @@ int64_t next_number(Words* words) {
     return number;
 }
 
+int64_t next_number_between(Words* words, int64_t least, int64_t most) {
+    int64_t number = next_number(words);
+    if(number < least || number > most) {
+        refuse("%" PRId64 " is not between %" PRId64 " and %" PRId64, number, least, most);
+    }
+    return number;
+}
+
 size_t next_hex(Words* words, uint8_t* bytes, size_t capacity) {
     Word word = next_word(words);
     if(word.size % 2) refuse("%s has half a byte", word.bytes);
@@ -359,10 +367,12 @@ static _Noreturn void serve(char* line) {
         const char* name;
         void (*answer)(Words* words);
     } areas[] = {
+        {"badusb", answer_badusb},
         {"infrared", answer_infrared},
         {"format", answer_format},
         {"lfrfid", answer_lfrfid},
         {"subghz", answer_subghz},
+        {"nfc", answer_nfc},
     };
 
     alarm(SECONDS_BEFORE_IT_HANGS);

@@ -222,6 +222,7 @@ fn data(protocol: &Protocol) -> Vec<String> {
         "IoProxXSF" => &["65010539", "0100FF80", "0101FFF0"],
         "Noralsy" => &["BB0214FF0110002233070000"],
         "Indala26" => &["3B7364A8"],
+        "Pyramid" => &["1A008564", "1AA51E72", "1A2F0001", "1A0103E8"],
         "Radio Key" => &["001B1F310F60", "02652DAB16E0", "00002B1D044A"],
         "FDX-B" => &["448823F25A6F0001000000"],
         _ => &[],

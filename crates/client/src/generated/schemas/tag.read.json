@@ -1,0 +1,95 @@
+{
+  "name": "tag.read",
+  "description": "Reads the tag that is on the back of the device.",
+  "effect": "LISTENS",
+  "longestMs": 60000,
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "technology": {
+        "type": "string",
+        "enum": [
+          "ANY",
+          "NFC",
+          "RFID",
+          "IBUTTON"
+        ],
+        "description": "ANY: Whichever is there."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "technology": {
+        "type": "string",
+        "enum": [
+          "ANY",
+          "NFC",
+          "RFID",
+          "IBUTTON"
+        ],
+        "description": "ANY: Whichever is there."
+      },
+      "kind": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "Such as \"mifare_classic_1k\"."
+      },
+      "id": {
+        "type": "string",
+        "maxLength": 20,
+        "description": "In hexadecimal, such as \"04A1B2C3\"."
+      },
+      "read": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many parts of it were read, of all there are: sectors, pages or blocks."
+      },
+      "total": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "missing": {
+        "type": "array",
+        "maxItems": 16,
+        "items": {
+          "type": "object",
+          "properties": {
+            "part": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "why": {
+              "type": "string",
+              "enum": [
+                "UNKNOWN",
+                "NO_KEY",
+                "TAG_GONE",
+                "PROTECTED"
+              ],
+              "description": "NO_KEY: No key that the device knows opens it. TAG_GONE: The tag was taken away. PROTECTED: The tag does not let anyone read it."
+            }
+          },
+          "required": [
+            "part",
+            "why"
+          ]
+        },
+        "description": "The first ones that are missing."
+      }
+    },
+    "required": [
+      "technology",
+      "kind",
+      "id",
+      "read",
+      "total",
+      "missing"
+    ]
+  }
+}

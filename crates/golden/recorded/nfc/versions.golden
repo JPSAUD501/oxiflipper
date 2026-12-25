@@ -1,0 +1,62 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[0004030101000B03]
+name: Mifare Ultralight 11
+pages: 20
+
+[0004030201000B03]
+name: Mifare Ultralight 11
+pages: 20
+
+[0004030101000E03]
+name: Mifare Ultralight 21
+pages: 41
+
+[0004040201000F03]
+name: NTAG213
+pages: 45
+
+[0004040201001103]
+name: NTAG215
+pages: 135
+
+[0004040201001303]
+name: NTAG216
+pages: 231
+
+[0004040502011303]
+name: NTAG I2C 1K
+pages: 231
+
+[0004040502011503]
+name: NTAG I2C 2K
+pages: 485
+
+[0004040502021303]
+name: NTAG I2C Plus 1K
+pages: 236
+
+[0004040502021503]
+name: NTAG I2C Plus 2K
+pages: 492
+
+[0004040502031303]
+name: Mifare Ultralight
+pages: 16
+
+[0004040101000B03]
+name: Mifare Ultralight 11
+pages: 20
+
+[0004030101000003]
+name: Mifare Ultralight 11
+pages: 20
+
+[0000000000000000]
+name: Mifare Ultralight 11
+pages: 20
+
+[000404020100FF03]
+name: Mifare Ultralight
+pages: 16
