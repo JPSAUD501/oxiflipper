@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "subghz.h"
 
+#include <applications/main/subghz/helpers/subghz_gen_info.h>
+#include <applications/main/subghz/helpers/subghz_txrx_create_protocol_key.h>
+#include <applications/main/subghz/helpers/subghz_txrx_i.h>
 #include <math.h>
 #include <string.h>
 #include <subghz/blocks/custom_btn.h>
@@ -294,6 +297,51 @@ static void create(Words* words) {
     put_file("file", file);
 }
 
+// The app does the same here (subghz_txrx.c), in a file that needs all of the radio.
+void subghz_txrx_set_preset(
+    SubGhzTxRx* app,
+    const char* name,
+    uint32_t frequency,
+    float latitude,
+    float longitude,
+    uint8_t* data,
+    size_t size) {
+    furi_string_set(app->preset->name, name);
+    app->preset->frequency = frequency;
+    app->preset->latitude = latitude;
+    app->preset->longitude = longitude;
+    app->preset->data = data;
+    app->preset->data_size = size;
+}
+
+// Every line of "Add manually" that makes a whole key by itself. The others only choose numbers for `create`.
+static void by_hand(Words* words) {
+    chance = next_number_between(words, 0, INT32_MAX);
+    open_list("made");
+    for(SetType type = 0; type < SetTypeMAX; type++) {
+        GenInfo info;
+        subghz_scene_set_type_fill_generation_infos(&info, type);
+        if(info.type != GenData) continue;
+        SubGhzTxRx app = {
+            .environment = environment,
+            .receiver = receiver,
+            .fff_data = flipper_format_string_alloc(),
+            .preset = preset(),
+        };
+        // As in subghz_scene_set_type.c.
+        bool made = info.data.te ?
+                        subghz_txrx_gen_data_protocol_and_te(
+                            &app, info.mod, info.freq, info.data.name, info.data.key, info.data.bits, info.data.te) :
+                        subghz_txrx_gen_data_protocol(
+                            &app, info.mod, info.freq, info.data.name, info.data.key, info.data.bits);
+        open_object(NULL);
+        put_bool("made", made);
+        put_file("file", app.fff_data);
+        close_object();
+    }
+    close_list();
+}
+
 static void put_code(const char* key, uint64_t code, size_t bytes) {
     uint8_t big_endian[sizeof(code)];
     for(size_t i = 0; i < bytes; i++) {
@@ -394,6 +442,8 @@ void answer_subghz(Words* words) {
         show(words);
     } else if(strcmp(question, "create") == 0) {
         create(words);
+    } else if(strcmp(question, "by-hand") == 0) {
+        by_hand(words);
     } else if(strcmp(question, "keeloq") == 0) {
         keeloq(words);
     } else if(strcmp(question, "keys") == 0) {

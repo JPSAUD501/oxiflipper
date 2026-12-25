@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use oxiflipper_golden::{Case, pack_pulses, quote};
 use oxiflipper_oracle::Oracle;
@@ -111,6 +111,11 @@ fn yes() -> bool {
 pub struct Created {
     made: bool,
     pub file: String,
+}
+
+#[derive(Deserialize)]
+struct ByHand {
+    made: Vec<Created>,
 }
 
 pub fn record(oracle: &mut Oracle, book: &mut Book) {
@@ -401,6 +406,20 @@ fn remotes(oracle: &mut Oracle, keys: &[Key]) -> Vec<(String, String)> {
         }
     }
 
+    // One protocol can have more than one line there, and some only differ in the frequency.
+    let by_hand: ByHand = oracle.ask("subghz by-hand 1514968753").expect("it has no troubles");
+    let mut bodies = BTreeSet::new();
+    let mut counts = BTreeMap::new();
+    for Created { made, file } in by_hand.made {
+        if !made {
+            oracle.note(format!("not made by hand: {file}"));
+        } else if bodies.insert(body(&file).to_owned()) {
+            let count = counts.entry(protocol_of(&file).to_owned()).or_insert(0);
+            *count += 1;
+            remotes.push((format!("by hand {} {count}", protocol_of(&file)), file));
+        }
+    }
+
     // Momentum hears these, and has no way to make one. So they are made from its own functions.
     type KeyOfOne = fn(&str, KeeLoq) -> String;
     let itself: KeyOfOne = |key, _| key.to_owned();
@@ -446,11 +465,29 @@ fn remotes(oracle: &mut Oracle, keys: &[Key]) -> Vec<(String, String)> {
         ("made-up Cham_Code of 7 bits", "Cham_Code", 7, 0x35, ""),
         ("made-up Cham_Code of 8 bits", "Cham_Code", 8, 0xA9, ""),
         ("made-up Cham_Code of 9 bits", "Cham_Code", 9, 0x135, ""),
+        ("made-up CAME of 12 bits", "CAME", 12, 0xA35, ""),
+        ("made-up CAME of 18 bits", "CAME", 18, 0x2_C1A5, ""),
+        ("made-up CAME of 25 bits", "CAME", 25, 0x15A_C3E1, ""),
+        ("made-up CAME of 42 bits", "CAME", 42, 0x2A5_1C3E_9D17, ""),
+        ("made-up Dooya with channels", "Dooya", 40, 0xA1_B2C3_1533, ""),
         ("made-up Elplast", "Elplast", 18, 0x1_A346, ""),
+        ("made-up Holtek_HT12X with a button", "Holtek_HT12X", 12, 0xA5E, "TE: 210\n"),
+        ("made-up Holtek_HT12X that is a CAME at first", "Holtek_HT12X", 12, 0xA5E, "TE: 320\n"),
+        ("made-up Honeywell with a low battery", "Honeywell", 48, 0x5A3C_1012_001A, ""),
         // The last 16 bits are a checksum. Channel 2 has a polynomial of its own.
         ("made-up Honeywell Sec on channel 8", "Honeywell Sec", 64, 0xFFFE_8123_4580_8B86, ""),
         ("made-up Honeywell Sec on channel 2", "Honeywell Sec", 64, 0xFFFE_2A12_3404_A970, ""),
+        ("made-up Intertechno_V3 with a brightness", "Intertechno_V3", 36, 0x5_A3C9_6D5B, ""),
+        ("made-up Magellan that saw something move", "Magellan", 32, 0x4430_84D7, ""),
+        ("made-up Marantec with a wrong check", "Marantec", 49, 0x1_3005_A3C4_6B00, ""),
+        ("made-up Nero Radio of 56 bits", "Nero Radio", 56, 0x5A_3C96_0B1D_2E4F, ""),
+        ("made-up Nero Radio of 57 bits", "Nero Radio", 57, 0x15A_3C96_0B1D_2E4F, ""),
+        ("made-up Nice FLO of 12 bits", "Nice FLO", 12, 0x5A3, ""),
         ("made-up Princeton with its Guard_time", "Princeton", 24, 0x95_D5D4, "TE: 400\nGuard_time: 20\n"),
+        ("made-up Princeton with a button of 8 bits", "Princeton", 24, 0x5A_3C0C, "TE: 357\n"),
+        ("made-up Roger that ends with 20", "Roger", 28, 0x5A3_C120, ""),
+        ("made-up Roger that ends with 23", "Roger", 28, 0x5A3_C223, ""),
+        ("made-up SMC5326 with two buttons", "SMC5326", 25, 0x59_C798, "TE: 300\n"),
         // The seed 89ABCDEF and the counter 43 are in the code, and its file does not have to know them.
         ("made-up Faac SLH of a master remote", "Faac SLH", 64, 0x520F_5744_7566_4300, "Seed: 00 00 00 00\n"),
         ("made-up Faac SLH without its seed", "Faac SLH", 64, 0xA345_6786_DBEA_9D64, "Seed: 00 00 00 00\n"),
@@ -520,8 +557,14 @@ fn encode(oracle: &mut Oracle, remotes: &[(String, String)]) -> Vec<Case> {
         }
 
         match hear(oracle, &encoded.pulses).as_deref() {
-            Some([message, ..]) => {
+            Some([message, others @ ..]) => {
                 add_heard(&mut case, message, &encoded.after);
+                let mut protocols = BTreeSet::from([protocol_of(&message.file)]);
+                for other in others {
+                    if protocols.insert(protocol_of(&other.file)) {
+                        case.add("heard_later", quote(&bytes(body(&other.file))));
+                    }
+                }
                 case.add("heard_at_percent", ranges(&percents(oracle, &encoded.pulses, message)));
             }
             Some([]) => case.add("heard", "nothing"),
