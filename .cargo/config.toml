@@ -5,6 +5,7 @@ firmware-lint = "clippy --release --package oxiflipper-firmware --package oxifli
 device-lint = [
     "clippy", "--release", "--target=thumbv7em-none-eabihf",
     "--package=oxiflipper-app",
+    "--package=oxiflipper-apps",
     "--package=oxiflipper-badusb",
     "--package=oxiflipper-bluetooth",
     "--package=oxiflipper-cc1101",
