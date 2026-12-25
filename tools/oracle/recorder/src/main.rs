@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod badusb;
+mod cc1101;
 mod format;
 mod infrared;
 mod lfrfid;
@@ -27,6 +28,7 @@ const AREAS: &[(&str, Record)] = &[
     ("lfrfid", lfrfid::record),
     ("subghz", subghz::record),
     ("nfc", nfc::record),
+    ("cc1101", cc1101::record),
 ];
 
 const COMMENT: &str = "The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
