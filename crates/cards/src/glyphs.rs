@@ -11,7 +11,7 @@ macro_rules! glyph {
 }
 
 /// As tall as a capital of the alphabet, and never wider than 6 dots, the 10 too.
-pub const fn rank(rank: Rank) -> &'static Drawing {
+pub const fn rank(rank: Rank) -> &'static Drawing<'static> {
     match rank {
         Rank::Ace => glyph![
             ".###."
@@ -134,7 +134,7 @@ pub const fn rank(rank: Rank) -> &'static Drawing {
 }
 
 /// The same height as [`rank`].
-pub const fn suit(suit: Suit) -> &'static Drawing {
+pub const fn suit(suit: Suit) -> &'static Drawing<'static> {
     match suit {
         Suit::Spades => glyph![
             "...#..."
@@ -176,7 +176,7 @@ pub const fn suit(suit: Suit) -> &'static Drawing {
 }
 
 /// For a card that is only 10 dots wide.
-pub const fn thin_suit(suit: Suit) -> &'static Drawing {
+pub const fn thin_suit(suit: Suit) -> &'static Drawing<'static> {
     match suit {
         Suit::Spades => glyph![
             "..#.."
@@ -214,7 +214,7 @@ pub const fn thin_suit(suit: Suit) -> &'static Drawing {
 }
 
 /// Up to 12 dots wide, and 11 tall.
-pub const fn large_rank(rank: Rank) -> &'static Drawing {
+pub const fn large_rank(rank: Rank) -> &'static Drawing<'static> {
     match rank {
         Rank::Ace => glyph![
             "..####.."
@@ -389,7 +389,7 @@ pub const fn large_rank(rank: Rank) -> &'static Drawing {
 }
 
 /// The same height as [`large_rank`].
-pub const fn large_suit(suit: Suit) -> &'static Drawing {
+pub const fn large_suit(suit: Suit) -> &'static Drawing<'static> {
     match suit {
         Suit::Spades => glyph![
             ".....#....."

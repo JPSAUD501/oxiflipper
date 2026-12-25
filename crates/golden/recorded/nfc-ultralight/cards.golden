@@ -1,0 +1,2057 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[Mifare Ultralight]
+tag: Mifare Ultralight
+then: wake
+then: wake
+reader: 60F832
+then: asleep
+reader: 3C00A201
+then: asleep
+then: wake
+reader: 3C012B10
+then: asleep
+then: wake
+reader: 1A004176
+card: 00/4
+then: asleep
+then: wake
+reader: 3902085C
+card: 00/4
+then: asleep
+then: wake
+reader: 3903814D
+card: 00/4
+then: asleep
+then: wake
+reader: 3E019B23
+card: 00/4
+then: asleep
+then: wake
+reader: 3E038900
+card: 00/4
+then: asleep
+then: wake
+reader: A501030000007F8D
+then: asleep
+reader: 3901936E
+then: asleep
+then: wake
+reader: 1BFFFFFFFF6300
+card: 00/4
+then: asleep
+then: wake
+reader: 1B00000000FAF3
+card: 00/4
+then: asleep
+then: wake
+reader: 4B29AD
+then: asleep
+then: wake
+reader: 500057CD
+then: asleep
+then: wake
+reader: 300002A8
+card: 0401028F030405868400000000000000D6DF
+reader: 3009C335
+card: 09F600A50AF500A50BF400A50CF300A5431F
+reader: 300FF550
+card: 0FF000A50401028F030405868400000069C5
+reader: 30FF7AA7
+card: 00/4
+then: asleep
+then: wake
+reader: 3A0305052D
+then: asleep
+then: wake
+reader: 3A0503E31C
+then: asleep
+then: wake
+reader: 3AF0FFB023
+then: asleep
+then: wake
+reader: A209010203040C2B
+card: 0A/4
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+reader: A2FF01020304328F
+card: 00/4
+then: asleep
+then: wake
+reader: A60607755C
+then: asleep
+then: wake
+reader: A2030000000F1C5A
+card: 0A/4
+reader: A2020000600173DD
+card: 0A/4
+reader: 3002108B
+card: 840060010000000F04FB00A505FA00A53668
+reader: A205111111116114
+card: 00/4
+then: asleep
+then: wake
+reader: A20711111111E902
+card: 0A/4
+then: wake
+reader: C2FFC2E8
+card: 00/4
+then: asleep
+reader: 000000000056
+then: asleep
+then: wake
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+after: Page 2: 84 00 60 01
+after: Page 3: 00 00 00 0F
+after: Page 7: 11 11 11 11
+after: Page 9: 01 02 03 04
+
+[Mifare Ultralight EV1 11]
+tag: Mifare Ultralight EV1 11
+then: wake
+then: wake
+reader: 60F832
+card: 0004030101000B03FDF7
+reader: 3C00A201
+card: 000000000000000000000000000000000000000000000000000000000000000020DA
+then: wake
+reader: 3C012B10
+card: 000000000000000000000000000000000000000000000000000000000000000020DA
+then: wake
+reader: 1A004176
+card: 00/4
+then: asleep
+then: wake
+reader: 3902085C
+card: 00000014A5
+then: wake
+reader: 3903814D
+card: 00/4
+then: asleep
+then: wake
+reader: 3E019B23
+card: BD903F
+then: wake
+reader: 3E038900
+card: 00/4
+then: asleep
+then: wake
+reader: A501030000007F8D
+card: 0A/4
+reader: 3901936E
+card: 030000704A
+then: wake
+reader: 1BFFFFFFFF6300
+password: FFFFFFFF
+card: 0000A01E
+then: wake
+reader: 1B00000000FAF3
+password: 00000000
+card: 00/4
+then: asleep
+then: wake
+reader: 4B29AD
+then: asleep
+then: wake
+reader: 500057CD
+then: asleep
+then: wake
+reader: 300002A8
+card: 0401028F030405868400000000000000D6DF
+reader: 3009C335
+card: 09F600A50AF500A50BF400A50CF300A5431F
+reader: 3013188A
+card: 000000000401028F03040586840000000F0C
+reader: 30FF7AA7
+card: 00/4
+then: asleep
+then: wake
+reader: 3A0305052D
+card: 0000000004FB00A505FA00A52172
+then: wake
+reader: 3A0503E31C
+card: 00/4
+then: asleep
+then: wake
+reader: 3AF0FFB023
+card: 00/4
+then: asleep
+then: wake
+reader: A209010203040C2B
+card: 0A/4
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+reader: A2FF01020304328F
+card: 00/4
+then: asleep
+then: wake
+reader: A60607755C
+then: asleep
+then: wake
+reader: A2030000000F1C5A
+card: 0A/4
+reader: A2020000600173DD
+card: 0A/4
+reader: 3002108B
+card: 840060010000000F04FB00A505FA00A53668
+reader: A205111111116114
+card: 00/4
+then: asleep
+then: wake
+reader: A20711111111E902
+card: 0A/4
+then: wake
+reader: C2FFC2E8
+card: 00/4
+then: asleep
+reader: 000000000056
+then: asleep
+then: wake
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+after: Counter 1: 3
+after: Page 2: 84 00 60 01
+after: Page 3: 00 00 00 0F
+after: Page 7: 11 11 11 11
+after: Page 9: 01 02 03 04
+
+[Mifare Ultralight EV1 11, guarded from writing]
+tag: Mifare Ultralight EV1 11
+with: Page 16: 04 00 00 08
+with: Page 18: 01 02 03 04
+with: Page 19: AB CD 00 00
+then: wake
+then: wake
+reader: 300634CD
+card: 06F900A507F800A508F700A509F600A58414
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+then: wake
+reader: 3A060A4AAB
+card: 06F900A507F800A508F700A509F600A50AF500A5F622
+then: wake
+reader: A20611223344CC75
+card: 0A/4
+reader: A208112233447414
+card: 00/4
+then: asleep
+then: wake
+reader: 1B090909095EDC
+password: 09090909
+card: 00/4
+then: asleep
+then: wake
+reader: 1B01020304B536
+password: 01020304
+card: ABCD1E48
+reader: 300634CD
+card: 1122334407F800A508F700A509F600A5C86D
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+reader: A208112233447414
+card: 0A/4
+reader: 3A0609D199
+card: 1122334407F800A51122334409F600A5CD75
+after: Page 6: 11 22 33 44
+after: Page 8: 11 22 33 44
+
+[Mifare Ultralight EV1 11, guarded from reading]
+tag: Mifare Ultralight EV1 11
+with: Page 16: 04 00 00 08
+with: Page 17: 80 05 00 00
+with: Page 18: 01 02 03 04
+with: Page 19: AB CD 00 00
+then: wake
+then: wake
+reader: 300634CD
+card: 06F900A507F800A50401028F03040586164C
+reader: 30084A24
+card: 00/4
+then: asleep
+then: wake
+reader: 3A060A4AAB
+card: 00/4
+then: asleep
+then: wake
+reader: A20611223344CC75
+card: 0A/4
+reader: A208112233447414
+card: 00/4
+then: asleep
+then: wake
+reader: 1B090909095EDC
+password: 09090909
+card: 00/4
+then: asleep
+then: wake
+reader: 1B01020304B536
+password: 01020304
+card: ABCD1E48
+reader: 300634CD
+card: 1122334407F800A508F700A509F600A5C86D
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+reader: A208112233447414
+card: 0A/4
+reader: 3A0609D199
+card: 1122334407F800A51122334409F600A5CD75
+after: Page 6: 11 22 33 44
+after: Page 8: 11 22 33 44
+
+[Mifare Ultralight EV1 21]
+tag: Mifare Ultralight EV1 21
+then: wake
+then: wake
+reader: 60F832
+card: 0004030101000E034589
+reader: 3C00A201
+card: 000000000000000000000000000000000000000000000000000000000000000020DA
+then: wake
+reader: 3C012B10
+card: 000000000000000000000000000000000000000000000000000000000000000020DA
+then: wake
+reader: 1A004176
+card: 00/4
+then: asleep
+then: wake
+reader: 3902085C
+card: 00000014A5
+then: wake
+reader: 3903814D
+card: 00/4
+then: asleep
+then: wake
+reader: 3E019B23
+card: BD903F
+then: wake
+reader: 3E038900
+card: 00/4
+then: asleep
+then: wake
+reader: A501030000007F8D
+card: 0A/4
+reader: 3901936E
+card: 030000704A
+then: wake
+reader: 1BFFFFFFFF6300
+password: FFFFFFFF
+card: 0000A01E
+then: wake
+reader: 1B00000000FAF3
+password: 00000000
+card: 00/4
+then: asleep
+then: wake
+reader: 4B29AD
+then: asleep
+then: wake
+reader: 500057CD
+then: asleep
+then: wake
+reader: 300002A8
+card: 0401028F030405868400000000000000D6DF
+reader: 3009C335
+card: 09F600A50AF500A50BF400A50CF300A5431F
+reader: 30284805
+card: 000000000401028F03040586840000000F0C
+reader: 30FF7AA7
+card: 00/4
+then: asleep
+then: wake
+reader: 3A0305052D
+card: 0000000004FB00A505FA00A52172
+then: wake
+reader: 3A0503E31C
+card: 00/4
+then: asleep
+then: wake
+reader: 3AF0FFB023
+card: 00/4
+then: asleep
+then: wake
+reader: A209010203040C2B
+card: 0A/4
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+reader: A2FF01020304328F
+card: 00/4
+then: asleep
+then: wake
+reader: A60607755C
+then: asleep
+then: wake
+reader: A2030000000F1C5A
+card: 0A/4
+reader: A2020000600173DD
+card: 0A/4
+reader: 3002108B
+card: 840060010000000F04FB00A505FA00A53668
+reader: A205111111116114
+card: 00/4
+then: asleep
+then: wake
+reader: A20711111111E902
+card: 0A/4
+then: wake
+reader: C2FFC2E8
+card: 00/4
+then: asleep
+reader: 000000000056
+then: asleep
+then: wake
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+after: Counter 1: 3
+after: Page 2: 84 00 60 01
+after: Page 3: 00 00 00 0F
+after: Page 7: 11 11 11 11
+after: Page 9: 01 02 03 04
+
+[Mifare Ultralight EV1 21, guarded from writing]
+tag: Mifare Ultralight EV1 21
+with: Page 37: 04 00 00 08
+with: Page 39: 01 02 03 04
+with: Page 40: AB CD 00 00
+then: wake
+then: wake
+reader: 300634CD
+card: 06F900A507F800A508F700A509F600A58414
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+then: wake
+reader: 3A060A4AAB
+card: 06F900A507F800A508F700A509F600A50AF500A5F622
+then: wake
+reader: A20611223344CC75
+card: 0A/4
+reader: A208112233447414
+card: 00/4
+then: asleep
+then: wake
+reader: 1B090909095EDC
+password: 09090909
+card: 00/4
+then: asleep
+then: wake
+reader: 1B01020304B536
+password: 01020304
+card: ABCD1E48
+reader: 300634CD
+card: 1122334407F800A508F700A509F600A5C86D
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+reader: A208112233447414
+card: 0A/4
+reader: 3A0609D199
+card: 1122334407F800A51122334409F600A5CD75
+after: Page 6: 11 22 33 44
+after: Page 8: 11 22 33 44
+
+[Mifare Ultralight EV1 21, guarded from reading]
+tag: Mifare Ultralight EV1 21
+with: Page 37: 04 00 00 08
+with: Page 38: 80 05 00 00
+with: Page 39: 01 02 03 04
+with: Page 40: AB CD 00 00
+then: wake
+then: wake
+reader: 300634CD
+card: 06F900A507F800A50401028F03040586164C
+reader: 30084A24
+card: 00/4
+then: asleep
+then: wake
+reader: 3A060A4AAB
+card: 00/4
+then: asleep
+then: wake
+reader: A20611223344CC75
+card: 0A/4
+reader: A208112233447414
+card: 00/4
+then: asleep
+then: wake
+reader: 1B090909095EDC
+password: 09090909
+card: 00/4
+then: asleep
+then: wake
+reader: 1B01020304B536
+password: 01020304
+card: ABCD1E48
+reader: 300634CD
+card: 1122334407F800A508F700A509F600A5C86D
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+reader: A208112233447414
+card: 0A/4
+reader: 3A0609D199
+card: 1122334407F800A51122334409F600A5CD75
+after: Page 6: 11 22 33 44
+after: Page 8: 11 22 33 44
+
+[NTAG203]
+tag: NTAG203
+then: wake
+then: wake
+reader: 60F832
+then: asleep
+reader: 3C00A201
+then: asleep
+then: wake
+reader: 3C012B10
+then: asleep
+then: wake
+reader: 1A004176
+card: 00/4
+then: asleep
+then: wake
+reader: 3902085C
+card: 00/4
+then: asleep
+then: wake
+reader: 3903814D
+card: 00/4
+then: asleep
+then: wake
+reader: 3E019B23
+card: 00/4
+then: asleep
+then: wake
+reader: 3E038900
+card: 00/4
+then: asleep
+then: wake
+reader: A501030000007F8D
+then: asleep
+reader: 3901936E
+then: asleep
+then: wake
+reader: 1BFFFFFFFF6300
+card: 00/4
+then: asleep
+then: wake
+reader: 1B00000000FAF3
+card: 00/4
+then: asleep
+then: wake
+reader: 4B29AD
+then: asleep
+then: wake
+reader: 500057CD
+then: asleep
+then: wake
+reader: 300002A8
+card: 0401028F0304058684480000E1101200B94D
+reader: 3009C335
+card: 09F600A50AF500A50BF400A50CF300A5431F
+reader: 3027BFFD
+card: 27D800A500000000000000000401028F40E0
+reader: 30FF7AA7
+card: 00/4
+then: asleep
+then: wake
+reader: 3A0305052D
+then: asleep
+then: wake
+reader: 3A0503E31C
+then: asleep
+then: wake
+reader: 3AF0FFB023
+then: asleep
+then: wake
+reader: A209010203040C2B
+card: 0A/4
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+reader: A2FF01020304328F
+card: 00/4
+then: asleep
+then: wake
+reader: A60607755C
+then: asleep
+then: wake
+reader: A2030000000F1C5A
+card: 0A/4
+reader: A2020000600173DD
+card: 0A/4
+reader: 3002108B
+card: 84486001E110120F04FB00A505FA00A5EA0E
+reader: A205111111116114
+card: 00/4
+then: asleep
+then: wake
+reader: A20711111111E902
+card: 0A/4
+then: wake
+reader: C2FFC2E8
+card: 00/4
+then: asleep
+reader: 000000000056
+then: asleep
+then: wake
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+after: Page 2: 84 48 60 01
+after: Page 3: E1 10 12 0F
+after: Page 7: 11 11 11 11
+after: Page 9: 01 02 03 04
+
+[NTAG213]
+tag: NTAG213
+then: wake
+then: wake
+reader: 60F832
+card: 0004040201000F038091
+reader: 3C00A201
+card: 000000000000000000000000000000000000000000000000000000000000000020DA
+then: wake
+reader: 3C012B10
+card: 000000000000000000000000000000000000000000000000000000000000000020DA
+then: wake
+reader: 1A004176
+card: 00/4
+then: asleep
+then: wake
+reader: 3902085C
+card: 00/4
+then: asleep
+then: wake
+reader: 3903814D
+card: 00/4
+then: asleep
+then: wake
+reader: 3E019B23
+card: 00/4
+then: asleep
+then: wake
+reader: 3E038900
+card: 00/4
+then: asleep
+then: wake
+reader: A501030000007F8D
+then: asleep
+reader: 3901936E
+then: asleep
+then: wake
+reader: 1BFFFFFFFF6300
+password: FFFFFFFF
+card: 0000A01E
+then: wake
+reader: 1B00000000FAF3
+password: 00000000
+card: 00/4
+then: asleep
+then: wake
+reader: 4B29AD
+then: asleep
+then: wake
+reader: 500057CD
+then: asleep
+then: wake
+reader: 300002A8
+card: 0401028F0304058684480000E1101200B94D
+reader: 3009C335
+card: 09F600A50AF500A50BF400A50CF300A5431F
+reader: 302C6C43
+card: 000000000401028F0304058684480000BBCC
+reader: 30FF7AA7
+card: 00/4
+then: asleep
+then: wake
+reader: 3A0305052D
+card: E110120004FB00A505FA00A53DDE
+then: wake
+reader: 3A0503E31C
+card: 00/4
+then: asleep
+then: wake
+reader: 3AF0FFB023
+card: 00/4
+then: asleep
+then: wake
+reader: A209010203040C2B
+card: 0A/4
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+reader: A2FF01020304328F
+card: 00/4
+then: asleep
+then: wake
+reader: A60607755C
+then: asleep
+then: wake
+reader: A2030000000F1C5A
+card: 0A/4
+reader: A2020000600173DD
+card: 0A/4
+reader: 3002108B
+card: 84486001E110120F04FB00A505FA00A5EA0E
+reader: A205111111116114
+card: 00/4
+then: asleep
+then: wake
+reader: A20711111111E902
+card: 0A/4
+then: wake
+reader: C2FFC2E8
+card: 00/4
+then: asleep
+reader: 000000000056
+then: asleep
+then: wake
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+after: Page 2: 84 48 60 01
+after: Page 3: E1 10 12 0F
+after: Page 7: 11 11 11 11
+after: Page 9: 01 02 03 04
+
+[NTAG213, guarded from writing]
+tag: NTAG213
+with: Page 41: 04 00 00 08
+with: Page 43: 01 02 03 04
+with: Page 44: AB CD 00 00
+then: wake
+then: wake
+reader: 300634CD
+card: 06F900A507F800A508F700A509F600A58414
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+then: wake
+reader: 3A060A4AAB
+card: 06F900A507F800A508F700A509F600A50AF500A5F622
+then: wake
+reader: A20611223344CC75
+card: 0A/4
+reader: A208112233447414
+card: 00/4
+then: asleep
+then: wake
+reader: 1B090909095EDC
+password: 09090909
+card: 00/4
+then: asleep
+then: wake
+reader: 1B01020304B536
+password: 01020304
+card: ABCD1E48
+reader: 300634CD
+card: 1122334407F800A508F700A509F600A5C86D
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+reader: A208112233447414
+card: 0A/4
+reader: 3A0609D199
+card: 1122334407F800A51122334409F600A5CD75
+after: Page 6: 11 22 33 44
+after: Page 8: 11 22 33 44
+
+[NTAG213, guarded from reading]
+tag: NTAG213
+with: Page 41: 04 00 00 08
+with: Page 42: 80 05 00 00
+with: Page 43: 01 02 03 04
+with: Page 44: AB CD 00 00
+then: wake
+then: wake
+reader: 300634CD
+card: 06F900A507F800A50401028F03040586164C
+reader: 30084A24
+card: 00/4
+then: asleep
+then: wake
+reader: 3A060A4AAB
+card: 00/4
+then: asleep
+then: wake
+reader: A20611223344CC75
+card: 0A/4
+reader: A208112233447414
+card: 00/4
+then: asleep
+then: wake
+reader: 1B090909095EDC
+password: 09090909
+card: 00/4
+then: asleep
+then: wake
+reader: 1B01020304B536
+password: 01020304
+card: ABCD1E48
+reader: 300634CD
+card: 1122334407F800A508F700A509F600A5C86D
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+reader: A208112233447414
+card: 0A/4
+reader: 3A0609D199
+card: 1122334407F800A51122334409F600A5CD75
+after: Page 6: 11 22 33 44
+after: Page 8: 11 22 33 44
+
+[NTAG215]
+tag: NTAG215
+then: wake
+then: wake
+reader: 60F832
+card: 0004040201001103019E
+reader: 3C00A201
+card: 000000000000000000000000000000000000000000000000000000000000000020DA
+then: wake
+reader: 3C012B10
+card: 000000000000000000000000000000000000000000000000000000000000000020DA
+then: wake
+reader: 1A004176
+card: 00/4
+then: asleep
+then: wake
+reader: 3902085C
+card: 00/4
+then: asleep
+then: wake
+reader: 3903814D
+card: 00/4
+then: asleep
+then: wake
+reader: 3E019B23
+card: 00/4
+then: asleep
+then: wake
+reader: 3E038900
+card: 00/4
+then: asleep
+then: wake
+reader: A501030000007F8D
+then: asleep
+reader: 3901936E
+then: asleep
+then: wake
+reader: 1BFFFFFFFF6300
+password: FFFFFFFF
+card: 0000A01E
+then: wake
+reader: 1B00000000FAF3
+password: 00000000
+card: 00/4
+then: asleep
+then: wake
+reader: 4B29AD
+then: asleep
+then: wake
+reader: 500057CD
+then: asleep
+then: wake
+reader: 300002A8
+card: 0401028F0304058684480000E1103E002AC7
+reader: 3009C335
+card: 09F600A50AF500A50BF400A50CF300A5431F
+reader: 30863C49
+card: 000000000401028F0304058684480000BBCC
+reader: 30FF7AA7
+card: 00/4
+then: asleep
+then: wake
+reader: 3A0305052D
+card: E1103E0004FB00A505FA00A53DAB
+then: wake
+reader: 3A0503E31C
+card: 00/4
+then: asleep
+then: wake
+reader: 3AF0FFB023
+card: 00/4
+then: asleep
+then: wake
+reader: A209010203040C2B
+card: 0A/4
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+reader: A2FF01020304328F
+card: 00/4
+then: asleep
+then: wake
+reader: A60607755C
+then: asleep
+then: wake
+reader: A2030000000F1C5A
+card: 0A/4
+reader: A2020000600173DD
+card: 0A/4
+reader: 3002108B
+card: 84486001E1103E0F04FB00A505FA00A5EA7B
+reader: A205111111116114
+card: 00/4
+then: asleep
+then: wake
+reader: A20711111111E902
+card: 0A/4
+then: wake
+reader: C2FFC2E8
+card: 00/4
+then: asleep
+reader: 000000000056
+then: asleep
+then: wake
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+after: Page 2: 84 48 60 01
+after: Page 3: E1 10 3E 0F
+after: Page 7: 11 11 11 11
+after: Page 9: 01 02 03 04
+
+[NTAG215, guarded from writing]
+tag: NTAG215
+with: Page 131: 04 00 00 08
+with: Page 133: 01 02 03 04
+with: Page 134: AB CD 00 00
+then: wake
+then: wake
+reader: 300634CD
+card: 06F900A507F800A508F700A509F600A58414
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+then: wake
+reader: 3A060A4AAB
+card: 06F900A507F800A508F700A509F600A50AF500A5F622
+then: wake
+reader: A20611223344CC75
+card: 0A/4
+reader: A208112233447414
+card: 00/4
+then: asleep
+then: wake
+reader: 1B090909095EDC
+password: 09090909
+card: 00/4
+then: asleep
+then: wake
+reader: 1B01020304B536
+password: 01020304
+card: ABCD1E48
+reader: 300634CD
+card: 1122334407F800A508F700A509F600A5C86D
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+reader: A208112233447414
+card: 0A/4
+reader: 3A0609D199
+card: 1122334407F800A51122334409F600A5CD75
+after: Page 6: 11 22 33 44
+after: Page 8: 11 22 33 44
+
+[NTAG215, guarded from reading]
+tag: NTAG215
+with: Page 131: 04 00 00 08
+with: Page 132: 80 05 00 00
+with: Page 133: 01 02 03 04
+with: Page 134: AB CD 00 00
+then: wake
+then: wake
+reader: 300634CD
+card: 06F900A507F800A50401028F03040586164C
+reader: 30084A24
+card: 00/4
+then: asleep
+then: wake
+reader: 3A060A4AAB
+card: 00/4
+then: asleep
+then: wake
+reader: A20611223344CC75
+card: 0A/4
+reader: A208112233447414
+card: 00/4
+then: asleep
+then: wake
+reader: 1B090909095EDC
+password: 09090909
+card: 00/4
+then: asleep
+then: wake
+reader: 1B01020304B536
+password: 01020304
+card: ABCD1E48
+reader: 300634CD
+card: 1122334407F800A508F700A509F600A5C86D
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+reader: A208112233447414
+card: 0A/4
+reader: 3A0609D199
+card: 1122334407F800A51122334409F600A5CD75
+after: Page 6: 11 22 33 44
+after: Page 8: 11 22 33 44
+
+[NTAG216]
+tag: NTAG216
+then: wake
+then: wake
+reader: 60F832
+card: 0004040201001303B1AD
+reader: 3C00A201
+card: 000000000000000000000000000000000000000000000000000000000000000020DA
+then: wake
+reader: 3C012B10
+card: 000000000000000000000000000000000000000000000000000000000000000020DA
+then: wake
+reader: 1A004176
+card: 00/4
+then: asleep
+then: wake
+reader: 3902085C
+card: 00/4
+then: asleep
+then: wake
+reader: 3903814D
+card: 00/4
+then: asleep
+then: wake
+reader: 3E019B23
+card: 00/4
+then: asleep
+then: wake
+reader: 3E038900
+card: 00/4
+then: asleep
+then: wake
+reader: A501030000007F8D
+then: asleep
+reader: 3901936E
+then: asleep
+then: wake
+reader: 1BFFFFFFFF6300
+password: FFFFFFFF
+card: 0000A01E
+then: wake
+reader: 1B00000000FAF3
+password: 00000000
+card: 00/4
+then: asleep
+then: wake
+reader: 4B29AD
+then: asleep
+then: wake
+reader: 500057CD
+then: asleep
+then: wake
+reader: 300002A8
+card: 0401028F0304058684480000E1106D00B53E
+reader: 3009C335
+card: 09F600A50AF500A50BF400A50CF300A5431F
+reader: 30E63A2A
+card: 000000000401028F0304058684480000BBCC
+reader: 30FF7AA7
+card: 00/4
+then: asleep
+then: wake
+reader: 3A0305052D
+card: E1106D0004FB00A505FA00A57D5C
+then: wake
+reader: 3A0503E31C
+card: 00/4
+then: asleep
+then: wake
+reader: 3AF0FFB023
+card: 00/4
+then: asleep
+then: wake
+reader: A209010203040C2B
+card: 0A/4
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+reader: A2FF01020304328F
+card: 00/4
+then: asleep
+then: wake
+reader: A60607755C
+then: asleep
+then: wake
+reader: A2030000000F1C5A
+card: 0A/4
+reader: A2020000600173DD
+card: 0A/4
+reader: 3002108B
+card: 84486001E1106D0F04FB00A505FA00A5AA8C
+reader: A205111111116114
+card: 00/4
+then: asleep
+then: wake
+reader: A20711111111E902
+card: 0A/4
+then: wake
+reader: C2FFC2E8
+card: 00/4
+then: asleep
+reader: 000000000056
+then: asleep
+then: wake
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+after: Page 2: 84 48 60 01
+after: Page 3: E1 10 6D 0F
+after: Page 7: 11 11 11 11
+after: Page 9: 01 02 03 04
+
+[NTAG216, guarded from writing]
+tag: NTAG216
+with: Page 227: 04 00 00 08
+with: Page 229: 01 02 03 04
+with: Page 230: AB CD 00 00
+then: wake
+then: wake
+reader: 300634CD
+card: 06F900A507F800A508F700A509F600A58414
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+then: wake
+reader: 3A060A4AAB
+card: 06F900A507F800A508F700A509F600A50AF500A5F622
+then: wake
+reader: A20611223344CC75
+card: 0A/4
+reader: A208112233447414
+card: 00/4
+then: asleep
+then: wake
+reader: 1B090909095EDC
+password: 09090909
+card: 00/4
+then: asleep
+then: wake
+reader: 1B01020304B536
+password: 01020304
+card: ABCD1E48
+reader: 300634CD
+card: 1122334407F800A508F700A509F600A5C86D
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+reader: A208112233447414
+card: 0A/4
+reader: 3A0609D199
+card: 1122334407F800A51122334409F600A5CD75
+after: Page 6: 11 22 33 44
+after: Page 8: 11 22 33 44
+
+[NTAG216, guarded from reading]
+tag: NTAG216
+with: Page 227: 04 00 00 08
+with: Page 228: 80 05 00 00
+with: Page 229: 01 02 03 04
+with: Page 230: AB CD 00 00
+then: wake
+then: wake
+reader: 300634CD
+card: 06F900A507F800A50401028F03040586164C
+reader: 30084A24
+card: 00/4
+then: asleep
+then: wake
+reader: 3A060A4AAB
+card: 00/4
+then: asleep
+then: wake
+reader: A20611223344CC75
+card: 0A/4
+reader: A208112233447414
+card: 00/4
+then: asleep
+then: wake
+reader: 1B090909095EDC
+password: 09090909
+card: 00/4
+then: asleep
+then: wake
+reader: 1B01020304B536
+password: 01020304
+card: ABCD1E48
+reader: 300634CD
+card: 1122334407F800A508F700A509F600A5C86D
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+reader: A208112233447414
+card: 0A/4
+reader: 3A0609D199
+card: 1122334407F800A51122334409F600A5CD75
+after: Page 6: 11 22 33 44
+after: Page 8: 11 22 33 44
+
+[NTAG I2C 1k]
+tag: NTAG I2C 1k
+then: wake
+then: wake
+reader: 60F832
+card: 00040405020113037CE2
+reader: 3C00A201
+then: asleep
+then: wake
+reader: 3C012B10
+then: asleep
+then: wake
+reader: 1A004176
+card: 00/4
+then: asleep
+then: wake
+reader: 3902085C
+card: 00/4
+then: asleep
+then: wake
+reader: 3903814D
+card: 00/4
+then: asleep
+then: wake
+reader: 3E019B23
+card: 00/4
+then: asleep
+then: wake
+reader: 3E038900
+card: 00/4
+then: asleep
+then: wake
+reader: A501030000007F8D
+then: asleep
+reader: 3901936E
+then: asleep
+then: wake
+reader: 1BFFFFFFFF6300
+card: 00/4
+then: asleep
+then: wake
+reader: 1B00000000FAF3
+card: 00/4
+then: asleep
+then: wake
+reader: 4B29AD
+then: asleep
+then: wake
+reader: 500057CD
+then: asleep
+then: wake
+reader: 300002A8
+card: 040102030405860044000000E1106D006C15
+reader: 3009C335
+card: 09F600A50AF500A50BF400A50CF300A5431F
+reader: 30E1855E
+card: E11E00A50000000000000000000000005115
+reader: 30FF7AA7
+card: 00/4
+then: asleep
+then: wake
+reader: 3A0305052D
+card: E1106D0004FB00A505FA00A57D5C
+then: wake
+reader: 3A0503E31C
+card: 00/4
+then: asleep
+then: wake
+reader: 3AF0FFB023
+card: 00/4
+then: asleep
+then: wake
+reader: A209010203040C2B
+card: 0A/4
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+reader: A2FF01020304328F
+card: 00/4
+then: asleep
+then: wake
+reader: A60607755C
+then: asleep
+then: wake
+reader: A2030000000F1C5A
+card: 0A/4
+reader: A2020000600173DD
+card: 0A/4
+reader: 3002108B
+card: 44006001E1106D0F04FB00A505FA00A57DF4
+reader: A205111111116114
+card: 00/4
+then: asleep
+then: wake
+reader: A20711111111E902
+card: 0A/4
+then: wake
+reader: C2FFC2E8
+card: 0A/4
+reader: 000000000056
+then: wake
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+after: Page 2: 44 00 60 01
+after: Page 3: E1 10 6D 0F
+after: Page 7: 11 11 11 11
+after: Page 9: 01 02 03 04
+
+[NTAG I2C 2k]
+tag: NTAG I2C 2k
+then: wake
+then: wake
+reader: 60F832
+card: 0004040502011503ACB6
+reader: 3C00A201
+then: asleep
+then: wake
+reader: 3C012B10
+then: asleep
+then: wake
+reader: 1A004176
+card: 00/4
+then: asleep
+then: wake
+reader: 3902085C
+card: 00/4
+then: asleep
+then: wake
+reader: 3903814D
+card: 00/4
+then: asleep
+then: wake
+reader: 3E019B23
+card: 00/4
+then: asleep
+then: wake
+reader: 3E038900
+card: 00/4
+then: asleep
+then: wake
+reader: A501030000007F8D
+then: asleep
+reader: 3901936E
+then: asleep
+then: wake
+reader: 1BFFFFFFFF6300
+card: 00/4
+then: asleep
+then: wake
+reader: 1B00000000FAF3
+card: 00/4
+then: asleep
+then: wake
+reader: 4B29AD
+then: asleep
+then: wake
+reader: 500057CD
+then: asleep
+then: wake
+reader: 300002A8
+card: 040102030405860044000000E110EA00A8D4
+reader: 3009C335
+card: 09F600A50AF500A50BF400A50CF300A5431F
+reader: 30DF7886
+card: DF2000A5E01F00A5E11E00A5E21D00A59708
+reader: 30FF7AA7
+card: FF0000A50000000000000000000000003593
+then: wake
+reader: 3A0305052D
+card: E110EA0004FB00A505FA00A57E3A
+then: wake
+reader: 3A0503E31C
+card: 00/4
+then: asleep
+then: wake
+reader: 3AF0FFB023
+card: F00F00A5F10E00A5F20D00A5F30C00A5F40B00A5F50A00A5F60900A5F70800A5F80700A5F90600A5FA0500A5FB0400A5FC0300A5FD0200A5FE0100A5FF0000A542AF
+then: wake
+reader: A209010203040C2B
+card: 0A/4
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+reader: A2FF01020304328F
+card: 0A/4
+then: wake
+reader: A60607755C
+then: asleep
+then: wake
+reader: A2030000000F1C5A
+card: 0A/4
+reader: A2020000600173DD
+card: 0A/4
+reader: 3002108B
+card: 44006001E110EA0F04FB00A505FA00A57E92
+reader: A205111111116114
+card: 00/4
+then: asleep
+then: wake
+reader: A20711111111E902
+card: 0A/4
+then: wake
+reader: C2FFC2E8
+card: 0A/4
+reader: 000000000056
+then: wake
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+after: Page 2: 44 00 60 01
+after: Page 3: E1 10 EA 0F
+after: Page 7: 11 11 11 11
+after: Page 9: 01 02 03 04
+after: Page 255: 01 02 03 04
+
+[NTAG I2C Plus 1k]
+tag: NTAG I2C Plus 1k
+then: wake
+then: wake
+reader: 60F832
+card: 0004040502021303180D
+reader: 3C00A201
+card: 000000000000000000000000000000000000000000000000000000000000000020DA
+then: wake
+reader: 3C012B10
+card: 000000000000000000000000000000000000000000000000000000000000000020DA
+then: wake
+reader: 1A004176
+card: 00/4
+then: asleep
+then: wake
+reader: 3902085C
+card: 00/4
+then: asleep
+then: wake
+reader: 3903814D
+card: 00/4
+then: asleep
+then: wake
+reader: 3E019B23
+card: 00/4
+then: asleep
+then: wake
+reader: 3E038900
+card: 00/4
+then: asleep
+then: wake
+reader: A501030000007F8D
+then: asleep
+reader: 3901936E
+then: asleep
+then: wake
+reader: 1BFFFFFFFF6300
+password: FFFFFFFF
+card: 0000A01E
+then: wake
+reader: 1B00000000FAF3
+password: 00000000
+card: 00/4
+then: asleep
+then: wake
+reader: 4B29AD
+then: asleep
+then: wake
+reader: 500057CD
+then: asleep
+then: wake
+reader: 300002A8
+card: 04010203040586004400000000000000E5ED
+reader: 3009C335
+card: 09F600A50AF500A50BF400A50CF300A5431F
+reader: 30E63A2A
+card: 00000000000000000100F84808010000750D
+reader: 30FF7AA7
+card: 00/4
+then: asleep
+then: wake
+reader: 3A0305052D
+card: 0000000004FB00A505FA00A52172
+then: wake
+reader: 3A0503E31C
+card: 00/4
+then: asleep
+then: wake
+reader: 3AF0FFB023
+card: 00/4
+then: asleep
+then: wake
+reader: A209010203040C2B
+card: 0A/4
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+reader: A2FF01020304328F
+card: 00/4
+then: asleep
+then: wake
+reader: A60607755C
+then: asleep
+then: wake
+reader: A2030000000F1C5A
+card: 0A/4
+reader: A2020000600173DD
+card: 0A/4
+reader: 3002108B
+card: 440060010000000F04FB00A505FA00A521DA
+reader: A205111111116114
+card: 00/4
+then: asleep
+then: wake
+reader: A20711111111E902
+card: 0A/4
+then: wake
+reader: C2FFC2E8
+card: 0A/4
+reader: 000000000056
+then: wake
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+after: Page 2: 44 00 60 01
+after: Page 3: 00 00 00 0F
+after: Page 7: 11 11 11 11
+after: Page 9: 01 02 03 04
+
+[NTAG I2C Plus 1k, guarded from writing]
+tag: NTAG I2C Plus 1k
+with: Page 227: 04 00 00 08
+with: Page 228: 00 05 00 00
+with: Page 229: 01 02 03 04
+with: Page 230: AB CD 00 00
+then: wake
+then: wake
+reader: 300634CD
+card: 06F900A507F800A508F700A509F600A58414
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+then: wake
+reader: 3A060A4AAB
+card: 06F900A507F800A508F700A509F600A50AF500A5F622
+then: wake
+reader: A20611223344CC75
+card: 0A/4
+reader: A208112233447414
+card: 00/4
+then: asleep
+then: wake
+reader: 1B090909095EDC
+password: 09090909
+card: 00/4
+then: asleep
+then: wake
+reader: 1B01020304B536
+password: 01020304
+card: ABCD1E48
+reader: 300634CD
+card: 1122334407F800A508F700A509F600A5C86D
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+reader: A208112233447414
+card: 0A/4
+reader: 3A0609D199
+card: 1122334407F800A51122334409F600A5CD75
+after: Page 6: 11 22 33 44
+after: Page 8: 11 22 33 44
+
+[NTAG I2C Plus 1k, guarded from reading]
+tag: NTAG I2C Plus 1k
+with: Page 227: 04 00 00 08
+with: Page 228: 80 05 00 00
+with: Page 229: 01 02 03 04
+with: Page 230: AB CD 00 00
+then: wake
+then: wake
+reader: 300634CD
+card: 06F900A507F800A5040102030405860014FB
+reader: 30084A24
+card: 00/4
+then: asleep
+then: wake
+reader: 3A060A4AAB
+card: 00/4
+then: asleep
+then: wake
+reader: A20611223344CC75
+card: 0A/4
+reader: A208112233447414
+card: 00/4
+then: asleep
+then: wake
+reader: 1B090909095EDC
+password: 09090909
+card: 00/4
+then: asleep
+then: wake
+reader: 1B01020304B536
+password: 01020304
+card: ABCD1E48
+reader: 300634CD
+card: 1122334407F800A508F700A509F600A5C86D
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+reader: A208112233447414
+card: 0A/4
+reader: 3A0609D199
+card: 1122334407F800A51122334409F600A5CD75
+after: Page 6: 11 22 33 44
+after: Page 8: 11 22 33 44
+
+[NTAG I2C Plus 2k]
+tag: NTAG I2C Plus 2k
+then: wake
+then: wake
+reader: 60F832
+card: 0004040502021503C859
+reader: 3C00A201
+card: 000000000000000000000000000000000000000000000000000000000000000020DA
+then: wake
+reader: 3C012B10
+card: 000000000000000000000000000000000000000000000000000000000000000020DA
+then: wake
+reader: 1A004176
+card: 00/4
+then: asleep
+then: wake
+reader: 3902085C
+card: 00/4
+then: asleep
+then: wake
+reader: 3903814D
+card: 00/4
+then: asleep
+then: wake
+reader: 3E019B23
+card: 00/4
+then: asleep
+then: wake
+reader: 3E038900
+card: 00/4
+then: asleep
+then: wake
+reader: A501030000007F8D
+then: asleep
+reader: 3901936E
+then: asleep
+then: wake
+reader: 1BFFFFFFFF6300
+password: FFFFFFFF
+card: 0000A01E
+then: wake
+reader: 1B00000000FAF3
+password: 00000000
+card: 00/4
+then: asleep
+then: wake
+reader: 4B29AD
+then: asleep
+then: wake
+reader: 500057CD
+then: asleep
+then: wake
+reader: 300002A8
+card: 04010203040586004400000000000000E5ED
+reader: 3009C335
+card: 09F600A50AF500A50BF400A50CF300A5431F
+reader: 30E63A2A
+card: 00000000000000000100F84808010000750D
+reader: 30FF7AA7
+card: 00/4
+then: asleep
+then: wake
+reader: 3A0305052D
+card: 0000000004FB00A505FA00A52172
+then: wake
+reader: 3A0503E31C
+card: 00/4
+then: asleep
+then: wake
+reader: 3AF0FFB023
+card: 00/4
+then: asleep
+then: wake
+reader: A209010203040C2B
+card: 0A/4
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+reader: A2FF01020304328F
+card: 00/4
+then: asleep
+then: wake
+reader: A60607755C
+then: asleep
+then: wake
+reader: A2030000000F1C5A
+card: 0A/4
+reader: A2020000600173DD
+card: 0A/4
+reader: 3002108B
+card: 440060010000000F04FB00A505FA00A521DA
+reader: A205111111116114
+card: 00/4
+then: asleep
+then: wake
+reader: A20711111111E902
+card: 0A/4
+then: wake
+reader: C2FFC2E8
+card: 0A/4
+reader: 000000000056
+then: wake
+reader: 3009C335
+card: 010203040AF500A50BF400A50CF300A555D9
+after: Page 2: 44 00 60 01
+after: Page 3: 00 00 00 0F
+after: Page 7: 11 11 11 11
+after: Page 9: 01 02 03 04
+
+[NTAG I2C Plus 2k, guarded from writing]
+tag: NTAG I2C Plus 2k
+with: Page 227: 04 00 00 08
+with: Page 228: 00 05 00 00
+with: Page 229: 01 02 03 04
+with: Page 230: AB CD 00 00
+then: wake
+then: wake
+reader: 300634CD
+card: 06F900A507F800A508F700A509F600A58414
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+then: wake
+reader: 3A060A4AAB
+card: 06F900A507F800A508F700A509F600A50AF500A5F622
+then: wake
+reader: A20611223344CC75
+card: 0A/4
+reader: A208112233447414
+card: 00/4
+then: asleep
+then: wake
+reader: 1B090909095EDC
+password: 09090909
+card: 00/4
+then: asleep
+then: wake
+reader: 1B01020304B536
+password: 01020304
+card: ABCD1E48
+reader: 300634CD
+card: 1122334407F800A508F700A509F600A5C86D
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+reader: A208112233447414
+card: 0A/4
+reader: 3A0609D199
+card: 1122334407F800A51122334409F600A5CD75
+after: Page 6: 11 22 33 44
+after: Page 8: 11 22 33 44
+
+[NTAG I2C Plus 2k, guarded from reading]
+tag: NTAG I2C Plus 2k
+with: Page 227: 04 00 00 08
+with: Page 228: 80 05 00 00
+with: Page 229: 01 02 03 04
+with: Page 230: AB CD 00 00
+then: wake
+then: wake
+reader: 300634CD
+card: 06F900A507F800A5040102030405860014FB
+reader: 30084A24
+card: 00/4
+then: asleep
+then: wake
+reader: 3A060A4AAB
+card: 00/4
+then: asleep
+then: wake
+reader: A20611223344CC75
+card: 0A/4
+reader: A208112233447414
+card: 00/4
+then: asleep
+then: wake
+reader: 1B090909095EDC
+password: 09090909
+card: 00/4
+then: asleep
+then: wake
+reader: 1B01020304B536
+password: 01020304
+card: ABCD1E48
+reader: 300634CD
+card: 1122334407F800A508F700A509F600A5C86D
+reader: 30084A24
+card: 08F700A509F600A50AF500A50BF400A56A65
+reader: A208112233447414
+card: 0A/4
+reader: 3A0609D199
+card: 1122334407F800A51122334409F600A5CD75
+after: Page 6: 11 22 33 44
+after: Page 8: 11 22 33 44
+
+[Mifare Ultralight C]
+tag: Mifare Ultralight C
+then: wake
+then: wake
+reader: 60F832
+then: asleep
+reader: 3C00A201
+then: asleep
+then: wake
+reader: 3C012B10
+then: asleep
+then: wake
+reader: 1A004176
+card: AFCEAD373DB80EABF8EEB9
+then: wake
+reader: 3902085C
+card: 00/4
+then: asleep
+then: wake
+reader: 3903814D
+card: 00/4
+then: asleep
+then: wake
+reader: 3E019B23
+card: 00/4
+then: asleep
+then: wake
+reader: 3E038900
+card: 00/4
+then: asleep
+then: wake
+reader: A501030000007F8D
+then: asleep
+reader: 3901936E
+then: asleep
+then: wake
+reader: 1BFFFFFFFF6300
+card: 00/4
+then: asleep
+then: wake
+reader: 1B00000000FAF3
+card: 00/4
+then: asleep
+then: wake
+reader: 4B29AD
+then: asleep
+then: wake
+reader: 500057CD
+then: asleep
+then: wake
+reader: 300002A8
+card: 04BAFFC9CA4D5D805A480000E1101200F567
+reader: 3009C335
+card: 00/4
+then: asleep
+reader: 3027BFFD
+then: asleep
+reader: 30FF7AA7
+then: asleep
+then: wake
+reader: 3A0305052D
+then: asleep
+then: wake
+reader: 3A0503E31C
+then: asleep
+then: wake
+reader: 3AF0FFB023
+then: asleep
+then: wake
+reader: A209010203040C2B
+card: 00/4
+then: asleep
+reader: 3009C335
+then: asleep
+reader: A2FF01020304328F
+then: asleep
+then: wake
+reader: A60607755C
+then: asleep
+then: wake
+reader: A2030000000F1C5A
+card: 0A/4
+reader: A2020000600173DD
+card: 0A/4
+reader: 3002108B
+card: 5A486001E110120F04FB00A504BAFFC9853D
+reader: A205111111116114
+card: 00/4
+then: asleep
+then: wake
+reader: A20711111111E902
+card: 00/4
+then: asleep
+then: wake
+reader: C2FFC2E8
+card: 00/4
+then: asleep
+reader: 000000000056
+then: asleep
+then: wake
+reader: 3009C335
+card: 00/4
+then: asleep
+after: Page 2: 5A 48 60 01
+after: Page 3: E1 10 12 0F
+
+[NTAG213 that shows its number]
+tag: NTAG213
+with: Page 41: 50 00 06 FF
+then: wake
+then: wake
+reader: 300426EE
+card: 04FB00A505FA00A506303430313032301473
+reader: 3007BDDC
+card: 3130323033303430353836A50AF500A5B5B5
+reader: 3A0509B9B3
+card: 05FA00A5063034303130323033303430353836A53F57
+then: off
+then: wake
+reader: 300426EE
+card: 04FB00A505FA00A506303430313032301473
+reader: 3902085C
+card: 00/4
+then: asleep
+
+[NTAG213 that shows its counter]
+tag: NTAG213
+with: Page 41: A0 00 07 FF
+with: Page 42: 10 05 00 00
+then: wake
+then: wake
+reader: 300426EE
+card: 04FB00A505FA00A506F900A507F830308B44
+reader: 3007BDDC
+card: 07F830303030303109F600A50AF500A57BDF
+reader: 3A0509B9B3
+card: 05FA00A506F900A507F830303030303109F600A548D5
+then: off
+then: wake
+reader: 300426EE
+card: 04FB00A505FA00A506F900A507F830308B44
+reader: 3902085C
+card: 020000AC10
+after: Counter 2: 2
+
+[NTAG213 that shows both]
+tag: NTAG213
+with: Page 41: F0 00 05 FF
+with: Page 42: 10 05 00 00
+then: wake
+then: wake
+reader: 300426EE
+card: 04FB00A505FA003034303130323033303AF4
+reader: 3007BDDC
+card: 32303330343035383678303030303031120A
+reader: 3A0509B9B3
+card: 05FA0030343031303230333034303538367830308DE6
+then: off
+then: wake
+reader: 300426EE
+card: 04FB00A505FA003034303130323033303AF4
+reader: 3902085C
+card: 020000AC10
+after: Counter 2: 2
+
+[NTAG213 that counts wrong passwords]
+tag: NTAG213
+with: Page 41: 04 00 00 08
+with: Page 42: 83 05 00 00
+with: Page 43: 01 02 03 04
+then: wake
+then: wake
+reader: 1B090909095EDC
+password: 09090909
+card: 00/4
+then: asleep
+then: wake
+reader: 1B090909095EDC
+password: 09090909
+card: 00/4
+then: asleep
+then: wake
+reader: 1B090909095EDC
+password: 09090909
+card: 04/4
+then: asleep
+then: wake
+reader: 1B01020304B536
+password: 01020304
+card: 04/4
+then: asleep
+reader: 30084A24
+then: asleep
+after: Failed authentication attempts: 3
+
+[NTAG213 with a full counter]
+tag: NTAG213
+with: Counter 2: 16777215
+with: Page 42: 10 05 00 00
+then: wake
+then: wake
+reader: 300426EE
+card: 04FB00A505FA00A506F900A507F800A50D31
+reader: 3902085C
+card: FFFFFF5F93
+then: off
+then: wake
+reader: 300426EE
+card: 04FB00A505FA00A506F900A507F800A50D31
+reader: 3902085C
+card: FFFFFF5F93
+
+[Mifare Ultralight EV1 11 that counts]
+tag: Mifare Ultralight EV1 11
+then: wake
+then: wake
+reader: A500FEFFFF00AC43
+card: 0A/4
+reader: 39001A7F
+card: FEFFFF83C9
+reader: A500010000AA1DB5
+card: 0A/4
+reader: 39001A7F
+card: FFFFFF5F93
+reader: 3E001232
+card: BD903F
+after: Counter 0: 16777215
+
+[NTAG I2C 2k in its other sectors]
+tag: NTAG I2C 2k
+then: wake
+then: wake
+reader: C2FFC2E8
+card: 0A/4
+reader: 01000000BB4A
+reader: 300002A8
+card: 00FF01A501FE01A502FD01A503FC01A5EE4D
+reader: 30DCE3B4
+card: DC2301A5DD2201A5DE2101A5DF2001A5D8B8
+reader: 30E00C4F
+card: 000000000000000000000000000000003749
+reader: A205010203043C5C
+card: 0A/4
+reader: 3005AFFF
+card: 0102030406F901A507F801A508F701A5919E
+reader: C2FFC2E8
+card: 0A/4
+reader: 000000000056
+reader: 300002A8
+card: 040102030405860044000000E110EA00A8D4
+reader: C2FFC2E8
+card: 0A/4
+reader: 03000000CD73
+reader: C2FFC2E8
+card: 0A/4
+reader: 070000002101
+after: Page 261: 01 02 03 04
+
+[NTAG I2C Plus 2k in its other sectors]
+tag: NTAG I2C Plus 2k
+then: wake
+then: wake
+reader: C2FFC2E8
+card: 0A/4
+reader: 01000000BB4A
+reader: 300002A8
+card: 000000000000000000000000000000003749
+reader: 301083B8
+card: 000000000000000000000000000000003749
+reader: A205010203043C5C
+card: 0A/4
+reader: 3005AFFF
+card: 01020304000000000000000000000000F9C2
+reader: C2FFC2E8
+card: 0A/4
+reader: 000000000056
+reader: 300002A8
+card: 04010203040586004400000000000000E5ED
+reader: 30EC6085
+card: 0100F848080100000000000000000000D98F
+after: Page 241: 01 02 03 04
