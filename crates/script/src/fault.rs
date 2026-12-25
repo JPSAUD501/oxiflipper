@@ -18,6 +18,9 @@ pub enum Fault {
 
     /// Nothing has the name in the subject.
     NotDefined,
+    /// The subject is how a script on Momentum calls the functions of the firmware by name, or reads its memory, such as
+    /// `ffi` or `mkstr`. No script can do that here.
+    OfTheFirmware,
     /// What is called is not a function. The subject is its name, if it was to be a member of something.
     NotCallable,
     /// The value has no member with the name in the subject.
