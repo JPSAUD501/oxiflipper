@@ -79,17 +79,33 @@ MOMENTUM_SOURCES := \
 	lib/subghz/blocks/*.c lib/subghz/protocols/*.c \
 	lib/infrared/encoder_decoder/*.c lib/infrared/encoder_decoder/*/*.c lib/infrared/signal/infrared_signal.c))))
 
+# The readers and cards of ISO14443, with a radio of our own in src/nfc_base.c. They are one piece with one door, so that
+# another radio can be beside this one.
+BLOCKS := $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
+	$(wildcard $(MOMENTUM)/lib/nfc/protocols/iso14443_*/*_$(side).c))) $(OBJECTS)/ours/src/nfc_base.o
+
+# The driver of the NFC chip, with a chip of our own in src/nfc_chip.c. It is a piece with one door too, because it moves
+# pins and waits for them, and nothing else here has any.
+NFC_CHIP := $(patsubst %.c, $(OBJECTS)/theirs/%.o, lib/drivers/st25r3916.c lib/drivers/st25r3916_reg.c \
+	$(addprefix targets/f7/furi_hal/furi_hal_nfc, .c _event.c _felica.c _irq.c _iso14443a.c _iso14443b.c _iso15693.c) \
+	lib/digital_signal/digital_signal.c lib/digital_signal/presets/nfc/iso14443_3a_signal.c \
+	lib/digital_signal/presets/nfc/iso15693_signal.c lib/signal_reader/parsers/iso15693/iso15693_parser.c) \
+	$(OBJECTS)/ours/src/nfc_chip.o
+$(NFC_CHIP): OURS := -Ishim/chip $(OURS)
+$(NFC_CHIP): THEIRS := -Ishim/chip $(THEIRS)
+
 # The Sub-GHz chip, with a pretend one in src/cc1101.c. The drivers of the hardware that the rest of the oracle does without
 # are here, so this is one piece with one door.
-CHIP := $(patsubst %, $(OBJECTS)/cc1101/%.o, targets/f7/furi_hal/furi_hal_subghz targets/f7/furi_hal/furi_hal_region \
+SUBGHZ_CHIP := $(patsubst %, $(OBJECTS)/cc1101/%.o, targets/f7/furi_hal/furi_hal_subghz targets/f7/furi_hal/furi_hal_region \
 	lib/drivers/cc1101 lib/subghz/devices/cc1101_configs applications/drivers/subghz/cc1101_ext/cc1101_ext \
 	applications/main/subghz/helpers/subghz_frequency_analyzer_worker) $(OBJECTS)/ours/src/cc1101.o
 
-OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, $(filter-out src/cc1101.c, $(wildcard src/*.c shim/*.c)))
+OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, \
+	$(filter-out src/nfc_base.c src/nfc_chip.c src/cc1101.c, $(wildcard src/*.c shim/*.c)))
 THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES))
 
 .PHONY: record
-$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(OBJECTS)/cc1101.o
+$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(OBJECTS)/nfc_base.o $(OBJECTS)/nfc_chip.o $(OBJECTS)/cc1101.o
 	@gcc -m32 -static $(LIBRARIES) $^ -o $@ -lm
 
 record: $(FOLDER)/oracle
@@ -100,8 +116,16 @@ $(OBJECTS)/momentum.o: $(THEIR_OBJECTS) shim/symbols.txt
 	@ld -r -m elf_i386 $(THEIR_OBJECTS) -o $@
 	@objcopy --redefine-syms=shim/symbols.txt $@
 
-$(OBJECTS)/cc1101.o: $(CHIP) shim/symbols.txt
-	@ld -r --force-group-allocation -m elf_i386 $(CHIP) -o $@
+$(OBJECTS)/nfc_base.o: $(BLOCKS) shim/symbols.txt
+	@ld -r --force-group-allocation -m elf_i386 $(BLOCKS) -o $@
+	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_nfc_base $@
+
+$(OBJECTS)/nfc_chip.o: $(NFC_CHIP) shim/symbols.txt
+	@ld -r --force-group-allocation -m elf_i386 $(NFC_CHIP) -o $@
+	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_nfc_chip $@
+
+$(OBJECTS)/cc1101.o: $(SUBGHZ_CHIP) shim/symbols.txt
+	@ld -r --force-group-allocation -m elf_i386 $(SUBGHZ_CHIP) -o $@
 	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_cc1101 $@
 
 $(OBJECTS)/ours/src/cc1101.o: OURS := -Ishim/cc1101 -I$(MOMENTUM)/lib/drivers $(OURS)
@@ -156,4 +180,4 @@ $(OBJECTS)/theirs/$(LAST_SETTINGS).o: $(MOMENTUM)/$(LAST_SETTINGS).c Makefile
 $(OBJECTS)/theirs/lib/subghz/devices/cc1101_configs.o: THEIRS += -I$(MOMENTUM)/lib/drivers
 $(OBJECTS)/ours/src/subghz_engine.o: OURS += -I$(MOMENTUM)/$(dir $(LAST_SETTINGS))
 
--include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) $(CHIP:.o=.d)
+-include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) $(BLOCKS:.o=.d) $(NFC_CHIP:.o=.d) $(SUBGHZ_CHIP:.o=.d)
