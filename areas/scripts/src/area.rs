@@ -401,6 +401,8 @@ impl Area for Scripts {
             }
             (Work::Read { .. } | Work::Find { .. } | Work::Printed { .. }, told) => self.hear_text(told),
             (Work::Run(_), Told::Found(found)) => self.hear_running(found),
+            // How it ended came before that.
+            (Work::Run(_), Told::Over(_)) if self.is_over() => Change::Stay.into(),
             (Work::Run(_), Told::Over(Ending::Done)) => self.end_with(None, false),
             (Work::Run(_), Told::Over(Ending::Failed(code))) => self.fail(code),
             (Work::Run(_), Told::Over(Ending::Stopped)) => {
@@ -411,6 +413,11 @@ impl Area for Scripts {
                 if let (Ending::Stopped, Screen::Waits { is_ending, .. }) = (ending, &mut self.screen) {
                     *is_ending = false;
                     return Change::Returned.into();
+                }
+                // Another one was in the way of a line, and not of a script.
+                if self.run.path.as_str().is_empty() {
+                    self.open_try();
+                    return Change::Opened.into();
                 }
                 self.back_to_script()
             }
@@ -541,6 +548,20 @@ impl Scripts {
         Change::Opened.into()
     }
 
+    /// The script is not what is on the display any more.
+    const fn is_over(&self) -> bool {
+        matches!(
+            self.screen,
+            Screen::Ended { .. }
+                | Screen::Failed
+                | Screen::Details(_)
+                | Screen::LineOf
+                | Screen::Printed
+                | Screen::Paused { .. }
+                | Screen::Waits { .. }
+        )
+    }
+
     fn scroll(&mut self, touch: Touch) -> Step {
         match &mut self.body {
             Body::Text(window) | Body::Report(_, Some(window)) => window.touch(touch),
@@ -568,15 +589,7 @@ impl Scripts {
                 return if was_there { Change::Stay } else { Change::Opened }.into();
             }
             Told::Found(Found::Script(uses)) => self.uses = uses,
-            Told::Found(Found::Paused { path, hears_back }) => {
-                (self.body, self.hears_back) = (Body::Nothing, hears_back);
-                self.screen = if path == self.run.path {
-                    Screen::Paused { selected: 0, is_ending: false }
-                } else {
-                    Screen::Waits { other: path, is_ending: false }
-                };
-                return Change::Opened.into();
-            }
+            Told::Found(Found::Paused { path, hears_back }) => return self.waits(path, hears_back),
             Told::Over(Ending::Failed(code)) if !window.is_there => return self.fail(code),
             Told::Over(Ending::Stopped) if !window.is_there => return self.fail(ProblemCode::Stopped),
             Told::Over(_) => window.is_done(),

@@ -107,7 +107,7 @@ impl Said {
     /// Whoever runs the script looks many times between two keys.
     const KEPT: usize = 8;
 
-    pub(crate) fn push(&mut self, act: Act) {
+    pub fn push(&mut self, act: Act) {
         self.last[self.count as usize % Self::KEPT] = Some(act);
         self.count = self.count.wrapping_add(1);
     }

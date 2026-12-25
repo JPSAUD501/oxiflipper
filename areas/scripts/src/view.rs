@@ -344,7 +344,7 @@ impl View {
                 let place = |key| if *what == Screen::Panel { turn.upright(key) } else { turn.pressed(key) };
                 Done::Act(match touch {
                     _ if is_ok => Act::Key(Key::Ok, Press::Down),
-                    Touch::Press(key) => Act::Key(place(key), Press::Tap),
+                    Touch::Press(key) => Act::Key(place(key), Press::Down),
                     Touch::Hold(key) => Act::Key(place(key), Press::Hold),
                     Touch::Repeat(key) => Act::Key(place(key), Press::Repeat),
                     Touch::Release(key) => Act::Key(place(key), Press::Up),

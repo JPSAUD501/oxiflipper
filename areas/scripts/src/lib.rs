@@ -20,6 +20,7 @@ use oxiflipper_ui::{
 
 mod area;
 mod bodies;
+pub mod engine;
 mod scenes;
 mod view;
 mod words;
@@ -28,8 +29,11 @@ mod work;
 use bodies::{Entries, Window};
 use view::{Done, View};
 use words::reason;
-use work::{Act, Sort, Spot as Place, Way, Wrong};
-pub use work::{Found, Run, Said, Use, Uses, Work};
+use work::Way;
+pub use work::{
+    Act, END, Fits, Found, ListOf, ListRow, Press, Refusal, Run, Said, Screen as Made, Shows, Side, Sort,
+    Spot as Place, Use, Uses, Work, Wrong,
+};
 
 options! {
     pub struct Options {
@@ -681,6 +685,8 @@ impl Scripts {
                 self.screen = Screen::Picks { folder, files };
                 Change::Opened.into()
             }
+            // It is the one that a program asked for, or another one.
+            Found::Paused { path, hears_back } => self.waits(path, hears_back),
             Found::Ended { line, has_printed } => self.end_with((line > 0).then_some(line), has_printed),
             Found::Wrong(wrong) => {
                 (self.screen, self.body) = (Screen::Failed, Body::Report(wrong, None));
@@ -693,6 +699,17 @@ impl Scripts {
                 Change::Stay.into()
             }
         }
+    }
+
+    /// A script is paused, and it is this one or it has to end before.
+    fn waits(&mut self, other: Line, hears_back: bool) -> Step {
+        (self.body, self.hears_back) = (Body::Nothing, hears_back);
+        self.screen = if other == self.run.path {
+            Screen::Paused { selected: 0, is_ending: false }
+        } else {
+            Screen::Waits { other, is_ending: false }
+        };
+        Change::Opened.into()
     }
 
     fn end_with(&mut self, line: Option<u32>, has_printed: bool) -> Step {
