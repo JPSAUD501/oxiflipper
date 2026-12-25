@@ -8,7 +8,7 @@ Read these instructions as good defaults. If one fights the task in front of you
 
 - **Parity in what a person can do, not in code.** Momentum's behavior is the reference. Its architecture is not. A feature is done when someone who used it there finds nothing missing here ([Parity](docs/product/parity.md)).
 - **The task comes before the technology.** A person wants to copy a card or open the gate, not to pick a protocol. Each screen says what is happening, what to do next, and nothing else ([Interface](docs/design/interface.md)).
-- **It never surprises the hardware.** The device does not transmit, erase or write a card unless the person asked for that, on this screen, just now.
+- **It never surprises the hardware.** The device does not transmit, erase or write a card unless the person asked for that, on this screen, just now. An agent that the person paired, on the device, acts for that person and is free to do the same. The display shows that it is acting, and Back stops it at once.
 - **It always answers.** A key gets a response at once, whatever the radio is doing. An action that takes time shows that it is running and can be stopped with Back.
 - **A person's files are theirs.** Oxiflipper reads and writes the file formats the Flipper already has, so a card works in both firmwares and nobody is locked in.
 - **Correct by construction.** Types, exhaustive matches and ownership of the peripherals rule out the mistake where they can. What they cannot rule out is tested against captures.
@@ -16,7 +16,7 @@ Read these instructions as good defaults. If one fights the task in front of you
 
 ### Non-goals
 
-- **Running `.fap` apps made for other firmwares.** That takes thousands of C functions with the shape of the old system. The apps worth having are rewritten. A person can reopen this decision; a change cannot do it in passing.
+- **Running `.fap` apps made for other firmwares.** That takes thousands of C functions with the shape of the old system. The apps that Momentum ships are rewritten, all of them, on a platform of our own. A person can reopen this decision; a change cannot do it in passing.
 - **A line-by-line translation.** C written in Rust keeps the problems of C.
 - **Other hardware.** The Flipper Zero, hardware target `f7`, and nothing else.
 
@@ -27,6 +27,7 @@ Read these instructions as good defaults. If one fights the task in front of you
 - **Radio stack**: ST's closed Bluetooth binary, which runs on the chip's second core.
 - **Frame**: one full picture of the display. **Screen**: what the person is looking at.
 - **Capture**: a recorded signal or card dump used to test a protocol.
+- **Agent**: a program that works for the person through a link, such as an assistant on their computer. **Paired** means that the person accepted it on the device.
 - **Key**: one of the six buttons, always by its name: Up, Down, Left, Right, OK, Back.
 
 ## Ways to hurt someone
