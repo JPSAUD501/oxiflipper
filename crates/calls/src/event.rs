@@ -111,17 +111,18 @@ const MOST_STEPS: i32 = 100;
 
 impl Crosses<'_> for Reached {
     fn write(&self, to: &mut Writer<'_>) {
-        let (Ok(text), Ok(byte)) = (u16::try_from(self.at.0), u16::try_from(self.at.1)) else { return to.refuse() };
-        to.put(text);
-        to.put(byte);
+        // The end of what still grows is the last number there is, on either side.
+        [self.at.0, self.at.1].into_iter().for_each(|at| to.put(u32::try_from(at).unwrap_or(u32::MAX)));
         to.put(self.steps.clamp(-MOST_STEPS, MOST_STEPS));
         to.put(self.pages.clamp(-MOST_PAGES, MOST_PAGES));
+        to.put(self.follows);
     }
 
     fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
-        let at = (from.take::<u16>()?.into(), from.take::<u16>()?.into());
-        let (steps, pages) = (from.take::<i32>()?, from.take::<i32>()?);
+        let size = |at: u32| if at == u32::MAX { usize::MAX } else { at as usize };
+        let at = (size(from.take()?), size(from.take()?));
+        let (steps, pages, follows) = (from.take::<i32>()?, from.take::<i32>()?, from.take()?);
         let is_right = steps.abs_diff(0) <= MOST_STEPS as u32 && pages.abs_diff(0) <= MOST_PAGES as u32;
-        if is_right { Ok(Self { at, steps, pages }) } else { Err(Bad) }
+        if is_right { Ok(Self { at, steps, pages, follows }) } else { Err(Bad) }
     }
 }

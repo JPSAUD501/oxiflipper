@@ -11,7 +11,8 @@ use oxiflipper_kit::{
     file_named, name_of,
 };
 use oxiflipper_ui::{
-    App as Screen, Change as Shown, End, Language as Spoken, Nature, NoWork, Says, Settings, Shown as Display,
+    App as Screen, Change as Shown, Device, End, Favorites, Language as Spoken, Nature, NoWork, Says, Settings,
+    Shown as Display,
 };
 
 use crate::{
@@ -59,7 +60,7 @@ enum Way {
     /// The words say why it holds another name than the one that was typed.
     Keyboard(Box<Keyboard>, Refused),
     Files(Folder),
-    Dial(Dial),
+    Dial(Dial<'static>),
 }
 
 /// The files to choose from, one folder at a time.
@@ -501,10 +502,13 @@ impl Folder {
 /// Which of two signals a person needs more.
 fn weight(signal: Signal) -> u8 {
     match signal {
-        Signal::Working | Signal::Sending => 0,
+        Signal::Working | Signal::Waiting | Signal::Sending | Signal::ByteOut | Signal::ByteIn | Signal::ByteBroken => {
+            0
+        }
         Signal::Done => 1,
         Signal::Failed => 2,
         Signal::Attention => 3,
+        Signal::Alarm => 4,
     }
 }
 
@@ -530,7 +534,7 @@ fn bytes_of(text: &str) -> Bytes {
     Bytes::new(&bytes).expect("the keyboard takes no more")
 }
 
-fn number_of(dial: &Dial) -> u32 {
+fn number_of(dial: &Dial<'_>) -> u32 {
     dial.text().parse().unwrap_or(0)
 }
 
@@ -619,7 +623,7 @@ impl<A: App> Screen for Host<A> {
         Nature { says: self.unheard.get().map_or(Says::Nothing, Says::Signal), end, ..Nature::STILL }
     }
 
-    fn show(&self, to: &mut Display<'_>, settings: &Settings) {
+    fn show(&self, to: &mut Display<'_>, settings: &Settings, _: &Favorites) {
         self.is_covered.set(false);
         self.unheard.set(None);
         let language = language(settings.language);
@@ -636,11 +640,11 @@ impl<A: App> Screen for Host<A> {
         }
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, settings: &mut Settings, now: u32) -> Shown {
+    fn touch(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Shown {
         self.is_covered.set(false);
         self.unheard.set(None);
-        (self.world.now, self.world.turn) = (now, settings.turn);
-        self.world.language = language(settings.language);
+        (self.world.now, self.world.turn) = (device.now, device.settings.turn);
+        self.world.language = language(device.settings.language);
         if let Some(asking) = self.asking.take() {
             return self.touch_asking(asking, touch, is_ok);
         }
@@ -658,7 +662,7 @@ impl<A: App> Screen for Host<A> {
         self.follow(change)
     }
 
-    fn end(&mut self) -> Shown {
+    fn end(&mut self, _: &mut Device<'_>) -> Shown {
         self.is_covered.set(true);
         self.world.silence();
         self.call(A::pause);
@@ -666,11 +670,11 @@ impl<A: App> Screen for Host<A> {
         Shown::Stay
     }
 
-    fn stop(&mut self) -> Shown {
+    fn stop(&mut self, _: &mut Device<'_>) -> Shown {
         Shown::Stay
     }
 
-    fn home(&mut self) {
+    fn home(&mut self, _: &mut Device<'_>) {
         self.leave();
     }
 }

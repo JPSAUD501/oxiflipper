@@ -18,9 +18,7 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 
 **What an app needs from outside is asked for as a value.** The keyboards for text and for hex, the number that is set digit by digit, the list of files and the search for a free name are the firmware's: an app returns `Change::Ask` and hears the answer. So they are the same everywhere and take no room in each app. A person who typed an answer never hears that it is wrong afterwards: how many bytes, and from which number to which, is a part of the question. A new kind of app, one that reads a card or a pin, brings one more thing to ask for, and the apps that are there do not change. Nothing of that kind is here yet, and it comes with the first app that needs it. Such an app says so in `App::RIGHTS`, and the person reads that before it opens.
 
-**The firmware has the last word on the keys.** A held Back never reaches an app. A short one is `App::back`, in which the app goes one step back or says that there is none, and then it closes. While something is sent, typed or written, Back stops that first. An app that does not answer is closed by the next Back. It saves in `leave`, or as it happens, and not on the way back, because it may not get that far.
-
-**[Interface](../design/interface.md#what-belongs-to-the-firmware) does not know this yet.** It says that Back never reaches a mod, and what protects the passcode builds on that: on a false lock, Back leaves. An app that takes the short Back could draw such a lock and go on. So before an app opens from the list, the real lock needs a sign that an app cannot give, such as a held Back.
+**The firmware has the last word on the keys.** A held Back never reaches an app. A short one is `App::back`, in which the app goes one step back or says that there is none, and then it closes. While something is sent, typed or written, Back stops that first, and the app only hears that it was stopped. An app that does not answer is closed by the next Back. It saves in `leave`, or as it happens, and not on the way back, because it may not get that far.
 
 ## Two kinds of screens
 

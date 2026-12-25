@@ -7,7 +7,7 @@
 
 use oxiflipper_design::{Action, Content, Detail, Icon, Key, List, Message, Picture, Row, Touch, View, step};
 use oxiflipper_ui::{
-    Area, Around, Both, Card, Change, Entry, Language, NoOptions, NoWork, Shown, Sight, Step, To,
+    Area, Around, At, Both, Card, Change, Entry, Language, NoOptions, NoWork, Shown, Sight, Spot, Step, To,
     words::{self, LANGUAGE, common},
 };
 
@@ -46,18 +46,21 @@ impl Area for Settings {
         entries: &[Entry { name: "language", words: LANGUAGE }, Entry { name: "about", words: ABOUT }],
         files: &[],
         operations: &[],
+        guests: &[],
     };
     type Options = NoOptions;
     type Work = NoWork;
     type Found = NoWork;
     type Held = ();
 
-    fn open(to: To<'_>, around: &mut Around<'_, NoOptions>) -> Option<Self> {
+    fn open(to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
         Some(Self(match to {
-            To::Start => Screen::Rows { selected: Setting::Language },
-            To::Entry("language") => Screen::Language { selected: around.settings().language },
-            To::Entry("about") => Screen::About,
-            To::Entry(_) | To::File(_) | To::Pick(_) => return None,
+            To::Screen(At { entry: "", row, .. }) => Screen::Rows {
+                selected: row.and_then(|row| Setting::ALL.get(row).copied()).unwrap_or(Setting::Language),
+            },
+            To::Screen(At { entry: "language", .. }) => Screen::Language { selected: around.settings().language },
+            To::Screen(At { entry: "about", .. }) => Screen::About,
+            To::Screen(_) | To::File(_) | To::Use(_) | To::Errand(_) => return None,
         }))
     }
 
@@ -99,7 +102,7 @@ impl Area for Settings {
         }
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, NoOptions>) -> Step {
+    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let is_back = touch == Touch::Press(Key::Back);
         self.0 = match self.0 {
             Screen::Rows { selected: Setting::Language } if is_ok => {
@@ -141,6 +144,14 @@ impl Area for Settings {
 
     fn is_unsaved(&self) -> bool {
         false
+    }
+
+    fn fold(&self) -> Option<Spot> {
+        Some(match self.0 {
+            Screen::Rows { selected } => Spot::new("settings").on_row(place(&Setting::ALL, selected)),
+            Screen::Language { .. } => Spot::new("settings.language"),
+            Screen::About => Spot::new("settings.about"),
+        })
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {

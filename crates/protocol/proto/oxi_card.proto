@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// The SD card as a whole. The files on it have the messages that every Flipper has.
+syntax = "proto3";
+package oxi;
+
+import "oxi_options.proto";
+
+// Formats the SD card, which deletes everything that is on it. The person has to say yes on the device first.
+message CardFormat {
+  option (operation) = {effect: REPLACES, is_job: true, longest_ms: 600000, tool: FILES_REPLACE, is_planned: true, needs_yes: true};
+  // The serial number of the card that is meant, so that no other one is formatted.
+  uint32 serial = 1;
+}
+
+message CardFormatResult {
+  uint32 free_kilobytes_before = 1;
+  uint32 free_kilobytes_after = 2;
+}

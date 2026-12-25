@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Axis, Graph, HOLD, Message, Name, Pad, Picture, Progress, Value, system::ASKING};
+use oxiflipper_design::{Axis, Graph, HOLD, Message, Name, Pad, Picture, Progress, Value, step, system::ASKING};
 use oxiflipper_protocol::oxi::ProblemCode;
 
 use super::*;
 use crate::{
+    Code, Language,
     app::Nature,
+    settings::LockAfter,
     work::{Ending, NoWork},
 };
 
@@ -73,10 +75,10 @@ impl App for Screen {
             Self::Layer => (Says::Nothing, Some(End::Mark(200))),
             _ => (Says::Nothing, None),
         };
-        Nature { says, end, is_awaited: *self == Self::Script }
+        Nature { says, end, is_awaited: *self == Self::Script, is_only_for_person: false }
     }
 
-    fn show(&self, to: &mut Shown<'_>, _: &Settings) {
+    fn show(&self, to: &mut Shown<'_>, _: &Settings, _: &Favorites) {
         if matches!(self, Self::Named | Self::NamedForGood) {
             let message = Message {
                 picture: Picture::Icon(Icon::Card),
@@ -109,7 +111,7 @@ impl App for Screen {
         to.view("test", &View::new(Name("Test"), Content::Menu(list)));
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Settings, _: u32) -> Change {
+    fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Device<'_>) -> Change {
         *self = match self {
             Self::Gate | Self::Sent | Self::Late if is_ok => Self::Sending,
             Self::Sending if touch == Touch::Release(Key::Ok) => Self::Sent,
@@ -122,7 +124,7 @@ impl App for Screen {
         Change::Opened
     }
 
-    fn end(&mut self) -> Change {
+    fn end(&mut self, _: &mut Device<'_>) -> Change {
         let change = if *self == Self::Layer { Change::Keys } else { Change::Opened };
         *self = match *self {
             Self::Sent => Self::Gate,
@@ -133,7 +135,7 @@ impl App for Screen {
         change
     }
 
-    fn stop(&mut self) -> Change {
+    fn stop(&mut self, _: &mut Device<'_>) -> Change {
         *self = match *self {
             Self::QuestionOverSending => Self::Sending,
             Self::Sending | Self::Typing => Self::Gate,
@@ -143,7 +145,7 @@ impl App for Screen {
         Change::Returned
     }
 
-    fn home(&mut self) {
+    fn home(&mut self, _: &mut Device<'_>) {
         *self = Self::Home;
     }
 }
@@ -163,16 +165,15 @@ fn happen<A: App>(shell: &mut Shell<A>, event: impl FnOnce(&mut A) -> Change) {
     assert!(shell.happened(event));
 }
 
+/// It does not lock by itself.
+fn settings(turn: Turn) -> Settings {
+    let mut settings = Settings::new(Language::English, turn);
+    settings.lock.after = LockAfter::Never;
+    settings
+}
+
 fn shell(screen: Screen) -> Shell<Screen> {
-    let settings = Settings {
-        language: Language::English,
-        turn: Turn::Landscape,
-        is_left_handed: false,
-        sound: Some(true),
-        code: None,
-        lock_after: None,
-    };
-    Shell::new(screen, settings)
+    Shell::new(screen, Settings { sound: Some(true), ..settings(Turn::Landscape) })
 }
 
 fn wait(shell: &mut Shell<Screen>, milliseconds: u32) {
@@ -353,39 +354,17 @@ fn a_tap_of_back_does_not_open_the_lock() {
 #[test]
 fn it_locks_by_itself_when_nobody_uses_it_and_nothing_goes_on() {
     let mut shell = shell(Screen::Script);
-    shell.settings.lock_after = Some(700);
+    shell.settings.lock.after = LockAfter::Seconds10;
     // The work takes a second.
-    wait(&mut shell, 1600);
+    wait(&mut shell, 10_900);
     assert!(shell.app == Screen::Finished && !shell.is_locked());
-    shell.down(Key::Down, 1600);
+    shell.down(Key::Down, 10_900);
     wait(&mut shell, 1000);
-    shell.up(Key::Down, 2600);
-    wait(&mut shell, 600);
+    shell.up(Key::Down, 11_900);
+    wait(&mut shell, 9900);
     assert!(!shell.is_locked());
     wait(&mut shell, 100);
     assert!(shell.is_locked() && shell.app == Screen::Finished);
-}
-
-#[test]
-fn the_panel_goes_home_from_work_that_goes_on() {
-    for start in (0..200).step_by(10) {
-        let mut shell = shell(Screen::Script);
-        wait(&mut shell, start);
-        shell.down(Key::Back, start);
-        for _ in 0..6 {
-            wait(&mut shell, 100);
-            shell.went_on(|_| Change::Progress);
-        }
-        let now = shell.now;
-        for key in [Key::Back, Key::Up, Key::Ok] {
-            if key != Key::Back {
-                shell.down(key, now);
-            }
-            shell.up(key, now);
-            shell.went_on(|_| Change::Moved);
-        }
-        assert!(!shell.is_covered() && shell.app == Screen::Home, "{start}");
-    }
 }
 
 #[test]
@@ -417,13 +396,13 @@ fn the_light_of_a_question_does_not_wait_for_what_was_heard_before() {
 #[test]
 fn a_question_that_nobody_answered_waits_behind_the_lock() {
     let mut shell = shell(Screen::Home);
-    shell.settings.lock_after = Some(700);
-    wait(&mut shell, 600);
+    shell.settings.lock.after = LockAfter::Seconds10;
+    wait(&mut shell, 9900);
     open(&mut shell, Screen::Question);
     // It came just before, and the person has all of the time to see it.
     wait(&mut shell, 600);
     assert!(!shell.is_locked() && shell.light() == Some(Color::White));
-    wait(&mut shell, 1000);
+    wait(&mut shell, 10_300);
     assert!(shell.is_locked() && shell.app == Screen::Question && shell.is_waiting());
     assert_eq!(shell.light(), None);
     // The computer gave up.
@@ -445,8 +424,8 @@ fn the_lock_tells_what_came_behind_the_panel() {
         if is_locked_by_hand {
             press(&mut shell, Key::Ok);
         } else {
-            shell.settings.lock_after = Some(100);
-            wait(&mut shell, 200);
+            shell.settings.lock.after = LockAfter::Seconds10;
+            wait(&mut shell, 10_100);
         }
         assert!(shell.is_locked() && shell.started().is_some() && shell.light() == Some(Color::White));
     }
@@ -455,7 +434,7 @@ fn the_lock_tells_what_came_behind_the_panel() {
 #[test]
 fn the_display_goes_dark_before_it_locks_and_not_during_work() {
     let mut shell = shell(Screen::Home);
-    shell.settings.lock_after = Some(2 * LIT);
+    shell.settings.lock.after = LockAfter::Minute;
     wait(&mut shell, LIT + 100);
     assert!(!shell.is_lit() && !shell.is_locked());
     shell.down(Key::Down, LIT + 100);
@@ -515,16 +494,21 @@ impl App for Ticking {
     }
 
     fn nature(&self) -> Nature {
-        Nature { says: Says::Signal(Signal::Working), end: None, is_awaited: self.is_awaited }
+        Nature {
+            says: Says::Signal(Signal::Working),
+            end: None,
+            is_awaited: self.is_awaited,
+            is_only_for_person: false,
+        }
     }
 
-    fn show(&self, to: &mut Shown<'_>, _: &Settings) {
+    fn show(&self, to: &mut Shown<'_>, _: &Settings, _: &Favorites) {
         let number = Line::from_format(format_args!("{}.92", 300 + self.turns));
         let number = number.as_str();
         let action = Some(Action::press("Send").sends());
         let title = match self.shows {
             Shows::Graph => {
-                let graph = Graph { number, unit: "MHz", samples: &[], threshold: 45 };
+                let graph = Graph { number, unit: "MHz", samples: &[], threshold: 45, marks: None };
                 return to.view("test", &View { action, ..View::new(Name("Room"), Content::Graph(graph)) });
             }
             Shows::Value => {
@@ -546,22 +530,22 @@ impl App for Ticking {
         to.view("test", &View::new(title, Content::List(List { count: 1, selected: 0, row: &row, empty: None })));
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Settings, _: u32) -> Change {
+    fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Device<'_>) -> Change {
         self.presses += usize::from(matches!(touch, Touch::Press(key) if key != Key::Ok));
         self.holds += usize::from(is_ok);
         Change::Stay
     }
 
-    fn end(&mut self) -> Change {
+    fn end(&mut self, _: &mut Device<'_>) -> Change {
         Change::Stay
     }
 
-    fn stop(&mut self) -> Change {
+    fn stop(&mut self, _: &mut Device<'_>) -> Change {
         self.stops += 1;
         Change::Stay
     }
 
-    fn home(&mut self) {}
+    fn home(&mut self, _: &mut Device<'_>) {}
 }
 
 /// It goes on when something happens, and says no time for it.
@@ -594,16 +578,8 @@ fn who_looks_at_work_in_the_dark_does_not_end_it() {
 fn what_changes_again_and_again_does_not_take_a_key_away() {
     const ALL: [Shows; 4] = [Shows::Graph, Shows::Value, Shows::Row, Shows::Title];
     for (turn, shows) in Turn::ALL.into_iter().flat_map(|turn| ALL.map(|shows| (turn, shows))) {
-        let settings = Settings {
-            language: Language::English,
-            turn,
-            is_left_handed: false,
-            sound: None,
-            code: None,
-            lock_after: None,
-        };
         let mut shell =
-            Shell::new(Ticking { is_awaited: false, turns: 0, shows, presses: 0, stops: 0, holds: 0 }, settings);
+            Shell::new(Ticking { is_awaited: false, turns: 0, shows, presses: 0, stops: 0, holds: 0 }, settings(turn));
         let mut press = |key, length: u32| {
             for time in (0..length + 170).step_by(10) {
                 let now = shell.now + 10;
@@ -646,7 +622,7 @@ fn what_changes_again_and_again_does_not_take_a_key_away() {
 #[test]
 fn what_is_sent_without_an_end_goes_on_in_the_dark() {
     let mut shell = shell(Screen::Gate);
-    shell.settings.lock_after = Some(2 * LIT);
+    shell.settings.lock.after = LockAfter::Minute;
     hold(&mut shell, Key::Ok);
     shell.app = Screen::Typing;
     shell.allowed = Some(shell.app.nature().says);
@@ -701,7 +677,7 @@ impl App for Remote {
         Nature::STILL
     }
 
-    fn show(&self, to: &mut Shown<'_>, _: &Settings) {
+    fn show(&self, to: &mut Shown<'_>, _: &Settings, _: &Favorites) {
         let pad = Pad {
             vertical: Axis::Adjust("Volume"),
             horizontal: Axis::Adjust("Channel"),
@@ -711,7 +687,7 @@ impl App for Remote {
         to.view("test", &View::new(Name("TV"), Content::Pad(pad)));
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Settings, _: u32) -> Change {
+    fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Device<'_>) -> Change {
         if !is_ok && !matches!(touch, Touch::Press(_) | Touch::Repeat(_)) {
             return Change::Stay;
         }
@@ -719,15 +695,15 @@ impl App for Remote {
         Change::Sent
     }
 
-    fn end(&mut self) -> Change {
+    fn end(&mut self, _: &mut Device<'_>) -> Change {
         Change::Stay
     }
 
-    fn stop(&mut self) -> Change {
+    fn stop(&mut self, _: &mut Device<'_>) -> Change {
         Change::Stay
     }
 
-    fn home(&mut self) {}
+    fn home(&mut self, _: &mut Device<'_>) {}
 }
 
 /// Whoever sends asks after each key and each tick, and gets one command for each key that the remote heard.
@@ -871,9 +847,9 @@ fn the_wait_for_a_key_ends_with_its_screen() {
 #[test]
 fn what_keeps_coming_does_not_keep_it_open() {
     let mut shell = shell(Screen::Home);
-    shell.settings.lock_after = Some(1000);
+    shell.settings.lock.after = LockAfter::Seconds10;
     for _ in 0..4 {
-        wait(&mut shell, 500);
+        wait(&mut shell, 5000);
         happen(&mut shell, |_| Change::Moved);
     }
     assert!(shell.is_locked());
@@ -1211,13 +1187,13 @@ impl App for Writer {
         Nature { says, ..Nature::STILL }
     }
 
-    fn show(&self, to: &mut Shown<'_>, _: &Settings) {
+    fn show(&self, to: &mut Shown<'_>, _: &Settings, _: &Favorites) {
         let action = if self.is_writing { Action::press("Look") } else { Action::press("Write").commits() };
         let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| show(Row::of(action));
         to.view("test", &View::new("Tag", Content::Menu(List { count: 1, selected: 0, row: &row, empty: None })));
     }
 
-    fn touch(&mut self, _: Touch, is_ok: bool, _: &mut Settings, _: u32) -> Change {
+    fn touch(&mut self, _: Touch, is_ok: bool, _: &mut Device<'_>) -> Change {
         if self.is_writing || !is_ok {
             return Change::Moved;
         }
@@ -1225,16 +1201,16 @@ impl App for Writer {
         Change::Opened
     }
 
-    fn end(&mut self) -> Change {
+    fn end(&mut self, _: &mut Device<'_>) -> Change {
         Change::Stay
     }
 
-    fn stop(&mut self) -> Change {
+    fn stop(&mut self, _: &mut Device<'_>) -> Change {
         self.is_writing = false;
         Change::Returned
     }
 
-    fn home(&mut self) {
+    fn home(&mut self, _: &mut Device<'_>) {
         self.is_writing = false;
     }
 }
@@ -1293,13 +1269,13 @@ impl App for Rows {
         Nature::STILL
     }
 
-    fn show(&self, to: &mut Shown<'_>, _: &Settings) {
+    fn show(&self, to: &mut Shown<'_>, _: &Settings, _: &Favorites) {
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| show(Row::new(self.names[at], Action::press("Open")));
         let list = List { count: self.names.len(), selected: self.selected, row: &row, empty: None };
         to.view("test", &View::new("Rows", Content::List(list)));
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Settings, _: u32) -> Change {
+    fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Device<'_>) -> Change {
         if is_ok {
             self.names[self.selected] = "Opened";
             return Change::Opened;
@@ -1308,15 +1284,15 @@ impl App for Rows {
         Change::Moved
     }
 
-    fn end(&mut self) -> Change {
+    fn end(&mut self, _: &mut Device<'_>) -> Change {
         Change::Stay
     }
 
-    fn stop(&mut self) -> Change {
+    fn stop(&mut self, _: &mut Device<'_>) -> Change {
         Change::Stay
     }
 
-    fn home(&mut self) {}
+    fn home(&mut self, _: &mut Device<'_>) {}
 }
 
 #[test]

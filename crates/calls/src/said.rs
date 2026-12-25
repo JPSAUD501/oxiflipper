@@ -135,4 +135,15 @@ crosses_as!(Wish<'a> {
     5 => Number { title, least, most, number, unit },
 });
 
-crosses_as!(Signal { 0 => Done, 1 => Failed, 2 => Working, 3 => Sending, 4 => Attention });
+crosses_as!(Signal {
+    0 => Done,
+    1 => Failed,
+    2 => Working,
+    3 => Sending,
+    4 => Attention,
+    5 => Waiting,
+    6 => Alarm,
+    7 => ByteOut,
+    8 => ByteIn,
+    9 => ByteBroken,
+});

@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
 oxiflipper-protocol.workspace = true
 
 [lints]

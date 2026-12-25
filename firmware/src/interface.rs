@@ -10,12 +10,12 @@ use core::{
 use embassy_futures::select::{Either3, select3};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_catalog::System;
-use oxiflipper_design::{Line, Turn};
+use oxiflipper_design::Line;
 use oxiflipper_parts::{
     identity::Panel,
     keys::{Contacts, Pace},
 };
-use oxiflipper_ui::{Condition, Language, Settings, Shell};
+use oxiflipper_ui::{Condition, Settings, Shell};
 
 use crate::{
     display::{self, Display},
@@ -28,7 +28,6 @@ use crate::{
     turns::Turns,
 };
 
-const MINUTE: u32 = 60_000;
 /// How long a new firmware has to show screens and hear keys before it counts as one that works.
 const TRIAL: Duration = Duration::from_secs(5);
 
@@ -36,14 +35,7 @@ const TRIAL: Duration = Duration::from_secs(5);
 pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<DisplayAndCard>, keys: keys::Wires) {
     let mut display = defmt::unwrap!(Display::start(display, bus, panel).await);
     let mut keys = Keys::new(keys);
-    let settings = Settings {
-        language: Language::English,
-        turn: Turn::Landscape,
-        is_left_handed: false,
-        sound: Some(true),
-        code: None,
-        lock_after: Some(MINUTE),
-    };
+    let settings = Settings { sound: Some(true), ..Settings::default() };
     let mut shell = Shell::new(System::default(), settings);
     let (mut contacts, mut pace, mut wish) = (Contacts::default(), Pace::default(), Wish::default());
     let mut now = Instant::now();

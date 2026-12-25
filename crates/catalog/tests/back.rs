@@ -11,7 +11,8 @@ use oxiflipper_files::Place as InFile;
 use oxiflipper_infrared::{Message, Protocol};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, ScreenContent, SignalSend};
 use oxiflipper_ui::{
-    App, By, Change, Ending, Language, Nature, Order, Permit, Place, Says, Settings, Shell, Shown, Told, Work as _,
+    App, By, Change, Device, Ending, Favorites, Language, Nature, Order, Permit, Place, Says, Settings, Shell, Shown,
+    Told, Work as _,
 };
 
 /// The areas, where a program can also open the scene that is next.
@@ -30,24 +31,24 @@ impl App for Stage {
         self.system.nature()
     }
 
-    fn show(&self, to: &mut Shown<'_>, settings: &Settings) {
-        self.system.show(to, settings);
+    fn show(&self, to: &mut Shown<'_>, settings: &Settings, favorites: &Favorites) {
+        self.system.show(to, settings, favorites);
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, settings: &mut Settings, now: u32) -> Change {
-        self.system.touch(touch, is_ok, settings, now)
+    fn touch(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
+        self.system.touch(touch, is_ok, device)
     }
 
-    fn end(&mut self) -> Change {
-        self.system.end()
+    fn end(&mut self, device: &mut Device<'_>) -> Change {
+        self.system.end(device)
     }
 
-    fn stop(&mut self) -> Change {
-        self.system.stop()
+    fn stop(&mut self, device: &mut Device<'_>) -> Change {
+        self.system.stop(device)
     }
 
-    fn home(&mut self) {
-        self.system.home();
+    fn home(&mut self, device: &mut Device<'_>) {
+        self.system.home(device);
     }
 
     fn work(&self) -> Option<Work> {
@@ -62,26 +63,20 @@ impl App for Stage {
         self.system.begins(work);
     }
 
-    fn heard(&mut self, work: &Work, told: Told<Found>) -> Change {
-        self.system.heard(work, told)
+    fn heard(&mut self, work: &Work, told: Told<Found>, device: &mut Device<'_>) -> Change {
+        self.system.heard(work, told, device)
     }
 
-    fn ask(&mut self, request: &Request<'_>, settings: &mut Settings, now: u32) -> Result<Change, ProblemCode> {
-        self.system.ask(request, settings, now)
+    fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        self.system.ask(request, device)
     }
 
-    fn open(
-        &mut self,
-        name: &str,
-        file: Option<&str>,
-        settings: &mut Settings,
-        now: u32,
-    ) -> Result<Change, ProblemCode> {
+    fn open(&mut self, name: &str, file: Option<&str>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         if name == SCENE {
             self.system = self.next.take().ok_or(ProblemCode::NotFound)?;
             return Ok(Change::Opened);
         }
-        self.system.open(name, file, settings, now)
+        self.system.open(name, file, device)
     }
 
     fn found(&self) -> JobFound<'_> {
@@ -133,7 +128,7 @@ impl Play {
     fn new(scene: System, next: Option<System>, seed: u32) -> Self {
         let turn = Turn::Landscape;
         let language = Language::English;
-        let settings = Settings { language, turn, is_left_handed: false, sound: None, code: None, lock_after: None };
+        let settings = Settings::new(language, turn);
         Self {
             shell: Shell::new(Stage { system: scene, next }, settings),
             random: Random(seed),
@@ -279,7 +274,7 @@ impl Play {
         if self.going.is_some() {
             return self.shell.press_key(0, Key::Down, false);
         }
-        let order = self.shell.ask(self.jobs + 1, &request)?;
+        let order = self.shell.ask(self.jobs + 1, &request, None)?;
         self.is_asked = true;
         self.begin(order);
         Ok(())

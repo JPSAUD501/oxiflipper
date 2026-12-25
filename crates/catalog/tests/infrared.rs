@@ -5,7 +5,7 @@
 
 use oxiflipper_area_files as files;
 use oxiflipper_area_infrared::{self as infrared, How, Opening, What};
-use oxiflipper_catalog::{Found, Held, OPEN, System, Work};
+use oxiflipper_catalog::{Found, Held, System, Work};
 use oxiflipper_design::{HOLD, Key, Line, Turn};
 use oxiflipper_files::{Place, parts};
 use oxiflipper_infrared::{Decoder, Message, Protocol, Raw, SILENCE, Signal, SignalReader, name};
@@ -13,7 +13,7 @@ use oxiflipper_protocol::oxi::{
     JobFound, ProblemCode, Request, ScreenContent, ScreenSays, SignalSend, SignalSendResult,
 };
 use oxiflipper_signal::{Decoder as _, Level, Pulse, Repeat};
-use oxiflipper_ui::{App as _, By, Ending, Language, Order, Permit, Rooms, Told, Work as _};
+use oxiflipper_ui::{App as _, By, Ending, Language, OPEN, Order, Permit, Rooms, Told, Work as _};
 
 mod device;
 
@@ -302,7 +302,7 @@ impl Port {
     /// The link takes what a program asks for.
     fn ask(&mut self, path: &str, button: &str) -> Result<u32, ProblemCode> {
         let number = self.world.jobs + 1;
-        let order = self.device.shell.ask(number, &Request::SignalSend(SignalSend { path, button, times: 2 }))?;
+        let order = self.device.shell.ask(number, &Request::SignalSend(SignalSend { path, button, times: 2 }), None)?;
         assert_eq!(order.number, number);
         (self.world.jobs, self.world.going) = (number, Some(Going::new(order)));
         Ok(number)
@@ -730,6 +730,8 @@ fn a_tap_of_ok_after_two_other_keys_does_not_go_on() {
     let now = 20_000;
     [Key::Back, Key::Left, Key::Ok].into_iter().for_each(|key| port.device.shell.down(key, now));
     port.device.shell.up(Key::Ok, now);
+    // Whoever does the work asks for it after every key.
+    port.run();
     port.device.shell.tick(now + 10);
     port.run();
     assert_eq!(port.device.screen(), "infrared.remote.keys");
@@ -738,11 +740,13 @@ fn a_tap_of_ok_after_two_other_keys_does_not_go_on() {
     assert_eq!(port.messages(), [nec(8)]);
 }
 
-/// Nothing of what is open is thrown away to make room.
+/// Nothing of what is open is thrown away to make room for what a program wants.
 #[test]
 fn what_does_not_fit_does_not_open() {
+    // Two more than there is room for: of those only the row is kept.
+    const DEEP: usize = OPEN + 2;
     let mut port = Port::new();
-    for _ in 0..OPEN {
+    for _ in 0..DEEP {
         assert_eq!(port.device.shell.open("settings", None), Ok(()));
         port.wait(3000);
         // From here on it is in use, and nothing takes its place.
@@ -752,13 +756,20 @@ fn what_does_not_fit_does_not_open() {
     assert_eq!(port.ask(TV, "Power"), Err(ProblemCode::TooManyOpen));
     assert_eq!(port.device.shell.open("settings.about", None), Err(ProblemCode::TooManyOpen));
     assert_eq!(port.read(), before);
-    port.press(&[Key::Back; OPEN]);
+    for _ in 0..DEEP {
+        let row = port.device.shell.look(0).lend(|screen| match screen.content {
+            ScreenContent::Rows(rows) => rows.rows.iter().position(|row| row.is_selected),
+            _ => None,
+        });
+        assert_eq!((port.device.screen().as_str(), row), ("settings", Some(1)));
+        port.press(&[Key::Back]);
+    }
     assert_eq!(port.device.screen(), "home.dolphin");
 }
 
 #[test]
 fn to_go_home_by_name_leaves_nothing_open_under_it() {
-    for (name, screen) in [("home", "home.dolphin"), ("home.menu", "home.menu")] {
+    for (name, screen) in [("home", "home.menu"), ("home.menu", "home.menu")] {
         let mut port = Port::learning();
         port.press(&[Key::Back]);
         port.wait(1000);

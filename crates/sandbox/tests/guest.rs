@@ -101,7 +101,7 @@ fn screen() -> Vec<u8> {
         to.put(false);
         to.put("Title");
         to.put(false);
-        [None::<u8>; 4].into_iter().for_each(|part| to.put(part));
+        [None::<u8>; 6].into_iter().for_each(|part| to.put(part));
         to.put(5_u8);
         to.put("Word");
     });

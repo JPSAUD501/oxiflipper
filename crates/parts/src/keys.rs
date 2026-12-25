@@ -98,7 +98,7 @@ mod tests {
 
     #[test]
     fn no_rhythm_of_the_light_loses_its_beat() {
-        for signal in [Signal::Done, Signal::Failed, Signal::Working, Signal::Sending, Signal::Attention] {
+        for signal in Signal::ALL {
             let (Light::Once(rhythm) | Light::Repeating(rhythm)) = signal.pattern().light else { continue };
             assert!(rhythm.iter().skip(1).step_by(2).all(|pause| u32::from(*pause) < Pace::CALM), "{signal:?}");
         }
