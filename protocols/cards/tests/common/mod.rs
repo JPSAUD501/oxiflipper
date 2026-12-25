@@ -69,5 +69,5 @@ pub fn look<T>(file: &str, see: impl FnOnce(Option<Known<'_>>) -> T) -> T {
 /// The bytes of a text such as `A0 00` or `A000`.
 pub fn hex(text: &str) -> Vec<u8> {
     let digits: Vec<u8> = text.chars().filter_map(|digit| digit.to_digit(16)).map(|digit| digit as u8).collect();
-    digits.chunks_exact(2).map(|pair| pair[0] << 4 | pair[1]).collect()
+    digits.as_chunks::<2>().0.iter().map(|pair| pair[0] << 4 | pair[1]).collect()
 }

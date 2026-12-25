@@ -81,6 +81,8 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc-desfire read KIND ANSWERS...` | what Momentum's whole reader says to a card that answers so, if the app takes it for read, and the file that it saves. A kind is `desfire`, `emv` or `st25tb`. A question that has no answer yet gets silence, so whoever plays the card asks again with one answer more each time |
 | `nfc-desfire find KIND ANSWERS...` | the same for its scan: if it takes the card for one of this kind |
 | `nfc-desfire write BLOCK BYTES ANSWERS...` | how it writes a block of an ST25TB |
+| `nfc-cards card PLUGIN FILE` | what a parser of the NFC app shows of a card file. A plugin is `aic`, `all_in_one`, `clipper`, `itso`, `mykey`, `myki`, `opal`, `sonicare`, `trt` or `ventra` |
+| `nfc-cards name application\|country\|currency LIST CODE` | the name that the app has for a number on a bank card, out of that list |
 | `cc1101 run inside\|module\|amplifier\|other-select STEPS...` | what the driver of the Sub-GHz chip does to it and to its pins. The steps are at the top of [`src/cc1101.c`](src/cc1101.c) |
 | `cc1101 check inside\|module REGION EXTENDED BYPASS HERTZ...` | whether it may send there, with the number of the region that the factory wrote and the two settings |
 | `cc1101 real HERTZ...`, `cc1101 strength` | what the chip is really tuned to, and the dBm of each byte that it can say |
@@ -228,6 +230,10 @@ and one digit per pulse that says which value it is.
   application. To everything else it says what is in `otherwise`, and `-` is a card that leaves then. A `reader` is as in
   `nfc-base`. `found` is what the scan says, and `success` that the app takes the card for read and gets the file in `saved`.
   The numbers of the bank cards start as those of no bank do.
+- **`nfc-cards/cards`**: a card made up from what the parser looks at, and what the person sees. `with` is what is other than
+  in the `file` before. The rows start with the name of the parser.
+- **`nfc-cards/names`**: the names in Momentum's own lists. The files of Metroflip in `apps` come from its own C, by way of
+  [`record.py`](../codes/metroflip/record.py).
 - **`cc1101/transfers`**: each `event` is what happened next. A line of hex is one time that the chip was selected, and each
   word in it one call to the bus: an address and what is written there, or an order. What is read is written `00`.
   `switch` is the pin of the antenna, `c3` the one of a module's amplifier, `a4` the select pin that is kept high for the
@@ -298,7 +304,7 @@ make -C tools/oracle -B -j8 # the usual build again. Without -B, make sees nothi
 
 What it does not have: the other workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and leaves out
 of its list (weather, TPMS, POCSAG), a conversation with an NFC card above the blocks of ISO14443-4 other than those of
-`nfc-desfire` and that of a Type 4 Tag, the plugins that read the cards of transport companies, the radios but for what the
+`nfc-desfire` and that of a Type 4 Tag, the plugins of the NFC app other than those of `nfc-cards`, the radios but for what the
 Sub-GHz chip is told, and anything that waits. `nfc-base` calls the functions of the pollers and the listeners one by one, so
 the order is the one that the request gives, and not the one of their state machines. `nfc-ultralight` runs those of its
 family whole, and leaves out how the card is chosen. `nfc-felica` runs those as they are. There, a search for any system gets
@@ -626,6 +632,20 @@ A SLIX:
   privacy. A new one can be given so too.
 - **Every model has the commands of a SLIX2,** with a signature of zeros, and none knows EAS, the bit for the gate of a shop.
 - **Its reader stops at the first block behind a password,** and the ones after it are not in the file.
+
+### Cards of transport companies
+
+Our own code does otherwise in all of these. [Its test](../../protocols/cards/tests/momentum.rs) has the cases, with what we
+say instead.
+
+- **An All-In-One of a layout that it does not know has 137 rides,** always: `a type that nobody knows`.
+- **An ITSO card can be missed or have another number.** The digits are written without the zero before them, so everything
+  after moves by one: `the first byte is below 16` and `the ninth byte is below 16`.
+- **A Clipper card shows the time of Greenwich** and says so. The trips were made in San Francisco.
+- **A Ventra ticket remembers the one before it,** because what was read stays in global variables.
+- **The serial number of an arcade card is wrong when it starts with 10 or more.** Two digits are kept as one number, and
+  `parse_access_code` then takes the halves of its byte for them, and can look behind the end of the table. No recorded case
+  has such a number.
 
 ### U2F
 
