@@ -159,6 +159,7 @@ impl Area for Infrared {
         entries: &[
             Entry { name: "learn", words: words::LEARN_REMOTE },
             Entry { name: "learn.kind", words: words::KIND },
+            Entry { name: "learned", words: words::WAITS },
             Entry { name: "universal", words: words::UNIVERSAL },
             Entry { name: "options", words: words::SETTINGS },
         ],
@@ -185,10 +186,11 @@ impl Area for Infrared {
         let area = match to {
             Opens::Screen(At { entry: "", about: "", row }) => {
                 let selected = row.unwrap_or(0).min(ROOT - 1);
-                Self { is_rooted: true, ..empty(Screen::Root { selected }) }
+                Self { is_rooted: true, ..empty(Screen::Root { selected, waits: None }) }
             }
             Opens::Screen(At { entry: "learn", .. }) => empty(Self::listen(0)),
             Opens::Screen(At { entry: "learn.kind", .. }) => empty(Self::kinds(kind)),
+            Opens::Screen(At { entry: "learned", .. }) => empty(Screen::Opening { then: Goal::Learned }),
             Opens::Screen(At { entry: "universal", row, .. }) => {
                 empty(Screen::Universal { selected: row.unwrap_or(0).min(LIBRARIES.len()) })
             }
@@ -268,6 +270,7 @@ impl Area for Infrared {
                 *is_sending = false;
             }
             Screen::Learn { sent: sent @ Sent::Now, .. } => *sent = Sent::Nothing,
+            Screen::Root { waits: waits @ None, .. } => *waits = Some(false),
             Screen::Learn { .. } if self.keys.count() > 0 => {
                 self.screen = Screen::Learned { selected: 0 };
                 return Change::Opened.into();
@@ -285,6 +288,7 @@ impl Area for Infrared {
         self.trouble = None;
         match (work, &mut self.screen) {
             (Work::Open { .. }, _) => self.keys = Keys::Saved(Names::default()),
+            (Work::Draft { .. }, _) => self.keys = Keys::Learned(Learned::new(Kind::Any)),
             (Work::Remotes, Screen::Names { taken, .. }) => *taken = 0,
             // What was learned before stays, and so does the remote that sends.
             _ => {}
@@ -360,7 +364,7 @@ impl Area for Infrared {
     fn fold(&self) -> Option<Spot> {
         let spot = Spot::new("infrared");
         match (&self.screen, &self.keys) {
-            (Screen::Root { selected }, _) => Some(spot.on_row(*selected)),
+            (Screen::Root { selected, .. }, _) => Some(spot.on_row(*selected)),
             (Screen::Universal { selected }, _) if !self.is_rooted => {
                 Some(Spot::new("infrared.universal").on_row(*selected))
             }
@@ -419,6 +423,19 @@ impl Infrared {
                     names.push(name.as_str(), Mark::Group(count));
                 }
             }
+            (Found::Waits, Screen::Root { waits, .. }, _) => {
+                *waits = Some(true);
+                return Change::Moved.into();
+            }
+            (Found::Kind(kind), Screen::Opening { .. }, Keys::Learned(learned)) => *learned = Learned::new(kind),
+            (Found::For(path), Screen::Opening { .. }, Keys::Learned(learned)) => {
+                learned.add();
+                self.path = path;
+            }
+            (Found::Has(name), Screen::Opening { .. }, Keys::Learned(learned)) => learned.is_there(name.as_str()),
+            (Found::Kept { name, heard }, Screen::Opening { .. }, Keys::Learned(learned)) => {
+                learned.take(name.as_str(), heard);
+            }
             (
                 Found::Looks(new),
                 Screen::Key { looks, .. } | Screen::KeyDetails { looks, .. } | Screen::DeleteKey { looks, .. },
@@ -458,7 +475,7 @@ impl Infrared {
                     Found::TooLong => Some(words::QUICK_TAP),
                     Found::Missed => Some(words::MISSED),
                     Found::Unknown => Some(words::UNKNOWN_SIGNAL),
-                    Found::Full => Some(words::NOT_ALL),
+                    Found::Full => Some(words::NEEDS_CARD),
                     _ => return Change::Stay.into(),
                 };
                 return Change::Heard(Signal::Failed).into();

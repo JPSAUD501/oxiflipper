@@ -36,7 +36,7 @@ fn list<'a>(count: usize, selected: usize, row: &'a dyn Fn(usize, Give<'_>)) -> 
 impl Infrared {
     pub fn see(&self, to: &mut Shown<'_>, sight: &See<'_>) {
         match &self.screen {
-            Screen::Root { selected } => see_root(*selected, to, sight),
+            Screen::Root { selected, waits } => see_root(*selected, *waits, to, sight),
             Screen::Kinds { selected } => see_kinds(*selected, to, sight),
             Screen::SetIt => {
                 let invite = Message {
@@ -79,7 +79,9 @@ impl Infrared {
             Screen::Opening { .. } => {
                 let title = self.title(sight.language());
                 let content = Content::Loading(sight.say(words::OPENING));
-                to.view("opening", &View::new(Name(title.as_str()), content));
+                // What waits to be saved is known by the screen that it opens.
+                let name = if let Keys::Learned(_) = self.keys { "learned" } else { "opening" };
+                to.view(name, &View::new(Name(title.as_str()), content));
             }
             Screen::Pad { layer, pressed } => self.see_pad(*layer, *pressed, to, sight),
             Screen::Keys { selected, sent } => self.see_keys(*selected, *sent, to, sight),
@@ -400,7 +402,11 @@ impl Infrared {
                 let words = match (layer, key) {
                     (Layer::Arrows, Key::Left) => words::LEFT,
                     (Layer::Arrows, Key::Right) => words::RIGHT,
-                    _ => self.button_words(at)?,
+                    _ => match self.button(at)? {
+                        Button::Previous => words::PREVIOUS,
+                        Button::Next => words::NEXT,
+                        button => button.words(),
+                    },
                 };
                 Some(if repeats { Side::repeated(sight.say(words)) } else { Side::once(sight.say(words)) })
             }
@@ -433,8 +439,8 @@ impl Infrared {
     }
 
     /// Of a button that has a place on the pad, which is always one of ours.
-    fn button_words(&self, at: usize) -> Option<Both> {
-        Button::ALL.into_iter().find(|button| self.keys.find(*button) == Some(at)).map(Button::words)
+    fn button(&self, at: usize) -> Option<Button> {
+        Button::ALL.into_iter().find(|button| self.keys.find(*button) == Some(at))
     }
 
     fn see_keys(&self, selected: usize, sent: Sent, to: &mut Shown<'_>, sight: &See<'_>) {
@@ -544,13 +550,13 @@ impl Infrared {
     }
 }
 
-fn see_root(selected: usize, to: &mut Shown<'_>, sight: &See<'_>) {
+fn see_root(selected: usize, waits: Option<bool>, to: &mut Shown<'_>, sight: &See<'_>) {
     const ROWS: [Both; ROOT] = [words::SAVED_ONES, words::LEARN, words::UNIVERSAL, words::SETTINGS];
     let row = |at: usize, show: Give<'_>| {
-        let words = ROWS.get(at).copied().unwrap_or(words::SETTINGS);
+        let words = ROWS.get(at).copied().unwrap_or(words::WAITS);
         show(Row::new(sight.say(words), Action::press(sight.say(common::OPEN))));
     };
-    to.view("", &View::new(sight.say(words::REMOTES), Content::List(list(ROOT, selected, &row))));
+    to.view("", &View::new(sight.say(words::REMOTES), Content::List(list(Infrared::root_rows(waits), selected, &row))));
 }
 
 fn see_kinds(selected: usize, to: &mut Shown<'_>, sight: &See<'_>) {

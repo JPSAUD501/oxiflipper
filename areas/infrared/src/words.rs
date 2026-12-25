@@ -11,6 +11,8 @@ pub const LEARN_REMOTE: Both = Both("Learn a remote", "Aprender controle");
 pub const KIND: Both = Both("Kind of remote", "Tipo de controle");
 pub const UNIVERSAL: Both = Both("Universal", "Universal");
 pub const SETTINGS: Both = Both("Settings", "Ajustes");
+/// What was learned and not saved.
+pub const WAITS: Both = Both("Buttons", "Botões");
 pub const WHICH: Both = Both("Which remote", "Qual controle");
 
 pub const SET_IT: Both = Both("Set it on the remote", "Ajuste no controle");
@@ -24,6 +26,7 @@ pub const ALL_THERE: Both = Both("All there. More?", "Todos. Mais um?");
 pub const QUICK_TAP: Both = Both("Just a quick tap", "Só um toque");
 pub const MISSED: Both = Both("Missed it. Again", "Perdi esse. Repita");
 pub const UNKNOWN_SIGNAL: Both = Both("Unknown. Try again", "Não reconheci");
+pub const NEEDS_CARD: Both = Both("Needs the SD card", "Falta o cartão SD");
 pub const NOT_ALL: Both = Both("Not all fit", "Sem espaço");
 pub const ONE_MORE: Both = Both("One more", "Mais um");
 pub const HEAR_AS: Both = Both("Hear as", "Ouvir como");

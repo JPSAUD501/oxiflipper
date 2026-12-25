@@ -155,10 +155,12 @@ impl Infrared {
         let nothing = Sent::Nothing;
         self.screen = match goal {
             Goal::Leave => return Step::Leave,
-            Goal::Root(selected) => Screen::Root { selected },
+            // What waits is still there for whoever comes back from it.
+            Goal::Root(selected) => Screen::Root { selected, waits: (selected == ROOT).then_some(true) },
             Goal::Kinds => Self::kinds(if let Keys::Learned(learned) = &self.keys { learned.kind() } else { Kind::Tv }),
             Goal::Learn => Self::listen(if let Keys::Learned(learned) = &self.keys { learned.next() } else { 0 }),
             Goal::Learned => Screen::Learned { selected: 0 },
+            Goal::More => return self.teach(Learned::more_for),
             Goal::Remote => self.remote(),
             Goal::Keys(selected) => Screen::Keys { selected, sent: nothing },
             Goal::Details => Screen::Details { scroll: Scroll::default() },
@@ -190,6 +192,17 @@ impl Infrared {
         if self.is_rooted { Goal::Root(row) } else { Goal::Leave }
     }
 
+    pub const fn root_rows(waits: Option<bool>) -> usize {
+        ROOT + matches!(waits, Some(true)) as usize
+    }
+
+    /// What was learned and not saved.
+    pub fn open_draft(&mut self) -> Step {
+        self.from = self.out(ROOT);
+        self.learn(Learned::new(Kind::Any));
+        self.opened(Screen::Opening { then: Goal::Learned })
+    }
+
     pub fn back(&mut self) -> Step {
         let is_learned = matches!(self.keys, Keys::Learned(_));
         let goal = match &self.screen {
@@ -198,10 +211,11 @@ impl Infrared {
             Screen::Universal { .. } => self.out(2),
             Screen::Options { .. } => self.out(3),
             Screen::SetIt | Screen::Library { .. } | Screen::Opening { .. } => self.from,
-            // There is no way back to what was learned.
+            // What was learned waits on the first screen, and nobody has to say what becomes of it now.
             Screen::Learn { .. } | Screen::Learned { .. } => match &self.keys {
                 Keys::Learned(learned) => match learned.purpose() {
                     Purpose::New if matches!(self.screen, Screen::Learn { .. }) => self.from,
+                    Purpose::New if self.from == self.out(ROOT) => self.from,
                     Purpose::New => self.out(1),
                     Purpose::Add => return self.reopen(Goal::Remote),
                     Purpose::Replace(at) => return self.reopen(Goal::Key(at)),
@@ -477,7 +491,7 @@ impl Infrared {
             _ => 0,
         };
         match &mut self.screen {
-            Screen::Root { selected } => *selected = step(*selected, ROOT, touch),
+            Screen::Root { selected, waits } => *selected = step(*selected, Self::root_rows(*waits), touch),
             Screen::Kinds { selected } => *selected = step(*selected, Kind::ALL.len(), touch),
             Screen::Learn { selected, sent, wrong } => {
                 if let (true, Some(key)) = (*selected + 1 == rows, sideways) {
@@ -584,11 +598,12 @@ impl Infrared {
     fn ok(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
         let language = around.settings().language;
         match &mut self.screen {
-            Screen::Root { selected } => match *selected {
+            Screen::Root { selected, .. } => match *selected {
                 0 => Self::pick(words::WHICH),
                 1 => self.opened(Self::kinds(around.options.kind)),
                 2 => self.opened(Screen::Universal { selected: 0 }),
-                _ => self.opened(Screen::Options { selected: 0 }),
+                3 => self.opened(Screen::Options { selected: 0 }),
+                _ => self.open_draft(),
             },
             Screen::Kinds { selected } => {
                 let kind = Kind::ALL[within(*selected, Kind::ALL.len())];
@@ -909,6 +924,10 @@ impl Infrared {
             Mark::Group(_) => None,
         };
         match &self.screen {
+            Screen::Root { waits: None, .. } => Some(Work::Waits),
+            Screen::Opening { .. } if matches!(self.keys, Keys::Learned(_)) => {
+                Some(Work::Draft { session: self.session })
+            }
             Screen::Opening { .. } => Some(Work::Open { path: path() }),
             Screen::Learn { selected, sent: Sent::Now, .. } => {
                 let Keys::Learned(learned) = &self.keys else { return None };
@@ -916,7 +935,16 @@ impl Infrared {
             }
             Screen::Learn { .. } => {
                 let (hear_as, session, most) = (self.hear_as, self.session, self.most);
-                Some(Work::Learn { hear_as, session, most })
+                let learned = match &self.keys {
+                    // Of what a program asks for nobody lost anything.
+                    Keys::Learned(learned) if most.is_none() && learned.count() > 0 => Some(learned),
+                    _ => None,
+                };
+                // Another signal for one button is over with the first one.
+                let learned = learned.filter(|learned| !matches!(learned.purpose(), Purpose::Replace(_)));
+                let is_added = learned.is_some_and(|learned| learned.purpose() == Purpose::Add);
+                let path = if is_added { path() } else { Line::default() };
+                Some(Work::Learn { hear_as, session, most, learned: learned.cloned(), path })
             }
             Screen::Names { is_ready: false, .. } => Some(Work::Remotes),
             Screen::Writing(write, name) => self.writes(*write, name),
@@ -988,6 +1016,10 @@ impl Infrared {
     /// A work came to its end.
     pub fn over(&mut self) -> Step {
         match &mut self.screen {
+            Screen::Root { waits: waits @ None, .. } => {
+                *waits = Some(false);
+                Change::Moved.into()
+            }
             Screen::Opening { then } => {
                 let then = *then;
                 match (&self.keys, then) {
@@ -1038,6 +1070,10 @@ impl Infrared {
             }
             Write::Learned => {
                 let purpose = if let Keys::Learned(learned) = &self.keys { learned.purpose() } else { Purpose::Add };
+                if self.from == self.out(ROOT) {
+                    // Nothing waits there any more.
+                    self.from = self.out(0);
+                }
                 let then = if let Purpose::Replace(at) = purpose { Goal::Key(at) } else { Goal::Remote };
                 (words::SAVED, nothing, then)
             }
@@ -1051,6 +1087,10 @@ impl Infrared {
 
     /// A work did not come to its end. The person goes back to where nothing is lost.
     pub fn fail(&mut self, work: &Work, trouble: Trouble) -> Step {
+        if let Screen::Root { waits: waits @ None, .. } = &mut self.screen {
+            *waits = Some(false);
+            return Change::Moved.into();
+        }
         let (words, before) = match &self.screen {
             Screen::Opening { .. } if self.library().is_some() && trouble.reason == Reason::Gone => {
                 (words::LIBRARY_MISSING, self.from)

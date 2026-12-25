@@ -210,6 +210,17 @@ impl Learned {
         self.purpose
     }
 
+    /// They are for a remote that is saved already.
+    pub const fn add(&mut self) {
+        self.purpose = Purpose::Add;
+    }
+
+    /// The remote that they are for has a button with this name.
+    pub fn is_there(&mut self, name: &str) {
+        self.has = Button::named(name).map_or(self.has, |button| self.has.with(button));
+        Climate::named(name).into_iter().for_each(|climate| self.climates.add(climate));
+    }
+
     /// The buttons that are asked for.
     fn asked(&self) -> impl Iterator<Item = (usize, Button)> + Clone {
         self.kind.asks_for().iter().copied().enumerate().filter(|(_, button)| !self.has.has(*button))
@@ -275,6 +286,25 @@ impl Learned {
             }
         }
         Some(slot)
+    }
+
+    /// One that was learned before, with the name that it had.
+    pub fn take(&mut self, name: &str, heard: Heard) {
+        let button = Button::named(name);
+        let asked = self.asked().find(|(at, asked)| Some(*asked) == button && self.known[*at].is_none());
+        if let Some((at, _)) = asked {
+            self.known[at] = Some(heard);
+            return;
+        }
+        let Some(at) = self.more.iter().position(Option::is_none) else { return };
+        let called = match (button, Climate::named(name)) {
+            (Some(button), _) => Called::Button(button),
+            (None, Some(climate)) => Called::Climate(climate),
+            (None, None) if self.own_name(heard).as_str() == name => Called::Own,
+            (None, None) => self.typed(name).unwrap_or(Called::Own),
+        };
+        self.more[at] = Some((heard, Called::Own));
+        self.call(at, called);
     }
 
     /// The first row that waits for something.

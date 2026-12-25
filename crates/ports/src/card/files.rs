@@ -179,7 +179,7 @@ impl<'p> Files<'p> {
             answer = self.ask(Ask::Save(path)).await;
         }
         answer?;
-        Ok(Saving { card: self.card, is_over: false })
+        Ok(Saving { card: self.card, size: 0, is_over: false })
     }
 }
 
@@ -234,13 +234,20 @@ async fn wait(card: &dyn Card, ask: Ask<'_>) -> Result<Answer, Error> {
 #[must_use = "nothing is saved until it is finished"]
 pub struct Saving<'f> {
     card: &'f dyn Card,
+    size: u64,
     is_over: bool,
 }
 
 impl Saving<'_> {
+    /// How much there is of it so far, which is also where in the file the next part goes.
+    pub const fn size(&self) -> u64 {
+        self.size
+    }
+
     pub async fn write(&mut self, bytes: &[u8]) -> Result<(), Error> {
         for bytes in bytes.chunks(ROOM) {
             wait(self.card, Ask::Append(&mut |room| copy(bytes, room))).await?;
+            self.size += bytes.len() as u64;
         }
         Ok(())
     }
@@ -254,6 +261,7 @@ impl Saving<'_> {
                 count
             };
             wait(self.card, Ask::Append(&mut fill)).await?;
+            self.size += count as u64;
             if count < ROOM {
                 return Ok(());
             }
@@ -262,7 +270,10 @@ impl Saving<'_> {
 
     /// Copies a part of another file.
     pub async fn copy(&mut self, file: &mut File, range: Range<u64>) -> Result<(), Error> {
-        wait(self.card, Ask::Copy { file, range }).await.map(drop)
+        let length = range.end.saturating_sub(range.start);
+        wait(self.card, Ask::Copy { file, range }).await?;
+        self.size += length;
+        Ok(())
     }
 
     /// Makes a file again from the one that exists, with what changed in it.

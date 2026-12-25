@@ -11,12 +11,19 @@ const FEWEST: usize = 4;
 /// What is learned, as it was heard. A signal that no protocol knows is only its lengths, and one of them may take all
 /// the room that there is. So they stay here for the work that sends them, or saves them, and the screen has their
 /// place.
+///
+/// Those that are on the card too make room for the next ones, the oldest first.
 pub struct Held {
     /// One signal after the other. What is free after them is for the one that a [`Hearing`] hears.
     lengths: [u32; Raw::MOST],
     /// Where each of them ends.
     ends: [u16; Learned::MOST],
+    /// The first one that is here. Those before it are only on the card.
+    first: usize,
     count: usize,
+    /// Those before this one are on the card, or nobody wants them any more.
+    safe: usize,
+    on_card: OnCard,
     /// Which remote was learned here.
     session: u8,
     /// A bit that some protocols turn over from one press to the next, so that a TV does not take two for one that is
@@ -24,9 +31,44 @@ pub struct Held {
     is_toggled: bool,
 }
 
+/// The file with what was learned and is not saved yet.
+pub(crate) struct OnCard {
+    pub path: &'static str,
+    /// How large it was. A file with another size is not the one that was written.
+    pub size: u64,
+    /// Of all that it says, to know when there is nothing new to write.
+    pub digest: u32,
+    /// Where each signal is that no protocol knows. One that ends at 0 is not there.
+    pub places: [Lines; Learned::MOST],
+}
+
+/// The lines of one signal in a file.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Lines {
+    /// With the line of its name.
+    pub start: u32,
+    pub end: u32,
+    /// How long the line of its name is.
+    pub name: u8,
+}
+
+impl OnCard {
+    pub const NOTHING: Self =
+        Self { path: "", size: 0, digest: 0, places: [Lines { start: 0, end: 0, name: 0 }; Learned::MOST] };
+}
+
 impl Default for Held {
     fn default() -> Self {
-        Self { lengths: [0; Raw::MOST], ends: [0; Learned::MOST], count: 0, session: 0, is_toggled: false }
+        Self {
+            lengths: [0; Raw::MOST],
+            ends: [0; Learned::MOST],
+            first: 0,
+            count: 0,
+            safe: 0,
+            on_card: OnCard::NOTHING,
+            session: 0,
+            is_toggled: false,
+        }
     }
 }
 
@@ -59,8 +101,7 @@ impl Hearing {
         self.is_known |= found.is_some();
         // A signal begins with light.
         if !is_silence && (self.heard > 0 || pulse.level() == Level::High) {
-            let at = held.end(held.count) + self.heard;
-            if let Some(free) = held.lengths.get_mut(at) {
+            if let Some(free) = held.free(self.heard) {
                 *free = pulse.length();
             }
             self.heard += 1;
@@ -90,9 +131,14 @@ impl Hearing {
 
     /// Some of what came was missed, so the rest of this signal is not a signal.
     pub fn lost(&mut self) -> Found {
+        self.skip();
+        Found::Missed
+    }
+
+    /// What goes on now began before anybody listened, so nothing counts until it is over.
+    pub fn skip(&mut self) {
         self.decoder.reset();
         (self.is_known, self.heard, self.is_lost) = (false, 0, true);
-        Found::Missed
     }
 }
 
@@ -103,15 +149,39 @@ impl Held {
     /// What was learned of another remote goes, and what was learned of this one stays.
     pub(crate) fn begin(&mut self, session: u8) {
         if core::mem::replace(&mut self.session, session) != session {
-            self.count = 0;
+            self.clear();
         }
+    }
+
+    /// Forgets all that was learned.
+    fn clear(&mut self) {
+        (self.first, self.count, self.safe, self.on_card) = (0, 0, 0, OnCard::NOTHING);
+    }
+
+    /// The place for one more length of the signal that is heard. There is none when it needs more than there can be.
+    fn free(&mut self, heard: usize) -> Option<&mut u32> {
+        while self.end(self.count) + heard >= Raw::MOST && self.make_room() {}
+        let at = self.end(self.count) + heard;
+        self.lengths.get_mut(at)
+    }
+
+    /// Lets go of the oldest one that is here, when it is on the card.
+    fn make_room(&mut self) -> bool {
+        if self.first >= self.safe {
+            return false;
+        }
+        let size = self.ends[self.first];
+        self.lengths.copy_within(usize::from(size).., 0);
+        self.first += 1;
+        self.ends[self.first..self.count].iter_mut().for_each(|end| *end -= size);
+        true
     }
 
     /// Keeps so many lengths of what was free, unless that is a signal that it has. There is none without room.
     fn keep(&mut self, count: usize) -> Option<Heard> {
         let start = self.end(self.count);
         let new = self.lengths.get(start..start + count).filter(|_| self.count < Learned::MOST)?;
-        let at = (0..self.count).find(|at| is_like(self.lengths(*at), new)).unwrap_or(self.count);
+        let at = (self.first..self.count).find(|at| is_like(self.lengths(*at), new)).unwrap_or(self.count);
         if at == self.count {
             self.ends[at] = (start + count) as u16;
             self.count += 1;
@@ -119,9 +189,28 @@ impl Held {
         Some(Heard::Recorded { at: at as u8, lengths: self.lengths(at).len() as u16 })
     }
 
+    /// One that is on the card and not here.
+    pub(crate) fn keep_on_card(&mut self, lines: Lines, lengths: usize) -> Option<Heard> {
+        let at = self.count;
+        *self.on_card.places.get_mut(at)? = lines;
+        self.count += 1;
+        (self.first, self.safe) = (self.count, self.count);
+        Some(Heard::Recorded { at: at as u8, lengths: lengths as u16 })
+    }
+
+    pub(crate) const fn on_card(&self) -> &OnCard {
+        &self.on_card
+    }
+
+    /// All that is wanted of what was learned is in this file now.
+    pub(crate) fn is_on_card(&mut self, there: OnCard) {
+        self.safe = self.count;
+        self.on_card = there;
+    }
+
     /// All of the room, for a work that is not about what was learned. That is gone with it.
     pub(crate) fn room(&mut self) -> &mut [u32] {
-        self.count = 0;
+        self.clear();
         &mut self.lengths
     }
 
@@ -130,26 +219,38 @@ impl Held {
         Raw::new(carrier, self.lengths.get(..count)?)
     }
 
+    /// The room that is left when all that is on the card too went, for one of those.
+    pub(crate) fn rest(&mut self) -> &mut [u32] {
+        while self.make_room() {}
+        let start = self.end(self.count);
+        &mut self.lengths[start..]
+    }
+
+    /// What was put in the [rest](Self::rest).
+    pub(crate) fn in_rest(&self, carrier: Carrier, count: usize) -> Option<Raw<'_>> {
+        let start = self.end(self.count);
+        Raw::new(carrier, self.lengths.get(start..start + count)?)
+    }
+
     pub(crate) const fn toggle(&mut self) -> bool {
         self.is_toggled = !self.is_toggled;
         self.is_toggled
     }
 
-    /// What was learned, as it goes out.
+    /// What was learned, as it goes out. There is none when it is only on the card.
     pub fn signal(&self, heard: Heard) -> Option<Signal<'_>> {
         match heard {
             Heard::Known(message) => Some(Signal::Known(message)),
             Heard::Recorded { at, .. } => {
-                let at = usize::from(at);
-                let lengths = if at < self.count { self.lengths(at) } else { &[] };
-                Raw::new(Self::CARRIER, lengths).map(Signal::Raw)
+                let at = Some(usize::from(at)).filter(|at| (self.first..self.count).contains(at))?;
+                Raw::new(Self::CARRIER, self.lengths(at)).map(Signal::Raw)
             }
         }
     }
 
     /// Where the ones before this one end.
     fn end(&self, at: usize) -> usize {
-        at.checked_sub(1).map_or(0, |before| self.ends[before].into())
+        if at > self.first { self.ends[at - 1].into() } else { 0 }
     }
 
     fn lengths(&self, at: usize) -> &[u32] {

@@ -10,6 +10,7 @@ use oxiflipper_ui::{Both, Choice};
 
 use crate::{
     Heard,
+    button::Kind,
     keys::{Learned, State},
 };
 
@@ -37,6 +38,17 @@ pub enum Work {
         session: u8,
         /// It ends after so many different ones. Without a number it goes on until it is stopped.
         most: Option<u8>,
+        /// What was learned so far, which goes on the card before it listens. So an empty battery loses nothing.
+        learned: Option<Learned>,
+        /// The remote that it is for, when it is saved already.
+        path: Line,
+    },
+    /// Whether something was learned and not saved: [`Found::Waits`].
+    Waits,
+    /// What was learned and not saved: what it is for as [`Found::Kind`], perhaps with [`Found::For`] and [`Found::Has`],
+    /// and then each button as [`Found::Kept`].
+    Draft {
+        session: u8,
     },
     /// Each signal of a remote or a library as a [`Found::Row`], from this one on, for as long as they go in one answer.
     /// With a name only those that have it.
@@ -194,7 +206,12 @@ impl Choice for HearAs {
 impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self {
-            Self::Open { .. } | Self::Look { .. } | Self::List { .. } | Self::Remotes => Effect::Reads,
+            Self::Open { .. }
+            | Self::Look { .. }
+            | Self::List { .. }
+            | Self::Remotes
+            | Self::Waits
+            | Self::Draft { .. } => Effect::Reads,
             Self::Learn { .. } => Effect::Listens,
             Self::Save { .. } | Self::Collect { .. } => Effect::Changes,
             Self::Edit { .. } => Effect::Replaces,
@@ -208,6 +225,8 @@ impl oxiflipper_ui::Work for Work {
             Self::Look { .. } => "infrared.look",
             Self::List { .. } => "infrared.facts",
             Self::Remotes => "infrared.remotes",
+            Self::Waits => "infrared.waits",
+            Self::Draft { .. } => "infrared.learned",
             Self::Learn { .. } => "infrared.learn",
             Self::Save { .. } | Self::Collect { .. } => "infrared.save",
             Self::Edit { .. } => "infrared.edit",
@@ -242,6 +261,18 @@ pub enum Found {
     /// The name that was wanted has another remote. This one is free.
     Free(Line),
     Heard(Heard),
+    /// Something was learned and not saved.
+    Waits,
+    Kind(Kind),
+    /// The remote that it is for.
+    For(Line),
+    /// The name of a button that this one has already.
+    Has(Line),
+    /// A button that was learned before, with the name that it had.
+    Kept {
+        name: Line,
+        heard: Heard,
+    },
     /// It had more lengths than any signal may have, as when somebody holds the button.
     TooLong,
     /// There is no room for another one that no protocol knows.

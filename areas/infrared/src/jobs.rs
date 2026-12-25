@@ -6,24 +6,29 @@ use core::{cell::Cell, ops::ControlFlow};
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, free_name, is_same_name};
-use oxiflipper_files::{Header, Part, Place, header};
+use oxiflipper_files::{Header, Line as Text, Part, Place, header};
 use oxiflipper_infrared::{
     Decoder, Edit as Change, Editor, File as Kind, KINDS, Message, Raw, SILENCE, Signal, SignalReader, name,
 };
 use oxiflipper_ports::{Clock, Ear, Files, Folder, Heard as Came, Listening, Path, Saving, Sender, Stop, Unsent};
 use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse, Repeat};
 use oxiflipper_storage::{Error, File, Place as Entries};
-use oxiflipper_ui::Ending;
+use oxiflipper_ui::{Choice, Ending};
 
 use crate::{
     ASSETS, FOLDER, Found, HearAs, Hearing, Held, Looks, REMOTE, Reason, Trouble,
-    button::Button,
+    button::{Button, Kind as Of},
+    held::{Lines, OnCard},
     keys::{Heard, Learned, MOST, Purpose, State},
     work::{Edit, How, ROWS, To, What, Which, Work, row},
 };
 
 const CARD: &str = "/ext/";
 const SAVED: Folder = Folder::new("infrared");
+/// What was learned and not saved. It is a remote like any other, and says in two comments what it is for.
+const DRAFT: &str = "/ext/infrared/.draft.ir";
+const KIND: &str = "Kind: ";
+const FOR: &str = "For: ";
 /// From the start of one signal of a library to the start of the next, in milliseconds. It is time for the person to see
 /// what happened.
 const EACH: u64 = 100;
@@ -76,9 +81,15 @@ pub async fn run(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, te
         Work::Open { path } => stop.race(|| open(&mut files, path.as_str(), held, tell)).await,
         Work::Look { path, place } => stop.race(|| look(&mut files, path.as_str(), *place, held, tell)).await,
         Work::Remotes => stop.race(|| remotes(&mut files, tell)).await,
-        Work::Learn { hear_as, session, most } => {
+        Work::Waits => stop.race(|| waits(&mut files, tell)).await,
+        Work::Draft { session } => stop.race(|| draft(&mut files, *session, held, tell)).await,
+        Work::Learn { hear_as, session, most, learned, path } => {
             held.begin(*session);
-            stop.race(|| learn(ear, *hear_as, *most, held, tell)).await
+            let is_new = match learned {
+                Some(learned) => keep(&mut files, learned, path.as_str(), held, stop).await,
+                None => false,
+            };
+            stop.race(|| learn(ear, *hear_as, *most, is_new.then_some(clock), held, tell)).await
         }
         Work::List { path, name, from } => {
             stop.race(|| facts(&mut files, path.as_str(), name.as_str(), *from, held, tell)).await
@@ -95,10 +106,17 @@ pub async fn run(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, te
             None => Ok(Err(Failure::Stopped)),
         },
         // From the moment that all of it is written it can be there, so this gets to its end and says which it is.
-        Work::Save { to, learned } => match stop.race(|| save(&mut files, to, learned, held, tell)).await {
-            Ok(Ok(Some(saving))) => Ok(saving.finish().await.map_err(Failure::from)),
-            other => other.map(|saving| saving.map(drop)),
-        },
+        Work::Save { to, learned } => {
+            let saved = match stop.race(|| save(&mut files, to, learned, held, tell)).await {
+                Ok(Ok(Some(saving))) => Ok(saving.finish().await.map(|()| true).map_err(Failure::from)),
+                other => other.map(|saving| saving.map(|_| false)),
+            };
+            if let (Ok(Ok(true)), DRAFT, Ok(draft)) = (&saved, held.on_card().path, path_of(DRAFT)) {
+                // It is a remote now. When this does not work it is still offered, and nothing is lost.
+                let _ = files.delete(draft).await;
+            }
+            saved.map(|saved| saved.map(drop))
+        }
         Work::Collect { path, name, number, to } => {
             let signals = Signals::new(path.as_str(), name.as_str(), *number);
             match stop.race(|| collect(&mut files, signals, to, held, tell)).await {
@@ -155,6 +173,8 @@ struct Entry {
     kept: core::result::Result<Kept, oxiflipper_files::Error>,
     /// Of all that it is, without its name.
     digest: u32,
+    /// How long the line of its name is.
+    named: u32,
     /// Where its last field ends, and whether that has the end of a line.
     end: u32,
     is_closed: bool,
@@ -182,6 +202,7 @@ async fn next(files: &mut Files<'_>, file: &mut File, from: Place, lengths: &mut
                         fault: oxiflipper_files::Fault::Missing("type"),
                     }),
                     digest: FNV,
+                    named: part.raw.len() as u32,
                     end: 0,
                     is_closed: false,
                     next: None,
@@ -395,10 +416,202 @@ async fn remotes(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<()> {
     }
 }
 
+/// Whether something was learned and not saved.
+async fn waits(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<()> {
+    if files.stat(path_of(DRAFT)?).await.is_ok() {
+        tell.fact(Found::Waits).await;
+    }
+    Ok(())
+}
+
+/// Reads what was learned and not saved. The lengths stay on the card.
+async fn draft(files: &mut Files<'_>, session: u8, held: &mut Held, tell: &Tell<'_, Found>) -> Result<()> {
+    held.begin(session);
+    held.room();
+    let mut file = files.open(path_of(DRAFT)?).await?;
+    kind(files, &mut file).await?;
+    let (mut of, mut to) = (Of::Any, None);
+    let see = |part: Part<'_>| {
+        if name(&part).is_some() {
+            return ControlFlow::Break(());
+        }
+        let said = str::from_utf8(part.raw).ok().and_then(|line| line.strip_prefix("# ")).map(str::trim_ascii_end);
+        if let Some(key) = said.and_then(|said| said.strip_prefix(KIND)) {
+            of = Of::ALL.iter().copied().find(|kind| kind.key() == key).unwrap_or(of);
+        }
+        to = said.and_then(|said| said.strip_prefix(FOR)).and_then(Line::whole).or(to.take());
+        ControlFlow::Continue(())
+    };
+    files.read_text(&mut file, Place::START, see).await?.is_break();
+    tell.fact(Found::Kind(of)).await;
+    // Without its remote, it is one of its own.
+    if let Some(to) = to
+        && let Ok(mut remote) = files.open(path_of(to.as_str())?).await
+    {
+        tell.fact(Found::For(to)).await;
+        let mut from = Some(Place::START);
+        while let Some(place) = from {
+            let Some(entry) = next(files, &mut remote, place, &mut []).await? else { break };
+            from = entry.next;
+            tell.fact(Found::Has(entry.name)).await;
+        }
+    }
+
+    let mut from = Some(Place::START);
+    let mut is_any = false;
+    while let Some(place) = from {
+        let Some(entry) = next(files, &mut file, place, held.rest()).await? else { break };
+        from = entry.next;
+        let heard = match entry.kept {
+            Ok(Kept::Known(message)) => Some(Heard::Known(message)),
+            Ok(Kept::Raw(_, count)) => held.keep_on_card(entry.lines(), count),
+            Err(_) => None,
+        };
+        if let Some(heard) = heard {
+            is_any = true;
+            tell.fact(Found::Kept { name: entry.name, heard }).await;
+        }
+    }
+    if !is_any {
+        return Err(Reason::Gone.into());
+    }
+    let size = files.stat(path_of(DRAFT)?).await?.size;
+    held.is_on_card(OnCard { path: DRAFT, size, digest: 0, places: held.on_card().places });
+    Ok(())
+}
+
+/// Puts what was learned so far on the card, and says whether that took any time. Without a card it is only in memory.
+async fn keep(files: &mut Files<'_>, learned: &Learned, path: &str, held: &mut Held, stop: &Stop) -> bool {
+    let digest = learned.all().fold(digest(FNV, path.as_bytes()), |all, (slot, heard)| {
+        let all = digest(all, learned.name(slot).as_str().as_bytes());
+        match heard {
+            Heard::Known(message) => {
+                let all = digest(all, message.protocol().name().as_bytes());
+                [message.address(), message.command()].iter().fold(all, |all, part| digest(all, &part.to_le_bytes()))
+            }
+            Heard::Recorded { at, .. } => digest(all, &[b'#', at]),
+        }
+    });
+    if held.on_card().path == DRAFT && held.on_card().digest == digest {
+        return false;
+    }
+    let mut there = OnCard { path: DRAFT, size: 0, digest, places: OnCard::NOTHING.places };
+    let written = stop.race(|| write_draft(files, learned, path, held, &mut there)).await;
+    if let Ok(Ok(saving)) = written {
+        there.size = saving.size();
+        if saving.finish().await.is_ok() {
+            held.is_on_card(there);
+        }
+    }
+    true
+}
+
+async fn write_draft<'f>(
+    files: &'f mut Files<'_>,
+    learned: &Learned,
+    path: &str,
+    held: &Held,
+    there: &mut OnCard,
+) -> Result<Saving<'f>> {
+    let mut old = from_draft(files, learned, held).await?;
+    let mut saving = files.save(path_of(DRAFT)?).await?;
+    saving.write_text(header(KINDS[0].name, 1)).await?;
+    saving
+        .write_text([Text::Comment(Line::from_format(format_args!("{KIND}{}", learned.kind().key())).as_str())])
+        .await?;
+    if !path.is_empty() {
+        saving.write_text([Text::Comment(Line::from_format(format_args!("{FOR}{path}")).as_str())]).await?;
+    }
+    for (slot, heard) in learned.all() {
+        let lines = add_one(&mut saving, learned.name(slot).as_str(), heard, held, &mut old).await?;
+        if let Heard::Recorded { at, .. } = heard {
+            there.places[usize::from(at)] = lines;
+        }
+    }
+    Ok(saving)
+}
+
+/// The file with those that are only on the card, when there are any.
+async fn from_draft(files: &mut Files<'_>, learned: &Learned, held: &Held) -> Result<Option<File>> {
+    if learned.all().all(|(_, heard)| held.signal(heard).is_some()) {
+        return Ok(None);
+    }
+    open_draft(files, held).await.map(Some)
+}
+
+async fn open_draft(files: &mut Files<'_>, held: &Held) -> Result<File> {
+    let (path, size) = (held.on_card().path, held.on_card().size);
+    // A computer may have changed it.
+    if path.is_empty() || files.stat(path_of(path)?).await?.size != size {
+        return Err(Reason::Gone.into());
+    }
+    Ok(files.open(path_of(path)?).await?)
+}
+
+/// Writes one that was learned with this name, from memory or from the draft, and says where it is.
+async fn add_one(
+    saving: &mut Saving<'_>,
+    name: &str,
+    heard: Heard,
+    held: &Held,
+    old: &mut Option<File>,
+) -> Result<Lines> {
+    match held.signal(heard) {
+        Some(signal) => {
+            let [comment, name, rest @ ..] = signal.lines(name);
+            saving.write_text([comment]).await?;
+            let start = saving.size() as u32;
+            saving.write_text([name]).await?;
+            let named = (saving.size() as u32 - start) as u8;
+            saving.write_text(rest).await?;
+            Ok(Lines { start, end: saving.size() as u32, name: named })
+        }
+        None => {
+            let (Heard::Recorded { at, .. }, Some(old)) = (heard, old) else { return Err(Reason::Gone.into()) };
+            let place = held
+                .on_card()
+                .places
+                .get(usize::from(at))
+                .copied()
+                .filter(|place| place.end > 0)
+                .ok_or(Reason::Gone)?;
+            saving.write_text([Text::Comment("")]).await?;
+            let start = saving.size() as u32;
+            saving.write_text([Text::Field("name", oxiflipper_files::Data::Text(name))]).await?;
+            let named = (saving.size() as u32 - start) as u8;
+            saving.copy(old, u64::from(place.start + u32::from(place.name))..place.end.into()).await?;
+            Ok(Lines { start, end: saving.size() as u32, name: named })
+        }
+    }
+}
+
+impl Entry {
+    const fn lines(&self) -> Lines {
+        Lines { start: self.place.offset, end: self.end, name: self.named as u8 }
+    }
+}
+
+/// One that was learned, from memory or from the draft.
+async fn recorded<'h>(files: &mut Files<'_>, heard: Heard, held: &'h mut Held) -> Result<Signal<'h>> {
+    if let (None, Heard::Recorded { at, .. }) = (held.signal(heard), heard) {
+        let lines =
+            held.on_card().places.get(usize::from(at)).copied().filter(|place| place.end > 0).ok_or(Reason::Gone)?;
+        let place = Place { offset: lines.start, line: 1 };
+        let mut file = open_draft(files, held).await?;
+        let entry = next(files, &mut file, place, held.rest()).await?.ok_or(Reason::Gone)?;
+        let Kept::Raw(carrier, count) = entry.kept? else { return Err(Reason::Gone.into()) };
+        return held.in_rest(carrier, count).map(Signal::Raw).ok_or(Reason::Gone.into());
+    }
+    held.signal(heard).ok_or(Reason::Gone.into())
+}
+
+/// `clock` is there when something was heard a moment ago. A person holds a button for a while, and what is left of that
+/// began before anybody listened.
 async fn learn(
     ear: &mut dyn Ear,
     hear_as: HearAs,
     most: Option<u8>,
+    clock: Option<&dyn Clock>,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<()> {
@@ -414,8 +627,15 @@ async fn learn(
     let mut listening = Listening::new(ear, SILENCE);
     let mut hearing = Hearing::new(hear_as);
     let mut pulses = [Pulse::low(0); 32];
+    let mut quiet_at = clock.map(|clock| (clock, clock.now() + u64::from(SILENCE / 1000)));
     loop {
-        match listening.hear(&mut pulses).await {
+        let came = listening.hear(&mut pulses).await;
+        if let (Some((clock, moment)), Came::Pulses(_)) = (quiet_at.take(), came)
+            && clock.now() < moment
+        {
+            hearing.skip();
+        }
+        match came {
             Came::Pulses(count) => {
                 for pulse in pulses.iter().take(count) {
                     if let Some(found) = hearing.hear(*pulse, held) {
@@ -496,6 +716,11 @@ async fn send(
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<()> {
+    let is_toggled = held.toggle();
+    if let What::Learned(heard) = what {
+        let signal = recorded(files, *heard, held).await?;
+        return go_out(&mut sender, &signal, how, is_toggled, clock, stop, tell).await;
+    }
     let found = match what {
         What::Learned(_) | What::Message(_) => None,
         What::Saved { path, place } => {
@@ -510,19 +735,28 @@ async fn send(
             Some(entry)
         }
     };
-    let is_toggled = held.toggle();
     let signal = match (found, what) {
         (Some(entry), _) => entry.kept?.signal(held),
-        (None, What::Learned(heard)) => held.signal(*heard),
         (None, What::Message(message)) => Some(Signal::Known(*message)),
         (None, _) => None,
     };
-    let signal = signal.ok_or(Reason::Gone)?;
+    go_out(&mut sender, &signal.ok_or(Reason::Gone)?, how, is_toggled, clock, stop, tell).await
+}
+
+async fn go_out(
+    sender: &mut Sender<'_>,
+    signal: &Signal<'_>,
+    how: How,
+    is_toggled: bool,
+    clock: &dyn Clock,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Result<()> {
     match how {
-        How::Held => play(&mut sender, &signal, is_toggled, || stop.is_wanted()).await,
+        How::Held => play(sender, signal, is_toggled, || stop.is_wanted()).await,
         How::Times(times) => {
             for sent in 1..=times {
-                play(&mut sender, &signal, is_toggled ^ (sent % 2 == 0), || false).await?;
+                play(sender, signal, is_toggled ^ (sent % 2 == 0), || false).await?;
                 tell.progress(sent, times);
                 if sent == times {
                     break;
@@ -637,7 +871,7 @@ async fn save<'f>(
     files: &'f mut Files<'_>,
     to: &To,
     learned: &Learned,
-    held: &Held,
+    held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<Option<Saving<'f>>> {
     let (To::New(path) | To::Path(path) | To::Either(path)) = to;
@@ -652,14 +886,15 @@ async fn save<'f>(
         if let To::Either(_) = to {
             say_name(learned, 1, tell).await;
         }
+        let mut old = from_draft(files, learned, held).await?;
         let mut saving = files.save(path_of(path)?).await?;
         saving.write_text(header(KINDS[0].name, 1)).await?;
-        add(&mut saving, learned, held, &[1; Learned::MOST]).await?;
+        add(&mut saving, learned, held, &mut old, &[1; Learned::MOST]).await?;
         return Ok(Some(saving));
     }
     if let Purpose::Replace(at) = learned.purpose() {
         let (_, heard) = learned.all().next().ok_or(Reason::Gone)?;
-        let signal = held.signal(heard).ok_or(Reason::Gone)?;
+        let signal = recorded(files, heard, held).await?;
         return replace(files, path, at, signal).await.map(Some);
     }
     let mut file = files.open(path_of(path)?).await?;
@@ -673,12 +908,13 @@ async fn save<'f>(
     let size = files.stat(path_of(path)?).await?.size;
     let mut last = *b"\n";
     files.read(&mut file, size.saturating_sub(1), &mut last).await?;
+    let mut old = from_draft(files, learned, held).await?;
     let mut saving = files.save(path_of(path)?).await?;
     saving.copy(&mut file, 0..size).await?;
     if last != *b"\n" {
         saving.write(b"\n").await?;
     }
-    add(&mut saving, learned, held, &numbers).await?;
+    add(&mut saving, learned, held, &mut old, &numbers).await?;
     Ok(Some(saving))
 }
 
@@ -714,11 +950,15 @@ async fn numbers(files: &mut Files<'_>, file: &mut File, learned: &Learned) -> R
     }
 }
 
-async fn add(saving: &mut Saving<'_>, learned: &Learned, held: &Held, numbers: &[u32; Learned::MOST]) -> Result<()> {
+async fn add(
+    saving: &mut Saving<'_>,
+    learned: &Learned,
+    held: &Held,
+    old: &mut Option<File>,
+    numbers: &[u32; Learned::MOST],
+) -> Result<()> {
     for ((slot, heard), number) in learned.all().zip(numbers) {
-        let name = numbered(&learned.name(slot), *number);
-        let signal = held.signal(heard).ok_or(Reason::Gone)?;
-        saving.write_text(signal.lines(name.as_str())).await?;
+        add_one(saving, numbered(&learned.name(slot), *number).as_str(), heard, held, old).await?;
     }
     Ok(())
 }

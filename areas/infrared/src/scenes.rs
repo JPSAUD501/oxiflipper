@@ -53,7 +53,12 @@ pub fn all(give: &mut dyn FnMut(&'static str, Infrared)) {
     let tv = Button::ALL.split_at(Button::OF_TV).0;
     let of_tv: [&str; Button::OF_TV] = core::array::from_fn(|at| tv[at].name());
 
-    give("", Infrared { is_rooted: true, ..new(Screen::Root { selected: 0 }, Learned::new(Kind::Tv)) });
+    let root = |selected, waits| Infrared {
+        is_rooted: true,
+        ..new(Screen::Root { selected, waits: Some(waits) }, Learned::new(Kind::Tv))
+    };
+    give("", root(0, false));
+    give("waits", root(4, true));
     give("", new(Infrared::kinds(Kind::Tv), Learned::new(Kind::Tv)));
     give("", new(Screen::SetIt, Learned::new(Kind::Air)));
     learning(give, &new, &recorded, &of_tv);
@@ -91,7 +96,7 @@ fn learning(give: Give<'_>, new: New<'_>, recorded: &dyn Fn() -> Learned, of_tv:
         ("too-long", words::QUICK_TAP),
         ("missed", words::MISSED),
         ("unknown", words::UNKNOWN_SIGNAL),
-        ("full", words::NOT_ALL),
+        ("no-card", words::NEEDS_CARD),
     ] {
         let screen = Screen::Learn { selected: 3, sent: Sent::Nothing, wrong: Some(wrong) };
         give(words, new(screen, learned(Kind::Tv, 3)));

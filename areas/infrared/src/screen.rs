@@ -13,6 +13,8 @@ use crate::{
 pub enum Screen {
     Root {
         selected: usize,
+        /// Something was learned and not saved, which is one more row. None until somebody looked.
+        waits: Option<bool>,
     },
     Kinds {
         selected: usize,
@@ -189,6 +191,8 @@ pub enum Goal {
     Kinds,
     Learn,
     Learned,
+    /// More buttons for the remote.
+    More,
     /// The remote itself: its pad, its climates or all of its buttons.
     Remote,
     Keys(usize),
@@ -359,7 +363,7 @@ pub const LIBRARIES: [Library; 9] = {
 /// Those that remotes use, in hertz.
 pub const CARRIERS: [u32; 6] = [30_000, 33_000, 36_000, 38_000, 40_000, 56_000];
 
-/// How many rows the first screen has.
+/// How many rows the first screen has, and the place of what waits to be saved.
 pub const ROOT: usize = 4;
 /// How many answers there are to a question about one button.
 pub const ANSWERS: usize = 2;

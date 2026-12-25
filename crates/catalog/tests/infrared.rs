@@ -451,7 +451,8 @@ impl Port {
         if !self.world.is_cut {
             self.world.room.pretend.ear.give_silence();
         }
-        self.wait(50);
+        // Nobody presses the next one any faster.
+        self.wait(200);
     }
 
     fn messages(&self) -> Vec<Message> {
@@ -741,6 +742,80 @@ fn a_remote_is_learned_and_saved_and_opens_again() {
     let saved = port.world.file("infrared/TV Bedroom.ir").expect("it is on the card");
     let names: Vec<_> = saved.lines().filter_map(|line| line.strip_prefix("name: ")).collect();
     assert_eq!(names, ["Power", "Vol_up", "Vol_dn"]);
+}
+
+/// The battery is empty, or the person leaves: it is offered again, and only once it is saved it is not.
+#[test]
+fn what_was_learned_and_not_saved_waits() {
+    const DRAFT: &str = "infrared/.draft.ir";
+    let mut port = Port::learning();
+    // One that nobody asked for, and that no protocol knows. More of them than there is memory for.
+    let long = |start: u32| (0..700).map(|at| start + at * 7 % 900).collect::<Vec<u32>>();
+    for start in [300, 1500] {
+        port.press(&[Key::Up; 4]);
+        port.hear_lengths(&long(start));
+        assert_eq!(port.device.screen(), "infrared.key.name", "{}", port.read());
+        port.wait(1000);
+        port.press(&[Key::Ok]);
+    }
+    let draft = port.world.file(DRAFT).expect("it is on the card while it listens");
+    for mut port in [port, Port::new()] {
+        if port.world.file(DRAFT).is_none() {
+            port.world.put(DRAFT, &draft);
+            port.press(&[Key::Ok, Key::Ok]);
+        } else {
+            port.press(&[Key::Back, Key::Back]);
+        }
+        port.wait(500);
+        assert_eq!(port.device.screen(), "infrared");
+        port.choose("Buttons");
+        port.wait(500);
+        assert!(port.device.screen() == "infrared.learned" && port.read().contains("TV, 4 buttons"), "{}", port.read());
+        port.press(&[Key::Back]);
+        port.wait(500);
+        // It is the row that is selected, and it goes on from there.
+        port.press(&[Key::Ok]);
+        port.wait(500);
+        port.choose("Go on");
+        port.hear("test_kaseikyo decoder_input3");
+        port.press(&[Key::Back]);
+        port.choose("Save");
+        port.choose("TV Bedroom");
+        port.wait(2000);
+        let saved = port.world.file("infrared/TV Bedroom.ir").expect("it is on the card");
+        let names: Vec<_> = saved.lines().filter_map(|line| line.strip_prefix("name: ")).collect();
+        assert_eq!(names, ["Power", "Vol_up", "Vol_dn", "RAW 700 #1", "RAW 700 #2"]);
+        for start in [300, 1500] {
+            let lengths: Vec<_> = long(start).iter().map(u32::to_string).collect();
+            assert!(saved.contains(&format!("\ndata: {}\n", lengths.join(" "))));
+        }
+        assert_eq!(port.world.file(DRAFT), None);
+        assert!(port.world.plays().is_empty());
+        port.press(&[Key::Back]);
+        port.wait(500);
+        assert!(port.device.screen() == "infrared" && !port.read().contains("Buttons"), "{}", port.read());
+    }
+}
+
+/// New buttons for a remote wait too, and still know which one they are for.
+#[test]
+fn new_buttons_that_wait_go_to_their_remote() {
+    let mut port = Port::new();
+    open(&mut port);
+    port.press(&[Key::Ok, Key::Ok, Key::Up, Key::Up, Key::Ok]);
+    assert_eq!(port.device.screen(), "infrared.learn");
+    port.hear("test_kaseikyo decoder_input1");
+    port.press(&[Key::Back; 4]);
+    port.press(&[Key::Ok, Key::Ok]);
+    port.wait(500);
+    port.choose("Buttons");
+    port.wait(500);
+    assert!(port.device.screen() == "infrared.learned" && port.read().contains("TV, 1 new"), "{}", port.read());
+    port.choose("Save");
+    port.wait(2000);
+    assert_eq!(port.device.screen(), "infrared.remote");
+    let new = "# \nname: Play\ntype: parsed\nprotocol: Kaseikyo\naddress: 41 54 32 00\ncommand: 1B 00 00 00\n";
+    assert_eq!(port.world.file(ON_CARD), Some(format!("{FILE}{new}")));
 }
 
 /// Nothing that was learned is lost, and nothing half written is there.
@@ -1219,7 +1294,7 @@ fn a_signal_that_no_protocol_knows_is_learned_whole_and_sent_again() {
     port.hear_lengths(&lengths.iter().map(|length| length + length / 10).collect::<Vec<_>>());
     assert_eq!(port.rows_chosen(), 1);
     port.hear_lengths(&[900; 9]);
-    assert_eq!((title(&mut port).as_str(), port.rows_chosen()), ("Not all fit", 1));
+    assert_eq!((title(&mut port).as_str(), port.rows_chosen()), ("Needs the SD card", 1));
 
     port.press(&[Key::Up]);
     port.press_for(Key::Ok, HOLD);
