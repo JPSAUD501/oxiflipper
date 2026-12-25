@@ -31,7 +31,7 @@ impl Infrared for Tools<'_> {
         Tools::listen(self, Part::Infrared, Right::Radio, Hears::Signals)
     }
 
-    fn listen_raw(&mut self) -> Result<(), Refusal> {
+    fn listen_raw(&mut self, _: u32) -> Result<(), Refusal> {
         Tools::listen(self, Part::Infrared, Right::Radio, Hears::Raw)
     }
 }

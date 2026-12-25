@@ -161,7 +161,7 @@ impl App for Scope {
     const SCENES: &'static [Scene] = &[];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        assert_eq!(with.hardware.infrared().listen_raw(), Ok(()));
+        assert_eq!(with.hardware.infrared().listen_raw(150_000), Ok(()));
         Self(Vec::new())
     }
 

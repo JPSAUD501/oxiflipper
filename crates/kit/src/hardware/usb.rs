@@ -2,6 +2,7 @@
 
 use crate::{
     Refusal, Right,
+    bluetooth::Name,
     hid::{Report, UsbIdentity},
 };
 
@@ -32,25 +33,42 @@ pub enum UsbRole<'a> {
     /// A keyboard, a mouse and media keys in one, for [`Usb::press`]. None is the identity that the person chose. For a
     /// text there is [`Ask::Type`](crate::Ask::Type), which knows the layout of the computer.
     Controls(Option<UsbIdentity>),
-    /// A serial port. What the computer sends comes as [`News::Bytes`](crate::News::Bytes).
+    /// A serial port. What the computer sends comes as [`News::Bytes`](crate::News::Bytes), and what it sets the port to as
+    /// [`News::Port`](crate::News::Port).
     Serial,
     /// Two of them.
     TwoSerials,
     /// A disk with what is in this file, which is an image of one. The name is as [`Files`](crate::Files) takes it.
-    Disk { file: &'a str, is_read_only: bool },
+    /// [`News::Disk`](crate::News::Disk) says how much goes through, and it ends with
+    /// [`Ending::Whole`](crate::Ending::Whole) when the person ejects it on the computer.
+    Disk { file: &'a str, is_read_only: bool, identity: &'a DiskIdentity },
     /// Something that only the app knows.
     Class(&'a UsbClass<'a>),
+}
+
+/// What a disk says of itself.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct DiskIdentity {
+    pub usb: UsbIdentity,
+    /// The number of this one. An empty one is that of the device.
+    pub serial: Name<31>,
+    /// These three are what a computer shows as the name of the disk.
+    pub maker: Name<8>,
+    pub model: Name<16>,
+    pub revision: Name<4>,
 }
 
 /// A device of a class of its own: a game controller, a MIDI instrument, a debugger.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct UsbClass<'a> {
     pub identity: UsbIdentity,
+    /// The number of this one, by which a program finds it again. An empty one is not told.
+    pub serial: Name<31>,
+    /// `bcdDevice`: 0x0114 is 1.14.
+    pub version: u16,
     /// The class, the subclass and the protocol of the whole device. All 0 when each interface says its own.
     pub class: [u8; 3],
     pub interfaces: &'a [UsbInterface<'a>],
-    /// Whether Windows takes its own driver for any device (WinUSB), so that nobody has to install one.
-    pub is_for_winusb: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -58,17 +76,29 @@ pub struct UsbInterface<'a> {
     pub class: [u8; 3],
     /// The descriptors that the class puts after that of the interface, as they are.
     pub extra: &'a [u8],
-    pub endpoints: &'a [Endpoint],
+    /// How the reports of a device for people look (HID). The firmware puts the descriptor of that class before the
+    /// endpoints by itself. Empty for every other class.
+    pub report: &'a [u8],
+    pub endpoints: &'a [Endpoint<'a>],
+    /// Some programs look for this one. An empty one is not told.
+    pub name: Name<31>,
+    /// How many of those after it are a part of the same thing, so that the computer gives them to one driver: 1 for the
+    /// first of the two of a serial port.
+    pub parts_after: u8,
+    /// Whether Windows takes its own driver for any device (WinUSB), so that nobody has to install one.
+    pub is_for_winusb: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Endpoint {
+pub struct Endpoint<'a> {
     /// From 1 to 7. With the direction it is there once.
     pub number: u8,
     pub way: Way,
     pub kind: EndpointKind,
     /// How many bytes a packet has, up to 64.
     pub size: u8,
+    /// The descriptors that the class puts after that of the endpoint, as MIDI does.
+    pub extra: &'a [u8],
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -96,6 +126,39 @@ pub struct Request {
     pub index: u16,
     /// How much the computer takes at most, or how much came with it.
     pub length: u16,
+}
+
+impl Default for DiskIdentity {
+    fn default() -> Self {
+        Self {
+            usb: UsbIdentity::default(),
+            serial: Name::EMPTY,
+            maker: Name::new("Flipper"),
+            model: Name::new("Mass Storage"),
+            revision: Name::new("1.0"),
+        }
+    }
+}
+
+impl<'a> UsbClass<'a> {
+    /// Without a number of its own, and with a class for each interface.
+    pub const fn new(identity: UsbIdentity, interfaces: &'a [UsbInterface<'a>]) -> Self {
+        Self { identity, serial: Name::EMPTY, version: 0x0100, class: [0; 3], interfaces }
+    }
+}
+
+impl<'a> UsbInterface<'a> {
+    /// One by itself, for a driver that the computer has.
+    pub const fn new(class: [u8; 3], extra: &'a [u8], endpoints: &'a [Endpoint<'a>]) -> Self {
+        Self { class, extra, report: &[], endpoints, name: Name::EMPTY, parts_after: 0, is_for_winusb: false }
+    }
+}
+
+impl Endpoint<'_> {
+    /// One with packets as long as they can be.
+    pub const fn new(number: u8, way: Way, kind: EndpointKind) -> Self {
+        Self { number, way, kind, size: 64, extra: &[] }
+    }
 }
 
 impl UsbRole<'_> {

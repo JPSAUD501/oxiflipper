@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_kit::{
-    Ban, By, Lasts, Missing, Nature, Part, Radio, Refusal, Right, Sent, SubGhz, Tuning,
-    subghz::{Strength, is_frequency},
+    Ban, By, Frequency, Lasts, Missing, Nature, Part, Radio, Refusal, Right, Sent, SubGhz, Tuning,
+    subghz::{Name, Preset, Strength, is_frequency},
 };
 
 use super::{A_WHILE, Act, Does, Hears, Tools, length};
@@ -60,7 +60,7 @@ impl SubGhz for Tools<'_> {
         self.tune(on, Hears::Signals)
     }
 
-    fn listen_raw(&mut self, on: &Tuning) -> Result<(), Refusal> {
+    fn listen_raw(&mut self, on: &Tuning, _: u32) -> Result<(), Refusal> {
         self.tune(on, Hears::Raw)
     }
 
@@ -77,6 +77,20 @@ impl SubGhz for Tools<'_> {
     fn may_send(&mut self, frequency: u32) -> Result<(), Refusal> {
         let is_free = self.bench.region.iter().any(|band| band.contains(&frequency));
         if is_free { Ok(()) } else { Err(Refusal::NotAllowed(Ban::Region)) }
+    }
+
+    fn frequency(&mut self, at: usize) -> Option<Frequency> {
+        let settings = &self.bench.settings;
+        settings.frequencies().nth(at).map(|frequency| Frequency {
+            frequency,
+            is_first: frequency == settings.default_frequency(),
+            is_hopped: settings.hopping().any(|hopped| hopped == frequency),
+        })
+    }
+
+    fn preset(&mut self, at: usize) -> Option<(Name, Preset)> {
+        let (name, preset) = self.bench.settings.presets().nth(at)?;
+        Some((Name::new(name)?, preset))
     }
 
     fn has(&mut self, radio: Radio) -> bool {

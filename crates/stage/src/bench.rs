@@ -17,14 +17,14 @@ use std::{
 };
 
 use oxiflipper_kit::{
-    Ban, BitShape, Bluetooth, By, ContactKey, ContactKeys, Drive, Ending, Hardware, I2c, Infrared, Lasts, Leaves,
-    Nature, News, Nfc, NfcCard, OneWire, Part, Pin, Pins, Power, Pull, Refusal, Reply, Rfid, Right, Rights, Serial,
-    SerialPort, Spi, SubGhz, Technology, Terminal, Tuning, Usb,
+    Ban, BitShape, Bluetooth, By, CardId, ContactKey, ContactKeys, Drive, Ending, Hardware, I2c, Infrared, Lasts,
+    Leaves, Nature, News, Nfc, NfcCard, OneWire, Part, Pin, Pins, Power, Pull, Refusal, Reply, Rfid, Right, Rights,
+    Serial, SerialPort, Shift, Spi, SubGhz, Technology, Terminal, Tuning, Usb,
     hid::Report,
     infrared::Message,
     rfid,
     signal::{Carrier, Level, Pulse},
-    subghz::{Code, Strength},
+    subghz::{Code, Settings, Strength},
 };
 
 /// How long something takes that says nothing of its time.
@@ -39,15 +39,17 @@ pub struct Bench {
     pub region: Vec<RangeInclusive<u32>>,
     /// How loud it is on a frequency.
     pub strength: fn(u32) -> Strength,
+    /// The frequencies and presets to choose from, with those that the person added.
+    pub settings: Settings,
     /// What a card or a chip says when it is asked this. None is that it says nothing.
     pub answers: Answers,
+    /// What comes in for these steps of [`Pins::shift`], a word for each that reads. One that is missing is all ones.
+    pub wires: Wires,
     /// The voltage on a pin. Without one here it is 0.
     pub millivolts: HashMap<Pin, u16>,
     /// The numbers of the chips on the one wire.
     pub chips: Vec<[u8; 8]>,
-    /// Whether the person turned on the pins for debugging.
-    pub is_debugging: bool,
-    /// Whether the 5 V were on before the app opened.
+    /// Whether the 5 V are there without the app: the person turned them on, or a cable gives them.
     pub has_power: bool,
     pub(crate) named: Rights,
     /// The key that the app hears of right now `sends` on the picture.
@@ -57,6 +59,8 @@ pub struct Bench {
     /// What something outside puts on a pin.
     levels: HashMap<Pin, Level>,
     pins: HashMap<Pin, PinUse>,
+    /// The second of each two is what the first is not.
+    opposites: HashMap<Pin, Pin>,
     /// Those that are open, and whether the app also talks there.
     ports: HashMap<SerialPort, bool>,
     /// The parts that have a computer or a phone at the other end.
@@ -115,6 +119,8 @@ pub enum Act {
     /// What it said to a card or a chip, whatever the answer was.
     Says(Part, Vec<u8>),
     IsCard(NfcCard),
+    /// It is an NTAG with this in its memory.
+    IsNtag(CardId, Vec<u8>),
     /// What it told a reader that asked.
     Answers(Vec<u8>),
     /// It keeps the field on.
@@ -122,6 +128,8 @@ pub enum Act {
     IsTag(rfid::Card),
     WritesTag(rfid::Card),
     WritesBlocks(Vec<u32>),
+    /// It turns the coil on and off.
+    TurnsCoil(Vec<Pulse>, Lasts),
     IsKey(ContactKey),
     WritesKey(ContactKey),
     /// It is a keyboard, a serial port, or something of its own. A disk is an [`Act::File`].
@@ -133,12 +141,20 @@ pub enum Act {
     AnswersRequest(Option<Vec<u8>>),
     Drives(Pin, Drive, Level),
     Sets(Pin, Level),
+    /// It pulled the pin low for so many microseconds, and listens to it.
+    Asks(Pin, u32),
+    /// The second one is what the first is not.
+    Opposes(Pin, Pin),
+    /// With the pin of the clock, and how fast.
+    Shifts(Pin, u32, Vec<Shift>),
     PinPulses(Pin, Vec<Pulse>, Lasts),
     Bits(Pin, BitShape, Vec<u8>),
     /// How often in a second, and for which part of the time it is high, in millionths.
     Wave(Pin, u32, u32),
     SoundOn(Pin),
     TurnsPowerOn,
+    /// It turned the 5 V off for so many milliseconds.
+    RestartsPower(u32),
     Prints(String),
 }
 
@@ -161,11 +177,14 @@ enum Hears {
     Field,
     Pins,
     Bus,
+    /// What others say on the bus.
+    Others,
     Commands,
 }
 
 /// What is asked, by which part, and the answer.
 pub type Answers = Box<dyn FnMut(Part, &[u8]) -> Option<Vec<u8>>>;
+pub type Wires = Box<dyn FnMut(&[Shift]) -> Vec<u32>>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Does {
@@ -209,13 +228,15 @@ impl Default for Bench {
             has_radio: false,
             region: vec![433_050_000..=434_790_000, 868_000_000..=868_600_000, 915_000_000..=928_000_000],
             strength: |_| Strength(-1000),
+            settings: Settings::new(),
             answers: Box::new(|_, _| None),
+            wires: Box::new(|_| Vec::new()),
             millivolts: HashMap::new(),
             chips: Vec::new(),
-            is_debugging: false,
             has_power: false,
             levels: HashMap::new(),
             pins: HashMap::new(),
+            opposites: HashMap::new(),
             ports: HashMap::new(),
             connected: HashSet::new(),
             is_sampling: false,
@@ -313,7 +334,7 @@ impl Bench {
         };
         match *news {
             News::Infrared(_) => hears(Part::Infrared) == Some(Hears::Signals),
-            News::Pulses(part, _) => hears(part) == Some(Hears::Raw),
+            News::Pulses(part, _) | News::Silence(part) => hears(part) == Some(Hears::Raw),
             News::Code(..) => hears(Part::SubGhz) == Some(Hears::Signals),
             News::Packet(..) => hears(Part::SubGhz) == Some(Hears::Packets),
             News::Card(_) => hears(Part::Nfc) == Some(Hears::Cards) || self.does(Part::Nfc, Does::Talks),
@@ -346,8 +367,19 @@ impl Bench {
                 is_device
             }
             News::Lamps(_) => self.does(Part::Usb, Does::Controls) || self.does(Part::Bluetooth, Does::Controls),
+            News::Broken(part @ (Part::Infrared | Part::SubGhz), _) => hears(part) == Some(Hears::Raw),
+            News::Broken(Part::Pins, number) => {
+                let hears = |(pin, with): (&Pin, &PinUse)| {
+                    pin.number() == number && matches!(with.does, PinDoes::Hears(_) | PinDoes::Watches(_))
+                };
+                self.pins.iter().any(hears) && !self.is_locked
+            }
+            News::Broken(Part::I2c, _) | News::OnBus(_) => hears(Part::I2c) == Some(Hears::Others),
+            News::Port { .. } => self.connected.contains(&Part::Usb) && self.does(Part::Usb, Does::Serial),
+            News::Disk { .. } => self.does(Part::Usb, Does::Works),
             News::Bytes(part, channel, _) | News::Broken(part, channel) => match part {
                 Part::Serial => self.has_port(channel) && !self.is_locked,
+                Part::Spi => self.does(part, Does::Own) && channel == 0,
                 _ => self.connected.contains(&part) && (self.does(part, Does::Serial) || self.does(part, Does::Own)),
             },
             News::Pause(channel) => self.has_port(channel) && !self.is_locked,
@@ -356,7 +388,7 @@ impl Bench {
                 self.levels.insert(pin, level);
                 self.pins.get(&pin).is_some_and(|with| matches!(with.does, PinDoes::Watches(_))) && !self.is_locked
             }
-            News::PinPulses(pin, _) => {
+            News::PinPulses(pin, _) | News::PinSilence(pin) => {
                 self.pins.get(&pin).is_some_and(|with| matches!(with.does, PinDoes::Hears(_))) && !self.is_locked
             }
             News::Samples(_) => self.is_sampling && !self.is_locked,
@@ -389,6 +421,7 @@ impl Bench {
     fn end(&mut self, part: Part, now: u32) {
         let is_driven = |with: &PinUse| matches!(with.does, PinDoes::Drives(_) | PinDoes::Bus { is_driven: true });
         self.pins.retain(|_, with| with.by != part || !is_driven(with));
+        self.part_opposites();
         self.connected.remove(&part);
         if part == Part::Serial {
             self.ports.retain(|_, talks| !*talks);
@@ -398,10 +431,17 @@ impl Bench {
         }
     }
 
+    /// One that is not driven any more has no opposite.
+    fn part_opposites(&mut self) {
+        let is_driven = |pin: &Pin| self.pins.get(pin).is_some_and(|with| matches!(with.does, PinDoes::Drives(_)));
+        self.opposites.retain(|pin, other| is_driven(pin) && is_driven(other));
+    }
+
     fn drop(&mut self, part: Part, now: u32) {
         self.end(part, now);
         self.uses.remove(&part);
         self.pins.retain(|_, with| with.by != part);
+        self.part_opposites();
         match part {
             Part::Serial => self.ports.clear(),
             Part::Pins => self.is_sampling = false,
@@ -420,8 +460,12 @@ impl Tools<'_> {
         if self.bench.is_locked {
             return Err(Refusal::NotAllowed(Ban::Locked));
         }
-        let keeps = nature == Nature::Sends && self.bench.uses.get(&part).is_some_and(|with| with.keeps);
-        if nature.needs_key() && !self.bench.has_key && !keeps {
+        let with = self.bench.uses.get(&part);
+        let keeps = nature == Nature::Sends && with.is_some_and(|with| with.keeps);
+        // One pin more, or another rate, is not a new use.
+        let changes = matches!(part, Part::Pins | Part::Spi | Part::Serial | Part::Power)
+            && with.and_then(|with| with.begun).is_some_and(|begun| begun.nature == nature);
+        if nature.needs_key() && !self.bench.has_key && !keeps && !changes {
             return Err(Refusal::NotAllowed(Ban::Key));
         }
         self.bench.taken.get(&part).map_or(Ok(()), |by| Err(Refusal::InUse(*by)))

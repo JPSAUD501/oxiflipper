@@ -22,3 +22,11 @@ impl<T> Both<T> {
         }
     }
 }
+
+/// In what a person thinks of warmth, length and weight.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Units {
+    #[default]
+    Metric,
+    Imperial,
+}

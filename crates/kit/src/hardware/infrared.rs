@@ -15,6 +15,7 @@ pub trait Infrared {
     /// a [`Raw`](crate::infrared::Raw). It [`Listens`](crate::Nature::Listens).
     fn listen(&mut self) -> Result<(), Refusal>;
 
-    /// The same with all that the eye sees, as [`News::Pulses`](crate::News::Pulses), and nothing made of it.
-    fn listen_raw(&mut self) -> Result<(), Refusal>;
+    /// The same with all that the eye sees, as [`News::Pulses`](crate::News::Pulses), and nothing made of it. When nothing
+    /// comes for `silence` microseconds it says [`News::Silence`](crate::News::Silence).
+    fn listen_raw(&mut self, silence: u32) -> Result<(), Refusal>;
 }

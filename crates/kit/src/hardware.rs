@@ -14,17 +14,17 @@ mod terminal;
 mod usb;
 
 pub use bluetooth::{Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService};
-pub use buses::{I2c, OneWire, Parity, Power, Serial, SerialPort, SerialSettings, Spi, SpiMode, SpiSettings};
+pub use buses::{I2c, OnBus, OneWire, Parity, Power, Serial, SerialPort, SerialSettings, Spi, SpiMode, SpiSettings};
 pub use contact_key::{ContactKey, ContactKeys, KeyRole};
 pub use infrared::Infrared;
 pub use news::{Ending, News};
 pub use nfc::{CardId, Family, Layer, Nfc, NfcCard, Role, Technology};
-pub use pins::{BitShape, Drive, Pin, Pins, Pull};
+pub use pins::{BitShape, Drive, PULSES, Pin, Pins, Pull, Shift};
 pub use refusal::{Ban, By, Missing, Refusal};
 pub use rfid::Rfid;
-pub use subghz::{Radio, Sent, SubGhz, Tuning};
+pub use subghz::{Frequency, Radio, Sent, SubGhz, Tuning};
 pub use terminal::Terminal;
-pub use usb::{Endpoint, EndpointKind, Request, Usb, UsbClass, UsbInterface, UsbRole, Way};
+pub use usb::{DiskIdentity, Endpoint, EndpointKind, Request, Usb, UsbClass, UsbInterface, UsbRole, Way};
 
 use crate::{Right, Rights};
 
@@ -110,7 +110,8 @@ pub enum Nature {
     Listens,
     /// The device is there for something else: it drives a pin, or is a serial port. A key begins it whose
     /// [`Action`](oxiflipper_design::Action) `sends` on the picture. It goes on after Back and under the panel, so an app
-    /// has as many screens as it wants meanwhile. The lock ends it.
+    /// has as many screens as it wants meanwhile. The lock ends it. Until then a change takes no key on the pins, on SPI and
+    /// on the serial ports: one pin more, or another rate.
     Serves,
     /// The 5 V. The same, and the lock leaves them on, because a board may be at work.
     Powers,

@@ -4,7 +4,7 @@ use oxiflipper_design::{LONGEST, Line, Signal, Touch, Turn, View};
 
 use crate::{
     About, Battery, Clock, Device, Files, Hardware, Language, News, Random, Rights, Scene, Sound, Stroke, Through,
-    Typed,
+    Typed, Units,
 };
 
 /// An external app. Its state is all it has: no heap, and nothing of the device.
@@ -114,6 +114,10 @@ pub struct With<'a> {
     /// In milliseconds, from a clock that goes round. Compare two with `wrapping_sub`.
     pub now: u32,
     pub language: Language,
+    /// How the person wants to read what is measured.
+    pub units: Units,
+    /// What the device is called, such as "Kerfus", for others that see several of them.
+    pub name: &'a str,
     /// How the person holds the device.
     pub turn: Turn,
     pub clock: Clock,

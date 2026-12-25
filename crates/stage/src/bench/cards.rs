@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_kit::{
-    ContactKeys, KeyRole, Nature, Part, Refusal, Rfid, Right,
+    ContactKeys, KeyRole, Lasts, Nature, PULSES, Part, Refusal, Rfid, Right,
     rfid::{Card, t5577},
+    signal::Pulse,
 };
 
-use super::{Act, Does, Hears, Tools};
+use super::{Act, Does, Hears, Tools, length};
 
 impl Rfid for Tools<'_> {
     fn read(&mut self) -> Result<(), Refusal> {
@@ -33,6 +34,16 @@ impl Rfid for Tools<'_> {
             return Err(Refusal::NotPossible);
         }
         self.work(Part::Rfid, Right::Card, Does::Works, Act::HoldsField(Part::Rfid))
+    }
+
+    fn send_pulses(&mut self, pulses: &[Pulse], lasts: Lasts) -> Result<(), Refusal> {
+        self.check(Part::Rfid, Right::Card, Nature::Sends)?;
+        if pulses.len() > PULSES {
+            return Err(Refusal::NotPossible);
+        }
+        let act = Act::TurnsCoil(pulses.to_vec(), lasts);
+        self.begin(Part::Rfid, Does::Works, length(pulses.iter().copied()), lasts, act);
+        Ok(())
     }
 }
 

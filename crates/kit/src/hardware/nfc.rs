@@ -122,11 +122,18 @@ pub struct CardId {
 pub enum Role<'a> {
     /// The one in this `.nfc` file, with all that it has. What a reader changes is in the file afterwards.
     File(&'a str),
+    /// An NTAG21x with this in the memory that is free to use, which begins at page 4. It is the smallest one that has
+    /// room for it, up to the [`Role::LONGEST_MEMORY`] of an NTAG216. No reader can write to it.
+    Ntag { id: CardId, memory: &'a [u8] },
     /// Only its number, and nothing more to read.
     Id(NfcCard),
     /// A card that takes commands, ISO 14443-4, with this number and this to say of itself (its historical bytes). Each
     /// command comes as [`News::Asked`](crate::News::Asked), and the app gives the answer with [`Nfc::answer`].
     Program { card: NfcCard, history: &'a [u8] },
+}
+
+impl Role<'_> {
+    pub const LONGEST_MEMORY: usize = 888;
 }
 
 impl CardId {

@@ -8,8 +8,8 @@ mod plain;
 
 use oxiflipper_design::Key;
 use oxiflipper_kit::{
-    Ban, BitShape, By, Drive, Ending, Lasts, Missing, News, Part, Pin, Pull, Refusal, Right, Rights, SerialPort,
-    SerialSettings, SpiMode, SpiSettings, With,
+    Ban, BitShape, By, Drive, Ending, Lasts, Missing, News, OnBus, Part, Pin, Pull, Refusal, Right, Rights, SerialPort,
+    SerialSettings, Shift, SpiMode, SpiSettings, With,
     signal::{Level, Pulse},
 };
 use oxiflipper_stage::Act;
@@ -35,8 +35,8 @@ impl Does for Distance {
         let pins = with.hardware.pins();
         assert_eq!(pins.watch(Pin::B2, Pull::Up), Ok(()));
         assert_eq!(pins.level(Pin::B2), Ok(Level::High));
-        assert_eq!(pins.listen(Pin::C3, Pull::None), Ok(()));
-        Self { refused: vec![pins.watch(Pin::Swc, Pull::Up).expect_err("it is for debugging")], ..Self::default() }
+        assert_eq!(pins.listen(Pin::C3, Pull::None, 60_000), Ok(()));
+        Self::default()
     }
 
     fn key(&mut self, key: Key, with: &mut With<'_>) {
@@ -84,7 +84,7 @@ impl Does for Distance {
 fn a_pin_that_a_key_began_to_drive_goes_on_by_itself() {
     let mut stage = stage::<Distance>();
     stage.press(Key::Up);
-    assert_eq!(stage.app().0.refused, [Refusal::NotAllowed(Ban::Debugging), Refusal::NotAllowed(Ban::Key)]);
+    assert_eq!(stage.app().0.refused, [Refusal::NotAllowed(Ban::Key)]);
     stage.press(Key::Ok);
     let triggers = stage.done().iter().filter(|done| matches!(&done.act, Act::PinPulses(Pin::A7, ..))).count();
     assert!(triggers > 5, "it measured {triggers} times");
@@ -161,9 +161,7 @@ impl Does for Chips {
     fn key(&mut self, key: Key, with: &mut With<'_>) {
         match key {
             Key::Ok => {
-                let settings =
-                    SpiSettings { speed: 8_000_000, mode: SpiMode::Mode0, is_lowest_first: false, select: Pin::A4 };
-                assert_eq!(with.hardware.spi().open(settings), Ok(()));
+                assert_eq!(with.hardware.spi().open(SpiSettings::new(8_000_000, SpiMode::Mode0)), Ok(()));
                 assert_eq!(with.hardware.spi().exchange(&[0x9F], &mut self.memory), Ok(()));
                 assert_eq!(with.hardware.one_wire().open(Pin::W1), Ok(()));
                 assert_eq!(with.hardware.one_wire().exchange(&[0xCC, 0xBE], &mut self.warmth), Ok(()));
@@ -222,4 +220,145 @@ fn two_buses_do_not_get_the_same_pin() {
     assert_eq!(stage.app().0.refused.last(), Some(&Refusal::InUse(By::App(Part::I2c))));
     assert_eq!(stage.done().last().map(|done| &done.act), Some(&Act::Sends(Part::Serial, 0, b"?".to_vec())));
     assert_eq!(stage.app().0.heard, b"$GPGGA");
+}
+
+/// Puts a board into its loader, as a flasher does. OK gives it power and opens the port at the rate of the loader, and the
+/// rest comes from the clock: the board begins anew, a pin tells it what to do, and the port gets faster.
+#[derive(Default)]
+struct Flasher {
+    steps: Vec<Result<(), Refusal>>,
+    next: Option<u32>,
+}
+
+impl Does for Flasher {
+    const RIGHTS: Rights = Rights::NONE.with(Right::Pins);
+
+    fn open(with: &mut With<'_>) -> Self {
+        Self { next: Some(with.now), ..Self::default() }
+    }
+
+    fn key(&mut self, _key: Key, with: &mut With<'_>) {
+        assert_eq!(with.hardware.power().turn_on(), Ok(()));
+        assert_eq!(with.hardware.pins().drive(Pin::C3, Drive::Both, Level::High), Ok(()));
+        assert_eq!(with.hardware.serial().open(SerialPort::Main, SerialSettings::new(115_200)), Ok(()));
+        self.next = Some(with.now);
+    }
+
+    fn wakes(&self) -> Option<u32> {
+        self.next
+    }
+
+    fn wake(&mut self, with: &mut With<'_>) {
+        self.next = None;
+        self.steps = vec![
+            with.hardware.power().restart(500),
+            with.hardware.pins().drive(Pin::Swc, Drive::Both, Level::Low),
+            with.hardware.serial().open(SerialPort::Main, SerialSettings::new(921_600)),
+        ];
+    }
+}
+
+#[test]
+fn what_a_key_began_is_changed_without_another() {
+    let mut stage = stage::<Flasher>();
+    stage.wait(100);
+    assert_eq!(stage.app().0.steps, [Err(Refusal::NotAllowed(Ban::Key)); 3]);
+    stage.press(Key::Ok);
+    assert_eq!(stage.app().0.steps, [Ok(()); 3]);
+}
+
+/// OK has a coil between two pins, Left asks a chip for its number with a clock and a wire of data, and Right hears what
+/// two others say on I2C. A sensor with a wire for itself is asked as the app opens.
+#[derive(Default)]
+struct Wires {
+    warmth: Vec<Pulse>,
+    is_whole: bool,
+    number: [u32; 1],
+    said: Vec<u8>,
+}
+
+impl Does for Wires {
+    const RIGHTS: Rights = Rights::NONE.with(Right::Pins);
+
+    fn open(with: &mut With<'_>) -> Self {
+        assert_eq!(with.hardware.pins().ask(Pin::B2, 1000, 200), Ok(()));
+        Self::default()
+    }
+
+    fn key(&mut self, key: Key, with: &mut With<'_>) {
+        let pins = with.hardware.pins();
+        if key == Key::Right {
+            let i2c = with.hardware.i2c();
+            assert_eq!(i2c.overhear(), Ok(()));
+            assert_eq!(i2c.exchange(0x23, &[1], &mut []), Err(Refusal::NotPossible), "it only hears");
+            return;
+        }
+        for pin in [Pin::A7, Pin::A6] {
+            assert_eq!(pins.drive(pin, Drive::Both, Level::Low), Ok(()));
+        }
+        if key == Key::Ok {
+            assert_eq!(pins.oppose(Pin::A7, Pin::A6), Ok(()));
+            assert_eq!(pins.pulses(Pin::A7, &[Pulse::low(240), Pulse::high(240)], Lasts::Once), Ok(()));
+            assert_eq!(pins.set(Pin::A6, Level::High), Err(Refusal::NotPossible), "it is what the other is not");
+            return;
+        }
+        let steps = [
+            Shift { beats: 8, write: [Some((Pin::A6, 0xA5)), None], ..Shift::default() },
+            Shift { beats: 32, read: Some(Pin::A6), ..Shift::default() },
+        ];
+        assert_eq!(pins.shift(Pin::A7, 1_000_000, &steps, &mut []), Err(Refusal::NotPossible), "it has nowhere to go");
+        assert_eq!(pins.shift(Pin::A7, 1_000_000, &steps, &mut self.number), Ok(()));
+    }
+
+    fn news(&mut self, news: News<'_>, _with: &mut With<'_>) {
+        match news {
+            News::PinPulses(Pin::B2, pulses) => self.warmth.extend(pulses),
+            News::PinSilence(Pin::B2) => self.is_whole = true,
+            News::OnBus(heard) => self.said.extend(heard.iter().filter_map(|one| match one {
+                OnBus::Byte { byte, .. } => Some(*byte),
+                OnBus::Start | OnBus::Stop => None,
+            })),
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn a_sensor_with_its_own_wire_is_asked_without_a_key() {
+    let mut stage = stage::<Wires>();
+    assert_eq!(stage.done().last().map(|done| &done.act), Some(&Act::Asks(Pin::B2, 1000)));
+    let answer = [Pulse::low(80), Pulse::high(80), Pulse::low(50), Pulse::high(26)];
+    assert!(stage.news(News::PinPulses(Pin::B2, &answer)) && stage.news(News::PinSilence(Pin::B2)));
+    assert!(stage.app().0.is_whole && stage.app().0.warmth == answer);
+}
+
+#[test]
+fn two_pins_stay_opposite_until_one_is_driven_anew() {
+    let mut stage = stage::<Wires>();
+    stage.press(Key::Ok);
+    stage.press(Key::Ok);
+    let opposes = stage.done().iter().filter(|done| done.act == Act::Opposes(Pin::A7, Pin::A6)).count();
+    assert_eq!(opposes, 2, "driving it again let go of the first");
+}
+
+#[test]
+fn a_chip_with_a_clock_gives_its_number() {
+    let mut stage = stage::<Wires>();
+    stage.change_bench(|bench| {
+        bench.wires = Box::new(|steps| {
+            assert_eq!(steps[0].write[0], Some((Pin::A6, 0xA5)));
+            vec![0x2BA0_1477]
+        });
+    });
+    stage.press(Key::Left);
+    assert_eq!(stage.app().0.number, [0x2BA0_1477]);
+}
+
+#[test]
+fn others_are_heard_on_their_bus() {
+    let mut stage = stage::<Wires>();
+    stage.press(Key::Right);
+    let heard = [OnBus::Start, OnBus::Byte { byte: 0x46, is_taken: true }, OnBus::Stop];
+    assert!(stage.news(News::OnBus(&heard)));
+    assert_eq!(stage.app().0.said, [0x46]);
 }

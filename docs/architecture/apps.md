@@ -111,13 +111,17 @@ What the speaker can do, and what that asks of whoever writes its driver:
 | Powers: the 5 V | With a key that sends | Goes on | Goes on | Goes on |
 | Sends: a signal, being a card, talking to one or writing it, a keyboard, a field | With a key that sends | Ends | Ends | Ends |
 
-A key that sends is one whose `Action` `sends` on the picture, as for typing, so the person read what it does. From a timer, an answer or any other key the refusal is `Ban::Key`. A list of signals, or one in every hour, begins with `keep_sending`: then the app sends again without a key for each, and the device says all that time that it sends.
+A key that sends is one whose `Action` `sends` on the picture, as for typing, so the person read what it does. From a timer, an answer or any other key the refusal is `Ban::Key`. A list of signals, or one in every hour, begins with `keep_sending`: then the app sends again without a key for each, and the device says all that time that it sends. A text that the person wrote with `Ask::Text` goes out with one more key, on the screen that shows it.
+
+**What a key began, the app may change without another.** On the pins, SPI, the serial ports and the 5 V the key was for the board, and a board needs more than one step: `drive` takes one more pin, `open` another rate, and `Power::restart` turns the board off and on. So a flasher or a debugger goes on by the clock, or as the computer asks. The lock ends that too, and then it takes a key again.
 
 **A board with many screens is why Back does not end what serves.** Its 5 V and its serial port would go away with each step back. What only pulls a line low, I2C and 1-Wire, begins without a key, so a sensor has its value as the app opens. The firmware cannot tell a write that chooses a register from one that erases a memory. So whoever writes an app for a memory chip puts what erases or writes on a key that says so.
 
 **A right lets an app listen, and never lets it send.** `App::RIGHTS` names the rights of all that it uses: `Radio` for infrared and Sub-GHz, `Card` for the three kinds of cards and keys, `Pins` for pins, buses and the 5 V, `Keyboard` for what types, `Accessory` for whatever else the device is to a computer or a phone, and `Terminal`. To send with a radio or to be a card, it is enough that the app names the right, and the key is what counts. A device for people (HID) could type, so it takes `Keyboard`, whatever it says that it is.
 
 **What is refused has its sentence,** as a trouble with a file has: `Refusal::message` says in both languages what is in use, what is missing, what is not allowed. The region of the device counts for every radio. `SubGhz::may_send` says it before the person tries.
+
+**The settings of the person come with it.** `SubGhz::frequency` and `SubGhz::preset` have those that they can choose, with the ones that they added. `With::units` says in which units they think, and `With::name` how their device is called, for a chat or for the name that a phone shows.
 
 An infrared remote, whole:
 
@@ -139,6 +143,8 @@ fn news(&mut self, news: News<'_>, _: &mut With<'_>) -> Change {
 And how the others begin, each with what comes of it:
 
 ```rust
+// Infrared, all that the eye sees: News::Pulses, and News::Silence when the signal is over
+hardware.infrared().listen_raw(150_000)?;
 // Sub-GHz: News::Code, News::Pulses, News::Packet
 hardware.subghz().listen(&Tuning::new(433_920_000, Preset::Am650))?;
 hardware.subghz().send_file("/ext/subghz/Gate.sub", Radio::Chosen, Lasts::Once)?;
@@ -147,24 +153,31 @@ hardware.nfc().read(&[Family::Ultralight])?;
 hardware.nfc().talk(Technology::A)?; // then, for each News::Card:
 let count = hardware.nfc().exchange(Layer::Command, &SELECT, &mut answer)?;
 hardware.nfc().be(Role::File("/ext/nfc/Badge.nfc"))?;
+hardware.nfc().be(Role::Ntag { id, memory: &message })?;
 // 125 kHz: News::Tag. Contact keys: News::ContactKey
 hardware.rfid().write(&card)?;
 hardware.contact_keys().be(KeyRole::Key(ContactKey::Cyfral(0x1234)))?;
-// The cable: News::Connected, News::Bytes, News::Request
+// The cable: News::Connected, News::Bytes, News::Port, News::Request, News::Disk
 hardware.usb().be(UsbRole::Controls(None))?;
 hardware.usb().press(Report::Mouse(Mouse { x: 5, ..Mouse::default() }))?;
-hardware.usb().be(UsbRole::Disk { file: "Stick.img", is_read_only: false })?;
+let identity = DiskIdentity::default();
+hardware.usb().be(UsbRole::Disk { file: "Stick.img", is_read_only: false, identity: &identity })?;
+let ends = [Endpoint::new(1, Way::ToComputer, EndpointKind::Bulk)];
+hardware.usb().be(UsbRole::Class(&UsbClass::new(who, &[UsbInterface::new([0xFF, 0, 0], &[], &ends)])))?;
 // Bluetooth: the same news
 hardware.bluetooth().be(BluetoothRole::Serial(Name::new("Flipper")))?;
-// Pins: News::Pin, News::PinPulses, News::Samples
+// Pins: News::Pin, News::PinPulses, News::PinSilence, News::Samples
 hardware.pins().watch(Pin::B2, Pull::Up)?;
+hardware.pins().ask(Pin::B3, 19_000, 1_000)?; // a sensor with a wire for itself
 hardware.pins().drive(Pin::A7, Drive::Both, Level::Low)?; // and from then on, without a key:
 hardware.pins().pulses(Pin::A7, &[Pulse::high(10), Pulse::low(1)], Lasts::Once)?;
-hardware.pins().wave(Pin::A4, 38_000, 330_000)?;
-// Buses: the call has the answer. A serial port: News::Bytes
+hardware.pins().wave(Pin::A7, 38_000, 330_000)?;
+let steps = [Shift { beats: 32, read: Some(Pin::A6), ..Shift::default() }];
+hardware.pins().shift(Pin::A7, 1_000_000, &steps, &mut word)?; // a chip with a clock and wires of its own
+// Buses: the call has the answer. A serial port: News::Bytes. What others say on I2C: News::OnBus
 hardware.i2c().open(400_000)?;
 hardware.i2c().exchange(0x23, &[0x10], &mut light)?;
-hardware.spi().open(SpiSettings { speed: 8_000_000, mode: SpiMode::Mode0, is_lowest_first: false, select: Pin::A4 })?;
+hardware.spi().open(SpiSettings::new(8_000_000, SpiMode::Mode0))?;
 hardware.spi().exchange(&[0x9F], &mut kind)?;
 hardware.one_wire().open(Pin::W1)?;
 hardware.one_wire().exchange(&[0xCC, 0xBE], &mut warmth)?;
@@ -177,7 +190,7 @@ hardware.terminal().open("sensor")?;
 
 To hold the charge back is `Glow::holding_charge`, with the light.
 
-**A test feeds all of it and asks afterwards.** `Stage::news` gives the app what comes from outside, and says whether it listens. `Stage::change_bench` plugs in a radio, puts a level or a voltage on a pin, and says what a chip or a card answers. `Stage::done` is what the app did, on which pin and when. A scene has `Step::News`, `Step::Answers`, `Step::Level` and `Step::Millivolts` for its pictures. There is an app for each group in [`crates/stage/tests`](../../crates/stage/tests).
+**A test feeds all of it and asks afterwards.** `Stage::news` gives the app what comes from outside, and says whether it listens. `Stage::change_bench` plugs in a radio, puts a level or a voltage on a pin, says what a chip or a card answers, and changes the frequencies that the person can choose. `Stage::done` is what the app did, on which pin and when. A scene has `Step::News`, `Step::Answers`, `Step::Level` and `Step::Millivolts` for its pictures. There is an app for each group in [`crates/stage/tests`](../../crates/stage/tests).
 
 **Nothing of this is in the firmware yet.** `stage` holds the rules, and whoever joins the drivers to it gives them the same ones.
 
@@ -195,7 +208,7 @@ They are in one constant of the app, `Both<Words>`: a struct with a field for ea
 
 **What an older version left elsewhere is taken over once.** `About::old_folder` is for a whole folder, and `App::OLD_FILE` for one file, such as `apps/Games/game15.save`. The platform moves it before the app opens, and only when the app does not have the new one. When that goes wrong the app opens as a new one, and the old file is still there for the next time.
 
-**Nobody loses a file.** A save says whether it may take the place of something: `Over::Nothing` or `Over::Itself`. When it cannot be written whole, the one from before is still there, also when the card goes away in the middle. What is too large to be written at once has three more calls, and `Files` says for each what is there after the card went away: `add` to the end, as a log does, `write` over a part, as a hex editor does, and `replace`, which puts a file that was made piece by piece in the place of another. Only `write` can leave a file half new and half old, and it says where the one ends and the other begins. Whoever converts a file makes a new one with `add`, and gives it the name at the end.
+**Nobody loses a file.** A save says whether it may take the place of something: `Over::Nothing` or `Over::Itself`. When it cannot be written whole, the one from before is still there, also when the card goes away in the middle. What is too large to be written at once has four more calls, and `Files` says for each what is there after the card went away: `add` to the end, as a log does, `write` over a part, as a hex editor does, `make`, which gives a new file its size at once, for the image of a disk or for pieces that come in any order, and `replace`, which puts a file that was made piece by piece in the place of another. Only `write` can leave a file half new and half old, and it says where the one ends and the other begins. Whoever converts a file makes a new one with `add`, and gives it the name at the end.
 
 **An app has its own folder, and asks the person for the rest.** A name that starts with `/ext` is anywhere on the card. `Ask::Browse` is the list of the firmware for all of it, or for one folder such as `/ext/subghz`, with one ending or a few, and what the person chooses there may be read without any right, because they chose it. To look around by itself an app has `Right::AllFiles` in `App::RIGHTS`, and `Right::Write` to change what is not its own, or to put a file in the folder of another area. The person can say no to either, so `Trouble::NotAllowed` has its sentence as every other trouble. A converter that writes to `/ext/lfrfid` asks for the name with `Ask::Name` and that folder, so nothing there is lost to a name that was taken.
 

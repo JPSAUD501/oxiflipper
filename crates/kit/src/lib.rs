@@ -31,10 +31,10 @@ pub use device::{BEATS, Battery, Deed, Device, Glow, Kind, NoRandom, Rgb};
 pub use files::{Entry, Fault, Files, Over, Trouble, read_lines, save_lines};
 pub use hardware::{
     Ban, BitShape, Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService, By, CardId, ContactKey, ContactKeys,
-    Drive, Ending, Endpoint, EndpointKind, Family, Hardware, I2c, Infrared, KeyRole, Lasts, Layer, Leaves, Missing,
-    Nature, News, Nfc, NfcCard, OneWire, Parity, Part, Pin, Pins, Power, Pull, Radio, Refusal, Request, Rfid, Role,
-    Sent, Serial, SerialPort, SerialSettings, Spi, SpiMode, SpiSettings, SubGhz, Technology, Terminal, Tuning, Usb,
-    UsbClass, UsbInterface, UsbRole, Way,
+    DiskIdentity, Drive, Ending, Endpoint, EndpointKind, Family, Frequency, Hardware, I2c, Infrared, KeyRole, Lasts,
+    Layer, Leaves, Missing, Nature, News, Nfc, NfcCard, OnBus, OneWire, PULSES, Parity, Part, Pin, Pins, Power, Pull,
+    Radio, Refusal, Request, Rfid, Role, Sent, Serial, SerialPort, SerialSettings, Shift, Spi, SpiMode, SpiSettings,
+    SubGhz, Technology, Terminal, Tuning, Usb, UsbClass, UsbInterface, UsbRole, Way,
 };
 /// Names, pairings and characteristics, for [`Bluetooth`].
 pub use oxiflipper_bluetooth as bluetooth;
@@ -55,4 +55,4 @@ pub use scene::{Card, Reply, Scene, Step};
 pub use sound::{NOTES, Note, Pitch, RATES, SAMPLES, Sound};
 pub use time::{Clock, DateTime, Hours, Order, Weekday};
 pub use typing::{End, STROKES, Stroke, Through, Typed};
-pub use words::{Both, Language};
+pub use words::{Both, Language, Units};

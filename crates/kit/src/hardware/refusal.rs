@@ -54,8 +54,6 @@ pub enum Ban {
     /// Nobody may send there, in the region that the device is set to.
     Region,
     Locked,
-    /// The pin is for debugging, and the person turned that off.
-    Debugging,
 }
 
 const fn message(icon: Icon, heading: &'static str, body: &'static str) -> Message<'static> {
@@ -117,10 +115,6 @@ impl Refusal {
             Self::NotAllowed(Ban::Locked) => Both {
                 english: message(Icon::Lock, "Locked", "Unlock the Flipper first"),
                 portuguese: message(Icon::Lock, "Bloqueado", "Desbloqueie o Flipper antes"),
-            },
-            Self::NotAllowed(Ban::Debugging) => Both {
-                english: message(Icon::Tools, "Pin for debugging", "Turn on debugging in Settings"),
-                portuguese: message(Icon::Tools, "Pino de depuração", "Ligue a depuração em Ajustes"),
             },
             Self::NotPossible => Both {
                 english: message(Icon::Warning, "Not possible", "The Flipper cannot do this"),

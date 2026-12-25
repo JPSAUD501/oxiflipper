@@ -4,7 +4,7 @@ use oxiflipper_signal::Pulse;
 
 use crate::{
     Lasts, Refusal,
-    subghz::{Code, Preset, Strength},
+    subghz::{Code, Name, Preset, Strength},
 };
 
 /// The radio for gates, remotes and sensors. It does one thing at a time: while it sends it hears nothing, and when it
@@ -25,22 +25,43 @@ pub trait SubGhz {
     /// [`Listens`](crate::Nature::Listens), and so do the two after it.
     fn listen(&mut self, on: &Tuning) -> Result<(), Refusal>;
 
-    /// The same with marks and pauses, as [`News::Pulses`](crate::News::Pulses), and nothing made of them.
-    fn listen_raw(&mut self, on: &Tuning) -> Result<(), Refusal>;
+    /// The same with marks and pauses, as [`News::Pulses`](crate::News::Pulses), and nothing made of them. When nothing comes
+    /// for `silence` microseconds it says [`News::Silence`](crate::News::Silence):
+    /// [`SILENCE`](crate::subghz::SILENCE) is long enough for the codes of remotes.
+    fn listen_raw(&mut self, on: &Tuning, silence: u32) -> Result<(), Refusal>;
 
     /// The same with packets, as [`News::Packet`](crate::News::Packet). The preset has to be one for them: see
     /// [`Sent::Packet`].
     fn listen_for_packets(&mut self, on: &Tuning) -> Result<(), Refusal>;
 
-    /// How loud it is there right now. It takes about 2 ms, so a scan does a few in each
-    /// [`App::wake`](crate::App::wake). When the radio listens to something else it goes back to that.
+    /// How loud it is there right now. On the tuning that it listens to, that takes no time and it misses nothing.
+    /// Anywhere else it takes about 2 ms, so a scan does a few in each [`App::wake`](crate::App::wake), and then the radio
+    /// goes back to what it listened to.
     fn strength(&mut self, on: &Tuning) -> Result<Strength, Refusal>;
 
     /// Whether a signal may go out there, to say so before the person tries.
     fn may_send(&mut self, frequency: u32) -> Result<(), Refusal>;
 
+    /// The frequencies that a person can choose, the standard ones and those that they added, one by one from 0. None is
+    /// that there are no more.
+    fn frequency(&mut self, at: usize) -> Option<Frequency>;
+
+    /// The same for the presets, with their names.
+    fn preset(&mut self, at: usize) -> Option<(Name, Preset)>;
+
     /// Whether this radio is there.
     fn has(&mut self, radio: Radio) -> bool;
+}
+
+/// One that a person can choose.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Frequency {
+    /// In Hz.
+    pub frequency: u32,
+    /// Where a new Flipper listens.
+    pub is_first: bool,
+    /// Whether a receiver that goes from one to the next stops here.
+    pub is_hopped: bool,
 }
 
 /// Where and how a radio listens or sends.

@@ -8,8 +8,8 @@ mod plain;
 
 use oxiflipper_design::{HOLD, Key};
 use oxiflipper_kit::{
-    Ban, BluetoothProfile, BluetoothRole, BluetoothService, Ending, Endpoint, EndpointKind, Missing, News, Part,
-    Refusal, Request, Right, Rights, UsbClass, UsbInterface, UsbRole, Way, With,
+    Ban, BluetoothProfile, BluetoothRole, BluetoothService, DiskIdentity, Ending, Endpoint, EndpointKind, Missing,
+    News, Part, Refusal, Request, Right, Rights, Trouble, UsbClass, UsbInterface, UsbRole, Way, With,
     bluetooth::{Characteristic, Name, Pairing, Properties, Security, Size, Uuid},
     hid::{self, Keyboard, Report, Slots, UsbIdentity},
 };
@@ -26,10 +26,8 @@ fn down() -> Report {
 fn controller(class: u8, use_it: impl FnOnce(&UsbClass<'_>) -> Result<(), Refusal>) -> Result<(), Refusal> {
     let identity =
         UsbIdentity { vendor: 0x1209, product: 1, manufacturer: Name::new("Nobody"), name: Name::new("Pad") };
-    let endpoints =
-        [Endpoint { number: 1, way: Way::ToComputer, kind: EndpointKind::Interrupt { every: 4 }, size: 32 }];
-    let interfaces = [UsbInterface { class: [class, 0, 0], extra: &[], endpoints: &endpoints }];
-    use_it(&UsbClass { identity, class: [0; 3], interfaces: &interfaces, is_for_winusb: false })
+    let endpoints = [Endpoint::new(1, Way::ToComputer, EndpointKind::Interrupt { every: 4 })];
+    use_it(&UsbClass::new(identity, &[UsbInterface::new([class, 0, 0], &[], &endpoints)]))
 }
 
 /// OK is a keyboard, Left a game controller of its own and Right a serial port that says all of it back.
@@ -104,6 +102,48 @@ fn a_class_of_its_own_answers_the_computer() {
     assert!(stage.news(News::Request(request(1), &[])) && stage.news(News::Request(request(2), &[])));
     let answers: Vec<_> = stage.done().iter().filter(|done| matches!(done.act, Act::AnswersRequest(_))).collect();
     assert_eq!([&answers[0].act, &answers[1].act], [&Act::AnswersRequest(Some(vec![7])), &Act::AnswersRequest(None)]);
+}
+
+/// A disk that the app makes, with a file as large as the disk is.
+#[derive(Default)]
+struct Disk {
+    moved: (u64, u64),
+    is_ejected: bool,
+}
+
+impl Does for Disk {
+    const RIGHTS: Rights = Rights::NONE.with(Right::Accessory);
+
+    fn open(with: &mut With<'_>) -> Self {
+        assert_eq!(with.files.make("Stick.img", 4096), Ok(()));
+        assert_eq!(with.files.write("Stick.img", 510, &[0x55, 0xAA]), Ok(2));
+        assert_eq!(with.files.make("Stick.img", 512), Err(Trouble::Taken));
+        Self::default()
+    }
+
+    fn key(&mut self, _key: Key, with: &mut With<'_>) {
+        let identity = DiskIdentity { model: Name::new("Stick"), ..DiskIdentity::default() };
+        let disk = UsbRole::Disk { file: "Stick.img", is_read_only: false, identity: &identity };
+        assert_eq!(with.hardware.usb().be(disk), Ok(()));
+    }
+
+    fn news(&mut self, news: News<'_>, _with: &mut With<'_>) {
+        match news {
+            News::Disk { read, written } => self.moved = (read, written),
+            News::Ended(Part::Usb, Ending::Whole) => self.is_ejected = true,
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn a_disk_is_a_file_that_has_its_size_at_once() {
+    let mut stage = stage::<Disk>();
+    stage.press(Key::Ok);
+    assert!(stage.news(News::Disk { read: 512, written: 1024 }));
+    assert!(stage.news(News::Ended(Part::Usb, Ending::Whole)));
+    assert!(stage.app().0.is_ejected && stage.app().0.moved == (512, 1024));
+    assert!(!stage.uses(Part::Usb));
 }
 
 /// A sensor for a phone, with a service of its own. It also answers in the terminal, and tries to be what it may not.

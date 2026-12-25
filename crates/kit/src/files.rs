@@ -17,8 +17,8 @@ use crate::{Both, Language};
 /// The card may go away at any time, and the power too. What a call says that it did is on the card. After one that
 /// could not say so:
 ///
-/// - [`save`](Files::save), [`rename`](Files::rename), [`replace`](Files::replace) and [`delete`](Files::delete) are
-///   done or were never made. No file is lost, and none is there halfway.
+/// - [`save`](Files::save), [`rename`](Files::rename), [`replace`](Files::replace), [`delete`](Files::delete) and
+///   [`make`](Files::make) are done or were never made. No file is lost, and none is there halfway.
 /// - [`add`](Files::add) with up to 512 bytes is there whole or not at all. Of more than that the beginning may be.
 ///   A file that it was to make may be there with nothing in it.
 /// - [`write`](Files::write) changes a file in its place, so what was there before is gone. The file may have the
@@ -45,6 +45,10 @@ pub trait Files {
 
     /// Puts this at the end of a file, and makes the file and its folder when they are not there.
     fn add(&mut self, name: &str, bytes: &[u8]) -> Result<(), Trouble>;
+
+    /// Makes a file that has this size from the start, however large, for an image of a disk or for pieces that come in any
+    /// order. Nothing is written in it, so it has what the card had there before. A name that is taken is refused.
+    fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble>;
 
     /// Gives a file the name of another one, and takes its place. When there is no other one it is `rename`.
     fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble>;

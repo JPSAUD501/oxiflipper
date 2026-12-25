@@ -30,6 +30,8 @@ impl Nfc for Tools<'_> {
 
     fn be(&mut self, card: Role<'_>) -> Result<(), Refusal> {
         let (does, act) = match card {
+            Role::Ntag { memory, .. } if memory.len() > Role::LONGEST_MEMORY => return Err(Refusal::NotPossible),
+            Role::Ntag { id, memory } => (Does::Works, Act::IsNtag(id, memory.to_vec())),
             Role::File(file) => (Does::Works, Act::File(Part::Nfc, file.to_owned())),
             Role::Id(card) => (Does::Works, Act::IsCard(card)),
             Role::Program { card, .. } => (Does::Answers, Act::IsCard(card)),

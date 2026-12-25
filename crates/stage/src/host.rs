@@ -216,6 +216,8 @@ impl World {
         act(&mut With {
             now: self.now,
             language: self.language,
+            units: self.body.units,
+            name: self.body.name,
             turn: self.turn,
             clock,
             battery: self.body.battery,

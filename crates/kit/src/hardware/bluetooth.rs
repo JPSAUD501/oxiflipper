@@ -29,7 +29,8 @@ pub trait Bluetooth {
 pub enum BluetoothRole<'a> {
     /// See [`UsbRole::Controls`](crate::UsbRole::Controls).
     Controls(Option<BluetoothIdentity>),
-    /// The serial port that Momentum has, under this name. What comes is a [`News::Bytes`](crate::News::Bytes).
+    /// The serial port that Momentum has, under this name. Each time that the other device writes, all of it is one
+    /// [`News::Bytes`](crate::News::Bytes), so a packet comes as it was sent.
     Serial(Name<19>),
     /// Something that only the app knows.
     Profile(&'a BluetoothProfile<'a>),
@@ -48,7 +49,8 @@ pub struct BluetoothProfile<'a> {
     pub services: &'a [BluetoothService<'a>],
 }
 
-/// What the other device writes to a characteristic comes as [`News::Bytes`](crate::News::Bytes), with its channel.
+/// What the other device writes to a characteristic comes as [`News::Bytes`](crate::News::Bytes), with its channel, one for
+/// each time that it writes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct BluetoothService<'a> {
     pub uuid: Uuid,
