@@ -70,8 +70,8 @@ pub fn parse(bytes: &[u8; SIZE]) -> Option<Saved> {
 
 pub fn write(game: &Game, seconds: u32) -> [u8; SIZE] {
     let mut bytes = [0; SIZE];
-    for (cell, pair) in game.body().iter().zip(bytes[BODY..].chunks_exact_mut(2)) {
-        pair.copy_from_slice(&[cell.column, cell.row]);
+    for (cell, pair) in game.body().iter().zip(bytes[BODY..].as_chunks_mut::<2>().0) {
+        *pair = [cell.column, cell.row];
     }
     bytes[LENGTH..GOES].copy_from_slice(&(game.length as u16).to_le_bytes());
     bytes[GOES] = game.goes as u8;

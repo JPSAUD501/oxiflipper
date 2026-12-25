@@ -178,7 +178,7 @@ impl Game {
         }
         let is_broken = |block: &Option<Block>| block.is_some_and(|block| !block.is_whole());
         self.dust = if self.field.as_flattened().iter().any(is_broken) { self.dust + 1 } else { 0 };
-        if self.dust > DUST {
+        if self.dust >= DUST {
             self.dust = 0;
             self.sweep_broken();
         }
