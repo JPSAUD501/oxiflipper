@@ -63,6 +63,8 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc felica KEY CHALLENGE COUNTER BLOCKS DATA` | the session key and the signatures of a FeliCa Lite-S |
 | `nfc-base ask a\|b DO,DO,... ANSWERS...` | what Momentum's reader says to a card that answers so, and what it makes of it. It can `choose`, get the `ats`, `send=BYTES`, send a part with `more=BYTES`, `wait=BYTES` for a card that asks for time, ask for its `presence`, `deselect` and `halt`. An answer is `BYTES`, `+BYTES` with the checksum added, `-` for silence or `!` for a broken one |
 | `nfc-base card FILE FRAMES...` | what the emulated card of a file says to each frame. An app answers each command with the command and `9000` |
+| `nfc-felica read felica\|iso15693\|slix SECRET ANSWERS...` | the whole reading of a card that answers so, and the file of it. A secret is the key of a Lite, the passwords of a SLIX, or `-` |
+| `nfc-felica card FILE FRAMES...` | what the emulated FeliCa, ISO15693 or SLIX card of a file says to each frame, and the file after it. `end` is the end of a frame alone, and `off` a field that goes away |
 | `u2f talk CERTIFICATE CERTIFICATE_KEY KEY COUNTER EVENTS...` | what the security key answers with these files on the card, and the files after it. An empty word is a file that is not there. An event is `500:ok`, or `500:00000001...` for a packet, where the zeros at its end can be left out |
 | `u2f describe` | how the security key describes itself to a computer |
 | `bluetooth profile serial COLOR BRANCH` | what the device tells the radio about itself for the phone apps. A color is 0 to 3: unknown, black, white, transparent |
@@ -175,6 +177,9 @@ and one digit per pulse that says which value it is.
   slash and the number of bits. After `within` comes how long it waits for the answer, in cycles of the field. `card` is
   the answer, and `did` what the caller gets. `then` is how it ended, or that the card is `asleep`.
 - **`nfc-base/files`**: two files as they are saved, whole, and what the names of versions 2 and 3 are called now.
+- **`nfc-felica/felica-cards`**, **`nfc-felica/tags`**, **`nfc-felica/slix-tags`**: a conversation as in `nfc-base/cards`, with the
+  `file` of the card before it. The cards are made up.
+- **`nfc-felica/readings`**: a reading in the same way, the `secret` that the person knew, and the file that is `saved`.
 - **`u2f/describe`**: the descriptors by cable.
 - **`u2f/talks`**: the files before, with a certificate that we made up, then what happens: `in` is a packet to the key with its
   time in milliseconds, `out` one from it, `agrees` a press of OK while a question is on the screen, and `shown` what the
@@ -224,7 +229,8 @@ What it does not have: the other workers, raw `.sub` files as they are sent, the
 leaves out of its list (weather, TPMS, POCSAG), a conversation with an NFC card above the blocks of ISO14443-4, the
 plugins that read the cards of transport companies, the radios themselves and anything that waits. `nfc-base` calls the
 functions of the pollers and the listeners one by one, so the order is the one that the request gives, and not the one
-of their state machines. Nor what the sub-GHz app keeps in memory from one press to the next, such as the way back from
+of their state machines. `nfc-felica` runs those as they are. There, a search for any system gets no answer, because the
+chip of the Flipper answers it and not the program, and the check of a Lite's memory (CRC_CHECK) is not asked for. Nor what the sub-GHz app keeps in memory from one press to the next, such as the way back from
 the programming mode of a BFT or a FAAC. "Edit counter" of the app is a few presses with steps of its own
 (`subghz_scene_signal_settings.c`): the oracle answers each, and none is recorded.
 
@@ -385,6 +391,54 @@ In these, Momentum takes what our own code does not:
   lines have to be in order, as in a `.sub` file: with `SAK` before `ATQA` it does not open. Ours does.
 - **Block 0 counts as a block with a value.** `nfc access 0 FF0F00`: nobody may write it, and Momentum takes that for a sign
   of a value block.
+
+### FeliCa, ISO15693 and SLIX
+
+Our own code does otherwise in all of these. The tests `momentum.rs` of [FeliCa](../../protocols/felica/tests/momentum.rs),
+[ISO15693](../../protocols/iso15693/tests/momentum.rs) and [SLIX](../../protocols/slix/tests/momentum.rs) have the recorded
+cases, with what we answer instead, and `live nfc-felica` knows the others. What is right comes from Sony's manual of the
+Lite-S and from the datasheets of NXP.
+
+A FeliCa Lite-S:
+
+- **REG is written half.** When one of its two numbers is lower and the other is not, Momentum lowers the one and says yes.
+- **The counter counts too much, and warns too early.** The challenge and the login are no writes that stay, and count. The
+  warning begins after 4135 writes and not after 10000: `0x1027` has the bytes of `0x2710` in the other order.
+- **Its reader takes that warning for a no.** The right key of a card that was written often counts as a wrong one. The same
+  happens when the counter is at its end, though the card has proved its key by then.
+- **A card that is closed never takes a new key,** also when its configuration allows that with a proof. `SYS_C` can be written,
+  and nobody can do that to a real one.
+- **A new configuration is not read back** until the field was gone. So a permission that was taken away by mistake seems
+  to be there still.
+- **MAC, the proof of the older kind, is zeros,** and a question for no block gets silence.
+- **CRC_CHECK is read from behind the end of the memory:** `felica_listener_get_block_index` gives 41 where there are 28.
+- **It is always in the first time slot,** so two of them at one reader talk at the same time.
+
+An ISO15693 tag:
+
+- **It is quiet the wrong way round.** After STAY QUIET it answers what is asked of everybody, and nothing that is asked of it
+  by its number. It also goes quiet when everybody is told to.
+- **A search finds it when it should not, and not when it should.** The length of the number is in bits and is taken for bytes,
+  it answers in the first of 16 slots whatever its number, and a search for another application gets a frame with nothing in
+  it. An AFI that stands for a whole family finds none.
+- **It reads one block too many,** and a question that ends at the last block is refused.
+- **It writes several blocks somewhere else,** and says that it did it. A write that ends behind the last block stops the device
+  (`iso15693_3.c:340`).
+- **An answer that waits is lost.** With the option flag a tag waits for the end that the reader sends, and then sends an empty
+  answer. When that end does not come, the answer to the next question waits for it.
+- **AFI and DSFID want two bytes,** so what a real reader sends is refused. And there is one error for everything.
+
+A SLIX:
+
+- **A hidden tag is not hidden.** It is silent in a search, and answers all else.
+- **A wrong password costs nothing.** The tag should be deaf until the field was gone. `furi_hal_nfc_listener_idle` does nothing
+  in ISO15693, so a reader can try one after another.
+- **A new password is kept backwards.** `slix_listener_set_password_handler` turns the bytes around and
+  `slix_listener_write_password_handler` does not, so the new one never opens the tag.
+- **Every tag is told more than it should hear.** All passwords can be said to every tag at once, and not only the one for
+  privacy. A new one can be given so too.
+- **Every model has the commands of a SLIX2,** with a signature of zeros, and none knows EAS, the bit for the gate of a shop.
+- **Its reader stops at the first block behind a password,** and the ones after it are not in the file.
 
 ### U2F
 
