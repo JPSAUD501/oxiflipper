@@ -96,6 +96,8 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
         }
         if shell.is_off() {
             power::turn_off();
+        }
+        if power::is_ending() {
             // Only a cable keeps the device going after that. Then a key turns it on again.
             while keys.closed() != 0 {
                 Timer::after_millis(20).await;

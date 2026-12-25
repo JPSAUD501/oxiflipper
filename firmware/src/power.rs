@@ -93,6 +93,11 @@ pub fn turn_off() {
     ASKED.signal(());
 }
 
+/// Whether it turns off, whoever asked for that.
+pub fn is_ending() -> bool {
+    IS_ENDING.load(Relaxed)
+}
+
 /// How often to try to start each part, as upstream does. After that something is broken.
 const TRIES: usize = 2;
 
@@ -105,7 +110,7 @@ pub async fn run(bus: &'static Bus) {
     }
     let mut keeper = Keeper { has_gauge: start_gauge(bus).await, ..Keeper::default() };
     loop {
-        if IS_ENDING.load(Relaxed) {
+        if is_ending() {
             end(bus).await;
         }
         let known = keeper.look(bus).await.unwrap_or_else(|error| {
