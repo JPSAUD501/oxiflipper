@@ -33,7 +33,8 @@ impl Named for Identity {
 ///
 /// It asks all at once. When what comes back is broken there may be several, so it asks them to answer in 16 slots, by
 /// the last digit of their number that is not known yet, and goes down into a slot that is still crowded. It takes the
-/// first one that it hears well. From then on every question has the number of that one, and the others say nothing.
+/// first one that it hears well. From then on every question has the number of that one, and the others say nothing. The
+/// one from before is asked for by its whole number.
 #[derive(Default, Debug)]
 pub struct Choosing {
     stage: Stage,
@@ -44,6 +45,8 @@ pub struct Choosing {
 
 #[derive(Clone, Copy, Default, Debug)]
 enum Stage {
+    /// The one from before.
+    Known(u64),
     #[default]
     All,
     Slot {
@@ -62,8 +65,16 @@ impl oxiflipper_nfc::Choosing for Choosing {
 
     type Identity = Identity;
 
+    fn again(before: &Identity, _: bool) -> Self {
+        Self { stage: Stage::Known(u64::from_be_bytes(before.uid)), ..Self::default() }
+    }
+
     fn ask(&mut self, question: &mut Frame) -> Listen {
         match self.stage {
+            Stage::Known(uid) => {
+                question.extend(&[FAST | SEARCHES | ONE_SLOT, INVENTORY, 64]);
+                question.extend(&uid.to_le_bytes());
+            }
             Stage::All => question.extend(&[FAST | SEARCHES | ONE_SLOT, INVENTORY, 0]),
             Stage::Slot { now: 0, .. } => {
                 question.extend(&[FAST | SEARCHES, INVENTORY, self.known]);
@@ -101,6 +112,7 @@ impl Choosing {
             return Choice::Chosen(Identity { uid: u64::from_le_bytes(uid).to_be_bytes(), dsfid });
         }
         self.stage = match self.stage {
+            Stage::Known(_) => Stage::All,
             Stage::All if is_silent => return Choice::Failed(Trouble::Gone),
             Stage::All => Stage::Slot { now: 0, crowded: None },
             Stage::Slot { now, crowded } => {

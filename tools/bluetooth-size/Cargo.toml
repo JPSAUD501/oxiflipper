@@ -1,0 +1,27 @@
+[package]
+name = "bluetooth-size"
+description = "Calls all that the device says about itself by Bluetooth, to measure the flash that it takes on the chip"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[features]
+default = ["findmy", "profiles"]
+findmy = ["dep:oxiflipper-bluetooth", "dep:oxiflipper-findmy"]
+profiles = ["dep:oxiflipper-bluetooth", "dep:oxiflipper-hid"]
+
+[dependencies]
+oxiflipper-bluetooth = { path = "../../protocols/bluetooth", optional = true }
+oxiflipper-files = { path = "../../crates/files" }
+oxiflipper-findmy = { path = "../../protocols/findmy", optional = true }
+oxiflipper-hid = { path = "../../protocols/hid", optional = true }
+
+# As the firmware is built.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+
+# It builds only for the chip and is not part of the firmware, so it is no member of the workspace above.
+[workspace]

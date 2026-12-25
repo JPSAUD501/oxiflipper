@@ -138,9 +138,14 @@ impl oxiflipper_nfc::Choosing for Opening<'_> {
         }
     }
 
-    fn again(&self) -> Self {
-        // What opened it once is right, should it be hidden again.
-        Self { opened: self.opened, ..Self::with(self.passwords) }
+    fn again(before: &Identity, was_off: bool) -> Self {
+        Self { choosing: Choosing::again(&before.tag, was_off), opened: before.password, ..Self::default() }
+    }
+
+    fn start_over(&self, before: Option<&Identity>, was_off: bool) -> Self {
+        // It stays open once it is, also when whoever opened it did not hear that.
+        let new = before.map_or_else(Self::default, |before| Self::again(before, was_off));
+        Self { passwords: self.passwords, opened: self.opened, ..new }
     }
 
     fn is_same(before: &Identity, now: &Identity, _: bool) -> bool {

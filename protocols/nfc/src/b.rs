@@ -21,6 +21,10 @@ const ALL: u8 = 0x08;
 /// How many times cards can speak one after the other, when they do not come through together. The question says it as a
 /// power of two.
 const SLOTS: u8 = 4;
+/// How many rounds of turns there are. Two cards take the same turn once in four times.
+const ROUNDS: u8 = 8;
+/// In how many rounds only others have to speak until the card from before counts as absent. One answer can get lost.
+const ABSENT: u8 = 3;
 /// How long a card has to say who it is. The NFC Forum gives it 7680 cycles, and Momentum this.
 const ANSWER: Cycles = Cycles(9000);
 /// We take frames of 256 bytes, at 106 kbit/s.
@@ -60,10 +64,20 @@ pub type Reader<D> = Session<Choosing, D>;
 /// How a reader chooses a card of type B.
 ///
 /// It asks all at once. When what comes back is broken, there may be several, so it asks them to take turns, and chooses
-/// the first one that it hears well.
+/// the first one that it hears well. When it looks for the card from before, it lets others pass until it is sure that
+/// this one does not speak.
 #[derive(Default, Debug)]
 pub struct Choosing {
     stage: Stage,
+    /// The card from before, and whether it lost the field.
+    before: Option<(Identity, bool)>,
+    /// Who else spoke in this round: the card from before with a new number, or another one.
+    other: Option<Identity>,
+    /// Whether something in this round was broken, which can have been the card from before.
+    is_broken: bool,
+    rounds: u8,
+    /// In how many of the rounds the card from before was not there.
+    absent: u8,
 }
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -75,6 +89,43 @@ enum Stage {
     Choose(Identity),
 }
 
+impl Choosing {
+    /// A card said who it is.
+    fn met(&mut self, card: Identity) -> Choice<Identity> {
+        match self.before {
+            Some((before, was_off)) if before.uid != card.uid => {
+                if self.other.is_none() || <Self as crate::Choosing>::is_same(&before, &card, was_off) {
+                    self.other = Some(card);
+                }
+                self.go_on()
+            }
+            _ => {
+                self.stage = Stage::Choose(card);
+                Choice::GoOn
+            }
+        }
+    }
+
+    /// Gives the next one its turn.
+    fn go_on(&mut self) -> Choice<Identity> {
+        let next = if let Stage::Turn(turn) = self.stage { turn + 1 } else { 0 };
+        self.stage = Stage::Turn(next % SLOTS);
+        if next < SLOTS {
+            return Choice::GoOn;
+        }
+        let was_broken = core::mem::take(&mut self.is_broken);
+        if let Some(other) = self.other.take().filter(|_| !was_broken) {
+            self.absent += 1;
+            if self.absent == ABSENT {
+                self.stage = Stage::Choose(other);
+                return Choice::GoOn;
+            }
+        }
+        self.rounds += 1;
+        if self.rounds < ROUNDS { Choice::GoOn } else { Choice::Failed(Trouble::Damaged) }
+    }
+}
+
 impl crate::Choosing for Choosing {
     const TECHNOLOGY: Technology = Technology::B;
     const CHECKSUM: Checksum = Checksum::B;
@@ -83,6 +134,10 @@ impl crate::Choosing for Choosing {
     const AFTER_SILENCE: Cycles = Cycles::micros(1280);
 
     type Identity = Identity;
+
+    fn again(before: &Identity, was_off: bool) -> Self {
+        Self { before: Some((*before, was_off)), ..Self::default() }
+    }
 
     fn ask(&mut self, question: &mut Frame) -> Listen {
         let within = match self.stage {
@@ -120,19 +175,14 @@ impl crate::Choosing for Choosing {
             (Stage::Ask | Stage::Turn(_), Some(&[ASK_ANSWER, a, b, c, d, e, f, g, h, i, j, k, ref more @ ..]))
                 if more.len() <= 1 =>
             {
-                self.stage =
-                    Stage::Choose(Identity { uid: [a, b, c, d], application: [e, f, g, h], protocol: [i, j, k] });
-                Choice::GoOn
+                self.met(Identity { uid: [a, b, c, d], application: [e, f, g, h], protocol: [i, j, k] })
             }
             (Stage::Ask | Stage::Turn(_), Some(_)) => Choice::Failed(Trouble::Unexpected),
             (Stage::Ask, None) if matches!(heard, Heard::Silence) => Choice::Failed(Trouble::Gone),
-            (Stage::Ask, None) => {
-                self.stage = Stage::Turn(0);
-                Choice::GoOn
-            }
-            (Stage::Turn(turn), None) => {
-                self.stage = Stage::Turn(turn + 1);
-                if turn + 1 < SLOTS { Choice::GoOn } else { Choice::Failed(Trouble::Damaged) }
+            (Stage::Ask, None) => self.go_on(),
+            (Stage::Turn(_), None) => {
+                self.is_broken |= !matches!(heard, Heard::Silence);
+                self.go_on()
             }
             // The other half of the byte says how long a chain of blocks the card takes.
             (Stage::Choose(card), Some(&[number, ..])) if number & 0x0F == 0 => Choice::Chosen(card),

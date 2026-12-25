@@ -112,6 +112,8 @@ impl<D: Dialog<Identity>> Reader<D> {
 #[derive(Default, Debug)]
 pub struct Choosing {
     stage: Stage,
+    /// The number of the card from before. Where cards differ, this one shows the way.
+    before: Option<Uid>,
     atqa: [u8; 2],
     is_crowded: bool,
     level: usize,
@@ -122,7 +124,10 @@ pub struct Choosing {
 
 #[derive(Clone, Copy, Default, Debug)]
 enum Stage {
-    /// A card that was talking goes to sleep at the first question, and only hears the second.
+    /// The card from before can still be listening to its family. It would take the next question for a mistake and stay
+    /// silent, while others answer it.
+    Halt,
+    /// A card whose answer got lost takes the first question for a mistake, and only hears the second.
     #[default]
     Wake,
     WakeAgain,
@@ -131,6 +136,13 @@ enum Stage {
 }
 
 impl Choosing {
+    /// Which cards to go on with when they differ in the next bit.
+    fn way(&self) -> bool {
+        let at = self.part.bits();
+        let part = self.before.and_then(|uid| uid.part(self.level));
+        part.and_then(|(bytes, _)| bytes.get(at / 8).copied()).is_none_or(|byte| byte >> (at % 8) & 1 != 0)
+    }
+
     fn read(&mut self, heard: Heard<'_>) -> Result<Choice<Identity>, Trouble> {
         let frame = match heard {
             Heard::Frame(frame) | Heard::Collision { frame, .. } => frame,
@@ -138,7 +150,7 @@ impl Choosing {
             Heard::Silence => return Err(Trouble::Silent),
         };
         match self.stage {
-            Stage::Wake | Stage::WakeAgain => {
+            Stage::Halt | Stage::Wake | Stage::WakeAgain => {
                 self.is_crowded = matches!(heard, Heard::Collision { .. });
                 self.atqa = match *frame.bytes() {
                     [low, high] => [high, low],
@@ -157,7 +169,7 @@ impl Choosing {
                 (0..known).filter_map(|at| frame.bit(at)).for_each(|bit| self.part.push_bit(bit));
                 if let Heard::Collision { .. } = heard {
                     self.is_crowded = true;
-                    self.part.push_bit(true);
+                    self.part.push_bit(self.way());
                     // The last byte only differs when something before it did.
                     return if self.part.bits() <= 32 { Ok(Choice::GoOn) } else { Err(Trouble::Damaged) };
                 }
@@ -202,8 +214,18 @@ impl crate::Choosing for Choosing {
 
     type Identity = Identity;
 
+    fn again(before: &Identity, was_off: bool) -> Self {
+        let stage = if was_off { Stage::Wake } else { Stage::Halt };
+        Self { stage, before: Some(before.uid), ..Self::default() }
+    }
+
     fn ask(&mut self, question: &mut Frame) -> Listen {
         let receive = match self.stage {
+            Stage::Halt => {
+                question.extend(&HALT);
+                question.push_checksum(Checksum::A);
+                Receive::Checked
+            }
             Stage::Wake | Stage::WakeAgain => {
                 question.push_bits(WAKE_ALL, 7);
                 Receive::Collisions
@@ -226,6 +248,11 @@ impl crate::Choosing for Choosing {
 
     fn told(&mut self, heard: Heard<'_>) -> Choice<Identity> {
         match (self.stage, heard) {
+            // No answer means yes. Any other one changes nothing.
+            (Stage::Halt, _) => {
+                self.stage = Stage::Wake;
+                Choice::GoOn
+            }
             (Stage::Wake, Heard::Silence) => {
                 self.stage = Stage::WakeAgain;
                 Choice::GoOn

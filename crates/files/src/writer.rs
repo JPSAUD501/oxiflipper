@@ -35,10 +35,20 @@ pub enum Data<'a> {
 }
 
 /// A list that a format writes in its own way, with a space between two.
-pub trait Items: fmt::Debug {
+pub trait Items {
     fn count(&self) -> usize;
     /// Writes one of them. It is asked again for the same one when there was no room for all of it.
     fn write(&self, at: usize, out: &mut dyn Write) -> fmt::Result;
+}
+
+/// Not asked of whoever has a list: through the `dyn`, the firmware would then carry the `Debug` of each of them.
+impl fmt::Debug for dyn Items + '_ {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        (0..self.count()).try_for_each(|at| {
+            f.write_str(if at == 0 { "" } else { " " })?;
+            self.write(at, f)
+        })
+    }
 }
 
 /// Turns lines into text, in pieces of any size. It keeps none of the text, so a line can be as long as it wants.

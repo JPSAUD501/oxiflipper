@@ -41,6 +41,8 @@
 //!   moment that the technology allows.
 //! - Give frames without the parity when that is odd for each byte, and with it when it is not
 //!   ([`Frame::from_stream`] does that). Give the checksum as it is. The one of the chip stays off.
+//! - Let the software go on choosing the card until it says [`Reply::Sleep`]. A chosen card that a reader wakes without
+//!   sending it to sleep first starts over in silence, and the next questions are for the [`Card`] too.
 //! - Hold frames of [`LONGEST_FRAME`](frame::LONGEST_FRAME) bytes. The chip keeps 512, so one fits whole, with its parity
 //!   too.
 //! - Say at which bit cards collided ([`Receive::Collisions`]), and put a frame that starts in the middle of a byte

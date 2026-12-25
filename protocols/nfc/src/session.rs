@@ -10,7 +10,8 @@ const OFF_BEFORE: Cycles = Cycles::millis(10);
 /// How long it is off for a card that went wrong, or that a family wants to start over. Momentum takes this.
 const OFF: Cycles = Cycles::millis(100);
 
-/// How often a card is looked for each time that it is chosen. One frame that gets lost is no reason to give up.
+/// How often a card is looked for each time that it is chosen, after it lost the field. One frame that gets lost is no
+/// reason to give up. Before that it is looked for once, and some cards of type B cannot hear it then.
 const TRIES: u8 = 3;
 
 /// How a technology finds out which card is there and talks to that one only.
@@ -27,14 +28,20 @@ pub trait Choosing: Default + Debug {
     /// Who a card says it is.
     type Identity: Clone + Debug;
 
+    /// Starts to look for the card from before, and not for any card as the default does. Others can be there too, and are
+    /// only chosen when that one says nothing. `was_off` is when all of them lost the field, so that all listen to the first
+    /// question. If they did not, the card from before can still be listening to its family.
+    fn again(before: &Self::Identity, was_off: bool) -> Self;
+
+    /// The same, from one that was told something, such as the passwords of a card, and hands that on. There is no card from
+    /// before when none was chosen yet.
+    fn start_over(&self, before: Option<&Self::Identity>, was_off: bool) -> Self {
+        before.map_or_else(Self::default, |before| Self::again(before, was_off))
+    }
+
     /// Writes the next question.
     fn ask(&mut self, question: &mut Frame) -> Listen;
     fn told(&mut self, heard: Heard<'_>) -> Choice<Self::Identity>;
-
-    /// How it starts over. One that was told something, such as the passwords of a card, hands that on.
-    fn again(&self) -> Self {
-        Self::default()
-    }
 
     /// Whether it can be the card from before. `was_off` is when it lost the field, after which some have a new number.
     fn is_same(before: &Self::Identity, now: &Self::Identity, was_off: bool) -> bool;
@@ -153,8 +160,10 @@ struct Course<C: Choosing> {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Stage {
-    /// For at least this long.
+    /// For at least this long, and then the card is looked for from the start.
     TurnOff(Cycles),
+    /// The same, in the middle of looking for it.
+    Interrupt,
     Choose,
     Talk,
     Asked(Question),
@@ -257,38 +266,49 @@ impl<C: Choosing> Course<C> {
                 }
             }
             Ask::Wake { turns_off } => {
-                self.choosing = self.choosing.again();
                 self.tries = 0;
-                if turns_off { Stage::TurnOff(OFF) } else { Stage::Choose }
+                if turns_off {
+                    Stage::TurnOff(OFF)
+                } else {
+                    self.look();
+                    Stage::Choose
+                }
             }
             Ask::Over => Stage::Over(Ok(())),
             Ask::Fail(trouble) => Stage::Over(Err(trouble)),
         };
     }
 
+    /// Starts to look for the card, or for any when none was chosen yet.
+    fn look(&mut self) {
+        self.choosing = self.choosing.start_over(self.identity.as_ref(), self.was_off);
+    }
+
     fn choose(&mut self, heard: Heard<'_>, dialog: &mut dyn Dialog<C::Identity>) -> Stage {
-        match self.choosing.told(heard) {
-            Choice::GoOn => Stage::Choose,
-            Choice::TurnOff => Stage::TurnOff(OFF),
+        let trouble = match self.choosing.told(heard) {
+            Choice::GoOn => return Stage::Choose,
+            Choice::TurnOff => return Stage::Interrupt,
             Choice::Chosen(now) => {
-                if self.identity.as_ref().is_some_and(|before| !C::is_same(before, &now, self.was_off)) {
-                    return Stage::Over(Err(Trouble::OtherCard));
+                if self.identity.as_ref().is_none_or(|before| C::is_same(before, &now, self.was_off)) {
+                    self.was_off = false;
+                    dialog.chosen(self.identity.insert(now));
+                    return Stage::Talk;
                 }
-                self.was_off = false;
-                dialog.chosen(self.identity.insert(now));
-                Stage::Talk
+                // The right one can be there too, and did not come through this time.
+                Trouble::OtherCard
             }
-            Choice::Failed(trouble) => {
-                self.choosing = self.choosing.again();
-                self.tries += 1;
-                match trouble {
-                    _ if self.tries == TRIES => Stage::Over(Err(trouble)),
-                    Trouble::Gone if self.identity.is_none() => Stage::Choose,
-                    // Somebody is there, and can have taken a question for another one. Only without the field it surely
-                    // hears the first one again.
-                    _ => Stage::TurnOff(OFF),
-                }
+            Choice::Failed(trouble) => trouble,
+        };
+        self.tries += u8::from(self.was_off);
+        match trouble {
+            _ if self.tries == TRIES => Stage::Over(Err(trouble)),
+            Trouble::Gone if self.identity.is_none() => {
+                self.look();
+                Stage::Choose
             }
+            // Somebody is there, and can have taken a question for another one. Only without the field it surely hears the
+            // first one again.
+            _ => Stage::TurnOff(OFF),
         }
     }
 
@@ -297,10 +317,12 @@ impl<C: Choosing> Course<C> {
             self.talk(dialog);
         }
         let (gap, listen) = match self.stage {
-            Stage::TurnOff(time) => {
+            stage @ (Stage::TurnOff(_) | Stage::Interrupt) => {
                 self.stage = Stage::Choose;
                 self.was_off = true;
                 self.gap = C::WARM_UP;
+                let Stage::TurnOff(time) = stage else { return Step::Reset(OFF) };
+                self.look();
                 return Step::Reset(time);
             }
             Stage::Choose => {
@@ -326,7 +348,7 @@ impl<C: Choosing> Course<C> {
                 });
                 self.stage = Stage::Talk;
             }
-            Stage::TurnOff(_) | Stage::Talk | Stage::Over(_) => {}
+            Stage::TurnOff(_) | Stage::Interrupt | Stage::Talk | Stage::Over(_) => {}
         }
     }
 }
