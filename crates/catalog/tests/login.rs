@@ -13,7 +13,7 @@ use oxiflipper_design::{Key, Turn};
 use oxiflipper_hash::sha256;
 use oxiflipper_ports::{self as ports, Asking, Desk, Files, Slot, serve};
 use oxiflipper_pretend::Tasks;
-use oxiflipper_protocol::oxi::{Effect, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{Effect, LoginResultState, ProblemCode, Reply, Request};
 use oxiflipper_storage::Storage;
 use oxiflipper_u2f::{ChipFault, Hid, Packet};
 use oxiflipper_ui::{Ending, Language, Lets, Order, Permit, Told, Work as _, settings::LockAfter};
@@ -247,6 +247,17 @@ impl<'r> Stage<'r> {
 
     fn sees(&mut self) -> String {
         self.device.screen()
+    }
+
+    /// What `login.read` says, and who asks.
+    fn state(&self) -> (LoginResultState, String) {
+        let mut state = None;
+        let is_open = self.device.shell.answer(&Request::LoginRead, &mut |reply| {
+            let Reply::LoginRead(result) = reply else { panic!("it answers something else") };
+            state = Some((result.state, result.site.to_owned()));
+        });
+        assert_eq!(is_open, state.is_some());
+        state.unwrap_or_default()
     }
 
     /// What the person reads.
@@ -558,14 +569,17 @@ fn a_program_opens_it_and_never_says_yes_there() {
     drop(Stage::ready(&room));
     room.restarts();
     let mut stage = Stage::at_home(&room);
+    assert_eq!(stage.state(), (LoginResultState::Closed, String::new()));
     stage.world.jobs += 1;
     let order = stage.device.shell.ask(stage.world.jobs, &Request::LoginOpen, None).expect("it opens");
     start(&room, order);
     stage.wait(100);
     assert!(stage.sees() == "login" && room.device.cable.is_key());
+    assert_eq!(stage.state(), (LoginResultState::Ready, String::new()));
 
     stage.connect();
     stage.insist(&register(GITHUB), 1000);
+    assert_eq!(stage.state(), (LoginResultState::Asks, GITHUB.to_owned()));
     assert_eq!(stage.device.shell.press_key(0, Key::Ok, false), Err(ProblemCode::Refused));
     assert_eq!(stage.ask(&register(GITHUB)).0, ASK_AGAIN);
     stage.press(Key::Ok);

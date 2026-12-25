@@ -7,7 +7,7 @@
 use core::fmt::Write as _;
 
 use oxiflipper_design::{Icon, Label, Line, Name, Text, Touch};
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
 use crate::{
     app::{Change, Device, Nature, Wish},
@@ -433,6 +433,12 @@ pub trait Area: Sized {
     /// because the screen may be gone after that.
     fn found(&self) -> JobFound<'_> {
         JobFound::Unknown
+    }
+
+    /// Answers an operation that only reads what this area knows while it is open, on whatever screen. The
+    /// number is the time now. It says whether there was anything to say.
+    fn answer(&self, _: &Request<'_>, _: u32, _: &mut dyn FnMut(Reply<'_>)) -> bool {
+        false
     }
 
     /// Gives each of its screens with made-up things in it, for the pictures of the documentation and the checks that go

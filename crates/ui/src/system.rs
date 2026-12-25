@@ -4,7 +4,7 @@
 //! [`areas!`](crate::areas) makes from one line for each.
 
 use oxiflipper_design::Touch;
-use oxiflipper_protocol::oxi::{Effect, JobFound, Operation, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{Effect, JobFound, Operation, ProblemCode, Reply, Request};
 
 use crate::{
     app::{App, Change, Device, Nature},
@@ -64,6 +64,7 @@ pub trait Screens<R: Registry> {
     fn begins(&mut self, work: &R::Work);
     fn heard(&mut self, work: &R::Work, told: Told<R::Found>, with: &mut With<'_, '_, R>) -> Step;
     fn found(&self) -> JobFound<'_>;
+    fn answer(&self, request: &Request<'_>, now: u32, give: &mut dyn FnMut(Reply<'_>)) -> bool;
 }
 
 /// What is at hand when something is done in an area.
@@ -444,6 +445,14 @@ impl<R: Registry> App for System<R> {
     fn found(&self) -> JobFound<'_> {
         self.top().found()
     }
+
+    fn answer(&self, request: &Request<'_>, now: u32, give: &mut dyn FnMut(Reply<'_>)) -> bool {
+        let open = { self.links() }.rev().filter_map(|link| match link {
+            Link::Open(at) => self.rooms[at].as_ref(),
+            Link::Folded(_) => None,
+        });
+        { open }.any(|(_, here)| here.answer(request, now, give)) || self.first.answer(request, now, give)
+    }
 }
 
 /// Whether an area has the name of its line. One that is not begun has none.
@@ -730,6 +739,17 @@ macro_rules! areas {
             fn found(&self) -> $crate::oxi::JobFound<'_> {
                 match self {
                     $(Self::$Name(area) => $crate::Area::found(area),)*
+                }
+            }
+
+            fn answer(
+                &self,
+                request: &$crate::oxi::Request<'_>,
+                now: u32,
+                give: &mut dyn FnMut($crate::oxi::Reply<'_>),
+            ) -> bool {
+                match self {
+                    $(Self::$Name(area) => $crate::Area::answer(area, request, now, give),)*
                 }
             }
         }

@@ -33,7 +33,8 @@ pub struct LoginResult {
     pub trouble: i32,
     #[prost(enumeration = "login_result::Wants", tag = "3")]
     pub wants: i32,
-    /// Who asks: the address of the site, or a number that is always the same for a site that the Flipper does not know.
+    /// Who asks: the address of the site, or "ssh", or a number that is always the same for a site that the Flipper does
+    /// not know.
     #[prost(string, tag = "4")]
     pub site: ::prost::alloc::string::String,
     /// How long the question is there.

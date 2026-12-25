@@ -1556,7 +1556,7 @@ pub mod oxi {
         pub state: LoginResultState,
         pub trouble: LoginResultTrouble,
         pub wants: LoginResultWants,
-        /// Who asks: the address of the site, or a number that is always the same for a site that the Flipper does not know.
+        /// Who asks: the address of the site, or "ssh", or a number that is always the same for a site that the Flipper does not know.
         pub site: &'a str,
         /// How long the question is there.
         pub asked_ago_ms: u32,

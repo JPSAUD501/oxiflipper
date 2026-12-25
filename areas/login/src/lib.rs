@@ -19,7 +19,10 @@ use oxiflipper_design::{
     system::{Prompt, Who},
 };
 use oxiflipper_ports::User;
-use oxiflipper_protocol::oxi::{Operation, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{
+    LoginResult, LoginResultCertificate, LoginResultState as State, LoginResultTrouble, LoginResultWants, Operation,
+    ProblemCode, Reply, Request,
+};
 use oxiflipper_u2f::{Purpose, Question, Site};
 use oxiflipper_ui::{
     Area, Around, At, Both, Card, Change, End, Ending, Nature, NoOptions, Returned, Route, Says, Shown, Sight, Spot,
@@ -39,6 +42,8 @@ pub struct Login {
     /// The person took the cable from whoever used it.
     insists: bool,
     is_here: bool,
+    /// When the last question came.
+    asked_at: u32,
     logins: u32,
     certificate: Certificate,
 }
@@ -86,7 +91,7 @@ enum Note {
 
 impl Login {
     const fn new(screen: Screen) -> Self {
-        Self { screen, insists: false, is_here: false, logins: 0, certificate: Certificate::Own }
+        Self { screen, insists: false, is_here: false, asked_at: 0, logins: 0, certificate: Certificate::Own }
     }
 
     fn waits(&mut self) {
@@ -108,7 +113,7 @@ impl Login {
         }
     }
 
-    fn found(&mut self, found: Found) -> Change {
+    fn found(&mut self, found: Found, now: u32) -> Change {
         match found {
             Found::Taken(by) => self.screen = Screen::Taken { by, selected: 0 },
             Found::NoKey => self.screen = Screen::First,
@@ -139,7 +144,7 @@ impl Login {
                 Screen::Asks(_) | Screen::Answering | Screen::Waits(Note::SignedAlone(_)) => return Change::Stay,
                 _ => self.screen = Screen::Waits(Note::Called),
             },
-            Found::Asks(question) => self.screen = Screen::Asks(question),
+            Found::Asks(question) => (self.asked_at, self.screen) = (now, Screen::Asks(question)),
             Found::Expired => match self.screen {
                 Screen::Asks(_) | Screen::Answering => self.screen = Screen::Expired { is_lost: false },
                 _ => return Change::Stay,
@@ -484,10 +489,10 @@ impl Area for Login {
         }
     }
 
-    fn heard(&mut self, _: &Work, told: Told<Found>, _: &mut Around<'_, '_, NoOptions>) -> Step {
+    fn heard(&mut self, _: &Work, told: Told<Found>, around: &mut Around<'_, '_, NoOptions>) -> Step {
         match told {
             Told::Progress { .. } => return Change::Stay.into(),
-            Told::Found(found) => return self.found(found).into(),
+            Told::Found(found) => return self.found(found, around.now).into(),
             // The key is there now, or is about to say what is wrong with it.
             Told::Over(Ending::Done) if matches!(self.screen, Screen::Making { .. }) => self.screen = Screen::Opening,
             Told::Over(Ending::Failed(ProblemCode::NoCard)) => {
@@ -522,6 +527,69 @@ impl Area for Login {
             Request::LoginOpen => Ok(Self::new(Screen::Opening)),
             _ => Err(ProblemCode::Unsupported),
         }
+    }
+
+    fn answer(&self, request: &Request<'_>, now: u32, give: &mut dyn FnMut(Reply<'_>)) -> bool {
+        // Whoever opened it hears the same.
+        if !matches!(request, Request::LoginRead | Request::LoginOpen) {
+            return false;
+        }
+        let mut result = LoginResult { logins: self.logins, ..LoginResult::default() };
+        let (known, until): (Text<16>, Text<16>);
+        match &self.certificate {
+            Certificate::Own => {}
+            Certificate::Broken => result.certificate = LoginResultCertificate::FromCardBroken,
+            Certificate::Card { until: date, .. } => {
+                result.certificate = LoginResultCertificate::FromCard;
+                if let Some((year, month, day)) = date {
+                    until = Text::from_format(format_args!("{year:04}-{month:02}-{day:02}"));
+                    result.certificate_until = until.as_str();
+                }
+            }
+        }
+        result.state = match &self.screen {
+            Screen::Opening | Screen::Making { .. } => State::Opening,
+            Screen::First => State::NoKey,
+            Screen::Taken { .. } => State::InUse,
+            Screen::Broken(why) | Screen::Why(why, _) => {
+                result.trouble = why.for_program();
+                State::Broken
+            }
+            Screen::Card { trouble, .. } => {
+                result.trouble = trouble.for_program();
+                State::Broken
+            }
+            Screen::Asks(Question { purpose, site }) => {
+                result.asked_ago_ms = now.wrapping_sub(self.asked_at);
+                (result.wants, result.site) = match (purpose, site) {
+                    (Purpose::OnlyTouch, _) => (LoginResultWants::ATouch, ""),
+                    (purpose, site) => {
+                        known = match site {
+                            Site::Unknown(hash) => number(hash),
+                            _ => Text::default(),
+                        };
+                        let wants = match purpose {
+                            Purpose::Register => LoginResultWants::ToAddThisKey,
+                            _ => LoginResultWants::ToLogIn,
+                        };
+                        let site = match site {
+                            Site::Web(address) => address,
+                            Site::Ssh => "ssh",
+                            Site::Unknown(_) => known.as_str(),
+                        };
+                        (wants, site)
+                    }
+                };
+                State::Asks
+            }
+            _ if self.is_here => State::Ready,
+            _ => State::NoComputer,
+        };
+        give(match request {
+            Request::LoginOpen => Reply::LoginOpen(result),
+            _ => Reply::LoginRead(result),
+        });
+        true
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
@@ -587,6 +655,26 @@ impl Broken {
             Self::Damaged => Some(DAMAGED),
             Self::OtherDevice => Some(OTHER_DEVICE),
             Self::UsedUp | Self::Chip => None,
+        }
+    }
+
+    const fn for_program(self) -> LoginResultTrouble {
+        match self {
+            Self::Damaged => LoginResultTrouble::Damaged,
+            Self::OtherDevice => LoginResultTrouble::OtherFlipper,
+            Self::UsedUp => LoginResultTrouble::UsedUp,
+            Self::Chip => LoginResultTrouble::Chip,
+        }
+    }
+}
+
+impl CardTrouble {
+    const fn for_program(self) -> LoginResultTrouble {
+        match self {
+            Self::Missing | Self::Gone => LoginResultTrouble::NoCard,
+            Self::Bad => LoginResultTrouble::CardNotRead,
+            Self::Full => LoginResultTrouble::CardFull,
+            Self::Locked => LoginResultTrouble::CardLocked,
         }
     }
 }

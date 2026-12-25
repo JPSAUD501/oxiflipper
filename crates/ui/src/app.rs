@@ -3,7 +3,7 @@
 //! What the [`Shell`](crate::Shell) and the screens in it tell each other.
 
 use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
 use crate::{
     area::Spot,
@@ -129,6 +129,11 @@ pub trait App {
     /// because the screen may be gone after that.
     fn found(&self) -> JobFound<'_> {
         JobFound::Unknown
+    }
+
+    /// Answers an operation that only reads what an area that is open knows. It says whether there was anything to say.
+    fn answer(&self, _: &Request<'_>, _: u32, _: &mut dyn FnMut(Reply<'_>)) -> bool {
+        false
     }
 }
 
