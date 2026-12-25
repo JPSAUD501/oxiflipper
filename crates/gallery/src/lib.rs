@@ -714,7 +714,7 @@ impl App for Flows {
                 self.open(screen);
                 return Change::Returned;
             }
-            Next::End => return self.end(),
+            Next::End => return self.end(settings, now),
             Next::Back => {
                 self.back();
                 return Change::Returned;
@@ -723,7 +723,7 @@ impl App for Flows {
         Change::Opened
     }
 
-    fn end(&mut self) -> Change {
+    fn end(&mut self, _: &mut Settings, _: u32) -> Change {
         let next = match self.stack.last_mut() {
             Some(Screen::Hold) => Screen::Reading { parts: 1 },
             Some(Screen::Reading { parts: 16 }) => {
@@ -810,7 +810,7 @@ impl App for Flows {
         Change::Opened
     }
 
-    fn stop(&mut self) -> Change {
+    fn stop(&mut self, _: &mut Settings, _: u32) -> Change {
         match self.stack.last_mut() {
             Some(Screen::Live { count: 1.., is_on, .. } | Screen::Spectrum { is_on, .. }) => *is_on = false,
             Some(screen @ Screen::Reading { .. }) => {

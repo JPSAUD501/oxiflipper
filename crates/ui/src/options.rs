@@ -174,6 +174,40 @@ pub trait Options {
     fn set(&mut self, key: &str, to: Option<&str>, by: By) -> Result<(), Unset>;
 }
 
+/// The settings of several groups, each with a name of its own: those of an area have the name of the area.
+/// [`groups!`](crate::groups) makes one from a struct with a field for each.
+pub trait Groups {
+    /// Gives each one: the group, the setting and what it is now.
+    fn each(&self, give: &mut dyn FnMut(&'static str, &Setting, &str));
+
+    /// The same as [`Options::set`], with the name of the group: "infrared.kind".
+    fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset>;
+}
+
+/// Says that each of these fields has the settings of one group, whose name is that of the field.
+#[macro_export]
+macro_rules! groups {
+    ($name:ident { $($field:ident)* }) => {
+        impl $crate::Groups for $name {
+            fn each(&self, give: &mut dyn FnMut(&'static str, &$crate::options::Setting, &str)) {
+                $($crate::Options::each(&self.$field, &mut |setting, now| give(stringify!($field), setting, now));)*
+            }
+
+            fn set(
+                &mut self,
+                name: &str,
+                to: Option<&str>,
+                by: $crate::By,
+            ) -> Result<(), $crate::options::Unset> {
+                match name.split_once('.') {
+                    $(Some((stringify!($field), key)) => $crate::Options::set(&mut self.$field, key, to, by),)*
+                    _ => Err($crate::options::Unset::NotFound),
+                }
+            }
+        }
+    };
+}
+
 /// For an area without settings.
 #[derive(Default)]
 pub struct NoOptions;

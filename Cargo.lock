@@ -1591,14 +1591,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxiflipper-area-apps"
+name = "oxiflipper-area-badusb"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-ui",
 ]
 
 [[package]]
-name = "oxiflipper-area-badusb"
+name = "oxiflipper-area-computer"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-ui",
@@ -1612,7 +1612,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxiflipper-area-debug"
+name = "oxiflipper-area-diagnostics"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-ui",
@@ -1628,14 +1628,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxiflipper-area-findmy"
-version = "0.1.0"
-dependencies = [
- "oxiflipper-ui",
-]
-
-[[package]]
-name = "oxiflipper-area-gpio"
+name = "oxiflipper-area-find"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-ui",
@@ -1669,7 +1662,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-area-login"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
 name = "oxiflipper-area-look"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-mods"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-ui",
@@ -1683,7 +1690,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxiflipper-area-remote"
+name = "oxiflipper-area-pins"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-ui",
@@ -1713,13 +1720,6 @@ dependencies = [
 
 [[package]]
 name = "oxiflipper-area-subghz"
-version = "0.1.0"
-dependencies = [
- "oxiflipper-ui",
-]
-
-[[package]]
-name = "oxiflipper-area-u2f"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-ui",
@@ -1767,24 +1767,24 @@ name = "oxiflipper-catalog"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-area-agents",
- "oxiflipper-area-apps",
  "oxiflipper-area-badusb",
+ "oxiflipper-area-computer",
  "oxiflipper-area-connection",
- "oxiflipper-area-debug",
+ "oxiflipper-area-diagnostics",
  "oxiflipper-area-files",
- "oxiflipper-area-findmy",
- "oxiflipper-area-gpio",
+ "oxiflipper-area-find",
  "oxiflipper-area-home",
  "oxiflipper-area-ibutton",
  "oxiflipper-area-infrared",
+ "oxiflipper-area-login",
  "oxiflipper-area-look",
+ "oxiflipper-area-mods",
  "oxiflipper-area-nfc",
- "oxiflipper-area-remote",
+ "oxiflipper-area-pins",
  "oxiflipper-area-rfid",
  "oxiflipper-area-scripts",
  "oxiflipper-area-settings",
  "oxiflipper-area-subghz",
- "oxiflipper-area-u2f",
  "oxiflipper-area-update",
  "oxiflipper-catalog",
  "oxiflipper-design",
@@ -3253,15 +3253,15 @@ dependencies = [
 
 [[package]]
 name = "windows-link"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
-
-[[package]]
-name = "windows-link"
 version = "0.101.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
+
+[[package]]
+name = "windows-link"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
 
 [[package]]
 name = "windows-sys"

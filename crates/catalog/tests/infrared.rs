@@ -5,7 +5,7 @@
 
 use oxiflipper_area_files as files;
 use oxiflipper_area_infrared::{self as infrared, How, Opening, What};
-use oxiflipper_catalog::{Found, Held, OPEN, System, Work};
+use oxiflipper_catalog::{Found, Held, System, Work};
 use oxiflipper_design::{HOLD, Key, Line, Turn};
 use oxiflipper_files::{Place, parts};
 use oxiflipper_infrared::{Decoder, Message, Protocol, Raw, SILENCE, Signal, SignalReader, name};
@@ -13,7 +13,7 @@ use oxiflipper_protocol::oxi::{
     JobFound, ProblemCode, Request, ScreenContent, ScreenSays, SignalSend, SignalSendResult,
 };
 use oxiflipper_signal::{Decoder as _, Level, Pulse, Repeat};
-use oxiflipper_ui::{App as _, By, Ending, Language, Order, Permit, Rooms, Told, Work as _};
+use oxiflipper_ui::{App as _, By, Ending, Language, OPEN, Order, Permit, Rooms, Told, Work as _};
 
 mod device;
 
@@ -645,11 +645,13 @@ fn half_of_a_signal_is_no_part_of_the_next_one() {
     assert!(port.read().contains("RAW 9"), "{}", port.read());
 }
 
-/// Nothing of what is open is thrown away to make room.
+/// Nothing of what is open is thrown away to make room for what a program wants.
 #[test]
 fn what_does_not_fit_does_not_open() {
+    // Two more than there is room for: of those only the row is kept.
+    const DEEP: usize = OPEN + 2;
     let mut port = Port::new();
-    for _ in 0..OPEN {
+    for _ in 0..DEEP {
         assert_eq!(port.device.shell.open("settings", None), Ok(()));
         port.wait(3000);
         // From here on it is in use, and nothing takes its place.
@@ -659,13 +661,20 @@ fn what_does_not_fit_does_not_open() {
     assert_eq!(port.ask(TV, "Power"), Err(ProblemCode::Busy));
     assert_eq!(port.device.shell.open("settings.about", None), Err(ProblemCode::Busy));
     assert_eq!(port.read(), before);
-    port.press(&[Key::Back; OPEN]);
+    for _ in 0..DEEP {
+        let row = port.device.shell.look(0).lend(|screen| match screen.content {
+            ScreenContent::Rows(rows) => rows.rows.iter().position(|row| row.is_selected),
+            _ => None,
+        });
+        assert_eq!((port.device.screen().as_str(), row), ("settings", Some(1)));
+        port.press(&[Key::Back]);
+    }
     assert_eq!(port.device.screen(), "home.dolphin");
 }
 
 #[test]
 fn to_go_home_by_name_leaves_nothing_open_under_it() {
-    for (name, screen) in [("home", "home.dolphin"), ("home.menu", "home.menu")] {
+    for (name, screen) in [("home", "home.menu"), ("home.menu", "home.menu")] {
         let mut port = Port::learning();
         port.press(&[Key::Back]);
         port.wait(1000);

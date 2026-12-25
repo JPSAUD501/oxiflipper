@@ -1,6 +1,6 @@
 [package]
-name = "oxiflipper-area-remote"
-description = "The device as a keyboard, a mouse or a remote of a computer or a phone"
+name = "oxiflipper-area-pins"
+description = "The pins, and what is connected to them"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -47,6 +47,8 @@ pub mod common {
     pub const SEND: Both = Both("Send", "Enviar");
     /// What Back does while something goes on.
     pub const STOP: Both = Both("Stop", "Parar");
+    /// So many screens are open, each with something to lose, that there is no room for one more.
+    pub const TOO_MANY: Both = Both("Go back first", "Volte antes");
 }
 
 /// How the device is held.

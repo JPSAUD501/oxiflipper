@@ -8,7 +8,7 @@ An area is one definition, the trait [`Area`](../../crates/ui/src/area.rs), for 
 
 1. **Begin.** The crate is there, with `pub type Nfc = Planned`, which shows nothing. Put a type of your own in its place and write `begun` at the end of its line in the registry. Then the simulator and the tests have it, and the firmware does not.
 2. **Fill the `Card`:** the name, the title, the icon, the files that it opens, its entries and its operations. An entry is a screen that a shortcut or a program opens by name, such as `infrared.learn`. The name is for good, because shortcuts and scripts keep it.
-3. **Make the area a value.** It is an enum of its screens with what each one needs, and it is the whole state: there is nothing beside it. It has at most 4 KB, which the compiler checks, because every open area takes the room of the largest. What is longer stays on the card, or is [held](#what-a-work-keeps) for the next work, and the area keeps where it is. When something has no room, a screen says so.
+3. **Make the area a value.** It is an enum of its screens with what each one needs, and it is the whole state: there is nothing beside it. It has at most 4 KB, which the compiler checks, because every open area takes the room of the largest. A long list, such as 100 favorites or what a radio heard, is a window: the rows around the selected one are in the area, and the rest is on the card or in what the work [holds](#what-a-work-keeps). What is longer stays on the card, or is [held](#what-a-work-keeps) for the next work, and the area keeps where it is. When something has no room, a screen says so.
 4. **Show it.** `show` gives one `View` with a name, `to.view("learned", &view)`. The picture and what an agent reads both come from it. The name is the same in every language, and the first screen has an empty one. [Interface](../design/interface.md) says which piece to pick.
 5. **Write its words** as `Both("Test", "Testar")`, next to where they are used. There is no way to have only one language. Those that every area needs are in [`words::common`](../../crates/ui/src/words.rs). A text that came from a file, a radio or a person is a `Name`, and then an agent is told that it is not ours.
 6. **Answer the keys.** `touch` does what OK does when `is_ok` says so, and never because of the key. It gives a `Step`: a change here, `Leave`, or `Go` to [another area](#another-area).
@@ -52,14 +52,28 @@ At most three areas are open over the first screen. In RAM that is 12 KB at most
 
 An area knows no other one. It gives `Step::Go` with what it wants, and hears with `returned` what came of it:
 
-- **`Route::Area`** opens one by its name, and **`Route::File`** the one that opens this file.
-- **`Route::Pick`** lets the person pick a file or a folder. It says what for, which ends of names count, and where to begin. `returned` gets the path, or hears that nothing was picked. [`areas/files`](../../areas/files/src/lib.rs) does this for all of them: it is the one that opens with `To::Pick`, and answers with `Step::Give`.
+- **`Route::Spot`** goes to a place in the device: an area or one of its entries, what it is about, such as a folder or a pairing, and the row to begin on. `Route::to("settings")` is the short way to say one with only a name.
+- **`Route::File`** goes to the area that opens this file.
+- **`Route::Errand`** asks for what one area does for all of them, and waits for the answer.
 
-**Nothing that is open is thrown away for something new.** When three are open, the next one does not open: an area hears `NotOpened`, and a program `BUSY`. A screen that a program opened is the exception: the next one that it opens takes its place, so a program that sends ten signals in a row leaves the person one Back away from where they were. It stays, too, once somebody used it, or a work that listens found something for it: a remote that was learned or a card that was read does not come again when somebody asks for it. So a program that reads card after card hears `BUSY` too, and goes back or home first.
+| `Errand` | What comes back |
+| --- | --- |
+| `Pick`: a file or a folder, with a title and the ends of names that count, which a script may bring while it runs | `Path` |
+| `Delete`: a thing, with all its files | `Trashed` with the number to undo it by, `Deleted`, or `NotDone` with the reason |
+| `Name`: another name | `Path`, the new one |
+| `Place`: another folder | `Path`, where it is now |
+| `Details` | nothing |
+| `TakeOver`: something else uses what this area needs | `Yes`, once it is free |
+
+`Returned::Left` is a no to any of them: the person left things as they were. The question, the result and the reason of a failure are screens of the area that does the errand. So whoever asks has none of its own, and only changes its list. `areas/files` does `Pick` today. Until some area takes one of the others, it is `NotOpened`.
+
+**However deep the person goes, each Back is one step of the same way.** Three areas are open at once over the first screen. When a fourth one opens, the lowest that says where to [`fold`](../../crates/ui/src/area.rs) makes room: a `Spot` stays of it, and it opens again from there on the way back. So a list folds to its folder and its row, and a screen with something that is nowhere else, such as a remote that was learned and not saved, does not fold. Two spots are kept at a time. When the person goes deeper than that, the way back gets shorter from the bottom, by a screen that had nothing to lose. When nothing can fold, the new area does not open, and the one that wanted it says `TOO_MANY`. A program never shortens the way back of the person: it hears `BUSY`.
+
+**A screen that a program opened gives its place to the next one.** So a program that sends ten signals in a row leaves the person one Back away from where they were. It stays once somebody used it, or a work that listens found something for it: a remote that was learned or a card that was read does not come again when somebody asks for it.
 
 **One key opens one area.** `Go` only counts as the answer to a touch. An area that wants a file and then a folder asks for the second one when the person pressed something, and not from `returned`. A build for tests stops there.
 
-**The first screen is never on top of anything.** To go to `home` or `home.menu` by name closes what is open, as "Go home" in the quick panel does.
+**The first screen is never on top of anything, and is as the person left it.** To go to `home` by name closes what is open, and the tab and the row are still the same. `home.menu` opens that screen of it.
 
 ## An area on the card
 

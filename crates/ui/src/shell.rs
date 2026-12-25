@@ -494,7 +494,7 @@ impl<A: App> Shell<A> {
     /// The screen did not hear that the key is up when something came in between.
     fn end_with_the_key(&mut self) {
         if !self.fingers.is_down(Key::Ok) && self.app.nature().says == Says::SendingWhileHeld {
-            let change = self.app.stop();
+            let change = self.app.stop(&mut self.settings, self.now);
             self.follow(change);
         }
     }
@@ -694,14 +694,14 @@ impl<A: App> Shell<A> {
             self.given = None;
         }
         if is_heard {
-            self.went_on(|app| app.heard(&work, told));
+            self.go_on_with(|app, settings, now| app.heard(&work, told, settings, now));
         }
         // The mark of a key stays for its time after the command is over, and the same may have begun again since: with a
         // key, or by itself when it needs none.
         let is_mark = is_command && !self.app.nature().is_at_work();
         let is_another = self.pending.is_some() || !is_heard && !needs_permit(&work);
         if is_over && !is_mark && !is_another && self.is_wanted(&work) {
-            self.went_on(A::stop);
+            self.go_on_with(A::stop);
             debug_assert!(self.app.work().as_ref() != Some(&work), "its `stop` leaves the work there");
         }
         is_heard
@@ -716,7 +716,7 @@ impl<A: App> Shell<A> {
                 given.number == number && (!given.is_command || nature.is_at_work()) && self.is_wanted(&given.work)
             });
         if is_going {
-            self.went_on(A::stop);
+            self.go_on_with(A::stop);
         }
         is_going
     }
@@ -819,6 +819,10 @@ impl<A: App> Shell<A> {
 
     /// The same, for the work that is on the screen itself, and for nothing else: how far it is, and that it failed.
     pub fn went_on(&mut self, event: impl FnOnce(&mut A) -> Change) {
+        self.go_on_with(|app, _, _| event(app));
+    }
+
+    fn go_on_with(&mut self, event: impl FnOnce(&mut A, &mut Settings, u32) -> Change) {
         if !self.is_covered() {
             let change = self.change_by_itself(event);
             self.take_back(change);
@@ -832,7 +836,7 @@ impl<A: App> Shell<A> {
             }
             return;
         }
-        let change = event(&mut self.app);
+        let change = event(&mut self.app, &mut self.settings, self.now);
         self.take_back(change);
         if matches!(change, Change::Stay | Change::Progress) {
             return;
@@ -840,7 +844,7 @@ impl<A: App> Shell<A> {
         self.is_unseen |= self.is_locked() || change.is_new();
         self.is_stale = true;
         if self.app.nature().is_at_work() {
-            self.app.stop();
+            self.app.stop(&mut self.settings, self.now);
         }
         // The person sees the panel, and what came as soon as it closes. A locked device may be out of sight.
         if self.locked.is_some() {
@@ -898,12 +902,12 @@ impl<A: App> Shell<A> {
     }
 
     /// The person did not do it, so no key from before may land on something else than it was meant for.
-    fn change_by_itself(&mut self, event: impl FnOnce(&mut A) -> Change) -> Change {
+    fn change_by_itself(&mut self, event: impl FnOnce(&mut A, &mut Settings, u32) -> Change) -> Change {
         self.catch_up();
         let was_stopping = self.is_stopping();
         let title = |shown: &Option<Frame>| shown.as_ref().map(Frame::title);
         let (before, meant, screen) = (self.app.nature().goes_on(), self.meanings(), title(&self.shown));
-        let change = event(&mut self.app);
+        let change = event(&mut self.app, &mut self.settings, self.now);
         let is_critical = self.app.nature().says == Says::Critical;
         debug_assert!(!was_stopping || !is_critical, "the person is stopping it: see `Shell::is_stopping`");
         if matches!(change, Change::Opened | Change::Progress | Change::Heard(_)) {
@@ -971,7 +975,7 @@ impl<A: App> Shell<A> {
         self.allowed = self.allowed.filter(|_| nature.is_sending());
         // Only the person starts to send, so it does not begin by itself, or go on after what came over it.
         if nature.is_sending() && self.allowed.is_none() {
-            self.app.stop();
+            self.app.stop(&mut self.settings, self.now);
             self.is_stale = true;
         }
         if change == Change::Stay {
@@ -1081,9 +1085,9 @@ impl<A: App> Shell<A> {
 
     /// Does it, whoever asked for it.
     fn act(&mut self, touch: Touch, does: Does) {
-        let Does { is_ok, sends, .. } = does;
+        let Does { is_ok, sends, commits } = does;
         let (key, is_person) = (key_of(touch), self.doer == By::Person);
-        let is_yes = is_ok && !self.is_covered() && self.app.nature().says == Says::Asking;
+        let is_yes = is_ok && commits && !self.is_covered() && self.app.nature().says == Says::Asking;
         let turn = self.settings.turn;
         (self.is_stale, self.tapped) = (true, None);
         if !matches!(touch, Touch::Release(_)) {
@@ -1111,7 +1115,7 @@ impl<A: App> Shell<A> {
         } else {
             let before = if cfg!(debug_assertions) { self.app.work() } else { None };
             let change = if touch == Touch::Press(Key::Back) && self.app.nature().goes_on() {
-                self.app.stop()
+                self.app.stop(&mut self.settings, self.now)
             } else {
                 self.app.touch(touch, is_ok, &mut self.settings, self.now)
             };
@@ -1200,8 +1204,8 @@ impl<A: App> Shell<A> {
                 return;
             }
             let change = match nature.end {
-                _ if nature.goes_on() => self.app.stop(),
-                Some(_) => self.app.end(),
+                _ if nature.goes_on() => self.app.stop(&mut self.settings, self.now),
+                Some(_) => self.app.end(&mut self.settings, self.now),
                 None => return,
             };
             self.follow(change);
@@ -1242,7 +1246,7 @@ impl<A: App> Shell<A> {
             }
             // The mark of a key stays for as long as it is down.
             Some(End::Mark(after)) if since(self.changed) >= after && !self.fingers.keys.is_down() => {
-                let change = self.app.end();
+                let change = self.app.end(&mut self.settings, self.now);
                 self.follow(change);
                 // The person was reaching for a key as it was until now.
                 if change == Change::Keys {

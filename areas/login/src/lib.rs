@@ -5,4 +5,4 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-pub type U2f = oxiflipper_ui::Planned;
+pub type Login = oxiflipper_ui::Planned;

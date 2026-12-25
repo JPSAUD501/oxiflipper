@@ -1,6 +1,6 @@
 [package]
-name = "oxiflipper-area-debug"
-description = "What is inside, for whoever works on the device"
+name = "oxiflipper-area-mods"
+description = "The mods and the games"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

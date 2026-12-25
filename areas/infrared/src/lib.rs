@@ -15,8 +15,8 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, SignalSendResult};
 use oxiflipper_ui::{
-    Area, Around, Both, Card, Change, Choice, End, Ending, Entry, Language, Nature, Pick, Returned, Route, Says, Shown,
-    Sight, Step, To, Told, options, words::common,
+    Answer, Area, Around, At, Both, Card, Change, Choice, End, Ending, Entry, Errand, Kinds, Language, Nature, Pick,
+    Returned, Route, Says, Shown, Sight, Spot, Step, Title, To, Told, options, words::common,
 };
 
 mod button;
@@ -423,13 +423,19 @@ impl Area for Infrared {
     fn open(to: To<'_>, around: &mut Around<'_, Options>) -> Option<Self> {
         let kind = around.options.kind;
         match to {
-            To::Start => Some(Self::kinds(kind)),
-            To::Entry("learn") => Some(Self::learn(kind)),
-            To::Entry(_) | To::Pick(_) => None,
-            To::File(path) => {
+            To::Screen(At { entry: "", about: "", row }) => {
+                let mut area = Self::kinds(kind);
+                if let (Screen::Kinds { selected }, Some(row)) = (&mut area.screen, row) {
+                    *selected = row.min(Kind::ALL.len());
+                }
+                Some(area)
+            }
+            To::Screen(At { entry: "learn", .. }) => Some(Self::learn(kind)),
+            To::File(path) | To::Screen(At { entry: "", about: path, .. }) => {
                 let keys = Keys::Saved(Saved::new(Line::whole(path)?));
                 Some(Self::new(Screen::Opening, keys))
             }
+            To::Screen(_) | To::Errand(_) => None,
         }
     }
 
@@ -539,8 +545,9 @@ impl Area for Infrared {
             Screen::Kinds { selected } if is_ok => {
                 let Some(kind) = Kind::ALL.get(*selected).copied() else {
                     let folder = Line::of(FOLDER);
-                    let pick = Pick { title: WHICH, files: Self::CARD.files, takes_folder: false, folder };
-                    return Step::Go(Route::Pick(pick));
+                    let files = Kinds::new(Self::CARD.files).unwrap_or_default();
+                    let pick = Pick { title: Title::Ours(WHICH), files, takes_folder: false, folder };
+                    return Step::Go(Route::Errand(Errand::Pick(pick)));
                 };
                 around.options.kind = kind;
                 *self = Self { kinds: Some(kind), ..Self::learn(kind) };
@@ -696,15 +703,30 @@ impl Area for Infrared {
 
     fn returned(&mut self, with: Returned<'_>) -> Step {
         match with {
-            Returned::Left => Change::Returned.into(),
-            Returned::Picked(path) => {
-                (self.screen, self.keys) = (Screen::Opening, Keys::Saved(Saved::new(Line::of(path))));
+            Returned::Answer(Answer::Path(path)) => {
+                (self.screen, self.keys) = (Screen::Opening, Keys::Saved(Saved::new(path.clone())));
                 Change::Opened.into()
             }
-            Returned::NotOpened(_) => {
-                self.screen = Screen::Problem { heading: DOES_NOT_OPEN, why: Both("", ""), before: None };
+            Returned::Left | Returned::Answer(_) => Change::Returned.into(),
+            Returned::NotOpened(code) => {
+                let why = if code == ProblemCode::Busy { common::TOO_MANY } else { Both("", "") };
+                self.screen = Screen::Problem { heading: DOES_NOT_OPEN, why, before: None };
                 Change::Opened.into()
             }
+        }
+    }
+
+    fn fold(&self) -> Option<Spot> {
+        let spot = Spot::new("infrared");
+        match (&self.screen, &self.keys) {
+            (Screen::Kinds { selected }, _) => Some(spot.on_row(*selected)),
+            // What was learned is nowhere else.
+            (Screen::Pad { .. } | Screen::Keys { .. } | Screen::Opening, Keys::Saved(saved))
+                if self.kinds.is_none() =>
+            {
+                Some(spot.about(saved.path().clone()))
+            }
+            _ => None,
         }
     }
 

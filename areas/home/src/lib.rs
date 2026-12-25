@@ -8,23 +8,22 @@
 
 use oxiflipper_design::{Action, Content, Detail, Icon, Key, List, Message, Picture, Row, Touch, View, step, within};
 use oxiflipper_ui::{
-    Area, Around, Both, Card, Change, Entry, NoOptions, NoWork, Route, Shown, Sight, Step, To, words::common,
+    Area, Around, At, Both, Card, Change, Entry, NoOptions, NoWork, Route, Shown, Sight, Step, To, words::common,
 };
 
 const TAGLINE: Both = Both("Just starting", "Só começando");
 const MENU: Both = Both("Menu", "Menu");
 
+#[derive(Default)]
 pub struct Home(Screen);
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 enum Screen {
+    #[default]
     Dolphin,
-    Menu { selected: usize },
-}
-
-impl Home {
-    /// What the device shows when it starts, and after "Go home".
-    pub const START: Self = Self(Screen::Dolphin);
+    Menu {
+        selected: usize,
+    },
 }
 
 impl Area for Home {
@@ -44,9 +43,9 @@ impl Area for Home {
 
     fn open(to: To<'_>, _: &mut Around<'_, NoOptions>) -> Option<Self> {
         match to {
-            To::Start => Some(Self::START),
-            To::Entry("menu") => Some(Self(Screen::Menu { selected: 0 })),
-            To::Entry(_) | To::File(_) | To::Pick(_) => None,
+            To::Screen(At { entry: "", .. }) => Some(Self::default()),
+            To::Screen(At { entry: "menu", row, .. }) => Some(Self(Screen::Menu { selected: row.unwrap_or(0) })),
+            To::Screen(_) | To::File(_) | To::Errand(_) => None,
         }
     }
 
@@ -81,7 +80,7 @@ impl Area for Home {
             Screen::Dolphin => Change::Stay.into(),
             Screen::Menu { selected } if is_ok => {
                 let card = around.menu().nth(within(selected, count));
-                card.map_or(Change::Stay.into(), |card| Step::Go(Route::Area(card.name)))
+                card.map_or(Change::Stay.into(), |card| Step::Go(Route::to(card.name)))
             }
             Screen::Menu { .. } if touch == Touch::Press(Key::Back) => {
                 self.0 = Screen::Dolphin;
@@ -95,7 +94,7 @@ impl Area for Home {
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-        give("", Self::START);
+        give("", Self::default());
         give("", Self(Screen::Menu { selected: 0 }));
     }
 }

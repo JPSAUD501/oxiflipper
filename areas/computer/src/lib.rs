@@ -6,4 +6,4 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-pub type Remote = oxiflipper_ui::Planned;
+pub type Computer = oxiflipper_ui::Planned;

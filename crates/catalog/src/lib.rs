@@ -6,11 +6,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-mod system;
-
-pub use system::{OPEN, System};
-
-system::areas! {
+oxiflipper_ui::areas! {
     // A line that says `begun` shows only where the feature of that name is on, which is never on the device. The menu
     // has them in this order.
     first home: Home = oxiflipper_area_home::Home;
@@ -21,16 +17,16 @@ system::areas! {
     ibutton: Ibutton = oxiflipper_area_ibutton::Ibutton;
     files: Files = oxiflipper_area_files::Files, begun;
     badusb: Badusb = oxiflipper_area_badusb::Badusb;
-    remote: Remote = oxiflipper_area_remote::Remote;
-    u2f: U2f = oxiflipper_area_u2f::U2f;
-    gpio: Gpio = oxiflipper_area_gpio::Gpio;
+    computer: Computer = oxiflipper_area_computer::Computer;
+    login: Login = oxiflipper_area_login::Login;
+    pins: Pins = oxiflipper_area_pins::Pins;
     scripts: Scripts = oxiflipper_area_scripts::Scripts;
-    apps: Apps = oxiflipper_area_apps::Apps;
-    findmy: Findmy = oxiflipper_area_findmy::Findmy;
+    mods: Mods = oxiflipper_area_mods::Mods;
+    find: Find = oxiflipper_area_find::Find;
     look: Look = oxiflipper_area_look::Look;
     connection: Connection = oxiflipper_area_connection::Connection;
     agents: Agents = oxiflipper_area_agents::Agents;
     update: Update = oxiflipper_area_update::Update;
     settings: Settings = oxiflipper_area_settings::Settings;
-    debug: Debug = oxiflipper_area_debug::Debug;
+    diagnostics: Diagnostics = oxiflipper_area_diagnostics::Diagnostics;
 }

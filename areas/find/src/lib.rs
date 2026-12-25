@@ -5,4 +5,4 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-pub type Findmy = oxiflipper_ui::Planned;
+pub type Find = oxiflipper_ui::Planned;

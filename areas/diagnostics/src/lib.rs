@@ -5,4 +5,4 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-pub type Debug = oxiflipper_ui::Planned;
+pub type Diagnostics = oxiflipper_ui::Planned;

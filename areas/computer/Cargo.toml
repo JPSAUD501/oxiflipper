@@ -1,6 +1,6 @@
 [package]
-name = "oxiflipper-area-u2f"
-description = "The device as a key to log in"
+name = "oxiflipper-area-computer"
+description = "The device as a keyboard, a mouse or a remote of a computer or a phone"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

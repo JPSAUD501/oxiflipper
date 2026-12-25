@@ -11,8 +11,8 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_ui::{
-    Area, Around, Both, Card, Change, Ending, Language, Nature, NoOptions, Pick, Says, Shown, Sight, Step, To, Told,
-    words::common,
+    Answer, Area, Around, Both, Card, Change, Ending, Errand, Kinds, Language, Nature, NoOptions, Pick, Says, Shown,
+    Sight, Step, Title, To, Told, words::common,
 };
 
 mod entries;
@@ -109,7 +109,7 @@ impl Files {
             });
         };
         let mut kinds = Line::default();
-        for (at, end) in self.pick.files.iter().enumerate() {
+        for (at, end) in self.pick.files.all().enumerate() {
             let _ = core::fmt::Write::write_fmt(&mut kinds, format_args!("{}{end}", if at == 0 { "" } else { ", " }));
         }
         let kinds = kinds.as_str();
@@ -124,7 +124,7 @@ impl Files {
             progress: None,
         };
         let list = List { count: self.rows(entries), selected, row: &row, empty: Some(empty) };
-        to.view("pick", &View::new(sight.say(self.pick.title), Content::List(list)));
+        to.view("pick", &View::new(self.pick.title.label(sight.language()), Content::List(list)));
     }
 }
 
@@ -144,7 +144,7 @@ impl Area for Files {
     type Held = ();
 
     fn open(to: To<'_>, _: &mut Around<'_, NoOptions>) -> Option<Self> {
-        let To::Pick(pick) = to else { return None };
+        let To::Errand(Errand::Pick(pick)) = to else { return None };
         let screen = Screen::Opening { entries: Entries::new() };
         Some(Self { folder: pick.folder.clone(), pick: pick.clone(), screen })
     }
@@ -158,7 +158,7 @@ impl Area for Files {
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let title = sight.say(self.pick.title);
+        let title = self.pick.title.label(sight.language());
         match &self.screen {
             Screen::Opening { .. } => {
                 to.view("pick.opening", &View::new(title, Content::Loading(sight.say(OPENING))));
@@ -193,11 +193,11 @@ impl Area for Files {
             return Change::Moved.into();
         }
         let Some(Entry { name, is_folder }) = self.at(entries, *selected) else {
-            return Step::Give(self.folder.clone());
+            return Step::Give(Answer::Path(self.folder.clone()));
         };
         match self.path(name) {
             Some(path) if is_folder => self.open_folder(path),
-            Some(path) => return Step::Give(path),
+            Some(path) => return Step::Give(Answer::Path(path)),
             None => self.screen = Screen::Problem(ProblemCode::TooLong),
         }
         Change::Opened.into()
@@ -221,7 +221,7 @@ impl Area for Files {
         self.screen = match told {
             Told::Found(Found { name, is_folder }) => {
                 // A name that begins with a dot is one that the computer hides.
-                let is_wanted = !name.as_str().starts_with('.') && (is_folder || self.pick.takes(name.as_str()));
+                let is_wanted = !name.as_str().starts_with('.') && (is_folder || self.pick.files.have(name.as_str()));
                 if is_wanted {
                     entries.push(name.as_str(), is_folder);
                 }
@@ -251,16 +251,22 @@ impl Area for Files {
             Screen::List { entries, selected: 0 }
         };
         let remote = |screen| {
-            let title = Both("Which remote", "Qual controle");
-            let pick = Pick { title, files: &[".ir"], takes_folder: false, folder: folder() };
+            let title = Title::Ours(Both("Which remote", "Qual controle"));
+            let files = Kinds::new(&[".ir"]).unwrap_or_default();
+            let pick = Pick { title, files, takes_folder: false, folder: folder() };
             Self { pick, folder: folder(), screen }
         };
         let some = [("TV da sala.ir", false), ("Ar.ir", false), ("assets", true)];
         give("", remote(list(&some)));
         give("empty", remote(list(&[])));
         give("too-many", remote(list(&[("Key", true); 101])));
-        let pick = Pick { title: Both("Where to", "Para onde"), files: &[], takes_folder: true, folder: folder() };
+        let title = Title::Ours(Both("Where to", "Para onde"));
+        let pick = Pick { title, files: Kinds::none(), takes_folder: true, folder: folder() };
         give("folder", Self { pick, folder: folder(), screen: list(&some[2..]) });
+        let files = Kinds::new(&[".bmp", ".png"]).unwrap_or_default();
+        let title = Title::Theirs(Line::of("Wallpaper"));
+        let pick = Pick { title, files, takes_folder: false, folder: folder() };
+        give("script", Self { pick, folder: folder(), screen: list(&[("beach.png", false)]) });
         give("", remote(Screen::Opening { entries: Entries::new() }));
         give("", remote(Screen::Problem(ProblemCode::NoCard)));
         give("broken", remote(Screen::Problem(ProblemCode::Failed)));

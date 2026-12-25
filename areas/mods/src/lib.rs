@@ -5,4 +5,4 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-pub type Apps = oxiflipper_ui::Planned;
+pub type Mods = oxiflipper_ui::Planned;

@@ -7,7 +7,7 @@
 
 use oxiflipper_design::{Action, Content, Detail, Icon, Key, List, Message, Picture, Row, Touch, View, step};
 use oxiflipper_ui::{
-    Area, Around, Both, Card, Change, Entry, Language, NoOptions, NoWork, Shown, Sight, Step, To,
+    Area, Around, At, Both, Card, Change, Entry, Language, NoOptions, NoWork, Shown, Sight, Spot, Step, To,
     words::{self, LANGUAGE, common},
 };
 
@@ -54,10 +54,12 @@ impl Area for Settings {
 
     fn open(to: To<'_>, around: &mut Around<'_, NoOptions>) -> Option<Self> {
         Some(Self(match to {
-            To::Start => Screen::Rows { selected: Setting::Language },
-            To::Entry("language") => Screen::Language { selected: around.settings().language },
-            To::Entry("about") => Screen::About,
-            To::Entry(_) | To::File(_) | To::Pick(_) => return None,
+            To::Screen(At { entry: "", row, .. }) => Screen::Rows {
+                selected: row.and_then(|row| Setting::ALL.get(row).copied()).unwrap_or(Setting::Language),
+            },
+            To::Screen(At { entry: "language", .. }) => Screen::Language { selected: around.settings().language },
+            To::Screen(At { entry: "about", .. }) => Screen::About,
+            To::Screen(_) | To::File(_) | To::Errand(_) => return None,
         }))
     }
 
@@ -137,6 +139,14 @@ impl Area for Settings {
             Screen::About => return Change::Stay.into(),
         };
         Change::Opened.into()
+    }
+
+    fn fold(&self) -> Option<Spot> {
+        Some(match self.0 {
+            Screen::Rows { selected } => Spot::new("settings").on_row(place(&Setting::ALL, selected)),
+            Screen::Language { .. } => Spot::new("settings.language"),
+            Screen::About => Spot::new("settings.about"),
+        })
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {

@@ -1,6 +1,6 @@
 [package]
-name = "oxiflipper-area-findmy"
-description = "The device as a tag that is found from far away"
+name = "oxiflipper-area-diagnostics"
+description = "What is inside, for whoever works on the device"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

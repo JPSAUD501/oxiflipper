@@ -30,14 +30,14 @@ pub trait App {
     fn touch(&mut self, touch: Touch, is_ok: bool, settings: &mut Settings, now: u32) -> Change;
 
     /// The time of this screen is over.
-    fn end(&mut self) -> Change;
+    fn end(&mut self, settings: &mut Settings, now: u32) -> Change;
 
     /// The person stops the work, or says no to the question. It also comes when the work is over and the screen still
     /// wants it. What was found so far stays on the screen. When there is nothing to keep, it goes one step back. After
     /// this, [`App::work`] is another one or none.
-    fn stop(&mut self) -> Change;
+    fn stop(&mut self, settings: &mut Settings, now: u32) -> Change;
 
-    /// To the first screen, where nothing goes on.
+    /// Closes all that is over the first screen, which stays as the person left it. Nothing goes on there.
     fn home(&mut self);
 
     /// What the screen that is on wants done, for as long as it does. See [`Shell::order`](crate::Shell::order).
@@ -52,7 +52,7 @@ pub trait App {
     fn begins(&mut self, _: &Self::Work) {}
 
     /// What a work that it asked for says.
-    fn heard(&mut self, _: &Self::Work, _: Told<Self::Found>) -> Change {
+    fn heard(&mut self, _: &Self::Work, _: Told<Self::Found>, _: &mut Settings, _: u32) -> Change {
         Change::Stay
     }
 

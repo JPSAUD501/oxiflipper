@@ -122,7 +122,7 @@ impl App for Screen {
         Change::Opened
     }
 
-    fn end(&mut self) -> Change {
+    fn end(&mut self, _: &mut Settings, _: u32) -> Change {
         let change = if *self == Self::Layer { Change::Keys } else { Change::Opened };
         *self = match *self {
             Self::Sent => Self::Gate,
@@ -133,7 +133,7 @@ impl App for Screen {
         change
     }
 
-    fn stop(&mut self) -> Change {
+    fn stop(&mut self, _: &mut Settings, _: u32) -> Change {
         *self = match *self {
             Self::QuestionOverSending => Self::Sending,
             Self::Sending | Self::Typing => Self::Gate,
@@ -552,11 +552,11 @@ impl App for Ticking {
         Change::Stay
     }
 
-    fn end(&mut self) -> Change {
+    fn end(&mut self, _: &mut Settings, _: u32) -> Change {
         Change::Stay
     }
 
-    fn stop(&mut self) -> Change {
+    fn stop(&mut self, _: &mut Settings, _: u32) -> Change {
         self.stops += 1;
         Change::Stay
     }
@@ -719,11 +719,11 @@ impl App for Remote {
         Change::Sent
     }
 
-    fn end(&mut self) -> Change {
+    fn end(&mut self, _: &mut Settings, _: u32) -> Change {
         Change::Stay
     }
 
-    fn stop(&mut self) -> Change {
+    fn stop(&mut self, _: &mut Settings, _: u32) -> Change {
         Change::Stay
     }
 
@@ -1205,11 +1205,11 @@ impl App for Rows {
         Change::Moved
     }
 
-    fn end(&mut self) -> Change {
+    fn end(&mut self, _: &mut Settings, _: u32) -> Change {
         Change::Stay
     }
 
-    fn stop(&mut self) -> Change {
+    fn stop(&mut self, _: &mut Settings, _: u32) -> Change {
         Change::Stay
     }
 

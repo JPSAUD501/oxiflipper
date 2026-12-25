@@ -372,13 +372,13 @@ impl<A: App> Screen for Host<A> {
         self.follow(change)
     }
 
-    fn end(&mut self) -> Shown {
+    fn end(&mut self, _: &mut Settings, _: u32) -> Shown {
         self.app.pause(&mut self.world.with());
         assert!(!self.app.is_playing(), "nobody sees the game that goes on");
         Shown::Stay
     }
 
-    fn stop(&mut self) -> Shown {
+    fn stop(&mut self, _: &mut Settings, _: u32) -> Shown {
         Shown::Stay
     }
 

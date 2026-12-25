@@ -16,15 +16,25 @@ mod look;
 pub mod options;
 mod shell;
 mod shown;
+mod system;
 pub mod words;
 mod work;
 
 pub use app::{App, Change, End, Nature, Says};
-pub use area::{Area, Around, Card, Entry, Pick, Planned, Returned, Route, Sight, Step, To};
+pub use area::{
+    Answer, Area, Around, At, Card, Entry, Errand, Kinds, Pick, Planned, Returned, Route, Sight, Spot, Step, Thing,
+    Title, To,
+};
 pub use lock::Code;
 pub use look::Look;
-pub use options::{Choice, NoOptions, Options};
+pub use options::{Choice, Groups, NoOptions, Options};
 pub use shell::{Condition, Settings, Shell};
 pub use shown::Shown;
+#[doc(hidden)]
+pub use system::is_name;
+pub use system::{LARGEST_AREA, LARGEST_HELD, OPEN, Registry, Screens, System, With};
 pub use words::{Both, Language};
 pub use work::{By, Ending, NoWork, Order, Permit, Place, Rooms, Told, Work};
+/// What [`areas!`] says of the design and of the protocol, so that a registry needs neither.
+#[doc(hidden)]
+pub use {oxiflipper_design::Touch, oxiflipper_protocol::oxi};

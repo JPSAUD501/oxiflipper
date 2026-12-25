@@ -5,4 +5,4 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-pub type Gpio = oxiflipper_ui::Planned;
+pub type Pins = oxiflipper_ui::Planned;

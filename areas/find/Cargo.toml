@@ -1,6 +1,6 @@
 [package]
-name = "oxiflipper-area-apps"
-description = "The mods and the games"
+name = "oxiflipper-area-find"
+description = "The device as a tag that is found from far away"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
