@@ -3,7 +3,7 @@
 use oxiflipper_signal::{Level, Pulse};
 
 use super::Kind;
-use super::pairs::{Ears, End, Paired, Sent, Shape, Window};
+use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
 use crate::{Action, Code, Fact, Key, Press, Protocol, Refused, Remote, Secret, Step};
 
 /// A fan with a remote that counts to 15.

@@ -1,0 +1,24 @@
+{
+  "name": "files.folder",
+  "description": "Makes a new folder. The one that it goes in has to be there.",
+  "effect": "CHANGES",
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "The whole path of the new folder."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {}
+  }
+}

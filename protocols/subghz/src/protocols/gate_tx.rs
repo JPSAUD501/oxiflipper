@@ -3,7 +3,7 @@
 use oxiflipper_signal::{Level, Pulse, bits};
 
 use super::Kind;
-use super::pairs::{Ears, End, Paired, Sent, Shape, Window};
+use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
 use crate::{Code, Fact, Protocol, Refused, Remote, Secret};
 
 /// A gate remote that sends its numbers with the lowest bit first.

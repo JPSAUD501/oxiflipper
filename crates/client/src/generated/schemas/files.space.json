@@ -1,0 +1,30 @@
+{
+  "name": "files.space",
+  "description": "Says how much room the SD card has.",
+  "effect": "READS",
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "total_kib": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "free_kib": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "total_kib",
+      "free_kib"
+    ]
+  }
+}

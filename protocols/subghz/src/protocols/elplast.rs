@@ -3,7 +3,7 @@
 use oxiflipper_signal::{Level, Pulse};
 
 use super::Kind;
-use super::pairs::{Ears, End, Paired, Sent, Shape, Window};
+use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
 use crate::{Code, Protocol, Refused, Secret};
 
 /// The remotes P-11B and 3BK, also sold as E.C.A. Upstream does not say what their bits mean.

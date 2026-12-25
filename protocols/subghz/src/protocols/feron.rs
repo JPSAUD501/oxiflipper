@@ -3,7 +3,7 @@
 use oxiflipper_signal::{Level, Pulse};
 
 use super::Kind;
-use super::pairs::{Ears, End, Paired, Sent, Shape, Window};
+use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
 use crate::{Code, Fact, Protocol, Refused, Secret};
 
 /// A lamp with a remote.

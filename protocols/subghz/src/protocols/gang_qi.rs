@@ -3,7 +3,7 @@
 use oxiflipper_signal::{Level, Pulse};
 
 use super::Kind;
-use super::pairs::{Ears, End, Paired, Sent, Shape, Window};
+use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
 use crate::{Action, Code, Fact, Key, Protocol, Refused, Remote, Secret};
 
 /// The remotes of GangQi alarms.

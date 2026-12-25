@@ -3,7 +3,7 @@
 use oxiflipper_signal::{Level, Pulse};
 
 use super::Kind;
-use super::pairs::{Ears, End, Paired, Sent, Shape, Window};
+use super::fixed::{Ears, End, Paired, Sent, Shape, Window};
 use crate::{Code, Fact, Key, Protocol, Refused, Remote, Secret};
 
 /// A gate remote that says its button twice, or has one of two other bytes in the place of the second time.

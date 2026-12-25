@@ -171,10 +171,14 @@ impl Cipher for Made {
     }
 }
 
-const IV: [u8; 16] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 250];
+/// Made up, with sums that overflow in the middle of a word, where a carry would show.
+const IV: [u8; 16] = 0xF12E_D344_9A75_C80B_6FE2_51BC_37A9_80FA_u128.to_be_bytes();
 
-/// One line of an encrypted file: the text up to a whole number of blocks, each mixed with the one before it. The start
-/// is the sum of each byte and the one before it, which is what the assembly of upstream does.
+/// What upstream's own `subghz_keystore_mess_with_iv` makes of it. It is assembly of the chip, which the oracle leaves
+/// out, so it ran on an emulated Cortex-M4.
+const STIRRED: [u8; 16] = 0xF11F_0117_DE0F_3DD3_7A51_330D_F3E0_297A_u128.to_be_bytes();
+
+/// One line of an encrypted file: the text up to a whole number of blocks, each mixed with the one before it.
 fn encrypted(before: &mut [u8; 16], text: &[u8]) -> String {
     let mut line = String::new();
     for block in text.chunks(16) {
@@ -186,14 +190,6 @@ fn encrypted(before: &mut [u8; 16], text: &[u8]) -> String {
         line.extend(bytes.iter().map(|byte| format!("{byte:02X}")));
     }
     line + "\n"
-}
-
-fn stirred() -> [u8; 16] {
-    let mut stirred = IV;
-    for at in 1..16 {
-        stirred[at] = IV[at].wrapping_add(IV[at - 1]);
-    }
-    stirred
 }
 
 fn read_secrets(file: &str) -> (Vec<Secrets>, Vec<Error>, Option<Fault>) {
@@ -228,7 +224,7 @@ fn keys_are_read_one_at_a_time() {
     assert_eq!((secrets, missing), (expected.to_vec(), None));
     assert_eq!(errors, [Error { line: 6, fault: Fault::Unknown }]);
 
-    let mut before = stirred();
+    let mut before = STIRRED;
     let iv: String = IV.iter().map(|byte| format!(" {byte:02X}")).collect();
     let mut file = format!("{START}Encryption: 1\nIV:{iv}\n");
     for line in ["1A2B3C4D5E6F7081:1:Test_Simple", "0000000000000005:8:A_name_of_31_letters_is_the_mos"] {
@@ -245,7 +241,7 @@ fn a_table_is_read() {
     let iv: String = IV.iter().map(|byte| format!(" {byte:02X}")).collect();
     let file = format!(
         "Filetype: Flipper SubGhz Keystore RAW File\nVersion: 0\nEncryption: 1\nIV:{iv}\nEncrypt_data: RAW\n{}",
-        encrypted(&mut stirred(), &table)
+        encrypted(&mut { STIRRED }, &table)
     );
     assert_eq!(read_secrets(&file), (vec![Secrets::Table(table)], vec![], None));
     let half = &file[..file.len() - 20];

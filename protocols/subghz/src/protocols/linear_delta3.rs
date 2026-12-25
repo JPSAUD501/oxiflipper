@@ -3,7 +3,7 @@
 use oxiflipper_signal::{Level, Pulse, bits};
 
 use super::Kind;
-use super::pairs::{EarsForTwo, End, Paired, Repeated, Sent, Shape, Window};
+use super::fixed::{EarsForTwo, End, Paired, Repeated, Sent, Shape, Window};
 use crate::{Code, Fact, Protocol, Refused, Secret, Switches};
 
 /// The Delta-3 remotes of Linear, with eight switches.

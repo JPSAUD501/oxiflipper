@@ -2,7 +2,7 @@
 
 use oxiflipper_signal::Level;
 
-use super::pairs::{Ears, End, Paired, Shape, Window};
+use super::fixed::{Ears, End, Paired, Shape, Window};
 use super::{Bits, Kind};
 use crate::{Action, Channel, Code, Fact, Protocol, Secret};
 

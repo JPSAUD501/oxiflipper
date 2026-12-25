@@ -141,7 +141,8 @@ and one digit per pulse that says which value it is.
 - **`subghz/presses`**: how one remote of each protocol goes on. `counter` is the one it starts with, as a person reads
   it, and the others are the counters after each of seven presses. `step` is "Counter Incr." in the radio settings: +1,
   +2 and +3 for everyone, and the others in debug mode, where 65535 is called OVFL and -2147483647 OFEX. `mode` is a
-  line `CounterMode` in the file, which does not look at the step. `button` says which button Up, Down, Left and Right
+  line `CounterMode` in the file, which does not look at the step. `up` is like `step` with Up in place of OK, where that
+  sends a code without a button, to teach a receiver: a FAAC says the last two digits of its counter then. `button` says which button Up, Down, Left and Right
   make of that one, for each button that can be reached from the one in the file. A key that has none sends the first
   button again. A `-` is a message without a button: the programming mode of a FAAC. Without these lines only OK sends.
   KeeLoq has other buttons on the last key for some makers: see `right` in `subghz/encode`.

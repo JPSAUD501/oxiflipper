@@ -5,7 +5,9 @@ use crate::{Code, Extra, Fact, Maker, Protocol, Secret, Sender, protocols};
 /// What a code says, as numbers that can be changed to make another one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Remote {
+    /// Zero for the code of a FAAC master remote, which does not say it.
     pub serial: u64,
+    /// As the protocol has it. What teaches a receiver can be a number that no real button has.
     pub button: u8,
     /// None when the code does not count, or nobody can read how far it is.
     pub counter: Option<u32>,
@@ -122,7 +124,7 @@ impl Code {
         let button = self.button(press.key, secret).ok_or(Refused::NoSuchButton)?;
         let is_same = button == remote.button;
         match remote.counter {
-            Some(counter) if !protocols::is_teaching(self.protocol(), button, secret) => {
+            Some(counter) if !protocols::keeps_counter(self.protocol(), button, press.key, secret) => {
                 let next = Remote { counter: Some(protocols::count(self.protocol(), counter, press)), ..remote };
                 let kept = self.with_remote(&next, secret)?;
                 let sent = if is_same { kept } else { self.with_remote(&Remote { button, ..next }, secret)? };
@@ -149,14 +151,19 @@ impl New {
     }
 }
 
-/// The next number of a counter of 16 bits. Past either end it starts again at zero, as upstream has it.
+/// The next number of a counter of 16 bits.
 pub(crate) fn next(counter: u32, step: Step) -> u32 {
+    next_up_to(0xFFFF, counter, step)
+}
+
+/// The next number of a counter that ends with this one. Past either end it starts again at zero, as upstream has it.
+pub(crate) fn next_up_to(last: u32, counter: u32, step: Step) -> u32 {
     let next = match step {
         Step::By(step) => counter.wrapping_add_signed(step),
-        Step::AroundZero if matches!(counter, 1..0xFFFE) => 0xFFFE,
+        Step::AroundZero if (1..last - 1).contains(&counter) => last - 1,
         Step::AroundZero => counter + 1,
     };
-    if next > 0xFFFF { 0 } else { next }
+    if next > last { 0 } else { next }
 }
 
 /// From one of these numbers to the next, and from any other to the first.

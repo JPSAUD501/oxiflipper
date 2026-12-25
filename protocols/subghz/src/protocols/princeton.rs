@@ -3,7 +3,7 @@
 use oxiflipper_signal::{Level, Pulse};
 
 use super::Kind;
-use super::pairs::{EarsForTwo, End, Paired, Repeated, Shape, Window};
+use super::fixed::{EarsForTwo, End, Paired, Repeated, Shape, Window};
 use crate::sender::Find;
 use crate::{Code, Extra, Fact, Key, Pace, Protocol, Refused, Remote, Secret};
 
