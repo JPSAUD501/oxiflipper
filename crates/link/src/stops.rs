@@ -3,6 +3,8 @@
 //! Whom the person stopped with Back. It is no lock: what protects the person is that a program hears that this was their
 //! decision, so each one is told, however late it comes.
 
+use core::array;
+
 use oxiflipper_protocol::oxi::{ActorWay, Problem, ProblemCode};
 
 use crate::{
@@ -11,11 +13,11 @@ use crate::{
     problem,
 };
 
-/// How long a program that Back stopped can do nothing.
+/// How long a program that Back stopped can do no more than read, in milliseconds.
 ///
 /// What tries again by itself, with pauses of 1, 2 and 4 seconds, has given up by then, and the person had the time to see
 /// who it was. Whoever tells an agent to go on needs about as long to type it, so they do not notice.
-const REFUSED_FOR: u64 = 10_000;
+pub const REFUSED_FOR: u64 = 10_000;
 
 const PLACES: usize = MOST_PAIRINGS + WAYS;
 
@@ -58,7 +60,10 @@ impl Stop {
 pub(crate) struct Stops([Option<Stop>; PLACES]);
 
 impl Stops {
-    pub const NONE: Self = Self([None; PLACES]);
+    /// Not a constant, or its empty places would be in flash.
+    pub fn new() -> Self {
+        Self(array::from_fn(|_| None))
+    }
 
     /// The person pressed Back on what a session does.
     pub fn stop(&mut self, place: Place, session: SessionId, event: u32, now: u64) {

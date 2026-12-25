@@ -19,7 +19,7 @@ use std::{
 
 use oxiflipper_client::Address;
 use oxiflipper_design::Key;
-use oxiflipper_link::SessionId;
+use oxiflipper_link::{REFUSED_FOR, SessionId};
 
 pub use device::{Act, Flipper, Notice};
 
@@ -288,7 +288,11 @@ impl fmt::Display for Notice {
             Self::Acts(program) if program.is_empty() => to.write_str("Nobody acts any more."),
             Self::Acts(program) => write!(to, "\"{program}\" acts. back stops it."),
             Self::Stopped(program) => {
-                write!(to, "\"{program}\" was stopped. For 10 seconds it can only read, and it hears that you did it")
+                write!(
+                    to,
+                    "\"{program}\" was stopped. For {} seconds it can only read, and it hears that you did it.",
+                    REFUSED_FOR / 1_000
+                )
             }
             Self::Started { job, operation } => write!(to, "Job {job} started: {operation}."),
             Self::Ended { job } => write!(to, "Job {job} ended."),

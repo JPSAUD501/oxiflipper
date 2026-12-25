@@ -39,6 +39,7 @@ pub use catalog::{Area, Areas};
 pub use history::Entry;
 pub use jobs::End;
 pub use pairings::{MOST_PAIRINGS, Pairing, Program, Token, Who};
+pub use stops::REFUSED_FOR;
 pub use words::Words;
 
 use catalog::Meaning;
@@ -309,7 +310,7 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
                 decided: None,
                 strangers: [None; WAYS],
                 refused: [false; WAYS],
-                stops: Stops::NONE,
+                stops: Stops::new(),
                 jobs: Jobs::new(),
                 news: News::new(),
                 history: History::new(),
@@ -632,7 +633,7 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
     }
 
     /// The person pressed Back while [`Link::acting`] said that someone acts. What that program does stops, what it has is
-    /// taken back on every connection that it has, and for 10 seconds it can do no more than read. It is told, and once
+    /// taken back on every connection that it has, and for [`REFUSED_FOR`] it can do no more than read. It is told, and once
     /// more when it only comes back after that time.
     ///
     /// False when there was nothing to stop, and then Back is a key like any other. So it is for a program that was stopped
