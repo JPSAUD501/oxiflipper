@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Puts `memory.x` where the linker looks for it, and what `cargo modules` made where a program can include it.
+//! Puts `memory.x` where the linker looks for it, with the start that `cargo bundle` asks for, and what `cargo modules`
+//! and `cargo apps` made where a program can include it.
 
 use std::{env, error::Error, fmt::Write as _, fs, path::Path};
 
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo::rerun-if-changed=memory.x");
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_MODULES");
+    println!("cargo::rerun-if-env-changed=OXIFLIPPER_BEHIND_RESIDENT");
     let folder = env::var("OUT_DIR")?;
-    fs::copy("memory.x", Path::new(&folder).join("memory.x"))?;
+    fs::write(Path::new(&folder).join("memory.x"), memory()?)?;
     println!("cargo::rustc-link-search={folder}");
 
     let modules = match env::var("OXIFLIPPER_MODULES") {
@@ -17,7 +19,23 @@ fn main() -> Result<(), Box<dyn Error>> {
         Err(_) => describe(&[0; 16], "", ""),
     };
     fs::write(Path::new(&folder).join("modules.rs"), modules)?;
+
+    println!("cargo::rerun-if-env-changed=OXIFLIPPER_APPS");
+    let packages = env::var("OXIFLIPPER_APPS").map_or(Ok(String::new()), |folder| packages(Path::new(&folder)))?;
+    fs::write(Path::new(&folder).join("packages.rs"), format!("pub static FILES: &[(&str, &[u8])] = &[{packages}];"))?;
     Ok(())
+}
+
+/// On its own, a firmware starts where the chip does. That is what the emulator and a probe need.
+fn memory() -> Result<String, Box<dyn Error>> {
+    const FIRST: &str = "FLASH : ORIGIN = 0x08000000,";
+    const BEHIND_RESIDENT: &str = "FLASH : ORIGIN = 0x08008000,";
+    let memory = fs::read_to_string("memory.x")?;
+    if !memory.contains(FIRST) {
+        return Err("memory.x does not start the flash where the chip does".into());
+    }
+    let is_behind = env::var_os("OXIFLIPPER_BEHIND_RESIDENT").is_some();
+    Ok(if is_behind { memory.replace(FIRST, BEHIND_RESIDENT) } else { memory })
 }
 
 fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {
@@ -39,6 +57,19 @@ fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {
         }
     }
     Ok(describe(&build, &listed, &files))
+}
+
+/// Of each app, for a test that has no card.
+fn packages(folder: &Path) -> Result<String, Box<dyn Error>> {
+    let mut files = String::new();
+    for file in fs::read_dir(folder)? {
+        let path = file?.path();
+        if let (Some("oxi"), Some(name)) = (path.extension().and_then(|end| end.to_str()), path.file_stem()) {
+            println!("cargo::rerun-if-changed={}", path.display());
+            write!(files, "({name:?}, include_bytes!({path:?})),")?;
+        }
+    }
+    Ok(files)
 }
 
 fn describe(build: &[u8], listed: &str, files: &str) -> String {

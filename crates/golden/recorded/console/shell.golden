@@ -1,0 +1,293 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[nothing typed]
+card: fat32
+send: "\r"
+said: "\r\n>: "
+send: "   \r"
+said: "   \r\n>: "
+send: "\r\r"
+said: "\r\n>: \r\n>: "
+
+[a command that is not there]
+card: fat32
+send: "none\r"
+said: "none\r\n\x1B[31mcould not find command `none`, try `help`\x1B[0m\r\n>: "
+send: "none with words\r"
+said: "none with words\r\n\x1B[31mcould not find command `none`, try `help`\x1B[0m\r\n>: "
+send: "  none\r"
+said: "  none\r\n\x1B[31mcould not find command `none`, try `help`\x1B[0m\r\n>: "
+send: "ech\r"
+said: "ech\r\n\x1B[31mcould not find command `ech`, did you mean `echo`? Use `help` to list all available commands\x1B[0m\r\n>: "
+
+[spaces around]
+card: fat32
+send: "  echo one\r\x03"
+said: "  echo one\r\n\r\n>: "
+send: "echo  one \r\x03"
+said: "echo  one \r\n\r\n>: "
+
+[the arrows move]
+card: fat32
+send: "dtae"
+said: "dtae"
+send: "\x1B[D\x1B[D"
+said: "\x1B[1D\x1B[1D"
+send: "\x1B[C"
+said: "\x1B[1C"
+send: "\x1B[D"
+said: "\x1B[1D"
+send: "\x1B[D\x1B[D\x1B[D\x1B[D"
+said: "\x1B[1D\x1B[1D"
+send: "\x1B[C\x1B[C\x1B[C\x1B[C\x1B[C"
+said: "\x1B[1C\x1B[1C\x1B[1C\x1B[1C"
+
+[a letter in the middle]
+card: fat32
+send: "dte"
+said: "dte"
+send: "\x1B[D"
+said: "\x1B[1D"
+send: "\x1B[D"
+said: "\x1B[1D"
+send: "a"
+said: "\x1B[4ha\x1B[4l"
+send: "\r"
+said: "\r\n2026-12-25 18:05:09 5\r\n>: "
+
+[letters are taken away]
+card: fat32
+send: "datex"
+said: "datex"
+send: "\x7F"
+said: "\x1B[1D\x1B[0K"
+send: "\x08"
+said: "\x1B[1D\x1B[0K"
+send: "\x1B[D"
+said: "\x1B[1D"
+send: "\x7F"
+said: "\x1B[1Dt\x1B[0K\x1B[1D"
+send: "\x7F\x7F\x7F\x7F"
+said: "\x1B[1Dt\x1B[0K\x1B[1D\x07\x07\x07"
+
+[both ends of the line]
+card: fat32
+send: "ate"
+said: "ate"
+send: "\x1B[H"
+said: "\x1B[4G"
+send: "d"
+said: "\x1B[4hd\x1B[4l"
+send: "\x1B[F"
+said: "\x1B[8G"
+send: "x\x7F"
+said: "x\x1B[1D\x1B[0K"
+send: "\r"
+said: "\r\n2026-12-25 18:05:09 5\r\n>: "
+
+[the other codes for both ends]
+card: fat32
+send: "date"
+said: "date"
+send: "\x01"
+said: ""
+send: "\x05"
+said: ""
+
+[keys that a terminal has and Momentum does not know]
+card: fat32
+send: "date\x1B[1~"
+said: "date"
+send: "\x1B[4~"
+said: "~"
+send: "\x1B[15~"
+said: "~"
+
+[word by word]
+card: fat32
+send: "one two  three"
+said: "one two  three"
+send: "\x1B[1;5D"
+said: "\x1B[13G"
+send: "\x1B[1;5D"
+said: "\x1B[11G"
+send: "\x1B[1;5D"
+said: "\x1B[8G"
+send: "\x1B[1;5C"
+said: "\x1B[11G"
+send: "\x1B[1;5C"
+said: "\x1B[13G"
+send: "\x1B[1;5C"
+said: "\x1B[18G"
+
+[a word is taken away]
+card: fat32
+send: "one two  three"
+said: "one two  three"
+send: "\x17"
+said: "\x1B[13G\x1B[0K\x1B[13G"
+send: "\x17"
+said: "\x1B[11G\x1B[0K\x1B[11G"
+send: "\x17"
+said: "\x1B[8G\x1B[0K\x1B[8G"
+send: "\x17"
+said: "\x1B[7G\x1B[0K\x1B[7G"
+
+[a line is given up]
+card: fat32
+send: "some"
+said: "some"
+send: "\x03"
+said: "^C\r\n>: "
+send: "\x03"
+said: "^C\r\n>: "
+send: "date\r"
+said: "date\r\n2026-12-25 18:05:09 5\r\n>: "
+
+[the screen is cleared]
+card: fat32
+send: "dat"
+said: "dat"
+send: "\x0C"
+said: "\x1B[2J\x1B[3J\x1B[1;1H>: dat\x1B[7G"
+send: "e\r"
+said: "e\r\n2026-12-25 18:05:09 5\r\n>: "
+
+[the end of the text]
+card: fat32
+send: "dat"
+said: "dat"
+send: "\x04"
+said: ""
+send: "\x04"
+said: ""
+
+[lines from before]
+card: fat32
+send: "date\r"
+said: "date\r\n2026-12-25 18:05:09 5\r\n>: "
+send: "info else\r"
+said: "info else\r\ninfo: illegal option -- else\r\nusage: info <device|power|power_debug>\r\n>: "
+send: "\x1B[A"
+said: "\x1B[1G>: info else\x1B[0K"
+send: "\x1B[A"
+said: "\x1B[1G>: date\x1B[0K"
+send: "\x1B[A"
+said: ""
+send: "\x1B[B"
+said: "\x1B[1G>: info else\x1B[0K"
+send: "\x1B[B"
+said: "\x1B[1G>: \x1B[0K"
+send: "\x1B[A\x1B[A\r"
+said: "\x1B[1G>: info else\x1B[0K\x1B[1G>: date\x1B[0K\r\n2026-12-25 18:05:09 5\r\n>: "
+send: "\x1B[A"
+said: "\x1B[1G>: date\x1B[0K"
+send: "\r"
+said: "\r\n2026-12-25 18:05:09 5\r\n>: "
+
+[a line from before is changed]
+card: fat32
+send: "date\r"
+said: "date\r\n2026-12-25 18:05:09 5\r\n>: "
+send: "\x1B[A"
+said: "\x1B[1G>: date\x1B[0K"
+send: "x"
+said: "x"
+send: "\x7F\r"
+said: "\x1B[1D\x1B[0K\r\n2026-12-25 18:05:09 5\r\n>: "
+send: "\x1B[A"
+said: "\x1B[1G>: date\x1B[0K"
+send: "\x1B[A"
+said: ""
+
+[the same line twice]
+card: fat32
+send: "date\r"
+said: "date\r\n2026-12-25 18:05:09 5\r\n>: "
+send: "date\r"
+said: "date\r\n2026-12-25 18:05:09 5\r\n>: "
+send: "\x1B[A"
+said: "\x1B[1G>: date\x1B[0K"
+send: "\x1B[A"
+said: ""
+
+[one name fits]
+card: fat32
+send: "dat\t"
+said: "dat\x1B[4Gdate\x1B[0K"
+send: "\r"
+said: "\r\n2026-12-25 18:05:09 5\r\n>: "
+
+[several names fit]
+card: fat32
+send: "s\t"
+said: "s\n\r\x1B[7msrc                           \x1B[0mstorage                       start_rpc_session             \r\nsleep                         sysctl                        \x1B[0J\x1B[2A\x1B[5G"
+send: "\t"
+said: "\n\r\x1B[1Gsrc                           \x1B[1G\x1B[31G\x1B[7mstorage                       \x1B[0m\x1B[1A\x1B[5G"
+send: "\r"
+said: "\x1B[4Gstorage\x1B[0K\x1B[11G\x1B[0J\x1B[11G"
+send: "\r"
+said: "\r\nUsage:\r\nstorage <cmd> <path> <args>\r\nThe path must start with /int or /ext\r\nCmd list:\r\n\twrite_chunk\t - read data from cli and append it to file, <args> should contain how many bytes you want to write\r\n\tread_chunks\t - read data from file and print file size and content to cli, <args> should contain how many bytes you want to read in block\r\n\tlist\t\t - list files and dirs\r\n\tmd5\t\t - md5 hash of the file\r\n\tstat\t\t - info about file or dir\r\n\tinfo\t\t - get FS info\r\n\ttree\t\t - list files and dirs, recursive\r\n\tread\t\t - read text from file and print file size and content to cli\r\n\twrite\t\t - read text from cli and append it to file, stops by ctrl+c\r\n\tcopy\t\t - copy file to new file, <args> must contain new path\r\n\tremove\t\t - delete the file or directory\r\n\trename\t\t - move file to new file, <args> must contain new path\r\n\tmigrate\t\t - move folder to new path, renaming duplicates by adding numbers to the end\r\n\tmkdir\t\t - creates a new directory\r\n\ttimestamp\t - last modification timestamp\r\n\textract\t\t - extract tar archive to destination\r\n\tformat\t\t - format filesystem\r\n\r\n>: "
+
+[two names fit]
+card: fat32
+send: "l\t"
+said: "l\n\r\x1B[7mlog                           \x1B[0mled                           \x1B[0J\x1B[1A\x1B[5G"
+send: "\x1B[B"
+said: "\n\r\x1B[1Glog                           \x1B[1G\x1B[31G\x1B[7mled                           \x1B[0m\x1B[1A\x1B[5G"
+send: "\x1B[C"
+said: "\n\r\x1B[31Gled                           \x1B[1G\x1B[1G\x1B[7mlog                           \x1B[0m\x1B[1A\x1B[5G"
+send: "\x1B[D"
+said: "\n\r\x1B[1Glog                           \x1B[1G\x1B[31G\x1B[7mled                           \x1B[0m\x1B[1A\x1B[5G"
+send: "\x1B[A"
+said: "\n\r\x1B[31Gled                           \x1B[1G\x1B[1G\x1B[7mlog                           \x1B[0m\x1B[1A\x1B[5G"
+send: "\x1B"
+said: "\x1B[5G\x1B[0J\x1B[5G"
+send: "\t"
+said: "\n\r\x1B[7mlog                           \x1B[0mled                           \x1B[0J\x1B[1A\x1B[5G"
+send: "o"
+said: "\x1B[5G\x1B[0J\x1B[5Go"
+send: "\x7F\t"
+said: "\x1B[1D\x1B[0K\n\r\x1B[7mlog                           \x1B[0mled                           \x1B[0J\x1B[1A\x1B[5G"
+send: "\t"
+said: "\n\r\x1B[1Glog                           \x1B[1G\x1B[31G\x1B[7mled                           \x1B[0m\x1B[1A\x1B[5G"
+send: "\r"
+said: "\x1B[4Gled\x1B[0K\x1B[7G\x1B[0J\x1B[7G"
+send: "\x03"
+said: "^C\r\n>: "
+
+[no name fits]
+card: fat32
+send: "x\t"
+said: "x\n\r\x1B[31mno completions\x1B[0m\x1B[0J\x1B[1A\x1B[5G"
+send: "\r"
+said: "\x1B[5G\x1B[0J\x1B[5G"
+
+[the names are looked at and left]
+card: fat32
+send: "s\t"
+said: "s\n\r\x1B[7msrc                           \x1B[0mstorage                       start_rpc_session             \r\nsleep                         sysctl                        \x1B[0J\x1B[2A\x1B[5G"
+send: "\x03"
+said: "\x1B[5G\x1B[0J\x1B[5G^C\r\n>: "
+send: "\r"
+said: "\r\n>: "
+
+[escape alone]
+card: fat32
+send: "dat"
+said: "dat"
+send: "\x1B"
+said: ""
+send: "e\r"
+said: "e\r\n2026-12-25 18:05:09 5\r\n>: "
+
+[exit]
+card: fat32
+send: "exit\r"
+said: "exit\r\n"
+
+[a session starts and ends]
+card: fat32
+send: "start_rpc_session\r"
+said: "start_rpc_session\r\n"
