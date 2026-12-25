@@ -228,3 +228,57 @@ output: "= [zork] is not defined\nat s.js:1\n"
 
 [A text is found also when memory is cleaned up in the middle of the search.]
 output: "143\n= undefined\n"
+
+[A script calls no function of the firmware by its name.]
+output: "= bad ffi signature: \"void furi_hal_vibro_on(bool)\": resolver is not set, call mjs_set_ffi_resolver\nat s.js:2\n"
+
+[Nor does it get the address of anything in memory.]
+output: "= (crash)\n"
+
+[`case` is named with its line.]
+output: "= [case] is not implemented\n"
+
+[`default` is named with its line.]
+output: "= parse error: [default: s]\nat s.js:1\n"
+
+[`delete` is named with its line.]
+output: "= [delete] is not implemented\n"
+
+[`do` is named with its line.]
+output: "= [do] is not implemented\n"
+
+[`instanceof` is named with its line.]
+output: "= [instanceof] is not implemented\n"
+
+[`new` is named with its line.]
+output: "= [new] is not implemented\n"
+
+[`switch` is named with its line.]
+output: "= [switch] is not implemented\n"
+
+[`throw` is named with its line.]
+output: "= [throw] is not implemented\n"
+
+[`try` is named with its line.]
+output: "= [try] is not implemented\n"
+
+[`catch` is named with its line.]
+output: "= [catch] is not implemented\n"
+
+[`finally` is named with its line.]
+output: "= parse error: [finally { ]\nat s.js:1\n"
+
+[`with` is named with its line.]
+output: "= [with] is not implemented\n"
+
+[A whole number has no `n` after it.]
+output: "= [n] is not defined\nat s.js:1\n"
+
+[The word that is not there is named also in the middle of an `import`.]
+output: "= [with] is not implemented\n"
+
+[So it is in `new.target`.]
+output: "= parse error: [new.target]\nat s.js:1\n"
+
+[`\u` has four digits.]
+output: "\"\\x00{41}\"\n= undefined\n"

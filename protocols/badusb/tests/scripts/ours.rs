@@ -45,6 +45,10 @@ fn a_check_finds_each_problem_where_it_is() {
         ("DELAY soon", Some(Trouble::Fault(Fault::NotANumber))),
         ("DELAY 4294967296", Some(Trouble::Fault(Fault::NumberTooBig))),
         ("ALTCHAR 01234567890", Some(Trouble::Fault(Fault::NumberTooBig))),
+        ("STRING_DELAY soon", Some(Trouble::Fault(Fault::NotANumber))),
+        ("DEFAULT_STRING_DELAY", Some(Trouble::Fault(Fault::MissingValue))),
+        ("GLOBE HELLO", Some(Trouble::Fault(Fault::Unknown))),
+        ("RELEASE HELLO", Some(Trouble::Fault(Fault::Unknown))),
         ("GUI \u{e7}", Some(Trouble::Fault(Fault::NoKey('\u{e7}')))),
         ("STRING the last line has no end", None),
     ];

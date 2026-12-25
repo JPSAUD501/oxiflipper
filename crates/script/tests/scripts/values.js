@@ -242,3 +242,6 @@ let a = [1, 2]; show(a["1"], a["1.0"], a[1.0], a[0.9], a["length"], a["nope"]);
 
 //--
 let a = []; a["3"] = 1; show(a.length, a);
+
+//--
+let a = [1]; show(a.map, a.filter, a.join, a.forEach, a.indexOf, a.slice, a.pop, a.shift, a.concat, a.sort);

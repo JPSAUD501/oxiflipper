@@ -881,6 +881,8 @@ fn a_message_that_is_not_understood_ends_nothing_and_one_that_is_none_ends_the_s
     device.send(id, old(4, Content::SystemPingResponse(system::PingResponse { data: vec![] })));
     device.send(id, old(5, Content::SystemFactoryResetRequest(system::FactoryResetRequest {})));
     device.send(id, key(6, 6, 0));
+    // Only a file comes in parts.
+    device.send(id, Main { has_next: true, ..old(7, Content::SystemPingRequest(Default::default())) });
     let unknown = Status::ErrorNotImplemented;
     let expected = [
         (2, Status::ErrorInvalidParameters),
@@ -888,20 +890,24 @@ fn a_message_that_is_not_understood_ends_nothing_and_one_that_is_none_ends_the_s
         (4, unknown),
         (5, unknown),
         (6, Status::ErrorInvalidParameters),
+        (7, Status::ErrorInvalidParameters),
     ];
     assert_eq!(device.statuses(id), expected);
     // The same for ours: an operation of a newer program.
     device.send_bytes(id, &[10, 0x08, 7, 0xE2, 0x12, 5, 0x0A, 3, 0x9A, 0x06, 0]);
     assert_eq!(device.replies(id), [(7, json!({ "code": "UNSUPPORTED", "retry": "NEVER", "job": 0 }))]);
 
-    // Its answer goes out first, and nothing more is heard.
-    assert_eq!(device.send_bytes(id, &[3, 0x2A, 9, 0]), []);
-    assert_eq!(device.send(id, delete(8, "/ext/a")), []);
-    let mut room = [0; 64];
-    let length = device.link.take(id, &mut room);
-    let said = Main::decode_length_delimited(&room[..length]).expect("a message");
-    assert_eq!((said.command_id, said.command_status()), (0, Status::ErrorDecode));
-    assert_eq!(device.settle(), [Did::Close(id)]);
+    // One that is cut, and one with nothing in it. Its answer goes out first, and nothing more is heard.
+    for none in [&[3, 0x2A, 9, 0][..], &[2, 0x08, 9]] {
+        let id = device.paired();
+        assert_eq!(device.send_bytes(id, none), []);
+        assert_eq!(device.send(id, delete(8, "/ext/a")), []);
+        let mut room = [0; 64];
+        let length = device.link.take(id, &mut room);
+        let said = Main::decode_length_delimited(&room[..length]).expect("a message");
+        assert_eq!((said.command_id, said.command_status()), (0, Status::ErrorDecode));
+        assert_eq!(device.settle(), [Did::Close(id)]);
+    }
 }
 
 #[test]

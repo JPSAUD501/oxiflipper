@@ -439,3 +439,97 @@ two"; zork;
 let wrong = 0; for (let i = 0; i < 1000; i++) { if (("0" + "Flipper").indexOf("Flipper") !== 1) { wrong++; } } show(wrong);
 //> 0
 //> = undefined
+
+//-- A script calls no function of the firmware by its name.
+let vibrate = true;
+let vibro_on = ffi("void furi_hal_vibro_on(bool)");
+vibro_on(vibrate);
+//> = [ffi] reaches into the firmware, which a script cannot do here
+//> at s.js:2
+
+//-- Nor does it get the address of anything in memory.
+let b = ArrayBuffer(4);
+b.getPtr();
+//> = [getPtr] reaches into the firmware, which a script cannot do here
+//> at s.js:2
+
+//-- `case` is named with its line.
+case 1: show(1);
+//> = [case] is not implemented
+//> at s.js:1
+
+//-- `default` is named with its line.
+default: show(1);
+//> = [default] is not implemented
+//> at s.js:1
+
+//-- `delete` is named with its line.
+delete show.a;
+//> = [delete] is not implemented
+//> at s.js:1
+
+//-- `do` is named with its line.
+do { } while (false);
+//> = [do] is not implemented
+//> at s.js:1
+
+//-- `instanceof` is named with its line.
+instanceof
+//> = [instanceof] is not implemented
+//> at s.js:1
+
+//-- `new` is named with its line.
+new Foo();
+//> = [new] is not implemented
+//> at s.js:1
+
+//-- `switch` is named with its line.
+switch (1) { }
+//> = [switch] is not implemented
+//> at s.js:1
+
+//-- `throw` is named with its line.
+throw 1;
+//> = [throw] is not implemented
+//> at s.js:1
+
+//-- `try` is named with its line.
+try { } catch (e) { }
+//> = [try] is not implemented
+//> at s.js:1
+
+//-- `catch` is named with its line.
+catch { }
+//> = [catch] is not implemented
+//> at s.js:1
+
+//-- `finally` is named with its line.
+finally { }
+//> = [finally] is not implemented
+//> at s.js:1
+
+//-- `with` is named with its line.
+with ({}) { }
+//> = [with] is not implemented
+//> at s.js:1
+
+//-- A whole number has no `n` after it.
+show(1n);
+//> = parse error: [n);
+//> ]
+//> at s.js:1
+
+//-- The word that is not there is named also in the middle of an `import`.
+import a from "b" with { type: "json" };
+//> = [with] is not implemented
+//> at s.js:1
+
+//-- So it is in `new.target`.
+let f = function() { return new.target; }; f();
+//> = [new] is not implemented
+//> at s.js:1
+
+//-- `\u` has four digits.
+show("\u{41}");
+//> = parse error: ["\u{41}");]
+//> at s.js:1

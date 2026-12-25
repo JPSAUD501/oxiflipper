@@ -404,6 +404,7 @@ fn words(failure: &Failure<Broken>, subject: &str, wrong: Option<Value>) -> Stri
         Fault::TooManyFiles => "too many files".to_owned(),
         Fault::Memory => "out of memory".to_owned(),
         Fault::NotDefined => format!("[{subject}] is not defined"),
+        Fault::OfTheFirmware => format!("[{subject}] reaches into the firmware, which a script cannot do here"),
         Fault::NotCallable => "calling non-callable".to_owned(),
         Fault::NoMember => "type error".to_owned(),
         Fault::NotWritable => "unsupported object type".to_owned(),

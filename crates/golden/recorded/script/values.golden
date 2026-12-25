@@ -240,3 +240,6 @@ output: "2 undefined 2 undefined 2 undefined\n= undefined\n"
 
 [80]
 output: "4 [undefined, undefined, undefined, 1]\n= undefined\n"
+
+[81]
+output: "undefined undefined undefined undefined undefined undefined undefined undefined undefined undefined\n= undefined\n"
