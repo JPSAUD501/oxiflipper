@@ -220,7 +220,7 @@ fn what_the_second_core_says_about_itself() {
     assert_eq!(check(0x0114_0001, 2), Err(Unfit::OtherKind));
     assert_eq!(running(0, 0).stack, None);
     // The same, as the installer says it.
-    let found = Found::read(&[0xA944_56B9, 0, 0, 0x0102_0000, 0, 0x0114_0001, 0, LIGHT]);
+    let found = Found::read(&[0xA946_56B9, 0, 0, 0x0102_0000, 0, 0x0114_0001, 0, LIGHT]);
     assert_eq!(found.installer, Version { major: 1, minor: 2, patch: 0 });
     assert!(matches!(found.stack, Some(Stack { version: Version { major: 1, minor: 20, patch: 0 }, .. })));
 }

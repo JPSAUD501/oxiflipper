@@ -142,7 +142,7 @@ impl Found {
     /// From the place in the shared memory where the second core writes it. The installer writes the same in another
     /// order, and says so in the first word.
     pub const fn read(words: &[u32; Self::WORDS]) -> Self {
-        const BY_THE_INSTALLER: u32 = 0xA944_56B9;
+        const BY_THE_INSTALLER: u32 = 0xA946_56B9;
         let (installer, installer_memory, version, memory, kind) = match *words {
             [BY_THE_INSTALLER, _, _, installer, installer_memory, version, memory, kind] => {
                 (installer, installer_memory, version, memory, kind)
