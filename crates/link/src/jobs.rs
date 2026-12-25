@@ -26,7 +26,6 @@ pub enum End {
 pub(crate) struct Job {
     pub number: u32,
     pub operation: Operation,
-    pub session: SessionId,
     pub by: Actor,
     pub state: JobState,
     /// Why it stopped or failed.
@@ -97,14 +96,13 @@ impl Jobs {
     }
 
     /// Starts one, when none runs. It takes the place of the oldest that is kept, whose last event is given back.
-    pub fn start(&mut self, operation: Operation, session: SessionId, by: Actor, entry: u32, now: u64) -> (u32, u32) {
+    pub fn start(&mut self, operation: Operation, by: Actor, entry: u32, now: u64) -> (u32, u32) {
         self.last += 1;
         let place = &mut self.kept[self.last as usize % MOST];
         let lost = place.as_ref().map_or(0, |job| job.event);
         *place = Some(Job {
             number: self.last,
             operation,
-            session,
             by,
             state: JobState::Running,
             code: ProblemCode::None,
@@ -155,7 +153,7 @@ impl Jobs {
     /// Whether it sends for a program that has to be there. What reads may finish and waits for the program to come back,
     /// and what writes a tag must not leave half of it.
     pub fn sends(&self, session: SessionId) -> bool {
-        self.running().is_some_and(|job| job.session == session && job.operation.effect() == Effect::Sends)
+        self.running().is_some_and(|job| job.by.session == session && job.operation.effect() == Effect::Sends)
     }
 
     pub fn progress(&mut self, number: u32, done: u32, total: u32) -> bool {

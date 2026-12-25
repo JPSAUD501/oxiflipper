@@ -420,13 +420,13 @@ fn back_takes_what_a_program_holds() {
     assert_eq!(device.statuses(id), [(6, Status::ErrorBusy)]);
     assert!(device.link.acting().is_none() && !device.link.stop());
 
-    // A key that could not be pressed is not held.
+    // A key that could not be pressed is not held, and goes up if another program had it.
     device.link.let_go_on();
     let did = device.send(id, key(7, 4, 0));
     let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
     assert_eq!(device.link.say(ticket, CommandStatus::Error, SaidMainContent::Empty, false), Ok(()));
     device.now += 60_000;
-    assert_eq!(device.settle(), []);
+    assert_eq!(device.settle(), [Did::Release(InputKey::Ok)]);
     assert!(device.link.acting().is_none());
 }
 
@@ -1180,4 +1180,127 @@ fn what_goes_wrong_later_comes_again_for_the_card() {
     device.link.end(1, End::Failed(ProblemCode::NotFound), JobFound::Unknown);
     let again = device.link.history(first.change).next().expect("the same entry");
     assert_eq!((again.number, again.problem), (first.number, ProblemCode::NotFound));
+
+    // Whoever keeps them stops after any of them, and goes on from there.
+    device.ask(id, 3, "signal.send", send_signal());
+    device.does(id, delete(4, "/ext/a"));
+    device.link.end(2, End::Failed(ProblemCode::NotFound), JobFound::Unknown);
+    let kept: Vec<_> = device.link.history(0).map(|entry| (entry.number, entry.change)).collect();
+    assert_eq!(kept, [(1, 2), (3, 4), (2, 5)]);
+}
+
+#[test]
+fn a_second_program_with_the_same_name_takes_the_place_of_the_first() {
+    for is_stopped in [true, false] {
+        let mut device = Device::new();
+        let first = device.link.open(ActorWay::Bluetooth, ASKS).expect("a free place");
+        device.ask(first, 1, "pair", json!({ "program": "claude" }));
+        device.link.decide(Decision::Yes(TOKEN));
+        device.ask(first, 2, "events.follow", json!({}));
+        device.does(first, key(3, 4, 0));
+        let file = device.starts_file(first, 4);
+        assert_eq!(device.ask(first, 5, "tag.read", json!({})), [Did::Start(1)]);
+        let taken = [Did::Stop(1), Did::Abandon(file), Did::Release(InputKey::Ok)];
+        if is_stopped {
+            assert!(device.link.stop());
+            assert_eq!(device.settle(), taken);
+        }
+
+        let second = device.link.open(ActorWay::Usb, ASKS).expect("a free place");
+        device.ask(second, 1, "pair", json!({ "program": "claude" }));
+        device.link.decide(Decision::Yes([8; 16]));
+        assert_eq!(device.settle(), if is_stopped { &[][..] } else { &taken });
+        device.link.end(1, End::Stopped, JobFound::Unknown);
+        device.received(first);
+
+        // The first is nobody now, also when it asks for the secret again.
+        device.link.screen_changed(1);
+        assert_eq!(device.received(first), []);
+        assert_eq!(device.ask(first, 6, "signal.send", send_signal()), []);
+        assert_eq!(device.replies(first)[0].1["code"], "NOT_PAIRED");
+        assert_eq!(device.ask(first, 7, "pair", json!({ "program": "claude" })), [Did::Ask("claude".into(), Some(0))]);
+        assert_eq!(device.replies(first), []);
+        // The person said yes to the second after they stopped the first.
+        assert_eq!(device.ask(second, 2, "signal.send", send_signal()), [Did::Start(2)]);
+    }
+}
+
+#[test]
+fn back_holds_a_program_that_says_who_it_is_only_later() {
+    let manners = Manners { asks: false, works_locked: false };
+    let mut device = Device::new();
+    let id = device.paired_as("claude", TOKEN, manners);
+    device.link.close(id);
+    let id = device.link.open(ActorWay::Usb, manners).expect("a free place");
+    device.ask(id, 1, "tag.read", json!({}));
+    device.ask(id, 2, "hello", json!({ "program": "claude", "token": "BwcHBwcHBwcHBwcHBwcHBw==" }));
+    assert!(device.link.stop());
+    assert_eq!(device.settle(), [Did::Stop(1)]);
+    device.link.end(1, End::Stopped, JobFound::Unknown);
+    assert_eq!(device.ask(id, 3, "signal.send", send_signal()), []);
+}
+
+#[test]
+fn back_holds_every_way_that_a_program_comes_by_later() {
+    let manners = Manners { asks: false, works_locked: false };
+    let mut device = Device::new();
+    let usb = device.paired_as("claude", TOKEN, manners);
+    device.does(usb, key(2, 4, 0));
+    assert!(device.link.stop());
+    device.settle();
+    let phone = device.link.open(ActorWay::Bluetooth, manners).expect("a free place");
+    device.does(phone, key(1, 4, 0));
+    // Only now it says that it is the one that was stopped, and what it began before that ends too.
+    let hello = json!({ "program": "claude", "token": "BwcHBwcHBwcHBwcHBwcHBw==" });
+    assert_eq!(device.ask(phone, 2, "hello", hello), [Did::Release(InputKey::Ok)]);
+    device.link.close(phone);
+    // The second time it does not say who it is.
+    let phone = device.link.open(ActorWay::Bluetooth, manners).expect("a free place");
+    assert_eq!(device.send(phone, key(2, 4, 0)), []);
+}
+
+#[test]
+fn back_holds_a_program_that_has_a_name_and_no_pairing() {
+    let mut device = Device::new();
+    let id = device.link.open(ActorWay::Usb, Manners { asks: false, works_locked: false }).expect("a free place");
+    device.ask(id, 1, "hello", json!({ "program": "claude" }));
+    device.does(id, key(2, 4, 0));
+    assert!(device.link.stop());
+    assert_eq!(device.settle(), [Did::Release(InputKey::Ok)]);
+    assert_eq!(device.send(id, key(3, 4, 0)), []);
+    device.link.let_go_on();
+    assert!(matches!(device.send(id, key(4, 4, 0))[..], [Did::Do(_)]));
+}
+
+#[test]
+fn a_yes_that_makes_a_program_another_one_takes_what_it_had() {
+    let mut device = Device::new();
+    let id = device.paired();
+    device.link.close(id);
+    let id = device.connect();
+    device.ask(id, 1, "pair", json!({ "program": "other" }));
+    device.ask(id, 2, "hello", json!({ "program": "claude", "token": "BwcHBwcHBwcHBwcHBwcHBw==" }));
+    device.does(id, key(3, 4, 0));
+    device.link.decide(Decision::Yes([8; 16]));
+    assert_eq!(device.settle(), [Did::Release(InputKey::Ok)]);
+}
+
+#[test]
+fn a_key_is_of_the_program_that_pressed_it_last() {
+    for lets_go in [true, false] {
+        let mut device = Device::new();
+        let first = device.paired();
+        let second = device.paired_as("codex", [8; 16], ASKS);
+        device.does(first, key(2, 4, 0));
+        let up = if lets_go { device.send(first, key(3, 4, 1)) } else { vec![] };
+        let down = device.send(second, key(2, 4, 0));
+        if lets_go {
+            device.done(&up);
+        }
+        device.link.close(first);
+        assert_eq!(device.settle(), []);
+        device.done(&down);
+        device.link.close(second);
+        assert_eq!(device.settle(), [Did::Release(InputKey::Ok)]);
+    }
 }

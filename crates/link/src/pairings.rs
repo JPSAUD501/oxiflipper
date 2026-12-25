@@ -56,18 +56,13 @@ impl Pairings {
         self.list[paired.0]
     }
 
-    /// Where a program with this name goes: in its old place, as it lost its token, or in a free one.
-    fn place_for(&self, program: &Program) -> Option<usize> {
-        let is_its_own = |pairing: &Option<Pairing>| pairing.is_some_and(|pairing| pairing.program == *program);
-        self.list.iter().position(is_its_own).or_else(|| self.list.iter().position(Option::is_none))
-    }
-
+    /// In a free place, or in that of the one with this name, which has to go first.
     pub fn has_room_for(&self, program: &Program) -> bool {
-        self.place_for(program).is_some()
+        self.list.iter().any(|pairing| pairing.is_none_or(|pairing| pairing.program == *program))
     }
 
     pub fn add(&mut self, pairing: Pairing) -> Option<Paired> {
-        let place = self.place_for(&pairing.program)?;
+        let place = self.list.iter().position(Option::is_none)?;
         self.list[place] = Some(pairing);
         self.held[place] = false;
         Some(Paired(place))

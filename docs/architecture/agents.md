@@ -28,13 +28,13 @@ The `.proto` files say it all: the messages, how large each text can be, and for
 | micropb 0.8.0 | 44.5 KB | 6,584 bytes |
 | Ours | 16.2 KB | 48 bytes |
 
-Both write a full reader and writer for every message. Ours has one of each, and a message only adds which fields it has. It also has no code to write what the device only hears, nor to read what it only says, and what it reads stays in the frame that it came in. `crates/link` with all of that takes 42.5 KB, in a test program that calls everything, and 8.8 KB of RAM for two sessions. Optimizing these crates for size alone (`opt-level = "z"`) would take 4.5 KB off.
+Both write a full reader and writer for every message. Ours has one of each, and a message only adds which fields it has. It also has no code to write what the device only hears, nor to read what it only says, and what it reads stays in the frame that it came in. `crates/link` with all of that takes 42.3 KB, in a test program that calls everything, and 8.8 KB of RAM for two sessions. Optimizing these crates for size alone (`opt-level = "z"`) would take 3.6 KB off.
 
 ## Who may act
 
 **The pairing is the consent.** A person pairs an agent once, on the device. From then on it reads, writes, erases and sends without a question. What protects the person is described in [Architecture](overview.md): the display says who acts, and Back stops it.
 
-**The question can be recognized.** The program picks four digits, and both show them, so a yes goes to the program that the person is looking at. A name comes only in plain ASCII, because one letter can look like another. The question stands for a minute. A no is final for that cable or phone until the person plugs it in again or opens the screen of the connection, so an agent in a loop cannot tire them into a yes. The name says which program it is: another one that is paired with the same name takes the place of the first.
+**The question can be recognized.** The program picks four digits, and both show them, so a yes goes to the program that the person is looking at. A name comes only in plain ASCII, because one letter can look like another. The question stands for a minute. A no is final for that cable or phone until the person plugs it in again or opens the screen of the connection, so an agent in a loop cannot tire them into a yes. The name says which program it is: another one that is paired with the same name takes the place of the first, which loses all that it had, as if the person took its pairing back.
 
 **A paired program proves itself with a secret of 16 random bytes.** A challenge would keep the secret off the wire, but whoever can read the wire on that computer can also read the file with the secret, and a hash costs flash. The device keeps it in the internal memory and never on the card, which anyone can take out.
 
@@ -44,13 +44,13 @@ Both write a full reader and writer for every message. Ours has one of each, and
 
 **Two things no program gets on a locked device, whatever the person allowed.** A question goes away when the device locks, and none comes until it is unlocked, or whoever has it in their hand could say yes. The one who asked is told `LOCKED`. And the keys are the device's, also when a program has the display, or the passcode would go to that program. Upstream does the same with the keys (**Read**).
 
-**What a program has goes on after its request was answered.** It can hold a key, draw the display and lead an app, and a key that is held can be what sends. So it acts for as long as it has one of these, however long it says nothing. All of it is taken back in one place, `take_back`: when the person presses Back, when the device locks, when a pairing is taken back, when a program says that it is another one and when the connection ends. Something counts as given back only once the device did it. Whatever else a program can go on having belongs there too.
+**What a program has goes on after its request was answered.** It can hold a key, draw the display and lead an app, and a key that is held can be what sends. So it acts for as long as it has one of these, however long it says nothing. All of it is taken back in one place, `take_back`: when the person presses Back, when the device locks, when a pairing is taken back or replaced, when a program says that it is another one and when the connection ends. Something counts as given back only once the device did it. A key that two programs press is of the one that pressed it last. Whatever else a program can go on having belongs there too.
 
 **An app is led from the moment that a program asks for it,** and not only once it says that it is ready, or Back in between would stop nothing. It is led when it is started with the arguments `RPC`, as in upstream. Only the program that leads it can press its buttons, load a file or end it. One that is started with other arguments only runs, and is the person's.
 
 **The pins and the 5 V output are not in `take_back` yet.** What a program set stays after Back, the lock and the end of the connection, as in upstream. The link does not know what a pin was before, so whoever writes that area has to bring it, and until then Back does not stop a motor on the header.
 
-**Back holds the program that it stopped.** What it asked for ends, with an answer that says so, what it has is taken back, and it can only read until the person lets it go on, also when it connects again. If Back only ended the job, an agent that tries again would undo it. It is not enough to come back without saying who it is: whoever is not paired is held too, on every way that the program was connected. When several act, each Back stops another one, also while the first takes its time to end. Something like erasing a folder ends as soon as nothing is left half done, so a part of it may be gone.
+**Back holds the program that it stopped.** What it asked for ends, with an answer that says so, what it has is taken back, and it can only read until the person lets it go on, also when it connects again. If Back only ended the job, an agent that tries again would undo it. It is not enough to come back without saying who it is: whoever is not paired is held too, on every way that the program is connected or comes by later. When it is paired again it may act, as the person said yes to that after they stopped it. When several act, each Back stops another one, also while the first takes its time to end. Something like erasing a folder ends as soon as nothing is left half done, so a part of it may be gone.
 
 **Back stays a key for an old app, which never says what it is.** Someone who uses the phone as a remote control presses Back all the time, and must not be shut out for it. So `Link::stop` stops nothing then, and the shell does what Back does on that screen: it leaves it, and ends what the screen sends. An app that the phone leads is such a screen. When the phone has the display, a short Back goes to it like any other key, and one that is held takes the display from it.
 
@@ -62,7 +62,7 @@ Both write a full reader and writer for every message. Ours has one of each, and
 
 **An event says what is true now.** Only the last change of each thing is kept. Nothing fills up, and a slow program gets fewer events and not old ones. The picture of the display goes out only when no answer waits.
 
-**What was done is written down before it is done.** The record has who, what and on which file, and whether it failed. The last twelve are in memory, and the firmware can take each one to the card. One that goes wrong after that comes again, with the same number.
+**What was done is written down before it is done.** The record has who, what and on which file, and whether it failed. The last twelve are in memory, and the firmware can take each one to the card, in the order in which they changed. One that goes wrong after that comes again, with the same number.
 
 **Numbers start again with the device.** Those of jobs, events and the record do, so `hello` says a `boot` that is another one each time. A program that sees another `boot` forgets the numbers that it had.
 
@@ -71,7 +71,7 @@ Both write a full reader and writer for every message. Ours has one of each, and
 ## Where we are not like upstream
 
 - An unknown message, or one with a value that makes no sense, gets an error, and the session goes on. Upstream ends it. Bytes that are no message at all still end it, as nobody knows where the next one starts.
-- When a write fails halfway, the parts that still come are ignored. Upstream opens the file again, empties it, and answers a second time. It fails too when a part of it is too long or makes no sense: a file with a hole is not a file.
+- When a write fails halfway, the parts that still come are ignored. Upstream opens the file again, empties it, and answers a second time. It fails too when a part of it is too long or makes no sense: a file with a hole is not a file. A program that stops sending after the error, without a last part, has to take another `command_id` for its next file. With the same one it looks like the rest of the first, and nobody answers it.
 - A part of the old protocol that the device does not have yet answers `ERROR_NOT_IMPLEMENTED`, which the apps know. In ours it is `UNSUPPORTED`.
 
 Two things of upstream do not match its own definitions, and whoever writes those areas has to know them: the codes of `UpdateResponse` are one off from 7 on, and an error of a pin comes with no content.
@@ -91,4 +91,4 @@ None of this exists yet, and `screen.*` answers `UNSUPPORTED` until it does.
 - **The question of a pairing,** with the program, the way it came by and the four digits.
 - **Who acts,** on every screen, for as long as `Link::acting` says so.
 - **An app that a program leads.** It says when it is ready and when it closed with `Link::app_is`, and gives data with `Link::app_says`, as the phone apps wait for that without asking. `Order::LeaveApp` says that nobody leads it any more, also while it is still starting, and then it stops what it does and closes.
-- **Back goes to `Link::stop` first,** then to `Link::key`, and only then is it a key of the screen. The person needs a place to let the program go on, and a list of the pairings to take one back.
+- **Back goes to `Link::stop` first,** then to `Link::key`, and only then is it a key of the screen. One press of Back does one thing: once it stopped a program or took the display, the shell drops what still comes of that press, its release too. If not, it would also stop the next program or leave a screen. The person needs a place to let the program go on, and a list of the pairings to take one back.

@@ -2,6 +2,8 @@
 
 //! What was done from outside. It is the only trace that a person has of what an agent did while nobody looked.
 
+use core::iter;
+
 use oxiflipper_protocol::oxi::{Actor, HistoryReadResultEntry, ProblemCode};
 
 use crate::{pairings::Who, words::Words};
@@ -73,6 +75,15 @@ impl History {
 
     fn get(&mut self, number: u32) -> Option<&mut Entry> {
         self.entries[number as usize % MOST].as_mut().filter(|entry| entry.number == number)
+    }
+
+    /// The ones that changed after a change, in the order in which they did.
+    pub fn changed_after(&self, change: u32) -> impl Iterator<Item = &Entry> {
+        let next = move |change| {
+            let newer = self.entries.iter().flatten().filter(|entry| entry.change > change);
+            newer.min_by_key(|entry| entry.change)
+        };
+        iter::successors(next(change), move |entry| next(entry.change))
     }
 
     /// The ones before a number, the last one first. 0 is for all of them.
