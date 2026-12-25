@@ -697,6 +697,44 @@ fn one_job_at_a_time_and_none_forever() {
 }
 
 #[test]
+fn a_job_of_the_person_has_a_number_like_any_other() {
+    let mut device = Device::new();
+    let id = device.paired();
+    assert_eq!(device.ask(id, 2, "events.follow", json!({})), []);
+    let job = device.link.begin("infrared.learn").expect("nothing else runs");
+    device.received(id);
+
+    // It is in the way of a program, which hears its number and can look at it.
+    assert_eq!(device.ask(id, 3, "tag.read", json!({})), []);
+    let busy = &device.replies(id)[0].1;
+    assert_eq!((&busy["code"], &busy["job"]), (&json!("BUSY"), &json!(job)));
+    device.ask(id, 4, "job.get", json!({ "job": job }));
+    let found = &device.replies(id)[0].1;
+    assert_eq!((&found["operation"], &found["by"]), (&json!("infrared.learn"), &json!(null)));
+
+    // Nobody acts for a program, so Back is a key. The lock and the end of a link are not about it either.
+    assert_eq!(device.acting(), None);
+    device.link.set_locked(true);
+    device.link.set_locked(false);
+    device.link.close(id);
+    assert!(!device.settle().contains(&Did::Stop(job)));
+
+    device.link.end(job, End::Done, JobFound::default());
+    let id = device.paired();
+    let [Did::Start(next)] = device.ask(id, 2, "tag.read", json!({}))[..] else { panic!("it starts") };
+    assert_eq!(next, job + 1);
+    assert_eq!(device.link.begin("infrared.learn"), Err(next));
+}
+
+#[test]
+fn a_program_can_stop_a_job_of_the_person() {
+    let mut device = Device::new();
+    let id = device.paired();
+    let job = device.link.begin("infrared.learn").expect("nothing else runs");
+    assert_eq!(device.ask(id, 2, "job.stop", json!({ "job": job })), [Did::Stop(job)]);
+}
+
+#[test]
 fn a_slow_program_gets_the_last_event_of_each_thing() {
     let mut device = Device::new();
     let id = device.paired();

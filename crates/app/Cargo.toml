@@ -1,0 +1,14 @@
+[package]
+name = "oxiflipper-app"
+description = "Runs the jobs, one at a time, with no knowledge of the hardware"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-ports.workspace = true
+
+[lints]
+workspace = true

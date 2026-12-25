@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Work that goes on after its answer. One runs at a time, as the radios and the memory have one owner.
+//! Work that goes on after its answer. One runs at a time, as the radios and the memory have one owner. What the person
+//! starts with the keys is here too, so that a number means the same job everywhere.
 
 use core::array;
 
@@ -25,15 +26,18 @@ pub enum End {
 
 pub(crate) struct Job {
     pub number: u32,
-    pub operation: Operation,
-    pub by: Actor,
+    /// As [`Operation::name`] has it.
+    operation: &'static str,
+    /// None is the person, with the keys.
+    pub by: Option<Actor>,
+    is_sent: bool,
     pub state: JobState,
     /// Why it stopped or failed.
     pub code: ProblemCode,
     done: u32,
     total: u32,
-    /// When it has run for as long as it may.
-    ends_at: u64,
+    /// When it has run for as long as it may. The person sees theirs, and knows how long it may take.
+    ends_at: Option<u64>,
     /// The hardware was told to stop.
     is_told: bool,
     /// Where it is in the record.
@@ -46,6 +50,30 @@ pub(crate) struct Job {
 }
 
 impl Job {
+    fn new(operation: &'static str, now: u64) -> Self {
+        Self {
+            number: 0,
+            operation,
+            by: None,
+            is_sent: false,
+            state: JobState::Running,
+            code: ProblemCode::None,
+            done: 0,
+            total: 0,
+            ends_at: None,
+            is_told: false,
+            entry: 0,
+            event: 0,
+            changed_at: now,
+            found: [0; LARGEST_FOUND],
+            found_length: 0,
+        }
+    }
+
+    pub fn is_by(&self, session: SessionId) -> bool {
+        self.by.as_ref().is_some_and(|by| by.session == session)
+    }
+
     pub fn runs(&self) -> bool {
         matches!(self.state, JobState::Running | JobState::Stopping)
     }
@@ -54,8 +82,8 @@ impl Job {
     pub fn as_event(&self) -> Message<'_> {
         Message {
             job: self.number,
-            operation: self.operation.name(),
-            by: Some(actor(&self.by.who)),
+            operation: self.operation,
+            by: self.by.as_ref().map(|by| actor(&by.who)),
             state: self.state,
             done: self.done,
             total: self.total,
@@ -99,34 +127,35 @@ impl Jobs {
         self.kept.iter_mut().flatten().find(|job| job.runs())
     }
 
-    /// Starts one, when none runs. It takes the place of the oldest that is kept, whose last event is given back.
+    /// Starts one for a program, when none runs. It takes the place of the oldest that is kept, whose last event is given
+    /// back.
     pub fn start(&mut self, operation: Operation, by: Actor, entry: u32, now: u64) -> (u32, u32) {
+        self.put(Job {
+            by: Some(by),
+            is_sent: operation.effect() == Effect::Sends,
+            ends_at: Some(now + u64::from(operation.longest_ms().unwrap_or(0))),
+            entry,
+            ..Job::new(operation.name(), now)
+        })
+    }
+
+    /// The same, for the person.
+    pub fn start_for_person(&mut self, operation: &'static str, now: u64) -> (u32, u32) {
+        self.put(Job::new(operation, now))
+    }
+
+    fn put(&mut self, job: Job) -> (u32, u32) {
         self.last += 1;
         let place = &mut self.kept[self.last as usize % MOST];
         let lost = place.as_ref().map_or(0, |job| job.event);
-        *place = Some(Job {
-            number: self.last,
-            operation,
-            by,
-            state: JobState::Running,
-            code: ProblemCode::None,
-            done: 0,
-            total: 0,
-            ends_at: now + u64::from(operation.longest_ms().unwrap_or(0)),
-            is_told: false,
-            entry,
-            event: 0,
-            changed_at: now,
-            found: [0; LARGEST_FOUND],
-            found_length: 0,
-        });
+        *place = Some(Job { number: self.last, ..job });
         (self.last, lost)
     }
 
     /// A pairing is gone, and its place is free for another.
     pub fn forget(&mut self, paired: Paired) {
-        for job in self.kept.iter_mut().flatten() {
-            job.by.paired.take_if(|own| *own == paired);
+        for by in self.kept.iter_mut().flatten().filter_map(|job| job.by.as_mut()) {
+            by.paired.take_if(|own| *own == paired);
         }
     }
 
@@ -151,13 +180,13 @@ impl Jobs {
     }
 
     pub fn ends_at(&self) -> Option<u64> {
-        self.iter().find(|job| job.state == JobState::Running).map(|job| job.ends_at)
+        self.iter().find(|job| job.state == JobState::Running)?.ends_at
     }
 
     /// Whether it sends for a program that has to be there. What reads may finish and waits for the program to come back,
     /// and what writes a tag must not leave half of it.
     pub fn sends(&self, session: SessionId) -> bool {
-        self.running().is_some_and(|job| job.by.session == session && job.operation.effect() == Effect::Sends)
+        self.running().is_some_and(|job| job.is_by(session) && job.is_sent)
     }
 
     pub fn progress(&mut self, number: u32, done: u32, total: u32) -> bool {
