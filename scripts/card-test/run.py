@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Runs firmware/examples/card_test.rs in the emulator with a card, and says whether the files and the display held.
+
+    cargo firmware --example card_test
+    run.py [--walks N] [--pulls N] [--cuts N] target/thumbv7em-none-eabihf/release/examples/card_test CARD
+
+CARD is an image with a file system, and what the test writes stays in it. The firmware saves and reads files without a
+pause, and lets the card hang every few seconds. Meanwhile this
+
+    walks    goes from the home screen to the menu and back, and wants every picture as `cargo screens` draws it
+    pulls    pulls the card out at any moment, and puts it back
+    cuts     ends the emulator at any moment, starts it again, and wants every file that was finished before
+
+It ends with 0 when all of that held, 1 when it did not, and with the other codes of scripts/emulator/boot.py, which it
+uses. OXIFLIPPER_EMULATOR says which emulator.
+"""
+
+import argparse
+import os
+import random
+import signal
+import struct
+import sys
+import time
+from pathlib import Path
+from typing import NamedTuple
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts/emulator"))
+import boot  # noqa: E402
+
+MARK = b"oxi card test 1\0"
+FILES = 12
+PATIENCE = 60
+
+
+class Report(NamedTuple):
+    """The one of the firmware, in its order, up to its lists."""
+
+    millis: int
+    ready: int
+    unread: int
+    saved: int
+    right: int
+    wrong: int
+    gone: int
+    full: int
+    others: int
+    last: int
+    copied: int
+    is_copied: int
+    is_cut: int
+    cuts: int
+    speeds: tuple[int, ...]
+    finished: tuple[int, ...]
+    found: tuple[int, ...]
+
+
+class Bad(Exception):
+    pass
+
+
+class Device(boot.Flipper):
+    def report(self) -> Report:
+        copy = Path(self.scratch.name) / "ram"
+        self.command(f'pmemsave {boot.RAM} {boot.RAM_SIZE} "{copy}"')
+        ram = copy.read_bytes()
+        at = ram.find(MARK)
+        if at < 0:
+            raise Bad("The firmware is not the one of the test.")
+        words = struct.unpack_from(f"<{14 + 12 + 2 * FILES}I", ram, at + len(MARK))
+        return Report(*words[:14], words[14:26], words[26 : 26 + FILES], words[26 + FILES :])
+
+    def until(self, what: str, is_right) -> Report:
+        end = time.monotonic() + PATIENCE
+        while not is_right(report := self.report()):
+            if time.monotonic() > end:
+                raise Bad(f"It never {what}: {report}")
+            self.check()
+            time.sleep(0.02)
+        return report
+
+    def card(self, is_in: bool) -> None:
+        if answer := self.command(f"qom-set /machine sd-card {'on' if is_in else 'off'}").strip():
+            raise Bad(answer)
+
+    def cut(self) -> None:
+        """No warning, as when the battery is pulled."""
+        os.killpg(self.process.pid, signal.SIGKILL)
+        self.process.wait()
+
+
+def judge(report: Report) -> None:
+    if report.wrong or report.others:
+        raise Bad(f"{report.wrong} files were wrong, and {report.others} answers, the last with {report.last}: {report}")
+
+
+def walk(device: Device, count: int) -> None:
+    """While the card has no power the keys still count, and the picture comes after it."""
+    screens = {name: ROOT / f"docs/screens/{name}.landscape.en.png" for name in ("home", "menu")}
+    wanted = {name: boot.read_screen(path) for name, path in screens.items()}
+    device.expect(screens["home"], wanted["home"])
+    device.until("began", lambda report: report.is_copied)
+    for n in range(count):
+        for key, name in (("ok", "menu"), ("back", "home")):
+            if n % 4 == 0:
+                cuts = device.until("let the card hang", lambda report: report.is_cut).cuts
+                device.press(key, 60)
+                if device.report().cuts != cuts:
+                    print("  that key came after the card had its power again")
+            else:
+                device.press(key, 60)
+            device.expect(screens[name], wanted[name])
+    report = device.report()
+    judge(report)
+    print(f"  {count} walks: {report}", flush=True)
+
+
+def pull(device: Device, count: int) -> None:
+    for _ in range(count):
+        time.sleep(random.uniform(0.05, 1.5))
+        device.card(False)
+        time.sleep(random.uniform(0.05, 0.8))
+        before = device.report()
+        device.card(True)
+        report = device.until("came back", lambda report: report.saved > before.saved + 1)
+        judge(report)
+    print(f"  {count} pulls: {device.report()}", flush=True)
+
+
+def start(given: argparse.Namespace) -> Device:
+    device = Device(given.firmware, given.card, [], 20)
+    try:
+        device.start()
+    except BaseException:
+        device.close()
+        raise
+    return device
+
+
+def cut(given: argparse.Namespace) -> None:
+    finished = (0,) * FILES
+    saved = right = 0
+    for n in range(given.cuts + 1):
+        device = start(given)
+        try:
+            report = device.until("read what was there", lambda report: report.is_copied)
+            judge(report)
+            for number, (found, least) in enumerate(zip(report.found, finished)):
+                if found < least + (least > 0):
+                    raise Bad(f"After cut {n}, file {number} has version {found - 1}, and {least} was finished.")
+            time.sleep(random.uniform(0.1, 2))
+            last = device.report()
+            judge(last)
+            finished, saved, right = last.finished, saved + last.saved, right + last.right
+            device.cut()
+        finally:
+            device.close()
+    print(f"  {given.cuts} cuts: {saved} files saved and {right} right", flush=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("firmware", type=Path)
+    parser.add_argument("card", type=Path)
+    parser.add_argument("--walks", type=int, default=12)
+    parser.add_argument("--pulls", type=int, default=10)
+    parser.add_argument("--cuts", type=int, default=10)
+    parser.add_argument("--seed", type=int, default=1, help="for the moments of the pulls and the cuts (1)")
+    given = parser.parse_args()
+    random.seed(given.seed)
+    try:
+        device = start(given)
+        try:
+            walk(device, given.walks)
+            pull(device, given.pulls)
+        finally:
+            device.close()
+        cut(given)
+    except Bad as bad:
+        print(f"BAD {bad}", file=sys.stderr)
+        return 1
+    except boot.Failure as failure:
+        print(failure, file=sys.stderr)
+        return failure.code
+    print("  ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

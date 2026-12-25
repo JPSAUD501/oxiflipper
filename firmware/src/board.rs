@@ -28,7 +28,6 @@ pub struct Board {
     pub display: display::Wires,
     pub keys: keys::Wires,
     pub motor: Output<'static>,
-    #[expect(dead_code, reason = "no driver yet")]
     pub card: Card,
     #[expect(dead_code, reason = "no driver yet")]
     pub usb: Usb,
@@ -47,7 +46,6 @@ pub struct Board {
 }
 
 /// What the SD card has for itself. The rest it takes turns with, as [`DisplayAndCard`] and [`Supply`].
-#[expect(dead_code, reason = "no driver yet")]
 pub struct Card {
     /// Low while there is a card. Its line is the one of Up, so somebody has to look.
     pub detect: Peri<'static, PC10>,

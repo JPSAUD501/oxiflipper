@@ -13,6 +13,7 @@ repository = "https://github.com/JPSAUD501/oxiflipper"
 publish = false
 
 [workspace.dependencies]
+oxiflipper-card = { path = "crates/card" }
 oxiflipper-client = { path = "crates/client" }
 oxiflipper-design = { path = "crates/design" }
 oxiflipper-files = { path = "crates/files" }
@@ -21,6 +22,7 @@ oxiflipper-golden = { path = "crates/golden" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-signal = { path = "crates/signal" }
+oxiflipper-storage = { path = "crates/storage" }
 oxiflipper-turns = { path = "crates/turns" }
 oxiflipper-ui = { path = "crates/ui" }
 # Every Embassy crate comes from this one revision, so they change together. See docs/architecture/overview.md.

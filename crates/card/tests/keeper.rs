@@ -1,0 +1,298 @@
+//! What becomes of a card that goes in, comes out and hangs, with everything that can be dropped halfway. The card is
+//! the one of the tests of the storage, made of the specification.
+
+#![allow(clippy::unwrap_used, reason = "a test that cannot go on has failed")]
+
+use std::{
+    cell::{Cell, RefCell},
+    future::{Future, poll_fn},
+    pin::{Pin, pin},
+    rc::Rc,
+    task::{Context, Poll, Waker},
+};
+
+use embassy_sync::blocking_mutex::raw::NoopRawMutex;
+use oxiflipper_card::{Keeper, Outside, SIZES, State, Step};
+use oxiflipper_storage::{Blocks, Error, Stamp, Storage, System, sd};
+
+#[path = "../../storage/tests/fake_card/mod.rs"]
+mod fake_card;
+
+use fake_card::{Fake, Kind, Socket};
+
+/// The clock moves on by so many microseconds each time that everything was asked to go on.
+const STEP: u32 = 50;
+
+#[derive(Clone)]
+struct World {
+    now: Rc<Cell<u32>>,
+    card: Rc<RefCell<Fake>>,
+}
+
+impl Outside for World {
+    fn has_card(&self) -> bool {
+        !self.card.borrow().is_gone()
+    }
+
+    fn now(&self) -> u32 {
+        self.now.get()
+    }
+
+    fn date(&self) -> Stamp {
+        Stamp { year: 2026, month: 12, day: 25, hour: 13, minute: 7, second: 42 }
+    }
+
+    async fn wait(&self, millis: u32) {
+        let end = self.now.get() + millis * 1000;
+        poll_fn(|_| if self.now.get() >= end { Poll::Ready(()) } else { Poll::Pending }).await;
+    }
+}
+
+type Keep = Keeper<NoopRawMutex, Socket, World>;
+
+struct Bench {
+    world: World,
+    keeper: &'static Keep,
+    /// What the device has as a task.
+    task: RefCell<Pin<Box<dyn Future<Output = ()>>>>,
+}
+
+impl Bench {
+    /// With a card that has a file system and one file, and nothing done yet.
+    fn new() -> Self {
+        let bench = Self::blank(Kind::Large);
+        let mut files = Storage::new(sd::Card::new(Socket(bench.world.card.clone())));
+        fake_card::run(async {
+            files.format("Mine", 1, &mut |_| {}).await.unwrap();
+            let mut save = files.save("tv.ir").await.unwrap();
+            save.write(&[7; 3000]).await.unwrap();
+            save.finish().await.unwrap();
+            files.unmount().await.unwrap();
+        });
+        bench
+    }
+
+    fn blank(kind: Kind) -> Self {
+        let card = Rc::new(RefCell::new(Fake::new(kind)));
+        let world = World { now: Rc::default(), card: card.clone() };
+        let keeper: &'static Keep = Box::leak(Box::new(Keeper::new(Socket(card), world.clone())));
+        Self { world, keeper, task: RefCell::new(Box::pin(async { keeper.run().await })) }
+    }
+
+    /// Runs the keeper beside this, until it is done or for so many milliseconds.
+    fn run_for<T>(&self, millis: u32, future: impl Future<Output = T>) -> Option<T> {
+        let mut future = pin!(future);
+        let mut context = Context::from_waker(Waker::noop());
+        let end = self.world.now.get() + millis * 1000;
+        while self.world.now.get() < end {
+            if let Poll::Ready(value) = future.as_mut().poll(&mut context) {
+                return Some(value);
+            }
+            assert!(self.task.borrow_mut().as_mut().poll(&mut context).is_pending());
+            self.world.now.set(self.world.now.get() + STEP);
+        }
+        None
+    }
+
+    fn run<T>(&self, future: impl Future<Output = T>) -> T {
+        self.run_for(60_000, future).unwrap()
+    }
+
+    fn pass(&self, millis: u32) {
+        self.run_for(millis, std::future::pending::<()>());
+    }
+
+    fn pull_out(&self) {
+        self.world.card.borrow_mut().faults.gone_after = Some(0);
+        fake_card::run(async { sd::Slot::power_cycle(&mut Socket(self.world.card.clone())).await });
+    }
+
+    fn put_in(&self) {
+        self.world.card.borrow_mut().faults.gone_after = None;
+    }
+
+    fn is_ready(&self) -> bool {
+        matches!(self.keeper.state(), State::Ready { .. })
+    }
+
+    fn has(&self, path: &str) -> Result<(), Error> {
+        self.run(async { self.keeper.files().await.stat(path).await.map(|_| ()) })
+    }
+}
+
+#[test]
+fn a_card_is_there_when_it_is_put_in_and_only_then() {
+    let bench = Bench::new();
+    bench.pull_out();
+    bench.pass(1000);
+    assert_eq!((bench.keeper.state(), bench.has("tv.ir")), (State::Empty, Err(Error::Gone)));
+    let mut changes = bench.keeper.changes().unwrap();
+    for _ in 0..2 {
+        bench.put_in();
+        let states = bench.run(async { [changes.changed().await, changes.changed().await] });
+        assert!(matches!(states, [State::Starting, State::Ready { identity, .. }] if identity.serial() == 7));
+        assert_eq!(bench.has("tv.ir"), Ok(()));
+        bench.pull_out();
+        assert_eq!(bench.run(changes.changed()), State::Empty);
+        assert_eq!(bench.has("tv.ir"), Err(Error::Gone));
+    }
+}
+
+#[test]
+fn a_card_pulled_out_in_the_middle_of_a_save_keeps_what_was() {
+    let bench = Bench::new();
+    bench.pass(1000);
+    for bytes in (0..60_000).step_by(1777) {
+        let before = bench.run(async { bench.keeper.files().await.stat("tv.ir").await.unwrap().size });
+        let now = bench.world.card.borrow().bytes;
+        bench.world.card.borrow_mut().faults.gone_after = Some(now + bytes);
+        let saved = bench.run(async {
+            let mut files = bench.keeper.files().await;
+            let mut save = files.save("tv.ir").await?;
+            for part in 0..40 {
+                save.write(&[part; 900]).await?;
+            }
+            save.finish().await
+        });
+        bench.pull_out();
+        bench.pass(1000);
+        assert_eq!(bench.keeper.state(), State::Empty);
+        bench.put_in();
+        bench.pass(1000);
+        let after = bench.run(async { bench.keeper.files().await.stat("tv.ir").await.unwrap().size });
+        let new = 40 * 900;
+        assert!(after == new || saved.is_err() && after == before, "{bytes}: {saved:?}, {before} and then {after}");
+        // The next one starts from a small file again.
+        bench.run(async {
+            let mut files = bench.keeper.files().await;
+            files.save("tv.ir").await.unwrap().finish().await.unwrap();
+        });
+    }
+}
+
+/// It lost its power, or hangs, and nobody touched it.
+#[test]
+fn a_card_that_hangs_comes_back_by_itself() {
+    let bench = Bench::new();
+    bench.pass(1000);
+    fake_card::run(async { sd::Slot::power_cycle(&mut Socket(bench.world.card.clone())).await });
+    assert_eq!(bench.run(async { bench.keeper.files().await.make_folder("new").await }), Err(Error::Gone));
+    bench.pass(1000);
+    assert!(bench.is_ready());
+    assert_eq!(bench.has("tv.ir"), Ok(()));
+}
+
+#[test]
+fn a_released_card_waits_for_the_person() {
+    let bench = Bench::new();
+    bench.pass(1000);
+    bench.run(bench.keeper.release()).unwrap();
+    bench.pass(5000);
+    assert_eq!((bench.keeper.state(), bench.has("tv.ir")), (State::Released, Err(Error::Gone)));
+    bench.run(bench.keeper.use_again()).unwrap();
+    assert_eq!(bench.has("tv.ir"), Ok(()));
+
+    bench.run(bench.keeper.release()).unwrap();
+    bench.pull_out();
+    bench.pass(1000);
+    assert_eq!(bench.run(bench.keeper.release()), Err(Error::Gone));
+    assert_eq!(bench.run(bench.keeper.use_again()), Err(Error::Gone));
+    bench.put_in();
+    bench.pass(1000);
+    assert_eq!(bench.has("tv.ir"), Ok(()));
+}
+
+/// As a computer does over USB, which leaves a card that is not the one that was mounted.
+#[test]
+fn a_card_whose_blocks_somebody_used_is_mounted_again() {
+    let bench = Bench::new();
+    bench.pass(1000);
+    bench.run(async {
+        let mut files = bench.keeper.files().await;
+        files.unmount().await.unwrap();
+        files.card().read(0, &mut [[0; 512]]).await.unwrap();
+    });
+    bench.pass(1000);
+    assert_eq!(bench.has("tv.ir"), Ok(()));
+}
+
+#[test]
+fn a_card_without_files_is_formatted_and_not_tried_again() {
+    let bench = Bench::blank(Kind::Small);
+    bench.pass(1000);
+    let unread = State::Unread { step: Step::FileSystem, error: Error::Unknown };
+    assert_eq!(bench.keeper.state(), unread);
+    let bytes = bench.world.card.borrow().bytes;
+    bench.pass(10_000);
+    assert_eq!(bench.world.card.borrow().bytes, bytes);
+
+    let mut last = 0;
+    bench.run(bench.keeper.format(&mut |done| last = done)).unwrap();
+    assert!(last == 100 && bench.is_ready());
+    bench.run(async {
+        let mut files = bench.keeper.files().await;
+        assert!(files.label().await.unwrap().letters().eq("FLIPPER SD".chars()));
+        files.create("new").await.unwrap();
+        assert_eq!((files.system(), files.stat("new").await.unwrap().modified.year), (Some(System::Fat12), 2026));
+    });
+}
+
+#[test]
+fn a_card_that_does_not_answer_is_tried_three_times() {
+    let bench = Bench::new();
+    // The contact is closed, and nothing comes from it.
+    bench.world.card.borrow_mut().faults.is_mute = true;
+    bench.pass(10_000);
+    assert_eq!(bench.keeper.state(), State::Unread { step: Step::Start, error: Error::Gone });
+    assert_eq!(bench.world.card.borrow().power_cycles, 3);
+    // It was not pushed in all the way.
+    bench.world.card.borrow_mut().faults.is_mute = false;
+    bench.run(bench.keeper.use_again()).unwrap();
+    assert_eq!(bench.has("tv.ir"), Ok(()));
+}
+
+#[test]
+fn a_call_that_is_dropped_leaves_a_card_that_works() {
+    let millis = |step: u32| step * 3;
+    for step in 0.. {
+        let bench = Bench::new();
+        bench.pass(1000);
+        bench.run(bench.keeper.release()).unwrap();
+        let is_done = bench.run_for(millis(step), bench.keeper.use_again()).is_some();
+        bench.pass(2000);
+        // Dropped before its turn came, it never happened.
+        assert!(bench.is_ready() || step == 0, "{step}: {:?}", bench.keeper.state());
+        if is_done {
+            break;
+        }
+    }
+    for step in 0.. {
+        let bench = Bench::new();
+        bench.pass(1000);
+        let is_done = bench.run_for(millis(step), bench.keeper.format(&mut |_| {})).is_some();
+        bench.pass(2000);
+        let is_cut = matches!(bench.keeper.state(), State::Unread { step: Step::FileSystem, .. });
+        assert!(bench.is_ready() || is_cut && !is_done, "{step}: {:?}", bench.keeper.state());
+        if is_done {
+            break;
+        }
+    }
+}
+
+#[test]
+fn a_measurement_leaves_nothing_behind() {
+    let bench = Bench::new();
+    bench.pass(1000);
+    let mut speeds = vec![];
+    bench.run(bench.keeper.measure(&mut |speed| speeds.push(speed))).unwrap();
+    let sizes: Vec<_> = speeds.iter().map(|speed| (speed.size, speed.is_write)).collect();
+    assert_eq!(sizes, SIZES.into_iter().flat_map(|size| [(size, true), (size, false)]).collect::<Vec<_>>());
+    assert!(speeds.iter().all(|speed| speed.bytes_per_second > 0));
+    assert_eq!(bench.has("rwfiletest.bin"), Err(Error::NotFound));
+
+    for step in 0..60 {
+        bench.run_for(step * 2, bench.keeper.measure(&mut |_| {}));
+        bench.pass(500);
+        assert_eq!(bench.has("rwfiletest.bin"), Err(Error::NotFound), "{step}");
+    }
+}
