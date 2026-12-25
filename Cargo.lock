@@ -2176,6 +2176,8 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-type4",
+ "oxiflipper-ultralight",
  "serde_json",
 ]
 
@@ -2197,6 +2199,14 @@ dependencies = [
  "oxiflipper-keypad",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-ndef"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+ "proptest",
 ]
 
 [[package]]
@@ -2517,6 +2527,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-type4"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-u2f"
 version = "0.1.0"
 dependencies = [
@@ -2536,6 +2556,16 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-protocol",
+]
+
+[[package]]
+name = "oxiflipper-ultralight"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
 ]
 
 [[package]]
