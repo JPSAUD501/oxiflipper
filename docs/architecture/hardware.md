@@ -7,7 +7,7 @@ Unless it says otherwise, everything here was **Read** in Momentum at `mntm-012`
 ## Memory
 
 - **Flash: 860 KB for us, out of 1 MB.** The radio stack starts at `0x080D7000`. [`memory.x`](../../firmware/memory.x) ends there, so a firmware that is too big fails to link instead of failing on the device. A device with a different radio stack can have a different limit, so an installer has to read it from the option bytes (`SFSA`).
-- **RAM: 192 KB for us.** The remaining 64 KB is shared with the second core, and is not for general use.
+- **RAM: 192 KB for us.** The remaining 64 KB is shared with the second core, and is not for general use. Ours is in two parts: 52 KB for what is always there, and 140 KB for [what comes and goes](modules.md#memory).
 - **One-time memory: 32 bytes at `0x1FFF7000`** say which board, display, case, region and name a device has. The factory changed the layout twice, and [`identity.rs`](../../crates/parts/src/identity.rs) reads all three. The second half of the newest one is written later, so it can be missing. We only read it.
 
 ## Clocks
@@ -145,6 +145,27 @@ Each one is bound in the file of its driver, also when what it drives takes turn
 - **LP5562, the lights.** It may not say that it heard its own reset, so an error there means nothing (**Assumed**). It needs 488 µs after it is turned on. The amber in [`light.rs`](../../crates/parts/src/light.rs) is **Assumed** until someone sees it.
 - **BQ25896, the charger.** Its watchdog puts every register back unless it is turned off.
 - **BQ27220, the gauge.** It stays on with the device off and remembers the battery. We teach it only when what it has is not what we would write, and it takes all the values or none. Its datasheet is wrong about how to write to it, so [`gauge.rs`](../../firmware/src/gauge.rs) keeps upstream's order and waits. A gauge that does not know the battery says any number, so then we show none.
+
+## The NFC chip
+
+The ST25R3916 has a driver that builds on a computer, [`oxiflipper-st25r3916`](../../crates/st25r3916/src/lib.rs). It asks the board for the SPI, the interrupt line with the moment of its rise, and both lines as plain wires. **Read** in its data sheet, DS12484 revision 8, unless it says otherwise:
+
+- **It can be a card of ISO14443 type A and of FeliCa.** It is one of ISO15693 only as an antenna on two wires, with the coding on us. It cannot be one of type B.
+- **As a card, it keeps the parity to itself.** It only says that one was not the odd one. A MIFARE Classic reader encrypts the parity, so the card cannot check it, and Momentum does not either.
+- **It keeps the 86 µs of type A by itself,** when the answer is in its FIFO by then. A stop command in between makes it forget the moment. An answer with a parity of its own goes over the wires, and there the moment is on us, counted from the interrupt at the end of the question. How long after the true end that interrupt comes is written nowhere, and has to be measured on a device.
+- **After power, and after each command that puts its registers back,** it wants the bytes `FC 04 10`, or it turns itself off for being hot before it is.
+
+## The Sub-GHz chip
+
+The one inside and the one of a module on the header are both a CC1101, and [`cc1101`](../../crates/cc1101/src/lib.rs) drives either. It knows no pin of ours, so this is what whoever joins them has to get right. It was **Read** in TI's data sheet (SWRS061I) and its errata (SWRZ020E), unless it says otherwise.
+
+- **SPI1 at 4 MHz, in mode 0.** The chip takes 6.5 MHz when bytes follow each other without a pause, and 8 MHz, which upstream uses, only for one byte at a time. SPI1 gets 64 MHz and halves it, so 4 is the next.
+- **The data line of the bus says when the chip is ready,** while it is selected and before the first bit. So that pin is also read as a pin. The line of the header needs a pull-up, or a missing module looks like one that is ready.
+- **The chip and the processor both can drive the data pin** (GDO0). The processor's pin is an output only while a `Sending` exists: after `send` gave it, and before it is dropped. Until then it is an input with a pull to low, because with OOK a pin that nobody holds could go out as a signal (**Assumed**).
+- **Three filters lead to the antenna inside,** and the pin of a switch and the chip's own GDO2 choose one. On a module GDO2 is high to listen and low to send, and `PC3` turns on the amplifier of an E07 (**Read** in upstream).
+- **Sleep forgets.** Seven of the levels of power, the registers from 0x29 on and any packet are gone. So a job starts with a reset, and never from what an earlier one left.
+- **Only what a reset does not leave as it has to be is written,** and what it leaves comes from the data sheet. That a module with a copy of the chip starts with the same values is **Assumed**. On one that does not, a setting would end up different from upstream's, which writes every setting of a preset.
+- **The synthesizer can fail to hold a frequency,** and only a register says so. The ranges that upstream allows are wider than the data sheet's, and which part of them a chip holds is **Assumed** to differ from one to the next.
 
 ## Secrets
 

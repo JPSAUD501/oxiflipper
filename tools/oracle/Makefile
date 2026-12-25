@@ -61,9 +61,12 @@ MOMENTUM_SOURCES := \
 	lib/subghz/environment.c lib/subghz/receiver.c lib/subghz/registry.c lib/subghz/subghz_keystore.c \
 	lib/subghz/transmitter.c lib/subghz/subghz_setting.c lib/subghz/devices/cc1101_configs.c \
 	applications/main/subghz/subghz_last_settings.c \
+	$(patsubst %, applications/main/subghz/helpers/%.c, subghz_gen_info subghz_txrx_create_protocol_key) \
 	lib/lfrfid/lfrfid_dict_file.c lib/lfrfid/tools/fsk_demod.c lib/lfrfid/tools/fsk_ocs.c lib/lfrfid/tools/iso_3166.c \
 	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
 	lib/toolbox/bit_buffer.c lib/toolbox/simple_array.c \
+	applications/main/subghz/helpers/minmea.c applications/main/subghz/helpers/subghz_gps.c \
+	applications/services/expansion/expansion_settings.c applications/services/expansion/expansion_worker.c \
 	applications/main/u2f/u2f.c applications/main/u2f/u2f_data.c applications/main/u2f/u2f_hid.c \
 	targets/f7/furi_hal/furi_hal_usb_u2f.c \
 	$(patsubst %, lib/mbedtls/library/%.c, aes asn1parse asn1write bignum bignum_core constant_time des ecdsa ecp \
@@ -76,9 +79,9 @@ MOMENTUM_SOURCES := \
 	lib/subghz/blocks/*.c lib/subghz/protocols/*.c \
 	lib/infrared/encoder_decoder/*.c lib/infrared/encoder_decoder/*/*.c lib/infrared/signal/infrared_signal.c))))
 
-# Readers and cards, each family with a radio of our own in the file of its name. A piece has one door, `answer_` and its
-# name, so that another radio can be beside this one.
-RADIOS := nfc_base nfc_ultralight
+# Readers and cards, and the drivers of the radios, each with a radio of our own in the file of its name. A piece has one
+# door, `answer_` and its name, so that another radio can be beside this one.
+RADIOS := nfc_base nfc_chip nfc_ultralight cc1101
 both_sides = $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
 	$(wildcard $(MOMENTUM)/lib/nfc/protocols/$(1)/*_$(side).c)))
 
@@ -93,6 +96,21 @@ NDEF := $(patsubst %, $(OBJECTS)/ndef/ndef_of_%.o, ultralight classic slix type_
 nfc_ultralight_PARTS := $(NDEF) $(foreach family, iso14443_3a mf_ultralight type_4_tag ntag4xx mf_desfire, \
 	$(call both_sides,$(family))) $(patsubst %, $(OBJECTS)/theirs/%.o, lib/nfc/helpers/nxp_native_command \
 	lib/toolbox/pretty_format applications/main/nfc/helpers/mf_ultralight_auth)
+
+# The driver of the NFC chip, with a chip of our own in src/nfc_chip.c. It is a piece too, because it moves pins and
+# waits for them, and nothing else here has any.
+nfc_chip_PARTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, lib/drivers/st25r3916.c lib/drivers/st25r3916_reg.c \
+	$(addprefix targets/f7/furi_hal/furi_hal_nfc, .c _event.c _felica.c _irq.c _iso14443a.c _iso14443b.c _iso15693.c) \
+	lib/digital_signal/digital_signal.c lib/digital_signal/presets/nfc/iso14443_3a_signal.c \
+	lib/digital_signal/presets/nfc/iso15693_signal.c lib/signal_reader/parsers/iso15693/iso15693_parser.c)
+$(OBJECTS)/ours/src/nfc_chip.o: OURS := -Ishim/chip $(OURS)
+$(nfc_chip_PARTS): THEIRS := -Ishim/chip $(THEIRS)
+
+# The Sub-GHz chip, with a pretend one in src/cc1101.c. The drivers of the hardware that the rest of the oracle does without
+# are here, so this is one piece with one door.
+cc1101_PARTS := $(patsubst %, $(OBJECTS)/cc1101/%.o, targets/f7/furi_hal/furi_hal_subghz targets/f7/furi_hal/furi_hal_region \
+	lib/drivers/cc1101 lib/subghz/devices/cc1101_configs applications/drivers/subghz/cc1101_ext/cc1101_ext \
+	applications/main/subghz/helpers/subghz_frequency_analyzer_worker)
 
 OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, \
 	$(filter-out $(RADIOS:%=src/%.c), $(wildcard src/*.c shim/*.c)))
@@ -121,6 +139,8 @@ $(NDEF): $(OBJECTS)/ndef/%.o: $(MOMENTUM)/applications/main/nfc/plugins/supporte
 	@gcc $(THEIRS) $(OPTIMIZE:-O0=-O1) $(SYSROOT) $(addprefix -I$(MOMENTUM)/lib/, flipper_application bit_lib) -DNDEF_PROTO=$($*) \
 		-Dndef_plugin_ep=$* $(foreach part, record message tlv, -Dndef_parse_$(part)=$*_$(part)) -MMD -c $< -o $@
 
+$(OBJECTS)/ours/src/cc1101.o: OURS := -Ishim/cc1101 -I$(MOMENTUM)/lib/drivers $(OURS)
+
 $(OBJECTS)/ours/%.o: %.c Makefile
 	@mkdir -p $(@D)
 	@gcc $(OURS) $(SYSROOT) -MMD -c $< -o $@
@@ -128,6 +148,17 @@ $(OBJECTS)/ours/%.o: %.c Makefile
 $(OBJECTS)/theirs/%.o: $(MOMENTUM)/%.c Makefile
 	@mkdir -p $(@D)
 	@gcc $(THEIRS) $(SYSROOT) -MMD -c $< -o $@
+
+# From where the pulses begin, these two drivers are about a timer, whose registers are not here.
+.PRECIOUS: $(OBJECTS)/cc1101/%.c
+$(OBJECTS)/cc1101/%.c: $(MOMENTUM)/%.c Makefile
+	@mkdir -p $(@D)
+	@sed -e '/^volatile uint32_t furi_hal_subghz_capture_delta_duration/,$$d' \
+		-e '/^static void subghz_device_cc1101_ext_capture_ISR/,$$d' $< > $@
+
+$(OBJECTS)/cc1101/%.o: $(OBJECTS)/cc1101/%.c
+	@gcc -Ishim/cc1101 $(THEIRS) -ffile-prefix-map=$(OBJECTS)/cc1101/= $(SYSROOT) -I$(MOMENTUM)/$(*D) \
+		-I$(MOMENTUM)/lib/drivers -MMD -c $< -o $@
 
 # It mixes the start of a cipher with ARM instructions. The shim's cipher does not look at it.
 $(OBJECTS)/theirs/lib/subghz/subghz_keystore.o: THEIRS += -Dasm= '-Dvolatile(...)='

@@ -43,6 +43,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `subghz encode FILE [KEY [STEP]]` | what a `.sub` file sends while the key is held, and the file after it. A key of 0 to 4 is OK, Up, Down, Left, Right. The step is how far a counter goes, 1 if nobody says |
 | `subghz show FILE` | what a person reads after opening it, and the file that saves it again |
 | `subghz create NAME SERIAL BUTTON COUNTER [SEED] [MAKER]` | the file of a new remote |
+| `subghz by-hand NUMBER` | the files of the remotes that "Add manually" makes in one step, when that is the number that chance gives |
 | `subghz keeloq DATA KEY SEED` | the cipher, and the key of one remote for each way of learning |
 | `subghz protocols`, `subghz keys` | the protocols of the firmware, in order, and our made-up keys |
 | `subghz-engine settings FILE` | the frequencies, those to hop through and the presets, with this `setting_user` file |
@@ -69,8 +70,16 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc-ultralight type4 read\|version CARD ANSWERS...`, `nfc-ultralight type4 write CARD FILE ANSWERS...` | the same for a Type 4 Tag, in whole commands. `version` is how an NTAG 4xx is read |
 | `nfc-ultralight password amiibo\|xiaomi UID` | the password that the maker gives to a tag with that number |
 | `nfc-ultralight ndef FILE` | what a person reads about the NDEF messages in a card file |
+| `nfc-chip SUPPLY STEPS...` | what the driver of the NFC chip tells it. The supply is what the chip measures, in steps of 23.4 mV. A step is `init`, `wake`, `rest`, `watch`, `unwatch`, `reset`, `field`, `stop`, `sleep`, `idle`, `chosen`, `reqa`, `wupa`, `start-only`, `reader=a`, `card=v`, `ask=BYTES`, `ask-number=BYTES`, `hear=BYTES`, `answer=BYTES`, or one of [these](src/nfc_chip.c) with a parity of its own |
+| `cc1101 run inside\|module\|amplifier\|other-select STEPS...` | what the driver of the Sub-GHz chip does to it and to its pins. The steps are at the top of [`src/cc1101.c`](src/cc1101.c) |
+| `cc1101 check inside\|module REGION EXTENDED BYPASS HERTZ...` | whether it may send there, with the number of the region that the factory wrote and the two settings |
+| `cc1101 real HERTZ...`, `cc1101 strength` | what the chip is really tuned to, and the dBm of each byte that it can say |
 | `u2f talk CERTIFICATE CERTIFICATE_KEY KEY COUNTER EVENTS...` | what the security key answers with these files on the card, and the files after it. An empty word is a file that is not there. An event is `500:ok`, or `500:00000001...` for a packet, where the zeros at its end can be left out |
 | `u2f describe` | how the security key describes itself to a computer |
+| `expansion talk opens\|refuses TAKES EVENTS...` | what the Flipper does with a module on the header, from the moment in which its port is open. A session opens or is refused, and takes that many bytes, or all with -1. An event is `500:in:0101` for bytes of the module, `500:noise`, or `500:say:0A..` for what the session says |
+| `expansion settings FILE` | the port that the person chose |
+| `gps hear LINES` | what is known after these lines of a receiver |
+| `gps way LATITUDE LONGITUDE LATITUDE LONGITUDE` | the text about the way from the second place, where the Flipper is, to the first one |
 | `bluetooth profile serial COLOR BRANCH` | what the device tells the radio about itself for the phone apps. A color is 0 to 3: unknown, black, white, transparent |
 | `bluetooth profile remote NAME` | the same as the remote. An empty name is the usual one |
 | `bluetooth pairing METHOD KEEPS` | the same with a way to pair: 0 is none, 1 shows a code, 2 compares codes |
@@ -133,14 +142,16 @@ and one digit per pulse that says which value it is.
   asks for 200 repeats (`subghz_txrx_tx_start`), and in some protocols a repeat has more than one round. Hormann HSM takes
   10 whatever it is asked. The command line and scripts ask for a number of their own. `after` is the file when sending
   changed it, which is how a rolling code goes on. `text` is what a person reads before that, and `heard_text` what
-  Momentum reads in the signal. `heard` is there when it is not the file. `heard_at_percent` says how much shorter or longer
+  Momentum reads in the signal. `heard` is there when it is not the file. `heard_later` is what else it hears in the
+  same signal, when one that is held can be read as two protocols. `heard_at_percent` says how much shorter or longer
   all pulses can be before nobody hears the remote or another protocol takes it first. Only 60 to 140 was tried, in steps
   of 4, so a range that ends there can go on. `up`, `down`, `left` and `right` are the file while that key is held, where
   it is not the one of OK. When the key is let go, the app puts the first button back (`subghz_scene_transmitter.c`).
 - **`subghz/presses`**: how one remote of each protocol goes on. `counter` is the one it starts with, as a person reads
   it, and the others are the counters after each of seven presses. `step` is "Counter Incr." in the radio settings: +1,
   +2 and +3 for everyone, and the others in debug mode, where 65535 is called OVFL and -2147483647 OFEX. `mode` is a
-  line `CounterMode` in the file, which does not look at the step. `button` says which button Up, Down, Left and Right
+  line `CounterMode` in the file, which does not look at the step. `up` is like `step` with Up in place of OK, where that
+  sends a code without a button, to teach a receiver: a FAAC says the last two digits of its counter then. `button` says which button Up, Down, Left and Right
   make of that one, for each button that can be reached from the one in the file. A key that has none sends the first
   button again. A `-` is a message without a button: the programming mode of a FAAC. Without these lines only OK sends.
   KeeLoq has other buttons on the last key for some makers: see `right` in `subghz/encode`.
@@ -189,6 +200,19 @@ and one digit per pulse that says which value it is.
 - **`nfc-ultralight/type-4`**: the same in whole commands, and `goodbye`. The cards of the last three are not Momentum's.
 - **`nfc-ultralight/messages`**: what is in the `memory` of a card from an address on, with zeros everywhere else, and the
   `text` that a person reads.
+- **`nfc-chip/transfers`**: what `do` made the driver tell the chip. Each `spi` is one transfer, with what it `gives` back.
+  The chip only remembers what it is told, says at once that it did it, and starts with the registers of its data sheet.
+  `ticks` are the pulses that the driver plays itself, on a clock of 64 MHz. `heard` is what the caller gets, `error` the
+  number of a `FuriHalNfcError`. As a card of ISO15693, `hear` has a bit for each place where a pause can be, and as its
+  reader one for each half of a bit. The start of the chip is there once, in the first cases.
+- **`cc1101/transfers`**: each `event` is what happened next. A line of hex is one time that the chip was selected, and each
+  word in it one call to the bus: an address and what is written there, or an order. What is read is written `00`.
+  `switch` is the pin of the antenna, `c3` the one of a module's amplifier, `a4` the select pin that is kept high for the
+  other chip, `> step` is where a step starts, and `<` the packet that the driver gives. What comes before the first step
+  is how the driver starts.
+- **`cc1101/rules`**: `answers` has one word for each of the `hertz`.
+- **`cc1101/numbers`**: `real` is what the chip is tuned to for each of the `hertz`, and `event` the three registers. `dbm` is
+  the strength for a byte of 0, 1 and so on up to 255.
 - **`u2f/describe`**: the descriptors by cable.
 - **`u2f/talks`**: the files before, with a certificate that we made up, then what happens: `in` is a packet to the key with its
   time in milliseconds, `out` one from it, `agrees` a press of OK while a question is on the screen, and `shown` what the
@@ -196,6 +220,14 @@ and one digit per pulse that says which value it is.
   chip are made up too: 32 times `22` for the one of the factory, and 32 times `11` for the one of the device. Of the 48
   bytes of `Data` Momentum sets 32, and the others are written here as zeros. The files of `files that Oxiflipper made`
   are ours.
+- **`expansion/settings`**: `port` is 0 for USART, 1 for LPUART, and more for none.
+- **`expansion/talks`**: `in` is what the module sends, with its time in milliseconds, `noise` is something that is no byte,
+  and `say` a message of the session. `session` is there when it is refused, or takes only that many bytes. All that
+  follows is what Momentum does. `out` is a frame, `speed` the port that goes on at another one, `heard` what the
+  session gets, and `end` the time at which it lets go of the port. `made-up` ones do what a module may, and most of them
+  have one or two things go wrong on the way.
+- **`gps/lines`**: what is known after them. A place that is not known is left out.
+- **`gps/ways`**: how far it is and in which direction, as the screen says it.
 - **`bluetooth/profile`**, **`bluetooth/pairing`**, **`bluetooth/battery`**, **`bluetooth/beacon`**: each `asked` is one
   thing that Momentum asks of the radio, in order. Numbers of services and texts are as a person reads them, and values
   and addresses as the radio has them. The times are in its units of 0.625 ms. The keys and the address are of the Flipper
@@ -219,9 +251,16 @@ They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we ar
 - Each request has a process of its own, so none sees what another one left.
 - Chance gives 1, 2, 3 and so on, and the clock always says the same.
 
-Bad KB and U2F are the workers that are here, with [a clock](shim/worker.c) that only goes by while it waits, and [a
-computer](shim/computer.c) that takes each report at once. So the times are those that the script asks for, and not how
-fast a real computer listens. It never answers `SET_REPORT`, because the interface refuses it.
+The Sub-GHz chip is a pretend one, that writes down what it is told and has done it at once. Nothing is on the air.
+
+Bad KB, U2F, the expansion modules and the GPS are the workers that are here, with [a clock](shim/worker.c) that only goes
+by while it waits, and [a computer](shim/computer.c) that takes each report at once. So the times are those that the script
+asks for, and not how fast a real computer listens. It never answers `SET_REPORT`, because the interface refuses it. [The
+header](shim/header.c) gives each byte to the worker as it comes, and a frame is out at once. A worker that starts a thread
+of its own gets [a second one](shim/worker.c), and the two run in turns.
+
+A made-up case has a number, and it is the same each time. `MANY=20000 make -C tools/oracle record AREAS=expansion` makes
+more of them, for a test to try once. They do not belong in git.
 
 Bluetooth has no second core here. [`stack.c`](shim/stack.c) stands for it: it writes down what is asked, as a line, and says
 yes to all. ST's headers are used as they are, at the commit that Momentum pins, and are not in this repository.
@@ -234,14 +273,15 @@ make -C tools/oracle -B -j8 record OPTIMIZE=-O0 UNSET=zero
 make -C tools/oracle -B -j8 # the usual build again. Without -B, make sees nothing to do
 ```
 
-What it does not have: the other workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and
-leaves out of its list (weather, TPMS, POCSAG), a conversation with an NFC card above the blocks of ISO14443-4 other than
-that of a Type 4 Tag, the plugins that read the cards of transport companies, the radios themselves and anything that
-waits. `nfc-base` calls the functions of the pollers and the listeners one by one, so the order is the one that the request
-gives, and not the one of their state machines. `nfc-ultralight` runs those of its family whole, and leaves out how the card
-is chosen. Nor what the sub-GHz app keeps in memory from one press to the next, such as the way back from
-the programming mode of a BFT or a FAAC. "Edit counter" of the app is a few presses with steps of its own
-(`subghz_scene_signal_settings.c`): the oracle answers each, and none is recorded.
+What it does not have: the other workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and leaves out
+of its list (weather, TPMS, POCSAG), a conversation with an NFC card above the blocks of ISO14443-4 other than that of a
+Type 4 Tag, the plugins that read the cards of transport companies, the radios but for what the Sub-GHz chip is told, and
+anything that waits. `nfc-base` calls the functions of the pollers and the listeners one by one, so the order is the one that
+the request gives, and not the one of their state machines. `nfc-ultralight` runs those of its family whole, and leaves out
+how the card is chosen. Nor what the sub-GHz app keeps in memory from one press to the next, such as the way back from the
+programming mode of a BFT or a FAAC. "Edit counter" of the app is a few presses with steps of its own
+(`subghz_scene_signal_settings.c`): the oracle answers each, and none is recorded. And `nfc-chip` has no
+time and no air: nothing is late, and nobody answers but the request.
 
 ARM can join a multiplication and an addition of floats into one step with one rounding, and x86 does not, so the last
 digit of a float can differ. `strtof` is glibc's.
@@ -321,6 +361,27 @@ Each has an input that shows it. We decide case by case whether to do the same.
   and `subghz rx` never calls that one. The app does.
 - **The lines of a `.sub` file have to be in order.** With `Key` before `Bit` it says that there is no `Key`.
 
+### The Sub-GHz chip
+
+Our driver does otherwise in all of these, and [its tests](../../crates/cc1101/tests/chip/momentum.rs) have the differences
+that show in the chip at the end.
+
+- **Nobody looks if the chip holds the frequency.** `cc1101_calibrate` starts a calibration, and FSCAL1 is never read after
+  it. The data sheet's errata has the value that says that it failed.
+- **The two presets with packets write a length of 0,** which the data sheet forbids, and `PKTCTRL0` says that the packet
+  has its own. See `0600` in `inside, GFSK, receive`. The chip then takes packets that are longer than its memory.
+- **A preset from a file can start to send.** `furi_hal_subghz_load_registers` writes any address, and
+  `cc1101 run inside custom 350000000000000000000000` sends `35`, the order to go on the air. It needs no permission.
+- **The chip inside stays joined to the antenna** after a signal and in sleep: see the last `switch` of
+  `inside, AM270, send, sleep`.
+- **The frequency analyzer looks for packets.** It leaves `PKTCTRL0` as a reset does, so what looks like the start of a
+  packet can stop the chip in the middle of a look.
+- **A chip that stops answering stops the device,** with a crash for the one inside. The module's
+  `cc1101_ext_set_frequency` waits without end.
+- **A module that works is taken for missing.** `subghz_device_cc1101_ext_is_connect` wants a part number that is not 0,
+  once the module was started, and 0 is the part number of a CC1101.
+- **A packet of 64 bytes is written past the end of its buffer** (`cc1101_write_fifo`). Seen in the source.
+
 ### Bad KB
 
 Our own code does otherwise in all of these. [Its test](../../protocols/badusb/tests/scripts/momentum.rs) has a list of
@@ -397,6 +458,17 @@ In these, Momentum takes what our own code does not:
 - **A number whose check byte is wrong is believed.** See `a number with a wrong check` in `nfc-base/readers`.
 - **Some cards of type B are not chosen.** One that has a byte more in its answer, and one that says how long a chain it
   takes. Both are in `nfc-base/readers`, and in ISO14443-3.
+- **A question of more than 31 bytes to a card of ISO15693 stops the device.** The driver codes it into 128 bytes, four for
+  each. `nfc-chip 200 init wake reader=v field ask=…` with 32 bytes does it.
+- **An emulated card of ISO15693 does not hear a reader that says a byte with each pause.** `zero_found` is never false
+  again after the first silence, so the next pause is a mistake. See `one of 256` in `nfc-chip/transfers`. The standard has
+  both codings, and a reader can choose.
+- **An emulated card of FeliCa works with other settings than the driver wants.** To become one it puts all registers back,
+  and what `furi_hal_nfc_init` set is gone: how much the field is loaded, the voltages at which a field is there and is
+  gone, and that the chip may get hot. See `a card of FeliCa`.
+- **The driver waits for ever for the end of an answer.** `furi_hal_nfc_wait_for_specific_irq` has a limit, and the wait
+  between the start and the end of a frame in `nfc_poller_trx_state_machine` has none. ST's library knows of frames so
+  damaged that the chip never says that they are over. Seen in the source.
 - **What does not fit in a card file goes away without a word.** A byte too many, a word with more than two letters
   (`4FyFD` is `4F`), and all that an ATS says when its `T0` is not there. We say what is wrong and in which line. And the
   lines have to be in order, as in a `.sub` file: with `SAK` before `ATQA` it does not open. Ours does.
@@ -449,6 +521,38 @@ with what we answer instead.
 - **Starting over on a channel is refused.** Google's own test of a key asks for it.
 - **A signature leaves even when the counter could not be saved.** Read in `u2f_authenticate`, which does not look at what
   `u2f_data_cnt_write` says.
+
+### Expansion modules
+
+Our own code does otherwise in all of these. [Its test](../../protocols/expansion/tests/modules/momentum.rs) has the cases,
+with what we do instead.
+
+- **A module that is refused a session hears nothing.** The module gives up after a quarter of a second, calls again, and
+  asks the same, for ever. See `a session that is refused`. The protocol has a status for it.
+- **It confirms what the session did not take.** With the inbox of the session full, it hears nothing for a quarter of a
+  second. Then the connection is over and the rest is lost, and the module was told that it arrived: `a session that takes
+  no more`.
+- **A status that crosses with the end of a session breaks the connection.** The module confirms the last message, and has
+  just asked to close: `a status comes when its session is closed`.
+- **In the middle of a frame it hears neither noise nor silence.** `expansion_worker_receive_callback` gives what came
+  before as if it were all, so it waits half a second instead of a quarter, and a frame with a hole can go on. See
+  `noise in the middle of data`. The signal to stop is lost there too (Read).
+- **The 5 V stay on when the module is gone.** See `5 V are on when the module goes`.
+
+### GPS
+
+Our own code does otherwise in all of these. [Its test](../../protocols/gps/tests/momentum.rs) has the cases, with what we
+say instead.
+
+- **A place that the receiver takes back stays.** With a `V` in RMC, or a quality of 0 in GGA, it goes on as if the Flipper
+  were there. See `the position is lost, and a GGA says 0`.
+- **It believes anything that looks like a number:** 97 degrees, 61 minutes, 300 satellites, the 25th hour. Without `N` or
+  `S`, the latitude is 0.
+- **A line without an end stops it for good, and it writes one byte past its buffer.** That is so for 1024 bytes without a
+  new line, which is what a receiver at another speed can send. `gps hear` with such a line says `undefined`.
+- **The direction is wrong away from the equator.** It takes a degree to the east for as long as one to the north. In
+  Helsinki, what lies 1 km north and 1 km east is found, and what lies 1 km north and 2 km east is said to be in the east.
+  Over the date line it is the opposite direction. The same place is in the east.
 
 ### Bluetooth
 
