@@ -28,9 +28,10 @@ mod work;
 use oxiflipper_design::{Icon, Key, Signal, Touch, View};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_ui::{
-    Area, Around, At, Both, Card, Change, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot, Step, To, Told,
-    options,
+    Area, Around, At, Both, Card, CardTrouble, Change, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot, Step,
+    To, Told, options,
     options::{Choice, Number},
+    words::common,
 };
 
 use page::{Page, Then, at_work};
@@ -209,15 +210,14 @@ const NOT_HERE: Both = Both("Not on this Flipper yet", "Este Flipper ainda não 
 const IN_USE: Both = Both("Something else uses it", "Outra coisa está usando");
 const CANNOT: Both = Both("This device cannot do it", "Este aparelho não faz isso");
 const NO_ANSWER: Both = Both("It does not answer", "Não responde");
-const NO_CARD: Both = Both("There is no SD card", "Sem cartão SD");
 const GOT_IT: Both = Both("Got it", "Entendi");
 
 fn why(code: ProblemCode) -> Both {
     match code {
         ProblemCode::NotFound => NOT_HERE,
         ProblemCode::Busy => IN_USE,
+        ProblemCode::TooManyOpen => common::TOO_MANY,
         ProblemCode::Unsupported => CANNOT,
-        ProblemCode::NoCard => NO_CARD,
         _ => NO_ANSWER,
     }
 }
@@ -363,6 +363,11 @@ impl Area for Diagnostics {
     }
 
     fn heard(&mut self, _: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
+        if let Told::Over(Ending::Failed(code)) = told
+            && let Some(trouble) = CardTrouble::of(code)
+        {
+            return Step::Card(trouble);
+        }
         let change = match told {
             Told::Progress { done, total } => self.act(|page| page.progress(done, total)),
             Told::Found(found) => self.act(|page| page.found(found, around)),
@@ -398,6 +403,10 @@ impl Area for Diagnostics {
             None => spot,
         };
         is_plain.then_some(spot)
+    }
+
+    fn is_unsaved(&self) -> bool {
+        false
     }
 
     fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {

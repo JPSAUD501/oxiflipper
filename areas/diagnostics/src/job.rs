@@ -16,8 +16,8 @@ use oxiflipper_ports::{
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse};
-use oxiflipper_storage::{Error, File};
-use oxiflipper_ui::{Permit, Work as _};
+use oxiflipper_storage::File;
+use oxiflipper_ui::{Permit, Work as _, card_code};
 
 use crate::{
     Held, What, Work, card,
@@ -434,9 +434,9 @@ impl<'t> Score<'t> {
             Melody::Test | Melody::Tone(..) => return Ok(Self::Text(tune::TEST.as_bytes())),
         };
         let rest = path.as_str().strip_prefix("/ext/").ok_or(ProblemCode::Invalid)?;
-        let path = Folder::CARD.path(rest).map_err(problem)?;
+        let path = Folder::CARD.path(rest).map_err(card_code)?;
         let mut files = Files::new(card);
-        let file = files.open(path).await.map_err(problem)?;
+        let file = files.open(path).await.map_err(card_code)?;
         Ok(Self::File { files, file, at: 0 })
     }
 
@@ -450,19 +450,11 @@ impl<'t> Score<'t> {
                 Ok(now.len())
             }
             Self::File { files, file, at } => {
-                let count = files.read(file, *at, into).await.map_err(problem)?;
+                let count = files.read(file, *at, into).await.map_err(card_code)?;
                 *at += count as u64;
                 Ok(count)
             }
         }
-    }
-}
-
-fn problem(error: Error) -> ProblemCode {
-    match error {
-        Error::Gone => ProblemCode::NoCard,
-        Error::NotFound => ProblemCode::NotFound,
-        _ => ProblemCode::Failed,
     }
 }
 

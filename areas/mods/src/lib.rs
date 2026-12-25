@@ -22,8 +22,8 @@ use oxiflipper_design::{
 use oxiflipper_ports::mods::{Delete, Installed, Key, Listed, ModName, Refusal, Right};
 use oxiflipper_protocol::oxi::{AppDeleteResult, AppInstallResult, JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Both, Card, Change, End, Ending, Entry, Errand, Favorites, Nature, NoOptions, Returned,
-    Route, Says, Shown, Sight, Spot, Step, Thing, To, Told, Window,
+    Answer, Area, Around, At, Both, Card, CardTrouble, Change, End, Ending, Entry, Errand, Favorites, Nature,
+    NoOptions, Returned, Route, Says, Shown, Sight, Spot, Step, Thing, To, Told, Window,
     words::{card, common},
 };
 
@@ -101,11 +101,6 @@ enum Screen {
         under: Under,
         heading: Both,
         why: Both,
-    },
-    /// `is_out` is whether there was one, `is_waiting` whether it goes on by itself.
-    NoCard {
-        is_out: bool,
-        is_waiting: bool,
     },
     Item {
         selected: usize,
@@ -535,25 +530,13 @@ impl Mods {
                 }
                 Change::Moved.into()
             }
-            Screen::NoCard { .. } => {
-                (self.groups, self.window) = (Groups::default(), Rows::new());
-                self.screen = if self.has_groups || self.key.is_none() && self.among == Among::All {
-                    Screen::Groups
-                } else {
-                    Screen::List
-                };
-                Change::Opened.into()
-            }
             _ => Change::Stay.into(),
         }
     }
 
     fn failed(&mut self, code: ProblemCode) -> Step {
-        if code == ProblemCode::NoCard {
-            let is_waiting = !matches!(self.screen, Screen::NoCard { .. });
-            let is_out = self.window.count().is_some() || self.groups.mods.is_some() || self.known.is_some();
-            self.screen = Screen::NoCard { is_out, is_waiting };
-            return Change::Opened.into();
+        if let Some(trouble) = CardTrouble::of(code) {
+            return Step::Card(trouble.saying(KEPT_ON_IT));
         }
         let under = self.under();
         let why = match code {
@@ -562,17 +545,12 @@ impl Mods {
                 return Change::Opened.into();
             }
             ProblemCode::Busy => ONE_IS_OPEN,
-            ProblemCode::Full => card::FULL,
             ProblemCode::Invalid => reason(Refusal::Damaged),
             _ => Both("", ""),
         };
         match &mut self.screen {
             Screen::Groups | Screen::List | Screen::Manage => {
                 self.not_done(Under::Nothing, card::NOT_READ, Both("", ""))
-            }
-            Screen::NoCard { is_waiting, .. } => {
-                *is_waiting = false;
-                Change::Stay.into()
             }
             _ => self.not_done(under, NOT_DONE, why),
         }
@@ -704,10 +682,6 @@ impl Area for Mods {
                 *change = None;
                 Change::Moved.into()
             }
-            Screen::NoCard { is_waiting, .. } => {
-                *is_waiting = false;
-                Change::Stay.into()
-            }
             Screen::Opening { under, .. } => {
                 let under = *under;
                 self.back_to(under)
@@ -726,7 +700,6 @@ impl Area for Mods {
                 Some(Work::List { among: self.among.clone(), from })
             }
             Screen::Opening { what, how, .. } => Some(Work::Open { what: what.clone(), how: *how }),
-            Screen::NoCard { is_waiting: true, .. } => Some(Work::WaitForCard),
             Screen::Rights { change: Some((right, is_allowed)), .. } => {
                 Some(Work::Allow { key: self.key.clone()?, right: *right, is_allowed: *is_allowed })
             }
@@ -794,7 +767,7 @@ impl Area for Mods {
             }
             Returned::Answer(_) => Change::Returned.into(),
             Returned::NotOpened(code) => {
-                let why = if code == ProblemCode::Busy { common::TOO_MANY } else { NOT_HERE };
+                let why = if code == ProblemCode::TooManyOpen { common::TOO_MANY } else { NOT_HERE };
                 let under = match self.screen {
                     Screen::Groups => Under::Groups,
                     Screen::List => Under::List,
@@ -822,6 +795,10 @@ impl Area for Mods {
             }
             _ => None,
         }
+    }
+
+    fn is_unsaved(&self) -> bool {
+        false
     }
 
     fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {

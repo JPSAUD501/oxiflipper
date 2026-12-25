@@ -83,7 +83,7 @@ impl Tool for Header {
 
     fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Near<'_, '_>) -> Went {
         if is_back(touch) {
-            return self.stop();
+            return if self.about.take().is_some() { Change::Returned.into() } else { Went::Back };
         }
         if let Some(scroll) = &self.about {
             scroll.touch(touch);
@@ -104,7 +104,8 @@ impl Tool for Header {
     }
 
     fn stop(&mut self) -> Went {
-        if self.about.take().is_some() { Change::Returned.into() } else { Went::Back }
+        self.is_blind = true;
+        Change::Returned.into()
     }
 
     fn does(&self) -> Option<Does> {

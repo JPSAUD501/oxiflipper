@@ -14,7 +14,7 @@ use oxiflipper_ports::{
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_rescue::{DESCRIPTION, PACKAGES, POINTER, Package as Description, PackageReader};
 use oxiflipper_storage::{Error, File, Info, Place as InFolder};
-use oxiflipper_ui::{Ending, Language};
+use oxiflipper_ui::{Ending, Language, card_code};
 use oxiflipper_update::{
     self as update, Device, Files as _, LAST, Part, Problem, Reason, Step, Workspace, check, repair_files,
     restore_settings, save_settings,
@@ -112,18 +112,13 @@ async fn begin(
     let card = &mut OnCard::new(ports.card, Some(tell));
     match work {
         Work::Look => look(card, ports, tell).await?,
-        Work::WaitForCard => {
-            while card.list("", InFolder::START, &mut |_, _| ControlFlow::Break(())).await.is_err() {
-                ports.clock.sleep(1_000).await;
-            }
-        }
         Work::WaitForCable => {
             while !ports.battery.charge().is_charging {
                 ports.clock.sleep(500).await;
             }
         }
         Work::Describe { place } => {
-            let package = described(card, place, ports).await.map_err(code)?;
+            let package = described(card, place, ports).await.map_err(card_code)?;
             tell.fact(Found::Package(package)).await;
         }
         Work::Check { place } => _ = look_at(card, place, ports, space, tell).await?,
@@ -155,7 +150,7 @@ async fn begin(
             tell.fact(Found::Saved { place, bytes }).await;
         }
         Work::Restore { from } => {
-            card.stat(from.as_str()).await.map_err(code)?;
+            card.stat(from.as_str()).await.map_err(card_code)?;
             let (place, bytes) = save(card, None, ports, space).await?;
             tell.fact(Found::Saved { place, bytes }).await;
             let files = restore_settings(card, from.as_str(), space).await.map_err(|reason| match reason {
@@ -228,13 +223,13 @@ async fn is_file(card: &mut OnCard<'_, '_>, path: &str) -> Result<bool, Error> {
 }
 
 async fn look(card: &mut OnCard<'_, '_>, ports: Ports<'_>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
-    if is_file(card, LAST).await.map_err(code)? {
+    if is_file(card, LAST).await.map_err(card_code)? {
         tell.fact(Found::HasLast).await;
     }
     let mut walk = Walk::START;
-    while let Some(place) = walk.next(card).await.map_err(code)? {
+    while let Some(place) = walk.next(card).await.map_err(card_code)? {
         let found = match place {
-            Some(place) => Found::Package(described(card, &place, ports).await.map_err(code)?),
+            Some(place) => Found::Package(described(card, &place, ports).await.map_err(card_code)?),
             None => Found::Unnamed,
         };
         tell.fact(found).await;
@@ -305,7 +300,7 @@ async fn look_at(
     space: &mut Workspace,
     tell: &Tell<'_, Found>,
 ) -> Result<bool, ProblemCode> {
-    let package = described(card, place, ports).await.map_err(code)?;
+    let package = described(card, place, ports).await.map_err(card_code)?;
     tell.fact(Found::Package(package)).await;
     if let Ok(Ok(description)) = describe(card, place).await {
         let mut total = 0;
@@ -321,7 +316,7 @@ async fn look_at(
         Err(problem) => problem,
         Ok(checked) => {
             // Another firmware puts in its files by itself, and looks for the room then.
-            let free = Slot::new(ports.card).space().await.map_err(code)?.free;
+            let free = Slot::new(ports.card).space().await.map_err(card_code)?.free;
             match checked.room.checked_sub(free).filter(|missing| checked.is_ours && *missing > 0) {
                 Some(missing) => Step::Files.problem(Reason::NoRoom(kilobytes(missing))).with(Part::Resources),
                 None => {
@@ -394,8 +389,8 @@ async fn news(
     let [english, portuguese] = NEWS;
     let first = if language == Language::Portuguese { portuguese } else { english };
     let mut file = match card.open(beside(place, first).as_str()).await {
-        Err(Error::NotFound) => card.open(beside(place, english).as_str()).await.map_err(code)?,
-        file => file.map_err(code)?,
+        Err(Error::NotFound) => card.open(beside(place, english).as_str()).await.map_err(card_code)?,
+        file => file.map_err(card_code)?,
     };
     let mut from = Start::START;
     loop {
@@ -407,7 +402,7 @@ async fn news(
                 Some((Text::of(text), Start { offset: part.end(), line: part.place.line + u32::from(part.is_last) }));
             ControlFlow::Break(())
         });
-        let _ = flow.await.map_err(code)?;
+        let _ = flow.await.map_err(card_code)?;
         let Some((text, next)) = line.filter(|(_, next)| next.offset > from.offset) else { return Ok(()) };
         tell.fact(Found::Text(text)).await;
         from = next;
@@ -446,7 +441,7 @@ async fn last(card: &mut OnCard<'_, '_>) -> Result<Option<Last>, ProblemCode> {
     let place =
         Place::whole(beside(&Text::from_format(format_args!("{}/", last.folder.as_str())), DESCRIPTION).as_str());
     if let Some(place) = place
-        && has_news(card, &place).await.map_err(code)?
+        && has_news(card, &place).await.map_err(card_code)?
     {
         last.news = Some(place);
     }
@@ -459,7 +454,7 @@ async fn last(card: &mut OnCard<'_, '_>) -> Result<Option<Last>, ProblemCode> {
 async fn fields(card: &mut OnCard<'_, '_>, name: &str, each: &mut dyn FnMut(&str, &str)) -> Result<bool, ProblemCode> {
     let mut file = match card.open(name).await {
         Err(Error::NotFound) => return Ok(false),
-        file => file.map_err(code)?,
+        file => file.map_err(card_code)?,
     };
     let flow = card.files.read_text(&mut file, Start::START, |part| {
         if let Some(field) = part.field.filter(|_| part.is_first) {
@@ -467,7 +462,7 @@ async fn fields(card: &mut OnCard<'_, '_>, name: &str, each: &mut dyn FnMut(&str
         }
         ControlFlow::<()>::Continue(())
     });
-    let _ = flow.await.map_err(code)?;
+    let _ = flow.await.map_err(card_code)?;
     Ok(true)
 }
 
@@ -484,7 +479,7 @@ async fn backups(card: &mut OnCard<'_, '_>, tell: &Tell<'_, Found>) -> Result<()
         };
         next = match card.list("backup", place, &mut each).await {
             Err(Error::NotFound) => None,
-            next => next.map_err(code)?,
+            next => next.map_err(card_code)?,
         };
         if let Some(name) = found {
             tell.fact(Found::Backup(name)).await;
@@ -501,12 +496,12 @@ async fn save(
     space: &mut Workspace,
 ) -> Result<(Place, u32), ProblemCode> {
     let place = match to {
-        Some(place) if is_file(card, place.as_str()).await.map_err(code)? => return Err(ProblemCode::Exists),
+        Some(place) if is_file(card, place.as_str()).await.map_err(card_code)? => return Err(ProblemCode::Exists),
         Some(place) => place.clone(),
         None => {
             match card.files.make_folder(BACKUPS.itself()).await {
                 Ok(()) | Err(Error::Exists) => {}
-                Err(error) => return Err(code(error)),
+                Err(error) => return Err(card_code(error)),
             }
             let now = ports.clock.date();
             let mut number = 1;
@@ -517,7 +512,7 @@ async fn save(
                 } else {
                     Text::from_format(format_args!("backup/settings-{year:04}-{month:02}-{day:02} ({number}).tar"))
                 };
-                if !is_file(card, place.as_str()).await.map_err(code)? {
+                if !is_file(card, place.as_str()).await.map_err(card_code)? {
                     break place;
                 }
                 number += 1;
@@ -542,23 +537,23 @@ async fn repair(
 ) -> Result<(), ProblemCode> {
     let mut walk = Walk::START;
     let archive = loop {
-        let place = walk.next(card).await.map_err(code)?.ok_or(ProblemCode::NotFound)?;
+        let place = walk.next(card).await.map_err(card_code)?.ok_or(ProblemCode::NotFound)?;
         let Some(place) = place else { continue };
-        let package = described(card, &place, ports).await.map_err(code)?;
+        let package = described(card, &place, ports).await.map_err(card_code)?;
         if package.wrong.is_none()
             && package.version().is_some()
             && package.version() == version(VERSION)
-            && let Ok(description) = describe(card, &place).await.map_err(code)?
+            && let Ok(description) = describe(card, &place).await.map_err(card_code)?
             && !description.resources.is_empty()
         {
             break beside(&place, &description.resources);
         }
     };
-    let size = card.stat(archive.as_str()).await.map_err(code)?.size;
+    let size = card.stat(archive.as_str()).await.map_err(card_code)?.size;
     // The archive is read once, and then what is on the card. The last four bytes of an archive of gzip are how large it
     // is unpacked.
-    let (mut file, mut last) = (card.open(archive.as_str()).await.map_err(code)?, [0; 4]);
-    card.read(&mut file, size.saturating_sub(4), &mut last).await.map_err(code)?;
+    let (mut file, mut last) = (card.open(archive.as_str()).await.map_err(card_code)?, [0; 4]);
+    card.read(&mut file, size.saturating_sub(4), &mut last).await.map_err(card_code)?;
     card.count_to(size + if archive.as_str().ends_with("gz") { u32::from_le_bytes(last).into() } else { size });
 
     let mut names: [Option<Place>; MOST_CHANGED] = Default::default();
@@ -583,16 +578,6 @@ async fn repair(
 
 /// How many of the files that were changed are told by name.
 pub(crate) const MOST_CHANGED: usize = 10;
-
-const fn code(error: Error) -> ProblemCode {
-    match error {
-        Error::Gone => ProblemCode::NoCard,
-        Error::NotFound | Error::NotAFolder | Error::IsAFolder | Error::BadName => ProblemCode::NotFound,
-        Error::Full | Error::FolderFull => ProblemCode::Full,
-        Error::Exists => ProblemCode::Exists,
-        _ => ProblemCode::Failed,
-    }
-}
 
 const fn code_of(reason: Reason) -> ProblemCode {
     match reason {

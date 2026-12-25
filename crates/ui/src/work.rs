@@ -4,6 +4,8 @@
 
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 
+use crate::beside::Beside;
+
 /// What a screen wants done, as a value that says all of it: which file, which button. Whoever runs it needs nothing
 /// else from the screen. Two that are equal are the same work, so a change that should start it again is a part of it.
 pub trait Work: Clone + PartialEq {
@@ -12,6 +14,19 @@ pub trait Work: Clone + PartialEq {
 
     /// What it is called while it goes on, for whoever asks the device what it does: "infrared.send".
     fn name(&self) -> &'static str;
+
+    /// Whether the work that goes on as this one can become `next` without beginning again: another speed, another
+    /// frequency, an answer that it waits for, a pause. Whoever does it gets the new value with
+    /// [`Shell::change`](crate::Shell::change). What `next` says that happens once has a number in it, so that the same
+    /// answer twice is two.
+    fn becomes(&self, _next: &Self) -> bool {
+        false
+    }
+}
+
+/// Whether what is wanted now is what goes on. It may be another value of the same work, and is never a stronger one.
+pub(crate) fn is_same<W: Work>(goes_on: &W, now: &W) -> bool {
+    goes_on == now || now.effect() <= goes_on.effect() && goes_on.becomes(now)
 }
 
 /// For an area that never needs any.
@@ -78,10 +93,15 @@ pub struct Order<W> {
     /// jobs.
     pub number: u32,
     pub work: W,
+    /// Who asked for it, also when it begins again after something was over its screen.
+    pub by: By,
     /// There is none for what only reads or listens.
     pub permit: Option<Permit>,
-    /// Whose it is, for [`Rooms::of`].
+    /// Whose it is, for [`Rooms::of`]. What is of no open area has no room: see [`Beside::lasts`] and
+    /// [`Beside::Asked`].
     pub place: Place,
+    /// It goes on beside the one in front, as this. There is none for the work of the screen.
+    pub beside: Option<Beside>,
 }
 
 /// Where an open area is, and which time that something opened there it is.
@@ -90,6 +110,11 @@ pub struct Place {
     pub at: usize,
     /// It is never 0 for an area that is open over the first screen.
     pub opening: u32,
+}
+
+impl Place {
+    /// How many there can be at once, with the first screen.
+    pub const MOST: usize = 4;
 }
 
 /// What the works of the open areas keep, one room for each area. Whoever does the work has it, because a screen never

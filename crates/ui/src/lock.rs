@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Key, Line, Touch,
+    Key, Line, Mark, Touch,
     system::{Lock, Passcode},
 };
 
 use crate::{
-    shown::{Eye, Seen},
+    shown::{Eye, Seen, only},
     words::{self, Language},
 };
 
@@ -80,6 +80,7 @@ pub(crate) struct State<'a> {
     pub is_waiting: bool,
     /// For how long Back is down.
     pub down_for: u32,
+    pub marks: &'a [Mark],
 }
 
 /// The device while it is locked. Only Back wakes it, so that nothing happens in a pocket. Without a passcode it has to
@@ -156,7 +157,8 @@ impl Locked {
             let (hint, down_for) =
                 if self.code.is_some() { (words::PRESS_BACK, 0) } else { (words::HOLD_BACK, state.down_for) };
             let note = if state.is_waiting { say(words::WAITING) } else { "" };
-            let lock = Lock { time: state.time, note, hint: say(hint), down_for, ..Lock::default() };
+            let status = (!state.marks.is_empty()).then(|| only(state.marks));
+            let lock = Lock { time: state.time, note, hint: say(hint), status, down_for, ..Lock::default() };
             return to.see("", "lock", Seen::Lock(&lock));
         };
         let wait;

@@ -291,7 +291,7 @@ impl Choosing {
     }
 
     pub fn did_not_open(&mut self, code: ProblemCode) {
-        let why = if code == ProblemCode::Busy { common::TOO_MANY } else { Both("", "") };
+        let why = if code == ProblemCode::TooManyOpen { common::TOO_MANY } else { Both("", "") };
         self.page = Page::NotOpened { why };
     }
 

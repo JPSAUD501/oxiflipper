@@ -39,7 +39,6 @@ pub enum Work {
         right: Right,
         is_allowed: bool,
     },
-    WaitForCard,
     /// [`Found::Installed`].
     Install {
         path: Line,
@@ -100,7 +99,7 @@ pub enum Asks {
 impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self {
-            Self::Groups | Self::List { .. } | Self::About(_) | Self::WaitForCard => Effect::Reads,
+            Self::Groups | Self::List { .. } | Self::About(_) => Effect::Reads,
             Self::Open { how: How::Asking, .. } => Effect::Reads,
             Self::Open { .. } | Self::Allow { .. } | Self::Install { .. } => Effect::Changes,
             Self::Delete { .. } => Effect::Replaces,
@@ -114,7 +113,6 @@ impl oxiflipper_ui::Work for Work {
             Self::About(_) => "app.get",
             Self::Open { .. } => "mods.open",
             Self::Allow { .. } => "mods.allow",
-            Self::WaitForCard => "mods.wait",
             Self::Install { .. } => "app.install",
             Self::Delete { .. } => "app.delete",
         }
@@ -188,7 +186,6 @@ impl Work {
                 tell(Told::Found(found));
             }
             Self::Allow { key, right, is_allowed } => mods.allow(key, *right, *is_allowed).await?,
-            Self::WaitForCard => mods.wait_for_card().await?,
             Self::Install { path, folder, is_unsigned } => {
                 let progress = &mut |done, total| tell(Told::Progress { done, total });
                 let installed = mods.install(path.as_str(), folder.as_str(), *is_unsigned, progress).await?;

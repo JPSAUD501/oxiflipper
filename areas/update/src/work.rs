@@ -13,8 +13,6 @@ use crate::packages::{Package, Place};
 pub enum Work {
     /// Finds the packages on the card.
     Look,
-    /// Waits until there is a card that can be read.
-    WaitForCard,
     /// Waits until the device gets power from a cable.
     WaitForCable,
     /// Reads the description of the package that a file belongs to.
@@ -44,7 +42,6 @@ impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self {
             Self::Look
-            | Self::WaitForCard
             | Self::WaitForCable
             | Self::Describe { .. }
             | Self::Check { .. }
@@ -61,7 +58,6 @@ impl oxiflipper_ui::Work for Work {
     fn name(&self) -> &'static str {
         match self {
             Self::Look => "update.list",
-            Self::WaitForCard => "update.card",
             Self::WaitForCable => "update.cable",
             Self::Describe { .. } => "update.describe",
             Self::Check { .. } => "update.check",

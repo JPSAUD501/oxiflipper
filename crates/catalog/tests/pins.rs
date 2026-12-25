@@ -19,7 +19,7 @@ use oxiflipper_protocol::oxi::{
     SerialOpenPort,
 };
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Ending, Language, OPEN, Order, Rooms, Told, Work as _};
+use oxiflipper_ui::{Ending, Language, OPEN, Order, Rooms, SdCard, Told, Work as _};
 
 mod device;
 
@@ -362,14 +362,19 @@ fn a_chip_is_found_read_and_saved() {
     assert_eq!(lines[..2], ["Address: 0x68", "Maybe: DS3231, DS1307, MPU-6050"]);
     assert_eq!((lines[2], lines.len()), ("00: 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F", 18));
 
+    stage.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
     room.device.card.pull_out();
     stage.press(&[Key::Ok]);
     stage.wait(1000);
     stage.press(&[Key::Ok]);
     stage.wait(500);
-    stage.shows("pins.name.failed", &["No SD card"]);
+    stage.device.shell.sd_card(SdCard::Missing);
+    stage.shows("sdcard.gone", &[]);
+    stage.wait(500);
     // First back to the name, which may be what was wrong.
-    stage.press(&[Key::Back, Key::Back]);
+    stage.press(&[Key::Back]);
+    stage.shows("pins.name", &[]);
+    stage.press(&[Key::Back]);
     stage.shows("pins.chip.registers", &[]);
 
     // Whoever pulls a wire hears of it.

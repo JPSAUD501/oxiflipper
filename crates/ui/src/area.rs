@@ -11,9 +11,11 @@ use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request}
 
 use crate::{
     app::{Change, Device, Nature, Wish},
+    beside::{Beside, Goes},
     favorites::{Favorites, Target},
     guests::Guest,
     options::{NoOptions, Options},
+    sdcard::{CardTrouble, SdCard},
     settings::Settings,
     shown::Shown,
     words::{Both, Language},
@@ -253,6 +255,17 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
         *self.device.lets = Some(is_yes);
     }
 
+    /// Turns one that [lasts](Beside::lasts) on or off. It only counts as the answer to a touch, and what turns one on
+    /// `sends` or `commits` on the picture. What a program turned on is the person's when they turn it on, too.
+    pub fn turns(&mut self, beside: Beside, is_on: bool) {
+        debug_assert!(beside.lasts(), "it goes on for as long as an area wants it");
+        *self.device.turns = Some((beside, is_on));
+    }
+
+    pub const fn is_on(&self, beside: Beside) -> bool {
+        self.device.goes.is_on(beside)
+    }
+
     /// The areas that the menu shows, in its order.
     pub fn menu(&self) -> impl Iterator<Item = &'static Card> + Clone + use<O> {
         menu(self.cards)
@@ -270,6 +283,7 @@ pub struct Sight<'a, O> {
     pub settings: &'a Settings,
     pub favorites: &'a Favorites,
     cards: &'static [&'static Card],
+    goes: Goes,
 }
 
 impl<'a, O> Sight<'a, O> {
@@ -279,7 +293,17 @@ impl<'a, O> Sight<'a, O> {
         favorites: &'a Favorites,
         cards: &'static [&'static Card],
     ) -> Self {
-        Self { options, settings, favorites, cards }
+        Self { options, settings, favorites, cards, goes: Goes::NONE }
+    }
+
+    #[doc(hidden)]
+    pub const fn beside(self, goes: Goes) -> Self {
+        Self { goes, ..self }
+    }
+
+    /// Whether this goes on now, whoever began it.
+    pub const fn is_on(&self, beside: Beside) -> bool {
+        self.goes.is_on(beside)
     }
 
     /// In the language of the person.
@@ -323,6 +347,9 @@ pub enum Step {
     /// Another area comes over this one, which hears with [`Area::returned`] what came of it. Nothing may go on here.
     /// It only comes of a touch, because nothing opens over what the person sees by itself.
     Go(Route),
+    /// The card is in the way of what goes on here. A screen that is the same for all areas says so, over this one, until
+    /// the card is there again or the person leaves. See [`CardTrouble::of`].
+    Card(CardTrouble),
 }
 
 impl From<Change> for Step {
@@ -374,8 +401,9 @@ pub enum Returned<'a> {
     /// opened over the area, which it did not ask for.
     Left,
     Answer(&'a Answer),
-    /// It did not open. [`ProblemCode::NotFound`] is for what this device does not have, and [`ProblemCode::Busy`] for
-    /// when every area that is open would lose something: [`common::TOO_MANY`](crate::words::common::TOO_MANY) says so.
+    /// It did not open. [`ProblemCode::NotFound`] is for what this device does not have, and
+    /// [`ProblemCode::TooManyOpen`] for when every area that is open would lose something:
+    /// [`common::TOO_MANY`](crate::words::common::TOO_MANY) says so.
     NotOpened(ProblemCode),
 }
 
@@ -429,6 +457,36 @@ pub trait Area: Sized {
         Change::Stay.into()
     }
 
+    /// A work of this screen that nobody wants any more is over: Back stopped it, or `job.stop`. `done` is what it said last
+    /// of how far it was, and it counts what still went out after [`Area::stop`]. It only comes while the area is on.
+    fn stopped(&mut self, _: &Self::Work, _done: u32, _: &mut Around<'_, '_, Self::Options>) -> Step {
+        Change::Stay.into()
+    }
+
+    /// What goes on beside the screen for as long as this wants it, also under its own options and under another area: a
+    /// radio that listens, a GPS. It at most listens. Behind the panel and the lock it pauses. What it finds comes to
+    /// [`Area::heard`], and an area that is under another one only changes its own state then.
+    fn beside(&self, _: Beside) -> Option<Self::Work> {
+        None
+    }
+
+    /// What a [`Beside`] that [lasts](Beside::lasts) does while it is on, whether the area is open or not. Another setting
+    /// gives another value. One area has each of them.
+    fn lasting(_: Beside, _: &Self::Options) -> Option<Self::Work> {
+        None
+    }
+
+    /// The card went in or out, on every area that is open. The screens for that come by themselves with [`Step::Card`], so
+    /// this is for what the area keeps, such as how much room there was. Under another area only its own state may change.
+    fn sd_card(&mut self, _: SdCard, _: &mut Around<'_, '_, Self::Options>) -> Step {
+        Change::Stay.into()
+    }
+
+    /// The person wants once more what the card did not let this do. The work that writes begins with this key.
+    fn again(&mut self, _: &mut Around<'_, '_, Self::Options>) -> Step {
+        Change::Returned.into()
+    }
+
     /// The area is on again, after another one was over it. One that goes to a file or lets the person pick has to have an
     /// answer for each [`Returned`]: whether something opens is not for it to know.
     fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Self::Options>) -> Step {
@@ -436,17 +494,33 @@ pub trait Area: Sized {
         Change::Returned.into()
     }
 
-    /// Where to begin this again so that the person finds it as it is now, or nothing when something would be lost by that,
-    /// such as what they learned and did not save. There is room for only a few areas. When one more opens, the lowest
-    /// one that can makes room, and opens again on the way back.
+    /// Where to begin this again so that the person finds it as it is now, or nothing when something would be lost by that.
+    /// There is room for only a few areas. When one more opens, the lowest one that can makes room, and opens again on the
+    /// way back. One that [is unsaved](Area::is_unsaved) never does.
     fn fold(&self) -> Option<Spot> {
         None
     }
+
+    /// Whether something in here would be lost with it, and does not come again when somebody asks for it: a remote that
+    /// was learned, a card that was read, a text that was typed. No program closes the area then.
+    fn is_unsaved(&self) -> bool;
 
     /// One of the operations of its card. The area opens where its screen shows that, with the same work as if the person
     /// had gone there.
     fn ask(_: &Request<'_>, _: &mut Around<'_, '_, Self::Options>) -> Result<Self, ProblemCode> {
         Err(ProblemCode::Unsupported)
+    }
+
+    /// The work for an operation of its card that has no screen: whatever is open stays open. Without one the operation
+    /// opens this area with [`Area::ask`]. It never sends, and nothing [critical](oxiflipper_protocol::oxi::Effect::Critical)
+    /// goes on where nobody sees it.
+    fn does(_: &Request<'_>, _: &mut Around<'_, '_, Self::Options>) -> Option<Result<Self::Work, ProblemCode>> {
+        None
+    }
+
+    /// The last thing that such a work found, for the program.
+    fn gave(_: &Self::Found) -> JobFound<'_> {
+        JobFound::Unknown
     }
 
     /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,
@@ -494,6 +568,10 @@ impl Area for Planned {
     }
 
     fn touch(&mut self, _: Touch, _: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        match *self {}
+    }
+
+    fn is_unsaved(&self) -> bool {
         match *self {}
     }
 

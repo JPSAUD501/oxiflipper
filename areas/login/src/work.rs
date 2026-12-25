@@ -4,7 +4,7 @@
 
 use oxiflipper_design::Text;
 use oxiflipper_ports::User;
-use oxiflipper_protocol::oxi::Effect;
+use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_u2f::{Question, Site};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -48,9 +48,9 @@ pub enum Found {
     NoKey,
     /// The work is over.
     Broken(Broken),
-    /// With [`CardTrouble::is_waited_for`] the work goes on by itself once there is a card. Otherwise it is over.
-    Card(CardTrouble),
-    /// The key is there. It comes first, and again with another card.
+    /// The card is in the way. The work is over.
+    Card(ProblemCode),
+    /// The key is there. It comes first, and again when another card is in at once.
     Open {
         logins: u32,
         certificate: Certificate,
@@ -81,25 +81,6 @@ pub enum Broken {
     UsedUp,
     /// The chip gave an error.
     Chip,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum CardTrouble {
-    /// There was none from the start.
-    Missing,
-    /// It was there.
-    Gone,
-    Bad,
-    Full,
-    /// Nothing can be saved on it.
-    Locked,
-}
-
-impl CardTrouble {
-    /// Whether the next card brings the key back with no key pressed.
-    pub const fn is_waited_for(self) -> bool {
-        matches!(self, Self::Missing | Self::Gone)
-    }
 }
 
 /// Which certificate a new key gets.

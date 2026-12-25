@@ -16,7 +16,7 @@ use oxiflipper_pretend::Tasks;
 use oxiflipper_protocol::oxi::{Effect, LoginResultState, ProblemCode, Reply, Request};
 use oxiflipper_storage::Storage;
 use oxiflipper_u2f::{ChipFault, Hid, Packet};
-use oxiflipper_ui::{Ending, Language, Lets, Order, Permit, Told, Work as _, settings::LockAfter};
+use oxiflipper_ui::{Ending, Language, Lets, Order, Permit, SdCard, Told, Work as _, settings::LockAfter};
 
 #[path = "../../../protocols/u2f/tests/support/mod.rs"]
 mod chip;
@@ -218,6 +218,7 @@ impl<'r> Stage<'r> {
         room.device.card.pull_out();
         self.world.tasks.add(async { Slot::new(&room.desks[1]).unmount().await });
         self.world.tasks.settle();
+        self.device.shell.sd_card(SdCard::Missing);
     }
 
     /// The card is in the slot, as the task of the card finds it.
@@ -228,6 +229,8 @@ impl<'r> Stage<'r> {
             is_mounted.set(Slot::new(&desks[1]).mount().await.is_ok());
         });
         self.world.tasks.settle();
+        let card = if is_mounted.get() { SdCard::Ready { serial: 1, has_trash: false } } else { SdCard::Missing };
+        self.device.shell.sd_card(card);
     }
 
     fn wait(&mut self, milliseconds: u32) {
@@ -474,7 +477,7 @@ fn a_card_that_is_out_is_waited_for() {
     stage.press(Key::Ok);
     stage.lose_card();
     stage.wait(3000);
-    assert!(stage.sees() == "login.card.gone" && !room.device.cable.is_key());
+    assert!(stage.sees() == "sdcard.gone" && !room.device.cable.is_key());
     room.device.card.put_in();
     stage.mount();
     stage.wait(1000);
@@ -487,12 +490,14 @@ fn a_card_that_is_out_is_waited_for() {
     stage.insist(&request, 1000);
     room.device.card.pull_out();
     stage.press(Key::Ok);
-    assert!(stage.ask(&request).0 != YES && stage.sees() == "login.card.gone");
+    assert!(stage.ask(&request).0 != YES);
+    stage.lose_card();
+    assert_eq!(stage.sees(), "sdcard.gone");
 
     drop(stage);
     room.restarts();
     let mut stage = Stage::new(&room);
-    assert_eq!(stage.sees(), "login.card.missing");
+    assert_eq!(stage.sees(), "sdcard.missing");
     room.device.card.put_in();
     stage.mount();
     stage.wait(1000);

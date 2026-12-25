@@ -14,7 +14,7 @@ use oxiflipper_ports::{Desk, Slot, serve};
 use oxiflipper_pretend::Tasks;
 use oxiflipper_protocol::oxi::{FindSave, FindStateOwner, ProblemCode, Reply, Request, ScreenContent};
 use oxiflipper_storage::{Fault, Stamp, Storage};
-use oxiflipper_ui::{Ending, Language, Order, Told};
+use oxiflipper_ui::{Ending, Language, Order, SdCard, Told};
 
 mod device;
 
@@ -288,6 +288,7 @@ fn a_card_that_fails_leaves_the_old_one_and_a_new_one_leaves_it_in_a_file() {
     let card = &room.parts.card;
     card.put("apps_data/findmy/a.keys", OTHER.as_bytes());
     let mut port = Port::new(&room);
+    port.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
     port.press(&[Key::Ok]);
     // Up from the first row is the last one, and over it is the one that changes the tag.
     port.press(&[Key::Up, Key::Up, Key::Ok, Key::Ok]);
@@ -296,12 +297,13 @@ fn a_card_that_fails_leaves_the_old_one_and_a_new_one_leaves_it_in_a_file() {
     assert_eq!(port.device.screen(), "find.file");
     card.fail_after(0, Fault::Damaged);
     port.press(&[Key::Ok]);
-    assert_eq!(port.device.screen(), "find.card");
+    assert_eq!(port.device.screen(), "sdcard.bad");
     assert_eq!(room.address(), Some(ADDRESS));
     card.heal();
 
-    // Back is the list of files again.
     port.press(&[Key::Back]);
+    assert_eq!(port.device.screen(), "find.source");
+    port.press(&[Key::Ok]);
     port.wait(500);
     port.press(&[Key::Ok, Key::Ok]);
     port.wait(1500);

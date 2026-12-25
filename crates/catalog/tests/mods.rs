@@ -17,7 +17,7 @@ use oxiflipper_ports::{
     },
 };
 use oxiflipper_protocol::oxi::{AppDelete, AppGet, AppInstall, JobFound, ProblemCode, Request};
-use oxiflipper_ui::{App as _, Ending, Language, Order, Target, Told};
+use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Target, Told};
 
 mod device;
 
@@ -123,7 +123,6 @@ impl Pretend {
                 self.script_waits.set(false);
                 Ok(Answer::Done)
             }
-            Ask::WaitForCard => Ok(Answer::Done),
             Ask::Install { is_unsigned: false, .. } => Err(Trouble::Unsigned),
             Ask::Install { from, folder, progress, .. } => {
                 assert_eq!((*from, *folder), ("/ext/Download/Snake.oxi", "Games"));
@@ -145,11 +144,7 @@ impl Pretend {
 
 impl Shelf for Pretend {
     fn poll_ask(&self, _: &mut Context<'_>, ask: &mut Ask<'_>) -> Poll<Result<Answer, Trouble>> {
-        if matches!(ask, Ask::WaitForCard) && !self.has_card.get() {
-            Poll::Pending
-        } else {
-            Poll::Ready(self.answer(ask))
-        }
+        Poll::Ready(self.answer(ask))
     }
 
     fn give_up(&self) {}
@@ -311,9 +306,11 @@ fn a_card_that_goes_in_again_brings_the_list_back() {
     let mut port = Port::new();
     port.shelf.has_card.set(false);
     assert_eq!(port.device.shell.open("mods", None), Ok(()));
+    port.device.shell.sd_card(SdCard::Missing);
     port.wait();
-    assert_eq!(port.screen(), "mods.no-card");
+    assert_eq!(port.screen(), "sdcard.missing");
     port.shelf.has_card.set(true);
+    port.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
     port.wait();
     assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods", "All"));
 }

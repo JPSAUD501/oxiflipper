@@ -111,8 +111,6 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
     give("too-many", Mods { group: 13, ..groups(&["Mine"; 13], 13) });
     give("empty", groups(&[], 0));
     give("opening", Mods { has_groups: true, ..Mods::new(Screen::Groups) });
-    give("", Mods::new(Screen::NoCard { is_out: false, is_waiting: true }));
-    give("out", Mods::new(Screen::NoCard { is_out: true, is_waiting: true }));
 
     give("", games());
     give("end", Mods { row: 5, ..games() });
@@ -156,7 +154,6 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
     for (words, heading, why) in [
         ("", NOT_DONE, nothing),
         ("busy", NOT_DONE, ONE_IS_OPEN),
-        ("full", NOT_DONE, card::FULL),
         ("favorites", NOT_DONE, TOO_MANY_FAVORITES),
         ("planned", NOT_DONE, NOT_HERE),
     ] {

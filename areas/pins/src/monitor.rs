@@ -80,6 +80,10 @@ const ROWS: [Shows; 9] = [
 
 impl Monitor {
     /// It listens at once, and echoes nothing.
+    pub fn has_heard(&self) -> bool {
+        !self.log.is_empty()
+    }
+
     pub fn new(options: &Options) -> Self {
         Self {
             log: Log::new(),
@@ -160,7 +164,8 @@ impl Monitor {
                 Shows::Pins => options.monitor_pins = turned(options.monitor_pins, by),
                 Shows::Codes | Shows::Echo if is_again => return Change::Stay.into(),
                 Shows::Codes => options.monitor_codes = !options.monitor_codes,
-                Shows::Echo => self.echoes = !self.echoes,
+                // It may have stopped listening behind the options.
+                Shows::Echo => (self.is_on, self.echoes) = (self.is_on || !self.echoes, !self.echoes),
                 Shows::Other if is_ok => {
                     self.page = At::Speed(Typing::new(options.monitor_speed));
                     return Change::Opened.into();

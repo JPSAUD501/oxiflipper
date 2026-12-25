@@ -70,7 +70,6 @@ pub const DAMAGED: Both = Both("The file is damaged", "O arquivo está com defei
 pub const OTHER_DEVICE: Both = Both("This card came from another Flipper?", "Este cartão veio de outro Flipper?");
 
 pub const KEY_IS_ON_IT: Both = Both("The key is on it", "A chave fica nele");
-pub const FILES: Both = Both("Files", "Arquivos");
 
 /// Whose certificate it is, and the last day that it is good for.
 pub fn until(name: &str, (year, month, day): (u16, u8, u8), language: Language) -> Line {

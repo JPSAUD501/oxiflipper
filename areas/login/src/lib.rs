@@ -25,13 +25,12 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_u2f::{Purpose, Question, Site};
 use oxiflipper_ui::{
-    Area, Around, At, Both, Card, Change, End, Ending, Nature, NoOptions, Returned, Route, Says, Shown, Sight, Spot,
-    Step, To, Told,
-    words::{card, common},
+    Area, Around, At, Both, Card, CardProblem, CardTrouble, Change, End, Ending, Nature, NoOptions, Says, Shown, Sight,
+    Spot, Step, Title, To, Told, words::common,
 };
 
 use words::*;
-pub use work::{Broken, CardTrouble, Certificate, Found, Work};
+pub use work::{Broken, Certificate, Found, Work};
 
 /// The file of the key, for who opens it from the files of the card.
 const KEY_FILE: &str = "/ext/u2f/key.u2f";
@@ -47,6 +46,8 @@ pub struct Login {
     asked_at: u32,
     logins: u32,
     certificate: Certificate,
+    /// What the card was in the way with, until the work begins again.
+    card: Option<ProblemCode>,
 }
 
 enum Screen {
@@ -75,11 +76,6 @@ enum Screen {
         by: User,
         selected: usize,
     },
-    Card {
-        trouble: CardTrouble,
-        /// Why the area that helps with it did not open.
-        wrong: Option<Both>,
-    },
 }
 
 /// Something that happened while nobody asked, until the person saw it.
@@ -92,7 +88,15 @@ enum Note {
 
 impl Login {
     const fn new(screen: Screen) -> Self {
-        Self { screen, insists: false, is_here: false, asked_at: 0, logins: 0, certificate: Certificate::Own }
+        Self {
+            screen,
+            insists: false,
+            is_here: false,
+            asked_at: 0,
+            logins: 0,
+            certificate: Certificate::Own,
+            card: None,
+        }
     }
 
     fn waits(&mut self) {
@@ -109,26 +113,25 @@ impl Login {
             | Screen::Answering
             | Screen::Done(_)
             | Screen::Expired { .. } => true,
-            Screen::Card { trouble, .. } => trouble.is_waited_for(),
             Screen::First | Screen::Making { .. } | Screen::Broken(_) | Screen::Why(..) | Screen::Taken { .. } => false,
         }
     }
 
-    fn found(&mut self, found: Found, now: u32) -> Change {
+    fn found(&mut self, found: Found, now: u32) -> Step {
         match found {
             Found::Taken(by) => self.screen = Screen::Taken { by, selected: 0 },
             Found::NoKey => self.screen = Screen::First,
             Found::Broken(why) => self.screen = Screen::Broken(why),
-            Found::Card(trouble) => self.screen = Screen::Card { trouble, wrong: None },
+            Found::Card(code) => return self.no_card(code),
             Found::Open { logins, certificate, is_here } => {
                 let is_same = self.is_here == is_here;
                 (self.logins, self.certificate, self.is_here) = (logins, certificate, is_here);
                 match self.screen {
                     // It began again, so whoever asked before does not hear the answer.
                     Screen::Asks(_) | Screen::Answering => self.screen = Screen::Expired { is_lost: false },
-                    Screen::Opening | Screen::Card { .. } => self.waits(),
+                    Screen::Opening => self.waits(),
                     Screen::Waits(_) if !is_same => {}
-                    _ => return Change::Stay,
+                    _ => return Change::Stay.into(),
                 }
             }
             Found::Here(is_here) => {
@@ -137,18 +140,20 @@ impl Login {
                     Screen::Waits(_) => {}
                     Screen::Asks(_) | Screen::Answering if !is_here => self.screen = Screen::Expired { is_lost: true },
                     Screen::Expired { is_lost: true } if is_here => self.waits(),
-                    _ => return Change::Stay,
+                    _ => return Change::Stay.into(),
                 }
             }
             Found::Called => match self.screen {
                 // Neither a question nor what was signed without one goes away for this.
-                Screen::Asks(_) | Screen::Answering | Screen::Waits(Note::SignedAlone(_)) => return Change::Stay,
+                Screen::Asks(_) | Screen::Answering | Screen::Waits(Note::SignedAlone(_)) => {
+                    return Change::Stay.into();
+                }
                 _ => self.screen = Screen::Waits(Note::Called),
             },
             Found::Asks(question) => (self.asked_at, self.screen) = (now, Screen::Asks(question)),
             Found::Expired => match self.screen {
                 Screen::Asks(_) | Screen::Answering => self.screen = Screen::Expired { is_lost: false },
-                _ => return Change::Stay,
+                _ => return Change::Stay.into(),
             },
             Found::Done { question, logins } => {
                 (self.logins, self.screen) = (logins, Screen::Done(question.purpose));
@@ -158,7 +163,17 @@ impl Login {
                 self.screen = Screen::Waits(Note::SignedAlone(site));
             }
         }
-        Change::Opened
+        Change::Opened.into()
+    }
+
+    /// Whoever asked before does not hear the answer.
+    fn no_card(&mut self, code: ProblemCode) -> Step {
+        if !matches!(self.screen, Screen::Making { .. }) {
+            self.screen = Screen::Opening;
+        }
+        self.card = Some(code);
+        let trouble = CardTrouble::of(code).unwrap_or(CardProblem::Unusable.into());
+        Step::Card(trouble.titled(Title::Ours(LOGIN_KEY)).saying(KEY_IS_ON_IT))
     }
 
     /// OK, where the picture has something for it.
@@ -177,9 +192,6 @@ impl Login {
             Screen::Broken(_) => self.screen = Screen::Making { instead: true },
             Screen::Taken { selected: 0, .. } => return Step::Leave,
             Screen::Taken { .. } => (self.insists, self.screen) = (true, Screen::Opening),
-            Screen::Card { trouble: CardTrouble::Bad, .. } => return Step::Go(Route::to("settings.card")),
-            Screen::Card { trouble: CardTrouble::Full, .. } => return Step::Go(Route::to("files")),
-            Screen::Card { .. } => self.screen = Screen::Opening,
             Screen::Opening
             | Screen::Waits(_)
             | Screen::About(_)
@@ -271,28 +283,6 @@ fn show_question(question: &Question, to: &mut Shown<'_>, sight: &Sight<'_, NoOp
     to.prompt(name, &prompt);
 }
 
-fn show_card(trouble: CardTrouble, wrong: Option<Both>, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    let (name, heading, body, action) = match trouble {
-        CardTrouble::Missing => ("card.missing", card::MISSING, KEY_IS_ON_IT, None),
-        CardTrouble::Gone => ("card.gone", card::GONE, card::PUT_BACK, None),
-        CardTrouble::Bad => ("card.bad", card::NOT_READ, card::TRY_ANOTHER, Some(card::TITLE)),
-        CardTrouble::Full => ("card.full", card::FULL, card::DELETE_FIRST, Some(FILES)),
-        CardTrouble::Locked => ("card.locked", card::LOCKED, card::ONLY_OPENS, Some(TRY_AGAIN)),
-    };
-    let message = Message {
-        picture: Picture::Icon(Icon::SdCard),
-        heading: sight.say(heading),
-        body: sight.say(wrong.unwrap_or(body)),
-        progress: None,
-    };
-    let view = View {
-        action: action.map(|words| Action::press(sight.say(words))),
-        back: (trouble == CardTrouble::Gone).then(|| sight.say(card::LEAVE)),
-        ..View::new(sight.say(LOGIN_KEY), Content::Message(message))
-    };
-    to.view(name, &view);
-}
-
 impl Area for Login {
     const CARD: Card = Card {
         name: "login",
@@ -321,15 +311,10 @@ impl Area for Login {
     fn nature(&self) -> Nature {
         let says = match &self.screen {
             Screen::Asks(_) => Says::Asking,
-            Screen::Waits(Note::Called) | Screen::Card { trouble: CardTrouble::Gone, .. } => {
-                Says::Signal(Signal::Attention)
-            }
+            Screen::Waits(Note::Called) => Says::Signal(Signal::Attention),
             Screen::Done(_) => Says::Signal(Signal::Done),
             Screen::Making { .. } => Says::Signal(Signal::Working),
             Screen::Broken(_) => Says::Signal(Signal::Failed),
-            Screen::Card { trouble: CardTrouble::Bad | CardTrouble::Full | CardTrouble::Locked, .. } => {
-                Says::Signal(Signal::Failed)
-            }
             _ => Says::Nothing,
         };
         let end = match self.screen {
@@ -429,7 +414,6 @@ impl Area for Login {
                 let question = Choices { icon: Icon::Usb, thing, words: "", by: "", answers, selected };
                 to.view("taken", &View::new(sight.say(IN_USE), Content::Question(question)));
             }
-            Screen::Card { trouble, wrong } => show_card(*trouble, *wrong, to, sight),
         }
     }
 
@@ -490,15 +474,17 @@ impl Area for Login {
         }
     }
 
+    fn begins(&mut self, _: &Work) {
+        self.card = None;
+    }
+
     fn heard(&mut self, _: &Work, told: Told<Found>, around: &mut Around<'_, '_, NoOptions>) -> Step {
         match told {
             Told::Progress { .. } => return Change::Stay.into(),
-            Told::Found(found) => return self.found(found, around.now).into(),
+            Told::Found(found) => return self.found(found, around.now),
             // The key is there now, or is about to say what is wrong with it.
             Told::Over(Ending::Done) if matches!(self.screen, Screen::Making { .. }) => self.screen = Screen::Opening,
-            Told::Over(Ending::Failed(ProblemCode::NoCard)) => {
-                self.screen = Screen::Card { trouble: CardTrouble::Gone, wrong: None };
-            }
+            Told::Over(Ending::Failed(code)) if CardTrouble::of(code).is_some() => return self.no_card(code),
             Told::Over(Ending::Failed(_)) => self.screen = Screen::Broken(Broken::Chip),
             // Somebody ended it from outside, and without it there is nothing here.
             Told::Over(Ending::Done | Ending::Stopped) => return Step::Leave,
@@ -506,20 +492,13 @@ impl Area for Login {
         Change::Opened.into()
     }
 
-    fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, NoOptions>) -> Step {
-        match (with, &mut self.screen) {
-            (Returned::NotOpened(code), Screen::Card { wrong, .. }) => {
-                *wrong = Some(if code == ProblemCode::Busy { common::TOO_MANY } else { common::FAILED });
-            }
-            // The person may have made room, or put another card in.
-            (_, screen @ Screen::Card { .. }) => *screen = Screen::Opening,
-            _ => return Change::Returned.into(),
-        }
-        Change::Opened.into()
-    }
-
     fn fold(&self) -> Option<Spot> {
         Some(Spot::new("login"))
+    }
+
+    /// The key is on the card, and a question comes again.
+    fn is_unsaved(&self) -> bool {
+        false
     }
 
     /// It opens as for the person. Whatever is wrong is on its screen, and in what `login.read` says.
@@ -549,15 +528,15 @@ impl Area for Login {
             }
         }
         result.state = match &self.screen {
+            _ if let Some(code) = self.card => {
+                result.trouble = of_card(code);
+                State::Broken
+            }
             Screen::Opening | Screen::Making { .. } => State::Opening,
             Screen::First => State::NoKey,
             Screen::Taken { .. } => State::InUse,
             Screen::Broken(why) | Screen::Why(why, _) => {
                 result.trouble = why.for_program();
-                State::Broken
-            }
-            Screen::Card { trouble, .. } => {
-                result.trouble = trouble.for_program();
                 State::Broken
             }
             Screen::Asks(Question { purpose, site }) => {
@@ -602,7 +581,6 @@ impl Area for Login {
         let ready = |screen| Self { is_here: true, logins: 128, ..Self::new(screen) };
         let asks = |purpose, site| ready(Screen::Asks(Question { purpose, site }));
         let about = |certificate, at| Self { certificate, ..ready(Screen::About(Scroll::down(at))) };
-        let card = |trouble| Self::new(Screen::Card { trouble, wrong: None });
 
         give("", Self::new(Screen::Waits(Note::Nothing)));
         give("ready", ready(Screen::Waits(Note::Nothing)));
@@ -638,14 +616,6 @@ impl Area for Login {
         give("", Self::new(Screen::Why(Broken::Damaged, Scroll::default())));
         give("other-flipper", Self::new(Screen::Why(Broken::OtherDevice, Scroll::default())));
         give("", Self::new(Screen::Taken { by: User::of("oxi on laptop"), selected: 0 }));
-
-        give("", card(CardTrouble::Missing));
-        give("", card(CardTrouble::Gone));
-        give("", card(CardTrouble::Bad));
-        give("", card(CardTrouble::Full));
-        give("", card(CardTrouble::Locked));
-        let too_many = Screen::Card { trouble: CardTrouble::Full, wrong: Some(common::TOO_MANY) };
-        give("too-many", Self::new(too_many));
     }
 }
 
@@ -669,13 +639,11 @@ impl Broken {
     }
 }
 
-impl CardTrouble {
-    const fn for_program(self) -> LoginResultTrouble {
-        match self {
-            Self::Missing | Self::Gone => LoginResultTrouble::NoCard,
-            Self::Bad => LoginResultTrouble::CardNotRead,
-            Self::Full => LoginResultTrouble::CardFull,
-            Self::Locked => LoginResultTrouble::CardLocked,
-        }
+const fn of_card(code: ProblemCode) -> LoginResultTrouble {
+    match code {
+        ProblemCode::NoCard => LoginResultTrouble::NoCard,
+        ProblemCode::Full | ProblemCode::FolderFull => LoginResultTrouble::CardFull,
+        ProblemCode::CardLocked | ProblemCode::InTheWay => LoginResultTrouble::CardLocked,
+        _ => LoginResultTrouble::CardNotRead,
     }
 }

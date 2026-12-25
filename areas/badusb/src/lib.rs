@@ -16,8 +16,8 @@ use oxiflipper_protocol::oxi::{
     ProblemCode, Request,
 };
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Card, Change, Ending, Entry, Errand, Kinds, Nature, Pick, Returned, Route, Says, Shown,
-    Sight, Spot, Step, Title, To, Told,
+    Answer, Area, Around, At, Card, CardTrouble, Change, Ending, Entry, Errand, Kinds, Nature, Pick, Returned, Route,
+    Says, Shown, Sight, Spot, Step, Title, To, Told,
 };
 
 mod chosen;
@@ -600,6 +600,11 @@ impl Area for Badusb {
                     Ending::Failed(code) => Some(code),
                     Ending::Stopped => return Change::Stay.into(),
                 };
+                if let (Work::Open { .. } | Work::Read { .. } | Work::Layouts, Some(code)) = (work, code)
+                    && let Some(trouble) = CardTrouble::of(code)
+                {
+                    return Step::Card(trouble);
+                }
                 match (work, code) {
                     (Work::Open { .. }, None) => self.opened(around.options),
                     (Work::Open { .. }, Some(ProblemCode::Invalid)) => self.lose(Lost::Layout),
@@ -635,7 +640,8 @@ impl Area for Badusb {
                 if let Screen::Choosing(choosing) = &mut self.screen {
                     choosing.did_not_open(code);
                 } else {
-                    self.screen = Screen::Lost(if code == ProblemCode::Busy { Lost::TooMany } else { Lost::File });
+                    self.screen =
+                        Screen::Lost(if code == ProblemCode::TooManyOpen { Lost::TooMany } else { Lost::File });
                 }
                 Change::Opened.into()
             }
@@ -655,6 +661,11 @@ impl Area for Badusb {
             }
             _ => None,
         }
+    }
+
+    /// A paused script goes on where it was.
+    fn is_unsaved(&self) -> bool {
+        self.paused().is_some() && !matches!(self.screen, Screen::Stopped | Screen::Done | Screen::Lost(_))
     }
 
     fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {

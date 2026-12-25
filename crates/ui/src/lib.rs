@@ -9,6 +9,7 @@
 
 mod app;
 mod area;
+mod beside;
 mod favorites;
 mod fingers;
 mod guards;
@@ -16,6 +17,7 @@ mod guests;
 mod lock;
 mod look;
 pub mod options;
+mod sdcard;
 pub mod settings;
 mod shell;
 mod shown;
@@ -29,11 +31,13 @@ pub use area::{
     Answer, Area, Around, At, Card, Entry, Errand, Kinds, Pick, Planned, Returned, Route, Sight, Spot, Step, Thing,
     Title, To,
 };
+pub use beside::{Beside, Goes};
 pub use favorites::{Edit, Favorites, Target};
 pub use guests::{Arrival, Guest, Rank, Reply, Yes};
 pub use lock::Code;
 pub use look::Look;
 pub use options::{Choice, Groups, NoOptions, Options};
+pub use sdcard::{BadCard, CardProblem, CardTrouble, SdCard, card_code};
 pub use settings::Settings;
 pub use shell::{Condition, Has, Lets, REFUSED_FOR, Shell, Unchanged};
 pub use shown::Shown;

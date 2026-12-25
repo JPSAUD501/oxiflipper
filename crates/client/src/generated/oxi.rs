@@ -3568,6 +3568,9 @@ pub struct Problem {
     /// The job that is in the way.
     #[prost(uint32, tag = "3")]
     pub job: u32,
+    /// How many kilobytes more it takes, when there is no room and the device knows.
+    #[prost(uint32, tag = "5")]
+    pub missing_kb: u32,
 }
 /// Nested message and enum types in `Problem`.
 pub mod problem {
@@ -3586,7 +3589,7 @@ pub mod problem {
         NotAnswered = 4,
         /// The device is locked.
         Locked = 5,
-        /// Something else is going on. When it is a job, `job` says which.
+        /// Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which.
         Busy = 6,
         /// What was asked makes no sense.
         Invalid = 7,
@@ -3612,6 +3615,18 @@ pub mod problem {
         Failed = 17,
         /// There is something with that name already.
         Exists = 18,
+        /// Too many screens are open on the device, one over the other. Go back first, and then ask again.
+        TooManyOpen = 21,
+        /// There is a card, and the device cannot read it. The person has to take it out or format it.
+        CardUnreadable = 22,
+        /// The folder takes no more names, however much room the card has.
+        FolderFull = 23,
+        /// The card can be read and not be written.
+        CardLocked = 24,
+        /// A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone.
+        InTheWay = 25,
+        /// What is in the file is broken, or it is of another kind than its name says.
+        Damaged = 26,
     }
     impl Code {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -3639,6 +3654,12 @@ pub mod problem {
                 Self::Region => "REGION",
                 Self::Failed => "FAILED",
                 Self::Exists => "EXISTS",
+                Self::TooManyOpen => "TOO_MANY_OPEN",
+                Self::CardUnreadable => "CARD_UNREADABLE",
+                Self::FolderFull => "FOLDER_FULL",
+                Self::CardLocked => "CARD_LOCKED",
+                Self::InTheWay => "IN_THE_WAY",
+                Self::Damaged => "DAMAGED",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -3663,6 +3684,12 @@ pub mod problem {
                 "REGION" => Some(Self::Region),
                 "FAILED" => Some(Self::Failed),
                 "EXISTS" => Some(Self::Exists),
+                "TOO_MANY_OPEN" => Some(Self::TooManyOpen),
+                "CARD_UNREADABLE" => Some(Self::CardUnreadable),
+                "FOLDER_FULL" => Some(Self::FolderFull),
+                "CARD_LOCKED" => Some(Self::CardLocked),
+                "IN_THE_WAY" => Some(Self::InTheWay),
+                "DAMAGED" => Some(Self::Damaged),
                 _ => None,
             }
         }

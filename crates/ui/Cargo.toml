@@ -12,6 +12,7 @@ oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
+oxiflipper-storage.workspace = true
 
 [lints]
 workspace = true

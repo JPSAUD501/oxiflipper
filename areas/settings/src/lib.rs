@@ -777,8 +777,8 @@ impl Settings {
                 }
             },
             // The speeds are on the display already.
-            Work::Measure if is_done => Change::Stay.into(),
-            Work::Measure if ending == Ending::Stopped => self.open(Screen::Speed(None)),
+            Work::Measure if is_done && !matches!(self.screen, Screen::Speed(_)) => Change::Stay.into(),
+            Work::Measure if is_done || ending == Ending::Stopped => self.open(Screen::Speed(None)),
             Work::Measure if matches!(self.trouble, Some(Trouble::NoCard | Trouble::OtherCard)) => {
                 self.trouble = None;
                 let step = self.open(Screen::Speed(None));
@@ -940,8 +940,12 @@ impl Area for Settings {
         }
     }
 
-    fn stop(&mut self, _: &mut Around<'_, '_>) -> Step {
+    fn stop(&mut self, around: &mut Around<'_, '_>) -> Step {
         self.doing = None;
+        // It never began.
+        if let Screen::Goes(..) = self.screen {
+            return self.back(around.settings());
+        }
         if let Screen::Speed(Some(_)) = self.screen {
             self.go(Screen::Speed(None));
             return Change::Returned.into();
@@ -980,7 +984,7 @@ impl Area for Settings {
         }
         (self.rests, self.alarms) = (false, around.settings().alarms);
         self.note = match with {
-            Returned::NotOpened(ProblemCode::Busy) => Some(common::TOO_MANY),
+            Returned::NotOpened(ProblemCode::TooManyOpen) => Some(common::TOO_MANY),
             Returned::NotOpened(_) => Some(common::FAILED),
             Returned::Left | Returned::Answer(_) => None,
         };
@@ -1002,6 +1006,10 @@ impl Area for Settings {
         let spot = Spot::new(page.spot()).on_row(row);
         let is_inside = self.entered.is_none() && LEAVES.contains(&page.name());
         Some(if is_inside { spot.about(oxiflipper_design::Line::of(FROM_INSIDE)) } else { spot })
+    }
+
+    fn is_unsaved(&self) -> bool {
+        false
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
@@ -1082,7 +1090,7 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", with_card(CardIs::NotRead, Settings::new(Screen::Card(top()))));
     give("", with_card(CardIs::Released, Settings::new(Screen::Out)));
     give("", known(Settings::new(Screen::Speed(None))));
-    give("", known(Settings::new(Screen::Speed(Some(40)))));
+    give("", Settings { doing: Some(Work::Measure), ..known(Settings::new(Screen::Speed(Some(40)))) });
     let speeds = |each: u32| {
         let speed = |block: u16| {
             let written = u32::from(block) * each;

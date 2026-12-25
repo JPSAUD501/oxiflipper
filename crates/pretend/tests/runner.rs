@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::future::pending;
 use std::task::{Context, Poll, Waker};
 
-use oxiflipper_app::{End, InUse, Job, Needs, News, Progress, Runner, Why};
+use oxiflipper_app::{End, InUse, Job, Needs, News, Progress, Runner, Runners, Why};
 use oxiflipper_ports::Clock;
 use oxiflipper_pretend::{Clock as Hands, Device, Tasks};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
@@ -21,6 +21,8 @@ enum Work {
     Count(u32),
     /// Looks at the stop only every 300 milliseconds, and then it needs another 300.
     Write,
+    /// Tells its speed, and each other one that it gets.
+    Turn(u32),
 }
 
 type Jobs = Runner<Work, u32, 2>;
@@ -53,6 +55,13 @@ async fn work(jobs: &Jobs, clock: &Hands) {
                         clock.sleep(300).await;
                     }
                     clock.sleep(300).await;
+                }
+                Work::Turn(speed) => {
+                    tell.fact(speed).await;
+                    let changes = running.changes();
+                    while let Ok(Work::Turn(speed)) = stop.race(|| changes.next()).await {
+                        tell.fact(speed).await;
+                    }
                 }
             })
             .await;
@@ -185,4 +194,58 @@ fn a_task_that_is_dropped_gives_everything_back_first() {
     tasks.drop(worker);
     assert!(!is_held.get());
     assert_eq!(news(&jobs), [(1, ended(None, false))]);
+}
+
+#[test]
+fn a_job_goes_on_with_another_value_of_its_work() {
+    let (jobs, clock) = (Jobs::new(), Device::new().clock);
+    let mut tasks = Tasks::new();
+    tasks.add(work(&jobs, &clock));
+    jobs.start(job(1, Work::Turn(1))).expect("it is free");
+    assert!(jobs.change(1, Work::Turn(2)), "it did not begin yet, so it begins with this one");
+    tasks.settle();
+    assert!(jobs.change(1, Work::Turn(3)) && jobs.change(1, Work::Turn(4)), "only the latest counts");
+    tasks.settle();
+    assert_eq!(news(&jobs), [(1, News::Fact(2)), (1, News::Fact(4))]);
+    jobs.stop(1, Why::Person);
+    assert!(!jobs.change(1, Work::Turn(5)), "it is on its way out");
+    tasks.settle();
+    assert_eq!(news(&jobs), [(1, ended(Some(Why::Person), true))]);
+}
+
+#[test]
+fn what_listens_beside_the_front_gives_way_to_it_and_what_does_more_does_not() {
+    const GPS: usize = 0;
+    const POWER: usize = 1;
+    let (jobs, clock) = (Runners::<Work, u32, 2, 2>::new(), Device::new().clock);
+    let mut tasks = Tasks::new();
+    for side in [GPS, POWER] {
+        let (jobs, clock) = (&jobs, &clock);
+        tasks.add(async move {
+            loop {
+                let (running, _) = jobs.next_beside(side).await;
+                running.run(clock, async || running.stop().race(pending::<()>).await).await;
+            }
+        });
+    }
+    let poll = || jobs.poll_news(&mut Context::from_waker(Waker::noop()));
+    let of = |number, needs, effect| Job { number, needs, effect, work: Work::Listen };
+
+    jobs.start(of(1, Needs::SUBGHZ, Effect::Listens)).expect("it is free");
+    jobs.start_beside(GPS, of(2, Needs::SERIAL, Effect::Listens)).expect("they share nothing");
+    jobs.start_beside(POWER, of(3, Needs::PIN_C1, Effect::Changes)).expect("they share nothing");
+    tasks.settle();
+    assert!(poll().is_pending(), "all three go on");
+    assert_eq!(jobs.lend(Needs::PIN_TX).err(), Some(InUse::ByJob(2)));
+
+    jobs.stop(1, Why::Person);
+    assert_eq!(poll(), Poll::Ready((1, ended(Some(Why::Person), false))));
+    assert_eq!(jobs.start(of(4, Needs::I2C, Effect::Sends)), Err(InUse::ByJob(3)), "the pin has 5 V on it");
+    let bridge = || of(5, Needs::SERIAL, Effect::Sends);
+    assert_eq!(jobs.start(bridge()), Err(InUse::ByJob(2)));
+    tasks.settle();
+    assert_eq!(poll(), Poll::Ready((2, ended(Some(Why::GaveWay), true))));
+    jobs.start(bridge()).expect("the GPS is off");
+    let gps = of(6, Needs::SERIAL, Effect::Listens);
+    assert_eq!(jobs.start_beside(GPS, gps), Err(InUse::ByJob(5)), "nothing beside takes it from the front");
 }

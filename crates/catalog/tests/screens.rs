@@ -69,9 +69,11 @@ fn each_screen_has_a_name_that_no_other_one_has() {
         let mut device = Device::new(system, Turn::Landscape, Language::English);
         let name = (device.screen(), words);
         assert!(names.insert(name.clone()), "there are two of {name:?}");
-        let is_known = System::cards().any(|card| {
-            name.0.strip_prefix(card.name).is_some_and(|screen| screen.is_empty() || screen.starts_with('.'))
-        });
+        // What is wrong with the card is said over whatever is open.
+        let is_known = System::cards()
+            .map(|card| card.name)
+            .chain(["sdcard"])
+            .any(|area| name.0.strip_prefix(area).is_some_and(|screen| screen.is_empty() || screen.starts_with('.')));
         assert!(is_known, "{name:?} is of no area");
     });
 }

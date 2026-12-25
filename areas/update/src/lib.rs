@@ -15,8 +15,8 @@ use oxiflipper_protocol::oxi::{
     UpdateInstallResult, UpdateLastResult, UpdateListResult, UpdateProblem, UpdateRepairResult,
 };
 use oxiflipper_ui::{
-    Area, Around, At, Card, Change, Ending, Entry, Language, Nature, NoOptions, Says, Shown, Sight, Spot, Step, To,
-    Told,
+    Area, Around, At, Card, CardProblem, CardTrouble, Change, Ending, Entry, Language, Nature, NoOptions, Says, SdCard,
+    Shown, Sight, Spot, Step, To, Told,
 };
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step as Stage};
 
@@ -71,10 +71,9 @@ enum Screen {
     Describe,
     Ready,
     Nothing,
-    /// There is no card, or one that cannot be read.
+    /// The first screen without a card, or with one that cannot be read. What needs none is under it.
     NoCard {
         is_there: bool,
-        then: Again,
     },
     Unknown {
         selected: usize,
@@ -130,7 +129,7 @@ enum Screen {
     },
     Saved,
     /// The settings were not saved.
-    Unsaved(ProblemCode),
+    Unsaved,
     AskRestore {
         name: Text<40>,
         selected: usize,
@@ -179,16 +178,6 @@ enum End {
     Saved { bytes: u32 },
     Restored { files: u32 },
     Repaired(Repaired),
-}
-
-/// What a card that comes goes on with.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Again {
-    Start,
-    Versions,
-    Package,
-    Backup,
-    Last,
 }
 
 /// The screen that a [`Screen::Problem`] says more about.
@@ -418,15 +407,13 @@ impl Update {
                 let home = self.home();
                 self.back_to(home)
             }
-            Screen::Versions { .. } | Screen::NoCard { then: Again::Versions, .. } => self.back_to_more(Item::Versions),
-            Screen::Backups { .. } | Screen::NoCard { then: Again::Backup, .. } => self.back_to_more(Item::Backup),
-            Screen::Last { .. } | Screen::NoCard { then: Again::Last, .. } => self.back_to_more(Item::Last),
+            Screen::Versions { .. } => self.back_to_more(Item::Versions),
+            Screen::Backups { .. } => self.back_to_more(Item::Backup),
+            Screen::Last { .. } => self.back_to_more(Item::Last),
             Screen::Help { .. } => self.back_to_more(Item::Help),
-            Screen::Saved
-            | Screen::Unsaved(_)
-            | Screen::AskRestore { .. }
-            | Screen::Restored
-            | Screen::NotRestored(_) => self.back_to(Screen::backups()),
+            Screen::Saved | Screen::Unsaved | Screen::AskRestore { .. } | Screen::Restored | Screen::NotRestored(_) => {
+                self.back_to(Screen::backups())
+            }
             Screen::Changed { .. } => {
                 let screen = core::mem::replace(&mut self.screen, Screen::Repair);
                 let Screen::Changed { names, done, .. } = screen else { return Change::Stay.into() };
@@ -499,7 +486,7 @@ impl Update {
             Screen::Done if self.is_without_files() => self.to(Screen::repairing(false)),
             Screen::Done
             | Screen::Saved
-            | Screen::Unsaved(_)
+            | Screen::Unsaved
             | Screen::Restored
             | Screen::NotRestored(_)
             | Screen::Repaired { .. }
@@ -528,7 +515,7 @@ impl Update {
     /// What Down opens, where the picture says that it does.
     fn below(&self, language: Language) -> Option<Screen> {
         let (trouble, before) = match &self.screen {
-            Screen::Ready | Screen::Nothing | Screen::NoCard { then: Again::Start, .. } if self.is_home() => {
+            Screen::Ready | Screen::Nothing | Screen::NoCard { .. } if self.is_home() => {
                 return Some(Screen::More { selected: 0 });
             }
             Screen::Ready => {
@@ -591,14 +578,10 @@ impl Update {
 
     /// The card went away or was not read, in one of the works that only look at it.
     fn not_read(&mut self, code: ProblemCode) -> Step {
-        let then = match &self.screen {
-            Screen::Look { for_versions: true } => Again::Versions,
-            Screen::Describe | Screen::Check { .. } => Again::Package,
-            Screen::Backups { .. } => Again::Backup,
-            Screen::Ending { .. } => Again::Last,
-            _ => Again::Start,
-        };
-        self.to(Screen::NoCard { is_there: code != ProblemCode::NoCard, then })
+        if matches!(self.screen, Screen::Look { for_versions: false }) {
+            return self.to(Screen::NoCard { is_there: code != ProblemCode::NoCard });
+        }
+        Step::Card(CardTrouble::of(code).unwrap_or(CardProblem::Unusable.into()))
     }
 
     /// The end of a work that did what it was there for, with what it found.
@@ -615,13 +598,6 @@ impl Update {
                     self.home()
                 }
             }
-            (Work::WaitForCard, _) => match self.screen {
-                Screen::NoCard { then: Again::Versions, .. } => Screen::Look { for_versions: true },
-                Screen::NoCard { then: Again::Package, .. } => Screen::Describe,
-                Screen::NoCard { then: Again::Backup, .. } => Screen::backups(),
-                Screen::NoCard { then: Again::Last, .. } => Screen::Ending { is_new: false },
-                _ => Screen::Look { for_versions: false },
-            },
             (Work::Describe { .. }, _) => match self.chosen.as_ref().and_then(|package| package.wrong) {
                 Some(reason) => Screen::Refused(description(reason).into()),
                 None => Screen::Ready,
@@ -687,6 +663,11 @@ impl Update {
     }
 
     fn failed(&mut self, work: &Work, code: ProblemCode) -> Step {
+        if let (Work::Save { .. } | Work::Restore { .. } | Work::Repair { .. }, Some(trouble)) =
+            (work, CardTrouble::of(code))
+        {
+            return Step::Card(trouble);
+        }
         let screen = match (work, code) {
             (Work::Describe { .. } | Work::Check { .. } | Work::Install { .. }, ProblemCode::NotFound) => {
                 Screen::Refused(description(Reason::NotWhole).into())
@@ -696,7 +677,7 @@ impl Update {
             }
             (Work::Install { .. }, ProblemCode::Refused) => Screen::Ready,
             (Work::Install { .. }, _) => Screen::Stopped(Some(Stage::Check.problem(Reason::CardRead).into())),
-            (Work::Save { .. }, _) => Screen::Unsaved(code),
+            (Work::Save { .. }, _) => Screen::Unsaved,
             (Work::Restore { .. }, _) => Screen::NotRestored(code),
             (Work::Repair { .. }, _) => Screen::NotRepaired(code),
             (Work::Bootloader, _) => Screen::NotRestarted,
@@ -872,7 +853,7 @@ impl Area for Update {
             | Screen::Stopped(Some(_))
             | Screen::Failed(_)
             | Screen::Battery
-            | Screen::Unsaved(_)
+            | Screen::Unsaved
             | Screen::NotRestored(_)
             | Screen::NotRepaired(_)
             | Screen::NotRestarted => (Says::Signal(Signal::Failed), false),
@@ -918,7 +899,6 @@ impl Area for Update {
         let chosen = || self.chosen.as_ref().map(|package| package.place.clone());
         Some(match &self.screen {
             Screen::Look { .. } => Work::Look,
-            Screen::NoCard { .. } => Work::WaitForCard,
             Screen::Battery => Work::WaitForCable,
             Screen::Describe => Work::Describe { place: chosen()? },
             Screen::Check { .. } => Work::Check { place: chosen()? },
@@ -936,6 +916,14 @@ impl Area for Update {
             Screen::Computer => Work::Bootloader,
             _ => return None,
         })
+    }
+
+    /// The first screen looks again. The others have the one that stands in for them.
+    fn sd_card(&mut self, card: SdCard, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        match (&self.screen, card) {
+            (Screen::NoCard { .. }, SdCard::Ready { .. }) => self.to(Screen::Look { for_versions: false }),
+            _ => Change::Stay.into(),
+        }
     }
 
     fn begins(&mut self, work: &Work) {
@@ -982,6 +970,10 @@ impl Area for Update {
         };
         // Under the first screen, Back would lead somewhere else than before.
         (self.is_whole == (spot == "update")).then(|| Spot::new(spot))
+    }
+
+    fn is_unsaved(&self) -> bool {
+        false
     }
 
     fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {

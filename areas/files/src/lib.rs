@@ -11,10 +11,10 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_ui::{
-    Answer, Area, Around, Both, Card, Change, Ending, Errand, Kinds, Language, Nature, NoOptions, Pick, Says, Shown,
-    Sight, Step, Title, To, Told,
+    Answer, Area, Around, Both, Card, CardTrouble, Change, Ending, Errand, Kinds, Language, Nature, NoOptions, Pick,
+    Says, Shown, Sight, Step, Title, To, Told,
     settings::{Files as Options, Order},
-    words::{card, common},
+    words::common,
 };
 
 mod entries;
@@ -24,7 +24,8 @@ use entries::{Entries, Entry};
 const FILES: Both = Both("Files", "Arquivos");
 const USE_THIS: Both = Both("Use this", "Usar esta");
 const NONE: Both = Both("None here", "Nenhum aqui");
-const PUT_ONE: Both = Both("Put one in the device", "Coloque um no aparelho");
+const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
+const TOO_LONG: Both = Both("Its name is too long", "O nome é longo demais");
 
 pub struct Files {
     pick: Pick,
@@ -168,11 +169,12 @@ impl Area for Files {
             }
             Screen::List { entries, selected } => self.show_list(entries, *selected, to, sight),
             Screen::Problem(code) => {
-                let (heading, body) = match code {
-                    ProblemCode::NoCard => (sight.say(card::MISSING), sight.say(PUT_ONE)),
-                    _ => (sight.say(card::NOT_READ), ""),
+                let body = match code {
+                    ProblemCode::TooLong => TOO_LONG.of(sight.language()),
+                    _ => "",
                 };
-                let message = Message { picture: Picture::Icon(Icon::SdCard), heading, body, progress: None };
+                let heading = sight.say(DOES_NOT_OPEN);
+                let message = Message { picture: Picture::Icon(Icon::Folder), heading, body, progress: None };
                 to.view("pick.problem", &View::new(title, Content::Message(message)));
             }
         }
@@ -241,10 +243,17 @@ impl Area for Files {
                 self.open_folder(above);
                 return Change::Stay.into();
             }
-            Told::Over(Ending::Failed(code)) => Screen::Problem(code),
+            Told::Over(Ending::Failed(code)) => match CardTrouble::of(code) {
+                Some(trouble) => return Step::Card(trouble.titled(self.pick.title.clone())),
+                None => Screen::Problem(code),
+            },
             Told::Progress { .. } | Told::Over(Ending::Stopped) => return Change::Stay.into(),
         };
         Change::Opened.into()
+    }
+
+    fn is_unsaved(&self) -> bool {
+        false
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
@@ -264,7 +273,9 @@ impl Area for Files {
         let some = [("TV da sala.ir", false), ("Ar.ir", false), ("assets", true)];
         give("", remote(list(&some)));
         give("empty", remote(list(&[])));
-        give("too-many", remote(list(&[("Key", true); 101])));
+        let mut entries = Entries::new(order);
+        (0..101).for_each(|_| entries.push("Key", true));
+        give("too-many", remote(Screen::List { entries, selected: 99 }));
         let title = Title::Ours(Both("Where to", "Para onde"));
         let pick = Pick { title, files: Kinds::none(), takes_folder: true, folder: folder() };
         give("folder", Self { pick, folder: folder(), screen: list(&some[2..]), order, hidden: false });
@@ -273,7 +284,7 @@ impl Area for Files {
         let pick = Pick { title, files, takes_folder: false, folder: folder() };
         give("script", Self { pick, folder: folder(), screen: list(&[("beach.png", false)]), order, hidden: false });
         give("", remote(Screen::Opening { entries: Entries::new(order) }));
-        give("", remote(Screen::Problem(ProblemCode::NoCard)));
-        give("broken", remote(Screen::Problem(ProblemCode::Failed)));
+        give("", remote(Screen::Problem(ProblemCode::Failed)));
+        give("too-long", remote(Screen::Problem(ProblemCode::TooLong)));
     }
 }

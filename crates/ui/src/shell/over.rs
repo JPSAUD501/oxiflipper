@@ -144,13 +144,15 @@ impl<A: App> Shell<A> {
     }
 
     /// A touch on it. It says whether another screen is there now.
-    pub(super) fn touch_guest(&mut self, touch: Touch, does: Does) -> Change {
+    pub(super) fn touch_guest(&mut self, touch: Touch, does: Does, by: By) -> Change {
+        let before = self.before();
         match self.guests.touch(touch, does.is_ok, self.now) {
             Next::Opens(spot) => match self.with(|app, device| app.go(&spot, device)) {
                 Ok(change) => {
                     self.guests.opened();
+                    self.asked(by, &before, change);
                     self.follow_touch(change, does.sends);
-                    self.begin(does, false, None);
+                    self.begin(does, false, false, by);
                     change
                 }
                 Err(code) => {
@@ -180,11 +182,13 @@ impl<A: App> Shell<A> {
         change
     }
 
-    /// The program that the person stopped is behind it.
-    pub(super) fn stop_behind(&mut self) {
-        if self.guests.is_on() && self.app.nature().goes_on() {
-            let change = self.with(A::stop);
+    /// Stops what goes on in the area that is on, also when something came over it.
+    pub(super) fn stop_here(&mut self) {
+        let change = self.with(A::stop);
+        if self.guests.is_on() {
             self.has_news |= change != Change::Stay;
+        } else {
+            self.follow(change);
         }
     }
 
@@ -230,10 +234,10 @@ impl<A: App> Shell<A> {
     }
 
     /// The person answered the work that is on, with a key whose picture said what it does.
-    pub(super) fn answer_work(&mut self, is_yes: bool, does: Does) {
+    pub(super) fn answer_work(&mut self, is_yes: bool, does: Does, by: By) {
         let Some(number) = self.given.as_ref().map(|given| given.number) else { return };
         debug_assert!(!is_yes || does.commits || does.sends, "nothing on the picture says that this is a yes");
-        let is_yes = is_yes && (does.commits || does.sends) && self.doer == By::Person;
+        let is_yes = is_yes && (does.commits || does.sends) && by == By::Person;
         let may_go_on = is_yes && does.sends && self.settings.mods.send == ModsSend::Once;
         self.answered = Some(Answered { number, given: Some(is_yes), may_go_on, is_let: false });
     }
@@ -260,13 +264,15 @@ impl<A: App> Shell<A> {
     }
 
     /// A place of the device over what is there, for a row of the quick panel.
-    pub(super) fn go_from_panel(&mut self, screen: &'static str) {
+    pub(super) fn go_from_panel(&mut self, screen: &'static str, by: By) {
+        let before = self.before();
         let spot = Spot::new(screen);
         match self.with(|app, device| app.go(&spot, device)) {
             Ok(change) => {
                 // What came behind the panel is still there on the way back.
                 self.is_unseen = false;
                 self.uncover();
+                self.asked(by, &before, change);
                 self.follow(change);
             }
             Err(_) => self.is_full = true,

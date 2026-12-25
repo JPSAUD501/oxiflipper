@@ -15,7 +15,7 @@ use oxiflipper_ports::{
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_storage::Error;
-use oxiflipper_ui::{Both, Work as _};
+use oxiflipper_ui::{Both, Work as _, card_code};
 
 use crate::{
     Held,
@@ -472,20 +472,11 @@ fn file(name: &str) -> Line {
     Line::from_format(format_args!("{name}.txt"))
 }
 
-fn of_card(error: Error) -> ProblemCode {
-    match error {
-        Error::Gone | Error::Unknown => ProblemCode::NoCard,
-        Error::Full | Error::FolderFull => ProblemCode::Full,
-        Error::Exists => ProblemCode::Exists,
-        _ => ProblemCode::Failed,
-    }
-}
-
 async fn is_free(files: &mut Files<'_>, path: Path<'_>) -> Result<bool, ProblemCode> {
     match files.stat(path).await {
         Ok(_) => Ok(false),
         Err(Error::NotFound) => Ok(true),
-        Err(error) => Err(of_card(error)),
+        Err(error) => Err(card_code(error)),
     }
 }
 
@@ -497,7 +488,7 @@ async fn find_name(mut files: Files<'_>, wanted: &str) -> Result<Line, ProblemCo
         let is_taken = |_: &str| left.replace(left.get().saturating_sub(1)) > 0;
         let name = free_name(wanted, is_taken).ok_or(ProblemCode::Invalid)?;
         let path = file(name.as_str());
-        if is_free(&mut files, FOLDER.path(path.as_str()).map_err(of_card)?).await? {
+        if is_free(&mut files, FOLDER.path(path.as_str()).map_err(card_code)?).await? {
             return Ok(name);
         }
     }
@@ -506,11 +497,11 @@ async fn find_name(mut files: Files<'_>, wanted: &str) -> Result<Line, ProblemCo
 
 async fn save(mut files: Files<'_>, name: &str, keep: &Keep, held: &Held) -> Result<(), ProblemCode> {
     let path = file(name);
-    let path = FOLDER.path(path.as_str()).map_err(of_card)?;
+    let path = FOLDER.path(path.as_str()).map_err(card_code)?;
     if !is_free(&mut files, path).await? {
         return Err(ProblemCode::Exists);
     }
-    let mut to = files.save(path).await.map_err(of_card)?;
+    let mut to = files.save(path).await.map_err(card_code)?;
     match keep {
         Keep::Chip { address } => {
             let part = held.part.filter(|part| part.address == *address).ok_or(ProblemCode::NotFound)?;
@@ -519,8 +510,8 @@ async fn save(mut files: Files<'_>, name: &str, keep: &Keep, held: &Held) -> Res
         Keep::Module => write_module(&mut to, held.module.as_ref().ok_or(ProblemCode::NotFound)?).await,
         Keep::Code(code) => write_code(&mut to, code).await,
     }
-    .map_err(of_card)?;
-    to.finish().await.map_err(of_card)
+    .map_err(card_code)?;
+    to.finish().await.map_err(card_code)
 }
 
 /// A file is in English in every language, so that a program finds what it looks for.

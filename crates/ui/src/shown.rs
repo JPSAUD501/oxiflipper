@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Canvas, View,
+    Battery, Canvas, Content, Gauge, Mark, Status, View,
     system::{Lock, Passcode, Prompt},
 };
+
+use crate::beside::{Goes, Marks};
 
 /// One screen, as a value. The display draws it and a program reads it, so both are told the same.
 #[derive(Clone, Copy)]
@@ -25,11 +27,21 @@ pub(crate) trait Eye {
 pub struct Shown<'a> {
     eye: &'a mut dyn Eye,
     area: &'static str,
+    goes: Goes,
 }
 
 impl<'a> Shown<'a> {
     pub(crate) fn to(eye: &'a mut dyn Eye) -> Self {
-        Self { eye, area: "" }
+        Self { eye, area: "", goes: Goes::default() }
+    }
+
+    pub(crate) fn beside(self, goes: Goes) -> Self {
+        Self { goes, ..self }
+    }
+
+    /// What goes on beside the screen that is shown.
+    pub const fn goes(&self) -> Goes {
+        self.goes
     }
 
     pub fn view(&mut self, name: &'static str, view: &View<'_>) {
@@ -48,20 +60,48 @@ impl<'a> Shown<'a> {
 
     /// For a screen of this area. The registry gives it.
     pub fn of(&mut self, area: &'static str) -> Shown<'_> {
-        Shown { eye: self.eye, area }
+        Shown { eye: self.eye, area, goes: self.goes }
     }
 }
 
 /// It draws what it sees.
-pub(crate) struct Painter<'c, 'f>(pub &'c mut Canvas<'f>);
+pub(crate) struct Painter<'c, 'f> {
+    pub canvas: &'c mut Canvas<'f>,
+    /// What goes on beside a screen is on it, too, without the screen having to say so.
+    pub marks: Marks,
+}
+
+/// A line with nothing in it but the marks.
+pub(crate) fn only(marks: &[Mark]) -> Status<'_> {
+    let battery = Battery { gauge: Gauge::Hidden, ..Battery::default() };
+    Status { marks, battery, ..Status::default() }
+}
+
+impl Painter<'_, '_> {
+    fn view(&mut self, view: &View<'_>) {
+        if self.marks.is_empty() || view.status.is_some() {
+            return view.draw(self.canvas);
+        }
+        self.marks.lend(|marks| {
+            let status = only(marks);
+            // Where there is no title there is no line to put them in.
+            if view.title.text().is_empty() || matches!(view.content, Content::Drawing(_)) {
+                view.draw(self.canvas);
+                status.draw_over(self.canvas);
+            } else {
+                View { status: Some(status), ..*view }.draw(self.canvas);
+            }
+        });
+    }
+}
 
 impl Eye for Painter<'_, '_> {
     fn see(&mut self, _: &'static str, _: &'static str, seen: Seen<'_>) {
         match seen {
-            Seen::View(view) => view.draw(self.0),
-            Seen::Prompt(prompt) => prompt.draw(self.0),
-            Seen::Lock(lock) => lock.draw(self.0),
-            Seen::Passcode(passcode) => passcode.draw(self.0),
+            Seen::View(view) => self.view(view),
+            Seen::Prompt(prompt) => prompt.draw(self.canvas),
+            Seen::Lock(lock) => lock.draw(self.canvas),
+            Seen::Passcode(passcode) => passcode.draw(self.canvas),
         }
     }
 }

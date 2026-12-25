@@ -5,10 +5,7 @@ use oxiflipper_design::{
     Question, Row, Scroll, View, within,
 };
 use oxiflipper_ports::mods::{Key, Listed, Right};
-use oxiflipper_ui::{
-    Both, NoOptions, Shown, Sight,
-    words::{card, common},
-};
+use oxiflipper_ui::{Both, NoOptions, Shown, Sight, words::common};
 
 use crate::{
     Doing, Mods, Screen,
@@ -77,12 +74,6 @@ impl Mods {
             Screen::NotDone { heading, why, .. } => {
                 let content = message(Icon::Warning, *heading, *why, sight);
                 to.view("not-done", &View::new(self.title(sight), content));
-            }
-            Screen::NoCard { is_out, .. } => {
-                let (heading, body) = if *is_out { (card::GONE, card::PUT_BACK) } else { (card::MISSING, KEPT_ON_IT) };
-                let back = is_out.then(|| sight.say(card::LEAVE));
-                let content = message(Icon::SdCard, heading, body, sight);
-                to.view("no-card", &View { back, ..View::new(sight.say(MODS), content) });
             }
             Screen::Item { selected } => self.show_item(*selected, to, sight),
             Screen::Details { scroll, .. } => self.show_details(scroll, to, sight),

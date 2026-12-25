@@ -179,13 +179,16 @@ pub const TOOLS: [(&str, &str); 17] = [
 ];
 
 /// Why something was not done, and what a person or a model reads about it.
-pub const PROBLEMS: [(&str, &str); 18] = [
+pub const PROBLEMS: [(&str, &str); 24] = [
     ("UNSUPPORTED", "This device does not know the operation, or cannot do it yet."),
     ("NOT_PAIRED", "Nobody paired this program. Ask with \"pair\"."),
     ("REFUSED", "The person said no. Do not ask again, unless the person says so."),
     ("NOT_ANSWERED", "The person did not answer in time."),
     ("LOCKED", "The device is locked."),
-    ("BUSY", "Something else is going on. When it is a job, `job` says which."),
+    (
+        "BUSY",
+        "Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which.",
+    ),
     ("INVALID", "What was asked makes no sense."),
     ("NOT_FOUND", "There is no such file, job or row."),
     ("CHANGED", "The screen is not the one that was read. Look again."),
@@ -201,4 +204,16 @@ pub const PROBLEMS: [(&str, &str); 18] = [
     ("REGION", "It is not allowed where the device is."),
     ("FAILED", "It did not work."),
     ("EXISTS", "There is something with that name already."),
+    (
+        "TOO_MANY_OPEN",
+        "Too many screens are open on the device, one over the other. Go back first, and then ask again.",
+    ),
+    ("CARD_UNREADABLE", "There is a card, and the device cannot read it. The person has to take it out or format it."),
+    ("FOLDER_FULL", "The folder takes no more names, however much room the card has."),
+    ("CARD_LOCKED", "The card can be read and not be written."),
+    (
+        "IN_THE_WAY",
+        "A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone.",
+    ),
+    ("DAMAGED", "What is in the file is broken, or it is of another kind than its name says."),
 ];

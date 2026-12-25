@@ -2423,6 +2423,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-storage",
 ]
 
 [[package]]

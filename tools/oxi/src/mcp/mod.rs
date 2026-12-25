@@ -309,7 +309,11 @@ fn explained_code(code: &str) -> Option<&'static str> {
         }
         "RESTARTED" => "Numbers of jobs from before mean nothing now. Call `status`.",
         "UNSUPPORTED" => "Do not try again: this firmware has no such thing yet. Tell the person.",
-        "BUSY" => "If you did not start what goes on, ask the person before you stop it.",
+        "BUSY" => {
+            "If you did not start what goes on, ask the person before you stop it. Something that is not saved is theirs to \
+             save or to leave."
+        }
+        "TOO_MANY_OPEN" => "Go back with the key Back, one screen at a time, until it opens.",
         _ => return None,
     })
 }

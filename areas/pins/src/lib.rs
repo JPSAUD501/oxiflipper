@@ -185,6 +185,7 @@ impl Pins {
         match next {
             Next::Here(change) => change.into(),
             Next::Close => self.uncover(),
+            Next::Card(trouble) => Step::Card(trouble),
         }
     }
 
@@ -406,6 +407,16 @@ impl Area for Pins {
                 })
             }),
         }
+    }
+
+    /// What was heard does not come again, and a name was typed.
+    fn is_unsaved(&self) -> bool {
+        matches!(self.over, Some(Over::Naming(_)))
+            || match &self.tool {
+                Current::Door(door) => !door.codes().is_empty(),
+                Current::Monitor(monitor) => monitor.has_heard(),
+                _ => false,
+            }
     }
 
     fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {

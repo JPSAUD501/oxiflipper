@@ -12,6 +12,7 @@ use oxiflipper_hid::Lamps;
 use oxiflipper_ports::{Clock, Files, Folder, Keyboard, Me, NotReady, Path, Permit, Random, Stop, Stopped, Typing};
 use oxiflipper_protocol::oxi::{BadusbTrouble, ProblemCode};
 use oxiflipper_storage::{Error, File, Place, Stamp};
+use oxiflipper_ui::card_code;
 
 use crate::{
     FOLDER,
@@ -112,9 +113,9 @@ impl<'a> Script<'a> {
             What::File(path) => path.as_str(),
         };
         let path = path.strip_prefix(FOLDER).and_then(|path| path.strip_prefix('/')).ok_or(ProblemCode::NotFound)?;
-        let path = SCRIPTS.path(path).map_err(problem)?;
-        let info = files.stat(path).await.map_err(problem)?;
-        let file = files.open(path).await.map_err(problem)?;
+        let path = SCRIPTS.path(path).map_err(card_code)?;
+        let info = files.stat(path).await.map_err(card_code)?;
+        let file = files.open(path).await.map_err(card_code)?;
         let size = u32::try_from(file.size()).unwrap_or(u32::MAX);
         Ok(Self { files, text: Text::File(file), size, modified: Some(info.modified) })
     }
@@ -139,7 +140,7 @@ impl<'a> Script<'a> {
             return Ok((by_hand.clone(), layout, None));
         }
         let mut start = [0; 512];
-        let count = self.read(0, &mut start).await.map_err(problem)?;
+        let count = self.read(0, &mut start).await.map_err(card_code)?;
         if let Some(name) = says_layout(&start[..count])
             && let Ok(layout) = layout(&mut self.files, name.as_str()).await
         {
@@ -158,7 +159,7 @@ impl<'a> Script<'a> {
         let mut check = Check::new(&layout);
         let (mut bytes, mut at) = ([0; PIECE], 0);
         loop {
-            let count = self.read(at, &mut bytes).await.map_err(problem)?;
+            let count = self.read(at, &mut bytes).await.map_err(card_code)?;
             if count == 0 {
                 break;
             }
@@ -246,14 +247,6 @@ fn length(bytes: usize) -> u32 {
     u32::try_from(bytes).unwrap_or(u32::MAX)
 }
 
-fn problem(error: Error) -> ProblemCode {
-    match error {
-        Error::Gone => ProblemCode::NoCard,
-        Error::NotFound | Error::BadName => ProblemCode::NotFound,
-        _ => ProblemCode::Failed,
-    }
-}
-
 async fn open(files: Files<'_>, what: &What, keys: &Keys, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
     let mut script = Script::open(files, what).await?;
     give(&mut script, 0, tell).await?;
@@ -269,7 +262,7 @@ async fn give(script: &mut Script<'_>, from: u32, tell: &Tell<'_, Found>) -> Res
     for piece in 0..text::SIZE / PIECE {
         let mut bytes = [0; PIECE];
         let at = from.saturating_add(length(piece * PIECE));
-        let length = script.read(at, &mut bytes).await.map_err(problem)?;
+        let length = script.read(at, &mut bytes).await.map_err(card_code)?;
         if length == 0 {
             break;
         }
@@ -280,7 +273,7 @@ async fn give(script: &mut Script<'_>, from: u32, tell: &Tell<'_, Found>) -> Res
 
 /// A card that is not there has none, and those of the firmware still are.
 async fn list(mut files: Files<'_>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
-    let folder: Path<'_> = SCRIPTS.path(LAYOUTS).map_err(problem)?;
+    let folder: Path<'_> = SCRIPTS.path(LAYOUTS).map_err(card_code)?;
     let mut from = Place::START;
     loop {
         let mut found = None;
@@ -298,7 +291,7 @@ async fn list(mut files: Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Proble
         let next = match next.await {
             Ok(next) => next,
             Err(Error::Gone | Error::NotFound) => return Ok(()),
-            Err(error) => return Err(problem(error)),
+            Err(error) => return Err(card_code(error)),
         };
         if let Some(found) = found {
             tell.fact(found).await;

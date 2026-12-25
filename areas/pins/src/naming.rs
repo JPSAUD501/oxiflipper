@@ -7,10 +7,7 @@ use oxiflipper_design::{
     step,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{
-    Both, Change, End, Ending, Nature, Says, Shown, Sight, Told,
-    words::{card, common},
-};
+use oxiflipper_ui::{Both, CardTrouble, Change, End, Ending, Nature, Says, Shown, Sight, Title, Told, words::common};
 
 use crate::{
     modules::commands,
@@ -44,17 +41,19 @@ enum State {
     Saving(Option<Keyboard>),
     Saved,
     Failed {
-        code: ProblemCode,
         /// It knew the name already, and wrote.
         was_saving: bool,
     },
 }
 
 /// What the person sees next.
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the file in")]
 pub(crate) enum Next {
     Here(Change),
     /// Back to what was to be saved, which is still there.
     Close,
+    /// The card is in the way, and this goes on after it.
+    Card(CardTrouble),
 }
 
 impl From<Change> for Next {
@@ -115,13 +114,8 @@ impl Naming {
                 let content = message(Picture::Icon(Icon::Check), sight.say(SAVED), sight.say(IN_FILES));
                 to.view("name.saved", &View::new(name, content));
             }
-            State::Failed { code, was_saving } => {
-                let why = match code {
-                    ProblemCode::NoCard => sight.say(card::MISSING),
-                    ProblemCode::Full => sight.say(card::FULL),
-                    _ => "",
-                };
-                let content = message(Picture::Icon(Icon::Warning), sight.say(NOT_SAVED), why);
+            State::Failed { was_saving } => {
+                let content = message(Picture::Icon(Icon::Warning), sight.say(NOT_SAVED), "");
                 let again = Action::press(sight.say(common::TRY_AGAIN));
                 let action = Some(if *was_saving { again.commits() } else { again });
                 to.view("name.failed", &View { action, ..View::new(name, content) });
@@ -154,7 +148,7 @@ impl Naming {
                 self.state = State::Choosing { selected: step(*selected, 2, touch) };
                 return Change::Moved.into();
             }
-            State::Failed { was_saving: true, .. } if is_ok => State::Saving(None),
+            State::Failed { was_saving: true } if is_ok => State::Saving(None),
             State::Failed { .. } if is_ok => State::Finding(None),
             _ => return Change::Stay.into(),
         };
@@ -172,7 +166,7 @@ impl Naming {
                 Some(keyboard) => State::Typing(keyboard),
                 None => State::Choosing { selected: 0 },
             },
-            State::Failed { was_saving: true, .. } => State::Choosing { selected: 0 },
+            State::Failed { was_saving: true } => State::Choosing { selected: 0 },
             _ => return Next::Close,
         };
         Change::Returned.into()
@@ -208,8 +202,11 @@ impl Naming {
                 Change::Returned.into()
             }
             (Told::Over(Ending::Failed(code)), state @ (State::Saving(_) | State::Finding(_))) => {
+                if let Some(trouble) = CardTrouble::of(code) {
+                    return Next::Card(trouble.titled(Title::Theirs(self.name.clone())));
+                }
                 let was_saving = matches!(state, State::Saving(_));
-                *state = State::Failed { code, was_saving };
+                *state = State::Failed { was_saving };
                 Change::Opened.into()
             }
             _ => Change::Stay.into(),
@@ -219,7 +216,6 @@ impl Naming {
     pub fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
         let keep = Keep::Chip { address: 0x3C };
         let new = |state| Self { state, ..Self::new(keep, "Chip 3C") };
-        let failed = |code, was_saving| new(State::Failed { code, was_saving });
         give("", new(State::Choosing { selected: 0 }));
         let mut taken = new(State::Saved);
         let mut keyboard = taken.keyboard();
@@ -229,7 +225,6 @@ impl Naming {
         give("taken", new(State::Typing(keyboard)));
         give("", new(State::Saving(None)));
         give("", new(State::Saved));
-        give("no-card", failed(ProblemCode::NoCard, false));
-        give("full", failed(ProblemCode::Full, true));
+        give("", new(State::Failed { was_saving: true }));
     }
 }

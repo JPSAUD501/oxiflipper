@@ -14,7 +14,7 @@ use oxiflipper_protocol::oxi::{
     FindNetwork, FindSave, FindState, FindStateBattery, FindStateOwner, FindStateSilence, ProblemCode, Reply, Request,
 };
 use oxiflipper_storage::{Error, Stamp};
-use oxiflipper_ui::{By, Ending, Permit, options::Number};
+use oxiflipper_ui::{By, Ending, Permit, card_code, options::Number};
 
 use crate::{
     Options,
@@ -230,7 +230,7 @@ impl<'p> Keeper<'p> {
             }
             Err(error) => {
                 (self.state, self.keys, self.key, self.old, self.kept) = before;
-                Err(code_of(error))
+                Err(card_code(error))
             }
         }
     }
@@ -248,7 +248,7 @@ impl<'p> Keeper<'p> {
         };
         let start = match read.await {
             Ok(length) => start.get(..length).unwrap_or(&[]),
-            Err(error @ (Error::Gone | Error::Unknown)) => return Err(code_of(error)),
+            Err(error @ (Error::Gone | Error::Unknown)) => return Err(card_code(error)),
             Err(_) => return Ok(DOES_NOT_OPEN),
         };
         if Signal::is_in(start) {
@@ -258,7 +258,7 @@ impl<'p> Keeper<'p> {
         let keys = match self.keys_in(place).await {
             Ok(Ok(keys)) => keys,
             Ok(Err(wrong)) => return Ok(Found::Wrong(wrong)),
-            Err(error) => return Err(code_of(error)),
+            Err(error) => return Err(card_code(error)),
         };
         Ok(match (Line::whole(path), keys) {
             (None, _) => DOES_NOT_OPEN,
@@ -562,13 +562,4 @@ fn nrf_line(tag: &Tag, date: Stamp) -> Text<128> {
     }
     line.push('\n');
     line
-}
-
-fn code_of(error: Error) -> ProblemCode {
-    match error {
-        Error::Gone => ProblemCode::NoCard,
-        Error::Full | Error::FolderFull => ProblemCode::Full,
-        Error::NotFound => ProblemCode::NotFound,
-        _ => ProblemCode::Failed,
-    }
 }

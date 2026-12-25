@@ -8,18 +8,19 @@ use core::task::{Context, Poll};
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_ports::{Asking, Clock, Files, Folder, KeyCable, Path, Permit, Plugged, Random, Stop};
+use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, Stamp};
 use oxiflipper_u2f::{
     self as u2f, Chip, ChipFault, File, Hid, News, Opened, PATIENCE, Packet, Question, Received, Reply, Site, Start,
     Token, Trouble,
 };
+use oxiflipper_ui::card_code;
 
-use crate::work::{Broken, CardTrouble, Certificate, Found};
+use crate::work::{Broken, Certificate, Found};
 
 /// After a no, for how long a site has to be quiet before it may ask again, in milliseconds.
 const QUIET: u64 = 5000;
-/// How often it looks for a card that is out, and whether the one that is in is still there. A starting point.
-const NEXT_LOOK: u64 = 500;
+/// How often it looks whether the card is still there. A starting point.
 const STILL_THERE: u64 = 2000;
 
 /// The chip, for the one thing that is done once in the life of a device.
@@ -72,15 +73,13 @@ pub async fn make(
 async fn go_on<C: Chip>(parts: Parts<'_, C>, insists: bool, tell: &Tell<'_, Found>) {
     let Parts { cable, files, chip, clock, random, hid, asking } = parts;
     let mut card = OnCard(files);
-    let mut had_card = false;
     if !insists && let Some(user) = cable.user() {
         return tell.fact(Found::Taken(user)).await;
     }
     loop {
-        let mut trouble = match open(&mut card, chip, clock, hid.room()).await {
+        let trouble = match open(&mut card, chip, clock, hid.room()).await {
             Err(trouble) => trouble,
             Ok((token, certificate)) => {
-                had_card = true;
                 let mut channel = [0; 4];
                 random.fill(&mut channel);
                 hid.restart(u32::from_le_bytes(channel));
@@ -97,17 +96,7 @@ async fn go_on<C: Chip>(parts: Parts<'_, C>, insists: bool, tell: &Tell<'_, Foun
                 }
             }
         };
-        if had_card && trouble == Found::Card(CardTrouble::Missing) {
-            trouble = Found::Card(CardTrouble::Gone);
-        }
-        let is_waited_for = matches!(trouble, Found::Card(card) if card.is_waited_for());
-        tell.fact(trouble).await;
-        if !is_waited_for {
-            return;
-        }
-        while !card.is_there().await {
-            clock.sleep(NEXT_LOOK).await;
-        }
+        return tell.fact(trouble).await;
     }
 }
 
@@ -325,12 +314,14 @@ fn of(trouble: Trouble<Error>) -> Found {
     })
 }
 
-fn of_card(error: Error) -> CardTrouble {
+/// What this saves is in one file with one name, so nothing but a card that takes no writes is in its way.
+const fn of_card(error: Error) -> ProblemCode {
     match error {
-        Error::Gone => CardTrouble::Missing,
-        Error::Full | Error::FolderFull => CardTrouble::Full,
-        Error::Protected => CardTrouble::Locked,
-        _ => CardTrouble::Bad,
+        Error::Protected => ProblemCode::CardLocked,
+        _ => match card_code(error) {
+            code @ (ProblemCode::NoCard | ProblemCode::Full | ProblemCode::FolderFull | ProblemCode::InTheWay) => code,
+            _ => ProblemCode::CardUnreadable,
+        },
     }
 }
 

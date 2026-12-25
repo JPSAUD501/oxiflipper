@@ -7,9 +7,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::Language;
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step};
 
-use crate::{
-    Again, Asked, Backups, Before, BeforeNews, Last, Names, Outcome, Package, Packages, Radios, Screen, Update,
-};
+use crate::{Asked, Backups, Before, BeforeNews, Last, Names, Outcome, Package, Packages, Radios, Screen, Update};
 
 const HERE: &str = "1.3.0";
 
@@ -63,9 +61,8 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     give("opened", Update { is_whole: false, ..with(newer(), Screen::Ready) });
     give("", on(Screen::Nothing));
     give("up-to-date", Update { newest: Some([1, 3, 0]), ..on(Screen::Nothing) });
-    give("no-card", on(Screen::NoCard { is_there: false, then: Again::Start }));
-    give("not-read", on(Screen::NoCard { is_there: true, then: Again::Start }));
-    give("no-card-below", on(Screen::NoCard { is_there: false, then: Again::Backup }));
+    give("no-card", on(Screen::NoCard { is_there: false }));
+    give("not-read", on(Screen::NoCard { is_there: true }));
 
     let radios = Some(Radios { there: [1, 19, 0, 0, 0, 3], brings: [1, 20, 0, 0, 0, 3] });
     give("", with(newer(), Screen::Unknown { selected: 0 }));
@@ -151,9 +148,7 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     give("too-many", on(Screen::Backups { backups, is_there: true, selected: Backups::MOST + 1 }));
     give("", on(Screen::Save { to: None }));
     give("", on(Screen::Saved));
-    give("", on(Screen::Unsaved(ProblemCode::Failed)));
-    give("no-card", on(Screen::Unsaved(ProblemCode::NoCard)));
-    give("full", on(Screen::Unsaved(ProblemCode::Full)));
+    give("", on(Screen::Unsaved));
     give("", on(Screen::AskRestore { name: Text::of("settings-2026-12-25"), selected: 0 }));
     give("", on(Screen::Restore { from: Text::of("backup/settings-2026-12-25.tar") }));
     give("", on(Screen::Restored));
@@ -177,8 +172,6 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     give("", on(Screen::RepairStopped));
     give("no-package", on(Screen::NotRepaired(ProblemCode::NotFound)));
     give("damaged", on(Screen::NotRepaired(ProblemCode::Invalid)));
-    give("no-card", on(Screen::NotRepaired(ProblemCode::NoCard)));
-    give("full", on(Screen::NotRepaired(ProblemCode::Full)));
     give("", on(Screen::NotRepaired(ProblemCode::Failed)));
 
     let sheet = || Screen::Last { scroll: Scroll::default() };

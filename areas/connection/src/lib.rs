@@ -168,13 +168,12 @@ impl Area for Connection {
     fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
         match &mut self.0 {
             Screen::Links(links) => links.stop().into(),
-            Screen::InUse(_) | Screen::Forget(_) => Step::Leave,
+            Screen::InUse(_) | Screen::Forget(_) | Screen::Radio(_) => Step::Leave,
             // Whoever looks for the rows gave up before all of them were there.
             Screen::Record(record) => {
                 let next = record.leave();
                 self.follow(next)
             }
-            Screen::Radio(_) => Change::Stay.into(),
         }
     }
 
@@ -225,6 +224,10 @@ impl Area for Connection {
             Screen::Radio(_) => Some(Spot::new("connection.radio")),
             Screen::InUse(_) | Screen::Forget(_) => None,
         }
+    }
+
+    fn is_unsaved(&self) -> bool {
+        false
     }
 
     fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {

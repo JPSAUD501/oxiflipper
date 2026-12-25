@@ -61,13 +61,9 @@ impl Update {
                 let content = message(Picture::Icon(icon), say(heading), body.as_str());
                 to.view("none", &View { more, ..View::new(title, content) });
             }
-            Screen::NoCard { is_there, then } => {
-                let (heading, body) = match (is_there, then) {
-                    (true, _) => (card::NOT_READ, card::TRY_ANOTHER),
-                    (false, crate::Again::Start) => (card::MISSING, COME_ON_IT),
-                    (false, _) => (card::MISSING, PUT_ONE),
-                };
-                let more = more.filter(|_| *then == crate::Again::Start);
+            Screen::NoCard { is_there } => {
+                let (heading, body) =
+                    if *is_there { (card::NOT_READ, card::TRY_ANOTHER) } else { (card::MISSING, COME_ON_IT) };
                 to.view("none", &View { more, ..view(Picture::Icon(Icon::SdCard), heading, say(body)) });
             }
             Screen::Unknown { selected } => {
@@ -222,9 +218,8 @@ impl Update {
                 let content = message(Picture::Icon(Icon::Check), say(SAVED), say(IN_BACKUP));
                 to.view("backup.saved", &View { action: close, ..View::new(say(BACKUP), content) });
             }
-            Screen::Unsaved(code) => {
-                let (heading, body) = card_trouble(*code).unwrap_or((NOT_SAVED, CHECK_CARD));
-                let content = message(Picture::Icon(Icon::Warning), say(heading), say(body));
+            Screen::Unsaved => {
+                let content = message(Picture::Icon(Icon::Warning), say(NOT_SAVED), say(CHECK_CARD));
                 to.view("backup.not-saved", &View { action: close, ..View::new(say(BACKUP), content) });
             }
             Screen::AskRestore { name, selected } => {
@@ -253,7 +248,7 @@ impl Update {
             Screen::NotRestored(code) => {
                 let (heading, body) = match code {
                     ProblemCode::Invalid | ProblemCode::NotFound => (NOT_RESTORED, COPY_DAMAGED),
-                    code => card_trouble(*code).unwrap_or((NOT_RESTORED, CHECK_CARD)),
+                    _ => (NOT_RESTORED, CHECK_CARD),
                 };
                 let content = message(Picture::Icon(Icon::Warning), say(heading), say(body));
                 to.view("backup.not-restored", &View { action: close, ..View::new(say(BACKUP), content) });
@@ -300,10 +295,7 @@ impl Update {
                 let (heading, body) = match code {
                     ProblemCode::NotFound => (no_package.as_str(), say(COPY_IT)),
                     ProblemCode::Invalid => (say(DAMAGED), say(COPY_AGAIN)),
-                    code => {
-                        let (heading, body) = card_trouble(*code).unwrap_or((NOT_REPAIRED, CHECK_CARD));
-                        (say(heading), say(body))
-                    }
+                    _ => (say(NOT_REPAIRED), say(CHECK_CARD)),
                 };
                 let content = message(Picture::Icon(Icon::Warning), heading, body);
                 to.view("repair.failed", &View { action: close, ..View::new(say(REPAIR_FILES), content) });
@@ -433,13 +425,4 @@ fn show_changed(to: &mut Shown<'_>, names: &Names, count: usize, selected: usize
 /// What the person calls a copy of the settings: its date, or the name that somebody gave it.
 fn copy(name: &str, language: Language) -> Text<40> {
     name.strip_prefix(COPY).map_or_else(|| Text::of(name), |date| words::date(date, language))
-}
-
-/// What is wrong with the card itself.
-fn card_trouble(code: ProblemCode) -> Option<(Both, Both)> {
-    match code {
-        ProblemCode::NoCard => Some((card::MISSING, PUT_ONE)),
-        ProblemCode::Full => Some((card::FULL, MAKE_ROOM)),
-        _ => None,
-    }
 }

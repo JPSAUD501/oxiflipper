@@ -30,7 +30,6 @@ pub enum Ask<'a> {
     Allow { key: &'a Key, right: Right, is_allowed: bool },
     Open(&'a Key),
     EndScript,
-    WaitForCard,
     Install { from: &'a str, folder: &'a str, is_unsigned: bool, progress: &'a mut dyn FnMut(u32, u32) },
     Delete { key: &'a Key, how: Delete, permit: &'a dyn Permit, progress: &'a mut dyn FnMut(u32, u32) },
 }
@@ -298,11 +297,6 @@ impl<'p> Mods<'p> {
     /// Ends the script that waits, as the person would there.
     pub async fn end_script(&mut self) -> Result<(), Trouble> {
         self.ask(Ask::EndScript).await.map(drop)
-    }
-
-    /// It is over when there is a card and its files can be read.
-    pub async fn wait_for_card(&mut self) -> Result<(), Trouble> {
-        self.ask(Ask::WaitForCard).await.map(drop)
     }
 
     /// Puts a file that is on the card in this folder of `apps`. All of it is checked before the one with the same id

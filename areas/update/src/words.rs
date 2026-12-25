@@ -22,7 +22,6 @@ pub const OTHER: Both =
 pub const UP_TO_DATE: Both = Both("Up to date", "Tudo em dia");
 pub const NOTHING_NEW: Both = Both("No new version here", "Nenhuma versão nova");
 pub const COME_ON_IT: Both = Both("Updates come on it", "As atualizações vêm nele");
-pub const PUT_ONE: Both = Both("Put one in the device", "Coloque um no aparelho");
 
 pub const TRUST: Both = Both("Trust this one?", "Confiar nele?");
 pub const UNSIGNED: Both = Both("Nobody we know signed it", "Ninguém conhecido o assinou");

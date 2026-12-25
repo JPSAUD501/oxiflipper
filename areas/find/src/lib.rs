@@ -18,10 +18,8 @@ use oxiflipper_findmy::{Network, PublicKey, Signal as Heard};
 use oxiflipper_ports::Silent;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Both, Card, Change, End, Ending, Errand, Kinds, Nature, Pick, Returned, Route, Says,
-    Shown, Sight, Spot, Step, Title, To, Told, options,
-    options::Number,
-    words::{card, common},
+    Answer, Area, Around, At, Both, Card, CardTrouble, Change, End, Ending, Errand, Kinds, Nature, Pick, Returned,
+    Route, Says, Shown, Sight, Spot, Step, Title, To, Told, options, options::Number, words::common,
 };
 
 mod keeper;
@@ -182,9 +180,8 @@ enum Item {
 #[derive(Clone, Copy)]
 enum Trouble {
     Wrong(Wrong),
-    /// The card, or what else kept it from being read.
-    NotRead(ProblemCode),
-    NotSaved(ProblemCode),
+    NotRead,
+    NotSaved,
     Radio(Silent),
     TooMany,
 }
@@ -261,8 +258,8 @@ impl Trouble {
                 };
                 ("error", heading, body)
             }
-            Self::NotRead(code) => ("card", card(code), NOTHING),
-            Self::NotSaved(code) => ("card", Both("Not saved", "Não salvou"), card(code)),
+            Self::NotRead => ("not-read", Both("It does not open", "Não abre"), NOTHING),
+            Self::NotSaved => ("not-saved", Both("Not saved", "Não salvou"), NOTHING),
             Self::Radio(Silent::CannotDoIt | Silent::InUse) => (
                 "radio",
                 Both("Not supported", "Sem suporte"),
@@ -275,14 +272,6 @@ impl Trouble {
             ),
             Self::TooMany => ("busy", Both("It does not open", "Não abre"), common::TOO_MANY),
         }
-    }
-}
-
-const fn card(code: ProblemCode) -> Both {
-    match code {
-        ProblemCode::NoCard => card::MISSING,
-        ProblemCode::Full => card::FULL,
-        _ => card::NOT_READ,
     }
 }
 
@@ -349,6 +338,16 @@ impl Find {
     fn trouble(&mut self, what: Trouble, before: Before) -> Step {
         self.screen = Screen::Trouble { what, before };
         Change::Opened.into()
+    }
+
+    /// The card may be in the way, or what is wrong is about this file.
+    fn failed(&mut self, code: ProblemCode, what: Trouble) -> Step {
+        let Some(trouble) = CardTrouble::of(code) else { return self.trouble(what, Before::Origin) };
+        let file = self.thing().map(Line::of);
+        Step::Card(match file {
+            Some(file) => trouble.titled(Title::Theirs(file)),
+            None => trouble.titled(Title::Ours(TAG)),
+        })
     }
 
     /// The files, from the folder of the last one.
@@ -783,14 +782,12 @@ impl Area for Find {
         match (work, told) {
             (_, Told::Found(Found::Standing(standing))) => self.learn(standing),
             (Work::Read { .. }, Told::Found(found)) => self.take(found),
-            (Work::Read { .. }, Told::Over(Ending::Failed(code))) => {
-                self.trouble(Trouble::NotRead(code), Before::Origin)
-            }
+            (Work::Read { .. }, Told::Over(Ending::Failed(code))) => self.failed(code, Trouble::NotRead),
             (Work::Save(_), Told::Over(Ending::Done)) => {
                 self.screen = Screen::Added;
                 Change::Opened.into()
             }
-            (Work::Save(_), Told::Over(Ending::Failed(code))) => self.trouble(Trouble::NotSaved(code), Before::Origin),
+            (Work::Save(_), Told::Over(Ending::Failed(code))) => self.failed(code, Trouble::NotSaved),
             (Work::TurnOn | Work::TurnOff, Told::Over(ending)) => {
                 let silent = self.standing.as_ref().and_then(|standing| standing.silent);
                 if let (Ending::Failed(ProblemCode::Failed), Some(silent)) = (ending, silent) {
@@ -813,7 +810,7 @@ impl Area for Find {
                 Change::Opened.into()
             }
             (Returned::Left | Returned::Answer(_), _) => Change::Returned.into(),
-            (Returned::NotOpened(ProblemCode::Busy), Screen::Rows { .. }) => {
+            (Returned::NotOpened(ProblemCode::TooManyOpen), Screen::Rows { .. }) => {
                 self.trouble(Trouble::TooMany, Before::Rows)
             }
             // The screen that says more is not there.
@@ -836,6 +833,11 @@ impl Area for Find {
             // What was typed is nowhere else.
             _ => None,
         }
+    }
+
+    /// A key that was typed is nowhere else.
+    fn is_unsaved(&self) -> bool {
+        self.is_typed && !matches!(self.screen, Screen::Rows { .. } | Screen::Added | Screen::Help(_))
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
@@ -889,9 +891,8 @@ impl Area for Find {
             give(words, of_file(path, trouble(Trouble::Wrong(wrong), Before::Origin)));
         }
         give("typed", typing(trouble(Trouble::Wrong(Wrong::Data), Before::Origin), ""));
-        give("missing", of_file(FILE, trouble(Trouble::NotRead(ProblemCode::NoCard), Before::Origin)));
-        give("full", of_file(FILE, trouble(Trouble::NotSaved(ProblemCode::Full), Before::Origin)));
-        give("damaged", of_file(FILE, trouble(Trouble::NotSaved(ProblemCode::Failed), Before::Origin)));
+        give("", of_file(FILE, trouble(Trouble::NotRead, Before::Origin)));
+        give("", of_file(FILE, trouble(Trouble::NotSaved, Before::Origin)));
         give("", Self::new(trouble(Trouble::Radio(Silent::NoStack), Before::Rows)));
         give("cannot", Self::new(trouble(Trouble::Radio(Silent::CannotDoIt), Before::Rows)));
         give("", Self::new(trouble(Trouble::TooMany, Before::Source)));
