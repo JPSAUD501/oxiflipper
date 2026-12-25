@@ -138,8 +138,8 @@ impl Parts {
     /// How many a program gets.
     pub const TOLD: usize = 8;
 
-    pub const fn new() -> Self {
-        Self { files: Text::EMPTY, why: [Why::Damaged; Self::MOST], count: 0 }
+    pub fn new() -> Self {
+        Self { files: Text::default(), why: [Why::Damaged; Self::MOST], count: 0 }
     }
 
     pub const fn count(&self) -> usize {

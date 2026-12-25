@@ -93,7 +93,22 @@ fn what_an_area_offers_opens_by_its_name() {
 fn a_program_reads_what_the_person_sees() {
     each_scene(|name, mut device| {
         let frame = device.shell.draw();
-        let look = device.shell.look(0);
+        // It reads a few rows at a time, and OK is for the selected one.
+        let mut from = 0;
+        let look = loop {
+            let look = device.shell.look(from);
+            let next = look.lend(|screen| match screen.content {
+                ScreenContent::Rows(rows) if !rows.rows.iter().any(|row| row.is_selected) => {
+                    let next = from + rows.rows.len();
+                    (!rows.rows.is_empty() && next < rows.count as usize).then_some(next)
+                }
+                _ => None,
+            });
+            match next {
+                Some(next) => from = next,
+                None => break look,
+            }
+        };
         let told = look.lend(|screen| {
             // The key OK of a pad is a row too.
             let of_rows = match screen.content {

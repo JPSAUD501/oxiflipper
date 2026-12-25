@@ -51,6 +51,8 @@ const ARROWS: Both = Both("Arrows", "Setas");
 const ALL: Both = Both("All", "Tudo");
 const NO_KEYS: Both = Both("No keys yet", "Sem teclas");
 const NOT_ALL: Both = Both("Not all fit", "Não cabe tudo");
+/// Under the last key of a list that is cut. In portrait there is less room beside the bar.
+const HAS_MORE: Both = Both("Not all fit", "Tem mais");
 const SENDING: Both = Both("Sending", "Enviando");
 const SENT: Both = Both("Sent", "Enviado");
 const NOT_SENT: Both = Both("Not sent", "Não enviou");
@@ -378,7 +380,7 @@ impl Infrared {
         let send = Action::at_once(sight.say(common::SEND)).sends();
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             if at == self.keys.count() {
-                return show(Row::fact(sight.say(NOT_ALL), ""));
+                return show(Row::fact(sight.say(HAS_MORE), ""));
             }
             let name = self.keys.say(at, sight.language());
             let is_sent = at == selected && sent != Sent::Nothing;

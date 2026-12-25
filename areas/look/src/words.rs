@@ -23,7 +23,7 @@ pub(crate) const PUT_IT: Both = Both("Put it on the card", "Ponha no cartão");
 pub(crate) const IN_FOLDER: Both = Both("In the folder asset_packs", "Na pasta asset_packs");
 pub(crate) const GOT_IT: Both = Both("Got it", "Entendi");
 pub(crate) const THEMES_ON_IT: Both = Both("Themes come on it", "Os temas vêm nele");
-pub(crate) const NOT_ALL_FIT: Both = Both("Not all fit", "Não cabe tudo");
+pub(crate) const NOT_ALL_FIT: Both = Both("Not all fit", "Tem mais");
 
 pub(crate) const GETTING_READY: Both = Both("Getting ready", "Preparando");
 pub(crate) const LOOKING: Both = Both("Checking", "Conferindo");
@@ -34,8 +34,8 @@ pub(crate) const NOT_READ: Both = Both("Not read", "Não leu");
 pub(crate) const NOTHING: Both = Both("It has nothing for us", "Não tem nada para nós");
 pub(crate) const GONE: Both = Both("It is not there any more", "Não está mais lá");
 
-pub(crate) const UNUSED: Both = Both("Not used here", "Sem uso aqui");
-pub(crate) const MORE_LEFT: Both = Both("And more files", "E mais arquivos");
+pub(crate) const UNUSED: Both = Both("Unused", "Sem uso");
+pub(crate) const MORE_LEFT: Both = Both("And more", "E mais");
 pub(crate) const LETTERS: Both = Both("Letters", "Letras");
 pub(crate) const ICONS: Both = Both("Icons", "Ícones");
 
@@ -64,7 +64,7 @@ pub(crate) const CODE: Both = Both("Color, as RRGGBB", "Cor, em RRGGBB");
 impl Why {
     pub(crate) const fn words(self) -> Both {
         match self {
-            Self::TooBig => Both("Too big", "Grande demais"),
+            Self::TooBig => Both("Too big", "Não cabe"),
             Self::CutShort => Both("Cut short", "Incompleto"),
             Self::WrongSize => Both("Wrong size", "Tam. errado"),
             Self::Missing => Both("Missing", "Falta"),

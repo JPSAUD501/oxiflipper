@@ -414,7 +414,8 @@ impl Look {
 
     fn show_themes(&self, selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let look = self.sees(&sight.settings.look);
-        let uses = Action::press(sight.say(common::USE));
+        // The first time it writes on the card.
+        let uses = Action::press(sight.say(common::USE)).commits();
         let (_, count) = self.counts();
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let theme = at.checked_sub(BEFORE_THEMES).and_then(|at| self.names()?.get(at));
@@ -427,8 +428,7 @@ impl Look {
                 }
                 (_, Some(theme)) => {
                     let is_in_use = theme == look.theme.as_str();
-                    // The first time it writes on the card.
-                    Row::new(Name(theme), uses.commits()).detail(Detail::Chosen(is_in_use))
+                    Row::new(Name(theme), uses).detail(Detail::Chosen(is_in_use))
                 }
                 (_, None) => Row::fact(sight.say(NOT_ALL_FIT), ""),
             });
@@ -674,7 +674,11 @@ impl Area for Look {
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
         if let Some(make_up) = self.made_up.take() {
-            make_up(&mut around.change_device().look);
+            let look = &mut around.change_device().look;
+            // No key changes the theme: that takes a work.
+            let theme = look.theme.clone();
+            make_up(look);
+            look.theme = theme;
         }
         let step = self.follow(touch, is_ok, around);
         if !matches!(step, Step::Here(Change::Stay)) {
@@ -967,10 +971,8 @@ impl Look {
                             Screen::Trouble { trouble, before: Before::Themes(Wanted::Row(ADD_ROW)) }
                         }
                     },
-                    (ORIGINAL_ROW, _) => {
-                        around.change_device().look.theme = ThemeName::default();
-                        return Change::Moved.into();
-                    }
+                    // It needs no card, and is a work like the others, because only a work changes the theme.
+                    (ORIGINAL_ROW, _) => Self::begin(Job { theme: ThemeName::default(), is_use: true }),
                     (_, Some(theme)) => Self::begin(Job { theme, is_use: true }),
                     (_, None) => return Change::Stay.into(),
                 };
