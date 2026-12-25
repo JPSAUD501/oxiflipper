@@ -1579,10 +1579,14 @@ dependencies = [
  "oxiflipper-arkanoid",
  "oxiflipper-barcode",
  "oxiflipper-counter",
+ "oxiflipper-etch",
  "oxiflipper-flappy-bird",
+ "oxiflipper-fmatrix",
+ "oxiflipper-fzspground",
  "oxiflipper-geometry-flip",
  "oxiflipper-jetpack-joyride",
  "oxiflipper-kit",
+ "oxiflipper-paint",
  "oxiflipper-qrcode",
  "oxiflipper-scorched-tanks",
  "oxiflipper-t-rex-runner",
@@ -1676,6 +1680,16 @@ name = "oxiflipper-design"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-etch"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-sketch",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-expansion"
 version = "0.1.0"
 dependencies = [
@@ -1752,6 +1766,29 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-golden",
  "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-fmatrix"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-scenery",
+ "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-fzspground"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-scenery",
  "oxiflipper-stage",
 ]
 
@@ -1901,6 +1938,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-paint"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-sketch",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-parts"
 version = "0.1.0"
 dependencies = [
@@ -1989,6 +2036,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-scenery"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+]
+
+[[package]]
 name = "oxiflipper-scorched-tanks"
 version = "0.1.0"
 dependencies = [
@@ -2024,6 +2079,16 @@ dependencies = [
  "oxiflipper-stage",
  "oxiflipper-ui",
  "png",
+]
+
+[[package]]
+name = "oxiflipper-sketch"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
 ]
 
 [[package]]

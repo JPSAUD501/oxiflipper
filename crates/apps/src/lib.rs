@@ -25,4 +25,8 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_t_rex_runner::App>();
     visit.visit::<oxiflipper_tetris::Tetris>();
     visit.visit::<oxiflipper_yapinvaders::App>();
+    visit.visit::<oxiflipper_paint::App>();
+    visit.visit::<oxiflipper_etch::App>();
+    visit.visit::<oxiflipper_fmatrix::App>();
+    visit.visit::<oxiflipper_fzspground::App>();
 }

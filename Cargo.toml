@@ -35,7 +35,9 @@ oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-ports = { path = "crates/ports" }
 oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-qr = { path = "crates/qr" }
+oxiflipper-scenery = { path = "crates/scenery" }
 oxiflipper-signal = { path = "crates/signal" }
+oxiflipper-sketch = { path = "crates/sketch" }
 oxiflipper-stage = { path = "crates/stage" }
 oxiflipper-storage = { path = "crates/storage" }
 oxiflipper-turns = { path = "crates/turns" }
