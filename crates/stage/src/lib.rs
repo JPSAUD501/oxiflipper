@@ -9,14 +9,19 @@
 
 #![forbid(unsafe_code)]
 
+mod body;
+mod computer;
 mod host;
 mod slot;
 mod speaker;
 
 use oxiflipper_design::{DELAY, Frame, HOLD, Key, Pattern, REPEAT, Touch, Turn};
-use oxiflipper_kit::{App, Card, Clock, DateTime, Hours, Language, Order, Rights, Scene, Step};
+use oxiflipper_kit::{
+    App, Card, Clock, DateTime, Deed, Hours, Language, Order, Rgb, Rights, Scene, Step, Stroke, Through,
+};
 use oxiflipper_ui::{Change, Settings, Shell};
 
+pub use body::{Body, Shaken};
 use host::{Host, World};
 pub use slot::Slot;
 pub use speaker::Heard;
@@ -51,12 +56,17 @@ struct Held {
 impl<A: App> Stage<A> {
     /// Opens the app from the list of apps.
     pub fn new(slot: Slot, language: Language, turn: Turn) -> Self {
-        Self::start(slot, None, language, turn)
+        Self::start(slot, Body::default(), None, language, turn)
+    }
+
+    /// Opens it on a device with this battery, and with these bytes from the chip.
+    pub fn with_body(slot: Slot, body: Body, language: Language, turn: Turn) -> Self {
+        Self::start(slot, body, None, language, turn)
     }
 
     /// Opens it with a file that the person chose elsewhere.
     pub fn with_file(slot: Slot, file: &str, language: Language, turn: Turn) -> Self {
-        Self::start(slot, Some(file), language, turn)
+        Self::start(slot, Body::default(), Some(file), language, turn)
     }
 
     /// Goes through a scene, and stays at its end.
@@ -74,7 +84,7 @@ impl<A: App> Stage<A> {
         stage
     }
 
-    fn start(slot: Slot, file: Option<&str>, language: Language, turn: Turn) -> Self {
+    fn start(slot: Slot, body: Body, file: Option<&str>, language: Language, turn: Turn) -> Self {
         let spoken = match language {
             Language::English => oxiflipper_ui::Language::English,
             Language::Portuguese => oxiflipper_ui::Language::Portuguese,
@@ -84,7 +94,7 @@ impl<A: App> Stage<A> {
         // Not at zero, because no app may count on it.
         let now = u32::MAX - 3_000;
         let clock = Clock { time: START, millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear };
-        let host = Host::new(World::new(slot, clock, now, language, turn), file);
+        let host = Host::new(World::new(slot, body, clock, now, language, turn), file);
         let mut stage = Self { shell: Shell::new(host, settings), now, lit: now, held: Vec::new(), said: Vec::new() };
         stage.shell.tick(now);
         stage.shell.went_on(|_| Change::Opened);
@@ -112,6 +122,11 @@ impl<A: App> Stage<A> {
                     Change::Stay
                 });
             }
+            let may_send = self.shell.may_send();
+            self.shell.went_on(|host| {
+                host.world.now = now;
+                host.type_on(may_send)
+            });
             if self.app().keeps_light() && now.wrapping_sub(self.lit) >= LIGHT {
                 self.lit = now;
                 self.shell.went_on(|_| Change::Progress);
@@ -227,6 +242,57 @@ impl<A: App> Stage<A> {
             host.world.slot.give_to(A::ABOUT.folder);
             Change::Stay
         });
+    }
+
+    /// Lets a test look at the battery, and change what the chip gives.
+    pub fn change_body(&mut self, change: impl FnOnce(&mut Body)) {
+        self.shell.went_on(|host| {
+            change(&mut host.world.body);
+            Change::Stay
+        });
+    }
+
+    /// Whether there is a computer to type on. The app opens without one.
+    pub fn connect(&mut self, through: Through, is_there: bool) {
+        self.shell.went_on(|host| {
+            let computer = &mut host.world.computer;
+            match through {
+                Through::Cable => computer.has_cable = is_there,
+                Through::Bluetooth => computer.has_bluetooth = is_there,
+            }
+            Change::Stay
+        });
+    }
+
+    /// All that was typed on the computer.
+    pub fn typed(&self) -> &[Stroke] {
+        self.shell.app().world.computer.typed()
+    }
+
+    /// The color that the app gives to the light of the device right now. None is that the light is the firmware's.
+    pub fn light(&self) -> Option<Rgb> {
+        let world = &self.shell.app().world;
+        world.body.light(self.now.wrapping_sub(world.opened)).filter(|_| self.shell.app().is_on())
+    }
+
+    /// Whether the battery may not charge right now.
+    pub fn holds_charge(&self) -> bool {
+        self.shell.app().is_on() && self.shell.app().world.body.holds_charge()
+    }
+
+    /// How bright the app makes the display right now. None is that it is as the person chose.
+    pub fn backlight(&self) -> Option<u8> {
+        self.shell.app().world.body.backlight().filter(|_| self.shell.app().is_on())
+    }
+
+    /// When the app made the device vibrate, and when it will when nothing stops it.
+    pub fn shaken(&self) -> &[Shaken] {
+        self.shell.app().world.body.shaken()
+    }
+
+    /// What the app told the dolphin.
+    pub fn deeds(&self) -> &[Deed] {
+        self.shell.app().world.body.deeds()
     }
 
     pub fn slot(&self) -> &Slot {

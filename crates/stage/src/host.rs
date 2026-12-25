@@ -3,16 +3,19 @@
 use std::cell::Cell;
 
 use oxiflipper_design::{
-    Action, Alphabet, Canvas, Commands, Content, Dial, Dialing, Icon, Key, Keyboard, LONGEST, Line, List, Message,
-    Name, Picture, Row, Signal, Touch, Turn, Typing, View, free_name, is_same_name, leap, within,
+    Action, Alphabet, Canvas, Commands, Content, Detail, Dial, Dialing, Frame, Icon, Key, Keyboard, LONGEST, Line,
+    List, Message, Moment, Name, Picture, Progress, Row, Signal, Touch, Turn, Typing, View, free_name, is_same_name,
+    leap, within,
 };
 use oxiflipper_kit::{
-    Answer, App, Ask, Both, Bytes, Change, Clock, DateTime, Files, Language, Random, Rights, SAMPLES, Trouble, With,
-    file_named, name_of,
+    Answer, App, Ask, Both, Bytes, Change, Clock, DateTime, End as Ends, Files, Language, OldFile, Random, Right,
+    Rights, SAMPLES, STROKES, Stroke, Through, Trouble, Typed, With, file_named, name_of,
 };
 use oxiflipper_ui::{App as Screen, Change as Shown, End, Language as Spoken, Nature, Says, Settings};
 
 use crate::{
+    body::{Body, Hands},
+    computer::{Computer, Tick, Work},
     slot::{Reach, Slot, is_name},
     speaker::{Mouth, Speaker},
 };
@@ -22,6 +25,8 @@ pub struct Host<A> {
     pub app: A,
     pub world: World,
     asking: Option<Asking>,
+    /// The app may not type, and hears it in the next tick. At once it could ask again without an end.
+    is_refused: bool,
     pub has_left: bool,
     /// Something of the shell is over the screen. The shell says when it comes, and draws this when it is gone.
     is_covered: Cell<bool>,
@@ -40,6 +45,8 @@ pub struct World {
     pub slot: Slot,
     pub rights: Rights,
     pub speaker: Speaker,
+    pub body: Body,
+    pub computer: Computer,
     /// The file that the person chose last.
     chosen: Option<Line>,
     /// The clock as it was at `set`.
@@ -58,6 +65,7 @@ enum Way {
     Keyboard(Box<Keyboard>, Refused),
     Files(Folder),
     Dial(Dial),
+    Typing(Work),
 }
 
 /// The files to choose from, one folder at a time.
@@ -70,6 +78,15 @@ struct Folder {
     above: Vec<(Line, usize)>,
     found: Result<Inside, Trouble>,
     selected: usize,
+    /// None is that the first file is the answer.
+    picks: Option<Picks>,
+}
+
+/// Several files, in the order in which they were chosen. The first row hands them over.
+struct Picks {
+    most: usize,
+    files: Vec<Line>,
+    is_on_first: bool,
 }
 
 /// What is in a folder.
@@ -102,6 +119,13 @@ struct Words {
     open: &'static str,
     nothing: &'static str,
     not_shown: &'static str,
+    hand_over: &'static str,
+    choose: &'static str,
+    leave_out: &'static str,
+    plug_in: (&'static str, &'static str),
+    pair: (&'static str, &'static str),
+    types: &'static str,
+    stop: &'static str,
 }
 
 const WORDS: Both<Words> = Both {
@@ -115,6 +139,13 @@ const WORDS: Both<Words> = Both {
         open: "Open",
         nothing: "Nothing here yet",
         not_shown: "Not shown",
+        hand_over: "Use",
+        choose: "Choose",
+        leave_out: "Leave out",
+        plug_in: ("Plug in the cable", "It types as soon as it is in"),
+        pair: ("Choose this name", "Keyboard Flipper"),
+        types: "Typing",
+        stop: "Stop",
     },
     portuguese: Words {
         save: "Salvar",
@@ -126,6 +157,13 @@ const WORDS: Both<Words> = Both {
         open: "Abrir",
         nothing: "Nada aqui ainda",
         not_shown: "Ocultos",
+        hand_over: "Usar",
+        choose: "Escolher",
+        leave_out: "Tirar",
+        plug_in: ("Ligue o cabo", "Vai digitar assim que ligar"),
+        pair: ("Escolha este nome", "Teclado Flipper"),
+        types: "Digitando",
+        stop: "Parar",
     },
 };
 
@@ -137,7 +175,7 @@ fn language(spoken: Spoken) -> Language {
 }
 
 impl World {
-    pub fn new(slot: Slot, clock: Clock, now: u32, language: Language, turn: Turn) -> Self {
+    pub fn new(slot: Slot, body: Body, clock: Clock, now: u32, language: Language, turn: Turn) -> Self {
         Self {
             now,
             language,
@@ -146,6 +184,8 @@ impl World {
             slot,
             rights: Rights::NONE,
             speaker: Speaker::default(),
+            body,
+            computer: Computer::default(),
             chosen: None,
             clock,
             set: now,
@@ -164,7 +204,7 @@ impl World {
         self.now.wrapping_sub(self.opened)
     }
 
-    /// `is_on` is whether the screen is the app's own, and the speaker with it.
+    /// `is_on` is whether the screen is the app's own, and the speaker and the motor with it.
     fn lend<T>(&mut self, is_on: bool, act: impl FnOnce(&mut With<'_>) -> T) -> T {
         let (now, clock) = (self.age(), self.clock());
         act(&mut With {
@@ -172,14 +212,19 @@ impl World {
             language: self.language,
             turn: self.turn,
             clock,
+            battery: self.body.battery,
             random: &mut self.random,
             files: &mut Reach { slot: &mut self.slot, rights: self.rights, chosen: self.chosen.as_ref() },
             sound: &mut Mouth { speaker: &mut self.speaker, now, is_on },
+            device: &mut Hands { body: &mut self.body, now, is_on },
         })
     }
 
-    fn silence(&mut self) {
-        self.speaker.stop(self.age());
+    /// Something is over the screen of the app now.
+    fn cover(&mut self) {
+        let now = self.age();
+        self.speaker.stop(now);
+        self.body.rest(now);
     }
 
     /// The folders first. `folder` is as the app takes it.
@@ -225,20 +270,53 @@ impl<A: App> Host<A> {
     pub fn new(mut world: World, file: Option<&str>) -> Self {
         world.rights = A::RIGHTS;
         world.slot.give_to(A::ABOUT.folder);
+        if let Some(OldFile { from, to }) = A::OLD_FILE {
+            // It refuses a name that is taken. Whatever else goes wrong, the next time is another chance.
+            let _ = world.slot.rename(&format!("/ext/{from}"), to);
+        }
         world.chosen = file.map(|file| file_named(file, "", None).expect("its name is too long"));
         let app = world.lend(true, |with| A::open(file, with));
         let (is_covered, unheard) = (Cell::new(false), Cell::new(None));
-        Self { app, world, asking: None, has_left: false, is_covered, unheard, felt: 0 }
+        Self { app, world, asking: None, is_refused: false, has_left: false, is_covered, unheard, felt: 0 }
+    }
+
+    /// Whether the screen is the app's own.
+    pub fn is_on(&self) -> bool {
+        self.asking.is_none() && !self.is_covered.get() && !self.has_left
     }
 
     fn call<T>(&mut self, act: impl FnOnce(&mut A, &mut With<'_>) -> T) -> T {
-        let is_on = self.asking.is_none() && !self.is_covered.get() && !self.has_left;
+        let is_on = self.is_on();
         self.world.lend(is_on, |with| act(&mut self.app, with))
     }
 
     pub fn wake(&mut self) -> Shown {
         let change = self.call(A::wake);
         self.follow_unseen(change)
+    }
+
+    /// One stroke more is typed, when the shell says that anything may be sent.
+    pub fn type_on(&mut self, may_send: bool) -> Shown {
+        if std::mem::take(&mut self.is_refused) {
+            return self.answer(Answer::Typed(Typed { end: Ends::NotAllowed, count: 0, left_out: 0 }));
+        }
+        let Some(Asking { way: Way::Typing(work), .. }) = &mut self.asking else { return Shown::Stay };
+        if !may_send {
+            return Shown::Stay;
+        }
+        match work.tick(&mut self.world.computer, self.world.now) {
+            Tick::Nothing => Shown::Stay,
+            Tick::Typed => Shown::Progress,
+            Tick::Hungry(from, asked) => {
+                let mut strokes = [Stroke::Rest(0); STROKES];
+                let count = self.call(|app, with| app.strokes(from, &mut strokes[..asked], with));
+                if let Some(Asking { way: Way::Typing(work), .. }) = &mut self.asking {
+                    work.feed(&strokes[..count], asked);
+                }
+                Shown::Stay
+            }
+            Tick::Over(typed) => self.answer(Answer::Typed(typed)),
+        }
     }
 
     pub fn set_clock(&mut self, change: impl FnOnce(&mut Clock)) -> Shown {
@@ -276,15 +354,20 @@ impl<A: App> Host<A> {
     pub fn type_text(&mut self, text: &str) {
         let Some(asking) = &mut self.asking else { panic!("there is nothing to type \"{text}\" with") };
         let new = match asking.ask {
-            Ask::Text { .. } | Ask::Name { .. } => Keyboard::new(Alphabet::Name, LONGEST).with_text(text),
-            Ask::Hex { least, most, .. } => hex(least, most).with_text(text),
-            Ask::Number { most, .. } => {
-                asking.way = Way::dial(text.parse().expect("it is not a number"), most);
+            Ask::Text { longest, .. } | Ask::Exact { longest, .. } => Keyboard::new(Alphabet::Name, longest),
+            Ask::Name { .. } => Keyboard::new(Alphabet::Name, LONGEST),
+            Ask::Secret { longest, .. } => Keyboard::new(Alphabet::Password, longest),
+            Ask::Hex { least, most, .. } => hex(least, most),
+            Ask::Number { least, most, .. } => {
+                asking.way = Way::dial(text.parse().expect("it is not a number"), least, most);
                 return;
             }
-            Ask::File { .. } | Ask::Browse { .. } => panic!("there is nothing to type \"{text}\" with"),
+            Ask::File { .. } | Ask::Browse { .. } | Ask::Several { .. } | Ask::Type { .. } => {
+                panic!("there is nothing to type \"{text}\" with")
+            }
         };
-        asking.way = Way::Keyboard(Box::new(new.expect("it cannot be typed")), Refused::Taken);
+        let new = new.with_text(text).expect("it cannot be typed");
+        asking.way = Way::Keyboard(Box::new(new), Refused::Taken);
     }
 
     /// The keys from the first letter of a new keyboard to its Save.
@@ -303,8 +386,10 @@ impl<A: App> Host<A> {
     fn leave(&mut self) -> Shown {
         if !self.has_left {
             self.has_left = true;
+            self.asking = None;
             self.call(A::leave);
-            self.world.silence();
+            self.world.cover();
+            self.world.body.give_back();
         }
         Shown::Returned
     }
@@ -342,8 +427,16 @@ impl<A: App> Host<A> {
             Change::Opened => Shown::Opened,
             Change::Returned => Shown::Returned,
             Change::Ask(ask) => {
+                self.is_refused = false;
                 let way = match &ask {
-                    Ask::Text { longest, text, .. } => Way::keyboard(*longest, text.as_str()),
+                    Ask::Text { longest, text, .. } | Ask::Exact { longest, text, .. } => {
+                        assert!(*longest <= Ask::LONGEST, "nobody can type this");
+                        Way::keyboard(*longest, text.as_str())
+                    }
+                    Ask::Secret { longest, .. } => {
+                        assert!(*longest <= Ask::LONGEST, "nobody can type this");
+                        Way::Keyboard(Box::new(Keyboard::new(Alphabet::Password, *longest)), Refused::Taken)
+                    }
                     Ask::Name { name, .. } => Way::keyboard(LONGEST, name.as_str()),
                     Ask::File { ends, .. } => {
                         let ends = if ends.is_empty() { Vec::new() } else { vec![*ends] };
@@ -353,32 +446,71 @@ impl<A: App> Host<A> {
                         assert!(ends.len() <= Ask::ENDS, "nobody can ask this");
                         Way::Files(Folder::open(&mut self.world, top, ends.to_vec(), at.as_ref()))
                     }
+                    Ask::Several { ends, top, most, .. } => {
+                        assert!(ends.len() <= Ask::ENDS && (1..=Ask::FILES).contains(most), "nobody can ask this");
+                        let folder = Folder::open(&mut self.world, top, ends.to_vec(), None);
+                        let picks = Picks { most: *most, files: Vec::new(), is_on_first: false };
+                        Way::Files(Folder { picks: Some(picks), ..folder })
+                    }
                     Ask::Hex { least, most, bytes, .. } => {
                         let text: String = bytes.as_slice().iter().map(|byte| format!("{byte:02X}")).collect();
                         let keyboard = hex(*least, *most).with_text(&text).expect("they are hex");
                         Way::Keyboard(Box::new(keyboard), Refused::Taken)
                     }
                     Ask::Number { least, most, number, .. } => {
-                        assert!(least <= most && *most <= Ask::HIGHEST, "nobody can answer this");
-                        Way::dial(*number.clamp(least, most), *most)
+                        assert!(least <= most, "nobody can answer this");
+                        Way::dial(*number.clamp(least, most), *least, *most)
+                    }
+                    // It did not come from a key that sends.
+                    Ask::Type { .. } => {
+                        (self.asking, self.is_refused) = (None, true);
+                        return Shown::Returned;
                     }
                 };
-                self.asking = Some(Asking { ask, way });
-                self.world.silence();
-                Shown::Opened
+                self.ask(ask, way)
             }
         }
+    }
+
+    fn ask(&mut self, ask: Ask, way: Way) -> Shown {
+        self.asking = Some(Asking { ask, way });
+        self.world.cover();
+        Shown::Opened
+    }
+
+    /// Whether the picture says that this touch makes the device act on something else.
+    fn sends(&self, touch: Touch, is_ok: bool) -> bool {
+        let (Touch::Press(key) | Touch::Repeat(key) | Touch::Hold(key) | Touch::Release(key)) = touch;
+        // The shell already waited for a long name to go by.
+        let moment = Moment { age: 1_000_000, ..Moment::default() };
+        let mut frame = Frame::new();
+        let canvas = &mut Canvas::new(&mut frame, self.world.turn, moment);
+        self.app.show(self.world.language, &mut |view| view.draw(canvas));
+        (is_ok || key != Key::Ok) && frame.meaning(key).is_some_and(|meaning| meaning.sends)
     }
 
     fn answer(&mut self, answer: Answer<'_>) -> Shown {
         self.asking = None;
         let change = self.call(|app, with| app.answered(answer, with));
+        self.follow_unseen(change)
+    }
+
+    /// The app hears of one after the other, and may read each meanwhile.
+    fn hand_over(&mut self, files: &[Line]) -> Shown {
+        self.asking = None;
+        let mut change = Change::Returned;
+        for (file, left) in files.iter().zip((0..files.len()).rev()) {
+            self.world.chosen = Some(file.clone());
+            change = self.call(|app, with| app.answered(Answer::OneOf { file, left }, with));
+        }
         self.follow(change)
     }
 
     fn touch_asking(&mut self, mut asking: Asking, touch: Touch, is_ok: bool) -> Shown {
         match (&mut asking.way, &asking.ask) {
             (Way::Keyboard(keyboard, refused), ask) => {
+                // To save it tidies the spaces.
+                let exact = keyboard.text().to_owned();
                 match keyboard.touch(touch, is_ok, self.world.turn, self.world.now) {
                     Typing::Going => {}
                     Typing::Left => return self.answer(Answer::Nothing),
@@ -387,6 +519,8 @@ impl<A: App> Host<A> {
                         let (ends, own) = match ask {
                             Ask::Name { ends, own, .. } => (ends, own),
                             Ask::Hex { .. } => return self.answer(Answer::Hex(bytes_of(&typed).as_slice())),
+                            Ask::Exact { .. } => return self.answer(Answer::Text(&exact)),
+                            Ask::Secret { .. } => return self.answer(Answer::Secret(&typed)),
                             _ => return self.answer(Answer::Text(&typed)),
                         };
                         match self.world.check(&typed, own.as_ref(), ends) {
@@ -403,18 +537,26 @@ impl<A: App> Host<A> {
                 self.asking = Some(asking);
                 Shown::Moved
             }
+            // Back is `stop` while it types.
+            (Way::Typing(_), _) => {
+                self.asking = Some(asking);
+                Shown::Stay
+            }
             (Way::Dial(dial), _) => {
-                let number = number_of(dial);
-                match touch {
-                    Touch::Press(Key::Back) => return self.answer(Answer::Nothing),
-                    _ if is_ok => return self.answer(Answer::Number(number)),
-                    Touch::Press(key) | Touch::Repeat(key) => dial.press(key),
+                let number = i32::try_from(number_of(dial));
+                match (touch, number) {
+                    (Touch::Press(Key::Back), _) => return self.answer(Answer::Nothing),
+                    (_, Ok(number)) if is_ok => return self.answer(Answer::Number(number)),
+                    (Touch::Press(key) | Touch::Repeat(key), _) => dial.press(key),
                     _ => {}
                 }
                 self.asking = Some(asking);
                 Shown::Moved
             }
             (Way::Files(folder), ask) => {
+                if let Some(picks) = folder.picks.as_ref().filter(|picks| is_ok && picks.is_on_first) {
+                    return self.hand_over(&picks.files.clone());
+                }
                 let (count, files) =
                     folder.found.as_ref().map_or((0, &[][..]), |inside| (inside.rows(), &inside.files));
                 let shown = if touch == Touch::Press(Key::Back) {
@@ -425,6 +567,11 @@ impl<A: App> Host<A> {
                     Shown::Returned
                 } else if let Some(chosen) = files.get(within(folder.selected, count)).filter(|_| is_ok) {
                     let path = chosen.path.clone();
+                    if let Some(picks) = folder.picks.as_mut().filter(|_| !chosen.is_folder) {
+                        picks.turn(path);
+                        self.asking = Some(asking);
+                        return Shown::Moved;
+                    }
                     if !chosen.is_folder {
                         // The app may read its own files anyway, so one of those takes the place of nothing.
                         if matches!(ask, Ask::Browse { .. }) {
@@ -435,9 +582,13 @@ impl<A: App> Host<A> {
                     folder.go_down(&mut self.world, path);
                     Shown::Opened
                 } else {
-                    let next = leap(folder.selected, count, touch);
-                    let has_moved = std::mem::replace(&mut folder.selected, next) != next;
-                    if has_moved { Shown::Moved } else { Shown::Stay }
+                    let (before, first) = (folder.row(), folder.first_rows());
+                    let next = leap(before, folder.rows(), touch);
+                    if let Some(picks) = &mut folder.picks {
+                        picks.is_on_first = next < first;
+                    }
+                    folder.selected = next.saturating_sub(first);
+                    if next != before { Shown::Moved } else { Shown::Stay }
                 };
                 self.asking = Some(asking);
                 shown
@@ -453,7 +604,34 @@ impl Inside {
     }
 }
 
+impl Picks {
+    /// Chooses it, or not any more.
+    fn turn(&mut self, file: Line) {
+        let before = self.files.len();
+        self.files.retain(|other| *other != file);
+        if self.files.len() == before && before < self.most {
+            self.files.push(file);
+        }
+    }
+}
+
 impl Folder {
+    /// Those before the first file: the one that hands over what was chosen, as soon as there is anything to choose.
+    fn first_rows(&self) -> usize {
+        let has_files = self.found.as_ref().is_ok_and(|inside| inside.rows() > 0);
+        usize::from(self.picks.as_ref().is_some_and(|picks| has_files || !picks.files.is_empty()))
+    }
+
+    fn rows(&self) -> usize {
+        self.first_rows() + self.found.as_ref().map_or(0, Inside::rows)
+    }
+
+    /// The one that is selected.
+    fn row(&self) -> usize {
+        let is_on_first = self.picks.as_ref().is_some_and(|picks| picks.is_on_first);
+        if is_on_first { 0 } else { within(self.first_rows() + self.selected, self.rows()) }
+    }
+
     /// `at` is a file in it, or in a folder under it.
     fn open(world: &mut World, top: &'static str, ends: Vec<&'static str>, at: Option<&Line>) -> Self {
         let found = match world.files(top, &ends) {
@@ -461,7 +639,7 @@ impl Folder {
             Err(Trouble::Gone) => Ok(Inside::default()),
             found => found,
         };
-        let mut folder = Self { top, ends, above: Vec::new(), found, selected: 0 };
+        let mut folder = Self { top, ends, above: Vec::new(), found, selected: 0, picks: None };
         let Some(at) = at else { return folder };
         while let Some((row, found)) = folder.find(at.as_str()) {
             let (path, is_folder) = (found.path.clone(), found.is_folder);
@@ -493,6 +671,9 @@ impl Folder {
         let Some((_, selected)) = self.above.pop() else { return };
         let path = self.above.last().map_or(self.top, |(path, _)| path.as_str());
         (self.found, self.selected) = (world.files(path, &self.ends), selected);
+        if let Some(picks) = &mut self.picks {
+            picks.is_on_first = false;
+        }
     }
 }
 
@@ -528,14 +709,20 @@ fn bytes_of(text: &str) -> Bytes {
     Bytes::new(&bytes).expect("the keyboard takes no more")
 }
 
-fn number_of(dial: &Dial) -> u32 {
-    dial.text().parse().unwrap_or(0)
+/// The digits of the largest numbers can also be of one that is too large.
+fn number_of(dial: &Dial) -> i64 {
+    dial.text().parse().unwrap_or(i64::MAX)
 }
 
 impl Way {
-    fn dial(number: u32, most: u32) -> Self {
-        let digits = most.to_string().len();
-        Self::Dial(Dial::new(&format!("{number:0digits$}")))
+    fn dial(number: i32, least: i32, most: i32) -> Self {
+        let digits = least.unsigned_abs().max(most.unsigned_abs()).to_string().len();
+        let sign = match (least < 0, number < 0) {
+            (false, _) => "",
+            (true, false) => "+",
+            (true, true) => "-",
+        };
+        Self::Dial(Dial::new(&format!("{sign}{:0digits$}", number.unsigned_abs())))
     }
 
     fn keyboard(longest: usize, text: &str) -> Self {
@@ -549,10 +736,16 @@ impl Asking {
     fn draw(&self, canvas: &mut Canvas<'_>, language: Language) {
         let words = WORDS.of(language);
         let (title, empty) = match &self.ask {
-            Ask::Text { title, .. } | Ask::Name { title, .. } | Ask::Hex { title, .. } | Ask::Number { title, .. } => {
-                (*title, "")
+            Ask::Text { title, .. }
+            | Ask::Exact { title, .. }
+            | Ask::Secret { title, .. }
+            | Ask::Name { title, .. }
+            | Ask::Hex { title, .. }
+            | Ask::Number { title, .. }
+            | Ask::Type { title, .. } => (*title, ""),
+            Ask::File { title, empty, .. } | Ask::Browse { title, empty, .. } | Ask::Several { title, empty, .. } => {
+                (*title, *empty)
             }
-            Ask::File { title, empty, .. } | Ask::Browse { title, empty, .. } => (*title, *empty),
         };
         let content = match &self.way {
             Way::Keyboard(keyboard, refused) => {
@@ -564,9 +757,15 @@ impl Asking {
                 Content::Keyboard { keyboard, words: Commands { save, space, erase, all, taken } }
             }
             Way::Files(Folder { found: Err(trouble), .. }) => Content::Message(trouble.message(language)),
-            Way::Files(Folder { above, found: Ok(inside), selected, ends, .. }) => {
+            Way::Files(folder @ Folder { above, found: Ok(inside), ends, picks, .. }) => {
                 let too_long = inside.too_long.to_string();
+                let picked = picks.as_ref().map_or(&[][..], |picks| &picks.files);
+                let hand_over = format!("{} {}", words.hand_over, picked.len());
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    let Some(at) = at.checked_sub(folder.first_rows()) else {
+                        let row = Row::of(Action::press(&hand_over));
+                        return show(if picked.is_empty() { Row::fact(hand_over.as_str(), "") } else { row });
+                    };
                     let Some(Found { path, is_folder }) = inside.files.get(at) else {
                         return show(Row::fact(words.not_shown, too_long.as_str()));
                     };
@@ -576,19 +775,49 @@ impl Asking {
                         _ => "",
                     };
                     let row = Row::new(Name(name_of(path.as_str(), ends)), Action::press(words.open));
-                    show(if *is_folder { row.icon(Icon::Folder) } else { row });
+                    show(match picks {
+                        _ if *is_folder => row.icon(Icon::Folder),
+                        Some(picks) => {
+                            let is_picked = picked.contains(path);
+                            let does = Action::press(if is_picked { words.leave_out } else { words.choose });
+                            let action = (is_picked || picked.len() < picks.most).then_some(does);
+                            let mut row = row.detail(Detail::Chosen(is_picked));
+                            row.action = action;
+                            row
+                        }
+                        None => row,
+                    });
                 };
                 let empty = Message { picture: Picture::Dolphin, heading: words.nothing, body: empty, progress: None };
                 let content =
-                    Content::List(List { count: inside.rows(), selected: *selected, row: &row, empty: Some(empty) });
+                    Content::List(List { count: folder.rows(), selected: folder.row(), row: &row, empty: Some(empty) });
                 return match above.last() {
                     Some((path, _)) => View::new(Name(name_of(path.as_str(), "")), content).draw(canvas),
                     None => View::new(title, content).draw(canvas),
                 };
             }
+            Way::Typing(work) => {
+                let (icon, wait) = match work.through {
+                    Through::Cable => (Icon::Usb, words.plug_in),
+                    Through::Bluetooth => (Icon::Bluetooth, words.pair),
+                };
+                let message = match work.percent() {
+                    None => {
+                        Message { picture: Picture::Receiving(icon), heading: wait.0, body: wait.1, progress: None }
+                    }
+                    Some(percent) => Message {
+                        picture: Picture::Emitting(Icon::Keyboard),
+                        heading: words.types,
+                        body: "",
+                        progress: Some(Progress::Known(percent)),
+                    },
+                };
+                let content = Content::Message(message);
+                return View { back: Some(words.stop), ..View::new(title, content) }.draw(canvas);
+            }
             Way::Dial(dial) => {
                 let Ask::Number { least, most, unit, .. } = self.ask else { return };
-                let is_in = (least..=most).contains(&number_of(dial));
+                let is_in = (i64::from(least)..=i64::from(most)).contains(&number_of(dial));
                 let limits = match language {
                     Language::English => format!("From {least} to {most}"),
                     Language::Portuguese => format!("De {least} a {most}"),
@@ -607,7 +836,9 @@ impl<A: App> Screen for Host<A> {
     fn nature(&self) -> Nature {
         // The shell ends what has an end when it covers the screen, and this is how it says that it does.
         let end = (!self.is_covered.get()).then_some(End::Screen(u32::MAX));
-        Nature { says: self.unheard.get().map_or(Says::Nothing, Says::Signal), end, ..Nature::STILL }
+        // Also while it waits for a computer: nothing but the key that began it lets it type.
+        let types = matches!(&self.asking, Some(Asking { way: Way::Typing(_), .. })).then_some(Signal::Sending);
+        Nature { says: types.or(self.unheard.get()).map_or(Says::Nothing, Says::Signal), end, ..Nature::STILL }
     }
 
     fn draw(&self, canvas: &mut Canvas<'_>, settings: &Settings) {
@@ -644,21 +875,37 @@ impl<A: App> Screen for Host<A> {
                 None => return self.leave(),
             }
         } else {
-            self.call(|app, with| app.touch(touch, is_ok, with))
+            let sends = self.sends(touch, is_ok);
+            match self.call(|app, with| app.touch(touch, is_ok, with)) {
+                Change::Ask(ask @ Ask::Type { through, count, .. })
+                    if sends && self.world.rights.has(Right::Keyboard) =>
+                {
+                    let work = Work::new(through, count, now);
+                    self.is_refused = false;
+                    return self.ask(ask, Way::Typing(work));
+                }
+                change => change,
+            }
         };
         self.follow(change)
     }
 
     fn end(&mut self) -> Shown {
         self.is_covered.set(true);
-        self.world.silence();
+        self.world.cover();
         self.call(A::pause);
         assert!(!self.app.is_playing(), "nobody sees the game that goes on");
         Shown::Stay
     }
 
     fn stop(&mut self) -> Shown {
-        Shown::Stay
+        match &self.asking {
+            Some(Asking { way: Way::Typing(work), .. }) => {
+                let typed = work.over(Ends::Stopped);
+                self.answer(Answer::Typed(typed))
+            }
+            _ => Shown::Stay,
+        }
     }
 
     fn home(&mut self) {
