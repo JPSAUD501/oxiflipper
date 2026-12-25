@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What a screen wants done and cannot do itself, because it knows no hardware, and what lets it be done.
+
+use oxiflipper_protocol::oxi::{Effect, ProblemCode};
+
+/// What a screen wants done, as a value that says all of it: which file, which button. Whoever runs it needs nothing
+/// else from the screen. Two that are equal are the same work, so a change that should start it again is a part of it.
+pub trait Work: Clone + PartialEq {
+    /// The strongest thing it does. Above [`Effect::Listens`] it only begins with a [`Permit`].
+    fn effect(&self) -> Effect;
+}
+
+/// For an area that never needs any.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum NoWork {}
+
+impl Work for NoWork {
+    fn effect(&self) -> Effect {
+        match *self {}
+    }
+}
+
+/// Who did it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum By {
+    /// With a key of the device.
+    Person,
+    /// A program that the person paired.
+    Agent,
+}
+
+/// It lets one work send, erase or write. Whatever does one of these takes a reference to it, so that nothing can by
+/// mistake.
+///
+/// Only the shell makes one, from a key whose picture said so or from a paired program, and it cannot be copied. It
+/// moves into the work and is gone with it.
+#[derive(PartialEq, Eq, Debug)]
+#[must_use = "without it the work can do nothing"]
+pub struct Permit {
+    by: By,
+    effect: Effect,
+}
+
+impl Permit {
+    pub(crate) const fn new(by: By, effect: Effect) -> Self {
+        Self { by, effect }
+    }
+
+    /// For the record of what was done.
+    pub const fn by(&self) -> By {
+        self.by
+    }
+
+    /// What it is for, and nothing else.
+    pub const fn effect(&self) -> Effect {
+        self.effect
+    }
+}
+
+pub(crate) fn needs_permit(work: &impl Work) -> bool {
+    work.effect() > Effect::Listens
+}
+
+/// Something to begin now: see [`Shell::order`](crate::Shell::order).
+#[derive(Debug)]
+pub struct Order<W> {
+    pub work: W,
+    /// There is none for what only reads or listens.
+    pub permit: Option<Permit>,
+}
+
+/// What a work says while it goes on, and at its end.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Told<F> {
+    Progress {
+        done: u32,
+        /// 0 while nobody knows.
+        total: u32,
+    },
+    /// One of the things it is there to find. There may be more.
+    Found(F),
+    /// The last thing it says.
+    Over(Ending),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Ending {
+    Done,
+    /// Nobody wanted it any more.
+    Stopped,
+    Failed(ProblemCode),
+}
+
+impl<F> Told<F> {
+    /// The same for a kind of work that finds something else. There is none when this is not one of its finds.
+    pub fn of<G>(self, found: impl FnOnce(F) -> Option<G>) -> Option<Told<G>> {
+        Some(match self {
+            Self::Progress { done, total } => Told::Progress { done, total },
+            Self::Found(what) => Told::Found(found(what)?),
+            Self::Over(ending) => Told::Over(ending),
+        })
+    }
+}

@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 png = "0.18.1"
+oxiflipper-catalog = { workspace = true, features = ["begun"] }
 oxiflipper-design.workspace = true
 oxiflipper-gallery.workspace = true
 oxiflipper-ui.workspace = true

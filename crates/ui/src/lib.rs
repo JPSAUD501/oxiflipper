@@ -1,21 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Every screen of Oxiflipper: keys go in, pictures come out. Nothing here knows the hardware, so the firmware and the
-//! simulator run the same code.
+//! What every screen runs in, and what an area is written against: keys and time go in, pictures and work to do come
+//! out. Nothing here knows the hardware, so the firmware and the simulator run the same code. The screens themselves are
+//! in `areas`, each area in a crate of its own.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
 mod app;
+mod area;
 mod fingers;
 mod guards;
-mod language;
 mod lock;
+mod look;
+mod options;
 mod shell;
-mod system;
+mod shown;
+pub mod words;
+mod work;
 
 pub use app::{App, Change, End, Nature, Says};
-pub use language::Language;
+pub use area::{Area, Around, Card, Entry, Planned, Route, Sight, Step, To};
 pub use lock::Code;
+pub use look::Look;
+pub use options::{Choice, NoOptions, Options};
 pub use shell::{Condition, Settings, Shell};
-pub use system::System;
+pub use shown::Shown;
+pub use words::{Both, Language};
+pub use work::{By, Ending, NoWork, Order, Permit, Told, Work};

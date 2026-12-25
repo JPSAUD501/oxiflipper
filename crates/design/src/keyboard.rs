@@ -170,6 +170,11 @@ impl Keyboard {
         self.text.as_str()
     }
 
+    /// Whether nobody but who types it may read it.
+    pub fn is_secret(&self) -> bool {
+        self.alphabet == Alphabet::Password
+    }
+
     fn is_full(&self) -> bool {
         self.text.count() >= self.longest
     }

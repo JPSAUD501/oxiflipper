@@ -35,6 +35,8 @@ A screen says a few things about itself, and the pieces and the [`Shell`](../../
 - A picture has one action on OK. `View::right` is for a second one, `more` is for what Down opens, and `back` is for when Back does more than go back.
 - A touch does the action when `is_ok` says so, and never because of the key alone.
 
+**What is to be done** is a `Work`, a value that says all of it. The screen has it for as long as it wants it done, and never does it ([Areas](../architecture/areas.md)).
+
 **What it is like** is a `Nature`:
 
 | Say | When |
@@ -49,7 +51,7 @@ A screen says a few things about itself, and the pieces and the [`Shell`](../../
 
 **What a touch or an event did** is a `Change`. Say `Opened` only for a new screen, and `Progress` or `Heard` for what gets further on the same one.
 
-**What comes from outside** goes through `Shell::happened`, which may refuse it for now. Keep it and give it again, or drop it when it is too late, as the gallery does with a login. Only the work on the screen itself uses `Shell::went_on`.
+**What comes from outside** goes through `Shell::happened`, which may refuse it for now. Keep it and give it again, or drop it when it is too late, as the gallery does with a login. What comes of the work on the screen itself comes by `Shell::tell`, to `heard`.
 
 ## How long things take
 
@@ -246,6 +248,7 @@ They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a m
 | A check at the end of a row | This is the one in use, or it was saved |
 | A switch at the end of a row | On when its right side is full |
 | Bars at the end of a row | How strong the signal was |
+| Dashes that go round the edge | An agent acts. Back stops it |
 
 The black band with a shield is only on the firmware's own questions. Under the shield is who asks: a piece of a puzzle for a mod, a globe for a site, and a warning for a site the firmware has no address for, which has a number instead.
 
