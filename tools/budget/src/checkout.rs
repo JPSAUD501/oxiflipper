@@ -10,16 +10,21 @@ use std::process::Command;
 
 use serde_json::Value;
 
-use crate::offers;
-use crate::program::Program;
+use crate::offers::{self, Unread};
+use crate::program::{Program, Source};
 
 const TARGET: &str = "thumbv7em-none-eabihf";
 /// The crate that calls all the others.
 const EVERYTHING: &str = "oxiflipper-everything";
+const FIRMWARE: &str = "oxiflipper-firmware";
+/// The list of the external apps, without `oxiflipper`. They come from the card, and are never in the firmware.
+const EXTERNAL: &str = "apps";
 
 pub struct Checkout {
     root: PathBuf,
     pub crates: Vec<Crate>,
+    /// The names of what the firmware itself is made of.
+    used: Vec<String>,
 }
 
 pub struct Crate {
@@ -43,9 +48,8 @@ impl Checkout {
     /// None when this checkout is from before there was a budget.
     pub fn open(root: &Path) -> Result<Option<Self>, Box<dyn Error>> {
         let root = root.canonicalize()?;
-        let output = Command::new("cargo")
+        let output = cargo(&root)
             .args(["metadata", "--no-deps", "--format-version=1"])
-            .current_dir(&root)
             .stderr(std::process::Stdio::inherit())
             .output()?;
         if !output.status.success() {
@@ -53,34 +57,38 @@ impl Checkout {
         }
         let metadata: Value = serde_json::from_slice(&output.stdout)?;
         let packages = metadata["packages"].as_array().ok_or("cargo metadata has no packages")?;
-        let Some(everything) = packages.iter().find(|package| package["name"] == EVERYTHING) else { return Ok(None) };
-        let mut crates = Vec::new();
-        for dependency in everything["dependencies"].as_array().into_iter().flatten() {
-            let (Some(name), Some(path)) = (dependency["name"].as_str(), dependency["path"].as_str()) else { continue };
-            let folder = Path::new(path).strip_prefix(&root)?.to_string_lossy();
-            let name = name.trim_start_matches("oxiflipper-").to_owned();
-            crates.push(Crate { name, folder: format!("{folder}/") });
-        }
+        let find = |name: &str| packages.iter().find(|package| package["name"] == name);
+        let Some(everything) = find(EVERYTHING) else { return Ok(None) };
+        let mut crates = ours(everything, &root)?;
         crates.sort_by(|one, other| one.name.cmp(&other.name));
-        Ok(Some(Self { root, crates }))
+        let used = ours(find(FIRMWARE).ok_or("there is no firmware")?, &root)?;
+        let used = used.into_iter().map(|one| one.name).filter(|name| Some(&**name) != short(EVERYTHING)).collect();
+        Ok(Some(Self { root, crates, used }))
     }
 
     pub fn build(&self, build: Build<'_>) -> Result<Program, Box<dyn Error>> {
         self.run(build, "release")
     }
 
-    /// The functions that the crate offers and [`EVERYTHING`] does not call.
+    /// What the crate offers and [`EVERYTHING`] does not call, and what cannot be read, each in a sentence.
     ///
     /// The program for it is not optimized, because then every function that anyone calls has a place of its own.
     pub fn not_called(&self, one: &Crate) -> Result<Vec<String>, Box<dyn Error>> {
         let program = self.run(Build::Alone(Some(one)), "called")?;
         let called: HashSet<_> = program.functions.iter().filter_map(|function| function.source.as_ref()).collect();
         let offers = offers::read(&self.root, Path::new(&one.folder))?;
-        let missing = offers.iter().filter(|offer| !called.contains(&offer.source));
-        Ok(missing.map(|offer| format!("{} ({}:{})", offer.name, offer.source.file, offer.source.line)).collect())
+        let missing = offers.functions.iter().filter(|offer| !called.contains(&offer.source)).map(|offer| {
+            let Source { file, line, .. } = &offer.source;
+            let by = offer.by.as_ref().map(|by| format!(" of `{by}!`")).unwrap_or_default();
+            format!("crates/everything/src/{}.rs does not call `{}`{by} ({file}:{line})", one.name, offer.name)
+        });
+        let unread = offers.unread.iter().map(|Unread { name, file, line }| {
+            format!("`{name}!` ({file}:{line}) may write functions, and this cannot read which: write them without it")
+        });
+        Ok(missing.chain(unread).collect())
     }
 
-    /// The crates that `cargo device-lint` knows and [`EVERYTHING`] does not.
+    /// The crates that `cargo device-lint` or the firmware knows and [`EVERYTHING`] does not.
     pub fn not_measured(&self) -> Result<Vec<String>, Box<dyn Error>> {
         let config: toml::Table = fs::read_to_string(self.root.join(".cargo/config.toml"))?.parse()?;
         // Cargo takes an alias as one text or as a list of words.
@@ -89,12 +97,15 @@ impl Checkout {
             Some(toml::Value::Array(words)) => words.iter().filter_map(toml::Value::as_str).collect(),
             _ => return Err("there is no cargo device-lint".into()),
         };
-        let names = words.iter().filter_map(|word| word.trim_start_matches("--package=").strip_prefix("oxiflipper-"));
-        let names: Vec<&str> = names.collect();
+        let names = words.iter().filter_map(|word| short(word.trim_start_matches("--package=")));
+        let mut names: Vec<&str> = names.collect();
         if names.is_empty() {
             return Err("cargo device-lint names no crate".into());
         }
-        let is_measured = |name: &str| self.crates.iter().any(|one| one.name == name);
+        names.extend(self.used.iter().map(String::as_str));
+        names.sort_unstable();
+        names.dedup();
+        let is_measured = |name: &str| name == EXTERNAL || self.crates.iter().any(|one| one.name == name);
         Ok(names.into_iter().filter(|name| !is_measured(name)).map(String::from).collect())
     }
 
@@ -102,8 +113,8 @@ impl Checkout {
         // Its own, whatever CARGO_TARGET_DIR says: in a shared one, cargo takes a crate of one checkout for the same one
         // of the other.
         let target = self.root.join("target");
-        let mut cargo = Command::new("cargo");
-        cargo.current_dir(&self.root).args(["build", "--quiet", "--locked", "--package", "oxiflipper-firmware"]);
+        let mut cargo = cargo(&self.root);
+        cargo.args(["build", "--quiet", "--locked", "--package", FIRMWARE]);
         cargo.args(["--target", TARGET, "--profile", profile]).arg("--target-dir").arg(&target);
         let name = match build {
             Build::Image => "oxiflipper",
@@ -123,4 +134,27 @@ impl Checkout {
         let file = target.join(TARGET).join(profile).join(name);
         Program::read(&fs::read(file)?, &self.root)
     }
+}
+
+/// Cargo in a checkout, with the compiler that this one asks for. Without this it would be the one of the checkout that
+/// `cargo budget` was started in, because rustup hands it on.
+fn cargo(root: &Path) -> Command {
+    let mut cargo = Command::new("cargo");
+    cargo.current_dir(root).env_remove("RUSTUP_TOOLCHAIN");
+    cargo
+}
+
+/// The crates of the repository that a package needs, apart from those only for its tests and examples.
+fn ours(package: &Value, root: &Path) -> Result<Vec<Crate>, Box<dyn Error>> {
+    let mut crates = Vec::new();
+    for dependency in package["dependencies"].as_array().into_iter().flatten().filter(|one| one["kind"].is_null()) {
+        let (Some(name), Some(path)) = (dependency["name"].as_str(), dependency["path"].as_str()) else { continue };
+        let folder = Path::new(path).strip_prefix(root)?.to_string_lossy();
+        crates.push(Crate { name: short(name).unwrap_or(name).to_owned(), folder: format!("{folder}/") });
+    }
+    Ok(crates)
+}
+
+fn short(name: &str) -> Option<&str> {
+    name.strip_prefix("oxiflipper-")
 }

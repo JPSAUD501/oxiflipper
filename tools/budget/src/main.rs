@@ -46,9 +46,7 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         wrong.push(format!("`{name}` runs on the device and is not in crates/everything"));
     }
     for one in &checkout.crates {
-        for offer in checkout.not_called(one)? {
-            wrong.push(format!("crates/everything/src/{}.rs does not call `{offer}`", one.name));
-        }
+        wrong.extend(checkout.not_called(one)?);
     }
 
     let before = match &base {
