@@ -1,8 +1,1081 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Badges and key fobs at 125 kHz. It is not begun: how to begin is in docs/architecture/areas.md.
+//! Badges and key fobs at 125 kHz: a card is read, saved, used in the place of the real one, and copied to a blank. Most
+//! of its screens are those that every card, tag and contact key has, and are in `oxiflipper-tags`.
+//!
+//! It is begun and not finished, so the device does not show it yet: nothing in the firmware has the antenna.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
-pub type Rfid = oxiflipper_ui::Planned;
+use oxiflipper_design::{Alphabet, Dial, Icon, Key, Keyboard, Line, Scroll, Signal, Text, Touch, Typing, leap, step};
+use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
+use oxiflipper_rfid::{Card as Badge, t5577};
+use oxiflipper_tags::{
+    Broken, Chosen, Copied, Copying, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Ready, Tag, There, Wanted,
+};
+use oxiflipper_ui::{
+    Answer, Area, Around, At, Both, Card, Change, Choice, End, Ending, Entry, Errand, Kinds, Language, Nature, Pick,
+    Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told, options,
+};
+
+mod card;
+mod scenes;
+mod screen;
+mod view;
+mod work;
+
+use card::{Does, folder, numbers, with_number};
+pub use card::{InHand, Kind};
+use screen::{Hand, Place, Purpose, Recordings, Screen, Then, Way};
+pub use work::{Found, Half, Listen, Recording, Unlocked, What, Work};
+
+options! {
+    pub struct Options {
+        /// The type of the last card that was typed in.
+        pub kind: Kind = Kind(oxiflipper_rfid::Protocol::Em4100) => Both("New card", "Cartão novo"),
+        /// Eight digits, or nothing.
+        pub password: Text<8> = Text::default() => Both("Last password", "Última senha"),
+    }
+}
+
+/// Where cards are saved, here and in Momentum.
+const FOLDER: &str = "/ext/lfrfid";
+const WHICH: Both = Both("Which card", "Qual cartão");
+
+/// The rows of the first screen.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Home {
+    Read,
+    Saved,
+    Tools,
+}
+
+impl Home {
+    const ALL: [Self; 3] = [Self::Read, Self::Saved, Self::Tools];
+}
+
+/// What a row of the menu of a recording does that only it has.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Plays {
+    Send(Half),
+    WhichCard,
+}
+
+pub struct Rfid {
+    hand: Hand,
+    screen: Screen,
+    way: Way,
+    /// Only for this reading. The next one looks for anything again.
+    listen: Listen,
+    /// The password that the blank has, as far as the person knows.
+    old: t5577::Password,
+    /// The one that it gets.
+    new: t5577::Password,
+    /// A card whose numbers are being typed.
+    draft: Option<Badge>,
+    /// The names that are offered are in it.
+    language: Language,
+}
+
+impl Rfid {
+    const fn new(hand: Hand, screen: Screen) -> Self {
+        let (way, listen, language) = (Way::START, Listen::Turns, Language::English);
+        Self { hand, screen, way, listen, old: None, new: None, draft: None, language }
+    }
+
+    fn opening(path: Line, then: Then) -> Self {
+        Self::new(Hand::File(path), Screen::Opening { then })
+    }
+
+    /// The screen of a place, as it is when somebody gets there.
+    fn enter(&mut self, place: Place) {
+        self.screen = match place {
+            Place::Read => Screen::Read { hearing: Hearing::Nothing },
+            Place::Naming => Screen::Naming { naming: Naming::default(), is_known: false, saving: None },
+            Place::Details => Screen::Details { scroll: Scroll::default(), is_asking: true },
+            Place::Locks => Screen::Locks { selected: 0, offered: None },
+            Place::CopyReady => self.copy_ready(There::Silent),
+            Place::Numbers(selected) => match self.draft {
+                // Nothing of it is printed, so there is only one thing to type.
+                Some(card) if numbers(&card).next().is_none() && selected == 0 => bytes_of(&card),
+                _ => Screen::Numbers { selected, is_saving: false },
+            },
+            Place::UnlockReady => Screen::UnlockReady { heard: None, is_looking: true },
+            Place::Recordings(selected) => Screen::Recordings(Recordings::on_row(selected)),
+            place => Screen::At(place),
+        };
+    }
+
+    /// One step further, from where Back returns.
+    fn go(&mut self, place: Place) -> Step {
+        self.leave_behind();
+        self.enter(place);
+        Change::Opened.into()
+    }
+
+    fn open_screen(&mut self, screen: Screen) -> Step {
+        self.leave_behind();
+        self.screen = screen;
+        Change::Opened.into()
+    }
+
+    fn leave_behind(&mut self) {
+        if let Some(place) = self.screen.place() {
+            self.way.push(place);
+        }
+    }
+
+    /// The same step in the place of the one that is on, so that Back does not come through here again.
+    fn turn(&mut self, place: Place) -> Step {
+        self.enter(place);
+        Change::Opened.into()
+    }
+
+    fn back(&mut self) -> Step {
+        let Some(place) = self.way.pop() else { return Step::Leave };
+        self.enter(place);
+        Change::Returned.into()
+    }
+
+    /// The thing is gone, and so are its screens.
+    fn drop_thing(&mut self) -> Step {
+        self.way.cut(Place::is_of_thing);
+        self.hand = Hand::Nothing;
+        self.back()
+    }
+
+    fn copy_ready(&self, there: There) -> Screen {
+        let locks = self.new.is_some();
+        let is_possible =
+            self.hand.card().is_some_and(|hand| hand.card.t5577().is_some() || hand.card.em4305().is_some());
+        if is_possible {
+            Screen::CopyReady { ready: Ready { there, locks }, heard: None, is_looking: true }
+        } else {
+            Screen::Copying { copying: Copying::Over(Copied::Never), there: None }
+        }
+    }
+
+    /// To the question before a copy. From there Back leads to the menu of the card, and never to a list of passwords.
+    fn ask_to_copy(&mut self) -> Step {
+        self.way.cut(|place| matches!(place, Place::Locks | Place::CopyReady));
+        self.turn(Place::CopyReady)
+    }
+
+    fn fail(&mut self, broken: Broken) -> Step {
+        self.screen = Screen::Broken { broken, details: None };
+        Change::Opened.into()
+    }
+
+    /// What was read or typed, with nothing but the first screens under it.
+    fn found(&mut self, card: InHand) -> Step {
+        self.hand = Hand::Card(card);
+        self.way.cut(|place| !matches!(place, Place::Home(_) | Place::Doors(Doors::Tools, _) | Place::Recording(_)));
+        self.enter(Place::Found(0));
+        Change::Opened.into()
+    }
+
+    fn thing(&self) -> Option<Thing> {
+        let (path, parts): (Line, &[&str]) = match &self.hand {
+            Hand::Card(InHand { path: Some(path), .. }) => (path.clone(), &[".rfid", ".shd"]),
+            Hand::Recording(recording) => (recording.file(recording.half()?), &[".ask.raw", ".psk.raw"]),
+            _ => return None,
+        };
+        Some(Thing { path, name: self.hand.name(), parts })
+    }
+
+    fn wanted(&self, language: Language) -> Wanted {
+        let kind = self.hand.card().map(InHand::kind).unwrap_or_default();
+        Wanted { sort: InHand::SORT, kind: Text::of(kind.as_str()), language }
+    }
+
+    /// What is typed is a type of card, whose numbers come next.
+    fn begin_new(&mut self, kind: Kind) -> Step {
+        self.draft = kind.blank();
+        self.hand = Hand::Nothing;
+        self.go(Place::Numbers(0))
+    }
+
+    /// The rows of [`Screen::Locks`]: the password that is offered, the last one, and the keyboard.
+    fn locks(offered: Option<u32>, last: Option<u32>) -> [Option<(u32, bool)>; 2] {
+        [offered.map(|password| (password, true)), last.map(|password| (password, false))]
+    }
+
+    fn lock_with(&mut self, password: u32, options: &mut Options) -> Step {
+        options.password = Text::from_format(format_args!("{password:08X}"));
+        self.new = Some(password);
+        self.ask_to_copy()
+    }
+
+    fn touch_menu(&mut self, chosen: Chosen<Does>, around: &mut Around<'_, '_, Options>) -> Step {
+        match chosen {
+            Chosen::Area(Does::Copy) => {
+                (self.old, self.new) = (None, None);
+                self.go(Place::CopyReady)
+            }
+            Chosen::Area(Does::CopyLocked) => {
+                self.old = None;
+                self.go(Place::Locks)
+            }
+            Chosen::Area(Does::Numbers) => {
+                self.draft = self.hand.card().map(|hand| hand.card);
+                self.go(Place::Numbers(0))
+            }
+            Chosen::Details => self.go(Place::Details),
+            Chosen::ReadAgain => {
+                self.way.cut(|place| matches!(place, Place::Found(_)));
+                self.listen = Listen::Turns;
+                self.turn(Place::Read)
+            }
+            chosen => self.touch_file(chosen, around),
+        }
+    }
+
+    /// The rows that every file has.
+    fn touch_file<D>(&mut self, chosen: Chosen<D>, around: &mut Around<'_, '_, Options>) -> Step {
+        let Some(thing) = self.thing() else { return Change::Stay.into() };
+        Step::Go(Route::Errand(match chosen {
+            Chosen::Rename => Errand::Name(thing),
+            Chosen::Place => Errand::Place(thing),
+            Chosen::Delete => Errand::Delete(thing),
+            Chosen::Details => Errand::Details(thing),
+            Chosen::Favorite => {
+                let target = Target::Thing(thing.path);
+                let is_there = around.favorites().row(&target).is_some();
+                let done = match is_there {
+                    true => around.favorites().remove(&target).map(drop),
+                    false => around.favorites().add(target, None).map(drop),
+                };
+                return match done {
+                    Ok(()) => Change::Moved.into(),
+                    Err(code) => {
+                        self.leave_behind();
+                        self.fail(Broken::Outside(code))
+                    }
+                };
+            }
+            Chosen::Area(_) | Chosen::ReadAgain => return Change::Stay.into(),
+        }))
+    }
+
+    fn touch_ok(&mut self, place: Place, around: &mut Around<'_, '_, Options>) -> Step {
+        match place {
+            Place::Home(row) => match Home::ALL.get(row) {
+                Some(Home::Read) | None => {
+                    self.listen = Listen::Turns;
+                    self.go(Place::Read)
+                }
+                Some(Home::Saved) => pick_card(),
+                Some(Home::Tools) => self.go(Place::Doors(Doors::Tools, 0)),
+            },
+            Place::Found(0) => self.go(Place::Naming),
+            Place::Found(1) | Place::Ready => {
+                let Some(hand) = self.hand.card() else { return Change::Stay.into() };
+                let what = What::Card(hand.card);
+                self.open_screen(Screen::Use { what, reader: Reader::Unknown, ends_after: 0 })
+            }
+            Place::Found(_) => self.go(Place::More(0)),
+            Place::More(row) | Place::Edit(row) => {
+                let menu = if matches!(place, Place::More(_)) { Menu::Found } else { Menu::Saved };
+                match self.hand.card().and_then(|hand| Menus::of(hand, menu).at(row)) {
+                    Some(chosen) => self.touch_menu(chosen, around),
+                    None => Change::Stay.into(),
+                }
+            }
+            Place::Doors(doors, row) => {
+                let door = doors.open(around.menu()).nth(row);
+                match door.map(|door| (door.screen, door.about)) {
+                    Some(("rfid.new", _)) => self.go(Place::Doors(Doors::New, 0)),
+                    Some(("rfid.unlock.list", _)) => self.go(Place::Doors(Doors::Unlock, 0)),
+                    Some(("rfid.recordings", _)) => self.go(Place::Recordings(0)),
+                    Some(("rfid.add.type", _)) => self.go(types(around.options.kind)),
+                    Some(("rfid.unlock.ready", _)) => {
+                        self.old = None;
+                        self.go(Place::UnlockReady)
+                    }
+                    Some((screen, about)) => Step::Go(Route::Spot(Spot::new(screen).about(Line::of(about)))),
+                    None => Change::Stay.into(),
+                }
+            }
+            Place::Types(row) => {
+                let Some(kind) = Kind::ALL.get(row).copied() else { return Change::Stay.into() };
+                around.options.kind = kind;
+                self.begin_new(kind)
+            }
+            Place::RecordReady => self.open_screen(Screen::Record { percent: 0 }),
+            Place::Recording(row) => {
+                let Some(recording) = self.hand.recording() else { return Change::Stay.into() };
+                match recording_menu(recording).at(row) {
+                    Some(Chosen::Area(Plays::Send(half))) => self.open_screen(Screen::Sending { half, skips: false }),
+                    Some(Chosen::Area(Plays::WhichCard)) => self.open_screen(Screen::Analyzing),
+                    Some(chosen) => self.touch_file(chosen, around),
+                    None => Change::Stay.into(),
+                }
+            }
+            _ => Change::Stay.into(),
+        }
+    }
+
+    /// Another row of a place that has rows.
+    fn select(&self, place: Place, touch: Touch, around: &Around<'_, '_, Options>) -> Option<Place> {
+        let menu = |menu| self.hand.card().map_or(0, |hand| Menus::of(hand, menu).count());
+        Some(match place {
+            Place::Home(row) => Place::Home(step(row, Home::ALL.len(), touch)),
+            Place::Found(row) => Place::Found(step(row, 3, touch)),
+            Place::More(row) => Place::More(step(row, menu(Menu::Found), touch)),
+            Place::Edit(row) => Place::Edit(step(row, menu(Menu::Saved), touch)),
+            Place::Doors(doors, row) => Place::Doors(doors, step(row, doors.open(around.menu()).count(), touch)),
+            Place::Types(row) => Place::Types(leap(row, Kind::ALL.len(), touch)),
+            Place::Recording(row) => {
+                let count = self.hand.recording().map_or(0, |recording| recording_menu(recording).count());
+                Place::Recording(step(row, count, touch))
+            }
+            _ => return None,
+        })
+    }
+
+    /// Whether the numbers of the draft go into a file at once.
+    fn is_saved(&self) -> bool {
+        self.hand.card().is_some_and(|hand| hand.path.is_some())
+    }
+
+    fn touch_numbers(&mut self, selected: usize) -> Step {
+        let Some(draft) = self.draft else { return Change::Stay.into() };
+        let rows = numbers(&draft).count();
+        if let Some(number) = numbers(&draft).nth(selected) {
+            let digits = decimal(number.most).count();
+            let text = Line::from_format(format_args!("{:0digits$}", number.value));
+            return self.open_screen(Screen::Dial { dial: Dial::new(text.as_str()), at: selected });
+        }
+        match selected - rows {
+            0 => self.open_screen(bytes_of(&draft)),
+            _ if selected + 1 < number_rows(&draft) => Change::Stay.into(),
+            _ if self.is_saved() => {
+                self.screen = Screen::Numbers { selected, is_saving: true };
+                Change::Moved.into()
+            }
+            _ => self.found(InHand::new(draft)),
+        }
+    }
+
+    /// What was typed is the new draft, and its numbers are on again.
+    fn take_draft(&mut self, card: Option<Badge>, selected: usize) -> Step {
+        let Some(card) = card else { return Change::Stay.into() };
+        self.draft = Some(card);
+        self.way.cut(|place| matches!(place, Place::Numbers(_)));
+        self.screen = Screen::Numbers { selected, is_saving: false };
+        Change::Returned.into()
+    }
+
+    fn typed(&mut self, purpose: Purpose, password: u32, options: &mut Options) -> Step {
+        match purpose {
+            Purpose::Lock => self.lock_with(password, options),
+            Purpose::Copy => {
+                self.old = Some(password);
+                self.ask_to_copy()
+            }
+            Purpose::Unlock => {
+                self.old = Some(password);
+                self.way.cut(|place| place == Place::UnlockReady);
+                self.turn(Place::UnlockReady)
+            }
+        }
+    }
+
+    fn ask_password(&mut self, purpose: Purpose) -> Step {
+        let keyboard = Keyboard::new(Alphabet::Hex, 8).with_lengths(&[8]);
+        self.open_screen(Screen::Password { keyboard, purpose, is_warned: false })
+    }
+
+    /// The end of a copy.
+    fn copied(&mut self, copied: Copied) -> Step {
+        if let (Copied::Done { password: password @ Some(_), .. }, Hand::Card(hand)) = (copied, &mut self.hand) {
+            hand.password = password;
+        }
+        let Screen::Copying { there, .. } = self.screen else { return Change::Stay.into() };
+        self.screen = Screen::Copying { copying: Copying::Over(copied), there };
+        Change::Opened.into()
+    }
+
+    /// Something else is on the back now. What OK acts on is not the same any more, so no key from before counts.
+    fn see(&mut self, card: Option<Badge>) -> Step {
+        let wanted = self.hand.card().and_then(|hand| hand.card.as_written());
+        match &mut self.screen {
+            Screen::CopyReady { ready, heard, .. } if *heard != card || ready.there == There::Another => {
+                *heard = card;
+                ready.there = match card {
+                    // It says so until there is one that can be named.
+                    None if ready.there == There::Another => return Change::Stay.into(),
+                    None => There::Silent,
+                    card if card == wanted => There::Same,
+                    Some(card) => There::One(Text::of(card.protocol().name())),
+                };
+            }
+            Screen::UnlockReady { heard, .. } if *heard != card => *heard = card,
+            _ => return Change::Stay.into(),
+        }
+        Change::Corrected.into()
+    }
+}
+
+/// The person picks a card that is saved.
+fn pick_card() -> Step {
+    let files = Kinds::new(&[".rfid"]).unwrap_or_default();
+    let pick = Pick { title: Title::Ours(WHICH), files, takes_folder: false, folder: Line::of(FOLDER) };
+    Step::Go(Route::Errand(Errand::Pick(pick)))
+}
+
+/// The list of types, on this one.
+fn types(kind: Kind) -> Place {
+    Place::Types(Kind::ALL.iter().position(|other| *other == kind).unwrap_or(0))
+}
+
+/// The digits of a number, one by one.
+fn decimal(number: u64) -> impl Iterator<Item = u64> {
+    core::iter::successors(Some(number), |left| Some(left / 10).filter(|left| *left > 0))
+}
+
+/// The numbers, the bytes, what looks wrong and Done.
+fn number_rows(card: &Badge) -> usize {
+    numbers(card).count() + 2 + usize::from(card::wrong(card).is_some())
+}
+
+fn bytes_of(card: &Badge) -> Screen {
+    /// Two digits for each byte of the types that there are.
+    const LENGTHS: [usize; 13] = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24];
+    let text = card::hex(card.data());
+    let mut digits = Line::default();
+    text.as_str().split(' ').flat_map(str::chars).for_each(|digit| _ = digits.push(digit));
+    let size = card.data().len();
+    let keyboard = Keyboard::new(Alphabet::Hex, 2 * size).with_lengths(LENGTHS.get(size..=size).unwrap_or_default());
+    Screen::Bytes { keyboard: keyboard.clone().with_text(digits.as_str()).unwrap_or(keyboard) }
+}
+
+/// What was typed, with the type that the card has.
+fn card_of(old: &Badge, digits: &str) -> Option<Badge> {
+    let mut bytes = [0; 12];
+    let bytes = bytes.get_mut(..old.data().len())?;
+    for (at, byte) in bytes.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(digits.get(2 * at..2 * at + 2)?, 16).ok()?;
+    }
+    Badge::new(old.protocol(), bytes)
+}
+
+fn password_of(text: &str) -> Option<u32> {
+    (text.len() == 8).then(|| u32::from_str_radix(text, 16).ok()).flatten()
+}
+
+fn recording_menu(recording: &Recording) -> Menus<Plays> {
+    use oxiflipper_tags::Extra;
+
+    const FIRST: Extra<Plays> =
+        Extra { words: Both("Send 1", "Enviar 1"), note: "", sends: true, does: Plays::Send(Half::First) };
+    const SECOND: Extra<Plays> =
+        Extra { words: Both("Send 2", "Enviar 2"), note: "", sends: true, does: Plays::Send(Half::Second) };
+    const WHICH: Extra<Plays> =
+        Extra { words: Both("Which card?", "Qual cartão?"), note: "", sends: false, does: Plays::WhichCard };
+    let extra: &'static [Extra<Plays>] = match recording.has {
+        [true, true] => &[FIRST, SECOND, WHICH],
+        [true, false] => &[FIRST, WHICH],
+        [false, true] => &[SECOND, WHICH],
+        [false, false] => &[],
+    };
+    Menus::new(Menu::File, extra)
+}
+
+impl Area for Rfid {
+    const CARD: Card = Card {
+        name: "rfid",
+        title: Both("125 kHz", "125 kHz"),
+        icon: Icon::Card,
+        is_in_menu: true,
+        entries: &[
+            Entry { name: "read", words: Both("Read a card", "Ler cartão") },
+            Entry { name: "tools", words: Both("Card tools", "Mais usos") },
+            Entry { name: "new", words: Both("New card or key", "Novo cartão ou chave") },
+            Entry { name: "add.type", words: Both("New 125 kHz card", "Novo cartão 125 kHz") },
+            Entry { name: "unlock.list", words: Both("Unlock a card", "Destravar cartão") },
+            Entry { name: "unlock.ready", words: Both("Unlock a T5577", "Destravar T5577") },
+            Entry { name: "recordings", words: Both("Recordings", "Gravações") },
+        ],
+        files: &[".rfid", ".ask.raw", ".psk.raw"],
+        operations: &[],
+        guests: &[],
+    };
+    type Options = Options;
+    type Work = Work;
+    type Found = Found;
+    type Held = ();
+
+    fn open(to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<Self> {
+        let place = match to {
+            To::File(path) => return Some(Self::opening(Line::whole(path)?, Then::Open)),
+            To::Screen(At { entry: "", about, .. }) if !about.is_empty() => {
+                return Some(Self::opening(Line::whole(about)?, Then::Open));
+            }
+            To::Use(path) => {
+                // A recording has more than one thing to send, so none is meant.
+                if Recording::of(path).is_some() {
+                    return None;
+                }
+                let path = Line::whole(path)?;
+                let ends_after = around.settings().files.closes_after.get().unsigned_abs() * 1000;
+                let what = What::File(path.clone());
+                return Some(Self::new(Hand::File(path), Screen::Use { what, reader: Reader::Unknown, ends_after }));
+            }
+            To::Screen(At { entry, row, .. }) => {
+                let row = row.unwrap_or(0);
+                match entry {
+                    "" => Place::Home(row.min(Home::ALL.len() - 1)),
+                    "read" => Place::Read,
+                    "tools" => Place::Doors(Doors::Tools, row),
+                    "new" => Place::Doors(Doors::New, row),
+                    "unlock.list" => Place::Doors(Doors::Unlock, row),
+                    "add.type" => types(around.options.kind),
+                    "unlock.ready" => Place::UnlockReady,
+                    "recordings" => Place::Recordings(row),
+                    _ => return None,
+                }
+            }
+            To::Errand(_) => return None,
+        };
+        let mut area = Self::new(Hand::Nothing, Screen::At(place));
+        area.enter(place);
+        Some(area)
+    }
+
+    fn nature(&self) -> Nature {
+        let signal = Says::Signal;
+        let says = match &self.screen {
+            Screen::Read { .. }
+            | Screen::Copying { copying: Copying::Going, .. }
+            | Screen::Unlocking { .. }
+            | Screen::Record { .. }
+            | Screen::Analyzing => signal(Signal::Working),
+            Screen::Use { .. } | Screen::Sending { .. } => signal(Signal::Sending),
+            Screen::At(Place::Found(_))
+            | Screen::Saved { problem: None, .. }
+            | Screen::Recorded { problem: None }
+            | Screen::Copying { copying: Copying::Over(Copied::Done { .. }), .. }
+            | Screen::Unlocked(Unlocked::Opened { .. }) => signal(Signal::Done),
+            Screen::Copying { copying: Copying::Over(Copied::NoChange | Copied::NoneThere), .. }
+            | Screen::CopyReady { ready: Ready { there: There::Another, .. }, .. }
+            | Screen::Unlocked(Unlocked::NoneThere | Unlocked::Another)
+            | Screen::NoCard => signal(Signal::Attention),
+            Screen::Saved { .. }
+            | Screen::Recorded { .. }
+            | Screen::Broken { details: None, .. }
+            | Screen::Copying { copying: Copying::Over(Copied::Never), .. }
+            | Screen::Unlocked(Unlocked::NoneOpened) => signal(Signal::Failed),
+            _ => Says::Nothing,
+        };
+        let end = match self.screen {
+            Screen::Saved { problem: None, .. } | Screen::Recorded { problem: None } => Some(End::Screen(1500)),
+            Screen::Use { ends_after, .. } if ends_after > 0 => Some(End::Screen(ends_after)),
+            _ => None,
+        };
+        let is_awaited = matches!(
+            self.screen,
+            Screen::Read { .. }
+                | Screen::Copying { copying: Copying::Going, .. }
+                | Screen::Unlocking { .. }
+                | Screen::Record { .. }
+                | Screen::Analyzing
+        );
+        Nature { says, end, is_awaited, ..Nature::STILL }
+    }
+
+    fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        view::show(self, to, sight);
+    }
+
+    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
+        let (turn, now) = (around.settings().turn, around.now);
+        let last = password_of(around.options.password.as_str());
+        self.language = around.settings().language;
+        let wanted = self.wanted(self.language);
+        let is_down = touch == Touch::Press(Key::Down);
+        // Those that type have a Back of their own.
+        match &mut self.screen {
+            Screen::Naming { naming, saving, .. } => {
+                return match naming.touch(&wanted, touch, is_ok, turn, now) {
+                    Pressed::Here(change) => change.into(),
+                    Pressed::Save(name) => {
+                        *saving = Some(name);
+                        Change::Moved.into()
+                    }
+                    Pressed::Left => self.back(),
+                };
+            }
+            Screen::Password { keyboard, purpose, is_warned } => {
+                let purpose = *purpose;
+                return match keyboard.touch(touch, is_ok, turn, now) {
+                    Typing::Going => Change::Moved.into(),
+                    Typing::Left => self.back(),
+                    Typing::Saved => {
+                        let Some(password) = password_of(keyboard.text()) else { return Change::Stay.into() };
+                        if purpose == Purpose::Lock && !*is_warned && t5577::PASSWORDS.contains(&password) {
+                            *is_warned = true;
+                            let typed = Line::of(keyboard.text());
+                            keyboard.offer(typed.as_str());
+                            return Change::Corrected.into();
+                        }
+                        self.typed(purpose, password, around.options)
+                    }
+                };
+            }
+            Screen::Bytes { keyboard } => {
+                return match keyboard.touch(touch, is_ok, turn, now) {
+                    Typing::Going => Change::Moved.into(),
+                    Typing::Left => self.back(),
+                    Typing::Saved => {
+                        let card = self.draft.and_then(|old| card_of(&old, keyboard.text()));
+                        let row = card.map_or(0, |card| numbers(&card).count());
+                        // On "Done", as nothing is left to type.
+                        let last = card.map_or(row, |card| number_rows(&card) - 1);
+                        self.take_draft(card, last)
+                    }
+                };
+            }
+            _ => {}
+        }
+        if touch == Touch::Press(Key::Back) {
+            return match &mut self.screen {
+                Screen::Broken { details: details @ Some(_), .. } => {
+                    *details = None;
+                    Change::Returned.into()
+                }
+                _ => self.back(),
+            };
+        }
+        if is_ok {
+            return match &self.screen {
+                Screen::At(place) => self.touch_ok(*place, around),
+                Screen::Ways { selected } => {
+                    self.listen = view::WAYS.get(*selected).map_or(Listen::Turns, |(_, listen)| *listen);
+                    self.back()
+                }
+                Screen::Saved { name, problem: Some(_) } => {
+                    let saving = Some(name.clone());
+                    self.screen = Screen::Naming { naming: Naming::default(), is_known: true, saving };
+                    Change::Moved.into()
+                }
+                Screen::Details { .. } if self.is_saved() => self.go(Place::Edit(0)),
+                Screen::Details { .. } => self.go(Place::Naming),
+                Screen::Locks { selected, offered } => {
+                    let row = Self::locks(*offered, last).into_iter().flatten().nth(*selected);
+                    match row {
+                        Some((password, _)) => self.lock_with(password, around.options),
+                        None => self.ask_password(Purpose::Lock),
+                    }
+                }
+                Screen::CopyReady { ready, heard, .. } if ready.may(InHand::SORT) => {
+                    let there = *heard;
+                    self.screen = Screen::Copying { copying: Copying::Going, there };
+                    Change::Opened.into()
+                }
+                Screen::Copying { copying: Copying::Over(copied), .. } => {
+                    if matches!(copied, Copied::Done { .. }) {
+                        self.old = None;
+                    }
+                    self.ask_to_copy()
+                }
+                Screen::Numbers { selected, .. } => {
+                    let selected = *selected;
+                    self.touch_numbers(selected)
+                }
+                Screen::Dial { dial, at } => {
+                    let (at, number) = (*at, dial.text().parse().ok());
+                    let card = self.draft.zip(number).and_then(|(card, number)| with_number(&card, at, number));
+                    self.take_draft(card, at)
+                }
+                Screen::UnlockReady { heard, .. } => {
+                    let there = *heard;
+                    self.way.cut(|place| place == Place::UnlockReady);
+                    self.screen = Screen::Unlocking { there, last, done: 0, total: 0 };
+                    Change::Opened.into()
+                }
+                Screen::Unlocked(Unlocked::Opened { .. }) => pick_card(),
+                Screen::Unlocked(Unlocked::NoneOpened) => self.ask_password(Purpose::Unlock),
+                Screen::Unlocked(_) => self.turn(Place::UnlockReady),
+                Screen::Recordings(recordings) => match recordings.selected.checked_sub(1) {
+                    None => self.go(Place::RecordReady),
+                    Some(at) => {
+                        let Some(recording) = recordings.get(at).cloned() else { return Change::Stay.into() };
+                        self.leave_behind();
+                        self.hand = Hand::Recording(recording);
+                        self.turn(Place::Recording(0))
+                    }
+                },
+                Screen::Recorded { problem: Some(_) } => {
+                    self.screen = Screen::Record { percent: 0 };
+                    Change::Opened.into()
+                }
+                Screen::Broken { broken, .. } => {
+                    self.screen = Screen::Broken { broken: *broken, details: Some(Scroll::default()) };
+                    Change::Opened.into()
+                }
+                _ => Change::Stay.into(),
+            };
+        }
+        // Down stops what goes on, and says more of it.
+        if is_down {
+            match &self.screen {
+                Screen::Read { .. } => {
+                    let selected = view::WAYS.iter().position(|(_, way)| *way == self.listen).unwrap_or(0);
+                    return self.open_screen(Screen::Ways { selected });
+                }
+                Screen::At(Place::Ready) => return self.go(Place::Details),
+                Screen::Use { .. } if self.hand.card().is_some() => {
+                    self.enter(Place::Details);
+                    return Change::Opened.into();
+                }
+                Screen::Copying { copying: Copying::Over(Copied::NoChange), .. } => {
+                    return self.ask_password(Purpose::Copy);
+                }
+                Screen::UnlockReady { .. } => return self.ask_password(Purpose::Unlock),
+                _ => {}
+            }
+        }
+        if !matches!(touch, Touch::Press(_) | Touch::Repeat(_)) {
+            return Change::Stay.into();
+        }
+        if let Screen::At(place) = self.screen {
+            let Some(place) = self.select(place, touch, around) else { return Change::Stay.into() };
+            self.screen = Screen::At(place);
+            return Change::Moved.into();
+        }
+        match &mut self.screen {
+            Screen::Ways { selected } => *selected = step(*selected, view::WAYS.len(), touch),
+            Screen::Details { scroll, .. } | Screen::Broken { details: Some(scroll), .. } => {
+                scroll.touch(touch);
+            }
+            Screen::Locks { selected, offered } => {
+                let count = Self::locks(*offered, last).iter().flatten().count() + 1;
+                *selected = step(*selected, count, touch);
+            }
+            Screen::Numbers { selected, .. } => {
+                let count = self.draft.as_ref().map_or(0, number_rows);
+                *selected = step(*selected, count, touch);
+            }
+            Screen::Dial { dial, .. } => {
+                if let Touch::Press(key) | Touch::Repeat(key) = touch {
+                    dial.press(key);
+                }
+            }
+            Screen::Recordings(recordings) => {
+                recordings.select(leap(recordings.selected, recordings.rows(), touch));
+            }
+            _ => return Change::Stay.into(),
+        }
+        Change::Moved.into()
+    }
+
+    fn end(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
+        match self.screen {
+            Screen::Saved { problem: None, .. } => {
+                self.way.cut(Place::is_of_thing);
+                self.turn(Place::Ready)
+            }
+            Screen::Recorded { problem: None } => {
+                self.way.cut(|place| place == Place::RecordReady);
+                self.turn(Place::Recording(0))
+            }
+            Screen::Use { .. } => self.back(),
+            _ => Change::Stay.into(),
+        }
+    }
+
+    fn stop(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
+        match &mut self.screen {
+            Screen::Naming { is_known: is_known @ false, .. } => *is_known = true,
+            Screen::Naming { saving, .. } => *saving = None,
+            Screen::Numbers { is_saving, .. } => *is_saving = false,
+            Screen::CopyReady { is_looking, .. } | Screen::UnlockReady { is_looking, .. } => *is_looking = false,
+            Screen::Recordings(recordings) => {
+                recordings.is_asking = false;
+                recordings.count = recordings.count.or(Some(0));
+            }
+            // The number of the country is there, which is what the chip says.
+            Screen::Details { is_asking, .. } => *is_asking = false,
+            _ => return self.back(),
+        }
+        Change::Moved.into()
+    }
+
+    fn work(&self) -> Option<Work> {
+        let hand = self.hand.card();
+        Some(match &self.screen {
+            Screen::Opening { .. } => {
+                let Hand::File(path) = &self.hand else { return None };
+                Work::Open { path: path.clone() }
+            }
+            Screen::Read { .. } => Work::Listen { way: self.listen },
+            Screen::Use { what, .. } => Work::Use { what: what.clone() },
+            Screen::Naming { saving: Some(name), .. } => {
+                Work::Save { name: name.clone(), card: hand?.card, password: hand?.password }
+            }
+            Screen::Naming { is_known: false, .. } => Work::Names { wanted: self.wanted(self.language) },
+            Screen::Details { is_asking: true, .. } => {
+                let hand = hand.filter(|hand| hand.country.as_str().is_empty())?;
+                Work::Country { code: hand.country_code()? }
+            }
+            Screen::Locks { offered: None, .. } => Work::Suggest,
+            Screen::CopyReady { is_looking: true, .. } | Screen::UnlockReady { is_looking: true, .. } => Work::Look,
+            Screen::Copying { copying: Copying::Going, there } => {
+                let InHand { card, path, .. } = hand?.clone();
+                Work::Copy { card, there: *there, old: self.old, new: self.new, path }
+            }
+            Screen::Numbers { is_saving: true, .. } => {
+                let InHand { path, password, .. } = hand?.clone();
+                Work::Keep { path: path?, card: self.draft?, password }
+            }
+            Screen::Unlocking { there, last, .. } => Work::Unlock { there: *there, typed: self.old, last: *last },
+            Screen::Recordings(recordings) if recordings.is_asking => {
+                Work::Recordings { first: recordings.first() as u16 }
+            }
+            Screen::Record { .. } => Work::Record,
+            Screen::Sending { half, .. } => Work::Send { path: self.hand.recording()?.file(*half) },
+            Screen::Analyzing => Work::Analyze { recording: self.hand.recording()?.clone() },
+            _ => return None,
+        })
+    }
+
+    fn heard(&mut self, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, Options>) -> Step {
+        match (work, told) {
+            (_, Told::Found(Found::Broken(error))) => self.fail(Broken::Inside(error)),
+            (
+                Work::Open { path } | Work::Use { what: What::File(path) },
+                Told::Found(Found::Card { card, password }),
+            ) => {
+                self.hand = Hand::Card(InHand { password, path: Some(path.clone()), ..InHand::new(card) });
+                match self.screen {
+                    Screen::Opening { then: Then::Open } => self.turn(Place::Ready),
+                    Screen::Opening { then: Then::Copy } => {
+                        (self.old, self.new) = (None, None);
+                        self.turn(Place::CopyReady)
+                    }
+                    _ => Change::Stay.into(),
+                }
+            }
+            (Work::Open { .. }, Told::Found(Found::Recording(recording))) => {
+                self.hand = Hand::Recording(recording);
+                self.turn(Place::Recording(0))
+            }
+            (Work::Open { .. }, Told::Over(Ending::Failed(code))) => self.fail(Broken::Outside(code)),
+            (Work::Use { .. } | Work::Send { .. }, Told::Over(Ending::Failed(code))) => {
+                self.fail(Broken::Outside(code))
+            }
+            (Work::Use { .. }, Told::Found(Found::Reader(is_near))) => {
+                if let Screen::Use { reader, .. } = &mut self.screen {
+                    *reader = if is_near { Reader::Near } else { Reader::Unknown };
+                }
+                Change::Progress.into()
+            }
+            (Work::Country { .. }, Told::Found(Found::Country(name))) => {
+                if let Hand::Card(hand) = &mut self.hand {
+                    hand.country = name;
+                }
+                Change::Stay.into()
+            }
+            (Work::Listen { .. }, Told::Found(Found::Hearing(new))) => {
+                if let Screen::Read { hearing } = &mut self.screen {
+                    *hearing = new;
+                }
+                Change::Progress.into()
+            }
+            (Work::Listen { .. }, Told::Found(Found::Card { card, .. })) => self.found(InHand::new(card)),
+            (Work::Listen { .. } | Work::Look, Told::Over(Ending::Failed(code))) => self.fail(Broken::Elsewhere(code)),
+            (Work::Look, Told::Found(Found::There(card))) => self.see(card),
+            (Work::Names { .. }, Told::Found(Found::Free(free))) => {
+                if let Screen::Naming { naming, is_known, .. } = &mut self.screen {
+                    naming.know(free);
+                    *is_known = true;
+                }
+                Change::Corrected.into()
+            }
+            (Work::Save { .. }, Told::Found(Found::Taken(number))) => {
+                let Screen::Naming { naming, saving, .. } = &mut self.screen else { return Change::Stay.into() };
+                *saving = None;
+                naming.is_taken(number).into()
+            }
+            (Work::Save { name, .. }, Told::Found(Found::Saved(path))) => {
+                if let Hand::Card(hand) = &mut self.hand {
+                    hand.path = Some(path);
+                }
+                self.screen = Screen::Saved { name: name.clone(), problem: None };
+                Change::Opened.into()
+            }
+            (Work::Save { name, .. }, Told::Over(Ending::Failed(code))) => {
+                self.screen = Screen::Saved { name: name.clone(), problem: Some(code) };
+                Change::Opened.into()
+            }
+            (Work::Keep { card, .. }, Told::Over(Ending::Done)) => {
+                if let Hand::Card(hand) = &mut self.hand {
+                    (hand.card, hand.country) = (*card, Text::default());
+                }
+                self.back()
+            }
+            (Work::Keep { .. }, Told::Over(Ending::Failed(code))) => {
+                if let Screen::Numbers { is_saving, .. } = &mut self.screen {
+                    *is_saving = false;
+                }
+                self.leave_behind();
+                self.fail(Broken::Outside(code))
+            }
+            (Work::Suggest, Told::Found(Found::Password(password))) => {
+                if let Screen::Locks { offered, .. } = &mut self.screen {
+                    *offered = Some(password);
+                }
+                Change::Corrected.into()
+            }
+            (Work::Copy { .. }, Told::Found(Found::Copied(copied))) => self.copied(copied),
+            (Work::Copy { .. }, Told::Found(Found::Another)) => {
+                self.screen = self.copy_ready(There::Another);
+                Change::Opened.into()
+            }
+            (Work::Copy { .. }, Told::Over(Ending::Failed(code))) => {
+                // The card may be written. Only the file does not have its password.
+                match self.screen {
+                    Screen::Copying { copying: Copying::Going, .. } => self.fail(Broken::Outside(code)),
+                    _ => Change::Stay.into(),
+                }
+            }
+            (Work::Unlock { .. }, Told::Progress { done: now, total: all }) => {
+                if let Screen::Unlocking { done, total, .. } = &mut self.screen {
+                    (*done, *total) = (now, all);
+                }
+                Change::Progress.into()
+            }
+            (Work::Unlock { .. }, Told::Found(Found::Unlocked(unlocked))) => {
+                self.screen = Screen::Unlocked(unlocked);
+                Change::Opened.into()
+            }
+            (Work::Unlock { .. }, Told::Over(Ending::Failed(code))) => self.fail(Broken::Outside(code)),
+            (Work::Recordings { .. }, Told::Found(Found::Row { at, recording })) => {
+                if let Screen::Recordings(recordings) = &mut self.screen {
+                    recordings.put(at.into(), recording);
+                }
+                Change::Stay.into()
+            }
+            (Work::Recordings { .. }, Told::Found(Found::Count(count))) => {
+                if let Screen::Recordings(recordings) = &mut self.screen {
+                    (recordings.count, recordings.is_asking) = (Some(count.into()), false);
+                    recordings.select(recordings.selected.min(count.into()));
+                }
+                Change::Keys.into()
+            }
+            (Work::Recordings { .. }, Told::Over(Ending::Failed(code))) if code != ProblemCode::NotFound => {
+                self.fail(Broken::Outside(code))
+            }
+            (Work::Record, Told::Progress { done, total }) => {
+                if let Screen::Record { percent } = &mut self.screen {
+                    *percent = (u64::from(done) * 100 / u64::from(total.max(1))).min(100) as u8;
+                }
+                Change::Progress.into()
+            }
+            (Work::Record, Told::Found(Found::Recording(recording))) => {
+                self.hand = Hand::Recording(recording);
+                self.screen = Screen::Recorded { problem: None };
+                Change::Opened.into()
+            }
+            (Work::Record, Told::Over(Ending::Failed(code))) => {
+                self.screen = Screen::Recorded { problem: Some(code) };
+                Change::Opened.into()
+            }
+            (Work::Send { .. }, Told::Found(Found::Skips)) => {
+                if let Screen::Sending { skips, .. } = &mut self.screen {
+                    *skips = true;
+                }
+                Change::Progress.into()
+            }
+            (Work::Analyze { .. }, Told::Found(Found::Card { card, .. })) => self.found(InHand::new(card)),
+            (Work::Analyze { .. }, Told::Found(Found::NoCard)) => {
+                self.screen = Screen::NoCard;
+                Change::Opened.into()
+            }
+            (Work::Analyze { .. }, Told::Over(Ending::Failed(code))) => self.fail(Broken::Outside(code)),
+            _ => Change::Stay.into(),
+        }
+    }
+
+    fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Options>) -> Step {
+        // Another area was over it, so what was being saved may not have been. The person says it again.
+        match &mut self.screen {
+            Screen::Naming { saving, .. } => *saving = None,
+            Screen::Numbers { is_saving, .. } => *is_saving = false,
+            _ => {}
+        }
+        match with {
+            Returned::Answer(Answer::Path(path)) => {
+                match (&self.screen, &mut self.hand) {
+                    (Screen::At(Place::Edit(_)), Hand::Card(hand)) => hand.path = Some(path.clone()),
+                    (Screen::At(Place::Recording(_)), Hand::Recording(recording)) => {
+                        if let Some(moved) = Recording::of(path.as_str()) {
+                            recording.path = moved.path;
+                        }
+                    }
+                    (Screen::Unlocked(_), _) => {
+                        self.hand = Hand::File(path.clone());
+                        return self.open_screen(Screen::Opening { then: Then::Copy });
+                    }
+                    _ => {
+                        self.hand = Hand::File(path.clone());
+                        return self.open_screen(Screen::Opening { then: Then::Open });
+                    }
+                }
+                Change::Returned.into()
+            }
+            Returned::Answer(Answer::Trashed(_) | Answer::Deleted) => self.drop_thing(),
+            Returned::Left | Returned::Answer(_) => Change::Returned.into(),
+            Returned::NotOpened(code) => {
+                self.leave_behind();
+                self.fail(Broken::Elsewhere(code))
+            }
+        }
+    }
+
+    fn fold(&self) -> Option<Spot> {
+        if !self.way.is_empty() {
+            return None;
+        }
+        let path = match &self.hand {
+            Hand::File(path) => Some(path),
+            Hand::Card(hand) => hand.path.as_ref(),
+            _ => None,
+        };
+        match &self.screen {
+            Screen::At(Place::Home(row)) => Some(Spot::new("rfid").on_row(*row)),
+            Screen::At(Place::Doors(doors, row)) => {
+                let name = match doors {
+                    Doors::Tools => "rfid.tools",
+                    Doors::New => "rfid.new",
+                    Doors::Unlock => "rfid.unlock.list",
+                };
+                Some(Spot::new(name).on_row(*row))
+            }
+            Screen::Recordings(recordings) => Some(Spot::new("rfid.recordings").on_row(recordings.selected)),
+            Screen::Opening { then: Then::Open } | Screen::At(Place::Ready) => {
+                Some(Spot::new("rfid").about(path?.clone()))
+            }
+            _ => None,
+        }
+    }
+
+    fn ask(_: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
+        Err(ProblemCode::Unsupported)
+    }
+
+    fn found(&self) -> JobFound<'_> {
+        JobFound::Unknown
+    }
+
+    fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
+        let _ = scenes::all(give);
+    }
+}
+
+/// Whether it is in a folder of its own, which its details say.
+pub(crate) fn folder_of(hand: &InHand) -> Option<&str> {
+    hand.path.as_ref().map(|path| folder(path.as_str()))
+}

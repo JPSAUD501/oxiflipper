@@ -1,0 +1,196 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use oxiflipper_design::{Action, Content, Icon, Message, Name, Picture, Progress, Text, View};
+use oxiflipper_ui::{Both, Language, Shown, words::common};
+
+use crate::{HOLD_STILL, PASSWORD, Sort, TRY_AGAIN};
+
+const PUT_CARD: Both = Both("Put the other card", "Coloque o outro");
+const PUT_KEY: Both = Both("Put the other key", "Coloque a outra");
+const LOSES_ALL: (Both, Both) =
+    (Both("It loses what it has", "Ele perde o que tem"), Both("It loses what it has", "Ela perde o que tem"));
+const LOSES_NUMBER: Both = Both("It loses its number", "Vai perder o número");
+const SAME: Both = Both("It is the same", "Já é igual");
+const PUT_OTHER: (Both, Both) =
+    (Both("Put the other one", "Coloque o outro"), Both("Put the other one", "Coloque a outra"));
+const CAN_LOCK: Both = Both("It can be locked", "Dá para travar");
+const ANOTHER_CARD: Both = Both("Another card", "É outro cartão");
+const ANOTHER_KEY: Both = Both("Another key", "É outra chave");
+const NOTHING_WRITTEN: Both = Both("Nothing was written", "Nada foi gravado");
+const COPY: Both = Both("Copy", "Copiar");
+const LOCK: Both = Both("Lock", "Travar");
+const COPYING: Both = Both("Copying", "Copiando");
+const NO_CHANGE: (Both, Both) =
+    (Both("It does not change", "Ele não muda"), Both("It does not change", "Ela não muda"));
+const LOCKED_OR_NOT: Both = Both("Locked, or not made for it", "Tem senha ou não aceita");
+const NO_BLANK: Both = Both("It may not be a blank", "Talvez não seja gravável");
+const NO_CARD_THERE: Both = Both("No card there", "Nenhum cartão");
+const NO_KEY_THERE: Both = Both("No key there", "Nenhuma chave");
+const TURN_IT: Both = Both("Turn it or move it", "Vire ou mexa");
+const PRESS_IT: Both = Both("Press it on the pins", "Aperte nos pinos");
+const COPIED: (Both, Both) = (Both("Copied", "Copiado"), Both("Copied", "Copiada"));
+const COPIED_LOCKED: Both = Both("Copied and locked", "Copiado e travado");
+const NOTHING_CHANGED: Both = Both("Nothing was changed", "Nada mudou");
+const NEVER: Both = Both("It cannot be copied", "Não dá para copiar");
+const DOES_NOT_ADD_UP: Both = Both("Its numbers do not add up", "Os números não conferem");
+const ANOTHER: (Both, Both) = (Both("Another", "Outro"), Both("Another", "Outra"));
+
+const fn either(sort: Sort, words: (Both, Both)) -> Both {
+    sort.say(words.0, words.1)
+}
+
+/// What is on the back or on the pins before a copy, which will lose what it has.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub enum There {
+    /// Nothing says anything. An empty card does not either.
+    #[default]
+    Silent,
+    /// This one: the type of a card, or the number of a key.
+    One(Text<24>),
+    /// It has the same number already.
+    Same,
+    /// Not the one that was there when the person said yes, and it was left alone.
+    Another,
+}
+
+/// The question before one card or key is written. The yes is for the one that it names.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Ready {
+    pub there: There,
+    /// The copy gets a password.
+    pub locks: bool,
+}
+
+impl Ready {
+    /// Whether OK may write now.
+    pub fn may(&self, sort: Sort) -> bool {
+        match self.there {
+            There::Silent => sort == Sort::Card,
+            There::One(_) => true,
+            There::Same => self.locks,
+            There::Another => false,
+        }
+    }
+
+    pub fn show(&self, sort: Sort, title: &str, to: &mut Shown<'_>, language: Language) {
+        let named;
+        let (heading, body) = match &self.there {
+            There::Silent => (sort.say(PUT_CARD, PUT_KEY).of(language), either(sort, LOSES_ALL)),
+            There::One(name) => {
+                named = it_is(sort, name.as_str(), language);
+                (named.as_str(), LOSES_NUMBER)
+            }
+            There::Same if self.locks => (SAME.of(language), CAN_LOCK),
+            There::Same => (SAME.of(language), either(sort, PUT_OTHER)),
+            There::Another => (sort.say(ANOTHER_CARD, ANOTHER_KEY).of(language), NOTHING_WRITTEN),
+        };
+        let icon = if sort == Sort::Card { Icon::Card } else { Icon::Key };
+        let message = Message { picture: Picture::Icon(icon), heading, body: body.of(language), progress: None };
+        let words = if self.there == There::Same { LOCK } else { COPY };
+        let action = self.may(sort).then(|| Action::press(words.of(language)).commits());
+        to.view("copy.ready", &View { action, ..View::new(Name(title), Content::Invite(message)) });
+    }
+}
+
+/// "It is an EM4100".
+pub fn it_is(sort: Sort, name: &str, language: Language) -> Text<48> {
+    match (language, sort) {
+        (Language::English, Sort::Card) => Text::from_format(format_args!("It is {} {name}", article(name))),
+        (Language::English, Sort::Key) => Text::from_format(format_args!("It is {name}")),
+        (Language::Portuguese, Sort::Card) => Text::from_format(format_args!("É um {name}")),
+        (Language::Portuguese, Sort::Key) => Text::from_format(format_args!("É a {name}")),
+    }
+}
+
+/// These names are read letter by letter, or begin with a vowel.
+fn article(name: &str) -> &'static str {
+    if name.starts_with(['A', 'E', 'F', 'H', 'I', 'M', 'N', 'R']) && name.len() > 1 && !is_word(name) {
+        "an"
+    } else {
+        "a"
+    }
+}
+
+/// "Radio Key" is read as a word, and "RW1990" as letters. A word that begins with a vowel is like the letters.
+fn is_word(name: &str) -> bool {
+    let mut letters = name.chars();
+    let first = letters.next();
+    letters.next().is_some_and(char::is_lowercase) && !matches!(first, Some('A' | 'E' | 'I'))
+}
+
+/// A copy that goes on, or how it went.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Copying {
+    Going,
+    Over(Copied),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Copied {
+    Done {
+        /// What took it: "T5577".
+        chip: &'static str,
+        password: Option<u32>,
+    },
+    /// There is one, and it stays as it was.
+    NoChange,
+    NoneThere,
+    /// It had the same number before.
+    Same,
+    /// No reader hears such a card, so nobody could tell whether it was written.
+    Never,
+}
+
+impl Copying {
+    pub fn show(self, sort: Sort, title: &str, to: &mut Shown<'_>, language: Language) {
+        let icon = if sort == Sort::Card { Icon::Card } else { Icon::Key };
+        let Self::Over(copied) = self else {
+            let message = Message {
+                picture: Picture::Emitting(icon),
+                heading: COPYING.of(language),
+                body: HOLD_STILL.of(language),
+                progress: Some(Progress::Unknown),
+            };
+            let back = Some(common::STOP.of(language));
+            return to.view("copy", &View { back, ..View::new(Name(title), Content::Message(message)) });
+        };
+        let done;
+        let (picture, heading, body) = match copied {
+            Copied::Done { chip, password } => {
+                done = match (password, language, sort) {
+                    (Some(password), ..) => password_of(password, language),
+                    (None, Language::English, Sort::Card) => {
+                        Text::from_format(format_args!("The card is {} {chip}", article(chip)))
+                    }
+                    (None, Language::English, Sort::Key) => {
+                        Text::from_format(format_args!("The key is {} {chip}", article(chip)))
+                    }
+                    (None, Language::Portuguese, Sort::Card) => Text::from_format(format_args!("O cartão é {chip}")),
+                    (None, Language::Portuguese, Sort::Key) => Text::from_format(format_args!("A chave é {chip}")),
+                };
+                let heading = if password.is_some() { COPIED_LOCKED } else { either(sort, COPIED) };
+                (Icon::Check, heading, done.as_str())
+            }
+            Copied::NoChange => (Icon::Lock, either(sort, NO_CHANGE), sort.say(LOCKED_OR_NOT, NO_BLANK).of(language)),
+            Copied::NoneThere => {
+                (Icon::Eye, sort.say(NO_CARD_THERE, NO_KEY_THERE), sort.say(TURN_IT, PRESS_IT).of(language))
+            }
+            Copied::Same => (Icon::Check, SAME, NOTHING_CHANGED.of(language)),
+            Copied::Never => (Icon::Warning, NEVER, DOES_NOT_ADD_UP.of(language)),
+        };
+        let message = Message { picture: Picture::Icon(picture), heading: heading.of(language), body, progress: None };
+        let action = match copied {
+            Copied::Done { .. } => Some(either(sort, ANOTHER)),
+            Copied::NoChange | Copied::NoneThere => Some(TRY_AGAIN),
+            Copied::Same | Copied::Never => None,
+        };
+        let action = action.map(|words| Action::press(words.of(language)));
+        let has_password = copied == Copied::NoChange && sort == Sort::Card;
+        let more = has_password.then(|| PASSWORD.of(language));
+        to.view("copy.over", &View { action, more, ..View::new(Name(title), Content::Message(message)) });
+    }
+}
+
+fn password_of(password: u32, language: Language) -> Text<48> {
+    Text::from_format(format_args!("{} {password:08X}", PASSWORD.of(language)))
+}

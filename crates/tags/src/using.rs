@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use oxiflipper_design::{Action, Content, Found, Icon, Message, Name, Picture, View};
+use oxiflipper_ui::{Both, Language, Shown, words::common};
+
+use crate::{DETAILS, HOLD_STILL, SAVE, Tag, USE};
+
+const CARD_READ: Both = Both("Card read", "Cartão lido");
+const KEY_READ: Both = Both("Key read", "Chave lida");
+const MORE: Both = Both("More", "Mais");
+const PRESS_OK: Both = Both("Press OK", "Aperte OK");
+const THEN_HOLD: Both = Both("Then hold it to the reader", "E encoste no leitor");
+const ON: Both = Both("On", "Ativo");
+const TO_READER: Both = Both("Hold it to the reader", "Encoste no leitor");
+const READER_HERE: Both = Both("A reader is here", "Tem um leitor");
+const READER_ASKED: Both = Both("A reader asked for it", "Um leitor pediu");
+
+/// What came out of a reading. The rows are Save, Use and More, in this order.
+pub fn show_found<T: Tag>(tag: &T, selected: usize, to: &mut Shown<'_>, language: Language) {
+    let title = tag.title();
+    let actions =
+        [Action::press(SAVE.of(language)), Action::press(USE.of(language)).sends(), Action::press(MORE.of(language))];
+    let found = Found { icon: tag.icon(), thing: Name(title.as_str()), actions: &actions, selected };
+    to.view("found", &View::new(T::SORT.say(CARD_READ, KEY_READ).of(language), Content::Found(found)));
+}
+
+/// What a saved one opens to. Only OK sends it, and Down leads to its details.
+pub fn show_ready(icon: Icon, name: &str, to: &mut Shown<'_>, language: Language) {
+    let message = Message {
+        picture: Picture::Icon(icon),
+        heading: PRESS_OK.of(language),
+        body: THEN_HOLD.of(language),
+        progress: None,
+    };
+    let action = Some(Action::press(USE.of(language)).sends());
+    let more = Some(DETAILS.of(language));
+    to.view("ready", &View { more, action, ..View::new(Name(name), Content::Invite(message)) });
+}
+
+/// Whether a reader is there while the device is the card. What the reader does then only it knows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Reader {
+    #[default]
+    Unknown,
+    /// Its field is felt.
+    Near,
+    /// It asked for the number, and got it.
+    Asked,
+}
+
+/// The device is the card now. Down stops it for the details.
+pub fn show_use(reader: Reader, name: &str, to: &mut Shown<'_>, language: Language) {
+    let (heading, body) = match reader {
+        Reader::Unknown => (ON, TO_READER),
+        Reader::Near => (READER_HERE, HOLD_STILL),
+        Reader::Asked => (READER_ASKED, HOLD_STILL),
+    };
+    let message = Message {
+        picture: Picture::Emitting(Icon::Badge),
+        heading: heading.of(language),
+        body: body.of(language),
+        progress: None,
+    };
+    let (back, more) = (Some(common::STOP.of(language)), Some(DETAILS.of(language)));
+    to.view("use", &View { back, more, ..View::new(Name(name), Content::Message(message)) });
+}
