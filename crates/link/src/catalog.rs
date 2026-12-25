@@ -43,6 +43,10 @@ pub enum Area {
     Connection,
     /// The key to log in on a computer.
     Login,
+    /// How the device works: its settings, its alarms, its battery.
+    Settings,
+    /// The SD card as a whole, but for deleting it.
+    Card,
 }
 
 /// The areas that this device has.
@@ -167,6 +171,14 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::AppGet(_) | Request::AppInstall(_) | Request::AppDelete(_) => Area::Apps,
         Request::ConnectionList(_) | Request::ConnectionLeave | Request::ConnectionForget(_) => Area::Connection,
         Request::LoginRead | Request::LoginOpen => Area::Login,
+        Request::SettingsList(_) | Request::SettingsGet(_) | Request::SettingsSet(_) => Area::Settings,
+        Request::AlarmList | Request::AlarmSave(_) | Request::AlarmDelete(_) | Request::AlarmAnswer(_) => {
+            Area::Settings
+        }
+        Request::BatteryRead => Area::Settings,
+        Request::CardRead | Request::CardRelease | Request::CardUse | Request::CardMeasure => Area::Card,
+        Request::DeviceOff => Area::Power,
+        Request::DeviceReset | Request::DeviceWipe => Area::FactoryReset,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

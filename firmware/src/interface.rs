@@ -10,7 +10,7 @@ use oxiflipper_parts::{
     identity::Panel,
     keys::{Contacts, Pace},
 };
-use oxiflipper_ui::{Condition, Settings, Shell};
+use oxiflipper_ui::{Condition, Ending, Settings, Shell, Told, oxi::ProblemCode};
 
 use crate::{
     display::{self, Display},
@@ -58,6 +58,10 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
             Some((key, true)) => shell.down(key, millis(now)),
             Some((key, false)) => shell.up(key, millis(now)),
             None => shell.tick(millis(now)),
+        }
+        // Nobody here does the works of the areas yet, and a screen that waits for one has to hear that.
+        if let Some(order) = shell.order(|_| Some(0)) {
+            shell.tell(order.number, Told::Over(Ending::Failed(ProblemCode::Unsupported)));
         }
         if let Some(battery) = power::news() {
             // Nothing keeps the time yet.

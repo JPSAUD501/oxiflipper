@@ -1,0 +1,532 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The settings from the first key to what the device is told to do, with keys and with a program. Only the device is a
+//! pretend one, and all else is what runs on the real one.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use oxiflipper_area_settings as settings;
+use oxiflipper_catalog::{Found, System, Work};
+use oxiflipper_design::{Fit, HOLD, Key, Turn};
+use oxiflipper_ports::{
+    Clock as _, Stop,
+    machine::{CardIs, Deed, Erase, Start, Trouble},
+};
+use oxiflipper_pretend::{Clock, Machine, Tasks};
+use oxiflipper_protocol::oxi::{
+    AlarmDelete, AlarmSave, CardFormat, JobFound, Operation, ProblemCode, Reply, Request, ScreenContent, SettingsGet,
+    SettingsList, SettingsSet,
+};
+use oxiflipper_storage::Stamp;
+use oxiflipper_ui::{
+    Code, Ending, Language, Order, Reply as Said, Settings, Told, Yes,
+    options::Number,
+    settings::{Alarm, Alarms, DateOrder, Hours, OwnName},
+};
+
+mod device;
+
+use device::Device;
+
+/// Friday.
+const NOW: Stamp = Stamp { year: 2026, month: 12, day: 25, hour: 14, minute: 32, second: 0 };
+const PASSCODE: [Key; 4] = [Key::Up, Key::Up, Key::Left, Key::Ok];
+
+/// Whoever has the drivers: one work at a time, each by [`settings::run`].
+struct Port {
+    device: Device,
+    world: World,
+}
+
+struct World {
+    clock: Clock,
+    machine: Machine,
+    tasks: Tasks<'static>,
+    going: Option<Going>,
+    jobs: u32,
+    /// How each work ended.
+    endings: Vec<Ending>,
+}
+
+struct Going {
+    number: u32,
+    stop: Rc<Stop>,
+    told: Rc<RefCell<Vec<Told<settings::Found>>>>,
+}
+
+impl World {
+    fn new() -> Self {
+        let pretend = oxiflipper_pretend::Device::new();
+        pretend.clock.set_date(NOW);
+        Self {
+            clock: pretend.clock,
+            machine: pretend.machine,
+            tasks: Tasks::new(),
+            going: None,
+            jobs: 0,
+            endings: Vec::new(),
+        }
+    }
+
+    fn begin(&mut self, order: Order<Work>) {
+        let Work::Settings(work) = order.work else { panic!("nothing else has any work") };
+        let going = Going { number: order.number, stop: Rc::default(), told: Rc::default() };
+        let (clock, machine) = (self.clock.clone(), self.machine.clone());
+        let (stop, told) = (going.stop.clone(), going.told.clone());
+        self.tasks.add(async move {
+            let mut tell = |what| told.borrow_mut().push(what);
+            let ending = settings::run(work, order.permit, (&clock, &machine), &stop, &mut tell).await;
+            told.borrow_mut().push(Told::Over(ending));
+        });
+        self.going = Some(going);
+    }
+
+    /// Goes on for a moment, and begins what is wanted next.
+    fn run(&mut self, device: &mut Device) {
+        self.tasks.run_for(&self.clock, 10);
+        loop {
+            let Some(going) = &self.going else {
+                let begin = |_: &Work| {
+                    self.jobs += 1;
+                    Some(self.jobs)
+                };
+                let Some(order) = device.shell.order(begin) else { return };
+                self.begin(order);
+                self.tasks.settle();
+                continue;
+            };
+            if !device.shell.wants(going.number) {
+                going.stop.stop();
+                self.tasks.settle();
+            }
+            let told: Vec<_> = going.told.borrow_mut().drain(..).collect();
+            let mut is_over = false;
+            for what in told {
+                if let Told::Over(ending) = what {
+                    self.endings.push(ending);
+                    is_over = true;
+                }
+                device.shell.tell(going.number, what.of(|found| Some(Found::Settings(found))).expect("it is ours"));
+            }
+            if !is_over {
+                return;
+            }
+            self.going = None;
+        }
+    }
+}
+
+impl Port {
+    fn new() -> Self {
+        Self::held(Turn::Landscape, Language::English)
+    }
+
+    fn held(turn: Turn, language: Language) -> Self {
+        Self { device: Device::new(System::default(), turn, language), world: World::new() }
+    }
+
+    fn wait(&mut self, milliseconds: u32) {
+        self.device.wait_and(milliseconds, &mut |device| self.world.run(device));
+    }
+
+    fn press(&mut self, keys: &[Key]) {
+        for key in keys {
+            self.device.press_for(*key, 50, &mut |device| self.world.run(device));
+        }
+    }
+
+    /// Opens a page, and gives the person the time to see it.
+    fn open(&mut self, name: &str) {
+        assert_eq!(self.device.shell.open(name, None), Ok(()), "{name}");
+        self.wait(1_000);
+    }
+
+    fn has_passcode(&self) -> bool {
+        self.device.shell.settings.code.is_some_and(|code| code.is(&PASSCODE))
+    }
+
+    /// The words and the value of the selected row.
+    fn row(&mut self) -> (String, String) {
+        let row = (0..30).step_by(5).find_map(|first| {
+            self.device.shell.look(first).lend(|screen| {
+                let ScreenContent::Rows(rows) = screen.content else { return None };
+                let row = rows.rows.iter().find(|row| row.is_selected)?;
+                Some((row.text.map_or("", |text| text.text).to_owned(), row.value.to_owned()))
+            })
+        });
+        row.unwrap_or_default()
+    }
+
+    /// Goes down to the row that says this.
+    fn go_to(&mut self, words: &str) {
+        for _ in 0..30 {
+            if self.row().0 == words {
+                return;
+            }
+            self.press(&[Key::Down]);
+        }
+        panic!("there is no {words} on {}", self.device.screen());
+    }
+
+    fn ask(&mut self, request: &Request<'_>, yes: Option<Yes>) -> Result<(), ProblemCode> {
+        let number = self.world.jobs + 1;
+        let order = self.device.shell.ask(number, request, yes)?;
+        self.world.jobs = number;
+        self.world.begin(order);
+        self.world.run(&mut self.device);
+        Ok(())
+    }
+
+    /// An answer that is there at once, as a program gets it.
+    fn answer(&mut self, request: &Request<'_>) -> Result<String, ProblemCode> {
+        let mut given = String::new();
+        let now = self.world.clock.date();
+        settings::answer(&mut self.device.shell, request, now, &mut |reply| given = format!("{reply:?}"))?;
+        Ok(given)
+    }
+}
+
+#[test]
+fn a_time_is_set_and_a_page_goes_on_showing_it() {
+    let mut port = Port::new();
+    port.open("settings.clock");
+    assert_eq!(port.row(), ("Time".to_owned(), "14:32".to_owned()));
+    port.press(&[Key::Ok, Key::Right, Key::Up, Key::Ok]);
+    assert_eq!((port.device.screen().as_str(), port.row().1.as_str()), ("settings.clock", "15:32"));
+    let deeds = port.world.machine.deeds();
+    assert_eq!(deeds, [Deed::SetDate(Stamp { hour: 15, ..NOW })]);
+    // Another one may set the clock while the page is on.
+    port.world.clock.set_date(Stamp { hour: 9, minute: 5, ..NOW });
+    port.wait(1_500);
+    assert_eq!(port.row().1, "09:05");
+}
+
+/// The day that the person chose is there again when the month has it.
+#[test]
+fn a_short_month_does_not_change_the_day_for_good() {
+    let mut port = Port::new();
+    port.world.clock.set_date(Stamp { month: 1, day: 31, ..NOW });
+    port.open("settings.clock");
+    port.press(&[Key::Down, Key::Ok, Key::Down]);
+    let mut day = |key| {
+        port.press(&[key]);
+        let date = port.world.clock.date();
+        (date.month, date.day)
+    };
+    assert_eq!([day(Key::Right), day(Key::Right)], [(2, 28), (3, 31)]);
+}
+
+#[test]
+fn the_card_is_let_go_and_used_again() {
+    let mut port = Port::new();
+    port.open("settings.card");
+    port.go_to("Take it out");
+    port.press(&[Key::Ok]);
+    assert_eq!(port.device.screen(), "settings.card.out");
+    // The same card again, and then another one that is put in.
+    port.press(&[Key::Ok]);
+    assert_eq!(port.device.screen(), "settings.card");
+    port.go_to("Take it out");
+    port.press(&[Key::Ok]);
+    port.world.machine.set_card(CardIs::None);
+    port.wait(3_000);
+    port.world.machine.set_card(CardIs::InUse(Machine::card()));
+    port.wait(3_000);
+    assert_eq!(port.device.screen(), "settings.card");
+    assert_eq!(port.world.machine.deeds(), [Deed::Release, Deed::TakeBack, Deed::Release]);
+}
+
+#[test]
+fn to_format_needs_the_second_answer_and_goes_to_its_end() {
+    let mut port = Port::new();
+    port.open("settings.card.format");
+    port.press(&[Key::Ok]);
+    assert_eq!(port.world.machine.deeds(), [], "the first answer keeps it");
+
+    port.open("settings.card.format");
+    port.press(&[Key::Down, Key::Ok]);
+    let format = Deed::Erase(Erase::Card { serial: Some(Machine::card().serial) });
+    assert_eq!(port.world.machine.deeds(), [format]);
+    assert_eq!((port.world.endings.last(), port.world.machine.given_up()), (Some(&Ending::Done), 0));
+    assert_eq!(port.device.screen(), "settings.card.ready");
+}
+
+#[test]
+fn back_stops_the_measure_and_then_leaves() {
+    let mut port = Port::new();
+    port.world.machine.set_hanging(true);
+    port.open("settings.card.speed");
+    port.press(&[Key::Ok, Key::Back]);
+    assert!(port.world.endings.contains(&Ending::Stopped));
+    assert_eq!(port.world.machine.given_up(), 1);
+    let screen = port.device.screen();
+    assert_eq!(screen, "settings.card.speed");
+    port.press(&[Key::Back]);
+    assert_ne!(port.device.screen(), screen);
+}
+
+#[test]
+fn what_did_not_work_says_so_and_can_be_done_again() {
+    let mut port = Port::new();
+    port.open("settings.advanced");
+    port.go_to("Reset");
+    port.press(&[Key::Ok]);
+    port.world.machine.fail_with(Trouble::Failed);
+    port.press(&[Key::Down, Key::Ok]);
+    assert_eq!(port.world.endings.last(), Some(&Ending::Failed(ProblemCode::Failed)));
+    assert_eq!(port.world.machine.deeds(), []);
+    // What came by itself is seen before a key counts.
+    port.wait(1_000);
+    port.press(&[Key::Back]);
+    assert_eq!(port.row().0, "Reset");
+    port.press(&[Key::Ok, Key::Down, Key::Ok]);
+    assert_eq!(port.world.machine.deeds(), [Deed::Erase(Erase::Settings)]);
+}
+
+#[test]
+fn a_passcode_is_given_twice_and_wrong_ones_make_the_person_wait() {
+    let mut port = Port::new();
+    port.open("settings.lock");
+    port.press(&[Key::Ok]);
+    port.press(&[Key::Ok]);
+    // It offers six steps first, and four are two rows higher.
+    port.press(&[Key::Up, Key::Up, Key::Ok]);
+    port.press(&PASSCODE);
+    port.press(&[Key::Up; 4]);
+    assert!(port.device.shell.settings.code.is_none(), "the second one was another one");
+    port.press(&PASSCODE);
+    port.press(&PASSCODE);
+    assert!(port.has_passcode());
+
+    port.press(&[Key::Ok, Key::Ok]);
+    port.go_to("Remove");
+    port.press(&[Key::Ok]);
+    let mut wrong = 0;
+    while Code::wait_after(port.device.shell.settings.wrong_codes) == 0 {
+        port.press(&[Key::Down; 4]);
+        wrong += 1;
+        assert!(wrong < 20, "there is no wait");
+    }
+    // To leave and to come again is not the way around it.
+    port.press(&[Key::Back, Key::Ok]);
+    port.press(&PASSCODE);
+    assert!(port.has_passcode());
+    port.wait(Code::wait_after(port.device.shell.settings.wrong_codes) + 100);
+    port.press(&PASSCODE);
+    assert!(port.device.shell.settings.code.is_none());
+    assert_eq!(port.device.shell.settings.wrong_codes, 0);
+}
+
+#[test]
+fn a_program_gets_what_it_asked_for() {
+    let mut port = Port::new();
+    let mut ask = |request: &Request<'_>| {
+        port.ask(request, None).expect("nothing is in its way");
+        port.wait(500);
+        let found = format!("{:?}", port.device.shell.found());
+        port.wait(3_000);
+        found
+    };
+    let battery = ask(&Request::BatteryRead);
+    assert!(battery.contains("percent: 82") && battery.contains("milliamps_out: 45"), "{battery}");
+    let card = ask(&Request::CardRead);
+    assert!(card.contains("SanDisk") && card.contains("free_kilobytes: 12400000"), "{card}");
+    let speeds = ask(&Request::CardMeasure);
+    assert!(speeds.contains("block: 512"), "{speeds}");
+    assert!(ask(&Request::CardRelease).contains("Released"));
+    assert!(ask(&Request::CardUse).contains("InUse"));
+    assert!(!port.world.endings.iter().any(|ending| matches!(ending, Ending::Failed(_))));
+}
+
+#[test]
+fn a_program_is_told_why_there_is_no_answer() {
+    let mut port = Port::new();
+    port.world.machine.set_card(CardIs::None);
+    port.ask(&Request::CardRead, None).expect("nothing is in its way");
+    port.wait(100);
+    assert_eq!(port.world.endings.first(), Some(&Ending::Failed(ProblemCode::NoCard)));
+    port.wait(3_000);
+    port.world.machine.set_power(None);
+    port.world.endings.clear();
+    port.ask(&Request::BatteryRead, None).expect("nothing is in its way");
+    port.wait(100);
+    assert_eq!(port.world.endings.first(), Some(&Ending::Failed(ProblemCode::Failed)));
+}
+
+#[test]
+fn a_program_erases_only_with_the_yes_to_that() {
+    let mut port = Port::new();
+    let format = Request::CardFormat(CardFormat { serial: Machine::card().serial });
+    for request in [&format, &Request::DeviceReset, &Request::DeviceWipe] {
+        assert_eq!(port.ask(request, None), Err(ProblemCode::Refused));
+    }
+    port.device.shell.come_for(Operation::CardFormat, "Claude", "CARTAO").expect("there is a question for it");
+    port.wait(1_000);
+    port.press(&[Key::Down, Key::Ok]);
+    let Some((_, Said::Yes(yes))) = port.device.shell.reply(|_| true) else { panic!("it was a yes") };
+    assert_eq!(port.world.machine.deeds(), [], "the yes alone does nothing");
+    assert_eq!(port.ask(&format, Some(yes)), Ok(()));
+    port.wait(500);
+    assert_eq!(port.world.machine.deeds(), [Deed::Erase(Erase::Card { serial: Some(Machine::card().serial) })]);
+    let JobFound::CardFormat(found) = port.device.shell.found() else { panic!("it was formatted") };
+    assert_eq!((found.free_kilobytes_before, found.free_kilobytes_after), (12_400_000, 31_900_000));
+}
+
+/// Neither by its name nor by the keys of the screens.
+#[test]
+fn a_program_never_changes_what_is_only_for_the_person() {
+    let kept = |port: &Port| {
+        let mut kept = vec![format!("{}", port.has_passcode())];
+        port.device.shell.each_setting(&mut |group, setting| {
+            if setting.is_only_for_person {
+                kept.push(format!("{group}.{} {}", setting.key, setting.now));
+            }
+        });
+        kept
+    };
+    for page in ["settings.lock", "settings.advanced"] {
+        for (down, key) in (0..14).flat_map(|down| [Key::Ok, Key::Right].map(|key| (down, key))) {
+            let mut port = Port::new();
+            port.device.shell.settings.code = Code::new(&PASSCODE);
+            let before = kept(&port);
+            port.open(page);
+            for key in vec![Key::Down; down].into_iter().chain([key, Key::Down, Key::Ok]) {
+                // Some keys are refused, and what counts is what they did.
+                let _ = port.device.shell.press_key(0, key, false);
+            }
+            assert_eq!(kept(&port), before, "{page}, {down} {key:?}");
+        }
+    }
+    let mut port = Port::new();
+    let set = SettingsSet { key: "mods.send", value: "never", ..SettingsSet::default() };
+    assert_eq!(port.answer(&Request::SettingsSet(set)), Err(ProblemCode::Refused));
+}
+
+#[test]
+fn a_program_reads_and_changes_a_setting() {
+    let mut port = Port::new();
+    let set = |value, was| Request::SettingsSet(SettingsSet { key: "display.light", value, was, is_first: false });
+    let light = |port: &Port| port.device.shell.settings.display.light.get();
+    let before = light(&port).to_string();
+    assert_eq!(port.answer(&set("40", "41")), Err(ProblemCode::Changed));
+    assert_eq!(port.answer(&set("400", "")), Err(ProblemCode::Invalid));
+    let changed = port.answer(&set("40", &before)).expect("it can be that");
+    assert!(changed.contains("after: \"40\""), "{changed}");
+    assert_eq!(light(&port), 40);
+    let first = SettingsSet { key: "display.light", is_first: true, ..SettingsSet::default() };
+    assert!(port.answer(&Request::SettingsSet(first)).is_ok());
+    assert_eq!(light(&port).to_string(), before);
+    let gone = Request::SettingsGet(SettingsGet { key: "display.smell" });
+    assert_eq!(port.answer(&gone), Err(ProblemCode::NotFound));
+}
+
+#[test]
+fn a_program_gets_every_setting_once() {
+    let port = &mut Port::new();
+    let mut there = Vec::new();
+    port.device.shell.each_setting(&mut |group, setting| {
+        if group != "alarms" {
+            there.push(format!("{group}.{}", setting.key));
+        }
+    });
+    let (mut listed, mut after) = (Vec::new(), 0);
+    loop {
+        let request = Request::SettingsList(SettingsList { page: "", after });
+        let mut next = 0;
+        let give = &mut |reply: Reply<'_>| {
+            let Reply::SettingsList(list) = reply else { panic!("it was asked for a list") };
+            listed.extend(list.settings.iter().map(|setting| setting.key.to_owned()));
+            next = list.next;
+        };
+        settings::answer(&mut port.device.shell, &request, NOW, give).expect("it can always be read");
+        if next == 0 {
+            break;
+        }
+        after = next;
+    }
+    assert_eq!(listed, there);
+    for key in there {
+        assert!(port.answer(&Request::SettingsGet(SettingsGet { key: &key })).is_ok(), "{key}");
+    }
+}
+
+#[test]
+fn a_program_saves_and_deletes_an_alarm() {
+    let mut port = Port::new();
+    let save = |number, hour, days| Request::AlarmSave(AlarmSave { number, hour, minute: 0, days, is_off: false });
+    assert!(port.answer(&save(0, 7, "mon wed mon")).expect("there is room").contains("days: \"mon wed\""));
+    assert!(port.answer(&save(0, 15, "")).expect("there is room").contains("number: 2"));
+    assert_eq!(port.answer(&save(0, 24, "")), Err(ProblemCode::Invalid));
+    assert_eq!(port.answer(&save(1, 7, "someday")), Err(ProblemCode::Invalid));
+    assert_eq!(port.answer(&save(3, 7, "")), Err(ProblemCode::NotFound));
+    // The second one becomes the first.
+    assert!(port.answer(&Request::AlarmDelete(AlarmDelete { number: 1 })).is_ok());
+    let alarms = port.device.shell.settings.alarms;
+    assert_eq!((alarms.count(), alarms.get(0).map(|alarm| alarm.hour())), (1, Some(15)));
+    for _ in alarms.count()..Alarms::MOST {
+        assert!(port.answer(&save(0, 6, "")).is_ok());
+    }
+    assert_eq!(port.answer(&save(0, 6, "")), Err(ProblemCode::Full));
+}
+
+#[test]
+fn a_restart_is_told_which_one() {
+    let mut port = Port::new();
+    port.open("settings.battery");
+    port.go_to("Restart");
+    port.press(&[Key::Ok]);
+    assert_eq!(port.world.machine.deeds(), [], "it takes a key that is held");
+    port.device.press_for(Key::Ok, HOLD, &mut |device| port.world.run(device));
+    assert_eq!(port.world.machine.deeds(), [Deed::Restart(Start::Again)]);
+}
+
+/// The scenes have the settings that the device comes with. These are the ones that make its rows longest.
+#[test]
+fn every_row_can_be_read_whatever_was_chosen() {
+    let mut broken = Vec::new();
+    for turn in Turn::ALL {
+        for language in Language::ALL {
+            let new = || {
+                let mut port = Port::held(turn, language);
+                let chosen: &mut Settings = &mut port.device.shell.settings;
+                (chosen.clock.hours, chosen.clock.date) = (Hours::H12, DateOrder::YearFirst);
+                chosen.code = Code::new(&PASSCODE);
+                chosen.dolphin.points = Number::near(9_999);
+                chosen.dolphin.always_happy = true;
+                chosen.identity.name = OwnName::new("Wwwwwwww").unwrap_or_default();
+                (0..Alarms::MOST)
+                    .for_each(|at| _ = chosen.alarms.put(None, Alarm::at(22, at as u8).expect("it exists")));
+                port
+            };
+            for entry in System::cards().find(|card| card.name == "settings").expect("it is there").entries {
+                for down in 0..25 {
+                    let mut port = new();
+                    port.open(&format!("settings.{}", entry.name));
+                    port.press(&vec![Key::Down; down]);
+                    let row = port.row();
+                    let mut check = |port: &mut Port, when: &str| {
+                        if port.device.shell.draw().fit() == Fit::Broken {
+                            let screen = port.device.screen();
+                            broken.push(format!("{screen} {row:?} {when}, {turn:?}, {language:?}"));
+                        }
+                    };
+                    check(&mut port, "there");
+                    port.press(&[Key::Ok]);
+                    check(&mut port, "after OK");
+                    // Past the last one it begins again.
+                    let count = port.device.shell.look(0).lend(|screen| match screen.content {
+                        ScreenContent::Rows(rows) => rows.count,
+                        _ => 0,
+                    });
+                    if down as u32 >= count.max(3) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    broken.sort();
+    broken.dedup();
+    assert!(broken.is_empty(), "{broken:#?}");
+}

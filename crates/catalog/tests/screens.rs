@@ -186,8 +186,10 @@ fn turning_it_back_keeps_the_hand_that_holds_it() {
     ] {
         let mut device = Device::new(System::default(), hand, Language::English);
         device.shell.settings.is_left_handed = hand == Turn::LeftHanded;
-        [Key::Ok, Key::Up, Key::Ok, Key::Down].into_iter().for_each(|key| press(&mut device, key));
-        assert_eq!(device.screen(), "settings");
+        assert_eq!(device.shell.open("settings.display", None), Ok(()));
+        // A key does nothing right after a program changed the picture.
+        device.wait_and(1_000, &mut |_| {});
+        press(&mut device, Key::Down);
         (0..steps).for_each(|_| device.press_for(key, length, &mut |_| {}));
         assert!(device.shell.settings.turn == Turn::Portrait, "{key:?} {steps}");
         let turns = [turn(&mut device), turn(&mut device), turn(&mut device)];
@@ -198,9 +200,9 @@ fn turning_it_back_keeps_the_hand_that_holds_it() {
 #[test]
 fn the_back_that_stops_a_program_does_not_leave_the_screen_too() {
     let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
-    assert_eq!(device.shell.open("settings.about", None), Ok(()));
+    assert_eq!(device.shell.open("settings.display", None), Ok(()));
     press(&mut device, Key::Back);
-    assert_eq!(device.screen(), "settings.about");
+    assert_eq!(device.screen(), "settings.display");
     press(&mut device, Key::Back);
     assert_eq!(device.screen(), "settings");
 }

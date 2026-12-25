@@ -25,6 +25,7 @@ import "oxi_app.proto";
 import "oxi_card.proto";
 import "oxi_connection.proto";
 import "oxi_login.proto";
+import "oxi_device.proto";
 import "oxi_options.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
@@ -66,6 +67,21 @@ message Request {
     ConnectionForget connection_forget = 82;
     LoginRead login_read = 160;
     LoginOpen login_open = 161;
+    SettingsList settings_list = 260;
+    SettingsGet settings_get = 261;
+    SettingsSet settings_set = 262;
+    AlarmList alarm_list = 263;
+    AlarmSave alarm_save = 264;
+    AlarmDelete alarm_delete = 265;
+    AlarmAnswer alarm_answer = 266;
+    DeviceOff device_off = 267;
+    BatteryRead battery_read = 268;
+    CardRead card_read = 269;
+    CardRelease card_release = 270;
+    CardUse card_use = 271;
+    CardMeasure card_measure = 272;
+    DeviceReset device_reset = 273;
+    DeviceWipe device_wipe = 274;
   }
 }
 
@@ -88,6 +104,14 @@ message Reply {
     ConnectionLeaveResult connection_leave = 81;
     LoginResult login_read = 160;
     LoginResult login_open = 161;
+    SettingsListResult settings_list = 260;
+    SettingsGetResult settings_get = 261;
+    SettingsSetResult settings_set = 262;
+    AlarmListResult alarm_list = 263;
+    Alarm alarm_save = 264;
+    Alarm alarm_delete = 265;
+    AlarmAnswerResult alarm_answer = 266;
+    DeviceOffResult device_off = 267;
 
     Problem problem = 100;
     Job job = 101;
@@ -212,7 +236,7 @@ message StatusResult {
   string version = 2 [(size) = {bytes: 32}];
   // Nothing that this device does is real.
   bool is_simulated = 3;
-  uint32 battery_percent = 4;
+  uint32 battery_percent = 204;
   bool is_charging = 5;
   // False also while the device is locked, unless the person lets this way work then.
   bool has_card = 6;
@@ -242,6 +266,13 @@ message Job {
       AppInstallResult app_install = 61;
       AppDeleteResult app_delete = 62;
       ConnectionForgetResult connection_forget = 82;
+      BatteryReadResult battery_read = 268;
+      CardReadResult card_read = 269;
+      CardReleaseResult card_release = 270;
+      CardUseResult card_use = 271;
+      CardMeasureResult card_measure = 272;
+      DeviceResetResult device_reset = 273;
+      DeviceWipeResult device_wipe = 274;
     }
   }
 

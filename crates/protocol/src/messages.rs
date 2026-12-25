@@ -1772,6 +1772,101 @@ pub mod oxi {
         }
     }
 
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CardReadResult<'a> {
+        pub state: CardReadResultState,
+        pub name: &'a str,
+        /// Such as "FAT32".
+        pub format: &'a str,
+        pub kilobytes: u32,
+        pub free_kilobytes: u32,
+        pub maker: &'a str,
+        pub product: &'a str,
+        /// Such as "8.5".
+        pub revision: &'a str,
+        /// "card.format" wants it, so that no other card is formatted.
+        pub serial: u32,
+        pub made_in_month: u32,
+        pub made_in_year: u32,
+    }
+
+    impl Write for CardReadResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.state as u64);
+            to.text(2, self.name, 32);
+            to.text(3, self.format, 8);
+            to.number(4, u64::from(self.kilobytes));
+            to.number(5, u64::from(self.free_kilobytes));
+            to.text(6, self.maker, 16);
+            to.text(7, self.product, 8);
+            to.text(8, self.revision, 8);
+            to.number(9, u64::from(self.serial));
+            to.number(10, u64::from(self.made_in_month));
+            to.number(11, u64::from(self.made_in_year));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum CardReadResultState {
+        #[default]
+        InUse = 0,
+        /// The person may take it out. "card.use" takes it back.
+        Released = 1,
+        /// It is there, and the device cannot read it. Nothing else is known of it.
+        NotRead = 2,
+        /// It just came.
+        Starting = 3,
+    }
+
+    impl TryFrom<Value<'_>> for CardReadResultState {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::InUse,
+                1 => Self::Released,
+                2 => Self::NotRead,
+                3 => Self::Starting,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CardReleaseResult {
+        pub state: CardReadResultState,
+    }
+
+    impl Write for CardReleaseResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.state as u64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CardUseResult {
+        pub state: CardReadResultState,
+    }
+
+    impl Write for CardUseResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.state as u64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CardMeasureResult<'a> {
+        pub speeds: &'a [CardMeasureResultSpeed],
+    }
+
+    impl Write for CardMeasureResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.speeds.iter().take(6) {
+                to.message(1, item);
+            }
+        }
+    }
+
     /// Formats the SD card, which deletes everything that is on it. The person has to say yes on the device first.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CardFormat {
@@ -1799,6 +1894,23 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.free_kilobytes_before));
             to.number(2, u64::from(self.free_kilobytes_after));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CardMeasureResultSpeed {
+        /// How many bytes went at once.
+        pub block: u32,
+        /// In bytes each second.
+        pub written: u32,
+        pub read: u32,
+    }
+
+    impl Write for CardMeasureResultSpeed {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.block));
+            to.number(2, u64::from(self.written));
+            to.number(3, u64::from(self.read));
         }
     }
 
@@ -2085,6 +2197,395 @@ pub mod oxi {
                 0 => Self::Own,
                 1 => Self::FromCard,
                 2 => Self::FromCardBroken,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Lists the settings of the device and of its areas, a few at a time.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsList<'a> {
+        /// Only those of one screen, such as "settings.display". Empty for all of them.
+        pub page: &'a str,
+        /// How many to leave out: `next` of the answer before.
+        pub after: u32,
+    }
+
+    impl<'a> Read<'a> for SettingsList<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.page = value.text(32)?,
+                2 => self.after = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsListResult<'a> {
+        pub settings: &'a [SettingsListResultListed<'a>],
+        /// Give it as `after` to read on. 0 when there are no more.
+        pub next: u32,
+    }
+
+    impl Write for SettingsListResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.settings.iter().take(6) {
+                to.message(1, item);
+            }
+            to.number(2, u64::from(self.next));
+        }
+    }
+
+    /// Says all about one setting: what it is, and what it can be.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsGet<'a> {
+        /// Such as "display.light".
+        pub key: &'a str,
+    }
+
+    impl<'a> Read<'a> for SettingsGet<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.key = value.text(48)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsGetResult<'a> {
+        pub key: &'a str,
+        /// The screen where the person changes it.
+        pub page: &'a str,
+        pub english: &'a str,
+        pub portuguese: &'a str,
+        pub kind: SettingsGetResultKind,
+        pub value: &'a str,
+        /// What it is until somebody changes it.
+        pub first: &'a str,
+        /// With a space between two of them.
+        pub choices: &'a str,
+        pub least: &'a str,
+        pub most: &'a str,
+        pub step: u32,
+        pub counts: SettingCounts,
+        /// A program can read it and not change it. The person does, on `page`.
+        pub is_only_for_person: bool,
+    }
+
+    impl Write for SettingsGetResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.key, 48);
+            to.text(2, self.page, 32);
+            to.text(3, self.english, 40);
+            to.text(4, self.portuguese, 40);
+            to.number(5, self.kind as u64);
+            to.text(6, self.value, 96);
+            to.text(7, self.first, 96);
+            to.text(8, self.choices, 256);
+            to.text(9, self.least, 8);
+            to.text(10, self.most, 8);
+            to.number(11, u64::from(self.step));
+            to.number(12, self.counts as u64);
+            to.number(13, u64::from(self.is_only_for_person));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum SettingsGetResultKind {
+        /// "on" or "off".
+        #[default]
+        Switch = 0,
+        /// One of `choices`.
+        Choice = 1,
+        /// From `least` to `most`, in steps of `step`.
+        Number = 2,
+        Text = 3,
+        /// Such as "#FF8000".
+        Color = 4,
+    }
+
+    impl TryFrom<Value<'_>> for SettingsGetResultKind {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Switch,
+                1 => Self::Choice,
+                2 => Self::Number,
+                3 => Self::Text,
+                4 => Self::Color,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Changes a setting. What would let a program do more than the person did is refused.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsSet<'a> {
+        pub key: &'a str,
+        pub value: &'a str,
+        /// Gives it the value that it came with, and `value` says nothing.
+        pub is_first: bool,
+        /// The value that you read. When it is another one by now, nothing is changed. Empty to change it anyway.
+        pub was: &'a str,
+    }
+
+    impl<'a> Read<'a> for SettingsSet<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.key = value.text(48)?,
+                2 => self.value = value.text(96)?,
+                3 => self.is_first = value.number()? != 0,
+                4 => self.was = value.text(96)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsSetResult<'a> {
+        pub before: &'a str,
+        pub after: &'a str,
+        pub counts: SettingCounts,
+    }
+
+    impl Write for SettingsSetResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.before, 96);
+            to.text(2, self.after, 96);
+            to.number(3, self.counts as u64);
+        }
+    }
+
+    /// One alarm.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Alarm<'a> {
+        /// From 1. When one is deleted, those after it go down by one.
+        pub number: u32,
+        pub hour: u32,
+        pub minute: u32,
+        /// Such as "mon tue wed thu fri sat sun". Empty when it rings only once.
+        pub days: &'a str,
+        pub is_off: bool,
+        /// How many minutes there are until it rings. 0 when it is off.
+        pub rings_in: u32,
+    }
+
+    impl Write for Alarm<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.number));
+            to.number(2, u64::from(self.hour));
+            to.number(3, u64::from(self.minute));
+            to.text(4, self.days, 32);
+            to.number(5, u64::from(self.is_off));
+            to.number(6, u64::from(self.rings_in));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AlarmListResult<'a> {
+        pub alarms: &'a [Alarm<'a>],
+    }
+
+    impl Write for AlarmListResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.alarms.iter().take(8) {
+                to.message(1, item);
+            }
+        }
+    }
+
+    /// Makes an alarm, or changes one.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AlarmSave<'a> {
+        /// 0 for a new one.
+        pub number: u32,
+        pub hour: u32,
+        pub minute: u32,
+        /// Such as "mon wed fri". Empty to ring only once.
+        pub days: &'a str,
+        pub is_off: bool,
+    }
+
+    impl<'a> Read<'a> for AlarmSave<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.number = value.uint32()?,
+                2 => self.hour = value.uint32()?,
+                3 => self.minute = value.uint32()?,
+                4 => self.days = value.text(32)?,
+                5 => self.is_off = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Deletes an alarm. The answer says which one it was, so it can be made again.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AlarmDelete {
+        pub number: u32,
+    }
+
+    impl Read<'_> for AlarmDelete {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.number = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Answers the alarm that rings right now, as a key of the device does.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AlarmAnswer {
+        pub answer: AlarmAnswerAnswer,
+    }
+
+    impl Read<'_> for AlarmAnswer {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.answer = value.try_into()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum AlarmAnswerAnswer {
+        #[default]
+        Stop = 0,
+        /// It rings again in a few minutes.
+        Later = 1,
+    }
+
+    impl TryFrom<Value<'_>> for AlarmAnswerAnswer {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Stop,
+                1 => Self::Later,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AlarmAnswerResult {
+        /// How many minutes there are until it rings again. 0 when it does not.
+        pub rings_in: u32,
+    }
+
+    impl Write for AlarmAnswerResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.rings_in));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BatteryReadResult {
+        pub percent: u32,
+        pub state: BatteryReadResultState,
+        pub millivolts: u32,
+        /// What goes in while it charges, and what goes out while it does not.
+        pub milliamps_in: u32,
+        pub milliamps_out: u32,
+        /// In tenths of a degree Celsius.
+        pub tenths_of_a_degree: u32,
+        pub is_below_zero: bool,
+        /// How much it can still hold of what it held when it was new.
+        pub health_percent: u32,
+        /// In percent.
+        pub charge_up_to: u32,
+        /// Since the device started.
+        pub on_for_seconds: u32,
+    }
+
+    impl Write for BatteryReadResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.percent));
+            to.number(2, self.state as u64);
+            to.number(3, u64::from(self.millivolts));
+            to.number(4, u64::from(self.milliamps_in));
+            to.number(5, u64::from(self.milliamps_out));
+            to.number(6, u64::from(self.tenths_of_a_degree));
+            to.number(7, u64::from(self.is_below_zero));
+            to.number(8, u64::from(self.health_percent));
+            to.number(9, u64::from(self.charge_up_to));
+            to.number(10, u64::from(self.on_for_seconds));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum BatteryReadResultState {
+        #[default]
+        InUse = 0,
+        Charging = 1,
+        Full = 2,
+        /// The person wants no more in it than `charge_up_to`.
+        Held = 3,
+        /// It is too low to be measured, and rests until it is not.
+        Resting = 4,
+    }
+
+    impl TryFrom<Value<'_>> for BatteryReadResultState {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::InUse,
+                1 => Self::Charging,
+                2 => Self::Full,
+                3 => Self::Held,
+                4 => Self::Resting,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsListResultListed<'a> {
+        /// Such as "display.light".
+        pub key: &'a str,
+        /// What the person reads, in English.
+        pub words: &'a str,
+        pub value: &'a str,
+    }
+
+    impl Write for SettingsListResultListed<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.key, 48);
+            to.text(2, self.words, 32);
+            to.text(3, self.value, 48);
+        }
+    }
+
+    /// From when on a change of a setting counts.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum SettingCounts {
+        #[default]
+        AtOnce = 0,
+        /// Whoever is connected goes on as before.
+        NextConnection = 1,
+        NextStart = 2,
+    }
+
+    impl TryFrom<Value<'_>> for SettingCounts {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::AtOnce,
+                1 => Self::NextConnection,
+                2 => Self::NextStart,
                 _ => return Err(Broken::Value),
             })
         }
@@ -2640,6 +3141,21 @@ pub mod oxi {
         ConnectionForget(ConnectionForget<'a>),
         LoginRead,
         LoginOpen,
+        SettingsList(SettingsList<'a>),
+        SettingsGet(SettingsGet<'a>),
+        SettingsSet(SettingsSet<'a>),
+        AlarmList,
+        AlarmSave(AlarmSave<'a>),
+        AlarmDelete(AlarmDelete),
+        AlarmAnswer(AlarmAnswer),
+        DeviceOff,
+        BatteryRead,
+        CardRead,
+        CardRelease,
+        CardUse,
+        CardMeasure,
+        DeviceReset,
+        DeviceWipe,
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -2686,6 +3202,48 @@ pub mod oxi {
                     value.nothing()?;
                     Self::LoginOpen
                 }
+                260 => Self::SettingsList(value.message()?),
+                261 => Self::SettingsGet(value.message()?),
+                262 => Self::SettingsSet(value.message()?),
+                263 => {
+                    value.nothing()?;
+                    Self::AlarmList
+                }
+                264 => Self::AlarmSave(value.message()?),
+                265 => Self::AlarmDelete(value.message()?),
+                266 => Self::AlarmAnswer(value.message()?),
+                267 => {
+                    value.nothing()?;
+                    Self::DeviceOff
+                }
+                268 => {
+                    value.nothing()?;
+                    Self::BatteryRead
+                }
+                269 => {
+                    value.nothing()?;
+                    Self::CardRead
+                }
+                270 => {
+                    value.nothing()?;
+                    Self::CardRelease
+                }
+                271 => {
+                    value.nothing()?;
+                    Self::CardUse
+                }
+                272 => {
+                    value.nothing()?;
+                    Self::CardMeasure
+                }
+                273 => {
+                    value.nothing()?;
+                    Self::DeviceReset
+                }
+                274 => {
+                    value.nothing()?;
+                    Self::DeviceWipe
+                }
                 _ => return Ok(()),
             };
             Ok(())
@@ -2716,6 +3274,14 @@ pub mod oxi {
         Job(Job<'a>),
         LoginRead(LoginResult<'a>),
         LoginOpen(LoginResult<'a>),
+        SettingsList(SettingsListResult<'a>),
+        SettingsGet(SettingsGetResult<'a>),
+        SettingsSet(SettingsSetResult<'a>),
+        AlarmList(AlarmListResult<'a>),
+        AlarmSave(Alarm<'a>),
+        AlarmDelete(Alarm<'a>),
+        AlarmAnswer(AlarmAnswerResult),
+        DeviceOff,
     }
 
     impl Write for Reply<'_> {
@@ -2740,6 +3306,14 @@ pub mod oxi {
                 Self::Job(message) => (101, message),
                 Self::LoginRead(message) => (160, message),
                 Self::LoginOpen(message) => (161, message),
+                Self::SettingsList(message) => (260, message),
+                Self::SettingsGet(message) => (261, message),
+                Self::SettingsSet(message) => (262, message),
+                Self::AlarmList(message) => (263, message),
+                Self::AlarmSave(message) => (264, message),
+                Self::AlarmDelete(message) => (265, message),
+                Self::AlarmAnswer(message) => (266, message),
+                Self::DeviceOff => (267, &Nothing),
             };
             to.message(number, message);
         }
@@ -2977,7 +3551,6 @@ pub mod oxi {
         pub version: &'a str,
         /// Nothing that this device does is real.
         pub is_simulated: bool,
-        pub battery_percent: u32,
         pub is_charging: bool,
         /// False also while the device is locked, unless the person lets this way work then.
         pub has_card: bool,
@@ -2986,6 +3559,7 @@ pub mod oxi {
         pub job: u32,
         /// The person stopped this program with Back. It can only read until they let it go on, on the device.
         pub is_stopped: bool,
+        pub battery_percent: u32,
     }
 
     impl Write for StatusResult<'_> {
@@ -2993,12 +3567,12 @@ pub mod oxi {
             to.text(1, self.firmware, 16);
             to.text(2, self.version, 32);
             to.number(3, u64::from(self.is_simulated));
-            to.number(4, u64::from(self.battery_percent));
             to.number(5, u64::from(self.is_charging));
             to.number(6, u64::from(self.has_card));
             to.number(7, u64::from(self.is_locked));
             to.number(8, u64::from(self.job));
             to.number(9, u64::from(self.is_stopped));
+            to.number(204, u64::from(self.battery_percent));
         }
     }
 
@@ -3215,6 +3789,13 @@ pub mod oxi {
         AppInstall(AppInstallResult<'a>),
         AppDelete(AppDeleteResult),
         ConnectionForget,
+        BatteryRead(BatteryReadResult),
+        CardRead(CardReadResult<'a>),
+        CardRelease(CardReleaseResult),
+        CardUse(CardUseResult),
+        CardMeasure(CardMeasureResult<'a>),
+        DeviceReset,
+        DeviceWipe,
     }
 
     impl Write for JobFound<'_> {
@@ -3228,6 +3809,13 @@ pub mod oxi {
                 Self::AppInstall(message) => (61, message),
                 Self::AppDelete(message) => (62, message),
                 Self::ConnectionForget => (82, &Nothing),
+                Self::BatteryRead(message) => (268, message),
+                Self::CardRead(message) => (269, message),
+                Self::CardRelease(message) => (270, message),
+                Self::CardUse(message) => (271, message),
+                Self::CardMeasure(message) => (272, message),
+                Self::DeviceReset => (273, &Nothing),
+                Self::DeviceWipe => (274, &Nothing),
             };
             to.message(number, message);
         }
@@ -3342,6 +3930,21 @@ pub mod oxi {
         ConnectionForget,
         LoginRead,
         LoginOpen,
+        SettingsList,
+        SettingsGet,
+        SettingsSet,
+        AlarmList,
+        AlarmSave,
+        AlarmDelete,
+        AlarmAnswer,
+        DeviceOff,
+        BatteryRead,
+        CardRead,
+        CardRelease,
+        CardUse,
+        CardMeasure,
+        DeviceReset,
+        DeviceWipe,
     }
 
     impl Operation {
@@ -3371,6 +3974,21 @@ pub mod oxi {
                 Self::ConnectionForget => "connection.forget",
                 Self::LoginRead => "login.read",
                 Self::LoginOpen => "login.open",
+                Self::SettingsList => "settings.list",
+                Self::SettingsGet => "settings.get",
+                Self::SettingsSet => "settings.set",
+                Self::AlarmList => "alarm.list",
+                Self::AlarmSave => "alarm.save",
+                Self::AlarmDelete => "alarm.delete",
+                Self::AlarmAnswer => "alarm.answer",
+                Self::DeviceOff => "device.off",
+                Self::BatteryRead => "battery.read",
+                Self::CardRead => "card.read",
+                Self::CardRelease => "card.release",
+                Self::CardUse => "card.use",
+                Self::CardMeasure => "card.measure",
+                Self::DeviceReset => "device.reset",
+                Self::DeviceWipe => "device.wipe",
             }
         }
 
@@ -3385,10 +4003,29 @@ pub mod oxi {
                 | Self::ScreenImage
                 | Self::AppGet
                 | Self::ConnectionList
-                | Self::LoginRead => Effect::Reads,
+                | Self::LoginRead
+                | Self::SettingsList
+                | Self::SettingsGet
+                | Self::AlarmList
+                | Self::BatteryRead
+                | Self::CardRead => Effect::Reads,
                 Self::TagRead | Self::LoginOpen => Effect::Listens,
-                Self::JobStop | Self::AppInstall | Self::ConnectionLeave => Effect::Changes,
-                Self::CardFormat | Self::AppDelete | Self::ConnectionForget => Effect::Replaces,
+                Self::JobStop
+                | Self::AppInstall
+                | Self::ConnectionLeave
+                | Self::SettingsSet
+                | Self::AlarmSave
+                | Self::AlarmAnswer
+                | Self::DeviceOff
+                | Self::CardRelease
+                | Self::CardUse
+                | Self::CardMeasure => Effect::Changes,
+                Self::CardFormat
+                | Self::AppDelete
+                | Self::ConnectionForget
+                | Self::AlarmDelete
+                | Self::DeviceReset
+                | Self::DeviceWipe => Effect::Replaces,
                 Self::ScreenChoose | Self::ScreenPress | Self::SignalSend => Effect::Sends,
             }
         }
@@ -3403,13 +4040,20 @@ pub mod oxi {
                 Self::AppInstall => Some(600000),
                 Self::AppDelete => Some(600000),
                 Self::ConnectionForget => Some(60000),
+                Self::BatteryRead => Some(5000),
+                Self::CardRead => Some(5000),
+                Self::CardRelease => Some(10000),
+                Self::CardUse => Some(10000),
+                Self::CardMeasure => Some(120000),
+                Self::DeviceReset => Some(60000),
+                Self::DeviceWipe => Some(600000),
                 _ => None,
             }
         }
 
         /// Whether only the person says yes to it, with a key of the device, however much the program may do.
         pub const fn needs_yes(self) -> bool {
-            matches!(self, Self::CardFormat | Self::ConnectionForget)
+            matches!(self, Self::CardFormat | Self::ConnectionForget | Self::DeviceReset | Self::DeviceWipe)
         }
     }
 
@@ -3440,6 +4084,21 @@ pub mod oxi {
                 Self::ConnectionForget(_) => Operation::ConnectionForget,
                 Self::LoginRead => Operation::LoginRead,
                 Self::LoginOpen => Operation::LoginOpen,
+                Self::SettingsList(_) => Operation::SettingsList,
+                Self::SettingsGet(_) => Operation::SettingsGet,
+                Self::SettingsSet(_) => Operation::SettingsSet,
+                Self::AlarmList => Operation::AlarmList,
+                Self::AlarmSave(_) => Operation::AlarmSave,
+                Self::AlarmDelete(_) => Operation::AlarmDelete,
+                Self::AlarmAnswer(_) => Operation::AlarmAnswer,
+                Self::DeviceOff => Operation::DeviceOff,
+                Self::BatteryRead => Operation::BatteryRead,
+                Self::CardRead => Operation::CardRead,
+                Self::CardRelease => Operation::CardRelease,
+                Self::CardUse => Operation::CardUse,
+                Self::CardMeasure => Operation::CardMeasure,
+                Self::DeviceReset => Operation::DeviceReset,
+                Self::DeviceWipe => Operation::DeviceWipe,
             })
         }
 
@@ -3447,6 +4106,7 @@ pub mod oxi {
         pub const fn target(&self) -> &'a str {
             match self {
                 Self::SignalSend(request) => request.path,
+                Self::SettingsSet(request) => request.key,
                 _ => "",
             }
         }

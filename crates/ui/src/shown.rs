@@ -40,6 +40,12 @@ impl<'a> Shown<'a> {
         self.eye.see(self.area, name, Seen::Prompt(prompt));
     }
 
+    /// How many steps were given, and never which ones. Only for a screen that is
+    /// [`is_only_for_person`](crate::Nature::is_only_for_person).
+    pub fn passcode(&mut self, name: &'static str, passcode: &Passcode<'_>) {
+        self.eye.see(self.area, name, Seen::Passcode(passcode));
+    }
+
     /// For a screen of this area. The registry gives it.
     pub fn of(&mut self, area: &'static str) -> Shown<'_> {
         Shown { eye: self.eye, area }

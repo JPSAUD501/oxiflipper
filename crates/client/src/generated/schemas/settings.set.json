@@ -1,0 +1,60 @@
+{
+  "name": "settings.set",
+  "description": "Changes a setting. What would let a program do more than the person did is refused.",
+  "effect": "CHANGES",
+  "isPlanned": true,
+  "tool": "settings_change",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "key": {
+        "type": "string",
+        "maxLength": 48
+      },
+      "value": {
+        "type": "string",
+        "maxLength": 96
+      },
+      "is_first": {
+        "type": "boolean",
+        "description": "Gives it the value that it came with, and `value` says nothing."
+      },
+      "was": {
+        "type": "string",
+        "maxLength": 96,
+        "description": "The value that you read. When it is another one by now, nothing is changed. Empty to change it anyway."
+      }
+    },
+    "required": [
+      "key"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "before": {
+        "type": "string",
+        "maxLength": 96
+      },
+      "after": {
+        "type": "string",
+        "maxLength": 96
+      },
+      "counts": {
+        "type": "string",
+        "enum": [
+          "AT_ONCE",
+          "NEXT_CONNECTION",
+          "NEXT_START"
+        ],
+        "description": "NEXT_CONNECTION: Whoever is connected goes on as before."
+      }
+    },
+    "required": [
+      "before",
+      "after",
+      "counts"
+    ]
+  }
+}

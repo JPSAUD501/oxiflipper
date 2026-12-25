@@ -42,12 +42,34 @@ impl Steps {
 }
 
 impl Code {
+    pub const SHORTEST: usize = SHORTEST;
+    pub const LONGEST: usize = LONGEST;
+
     /// Not with Back, which always leaves.
     pub fn new(keys: &[Key]) -> Option<Self> {
         let mut steps = Steps::default();
         keys.iter().for_each(|key| steps.push(*key));
         let is_code = (SHORTEST..=LONGEST).contains(&keys.len()) && !keys.contains(&Key::Back);
         is_code.then_some(Self(steps))
+    }
+
+    /// How many steps it has.
+    pub fn count(&self) -> usize {
+        self.0.count()
+    }
+
+    /// Whether these are its steps.
+    pub fn is(&self, keys: &[Key]) -> bool {
+        Self::new(keys).is_some_and(|other| other.0 == self.0)
+    }
+
+    /// For how long none is taken after so many wrong ones in a row, in milliseconds.
+    pub const fn wait_after(wrong: u32) -> u32 {
+        if wrong == 0 || !wrong.is_multiple_of(TRIES) {
+            return 0;
+        }
+        let longer = wrong / TRIES - 1;
+        WAIT << if longer < MOST_TIMES_LONGER { longer } else { MOST_TIMES_LONGER }
     }
 }
 

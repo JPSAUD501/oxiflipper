@@ -1728,6 +1728,9 @@ name = "oxiflipper-area-settings"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 

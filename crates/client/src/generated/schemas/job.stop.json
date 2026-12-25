@@ -405,6 +405,241 @@
           "connection_forget": {
             "type": "object",
             "properties": {}
+          },
+          "battery_read": {
+            "type": "object",
+            "properties": {
+              "percent": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "IN_USE",
+                  "CHARGING",
+                  "FULL",
+                  "HELD",
+                  "RESTING"
+                ],
+                "description": "HELD: The person wants no more in it than `charge_up_to`. RESTING: It is too low to be measured, and rests until it is not."
+              },
+              "millivolts": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "milliamps_in": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "What goes in while it charges, and what goes out while it does not."
+              },
+              "milliamps_out": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "tenths_of_a_degree": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "In tenths of a degree Celsius."
+              },
+              "is_below_zero": {
+                "type": "boolean"
+              },
+              "health_percent": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How much it can still hold of what it held when it was new."
+              },
+              "charge_up_to": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "In percent."
+              },
+              "on_for_seconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Since the device started."
+              }
+            },
+            "required": [
+              "percent",
+              "state",
+              "millivolts",
+              "milliamps_in",
+              "milliamps_out",
+              "tenths_of_a_degree",
+              "is_below_zero",
+              "health_percent",
+              "charge_up_to",
+              "on_for_seconds"
+            ]
+          },
+          "card_read": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "IN_USE",
+                  "RELEASED",
+                  "NOT_READ",
+                  "STARTING"
+                ],
+                "description": "RELEASED: The person may take it out. \"card.use\" takes it back. NOT_READ: It is there, and the device cannot read it. Nothing else is known of it. STARTING: It just came."
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "format": {
+                "type": "string",
+                "maxLength": 8,
+                "description": "Such as \"FAT32\"."
+              },
+              "kilobytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "free_kilobytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "maker": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "product": {
+                "type": "string",
+                "maxLength": 8
+              },
+              "revision": {
+                "type": "string",
+                "maxLength": 8,
+                "description": "Such as \"8.5\"."
+              },
+              "serial": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "\"card.format\" wants it, so that no other card is formatted."
+              },
+              "made_in_month": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "made_in_year": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "state",
+              "name",
+              "format",
+              "kilobytes",
+              "free_kilobytes",
+              "maker",
+              "product",
+              "revision",
+              "serial",
+              "made_in_month",
+              "made_in_year"
+            ]
+          },
+          "card_release": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "IN_USE",
+                  "RELEASED",
+                  "NOT_READ",
+                  "STARTING"
+                ],
+                "description": "RELEASED: The person may take it out. \"card.use\" takes it back. NOT_READ: It is there, and the device cannot read it. Nothing else is known of it. STARTING: It just came."
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "card_use": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "IN_USE",
+                  "RELEASED",
+                  "NOT_READ",
+                  "STARTING"
+                ],
+                "description": "RELEASED: The person may take it out. \"card.use\" takes it back. NOT_READ: It is there, and the device cannot read it. Nothing else is known of it. STARTING: It just came."
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "card_measure": {
+            "type": "object",
+            "properties": {
+              "speeds": {
+                "type": "array",
+                "maxItems": 6,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "block": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "How many bytes went at once."
+                    },
+                    "written": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "In bytes each second."
+                    },
+                    "read": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "block",
+                    "written",
+                    "read"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "speeds"
+            ]
+          },
+          "device_reset": {
+            "type": "object",
+            "properties": {}
+          },
+          "device_wipe": {
+            "type": "object",
+            "properties": {}
           }
         },
         "description": "What it found. A job that stopped halfway has what it got until then. An event does not carry it: ask with \"job.get\"."

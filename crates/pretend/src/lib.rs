@@ -26,6 +26,7 @@ mod air;
 mod cable;
 mod card;
 mod clock;
+mod machine;
 mod tasks;
 mod things;
 
@@ -33,6 +34,7 @@ pub use air::{Ear, Emitter, Play};
 pub use cable::Cable;
 pub use card::Card;
 pub use clock::Clock;
+pub use machine::Machine;
 pub use tasks::{Pause, Tasks, run};
 pub use things::{Battery, Person, Random, Said, Store};
 
@@ -48,6 +50,7 @@ pub struct Device {
     pub person: Person,
     pub battery: Battery,
     pub cable: Cable,
+    pub machine: Machine,
 }
 
 impl Device {
@@ -62,6 +65,7 @@ impl Device {
             person: Person::new(),
             battery: Battery::new(),
             cable: Cable::new(),
+            machine: Machine::new(clock.clone()),
             clock,
         }
     }

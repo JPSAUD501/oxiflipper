@@ -23,11 +23,6 @@
         "type": "boolean",
         "description": "Nothing that this device does is real."
       },
-      "battery_percent": {
-        "type": "integer",
-        "minimum": 0,
-        "maximum": 4294967295
-      },
       "is_charging": {
         "type": "boolean"
       },
@@ -47,18 +42,23 @@
       "is_stopped": {
         "type": "boolean",
         "description": "The person stopped this program with Back. It can only read until they let it go on, on the device."
+      },
+      "battery_percent": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
       }
     },
     "required": [
       "firmware",
       "version",
       "is_simulated",
-      "battery_percent",
       "is_charging",
       "has_card",
       "is_locked",
       "job",
-      "is_stopped"
+      "is_stopped",
+      "battery_percent"
     ]
   }
 }

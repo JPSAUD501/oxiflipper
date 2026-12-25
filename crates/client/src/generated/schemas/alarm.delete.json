@@ -1,0 +1,64 @@
+{
+  "name": "alarm.delete",
+  "description": "Deletes an alarm. The answer says which one it was, so it can be made again.",
+  "effect": "REPLACES",
+  "isPlanned": true,
+  "tool": "erase",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "number": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "number"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "number": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "From 1. When one is deleted, those after it go down by one."
+      },
+      "hour": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "minute": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "days": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "Such as \"mon tue wed thu fri sat sun\". Empty when it rings only once."
+      },
+      "is_off": {
+        "type": "boolean"
+      },
+      "rings_in": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many minutes there are until it rings. 0 when it is off."
+      }
+    },
+    "required": [
+      "number",
+      "hour",
+      "minute",
+      "days",
+      "is_off",
+      "rings_in"
+    ]
+  }
+}

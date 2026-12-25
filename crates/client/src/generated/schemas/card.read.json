@@ -1,0 +1,89 @@
+{
+  "name": "card.read",
+  "description": "Says what the SD card is, and how much is free on it.",
+  "effect": "READS",
+  "longestMs": 5000,
+  "isPlanned": true,
+  "tool": "settings_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "state": {
+        "type": "string",
+        "enum": [
+          "IN_USE",
+          "RELEASED",
+          "NOT_READ",
+          "STARTING"
+        ],
+        "description": "RELEASED: The person may take it out. \"card.use\" takes it back. NOT_READ: It is there, and the device cannot read it. Nothing else is known of it. STARTING: It just came."
+      },
+      "name": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "format": {
+        "type": "string",
+        "maxLength": 8,
+        "description": "Such as \"FAT32\"."
+      },
+      "kilobytes": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "free_kilobytes": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "maker": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "product": {
+        "type": "string",
+        "maxLength": 8
+      },
+      "revision": {
+        "type": "string",
+        "maxLength": 8,
+        "description": "Such as \"8.5\"."
+      },
+      "serial": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "\"card.format\" wants it, so that no other card is formatted."
+      },
+      "made_in_month": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "made_in_year": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "state",
+      "name",
+      "format",
+      "kilobytes",
+      "free_kilobytes",
+      "maker",
+      "product",
+      "revision",
+      "serial",
+      "made_in_month",
+      "made_in_year"
+    ]
+  }
+}
