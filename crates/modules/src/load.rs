@@ -3,13 +3,13 @@
 use core::future::Future;
 
 use embassy_futures::yield_now;
-use sha2::{Digest, Sha256};
+use oxiflipper_hash::Sha256;
 
 use crate::file::build_of;
 use crate::{Build, HEADER, Listed, Mover, NotAMove};
 
-/// How much is read and hashed before everything else gets a turn, in bytes. To hash it takes 40,000 instructions, which
-/// is 0.6 ms or a little more.
+/// How much is read and hashed before everything else gets a turn, in bytes. To hash it takes 50,000 instructions, which
+/// is 0.8 ms or a little more.
 const PIECE: usize = 512;
 
 /// Where the file comes from. This is all that loading asks of a card.
@@ -76,7 +76,7 @@ pub async fn read<B: Bytes>(
         left -= piece.len();
     }
     let is_over = file.read(&mut [0]).await.map_err(Refusal::Unread)? == 0;
-    if !(is_right && is_over && mover.is_done() && hash.finalize()[..] == listed.hash) {
+    if !(is_right && is_over && mover.is_done() && hash.finish() == listed.hash) {
         return Err(Refusal::Changed);
     }
     zeros.fill(0);

@@ -20,8 +20,8 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+use oxiflipper_hash::sha256;
 use oxiflipper_modules::{Build, Mover, header};
-use sha2::{Digest, Sha256};
 
 use crate::pack::Packed;
 
@@ -71,14 +71,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         modules.push((name, packed));
     }
 
-    let bodies: Vec<[u8; 32]> = modules.iter().map(|(_, packed)| Sha256::digest(packed.body()).into()).collect();
+    let bodies: Vec<[u8; 32]> = modules.iter().map(|(_, packed)| sha256(&[&packed.body()])).collect();
     let id = Build::of(&bodies);
     let mut manifest = format!("build {}\n", hex(&id.0));
     println!("{:12} {:>7} {:>7} {:>7} {:>7} {:>7}", "", "code", "fixed", "data", "zeros", "file");
     for (name, packed) in &modules {
         let file = [&header(id)[..], &packed.body()].concat();
         fs::write(folder.join(format!("{name}.mod")), &file)?;
-        let (hash, image) = (hex(&Sha256::digest(&file)), packed.image.len());
+        let (hash, image) = (hex(&sha256(&[&file])), packed.image.len());
         writeln!(manifest, "module {name} {hash} {image} {} {}", packed.zeros, packed.moves.len())?;
         let [code, fixed, data] = packed.sizes;
         println!("{name:12} {code:7} {fixed:7} {data:7} {:7} {:7}", packed.zeros, file.len());

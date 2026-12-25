@@ -9,8 +9,8 @@ publish.workspace = true
 
 [dependencies]
 object = { version = "0.40.0", default-features = false, features = ["elf", "read_core", "std"] }
+oxiflipper-hash.workspace = true
 oxiflipper-modules.workspace = true
-sha2 = { version = "0.11.0", default-features = false }
 
 [lints]
 workspace = true

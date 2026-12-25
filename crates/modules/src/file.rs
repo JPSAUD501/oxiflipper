@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use sha2::{Digest, Sha256};
+use oxiflipper_hash::Sha256;
 
 /// How a module starts, whatever build it is of.
 const MARK: [u8; 8] = *b"OXIFLIP\0";
@@ -22,7 +22,7 @@ impl Build {
             all.update(hash);
         }
         let mut short = [0; 16];
-        short.copy_from_slice(&all.finalize()[..16]);
+        short.copy_from_slice(&all.finish()[..16]);
         Self(short)
     }
 }

@@ -200,6 +200,10 @@ const DIFFERENT: &[(&str, &str, &str)] = &[
     ("a chain with a word that nobody knows", "", "script error in line 1"),
     ("a letter that the layout does not have", "", "script error in line 1"),
     ("hold a word that nobody knows", "", "script error in line 1"),
+    ("release a word that nobody knows", "01000004 01", "script error in line 2"),
+    ("globe with a word that nobody knows", "", "script error in line 1"),
+    // Letters that cannot be typed are left out, also when there are no others.
+    ("text by numbers with only a letter that it does not have", "", "done"),
     // It finds out halfway that this is not a number.
     ("number of a character with letters", "", "script error in line 1"),
     ("number of a character without a value", "", "script error in line 1"),

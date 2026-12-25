@@ -9,26 +9,27 @@ use embassy_stm32::{
     timer::low_level::{RoundTo, Timer},
 };
 
-pub struct Speaker {
-    timer: Timer<'static, TIM16>,
-    pin: Flex<'static>,
+/// Plays tones, with the parts of whoever has the speaker.
+pub struct Tones<'s> {
+    timer: Timer<'s, TIM16>,
+    pin: Flex<'s>,
 }
 
-impl Speaker {
-    pub fn new(timer: Peri<'static, TIM16>, pin: Peri<'static, PB8>) -> Self {
-        let mut speaker = Self { timer: Timer::new(timer), pin: Flex::new(pin) };
-        speaker.stop();
-        let timer = speaker.timer.regs_1ch_cmp();
+impl<'s> Tones<'s> {
+    pub fn new(timer: Peri<'s, TIM16>, pin: Peri<'s, PB8>) -> Self {
+        let mut tones = Self { timer: Timer::new(timer), pin: Flex::new(pin) };
+        tones.stop();
+        let timer = tones.timer.regs_1ch_cmp();
         timer.ccmr_output(0).modify(|w| {
             w.set_ocm(0, Ocm1ch::PwmMode1);
             w.set_ocpe(0, true);
         });
         timer.ccer().modify(|w| w.set_cce(0, true));
-        speaker.timer.set_moe(true);
-        speaker
+        tones.timer.set_moe(true);
+        tones
     }
 
-    /// Plays this tone as loud as it gets, until it is told to stop.
+    /// Plays this one as loud as it gets, until the next.
     pub fn play(&mut self, hertz: u16) {
         /// The timer, on this pin.
         const TIMER_16: u8 = 14;
@@ -43,8 +44,7 @@ impl Speaker {
         self.pin.set_as_af_unchecked(TIMER_16, AfType::output(OutputType::PushPull, Speed::Low));
     }
 
-    /// No current goes through it while the pin is low.
-    pub fn stop(&mut self) {
+    fn stop(&mut self) {
         self.pin.set_low();
         self.pin.set_as_output(Speed::Low);
         self.timer.stop();

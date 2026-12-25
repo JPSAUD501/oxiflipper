@@ -5,8 +5,8 @@
 
 use oxiflipper_client::{
     oxi::{Event, Message as Ours, event, message::Body},
-    pb::{CommandStatus as Status, Main, main::Content},
-    pb_app, pb_gui, pb_storage as storage, pb_system as system, result,
+    pb::{CommandStatus as Status, Empty, Main, main::Content},
+    pb_app, pb_desktop, pb_gui, pb_storage as storage, pb_system as system, result,
 };
 use oxiflipper_link::{Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, SessionId, Ticket};
 use oxiflipper_protocol::{
@@ -509,6 +509,29 @@ fn each_back_stops_another_program() {
 }
 
 #[test]
+fn one_program_writes_a_file_while_another_waits_for_a_long_answer() {
+    let mut device = Device::new();
+    let claude = device.paired();
+    let codex = device.paired_as("codex", [8; 16], ASKS);
+    assert_eq!(device.ask(claude, 2, "tag.read", json!({})), [Did::Start(1)]);
+    let sum = storage::Md5sumRequest { path: "/ext/update.tar".into() };
+    let sum = device.send(claude, old(3, Content::StorageMd5sumRequest(sum)));
+    assert!(matches!(sum[..], [Did::Do(_)]));
+
+    let ticket = device.starts_file(codex, 2);
+    let last = device.send(codex, write(2, false));
+    assert_eq!(last, [Did::Do(ticket)]);
+    device.done(&last);
+    assert_eq!(device.statuses(codex), [(2, Status::Ok)]);
+
+    // Neither was in the way of the other.
+    device.done(&sum);
+    assert_eq!(device.statuses(claude), [(2, Status::Ok), (3, Status::Ok)]);
+    device.ask(claude, 4, "job.get", json!({ "job": 1 }));
+    assert_eq!(device.replies(claude)[0].1["state"], "RUNNING");
+}
+
+#[test]
 fn an_app_tells_the_program_that_leads_it_how_it_is() {
     let mut device = Device::new();
     let id = device.paired();
@@ -646,7 +669,12 @@ fn a_device_that_locks_stops_the_job_and_hears_no_more() {
     let replies = device.replies(id);
     assert_eq!(replies[1].1["code"], "LOCKED");
     assert_eq!(replies[2].1, json!({ "version": 1, "is_paired": true, "is_locked": true, "boot": 7 }));
-    assert_eq!(device.link.open(ActorWay::Bluetooth, ASKS), None);
+    for way in [ActorWay::Bluetooth, ActorWay::Usb] {
+        assert_eq!(device.link.open(way, ASKS), None);
+        let allowed = device.link.open(way, Manners { asks: true, works_locked: true }).expect("a free place");
+        device.link.close(allowed);
+        device.settle();
+    }
 
     device.link.set_locked(false);
     assert!(matches!(device.ask(id, 5, "screen.look", json!({}))[..], [Did::Do(_)]));
@@ -802,17 +830,22 @@ fn a_file_that_lost_a_part_is_closed_and_answered_once() {
 
 #[test]
 fn a_file_that_is_left_halfway_is_closed_before_the_next_thing() {
-    let mut device = Device::new();
-    let id = device.paired();
-    let did = device.send(id, write(2, true));
-    let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
-    device.link.go_on(ticket);
-    let did = device.send(id, delete(3, "/ext/b"));
-    assert_eq!(did[0], Did::Abandon(ticket));
-    device.done(&did[1..]);
-    assert_eq!(device.statuses(id), [(2, Status::ErrorContinuousCommandInterrupted), (3, Status::Ok)]);
+    // Another file is another thing too.
+    for next in [delete(3, "/ext/b"), write(3, false)] {
+        let mut device = Device::new();
+        let id = device.paired();
+        let did = device.send(id, write(2, true));
+        let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
+        device.link.go_on(ticket);
+        let did = device.send(id, next);
+        assert_eq!(did[0], Did::Abandon(ticket));
+        device.done(&did[1..]);
+        assert_eq!(device.statuses(id), [(2, Status::ErrorContinuousCommandInterrupted), (3, Status::Ok)]);
+    }
 
     // A file is open and something else is being done when the link drops.
+    let mut device = Device::new();
+    let id = device.paired();
     let file = device.starts_file(id, 4);
     let did = device.send(id, key(5, 4, 1));
     let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
@@ -822,6 +855,65 @@ fn a_file_that_is_left_halfway_is_closed_before_the_next_thing() {
     assert_eq!(device.settle(), [Did::Abandon(file), Did::Abandon(ticket)]);
     assert_eq!(device.link.say(ticket, CommandStatus::Ok, SaidMainContent::Empty, false), Err(NotSaid::Gone));
     assert!(device.link.open(ActorWay::Usb, ASKS).is_some());
+}
+
+/// What `rpc_desktop.c`, `rpc_gui.c`, `rpc_system.c` and `rpc.c` of Momentum answer, in each state that they know.
+#[test]
+fn what_needs_nothing_of_the_device_is_answered_as_upstream_answers_it() {
+    let follow = Content::DesktopStatusSubscribeRequest(pb_desktop::StatusSubscribeRequest {});
+    let leave = Content::DesktopStatusUnsubscribeRequest(pb_desktop::StatusUnsubscribeRequest {});
+    let is_locked = Content::DesktopIsLockedRequest(pb_desktop::IsLockedRequest {});
+    let mirror = Content::GuiStartScreenStreamRequest(pb_gui::StartScreenStreamRequest {});
+    let mirror_no_more = Content::GuiStopScreenStreamRequest(pb_gui::StopScreenStreamRequest {});
+    let end_display = Content::GuiStopVirtualDisplayRequest(pb_gui::StopVirtualDisplayRequest {});
+    let mut device = Device::new();
+    let id = device.paired_as("claude", TOKEN, Manners { asks: true, works_locked: true });
+
+    let says = |device: &mut Device, content: &Content, status| {
+        assert_eq!(device.send(id, old(2, content.clone())), []);
+        assert_eq!(device.statuses(id), [(2, status)], "{content:?}");
+    };
+    let version = old(2, Content::SystemProtobufVersionRequest(system::ProtobufVersionRequest {}));
+    assert_eq!(device.send(id, version), []);
+    let version = system::ProtobufVersionResponse { major: 0, minor: 25 };
+    assert_eq!(device.received(id), [old(2, Content::SystemProtobufVersionResponse(version))]);
+
+    // A device that is not locked says so with an error.
+    says(&mut device, &is_locked, Status::Error);
+    says(&mut device, &leave, Status::Error);
+    says(&mut device, &follow, Status::Ok);
+    says(&mut device, &follow, Status::Error);
+    for locked in [true, false] {
+        device.link.set_locked(locked);
+        let status = Content::DesktopStatus(pb_desktop::Status { locked });
+        assert_eq!(device.received(id), [old(0, status)]);
+        says(&mut device, &is_locked, if locked { Status::Ok } else { Status::Error });
+    }
+    says(&mut device, &leave, Status::Ok);
+    device.link.set_locked(true);
+    assert_eq!(device.received(id), []);
+    device.link.set_locked(false);
+
+    says(&mut device, &mirror_no_more, Status::Ok);
+    says(&mut device, &mirror, Status::Ok);
+    says(&mut device, &mirror, Status::ErrorVirtualDisplayAlreadyStarted);
+    says(&mut device, &mirror_no_more, Status::Ok);
+
+    says(&mut device, &end_display, Status::ErrorVirtualDisplayNotStarted);
+    device.does(id, display(3));
+    assert_eq!(device.statuses(id), [(3, Status::Ok)]);
+    assert_eq!(device.send(id, display(4)), []);
+    assert_eq!(device.statuses(id), [(4, Status::ErrorVirtualDisplayAlreadyStarted)]);
+    assert_eq!(device.send(id, old(5, end_display)), [Did::EndDisplay]);
+    assert_eq!(device.statuses(id), [(5, Status::Ok)]);
+
+    // It hears that the session ends before that ends.
+    assert_eq!(device.send(id, old(6, Content::StopSession(Default::default()))), []);
+    let mut packet = [0; 64];
+    let length = device.link.take(id, &mut packet);
+    let said = Main::decode_length_delimited(&packet[..length]).expect("a message");
+    assert_eq!((said.command_id, said.command_status()), (6, Status::Ok));
+    assert_eq!(device.settle(), [Did::Close(id)]);
 }
 
 #[test]
@@ -881,6 +973,8 @@ fn a_message_that_is_not_understood_ends_nothing_and_one_that_is_none_ends_the_s
     device.send(id, old(4, Content::SystemPingResponse(system::PingResponse { data: vec![] })));
     device.send(id, old(5, Content::SystemFactoryResetRequest(system::FactoryResetRequest {})));
     device.send(id, key(6, 6, 0));
+    // Only a file comes in parts.
+    device.send(id, Main { has_next: true, ..old(7, Content::SystemPingRequest(Default::default())) });
     let unknown = Status::ErrorNotImplemented;
     let expected = [
         (2, Status::ErrorInvalidParameters),
@@ -888,20 +982,71 @@ fn a_message_that_is_not_understood_ends_nothing_and_one_that_is_none_ends_the_s
         (4, unknown),
         (5, unknown),
         (6, Status::ErrorInvalidParameters),
+        (7, Status::ErrorInvalidParameters),
     ];
     assert_eq!(device.statuses(id), expected);
     // The same for ours: an operation of a newer program.
     device.send_bytes(id, &[10, 0x08, 7, 0xE2, 0x12, 5, 0x0A, 3, 0x9A, 0x06, 0]);
     assert_eq!(device.replies(id), [(7, json!({ "code": "UNSUPPORTED", "retry": "NEVER", "job": 0 }))]);
 
-    // Its answer goes out first, and nothing more is heard.
-    assert_eq!(device.send_bytes(id, &[3, 0x2A, 9, 0]), []);
-    assert_eq!(device.send(id, delete(8, "/ext/a")), []);
-    let mut room = [0; 64];
-    let length = device.link.take(id, &mut room);
-    let said = Main::decode_length_delimited(&room[..length]).expect("a message");
-    assert_eq!((said.command_id, said.command_status()), (0, Status::ErrorDecode));
-    assert_eq!(device.settle(), [Did::Close(id)]);
+    // One that is cut, and one with nothing in it. Its answer goes out first, and nothing more is heard.
+    for none in [&[3, 0x2A, 9, 0][..], &[2, 0x08, 9]] {
+        let id = device.paired();
+        assert_eq!(device.send_bytes(id, none), []);
+        assert_eq!(device.send(id, delete(8, "/ext/a")), []);
+        let mut room = [0; 64];
+        let length = device.link.take(id, &mut room);
+        let said = Main::decode_length_delimited(&room[..length]).expect("a message");
+        assert_eq!((said.command_id, said.command_status()), (0, Status::ErrorDecode));
+        assert_eq!(device.settle(), [Did::Close(id)]);
+    }
+}
+
+/// What Momentum's own test sends to a session (`test_ping` and `test_rpc_feed_rubbish`), and what it expects of one.
+#[test]
+fn pings_and_rubbish_are_answered_as_upstream_answers_them() {
+    let data = |command_id: u32| command_id.to_le_bytes().to_vec();
+    let ping = |id| old(id, Content::SystemPingRequest(system::PingRequest { data: data(id) }));
+    let pong = |id| old(id, Content::SystemPingResponse(system::PingResponse { data: data(id) }));
+    let failed = |id, status: Status| Main { command_status: status.into(), ..old(id, Content::Empty(Empty {})) };
+    let numbers = [0, 1, 0, 500, u32::MAX, 700, 1];
+    let answered = (numbers.map(ping).to_vec(), numbers.map(pong).to_vec());
+    let not_for_a_device = [8, 9].map(|id| failed(id, Status::ErrorNotImplemented)).to_vec();
+    for (rubbish, length, (before, mut expected)) in [
+        (&b"\x12\x30rubbi\x42sh\0"[..], 50, (vec![], vec![])),
+        (b"\x02\x02\x02\x05\x99\x01\0", 30, (vec![ping(2)], vec![pong(2)])),
+        (b"\x99\x02\x02\x05\x99\x01\0", 300, answered),
+        (b"\x01\x99\x02\x05\x99\x01\0", 300, (vec![], vec![])),
+        (b"\x12\x30rubbi\x42sh\0", 50, (vec![pong(8), pong(9)], not_for_a_device)),
+    ] {
+        let mut device = Device::new();
+        let (id, other) = (device.paired(), device.paired_as("another", [8; 16], ASKS));
+        for main in before {
+            assert_eq!(device.send(id, main), []);
+        }
+        let rubbish: Vec<u8> = rubbish.iter().copied().cycle().take(length).collect();
+        assert_eq!(device.send_bytes(id, &rubbish), []);
+        assert_eq!(device.send(id, ping(3)), []);
+
+        let (mut bytes, mut packet, mut did) = (Vec::new(), [0; 64], Vec::new());
+        while did.is_empty() {
+            let length = device.link.take(id, &mut packet);
+            bytes.extend_from_slice(&packet[..length]);
+            did = device.settle();
+        }
+        assert_eq!(did, [Did::Close(id)]);
+        let mut bytes = bytes.as_slice();
+        let said: Vec<Main> = std::iter::from_fn(|| {
+            (!bytes.is_empty()).then(|| Main::decode_length_delimited(&mut bytes).expect("a message"))
+        })
+        .collect();
+        expected.push(failed(0, Status::ErrorDecode));
+        assert_eq!(said, expected);
+
+        // Nobody else hears of it.
+        device.send(other, ping(4));
+        assert_eq!(device.received(other), [pong(4)]);
+    }
 }
 
 #[test]

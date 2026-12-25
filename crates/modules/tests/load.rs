@@ -5,8 +5,8 @@
 #![allow(clippy::unwrap_used, reason = "a test that cannot go on has failed")]
 
 use embassy_futures::block_on;
+use oxiflipper_hash::sha256;
 use oxiflipper_modules::{Build, Bytes, HEADER, Listed, Moves, Refusal, header, read};
-use sha2::{Digest, Sha256};
 
 const BASE: u32 = 0x2001_E008;
 const BUILD: Build = Build([7; 16]);
@@ -45,7 +45,7 @@ fn module() -> (Listed, Vec<u8>) {
     Moves::Whole.write(0, |word| moves.extend(word.to_le_bytes()));
     Moves::Whole.write(40_000, |word| moves.extend(word.to_le_bytes()));
     let file = [&header(BUILD)[..], &image, &moves].concat();
-    let hash = Sha256::digest(&file).into();
+    let hash = sha256(&[&file]);
     let listed = Listed { name: "test", hash, image: image.len() as u32, zeros: 24, moves: moves.len() as u32 };
     (listed, file)
 }
