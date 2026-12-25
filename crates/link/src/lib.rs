@@ -1462,6 +1462,7 @@ pub(crate) const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::Locked
         | ProblemCode::NotFound
         | ProblemCode::Exists
+        | ProblemCode::TooManyOpen
         | ProblemCode::Changed
         | ProblemCode::NoCard
         | ProblemCode::Full => ProblemRetry::AfterChange,

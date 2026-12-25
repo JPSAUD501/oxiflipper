@@ -61,7 +61,10 @@ What it can do and what it is refused is in [Agents](../architecture/agents.md#t
 - **To choose a row goes through the list at once.** No picture is drawn for the rows on the way, as nobody reads them.
 - **A text that is too long for an answer has "…" in the middle.** Both ends are kept, because the names of two files are often the same until the last letter.
 - **What it does is not for the person's next key.** A key that they were about to press as the screen changed does nothing for 300 ms, as with everything that changes by itself.
-- **Back stops it at once,** however long its work goes on and for two seconds after, and does not leave the screen, too. Held, it still opens the panel. Who sees the device do something by itself reaches for Back, and may be a moment late. For ten seconds nothing that it asks for is done.
+- **Each thing that goes on belongs to who asked for it, and has that with it.** A command that waits and a job say so themselves. What goes on by itself, such as listening or reading a folder, belongs to who opened that screen or began it there. When something of an agent was over it and it begins again, it is still the person's, and the other way round. Nothing goes by who acted last.
+- **Back stops it at once, and takes all that it has in one step** as the key goes down: the command that nobody took yet, its job, and what would go on by itself on each screen that it opened. So whatever ends in that moment, nothing of it begins after. What the screen says about itself is not asked for that, as a screen that only reads does not say that it is at work. What the person does on the screen that it used stops too.
+- **That one Back does not leave the screen, too.** It counts for an agent that acts, and for two seconds after: who sees the device do something by itself reaches for Back, and may be a moment late. Held, it still opens the panel. After it nothing of the agent is left that could take another Back, so the next one is the person's and leads on. For ten seconds nothing that the agent asks for is done.
+- **What an agent began does not go on after the lock,** as only Back opens it.
 
 ## In the dark
 

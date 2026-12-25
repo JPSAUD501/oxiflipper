@@ -33,8 +33,9 @@ pub trait App {
     fn end(&mut self) -> Change;
 
     /// The person stops the work, or says no to the question. It also comes when the work is over and the screen still
-    /// wants it. What was found so far stays on the screen. When there is nothing to keep, it goes one step back. After
-    /// this, [`App::work`] is another one or none.
+    /// wants it, and when the person stopped the program that asked for the work, also where [`App::nature`] does not say
+    /// that anything goes on. What was found so far stays on the screen. When there is nothing to keep, it goes one step
+    /// back. After this, [`App::work`] is another one or none.
     fn stop(&mut self) -> Change;
 
     /// To the first screen, where nothing goes on.

@@ -723,6 +723,10 @@ impl Area for Infrared {
         }
     }
 
+    fn is_unsaved(&self) -> bool {
+        matches!(self.keys, Keys::Learned(_)) && self.keys.count() > 0
+    }
+
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
         const TV: &str = "/ext/infrared/TV da sala.ir";
         let saved = |names: &[&str]| {

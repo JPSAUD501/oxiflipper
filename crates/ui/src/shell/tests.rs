@@ -1278,6 +1278,19 @@ fn back_stops_the_program_and_keeps_it_out_for_a_while() {
     assert_eq!(shell.press_key(0, Key::Down, false), Ok(()));
 }
 
+/// A program that locks the device does not take the key of the lock away.
+#[test]
+fn a_program_that_locks_the_device_leaves_back_to_the_person() {
+    let mut shell = shell(Screen::Home);
+    shell.settings.code = Code::new(&[Key::Up, Key::Down, Key::Up, Key::Down]);
+    assert_eq!(shell.press_key(0, Key::Back, true), Ok(()));
+    // The first row of the panel is the lock.
+    assert_eq!(shell.press_key(0, Key::Ok, false), Ok(()));
+    assert!(shell.is_locked());
+    [Key::Back, Key::Up, Key::Down, Key::Up, Key::Down].into_iter().for_each(|key| press(&mut shell, key));
+    assert!(!shell.is_locked());
+}
+
 /// A program that reads the screen again and again has to know when it says something new, and only then.
 #[test]
 fn a_screen_has_a_new_number_when_it_says_something_else() {

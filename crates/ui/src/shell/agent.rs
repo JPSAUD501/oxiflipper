@@ -102,7 +102,7 @@ impl<A: App> Shell<A> {
         let work = self.app.work().filter(|work| work.effect() <= effect);
         debug_assert!(work.is_some(), "its screen does not do what it was asked for");
         let work = work.ok_or(ProblemCode::Failed)?;
-        Ok(self.give(number, Pending { work, is_command: false, is_asked_for: false }))
+        Ok(self.give(number, Pending { work, by: By::Agent, is_command: false, is_asked_for: false }))
     }
 
     /// Opens a screen by its name, or the one for a file, without going through the menus. Nothing is sent by it. What it
@@ -125,8 +125,10 @@ impl<A: App> Shell<A> {
         if self.is_covered() || self.app.nature().goes_on() {
             return Err(ProblemCode::Busy);
         }
+        let before = self.before();
         let change = begin(&mut self.app, &mut self.settings, self.now)?;
         self.acts();
+        self.asked(By::Agent, &before, change);
         self.follow_touch(change, effect >= Effect::Sends);
         self.pending = None;
         self.settle();
@@ -142,7 +144,7 @@ impl<A: App> Shell<A> {
             return Err(ProblemCode::Locked);
         }
         let says = self.app.nature().says;
-        if self.scene.is_some() || self.fingers.keys.is_down() || says == Says::Critical {
+        if self.scene.is_some() || self.fingers.is_any_down() || says == Says::Critical {
             return Err(ProblemCode::Busy);
         }
         if says == Says::Asking && !self.is_covered() {
@@ -162,7 +164,7 @@ impl<A: App> Shell<A> {
                 self.press_as_program(Touch::Hold(Key::Ok))?;
                 // The key comes up at once. What it began goes out whole, as for a short tap.
                 let pending = self.pending.take();
-                self.act(Touch::Release(Key::Ok), Does::default());
+                self.act(Touch::Release(Key::Ok), Does::default(), By::Agent);
                 self.end_with_the_key();
                 self.pending = pending;
                 Ok(())
@@ -184,14 +186,13 @@ impl<A: App> Shell<A> {
     fn act_as_program(&mut self, touch: Touch, does: Does) {
         self.sent = None;
         self.acts();
-        self.act(touch, does);
+        self.act(touch, does, By::Agent);
         // Nothing that the person was about to press was for this.
         self.settle();
         self.fingers.forget();
     }
 
     fn acts(&mut self) {
-        self.doer = By::Agent;
         (self.acted, self.lit, self.is_stale) = (Some(self.now), Some(self.now), true);
     }
 }

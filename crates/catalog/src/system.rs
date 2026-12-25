@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::Touch;
-use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request};
-use oxiflipper_ui::{
-    App, Area, Card, Change, Nature, Place, Returned, Route, Settings, Shown, Step, To, Told, Work as _,
-};
+use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
+use oxiflipper_ui::{App, Area, Card, Change, Nature, Place, Returned, Route, Settings, Shown, Step, To, Told};
 
 use crate::{CARDS, First, Found, Here, Home, Options, Work};
 
 /// How many areas are open at once, over the first screen.
 pub const OPEN: usize = 3;
+const _: () = assert!(OPEN < Place::MOST, "the shell does not know whose each of them is");
 /// The most memory that one area may have, in bytes. All of them take the room of the largest, for each one that is open.
 pub(crate) const LARGEST: usize = 4096;
 /// The same for what the works of an area keep: the timings of a long signal, or the dump of a card of 4 KB, with what
@@ -26,8 +25,8 @@ pub struct System {
     over: [Option<(u32, Here)>; OPEN],
     /// How many have opened so far.
     openings: u32,
-    /// A program opened the last one, nobody did anything on it since, and it has nothing that would be lost. The next
-    /// one that a program opens takes its place.
+    /// A program opened the last one, and nobody did anything on it since. The next one that a program opens takes its
+    /// place, unless something would be lost with it.
     is_asked: bool,
     /// Whoever keeps the settings reads them here, and fills them before the shell gets this.
     pub options: Options,
@@ -57,6 +56,7 @@ pub(crate) trait Screens {
     fn work(&self) -> Option<Work>;
     fn begins(&mut self, work: &Work);
     fn heard(&mut self, work: &Work, told: Told<Found>) -> Step;
+    fn is_unsaved(&self) -> bool;
     fn found(&self) -> JobFound<'_>;
 }
 
@@ -72,7 +72,7 @@ impl System {
         First::scenes(&mut |words, first| give(words, Self { first, ..Self::default() }));
         Here::scenes(&mut |words, here| {
             let mut system = Self::default();
-            system.over[0] = Some((1, here));
+            system.put(0, here, false);
             give(words, system);
         });
     }
@@ -100,9 +100,9 @@ impl System {
 
     /// Where the next one that opens goes. One that a program asks for takes the place of the last one that it asked for.
     fn free(&self, is_asking: bool) -> Result<usize, ProblemCode> {
-        let at = self.depth() - usize::from(is_asking && self.is_asked);
+        let at = self.depth() - usize::from(is_asking && self.is_asked && !self.top().is_unsaved());
         // To go back makes room.
-        if at < OPEN { Ok(at) } else { Err(ProblemCode::Busy) }
+        if at < OPEN { Ok(at) } else { Err(ProblemCode::TooManyOpen) }
     }
 
     /// `at` is from [`System::free`], asked before the area is made, so that nothing changes when there is no room.
@@ -127,6 +127,10 @@ impl System {
         let to = to.unwrap_or(if entry.is_empty() { To::Start } else { To::Entry(entry) });
         if area == Home::CARD.name {
             // The first screen is there already, under what is open. So to go there closes all of that, as "Go home" does.
+            // The person sees what they throw away with that, and whoever says a name does not.
+            if self.over.iter().flatten().any(|(_, here)| here.is_unsaved()) {
+                return Err(ProblemCode::Busy);
+            }
             let first = First::open(area, to, &mut self.options, settings, now).ok_or(ProblemCode::NotFound)?;
             self.home();
             self.first = first;
@@ -228,8 +232,6 @@ impl App for System {
     }
 
     fn heard(&mut self, work: &Work, told: Told<Found>) -> Change {
-        // What was heard or read from a card does not come again when somebody asks for it, as a file does.
-        self.is_asked &= !matches!(told, Told::Found(_)) || work.effect() <= Effect::Reads;
         let step = self.top_mut().0.heard(work, told);
         self.follow_here(step)
     }
@@ -523,6 +525,12 @@ macro_rules! screens {
                         told.map_or(stay, |told| ::oxiflipper_ui::Area::heard(area, work, told))
                     })*
                     _ => ::oxiflipper_ui::Change::Stay.into(),
+                }
+            }
+
+            fn is_unsaved(&self) -> bool {
+                match self {
+                    $(Self::$Name(area) => ::oxiflipper_ui::Area::is_unsaved(area),)*
                 }
             }
 

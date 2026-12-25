@@ -124,9 +124,9 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 
 **A revision is another one only when the screen says something else,** also in a row that the agent did not read. A name that goes by and a wave that moves do not count. An agent chooses a row of the revision that it read, and is refused with `CHANGED` when the person got there first. It chooses by the place of the row, in one step, so nothing gets in between.
 
-**The person comes first.** While a key is down the agent gets `BUSY`, and on a locked device `LOCKED`. A question that only the person can answer gives `REFUSED`: an agent never says yes to a pairing or to what a mod may do.
+**The person comes first.** While a finger is on any key the agent gets `BUSY`, and on a locked device `LOCKED`. A question that only the person can answer gives `REFUSED`: an agent never says yes to a pairing or to what a mod may do.
 
-**The display says who acts.** Dashes go round the edge of whatever is there, over nothing that can be read, for as long as the agent does something, and for two seconds after. A Back in that time stops the agent and the work that goes on, and does not leave the screen. For ten seconds the agent then gets `STOPPED_BY_PERSON` for all but reading, so what tries again by itself does not undo the Back. After that it may act again, and the person has nothing to switch on.
+**The display says who acts.** Dashes go round the edge of whatever is there, over nothing that can be read, for as long as the agent does something, and for two seconds after. A Back in that time stops the agent and the work that goes on, and does not leave the screen. The next one does, as [nothing of the agent is left](../design/shell.md#a-paired-agent) by then. For ten seconds the agent then gets `STOPPED_BY_PERSON` for all but reading, so what tries again by itself does not undo the Back. After that it may act again, and the person has nothing to switch on.
 
 Still missing:
 

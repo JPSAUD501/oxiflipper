@@ -557,7 +557,7 @@ pub mod problem {
         NotAnswered = 4,
         /// The device is locked.
         Locked = 5,
-        /// Something else is going on. When it is a job, `job` says which.
+        /// Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which.
         Busy = 6,
         /// What was asked makes no sense.
         Invalid = 7,
@@ -583,6 +583,8 @@ pub mod problem {
         Failed = 17,
         /// There is something with that name already.
         Exists = 18,
+        /// Too many screens are open on the device, one over the other. Go back first, and then ask again.
+        TooManyOpen = 19,
     }
     impl Code {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -610,6 +612,7 @@ pub mod problem {
                 Self::Region => "REGION",
                 Self::Failed => "FAILED",
                 Self::Exists => "EXISTS",
+                Self::TooManyOpen => "TOO_MANY_OPEN",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -634,6 +637,7 @@ pub mod problem {
                 "REGION" => Some(Self::Region),
                 "FAILED" => Some(Self::Failed),
                 "EXISTS" => Some(Self::Exists),
+                "TOO_MANY_OPEN" => Some(Self::TooManyOpen),
                 _ => None,
             }
         }

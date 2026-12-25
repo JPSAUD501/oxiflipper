@@ -184,8 +184,8 @@ pub enum Returned<'a> {
     Left,
     /// The path of what the person picked.
     Picked(&'a str),
-    /// It did not open. [`ProblemCode::NotFound`] is for what this device does not have, and [`ProblemCode::Busy`] for
-    /// too many areas that are open already.
+    /// It did not open. [`ProblemCode::NotFound`] is for what this device does not have, and
+    /// [`ProblemCode::TooManyOpen`] for too many areas that are open already.
     NotOpened(ProblemCode),
 }
 
@@ -246,6 +246,10 @@ pub trait Area: Sized {
         Change::Returned.into()
     }
 
+    /// Whether something in here would be lost with it, and does not come again when somebody asks for it: a remote that
+    /// was learned, a card that was read, a text that was typed. No program closes the area then.
+    fn is_unsaved(&self) -> bool;
+
     /// One of the operations of its card. The area opens where its screen shows that, with the same work as if the person
     /// had gone there.
     fn ask(_: &Request<'_>, _: &mut Around<'_, Self::Options>) -> Result<Self, ProblemCode> {
@@ -290,6 +294,10 @@ impl Area for Planned {
     }
 
     fn touch(&mut self, _: Touch, _: bool, _: &mut Around<'_, NoOptions>) -> Step {
+        match *self {}
+    }
+
+    fn is_unsaved(&self) -> bool {
         match *self {}
     }
 

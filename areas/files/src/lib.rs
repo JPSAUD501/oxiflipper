@@ -243,6 +243,10 @@ impl Area for Files {
         Change::Opened.into()
     }
 
+    fn is_unsaved(&self) -> bool {
+        false
+    }
+
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
         let folder = || Line::of("/ext/infrared");
         let list = |names: &[(&str, bool)]| {

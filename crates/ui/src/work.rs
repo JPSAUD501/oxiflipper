@@ -76,6 +76,8 @@ pub struct Order<W> {
     /// jobs.
     pub number: u32,
     pub work: W,
+    /// Who asked for it, also when it begins again after something was over its screen.
+    pub by: By,
     /// There is none for what only reads or listens.
     pub permit: Option<Permit>,
     /// Whose it is, for [`Rooms::of`].
@@ -88,6 +90,11 @@ pub struct Place {
     pub at: usize,
     /// It is never 0 for an area that is open over the first screen.
     pub opening: u32,
+}
+
+impl Place {
+    /// How many there can be at once, with the first screen.
+    pub const MOST: usize = 4;
 }
 
 /// What the works of the open areas keep, one room for each area. Whoever does the work has it, because a screen never
