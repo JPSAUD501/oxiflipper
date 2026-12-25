@@ -19,7 +19,7 @@ use std::{
 
 use oxiflipper_client::Address;
 use oxiflipper_design::Key;
-use oxiflipper_link::SessionId;
+use oxiflipper_link::{REFUSED_FOR, SessionId};
 
 pub use device::{Act, Flipper, Notice};
 
@@ -226,12 +226,11 @@ impl Board {
 }
 
 /// What the person can type where the device was started, and what it does.
-pub const WORDS: [(&str, &str); 13] = [
+pub const WORDS: [(&str, &str); 12] = [
     ("yes, no", "answers the question of a program"),
     ("back", "stops the program that acts, or goes back"),
     ("up, down, left, right, ok", "presses a key"),
     ("hold ok, hold back", "holds a key"),
-    ("go on", "lets the programs go on that Back stopped"),
     ("lock", "locks the device; hold back opens it again"),
     ("forget", "takes back every pairing"),
     ("card out, card in", "takes the SD card out, and puts it in again"),
@@ -258,7 +257,6 @@ impl FromStr for Act {
         Ok(match text {
             "yes" => Self::Yes,
             "no" => Self::No,
-            "go on" => Self::LetGoOn,
             "lock" => Self::Lock,
             "forget" => Self::Forget,
             "card out" => Self::TakeCard,
@@ -289,7 +287,13 @@ impl fmt::Display for Notice {
             Self::AsksNoMore => to.write_str("Nobody asks any more."),
             Self::Acts(program) if program.is_empty() => to.write_str("Nobody acts any more."),
             Self::Acts(program) => write!(to, "\"{program}\" acts. back stops it."),
-            Self::Stopped(program) => write!(to, "\"{program}\" was stopped. It can only read until you say: go on"),
+            Self::Stopped(program) => {
+                write!(
+                    to,
+                    "\"{program}\" was stopped. For {} seconds it can only read, and it hears that you did it.",
+                    REFUSED_FOR / 1_000
+                )
+            }
             Self::Started { job, operation } => write!(to, "Job {job} started: {operation}."),
             Self::Ended { job } => write!(to, "Job {job} ended."),
         }

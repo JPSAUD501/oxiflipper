@@ -56,6 +56,8 @@ fn a_script_knows_how_it_ended() {
         reads.join().expect("it does not panic")
     });
     assert_eq!((stopped.0, &stopped.1["state"]), (Some(5), &json!("STOPPED")));
+    let (code, said) = json_of(&bench, &["job", "get", "1"]);
+    assert_eq!((code, &said["problem"]), (Some(5), &stopped.1["problem"]));
 }
 
 #[test]

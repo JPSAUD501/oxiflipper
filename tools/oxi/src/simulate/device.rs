@@ -58,8 +58,6 @@ pub enum Act {
     No,
     Press(Key),
     Hold(Key),
-    /// The programs that were stopped may go on.
-    LetGoOn,
     /// Takes back every pairing.
     Forget,
     Lock,
@@ -215,7 +213,6 @@ impl Flipper {
                 self.shell.down(key, now);
                 self.held = Some((key, self.now + HELD));
             }
-            Act::LetGoOn => self.link.let_go_on(),
             Act::Forget => {
                 let programs: Vec<Program> =
                     self.link.pairings().iter().flatten().map(|pairing| pairing.program).collect();
@@ -241,7 +238,7 @@ impl Flipper {
 
     fn stops(&mut self) -> bool {
         let acting = self.link.acting();
-        let has_stopped = self.link.stop();
+        let has_stopped = self.link.stop(self.now);
         if let Some(who) = acting.filter(|_| has_stopped) {
             self.notices.push(Notice::Stopped(who.program.as_str().into()));
         }
@@ -506,7 +503,7 @@ impl Answer {
             }
             Content::Unsupported => {
                 let (code, retry) = (ProblemCode::Unsupported, ProblemRetry::Never);
-                return link.reply(ticket, Reply::Problem(Problem { code, retry, job: 0 }));
+                return link.reply(ticket, Reply::Problem(Problem { code, retry, ..Problem::default() }));
             }
         };
         link.say(ticket, self.status, content, self.has_more)
