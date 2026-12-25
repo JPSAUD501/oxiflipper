@@ -1,0 +1,59 @@
+{
+  "name": "file.move",
+  "description": "Puts a file or a folder in another place, or gives it another name. The mark of a favorite goes with it.",
+  "effect": "CHANGES",
+  "longestMs": 600000,
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "to": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "The whole path that it gets, with its name."
+      },
+      "on_taken": {
+        "type": "string",
+        "enum": [
+          "REFUSE",
+          "NUMBER",
+          "REPLACE"
+        ],
+        "description": "REFUSE: Nothing changes, and the answer is EXISTS. NUMBER: It gets the next free name, such as \"gate 2.sub\". The answer has it. REPLACE: What was there goes to the trash."
+      },
+      "merge": {
+        "type": "boolean",
+        "description": "When there is a folder with that name, what is in this one goes into it. A file whose name is taken there gets a number."
+      }
+    },
+    "required": [
+      "path",
+      "to"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "Where it is now."
+      },
+      "renamed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many got a number when two folders became one."
+      }
+    },
+    "required": [
+      "path",
+      "renamed"
+    ]
+  }
+}

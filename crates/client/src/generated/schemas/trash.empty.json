@@ -1,0 +1,39 @@
+{
+  "name": "trash.empty",
+  "description": "Deletes one thing in the trash for good, or all of them.",
+  "effect": "REPLACES",
+  "longestMs": 1800000,
+  "tool": "files_replace",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "0 is all of them."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "freed_kilobytes": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "left": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many things are still in the trash."
+      }
+    },
+    "required": [
+      "freed_kilobytes",
+      "left"
+    ]
+  }
+}

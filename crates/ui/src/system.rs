@@ -407,8 +407,9 @@ impl<R: Registry> App for System<R> {
         let target = request.target();
         let mut cards = Self::cards().filter(|card| card.operations.contains(&operation)).peekable();
         cards.peek().ok_or(ProblemCode::Unsupported)?;
-        // Two areas may do the same, each with its own files.
-        let card = cards.find(|card| target.is_empty() || card.opens(target)).ok_or(ProblemCode::Invalid)?;
+        // Two areas may do the same, each with its own files. One that opens no kind of its own does it with any.
+        let takes = |card: &&Card| target.is_empty() || card.files.is_empty() || card.opens(target);
+        let card = cards.find(takes).ok_or(ProblemCode::Invalid)?;
         let room = self.room(true)?;
         let here = R::Here::ask(card.name, request, &mut With { options: &mut self.options, device })?;
         Ok(self.put(room, here, true))

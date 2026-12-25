@@ -13,8 +13,11 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod copy;
 mod folders;
+mod tar;
 mod trash;
 
+pub use copy::{End, copy, has_something, merge, move_to, unpack};
 pub use folders::{Measured, Seen, Walk, clear, family, find_free, is_taken, join, make_way, measure, split};
 pub use trash::{Back, FOLDER, Kept, MOST, Put, Totals, Who, empty, page, put, read, remove, restore, room, totals};

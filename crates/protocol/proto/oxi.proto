@@ -12,6 +12,7 @@ syntax = "proto3";
 package oxi;
 
 import "oxi_card.proto";
+import "oxi_files.proto";
 import "oxi_options.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
@@ -45,6 +46,15 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
+    FileFind file_find = 16;
+    FileTree file_tree = 17;
+    FileCopy file_copy = 18;
+    FileMove file_move = 19;
+    FileUnpack file_unpack = 20;
+    FileDelete file_delete = 21;
+    TrashList trash_list = 22;
+    TrashRestore trash_restore = 23;
+    TrashEmpty trash_empty = 24;
   }
 }
 
@@ -225,6 +235,15 @@ message Job {
       TagReadResult tag_read = 13;
       SignalSendResult signal_send = 14;
       CardFormatResult card_format = 15;
+      FileRows file_find = 16;
+      FileRows file_tree = 17;
+      FileCopyResult file_copy = 18;
+      FileMoveResult file_move = 19;
+      FileUnpackResult file_unpack = 20;
+      FileDeleteResult file_delete = 21;
+      FileRows trash_list = 22;
+      TrashRestoreResult trash_restore = 23;
+      TrashEmptyResult trash_empty = 24;
     }
   }
 

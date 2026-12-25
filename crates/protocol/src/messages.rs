@@ -1551,6 +1551,297 @@ pub mod oxi {
         }
     }
 
+    /// As many as there is room for in one answer.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileRows<'a> {
+        /// One to a line: when it was last changed, its size in bytes or "folder", and its path, with a space between them. As in "2026-12-25T14:30 1204 /ext/subghz/gate.sub". A path can have spaces.
+        pub rows: &'a str,
+        /// Ask again with this number in `from` for those that come after. 0 when these were the last ones.
+        pub next: u32,
+    }
+
+    impl Write for FileRows<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.rows, 400);
+            to.number(2, u64::from(self.next));
+        }
+    }
+
+    /// Looks for files and folders by a part of their name. Upper and lower case are the same, and so is a letter with an accent and without it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileFind<'a> {
+        pub text: &'a str,
+        /// It looks in this folder and in all that are in it. Without one, on the whole card.
+        pub folder: &'a str,
+        pub from: u32,
+    }
+
+    impl<'a> Read<'a> for FileFind<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.text = value.text(64)?,
+                2 => self.folder = value.text(255)?,
+                3 => self.from = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Lists a folder with all that is in it, however deep.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileTree<'a> {
+        pub folder: &'a str,
+        /// 1 is what is right in it. 0 has no end.
+        pub depth: u32,
+        pub from: u32,
+    }
+
+    impl<'a> Read<'a> for FileTree<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.folder = value.text(255)?,
+                2 => self.depth = value.uint32()?,
+                3 => self.from = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Copies a file, or a folder with all that is in it. When it stops halfway, nothing of the copy is left.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileCopy<'a> {
+        pub path: &'a str,
+        /// The whole path of the copy, with its name.
+        pub to: &'a str,
+        pub on_taken: OnTaken,
+    }
+
+    impl<'a> Read<'a> for FileCopy<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.to = value.text(255)?,
+                3 => self.on_taken = value.try_into()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileCopyResult<'a> {
+        /// Where the copy is.
+        pub path: &'a str,
+    }
+
+    impl Write for FileCopyResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 255);
+        }
+    }
+
+    /// Puts a file or a folder in another place, or gives it another name. The mark of a favorite goes with it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileMove<'a> {
+        pub path: &'a str,
+        /// The whole path that it gets, with its name.
+        pub to: &'a str,
+        pub on_taken: OnTaken,
+        /// When there is a folder with that name, what is in this one goes into it. A file whose name is taken there gets a number.
+        pub merge: bool,
+    }
+
+    impl<'a> Read<'a> for FileMove<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.to = value.text(255)?,
+                3 => self.on_taken = value.try_into()?,
+                4 => self.merge = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileMoveResult<'a> {
+        /// Where it is now.
+        pub path: &'a str,
+        /// How many got a number when two folders became one.
+        pub renamed: u32,
+    }
+
+    impl Write for FileMoveResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 255);
+            to.number(2, u64::from(self.renamed));
+        }
+    }
+
+    /// Takes the files out of a .tar archive.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileUnpack<'a> {
+        pub path: &'a str,
+        /// The folder for them, which must not be there yet.
+        pub to: &'a str,
+    }
+
+    impl<'a> Read<'a> for FileUnpack<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.to = value.text(255)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileUnpackResult {
+        pub files: u32,
+    }
+
+    impl Write for FileUnpackResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.files));
+        }
+    }
+
+    /// Deletes a file, or a folder with all that is in it. It goes to the trash, from where "trash.restore" brings it back. Say `for_good` only when the person wants it gone.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileDelete<'a> {
+        pub path: &'a str,
+        /// It does not go to the trash, and there is no way back. Without this, something that is too large for the trash is answered with UNSUPPORTED.
+        pub for_good: bool,
+    }
+
+    impl<'a> Read<'a> for FileDelete<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.for_good = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileDeleteResult {
+        /// Its number in the trash. 0 when it is gone for good.
+        pub id: u32,
+    }
+
+    impl Write for FileDeleteResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.id));
+        }
+    }
+
+    /// Lists what is in the trash, the last thing first. A row has the number for "trash.restore", when it was deleted, its size in bytes or "?", and the path that it had.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TrashList {
+        pub from: u32,
+    }
+
+    impl Read<'_> for TrashList {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.from = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Puts something from the trash back where it was. When its name is taken there by now, it gets a number.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TrashRestore {
+        pub id: u32,
+    }
+
+    impl Read<'_> for TrashRestore {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.id = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TrashRestoreResult<'a> {
+        /// Where it is now.
+        pub path: &'a str,
+    }
+
+    impl Write for TrashRestoreResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 255);
+        }
+    }
+
+    /// Deletes one thing in the trash for good, or all of them.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TrashEmpty {
+        /// 0 is all of them.
+        pub id: u32,
+    }
+
+    impl Read<'_> for TrashEmpty {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.id = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TrashEmptyResult {
+        pub freed_kilobytes: u32,
+        /// How many things are still in the trash.
+        pub left: u32,
+    }
+
+    impl Write for TrashEmptyResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.freed_kilobytes));
+            to.number(2, u64::from(self.left));
+        }
+    }
+
+    /// What to do when something has that name already.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum OnTaken {
+        /// Nothing changes, and the answer is EXISTS.
+        #[default]
+        Refuse = 0,
+        /// It gets the next free name, such as "gate 2.sub". The answer has it.
+        Number = 1,
+        /// What was there goes to the trash.
+        Replace = 2,
+    }
+
+    impl TryFrom<Value<'_>> for OnTaken {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Refuse,
+                1 => Self::Number,
+                2 => Self::Replace,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
     /// Words on the screen.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Text<'a> {
@@ -2093,6 +2384,15 @@ pub mod oxi {
         TagRead(TagRead),
         SignalSend(SignalSend<'a>),
         CardFormat(CardFormat),
+        FileFind(FileFind<'a>),
+        FileTree(FileTree<'a>),
+        FileCopy(FileCopy<'a>),
+        FileMove(FileMove<'a>),
+        FileUnpack(FileUnpack<'a>),
+        FileDelete(FileDelete<'a>),
+        TrashList(TrashList),
+        TrashRestore(TrashRestore),
+        TrashEmpty(TrashEmpty),
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -2122,6 +2422,15 @@ pub mod oxi {
                 13 => Self::TagRead(value.message()?),
                 14 => Self::SignalSend(value.message()?),
                 15 => Self::CardFormat(value.message()?),
+                16 => Self::FileFind(value.message()?),
+                17 => Self::FileTree(value.message()?),
+                18 => Self::FileCopy(value.message()?),
+                19 => Self::FileMove(value.message()?),
+                20 => Self::FileUnpack(value.message()?),
+                21 => Self::FileDelete(value.message()?),
+                22 => Self::TrashList(value.message()?),
+                23 => Self::TrashRestore(value.message()?),
+                24 => Self::TrashEmpty(value.message()?),
                 _ => return Ok(()),
             };
             Ok(())
@@ -2657,6 +2966,15 @@ pub mod oxi {
         TagRead(TagReadResult<'a>),
         SignalSend(SignalSendResult),
         CardFormat(CardFormatResult),
+        FileFind(FileRows<'a>),
+        FileTree(FileRows<'a>),
+        FileCopy(FileCopyResult<'a>),
+        FileMove(FileMoveResult<'a>),
+        FileUnpack(FileUnpackResult),
+        FileDelete(FileDeleteResult),
+        TrashList(FileRows<'a>),
+        TrashRestore(TrashRestoreResult<'a>),
+        TrashEmpty(TrashEmptyResult),
     }
 
     impl Write for JobFound<'_> {
@@ -2666,6 +2984,15 @@ pub mod oxi {
                 Self::TagRead(message) => (13, message),
                 Self::SignalSend(message) => (14, message),
                 Self::CardFormat(message) => (15, message),
+                Self::FileFind(message) => (16, message),
+                Self::FileTree(message) => (17, message),
+                Self::FileCopy(message) => (18, message),
+                Self::FileMove(message) => (19, message),
+                Self::FileUnpack(message) => (20, message),
+                Self::FileDelete(message) => (21, message),
+                Self::TrashList(message) => (22, message),
+                Self::TrashRestore(message) => (23, message),
+                Self::TrashEmpty(message) => (24, message),
             };
             to.message(number, message);
         }
@@ -2772,6 +3099,15 @@ pub mod oxi {
         TagRead,
         SignalSend,
         CardFormat,
+        FileFind,
+        FileTree,
+        FileCopy,
+        FileMove,
+        FileUnpack,
+        FileDelete,
+        TrashList,
+        TrashRestore,
+        TrashEmpty,
     }
 
     impl Operation {
@@ -2793,6 +3129,15 @@ pub mod oxi {
                 Self::TagRead => "tag.read",
                 Self::SignalSend => "signal.send",
                 Self::CardFormat => "card.format",
+                Self::FileFind => "file.find",
+                Self::FileTree => "file.tree",
+                Self::FileCopy => "file.copy",
+                Self::FileMove => "file.move",
+                Self::FileUnpack => "file.unpack",
+                Self::FileDelete => "file.delete",
+                Self::TrashList => "trash.list",
+                Self::TrashRestore => "trash.restore",
+                Self::TrashEmpty => "trash.empty",
             }
         }
 
@@ -2804,10 +3149,15 @@ pub mod oxi {
                 | Self::EventsLeave
                 | Self::HistoryRead
                 | Self::ScreenLook
-                | Self::ScreenImage => Effect::Reads,
+                | Self::ScreenImage
+                | Self::FileFind
+                | Self::FileTree
+                | Self::TrashList => Effect::Reads,
                 Self::TagRead => Effect::Listens,
-                Self::JobStop => Effect::Changes,
-                Self::CardFormat => Effect::Replaces,
+                Self::JobStop | Self::FileCopy | Self::FileMove | Self::FileUnpack | Self::TrashRestore => {
+                    Effect::Changes
+                }
+                Self::CardFormat | Self::FileDelete | Self::TrashEmpty => Effect::Replaces,
                 Self::ScreenChoose | Self::ScreenPress | Self::SignalSend => Effect::Sends,
             }
         }
@@ -2818,6 +3168,15 @@ pub mod oxi {
                 Self::TagRead => Some(60000),
                 Self::SignalSend => Some(60000),
                 Self::CardFormat => Some(600000),
+                Self::FileFind => Some(120000),
+                Self::FileTree => Some(120000),
+                Self::FileCopy => Some(1800000),
+                Self::FileMove => Some(600000),
+                Self::FileUnpack => Some(1800000),
+                Self::FileDelete => Some(600000),
+                Self::TrashList => Some(60000),
+                Self::TrashRestore => Some(60000),
+                Self::TrashEmpty => Some(1800000),
                 _ => None,
             }
         }
@@ -2847,6 +3206,15 @@ pub mod oxi {
                 Self::TagRead(_) => Operation::TagRead,
                 Self::SignalSend(_) => Operation::SignalSend,
                 Self::CardFormat(_) => Operation::CardFormat,
+                Self::FileFind(_) => Operation::FileFind,
+                Self::FileTree(_) => Operation::FileTree,
+                Self::FileCopy(_) => Operation::FileCopy,
+                Self::FileMove(_) => Operation::FileMove,
+                Self::FileUnpack(_) => Operation::FileUnpack,
+                Self::FileDelete(_) => Operation::FileDelete,
+                Self::TrashList(_) => Operation::TrashList,
+                Self::TrashRestore(_) => Operation::TrashRestore,
+                Self::TrashEmpty(_) => Operation::TrashEmpty,
             })
         }
 
@@ -2854,6 +3222,11 @@ pub mod oxi {
         pub const fn target(&self) -> &'a str {
             match self {
                 Self::SignalSend(request) => request.path,
+                Self::FileTree(request) => request.folder,
+                Self::FileCopy(request) => request.path,
+                Self::FileMove(request) => request.path,
+                Self::FileUnpack(request) => request.path,
+                Self::FileDelete(request) => request.path,
                 _ => "",
             }
         }
@@ -2863,5 +3236,5 @@ pub mod oxi {
     pub const LARGEST_MESSAGE: usize = 1041;
 
     /// The most bytes that a [`JobFound`] takes.
-    pub const LARGEST_FOUND: usize = 233;
+    pub const LARGEST_FOUND: usize = 413;
 }

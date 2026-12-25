@@ -1,0 +1,50 @@
+{
+  "name": "file.find",
+  "description": "Looks for files and folders by a part of their name. Upper and lower case are the same, and so is a letter with an accent and without it.",
+  "effect": "READS",
+  "longestMs": 120000,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "folder": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "It looks in this folder and in all that are in it. Without one, on the whole card."
+      },
+      "from": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "rows": {
+        "type": "string",
+        "maxLength": 400,
+        "description": "One to a line: when it was last changed, its size in bytes or \"folder\", and its path, with a space between them. As in \"2026-12-25T14:30 1204 /ext/subghz/gate.sub\". A path can have spaces."
+      },
+      "next": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+      }
+    },
+    "required": [
+      "rows",
+      "next"
+    ]
+  }
+}
