@@ -1578,6 +1578,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-barcode",
  "oxiflipper-counter",
+ "oxiflipper-iconedit",
  "oxiflipper-kit",
  "oxiflipper-qrcode",
  "oxiflipper-tetris",
@@ -1752,6 +1753,17 @@ dependencies = [
  "oxiflipper-bluetooth",
  "oxiflipper-files",
  "oxiflipper-golden",
+]
+
+[[package]]
+name = "oxiflipper-iconedit"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "png",
 ]
 
 [[package]]

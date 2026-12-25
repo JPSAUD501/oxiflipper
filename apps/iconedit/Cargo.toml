@@ -1,0 +1,21 @@
+[package]
+name = "oxiflipper-iconedit"
+description = "Draws icons and small animations, and gives them to a computer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-kit.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+oxiflipper-stage.workspace = true
+# The reader that our PNG files are tried with. The simulator has it already.
+png = "0.18.1"
+
+[lints]
+workspace = true
