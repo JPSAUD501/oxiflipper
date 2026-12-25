@@ -854,6 +854,16 @@ name = "oxiflipper-golden"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-infrared"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-signal",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-recorder"
 version = "0.1.0"
 dependencies = [

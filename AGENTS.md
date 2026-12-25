@@ -112,6 +112,7 @@ Most code changes need no change to the docs. Agents can read the code. But when
 - `tools/oracle` - the program that records them: Momentum's own C, built for a computer.
 - `crates/signal` - what every protocol made of pulses shares: the pulse, encoders and decoders, bits and checksums.
 - `crates/files` - the text format of the Flipper's files, read, written and saved as a stream.
+- `protocols/*` - one crate per family of protocols, with its codes and its files. No screens, no hardware, no waiting. `protocols/infrared` is the first, and shows the shape.
 - `firmware` - the device: display, keys, and the program that joins them to the UI. The only crate that knows the chip.
 - `scripts` - what is not Rust.
 

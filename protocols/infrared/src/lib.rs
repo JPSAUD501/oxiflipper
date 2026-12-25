@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What infrared remotes send: the codes of the protocols, heard and sent, and the `.ir` files that keep them.
+//!
+//! The lengths, the tolerances and the layout of the bits are those of Momentum (`lib/infrared/encoder_decoder`), so
+//! that both firmwares hear and send the same.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+mod code;
+mod decoder;
+mod edit;
+mod encoder;
+mod file;
+mod protocol;
+mod signal;
+
+pub use decoder::{Decoder, Found, SILENCE};
+pub use edit::{Edit, Editor};
+pub use encoder::Encoder;
+pub use file::{File, KINDS, SignalReader, name};
+pub use protocol::{Message, Protocol};
+pub use signal::{Playback, Raw, Signal};
