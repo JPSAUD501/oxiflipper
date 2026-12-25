@@ -32,6 +32,7 @@ device-lint = [
     "--package=oxiflipper-nfc",
     "--package=oxiflipper-packs",
     "--package=oxiflipper-parts",
+    "--package=oxiflipper-pocsag",
     "--package=oxiflipper-ports",
     "--package=oxiflipper-protocol",
     "--package=oxiflipper-rescue",

@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-pocsag"
+description = "What pagers are sent: the pages of POCSAG, heard, and the file that keeps one"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-files.workspace = true
+oxiflipper-signal.workspace = true
+oxiflipper-subghz = { path = "../subghz" }
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+
+[lints]
+workspace = true

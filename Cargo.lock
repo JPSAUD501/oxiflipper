@@ -2797,6 +2797,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-pocsag"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-signal",
+ "oxiflipper-subghz",
+]
+
+[[package]]
 name = "oxiflipper-pong"
 version = "0.1.0"
 dependencies = [
