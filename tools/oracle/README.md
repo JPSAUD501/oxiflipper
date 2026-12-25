@@ -201,9 +201,10 @@ code, and says where they differ:
 cargo run --release --package oxiflipper-live -- nfc-base 600 1
 ```
 
-The area comes first, then how much to ask, and then a number to start chance from. The program knows each reason to differ,
-all of them below, and checks that it is the one. A difference without a reason is shown with its question, and the program
-fails.
+The area comes first, then how much to ask, and then a number to start chance from. The program knows each reason to differ
+and checks that it is the one. Most are below. Two are choices of ours: our reader asks again where Momentum's gives up, and
+we refuse an ATS with more than 64 bytes after its length. A difference without a reason is shown with its question, and the
+program fails.
 
 To add a library, list its files in the [`Makefile`](Makefile), an area in [`src`](src) and its questions in
 [`recorder`](recorder/src). A call to the hardware does not link until someone decides in [`shim`](shim) what it does.
