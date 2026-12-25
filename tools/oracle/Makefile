@@ -16,7 +16,7 @@ INCLUDES := -Ishim/furi -Ishim \
 	lib/infrared/encoder_decoder lib/infrared/worker lib/lfrfid lib/nfc lib/subghz targets/furi_hal_include \
 	targets/f7/furi_hal applications/services applications lib/ble_profile lib/libusb_stm32/inc \
 	targets/f7/ble_glue applications/system/findmy lib/stm32wb_copro/wpan \
-	lib/stm32wb_copro/wpan/interface/patterns/ble_thread/tl)
+	lib/stm32wb_copro/wpan/interface/patterns/ble_thread/tl lib/u8g2)
 
 # What a variable holds before someone sets it, and how the code is laid out. No answer may depend on them.
 UNSET := pattern
@@ -42,7 +42,19 @@ endif
 
 NEEDS_A_RADIO := %/nxp_native_command.c %_poller.c %_poller_i.c %_poller_sync.c %_listener.c %_listener_i.c
 
+# The home screen, with a clock and a display of its own (see shim/home.h).
+HOME := $(addprefix applications/services/desktop/animations/, \
+	animation_manager.c animation_storage.c views/bubble_animation_view.c) lib/momentum/asset_packs.c
+
+# All of the letters of u8g2 but the 8 MB of its own fonts, and without the wires to the display.
+LETTERS := $(patsubst $(MOMENTUM)/%, %, $(filter-out %/u8g2_fonts.c %/u8g2_glue.c, $(wildcard $(MOMENTUM)/lib/u8g2/*.c)))
+
 MOMENTUM_SOURCES := \
+	$(HOME) $(LETTERS) \
+	applications/services/desktop/helpers/slideshow.c applications/services/gui/icon.c applications/services/gui/view.c \
+	lib/heatshrink/heatshrink_decoder.c lib/heatshrink/heatshrink_encoder.c \
+	lib/toolbox/compress.c lib/uzlib/src/adler32.c lib/uzlib/src/crc32.c lib/uzlib/src/tinfgzip.c \
+	lib/uzlib/src/tinflate.c \
 	furi/core/string.c \
 	applications/main/bad_usb/helpers/bad_usb_hid.c applications/main/bad_usb/helpers/ble_hid_ext_profile.c \
 	applications/main/bad_usb/helpers/ducky_script.c applications/main/bad_usb/helpers/ducky_script_commands.c \
@@ -150,6 +162,13 @@ $(OBJECTS)/cc1101/%.c: $(MOMENTUM)/%.c Makefile
 $(OBJECTS)/cc1101/%.o: $(OBJECTS)/cc1101/%.c
 	@gcc -Ishim/cc1101 $(THEIRS) -ffile-prefix-map=$(OBJECTS)/cc1101/= $(SYSROOT) -I$(MOMENTUM)/$(*D) \
 		-I$(MOMENTUM)/lib/drivers -MMD -c $< -o $@
+
+$(HOME:%.c=$(OBJECTS)/theirs/%.o): THEIRS += -include shim/home.h
+
+# It divides by zero when no animation may play. C does not say what comes out, but the program of the release does, and
+# src/packs.c does the same.
+$(OBJECTS)/theirs/applications/services/desktop/animations/animation_manager.o: \
+	THEIRS += -fno-sanitize=integer-divide-by-zero -fno-isolate-erroneous-paths-dereference
 
 # It mixes the start of a cipher with ARM instructions. The shim's cipher does not look at it.
 $(OBJECTS)/theirs/lib/subghz/subghz_keystore.o: THEIRS += -Dasm= '-Dvolatile(...)='

@@ -1,0 +1,21 @@
+[package]
+name = "oxiflipper-packs"
+description = "The files that change how the device looks: pictures, letters and the animations of the dolphin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+proptest.workspace = true
+serde = "1.0"
+serde_json = "1.0"
+
+[lints]
+workspace = true

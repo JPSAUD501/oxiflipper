@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
-# Puts in target/oracle what the oracle is built from: Momentum, four libraries that it pins, and, on a machine
+# Puts in target/oracle what the oracle is built from: Momentum, the six libraries that it pins, and, on a machine
 # without gcc-multilib, Ubuntu's 32-bit libc. Installs nothing.
 set -eu
 
@@ -10,7 +10,7 @@ mkdir -p "$folder"
 
 "$root/scripts/reference.sh" "$folder/momentum"
 git -C "$folder/momentum" submodule update --quiet --init --depth 1 lib/mlib lib/mbedtls lib/libusb_stm32 \
-  lib/stm32wb_copro
+  lib/stm32wb_copro lib/heatshrink lib/uzlib
 
 if ! echo '#include <stdio.h>' | gcc -m32 -x c -fsyntax-only - 2>/dev/null; then
   mkdir -p "$folder/packages"
