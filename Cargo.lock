@@ -1639,9 +1639,12 @@ dependencies = [
  "oxiflipper-combo-cracker",
  "oxiflipper-counter",
  "oxiflipper-doom",
+ "oxiflipper-etch",
  "oxiflipper-flappy-bird",
  "oxiflipper-flip-crypt",
  "oxiflipper-flipbip",
+ "oxiflipper-fmatrix",
+ "oxiflipper-fzspground",
  "oxiflipper-game15",
  "oxiflipper-geometry-flip",
  "oxiflipper-heap-defence",
@@ -1651,6 +1654,7 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-multi-converter",
  "oxiflipper-multi-dice",
+ "oxiflipper-paint",
  "oxiflipper-passgen",
  "oxiflipper-pinball0",
  "oxiflipper-pong",
@@ -2045,6 +2049,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-etch"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-sketch",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-expansion"
 version = "0.1.0"
 dependencies = [
@@ -2161,6 +2175,29 @@ dependencies = [
  "sha2",
  "sha3",
  "zeroize",
+]
+
+[[package]]
+name = "oxiflipper-fmatrix"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-scenery",
+ "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-fzspground"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-scenery",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -2422,6 +2459,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-paint"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-sketch",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-parts"
 version = "0.1.0"
 dependencies = [
@@ -2588,6 +2635,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-scenery"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+]
+
+[[package]]
 name = "oxiflipper-scorched-tanks"
 version = "0.1.0"
 dependencies = [
@@ -2624,6 +2679,16 @@ dependencies = [
  "oxiflipper-stage",
  "oxiflipper-ui",
  "png",
+]
+
+[[package]]
+name = "oxiflipper-sketch"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
 ]
 
 [[package]]

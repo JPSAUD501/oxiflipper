@@ -26,9 +26,12 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_combo_cracker::ComboCracker>();
     visit.visit::<oxiflipper_counter::Counter>();
     visit.visit::<oxiflipper_doom::Doom>();
+    visit.visit::<oxiflipper_etch::App>();
     visit.visit::<oxiflipper_flappy_bird::App>();
     visit.visit::<oxiflipper_flip_crypt::FlipCrypt>();
     visit.visit::<oxiflipper_flipbip::FlipBip>();
+    visit.visit::<oxiflipper_fmatrix::App>();
+    visit.visit::<oxiflipper_fzspground::App>();
     visit.visit::<oxiflipper_game15::Game15>();
     visit.visit::<oxiflipper_geometry_flip::GeometryFlip>();
     visit.visit::<oxiflipper_heap_defence::HeapDefence>();
@@ -37,6 +40,7 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_key_copier::KeyCopier>();
     visit.visit::<oxiflipper_multi_converter::MultiConverter>();
     visit.visit::<oxiflipper_multi_dice::MultiDice>();
+    visit.visit::<oxiflipper_paint::App>();
     visit.visit::<oxiflipper_passgen::PasswordGenerator>();
     visit.visit::<oxiflipper_pinball0::Pinball0>();
     visit.visit::<oxiflipper_pong::Pong>();
