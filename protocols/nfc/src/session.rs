@@ -31,6 +31,11 @@ pub trait Choosing: Default + Debug {
     fn ask(&mut self, question: &mut Frame) -> Listen;
     fn told(&mut self, heard: Heard<'_>) -> Choice<Self::Identity>;
 
+    /// How it starts over. One that was told something, such as the passwords of a card, hands that on.
+    fn again(&self) -> Self {
+        Self::default()
+    }
+
     /// Whether it can be the card from before. `was_off` is when it lost the field, after which some have a new number.
     fn is_same(before: &Self::Identity, now: &Self::Identity, was_off: bool) -> bool;
 }
@@ -39,6 +44,8 @@ pub trait Choosing: Default + Debug {
 pub enum Choice<I> {
     /// There is one more question.
     GoOn,
+    /// There is one more, and the card has to lose the field before it hears that. This is no failure.
+    TurnOff,
     Chosen(I),
     Failed(Trouble),
 }
@@ -156,8 +163,13 @@ enum Stage {
 
 impl<C: Choosing, D: Dialog<C::Identity>> Session<C, D> {
     pub fn new(dialog: D) -> Self {
+        Self::looking_for(C::default(), dialog)
+    }
+
+    /// Chooses a card in a way that was told something before.
+    pub fn looking_for(choosing: C, dialog: D) -> Self {
         let course = Course {
-            choosing: C::default(),
+            choosing,
             stage: Stage::TurnOff(OFF_BEFORE),
             question: Frame::new(),
             gap: C::WARM_UP,
@@ -245,7 +257,7 @@ impl<C: Choosing> Course<C> {
                 }
             }
             Ask::Wake { turns_off } => {
-                self.choosing = C::default();
+                self.choosing = self.choosing.again();
                 self.tries = 0;
                 if turns_off { Stage::TurnOff(OFF) } else { Stage::Choose }
             }
@@ -257,6 +269,7 @@ impl<C: Choosing> Course<C> {
     fn choose(&mut self, heard: Heard<'_>, dialog: &mut dyn Dialog<C::Identity>) -> Stage {
         match self.choosing.told(heard) {
             Choice::GoOn => Stage::Choose,
+            Choice::TurnOff => Stage::TurnOff(OFF),
             Choice::Chosen(now) => {
                 if self.identity.as_ref().is_some_and(|before| !C::is_same(before, &now, self.was_off)) {
                     return Stage::Over(Err(Trouble::OtherCard));
@@ -266,7 +279,7 @@ impl<C: Choosing> Course<C> {
                 Stage::Talk
             }
             Choice::Failed(trouble) => {
-                self.choosing = C::default();
+                self.choosing = self.choosing.again();
                 self.tries += 1;
                 match trouble {
                     _ if self.tries == TRIES => Stage::Over(Err(trouble)),
