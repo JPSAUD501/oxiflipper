@@ -129,7 +129,7 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 - `storage migrate` deletes the folders that it emptied, and says when a file has the name of a folder.
 - A session that cannot start says why, after the words that programs look for.
 
-**The person is asked here as in the messages.** What the device is needs no answer. The first command that reads a file or changes something asks once for as long as the cable is in, with the same setting that never asks. A script waits for the prompt meanwhile, and after a minute it reads that nobody answered. Back stops a command, and the next ones are refused until the person lets the program go on.
+**The person is asked here as in the messages.** What the device is needs no answer. The first command that reads a file or changes something asks once for as long as the cable is in, with the same setting that never asks. A script waits for the prompt meanwhile, and after a minute it reads that nobody answered. Back stops a command, and the next ones are refused until the person lets the program go on. When it was one that takes the content of a file, what still comes of that is dropped until nothing came for half a second, or the rest of the file would be read as commands.
 
 **A file that comes in messages is written beside the old one,** hidden in the root of the card, and gets its name with the last part. So a cable that is pulled out leaves the old file and not half of the new one, and the card needs room for both. `storage write_chunk` cannot do that, as nothing says which one is the last: scripts send a file in pieces that are commands of their own, and check its MD5 at the end.
 

@@ -311,6 +311,21 @@ fn a_command_can_take_every_byte() {
 }
 
 #[test]
+fn the_rest_of_what_a_stopped_command_took_is_no_line() {
+    let mut terminal = Terminal::ready();
+    terminal.types("take 1000\rsome of it");
+    terminal.shell.stop();
+    assert_eq!(terminal.see(), "");
+    // Who sends it goes on, and knows nothing of Back.
+    for _ in 0..3 {
+        assert_eq!(terminal.shell.feed(b"\rcount 1\r\x03"), 10);
+        assert_eq!(terminal.after(400), "");
+    }
+    assert_eq!(terminal.after(500), "\r\n>: ");
+    assert_eq!(terminal.types("count 1\r"), "count 1\r\n1\r\n\r\n>: ");
+}
+
+#[test]
 fn the_person_is_asked_once() {
     let mut terminal = Terminal::open(Trust::Asks);
     terminal.after(100);

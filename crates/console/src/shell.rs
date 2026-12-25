@@ -15,6 +15,8 @@ use crate::{
 const QUIET_FOR: u64 = 100;
 /// How long a person has to answer, as in `oxiflipper-link`.
 const ANSWER_WITHIN: u64 = 60_000;
+/// Who sends the content of a file does not pause for this long.
+const SENT_WITHIN: u64 = 500;
 const CTRL_C: u8 = 0x03;
 
 const HINT: &str = "Run `help` or `?` to list the commands, and Ctrl+C to stop one.\r\n\
@@ -85,6 +87,11 @@ enum Now<R> {
         until: u64,
     },
     Runs(R),
+    /// A command that took every byte was stopped, and who sends them does not know it yet. What still comes was for the
+    /// command, and is no line, until nothing came up to this time. `None` when something just came.
+    Drops {
+        until: Option<u64>,
+    },
     /// What comes from here on is for the session, which starts once the echo of its command is out.
     Opens,
     Talks,
@@ -172,9 +179,15 @@ impl<C: Commands> Shell<C> {
 
     /// Takes bytes that came, and says how many. The rest has to come again after [`Shell::work`].
     pub fn feed(&mut self, bytes: &[u8]) -> usize {
-        let hears = match &self.now {
+        let hears = match &mut self.now {
             // Nobody hears it, and it must not hold up who sends it.
             Now::Closed => return bytes.len(),
+            Now::Drops { until } => {
+                if !bytes.is_empty() {
+                    *until = None;
+                }
+                return bytes.len();
+            }
             Now::Talks => return 0,
             Now::Greets { .. } | Now::Types | Now::Opens => return self.heard.put(bytes),
             Now::Helps { .. } | Now::Asks { .. } => Hears::Stop,
@@ -309,6 +322,11 @@ impl<C: Commands> Shell<C> {
                 self.now = Now::Talks;
                 return Work::OpenSession;
             }
+            Now::Drops { until } => match *until {
+                Some(until) if now < until => return Work::Wait(Some(until)),
+                Some(_) => self.done(),
+                None => *until = Some(now + SENT_WITHIN),
+            },
             Now::Asks { .. } => return self.go_on_asking(now),
             Now::Runs(_) => return self.go_on(commands, now).await,
         }
@@ -447,12 +465,13 @@ impl<C: Commands> Shell<C> {
     async fn go_on(&mut self, commands: &mut C, now: u64) -> Work {
         let Now::Runs(run) = &mut self.now else { return Work::Again };
         if self.is_stopping {
-            if C::hears(run) == Hears::All {
-                // It was for the command, and is no line.
-                self.heard.clear();
-            }
             commands.stop(run).await;
-            self.done();
+            if C::hears(run) == Hears::All {
+                self.heard.clear();
+                self.now = Now::Drops { until: None };
+            } else {
+                self.done();
+            }
             return Work::Again;
         }
         let has_news = !self.heard.is_empty() && C::hears(run) == Hears::All;

@@ -266,8 +266,10 @@ fn a_command_that_is_dropped_leaves_nothing_half_done() {
         let mut terminal = Terminal::ready(Files::new(image.clone()), Fake::default());
         terminal.send(b"storage write /ext/text\r");
         terminal.polls = Some(polls);
-        assert!(terminal.send(&[&text[..], b"\x03"].concat()).ends_with(b">: "), "{polls}");
+        let mut seen = terminal.send(&[&text[..], b"\x03"].concat());
         let is_whole = terminal.polls.take().is_some();
+        seen.extend(terminal.wait(1_000));
+        assert!(seen.ends_with(b">: "), "{polls}");
         let content = terminal.files.read("text").expect("a file");
         // All that it had heard, and once.
         assert!(content == text || !is_whole && content == text[..512], "{polls}: {}", content.len());
