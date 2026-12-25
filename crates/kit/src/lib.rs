@@ -15,6 +15,7 @@ mod about;
 mod app;
 mod device;
 mod files;
+mod hardware;
 mod path;
 mod random;
 mod rights;
@@ -28,8 +29,13 @@ pub use about::{About, Group, License, Origin};
 pub use app::{Answer, App, Ask, Bytes, Change, OldFile, With};
 pub use device::{BEATS, Battery, Deed, Device, Glow, Kind, NoRandom, Rgb};
 pub use files::{Entry, Fault, Files, Over, Trouble, read_lines, save_lines};
+pub use hardware::{Ban, By, Ending, Hardware, Infrared, Lasts, Leaves, Missing, Nature, News, Part, Refusal};
 /// The keys of a computer, for [`Stroke`].
 pub use oxiflipper_hid as hid;
+/// The signals of remotes, for [`Infrared`].
+pub use oxiflipper_infrared as infrared;
+/// Marks, pauses and carriers, for all that sends or listens.
+pub use oxiflipper_signal as signal;
 pub use path::{file_named, name_of};
 pub use random::Random;
 pub use rights::{Right, Rights};

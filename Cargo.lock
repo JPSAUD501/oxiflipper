@@ -2016,6 +2016,8 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-hid",
+ "oxiflipper-infrared",
+ "oxiflipper-signal",
 ]
 
 [[package]]

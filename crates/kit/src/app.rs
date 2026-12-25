@@ -2,7 +2,10 @@
 
 use oxiflipper_design::{LONGEST, Line, Signal, Touch, Turn, View};
 
-use crate::{About, Battery, Clock, Device, Files, Language, Random, Rights, Scene, Sound, Stroke, Through, Typed};
+use crate::{
+    About, Battery, Clock, Device, Files, Hardware, Language, News, Random, Rights, Scene, Sound, Stroke, Through,
+    Typed,
+};
 
 /// An external app. Its state is all it has: no heap, and nothing of the device.
 ///
@@ -78,6 +81,12 @@ pub trait App: Sized {
         0
     }
 
+    /// What came of the [`Hardware`] that the app uses. As [`App::wake`], it comes also while something of the firmware
+    /// covers the screen, and not behind the lock.
+    fn news(&mut self, _news: News<'_>, _with: &mut With<'_>) -> Change {
+        Change::Stay
+    }
+
     /// Somebody set the clock, or the person writes the time in another way now: [`With::clock`] is not what it was.
     /// [`With::now`] goes on as before, so an app that waits for a time of the day works out anew when it wakes.
     fn clock_set(&mut self, _with: &mut With<'_>) -> Change {
@@ -113,6 +122,7 @@ pub struct With<'a> {
     pub files: &'a mut dyn Files,
     pub sound: &'a mut dyn Sound,
     pub device: &'a mut dyn Device,
+    pub hardware: &'a mut dyn Hardware,
 }
 
 /// One file that an older version of Momentum's app kept somewhere else on the card. When it is there and the app does

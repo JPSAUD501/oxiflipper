@@ -9,6 +9,7 @@
 
 #![forbid(unsafe_code)]
 
+mod bench;
 mod body;
 mod computer;
 mod host;
@@ -17,10 +18,11 @@ mod speaker;
 
 use oxiflipper_design::{DELAY, Frame, HOLD, Key, Pattern, REPEAT, Touch, Turn};
 use oxiflipper_kit::{
-    App, Card, Clock, DateTime, Deed, Hours, Language, Order, Rgb, Rights, Scene, Step, Stroke, Through,
+    App, Card, Clock, DateTime, Deed, Hours, Language, News, Order, Part, Rgb, Rights, Scene, Step, Stroke, Through,
 };
 use oxiflipper_ui::{Change, Settings, Shell, settings::LockAfter};
 
+pub use bench::{Act, Bench, Done};
 pub use body::{Body, Shaken};
 use host::{Host, World};
 pub use slot::Slot;
@@ -78,6 +80,7 @@ impl<A: App> Stage<A> {
                 Step::Hold(key) => stage.hold(key, HOLD + TICK),
                 Step::Wait(time) => stage.wait(time),
                 Step::Type(text) => stage.type_text(text),
+                Step::News(news) => assert!(stage.news(news), "the app does not listen to {news:?}"),
                 Step::PullCard => stage.change_slot(|slot| *slot = Slot::new(Card::Out)),
             }
         }
@@ -126,6 +129,11 @@ impl<A: App> Stage<A> {
             self.shell.went_on(|host| {
                 host.world.now = now;
                 host.type_on(may_send)
+            });
+            let is_locked = self.shell.is_locked();
+            self.shell.went_on(|host| {
+                host.world.now = now;
+                host.work_on(is_locked)
             });
             if self.app().keeps_light() && now.wrapping_sub(self.lit) >= LIGHT {
                 self.lit = now;
@@ -250,6 +258,43 @@ impl<A: App> Stage<A> {
             change(&mut host.world.body);
             Change::Stay
         });
+    }
+
+    /// Gives the app what came from outside: a signal, a card, a pin that changed. False is that the app does not listen
+    /// to it right now, and then it hears nothing.
+    pub fn news(&mut self, news: News<'_>) -> bool {
+        let now = self.now;
+        let mut is_heard = false;
+        self.shell.went_on(|host| {
+            host.world.now = now;
+            let (heard, change) = host.hear(news);
+            is_heard = heard;
+            change
+        });
+        is_heard
+    }
+
+    /// Lets a test plug something in, or change what is there.
+    pub fn change_bench(&mut self, change: impl FnOnce(&mut Bench)) {
+        self.shell.went_on(|host| {
+            change(&mut host.world.bench);
+            Change::Stay
+        });
+    }
+
+    /// All that the app did with the hardware, and when.
+    pub fn done(&self) -> &[Done] {
+        self.shell.app().world.bench.done()
+    }
+
+    /// Whether the app has something to do with this part right now.
+    pub fn uses(&self, part: Part) -> bool {
+        self.shell.app().world.bench.uses(part)
+    }
+
+    /// Somebody locks the device.
+    pub fn lock(&mut self) {
+        self.shell.lock();
     }
 
     /// Whether there is a computer to type on. The app opens without one.

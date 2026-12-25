@@ -2,6 +2,8 @@
 
 use oxiflipper_design::Key;
 
+use crate::News;
+
 /// A way to get to a screen, for its picture in docs/screens/apps. It starts with the app that has just opened.
 #[derive(Clone, Copy, Debug)]
 pub struct Scene {
@@ -28,6 +30,8 @@ pub enum Step {
     Wait(u32),
     /// Puts this in the keyboard that is on the screen, or in the place of the number, and saves it.
     Type(&'static str),
+    /// Something comes from outside, for an app that listens to it.
+    News(News<'static>),
     /// Someone pulls the card out.
     PullCard,
 }

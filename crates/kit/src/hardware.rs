@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+mod infrared;
+mod news;
+mod refusal;
+
+pub use infrared::Infrared;
+pub use news::{Ending, News};
+pub use refusal::{Ban, By, Missing, Refusal};
+
+use crate::{Right, Rights};
+
+/// The radios, the readers, the cable and the pins.
+///
+/// There is one way for all of them. A use begins with a call that says all of it, and is answered at once: it goes on
+/// now, or a [`Refusal`] says why not. From then on it is the firmware's, which has the driver and does the exact timing.
+/// What comes of it gets to [`App::news`](crate::App::news), and what an app asks a chip or a card is answered by the
+/// call itself. A second call for the same thing takes the place of the first. It ends with [`stop`](Self::stop), or by
+/// itself, as [`Nature`] says.
+///
+/// An app names the rights of what it uses in [`App::RIGHTS`](crate::App::RIGHTS): see [`Part::rights`]. What it does
+/// not name is refused, and is not a part of its program either.
+pub trait Hardware {
+    /// Ends all that the app does with this part, also what it listens to. No news comes of that.
+    fn stop(&mut self, part: Part);
+
+    /// From a key that sends: until [`stop`](Self::stop) the app may send with this part again and again, and be one card
+    /// after the other, without a key for each. It is for a list of signals, or one in every hour. The device says all
+    /// that time that it sends, and Back ends it. Without this each signal takes a key of its own.
+    fn keep_sending(&mut self, part: Part) -> Result<(), Refusal>;
+
+    fn infrared(&mut self) -> &mut dyn Infrared;
+}
+
+/// What an app can use. There is one of each, so an app has it or something else does.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Part {
+    Infrared,
+    SubGhz,
+    Nfc,
+    /// The cards of 125 kHz.
+    Rfid,
+    /// The keys that are held to a reader, such as an iButton.
+    ContactKey,
+    Usb,
+    Bluetooth,
+    Pins,
+    I2c,
+    Spi,
+    Serial,
+    OneWire,
+    /// The 5 V on pin 1.
+    Power,
+    Terminal,
+}
+
+impl Part {
+    /// One of these lets an app use it. Which one, for the cable and Bluetooth, depends on what the device is there: a
+    /// keyboard takes another than a disk.
+    pub const fn rights(self) -> Rights {
+        match self {
+            Self::Infrared | Self::SubGhz => Rights::NONE.with(Right::Radio),
+            Self::Nfc | Self::Rfid | Self::ContactKey => Rights::NONE.with(Right::Card),
+            Self::Usb | Self::Bluetooth => Rights::NONE.with(Right::Keyboard).with(Right::Accessory),
+            Self::Pins | Self::I2c | Self::Spi | Self::Serial | Self::OneWire | Self::Power => {
+                Rights::NONE.with(Right::Pins)
+            }
+            Self::Terminal => Rights::NONE.with(Right::Terminal),
+        }
+    }
+}
+
+/// What begins a use and what ends it. Each call of [`Hardware`] says which it is. When the app closes, all of them are
+/// over.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Nature {
+    /// It only takes what comes. It begins at any time, also as the app opens. It goes on after Back and under the panel.
+    /// Under the lock nothing comes and every call is refused with [`Ban::Locked`], and then it goes on by itself.
+    Listens,
+    /// The device is there for something else: it drives a pin, or is a serial port. A key begins it whose
+    /// [`Action`](oxiflipper_design::Action) `sends` on the picture. It goes on after Back and under the panel, so an app
+    /// has as many screens as it wants meanwhile. The lock ends it.
+    Serves,
+    /// The 5 V. The same, and the lock leaves them on, because a board may be at work.
+    Powers,
+    /// It sends, writes, or is a card. A key begins it whose action `sends`. Back ends it before it does anything else,
+    /// and so do the panel, the lock and a question of the app.
+    Sends,
+}
+
+impl Nature {
+    /// Whether it takes a key whose action `sends` on the picture, or [`Hardware::keep_sending`]. From a timer, an
+    /// answer or another key it is refused with [`Ban::Key`].
+    pub const fn needs_key(self) -> bool {
+        !matches!(self, Self::Listens)
+    }
+
+    pub const fn ends_with(self, what: Leaves) -> bool {
+        match what {
+            Leaves::Back | Leaves::Panel => matches!(self, Self::Sends),
+            Leaves::Lock => matches!(self, Self::Sends | Self::Serves),
+        }
+    }
+}
+
+/// What a person does that can end a use.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Leaves {
+    Back,
+    Panel,
+    Lock,
+}
+
+/// How often something goes out.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Lasts {
+    /// Once, or as often as its protocol asks for to be heard.
+    Once,
+    /// So many times that. With 0 it is once.
+    Times(u16),
+    /// For as long as the key is down that began it, as with any remote. It is for an
+    /// [`Action::at_once`](oxiflipper_design::Action::at_once).
+    WhileHeld,
+    /// Until the app or the person stops it.
+    UntilStopped,
+}

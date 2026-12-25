@@ -11,6 +11,8 @@ publish.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-hid = { path = "../../protocols/hid" }
+oxiflipper-infrared = { path = "../../protocols/infrared" }
+oxiflipper-signal.workspace = true
 
 [lints]
 workspace = true
