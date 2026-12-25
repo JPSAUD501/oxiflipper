@@ -35,6 +35,7 @@ brand = "run --quiet --package oxiflipper-simulator -- brand"
 # Our protocols against Momentum's own code. tools/oracle/README.md says what to build first.
 oracle = "test --no-fail-fast --test oracle --"
 protocol = "run --quiet --package oxiflipper-protocol-gen"
+oxi = "run --quiet --package oxiflipper-oxi --"
 modules = "run --quiet --package oxiflipper-pack --"
 
 [target.thumbv7em-none-eabihf]

@@ -1,0 +1,36 @@
+[package]
+name = "oxiflipper-oxi"
+description = "The program for a computer: a command line, an MCP server and a simulated Flipper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "oxi"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6.10", features = ["env", "string", "wrap_help"] }
+data-encoding = "2.11.0"
+getrandom = "0.4.4"
+gethostname = "1.1.0"
+md-5 = "0.11.0"
+oxiflipper-client.workspace = true
+oxiflipper-design.workspace = true
+oxiflipper-link.workspace = true
+oxiflipper-protocol.workspace = true
+oxiflipper-ui.workspace = true
+png = "0.18.1"
+rmcp = { version = "3.17.0", default-features = false, features = ["server", "transport-io"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "sync", "time"] }
+
+[dev-dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+rmcp = { version = "3.17.0", default-features = false, features = ["client", "transport-streamable-http-server"] }
+tokio = { version = "1.55.0", features = ["net", "process"] }
+
+[lints]
+workspace = true

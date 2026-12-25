@@ -21,11 +21,17 @@ pub fn all(definitions: &Definitions) -> Result<Vec<(String, String)>, Box<dyn E
         if operation.is_job {
             schema.insert("longestMs".into(), json!(operation.longest_ms));
         }
+        if operation.is_planned {
+            schema.insert("isPlanned".into(), json!(true));
+        }
+        if let Some(tool) = &operation.tool {
+            schema.insert("tool".into(), json!(tool.to_lowercase()));
+        }
         schema.insert("inputSchema".into(), object(definitions, request, Side::Input));
         schema.insert("outputSchema".into(), object(definitions, &operation.result, Side::Output));
         Ok((format!("{}.json", operation.name), serde_json::to_string_pretty(&schema)? + "\n"))
     };
-    definitions.operations()?.into_iter().map(file).collect()
+    definitions.operations()?.into_iter().chain(definitions.of_the_computer()?).map(file).collect()
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -47,7 +53,7 @@ fn object(definitions: &Definitions, message: &MessageDescriptor, side: Side) ->
             schema["description"] = json!(said + &own.unwrap_or_default());
         }
         let is_there = match side {
-            Side::Input => definitions.size(&field).is_target,
+            Side::Input => definitions.size(&field).is_required,
             Side::Output => field.is_list() || !matches!(field.kind(), Kind::Message(_)),
         };
         if is_there {
