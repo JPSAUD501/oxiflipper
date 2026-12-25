@@ -15,6 +15,7 @@ mod nfc;
 mod nfc_base;
 mod oracle;
 mod subghz;
+mod subghz_engine;
 mod u2f;
 
 use std::path::{Path, PathBuf};
@@ -32,6 +33,7 @@ const AREAS: &[(&str, Record)] = &[
     ("infrared", infrared::record),
     ("lfrfid", lfrfid::record),
     ("subghz", subghz::record),
+    ("subghz-engine", subghz_engine::record),
     ("nfc", nfc::record),
     ("nfc-base", nfc_base::record),
     ("u2f", u2f::record),
