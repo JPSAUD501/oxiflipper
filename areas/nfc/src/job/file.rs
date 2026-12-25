@@ -1,0 +1,320 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The files of the cards. Next to `Name.nfc` there can be a `Name.shd`, with what a reader or the person changed. It is
+//! the one that opens, and without it the card is again as it was read.
+
+use core::ops::ControlFlow;
+
+use oxiflipper_desfire::{Memory, Saved as SavedDesfire};
+use oxiflipper_design::Line;
+use oxiflipper_files::{Error as FileError, Place, Writer};
+use oxiflipper_nfc::file::{Head, HeadReader, Load, save};
+use oxiflipper_nfc::{Protocol, a, b, blocks};
+use oxiflipper_ports::{Files, Folder, Path, Saving};
+use oxiflipper_slix::Slix;
+use oxiflipper_storage::{Error, File};
+use oxiflipper_type4::Tag;
+
+use super::{Trouble, read::classic_of};
+use crate::{
+    FOLDER,
+    card::{InHand, Kind},
+    held::{BLOCKS, Dump, Held, Log, MESSAGE, ROOM},
+    said,
+};
+
+const CARDS: Folder = Folder::new("nfc");
+const ENDING: &str = ".nfc";
+const CHANGES: &str = ".shd";
+
+fn place(path: &str) -> Result<Path<'_>, Error> {
+    CARDS.path(path.strip_prefix(FOLDER).and_then(|path| path.strip_prefix('/')).ok_or(Error::NotFound)?)
+}
+
+pub(super) fn path_of(name: &str) -> Line {
+    Line::from_format(format_args!("{FOLDER}/{name}{ENDING}"))
+}
+
+/// Where the changes of a card are. None for a file that is one itself.
+fn changes_of(path: &str) -> Option<Line> {
+    path.strip_suffix(ENDING).map(|path| Line::from_format(format_args!("{path}{CHANGES}")))
+}
+
+pub(super) async fn is_there(files: &mut Files<'_>, path: &str) -> Result<bool, Trouble> {
+    match files.stat(place(path)?).await {
+        Ok(_) => Ok(true),
+        Err(Error::NotFound) => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// The first number from this one on whose name no card has.
+pub(super) async fn free(files: &mut Files<'_>, first: u8, name: impl Fn(u8) -> Line) -> Result<u8, Trouble> {
+    for number in first..100 {
+        if !is_there(files, path_of(name(number).as_str()).as_str()).await? {
+            return Ok(number);
+        }
+    }
+    Err(Error::Exists.into())
+}
+
+/// Reads a card into the memory, with what was changed of it.
+pub(super) async fn open(files: &mut Files<'_>, path: &Line, held: &mut Held) -> Result<InHand, Trouble> {
+    held.log = Log::default();
+    let mut changed = None;
+    if let Some(changes) = changes_of(path.as_str()) {
+        changed = match read(files, changes.as_str(), &mut held.dump).await {
+            Ok(kind) => Some(kind),
+            // Without a good one there is still the card as it was read.
+            Err(Trouble::Card(Error::NotFound) | Trouble::File(_)) => None,
+            Err(trouble) => {
+                held.dump = Dump::Nothing;
+                return Err(trouble);
+            }
+        };
+    }
+    let is_changed = changed.is_some();
+    let kind = match changed {
+        Some(kind) => Ok(kind),
+        None => read(files, path.as_str(), &mut held.dump).await,
+    };
+    let kind = kind.inspect_err(|_| held.dump = Dump::Nothing)?;
+    let card = said::sum(&mut held.dump).ok_or(Trouble::Card(Error::NotFound))?;
+    Ok(InHand { is_changed, kind: kind.unwrap_or(card.kind), path: Some(path.clone()), ..card })
+}
+
+/// It says the kind when the memory does not know it.
+async fn read(files: &mut Files<'_>, path: &str, dump: &mut Dump) -> Result<Option<Kind>, Trouble> {
+    let mut file = files.open(place(path)?).await?;
+    let mut reader = HeadReader::new();
+    let found = files.read_text(&mut file, Place::START, |part| match reader.read(&part) {
+        Ok(None) => ControlFlow::Continue(()),
+        Ok(Some(head)) => ControlFlow::Break(Ok((head, Place { offset: part.end(), line: part.place.line + 1 }))),
+        Err(error) => ControlFlow::Break(Err(error)),
+    });
+    let ControlFlow::Break(found) = found.await? else { return Err(reader.missing().into()) };
+    let (head, start) = found?;
+    let mut rest = Rest { files, file, head, start };
+    let is_classic = rest.head.protocol == Protocol::Classic;
+    match rest.head.protocol {
+        Protocol::Iso14443_3a | Protocol::Classic => {
+            let mut loading = a::Loading::default();
+            rest.load(&mut loading).await?;
+            *dump = loading.identity().map_or(Dump::Nothing, Dump::A);
+        }
+        Protocol::Iso14443_4a | Protocol::Plus => {
+            let mut loading = blocks::Loading::default();
+            rest.load(&mut loading).await?;
+            *dump = loading.card().map_or(Dump::Nothing, Dump::Blocks);
+        }
+        Protocol::Iso14443_3b => {
+            let mut loading = b::Loading::default();
+            rest.load(&mut loading).await?;
+            *dump = loading.identity().map_or(Dump::Nothing, Dump::B);
+        }
+        Protocol::Iso14443_4b => {
+            let mut loading = b::Loading::default();
+            rest.load(&mut loading).await?;
+            *dump = loading.identity().map_or(Dump::Nothing, |card| Dump::BlocksB(blocks::CardB(card)));
+        }
+        Protocol::Ultralight => {
+            *dump = Dump::Ultralight(oxiflipper_ultralight::Card::new());
+            if let Dump::Ultralight(card) = dump {
+                rest.load(&mut oxiflipper_ultralight::Loading::new(card)).await?;
+            }
+        }
+        Protocol::Type4 | Protocol::Ntag4xx => {
+            *dump = Dump::Type4 { rest: Tag::new(&mut []).rest(), memory: [0; MESSAGE] };
+            if let Dump::Type4 { rest: known, memory } = dump {
+                let mut tag = Tag::new(memory);
+                rest.load(&mut oxiflipper_type4::Loading::new(&mut tag)).await?;
+                *known = tag.rest();
+            }
+        }
+        Protocol::Desfire => {
+            let nobody = blocks::CardA { identity: Tag::new(&mut []).identity, ats: blocks::Ats::default() };
+            *dump = Dump::Desfire { card: nobody, used: 0, memory: [0; ROOM] };
+            if let Dump::Desfire { card, used, memory } = dump {
+                let mut loading = oxiflipper_desfire::Loading::new(Memory::new(memory));
+                rest.load(&mut loading).await?;
+                if let Some(found) = loading.talk() {
+                    *card = found;
+                }
+                *used = loading.into_memory().used();
+            }
+        }
+        Protocol::Emv => {
+            let mut loading = oxiflipper_emv::Loading::default();
+            rest.load(&mut loading).await?;
+            *dump = match loading.talk() {
+                Some(card) => Dump::Bank { card, data: loading.into_card() },
+                None => Dump::Nothing,
+            };
+        }
+        Protocol::St25tb => {
+            let mut loading = oxiflipper_st25tb::Loading::default();
+            rest.load(&mut loading).await?;
+            *dump = Dump::St25tb(loading.into_memory());
+        }
+        Protocol::Felica => {
+            *dump = Dump::Felica(oxiflipper_felica::Card::new());
+            if let Dump::Felica(card) = dump {
+                rest.load(&mut oxiflipper_felica::Loading::new(card)).await?;
+            }
+        }
+        Protocol::Iso15693_3 => {
+            *dump = Dump::V { card: oxiflipper_iso15693::Card::<[u8; BLOCKS]>::new(), slix: None };
+            if let Dump::V { card, .. } = dump {
+                rest.load(&mut oxiflipper_iso15693::Loading::new(card)).await?;
+            }
+        }
+        Protocol::Slix => {
+            *dump = Dump::V { card: oxiflipper_iso15693::Card::new(), slix: Some(Slix::new()) };
+            if let Dump::V { card, slix: Some(slix) } = dump {
+                rest.load(&mut oxiflipper_slix::Loading::new(card, slix)).await?;
+            }
+        }
+    }
+    Ok(match dump {
+        Dump::A(card) if is_classic => Some(classic_of(card)),
+        _ => None,
+    })
+}
+
+/// A file whose head was read.
+struct Rest<'a, 'f> {
+    files: &'a mut Files<'f>,
+    file: File,
+    head: Head,
+    start: Place,
+}
+
+impl Rest<'_, '_> {
+    async fn load(&mut self, card: &mut dyn Load) -> Result<(), Trouble> {
+        let mut line = self.start.line - 1;
+        card.open(&self.head).map_err(|fault| FileError { line, fault })?;
+        let flow = self.files.read_text(&mut self.file, self.start, |part| {
+            line = part.place.line;
+            match card.read(&part) {
+                Ok(_) => ControlFlow::Continue(()),
+                Err(error) => ControlFlow::Break(error),
+            }
+        });
+        if let ControlFlow::Break(error) = flow.await? {
+            return Err(error.into());
+        }
+        Ok(card.finish().map_err(|fault| FileError { line, fault })?)
+    }
+}
+
+/// Does the same with the text of whatever card is in the memory.
+macro_rules! with_text {
+    ($dump:expr, $writer:ident => $then:expr) => {
+        match $dump {
+            Dump::Nothing => {}
+            Dump::A(card) => with_text!(@ card, $writer => $then),
+            Dump::Blocks(card) => with_text!(@ card, $writer => $then),
+            Dump::B(card) => with_text!(@ card, $writer => $then),
+            Dump::BlocksB(card) => with_text!(@ card, $writer => $then),
+            Dump::Ultralight(card) => with_text!(@ card, $writer => $then),
+            Dump::Type4 { rest, memory } => {
+                let tag = Tag::with(memory, rest.clone());
+                with_text!(@ &tag, $writer => $then);
+            }
+            Dump::Desfire { card, used, memory } => {
+                let memory = Memory::kept(memory, *used);
+                with_text!(@ &SavedDesfire(card, &memory), $writer => $then);
+            }
+            Dump::Bank { card, data } => with_text!(@ &oxiflipper_emv::Saved(card, data), $writer => $then),
+            Dump::St25tb(card) => with_text!(@ card, $writer => $then),
+            Dump::Felica(card) => with_text!(@ &oxiflipper_felica::Saving::new(card), $writer => $then),
+            Dump::V { card, slix } => match slix.as_ref().and_then(|slix| oxiflipper_slix::Saving::new(card, slix)) {
+                Some(saving) => with_text!(@ &saving, $writer => $then),
+                None => with_text!(@ &oxiflipper_iso15693::Saving::new(card), $writer => $then),
+            },
+        }
+    };
+    (@ $card:expr, $writer:ident => $then:expr) => {{
+        let card = $card;
+        let mut $writer = Text(save(card));
+        $then
+    }};
+}
+
+struct Text<I: Iterator>(Writer<I>);
+
+impl<'a, K: core::fmt::Display + 'a, I: Iterator<Item = oxiflipper_files::Line<'a, K>>> Text<I> {
+    async fn write(&mut self, saving: &mut Saving<'_>) -> Result<(), Error> {
+        let mut piece = [0; 256];
+        loop {
+            match self.0.fill(&mut piece) {
+                0 => return Ok(()),
+                count => saving.write(&piece[..count]).await?,
+            }
+        }
+    }
+
+    fn sum(&mut self) -> u64 {
+        let mut piece = [0; 64];
+        let mut sum = 0xCBF2_9CE4_8422_2325;
+        loop {
+            match self.0.fill(&mut piece) {
+                0 => return sum,
+                count => {
+                    sum = piece[..count]
+                        .iter()
+                        .fold(sum, |sum: u64, byte| (sum ^ u64::from(*byte)).wrapping_mul(0x100_0000_01B3))
+                }
+            }
+        }
+    }
+}
+
+pub(super) async fn write(files: &mut Files<'_>, path: &str, dump: &mut Dump) -> Result<(), Trouble> {
+    let mut saving = files.save(place(path)?).await?;
+    with_text!(dump, text => text.write(&mut saving).await?);
+    Ok(saving.finish().await?)
+}
+
+/// Keeps what is in the memory next to the file, which stays as it is.
+pub(super) async fn write_change(files: &mut Files<'_>, path: &Line, dump: &mut Dump) -> Result<(), Trouble> {
+    let changes = changes_of(path.as_str());
+    write(files, changes.as_ref().unwrap_or(path).as_str(), dump).await
+}
+
+/// A number that is another one when anything changed that a file keeps. FNV-1a, which needs no table.
+pub(super) fn sum(dump: &mut Dump) -> u64 {
+    let mut sum = 0;
+    with_text!(dump, text => sum = text.sum());
+    sum
+}
+
+/// Forgets the changes.
+pub(super) async fn undo(files: &mut Files<'_>, path: &Line) -> Result<(), Trouble> {
+    let changes = changes_of(path.as_str()).ok_or(Error::NotFound)?;
+    // The card has to be there, or nothing of it would be left.
+    files.stat(place(path.as_str())?).await?;
+    match files.delete(place(changes.as_str())?).await {
+        Ok(()) | Err(Error::NotFound) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// The log next to the cards, in a file with a name that is free.
+pub(super) async fn write_log(files: &mut Files<'_>, name: &str, log: &Log) -> Result<(), Trouble> {
+    for number in 1..100 {
+        let path = match number {
+            1 => Line::from_format(format_args!("{FOLDER}/{name}.log")),
+            number => Line::from_format(format_args!("{FOLDER}/{name} {number}.log")),
+        };
+        if is_there(files, path.as_str()).await? {
+            continue;
+        }
+        let mut saving = files.save(place(path.as_str())?).await?;
+        for line in log.lines(oxiflipper_ui::Language::English) {
+            saving.write(line.as_str().as_bytes()).await?;
+        }
+        return Ok(saving.finish().await?);
+    }
+    Err(Error::Exists.into())
+}

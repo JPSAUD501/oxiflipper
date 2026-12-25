@@ -164,6 +164,12 @@ impl<'m> Memory<'m> {
         Self { bytes, used: 0, end: 0, last: 0, is_full: false, is_closed: false }
     }
 
+    /// What was kept of another one: the same bytes, of which so many were [in use](Self::used).
+    pub fn kept(bytes: &'m mut [u8], used: usize) -> Self {
+        let used = used.min(bytes.len());
+        Self { bytes, used, end: used, last: used, is_full: false, is_closed: false }
+    }
+
     /// How many bytes are in use.
     pub fn used(&self) -> usize {
         self.used

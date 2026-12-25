@@ -25,12 +25,14 @@
 mod air;
 mod card;
 mod clock;
+mod near;
 mod tasks;
 mod things;
 
 pub use air::{Ear, Emitter, Play};
 pub use card::Card;
 pub use clock::Clock;
+pub use near::Near;
 pub use tasks::{Pause, Tasks, run};
 pub use things::{Battery, Person, Random, Said, Store};
 
@@ -41,6 +43,7 @@ pub struct Device {
     pub card: Card,
     pub ear: Ear,
     pub emitter: Emitter,
+    pub near: Near,
     pub store: Store,
     pub random: Random,
     pub person: Person,
@@ -54,6 +57,7 @@ impl Device {
             card: Card::new(),
             ear: Ear::new(),
             emitter: Emitter::new(clock.clone()),
+            near: Near::new(clock.clone()),
             store: Store::new(),
             random: Random::new(),
             person: Person::new(),

@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The memory of the card in hand, and what a reader and the device said to each other. The screens never see it: they ask
+//! for the part that they show.
+
+use core::fmt::Write as _;
+
+use oxiflipper_design::Text;
+use oxiflipper_nfc::blocks::{CardA, CardB};
+use oxiflipper_nfc::{Cycles, Frame, a, b};
+use oxiflipper_slix::Slix;
+use oxiflipper_type4::Rest;
+use oxiflipper_ui::Language;
+
+use crate::work::LogWindow;
+
+/// How much of a DESFire or of a FeliCa there is room for. What a larger one has besides is missing, and the screens say so.
+pub(crate) const ROOM: usize = 2880;
+/// The longest message of a Type 4 Tag that there is room for.
+pub(crate) const MESSAGE: usize = 2560;
+/// Of a tag of ISO 15693, with a byte about each of its blocks.
+pub(crate) const BLOCKS: usize = 2560;
+
+/// What a work leaves for the next one.
+#[derive(Default)]
+pub struct Held {
+    pub(crate) dump: Dump,
+    pub(crate) log: Log,
+    /// The pages of the other tag that the last copy left as they were.
+    pub(crate) stayed: Stayed,
+}
+
+/// A card, as it was read, opened or made.
+#[derive(Default)]
+#[allow(clippy::large_enum_variant, reason = "there is one of it, in a place with room for the largest")]
+pub(crate) enum Dump {
+    #[default]
+    Nothing,
+    A(a::Identity),
+    Blocks(CardA),
+    B(b::Identity),
+    BlocksB(CardB),
+    Ultralight(oxiflipper_ultralight::Card),
+    Type4 {
+        rest: Rest,
+        memory: [u8; MESSAGE],
+    },
+    Desfire {
+        card: CardA,
+        used: usize,
+        memory: [u8; ROOM],
+    },
+    Bank {
+        card: CardA,
+        data: oxiflipper_emv::Card,
+    },
+    St25tb(oxiflipper_st25tb::Memory),
+    Felica(oxiflipper_felica::Card<[u8; ROOM]>),
+    V {
+        card: oxiflipper_iso15693::Card<[u8; BLOCKS]>,
+        slix: Option<Slix>,
+    },
+}
+
+impl Dump {
+    /// The number of the card.
+    pub fn uid(&self) -> &[u8] {
+        match self {
+            Self::Nothing => &[],
+            Self::A(card) => card.uid.bytes(),
+            Self::Blocks(card) | Self::Desfire { card, .. } | Self::Bank { card, .. } => card.identity.uid.bytes(),
+            Self::B(card) | Self::BlocksB(CardB(card)) => &card.uid,
+            Self::Ultralight(card) => card.identity.uid.bytes(),
+            Self::Type4 { rest, .. } => rest.identity.uid.bytes(),
+            Self::St25tb(card) => &card.identity.uid,
+            Self::Felica(card) => &card.identity.idm,
+            Self::V { card, .. } => &card.uid,
+        }
+    }
+
+    pub fn identity(&self) -> Option<a::Identity> {
+        match self {
+            Self::A(identity) => Some(*identity),
+            Self::Blocks(card) | Self::Desfire { card, .. } | Self::Bank { card, .. } => Some(card.identity),
+            Self::Ultralight(card) => Some(card.identity),
+            Self::Type4 { rest, .. } => Some(rest.identity),
+            _ => None,
+        }
+    }
+}
+
+/// Pages next to each other, a few times.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Stayed {
+    spans: [(u16, u16); Self::MOST],
+    pub count: usize,
+}
+
+impl Stayed {
+    const MOST: usize = 16;
+
+    pub fn of(pages: impl Iterator<Item = u16>) -> Self {
+        let mut stayed = Self::default();
+        let mut spans: usize = 0;
+        for page in pages {
+            stayed.count += 1;
+            match spans.checked_sub(1).map(|last| &mut stayed.spans[last]) {
+                Some((_, last)) if *last + 1 == page => *last = page,
+                _ if spans < Self::MOST => {
+                    stayed.spans[spans] = (page, page);
+                    spans += 1;
+                }
+                _ => {}
+            }
+        }
+        stayed
+    }
+
+    pub fn spans(&self) -> impl Iterator<Item = (u16, u16)> {
+        self.spans.into_iter().filter(|(_, last)| *last > 0)
+    }
+}
+
+/// Who said something.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Side {
+    Reader,
+    Card,
+}
+
+/// The last frames between a reader and the device, in a ring. The oldest go when there is no more room.
+///
+/// A frame is a byte with its side and how much of it is here, the time since the one before in tenths of a millisecond,
+/// and the bytes.
+pub(crate) struct Log {
+    bytes: [u8; Self::ROOM],
+    start: usize,
+    used: usize,
+    /// The frames that are here.
+    pub count: u16,
+    /// All that there were, also those that went.
+    pub total: u32,
+}
+
+impl Default for Log {
+    fn default() -> Self {
+        Self { bytes: [0; Self::ROOM], start: 0, used: 0, count: 0, total: 0 }
+    }
+}
+
+impl Log {
+    const ROOM: usize = 1500;
+    /// Of each frame. The rest of a long one is not here, and its line says so.
+    const LONGEST: usize = 40;
+    const MOST: u16 = 200;
+    const HEAD: usize = 3;
+    /// The bits of the first byte.
+    const FROM_CARD: u8 = 0x80;
+    const IS_CUT: u8 = 0x40;
+
+    fn at(&self, offset: usize) -> u8 {
+        self.bytes[(self.start + offset) % Self::ROOM]
+    }
+
+    fn put(&mut self, byte: u8) {
+        self.bytes[(self.start + self.used) % Self::ROOM] = byte;
+        self.used += 1;
+    }
+
+    /// It copies at most a few tens of bytes, because a reader waits for the answer.
+    pub fn push(&mut self, side: Side, since: Tenths, frame: &Frame) {
+        let bytes = frame.bytes();
+        let kept = bytes.len().min(Self::LONGEST);
+        while self.used + Self::HEAD + kept > Self::ROOM || self.count == Self::MOST {
+            let length = Self::HEAD + usize::from(self.at(0) & 0x3F);
+            (self.start, self.used) = ((self.start + length) % Self::ROOM, self.used - length);
+            self.count -= 1;
+        }
+        let side = if side == Side::Card { Self::FROM_CARD } else { 0 };
+        let cut = if kept < bytes.len() { Self::IS_CUT } else { 0 };
+        self.put(side | cut | kept as u8);
+        since.0.to_be_bytes().into_iter().for_each(|byte| self.put(byte));
+        bytes[..kept].iter().for_each(|byte| self.put(*byte));
+        self.count += 1;
+        self.total += 1;
+    }
+
+    /// Each line of it, as [`Page`](oxiflipper_design::Page) shows it and a file has it.
+    pub fn lines(&self, language: Language) -> impl Iterator<Item = Text<144>> {
+        let mut at = 0;
+        core::iter::from_fn(move || {
+            if at >= self.used {
+                return None;
+            }
+            let first = self.at(at);
+            let length = usize::from(first & 0x3F);
+            let since = u16::from_be_bytes([self.at(at + 1), self.at(at + 2)]);
+            let side = if first & Self::FROM_CARD != 0 { 'C' } else { 'R' };
+            let point = if language == Language::Portuguese { ',' } else { '.' };
+            let mut line = Text::from_format(format_args!("{side} {}{point}{} ms", since / 10, since % 10));
+            for byte in 0..length {
+                // It has room for the longest.
+                let _ = write!(line, " {:02X}", self.at(at + Self::HEAD + byte));
+            }
+            if first & Self::IS_CUT != 0 {
+                line.push('…');
+            }
+            line.push('\n');
+            at += Self::HEAD + length;
+            Some(line)
+        })
+    }
+
+    /// The whole lines around this byte of the text. One beyond its end is the end.
+    pub fn window(&self, from: u32, language: Language) -> LogWindow {
+        /// Of what comes before the byte, so that a step back is still in it. It is more than a line.
+        const BEFORE: u32 = 200;
+        let total: u32 = self.lines(language).map(|line| line.as_str().len() as u32).sum();
+        let start = from.saturating_sub(BEFORE).min(total.saturating_sub(LogWindow::ROOM as u32));
+        let mut window = LogWindow { frames: self.total, before: 0, after: 0, text: Text::default() };
+        let mut length = 0;
+        for line in self.lines(language) {
+            let line = line.as_str();
+            if window.before < start {
+                window.before += line.len() as u32;
+            } else if length + line.len() <= LogWindow::ROOM {
+                line.chars().for_each(|letter| {
+                    window.text.push(letter);
+                });
+                length += line.len();
+            } else {
+                break;
+            }
+        }
+        window.after = total - window.before - length as u32;
+        window
+    }
+}
+
+/// Tenths of a millisecond.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) struct Tenths(pub u16);
+
+impl Tenths {
+    pub fn of_milliseconds(milliseconds: u64) -> Self {
+        Self(u16::try_from(milliseconds.saturating_mul(10)).unwrap_or(u16::MAX))
+    }
+
+    pub fn of(cycles: Cycles) -> Self {
+        Self((cycles.0 / (Cycles::millis(1).0 / 10)) as u16)
+    }
+}

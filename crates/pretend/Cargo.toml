@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-design.workspace = true
+oxiflipper-nfc = { path = "../../protocols/nfc" }
 oxiflipper-ports.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true

@@ -6,6 +6,17 @@ use oxiflipper_nfc::blocks::Ats;
 use crate::commands::LAST_START;
 use crate::{Container, Version};
 
+/// What a [`Tag`] knows besides the bytes of its message, for whoever keeps the two apart.
+#[derive(Clone, Debug)]
+pub struct Rest {
+    pub identity: Identity,
+    pub ats: Ats,
+    pub version: Option<Version>,
+    pub container: Option<Container>,
+    length: u16,
+    known: u16,
+}
+
 /// All that is known of a card, with the message in memory that somebody lends to it.
 #[derive(Debug)]
 pub struct Tag<'a> {
@@ -33,6 +44,26 @@ impl<'a> Tag<'a> {
             memory,
             length: 0,
             known: 0,
+        }
+    }
+
+    /// The tag of before, with the memory that it had.
+    pub fn with(memory: &'a mut [u8], rest: Rest) -> Self {
+        let Rest { identity, ats, version, container, length, known } = rest;
+        let known = known.min(memory.len().min(u16::MAX.into()) as u16);
+        Self { identity, ats, version, container, memory, length, known }
+    }
+
+    /// What has to be kept beside the memory.
+    pub fn rest(&self) -> Rest {
+        let Self { identity, ats, version, container, length, known, .. } = self;
+        Rest {
+            identity: *identity,
+            ats: ats.clone(),
+            version: *version,
+            container: *container,
+            length: *length,
+            known: *known,
         }
     }
 

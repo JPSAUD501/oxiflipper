@@ -1,0 +1,443 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What the screens want done, and what comes of it.
+
+use core::fmt;
+
+use oxiflipper_design::{Line, Text};
+use oxiflipper_files::Error;
+use oxiflipper_ports::NearFault;
+use oxiflipper_protocol::oxi::Effect;
+use oxiflipper_tags::{Free, Hearing, Wanted};
+use oxiflipper_ui::{Both, Language};
+
+use crate::card::{InHand, New, Numbers, Uid};
+
+/// Which cards a reading looks for, and as what it takes them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum As {
+    /// Whatever is there, as the kind that gives most.
+    #[default]
+    Best,
+    Ultralight,
+    Bank,
+    Desfire,
+    Plus,
+    Felica,
+    Ntag4xx,
+    Type4,
+    Slix,
+    St25tb,
+    V,
+    A,
+    BlocksA,
+    B,
+    BlocksB,
+}
+
+/// What a tag is opened with.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Secret {
+    Password([u8; 4]),
+    Key([u8; 16]),
+}
+
+/// It never says more than that there is one.
+impl fmt::Debug for Secret {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str(if matches!(self, Self::Password(_)) { "Password" } else { "Key" })
+    }
+}
+
+/// Where the password of a tag comes from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Method {
+    /// Both are made from the number of the tag.
+    Amiibo,
+    Xiaomi,
+    Toniebox,
+    /// Its own reader said it.
+    Reader([u8; 4]),
+    Typed(Secret),
+}
+
+/// Which tag is to be opened.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Wants {
+    /// The card in hand.
+    Hand,
+    /// One that nobody read yet.
+    Ntag,
+    /// The same, and it cannot be read before it is open.
+    SlixL,
+}
+
+/// What happens to a tag after some wrong passwords.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Risk {
+    /// The page that says it is closed.
+    Unknown,
+    LocksAfter(u8),
+    NoLimit,
+}
+
+/// A place in the memory of a card that has places in it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Level {
+    /// Applications of a DESFire, systems of a FeliCa.
+    Top,
+    /// By its place in the list, and so are the others.
+    Application(u8),
+    System(u8),
+    Area(u8, u8),
+    /// The payments of a bank card.
+    History,
+}
+
+/// Something with bytes in it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Data {
+    Whole,
+    File(u8, u8),
+    Service(u8, u8),
+}
+
+/// Something that is told line by line.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Part {
+    Technical,
+    Secrets,
+    /// The rules of a DESFire, of one of its applications, or of one of the files.
+    About,
+    Application(u8),
+    File(u8, u8),
+    Service(u8, u8),
+    Payment(u8),
+    /// What the last copy left as it was.
+    Stayed,
+}
+
+/// What a row of a level leads to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Opens {
+    Part(Part),
+    Level(Level),
+    Data(Data),
+}
+
+/// The end of a row.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Note {
+    None,
+    /// It needs one.
+    Key,
+    Text(Text<24>),
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Entry {
+    pub name: Text<32>,
+    pub note: Note,
+    pub opens: Opens,
+}
+
+/// The lines of a [`Part`], in the language that was asked for.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Lines {
+    rows: [(Both, Text<56>); Self::MOST],
+    count: usize,
+    /// The bytes of the part, when it has any.
+    pub data: Option<Data>,
+}
+
+impl Default for Lines {
+    fn default() -> Self {
+        Self { rows: core::array::from_fn(|_| (Both("", ""), Text::default())), count: 0, data: None }
+    }
+}
+
+impl Lines {
+    pub const MOST: usize = 22;
+
+    pub fn push(&mut self, name: Both, value: fmt::Arguments<'_>) {
+        if let Some(place) = self.rows.get_mut(self.count) {
+            *place = (name, Text::from_format(value));
+            self.count += 1;
+        }
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (Both, &str)> {
+        self.rows[..self.count].iter().map(|(name, value)| (*name, value.as_str()))
+    }
+}
+
+/// A part of the bytes of [`Data`], around what is on the display.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Window {
+    pub from: u32,
+    pub total: u32,
+    pub bytes: [u8; Self::ROOM],
+    /// A bit for each byte that was read.
+    pub known: [u8; Self::ROOM / 8],
+    /// How many bytes a page or a block has.
+    pub unit: u8,
+    /// A bit for each unit from `from` on that is locked.
+    pub locked: u64,
+}
+
+impl Window {
+    pub const ROOM: usize = 256;
+    /// Where one can begin. It is a multiple of what any card calls a block.
+    pub const STEP: u32 = 64;
+
+    /// The one that has this byte and some before it.
+    pub const fn start(byte: u32) -> u32 {
+        (byte / Self::STEP).saturating_sub(1) * Self::STEP
+    }
+
+    pub fn get(&self, at: usize) -> Option<u8> {
+        let at = at.checked_sub(self.from as usize)?;
+        let is_known = self.known.get(at / 8)? >> (at % 8) & 1 != 0;
+        self.bytes.get(at).copied().filter(|_| is_known)
+    }
+}
+
+/// A part of the log, around what is on the display.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct LogWindow {
+    /// How many frames there were.
+    pub frames: u32,
+    /// In bytes, as a [`Page`](oxiflipper_design::Page) counts them.
+    pub before: u32,
+    pub after: u32,
+    pub text: Text<{ Self::ROOM }>,
+}
+
+impl LogWindow {
+    pub const ROOM: usize = 640;
+}
+
+/// The other tag, before a copy.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct There {
+    pub uid: Uid,
+    /// Whether it takes the copy.
+    pub fits: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the paths in")]
+pub enum Work {
+    /// Reads a file, or the one with what a reader changed.
+    Open {
+        path: Line,
+    },
+    /// Reads the card that is there, or goes on with the one in hand.
+    Read {
+        ways: As,
+        goes_on: bool,
+        language: Language,
+    },
+    /// Says what there is of a card whose reading was stopped.
+    Sum,
+    /// The device is the card in hand, or that of this file.
+    Use {
+        path: Option<Line>,
+        language: Language,
+    },
+    Names {
+        wanted: Wanted,
+    },
+    /// Makes a file, and never in the place of another one.
+    Save {
+        name: Line,
+    },
+    Make {
+        new: New,
+    },
+    /// Gives the card other numbers, also in its file. The old one stays for [`Work::Undo`].
+    Change {
+        numbers: Numbers,
+        path: Option<Line>,
+    },
+    /// Whether the emulated tag takes any password.
+    TakeAny {
+        takes: bool,
+        path: Option<Line>,
+    },
+    Undo {
+        path: Line,
+    },
+    Tell {
+        part: Part,
+        language: Language,
+    },
+    List {
+        level: Level,
+        first: u16,
+        language: Language,
+    },
+    Bytes {
+        data: Data,
+        from: u32,
+    },
+    /// The log around this byte. One beyond its end is the end.
+    Log {
+        from: u32,
+        language: Language,
+    },
+    SaveLog {
+        name: Line,
+    },
+    /// Says which tag is on the back, again and again, and writes nothing.
+    Look,
+    Copy {
+        to: Uid,
+        password: Option<[u8; 4]>,
+    },
+    /// Finds out what a tag is opened with. It reads the tag first when it is not the one in hand.
+    Prepare {
+        method: Method,
+        of: Wants,
+    },
+    Unlock {
+        secret: Secret,
+        risk: Risk,
+        of: Wants,
+    },
+    /// The device is the tag until its own reader says the password.
+    Listen,
+}
+
+impl oxiflipper_ui::Work for Work {
+    fn effect(&self) -> Effect {
+        match self {
+            Self::Open { .. }
+            | Self::Sum
+            | Self::Names { .. }
+            | Self::Make { .. }
+            | Self::Tell { .. }
+            | Self::List { .. }
+            | Self::Bytes { .. }
+            | Self::Log { .. } => Effect::Reads,
+            Self::Read { .. } | Self::Look | Self::Prepare { .. } => Effect::Listens,
+            Self::Save { .. } | Self::SaveLog { .. } => Effect::Changes,
+            Self::Change { .. } | Self::TakeAny { .. } | Self::Undo { .. } => Effect::Replaces,
+            Self::Use { .. } | Self::Listen => Effect::Sends,
+            Self::Copy { .. } | Self::Unlock { .. } => Effect::WritesTag,
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Open { .. } => "nfc.open.file",
+            Self::Read { .. } => "nfc.read",
+            Self::Sum => "nfc.sum",
+            Self::Use { .. } => "nfc.use",
+            Self::Names { .. } => "nfc.names",
+            Self::Save { .. } => "nfc.save",
+            Self::Make { .. } => "nfc.make",
+            Self::Change { .. } | Self::TakeAny { .. } => "nfc.edit",
+            Self::Undo { .. } => "nfc.undo",
+            Self::Tell { .. } => "nfc.tell",
+            Self::List { .. } => "nfc.contents",
+            Self::Bytes { .. } => "nfc.data",
+            Self::Log { .. } => "nfc.log",
+            Self::SaveLog { .. } => "nfc.log.save",
+            Self::Look => "nfc.look",
+            Self::Copy { .. } => "nfc.copy",
+            Self::Prepare { .. } => "nfc.prepare",
+            Self::Unlock { .. } => "nfc.open",
+            Self::Listen => "nfc.listen",
+        }
+    }
+}
+
+/// Where the card is while something needs it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Place {
+    #[default]
+    Here,
+    /// It left, and is waited for.
+    Away,
+    Another,
+    /// It is there, and nothing that it says can be understood.
+    Unclear,
+}
+
+/// How a copy ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Copied {
+    /// Written and read back.
+    Done,
+    /// So many parts are as they were.
+    Partly(u16),
+    Same,
+    Password,
+    Locked,
+    NotTaken,
+    /// The person said yes to another one, or it is of another kind. Nothing was written.
+    Another,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Unlocked {
+    All {
+        read: u16,
+        total: u16,
+    },
+    Some {
+        read: u16,
+        total: u16,
+    },
+    /// A SLIX-L, which says its number again.
+    Shown(Uid),
+    Already,
+    Wrong,
+    NoPassword,
+    /// Not the tag in hand.
+    Another,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the texts in")]
+pub enum Found {
+    Card(InHand),
+    /// Nothing is in hand.
+    NoCard,
+    /// Why the file does not open, before the work says that it failed.
+    Broken(Error),
+    Hearing(Hearing),
+    Place(Place),
+    /// Whether a reader said something, and how many frames there were.
+    Spoke(u32),
+    /// What it wrote is kept.
+    Wrote,
+    Free(Free),
+    /// Something has the name already, and this number makes it free. Nothing was saved.
+    Taken(u8),
+    /// Where the new file is.
+    Saved(Line),
+    Lines(Lines),
+    Count(u16),
+    Row {
+        at: u16,
+        entry: Entry,
+    },
+    Bytes(Window),
+    Log(LogWindow),
+    /// What is on the back, or nothing for a while.
+    There(Option<There>),
+    Copied(Copied),
+    Prepared {
+        secret: Secret,
+        risk: Risk,
+    },
+    Unlocked(Unlocked),
+    /// The password that the reader of the tag said.
+    Said([u8; 4]),
+    /// A reader is there and says no password.
+    SaysNothing,
+    /// The chip does not work.
+    Fault(NearFault),
+}

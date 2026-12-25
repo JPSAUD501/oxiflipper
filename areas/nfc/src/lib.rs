@@ -1,8 +1,1308 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! NFC cards and tags. It is not begun: how to begin is in docs/architecture/areas.md.
+//! Cards and tags at 13.56 MHz: one is read, saved, used in the place of the real one, copied to another tag, unlocked,
+//! and looked into. What every card, tag and contact key has on its screens is in `oxiflipper-tags`.
+//!
+//! It is begun and not finished, so the device does not show it yet: nothing in the firmware gives it the antenna.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
-pub type Nfc = oxiflipper_ui::Planned;
+use oxiflipper_design::{Alphabet, Icon, Key, Keyboard, Line, Scroll, Signal, Touch, Typing, leap, step};
+use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
+use oxiflipper_tags::{Broken, Chosen, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Tag, Wanted};
+use oxiflipper_ui::{
+    Answer, Area, Around, At, Both, Card, Change, End, Ending, Entry, Errand, Kinds, Language, Nature, NoOptions, Pick,
+    Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told,
+};
+
+mod card;
+mod held;
+mod job;
+mod known;
+mod said;
+mod scenes;
+mod screen;
+mod view;
+mod work;
+
+use card::{Acts, Does, Felica, Second, Secrets, folder};
+pub use card::{Classic, InHand, Kind, New, Number, Numbers, Plus, Uid};
+pub use held::Held;
+pub use job::{Ports, work};
+pub use known::Known;
+use screen::{Hand, Place, Purpose, Rows, Screen, Undoing, Way};
+pub use work::{
+    As, Copied, Data, Entry as Row, Found, Level, Lines, LogWindow, Method, Note, Opens, Part, Place as Where, Risk,
+    Secret, There, Unlocked, Wants, Window, Work,
+};
+
+/// Where cards are saved, here and in Momentum.
+const FOLDER: &str = "/ext/nfc";
+const WHICH: Both = Both("Which card", "Qual cartão");
+
+/// The rows of the first screen.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Home {
+    Read,
+    Saved,
+    New,
+    Unlock,
+}
+
+impl Home {
+    const ALL: [Self; 4] = [Self::Read, Self::Saved, Self::New, Self::Unlock];
+}
+
+/// The rows of [`Place::Inside`] that a card can have.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Inside {
+    History,
+    Contents,
+    Keys,
+    Passwords,
+    Technical,
+    Log,
+    Undo,
+    AnyPassword,
+    OtherType,
+}
+
+/// The ways to open a tag, in the order of [`Place::Open`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Opener {
+    ItsReader,
+    Amiibo,
+    Xiaomi,
+    Toniebox,
+    TypeKey,
+    TypeIt,
+}
+
+pub struct Nfc {
+    hand: Hand,
+    screen: Screen,
+    way: Way,
+    /// Only for this reading. The next one takes a card for what gives most again.
+    ways: As,
+    wants: Wants,
+    method: Method,
+    /// The password of the tag that gets a copy, when the person typed it.
+    password: Option<[u8; 4]>,
+    /// The numbers that are being typed.
+    draft: Option<Numbers>,
+    /// How many frames a reader and this card said since it was opened.
+    frames: u32,
+    language: Language,
+}
+
+impl Nfc {
+    const fn new(hand: Hand, screen: Screen, language: Language) -> Self {
+        Self {
+            hand,
+            screen,
+            way: Way::START,
+            ways: As::Best,
+            wants: Wants::Hand,
+            method: Method::Amiibo,
+            password: None,
+            draft: None,
+            frames: 0,
+            language,
+        }
+    }
+
+    /// The screen of a place, as it is when somebody gets there.
+    fn enter(&mut self, place: Place) {
+        self.screen = match place {
+            Place::Read => Screen::Read { hearing: Hearing::Nothing },
+            Place::Naming => Screen::Naming { naming: Naming::default(), is_known: false, saving: None },
+            Place::Details => Screen::Details { scroll: Scroll::default() },
+            Place::Inside(selected) => Screen::Inside { selected, is_saving: false },
+            Place::Part(part) => Screen::Part { part, lines: None, scroll: Scroll::default() },
+            Place::Contents(level, selected) => Screen::Contents(Rows::on_row(level, selected)),
+            Place::Data(data) => Screen::Data { data, window: None, scroll: Scroll::default(), is_text: false },
+            Place::Log => Screen::Log { window: None, scroll: Scroll::end(), is_saving: false, saved: None },
+            Place::Numbers(selected) => Screen::Numbers { selected, is_saving: false },
+            Place::CopyReady => {
+                let is_looking = self.hand.card().is_some_and(InHand::is_whole);
+                Screen::CopyReady { there: None, is_looking }
+            }
+            Place::OpenReady => Screen::OpenReady { prepared: None, is_asking: true },
+            place => Screen::At(place),
+        };
+    }
+
+    /// One step further, from where Back returns.
+    fn go(&mut self, place: Place) -> Step {
+        self.leave_behind();
+        self.enter(place);
+        Change::Opened.into()
+    }
+
+    fn open_screen(&mut self, screen: Screen) -> Step {
+        self.leave_behind();
+        self.screen = screen;
+        Change::Opened.into()
+    }
+
+    fn leave_behind(&mut self) {
+        if let Some(place) = self.screen.place() {
+            self.way.push(place);
+        }
+    }
+
+    /// The same step in the place of the one that is on, so that Back does not come through here again.
+    fn turn(&mut self, place: Place) -> Step {
+        self.enter(place);
+        Change::Opened.into()
+    }
+
+    fn turn_screen(&mut self, screen: Screen) -> Step {
+        self.screen = screen;
+        Change::Opened.into()
+    }
+
+    fn back(&mut self) -> Step {
+        let Some(place) = self.way.pop() else { return Step::Leave };
+        self.enter(place);
+        Change::Returned.into()
+    }
+
+    /// The card is gone, and so are its screens.
+    fn drop_thing(&mut self) -> Step {
+        self.way.cut(Place::is_of_thing);
+        self.hand = Hand::Nothing;
+        self.back()
+    }
+
+    fn fail(&mut self, broken: Broken) -> Step {
+        self.turn_screen(Screen::Broken { broken, details: None })
+    }
+
+    /// What was read or made, with nothing but the first screens under it.
+    fn found(&mut self, card: InHand) -> Step {
+        let is_supported = card.kind.is_supported();
+        (self.hand, self.frames) = (Hand::Card(card), 0);
+        self.way.cut(Place::is_of_thing);
+        self.turn_screen(if is_supported { Screen::At(Place::Found(0)) } else { Screen::NotYet })
+    }
+
+    /// The first screen of a card that has a file: the one that waits for "Use", or its details when it has no use.
+    fn saved_one(&mut self) -> Step {
+        let Some(hand) = self.hand.card() else { return Change::Stay.into() };
+        let screen = match hand.kind.acts() {
+            _ if !hand.kind.is_supported() => Screen::NotYet,
+            Acts::Never => Screen::Details { scroll: Scroll::default() },
+            Acts::Whole | Acts::Number => Screen::At(Place::Ready),
+        };
+        self.turn_screen(screen)
+    }
+
+    /// The first screen of the card in hand, wherever it comes from.
+    fn first_screen(&mut self) -> Step {
+        match self.hand.card() {
+            Some(InHand { path: Some(_), .. }) => {
+                self.way.cut(Place::is_of_thing);
+                self.saved_one()
+            }
+            Some(_) => {
+                self.way.cut(Place::is_of_thing);
+                self.turn(Place::Found(0))
+            }
+            None => self.back(),
+        }
+    }
+
+    fn thing(&self) -> Option<Thing> {
+        let path = self.hand.card()?.path.clone()?;
+        Some(Thing { path, name: self.hand.name(self.language), parts: &[".nfc", ".shd"] })
+    }
+
+    fn wanted(&self) -> Wanted {
+        let kind = self.hand.card().map(|hand| hand.kind_of_file(self.language)).unwrap_or_default();
+        Wanted { sort: InHand::SORT, kind, language: self.language }
+    }
+
+    fn use_it(&mut self, ends_after: u32) -> Step {
+        self.open_screen(Screen::Use {
+            reader: Reader::Unknown,
+            wrote: false,
+            log: view::no_log(),
+            shown: None,
+            ends_after,
+        })
+    }
+
+    fn read(&mut self, ways: As) -> Step {
+        self.ways = ways;
+        self.go(Place::Read)
+    }
+
+    /// The rows of [`Place::Inside`] for the card in hand.
+    fn inside(&self) -> impl Iterator<Item = Inside> {
+        let hand = self.hand.card();
+        let frames = self.frames;
+        let all = [
+            Inside::History,
+            Inside::Contents,
+            Inside::Keys,
+            Inside::Passwords,
+            Inside::Technical,
+            Inside::Log,
+            Inside::Undo,
+            Inside::AnyPassword,
+            Inside::OtherType,
+        ];
+        all.into_iter().filter(move |row| {
+            hand.is_some_and(|hand| match row {
+                Inside::History => hand.has.history,
+                Inside::Contents => hand.has.contents,
+                Inside::Keys => hand.has.secrets == Secrets::Keys,
+                Inside::Passwords => hand.has.secrets == Secrets::Passwords,
+                Inside::Technical => true,
+                Inside::Log => frames > 0,
+                Inside::Undo => hand.is_changed && hand.path.is_some(),
+                Inside::AnyPassword => hand.has.takes_any.is_some(),
+                Inside::OtherType => hand.path.is_none() && view::kinds(Some(hand.kind)).len() > 1,
+            })
+        })
+    }
+
+    /// The ways that make sense for the tag in hand, or for the one that is wanted.
+    fn openers(&self) -> &'static [Opener] {
+        const NTAG: &[Opener] = &[Opener::ItsReader, Opener::Amiibo, Opener::Xiaomi, Opener::TypeIt];
+        // Nothing is known of the tag yet, so the device cannot stand in for it.
+        const ANY_NTAG: &[Opener] = &[Opener::Amiibo, Opener::Xiaomi, Opener::TypeIt];
+        const SLIX: &[Opener] = &[Opener::Toniebox, Opener::TypeIt];
+        match (self.wants, self.hand.card().map(|hand| hand.kind)) {
+            (Wants::Ntag, _) => ANY_NTAG,
+            (Wants::SlixL, _) | (Wants::Hand, Some(Kind::Slix(_))) => SLIX,
+            (Wants::Hand, Some(kind)) if has_key(kind) => &[Opener::TypeKey],
+            (Wants::Hand, _) => NTAG,
+        }
+    }
+
+    /// With one way only, that one opens at once.
+    fn open_ways(&mut self) -> Step {
+        match self.openers() {
+            [only] => {
+                let only = *only;
+                self.open_with(only)
+            }
+            _ => self.go(Place::Open(0)),
+        }
+    }
+
+    fn open_with(&mut self, opener: Opener) -> Step {
+        let method = match opener {
+            Opener::ItsReader => return self.open_screen(Screen::Listening { says_nothing: false }),
+            Opener::TypeKey | Opener::TypeIt => return self.type_password(Purpose::Open),
+            Opener::Amiibo => Method::Amiibo,
+            Opener::Xiaomi => Method::Xiaomi,
+            Opener::Toniebox => Method::Toniebox,
+        };
+        self.method = method;
+        self.go(Place::OpenReady)
+    }
+
+    fn type_password(&mut self, purpose: Purpose) -> Step {
+        let is_key = purpose == Purpose::Open && self.hand.card().is_some_and(|hand| has_key(hand.kind));
+        let keyboard = if is_key {
+            Keyboard::new(Alphabet::Hex, 32).with_lengths(&[32])
+        } else {
+            Keyboard::new(Alphabet::Hex, 8).with_lengths(&[8])
+        };
+        self.open_screen(Screen::Password { keyboard, purpose })
+    }
+
+    fn touch_menu(&mut self, chosen: Chosen<Does>, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        let Some(thing) = (match chosen {
+            Chosen::Area(does) => {
+                return match does {
+                    Does::Use => self.use_it(0),
+                    Does::Rest => {
+                        self.wants = Wants::Hand;
+                        self.open_ways()
+                    }
+                    Does::Copy => {
+                        self.password = None;
+                        self.go(Place::CopyReady)
+                    }
+                    Does::Numbers => {
+                        self.draft = self.hand.card().map(Numbers::of);
+                        self.go(Place::Numbers(0))
+                    }
+                    Does::Inside => self.go(Place::Inside(0)),
+                };
+            }
+            Chosen::Details => return self.go(Place::Details),
+            Chosen::ReadAgain => {
+                self.way.cut(Place::is_of_thing);
+                self.ways = As::Best;
+                return self.turn(Place::Read);
+            }
+            _ => self.thing(),
+        }) else {
+            return Change::Stay.into();
+        };
+        Step::Go(Route::Errand(match chosen {
+            Chosen::Rename => Errand::Name(thing),
+            Chosen::Place => Errand::Place(thing),
+            Chosen::Delete => Errand::Delete(thing),
+            Chosen::Favorite => {
+                let target = Target::Thing(thing.path);
+                let is_there = around.favorites().row(&target).is_some();
+                let done = match is_there {
+                    true => around.favorites().remove(&target).map(drop),
+                    false => around.favorites().add(target, None).map(drop),
+                };
+                return match done {
+                    Ok(()) => Change::Moved.into(),
+                    Err(code) => {
+                        self.leave_behind();
+                        self.fail(Broken::Outside(code))
+                    }
+                };
+            }
+            Chosen::Area(_) | Chosen::ReadAgain | Chosen::Details => return Change::Stay.into(),
+        }))
+    }
+
+    fn touch_inside(&mut self, row: usize) -> Step {
+        let Some(row) = self.inside().nth(row) else { return Change::Stay.into() };
+        let place = match row {
+            Inside::History => Place::Contents(Level::History, 0),
+            // Only these two have levels. The rest is bytes from the first to the last.
+            Inside::Contents => match self.hand.card().map(|hand| hand.kind) {
+                Some(Kind::Desfire { .. } | Kind::Felica(Felica::Standard)) => Place::Contents(Level::Top, 0),
+                _ => Place::Data(Data::Whole),
+            },
+            Inside::Keys | Inside::Passwords => Place::Part(Part::Secrets),
+            Inside::Technical => Place::Part(Part::Technical),
+            Inside::Log => Place::Log,
+            Inside::Undo => Place::Undo(0),
+            Inside::OtherType => Place::Kinds { of_card: true, row: 0 },
+            Inside::AnyPassword => {
+                if let Some(takes) = self.hand.card_mut().and_then(|hand| hand.has.takes_any.as_mut()) {
+                    *takes = !*takes;
+                }
+                if let Screen::Inside { is_saving, .. } = &mut self.screen {
+                    *is_saving = true;
+                }
+                return Change::Moved.into();
+            }
+        };
+        self.go(place)
+    }
+
+    fn touch_ok(&mut self, place: Place, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        match place {
+            Place::Home(row) => match Home::ALL.get(row) {
+                Some(Home::Read) | None => self.read(As::Best),
+                Some(Home::Saved) => pick_card(),
+                Some(Home::New) => self.go(Place::Add(0)),
+                Some(Home::Unlock) => self.go(Place::Unlocks(0)),
+            },
+            Place::Kinds { of_card, row } => {
+                let kind = if of_card { self.hand.card().map(|hand| hand.kind) } else { None };
+                let Some((_, ways)) = view::kinds(kind).get(row) else { return Change::Stay.into() };
+                let ways = *ways;
+                self.way.cut(|place| place == Place::Read || of_card && place.is_of_thing());
+                self.ways = ways;
+                self.turn(Place::Read)
+            }
+            Place::Found(0) => self.go(Place::Naming),
+            Place::Found(1) => match self.hand.card().map(InHand::second) {
+                Some(Second::Use) => self.use_it(0),
+                Some(Second::Details) => self.go(Place::Details),
+                Some(Second::Rest) => {
+                    self.wants = Wants::Hand;
+                    self.open_ways()
+                }
+                Some(Second::GoOn) => self.open_screen(Screen::Reading {
+                    goes_on: true,
+                    place: Where::Here,
+                    done: 0,
+                    total: 0,
+                    is_over: false,
+                }),
+                None => Change::Stay.into(),
+            },
+            Place::Found(_) => self.go(Place::More(0)),
+            Place::Ready => self.use_it(0),
+            Place::More(row) | Place::Edit(row) => {
+                let menu = if matches!(place, Place::More(_)) { Menu::Found } else { Menu::Saved };
+                match self.hand.card().and_then(|hand| Menus::of(hand, menu).at(row)) {
+                    Some(chosen) => self.touch_menu(chosen, around),
+                    None => Change::Stay.into(),
+                }
+            }
+            Place::Add(row) => match New::ALL.get(row) {
+                Some(new) => self.open_screen(Screen::Making(*new)),
+                None => Change::Stay.into(),
+            },
+            Place::Undo(0) => self.back(),
+            Place::Undo(_) => self.turn_screen(Screen::Undoing(Undoing::Going)),
+            Place::Unlocks(row) => {
+                let Some(door) = Doors::Unlock.open(around.menu()).nth(row) else { return Change::Stay.into() };
+                match self.unlock_about(door.about) {
+                    Some(place) => self.go(place),
+                    None => Step::Go(Route::Spot(Spot::new(door.screen).about(Line::of(door.about)))),
+                }
+            }
+            Place::Open(row) => match self.openers().get(row) {
+                Some(opener) => {
+                    let opener = *opener;
+                    self.open_with(opener)
+                }
+                None => Change::Stay.into(),
+            },
+            _ => Change::Stay.into(),
+        }
+    }
+
+    /// Where a row of the list of what can be unlocked leads, when it is one of ours.
+    fn unlock_about(&mut self, about: &str) -> Option<Place> {
+        (self.wants, self.method) = match about {
+            "amiibo" => (Wants::Ntag, Method::Amiibo),
+            "xiaomi" => (Wants::Ntag, Method::Xiaomi),
+            "toniebox" => (Wants::SlixL, Method::Toniebox),
+            "ntag" => (Wants::Ntag, self.method),
+            "slix-l" => (Wants::SlixL, self.method),
+            _ => return None,
+        };
+        self.hand = Hand::Nothing;
+        Some(if matches!(about, "ntag" | "slix-l") { Place::Open(0) } else { Place::OpenReady })
+    }
+
+    /// Another row of a place that has rows.
+    fn select(&self, place: Place, touch: Touch, around: &Around<'_, '_, NoOptions>) -> Option<Place> {
+        let menu = |menu| self.hand.card().map_or(0, |hand| Menus::of(hand, menu).count());
+        Some(match place {
+            Place::Home(row) => Place::Home(step(row, Home::ALL.len(), touch)),
+            Place::Kinds { of_card, row } => {
+                let kind = if of_card { self.hand.card().map(|hand| hand.kind) } else { None };
+                Place::Kinds { of_card, row: leap(row, view::kinds(kind).len(), touch) }
+            }
+            Place::Found(row) => Place::Found(step(row, 3, touch)),
+            Place::More(row) => Place::More(step(row, menu(Menu::Found), touch)),
+            Place::Edit(row) => Place::Edit(step(row, menu(Menu::Saved), touch)),
+            Place::Add(row) => Place::Add(leap(row, New::ALL.len(), touch)),
+            Place::Undo(row) => Place::Undo(step(row, 2, touch)),
+            Place::Unlocks(row) => Place::Unlocks(step(row, Doors::Unlock.open(around.menu()).count(), touch)),
+            Place::Open(row) => Place::Open(step(row, self.openers().len(), touch)),
+            _ => return None,
+        })
+    }
+
+    fn touch_numbers(&mut self, selected: usize) -> Step {
+        let Some(draft) = self.draft else { return Change::Stay.into() };
+        let Some(number) = draft.rows().get(selected).copied() else {
+            self.screen = Screen::Numbers { selected, is_saving: true };
+            return Change::Moved.into();
+        };
+        let value = draft.get(number);
+        let mut digits = Line::default();
+        for byte in value.bytes() {
+            for digit in [byte >> 4, byte & 0xF] {
+                digits.push(char::from_digit(digit.into(), 16).unwrap_or('0').to_ascii_uppercase());
+            }
+        }
+        let keyboard = match value.bytes().len() {
+            1 => Keyboard::new(Alphabet::Hex, 2).with_lengths(&[2]),
+            2 => Keyboard::new(Alphabet::Hex, 4).with_lengths(&[4]),
+            4 => Keyboard::new(Alphabet::Hex, 8).with_lengths(&[8]),
+            7 => Keyboard::new(Alphabet::Hex, 14).with_lengths(&[14]),
+            8 => Keyboard::new(Alphabet::Hex, 16).with_lengths(&[16]),
+            _ => Keyboard::new(Alphabet::Hex, 20).with_lengths(&[20]),
+        };
+        let keyboard = keyboard.clone().with_text(digits.as_str()).unwrap_or(keyboard);
+        self.open_screen(Screen::Bytes { keyboard, number })
+    }
+
+    /// The numbers are on again, with what was typed.
+    fn take_draft(&mut self, draft: Numbers, number: Number) -> Step {
+        let selected = draft.rows().iter().position(|row| *row == number).unwrap_or(0);
+        self.draft = Some(draft);
+        self.way.cut(|place| matches!(place, Place::Numbers(_)));
+        self.screen = Screen::Numbers { selected, is_saving: false };
+        Change::Returned.into()
+    }
+
+    /// Whether the first byte is the one that every number of this standard begins with.
+    fn is_right(&self, numbers: &Numbers) -> bool {
+        match self.hand.card().map(|hand| hand.kind) {
+            Some(Kind::V) => numbers.uid.bytes().first() == Some(&0xE0),
+            // Its number says which SLIX it is, and the rest of the file is of that one.
+            Some(Kind::Slix(model)) => {
+                numbers.uid.bytes().try_into().ok().and_then(oxiflipper_slix::Model::of) == Some(model)
+            }
+            _ => true,
+        }
+    }
+
+    fn touch_part(&mut self) -> Step {
+        let Screen::Part { lines: Some(lines), .. } = &self.screen else { return Change::Stay.into() };
+        match lines.data {
+            Some(data) => self.go(Place::Data(data)),
+            None => Change::Stay.into(),
+        }
+    }
+
+    fn touch_contents(&mut self) -> Step {
+        let Screen::Contents(rows) = &self.screen else { return Change::Stay.into() };
+        let Some(entry) = rows.get(rows.selected) else { return Change::Stay.into() };
+        let place = match entry.opens {
+            Opens::Part(part) => Place::Part(part),
+            Opens::Level(level) => Place::Contents(level, 0),
+            Opens::Data(data) => Place::Data(data),
+        };
+        self.go(place)
+    }
+
+    /// OK on a screen that is more than its place.
+    fn touch_screen(&mut self) -> Step {
+        match &mut self.screen {
+            Screen::Saved { name, problem: Some(_) } => {
+                let saving = Some(name.clone());
+                self.turn_screen(Screen::Naming { naming: Naming::default(), is_known: true, saving });
+                Change::Moved.into()
+            }
+            Screen::Use { reader: Reader::Asked, shown: shown @ None, .. } => {
+                *shown = Some(Scroll::end());
+                Change::Keys.into()
+            }
+            Screen::Details { .. } if self.hand.path().is_some() => self.go(Place::Edit(0)),
+            Screen::Details { .. } => self.go(Place::Naming),
+            Screen::Inside { selected, .. } => {
+                let selected = *selected;
+                self.touch_inside(selected)
+            }
+            Screen::Part { .. } => self.touch_part(),
+            Screen::Contents(_) => self.touch_contents(),
+            Screen::Data { is_text, .. } => {
+                *is_text = !*is_text;
+                Change::Keys.into()
+            }
+            Screen::Log { is_saving, saved, .. } if *saved != Some(Ok(())) => {
+                (*is_saving, *saved) = (true, None);
+                Change::Moved.into()
+            }
+            Screen::Undoing(Undoing::Failed(_)) => self.turn_screen(Screen::Undoing(Undoing::Going)),
+            Screen::Numbers { selected, .. } => {
+                let selected = *selected;
+                self.touch_numbers(selected)
+            }
+            Screen::CopyReady { there: Some(to @ There { fits: true, .. }), .. } => {
+                let (to, place) = (*to, Where::Here);
+                self.turn_screen(Screen::Copying { to, place, done: 0, total: 0, over: None })
+            }
+            Screen::CopyReady { is_looking: false, .. } => {
+                self.wants = Wants::Hand;
+                self.open_ways()
+            }
+            Screen::Copying { over: Some(over), .. } if *over != Copied::Same => self.turn(Place::CopyReady),
+            Screen::OpenReady { prepared: Some((secret, risk)), .. } => {
+                let (secret, risk) = (*secret, *risk);
+                self.turn_screen(Screen::Unlocking { secret, risk, is_here: false })
+            }
+            Screen::Unlocked(Unlocked::Wrong) => self.type_password(Purpose::Open),
+            Screen::Unlocked(Unlocked::NoPassword | Unlocked::Another) => Change::Stay.into(),
+            Screen::Unlocked(_) => self.first_screen(),
+            Screen::Failed { .. } => {
+                self.way.cut(|place| place == Place::Read);
+                self.turn(Place::Read)
+            }
+            Screen::Broken { broken, details: None } if broken.has_details() => {
+                let broken = *broken;
+                self.turn_screen(Screen::Broken { broken, details: Some(Scroll::default()) })
+            }
+            _ => Change::Stay.into(),
+        }
+    }
+
+    /// Down stops what goes on, and says more of it. None when it is for a list or for a page.
+    fn touch_down(&mut self) -> Option<Step> {
+        Some(match &mut self.screen {
+            Screen::Read { .. } => {
+                let row = view::kinds(None).iter().position(|(_, ways)| *ways == self.ways).unwrap_or(0);
+                self.go(Place::Kinds { of_card: false, row })
+            }
+            Screen::At(Place::Ready) => self.go(Place::Details),
+            Screen::Use { shown: None, .. } if self.hand.card().is_some() => self.turn(Place::Details),
+            Screen::Copying { over: Some(Copied::Password), .. } => self.type_password(Purpose::Copy),
+            Screen::Copying { over: Some(Copied::Partly(_)), .. } => self.turn(Place::Part(Part::Stayed)),
+            Screen::Unlocked(Unlocked::All { .. } | Unlocked::Some { .. } | Unlocked::Shown(_)) => {
+                // Another tag, by the same way. The one that was opened is not that one.
+                if self.hand.path().is_none() {
+                    self.hand = Hand::Nothing;
+                }
+                self.turn(Place::OpenReady)
+            }
+            Screen::Failed { details: details @ None, .. } => {
+                *details = Some(Scroll::default());
+                Change::Opened.into()
+            }
+            _ => return None,
+        })
+    }
+
+    /// Something else is on the back now. What OK acts on is not the same any more, so no key from before counts.
+    fn see(&mut self, now: Option<There>) -> Step {
+        match &mut self.screen {
+            Screen::CopyReady { there, .. } if *there != now => *there = now,
+            _ => return Change::Stay.into(),
+        }
+        Change::Corrected.into()
+    }
+
+    fn heard_card(&mut self, work: &Work, mut card: InHand) -> Step {
+        match work {
+            Work::Open { path } => {
+                card.path = Some(path.clone());
+                self.hand = Hand::Card(card);
+                self.saved_one()
+            }
+            // It is the one that the favorite is about, and it goes out next.
+            Work::Use { path, .. } => {
+                card.path = path.clone();
+                self.hand = Hand::Card(card);
+                Change::Stay.into()
+            }
+            Work::Read { .. } | Work::Sum => {
+                card.path =
+                    self.hand.path().filter(|_| matches!(self.screen, Screen::Reading { goes_on: true, .. })).cloned();
+                self.found(card)
+            }
+            Work::Make { new } => {
+                self.draft = Some(Numbers::of(&card));
+                let is_only_numbers = matches!(new, New::A { .. });
+                self.hand = Hand::Card(card);
+                if is_only_numbers { self.turn(Place::Numbers(0)) } else { self.turn(Place::Found(0)) }
+            }
+            Work::Change { path, .. } => {
+                card.path = path.clone();
+                let is_saved = path.is_some();
+                self.hand = Hand::Card(card);
+                self.way
+                    .cut(|place| matches!(place, Place::Edit(_) | Place::More(_) | Place::Found(_) | Place::Details));
+                self.turn(if is_saved { Place::Details } else { Place::Found(0) })
+            }
+            Work::Undo { path } => {
+                card.path = Some(path.clone());
+                self.hand = Hand::Card(card);
+                self.turn_screen(Screen::Undoing(Undoing::Done))
+            }
+            // It was read to know its number. What was typed for it stays on the screen.
+            Work::Prepare { .. } => {
+                self.hand = Hand::Card(card);
+                Change::Progress.into()
+            }
+            Work::Unlock { .. } => {
+                card.path = self.hand.path().cloned();
+                self.hand = Hand::Card(card);
+                Change::Stay.into()
+            }
+            _ => Change::Stay.into(),
+        }
+    }
+}
+
+/// Whether it is opened with a key of 16 bytes, and not with a password.
+const fn has_key(kind: Kind) -> bool {
+    use oxiflipper_ultralight::Model;
+    matches!(kind, Kind::Ultralight { model: Model::UltralightC, .. } | Kind::Felica(Felica::Lite | Felica::LiteS))
+}
+
+/// The person picks a card that is saved.
+fn pick_card() -> Step {
+    let files = Kinds::new(&[".nfc"]).unwrap_or_default();
+    let pick = Pick { title: Title::Ours(WHICH), files, takes_folder: false, folder: Line::of(FOLDER) };
+    Step::Go(Route::Errand(Errand::Pick(pick)))
+}
+
+fn secret_of(digits: &str) -> Option<Secret> {
+    let mut bytes = [0; 16];
+    let bytes = bytes.get_mut(..digits.len() / 2)?;
+    for (at, byte) in bytes.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(digits.get(2 * at..2 * at + 2)?, 16).ok()?;
+    }
+    match *bytes {
+        [a, b, c, d] => Some(Secret::Password([a, b, c, d])),
+        _ => (*bytes).try_into().ok().map(Secret::Key),
+    }
+}
+
+impl Area for Nfc {
+    const CARD: Card = Card {
+        name: "nfc",
+        title: Both("NFC", "NFC"),
+        icon: Icon::Badge,
+        is_in_menu: true,
+        entries: &[
+            Entry { name: "read", words: Both("Read a card", "Ler cartão") },
+            Entry { name: "kind", words: Both("NFC by type", "NFC por tipo") },
+            Entry { name: "add", words: Both("New NFC card", "Novo cartão NFC") },
+            Entry { name: "unlock.list", words: Both("Unlock a card", "Destravar cartão") },
+            Entry { name: "open", words: Both("Unlock a tag", "Destravar tag") },
+            Entry { name: "open.ready", words: Both("Unlock an Amiibo", "Destravar Amiibo") },
+        ],
+        files: &[".nfc", ".shd"],
+        operations: &[],
+        guests: &[],
+    };
+    type Options = NoOptions;
+    type Work = Work;
+    type Found = Found;
+    type Held = Held;
+
+    fn open(to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+        let language = around.settings().language;
+        let of_file = |path: &str, screen| Some(Self::new(Hand::File(Line::whole(path)?), screen, language));
+        let mut area = Self::new(Hand::Nothing, Screen::At(Place::Home(0)), language);
+        let place = match to {
+            To::File(path) => return of_file(path, Screen::Opening),
+            To::Screen(At { entry: "", about, .. }) if !about.is_empty() => return of_file(about, Screen::Opening),
+            To::Use(path) => {
+                let ends_after = around.settings().files.closes_after.get().unsigned_abs() * 1000;
+                let (reader, log) = (Reader::Unknown, view::no_log());
+                return of_file(path, Screen::Use { reader, wrote: false, log, shown: None, ends_after });
+            }
+            To::Screen(At { entry, about, row }) => {
+                let row = row.unwrap_or(0);
+                match entry {
+                    "" => Place::Home(row.min(Home::ALL.len() - 1)),
+                    "read" => Place::Read,
+                    "kind" => Place::Kinds { of_card: false, row: 0 },
+                    "add" => Place::Add(row.min(New::ALL.len() - 1)),
+                    "unlock.list" => Place::Unlocks(row),
+                    "open" => area.unlock_about(if about.is_empty() { "ntag" } else { about })?,
+                    "open.ready" => area.unlock_about(if about.is_empty() { "amiibo" } else { about })?,
+                    _ => return None,
+                }
+            }
+            To::Errand(_) => return None,
+        };
+        area.enter(place);
+        Some(area)
+    }
+
+    fn nature(&self) -> Nature {
+        let signal = Says::Signal;
+        let says = match &self.screen {
+            Screen::Read { .. }
+            | Screen::Reading { .. }
+            | Screen::Copying { over: None, .. }
+            | Screen::Unlocking { .. } => signal(Signal::Working),
+            Screen::Use { .. } | Screen::Listening { .. } => signal(Signal::Sending),
+            Screen::At(Place::Found(_)) if self.hand.card().is_some_and(|hand| !hand.is_whole()) => {
+                signal(Signal::Attention)
+            }
+            Screen::At(Place::Found(_))
+            | Screen::Saved { problem: None, .. }
+            | Screen::Undoing(Undoing::Done)
+            | Screen::Copying { over: Some(Copied::Done | Copied::Same), .. }
+            | Screen::Unlocked(Unlocked::All { .. } | Unlocked::Shown(_) | Unlocked::Already) => signal(Signal::Done),
+            Screen::Copying { over: Some(Copied::Partly(_) | Copied::Password | Copied::Another), .. }
+            | Screen::NotYet
+            | Screen::Unlocked(Unlocked::Some { .. } | Unlocked::NoPassword | Unlocked::Another) => {
+                signal(Signal::Attention)
+            }
+            Screen::Saved { .. }
+            | Screen::Undoing(Undoing::Failed(_))
+            | Screen::Copying { over: Some(Copied::Locked | Copied::NotTaken), .. }
+            | Screen::Unlocked(Unlocked::Wrong)
+            | Screen::Failed { details: None, .. }
+            | Screen::Broken { details: None, .. } => signal(Signal::Failed),
+            _ => Says::Nothing,
+        };
+        let end = match self.screen {
+            Screen::Saved { problem: None, .. } | Screen::Undoing(Undoing::Done) => Some(End::Screen(1500)),
+            Screen::Use { ends_after, shown: None, .. } if ends_after > 0 => Some(End::Screen(ends_after)),
+            _ => None,
+        };
+        let is_awaited = matches!(
+            self.screen,
+            Screen::Read { .. }
+                | Screen::Reading { .. }
+                | Screen::Copying { over: None, .. }
+                | Screen::Unlocking { .. }
+                | Screen::Listening { .. }
+        );
+        Nature { says, end, is_awaited, ..Nature::STILL }
+    }
+
+    fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        view::show(self, to, sight);
+    }
+
+    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        let (turn, now) = (around.settings().turn, around.now);
+        self.language = around.settings().language;
+        let wanted = self.wanted();
+        // Those that type have a Back of their own.
+        match &mut self.screen {
+            Screen::Naming { naming, saving, .. } => {
+                return match naming.touch(&wanted, touch, is_ok, turn, now) {
+                    Pressed::Here(change) => change.into(),
+                    Pressed::Save(name) => {
+                        *saving = Some(name);
+                        Change::Moved.into()
+                    }
+                    Pressed::Left => self.back(),
+                };
+            }
+            Screen::Password { keyboard, purpose } => {
+                let purpose = *purpose;
+                return match keyboard.touch(touch, is_ok, turn, now) {
+                    Typing::Going => Change::Moved.into(),
+                    Typing::Left => self.back(),
+                    Typing::Saved => match (purpose, secret_of(keyboard.text())) {
+                        (Purpose::Open, Some(secret)) => {
+                            self.method = Method::Typed(secret);
+                            self.turn(Place::OpenReady)
+                        }
+                        (Purpose::Copy, Some(Secret::Password(password))) => {
+                            self.password = Some(password);
+                            self.turn(Place::CopyReady)
+                        }
+                        _ => Change::Stay.into(),
+                    },
+                };
+            }
+            Screen::Bytes { keyboard, number } => {
+                let number = *number;
+                return match keyboard.touch(touch, is_ok, turn, now) {
+                    Typing::Going => Change::Moved.into(),
+                    Typing::Left => self.back(),
+                    Typing::Saved => {
+                        let typed = Line::of(keyboard.text());
+                        let draft = self.draft.and_then(|draft| draft.with(number, typed.as_str()));
+                        match draft {
+                            Some(draft) if self.is_right(&draft) => self.take_draft(draft, number),
+                            _ => {
+                                if let Screen::Bytes { keyboard, .. } = &mut self.screen {
+                                    keyboard.offer(typed.as_str());
+                                }
+                                Change::Corrected.into()
+                            }
+                        }
+                    }
+                };
+            }
+            _ => {}
+        }
+        if touch == Touch::Press(Key::Back) {
+            return match &mut self.screen {
+                Screen::Broken { details: details @ Some(_), .. }
+                | Screen::Failed { details: details @ Some(_), .. } => {
+                    *details = None;
+                    Change::Returned.into()
+                }
+                Screen::Use { shown: shown @ Some(_), .. } => {
+                    *shown = None;
+                    Change::Keys.into()
+                }
+                Screen::Reading { is_over: is_over @ false, .. } => {
+                    *is_over = true;
+                    Change::Moved.into()
+                }
+                _ => self.back(),
+            };
+        }
+        if is_ok {
+            return match self.screen {
+                Screen::At(place) => self.touch_ok(place, around),
+                _ => self.touch_screen(),
+            };
+        }
+        if touch == Touch::Press(Key::Down)
+            && let Some(step) = self.touch_down()
+        {
+            return step;
+        }
+        if !matches!(touch, Touch::Press(_) | Touch::Repeat(_)) {
+            return Change::Stay.into();
+        }
+        if let Screen::At(place) = self.screen {
+            let Some(place) = self.select(place, touch, around) else { return Change::Stay.into() };
+            self.screen = Screen::At(place);
+            return Change::Moved.into();
+        }
+        let inside = self.inside().count();
+        match &mut self.screen {
+            Screen::Use { shown: Some(scroll), .. }
+            | Screen::Log { scroll, .. }
+            | Screen::Data { scroll, .. }
+            | Screen::Part { scroll, .. }
+            | Screen::Details { scroll }
+            | Screen::Failed { details: Some(scroll), .. }
+            | Screen::Broken { details: Some(scroll), .. } => {
+                scroll.touch(touch);
+                return Change::Stay.into();
+            }
+            Screen::Inside { selected, .. } => *selected = step(*selected, inside, touch),
+            Screen::Contents(rows) => rows.select(leap(rows.selected, rows.count.unwrap_or(0), touch)),
+            Screen::Numbers { selected, .. } => {
+                let count = self.draft.map_or(0, |draft| draft.rows().len() + 1);
+                *selected = step(*selected, count, touch);
+            }
+            _ => return Change::Stay.into(),
+        }
+        Change::Moved.into()
+    }
+
+    fn end(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        match self.screen {
+            Screen::Saved { problem: None, .. } => self.first_screen(),
+            Screen::Undoing(Undoing::Done) => {
+                self.way.cut(|place| matches!(place, Place::Inside(_) | Place::Edit(_) | Place::Details));
+                self.turn(Place::Details)
+            }
+            Screen::Use { .. } => self.back(),
+            _ => Change::Stay.into(),
+        }
+    }
+
+    fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        match &mut self.screen {
+            Screen::Naming { is_known: is_known @ false, .. } => *is_known = true,
+            Screen::Naming { saving, .. } => *saving = None,
+            Screen::Numbers { is_saving, .. } | Screen::Inside { is_saving, .. } | Screen::Log { is_saving, .. } => {
+                *is_saving = false;
+            }
+            Screen::CopyReady { is_looking, .. } => *is_looking = false,
+            Screen::Reading { is_over: is_over @ false, .. } => *is_over = true,
+            Screen::Contents(rows) => {
+                rows.is_asking = false;
+                rows.count = rows.count.or(Some(0));
+            }
+            Screen::Part { lines, .. } => *lines = Some(Lines::default()),
+            _ => return self.back(),
+        }
+        Change::Moved.into()
+    }
+
+    fn work(&self) -> Option<Work> {
+        let language = self.language;
+        Some(match &self.screen {
+            Screen::Opening => Work::Open { path: self.hand.path()?.clone() },
+            Screen::Making(new) => Work::Make { new: *new },
+            Screen::Read { .. } => Work::Read { ways: self.ways, goes_on: false, language },
+            Screen::Reading { is_over: true, .. } => Work::Sum,
+            Screen::Reading { goes_on, .. } => Work::Read { ways: self.ways, goes_on: *goes_on, language },
+            Screen::Use { .. } => {
+                // One that is in hand is with the work already, with what a reader changed in it.
+                let path = if let Hand::File(path) = &self.hand { Some(path) } else { self.hand.path() };
+                Work::Use { path: path.cloned(), language }
+            }
+            Screen::Naming { saving: Some(name), .. } => Work::Save { name: name.clone() },
+            Screen::Naming { is_known: false, .. } => Work::Names { wanted: self.wanted() },
+            Screen::Inside { is_saving: true, .. } => {
+                let hand = self.hand.card()?;
+                Work::TakeAny { takes: hand.has.takes_any?, path: hand.path.clone() }
+            }
+            Screen::Part { part, lines: None, .. } => Work::Tell { part: *part, language },
+            Screen::Contents(rows) if rows.is_asking => {
+                Work::List { level: rows.level, first: rows.first() as u16, language }
+            }
+            Screen::Data { data, window, scroll, .. } => {
+                let from = Window::start(u32::try_from(scroll.place()).unwrap_or(u32::MAX));
+                let is_here = window.as_ref().is_some_and(|window| window.from == from);
+                (!is_here).then_some(Work::Bytes { data: *data, from })?
+            }
+            Screen::Log { is_saving: true, .. } => Work::SaveLog { name: file_name(self.hand.name(language).as_str()) },
+            Screen::Log { window, scroll, .. } => {
+                let at = u32::try_from(scroll.place()).unwrap_or(u32::MAX);
+                (!view::is_in(window.as_ref(), at)).then_some(Work::Log { from: at, language })?
+            }
+            Screen::Undoing(Undoing::Going) => Work::Undo { path: self.hand.path()?.clone() },
+            Screen::Numbers { is_saving: true, .. } => {
+                Work::Change { numbers: self.draft?, path: self.hand.path().cloned() }
+            }
+            Screen::CopyReady { is_looking: true, .. } => Work::Look,
+            Screen::Copying { to, over: None, .. } => Work::Copy { to: to.uid, password: self.password },
+            Screen::Listening { .. } => Work::Listen,
+            Screen::OpenReady { is_asking: true, .. } => Work::Prepare { method: self.method, of: self.wants },
+            Screen::Unlocking { secret, risk, .. } => Work::Unlock { secret: *secret, risk: *risk, of: self.wants },
+            _ => return None,
+        })
+    }
+
+    fn heard(&mut self, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        match (work, told) {
+            (_, Told::Found(Found::Broken(error))) => self.fail(Broken::Inside(error)),
+            (_, Told::Found(Found::Fault(fault))) => {
+                self.turn_screen(Screen::Failed { fault: Some(fault), details: None })
+            }
+            (work, Told::Found(Found::Card(card))) => self.heard_card(work, card),
+            // Nothing was read before Back, or before the card left.
+            (Work::Sum, Told::Found(Found::NoCard)) => self.back(),
+            (Work::Open { .. }, Told::Over(Ending::Failed(code))) => self.fail(Broken::Outside(code)),
+            (Work::Read { .. } | Work::Prepare { .. }, Told::Found(Found::Hearing(new))) => {
+                if let Screen::Read { hearing } = &mut self.screen {
+                    *hearing = new;
+                }
+                Change::Progress.into()
+            }
+            // It takes long enough for a person to want to see how far it is.
+            (Work::Read { .. }, Told::Progress { done: now, total: all }) => match &mut self.screen {
+                Screen::Read { .. } => {
+                    self.leave_behind();
+                    self.turn_screen(Screen::Reading {
+                        goes_on: false,
+                        place: Where::Here,
+                        done: now,
+                        total: all,
+                        is_over: false,
+                    });
+                    Change::Progress.into()
+                }
+                Screen::Reading { done, total, place, .. } => {
+                    (*done, *total, *place) = (now, all, Where::Here);
+                    Change::Progress.into()
+                }
+                _ => Change::Stay.into(),
+            },
+            (_, Told::Found(Found::Place(now))) => {
+                if let Screen::Reading { place, .. } | Screen::Copying { place, .. } = &mut self.screen {
+                    *place = now;
+                }
+                if let Screen::Unlocking { is_here, .. } = &mut self.screen {
+                    *is_here = now == Where::Here;
+                }
+                Change::Progress.into()
+            }
+            (Work::Use { .. }, Told::Over(Ending::Failed(code))) => match self.hand.card() {
+                Some(hand) if hand.kind.acts() == Acts::Never => self.saved_one(),
+                _ if matches!(self.screen, Screen::Failed { .. }) => Change::Stay.into(),
+                _ => self.fail(Broken::Outside(code)),
+            },
+            (Work::Use { .. } | Work::Listen, Told::Found(Found::Spoke(count))) => {
+                self.frames = count;
+                if let Screen::Use { reader, .. } = &mut self.screen
+                    && *reader != Reader::Asked
+                {
+                    *reader = Reader::Asked;
+                    // OK shows what was said from now on.
+                    return Change::Keys.into();
+                }
+                Change::Progress.into()
+            }
+            (Work::Use { .. }, Told::Found(Found::Log(window))) => {
+                if let Screen::Use { log, .. } = &mut self.screen {
+                    *log = window;
+                }
+                Change::Progress.into()
+            }
+            (Work::Use { .. }, Told::Found(Found::Wrote)) => {
+                if let Some(hand) = self.hand.card_mut() {
+                    hand.is_changed = true;
+                }
+                if let Screen::Use { wrote, .. } = &mut self.screen {
+                    *wrote = true;
+                }
+                Change::Progress.into()
+            }
+            (Work::Names { .. }, Told::Found(Found::Free(free))) => {
+                if let Screen::Naming { naming, is_known, .. } = &mut self.screen {
+                    naming.know(free);
+                    *is_known = true;
+                }
+                Change::Corrected.into()
+            }
+            (Work::Save { .. }, Told::Found(Found::Taken(number))) => {
+                let Screen::Naming { naming, saving, .. } = &mut self.screen else { return Change::Stay.into() };
+                *saving = None;
+                naming.is_taken(number).into()
+            }
+            (Work::Save { name }, Told::Found(Found::Saved(path))) => {
+                if let Some(hand) = self.hand.card_mut() {
+                    (hand.path, hand.is_changed) = (Some(path), false);
+                }
+                self.turn_screen(Screen::Saved { name: name.clone(), problem: None })
+            }
+            (Work::Save { name }, Told::Over(Ending::Failed(code))) => {
+                self.turn_screen(Screen::Saved { name: name.clone(), problem: Some(code) })
+            }
+            (Work::TakeAny { .. }, Told::Over(ending)) => {
+                if let Screen::Inside { is_saving, .. } = &mut self.screen {
+                    *is_saving = false;
+                }
+                match ending {
+                    Ending::Failed(code) => {
+                        self.leave_behind();
+                        self.fail(Broken::Outside(code))
+                    }
+                    Ending::Done => {
+                        if let Some(hand) = self.hand.card_mut() {
+                            hand.is_changed |= hand.path.is_some();
+                        }
+                        Change::Keys.into()
+                    }
+                    Ending::Stopped => Change::Stay.into(),
+                }
+            }
+            (Work::Change { .. }, Told::Over(Ending::Failed(code))) => {
+                self.leave_behind();
+                self.fail(Broken::Outside(code))
+            }
+            (Work::Undo { .. }, Told::Over(Ending::Failed(code))) => {
+                self.turn_screen(Screen::Undoing(Undoing::Failed(code)))
+            }
+            (Work::Tell { .. }, Told::Found(Found::Lines(new))) => {
+                if let Screen::Part { lines, .. } = &mut self.screen {
+                    *lines = Some(new);
+                }
+                Change::Keys.into()
+            }
+            (Work::List { .. }, Told::Found(Found::Row { at, entry })) => {
+                if let Screen::Contents(rows) = &mut self.screen {
+                    rows.put(at.into(), entry);
+                }
+                Change::Stay.into()
+            }
+            (Work::List { .. }, Told::Found(Found::Count(count))) => {
+                if let Screen::Contents(rows) = &mut self.screen {
+                    (rows.count, rows.is_asking) = (Some(count.into()), false);
+                    rows.select(rows.selected.min(usize::from(count).saturating_sub(1)));
+                }
+                Change::Keys.into()
+            }
+            (Work::Bytes { .. }, Told::Found(Found::Bytes(new))) => {
+                if let Screen::Data { window, .. } = &mut self.screen {
+                    let is_first = window.is_none();
+                    *window = Some(new);
+                    if is_first {
+                        return Change::Keys.into();
+                    }
+                }
+                Change::Stay.into()
+            }
+            (Work::Log { .. }, Told::Found(Found::Log(new))) => {
+                if let Screen::Log { window, .. } = &mut self.screen {
+                    *window = Some(new);
+                }
+                Change::Stay.into()
+            }
+            (Work::SaveLog { .. }, Told::Over(ending)) => {
+                if let Screen::Log { is_saving, saved, .. } = &mut self.screen {
+                    *is_saving = false;
+                    *saved = match ending {
+                        Ending::Done => Some(Ok(())),
+                        Ending::Failed(code) => Some(Err(code)),
+                        _ => None,
+                    };
+                }
+                Change::Keys.into()
+            }
+            (Work::Look, Told::Found(Found::There(there))) => self.see(there),
+            (Work::Copy { .. }, Told::Progress { done: now, total: all }) => {
+                if let Screen::Copying { done, total, place, .. } = &mut self.screen {
+                    (*done, *total, *place) = (now, all, Where::Here);
+                }
+                Change::Progress.into()
+            }
+            (Work::Unlock { .. }, Told::Progress { .. }) => {
+                if let Screen::Unlocking { is_here, .. } = &mut self.screen {
+                    *is_here = true;
+                }
+                Change::Progress.into()
+            }
+            (Work::Copy { .. }, Told::Found(Found::Copied(copied))) => {
+                let Screen::Copying { over, .. } = &mut self.screen else { return Change::Stay.into() };
+                *over = Some(copied);
+                Change::Opened.into()
+            }
+            (Work::Prepare { .. }, Told::Found(Found::Prepared { secret, risk })) => {
+                if let Screen::OpenReady { prepared, is_asking } = &mut self.screen {
+                    (*prepared, *is_asking) = (Some((secret, risk)), false);
+                }
+                Change::Corrected.into()
+            }
+            (Work::Unlock { .. } | Work::Prepare { .. }, Told::Found(Found::Unlocked(unlocked))) => {
+                self.turn_screen(Screen::Unlocked(unlocked))
+            }
+            (Work::Listen, Told::Found(Found::Said(password))) => {
+                self.method = Method::Reader(password);
+                self.turn(Place::OpenReady)
+            }
+            (Work::Listen, Told::Found(Found::SaysNothing)) => {
+                if let Screen::Listening { says_nothing } = &mut self.screen {
+                    *says_nothing = true;
+                }
+                Change::Progress.into()
+            }
+            _ => Change::Stay.into(),
+        }
+    }
+
+    fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        // Another area was over it, so what was being saved may not have been. The person says it again.
+        match &mut self.screen {
+            Screen::Naming { saving, .. } => *saving = None,
+            Screen::Numbers { is_saving, .. } | Screen::Log { is_saving, .. } => *is_saving = false,
+            _ => {}
+        }
+        match with {
+            Returned::Answer(Answer::Path(path)) => match (&self.screen, &mut self.hand) {
+                (Screen::At(Place::Edit(_)), Hand::Card(hand)) => {
+                    hand.path = Some(path.clone());
+                    Change::Returned.into()
+                }
+                _ => {
+                    self.hand = Hand::File(path.clone());
+                    self.open_screen(Screen::Opening)
+                }
+            },
+            Returned::Answer(Answer::Trashed(_) | Answer::Deleted) => self.drop_thing(),
+            Returned::Left | Returned::Answer(_) => Change::Returned.into(),
+            Returned::NotOpened(code) => {
+                self.leave_behind();
+                self.fail(Broken::Elsewhere(code))
+            }
+        }
+    }
+
+    fn fold(&self) -> Option<Spot> {
+        if !self.way.is_empty() {
+            return None;
+        }
+        match &self.screen {
+            Screen::At(Place::Home(row)) => Some(Spot::new("nfc").on_row(*row)),
+            Screen::At(Place::Add(row)) => Some(Spot::new("nfc.add").on_row(*row)),
+            Screen::At(Place::Unlocks(row)) => Some(Spot::new("nfc.unlock.list").on_row(*row)),
+            Screen::Opening | Screen::At(Place::Ready) => Some(Spot::new("nfc").about(self.hand.path()?.clone())),
+            _ => None,
+        }
+    }
+
+    fn ask(_: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
+        Err(ProblemCode::Unsupported)
+    }
+
+    fn found(&self) -> JobFound<'_> {
+        JobFound::Unknown
+    }
+
+    fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
+        scenes::all(give);
+    }
+}
+
+/// A name that a file can have, made of whatever the card is called.
+fn file_name(name: &str) -> Line {
+    let mut line = Line::default();
+    name.chars().filter(|letter| !matches!(letter, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).for_each(
+        |letter| {
+            line.push(letter);
+        },
+    );
+    line
+}
+
+/// Whether it is in a folder of its own, which its details say.
+pub(crate) fn folder_of(hand: &InHand) -> Option<&str> {
+    hand.path.as_ref().map(|path| folder(path.as_str()))
+}
