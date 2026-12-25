@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// Tags and cards.
+syntax = "proto3";
+package oxi;
+
+import "oxi_options.proto";
+
+// Reads the tag that is on the back of the device.
+message TagRead {
+  option (operation) = {effect: LISTENS, is_job: true, longest_ms: 60000, tool: LISTEN, is_planned: true};
+  enum Technology {
+    // Whichever is there.
+    ANY = 0;
+    NFC = 1;
+    RFID = 2;
+    IBUTTON = 3;
+  }
+  Technology technology = 1;
+}
+
+message TagReadResult {
+  message Missing {
+    enum Why {
+      UNKNOWN = 0;
+      // No key that the device knows opens it.
+      NO_KEY = 1;
+      // The tag was taken away.
+      TAG_GONE = 2;
+      // The tag does not let anyone read it.
+      PROTECTED = 3;
+    }
+    uint32 part = 1;
+    Why why = 2;
+  }
+
+  TagRead.Technology technology = 1;
+  // Such as "mifare_classic_1k".
+  string kind = 2 [(size) = {bytes: 32}];
+  // In hexadecimal, such as "04A1B2C3".
+  string id = 3 [(size) = {bytes: 20}];
+  // How many parts of it were read, of all there are: sectors, pages or blocks.
+  uint32 read = 4;
+  uint32 total = 5;
+  // The first ones that are missing.
+  repeated Missing missing = 6 [(size) = {items: 16}];
+}
