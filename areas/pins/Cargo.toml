@@ -1,6 +1,6 @@
 [package]
 name = "oxiflipper-area-pins"
-description = "The pins, and what is connected to them"
+description = "The header: its pins, 5 V, the serial adapter, what is wired to it and its modules"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,6 +8,10 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+oxiflipper-app.workspace = true
+oxiflipper-design.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-protocol.workspace = true
 oxiflipper-ui.workspace = true
 
 [lints]

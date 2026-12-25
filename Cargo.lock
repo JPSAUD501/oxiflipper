@@ -1693,6 +1693,10 @@ dependencies = [
 name = "oxiflipper-area-pins"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
  "oxiflipper-ui",
 ]
 

@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What the modules on the header need to know: where they are, and with which colors the one for a TV draws.
+
+use oxiflipper_design::{
+    Action, Alphabet, Commands, Content, Detail, Keyboard, List, Row, Text, Touch, Typing, View, step,
+};
+use oxiflipper_ui::{
+    Both, Change, Choice as _, Nature, Shown, Sight, Told,
+    options::{Rgb, Value as _},
+    words::common,
+};
+
+use crate::{
+    options::{Listen, Options, TvColor, turned},
+    tool::{Near, Tool, Went, change, is_back, is_move, turn},
+    words,
+    work::{Does, Found, color, hex},
+};
+
+const LISTEN_ON: Both = Both("Listen on", "Ouvir em");
+const WIFI: Both = Both("Wi-Fi board", "Placa Wi-Fi");
+const NRF24: Both = Both("nRF24 radio", "Rádio nRF24");
+const CONNECTED: Both = Both("Connected", "Conectado");
+const TV_COLORS: Both = Both("TV colors", "Cores da TV");
+const YES: Both = Both("Yes", "Sim");
+const NO: Both = Both("No", "Não");
+const OFF: Both = Both("Off", "Desligado");
+const DRAWING: Both = Both("Drawing", "Desenho");
+const BACKGROUND: Both = Both("Background", "Fundo");
+const DRAWING_HEX: Both = Both("Drawing hex", "Desenho hex");
+const BACKGROUND_HEX: Both = Both("Backgr. hex", "Fundo hex");
+const DRAWING_TITLE: Both = Both("Drawing RRGGBB", "Desenho RRGGBB");
+const BACKGROUND_TITLE: Both = Both("Background RRGGBB", "Fundo RRGGBB");
+const SPACE: Both = Both("Space", "Espaço");
+const ERASE: Both = Both("Delete", "Apagar");
+const ERASE_ALL: Both = Both("All", "Tudo");
+
+pub(crate) struct Modules {
+    page: Page,
+    pub is_connected: Option<bool>,
+    is_blind: bool,
+    is_once: bool,
+}
+
+enum Page {
+    List { selected: usize },
+    Tv { selected: usize },
+    Color { part: Part, keyboard: Keyboard },
+}
+
+/// What of a drawing the color is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Drawing,
+    Background,
+}
+
+const TV: usize = 4;
+
+impl Modules {
+    pub fn new() -> Self {
+        Self { page: Page::List { selected: 0 }, is_connected: None, is_blind: false, is_once: false }
+    }
+
+    pub fn once() -> Self {
+        Self { is_once: true, ..Self::new() }
+    }
+
+    fn typing(part: Part, options: &Options) -> Self {
+        let (choice, typed) = match part {
+            Part::Drawing => (options.tv_drawing, options.tv_drawing_color),
+            Part::Background => (options.tv_background, options.tv_background_color),
+        };
+        let now = hex(color(choice, typed).unwrap_or(typed));
+        let new = || Keyboard::new(Alphabet::Hex, 6).with_lengths(&[6]);
+        let keyboard = new().with_text(now.as_str().trim_start_matches('#')).unwrap_or_else(new);
+        Self { page: Page::Color { part, keyboard }, ..Self::new() }
+    }
+
+    fn show_list(&self, selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let options = sight.options;
+        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+            let choice = |name: Both, words: Both| {
+                Row::new(sight.say(name), change(sight, false)).detail(Detail::Choice(sight.say(words).into()))
+            };
+            show(match at {
+                0 => choice(LISTEN_ON, options.modules_listen.words()),
+                1 => choice(WIFI, options.modules_wifi.words()),
+                2 => choice(NRF24, options.modules_nrf24.words()),
+                3 => {
+                    let connected = match self.is_connected {
+                        _ if options.modules_listen == Listen::Off => sight.say(OFF),
+                        Some(is_connected) => sight.say(if is_connected { YES } else { NO }),
+                        None => "",
+                    };
+                    Row::fact(sight.say(CONNECTED), "").detail(Detail::News(connected.into()))
+                }
+                _ => Row::new(sight.say(TV_COLORS), Action::press(sight.say(common::OPEN))).detail(Detail::More),
+            });
+        };
+        let list = List { count: 5, selected, row: &row, empty: None };
+        to.view("modules", &View::new(sight.say(words::MODULES), Content::List(list)));
+    }
+
+    fn show_tv(selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let options = sight.options;
+        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+            let choice = |name: Both, choice: TvColor, typed: Rgb, show: &mut dyn FnMut(Row<'_>)| {
+                let typed = hex(typed);
+                let words = if choice == TvColor::Typed { typed.as_str() } else { sight.say(choice.words()) };
+                show(Row::new(sight.say(name), change(sight, false)).detail(Detail::Choice(words.into())));
+            };
+            let open = |name: Both| Row::new(sight.say(name), Action::press(sight.say(common::OPEN)));
+            match at {
+                0 => choice(DRAWING, options.tv_drawing, options.tv_drawing_color, show),
+                1 => choice(BACKGROUND, options.tv_background, options.tv_background_color, show),
+                2 => show(open(DRAWING_HEX)),
+                _ => show(open(BACKGROUND_HEX)),
+            }
+        };
+        let list = List { count: 4, selected, row: &row, empty: None };
+        to.view("modules.tv", &View::new(sight.say(TV_COLORS), Content::List(list)));
+    }
+}
+
+/// The next color with a name. The typed one is only there by typing it.
+fn turned_color(now: TvColor, by: isize) -> TvColor {
+    let next = turned(now, by);
+    if next == TvColor::Typed { turned(next, by) } else { next }
+}
+
+impl Tool for Modules {
+    fn nature(&self) -> Nature {
+        Nature::STILL
+    }
+
+    fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        match &self.page {
+            Page::List { selected } => self.show_list(*selected, to, sight),
+            Page::Tv { selected } => Self::show_tv(*selected, to, sight),
+            Page::Color { part, keyboard } => {
+                let title = if *part == Part::Drawing { DRAWING_TITLE } else { BACKGROUND_TITLE };
+                let words = commands(common::USE, "", sight);
+                to.view("modules.tv.color", &View::new(sight.say(title), Content::Keyboard { keyboard, words }));
+            }
+        }
+    }
+
+    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Near<'_, '_>) -> Went {
+        if let Page::Color { part, keyboard } = &mut self.page {
+            let row = if *part == Part::Drawing { 2 } else { 3 };
+            match keyboard.touch(touch, is_ok, around.settings().turn, around.now) {
+                Typing::Going => return Change::Moved.into(),
+                Typing::Left => {}
+                Typing::Saved => {
+                    let typed = Text::<8>::from_format(format_args!("#{}", keyboard.text()));
+                    if let Some(color) = Rgb::read(typed.as_str()) {
+                        let options = &mut *around.options;
+                        let (choice, typed) = match part {
+                            Part::Drawing => (&mut options.tv_drawing, &mut options.tv_drawing_color),
+                            Part::Background => (&mut options.tv_background, &mut options.tv_background_color),
+                        };
+                        (*choice, *typed) = (TvColor::Typed, color);
+                    }
+                }
+            }
+            self.page = Page::Tv { selected: row };
+            return Change::Returned.into();
+        }
+        if is_back(touch) {
+            return self.stop();
+        }
+        let options = &mut *around.options;
+        let (selected, count) = match &self.page {
+            Page::Tv { selected } => (*selected, 4),
+            Page::List { selected } => (*selected, 5),
+            Page::Color { .. } => return Change::Stay.into(),
+        };
+        let is_tv = matches!(self.page, Page::Tv { .. });
+        if let Some(by) = turn(touch, is_ok) {
+            match (is_tv, selected) {
+                (false, 0) => options.modules_listen = turned(options.modules_listen, by),
+                (false, 1) => options.modules_wifi = turned(options.modules_wifi, by),
+                (false, 2) => options.modules_nrf24 = turned(options.modules_nrf24, by),
+                (true, 0) => options.tv_drawing = turned_color(options.tv_drawing, by),
+                (true, 1) => options.tv_background = turned_color(options.tv_background, by),
+                (false, TV) if is_ok => {
+                    self.page = Page::Tv { selected: 0 };
+                    return Change::Opened.into();
+                }
+                (true, 2 | 3) if is_ok => {
+                    let part = if selected == 2 { Part::Drawing } else { Part::Background };
+                    self.page = Self::typing(part, options).page;
+                    return Change::Opened.into();
+                }
+                _ => return Change::Stay.into(),
+            }
+            return Change::Moved.into();
+        }
+        if !is_move(touch) {
+            return Change::Stay.into();
+        }
+        let selected = step(selected, count, touch);
+        self.page = if is_tv { Page::Tv { selected } } else { Page::List { selected } };
+        Change::Moved.into()
+    }
+
+    fn stop(&mut self) -> Went {
+        self.page = match &self.page {
+            Page::List { .. } => return Went::Back,
+            Page::Tv { .. } => Page::List { selected: TV },
+            Page::Color { part, .. } => Page::Tv { selected: if *part == Part::Drawing { 2 } else { 3 } },
+        };
+        Change::Returned.into()
+    }
+
+    fn does(&self) -> Option<Does> {
+        let is_list = matches!(self.page, Page::List { .. });
+        (is_list && !self.is_blind).then_some(Does::LookForModules { once: self.is_once })
+    }
+
+    fn heard(&mut self, _: &Does, told: Told<Found>, _: &mut Near<'_, '_>) -> Went {
+        match told {
+            Told::Found(Found::Modules { is_connected }) => self.is_connected = Some(is_connected),
+            Told::Over(_) => self.is_blind = true,
+            _ => {}
+        }
+        Change::Stay.into()
+    }
+}
+
+/// The words of the keys of a keyboard.
+pub(crate) fn commands<'a>(save: Both, taken: &'a str, sight: &Sight<'_, Options>) -> Commands<'a> {
+    let say = |words| sight.say(words);
+    Commands { save: say(save), space: say(SPACE), erase: say(ERASE), all: say(ERASE_ALL), taken }
+}
+
+impl Modules {
+    pub fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
+        let options = Options::default();
+        give("", Self { is_connected: Some(false), ..Self::new() });
+        give("connected", Self { is_connected: Some(true), page: Page::List { selected: 3 }, ..Self::new() });
+        give("", Self { page: Page::Tv { selected: 0 }, ..Self::new() });
+        give("", Self::typing(Part::Drawing, &options));
+        give("background", Self::typing(Part::Background, &options));
+    }
+}
