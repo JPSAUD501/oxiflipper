@@ -22,6 +22,14 @@ NOT_HERE(furi_hal_ibutton_emulate_set_next)
 NOT_HERE(furi_hal_ibutton_emulate_start)
 NOT_HERE(furi_hal_ibutton_emulate_stop)
 NOT_HERE(furi_thread_stdin_read)
+NOT_HERE(scene_manager_get_scene_state)
+NOT_HERE(variable_item_list_add)
+NOT_HERE(variable_item_list_reset)
+NOT_HERE(variable_item_list_set_enter_callback)
+NOT_HERE(variable_item_list_set_header)
+NOT_HERE(variable_item_list_set_selected_item)
+NOT_HERE(view_dispatcher_send_custom_event)
+NOT_HERE(view_dispatcher_switch_to_view)
 NOT_HERE(furi_thread_stdin_unread)
 NOT_HERE(infrared_send)
 NOT_HERE(infrared_send_raw_ext)
@@ -53,6 +61,7 @@ FuriHalRtcLocaleDateFormat furi_hal_rtc_get_locale_dateformat(void) {
     return FuriHalRtcLocaleDateFormatDMY;
 }
 
+// The Flipper is not locked and nobody looks for defects.
 bool furi_hal_rtc_is_flag_set(FuriHalRtcFlag flag) {
     (void)flag;
     return false;

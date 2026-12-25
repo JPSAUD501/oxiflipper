@@ -24,7 +24,13 @@ typedef struct {
     uint8_t information[4];
 } Computer;
 
+/** The Flipper: the color of its case, and the branch that its firmware is from. */
+extern FuriHalVersionColor case_color;
+extern const char* branch;
+
 const Computer* computer(void);
+/** A report came by Bluetooth. */
+void computer_receive(uint8_t report, const void* bytes, size_t size);
 void computer_connect(void);
 void computer_disconnect(void);
 /** Sends a report to the device by cable. */

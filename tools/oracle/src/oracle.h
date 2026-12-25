@@ -70,12 +70,17 @@ extern int32_t counter_step;
 
 /** The nonces of a MIFARE Classic come from the generator of its first years, which can be foretold. */
 extern bool weak_chance;
+/** The device as the phone apps see it, for what needs Bluetooth to be on. */
+void bluetooth_start(void);
 
 void answer_badusb(Words* words);
+void answer_bluetooth(Words* words);
+void answer_findmy(Words* words);
 void answer_infrared(Words* words);
 void answer_format(Words* words);
 void answer_lfrfid(Words* words);
 void answer_subghz(Words* words);
+void answer_subghz_engine(Words* words);
 void answer_nfc(Words* words);
 void nfc_describe(Words* words);
 void answer_ibutton(Words* words);
