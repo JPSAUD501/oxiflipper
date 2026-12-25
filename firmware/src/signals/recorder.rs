@@ -40,7 +40,7 @@ pub(super) enum Filter {
 
 /// Takes down when a pin rises and falls, and tells it as pulses.
 ///
-/// There is room for 128 of each. If whoever listens comes back too late for that, it hears [`Heard::Lost`] and then what
+/// There is room for 512 of each. If whoever listens comes back too late for that, it hears [`Heard::Lost`] and then what
 /// follows.
 pub struct Recorder<'b> {
     _pin: Flex<'b>,

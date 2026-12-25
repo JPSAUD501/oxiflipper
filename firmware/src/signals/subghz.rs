@@ -9,8 +9,9 @@ use embassy_stm32::{
     peripherals::{PA1, TIM2},
     timer::UpDma,
 };
-use oxiflipper_edges::{Tick, Waves, Width};
+use oxiflipper_edges::{Heard, Tick, Waves, Width};
 use oxiflipper_signal::{Level, Source};
+use oxiflipper_subghz::{Debounce, SILENCE};
 
 use super::{
     Clocked, Dma, Stopped,
@@ -21,15 +22,46 @@ use super::{
 
 const TIMER_2: u8 = 1;
 
-/// Nobody there waits for a silence: without a signal the chip hears noise.
-const NEVER: u32 = u32::MAX;
+/// What the chip hears, without the cuts that noise makes. A receiver and a recording both start from this.
+pub struct Air<'b> {
+    recorder: Recorder<'b>,
+    debounce: Debounce,
+    /// The last pulse before a silence went out, and the silence comes next.
+    is_silent: bool,
+}
 
-pub fn hear<'b>(timer: Peri<'b, TIM2>, dma: Dma<'b>, pin: Peri<'b, PA1>) -> Recorder<'b> {
-    let mut pin = Flex::new(pin);
-    pin.set_as_af_unchecked(TIMER_2, AfType::input(Pull::None));
-    // The noise that is shorter than this would only keep the core busy.
-    let input = Input { channel: 1, high: Level::High, filter: Filter::Micros16, remap: 0 };
-    Recorder::new(timer, dma, pin, input, NEVER)
+impl<'b> Air<'b> {
+    pub fn new(timer: Peri<'b, TIM2>, dma: Dma<'b>, pin: Peri<'b, PA1>) -> Self {
+        let mut pin = Flex::new(pin);
+        pin.set_as_af_unchecked(TIMER_2, AfType::input(Pull::None));
+        // The noise that is shorter than this would only keep the core busy.
+        let input = Input { channel: 1, high: Level::High, filter: Filter::Micros16, remap: 0 };
+        let recorder = Recorder::new(timer, dma, pin, input, SILENCE);
+        Self { recorder, debounce: Debounce::default(), is_silent: false }
+    }
+
+    /// What comes next. Dropped halfway, it loses nothing.
+    pub async fn hear(&mut self) -> Heard {
+        loop {
+            if core::mem::take(&mut self.is_silent) {
+                return Heard::Silence;
+            }
+            let whole = match self.recorder.hear().await {
+                Heard::Pulse(pulse) => self.debounce.feed(pulse),
+                Heard::Silence => {
+                    self.is_silent = true;
+                    self.debounce.silence()
+                }
+                Heard::Lost => {
+                    self.debounce = Debounce::default();
+                    return Heard::Lost;
+                }
+            };
+            if let Some(pulse) = whole {
+                return Heard::Pulse(pulse);
+            }
+        }
+    }
 }
 
 /// Holds the pin low, where the chip sends nothing, before a signal and after it. So the chip can be told to send while

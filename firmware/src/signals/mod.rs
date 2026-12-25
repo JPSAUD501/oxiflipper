@@ -35,9 +35,9 @@ pub use comparator::{Ear, Listener};
 pub use player::Stopped;
 pub use recorder::Recorder;
 
-/// How many places each ring has. With the shortest pulses that a card or a remote has, half of it lasts longer than any
-/// task keeps the others waiting.
-const LENGTH: usize = 128;
+/// How many places each ring has. A card that turns the phase needs a new one every 16 us, so half of a ring lasts 4 ms
+/// with it. That is longer than the display takes for a picture, which no other task gets a turn in.
+const LENGTH: usize = 512;
 
 /// One for each channel below. Whoever has the channels has these.
 static RINGS: [[AtomicU32; LENGTH]; 2] = [const { [const { AtomicU32::new(0) }; LENGTH] }; 2];

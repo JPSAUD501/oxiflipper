@@ -1,0 +1,629 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Runs firmware/examples/signals_test.rs in the emulator, plays the other side of each radio, and says how far each
+signal was off.
+
+    cargo firmware --example signals_test
+    run.py target/thumbv7em-none-eabihf/release/examples/signals_test [PART...]
+
+OXIFLIPPER_EMULATOR picks the emulator, as for boot.py. It has to be one that setup.sh made, because two of our patches
+are what lets DMA take the time of an edge, and what tells us what the timers do.
+
+What goes in are the captures that Momentum's own tests have, from crates/golden, and what comes out of the decoders has
+to be what Momentum says. What goes out is put together from what DMA wrote to the timers, by the manual of the chip, so
+it is exact to the beat. The emulator counts instructions, 16 ns for each, so nothing depends on how busy this computer
+is. It ends with 0 when all was right, with 1 when it was not, and with the codes of boot.py otherwise.
+"""
+
+import argparse
+import os
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts/emulator"))
+from boot import BROKEN, CRASHED, EMULATOR, RAM, RAM_SIZE, Failure, Flipper  # noqa: E402
+
+MARK = b"oxi signal test1"
+WORDS = ("trial", "done", "millis", "pictures", "blocks", "keys", "heard_length", "said_length")
+HEARD = SAID = 8192
+SILENCE, LOST = 0, -(1 << 31)
+BEATS = 64
+"""Of the clock, in a microsecond."""
+
+Pulses = list[int]
+"""Lengths, which are negative while the pin is low or the light is off."""
+
+
+def joined(pulses: Pulses) -> Pulses:
+    row: Pulses = []
+    for pulse in pulses:
+        if row and (row[-1] > 0) == (pulse > 0):
+            row[-1] += pulse
+        elif pulse:
+            row.append(pulse)
+    return row
+
+
+def without_ends(pulses: Pulses) -> Pulses:
+    """From the first high pulse to the last one. Nobody can tell how long the lows around them are."""
+    row = joined(pulses)
+    first = 0 if row and row[0] > 0 else 1
+    return row[first : len(row) - (row[-1] < 0)] if len(row) > first else []
+
+
+def with_ends(pulses: Pulses) -> Pulses:
+    """A low lasts from one high pulse to another, so what a capture has around it needs one more on each side."""
+    row = joined(pulses)
+    before, after = row[0] < 0 and row[0] > -150_000, row[-1] < 0
+    first = 0 if row[0] > 0 or before else 1
+    return [100] * before + row[first:] + [100] * after
+
+
+def at_silences(pulses: Pulses) -> list[Pulses]:
+    pieces: list[Pulses] = [[]]
+    for pulse in pulses:
+        if pulse < -400_000:
+            pieces.append([])
+        else:
+            pieces[-1].append(pulse)
+    return [piece for piece in pieces if piece]
+
+
+def debounced(pulses: Pulses) -> Pulses:
+    row: Pulses = []
+    for pulse in pulses:
+        if row and (abs(pulse) < 30 or (row[-1] > 0) == (pulse > 0)):
+            row[-1] += abs(pulse) if row[-1] > 0 else -abs(pulse)
+        else:
+            row.append(pulse)
+    return row
+
+
+def golden(name: str) -> Iterator[tuple[str, list[tuple[str, str]]]]:
+    text = (ROOT / f"crates/golden/recorded/{name}.golden").read_text()
+    for part in re.split(r"^\[", text, flags=re.M)[1:]:
+        head, *lines = part.splitlines()
+        yield head[:-1], [tuple(line.split(": ", 1)) for line in lines if ": " in line]
+
+
+def unpack(text: str) -> Pulses:
+    """As crates/golden/src/pulses.rs has it."""
+    lengths, _, order = text.partition(" / ")
+    numbers = [int(word) for word in lengths.split()]
+    if not order:
+        return numbers
+    order = re.sub(r"\((\w+)\)(\d+)( |$)", lambda found: found[1] * int(found[2]), order)
+    digits = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    return [numbers[digits.index(digit)] for digit in order]
+
+
+def made(count: int, shortest: int, span: int) -> Pulses:
+    """The pulses of `Pulses` in the example."""
+    random, row = 0x1234_5678, []
+    for at in range(count):
+        random ^= random << 13 & 0xFFFF_FFFF
+        random ^= random >> 17
+        random ^= random << 5 & 0xFFFF_FFFF
+        length = (shortest + (random >> 8) % span) * (100 if random % 16 == 0 else 1)
+        row.append(length if at % 2 == 0 else -length)
+    return row
+
+
+class Report:
+    def __init__(self, ram: bytes):
+        at = ram.find(MARK)
+        if at < 0:
+            raise ValueError("the firmware did not start yet")
+        at += len(MARK)
+        self.words = dict(zip(WORDS, struct.unpack_from(f"<{len(WORDS)}I", ram, at), strict=True))
+        at += 4 * len(WORDS)
+        self.heard_ring = struct.unpack_from(f"<{HEARD}i", ram, at)
+        self.said_ring = ram[at + 4 * HEARD : at + 4 * HEARD + SAID]
+
+    def __getattr__(self, name: str) -> int:
+        return self.words[name]
+
+    def heard(self, since: int) -> list[int]:
+        assert self.heard_length - since <= HEARD, "more was heard than there is room for"
+        return [self.heard_ring[at % HEARD] for at in range(since, self.heard_length)]
+
+    def said(self, since: int) -> str:
+        assert self.said_length - since <= SAID, "more was said than there is room for"
+        return bytes(self.said_ring[at % SAID] for at in range(since, self.said_length)).decode()
+
+
+class Turn:
+    """What a timer does from one time that it goes around to the next, in beats of the clock or in ticks from outside."""
+
+    def __init__(self, line: str):
+        timer, self.what, at, *registers = line.split()
+        self.timer, self.at = int(timer), int(at)
+        words = [int(word, 16) for word in registers]
+        self.cr1, self.ccmr1, self.ccmr2, self.ccer, self.psc, self.arr, self.rcr, self.rep, *compare, self.bdtr = words
+        self.compare = compare
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.cr1 & 1)
+
+    @property
+    def wave(self) -> int:
+        return (self.arr + 1) * (self.psc + 1)
+
+    @property
+    def length(self) -> int:
+        return self.wave * (self.rep + 1)
+
+    def carrier(self, channel: int) -> int:
+        """All of it on or off, by the mode of the channel: PWM 2 or forced off."""
+        mode = (self.ccmr2 if channel == 3 else self.ccmr1) >> 4 & 7
+        assert mode in (0b111, 0b100), f"a mode that nobody asked for: {mode}"
+        return self.length if mode == 0b111 else -self.length
+
+    def level(self, channel: int, is_low_at_rest: bool) -> Pulses:
+        rest = min(self.compare[channel - 1], self.arr + 1) * (self.psc + 1)
+        sign = -1 if is_low_at_rest else 1
+        return [sign * rest, -sign * (self.wave - rest)]
+
+
+class Trial(Flipper):
+    def __init__(self, firmware: Path):
+        super().__init__(firmware, None, ["--", "-icount", "shift=4,sleep=off"], 60)
+        self.right, self.shown = True, 0
+        self.trace = Path(os.environ["OXIFLIPPER_TIMER_TRACE"])
+
+    def wait_for(self, _: object) -> bool:
+        """The example shows an empty picture, so there is nothing to wait for."""
+        return True
+
+    def report(self) -> Report:
+        copy = Path(self.scratch.name) / "ram"
+        self.command(f'pmemsave {RAM} {RAM_SIZE} "{copy}"')
+        return Report(copy.read_bytes())
+
+    def until(self, is_so: Callable[[Report], bool], what: str) -> Report:
+        end = time.monotonic() + 120
+        while time.monotonic() < end:
+            try:
+                report = self.report()
+                if is_so(report):
+                    return report
+            except ValueError:
+                pass
+            time.sleep(0.01)
+        self.check()
+        raise Failure(BROKEN, f"{what}: it did not come. {self.report().words}")
+
+    def touch(self, key: str) -> None:
+        self.command(f"sendkey {({'ok': 'ret'}).get(key, key)} 30")
+
+    def pass_time(self, millis: int) -> Report:
+        """With some keys that no trial wants."""
+        start = self.report().millis
+        for key in ("up", "left"):
+            self.touch(key)
+        return self.until(lambda report: report.millis >= start + millis, "time")
+
+    def go_to(self, trial: int) -> None:
+        now = self.until(lambda _: True, "the start")
+        assert now.trial == trial, f"it is at {now.trial}, and not at {trial}"
+
+    def leave(self) -> None:
+        before = self.report()
+        self.touch("right")
+        after = self.until(lambda report: report.trial == before.trial + 1, "the next trial")
+        said = [line for line in after.said(before.said_length).splitlines() if "at rest" in line]
+        self.tell("all is at rest after it", not said, "; ".join(said))
+        self.pass_time(50)
+
+    def ok(self, extra: str = "") -> tuple[Report, str]:
+        """Has the example send, or whatever else it does with OK, and gives what it said."""
+        before = self.report()
+        self.trace_starts = self.trace.stat().st_size
+        self.touch("ok")
+        time.sleep(0.05)
+        while True:
+            for key in ("up", "left", "down"):
+                self.touch(key)
+            now = self.report()
+            if now.done > before.done:
+                break
+            self.check()
+            time.sleep(0.05)
+        self.tell_load(before, now)
+        return now, now.said(before.said_length)
+
+    def turns(self, timer: int) -> list[Turn]:
+        with self.trace.open() as file:
+            file.seek(self.trace_starts)
+            lines = file.read().splitlines()
+        return [turn for turn in map(Turn, lines) if turn.timer == timer]
+
+    def tell(self, what: str, is_right: bool, more: str = "") -> None:
+        self.right &= is_right
+        print(f"  {'ok ' if is_right else 'BAD'} {what}{f': {more}' if more else ''}", flush=True)
+
+    def tell_load(self, before: Report, now: Report) -> None:
+        counts = {name: now.words[name] - before.words[name] for name in ("millis", "pictures", "blocks", "keys")}
+        self.tell(
+            "with the display, the bus of the card and the keys at work",
+            all(counts.values()),
+            f"{counts['pictures']} pictures, {counts['blocks']} blocks and {counts['keys']} keys in {counts['millis']} ms",
+        )
+
+    def give(self, part: str, name: str, value: str) -> None:
+        file = Path(self.scratch.name) / "signal"
+        file.write_text(value)
+        answer = self.command(f"qom-set /machine/{part} {name} file:{file}")
+        if answer:
+            raise Failure(BROKEN, f"{part} {name}: {answer}")
+
+    def ask(self, part: str, name: str) -> str:
+        return self.command(f"qom-get /machine/{part} {name}").strip().strip('"')
+
+    # ----------------------------------------------------------------- hearing
+
+    def forget(self) -> None:
+        """Has the example start with a decoder that knows nothing. One that goes on knows a key that is held."""
+        before = self.report()
+        self.touch("ok")
+        self.until(lambda report: report.done > before.done, "a new decoder")
+
+    def play_in(self, part: str, pulses: Pulses, millis: int) -> tuple[list[int], str]:
+        before = self.report()
+        self.give(part, "rx", ",".join(map(str, pulses)))
+        while self.ask(part, "rx"):
+            self.touch("up")
+        after = self.pass_time(millis)
+        return after.heard(before.heard_length), after.said(before.said_length)
+
+    def compare(self, heard: list[int], wanted: Pulses) -> int | None:
+        """How far one pulse is off at most, in microseconds, or none when they are not the same pulses."""
+        heard = without_ends([pulse for pulse in heard if pulse not in (SILENCE, LOST)])
+        if LOST in heard or len(heard) != len(wanted):
+            return None
+        return max((abs(one - other) for one, other in zip(heard, wanted, strict=True)), default=0)
+
+    def hear_infrared(self) -> None:
+        start = self.report()
+        wrong, most, messages, count, pulses_in = [], 0, 0, 0, 0
+        for name, fields in golden("infrared/decode"):
+            pulses = with_ends(unpack(dict(fields)["pulses"]))
+            wanted = [with_highest_bit(value) for key, value in fields if key == "message"]
+            found = ""
+            self.forget()
+            # The emulator takes no more than 4096 at once, and one capture has more.
+            for piece in at_silences(pulses) if len(pulses) > 4096 else [pulses]:
+                heard, said = self.play_in("ir", [abs(pulse) for pulse in piece], 400)
+                off = self.compare(heard, piece)
+                if off is None:
+                    wrong.append(name)
+                most = max(most, off or 0)
+                found += said
+            if found.splitlines() != wanted:
+                wrong.append(f"{name} ({found!r}, and not {wanted})")
+            count, messages, pulses_in = count + 1, messages + len(wanted), pulses_in + len(pulses)
+        self.tell(f"{count} captures of Momentum, {pulses_in} pulses, give its {messages} messages", not wrong,
+                  ", ".join(wrong))
+        self.tell("no pulse is off by more than a tick of 1 us", most <= 1, f"{most}")
+        for shortest, span in ((5, 5), (2, 1)):
+            pulses = without_ends(made(3000, shortest, span))
+            heard, _ = self.play_in("ir", [abs(pulse) for pulse in pulses], 400)
+            off = self.compare(heard, pulses)
+            self.tell(f"3000 pulses from {shortest} us", off is not None and off <= 1, f"off by {off} us")
+        self.tell_load(start, self.report())
+
+    def hear_too_late(self) -> None:
+        pulses = without_ends(made(4000, 100, 200))
+        heard, _ = self.play_in("ir", [abs(pulse) for pulse in pulses], 400)
+        self.tell("it says once that pulses are gone", heard.count(LOST) == 1)
+        cut = heard.index(LOST) if LOST in heard else 0
+        before, after = without_ends(heard[:cut]), without_ends([pulse for pulse in heard[cut + 1 :] if pulse])
+        self.tell("what came before is whole", before == without_ends(pulses[: len(heard[:cut])])[: len(before)]
+                  and cut > 0, f"{len(before)} pulses")
+        self.tell("and so is what comes after", 0 < len(after) and after == pulses[-len(after) :], f"{len(after)} pulses")
+
+    def hear_subghz(self) -> None:
+        start = self.report()
+        wrong, off_ones, count, pulses_in = [], [], 0, 0
+        for name, fields in golden("subghz/captures"):
+            fields = dict(fields)
+            pulses = with_ends(unpack(fields["pulses"]))
+            self.forget()
+            heard, said = self.play_in("subghz", pulses, 400)
+            if self.compare(heard, without_ends(debounced(pulses))) not in (0, 1):
+                off_ones.append(name)
+            wanted = fields["file"].strip('"').encode().decode("unicode_escape")
+            if said.strip() != wanted.strip():
+                if len(wrong) < 6: print(repr(said), repr(wanted))
+                wrong.append(name)
+            count, pulses_in = count + 1, pulses_in + len(pulses)
+        self.tell(f"{count} captures of Momentum, {pulses_in} pulses, are heard as they were", not off_ones,
+                  ", ".join(off_ones))
+        self.tell("and give the codes that it finds", not wrong, ", ".join(wrong))
+        pulses = without_ends(made(3000, 30, 5))
+        heard, _ = self.play_in("subghz", pulses, 400)
+        off = self.compare(heard, pulses)
+        self.tell("3000 pulses from 30 us", off is not None and off <= 1, f"off by {off} us")
+        self.tell_load(start, self.report())
+
+    def hear_cards(self, demodulation: str) -> None:
+        self.touch("ok")
+        start = self.pass_time(100)
+        wrong, count, most = [], 0, 0
+        for name, fields in golden("lfrfid/decode"):
+            fields = dict(fields)
+            if fields["demodulation"] != demodulation:
+                continue
+            round_ = joined(unpack(fields["pulses"]))
+            if (round_[0] > 0) == (round_[-1] > 0):
+                round_[0] += round_.pop()
+            count += 1
+            self.give("rfid", "tag", ("psk:" if demodulation == "PSK" else "") + ",".join(map(str, round_)))
+            now = self.pass_time(2 * sum(map(abs, round_)) // 1000 + 150)
+            # The first pulse after the card came in is only a part of one.
+            heard = [pulse for pulse in now.heard(max(0, now.heard_length - HEARD)) if pulse][-2 * len(round_) - 1 : -1]
+            off = off_round(heard, round_)
+            most = max(most, off or 0)
+            if off is None:
+                wrong.append(name)
+        self.tell(f"{count} cards are heard as they are, twice around", not wrong, ", ".join(wrong))
+        self.tell("no pulse is off by more than a tick of 1 us", most <= 1, f"{most}")
+        self.tell_load(start, self.report())
+        self.command("qom-set /machine/rfid tag none")
+
+    def hear_talking_keys(self) -> None:
+        for kind, *data in (("cyfral", "A1", "B2"), ("metakom", "C3", "55", "33", "0F")):
+            text = self.key(kind, *data)
+            round_ = [int(word) for word in re.search(r"^wave (.*)$", text, re.M)[1].split(",")]
+            now = self.pass_time(200)
+            heard = [pulse for pulse in now.heard(max(0, now.heard_length - HEARD)) if pulse][-2 * len(round_) - 1 : -1]
+            off = off_round(heard, round_)
+            self.tell(f"a key of {kind}, twice around", off is not None and off <= 1, f"off by {off} us")
+        self.command("qom-set /machine/ibutton key none")
+
+    def key(self, kind: str, *data: str) -> str:
+        script = str(EMULATOR / "scripts/fe_ibutton.py")
+        text = subprocess.run([sys.executable, script, kind, *data], capture_output=True, text=True, check=True).stdout
+        self.give("ibutton", "key", text)
+        return text
+
+    # ------------------------------------------------------------------ 1-Wire
+
+    def ask_a_key(self) -> None:
+        for number in ("01 23 45 67 89 AB CD", "01 00 00 00 00 00 00", "01 FF FF FF FF FF FF"):
+            rom = re.search(r"^rom (.*)$", self.key("ds1990", *number.split()), re.M)[1].upper()
+            _, said = self.ok()
+            self.tell(f"the number of a DS1990A, {rom}", said.strip() == f"true {rom}", said.strip())
+        self.command("qom-set /machine/ibutton key none")
+        _, said = self.ok()
+        self.tell("nobody there", said.startswith("false"), said.strip())
+
+    def be_a_key(self) -> None:
+        number = 0x8967_4523_0123_4501
+        wanted = [number >> bit & 1 for bit in range(64)]
+        # The shortest and the longest that a reader may take: a reset, a one, a zero, and the start of a bit it reads.
+        for words, reset, one, zero, start, gap in (("a fast reader", 480, 1, 60, 1, 1), ("a slow one", 960, 15, 120, 15, 10)):
+            line = [100, -reset, 480]
+            for bit in range(8):
+                line += [-one, 60 - one + gap] if 0x33 >> bit & 1 else [-zero, gap]
+            first = len(line)
+            for _ in wanted:
+                line += [-start, 60 - start + gap]
+            before = self.report()
+            self.give("ibutton", "line", ",".join(map(str, line)))
+            while (said := self.ask("ibutton", "line")) == "busy":
+                self.touch("up")
+            self.tell_load(before, self.pass_time(50))
+            moves = [(int(at) / 1000, level == "1") for at, level in (part.split() for part in said.split(",") if part)]
+            pulls = [(moves[at][0], moves[at + 1][0]) for at in range(0, len(moves) - 1, 2)]
+            at_reset, end_of_reset = 100 + reset, 100 + reset + 480
+            presence = [(low - at_reset, high - low) for low, high in pulls if at_reset <= low < end_of_reset]
+            is_right = len(presence) == 1 and 15 <= presence[0][0] <= 60 and 60 <= presence[0][1] <= 240
+            self.tell(f"{words} is told that it is there", is_right,
+                      ", ".join(f"after {after:.1f} us, for {low:.1f} us" for after, low in presence))
+            at, read, latest, shortest = sum(map(abs, line[:first])), [], 0.0, 1e9
+            for low, high in zip(line[first::2], line[first + 1 :: 2], strict=True):
+                mine = [pull for pull in pulls if at <= pull[0] < at + abs(low) + high]
+                read.append(0 if any(pull[0] <= at + 15 < pull[1] for pull in mine) else 1)
+                for pull in mine:
+                    latest, shortest = max(latest, pull[0] - at), min(shortest, pull[1] - at)
+                at += abs(low) + high
+            self.tell(f"{words} reads its number", read == wanted,
+                      f"it pulls {latest:.1f} us after the reader at the latest, and until {shortest:.1f} us at least")
+
+    # ----------------------------------------------------------------- sending
+
+    def find_a_reader(self) -> None:
+        _, said = self.ok()
+        found = re.search(r"\d+", said)
+        self.tell("the field of a reader, 125000 Hz", found is not None and abs(int(found[0]) - 125_000) <= 125, said.strip())
+        self.command("qom-set /machine/rfid reader off")
+        _, said = self.ok()
+        self.tell("none", said.strip() == "None", said.strip())
+        self.command("qom-set /machine/rfid reader on")
+
+    def judge(self, name: str, played: Pulses, wanted: Pulses, limit: int, unit: str, is_low_at_rest: bool = True) -> None:
+        """Both in beats or ticks. The edges count from the start of the signal, so errors do not hide in a sum."""
+        wanted, played = joined(wanted), joined(played)
+        if is_low_at_rest:
+            # One tick of rest in front of a signal is the price of a pin that nothing moves by accident.
+            played = without_ends(played)
+            wanted = without_ends(wanted)
+        elif played[-1] > 0:
+            played, wanted = played[: len(wanted)], wanted
+        if len(played) != len(wanted):
+            self.tell(name, False, f"{len(played)} pulses, and not {len(wanted)}")
+            return
+        here = there = worst = 0
+        for one, other in zip(played, wanted, strict=True):
+            if (one > 0) != (other > 0):
+                self.tell(name, False, "the levels are not the same")
+                return
+            here, there = here + abs(one), there + abs(other)
+            worst = max(worst, abs(here - there))
+        self.tell(name, worst <= limit, f"{len(wanted)} pulses, the furthest edge is off by {worst} {unit} of {limit}")
+
+    def judge_time(self, turns: list[Turn], beats: float) -> None:
+        """The emulator went around when the registers say. It rounds each time to a nanosecond."""
+        off = max((abs((after.at - turn.at) - turn.length * beats) for turn, after in zip(turns, turns[1:])), default=0)
+        self.tell("the timer goes around when it should", off <= 2, f"{off:.1f} ns off, which is what the emulator rounds")
+
+    def played(self, timer: int) -> list[Turn]:
+        """The turns while the timer ran. The one that it starts with was put there by hand before."""
+        turns, now, is_on = [], None, False
+        for turn in self.turns(timer):
+            if turn.what == "u":
+                now = turn
+                if turn.is_on:
+                    turns.append(turn)
+            elif turn.is_on and not is_on and now:
+                now.at = turn.at
+                turns.append(now)
+            is_on = turn.is_on
+        return turns
+
+    def send_infrared(self) -> None:
+        for frequency, period in ((10_000, 6400), (38_000, 1684), (56_000, 1143), (1_000_000, 64)):
+            _, said = self.ok()
+            turns = self.played(1)
+            self.tell(f"at {frequency} Hz", said.strip() == "true" and all(turn.wave == period for turn in turns),
+                      f"{period} beats for each wave")
+            self.judge_time(turns[:-1], 1000 / BEATS)
+            wanted = [pulse * BEATS for pulse in made(1000, 100, 900)]
+            self.judge("the light", [turn.carrier(3) for turn in turns], wanted, period // 2, "beats")
+        _, said = self.ok()
+        self.judge("a module on A7, which is not there", [turn.carrier(1) for turn in self.played(1)],
+                   [pulse * BEATS for pulse in made(100, 100, 900)], 842, "beats")
+        self.tell("and that is known", said.strip() == "true")
+
+    def send_subghz(self) -> None:
+        for shortest, span in ((100, 900), (30, 20)):
+            _, said = self.ok()
+            turns = self.played(2)
+            self.tell("it was sent", said.strip() == "true", said.strip())
+            self.judge_time(turns[:-1], 1000 / BEATS)
+            self.judge(f"pulses from {shortest} us", [part for turn in turns for part in turn.level(2, True)],
+                       [pulse * BEATS for pulse in made(2000, shortest, span)], 0, "beats")
+
+    def write_a_card(self) -> None:
+        _, said = self.ok()
+        self.tell("it was written", said.strip() == "true", said.strip())
+        # The field was on before, and stops for the few beats in which the signal begins.
+        turns = self.played(1)
+        first = next(at for at, turn in enumerate(turns) if turn.carrier(1) < 0) - 1
+        self.judge("the gaps of the field", [turn.carrier(1) for turn in turns[first:]],
+                   [pulse * BEATS for pulse in made(400, 56, 400)], 256, "beats", is_low_at_rest=False)
+
+    def be_a_card(self) -> None:
+        for shortest, span in ((256, 256), (32, 9), (8, 1)):
+            _, said = self.ok()
+            self.tell("it was sent", said.strip() == "true", said.strip())
+            turns = self.played(2)
+            played = [part * 8 for turn in turns for part in turn.level(3, True)]
+            self.judge(f"pulses from {shortest} us, in waves of the field", played, made(4000, shortest, span), 4, "us")
+
+    def be_a_key_that_talks(self) -> None:
+        _, said = self.ok()
+        self.tell("it was sent", said.strip() == "true", said.strip())
+        turns = self.played(1)
+        self.judge_time(turns[:-1], 1000 / BEATS)
+        played = [part for turn in turns for part in turn.level(2, False)]
+        self.judge("the contact", played, [pulse * BEATS for pulse in made(2000, 38, 200)], 0, "beats", is_low_at_rest=False)
+
+    def stop_halfway(self) -> None:
+        parts = ("infrared", "Sub-GHz", "writing a card", "being a card", "a key that talks", "a key of 1-Wire",
+                 "a source that is late")
+        for part in parts:
+            _, said = self.ok()
+            self.tell(f"{part}: it stops, and all is at rest", said.strip() == "true", said.strip())
+
+    PARTS = {
+        "hear-infrared": hear_infrared,
+        "hear-too-late": hear_too_late,
+        "hear-subghz": hear_subghz,
+        "hear-ask": lambda self: self.hear_cards("ASK"),
+        "hear-psk": lambda self: self.hear_cards("PSK"),
+        "hear-keys": hear_talking_keys,
+        "ask-a-key": ask_a_key,
+        "be-a-key": be_a_key,
+        "find-a-reader": find_a_reader,
+        "send-infrared": send_infrared,
+        "send-subghz": send_subghz,
+        "write-a-card": write_a_card,
+        "be-a-card": be_a_card,
+        "be-a-key-that-talks": be_a_key_that_talks,
+        "stop-halfway": stop_halfway,
+    }
+
+    def try_all(self, parts: list[str]) -> None:
+        self.start()
+        self.until(lambda report: report.pictures > 2, "the first pictures")
+        for number, (name, part) in enumerate(self.PARTS.items(), 1):
+            self.go_to(number)
+            if not parts or name in parts:
+                print(f"{name}", flush=True)
+                part(self)
+                self.leave()
+            else:
+                self.touch("right")
+                self.until(lambda report, number=number: report.trial == number + 1, "the next trial")
+        self.check()
+
+
+def with_highest_bit(message: str) -> str:
+    """Every command of RC5X has its highest bit. Upstream does not say so."""
+    name, address, command, *repeat = message.split()
+    if name == "RC5X":
+        command = f"0x{int(command, 16) | 0x40:X}"
+    return " ".join([name, address, command, *repeat])
+
+
+def off_round(heard: Pulses, round_: Pulses) -> int | None:
+    """How far the pulses are off at most from a signal that goes round and round, wherever it began."""
+    if len(heard) < 2 * len(round_):
+        return None
+    best = None
+    for start in range(len(round_)):
+        if (heard[0] > 0) != (round_[start] > 0):
+            continue
+        off = 0
+        for at, pulse in enumerate(heard):
+            off = max(off, abs(pulse - round_[(start + at) % len(round_)]))
+            if off > 1:
+                break
+        else:
+            best = off if best is None else min(best, off)
+    return best
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("firmware", type=Path)
+    parser.add_argument("parts", nargs="*", metavar="PART", choices=[[], *Trial.PARTS], help=", ".join(Trial.PARTS))
+    given = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="signals-test-") as folder:
+        os.environ["OXIFLIPPER_TIMER_TRACE"] = str(Path(folder) / "trace")
+        trial = Trial(given.firmware)
+        try:
+            trial.try_all(given.parts)
+        except Failure as failure:
+            print(failure, file=sys.stderr, flush=True)
+            if failure.code == CRASHED:
+                trial.log()
+                trial.tell_fault()
+            return failure.code
+        finally:
+            trial.close()
+    return 0 if trial.right else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
