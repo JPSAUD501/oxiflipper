@@ -147,7 +147,10 @@ def read_screen(path: Path) -> tuple[Dots, bytes]:
     """The dots, and which of them count."""
     data = path.read_bytes()
     if not data.startswith(b"\x89PNG"):
-        return fe_screen.from_text(data.decode())
+        text = data.decode()
+        if len(text.splitlines()) != HEIGHT // 2:
+            raise ValueError(f"{path} is not a screen as `show` prints it, which has {HEIGHT // 2} lines")
+        return fe_screen.from_text(text)
     try:
         return read_png(data), b"\1" * (WIDTH * HEIGHT)
     except (struct.error, zlib.error, LookupError, ValueError) as error:
@@ -161,7 +164,7 @@ class Flipper:
         self.folder = EMULATOR / "devices" / self.name
         self.scratch = tempfile.TemporaryDirectory(prefix="oxiflipper-")
         self.said = Path(self.scratch.name) / "said"
-        call = ["run", "--firmware", str(firmware.absolute()), "--headless", "--audio", "none", *options]
+        call = ["run", "--firmware", str(firmware.absolute()), "--headless", "--audio", "none"]
         if card:
             self.folder.mkdir(parents=True)
             (self.folder / "sd.img").symlink_to(card.absolute())
@@ -169,7 +172,7 @@ class Flipper:
             call.append("--no-sd")
         with self.said.open("wb") as said:
             self.process = subprocess.Popen(
-                self.launcher(*call), stdin=subprocess.DEVNULL, stdout=said, stderr=said, start_new_session=True
+                self.launcher(*call, *options), stdin=subprocess.DEVNULL, stdout=said, stderr=said, start_new_session=True
             )
         self.monitor: Line | None = None
 

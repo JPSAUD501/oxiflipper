@@ -4,8 +4,8 @@
 # stays out of this repository, in ~/.cache/oxiflipper/emulator or where OXIFLIPPER_EMULATOR says. Run it again after a
 # change to the revision or to a patch. See docs/architecture/emulator.md.
 #
-# --unpatched builds a second one beside it, with only the patch that makes the build short. What holds in one and not in
-# the other rests on what we assume about the chip.
+# --unassumed builds a second one beside it, without the only patch that says how the chip behaves. What holds in one and
+# not in the other rests on that patch. Its name is short because the path of a socket has at most 107 bytes.
 set -eu
 
 revision=e641edb824730869cb2c494fa1c8d831a11a5979 # 2026-12-23
@@ -13,8 +13,8 @@ patches=$(cd "$(dirname "$0")/patches" && pwd)
 folder=${OXIFLIPPER_EMULATOR:-${XDG_CACHE_HOME:-$HOME/.cache}/oxiflipper/emulator}
 case ${1-} in
   '') wanted='*' ;;
-  --unpatched) wanted='0001-*' folder=$folder-unpatched ;;
-  *) echo "usage: setup.sh [--unpatched]" >&2; exit 2 ;;
+  --unassumed) wanted='000[!2]-*' folder=$folder-unassumed ;;
+  *) echo "usage: setup.sh [--unassumed]" >&2; exit 2 ;;
 esac
 
 missing=

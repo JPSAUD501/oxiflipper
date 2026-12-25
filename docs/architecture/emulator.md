@@ -22,21 +22,21 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 
 | | |
 | --- | --- |
-| Starting, clocks, interrupts, display, keys, crashes | Yes. The firmware on `main` needs no patch for any of it. |
-| A clock on LPTIM1 | Only with an assumption of ours, below. |
+| Starting, clocks, interrupts, display, keys, crashes | Yes. A firmware that sleeps between two ticks needs patch 3 for its keys to come in time. |
+| A clock on LPTIM1 | Yes, when it holds with patch 2 and without it. Not imitated are the time that the timer needs to take an alarm, and the tick between a match and its flag (**Read** in ST's errata ES0394, 2.11.3). |
 | The radio stack and the SD card | Momentum uses both there. Ours does not use them yet. |
 | How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. |
 | Limits in microseconds, noise, a radio in the air, contrast of the display | No. |
 
 The model is one person's reading of the same documents and of the same upstream that we read. Where it agrees with us, we can both be wrong.
 
-## Our patches are assumptions
+## What our patches assume
 
-They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each with its reason. `setup.sh --unpatched` builds a second emulator with the first one only, and `OXIFLIPPER_EMULATOR` picks which one `boot.py` uses. What passes only with a patch is not proven by it.
+They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each with its reason. Only the second says how the chip behaves. `setup.sh --unassumed` builds a second emulator without it, and `OXIFLIPPER_EMULATOR` picks which one `boot.py` uses. What holds only with that patch is not proven.
 
 1. **Build only this board,** and ask no key server on the way. It changes how it is built, and not what the chip does.
-2. **LPTIM raises its reload flag when the counter goes back to 0,** and not one tick before, at `ARR`. Embassy counts a whole period as soon as it sees the flag. In the emulator without this, its time jumps 2 s ahead for one tick, every 2 s. ST's words are that the counter "reached" `ARR` (**Read** in its register descriptions), which is closer to the model than to Embassy. **If the patch is wrong, a firmware that keeps time with Embassy on LPTIM1 has a wrong clock on every device**, so this is among the first things to look at on one: read the flag while the counter is at `0xFFFF`. A clock that gives the right time either way would not need the answer.
-3. **A firmware that sleeps with interrupts on has not halted.** The emulator slows a chip that stopped for good down to a hundredth, and took our idle loop for that. If it is wrong, only the computer's time is lost.
+2. **LPTIM raises its reload flag when the counter goes back to 0,** and not one tick before, at `ARR`. ST's errata says that the flag comes one clock late, and draws it there (**Read** in ES0394 Rev 18, 2.11.3 and its figure 2). Nobody has looked at a chip. Embassy's driver counts a whole period as soon as it sees the flag, so without this patch its time jumps 2 s ahead for one tick, every 2 s. **If the patch is wrong, a firmware that keeps time that way has a wrong clock on every device.** To know, read the flag on one while the counter is at `0xFFFF`. A clock that only reads the counter does not need the answer.
+3. **A firmware that sleeps with interrupts on has not halted.** The emulator slows a chip that stopped for good down to a hundredth, and takes a loop that waits for interrupts for that. Then a key is seen too late, or not at all, and it looks like a mistake of the firmware. This is about the speed of the emulator: if it is wrong, only the computer's time is lost.
 4. **LPTIM does not lose a compare that comes while the model is at work.** That is a race inside the model, and no statement about the chip. Without it an alarm can come up to 2 s late.
 
 ## Somebody else's code
