@@ -216,6 +216,7 @@ message Job {
   uint32 job = 1;
   // The name of what was asked, such as "tag.read".
   string operation = 2 [(size) = {bytes: 32}];
+  // Nobody is here when the person started it with the keys.
   Actor by = 3;
   State state = 4;
   // How far it is. With a `total` of 0 nobody knows how much there is.

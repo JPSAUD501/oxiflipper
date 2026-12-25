@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
 # A new crate in one of these folders is a member without a change here. Whoever needs a protocol names it by its path.
-members = ["crates/*", "protocols/*", "firmware", "tools/oracle/recorder", "tools/oxi"]
+members = ["crates/*", "protocols/*", "firmware", "firmware/modules", "tools/modules", "tools/oracle/recorder", "tools/oxi"]
 # The firmware only builds for the Flipper: `cargo firmware`.
-default-members = ["crates/*", "protocols/*", "tools/oracle/recorder", "tools/oxi"]
+default-members = ["crates/*", "protocols/*", "tools/modules", "tools/oracle/recorder", "tools/oxi"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,6 +13,7 @@ repository = "https://github.com/JPSAUD501/oxiflipper"
 publish = false
 
 [workspace.dependencies]
+oxiflipper-app = { path = "crates/app" }
 oxiflipper-client = { path = "crates/client" }
 oxiflipper-design = { path = "crates/design" }
 oxiflipper-files = { path = "crates/files" }
@@ -20,9 +21,12 @@ oxiflipper-gallery = { path = "crates/gallery" }
 oxiflipper-golden = { path = "crates/golden" }
 oxiflipper-hash = { path = "crates/hash" }
 oxiflipper-link = { path = "crates/link" }
+oxiflipper-modules = { path = "crates/modules" }
 oxiflipper-parts = { path = "crates/parts" }
+oxiflipper-ports = { path = "crates/ports" }
 oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-signal = { path = "crates/signal" }
+oxiflipper-storage = { path = "crates/storage" }
 oxiflipper-turns = { path = "crates/turns" }
 oxiflipper-ui = { path = "crates/ui" }
 # Every Embassy crate comes from this one revision, so they change together. See docs/architecture/overview.md.

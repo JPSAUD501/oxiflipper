@@ -796,6 +796,7 @@ pub struct Job {
     /// The name of what was asked, such as "tag.read".
     #[prost(string, tag = "2")]
     pub operation: ::prost::alloc::string::String,
+    /// Nobody is here when the person started it with the keys.
     #[prost(message, optional, tag = "3")]
     pub by: ::core::option::Option<Actor>,
     #[prost(enumeration = "job::State", tag = "4")]
