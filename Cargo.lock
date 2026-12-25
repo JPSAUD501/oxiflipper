@@ -1720,8 +1720,11 @@ dependencies = [
  "embassy-time",
  "embassy-time-driver",
  "embassy-time-queue-utils",
+ "heapless",
  "oxiflipper-design",
+ "oxiflipper-expansion",
  "oxiflipper-firmware-modules",
+ "oxiflipper-header",
  "oxiflipper-infrared",
  "oxiflipper-modules",
  "oxiflipper-parts",
@@ -1792,6 +1795,13 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "sha2",
+]
+
+[[package]]
+name = "oxiflipper-header"
+version = "0.1.0"
+dependencies = [
+ "proptest",
 ]
 
 [[package]]
