@@ -347,6 +347,33 @@ fn what_the_host_makes_lives_until_the_next_run() {
     assert!(calls > 5000, "{calls}");
 }
 
+/// A file is read in turns, and a timer can want its function between two of them.
+#[test]
+fn a_function_can_be_called_while_a_file_is_read() {
+    let mut memory = vec![0; 4096];
+    let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
+    let until_it_returns = |script: &mut Script<Shell>| {
+        let end = std::iter::repeat_with(|| script.run(50)).find(|event| *event != Event::Paused);
+        let Some(Event::Returned(value)) = end else { panic!("{end:?}") };
+        script.read_as::<f64>(value)
+    };
+    script.open(b"timer.js").expect("there is memory");
+    shell::read(&mut script, b"let count = 0; let tick = function() { gc(); return ++count; };", 97);
+    script.start(None);
+    until_it_returns(&mut script);
+    let global = script.global();
+    let tick = script.field::<Function>(global, "tick").expect("it is there");
+    let source = b"let add = function(a, b) { return a + b; }; let list = [1, 2, 3]; add(list[2], count * 1000);";
+    script.open(b"next.js").expect("there is memory");
+    for (index, byte) in source.iter().enumerate() {
+        shell::read(&mut script, &[*byte], 97);
+        script.call(tick, Value::UNDEFINED, &[]);
+        assert_eq!(until_it_returns(&mut script), Some(index as f64 + 1.0));
+    }
+    script.start(None);
+    assert_eq!(until_it_returns(&mut script), Some(source.len() as f64 * 1000.0 + 3.0));
+}
+
 /// The words that scripts are made of, in no order.
 fn soup() -> impl Strategy<Value = String> {
     let words = [

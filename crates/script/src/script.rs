@@ -74,16 +74,22 @@ impl<'m, H: Host> Script<'m, H> {
         })?;
         self.unit = unit;
         self.parser = Some(parser);
+        self.machine.memory.set_root(Root::File, Value::text(Spot { unit, at: 0 }));
         Ok(())
     }
 
     /// The next bytes of the file, which can come in pieces of any size. It reads for about as long as [`Self::run`] takes
     /// for so many steps, and says how many of the bytes it took. The host gives the others again, and no byte that was
     /// taken. It can be none, when what it did was to look for memory.
+    ///
+    /// Between two pieces the host can [call](Self::call) a function, and goes on with the file when that has returned.
     #[must_use]
     pub fn read(&mut self, bytes: &[u8], steps: u32) -> usize {
         match &mut self.parser {
-            Some(parser) => parser.read(&mut self.machine.memory, bytes, steps),
+            Some(parser) => {
+                self.machine.memory.use_unit(self.unit);
+                parser.read(&mut self.machine.memory, bytes, steps)
+            }
             None => bytes.len(),
         }
     }
@@ -93,8 +99,10 @@ impl<'m, H: Host> Script<'m, H> {
     pub fn start(&mut self, names: Option<Object>) {
         let Some(parser) = &mut self.parser else { return };
         let names = names.map_or(self.machine.memory.root(Root::Global), Value::from);
+        self.machine.memory.use_unit(self.unit);
         let result = parser.finish(&mut self.machine.memory).and_then(|()| {
             self.parser = None;
+            self.machine.memory.set_root(Root::File, Value::UNDEFINED);
             self.machine.enter_file(self.unit, names)
         });
         if let Err(Raised) = result {
@@ -473,5 +481,54 @@ impl Machine<'_> {
         let place = self.first_hole(list);
         self.set(list, Value::int(place as i32), value)?;
         Ok(place)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::format;
+    use std::vec;
+
+    use super::*;
+    use crate::host::Class;
+
+    struct Nobody;
+
+    impl Host for Nobody {
+        type Function = ();
+        type Class = ();
+        type Fault = ();
+        const CLASSES: &'static [Class<(), ()>] = &[];
+    }
+
+    /// Reads a file one byte at a time, and says what the longest one took.
+    fn longest_byte(script: &mut Script<Nobody>, source: &str) -> u32 {
+        script.open(b"a.js").expect("there is memory");
+        let mut longest = 0;
+        for byte in source.as_bytes() {
+            while script.read(&[*byte], 1) == 0 {
+                longest = longest.max(script.machine.memory.work());
+            }
+            longest = longest.max(script.machine.memory.work());
+        }
+        longest
+    }
+
+    /// One token can close hundreds of things, and each of them writes code. With hardly any memory left, that was a
+    /// collection for each.
+    #[test]
+    fn a_token_collects_once_however_much_it_closes() {
+        const SIZE: usize = 16 * 1024;
+        for closed in (300..1000).step_by(50) {
+            // From a memory that is too full for the file to one that has room for it.
+            for full in (0..SIZE).step_by(212) {
+                let mut memory = vec![0; SIZE];
+                let mut script = Script::<Nobody>::new(&mut memory).expect("there is memory");
+                let Ok(bytes) = script.new_buffer(&vec![0; full]) else { continue };
+                let Ok(_kept) = script.keep(bytes) else { continue };
+                let longest = longest_byte(&mut script, &format!("{}1;;", "x*=".repeat(closed)));
+                assert!(longest < SIZE as u32, "{closed} closed with {full} bytes in use: {longest}");
+            }
+        }
     }
 }

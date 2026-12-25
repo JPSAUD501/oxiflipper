@@ -141,6 +141,8 @@ pub(crate) enum Root {
     Kept,
     /// The name that an error is about.
     Subject,
+    /// The code of the file that was read last. Nothing else reaches it before it runs.
+    File,
 }
 
 /// Every place in here is counted in words, but for what says that it is in bytes.
@@ -159,7 +161,7 @@ pub(crate) struct Memory<'m> {
     /// The unit that runs or is being made, and the byte where it starts.
     unit: u16,
     code: usize,
-    roots: [Value; 6],
+    roots: [Value; 7],
     /// How many blocks are [`Shape::Gone`].
     pub gone: usize,
     /// What was done since something began, in the small things that [`Self::add_work`] counts.
@@ -186,7 +188,7 @@ impl<'m> Memory<'m> {
             units: [NONE; UNITS],
             unit: NONE,
             code: 0,
-            roots: [Value::UNDEFINED; 6],
+            roots: [Value::UNDEFINED; 7],
             gone: 0,
             work: Cell::new(0),
             begun: 0,
