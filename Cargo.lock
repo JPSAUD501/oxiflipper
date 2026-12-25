@@ -1595,8 +1595,10 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-4inrow",
  "oxiflipper-arkanoid",
+ "oxiflipper-asteroids",
  "oxiflipper-barcode",
  "oxiflipper-blackjack",
+ "oxiflipper-bomberduck",
  "oxiflipper-calculator",
  "oxiflipper-color-guess",
  "oxiflipper-counter",
@@ -1612,6 +1614,7 @@ dependencies = [
  "oxiflipper-programmercalc",
  "oxiflipper-qrcode",
  "oxiflipper-resistors",
+ "oxiflipper-roots-of-life",
  "oxiflipper-rubiks-cube-scrambler",
  "oxiflipper-scorched-tanks",
  "oxiflipper-slotmachine",
@@ -1798,6 +1801,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-asteroids"
+version = "0.1.0"
+dependencies = [
+ "heapless",
+ "libm",
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-badusb"
 version = "0.1.0"
 dependencies = [
@@ -1839,6 +1854,18 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-parts",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-bomberduck"
+version = "0.1.0"
+dependencies = [
+ "heapless",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -2382,6 +2409,17 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-signal",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-roots-of-life"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]

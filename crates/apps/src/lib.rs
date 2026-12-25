@@ -16,8 +16,10 @@ pub trait Visit {
 pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_4inrow::FourInARow>();
     visit.visit::<oxiflipper_arkanoid::App>();
+    visit.visit::<oxiflipper_asteroids::Asteroids>();
     visit.visit::<oxiflipper_barcode::Barcode>();
     visit.visit::<oxiflipper_blackjack::Blackjack>();
+    visit.visit::<oxiflipper_bomberduck::Bomberduck>();
     visit.visit::<oxiflipper_calculator::Calculator>();
     visit.visit::<oxiflipper_color_guess::ColorGuess>();
     visit.visit::<oxiflipper_counter::Counter>();
@@ -32,6 +34,7 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_programmercalc::ProgrammerCalc>();
     visit.visit::<oxiflipper_qrcode::QrCode>();
     visit.visit::<oxiflipper_resistors::Resistors>();
+    visit.visit::<oxiflipper_roots_of_life::RootsOfLife>();
     visit.visit::<oxiflipper_rubiks_cube_scrambler::Scrambler>();
     visit.visit::<oxiflipper_scorched_tanks::ScorchedTanks>();
     visit.visit::<oxiflipper_slotmachine::SlotMachine>();
