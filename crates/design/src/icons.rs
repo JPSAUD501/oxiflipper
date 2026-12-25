@@ -14,7 +14,7 @@ macro_rules! icons {
         impl Icon {
             pub const ALL: &[Self] = &[$(Self::$name),+];
 
-            pub const fn drawing(self) -> &'static Drawing {
+            pub const fn drawing(self) -> &'static Drawing<'static> {
                 match self {
                     $(Self::$name => const { &drawing!($($row)+) },)+
                 }
@@ -26,7 +26,8 @@ macro_rules! icons {
 impl Icon {
     pub const SIZE: i32 = 9;
     /// The mark on the Back key.
-    pub(crate) const BACK: Drawing = drawing!("..#...." ".##...." "######." ".##...#" "..#...#" "......#" "..####.");
+    pub(crate) const BACK: Drawing<'static> =
+        drawing!("..#...." ".##...." "######." ".##...#" "..#...#" "......#" "..####.");
 }
 
 icons! {
