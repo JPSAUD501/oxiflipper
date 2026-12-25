@@ -95,7 +95,7 @@ fn draw_wide(game: &Game, words: &Words, canvas: &mut Canvas<'_>) {
 }
 
 fn blinks(canvas: &Canvas<'_>) -> bool {
-    canvas.moment().now / BLINK % 2 == 0
+    (canvas.moment().now / BLINK).is_multiple_of(2)
 }
 
 /// Words over the table, in a box, so that they can be read whatever is there.

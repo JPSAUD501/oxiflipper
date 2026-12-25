@@ -52,7 +52,7 @@ pub fn read(files: &mut dyn Files) -> Result<Settings, Trouble> {
 }
 
 pub fn save(files: &mut dyn Files, mut settings: Settings) -> Result<(), Trouble> {
-    let values = settings.all().map(|is_on| Data::Number(u32::from(*is_on).into()));
+    let values = settings.all().map(|is_on| Data::Number(u32::from(*is_on)));
     let mut lines = KEYS.into_iter().zip(values).map(|(key, value)| Line::Field(key, value));
     save_lines(files, FILE, Over::Itself, header(KINDS[0].name, 1).into_iter().chain(&mut lines))
 }

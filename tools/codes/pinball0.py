@@ -63,7 +63,7 @@ def build(place, apps, momentum, flags):
 
 
 def quote(text):
-    plain = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\x0D")
+    plain = text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r")
     assert plain.isascii()
     return f'"{plain}"'
 

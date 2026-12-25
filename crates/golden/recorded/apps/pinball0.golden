@@ -569,6 +569,6 @@ on: sound light vibration
 saved: "Filetype: Pinball0 Settings File\nVersion: 1\nSound: 1\nLED: 1\nVibrate: 1\nDebug: 0\n"
 
 [settings, with a note, and lines that end as in Windows]
-file: "Filetype: Pinball0 Settings File\x0D\nVersion: 1\x0D\n# mine\x0D\nSound: 0\x0D\nLED: 1\x0D\nVibrate: 1\x0D\nDebug: 0\x0D\n"
+file: "Filetype: Pinball0 Settings File\r\nVersion: 1\r\n# mine\r\nSound: 0\r\nLED: 1\r\nVibrate: 1\r\nDebug: 0\r\n"
 on: light vibration
 saved: "Filetype: Pinball0 Settings File\nVersion: 1\nSound: 0\nLED: 1\nVibrate: 1\nDebug: 0\n"

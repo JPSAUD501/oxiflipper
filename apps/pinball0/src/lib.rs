@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Pinball, on tables that are files. A table of up to 8191 bytes fits whole, whatever is on it, as long as it has no
-//! more than 32 balls.
+//! more than 16 balls.
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
@@ -242,7 +242,10 @@ impl Pinball0 {
     }
 
     fn play(&mut self, touch: Touch, now: u32) -> Change {
-        self.touched = now;
+        // A key that something lies on is not a person.
+        if !matches!(touch, Touch::Repeat(_)) {
+            self.touched = now;
+        }
         if self.game.is_still() {
             // Nothing went on until this key.
             self.next = now;
@@ -313,13 +316,13 @@ impl Pinball0 {
                 self.keep(with);
                 self.start(with)
             }
-            Some(Entry::OtherTable) => self.to_menu(),
+            Some(Entry::OtherTable) => self.open_menu(),
             _ => Change::Stay,
         }
     }
 
     /// The first row is there or not, and the table that was played stays the one that is selected.
-    fn to_menu(&mut self) -> Change {
+    fn open_menu(&mut self) -> Change {
         let chosen = |choice: Choice| match (choice, &self.chosen) {
             (Choice::GoOn, _) => true,
             (Choice::Ours(at), Table::Ours(other)) => at == *other,
@@ -524,7 +527,7 @@ impl App for Pinball0 {
                 *selected = step(*selected, 2, touch);
                 Change::Moved
             }
-            Screen::Ending { selected: 0, .. } => self.to_menu(),
+            Screen::Ending { selected: 0, .. } => self.open_menu(),
             Screen::Ending { then, .. } => {
                 let table = then.clone();
                 self.load(table, with)
@@ -568,7 +571,7 @@ impl App for Pinball0 {
                 self.screen = Screen::Menu;
                 Some(Change::Returned)
             }
-            _ => Some(self.to_menu()),
+            _ => Some(self.open_menu()),
         }
     }
 

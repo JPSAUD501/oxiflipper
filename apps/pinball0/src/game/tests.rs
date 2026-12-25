@@ -186,6 +186,56 @@ fn a_right_flipper_is_a_left_one_in_a_mirror() {
     }
 }
 
+/// Momentum's app does not take them apart, so their places are others, and they go on as fast as here.
+#[test]
+fn two_balls_that_touch_part_as_fast_as_in_momentum() {
+    let golden = oxiflipper_golden::open("apps/pinball0");
+    for name in ["two balls", "two balls, one over the other"] {
+        let case = golden.cases().iter().find(|case| case.name() == name).expect("a case");
+        let theirs: Vec<Vec<f32>> = case.get("balls").split(" | ").map(numbers).collect();
+        let ours = play(case);
+        // Both have met by now.
+        for turn in 13..18 {
+            for ball in 0..2 {
+                let at = |turn: usize| Point::new(theirs[turn][1 + 2 * ball], theirs[turn][2 + 2 * ball]);
+                let gap = (ours[turn + 1].balls[ball] - ours[turn].balls[ball]) - (at(turn + 1) - at(turn));
+                assert!(gap.length() < 0.3, "{name}, turn {turn}, ball {ball}: {gap:?}");
+            }
+        }
+    }
+}
+
+/// No recorded run has a bumper that sends, nor a second game.
+#[test]
+fn a_bumper_that_sends_goes_away_until_the_next_game() {
+    const TABLE: &str = r#"{
+        "balls": [{"position": [300, 100]}],
+        "rollovers": [{"position": [300, 200], "signal": {"rx": 1}}],
+        "bumpers": [{"position": [300, 400], "signal": {"tx": 1}}]
+    }"#;
+    let mut game = Game::new();
+    game.table.read(Source::Ours(TABLE)).expect("a table");
+    let see = |game: &Game| {
+        let is_lit = game.table.things.iter().any(|thing| matches!(thing, Thing::Rollover { is_lit: true, .. }));
+        let is_there = game.table.things.iter().any(|thing| matches!(thing, Thing::Bumper { now, .. } if now.is_solid));
+        (is_lit, is_there)
+    };
+    for _ in 0..2 {
+        game.start();
+        assert_eq!(see(&game), (false, true));
+        game.release();
+        let mut seen = vec![see(&game)];
+        while game.phase == Phase::Rolling && seen.len() < 4 {
+            game.turn();
+            if seen.last() != Some(&see(&game)) {
+                seen.push(see(&game));
+            }
+        }
+        // It lights the letter on its way down, puts it out with the bumper, and lights it again on its way up.
+        assert_eq!(seen, [(false, true), (true, true), (false, false), (true, false)]);
+    }
+}
+
 /// A place where a ball can come to rest, away from what a flipper can hit, ends the game without an end.
 #[test]
 fn no_ball_stays_on_our_tables() {

@@ -34,7 +34,7 @@ pub fn keep(files: &mut dyn Files, file: &Name, points: u32) -> Result<u32, Trou
     if points <= best {
         return Ok(best);
     }
-    let count = Line::Field("Points", Data::Number(points.into()));
+    let count = Line::Field("Points", Data::Number(points));
     save_lines(files, file.as_str(), Over::Itself, header(KINDS[0].name, 1).into_iter().chain([count]))?;
     Ok(points)
 }

@@ -161,6 +161,16 @@ impl Ball {
         (self.before, self.at) = (self.at, next);
     }
 
+    /// Whether it may touch what is between these two and this much around them, now or on its way here. Most things are
+    /// far from it, and this is the quick answer for them.
+    fn is_near(&self, one: Point, other: Point, around: f32) -> bool {
+        let reach = self.radius + around;
+        let meets = |now: f32, before: f32, one: f32, other: f32| {
+            now.min(before) - reach <= one.max(other) && now.max(before) + reach >= one.min(other)
+        };
+        meets(self.at.x, self.before.x, one.x, other.x) && meets(self.at.y, self.before.y, one.y, other.y)
+    }
+
     fn is_gone(&self) -> bool {
         // Also when it is nowhere any more, because a number broke.
         let is_near = self.at.x.abs() < FAR && self.at.y > -FAR && self.at.y <= LOST;
@@ -438,12 +448,6 @@ impl Game {
 
     /// What one thing does with a ball.
     fn meet(&mut self, ball: &mut Ball, place: usize, was_on: Option<u16>) -> Option<Event> {
-        let partner = self.table.things.get(match self.table.things[place] {
-            Thing::Gate { is_first: true, .. } => place + 1,
-            Thing::Gate { is_first: false, .. } => place - 1,
-            _ => place,
-        });
-        let partner = partner.copied();
         let counts = self.phase != Phase::Tilted;
         let held = self.held;
         match &mut self.table.things[place] {
@@ -482,6 +486,7 @@ impl Game {
                 }
                 None
             }
+            Thing::Rail { start, end, .. } | Thing::Gate { start, end, .. } if !ball.is_near(*start, *end, 0.0) => None,
             Thing::Rail { start, end, bounce, has_two_sides } => {
                 let mut front = Contact::front(*start, *end);
                 if *has_two_sides && (ball.before - *start).dot(front) < 0.0 {
@@ -497,7 +502,7 @@ impl Game {
                 ball.send(contact.place + contact.way * ball.radius, speed);
                 (against > HEARD).then_some(Event::Rail)
             }
-            Thing::Gate { start, end, glow, entry, .. } => {
+            Thing::Gate { start, end, is_first, .. } => {
                 let front = Contact::front(*start, *end);
                 let contact = Contact::of(ball, *start, *end, front)?;
                 let speed = ball.speed_now();
@@ -505,14 +510,17 @@ impl Game {
                 if across <= 0.0 || !(0.0..=1.0).contains(&contact.along) {
                     return None;
                 }
-                let Some(Thing::Gate { start: other_start, end: other_end, .. }) = partner else { return None };
+                let partner = if *is_first { place + 1 } else { place - 1 };
+                let Thing::Gate { start: other_start, end: other_end, .. } = self.table.things[partner] else {
+                    return None;
+                };
                 let other_front = Contact::front(other_start, other_end);
                 // Who goes in to the left comes out to the right of the other, as if it was turned round.
                 let along = speed.dot(-front.to_left());
                 let exit = other_end + (other_start - other_end) * contact.along;
                 let speed = other_front * across + other_front.to_left() * along;
                 ball.send(exit + other_front * ball.radius, speed);
-                if counts {
+                if counts && let Thing::Gate { glow, entry, .. } = &mut self.table.things[place] {
                     (*glow, *entry) = (GATE_GLOW, contact.along);
                     self.earn(200);
                 }
@@ -535,6 +543,7 @@ impl Game {
                 }
                 None
             }
+            Thing::Flipper { pivot, size, .. } if !ball.is_near(*pivot, *pivot, *size + FLIPPER_EDGE) => None,
             Thing::Flipper { pivot, size, side, raised } => {
                 let end = flipper_end(*pivot, *size, *side, *raised);
                 let near = ball.at.closest(*pivot, end);

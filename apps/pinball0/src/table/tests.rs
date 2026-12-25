@@ -50,7 +50,7 @@ fn the_line_that_is_wrong_is_the_one_that_is_named() {
     let cases = [
         (format!("{{\n{ball}\n, x }}"), Wrong::Mistake(3)),
         (format!("{{\n{ball}, \n\"lives\": {{\"value\":\n1e30}}}}"), Wrong::TooLarge(4)),
-        (format!("{{\"balls\": [{}]}}", "{\"position\": [1, 1]}\n".repeat(40)), Wrong::TooManyBalls(33)),
+        (format!("{{\"balls\": [{}]}}", "{\"position\": [1, 1]}\n".repeat(40)), Wrong::TooManyBalls(17)),
         (bumper(r#""tx": 7"#), Wrong::NobodyWaits(7)),
         (bumper(r#""rx": -3"#), Wrong::NobodySends(-3)),
     ];

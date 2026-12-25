@@ -23,7 +23,7 @@ const NOWHERE: Point = Point::new(0.0, 0.0);
 /// much. So whatever fits in a file fits here.
 pub const MOST_THINGS: usize = LONGEST / r#"{"position":[0,0]}"#.len();
 /// Each one meets each other one in each step, so there is an end to them.
-pub const MOST_BALLS: usize = 32;
+pub const MOST_BALLS: usize = 16;
 
 /// A list with room for this many.
 pub struct Few<T, const ROOM: usize> {

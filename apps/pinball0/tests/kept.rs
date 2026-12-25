@@ -55,14 +55,23 @@ fn the_best_is_kept_however_the_game_ends() {
     }
 }
 
+/// Also when the card is another one by the end of the game.
 #[test]
 fn only_more_points_take_the_place_of_a_best() {
-    for (before, is_kept) in [(100, false), (4_000_000_000, true)] {
-        let mut stage = stage(Card::In(&[]));
-        stage.change_slot(|slot| slot.put(BEST, best(before).as_bytes()));
-        play(&mut stage);
-        lose(&mut stage);
-        assert_eq!(points(&stage, BEST) == before, is_kept);
+    for is_another_card in [false, true] {
+        for (before, is_kept) in [(100, false), (4_000_000_000, true)] {
+            let mut stage = stage(Card::In(&[]));
+            let put = |slot: &mut Slot| slot.put(BEST, best(before).as_bytes());
+            if !is_another_card {
+                stage.change_slot(put);
+            }
+            play(&mut stage);
+            if is_another_card {
+                stage.change_slot(put);
+            }
+            lose(&mut stage);
+            assert_eq!(points(&stage, BEST) == before, is_kept);
+        }
     }
 }
 
