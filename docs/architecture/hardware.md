@@ -107,7 +107,7 @@ There are fewer timers than radios, so the bench has what more than one of them 
 | Sub-GHz | TIM2 | DMA2 1, 2 | SPI1 |
 | Sub-GHz with a CC1101 on the header | TIM17 | DMA2 3, 4, 5 | SPI1, with the pins of the header |
 | Pulses on the header | TIM1 on A7, LPTIM2 on A4 | | |
-| A clock on the header | | | TX, so not beside its serial port |
+| A clock on the header | | | TX, so the serial port there can only hear meanwhile |
 | Serial ports of the header | | DMA1 5, 6 and 1, 7 | USART1 on TX and RX, LPUART1 on C1 and C0 |
 | Transfers over SPI1 | | DMA2 6, 7 | |
 
@@ -151,7 +151,7 @@ Each one is bound in the file of its driver, also when what it drives takes turn
 - **A chip on I2C that was cut off in the middle of a byte** holds the data line low. The next one who takes the bus gives it up to nine clocks first, and says which wire is low when that does not help.
 - **The 5 V on pin 1** come from the cable when there is one, and else out of the battery, for as long as somebody wants them. The person switches them on and off. A module or a job has a share, which ends when it is dropped, so a script that crashes cannot leave them on. The charger turns them off by itself when too much is drawn. We see that within half a second, say why, and wait until somebody asks again: the shares from before count for nothing. As in upstream, a load may take 2.15 A for the first 30 ms, and 1.4 A after that.
 - **The 3.3 V on pin 9 have no such guard.** They are the same as those of the SD card, and nothing on the board says that too much is drawn. The card is the first to fail then. Upstream does not know it either.
-- **SWC and SIO are only for a person who asked for them,** in upstream's debug mode or something like it, and it is up to the screen or the command to see to that. Whoever has them gives them back as a reset leaves them, and a probe can connect again.
+- **SWC and SIO are only for a person who asked for them,** in upstream's debug mode or something like it, and it is up to the screen or the command to see to that. Whoever has them gives them back as a reset leaves them, so a probe should be able to connect again (**Assumed**).
 - **Pulses are as fast as the timers go:** 32 MHz, one tick high and one low. The fewer ticks a period has, the fewer steps its duty has, and at 32 MHz only half is left.
 - **A clock on TX** stops in the deep sleep, and so do the pulses and the serial ports with the clocks that they have here (**Read** in RM0434). So the chip may not sleep that deep while a job has one.
 - **A debug probe for another device** needs two pins of ours that it can read and write within a microsecond, and nothing else. `Loose` gives that, on any two pins.
