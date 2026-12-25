@@ -1,0 +1,104 @@
+# The oracle
+
+Momentum's own C, built for a computer, as the judge of our protocols. Someone asks it what a signal means or how a
+message is sent, and it answers what a Flipper with Momentum would. It is never part of the firmware.
+
+The answers that our tests need are recorded in [`crates/golden/recorded`](../../crates/golden/recorded). So `cargo test`
+needs neither C nor Momentum. Only someone who wants new answers builds this.
+
+## Use it
+
+On Linux with gcc:
+
+```sh
+tools/oracle/fetch.sh           # once: Momentum and its libraries at their pinned commits, in target/oracle
+make -C tools/oracle -j8        # builds target/oracle/oracle
+make -C tools/oracle -j8 record # asks everything again and writes the recorded files
+make -C tools/oracle -j8 record AREAS="infrared format"
+```
+
+It reads one request per line and answers each with one line of JSON:
+
+```sh
+$ echo 'infrared encode NEC 0x4 0x8' | target/oracle/oracle
+{"frames":[[-110000,9000,-4500,560,-560,560,-560,560,-1690, ...
+```
+
+A pulse is a number of microseconds: positive while the signal is there, negative while it is not. A `"quoted"` word takes
+the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
+
+| Request | Answer |
+| --- | --- |
+| `infrared decode PULSES...` | the messages heard |
+| `infrared encode NAME ADDRESS COMMAND [FRAMES] [PRESSES]` | what is sent while the key is held, after that many presses |
+| `infrared protocols` | the size, carrier and least number of frames of each protocol |
+| `infrared file FILE` | what an `.ir` file holds, and how it is saved again |
+| `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
+
+An answer can also have:
+
+- `crash` and `at`: Momentum stopped the device there, or took more than 20 seconds.
+- `asserts`: a `furi_assert` that does not hold. The firmware people install leaves these checks out and goes on, so the
+  oracle does too.
+- `undefined`: a place where C does not say what comes out, such as a shift by 32. ARM and x86 differ there, so the answer
+  is not to be trusted. The recorder never records one.
+
+## Recorded files
+
+A line `[name]` starts a case, and `key: value` lines follow. A key can be there more than once. Read them with
+[`oxiflipper-golden`](../../crates/golden/src/lib.rs). Pulses are written one by one, or as the different values, a slash,
+and one digit per pulse that says which value it is.
+
+- **`infrared/protocols`**: what the names say. `frames` is how many are sent at least for one press.
+- **`infrared/encode`**: the name is the message. `frame` is what one press sends, with the silence before it. `held` is
+  there when a held key sends something else: the second frame, and then the third, which goes on for as long as the key is
+  held. `next_press` is there when the next press differs. `heard` is there when Momentum hears something else than what it
+  sent.
+- **`infrared/decode`**: the messages heard in `pulses`, in order, or none. A signal comes from Momentum's tests, from its
+  universal remotes, or is a frame of ours that was stretched (`at 90 percent`) or whose marks are longer or shorter
+  (`with marks +100`).
+- **`infrared/files`**: the signals read until the end or the first `error`, and the file that saves them again.
+- **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
+
+They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
+
+## What makes it answer as a Flipper
+
+- 32 bits, unsigned `char`, short enums and floats that never become doubles.
+- Memory that starts as zeros, and Momentum's own `printf`, which rounds in its own way.
+- Each request has a process of its own, so none sees what another one left.
+
+What it does not have: the workers, the radios and anything that waits. ARM can join a multiplication and an addition of
+floats into one step with one rounding, and x86 does not, so the last digit of a float can differ. `strtof` is glibc's.
+
+To add a library, list its files in the [`Makefile`](Makefile), an area in [`src`](src) and its questions in
+[`recorder`](recorder/src). A call to the hardware does not link until someone decides in [`shim`](shim) what it does.
+
+## Where Momentum looks wrong
+
+Each has an input that shows it. We decide case by case whether to do the same.
+
+### Infrared
+
+- **RC5X loses the highest bit of a command.** It says that a command has 7 bits, and sends and hears 6.
+  `infrared encode RC5X 0x1F 0x7F` is heard as `0x3F`.
+- **A signal without a command takes the one of the signal after it.** The search for `command` does not stop at the next
+  `name`. The case `no command` of `infrared/files` reads two signals as one, `NEC 0x4 0x2`, that nobody wrote.
+- **One bad signal hides all that come after it.** A protocol that is not known ends the list, as in the case
+  `a protocol that nobody knows`.
+- **`repeat` is not set for a signal that comes from a file.** `infrared_signal_read_message` leaves what was in memory.
+  Only the command line shows that field, so it does no harm today.
+
+### Flipper Format
+
+- **A buffered file ends too early after a write.** `buffered_file_stream_eof` compares the size of its cache with a
+  yes or no (`size >= at_end`), so it says "the end" while anything waits to be written. With
+  `"A: 1\nB: 22222\nC: 3\n"`, after `read_uint32 A 1` and `write_uint32 X 7`, `read_uint32 C 1` finds nothing. The same
+  steps with `format file` give 3.
+- **A new key is glued to a last line that has no end.** `insert_or_update_uint32 C 3` in `"A: 1\nB: 2"` leaves
+  `B: 2C: 3`, and loses C.
+- **An empty value takes the next line.** In `"B:\nC: x\n"`, `read_string B` gives `C: x`. With no space after the colon,
+  the first letter is lost: `Filetype:Flipper test` is read as `lipper test`.
+- **Numbers are read halfway.** `5x` is 5, `1.5` is 1 and `0x10` is 10.
+- **`realloc` reads past the end of the old block when it grows.** `furi/core/memmgr.c` copies as many bytes as the new
+  size. Seen in the source: the oracle does not check memory.

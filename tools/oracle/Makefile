@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Builds target/oracle/oracle. Run fetch.sh once before. `make record` asks it everything again, and writes the answers.
+
+FOLDER := ../../target/oracle
+MOMENTUM := $(FOLDER)/momentum
+OBJECTS := $(FOLDER)/objects
+LIBC32 := $(wildcard $(FOLDER)/libc32)
+GCC := $(shell gcc -print-file-name=.)
+
+# 32 bits, unsigned chars and short enums are how the Flipper sees C. The float flags keep x86 from being more precise
+# than its floating point unit.
+ABI := -m32 -msse2 -mfpmath=sse -funsigned-char -fshort-enums -fsingle-precision-constant -fno-math-errno
+
+INCLUDES := -Ishim/furi -Ishim \
+	$(addprefix -I$(MOMENTUM)/, . furi lib lib/mlib lib/mbedtls/include lib/toolbox lib/flipper_format lib/infrared \
+	lib/infrared/encoder_decoder lib/infrared/worker targets/furi_hal_include applications/services)
+
+# An error at an index, a shift or a cast that C does not define is written down in the answer (see src/main.c).
+CHECKS := -fsanitize=bounds,shift-exponent,integer-divide-by-zero,float-cast-overflow
+
+FLAGS := -std=gnu2x -O2 -g $(ABI) -include shim/newlib.h -D_GNU_SOURCE '-DM_MEMORY_FULL(x)=abort()' $(INCLUDES)
+OURS := $(FLAGS) -Wall -Wextra -Werror
+THEIRS := $(FLAGS) $(CHECKS) -w -ftrivial-auto-var-init=pattern -ffile-prefix-map=$(MOMENTUM)/=
+
+ifneq ($(LIBC32),)
+SYSROOT := -nostdinc -isystem $(GCC)/include -isystem $(LIBC32)/usr/include \
+	-isystem $(LIBC32)/usr/include/x86_64-linux-gnu
+LIBRARIES := -B$(LIBC32)/usr/lib32 -L$(LIBC32)/usr/lib32 -B$(LIBC32)/$(GCC)/32 -L$(LIBC32)/$(GCC)/32
+endif
+
+MOMENTUM_SOURCES := \
+	furi/core/string.c \
+	lib/print/printf_tiny.c lib/print/wrappers.c \
+	lib/toolbox/float_tools.c lib/toolbox/hex.c lib/toolbox/strint.c \
+	$(patsubst $(MOMENTUM)/%, %, $(wildcard $(addprefix $(MOMENTUM)/, \
+	lib/toolbox/stream/*.c \
+	lib/flipper_format/*.c \
+	lib/infrared/encoder_decoder/*.c lib/infrared/encoder_decoder/*/*.c lib/infrared/signal/infrared_signal.c)))
+
+OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, $(wildcard src/*.c shim/*.c))
+THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES))
+
+.PHONY: record
+$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o
+	@gcc -m32 -static $(LIBRARIES) $^ -o $@ -lm
+
+record: $(FOLDER)/oracle
+	+cargo run --quiet --locked --package oxiflipper-recorder -- $(AREAS)
+
+# One seam between Momentum and the PC: the names in symbols.txt go to the shim, and the rest of libc is the real one.
+$(OBJECTS)/momentum.o: $(THEIR_OBJECTS) shim/symbols.txt
+	@ld -r -m elf_i386 $(THEIR_OBJECTS) -o $@
+	@objcopy --redefine-syms=shim/symbols.txt $@
+
+$(OBJECTS)/ours/%.o: %.c Makefile
+	@mkdir -p $(@D)
+	@gcc $(OURS) $(SYSROOT) -MMD -c $< -o $@
+
+$(OBJECTS)/theirs/%.o: $(MOMENTUM)/%.c Makefile
+	@mkdir -p $(@D)
+	@gcc $(THEIRS) $(SYSROOT) -MMD -c $< -o $@
+
+-include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d)

@@ -40,4 +40,6 @@ This is what makes the project testable. A protocol is checked against captures 
 
 **Files stay compatible.** The formats are described in upstream's `documentation/file_formats`. They are part of our contract with the person.
 
+**Momentum judges our protocols, and its answers are recorded.** Its captures alone say too little: many have no expected values, and most protocols have none. So [`tools/oracle`](../../tools/oracle) builds its C for a computer and writes down what it answers, and our tests compare with that. The C stays out of `cargo test` and out of the firmware. Where Momentum itself is wrong, the oracle's README has the input that shows it, and we choose.
+
 **The radio stack stays as it is.** It is a closed binary from ST that already comes on the device. We talk to it and never replace it. The Embassy crate for it, `embassy-stm32-wpan`, has only an empty release on crates.io (**Verified**, December 2026), so Bluetooth will mean pinning a revision of Embassy's repository.
