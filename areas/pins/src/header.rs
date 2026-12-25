@@ -4,59 +4,10 @@
 //! `furi_hal_resources.c`).
 
 use oxiflipper_design::Text;
+use oxiflipper_ports::Use;
 use oxiflipper_ui::Both;
 
 use crate::words;
-
-/// One of the eight pins that nothing in the device uses.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Pin {
-    A7,
-    A6,
-    A4,
-    B3,
-    B2,
-    C3,
-    C1,
-    C0,
-}
-
-impl Pin {
-    pub const ALL: [Self; 8] = [Self::A7, Self::A6, Self::A4, Self::B3, Self::B2, Self::C3, Self::C1, Self::C0];
-
-    /// As on the case.
-    pub const fn number(self) -> u8 {
-        match self {
-            Self::A7 => 2,
-            Self::A6 => 3,
-            Self::A4 => 4,
-            Self::B3 => 5,
-            Self::B2 => 6,
-            Self::C3 => 7,
-            Self::C1 => 15,
-            Self::C0 => 16,
-        }
-    }
-
-    pub fn numbered(number: u8) -> Option<Self> {
-        Self::ALL.into_iter().find(|pin| pin.number() == number)
-    }
-
-    /// Its place in a set of pins.
-    pub(crate) const fn bit(self) -> u8 {
-        1 << self as u8
-    }
-
-    /// Whether its voltage can be measured.
-    pub const fn measures(self) -> bool {
-        !matches!(self, Self::B3 | Self::B2)
-    }
-
-    /// Whether there is a timer that can make a wave on it.
-    pub const fn makes_waves(self) -> bool {
-        matches!(self, Self::A7 | Self::A4)
-    }
-}
 
 /// One of the holes, from 1 to 18.
 #[derive(Clone, Copy)]
@@ -112,34 +63,16 @@ pub(crate) fn letters(number: u8) -> &'static str {
 }
 
 /// What a hole does right now.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Use {
-    /// Nobody looked yet.
-    #[default]
-    Unknown,
-    Free,
-    High,
-    Low,
-    Wave,
-    /// A module, a tool or a program has it.
-    InUse,
-    On,
-    Off,
-    Ground,
-}
-
-impl Use {
-    pub(crate) const fn words(self) -> Both {
-        match self {
-            Self::Unknown => Both("", ""),
-            Self::Free => Both("Free", "Livre"),
-            Self::High => words::HIGH,
-            Self::Low => words::LOW,
-            Self::Wave => words::WAVE,
-            Self::InUse => Both("In use", "Em uso"),
-            Self::On => Both("On", "Ligado"),
-            Self::Off => Both("Off", "Desligado"),
-            Self::Ground => words::GROUND,
-        }
+pub(crate) const fn words_of(now: Use) -> Both {
+    match now {
+        Use::Unknown => Both("", ""),
+        Use::Free => Both("Free", "Livre"),
+        Use::High => words::HIGH,
+        Use::Low => words::LOW,
+        Use::Wave => words::WAVE,
+        Use::InUse => Both("In use", "Em uso"),
+        Use::On => Both("On", "Ligado"),
+        Use::Off => Both("Off", "Desligado"),
+        Use::Ground => words::GROUND,
     }
 }

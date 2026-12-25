@@ -6,7 +6,7 @@ use oxiflipper_design::{
     Action, Alphabet, Commands, Content, Detail, Keyboard, List, Row, Text, Touch, Typing, View, step,
 };
 use oxiflipper_ui::{
-    Both, Change, Choice as _, Nature, Shown, Sight, Told,
+    Both, Change, Choice as _, Ending, Nature, Shown, Sight, Told,
     options::{Rgb, Value as _},
     words::common,
 };
@@ -40,9 +40,9 @@ pub(crate) struct Modules {
     page: Page,
     pub is_connected: Option<bool>,
     is_blind: bool,
-    is_once: bool,
 }
 
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard or the name in")]
 enum Page {
     List { selected: usize },
     Tv { selected: usize },
@@ -60,11 +60,7 @@ const TV: usize = 4;
 
 impl Modules {
     pub fn new() -> Self {
-        Self { page: Page::List { selected: 0 }, is_connected: None, is_blind: false, is_once: false }
-    }
-
-    pub fn once() -> Self {
-        Self { is_once: true, ..Self::new() }
+        Self { page: Page::List { selected: 0 }, is_connected: None, is_blind: false }
     }
 
     fn typing(part: Part, options: &Options) -> Self {
@@ -217,13 +213,13 @@ impl Tool for Modules {
 
     fn does(&self) -> Option<Does> {
         let is_list = matches!(self.page, Page::List { .. });
-        (is_list && !self.is_blind).then_some(Does::LookForModules { once: self.is_once })
+        (is_list && !self.is_blind).then_some(Does::LookForModules)
     }
 
     fn heard(&mut self, _: &Does, told: Told<Found>, _: &mut Near<'_, '_>) -> Went {
         match told {
             Told::Found(Found::Modules { is_connected }) => self.is_connected = Some(is_connected),
-            Told::Over(_) => self.is_blind = true,
+            Told::Over(ending) => self.is_blind = ending != Ending::Done,
             _ => {}
         }
         Change::Stay.into()

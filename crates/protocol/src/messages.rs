@@ -1551,6 +1551,568 @@ pub mod oxi {
         }
     }
 
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PinsLookResult<'a> {
+        pub holes: &'a [PinsLookResultHole],
+        pub last_fault: PinsPowerResultFault,
+    }
+
+    impl Write for PinsLookResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.holes.iter().take(18) {
+                to.message(1, item);
+            }
+            to.number(2, self.last_fault as u64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum PinsLookResultDoes {
+        #[default]
+        Unknown = 0,
+        /// Nothing uses it, and it drives nothing.
+        Free = 1,
+        High = 2,
+        Low = 3,
+        Wave = 4,
+        /// A module, a tool or a program has it.
+        InUse = 5,
+        PowerOn = 6,
+        PowerOff = 7,
+        Ground = 8,
+    }
+
+    impl TryFrom<Value<'_>> for PinsLookResultDoes {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Unknown,
+                1 => Self::Free,
+                2 => Self::High,
+                3 => Self::Low,
+                4 => Self::Wave,
+                5 => Self::InUse,
+                6 => Self::PowerOn,
+                7 => Self::PowerOff,
+                8 => Self::Ground,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Drives pins of the header for as long as this job runs. When it ends, or the person presses Back, all of them are let go and drive nothing. A pin that is not named drives nothing.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PinsSet<'a> {
+        /// The pins that go high, by their numbers with a space between them, such as "2 5 15".
+        pub high: &'a str,
+        /// Those that go low.
+        pub low: &'a str,
+        /// The one that makes a square wave: 2, 4, or 0 for none.
+        pub wave: u32,
+        /// How fast the wave is, from 1 to 200000.
+        pub hertz: u32,
+        /// How much of the time the wave is high, in percent, from 1 to 99. 0 is one half.
+        pub pulse: u32,
+        /// After this long it lets go by itself. 0 is until the job is stopped.
+        pub for_ms: u32,
+    }
+
+    impl<'a> Read<'a> for PinsSet<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.high = value.text(24)?,
+                2 => self.low = value.text(24)?,
+                3 => self.wave = value.uint32()?,
+                4 => self.hertz = value.uint32()?,
+                5 => self.pulse = value.uint32()?,
+                6 => self.for_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PinsSetResult {
+        /// This pin did not get to its level, because something else holds it. All of them were let go.
+        pub shorted: u32,
+    }
+
+    impl Write for PinsSetResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.shorted));
+        }
+    }
+
+    /// Turns the 5 V of pin 1 on or off. It stays so after this, also while the Flipper is locked.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PinsPower {
+        pub is_on: bool,
+    }
+
+    impl Read<'_> for PinsPower {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.is_on = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PinsPowerResult {
+        pub is_on: bool,
+        pub fault: PinsPowerResultFault,
+    }
+
+    impl Write for PinsPowerResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.is_on));
+            to.number(2, self.fault as u64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum PinsPowerResultFault {
+        #[default]
+        None = 0,
+        /// What is plugged in asks for too much.
+        TooMuchCurrent = 1,
+        BatteryLow = 2,
+        /// The cable charges the battery, and then there is no 5 V.
+        Charging = 3,
+    }
+
+    impl TryFrom<Value<'_>> for PinsPowerResultFault {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::TooMuchCurrent,
+                2 => Self::BatteryLow,
+                3 => Self::Charging,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Reads the level of one pin, and its voltage where that can be measured.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PinsWatch {
+        /// 2, 3, 4, 5, 6, 7, 15 or 16.
+        pub pin: u32,
+        pub pull: PinsWatchPull,
+        /// Goes on for this long, and counts how often the level changes. 0 reads it once.
+        pub for_ms: u32,
+    }
+
+    impl Read<'_> for PinsWatch {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.pin = value.uint32()?,
+                2 => self.pull = value.try_into()?,
+                3 => self.for_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum PinsWatchPull {
+        #[default]
+        None = 0,
+        Up = 1,
+        Down = 2,
+    }
+
+    impl TryFrom<Value<'_>> for PinsWatchPull {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Up,
+                2 => Self::Down,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PinsWatchResult {
+        pub is_high: bool,
+        pub changes: u32,
+        /// 0 also when this pin cannot be measured.
+        pub millivolts: u32,
+    }
+
+    impl Write for PinsWatchResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.is_high));
+            to.number(2, u64::from(self.changes));
+            to.number(3, u64::from(self.millivolts));
+        }
+    }
+
+    /// Makes the Flipper an adapter from the serial pins of the header to USB, for as long as this job runs. A program on the computer then opens the serial port of the Flipper. Over the same cable this can end your connection.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SerialOpen {
+        pub port: SerialOpenPort,
+        /// In baud, from 100 to 4000000. 0 is the one that the program on the computer asks for.
+        pub speed: u32,
+        pub format: SerialOpenFormat,
+        pub lines: SerialOpenLines,
+        /// After this long it ends by itself. 0 is until the job is stopped.
+        pub for_ms: u32,
+    }
+
+    impl Read<'_> for SerialOpen {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.port = value.try_into()?,
+                2 => self.speed = value.uint32()?,
+                3 => self.format = value.try_into()?,
+                4 => self.lines = value.try_into()?,
+                5 => self.for_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum SerialOpenPort {
+        /// 13 sends and 14 hears.
+        #[default]
+        Pins1314 = 0,
+        /// 15 sends and 16 hears.
+        Pins1516 = 1,
+    }
+
+    impl TryFrom<Value<'_>> for SerialOpenPort {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Pins1314,
+                1 => Self::Pins1516,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum SerialOpenFormat {
+        /// The one that the program on the computer asks for.
+        #[default]
+        Computer = 0,
+        F8n1 = 1,
+        F8e1 = 2,
+        F8o1 = 3,
+        F7e1 = 4,
+        F7o1 = 5,
+        F8n2 = 6,
+    }
+
+    impl TryFrom<Value<'_>> for SerialOpenFormat {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Computer,
+                1 => Self::F8n1,
+                2 => Self::F8e1,
+                3 => Self::F8o1,
+                4 => Self::F7e1,
+                5 => Self::F7o1,
+                6 => Self::F8n2,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Where RTS and DTR go, in this order.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum SerialOpenLines {
+        #[default]
+        None = 0,
+        Pins23 = 1,
+        Pins67 = 2,
+        Pins1615 = 3,
+    }
+
+    impl TryFrom<Value<'_>> for SerialOpenLines {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Pins23,
+                2 => Self::Pins67,
+                3 => Self::Pins1615,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SerialOpenResult {
+        /// In bytes.
+        pub to_pin: u32,
+        pub from_pin: u32,
+        /// Those that the computer did not take in time.
+        pub lost: u32,
+        /// A program on the computer has the port open.
+        pub is_open: bool,
+    }
+
+    impl Write for SerialOpenResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.to_pin));
+            to.number(2, u64::from(self.from_pin));
+            to.number(3, u64::from(self.lost));
+            to.number(4, u64::from(self.is_open));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ChipsFindResult<'a> {
+        /// How many answered.
+        pub count: u32,
+        /// Their addresses in hexadecimal, of 7 bits, such as "3C 68". No more than the first 64 are here.
+        pub addresses: &'a str,
+        /// Data or clock never goes up, so nobody can answer. Check the power and the ground.
+        pub lines_are_low: bool,
+    }
+
+    impl Write for ChipsFindResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.count));
+            to.text(2, self.addresses, 192);
+            to.number(3, u64::from(self.lines_are_low));
+        }
+    }
+
+    /// Reads bytes of a chip on I2C. It changes nothing in most chips, but a few forget what was read.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ChipsRead {
+        /// Of 7 bits, from 8 to 119.
+        pub address: u32,
+        /// Where to begin.
+        pub register: u32,
+        /// How many bytes the chip takes for the number of a register: 1 or 2. With 0 it reads from where the chip is.
+        pub register_bytes: u32,
+        /// From 1 to 256. 0 is one.
+        pub count: u32,
+    }
+
+    impl Read<'_> for ChipsRead {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.address = value.uint32()?,
+                2 => self.register = value.uint32()?,
+                3 => self.register_bytes = value.uint32()?,
+                4 => self.count = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ChipsReadResult<'a> {
+        pub data: &'a [u8],
+        /// The models that often have this address. It is a guess.
+        pub maybe: &'a str,
+    }
+
+    impl Write for ChipsReadResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.bytes(1, self.data);
+            to.text(2, self.maybe, 32);
+        }
+    }
+
+    /// Writes bytes to a chip on I2C. A memory keeps them, so write only what the person asked for.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ChipsWrite<'a> {
+        /// Of 7 bits, from 8 to 119.
+        pub address: u32,
+        pub register: u32,
+        /// As in "chips.read".
+        pub register_bytes: u32,
+        pub data: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for ChipsWrite<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.address = value.uint32()?,
+                2 => self.register = value.uint32()?,
+                3 => self.register_bytes = value.uint32()?,
+                4 => self.data = value.bytes(32)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ChipsWriteResult {
+        pub written: u32,
+    }
+
+    impl Write for ChipsWriteResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.written));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SfpReadResult<'a> {
+        pub maker: &'a str,
+        pub part: &'a str,
+        pub serial_number: &'a str,
+        /// Year, month and day, such as "211119".
+        pub made_on: &'a str,
+        pub connector: &'a str,
+        /// Both of its checksums are right.
+        pub is_right: bool,
+        /// What it measures, such as "35.5 °C, 3.30 V, 36.4 mA, out -2.1 dBm, in -".
+        pub measured: &'a str,
+        /// Its first 96 bytes, as SFF-8472 has them: the speed, the wavelength and the reach are in there.
+        pub raw: &'a [u8],
+    }
+
+    impl Write for SfpReadResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.maker, 16);
+            to.text(2, self.part, 16);
+            to.text(3, self.serial_number, 16);
+            to.text(4, self.made_on, 6);
+            to.text(5, self.connector, 24);
+            to.number(6, u64::from(self.is_right));
+            to.text(7, self.measured, 64);
+            to.bytes(8, self.raw);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DoorReadResult<'a> {
+        /// In hexadecimal.
+        pub code: &'a str,
+        pub bits: u32,
+        pub way: DoorReadResultWay,
+        pub check: DoorReadResultCheck,
+        /// Of a card with 26, 34 or 37 bits.
+        pub facility: u32,
+        pub card: u32,
+    }
+
+    impl Write for DoorReadResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.code, 16);
+            to.number(2, u64::from(self.bits));
+            to.number(3, self.way as u64);
+            to.number(4, self.check as u64);
+            to.number(5, u64::from(self.facility));
+            to.number(6, u64::from(self.card));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum DoorReadResultWay {
+        #[default]
+        Wiegand = 0,
+        /// The contact of a key.
+        Dallas = 1,
+    }
+
+    impl TryFrom<Value<'_>> for DoorReadResultWay {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Wiegand,
+                1 => Self::Dallas,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum DoorReadResultCheck {
+        /// Nobody agreed on one for this many bits.
+        #[default]
+        None = 0,
+        Right = 1,
+        Wrong = 2,
+    }
+
+    impl TryFrom<Value<'_>> for DoorReadResultCheck {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Right,
+                2 => Self::Wrong,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ModulesLookResult {
+        pub is_connected: bool,
+        pub listens: ModulesLookResultListens,
+    }
+
+    impl Write for ModulesLookResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.is_connected));
+            to.number(2, self.listens as u64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ModulesLookResultListens {
+        #[default]
+        Off = 0,
+        Pins1314 = 1,
+        Pins1516 = 2,
+    }
+
+    impl TryFrom<Value<'_>> for ModulesLookResultListens {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Off,
+                1 => Self::Pins1314,
+                2 => Self::Pins1516,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PinsLookResultHole {
+        pub number: u32,
+        pub does: PinsLookResultDoes,
+    }
+
+    impl Write for PinsLookResultHole {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.number));
+            to.number(2, self.does as u64);
+        }
+    }
+
     /// Words on the screen.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Text<'a> {
@@ -2093,6 +2655,17 @@ pub mod oxi {
         TagRead(TagRead),
         SignalSend(SignalSend<'a>),
         CardFormat(CardFormat),
+        PinsLook,
+        PinsSet(PinsSet<'a>),
+        PinsPower(PinsPower),
+        PinsWatch(PinsWatch),
+        SerialOpen(SerialOpen),
+        ChipsFind,
+        ChipsRead(ChipsRead),
+        ChipsWrite(ChipsWrite<'a>),
+        SfpRead,
+        DoorRead,
+        ModulesLook,
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -2122,6 +2695,32 @@ pub mod oxi {
                 13 => Self::TagRead(value.message()?),
                 14 => Self::SignalSend(value.message()?),
                 15 => Self::CardFormat(value.message()?),
+                60 => {
+                    value.nothing()?;
+                    Self::PinsLook
+                }
+                61 => Self::PinsSet(value.message()?),
+                62 => Self::PinsPower(value.message()?),
+                63 => Self::PinsWatch(value.message()?),
+                64 => Self::SerialOpen(value.message()?),
+                65 => {
+                    value.nothing()?;
+                    Self::ChipsFind
+                }
+                66 => Self::ChipsRead(value.message()?),
+                67 => Self::ChipsWrite(value.message()?),
+                68 => {
+                    value.nothing()?;
+                    Self::SfpRead
+                }
+                69 => {
+                    value.nothing()?;
+                    Self::DoorRead
+                }
+                70 => {
+                    value.nothing()?;
+                    Self::ModulesLook
+                }
                 _ => return Ok(()),
             };
             Ok(())
@@ -2639,6 +3238,17 @@ pub mod oxi {
         TagRead(TagReadResult<'a>),
         SignalSend(SignalSendResult),
         CardFormat(CardFormatResult),
+        PinsLook(PinsLookResult<'a>),
+        PinsSet(PinsSetResult),
+        PinsPower(PinsPowerResult),
+        PinsWatch(PinsWatchResult),
+        SerialOpen(SerialOpenResult),
+        ChipsFind(ChipsFindResult<'a>),
+        ChipsRead(ChipsReadResult<'a>),
+        ChipsWrite(ChipsWriteResult),
+        SfpRead(SfpReadResult<'a>),
+        DoorRead(DoorReadResult<'a>),
+        ModulesLook(ModulesLookResult),
     }
 
     impl Write for JobFound<'_> {
@@ -2648,6 +3258,17 @@ pub mod oxi {
                 Self::TagRead(message) => (13, message),
                 Self::SignalSend(message) => (14, message),
                 Self::CardFormat(message) => (15, message),
+                Self::PinsLook(message) => (60, message),
+                Self::PinsSet(message) => (61, message),
+                Self::PinsPower(message) => (62, message),
+                Self::PinsWatch(message) => (63, message),
+                Self::SerialOpen(message) => (64, message),
+                Self::ChipsFind(message) => (65, message),
+                Self::ChipsRead(message) => (66, message),
+                Self::ChipsWrite(message) => (67, message),
+                Self::SfpRead(message) => (68, message),
+                Self::DoorRead(message) => (69, message),
+                Self::ModulesLook(message) => (70, message),
             };
             to.message(number, message);
         }
@@ -2754,6 +3375,17 @@ pub mod oxi {
         TagRead,
         SignalSend,
         CardFormat,
+        PinsLook,
+        PinsSet,
+        PinsPower,
+        PinsWatch,
+        SerialOpen,
+        ChipsFind,
+        ChipsRead,
+        ChipsWrite,
+        SfpRead,
+        DoorRead,
+        ModulesLook,
     }
 
     impl Operation {
@@ -2775,6 +3407,17 @@ pub mod oxi {
                 Self::TagRead => "tag.read",
                 Self::SignalSend => "signal.send",
                 Self::CardFormat => "card.format",
+                Self::PinsLook => "pins.look",
+                Self::PinsSet => "pins.set",
+                Self::PinsPower => "pins.power",
+                Self::PinsWatch => "pins.watch",
+                Self::SerialOpen => "serial.open",
+                Self::ChipsFind => "chips.find",
+                Self::ChipsRead => "chips.read",
+                Self::ChipsWrite => "chips.write",
+                Self::SfpRead => "sfp.read",
+                Self::DoorRead => "door.read",
+                Self::ModulesLook => "modules.look",
             }
         }
 
@@ -2786,11 +3429,24 @@ pub mod oxi {
                 | Self::EventsLeave
                 | Self::HistoryRead
                 | Self::ScreenLook
-                | Self::ScreenImage => Effect::Reads,
-                Self::TagRead => Effect::Listens,
+                | Self::ScreenImage
+                | Self::PinsLook
+                | Self::ModulesLook => Effect::Reads,
+                Self::TagRead
+                | Self::PinsWatch
+                | Self::ChipsFind
+                | Self::ChipsRead
+                | Self::SfpRead
+                | Self::DoorRead => Effect::Listens,
                 Self::JobStop => Effect::Changes,
                 Self::CardFormat => Effect::Replaces,
-                Self::ScreenChoose | Self::ScreenPress | Self::SignalSend => Effect::Sends,
+                Self::ScreenChoose
+                | Self::ScreenPress
+                | Self::SignalSend
+                | Self::PinsSet
+                | Self::PinsPower
+                | Self::SerialOpen
+                | Self::ChipsWrite => Effect::Sends,
             }
         }
 
@@ -2800,6 +3456,17 @@ pub mod oxi {
                 Self::TagRead => Some(60000),
                 Self::SignalSend => Some(60000),
                 Self::CardFormat => Some(600000),
+                Self::PinsLook => Some(5000),
+                Self::PinsSet => Some(3600000),
+                Self::PinsPower => Some(5000),
+                Self::PinsWatch => Some(600000),
+                Self::SerialOpen => Some(3600000),
+                Self::ChipsFind => Some(10000),
+                Self::ChipsRead => Some(10000),
+                Self::ChipsWrite => Some(5000),
+                Self::SfpRead => Some(10000),
+                Self::DoorRead => Some(60000),
+                Self::ModulesLook => Some(5000),
                 _ => None,
             }
         }
@@ -2829,6 +3496,17 @@ pub mod oxi {
                 Self::TagRead(_) => Operation::TagRead,
                 Self::SignalSend(_) => Operation::SignalSend,
                 Self::CardFormat(_) => Operation::CardFormat,
+                Self::PinsLook => Operation::PinsLook,
+                Self::PinsSet(_) => Operation::PinsSet,
+                Self::PinsPower(_) => Operation::PinsPower,
+                Self::PinsWatch(_) => Operation::PinsWatch,
+                Self::SerialOpen(_) => Operation::SerialOpen,
+                Self::ChipsFind => Operation::ChipsFind,
+                Self::ChipsRead(_) => Operation::ChipsRead,
+                Self::ChipsWrite(_) => Operation::ChipsWrite,
+                Self::SfpRead => Operation::SfpRead,
+                Self::DoorRead => Operation::DoorRead,
+                Self::ModulesLook => Operation::ModulesLook,
             })
         }
 
@@ -2845,5 +3523,5 @@ pub mod oxi {
     pub const LARGEST_MESSAGE: usize = 1041;
 
     /// The most bytes that a [`JobFound`] takes.
-    pub const LARGEST_FOUND: usize = 233;
+    pub const LARGEST_FOUND: usize = 297;
 }

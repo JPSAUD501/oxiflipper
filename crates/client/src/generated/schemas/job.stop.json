@@ -235,6 +235,329 @@
               "free_kilobytes_before",
               "free_kilobytes_after"
             ]
+          },
+          "pins_look": {
+            "type": "object",
+            "properties": {
+              "holes": {
+                "type": "array",
+                "maxItems": 18,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "number": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "does": {
+                      "type": "string",
+                      "enum": [
+                        "UNKNOWN",
+                        "FREE",
+                        "HIGH",
+                        "LOW",
+                        "WAVE",
+                        "IN_USE",
+                        "POWER_ON",
+                        "POWER_OFF",
+                        "GROUND"
+                      ],
+                      "description": "FREE: Nothing uses it, and it drives nothing. IN_USE: A module, a tool or a program has it."
+                    }
+                  },
+                  "required": [
+                    "number",
+                    "does"
+                  ]
+                }
+              },
+              "last_fault": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "TOO_MUCH_CURRENT",
+                  "BATTERY_LOW",
+                  "CHARGING"
+                ],
+                "description": "TOO_MUCH_CURRENT: What is plugged in asks for too much. CHARGING: The cable charges the battery, and then there is no 5 V."
+              }
+            },
+            "required": [
+              "holes",
+              "last_fault"
+            ]
+          },
+          "pins_set": {
+            "type": "object",
+            "properties": {
+              "shorted": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "This pin did not get to its level, because something else holds it. All of them were let go."
+              }
+            },
+            "required": [
+              "shorted"
+            ]
+          },
+          "pins_power": {
+            "type": "object",
+            "properties": {
+              "is_on": {
+                "type": "boolean"
+              },
+              "fault": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "TOO_MUCH_CURRENT",
+                  "BATTERY_LOW",
+                  "CHARGING"
+                ],
+                "description": "TOO_MUCH_CURRENT: What is plugged in asks for too much. CHARGING: The cable charges the battery, and then there is no 5 V."
+              }
+            },
+            "required": [
+              "is_on",
+              "fault"
+            ]
+          },
+          "pins_watch": {
+            "type": "object",
+            "properties": {
+              "is_high": {
+                "type": "boolean"
+              },
+              "changes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "millivolts": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "0 also when this pin cannot be measured."
+              }
+            },
+            "required": [
+              "is_high",
+              "changes",
+              "millivolts"
+            ]
+          },
+          "serial_open": {
+            "type": "object",
+            "properties": {
+              "to_pin": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "In bytes."
+              },
+              "from_pin": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "lost": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Those that the computer did not take in time."
+              },
+              "is_open": {
+                "type": "boolean",
+                "description": "A program on the computer has the port open."
+              }
+            },
+            "required": [
+              "to_pin",
+              "from_pin",
+              "lost",
+              "is_open"
+            ]
+          },
+          "chips_find": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many answered."
+              },
+              "addresses": {
+                "type": "string",
+                "maxLength": 192,
+                "description": "Their addresses in hexadecimal, of 7 bits, such as \"3C 68\". No more than the first 64 are here."
+              },
+              "lines_are_low": {
+                "type": "boolean",
+                "description": "Data or clock never goes up, so nobody can answer. Check the power and the ground."
+              }
+            },
+            "required": [
+              "count",
+              "addresses",
+              "lines_are_low"
+            ]
+          },
+          "chips_read": {
+            "type": "object",
+            "properties": {
+              "data": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 344
+              },
+              "maybe": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "The models that often have this address. It is a guess."
+              }
+            },
+            "required": [
+              "data",
+              "maybe"
+            ]
+          },
+          "chips_write": {
+            "type": "object",
+            "properties": {
+              "written": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "written"
+            ]
+          },
+          "sfp_read": {
+            "type": "object",
+            "properties": {
+              "maker": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "part": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "serial_number": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "made_on": {
+                "type": "string",
+                "maxLength": 6,
+                "description": "Year, month and day, such as \"211119\"."
+              },
+              "connector": {
+                "type": "string",
+                "maxLength": 24
+              },
+              "is_right": {
+                "type": "boolean",
+                "description": "Both of its checksums are right."
+              },
+              "measured": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "What it measures, such as \"35.5 °C, 3.30 V, 36.4 mA, out -2.1 dBm, in -\"."
+              },
+              "raw": {
+                "type": "string",
+                "contentEncoding": "base64",
+                "maxLength": 128,
+                "description": "Its first 96 bytes, as SFF-8472 has them: the speed, the wavelength and the reach are in there."
+              }
+            },
+            "required": [
+              "maker",
+              "part",
+              "serial_number",
+              "made_on",
+              "connector",
+              "is_right",
+              "measured",
+              "raw"
+            ]
+          },
+          "door_read": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "In hexadecimal."
+              },
+              "bits": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "way": {
+                "type": "string",
+                "enum": [
+                  "WIEGAND",
+                  "DALLAS"
+                ],
+                "description": "DALLAS: The contact of a key."
+              },
+              "check": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "RIGHT",
+                  "WRONG"
+                ],
+                "description": "NONE: Nobody agreed on one for this many bits."
+              },
+              "facility": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Of a card with 26, 34 or 37 bits."
+              },
+              "card": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "code",
+              "bits",
+              "way",
+              "check",
+              "facility",
+              "card"
+            ]
+          },
+          "modules_look": {
+            "type": "object",
+            "properties": {
+              "is_connected": {
+                "type": "boolean"
+              },
+              "listens": {
+                "type": "string",
+                "enum": [
+                  "OFF",
+                  "PINS_13_14",
+                  "PINS_15_16"
+                ]
+              }
+            },
+            "required": [
+              "is_connected",
+              "listens"
+            ]
           }
         },
         "description": "What it found. A job that stopped halfway has what it got until then. An event does not carry it: ask with \"job.get\"."

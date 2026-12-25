@@ -17,6 +17,552 @@ pub struct CardFormatResult {
     #[prost(uint32, tag = "2")]
     pub free_kilobytes_after: u32,
 }
+/// Says what each of the 18 holes of the header does, and whether it gives 5 V.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PinsLook {}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PinsLookResult {
+    #[prost(message, repeated, tag = "1")]
+    pub holes: ::prost::alloc::vec::Vec<pins_look_result::Hole>,
+    #[prost(enumeration = "pins_power_result::Fault", tag = "2")]
+    pub last_fault: i32,
+}
+/// Nested message and enum types in `PinsLookResult`.
+pub mod pins_look_result {
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Hole {
+        #[prost(uint32, tag = "1")]
+        pub number: u32,
+        #[prost(enumeration = "Does", tag = "2")]
+        pub does: i32,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Does {
+        Unknown = 0,
+        /// Nothing uses it, and it drives nothing.
+        Free = 1,
+        High = 2,
+        Low = 3,
+        Wave = 4,
+        /// A module, a tool or a program has it.
+        InUse = 5,
+        PowerOn = 6,
+        PowerOff = 7,
+        Ground = 8,
+    }
+    impl Does {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unknown => "UNKNOWN",
+                Self::Free => "FREE",
+                Self::High => "HIGH",
+                Self::Low => "LOW",
+                Self::Wave => "WAVE",
+                Self::InUse => "IN_USE",
+                Self::PowerOn => "POWER_ON",
+                Self::PowerOff => "POWER_OFF",
+                Self::Ground => "GROUND",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "UNKNOWN" => Some(Self::Unknown),
+                "FREE" => Some(Self::Free),
+                "HIGH" => Some(Self::High),
+                "LOW" => Some(Self::Low),
+                "WAVE" => Some(Self::Wave),
+                "IN_USE" => Some(Self::InUse),
+                "POWER_ON" => Some(Self::PowerOn),
+                "POWER_OFF" => Some(Self::PowerOff),
+                "GROUND" => Some(Self::Ground),
+                _ => None,
+            }
+        }
+    }
+}
+/// Drives pins of the header for as long as this job runs. When it ends, or the person presses Back, all of them are let
+/// go and drive nothing. A pin that is not named drives nothing.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PinsSet {
+    /// The pins that go high, by their numbers with a space between them, such as "2 5 15".
+    #[prost(string, tag = "1")]
+    pub high: ::prost::alloc::string::String,
+    /// Those that go low.
+    #[prost(string, tag = "2")]
+    pub low: ::prost::alloc::string::String,
+    /// The one that makes a square wave: 2, 4, or 0 for none.
+    #[prost(uint32, tag = "3")]
+    pub wave: u32,
+    /// How fast the wave is, from 1 to 200000.
+    #[prost(uint32, tag = "4")]
+    pub hertz: u32,
+    /// How much of the time the wave is high, in percent, from 1 to 99. 0 is one half.
+    #[prost(uint32, tag = "5")]
+    pub pulse: u32,
+    /// After this long it lets go by itself. 0 is until the job is stopped.
+    #[prost(uint32, tag = "6")]
+    pub for_ms: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PinsSetResult {
+    /// This pin did not get to its level, because something else holds it. All of them were let go.
+    #[prost(uint32, tag = "1")]
+    pub shorted: u32,
+}
+/// Turns the 5 V of pin 1 on or off. It stays so after this, also while the Flipper is locked.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PinsPower {
+    #[prost(bool, tag = "1")]
+    pub is_on: bool,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PinsPowerResult {
+    #[prost(bool, tag = "1")]
+    pub is_on: bool,
+    #[prost(enumeration = "pins_power_result::Fault", tag = "2")]
+    pub fault: i32,
+}
+/// Nested message and enum types in `PinsPowerResult`.
+pub mod pins_power_result {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Fault {
+        None = 0,
+        /// What is plugged in asks for too much.
+        TooMuchCurrent = 1,
+        BatteryLow = 2,
+        /// The cable charges the battery, and then there is no 5 V.
+        Charging = 3,
+    }
+    impl Fault {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::None => "NONE",
+                Self::TooMuchCurrent => "TOO_MUCH_CURRENT",
+                Self::BatteryLow => "BATTERY_LOW",
+                Self::Charging => "CHARGING",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NONE" => Some(Self::None),
+                "TOO_MUCH_CURRENT" => Some(Self::TooMuchCurrent),
+                "BATTERY_LOW" => Some(Self::BatteryLow),
+                "CHARGING" => Some(Self::Charging),
+                _ => None,
+            }
+        }
+    }
+}
+/// Reads the level of one pin, and its voltage where that can be measured.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PinsWatch {
+    /// 2, 3, 4, 5, 6, 7, 15 or 16.
+    #[prost(uint32, tag = "1")]
+    pub pin: u32,
+    #[prost(enumeration = "pins_watch::Pull", tag = "2")]
+    pub pull: i32,
+    /// Goes on for this long, and counts how often the level changes. 0 reads it once.
+    #[prost(uint32, tag = "3")]
+    pub for_ms: u32,
+}
+/// Nested message and enum types in `PinsWatch`.
+pub mod pins_watch {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Pull {
+        None = 0,
+        Up = 1,
+        Down = 2,
+    }
+    impl Pull {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::None => "NONE",
+                Self::Up => "UP",
+                Self::Down => "DOWN",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NONE" => Some(Self::None),
+                "UP" => Some(Self::Up),
+                "DOWN" => Some(Self::Down),
+                _ => None,
+            }
+        }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PinsWatchResult {
+    #[prost(bool, tag = "1")]
+    pub is_high: bool,
+    #[prost(uint32, tag = "2")]
+    pub changes: u32,
+    /// 0 also when this pin cannot be measured.
+    #[prost(uint32, tag = "3")]
+    pub millivolts: u32,
+}
+/// Makes the Flipper an adapter from the serial pins of the header to USB, for as long as this job runs. A program on the
+/// computer then opens the serial port of the Flipper. Over the same cable this can end your connection.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SerialOpen {
+    #[prost(enumeration = "serial_open::Port", tag = "1")]
+    pub port: i32,
+    /// In baud, from 100 to 4000000. 0 is the one that the program on the computer asks for.
+    #[prost(uint32, tag = "2")]
+    pub speed: u32,
+    #[prost(enumeration = "serial_open::Format", tag = "3")]
+    pub format: i32,
+    #[prost(enumeration = "serial_open::Lines", tag = "4")]
+    pub lines: i32,
+    /// After this long it ends by itself. 0 is until the job is stopped.
+    #[prost(uint32, tag = "5")]
+    pub for_ms: u32,
+}
+/// Nested message and enum types in `SerialOpen`.
+pub mod serial_open {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Port {
+        /// 13 sends and 14 hears.
+        Pins1314 = 0,
+        /// 15 sends and 16 hears.
+        Pins1516 = 1,
+    }
+    impl Port {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Pins1314 => "PINS_13_14",
+                Self::Pins1516 => "PINS_15_16",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "PINS_13_14" => Some(Self::Pins1314),
+                "PINS_15_16" => Some(Self::Pins1516),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Format {
+        /// The one that the program on the computer asks for.
+        Computer = 0,
+        F8n1 = 1,
+        F8e1 = 2,
+        F8o1 = 3,
+        F7e1 = 4,
+        F7o1 = 5,
+        F8n2 = 6,
+    }
+    impl Format {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Computer => "COMPUTER",
+                Self::F8n1 => "F_8N1",
+                Self::F8e1 => "F_8E1",
+                Self::F8o1 => "F_8O1",
+                Self::F7e1 => "F_7E1",
+                Self::F7o1 => "F_7O1",
+                Self::F8n2 => "F_8N2",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "COMPUTER" => Some(Self::Computer),
+                "F_8N1" => Some(Self::F8n1),
+                "F_8E1" => Some(Self::F8e1),
+                "F_8O1" => Some(Self::F8o1),
+                "F_7E1" => Some(Self::F7e1),
+                "F_7O1" => Some(Self::F7o1),
+                "F_8N2" => Some(Self::F8n2),
+                _ => None,
+            }
+        }
+    }
+    /// Where RTS and DTR go, in this order.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Lines {
+        None = 0,
+        Pins23 = 1,
+        Pins67 = 2,
+        Pins1615 = 3,
+    }
+    impl Lines {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::None => "NONE",
+                Self::Pins23 => "PINS_2_3",
+                Self::Pins67 => "PINS_6_7",
+                Self::Pins1615 => "PINS_16_15",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NONE" => Some(Self::None),
+                "PINS_2_3" => Some(Self::Pins23),
+                "PINS_6_7" => Some(Self::Pins67),
+                "PINS_16_15" => Some(Self::Pins1615),
+                _ => None,
+            }
+        }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SerialOpenResult {
+    /// In bytes.
+    #[prost(uint32, tag = "1")]
+    pub to_pin: u32,
+    #[prost(uint32, tag = "2")]
+    pub from_pin: u32,
+    /// Those that the computer did not take in time.
+    #[prost(uint32, tag = "3")]
+    pub lost: u32,
+    /// A program on the computer has the port open.
+    #[prost(bool, tag = "4")]
+    pub is_open: bool,
+}
+/// Asks each address of I2C which chip is there: data on pin 15, clock on pin 16.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ChipsFind {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ChipsFindResult {
+    /// How many answered.
+    #[prost(uint32, tag = "1")]
+    pub count: u32,
+    /// Their addresses in hexadecimal, of 7 bits, such as "3C 68". No more than the first 64 are here.
+    #[prost(string, tag = "2")]
+    pub addresses: ::prost::alloc::string::String,
+    /// Data or clock never goes up, so nobody can answer. Check the power and the ground.
+    #[prost(bool, tag = "3")]
+    pub lines_are_low: bool,
+}
+/// Reads bytes of a chip on I2C. It changes nothing in most chips, but a few forget what was read.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ChipsRead {
+    /// Of 7 bits, from 8 to 119.
+    #[prost(uint32, tag = "1")]
+    pub address: u32,
+    /// Where to begin.
+    #[prost(uint32, tag = "2")]
+    pub register: u32,
+    /// How many bytes the chip takes for the number of a register: 1 or 2. With 0 it reads from where the chip is.
+    #[prost(uint32, tag = "3")]
+    pub register_bytes: u32,
+    /// From 1 to 256. 0 is one.
+    #[prost(uint32, tag = "4")]
+    pub count: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ChipsReadResult {
+    #[prost(bytes = "vec", tag = "1")]
+    pub data: ::prost::alloc::vec::Vec<u8>,
+    /// The models that often have this address. It is a guess.
+    #[prost(string, tag = "2")]
+    pub maybe: ::prost::alloc::string::String,
+}
+/// Writes bytes to a chip on I2C. A memory keeps them, so write only what the person asked for.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ChipsWrite {
+    /// Of 7 bits, from 8 to 119.
+    #[prost(uint32, tag = "1")]
+    pub address: u32,
+    #[prost(uint32, tag = "2")]
+    pub register: u32,
+    /// As in "chips.read".
+    #[prost(uint32, tag = "3")]
+    pub register_bytes: u32,
+    #[prost(bytes = "vec", tag = "4")]
+    pub data: ::prost::alloc::vec::Vec<u8>,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ChipsWriteResult {
+    #[prost(uint32, tag = "1")]
+    pub written: u32,
+}
+/// Reads the SFP module that is wired to the header: data on pin 15, clock on pin 16.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SfpRead {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SfpReadResult {
+    #[prost(string, tag = "1")]
+    pub maker: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub part: ::prost::alloc::string::String,
+    #[prost(string, tag = "3")]
+    pub serial_number: ::prost::alloc::string::String,
+    /// Year, month and day, such as "211119".
+    #[prost(string, tag = "4")]
+    pub made_on: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub connector: ::prost::alloc::string::String,
+    /// Both of its checksums are right.
+    #[prost(bool, tag = "6")]
+    pub is_right: bool,
+    /// What it measures, such as "35.5 °C, 3.30 V, 36.4 mA, out -2.1 dBm, in -".
+    #[prost(string, tag = "7")]
+    pub measured: ::prost::alloc::string::String,
+    /// Its first 96 bytes, as SFF-8472 has them: the speed, the wavelength and the reach are in there.
+    #[prost(bytes = "vec", tag = "8")]
+    pub raw: ::prost::alloc::vec::Vec<u8>,
+}
+/// Waits until someone shows a card to a reader of doors that is wired to the header, and says what the reader gives: 5 V on
+/// pin 1, D0 on pin 4, D1 on pin 2, or a contact on pin 17. It turns no power on: "pins.power" does, before it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DoorRead {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DoorReadResult {
+    /// In hexadecimal.
+    #[prost(string, tag = "1")]
+    pub code: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "2")]
+    pub bits: u32,
+    #[prost(enumeration = "door_read_result::Way", tag = "3")]
+    pub way: i32,
+    #[prost(enumeration = "door_read_result::Check", tag = "4")]
+    pub check: i32,
+    /// Of a card with 26, 34 or 37 bits.
+    #[prost(uint32, tag = "5")]
+    pub facility: u32,
+    #[prost(uint32, tag = "6")]
+    pub card: u32,
+}
+/// Nested message and enum types in `DoorReadResult`.
+pub mod door_read_result {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Way {
+        Wiegand = 0,
+        /// The contact of a key.
+        Dallas = 1,
+    }
+    impl Way {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Wiegand => "WIEGAND",
+                Self::Dallas => "DALLAS",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "WIEGAND" => Some(Self::Wiegand),
+                "DALLAS" => Some(Self::Dallas),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Check {
+        /// Nobody agreed on one for this many bits.
+        None = 0,
+        Right = 1,
+        Wrong = 2,
+    }
+    impl Check {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::None => "NONE",
+                Self::Right => "RIGHT",
+                Self::Wrong => "WRONG",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NONE" => Some(Self::None),
+                "RIGHT" => Some(Self::Right),
+                "WRONG" => Some(Self::Wrong),
+                _ => None,
+            }
+        }
+    }
+}
+/// Says whether an expansion module is connected to the header, and where the Flipper looks for one.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ModulesLook {}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ModulesLookResult {
+    #[prost(bool, tag = "1")]
+    pub is_connected: bool,
+    #[prost(enumeration = "modules_look_result::Listens", tag = "2")]
+    pub listens: i32,
+}
+/// Nested message and enum types in `ModulesLookResult`.
+pub mod modules_look_result {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Listens {
+        Off = 0,
+        Pins1314 = 1,
+        Pins1516 = 2,
+    }
+    impl Listens {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Off => "OFF",
+                Self::Pins1314 => "PINS_13_14",
+                Self::Pins1516 => "PINS_15_16",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "OFF" => Some(Self::Off),
+                "PINS_13_14" => Some(Self::Pins1314),
+                "PINS_15_16" => Some(Self::Pins1516),
+                _ => None,
+            }
+        }
+    }
+}
 /// Words on the screen.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Text {
@@ -470,7 +1016,10 @@ pub mod message {
 /// The name of an operation is that of its field, with a dot: `tag_read` is "tag.read".
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Request {
-    #[prost(oneof = "request::Operation", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15")]
+    #[prost(
+        oneof = "request::Operation",
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70"
+    )]
     pub operation: ::core::option::Option<request::Operation>,
 }
 /// Nested message and enum types in `Request`.
@@ -507,6 +1056,28 @@ pub mod request {
         SignalSend(super::SignalSend),
         #[prost(message, tag = "15")]
         CardFormat(super::CardFormat),
+        #[prost(message, tag = "60")]
+        PinsLook(super::PinsLook),
+        #[prost(message, tag = "61")]
+        PinsSet(super::PinsSet),
+        #[prost(message, tag = "62")]
+        PinsPower(super::PinsPower),
+        #[prost(message, tag = "63")]
+        PinsWatch(super::PinsWatch),
+        #[prost(message, tag = "64")]
+        SerialOpen(super::SerialOpen),
+        #[prost(message, tag = "65")]
+        ChipsFind(super::ChipsFind),
+        #[prost(message, tag = "66")]
+        ChipsRead(super::ChipsRead),
+        #[prost(message, tag = "67")]
+        ChipsWrite(super::ChipsWrite),
+        #[prost(message, tag = "68")]
+        SfpRead(super::SfpRead),
+        #[prost(message, tag = "69")]
+        DoorRead(super::DoorRead),
+        #[prost(message, tag = "70")]
+        ModulesLook(super::ModulesLook),
     }
 }
 /// An answer has the name and the number of its request. A request that starts a job is answered with `job`.
@@ -837,7 +1408,7 @@ pub struct Job {
 pub mod job {
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Found {
-        #[prost(oneof = "found::Result", tags = "13, 14, 15")]
+        #[prost(oneof = "found::Result", tags = "13, 14, 15, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70")]
         pub result: ::core::option::Option<found::Result>,
     }
     /// Nested message and enum types in `Found`.
@@ -850,6 +1421,28 @@ pub mod job {
             SignalSend(super::super::SignalSendResult),
             #[prost(message, tag = "15")]
             CardFormat(super::super::CardFormatResult),
+            #[prost(message, tag = "60")]
+            PinsLook(super::super::PinsLookResult),
+            #[prost(message, tag = "61")]
+            PinsSet(super::super::PinsSetResult),
+            #[prost(message, tag = "62")]
+            PinsPower(super::super::PinsPowerResult),
+            #[prost(message, tag = "63")]
+            PinsWatch(super::super::PinsWatchResult),
+            #[prost(message, tag = "64")]
+            SerialOpen(super::super::SerialOpenResult),
+            #[prost(message, tag = "65")]
+            ChipsFind(super::super::ChipsFindResult),
+            #[prost(message, tag = "66")]
+            ChipsRead(super::super::ChipsReadResult),
+            #[prost(message, tag = "67")]
+            ChipsWrite(super::super::ChipsWriteResult),
+            #[prost(message, tag = "68")]
+            SfpRead(super::super::SfpReadResult),
+            #[prost(message, tag = "69")]
+            DoorRead(super::super::DoorReadResult),
+            #[prost(message, tag = "70")]
+            ModulesLook(super::super::ModulesLookResult),
         }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

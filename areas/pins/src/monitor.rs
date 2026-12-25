@@ -6,12 +6,13 @@ use oxiflipper_design::{
     Action, Content, Detail, Icon, Line, List, Name, Page, Picture, Reading, Row, Scroll, Signal, Text, Touch, View,
     leap,
 };
+use oxiflipper_ports::Uart;
 use oxiflipper_ui::{Both, Change, Choice as _, Nature, Says, Shown, Sight, Told, words::common};
 
 use crate::{
     baud::{self, Typing},
     log::Log,
-    options::{Options, Port, turned},
+    options::{Options, turned},
     tool::{Near, Tool, Went, change, guarded, is_back, is_move, message, turn, waiting},
     words,
     work::{Broken, Does, Found, SerialLine},
@@ -45,6 +46,7 @@ pub(crate) struct Monitor {
     is_broken: bool,
 }
 
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard or the name in")]
 enum At {
     Text,
     Options { selected: usize },
@@ -82,7 +84,7 @@ impl Monitor {
         Self {
             log: Log::new(),
             scroll: Scroll::end(),
-            line: SerialLine::of(options),
+            line: options.line(),
             page: At::Text,
             is_on: true,
             echoes: false,
@@ -96,7 +98,7 @@ impl Monitor {
         let action = Some(guarded(action, self.echoes));
         let back = self.is_on.then(|| sight.say(common::STOP));
         if self.log.is_empty() {
-            let wire = if self.line.pins == Port::Second { WIRE_16 } else { WIRE_14 };
+            let wire = if self.line.uart == Uart::Second { WIRE_16 } else { WIRE_14 };
             let body = Line::from_format(format_args!("{}. {} baud", sight.say(wire), self.line.speed));
             let heading = sight.say(NOTHING_YET);
             let view = if self.is_on {
@@ -169,7 +171,7 @@ impl Monitor {
                 }
                 Shows::Other | Shows::Clear => return self.choose(selected, touch),
             }
-            self.line = SerialLine::of(options);
+            self.line = options.line();
             return Change::Moved.into();
         }
         self.choose(selected, touch)
@@ -231,7 +233,7 @@ impl Tool for Monitor {
                 }
                 if let Some(speed) = typing.speed().filter(|_| is_ok) {
                     around.options.monitor_speed = speed;
-                    self.line = SerialLine::of(around.options);
+                    self.line = around.options.line();
                 }
                 self.page = At::Options { selected: 1 };
                 return if self.echoes { Change::Opened } else { Change::Returned }.into();

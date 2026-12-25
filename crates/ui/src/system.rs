@@ -395,10 +395,13 @@ impl<R: Registry> App for System<R> {
     }
 
     fn heard(&mut self, work: &R::Work, told: Told<R::Found>, device: &mut Device<'_>) -> Change {
-        // What was heard or read from a card does not come again when somebody asks for it, as a file does.
-        self.is_asked &= !matches!(told, Told::Found(_)) || work.effect() <= Effect::Reads;
+        // What was heard or read from a card does not come again when somebody asks for it, as a file does. The area
+        // knows of what is still there, such as a chip on a wire.
+        let may_be_lost = matches!(told, Told::Found(_)) && work.effect() > Effect::Reads;
         let (top, options) = self.top_mut();
         let step = top.heard(work, told, &mut With { options, device });
+        let is_lost = may_be_lost && top.fold().is_none();
+        self.is_asked &= !is_lost;
         self.follow_here(step, device)
     }
 

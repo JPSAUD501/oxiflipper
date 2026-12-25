@@ -3,7 +3,7 @@
 //! The first list: what a person does with the header, in the order of how many do it.
 
 use oxiflipper_design::{Action, Content, Detail, List, Name, Row, Signal, Touch, View, step};
-use oxiflipper_ui::{Change, Ending, Nature, Says, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Change, Nature, Says, Shown, Sight, Told, words::common};
 
 use crate::{
     options::Options,
@@ -45,6 +45,15 @@ impl Home {
     /// The list where a person came from.
     pub fn at(place: Place) -> Self {
         Self::new(PLACES.iter().position(|(_, other)| *other == Some(place)).unwrap_or(0))
+    }
+
+    /// As a program asked for it.
+    pub fn turning(is_on: bool) -> Self {
+        Self { wants: Some(is_on), ..Self::new(POWER) }
+    }
+
+    pub fn supply(&self) -> Supply {
+        self.supply.unwrap_or_default()
     }
 
     fn is_on(&self) -> bool {
@@ -119,29 +128,23 @@ impl Tool for Home {
     fn does(&self) -> Option<Does> {
         match self.wants {
             Some(is_on) => Some(Does::Power { is_on }),
-            None => (!self.is_blind).then_some(Does::Look { once: false }),
+            None => (!self.is_blind).then_some(Does::Look),
         }
     }
 
     fn heard(&mut self, does: &Does, told: Told<Found>, _: &mut Near<'_, '_>) -> Went {
         match (does, told) {
-            (Does::Look { .. }, Told::Found(Found::Header(look))) => self.see(look.supply),
+            (Does::Look, Told::Found(Found::Header(look))) => self.see(look.supply),
             (Does::Power { .. }, Told::Found(Found::Supply(supply))) => {
                 self.supply = Some(supply);
-                match supply {
-                    Supply::Failed(fault) => {
-                        self.wants = None;
-                        Went::NoPower(fault)
-                    }
-                    _ => Change::Stay.into(),
-                }
+                Change::Stay.into()
             }
-            (Does::Power { is_on }, Told::Over(ending)) => {
+            (Does::Power { .. }, Told::Over(_)) => {
                 self.wants = None;
-                if ending == Ending::Done {
-                    self.supply = Some(if *is_on { Supply::On } else { Supply::Off });
+                match self.supply {
+                    Some(Supply::Failed(fault)) => Went::NoPower(fault),
+                    _ => Change::Moved.into(),
                 }
-                Change::Moved.into()
             }
             _ => Change::Stay.into(),
         }

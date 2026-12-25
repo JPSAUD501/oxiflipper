@@ -6,6 +6,7 @@ use oxiflipper_design::{
     Action, Content, Detail, Details, Fact, Icon, Line, List, Name, Picture, Row, Scroll, Signal, Text, Touch, View,
     leap,
 };
+use oxiflipper_ports::DoorCode;
 use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Told, words::common};
 
 use crate::{
@@ -47,6 +48,12 @@ pub enum Way {
     Wiegand,
     /// The contact of a key, which readers of doors can pretend to be.
     Dallas,
+}
+
+impl From<DoorCode> for Code {
+    fn from(code: DoorCode) -> Self {
+        Self { value: code.value, bits: code.bits, way: if code.is_key { Way::Dallas } else { Way::Wiegand } }
+    }
 }
 
 /// What the bits of a card say.
@@ -381,7 +388,7 @@ mod tests {
     /// Only from our reading of the formats: no reader was at hand.
     #[test]
     fn a_card_is_split_and_checked() {
-        let card = wiegand(0b1_0000_1011_0011_0000_1001_1111_1, 26);
+        let card = wiegand(1 << 25 | 11 << 17 | 12447 << 1 | 1, 26);
         assert_eq!((card.card(), card.is_right()), (Some(Card { facility: 11, number: 12447 }), Some(true)));
         for bits in [26, 34, 37] {
             let codes = || (0..4u64).map(|ends| wiegand(ends >> 1 << (bits - 1) | 0x0B_30_9F << 1 | ends & 1, bits));

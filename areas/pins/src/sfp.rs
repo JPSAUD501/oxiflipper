@@ -130,6 +130,11 @@ impl Module {
         self.text(68, 84)
     }
 
+    /// Year, month and day: `211119`.
+    pub fn made_on(&self) -> &str {
+        self.text(84, 90)
+    }
+
     /// Both sums, of what every module has and of what only this one has.
     pub fn is_right(&self) -> bool {
         let is_right = |from: usize, at: usize| {
@@ -144,7 +149,7 @@ impl Module {
         self.id == other.id
     }
 
-    fn connector(&self) -> Both {
+    pub(crate) fn connector(&self) -> Both {
         match self.id[2] {
             0x01 => same("SC"),
             0x02 => same("Fibre Channel Style 1"),
@@ -184,7 +189,7 @@ impl Module {
         give(PART, self.part());
         give(SERIAL_NUMBER, self.serial_number());
         give(REVISION, self.text(56, 60));
-        let date = self.text(84, 90);
+        let date = self.made_on();
         if let (6, Some(year), Some(month), Some(day)) = (date.len(), date.get(..2), date.get(2..4), date.get(4..6)) {
             give(MADE_ON, format(format_args!("20{year}-{month}-{day}")).as_str());
         }
@@ -219,17 +224,26 @@ impl Module {
         }
         give(MAKER_CODE, format(format_args!("{:02X}:{:02X}:{:02X}", id[37], id[38], id[39])).as_str());
         give(words::CHECKSUM, say(if self.is_right() { words::RIGHT } else { words::WRONG }));
-        let Some(live) = &self.live else { return };
-        let tenths = i32::from(live.temperature) * 10 / 256;
-        let sign = if tenths < 0 { "-" } else { "" };
-        let tenths = tenths.unsigned_abs();
-        give(TEMPERATURE, format(format_args!("{sign}{}.{} °C", tenths / 10, tenths % 10)).as_str());
-        let hundredths = live.voltage / 100;
-        give(words::VOLTAGE, format(format_args!("{}.{:02} V", hundredths / 100, hundredths % 100)).as_str());
-        let tenths = u32::from(live.current) / 50;
-        give(LASER_CURRENT, format(format_args!("{}.{} mA", tenths / 10, tenths % 10)).as_str());
-        give(LIGHT_OUT, decibels(live.light_out).as_str());
-        give(LIGHT_IN, decibels(live.light_in).as_str());
+        let names = [TEMPERATURE, words::VOLTAGE, LASER_CURRENT, LIGHT_OUT, LIGHT_IN];
+        for (name, value) in names.into_iter().zip(self.measured().iter().flatten()) {
+            give(name, value.as_str());
+        }
+    }
+
+    /// How warm it is, its voltage, the current of its laser, and the light that goes out and that comes in.
+    pub(crate) fn measured(&self) -> Option<[Text<32>; 5]> {
+        let live = self.live.as_ref()?;
+        let degrees = i32::from(live.temperature) * 10 / 256;
+        let sign = if degrees < 0 { "-" } else { "" };
+        let degrees = degrees.unsigned_abs();
+        let (volts, current) = (live.voltage / 100, live.current / 50);
+        Some([
+            format(format_args!("{sign}{}.{} °C", degrees / 10, degrees % 10)),
+            format(format_args!("{}.{:02} V", volts / 100, volts % 100)),
+            format(format_args!("{}.{} mA", current / 10, current % 10)),
+            decibels(live.light_out),
+            decibels(live.light_in),
+        ])
     }
 
     /// The name that a file of it could have.
@@ -252,7 +266,7 @@ fn received(from: &[u8; Module::LIVE], raw: u16) -> u16 {
 }
 
 /// `-2.1 dBm`, from tenths of a microwatt.
-fn decibels(light: u16) -> Text<12> {
+fn decibels(light: u16) -> Text<32> {
     if light == 0 {
         return Text::of("-");
     }
@@ -273,7 +287,7 @@ fn decibels(light: u16) -> Text<12> {
     let tenths = tenths - 400;
     let sign = if tenths < 0 { "-" } else { "" };
     let tenths = tenths.unsigned_abs();
-    Text::from_format(format_args!("{sign}{}.{} dBm", tenths / 10, tenths % 10))
+    format(format_args!("{sign}{}.{} dBm", tenths / 10, tenths % 10))
 }
 
 pub(crate) struct Sfp {
@@ -283,17 +297,12 @@ pub(crate) struct Sfp {
     is_nonsense: bool,
     is_on: bool,
     scroll: Scroll,
-    is_once: bool,
 }
 
 impl Sfp {
     pub fn new() -> Self {
         let (module, scroll) = (None, Scroll::default());
-        Self { module, is_out: false, is_nonsense: false, is_on: true, scroll, is_once: false }
-    }
-
-    pub fn once() -> Self {
-        Self { is_once: true, ..Self::new() }
+        Self { module, is_out: false, is_nonsense: false, is_on: true, scroll }
     }
 
     fn show_module(&self, module: &Module, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
@@ -373,7 +382,7 @@ impl Tool for Sfp {
     }
 
     fn does(&self) -> Option<Does> {
-        self.is_on.then_some(Does::FindSfp { once: self.is_once })
+        self.is_on.then_some(Does::FindSfp)
     }
 
     fn heard(&mut self, _: &Does, told: Told<Found>, _: &mut Near<'_, '_>) -> Went {
@@ -436,7 +445,7 @@ mod tests {
     /// Only from our reading of SFF-8472: no module was at hand.
     #[test]
     fn a_module_says_what_it_is() {
-        let module = Module::new(made_up()).unwrap();
+        let module = Module::new(made_up()).expect("it is one");
         let mut measured = [0; Module::LIVE];
         measured[96..106].copy_from_slice(&[0xFE, 0x80, 0x80, 0xE8, 0x07, 0xD0, 0x27, 0x10, 0x00, 0x01]);
         let mut facts = Vec::new();

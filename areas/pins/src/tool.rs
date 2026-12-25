@@ -6,9 +6,8 @@ use oxiflipper_design::{Action, Content, Icon, Key, Line, Message, Name, Picture
 use oxiflipper_ui::{Around, Change, Nature, Shown, Sight, Told, words::common};
 
 use crate::{
-    header::Pin,
     options::Options,
-    work::{Does, Fault, Found, Keep},
+    work::{Does, Fault, Found, Keep, Pin},
 };
 
 pub(crate) type Near<'a, 'b> = Around<'a, 'b, Options>;
@@ -41,6 +40,7 @@ pub(crate) trait Tool {
 }
 
 /// Where a tool goes after something happened.
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard or the name in")]
 pub(crate) enum Went {
     Here(Change),
     /// Back from its first screen.

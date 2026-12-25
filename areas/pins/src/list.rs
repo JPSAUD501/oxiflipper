@@ -3,14 +3,14 @@
 //! All 18 holes, in the order of the case, and what each does right now.
 
 use oxiflipper_design::{Action, Content, Detail, Details, Fact, List, Row, Scroll, Touch, View, leap};
-use oxiflipper_ui::{Both, Change, Nature, Shown, Sight, Told, words::common};
+use oxiflipper_ui::{Both, Change, Ending, Nature, Shown, Sight, Told, words::common};
 
 use crate::{
-    header::{HOLES, Pin, Use, label},
+    header::{HOLES, label, words_of},
     options::Options,
     tool::{Near, Place, Tool, Went, is_back, is_move},
     words,
-    work::{Does, Found, Look, Supply},
+    work::{Does, Found, Look, Pin, Supply, Use},
 };
 
 const WHAT_IT_IS: Both = Both("What it is", "O que é");
@@ -22,14 +22,12 @@ pub(crate) struct Header {
     pub look: Look,
     about: Option<Scroll>,
     is_blind: bool,
-    /// A program asked, and wants to hear it once.
-    is_once: bool,
 }
 
 impl Header {
     pub fn new(selected: usize) -> Self {
         let look = Look::default();
-        Self { selected: selected.min(HOLES.len() - 1), look, about: None, is_blind: false, is_once: false }
+        Self { selected: selected.min(HOLES.len() - 1), look, about: None, is_blind: false }
     }
 
     /// The first pin that a person can control.
@@ -39,10 +37,6 @@ impl Header {
 
     pub fn at(number: u8) -> Self {
         Self::new(usize::from(number).saturating_sub(1))
-    }
-
-    pub fn once() -> Self {
-        Self { is_once: true, ..Self::first() }
     }
 
     /// When it is a list that a person can come back to.
@@ -79,7 +73,7 @@ impl Tool for Header {
         }
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let name = label(at as u8 + 1);
-            let words = sight.say(self.look.uses.get(at).copied().unwrap_or_default().words());
+            let words = sight.say(words_of(self.look.uses.get(at).copied().unwrap_or_default()));
             let open = Action::press(sight.say(common::OPEN));
             show(Row::new(name.as_str(), open).detail(Detail::News(words.into())));
         };
@@ -96,7 +90,7 @@ impl Tool for Header {
             return Change::Stay.into();
         }
         if is_ok {
-            if let Some(pin) = Pin::numbered(self.number()) {
+            if let Some(pin) = Pin::numbered(self.number().into()) {
                 return Went::Open(Place::Pin(pin));
             }
             self.about = Some(Scroll::default());
@@ -114,13 +108,14 @@ impl Tool for Header {
     }
 
     fn does(&self) -> Option<Does> {
-        (!self.is_blind).then_some(Does::Look { once: self.is_once })
+        (!self.is_blind).then_some(Does::Look)
     }
 
     fn heard(&mut self, _: &Does, told: Told<Found>, _: &mut Near<'_, '_>) -> Went {
         match told {
             Told::Found(Found::Header(look)) => self.see(look),
-            Told::Over(_) => self.is_blind = true,
+            // One look was all that a program asked for, and the person who sees the list has more.
+            Told::Over(ending) => self.is_blind = ending != Ending::Done,
             _ => {}
         }
         Change::Stay.into()

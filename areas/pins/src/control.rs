@@ -10,11 +10,11 @@ use oxiflipper_design::{
 use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Told, words::common};
 
 use crate::{
-    header::{Pin, label, letters},
+    header::{label, letters},
     options::{Last, Options, around as turned_around},
     tool::{Near, Tool, Went, change, guarded, is_back, is_move, message, turn},
     words,
-    work::{Does, Drive, Found, Input, Pull, Reading, Wave},
+    work::{Does, Drive, Found, Input, Pin, Pull, Reading, Wave},
 };
 
 const ALL_PINS: Both = Both("All pins", "Todos os pinos");
@@ -42,7 +42,7 @@ const RANGE: Both = Both("From 1 to 200000", "De 1 a 200000");
 const MEASURES: usize = 24;
 /// In hundredths of a volt, from where on the end of the scale is all that can be said.
 const END: u16 = 325;
-const HERTZ: core::ops::RangeInclusive<u32> = 1..=200_000;
+pub(crate) const HERTZ: core::ops::RangeInclusive<u32> = 1..=200_000;
 
 pub(crate) struct Control {
     at: At,
@@ -53,6 +53,9 @@ pub(crate) struct Control {
     /// The wave as it is, or as it will be.
     hertz: u32,
     pulse: u8,
+    /// A pin that is held by something else. The work is about to end because of it.
+    shorted: Option<Pin>,
+    last: Option<Reading>,
     /// The person came from the list of all pins.
     pub from_header: bool,
 }
@@ -64,6 +67,7 @@ enum At {
     All,
 }
 
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard or the name in")]
 enum Page {
     Pad,
     Shorted(Pin),
@@ -174,7 +178,52 @@ impl Control {
     }
 
     fn on(at: At, page: Page) -> Self {
-        Self { at, page, drives: Drive::default(), is_held: false, hertz: 1000, pulse: 50, from_header: false }
+        Self {
+            at,
+            page,
+            drives: Drive::default(),
+            is_held: false,
+            hertz: 1000,
+            pulse: 50,
+            shorted: None,
+            last: None,
+            from_header: false,
+        }
+    }
+
+    /// As a program asked for it. The pins that it named are all under the keys.
+    pub fn driving(drives: Drive) -> Self {
+        let named = |pin: &Pin| (drives.high | drives.low) & pin.bit() != 0;
+        let mut pins = Pin::ALL.into_iter().filter(named);
+        let at = match (drives.wave, pins.next(), pins.next()) {
+            (Some(wave), ..) => At::One(wave.pin),
+            (None, Some(pin), None) => At::One(pin),
+            _ => At::All,
+        };
+        let page = if drives.wave.is_some() { Page::Wave { selected: 0 } } else { Page::Pad };
+        let control = Self { drives, ..Self::on(at, page) };
+        match drives.wave {
+            Some(Wave { hertz, pulse, .. }) => Self { hertz, pulse, ..control },
+            None => control,
+        }
+    }
+
+    /// The same, for one that is only read.
+    pub fn watching(Input { pin, pull }: Input) -> Self {
+        Self::on(At::One(pin), Page::Level { selected: 0, pull, reading: None, cleared: 0 })
+    }
+
+    /// The pin that did not get to its level.
+    pub const fn shorted(&self) -> Option<Pin> {
+        match self.page {
+            Page::Shorted(pin) => Some(pin),
+            _ => self.shorted,
+        }
+    }
+
+    /// What the pin that is only read said last.
+    pub const fn reading(&self) -> Option<Reading> {
+        self.last
     }
 
     /// The hole of the pin, for the list where it came from.
@@ -593,10 +642,19 @@ impl Tool for Control {
     }
 
     fn heard(&mut self, _: &Does, told: Told<Found>, _: &mut Near<'_, '_>) -> Went {
+        if let Told::Found(Found::Level(reading)) = &told {
+            self.last = Some(*reading);
+        }
+        if matches!(told, Told::Over(_))
+            && let Some(pin) = self.shorted.take()
+        {
+            (self.page, self.drives, self.is_held) = (Page::Shorted(pin), Drive::default(), false);
+            return Change::Opened.into();
+        }
         match (told, &mut self.page) {
             (Told::Found(Found::Shorted(pin)), _) => {
-                (self.drives, self.is_held, self.page) = (Drive::default(), false, Page::Shorted(pin));
-                Change::Opened.into()
+                self.shorted = Some(pin);
+                Change::Stay.into()
             }
             (Told::Found(Found::Level(now)), Page::Level { reading, .. }) => {
                 *reading = Some(now);

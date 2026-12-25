@@ -1,0 +1,64 @@
+{
+  "name": "sfp.read",
+  "description": "Reads the SFP module that is wired to the header: data on pin 15, clock on pin 16.",
+  "effect": "LISTENS",
+  "longestMs": 10000,
+  "isPlanned": true,
+  "tool": "listen",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "maker": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "part": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "serial_number": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "made_on": {
+        "type": "string",
+        "maxLength": 6,
+        "description": "Year, month and day, such as \"211119\"."
+      },
+      "connector": {
+        "type": "string",
+        "maxLength": 24
+      },
+      "is_right": {
+        "type": "boolean",
+        "description": "Both of its checksums are right."
+      },
+      "measured": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "What it measures, such as \"35.5 °C, 3.30 V, 36.4 mA, out -2.1 dBm, in -\"."
+      },
+      "raw": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 128,
+        "description": "Its first 96 bytes, as SFF-8472 has them: the speed, the wavelength and the reach are in there."
+      }
+    },
+    "required": [
+      "maker",
+      "part",
+      "serial_number",
+      "made_on",
+      "connector",
+      "is_right",
+      "measured",
+      "raw"
+    ]
+  }
+}

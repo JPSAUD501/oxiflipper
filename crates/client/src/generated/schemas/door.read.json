@@ -1,0 +1,64 @@
+{
+  "name": "door.read",
+  "description": "Waits until someone shows a card to a reader of doors that is wired to the header, and says what the reader gives: 5 V on pin 1, D0 on pin 4, D1 on pin 2, or a contact on pin 17. It turns no power on: \"pins.power\" does, before it.",
+  "effect": "LISTENS",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "listen",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "code": {
+        "type": "string",
+        "maxLength": 16,
+        "description": "In hexadecimal."
+      },
+      "bits": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "way": {
+        "type": "string",
+        "enum": [
+          "WIEGAND",
+          "DALLAS"
+        ],
+        "description": "DALLAS: The contact of a key."
+      },
+      "check": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "RIGHT",
+          "WRONG"
+        ],
+        "description": "NONE: Nobody agreed on one for this many bits."
+      },
+      "facility": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Of a card with 26, 34 or 37 bits."
+      },
+      "card": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "code",
+      "bits",
+      "way",
+      "check",
+      "facility",
+      "card"
+    ]
+  }
+}

@@ -10,7 +10,7 @@ use crate::{
     options::Options,
     tool::message,
     words,
-    work::{Fault, Holder},
+    work::{Fault, Taken},
 };
 
 const IN_USE: Both = Both("In use", "Em uso");
@@ -25,17 +25,14 @@ const CHARGING: Both = Both("USB is charging. Unplug the cable", "O USB está ca
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the name in")]
 pub(crate) enum Over {
-    Taken(Taken),
+    InUse(InUse),
     NoPower(Fault),
     Naming(Naming),
 }
 
 /// Something else has what the person wants to use.
-pub(crate) struct Taken {
-    /// It may have given no name.
-    pub by: Holder,
-    /// A program has the cable.
-    pub is_cable: bool,
+pub(crate) struct InUse {
+    pub taken: Taken,
     /// The tool sends as soon as it has it.
     pub sends: bool,
     /// Another area asked, and hears the answer.
@@ -43,15 +40,16 @@ pub(crate) struct Taken {
     pub is_yes: bool,
 }
 
-impl Taken {
+impl InUse {
     pub fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let use_here = Action::press(sight.say(USE_HERE));
         let answers = [Action::press(sight.say(KEEP)), if self.sends { use_here.sends() } else { use_here }];
-        let thing = Name(if self.by.as_str().is_empty() { sight.say(words::MODULE) } else { self.by.as_str() });
-        let icon = if self.is_cable { Icon::Usb } else { Icon::Pins };
+        let Taken { by, is_cable } = &self.taken;
+        let thing = Name(if by.as_str().is_empty() { sight.say(words::MODULE) } else { by.as_str() });
+        let icon = if *is_cable { Icon::Usb } else { Icon::Pins };
         let selected = usize::from(self.is_yes);
         let question = Question { icon, thing, words: "", by: "", answers: &answers, selected };
-        let name = if self.is_cable { "serial.taken" } else { "taken" };
+        let name = if *is_cable { "serial.taken" } else { "taken" };
         to.view(name, &View::new(sight.say(IN_USE), Content::Question(question)));
     }
 }

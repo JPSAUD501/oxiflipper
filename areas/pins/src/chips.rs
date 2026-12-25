@@ -11,9 +11,9 @@ use oxiflipper_ui::{Both, Change, Ending, Nature, Says, Shown, Sight, Told, word
 
 use crate::{
     options::Options,
-    tool::{Near, Tool, Went, is_back, is_move},
+    tool::{Near, Tool, Went, is_back, is_move, message},
     words,
-    work::{Does, Found, Keep},
+    work::{ChipPart, Does, Few, Found, Keep, Register},
 };
 
 const DISPLAY: Both = Both("Display", "Tela");
@@ -39,6 +39,9 @@ const NOT_READ: Both = Both("Not read", "Não lidos");
 const STOPPED_ANSWERING: Both = Both("It stopped answering", "Parou de responder");
 const READING: Both = Both("Reading", "Lendo");
 const READ: Both = Both("Read", "Ler");
+const WRITING: Both = Both("Writing", "Gravando");
+const WRITTEN: Both = Both("Written", "Gravado");
+const NOT_WRITTEN: Both = Both("Not written", "Não gravou");
 
 /// I2C keeps those under and over these for itself.
 pub(crate) const ADDRESSES: core::ops::RangeInclusive<u8> = 0x08..=0x77;
@@ -109,53 +112,104 @@ pub(crate) struct Chips {
     is_on: bool,
     pub is_low: bool,
     chip: Option<Chip>,
-    is_once: bool,
 }
 
 pub(crate) struct Chip {
-    pub address: u8,
-    pub registers: [u8; 256],
+    part: ChipPart,
+    registers: [u8; 256],
     /// How many of them are there. They come from the first on.
-    pub count: usize,
-    is_reading: bool,
-    is_gone: bool,
+    count: usize,
+    state: State,
     scroll: Scroll,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum State {
+    Still,
+    Reading,
+    /// It answered before, and does not any more.
+    Gone,
+    /// A program gave this for the register where the part begins.
+    Writing(Few),
+    Written(Few),
+    NotWritten,
+}
+
 impl Chip {
-    pub const fn new(address: u8) -> Self {
-        let (registers, scroll) = ([0; 256], Scroll::down(0));
-        Self { address, registers, count: 0, is_reading: false, is_gone: false, scroll }
+    const fn new(address: u8) -> Self {
+        Self::part(ChipPart::first(address))
+    }
+
+    const fn part(part: ChipPart) -> Self {
+        Self { part, registers: [0; 256], count: 0, state: State::Still, scroll: Scroll::down(0) }
     }
 
     const fn is_read(&self) -> bool {
-        self.count == self.registers.len()
+        self.count != 0 && self.count == self.part.count as usize
+    }
+
+    const fn is_working(&self) -> bool {
+        matches!(self.state, State::Reading | State::Writing(_))
+    }
+
+    /// The bytes that are there.
+    pub fn read(&self) -> &[u8] {
+        self.registers.get(..self.count).unwrap_or_default()
+    }
+
+    /// How many bytes it took from a program.
+    pub fn written(&self) -> usize {
+        if let State::Written(bytes) = &self.state { bytes.bytes().len() } else { 0 }
+    }
+
+    pub fn models(&self) -> &'static str {
+        known(self.part.address).map_or("", |(_, models)| models)
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let title = name(self.address);
+        let address = self.part.address;
+        let title = name(address);
         let title = Name(title.as_str());
         let read = Action::press(sight.say(READ));
         if self.is_read() {
             let byte = |at: usize| self.registers.get(at).copied();
-            let bytes = Bytes { count: self.registers.len(), byte: &byte, name: None };
+            let bytes = Bytes { count: self.count, byte: &byte, name: None };
             let page = Sheet::of(Reading::Bytes(bytes), &self.scroll);
             let action = Some(Action::press(sight.say(words::SAVE)));
             return to.view("chip.registers", &View { action, ..View::new(title, Content::Page(page)) });
         }
-        if self.is_reading {
-            let back = Some(sight.say(common::STOP));
-            return to.view("chip.reading", &View { back, ..View::new(title, Content::Loading(sight.say(READING))) });
-        }
-        let (write, read_from) = (hex(self.address << 1), hex(self.address << 1 | 1));
-        let registers = sight.say(if self.is_gone { STOPPED_ANSWERING } else { NOT_READ });
+        let back = Some(sight.say(common::STOP));
+        let is_gone = match self.state {
+            State::Reading => {
+                let content = Content::Loading(sight.say(READING));
+                return to.view("chip.reading", &View { back, ..View::new(title, content) });
+            }
+            State::Writing(_) => {
+                let content = Content::Loading(sight.say(WRITING));
+                return to.view("chip.writing", &View { back, ..View::new(title, content) });
+            }
+            State::Written(_) => {
+                return to.view(
+                    "chip.written",
+                    &View::new(title, message(Picture::Icon(Icon::Check), sight.say(WRITTEN), "")),
+                );
+            }
+            State::NotWritten => {
+                let content = message(Picture::Icon(Icon::Warning), sight.say(NOT_WRITTEN), sight.say(NO_ANSWER));
+                return to.view("chip.written", &View::new(title, content));
+            }
+            State::Still => false,
+            State::Gone => true,
+        };
+        let (write, read_from) = (hex(address << 1), hex(address << 1 | 1));
+        let registers = sight.say(if is_gone { STOPPED_ANSWERING } else { NOT_READ });
         let facts = [
-            Fact::new(sight.say(MAYBE), known(self.address).map_or("", |(_, models)| models)),
+            Fact::new(sight.say(MAYBE), self.models()),
             Fact::new(sight.say(WRITE_TO), write.as_str()),
             Fact::new(sight.say(READ_FROM), read_from.as_str()),
             Fact::new(sight.say(REGISTERS), registers),
         ];
-        let facts = if known(self.address).is_some() { &facts } else { facts.get(1..).unwrap_or_default() };
+        let facts = if known(address).is_some() { &facts } else { facts.get(1..).unwrap_or_default() };
         let details = Details { facts, scroll: &self.scroll };
         to.view("chip", &View { action: Some(read), ..View::new(title, Content::Details(details)) });
     }
@@ -178,23 +232,29 @@ impl Chips {
     /// It looks at once.
     pub const fn new() -> Self {
         let (seen, answers, selected, chip) = (0, 0, None, None);
-        Self { seen, answers, selected, is_on: true, is_low: false, chip, is_once: false }
+        Self { seen, answers, selected, is_on: true, is_low: false, chip }
     }
 
-    pub const fn once() -> Self {
-        Self { is_once: true, ..Self::new() }
+    /// One of them, as a program asked for it.
+    pub fn reading(part: ChipPart) -> Self {
+        Self::with(Chip { state: State::Reading, ..Chip::part(part) })
     }
 
-    /// One of them, whose registers a program wants.
-    pub fn read(address: u8) -> Self {
-        Self { is_on: false, chip: Some(Chip { is_reading: true, ..Chip::new(address) }), is_once: true, ..Self::new() }
+    /// The same, for bytes that it takes.
+    pub fn writing(address: u8, from: Register, bytes: Few) -> Self {
+        Self::with(Chip { state: State::Writing(bytes), ..Chip::part(ChipPart { from, ..ChipPart::first(address) }) })
+    }
+
+    fn with(chip: Chip) -> Self {
+        Self { is_on: false, chip: Some(chip), ..Self::new() }
     }
 
     pub const fn chip(&self) -> Option<&Chip> {
         self.chip.as_ref()
     }
 
-    fn addresses(&self) -> impl Iterator<Item = u8> + Clone + use<> {
+    /// All that answered.
+    pub fn addresses(&self) -> impl Iterator<Item = u8> + Clone + use<> {
         let seen = self.seen;
         (0..0x80).filter(move |address| seen & bit(*address) != 0)
     }
@@ -224,8 +284,12 @@ impl Chips {
 
 impl Tool for Chips {
     fn nature(&self) -> Nature {
-        let is_working = self.chip.as_ref().map_or(self.is_on, |chip| chip.is_reading);
-        let says = if is_working { Says::Signal(Signal::Working) } else { Says::Nothing };
+        let says = match &self.chip {
+            Some(Chip { state: State::Writing(_), .. }) => Says::Signal(Signal::Sending),
+            Some(Chip { state: State::Reading, .. }) => Says::Signal(Signal::Working),
+            None if self.is_on => Says::Signal(Signal::Working),
+            _ => Says::Nothing,
+        };
         Nature { says, ..Nature::STILL }
     }
 
@@ -258,11 +322,11 @@ impl Tool for Chips {
         }
         if let Some(chip) = &mut self.chip {
             if is_ok && chip.is_read() {
-                let address = chip.address;
+                let address = chip.part.address;
                 return Went::Save(Keep::Chip { address }, Line::from_format(format_args!("Chip {address:02X}")));
             }
-            if is_ok {
-                (chip.is_reading, chip.is_gone) = (true, false);
+            if is_ok && matches!(chip.state, State::Still | State::Gone) {
+                chip.state = State::Reading;
                 return Change::Opened.into();
             }
             chip.scroll.touch(touch);
@@ -282,7 +346,7 @@ impl Tool for Chips {
 
     fn stop(&mut self) -> Went {
         match &mut self.chip {
-            Some(chip) if chip.is_reading => (chip.is_reading, chip.count) = (false, 0),
+            Some(chip) if chip.is_working() => (chip.state, chip.count) = (State::Still, 0),
             Some(_) => self.chip = None,
             None if self.is_on => {
                 self.selected = self.selected.or_else(|| self.addresses().next());
@@ -295,15 +359,19 @@ impl Tool for Chips {
 
     fn again(&mut self) {
         match &mut self.chip {
-            Some(chip) => chip.is_reading = true,
+            Some(chip) => chip.state = State::Reading,
             None => self.is_on = true,
         }
     }
 
     fn does(&self) -> Option<Does> {
         match &self.chip {
-            Some(chip) => chip.is_reading.then_some(Does::ReadChip { address: chip.address }),
-            None => self.is_on.then_some(Does::FindChips { once: self.is_once }),
+            Some(Chip { part, state: State::Reading, .. }) => Some(Does::ReadChip(*part)),
+            Some(Chip { part, state: State::Writing(bytes), .. }) => {
+                Some(Does::WriteChip { address: part.address, at: part.from, bytes: *bytes })
+            }
+            Some(_) => None,
+            None => self.is_on.then_some(Does::FindChips),
         }
     }
 
@@ -313,7 +381,7 @@ impl Tool for Chips {
         }
     }
 
-    fn heard(&mut self, does: &Does, told: Told<Found>, _: &mut Near<'_, '_>) -> Went {
+    fn heard(&mut self, _: &Does, told: Told<Found>, _: &mut Near<'_, '_>) -> Went {
         match (told, &mut self.chip) {
             (Told::Found(Found::Chips(answers)), None) => {
                 let is_new = answers & !self.seen != 0;
@@ -329,16 +397,22 @@ impl Tool for Chips {
                 let at = usize::from(at);
                 if let Some(place) = chip.registers.get_mut(at..at + bytes.len()) {
                     place.copy_from_slice(&bytes);
-                    chip.count = at + bytes.len();
+                    // The last piece can be longer than what was asked for.
+                    chip.count = (at + bytes.len()).min(chip.part.count.into());
                 }
                 Change::Progress.into()
             }
-            (Told::Over(ending), Some(chip)) if matches!(does, Does::ReadChip { .. }) => {
-                chip.is_reading = false;
-                if ending != Ending::Done {
+            (Told::Over(ending), Some(chip)) => {
+                let is_done = ending == Ending::Done;
+                chip.state = match chip.state {
+                    State::Writing(bytes) if is_done => State::Written(bytes),
+                    State::Writing(_) => State::NotWritten,
+                    _ if ending == Ending::Failed(ProblemCode::NotFound) => State::Gone,
+                    _ => State::Still,
+                };
+                if !is_done {
                     chip.count = 0;
                 }
-                chip.is_gone = matches!(ending, Ending::Failed(ProblemCode::NotFound));
                 Change::Opened.into()
             }
             (Told::Over(_), None) => {
@@ -362,12 +436,15 @@ impl Chips {
         give("some-stopped", some(false, None));
         give("", chip(Chip::new(0x3C)));
         give("unknown", chip(Chip::new(0x0F)));
-        give("gone", chip(Chip { is_gone: true, ..Chip::new(0x68) }));
-        give("", chip(Chip { is_reading: true, ..Chip::new(0x68) }));
+        give("gone", chip(Chip { state: State::Gone, ..Chip::new(0x68) }));
+        give("", chip(Chip { state: State::Reading, ..Chip::new(0x68) }));
         let mut read = Chip::new(0x68);
         for (at, register) in read.registers.iter_mut().enumerate() {
             *register = (at * 37 % 251) as u8;
         }
         give("", chip(Chip { count: 256, ..read }));
+        // The one that writes is not here, because it only comes from a program that asks for it.
+        give("", chip(Chip { state: State::Written(Few::new(&[0; 4]).0), ..Chip::new(0x50) }));
+        give("not", chip(Chip { state: State::NotWritten, ..Chip::new(0x50) }));
     }
 }

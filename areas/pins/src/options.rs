@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_ports as ports;
 use oxiflipper_ui::{
     Both, Choice, options,
     options::{Number, Rgb},
@@ -204,6 +205,7 @@ pub(crate) const fn around(at: usize, by: isize, count: usize) -> usize {
 }
 
 options! {
+    #[derive(Clone)]
     pub struct Options {
         pub pin: Last = Last::A7 => words::CONTROL,
         pub serial_follows: bool = true => Both("Speed of the computer", "Velocidade do computador"),
@@ -231,5 +233,93 @@ options! {
         pub tv_drawing_color: Rgb = Rgb([0xFF, 0x82, 0]) => Both("Drawing hex", "Desenho hex"),
         pub tv_background: TvColor = TvColor::Own => Both("Background", "Fundo"),
         pub tv_background_color: Rgb = Rgb([0, 0, 0]) => Both("Backgr. hex", "Fundo hex"),
+    }
+}
+
+impl From<Port> for ports::Uart {
+    fn from(port: Port) -> Self {
+        match port {
+            Port::First => Self::First,
+            Port::Second => Self::Second,
+        }
+    }
+}
+
+impl Format {
+    /// There is none while it is the one that the computer asks for.
+    pub(crate) const fn bytes(self) -> Option<ports::ByteFormat> {
+        use ports::{Parity, StopBits};
+        let (bits, parity, stop) = match self {
+            Self::Computer => return None,
+            Self::N81 => (8, Parity::None, StopBits::One),
+            Self::E81 => (8, Parity::Even, StopBits::One),
+            Self::O81 => (8, Parity::Odd, StopBits::One),
+            Self::E71 => (7, Parity::Even, StopBits::One),
+            Self::O71 => (7, Parity::Odd, StopBits::One),
+            Self::N82 => (8, Parity::None, StopBits::Two),
+        };
+        Some(ports::ByteFormat { bits, parity, stop })
+    }
+}
+
+impl Lines {
+    pub(crate) const fn pins(self) -> Option<[ports::Pin; 2]> {
+        use ports::Pin;
+        match self {
+            Self::None => None,
+            Self::A7A6 => Some([Pin::A7, Pin::A6]),
+            Self::B2C3 => Some([Pin::B2, Pin::C3]),
+            Self::C0C1 => Some([Pin::C0, Pin::C1]),
+        }
+    }
+
+    /// A pin cannot be one of them and serial as well.
+    pub(crate) const fn beside(self, port: Port) -> Self {
+        match (port, self) {
+            (Port::Second, Self::C0C1) => Self::None,
+            _ => self,
+        }
+    }
+}
+
+impl Options {
+    /// How the adapter works.
+    pub(crate) fn bridge(&self) -> ports::Bridge {
+        let has_pin = self.serial_rs485 != Direction::None;
+        ports::Bridge {
+            uart: self.serial_pins.into(),
+            speed: u32::try_from(self.serial_speed.get()).ok().filter(|_| !self.serial_follows),
+            format: self.serial_format.bytes(),
+            lines: self.serial_lines.beside(self.serial_pins).pins(),
+            inverts: self.serial_inverts,
+            sends_high: has_pin.then_some(self.serial_sends_at == Level::High),
+            is_second: self.serial_usb == Usb::Two,
+        }
+    }
+
+    /// What the monitor listens to.
+    pub(crate) fn line(&self) -> ports::SerialLine {
+        let bits = match self.monitor_bits {
+            Bits::Six => 6,
+            Bits::Seven => 7,
+            Bits::Eight => 8,
+            Bits::Nine => 9,
+        };
+        let parity = match self.monitor_parity {
+            Parity::None => ports::Parity::None,
+            Parity::Even => ports::Parity::Even,
+            Parity::Odd => ports::Parity::Odd,
+        };
+        let stop = match self.monitor_stop {
+            StopBits::Half => ports::StopBits::Half,
+            StopBits::One => ports::StopBits::One,
+            StopBits::OneAndHalf => ports::StopBits::OneAndHalf,
+            StopBits::Two => ports::StopBits::Two,
+        };
+        ports::SerialLine {
+            uart: self.monitor_pins.into(),
+            speed: u32::try_from(self.monitor_speed.get()).unwrap_or_default(),
+            format: ports::ByteFormat { bits, parity, stop },
+        }
     }
 }

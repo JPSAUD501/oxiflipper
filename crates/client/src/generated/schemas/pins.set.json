@@ -1,0 +1,62 @@
+{
+  "name": "pins.set",
+  "description": "Drives pins of the header for as long as this job runs. When it ends, or the person presses Back, all of them are let go and drive nothing. A pin that is not named drives nothing.",
+  "effect": "SENDS",
+  "longestMs": 3600000,
+  "isPlanned": true,
+  "tool": "send",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "high": {
+        "type": "string",
+        "maxLength": 24,
+        "description": "The pins that go high, by their numbers with a space between them, such as \"2 5 15\"."
+      },
+      "low": {
+        "type": "string",
+        "maxLength": 24,
+        "description": "Those that go low."
+      },
+      "wave": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The one that makes a square wave: 2, 4, or 0 for none."
+      },
+      "hertz": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How fast the wave is, from 1 to 200000."
+      },
+      "pulse": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How much of the time the wave is high, in percent, from 1 to 99. 0 is one half."
+      },
+      "for_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "After this long it lets go by itself. 0 is until the job is stopped."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "shorted": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "This pin did not get to its level, because something else holds it. All of them were let go."
+      }
+    },
+    "required": [
+      "shorted"
+    ]
+  }
+}

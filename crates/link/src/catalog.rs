@@ -160,6 +160,17 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::TagRead(_) => Area::Tags,
         Request::SignalSend(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
+        Request::PinsLook
+        | Request::PinsSet(_)
+        | Request::PinsPower(_)
+        | Request::PinsWatch(_)
+        | Request::SerialOpen(_)
+        | Request::ChipsFind
+        | Request::ChipsRead(_)
+        | Request::ChipsWrite(_)
+        | Request::SfpRead
+        | Request::DoorRead
+        | Request::ModulesLook => Area::Pins,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

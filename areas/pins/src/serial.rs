@@ -10,7 +10,7 @@ use crate::{
     options::{COMPUTER, Lines, Options, Port, SPEEDS, Speed, Usb, same, turned},
     tool::{Near, Tool, Went, change, guarded, is_back, is_move, size, turn},
     words,
-    work::{Bridge, Computer, Does, Found, Passed, lines},
+    work::{Bridge, Computer, Does, Found, Passed},
 };
 
 const ON_FIRST: Both = Both("On 13, 14", "Em 13, 14");
@@ -41,6 +41,8 @@ const TWO: Both = Both("Two. The computer sees COM or ttyACM 1", "Duas. No PC é
 pub(crate) struct Serial {
     selected: usize,
     how: Bridge,
+    /// The settings that a program asked for, which are not those of the person.
+    asked: Option<Options>,
     is_on: bool,
     keeps_light: bool,
     typing: Option<Typing>,
@@ -89,13 +91,28 @@ impl Serial {
     pub fn new(options: &Options) -> Self {
         Self {
             selected: 0,
-            how: Bridge::of(options),
+            how: options.bridge(),
+            asked: None,
             is_on: false,
             keeps_light: options.serial_light,
             typing: None,
             passed: Passed::default(),
             computer: Computer::default(),
         }
+    }
+
+    /// As a program asked for it.
+    pub fn with(options: Options) -> Self {
+        let started = Self::started(&options);
+        Self { asked: Some(options), ..started }
+    }
+
+    pub const fn passed(&self) -> Passed {
+        self.passed
+    }
+
+    pub const fn computer(&self) -> Computer {
+        self.computer
     }
 
     /// The key that opened it said that it begins.
@@ -121,7 +138,7 @@ impl Serial {
     }
 
     fn show_row(&self, at: usize, show: &mut dyn FnMut(Row<'_>), sight: &Sight<'_, Options>) {
-        let (Some(shows), options) = (ROWS.get(at), sight.options) else { return };
+        let (Some(shows), options) = (ROWS.get(at), self.asked.as_ref().unwrap_or(sight.options)) else { return };
         let is_second = options.serial_pins == Port::Second;
         let is_selected = at == self.selected;
         let change = change(sight, self.is_on);
@@ -152,8 +169,9 @@ impl Serial {
             Shows::Format => show(choice(FORMAT, sight.say(options.serial_format.words()))),
             Shows::Pins => show(choice(words::PINS, sight.say(options.serial_pins.words()))),
             Shows::Lines => {
-                let is_lost = lines(options) != options.serial_lines && is_selected;
-                show(choice(RTS_DTR, sight.say(if is_lost { LINES_OFF } else { lines(options).words() })));
+                let lines = options.serial_lines.beside(options.serial_pins);
+                let is_lost = lines != options.serial_lines && is_selected;
+                show(choice(RTS_DTR, sight.say(if is_lost { LINES_OFF } else { lines.words() })));
             }
             Shows::Inverted => show(switch(INVERTED, options.serial_inverts)),
             Shows::Rs485 => show(choice(RS485, sight.say(options.serial_rs485.words()))),
@@ -184,9 +202,50 @@ impl Serial {
             Shows::Light => options.serial_light = !options.serial_light,
             Shows::On | Shows::Other | Shows::To | Shows::From | Shows::Lost => return false,
         }
-        self.how = Bridge::of(options);
+        self.how = options.bridge();
         self.keeps_light = options.serial_light;
         true
+    }
+
+    fn touch_with(&mut self, touch: Touch, is_ok: bool, options: &mut Options) -> Went {
+        if let Some(typing) = &mut self.typing {
+            if !is_ok && !is_back(touch) {
+                typing.touch(touch);
+                return if self.is_on { Change::Stay } else { Change::Moved }.into();
+            }
+            if let Some(speed) = typing.speed().filter(|_| is_ok) {
+                (options.serial_follows, options.serial_speed) = (false, speed);
+                self.how = options.bridge();
+            }
+            self.typing = None;
+            // What goes on goes on with the new speed, which it does not on the way back.
+            return if self.is_on { Change::Opened } else { Change::Returned }.into();
+        }
+        if is_back(touch) {
+            return Went::Back;
+        }
+        match (self.row(), turn(touch, is_ok)) {
+            (Shows::On, Some(_)) => {
+                if matches!(touch, Touch::Repeat(_)) {
+                    return Change::Stay.into();
+                }
+                self.is_on = !self.is_on;
+                return if self.is_on { Change::Moved } else { Change::Returned }.into();
+            }
+            (Shows::Other, _) if is_ok => {
+                self.typing = Some(Typing::new(options.serial_speed));
+                return Change::Opened.into();
+            }
+            (Shows::Inverted | Shows::Light, Some(_)) if matches!(touch, Touch::Repeat(_)) => {
+                return Change::Stay.into();
+            }
+            (_, Some(by)) if self.turn(by, options) => return Change::Moved.into(),
+            _ => {}
+        }
+        if is_move(touch) {
+            self.selected = leap(self.selected, ROWS.len(), touch);
+        }
+        if self.is_on || !is_move(touch) { Change::Stay } else { Change::Moved }.into()
     }
 }
 
@@ -207,9 +266,9 @@ fn turn_speed(options: &mut Options, by: isize) {
 
 /// Without those that are serial themselves.
 fn turn_lines(options: &Options, by: isize) -> Lines {
-    let next = turned(lines(options), by);
-    let is_free = options.serial_pins != Port::Second || next != Lines::C0C1;
-    if is_free { next } else { turned(next, by) }
+    let port = options.serial_pins;
+    let next = turned(options.serial_lines.beside(port), by);
+    if next.beside(port) == next { next } else { turned(next, by) }
 }
 
 impl Tool for Serial {
@@ -229,44 +288,10 @@ impl Tool for Serial {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Near<'_, '_>) -> Went {
-        if let Some(typing) = &mut self.typing {
-            if !is_ok && !is_back(touch) {
-                typing.touch(touch);
-                return if self.is_on { Change::Stay } else { Change::Moved }.into();
-            }
-            if let Some(speed) = typing.speed().filter(|_| is_ok) {
-                (around.options.serial_follows, around.options.serial_speed) = (false, speed);
-                self.how = Bridge::of(around.options);
-            }
-            self.typing = None;
-            // What goes on goes on with the new speed, which it does not on the way back.
-            return if self.is_on { Change::Opened } else { Change::Returned }.into();
-        }
-        if is_back(touch) {
-            return Went::Back;
-        }
-        match (self.row(), turn(touch, is_ok)) {
-            (Shows::On, Some(_)) => {
-                if matches!(touch, Touch::Repeat(_)) {
-                    return Change::Stay.into();
-                }
-                self.is_on = !self.is_on;
-                return if self.is_on { Change::Moved } else { Change::Returned }.into();
-            }
-            (Shows::Other, _) if is_ok => {
-                self.typing = Some(Typing::new(around.options.serial_speed));
-                return Change::Opened.into();
-            }
-            (Shows::Inverted | Shows::Light, Some(_)) if matches!(touch, Touch::Repeat(_)) => {
-                return Change::Stay.into();
-            }
-            (_, Some(by)) if self.turn(by, around.options) => return Change::Moved.into(),
-            _ => {}
-        }
-        if is_move(touch) {
-            self.selected = leap(self.selected, ROWS.len(), touch);
-        }
-        if self.is_on || !is_move(touch) { Change::Stay } else { Change::Moved }.into()
+        let mut asked = self.asked.take();
+        let went = self.touch_with(touch, is_ok, asked.as_mut().unwrap_or(&mut *around.options));
+        self.asked = asked;
+        went
     }
 
     fn stop(&mut self) -> Went {

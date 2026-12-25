@@ -13,6 +13,7 @@ package oxi;
 
 import "oxi_card.proto";
 import "oxi_options.proto";
+import "oxi_pins.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
 import "oxi_tag.proto";
@@ -45,6 +46,17 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
+    PinsLook pins_look = 60;
+    PinsSet pins_set = 61;
+    PinsPower pins_power = 62;
+    PinsWatch pins_watch = 63;
+    SerialOpen serial_open = 64;
+    ChipsFind chips_find = 65;
+    ChipsRead chips_read = 66;
+    ChipsWrite chips_write = 67;
+    SfpRead sfp_read = 68;
+    DoorRead door_read = 69;
+    ModulesLook modules_look = 70;
   }
 }
 
@@ -213,6 +225,17 @@ message Job {
       TagReadResult tag_read = 13;
       SignalSendResult signal_send = 14;
       CardFormatResult card_format = 15;
+      PinsLookResult pins_look = 60;
+      PinsSetResult pins_set = 61;
+      PinsPowerResult pins_power = 62;
+      PinsWatchResult pins_watch = 63;
+      SerialOpenResult serial_open = 64;
+      ChipsFindResult chips_find = 65;
+      ChipsReadResult chips_read = 66;
+      ChipsWriteResult chips_write = 67;
+      SfpReadResult sfp_read = 68;
+      DoorReadResult door_read = 69;
+      ModulesLookResult modules_look = 70;
     }
   }
 

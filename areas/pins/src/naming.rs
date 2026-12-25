@@ -10,7 +10,6 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, Change, End, Ending, Nature, Says, Shown, Sight, Told};
 
 use crate::{
-    EXISTS,
     modules::commands,
     options::Options,
     tool::{Near, is_back, is_move, message},
@@ -203,7 +202,7 @@ impl Naming {
                 self.state = State::Saved;
                 Change::Opened.into()
             }
-            (Told::Over(Ending::Failed(EXISTS)), State::Saving(keyboard)) => {
+            (Told::Over(Ending::Failed(ProblemCode::Exists)), State::Saving(keyboard)) => {
                 self.state = State::Finding(keyboard.take());
                 Change::Returned.into()
             }
