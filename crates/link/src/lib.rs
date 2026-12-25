@@ -483,10 +483,12 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
     pub fn reply(&mut self, ticket: Ticket, mut reply: Reply<'_>) -> Result<(), NotSaid> {
         let is_locked = self.state.is_locked;
         let job = self.state.jobs.running().map_or(0, |job| job.number);
+        let is_stopped = self.state.is_held(&self.state.actor(ticket.session.index));
         let session = self.state.session(ticket.session).ok_or(NotSaid::Gone)?;
         if let Reply::Status(status) = &mut reply {
             let is_shut_out = session.is_shut_out(is_locked);
             status.is_locked = is_locked;
+            status.is_stopped = is_stopped;
             status.job = if is_shut_out { 0 } else { job };
             status.has_card &= !is_shut_out;
         }
@@ -1441,6 +1443,7 @@ pub(crate) const fn problem(code: ProblemCode) -> Problem {
         ProblemCode::NotPaired
         | ProblemCode::Locked
         | ProblemCode::NotFound
+        | ProblemCode::Exists
         | ProblemCode::Changed
         | ProblemCode::NoCard
         | ProblemCode::Full => ProblemRetry::AfterChange,

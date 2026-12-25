@@ -1,0 +1,73 @@
+{
+  "name": "files.list",
+  "description": "Lists what is in a folder, in the order of the names.",
+  "effect": "READS",
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "Such as \"/ext/infrared\". \"/\" lists the places there are."
+      },
+      "skip": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many to leave out, to read the rest of a long folder."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "files": {
+        "type": "array",
+        "maxItems": 200,
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "is_folder": {
+              "type": "boolean"
+            },
+            "size": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "In bytes. 0 for a folder."
+            }
+          },
+          "required": [
+            "name",
+            "is_folder",
+            "size"
+          ]
+        }
+      },
+      "count": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many there are in all."
+      },
+      "has_more": {
+        "type": "boolean",
+        "description": "There are more after these. Ask again with a larger `skip`."
+      }
+    },
+    "required": [
+      "files",
+      "count",
+      "has_more"
+    ]
+  }
+}

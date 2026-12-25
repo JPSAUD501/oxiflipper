@@ -1,0 +1,231 @@
+{
+  "name": "job.wait",
+  "description": "Waits until a job ends, and says what it found. When it takes longer, it says how far the job is.",
+  "effect": "READS",
+  "tool": "wait",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "job": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "job"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "job": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "operation": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "The name of what was asked, such as \"tag.read\"."
+      },
+      "by": {
+        "type": "object",
+        "properties": {
+          "way": {
+            "type": "string",
+            "enum": [
+              "USB",
+              "BLUETOOTH",
+              "HEADER",
+              "SIMULATOR"
+            ],
+            "description": "HEADER: A module on the header pins. SIMULATOR: A simulated device. Nothing that it does is real."
+          },
+          "program": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "What the program calls itself, which nothing proves. Empty for one that never said."
+          }
+        },
+        "required": [
+          "way",
+          "program"
+        ]
+      },
+      "state": {
+        "type": "string",
+        "enum": [
+          "RUNNING",
+          "STOPPING",
+          "DONE",
+          "STOPPED",
+          "FAILED"
+        ],
+        "description": "STOPPING: It was told to stop, and gets to a clean end first."
+      },
+      "done": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How far it is. With a `total` of 0 nobody knows how much there is."
+      },
+      "total": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "problem": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "UNSUPPORTED",
+              "NOT_PAIRED",
+              "REFUSED",
+              "NOT_ANSWERED",
+              "LOCKED",
+              "BUSY",
+              "INVALID",
+              "NOT_FOUND",
+              "CHANGED",
+              "NO_CARD",
+              "FULL",
+              "STOPPED",
+              "STOPPED_BY_PERSON",
+              "TOO_LONG",
+              "LINK_LOST",
+              "REGION",
+              "FAILED",
+              "EXISTS"
+            ],
+            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device. TOO_LONG: It took longer than it may. LINK_LOST: The connection ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already."
+          },
+          "retry": {
+            "type": "string",
+            "enum": [
+              "NEVER",
+              "LATER",
+              "AFTER_CHANGE"
+            ],
+            "description": "NEVER: Asking again brings the same answer. LATER: The same request may work in a moment. AFTER_CHANGE: Something has to change first: another request, a card, or what the person decides."
+          },
+          "job": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "The job that is in the way."
+          }
+        },
+        "required": [
+          "code",
+          "retry",
+          "job"
+        ],
+        "description": "Why it stopped or failed."
+      },
+      "found": {
+        "type": "object",
+        "properties": {
+          "tag_read": {
+            "type": "object",
+            "properties": {
+              "technology": {
+                "type": "string",
+                "enum": [
+                  "ANY",
+                  "NFC",
+                  "RFID",
+                  "IBUTTON"
+                ],
+                "description": "ANY: Whichever is there."
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "Such as \"mifare_classic_1k\"."
+              },
+              "id": {
+                "type": "string",
+                "maxLength": 20,
+                "description": "In hexadecimal, such as \"04A1B2C3\"."
+              },
+              "read": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many parts of it were read, of all there are: sectors, pages or blocks."
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "missing": {
+                "type": "array",
+                "maxItems": 16,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "part": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "why": {
+                      "type": "string",
+                      "enum": [
+                        "UNKNOWN",
+                        "NO_KEY",
+                        "TAG_GONE",
+                        "PROTECTED"
+                      ],
+                      "description": "NO_KEY: No key that the device knows opens it. TAG_GONE: The tag was taken away. PROTECTED: The tag does not let anyone read it."
+                    }
+                  },
+                  "required": [
+                    "part",
+                    "why"
+                  ]
+                },
+                "description": "The first ones that are missing."
+              }
+            },
+            "required": [
+              "technology",
+              "kind",
+              "id",
+              "read",
+              "total",
+              "missing"
+            ]
+          },
+          "signal_send": {
+            "type": "object",
+            "properties": {
+              "sent": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "sent"
+            ]
+          }
+        },
+        "description": "What it found. A job that stopped halfway has what it got until then. An event does not carry it: ask with \"job.get\"."
+      }
+    },
+    "required": [
+      "job",
+      "operation",
+      "state",
+      "done",
+      "total"
+    ]
+  }
+}

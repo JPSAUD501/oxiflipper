@@ -1,0 +1,172 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// What a program on a computer offers and a device never hears of by these names. The program does each one with several
+// messages, most of them the old ones that every Flipper has. They are described here in the same way as ours, so that a
+// person, a script and a model find them beside the others.
+syntax = "proto3";
+package computer;
+
+import "oxi.proto";
+import "oxi_options.proto";
+
+message Request {
+  oneof operation {
+    Info info = 1;
+    FilesList files_list = 2;
+    FilesRead files_read = 3;
+    FilesSpace files_space = 4;
+    FilesWrite files_write = 5;
+    FilesFolder files_folder = 6;
+    FilesMove files_move = 7;
+    FilesReplace files_replace = 8;
+    FilesDelete files_delete = 9;
+    JobWait job_wait = 10;
+  }
+}
+
+message Reply {
+  oneof result {
+    InfoResult info = 1;
+    FilesListResult files_list = 2;
+    FilesReadResult files_read = 3;
+    FilesSpaceResult files_space = 4;
+    FilesWriteResult files_write = 5;
+    FilesFolderResult files_folder = 6;
+    FilesMoveResult files_move = 7;
+    FilesReplaceResult files_replace = 8;
+    FilesDeleteResult files_delete = 9;
+    oxi.Job job_wait = 10;
+  }
+}
+
+// Says all that the device tells about itself, also one with another firmware.
+message Info {
+  option (oxi.operation) = {effect: OPEN};
+}
+
+message InfoResult {
+  message Entry {
+    string key = 1 [(oxi.size) = {bytes: 255}];
+    string value = 2 [(oxi.size) = {bytes: 255}];
+  }
+  repeated Entry entries = 1 [(oxi.size) = {items: 1000}];
+}
+
+// Lists what is in a folder, in the order of the names.
+message FilesList {
+  option (oxi.operation) = {effect: READS, tool: FILES_READ};
+  // Such as "/ext/infrared". "/" lists the places there are.
+  string path = 1 [(oxi.size) = {bytes: 255, is_target: true}];
+  // How many to leave out, to read the rest of a long folder.
+  uint32 skip = 2;
+}
+
+message FilesListResult {
+  message File {
+    string name = 1 [(oxi.size) = {bytes: 255}];
+    bool is_folder = 2;
+    // In bytes. 0 for a folder.
+    uint32 size = 3;
+  }
+  repeated File files = 1 [(oxi.size) = {items: 200}];
+  // How many there are in all.
+  uint32 count = 2;
+  // There are more after these. Ask again with a larger `skip`.
+  bool has_more = 3;
+}
+
+// Reads a file, or a part of it.
+message FilesRead {
+  option (oxi.operation) = {effect: READS, tool: FILES_READ};
+  string path = 1 [(oxi.size) = {bytes: 255, is_target: true}];
+  // How many bytes to leave out, to read the rest of a long file.
+  uint32 skip = 2;
+}
+
+message FilesReadResult {
+  // What it says, when it is text. Empty when it is not.
+  string text = 1 [(oxi.size) = {bytes: 32768}];
+  // What it has, when it is not text.
+  bytes data = 2 [(oxi.size) = {bytes: 32768}];
+  bool is_text = 3;
+  // How many bytes the whole file has.
+  uint32 size = 4;
+  // There is more after this part. Read it with a `skip` of `next`.
+  bool has_more = 5;
+  uint32 next = 6;
+}
+
+// Says how much room the SD card has.
+message FilesSpace {
+  option (oxi.operation) = {effect: READS, tool: FILES_READ};
+}
+
+message FilesSpaceResult {
+  uint32 total_kib = 1;
+  uint32 free_kib = 2;
+}
+
+// Saves a new file. When there is one with that name, nothing is done.
+message FilesWrite {
+  option (oxi.operation) = {effect: CHANGES, tool: FILES_WRITE};
+  string path = 1 [(oxi.size) = {bytes: 250, is_target: true}];
+  // What goes in it. Give this or `data`, and neither for an empty file.
+  string text = 2 [(oxi.size) = {bytes: 1048576}];
+  // The same, for what is not text.
+  bytes data = 3 [(oxi.size) = {bytes: 1048576}];
+}
+
+message FilesWriteResult {
+  // How many bytes were saved, and compared with what was sent.
+  uint32 size = 1;
+}
+
+// Makes a new folder. The one that it goes in has to be there.
+message FilesFolder {
+  option (oxi.operation) = {effect: CHANGES, tool: FILES_WRITE};
+  string path = 1 [(oxi.size) = {bytes: 255, is_target: true}];
+}
+
+message FilesFolderResult {}
+
+// Gives a file or a folder another name or another place. When something has that name, nothing is done.
+message FilesMove {
+  option (oxi.operation) = {effect: CHANGES, tool: FILES_WRITE};
+  string path = 1 [(oxi.size) = {bytes: 255, is_target: true}];
+  // The whole new path.
+  string to = 2 [(oxi.size) = {bytes: 255, is_required: true}];
+}
+
+message FilesMoveResult {}
+
+// Saves a file in the place of the one that has that name, or as a new one. The old one is only gone once the new one is
+// whole.
+message FilesReplace {
+  option (oxi.operation) = {effect: REPLACES, tool: FILES_REPLACE};
+  string path = 1 [(oxi.size) = {bytes: 250, is_target: true}];
+  // What goes in it. Give this or `data`, and neither for an empty file.
+  string text = 2 [(oxi.size) = {bytes: 1048576}];
+  // The same, for what is not text.
+  bytes data = 3 [(oxi.size) = {bytes: 1048576}];
+}
+
+message FilesReplaceResult {
+  // How many bytes were saved, and compared with what was sent.
+  uint32 size = 1;
+}
+
+// Deletes a file or an empty folder.
+message FilesDelete {
+  option (oxi.operation) = {effect: REPLACES, tool: FILES_REPLACE};
+  string path = 1 [(oxi.size) = {bytes: 255, is_target: true}];
+  // A folder goes with all that is in it.
+  bool with_contents = 2;
+}
+
+message FilesDeleteResult {}
+
+// Waits until a job ends, and says what it found. When it takes longer, it says how far the job is.
+message JobWait {
+  option (oxi.operation) = {effect: READS, tool: WAIT};
+  uint32 job = 1 [(oxi.size) = {is_required: true}];
+}

@@ -1,0 +1,521 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! A Flipper with no hardware: the crates that a real one runs, `crates/link` and `crates/ui`, joined as the firmware
+//! will join them. Time and bytes come in as values, and the only one who holds its keys is whoever calls [`Flipper::act`].
+
+use std::collections::VecDeque;
+
+use oxiflipper_design::{Key, Line, Turn};
+use oxiflipper_link::{
+    Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, Pairing, Program, SessionId,
+    Ticket,
+};
+use oxiflipper_protocol::{
+    oxi::{
+        ActorWay, JobFound, Problem, ProblemCode, ProblemRetry, Reply, Request, ScreenImageResult,
+        ScreenImageResultTurn, SignalSendResult, StatusResult, TagReadResult, TagReadTechnology,
+    },
+    pb::{CommandStatus as Status, HeardMainContent as Heard, SaidMainContent as Said},
+    storage::{File, FileType, InfoResponse, ListResponse, Md5sumResponse, ReadResponse, StatResponse},
+    system::DeviceInfoResponse,
+};
+use oxiflipper_ui::{Condition, Language, Settings, Shell, System};
+
+use super::card::{Card, Entry};
+use crate::picture::Picture;
+
+/// Programs that can be connected at once.
+const SESSIONS: usize = 2;
+const MANNERS: Manners = Manners { asks: true, works_locked: false };
+/// As upstream cuts a file and a list.
+const PART: usize = 512;
+const FILES: usize = 8;
+/// How often the screens hear of the time, in milliseconds.
+const TICK: u64 = 10;
+/// How long a key is down when the person holds it, in milliseconds.
+const HELD: u64 = 700;
+/// What the tag that is not there has, and how long each part of a job takes, in milliseconds.
+const PARTS: u32 = 16;
+const PART_TAKES: u64 = 100;
+
+/// What it says of itself. The first one, by which a program knows it, comes from `crates/link`.
+const INFO: [(&str, &str); 7] = [
+    ("hardware_model", "Flipper Zero"),
+    ("hardware_uid", CHIP),
+    ("hardware_name", "Simulated"),
+    ("firmware_origin_fork", FIRMWARE),
+    ("firmware_version", VERSION),
+    ("protobuf_version_major", "0"),
+    ("protobuf_version_minor", "25"),
+];
+const CHIP: &str = "51D0000000000001";
+const FIRMWARE: &str = "Oxiflipper";
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// What the person does. None of it can be asked for through the link.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    /// The answer to the question of a program.
+    Yes,
+    No,
+    Press(Key),
+    Hold(Key),
+    /// The programs that were stopped may go on.
+    LetGoOn,
+    /// Takes back every pairing.
+    Forget,
+    Lock,
+    TakeCard,
+    PutCard,
+    /// The cable, out and in again.
+    Unplug,
+    /// Off and on again. What it has in memory is gone, and the pairings and the card are not.
+    Restart,
+}
+
+/// What the person sees on the device, or hears of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Notice {
+    Asks {
+        program: String,
+        code: Option<u32>,
+    },
+    AsksNoMore,
+    /// The display says who acts, and nobody when it is empty.
+    Acts(String),
+    /// Back stopped this one.
+    Stopped(String),
+    Started {
+        job: u32,
+        operation: &'static str,
+    },
+    Ended {
+        job: u32,
+    },
+}
+
+pub struct Flipper {
+    link: Link<SESSIONS>,
+    shell: Shell<System>,
+    card: Card,
+    is_planned: bool,
+    question: Option<u32>,
+    /// What still has to go out, in its order.
+    answers: VecDeque<(Ticket, Answer)>,
+    /// The file that a program is sending.
+    writing: Option<(Ticket, String, Vec<u8>)>,
+    job: Option<Job>,
+    held: Option<(Key, u64)>,
+    picture: Picture,
+    revision: u32,
+    acting: String,
+    notices: Vec<Notice>,
+    now: u64,
+}
+
+struct Job {
+    number: u32,
+    kind: Kind,
+    began: u64,
+    told: u32,
+    parts: u32,
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Tag,
+    Signal,
+}
+
+/// What an answer carries. The last three are in our words, which have no status and no parts.
+struct Answer {
+    status: Status,
+    content: Content,
+    has_more: bool,
+}
+
+enum Content {
+    Nothing,
+    Info(&'static str, &'static str),
+    Files(Vec<Entry>),
+    Found(Entry),
+    Part { data: Vec<u8>, size: u32 },
+    Md5(String),
+    Space { total: u64, free: u64 },
+    Status { has_card: bool },
+    Image { revision: u32, picture: Picture },
+    Unsupported,
+}
+
+impl Flipper {
+    /// With `is_planned` it also pretends to do what no firmware does yet.
+    pub fn new(is_planned: bool) -> Self {
+        Self {
+            link: Link::new(areas(is_planned), [None; MOST_PAIRINGS], number()),
+            shell: shell(),
+            card: Card::new(),
+            is_planned,
+            question: None,
+            answers: VecDeque::new(),
+            writing: None,
+            job: None,
+            held: None,
+            picture: Picture::default(),
+            revision: 0,
+            acting: String::new(),
+            notices: Vec::new(),
+            now: 0,
+        }
+    }
+
+    pub fn connect(&mut self) -> Option<SessionId> {
+        self.link.open(ActorWay::Simulator, MANNERS)
+    }
+
+    pub fn disconnect(&mut self, session: SessionId) {
+        self.link.close(session);
+    }
+
+    /// Takes bytes that came, and says how many. The rest comes again after [`Flipper::go_on`].
+    pub fn feed(&mut self, session: SessionId, bytes: &[u8]) -> usize {
+        self.link.feed(session, bytes)
+    }
+
+    pub fn take(&mut self, session: SessionId, room: &mut [u8]) -> usize {
+        self.link.take(session, room)
+    }
+
+    pub fn notices(&mut self) -> Vec<Notice> {
+        std::mem::take(&mut self.notices)
+    }
+
+    pub const fn picture(&self) -> &Picture {
+        &self.picture
+    }
+
+    /// What the person does with the device in their hand.
+    pub fn act(&mut self, act: Act) {
+        let now = self.now as u32;
+        match act {
+            Act::Yes | Act::No => {
+                let Some(question) = self.question.take() else { return };
+                let decision = if act == Act::Yes { Decision::Yes(token()) } else { Decision::No };
+                self.link.decide(question, decision);
+            }
+            // One press of Back does one thing: it stops a program, or it is a key of the screen.
+            Act::Press(Key::Back) if self.stops() => {}
+            Act::Press(key) => {
+                self.shell.down(key, now);
+                self.shell.up(key, now);
+            }
+            Act::Hold(key) => {
+                self.shell.down(key, now);
+                self.held = Some((key, self.now + HELD));
+            }
+            Act::LetGoOn => self.link.let_go_on(),
+            Act::Forget => {
+                let programs: Vec<Program> =
+                    self.link.pairings().iter().flatten().map(|pairing| pairing.program).collect();
+                programs.iter().for_each(|program| self.link.forget(program));
+            }
+            Act::Lock => self.shell.lock(),
+            Act::TakeCard | Act::PutCard => {
+                self.card.is_there = act == Act::PutCard;
+                self.link.card_changed(self.card.is_there);
+            }
+            Act::Unplug => self.link.ask_again(ActorWay::Simulator),
+            Act::Restart => {
+                let pairings: [Option<Pairing>; MOST_PAIRINGS] = *self.link.pairings();
+                let card = std::mem::replace(&mut self.card, Card::new());
+                let notices = self.notices();
+                let link = Link::new(areas(self.is_planned), pairings, number());
+                *self = Self { link, card, notices, now: self.now, ..Self::new(self.is_planned) };
+            }
+        }
+    }
+
+    fn stops(&mut self) -> bool {
+        let acting = self.link.acting();
+        let has_stopped = self.link.stop();
+        if let Some(who) = acting.filter(|_| has_stopped) {
+            self.notices.push(Notice::Stopped(who.program.as_str().into()));
+        }
+        has_stopped
+    }
+
+    /// Does all that there is to do by now. `now` is in milliseconds, and only goes up. Gives the sessions that are over.
+    pub fn go_on(&mut self, now: u64) -> Vec<SessionId> {
+        while self.now < now {
+            self.now = now.min(self.now + TICK);
+            self.shell.tick(self.now as u32);
+            if let Some((key, _)) = self.held.take_if(|(_, until)| *until <= self.now) {
+                self.shell.up(key, self.now as u32);
+            }
+        }
+        self.link.set_locked(self.shell.is_locked());
+        self.work();
+        let over = self.obey();
+        self.answer();
+        self.look();
+        let acting = self.link.acting().map_or(String::new(), |who| who.program.as_str().into());
+        if acting != self.acting {
+            self.acting = acting;
+            self.notices.push(Notice::Acts(self.acting.clone()));
+        }
+        over
+    }
+
+    fn obey(&mut self) -> Vec<SessionId> {
+        let mut over = Vec::new();
+        loop {
+            let Self { link, card, .. } = self;
+            let Some(order) = link.next(self.now) else { return over };
+            match order {
+                Order::Do { ticket, asked: Asked::Old(asked), has_more, .. } => {
+                    if let Heard::StorageWriteRequest(part) = asked {
+                        let (path, data) = (part.path.to_owned(), part.file.unwrap_or_default().data.to_owned());
+                        self.write(ticket, path, &data, has_more);
+                    } else {
+                        let answers = answers(card, &asked);
+                        self.answers.extend(answers.into_iter().map(|answer| (ticket, answer)));
+                    }
+                }
+                Order::Do { ticket, asked: Asked::Ours(asked), .. } => {
+                    let content = match asked {
+                        Request::Status => Content::Status { has_card: card.is_there },
+                        Request::ScreenImage => {
+                            Content::Image { revision: self.revision, picture: self.picture.clone() }
+                        }
+                        // The shell has no way to do these yet.
+                        _ => Content::Unsupported,
+                    };
+                    self.answers.push_back((ticket, Answer::with(content)));
+                }
+                Order::Start { job, asked, .. } => {
+                    let (kind, parts) = match asked {
+                        Request::SignalSend(asked) => (Kind::Signal, asked.times.max(1)),
+                        _ => (Kind::Tag, PARTS),
+                    };
+                    let operation = asked.operation().map_or("", |operation| operation.name());
+                    self.notices.push(Notice::Started { job, operation });
+                    self.job = Some(Job { number: job, kind, began: self.now, told: 0, parts });
+                }
+                Order::Stop { .. } => self.end_job(End::Stopped),
+                Order::Abandon(ticket) => {
+                    self.answers.retain(|(of, _)| *of != ticket);
+                    self.writing.take_if(|(of, ..)| *of == ticket);
+                }
+                Order::Ask(question) => {
+                    self.question = Some(question.number);
+                    let program = question.who.program.as_str().into();
+                    self.notices.push(Notice::Asks { program, code: question.code });
+                }
+                Order::AskNoMore => {
+                    self.question = None;
+                    self.notices.push(Notice::AsksNoMore);
+                }
+                Order::Close(session) => over.push(session),
+                // They belong to areas that this device does not have.
+                Order::Release(_) | Order::LeaveApp | Order::Draw(_) | Order::EndDisplay => {}
+            }
+        }
+    }
+
+    fn write(&mut self, ticket: Ticket, path: String, data: &[u8], has_more: bool) {
+        let mut file = match self.writing.take() {
+            Some(open) if open.0 == ticket => open,
+            _ => match self.card.check_new(&path) {
+                Ok(()) => (ticket, path, Vec::new()),
+                Err(status) => return self.answers.push_back((ticket, Answer::of(status))),
+            },
+        };
+        file.2.extend(data);
+        if has_more {
+            self.writing = Some(file);
+            return self.link.go_on(ticket);
+        }
+        let status = self.card.write(&file.1, file.2).err().unwrap_or(Status::Ok);
+        self.answers.push_back((ticket, Answer::of(status)));
+    }
+
+    fn answer(&mut self) {
+        while let Some((ticket, answer)) = self.answers.front() {
+            if answer.say(&mut self.link, *ticket) == Err(NotSaid::Full) {
+                return;
+            }
+            self.answers.pop_front();
+        }
+    }
+
+    /// Goes on with a job that is only made up.
+    fn work(&mut self) {
+        let Some(job) = &mut self.job else { return };
+        let done = u32::try_from((self.now - job.began) / PART_TAKES).unwrap_or(u32::MAX).min(job.parts);
+        if done > job.told {
+            job.told = done;
+            self.link.progress(job.number, done, job.parts);
+        }
+        if done == job.parts {
+            self.end_job(End::Done);
+        }
+    }
+
+    fn end_job(&mut self, end: End) {
+        let Some(job) = self.job.take() else { return };
+        let found = match job.kind {
+            Kind::Tag => JobFound::TagRead(TagReadResult {
+                technology: TagReadTechnology::Nfc,
+                kind: "mifare_classic_1k",
+                id: "04A1B2C3",
+                read: job.told,
+                total: job.parts,
+                missing: &[],
+            }),
+            Kind::Signal => JobFound::SignalSend(SignalSendResult { sent: job.told }),
+        };
+        self.link.end(job.number, end, found);
+        self.notices.push(Notice::Ended { job: job.number });
+    }
+
+    fn look(&mut self) {
+        let frame = self.shell.draw();
+        let dots = frame.strips().flatten().copied().collect();
+        let picture = Picture { dots, turn: self.shell.settings.turn };
+        if picture != self.picture {
+            self.picture = picture;
+            self.revision += 1;
+            self.link.screen_changed(self.revision);
+        }
+    }
+}
+
+fn areas(is_planned: bool) -> Areas {
+    let areas = Areas::NONE.with(Area::Device).with(Area::Storage).with(Area::Screen);
+    if is_planned { areas.with(Area::Tags).with(Area::Signals) } else { areas }
+}
+
+fn shell() -> Shell<System> {
+    let settings = Settings {
+        language: Language::English,
+        turn: Turn::Landscape,
+        sideways: Turn::Landscape,
+        sound: Some(false),
+        code: None,
+        lock_after: None,
+    };
+    let mut shell = Shell::new(System::new(), settings);
+    shell.condition = Some(Condition { time: Line::from_format(format_args!("12:00")), battery: 87, charging: false });
+    shell
+}
+
+fn answers(card: &mut Card, asked: &Heard<'_>) -> Vec<Answer> {
+    let done = |done: Result<(), Status>| vec![Answer::of(done.err().unwrap_or(Status::Ok))];
+    let one = |content: Result<Content, Status>| vec![content.map_or_else(Answer::of, Answer::with)];
+    match asked {
+        Heard::SystemDeviceInfoRequest => in_parts(INFO.map(|(key, value)| Content::Info(key, value)).into()),
+        Heard::StorageInfoRequest(_) => one(card.space().map(|(total, free)| Content::Space { total, free })),
+        Heard::StorageStatRequest(asked) => one(card.stat(asked.path).map(Content::Found)),
+        Heard::StorageMd5sumRequest(asked) => one(card.md5(asked.path).map(Content::Md5)),
+        Heard::StorageMkdirRequest(asked) => done(card.create_folder(asked.path)),
+        Heard::StorageDeleteRequest(asked) => done(card.delete(asked.path, asked.recursive)),
+        Heard::StorageRenameRequest(asked) => done(card.rename(asked.old_path, asked.new_path)),
+        Heard::StorageListRequest(asked) => match card.list(asked.path) {
+            Err(status) => vec![Answer::of(status)],
+            Ok(mut files) => {
+                let mut parts = Vec::new();
+                while files.len() > FILES {
+                    let rest = files.split_off(FILES);
+                    parts.push(Content::Files(std::mem::replace(&mut files, rest)));
+                }
+                parts.push(Content::Files(files));
+                in_parts(parts)
+            }
+        },
+        Heard::StorageReadRequest(asked) => match card.read(asked.path) {
+            Err(status) => vec![Answer::of(status)],
+            Ok([]) => vec![Answer::with(Content::Part { data: Vec::new(), size: 0 })],
+            Ok(content) => {
+                let parts = content.chunks(PART);
+                in_parts(parts.map(|data| Content::Part { data: data.into(), size: data.len() as u32 }).collect())
+            }
+        },
+        _ => vec![Answer::of(Status::ErrorNotImplemented)],
+    }
+}
+
+fn in_parts(parts: Vec<Content>) -> Vec<Answer> {
+    let last = parts.len() - 1;
+    let answer = |(index, content)| Answer { has_more: index < last, ..Answer::with(content) };
+    parts.into_iter().enumerate().map(answer).collect()
+}
+
+impl Answer {
+    const fn of(status: Status) -> Self {
+        Self { status, content: Content::Nothing, has_more: false }
+    }
+
+    const fn with(content: Content) -> Self {
+        Self { status: Status::Ok, content, has_more: false }
+    }
+
+    fn say(&self, link: &mut Link<SESSIONS>, ticket: Ticket) -> Result<(), NotSaid> {
+        let mut files = Vec::new();
+        let content = match &self.content {
+            Content::Nothing => Said::Empty,
+            Content::Info(key, value) => Said::SystemDeviceInfoResponse(DeviceInfoResponse { key, value }),
+            Content::Files(entries) => {
+                files.extend(entries.iter().map(|entry| File { name: &entry.name, ..file(entry) }));
+                Said::StorageListResponse(ListResponse { file: &files })
+            }
+            // As upstream, without the name.
+            Content::Found(entry) => Said::StorageStatResponse(StatResponse { file: Some(file(entry)) }),
+            Content::Part { data, size } => {
+                Said::StorageReadResponse(ReadResponse { file: Some(File { data, size: *size, ..File::default() }) })
+            }
+            Content::Md5(md5sum) => Said::StorageMd5sumResponse(Md5sumResponse { md5sum }),
+            Content::Space { total, free } => {
+                Said::StorageInfoResponse(InfoResponse { total_space: *total, free_space: *free })
+            }
+            Content::Status { has_card } => {
+                let status = StatusResult {
+                    firmware: FIRMWARE,
+                    version: VERSION,
+                    is_simulated: true,
+                    battery_percent: 87,
+                    has_card: *has_card,
+                    ..StatusResult::default()
+                };
+                return link.reply(ticket, Reply::Status(status));
+            }
+            Content::Image { revision, picture } => {
+                let turn = match picture.turn {
+                    Turn::Landscape => ScreenImageResultTurn::Landscape,
+                    Turn::LeftHanded => ScreenImageResultTurn::LandscapeFlipped,
+                    Turn::Portrait => ScreenImageResultTurn::Portrait,
+                };
+                let image = ScreenImageResult { revision: *revision, turn, picture: &picture.dots };
+                return link.reply(ticket, Reply::ScreenImage(image));
+            }
+            Content::Unsupported => {
+                let (code, retry) = (ProblemCode::Unsupported, ProblemRetry::Never);
+                return link.reply(ticket, Reply::Problem(Problem { code, retry, job: 0 }));
+            }
+        };
+        link.say(ticket, self.status, content, self.has_more)
+    }
+}
+
+fn file(entry: &Entry) -> File<'static> {
+    let r#type = if entry.size.is_none() { FileType::Dir } else { FileType::File };
+    File { r#type, size: entry.size.unwrap_or(0), ..File::default() }
+}
+
+fn token() -> [u8; 16] {
+    let mut token = [0; 16];
+    getrandom::fill(&mut token).expect("the computer has a source of chance");
+    token
+}
+
+fn number() -> u32 {
+    getrandom::u32().expect("the computer has a source of chance")
+}
