@@ -6,20 +6,28 @@ use embassy_futures::select::select;
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_catalog::System;
 use oxiflipper_design::{Line, Turn};
-use oxiflipper_parts::keys::{Contacts, Pace};
+use oxiflipper_parts::{
+    identity::Panel,
+    keys::{Contacts, Pace},
+};
 use oxiflipper_ui::{Condition, Language, Settings, Shell};
 
 use crate::{
-    display::Display,
-    feedback::Patterns,
-    keys::Keys,
-    light::{Wish, Wishes},
-    power::Batteries,
+    display::{self, Display},
+    feedback,
+    keys::{self, Keys},
+    light::{self, Wish},
+    power,
+    shared::DisplayAndCard,
+    turns::Turns,
 };
 
 const MINUTE: u32 = 60_000;
 
-pub async fn run(mut display: Display, mut keys: Keys, wishes: &Wishes, patterns: &Patterns, batteries: &Batteries) {
+#[embassy_executor::task]
+pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<DisplayAndCard>, keys: keys::Wires) {
+    let mut display = defmt::unwrap!(Display::start(display, bus, panel).await);
+    let mut keys = Keys::new(keys);
     let settings = Settings {
         language: Language::English,
         turn: Turn::Landscape,
@@ -34,16 +42,16 @@ pub async fn run(mut display: Display, mut keys: Keys, wishes: &Wishes, patterns
     shell.start_up(millis(now));
     loop {
         if let Some(picture) = shell.picture() {
-            defmt::unwrap!(display.show(picture));
+            defmt::unwrap!(display.show(picture).await);
         }
         let new = Wish { color: shell.light(), is_display_lit: shell.is_lit() };
         if new != wish {
             wish = new;
-            wishes.signal(wish);
+            light::wish(wish);
         }
         let started = shell.started();
         if let Some(pattern) = started {
-            patterns.signal(pattern);
+            feedback::play(pattern);
         }
 
         let is_busy = wish != Wish::default() || started.is_some() || !contacts.is_at_rest();
@@ -60,7 +68,7 @@ pub async fn run(mut display: Display, mut keys: Keys, wishes: &Wishes, patterns
             Some((key, false)) => shell.up(key, millis(now)),
             None => shell.tick(millis(now)),
         }
-        if let Some(battery) = batteries.try_take() {
+        if let Some(battery) = power::news() {
             // Nothing keeps the time yet.
             let time = Line::default();
             shell.condition =
