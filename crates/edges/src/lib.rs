@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What stands between pulses and the registers of a timer, in both directions. The driver in `firmware/src/signals`
+//! moves numbers, and everything that decides something about them is here:
+//!
+//! - [`Edges`] makes pulses of the times at which a pin rose and fell.
+//! - [`Waves`] and [`Bursts`] make of pulses what a timer has to be told, and [`Queue`] says how far it got.
+//! - [`Beat`] is a carrier in the steps that the timer has, and [`field`] judges the one of somebody else.
+//! - [`Slot`] and [`Responder`] are the two sides of a 1-Wire bus.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+mod beat;
+mod bursts;
+mod capture;
+pub mod field;
+mod plan;
+mod queue;
+mod waves;
+mod wire;
+
+pub use beat::Beat;
+pub use bursts::Bursts;
+pub use capture::{Edges, Heard, Inbox};
+pub use plan::{Entry, Plan};
+pub use queue::{Progress, Queue};
+pub use waves::{Tick, Waves, Width};
+pub use wire::{Action, Hold, Key, Responder, Slot};
+
+/// How fast the core and both timers count.
+pub const CLOCK: u32 = 64_000_000;
+/// The same in a microsecond.
+pub const PER_MICRO: u32 = CLOCK / 1_000_000;
