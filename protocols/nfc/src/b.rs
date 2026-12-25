@@ -262,6 +262,7 @@ impl<T: Tag> Card for Chip<T> {
 
     fn field_lost(&mut self) {
         self.course.state = State::Idle;
+        self.tag.field_lost();
     }
 }
 
