@@ -271,7 +271,8 @@ impl Programmer {
             }
             stk::GET_PARAMETER => {
                 let known = [stk::HARDWARE, stk::MAJOR, stk::MINOR, stk::CONNECTION];
-                let value = known.iter().find(|(parameter, _)| *parameter == self.command[1]).map_or(0, |known| known.1);
+                let value =
+                    known.iter().find(|(parameter, _)| *parameter == self.command[1]).map_or(0, |known| known.1);
                 self.reply.push(&[value]);
                 self.reply.end(stk::OK)
             }

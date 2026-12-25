@@ -8,7 +8,7 @@ mod pretend;
 
 use oxiflipper_avr::{
     CHIPS, Chip, Dump, DumpReader, Enter, Entered, Erase, Fault, Fuse, Fuses, Level, Memory, Programmer, Read,
-    ReadFuses, Signature, Step, Turn, Write, WriteFuses, find, hex,
+    ReadFuses, Signature, Step, Turn, Verify, Write, WriteFuses, find, hex,
 };
 use oxiflipper_files::{Writer, parts};
 use oxiflipper_golden::{Case, Golden, open};
@@ -217,6 +217,9 @@ fn write_flash(pretend: &mut Pretend, records: &[(u32, Vec<u8>)]) {
         }
     }
     blocks.finish().into_iter().for_each(&mut write);
+    for (at, bytes) in records {
+        assert_eq!(run!(pretend, Verify::new(pretend.chip, Memory::Flash, *at, bytes).unwrap()), Ok(()));
+    }
 }
 
 #[test]
@@ -361,6 +364,14 @@ fn what_the_chip_does_not_keep_is_noticed() {
     // It was not erased.
     let write = Write::new(pretend.chip, Memory::Flash, 256, &[0xFF, 0xFE]).unwrap();
     assert_eq!(run!(pretend, write), Err(Fault::Unwritten(257)));
+    let verify = |at, bytes: &[u8]| Verify::new(pretend.chip, Memory::Flash, at, bytes);
+    let found: Vec<u8> = (1000..1128).map(content).collect();
+    let mut wrong = found.clone();
+    wrong[101] ^= 1;
+    let (right, wrong) = (verify(1000, &found).unwrap(), verify(1000, &wrong).unwrap());
+    assert!(verify(0x7FFF, &[1, 2]).is_none() && verify(0, &[0; 257]).is_none());
+    assert_eq!(run!(pretend, right), Ok(()));
+    assert_eq!(run!(pretend, wrong), Err(Fault::Unwritten(1101)));
     let past = Write::new(pretend.chip, Memory::Eeprom, 1023, &[1, 2]);
     assert!(past.is_none());
 

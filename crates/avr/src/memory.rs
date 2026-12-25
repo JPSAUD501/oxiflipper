@@ -6,7 +6,7 @@ use core::ops::Range;
 use crate::instruction::{self, Batch, answer};
 use crate::{Chip, Fault, Memory, Signature, Step};
 
-/// The most bytes that one [`Write`] takes.
+/// The most bytes that one [`Write`] or [`Verify`] takes.
 pub const LONGEST_WRITE: usize = 256;
 
 /// In milliseconds. New chips take less than 5 to write and old ones up to 20. The ATmega103 is the slowest, with 56 for a
@@ -26,8 +26,6 @@ struct Place {
 }
 
 /// Reads a piece of a memory. It comes as [`Step::Content`], in pieces that end at every 32 bytes.
-///
-/// To compare a chip with a file is to read it.
 #[derive(Clone, Debug)]
 pub struct Read {
     place: Place,
@@ -50,7 +48,8 @@ enum Reading {
     Over,
 }
 
-/// Writes up to [`LONGEST_WRITE`] bytes, and sees that they are in the chip.
+/// Writes up to [`LONGEST_WRITE`] bytes, and sees that the chip took each page. It looks at one byte of it, and
+/// [`Verify`] looks at all of them.
 #[derive(Clone, Debug)]
 pub struct Write {
     place: Place,
@@ -80,6 +79,15 @@ enum Writing {
     Rest(u8),
     Check,
     Over,
+}
+
+/// Compares up to [`LONGEST_WRITE`] bytes with those in the chip, and ends at the first that differs.
+#[derive(Clone, Debug)]
+pub struct Verify {
+    read: Read,
+    at: u32,
+    bytes: [u8; LONGEST_WRITE],
+    different: Option<u32>,
 }
 
 impl Place {
@@ -200,6 +208,35 @@ impl Read {
     fn count(&self) -> usize {
         let most = Batch::MOST as u32;
         (most - self.at % most).min(self.end - self.at) as usize
+    }
+}
+
+impl Verify {
+    /// None when it is too much at once, or goes past the end of the memory.
+    pub fn new(chip: &Chip, memory: Memory, at: u32, bytes: &[u8]) -> Option<Self> {
+        let end = at.checked_add(u32::try_from(bytes.len()).ok()?)?;
+        if end > chip.size(memory) {
+            return None;
+        }
+        let mut wanted = [0; LONGEST_WRITE];
+        wanted.get_mut(..bytes.len())?.copy_from_slice(bytes);
+        Some(Self { read: Read::new(chip, memory, at..end), at, bytes: wanted, different: None })
+    }
+
+    pub fn step(&mut self, heard: &[u8]) -> Step<'_, Result<(), Fault>> {
+        if self.different.is_none() {
+            self.read.hear(heard);
+            if let Step::Content { at, bytes } = self.read.ask() {
+                let wanted = &self.bytes[(at - self.at) as usize..];
+                let same = bytes.iter().zip(wanted).take_while(|(found, wanted)| found == wanted).count();
+                self.different = (same < bytes.len()).then_some(at + same as u32);
+                self.read.hear(&[]);
+            }
+        }
+        match self.different {
+            Some(at) => Step::Done(Err(Fault::Unwritten(at))),
+            None => self.read.ask(),
+        }
     }
 }
 

@@ -41,7 +41,9 @@ enum Entering {
     Hold,
     Settle,
     Ask,
-    Identify { is_again: bool },
+    Identify {
+        is_again: bool,
+    },
     /// Gives a chip that is spoken to too fast back.
     Free,
     Release,

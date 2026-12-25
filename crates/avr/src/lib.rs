@@ -44,7 +44,8 @@
 //! The way to read or write a chip is always the same:
 //!
 //! 1. [`Enter`] holds the chip in RESET, and says its [`Signature`]. [`find`] has the models with it.
-//! 2. [`Read`], [`ReadFuses`], [`Write`] and [`WriteFuses`], as many as it takes.
+//! 2. [`Read`], [`ReadFuses`], [`Write`], [`Verify`] and [`WriteFuses`], as many as it takes. A program is compared
+//!    before the fuses are written, because the lock bits can forbid it to be read.
 //! 3. To let go of it: [`Step::Reset`] with [`Level::High`], and then [`Step::Release`]. That is also the way out when a
 //!    person stops a job, at any step.
 //!
@@ -56,7 +57,8 @@
 //!
 //! - It puts the bytes of a `.hex` file one after the other, and does not look at the address that each line has. So a
 //!   program with a gap, such as one with a bootloader, ends up in the wrong place.
-//! - It never looks whether a byte was written. [`Write`] and [`WriteFuses`] do.
+//! - It goes on writing to a chip that takes nothing, and finds out when it compares all of it. [`Write`] ends at the
+//!   first page.
 //! - It writes a page once for each line of the file. Here [`hex::Blocks`] joins them first.
 //! - Reading an old chip without pages never ends there, and it writes to one without waiting.
 //!
@@ -81,7 +83,7 @@ pub use chip::{Chip, Fuse, Fuses, Memory, Signature, find};
 pub use dump::{Dump, DumpReader, KINDS, Name};
 pub use enter::{Enter, Entered, Erase};
 pub use fuses::{ReadFuses, WriteFuses};
-pub use memory::{LONGEST_WRITE, Read, Write};
+pub use memory::{LONGEST_WRITE, Read, Verify, Write};
 pub use programmer::{Programmer, Turn};
 pub use step::{LONGEST_EXCHANGE, Level, Step};
 pub use table::CHIPS;
