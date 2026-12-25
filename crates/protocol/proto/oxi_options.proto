@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// What an operation does to the world, and how large what it carries can be. It is said once, next to each message, and
+// the rest is made from it: the types of the device, those of a computer, and the schemas that an agent reads.
+syntax = "proto3";
+package oxi;
+
+import "google/protobuf/descriptor.proto";
+
+extend google.protobuf.MessageOptions {
+  // On every message that is a choice of `Request.operation`. The generator refuses one without it.
+  Operation operation = 50300;
+}
+
+extend google.protobuf.FieldOptions {
+  // On every text, every list and every run of bytes. The generator refuses one without it.
+  Size size = 50300;
+}
+
+message Operation {
+  Effect effect = 1;
+  // It goes on after the answer, as a job. The answer is then a `Job`, and what it finds is in `Job.Found`.
+  bool is_job = 2;
+  // A job is stopped after this long.
+  uint32 longest_ms = 3;
+}
+
+// The strongest thing that an operation can do, from less to more.
+enum Effect {
+  UNSET = 0;
+  // Says what anyone who holds the cable may know. The only one that needs no pairing.
+  OPEN = 1;
+  // Shows what is the person's: a file, the screen, what was done.
+  READS = 2;
+  // Turns on a receiver or a reader. It leaves nothing behind.
+  LISTENS = 3;
+  // Saves something new, or changes a setting.
+  CHANGES = 4;
+  // Deletes or writes over something of the person's.
+  REPLACES = 5;
+  // Acts on the world: a radio, an infrared light, a reader, a pin, the keyboard of a computer.
+  SENDS = 6;
+  // Writes or erases a tag.
+  WRITES_TAG = 7;
+  // Replaces the firmware, or everything that was saved.
+  CRITICAL = 8;
+}
+
+message Size {
+  // The most bytes that a text or a run of bytes takes.
+  uint32 bytes = 1;
+  // The most things that a list has.
+  uint32 items = 2;
+  // What the operation acts on. The record of what was done keeps it.
+  bool is_target = 3;
+  // The device writes the message once, and keeps the bytes until someone asks.
+  bool is_kept = 4;
+}

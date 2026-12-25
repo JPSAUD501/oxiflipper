@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// The screen and the keys.
+syntax = "proto3";
+package PB_Gui;
+
+enum InputKey {
+  UP = 0;
+  DOWN = 1;
+  RIGHT = 2;
+  LEFT = 3;
+  OK = 4;
+  BACK = 5;
+}
+
+enum InputType {
+  PRESS = 0;
+  RELEASE = 1;
+  SHORT = 2;
+  LONG = 3;
+  REPEAT = 4;
+}
+
+enum ScreenOrientation {
+  HORIZONTAL = 0;
+  HORIZONTAL_FLIP = 1;
+  VERTICAL = 2;
+  VERTICAL_FLIP = 3;
+}
+
+message ScreenFrame {
+  bytes data = 1;
+  ScreenOrientation orientation = 2;
+  uint32 bg_color = 3;
+  uint32 fg_color = 4;
+}
+
+message StartScreenStreamRequest {}
+
+message StopScreenStreamRequest {}
+
+message SendInputEventRequest {
+  InputKey key = 1;
+  InputType type = 2;
+}
+
+message SendAsciiEventRequest {
+  uint32 value = 1;
+}
+
+message StartVirtualDisplayRequest {
+  ScreenFrame first_frame = 1;
+  bool send_input = 2;
+}
+
+message StopVirtualDisplayRequest {}

@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Work that goes on after its answer. One runs at a time, as the radios and the memory have one owner.
+
+use core::array;
+
+use oxiflipper_protocol::{
+    Kept, Writer,
+    oxi::{Effect, Job as Message, JobFound, JobState, LARGEST_FOUND, Operation, ProblemCode},
+};
+
+use crate::{
+    Acting, SessionId,
+    history::actor,
+    pairings::{Paired, Who},
+    problem,
+};
+
+/// How many are kept, with the one that runs. An agent asks for the result after the job ended.
+const MOST: usize = 4;
+
+/// How a job ended, as who did the work says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    Done,
+    /// It was told to, by [`Order::Stop`](crate::Order::Stop).
+    Stopped,
+    Failed(ProblemCode),
+}
+
+pub(crate) struct Job {
+    pub number: u32,
+    pub operation: Operation,
+    pub session: SessionId,
+    pub paired: Option<Paired>,
+    pub who: Who,
+    pub state: JobState,
+    /// Why it stopped or failed.
+    pub code: ProblemCode,
+    done: u32,
+    total: u32,
+    /// When it has run for as long as it may.
+    ends_at: u64,
+    /// The hardware was told to stop.
+    is_told: bool,
+    /// Where it is in the record.
+    pub entry: u32,
+    /// The number of its last event.
+    pub event: u32,
+    pub changed_at: u64,
+    found: [u8; LARGEST_FOUND],
+    found_length: usize,
+}
+
+impl Job {
+    pub fn runs(&self) -> bool {
+        matches!(self.state, JobState::Running | JobState::Stopping)
+    }
+
+    /// Without what it found, as an event has it.
+    pub fn as_event(&self) -> Message<'_> {
+        Message {
+            job: self.number,
+            operation: self.operation.name(),
+            by: Some(actor(&self.who)),
+            state: self.state,
+            done: self.done,
+            total: self.total,
+            problem: (self.code != ProblemCode::None).then(|| problem(self.code)),
+            found: Kept::default(),
+        }
+    }
+
+    pub fn as_message(&self) -> Message<'_> {
+        Message { found: Kept(&self.found[..self.found_length]), ..self.as_event() }
+    }
+}
+
+pub(crate) struct Jobs {
+    kept: [Option<Job>; MOST],
+    last: u32,
+}
+
+impl Jobs {
+    pub fn new() -> Self {
+        Self { kept: array::from_fn(|_| None), last: 0 }
+    }
+
+    pub fn get(&self, number: u32) -> Option<&Job> {
+        self.iter().find(|job| job.number == number)
+    }
+
+    pub fn get_mut(&mut self, number: u32) -> Option<&mut Job> {
+        self.kept.iter_mut().flatten().find(|job| job.number == number)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Job> {
+        self.kept.iter().flatten()
+    }
+
+    pub fn running(&self) -> Option<&Job> {
+        self.iter().find(|job| job.runs())
+    }
+
+    /// Starts one, when none runs. It takes the place of the oldest that is kept, whose last event is given back.
+    pub fn start(&mut self, operation: Operation, by: Acting, entry: u32, now: u64) -> (u32, u32) {
+        self.last += 1;
+        let place = &mut self.kept[self.last as usize % MOST];
+        let lost = place.as_ref().map_or(0, |job| job.event);
+        *place = Some(Job {
+            number: self.last,
+            operation,
+            session: by.session,
+            paired: by.paired,
+            who: by.who,
+            state: JobState::Running,
+            code: ProblemCode::None,
+            done: 0,
+            total: 0,
+            ends_at: now + u64::from(operation.longest_ms().unwrap_or(0)),
+            is_told: false,
+            entry,
+            event: 0,
+            changed_at: now,
+            found: [0; LARGEST_FOUND],
+            found_length: 0,
+        });
+        (self.last, lost)
+    }
+
+    /// Tells the one that runs to stop, and gives its number. The first reason is the one that counts.
+    pub fn stop(&mut self, code: ProblemCode) -> Option<u32> {
+        let job = self.kept.iter_mut().flatten().find(|job| job.state == JobState::Running)?;
+        job.state = JobState::Stopping;
+        job.code = code;
+        Some(job.number)
+    }
+
+    /// The job that has to stop and does not know it yet.
+    pub fn next_to_tell(&mut self) -> Option<u32> {
+        let job = self.kept.iter_mut().flatten().find(|job| job.state == JobState::Stopping && !job.is_told)?;
+        job.is_told = true;
+        Some(job.number)
+    }
+
+    pub fn stop_when_too_long(&mut self, now: u64) -> Option<u32> {
+        let ends_at = self.ends_at()?;
+        if now < ends_at { None } else { self.stop(ProblemCode::TooLong) }
+    }
+
+    pub fn ends_at(&self) -> Option<u64> {
+        self.iter().find(|job| job.state == JobState::Running).map(|job| job.ends_at)
+    }
+
+    /// Whether it sends for a program that has to be there. What reads may finish and waits for the program to come back,
+    /// and what writes a tag must not leave half of it.
+    pub fn sends(&self, session: SessionId) -> bool {
+        self.running().is_some_and(|job| job.session == session && job.operation.effect() == Effect::Sends)
+    }
+
+    pub fn progress(&mut self, number: u32, done: u32, total: u32) -> bool {
+        let Some(job) = self.get_mut(number).filter(|job| job.runs()) else { return false };
+        let is_new = (job.done, job.total) != (done, total);
+        (job.done, job.total) = (done, total);
+        is_new
+    }
+
+    /// Ends the one that runs, with what it found until then.
+    pub fn end(&mut self, number: u32, end: End, found: JobFound<'_>) -> bool {
+        let Some(job) = self.get_mut(number).filter(|job| job.runs()) else { return false };
+        (job.state, job.code) = match end {
+            End::Done => (JobState::Done, ProblemCode::None),
+            End::Stopped if job.code == ProblemCode::None => (JobState::Stopped, ProblemCode::Stopped),
+            End::Stopped => (JobState::Stopped, job.code),
+            End::Failed(code) => (JobState::Failed, code),
+        };
+        // The generator says how large it can be, so all of it fits.
+        let mut writer = Writer::new(&mut job.found);
+        oxiflipper_protocol::Write::write(&found, &mut writer);
+        job.found_length = writer.finish().unwrap_or(0);
+        true
+    }
+}

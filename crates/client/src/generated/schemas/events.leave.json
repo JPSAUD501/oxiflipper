@@ -1,0 +1,14 @@
+{
+  "name": "events.leave",
+  "description": "Sends no more events.",
+  "effect": "READS",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {}
+  }
+}

@@ -1,0 +1,44 @@
+{
+  "name": "hello",
+  "description": "Says who is there, and which version the device speaks.",
+  "effect": "OPEN",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "program": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "In plain letters: ASCII, and no more than 32."
+      },
+      "token": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 24,
+        "description": "What \"pair\" gave. Without it, or with one that the person took back, the program is not paired."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "version": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "It goes up when something is added."
+      },
+      "is_paired": {
+        "type": "boolean"
+      },
+      "is_locked": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "version",
+      "is_paired",
+      "is_locked"
+    ]
+  }
+}

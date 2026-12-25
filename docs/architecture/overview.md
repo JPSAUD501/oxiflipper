@@ -7,6 +7,10 @@ flowchart LR
     ui["crates/ui<br>screens, languages"]
     gallery["crates/gallery<br>the pieces at work"]
     sim["crates/simulator<br>draws the pictures"]
+    link["crates/link<br>who acts from outside"]
+    protocol["crates/protocol<br>what they say"]
+    client["crates/client<br>the same, on a computer"]
+    gen["crates/protocol-gen<br>makes the types of both"]
     later["one crate per protocol family<br>or file format, as they come"]
   end
   fw["firmware<br>the chip and its peripherals"]
@@ -16,9 +20,13 @@ flowchart LR
   sim --> gallery
   fw --> ui
   fw --> later
+  fw --> link
+  link --> protocol
+  gen -.-> protocol
+  gen -.-> client
 ```
 
-The arrows point at what a crate depends on. Nothing depends on `firmware`.
+The arrows point at what a crate depends on, and the dotted ones at what is generated. Nothing depends on `firmware`, which does not use `crates/link` yet.
 
 ## One boundary: hardware or not
 
@@ -44,4 +52,4 @@ This is what makes the project testable. A protocol is checked against captures 
 
 **The radio stack stays as it is.** It is a closed binary from ST that already comes on the device. We talk to it and never replace it. The Embassy crate for it, `embassy-stm32-wpan`, has only an empty release on crates.io (**Verified**, December 2026), so Bluetooth will mean pinning a revision of Embassy's repository.
 
-**An agent is a person's hands, not a guest.** Once a person pairs an agent on the device, it can do what the person can, without a question each time. A question that comes every time gets a yes without being read, and stops the work that the agent was asked to do alone. What protects the person is the pairing itself, which happens on the device, a display that says who is acting, and Back, which stops it. The rules of `Shell::may_send` above are for keys pressed on the device. A paired agent needs a way of its own through the shell, which does not exist yet.
+**An agent is a person's hands, not a guest.** Once a person pairs an agent on the device, it can do what the person can, without a question each time. A question that comes every time gets a yes without being read, and stops the work that the agent was asked to do alone. What protects the person is the pairing itself, which happens on the device, a display that says who is acting, and Back, which stops it. The rules of `Shell::may_send` above are for keys pressed on the device. A paired agent needs a way of its own through the shell, which does not exist yet. [Agents](agents.md) has the protocol, the pairing and what the shell has to offer.

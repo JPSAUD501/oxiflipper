@@ -1,0 +1,31 @@
+{
+  "name": "events.follow",
+  "description": "Sends each event as it happens, from the one after a number.",
+  "effect": "READS",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "after": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The last one that the program has. 0 for all that are kept."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "newest": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The last one there is. When it is lower than the one that was asked for, the device started again since, and all that it keeps comes."
+      }
+    },
+    "required": [
+      "newest"
+    ]
+  }
+}

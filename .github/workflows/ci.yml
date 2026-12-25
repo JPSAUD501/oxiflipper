@@ -29,11 +29,12 @@ jobs:
       - run: cargo test --locked
       - run: cargo firmware-lint
       - run: cargo firmware --locked
-      - name: Screens and brand match the code
+      - name: Screens, brand and protocol match the code
         run: |
           cargo screens
           cargo gallery
           cargo brand
+          cargo protocol
           git add --intent-to-add .
           git diff --exit-code --stat
       - uses: actions/upload-artifact@v7
