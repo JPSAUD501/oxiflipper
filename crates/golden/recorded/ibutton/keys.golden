@@ -1,0 +1,51 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[a DS1990]
+rom: 01123456789ABC3D
+found: true
+protocol: DS1990
+valid: true
+
+[a DS1420]
+rom: 81123456789ABCAA
+found: true
+protocol: DS1420
+valid: true
+
+[another key of Dallas]
+rom: 02123456789ABC7A
+found: true
+protocol: (non-specific)
+valid: true
+
+[a DS1992]
+rom: 08123456789ABCF1
+found: true
+protocol: DS1992
+valid: true
+memory_is_the_same: true
+
+[a DS1996]
+rom: 0C123456789ABC05
+found: true
+protocol: DS1996
+valid: true
+memory_is_the_same: true
+
+[a DS1971]
+rom: 14123456789ABC0F
+found: true
+protocol: DS1971
+valid: true
+memory_is_the_same: true
+
+[the check is wrong]
+rom: 01123456789ABC3C
+found: true
+protocol: DS1990
+valid: false
+
+[the ROM is all zeros]
+rom: 0000000000000000
+found: false

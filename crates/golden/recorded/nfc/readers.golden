@@ -1,0 +1,447 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[Ultralight EV1]
+card_file: "Filetype: Flipper NFC device\nVersion: 3\n# Nfc device type can be UID, Mifare Ultralight, Mifare Classic\nDevice type: Mifare Ultralight 11\n# UID, ATQA and SAK are common for all formats\nUID: 04 15 74 F2 B0 5E 81\nATQA: 00 44\nSAK: 00\n# Mifare Ultralight specific data\nData format version: 1\nSignature: A4 37 7D E5 8C 2F 88 D8 04 60 41 6E 3A C8 CD DB 19 94 26 12 C5 D0 12 B0 EB 88 05 72 89 F2 A5 61\nMifare version: 00 04 03 01 01 00 0B 03\nCounter 0: 0\nTearing 0: BD\nCounter 1: 0\nTearing 1: BD\nCounter 2: 0\nTearing 2: BD\nPages total: 20\nPages read: 20\nPage 0: 04 15 74 ED\nPage 1: F2 B0 5E 81\nPage 2: 9D 48 F8 FF\nPage 3: C1 31 3E 3F\nPage 4: B0 00 F0 02\nPage 5: 2F B3 45 A0\nPage 6: D4 9C 02 F2\nPage 7: 4A B1 ED FF\nPage 8: C8 01 00 02\nPage 9: 4F B3 46 70\nPage 10: EE F6 60 B0\nPage 11: B6 C6 12 1B\nPage 12: B9 1E 49 C3\nPage 13: 49 DF 7A 57\nPage 14: 08 52 2A 11\nPage 15: 28 0A 28 59\nPage 16: 00 00 00 FF\nPage 17: 00 05 00 00\nPage 18: FF FF FF FF\nPage 19: 00 00 00 00\nFailed authentication attempts: 0\n"
+wait: 1172
+reader: 26/7
+card: 4400
+reader: 9320
+card: 88041574ED
+reader: 937088041574ED626C
+card: 04DA17
+reader: 9520
+card: F2B05E819D
+reader: 9570F2B05E819D6320
+card: 00FE51
+wait: 60000
+reader: 60F832
+card: 0004030101000B03FDF7
+reader: 3C00A201
+card: A4377DE58C2F88D80460416E3AC8CDDB19942612C5D012B0EB88057289F2A561941D
+app: password wanted
+reader: 300002A8
+card: 041574EDF2B05E819D48F8FFC1313E3F3B38
+reader: 30018BB9
+card: F2B05E819D48F8FFC1313E3FB000F0028962
+reader: 3002108B
+card: 9D48F8FFC1313E3FB000F0022FB345A0E538
+reader: 3003999A
+card: C1313E3FB000F0022FB345A0D49C02F2A85E
+reader: 300426EE
+card: B000F0022FB345A0D49C02F24AB1EDFF3834
+reader: 3005AFFF
+card: 2FB345A0D49C02F24AB1EDFFC8010002423D
+reader: 300634CD
+card: D49C02F24AB1EDFFC80100024FB34670DF9D
+reader: 3007BDDC
+card: 4AB1EDFFC80100024FB34670EEF660B04AF0
+reader: 30084A24
+card: C80100024FB34670EEF660B0B6C6121BF15F
+reader: 3009C335
+card: 4FB34670EEF660B0B6C6121BB91E49C35BD0
+reader: 300A5807
+card: EEF660B0B6C6121BB91E49C349DF7A57E0C8
+reader: 300BD116
+card: B6C6121BB91E49C349DF7A5708522A117CB3
+reader: 300C6E62
+card: B91E49C349DF7A5708522A11280A2859222F
+reader: 300DE773
+card: 49DF7A5708522A11280A2859000000FF6D6A
+reader: 300E7C41
+card: 08522A11280A2859000000FF00050000EB4C
+reader: 300FF550
+card: 280A2859000000FF0005000000000000DE84
+reader: 301083B8
+card: 000000FF0005000000000000000000005B3D
+reader: 30110AA9
+card: 000500000000000000000000041574ED2F4C
+reader: 3012919B
+card: 0000000000000000041574EDF2B05E81C580
+reader: 3013188A
+card: 00000000041574EDF2B05E819D48F8FFAA89
+reader: 39001A7F
+card: 00000014A5
+reader: 3901936E
+card: 00000014A5
+reader: 3902085C
+card: 00000014A5
+reader: 3E001232
+card: BD903F
+reader: 3E019B23
+card: BD903F
+reader: 3E020011
+card: BD903F
+field: off
+wait: 1172
+reader: 26/7
+card: 4400
+reader: 9320
+card: 88041574ED
+reader: 937088041574ED626C
+card: 04DA17
+reader: 9520
+card: F2B05E819D
+reader: 9570F2B05E819D6320
+card: 00FE51
+wait: 60000
+reader: 1BFFFFFFFF6300
+card: 0000A01E
+wait: 1172
+reader: 500057CD
+card: silence
+field: off
+ends: read
+protocol: NTAG/Ultralight
+name: Mifare Ultralight 11
+short_name: Mifare Ultralight
+uid: 041574F2B05E81
+saved: "Device type: NTAG/Ultralight\n# UID is common for all formats\nUID: 04 15 74 F2 B0 5E 81\n# ISO14443-3A specific data\nATQA: 00 44\nSAK: 00\n# NTAG/Ultralight specific data\nData format version: 2\nNTAG/Ultralight type: Mifare Ultralight 11\nSignature: A4 37 7D E5 8C 2F 88 D8 04 60 41 6E 3A C8 CD DB 19 94 26 12 C5 D0 12 B0 EB 88 05 72 89 F2 A5 61\nMifare version: 00 04 03 01 01 00 0B 03\nCounter 0: 0\nTearing 0: BD\nCounter 1: 0\nTearing 1: BD\nCounter 2: 0\nTearing 2: BD\nPages total: 20\nPages read: 20\nPage 0: 04 15 74 ED\nPage 1: F2 B0 5E 81\nPage 2: 9D 48 F8 FF\nPage 3: C1 31 3E 3F\nPage 4: B0 00 F0 02\nPage 5: 2F B3 45 A0\nPage 6: D4 9C 02 F2\nPage 7: 4A B1 ED FF\nPage 8: C8 01 00 02\nPage 9: 4F B3 46 70\nPage 10: EE F6 60 B0\nPage 11: B6 C6 12 1B\nPage 12: B9 1E 49 C3\nPage 13: 49 DF 7A 57\nPage 14: 08 52 2A 11\nPage 15: 28 0A 28 59\nPage 16: 00 00 00 FF\nPage 17: 00 05 00 00\nPage 18: FF FF FF FF\nPage 19: 00 00 00 00\nFailed authentication attempts: 0\n"
+
+[NTAG213 that wants a password]
+card_file: "Filetype: Flipper NFC device\nVersion: 3\n# Nfc device type can be UID, Mifare Ultralight, Mifare Classic\nDevice type: NTAG213\n# UID, ATQA and SAK are common for all formats\nUID: 04 AC 6B 72 BA 6C 80\nATQA: 00 44\nSAK: 00\n# Mifare Ultralight specific data\nData format version: 1\nSignature: 2D AE BC AF 84 B8 85 87 C2 FB FE 76 13 58 86 72 8E 1D 3C B5 DA 24 23 44 E5 63 4D 4C 82 FB D7 18\nMifare version: 00 04 04 02 01 00 0F 03\nCounter 0: 0\nTearing 0: 00\nCounter 1: 0\nTearing 1: 00\nCounter 2: 0\nTearing 2: 00\nPages total: 45\nPages read: 45\nPage 0: 04 AC 6B 4B\nPage 1: 72 BA 6C 80\nPage 2: 24 48 00 00\nPage 3: E1 10 12 00\nPage 4: 00 00 41 50\nPage 5: 00 00 31 31\nPage 6: 00 20 09 28\nPage 7: 00 03 31 59\nPage 8: 91 DF D3 00\nPage 9: 00 00 00 00\nPage 10: 00 00 00 00\nPage 11: 00 00 00 00\nPage 12: 00 00 00 00\nPage 13: 00 00 00 00\nPage 14: 00 00 00 00\nPage 15: 00 00 00 00\nPage 16: 00 00 00 00\nPage 17: 00 00 00 00\nPage 18: 00 00 00 00\nPage 19: 00 00 00 00\nPage 20: 00 00 00 00\nPage 21: 00 00 00 00\nPage 22: 00 00 00 00\nPage 23: 00 00 00 00\nPage 24: 00 00 00 00\nPage 25: 00 00 00 00\nPage 26: 00 00 00 00\nPage 27: 00 00 00 00\nPage 28: 00 00 00 00\nPage 29: 00 00 00 00\nPage 30: 00 00 00 00\nPage 31: 00 00 00 00\nPage 32: 00 00 00 00\nPage 33: 00 00 00 00\nPage 34: 00 00 00 00\nPage 35: 00 00 00 00\nPage 36: 00 00 00 00\nPage 37: 00 00 00 00\nPage 38: 00 00 00 00\nPage 39: 00 00 00 00\nPage 40: 00 00 00 BD\nPage 41: 04 00 00 04\nPage 42: C0 05 00 00\nPage 43: 95 3F 52 FF\nPage 44: 00 00 00 00\nFailed authentication attempts: 0\n"
+wait: 1172
+reader: 26/7
+card: 4400
+reader: 9320
+card: 8804AC6B4B
+reader: 93708804AC6B4B5BAC
+card: 04DA17
+reader: 9520
+card: 72BA6C8024
+reader: 957072BA6C80241C74
+card: 00FE51
+wait: 60000
+reader: 60F832
+card: 0004040201000F038091
+reader: 3C00A201
+card: 2DAEBCAF84B88587C2FBFE76135886728E1D3CB5DA242344E5634D4C82FBD7187E8B
+app: password wanted
+reader: 300002A8
+card: 04AC6B4B72BA6C8024480000E1101200730F
+reader: 30018BB9
+card: 72BA6C8024480000E110120004AC6B4BE390
+reader: 3002108B
+card: 24480000E110120004AC6B4B72BA6C80FEF0
+reader: 3003999A
+card: E110120004AC6B4B72BA6C8024480000E3B4
+reader: 300426EE
+card: 00/4
+reader: 3E020011
+card: silence
+field: off
+wait: 1172
+reader: 26/7
+card: 4400
+reader: 9320
+card: 8804AC6B4B
+reader: 93708804AC6B4B5BAC
+card: 04DA17
+reader: 9520
+card: 72BA6C8024
+reader: 957072BA6C80241C74
+card: 00FE51
+wait: 60000
+reader: 1BFFFFFFFF6300
+card: 00/4
+wait: 1172
+reader: 500057CD
+card: silence
+field: off
+ends: read
+protocol: NTAG/Ultralight
+name: NTAG213
+uid: 04AC6B72BA6C80
+saved: "Device type: NTAG/Ultralight\n# UID is common for all formats\nUID: 04 AC 6B 72 BA 6C 80\n# ISO14443-3A specific data\nATQA: 00 44\nSAK: 00\n# NTAG/Ultralight specific data\nData format version: 2\nNTAG/Ultralight type: NTAG213\nSignature: 2D AE BC AF 84 B8 85 87 C2 FB FE 76 13 58 86 72 8E 1D 3C B5 DA 24 23 44 E5 63 4D 4C 82 FB D7 18\nMifare version: 00 04 04 02 01 00 0F 03\nCounter 0: 0\nTearing 0: 00\nCounter 1: 0\nTearing 1: 00\nCounter 2: 0\nTearing 2: 00\nPages total: 45\nPages read: 4\nPage 0: 04 AC 6B 4B\nPage 1: 72 BA 6C 80\nPage 2: 24 48 00 00\nPage 3: E1 10 12 00\nPage 4: 00 00 00 00\nPage 5: 00 00 00 00\nPage 6: 00 00 00 00\nPage 7: 00 00 00 00\nPage 8: 00 00 00 00\nPage 9: 00 00 00 00\nPage 10: 00 00 00 00\nPage 11: 00 00 00 00\nPage 12: 00 00 00 00\nPage 13: 00 00 00 00\nPage 14: 00 00 00 00\nPage 15: 00 00 00 00\nPage 16: 00 00 00 00\nPage 17: 00 00 00 00\nPage 18: 00 00 00 00\nPage 19: 00 00 00 00\nPage 20: 00 00 00 00\nPage 21: 00 00 00 00\nPage 22: 00 00 00 00\nPage 23: 00 00 00 00\nPage 24: 00 00 00 00\nPage 25: 00 00 00 00\nPage 26: 00 00 00 00\nPage 27: 00 00 00 00\nPage 28: 00 00 00 00\nPage 29: 00 00 00 00\nPage 30: 00 00 00 00\nPage 31: 00 00 00 00\nPage 32: 00 00 00 00\nPage 33: 00 00 00 00\nPage 34: 00 00 00 00\nPage 35: 00 00 00 00\nPage 36: 00 00 00 00\nPage 37: 00 00 00 00\nPage 38: 00 00 00 00\nPage 39: 00 00 00 00\nPage 40: 00 00 00 00\nPage 41: 00 00 00 04\nPage 42: 80 00 00 00\nPage 43: 00 00 00 00\nPage 44: 00 00 00 00\nFailed authentication attempts: 0\n"
+
+[Ultralight C]
+card_file: "Filetype: Flipper NFC device\nVersion: 4\n# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, ISO14443-4B, ISO15693-3, FeliCa, NTAG/Ultralight, Mifare Classic, Mifare DESFire, SLIX, ST25TB\nDevice type: NTAG/Ultralight\n# UID is common for all formats\nUID: 04 BA FF CA 4D 5D 80\n# ISO14443-3A specific data\nATQA: 00 44\nSAK: 00\n# NTAG/Ultralight specific data\nData format version: 2\nNTAG/Ultralight type: Mifare Ultralight C\nSignature: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nMifare version: 00 00 00 00 00 00 00 00\nCounter 0: 0\nTearing 0: 00\nCounter 1: 0\nTearing 1: 00\nCounter 2: 0\nTearing 2: 00\nPages total: 48\nPages read: 48\nPage 0: 04 BA FF C9\nPage 1: CA 4D 5D 80\nPage 2: 5A 48 00 00\nPage 3: E1 10 12 00\nPage 4: 01 03 A0 0C\nPage 5: 34 03 00 FE\nPage 6: 00 00 00 00\nPage 7: 00 00 00 00\nPage 8: 00 00 00 00\nPage 9: 00 00 00 00\nPage 10: 00 00 BE AF\nPage 11: 00 00 00 00\nPage 12: 00 00 00 00\nPage 13: 00 00 00 00\nPage 14: 00 00 00 00\nPage 15: 00 00 00 00\nPage 16: 00 00 00 00\nPage 17: 00 00 00 00\nPage 18: 00 00 00 00\nPage 19: 00 00 00 00\nPage 20: 00 00 00 00\nPage 21: 00 00 00 00\nPage 22: 00 00 00 00\nPage 23: 00 00 00 00\nPage 24: 00 00 00 00\nPage 25: 00 00 00 00\nPage 26: 00 00 00 00\nPage 27: 00 00 00 00\nPage 28: 00 00 00 00\nPage 29: 00 00 00 00\nPage 30: 00 00 00 00\nPage 31: 00 00 00 00\nPage 32: 00 00 00 00\nPage 33: 00 00 00 00\nPage 34: 00 00 00 00\nPage 35: 00 00 00 00\nPage 36: 00 00 00 00\nPage 37: 00 00 00 00\nPage 38: 00 00 00 00\nPage 39: 00 00 00 00\nPage 40: 00 00 00 00\nPage 41: 00 00 00 00\nPage 42: 05 00 00 00\nPage 43: 00 00 00 00\nPage 44: 00 00 00 00\nPage 45: 00 00 00 00\nPage 46: 00 00 00 00\nPage 47: 00 00 00 00\nFailed authentication attempts: 0\n"
+wait: 1172
+reader: 26/7
+card: 4400
+reader: 9320
+card: 8804BAFFC9
+reader: 93708804BAFFC93026
+card: 04DA17
+reader: 9520
+card: CA4D5D805A
+reader: 9570CA4D5D805A3916
+card: 00FE51
+wait: 60000
+reader: 60F832
+card: silence
+wait: 1172
+reader: 500057CD
+card: silence
+reader: 26/7
+card: 4400
+reader: 9320
+card: 8804BAFFC9
+reader: 93708804BAFFC93026
+card: 04DA17
+reader: 9520
+card: CA4D5D805A
+reader: 9570CA4D5D805A3916
+card: 00FE51
+wait: 60000
+reader: 1A004176
+card: AFCEAD373DB80EABF8EEB9
+wait: 1172
+reader: 500057CD
+card: silence
+reader: 26/7
+card: 4400
+reader: 9320
+card: 8804BAFFC9
+reader: 93708804BAFFC93026
+card: 04DA17
+reader: 9520
+card: CA4D5D805A
+reader: 9570CA4D5D805A3916
+card: 00FE51
+app: password wanted
+wait: 60000
+reader: 300002A8
+card: 04BAFFC9CA4D5D805A480000E1101200F567
+reader: 30018BB9
+card: CA4D5D805A480000E11012000103A00CD3EF
+reader: 3002108B
+card: 5A480000E11012000103A00C04BAFFC96EAD
+reader: 3003999A
+card: E11012000103A00C04BAFFC9CA4D5D804233
+reader: 300426EE
+card: 0103A00C04BAFFC9CA4D5D805A4800009573
+reader: 3005AFFF
+card: 00/4
+field: off
+wait: 1172
+reader: 26/7
+card: 4400
+reader: 9320
+card: 8804BAFFC9
+reader: 93708804BAFFC93026
+card: 04DA17
+reader: 9520
+card: CA4D5D805A
+reader: 9570CA4D5D805A3916
+card: 00FE51
+reader: 500057CD
+card: silence
+field: off
+ends: read
+protocol: NTAG/Ultralight
+name: Mifare Ultralight C
+uid: 04BAFFCA4D5D80
+saved: "Device type: NTAG/Ultralight\n# UID is common for all formats\nUID: 04 BA FF CA 4D 5D 80\n# ISO14443-3A specific data\nATQA: 00 44\nSAK: 00\n# NTAG/Ultralight specific data\nData format version: 2\nNTAG/Ultralight type: Mifare Ultralight C\nSignature: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nMifare version: 00 00 00 00 00 00 00 00\nCounter 0: 0\nTearing 0: 00\nCounter 1: 0\nTearing 1: 00\nCounter 2: 0\nTearing 2: 00\nPages total: 48\nPages read: 5\nPage 0: 04 BA FF C9\nPage 1: CA 4D 5D 80\nPage 2: 5A 48 00 00\nPage 3: E1 10 12 00\nPage 4: 01 03 A0 0C\nPage 5: 00 00 00 00\nPage 6: 00 00 00 00\nPage 7: 00 00 00 00\nPage 8: 00 00 00 00\nPage 9: 00 00 00 00\nPage 10: 00 00 00 00\nPage 11: 00 00 00 00\nPage 12: 00 00 00 00\nPage 13: 00 00 00 00\nPage 14: 00 00 00 00\nPage 15: 00 00 00 00\nPage 16: 00 00 00 00\nPage 17: 00 00 00 00\nPage 18: 00 00 00 00\nPage 19: 00 00 00 00\nPage 20: 00 00 00 00\nPage 21: 00 00 00 00\nPage 22: 00 00 00 00\nPage 23: 00 00 00 00\nPage 24: 00 00 00 00\nPage 25: 00 00 00 00\nPage 26: 00 00 00 00\nPage 27: 00 00 00 00\nPage 28: 00 00 00 00\nPage 29: 00 00 00 00\nPage 30: 00 00 00 00\nPage 31: 00 00 00 00\nPage 32: 00 00 00 00\nPage 33: 00 00 00 00\nPage 34: 00 00 00 00\nPage 35: 00 00 00 00\nPage 36: 00 00 00 00\nPage 37: 00 00 00 00\nPage 38: 00 00 00 00\nPage 39: 00 00 00 00\nPage 40: 00 00 00 00\nPage 41: 00 00 00 00\nPage 42: 00 00 00 00\nPage 43: 00 00 00 00\nPage 44: 00 00 00 00\nPage 45: 00 00 00 00\nPage 46: 00 00 00 00\nPage 47: 00 00 00 00\nFailed authentication attempts: 0\n"
+
+[ISO15693-3]
+card_file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO15693-3\nUID: E0 16 24 11 22 33 44 55\nDSFID: 01\nAFI: 02\nIC Reference: 03\nLock DSFID: true\nLock AFI: false\nBlock Count: 4\nBlock Size: 04\nData Content: 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F\nSecurity Status: 01 00 01 00\n"
+wait: 4202
+reader: 260100F60A
+card: 000155443322112416E0A60B
+reader: 022B26A3
+card: 000F55443322112416E0010203030395FA
+reader: 0220004750
+card: 00000102038094
+reader: 022001CE41
+card: 000405060749A4
+reader: 0220025573
+card: 0008090A0B12F5
+reader: 022003DC62
+card: 000C0D0E0FDBC5
+reader: 022C0003AB51
+card: 000100010014CA
+field: off
+ends: read
+protocol: ISO15693-3
+name: ISO15693-3 (Unknown)
+uid: E016241122334455
+saved: "Device type: ISO15693-3\n# UID is common for all formats\nUID: E0 16 24 11 22 33 44 55\n# ISO15693-3 specific data\n# Data Storage Format Identifier\nDSFID: 01\n# Application Family Identifier\nAFI: 02\n# IC Reference - Vendor specific meaning\nIC Reference: 03\n# Lock Bits\nLock DSFID: false\nLock AFI: false\n# Number of memory blocks, valid range = 1..256\nBlock Count: 4\n# Size of a single memory block, valid range = 01...20 (hex)\nBlock Size: 04\nData Content: 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F\n# Block Security Status: 01 = locked, 00 = not locked\nSecurity Status: 01 00 01 00\n"
+
+[SLIX]
+card_file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 02 00 11 22 33 44\nDSFID: 01\nAFI: 02\nIC Reference: 03\nLock DSFID: true\nLock AFI: false\nBlock Count: 4\nBlock Size: 04\nData Content: 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F\nSecurity Status: 01 00 01 00\nCapabilities: Default\nPassword Privacy: 11 22 33 44\nPassword Destroy: 55 66 77 88\nPassword EAS: 99 AA BB CC\nPrivacy Mode: false\nLock EAS: true\n"
+wait: 4202
+reader: 260100F60A
+card: 000144332211000204E06A24
+reader: 022B26A3
+card: 000F44332211000204E0010203030378FB
+reader: 0220004750
+card: 00000102038094
+reader: 022001CE41
+card: 000405060749A4
+reader: 0220025573
+card: 0008090A0B12F5
+reader: 022003DC62
+card: 000C0D0E0FDBC5
+reader: 022C0003AB51
+card: 000100010014CA
+app: password wanted
+field: off
+ends: read
+protocol: SLIX
+name: SLIX-S
+uid: E004020011223344
+saved: "Device type: SLIX\n# UID is common for all formats\nUID: E0 04 02 00 11 22 33 44\n# ISO15693-3 specific data\n# Data Storage Format Identifier\nDSFID: 01\n# Application Family Identifier\nAFI: 02\n# IC Reference - Vendor specific meaning\nIC Reference: 03\n# Lock Bits\nLock DSFID: false\nLock AFI: false\n# Number of memory blocks, valid range = 1..256\nBlock Count: 4\n# Size of a single memory block, valid range = 01...20 (hex)\nBlock Size: 04\nData Content: 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F\n# Block Security Status: 01 = locked, 00 = not locked\nSecurity Status: 01 00 01 00\n# SLIX specific data\n# SLIX capabilities field affects emulation modes. Possible options: Default, AcceptAllPasswords\nCapabilities: Default\n# Passwords are optional. If a password is omitted, a default value will be used\nPassword Read: 00 00 00 00\nPassword Write: 00 00 00 00\nPassword Privacy: 0F 0F 0F 0F\nPassword Destroy: 0F 0F 0F 0F\nPassword EAS: 00 00 00 00\nPrivacy Mode: false\n# SLIX Lock Bits\nLock EAS: false\n"
+
+[SLIX that hides, with its password]
+options: password 44332211
+card_file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: SLIX\nUID: E0 04 02 00 11 22 33 44\nDSFID: 01\nAFI: 02\nIC Reference: 03\nLock DSFID: true\nLock AFI: false\nBlock Count: 4\nBlock Size: 04\nData Content: 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F\nSecurity Status: 01 00 01 00\nCapabilities: Default\nPassword Privacy: 11 22 33 44\nPassword Destroy: 55 66 77 88\nPassword EAS: 99 AA BB CC\nPrivacy Mode: true\nLock EAS: true\n"
+wait: 4202
+reader: 260100F60A
+card: silence
+app: password wanted
+reader: 02B2048E3C
+card: 00010206FC
+wait: 100000
+reader: 02B30404453123134AC2
+card: 0078F0
+wait: 4202
+reader: 260100F60A
+card: 000144332211000204E06A24
+reader: 022B26A3
+card: 000F44332211000204E0010203030378FB
+reader: 0220004750
+card: 00000102038094
+reader: 022001CE41
+card: 000405060749A4
+reader: 0220025573
+card: 0008090A0B12F5
+reader: 022003DC62
+card: 000C0D0E0FDBC5
+reader: 022C0003AB51
+card: 000100010014CA
+field: off
+ends: read
+protocol: SLIX
+name: SLIX-S
+uid: E004020011223344
+saved: "Device type: SLIX\n# UID is common for all formats\nUID: E0 04 02 00 11 22 33 44\n# ISO15693-3 specific data\n# Data Storage Format Identifier\nDSFID: 01\n# Application Family Identifier\nAFI: 02\n# IC Reference - Vendor specific meaning\nIC Reference: 03\n# Lock Bits\nLock DSFID: false\nLock AFI: false\n# Number of memory blocks, valid range = 1..256\nBlock Count: 4\n# Size of a single memory block, valid range = 01...20 (hex)\nBlock Size: 04\nData Content: 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F\n# Block Security Status: 01 = locked, 00 = not locked\nSecurity Status: 01 00 01 00\n# SLIX specific data\n# SLIX capabilities field affects emulation modes. Possible options: Default, AcceptAllPasswords\nCapabilities: Default\n# Passwords are optional. If a password is omitted, a default value will be used\nPassword Read: 00 00 00 00\nPassword Write: 00 00 00 00\nPassword Privacy: 11 22 33 44\nPassword Destroy: 0F 0F 0F 0F\nPassword EAS: 00 00 00 00\nPrivacy Mode: false\n# SLIX Lock Bits\nLock EAS: false\n"
+card_after: "Device type: SLIX\n# UID is common for all formats\nUID: E0 04 02 00 11 22 33 44\n# ISO15693-3 specific data\n# Data Storage Format Identifier\nDSFID: 01\n# Application Family Identifier\nAFI: 02\n# IC Reference - Vendor specific meaning\nIC Reference: 03\n# Lock Bits\nLock DSFID: true\nLock AFI: false\n# Number of memory blocks, valid range = 1..256\nBlock Count: 4\n# Size of a single memory block, valid range = 01...20 (hex)\nBlock Size: 04\nData Content: 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F\n# Block Security Status: 01 = locked, 00 = not locked\nSecurity Status: 01 00 01 00\n# SLIX specific data\n# SLIX capabilities field affects emulation modes. Possible options: Default, AcceptAllPasswords\nCapabilities: Default\n# Passwords are optional. If a password is omitted, a default value will be used\nPassword Read: 00 00 00 00\nPassword Write: 00 00 00 00\nPassword Privacy: 11 22 33 44\nPassword Destroy: 55 66 77 88\nPassword EAS: 99 AA BB CC\nPrivacy Mode: false\n# SLIX Lock Bits\nLock EAS: true\n"
+
+[ISO14443-4A]
+card_file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n"
+wait: 1172
+reader: 26/7
+card: 4403
+reader: 9320
+card: 88041122BF
+reader: 937088041122BFB3F9
+card: 04DA17
+reader: 9520
+card: 33445580A2
+reader: 957033445580A29D9C
+card: 20FC70
+wait: 40000
+reader: E0803173
+card: 06757781028002F0
+field: off
+ends: read
+protocol: ISO14443-4A
+name: ISO14443-4A (Unknown)
+uid: 04112233445580
+saved: "Device type: ISO14443-4A\n# UID is common for all formats\nUID: 04 11 22 33 44 55 80\n# ISO14443-3A specific data\nATQA: 03 44\nSAK: 20\n# ISO14443-4A specific data\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n"
+
+[ISO14443-3A]
+card_file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-3A\nUID: DE AD BE EF\nATQA: 00 04\nSAK: 08\n"
+wait: 1172
+reader: 26/7
+card: 0400
+reader: 9320
+card: DEADBEEF22
+reader: 9370DEADBEEF22B99C
+card: 08B6DD
+field: off
+ends: read
+protocol: ISO14443-3A
+name: ISO14443-3A (Unknown)
+uid: DEADBEEF
+saved: "Device type: ISO14443-3A\n# UID is common for all formats\nUID: DE AD BE EF\n# ISO14443-3A specific data\nATQA: 00 04\nSAK: 08\n"
+
+[Type 4 Tag]
+card_file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: Type 4 Tag\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\nNDEF Data Size: 14\nNDEF Data: D1 01 0B 55 04 61 2E 65 78 61 6D 70 6C 65\n"
+wait: 1172
+reader: 26/7
+card: 4403
+reader: 9320
+card: 88041122BF
+reader: 937088041122BFB3F9
+card: 04DA17
+reader: 9520
+card: 33445580A2
+reader: 957033445580A29D9C
+card: 20FC70
+wait: 40000
+reader: E0803173
+card: 06757781028002F0
+wait: 1048576
+reader: 0290600000001498
+card: 02680039BB
+reader: 0390640000010000FF21
+card: 036800E5E1
+reader: 0200A4040C07D27600008501018949
+card: 029000F109
+reader: 0300A4020C02E1035AB9
+card: 0390002D53
+reader: 0200B00000026B7D
+card: 02000F90004445
+reader: 0300B000000FA5A2
+card: 03000F2000F600F60406E1040800000090006E3E
+reader: 0200A4020C02E1045A4C
+card: 029000F109
+reader: 0300B00000024079
+card: 03000E9000DC14
+reader: 0200B000020EB784
+card: 02D1010B5504612E6578616D706C6590001AD5
+wait: 1172
+reader: 500057CD
+card: silence
+field: off
+ends: read
+protocol: Type 4 Tag
+name: Type 4 Tag
+uid: 04112233445580
+saved: "Device type: Type 4 Tag\n# UID is common for all formats\nUID: 04 11 22 33 44 55 80\n# ISO14443-3A specific data\nATQA: 03 44\nSAK: 20\n# ISO14443-4A specific data\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n# Type 4 Tag specific data\nNDEF Data Size: 14\nNDEF Data: D1 01 0B 55 04 61 2E 65 78 61 6D 70 6C 65\n"
+opened_again: differs
+
+[Type 4 Tag that is written]
+options: write "Filetype: Flipper NFC device\nVersion: 4\nDevice type: Type 4 Tag\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\nNDEF Data Size: 9\nNDEF Data: D1 01 05 54 02 65 6E 68 69\n"
+card_file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: Type 4 Tag\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\nNDEF Data Size: 14\nNDEF Data: D1 01 0B 55 04 61 2E 65 78 61 6D 70 6C 65\n"
+wait: 1172
+reader: 26/7
+card: 4403
+reader: 9320
+card: 88041122BF
+reader: 937088041122BFB3F9
+card: 04DA17
+reader: 9520
+card: 33445580A2
+reader: 957033445580A29D9C
+card: 20FC70
+wait: 40000
+reader: E0803173
+card: 06757781028002F0
+wait: 1048576
+reader: 0290600000001498
+card: 02680039BB
+reader: 0390640000010000FF21
+card: 036800E5E1
+reader: 0200A4040C07D27600008501018949
+card: 029000F109
+reader: 0300A4020C02E1035AB9
+card: 0390002D53
+reader: 0200B00000026B7D
+card: 02000F90004445
+reader: 0300B000000FA5A2
+card: 03000F2000F600F60406E1040800000090006E3E
+reader: 0200A4020C02E1045A4C
+card: 029000F109
+reader: 0300D60000020009AAAA
+card: 0390002D53
+reader: 0200D6000209D101055402656E68697DE7
+card: 029000F109
+wait: 1172
+reader: 500057CD
+card: silence
+field: off
+ends: written
+card_after: "Device type: Type 4 Tag\n# UID is common for all formats\nUID: 04 11 22 33 44 55 80\n# ISO14443-3A specific data\nATQA: 03 44\nSAK: 20\n# ISO14443-4A specific data\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n# Type 4 Tag specific data\nNDEF Data Size: 9\nNDEF Data: D1 01 05 54 02 65 6E 68 69\n"

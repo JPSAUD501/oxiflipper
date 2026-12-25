@@ -49,11 +49,13 @@ void close_object(void);
 void open_list(const char* key);
 void close_list(void);
 void put_number(const char* key, int64_t value);
+/** NaN and the infinities become null. */
 void put_double(const char* key, double value);
 void put_bool(const char* key, bool value);
 void put_text(const char* key, const char* value);
 void put_bytes_as_text(const char* key, const void* bytes, size_t size);
 void put_hex(const char* key, const void* bytes, size_t size);
+void put_words(const char* key, const uint32_t* items, size_t count);
 void put_pulses(const char* key, const Pulses* pulses);
 
 // The card. It lives in memory, and only as long as the request.
@@ -66,10 +68,15 @@ extern bool imperial_units;
 /** How far the counter of a rolling code goes with each press: "Counter Incr." in the radio settings. */
 extern int32_t counter_step;
 
+/** The nonces of a MIFARE Classic come from the generator of its first years, which can be foretold. */
+extern bool weak_chance;
+
 void answer_badusb(Words* words);
 void answer_infrared(Words* words);
 void answer_format(Words* words);
 void answer_lfrfid(Words* words);
 void answer_subghz(Words* words);
 void answer_nfc(Words* words);
+void nfc_describe(Words* words);
+void answer_ibutton(Words* words);
 void answer_u2f(Words* words);

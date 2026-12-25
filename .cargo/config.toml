@@ -6,6 +6,8 @@ device-lint = "clippy --release --package oxiflipper-badusb --package oxiflipper
 screens = "run --quiet --package oxiflipper-simulator -- screens"
 gallery = "run --quiet --package oxiflipper-simulator -- gallery"
 brand = "run --quiet --package oxiflipper-simulator -- brand"
+# Our protocols against Momentum's own code. tools/oracle/README.md says what to build first.
+oracle = "test --no-fail-fast --test oracle --"
 protocol = "run --quiet --package oxiflipper-protocol-gen"
 
 [target.thumbv7em-none-eabihf]

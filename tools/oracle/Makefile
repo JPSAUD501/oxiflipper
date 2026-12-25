@@ -14,7 +14,7 @@ ABI := -m32 -msse2 -mfpmath=sse -funsigned-char -fshort-enums -fsingle-precision
 INCLUDES := -Ishim/furi -Ishim \
 	$(addprefix -I$(MOMENTUM)/, . furi lib lib/mlib lib/mbedtls/include lib/toolbox lib/flipper_format lib/infrared \
 	lib/infrared/encoder_decoder lib/infrared/worker lib/lfrfid lib/nfc lib/subghz targets/furi_hal_include \
-	targets/f7/furi_hal applications/services lib/ble_profile lib/libusb_stm32/inc targets/f7/ble_glue)
+	targets/f7/furi_hal applications/services applications/main/nfc lib/bit_lib lib/datetime lib/flipper_application lib/ble_profile lib/libusb_stm32/inc targets/f7/ble_glue)
 
 # What a variable holds before someone sets it, and how the code is laid out. No answer may depend on them.
 UNSET := pattern
@@ -38,7 +38,8 @@ SYSROOT := -nostdinc -isystem $(GCC)/include -isystem $(LIBC32)/usr/include \
 LIBRARIES := -B$(LIBC32)/usr/lib32 -L$(LIBC32)/usr/lib32 -B$(LIBC32)/$(GCC)/32 -L$(LIBC32)/$(GCC)/32
 endif
 
-NEEDS_A_RADIO := %/nxp_native_command.c %_poller.c %_poller_i.c %_poller_sync.c %_listener.c %_listener_i.c
+# They start a thread and wait for it.
+NEEDS_THREADS := %_poller_sync.c
 
 MOMENTUM_SOURCES := \
 	furi/core/string.c \
@@ -47,28 +48,44 @@ MOMENTUM_SOURCES := \
 	applications/main/bad_usb/helpers/ducky_script_keycodes.c \
 	targets/f7/furi_hal/furi_hal_usb_hid.c lib/ble_profile/extra_profiles/hid_profile.c \
 	lib/print/printf_tiny.c lib/print/wrappers.c \
-	lib/toolbox/float_tools.c lib/toolbox/hex.c lib/toolbox/strint.c \
+	lib/toolbox/args.c lib/toolbox/float_tools.c lib/toolbox/hex.c lib/toolbox/strint.c \
 	lib/toolbox/manchester_decoder.c lib/toolbox/manchester_encoder.c \
 	lib/toolbox/protocols/protocol_dict.c lib/bit_lib/bit_lib.c \
 	lib/subghz/environment.c lib/subghz/receiver.c lib/subghz/registry.c lib/subghz/subghz_keystore.c \
-	lib/subghz/transmitter.c \
+	lib/subghz/transmitter.c lib/subghz/subghz_file_encoder_worker.c \
 	lib/lfrfid/lfrfid_dict_file.c lib/lfrfid/tools/fsk_demod.c lib/lfrfid/tools/fsk_ocs.c lib/lfrfid/tools/iso_3166.c \
+	lib/lfrfid/tools/t5577.c lib/lfrfid/tools/em4305.c \
+	lib/ibutton/ibutton_key.c lib/ibutton/ibutton_protocols.c lib/toolbox/pretty_format.c \
 	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
+	lib/nfc/nfc_poller.c lib/nfc/nfc_listener.c lib/nfc/nfc_scanner.c lib/nfc/protocols/nfc_poller_defs.c \
+	lib/nfc/protocols/nfc_listener_defs.c lib/toolbox/keys_dict.c \
+	applications/main/nfc/helpers/mf_classic_key_cache.c applications/main/nfc/helpers/mf_ultralight_auth.c \
+	applications/main/nfc/helpers/slix_unlock.c applications/main/nfc/helpers/nfc_emv_parser.c \
+	applications/main/nfc/api/gallagher/gallagher_util.c applications/main/nfc/api/mosgortrans/mosgortrans_util.c \
+	applications/services/locale/locale.c lib/datetime/datetime.c \
 	lib/toolbox/bit_buffer.c lib/toolbox/simple_array.c \
 	applications/main/u2f/u2f.c applications/main/u2f/u2f_data.c applications/main/u2f/u2f_hid.c \
 	targets/f7/furi_hal/furi_hal_usb_u2f.c \
 	$(patsubst %, lib/mbedtls/library/%.c, aes asn1parse asn1write bignum bignum_core constant_time des ecdsa ecp \
 	ecp_curves md md5 platform_util sha1 sha256) \
-	$(patsubst $(MOMENTUM)/%, %, $(filter-out $(NEEDS_A_RADIO), $(wildcard $(addprefix $(MOMENTUM)/, \
+	$(patsubst $(MOMENTUM)/%, %, $(filter-out $(NEEDS_THREADS), $(wildcard $(addprefix $(MOMENTUM)/, \
 	lib/toolbox/stream/*.c \
 	lib/flipper_format/*.c \
 	lib/lfrfid/protocols/*.c \
+	lib/one_wire/*.c lib/ibutton/protocols/*.c lib/ibutton/protocols/*/*.c \
 	lib/nfc/helpers/*.c lib/nfc/protocols/*/*.c \
 	lib/subghz/blocks/*.c lib/subghz/protocols/*.c \
 	lib/infrared/encoder_decoder/*.c lib/infrared/encoder_decoder/*/*.c lib/infrared/signal/infrared_signal.c))))
 
+# These two make a plugin of their own for each kind of card.
+PLUGINS := applications/main/nfc/plugins/supported_cards
+MANY_IN_ONE := $(PLUGINS)/ndef.c $(PLUGINS)/saflok.c
+MOMENTUM_SOURCES += $(filter-out $(MANY_IN_ONE), $(patsubst $(MOMENTUM)/%, %, $(wildcard $(MOMENTUM)/$(PLUGINS)/*.c)))
+VARIANTS := ndef_mfc ndef_slix ndef_t4t ndef_ul saflok_mfc saflok_ul
+
 OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, $(wildcard src/*.c shim/*.c))
-THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES))
+THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES)) \
+	$(VARIANTS:%=$(OBJECTS)/variants/%.o)
 
 .PHONY: record
 $(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o
@@ -90,8 +107,40 @@ $(OBJECTS)/theirs/%.o: $(MOMENTUM)/%.c Makefile
 	@mkdir -p $(@D)
 	@gcc $(THEIRS) $(SYSROOT) -MMD -c $< -o $@
 
+# On the Flipper each plugin is a file of its own, so they use the same names for different things.
+# The other names are the compiler's own, and shared.
+ONLY_ITS_ENTRY := objcopy --wildcard --keep-global-symbol='*_plugin_ep' --keep-global-symbol='__x86.*'
+
+$(OBJECTS)/theirs/$(PLUGINS)/%.o: $(MOMENTUM)/$(PLUGINS)/%.c Makefile
+	@mkdir -p $(@D)
+	@gcc $(THEIRS) $(SYSROOT) -MMD -c $< -o $@
+	@$(ONLY_ITS_ENTRY) $@
+
+# As application.fam does: the plugin, its kind, and the name that says which kind the file is compiled for.
+define VARIANT
+$(OBJECTS)/variants/$(1)_$(2).o: $(MOMENTUM)/$(PLUGINS)/$(1).c Makefile
+	@mkdir -p $$(@D)
+	@gcc $$(THEIRS) $$(SYSROOT) -D$(3) -D$(1)_plugin_ep=$(1)_$(2)_plugin_ep -MMD -c $$< -o $$@
+	@$$(ONLY_ITS_ENTRY) $$@
+endef
+$(eval $(call VARIANT,ndef,mfc,NDEF_PROTO=NDEF_PROTO_MFC))
+$(eval $(call VARIANT,ndef,slix,NDEF_PROTO=NDEF_PROTO_SLIX))
+$(eval $(call VARIANT,ndef,t4t,NDEF_PROTO=NDEF_PROTO_T4T))
+$(eval $(call VARIANT,ndef,ul,NDEF_PROTO=NDEF_PROTO_UL))
+$(eval $(call VARIANT,saflok,mfc,SL_PROTO=SL_PROTO_MFC))
+$(eval $(call VARIANT,saflok,ul,SL_PROTO=SL_PROTO_UL))
+
 # It mixes the start of a cipher with ARM instructions. The shim's cipher does not look at it.
 $(OBJECTS)/theirs/lib/subghz/subghz_keystore.o: THEIRS += -Dasm= '-Dvolatile(...)='
+
+# On the Flipper, a header of the radio brings furi.h before it is needed.
+$(OBJECTS)/theirs/lib/subghz/subghz_file_encoder_worker.o: THEIRS += -include furi.h
+
+# A Flipper is built without the checks of the strings, and one plugin asks for more letters than a number has.
+$(OBJECTS)/theirs/furi/core/string.o: THEIRS += -DNDEBUG
+
+# These use a variable that never changes where C wants a constant, which gcc only takes when it optimizes.
+$(OBJECTS)/theirs/$(PLUGINS)/banapass.o $(OBJECTS)/variants/ndef_%.o: THEIRS += -O1
 
 # The parities of a Pyramid card come from memory that is not part of the card, and change from run to run (see the README).
 # This is the only file that we correct, so that the card has the parities it is meant to have.

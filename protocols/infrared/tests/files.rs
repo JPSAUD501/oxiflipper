@@ -99,6 +99,7 @@ fn ours(case: &Case) -> Option<(&'static [&'static str], Error)> {
         "an address of five bytes" => (&[B], 7, Fault::TooMany),
         "no command" => (&[B], 7, Fault::Missing("command")),
         "a duty cycle that is not a number" => (&[B], 7, Fault::NotNumber),
+        "a duty cycle that is nan" => (&["\"A\" 38000 0.33", "100 -200 300", B], 0, Fault::Unknown),
         "a negative timing" => (&[B], 8, Fault::NotNumber),
         "a timing larger than 32 bits" => (&[B], 8, Fault::OutOfRange),
         "no timings" => (&[B], 8, Fault::TooFew),

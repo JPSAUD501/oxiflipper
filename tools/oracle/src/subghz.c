@@ -1,16 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
-#include "oracle.h"
+#include "subghz.h"
 
-#include <flipper_format/flipper_format_i.h>
 #include <math.h>
 #include <string.h>
 #include <subghz/blocks/custom_btn.h>
 #include <subghz/protocols/keeloq_common.h>
 #include <subghz/protocols/protocol_items.h>
 #include <subghz/protocols/public_api.h>
-#include <subghz/receiver.h>
 #include <subghz/subghz_keystore_i.h>
-#include <subghz/transmitter.h>
 
 #define KEYS_PATH    "/ext/keys"
 #define NICE_PATH    "/ext/nice"
@@ -69,7 +66,7 @@ static const char NICE_TABLE[] =
 static const char ALUTECH_TABLE[] =
     TABLE("6AF37BE054761032A1B2C3D4ECA864215E6F708192A3B4C513579BDF00000000");
 
-static SubGhzEnvironment* environment;
+SubGhzEnvironment* environment;
 static SubGhzReceiver* receiver;
 
 static void start(void) {
@@ -87,13 +84,13 @@ static void start(void) {
 }
 
 // The place where it was heard goes into the file. The app writes "nan" when it has none.
-static SubGhzRadioPreset* preset(void) {
+SubGhzRadioPreset* preset(void) {
     static SubGhzRadioPreset preset = {.frequency = 433920000, .latitude = NAN, .longitude = NAN};
     preset.name = furi_string_alloc_set("AM650");
     return &preset;
 }
 
-static void put_file(const char* key, FlipperFormat* file) {
+void put_file(const char* key, FlipperFormat* file) {
     Stream* stream = flipper_format_get_raw_stream(file);
     size_t size = stream_size(stream);
     uint8_t* bytes = malloc(size + 1);
@@ -103,7 +100,7 @@ static void put_file(const char* key, FlipperFormat* file) {
 
 // In the order of the app: it saves, then writes the line of the list, and then what a person reads. That matters, since
 // some protocols work out their fields in one of these and only show them in the next.
-static void put_heard(SubGhzProtocolDecoderBase* decoder, size_t pulse) {
+void put_heard(SubGhzProtocolDecoderBase* decoder, size_t pulse) {
     FuriString* text = furi_string_alloc();
     FlipperFormat* file = flipper_format_string_alloc();
 
@@ -137,7 +134,7 @@ static void on_heard_alone(SubGhzProtocolDecoderBase* decoder, void* context) {
     decoder->protocol->decoder->reset(decoder);
 }
 
-static SubGhzProtocolDecoderBase* decoder_of(const char* name) {
+SubGhzProtocolDecoderBase* decoder_of(const char* name) {
     SubGhzProtocolDecoderBase* decoder = subghz_receiver_search_decoder_base_by_name(receiver, name);
     if(!decoder) refuse("there is no protocol %s", name);
     return decoder;
@@ -166,8 +163,7 @@ static void decode(Words* words) {
     close_list();
 }
 
-/** The next word is a `.sub` file. Gives the name of its protocol too. */
-static FlipperFormat* next_file(Words* words, FuriString* protocol) {
+FlipperFormat* next_file(Words* words, FuriString* protocol) {
     Word text = next_word(words);
     FlipperFormat* file = flipper_format_string_alloc();
     Stream* stream = flipper_format_get_raw_stream(file);
@@ -177,9 +173,7 @@ static FlipperFormat* next_file(Words* words, FuriString* protocol) {
     return file;
 }
 
-// What a person reads after opening a file. The app does this before it sends, too, and that changes what is sent: it
-// is how the library learns which button the remote has.
-static void open_file(FlipperFormat* file, SubGhzProtocolDecoderBase* decoder) {
+void open_file(FlipperFormat* file, SubGhzProtocolDecoderBase* decoder) {
     FuriString* text = furi_string_alloc();
     SubGhzProtocolStatus status = subghz_protocol_decoder_base_deserialize(decoder, file);
     put_number("status", status);
@@ -199,15 +193,11 @@ static void show(Words* words) {
     put_file("saved", saved);
 }
 
-// The app writes this into the file before it sends, and takes it out before it saves (subghz_txrx_tx_start and
-// subghz_save_protocol_to_file). A file without it is sent far fewer times.
-static const uint32_t REPEAT_OF_THE_APP = 200;
-
 static void encode(Words* words) {
     FuriString* name = furi_string_alloc();
     FlipperFormat* file = next_file(words, name);
     const char* protocol = furi_string_get_cstr(name);
-    uint8_t button = more_words(words) ? next_number_between(words, 0, UINT8_MAX) : 0;
+    uint8_t button = more_words(words) ? next_number_between(words, SUBGHZ_CUSTOM_BTN_OK, SUBGHZ_CUSTOM_BTN_RIGHT) : 0;
     if(more_words(words)) counter_step = next_number_between(words, INT32_MIN, INT32_MAX);
 
     open_object("opened");
@@ -225,7 +215,7 @@ static void encode(Words* words) {
         return;
     }
     flipper_format_rewind(file);
-    flipper_format_insert_or_update_uint32(file, "Repeat", &REPEAT_OF_THE_APP, 1);
+    flipper_format_insert_or_update_uint32(file, "Repeat", &(uint32_t){REPEAT_OF_THE_APP}, 1);
     SubGhzProtocolStatus status = subghz_transmitter_deserialize(transmitter, file);
     put_number("status", status);
 
@@ -391,6 +381,14 @@ void answer_subghz(Words* words) {
         decode(words);
     } else if(strcmp(question, "encode") == 0) {
         encode(words);
+    } else if(strcmp(question, "use") == 0) {
+        subghz_use(words);
+    } else if(strcmp(question, "play") == 0) {
+        subghz_play(words);
+    } else if(strcmp(question, "capture") == 0) {
+        subghz_capture(words);
+    } else if(strcmp(question, "binraw") == 0) {
+        subghz_binraw(words);
     } else if(strcmp(question, "show") == 0) {
         show(words);
     } else if(strcmp(question, "create") == 0) {
