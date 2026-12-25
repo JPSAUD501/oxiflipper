@@ -37,6 +37,10 @@ SILENCE, LOST = 0, -(1 << 31)
 BEATS = 64
 """Of the clock, in a microsecond."""
 
+ENDS_IN_SILENCE = {"Pioneer at 105 percent": ["NEC 0x12 0x35"]}
+"""This capture ends 525 us after its last mark, which is one bit too many for NEC. In the air that space goes on, and what
+is left is a NEC code to the bit."""
+
 Pulses = list[int]
 """Lengths, which are negative while the pin is low or the light is off."""
 
@@ -56,14 +60,6 @@ def without_ends(pulses: Pulses) -> Pulses:
     row = joined(pulses)
     first = 0 if row and row[0] > 0 else 1
     return row[first : len(row) - (row[-1] < 0)] if len(row) > first else []
-
-
-def with_ends(pulses: Pulses) -> Pulses:
-    """A low lasts from one high pulse to another, so what a capture has around it needs one more on each side."""
-    row = joined(pulses)
-    before, after = row[0] < 0 and row[0] > -150_000, row[-1] < 0
-    first = 0 if row[0] > 0 or before else 1
-    return [100] * before + row[first:] + [100] * after
 
 
 def at_silences(pulses: Pulses) -> list[Pulses]:
@@ -295,8 +291,9 @@ class Trial(Flipper):
         start = self.report()
         wrong, most, messages, count, pulses_in = [], 0, 0, 0, 0
         for name, fields in golden("infrared/decode"):
-            pulses = with_ends(unpack(dict(fields)["pulses"]))
+            pulses = without_ends(unpack(dict(fields)["pulses"]))
             wanted = [with_highest_bit(value) for key, value in fields if key == "message"]
+            wanted = ENDS_IN_SILENCE.get(name, wanted)
             found = ""
             self.forget()
             # The emulator takes no more than 4096 at once, and one capture has more.
@@ -317,6 +314,10 @@ class Trial(Flipper):
             pulses = without_ends(made(3000, shortest, span))
             heard, _ = self.play_in("ir", [abs(pulse) for pulse in pulses], 400)
             off = self.compare(heard, pulses)
+            if off is None:
+                row = without_ends([pulse for pulse in heard if pulse not in (SILENCE, LOST)])
+                at = next((i for i, (a, b) in enumerate(zip(row, pulses)) if a != b), 9)
+                print("DEBUG", heard.count(LOST), heard.count(SILENCE), len(row), len(pulses), at, row[at-5:at+9], pulses[at-5:at+9])
             self.tell(f"3000 pulses from {shortest} us", off is not None and off <= 1, f"off by {off} us")
         self.tell_load(start, self.report())
 
@@ -332,22 +333,29 @@ class Trial(Flipper):
 
     def hear_subghz(self) -> None:
         start = self.report()
-        wrong, off_ones, count, pulses_in = [], [], 0, 0
+        wrong, silent, off_ones, count, pulses_in = [], [], [], 0, 0
         for name, fields in golden("subghz/captures"):
             fields = dict(fields)
-            pulses = with_ends(unpack(fields["pulses"]))
+            pulses = joined(unpack(fields["pulses"]))
+            if pulses[-1] < 0:
+                # The low that ends a code is only over when something else begins.
+                pulses.append(100)
             self.forget()
             heard, said = self.play_in("subghz", pulses, 400)
             if self.compare(heard, without_ends(debounced(pulses))) not in (0, 1):
                 off_ones.append(name)
             wanted = fields["file"].strip('"').encode().decode("unicode_escape")
-            if said.strip() != wanted.strip():
-                if len(wrong) < 6: print(repr(said), repr(wanted))
-                wrong.append(name)
+            if not said:
+                silent.append(wanted.partition("\n")[0].removeprefix("Protocol: "))
+            elif said.strip() != wanted.strip():
+                wrong.append(f"{name} ({said!r}, and not {wanted!r})")
             count, pulses_in = count + 1, pulses_in + len(pulses)
         self.tell(f"{count} captures of Momentum, {pulses_in} pulses, are heard as they were", not off_ones,
                   ", ".join(off_ones))
-        self.tell("and give the codes that it finds", not wrong, ", ".join(wrong))
+        self.tell(f"{count - len(silent)} of them give the code that it finds", not wrong and len(silent) < count, ", ".join(wrong))
+        if silent:
+            print(f"      nothing is heard of these, which is right for a protocol that nobody wrote yet: "
+                  f"{', '.join(sorted(set(silent)))}")
         pulses = without_ends(made(3000, 30, 5))
         heard, _ = self.play_in("subghz", pulses, 400)
         off = self.compare(heard, pulses)

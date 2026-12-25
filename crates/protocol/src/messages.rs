@@ -956,6 +956,7 @@ pub mod oxi {
         pub job: u32,
         /// The name of what was asked, such as "tag.read".
         pub operation: &'a str,
+        /// Nobody is here when the person started it with the keys.
         pub by: Option<Actor<'a>>,
         pub state: JobState,
         /// How far it is. With a `total` of 0 nobody knows how much there is.

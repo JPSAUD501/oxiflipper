@@ -1,0 +1,334 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use core::future::poll_fn;
+use core::ops::{ControlFlow, Range};
+
+use oxiflipper_files::{self as text, Line, Part, Piece, Reader, Writer};
+use oxiflipper_storage::{Error, File, Info, Place, Space, System};
+
+use crate::{Answer, Ask, Card, Folder, Listed, Path, ROOM};
+
+/// An answer that belongs to another question. No [`Card`] gives one.
+const MIXED_UP: Error = Error::Corrupt;
+
+/// The files of the card, for one job.
+///
+/// Dropping any call at any point leaves the card as if it was done or was never made.
+pub struct Files<'p> {
+    card: &'p dyn Card,
+}
+
+impl<'p> Files<'p> {
+    /// Each [`Card`] serves one of these at a time.
+    pub const fn new(card: &'p dyn Card) -> Self {
+        Self { card }
+    }
+
+    async fn ask(&mut self, ask: Ask<'_>) -> Result<Answer, Error> {
+        wait(self.card, ask).await
+    }
+
+    /// Nothing stays open, so there is no call to close a file.
+    pub async fn open(&mut self, path: Path<'_>) -> Result<File, Error> {
+        match self.ask(Ask::Open(path)).await? {
+            Answer::File(file) => Ok(file),
+            _ => Err(MIXED_UP),
+        }
+    }
+
+    /// Makes an empty file, to write to while something goes on. What is known as a whole is better [saved](Self::save).
+    pub async fn create(&mut self, path: Path<'_>) -> Result<File, Error> {
+        let mut answer = self.ask(Ask::Create(path)).await;
+        if answer.as_ref().is_err_and(|error| *error == Error::NotFound) {
+            self.make(path.folder()).await?;
+            answer = self.ask(Ask::Create(path)).await;
+        }
+        match answer? {
+            Answer::File(file) => Ok(file),
+            _ => Err(MIXED_UP),
+        }
+    }
+
+    pub async fn stat(&mut self, path: Path<'_>) -> Result<Info, Error> {
+        match self.ask(Ask::Stat(path)).await? {
+            Answer::Info(info) => Ok(info),
+            _ => Err(MIXED_UP),
+        }
+    }
+
+    /// Goes through a folder, in the order of the card, from a place on. `each` breaks when it has no use for an entry
+    /// anymore, and the list then goes on with that same one from the place that this gives. `None` is the end.
+    pub async fn list(
+        &mut self,
+        folder: Path<'_>,
+        from: Place,
+        mut each: impl FnMut(Listed<'_>) -> ControlFlow<()>,
+    ) -> Result<Option<Place>, Error> {
+        let mut from = from;
+        loop {
+            let mut is_over = false;
+            let mut one = |listed: Listed<'_>| {
+                let flow = each(listed);
+                is_over = flow.is_break();
+                flow
+            };
+            let Answer::Next(next) = self.ask(Ask::List { folder, from, each: &mut one }).await? else {
+                return Err(MIXED_UP);
+            };
+            match next {
+                Some(place) if !is_over => from = place,
+                next => return Ok(next),
+            }
+        }
+    }
+
+    /// Reads from a place of a file, and gives how much it was. It is less than there is room for only at the end.
+    pub async fn read(&mut self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
+        read(self.card, file, at, into).await
+    }
+
+    /// Reads a text line by line, from a place on, until its end or until `each` breaks. It uses the memory of the desk,
+    /// so the job only has the room for one line.
+    pub async fn read_text<T>(
+        &mut self,
+        file: &mut File,
+        from: text::Place,
+        mut each: impl FnMut(Part<'_>) -> ControlFlow<T>,
+    ) -> Result<ControlFlow<T>, Error> {
+        let mut reader = Reader::<256>::at(from);
+        let mut at = u64::from(from.offset);
+        loop {
+            let mut flow = ControlFlow::Continue(());
+            let mut into = |mut bytes: &[u8]| {
+                while flow.is_continue()
+                    && let Some(part) = reader.next(&mut bytes)
+                {
+                    flow = each(part);
+                }
+            };
+            let answer = self.ask(Ask::Read { file, at, room: ROOM, into: &mut into }).await?;
+            let Answer::Count(count) = answer else { return Err(MIXED_UP) };
+            if flow.is_break() {
+                return Ok(flow);
+            }
+            if count == 0 {
+                return Ok(reader.finish().map_or(ControlFlow::Continue(()), each));
+            }
+            at += count as u64;
+        }
+    }
+
+    /// Writes to a place of a file. It can end after a part of the bytes, when the card is pulled out or this is dropped.
+    pub async fn write(&mut self, file: &mut File, at: u64, bytes: &[u8]) -> Result<(), Error> {
+        for (piece, bytes) in bytes.chunks(ROOM).enumerate() {
+            let at = at.checked_add((piece * ROOM) as u64).ok_or(Error::TooLarge)?;
+            self.ask(Ask::Write { file, at, fill: &mut |room| copy(bytes, room) }).await?;
+        }
+        Ok(())
+    }
+
+    /// Takes away what the file has after this size.
+    pub async fn shorten(&mut self, file: &mut File, size: u64) -> Result<(), Error> {
+        self.ask(Ask::Shorten { file, size }).await.map(drop)
+    }
+
+    /// Makes a folder in one that is there. The folder of the area is made when it is missing.
+    pub async fn make_folder(&mut self, path: Path<'_>) -> Result<(), Error> {
+        let answer = self.ask(Ask::MakeFolder(path)).await;
+        if answer.as_ref().is_err_and(|error| *error == Error::NotFound) {
+            self.make(path.folder()).await?;
+            return self.ask(Ask::MakeFolder(path)).await.map(drop);
+        }
+        answer.map(drop)
+    }
+
+    async fn make(&mut self, folder: Folder) -> Result<(), Error> {
+        for folder in folder.way() {
+            match self.ask(Ask::MakeFolder(folder.itself())).await {
+                Ok(_) | Err(Error::Exists) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    /// Deletes a file, or a folder that has nothing in it.
+    pub async fn delete(&mut self, path: Path<'_>) -> Result<(), Error> {
+        named(path)?;
+        self.ask(Ask::Delete(path)).await.map(drop)
+    }
+
+    /// Gives a file or folder another name or another place. Nothing may have that name yet.
+    pub async fn rename(&mut self, from: Path<'_>, to: Path<'_>) -> Result<(), Error> {
+        named(from)?;
+        self.ask(Ask::Rename { from, to }).await.map(drop)
+    }
+
+    /// As [`Files::rename`], for a file that may take the place of another file.
+    pub async fn replace(&mut self, from: Path<'_>, to: Path<'_>) -> Result<(), Error> {
+        named(from)?;
+        self.ask(Ask::Replace { from, to }).await.map(drop)
+    }
+
+    /// Starts to save a file, new or in the place of the one with this name. That one stays as it is until the new one
+    /// is whole. The folder of the area is made when it is missing.
+    pub async fn save(&mut self, path: Path<'_>) -> Result<Saving<'_>, Error> {
+        let mut answer = self.ask(Ask::Save(path)).await;
+        if answer.as_ref().is_err_and(|error| *error == Error::NotFound) {
+            self.make(path.folder()).await?;
+            answer = self.ask(Ask::Save(path)).await;
+        }
+        answer?;
+        Ok(Saving { card: self.card, is_over: false })
+    }
+}
+
+/// The folder of the area is not for a job to delete or to give another name.
+fn named(path: Path<'_>) -> Result<(), Error> {
+    if path.rest().is_empty() { Err(Error::Protected) } else { Ok(()) }
+}
+
+fn copy(bytes: &[u8], room: &mut [u8]) -> usize {
+    room.iter_mut().zip(bytes).map(|(place, byte)| *place = *byte).count()
+}
+
+async fn read(card: &dyn Card, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
+    let mut done = 0;
+    while let room = into.len() - done
+        && room > 0
+    {
+        let place = at.checked_add(done as u64).ok_or(Error::TooLarge)?;
+        let mut keep = |bytes: &[u8]| done += copy(bytes, into.get_mut(done..).unwrap_or_default());
+        let Answer::Count(count) = wait(card, Ask::Read { file, at: place, room, into: &mut keep }).await? else {
+            return Err(MIXED_UP);
+        };
+        if count == 0 {
+            break;
+        }
+    }
+    Ok(done)
+}
+
+/// Waits for the answer, and takes the question back when this is dropped.
+async fn wait(card: &dyn Card, ask: Ask<'_>) -> Result<Answer, Error> {
+    struct Waiting<'c>(Option<&'c dyn Card>);
+    impl Drop for Waiting<'_> {
+        fn drop(&mut self) {
+            if let Some(card) = self.0 {
+                card.give_up();
+            }
+        }
+    }
+
+    let mut ask = ask;
+    let mut waiting = Waiting(Some(card));
+    let answer = poll_fn(|cx| card.poll_ask(cx, &mut ask)).await;
+    waiting.0 = None;
+    answer
+}
+
+/// A file on its way to the card. It is there whole once it is [finished](Self::finish), and not at all before.
+///
+/// Until then no other file can be asked for, so a job has at hand what it saves. When this or a call of it is dropped,
+/// nothing is saved.
+#[must_use = "nothing is saved until it is finished"]
+pub struct Saving<'f> {
+    card: &'f dyn Card,
+    is_over: bool,
+}
+
+impl Saving<'_> {
+    pub async fn write(&mut self, bytes: &[u8]) -> Result<(), Error> {
+        for bytes in bytes.chunks(ROOM) {
+            wait(self.card, Ask::Append(&mut |room| copy(bytes, room))).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn write_text<'a>(&mut self, lines: impl IntoIterator<Item = Line<'a>>) -> Result<(), Error> {
+        let mut writer = Writer::new(lines);
+        loop {
+            let mut count = 0;
+            let mut fill = |room: &mut [u8]| {
+                count = writer.fill(room);
+                count
+            };
+            wait(self.card, Ask::Append(&mut fill)).await?;
+            if count < ROOM {
+                return Ok(());
+            }
+        }
+    }
+
+    /// Copies a part of another file.
+    pub async fn copy(&mut self, file: &mut File, range: Range<u64>) -> Result<(), Error> {
+        wait(self.card, Ask::Copy { file, range }).await.map(drop)
+    }
+
+    /// Makes a file again from the one that exists, with what changed in it.
+    pub async fn write_pieces<'a>(
+        &mut self,
+        old: &mut File,
+        pieces: &mut impl Iterator<Item = Piece<'a>>,
+    ) -> Result<(), Error> {
+        for piece in pieces {
+            match piece {
+                Piece::Old(range) => self.copy(old, range.start.into()..range.end.into()).await?,
+                Piece::New(line) => self.write_text([line]).await?,
+            }
+        }
+        Ok(())
+    }
+
+    /// Reads from another file on the way.
+    pub async fn read(&mut self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
+        read(self.card, file, at, into).await
+    }
+
+    /// The file is there.
+    pub async fn finish(mut self) -> Result<(), Error> {
+        let answer = wait(self.card, Ask::Finish).await;
+        self.is_over = true;
+        answer.map(drop)
+    }
+}
+
+impl Drop for Saving<'_> {
+    fn drop(&mut self) {
+        if !self.is_over {
+            self.card.give_up();
+        }
+    }
+}
+
+/// The card itself, for whoever looks after it.
+pub struct Slot<'p> {
+    card: &'p dyn Card,
+}
+
+impl<'p> Slot<'p> {
+    pub const fn new(card: &'p dyn Card) -> Self {
+        Self { card }
+    }
+
+    /// Finds the files of the card that is in the slot.
+    pub async fn mount(&mut self) -> Result<System, Error> {
+        match wait(self.card, Ask::Mount).await? {
+            Answer::System(system) => Ok(system),
+            _ => Err(MIXED_UP),
+        }
+    }
+
+    /// Completes what goes on, and lets go of the card, for the person to take it out.
+    pub async fn unmount(&mut self) -> Result<(), Error> {
+        wait(self.card, Ask::Unmount).await.map(drop)
+    }
+
+    /// How large the card is, and how much of it is free. The first time this can take seconds.
+    pub async fn space(&mut self) -> Result<Space, Error> {
+        match wait(self.card, Ask::Space).await? {
+            Answer::Space(space) => Ok(space),
+            _ => Err(MIXED_UP),
+        }
+    }
+}

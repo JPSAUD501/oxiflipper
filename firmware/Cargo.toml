@@ -35,10 +35,12 @@ oxiflipper-subghz = { path = "../protocols/subghz" }
 oxiflipper-turns.workspace = true
 oxiflipper-ui.workspace = true
 
-# What the examples need beside the firmware.
+# What only the examples use.
 [dev-dependencies]
 oxiflipper-files.workspace = true
+oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
+oxiflipper-modules.workspace = true
 
 [lints]
 workspace = true
