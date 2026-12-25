@@ -3,6 +3,8 @@
   "description": "Sends something that is saved: a button of a remote, or a signal.",
   "effect": "SENDS",
   "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "send",
   "inputSchema": {
     "type": "object",
     "properties": {

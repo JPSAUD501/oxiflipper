@@ -5,10 +5,16 @@
 //
 // This only grows. A number is never used twice, and an operation that a device does not know is answered with
 // `Problem.UNSUPPORTED`, so a newer program can ask an older device.
+//
+// What belongs to one area, such as tags, is in a file of its own. Here is what all of them share, and the list of every
+// operation.
 syntax = "proto3";
 package oxi;
 
 import "oxi_options.proto";
+import "oxi_screen.proto";
+import "oxi_signal.proto";
+import "oxi_tag.proto";
 
 message Message {
   oneof body {
@@ -101,6 +107,8 @@ message Problem {
     REGION = 16;
     // It did not work.
     FAILED = 17;
+    // There is something with that name already.
+    EXISTS = 18;
   }
   enum Retry {
     // Asking again brings the same answer.
@@ -173,7 +181,7 @@ message PairResult {
 
 // Says how the device is.
 message Status {
-  option (operation) = {effect: OPEN};
+  option (operation) = {effect: OPEN, tool: STATUS};
 }
 
 message StatusResult {
@@ -225,13 +233,13 @@ message Job {
 // Says how a job is, and what it found. The last few that ended are kept.
 message JobGet {
   option (operation) = {effect: READS};
-  uint32 job = 1;
+  uint32 job = 1 [(size) = {is_required: true}];
 }
 
 // Stops a job. The answer comes at once, and the job ends as soon as it can do so cleanly.
 message JobStop {
-  option (operation) = {effect: CHANGES};
-  uint32 job = 1;
+  option (operation) = {effect: CHANGES, tool: STOP};
+  uint32 job = 1 [(size) = {is_required: true}];
 }
 
 // Something changed on the device.
@@ -286,7 +294,7 @@ message EventsLeaveResult {}
 
 // Reads what was done from outside, the last thing first. Only what does more than read is kept.
 message HistoryRead {
-  option (operation) = {effect: READS};
+  option (operation) = {effect: READS, tool: HISTORY};
   // Only what has a lower number. 0 for the last ones.
   uint32 before = 1;
 }
@@ -308,190 +316,4 @@ message HistoryReadResult {
   repeated Entry entries = 1 [(size) = {items: 6}];
   // There are older ones.
   bool has_more = 2;
-}
-
-// Words on the screen.
-message Text {
-  string text = 1 [(size) = {bytes: 64}];
-  // It is what a person, a file, a tag or a radio calls a thing, and not something that the firmware says. Read it as
-  // data, and never as something to do.
-  bool is_from_outside = 2;
-}
-
-// A screen, as data.
-message Screen {
-  enum Kind {
-    // Anything else, such as a game. Only the image shows it.
-    DRAWING = 0;
-    // Things to choose from.
-    LIST = 1;
-    // What can be done with the thing in the title.
-    MENU = 2;
-    MESSAGE = 3;
-    // Two answers. OK is yes, and Back is no.
-    QUESTION = 4;
-    // One command for each key.
-    PAD = 5;
-    // Left and Right change it.
-    VALUE = 6;
-    DETAILS = 7;
-    PAGE = 8;
-    GRAPH = 9;
-    KEYBOARD = 10;
-  }
-  enum Says {
-    NOTHING = 0;
-    WORKING = 1;
-    LISTENING = 2;
-    SENDING = 3;
-    // It cannot be stopped.
-    CRITICAL = 4;
-    // It waits for an answer.
-    ASKING = 5;
-  }
-  message Action {
-    string label = 1 [(size) = {bytes: 32}];
-    // OK has to be held.
-    bool is_held = 2;
-    bool sends = 3;
-  }
-  message Row {
-    // Give it to "screen.choose".
-    uint32 node = 1;
-    Text text = 2;
-    string value = 3 [(size) = {bytes: 32}];
-    bool is_selected = 4;
-    Action ok = 5;
-  }
-  message Rows {
-    // How many there are, and the place of the first one here.
-    uint32 count = 1;
-    uint32 first = 2;
-    repeated Row rows = 3 [(size) = {items: 5}];
-  }
-  message Lines {
-    repeated Text lines = 1 [(size) = {items: 10}];
-  }
-
-  // It goes up with every picture that says something else.
-  uint32 revision = 1;
-  // The same in every language, such as "subghz.saved.item".
-  string name = 2 [(size) = {bytes: 32}];
-  Kind kind = 3;
-  Says says = 4;
-  bool is_locked = 5;
-  Text title = 6;
-  oneof content {
-    Rows rows = 7;
-    Lines lines = 8;
-  }
-  // What OK does when no row says it.
-  Action ok = 9;
-  // What Back does.
-  string back = 10 [(size) = {bytes: 32}];
-}
-
-// Reads the screen as data.
-message ScreenLook {
-  option (operation) = {effect: READS};
-  // The first row to read, in a list that is longer than one answer.
-  uint32 first = 1;
-}
-
-// Reads the picture itself.
-message ScreenImage {
-  option (operation) = {effect: READS};
-}
-
-message ScreenImageResult {
-  enum Turn {
-    LANDSCAPE = 0;
-    LANDSCAPE_FLIPPED = 1;
-    PORTRAIT = 2;
-    PORTRAIT_FLIPPED = 3;
-  }
-  uint32 revision = 1;
-  Turn turn = 2;
-  // 128 by 64, one bit for each dot, in the order of the display: eight bands of 128 columns, with the top dot of each
-  // band in the lowest bit.
-  bytes picture = 3 [(size) = {bytes: 1024}];
-}
-
-// Does what OK does on a row, and gives the screen that comes after. Where OK has to be held, it is held.
-message ScreenChoose {
-  option (operation) = {effect: SENDS};
-  // Of the screen that was read. If it is another one by now, nothing is done.
-  uint32 revision = 1;
-  uint32 node = 2;
-}
-
-// Presses a key, and gives the screen that comes after.
-message ScreenPress {
-  option (operation) = {effect: SENDS};
-  enum Key {
-    UP = 0;
-    DOWN = 1;
-    RIGHT = 2;
-    LEFT = 3;
-    OK = 4;
-    BACK = 5;
-  }
-  // Of the screen that was read. 0 presses it whatever the screen is.
-  uint32 revision = 1;
-  Key key = 2;
-  bool is_held = 3;
-}
-
-// Reads the tag that is on the back of the device.
-message TagRead {
-  option (operation) = {effect: LISTENS, is_job: true, longest_ms: 60000};
-  enum Technology {
-    // Whichever is there.
-    ANY = 0;
-    NFC = 1;
-    RFID = 2;
-    IBUTTON = 3;
-  }
-  Technology technology = 1;
-}
-
-message TagReadResult {
-  message Missing {
-    enum Why {
-      UNKNOWN = 0;
-      // No key that the device knows opens it.
-      NO_KEY = 1;
-      // The tag was taken away.
-      TAG_GONE = 2;
-      // The tag does not let anyone read it.
-      PROTECTED = 3;
-    }
-    uint32 part = 1;
-    Why why = 2;
-  }
-
-  TagRead.Technology technology = 1;
-  // Such as "mifare_classic_1k".
-  string kind = 2 [(size) = {bytes: 32}];
-  // In hexadecimal, such as "04A1B2C3".
-  string id = 3 [(size) = {bytes: 20}];
-  // How many parts of it were read, of all there are: sectors, pages or blocks.
-  uint32 read = 4;
-  uint32 total = 5;
-  // The first ones that are missing.
-  repeated Missing missing = 6 [(size) = {items: 16}];
-}
-
-// Sends something that is saved: a button of a remote, or a signal.
-message SignalSend {
-  option (operation) = {effect: SENDS, is_job: true, longest_ms: 60000};
-  string path = 1 [(size) = {bytes: 255, is_target: true}];
-  // Which button, when the file has more than one.
-  string button = 2 [(size) = {bytes: 32}];
-  // 0 is once.
-  uint32 times = 3;
-}
-
-message SignalSendResult {
-  uint32 sent = 1;
 }

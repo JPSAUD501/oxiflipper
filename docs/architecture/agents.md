@@ -1,8 +1,8 @@
 # Agents, phones and computers
 
-How a program outside the device talks to it, and what it may do. `crates/protocol` has the messages and their framing, `crates/link` decides who acts and in which order, and `crates/client` is the other end, for a program on a computer. The first two are state machines: bytes and time go in, bytes and orders come out.
+How a program outside the device talks to it, and what it may do. `crates/protocol` has the messages and their framing, and `crates/link` decides who acts and in which order. Both are state machines: bytes and time go in, bytes and orders come out. `crates/client` is the other end, a library for a program on a computer, and `tools/oxi` is that program.
 
-The firmware does not use them yet, and nothing here was tried on a device or against a real app. What is said of upstream was **Read** in Momentum at `mntm-012` and in the definitions that it pins.
+The firmware does not use them yet, and nothing here was tried on a device or against a real app. The simulated device of `oxi` uses them all. What is said of upstream was **Read** in Momentum at `mntm-012` and in the definitions that it pins.
 
 ## One protocol, and ours inside it
 
@@ -18,7 +18,13 @@ The number has to stay free in every firmware that a program may meet. In Decemb
 
 ## One source for every type
 
-The `.proto` files say it all: the messages, how large each text can be, and for each operation what it does to the world and for how long. `cargo protocol` makes from them the types of the device, those of a computer and a JSON Schema for each operation, which is what an agent gets as the description of a tool. It refuses an operation with no effect, a text with no size and an answer that does not match its request. CI fails when what is committed is not what the definitions give.
+The `.proto` files say it all: the messages, how large each text can be, and for each operation what it does to the world, for how long, and which tool of a model it belongs to. `cargo protocol` makes from them the types of the device, those of a computer and a JSON Schema for each operation. It refuses an operation with no effect, a text with no size and an answer that does not match its request. CI fails when what is committed is not what the definitions give.
+
+**A new operation is a change to a `.proto` file, and to the device.** `oxi` makes its commands, their help, its tools and its JSON from the definitions when it runs. Each area has a file of its own, so that two people can add to two areas at once, and `oxi.proto` lists every operation.
+
+**What a computer does by itself is defined in the same way,** in `computer.proto`. Saving a file takes a run of old messages, and nobody who asks for it should have to know that. The device never hears of these, and no code for them goes to it.
+
+**What no device does yet says so.** An operation is marked `is_planned` until a firmware does it. Until then no tool and no help offers it, and the simulated device answers `UNSUPPORTED`. Whoever builds it takes the mark away and teaches it to the simulated device, and a test fails when only one of the two happened.
 
 **The types of the device come from a generator of ours.** Flash is the scarcest thing we have, and upstream does all of its RPC, handlers too, in 25,591 bytes. These are the same messages in each, for the chip, with the firmware's own settings, on top of a program with none:
 
@@ -36,7 +42,7 @@ Both write a full reader and writer for every message. Ours has one of each, and
 
 **The question can be recognized.** The program picks four digits, and both show them, so a yes goes to the program that the person is looking at. A name comes only in plain ASCII, because one letter can look like another. The question stands for a minute. A no is final for that cable or phone until the person plugs it in again or opens the screen of the connection, so an agent in a loop cannot tire them into a yes. The name says which program it is: another one that is paired with the same name takes the place of the first, which loses all that it had, as if the person took its pairing back.
 
-**Taking a pairing back does not close the way.** The program is a stranger from then on. Where the person set that nobody is asked it can go on at once, also with a message that waited, and where they said yes to whoever is there it can with the old ones. Back holds it.
+**Taking a pairing back does not close the way.** The program is a stranger from then on. Where the person set that nobody is asked it can go on at once, also with a message that waited, and where they said yes to whoever is there it can with the old ones. When Back stopped it just before, that still counts for it.
 
 **A paired program proves itself with a secret of 16 random bytes.** A challenge would keep the secret off the wire, but whoever can read the wire on that computer can also read the file with the secret, and a hash costs flash. The device keeps it in the internal memory and never on the card, which anyone can take out.
 
@@ -52,11 +58,45 @@ Both write a full reader and writer for every message. Ours has one of each, and
 
 **The pins and the 5 V output are not in `take_back` yet.** What a program set stays after Back, the lock and the end of the connection, as in upstream. The link does not know what a pin was before, so whoever writes that area has to bring it, and until then Back does not stop a motor on the header.
 
-**Back holds the program that it stopped.** What it asked for ends, with an answer that says so, what it has is taken back, and it can only read until the person lets it go on, also when it connects again. If Back only ended the job, an agent that tries again would undo it. It is not enough to come back without saying who it is: whoever is not paired is held too, on every way that the program is connected or comes by later. When it is paired again it may act, as the person said yes to that after they stopped it. When several act, each Back stops another one, also while the first takes its time to end. Something like erasing a folder ends as soon as nothing is left half done, so a part of it may be gone. The device keeps this in memory only, so after a restart every program may act again.
+**Back stops a program, tells it so, and refuses it for 10 seconds.** What it asked for ends, with an answer that says so, what it has is taken back, and until the time is over it can only read, on every connection that it has or opens. Then it is free again by itself. A lock that the person has to open again would protect nobody better. An agent of today that reads "the person pressed Back to interrupt you" stops, and one that wants to do harm has the computer of the person anyway. It would only be one more thing for them to do. What ends an agent for good is to take its pairing back. Something like erasing a folder ends as soon as nothing is left half done, so a part of it may be gone.
 
-**It is not enough to say who it is only afterwards either.** What a program began before it showed its secret becomes that of its pairing. When Back stops one that never showed it, any program that is there or comes the same way can be that one, so all of these are held, and from then on wherever they come by. So that Back can stop more than one. One that comes by another way, and never came by this one since, cannot be known.
+**The 10 seconds are for what does not read,** such as a program that tries again by itself. With pauses of 1, 2 and 4 seconds it has given up by then, and the person had the time to see who it was. Who tells an agent to go on needs about as long to type it, so they do not notice. That this is the right number is **Assumed**.
+
+**It always hears of it, however late it comes.** The job that was stopped says why, and a program that follows events gets one that no other program gets. But an agent can be between two requests, or its program may not have been connected. So the first request that does more than read is refused with `STOPPED_BY_PERSON` even when the time is over, and only then is the program free. The code comes with `again_after_ms`, for how much longer the device refuses. An old message that is refused carries the same problem as its content when the program said anything of ours before, because the old errors do not tell a decision from a device that is busy. An old program hears only those, and only for the 10 seconds: once more later would be an error that nobody can explain.
+
+**Back once more starts the time again** when the program still ends its job or tried something in the last two seconds. That press is a key of the screen all the same. If it were not, an agent in a loop would take Back away from the person. When several act, each Back stops another one, also while the first takes its time to end.
+
+**A stop is about a pairing, on every way that it comes by, or about all that nobody paired on one way,** as nothing tells those apart. Nobody else hears that they were stopped, as that would not be true. What a program began before it showed its secret becomes that of its pairing, and the stop goes with it. So it does when the pairing is taken back. A yes to a new pairing ends it, as the person said that after they pressed Back. A program that ends its connection and comes back without its secret is a stranger, and where the person set that nobody is asked, nobody knows that it was stopped. The device keeps all of this in memory only, so after a restart every program may act.
 
 **Back stays a key for an old app, which never says what it is.** Someone who uses the phone as a remote control presses Back all the time, and must not be shut out for it. So `Link::stop` stops nothing then, and the shell does what Back does on that screen: it leaves it, and ends what the screen sends. An app that the phone leads is such a screen. When the phone has the display, a short Back goes to it like any other key, and one that is held takes the display from it.
+
+## The program on a computer
+
+`oxi` is a command line for a person and a script, and `oxi mcp` serves the same to a model. The library is in `crates`, where any other program can use it. The program is in `tools`, as nothing depends on it. Both build with the rest, in one repository, because a change to the protocol changes both ends.
+
+**The secret of a pairing is in a file that only the person can read,** in `~/.config/oxi/keys`, one for each device. A keychain would need a session with a desktop, and an agent often runs without one. Any program of that person can ask a keychain too, so it would protect little more. `oxi` refuses a file that others can read.
+
+**One pairing is for one computer,** and every agent on it acts by that name. The person chose to let agents of that computer in, and a secret for each of them could be read by all the others.
+
+**Nothing runs in the background.** A serial port has room for one program. So `oxi mcp` gives it back when nobody asked for anything in a second and no job runs, and every `oxi` that finds it taken waits ten seconds for it. Two agents, or an agent and a person, then take turns without noticing. Only a job or a program that keeps the port, such as qFlipper, is in the way for longer, and the error says so.
+
+**A connection that is lost comes back by itself, and nothing is done twice.** What only reads is asked again. What changes something is not: nobody knows whether it was done, the error says so, and the record of the device can tell. A job is found again by its number, as long as `boot` is the same.
+
+**The port is closed when the connection ends, whoever still has it.** Several threads share a connection, and one of them may not notice for a while that it is over. As long as its port is open, Linux gives a Flipper that is plugged in again another name, and `oxi` would look for it under the old one. The port would also be taken for `oxi` itself. So what carries the bytes goes with the connection, and not with the last one who holds it.
+
+**A file is there whole or not at all.** It is sent under a name beside it that nothing has, compared by its MD5 and then renamed. The old protocol says nothing when it replaces a file, so `oxi` looks first, and only `files.replace` takes the place of one. When a save fails, what was sent is deleted again. That is not possible after a lost connection, or when Back stopped the program, which may only read then: a file that ends in `.part` can stay.
+
+**An old message never asks the person in the name of a program that knows ours.** The device cannot tell an old program from one that lost its pairing a moment ago, and asks the person about both. So the library asks in our words first whether it may read, before each old message. That costs one more answer each time. What it asks changes nothing in the session, because several threads share one: a job is followed by its events, and whoever ends these for one thread ends them for all.
+
+**A model gets few tools.** Operations that do the same to the world share one, and an argument says which. A program for agents lets a person allow a tool as a whole, so one that reads never deletes too: the generator refuses that. A picture goes as an image, a job tells how far it is, and one that takes longer than 45 seconds is given back as a number to ask for again.
+
+**Being stopped is told as a decision, and not as a failure.** An agent treats an error as something to get around, and the device refuses for a few seconds only. So the words are what protects the person: who stopped it, that this was no fault, that nothing should be tried again or reached by another way until they say so in the conversation, and that the end of the time is no permission. `crates/client` makes them in one place, `said`, and the command line, its JSON and the tools of a model all take them from there.
+
+**The simulated device has its keys somewhere else.** `oxi simulate` runs `crates/link` and `crates/ui` with files in memory, on a socket that only this computer reaches. Whoever started it presses the keys by typing there. No message can press one or answer the question of a pairing, or an agent could say yes to itself.
+
+**The model context protocol comes from its official SDK for Rust.** In December 2026 the version in use was `2026-07-28`, which has no session, and many programs still spoke `2025-11-25`. The SDK answers both. `tools/oxi/examples/mcp_http.rs` says how to run the conformance suite. What fails there is what we do not have and do not announce: prompts, resources, completion, and the made-up tools that the suite asks for by name.
+
+**Bluetooth from a computer is not there yet.** An address that starts with `bluetooth:` says so.
 
 ## What happens at the same time
 
@@ -84,7 +124,7 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 
 ## What the shell needs to offer
 
-None of this exists yet, and `screen.*` answers `UNSUPPORTED` until it does.
+None of this exists yet, and `screen.look`, `screen.choose` and `screen.press` answer `UNSUPPORTED` until it does. `screen.image` needs only the picture.
 
 - **A screen as a tree.** The same `View` that is drawn has to be readable as data: its kind, the title, the rows with what OK does on each, and what Back does. One walk over the `View` for the painter and for the link, or the two will say different things.
 - **A name for each screen** that is the same in every language.
@@ -95,4 +135,4 @@ None of this exists yet, and `screen.*` answers `UNSUPPORTED` until it does.
 - **The question of a pairing,** with the program, the way it came by and the four digits.
 - **Who acts,** on every screen, for as long as `Link::acting` says so.
 - **An app that a program leads.** It says when it is ready and when it closed with `Link::app_is`, and gives data with `Link::app_says`, as the phone apps wait for that without asking. `Order::LeaveApp` says that nobody leads it any more, also while it is still starting, and then it stops what it does and closes.
-- **Back goes to `Link::stop` first,** then to `Link::key`, and only then is it a key of the screen. One press of Back does one thing: once it stopped a program or took the display, the shell drops what still comes of that press, its release too. If not, it would also stop the next program or leave a screen. The person needs a place to let the program go on, and a list of the pairings to take one back.
+- **Back goes to `Link::stop` first,** then to `Link::key`, and only then is it a key of the screen. One press of Back does one thing: once it stopped a program or took the display, the shell drops what still comes of that press, its release too. If not, it would also stop the next program or leave a screen. `Link::stop` takes the time. It says no to a press that only starts the time again, and then that press is a key of the screen. The person needs a list of the pairings, to take one back.

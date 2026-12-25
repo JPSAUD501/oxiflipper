@@ -2,6 +2,7 @@
   "name": "status",
   "description": "Says how the device is.",
   "effect": "OPEN",
+  "tool": "status",
   "inputSchema": {
     "type": "object",
     "properties": {},
