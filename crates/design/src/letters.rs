@@ -136,7 +136,16 @@ impl<'a> From<Name<'a>> for Label<'a> {
     }
 }
 
-impl Label<'_> {
+impl<'a> Label<'a> {
+    pub const fn text(self) -> &'a str {
+        self.text
+    }
+
+    /// Whether it is a [`Name`], and not our words.
+    pub const fn is_name(self) -> bool {
+        matches!(self.rule, Rule::Name)
+    }
+
     /// On one line.
     pub(crate) fn width(self, weight: Weight) -> i32 {
         let told = if self.rule == Rule::Name { tell_apart(self.text, weight) } else { None };

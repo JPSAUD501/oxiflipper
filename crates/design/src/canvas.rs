@@ -163,6 +163,12 @@ impl<'f> Canvas<'f> {
         matches!(self.turn, Turn::Portrait)
     }
 
+    /// Puts a picture of the whole display here that was drawn somewhere else, for the same way to hold the device. These are
+    /// its [`strips`](Frame::strips).
+    pub const fn copy(&mut self, strips: &[u8; WIDTH * HEIGHT / 8]) {
+        self.frame.copy(strips);
+    }
+
     pub fn dot(&mut self, x: i32, y: i32, ink: Ink) {
         let (x, y) = (self.part.x + x, self.part.y + y);
         if let Some((x, y)) = self.on_display(x, y) {

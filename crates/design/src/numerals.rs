@@ -12,7 +12,7 @@ macro_rules! numeral {
 }
 
 /// The digits, and what goes between and after them. Nothing else has a large form.
-const fn numeral(character: char) -> Option<&'static Drawing> {
+const fn numeral(character: char) -> Option<&'static Drawing<'static>> {
     Some(match character {
         '0' => numeral![
             ".#####."

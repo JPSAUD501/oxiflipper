@@ -25,8 +25,9 @@ pub struct Side<'a> {
     does: Does,
 }
 
+/// As in [`Side::once`], [`Side::repeated`] and [`Side::shows`].
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Does {
+pub enum Does {
     Sends,
     Repeats,
     Shows,
@@ -46,6 +47,14 @@ impl<'a> Side<'a> {
     /// It only brings up other keys, and sends nothing.
     pub const fn shows(words: &'a str) -> Self {
         Self { words, does: Does::Shows }
+    }
+
+    pub const fn words(self) -> &'a str {
+        self.words
+    }
+
+    pub const fn does(self) -> Does {
+        self.does
     }
 
     const fn sends(self, words: &str) -> Option<Aside<'_>> {

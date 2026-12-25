@@ -245,6 +245,11 @@ impl Dial {
         self.text.as_str()
     }
 
+    /// Where in the text the digit is that Up and Down change.
+    pub const fn at(&self) -> usize {
+        self.at
+    }
+
     pub fn press(&mut self, key: Key) {
         let bytes = self.text().as_bytes();
         let is_digit = |at: &usize| bytes.get(*at).is_some_and(u8::is_ascii_digit);
@@ -316,7 +321,26 @@ pub struct Scroll {
     pages: Cell<i32>,
 }
 
+/// All that a [`Scroll`] knows, for one that is somewhere else.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Reached {
+    pub at: (usize, usize),
+    /// What the next picture still has to go over.
+    pub steps: i32,
+    pub pages: i32,
+}
+
 impl Scroll {
+    pub const fn reached(&self) -> Reached {
+        Reached { at: self.at.get(), steps: self.steps.get(), pages: self.pages.get() }
+    }
+
+    pub fn reach(&self, Reached { at, steps, pages }: Reached) {
+        self.at.set(at);
+        self.steps.set(steps);
+        self.pages.set(pages);
+    }
+
     /// This many lines under the start.
     pub const fn down(lines: i32) -> Self {
         Self { at: Cell::new((0, 0)), steps: Cell::new(lines), pages: Cell::new(0) }

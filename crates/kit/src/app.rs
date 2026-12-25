@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Line, Signal, Touch, Turn, View};
+use oxiflipper_design::{Drawing, Line, Signal, Touch, Turn, View};
 
-use crate::{About, Files, Language, Random, Scene};
+use crate::{About, Files, Language, Random, Rights, Scene};
 
 /// An external app. Its state is all it has: no heap, and nothing of the device.
 ///
 /// A held Back never gets here: it opens the panel of the firmware. A short one goes to [`App::back`].
 pub trait App: Sized {
     const ABOUT: About;
+    /// What it asks the person for. An app that only has screens and files of its own asks for nothing.
+    const RIGHTS: Rights = Rights::NONE;
+    /// Its picture in the list of apps, 9 by 9 dots. Without one it has that of its [`Group`](crate::Group).
+    const ICON: Option<Drawing<'static>> = None;
     /// Every screen it has, and each one again when it is empty, too full or went wrong.
     const SCENES: &'static [Scene];
 

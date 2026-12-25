@@ -34,10 +34,17 @@ oxiflipper-ui.workspace = true
 
 # What only the examples use.
 [dev-dependencies]
+oxiflipper-barcode = { path = "../apps/barcode" }
+oxiflipper-calls.workspace = true
+oxiflipper-counter = { path = "../apps/counter" }
 oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
+oxiflipper-kit.workspace = true
 oxiflipper-modules.workspace = true
+oxiflipper-qrcode = { path = "../apps/qrcode" }
+oxiflipper-sandbox.workspace = true
 oxiflipper-signal.workspace = true
+oxiflipper-tetris = { path = "../apps/tetris" }
 
 [lints]
 workspace = true

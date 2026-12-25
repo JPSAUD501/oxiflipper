@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What crosses between the firmware and an app that it does not trust, and the half of it that runs in the app.
+//!
+//! The two were built apart, maybe with years between them, so nothing here counts on how a type lies in memory. Each
+//! message is a row of bytes that both sides write and read by the same rules. The [`DESK`] is the one piece of memory
+//! that both use: it belongs to the app, and the firmware copies a message out of it before it looks at what it says.
+//!
+//! What it means and why it is like this is in docs/architecture/sandbox.md.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+#[cfg(test)]
+extern crate std;
+
+mod card;
+mod event;
+mod inside;
+mod request;
+mod said;
+#[cfg(test)]
+mod tests;
+mod view;
+mod wire;
+
+pub use card::{Card, LONGEST_CARD, Written};
+pub use event::{Answer, Called, Event};
+pub use inside::{Firmware, Inside, TooMuch};
+pub use request::{Reply, Request, entries, put_entry, put_reply, read_reply};
+pub use said::{Did, Said, Wish};
+pub use view::show;
+pub use wire::{Bad, Crosses, Reader, Writer};
+
+/// The version of all that is in this crate. A message that changes, or a new one, makes it one more. The firmware goes on
+/// reading what the versions from [`OLDEST`] on say, so an app never has to be built again for a newer firmware.
+pub const VERSION: u16 = 1;
+/// The oldest version that this firmware still understands.
+pub const OLDEST: u16 = 1;
+
+/// How many bytes both sides have for their messages. The longest is a screen: a picture of the whole display takes 1,024,
+/// and a list with the longest names that a card can have a little less than all of it.
+pub const DESK: usize = 4096;
+/// How much the firmware copies of a [`Request`], and answers at once.
+pub const REQUEST: usize = 1024;
+
+/// The ways out of an app, by the instruction `svc 0`. It begins with its first instruction, and with how long the first
+/// [`Called`] is in `r0`. To come out, the number goes in `r0`, and how many bytes of the desk it wrote in `r1`. The answer
+/// is how many bytes the firmware wrote there, in `r0`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Call {
+    /// It did what it was called for, and says so with a [`Said`]. It gets the next [`Called`].
+    Next,
+    /// It needs something that only the firmware has, and says what with a [`Request`]. It gets the answer.
+    Ask,
+    /// It cannot go on, and says where in its source. It gets nothing any more.
+    Fail,
+}
+
+impl Call {
+    pub const fn number(self) -> u32 {
+        match self {
+            Self::Next => 0,
+            Self::Ask => 1,
+            Self::Fail => 2,
+        }
+    }
+
+    pub const fn of(number: u32) -> Option<Self> {
+        match number {
+            0 => Some(Self::Next),
+            1 => Some(Self::Ask),
+            2 => Some(Self::Fail),
+            _ => None,
+        }
+    }
+}

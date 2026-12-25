@@ -4,10 +4,12 @@
 The emulator counts instructions here, 16 ns for each, so what a program finds does not depend on how busy this computer
 is."""
 
+import argparse
 import json
 import os
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
@@ -16,6 +18,9 @@ from contextlib import suppress
 from pathlib import Path
 
 RAM, RAM_SIZE = 0x2000_0000, 192 * 1024
+# What firmware/examples/trial/report.rs has in the memory.
+MARK = b"oxi trial report"
+STATE, CHECK, CHECKS = struct.Struct("<III"), struct.Struct("<56sII"), 64
 PATIENCE = 60
 """For how many seconds here a program may find nothing new."""
 
@@ -97,3 +102,50 @@ class Trial:
                 self.monitor.close()
             self.monitor = None
             return None
+
+
+def picture(strips: bytes) -> bytes:
+    """Each byte of a strip has eight dots, one above the other."""
+    dots = [[strips[y // 8 * 128 + x] >> y % 8 & 1 for x in range(128)] for y in range(64)]
+    return b"P1 128 64\n" + b"\n".join(bytes(b"01"[dot] for dot in row) for row in dots) + b"\n"
+
+
+def judge(description: str) -> int:
+    """Runs the program that the arguments name, and says each thing that it finds."""
+    parser = argparse.ArgumentParser(description=description, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("firmware", type=Path)
+    parser.add_argument("emulator", type=Path)
+    parser.add_argument("--pictures", type=Path)
+    given = parser.parse_args()
+
+    shown, moved, is_right = 0, time.monotonic(), True
+    try:
+        with Trial(given.firmware.absolute(), given.emulator.absolute()) as trial:
+            while time.monotonic() < moved + PATIENCE:
+                time.sleep(0.2)
+                memory = trial.after(MARK)
+                if memory is None:
+                    continue
+                is_over, count, pictures = STATE.unpack_from(memory)
+                for at in range(shown, count):
+                    what, got, wanted = CHECK.unpack_from(memory, STATE.size + at * CHECK.size)
+                    is_right &= got == wanted
+                    words = f"{what.rstrip(bytes(1)).decode()}: {got}"
+                    print(f"  ok  {words}" if got == wanted else f"  BAD {words}, and not {wanted}", flush=True)
+                if count > shown:
+                    shown, moved = count, time.monotonic()
+                if is_over:
+                    break
+            else:
+                print("It did not get to its end.", trial.fault(), file=sys.stderr)
+                return 1 if shown else 4
+    except NoEmulator as failure:
+        print(failure, file=sys.stderr)
+        return 4
+
+    if given.pictures:
+        given.pictures.mkdir(parents=True, exist_ok=True)
+        start = STATE.size + CHECKS * CHECK.size
+        for at in range(pictures):
+            (given.pictures / f"{at}.pbm").write_bytes(picture(memory[start + at * 1024 :][:1024]))
+    return 0 if is_right else 1

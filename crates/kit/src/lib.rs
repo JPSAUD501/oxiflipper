@@ -16,6 +16,7 @@ mod app;
 mod files;
 mod path;
 mod random;
+mod rights;
 mod scene;
 mod words;
 
@@ -24,5 +25,6 @@ pub use app::{Answer, App, Ask, Change, With};
 pub use files::{Entry, Fault, Files, Over, Trouble, read_lines, save_lines};
 pub use path::{file_named, name_of};
 pub use random::Random;
+pub use rights::{Right, Rights};
 pub use scene::{Card, Scene, Step};
 pub use words::{Both, Language};
