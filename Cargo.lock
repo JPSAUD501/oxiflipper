@@ -1577,8 +1577,12 @@ name = "oxiflipper-apps"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-barcode",
+ "oxiflipper-caesar-cipher",
+ "oxiflipper-combo-cracker",
  "oxiflipper-counter",
+ "oxiflipper-key-copier",
  "oxiflipper-kit",
+ "oxiflipper-passgen",
  "oxiflipper-qrcode",
  "oxiflipper-tetris",
 ]
@@ -1614,6 +1618,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-caesar-cipher"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-cc1101"
 version = "0.1.0"
 dependencies = [
@@ -1632,6 +1646,16 @@ dependencies = [
  "protox",
  "serde_json",
  "serialport",
+]
+
+[[package]]
+name = "oxiflipper-combo-cracker"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -1765,6 +1789,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-key-copier"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-qr",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-kit"
 version = "0.1.0"
 dependencies = [
@@ -1826,6 +1862,16 @@ name = "oxiflipper-parts"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+]
+
+[[package]]
+name = "oxiflipper-passgen"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]

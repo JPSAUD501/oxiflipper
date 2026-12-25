@@ -15,7 +15,11 @@ pub trait Visit {
 
 pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_barcode::Barcode>();
+    visit.visit::<oxiflipper_caesar_cipher::CaesarCipher>();
+    visit.visit::<oxiflipper_combo_cracker::ComboCracker>();
     visit.visit::<oxiflipper_counter::Counter>();
+    visit.visit::<oxiflipper_key_copier::KeyCopier>();
+    visit.visit::<oxiflipper_passgen::PasswordGenerator>();
     visit.visit::<oxiflipper_qrcode::QrCode>();
     visit.visit::<oxiflipper_tetris::Tetris>();
 }

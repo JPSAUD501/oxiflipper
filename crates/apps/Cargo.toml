@@ -9,7 +9,11 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-barcode = { path = "../../apps/barcode" }
+oxiflipper-caesar-cipher = { path = "../../apps/caesar-cipher" }
+oxiflipper-combo-cracker = { path = "../../apps/combo-cracker" }
 oxiflipper-counter = { path = "../../apps/counter" }
+oxiflipper-key-copier = { path = "../../apps/key-copier" }
+oxiflipper-passgen = { path = "../../apps/passgen" }
 oxiflipper-qrcode = { path = "../../apps/qrcode" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
 oxiflipper-kit.workspace = true
