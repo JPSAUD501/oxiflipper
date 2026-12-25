@@ -32,9 +32,9 @@ The `.proto` files say it all: the messages, how large each text can be, and for
 | --- | --- | --- |
 | femtopb 0.9.0 | 145.2 KB | 384 bytes |
 | micropb 0.8.0 | 44.5 KB | 6,584 bytes |
-| Ours | 16.2 KB | 48 bytes |
+| Ours | 16.3 KB | 48 bytes |
 
-Both write a full reader and writer for every message. Ours has one of each, and a message only adds which fields it has. It also has no code to write what the device only hears, nor to read what it only says, and what it reads stays in the frame that it came in. `crates/link` with all of that takes 46.2 KB, in a test program that calls everything, and 9.4 KB of RAM for two sessions. Optimizing these crates for size alone (`opt-level = "z"`) would take 4.4 KB off.
+Both write a full reader and writer for every message. Ours has one of each, and a message only adds which fields it has. It also has no code to write what the device only hears, nor to read what it only says, and what it reads stays in the frame that it came in. `crates/link` with all of that takes 45.7 KB, in a test program that calls everything, and 9.4 KB of RAM for two sessions. Optimizing these crates for size alone (`opt-level = "z"`) would take 4.1 KB off.
 
 ## Who may act
 
