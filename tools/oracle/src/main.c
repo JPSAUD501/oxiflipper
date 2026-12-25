@@ -363,6 +363,7 @@ static _Noreturn void serve(char* line) {
         {"format", answer_format},
         {"lfrfid", answer_lfrfid},
         {"subghz", answer_subghz},
+        {"nfc", answer_nfc},
     };
 
     alarm(SECONDS_BEFORE_IT_HANGS);

@@ -44,6 +44,15 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `subghz create NAME SERIAL BUTTON COUNTER [SEED] [MAKER]` | the file of a new remote |
 | `subghz keeloq DATA KEY SEED` | the cipher, and the key of one remote for each way of learning |
 | `subghz protocols`, `subghz keys` | the protocols of the firmware, in order, and our made-up keys |
+| `nfc file FILE` | the card in an `.nfc` file, the file that saves it again, and if that one opens as the same card |
+| `nfc blanks`, `nfc blank NAME` | the blank cards that the app offers, with a made-up UID |
+| `nfc parse KIND BYTES` | what is kept of a card's answer. A kind is `ats`, `iso15693_system_info`, `desfire_key_settings` or `desfire_file_settings` |
+| `nfc crc KIND BYTES` | the two bytes that go after them. A kind is `iso14443a`, `iso14443b`, `iso13239`, `picopass` or `felica` |
+| `nfc crypto1 KEY UID NT NR FRAME [nested]` | the login of a MIFARE Classic reader, and one more frame |
+| `nfc nonce NONCE STEPS` | the nonce that comes that many steps later, and if it is one of the weak ones |
+| `nfc access BLOCK BITS` | what each key of a MIFARE Classic may do with a block |
+| `nfc version BYTES` | which Ultralight or NTAG answers that to GET_VERSION |
+| `nfc felica KEY CHALLENGE COUNTER BLOCKS DATA` | the session key and the signatures of a FeliCa Lite-S |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
 An answer can also have:
@@ -93,6 +102,21 @@ and one digit per pulse that says which value it is.
   `heard_text` what Momentum reads in the signal. `heard` is there when it is not the file. `heard_at_percent` says how much
   shorter or longer all pulses can be, in steps of 4. `up`, `down`, `left` and `right` are the file after another button.
 - **`subghz/files`**: what Momentum takes for a good file.
+- **`nfc/captures`**, **`nfc/files`**: a file and the card in it, or `none`. `saved` starts at the line `Device type`: what
+  comes before is always the same. `opened_again` is there when that file gives another card. `short_name` is there when it
+  is not the name. The captures are Momentum's, and the others are made up by us.
+- **`nfc/blanks`**: the same, for a blank card. The ones with more than 5,000 bytes are left out: they have more zeros.
+- **`nfc/answers`**: the kind of answer and its bytes, and the lines of a file that keep it. An ATS comes with the lines of
+  ISO14443-3A before it, which are zeros here.
+- **`nfc/crypto1`**: the name is the key, the UID, the nonce of the card, the nonce of the reader, and a frame. `nonce` is
+  what the card sends in a nested login, `reader` the 8 bytes that the reader sends, `card` the 4 that prove the card. A
+  digit of `parity` is the bit that goes after each byte, which is encrypted too. The first case is the example that the
+  tool mfkey64 is published with.
+- **`nfc/access`**: C1 C2 C3 of the four places of a sector, or of each, and the number of the block. `a` and `b` are the two
+  keys. `value` says that Momentum takes it for a block with a value.
+- **`nfc/felica`**: the name is the card key, the challenge, the write counter, the blocks and what is in them. `read_mac`
+  signs what the card reads out, and `write_mac` a write of the first 16 bytes.
+- **`nfc/crc`**, **`nfc/nonces`**, **`nfc/versions`**: as in the table above.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -102,9 +126,18 @@ They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we ar
 - 32 bits, unsigned `char`, short enums and floats that never become doubles.
 - Memory that starts as zeros, and Momentum's own `printf`, which rounds in its own way.
 - Each request has a process of its own, so none sees what another one left.
+- Chance gives 1, 2, 3 and so on, and the clock always says the same.
+
+C also lets a program read past an array or before a variable is set, and the oracle does not see that. Such an answer
+changes with the build. So this has to leave no difference in git, and then build it the usual way again:
+
+```sh
+make -C tools/oracle -B -j8 record OPTIMIZE=-O0 UNSET=zero
+```
 
 What it does not have: the workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and leaves out of
-its list (weather, TPMS, POCSAG), the radios and anything that waits. ARM can join a multiplication and an addition of
+its list (weather, TPMS, POCSAG), a conversation with an NFC card (pollers, listeners, the blocks of ISO14443-4), the
+plugins that read the cards of transport companies, the radios and anything that waits. ARM can join a multiplication and an addition of
 floats into one step with one rounding, and x86 does not, so the last digit of a float can differ. `strtof` is glibc's.
 
 To add a library, list its files in the [`Makefile`](Makefile), an area in [`src`](src) and its questions in
@@ -133,6 +166,11 @@ Each has an input that shows it. We decide case by case whether to do the same.
 - **An IoProxXSF card with many ones in a row is not heard.** The reader counts 6 waves per bit where there are 6.4, so it
   finds one bit too many in a run of 11 or 12. `0100FF80` and `0101FFF0` are such cards. The parts of the card are
   separated by a one, which joins them.
+- **Both parities of a Pyramid card are chance.** `protocol_pyramid_get_parity` counts from a number that nobody set, and
+  `protocol_pyramid_add_wiegand_parity` skips 12 bytes where it wants to skip 12 bits, so it reads 9 bytes past its array of
+  3. The checksum is over the wrong bit, so Momentum hears the card, but a door that looks at the parity does not have to.
+  `lfrfid write Pyramid 1A008564` gave `082A9245` or `082A91A7` as block 4, and the second one is right. This is the one file
+  that the [`Makefile`](Makefile) corrects, so the recorded cards have the right parities.
 
 ### Sub-GHz
 
@@ -147,6 +185,21 @@ Each has an input that shows it. We decide case by case whether to do the same.
   and `subghz rx` never calls that one. The app does.
 - **The lines of a `.sub` file have to be in order.** With `Key` before `Bit` it says that there is no `Key`.
 
+### NFC
+
+- **Locked blocks of an old ISO15693 file are lost.** `iso15693_3_load_security_legacy` copies from the new card to the old
+  data, and not the other way. See `ISO15693-3 of version 3, with locked blocks` in `nfc/files`: 1 and 3 are locked, and none
+  after it was opened.
+- **The access rights that a DESFire file has besides the first are off by one byte.** `mf_desfire_file_settings_parse`
+  copies from the byte with their number. `nfc parse desfire_file_settings 008000E02000000211223344` keeps `02 11 22 33`
+  where the card said `11 22 33 44`.
+- **A DESFire file with `PICC Max Keys: 00` stops the device.** `simple_array_init` does not take a size of zero. Momentum
+  writes no such file itself, unless a card says that it has no key.
+- **An old MIFARE Classic file loses everything when it is saved again.** With `Data format version: 1` all keys and blocks
+  count as not read, so a card that is opened and renamed is written as `??`. See `Mifare Classic of version 2`.
+- **Block 0 counts as a block with a value.** `nfc access 0 FF0F00`: nobody may write it, and Momentum takes that for a sign
+  of a value block.
+
 ### Flipper Format
 
 - **A buffered file ends too early after a write.** `buffered_file_stream_eof` compares the size of its cache with a
@@ -158,5 +211,7 @@ Each has an input that shows it. We decide case by case whether to do the same.
 - **An empty value takes the next line.** In `"B:\nC: x\n"`, `read_string B` gives `C: x`. With no space after the colon,
   the first letter is lost: `Filetype:Flipper test` is read as `lipper test`.
 - **Numbers are read halfway.** `5x` is 5, `1.5` is 1 and `0x10` is 10.
+- **A float above a thousand million is saved a little wrong.** The printf works out the exponent with constants cut to
+  single precision, so `write_float A -2000000000` writes `-1.999997e+09`.
 - **`realloc` reads past the end of the old block when it grows.** `furi/core/memmgr.c` copies as many bytes as the new
   size. Seen in the source: the oracle does not check memory.

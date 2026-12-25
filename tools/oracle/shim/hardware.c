@@ -3,6 +3,7 @@
 //
 // The headers that declare these are left out on purpose, because only the names count.
 #include <furi_hal_crypto.h>
+#include <furi_hal_random.h>
 #include <furi_hal_rtc.h>
 #include <furi_hal_subghz.h>
 #include <string.h>
@@ -50,6 +51,14 @@ float locale_celsius_to_fahrenheit(float celsius) {
 // How far the counter of a rolling code goes with each press. This is what a new Flipper has.
 int32_t furi_hal_subghz_get_rolling_counter_mult(void) {
     return 1;
+}
+
+// Chance gives the same bytes each time: 1, 2, 3 and so on.
+void furi_hal_random_fill_buf(uint8_t* bytes, uint32_t size) {
+    static uint8_t next = 1;
+    for(uint32_t i = 0; i < size; i++) {
+        bytes[i] = next++;
+    }
 }
 
 // The real cipher has a key that never leaves the Flipper. This one changes nothing, so a table can be written plainly.
