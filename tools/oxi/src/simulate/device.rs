@@ -39,16 +39,14 @@ const PARTS: u32 = 16;
 const PART_TAKES: u64 = 100;
 
 /// What it says of itself. The first one, by which a program knows it, comes from `crates/link`.
-const INFO: [(&str, &str); 7] = [
+const INFO: [(&str, &str); 6] = [
     ("hardware_model", "Flipper Zero"),
-    ("hardware_uid", CHIP),
     ("hardware_name", "Simulated"),
     ("firmware_origin_fork", FIRMWARE),
     ("firmware_version", VERSION),
     ("protobuf_version_major", "0"),
     ("protobuf_version_minor", "25"),
 ];
-const CHIP: &str = "51D0000000000001";
 const FIRMWARE: &str = "Oxiflipper";
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -67,6 +65,8 @@ pub enum Act {
     Lock,
     TakeCard,
     PutCard,
+    /// Nothing more fits on it.
+    FillCard,
     /// The cable, out and in again.
     Unplug,
     /// Off and on again. What it has in memory is gone, and the pairings and the card are not.
@@ -98,6 +98,8 @@ pub struct Flipper {
     link: Link<SESSIONS>,
     shell: Shell<System>,
     card: Card,
+    /// The number of it. A program keeps the secret of a pairing by that.
+    chip: String,
     is_planned: bool,
     question: Option<u32>,
     /// What still has to go out, in its order.
@@ -136,7 +138,7 @@ struct Answer {
 
 enum Content {
     Nothing,
-    Info(&'static str, &'static str),
+    Info(&'static str, String),
     Files(Vec<Entry>),
     Found(Entry),
     Part { data: Vec<u8>, size: u32 },
@@ -148,12 +150,13 @@ enum Content {
 }
 
 impl Flipper {
-    /// With `is_planned` it also pretends to do what no firmware does yet.
-    pub fn new(is_planned: bool) -> Self {
+    /// Two that run at once need two chips. With `is_planned` it also pretends to do what no firmware does yet.
+    pub fn new(chip: String, is_planned: bool) -> Self {
         Self {
             link: Link::new(areas(is_planned), [None; MOST_PAIRINGS], number()),
             shell: shell(),
             card: Card::new(),
+            chip,
             is_planned,
             question: None,
             answers: VecDeque::new(),
@@ -223,13 +226,15 @@ impl Flipper {
                 self.card.is_there = act == Act::PutCard;
                 self.link.card_changed(self.card.is_there);
             }
+            Act::FillCard => self.card.fill(),
             Act::Unplug => self.link.ask_again(ActorWay::Simulator),
             Act::Restart => {
                 let pairings: [Option<Pairing>; MOST_PAIRINGS] = *self.link.pairings();
                 let card = std::mem::replace(&mut self.card, Card::new());
+                let chip = std::mem::take(&mut self.chip);
                 let notices = self.notices();
                 let link = Link::new(areas(self.is_planned), pairings, number());
-                *self = Self { link, card, notices, now: self.now, ..Self::new(self.is_planned) };
+                *self = Self { link, card, notices, now: self.now, ..Self::new(chip, self.is_planned) };
             }
         }
     }
@@ -268,7 +273,7 @@ impl Flipper {
     fn obey(&mut self) -> Vec<SessionId> {
         let mut over = Vec::new();
         loop {
-            let Self { link, card, .. } = self;
+            let Self { link, card, chip, .. } = self;
             let Some(order) = link.next(self.now) else { return over };
             match order {
                 Order::Do { ticket, asked: Asked::Old(asked), has_more, .. } => {
@@ -276,7 +281,7 @@ impl Flipper {
                         let (path, data) = (part.path.to_owned(), part.file.unwrap_or_default().data.to_owned());
                         self.write(ticket, path, &data, has_more);
                     } else {
-                        let answers = answers(card, &asked);
+                        let answers = answers(card, chip, &asked);
                         self.answers.extend(answers.into_iter().map(|answer| (ticket, answer)));
                     }
                 }
@@ -330,7 +335,7 @@ impl Flipper {
             },
         };
         file.2.extend(data);
-        if has_more {
+        if has_more && self.card.has_room_for(&file.2) {
             self.writing = Some(file);
             return self.link.go_on(ticket);
         }
@@ -408,11 +413,14 @@ fn shell() -> Shell<System> {
     shell
 }
 
-fn answers(card: &mut Card, asked: &Heard<'_>) -> Vec<Answer> {
+fn answers(card: &mut Card, chip: &str, asked: &Heard<'_>) -> Vec<Answer> {
     let done = |done: Result<(), Status>| vec![Answer::of(done.err().unwrap_or(Status::Ok))];
     let one = |content: Result<Content, Status>| vec![content.map_or_else(Answer::of, Answer::with)];
     match asked {
-        Heard::SystemDeviceInfoRequest => in_parts(INFO.map(|(key, value)| Content::Info(key, value)).into()),
+        Heard::SystemDeviceInfoRequest => {
+            let info = [("hardware_uid", chip)].into_iter().chain(INFO);
+            in_parts(info.map(|(key, value)| Content::Info(key, value.into())).collect())
+        }
         Heard::StorageInfoRequest(_) => one(card.space().map(|(total, free)| Content::Space { total, free })),
         Heard::StorageStatRequest(asked) => one(card.stat(asked.path).map(Content::Found)),
         Heard::StorageMd5sumRequest(asked) => one(card.md5(asked.path).map(Content::Md5)),

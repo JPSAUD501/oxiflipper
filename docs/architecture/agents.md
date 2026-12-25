@@ -72,11 +72,13 @@ Both write a full reader and writer for every message. Ours has one of each, and
 
 **One pairing is for one computer,** and every agent on it acts by that name. The person chose to let agents of that computer in, and a secret for each of them could be read by all the others.
 
-**Nothing runs in the background.** A serial port has room for one program. So `oxi mcp` gives it back when nobody asked for anything in five seconds and no job runs, and a person can use `oxi` or qFlipper in between.
+**Nothing runs in the background.** A serial port has room for one program. So `oxi mcp` gives it back when nobody asked for anything in a second and no job runs, and every `oxi` that finds it taken waits ten seconds for it. Two agents, or an agent and a person, then take turns without noticing. Only a job or a program that keeps the port, such as qFlipper, is in the way for longer, and the error says so.
 
 **A connection that is lost comes back by itself, and nothing is done twice.** What only reads is asked again. What changes something is not: nobody knows whether it was done, the error says so, and the record of the device can tell. A job is found again by its number, as long as `boot` is the same.
 
-**A file is there whole or not at all.** It is sent under another name, compared by its MD5 and then renamed. The old protocol says nothing when it replaces a file, so `oxi` looks first, and only `files.replace` takes the place of one.
+**A file is there whole or not at all.** It is sent under a name beside it that nothing has, compared by its MD5 and then renamed. The old protocol says nothing when it replaces a file, so `oxi` looks first, and only `files.replace` takes the place of one. When a save fails, what was sent is deleted again. That is not possible after a lost connection, or when Back stopped the program, which may only read then: a file that ends in `.part` can stay.
+
+**An old message never asks the person in the name of a program that knows ours.** The device cannot tell an old program from one that lost its pairing a moment ago, and asks the person about both. So the library asks in our words first whether it may read, before each old message. That costs one more answer each time. What it asks changes nothing in the session, because several threads share one: a job is followed by its events, and whoever ends these for one thread ends them for all.
 
 **A model gets few tools.** Operations that do the same to the world share one, and an argument says which. A program for agents lets a person allow a tool as a whole, so one that reads never deletes too: the generator refuses that. A picture goes as an image, a job tells how far it is, and one that takes longer than 45 seconds is given back as a number to ask for again.
 

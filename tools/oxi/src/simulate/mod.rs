@@ -69,7 +69,9 @@ impl Simulator {
         });
         let own = inputs.clone();
         let device = thread::spawn(move || {
-            Board { flipper: Flipper::new(is_planned), programs: HashMap::new(), last: 0, own, notice }
+            // The same port is the same device for a program that was paired with it.
+            let chip = format!("51D000000000{port:04X}");
+            Board { flipper: Flipper::new(chip, is_planned), programs: HashMap::new(), last: 0, own, notice }
                 .run(&input, clock);
         });
         Ok((Self { port, inputs, device: Some(device) }, notices))
@@ -224,7 +226,7 @@ impl Board {
 }
 
 /// What the person can type where the device was started, and what it does.
-pub const WORDS: [(&str, &str); 12] = [
+pub const WORDS: [(&str, &str); 13] = [
     ("yes, no", "answers the question of a program"),
     ("back", "stops the program that acts, or goes back"),
     ("up, down, left, right, ok", "presses a key"),
@@ -233,6 +235,7 @@ pub const WORDS: [(&str, &str); 12] = [
     ("lock", "locks the device; hold back opens it again"),
     ("forget", "takes back every pairing"),
     ("card out, card in", "takes the SD card out, and puts it in again"),
+    ("card full", "leaves no room on the SD card"),
     ("unplug", "pulls the cable out, and puts it in again"),
     ("restart", "turns the device off and on again"),
     ("show", "draws what is on the display"),
@@ -260,6 +263,7 @@ impl FromStr for Act {
             "forget" => Self::Forget,
             "card out" => Self::TakeCard,
             "card in" => Self::PutCard,
+            "card full" => Self::FillCard,
             "unplug" => Self::Unplug,
             "restart" => Self::Restart,
             _ => match text.strip_prefix("hold ") {

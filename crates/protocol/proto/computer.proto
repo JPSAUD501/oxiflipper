@@ -111,7 +111,7 @@ message FilesSpaceResult {
 message FilesWrite {
   option (oxi.operation) = {effect: CHANGES, tool: FILES_WRITE};
   // The whole path of the new file, such as "/ext/infrared/tv.ir". Its name is in plain letters: ASCII.
-  string path = 1 [(oxi.size) = {bytes: 250, is_target: true}];
+  string path = 1 [(oxi.size) = {bytes: 248, is_target: true}];
   // What goes in it. Give this or `data`, and neither for an empty file.
   string text = 2 [(oxi.size) = {bytes: 1048576}];
   // The same, for what is not text.
@@ -148,7 +148,7 @@ message FilesMoveResult {}
 message FilesReplace {
   option (oxi.operation) = {effect: REPLACES, tool: FILES_REPLACE};
   // The whole path of the file.
-  string path = 1 [(oxi.size) = {bytes: 250, is_target: true}];
+  string path = 1 [(oxi.size) = {bytes: 248, is_target: true}];
   // What goes in it. Give this or `data`, and neither for an empty file.
   string text = 2 [(oxi.size) = {bytes: 1048576}];
   // The same, for what is not text.

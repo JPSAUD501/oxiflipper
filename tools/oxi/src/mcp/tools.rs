@@ -55,10 +55,11 @@ fn short(operation: &Operation) -> &'static str {
 }
 
 fn annotations(effect: &str) -> ToolAnnotations {
-    let only_reads = matches!(effect, "OPEN" | "READS" | "LISTENS");
+    // To listen turns on a receiver, and a person who lets an agent read did not say yes to that.
+    let only_reads = matches!(effect, "OPEN" | "READS");
     ToolAnnotations::new()
         .read_only(only_reads)
-        .destructive(!only_reads && effect != "CHANGES")
+        .destructive(!only_reads && !matches!(effect, "LISTENS" | "CHANGES"))
         // It meets what is not on the device: a tag, a radio, a computer.
         .open_world(matches!(effect, "LISTENS" | "SENDS" | "WRITES_TAG"))
 }

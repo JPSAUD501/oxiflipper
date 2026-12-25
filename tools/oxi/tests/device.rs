@@ -23,7 +23,7 @@ fn run(device: &Device, operation: &str, arguments: Value) -> Result<Value, &'st
 /// Starts it, does the rest while it runs, and gives how it ended.
 fn job(bench: &Bench, device: &Device, operation: &str, arguments: Value, during: impl FnOnce()) -> Result<Job, Error> {
     thread::scope(|scope| {
-        let runs = scope.spawn(|| device.run(operation, arguments, &mut Wait::for_the_end()));
+        let runs = scope.spawn(|| device.run(operation, arguments, &mut Wait::at_most(LONG)));
         bench.sees(|notice| matches!(notice, Notice::Started { .. }));
         during();
         runs.join().expect("it does not panic").map(|done| match done {
@@ -55,8 +55,20 @@ fn only_the_person_lets_a_program_in() {
     // Another run of the program has the same secret.
     let later = bench.device();
     assert!(later.greeting().expect("it answers").hello.expect("it is ours").is_paired);
+    // Both used the files before, and are told, where a program with only the old messages would make the device ask.
+    assert!(run(&later, "files.list", json!({ "path": "/ext" })).is_ok());
     bench.flipper.act(Act::Forget);
-    assert_eq!(run(&later, "files.list", json!({ "path": "/ext" })), Err("NOT_PAIRED"));
+    for device in [&device, &later] {
+        assert_eq!(run(device, "files.list", json!({ "path": "/ext" })), Err("NOT_PAIRED"));
+        assert_eq!(run(device, "files.write", json!({ "path": "/ext/a.txt", "text": "a" })), Err("NOT_PAIRED"));
+    }
+    let asked = bench
+        .notices
+        .lock()
+        .expect("one test uses it")
+        .try_iter()
+        .any(|notice| matches!(notice, Notice::Asks { code: None, .. }));
+    assert!(!asked, "the person is not asked to let in what they just put out");
 }
 
 #[cfg(unix)]
@@ -102,6 +114,52 @@ fn a_file_is_there_whole_or_not_at_all() {
     bench.flipper.act(Act::TakeCard);
     assert_eq!(run(&device, "files.list", json!({ "path": "/ext" })), Err("NO_CARD"));
     assert_eq!(run(&device, "files.write", json!({ "path": "/ext/a.txt", "text": "a" })), Err("NO_CARD"));
+}
+
+#[test]
+fn a_save_leaves_everything_else_as_it_was() {
+    let (bench, device) = Bench::paired("beside", false);
+    device.save("/ext/a.txt.part", b"mine", Save::New).expect("it is new");
+    device.save("/ext/a.txt", b"other", Save::New).expect("it is new");
+    assert_eq!(device.read_file("/ext/a.txt.part").expect("it is still there"), b"mine");
+
+    let names = || device.list("/ext").expect("it is there").into_iter().map(|file| file.name).collect::<Vec<_>>();
+    let before = names();
+    let over_folder = device.save("/ext/infrared", b"abc", Save::Over);
+    assert_eq!(over_folder.map_err(|error| error.code()), Err("EXISTS"));
+    assert_eq!(names(), before);
+
+    bench.flipper.act(Act::FillCard);
+    let no_room = device.save("/ext/a.txt", &[7; 5_000], Save::Over);
+    assert_eq!(no_room.map_err(|error| error.code()), Err("FAILED"));
+    assert_eq!(names(), before);
+    assert_eq!(device.read_file("/ext/a.txt").expect("it is still there"), b"other");
+}
+
+#[test]
+fn what_one_thread_does_leaves_the_job_of_another_alone() {
+    let (bench, _) = Bench::paired("threads", true);
+    let device = bench.device();
+    let events = device.events(0).expect("it is paired");
+    bench.flipper.act(Act::FillCard);
+    let read = job(&bench, &device, "tag.read", json!({}), || {
+        // The first time that this connection uses the files, and one that the library asks more about.
+        assert!(run(&device, "files.list", json!({ "path": "/ext" })).is_ok());
+        assert_eq!(run(&device, "files.write", json!({ "path": "/ext/a.txt", "text": "a" })), Err("FAILED"));
+        bench.flipper.pass(3_000);
+    });
+    assert_eq!(read.expect("it ended").state(), State::Done);
+
+    bench.flipper.act(Act::TakeCard);
+    let mut last = 0;
+    for event in events {
+        let event = event.expect("the connection holds");
+        assert!(event.number > last, "each comes once: {} after {last}", event.number);
+        last = event.number;
+        if matches!(event.what, Some(What::Card(_))) {
+            break;
+        }
+    }
 }
 
 #[test]

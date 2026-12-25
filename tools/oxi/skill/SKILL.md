@@ -37,8 +37,9 @@ Files are in `/ext`, the SD card: `/ext/infrared` (`.ir`), `/ext/subghz` (`.sub`
 | --- | --- | --- |
 | `NOT_PAIRED`, `REFUSED`, `NOT_ANSWERED`, `LOCKED`, `SHUT_OUT` | 4 | Only the person can change it. Tell them what is needed, and stop. |
 | `STOPPED_BY_PERSON` | 5 | Stop, and ask. |
-| `LINK_LOST` | 3 | It may have been done. Read `oxi history read --json` before you ask for it again. |
-| `NO_DEVICE`, `PORT_TAKEN` | 3 | Ask them to plug it in, or to close the other program that uses it. |
+| `LINK_LOST` | 3 | It may have been done. Read `oxi history read --json` before you ask for it again. For a file that you were saving, look at the file: it is there whole, or as it was before. The history has it under the name with `.part` that it had until then. |
+| `NO_DEVICE` | 3 | Ask them to plug it in. |
+| `PORT_TAKEN` | 3 | Another program uses it, and `oxi` waited 10 seconds. If it is another agent, try again in a while. If not, ask them to close qFlipper or the browser. |
 | `BUSY` | 6 | A job runs. `oxi job wait <job>`, or ask before you stop one that you did not start. |
 | `UNSUPPORTED` | 7 | This firmware cannot do it yet. Do not try again, and say so. |
 

@@ -23,7 +23,7 @@ pub enum Error {
     NoAddress(String),
     /// Nothing answers there.
     NotThere { address: Address, why: String },
-    /// Another program has the port. Only one can.
+    /// Another program has the port, and did not give it back in time. Only one can have it.
     PortTaken(Address),
     /// The device is there, and takes no program now.
     ShutOut(Address),
@@ -81,9 +81,13 @@ impl Problem {
             Old::ErrorStorageDirNotEmpty => {
                 return Self::invalid("The folder is not empty. Ask for `with_contents` to delete all that is in it.");
             }
-            Old::ErrorInvalidParameters | Old::ErrorStorageInvalidParameter | Old::ErrorDecode => {
-                (Code::Invalid, Retry::Never)
+            Old::ErrorStorageInvalidParameter => {
+                return Self::invalid(
+                    "This cannot be done with that path. It may be a folder where a file is needed, or a file where a \
+                     folder is.",
+                );
             }
+            Old::ErrorInvalidParameters | Old::ErrorDecode => (Code::Invalid, Retry::Never),
             _ => (Code::Failed, Retry::Later),
         };
         Self::new(code, retry)
@@ -122,7 +126,7 @@ impl Error {
         match self {
             Self::Problem(problem) => problem.retry,
             Self::Refused(_) | Self::NoAddress(_) | Self::NoBluetooth | Self::OtherFirmware(_) => Retry::Never,
-            Self::LinkLost { may_be_done: false } => Retry::Later,
+            Self::LinkLost { may_be_done: false } | Self::PortTaken(_) => Retry::Later,
             _ => Retry::AfterChange,
         }
     }
@@ -164,7 +168,8 @@ impl fmt::Display for Error {
             Self::NotThere { address, why } => write!(to, "Nothing answers at {address}: {why}."),
             Self::PortTaken(address) => write!(
                 to,
-                "Another program has {address}, and only one can. Close qFlipper, lab.flipper.net or the other oxi."
+                "Another program has {address}, and only one can. Another oxi gives it back when its command or its job \
+                 ends. qFlipper and lab.flipper.net keep it until someone closes them."
             ),
             Self::ShutOut(address) => write!(
                 to,
@@ -178,7 +183,7 @@ impl fmt::Display for Error {
             Self::LinkLost { may_be_done: false } => to.write_str("The connection to the Flipper was lost."),
             Self::LinkLost { may_be_done: true } => to.write_str(
                 "The connection to the Flipper was lost before it answered, so this may have been done or not. Look at \
-                 the history before asking again.",
+                 the history, or at the file, before asking again.",
             ),
             Self::Restarted => to.write_str("The Flipper started again, and forgot what it was doing."),
             Self::NotUnderstood(what) => write!(to, "The device says something that oxi does not understand: {what}."),

@@ -538,6 +538,20 @@ mod tests {
     }
 
     #[test]
+    fn every_operation_can_be_typed() {
+        for operation in operations().iter().filter(|operation| is_generated(operation)) {
+            for (field, schema) in operation.input["properties"].as_object().into_iter().flatten() {
+                let is_known = match schema["type"].as_str() {
+                    Some("string" | "boolean") => true,
+                    Some("integer") => (&schema["minimum"], &schema["maximum"]) == (&json!(0), &json!(u32::MAX)),
+                    _ => false,
+                };
+                assert!(is_known, "teach `command_of` and `arguments` to take {field} of {}: {schema}", operation.name);
+            }
+        }
+    }
+
+    #[test]
     fn what_is_typed_becomes_what_the_operation_takes() {
         let typed =
             command().get_matches_from(["oxi", "signal", "send", "/ext/tv.ir", "--button", "Power", "--times", "2"]);

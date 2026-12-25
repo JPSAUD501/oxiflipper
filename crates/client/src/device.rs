@@ -6,7 +6,6 @@
 use std::{
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, RecvTimeoutError},
     },
     thread,
@@ -20,7 +19,7 @@ use crate::{
     connection::{ANSWERS_WITHIN, lock},
     job, json,
     oxi::{
-        self, EventsFollow, EventsLeave, Hello, HelloResult, Job, JobGet, Pair, ScreenImageResult, Status, event::What,
+        self, EventsFollow, Hello, HelloResult, HistoryRead, Job, JobGet, Pair, ScreenImageResult, Status, event::What,
         job::State, problem::Code, problem::Retry, reply::Result as Said, request::Operation as Ask,
     },
     pb::main::Content,
@@ -30,7 +29,8 @@ use crate::{
 
 /// A person has a minute to answer, and the answer has to come back.
 const DECIDES_WITHIN: Duration = Duration::from_secs(70);
-/// How long a connection that was lost has to come back. Whoever pulled a cable out needs a moment to plug it in again.
+/// How long a connection that was lost has to come back, and a port to be free. Whoever pulled a cable out needs a moment to
+/// plug it in again, and the `oxi` of another agent keeps the port for a moment after each thing that it does.
 const PATIENCE: Duration = Duration::from_secs(10);
 const BETWEEN_TRIES: Duration = Duration::from_millis(100);
 /// How often whoever waits looks whether that is still wanted.
@@ -59,8 +59,8 @@ pub(crate) struct Session {
     key: Option<Key>,
     /// None on another firmware.
     hello: Option<HelloResult>,
-    /// It is known that the program may use the files.
-    may_read: AtomicBool,
+    /// One old message at a time, together with the look that comes before it.
+    old: Mutex<()>,
 }
 
 /// How long to wait for a job, and who hears how it goes.
@@ -116,7 +116,7 @@ impl Device {
         Self { address, keys, patience: PATIENCE, session: Mutex::default() }
     }
 
-    /// How long a connection that was lost has to come back.
+    /// How long a connection that was lost has to come back, and a port that another program has to be free.
     pub fn with_patience(self, patience: Duration) -> Self {
         Self { patience, ..self }
     }
@@ -159,52 +159,31 @@ impl Device {
                 Ok(said) => return Ok((said, boot)),
                 Err(error) if error.is_lost() && !only_reads => return Err(Error::LinkLost { may_be_done: true }),
                 Err(error) if error.is_lost() && !is_second => session = self.patient()?,
-                // Someone may have paired it since, with another program that keeps its secrets in the same place.
-                Err(error) if error.is(Code::NotPaired) && !is_second && self.has_new_key(&session)? => {
-                    self.close();
-                    session = self.session()?;
-                }
                 Err(error) => return Err(error),
             }
             is_second = true;
         }
     }
 
+    /// Someone paired it since, with another program that keeps its secrets in the same place.
     fn has_new_key(&self, session: &Session) -> Result<bool, Error> {
+        if session.hello.is_none() {
+            return Ok(false);
+        }
         let key = self.keys.get(session.chip())?;
         Ok(key.is_some() && key != session.key)
     }
 
     /// Reads something in several steps, and starts again once when the connection is lost.
     pub(crate) fn read<T>(&self, reads: impl Fn(&Session) -> Result<T, Error>) -> Result<T, Error> {
-        let mut session = self.session_for_files()?;
-        let mut read = reads(&session);
-        if read.as_ref().is_err_and(Error::is_lost) {
-            session = self.patient()?;
-            read = reads(&session);
-        }
-        read.map_err(|error| session.why(error))
+        let read = reads(&*self.session()?);
+        if read.as_ref().is_err_and(Error::is_lost) { reads(&*self.patient()?) } else { read }
     }
 
     /// Changes something, once.
     pub(crate) fn change<T>(&self, changes: impl FnOnce(&Session) -> Result<T, Error>) -> Result<T, Error> {
-        let session = self.session_for_files()?;
-        changes(&session).map_err(|error| match error.is_lost() {
-            true => Error::LinkLost { may_be_done: true },
-            false => session.why(error),
-        })
-    }
-
-    /// A program that nobody paired hears it at once. With an old message the device would ask the person instead, in the
-    /// name of nobody.
-    fn session_for_files(&self) -> Result<Arc<Session>, Error> {
-        let mut session = self.session()?;
-        if session.hello.is_some() && !session.may_read.load(Ordering::Relaxed) {
-            self.ask(Ask::EventsLeave(EventsLeave {}), true)?;
-            session = self.session()?;
-            session.may_read.store(true, Ordering::Relaxed);
-        }
-        Ok(session)
+        changes(&*self.session()?)
+            .map_err(|error| if error.is_lost() { Error::LinkLost { may_be_done: true } } else { error })
     }
 
     /// What the device says of itself, and whether this program may use it.
@@ -275,25 +254,37 @@ impl Device {
     }
 
     pub(crate) fn session(&self) -> Result<Arc<Session>, Error> {
+        self.session_until(Instant::now() + self.patience)
+    }
+
+    /// The one that is open, or a new one. While another program has the port, it waits.
+    fn session_until(&self, until: Instant) -> Result<Arc<Session>, Error> {
         let mut open = lock(&self.session);
-        if let Some(session) = open.as_ref().filter(|session| !session.connection.is_over()) {
+        if let Some(session) = open.as_ref().filter(|session| !session.connection.is_over())
+            && !self.has_new_key(session)?
+        {
             return Ok(session.clone());
         }
         // The port is only free once the last one is gone.
         drop(open.take());
-        let session = Arc::new(Session::open(&self.address, &self.keys)?);
-        *open = Some(session.clone());
-        Ok(session)
+        loop {
+            match Session::open(&self.address, &self.keys) {
+                Err(Error::PortTaken(_)) if Instant::now() < until => thread::sleep(BETWEEN_TRIES),
+                opened => {
+                    let session = Arc::new(opened?);
+                    *open = Some(session.clone());
+                    return Ok(session);
+                }
+            }
+        }
     }
 
     /// After the connection was lost.
     fn patient(&self) -> Result<Arc<Session>, Error> {
         let until = Instant::now() + self.patience;
         loop {
-            match self.session() {
-                Err(Error::LinkLost { .. } | Error::NotThere { .. } | Error::PortTaken(_) | Error::ShutOut(_))
-                    if Instant::now() < until =>
-                {
+            match self.session_until(until) {
+                Err(Error::LinkLost { .. } | Error::NotThere { .. } | Error::ShutOut(_)) if Instant::now() < until => {
                     thread::sleep(BETWEEN_TRIES)
                 }
                 Err(Error::NotThere { .. }) => return Err(Error::LinkLost { may_be_done: false }),
@@ -330,7 +321,7 @@ impl Session {
         });
         // It ends a connection that it does not want without a word that every firmware shares.
         said.map_err(|error| if error.is_lost() { Error::ShutOut(address.clone()) } else { error })?;
-        let mut session = Self { connection, info, key: None, hello: None, may_read: AtomicBool::new(false) };
+        let mut session = Self { connection, info, key: None, hello: None, old: Mutex::default() };
         // On another firmware a message of ours ends the session.
         if session.said(OURS).is_some() {
             session.key = keys.get(session.chip())?;
@@ -397,20 +388,37 @@ impl Session {
         Ok(events)
     }
 
+    /// Asks in the words of every Flipper for something that is the person's, such as a file.
+    ///
+    /// Before each one it looks whether it may. An old message can come from a program that knows no other words, so the
+    /// device asks the person whether to let that one in, and they may have taken this pairing back a moment ago.
+    pub fn ask_old(&self, parts: impl IntoIterator<Item = Content>, each: impl FnMut(Content)) -> Result<(), Error> {
+        let _one = lock(&self.old);
+        self.may_read()?;
+        self.connection.ask_old(parts, each).map_err(|error| self.why(error))
+    }
+
+    /// The device says why not. On another firmware everyone may.
+    fn may_read(&self) -> Result<(), Error> {
+        if self.hello.is_none() {
+            return Ok(());
+        }
+        // Nothing was done before the first thing, so an empty page comes, or the reason why none does.
+        self.connection.ask(Ask::HistoryRead(HistoryRead { before: 1 }), ANSWERS_WITHIN).map(drop)
+    }
+
     /// An old message only says that it may not. In our words the device says why.
     fn why(&self, error: Error) -> Error {
         let is_vague = error.is(Code::Failed) || error.is(Code::Busy);
         if self.hello.is_none() || !is_vague {
             return error;
         }
-        let ask = |asked| self.connection.ask(asked, ANSWERS_WITHIN);
-        match ask(Ask::Status(Status {})) {
+        if let Err(why @ Error::Problem(_)) = self.may_read() {
+            return why;
+        }
+        match self.connection.ask(Ask::Status(Status {}), ANSWERS_WITHIN) {
             Ok(Said::Status(status)) if status.is_stopped => Problem::new(Code::StoppedByPerson, Retry::Never).into(),
-            Ok(Said::Status(status)) if status.is_locked => Problem::new(Code::Locked, Retry::AfterChange).into(),
-            _ => match ask(Ask::EventsLeave(EventsLeave {})) {
-                Err(why @ Error::Problem(_)) => why,
-                _ => error,
-            },
+            _ => error,
         }
     }
 }
@@ -444,6 +452,8 @@ impl Iterator for Events<'_> {
     fn next(&mut self) -> Option<Self::Item> {
         while !self.has_failed {
             match self.events.recv() {
+                // They all come again when another thread starts to follow them.
+                Ok(event) if event.number <= self.after => {}
                 Ok(event) => {
                     self.after = event.number;
                     return Some(Ok(event));

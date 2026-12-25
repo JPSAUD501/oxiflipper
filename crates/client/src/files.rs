@@ -73,10 +73,12 @@ impl Device {
             Operation::FilesMove(asked) => {
                 self.change(|session| {
                     // The card does not tell a large letter from a small one, so then it is the same file.
-                    if !asked.path.eq_ignore_ascii_case(&asked.to) && session.stat(&asked.to)?.is_some() {
+                    let is_same = asked.path.eq_ignore_ascii_case(&asked.to);
+                    if !is_same && session.stat(&asked.to)?.is_some() {
                         return Err(Problem::new(Code::Exists, Retry::AfterChange).into());
                     }
-                    session.rename(&asked.path, &asked.to)
+                    session.rename(&asked.path, &asked.to)?;
+                    if is_same { session.check_name(&asked.to) } else { Ok(()) }
                 })?;
                 Done::FilesMove(FilesMoveResult {})
             }
@@ -97,20 +99,7 @@ impl Device {
 
     /// All that is in a folder, in the order of the names.
     pub fn list(&self, path: &str) -> Result<Vec<files_list_result::File>, Error> {
-        let mut files = self.read(|session| {
-            let mut files = Vec::new();
-            let asked = ListRequest { path: path.into(), ..Default::default() };
-            session.connection.ask_old([Content::StorageListRequest(asked)], |said| {
-                if let Content::StorageListResponse(said) = said {
-                    files.extend(said.file.into_iter().map(|file| files_list_result::File {
-                        is_folder: file.r#type() == FileType::Dir,
-                        name: file.name,
-                        size: file.size,
-                    }));
-                }
-            })?;
-            Ok(files)
-        })?;
+        let mut files = self.read(|session| session.list(path))?;
         files.sort_by_cached_key(|file| file.name.to_lowercase());
         Ok(files)
     }
@@ -120,7 +109,7 @@ impl Device {
         self.read(|session| {
             let mut content = Vec::new();
             let asked = ReadRequest { path: path.into() };
-            session.connection.ask_old([Content::StorageReadRequest(asked)], |said| {
+            session.ask_old([Content::StorageReadRequest(asked)], |said| {
                 if let Content::StorageReadResponse(said) = said {
                     content.extend(said.file.unwrap_or_default().data);
                 }
@@ -133,18 +122,15 @@ impl Device {
     /// lost halfway leaves the old one as it was.
     pub fn save(&self, path: &str, content: &[u8], save: Save) -> Result<(), Error> {
         self.change(|session| {
-            if save == Save::New && session.stat(path)?.is_some() {
-                return Err(Problem::new(Code::Exists, Retry::AfterChange).into());
+            let old = session.stat(path)?;
+            let is_folder = old.as_ref().is_some_and(|old| old.r#type() == FileType::Dir);
+            if is_folder || (old.is_some() && save == Save::New) {
+                let detail = is_folder.then_some("There is a folder with that name.");
+                return Err(Problem { detail, ..Problem::new(Code::Exists, Retry::AfterChange) }.into());
             }
-            let new = format!("{path}{NOT_WHOLE}");
-            session.write(&new, content)?;
-            if session.md5(&new)? != hex(&Md5::digest(content)) {
-                session.delete(&new, false)?;
-                let detail =
-                    "What the Flipper saved is not what was sent, so it was deleted again. Its SD card may be broken.";
-                return Err(Problem { detail: Some(detail), ..Problem::new(Code::Failed, Retry::Later) }.into());
-            }
-            session.rename(&new, path)
+            let new = session.free_name(path)?;
+            let saved = session.write_whole(&new, content).and_then(|()| session.rename(&new, path));
+            saved.map_err(|error| session.clean_up(path, old.is_some(), &new, error))
         })
     }
 
@@ -152,7 +138,7 @@ impl Device {
         self.read(|session| {
             let mut space = FilesSpaceResult::default();
             let asked = InfoRequest { path: CARD.into() };
-            session.connection.ask_old([Content::StorageInfoRequest(asked)], |said| {
+            session.ask_old([Content::StorageInfoRequest(asked)], |said| {
                 if let Content::StorageInfoResponse(said) = said {
                     let kib = |bytes: u64| u32::try_from(bytes / 1024).unwrap_or(u32::MAX);
                     space = FilesSpaceResult { total_kib: kib(said.total_space), free_kib: kib(said.free_space) };
@@ -165,14 +151,77 @@ impl Device {
 
 impl Session {
     fn tell(&self, asked: Content) -> Result<(), Error> {
-        self.connection.ask_old([asked], |_| {})
+        self.ask_old([asked], |_| {})
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<files_list_result::File>, Error> {
+        let mut files = Vec::new();
+        let asked = ListRequest { path: path.into(), ..Default::default() };
+        self.ask_old([Content::StorageListRequest(asked)], |said| {
+            if let Content::StorageListResponse(said) = said {
+                files.extend(said.file.into_iter().map(|file| files_list_result::File {
+                    is_folder: file.r#type() == FileType::Dir,
+                    name: file.name,
+                    size: file.size,
+                }));
+            }
+        })?;
+        Ok(files)
+    }
+
+    /// When only large and small letters differ, Momentum says that it renamed a file and does nothing.
+    fn check_name(&self, path: &str) -> Result<(), Error> {
+        let (folder, name) = path.rsplit_once('/').unwrap_or_default();
+        if self.list(folder)?.iter().any(|file| file.name == name) {
+            return Ok(());
+        }
+        let detail = "This firmware does not change only the case of a name. Move it to another name first.";
+        Err(Problem { detail: Some(detail), ..Problem::new(Code::Unsupported, Retry::Never) }.into())
+    }
+
+    /// A name beside a file that nothing has yet.
+    fn free_name(&self, path: &str) -> Result<String, Error> {
+        let mut name = format!("{path}{NOT_WHOLE}");
+        let mut number = 1;
+        while self.stat(&name)?.is_some() {
+            number += 1;
+            name = format!("{path}{NOT_WHOLE}{number}");
+        }
+        Ok(name)
+    }
+
+    fn write_whole(&self, path: &str, content: &[u8]) -> Result<(), Error> {
+        self.write(path, content)?;
+        if self.md5(path)? == hex(&Md5::digest(content)) {
+            return Ok(());
+        }
+        let detail = "What the Flipper saved is not what was sent. Its SD card may be broken.";
+        Err(Problem { detail: Some(detail), ..Problem::new(Code::Failed, Retry::Later) }.into())
+    }
+
+    /// Takes away what a save that failed left, and gives the reason to tell.
+    fn clean_up(&self, path: &str, had_old: bool, new: &str, error: Error) -> Error {
+        match self.stat(path) {
+            // Momentum deletes the old one before it renames the new one, so this can be all that is left.
+            Ok(None) if had_old => {
+                let detail = "The old file is gone, and the new one stayed beside its place, with \".part\" at the end of \
+                              its name. Move it.";
+                Problem { detail: Some(detail), ..Problem::new(Code::Failed, Retry::AfterChange) }.into()
+            }
+            Ok(_) => {
+                // If this does not work either, the first reason is still the one that counts.
+                let _ = self.delete(new, false);
+                error
+            }
+            Err(_) => error,
+        }
     }
 
     /// None when there is nothing with this name.
     fn stat(&self, path: &str) -> Result<Option<File>, Error> {
         let mut found = None;
         let asked = Content::StorageStatRequest(StatRequest { path: path.into() });
-        let done = self.connection.ask_old([asked], |said| {
+        let done = self.ask_old([asked], |said| {
             if let Content::StorageStatResponse(said) = said {
                 found = said.file;
             }
@@ -190,13 +239,13 @@ impl Session {
             let file = Some(File { data: data.to_vec(), ..Default::default() });
             Content::StorageWriteRequest(WriteRequest { path: path.into(), file })
         });
-        self.connection.ask_old(parts, |_| {})
+        self.ask_old(parts, |_| {})
     }
 
     fn md5(&self, path: &str) -> Result<String, Error> {
         let mut sum = String::new();
         let asked = Content::StorageMd5sumRequest(Md5sumRequest { path: path.into() });
-        self.connection.ask_old([asked], |said| {
+        self.ask_old([asked], |said| {
             if let Content::StorageMd5sumResponse(said) = said {
                 sum = said.md5sum.to_lowercase();
             }

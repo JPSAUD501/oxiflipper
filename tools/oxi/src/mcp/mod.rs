@@ -35,8 +35,9 @@ pub use tools::{Offered, offered};
 
 /// How long one call waits for a job. Many programs give up on a tool after a minute.
 const WAITS: Duration = Duration::from_secs(45);
-/// How long the port stays open after the last call, so that a person or another program can use the Flipper too.
-const IDLE: Duration = Duration::from_secs(5);
+/// How long the port stays open after the last call, for one that comes right after it. Another program that wants the
+/// Flipper waits for that long.
+const IDLE: Duration = Duration::from_secs(1);
 
 /// What a model reads before anything else.
 const INSTRUCTIONS: &str = "\
@@ -118,10 +119,6 @@ impl Inner {
         Ok(new)
     }
 
-    fn forget(&self) {
-        self.device.lock().unwrap_or_else(PoisonError::into_inner).take();
-    }
-
     /// What sends would stop if the connection ended, so it stays while a job runs.
     fn close_when_idle(&self) -> bool {
         if self.has_job.load(Ordering::Relaxed) {
@@ -131,7 +128,8 @@ impl Inner {
             }
             self.has_job.store(false, Ordering::Relaxed);
         }
-        self.forget();
+        // A call that still runs uses it, and the next one has to find it here. It is closed after the last of them.
+        self.device.lock().unwrap_or_else(PoisonError::into_inner).take_if(|device| Arc::strong_count(device) == 1);
         true
     }
 
@@ -144,20 +142,13 @@ impl Inner {
         });
         let done = device.run(name, arguments, &mut wait);
         drop(wait);
-        match &done {
-            Ok(Done::Job(job)) => {
-                let runs = !has_ended(job);
-                self.has_job.store(runs, Ordering::Relaxed);
-                // Nobody wants to know any more, and whoever started it is the one who stops it.
-                if runs && !is_wanted && name != "job.wait" {
-                    device.run("job.stop", json!({ "job": job.job }), &mut Wait::for_the_end())?;
-                }
+        if let Ok(Done::Job(job)) = &done {
+            let runs = !has_ended(job);
+            self.has_job.store(runs, Ordering::Relaxed);
+            // Nobody wants to know any more, and whoever started it is the one who stops it.
+            if runs && !is_wanted && name != "job.wait" {
+                device.run("job.stop", json!({ "job": job.job }), &mut Wait::for_the_end())?;
             }
-            // The person can only pair with another oxi, and that one needs the port.
-            Err(error) if matches!(error.code(), "NOT_PAIRED" | "NO_DEVICE" | "LINK_LOST" | "PORT_TAKEN") => {
-                self.forget();
-            }
-            _ => {}
         }
         done
     }
@@ -302,11 +293,14 @@ fn explained_code(code: &str) -> Option<&'static str> {
         }
         "REFUSED" => "Do not ask again. If they change their mind, they plug the cable in again and run `oxi pair`.",
         "LOCKED" | "SHUT_OUT" => "Ask the person to unlock the Flipper. Then call this tool again.",
-        "NO_DEVICE" | "SEVERAL_DEVICES" | "PORT_TAKEN" => {
-            "Tell the person. Trying again changes nothing until they did it."
+        "NO_DEVICE" | "SEVERAL_DEVICES" => "Tell the person. Trying again changes nothing until they did it.",
+        "PORT_TAKEN" => {
+            "This waited for it already. Try once more in a while, as another agent may be using the Flipper. If it is still \
+             so, ask the person which program has it."
         }
         "LINK_LOST" => {
-            "The cable may be out. Call `status`, and then `history` to see what was done, before you repeat anything."
+            "The cable may be out. Call `status`, and then `history` to see what was done, before you repeat anything. For a \
+             file that you were saving, look at the file: it is there whole, or as it was before."
         }
         "RESTARTED" => "Numbers of jobs from before mean nothing now. Call `status`.",
         "UNSUPPORTED" => "Do not try again: this firmware has no such thing yet. Tell the person.",

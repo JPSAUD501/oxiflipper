@@ -8,7 +8,7 @@
     "properties": {
       "path": {
         "type": "string",
-        "maxLength": 250,
+        "maxLength": 248,
         "description": "The whole path of the new file, such as \"/ext/infrared/tv.ir\". Its name is in plain letters: ASCII."
       },
       "text": {

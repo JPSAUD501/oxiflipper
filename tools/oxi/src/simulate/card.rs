@@ -17,6 +17,8 @@ pub struct Card {
     /// By their path in small letters, as FAT does not tell them from large ones.
     files: BTreeMap<String, Node>,
     pub is_there: bool,
+    /// How many bytes fit on it.
+    size: u64,
 }
 
 struct Node {
@@ -34,7 +36,7 @@ pub struct Entry {
 impl Card {
     /// With what a person could have saved. All of it is made up.
     pub fn new() -> Self {
-        let mut card = Self { files: BTreeMap::new(), is_there: true };
+        let mut card = Self { files: BTreeMap::new(), is_there: true, size: TOTAL };
         for path in ["/ext", "/int", "/ext/infrared", "/ext/nfc", "/ext/subghz"] {
             card.put(path, None);
         }
@@ -65,10 +67,24 @@ impl Card {
         Ok(data_encoding::HEXLOWER.encode(&Md5::digest(self.read(path)?)))
     }
 
+    /// All of it, and what is free.
     pub fn space(&self) -> Result<(u64, u64), Status> {
         self.check_card("/ext")?;
+        Ok((self.size, self.free()))
+    }
+
+    /// From now on there is no room for more.
+    pub fn fill(&mut self) {
+        self.size -= self.free();
+    }
+
+    pub fn has_room_for(&self, content: &[u8]) -> bool {
+        content.len() as u64 <= self.free()
+    }
+
+    fn free(&self) -> u64 {
         let used: usize = self.files.values().filter_map(|node| node.content.as_ref()).map(Vec::len).sum();
-        Ok((TOTAL, TOTAL - used as u64))
+        self.size - used as u64
     }
 
     /// Whether a file can be there, before any of it came.
@@ -85,10 +101,14 @@ impl Card {
         }
     }
 
-    pub fn write(&mut self, path: &str, content: Vec<u8>) -> Result<(), Status> {
+    /// On a full card, what fits stays there.
+    pub fn write(&mut self, path: &str, mut content: Vec<u8>) -> Result<(), Status> {
         self.check_new(path)?;
+        self.files.remove(&path.to_lowercase());
+        let is_whole = self.has_room_for(&content);
+        content.truncate(usize::try_from(self.free()).unwrap_or(usize::MAX));
         self.put(path, Some(content));
-        Ok(())
+        if is_whole { Ok(()) } else { Err(Status::ErrorStorageInternal) }
     }
 
     pub fn create_folder(&mut self, path: &str) -> Result<(), Status> {
