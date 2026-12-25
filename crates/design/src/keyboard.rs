@@ -17,11 +17,17 @@ const LETTERS: &str = "abcdefghijklmnopqrstuvwxyz-.";
 const DIGITS: &str = "1234567890.,-_@/:#&()'\"!?+=*";
 const SYMBOLS: &str = "$%;<>[]\\^`{}|~";
 const HEX: &str = "0123456789ABCDEF";
+/// As many letters as there is room for, each in one byte.
+const MOST: usize = 4 * LONGEST;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Alphabet {
     /// A name starts with a capital.
     Name,
+    /// The name of a file on the card, which takes none of `< > : " / \ | ? *`.
+    File,
+    /// Letters and digits and nothing else, such as the name that the device gives itself.
+    Plain,
     /// Each letter shows for a moment and then becomes a dot.
     Password,
     Hex,
@@ -115,16 +121,36 @@ impl Held<'_> {
     }
 }
 
+impl Alphabet {
+    /// A name starts with a capital, and says how many letters it has when its end is near.
+    const fn is_of_names(self) -> bool {
+        matches!(self, Self::Name | Self::File | Self::Plain)
+    }
+
+    /// Whether a text of this kind may have this letter in it, wherever it comes from.
+    fn takes(self, letter: char) -> bool {
+        match self {
+            Self::Name | Self::Password => true,
+            Self::File => {
+                !letter.is_control() && !matches!(letter, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+            }
+            Self::Plain => letter.is_ascii_alphanumeric(),
+            Self::Hex => matches!(letter, '0'..='9' | 'A'..='F'),
+        }
+    }
+}
+
 impl Keyboard {
-    /// `longest` is in characters, and at most [`LONGEST`].
+    /// `longest` is in characters. What the device itself keeps has at most [`LONGEST`] of them, and what a script asks
+    /// for may have as many as a [`Line`] has bytes.
     pub fn new(alphabet: Alphabet, longest: usize) -> Self {
         Self {
             text: Line::default(),
-            longest: longest.min(LONGEST),
+            longest: longest.min(MOST),
             lengths: &[],
             cursor: 0,
             alphabet,
-            page: if alphabet == Alphabet::Name { Page::Capital } else { Page::Lower },
+            page: if alphabet.is_of_names() { Page::Capital } else { Page::Lower },
             place: Place::Letter { row: 0, column: 0 },
             accents: None,
             new_letter: None,
@@ -135,21 +161,21 @@ impl Keyboard {
     /// For what only has some lengths, such as the 8 or 14 digits of a card. It cannot be saved with another, and says
     /// how many the next one has.
     pub fn with_lengths(self, lengths: &'static [usize]) -> Self {
-        let longest = lengths.last().map_or(self.longest, |last| (*last).min(LONGEST));
+        let longest = lengths.last().map_or(self.longest, |last| (*last).min(MOST));
         Self { lengths, longest, ..self }
     }
 
     /// To change a text that is already there. The cursor is at its end. One that is longer than what is typed here
-    /// keeps its length. There is no keyboard for one that is longer than [`LONGEST`], and none in [`Alphabet::Hex`]
-    /// for one with anything but its digits: nothing is ever lost in silence, or saved as what it is not.
+    /// keeps its length. There is no keyboard for one that is longer than both this keyboard and [`LONGEST`] allow, and
+    /// none for one with a letter that its alphabet does not take: nothing is ever lost in silence, or saved as what it
+    /// is not.
     pub fn with_text(self, text: &str) -> Option<Self> {
         let mut line = Line::default();
-        let is_hex = self.alphabet == Alphabet::Hex;
         let mut takes = |letter: char| {
-            let letter = if is_hex { letter.to_ascii_uppercase() } else { letter };
-            (!is_hex || HEX.contains(letter)) && line.push(letter)
+            let letter = if self.alphabet == Alphabet::Hex { letter.to_ascii_uppercase() } else { letter };
+            self.alphabet.takes(letter) && line.push(letter)
         };
-        if text.chars().count() > LONGEST || !text.chars().all(&mut takes) {
+        if text.chars().count() > self.longest.max(LONGEST) || !text.chars().all(&mut takes) {
             return None;
         }
         let page = if text.is_empty() { self.page } else { Page::Lower };
@@ -157,9 +183,16 @@ impl Keyboard {
         Some(Self { cursor, longest: self.longest.max(cursor), text: line, page, ..self })
     }
 
+    /// With the cursor before this letter, counted from 0: a name that is changed goes on before the ending that says
+    /// what kind of file it is.
+    pub fn with_cursor(self, at: usize) -> Self {
+        Self { cursor: at.min(self.text.count()), ..self }
+    }
+
     /// When another thing has the name that was to be saved: this one from [`free_name`](crate::free_name) takes its
     /// place, and the keyboard says why until the next key. OK is still on "Save", so whoever runs it takes no key
-    /// until there was time to see the name.
+    /// until there was time to see the name. For anything else that keeps a text from being saved, offer the same text
+    /// again, with that reason in [`Commands::taken`].
     pub fn offer(&mut self, name: &str) {
         if let Some(changed) = self.clone().with_text(name) {
             *self = Self { is_offered: true, ..changed };
@@ -170,8 +203,13 @@ impl Keyboard {
         self.text.as_str()
     }
 
+    /// Whether nobody but who types it may read it.
+    pub fn is_secret(&self) -> bool {
+        self.alphabet == Alphabet::Password
+    }
+
     fn is_full(&self) -> bool {
-        self.text.count() >= self.longest
+        self.text.count() >= self.longest || self.text.room() == 0
     }
 
     fn can_save(&self) -> bool {
@@ -193,7 +231,7 @@ impl Keyboard {
     /// What tells a name with letters that are not here from another one.
     fn number(&self) -> Option<Line> {
         let is_known = |letter| letter == ' ' || Weight::Regular.has_in_names(letter);
-        let is_told = self.alphabet == Alphabet::Name && !self.text().chars().all(is_known);
+        let is_told = matches!(self.alphabet, Alphabet::Name | Alphabet::File) && !self.text().chars().all(is_known);
         is_told.then(|| Line::from_format(format_args!("#{:04X}", number_of(self.text()))))
     }
 
@@ -204,7 +242,7 @@ impl Keyboard {
             return Some(Line::from_format(format_args!("{}/{}", self.cursor, self.text.count())));
         }
         let count = self.text.count();
-        let is_name = self.alphabet == Alphabet::Name;
+        let is_name = self.alphabet.is_of_names();
         // A name from elsewhere may have letters that are not here, and look like another one.
         if let Some(number) = self.number().filter(|_| self.is_on(Command::Save)) {
             return Some(number);
@@ -236,6 +274,7 @@ impl Keyboard {
     const fn commands(&self) -> &'static [Command] {
         match self.alphabet {
             Alphabet::Hex => &[Command::Erase, Command::Save],
+            Alphabet::Plain => &[Command::Erase, Command::Case, Command::Page, Command::Save],
             _ => &[Command::Space, Command::Erase, Command::Case, Command::Page, Command::Save],
         }
     }
@@ -249,12 +288,35 @@ impl Keyboard {
 
     fn selected(&self) -> Option<char> {
         let Place::Letter { row, column } = self.place else { return None };
-        self.letters().chars().nth(row * self.columns() + column).map(|letter| self.with_case(letter))
+        self.letter_at(row, column).map(|letter| self.with_case(letter))
+    }
+
+    /// There is nothing in the place of a letter that this text cannot have. All of the others keep theirs, so there is
+    /// one place to learn for each, whatever is typed.
+    fn letter_at(&self, row: usize, column: usize) -> Option<char> {
+        let letter = self.letters().chars().nth(row * self.columns() + column)?;
+        self.alphabet.takes(letter).then_some(letter)
+    }
+
+    fn has_letters(&self, row: usize) -> bool {
+        (0..self.columns()).any(|column| self.letter_at(row, column).is_some())
     }
 
     /// A number has none, whatever its digits look like.
     fn accents_of(&self, letter: char) -> Option<&'static str> {
-        accents_of(letter).filter(|_| self.alphabet != Alphabet::Hex)
+        accents_of(letter).filter(|_| !matches!(self.alphabet, Alphabet::Hex | Alphabet::Plain))
+    }
+
+    /// Types a letter that came some other way than by a key: from a computer, or from a program that acts for the
+    /// person. It goes where the cursor is. Says whether it did: not when the text is full, or cannot have it.
+    pub fn type_letter(&mut self, letter: char, now: u32) -> bool {
+        let letter = if self.alphabet == Alphabet::Hex { letter.to_ascii_uppercase() } else { letter };
+        let count = self.text.count();
+        if self.alphabet.takes(letter) && !letter.is_control() {
+            (self.accents, self.is_offered) = (None, false);
+            self.put(letter, now);
+        }
+        self.text.count() > count
     }
 
     fn put(&mut self, letter: char, now: u32) {
@@ -332,7 +394,7 @@ impl Keyboard {
 
     /// A name starts with a capital, also when it is typed again.
     fn begin_again(&mut self) {
-        if self.text.count() == 0 && self.alphabet == Alphabet::Name && self.page == Page::Lower {
+        if self.text.count() == 0 && self.alphabet.is_of_names() && self.page == Page::Lower {
             self.page = Page::Capital;
         }
     }
@@ -340,7 +402,7 @@ impl Keyboard {
     fn run(&mut self, at: usize, now: u32) -> Typing {
         match self.commands().get(at) {
             Some(Command::Save) => {
-                if self.alphabet == Alphabet::Name {
+                if self.alphabet.is_of_names() {
                     *self = self.tidied();
                 }
                 return Typing::Saved;
@@ -358,11 +420,13 @@ impl Keyboard {
                     Page::Lower => Page::Capital,
                     // From the symbols the other command goes to the small ones.
                     Page::Capital | Page::Symbols => Page::Upper,
+                    Page::Digits if self.alphabet == Alphabet::Plain => Page::Upper,
                     _ => Page::Lower,
                 }
             }
             Some(Command::Page) => {
                 self.page = match self.page {
+                    Page::Digits if self.alphabet == Alphabet::Plain => Page::Lower,
                     Page::Digits => Page::Symbols,
                     Page::Symbols => Page::Lower,
                     _ => Page::Digits,
@@ -377,6 +441,16 @@ impl Keyboard {
     /// them, two to a row, and an odd one has the last row for itself. Every edge goes round to the other side, over
     /// the places with nothing in them.
     fn go(&mut self, key: Key, portrait: bool) {
+        self.step(key, portrait);
+        // Where there is no letter the key goes on, the same way, until there is something.
+        while let Place::Letter { row, column } = self.place
+            && self.letter_at(row, column).is_none()
+        {
+            self.step(key, portrait);
+        }
+    }
+
+    fn step(&mut self, key: Key, portrait: bool) {
         if self.place == Place::Field {
             match key {
                 Key::Left => self.cursor = self.cursor.saturating_sub(1),
@@ -384,8 +458,9 @@ impl Keyboard {
                 _ => {}
             }
         }
-        // Every page fills its rows, and some have fewer of them.
-        let (last_column, last_row) = (self.columns() - 1, self.letters().len() / self.columns() - 1);
+        // Some pages have fewer rows with letters in them than others.
+        let last_column = self.columns() - 1;
+        let last_row = (0..ROWS).rev().find(|row| self.has_letters(*row)).unwrap_or(0);
         // Save is the last one, and is only there when there is something to save.
         let last = self.commands().len() - 1 - usize::from(!self.can_save());
         let side = |column: usize| usize::from(column > last_column / 2);
@@ -431,7 +506,7 @@ impl Keyboard {
     /// `name` is what the text is for. In portrait it is in the title.
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, name: &str, words: &Commands<'_>) {
         // On Save the person sees what is saved.
-        if self.is_on(Command::Save) && self.alphabet == Alphabet::Name {
+        if self.is_on(Command::Save) && self.alphabet.is_of_names() {
             let tidied = self.tidied();
             if tidied.text() != self.text() {
                 return tidied.draw(canvas, name, words);
@@ -633,7 +708,7 @@ impl Keyboard {
         let columns = self.columns();
         let (width, height) = (canvas.width() / columns as i32, canvas.height() / ROWS as i32);
         let left = (canvas.width() - width * columns as i32) / 2;
-        for (letter, at) in self.letters().chars().zip(0..) {
+        for (at, letter) in self.letters().chars().enumerate().filter(|(_, letter)| self.alphabet.takes(*letter)) {
             let (row, column) = (at / columns, at % columns);
             let cell = Area::new(left + column as i32 * width, row as i32 * height, width, height);
             let selected = self.place == Place::Letter { row, column };
@@ -661,9 +736,11 @@ impl Keyboard {
                 Command::Case => match self.page {
                     Page::Capital => "Abc",
                     Page::Upper | Page::Symbols => "ABC",
+                    Page::Digits if self.alphabet == Alphabet::Plain => "ABC",
                     _ => "abc",
                 },
                 Command::Page => match self.page {
+                    Page::Digits if self.alphabet == Alphabet::Plain => "abc",
                     Page::Digits => "#$%",
                     Page::Symbols => "abc",
                     _ => "123",
@@ -804,6 +881,10 @@ mod tests {
         let keyboard = Keyboard::new(Alphabet::Name, 30).with_text(name).expect("there is room for it");
         assert_eq!(keyboard.text(), name);
         assert!(Keyboard::new(Alphabet::Name, 30).with_text(&LETTERS.repeat(3)).is_none());
+        // What a script asks for may be longer than what the device keeps.
+        let block = Keyboard::new(Alphabet::Hex, 160).with_text(&HEX.repeat(10));
+        assert!(block.is_some_and(|keyboard| keyboard.text().len() == 160 && keyboard.is_full()));
+        assert!(Keyboard::new(Alphabet::File, 30).with_text("gate/2.sub").is_none());
         let hex = |text| Keyboard::new(Alphabet::Hex, 14).with_text(text);
         assert!(hex("04a23F1b").is_some_and(|keyboard| keyboard.text() == "04A23F1B"));
         assert!(["04G23F1B", "04 A2 3F"].into_iter().all(|text| hex(text).is_none()));
@@ -900,8 +981,12 @@ mod tests {
 
     #[test]
     fn every_place_can_be_reached_and_left_in_every_direction() {
-        let kinds = [(Alphabet::Name, Page::Lower), (Alphabet::Name, Page::Symbols), (Alphabet::Hex, Page::Lower)];
-        for ((alphabet, page), text) in kinds.into_iter().flat_map(|kind| [(kind, ""), (kind, "1")]) {
+        let of = |alphabet, pages: [Page; 3]| pages.map(|page| (alphabet, page));
+        let pages = [Page::Lower, Page::Digits, Page::Symbols];
+        let kinds = [Alphabet::Name, Alphabet::File].map(|alphabet| of(alphabet, pages)).concat();
+        let kinds = kinds.into_iter().chain([(Alphabet::Hex, Page::Lower)]);
+        let kinds = kinds.chain([(Alphabet::Plain, Page::Lower), (Alphabet::Plain, Page::Digits)]);
+        for ((alphabet, page), text) in kinds.flat_map(|kind| [(kind, ""), (kind, "1")]) {
             for portrait in [false, true] {
                 let mut keyboard = Keyboard::new(alphabet, 30).with_text(text).expect("it is short");
                 keyboard.page = page;
@@ -911,7 +996,8 @@ mod tests {
                     Place::Command(at) => letters + at,
                     Place::Field => 39,
                 };
-                let places = letters + keyboard.commands().len() - usize::from(text.is_empty()) + 1;
+                let there = keyboard.letters().chars().filter(|letter| alphabet.takes(*letter)).count();
+                let places = there + keyboard.commands().len() - usize::from(text.is_empty()) + 1;
                 let mut seen = [false; 40];
                 let mut pending = [Place::Command(0); 160];
                 let mut left = 1;

@@ -10,7 +10,7 @@ pub const LONGEST: usize = 64;
 pub type Line = Text<{ 4 * LONGEST }>;
 
 /// A text that is made while the device runs, in at most this many bytes. What does not fit is left out.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Text<const BYTES: usize> {
     bytes: [u8; BYTES],
     length: usize,
@@ -71,6 +71,19 @@ impl<const BYTES: usize> Text<BYTES> {
         line
     }
 
+    /// As much of a text as there is room for.
+    pub fn of(text: &str) -> Self {
+        let mut line = Self::default();
+        text.chars().all(|character| line.push(character));
+        line
+    }
+
+    /// All of a text, or none of it when there is no room. Half of the name of a file is another file.
+    pub fn whole(text: &str) -> Option<Self> {
+        let mut line = Self::default();
+        text.chars().all(|character| line.push(character)).then_some(line)
+    }
+
     /// Whether there was room for it.
     pub fn push(&mut self, character: char) -> bool {
         let end = self.length + character.len_utf8();
@@ -122,6 +135,12 @@ impl<const BYTES: usize> Text<BYTES> {
         if let Some(byte) = self.bytes[..self.length].get_mut(at).filter(|byte| byte.is_ascii() && with.is_ascii()) {
             *byte = with;
         }
+    }
+}
+
+impl<const BYTES: usize> fmt::Debug for Text<BYTES> {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(self.as_str(), to)
     }
 }
 

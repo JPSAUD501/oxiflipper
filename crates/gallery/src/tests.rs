@@ -2,8 +2,6 @@
 
 use oxiflipper_design::{Color, Fit};
 
-use oxiflipper_ui::System;
-
 use super::*;
 
 fn gallery(screen: Screen) -> Gallery {
@@ -49,8 +47,6 @@ fn a_favorite_stays_where_it_was_put() {
     let moved = edit(&up).press(&[Key::Ok]);
     assert_eq!(order(&moved)[..4], [TV, GATE, BADGE, AIR]);
     assert_eq!(order(&edit(&up).press(&[Key::Back])), FAVORITES);
-    // The quick panel begins on "Home" when it goes up from its first row.
-    assert_eq!(order(&edit(&up).hold(Key::Back).press(&[Key::Up, Key::Ok])), FAVORITES);
     // Home is on the thing that was moved, and not on the one that is now in its place.
     let selected = |gallery: Gallery| gallery.shell.app().selected[1];
     assert_eq!((selected(moved), selected(edit(&up).press(&[Key::Back]))), (0, 2));
@@ -100,7 +96,7 @@ fn a_key_of_the_remote_does_what_the_picture_says() {
     let after = |pause| more().press(&[Key::Up]).after(pause);
     let sends = |mut gallery: Gallery| {
         gallery.down(Key::Down);
-        gallery.shell.command()
+        gallery.shell.order(|_| Some(1)).is_some()
     };
     assert!(!sends(after(220)) && sends(after(600)));
 }
@@ -108,9 +104,9 @@ fn a_key_of_the_remote_does_what_the_picture_says() {
 /// Presses a key, and says whether the device sent something for it.
 fn commands(gallery: &mut Gallery, key: Key) -> bool {
     gallery.down(key);
-    let is_command = gallery.shell.command();
+    let is_command = gallery.shell.order(|_| Some(1)).is_some();
     gallery.up(key);
-    is_command || gallery.shell.command()
+    is_command || gallery.shell.order(|_| Some(1)).is_some()
 }
 
 #[test]
@@ -122,7 +118,7 @@ fn every_key_of_a_remote_sends_one_command() {
         let mut gallery = gallery(screen);
         let is_command = commands(&mut gallery, key);
         assert!(!gallery.shell.may_send());
-        (is_command, gallery.shell.command())
+        (is_command, gallery.shell.order(|_| Some(1)).is_some())
     };
     for key in arrows {
         assert_eq!(sends(air(), key), (true, false));
@@ -143,7 +139,7 @@ fn every_key_of_a_remote_sends_one_command() {
     for then in late {
         let mut gallery = gallery(air());
         gallery.down(Key::Up);
-        assert!(!then(gallery).shell.command());
+        assert!(!then(gallery).shell.order(|_| Some(1)).is_some());
     }
 }
 
@@ -157,7 +153,7 @@ fn a_key_pressed_over_the_panel_sends_nothing_under_it() {
         (Screen::Air { thing: AIR, pressed: None }, Key::Down),
     ];
     for (screen, key) in screens {
-        let is_sending = |gallery: &mut Gallery| gallery.shell.command() || gallery.shell.may_send();
+        let is_sending = |gallery: &mut Gallery| gallery.shell.order(|_| Some(1)).is_some() || gallery.shell.may_send();
         let mut gallery = gallery(screen).hold(Key::Back);
         gallery.down(Key::Back);
         gallery = gallery.after(60);
@@ -182,7 +178,7 @@ fn a_key_pressed_with_back_sends_nothing_from_the_keys_that_it_brings() {
             gallery = gallery.after(60);
             gallery.down(key);
             for _ in 0..100 {
-                assert!(!gallery.shell.command(), "{key:?}");
+                assert!(!gallery.shell.order(|_| Some(1)).is_some(), "{key:?}");
                 gallery = gallery.after(10);
             }
             gallery.up(Key::Back);
@@ -200,12 +196,12 @@ fn a_key_sends_what_it_was_pressed_for_or_nothing() {
     let mut count = 0;
     for key in [Key::Ok, Key::Right, Key::Down] {
         quick.down(key);
-        count += u32::from(quick.shell.command());
+        count += u32::from(quick.shell.order(|_| Some(1)).is_some());
         quick = quick.after(if key == Key::Ok { 50 } else { 0 });
     }
     for _ in 0..100 {
         quick = quick.after(10);
-        count += u32::from(quick.shell.command());
+        count += u32::from(quick.shell.order(|_| Some(1)).is_some());
     }
     assert_eq!(count, 1);
     // The key goes down while the name goes by, and the arrow comes under it.
@@ -215,7 +211,7 @@ fn a_key_sends_what_it_was_pressed_for_or_nothing() {
     early.down(Key::Down);
     for _ in 0..1000 {
         early = early.after(10);
-        assert!(!early.shell.command());
+        assert!(!early.shell.order(|_| Some(1)).is_some());
     }
     early.up(Key::Down);
     assert!(commands(&mut early, Key::Down));
@@ -244,7 +240,7 @@ fn a_temperature_that_is_at_its_end_is_not_sent_again_and_again() {
     assert_eq!(gallery.shell.app().temperature, 30);
     for _ in 0..100 {
         gallery = gallery.after(10);
-        assert!(!gallery.shell.command());
+        assert!(!gallery.shell.order(|_| Some(1)).is_some());
     }
     gallery.up(Key::Up);
     assert!(commands(&mut gallery, Key::Up));
@@ -285,11 +281,11 @@ fn on_its_own_screen_a_thing_is_sent_for_as_long_as_ok_is_down() {
         let mut gallery = gallery(screen()).after(400);
         gallery.down(Key::Ok);
         // One whole code goes out, however short the tap is.
-        assert!(gallery.shell.may_send() && gallery.shell.command(), "{:?}", screen());
+        assert!(gallery.shell.may_send() && gallery.shell.order(|_| Some(1)).is_some(), "{:?}", screen());
         gallery = gallery.after(5000);
-        assert!(gallery.shell.may_send() && !gallery.shell.command());
+        assert!(gallery.shell.may_send() && !gallery.shell.order(|_| Some(1)).is_some());
         gallery.up(Key::Ok);
-        assert!(!gallery.shell.may_send() && !gallery.shell.command());
+        assert!(!gallery.shell.may_send() && !gallery.shell.order(|_| Some(1)).is_some());
         // The panel takes it away as well.
         gallery = self::gallery(screen()).after(400);
         gallery.down(Key::Ok);
@@ -318,7 +314,7 @@ fn a_double_tap_only_opens_what_would_send() {
     }
     // The first one closes the panel.
     for (pause, sends) in [(100, false), (400, true)] {
-        let turned = taps(gallery(Screen::Thing(GATE)).hold(Key::Back).press(&[Key::Down]), pause);
+        let turned = taps(gallery(Screen::Thing(GATE)).hold(Key::Back).press(&[Key::Down; 3]), pause);
         assert_eq!(matches!(screen(&turned), Some(Screen::Sent(_))), sends, "{pause}");
     }
     // The second tap would type a letter, or answer the question that came.
@@ -404,7 +400,7 @@ fn a_gate_that_was_just_heard_opens_in_the_dark_as_a_saved_one() {
     for screen in [Screen::Thing(GATE), Screen::Found { about: About::Signal(0), selected: 1 }] {
         let mut gallery = gallery(screen).after(40_000);
         gallery.down(Key::Ok);
-        assert!(gallery.shell.may_send() && gallery.shell.command());
+        assert!(gallery.shell.may_send() && gallery.shell.order(|_| Some(1)).is_some());
     }
 }
 
@@ -678,7 +674,7 @@ fn a_quick_thumb_gets_from_a_gate_to_its_details() {
 #[test]
 fn a_key_that_comes_up_in_the_dark_gives_the_time_to_read_too() {
     let mut dark = gallery(Screen::Home { tab: 1 });
-    dark.shell.settings.lock_after = None;
+    dark.shell.settings.lock.after = LockAfter::Never;
     dark.down(Key::Up);
     dark = dark.asked().after(60_000);
     while dark.shell.is_lit() {
@@ -826,7 +822,7 @@ fn a_held_key_that_lights_the_display_loses_nothing() {
         // Taps take their letters away at once.
         assert_eq!(typed(&lit.press(&[Key::Ok, Key::Ok])).len(), 1, "{turn:?}");
     }
-    let panel = || gallery(Screen::Home { tab: 1 }).hold(Key::Back).press(&[Key::Down; 3]);
+    let panel = || gallery(Screen::Home { tab: 1 }).hold(Key::Back).press(&[Key::Up]);
     for (time, is_off) in [(35_000, false), (800, true)] {
         assert_eq!(panel().after(time).hold(Key::Ok).after(1000).shell.is_off(), is_off, "{time}");
     }
@@ -922,7 +918,7 @@ fn nothing_stops_an_update_halfway() {
 
 #[test]
 fn turning_it_off_and_on_again_does_not_open_it() {
-    let mut gallery = gallery(Screen::Home { tab: 1 }).hold(Key::Back).press(&[Key::Down; 3]);
+    let mut gallery = gallery(Screen::Home { tab: 1 }).hold(Key::Back).press(&[Key::Up]);
     assert!(!gallery.shell.is_off());
     gallery = gallery.press(&[Key::Ok]).after(2000);
     assert!(!gallery.shell.is_off(), "a press is not enough");
@@ -988,10 +984,10 @@ fn a_key_that_turns_the_tv_off_does_it_once() {
     {
         let mut tv = gallery(Screen::Tv { thing: TV, layer, next: None, pressed: None, is_sending: false });
         tv.down(key);
-        let mut count = u32::from(tv.shell.command());
+        let mut count = u32::from(tv.shell.order(|_| Some(1)).is_some());
         for _ in 0..200 {
             tv = tv.after(10);
-            count += u32::from(tv.shell.command());
+            count += u32::from(tv.shell.order(|_| Some(1)).is_some());
         }
         assert!(count > 0 && (count > 1) == is_again, "{layer:?} {key:?}: {count}");
     }
@@ -1012,39 +1008,6 @@ fn a_hold_that_began_on_the_panel_does_not_clear_a_name() {
         .after(300)
         .hold(Key::Ok);
     assert_eq!(clears.shell.app().keyboard.text(), "");
-}
-
-/// Uses the keys as a child would.
-struct Child {
-    random: u32,
-}
-
-impl Child {
-    /// A simple generator, so that a failure comes again (Numerical Recipes).
-    fn pick(&mut self, below: u32) -> u32 {
-        self.random = self.random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-        (self.random >> 16) % below
-    }
-
-    fn play<A: App>(&mut self, mut shell: Shell<A>, name: impl Fn(&A) -> String) {
-        let mut now = 0;
-        let mut wait = |shell: &mut Shell<A>, milliseconds: u32| {
-            for _ in 0..milliseconds / 10 {
-                now += 10;
-                shell.tick(now);
-                shell.picture();
-            }
-            now
-        };
-        for _ in 0..200 {
-            let key = Key::ALL[self.pick(6) as usize];
-            let now = wait(&mut shell, 10 * self.pick(40));
-            shell.down(key, now);
-            let now = wait(&mut shell, [50, 600][usize::from(self.pick(4) == 0)]);
-            shell.up(key, now);
-            assert!(shell.draw().fit() < Fit::Broken, "{}", name(shell.app()));
-        }
-    }
 }
 
 /// A pose has one row selected, and another one may have longer words.
@@ -1229,16 +1192,31 @@ fn a_remote_does_not_answer_while_its_name_goes_by() {
 
 #[test]
 fn no_way_through_it_leads_to_words_that_cannot_be_read() {
-    let mut child = Child { random: 1 };
+    let mut child = Child::new(1);
     for turn in Turn::ALL {
         for language in Language::ALL {
             let mut shell = Gallery::new(turn, language).shell;
             // Nobody finds a passcode like this.
             shell.settings.code = None;
-            child.play(shell, |flows| format!("{:?}", flows.stack.last()));
-            let settings =
-                Settings { language, turn, is_left_handed: false, sound: Some(true), code: None, lock_after: LOCKS[0] };
-            child.play(Shell::new(System::new(), settings), |_| "a screen of the system".to_owned());
+            child.play(shell, "home");
         }
     }
+}
+
+#[test]
+fn the_quick_panel_changes_what_it_shows() {
+    let panel = |down: usize| gallery(Screen::Thing(GATE)).hold(Key::Back).press(&[Key::Down; 6][..down]);
+    let louder = panel(2).press(&[Key::Left; 3]);
+    assert_eq!(louder.shell.settings.speaker.volume.get(), 85);
+    // Whoever changes it wants to hear it.
+    let mut silent = panel(2);
+    silent.shell.settings.sound = Some(false);
+    let heard = silent.press(&[Key::Left]);
+    assert_eq!(heard.shell.settings.sound, Some(true));
+    let dark = panel(4).press(&[Key::Left; 30]);
+    assert_eq!(dark.shell.settings.display.light.get(), 5, "the way back can be seen");
+    assert!(panel(6).press(&[Key::Ok]).shell.settings.connection.bluetooth);
+    let settings = panel(5).press(&[Key::Ok]).after(400);
+    assert!(matches!(screen(&settings), Some(Screen::Settings { .. })));
+    assert!(matches!(screen(&settings.press(&[Key::Back])), Some(Screen::Thing(GATE))));
 }

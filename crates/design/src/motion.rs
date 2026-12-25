@@ -21,7 +21,7 @@ pub const CLOSING: u32 = 6 * STEP;
 
 /// The dolphin on its way up, over the top and down again.
 #[rustfmt::skip]
-const LARGE: [Drawing; 5] = [
+const LARGE: [Drawing<'static>; 5] = [
     drawing!(
         "............................##"
         ".........................#####"
@@ -182,7 +182,7 @@ const LARGE: [Drawing; 5] = [
 
 /// The same for a sea that is not the whole picture.
 #[rustfmt::skip]
-const SMALL: [Drawing; 5] = [
+const SMALL: [Drawing<'static>; 5] = [
     drawing!(
         "..............###"
         ".........######.."
@@ -278,7 +278,7 @@ const SMALL: [Drawing; 5] = [
     ),
 ];
 
-const FIN: Drawing = drawing!(
+const FIN: Drawing<'static> = drawing!(
     "##......"
     ".###...."
     ".#####.."
@@ -299,7 +299,7 @@ const DROPS: [&[(i32, i32)]; 3] = [&[(3, 3), (5, 1)], &[(0, 5), (4, 6), (7, 3)],
 
 /// One leap out of the water.
 struct Leap<'a> {
-    dolphin: &'a [Drawing; 5],
+    dolphin: &'a [Drawing<'static>; 5],
     from: i32,
     to: i32,
     /// The row of the water.

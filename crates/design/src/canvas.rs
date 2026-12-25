@@ -91,6 +91,8 @@ pub struct Moment {
     pub ok_down_for: u32,
     /// The long names that the person already read: see [`Frame::names_read`]. They rest at their end from the start.
     pub names_read: NamesRead,
+    /// Whoever looks reads all of a name at once, as a program does. None has to go by first.
+    pub reads_all: bool,
     /// The mark of a held action is away for now. It blinks when a person only tapped OK.
     pub hides_hold: bool,
     /// What an [`Action::commits`] does is not there yet, because nobody had the time to read what it is about. For
@@ -213,7 +215,7 @@ impl<'f> Canvas<'f> {
 
     /// Whether it did before, on another screen of the same thing.
     pub(crate) fn is_name_read(&self, name: &str) -> bool {
-        self.moment.names_read.has(digest(0, name))
+        self.moment.reads_all || self.moment.names_read.has(digest(0, name))
     }
 
     /// What OK acts on, whose name is drawn here.
@@ -265,6 +267,24 @@ impl<'f> Canvas<'f> {
         is_safe
     }
 
+    /// The same for what a held OK does, beside what a press of it does.
+    pub(crate) fn offer_held(&mut self, action: &Action<'_>) -> bool {
+        self.need_words(action.label);
+        let is_safe = self.can_offer_hold();
+        if is_safe {
+            self.frame.offer_held(action);
+        } else {
+            self.frame.wait_for_held();
+        }
+        is_safe
+    }
+
+    /// For a [`Content::Drawing`](crate::Content::Drawing) whose four arrows each do one thing with a press and another
+    /// one when they are held, as OK does: see [`Frame::holds_arrows`].
+    pub fn hold_arrows(&mut self) {
+        self.frame.hold_arrows();
+    }
+
     /// For the words of a key: there have to be some, and all of them can be read.
     pub(crate) fn need_words(&mut self, words: &str) {
         let is_read = |letter: char| letter == ' ' || Weight::Regular.has(letter);
@@ -290,7 +310,7 @@ impl<'f> Canvas<'f> {
         self.draw_arrow_as(drawing, key, x, y, does);
     }
 
-    pub(crate) fn draw_arrow_as(&mut self, drawing: &Drawing, key: Key, x: i32, y: i32, does: Option<Aside<'_>>) {
+    pub(crate) fn draw_arrow_as(&mut self, drawing: &Drawing<'_>, key: Key, x: i32, y: i32, does: Option<Aside<'_>>) {
         let place = Area::new(self.part.x + x, self.part.y + y, drawing.width(), drawing.height());
         if place.common(self.visible) != place {
             return self.worsen(Fit::Broken);
@@ -359,7 +379,7 @@ impl<'f> Canvas<'f> {
     }
 
     /// Also just outside of this part.
-    fn is_dark(&self, x: i32, y: i32) -> bool {
+    pub(crate) fn is_dark(&self, x: i32, y: i32) -> bool {
         let (x, y) = (self.part.x + x, self.part.y + y);
         whole(self.turn).contains(x, y) && {
             let (column, row) = turned(self.turn, x as usize, y as usize);
@@ -408,14 +428,14 @@ impl<'f> Canvas<'f> {
         }
     }
 
-    pub fn draw(&mut self, drawing: &Drawing, x: i32, y: i32) {
+    pub fn draw(&mut self, drawing: &Drawing<'_>, x: i32, y: i32) {
         for (column, row) in drawing.dots() {
             self.dot(x + column, y + row, Ink::Dark);
         }
     }
 
     /// The drawing at twice its size, with its stairs smoothed.
-    pub fn draw_large(&mut self, drawing: &Drawing, x: i32, y: i32) {
+    pub fn draw_large(&mut self, drawing: &Drawing<'_>, x: i32, y: i32) {
         for row in 0..drawing.height() {
             for column in 0..drawing.width() {
                 let at = |dx, dy| drawing.is_dark(column + dx, row + dy);

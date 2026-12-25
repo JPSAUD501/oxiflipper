@@ -2,10 +2,11 @@
 
 //! Draws on a computer what the firmware draws on the Flipper, with the same code.
 
-use std::{env, error::Error, path::Path};
+use std::{env, error::Error, fs, path::Path};
 
+use oxiflipper_catalog::System;
 use oxiflipper_design::{Fit, HOLD, Key, Turn};
-use oxiflipper_ui::{Language, Settings, Shell, System};
+use oxiflipper_ui::{Language, Settings, Shell};
 
 mod apps;
 mod brand;
@@ -27,40 +28,63 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
 }
 
-/// Each screen in both ways to hold the device and in both languages.
+/// Each screen in both ways to hold the device and in both languages, in a folder for each area.
 fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
-    // Each key as the person sees it, and for how long it is down.
-    const PATHS: [(&str, &[(Key, u32)]); 6] = [
-        ("home", &[]),
-        ("menu", &[(Key::Ok, 0)]),
-        ("language", &[(Key::Ok, 0), (Key::Ok, 0)]),
-        ("about", &[(Key::Ok, 0), (Key::Up, 0), (Key::Ok, 0)]),
-        ("quick", &[(Key::Back, HOLD)]),
-        ("lock", &[(Key::Back, HOLD), (Key::Ok, 0)]),
-    ];
+    if folder.exists() {
+        // What is not a screen any more has no picture.
+        fs::remove_dir_all(folder)?;
+    }
     for (language, suffix) in [(Language::English, "en"), (Language::Portuguese, "pt-BR")] {
         for (turn, held) in [(Turn::Landscape, "landscape"), (Turn::Portrait, "portrait")] {
-            for (name, keys) in PATHS {
-                let settings =
-                    Settings { language, turn, is_left_handed: false, sound: None, code: None, lock_after: None };
-                let mut shell = Shell::new(System::new(), settings);
-                let mut now = 0;
-                for (key, length) in keys {
-                    let key = turn.pressed(*key);
-                    shell.down(key, now);
-                    now += length;
-                    shell.tick(now);
-                    shell.up(key, now);
-                }
-                // The dolphin draws itself first.
-                shell.tick(now + 500);
+            let shell = |system| {
+                let settings = Settings::new(language, turn);
+                Shell::new(system, settings)
+            };
+            let save = |mut shell: Shell<System>, area: Option<&str>, words: &str| {
+                // The dolphin draws itself first, and what takes a while says so.
+                (0..50).for_each(|step| shell.tick(shell_time(step)));
+                let look = shell.look(0);
+                let (own, screen) = look.name().split_once('.').unwrap_or((look.name(), "first"));
+                let (area, screen) = area.map_or((own, screen), |area| (area, own));
+                let dash = if words.is_empty() { "" } else { "-" };
+                let name = format!("{area}/{screen}{dash}{words}.{held}.{suffix}");
                 let frame = shell.draw();
-                // These words are all ours, so they fit whole.
-                gallery::check(&format!("{name} in {held}, {suffix}"), &frame, Fit::Whole)?;
-                let sheet = Sheet { scale: 4, columns: 1, turn };
-                sheet.save(&[frame], &folder.join(format!("{name}.{held}.{suffix}.png")))?;
+                gallery::check(&name, &frame, Fit::Shortened)?;
+                Sheet { scale: 4, columns: 1, turn }.save(&[frame], &folder.join(format!("{name}.png")))
+            };
+            let mut result = Ok(());
+            System::scenes(&mut |words, system| {
+                if result.is_ok() {
+                    result = save(shell(system), None, words);
+                }
+            });
+            result?;
+            for guest in System::guests() {
+                let mut shell = shell(System::default());
+                shell.come(guest.scene()).map_err(|problem| format!("a guest has no room: {problem:?}"))?;
+                save(shell, None, "")?;
             }
+
+            // What the device shows by itself is the same over every area.
+            let mut quick = shell(System::default());
+            quick.down(Key::Back, 0);
+            quick.tick(HOLD);
+            quick.up(Key::Back, HOLD);
+            save(quick, Some("shell"), "")?;
+            let mut lock = shell(System::default());
+            lock.lock();
+            save(lock, Some("shell"), "")?;
+            let mut acting = shell(System::default());
+            acting
+                .press_key(0, Key::Ok, false)
+                .map_err(|problem| format!("an agent cannot press OK on the first screen: {problem:?}"))?;
+            save(acting, Some("shell"), "while-an-agent-acts")?;
         }
     }
     Ok(())
+}
+
+/// A tick each hundredth of a second, for half a second.
+const fn shell_time(step: u32) -> u32 {
+    HOLD + 10 * step
 }

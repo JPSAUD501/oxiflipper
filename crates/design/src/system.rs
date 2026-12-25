@@ -14,15 +14,22 @@ use crate::{
     motion::{self, STEP},
     numerals::{NUMERAL_HEIGHT, numerals_width},
     signal::{Color, Light, Pattern},
+    status::Status,
 };
 
 /// What a [`Prompt`] looks and feels like when it comes up. It is not one of the signals a mod can give.
-pub const ASKING: Pattern =
-    Pattern { color: Color::White, light: Light::Steady, vibration: &[80, 80, 280], tones: &[(1319, 150)] };
+pub const ASKING: Pattern = Pattern {
+    color: Color::White,
+    light: Light::Steady,
+    vibration: &[80, 80, 280],
+    tones: &[(1319, 150)],
+    insists: false,
+};
 
 /// A key of a remote gave one command. The finger felt it already, so there is only a light, and it stays on while the
 /// key repeats.
-pub const COMMAND: Pattern = Pattern { color: Color::Purple, light: Light::Once(&[150]), vibration: &[], tones: &[] };
+pub const COMMAND: Pattern =
+    Pattern { color: Color::Purple, light: Light::Once(&[150]), vibration: &[], tones: &[], insists: false };
 
 /// Who asks. The firmware knows it, and each has its own picture, so that a mod called "github.com" is still a mod.
 #[derive(Clone, Copy)]
@@ -35,6 +42,13 @@ pub enum Who<'a> {
     /// A computer asked for a site that the firmware has no address for. The words say so, and the number is the same
     /// each time the same site asks.
     Unknown { words: &'a str, number: &'a str },
+    /// A program on a computer, by the name that it gave itself, or by the one that the person knows it by. The digits
+    /// are there too on the side that asks, so the person sees that it is this one. Empty when there are none.
+    Program { name: &'a str, digits: &'a str },
+    /// A phone or a computer that asks by Bluetooth, in the same way.
+    Device { name: &'a str, digits: &'a str },
+    /// Whatever is at the other end of the cable, in our words: it has no name.
+    Cable(&'a str),
 }
 
 /// Asks for something in the name of a mod or of a computer. Back means no. While the question cannot be read whole
@@ -53,11 +67,15 @@ impl Prompt<'_> {
         const BAND: i32 = 17;
         let mut area = canvas.area();
         let band = if canvas.is_portrait() { area.take_top(BAND) } else { area.take_left(BAND) };
-        let (icon, words, who) = match self.who {
-            Who::Mod(name) => (Icon::Mod, "", name),
-            Who::Site(address) => (Icon::Globe, "", address),
-            Who::Unknown { words, number } => (Icon::Warning, words, number),
+        let (icon, words, who, digits) = match self.who {
+            Who::Mod(name) => (Icon::Mod, "", name, ""),
+            Who::Site(address) => (Icon::Globe, "", address, ""),
+            Who::Unknown { words, number } => (Icon::Warning, words, number, ""),
+            Who::Program { name, digits } => (Icon::Program, "", name, digits),
+            Who::Device { name, digits } => (Icon::Devices, "", name, digits),
+            Who::Cable(words) => (Icon::Usb, words, "", ""),
         };
+        let has_name = !matches!(self.who, Who::Cable(_));
         let edge = (BAND - Icon::SIZE) / 2;
         canvas.draw(Icon::Shield.drawing(), band.x + edge, band.y + edge);
         canvas.draw(icon.drawing(), band.right() - edge - Icon::SIZE, band.bottom() - edge - Icon::SIZE);
@@ -68,7 +86,9 @@ impl Prompt<'_> {
             action,
             back: Some(self.no),
             more: None,
+            left: None,
             right: None,
+            held: None,
             state: "",
             has_rule: true,
             keeps_place: false,
@@ -76,11 +96,19 @@ impl Prompt<'_> {
         let place = area.take_bottom(foot.height(canvas));
 
         // A name with nothing in it, or with spaces that nobody sees, could be taken for another.
-        if [who, self.what].iter().any(|text| text.split(char::is_whitespace).any(str::is_empty)) {
+        let named = if has_name { who } else { words };
+        if [named, self.what].iter().any(|text| text.split(char::is_whitespace).any(str::is_empty)) {
             canvas.worsen(Fit::Broken);
         }
         let mut room = area.inset(3, 2);
-        let taken = canvas.write_lines(words, room, Align::Left, Weight::Regular);
+        if !digits.is_empty() {
+            // At arm's length, to be compared with another display.
+            let place = room.take_bottom(NUMERAL_HEIGHT + 3).center(numerals_width(digits), NUMERAL_HEIGHT);
+            canvas.write_numerals(digits, place.x, place.y);
+            canvas.aim(digits);
+        }
+        let weight = if has_name { Weight::Regular } else { Weight::Bold };
+        let taken = canvas.write_lines(words, room, Align::Left, weight);
         room.take_top(taken * LINE);
         // Who asks has the lines that what they get leaves.
         let what = count_lines(self.what, room.width, Weight::Regular);
@@ -90,7 +118,7 @@ impl Prompt<'_> {
         room.take_top(taken * LINE);
         canvas.write_lines(self.what, room, Align::Left, Weight::Regular);
         canvas.aim(words);
-        canvas.aim_at_name(who);
+        canvas.aim_at_name(named);
         canvas.aim(self.what);
         foot.draw(&mut canvas.part(place));
     }
@@ -108,34 +136,106 @@ pub fn close(canvas: &mut Canvas<'_>, age: u32) {
     motion::close(canvas, age);
 }
 
+/// A program acts for the person. Dashes go round the edge of whatever picture is there for as long as the program acts.
+/// They are left out where they would touch something of the picture, so no letter and no icon is harder to read.
+pub fn draw_acting(canvas: &mut Canvas<'_>, now: u32) {
+    /// They meet at the corner, because the edge has 380 dots.
+    const DASH: i32 = 5;
+    let (right, bottom) = (canvas.width() - 1, canvas.height() - 1);
+    let around = (0..right)
+        .map(|x| (x, 0))
+        .chain((0..bottom).map(|y| (right, y)))
+        .chain((0..right).map(|x| (right - x, bottom)))
+        .chain((0..bottom).map(|y| (0, bottom - y)));
+    let step = (now / STEP % (2 * DASH) as u32) as i32;
+    for ((x, y), at) in around.zip(0..) {
+        let touches = (y - 1..=y + 1)
+            .flat_map(|y| (x - 1..=x + 1).map(move |x| (x, y)))
+            .any(|(x, y)| (1..right).contains(&x) && (1..bottom).contains(&y) && canvas.is_dark(x, y));
+        if !touches && (at + 2 * DASH - step) / DASH % 2 == 0 {
+            canvas.dot(x, y, Ink::Dark);
+        }
+    }
+}
+
 /// The locked device.
+#[derive(Clone, Copy, Default)]
 pub struct Lock<'a> {
-    /// Empty while the device does not know it.
+    /// Empty while the device does not know it, or where the person does not want it.
     pub time: &'a str,
+    /// "AM" or "PM", where the person has a clock of 12 hours.
+    pub half: &'a str,
+    pub date: &'a str,
     /// What the person should know before opening it, without what it is about: anyone can read it. Empty for nothing.
     pub note: &'a str,
+    /// How to open it. Empty where nothing opens it from here, and where the person knows.
     pub hint: &'a str,
+    pub status: Option<Status<'a>>,
+    /// What goes on behind the words, over the whole display. The dolphin is there without it.
+    pub behind: Option<&'a dyn Fn(&mut Canvas<'_>)>,
     /// For how long Back is down, in milliseconds, when that opens it. The hint fills as it gets to the end.
     pub down_for: u32,
 }
 
 impl Lock<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        let mut area = canvas.area();
-        let picture = if canvas.is_portrait() { area.take_top(76) } else { area.take_left(56) };
-        let place = picture.center(MARK.width(), MARK.height());
-        canvas.draw(&MARK, place.x, place.y);
-        let clock = if self.time.is_empty() { 0 } else { NUMERAL_HEIGHT + 5 };
-        let note = count_lines(self.note, area.width - 2, Weight::Bold) * LINE;
-        let words = area.center(numerals_width(self.time), clock + note + LINE);
-        let top = if canvas.is_portrait() { area.y } else { words.y };
-        canvas.write_numerals(self.time, words.x, top);
-        area.take_top(top + clock - area.y);
-        canvas.write_lines(self.note, area.inset(1, 0), Align::Center, Weight::Bold);
-        area.take_top(note);
-        canvas.write_lines(self.hint, area.inset(1, 0), Align::Center, Weight::Regular);
+        let portrait = canvas.is_portrait();
+        let whole = canvas.area();
+        let mut area = whole;
+        if self.status.is_some() {
+            area.take_top(LINE);
+        }
+        // "AM" is after the time, or under it when there is no room for that.
+        let (time, half) = (numerals_width(self.time), Weight::Bold.width(self.half));
+        let is_beside = time + 3 + half <= whole.width - 2;
+        let time = if is_beside && !self.half.is_empty() { time + 3 + half } else { time };
+        let clock = if self.time.is_empty() { 0 } else { NUMERAL_HEIGHT + 5 + if is_beside { 0 } else { LINE } };
+        if !portrait {
+            // A time with its seconds needs more room than the dolphin does.
+            area.take_left(56.min(whole.width - time - 2));
+        }
+        let words = [(self.date, Weight::Regular), (self.note, Weight::Bold), (self.hint, Weight::Regular)];
+        // Over a picture they have a line around them.
+        let edge = if self.behind.is_some() { 4 } else { 0 };
+        let heights = words.map(|(words, weight)| count_lines(words, area.width - 2, weight) * LINE);
+        // What the person should know, and how to open it, come before the date.
+        let heights = match heights {
+            [date, note, hint] if clock + date + note + hint > area.height - edge => [0, note, hint],
+            heights => heights,
+        };
+        let tall = clock + heights.iter().sum::<i32>();
+        let y = if portrait {
+            76.min(whole.height - tall - edge.min(1))
+        } else {
+            area.y + edge.min(3) + (area.height - edge - tall) / 2
+        };
+        let mut place = Area { y, height: tall, ..area };
+        if let Some(draw) = self.behind {
+            draw(canvas);
+            let ground = Area { y: place.y - 3, height: tall + edge, ..place };
+            canvas.fill(ground, Ink::Clear);
+            canvas.outline(ground);
+        } else {
+            let picture = if portrait { Area { height: y, ..whole } } else { Area { width: 56, ..whole } };
+            let mark = picture.center(MARK.width(), MARK.height());
+            canvas.draw(&MARK, if portrait { mark.x } else { mark.x.min(area.x - MARK.width()) }, mark.y);
+        }
+        if let Some(status) = &self.status {
+            status.draw_over(canvas);
+        }
+        let left = place.x + (place.width - time) / 2;
+        canvas.write_numerals(self.time, left, y);
+        if !self.time.is_empty() && is_beside {
+            canvas.write(self.half, left + time, y + NUMERAL_HEIGHT - 7, Align::Right, Weight::Bold);
+        } else if !self.time.is_empty() {
+            canvas.write(self.half, whole.width / 2, y + NUMERAL_HEIGHT + 3, Align::Center, Weight::Bold);
+        }
+        place.take_top(clock);
+        for ((words, weight), height) in words.into_iter().zip(heights).filter(|(_, height)| *height > 0) {
+            canvas.write_lines(words, place.take_top(height).inset(1, 0), Align::Center, weight);
+        }
         let width = Weight::Regular.width(self.hint) + 4;
-        let hint = Area::new(area.x + (area.width - width) / 2, area.y - 1, width, ROW);
+        let hint = Area::new(area.x + (area.width - width) / 2, y + tall - LINE - 1, width, ROW);
         canvas.select(Area { width: filled(width, self.down_for), ..hint });
     }
 }

@@ -11,7 +11,10 @@ use oxiflipper_kit::{
     Answer, App, Ask, Both, Bytes, Change, Clock, DateTime, End as Ends, Files, Language, OldFile, Random, Right,
     Rights, SAMPLES, STROKES, Stroke, Through, Trouble, Typed, With, file_named, name_of,
 };
-use oxiflipper_ui::{App as Screen, Change as Shown, End, Language as Spoken, Nature, Says, Settings};
+use oxiflipper_ui::{
+    App as Screen, Change as Shown, Device, End, Favorites, Language as Spoken, Nature, NoWork, Says, Settings,
+    Shown as Display,
+};
 
 use crate::{
     body::{Body, Hands},
@@ -680,10 +683,12 @@ impl Folder {
 /// Which of two signals a person needs more.
 fn weight(signal: Signal) -> u8 {
     match signal {
-        Signal::Working | Signal::Sending => 0,
+        Signal::Working | Signal::Waiting | Signal::Sending => 0,
+        Signal::ByteOut | Signal::ByteIn | Signal::ByteBroken => 0,
         Signal::Done => 1,
         Signal::Failed => 2,
         Signal::Attention => 3,
+        Signal::Alarm => 4,
     }
 }
 
@@ -733,7 +738,7 @@ impl Way {
 }
 
 impl Asking {
-    fn draw(&self, canvas: &mut Canvas<'_>, language: Language) {
+    fn show(&self, to: &mut Display<'_>, language: Language) {
         let words = WORDS.of(language);
         let (title, empty) = match &self.ask {
             Ask::Text { title, .. }
@@ -792,8 +797,8 @@ impl Asking {
                 let content =
                     Content::List(List { count: folder.rows(), selected: folder.row(), row: &row, empty: Some(empty) });
                 return match above.last() {
-                    Some((path, _)) => View::new(Name(name_of(path.as_str(), "")), content).draw(canvas),
-                    None => View::new(title, content).draw(canvas),
+                    Some((path, _)) => to.view("files", &View::new(Name(name_of(path.as_str(), "")), content)),
+                    None => to.view("files", &View::new(title, content)),
                 };
             }
             Way::Typing(work) => {
@@ -813,7 +818,7 @@ impl Asking {
                     },
                 };
                 let content = Content::Message(message);
-                return View { back: Some(words.stop), ..View::new(title, content) }.draw(canvas);
+                return to.view("typing", &View { back: Some(words.stop), ..View::new(title, content) });
             }
             Way::Dial(dial) => {
                 let Ask::Number { least, most, unit, .. } = self.ask else { return };
@@ -825,14 +830,21 @@ impl Asking {
                 let note = if is_in { "" } else { limits.as_str() };
                 let action = is_in.then_some(Action::press(words.save));
                 let content = Content::Dial(Dialing { dial, unit, note });
-                return View { action, ..View::new(title, content) }.draw(canvas);
+                return to.view("number", &View { action, ..View::new(title, content) });
             }
         };
-        View::new(title, content).draw(canvas);
+        to.view("keyboard", &View::new(title, content));
     }
 }
 
 impl<A: App> Screen for Host<A> {
+    type Work = NoWork;
+    type Found = NoWork;
+
+    fn work(&self) -> Option<NoWork> {
+        None
+    }
+
     fn nature(&self) -> Nature {
         // The shell ends what has an end when it covers the screen, and this is how it says that it does.
         let end = (!self.is_covered.get()).then_some(End::Screen(u32::MAX));
@@ -841,16 +853,16 @@ impl<A: App> Screen for Host<A> {
         Nature { says: types.or(self.unheard.get()).map_or(Says::Nothing, Says::Signal), end, ..Nature::STILL }
     }
 
-    fn draw(&self, canvas: &mut Canvas<'_>, settings: &Settings) {
+    fn show(&self, to: &mut Display<'_>, settings: &Settings, _: &Favorites) {
         self.is_covered.set(false);
         self.unheard.set(None);
         let language = language(settings.language);
         match &self.asking {
-            Some(asking) => asking.draw(canvas, language),
+            Some(asking) => asking.show(to, language),
             None => {
                 let mut count = 0;
                 self.app.show(language, &mut |view| {
-                    view.draw(canvas);
+                    to.view("app", view);
                     count += 1;
                 });
                 assert_eq!(count, 1, "an app shows one thing at a time");
@@ -858,11 +870,11 @@ impl<A: App> Screen for Host<A> {
         }
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, settings: &mut Settings, now: u32) -> Shown {
+    fn touch(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Shown {
         self.is_covered.set(false);
         self.unheard.set(None);
-        (self.world.now, self.world.turn) = (now, settings.turn);
-        self.world.language = language(settings.language);
+        (self.world.now, self.world.turn) = (device.now, device.settings.turn);
+        self.world.language = language(device.settings.language);
         if let Some(asking) = self.asking.take() {
             return self.touch_asking(asking, touch, is_ok);
         }
@@ -880,7 +892,7 @@ impl<A: App> Screen for Host<A> {
                 Change::Ask(ask @ Ask::Type { through, count, .. })
                     if sends && self.world.rights.has(Right::Keyboard) =>
                 {
-                    let work = Work::new(through, count, now);
+                    let work = Work::new(through, count, device.now);
                     self.is_refused = false;
                     return self.ask(ask, Way::Typing(work));
                 }
@@ -890,7 +902,7 @@ impl<A: App> Screen for Host<A> {
         self.follow(change)
     }
 
-    fn end(&mut self) -> Shown {
+    fn end(&mut self, _: &mut Device<'_>) -> Shown {
         self.is_covered.set(true);
         self.world.cover();
         self.call(A::pause);
@@ -898,7 +910,7 @@ impl<A: App> Screen for Host<A> {
         Shown::Stay
     }
 
-    fn stop(&mut self) -> Shown {
+    fn stop(&mut self, _: &mut Device<'_>) -> Shown {
         match &self.asking {
             Some(Asking { way: Way::Typing(work), .. }) => {
                 let typed = work.over(Ends::Stopped);
@@ -908,7 +920,7 @@ impl<A: App> Screen for Host<A> {
         }
     }
 
-    fn home(&mut self) {
+    fn home(&mut self, _: &mut Device<'_>) {
         self.leave();
     }
 }

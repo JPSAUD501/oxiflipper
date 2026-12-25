@@ -116,17 +116,21 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 
 **Bluetooth has a trap.** The value that tells the phone how much it may send replaces the last one, and does not add to it. So it is only told again once everything it was given came. Upstream has room for 1,024 bytes, and that an app takes any other number is **Assumed**.
 
-## What the shell needs to offer
+## The screen, for an agent
 
-None of this exists yet, and `screen.look`, `screen.choose` and `screen.press` answer `UNSUPPORTED` until it does. `screen.image` needs only the picture.
+[`Shell`](../../crates/ui/src/shell/agent.rs) has a way in for a paired agent. The link does not use it yet, so `screen.look`, `screen.choose` and `screen.press` still answer `UNSUPPORTED`. `screen.image` needs only the picture.
 
-- **A screen as a tree.** The same `View` that is drawn has to be readable as data: its kind, the title, the rows with what OK does on each, and what Back does. One walk over the `View` for the painter and for the link, or the two will say different things.
-- **A name for each screen** that is the same in every language.
-- **A revision** that goes up when the screen says something else. An agent chooses a row of a revision, and is refused with `CHANGED` when the person got there first.
-- **Which words are not ours,** so that they are marked as from outside.
-- **The origin of a key.** A key from a paired agent may do what the person's can, sending too, but it must never answer the question of a pairing, type the passcode or count as someone holding the device.
-- **Choosing a row by its place,** without a walk of keys that something can interrupt.
-- **The question of a pairing,** with the program, the way it came by and the four digits.
-- **Who acts,** on every screen, for as long as `Link::acting` says so.
+**One walk for the picture and for the data.** A screen is shown once, as a `View`, and what is drawn and what an agent reads both come from it: the kind, the title, the rows with what OK does on each, and what Back does. Each screen has a name that is the same in every language, such as `infrared.learn`. The words that are not ours are marked.
+
+**A revision is another one only when the screen says something else,** also in a row that the agent did not read. A name that goes by and a wave that moves do not count. An agent chooses a row of the revision that it read, and is refused with `CHANGED` when the person got there first. It chooses by the place of the row, in one step, so nothing gets in between.
+
+**The person comes first.** While a key is down the agent gets `BUSY`, and on a locked device `LOCKED`. A question that only the person can answer gives `REFUSED`: an agent never says yes to a pairing or to what a mod may do. What an agent may ask for and never does alone, such as formatting the card, says `needs_yes` in the definitions. The device then asks the person, with the name of the agent.
+
+**The display says who acts.** Dashes go round the edge of whatever is there, over nothing that can be read, for as long as the agent does something, and for two seconds after. A Back in that time stops the agent and the work that goes on, and does not leave the screen. For ten seconds the agent then gets `STOPPED_BY_PERSON` for all but reading, so what tries again by itself does not undo the Back. After that it may act again, and the person has nothing to switch on.
+
+Still missing:
+
+- **The question of a pairing,** with the program, the way it came by and the four digits, and a list of the pairings to take one back.
 - **An app that a program leads.** It says when it is ready and when it closed with `Link::app_is`, and gives data with `Link::app_says`, as the phone apps wait for that without asking. `Order::LeaveApp` says that nobody leads it any more, also while it is still starting, and then it stops what it does and closes.
-- **Back goes to `Link::stop` first,** then to `Link::key`, and only then is it a key of the screen. One press of Back does one thing: once it stopped a program or took the display, the shell drops what still comes of that press, its release too. If not, it would also stop the next program or leave a screen. The person needs a place to let the program go on, and a list of the pairings to take one back.
+- **Back goes to `Link::stop` first,** then to `Link::key`, and only then is it a key of the screen. One press of Back does one thing: once it stopped a program or took the display, the shell drops what still comes of that press, its release too. If not, it would also stop the next program or leave a screen. The shell does so by itself for an agent that acts on a screen. Both keep when it was stopped, and the link also knows which one it was, so whoever joins them keeps only what the link knows.
+- **What the messages cannot say.** The value of a row has no mark for words from outside, and nobody is told what the arrows and Right do, except on a remote, where they are rows. No operation opens a screen by its name, types a text or changes a setting.

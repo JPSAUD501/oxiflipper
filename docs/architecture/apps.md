@@ -19,7 +19,7 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 
 **A text is asked for as what it is.** `Ask::Text` is a name or a sentence, and loses the spaces that nobody sees. `Ask::Exact` keeps them all, for a text that goes into something else. `Ask::Secret` is a password: nobody reads it on the display, and the firmware wipes its copy as soon as the app has heard it. What the app keeps of it is the app's to wipe. A number may have a sign, and goes as far as an `i32`.
 
-**The firmware has the last word on the keys.** A held Back never reaches an app. A short one is `App::back`, in which the app goes one step back or says that there is none, and then it closes. While something is sent, typed or written, Back stops that first. What [Interface](../design/interface.md#what-belongs-to-the-firmware) says of Back and a mod is stricter, and the platform has to settle which of the two holds. An app is right with either, because it saves in `leave`, or as it happens, and not on the way back.
+**The firmware has the last word on the keys.** A held Back never reaches an app. A short one is `App::back`, in which the app goes one step back or says that there is none, and then it closes. While something is sent, typed or written, Back stops that first, and the app only hears that it was stopped. An app saves in `leave`, or as it happens, and not on the way back.
 
 ## Two kinds of screens
 

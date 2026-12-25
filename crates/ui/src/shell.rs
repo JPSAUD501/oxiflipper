@@ -6,19 +6,41 @@
 //! docs/design/shell.md.
 
 use oxiflipper_design::{
-    Action, Begins, Canvas, Color, Content, Detail, Frame, Icon, Key, Line, List, Meaning, Moment, NamesRead, Needs,
-    Pattern, Row, Signal, Status, Takes, Touch, Turn, View, step,
+    Action, Battery, Begins, Canvas, Color, Content, Detail, Frame, Icon, Key, Light, Line, List, Mark, Meaning,
+    Moment, NamesRead, Needs, Pattern, Row, Signal, Status, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
 };
+use oxiflipper_protocol::oxi::Effect;
 
 use crate::{
-    app::{App, Change, End, Says},
+    app::{App, Change, Device, End, Says, Wish},
+    favorites::Favorites,
     fingers::{Fingers, Later},
-    guards::{ASKED, SETTLE},
-    language::Language,
-    lock::{self, Code, Locked},
+    guards::{ASKED, SETTLE, key_of},
+    guests::Guests,
+    lock::{self, Locked},
+    look::Digest,
+    settings::{Lock, Settings},
+    shown::{Eye, Painter, Seen, Shown},
+    words::{self, common},
+    work::{By, Order, Permit, Told, Work, needs_permit},
 };
 
+mod agent;
+mod kept;
+mod over;
+
+pub use kept::Unchanged;
+use over::Answered;
+pub use over::Lets;
+
+/// The area that the quick panel opens.
+const SETTINGS: &str = "settings";
+/// The place of the second use of OK in what the keys do.
+const HELD: usize = Key::ALL.len();
+/// How loud it is now.
+const NOTE: Pattern =
+    Pattern { color: Color::White, light: Light::Once(&[]), vibration: &[], tones: &[(523, 80)], insists: false };
 /// The mark of a held action goes away and comes back this often after a tap, in milliseconds.
 const BLINK: u32 = 160;
 /// How long the light of the display stays on after the last key, in milliseconds.
@@ -27,27 +49,11 @@ const LIT: u32 = 30_000;
 const ALONE: u32 = 5 * 60_000;
 /// How often the picture is drawn again while no key changes it, in milliseconds. A hold fills in steps this long.
 const PAUSE: u32 = 80;
-
-pub struct Settings {
-    pub language: Language,
-    pub turn: Turn,
-    /// It was last used sideways with the keys on the left, to go back to that from portrait. It is saved with the
-    /// others, so that a restart in portrait does not forget the hand.
-    pub is_left_handed: bool,
-    /// `None` on a device that makes none.
-    pub sound: Option<bool>,
-    pub code: Option<Code>,
-    /// It locks by itself after this long without a key, in milliseconds.
-    pub lock_after: Option<u32>,
-}
-
-impl Settings {
-    /// Holds the picture in the next way of all there are, or with Left in the one before.
-    pub fn turn_with(&mut self, key: Key) {
-        let step = if key == Key::Left { Turn::ALL.len() - 1 } else { 1 };
-        self.turn = Turn::ALL[(self.turn as usize + step) % Turn::ALL.len()];
-    }
-}
+/// How long the picture says that a program did something, in milliseconds.
+const ACTED: u32 = 2_000;
+/// How long a program that the person stopped is refused, in milliseconds. What tries again by itself, with pauses of 1, 2
+/// and 4 seconds, has given up by then.
+const REFUSED_FOR: u32 = 10_000;
 
 /// What the device knows about itself.
 #[derive(Clone)]
@@ -69,10 +75,51 @@ enum Call {
 #[derive(Clone, Copy)]
 enum Quick {
     Lock,
-    Turn,
     Sound,
+    Volume,
+    Turn,
+    Light,
+    Settings,
+    Bluetooth,
     Off,
-    Home,
+}
+
+/// What this device can do of what the quick panel has. Whoever has the hardware says so, and does what the settings say.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Has {
+    pub volume: bool,
+    pub light: bool,
+    pub bluetooth: bool,
+    /// Whoever says so does it when [`Shell::is_off`] is true.
+    pub turn_off: bool,
+}
+
+/// What a touch does on the picture that it was meant for.
+#[derive(Clone, Copy, Default)]
+struct Does {
+    /// It does what the picture says OK does.
+    is_ok: bool,
+    sends: bool,
+    commits: bool,
+}
+
+/// A work that a touch began and nobody took yet.
+struct Pending<W> {
+    work: W,
+    /// It goes out whole, whatever comes after the touch.
+    is_command: bool,
+    /// Whoever runs it asked for it, and still ends the job before.
+    is_asked_for: bool,
+}
+
+/// The last work that was given to whoever runs it, until it says that it is over.
+struct Given<W> {
+    number: u32,
+    work: W,
+    by: By,
+    is_command: bool,
+    /// It was still wanted whenever somebody asked. One that was not is over, also when the same is wanted again.
+    is_wanted: bool,
 }
 
 /// What the device shows by itself, over everything.
@@ -84,12 +131,14 @@ enum Scene {
     Off,
 }
 
-pub struct Shell<A> {
+pub struct Shell<A: App> {
     app: A,
     pub settings: Settings,
+    pub favorites: Favorites,
     pub condition: Option<Condition>,
-    /// The quick panel can turn the device off. Whoever says so does it when [`Shell::is_off`] is true.
-    pub can_turn_off: bool,
+    /// A computer or a phone is connected that may act. Whoever has the link says so.
+    pub is_linked: bool,
+    pub has: Has,
     /// Since when it is there.
     scene: Option<(Scene, u32)>,
     fingers: Fingers,
@@ -109,8 +158,22 @@ pub struct Shell<A> {
     named: u32,
     /// The person started what is being sent, and nothing ended it.
     allowed: Option<Says>,
-    /// The last touch gave a command that nobody took yet.
-    is_command: bool,
+    /// It goes on for as long as an arrow is down, and not OK.
+    sends_with_arrows: bool,
+    pending: Option<Pending<A::Work>>,
+    given: Option<Given<A::Work>>,
+    /// Who did the last thing that was done.
+    doer: By,
+    /// When a program last did something.
+    acted: Option<u32>,
+    /// When the person stopped a program with Back. None does anything for [`REFUSED_FOR`] after that.
+    refused: Option<u32>,
+    /// The last Back did that, so it does not leave the screen, too. It still stops the work there, and held it still
+    /// opens the panel.
+    is_back_spent: bool,
+    /// The number of the screen as programs know it, and what it said then, in short.
+    revision: u32,
+    said: Option<u32>,
     /// Something that came by itself already put the automatic lock off since then.
     is_delayed: bool,
     panel: Option<usize>,
@@ -138,6 +201,23 @@ pub struct Shell<A> {
     is_stale: bool,
     /// The display does not have it yet.
     is_new: bool,
+    /// What came by itself.
+    guests: Guests,
+    /// What is behind it is another screen by now.
+    has_news: bool,
+    /// The last of them that the person was called for.
+    called_for: u32,
+    /// What the person said to the work that goes on.
+    answered: Option<Answered>,
+    /// What an area said with the last touch, until that is over.
+    wish: Option<Wish>,
+    said_to_work: Option<bool>,
+    /// The screen that the quick panel was to open found no room.
+    is_full: bool,
+    /// When somebody last did something that may have changed a setting, until whoever keeps them looked.
+    changes: Option<u32>,
+    /// All settings as they were kept last, in short.
+    kept: u32,
 }
 
 impl<A: App> Shell<A> {
@@ -145,8 +225,10 @@ impl<A: App> Shell<A> {
         let mut shell = Self {
             app,
             settings,
+            favorites: Favorites::default(),
             condition: None,
-            can_turn_off: false,
+            is_linked: false,
+            has: Has::default(),
             scene: None,
             fingers: Fingers::new(),
             now: 0,
@@ -157,7 +239,15 @@ impl<A: App> Shell<A> {
             tapped: None,
             named: 0,
             allowed: None,
-            is_command: false,
+            sends_with_arrows: false,
+            pending: None,
+            given: None,
+            doer: By::Person,
+            acted: None,
+            refused: None,
+            is_back_spent: false,
+            revision: 0,
+            said: None,
             is_delayed: false,
             panel: None,
             locked: None,
@@ -173,7 +263,17 @@ impl<A: App> Shell<A> {
             marked: ([false; 6], None),
             is_stale: true,
             is_new: false,
+            guests: Guests::default(),
+            has_news: false,
+            called_for: 0,
+            answered: None,
+            wish: None,
+            said_to_work: None,
+            is_full: false,
+            changes: None,
+            kept: 0,
         };
+        shell.kept = shell.settings_in_short();
         shell.follow(Change::Opened);
         shell
     }
@@ -184,11 +284,17 @@ impl<A: App> Shell<A> {
         (self.now, self.used, self.lit) = (now, now, Some(now));
         self.is_unseen = true;
         self.panel = None;
-        if self.settings.code.is_some() {
-            self.cover();
+        if self.settings.code.is_some() && self.settings.lock.at_start {
+            self.cover(true);
         }
         self.scene = Some((Scene::Start, now));
         self.is_stale = true;
+    }
+
+    /// Does something in the app, with what it may change of the device.
+    fn with<T>(&mut self, act: impl FnOnce(&mut A, &mut Device<'_>) -> T) -> T {
+        let Self { app, settings, favorites, now, wish, said_to_work, .. } = self;
+        act(app, &mut Device { settings, favorites, now: *now, wish, lets: said_to_work })
     }
 
     /// Whether there is nothing left to show, so that the power can go.
@@ -203,7 +309,7 @@ impl<A: App> Shell<A> {
                 self.end_start();
                 // The person did it, so their next key is for what came. It only sends nothing yet: they may have
                 // tapped twice.
-                if !self.is_covered() && self.app.nature().says != Says::Asking {
+                if !self.is_covered() && self.nature().says != Says::Asking {
                     self.fingers.guards.listen();
                     self.keep_from_a_second_tap(key, SETTLE);
                 }
@@ -211,7 +317,7 @@ impl<A: App> Shell<A> {
                 return key != Key::Back || !self.is_covered();
             }
             Some((Scene::Off, _)) => {}
-            None => return !self.is_covered() && self.app.nature().says == Says::Critical,
+            None => return !self.is_covered() && self.nature().says == Says::Critical,
         }
         true
     }
@@ -227,7 +333,15 @@ impl<A: App> Shell<A> {
 
     /// A key goes down. It is named as it is on the device, in landscape.
     pub fn down(&mut self, key: Key, now: u32) {
-        (self.now, self.is_command) = (now, false);
+        self.now = now;
+        self.check_pending();
+        if key == Key::Back {
+            // Once the finger is on it, nothing goes on that a program could be seen to do.
+            self.is_back_spent = self.is_acting();
+            if self.is_back_spent {
+                (self.refused, self.acted, self.is_stale) = (Some(now), None, true);
+            }
+        }
         let meant = self.fingers.touch(key, self.settings.turn, now);
         if matches!(key, Key::Ok | Key::Back) {
             // The person does not wait for what is left of the keys before.
@@ -251,16 +365,18 @@ impl<A: App> Shell<A> {
             return;
         }
         // A hold is for the picture that is there as it begins.
-        self.look();
+        self.catch_up();
         // Whatever it is on, the person is back.
         self.is_delayed = false;
-        self.is_unseen &= self.is_covered();
+        self.is_unseen &= self.is_covered() || self.is_locked();
         self.saying = self.saying.filter(|(pattern, _)| *pattern != Signal::Attention.pattern());
-        let is_dark = !self.is_lit();
+        let is_dark = !self.is_awake();
         self.light_with(meant);
         let meaning = |shown: &Option<Frame>| shown.as_ref().and_then(|shown| shown.meaning(meant));
         let before = meaning(&self.shown);
-        if is_dark && self.is_lit() {
+        let held = self.shown.as_ref().and_then(Frame::held);
+        let holds_arrows = self.shown.as_ref().is_some_and(Frame::holds_arrows);
+        if is_dark && self.is_awake() {
             self.fingers.guards.wake(now);
         }
         if is_dark && self.only_lights(meant) {
@@ -272,8 +388,14 @@ impl<A: App> Shell<A> {
         }
         let begins = match self.fingers.guards.begin(meant, before, commits, now) {
             // However the work came, to stop it is always safe, and what comes after it may not be.
-            Some(Begins::OnlyHeld) if !self.is_covered() && self.app.nature().is_at_work() => Some(Begins::Pressed),
+            Some(Begins::OnlyHeld) if !self.is_covered() && self.nature().is_at_work() => Some(Begins::Pressed),
             begins => begins,
+        };
+        let begins = match meant {
+            Key::Ok => self.fingers.guards.begin_held(held, begins),
+            Key::Back => begins,
+            _ if holds_arrows && begins == Some(Begins::Pressed) => Some(Begins::PressedOrHeld),
+            _ => begins,
         };
         let touch = begins.and_then(|begins| self.fingers.keys.down(key, self.settings.turn, begins, now));
         self.take(touch);
@@ -299,13 +421,13 @@ impl<A: App> Shell<A> {
 
     /// Whether OK sends for as long as it is down, or will as soon as that is no tap.
     fn is_sending(&self) -> bool {
-        self.fingers.guards.is_resting() || !self.is_covered() && self.app.nature().says == Says::SendingWhileHeld
+        self.fingers.guards.is_resting() || !self.is_covered() && self.nature().says == Says::SendingWhileHeld
     }
 
     /// Who only wants to see what goes on does not end it. Back does, at once: it is there to stop things. What cannot
     /// be taken back waits, too: see [`Guards::wake`](crate::guards::Guards::wake).
     fn only_lights(&self, key: Key) -> bool {
-        let nature = self.app.nature();
+        let nature = self.nature();
         let sends = || self.shown.as_ref().and_then(|shown| shown.meaning(key)).is_some_and(|meaning| meaning.sends);
         !self.is_covered()
             && match key {
@@ -318,7 +440,7 @@ impl<A: App> Shell<A> {
     /// In a pocket keys go down by themselves, so a locked device only lights with Back, and for the rest of the
     /// passcode.
     fn light_with(&mut self, key: Key) {
-        if key == Key::Back || self.locked.as_ref().is_none_or(Locked::is_asking) {
+        if key == Key::Back || self.is_ringing() || self.locked.as_ref().is_none_or(Locked::is_asking) {
             self.lit = Some(self.now);
             self.called = (Call::Nothing, self.now);
         }
@@ -329,18 +451,19 @@ impl<A: App> Shell<A> {
         if !self.fingers.guards.has_rested(self.now) {
             return;
         }
-        self.look();
-        if self.shown.as_ref().is_some_and(|shown| self.is_as_it_began(shown, Key::Ok)) {
+        self.catch_up();
+        if self.shown.as_ref().is_some_and(|shown| self.is_as_it_began(shown, Touch::Press(Key::Ok))) {
             let touch = self.fingers.keys.down(Key::Ok, self.settings.turn, Begins::Held, self.now);
             self.take(touch);
         }
     }
 
     pub fn up(&mut self, key: Key, now: u32) {
-        (self.now, self.used, self.is_command) = (now, now, false);
-        let is_dark = !self.is_lit();
+        (self.now, self.used) = (now, now);
+        self.check_pending();
+        let is_dark = !self.is_awake();
         self.light_with(key);
-        if is_dark && self.is_lit() {
+        if is_dark && self.is_awake() {
             self.fingers.guards.wake(now);
         }
         if key != Key::Ok && self.fingers.is_down(Key::Ok) && self.is_sending() {
@@ -361,16 +484,24 @@ impl<A: App> Shell<A> {
         if self.meanings()[meant as usize].is_none_or(|means| Some(means) == meaning && !means.commits) {
             self.press(key, meant);
             if is_up {
-                // An arrow that is up says nothing more.
-                self.fingers.keys.up(key);
+                // An arrow only says something as it comes up when it can also be held.
+                let touch = self.fingers.keys.up(key);
+                self.take(touch);
+                self.end_with_the_key();
             }
         }
     }
 
+    /// Whether the key is down that sends for as long as it is. The thumb on OK touches the arrows, too, so OK and an arrow
+    /// are never the same.
+    fn is_its_key_down(&self) -> bool {
+        if self.sends_with_arrows { self.fingers.is_arrow_down() } else { self.fingers.is_down(Key::Ok) }
+    }
+
     /// The screen did not hear that the key is up when something came in between.
     fn end_with_the_key(&mut self) {
-        if !self.fingers.is_down(Key::Ok) && self.app.nature().says == Says::SendingWhileHeld {
-            let change = self.app.stop();
+        if !self.is_its_key_down() && self.nature().says == Says::SendingWhileHeld {
+            let change = self.with(A::stop);
             self.follow(change);
         }
     }
@@ -378,7 +509,10 @@ impl<A: App> Shell<A> {
     /// Call it a hundred times a second while a key is down or a light is on, and never less than ten, with a clock
     /// that may go round.
     pub fn tick(&mut self, now: u32) {
-        (self.now, self.is_command) = (now, false);
+        let before = core::mem::replace(&mut self.now, now);
+        self.check_pending();
+        self.acted = self.acted.filter(|since| now.wrapping_sub(*since) < ACTED);
+        self.refused = self.refused.filter(|since| now.wrapping_sub(*since) < REFUSED_FOR);
         let touch = self.fingers.keys.tick(now);
         self.take(touch);
         match touch {
@@ -393,9 +527,10 @@ impl<A: App> Shell<A> {
             Some(_) => (self.used, self.lit) = (now, Some(now)),
             None => {}
         }
-        if !self.is_covered() {
+        if !self.is_covered() && !self.guests.is_on() {
             self.go_on();
         }
+        self.receive();
         self.fingers.guards.tick(now);
         let nature = self.app.nature();
         let (is_used, is_at_work) =
@@ -408,11 +543,19 @@ impl<A: App> Shell<A> {
             self.lit = Some(now);
         }
         // The clock goes round, and no light comes back with it.
-        self.lit = self.lit.filter(|_| self.is_lit());
+        self.lit = self.lit.filter(|_| self.is_awake());
         let is_on = |(pattern, since): &(Pattern, u32)| now.wrapping_sub(*since) < pattern.length();
         self.once = self.once.filter(is_on);
         self.saying = self.saying.filter(|saying| saying.0.lasts() || is_on(saying));
-        let is_late = self.settings.lock_after.is_some_and(|after| now.wrapping_sub(self.used) >= after);
+        // What insists is felt and heard again with each round of its light.
+        let insists = self.saying.filter(|(pattern, _)| pattern.insists);
+        let round = |(pattern, since): (Pattern, u32), at: u32| at.wrapping_sub(since) / pattern.length().max(1);
+        if let Some(saying) = insists.filter(|saying| round(*saying, now) > round(*saying, before)) {
+            self.started = Some(saying.0);
+        }
+        let Lock { after, waits_for_link, .. } = self.settings.lock;
+        let after = after.milliseconds().filter(|_| !(waits_for_link && self.is_linked));
+        let is_late = after.is_some_and(|after| now.wrapping_sub(self.used) >= after);
         if let Some(locked) = &mut self.locked {
             locked.tick(now);
         } else if is_late {
@@ -428,7 +571,7 @@ impl<A: App> Shell<A> {
             && self.locked.as_ref().is_some_and(|lock| !lock.is_asking());
         let pause = if is_idle { 10 * PAUSE } else { PAUSE };
         self.is_stale |= self.now.wrapping_sub(self.drawn) >= pause || self.marks() != self.marked;
-        self.look();
+        self.catch_up();
         self.shown.as_ref().filter(|_| core::mem::take(&mut self.is_new))
     }
 
@@ -436,7 +579,7 @@ impl<A: App> Shell<A> {
     /// does not get to its next screen in between, and least of all to what is [`Says::Critical`]. When an event brings
     /// that, whoever has it asks here first.
     pub fn is_stopping(&self) -> bool {
-        let nature = self.app.nature();
+        let nature = self.nature();
         !self.is_covered()
             && nature.says != Says::Critical
             && nature.goes_on()
@@ -463,33 +606,184 @@ impl<A: App> Shell<A> {
     /// Whether the light of the display is on. A key lights it and does what it says, because the picture is there
     /// without the light too. What an [`Action::commits`] does waits until there was time to see it. While something
     /// goes on, an arrow only lights it, and so does OK unless it sends.
+    ///
+    /// With an alarm it goes on and off, so that it is seen from across the room.
     pub fn is_lit(&self) -> bool {
+        let is_off =
+            |(pattern, since): (Pattern, u32)| pattern.insists && !pattern.is_lit(self.now.wrapping_sub(since));
+        self.is_awake() && !self.saying.is_some_and(is_off)
+    }
+
+    fn is_awake(&self) -> bool {
         self.lit.is_some_and(|since| self.now.wrapping_sub(since) < LIT)
     }
 
-    /// What to vibrate and to play, once, as it begins. There is nothing in silent mode.
+    /// What to vibrate and to play, once, as it begins. There is nothing in silent mode, except for an alarm.
     pub fn started(&mut self) -> Option<Pattern> {
-        self.started.take().filter(|_| self.settings.sound != Some(false))
+        self.started.take().filter(|_| self.settings.sound != Some(false) || self.is_ringing())
     }
 
-    /// Whether anything may be sent right now, to a radio, a reader or a computer. It is the only thing that whoever
-    /// sends goes by. What a screen says is not enough: a touch of the person has to start it, and it is over as soon
-    /// as anything covers that screen, something happens to it that is not about the same work, or the key that it
-    /// needs is up. Back takes it away as it goes down: who sees the wrong thing being typed does not wait for the key
-    /// to come up.
+    /// Whether anything may be sent right now, to a radio, a reader or a computer. [`Shell::wants`] goes by it. What a
+    /// screen says is not enough: a touch of the person has to start it, and it is over as soon as anything covers that
+    /// screen, something happens to it that is not about the same work, or the key that it needs is up. Back takes it
+    /// away as it goes down: who sees the wrong thing being typed does not wait for the key to come up.
     pub fn may_send(&self) -> bool {
-        let says = self.app.nature().says;
-        let has_key = self.fingers.is_down(Key::Ok) || says != Says::SendingWhileHeld;
+        let says = self.nature().says;
+        let has_key = says != Says::SendingWhileHeld || self.is_its_key_down();
         self.allowed == Some(says) && !self.is_covered() && !self.is_stopping() && has_key
     }
 
-    /// Whether to send one command now, for one touch of a remote. The app knows which. Ask after every key and every
-    /// tick, because the next one takes it back, and so does an event. Only an [`Action::sends`] gives one, or a key
-    /// whose arrow on the picture does the same. What is sent while OK is down begins with one as well, and that one
-    /// goes out whole: a gate does not hear half of a code, however short the tap was. More of it goes for as long as
-    /// [`Shell::may_send`] says so.
-    pub fn command(&mut self) -> bool {
-        core::mem::take(&mut self.is_command)
+    /// What to begin now, with what lets it. Whoever runs the work asks after every key, every tick and every event, and
+    /// gets each one once. It goes on for as long as [`Shell::wants`] says so, and says what comes of it with
+    /// [`Shell::tell`]. The last thing it says is [`Told::Over`], also when nobody wants it any more.
+    ///
+    /// `begin` gives the job its number. When it cannot begin yet, because another job still ends, it gives none, and
+    /// what is to be done waits for as long as its screen says that it is done.
+    ///
+    /// A work that sends or changes anything only comes from a touch whose picture said so: an [`Action::sends`], a key
+    /// whose arrow does the same, or an [`Action::commits`]. What is given for one touch of a remote is one command,
+    /// and the next key, or an event that changes the screen, takes it back if nobody took it. What is sent while OK is
+    /// down begins with one as well. A command goes out whole, also when nothing wants it any more by then: a gate does
+    /// not hear half of a code, however short the tap was.
+    pub fn order(&mut self, begin: impl FnOnce(&A::Work) -> Option<u32>) -> Option<Order<A::Work>> {
+        if let Some(number) = self.given.as_ref().map(|given| given.number) {
+            self.wants(number);
+        }
+        let next = match self.pending.take() {
+            Some(pending) if pending.is_command || self.is_wanted(&pending.work) => pending,
+            _ => {
+                let work = self.app.work()?;
+                if needs_permit(&work) || !self.is_wanted(&work) || self.is_going(&work) {
+                    return None;
+                }
+                Pending { work, is_command: false, is_asked_for: false }
+            }
+        };
+        match begin(&next.work) {
+            Some(number) => Some(self.give(number, next)),
+            None => {
+                self.pending = Some(Pending { is_asked_for: true, ..next });
+                None
+            }
+        }
+    }
+
+    fn give(&mut self, number: u32, pending: Pending<A::Work>) -> Order<A::Work> {
+        let Pending { work, is_command, .. } = pending;
+        let by = self.doer;
+        // What it brings may be on the screen already, from the time before.
+        self.app.begins(&work);
+        self.is_stale = true;
+        self.given = Some(Given { number, work: work.clone(), by, is_command, is_wanted: true });
+        let permit = needs_permit(&work).then(|| Permit::new(by, work.effect()));
+        Order { number, work, permit, place: self.app.place() }
+    }
+
+    /// Whether this job is to go on. When it is not, it ends at once, or at the end of the code that is going out. After
+    /// a no there is no yes.
+    pub fn wants(&mut self, number: u32) -> bool {
+        let given = self.given.as_ref().filter(|given| given.number == number);
+        let is_wanted = given.is_some_and(|given| given.is_wanted && self.is_wanted(&given.work));
+        if let Some(given) = self.given.as_mut().filter(|given| given.number == number) {
+            given.is_wanted = is_wanted;
+        }
+        is_wanted
+    }
+
+    /// Whether the screen that is on wants this done, and nothing keeps it from it.
+    fn is_wanted(&self, work: &A::Work) -> bool {
+        self.is_there(work) && (work.effect() != Effect::Sends || self.may_send())
+    }
+
+    fn is_there(&self, work: &A::Work) -> bool {
+        // Back on what came over it, or on what it asks itself, is a no and does not stop it.
+        let is_stopping = self.is_stopping() && self.nature().says != Says::Asking;
+        !self.is_covered() && !self.is_locked() && !is_stopping && self.app.work().as_ref() == Some(work)
+    }
+
+    fn is_going(&self, work: &A::Work) -> bool {
+        self.given.as_ref().is_some_and(|given| given.is_wanted && given.work == *work)
+    }
+
+    /// What a job says. It says whether the screen took it. What comes of one that nobody wants any more goes to
+    /// nothing, except for how a command ended.
+    ///
+    /// When a job is over and its screen still wants it, the shell stops it there, as Back would. So no screen says that
+    /// something goes on when nothing does, whoever or whatever ended it.
+    pub fn tell(&mut self, number: u32, told: Told<A::Found>) -> bool {
+        let Some(given) = self.given.as_ref().filter(|given| given.number == number) else { return false };
+        let (work, is_command) = (given.work.clone(), given.is_command);
+        let is_wanted = self.wants(number);
+        let is_heard = is_command || is_wanted;
+        let is_over = matches!(told, Told::Over(_));
+        if is_over {
+            self.given = None;
+            self.answered = None;
+        }
+        if is_heard {
+            self.go_on_with(|app, device| app.heard(&work, told, device));
+        }
+        // The mark of a key stays for its time after the command is over, and the same may have begun again since: with a
+        // key, or by itself when it needs none.
+        let is_mark = is_command && !self.app.nature().is_at_work();
+        let is_another = self.pending.is_some() || !is_heard && !needs_permit(&work);
+        if is_over && !is_mark && !is_another && self.is_wanted(&work) {
+            self.go_on_with(A::stop);
+            debug_assert!(self.app.work().as_ref() != Some(&work), "its `stop` leaves the work there");
+        }
+        is_heard
+    }
+
+    /// A program stops this job, and its screen shows that. It says whether there was anything to stop: a command goes out
+    /// whole, what is [`Says::Critical`] goes on to its end, and what nobody wants any more ends by itself.
+    pub fn stop(&mut self, number: u32) -> bool {
+        let nature = self.app.nature();
+        let is_going = nature.says != Says::Critical
+            && self.given.as_ref().is_some_and(|given| {
+                given.number == number && (!given.is_command || nature.is_at_work()) && self.is_wanted(&given.work)
+            });
+        if is_going {
+            self.go_on_with(A::stop);
+        }
+        is_going
+    }
+
+    /// Takes back what a touch began, unless it is there to stay.
+    fn check_pending(&mut self) {
+        self.pending = self.pending.take().filter(|pending| match pending {
+            // Its key allowed it already, and its mark is still there.
+            Pending { work, is_command: true, is_asked_for: true } => self.is_there(work),
+            Pending { work, .. } => self.is_wanted(work),
+        });
+    }
+
+    /// A touch that does this was followed. What it began waits for whoever runs it. `before` is what the screen wanted
+    /// until then.
+    fn begin(&mut self, does: Does, is_command: bool, before: Option<A::Work>) {
+        let Some(work) = self.app.work() else { return };
+        let is_allowed = match work.effect() {
+            // It needs nobody's yes, and comes by itself.
+            Effect::Open | Effect::Reads | Effect::Listens => false,
+            Effect::Sends => does.sends && (is_command || self.allowed.is_some()),
+            _ => does.commits,
+        };
+        debug_assert!(
+            is_allowed || !needs_permit(&work) || before.as_ref() == Some(&work),
+            "nothing on the picture says that this key does {}, so nobody ever will",
+            work.name()
+        );
+        if is_allowed && (is_command || !self.is_going(&work)) {
+            self.pending = Some(Pending { work, is_command, is_asked_for: false });
+        }
+    }
+
+    /// Whether a program is doing something for the person, or just did. The picture says so.
+    fn is_acting(&self) -> bool {
+        self.acted.is_some()
+            || self
+                .given
+                .as_ref()
+                .is_some_and(|given| given.by == By::Agent && given.is_wanted && self.is_wanted(&given.work))
     }
 
     pub fn is_locked(&self) -> bool {
@@ -497,40 +791,42 @@ impl<A: App> Shell<A> {
     }
 
     fn is_covered(&self) -> bool {
-        self.panel.is_some() || self.locked.is_some() || self.scene.is_some()
+        self.panel.is_some() || self.locked.is_some() && !self.is_ringing() || self.scene.is_some()
     }
 
     /// Whatever was going on stops first. The person finds the screen as it was then.
     pub fn lock(&mut self) {
-        self.lock_with(false);
+        self.lock_with(false, true);
     }
 
     /// Nobody was there. A question is not answered by that: it waits, and so does what wants the person back.
     fn lock_by_itself(&mut self) {
-        self.lock_with(self.app.nature().says == Says::Asking);
+        self.lock_with(self.app.nature().says == Says::Asking, self.settings.lock.asks);
     }
 
-    /// `is_waiting` is whether the person may not have seen what is there.
-    fn lock_with(&mut self, is_waiting: bool) {
+    /// `is_waiting` is whether the person may not have seen what is there. When it `asks`, only the passcode opens it.
+    fn lock_with(&mut self, is_waiting: bool, asks: bool) {
         // What it knows stays: how many wrong passcodes there were, and since when none is taken.
-        if self.is_locked() || self.scene.is_some() || self.app.nature().says == Says::Critical {
+        if self.is_locked() || self.scene.is_some() || self.nature().says == Says::Critical {
             return;
         }
+        self.guests.lock();
         // It came behind the panel, where nothing said so.
         let is_news = self.is_unseen && self.panel.is_some();
         self.is_unseen |= is_waiting;
         self.quiet();
-        self.cover();
+        self.cover(asks);
         if is_news {
             self.call_back();
         }
     }
 
-    fn cover(&mut self) {
-        self.is_command = false;
+    fn cover(&mut self, asks: bool) {
         self.panel = None;
+        self.answered = None;
         self.fingers.forget();
-        self.locked = Some(Locked::default());
+        self.locked = Some(Locked::new(self.settings.code.filter(|_| asks)));
+        self.pending = None;
         self.is_stale = true;
     }
 
@@ -543,7 +839,7 @@ impl<A: App> Shell<A> {
     /// it is old by then, such as a login.
     #[must_use = "the event may still be there to give again"]
     pub fn happened(&mut self, event: impl FnOnce(&mut A) -> Change) -> bool {
-        let is_free = self.app.nature().says != Says::Critical && !self.is_stopping();
+        let is_free = self.nature().says != Says::Critical && !self.is_stopping();
         if is_free {
             self.went_on(event);
         }
@@ -552,9 +848,13 @@ impl<A: App> Shell<A> {
 
     /// The same, for the work that is on the screen itself, and for nothing else: how far it is, and that it failed.
     pub fn went_on(&mut self, event: impl FnOnce(&mut A) -> Change) {
-        self.is_command = false;
-        if !self.is_covered() {
+        self.go_on_with(|app, _| event(app));
+    }
+
+    fn go_on_with(&mut self, event: impl FnOnce(&mut A, &mut Device<'_>) -> Change) {
+        if !self.is_covered() && !self.guests.is_on() {
             let change = self.change_by_itself(event);
+            self.take_back(change);
             if change == Change::Opened {
                 // Not even Back was meant for a screen that nobody saw.
                 self.settle();
@@ -565,18 +865,29 @@ impl<A: App> Shell<A> {
             }
             return;
         }
-        let change = event(&mut self.app);
+        let change = self.with(event);
+        self.take_back(change);
+        if self.guests.is_on() && !self.is_covered() && !self.is_locked() {
+            return self.go_on_behind(change);
+        }
         if matches!(change, Change::Stay | Change::Progress) {
             return;
         }
         self.is_unseen |= self.is_locked() || change.is_new();
         self.is_stale = true;
         if self.app.nature().is_at_work() {
-            self.app.stop();
+            self.with(A::stop);
         }
         // The person sees the panel, and what came as soon as it closes. A locked device may be out of sight.
-        if self.locked.is_some() {
+        if self.is_locked() && !self.is_ringing() {
             self.call_back();
+        }
+    }
+
+    /// What a key began and nobody took is not for the screen that came. How another job goes on is no reason to lose it.
+    fn take_back(&mut self, change: Change) {
+        if !matches!(change, Change::Stay | Change::Progress | Change::Heard(_)) {
+            self.pending = None;
         }
     }
 
@@ -595,6 +906,11 @@ impl<A: App> Shell<A> {
             _ if lasting.is_some() => Call::Answer,
             _ => Call::News,
         };
+        self.call(call, pattern);
+    }
+
+    fn call(&mut self, call: Call, pattern: Option<Pattern>) {
+        let lasting = pattern.filter(|_| self.saying.is_some());
         let (before, then) = self.called;
         if call == Call::Nothing || self.now.wrapping_sub(then) < ALONE && call <= before {
             return;
@@ -614,22 +930,24 @@ impl<A: App> Shell<A> {
 
     /// Whether the lock says that something waits.
     fn is_waiting(&self) -> bool {
-        self.is_unseen && self.app.nature().says != Says::Nothing
+        self.is_unseen && self.app.nature().says != Says::Nothing || self.guests.is_waiting()
     }
 
-    /// What OK does, and each arrow that sends or `commits`. In the order of [`Key::ALL`].
-    fn meanings(&self) -> [Option<Meaning>; 6] {
-        Key::ALL.map(|key| self.shown.as_ref().and_then(|shown| shown.meaning(key)))
+    /// What OK does, and each arrow that sends or `commits`, in the order of [`Key::ALL`]. At [`HELD`] is what a held OK
+    /// does, where that is something else.
+    fn meanings(&self) -> [Option<Meaning>; Key::ALL.len() + 1] {
+        let Some(shown) = &self.shown else { return [None; _] };
+        core::array::from_fn(|at| Key::ALL.get(at).map_or(shown.held(), |key| shown.meaning(*key)))
     }
 
     /// The person did not do it, so no key from before may land on something else than it was meant for.
-    fn change_by_itself(&mut self, event: impl FnOnce(&mut A) -> Change) -> Change {
-        self.look();
+    fn change_by_itself(&mut self, event: impl FnOnce(&mut A, &mut Device<'_>) -> Change) -> Change {
+        self.catch_up();
         let was_stopping = self.is_stopping();
         let title = |shown: &Option<Frame>| shown.as_ref().map(Frame::title);
-        let (before, meant, screen) = (self.app.nature().goes_on(), self.meanings(), title(&self.shown));
-        let change = event(&mut self.app);
-        let is_critical = self.app.nature().says == Says::Critical;
+        let (before, meant, screen) = (self.nature().goes_on(), self.meanings(), title(&self.shown));
+        let change = self.with(event);
+        let is_critical = self.nature().says == Says::Critical;
         debug_assert!(!was_stopping || !is_critical, "the person is stopping it: see `Shell::is_stopping`");
         if matches!(change, Change::Opened | Change::Progress | Change::Heard(_)) {
             self.lit = Some(self.now);
@@ -638,7 +956,7 @@ impl<A: App> Shell<A> {
         if change == Change::Stay {
             // What a key is about to do is worth a look at the picture even so.
             self.is_stale |= is_on_its_way;
-            self.look();
+            self.catch_up();
             return change;
         }
         self.is_unseen |= change.is_new();
@@ -649,7 +967,8 @@ impl<A: App> Shell<A> {
         // What cannot be taken back is not done to something that changed under the finger, whatever changed. Only what
         // the screen says to be about something else leaves it alone.
         let is_apart = matches!(change, Change::Progress | Change::Heard(_));
-        let is_pending = self.takes() == Some(Takes::Hold) || self.fingers.keys.armed().is_some();
+        let is_pending =
+            self.takes() == Some(Takes::Hold) || means[HELD].is_some() || self.fingers.keys.armed().is_some();
         if is_other || !is_apart && is_pending {
             self.let_go();
         }
@@ -662,12 +981,14 @@ impl<A: App> Shell<A> {
         // A gate that did not move is tried again at once, also from the list that comes back after "Sent". What sends
         // or is held says all that it acts on, so it is the same one. "Sent" does not say all that the screen under it
         // did, so there it is also what the person sent just before.
-        let (ok, was) = (means[Key::Ok as usize].filter(|ok| ok.needs != Needs::Nothing), meant[Key::Ok as usize]);
+        let [ok, was] = [means, meant].map(|means| means[HELD].or(means[Key::Ok as usize]));
+        let ok = ok.filter(|ok| ok.needs != Needs::Nothing);
         let is_sent_again = ok == self.sent && ok.zip(was).is_some_and(|(ok, was)| ok.is_for_the_same(was));
-        let is_same_ok = ok.is_some() && (ok == was || is_sent_again) && self.app.nature().says != Says::Asking;
-        let is_other_key = |key: usize| means[key] != meant[key] && !(key == Key::Ok as usize && is_same_ok);
+        let is_same_ok = ok.is_some() && (ok == was || is_sent_again) && self.nature().says != Says::Asking;
+        let is_other_key =
+            |key: usize| means[key] != meant[key] && !((key == Key::Ok as usize || key == HELD) && is_same_ok);
         let is_other_screen = change.is_new() && ((0..means.len()).any(is_other_key) || title(&self.shown) != screen);
-        if is_other_screen || self.app.nature().goes_on() != before {
+        if is_other_screen || self.nature().goes_on() != before {
             self.settle_but(is_same_ok.then_some(Key::Ok));
         } else {
             Key::ALL
@@ -687,16 +1008,19 @@ impl<A: App> Shell<A> {
 
     /// `starts` is whether the person did an [`Action::sends`]. What was there before does not start with it.
     fn follow_touch(&mut self, change: Change, starts: bool) {
-        let nature = self.app.nature();
+        let nature = self.nature();
         let is_same = matches!(change, Change::Stay | Change::Progress | Change::Heard(_));
         // What the person allowed is this, sent in this way, and nothing that comes after it.
         let starts = starts && change != Change::Returned;
         self.allowed =
             if starts { Some(nature.says) } else { self.allowed.filter(|says| is_same && *says == nature.says) };
         self.allowed = self.allowed.filter(|_| nature.is_sending());
+        if nature.is_sending() && self.is_let() {
+            self.allowed = Some(nature.says);
+        }
         // Only the person starts to send, so it does not begin by itself, or go on after what came over it.
         if nature.is_sending() && self.allowed.is_none() {
-            self.app.stop();
+            self.with(A::stop);
             self.is_stale = true;
         }
         if change == Change::Stay {
@@ -725,8 +1049,8 @@ impl<A: App> Shell<A> {
             }
             _ => {}
         }
-        let pattern = self.app.nature().pattern();
-        if self.app.nature().says == Says::Asking && matches!(change, Change::Opened | Change::Returned) {
+        let pattern = self.nature().pattern();
+        if self.nature().says == Says::Asking && matches!(change, Change::Opened | Change::Returned) {
             self.settle();
             self.refresh();
             if self.takes() == Some(Takes::Press) {
@@ -739,7 +1063,7 @@ impl<A: App> Shell<A> {
             // On the same screen only the light of what is over goes, and that of what begins comes. The finger felt it
             // already.
             self.saying = self.saying.filter(|(pattern, _)| !pattern.lasts() || lasting == Some(*pattern));
-            if self.app.nature().is_at_work() && self.saying.is_none() {
+            if self.nature().is_at_work() && self.saying.is_none() {
                 self.saying = lasting.map(|pattern| (pattern, self.now));
             }
             return;
@@ -764,24 +1088,28 @@ impl<A: App> Shell<A> {
     }
 
     /// Whether the key does what it did as it went down.
-    fn is_as_it_began(&self, shown: &Frame, key: Key) -> bool {
-        self.fingers.guards.began_as(key) == shown.meaning(key)
+    fn is_as_it_began(&self, shown: &Frame, touch: Touch) -> bool {
+        self.fingers.guards.began_as(touch) == meaning_of(shown, touch)
     }
 
     fn follow_key(&mut self, touch: Touch) {
         // It went down on the screen before.
-        if !self.is_covered() && self.app.nature().says == Says::Critical {
+        if !self.is_covered() && self.nature().says == Says::Critical {
             return;
         }
+        if touch == Touch::Press(Key::Back) && self.is_back_spent && !self.is_covered() {
+            self.stop_behind();
+            if !self.nature().goes_on() {
+                return;
+            }
+        }
         // The picture that the person was looking at decides what OK does.
-        self.look();
-        let is_ok = self.shown.as_ref().is_some_and(|shown| shown.offers(touch));
-        let sends = self.shown.as_ref().is_some_and(|shown| shown.sends(touch));
-        let (Touch::Press(key) | Touch::Repeat(key) | Touch::Hold(key) | Touch::Release(key)) = touch;
+        self.catch_up();
+        let does = self.shown.as_ref().map(|shown| Does::of(shown, touch)).unwrap_or_default();
+        let Does { sends, commits, .. } = does;
+        let key = key_of(touch);
         // Ending the key before it may have brought another picture, and nothing that matters is done to that one.
-        let meaning = self.shown.as_ref().and_then(|shown| shown.meaning(key));
-        let commits = (is_ok || key != Key::Ok) && meaning.is_some_and(|meaning| meaning.commits);
-        let is_other = |shown: &Frame| (sends || commits) && !self.is_as_it_began(shown, key);
+        let is_other = |shown: &Frame| (sends || commits) && !self.is_as_it_began(shown, touch);
         if self.shown.as_ref().is_some_and(|shown| shown.is_too_soon(touch) || is_other(shown)) {
             // As with any tap that does not count, the next one waits.
             if commits {
@@ -789,7 +1117,7 @@ impl<A: App> Shell<A> {
             }
             return;
         }
-        let began = self.fingers.guards.began_as(Key::Ok);
+        let began = self.fingers.guards.began_as(touch);
         match touch {
             Touch::Release(Key::Ok) => {}
             // Sending again from "Sent" is still for the screen under it.
@@ -798,58 +1126,116 @@ impl<A: App> Shell<A> {
             }
             _ => self.sent = None,
         }
-        let is_yes = is_ok && !self.is_covered() && self.app.nature().says == Says::Asking;
+        self.doer = By::Person;
+        let is_arrow = !matches!(key, Key::Ok | Key::Back);
+        if sends {
+            self.sends_with_arrows = is_arrow;
+        }
+        // Of two arrows that act together one is up, and the other goes on.
+        let goes_on = is_arrow && touch == Touch::Release(key) && self.may_send() && self.sends_with_arrows;
+        self.act(touch, Does { sends: sends || goes_on, ..does });
+    }
+
+    /// Does it, whoever asked for it.
+    fn act(&mut self, touch: Touch, does: Does) {
+        let Does { is_ok, sends, commits } = does;
+        let (key, is_person) = (key_of(touch), self.doer == By::Person);
+        let is_yes =
+            is_ok && commits && !self.is_covered() && !self.guests.is_on() && self.nature().says == Says::Asking;
         let turn = self.settings.turn;
-        (self.is_stale, self.is_command, self.tapped) = (true, false, None);
-        let is_tap = touch == Touch::Press(Key::Ok) && self.takes() == Some(Takes::Hold);
+        (self.is_stale, self.tapped) = (true, None);
+        if !matches!(touch, Touch::Release(_)) {
+            self.pending = None;
+        }
+        let is_tap = is_person && touch == Touch::Press(Key::Ok) && self.takes() == Some(Takes::Hold);
         // A slow press is still a press.
         let is_press = touch == Touch::Press(Key::Ok)
-            || touch == Touch::Hold(Key::Ok) && is_ok && self.takes() == Some(Takes::Press);
-        if let Some(locked) = &mut self.locked {
-            if locked.touch(touch, self.settings.code.as_ref(), self.now) {
+            || touch == Touch::Hold(Key::Ok)
+                && is_ok
+                && self.takes() == Some(Takes::Press)
+                && self.meanings()[HELD].is_none();
+        let is_guest = self.guests.is_on() && !self.is_covered();
+        let mut change = if is_guest { self.touch_guest(touch, does) } else { Change::Stay };
+        // It is a no, and does what it always does as well. Only the lock waits for a key of its own.
+        let is_done = is_guest && (touch != Touch::Hold(Key::Back) || self.is_locked());
+        if is_done {
+            // Nothing under it hears of this key.
+        } else if let Some(locked) = &mut self.locked {
+            if locked.touch(touch, self.now) {
                 self.uncover();
                 self.settle();
             }
         } else if let Some(selected) = self.panel {
             self.touch_panel(selected, touch, is_ok);
             self.tapped = is_tap.then_some(self.now);
-            if is_ok && !self.is_covered() {
+            if is_person && is_ok && !self.is_covered() {
                 self.keep_from_a_second_tap(Key::Ok, SETTLE);
             }
         } else if touch == Touch::Hold(Key::Back) {
-            self.quiet();
-            self.changed = self.now;
-            self.panel = Some(0);
+            self.open_panel();
         } else {
-            let change = if touch == Touch::Press(Key::Back) && self.app.nature().goes_on() {
-                self.app.stop()
+            let before = if cfg!(debug_assertions) { self.app.work() } else { None };
+            change = if touch == Touch::Press(Key::Back) && self.nature().goes_on() {
+                // A no to one signal, or the end of one, is the end of a yes for all of them.
+                self.answered = None;
+                self.with(A::stop)
             } else {
-                self.app.touch(touch, is_ok, &mut self.settings, self.now)
+                self.with(|app, device| app.touch(touch, is_ok, device))
             };
             debug_assert!(!is_yes || change != Change::Returned, "nothing says that the answer was heard");
             debug_assert!(change != Change::Sent || sends, "nothing on the picture says that this key sends");
+            if let Some(is_yes) = self.said_to_work.take() {
+                self.answer_work(is_yes, does);
+            }
             self.follow_touch(change, sends);
             self.tapped = (is_tap && change == Change::Stay).then_some(self.now);
-            let is_sending = self.app.nature().says == Says::SendingWhileHeld;
-            self.is_command = sends && (change == Change::Sent || is_sending);
+            let is_sending = self.nature().says == Says::SendingWhileHeld;
+            let is_command = sends && (change == Change::Sent || is_sending);
+            self.begin(does, is_command, before);
             // A new screen says what it does.
-            if self.is_command && change != Change::Opened {
+            if is_command && change != Change::Opened && !matches!(touch, Touch::Release(_)) {
                 self.once = Some((COMMAND, self.now));
             }
+        }
+        if !self.is_covered() {
             // Another press of an arrow is as often meant as not, so only another screen keeps it from counting.
-            if is_press && change.is_new()
-                || matches!(touch, Touch::Press(key) if key != Key::Back)
-                    && matches!(change, Change::Opened | Change::Returned)
+            let is_other_screen = matches!(change, Change::Opened | Change::Returned);
+            if is_person
+                && (is_press && change.is_new()
+                    || matches!(touch, Touch::Press(key) if key != Key::Back) && is_other_screen)
             {
                 // Whoever hits OK to end a script did not come for the screen that is there now, where it runs.
                 let time = if change == Change::Returned && self.commits(key) { ASKED } else { SETTLE };
                 self.keep_from_a_second_tap(key, time);
             }
         }
+        if let Some(wish) = self.wish.take() {
+            self.grant(wish);
+        }
+        self.changes = Some(self.now);
         // Going through the ways there are is not using one of them, and neither is the rest of the key that did it.
         let is_new = matches!(touch, Touch::Press(_) | Touch::Hold(_));
         if is_new && self.settings.turn == turn && turn != Turn::Portrait {
             self.settings.is_left_handed = turn == Turn::LeftHanded;
+        }
+    }
+
+    fn open_panel(&mut self) {
+        self.quiet();
+        (self.changed, self.is_full) = (self.now, false);
+        self.panel = Some(0);
+    }
+
+    fn grant(&mut self, wish: Wish) {
+        match wish {
+            Wish::Lock => self.lock(),
+            Wish::LockKeys => self.lock_with(false, false),
+            Wish::LockAndTurnOff => {
+                self.lock();
+                self.turn_off();
+            }
+            Wish::TurnOff => self.turn_off(),
+            Wish::Panel => self.open_panel(),
         }
     }
 
@@ -860,7 +1246,7 @@ impl<A: App> Shell<A> {
         let meaning = self.meanings()[key as usize];
         let is_held = meaning.is_some_and(|meaning| meaning.takes == Takes::Hold);
         let matters = meaning.is_some_and(|meaning| meaning.needs != Needs::Nothing)
-            || self.app.nature().is_at_work()
+            || self.nature().is_at_work()
             || key == Key::Ok && self.shown.as_ref().is_some_and(Frame::is_answered);
         if meaning.is_some_and(|meaning| meaning.commits) && !is_held {
             // A brush of another key does not make it another thing.
@@ -896,7 +1282,7 @@ impl<A: App> Shell<A> {
         if self.is_covered() {
             return;
         }
-        if self.is_unseen && self.app.nature().says == Says::Asking {
+        if self.is_unseen && self.nature().says == Says::Asking {
             self.saying = None;
             return;
         }
@@ -904,19 +1290,19 @@ impl<A: App> Shell<A> {
         const DEEPEST: usize = 4;
         for _ in 0..DEEPEST {
             // There may be work under what only says that something is done, too.
-            let nature = self.app.nature();
+            let nature = self.nature();
             if nature.says == Says::Critical {
                 return;
             }
             let change = match nature.end {
-                _ if nature.goes_on() => self.app.stop(),
-                Some(_) => self.app.end(),
+                _ if nature.goes_on() => self.with(A::stop),
+                Some(_) => self.with(A::end),
                 None => return,
             };
             self.follow(change);
         }
-        if self.app.nature().goes_on() {
-            self.app.home();
+        if self.nature().goes_on() {
+            self.with(A::home);
             self.follow(Change::Returned);
         }
     }
@@ -936,7 +1322,7 @@ impl<A: App> Shell<A> {
 
     /// The screen goes on by itself, when its time comes.
     fn go_on(&mut self) {
-        let nature = self.app.nature();
+        let nature = self.nature();
         let since = |then| self.now.wrapping_sub(then);
         match nature.end {
             // Work goes on whatever the person does, unless they are about to stop it. Anything else waits for them to
@@ -951,7 +1337,7 @@ impl<A: App> Shell<A> {
             }
             // The mark of a key stays for as long as it is down.
             Some(End::Mark(after)) if since(self.changed) >= after && !self.fingers.keys.is_down() => {
-                let change = self.app.end();
+                let change = self.with(A::end);
                 self.follow(change);
                 // The person was reaching for a key as it was until now.
                 if change == Change::Keys {
@@ -962,27 +1348,45 @@ impl<A: App> Shell<A> {
         }
     }
 
-    fn quick(&self) -> &'static [Quick] {
-        use Quick::{Home, Lock, Off, Sound, Turn};
-        match (self.settings.sound.is_some(), self.can_turn_off) {
-            (true, true) => &[Lock, Turn, Sound, Off, Home],
-            (true, false) => &[Lock, Turn, Sound, Home],
-            (false, true) => &[Lock, Turn, Off, Home],
-            (false, false) => &[Lock, Turn, Home],
-        }
+    fn quick(&self) -> impl Iterator<Item = Quick> + use<A> {
+        use Quick::{Bluetooth, Light, Lock, Off, Settings, Sound, Turn, Volume};
+        let Has { volume, light, bluetooth, turn_off } = self.has;
+        let has_sound = self.settings.sound.is_some();
+        let has = [true, has_sound, volume, true, light, self.app.has(SETTINGS), bluetooth, turn_off];
+        let rows = [Lock, Sound, Volume, Turn, Light, Settings, Bluetooth, Off];
+        rows.into_iter().zip(has).filter_map(|(row, has)| has.then_some(row))
     }
 
     fn touch_panel(&mut self, selected: usize, touch: Touch, is_ok: bool) {
-        let rows = self.quick();
         let is_sideways = matches!(touch, Touch::Press(Key::Left | Key::Right));
-        self.changed = self.now;
-        match (touch, rows.get(selected)) {
+        let steps = match touch {
+            Touch::Press(Key::Left) | Touch::Repeat(Key::Left) => -1,
+            Touch::Press(Key::Right) | Touch::Repeat(Key::Right) => 1,
+            _ => 0,
+        };
+        (self.changed, self.is_full) = (self.now, false);
+        match (touch, self.quick().nth(selected)) {
             (Touch::Press(Key::Back), _) => self.uncover(),
             (_, Some(Quick::Sound)) if is_ok || is_sideways => {
                 self.settings.sound = self.settings.sound.map(|is_on| !is_on);
             }
             (_, Some(Quick::Lock)) if is_ok => self.lock(),
-            (_, Some(Quick::Off)) if is_ok => self.scene = Some((Scene::Off, self.now)),
+            (_, Some(Quick::Volume)) if steps != 0 => {
+                // Whoever makes it louder wants to hear it.
+                self.settings.sound = Some(true);
+                self.settings.speaker.volume = self.settings.speaker.volume.step(steps);
+                self.started = Some(NOTE);
+            }
+            (_, Some(Quick::Light)) if steps != 0 => {
+                // It is off only in the settings, so that nobody looks for the way back in the dark.
+                let light = self.settings.display.light.step(steps);
+                self.settings.display.light = if light.get() == 0 { light.step(1) } else { light };
+            }
+            (_, Some(Quick::Settings)) if is_ok => self.go_from_panel(SETTINGS),
+            (_, Some(Quick::Bluetooth)) if is_ok || is_sideways => {
+                self.settings.connection.bluetooth = !self.settings.connection.bluetooth;
+            }
+            (_, Some(Quick::Off)) if is_ok => self.turn_off(),
             (_, Some(Quick::Turn)) if is_ok => {
                 self.uncover();
                 self.settings.turn = match self.settings.turn {
@@ -991,20 +1395,12 @@ impl<A: App> Shell<A> {
                     _ => Turn::Portrait,
                 };
             }
-            (_, Some(Quick::Home)) if is_ok => {
-                // Nothing is thrown away before it was seen.
-                if !self.is_unseen {
-                    self.app.home();
-                    self.follow(Change::Returned);
-                }
-                self.uncover();
-            }
-            _ => self.panel = Some(step(selected, rows.len(), touch)),
+            _ => self.panel = Some(leap(selected, self.quick().count(), touch)),
         }
     }
 
     /// Brings the picture up to date. When a key does something else on it, one on its way to what was there is over.
-    fn look(&mut self) {
+    fn catch_up(&mut self) {
         let is_other = self.is_stale && self.refresh();
         if is_other {
             self.let_go();
@@ -1041,7 +1437,10 @@ impl<A: App> Shell<A> {
         (self.drawn, self.marked) = (self.now, self.marks());
         self.is_stale = false;
         let is_other = |key| self.shown.as_ref().is_some_and(|shown| shown.meaning(key) != frame.meaning(key));
-        let is_other = is_other(Key::Ok) || self.fingers.keys.armed().is_some_and(is_other);
+        // One that was not there yet, as while a name goes by, takes no press away. It needs a key of its own.
+        let is_other_held =
+            self.shown.as_ref().is_some_and(|shown| shown.held().is_some() && shown.held() != frame.held());
+        let is_other = is_other(Key::Ok) || is_other_held || self.fingers.keys.armed().is_some_and(is_other);
         if self.shown.as_ref() != Some(&frame) {
             self.shown = Some(frame);
             self.is_new = true;
@@ -1057,16 +1456,27 @@ impl<A: App> Shell<A> {
 
     /// The picture as it is now, whether it is on the display or not.
     pub fn draw(&self) -> Frame {
+        self.draw_for(By::Person)
+    }
+
+    /// What a program would see, or the person does. Names go by for the person only, and a program does not touch
+    /// anything too early: it says which screen it read.
+    fn draw_for(&self, by: By) -> Frame {
         let mut frame = Frame::new();
-        let (too_early, armed) = self.marks();
+        let is_program = by == By::Agent;
+        let (too_early, armed) = if is_program { ([false; 6], None) } else { self.marks() };
         let down_for =
             |key| self.fingers.keys.holding(self.now).filter(|(down, _)| *down == key).map_or(0, |(_, time)| time);
+        // The mark only fills for what was there as the key went down.
+        let held = self.shown.as_ref().and_then(Frame::held);
+        let is_for_held = held.is_none() || held == self.fingers.guards.began_held();
         let moment = Moment {
             now: self.now,
             age: self.now.wrapping_sub(self.changed),
-            ok_down_for: down_for(Key::Ok),
+            ok_down_for: if is_for_held { down_for(Key::Ok) } else { 0 },
             name_late: self.now.wrapping_sub(self.changed).saturating_sub(self.now.wrapping_sub(self.named)),
             names_read: self.names_read,
+            reads_all: is_program,
             too_early,
             armed,
             hides_hold: self
@@ -1075,52 +1485,98 @@ impl<A: App> Shell<A> {
                 .is_some_and(|part| part < 4 && part % 2 == 0),
         };
         let canvas = &mut Canvas::new(&mut frame, self.settings.turn, moment);
-        if let Some((Scene::Start, since)) = self.scene {
-            system::draw_start(canvas, self.now.wrapping_sub(since));
-        } else if let Some(locked) = &self.locked {
-            let time = self.condition.as_ref().map_or("", |condition| condition.time.as_str());
-            let code = self.settings.code.as_ref();
-            let state = lock::State { time, is_waiting: self.is_waiting(), down_for: down_for(Key::Back) };
-            locked.draw(canvas, self.settings.language.text(), code, &state, self.now);
-        } else if let Some(selected) = self.panel {
-            self.draw_panel(canvas, selected);
-        } else {
-            self.app.draw(canvas, &self.settings);
-        }
-        if let Some((Scene::Off, since)) = self.scene {
-            system::close(canvas, self.now.wrapping_sub(since));
+        match self.scene {
+            Some((Scene::Start, since)) => system::draw_start(canvas, self.now.wrapping_sub(since)),
+            scene => {
+                self.see(&mut Painter(canvas));
+                if let Some((Scene::Off, since)) = scene {
+                    system::close(canvas, self.now.wrapping_sub(since));
+                } else if self.is_acting() {
+                    system::draw_acting(canvas, self.now);
+                }
+            }
         }
         frame
     }
 
-    fn draw_panel(&self, canvas: &mut Canvas<'_>, selected: usize) {
-        let text = self.settings.language.text();
-        let rows = self.quick();
+    /// Shows what is on, to the display or to a program. The device says nothing while it starts.
+    fn see(&self, eye: &mut dyn Eye) {
+        if matches!(self.scene, Some((Scene::Start, _))) {
+            return;
+        }
+        if self.guests.is_on() && !self.is_covered() {
+            self.show_guest(eye);
+        } else if let Some(locked) = &self.locked {
+            let time = self.condition.as_ref().map_or("", |condition| condition.time.as_str());
+            let holding = self.fingers.keys.holding(self.now).filter(|(down, _)| *down == Key::Back);
+            let down_for = holding.map_or(0, |(_, time)| time);
+            let state = lock::State { time, is_waiting: self.is_waiting(), down_for };
+            locked.show(eye, self.settings.language, &state, self.now);
+        } else if let Some(selected) = self.panel {
+            self.show_panel(eye, selected);
+        } else {
+            self.app.show(&mut Shown::to(eye), &self.settings, &self.favorites);
+        }
+    }
+
+    fn show_panel(&self, eye: &mut dyn Eye, selected: usize) {
+        let say = |words: words::Both| words.of(self.settings.language);
+        // OK does nothing with it: the row over it is for silence.
+        // Upright, neither it nor Bluetooth has room for an icon beside the value.
+        let percent = |words: words::Both, now: i32, show: &mut dyn FnMut(Row<'_>)| {
+            let now = Line::from_format(format_args!("{now}%"));
+            show(Row::fact(say(words), "").detail(Detail::Choice(now.as_str().into())));
+        };
         let row = |index: usize, show: &mut dyn FnMut(Row<'_>)| {
-            show(match rows[index] {
-                Quick::Lock => Row::of(Action::press(text.lock)).icon(Icon::Lock),
-                Quick::Turn => Row::of(Action::press(text.turn_it)).icon(Icon::Turn),
+            let Some(row) = self.quick().nth(index) else { return };
+            match row {
+                Quick::Lock => show(Row::of(Action::press(say(words::LOCK))).icon(Icon::Lock)),
+                Quick::Volume => percent(words::VOLUME, self.settings.speaker.volume.get(), show),
+                Quick::Light => percent(words::DISPLAY_LIGHT, self.settings.display.light.get(), show),
+                Quick::Settings => show(Row::of(Action::press(say(words::SETTINGS))).icon(Icon::Settings)),
+                Quick::Bluetooth => show(
+                    Row::new(say(words::BLUETOOTH), Action::press(say(common::CHANGE)))
+                        .detail(Detail::Switch(self.settings.connection.bluetooth)),
+                ),
+                Quick::Turn => show(Row::of(Action::press(say(words::TURN))).icon(Icon::Turn)),
                 Quick::Sound => {
                     let is_on = self.settings.sound.unwrap_or_default();
-                    Row::new(text.sound, Action::press(text.change))
-                        .icon(if is_on { Icon::Sound } else { Icon::Mute })
-                        .detail(Detail::Switch(is_on))
+                    show(
+                        Row::new(say(words::SOUND), Action::press(say(common::CHANGE)))
+                            .icon(if is_on { Icon::Sound } else { Icon::Mute })
+                            .detail(Detail::Switch(is_on)),
+                    );
                 }
                 // The panel does not ask again, so this takes more than a press.
-                Quick::Off => Row::of(Action::hold(text.turn_off)).icon(Icon::Power),
-                Quick::Home => Row::of(Action::press(text.go_home)).icon(Icon::House),
-            });
+                Quick::Off => show(Row::of(Action::hold(say(words::TURN_OFF))).icon(Icon::Power)),
+            }
         };
-        let list = List { count: rows.len(), selected, row: &row, empty: None };
+        let list = List { count: self.quick().count(), selected, row: &row, empty: None };
+        let title = say(if self.is_full { common::TOO_MANY } else { words::QUICK });
         let status = self.condition.as_ref().map(|condition| condition.status(&self.settings));
-        View { status, ..View::new(text.quick, Content::List(list)) }.draw(canvas);
+        eye.see("", "quick", Seen::View(&View { status, ..View::new(title, Content::List(list)) }));
     }
+}
+
+impl Does {
+    fn of(shown: &Frame, touch: Touch) -> Self {
+        let (is_ok, key) = (shown.offers(touch), key_of(touch));
+        let is_done = is_ok || key != Key::Ok;
+        let commits = is_done && meaning_of(shown, touch).is_some_and(|meaning| meaning.commits);
+        Self { is_ok, sends: shown.sends(touch), commits }
+    }
+}
+
+/// What this touch does on the picture. OK may do two things there.
+fn meaning_of(shown: &Frame, touch: Touch) -> Option<Meaning> {
+    shown.held().filter(|_| touch == Touch::Hold(Key::Ok)).or(shown.meaning(key_of(touch)))
 }
 
 impl Condition {
     pub fn status(&self, settings: &Settings) -> Status<'_> {
-        let is_silent = settings.sound == Some(false);
-        Status { time: self.time.as_str(), battery: self.battery, charging: self.charging, is_silent }
+        let marks: &[Mark] = if settings.sound == Some(false) { &[Mark::Silent] } else { &[] };
+        let battery = Battery { charge: Some(self.battery), is_charging: self.charging, ..Battery::default() };
+        Status { time: self.time.as_str(), battery, marks, ..Status::default() }
     }
 }
 

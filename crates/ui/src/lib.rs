@@ -1,21 +1,46 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Every screen of Oxiflipper: keys go in, pictures come out. Nothing here knows the hardware, so the firmware and the
-//! simulator run the same code.
+//! What every screen runs in, and what an area is written against: keys and time go in, pictures and work to do come
+//! out. Nothing here knows the hardware, so the firmware and the simulator run the same code. The screens themselves are
+//! in `areas`, each area in a crate of its own.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
 mod app;
+mod area;
+mod favorites;
 mod fingers;
 mod guards;
-mod language;
+mod guests;
 mod lock;
+mod look;
+pub mod options;
+pub mod settings;
 mod shell;
+mod shown;
 mod system;
+pub mod words;
+mod work;
 
-pub use app::{App, Change, End, Nature, Says};
-pub use language::Language;
+pub use app::{App, Change, Device, End, Nature, Says, Wish};
+pub use area::{
+    Answer, Area, Around, At, Card, Entry, Errand, Kinds, Pick, Planned, Returned, Route, Sight, Spot, Step, Thing,
+    Title, To,
+};
+pub use favorites::{Edit, Favorites, Target};
+pub use guests::{Arrival, Guest, Rank, Reply, Yes};
 pub use lock::Code;
-pub use shell::{Condition, Settings, Shell};
-pub use system::System;
+pub use look::Look;
+pub use options::{Choice, Groups, NoOptions, Options};
+pub use settings::Settings;
+pub use shell::{Condition, Has, Lets, Shell, Unchanged};
+pub use shown::Shown;
+#[doc(hidden)]
+pub use system::is_name;
+pub use system::{LARGEST_AREA, LARGEST_HELD, OPEN, Registry, Screens, System, With};
+pub use words::{Both, Language};
+pub use work::{By, Ending, NoWork, Order, Permit, Place, Rooms, Told, Work};
+/// What [`areas!`] says of the design and of the protocol, so that a registry needs neither.
+#[doc(hidden)]
+pub use {oxiflipper_design::Touch, oxiflipper_protocol::oxi};

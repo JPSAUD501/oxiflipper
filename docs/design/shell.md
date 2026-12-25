@@ -8,11 +8,13 @@ One idea is behind all of them: **a key is for the picture that was there as it 
 
 - **A direction answers as it goes down.** OK and Back answer as they come up, because they can also be held. Where OK is an `Action::at_once` it answers as it goes down, too, and however short the tap, one whole code goes out: a gate does not hear half of one.
 - **OK does what the picture says.** A screen gets `is_ok` from `Frame::offers`, asked with the picture that is on the display. While our words on it, or the name of what OK acts on, are not whole, it offers nothing that sends, `commits` or is held.
-- **OK does one thing.** A picture that offers two different ones is broken.
+- **OK does one thing, and at most a second one when it is held.** Both are on the picture. The held one counts only when it was there as OK went down, and never on a press that was already on its way. A picture that offers two for the same touch is broken.
+- **An arrow can have two uses, too, where a screen says so.** It then answers as it comes up, or after 500 ms, and not as it goes down. Everywhere else a direction answers at once.
+- **Arrows can act for as long as they are down,** as a stick does. Two of them act together, and when one comes up the other goes on. Any other key ends both.
 - **What sends also needs the same value.** On one remote, Up for a temperature is not Up for a timer: what comes with the number, "°" or ":", and the names of the facts beside it are a part of what the key does.
 - **A hold is 500 ms, and counts from when the picture says what it does.** One that began before has to begin again, and so does one under which anything changed: another gate, or the same script with something else in it. The same goes for a press that is not up yet, also when what was there comes back before it is. Work that gets further, or something that was heard, leaves it alone while the picture says the same about OK. After a tap the mark blinks twice.
 - **While OK is held the arrows do nothing,** neither on its way to 500 ms nor while it sends, because they are a ring around OK and a thumb touches them. Letting go of it ends it, and so does Back.
-- **One touch at a time, and one command for each.** However many keys a thumb was on, a screen gets one touch per key or tick, so whoever sends asks `Shell::command` in between and loses none.
+- **One touch at a time, and one command for each.** However many keys a thumb was on, a screen gets one touch per key or tick, so whoever does the work asks `Shell::order` in between and loses none.
 - **What only makes sense once does not repeat.** A key that stays down changes the volume again and again, but turns the TV on, or the picture around, only once.
 
 ## Two keys, or two taps
@@ -36,12 +38,34 @@ One idea is behind all of them: **a key is for the picture that was there as it 
 
 ## Work, and stopping it
 
-- **Only the person starts what acts on something else.** No event starts to send, a gate stops when OK is up whatever is on the screen by then, and a gate or a script that a question interrupted does not go on after the answer. Listening and reading do. Apart from a paired agent, nothing else lets a signal out.
+- **Only the person starts what acts on something else.** No event starts to send, a gate stops when OK is up whatever is on the screen by then, and a gate or a script that a question interrupted does not go on after the answer. Listening and reading do. Apart from a paired agent, nothing else lets a signal out. What lets it is a `Permit`, which the shell makes for one work and gives once. The next key, or an event that changes the screen, takes it back when nobody took it. How the job before it ends does not.
 - **A Back that goes down where work goes on always stops it,** however new that screen is: to stop is safe, and what comes next may be the part that cannot be stopped. Nothing may be sent from the moment it goes down, whether it then leaves or opens the panel. While it is down, `Shell::happened` takes no event, so a login that comes just then does not take the Stop away.
 - **What breaks when it stops halfway does not stop.** During `Says::Critical` no key does anything, neither the panel nor the lock comes over it, and no event takes its screen away. It does not begin while `Shell::is_stopping`, and a build for tests stops when it does.
 - **A question says how it ended.** After a yes a screen says "Allowed", and when whoever asked did not wait it says "Expired", so nobody thinks that their yes came in time. The next question of the same kind takes the place of that screen, so an old answer never shows up after it. A no is silent, because the person chose it. A build for tests stops where a yes only goes back.
 - **What was found and not saved is no news when it is opened again:** no light and no sound.
+- **What comes of a work goes to the screen that wants it.** After the person left, or after another key began something else, it goes to nothing. How a command ended is the exception, because it goes out whole.
+- **When a job is over and its screen still wants it, the shell stops it there,** as Back would. So no screen says that something goes on when nothing does, whatever ended it: a program, a cable, or a job that gave up.
 - **An `End` of a pause `commits`,** so who presses OK to see a dark display does not lose the place in a script.
+
+## What comes by itself
+
+A `Guest` comes over the screens, and all of them are where they were when it goes. It has no room of an area, so there is place for one however deep the person is.
+
+- **The one that matters most is on.** That is an alarm, then a question, then a notice, and among equals the one that waits longest. One that has to make room comes again.
+- **None comes under a finger, over a panel, in the place of a question that is there, or while something is sent.** The person is called once, with light and vibration, for what waits because of that. An alarm does not wait: it closes the panel and ends what is sent. Only `Says::Critical` makes it wait, too.
+- **What reads, listens or runs goes on under it.** The screen there hears what comes of it, and the person sees it when the guest is gone. Back on a question is only a no to that question. When a program is what goes on, Back stops the program first, and the question stays.
+- **Nobody answers a question on a locked device.** One that was there as it locks is answered with `Locked`, and one that comes later at once. A notice waits, and the lock says that something does.
+- **An alarm rings over the lock, also in silent mode, and opens nothing.** Its vibration and its notes come again with each round, and the display blinks with them. Any key ends it, because who reaches for it in the dark does not look. Back is for a little later. A held Back opens the quick panel as always, and on a locked device nothing more.
+- **A question stands for a minute.** Whoever asked may also not wait that long. In both cases the display says "Expired", so nobody thinks that their yes came in time.
+- **The key that says yes is the key for what it opens.** When a yes leads to a screen that begins something, its permit goes there with it.
+
+## A work that asks
+
+A script that the person started may want to send while it runs. It is still the same work: its screen asks, and what the person says goes back to it with `Shell::lets`.
+
+- **A yes is for one signal,** or for all of them until the end when "Mods send" is "Ask once". What writes a tag or deletes something is asked for each time.
+- **The shell keeps that yes, and not the script.** It is gone with the end of the work, when the device locks, when the quick panel opens, and when Back stops a signal.
+- **A no is for one signal.** The script goes on, and hears of it.
 
 ## Behind the panel and the lock
 
@@ -50,6 +74,25 @@ One idea is behind all of them: **a key is for the picture that was there as it 
 - **The lock says once, with light and vibration, that something came,** also when that was behind the panel before it. It has "Something is waiting" until the person opens it, but never what it is. What comes again and again does not call again for five minutes, or until Back is pressed, unless the first was only news and this one wants an answer.
 - **When the device locks by itself, a question is not answered:** it waits. What comes by itself gives the person the time before the lock once more, and only once.
 - **Turning the device off and on opens nothing.** With a passcode it starts locked, also after an update.
+
+## The quick panel
+
+- **Its order is the one of a person who has the device in the hand and does not want to look:** the lock is first, and turning it off is one Up away.
+- **Left and Right change volume and light,** five at a time, and turn a switch. OK does nothing with an amount. A step of the volume turns the sound on and plays a note, and the light never goes so low that the panel cannot be read.
+- **"Settings" opens over what is there,** so Back returns to it. When nothing can make room, the title says "Go back first".
+- **What the device cannot do has no row.** Whoever has the hardware says what it can in `Shell::has`.
+- **An area can ask for the same things** with `around.asks`: lock, lock only the keys, turn off, open the panel. It counts only as the answer to a touch.
+
+## A paired agent
+
+What it can do and what it is refused is in [Agents](../architecture/agents.md#the-screen-for-an-agent). The rules for fingers are not for it: it does not wait for a long name to go by, for the end of a double tap, or with a key held down. It read all of the screen as data.
+
+- **It does what the keys do on the picture, and nothing else.** So it cannot send from a screen that a person could not send from. Where OK or an arrow has two uses, a press is the first and `is_held` the second, and choosing a row is always the first.
+- **To choose a row goes through the list at once.** No picture is drawn for the rows on the way, as nobody reads them.
+- **A text that is too long for an answer has "…" in the middle.** Both ends are kept, because the names of two files are often the same until the last letter.
+- **Some answers are only the person's.** A program is refused on a question, on what an area marks with `Nature::is_only_for_person`, and for a setting that is `@person`. For an operation with `needs_yes` in the protocol the shell lets its question come, and does it only with the `Yes` of that question, which a key makes and nothing can copy.
+- **What it does is not for the person's next key.** A key that they were about to press as the screen changed does nothing for 300 ms, as with everything that changes by itself.
+- **Back stops it at once,** however long its work goes on and for two seconds after, and does not leave the screen, too. Held, it still opens the panel. Who sees the device do something by itself reaches for Back, and may be a moment late. For ten seconds nothing that it asks for is done.
 
 ## In the dark
 

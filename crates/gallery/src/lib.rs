@@ -8,16 +8,25 @@
 use std::mem::discriminant;
 
 use oxiflipper_design::{
-    Alphabet, Canvas, Dial, Frame, HOLD, Icon, Key, Keyboard, Line, Scroll, Signal, Touch, Turn, Typing, free_name,
+    Alphabet, Dial, Frame, HOLD, Icon, Key, Keyboard, Line, Scroll, Signal, Touch, Turn, Typing, free_name,
     is_same_name, leap, step, within,
 };
-use oxiflipper_ui::{App, Change, Code, Condition, End, Language, Nature, Says, Settings, Shell};
+use oxiflipper_protocol::oxi::{Effect, ProblemCode};
+use oxiflipper_ui::{
+    App, Change, Code, Condition, Device, End, Favorites, Guest as _, Has, Language, Nature, NoWork, Says, Settings,
+    Shell, Shown, Spot, Work, settings::LockAfter,
+};
 
+mod child;
 mod draw;
+mod guests;
+mod pieces;
 mod poses;
 
+pub use child::Child;
 use draw::Drawing;
-pub use poses::{EXTREMES, MOTIONS, Pose, SCREENS};
+pub use pieces::PIECES;
+pub use poses::{EXTREMES, Extreme, MOTIONS, Pose, SCREENS};
 
 const fn say(language: Language, english: &'static str, portuguese: &'static str) -> &'static str {
     match language {
@@ -104,7 +113,7 @@ const BUTTONS: [(&str, &str); 7] = [
 ];
 const MODES: [(&str, &str); 4] = [("Cool", "Frio"), ("Heat", "Quente"), ("Dry", "Seco"), ("Fan only", "Só vento")];
 /// After how long without a key it locks, in milliseconds.
-const LOCKS: [Option<u32>; 3] = [Some(60_000), Some(300_000), None];
+const LOCKS: [LockAfter; 3] = [LockAfter::Minute, LockAfter::Minutes5, LockAfter::Never];
 /// How many digits the number of a card has.
 const UIDS: [usize; 2] = [8, 14];
 const TABS: [Icon; 5] = [Icon::Read, Icon::Star, Icon::Remote, Icon::Card, Icon::All];
@@ -369,14 +378,7 @@ impl Gallery {
     }
 
     fn start(turn: Turn, language: Language, screen: Option<Screen>) -> Self {
-        let settings = Settings {
-            language,
-            turn,
-            is_left_handed: false,
-            sound: Some(true),
-            code: Code::new(&PASSCODE),
-            lock_after: LOCKS[0],
-        };
+        let settings = Settings { sound: Some(true), code: Code::new(&PASSCODE), ..Settings::new(language, turn) };
         Self::with(settings, screen)
     }
 
@@ -410,7 +412,7 @@ impl Gallery {
             flows.open(screen);
         }
         let mut shell = Shell::new(flows, settings);
-        shell.can_turn_off = true;
+        shell.has = Has { volume: true, light: true, bluetooth: true, turn_off: true };
         shell.condition = Some(Condition { time: line("14:32"), battery: 78, charging: false });
         Self { shell, now: 0, late: None }
     }
@@ -449,6 +451,13 @@ impl Gallery {
     pub fn locked(mut self) -> Self {
         self.shell.lock();
         self
+    }
+
+    /// One of these comes by itself, and the person has the time to see it.
+    fn comes(mut self, guest: &'static guests::Made) -> Self {
+        let number = self.shell.come(guest.scene());
+        assert!(number.is_ok(), "there is no room for it");
+        self.after(1000)
     }
 
     /// Something happened outside, while the shell takes it.
@@ -497,7 +506,7 @@ impl Gallery {
     pub fn down(&mut self, key: Key) {
         // A device that is off starts with any of them here. The real one does with Back.
         if self.shell.is_off() {
-            let settings = Settings { code: Code::new(&PASSCODE), ..self.shell.settings };
+            let settings = Settings { code: Code::new(&PASSCODE), ..core::mem::take(&mut self.shell.settings) };
             *self = Self { now: self.now, ..Self::with(settings, None) };
             return self.start_up();
         }
@@ -544,7 +553,7 @@ impl Gallery {
 
 /// Which of [`LOCKS`] is set.
 fn lock(settings: &Settings) -> usize {
-    LOCKS.iter().position(|after| *after == settings.lock_after).unwrap_or(0)
+    LOCKS.iter().position(|after| *after == settings.lock.after).unwrap_or(0)
 }
 
 fn line(text: &str) -> Line {
@@ -613,7 +622,28 @@ impl Edit {
     }
 }
 
+/// Whatever the made-up screens send.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Sending;
+
+impl Work for Sending {
+    fn effect(&self) -> Effect {
+        Effect::Sends
+    }
+
+    fn name(&self) -> &'static str {
+        "gallery.send"
+    }
+}
+
 impl App for Flows {
+    type Work = Sending;
+    type Found = NoWork;
+
+    fn work(&self) -> Option<Sending> {
+        Some(Sending)
+    }
+
     fn nature(&self) -> Nature {
         let Some(screen) = self.stack.last() else { return Nature::STILL };
         let says = match screen {
@@ -662,18 +692,18 @@ impl App for Flows {
             screen,
             Screen::Reading { .. } | Screen::Checking | Screen::Running { .. } | Screen::Updating { .. }
         );
-        Nature { says, end, is_awaited }
+        Nature { says, end, is_awaited, is_only_for_person: false }
     }
 
-    fn draw(&self, canvas: &mut Canvas<'_>, settings: &Settings) {
+    fn show(&self, to: &mut Shown<'_>, settings: &Settings, _: &Favorites) {
         if let Some(screen) = self.stack.last() {
-            Drawing { flows: self, settings }.draw(canvas, screen);
+            Drawing { flows: self, settings }.draw(to, screen);
         }
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, settings: &mut Settings, now: u32) -> Change {
+    fn touch(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
         let Some(mut screen) = self.stack.pop() else { return Change::Stay };
-        let next = self.touch_screen(&mut screen, touch, is_ok, settings, now);
+        let next = self.touch_screen(&mut screen, touch, is_ok, device.settings, device.now);
         self.stack.push(screen);
         match next {
             Next::Stay => return Change::Stay,
@@ -690,7 +720,7 @@ impl App for Flows {
                 self.open(screen);
                 return Change::Returned;
             }
-            Next::End => return self.end(),
+            Next::End => return self.end(device),
             Next::Back => {
                 self.back();
                 return Change::Returned;
@@ -699,7 +729,7 @@ impl App for Flows {
         Change::Opened
     }
 
-    fn end(&mut self) -> Change {
+    fn end(&mut self, _: &mut Device<'_>) -> Change {
         let next = match self.stack.last_mut() {
             Some(Screen::Hold) => Screen::Reading { parts: 1 },
             Some(Screen::Reading { parts: 16 }) => {
@@ -786,7 +816,7 @@ impl App for Flows {
         Change::Opened
     }
 
-    fn stop(&mut self) -> Change {
+    fn stop(&mut self, _: &mut Device<'_>) -> Change {
         match self.stack.last_mut() {
             Some(Screen::Live { count: 1.., is_on, .. } | Screen::Spectrum { is_on, .. }) => *is_on = false,
             Some(screen @ Screen::Reading { .. }) => {
@@ -808,7 +838,16 @@ impl App for Flows {
         Change::Returned
     }
 
-    fn home(&mut self) {
+    fn has(&self, area: &str) -> bool {
+        area == "settings"
+    }
+
+    fn go(&mut self, _: &Spot, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        self.open(Screen::Settings { selected: 0 });
+        Ok(Change::Opened)
+    }
+
+    fn home(&mut self, _: &mut Device<'_>) {
         // One that was not put down goes back to its place.
         if let Some(Screen::Move { thing, from }) = self.stack.last() {
             self.carry(*thing, *from);
@@ -1383,7 +1422,7 @@ impl Flows {
             (Touch::Press(key @ (Key::Left | Key::Right | Key::Ok)), 1) => settings.turn_with(key),
             (Touch::Press(key @ (Key::Left | Key::Right | Key::Ok)), 2) => {
                 let next = if key == Key::Left { LOCKS.len() - 1 } else { 1 };
-                settings.lock_after = LOCKS[(lock(settings) + next) % LOCKS.len()];
+                settings.lock.after = LOCKS[(lock(settings) + next) % LOCKS.len()];
             }
             (Touch::Press(Key::Left | Key::Right | Key::Ok), 3) => settings.sound = settings.sound.map(|is_on| !is_on),
             (Touch::Press(Key::Left | Key::Right | Key::Ok), 4) => self.bluetooth = !self.bluetooth,
