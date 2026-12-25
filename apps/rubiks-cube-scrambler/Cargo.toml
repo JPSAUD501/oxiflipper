@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
 oxiflipper-kit.workspace = true
 oxiflipper-table.workspace = true
 

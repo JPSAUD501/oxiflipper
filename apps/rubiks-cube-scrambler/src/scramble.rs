@@ -1,17 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::Line;
+use oxiflipper_files::Fault;
 use oxiflipper_kit::Random;
 
 /// How many moves there are.
 pub const MOVES: usize = 20;
 const FACES: [char; 6] = ['R', 'U', 'F', 'B', 'L', 'D'];
+const TURNS: [&str; 3] = ["", "'", "2"];
 
 /// Which face turns, by its letter, and how: "" is a quarter clockwise, "'" the other way and "2" a half.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Move {
     pub face: char,
     pub turn: &'static str,
+}
+
+impl Move {
+    pub fn read(word: &str) -> Result<Self, Fault> {
+        let mut letters = word.chars();
+        let face = letters.next().filter(|face| FACES.contains(face));
+        let turn = TURNS.into_iter().find(|turn| *turn == letters.as_str());
+        face.zip(turn).map(|(face, turn)| Self { face, turn }).ok_or(Fault::Unknown)
+    }
 }
 
 pub type Scramble = [Move; MOVES];
@@ -24,7 +35,7 @@ pub fn scramble(random: &mut Random) -> Scramble {
         // The last two that turned are at the end, once there are two.
         let from = random.below(6 - at.min(2) as u32) as usize;
         faces[from..].rotate_left(1);
-        Move { face: faces[5], turn: ["", "'", "2"][random.below(3) as usize] }
+        Move { face: faces[5], turn: TURNS[random.below(3) as usize] }
     })
 }
 

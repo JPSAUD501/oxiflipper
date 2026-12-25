@@ -3,7 +3,7 @@
 //! The settings, in the file of Momentum's app.
 
 use oxiflipper_files::{Data, Line, header};
-use oxiflipper_kit::{Files, Over, Trouble, read_lines, save_lines};
+use oxiflipper_kit::{Fault, Files, Over, Trouble, read_lines, save_lines};
 
 const FILE: &str = "color_guess.conf";
 const VERSION: u32 = 1;
@@ -22,10 +22,28 @@ impl Default for Settings {
     }
 }
 
+/// What the person changed since the app opened. Only this is written over what the card has, which may be another card
+/// than the one that was in at first.
+#[derive(Clone, Copy, Default)]
+pub struct Chosen {
+    pub vibrates: Option<bool>,
+    pub is_lit: Option<bool>,
+}
+
+impl Chosen {
+    pub fn over(self, settings: Settings) -> Settings {
+        Settings {
+            vibrates: self.vibrates.unwrap_or(settings.vibrates),
+            is_lit: self.is_lit.unwrap_or(settings.is_lit),
+            ..settings
+        }
+    }
+}
+
 /// As Momentum reads it: any version from the first one on, whatever the file is called inside, and only a 1 is on.
 /// What is not there, or is not a number, is as it is at the first start, and of a field that is there twice the first
 /// one counts. The fields may be in any order, which Momentum does not take.
-pub fn read(files: &mut dyn Files) -> Settings {
+pub fn read(files: &mut dyn Files) -> Result<Settings, Trouble> {
     let (mut has_type, mut version) = (false, None);
     let (mut vibrates, mut is_lit, mut saves) = (None, None, None);
     let result = read_lines::<96>(files, FILE, |part| {
@@ -41,20 +59,26 @@ pub fn read(files: &mut dyn Files) -> Settings {
         known.get_or_insert(field.value.numbers::<u32>().one().ok());
         Ok(())
     });
-    if result.is_err() || !has_type || version.flatten().is_none_or(|version| version < VERSION) {
-        return Settings::default();
+    if let Err(Fault::Card(trouble)) = result
+        && trouble != Trouble::Gone
+    {
+        return Err(trouble);
     }
-    Settings {
+    if result.is_err() || !has_type || version.flatten().is_none_or(|version| version < VERSION) {
+        return Ok(Settings::default());
+    }
+    Ok(Settings {
         vibrates: vibrates.flatten().unwrap_or(1) == 1,
         is_lit: is_lit.flatten().unwrap_or(1) == 1,
         saves: saves.flatten().unwrap_or(1) != 0,
-    }
+    })
 }
 
-pub fn save(files: &mut dyn Files, settings: Settings) -> Result<(), Trouble> {
-    // The card may be another one than when the app opened.
-    if !read(files).saves {
-        return Ok(());
+/// The settings that there are now.
+pub fn save(files: &mut dyn Files, chosen: Chosen) -> Result<Settings, Trouble> {
+    let settings = chosen.over(read(files)?);
+    if !settings.saves {
+        return Ok(settings);
     }
     let number = |is_on: bool| Data::Number(is_on.into());
     let fields = [
@@ -62,5 +86,6 @@ pub fn save(files: &mut dyn Files, settings: Settings) -> Result<(), Trouble> {
         Line::Field("Led", number(settings.is_lit)),
         Line::Field("SaveSettings", number(true)),
     ];
-    save_lines(files, FILE, Over::Itself, header("Color Guess Config File", VERSION).into_iter().chain(fields))
+    save_lines(files, FILE, Over::Itself, header("Color Guess Config File", VERSION).into_iter().chain(fields))?;
+    Ok(settings)
 }

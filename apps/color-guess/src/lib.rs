@@ -21,13 +21,14 @@ use oxiflipper_table::{GAME, Keeper, NotSaved};
 use colors::{Guess, Level, closeness, color, distance};
 use draw::{Around, draw};
 use left::Left;
-use saved::Settings;
+use saved::{Chosen, Settings};
 use words::{WORDS, Words};
 
 const SECOND: u32 = 1_000;
 
 pub struct ColorGuess {
     settings: Settings,
+    chosen: Chosen,
     /// Why the settings are not on the card.
     trouble: Option<Trouble>,
     keeper: Keeper<Left>,
@@ -183,6 +184,10 @@ impl ColorGuess {
 
     /// What there is to go on with the next time.
     fn keep(&mut self, with: &mut With<'_>) {
+        // What the card did not take before is tried again.
+        if self.trouble.is_some() {
+            self.save(with);
+        }
         let Round { level, color, ref guess, time, is_open, .. } = self.round;
         let round = is_open.then(|| left::Round { level, color, guess: colors::color(&guess.digits), time });
         self.keeper.save(&Left { round, made: colors::color(&self.made.digits) }, with.files);
@@ -207,7 +212,9 @@ impl ColorGuess {
     }
 
     fn save(&mut self, with: &mut With<'_>) {
-        self.trouble = saved::save(with.files, self.settings).err();
+        let saved = saved::save(with.files, self.chosen);
+        self.trouble = saved.err();
+        self.settings = saved.unwrap_or(self.chosen.over(self.settings));
     }
 
     fn touch_home(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
@@ -221,7 +228,7 @@ impl ColorGuess {
             }
             Some(Home::Level) if is_changed => return self.change_level(touch),
             Some(Home::Vibrate) if is_changed => {
-                self.settings.vibrates = !self.settings.vibrates;
+                self.chosen.vibrates = Some(!self.settings.vibrates);
                 self.save(with);
                 // So that the person knows what it is like.
                 if self.settings.vibrates {
@@ -229,7 +236,7 @@ impl ColorGuess {
                 }
             }
             Some(Home::Light) if is_changed => {
-                self.settings.is_lit = !self.settings.is_lit;
+                self.chosen.is_lit = Some(!self.settings.is_lit);
                 self.save(with);
             }
             _ => self.home = step(self.home, self.rows().count(), touch),
@@ -339,7 +346,8 @@ impl App for ColorGuess {
         let left::Round { level, color, guess, time } =
             left.round.unwrap_or(left::Round { level: 0, color: 0, guess: 0, time: 0 });
         Self {
-            settings: saved::read(with.files),
+            settings: saved::read(with.files).unwrap_or_default(),
+            chosen: Chosen::default(),
             trouble: None,
             keeper,
             // As in Momentum.

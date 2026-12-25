@@ -28,6 +28,16 @@ fn a_file_that_says_so_is_left_alone() {
     assert_eq!(stage.slot().text(FILE), Some(LEFT));
 }
 
+/// The other setting of a card that comes later is not the one that the app opened with.
+#[test]
+fn only_the_setting_that_was_changed_is_written() {
+    const DARK: &str = "Filetype: Color Guess Config File\nVersion: 1\nHaptic: 1\nLed: 0\nSaveSettings: 1\n";
+    let mut stage = after(Card::Out, &[Key::Ok, Key::Down, Key::Down, Key::Down]);
+    stage.change_slot(|slot| *slot = Slot::new(Card::In(&[(FILE, DARK)])));
+    stage.press(Key::Ok);
+    assert_eq!(stage.slot().text(FILE), Some(DARK.replace("Haptic: 1", "Haptic: 0").as_str()));
+}
+
 #[test]
 fn a_round_and_a_color_of_their_own_are_there_the_next_time() {
     let keys = [Key::Ok, Key::Down, Key::Ok, Key::Up, Key::Back, Key::Up, Key::Ok, Key::Down, Key::Back];
