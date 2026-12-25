@@ -61,7 +61,7 @@ pub const WORDS: Both<Words> = Both {
         new_game: "Novo jogo",
         start_over: "Recomeçar",
         try_again: "De novo",
-        next: "Próxima fase",
+        next: "Próxima",
         paused: "Em pausa",
         over: "Você morreu",
         done: "Fase vencida",

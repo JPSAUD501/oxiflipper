@@ -59,7 +59,7 @@ fn every_line_ends_on_the_side_of_a_wall() {
                 let hit = world.cast(foe.at, ahead, 2 * MOST_CELLS as u32, |_, _| {}).expect("a wall");
                 let end = foe.at.plus(ahead.times(hit.distance));
                 let side = if hit.is_across { end.y } else { end.x };
-                let from_edge = (side + ONE / 2 & ONE - 1) - ONE / 2;
+                let from_edge = ((side + ONE / 2) & (ONE - 1)) - ONE / 2;
                 assert!(from_edge.abs() < ONE / 100, "{angle}: {hit:?}");
                 assert!(!world.is_open(Point::middle(hit.cell.0 as usize, hit.cell.1 as usize)));
             }

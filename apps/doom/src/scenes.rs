@@ -20,14 +20,14 @@ const BACK: Step = Step::Press(Key::Back);
 
 const TIMES: (&str, &str) = ("best.txt", "Filetype: Oxiflipper DOOM Best\nVersion: 1\nTimes: 95 140 260\n");
 
-/// A foe is three cells ahead, and another one is behind it.
+/// A foe is two cells ahead, and another one is behind it.
 pub const HALL: Card = Card::In(&[
     TIMES,
     (
         "game.txt",
         game!(
             "3",
-            "1146880 1277952 32768",
+            "1074790 1277952 32768",
             "64",
             "1900 7400",
             "Keys: 1\nItems: 1\nDoors: 512\n",
@@ -39,6 +39,8 @@ pub const HALL: Card = Card::In(&[
 ]);
 /// In front of a door that takes a key, with none.
 const LOCK: Card = Card::In(&[("game.txt", game!("1", "229376 313590 16384", "100", "300 300", ""))]);
+/// A key in front of them, and a foe in the back.
+const KEY: Card = Card::In(&[("game.txt", game!("1", "609484 950272 31200", "100", "900 900", ""))]);
 /// A foe has the person within reach.
 pub const REACHED: Card = Card::In(&[TIMES, ("game.txt", game!("3", "992870 1277952 32768", "28", "1900 7400", ""))]);
 /// Half a step from the way out.
@@ -51,6 +53,10 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "with a game to go on with", card: HALL, steps: &[] },
     Scene { name: "as it begins", card: Card::In(&[]), steps: &[OK] },
     Scene { name: "a foe in a hall", card: HALL, steps: &[OK] },
+    Scene { name: "a ball that comes", card: HALL, steps: &[OK, Step::Wait(1_150)] },
+    Scene { name: "a shot", card: HALL, steps: &[OK, Step::Wait(120), Step::Hold(Key::Ok)] },
+    Scene { name: "a foe down, and one that comes", card: HALL, steps: &[OK, OK, OK, OK, OK] },
+    Scene { name: "a key", card: KEY, steps: &[OK] },
     Scene { name: "a door that is locked", card: LOCK, steps: &[OK, UP] },
     Scene { name: "hurt", card: REACHED, steps: &[OK, Step::Wait(140)] },
     Scene { name: "paused", card: HALL, steps: &[OK, BACK] },

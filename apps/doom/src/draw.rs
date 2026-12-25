@@ -18,7 +18,7 @@ use crate::{
 
 /// As wide as the display can be.
 const COLUMNS: usize = 128;
-/// How high a wall is at the distance of one cell.
+/// How high a wall is, in dots of the pictures.
 const WALL: i32 = 56;
 /// Nothing is closer to the eyes than this.
 const NEAR: i32 = ONE / 8;
@@ -38,13 +38,13 @@ pub fn draw(world: &World, words: &Words, canvas: &mut Canvas<'_>) {
     let (width, height) = (canvas.width(), canvas.height());
     if canvas.is_portrait() {
         let view = 74;
-        draw_view(world, words, 58, &mut canvas.part(Area::new(0, 0, width, view)));
+        draw_view(world, words, (58, 62), &mut canvas.part(Area::new(0, 0, width, view)));
         draw_band(world, &mut canvas.part(Area::new(0, view, width, BAND)));
         let map = Area::new(0, view + BAND + 1, width, height - view - BAND - 1);
         draw_map(world, &mut canvas.part(map));
     } else {
         let view = height - BAND;
-        draw_view(world, words, 97, &mut canvas.part(Area::new(0, 0, width, view)));
+        draw_view(world, words, (97, 80), &mut canvas.part(Area::new(0, 0, width, view)));
         draw_band(world, &mut canvas.part(Area::new(0, view, width, BAND)));
     }
 }
@@ -54,7 +54,9 @@ struct Eyes {
     at: Point,
     ahead: Point,
     /// How wide a cell is at the distance of one.
-    scale: i32,
+    wide: i32,
+    /// How high a wall is there. In Momentum it is 56 dots, which makes a cell almost twice as wide as it is high.
+    high: i32,
     width: i32,
     height: i32,
     /// How far the body went up in its step, or down for good, at the distance of one.
@@ -66,23 +68,23 @@ struct Thing {
     sprite: &'static Sprite,
     depth: i32,
     aside: i32,
-    /// How far under the middle its top is, at the distance of one.
+    /// How far under the middle its top is, in dots of the picture.
     under: i32,
 }
 
-/// `scale` is how wide a cell is in front of the person.
-fn draw_view(world: &World, words: &Words, scale: i32, canvas: &mut Canvas<'_>) {
+/// `scale` is how wide and how high a cell is, a cell away from the person.
+fn draw_view(world: &World, words: &Words, (wide, high): (i32, i32), canvas: &mut Canvas<'_>) {
     let angle = (world.steps.wrapping_mul(SWAY) & 0xffff) as u16;
     let haste = world.haste();
     let sway = if world.is_dead() { -10 * world.sunk() } else { 6 * times(swing(angle), haste) };
-    let eyes =
-        Eyes { at: world.at, ahead: way(world.looks), scale, width: canvas.width(), height: canvas.height(), sway };
+    let (width, height) = (canvas.width(), canvas.height());
+    let eyes = Eyes { at: world.at, ahead: way(world.looks), wide, high, width, height, sway };
     let far = eyes.draw_walls(world, canvas);
     eyes.draw_things(world, &far, canvas);
 
     let cosine = swing(angle.wrapping_add(QUARTER));
-    let x = (eyes.width - GUN.width) / 2 + (10 * times(sine(angle), haste) >> 16);
-    let y = eyes.height - i32::from(world.gun) / 2 + (8 * times(cosine, haste) >> 16);
+    let x = (eyes.width - GUN.width) / 2 + ((10 * times(sine(angle), haste)) >> 16);
+    let y = eyes.height - i32::from(world.gun) / 2 + ((8 * times(cosine, haste)) >> 16);
     if world.gun > GUN_READY + 4 {
         draw_sprite(&FLASH, x + (GUN.width - FLASH.width) / 2, y - FLASH.height + 3, canvas);
     }
@@ -98,7 +100,7 @@ fn draw_view(world: &World, words: &Words, scale: i32, canvas: &mut Canvas<'_>) 
 impl Eyes {
     /// Where something at this height is, when it is that far: down from the top of the picture.
     fn row(&self, under: i32, depth: i32) -> i32 {
-        self.height / 2 + (over(under * ONE + self.sway, depth) >> 16)
+        self.height / 2 + (over(under * ONE / WALL * self.high + self.sway, depth) >> 16)
     }
 
     /// Gives how far the wall is in each column.
@@ -107,7 +109,7 @@ impl Eyes {
         let aside = self.ahead.turned();
         let mut before: Option<Hit> = None;
         for (x, far) in (0..self.width).zip(&mut far) {
-            let line = self.ahead.plus(aside.times((2 * x + 1 - self.width) * ONE / (2 * self.scale)));
+            let line = self.ahead.plus(aside.times((2 * x + 1 - self.width) * ONE / (2 * self.wide)));
             let Some(mut hit) = world.cast(self.at, line, FAR, |_, _| {}) else { continue };
             hit.distance = hit.distance.max(NEAR);
             *far = hit.distance;
@@ -131,11 +133,12 @@ impl Eyes {
         // From here on the bricks are finer than the dots. What can be opened is worth seeing for longer.
         let sight = if hit.what == Surface::Wall { 2 * ONE } else { 5 * ONE };
         let picture = (hit.distance < sight).then_some(picture);
-        let shade = (hit.distance / (ONE / 2)).min(9) + if hit.is_across { 4 } else { 0 } - 2;
-        let column = hit.along * 16 >> 16;
+        // Light enough for a foe to stand out in front of the farthest one.
+        let shade = (hit.distance / ONE).min(3) + if hit.is_across { 4 } else { 0 };
+        let column = (hit.along * 16) >> 16;
         let step = 16 * ONE / (bottom - top).max(1);
         for y in top.max(0)..bottom.min(self.height) {
-            let is_line = picture.is_some_and(|picture: &Drawing| picture.is_dark(column, (y - top) * step >> 16));
+            let is_line = picture.is_some_and(|picture: &Drawing| picture.is_dark(column, ((y - top) * step) >> 16));
             let is_shade = SHADES[(y & 3) as usize][(x & 3) as usize] < shade;
             if is_edge || y == top || y == bottom - 1 || is_line || is_shade {
                 canvas.dot(x, y, Ink::Dark);
@@ -167,12 +170,12 @@ impl Eyes {
 
     fn draw_thing(&self, thing: &Thing, far: &[i32; COLUMNS], canvas: &mut Canvas<'_>) {
         let Thing { sprite, depth, aside, under } = *thing;
-        let long = |dots: i32| over(dots * ONE, depth) >> 16;
+        let long = |dots: i32| over(dots * ONE / WALL * self.high, depth) >> 16;
         let (width, height) = (long(sprite.width), long(sprite.height));
         if width == 0 || height == 0 {
             return;
         }
-        let left = self.width / 2 + (over(aside, depth).clamp(-8 * ONE, 8 * ONE) * self.scale >> 16) - width / 2;
+        let left = self.width / 2 + ((over(aside, depth).clamp(-8 * ONE, 8 * ONE) * self.wide) >> 16) - width / 2;
         let top = self.row(under, depth);
         // One dot more on each side, for the line around it.
         let columns = (left - 1).max(0)..(left + width + 1).min(self.width);
@@ -180,8 +183,9 @@ impl Eyes {
         for x in columns.filter(|x| far.get(*x as usize).is_some_and(|far| *far > depth)) {
             for y in rows.clone() {
                 let at = |x: i32, y: i32| {
-                    let (x, y) = (x - left, y - top);
-                    if x < 0 || y < 0 { None } else { sprite.at(x * sprite.width / width, y * sprite.height / height) }
+                    // From its middle, so that both sides of a small one are alike.
+                    let from = |place: i32, dots: i32, all: i32| ((2 * place + 1) * dots).div_euclid(2 * all);
+                    sprite.at(from(x - left, sprite.width, width), from(y - top, sprite.height, height))
                 };
                 let ink = match at(x, y) {
                     Some(true) => Ink::Dark,
@@ -208,7 +212,7 @@ fn pose(foe: &Foe, steps: u32) -> &'static Sprite {
     match foe.mood {
         Mood::Stands => &FOE_STANDS,
         // Half a second for each foot.
-        Mood::Walks if steps / 12 % 2 == 0 => &FOE_WALKS,
+        Mood::Walks if (steps / 12).is_multiple_of(2) => &FOE_WALKS,
         Mood::Walks => &FOE_STANDS,
         Mood::Fires => &FOE_FIRES,
         Mood::Reaches if foe.waits > 20 => &FOE_FIRES,
@@ -241,29 +245,30 @@ fn write_note(note: Note, words: &Words, canvas: &mut Canvas<'_>) {
     let ground = Area::new(middle - wide / 2, 0, wide, lines * LINE + 3);
     canvas.fill(ground, Ink::Clear);
     canvas.outline(ground);
-    let place = Area::new(ground.x + 3, 3, wide - 6, lines * LINE);
+    let place = Area::new(ground.x + 3, 2, wide - 6, lines * LINE);
     canvas.write_lines(text, place, Align::Center, Weight::Bold);
 }
 
 /// Dark, with the health, the keys and the foes that are down.
 fn draw_band(world: &World, canvas: &mut Canvas<'_>) {
     let (width, is_wide) = (canvas.width(), !canvas.is_portrait());
+    let gap = if is_wide { 2 } else { 1 };
     let write = |canvas: &mut Canvas<'_>, icon: &Drawing, text: &str, x: i32| {
         canvas.draw(icon, x, 1 + (7 - icon.height()) / 2);
-        canvas.write(text, x + icon.width() + 2, 1, Align::Left, Weight::Regular);
+        canvas.write(text, x + icon.width() + gap, 1, Align::Left, Weight::Regular);
     };
     let number = |count: usize| Line::from_format(format_args!("{count}"));
-    write(canvas, &HEART, number(world.health.min(HEALTHY).into()).as_str(), 2);
+    write(canvas, &HEART, number(world.health.min(HEALTHY).into()).as_str(), gap);
     if world.keys > 0 {
-        write(canvas, &KEY_ICON, number(world.keys.into()).as_str(), if is_wide { 44 } else { 29 });
+        write(canvas, &KEY_ICON, number(world.keys.into()).as_str(), if is_wide { 44 } else { 28 });
     }
     let foes = if is_wide {
         Line::from_format(format_args!("{}/{}", world.foes_down(), world.foes.len()))
     } else {
         number(world.foes.len() - world.foes_down())
     };
-    let wide = FOE_ICON.width() + 2 + Weight::Regular.width(foes.as_str());
-    write(canvas, &FOE_ICON, foes.as_str(), width - 2 - wide);
+    let wide = FOE_ICON.width() + gap + Weight::Regular.width(foes.as_str());
+    write(canvas, &FOE_ICON, foes.as_str(), width - gap - wide);
     canvas.fill(canvas.area(), Ink::Flip);
 }
 
@@ -271,7 +276,7 @@ fn draw_band(world: &World, canvas: &mut Canvas<'_>) {
 fn draw_map(world: &World, canvas: &mut Canvas<'_>) {
     let (width, height) = (canvas.width(), canvas.height());
     let (middle_x, middle_y) = (width / 2, height / 2);
-    let on_map = |place: i32| place * MAP_CELL >> 16;
+    let on_map = |place: i32| (place * MAP_CELL) >> 16;
     let (left, top) = (middle_x - on_map(world.at.x), middle_y - on_map(world.at.y));
     let across = |from: i32, room: i32| -from.div_euclid(MAP_CELL) - 1..(room - from).div_euclid(MAP_CELL) + 1;
     for y in across(top, height) {
@@ -298,6 +303,7 @@ fn draw_map(world: &World, canvas: &mut Canvas<'_>) {
     let ahead = way(world.looks);
     canvas.fill(Area::new(middle_x - 1, middle_y - 1, 3, 3), Ink::Dark);
     for far in 2..=4 {
-        canvas.dot(middle_x + (ahead.x * far + ONE / 2 >> 16), middle_y + (ahead.y * far + ONE / 2 >> 16), Ink::Dark);
+        let by = |side: i32| (side * far + ONE / 2) >> 16;
+        canvas.dot(middle_x + by(ahead.x), middle_y + by(ahead.y), Ink::Dark);
     }
 }
