@@ -71,7 +71,7 @@ OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, $(wildcard src/*.c shim/*.c)
 THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES))
 
 .PHONY: record
-$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o
+$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(OBJECTS)/console.o
 	@gcc -m32 -static $(LIBRARIES) $^ -o $@ -lm
 
 record: $(FOLDER)/oracle
@@ -106,4 +106,77 @@ $(OBJECTS)/theirs/$(PYRAMID).o: $(OBJECTS)/corrected/$(PYRAMID).c
 	@mkdir -p $(@D)
 	@gcc $(THEIRS) $(SYSROOT) -I$(MOMENTUM)/$(dir $(PYRAMID)) -MMD -c $< -o $@
 
--include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d)
+# The command line and the messages, with Momentum's own storage service, FatFs and command threads. The other areas have
+# stand-ins with the same names, so all but one name of this part stays inside of it.
+CONSOLE_INCLUDES := -Iconsole/include -I$(OBJECTS)/messages \
+	$(addprefix -I$(MOMENTUM)/, lib/nanopb lib/fatfs targets/f7/fatfs targets/f7 targets/f7/inc lib/drivers lib/momentum \
+	lib/flipper_application lib/update_util)
+
+MESSAGES := flipper application desktop gpio gui property storage system
+
+CONSOLE_SOURCES := \
+	furi/core/log.c furi/core/pubsub.c lib/print/printf_tiny.c lib/print/wrappers.c lib/datetime/datetime.c \
+	lib/fatfs/diskio.c lib/fatfs/ff.c lib/fatfs/ff_gen_drv.c lib/fatfs/option/unicode.c \
+	targets/f7/fatfs/fatfs.c targets/f7/fatfs/user_diskio.c targets/f7/furi_hal/furi_hal_info.c \
+	lib/nanopb/pb_common.c lib/nanopb/pb_decode.c lib/nanopb/pb_encode.c \
+	lib/toolbox/args.c lib/toolbox/dir_walk.c lib/toolbox/md5_calc.c lib/toolbox/path.c lib/toolbox/property.c \
+	lib/toolbox/stream/file_stream.c lib/toolbox/stream/stream.c \
+	lib/toolbox/cli/cli_ansi.c lib/toolbox/cli/cli_command.c lib/toolbox/cli/cli_registry.c \
+	lib/toolbox/cli/shell/cli_shell.c lib/toolbox/cli/shell/cli_shell_completions.c \
+	lib/toolbox/cli/shell/cli_shell_line.c \
+	applications/services/cli/cli_main_commands.c applications/services/cli/cli_main_shell.c \
+	applications/services/input/input_cli.c applications/services/power/power_cli.c \
+	applications/services/rpc/rpc.c applications/services/rpc/rpc_cli.c applications/services/rpc/rpc_property.c \
+	applications/services/rpc/rpc_storage.c applications/services/rpc/rpc_system.c \
+	applications/services/storage/filesystem_api.c applications/services/storage/storage_cli.c \
+	applications/services/storage/storage_external_api.c applications/services/storage/storage_glue.c \
+	applications/services/storage/storage_internal_api.c applications/services/storage/storage_processing.c \
+	applications/services/storage/storage_sd_api.c applications/services/storage/storages/storage_ext.c
+
+CONSOLE_OBJECTS := $(patsubst console/%.c, $(OBJECTS)/console/ours/%.o, $(wildcard console/*.c)) \
+	$(patsubst %.c, $(OBJECTS)/console/theirs/%.o, $(CONSOLE_SOURCES)) \
+	$(MESSAGES:%=$(OBJECTS)/console/messages/%.o) $(OBJECTS)/console/power_info.o
+
+$(OBJECTS)/console.o: $(CONSOLE_OBJECTS) shim/symbols.txt console/symbols.txt
+	@ld -r --force-group-allocation -m elf_i386 $(CONSOLE_OBJECTS) -o $(OBJECTS)/console-parts.o
+	@objcopy --redefine-syms=shim/symbols.txt --redefine-syms=console/symbols.txt $(OBJECTS)/console-parts.o
+	@ld -r -m elf_i386 $(OBJECTS)/console-parts.o -o $@
+	@objcopy --keep-global-symbol=answer_console $@
+
+$(OBJECTS)/messages/done: $(wildcard $(MOMENTUM)/assets/protobuf/*)
+	@mkdir -p $(@D)
+	@$(FOLDER)/python/bin/python $(MOMENTUM)/lib/nanopb/generator/nanopb_generator.py -q \
+		-I$(MOMENTUM)/assets/protobuf -D$(@D) $(MESSAGES:%=$(MOMENTUM)/assets/protobuf/%.proto)
+	@printf '#pragma once\n#define PROTOBUF_MAJOR_VERSION 0\n#define PROTOBUF_MINOR_VERSION 25\n' \
+		> $(@D)/protobuf_version.h
+	@touch $@
+
+$(CONSOLE_OBJECTS): $(OBJECTS)/messages/done
+
+# Where memory starts, which the storage service compares its pointers with.
+CONSOLE_THEIRS := $(CONSOLE_INCLUDES) $(THEIRS) -DSRV_CLI -DSRAM_BASE=0 -DPB_ENABLE_MALLOC
+
+$(OBJECTS)/console/ours/%.o: console/%.c Makefile
+	@mkdir -p $(@D)
+	@gcc $(CONSOLE_INCLUDES) $(OURS) $(SYSROOT) -MMD -c $< -o $@
+
+$(OBJECTS)/console/theirs/%.o: $(MOMENTUM)/%.c Makefile
+	@mkdir -p $(@D)
+	@gcc $(CONSOLE_THEIRS) $(SYSROOT) -MMD -c $< -o $@
+
+# These find the real headers of Furi beside them before the shim. Read from a pipe they have no folder.
+$(OBJECTS)/console/theirs/furi/core/%.o: $(MOMENTUM)/furi/core/%.c Makefile
+	@mkdir -p $(@D)
+	@gcc $(CONSOLE_THEIRS) $(SYSROOT) -iquote shim/furi/core -iquote $(MOMENTUM)/furi/core -x c -c - -o $@ < $<
+
+$(MESSAGES:%=$(OBJECTS)/console/messages/%.o): $(OBJECTS)/console/messages/%.o: $(OBJECTS)/messages/done Makefile
+	@mkdir -p $(@D)
+	@gcc $(CONSOLE_THEIRS) $(SYSROOT) -MMD -c $(OBJECTS)/messages/$*.pb.c -o $@
+
+# Only the two functions at its end, which say what is known of the battery. The rest of the file is the chip.
+$(OBJECTS)/console/power_info.o: $(MOMENTUM)/targets/f7/furi_hal/furi_hal_power.c Makefile
+	@mkdir -p $(@D)
+	@{ echo '#include "power_info.h"'; sed -n '/^void furi_hal_power_info_get/,$$p' $<; } > $(@:.o=.c)
+	@gcc $(CONSOLE_THEIRS) $(SYSROOT) -MMD -c $(@:.o=.c) -o $@
+
+-include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) $(CONSOLE_OBJECTS:.o=.d)

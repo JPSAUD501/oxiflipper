@@ -67,6 +67,7 @@ extern bool imperial_units;
 extern int32_t counter_step;
 
 void answer_badusb(Words* words);
+void answer_console(Words* words);
 void answer_infrared(Words* words);
 void answer_format(Words* words);
 void answer_lfrfid(Words* words);

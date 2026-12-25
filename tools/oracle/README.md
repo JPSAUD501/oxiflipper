@@ -56,6 +56,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc access BLOCK BITS` | what each key of a MIFARE Classic may do with a block |
 | `nfc version BYTES` | which Ultralight or NTAG answers that to GET_VERSION |
 | `nfc felica KEY CHALLENGE COUNTER BLOCKS DATA` | the session key and the signatures of a FeliCa Lite-S |
+| `console CARD WORDS...` | what comes out of the cable by itself, and then after each word that a terminal or a program sends, and what the device did. The card is a file of `crates/storage/tests/files/cards` |
 | `u2f talk CERTIFICATE CERTIFICATE_KEY KEY COUNTER EVENTS...` | what the security key answers with these files on the card, and the files after it. An empty word is a file that is not there. An event is `500:ok`, or `500:00000001...` for a packet, where the zeros at its end can be left out |
 | `u2f describe` | how the security key describes itself to a computer |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
@@ -152,6 +153,10 @@ and one digit per pulse that says which value it is.
   chip are made up too: 32 times `22` for the one of the factory, and 32 times `11` for the one of the device. Of the 48
   bytes of `Data` Momentum sets 32, and the others are written here as zeros. The files of `files that Oxiflipper made`
   are ours.
+- **`console/shell`**, **`console/device`**, **`console/files`**: what a terminal `send`s, and what it was `said`, until nothing
+  more comes for a second. `did` is what the device did. The greeting is left out. The facts of the device are made up,
+  the same ones as in `crates/device/tests/asked/fake.rs`.
+- **`console/messages`**: the same behind `start_rpc_session`, in hex.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -166,6 +171,10 @@ They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we ar
 Bad KB and U2F are the workers that are here, with [a clock](shim/worker.c) that only goes by while it waits, and [a
 computer](shim/computer.c) that takes each report at once. So the times are those that the script asks for, and not how
 fast a real computer listens. It never answers `SET_REPORT`, because the interface refuses it.
+
+The command line has all of the shell, the messages, the storage service and FatFs, on a card that is blocks in memory.
+[Its threads](console/host.c) take turns, and each goes on until it waits. Only the commands that act on what is there
+are in it: not `gpio`, `i2c`, `loader` or `crypto`, nor what unpacks archives. `help` therefore has fewer names.
 
 C also lets a program read past an array or before a variable is set, and the oracle does not see that. Such an answer
 changes with the build. So this has to leave no difference in git:
@@ -295,6 +304,26 @@ In these, Momentum takes what our own code does not:
   count as not read, so a card that is opened and renamed is written as `??`. See `Mifare Classic of version 2`.
 - **Block 0 counts as a block with a value.** `nfc access 0 FF0F00`: nobody may write it, and Momentum takes that for a sign
   of a value block.
+
+### The command line
+
+[The test](../../crates/device/tests/asked/momentum.rs) has a list of the cases where we chose another answer.
+
+- **A message with an empty name reaches the code as no text at all.** `StatRequest`, `ListRequest`, `InfoRequest` and
+  `GetRequest` of a property with nothing in them end the oracle in `string_set_str` or `strcmp`. What a Flipper reads
+  at address 0 is not known.
+- **`storage write` does not end on an empty line.** Ctrl+C counts only when something waits to be written. If not, it
+  goes into the file as a letter, also after exactly 512 of them. See `a text that is not typed`.
+- **After `exit` nothing answers** until the cable is pulled out.
+- **Files with a name in another language are missing in the messages,** and a program that copies the card does not know.
+  `storage list` prints their names in code page 850. See `names in other languages`.
+- **Each part of a file that cannot be written gets an answer,** all with the number of the same request. See `the parts
+  after an error`.
+- **The first byte after the end of a session is lost,** and the prompt waits for it: `console CARD
+  "start_rpc_session\r" "\x05\x08\x01\x9A\x01\x00" "date\r"` runs `ate`.
+- **`storage info /ext` loses up to 512 KB,** because it divides before it multiplies.
+- **The usage of `power 5v` says `power_otg`,** which is no command, and the one of `led` shows only the number when the
+  color is wrong.
 
 ### U2F
 

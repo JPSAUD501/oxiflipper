@@ -1,0 +1,226 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[what it is]
+card: fat32
+send: "device_info\r"
+said: "device_info\r\ndevice_info_major             : 2\r\ndevice_info_minor             : 4\r\nhardware_model                : Flipper Zero\r\nhardware_uid                  : 000102ABCDEF80FF\r\nhardware_otp_ver              : 2\r\nhardware_timestamp            : 1600000000\r\nhardware_ver                  : 12\r\nhardware_target               : 7\r\nhardware_body                 : 9\r\nhardware_connect              : 6\r\nhardware_display              : 1\r\nhardware_color                : 2\r\nhardware_region               : 3\r\nhardware_region_provisioned   : BR\r\nhardware_name                 : Lontra\r\nfirmware_commit               : 96f9670\r\nfirmware_commit_dirty         : false\r\nfirmware_branch               : main\r\nfirmware_branch_num           : 120\r\nfirmware_version              : 1.0.0\r\nfirmware_build_date           : 25-12-2026\r\nfirmware_target               : 7\r\nfirmware_api_major            : 87\r\nfirmware_api_minor            : 1\r\nfirmware_origin_fork          : Oxiflipper\r\nfirmware_origin_git           : https://github.com/JPSAUD501/oxiflipper\r\nradio_alive                   : true\r\nradio_mode                    : Stack\r\nradio_fus_major               : 1\r\nradio_fus_minor               : 2\r\nradio_fus_sub                 : 0\r\nradio_fus_sram2b              : 16K\r\nradio_fus_sram2a              : 0K\r\nradio_fus_flash               : 24K\r\nradio_stack_type              : 3\r\nradio_stack_major             : 1\r\nradio_stack_minor             : 20\r\nradio_stack_sub               : 0\r\nradio_stack_branch            : 0\r\nradio_stack_release           : 3\r\nradio_stack_sram2b            : 19K\r\nradio_stack_sram2a            : 14K\r\nradio_stack_sram1             : 0K\r\nradio_stack_flash             : 132K\r\nradio_ble_mac                 : 80E126000AFF\r\nenclave_valid_keys            : 10\r\nenclave_valid                 : true\r\nsystem_debug                  : 0\r\nsystem_lock                   : 0\r\nsystem_orient                 : 1\r\nsystem_sleep_legacy           : 0\r\nsystem_stealth                : 0\r\nsystem_heap_track             : 0\r\nsystem_boot                   : 0\r\nsystem_locale_time            : 0\r\nsystem_locale_date            : 0\r\nsystem_locale_unit            : 0\r\nsystem_log_level              : 0\r\nprotobuf_version_major        : 0\r\nprotobuf_version_minor        : 25\r\n\r\n>: "
+send: "!\r"
+said: "!\r\ndevice_info_major             : 2\r\ndevice_info_minor             : 4\r\nhardware_model                : Flipper Zero\r\nhardware_uid                  : 000102ABCDEF80FF\r\nhardware_otp_ver              : 2\r\nhardware_timestamp            : 1600000000\r\nhardware_ver                  : 12\r\nhardware_target               : 7\r\nhardware_body                 : 9\r\nhardware_connect              : 6\r\nhardware_display              : 1\r\nhardware_color                : 2\r\nhardware_region               : 3\r\nhardware_region_provisioned   : BR\r\nhardware_name                 : Lontra\r\nfirmware_commit               : 96f9670\r\nfirmware_commit_dirty         : false\r\nfirmware_branch               : main\r\nfirmware_branch_num           : 120\r\nfirmware_version              : 1.0.0\r\nfirmware_build_date           : 25-12-2026\r\nfirmware_target               : 7\r\nfirmware_api_major            : 87\r\nfirmware_api_minor            : 1\r\nfirmware_origin_fork          : Oxiflipper\r\nfirmware_origin_git           : https://github.com/JPSAUD501/oxiflipper\r\nradio_alive                   : true\r\nradio_mode                    : Stack\r\nradio_fus_major               : 1\r\nradio_fus_minor               : 2\r\nradio_fus_sub                 : 0\r\nradio_fus_sram2b              : 16K\r\nradio_fus_sram2a              : 0K\r\nradio_fus_flash               : 24K\r\nradio_stack_type              : 3\r\nradio_stack_major             : 1\r\nradio_stack_minor             : 20\r\nradio_stack_sub               : 0\r\nradio_stack_branch            : 0\r\nradio_stack_release           : 3\r\nradio_stack_sram2b            : 19K\r\nradio_stack_sram2a            : 14K\r\nradio_stack_sram1             : 0K\r\nradio_stack_flash             : 132K\r\nradio_ble_mac                 : 80E126000AFF\r\nenclave_valid_keys            : 10\r\nenclave_valid                 : true\r\nsystem_debug                  : 0\r\nsystem_lock                   : 0\r\nsystem_orient                 : 1\r\nsystem_sleep_legacy           : 0\r\nsystem_stealth                : 0\r\nsystem_heap_track             : 0\r\nsystem_boot                   : 0\r\nsystem_locale_time            : 0\r\nsystem_locale_date            : 0\r\nsystem_locale_unit            : 0\r\nsystem_log_level              : 0\r\nprotobuf_version_major        : 0\r\nprotobuf_version_minor        : 25\r\n\r\n>: "
+send: "info\r"
+said: "info\r\ninfo: illegal option -- \r\nusage: info <device|power|power_debug>\r\n>: "
+send: "info device\r"
+said: "info device\r\nformat.major                  : 3\r\nformat.minor                  : 3\r\nhardware.model                : Flipper Zero\r\nhardware.uid                  : 000102ABCDEF80FF\r\nhardware.otp.ver              : 2\r\nhardware.timestamp            : 1600000000\r\nhardware.ver                  : 12\r\nhardware.target               : 7\r\nhardware.body                 : 9\r\nhardware.connect              : 6\r\nhardware.display              : 1\r\nhardware.color                : 2\r\nhardware.region.builtin       : 3\r\nhardware.region.provisioned   : BR\r\nhardware.name                 : Lontra\r\nfirmware.commit.hash          : 96f9670\r\nfirmware.commit.dirty         : false\r\nfirmware.branch.name          : main\r\nfirmware.branch.num           : 120\r\nfirmware.version              : 1.0.0\r\nfirmware.build.date           : 25-12-2026\r\nfirmware.target               : 7\r\nfirmware.api.major            : 87\r\nfirmware.api.minor            : 1\r\nfirmware.origin.fork          : Oxiflipper\r\nfirmware.origin.git           : https://github.com/JPSAUD501/oxiflipper\r\nradio.alive                   : true\r\nradio.mode                    : Stack\r\nradio.fus.major               : 1\r\nradio.fus.minor               : 2\r\nradio.fus.sub                 : 0\r\nradio.fus.sram2b              : 16K\r\nradio.fus.sram2a              : 0K\r\nradio.fus.flash               : 24K\r\nradio.stack.type              : 3\r\nradio.stack.major             : 1\r\nradio.stack.minor             : 20\r\nradio.stack.sub               : 0\r\nradio.stack.branch            : 0\r\nradio.stack.release           : 3\r\nradio.stack.sram2b            : 19K\r\nradio.stack.sram2a            : 14K\r\nradio.stack.sram1             : 0K\r\nradio.stack.flash             : 132K\r\nradio.ble.mac                 : 80E126000AFF\r\nenclave.keys.valid            : 10\r\nenclave.valid                 : true\r\nsystem.debug                  : 0\r\nsystem.lock                   : 0\r\nsystem.orient                 : 1\r\nsystem.sleep.legacy           : 0\r\nsystem.stealth                : 0\r\nsystem.heap.track             : 0\r\nsystem.boot                   : 0\r\nsystem.locale.time            : 0\r\nsystem.locale.date            : 0\r\nsystem.locale.unit            : 0\r\nsystem.log.level              : 0\r\nprotobuf.version.major        : 0\r\nprotobuf.version.minor        : 25\r\n\r\n>: "
+send: "info else\r"
+said: "info else\r\ninfo: illegal option -- else\r\nusage: info <device|power|power_debug>\r\n>: "
+send: "info device more\r"
+said: "info device more\r\ninfo: illegal option -- device more\r\nusage: info <device|power|power_debug>\r\n>: "
+
+[its power]
+card: fat32
+send: "info power\r"
+said: "info power\r\nformat.major                  : 2\r\nformat.minor                  : 1\r\ncharge.level                  : 87\r\ncharge.state                  : discharging\r\ncharge.voltage.limit          : 4208\r\nbattery.voltage               : 4011\r\nbattery.current               : -23\r\nbattery.temp                  : 27\r\nbattery.health                : 98\r\ncapacity.remain               : 1790\r\ncapacity.full                 : 2061\r\ncapacity.design               : 2100\r\n\r\n>: "
+send: "info power_debug\r"
+said: "info power_debug\r\nformat.major                  : 1\r\nformat.minor                  : 0\r\ncharger.vbus                  : 0\r\ncharger.vsys                  : 4024\r\ncharger.vbat                  : 4004\r\ncharger.vreg                  : 4208\r\ncharger.current               : 0\r\ncharger.ntc                   : 46500\r\ngauge.calmd                   : 0\r\ngauge.sec                     : 3\r\ngauge.edv2                    : 0\r\ngauge.vdq                     : 1\r\ngauge.initcomp                : 0\r\ngauge.smth                    : 1\r\ngauge.btpint                  : 1\r\ngauge.cfgupdate               : 1\r\ngauge.chginh                  : 0\r\ngauge.fc                      : 0\r\ngauge.otd                     : 0\r\ngauge.otc                     : 0\r\ngauge.sleep                   : 1\r\ngauge.ocvfail                 : 0\r\ngauge.ocvcomp                 : 0\r\ngauge.fd                      : 0\r\ngauge.dsg                     : 1\r\ngauge.sysdwn                  : 0\r\ngauge.tda                     : 0\r\ngauge.battpres                : 1\r\ngauge.authgd                  : 0\r\ngauge.ocvgd                   : 0\r\ngauge.tca                     : 1\r\ngauge.rsvd                    : 0\r\ngauge.capacity.full           : 2061\r\ngauge.capacity.design         : 2100\r\ngauge.capacity.remain         : 1790\r\ngauge.state.charge            : 87\r\ngauge.state.health            : 98\r\ngauge.voltage                 : 4011\r\ngauge.current                 : -23\r\ngauge.temperature             : 27\r\n\r\n>: "
+
+[the clock]
+card: fat32
+send: "date\r"
+said: "date\r\n2026-12-25 18:05:09 5\r\n>: "
+send: "date 2027-01-02 03:04:05 6\r"
+said: "date 2027-01-02 03:04:05 6\r\nNew datetime is: 2027-01-02 03:04:05 6\r\n>: "
+send: "date\r"
+said: "date\r\n2027-01-02 03:04:05 6\r\n>: "
+send: "date 2027-13-02 03:04:05 6\r"
+said: "date 2027-13-02 03:04:05 6\r\nInvalid datetime data\r\n>: "
+send: "date 2027-02-31 03:04:05 6\r"
+said: "date 2027-02-31 03:04:05 6\r\nNew datetime is: 2027-02-31 03:04:05 6\r\n>: "
+send: "date 2027-01-02 24:04:05 6\r"
+said: "date 2027-01-02 24:04:05 6\r\nInvalid datetime data\r\n>: "
+send: "date 2027-01-02 03:04:05 8\r"
+said: "date 2027-01-02 03:04:05 8\r\nInvalid datetime data\r\n>: "
+
+[how long it is on]
+card: fat32
+send: "uptime\r"
+said: "uptime\r\nUptime: 1h2m5s\r\n>: "
+
+[the lights]
+card: fat32
+send: "led\r"
+said: "led\r\nled: illegal option -- \r\nusage: led <r|g|b|bl> <0-255>\r\n>: "
+send: "led r 255\r"
+said: "led r 255\r\n\r\n>: "
+send: "led g 1\r"
+said: "led g 1\r\n\r\n>: "
+send: "led b 0\r"
+said: "led b 0\r\n\r\n>: "
+send: "led bl 128\r"
+said: "led bl 128\r\n\r\n>: "
+send: "led r 256\r"
+said: "led r 256\r\nled: illegal option -- 256\r\nusage: led <r|g|b|bl> <0-255>\r\n>: "
+did: Red 255
+did: Green 1
+did: Blue 0
+did: Display 128
+
+[a light that is not there]
+card: fat32
+send: "led x 1\r"
+said: "led x 1\r\nled: illegal option -- 1\r\nusage: led <r|g|b|bl> <0-255>\r\n>: "
+send: "led r\r"
+said: "led r\r\nled: illegal option -- r\r\nusage: led <r|g|b|bl> <0-255>\r\n>: "
+
+[the motor]
+card: fat32
+send: "vibro 1\r"
+said: "vibro 1\r\n\r\n>: "
+send: "vibro 0\r"
+said: "vibro 0\r\n\r\n>: "
+send: "vibro 2\r"
+said: "vibro 2\r\nvibro: illegal option -- 2\r\nusage: vibro <1|0>\r\n>: "
+send: "vibro\r"
+said: "vibro\r\nvibro: illegal option -- \r\nusage: vibro <1|0>\r\n>: "
+did: vibrate true
+did: vibrate false
+
+[its settings]
+card: fat32
+send: "sysctl debug 1\r"
+said: "sysctl debug 1\r\nDebug enabled.\r\n>: "
+send: "sysctl debug 0\r"
+said: "sysctl debug 0\r\nDebug disabled.\r\n>: "
+send: "sysctl debug 2\r"
+said: "sysctl debug 2\r\nsysctl debug: illegal option -- 2\r\nusage: sysctl debug <1|0>\r\n>: "
+send: "sysctl heap_track none\r"
+said: "sysctl heap_track none\r\nHeap tracking disabled\r\n>: "
+send: "sysctl heap_track main\r"
+said: "sysctl heap_track main\r\nHeap tracking enabled for application main thread\r\n>: "
+send: "sysctl heap_track x\r"
+said: "sysctl heap_track x\r\nsysctl heap_track: illegal option -- x\r\nusage: sysctl heap_track <none|main|tree|all>\r\n>: "
+send: "sysctl sleep_mode default\r"
+said: "sysctl sleep_mode default\r\nDeep sleep enabled\r\n>: "
+send: "sysctl sleep_mode legacy\r"
+said: "sysctl sleep_mode legacy\r\nDeep sleep disabled\r\n>: "
+send: "sysctl sleep_mode x\r"
+said: "sysctl sleep_mode x\r\nsysctl sleep_mode: illegal option -- x\r\nusage: sysctl sleep_mode <default|legacy>\r\n>: "
+send: "sysctl log_level\r"
+said: "sysctl log_level\r\nsysctl log_level: illegal option -- \r\nusage: sysctl log_level <error|warn|info|default|debug|trace>\r\n>: "
+send: "sysctl log_level warn\r"
+said: "sysctl log_level warn\r\nSet log level to warn\r\n>: "
+send: "sysctl log_level x\r"
+said: "sysctl log_level x\r\nsysctl log_level: illegal option -- x\r\nusage: sysctl log_level <error|warn|info|default|debug|trace>\r\n>: "
+did: Debug true
+did: Debug false
+did: HeapTrack None
+did: HeapTrack Main
+did: LightSleep false
+did: LightSleep true
+did: Log Warn
+
+[what only a debug build tracks]
+card: fat32
+send: "sysctl\r"
+said: "sysctl\r\nUsage:\r\nsysctl <cmd> <args>\r\nCmd list:\r\n\tdebug <0|1>\t - Enable or disable system debug\r\n\theap_track <none|main>\t - Set heap allocation tracking mode\r\n\tsleep_mode <default|legacy>\t - Enable or disable deep sleep\r\n\tlog_level <error|warn|info|default|debug|trace>\t - Set system log level\r\n\r\n>: "
+send: "sysctl heap_track tree\r"
+said: "sysctl heap_track tree\r\nsysctl heap_track: illegal option -- tree\r\nusage: sysctl heap_track <none|main|tree|all>\r\n>: "
+send: "sysctl heap_track all\r"
+said: "sysctl heap_track all\r\nsysctl heap_track: illegal option -- all\r\nusage: sysctl heap_track <none|main|tree|all>\r\n>: "
+
+[its power is changed]
+card: fat32
+send: "power\r"
+said: "power\r\nUsage:\r\npower <cmd> <args>\r\nCmd list:\r\n\toff\t - shutdown power\r\n\treboot\t - reboot\r\n\treboot2dfu\t - reboot to dfu bootloader\r\n\t5v <0 or 1>\t - enable or disable 5v ext\r\n\r\n>: "
+send: "power x\r"
+said: "power x\r\nUsage:\r\npower <cmd> <args>\r\nCmd list:\r\n\toff\t - shutdown power\r\n\treboot\t - reboot\r\n\treboot2dfu\t - reboot to dfu bootloader\r\n\t5v <0 or 1>\t - enable or disable 5v ext\r\n\r\n>: "
+send: "power 5v 1\r"
+said: "power 5v 1\r\n\r\n>: "
+send: "power 5v 0\r"
+said: "power 5v 0\r\n\r\n>: "
+send: "power 3v3 1\r"
+said: "power 3v3 1\r\nUsage:\r\npower <cmd> <args>\r\nCmd list:\r\n\toff\t - shutdown power\r\n\treboot\t - reboot\r\n\treboot2dfu\t - reboot to dfu bootloader\r\n\t5v <0 or 1>\t - enable or disable 5v ext\r\n\r\n>: "
+did: FiveVolts true
+did: FiveVolts false
+
+[the pins with a wrong word]
+card: fat32
+send: "power 5v 2\r"
+said: "power 5v 2\r\npower_otg: illegal option -- 2\r\nusage: power_otg <1|0>\r\n>: "
+send: "power 5v\r"
+said: "power 5v\r\npower_otg: illegal option -- \r\nusage: power_otg <1|0>\r\n>: "
+
+[the log]
+card: fat32
+send: "log none\r"
+said: "log none\r\nCurrent log level: none\r\nUse <log ?> to list available log levels\r\nPress CTRL+C to stop...\r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "log x\r"
+said: "log x\r\n<log> \xE2\x80\x94 start logging using the current level from the system settings\r\n<log error> \xE2\x80\x94 only critical errors and other important messages\r\n<log warn> \xE2\x80\x94 non-critical errors and warnings including <log error>\r\n<log info> \xE2\x80\x94 non-critical information including <log warn>\r\n<log default> \xE2\x80\x94 the default system log level (equivalent to <log info>)\r\n<log debug> \xE2\x80\x94 debug information including <log info> (may impact system performance)\r\n<log trace> \xE2\x80\x94 system traces including <log debug> (may impact system performance)\r\n\r\n>: "
+
+[off]
+card: fat32
+send: "power off\r"
+said: "power off\r\nIt's now safe to disconnect USB from your flipper\r\n\r\n>: "
+did: Off
+
+[again]
+card: fat32
+send: "power reboot\r"
+said: "power reboot\r\n\r\n>: "
+did: Restart
+
+[again into the update mode]
+card: fat32
+send: "power reboot2dfu\r"
+said: "power reboot2dfu\r\n\r\n>: "
+did: Dfu
+
+[the keys]
+card: fat32
+send: "input\r"
+said: "input\r\nUsage:\r\ninput <cmd> <args>\r\nCmd list:\r\n\tdump\t\t\t - dump input events\r\n\tkeyboard\t\t - use keyboard feedback to control flipper\r\n\tsend <key> <type>\t - send input event\r\n\r\n>: "
+send: "input x\r"
+said: "input x\r\nUsage:\r\ninput <cmd> <args>\r\nCmd list:\r\n\tdump\t\t\t - dump input events\r\n\tkeyboard\t\t - use keyboard feedback to control flipper\r\n\tsend <key> <type>\t - send input event\r\n\r\n>: "
+send: "input send up press\r"
+said: "input send up press\r\n\r\n>: "
+send: "input send ok short\r"
+said: "input send ok short\r\n\r\n>: "
+send: "input send back long\r"
+said: "input send back long\r\n\r\n>: "
+send: "input send up\r"
+said: "input send up\r\nInvalid arguments. Usage:\r\n\tinput send <key> <type>\r\n\t\t <key>\t - one of 'up', 'down', 'left', 'right', 'back', 'ok'\r\n\t\t <type>\t - one of 'press', 'release', 'short', 'long'\r\n\r\n>: "
+send: "input send x press\r"
+said: "input send x press\r\nInvalid arguments. Usage:\r\n\tinput send <key> <type>\r\n\t\t <key>\t - one of 'up', 'down', 'left', 'right', 'back', 'ok'\r\n\t\t <type>\t - one of 'press', 'release', 'short', 'long'\r\n\r\n>: "
+send: "input send up x\r"
+said: "input send up x\r\nInvalid arguments. Usage:\r\n\tinput send <key> <type>\r\n\t\t <key>\t - one of 'up', 'down', 'left', 'right', 'back', 'ok'\r\n\t\t <type>\t - one of 'press', 'release', 'short', 'long'\r\n\r\n>: "
+did: Up Press
+did: Ok Press
+did: Ok Short
+did: Ok Release
+did: Back Press
+did: Back Long
+did: Back Release
+
+[the memory]
+card: fat32
+send: "free\r"
+said: "free\r\nFree heap size: 100000\r\nTotal heap size: 190000\r\nMinimum heap size: 90000\r\nMaximum heap block: 80000\r\nPool free: 14000\r\nMaximum pool block: 13000\r\n\r\n>: "
+
+[what runs]
+card: fat32
+send: "top 0\r"
+said: "top 0\r\nThreads: 2, ISR Time: 1.05%, Uptime: 1h2m5s\x1B[0K\r\nHeap: total 190000, free 100000, minimum 90000, max block 80000\x1B[0K\r\n\x1B[0K\r\nAppID             Name                 State       Prio  Stack start  Stack  Stack Min    Heap  %CPU\x1B[0K\r\ngui               GuiSrv               Blocked       16   0x200123f0   2048       1100    5120  12.3\x1B[0K\r\nstorage           StorageSrv           Ready         16   0x200123f0   2048       1100    5120   0.9\x1B[0K\r\n\x1B[0J\r\n>: "
+
+[what comes back]
+card: fat32
+send: "echo\r"
+said: "echo\r\n"
+send: "abc"
+said: "abc"
+send: "\x1B[A"
+said: "\x1B[A"
+send: "\r"
+said: "\r"
+send: "\x03"
+said: "\r\n>: "
