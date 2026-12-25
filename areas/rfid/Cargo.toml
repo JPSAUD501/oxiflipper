@@ -8,6 +8,14 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-protocol.workspace = true
+oxiflipper-rfid = { path = "../../protocols/rfid" }
+oxiflipper-signal.workspace = true
+oxiflipper-storage.workspace = true
+oxiflipper-tags.workspace = true
 oxiflipper-ui.workspace = true
 
 [lints]
