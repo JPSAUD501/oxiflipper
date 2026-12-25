@@ -1,0 +1,20 @@
+[package]
+name = "oxiflipper-simon-says"
+description = "Simon Says, where a row of tones is played again from memory"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-kit.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+oxiflipper-stage.workspace = true
+
+[lints]
+workspace = true

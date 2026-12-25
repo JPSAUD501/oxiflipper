@@ -1663,6 +1663,7 @@ dependencies = [
  "oxiflipper-key-copier",
  "oxiflipper-kit",
  "oxiflipper-metronome",
+ "oxiflipper-minesweeper-redux",
  "oxiflipper-morse-code",
  "oxiflipper-multi-converter",
  "oxiflipper-multi-dice",
@@ -1678,6 +1679,7 @@ dependencies = [
  "oxiflipper-roots-of-life",
  "oxiflipper-rubiks-cube-scrambler",
  "oxiflipper-scorched-tanks",
+ "oxiflipper-simon-says",
  "oxiflipper-slotmachine",
  "oxiflipper-snake20",
  "oxiflipper-solitaire",
@@ -2669,6 +2671,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-minesweeper-redux"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-modules"
 version = "0.1.0"
 dependencies = [
@@ -3067,6 +3080,17 @@ name = "oxiflipper-signal"
 version = "0.1.0"
 dependencies = [
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-simon-says"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]

@@ -49,6 +49,7 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_jetpack_joyride::JetpackJoyride>();
     visit.visit::<oxiflipper_key_copier::KeyCopier>();
     visit.visit::<oxiflipper_metronome::Metronome>();
+    visit.visit::<oxiflipper_minesweeper_redux::MineSweeper>();
     visit.visit::<oxiflipper_morse_code::MorseCode>();
     visit.visit::<oxiflipper_multi_converter::MultiConverter>();
     visit.visit::<oxiflipper_multi_dice::MultiDice>();
@@ -64,6 +65,7 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_roots_of_life::RootsOfLife>();
     visit.visit::<oxiflipper_rubiks_cube_scrambler::Scrambler>();
     visit.visit::<oxiflipper_scorched_tanks::ScorchedTanks>();
+    visit.visit::<oxiflipper_simon_says::SimonSays>();
     visit.visit::<oxiflipper_slotmachine::SlotMachine>();
     visit.visit::<oxiflipper_snake20::Snake20>();
     visit.visit::<oxiflipper_solitaire::Solitaire>();

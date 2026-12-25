@@ -44,6 +44,7 @@ oxiflipper-jetpack-joyride = { path = "../../apps/jetpack-joyride" }
 oxiflipper-key-copier = { path = "../../apps/key-copier" }
 oxiflipper-kit.workspace = true
 oxiflipper-metronome = { path = "../../apps/metronome" }
+oxiflipper-minesweeper-redux = { path = "../../apps/minesweeper-redux" }
 oxiflipper-morse-code = { path = "../../apps/morse-code" }
 oxiflipper-multi-converter = { path = "../../apps/multi-converter" }
 oxiflipper-multi-dice = { path = "../../apps/multi-dice" }
@@ -59,6 +60,7 @@ oxiflipper-resistors = { path = "../../apps/resistors" }
 oxiflipper-roots-of-life = { path = "../../apps/roots-of-life" }
 oxiflipper-rubiks-cube-scrambler = { path = "../../apps/rubiks-cube-scrambler" }
 oxiflipper-scorched-tanks = { path = "../../apps/scorched-tanks" }
+oxiflipper-simon-says = { path = "../../apps/simon-says" }
 oxiflipper-slotmachine = { path = "../../apps/slotmachine" }
 oxiflipper-snake20 = { path = "../../apps/snake20" }
 oxiflipper-solitaire = { path = "../../apps/solitaire" }
