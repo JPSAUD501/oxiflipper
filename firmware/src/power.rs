@@ -15,7 +15,7 @@ use embassy_sync::{
 };
 use embassy_time::{Instant, Timer};
 use oxiflipper_design::Signal as Says;
-use oxiflipper_parts::charger::{self, ADDRESS, Change, STARTS_WITHIN, STATE, State};
+use oxiflipper_parts::charger::{self, ADDRESS, Change, MOST_CHARGE, STARTS_WITHIN, STATE, State};
 use oxiflipper_services::{
     battery::{Alone, Answer, Cap, Empty, Limit, Low, Notice, Reading, Use},
     log::Level,
@@ -34,11 +34,14 @@ use crate::{
 pub struct Choice {
     /// Up to where the cable fills the battery.
     pub limit: Limit,
+    /// Up to which voltage of the battery, in millivolts. A lower one is kinder to it, and leaves it less full.
+    pub charge_up_to: u16,
     /// Turn off when nobody used it for this long, in milliseconds.
     pub off_after: Option<u64>,
 }
 
-static CHOICE: CriticalSectionMutex<Choice> = CriticalSectionMutex::new(Choice { limit: Limit::NONE, off_after: None });
+static CHOICE: CriticalSectionMutex<Choice> =
+    CriticalSectionMutex::new(Choice { limit: Limit::NONE, charge_up_to: MOST_CHARGE, off_after: None });
 static NEWEST: Signal<CriticalSectionRawMutex, Option<(Reading, Use)>> = Signal::new();
 static NOTICE: CriticalSectionMutex<Notice> = CriticalSectionMutex::new(Notice::None);
 static ANSWER: Signal<CriticalSectionRawMutex, Answer> = Signal::new();
@@ -202,6 +205,7 @@ impl Keeper {
         let choice = CHOICE.lock(|choice| *choice);
         let level = reading.map_or(0, |reading| reading.level);
         let may_charge = self.cap.may_charge(level, choice.limit, NO_CHARGING.is_held());
+        change(bus, Change::charge_up_to(choice.charge_up_to)).await?;
         change(bus, Change::charge(may_charge)).await?;
 
         let has_cable = state.has_cable();

@@ -3,7 +3,7 @@
 //! The clocks: 64 MHz from the 32 MHz crystal, and the time from the one of 32,768 Hz. The reasons are in
 //! docs/architecture/hardware.md.
 
-use cortex_m::peripheral::SCB;
+use cortex_m::peripheral::{DWT, SCB};
 use embassy_stm32::{
     Config, Peripherals, interrupt,
     interrupt::InterruptExt,
@@ -25,9 +25,9 @@ pub struct Saved {
     pub kept: [u32; 20],
 }
 
-/// Starts every clock, whatever the firmware before this one left behind.
+/// Starts every clock, whatever the firmware before this one left behind. The cycle counter has to go already.
 pub fn start() -> (Peripherals, Option<Saved>) {
-    let saved = forget_a_failure();
+    let saved = start_the_slow_crystal();
     tune_the_crystal();
     let peripherals = embassy_stm32::init(config());
     save_power();
@@ -89,28 +89,57 @@ fn config() -> Config {
     config
 }
 
-/// Clock security turns the slow crystal off for good when it fails, and that lasts through a reset. Turned off here, it
-/// is not what [`config`] asks for, so all that is kept with it starts again. The date stood still since the failure.
-fn forget_a_failure() -> Option<Saved> {
-    if !RCC.bdcr().read().lsecssd() {
-        return None;
-    }
+/// Makes sure that the slow crystal goes, because Embassy waits for it without an end. Clock security turns it off for
+/// good when it fails, and that lasts through a reset, or it may not come up at all. Then everything that is kept with it
+/// starts from nothing, as often as it takes, and the date stood still since the failure.
+fn start_the_slow_crystal() -> Option<Saved> {
     PWR.cr1().modify(|w| w.set_dbp(true));
     while !PWR.cr1().read().dbp() {}
+    if !RCC.bdcr().read().lsecssd() && slow_crystal_starts() {
+        return None;
+    }
+    let saved = save();
+    loop {
+        RCC.bdcr().modify(|w| w.set_lsecsson(false));
+        RCC.bdcr().modify(|w| w.set_lseon(false));
+        RCC.bdcr().modify(|w| w.set_bdrst(true));
+        RCC.bdcr().modify(|w| w.set_bdrst(false));
+        if slow_crystal_starts() {
+            return Some(saved);
+        }
+    }
+}
+
+fn slow_crystal_starts() -> bool {
+    /// In cycles of the 4 MHz that the chip has after a reset, so 2 s. Upstream gives up after 300 ms.
+    const PATIENCE: u32 = 8_000_000;
+    if RCC.bdcr().read().lserdy() {
+        return true;
+    }
+    RCC.bdcr().modify(|w| w.set_lsedrv(vals::Lsedrv::High));
+    RCC.bdcr().modify(|w| w.set_lseon(true));
+    let start = DWT::cycle_count();
+    while DWT::cycle_count().wrapping_sub(start) < PATIENCE {
+        if RCC.bdcr().read().lserdy() {
+            return true;
+        }
+    }
+    false
+}
+
+/// The copy that a program reads needs the crystal, so this reads the date itself.
+fn save() -> Saved {
     RCC.apb1enr1().modify(|w| w.set_rtcapben(true));
     while !RCC.apb1enr1().read().rtcapben() {}
-    // The copy that a program reads needs the crystal, so this reads the date itself. The erasing turns it off again.
+    // The erasing turns it off again.
     RTC.wpr().write(|w| w.set_key(Key::Deactivate1));
     RTC.wpr().write(|w| w.set_key(Key::Deactivate2));
     RTC.cr().modify(|w| w.set_bypshad(true));
-    let saved = Saved {
+    Saved {
         time: RTC.tr().read().0,
         date: RTC.dr().read().0,
         kept: core::array::from_fn(|register| RTC.bkpr(register).read().0),
-    };
-    RCC.bdcr().modify(|w| w.set_lsecsson(false));
-    RCC.bdcr().modify(|w| w.set_lseon(false));
-    Some(saved)
+    }
 }
 
 /// The capacitors that the board needs, which the radios are timed by. It has to be done before the crystal starts.

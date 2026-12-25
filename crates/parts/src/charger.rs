@@ -31,6 +31,18 @@ impl Change {
         Self { register: 0x03, bits: 1 << 4, value: (may as u8) << 4 }
     }
 
+    /// Up to which voltage of the battery it charges, in millivolts. Upstream takes what is outside of these two for the
+    /// nearer one, and 4.208 V is what the charger starts with.
+    pub const fn charge_up_to(millivolts: u16) -> Self {
+        const STEP: u16 = 16;
+        let millivolts = match millivolts {
+            ..LEAST_CHARGE => LEAST_CHARGE,
+            MOST_CHARGE.. => MOST_CHARGE,
+            _ => millivolts,
+        };
+        Self { register: 0x06, bits: 0b1111_1100, value: (((millivolts - LEAST_CHARGE) / STEP) as u8) << 2 }
+    }
+
     /// Whether it makes 5 V from the battery.
     pub const fn five_volts(is_on: bool) -> Self {
         Self { register: 0x03, bits: 1 << 5, value: (is_on as u8) << 5 }
@@ -53,6 +65,10 @@ impl Change {
         (old & !self.bits) | self.value
     }
 }
+
+/// In millivolts.
+pub const LEAST_CHARGE: u16 = 3_840;
+pub const MOST_CHARGE: u16 = 4_208;
 
 /// How long the 5 V take to stand, in milliseconds.
 pub const STARTS_WITHIN: u64 = 30;
@@ -108,6 +124,8 @@ pub struct State {
     /// In millivolts, as the next ones.
     pub battery: u16,
     pub system: u16,
+    /// What the sensor of the temperature of the battery has of its supply, in thousandths of a percent.
+    pub sensor: u32,
     /// What comes in, or goes out while it makes 5 V. None without either.
     pub cable: Option<u16>,
     /// What goes into the battery, in milliamperes.
@@ -119,7 +137,7 @@ impl State {
 
     /// From all registers that start at [`STATE`]. The steps are those of its datasheet, as upstream has them in
     /// `bq25896.c`.
-    pub const fn read([status, faults, _, battery, system, _, cable, current]: [u8; Self::LENGTH]) -> Self {
+    pub const fn read([status, faults, _, battery, system, sensor, cable, current]: [u8; Self::LENGTH]) -> Self {
         const fn steps(register: u8, step: u16, first: u16) -> u16 {
             (register & 0x7f) as u16 * step + first
         }
@@ -134,6 +152,7 @@ impl State {
             faults: Faults(faults),
             battery: steps(battery, 20, 2304),
             system: steps(system, 20, 2304),
+            sensor: (sensor & 0x7f) as u32 * 465 + 21_000,
             cable: if cable & 0x80 != 0 { Some(steps(cable, 100, 2600)) } else { None },
             current: steps(current, 50, 0),
         }
@@ -143,5 +162,31 @@ impl State {
     pub const fn has_cable(&self) -> bool {
         const LEAST: u16 = 4_500;
         !self.has_five_volts && matches!(self.cable, Some(voltage) if voltage >= LEAST)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The voltages of upstream's `power_test.c`, and what it reads back after each: the steps go down, and what is
+    /// outside of the limits is the nearer one.
+    #[test]
+    fn charges_up_to_the_voltage_that_upstream_does() {
+        let voltages = [
+            (4208, 4208),
+            (4016, 4016),
+            (3841, 3840),
+            (3900, 3888),
+            (4200, 4192),
+            (3808, 3840),
+            (1000, 3840),
+            (4240, 4208),
+            (8105, 4208),
+        ];
+        for (asked, given) in voltages {
+            let register = Change::charge_up_to(asked).over(0b10);
+            assert_eq!((u16::from(register >> 2) * 16 + 3840, register & 0b11), (given, 0b10), "for {asked} mV");
+        }
     }
 }
