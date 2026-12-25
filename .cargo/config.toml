@@ -22,6 +22,7 @@ device-lint = [
     "--package=oxiflipper-files",
     "--package=oxiflipper-findmy",
     "--package=oxiflipper-flash-chips",
+    "--package=oxiflipper-flipper-http",
     "--package=oxiflipper-gps",
     "--package=oxiflipper-hash",
     "--package=oxiflipper-header",

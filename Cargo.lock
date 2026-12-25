@@ -2380,6 +2380,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-flipper-http"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+]
+
+[[package]]
 name = "oxiflipper-fmatrix"
 version = "0.1.0"
 dependencies = [
