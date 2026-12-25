@@ -9,6 +9,7 @@ use oxiflipper_protocol::{
 };
 
 /// What is in `old_messages.txt`, in the same order.
+#[derive(Clone)]
 enum Message {
     Heard(HeardMain<'static>),
     Said(SaidMain<'static>),
@@ -195,6 +196,96 @@ fn messages() -> Vec<Message> {
     ]
 }
 
+/// Every value of what is one of a few, in the same order too.
+fn values() -> Vec<Message> {
+    use CommandStatus::*;
+    use gpio::GpioPin::*;
+    use gui::{InputKey, InputType, ScreenFrame, ScreenOrientation, SendInputEventRequest};
+    use system::{RebootRequestRebootMode as Reboot, UpdateResponseUpdateResultCode as Update};
+    let statuses = [
+        Ok,
+        Error,
+        ErrorDecode,
+        ErrorNotImplemented,
+        ErrorBusy,
+        ErrorStorageNotReady,
+        ErrorStorageExist,
+        ErrorStorageNotExist,
+        ErrorStorageInvalidParameter,
+        ErrorStorageDenied,
+        ErrorStorageInvalidName,
+        ErrorStorageInternal,
+        ErrorStorageNotImplemented,
+        ErrorStorageAlreadyOpen,
+        ErrorContinuousCommandInterrupted,
+        ErrorInvalidParameters,
+        ErrorAppCantStart,
+        ErrorAppSystemLocked,
+        ErrorStorageDirNotEmpty,
+        ErrorVirtualDisplayAlreadyStarted,
+        ErrorVirtualDisplayNotStarted,
+        ErrorAppNotRunning,
+        ErrorAppCmdError,
+        ErrorGpioModeIncorrect,
+        ErrorGpioUnknownPinMode,
+    ];
+    let keys = [InputKey::Up, InputKey::Down, InputKey::Right, InputKey::Left, InputKey::Ok, InputKey::Back];
+    let types = [InputType::Press, InputType::Release, InputType::Short, InputType::Long, InputType::Repeat];
+    let keys = keys.map(|key| SendInputEventRequest { key, ..Default::default() }).into_iter();
+    let types = types.map(|r#type| SendInputEventRequest { r#type, ..Default::default() });
+    let orientations = [
+        ScreenOrientation::Horizontal,
+        ScreenOrientation::HorizontalFlip,
+        ScreenOrientation::Vertical,
+        ScreenOrientation::VerticalFlip,
+    ];
+    let results = [
+        Update::Ok,
+        Update::ManifestPathInvalid,
+        Update::ManifestFolderNotFound,
+        Update::ManifestInvalid,
+        Update::StageMissing,
+        Update::StageIntegrityError,
+        Update::ManifestPointerError,
+        Update::TargetMismatch,
+        Update::OutdatedManifestVersion,
+        Update::IntFull,
+        Update::UnspecifiedError,
+    ];
+    let mut all = Vec::new();
+    all.extend(statuses.map(|command_status| {
+        Message::Said(SaidMain { command_id: 0, command_status, has_next: false, content: Said::Empty })
+    }));
+    all.extend(keys.chain(types).map(|event| heard(0, Heard::GuiSendInputEventRequest(event))));
+    all.extend(
+        orientations
+            .map(|orientation| said(0, Said::GuiScreenFrame(ScreenFrame { orientation, ..Default::default() }))),
+    );
+    all.extend(
+        [Reboot::Os, Reboot::Dfu, Reboot::Update]
+            .map(|mode| heard(0, Heard::SystemRebootRequest(system::RebootRequest { mode }))),
+    );
+    all.extend(results.map(|code| said(0, Said::SystemUpdateResponse(system::UpdateResponse { code }))));
+    all.extend([Pc0, Pc1, Pc3, Pb2, Pb3, Pa4, Pa6, Pa7].map(|pin| heard(0, Heard::GpioReadPin(gpio::ReadPin { pin }))));
+    all.extend(
+        [gpio::GpioPinMode::Output, gpio::GpioPinMode::Input]
+            .map(|mode| said(0, Said::GpioGetPinModeResponse(gpio::GetPinModeResponse { mode }))),
+    );
+    all.extend(
+        [gpio::GpioInputPull::No, gpio::GpioInputPull::Up, gpio::GpioInputPull::Down]
+            .map(|pull_mode| heard(0, Heard::GpioSetInputPull(gpio::SetInputPull { pin: Pc0, pull_mode }))),
+    );
+    all.extend(
+        [gpio::GpioOtgMode::Off, gpio::GpioOtgMode::On]
+            .map(|mode| heard(0, Heard::GpioSetOtgMode(gpio::SetOtgMode { mode }))),
+    );
+    all.extend(
+        [app::AppState::AppClosed, app::AppState::AppStarted]
+            .map(|state| said(0, Said::AppStateResponse(app::AppStateResponse { state }))),
+    );
+    all
+}
+
 /// The text of each message, and its bytes.
 fn fixtures() -> Vec<(&'static str, Vec<u8>)> {
     let lines = include_str!("old_messages.txt").lines().filter(|line| !line.is_empty() && !line.starts_with('#'));
@@ -206,7 +297,7 @@ fn fixtures() -> Vec<(&'static str, Vec<u8>)> {
 
 #[test]
 fn every_old_message_is_that_of_momentum() {
-    let (messages, fixtures) = (messages(), fixtures());
+    let (messages, fixtures) = ([messages(), values()].concat(), fixtures());
     assert_eq!(messages.len(), fixtures.len());
     for (message, (text, bytes)) in messages.into_iter().zip(fixtures) {
         match message {

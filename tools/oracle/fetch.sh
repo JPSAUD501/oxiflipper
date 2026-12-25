@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
-# Puts in target/oracle what the oracle is built from: Momentum, the four libraries that it pins, a Python of its own that
+# Puts in target/oracle what the oracle is built from: Momentum, five libraries that it pins, a Python of its own that
 # reads the definitions of the messages, and, on a machine without gcc-multilib, Ubuntu's 32-bit libc. Installs nothing.
 set -eu
 
@@ -9,7 +9,8 @@ folder=$root/target/oracle
 mkdir -p "$folder"
 
 "$root/scripts/reference.sh" "$folder/momentum"
-git -C "$folder/momentum" submodule update --quiet --init --depth 1 lib/mlib lib/mbedtls lib/libusb_stm32 lib/nanopb
+git -C "$folder/momentum" submodule update --quiet --init --depth 1 lib/mlib lib/mbedtls lib/libusb_stm32 \
+  lib/nanopb lib/stm32wb_copro
 
 # What makes C out of the definitions of the messages.
 if [ ! -d "$folder/python" ]; then
