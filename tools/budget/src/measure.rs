@@ -50,7 +50,7 @@ impl Whole {
 
 impl Measure {
     pub fn of(checkout: &Checkout) -> Result<Self, Box<dyn Error>> {
-        let nothing = size(&checkout.build(Build::Alone(None))?);
+        let nothing = size(&checkout.build(Build::Alone(None))?, &checkout.crates);
         let together = checkout.build(Build::Together)?;
         let mut crates = Vec::new();
         for one in &checkout.crates {
@@ -60,7 +60,7 @@ impl Measure {
             let own = program.functions.iter().filter(is_own).map(|function| stack.from(function.address));
             crates.push(Part {
                 name: one.name.clone(),
-                size: size(&program).over(nothing),
+                size: size(&program, &checkout.crates).over(nothing),
                 future: program.largest_future,
                 stack: Depth::deepest(own),
                 within: code_of(&together, &checkout.crates, Owner::Crate(&one.name)),
@@ -71,10 +71,10 @@ impl Measure {
             ("Embassy and other crates", code_of(&together, &checkout.crates, Owner::Outside)),
         ];
         let known = crates.iter().map(|one| one.within).chain(others.iter().map(|(_, code)| *code)).sum();
-        others.push(("Rust itself", size(&together).code.saturating_sub(known)));
+        others.push(("Rust itself", size(&together, &checkout.crates).code.saturating_sub(known)));
         // The last one that is built stays where `cargo firmware` leaves its own.
-        let image = whole(&checkout.build(Build::Image)?);
-        Ok(Self { image, together: whole(&together), crates, others })
+        let image = whole(&checkout.build(Build::Image)?, &checkout.crates);
+        Ok(Self { image, together: whole(&together, &checkout.crates), crates, others })
     }
 }
 
@@ -95,7 +95,7 @@ fn owner<'a>(function: &Function, crates: &'a [Crate]) -> Owner<'a> {
         if function.name.ends_with("::call") {
             return Owner::Calls;
         }
-        // Small callers for what is generic, so that is what is in them.
+        // Small callers for what is generic. The compiler puts it inside of them, so they are of the crate.
         let one = crates.iter().find(|one| name.strip_suffix(".rs") == Some(&one.name));
         return one.map_or(Owner::Calls, |one| Owner::Crate(&one.name));
     }
@@ -113,8 +113,8 @@ fn code_of(program: &Program, crates: &[Crate], whose: Owner<'_>) -> u64 {
 }
 
 /// Without the calls that are only there to measure.
-fn size(program: &Program) -> Size {
-    let calls = code_of(program, &[], Owner::Calls);
+fn size(program: &Program, crates: &[Crate]) -> Size {
+    let calls = code_of(program, crates, Owner::Calls);
     Size { code: program.size.code - calls, ..program.size }
 }
 
@@ -122,7 +122,7 @@ fn is_panic(function: &Function) -> bool {
     ["core::panicking::panic_fmt", "rust_begin_unwind"].iter().any(|name| function.name.ends_with(name))
 }
 
-fn whole(program: &Program) -> Whole {
+fn whole(program: &Program, crates: &[Crate]) -> Whole {
     let stack = Stack::of(program, is_panic);
     let at = |address: u64| program.functions.iter().find(|function| function.address == address);
     let main = program.handlers.first().copied().unwrap_or_default();
@@ -142,5 +142,5 @@ fn whole(program: &Program) -> Whole {
     );
     let interrupts = handlers.iter().map(|address| stack.from(*address).after(ENTRY));
     let stack = interrupts.chain([task, panic]).fold(stack.from(main), |all, one| one.after(all.bytes));
-    Whole { size: size(program), future: program.largest_future, stack }
+    Whole { size: size(program, crates), future: program.largest_future, stack }
 }

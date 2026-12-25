@@ -26,7 +26,7 @@ pub fn read(root: &Path, folder: &Path) -> Result<Vec<Offer>, Box<dyn Error>> {
     while let Some(file) = files.pop() {
         let text = fs::read_to_string(root.join(&file)).map_err(|error| format!("{}: {error}", file.display()))?;
         let syntax = syn::parse_file(&text).map_err(|error| format!("{}: {error}", file.display()))?;
-        let mut reader = Reader { file: &file, offers: &mut offers, modules: Vec::new(), is_answer: false };
+        let mut reader = Reader { root, file: &file, offers: &mut offers, modules: Vec::new(), is_answer: false };
         reader.visit_file(&syntax);
         files.extend(reader.modules);
     }
@@ -34,6 +34,7 @@ pub fn read(root: &Path, folder: &Path) -> Result<Vec<Offer>, Box<dyn Error>> {
 }
 
 struct Reader<'a> {
+    root: &'a Path,
     file: &'a Path,
     offers: &'a mut Vec<Offer>,
     /// The files of the modules that this one has.
@@ -77,7 +78,9 @@ impl<'ast> Visit<'ast> for Reader<'_> {
             Some("lib" | "mod") | None => self.file.with_file_name(""),
             Some(_) => self.file.with_extension(""),
         };
-        self.modules.push(folder.join(format!("{}.rs", module.ident)));
+        let file = folder.join(format!("{}.rs", module.ident));
+        let is_there = self.root.join(&file).exists();
+        self.modules.push(if is_there { file } else { folder.join(module.ident.to_string()).join("mod.rs") });
     }
 
     fn visit_item_fn(&mut self, function: &'ast ItemFn) {
