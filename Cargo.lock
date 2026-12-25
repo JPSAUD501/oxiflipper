@@ -1108,6 +1108,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-cc1101"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "embedded-hal-async",
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-client"
 version = "0.1.0"
 dependencies = [
