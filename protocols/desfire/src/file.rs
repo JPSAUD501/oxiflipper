@@ -223,6 +223,7 @@ impl<'a> Lines<'a> {
                     (step == SETTINGS_LINES).then_some((of, NOT_READ, Data::Bytes(&bytes[..2])))
                 }
                 (Some(Command::Applications), true, _) => only((Of::Nothing, COUNT, Data::Number(0))),
+                (Some(Command::Applications), false, _) => only((Of::Scope(None), NOT_READ, Data::Bytes(&bytes[..2]))),
                 (_, _, Some(id)) => only((file(*id), NOT_READ, Data::Bytes(&bytes[..2]))),
                 (_, _, None) => only((of, NOT_READ, Data::Bytes(&bytes[..2]))),
             },
@@ -368,10 +369,9 @@ impl<'m> Loading<'m> {
 
     /// An application without files has no line that says so. One whose files are not known does.
     fn leave(&mut self) {
-        let is_unknown =
-            |gap: &[u8]| gap[0] == Command::Files as u8 || !matches!(Reason::of(gap[1]), Reason::Refused(_));
-        let has_gap = self.memory.now().any(|(kind, bytes)| kind == Kind::Gap && is_unknown(bytes));
-        if self.scope.is_some() && self.has(Kind::KeySettings) && !self.has(Kind::FileIds) && !has_gap {
+        let is_gap = |(kind, bytes): (Kind, &[u8])| kind == Kind::Gap && bytes[0] == Command::Files as u8;
+        let is_said = self.has(Kind::FileIds) || self.memory.now().any(is_gap);
+        if self.scope.is_some() && self.has(Kind::KeySettings) && !is_said {
             self.put(Kind::FileIds, &[]);
         }
     }
@@ -392,9 +392,13 @@ impl<'m> Loading<'m> {
         is_next
     }
 
-    fn read_not_read(&mut self, value: Value<'_>, file: Option<u8>) -> Result<bool, Error> {
+    /// Of the card itself, only the list can end this late.
+    fn read_not_read(&mut self, value: Value<'_>, file: Option<u8>, is_of_card: bool) -> Result<bool, Error> {
         let [command, reason] = value.bytes().all()?;
         let Some(command) = Command::of(command) else { return Ok(false) };
+        if is_of_card && command != Command::Applications {
+            return Ok(false);
+        }
         // The settings before this line were none, and this is why.
         let locked = [Command::KeySettings as u8, Status::NEEDS_KEY.0];
         if file.is_none()
@@ -424,7 +428,7 @@ impl<'m> Loading<'m> {
         }
         match name {
             FILES => self.grow(Kind::FileIds, part, value, !self.has(Kind::FileIds)),
-            NOT_READ => self.read_not_read(value, None),
+            NOT_READ => self.read_not_read(value, None, false),
             _ => self.read_settings(name, value),
         }
     }
@@ -444,7 +448,7 @@ impl<'m> Loading<'m> {
 
     fn read_file(&mut self, id: u8, name: &str, part: &Part<'_>, value: Value<'_>) -> Result<bool, Error> {
         if name == NOT_READ {
-            return self.read_not_read(value, Some(id));
+            return self.read_not_read(value, Some(id), false);
         }
         if name.is_empty() || name == PART {
             let is_of_last = File::last(self.memory.now()).is_some_and(|file| file.id() == id && file.data().is_none());
@@ -537,6 +541,7 @@ impl Load for Loading<'_> {
                     true
                 }
                 (Some(name), _) if self.scope.is_none() => self.read_scoped(name, part, value)?,
+                (Some(NOT_READ), _) => self.read_not_read(value, None, true)?,
                 (_, Some(rest)) => match rest.split_once(' ').and_then(|(id, name)| Some((scope(id)?, name))) {
                     Some((id, name)) if self.enter(id) => self.read_scoped(name, part, value)?,
                     _ => false,
@@ -550,18 +555,18 @@ impl Load for Loading<'_> {
     fn finish(&mut self) -> Result<(), Fault> {
         self.talk.finish()?;
         self.memory.undo();
-        self.leave();
+        // One that ends with what was lost, or had no room, has no more to answer for.
+        let last = self.memory.entries().last();
+        let is_cut = matches!(last, Some((Kind::Gap, bytes)) if !matches!(Reason::of(bytes[1]), Reason::Refused(_)));
+        if !is_cut {
+            self.leave();
+        }
         let ids = self.memory.entries().find_kind(Kind::ApplicationIds).unwrap_or_default().len();
         match ids.cmp(&(self.count.unwrap_or_default() as usize).saturating_mul(3)) {
             core::cmp::Ordering::Less => return Err(Fault::TooFew),
             core::cmp::Ordering::Greater => return Err(Fault::TooMany),
+            core::cmp::Ordering::Equal if is_cut => return Ok(()),
             core::cmp::Ordering::Equal => {}
-        }
-        // One that ends with what was lost, or had no room, has no more to answer for.
-        if let Some((Kind::Gap, &[_, reason, ..])) = self.memory.entries().last()
-            && !matches!(Reason::of(reason), Reason::Refused(_))
-        {
-            return Ok(());
         }
         let missing = self.memory.first_missing().map(|missing| match missing {
             Command::Version => "PICC Version",

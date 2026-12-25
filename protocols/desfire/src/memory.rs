@@ -301,12 +301,16 @@ impl<'m> Memory<'m> {
                 application = bytes.first_chunk().copied();
                 None
             }
-            (Kind::Gap, [command, reason, file @ ..]) => Some(Gap {
-                application,
-                file: file.first().copied(),
-                command: Command::of(*command)?,
-                reason: Reason::of(*reason),
-            }),
+            (Kind::Gap, [command, reason, file @ ..]) => {
+                let command = Command::of(*command)?;
+                Some(Gap {
+                    // The list is of the card, also when it ends early after one of them.
+                    application: application.filter(|_| command != Command::Applications),
+                    file: file.first().copied(),
+                    command,
+                    reason: Reason::of(*reason),
+                })
+            }
             _ => None,
         })
     }

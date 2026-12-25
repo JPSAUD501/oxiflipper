@@ -7,6 +7,7 @@
 //! export RUSTFLAGS="-C link-arg=--entry=_start -C target-cpu=cortex-m4"
 //! cargo build --locked --release --manifest-path tools/nfc-size/Cargo.toml --target-dir target/nfc-size \
 //!     --target thumbv7em-none-eabihf      # and --no-default-features --features a,files for a part of it
+//! # A family is a feature too, such as desfire, with readers, facts, writers, family-cards and family-files for its parts.
 //! size -A target/nfc-size/thumbv7em-none-eabihf/release/nfc-size    # .text and .rodata
 //! nm -S target/nfc-size/thumbv7em-none-eabihf/release/nfc-size | grep MEMORY    # the size of each state, in hex
 //! ```

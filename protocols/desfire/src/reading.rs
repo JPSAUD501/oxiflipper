@@ -131,7 +131,8 @@ impl<'m> Reading<'m> {
         if let Some(id) = self.application_id() {
             self.memory.put(Kind::Application, &id);
             self.is_open = false;
-            self.step = Step::KeySettings;
+            // Without room for it, the list is what was not read to its end.
+            self.step = if self.memory.is_full() { Step::Applications } else { Step::KeySettings };
         }
     }
 
@@ -185,8 +186,11 @@ impl<'m> Reading<'m> {
         }
     }
 
-    /// Takes a whole answer, and goes on when it is one.
+    /// Takes a whole answer, and goes on when it is one. One that did not fit is the last.
     fn learn(&mut self) {
+        if self.memory.is_full() {
+            return;
+        }
         let is_good = match self.step {
             Step::Version => {
                 // The kind of the chip: 1 is DESFire in every generation.

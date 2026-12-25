@@ -4,6 +4,8 @@
 
 mod common;
 
+use std::collections::BTreeMap;
+
 use common::{NUMBER, Read, Script, case, chip, read, save_again};
 use oxiflipper_nfc::air::Harm;
 use oxiflipper_nfc::blocks::{Application, Message, Work};
@@ -56,6 +58,12 @@ fn check(name: &str, read: &Read, room: usize) -> Result<(), TestCaseError> {
         .map(|(scope, _)| scope)
         .collect();
     prop_assert!(file.contains("Not Read"), "{}", file);
+    let mut keys: Vec<&str> = file.lines().filter_map(|line| line.split_once(": ")).map(|(key, _)| key).collect();
+    keys.retain(|key| !key.ends_with("Not Read"));
+    let count = keys.len();
+    keys.sort_unstable();
+    keys.dedup();
+    prop_assert_eq!(keys.len(), count, "{}", file);
     for line in file.lines().filter(|line| !line.contains("Not Read")) {
         let line = line.replacen(" Part: ", ": ", 1);
         let is_known = whole.lines().any(|other| other.starts_with(&line));
@@ -79,6 +87,42 @@ impl Application for Anything {
     fn resume(&mut self, _: &mut Message) -> Work {
         Work::Silence
     }
+}
+
+/// A card that has something else to say to some commands, or nothing.
+struct Stubborn {
+    card: Script,
+    says: BTreeMap<u8, Option<Vec<u8>>>,
+}
+
+impl Application for Stubborn {
+    fn chosen(&mut self) {
+        self.card.chosen();
+    }
+
+    fn command(&mut self, command: &[u8], answer: &mut Message) -> Work {
+        match self.says.get(&command[0]) {
+            Some(Some(says)) => {
+                answer.extend(says);
+                Work::Done
+            }
+            Some(None) => Work::Silence,
+            None => self.card.command(command, answer),
+        }
+    }
+
+    fn resume(&mut self, answer: &mut Message) -> Work {
+        self.card.resume(answer)
+    }
+}
+
+/// It refuses, or it has nothing there or too much, or it is silent.
+fn stubborn() -> impl Strategy<Value = BTreeMap<u8, Option<Vec<u8>>>> {
+    let command = prop::sample::select(&[0x6E, 0x45, 0x64, 0x6A, 0x5A, 0x6F, 0xF5, 0xBD, 0x6C, 0xBB]);
+    let refuses = prop::sample::select(&[0xAE, 0x9D, 0x1C]).prop_map(|status| Some(vec![status]));
+    let gives = (0..100_usize).prop_map(|count| Some(vec![0; count + 1]));
+    let says = prop_oneof![3 => refuses, 1 => Just(Some(vec![0])), 1 => gives, 1 => Just(None)];
+    prop::collection::btree_map(command, says, 0..5)
 }
 
 proptest! {
@@ -118,6 +162,20 @@ proptest! {
         let is_second = read.file.as_ref().is_some_and(|file| file.contains(&theirs));
         read.file = read.file.map(|file| file.replace(&theirs, "\nUID: 04 11 22 33 44 55 80\n"));
         check(NAMES[if is_second { 2 } else { 0 }], &read, ROOM)?;
+    }
+
+    /// Whatever a card does not give, the file of it opens again and says the same.
+    #[test]
+    fn a_stubborn_card_is_saved(
+        name in prop::sample::select(&NAMES),
+        says in stubborn(),
+        room in prop_oneof![Just(ROOM), 50..600_usize],
+    ) {
+        let mut card = chip(NUMBER, Stubborn { card: Script::of(&case(name)), says });
+        let read = read(&mut [&mut card], &mut vec![0; room], 20_000, |_| Harm::None);
+        prop_assert!(read.result.is_some());
+        let file = read.file.expect("it says its version");
+        prop_assert_eq!(save_again(file.as_bytes(), &mut vec![0; room]), Ok(file));
     }
 
     #[test]

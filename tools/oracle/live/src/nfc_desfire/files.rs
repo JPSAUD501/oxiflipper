@@ -14,6 +14,9 @@ use crate::tally::Tally;
 
 const NAMES: [&str; 3] = ["Cardholder name", "Application name", "Application label"];
 
+/// What is half a byte in the settings of the keys of a DESFire.
+const HALVES: [&str; 3] = [" Change Key ID", " Flags", " Max Keys"];
+
 /// The most letters that Momentum has room for in the names of an application.
 const LONGEST_NAME: usize = 16;
 
@@ -96,6 +99,9 @@ impl<'a> Pair<'a> {
             _ if is_own(line) => Some("only Momentum opens it, because it passes over the lines that are ours"),
             _ if is_glued(line) => Some("only Momentum opens it, and drops the letter after a colon without a space"),
             Fault::TooMany => Some("only Momentum opens it, and drops the bytes that are too many"),
+            Fault::OutOfRange if self.kind == "DESFire" && HALVES.iter().any(|key| key_of(line).ends_with(key)) => {
+                Some("only Momentum opens it, with a whole byte where a card only has a half")
+            }
             Fault::Missing("T0") => Some("only Momentum opens it, and drops what an ATS without its first byte says"),
             Fault::NotSwitch => Some("only Momentum opens it, and takes every word but one for false"),
             Fault::NotNumber if value.trim().starts_with(|letter: char| letter.is_ascii_digit()) => {
@@ -141,11 +147,13 @@ impl<'a> Pair<'a> {
         if self.kind == "EMV" && NAMES[1..].contains(&key_of(line)) && is_long {
             return Some("a name that is too long goes over what Momentum has after it");
         }
+        let moved = self.moved();
+        let is_in_place = |key: &str| self.has(key) && !moved.iter().any(|line| key_of(line) == key);
         let is_unlisted =
-            |line: &str| line.split_once(" File ").is_some_and(|(scope, _)| !self.has(&format!("{scope} File IDs")));
+            |line: &str| line.split_once(" File ").is_some_and(|(scope, _)| !is_in_place(&format!("{scope} File IDs")));
         let are_ours_alone = only_in(theirs, ours).next().is_none();
         (are_ours_alone && only_in(&of_both(ours), theirs).all(is_unlisted))
-            .then_some("only we have the files of an application without their list")
+            .then_some("only we have the files of an application whose list comes after them or not at all")
     }
 }
 
