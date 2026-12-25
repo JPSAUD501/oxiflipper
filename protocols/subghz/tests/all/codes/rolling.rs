@@ -311,7 +311,7 @@ fn whatever_security_plus_1_counts_to_is_what_it_sends() {
 /// Upstream checks the code before this one.
 #[test]
 fn a_damaged_code_of_somfy_keytis_is_not_heard() {
-    let code = Code::new(Protocol::SomfyKeytis, 80, 0xA453_537C_4B98_55).expect("it has these bits");
+    let code = Code::new(Protocol::SomfyKeytis, 80, 0x00A4_5353_7C4B_9855).expect("it has these bits");
     let code = code.with(Extra::Held(0));
     let new = |key| code.with_key(key).with_remote(&code.remote(&Secret::None).expect("it has one"), &Secret::None);
     let good = new(code.key()).expect("it can be made");
