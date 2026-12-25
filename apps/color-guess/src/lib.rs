@@ -8,19 +8,19 @@
 
 mod colors;
 mod draw;
+mod left;
 mod saved;
 mod words;
 
 use oxiflipper_design::{
     Action, Canvas, Content, Detail, Icon, Key, Line, List, Message, Picture, Row, Signal, Touch, View, step,
 };
-use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
-};
-use oxiflipper_table::GAME;
+use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, License, Origin, Scene, Step, Trouble, With};
+use oxiflipper_table::{GAME, Keeper, NotSaved};
 
-use colors::{Digits, Level, closeness, color, digits, distance};
+use colors::{Guess, Level, closeness, color, distance};
 use draw::{Around, draw};
+use left::Left;
 use saved::Settings;
 use words::{WORDS, Words};
 
@@ -28,11 +28,13 @@ const SECOND: u32 = 1_000;
 
 pub struct ColorGuess {
     settings: Settings,
+    /// Why the settings are not on the card.
     trouble: Option<Trouble>,
+    keeper: Keeper<Left>,
     /// Its place in [`Level::ALL`]. It is for the next color.
     level: usize,
     round: Round,
-    /// What the person last made, for as long as the app is open.
+    /// What the person last made.
     made: Guess,
     screen: Screen,
     /// The row of the first list.
@@ -51,16 +53,14 @@ struct Round {
     is_open: bool,
 }
 
-struct Guess {
-    digits: Digits,
-    /// The digit that Up and Down change.
-    at: usize,
-}
-
 enum Screen {
+    /// What the game is, as Momentum says it too when it opens.
+    Start,
     Home,
     Playing,
-    Paused { selected: usize },
+    Paused {
+        selected: usize,
+    },
     Found,
     Answer,
     Making,
@@ -74,7 +74,7 @@ enum Home {
     Level,
     Vibrate,
     Light,
-    NotSaved(Trouble),
+    NotSaved(NotSaved),
 }
 
 #[derive(Clone, Copy)]
@@ -94,23 +94,6 @@ enum Hint {
     Found,
     /// It is as far as before.
     Same,
-}
-
-impl Guess {
-    const NEW: Self = Self { digits: [0; 6], at: 0 };
-
-    /// Whether a digit is another one now.
-    fn touch(&mut self, key: Key) -> bool {
-        let count = self.digits.len();
-        match key {
-            Key::Left => self.at = (self.at + count - 1) % count,
-            Key::Right => self.at = (self.at + 1) % count,
-            Key::Up => self.digits[self.at] = (self.digits[self.at] + 1) % 16,
-            Key::Down => self.digits[self.at] = (self.digits[self.at] + 15) % 16,
-            Key::Ok | Key::Back => {}
-        }
-        matches!(key, Key::Up | Key::Down)
-    }
 }
 
 impl Round {
@@ -134,11 +117,12 @@ impl ColorGuess {
     /// What the light of the device shows: red, green and blue. None is that it is not for this app.
     ///
     /// Nothing asks for it yet, because an app has no way to the light. Until the kit has one, a person cannot see the
-    /// color, and this app cannot be played on a device.
+    /// color, and this app cannot be played on a device. While it is open the battery must not charge, as in Momentum: the
+    /// light that says so would mix with the color.
     pub fn light(&self) -> Option<[u8; 3]> {
         let color = match self.screen {
             _ if !self.settings.is_lit => return None,
-            Screen::Home => return None,
+            Screen::Start | Screen::Home => return None,
             Screen::Making => color(&self.made.digits),
             Screen::Playing | Screen::Paused { .. } | Screen::Found | Screen::Answer => self.round.color,
         };
@@ -149,9 +133,8 @@ impl ColorGuess {
     fn start(&mut self, with: &mut With<'_>) -> Change {
         let color = Level::ALL[self.level].color(self.round.color, with.random);
         // A guess is never right before the first key.
-        let digits = digits(if color == 0 { 0xFF_FF_FF } else { 0 });
-        self.round =
-            Round { level: self.level, color, guess: Guess { digits, at: 0 }, time: 0, since: with.now, is_open: true };
+        let guess = Guess::of(if color == 0 { 0xFF_FF_FF } else { 0 });
+        self.round = Round { level: self.level, color, guess, time: 0, since: with.now, is_open: true };
         (self.screen, self.home) = (Screen::Playing, 0);
         Change::Opened
     }
@@ -170,7 +153,7 @@ impl ColorGuess {
     fn play(&mut self, touch: Touch, with: &mut With<'_>) -> Change {
         self.round.count(with.now);
         let key = match touch {
-            Touch::Press(Key::Ok) | Touch::Hold(Key::Ok) => return self.pause_round(),
+            Touch::Press(Key::Ok) | Touch::Hold(Key::Ok) => return self.pause_round(with),
             Touch::Press(key) | Touch::Repeat(key) => key,
             _ => return Change::Stay,
         };
@@ -181,6 +164,7 @@ impl ColorGuess {
         let hint = match self.round.distance() {
             0 => {
                 (self.screen, self.round.is_open) = (Screen::Found, false);
+                self.keep(with);
                 Hint::Found
             }
             after if after < before => Hint::Closer,
@@ -190,9 +174,18 @@ impl ColorGuess {
         self.tell(&hint)
     }
 
-    fn pause_round(&mut self) -> Change {
+    fn pause_round(&mut self, with: &mut With<'_>) -> Change {
+        self.round.count(with.now);
         self.screen = Screen::Paused { selected: 0 };
+        self.keep(with);
         Change::Opened
+    }
+
+    /// What there is to go on with the next time.
+    fn keep(&mut self, with: &mut With<'_>) {
+        let Round { level, color, ref guess, time, is_open, .. } = self.round;
+        let round = is_open.then(|| left::Round { level, color, guess: colors::color(&guess.digits), time });
+        self.keeper.save(&Left { round, made: colors::color(&self.made.digits) }, with.files);
     }
 
     fn go_on(&mut self, with: &mut With<'_>) -> Change {
@@ -207,7 +200,7 @@ impl ColorGuess {
     }
 
     fn rows(&self) -> impl Iterator<Item = Home> + use<> {
-        let not_saved = self.trouble.map(Home::NotSaved);
+        let not_saved = self.trouble.map(NotSaved::Card).or(self.keeper.not_saved()).map(Home::NotSaved);
         let go_on = self.round.is_open.then_some(Home::GoOn);
         let always = [Home::Guess, Home::Make, Home::Level, Home::Vibrate, Home::Light];
         go_on.into_iter().chain(always).chain(not_saved)
@@ -252,6 +245,7 @@ impl ColorGuess {
             Choice::Level if is_changed => self.change_level(touch),
             Choice::Answer if is_ok => {
                 (self.screen, self.round.is_open) = (Screen::Answer, false);
+                self.keep(with);
                 Change::Opened
             }
             _ => {
@@ -273,10 +267,7 @@ impl ColorGuess {
                 show(Row::new(words.vibrate, change).detail(Detail::Switch(self.settings.vibrates)));
             }
             Some(Home::Light) => show(Row::new(words.light, change).detail(Detail::Switch(self.settings.is_lit))),
-            Some(Home::NotSaved(trouble)) => {
-                let why = Fault::Card(trouble).message(language).heading;
-                show(Row::fact(GAME.of(language).not_saved, why));
-            }
+            Some(Home::NotSaved(not_saved)) => show(not_saved.row(language)),
             None => {}
         };
         let list = List { count: self.rows().count(), selected: self.home, row: &row, empty: None };
@@ -329,25 +320,33 @@ impl App for ColorGuess {
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
+        Scene { name: "the first list", card: Card::In(&[]), steps: &[OK] },
+        Scene { name: "as a round begins", card: Card::In(&[]), steps: &[OK, OK] },
         Scene { name: "a guess", card: Card::In(&[]), steps: GUESS },
         Scene { name: "a guess with the light off", card: DARK, steps: GUESS },
-        Scene { name: "back in a round", card: Card::In(&[]), steps: &[OK, BACK] },
-        Scene { name: "the answer", card: Card::In(&[]), steps: &[OK, UP, BACK, UP, OK] },
+        Scene { name: "back in a round", card: Card::In(&[]), steps: &[OK, OK, BACK] },
+        Scene { name: "the answer", card: Card::In(&[]), steps: &[OK, OK, UP, BACK, UP, OK] },
         Scene { name: "found", card: Card::In(&[]), steps: FOUND },
-        Scene { name: "with a round to go on with", card: Card::In(&[]), steps: &[OK, BACK, BACK] },
+        Scene { name: "with a round to go on with", card: Card::In(&[]), steps: &[OK, OK, BACK, BACK] },
         Scene { name: "a color of their own", card: Card::In(&[]), steps: MAKE },
-        Scene { name: "settings that are not saved", card: Card::Out, steps: &[UP, OK, UP, UP] },
+        Scene { name: "a color of their own with the light off", card: DARK, steps: &[OK, DOWN, OK] },
+        Scene { name: "settings that are not saved", card: Card::Out, steps: &[OK, UP, OK, UP, UP] },
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
+        let (left, keeper) = Keeper::<Left>::open(with.files);
+        let is_open = left.round.is_some();
+        let left::Round { level, color, guess, time } =
+            left.round.unwrap_or(left::Round { level: 0, color: 0, guess: 0, time: 0 });
         Self {
             settings: saved::read(with.files),
             trouble: None,
+            keeper,
             // As in Momentum.
             level: Level::Normal as usize,
-            round: Round { level: 0, color: 0, guess: Guess::NEW, time: 0, since: with.now, is_open: false },
-            made: Guess::NEW,
-            screen: Screen::Home,
+            round: Round { level, color, guess: Guess::of(guess), time, since: with.now, is_open },
+            made: Guess::of(left.made),
+            screen: Screen::Start,
             home: 0,
         }
     }
@@ -355,37 +354,40 @@ impl App for ColorGuess {
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let words = WORDS.of(language);
         let round = &self.round;
-        let mut tell = |icon, heading: &str, body: Line| {
-            let message = Message { picture: Picture::Icon(icon), heading, body: body.as_str(), progress: None };
+        let note = if self.settings.is_lit { words.light_on } else { words.light_off };
+        let mut tell = |icon, heading: &str, body: &str, then: &str| {
+            let message = Message { picture: Picture::Icon(icon), heading, body, progress: None };
             let view = View::new(words.title, Content::Message(message));
-            show(&View { action: Some(Action::press(words.another)), ..view });
+            show(&View { action: Some(Action::press(then)), ..view });
         };
         match self.screen {
+            Screen::Start => tell(Icon::Light, words.what, words.how, words.begin),
             Screen::Home => self.show_home(language, show),
             Screen::Paused { selected } => self.show_options(selected, language, show),
             Screen::Found => {
                 let (color, time) = (written(round.color), round.time());
                 let body = format_args!("{} {} {}", color.as_str(), words.in_time, time.as_str());
-                tell(Icon::Check, words.found, Line::from_format(body));
+                tell(Icon::Check, words.found, Line::from_format(body).as_str(), words.another);
             }
             Screen::Answer => {
-                let body = Line::from_format(format_args!("{} {}%", words.close, closeness(round.distance())));
-                tell(Icon::Eye, written(round.color).as_str(), body);
+                let closeness = closeness(round.distance());
+                let body = Line::from_format(format_args!("{} {closeness}% {}", words.guess_was, words.close));
+                tell(Icon::Eye, written(round.color).as_str(), body.as_str(), words.another);
             }
             Screen::Playing => {
                 let closeness = closeness(round.distance());
-                let note = if self.settings.is_lit { words.levels[round.level] } else { words.light_off };
                 let time = round.time();
-                let around = Around::Round { time: time.as_str(), closeness, note };
+                let around = Around::Round { time: time.as_str(), level: words.levels[round.level], closeness, note };
                 let picture =
                     |canvas: &mut Canvas<'_>| draw(&round.guess.digits, round.guess.at, &around, words, canvas);
                 let guess = written(color(&round.guess.digits));
-                let title = Line::from_format(format_args!("{} {closeness}%", guess.as_str()));
+                let title = Line::from_format(format_args!("{} {closeness}% {}", guess.as_str(), words.close));
                 show(&View::new(title.as_str(), Content::Drawing(&picture)));
             }
             Screen::Making => {
-                let picture =
-                    |canvas: &mut Canvas<'_>| draw(&self.made.digits, self.made.at, &Around::Making, words, canvas);
+                let picture = |canvas: &mut Canvas<'_>| {
+                    draw(&self.made.digits, self.made.at, &Around::Making { note }, words, canvas)
+                };
                 show(&View::new(written(color(&self.made.digits)).as_str(), Content::Drawing(&picture)));
             }
         }
@@ -393,6 +395,11 @@ impl App for ColorGuess {
 
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         match self.screen {
+            Screen::Start if is_ok => {
+                self.screen = Screen::Home;
+                Change::Opened
+            }
+            Screen::Start => Change::Stay,
             Screen::Home => self.touch_home(touch, is_ok, with),
             Screen::Playing => self.play(touch, with),
             Screen::Paused { selected } => self.touch_options(selected, touch, is_ok, with),
@@ -410,13 +417,11 @@ impl App for ColorGuess {
 
     fn back(&mut self, with: &mut With<'_>) -> Option<Change> {
         match self.screen {
-            Screen::Home => return None,
-            Screen::Playing => {
-                self.round.count(with.now);
-                return Some(self.pause_round());
-            }
+            Screen::Start | Screen::Home => return None,
+            Screen::Playing => return Some(self.pause_round(with)),
             _ => self.screen = Screen::Home,
         }
+        self.keep(with);
         Some(Change::Returned)
     }
 
@@ -432,8 +437,7 @@ impl App for ColorGuess {
 
     fn pause(&mut self, with: &mut With<'_>) {
         if matches!(self.screen, Screen::Playing) {
-            self.round.count(with.now);
-            self.pause_round();
+            self.pause_round(with);
         }
     }
 
@@ -442,6 +446,8 @@ impl App for ColorGuess {
         if self.trouble.is_some() {
             self.save(with);
         }
+        self.pause(with);
+        self.keep(with);
     }
 
     /// The person looks at the light, and not at the keys.
@@ -459,8 +465,8 @@ const BACK: Step = Step::Press(Key::Back);
 const UP: Step = Step::Press(Key::Up);
 const DOWN: Step = Step::Press(Key::Down);
 const RIGHT: Step = Step::Press(Key::Right);
-const GUESS: &[Step] = &[OK, DOWN, DOWN, RIGHT, UP, RIGHT, UP, UP, UP, UP, RIGHT, DOWN, DOWN, DOWN, RIGHT, DOWN];
+const GUESS: &[Step] = &[OK, OK, DOWN, DOWN, RIGHT, UP, RIGHT, UP, UP, UP, UP, RIGHT, DOWN, DOWN, DOWN, RIGHT, DOWN];
 /// The first color of a scene is 00E090.
 const FOUND: &[Step] =
-    &[OK, RIGHT, RIGHT, DOWN, DOWN, RIGHT, RIGHT, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, Step::Wait(2_000)];
-const MAKE: &[Step] = &[DOWN, OK, DOWN, RIGHT, DOWN, RIGHT, UP, UP, UP, UP, UP, UP, RIGHT, DOWN, DOWN, RIGHT];
+    &[OK, OK, RIGHT, RIGHT, DOWN, DOWN, RIGHT, RIGHT, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, Step::Wait(2_000)];
+const MAKE: &[Step] = &[OK, DOWN, OK, DOWN, RIGHT, DOWN, RIGHT, UP, UP, UP, UP, UP, UP, RIGHT, DOWN, DOWN, RIGHT];

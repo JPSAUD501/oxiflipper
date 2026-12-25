@@ -39,6 +39,16 @@ fn the_money_is_there_the_next_time() {
     assert!(next.draw() == list);
 }
 
+/// Nobody pressed Back before the power went away.
+#[test]
+fn a_spin_is_on_the_card_as_soon_as_the_reels_stop() {
+    let mut stage = stage(Slot::new(Card::In(&[])));
+    stage.press(Key::Ok);
+    stage.wait(4_000);
+    let game = stage.slot().text("game.txt").expect("a game");
+    assert!(game.ends_with("Money: 1900\nSixths: 0\nBet: 300\n"), "{game}");
+}
+
 #[test]
 fn a_game_that_began_with_no_card_goes_on_one_but_not_over_another_game() {
     let play = |card: Card| {

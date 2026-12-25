@@ -12,9 +12,9 @@ mod words;
 
 use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Page, Row, Scroll, Touch, View, step};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Random, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Group, Language, License, Origin, Random, Scene, Step, Trouble, With,
 };
-use oxiflipper_table::GAME;
+use oxiflipper_table::{GAME, Keeper, NotSaved};
 
 use game::{BOXES, DICE, GOAL, Game, ROLLS};
 use words::{WORDS, Words};
@@ -25,15 +25,13 @@ const TUMBLES: u8 = 4;
 
 pub struct Yatzee {
     game: Game,
+    keeper: Keeper<Game>,
     /// The die that OK is for.
     die: usize,
     tumble: Option<Tumble>,
     screen: Screen,
     best: u16,
-    /// What is on the card is not what is here.
-    has_changed: bool,
-    /// Whether the card was asked for a game. One that nobody saw is not written over.
-    knows_card: bool,
+    /// Why the best total is not on the card.
     trouble: Option<Trouble>,
 }
 
@@ -60,7 +58,7 @@ enum Entry {
     Bonus,
     Best,
     Rules,
-    NotSaved(Trouble),
+    NotSaved(NotSaved),
 }
 
 fn face(random: &mut Random) -> u8 {
@@ -87,7 +85,6 @@ impl Yatzee {
         if !self.game.roll(|| face(with.random)) {
             return Change::Stay;
         }
-        self.has_changed = true;
         let faces = [(); DICE].map(|()| face(with.random));
         self.tumble = Some(Tumble { faces, left: TUMBLES - 1, next: with.now.wrapping_add(TUMBLE) });
         Change::Moved
@@ -112,7 +109,7 @@ impl Yatzee {
         if !self.game.score(at) {
             return Change::Stay;
         }
-        (self.die, self.has_changed, self.screen) = (0, true, Screen::Dice);
+        (self.die, self.screen) = (0, Screen::Dice);
         if self.game.is_over() {
             let before = self.best;
             self.keep_best(with);
@@ -136,25 +133,14 @@ impl Yatzee {
         if self.trouble.is_some() {
             self.keep_best(with);
         }
-        if !self.has_changed || self.trouble.is_some() {
-            return;
-        }
-        let found = if self.knows_card { Ok(None) } else { saved::game(with.files) };
         // One that is over is not there when the app opens again.
         let game = if self.game.is_over() { &Game::NEW } else { &self.game };
-        let result = match found {
-            Ok(None) => saved::save_game(with.files, game).map(|()| self.knows_card = true),
-            // It began on another day, with this card in, and is not lost to one that began without it.
-            Ok(Some(_)) => Ok(()),
-            Err(trouble) => Err(trouble),
-        };
-        self.trouble = result.err();
-        self.has_changed = self.trouble.is_some();
+        self.keeper.save(game, with.files);
     }
 
     fn entries(&self) -> impl Iterator<Item = Entry> + use<> {
         let is_over = self.game.is_over();
-        let not_saved = self.trouble.map(Entry::NotSaved);
+        let not_saved = self.trouble.map(NotSaved::Card).or(self.keeper.not_saved()).map(Entry::NotSaved);
         let first = if is_over { None } else { Some(Entry::GoOn) };
         let bonus = is_over.then_some(Entry::Bonus);
         let start = first.into_iter().chain([Entry::NewGame, Entry::Total]).chain(bonus);
@@ -176,7 +162,6 @@ impl Yatzee {
                 // The person keeps what they see, so the dice lie still from here on.
                 self.tumble = None;
                 self.game.keep(self.die);
-                self.has_changed = true;
                 Change::Moved
             }
             Touch::Press(Key::Left | Key::Right) | Touch::Repeat(Key::Left | Key::Right) if self.game.can_keep() => {
@@ -195,7 +180,7 @@ impl Yatzee {
                 Change::Returned
             }
             Some(Entry::NewGame) => {
-                (self.game, self.die, self.screen, self.has_changed) = (Game::NEW, 0, Screen::Dice, true);
+                (self.game, self.die, self.screen) = (Game::NEW, 0, Screen::Dice);
                 self.keep(with);
                 Change::Opened
             }
@@ -242,9 +227,7 @@ impl Yatzee {
             Some(Entry::Bonus) => show(Row::fact(words.bonus, number(self.game.bonus()).as_str())),
             Some(Entry::Best) => show(Row::fact(around.best, number(self.best).as_str())),
             Some(Entry::Rules) => show(Row::new(words.rules, Action::press(words.read))),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(around.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(not_saved)) => show(not_saved.row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -295,16 +278,14 @@ impl App for Yatzee {
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        // With no card there is still a game. It is only said when there is something to keep.
-        let game = saved::game(with.files);
+        let (game, keeper) = Keeper::open(with.files);
         Self {
-            knows_card: game.is_ok(),
-            game: game.unwrap_or(None).unwrap_or(Game::NEW),
+            game,
+            keeper,
             die: 0,
             tumble: None,
             screen: Screen::Dice,
             best: saved::best(with.files).unwrap_or(0),
-            has_changed: false,
             trouble: None,
         }
     }

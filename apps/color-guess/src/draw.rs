@@ -7,34 +7,47 @@ use crate::{colors::Digits, words::Words};
 
 /// What is around the digits.
 pub enum Around<'a> {
-    /// A round: how long it goes on, how close the guess is, and what there is to say about it.
-    Round { time: &'a str, closeness: u32, note: &'a str },
-    /// A color of their own, with its red, green and blue as people write them elsewhere.
-    Making,
+    /// A round: how long it goes on, its level, how close the guess is, and where the color is.
+    Round { time: &'a str, level: &'a str, closeness: u32, note: &'a str },
+    /// A color of their own, with its red, green and blue as people write them elsewhere, and where to see it.
+    Making { note: &'a str },
 }
 
 pub fn draw(digits: &Digits, at: usize, around: &Around<'_>, words: &Words, canvas: &mut Canvas<'_>) {
     let mut room = canvas.area();
     let is_portrait = canvas.is_portrait();
     match around {
-        Around::Round { time, closeness, note } => {
+        Around::Round { time, level, closeness, note } => {
             let foot = draw_foot(canvas, &[(Mark::Ok, words.options)]);
             room.height = foot;
-            let line = room.take_top(ROW);
-            let close = Line::from_format(format_args!("{closeness}%"));
+            let mut line = room.take_top(ROW);
+            let close = Line::from_format(format_args!("{closeness}% {}", words.close));
             canvas.write(time, 2, line.y + 2, Align::Left, Weight::Regular);
-            canvas.write(close.as_str(), line.width - 2, line.y + 2, Align::Right, Weight::Bold);
             if is_portrait {
+                canvas.write(level, line.width - 2, line.y + 2, Align::Right, Weight::Regular);
+                line = room.take_top(ROW);
+                canvas.write(close.as_str(), line.width / 2, line.y + 2, Align::Center, Weight::Bold);
                 let line = room.take_bottom(2 * LINE + 2).inset(1, 0);
                 canvas.write_lines(*note, line, Align::Center, Weight::Regular);
             } else {
+                let right = line.width - 2;
+                canvas.write(close.as_str(), right, line.y + 2, Align::Right, Weight::Bold);
+                // In the middle of what the other two leave free, so that it does not move with the time.
+                let middle = (Weight::Regular.width("00:00") + right - Weight::Bold.width(close.as_str())) / 2;
+                canvas.write(level, middle, line.y + 2, Align::Center, Weight::Regular);
                 canvas.write(note, 2, foot + 3, Align::Left, Weight::Regular);
             }
         }
-        Around::Making => {
+        Around::Making { note } => {
             let line = room.take_top(ROW);
-            let (x, align) = if is_portrait { (line.width / 2, Align::Center) } else { (2, Align::Left) };
-            canvas.write(words.your_color, x, line.y + 2, align, Weight::Bold);
+            if is_portrait {
+                canvas.write(words.your_color, line.width / 2, line.y + 2, Align::Center, Weight::Bold);
+                let line = room.take_bottom(2 * LINE + 2).inset(1, 0);
+                canvas.write_lines(*note, line, Align::Center, Weight::Regular);
+            } else {
+                canvas.write(words.your_color, 2, line.y + 2, Align::Left, Weight::Bold);
+                canvas.write(note, 2, canvas.height() - ROW + 2, Align::Left, Weight::Regular);
+            }
         }
     }
 
@@ -64,7 +77,7 @@ pub fn draw(digits: &Digits, at: usize, around: &Around<'_>, words: &Words, canv
     for (part, pair) in digits.chunks(2).enumerate() {
         let value = Line::from_format(format_args!("{}", pair[0] * 16 + pair[1]));
         let said = match around {
-            Around::Making => value.as_str(),
+            Around::Making { .. } => value.as_str(),
             // Whole words do not fit beside each other in portrait.
             Around::Round { .. } if is_portrait => words.short_parts[part],
             Around::Round { .. } => words.parts[part],

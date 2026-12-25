@@ -38,12 +38,8 @@ pub fn draw(app: &MultiDice, words: &Words, canvas: &mut Canvas<'_>) {
     }
     match (kind, fell) {
         (Kind::Die(faces), fell) => {
-            let mut dice = [None; MOST as usize];
-            if let Some(Fell::Dice(fallen)) = fell {
-                dice = fallen;
-            }
-            let count = if fell.is_some() { dice.iter().flatten().count() } else { app.count.into() };
-            draw_dice(&dice[..count], faces, app.rolling.is_none(), canvas, room);
+            let dice = if let Some(Fell::Dice(dice)) = fell { dice } else { [None; MOST as usize] };
+            draw_dice(&dice[..app.count.into()], faces, app.rolling.is_none(), canvas, room);
         }
         (Kind::War, fell) => {
             let cards = if let Some(Fell::Cards(cards)) = fell { cards.map(Some) } else { [None; 2] };
@@ -165,7 +161,7 @@ fn draw_cards(cards: [Option<Card>; 2], app: &MultiDice, words: &Words, canvas: 
             }
             None => canvas.outline(card.inset(3, 3)),
         }
-        let won = Line::from_format(format_args!("{}", app.score[place]));
+        let won = Line::from_format(format_args!("{}", app.score.0[place]));
         let score = Area::new(card.right() + 2, card.y, half.right() - card.right() - 2, HEIGHT);
         if numerals_width(won.as_str()) <= score.width {
             let digits = score.center(numerals_width(won.as_str()), NUMERAL_HEIGHT);

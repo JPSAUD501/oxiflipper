@@ -11,14 +11,15 @@ mod saved;
 mod words;
 
 use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Page, Row, Scroll, Touch, View, step};
-use oxiflipper_kit::{About, App, Both, Card, Change, Fault, Group, Language, Origin, Scene, Step, Trouble, With};
-use oxiflipper_table::GAME;
+use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, Origin, Scene, Step, Trouble, With};
+use oxiflipper_table::{GAME, Keeper, NotSaved};
 
 use game::{BET_STEP, Game, PARTS, PICTURE, REELS, Spin, Symbol, lasts};
 use words::{WORDS, Words};
 
 pub struct SlotMachine {
     game: Game,
+    keeper: Keeper<Game>,
     /// The one that turns, or the last one.
     spin: Option<Spin>,
     /// What each reel shows once it stands still, and what was there before the spin.
@@ -34,10 +35,7 @@ pub struct SlotMachine {
     /// How often Up or Down said that it is still down.
     repeats: u32,
     screen: Screen,
-    /// What is on the card is not what is here.
-    has_changed: bool,
-    /// Whether the card was asked for a game. One that nobody saw is not written over.
-    knows_card: bool,
+    /// Why the best win is not on the card.
     trouble: Option<Trouble>,
 }
 
@@ -54,7 +52,7 @@ enum Entry {
     Prizes,
     Money,
     Best,
-    NotSaved(Trouble),
+    NotSaved(NotSaved),
 }
 
 impl SlotMachine {
@@ -98,7 +96,7 @@ impl SlotMachine {
 
     fn start(&mut self, with: &mut With<'_>) -> Change {
         if self.is_over() {
-            return self.new_game();
+            return self.new_game(with);
         }
         let Some(spin) = self.game.spin(with.random) else { return Change::Stay };
         self.before = self.reels;
@@ -106,7 +104,7 @@ impl SlotMachine {
             *reel = symbol.unwrap_or(*reel);
         }
         (self.spin, self.turning, self.since) = (Some(spin), Some(0), with.now);
-        (self.is_new_best, self.has_changed) = (false, true);
+        self.is_new_best = false;
         Change::Moved
     }
 
@@ -120,12 +118,15 @@ impl SlotMachine {
             (self.best, self.is_new_best) = (win, true);
             self.keep_best(with);
         }
+        self.keep(with);
     }
 
     fn keep_best(&mut self, with: &mut With<'_>) {
         // The card that is in now may have a better one.
         let result = saved::best(with.files).and_then(|kept| {
-            self.best = self.best.max(kept);
+            if kept > self.best {
+                (self.best, self.is_new_best) = (kept, false);
+            }
             if self.best > kept { saved::save_best(with.files, self.best) } else { Ok(()) }
         });
         self.trouble = result.err();
@@ -135,30 +136,19 @@ impl SlotMachine {
         if self.trouble.is_some() {
             self.keep_best(with);
         }
-        if !self.has_changed || self.trouble.is_some() {
-            return;
-        }
-        let result = if self.knows_card { Ok(None) } else { saved::game(with.files) };
-        let is_free = matches!(result, Ok(None));
-        self.trouble = match result {
-            Ok(None) => saved::save_game(with.files, &self.game).err(),
-            // It is of another time, with this card in, and is not lost to one that began without it.
-            Ok(Some(_)) => None,
-            Err(trouble) => Some(trouble),
-        };
-        self.has_changed = self.trouble.is_some();
-        self.knows_card |= is_free && self.trouble.is_none();
+        self.keeper.save(&self.game, with.files);
     }
 
-    fn new_game(&mut self) -> Change {
+    fn new_game(&mut self, with: &mut With<'_>) -> Change {
         (self.game, self.spin, self.is_new_best) = (Game::NEW, None, false);
-        (self.screen, self.has_changed) = (Screen::Machine, true);
+        self.screen = Screen::Machine;
+        self.keep(with);
         Change::Opened
     }
 
     fn entries(&self) -> impl Iterator<Item = Entry> + use<> {
         let go_on = (!self.is_over()).then_some(Entry::GoOn);
-        let not_saved = self.trouble.map(Entry::NotSaved);
+        let not_saved = self.trouble.map(NotSaved::Card).or(self.keeper.not_saved()).map(Entry::NotSaved);
         let always = [Entry::NewGame, Entry::Prizes, Entry::Money, Entry::Best];
         go_on.into_iter().chain(always).chain(not_saved)
     }
@@ -198,7 +188,6 @@ impl SlotMachine {
         if self.game.bet == before {
             return Change::Stay;
         }
-        self.has_changed = true;
         Change::Moved
     }
 
@@ -213,7 +202,7 @@ impl SlotMachine {
                 self.screen = Screen::Machine;
                 Change::Returned
             }
-            Some(Entry::NewGame) => self.new_game(),
+            Some(Entry::NewGame) => self.new_game(with),
             Some(Entry::Prizes) => {
                 self.screen = Screen::Prizes(Scroll::default());
                 Change::Opened
@@ -243,9 +232,7 @@ impl SlotMachine {
                 show(clear.detail(Detail::Text(best.as_str().into())));
             }
             Some(Entry::Best) => show(Row::fact(game.best, "0")),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(game.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(not_saved)) => show(not_saved.row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -284,11 +271,10 @@ impl App for SlotMachine {
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        // With no card there is still a game. It is only said when there is something to keep.
-        let game = saved::game(with.files);
+        let (game, keeper) = Keeper::open(with.files);
         Self {
-            knows_card: game.is_ok(),
-            game: game.unwrap_or(None).unwrap_or(Game::NEW),
+            game,
+            keeper,
             spin: None,
             reels: [Symbol::PlainTwo; REELS],
             before: [Symbol::PlainTwo; REELS],
@@ -298,7 +284,6 @@ impl App for SlotMachine {
             is_new_best: false,
             repeats: 0,
             screen: Screen::Machine,
-            has_changed: false,
             trouble: None,
         }
     }

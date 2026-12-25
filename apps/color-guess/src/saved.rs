@@ -23,25 +23,32 @@ impl Default for Settings {
 }
 
 /// As Momentum reads it: any version from the first one on, whatever the file is called inside, and only a 1 is on.
-/// What is not there, or is not a number, is as it is at the first start. The fields may be in any order, which
-/// Momentum does not take.
+/// What is not there, or is not a number, is as it is at the first start, and of a field that is there twice the first
+/// one counts. The fields may be in any order, which Momentum does not take.
 pub fn read(files: &mut dyn Files) -> Settings {
-    let mut settings = Settings::default();
-    let (mut has_type, mut version) = (false, 0);
+    let (mut has_type, mut version) = (false, None);
+    let (mut vibrates, mut is_lit, mut saves) = (None, None, None);
     let result = read_lines::<96>(files, FILE, |part| {
         let Some(field) = part.field else { return Ok(()) };
         has_type |= field.key == "Filetype";
-        let Ok(value) = field.value.numbers::<u32>().one() else { return Ok(()) };
-        match field.key {
-            "Version" => version = value,
-            "Haptic" => settings.vibrates = value == 1,
-            "Led" => settings.is_lit = value == 1,
-            "SaveSettings" => settings.saves = value != 0,
-            _ => {}
-        }
+        let known = match field.key {
+            "Version" => &mut version,
+            "Haptic" => &mut vibrates,
+            "Led" => &mut is_lit,
+            "SaveSettings" => &mut saves,
+            _ => return Ok(()),
+        };
+        known.get_or_insert(field.value.numbers::<u32>().one().ok());
         Ok(())
     });
-    if result.is_ok() && has_type && version >= VERSION { settings } else { Settings::default() }
+    if result.is_err() || !has_type || version.flatten().is_none_or(|version| version < VERSION) {
+        return Settings::default();
+    }
+    Settings {
+        vibrates: vibrates.flatten().unwrap_or(1) == 1,
+        is_lit: is_lit.flatten().unwrap_or(1) == 1,
+        saves: saves.flatten().unwrap_or(1) != 0,
+    }
 }
 
 pub fn save(files: &mut dyn Files, settings: Settings) -> Result<(), Trouble> {

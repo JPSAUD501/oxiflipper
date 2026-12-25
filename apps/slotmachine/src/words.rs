@@ -47,7 +47,8 @@ pub const WORDS: Both<Words> = Both {
                 Four alike: all of it\n\
                 Two pairs win both. You also get the bet back.\n\
                 The dark x2 and the clear one are not alike.\n\
-                The best is the highest win of a single spin.",
+                The best is the highest win of a single spin.\n\
+                There is no more money than 9999999.",
     },
     portuguese: Words {
         name: "Caça-níquel",
@@ -71,6 +72,7 @@ pub const WORDS: Both<Words> = Both {
                 Quatro iguais: tudo\n\
                 Dois pares ganham os dois. A aposta também volta.\n\
                 O x2 escuro e o claro não são iguais.\n\
-                O recorde é o maior prêmio de um só giro.",
+                O recorde é o maior prêmio de um só giro.\n\
+                Não há mais dinheiro que 9999999.",
     },
 };

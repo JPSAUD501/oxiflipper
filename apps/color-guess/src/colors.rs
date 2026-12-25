@@ -2,10 +2,36 @@
 
 //! The colors that are asked for, and how close a guess is to one.
 
+use oxiflipper_design::Key;
 use oxiflipper_kit::Random;
 
 /// Six digits, from the first one of the red to the last one of the blue.
 pub type Digits = [u8; 6];
+
+pub struct Guess {
+    pub digits: Digits,
+    /// The digit that Up and Down change.
+    pub at: usize,
+}
+
+impl Guess {
+    pub fn of(color: u32) -> Self {
+        Self { digits: core::array::from_fn(|at| (color >> (20 - 4 * at) & 0xF) as u8), at: 0 }
+    }
+
+    /// Whether a digit is another one now.
+    pub fn touch(&mut self, key: Key) -> bool {
+        let count = self.digits.len();
+        match key {
+            Key::Left => self.at = (self.at + count - 1) % count,
+            Key::Right => self.at = (self.at + 1) % count,
+            Key::Up => self.digits[self.at] = (self.digits[self.at] + 1) % 16,
+            Key::Down => self.digits[self.at] = (self.digits[self.at] + 15) % 16,
+            Key::Ok | Key::Back => {}
+        }
+        matches!(key, Key::Up | Key::Down)
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Level {
@@ -35,10 +61,6 @@ impl Level {
 
 pub fn color(digits: &Digits) -> u32 {
     digits.iter().fold(0, |color, digit| color << 4 | u32::from(*digit))
-}
-
-pub fn digits(color: u32) -> Digits {
-    core::array::from_fn(|at| (color >> (20 - 4 * at) & 0xF) as u8)
 }
 
 /// How far two colors are from each other: the sum of the distances of their red, green and blue.
@@ -99,15 +121,23 @@ mod tests {
         let mut count = 0;
         for case in golden.cases().iter().filter(|case| case.name().starts_with("round")) {
             let wanted = parsed(case.get("color"));
-            let (mut guess, mut is_first) = (0, true);
+            let (mut guess, mut is_first) = (Guess::of(0), true);
             for line in case.all("key") {
                 let parts: Vec<&str> = line.split(' ').collect();
                 let [key, now, close, felt] = parts[..] else { panic!("{line}") };
-                let before = distance(wanted, std::mem::replace(&mut guess, parsed(now)));
-                let after = distance(wanted, guess);
-                if !matches!(key, "u" | "d") {
+                let key = match key {
+                    "u" => Key::Up,
+                    "d" => Key::Down,
+                    "l" => Key::Left,
+                    _ => Key::Right,
+                };
+                let before = distance(wanted, color(&guess.digits));
+                let has_changed = guess.touch(key);
+                assert_eq!(color(&guess.digits), parsed(now), "{line}");
+                if !has_changed {
                     continue;
                 }
+                let after = distance(wanted, color(&guess.digits));
                 let close: u32 = close.trim_end_matches('%').parse().expect("a number");
                 assert_eq!(closeness(after), if after > 0 { close.min(99) } else { close }, "{line}");
                 // Momentum compares what it shows, so it misses the smallest steps, and says that the first one is

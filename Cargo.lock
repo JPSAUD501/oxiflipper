@@ -1823,6 +1823,7 @@ name = "oxiflipper-multi-dice"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
