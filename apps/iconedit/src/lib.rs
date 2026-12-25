@@ -494,14 +494,17 @@ impl IconEdit {
         match self.format(way, frames) {
             Some(format) if is_ok && way == Way::Save => self.save(format, frames, false, with),
             Some(format) if is_ok => self.go_to(Screen::Typing { format, frames, selected: 0 }),
-            None if is_ok || matches!(touch, Touch::Press(Key::Left | Key::Right)) => {
+            None if is_ok
+                || matches!(touch, Touch::Press(Key::Left | Key::Right) | Touch::Repeat(Key::Left | Key::Right)) =>
+            {
                 let last = self.album.count() - 1;
+                let is_back = matches!(touch, Touch::Press(Key::Left) | Touch::Repeat(Key::Left));
                 // All of them come before the first one.
-                let frames = match (frames, touch) {
-                    (Frames::All, Touch::Press(Key::Left)) => Frames::One(last),
-                    (Frames::All, _) => Frames::One(0),
-                    (Frames::One(0), Touch::Press(Key::Left)) => Frames::All,
-                    (Frames::One(at), Touch::Press(Key::Left)) => Frames::One(at - 1),
+                let frames = match (frames, is_back) {
+                    (Frames::All, true) => Frames::One(last),
+                    (Frames::All, false) => Frames::One(0),
+                    (Frames::One(0), true) => Frames::All,
+                    (Frames::One(at), true) => Frames::One(at - 1),
                     (Frames::One(at), _) if at == last => Frames::All,
                     (Frames::One(at), _) => Frames::One(at + 1),
                 };

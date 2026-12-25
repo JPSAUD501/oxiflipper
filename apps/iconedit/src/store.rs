@@ -186,8 +186,9 @@ impl Target<'_> {
         }
     }
 
-    /// Without a yes, it stops at a file that is not of this picture, with [`Trouble::Taken`]. When it cannot be saved
-    /// whole, what was there before still is.
+    /// Without a yes, it stops at a file that is not of this picture, with [`Trouble::Taken`]. While not all of it is
+    /// written, what was there before still is. A card that goes away as the files of an animation take their places
+    /// leaves some of them under the names that they had until then.
     pub fn save(&self, files: &mut dyn Files, own: &mut Own, is_sure: bool) -> Result<(), Trouble> {
         let at = self.format as usize;
         let count = self.album.count();
