@@ -10,9 +10,6 @@
 //! `CARD` is a folder with what a card has and `MORE` one with other files, such as the letters of the firmware, which have the
 //! names that they have in a pack. Each file is damaged `ROUNDS` times. How to make both is in the README of the oracle.
 
-#[path = "../../../tools/oracle/recorder/src/oracle.rs"]
-#[expect(dead_code, reason = "the recorder uses the rest")]
-mod oracle;
 #[path = "../tests/support/mod.rs"]
 mod support;
 #[path = "../tests/support/theirs.rs"]
@@ -23,8 +20,8 @@ use std::fmt::{Debug, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use oracle::Oracle;
 use oxiflipper_golden::quote;
+use oxiflipper_oracle::Oracle;
 use oxiflipper_packs::{Entry, Font, Moving, Size};
 use serde_json::Value;
 use support::{Files, animation, picture, play, slides, write};
@@ -35,9 +32,8 @@ fn main() -> ExitCode {
         eprintln!("CARD MORE SEED ROUNDS");
         return ExitCode::FAILURE;
     };
-    let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/oracle");
     let mut check = Check {
-        oracle: Oracle::start(&target),
+        oracle: Oracle::start(),
         chance: Chance(seed.parse().expect("a number")),
         rounds: rounds.parse().expect("a number"),
         counts: BTreeMap::new(),

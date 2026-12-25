@@ -6,10 +6,10 @@
 use std::fmt::Write;
 
 use oxiflipper_golden::{Case, quote};
+use oxiflipper_oracle::Oracle;
 use serde::Deserialize;
 
 use crate::Book;
-use crate::oracle::Oracle;
 
 #[derive(Deserialize)]
 struct Packed {

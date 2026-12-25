@@ -14,9 +14,9 @@ ABI := -m32 -msse2 -mfpmath=sse -funsigned-char -fshort-enums -fsingle-precision
 INCLUDES := -Ishim/furi -Ishim \
 	$(addprefix -I$(MOMENTUM)/, . furi lib lib/mlib lib/mbedtls/include lib/toolbox lib/flipper_format lib/infrared \
 	lib/infrared/encoder_decoder lib/infrared/worker lib/lfrfid lib/nfc lib/subghz targets/furi_hal_include \
-	targets/f7/furi_hal applications/services applications lib/ble_profile lib/libusb_stm32/inc \
-	targets/f7/ble_glue applications/system/findmy lib/stm32wb_copro/wpan \
-	lib/stm32wb_copro/wpan/interface/patterns/ble_thread/tl lib/u8g2)
+	targets/f7/furi_hal applications/services applications applications/main/nfc lib/bit_lib lib/datetime \
+	lib/flipper_application lib/ble_profile lib/libusb_stm32/inc targets/f7/ble_glue applications/system/findmy \
+	lib/stm32wb_copro/wpan lib/stm32wb_copro/wpan/interface/patterns/ble_thread/tl lib/u8g2)
 
 # What a variable holds before someone sets it, and how the code is laid out. No answer may depend on them.
 UNSET := pattern
@@ -40,7 +40,8 @@ SYSROOT := -nostdinc -isystem $(GCC)/include -isystem $(LIBC32)/usr/include \
 LIBRARIES := -B$(LIBC32)/usr/lib32 -L$(LIBC32)/usr/lib32 -B$(LIBC32)/$(GCC)/32 -L$(LIBC32)/$(GCC)/32
 endif
 
-NEEDS_A_RADIO := %/nxp_native_command.c %_poller.c %_poller_i.c %_poller_sync.c %_listener.c %_listener_i.c
+# They start a thread and wait for it.
+NEEDS_THREADS := %_poller_sync.c
 
 # The home screen, with a clock and a display of its own (see shim/home.h).
 HOME := $(addprefix applications/services/desktop/animations/, \
@@ -67,17 +68,23 @@ MOMENTUM_SOURCES := \
 	applications/system/findmy/findmy_state.c applications/system/findmy/helpers/base64.c \
 	applications/system/findmy/scenes/findmy_scene_config_import.c lib/toolbox/path.c lib/toolbox/saved_struct.c \
 	lib/print/printf_tiny.c lib/print/wrappers.c \
-	lib/toolbox/float_tools.c lib/toolbox/hex.c lib/toolbox/strint.c \
+	lib/toolbox/args.c lib/toolbox/float_tools.c lib/toolbox/hex.c lib/toolbox/strint.c \
 	lib/toolbox/manchester_decoder.c lib/toolbox/manchester_encoder.c \
 	lib/toolbox/protocols/protocol_dict.c lib/bit_lib/bit_lib.c \
 	lib/subghz/environment.c lib/subghz/receiver.c lib/subghz/registry.c lib/subghz/subghz_keystore.c \
-	lib/subghz/transmitter.c lib/subghz/subghz_setting.c lib/subghz/devices/cc1101_configs.c \
-	applications/main/subghz/subghz_last_settings.c \
+	lib/subghz/transmitter.c lib/subghz/subghz_file_encoder_worker.c lib/subghz/subghz_setting.c \
+	lib/subghz/devices/cc1101_configs.c applications/main/subghz/subghz_last_settings.c \
 	$(patsubst %, applications/main/subghz/helpers/%.c, subghz_gen_info subghz_txrx_create_protocol_key) \
 	lib/lfrfid/lfrfid_dict_file.c lib/lfrfid/tools/fsk_demod.c lib/lfrfid/tools/fsk_ocs.c lib/lfrfid/tools/iso_3166.c \
 	lib/lfrfid/lfrfid_raw_file.c lib/lfrfid/tools/em4305.c lib/lfrfid/tools/t5577.c lib/lfrfid/tools/varint_pair.c \
 	lib/toolbox/varint.c \
+	lib/ibutton/ibutton_key.c lib/ibutton/ibutton_protocols.c lib/toolbox/pretty_format.c \
 	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
+	lib/nfc/nfc_poller.c lib/nfc/nfc_listener.c lib/nfc/nfc_scanner.c lib/nfc/protocols/nfc_poller_defs.c \
+	lib/nfc/protocols/nfc_listener_defs.c lib/toolbox/keys_dict.c \
+	applications/main/nfc/helpers/mf_ultralight_auth.c applications/main/nfc/helpers/slix_unlock.c \
+	applications/main/nfc/helpers/nfc_emv_parser.c \
+	applications/services/locale/locale.c lib/datetime/datetime.c \
 	lib/toolbox/bit_buffer.c lib/toolbox/simple_array.c \
 	applications/main/subghz/helpers/minmea.c applications/main/subghz/helpers/subghz_gps.c \
 	applications/services/expansion/expansion_settings.c applications/services/expansion/expansion_worker.c \
@@ -85,13 +92,19 @@ MOMENTUM_SOURCES := \
 	targets/f7/furi_hal/furi_hal_usb_u2f.c \
 	$(patsubst %, lib/mbedtls/library/%.c, aes asn1parse asn1write bignum bignum_core constant_time des ecdsa ecp \
 	ecp_curves md md5 platform_util sha1 sha256) \
-	$(patsubst $(MOMENTUM)/%, %, $(filter-out $(NEEDS_A_RADIO), $(wildcard $(addprefix $(MOMENTUM)/, \
+	$(patsubst $(MOMENTUM)/%, %, $(filter-out $(NEEDS_THREADS), $(wildcard $(addprefix $(MOMENTUM)/, \
 	lib/toolbox/stream/*.c \
 	lib/flipper_format/*.c \
 	lib/lfrfid/protocols/*.c \
+	lib/one_wire/*.c lib/ibutton/protocols/*.c lib/ibutton/protocols/*/*.c \
 	lib/nfc/helpers/*.c lib/nfc/protocols/*/*.c \
 	lib/subghz/blocks/*.c lib/subghz/protocols/*.c \
 	lib/infrared/encoder_decoder/*.c lib/infrared/encoder_decoder/*/*.c lib/infrared/signal/infrared_signal.c))))
+
+PLUGINS := applications/main/nfc/plugins/supported_cards
+MOMENTUM_SOURCES += $(patsubst %, $(PLUGINS)/%.c, aic all_in_one clipper emv itso mykey myki opal sonicare trt ventra)
+# Two more files make a plugin of their own for each kind of card.
+VARIANTS := ndef_slix ndef_t4t ndef_ul saflok_ul
 
 # The readers and cards of ISO14443, with a radio of our own in src/nfc_base.c. They are one piece with one door, so that
 # another radio can be beside this one.
@@ -116,7 +129,8 @@ SUBGHZ_CHIP := $(patsubst %, $(OBJECTS)/cc1101/%.o, targets/f7/furi_hal/furi_hal
 
 OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, \
 	$(filter-out src/nfc_base.c src/nfc_chip.c src/cc1101.c, $(wildcard src/*.c shim/*.c)))
-THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES))
+THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES)) \
+	$(VARIANTS:%=$(OBJECTS)/variants/%.o)
 
 .PHONY: record
 $(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(OBJECTS)/nfc_base.o $(OBJECTS)/nfc_chip.o $(OBJECTS)/cc1101.o
@@ -152,6 +166,27 @@ $(OBJECTS)/theirs/%.o: $(MOMENTUM)/%.c Makefile
 	@mkdir -p $(@D)
 	@gcc $(THEIRS) $(SYSROOT) -MMD -c $< -o $@
 
+# On the Flipper each plugin is a file of its own, so they use the same names for different things.
+# The other names are the compiler's own, and shared.
+ONLY_ITS_ENTRY := objcopy --wildcard --keep-global-symbol='*_plugin_ep' --keep-global-symbol='__x86.*'
+
+$(OBJECTS)/theirs/$(PLUGINS)/%.o: $(MOMENTUM)/$(PLUGINS)/%.c Makefile
+	@mkdir -p $(@D)
+	@gcc $(THEIRS) $(SYSROOT) -MMD -c $< -o $@
+	@$(ONLY_ITS_ENTRY) $@
+
+# As application.fam does: the plugin, its kind, and the name that says which kind the file is compiled for.
+define VARIANT
+$(OBJECTS)/variants/$(1)_$(2).o: $(MOMENTUM)/$(PLUGINS)/$(1).c Makefile
+	@mkdir -p $$(@D)
+	@gcc $$(THEIRS) $$(SYSROOT) -D$(3) -D$(1)_plugin_ep=$(1)_$(2)_plugin_ep -MMD -c $$< -o $$@
+	@$$(ONLY_ITS_ENTRY) $$@
+endef
+$(eval $(call VARIANT,ndef,slix,NDEF_PROTO=NDEF_PROTO_SLIX))
+$(eval $(call VARIANT,ndef,t4t,NDEF_PROTO=NDEF_PROTO_T4T))
+$(eval $(call VARIANT,ndef,ul,NDEF_PROTO=NDEF_PROTO_UL))
+$(eval $(call VARIANT,saflok,ul,SL_PROTO=SL_PROTO_UL))
+
 # From where the pulses begin, these two drivers are about a timer, whose registers are not here.
 .PRECIOUS: $(OBJECTS)/cc1101/%.c
 $(OBJECTS)/cc1101/%.c: $(MOMENTUM)/%.c Makefile
@@ -172,6 +207,13 @@ $(OBJECTS)/theirs/applications/services/desktop/animations/animation_manager.o: 
 
 # It mixes the start of a cipher with ARM instructions. The shim's cipher does not look at it.
 $(OBJECTS)/theirs/lib/subghz/subghz_keystore.o: THEIRS += -Dasm= '-Dvolatile(...)='
+
+# On the Flipper, a header of the radio brings furi.h before it is needed.
+$(OBJECTS)/theirs/lib/subghz/subghz_file_encoder_worker.o: THEIRS += -include furi.h
+
+# One uses a variable that never changes where C wants a constant, and the other has functions that nobody calls for the card
+# that it is compiled for. gcc takes the first and leaves the second out only when it optimizes.
+$(VARIANTS:%=$(OBJECTS)/variants/%.o): THEIRS += -O1
 
 # Bad KB has a profile of its own with the same name.
 $(OBJECTS)/theirs/applications/system/hid_app/helpers/ble_hid_ext_profile.o: \
