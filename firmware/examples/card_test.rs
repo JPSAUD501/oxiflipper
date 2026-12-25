@@ -73,6 +73,8 @@ mod shared;
 mod speaker;
 #[path = "../src/time.rs"]
 mod time;
+#[path = "../src/trial.rs"]
+mod trial;
 #[path = "../src/turns.rs"]
 mod turns;
 

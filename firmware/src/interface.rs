@@ -24,10 +24,13 @@ use crate::{
     light::{self, Wish},
     power,
     shared::DisplayAndCard,
+    trial,
     turns::Turns,
 };
 
 const MINUTE: u32 = 60_000;
+/// How long a new firmware has to show screens and hear keys before it counts as one that works.
+const TRIAL: Duration = Duration::from_secs(5);
 
 #[embassy_executor::task]
 pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<DisplayAndCard>, keys: keys::Wires) {
@@ -45,6 +48,7 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
     let (mut contacts, mut pace, mut wish) = (Contacts::default(), Pace::default(), Wish::default());
     let mut now = Instant::now();
     shell.start_up(millis(now));
+    let mut trial = Some(now + TRIAL);
     let mut turn = pin!(bus.take());
     loop {
         let new = Wish { color: shell.light(), is_display_lit: shell.is_lit() };
@@ -74,6 +78,10 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
             turn.set(bus.take());
         }
         now = Instant::now();
+        if trial.is_some_and(|end| now > end) {
+            trial = None;
+            trial::passed();
+        }
 
         match contacts.read(keys.closed()) {
             Some((key, true)) => shell.down(key, millis(now)),

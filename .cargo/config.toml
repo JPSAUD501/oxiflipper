@@ -1,6 +1,6 @@
 [alias]
 firmware = "build --release --package oxiflipper-firmware --target thumbv7em-none-eabihf"
-firmware-lint = "clippy --release --package oxiflipper-firmware --package oxiflipper-firmware-modules --package oxiflipper-firmware-apps --target thumbv7em-none-eabihf --bins --examples -- --deny warnings"
+firmware-lint = "clippy --release --package oxiflipper-firmware --package oxiflipper-firmware-modules --package oxiflipper-firmware-apps --package oxiflipper-firmware-rescue --target thumbv7em-none-eabihf --bins --examples -- --deny warnings"
 # Apart from the firmware, because its examples would bring in what only the tests of these need.
 device-lint = [
     "clippy", "--release", "--target=thumbv7em-none-eabihf",
@@ -29,6 +29,7 @@ device-lint = [
     "--package=oxiflipper-parts",
     "--package=oxiflipper-ports",
     "--package=oxiflipper-protocol",
+    "--package=oxiflipper-rescue",
     "--package=oxiflipper-rfid",
     "--package=oxiflipper-sandbox",
     "--package=oxiflipper-script",
@@ -39,6 +40,7 @@ device-lint = [
     "--package=oxiflipper-subghz",
     "--package=oxiflipper-turns",
     "--package=oxiflipper-u2f",
+    "--package=oxiflipper-update",
     "--", "--deny", "warnings",
 ]
 screens = "run --quiet --package oxiflipper-simulator -- screens"
@@ -50,6 +52,7 @@ protocol = "run --quiet --package oxiflipper-protocol-gen"
 oxi = "run --quiet --package oxiflipper-oxi --"
 modules = "run --quiet --package oxiflipper-pack --bin oxiflipper-pack --"
 apps = "run --quiet --package oxiflipper-pack --bin apps --"
+bundle = "run --quiet --package oxiflipper-bundle --"
 
 [target.thumbv7em-none-eabihf]
 rustflags = ["-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tdefmt.x"]

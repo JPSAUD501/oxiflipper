@@ -35,6 +35,7 @@ oxiflipper-expansion.workspace = true
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
 oxiflipper-parts.workspace = true
+oxiflipper-rescue.workspace = true
 oxiflipper-second-core.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-turns.workspace = true
