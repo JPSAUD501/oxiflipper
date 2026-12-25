@@ -5,6 +5,7 @@
 
 #![forbid(unsafe_code)]
 
+mod badusb;
 mod format;
 mod infrared;
 mod lfrfid;
@@ -20,6 +21,7 @@ use oxiflipper_golden::{Case, Golden};
 type Record = fn(&mut Oracle, &mut Book);
 
 const AREAS: &[(&str, Record)] = &[
+    ("badusb", badusb::record),
     ("format", format::record),
     ("infrared", infrared::record),
     ("lfrfid", lfrfid::record),

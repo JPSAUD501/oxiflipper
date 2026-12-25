@@ -66,6 +66,7 @@ extern bool imperial_units;
 /** How far the counter of a rolling code goes with each press: "Counter Incr." in the radio settings. */
 extern int32_t counter_step;
 
+void answer_badusb(Words* words);
 void answer_infrared(Words* words);
 void answer_format(Words* words);
 void answer_lfrfid(Words* words);

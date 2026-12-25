@@ -367,6 +367,7 @@ static _Noreturn void serve(char* line) {
         const char* name;
         void (*answer)(Words* words);
     } areas[] = {
+        {"badusb", answer_badusb},
         {"infrared", answer_infrared},
         {"format", answer_format},
         {"lfrfid", answer_lfrfid},

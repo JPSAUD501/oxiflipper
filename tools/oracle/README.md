@@ -45,6 +45,8 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `subghz create NAME SERIAL BUTTON COUNTER [SEED] [MAKER]` | the file of a new remote |
 | `subghz keeloq DATA KEY SEED` | the cipher, and the key of one remote for each way of learning |
 | `subghz protocols`, `subghz keys` | the protocols of the firmware, in order, and our made-up keys |
+| `badusb run usb\|bluetooth LAYOUT SCRIPT EVENTS...` | what a script types: each report with its time, and how it ended. An empty layout is the built-in one. An event is `500:ok`, `pause`, `connect`, `disconnect` or `lamps=1` |
+| `badusb describe usb\|bluetooth` | how the keyboard describes itself to a computer |
 | `nfc file FILE` | the card in an `.nfc` file, the file that saves it again, and if that one opens as the same card |
 | `nfc blanks`, `nfc blank NAME` | the blank cards that the app offers, with a made-up UID |
 | `nfc parse KIND BYTES` | what is kept of a card's answer. A kind is `ats`, `iso15693_system_info`, `desfire_key_settings` or `desfire_file_settings` |
@@ -118,6 +120,14 @@ and one digit per pulse that says which value it is.
   button again. A `-` is a message without a button: the programming mode of a FAAC. Without these lines only OK sends.
   KeeLoq has other buttons on the last key for some makers: see `right` in `subghz/encode`.
 - **`subghz/files`**: what Momentum takes for a good file.
+- **`badusb/describe`**: the descriptors by cable, and what a computer reads by Bluetooth. The `address` is as the radio
+  has it, last byte first.
+- **`badusb/identity`**: who the device says it is after the first line of a script.
+- **`badusb/layouts`**: a `.kl` file, every character that it has a key for, and what `STRING` types for them.
+- **`badusb/demos`**, **`badusb/commands`**: what a script types. Each word of `typed` is a report without the zeros at its
+  end, by Bluetooth too with its number first: 1 for keys, 2 for the mouse, 3 for media. `+100` is a time in milliseconds
+  that goes by. A report that repeats the last one of its number is left out. An `event` has its time from the start of
+  the script. `line` and `error` count lines as Momentum does, without the empty ones.
 - **`nfc/captures`**, **`nfc/files`**: a file and the card in it, or `none`. `saved` starts at the line `Device type`: what
   comes before is always the same. `opened_again` is there when that file gives another card. `short_name` is there when it
   is not the name. The captures are Momentum's, and the others are made up by us.
@@ -144,6 +154,10 @@ They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we ar
 - Each request has a process of its own, so none sees what another one left.
 - Chance gives 1, 2, 3 and so on, and the clock always says the same.
 
+Bad KB is the one worker that is here, with [a clock](shim/worker.c) that only goes by while it waits, and [a
+computer](shim/computer.c) that takes each report at once. So the times are those that the script asks for, and not how
+fast a real computer listens. It never answers `SET_REPORT`, because the interface refuses it.
+
 C also lets a program read past an array or before a variable is set, and the oracle does not see that. Such an answer
 changes with the build. So this has to leave no difference in git:
 
@@ -152,7 +166,7 @@ make -C tools/oracle -B -j8 record OPTIMIZE=-O0 UNSET=zero
 make -C tools/oracle -B -j8 # the usual build again. Without -B, make sees nothing to do
 ```
 
-What it does not have: the workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and leaves out
+What it does not have: the other workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and leaves out
 of its list (weather, TPMS, POCSAG), a conversation with an NFC card (pollers, listeners, the blocks of ISO14443-4), the
 plugins that read the cards of transport companies, the radios and anything that waits. Nor what the sub-GHz app keeps
 in memory from one press to the next, such as the way back from the programming mode of a BFT or a FAAC. "Edit counter" of
@@ -221,6 +235,43 @@ Each has an input that shows it. We decide case by case whether to do the same.
   and `subghz rx` never calls that one. The app does.
 - **The lines of a `.sub` file have to be in order.** With `Key` before `Bit` it says that there is no `Key`.
 
+### Bad KB
+
+Our own code does otherwise in all of these. [Its test](../../protocols/badusb/tests/scripts/momentum.rs) has a list of
+the cases, with what we type instead.
+
+- **A button of the mouse stays down.** `furi_hal_hid_mouse_release(0)` takes no bit away, so by cable `HOLD LEFTCLICK`
+  outlives the script, also when it is stopped. By Bluetooth it does not.
+- **A word that nobody knows is typed as its first letter.** `HELLO` types `h`, and `CTRL ALT DEL` types Ctrl+Alt+D. The
+  error that it writes for the person is never shown.
+- **A command without a value reads its own name.** `STRING` types `TRING`, `HOLD` holds `o`, and `ID 1234:abcd` names the
+  device `234` and `abcd`. `MOUSEMOVE 10` reads past the end of the line.
+- **Num Lock is key 0x83,** *Locking Num Lock*, which is above the 101 of its own descriptor. So `ALTCHAR` does nothing for
+  Num Lock. It also never hears of the lamps, because the interface refuses `SET_REPORT`.
+- **F13 to F24 are above 101 too,** so a computer can ignore them.
+- **What is held is lost.** With `HOLD SHIFT`, `STRING aBc` types `ABc`, because the Shift of the `B` takes the held one
+  with it. `SYSRQ` lets go of everything. `HOLD CTRL SHIFT` holds only Ctrl.
+- **`CTRL LEFTCLICK` types Ctrl+L,** and `CTRL +` on an American layout is Ctrl and `=`.
+- **A long way of the mouse is cut off.** `MOUSEMOVE 300 -200` moves by 44 and 56. `MOUSEMOVE  10 20`, with two spaces,
+  moves by 10 and 10.
+- **A seventh key is lost without a word** when six are held and a text is typed.
+- **`REPEAT` after a comment repeats the comment,** and one `REPEAT` after another never ends: `a`, `REPEAT 2`, `REPEAT 1`.
+- **`SYSRQ` takes the key from the layout.** Linux knows it by its place, so `SYSRQ b` is another request on other
+  layouts.
+- **A script from Windows has `\r` in its Bluetooth name,** and one that starts with a byte order mark loses its first line.
+- **The names of an `ID` are what follows the first space of the line.** `ID 1234: abcd Maker:Product` names the maker
+  `abcd Maker`, and with two spaces before `Maker` there are no names. A tab or a space too many elsewhere does the like.
+- **Each byte of a USB name is a letter,** so `ID 1234:abcd Câmera:X`, written in UTF-8, is `CÃ¢mera` to the computer.
+- **A letter that is not typed takes time.** With `STRING_DELAY 50`, `STRING aéb` waits twice for the `é`, once for each
+  byte.
+- **Held keys stay down in a pause.**
+
+In these, Momentum takes what our own code does not:
+
+- **A command that needs more than 128 bytes of its line,** such as `DELAY` with 200 zeros before the number. What only
+  follows a command can have any length, and so can a text.
+- **An identity whose numbers have a sign or more than four digits,** not counting zeros before them. Momentum keeps the
+  last four of `ID 12345:abcde`. Of a USB name that is not UTF-8, we say what comes before the first wrong byte.
 ### NFC
 
 - **Locked blocks of an old ISO15693 file are lost.** `iso15693_3_load_security_legacy` copies from the new card to the old
