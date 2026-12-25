@@ -1521,6 +1521,211 @@ pub mod system {
 pub mod oxi {
     use super::*;
 
+    /// Reads a script that types and says what is wrong in it, without typing anything.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbCheck<'a> {
+        /// Of the file. Without one it is `text`.
+        pub path: &'a str,
+        pub text: &'a str,
+        /// The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
+        pub layout: &'a str,
+    }
+
+    impl<'a> Read<'a> for BadusbCheck<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.text = value.text(255)?,
+                3 => self.layout = value.text(48)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbCheckResult<'a> {
+        pub lines: u32,
+        /// How long it takes to type, in seconds.
+        pub seconds: u32,
+        /// No line of it stops it.
+        pub can_finish: bool,
+        /// The first ones.
+        pub troubles: &'a [BadusbTrouble],
+        /// How many there are in all.
+        pub count: u32,
+        /// The letters of ASCII that the layout does not have. Another layout may have them.
+        pub missing: &'a str,
+        /// Other letters that the script has. No layout has any of those, and they are left out.
+        pub never_typed: &'a str,
+        /// The name that the script gives the device, as the computer sees it.
+        pub shown_as: &'a str,
+    }
+
+    impl Write for BadusbCheckResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.lines));
+            to.number(2, u64::from(self.seconds));
+            to.number(3, u64::from(self.can_finish));
+            for item in self.troubles.iter().take(16) {
+                to.message(4, item);
+            }
+            to.number(5, u64::from(self.count));
+            to.text(6, self.missing, 24);
+            to.text(7, self.never_typed, 24);
+            to.text(8, self.shown_as, 31);
+        }
+    }
+
+    /// A line of a script that stops it, or that does something else than what is written.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbTrouble {
+        /// From 1, as an editor counts them.
+        pub line: u32,
+        /// Where the line starts in the script, in bytes.
+        pub offset: u32,
+        pub kind: BadusbTroubleKind,
+        /// Its number in Unicode, or 0.
+        pub letter: u32,
+    }
+
+    impl Write for BadusbTrouble {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.line));
+            to.number(2, u64::from(self.offset));
+            to.number(3, self.kind as u64);
+            to.number(4, u64::from(self.letter));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum BadusbTroubleKind {
+        /// No command and no key has this name. This and the ones up to TOO_MANY_KEYS stop the script.
+        #[default]
+        Unknown = 0,
+        LineTooLong = 1,
+        MissingValue = 2,
+        NotANumber = 3,
+        NumberTooBig = 4,
+        /// The layout has no key for `letter`.
+        NoKey = 5,
+        TooManyKeys = 6,
+        /// The script goes on after this one and the ones that follow.
+        MoreText = 7,
+        NothingToType = 8,
+        /// `letter` is left out.
+        NotTyped = 9,
+        /// They are not typed.
+        SpacesAtEnd = 10,
+        NotHeld = 11,
+        NothingToRepeat = 12,
+        IdentityTooLate = 13,
+        IdentityNotUnderstood = 14,
+        NameCut = 15,
+    }
+
+    impl TryFrom<Value<'_>> for BadusbTroubleKind {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Unknown,
+                1 => Self::LineTooLong,
+                2 => Self::MissingValue,
+                3 => Self::NotANumber,
+                4 => Self::NumberTooBig,
+                5 => Self::NoKey,
+                6 => Self::TooManyKeys,
+                7 => Self::MoreText,
+                8 => Self::NothingToType,
+                9 => Self::NotTyped,
+                10 => Self::SpacesAtEnd,
+                11 => Self::NotHeld,
+                12 => Self::NothingToRepeat,
+                13 => Self::IdentityTooLate,
+                14 => Self::IdentityNotUnderstood,
+                15 => Self::NameCut,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Types on the computer that the Flipper is connected to, as a keyboard. It does it for real, wherever the cursor of the person is.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbType<'a> {
+        /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad".
+        pub text: &'a str,
+        /// As in "badusb.check".
+        pub layout: &'a str,
+        pub by: BadusbTypeBy,
+        /// A script with a line that stops it is INVALID, and nothing is typed. With this it runs up to that line.
+        pub anyway: bool,
+    }
+
+    impl<'a> Read<'a> for BadusbType<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.text = value.text(255)?,
+                2 => self.layout = value.text(48)?,
+                3 => self.by = value.try_into()?,
+                4 => self.anyway = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum BadusbTypeBy {
+        /// As in the settings of the person.
+        #[default]
+        Usual = 0,
+        Cable = 1,
+        Bluetooth = 2,
+    }
+
+    impl TryFrom<Value<'_>> for BadusbTypeBy {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Usual,
+                1 => Self::Cable,
+                2 => Self::Bluetooth,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbTypeResult {
+        /// Where it ended.
+        pub line: u32,
+        pub seconds: u32,
+    }
+
+    impl Write for BadusbTypeResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.line));
+            to.number(2, u64::from(self.seconds));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbLayoutsResult<'a> {
+        /// The others, which are on the SD card, one to a line.
+        pub on_card: &'a str,
+        /// Files there that are no keyboard.
+        pub damaged: &'a str,
+    }
+
+    impl Write for BadusbLayoutsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.on_card, 256);
+            to.text(2, self.damaged, 96);
+        }
+    }
+
     /// Formats the SD card, which deletes everything that is on it. The person has to say yes on the device first.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CardFormat {
@@ -2093,6 +2298,9 @@ pub mod oxi {
         TagRead(TagRead),
         SignalSend(SignalSend<'a>),
         CardFormat(CardFormat),
+        BadusbCheck(BadusbCheck<'a>),
+        BadusbType(BadusbType<'a>),
+        BadusbLayouts,
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -2122,6 +2330,12 @@ pub mod oxi {
                 13 => Self::TagRead(value.message()?),
                 14 => Self::SignalSend(value.message()?),
                 15 => Self::CardFormat(value.message()?),
+                16 => Self::BadusbCheck(value.message()?),
+                17 => Self::BadusbType(value.message()?),
+                18 => {
+                    value.nothing()?;
+                    Self::BadusbLayouts
+                }
                 _ => return Ok(()),
             };
             Ok(())
@@ -2639,6 +2853,9 @@ pub mod oxi {
         TagRead(TagReadResult<'a>),
         SignalSend(SignalSendResult),
         CardFormat(CardFormatResult),
+        BadusbCheck(BadusbCheckResult<'a>),
+        BadusbType(BadusbTypeResult),
+        BadusbLayouts(BadusbLayoutsResult<'a>),
     }
 
     impl Write for JobFound<'_> {
@@ -2648,6 +2865,9 @@ pub mod oxi {
                 Self::TagRead(message) => (13, message),
                 Self::SignalSend(message) => (14, message),
                 Self::CardFormat(message) => (15, message),
+                Self::BadusbCheck(message) => (16, message),
+                Self::BadusbType(message) => (17, message),
+                Self::BadusbLayouts(message) => (18, message),
             };
             to.message(number, message);
         }
@@ -2754,6 +2974,9 @@ pub mod oxi {
         TagRead,
         SignalSend,
         CardFormat,
+        BadusbCheck,
+        BadusbType,
+        BadusbLayouts,
     }
 
     impl Operation {
@@ -2775,6 +2998,9 @@ pub mod oxi {
                 Self::TagRead => "tag.read",
                 Self::SignalSend => "signal.send",
                 Self::CardFormat => "card.format",
+                Self::BadusbCheck => "badusb.check",
+                Self::BadusbType => "badusb.type",
+                Self::BadusbLayouts => "badusb.layouts",
             }
         }
 
@@ -2786,11 +3012,13 @@ pub mod oxi {
                 | Self::EventsLeave
                 | Self::HistoryRead
                 | Self::ScreenLook
-                | Self::ScreenImage => Effect::Reads,
+                | Self::ScreenImage
+                | Self::BadusbCheck
+                | Self::BadusbLayouts => Effect::Reads,
                 Self::TagRead => Effect::Listens,
                 Self::JobStop => Effect::Changes,
                 Self::CardFormat => Effect::Replaces,
-                Self::ScreenChoose | Self::ScreenPress | Self::SignalSend => Effect::Sends,
+                Self::ScreenChoose | Self::ScreenPress | Self::SignalSend | Self::BadusbType => Effect::Sends,
             }
         }
 
@@ -2800,6 +3028,9 @@ pub mod oxi {
                 Self::TagRead => Some(60000),
                 Self::SignalSend => Some(60000),
                 Self::CardFormat => Some(600000),
+                Self::BadusbCheck => Some(60000),
+                Self::BadusbType => Some(600000),
+                Self::BadusbLayouts => Some(10000),
                 _ => None,
             }
         }
@@ -2829,6 +3060,9 @@ pub mod oxi {
                 Self::TagRead(_) => Operation::TagRead,
                 Self::SignalSend(_) => Operation::SignalSend,
                 Self::CardFormat(_) => Operation::CardFormat,
+                Self::BadusbCheck(_) => Operation::BadusbCheck,
+                Self::BadusbType(_) => Operation::BadusbType,
+                Self::BadusbLayouts => Operation::BadusbLayouts,
             })
         }
 
@@ -2836,6 +3070,7 @@ pub mod oxi {
         pub const fn target(&self) -> &'a str {
             match self {
                 Self::SignalSend(request) => request.path,
+                Self::BadusbCheck(request) => request.path,
                 _ => "",
             }
         }
@@ -2845,5 +3080,5 @@ pub mod oxi {
     pub const LARGEST_MESSAGE: usize = 1041;
 
     /// The most bytes that a [`JobFound`] takes.
-    pub const LARGEST_FOUND: usize = 233;
+    pub const LARGEST_FOUND: usize = 461;
 }

@@ -8,7 +8,7 @@ use oxiflipper_catalog::System;
 use oxiflipper_design::{Fit, HOLD, Key, Takes, Text, Turn};
 use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_gallery::Child;
-use oxiflipper_protocol::oxi::{ScreenAction, ScreenContent, ScreenSays};
+use oxiflipper_protocol::oxi::{ProblemCode, ScreenAction, ScreenContent, ScreenSays};
 use oxiflipper_ui::{
     Both, By, Ending, Groups, Language, Settings, Told, Work as _, groups, options,
     options::{Kind, Number, Rgb, Setting, Unset},
@@ -139,7 +139,10 @@ fn a_program_can_choose_whatever_it_reads() {
                     let mut device = Device::new(system, Turn::Landscape, Language::English);
                     let look = device.shell.look(0);
                     let done = device.shell.choose(look.revision(), node);
-                    assert_eq!(done, Ok(()), "{} {words}, {node}", look.name());
+                    // What is for the person alone is refused, in whatever way a program asks for it.
+                    let is_for_person = done == Err(ProblemCode::Refused)
+                        && device.shell.press_key(0, Key::Ok, false) == Err(ProblemCode::Refused);
+                    assert!(done.is_ok() || is_for_person, "{} {words}, {node}: {done:?}", look.name());
                 }
                 scene += 1;
             });
