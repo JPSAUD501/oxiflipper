@@ -119,7 +119,11 @@ fn said(kind: &str, number: &[u8], as_typed: bool) -> Result<Key, ProblemCode> {
 }
 
 fn path(path: &str) -> Result<Line, ProblemCode> {
-    Line::whole(path).filter(|path| Ibutton::CARD.opens(path.as_str())).ok_or(ProblemCode::Invalid)
+    // A file of another area is UNSUPPORTED, so the shell asks the next area; a path of this area that is wrong is INVALID.
+    if !Ibutton::CARD.opens(path) {
+        return Err(ProblemCode::Unsupported);
+    }
+    Line::whole(path).ok_or(ProblemCode::Invalid)
 }
 
 /// A saved key by its path, or one that is nowhere by what it is.
@@ -238,7 +242,7 @@ impl Ibutton {
                     Some(End::OtherKind) => TagCopyResultEnd::OtherKind,
                     Some(End::NoChange) => TagCopyResultEnd::NoChange,
                 };
-                JobFound::TagCopy(TagCopyResult { end, had, blank, written: *written, total: *total })
+                JobFound::TagCopy(TagCopyResult { end, had, blank, written: *written, total: *total, is_locked: false })
             }
             Some(Operation::IbuttonKinds) => JobFound::IbuttonKinds(IbuttonKindsResult { kinds: &KINDS }),
             Some(Operation::IbuttonSearch) => {

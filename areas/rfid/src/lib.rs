@@ -9,7 +9,7 @@
 #![forbid(unsafe_code)]
 
 use oxiflipper_design::{Alphabet, Dial, Icon, Key, Keyboard, Line, Scroll, Signal, Text, Touch, Typing, leap, step};
-use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_rfid::{Card as Badge, t5577};
 use oxiflipper_tags::{
     Broken, Chosen, Copied, Copying, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Ready, Tag, There, Wanted,
@@ -19,6 +19,7 @@ use oxiflipper_ui::{
     Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told, options,
 };
 
+mod asked;
 mod card;
 mod job;
 mod scenes;
@@ -78,12 +79,16 @@ pub struct Rfid {
     draft: Option<Badge>,
     /// The names that are offered are in it.
     language: Language,
+    /// What a paired program asked for here, until the person does something. None is the person.
+    asked: Option<Operation>,
+    /// The number of a card that was read, as a program gets it: "04A1B2C3".
+    id: Text<24>,
 }
 
 impl Rfid {
     const fn new(hand: Hand, screen: Screen) -> Self {
         let (way, listen, language) = (Way::START, Listen::Turns, Language::English);
-        Self { hand, screen, way, listen, old: None, new: None, draft: None, language }
+        Self { hand, screen, way, listen, old: None, new: None, draft: None, language, asked: None, id: Text::new() }
     }
 
     fn opening(path: Line, then: Then) -> Self {
@@ -171,6 +176,7 @@ impl Rfid {
 
     /// What was read or typed, with nothing but the first screens under it.
     fn found(&mut self, card: InHand) -> Step {
+        self.remember_id(&card.card);
         self.hand = Hand::Card(card);
         self.way.cut(|place| !matches!(place, Place::Home(_) | Place::Doors(Doors::Tools, _) | Place::Recording(_)));
         self.enter(Place::Found(0));
@@ -501,7 +507,7 @@ impl Area for Rfid {
             Entry { name: "recordings", words: Both("Recordings", "Gravações") },
         ],
         files: &[".rfid", ".ask.raw", ".psk.raw"],
-        operations: &[],
+        operations: &[Operation::TagRead, Operation::TagFacts, Operation::TagUse],
         guests: &[],
     };
     type Options = Options;
@@ -597,6 +603,10 @@ impl Area for Rfid {
         self.language = around.settings().language;
         let wanted = self.wanted(self.language);
         let is_down = touch == Touch::Press(Key::Down);
+        // Once the person does anything, this is their screen, not the one a program asked for.
+        if touch != Touch::Press(Key::Back) {
+            self.asked = None;
+        }
         // Those that type have a Back of their own.
         match &mut self.screen {
             Screen::Naming { naming, saving, .. } => {
@@ -1064,12 +1074,12 @@ impl Area for Rfid {
         }
     }
 
-    fn ask(_: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        Err(ProblemCode::Unsupported)
+    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
+        Self::asked(request)
     }
 
     fn found(&self) -> JobFound<'_> {
-        JobFound::Unknown
+        self.gives()
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {

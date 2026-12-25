@@ -414,10 +414,19 @@ impl<R: Registry> App for System<R> {
         let mut cards = Self::cards().filter(|card| card.operations.contains(&operation)).peekable();
         cards.peek().ok_or(ProblemCode::Unsupported)?;
         // Two areas may do the same, each with its own files.
-        let card = cards.find(|card| target.is_empty() || card.opens(target)).ok_or(ProblemCode::Invalid)?;
+        let mut cards = cards.filter(|card| target.is_empty() || card.opens(target));
+        let first = cards.next().ok_or(ProblemCode::Invalid)?;
         let room = self.room(true)?;
-        let here = R::Here::ask(card.name, request, &mut With { options: &mut self.options, device })?;
-        Ok(self.put(room, here, true))
+        let mut with = With { options: &mut self.options, device };
+        let mut here = R::Here::ask(first.name, request, &mut with);
+        // Not all that is asked for is in a target, such as what sort of card is to be read.
+        while matches!(here, Err(ProblemCode::Unsupported))
+            && let Some(card) = cards.next()
+        {
+            let other = R::Here::ask(card.name, request, &mut with);
+            here = if other.is_ok() { other } else { here };
+        }
+        Ok(self.put(room, here?, true))
     }
 
     fn open(&mut self, name: &str, file: Option<&str>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
