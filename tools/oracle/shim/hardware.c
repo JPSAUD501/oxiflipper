@@ -8,6 +8,7 @@
 #include <furi_hal_subghz.h>
 #include <string.h>
 
+uint32_t crypto1_prng_successor(uint32_t state, uint32_t steps);
 _Noreturn void oracle_crash(const char* what, const char* file, int line);
 
 #define NOT_HERE(name)                                                     \
@@ -55,11 +56,28 @@ int32_t furi_hal_subghz_get_rolling_counter_mult(void) {
 }
 
 // Chance gives the same bytes each time: 1, 2, 3 and so on.
+bool weak_chance;
+
 void furi_hal_random_fill_buf(uint8_t* bytes, uint32_t size) {
     static uint8_t next = 1;
+    static uint32_t nonce = 0x01200145;
+    if(weak_chance && size == sizeof(nonce)) {
+        // As far as the generator of a card goes between two logins, more or less.
+        nonce = crypto1_prng_successor(nonce, 160);
+        for(uint32_t i = 0; i < size; i++) {
+            bytes[i] = nonce >> (24 - 8 * i);
+        }
+        return;
+    }
     for(uint32_t i = 0; i < size; i++) {
         bytes[i] = next++;
     }
+}
+
+uint32_t furi_hal_random_get(void) {
+    uint32_t number = 0;
+    furi_hal_random_fill_buf((uint8_t*)&number, sizeof(number));
+    return number;
 }
 
 // The real cipher has a key that never leaves the Flipper. This one changes nothing, so a table can be written plainly.

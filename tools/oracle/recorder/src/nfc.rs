@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use crate::{Book, bytes, files_in, read};
 
-const CAPTURES: &str = "applications/debug/unit_tests/resources/unit_tests/nfc";
+pub const CAPTURES: &str = "applications/debug/unit_tests/resources/unit_tests/nfc";
 
 /// Captures that say nothing that another one does not. They are asked, and not recorded.
 const SAME_AS_ANOTHER: [&str; 3] = ["Ntag215", "Ntag216", "Slix_cap_default"];
@@ -17,8 +17,8 @@ const SAME_AS_ANOTHER: [&str; 3] = ["Ntag215", "Ntag216", "Slix_cap_default"];
 const LONGEST_BLANK: usize = 5_000;
 
 #[derive(Deserialize)]
-struct Card {
-    protocol: Option<String>,
+pub struct Card {
+    pub protocol: Option<String>,
     #[serde(default)]
     name: String,
     #[serde(default)]
@@ -26,7 +26,7 @@ struct Card {
     #[serde(default)]
     uid: String,
     #[serde(default)]
-    saved: String,
+    pub saved: String,
     #[serde(default)]
     same_again: bool,
 }
@@ -105,7 +105,7 @@ pub fn record(oracle: &mut Oracle, book: &mut Book) {
     book.write("nfc/felica", cases);
 }
 
-fn add_card(case: &mut Case, card: &Card) {
+pub fn add_card(case: &mut Case, card: &Card) {
     let Some(protocol) = &card.protocol else {
         case.add("protocol", "none");
         return;

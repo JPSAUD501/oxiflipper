@@ -75,6 +75,28 @@ FuriThread* furi_thread_alloc_ex(
     return thread;
 }
 
+FuriThread* furi_thread_alloc(void) {
+    return furi_thread_alloc_ex(NULL, 0, NULL, NULL);
+}
+
+void furi_thread_set_name(FuriThread* of, const char* name) {
+    UNUSED(of);
+    UNUSED(name);
+}
+
+void furi_thread_set_stack_size(FuriThread* of, size_t stack_size) {
+    UNUSED(of);
+    UNUSED(stack_size);
+}
+
+void furi_thread_set_context(FuriThread* of, void* context) {
+    of->context = context;
+}
+
+void furi_thread_set_callback(FuriThread* of, FuriThreadCallback callback) {
+    of->callback = callback;
+}
+
 // It runs in worker_run, when all that will happen is known.
 void furi_thread_start(FuriThread* started) {
     UNUSED(started);

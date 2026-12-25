@@ -1,0 +1,134 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[nobody answers]
+protocol: ISO14443-3A
+wait: 1172
+reader: 26/7
+card: silence
+field: off
+ends: failed
+
+[two cards at once]
+protocol: ISO14443-3A
+wait: 1172
+reader: 26/7
+card: incomplete
+field: off
+ends: failed
+
+[the check byte of the UID is wrong]
+protocol: ISO14443-3A
+wait: 1172
+reader: 26/7
+card: 0400
+reader: 9320
+card: DEADBEEF23
+reader: 9370DEADBEEF23308D
+ends: waits
+
+[the SAK has a wrong CRC]
+protocol: ISO14443-3A
+wait: 1172
+reader: 26/7
+card: 0400
+reader: 9320
+card: DEADBEEF22
+reader: 9370DEADBEEF22B99C
+card: 08B6DE
+field: off
+ends: failed
+
+[the card leaves before its SAK]
+protocol: ISO14443-3A
+wait: 1172
+reader: 26/7
+card: 0400
+reader: 9320
+card: DEADBEEF22
+reader: 9370DEADBEEF22B99C
+card: silence
+field: off
+ends: failed
+
+[the ATS does not come]
+protocol: ISO14443-4A
+wait: 1172
+reader: 26/7
+card: 0400
+reader: 9320
+card: DEADBEEF22
+reader: 9370DEADBEEF22B99C
+card: 20FC70
+wait: 40000
+reader: E0803173
+card: silence
+wait: 1172
+reader: 500057CD
+ends: waits
+
+[the ATS has a wrong CRC]
+protocol: ISO14443-4A
+wait: 1172
+reader: 26/7
+card: 0400
+reader: 9320
+card: DEADBEEF22
+reader: 9370DEADBEEF22B99C
+card: 20FC70
+wait: 40000
+reader: E0803173
+card: 02780000
+wait: 1172
+reader: 500057CD
+ends: waits
+
+[a MIFARE Classic says no]
+protocol: Mifare Classic
+wait: 1172
+reader: 26/7
+card: 0400
+reader: 9320
+card: DEADBEEF22
+reader: 9370DEADBEEF22B99C
+card: 08B6DD
+app: card
+wait: 60000
+reader: 60FE0465
+card: 04/4
+field: off
+wait: 1172
+reader: 26/7
+ends: waits
+
+[nobody answers REQB]
+protocol: ISO14443-3B
+wait: 9000
+reader: 0500083973
+card: silence
+field: off
+ends: failed
+
+[nobody answers the inventory]
+protocol: ISO15693-3
+wait: 4202
+reader: 260100F60A
+card: silence
+field: off
+ends: failed
+
+[the inventory has a wrong CRC]
+protocol: ISO15693-3
+wait: 4202
+reader: 260100F60A
+card: 000055443322112416E00000
+field: off
+ends: failed
+
+[nobody answers the polling]
+protocol: FeliCa
+wait: 200000
+reader: 0600FFFF00000921
+card: silence
+reader: 0600FFFF00000921
+ends: waits

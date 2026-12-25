@@ -10,6 +10,8 @@ mod format;
 mod infrared;
 mod lfrfid;
 mod nfc;
+mod nfc_cards;
+mod nfc_talk;
 mod subghz;
 
 use std::path::{Path, PathBuf};
@@ -19,13 +21,14 @@ use oxiflipper_oracle::Oracle;
 
 type Record = fn(&mut Oracle, &mut Book);
 
-const AREAS: &[(&str, Record)] = &[
-    ("badusb", badusb::record),
-    ("format", format::record),
-    ("infrared", infrared::record),
-    ("lfrfid", lfrfid::record),
-    ("subghz", subghz::record),
-    ("nfc", nfc::record),
+/// The folder of each area, and who writes in it.
+const AREAS: &[(&str, &[Record])] = &[
+    ("badusb", &[badusb::record]),
+    ("format", &[format::record]),
+    ("infrared", &[infrared::record]),
+    ("lfrfid", &[lfrfid::record]),
+    ("subghz", &[subghz::record]),
+    ("nfc", &[nfc::record, nfc_talk::record]),
 ];
 
 const COMMENT: &str = "The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
@@ -35,14 +38,16 @@ fn main() {
     let wanted: Vec<String> = std::env::args().skip(1).collect();
     let mut oracle = Oracle::start();
     let mut book = Book::default();
-    for (name, record) in AREAS {
+    for (name, records) in AREAS {
         if wanted.is_empty() || wanted.iter().any(|area| area == name) {
             // So that a file that is no longer written does not stay behind.
             let folder = oxiflipper_golden::folder().join(name);
             if folder.exists() {
                 std::fs::remove_dir_all(folder).expect("the folder can be emptied");
             }
-            record(&mut oracle, &mut book);
+            for record in *records {
+                record(&mut oracle, &mut book);
+            }
         }
     }
 

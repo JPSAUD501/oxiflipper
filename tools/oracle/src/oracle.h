@@ -67,6 +67,9 @@ extern bool imperial_units;
 /** How far the counter of a rolling code goes with each press: "Counter Incr." in the radio settings. */
 extern int32_t counter_step;
 
+/** The nonces of a MIFARE Classic come from the generator of its first years, which can be foretold. */
+extern bool weak_chance;
+
 void answer_badusb(Words* words);
 void answer_infrared(Words* words);
 void answer_format(Words* words);

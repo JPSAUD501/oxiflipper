@@ -38,7 +38,8 @@ SYSROOT := -nostdinc -isystem $(GCC)/include -isystem $(LIBC32)/usr/include \
 LIBRARIES := -B$(LIBC32)/usr/lib32 -L$(LIBC32)/usr/lib32 -B$(LIBC32)/$(GCC)/32 -L$(LIBC32)/$(GCC)/32
 endif
 
-NEEDS_A_RADIO := %/nxp_native_command.c %_poller.c %_poller_i.c %_poller_sync.c %_listener.c %_listener_i.c
+# They start a thread and wait for it.
+NEEDS_THREADS := %_poller_sync.c
 
 MOMENTUM_SOURCES := \
 	furi/core/string.c \
@@ -47,15 +48,19 @@ MOMENTUM_SOURCES := \
 	applications/main/bad_usb/helpers/ducky_script_keycodes.c \
 	targets/f7/furi_hal/furi_hal_usb_hid.c lib/ble_profile/extra_profiles/hid_profile.c \
 	lib/print/printf_tiny.c lib/print/wrappers.c \
-	lib/toolbox/float_tools.c lib/toolbox/hex.c lib/toolbox/strint.c \
+	lib/toolbox/args.c lib/toolbox/float_tools.c lib/toolbox/hex.c lib/toolbox/strint.c \
 	lib/toolbox/manchester_decoder.c lib/toolbox/manchester_encoder.c \
 	lib/toolbox/protocols/protocol_dict.c lib/bit_lib/bit_lib.c \
 	lib/subghz/environment.c lib/subghz/receiver.c lib/subghz/registry.c lib/subghz/subghz_keystore.c \
 	lib/subghz/transmitter.c \
 	lib/lfrfid/lfrfid_dict_file.c lib/lfrfid/tools/fsk_demod.c lib/lfrfid/tools/fsk_ocs.c lib/lfrfid/tools/iso_3166.c \
 	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
+	lib/nfc/nfc_poller.c lib/nfc/nfc_listener.c lib/nfc/nfc_scanner.c lib/nfc/protocols/nfc_poller_defs.c \
+	lib/nfc/protocols/nfc_listener_defs.c lib/toolbox/keys_dict.c lib/mbedtls/library/sha1.c \
+	applications/main/nfc/helpers/mf_classic_key_cache.c applications/main/nfc/helpers/mf_ultralight_auth.c \
+	applications/main/nfc/helpers/slix_unlock.c \
 	lib/toolbox/bit_buffer.c lib/toolbox/simple_array.c lib/mbedtls/library/des.c lib/mbedtls/library/platform_util.c \
-	$(patsubst $(MOMENTUM)/%, %, $(filter-out $(NEEDS_A_RADIO), $(wildcard $(addprefix $(MOMENTUM)/, \
+	$(patsubst $(MOMENTUM)/%, %, $(filter-out $(NEEDS_THREADS), $(wildcard $(addprefix $(MOMENTUM)/, \
 	lib/toolbox/stream/*.c \
 	lib/flipper_format/*.c \
 	lib/lfrfid/protocols/*.c \
