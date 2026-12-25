@@ -191,7 +191,7 @@ impl<'a> Action<'a> {
         matches!(self.takes, Takes::Hold)
     }
 
-    const fn mark(&self) -> Drawing {
+    const fn mark(&self) -> Drawing<'static> {
         if self.is_held() { HELD } else { PRESS }
     }
 

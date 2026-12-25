@@ -299,7 +299,7 @@ const DROPS: [&[(i32, i32)]; 3] = [&[(3, 3), (5, 1)], &[(0, 5), (4, 6), (7, 3)],
 
 /// One leap out of the water.
 struct Leap<'a> {
-    dolphin: &'a [Drawing; 5],
+    dolphin: &'a [Drawing<'a>; 5],
     from: i32,
     to: i32,
     /// The row of the water.
