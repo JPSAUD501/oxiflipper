@@ -230,7 +230,10 @@ impl<'a> Json<'a> {
 
     pub fn number(&mut self, into: &mut Option<f32>) -> Result<(), Stop> {
         self.once(into, |json| match json.next()? {
-            Some(b'-' | b'0'..=b'9') => json.digits().map(Some),
+            Some(b'-' | b'0'..=b'9') => match json.digits()? {
+                number if number.abs() <= FURTHEST => Ok(Some(number)),
+                _ => Err(Stop::TooLarge(json.line)),
+            },
             _ => json.pass(),
         })
     }
@@ -275,9 +278,12 @@ impl<'a> Json<'a> {
     pub fn place(&mut self, into: &mut Option<Point>) -> Result<(), Stop> {
         self.once(into, |json| {
             let line = json.next_line()?;
-            let (mut numbers, mut beyond, mut count) = ([None; 2], None, 0);
+            let (mut numbers, mut count) = ([None; 2], 0);
             json.list(|json| {
-                json.number(numbers.get_mut(count).unwrap_or(&mut beyond))?;
+                match numbers.get_mut(count) {
+                    Some(number) => json.number(number)?,
+                    None => json.skip()?,
+                }
                 count += 1;
                 Ok(())
             })?;
@@ -381,7 +387,8 @@ impl<'a> Json<'a> {
         }))
     }
 
-    /// A number: whole, with a point, with an exponent, or in base 16 after `0x`.
+    /// A number: whole, with a point, with an exponent, or in base 16 after `0x`. One that is only passed over may be
+    /// of any size.
     fn digits(&mut self) -> Result<f32, Stop> {
         let is_negative = self.takes(b'-')?;
         let mut number = Digits::default();
@@ -408,11 +415,10 @@ impl<'a> Json<'a> {
             }
             number.value()
         };
-        match value {
-            _ if count == 0 => self.mistake(),
-            value if value <= FURTHEST => Ok(if is_negative { -value } else { value }),
-            _ => Err(Stop::TooLarge(self.line)),
+        if count == 0 {
+            return self.mistake();
         }
+        Ok(if is_negative { -value } else { value })
     }
 
     /// Gives each digit that comes, and says how many there were.

@@ -63,6 +63,20 @@ fn the_line_that_is_wrong_is_the_one_that_is_named() {
     assert_eq!((table.left_out, table.things.len()), (Some(3), 0));
 }
 
+/// A person may note a date or a number of their own on a table.
+#[test]
+fn a_number_that_nobody_uses_may_be_of_any_size() {
+    let ball = r#""balls": [{"position": [300, 100]}]"#;
+    for text in [
+        format!(r#"{{"made": 20241122, {ball}}}"#),
+        format!(r#"{{"id": {{"time": -1732234567e40}}, {ball}}}"#),
+        format!(r#"{{{ball}, "bumpers": [{{"position": [100, 900], "value": 50000}}]}}"#),
+        format!(r#"{{{ball}, "balls": [20241122]}}"#),
+    ] {
+        assert_eq!(read(&text).map(|table| table.left_out), Ok(None), "{text}");
+    }
+}
+
 /// The shortest thing there is, as often as a file has room for, so any other file has fewer.
 #[test]
 fn whatever_fits_in_a_file_fits_in_a_table() {

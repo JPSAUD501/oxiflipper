@@ -300,10 +300,24 @@ struct Fields {
 }
 
 impl Fields {
+    // What each kind of thing has. Another key on it means nothing, also when it does on another kind.
+    const LIVES: &[&str] = &["display", "position", "value", "align"];
+    const SCORE: &[&str] = &["display", "position"];
+    const PLUNGER: &[&str] = &["position"];
+    const BALL: &[&str] = &["position", "velocity", "radius"];
+    const FLIPPER: &[&str] = &["position", "side", "size"];
+    const BUMPER: &[&str] = &["position", "radius", "physical", "hidden", "signal"];
+    const ARC: &[&str] = &["position", "radius", "start_angle", "end_angle", "surface"];
+    const RAIL: &[&str] = &["start", "end", "bounce", "double_sided"];
+    const PORTAL: &[&str] = &["a_start", "a_end", "b_start", "b_end"];
+    const ROLLOVER: &[&str] = &["position", "symbol", "signal"];
+    const TURBO: &[&str] = &["position", "radius", "angle", "boost"];
+
     /// None is that it is no group.
-    fn read(json: &mut Json<'_>) -> Result<Option<Self>, Stop> {
+    fn read(json: &mut Json<'_>, keys: &[&str]) -> Result<Option<Self>, Stop> {
         let mut all = Self::default();
         let is_group = json.group(|json, key| match key {
+            _ if !keys.contains(&key) => json.skip(),
             "position" => json.place(&mut all.position),
             "velocity" => json.place(&mut all.velocity),
             "start" => json.place(&mut all.start),
@@ -495,7 +509,7 @@ impl Table {
                 }
                 "plunger" => {
                     let line = json.next_line()?;
-                    if let Some(fields) = Fields::read(json)? {
+                    if let Some(fields) = Fields::read(json, Fields::PLUNGER)? {
                         self.plunger = fields.position;
                         if self.plunger.is_none() {
                             json.slip(line);
@@ -503,23 +517,23 @@ impl Table {
                     }
                     Ok(())
                 }
-                "balls" => read_each(json, |fields, line| {
+                "balls" => read_each(json, Fields::BALL, |fields, line| {
                     let ball = fields.ball()?;
                     if !self.balls.push(ball) {
                         too_many = too_many.or(Some(line));
                     }
                     Some(true)
                 }),
-                "flippers" => self.read_things(json, Fields::flipper),
-                "bumpers" => self.read_things(json, Fields::bumper),
-                "arcs" => self.read_things(json, Fields::arc),
-                "rails" => self.read_things(json, Fields::rail),
-                "portals" => read_each(json, |fields, _| {
+                "flippers" => self.read_things(json, Fields::FLIPPER, Fields::flipper),
+                "bumpers" => self.read_things(json, Fields::BUMPER, Fields::bumper),
+                "arcs" => self.read_things(json, Fields::ARC, Fields::arc),
+                "rails" => self.read_things(json, Fields::RAIL, Fields::rail),
+                "portals" => read_each(json, Fields::PORTAL, |fields, _| {
                     let portal = fields.portal()?;
                     Some(portal.into_iter().all(|gate| self.add(gate)))
                 }),
-                "rollovers" => self.read_things(json, Fields::rollover),
-                "turbos" => self.read_things(json, Fields::turbo),
+                "rollovers" => self.read_things(json, Fields::ROLLOVER, Fields::rollover),
+                "turbos" => self.read_things(json, Fields::TURBO, Fields::turbo),
                 _ => json.skip(),
             }
         })?;
@@ -536,7 +550,7 @@ impl Table {
 
     fn read_lives(&mut self, json: &mut Json<'_>) -> Result<(), Stop> {
         let line = json.next_line()?;
-        let Some(fields) = Fields::read(json)? else { return Ok(()) };
+        let Some(fields) = Fields::read(json, Fields::LIVES)? else { return Ok(()) };
         if fields.value.is_some_and(|value| value < 1) {
             json.slip(line);
         }
@@ -551,15 +565,20 @@ impl Table {
     }
 
     fn read_score(&mut self, json: &mut Json<'_>) -> Result<(), Stop> {
-        if let Some(fields) = Fields::read(json)? {
+        if let Some(fields) = Fields::read(json, Fields::SCORE)? {
             let position = fields.position.unwrap_or(self.score.position);
             self.score = Score { is_shown: fields.is_shown.unwrap_or(false), position };
         }
         Ok(())
     }
 
-    fn read_things(&mut self, json: &mut Json<'_>, make: fn(&Fields) -> Option<Thing>) -> Result<(), Stop> {
-        read_each(json, |fields, _| make(&fields).map(|thing| self.add(thing)))
+    fn read_things(
+        &mut self,
+        json: &mut Json<'_>,
+        keys: &[&str],
+        make: fn(&Fields) -> Option<Thing>,
+    ) -> Result<(), Stop> {
+        read_each(json, keys, |fields, _| make(&fields).map(|thing| self.add(thing)))
     }
 
     /// After all others of its kind. Says whether there was room.
@@ -593,10 +612,14 @@ impl Table {
 
 /// `take` gets each group of a list, and its line. It gives nothing when something is missing in it, and otherwise
 /// whether there was room.
-fn read_each(json: &mut Json<'_>, mut take: impl FnMut(Fields, u16) -> Option<bool>) -> Result<(), Stop> {
+fn read_each(
+    json: &mut Json<'_>,
+    keys: &[&str],
+    mut take: impl FnMut(Fields, u16) -> Option<bool>,
+) -> Result<(), Stop> {
     let is_list = json.list(|json| {
         let line = json.next_line()?;
-        let Some(fields) = Fields::read(json)? else { return Ok(()) };
+        let Some(fields) = Fields::read(json, keys)? else { return Ok(()) };
         match take(fields, line) {
             Some(true) => {}
             Some(false) => return Err(Stop::TooLong),

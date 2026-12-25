@@ -56,7 +56,7 @@ const LOST: f32 = 1380.0;
 /// Or when it is this far away, where it would take too long to come back.
 const FAR: f32 = 10_000.0;
 
-/// Turns between two pushes, and before the first one: one second.
+/// Turns between two pushes, and before the first one of a game: one second.
 const PUSH_REST: u8 = 30;
 /// Turns in which a push lifts. Without an end a ball could be held up for good.
 const PUSH_LENGTH: u8 = 15;
@@ -100,7 +100,7 @@ pub struct Game {
     pub lives: i16,
     /// Since the ball was put there, and the most that a table takes is one less than [`TILT`].
     pub pushes: u8,
-    /// Turns since the last push, as far as that matters.
+    /// Turns since the last push, or since the game began, as far as that matters.
     rest: u8,
     /// How many turns the push still lifts, while the key is down.
     lift: u8,
@@ -246,13 +246,14 @@ impl Game {
             }
         }
         self.reset_signals();
+        self.rest = 0;
         self.serve();
     }
 
     /// All balls back to their places.
     fn serve(&mut self) {
         self.table.balls.iter_mut().for_each(Ball::put_back);
-        (self.phase, self.pushes, self.rest, self.lift) = (Phase::Waiting, 0, 0, 0);
+        (self.phase, self.pushes, self.lift) = (Phase::Waiting, 0, 0);
     }
 
     /// As the table gives them.
@@ -313,6 +314,11 @@ impl Game {
     /// No key is down any more, as far as the game knows.
     pub fn let_go(&mut self) {
         (self.held, self.lift) = ([false; 2], 0);
+    }
+
+    /// So many turns went by in which nothing moved.
+    pub fn stood_still(&mut self, turns: u32) {
+        self.rest = self.rest.saturating_add(turns.min(PUSH_REST.into()) as u8);
     }
 
     pub fn push(&mut self) -> Option<Event> {

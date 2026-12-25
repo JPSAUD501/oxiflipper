@@ -170,3 +170,18 @@ fn it_vibrates_only_when_the_person_wants_it() {
     assert_eq!(stage.felt(), 1);
     assert!(stage.app().is_playing());
 }
+
+/// One second after the game began or after the last push, also when the ball waited in that time.
+#[test]
+fn a_ball_that_was_just_set_free_can_be_pushed() {
+    for (open, felt) in [(5_000, 2), (300, 1)] {
+        let mut stage = stage(Card::In(&[]));
+        press(&mut stage, &[Key::Down, Key::Down]);
+        stage.tap(Key::Ok);
+        stage.wait(open);
+        stage.tap(Key::Ok);
+        stage.wait(300);
+        stage.tap(Key::Up);
+        assert_eq!(stage.felt(), felt, "after {open} ms");
+    }
+}

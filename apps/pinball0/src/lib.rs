@@ -235,7 +235,17 @@ impl Pinball0 {
         }
     }
 
+    /// There are no turns while nothing moves, and the time counts all the same.
+    fn catch_up(&mut self, now: u32) {
+        if self.game.is_still() {
+            let behind = now.wrapping_sub(self.next) as i32;
+            self.game.stood_still(behind.max(0) as u32 / TURN);
+            self.next = now;
+        }
+    }
+
     fn stop(&mut self, with: &mut With<'_>) {
+        self.catch_up(with.now);
         self.game.let_go();
         self.keep(with);
         self.screen = Screen::Paused { selected: 0 };
@@ -246,10 +256,7 @@ impl Pinball0 {
         if !matches!(touch, Touch::Repeat(_)) {
             self.touched = now;
         }
-        if self.game.is_still() {
-            // Nothing went on until this key.
-            self.next = now;
-        }
+        self.catch_up(now);
         let by_hand = self.settings.tests && self.game.phase == Phase::Waiting;
         let carry = |x, y| Point::new(x, y) * CARRY;
         let event = match touch {
