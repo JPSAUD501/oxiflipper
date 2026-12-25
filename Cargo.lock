@@ -1239,6 +1239,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-second-core"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-bluetooth",
+ "oxiflipper-golden",
+ "oxiflipper-hid",
+ "oxiflipper-parts",
+]
+
+[[package]]
 name = "oxiflipper-signal"
 version = "0.1.0"
 dependencies = [

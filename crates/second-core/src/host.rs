@@ -1,0 +1,861 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use oxiflipper_bluetooth::{
+    Beacon, FAST, FAST_SECONDS, INTERVAL, Pairing, RootKeys, SLOW, battery,
+    serial::{self, LONGEST, Room},
+};
+use oxiflipper_hid::{Lamps, Link as Way, Report, bluetooth as keyboard};
+
+use crate::{
+    Code, Device, Devices, Kind, Packet, Refusal, Role, Test, Unsupported,
+    event::{Event, LinkPace},
+    setup::{PIECE, Part, Setup, Step, USUAL_POWER, power, update},
+    test::strength,
+};
+
+/// What others should know.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum News<'e> {
+    /// The role has begun, and others can find the device.
+    Ready,
+    /// The role cannot be, and nothing else will come.
+    Broken(Refusal),
+    /// Somebody connected, and has not proven anything yet.
+    Connected(Device),
+    /// Give one with [`Host::show`], and show it to the person. The other side asks for it.
+    CodeWanted,
+    /// The other side shows one too. The person says if it is the same, for [`Host::answer`].
+    CodesToCompare(Code),
+    /// The other side is one that the person trusts, now or from before. A session begins.
+    Paired,
+    /// Bytes of the session. Say [`Host::emptied`] when all that came was read.
+    Received(&'e [u8]),
+    Lamps(Lamps),
+    /// The computer goes to sleep, or woke up.
+    Sleeps(bool),
+    /// The link ended, and the session with it. Others can find the device again.
+    Closed(Why),
+    /// The answer to [`Host::list`].
+    Known(Devices<'e>),
+    /// How many packets a test sent or heard.
+    Counted(u32),
+    /// How strong the air is in a test, in dBm.
+    Strength(i16),
+}
+
+/// Why a link ended.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Why {
+    /// The other side ended it, or is too far away.
+    Gone,
+    /// The code was wrong, or somebody gave up.
+    NotPaired,
+    /// Somebody asked for it here.
+    Asked,
+    /// It sent more than there was room for, so bytes are missing.
+    Overrun,
+    /// It asked for the session to start over.
+    Restart,
+    /// It never said that it got a message.
+    Silent,
+}
+
+/// How long the second core has to answer a command, in milliseconds.
+const ANSWER_WITHIN: u64 = 5_000;
+/// How long the other side has to say that it got a message. It is Bluetooth's own limit.
+const GOT_WITHIN: u64 = 30_000;
+/// The radio needs a moment after a link, before it is seen again. Upstream waits 1.3 ms.
+const REST: u64 = 2;
+/// When the second core has no memory left, until it is asked again.
+const FULL_FOR: u64 = 10;
+/// After it refused to be seen.
+const TRY_AGAIN_AFTER: u64 = 1_000;
+/// How long a stop waits for the other side.
+const LEAVE_WITHIN: u64 = 2_000;
+const STRENGTH_EVERY: u64 = 250;
+
+const NO_MEMORY: u8 = 0x64;
+
+/// What changes while the device is on, and has to be told.
+const TOLD: [Part; 4] = [
+    Part::Battery(battery::Part::Level),
+    Part::Battery(battery::Part::State),
+    Part::Serial(serial::Part::Room),
+    Part::Serial(serial::Part::Session),
+];
+const LEVEL: usize = 0;
+const STATE: usize = 1;
+const ROOM: usize = 2;
+const SESSION: usize = 3;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Stage {
+    Starting(Step),
+    Running,
+    /// Everything ends, at the latest by then.
+    Leaving(u64),
+    Stopped,
+    Broken,
+}
+
+/// What the command on its way is for.
+#[derive(Clone, Copy, Debug)]
+enum Asked {
+    Start(Step),
+    /// Nothing depends on the answer.
+    Said,
+    Told(usize),
+    Piece(usize),
+    Report,
+    Show {
+        is_fast: bool,
+    },
+    Hide,
+    BeaconData(Beacon),
+    BeaconOn(Beacon),
+    BeaconOff,
+    Power(u8),
+    TestOn(Test),
+    TestOff(Test),
+    Count,
+    Strength,
+    List,
+    Reset,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Waiting {
+    asked: Asked,
+    command: u16,
+    until: u64,
+}
+
+/// How others find the device.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Seen {
+    No,
+    Fast { until: u64 },
+    Slow,
+}
+
+#[derive(Debug)]
+struct Link {
+    number: u16,
+    /// The most bytes in one packet (MTU).
+    packet: u16,
+    pace: LinkPace,
+    /// How often a pace was asked for, and the longest interval that is to be asked for now.
+    rounds: u8,
+    slowest: Option<u16>,
+    is_securing: bool,
+    is_paired: bool,
+    /// None once it was said.
+    asks_to_pair: bool,
+    lost_the_keys: bool,
+    code: Option<Code>,
+    is_comparing: bool,
+    answer: Option<bool>,
+    leaving: Option<Leaving>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Leaving {
+    why: Why,
+    was_said: bool,
+}
+
+/// What goes to the other side, one at a time.
+#[derive(Clone, Copy, Debug)]
+enum Outgoing {
+    Nothing,
+    /// How long it is, how much the second core has, and until when the other side has to say that it got it.
+    Message {
+        length: usize,
+        told: usize,
+        until: Option<u64>,
+    },
+    Report(Report),
+}
+
+/// The device by Bluetooth, from the start of a role to its end.
+pub struct Host {
+    setup: Setup,
+    has_tests: bool,
+    stage: Stage,
+    waiting: Option<Waiting>,
+    /// The second core has no memory until then.
+    full_until: u64,
+    refusal: Option<Refusal>,
+    link: Option<Link>,
+    seen: Seen,
+    was_fast: bool,
+    hidden_until: u64,
+    battery: [u8; 2],
+    room: Room,
+    is_untold: [bool; TOLD.len()],
+    outgoing: Outgoing,
+    message: [u8; LONGEST as usize],
+    beacon: Option<Beacon>,
+    beacon_data: Option<Beacon>,
+    beacon_on: Option<Beacon>,
+    test: Option<Test>,
+    test_on: Option<Test>,
+    has_count: bool,
+    power: u8,
+    strength_at: u64,
+    lists: bool,
+    forgets: Option<Device>,
+}
+
+impl Host {
+    /// `chip` is the number of the chip, which ST calls UDN.
+    pub fn new(role: Role, keys: RootKeys, chip: u32, kind: Kind) -> Self {
+        let room = if let Role::Phone { room, .. } = role { room } else { 0 };
+        Self {
+            setup: Setup::new(role, keys, chip),
+            has_tests: kind == Kind::Full && role == Role::Alone,
+            stage: Stage::Starting(Setup::FIRST),
+            waiting: None,
+            full_until: 0,
+            refusal: None,
+            link: None,
+            seen: Seen::No,
+            was_fast: false,
+            hidden_until: 0,
+            battery: [0; 2],
+            room: Room::new(room),
+            is_untold: [false, false, true, true],
+            outgoing: Outgoing::Nothing,
+            message: [0; LONGEST as usize],
+            beacon: None,
+            beacon_data: None,
+            beacon_on: None,
+            test: None,
+            test_on: None,
+            has_count: false,
+            power: USUAL_POWER,
+            strength_at: 0,
+            lists: false,
+            forgets: None,
+        }
+    }
+
+    /// What to say to the second core now. Nothing while it still owes an answer.
+    pub fn next(&mut self, now: u64) -> Option<Packet> {
+        if self.waiting.is_some() || now < self.full_until {
+            return None;
+        }
+        let (asked, packet) = self.decide(now)?;
+        self.waiting = Some(Waiting { asked, command: packet.number(), until: now + ANSWER_WITHIN });
+        Some(packet)
+    }
+
+    /// When to ask for the next one, if nothing is heard before.
+    pub fn deadline(&self) -> Option<u64> {
+        if let Some(waiting) = &self.waiting {
+            return Some(waiting.until);
+        }
+        let seen = match self.seen {
+            Seen::Fast { until } => Some(until),
+            Seen::No if self.wants_to_be_seen() => Some(self.hidden_until),
+            Seen::No | Seen::Slow => None,
+        };
+        let got = if let Outgoing::Message { until, .. } = self.outgoing { until } else { None };
+        let left = if let Stage::Leaving(until) = self.stage { Some(until) } else { None };
+        let strength = self.measures().then_some(self.strength_at);
+        let next = [seen, got, left, strength].into_iter().flatten().min();
+        if next.is_none() && self.full_until == 0 { None } else { Some(next.unwrap_or(0).max(self.full_until)) }
+    }
+
+    /// The second core did not answer in time. It has to start over.
+    pub fn is_dead(&self, now: u64) -> bool {
+        self.waiting.is_some_and(|waiting| now >= waiting.until)
+    }
+
+    /// After [`Host::stop`]: nobody hears anything of the device any more.
+    pub fn is_stopped(&self) -> bool {
+        self.stage == Stage::Stopped
+    }
+
+    /// The last command that the second core refused and that the device can do without. For the log.
+    pub fn take_refusal(&mut self) -> Option<Refusal> {
+        self.refusal.take()
+    }
+
+    /// Ends all that the role does. It is over when [`Host::is_stopped`] says so.
+    pub fn stop(&mut self, now: u64) {
+        if matches!(self.stage, Stage::Starting(_) | Stage::Running) {
+            self.stage = Stage::Leaving(now + LEAVE_WITHIN);
+            (self.beacon, self.test) = (None, None);
+            self.leave(Why::Asked);
+        }
+    }
+
+    /// Ends the link, also when it is still pairing.
+    pub fn disconnect(&mut self) {
+        self.leave(Why::Asked);
+    }
+
+    /// The code for [`News::CodeWanted`].
+    pub fn show(&mut self, code: Code) {
+        if let Some(link) = &mut self.link {
+            link.code = Some(code);
+        }
+    }
+
+    /// Whether both sides show the same code, after [`News::CodesToCompare`].
+    pub fn answer(&mut self, is_the_same: bool) {
+        if let Some(link) = &mut self.link
+            && link.is_comparing
+        {
+            link.is_comparing = false;
+            link.answer = Some(is_the_same);
+        }
+    }
+
+    /// From 0 to 100, and what [`battery::state`] makes of the rest.
+    pub fn battery(&mut self, level: u8, state: u8) {
+        let [old_level, old_state] = self.battery;
+        self.is_untold[LEVEL] |= level != old_level;
+        self.is_untold[STATE] |= state != old_state;
+        self.battery = [level, state];
+    }
+
+    /// The most bytes that [`Host::send`] takes now. None while there is no session.
+    pub fn longest(&self) -> Option<u16> {
+        let is_serial = matches!(self.setup.role, Role::Phone { .. });
+        self.open_link().filter(|_| is_serial).map(|link| serial::longest(link.packet))
+    }
+
+    /// Whether what was sent before is on its way, or got there when it was a message.
+    pub fn is_free(&self) -> bool {
+        matches!(self.outgoing, Outgoing::Nothing)
+    }
+
+    /// A message of the session. False when it is empty or too long, or when another one is still going.
+    pub fn send(&mut self, message: &[u8]) -> bool {
+        let is_short = self.longest().is_some_and(|longest| message.len() <= usize::from(longest));
+        let Some(room) = self.message.get_mut(..message.len()) else { return false };
+        if !is_short || message.is_empty() || !matches!(self.outgoing, Outgoing::Nothing) {
+            return false;
+        }
+        room.copy_from_slice(message);
+        self.outgoing = Outgoing::Message { length: message.len(), told: 0, until: None };
+        true
+    }
+
+    /// What is pressed on the keyboard. False when nobody is there, or when another one is still going.
+    pub fn report(&mut self, report: Report) -> bool {
+        let is_keyboard = matches!(self.setup.role, Role::Keyboard { .. });
+        let can = is_keyboard && self.is_free() && self.open_link().is_some();
+        if can {
+            self.outgoing = Outgoing::Report(report);
+        }
+        can
+    }
+
+    /// All that [`News::Received`] gave was read.
+    pub fn emptied(&mut self) {
+        if self.open_link().is_some() && self.room.emptied().is_some() {
+            self.is_untold[ROOM] = true;
+        }
+    }
+
+    /// Beside whatever the role does.
+    pub fn beacon(&mut self, beacon: Option<Beacon>) {
+        if matches!(self.stage, Stage::Starting(_) | Stage::Running) {
+            self.beacon = beacon;
+        }
+    }
+
+    /// The beacon that is in the air now.
+    pub const fn beacon_on(&self) -> Option<&Beacon> {
+        self.beacon_on.as_ref()
+    }
+
+    pub fn test(&mut self, test: Option<Test>) -> Result<(), Unsupported> {
+        if test.is_some() && !(self.has_tests && matches!(self.stage, Stage::Starting(_) | Stage::Running)) {
+            return Err(Unsupported);
+        }
+        self.test = test;
+        Ok(())
+    }
+
+    /// The test that runs now.
+    pub const fn test_on(&self) -> Option<&Test> {
+        self.test_on.as_ref()
+    }
+
+    /// Which devices are kept. The answer is [`News::Known`].
+    pub fn list(&mut self) {
+        self.lists = true;
+    }
+
+    /// Forgets one device. It is still there when the second core refuses.
+    pub fn forget(&mut self, device: Device) {
+        self.forgets = Some(device);
+    }
+
+    fn leave(&mut self, why: Why) {
+        if let Some(link) = &mut self.link {
+            link.leaving.get_or_insert(Leaving { why, was_said: false });
+        }
+    }
+
+    /// The link while it has a session.
+    fn open_link(&self) -> Option<&Link> {
+        self.link.as_ref().filter(|link| link.is_paired && link.leaving.is_none())
+    }
+
+    fn wants_to_be_seen(&self) -> bool {
+        self.stage == Stage::Running && self.link.is_none() && self.setup.role.profile().is_some()
+    }
+
+    fn measures(&self) -> bool {
+        matches!(self.test_on, Some(Test::Listen { .. } | Test::Strength { .. })) && self.test_on == self.test
+    }
+
+    fn decide(&mut self, now: u64) -> Option<(Asked, Packet)> {
+        match self.stage {
+            Stage::Stopped | Stage::Broken => return None,
+            Stage::Starting(step) => return Some((Asked::Start(step), self.setup.command(step)?)),
+            Stage::Running => {}
+            Stage::Leaving(until) => {
+                let is_quiet =
+                    self.link.is_none() && self.seen == Seen::No && self.beacon_on.is_none() && self.test_on.is_none();
+                if is_quiet || now >= until {
+                    return Some((Asked::Reset, Packet::new(0x0C03)));
+                }
+            }
+        }
+        if let Outgoing::Message { until: Some(until), .. } = self.outgoing
+            && now >= until
+        {
+            self.leave(Why::Silent);
+        }
+        None.or_else(|| self.link.as_mut()?.decide().map(|packet| (Asked::Said, packet)))
+            .or_else(|| self.decide_values())
+            .or_else(|| self.decide_outgoing())
+            .or_else(|| self.decide_beacon())
+            .or_else(|| self.decide_seen(now))
+            .or_else(|| self.decide_test(now))
+            .or_else(|| self.decide_devices())
+    }
+
+    fn decide_values(&mut self) -> Option<(Asked, Packet)> {
+        while let Some(value) = self.is_untold.iter().position(|is_untold| *is_untold) {
+            self.is_untold[value] = false;
+            let is_open = self.open_link().is_some();
+            let bytes: &[u8] = match value {
+                LEVEL | STATE => &self.battery[value..=value],
+                ROOM => &if is_open { self.room.value() } else { [0; 4] },
+                _ => &serial::session(is_open),
+            };
+            // This role may not have it.
+            if let Some(handles) = self.setup.handles(TOLD[value]) {
+                return Some((Asked::Told(value), update(handles, bytes)));
+            }
+        }
+        None
+    }
+
+    fn decide_outgoing(&self) -> Option<(Asked, Packet)> {
+        self.open_link()?;
+        match self.outgoing {
+            Outgoing::Message { length, told, until: None } => {
+                const TELL_NOBODY: u8 = 0;
+                const ASK_IF_IT_CAME: u8 = 2;
+                let end = length.min(told + PIECE);
+                let handles = self.setup.handles(Part::Serial(serial::Part::Send))?;
+                let packet = Packet::new(0xFD2C)
+                    .word(0)
+                    .word(handles.service)
+                    .word(handles.characteristic)
+                    .byte(if end == length { ASK_IF_IT_CAME } else { TELL_NOBODY })
+                    .word(length as u16)
+                    .word(told as u16)
+                    .counted(self.message.get(told..end)?);
+                Some((Asked::Piece(end), packet))
+            }
+            Outgoing::Report(report) => {
+                let part = match report {
+                    Report::Keyboard(_) => keyboard::Part::Keyboard,
+                    Report::Mouse(_) => keyboard::Part::Mouse,
+                    Report::Media(_) => keyboard::Part::Media,
+                };
+                let handles = self.setup.handles(Part::Keyboard(part))?;
+                Some((Asked::Report, update(handles, &report.bytes(Way::Bluetooth)?)))
+            }
+            Outgoing::Nothing | Outgoing::Message { until: Some(_), .. } => None,
+        }
+    }
+
+    fn decide_beacon(&self) -> Option<(Asked, Packet)> {
+        if self.beacon == self.beacon_on {
+            return None;
+        }
+        let is_told = |beacon: &Beacon| self.beacon_data.is_some_and(|told| told.data() == beacon.data());
+        let same_but_the_data = |on: &Beacon, wanted: &Beacon| {
+            (on.address, on.kind, on.pace, on.power) == (wanted.address, wanted.kind, wanted.pace, wanted.power)
+        };
+        Some(match (&self.beacon_on, &self.beacon) {
+            (Some(on), Some(wanted)) if same_but_the_data(on, wanted) => {
+                (Asked::BeaconData(*wanted), beacon_data(wanted))
+            }
+            (Some(_), _) => (Asked::BeaconOff, Packet::new(0xFCB1)),
+            (None, Some(wanted)) if !is_told(wanted) => (Asked::BeaconData(*wanted), beacon_data(wanted)),
+            (None, Some(wanted)) => {
+                const ALL_CHANNELS: u8 = 7;
+                let packet = Packet::new(0xFCB0)
+                    .word(wanted.pace.least)
+                    .word(wanted.pace.most)
+                    .byte(ALL_CHANNELS)
+                    .byte(wanted.kind as u8)
+                    .bytes(&wanted.address.reversed())
+                    .byte(wanted.power.step());
+                (Asked::BeaconOn(*wanted), packet)
+            }
+            (None, None) => return None,
+        })
+    }
+
+    fn decide_seen(&self, now: u64) -> Option<(Asked, Packet)> {
+        let hide = Some((Asked::Hide, Packet::new(0xFC81)));
+        match self.seen {
+            Seen::No if self.wants_to_be_seen() && now >= self.hidden_until => {
+                let profile = self.setup.role.profile()?;
+                let (name, service) = (profile.name.as_str().as_bytes(), profile.service.to_le_bytes());
+                let pace = if self.was_fast { SLOW } else { FAST };
+                const WHOLE_NAME: u8 = 0x09;
+                const SOME_SERVICES: u8 = 0x02;
+                let packet = Packet::new(0xFC83)
+                    .byte(0)
+                    .word(pace.least)
+                    .word(pace.most)
+                    .bytes(&[0, 0])
+                    .byte(name.len() as u8 + 1)
+                    .byte(WHOLE_NAME)
+                    .bytes(name)
+                    .byte(3)
+                    .byte(SOME_SERVICES)
+                    .bytes(&service)
+                    .bytes(&[0; 4]);
+                Some((Asked::Show { is_fast: !self.was_fast }, packet))
+            }
+            Seen::Fast { until } if now >= until => hide,
+            Seen::Fast { .. } | Seen::Slow if !self.wants_to_be_seen() => hide,
+            Seen::No | Seen::Fast { .. } | Seen::Slow => None,
+        }
+    }
+
+    fn decide_test(&mut self, now: u64) -> Option<(Asked, Packet)> {
+        if self.measures() && now >= self.strength_at {
+            return Some((Asked::Strength, Packet::new(0xFC32)));
+        }
+        if self.has_count {
+            return Some((Asked::Count, Packet::new(0xFC14)));
+        }
+        if self.test == self.test_on {
+            return self.usual_power();
+        }
+        if let Some(on) = self.test_on {
+            let packet = Packet::new(match on {
+                Test::Carrier { .. } => 0xFC16,
+                Test::Send { .. } | Test::Listen { .. } => 0x201F,
+                Test::Strength { .. } => 0xFC34,
+            });
+            return Some((Asked::TestOff(on), packet));
+        }
+        let test = self.test?;
+        let packet = match test {
+            Test::Carrier { power: wanted, .. } if self.power != wanted.step() => {
+                return Some((Asked::Power(wanted.step()), power(wanted.step())));
+            }
+            Test::Carrier { channel, .. } => Packet::new(0xFC15).byte(channel.number()).byte(0),
+            Test::Send { .. } | Test::Listen { .. } | Test::Strength { .. } if self.power != USUAL_POWER => {
+                return self.usual_power();
+            }
+            Test::Send { channel, pattern, speed } => {
+                const BYTES: u8 = 0x25;
+                Packet::new(0x2034).bytes(&[channel.number(), BYTES, pattern as u8, speed as u8])
+            }
+            Test::Listen { channel, speed } => Packet::new(0x2033).bytes(&[channel.number(), speed as u8, 0]),
+            Test::Strength { channel } => Packet::new(0xFC33).byte(channel.number()),
+        };
+        Some((Asked::TestOn(test), packet))
+    }
+
+    /// Only when nothing needs another one.
+    fn usual_power(&self) -> Option<(Asked, Packet)> {
+        let is_right = self.test_on.is_some() || self.power == USUAL_POWER;
+        (!is_right).then(|| (Asked::Power(USUAL_POWER), power(USUAL_POWER)))
+    }
+
+    fn decide_devices(&mut self) -> Option<(Asked, Packet)> {
+        if let Some(Device { address, kind }) = self.forgets.take() {
+            return Some((Asked::Said, Packet::new(0xFCAA).byte(kind).bytes(&address.reversed())));
+        }
+        core::mem::take(&mut self.lists).then(|| (Asked::List, Packet::new(0xFCA3)))
+    }
+
+    /// A packet from the second core, without the byte that says that it is an event.
+    pub fn heard<'e>(&mut self, packet: &'e [u8], now: u64) -> Option<News<'e>> {
+        match Event::read(packet)? {
+            Event::Answered { command, status, rest } => {
+                let waiting = self.waiting.take_if(|waiting| waiting.command == command)?;
+                self.answered(waiting, status, rest, now)
+            }
+            Event::HasRoom => {
+                self.full_until = 0;
+                None
+            }
+            Event::Connected { link, device, pace } => {
+                let asks_to_pair = self.setup.role.profile()?.pairing != Pairing::Open;
+                self.link = Some(Link::new(link, pace, asks_to_pair));
+                (self.seen, self.was_fast) = (Seen::No, false);
+                if matches!(self.stage, Stage::Leaving(_)) {
+                    self.leave(Why::Asked);
+                }
+                Some(News::Connected(device))
+            }
+            Event::Disconnected { link } => {
+                let link = self.link.take_if(|open| open.number == link)?;
+                self.outgoing = Outgoing::Nothing;
+                self.hidden_until = now + REST;
+                (self.is_untold[ROOM], self.is_untold[SESSION]) = (true, true);
+                Some(News::Closed(link.leaving.map_or(Why::Gone, |leaving| leaving.why)))
+            }
+            event => self.heard_of_the_link(event),
+        }
+    }
+
+    fn heard_of_the_link<'e>(&mut self, event: Event<'e>) -> Option<News<'e>> {
+        let link = self.link.as_mut()?;
+        match event {
+            Event::PaceChanged { pace } => {
+                link.pace = pace;
+                link.check_pace();
+            }
+            Event::PaceAnswered { is_accepted: false } => link.check_pace(),
+            Event::PacketAgreed { bytes } => link.packet = bytes,
+            Event::LostTheKeys => link.lost_the_keys = true,
+            Event::Securing => {
+                link.is_securing = true;
+                link.check_pace();
+            }
+            _ if link.leaving.is_some() => {}
+            Event::CodeWanted => return Some(News::CodeWanted),
+            Event::CodesToCompare(value) => {
+                link.is_comparing = true;
+                return Some(News::CodesToCompare(Code::told(value)));
+            }
+            Event::Paired { is_paired: false } => self.leave(Why::NotPaired),
+            Event::Paired { is_paired: true } if !link.is_paired => {
+                (link.is_paired, link.is_securing) = (true, true);
+                link.check_pace();
+                if let Role::Phone { room, .. } = self.setup.role {
+                    self.room = Room::new(room);
+                }
+                (self.is_untold[ROOM], self.is_untold[SESSION]) = (true, true);
+                return Some(News::Paired);
+            }
+            Event::Written { place, offset, bytes } if link.is_paired => return self.written(place, offset, bytes),
+            Event::GotTheMessage => {
+                if let Outgoing::Message { until: Some(_), .. } = self.outgoing {
+                    self.outgoing = Outgoing::Nothing;
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+
+    fn written<'e>(&mut self, place: u16, offset: u16, bytes: &'e [u8]) -> Option<News<'e>> {
+        match self.setup.part_at(place)? {
+            Part::Serial(serial::Part::Receive) => {
+                if self.room.receive(bytes.len() as u16).is_err() {
+                    self.leave(Why::Overrun);
+                    return None;
+                }
+                Some(News::Received(bytes))
+            }
+            Part::Serial(serial::Part::Session) if offset == 0 && serial::wants_restart(bytes) => {
+                self.leave(Why::Restart);
+                None
+            }
+            Part::Keyboard(keyboard::Part::Lamps) => Lamps::read(Way::Bluetooth, bytes).map(News::Lamps),
+            Part::Keyboard(keyboard::Part::Sleep) => bytes.first().map(|is_awake| News::Sleeps(*is_awake == 0)),
+            _ => None,
+        }
+    }
+
+    fn answered<'e>(&mut self, waiting: Waiting, status: u8, rest: &'e [u8], now: u64) -> Option<News<'e>> {
+        let refusal = Refusal { command: waiting.command, status };
+        let is_done = status == 0;
+        if !is_done && status != NO_MEMORY {
+            self.refusal = Some(refusal);
+        }
+        self.full_until = if status == NO_MEMORY { now + FULL_FOR } else { 0 };
+        match waiting.asked {
+            Asked::Start(step) => {
+                // It can be told to stop meanwhile.
+                if !matches!(self.stage, Stage::Starting(_)) {
+                    return None;
+                }
+                if !is_done && step.is_vital() {
+                    self.stage = Stage::Broken;
+                    return Some(News::Broken(refusal));
+                }
+                self.setup.answered(step, rest);
+                if let Some(next) = self.setup.after(step) {
+                    self.stage = Stage::Starting(next);
+                    return None;
+                }
+                self.stage = Stage::Running;
+                return Some(News::Ready);
+            }
+            Asked::Said => {}
+            Asked::Told(value) => self.is_untold[value] |= status == NO_MEMORY,
+            Asked::Piece(end) => {
+                if let Outgoing::Message { length, told, until } = &mut self.outgoing {
+                    if is_done {
+                        *told = end;
+                        *until = (end == *length).then_some(now + GOT_WITHIN);
+                    } else if status != NO_MEMORY {
+                        // The other side would miss these bytes, and not know it.
+                        self.leave(Why::Silent);
+                    }
+                }
+            }
+            Asked::Report => {
+                if status != NO_MEMORY {
+                    self.outgoing = Outgoing::Nothing;
+                }
+            }
+            Asked::Show { is_fast } => {
+                if !is_done {
+                    self.hidden_until = now + TRY_AGAIN_AFTER;
+                } else if self.link.is_none() {
+                    let until = now + u64::from(FAST_SECONDS) * 1000;
+                    self.seen = if is_fast { Seen::Fast { until } } else { Seen::Slow };
+                }
+            }
+            Asked::Hide => {
+                // Somebody can connect just before, and then there is nothing to hide.
+                self.was_fast = self.link.is_none() && matches!(self.seen, Seen::Fast { .. });
+                self.seen = Seen::No;
+            }
+            Asked::BeaconData(beacon) if is_done => {
+                self.beacon_data = Some(beacon);
+                if self.beacon_on.is_some() {
+                    self.beacon_on = Some(beacon);
+                }
+            }
+            Asked::BeaconOn(beacon) if is_done => self.beacon_on = Some(beacon),
+            Asked::BeaconData(_) | Asked::BeaconOn(_) => {
+                if status != NO_MEMORY {
+                    self.beacon = None;
+                }
+            }
+            Asked::BeaconOff => self.beacon_on = None,
+            Asked::Power(step) => {
+                // One that it does not have is not tried for ever.
+                self.power = step;
+            }
+            Asked::TestOn(test) => {
+                if is_done {
+                    (self.test_on, self.strength_at) = (Some(test), now + STRENGTH_EVERY);
+                } else {
+                    self.test = None;
+                }
+            }
+            Asked::TestOff(test) => {
+                self.test_on = None;
+                self.has_count = matches!(test, Test::Send { .. });
+                if let (Test::Listen { .. }, Some(count)) = (test, rest.first_chunk()) {
+                    return Some(News::Counted(u16::from_le_bytes(*count).into()));
+                }
+            }
+            Asked::Count => {
+                self.has_count = false;
+                return rest.first_chunk().map(|count| News::Counted(u32::from_le_bytes(*count)));
+            }
+            Asked::Strength => {
+                self.strength_at = now + STRENGTH_EVERY;
+                return rest.first_chunk().filter(|_| is_done).map(|raw| News::Strength(strength(*raw)));
+            }
+            Asked::List => return Some(News::Known(Devices(rest.get(1..).unwrap_or(&[])))),
+            Asked::Reset => {
+                self.stage = Stage::Stopped;
+                (self.link, self.seen) = (None, Seen::No);
+                (self.beacon_on, self.test_on) = (None, None);
+            }
+        }
+        None
+    }
+}
+
+fn beacon_data(beacon: &Beacon) -> Packet {
+    Packet::new(0xFCB2).counted(beacon.data())
+}
+
+impl Link {
+    const fn new(number: u16, pace: LinkPace, asks_to_pair: bool) -> Self {
+        Self {
+            number,
+            packet: 23,
+            pace,
+            rounds: 0,
+            slowest: None,
+            is_securing: false,
+            is_paired: false,
+            asks_to_pair,
+            lost_the_keys: false,
+            code: None,
+            is_comparing: false,
+            answer: None,
+            leaving: None,
+        }
+    }
+
+    /// Asks for the fastest first, and then for whatever still serves. Before the other side starts to pair it is too
+    /// early, and one that refuses again and again is left alone.
+    const fn check_pace(&mut self) {
+        const MOST_ROUNDS: u8 = 4;
+        let slowest = if self.rounds == 0 { *INTERVAL.start() } else { *INTERVAL.end() };
+        let is_right = self.pace.interval >= *INTERVAL.start() && self.pace.interval <= slowest;
+        if self.is_securing && !is_right && self.rounds < MOST_ROUNDS {
+            self.rounds += 1;
+            self.slowest = Some(slowest);
+        }
+    }
+
+    fn decide(&mut self) -> Option<Packet> {
+        let about = |command| Packet::new(command).word(self.number);
+        if let Some(leaving) = &mut self.leaving {
+            if leaving.was_said {
+                return None;
+            }
+            leaving.was_said = true;
+            const NOT_PROVEN: u8 = 0x05;
+            const ENDED_BY_A_PERSON: u8 = 0x13;
+            let why = if leaving.why == Why::NotPaired { NOT_PROVEN } else { ENDED_BY_A_PERSON };
+            return Some(about(0xFC93).byte(why));
+        }
+        if let Some(code) = self.code.take() {
+            return Some(about(0xFC88).long(code.value()));
+        }
+        if let Some(is_the_same) = self.answer.take() {
+            return Some(about(0xFCA5).byte(is_the_same.into()));
+        }
+        if core::mem::take(&mut self.lost_the_keys) {
+            return Some(about(0xFC95));
+        }
+        if core::mem::take(&mut self.asks_to_pair) {
+            return Some(about(0xFC8D));
+        }
+        let slowest = self.slowest.take()?;
+        let LinkPace { latency, timeout, .. } = self.pace;
+        Some(about(0xFD81).word(*INTERVAL.start()).word(slowest).word(latency).word(timeout))
+    }
+}
