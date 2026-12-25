@@ -41,6 +41,13 @@ pub struct Place<'s> {
     pub line: u32,
 }
 
+/// Makes a block the memory of a new script that was put down, for the reader of its first [`File`](crate::File) or for
+/// [`Script::resume`]. A script takes up to 256 KB. With less than 1.5 KB it does not get far.
+pub fn prepare(block: &mut [u8]) -> Result<(), Fault> {
+    Memory::new(block)?.put_down();
+    Ok(())
+}
+
 /// A script and everything that it made, in one block of memory. To stop it, the host lets go of it, and of the objects
 /// that it did not hear of in an [`Event::Dropped`] yet.
 ///
@@ -51,12 +58,10 @@ pub struct Script<'m> {
 }
 
 impl<'m> Script<'m> {
-    /// A script takes up to 256 KB. With less than 1.5 KB it does not get far.
+    /// A new one, in a block that was [prepared](prepare) for it here.
     pub fn new(block: &'m mut [u8], classes: &'m Classes) -> Result<Self, Fault> {
-        let mut machine = Machine::new(Memory::new(block)?, classes);
-        let global = machine.attempt(|machine| machine.new_object(Value::NULL))?;
-        machine.memory.set_root(Root::Global, global);
-        Ok(Self { machine })
+        prepare(block)?;
+        Self::resume(block, classes).ok_or(Fault::Memory)
     }
 
     /// Goes on with the script that was put down in a block, if there is one. The classes are the ones that it had, in the

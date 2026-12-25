@@ -15,6 +15,7 @@
 
 use crate::memory::{
     Entry, FEWEST_FREE, HEAD, HEADROOM, Memory, NONE, PIECE, ROOT_COUNT, ROOTS, Shape, UNITS, UnitWord, WORD,
+    spare_places,
 };
 use crate::state::Words;
 use crate::task::MOST;
@@ -234,10 +235,7 @@ impl Memory<'_> {
         if from >= self.top {
             self.top = to;
             let room = (self.size() / WORD).saturating_sub(HEAD + self.collection.least + to - self.base + self.depth);
-            // The more there is to look at, the more blocks between two collections.
-            let spare = self.collection.places + 24 + (to - self.base) / 16;
-            let spare =
-                spare.min(room.saturating_sub(self.collection.needed) / 4).max(self.collection.places).min(room);
+            let spare = spare_places(self.collection.places, to - self.base, room, self.collection.needed);
             self.collection.to = HEAD + self.collection.least.max(self.collection.count + spare);
             self.collection.go_to(Phase::Move, 0);
             return;

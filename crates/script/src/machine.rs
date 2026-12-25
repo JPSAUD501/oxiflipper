@@ -82,6 +82,9 @@ struct Call {
     flags: i32,
 }
 
+/// What [`Machine::carry`] writes for one that did nothing yet.
+pub(crate) const NEW: [u32; 10] = [0, 0, 0, Value::UNDEFINED.to_bits(), 0, 0, 0, 0, 0, 0];
+
 impl Call {
     fn to_value(call: Option<Self>) -> Value {
         call.map_or(Value::UNDEFINED, |call| Value::int(call.count as i32 | call.flags))

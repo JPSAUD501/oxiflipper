@@ -43,6 +43,7 @@ mod check;
 mod code;
 mod collector;
 mod door;
+mod doors;
 mod errors;
 mod fault;
 mod lexer;
@@ -62,7 +63,9 @@ mod word;
 pub use door::{
     Argument, Bytes, Choice, Class, ClassId, Classes, Fields, Function, Kept, List, Member, Object, OneOf, Text, Values,
 };
+pub use doors::{FileDoor, ScriptDoor};
 pub use fault::{Fault, Missing};
+pub use memory::shrink;
 pub use reader::{File, PAGE, Reading};
-pub use script::{CallId, Event, Place, Script};
+pub use script::{CallId, Event, Place, Script, prepare};
 pub use value::{Kind, Value};

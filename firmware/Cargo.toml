@@ -37,6 +37,7 @@ oxiflipper-ui.workspace = true
 oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-modules.workspace = true
+oxiflipper-script = { path = "../crates/script" }
 oxiflipper-signal.workspace = true
 
 [lints]

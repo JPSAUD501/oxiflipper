@@ -26,6 +26,7 @@ use core::ops::Range;
 
 use crate::collector::Collection;
 use crate::fault::{Fault, Raised};
+use crate::machine::NEW;
 use crate::state::Words;
 use crate::task::Task;
 use crate::value::Value;
@@ -156,6 +157,8 @@ pub(crate) const PIECE: usize = 256;
 pub(crate) const HEADROOM: usize = 8;
 /// The places that the table has free after every collection. No step makes as many blocks.
 pub(crate) const FEWEST_FREE: usize = 8;
+/// The words of an object before its fields.
+pub(crate) const OBJECT_HEAD: usize = 1;
 /// Files that can be loaded at a time.
 pub(crate) const UNITS: usize = 64;
 
@@ -163,7 +166,7 @@ pub(crate) const UNITS: usize = 64;
 /// last file, the [roots](Root), and the block of each file in half a word.
 const MEMORY: usize = 1;
 const MACHINE: usize = MEMORY + 34;
-const WRONG: usize = MACHINE + 10;
+const WRONG: usize = MACHINE + NEW.len();
 pub(crate) const ROOTS: usize = WRONG + WRONG_WORDS;
 pub(crate) const WRONG_WORDS: usize = 5;
 const FILES: usize = ROOTS + ROOT_COUNT;
@@ -209,6 +212,31 @@ pub(crate) enum End {
     Wrong(Fault),
 }
 
+/// How many places a table gets for new blocks, if `used` words are in use, `room` are free, and `needed` of those have to
+/// stay so. The more there is to look at, the more blocks between two collections.
+pub(crate) fn spare_places(places: usize, used: usize, room: usize, needed: usize) -> usize {
+    (places + 24 + used / 16).min(room.saturating_sub(needed) / 4).max(places).min(room)
+}
+
+/// Takes the end off the block of a script that was put down, so that it has only so many bytes. It says whether it did:
+/// what the script holds has to fit, and it may not be in the middle of a step. What it does not reach any more counts too.
+pub fn shrink(block: &mut [u8], size: usize) -> bool {
+    let old = block.len() / WORD;
+    let size = size / WORD;
+    let Some(mut memory) = Memory::take_up(block) else { return false };
+    let (top, depth) = (memory.top, memory.depth);
+    let fits = size <= old && top + depth + HEADROOM <= size && memory.task.is_at_rest() && memory.collection.is_over();
+    if fits {
+        let end = memory.words.len();
+        memory.words.copy_within(end - depth.min(end)..end, size - depth);
+        // The next collection finds that the table has to be smaller too.
+        memory.is_clean = false;
+        memory.words = core::mem::take(&mut memory.words).split_at_mut(size).0;
+    }
+    memory.put_down();
+    fits
+}
+
 /// Every place in here is counted in words, but for what says that it is in bytes.
 pub(crate) struct Memory<'m> {
     words: &'m mut [[u8; WORD]],
@@ -239,7 +267,7 @@ pub(crate) struct Memory<'m> {
 }
 
 impl<'m> Memory<'m> {
-    /// The memory of a new script.
+    /// The memory of a new script, which has only its global object.
     pub fn new(bytes: &'m mut [u8]) -> Result<Self, Fault> {
         let mut memory = Self::over(bytes);
         if memory.words.len() < HEAD + HEADROOM {
@@ -248,12 +276,19 @@ impl<'m> Memory<'m> {
         memory.fill(0, HEAD, Value::UNDEFINED.to_bits());
         memory.fill(FILES, HEAD - FILES, u32::MAX);
         memory.fill(WRONG, ROOTS - WRONG, 0);
+        for (index, word) in NEW.into_iter().enumerate() {
+            memory.set_word(MACHINE + index, word);
+        }
         for root in [Root::FirstCall, Root::LastCall] {
             memory.set_root(root, Value::EMPTY);
         }
-        memory.start_collection(0, 0, false);
-        memory.task.begin_whole();
-        memory.collect_some();
+        let places = spare_places(FEWEST_FREE, 0, memory.room(), HEADROOM);
+        (memory.base, memory.top) = (HEAD + places, HEAD + places);
+        (0..places as u16).rev().for_each(|block| memory.release(block));
+        memory.begin_whole();
+        let global = memory.new_object(Value::NULL).map_err(|Raised| Fault::Memory)?;
+        memory.set_root(Root::Global, global);
+        memory.task.end();
         Ok(memory)
     }
 
@@ -706,6 +741,12 @@ impl<'m> Memory<'m> {
             self.fill(self.head(block) + 1 + piece.start, piece.len(), filler);
         }
         Ok(block)
+    }
+
+    pub fn new_object(&mut self, parent: Value) -> Result<Value, Raised> {
+        let block = self.allocate(Shape::Object, (OBJECT_HEAD + 4) * WORD)?;
+        self.set(block, 0, parent);
+        Ok(Value::block(block))
     }
 
     fn take_block(&mut self, shape: Shape, bytes: usize, words: usize) -> Result<u16, Raised> {

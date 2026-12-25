@@ -12,7 +12,7 @@ use crate::code::TEXT_HEAD;
 use crate::door::Member;
 use crate::fault::{Fault, Raised};
 use crate::machine::Machine;
-use crate::memory::{Root, Shape};
+use crate::memory::{OBJECT_HEAD, Root, Shape};
 use crate::number::{self, Digits};
 use crate::value::{HANDLE_MAX, Kind, Tag, Value};
 use crate::word::Word;
@@ -41,8 +41,7 @@ static BYTES: [u8; 256] = {
     bytes
 };
 
-/// The words of an object before its fields, and of an array before its elements.
-const OBJECT_HEAD: usize = 1;
+/// The words of an array before its elements.
 const ARRAY_HEAD: usize = 2;
 /// Where the object for the fields of a function is.
 const FUNCTION_FIELDS: usize = 3;
@@ -352,9 +351,7 @@ impl Machine<'_> {
     }
 
     pub fn new_object(&mut self, parent: Value) -> Result<Value, Raised> {
-        let block = self.memory.allocate(Shape::Object, (OBJECT_HEAD + 4) * WORD)?;
-        self.memory.set(block, 0, parent);
-        Ok(Value::block(block))
+        self.memory.new_object(parent)
     }
 
     pub fn new_array(&mut self) -> Result<Value, Raised> {

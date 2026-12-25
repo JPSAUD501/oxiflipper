@@ -14,6 +14,7 @@ use core::ptr::NonNull;
 
 use crate::door::{Area, Desk, Door, Opened, live};
 use crate::ports::Ports;
+use crate::script::{Reader, Runner};
 
 /// How an area is opened when its type is not known, whether it is in flash or in a module.
 #[derive(Clone, Copy)]
@@ -30,7 +31,16 @@ pub struct Head {
     /// Whom it tells where it panicked. The firmware writes it before anything else. It gets no message, so that no module
     /// has the code that would put one together.
     panicked: Cell<Panicked>,
-    pub entry: Entry,
+    pub brings: Brings,
+}
+
+/// What a module is for.
+#[derive(Clone, Copy)]
+pub enum Brings {
+    Area(Entry),
+    /// The two halves of the script engine.
+    Reader(Reader),
+    Runner(Runner),
 }
 
 pub type Panicked = fn(Option<&Location<'_>>) -> !;
@@ -106,13 +116,13 @@ unsafe fn close<A: Area, F: 'static>(place: NonNull<u8>) {
 
 impl Head {
     #[doc(hidden)]
-    pub const fn new<A: Area>() -> Self {
+    pub const fn new(brings: Brings) -> Self {
         fn nobody(_: Option<&Location<'_>>) -> ! {
             loop {
                 core::hint::spin_loop();
             }
         }
-        Self { panicked: Cell::new(nobody), entry: Entry::of::<A>() }
+        Self { panicked: Cell::new(nobody), brings }
     }
 
     pub fn tell_panics_to(&self, whom: Panicked) {
@@ -125,14 +135,17 @@ impl Head {
     }
 }
 
-/// Makes a program a module that opens this area.
+/// Makes a program a module that opens this area, or that brings something else.
 #[macro_export]
 macro_rules! module {
     ($area:ty) => {
+        $crate::module!(brings $crate::entry::Brings::Area($crate::entry::Entry::of::<$area>()));
+    };
+    (brings $brings:expr) => {
         #[used]
         #[unsafe(no_mangle)]
         #[unsafe(link_section = ".head")]
-        static HEAD: $crate::entry::Head = $crate::entry::Head::new::<$area>();
+        static HEAD: $crate::entry::Head = $crate::entry::Head::new($brings);
 
         #[panic_handler]
         fn panic(info: &core::panic::PanicInfo<'_>) -> ! {

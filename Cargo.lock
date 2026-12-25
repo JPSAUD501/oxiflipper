@@ -1697,6 +1697,7 @@ dependencies = [
  "oxiflipper-infrared",
  "oxiflipper-modules",
  "oxiflipper-parts",
+ "oxiflipper-script",
  "oxiflipper-signal",
  "oxiflipper-turns",
  "oxiflipper-ui",
@@ -1712,6 +1713,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-infrared",
+ "oxiflipper-script",
  "oxiflipper-signal",
  "oxiflipper-ui",
 ]

@@ -7,7 +7,7 @@ extern crate alloc;
 
 mod shell;
 
-use oxiflipper_script::{CallId, Classes, Event, Fault, File, Function, PAGE, Reading, Script, Text, Value};
+use oxiflipper_script::{CallId, Classes, Event, Fault, File, Function, PAGE, Reading, Script, Text, Value, shrink};
 use proptest::prelude::*;
 use shell::turns::{self, Names, Pace, Source, Steps};
 use shell::{Outcome, SCRATCH, cases};
@@ -515,6 +515,48 @@ fn a_script_goes_on_at_another_address() {
             }
         }
     }
+}
+
+/// The host takes memory away in the middle of a call. The script ends as it would have, or without memory.
+#[test]
+fn a_script_goes_on_in_less_memory() {
+    const SIZE: usize = 4096;
+    let text = "let kept = [1.5, {name: 'x'}]; let sum = function(n) { if (n) return n + sum(n - 1); print(); return 0; };
+        let first = sum(9); let more = []; for (let i = 0; i < 40; i++) more.push({i: i}); kept[1].name + first.toString() + more.length.toString()";
+    let classes = Classes::new(shell::CLASSES);
+    let mut ends = [0; 3];
+    for size in (0..SIZE).step_by(8) {
+        let mut memory = vec![0; SIZE];
+        let (mut script, _) = started(&mut memory, &classes, text);
+        let call = loop {
+            match script.run(97) {
+                Event::Paused { .. } => {}
+                Event::Call(call, ..) => break call,
+                event => panic!("{event:?}"),
+            }
+        };
+        let block = script.pause();
+        let is_smaller = shrink(block, size);
+        let (block, rest) = block.split_at_mut(if is_smaller { size } else { SIZE });
+        rest.fill(0xff);
+        let mut script = Script::resume(block, &classes).expect("the script was put down");
+        script.answer(call, Value::UNDEFINED);
+        let end = loop {
+            match script.run(97) {
+                Event::Paused { .. } => {}
+                Event::Returned(_, value) => {
+                    let values = script.values().expect("it is at rest");
+                    let text: Text = values.read_as(value).expect("it is a text");
+                    assert_eq!(values.text(text), b"x4540", "{size}");
+                    break if is_smaller { 1 } else { 0 };
+                }
+                Event::Failed(Fault::Memory) if is_smaller => break 2,
+                event => panic!("{event:?} in {size}"),
+            }
+        };
+        ends[end] += 1;
+    }
+    assert!(ends.iter().all(|count| *count > 10), "{ends:?}");
 }
 
 /// The words that scripts are made of, in no order.

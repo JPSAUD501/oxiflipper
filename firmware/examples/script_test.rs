@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Puts the script engine on trial as it is on the device: its two halves are files, and take turns in one place.
+//! `cargo modules --example script_test` builds it, and scripts/script-test/run.py runs it in the emulator.
+//!
+//! The modules of scripts are not there yet. So a made-up `event_loop` and `gui` answer from here, and blocks that nobody
+//! uses take the memory that the real ones will need. The files are in flash, because this has no driver of the card.
+
+#![no_std]
+#![no_main]
+
+#[path = "script_test/host.rs"]
+mod host;
+
+use core::{alloc::Layout, convert::Infallible};
+
+use cortex_m::asm;
+use defmt_rtt as _;
+use embassy_executor::InterruptExecutor;
+use embassy_futures::yield_now;
+use embassy_stm32::{
+    interrupt,
+    interrupt::{InterruptExt, Priority},
+};
+use embassy_time::{Duration, Instant};
+use oxiflipper_modules::{Bytes, Refusal};
+use oxiflipper_script::{CallId, Classes, Object, PAGE, Reading};
+use panic_probe as _;
+
+#[path = "../src/arena.rs"]
+mod arena;
+#[path = "../src/clock.rs"]
+mod clock;
+#[path = "../src/engine.rs"]
+mod engine;
+#[allow(dead_code, reason = "no area is opened here")]
+#[path = "../src/loader.rs"]
+mod loader;
+#[allow(dead_code, reason = "it has no pictures")]
+#[path = "trial/report.rs"]
+mod report;
+#[allow(dead_code, reason = "nobody asks who has it here")]
+#[path = "../src/semaphore.rs"]
+mod semaphore;
+#[path = "../src/time.rs"]
+mod time;
+
+use arena::{Arena, Block};
+use engine::Engine;
+use host::{Host, Stop};
+use report::Findings;
+
+mod made {
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
+
+/// What the page of a script has in memory while it runs.
+const AREA: usize = 10_000;
+/// The modules that `gui.js` loads, with all its views, as they were measured with another engine.
+const MODULES: usize = 28_700;
+/// What a script printed, when there is little room for it.
+const PRINTED: usize = 2_000;
+/// The least that `gui.js` may get.
+const LEAST: usize = 16_000;
+
+/// The files of the made-up card.
+pub const SCRIPTS: &[(&str, &str)] = &[
+    ("gui.js", include_str!("../../crates/script/tests/scripts/modules/gui.js")),
+    ("loads.js", include_str!("script_test/loads.js")),
+    ("part.js", include_str!("script_test/part.js")),
+];
+
+/// The steps of the engine before everything else gets a turn.
+const STEPS: u32 = 50;
+
+static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
+
+#[interrupt]
+fn LCD() {
+    // SAFETY: only this interrupt calls it, and it is masked until `start`.
+    unsafe { EXECUTOR.on_interrupt() }
+}
+
+#[cortex_m_rt::entry]
+fn main() -> ! {
+    let peripherals = clock::start();
+    time::start(peripherals.LPTIM1);
+    interrupt::LCD.set_priority(Priority::P15);
+    let spawner = EXECUTOR.start(interrupt::LCD);
+    spawner.spawn(defmt::unwrap!(run()));
+    loop {
+        asm::wfi();
+    }
+}
+
+#[embassy_executor::task]
+async fn run() {
+    let mut found = Findings;
+    let arena = defmt::unwrap!(Arena::take());
+    let all = arena.free();
+    let area = block(&arena, AREA);
+    gui(&arena, &mut found).await;
+    loads(&arena, &mut found).await;
+    drop(area);
+    found.check("bytes free after all of it", arena.free() as u32, all as u32);
+    found.end();
+}
+
+/// `gui.js` goes through all its screens in the least memory that it may get, beside everything that it needs.
+async fn gui(arena: &Arena, found: &mut Findings) {
+    let free = arena.free();
+    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST));
+    note(found, "bytes of the block while files are read", engine.size());
+    let mut times = Times::default();
+    let start = Instant::now();
+    times.read(&mut engine, Read { name: "gui.js", names: None, is_first: true }).await;
+    note(found, "ms to load the reader and to read gui.js", start.elapsed().as_millis() as usize);
+    found.is("the block gets smaller", engine.shrink(LEAST));
+    let modules = block(arena, MODULES);
+    let printed = block(arena, PRINTED);
+    note(found, "bytes that nobody needs then", arena.free());
+
+    let mut host = Host::new(host::GUI);
+    let is_over = run_to_end(&mut engine, &mut host, &mut times).await;
+    found.is("gui.js comes to its end", is_over);
+    found.is("it goes through all its screens", host.shown() == host::SCREENS);
+    found.is("the dialog has what the last screen said", host.text() == b"You typed 137");
+    note(found, "ms to load the runner", times.runner.as_millis() as usize);
+    note(found, "us of its longest turn", times.longest.as_micros() as usize);
+    drop((modules, printed, engine));
+    found.check("bytes free after gui.js", arena.free() as u32, free as u32);
+}
+
+/// A function that the event loop calls loads another file each time. For that the reader comes, and the runner after it.
+async fn loads(arena: &Arena, found: &mut Findings) {
+    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST));
+    let mut times = Times::default();
+    times.read(&mut engine, Read { name: "loads.js", names: None, is_first: true }).await;
+    found.is("a script is not cut", !engine.shrink(1_000));
+    found.is("the block gets smaller", engine.shrink(8_000));
+    let mut host = Host::new(&[]);
+    let is_over = run_to_end(&mut engine, &mut host, &mut times).await;
+    found.is("loads.js comes to its end", is_over);
+    found.check("files that it loaded", times.loads, 100);
+    found.is("nothing was lost", host.text() == b"5050 25 three");
+    note(found, "ms from load() to the script going on, the longest", times.swap.as_millis() as usize);
+    let mut cut = Stored { file: &Stored::new("script_reader").file[..5_000], at: 0 };
+    found.is("a half that is cut is refused", matches!(engine.reader(&mut cut).await, Err(Refusal::Cut)));
+    let mut runner = defmt::unwrap!(engine.runner(&mut Stored::new("script_runner")).await.ok());
+    let classes = Classes::new(host::CLASSES);
+    found.is("the script is still there after that", runner.resume(&classes).is_some());
+}
+
+/// A file that a script wants.
+struct Read<'n> {
+    name: &'n str,
+    names: Option<Object>,
+    is_first: bool,
+}
+
+/// How long some things took, at the longest.
+#[derive(Default)]
+struct Times {
+    runner: Duration,
+    longest: Duration,
+    swap: Duration,
+    loads: u32,
+}
+
+impl Times {
+    async fn read(&mut self, engine: &mut Engine<'_>, wanted: Read<'_>) {
+        let mut reader = defmt::unwrap!(engine.reader(&mut Stored::new("script_reader")).await.ok());
+        if wanted.is_first {
+            defmt::unwrap!(reader.prepare().ok());
+        }
+        let source = SCRIPTS.iter().find(|(name, _)| *name == wanted.name).map_or(&[][..], |file| file.1.as_bytes());
+        let mut file = defmt::unwrap!(reader.open(wanted.name.as_bytes(), wanted.names));
+        loop {
+            match file.door().read(STEPS) {
+                Reading::Paused => yield_now().await,
+                Reading::Page(at) => {
+                    let rest = source.get(at as usize..).unwrap_or_default();
+                    file.door().give(&rest[..rest.len().min(PAGE)]);
+                }
+                Reading::Done => break,
+            }
+        }
+    }
+}
+
+/// Runs the script whose first file was read. It says whether it came to its end without an error.
+async fn run_to_end(engine: &mut Engine<'_>, host: &mut Host, times: &mut Times) -> bool {
+    let classes = Classes::new(host::CLASSES);
+    let mut load: Option<(CallId, Instant)> = None;
+    loop {
+        let start = Instant::now();
+        let mut runner = defmt::unwrap!(engine.runner(&mut Stored::new("script_runner")).await.ok());
+        times.runner = times.runner.max(start.elapsed());
+        let mut opened = defmt::unwrap!(runner.resume(&classes));
+        let script = opened.door();
+        let file = script.start();
+        if let Some((call, since)) = load.take() {
+            host.loads(file, call);
+            times.swap = times.swap.max(since.elapsed());
+        }
+        let stop = loop {
+            let start = Instant::now();
+            let stop = host.turn(script, STEPS);
+            times.longest = times.longest.max(start.elapsed());
+            match stop {
+                Stop::Paused => yield_now().await,
+                stop => break stop,
+            }
+        };
+        let (name, call) = match stop {
+            Stop::Load(name, call) => (name, call),
+            stop => return matches!(stop, Stop::Over),
+        };
+        while !script.ready_to_read() {
+            script.run(STEPS);
+        }
+        let names = script.values().and_then(|values| values.argument(1).ok());
+        drop(opened);
+        load = Some((call, Instant::now()));
+        times.loads += 1;
+        times.read(engine, Read { name, names, is_first: false }).await;
+    }
+}
+
+fn block(arena: &Arena, size: usize) -> Block<'_> {
+    defmt::unwrap!(Layout::from_size_align(size, 8).ok().and_then(|layout| arena.block(layout)))
+}
+
+/// A number to read, and not to judge.
+fn note(found: &mut Findings, what: &str, number: usize) {
+    found.check(what, number as u32, number as u32);
+}
+
+/// A file that is there at once, however much of it is asked for.
+struct Stored {
+    file: &'static [u8],
+    at: usize,
+}
+
+impl Stored {
+    fn new(name: &str) -> Self {
+        Self { file: made::FILES.iter().find(|(other, _)| *other == name).map_or(&[], |(_, file)| file), at: 0 }
+    }
+}
+
+impl Bytes for Stored {
+    type Error = Infallible;
+
+    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Infallible> {
+        let left = &self.file[self.at..];
+        let count = into.len().min(left.len());
+        into[..count].copy_from_slice(&left[..count]);
+        self.at += count;
+        Ok(count)
+    }
+}

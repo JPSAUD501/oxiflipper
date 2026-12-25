@@ -18,6 +18,16 @@ name = "badusb"
 test = false
 bench = false
 
+[[bin]]
+name = "script_reader"
+test = false
+bench = false
+
+[[bin]]
+name = "script_runner"
+test = false
+bench = false
+
 [lib]
 test = false
 bench = false
@@ -29,6 +39,7 @@ oxiflipper-badusb = { path = "../../protocols/badusb" }
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-infrared = { path = "../../protocols/infrared" }
+oxiflipper-script = { path = "../../crates/script" }
 oxiflipper-signal.workspace = true
 oxiflipper-ui.workspace = true
 
