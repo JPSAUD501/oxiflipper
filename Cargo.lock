@@ -1112,6 +1112,16 @@ name = "oxiflipper-design"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-felica"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-files"
 version = "0.1.0"
 dependencies = [
