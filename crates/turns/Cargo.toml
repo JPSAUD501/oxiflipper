@@ -1,0 +1,15 @@
+[package]
+name = "oxiflipper-turns"
+description = "How jobs that need the same part take turns with it, and leave it at rest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+embassy-futures.workspace = true
+embassy-sync.workspace = true
+
+[lints]
+workspace = true
