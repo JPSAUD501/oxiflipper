@@ -69,14 +69,15 @@ fn faac_slh(code: &Code, facts: &[Fact]) -> String {
     if facts.contains(&Fact::Programming) {
         let (seed, counter) = (seed.expect("it says one"), counter.expect("it says one"));
         return format!(
-            "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:{:016X}\r\nKd:520F{seed:08X}{counter:02X}00\r\nSeed:{seed:08X} mCnt:{counter:02X}",
+            "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:{:X}\r\nKd:520F{seed:08X}{counter:02X}00\r\nSeed:{seed:08X} mCnt:{counter:02X}",
             code.key(),
         );
     }
     let (fixed, hopping) = halves(facts);
     format!(
-        "Faac SLH 64bit\r\nKey:{:016X}\r\nFix:{fixed:08X}{}\r\nHop:{hopping:08X}    Btn:{:X}\r\nSn:{:07X} Sd:{}",
-        code.key(),
+        "Faac SLH 64bit\r\nKey:{:X}{:08X}\r\nFix:{fixed:08X}{}\r\nHop:{hopping:08X}    Btn:{:X}\r\nSn:{:07X} Sd:{}",
+        code.key() >> 32,
+        code.key() as u32,
         counter.map_or(String::new(), |counter| format!("    Cnt:{counter:05X}")),
         button(facts).expect("it has one"),
         serial(facts).expect("it has one"),

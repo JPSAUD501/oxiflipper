@@ -39,12 +39,12 @@ impl Listener for Ears {
             Self::Reading(reading) => match PAIRS.hear(reading, pulse) {
                 Heard::More => {}
                 Heard::Wrong => *self = Self::Waiting,
-                // What ends a code is the header of the next one.
-                Heard::End(bits) => {
-                    *self = Self::Start;
-                    let code = Code::heard(Protocol::PhoenixV2, BITS.into(), bits.number());
-                    return (bits.count() == BITS).then_some(code);
+                Heard::End(bits) if bits.count() == BITS => {
+                    *self = Self::Waiting;
+                    return Some(Code::heard(Protocol::PhoenixV2, BITS.into(), bits.number()));
                 }
+                // What ends a code is the header of the next one.
+                Heard::End(_) => *self = Self::Start,
             },
         }
         None
