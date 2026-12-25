@@ -1314,7 +1314,17 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::ScreenPress(_)
             | Request::TagRead(_)
             | Request::SignalSend(_)
-            | Request::CardFormat(_) => {
+            | Request::CardFormat(_)
+            | Request::TagFacts(_)
+            | Request::TagSave(_)
+            | Request::TagEdit(_)
+            | Request::TagContents(_)
+            | Request::TagUse(_)
+            | Request::TagCopy(_)
+            | Request::IbuttonKinds
+            | Request::IbuttonSearch(_)
+            | Request::NfcUndo(_)
+            | Request::NfcKinds => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };

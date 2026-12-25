@@ -49,6 +49,53 @@ impl Dialog<a::Identity> for Probe {
     }
 }
 
+/// The tag that is on the back, and whether it takes what is in the memory. None when there is none.
+async fn seen<N: Near>(air: &mut Air<'_, N>, dump: &Dump) -> Result<Option<There>, Trouble> {
+    let mut reader = a::Reader::new(Probe::default());
+    air.talk(&mut reader).await?;
+    Ok(reader.identity().filter(|_| reader.result() == Some(Ok(()))).map(|card| {
+        let fits = match dump {
+            Dump::Ultralight(wanted) => {
+                let model = reader.dialog().model;
+                // The oldest ones do not say which they are, and the writing finds that out before it begins.
+                card.sak == 0 && model.map_or(!wanted.model().has_version(), |model| model == wanted.model())
+            }
+            Dump::Type4 { .. } => card.has_blocks(),
+            _ => false,
+        };
+        There { uid: Uid::new(card.uid.bytes()), fits }
+    }))
+}
+
+/// Copies to the first tag that comes, for a program. It says no more than that one is there when it is not the one that
+/// was named, or of another kind.
+pub(super) async fn copy_to<N: Near>(
+    air: &mut Air<'_, N>,
+    over: Option<Uid>,
+    held: &mut Held,
+) -> Result<Copied, Trouble> {
+    /// How long a person has to put it there, in milliseconds.
+    const PATIENCE: u64 = 30_000;
+    if !matches!(held.dump, Dump::Ultralight(_) | Dump::Type4 { .. }) {
+        return Err(Trouble::Code(ProblemCode::Unsupported));
+    }
+    let until = air.clock.now() + PATIENCE;
+    let there = loop {
+        if let Some(there) = seen(air, &held.dump).await? {
+            break there;
+        }
+        if air.clock.now() >= until {
+            return Ok(Copied::Nobody);
+        }
+        air.sleep(100).await?;
+    };
+    air.say(Found::There(Some(there))).await;
+    if !there.fits || over.is_some_and(|over| over != there.uid) {
+        return Ok(Copied::Another);
+    }
+    copy(air, there.uid, None, held).await
+}
+
 /// Says which tag is there each time that it is another one, until somebody stops it.
 pub(super) async fn look<N: Near>(air: &mut Air<'_, N>, dump: &Dump) -> Result<(), Trouble> {
     /// A tag that is only held badly is not gone at once.
@@ -56,20 +103,7 @@ pub(super) async fn look<N: Near>(air: &mut Air<'_, N>, dump: &Dump) -> Result<(
     let mut said = None;
     let mut misses = 0;
     loop {
-        let mut reader = a::Reader::new(Probe::default());
-        air.talk(&mut reader).await?;
-        let there = reader.identity().filter(|_| reader.result() == Some(Ok(()))).map(|card| {
-            let fits = match dump {
-                Dump::Ultralight(wanted) => {
-                    let model = reader.dialog().model;
-                    // The oldest ones do not say which they are, and the writing finds that out before it begins.
-                    card.sak == 0 && model.map_or(!wanted.model().has_version(), |model| model == wanted.model())
-                }
-                Dump::Type4 { .. } => card.has_blocks(),
-                _ => false,
-            };
-            There { uid: Uid::new(card.uid.bytes()), fits }
-        });
+        let there = seen(air, dump).await?;
         misses = if there.is_some() { 0 } else { misses + 1 };
         if said != there && (there.is_some() || misses >= MISSES) {
             said = there;

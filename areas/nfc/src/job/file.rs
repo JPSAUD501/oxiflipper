@@ -24,7 +24,7 @@ use crate::{
 };
 
 const CARDS: Folder = Folder::new("nfc");
-const ENDING: &str = ".nfc";
+pub(super) const ENDING: &str = ".nfc";
 const CHANGES: &str = ".shd";
 
 fn place(path: &str) -> Result<Path<'_>, Error> {
@@ -80,7 +80,8 @@ pub(super) async fn open(files: &mut Files<'_>, path: &Line, held: &mut Held) ->
     };
     let kind = kind.inspect_err(|_| held.dump = Dump::Nothing)?;
     let card = said::sum(&mut held.dump).ok_or(Trouble::Card(Error::NotFound))?;
-    Ok(InHand { is_changed, kind: kind.unwrap_or(card.kind), path: Some(path.clone()), ..card })
+    let revision = revision(&mut held.dump);
+    Ok(InHand { is_changed, kind: kind.unwrap_or(card.kind), path: Some(path.clone()), revision, ..card })
 }
 
 /// It says the kind when the memory does not know it.
@@ -289,15 +290,18 @@ pub(super) fn sum(dump: &mut Dump) -> u64 {
     sum
 }
 
+/// The same for a program, to which 0 says that it does not matter.
+pub(super) fn revision(dump: &mut Dump) -> u32 {
+    let sum = sum(dump);
+    ((sum >> 32) as u32 ^ sum as u32).max(1)
+}
+
 /// Forgets the changes.
 pub(super) async fn undo(files: &mut Files<'_>, path: &Line) -> Result<(), Trouble> {
     let changes = changes_of(path.as_str()).ok_or(Error::NotFound)?;
     // The card has to be there, or nothing of it would be left.
     files.stat(place(path.as_str())?).await?;
-    match files.delete(place(changes.as_str())?).await {
-        Ok(()) | Err(Error::NotFound) => Ok(()),
-        Err(error) => Err(error.into()),
-    }
+    Ok(files.delete(place(changes.as_str())?).await?)
 }
 
 /// The log next to the cards, in a file with a name that is free.

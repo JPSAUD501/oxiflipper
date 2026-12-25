@@ -16,7 +16,7 @@ pub mod pb_system;
 /// The name of each operation, and the JSON of what an agent reads about it: `name`, `description`, `effect`,
 /// `longestMs` for a job, `isPlanned` for one that no firmware does yet, `tool` for one that a model gets,
 /// `inputSchema` and `outputSchema`.
-pub const OPERATIONS: [(&str, &str); 25] = [
+pub const OPERATIONS: [(&str, &str); 35] = [
     ("hello", include_str!("schemas/hello.json")),
     ("pair", include_str!("schemas/pair.json")),
     ("status", include_str!("schemas/status.json")),
@@ -32,6 +32,16 @@ pub const OPERATIONS: [(&str, &str); 25] = [
     ("tag.read", include_str!("schemas/tag.read.json")),
     ("signal.send", include_str!("schemas/signal.send.json")),
     ("card.format", include_str!("schemas/card.format.json")),
+    ("tag.facts", include_str!("schemas/tag.facts.json")),
+    ("tag.save", include_str!("schemas/tag.save.json")),
+    ("tag.edit", include_str!("schemas/tag.edit.json")),
+    ("tag.contents", include_str!("schemas/tag.contents.json")),
+    ("tag.use", include_str!("schemas/tag.use.json")),
+    ("tag.copy", include_str!("schemas/tag.copy.json")),
+    ("ibutton.kinds", include_str!("schemas/ibutton.kinds.json")),
+    ("ibutton.search", include_str!("schemas/ibutton.search.json")),
+    ("nfc.undo", include_str!("schemas/nfc.undo.json")),
+    ("nfc.kinds", include_str!("schemas/nfc.kinds.json")),
     ("info", include_str!("schemas/info.json")),
     ("files.list", include_str!("schemas/files.list.json")),
     ("files.read", include_str!("schemas/files.read.json")),
@@ -45,7 +55,7 @@ pub const OPERATIONS: [(&str, &str); 25] = [
 ];
 
 /// The tools that a model gets, and what it reads about each.
-pub const TOOLS: [(&str, &str); 11] = [
+pub const TOOLS: [(&str, &str); 12] = [
     (
         "status",
         "Says how the Flipper is: its battery, whether it has an SD card, whether it is locked, which job runs, and whether the person stopped you. Works before pairing. Call it first, and again when something was refused.",
@@ -86,6 +96,10 @@ pub const TOOLS: [(&str, &str); 11] = [
     (
         "act",
         "Uses the Flipper as a person does, by its screen and its keys. OK can transmit or delete, so look at the screen first and do only what the person asked for.",
+    ),
+    (
+        "write_tag",
+        "Writes the card or the key that is held to the Flipper. What it had is gone, so ask the person which one it is before.",
     ),
 ];
 

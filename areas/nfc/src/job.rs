@@ -17,12 +17,13 @@ use crate::{
     card::{InHand, New, Numbers},
     held::{Dump, Held, Log},
     said,
-    work::{Found, Wants, Work},
+    work::{Found, Source, Wants, Work},
 };
 
 mod act;
 mod copy;
 mod file;
+mod given;
 mod read;
 mod unlock;
 
@@ -206,17 +207,17 @@ async fn go<N: Near>(
             };
             air.say(found).await;
         }
-        Work::Use { path, language } => {
+        Work::Use { of, language, seconds } => {
             let permit = permit?;
-            if matches!(held.dump, Dump::Nothing) {
-                let path = path.as_ref().ok_or(Trouble::Code(ProblemCode::NotFound))?;
-                let card = file::open(&mut files, path, held).await?;
+            if let Some(card) = given::bring(&mut files, of, held).await? {
                 air.say(Found::Card(card)).await;
             }
+            let path = if let Source::File(path) = of { Some(path) } else { None };
+            let until = (*seconds > 0).then(|| clock.now() + u64::from(*seconds) * 1000);
             let mut seed = [0; 8];
             random.fill(&mut seed);
             let seed = u64::from_le_bytes(seed);
-            act::be_it(&mut air, permit, &mut files, path.as_ref(), held, seed, *language).await?;
+            act::be_it(&mut air, permit, &mut files, path, held, seed, (*language, until)).await?;
         }
         Work::Names { wanted } => {
             let mut free = [1; oxiflipper_tags::Wanted::COUNT];
@@ -235,8 +236,24 @@ async fn go<N: Near>(
                 return Ok(());
             }
             file::write(&mut files, path.as_str(), &mut held.dump).await?;
-            air.say(Found::Saved(path)).await;
+            air.say(Found::Saved { path, revision: file::revision(&mut held.dump) }).await;
         }
+        Work::Store { path, new, uid, is_numbered } => {
+            if let Some(card) = given::store(*new, *uid, held) {
+                air.say(Found::Card(card)).await;
+            }
+            let path = given::plan(&mut files, path, *is_numbered).await?;
+            file::write(&mut files, path.as_str(), &mut held.dump).await?;
+            air.say(Found::Saved { path, revision: file::revision(&mut held.dump) }).await;
+        }
+        Work::Edit { path, edit, revision } => {
+            let card = given::open(&mut files, path, *revision, held).await?;
+            given::edit(edit, &card, &mut held.dump).map_err(Trouble::Code)?;
+            file::write_change(&mut files, path, &mut held.dump).await?;
+            let card = file::open(&mut files, path, held).await?;
+            air.say(Found::Card(card)).await;
+        }
+        Work::Kinds => {}
         Work::Make { new } => {
             let mut chance = [0; 6];
             random.fill(&mut chance);
@@ -251,7 +268,8 @@ async fn go<N: Near>(
                 file::write_change(&mut files, path, &mut held.dump).await?;
             }
             if let Some(card) = said::sum(&mut held.dump) {
-                air.say(Found::Card(InHand { is_changed: path.is_some(), ..card })).await;
+                let revision = if path.is_some() { file::revision(&mut held.dump) } else { 0 };
+                air.say(Found::Card(InHand { is_changed: path.is_some(), revision, ..card })).await;
             }
         }
         Work::TakeAny { takes, path } => {
@@ -262,20 +280,36 @@ async fn go<N: Near>(
                 file::write_change(&mut files, path, &mut held.dump).await?;
             }
         }
-        Work::Undo { path } => {
+        Work::Undo { path, revision } => {
+            if *revision != 0 {
+                given::open(&mut files, path, *revision, held).await?;
+            }
             file::undo(&mut files, path).await?;
             let card = file::open(&mut files, path, held).await?;
             air.say(Found::Card(card)).await;
         }
         Work::Tell { part, language } => air.say(Found::Lines(said::tell(held, *part, *language))).await,
         Work::List { level, first, language } => list(&air, held, *level, *first, *language).await,
-        Work::Bytes { data, from } => air.say(Found::Bytes(said::bytes(&mut held.dump, *data, *from))).await,
+        Work::Bytes { of, data, from } => {
+            if let Some(card) = given::bring(&mut files, of, held).await? {
+                air.say(Found::Card(card)).await;
+            }
+            air.say(Found::Bytes(said::bytes(&mut held.dump, *data, *from))).await;
+        }
         Work::Log { from, language } => air.say(Found::Log(held.log.window(*from, *language))).await,
         Work::SaveLog { name } => file::write_log(&mut files, name.as_str(), &held.log).await?,
         Work::Look => copy::look(&mut air, &held.dump).await?,
         Work::Copy { to, password } => {
             permit?;
             let copied = copy::copy(&mut air, *to, *password, held).await?;
+            air.say(Found::Copied(copied)).await;
+        }
+        Work::CopyTo { of, over } => {
+            permit?;
+            if let Some(card) = given::bring(&mut files, of, held).await? {
+                air.say(Found::Card(card)).await;
+            }
+            let copied = copy::copy_to(&mut air, *over, held).await?;
             air.say(Found::Copied(copied)).await;
         }
         Work::Prepare { method, of } => {

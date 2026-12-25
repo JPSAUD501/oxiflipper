@@ -17,6 +17,41 @@ pub struct CardFormatResult {
     #[prost(uint32, tag = "2")]
     pub free_kilobytes_after: u32,
 }
+/// Forgets what a reader or `tag.edit` changed in a card that is saved. It is again as it was read. The answer is
+/// NOT_FOUND when nothing was changed.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NfcUndo {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// Of the one that was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
+    #[prost(uint32, tag = "2")]
+    pub revision: u32,
+}
+/// Lists the kinds of NFC cards that can be made from nothing but a number.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct NfcKinds {}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct NfcKindsResult {
+    #[prost(message, repeated, tag = "1")]
+    pub kinds: ::prost::alloc::vec::Vec<nfc_kinds_result::Kind>,
+}
+/// Nested message and enum types in `NfcKindsResult`.
+pub mod nfc_kinds_result {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Kind {
+        /// What `tag.save`, `tag.use` and `tag.copy` take.
+        #[prost(string, tag = "1")]
+        pub name: ::prost::alloc::string::String,
+        /// How many bytes its number has. One without memory can have 4 or 7, and this is then 0.
+        #[prost(uint32, tag = "2")]
+        pub number: u32,
+        #[prost(uint32, tag = "3")]
+        pub memory: u32,
+        /// Whether another tag of the same kind takes what this one has.
+        #[prost(bool, tag = "4")]
+        pub can_be_copied: bool,
+    }
+}
 /// Words on the screen.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Text {
@@ -399,6 +434,12 @@ pub struct TagReadResult {
     /// The first ones that are missing.
     #[prost(message, repeated, tag = "6")]
     pub missing: ::prost::alloc::vec::Vec<tag_read_result::Missing>,
+    /// What it says does not add up, so it was read badly or was made that way.
+    #[prost(bool, tag = "7")]
+    pub is_wrong: bool,
+    /// How many were there at once. This is one of them.
+    #[prost(uint32, tag = "8")]
+    pub count: u32,
 }
 /// Nested message and enum types in `TagReadResult`.
 pub mod tag_read_result {
@@ -448,6 +489,304 @@ pub mod tag_read_result {
         }
     }
 }
+/// Says what is known about a card or a key that is saved.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TagFacts {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TagFactsResult {
+    /// Where it is saved.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(enumeration = "tag_read::Technology", tag = "2")]
+    pub technology: i32,
+    /// Such as "DS1990".
+    #[prost(string, tag = "3")]
+    pub kind: ::prost::alloc::string::String,
+    #[prost(string, tag = "4")]
+    pub maker: ::prost::alloc::string::String,
+    /// The number, in the order in which it is shown.
+    #[prost(bytes = "vec", tag = "5")]
+    pub number: ::prost::alloc::vec::Vec<u8>,
+    /// Its check or its parity is not that of the rest.
+    #[prost(bool, tag = "6")]
+    pub is_wrong: bool,
+    /// For a kind that has one. When it is wrong, the two are not the same.
+    #[prost(uint32, tag = "7")]
+    pub check: u32,
+    #[prost(uint32, tag = "8")]
+    pub right_check: u32,
+    /// How many bytes of memory it has.
+    #[prost(uint32, tag = "9")]
+    pub memory: u32,
+    /// Another number whenever what is saved is something else.
+    #[prost(uint32, tag = "10")]
+    pub revision: u32,
+}
+/// Saves a card or a key that nobody read, as a new file.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TagSave {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// Such as "DS1990". `ibutton.kinds` has those of contact keys.
+    #[prost(string, tag = "2")]
+    pub kind: ::prost::alloc::string::String,
+    /// As many as the kind has. The check of a contact key can be left out, and is then worked out.
+    #[prost(bytes = "vec", tag = "3")]
+    pub number: ::prost::alloc::vec::Vec<u8>,
+    /// Also when the check or the parity is wrong.
+    #[prost(bool, tag = "4")]
+    pub as_typed: bool,
+    #[prost(enumeration = "tag_save::OnTaken", tag = "5")]
+    pub on_taken: i32,
+}
+/// Nested message and enum types in `TagSave`.
+pub mod tag_save {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum OnTaken {
+        /// The answer is then EXISTS.
+        Refuse = 0,
+        /// It gets the next name that is free, with a number, and the result says which.
+        Number = 1,
+    }
+    impl OnTaken {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Refuse => "REFUSE",
+                Self::Number => "NUMBER",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "REFUSE" => Some(Self::Refuse),
+                "NUMBER" => Some(Self::Number),
+                _ => None,
+            }
+        }
+    }
+}
+/// Changes a card or a key that is saved. What is not said stays.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TagEdit {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// Of the one that was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
+    #[prost(uint32, tag = "2")]
+    pub revision: u32,
+    /// Either a new number, or bytes of the memory and where they go.
+    #[prost(bytes = "vec", tag = "3")]
+    pub number: ::prost::alloc::vec::Vec<u8>,
+    #[prost(bool, tag = "4")]
+    pub as_typed: bool,
+    #[prost(uint32, tag = "5")]
+    pub from: u32,
+    #[prost(bytes = "vec", tag = "6")]
+    pub contents: ::prost::alloc::vec::Vec<u8>,
+}
+/// Reads a part of the memory of a card or a key that is saved.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TagContents {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "2")]
+    pub from: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TagContentsResult {
+    #[prost(uint32, tag = "1")]
+    pub from: u32,
+    /// As many as there are from there on, and 256 at most.
+    #[prost(bytes = "vec", tag = "2")]
+    pub contents: ::prost::alloc::vec::Vec<u8>,
+    /// Of all of the memory.
+    #[prost(uint32, tag = "3")]
+    pub total: u32,
+}
+/// Is a card or a key for whatever reader it is held to.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TagUse {
+    /// A saved one. When it is empty, `kind` and `number` say what it is.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub kind: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", tag = "3")]
+    pub number: ::prost::alloc::vec::Vec<u8>,
+    /// 0 is until somebody stops it.
+    #[prost(uint32, tag = "4")]
+    pub seconds: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TagUseResult {
+    /// How often a reader asked for the number and got it. Not every kind can know.
+    #[prost(uint32, tag = "1")]
+    pub asked: u32,
+}
+/// Writes a card or a key onto the blank that is held to the device. It loses what it had.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TagCopy {
+    /// A saved one. When it is empty, `kind` and `number` say what it is.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub kind: ::prost::alloc::string::String,
+    #[prost(bytes = "vec", tag = "3")]
+    pub number: ::prost::alloc::vec::Vec<u8>,
+    #[prost(enumeration = "tag_copy::Part", tag = "4")]
+    pub part: i32,
+    /// The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one
+    /// that answers.
+    #[prost(bytes = "vec", tag = "5")]
+    pub over: ::prost::alloc::vec::Vec<u8>,
+}
+/// Nested message and enum types in `TagCopy`.
+pub mod tag_copy {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Part {
+        Number = 0,
+        /// The other one keeps its number.
+        Memory = 1,
+    }
+    impl Part {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Number => "NUMBER",
+                Self::Memory => "MEMORY",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NUMBER" => Some(Self::Number),
+                "MEMORY" => Some(Self::Memory),
+                _ => None,
+            }
+        }
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TagCopyResult {
+    #[prost(enumeration = "tag_copy_result::End", tag = "1")]
+    pub end: i32,
+    /// What it said before.
+    #[prost(bytes = "vec", tag = "2")]
+    pub had: ::prost::alloc::vec::Vec<u8>,
+    /// What sort of blank it is, such as "RW1990".
+    #[prost(string, tag = "3")]
+    pub blank: ::prost::alloc::string::String,
+    /// How many bytes of the memory it has by now, of all.
+    #[prost(uint32, tag = "4")]
+    pub written: u32,
+    #[prost(uint32, tag = "5")]
+    pub total: u32,
+}
+/// Nested message and enum types in `TagCopyResult`.
+pub mod tag_copy_result {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum End {
+        /// It did not come to an end.
+        None = 0,
+        /// It was read back, and is the same.
+        Copied = 1,
+        /// It was the same before, and nothing was written.
+        Same = 2,
+        /// Nothing answered.
+        NoCardThere = 3,
+        /// It is not the one that `over` says, or another one came. That one was not written.
+        OtherCard = 4,
+        /// This kind does not take it.
+        OtherKind = 5,
+        /// It is locked, or was not made for it.
+        NoChange = 6,
+    }
+    impl End {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::None => "NONE",
+                Self::Copied => "COPIED",
+                Self::Same => "SAME",
+                Self::NoCardThere => "NO_CARD_THERE",
+                Self::OtherCard => "OTHER_CARD",
+                Self::OtherKind => "OTHER_KIND",
+                Self::NoChange => "NO_CHANGE",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NONE" => Some(Self::None),
+                "COPIED" => Some(Self::Copied),
+                "SAME" => Some(Self::Same),
+                "NO_CARD_THERE" => Some(Self::NoCardThere),
+                "OTHER_CARD" => Some(Self::OtherCard),
+                "OTHER_KIND" => Some(Self::OtherKind),
+                "NO_CHANGE" => Some(Self::NoChange),
+                _ => None,
+            }
+        }
+    }
+}
+/// Lists the kinds of contact keys that there are.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct IbuttonKinds {}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct IbuttonKindsResult {
+    #[prost(message, repeated, tag = "1")]
+    pub kinds: ::prost::alloc::vec::Vec<ibutton_kinds_result::Kind>,
+}
+/// Nested message and enum types in `IbuttonKindsResult`.
+pub mod ibutton_kinds_result {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Kind {
+        #[prost(string, tag = "1")]
+        pub name: ::prost::alloc::string::String,
+        /// The first byte of its number, which is stamped on it. 0 is for any.
+        #[prost(uint32, tag = "2")]
+        pub family: u32,
+        /// How many bytes its number has, and its memory.
+        #[prost(uint32, tag = "3")]
+        pub number: u32,
+        #[prost(uint32, tag = "4")]
+        pub memory: u32,
+        /// Whether there is a blank that takes its number.
+        #[prost(bool, tag = "5")]
+        pub can_be_copied: bool,
+    }
+}
+/// Lists the contact keys that are on the pins, all at once.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct IbuttonSearch {
+    /// For how long to look. 0 is once.
+    #[prost(uint32, tag = "1")]
+    pub seconds: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct IbuttonSearchResult {
+    /// Eight bytes for each, one after the other.
+    #[prost(bytes = "vec", tag = "1")]
+    pub numbers: ::prost::alloc::vec::Vec<u8>,
+    /// One bit for each whose check is wrong. The lowest is for the first.
+    #[prost(uint32, tag = "2")]
+    pub wrong: u32,
+}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Message {
     #[prost(oneof = "message::Body", tags = "1, 2, 3")]
@@ -470,7 +809,10 @@ pub mod message {
 /// The name of an operation is that of its field, with a dot: `tag_read` is "tag.read".
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Request {
-    #[prost(oneof = "request::Operation", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15")]
+    #[prost(
+        oneof = "request::Operation",
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 60, 61"
+    )]
     pub operation: ::core::option::Option<request::Operation>,
 }
 /// Nested message and enum types in `Request`.
@@ -507,6 +849,26 @@ pub mod request {
         SignalSend(super::SignalSend),
         #[prost(message, tag = "15")]
         CardFormat(super::CardFormat),
+        #[prost(message, tag = "16")]
+        TagFacts(super::TagFacts),
+        #[prost(message, tag = "17")]
+        TagSave(super::TagSave),
+        #[prost(message, tag = "18")]
+        TagEdit(super::TagEdit),
+        #[prost(message, tag = "19")]
+        TagContents(super::TagContents),
+        #[prost(message, tag = "20")]
+        TagUse(super::TagUse),
+        #[prost(message, tag = "21")]
+        TagCopy(super::TagCopy),
+        #[prost(message, tag = "22")]
+        IbuttonKinds(super::IbuttonKinds),
+        #[prost(message, tag = "23")]
+        IbuttonSearch(super::IbuttonSearch),
+        #[prost(message, tag = "60")]
+        NfcUndo(super::NfcUndo),
+        #[prost(message, tag = "61")]
+        NfcKinds(super::NfcKinds),
     }
 }
 /// An answer has the name and the number of its request. A request that starts a job is answered with `job`.
@@ -837,7 +1199,7 @@ pub struct Job {
 pub mod job {
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Found {
-        #[prost(oneof = "found::Result", tags = "13, 14, 15")]
+        #[prost(oneof = "found::Result", tags = "13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 60, 61")]
         pub result: ::core::option::Option<found::Result>,
     }
     /// Nested message and enum types in `Found`.
@@ -850,6 +1212,26 @@ pub mod job {
             SignalSend(super::super::SignalSendResult),
             #[prost(message, tag = "15")]
             CardFormat(super::super::CardFormatResult),
+            #[prost(message, tag = "16")]
+            TagFacts(super::super::TagFactsResult),
+            #[prost(message, tag = "17")]
+            TagSave(super::super::TagFactsResult),
+            #[prost(message, tag = "18")]
+            TagEdit(super::super::TagFactsResult),
+            #[prost(message, tag = "19")]
+            TagContents(super::super::TagContentsResult),
+            #[prost(message, tag = "20")]
+            TagUse(super::super::TagUseResult),
+            #[prost(message, tag = "21")]
+            TagCopy(super::super::TagCopyResult),
+            #[prost(message, tag = "22")]
+            IbuttonKinds(super::super::IbuttonKindsResult),
+            #[prost(message, tag = "23")]
+            IbuttonSearch(super::super::IbuttonSearchResult),
+            #[prost(message, tag = "60")]
+            NfcUndo(super::super::TagFactsResult),
+            #[prost(message, tag = "61")]
+            NfcKinds(super::super::NfcKindsResult),
         }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

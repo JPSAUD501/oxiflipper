@@ -9,8 +9,8 @@ use oxiflipper_tags::{Broken, Hearing, Naming, Reader};
 use oxiflipper_ui::Language;
 
 use crate::{
-    card::{InHand, New, Number, stem},
-    work::{Copied, Data, Entry, Level, Lines, LogWindow, Part, Place as Where, Risk, Secret, There, Unlocked, Window},
+    card::{InHand, New, Number, Uid, stem},
+    work::{Copied, Data, Edit, Entry, Level, Lines, LogWindow, Part, Place as Where, Risk, Secret, There, Unlocked, Window},
 };
 
 /// What the screens are about.
@@ -192,7 +192,8 @@ pub(crate) enum SaveLog {
 /// How far the undoing is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Undoing {
-    Going,
+    /// With the number of the card that it is about, or 0 for any.
+    Going(u32),
     Done,
     Failed(ProblemCode),
 }
@@ -226,6 +227,18 @@ pub(crate) enum Screen {
     },
     Opening,
     Making(New),
+    /// A program makes a file.
+    Storing {
+        path: Line,
+        new: New,
+        uid: Uid,
+        is_numbered: bool,
+    },
+    /// A program changes one.
+    Editing {
+        edit: Edit,
+        revision: u32,
+    },
     /// This version cannot read such a card yet.
     NotYet,
     Use {
@@ -236,6 +249,8 @@ pub(crate) enum Screen {
         shown: Option<Scroll>,
         /// After so many milliseconds it ends by itself. 0 is for never.
         ends_after: u32,
+        /// The same, and the card stays on the display. A program says it.
+        seconds: u32,
     },
     Details {
         scroll: Scroll,
@@ -282,6 +297,8 @@ pub(crate) enum Screen {
         done: u32,
         total: u32,
         over: Option<Copied>,
+        /// A program wants it, and nobody saw which tag is there.
+        is_asked: bool,
     },
     Password {
         keyboard: Keyboard,
@@ -331,6 +348,8 @@ impl Screen {
             | Self::Saved { .. }
             | Self::Opening
             | Self::Making(_)
+            | Self::Storing { .. }
+            | Self::Editing { .. }
             | Self::NotYet
             | Self::Use { .. }
             | Self::SaveLog(_)

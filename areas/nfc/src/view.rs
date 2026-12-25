@@ -106,6 +106,8 @@ const PASSWORD: Both = Both("Password", "Senha");
 const LOCKED_FOR_GOOD: Both = Both("Locked for good", "Travado para sempre");
 const TRY_ANOTHER: Both = Both("Try another one", "Tente com outro");
 const NOT_TAKEN: Both = Both("It did not take it", "Ele não aceitou");
+const CLOSE: Both = Both("Close", "Fechar");
+const NO_TAG: Both = Both("No tag came", "Nenhuma tag veio");
 const HOLD_AND_TRY: Both = Both("Hold it still and try again", "Encoste bem e repita");
 const COPIED: Both = Both("Copied", "Copiado");
 const READ_BACK: Both = Both("Read back, and it is equal", "Conferido, está igual");
@@ -265,19 +267,20 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
         }
         Screen::Naming { naming, .. } => naming.show(&Wanted { language, ..area.wanted() }, to),
         Screen::Saved { name, problem } => show_saved(name.as_str(), *problem, to, language),
-        Screen::Opening => {
+        Screen::Opening | Screen::Editing { .. } => {
             to.view("opening", &View::new(Name(name), Content::Loading(sight.say(OPENING))));
         }
-        Screen::Making(new) => {
-            let kind = new.name();
-            to.view("making", &View::new(kind.as_str(), Content::Loading(sight.say(LOADING))));
+        Screen::Making(new) | Screen::Storing { new, .. } => {
+            to.view("making", &View::new(new.label(), Content::Loading(sight.say(LOADING))));
         }
         Screen::NotYet => {
             let kind = area.hand.card().map(|hand| hand.kind.name(language)).unwrap_or_default();
             let content = Content::Message(message(Picture::Icon(Icon::Card), sight.say(NOT_YET), kind.as_str()));
             to.view("not.yet", &View::new(sight.say(NFC), content));
         }
-        Screen::Use { log, shown: Some(scroll), .. } => show_log(Some(log), scroll, None, "use.log", to, sight),
+        Screen::Use { log, shown: Some(scroll), .. } => {
+            show_log(Some(log), scroll, Some(Action::press(sight.say(CLOSE))), "use.log", to, sight);
+        }
         Screen::Use { reader, wrote, .. } => show_use(area, *reader, *wrote, name, to, sight),
         Screen::Details { scroll } => {
             if let Some(hand) = area.hand.card() {
@@ -307,7 +310,7 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
         }
         Screen::Undoing(undoing) => {
             let (icon, heading, body) = match undoing {
-                Undoing::Going => {
+                Undoing::Going(_) => {
                     let content = Content::Loading(sight.say(LOADING));
                     return to.view("undo.over", &View::new(Name(name), content));
                 }
@@ -324,6 +327,10 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
             to.view("bytes", &View::new(sight.say(number.words()), Content::Keyboard { keyboard, words }));
         }
         Screen::CopyReady { there, is_looking } => show_copy_ready(area, *there, *is_looking, name, to, sight),
+        Screen::Copying { to: There { uid, .. }, over: None, .. } if uid.bytes().is_empty() => {
+            let message = message(Picture::Emitting(Icon::Card), sight.say(TO_BACK), sight.say(THEN_STILL));
+            stoppable("copy", View::new(Name(name), Content::Message(message)), to, sight);
+        }
         Screen::Copying { place, done, total, over: None, .. } => {
             let (heading, body) = match place {
                 Where::Here | Where::Unclear => (COPYING, HOLD_STILL),
@@ -448,8 +455,8 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
         Place::Add(selected) => {
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                 let Some(new) = New::ALL.get(at) else { return };
-                let name = new.name();
-                let row = Row::new(name.as_str(), choose);
+                let name = new.label();
+                let row = Row::new(name, choose);
                 show(match new {
                     New::A { is_long: true } => row.detail(Detail::Text("7 bytes".into())),
                     New::A { is_long: false } => row.detail(Detail::Text("4 bytes".into())),
@@ -804,10 +811,13 @@ fn show_copied(copied: Copied, name: &str, to: &mut Shown<'_>, sight: &Sight<'_,
         Copied::Locked => (Icon::Lock, LOCKED_FOR_GOOD, sight.say(TRY_ANOTHER)),
         Copied::NotTaken => (Icon::Warning, NOT_TAKEN, sight.say(HOLD_AND_TRY)),
         Copied::Another => (Icon::Card, ANOTHER_CARD, sight.say(NOTHING_WRITTEN)),
+        Copied::Nobody => (Icon::Card, NO_TAG, sight.say(NOTHING_WRITTEN)),
     };
     let action = match copied {
         Copied::Done | Copied::Partly(_) => Some(ANOTHER),
-        Copied::Password | Copied::Locked | Copied::NotTaken | Copied::Another => Some(TRY_AGAIN),
+        Copied::Password | Copied::Locked | Copied::NotTaken | Copied::Another | Copied::Nobody => {
+            Some(TRY_AGAIN)
+        },
         Copied::Same => None,
     };
     let action = action.map(|words| Action::press(sight.say(words)));

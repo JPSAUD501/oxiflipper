@@ -70,8 +70,9 @@ impl<N: Near> Air<'_, N> {
         guise: Guise,
         card: &mut dyn Card,
         log: &mut Log,
-        language: Language,
+        say: (Language, Option<u64>),
     ) -> End {
+        let (language, until) = say;
         let before = log.total;
         let last = Cell::new(None);
         let log = RefCell::new(log);
@@ -90,6 +91,9 @@ impl<N: Near> Air<'_, N> {
                 } else if last.get().is_some_and(|last| clock.now() - last >= QUIET) {
                     return;
                 }
+                if until.is_some_and(|until| clock.now() >= until) {
+                    return;
+                }
             }
         };
         match self.stop.race(|| either(self.near.act(permit, &guise, &mut card), watch)).await {
@@ -100,7 +104,7 @@ impl<N: Near> Air<'_, N> {
     }
 }
 
-/// It goes on until the person stops it. What a reader writes is kept whenever that is quiet.
+/// It goes on until somebody stops it, or until this time. What a reader writes is kept whenever that is quiet.
 pub(super) async fn be_it<N: Near>(
     air: &mut Air<'_, N>,
     permit: &impl Permit,
@@ -108,7 +112,7 @@ pub(super) async fn be_it<N: Near>(
     path: Option<&Line>,
     held: &mut Held,
     seed: u64,
-    language: Language,
+    say: (Language, Option<u64>),
 ) -> Result<(), Trouble> {
     let mut before = file::sum(&mut held.dump);
     loop {
@@ -117,45 +121,45 @@ pub(super) async fn be_it<N: Near>(
         let end = match dump {
             Dump::A(card) => {
                 let mut chip = a::Chip::new(*card, ());
-                air.act(permit, Guise::A(*card), &mut chip, log, language).await
+                air.act(permit, Guise::A(*card), &mut chip, log, say).await
             }
             Dump::Blocks(card) | Dump::Desfire { card, .. } => {
                 let CardA { identity, ats } = &*card;
                 let mut chip = a::Chip::new(*identity, Answering::new(ats.clone(), NumberOnly::default()));
-                air.act(permit, Guise::A(*identity), &mut chip, log, language).await
+                air.act(permit, Guise::A(*identity), &mut chip, log, say).await
             }
             Dump::Type4 { rest, .. } if rest.container.is_none() => {
                 let mut chip = a::Chip::new(rest.identity, Answering::new(rest.ats.clone(), NumberOnly::default()));
-                air.act(permit, Guise::A(rest.identity), &mut chip, log, language).await
+                air.act(permit, Guise::A(rest.identity), &mut chip, log, say).await
             }
             Dump::Type4 { rest, memory } => {
                 let mut tag = Tag::with(memory, rest.clone());
                 let application = oxiflipper_type4::Emulated::new(&mut tag);
                 let mut chip = a::Chip::new(rest.identity, Answering::new(rest.ats.clone(), application));
-                let end = air.act(permit, Guise::A(rest.identity), &mut chip, log, language).await;
+                let end = air.act(permit, Guise::A(rest.identity), &mut chip, log, say).await;
                 *rest = tag.rest();
                 end
             }
             Dump::Ultralight(card) => {
                 let identity = card.identity;
                 let mut chip = a::Chip::new(identity, Emulated::new(card, seed));
-                air.act(permit, Guise::A(identity), &mut chip, log, language).await
+                air.act(permit, Guise::A(identity), &mut chip, log, say).await
             }
             Dump::Felica(card) => {
                 let identity = card.identity;
                 let mut chip = oxiflipper_felica::Chip::new(card, short);
                 let system = chip.system().unwrap_or(0xFFFF).to_be_bytes();
                 let guise = Guise::F { system, number: identity.idm, abilities: identity.pmm };
-                air.act(permit, guise, &mut chip, log, language).await
+                air.act(permit, guise, &mut chip, log, say).await
             }
             Dump::V { card, slix } => match (Model::of(card.uid), slix) {
                 (Some(model), Some(slix)) => {
                     let mut chip = oxiflipper_slix::Chip::with(card, Nxp::new(model, slix, short));
-                    air.act(permit, Guise::V, &mut chip, log, language).await
+                    air.act(permit, Guise::V, &mut chip, log, say).await
                 }
                 _ => {
                     let mut chip = oxiflipper_iso15693::Chip::new(card);
-                    air.act(permit, Guise::V, &mut chip, log, language).await
+                    air.act(permit, Guise::V, &mut chip, log, say).await
                 }
             },
             Dump::Nothing | Dump::B(_) | Dump::BlocksB(_) | Dump::St25tb(_) | Dump::Bank { .. } => {
@@ -171,6 +175,7 @@ pub(super) async fn be_it<N: Near>(
             air.say(Found::Wrote).await;
         }
         match end {
+            End::Quiet if say.1.is_some_and(|until| air.clock.now() >= until) => return Ok(()),
             End::Quiet => {}
             End::Fault(fault) => return Err(Trouble::Near(fault)),
             End::Stopped => return Err(Trouble::Stopped),

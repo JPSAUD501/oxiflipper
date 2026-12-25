@@ -233,6 +233,13 @@ pub(crate) fn sum(dump: &mut Dump) -> Option<InHand> {
         }
     };
     (hand.read, hand.total, hand.has) = (read, total, has);
+    hand.memory = match dump {
+        Dump::Ultralight(_) | Dump::St25tb(_) => u32::from(total) * 4,
+        Dump::Type4 { rest, memory } => Tag::with(memory, rest.clone()).message().len() as u32,
+        Dump::Felica(_) => u32::from(total) * 16,
+        Dump::V { card, .. } => u32::from(total) * u32::from(card.size()),
+        _ => 0,
+    };
     Some(hand)
 }
 

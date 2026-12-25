@@ -44,4 +44,175 @@ message TagReadResult {
   uint32 total = 5;
   // The first ones that are missing.
   repeated Missing missing = 6 [(size) = {items: 16}];
+  // What it says does not add up, so it was read badly or was made that way.
+  bool is_wrong = 7;
+  // How many were there at once. This is one of them.
+  uint32 count = 8;
+}
+
+// Says what is known about a card or a key that is saved.
+message TagFacts {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 10000, tool: FILES_READ, is_planned: true};
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+}
+
+message TagFactsResult {
+  // Where it is saved.
+  string path = 1 [(size) = {bytes: 255}];
+  TagRead.Technology technology = 2;
+  // Such as "DS1990".
+  string kind = 3 [(size) = {bytes: 32}];
+  string maker = 4 [(size) = {bytes: 32}];
+  // The number, in the order in which it is shown.
+  bytes number = 5 [(size) = {bytes: 16}];
+  // Its check or its parity is not that of the rest.
+  bool is_wrong = 6;
+  // For a kind that has one. When it is wrong, the two are not the same.
+  uint32 check = 7;
+  uint32 right_check = 8;
+  // How many bytes of memory it has.
+  uint32 memory = 9;
+  // Another number whenever what is saved is something else.
+  uint32 revision = 10;
+}
+
+// Saves a card or a key that nobody read, as a new file.
+message TagSave {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 10000, tool: FILES_WRITE, is_planned: true};
+  enum OnTaken {
+    // The answer is then EXISTS.
+    REFUSE = 0;
+    // It gets the next name that is free, with a number, and the result says which.
+    NUMBER = 1;
+  }
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+  // Such as "DS1990". `ibutton.kinds` has those of contact keys.
+  string kind = 2 [(size) = {bytes: 32, is_required: true}];
+  // As many as the kind has. The check of a contact key can be left out, and is then worked out.
+  bytes number = 3 [(size) = {bytes: 16, is_required: true}];
+  // Also when the check or the parity is wrong.
+  bool as_typed = 4;
+  OnTaken on_taken = 5;
+}
+
+// Changes a card or a key that is saved. What is not said stays.
+message TagEdit {
+  option (operation) = {effect: REPLACES, is_job: true, longest_ms: 10000, tool: FILES_REPLACE, is_planned: true};
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+  // Of the one that was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
+  uint32 revision = 2;
+  // Either a new number, or bytes of the memory and where they go.
+  bytes number = 3 [(size) = {bytes: 16}];
+  bool as_typed = 4;
+  uint32 from = 5;
+  bytes contents = 6 [(size) = {bytes: 32}];
+}
+
+// Reads a part of the memory of a card or a key that is saved.
+message TagContents {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 10000, tool: FILES_READ, is_planned: true};
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+  uint32 from = 2;
+}
+
+message TagContentsResult {
+  uint32 from = 1;
+  // As many as there are from there on, and 256 at most.
+  bytes contents = 2 [(size) = {bytes: 256}];
+  // Of all of the memory.
+  uint32 total = 3;
+}
+
+// Is a card or a key for whatever reader it is held to.
+message TagUse {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 600000, tool: SEND, is_planned: true};
+  // A saved one. When it is empty, `kind` and `number` say what it is.
+  string path = 1 [(size) = {bytes: 255}];
+  string kind = 2 [(size) = {bytes: 32}];
+  bytes number = 3 [(size) = {bytes: 16}];
+  // 0 is until somebody stops it.
+  uint32 seconds = 4;
+}
+
+message TagUseResult {
+  // How often a reader asked for the number and got it. Not every kind can know.
+  uint32 asked = 1;
+}
+
+// Writes a card or a key onto the blank that is held to the device. It loses what it had.
+message TagCopy {
+  option (operation) = {effect: WRITES_TAG, is_job: true, longest_ms: 300000, tool: WRITE_TAG, is_planned: true};
+  enum Part {
+    NUMBER = 0;
+    // The other one keeps its number.
+    MEMORY = 1;
+  }
+  // A saved one. When it is empty, `kind` and `number` say what it is.
+  string path = 1 [(size) = {bytes: 255}];
+  string kind = 2 [(size) = {bytes: 32}];
+  bytes number = 3 [(size) = {bytes: 16}];
+  Part part = 4;
+  // The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one
+  // that answers.
+  bytes over = 5 [(size) = {bytes: 16}];
+}
+
+message TagCopyResult {
+  enum End {
+    // It did not come to an end.
+    NONE = 0;
+    // It was read back, and is the same.
+    COPIED = 1;
+    // It was the same before, and nothing was written.
+    SAME = 2;
+    // Nothing answered.
+    NO_CARD_THERE = 3;
+    // It is not the one that `over` says, or another one came. That one was not written.
+    OTHER_CARD = 4;
+    // This kind does not take it.
+    OTHER_KIND = 5;
+    // It is locked, or was not made for it.
+    NO_CHANGE = 6;
+  }
+  End end = 1;
+  // What it said before.
+  bytes had = 2 [(size) = {bytes: 16}];
+  // What sort of blank it is, such as "RW1990".
+  string blank = 3 [(size) = {bytes: 16}];
+  // How many bytes of the memory it has by now, of all.
+  uint32 written = 4;
+  uint32 total = 5;
+}
+
+// Lists the kinds of contact keys that there are.
+message IbuttonKinds {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 1000, is_planned: true};
+}
+
+message IbuttonKindsResult {
+  message Kind {
+    string name = 1 [(size) = {bytes: 32}];
+    // The first byte of its number, which is stamped on it. 0 is for any.
+    uint32 family = 2;
+    // How many bytes its number has, and its memory.
+    uint32 number = 3;
+    uint32 memory = 4;
+    // Whether there is a blank that takes its number.
+    bool can_be_copied = 5;
+  }
+  repeated Kind kinds = 1 [(size) = {items: 8}];
+}
+
+// Lists the contact keys that are on the pins, all at once.
+message IbuttonSearch {
+  option (operation) = {effect: LISTENS, is_job: true, longest_ms: 60000, tool: LISTEN, is_planned: true};
+  // For how long to look. 0 is once.
+  uint32 seconds = 1;
+}
+
+message IbuttonSearchResult {
+  // Eight bytes for each, one after the other.
+  bytes numbers = 1 [(size) = {bytes: 128}];
+  // One bit for each whose check is wrong. The lowest is for the first.
+  uint32 wrong = 2;
 }

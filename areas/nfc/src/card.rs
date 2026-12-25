@@ -109,6 +109,17 @@ impl Kind {
         !matches!(self, Self::Classic(_))
     }
 
+    /// Whether such a card can have this number.
+    pub fn takes(self, uid: &Uid) -> bool {
+        match self {
+            // Every number of this standard begins with it.
+            Self::V => uid.bytes().first() == Some(&0xE0),
+            // Its number says which SLIX it is, and the rest of the file is of that one.
+            Self::Slix(model) => uid.bytes().try_into().ok().and_then(oxiflipper_slix::Model::of) == Some(model),
+            _ => true,
+        }
+    }
+
     /// The name that is printed or sold, the same in both languages but for four of them.
     pub fn name(self, language: Language) -> Text<24> {
         let both = |Both(english, portuguese)| match language {
@@ -128,22 +139,7 @@ impl Kind {
                 Plus::X => "Plus X",
                 Plus::Se => "Plus SE",
             },
-            Self::Ultralight { model, is_large } => match (model, is_large) {
-                (Model::Ultralight, _) => "Ultralight",
-                (Model::UltralightC, _) => "Ultralight C",
-                (Model::Ultralight11, false) => "Ultralight 11",
-                (Model::Ultralight11, true) => "Ultralight H11",
-                (Model::Ultralight21, false) => "Ultralight 21",
-                (Model::Ultralight21, true) => "Ultralight H21",
-                (Model::Ntag203, _) => "NTAG203",
-                (Model::Ntag213, _) => "NTAG213",
-                (Model::Ntag215, _) => "NTAG215",
-                (Model::Ntag216, _) => "NTAG216",
-                (Model::NtagI2c1k, _) => "NTAG I2C 1K",
-                (Model::NtagI2c2k, _) => "NTAG I2C 2K",
-                (Model::NtagI2cPlus1k, _) => "NTAG I2C+ 1K",
-                (Model::NtagI2cPlus2k, _) => "NTAG I2C+ 2K",
-            },
+            Self::Ultralight { model, is_large } => label(model, is_large),
             Self::Ntag4xx(chip) => match chip {
                 Chip::Ntag413 => "NTAG413 DNA",
                 Chip::Ntag424 => "NTAG424 DNA",
@@ -190,6 +186,25 @@ impl Kind {
             Self::St25tb(_) => Text::of("ST25TB"),
             kind => kind.name(language),
         }
+    }
+}
+
+const fn label(model: Model, is_large: bool) -> &'static str {
+    match (model, is_large) {
+        (Model::Ultralight, _) => "Ultralight",
+        (Model::UltralightC, _) => "Ultralight C",
+        (Model::Ultralight11, false) => "Ultralight 11",
+        (Model::Ultralight11, true) => "Ultralight H11",
+        (Model::Ultralight21, false) => "Ultralight 21",
+        (Model::Ultralight21, true) => "Ultralight H21",
+        (Model::Ntag203, _) => "NTAG203",
+        (Model::Ntag213, _) => "NTAG213",
+        (Model::Ntag215, _) => "NTAG215",
+        (Model::Ntag216, _) => "NTAG216",
+        (Model::NtagI2c1k, _) => "NTAG I2C 1K",
+        (Model::NtagI2c2k, _) => "NTAG I2C 2K",
+        (Model::NtagI2cPlus1k, _) => "NTAG I2C+ 1K",
+        (Model::NtagI2cPlus2k, _) => "NTAG I2C+ 2K",
     }
 }
 
@@ -289,8 +304,12 @@ pub struct InHand {
     pub is_changed: bool,
     pub has: Has,
     pub known: Known,
+    /// How many bytes it has, as far as this version reads them.
+    pub memory: u32,
     /// Of the file, and none for one that is not saved.
     pub path: Option<Line>,
+    /// Another number whenever the file says something else. 0 is for one that is not saved.
+    pub revision: u32,
 }
 
 /// The second row of what was found, which is what a person most likely wants of this card.
@@ -351,7 +370,9 @@ impl InHand {
             is_changed: false,
             has: Has::default(),
             known: Known::default(),
+            memory: 0,
             path: None,
+            revision: 0,
         }
     }
 
@@ -393,7 +414,7 @@ impl InHand {
     }
 
     /// Who made the chip, by its number.
-    fn maker(&self) -> Option<&'static str> {
+    pub(crate) fn maker(&self) -> Option<&'static str> {
         let code = match (self.kind, self.uid.bytes()) {
             (Kind::V | Kind::Slix(_), [_, maker, ..]) => *maker,
             (Kind::St25tb(_), _) => 0x02,
@@ -563,10 +584,10 @@ impl New {
         Self::A { is_long: false },
     ];
 
-    pub fn name(self) -> Text<24> {
+    pub const fn label(self) -> &'static str {
         match self {
-            Self::Ultralight(model, is_large) => Kind::Ultralight { model, is_large }.name(Language::English),
-            Self::A { .. } => Text::of("NFC-A"),
+            Self::Ultralight(model, is_large) => label(model, is_large),
+            Self::A { .. } => "NFC-A",
         }
     }
 }

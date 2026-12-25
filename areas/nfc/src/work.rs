@@ -61,6 +61,40 @@ pub enum Method {
     Typed(Secret),
 }
 
+/// The card that a work is about. One that is in the memory already is not brought there again.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
+pub enum Source {
+    Hand,
+    File(Line),
+    /// It is nowhere, and a program said what it is.
+    New(New, Uid),
+}
+
+/// What a program changes in a card that is saved.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Edit {
+    Number(Uid),
+    Memory { from: u32, bytes: [u8; Self::MOST], count: u8 },
+}
+
+impl Edit {
+    const MOST: usize = 32;
+
+    pub(crate) fn memory(from: u32, contents: &[u8]) -> Option<Self> {
+        let mut bytes = [0; Self::MOST];
+        bytes.get_mut(..contents.len())?.copy_from_slice(contents);
+        Some(Self::Memory { from, bytes, count: contents.len() as u8 })
+    }
+
+    pub(crate) fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Number(uid) => uid.bytes(),
+            Self::Memory { bytes, count, .. } => &bytes[..usize::from(*count)],
+        }
+    }
+}
+
 /// Which tag is to be opened.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Wants {
@@ -240,10 +274,12 @@ pub enum Work {
     },
     /// Says what there is of a card whose reading was stopped.
     Sum,
-    /// The device is the card in hand, or that of this file.
+    /// The device is this card.
     Use {
-        path: Option<Line>,
+        of: Source,
         language: Language,
+        /// For how long. 0 is until somebody stops it.
+        seconds: u32,
     },
     Names {
         wanted: Wanted,
@@ -265,9 +301,28 @@ pub enum Work {
         takes: bool,
         path: Option<Line>,
     },
+    /// Makes a card and its file.
+    Store {
+        path: Line,
+        new: New,
+        uid: Uid,
+        /// When the name is taken, the next one that is free takes its place.
+        is_numbered: bool,
+    },
+    /// Changes a file without anybody who looks at it. The old one stays for [`Work::Undo`].
+    Edit {
+        path: Line,
+        edit: Edit,
+        /// Of the card that it is about, or 0 for any.
+        revision: u32,
+    },
     Undo {
         path: Line,
+        /// As in [`Work::Edit`].
+        revision: u32,
     },
+    /// Says which kinds there are, which nobody has to look up.
+    Kinds,
     Tell {
         part: Part,
         language: Language,
@@ -278,6 +333,7 @@ pub enum Work {
         language: Language,
     },
     Bytes {
+        of: Source,
         data: Data,
         from: u32,
     },
@@ -294,6 +350,11 @@ pub enum Work {
     Copy {
         to: Uid,
         password: Option<[u8; 4]>,
+    },
+    /// The same with the first tag that comes, when it is this one or none is named.
+    CopyTo {
+        of: Source,
+        over: Option<Uid>,
     },
     /// Finds out what a tag is opened with. It reads the tag first when it is not the one in hand.
     Prepare {
@@ -320,14 +381,15 @@ impl oxiflipper_ui::Work for Work {
             | Self::List { .. }
             | Self::Bytes { .. }
             | Self::Log { .. }
+            | Self::Kinds
             // It is in no file yet.
             | Self::Change { path: None, .. }
             | Self::TakeAny { path: None, .. } => Effect::Reads,
             Self::Read { .. } | Self::Look | Self::Prepare { .. } => Effect::Listens,
-            Self::Save { .. } | Self::SaveLog { .. } => Effect::Changes,
-            Self::Change { .. } | Self::TakeAny { .. } | Self::Undo { .. } => Effect::Replaces,
+            Self::Save { .. } | Self::Store { .. } | Self::SaveLog { .. } => Effect::Changes,
+            Self::Change { .. } | Self::Edit { .. } | Self::TakeAny { .. } | Self::Undo { .. } => Effect::Replaces,
             Self::Use { .. } | Self::Listen => Effect::Sends,
-            Self::Copy { .. } | Self::Unlock { .. } => Effect::WritesTag,
+            Self::Copy { .. } | Self::CopyTo { .. } | Self::Unlock { .. } => Effect::WritesTag,
         }
     }
 
@@ -338,9 +400,10 @@ impl oxiflipper_ui::Work for Work {
             Self::Sum => "nfc.sum",
             Self::Use { .. } => "nfc.use",
             Self::Names { .. } => "nfc.names",
-            Self::Save { .. } => "nfc.save",
+            Self::Save { .. } | Self::Store { .. } => "nfc.save",
             Self::Make { .. } => "nfc.make",
-            Self::Change { .. } | Self::TakeAny { .. } => "nfc.edit",
+            Self::Change { .. } | Self::Edit { .. } | Self::TakeAny { .. } => "nfc.edit",
+            Self::Kinds => "nfc.kinds",
             Self::Undo { .. } => "nfc.undo",
             Self::Tell { .. } => "nfc.tell",
             Self::List { .. } => "nfc.contents",
@@ -348,7 +411,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Log { .. } => "nfc.log",
             Self::SaveLog { .. } => "nfc.log.save",
             Self::Look => "nfc.look",
-            Self::Copy { .. } => "nfc.copy",
+            Self::Copy { .. } | Self::CopyTo { .. } => "nfc.copy",
             Self::Prepare { .. } => "nfc.prepare",
             Self::Unlock { .. } => "nfc.open",
             Self::Listen => "nfc.listen",
@@ -381,6 +444,8 @@ pub enum Copied {
     NotTaken,
     /// The person said yes to another one, or it is of another kind. Nothing was written.
     Another,
+    /// None came.
+    Nobody,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -420,7 +485,10 @@ pub enum Found {
     /// Something has the name already, and this number makes it free. Nothing was saved.
     Taken(u8),
     /// Where the new file is.
-    Saved(Line),
+    Saved {
+        path: Line,
+        revision: u32,
+    },
     Lines(Lines),
     Count(u16),
     Row {

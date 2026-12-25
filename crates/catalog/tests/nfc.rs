@@ -16,7 +16,10 @@ use oxiflipper_nfc::file::{HeadReader, Load as _};
 use oxiflipper_nfc::{Technology, a};
 use oxiflipper_ports::{self as ports, Desk, Files, Near as _, Slot, serve};
 use oxiflipper_pretend::{self as pretend, Tasks};
-use oxiflipper_protocol::oxi::{ProblemCode, ScreenContent};
+use oxiflipper_protocol::oxi::{
+    JobFound, NfcUndo, ProblemCode, Request, ScreenContent, TagContents, TagCopy, TagCopyPart, TagCopyResultEnd,
+    TagEdit, TagFacts, TagRead, TagReadTechnology, TagSave, TagSaveOnTaken, TagUse,
+};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Ending, Language, OPEN, Order, Permit, Rooms, Told, Work as _};
 use oxiflipper_ultralight::{Card, Emulated, Loading, Model, Reading, Writing, password};
@@ -160,6 +163,20 @@ impl<'r> Stage<'r> {
         panic!("{} has no row {words}", self.device.screen());
     }
 
+    /// A paired program asks for it, and waits.
+    fn ask(&mut self, request: &Request<'_>, milliseconds: u32) -> Result<JobFound<'_>, ProblemCode> {
+        self.jobs += 1;
+        let order = self.device.shell.ask(self.jobs, request, None)?;
+        // What the screen before it wanted ends first.
+        if let Some(number) = self.room.jobs.front() {
+            self.room.jobs.stop(number, Why::Person);
+            self.tasks.settle();
+        }
+        begin(self.room, order);
+        self.wait(milliseconds);
+        Ok(self.device.shell.found())
+    }
+
     /// The screen that is on, and what a program reads there.
     #[track_caller]
     fn is_on(&mut self, name: &str, word: &str) {
@@ -188,19 +205,23 @@ impl<'r> Stage<'r> {
     }
 }
 
+fn begin(room: &Room, order: Order<Work>) {
+    let (number, effect) = (order.number, order.work.effect());
+    room.jobs.start(Job { number, effect, needs: Needs::NOTHING, work: order }).expect("nothing else runs");
+}
+
 /// Ten milliseconds of the device: the shell says what it wants, and hears what came of it.
 fn turn(room: &Room, tasks: &mut Tasks<'_>, device: &mut Device, jobs: &mut u32) {
     if let Some(number) = room.jobs.front().filter(|number| !device.shell.wants(*number)) {
         room.jobs.stop(number, Why::Person);
     }
     if room.jobs.front().is_none() {
-        let begin = |_: &Work| {
+        let number = |_: &Work| {
             *jobs += 1;
             Some(*jobs)
         };
-        if let Some(order) = device.shell.order(begin) {
-            let (number, effect) = (order.number, order.work.effect());
-            room.jobs.start(Job { number, effect, needs: Needs::NOTHING, work: order }).expect("nothing else runs");
+        if let Some(order) = device.shell.order(number) {
+            begin(room, order);
         }
     }
     for _ in 0..10 {
@@ -246,6 +267,14 @@ fn a_tag_is_read_saved_and_used_and_what_a_reader_wrote_can_be_undone() {
     assert!(room.device.near.is_acting());
     room.device.near.visit(a::Reader::new(Writing::new(Box::leak(Box::new(tag(9))), None)));
     stage.wait(3000);
+    // It is on for the next reader too, also while the person looks at what this one said.
+    stage.is_on("nfc.use", "");
+    for screen in ["nfc.use.log", "nfc.use"] {
+        stage.press(Key::Ok);
+        stage.wait(100);
+        stage.is_on(screen, "");
+        assert!(room.device.near.is_acting());
+    }
     stage.press(Key::Back);
     stage.wait(500);
     assert!(!room.device.near.is_acting());
@@ -322,4 +351,73 @@ fn a_broken_file_says_what_is_wrong_in_it() {
     let mut stage = Stage::new(&room, "", Some(FOX));
     stage.wait(3000);
     stage.is_on("nfc.broken", "");
+}
+
+#[test]
+fn a_program_makes_a_tag_changes_it_and_puts_it_on_another_one() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room, "nfc", None);
+    let uid = [4, 1, 2, 3, 4, 5, 6];
+    let save = |on_taken| {
+        Request::TagSave(TagSave { path: FOX, kind: "NTAG213", number: &uid, as_typed: false, on_taken })
+    };
+    let Ok(JobFound::TagSave(made)) = stage.ask(&save(TagSaveOnTaken::Refuse), 300) else { panic!("it is saved") };
+    assert_eq!((made.path, made.kind, made.number, made.memory), (FOX, "NTAG213", &uid[..], 180));
+    let first = made.revision;
+    let Ok(JobFound::TagSave(made)) = stage.ask(&save(TagSaveOnTaken::Number), 300) else { panic!("it is saved") };
+    assert_eq!((made.path, made.revision), ("/ext/nfc/Fox 2.nfc", first), "the same card has the same number");
+
+    let edit = |revision, from, contents| {
+        Request::TagEdit(TagEdit { path: FOX, revision, from, contents, ..TagEdit::default() })
+    };
+    // As it leaves the factory, and from the middle of one page to the middle of the next.
+    let Ok(JobFound::TagEdit(edited)) = stage.ask(&edit(first, 18, &[7, 8, 9]), 300) else { panic!("it is saved") };
+    let second = edited.revision;
+    assert_ne!(second, first);
+    let contents = Request::TagContents(TagContents { path: FOX, from: 16 });
+    let Ok(JobFound::TagContents(part)) = stage.ask(&contents, 300) else { panic!("it is read") };
+    assert_eq!((part.from, part.total, &part.contents[..6]), (16, 180, &[1, 3, 7, 8, 9, 3][..]));
+    // Somebody else changed it since, and nobody may write over its number.
+    for wrong in [edit(first, 18, &[1]), edit(second, 0, &[1])] {
+        assert!(!matches!(stage.ask(&wrong, 300), Ok(JobFound::TagEdit(_))));
+        let Ok(JobFound::TagFacts(facts)) = stage.ask(&Request::TagFacts(TagFacts { path: FOX }), 300) else {
+            panic!("it opens")
+        };
+        assert_eq!(facts.revision, second);
+    }
+
+    // A figure and a tag of another kind are not what it was told to write to.
+    let copy = |over| Request::TagCopy(TagCopy { path: FOX, part: TagCopyPart::Memory, over, ..TagCopy::default() });
+    let to = tag(5);
+    let number = to.identity.uid;
+    room.put(to);
+    let Ok(JobFound::TagCopy(copied)) = stage.ask(&copy(&uid), 3000) else { panic!("it is over") };
+    assert_eq!((copied.end, copied.had), (TagCopyResultEnd::OtherCard, number.bytes()));
+    assert_eq!(pages(&stage.read_back()), pages(&tag(5)));
+    let Ok(JobFound::TagCopy(copied)) = stage.ask(&copy(number.bytes()), 5000) else { panic!("it is over") };
+    assert_eq!((copied.end, copied.written), (TagCopyResultEnd::Copied, 180));
+    let written = stage.read_back();
+    assert_eq!((written.identity.uid, written.page(4)), (number, Some([1, 3, 7, 8])));
+
+    let read = Request::TagRead(TagRead { technology: TagReadTechnology::Nfc });
+    let Ok(JobFound::TagRead(found)) = stage.ask(&read, 3000) else { panic!("it is read") };
+    assert_eq!((found.kind, found.read, found.total, found.id.len()), ("NTAG213", 45, 45, 14));
+
+    let undo = |revision| Request::NfcUndo(NfcUndo { path: FOX, revision });
+    let Ok(JobFound::NfcUndo(facts)) = stage.ask(&undo(second), 300) else { panic!("it is as it was") };
+    assert_eq!(facts.revision, first);
+}
+
+#[test]
+fn a_program_is_a_card_for_as_long_as_it_says() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room, "nfc", None);
+    let number = [4, 1, 2, 3, 4, 5, 6];
+    let be = Request::TagUse(TagUse { path: "", kind: "NTAG213", number: &number, seconds: 2 });
+    room.device.near.visit(a::Reader::new(Reading::new(Box::leak(Box::new(Card::new())))));
+    let Ok(JobFound::TagUse(used)) = stage.ask(&be, 1500) else { panic!("it goes on") };
+    assert_eq!(used.asked, 1);
+    assert!(room.device.near.is_acting());
+    stage.wait(1500);
+    assert!(!room.device.near.is_acting(), "it ends by itself");
 }

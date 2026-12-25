@@ -9,13 +9,14 @@
 #![forbid(unsafe_code)]
 
 use oxiflipper_design::{Alphabet, Icon, Key, Keyboard, Line, Scroll, Signal, Touch, Typing, leap, step};
-use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_tags::{Broken, Chosen, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Tag, Wanted};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, Change, End, Ending, Entry, Errand, Kinds, Language, Nature, NoOptions, Pick,
     Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, Title, To, Told,
 };
 
+mod asked;
 mod card;
 mod held;
 mod job;
@@ -26,6 +27,7 @@ mod screen;
 mod view;
 mod work;
 
+use asked::{Asked, name_of};
 use card::{Acts, Does, Felica, Second, Secrets, folder};
 pub use card::{Classic, InHand, Kind, New, Number, Numbers, Plus, Uid};
 pub use held::Held;
@@ -33,8 +35,8 @@ pub use job::{Ports, work};
 pub use known::Known;
 use screen::{Hand, Place, Purpose, Rows, SaveLog, Screen, Undoing, Way};
 pub use work::{
-    As, Copied, Data, Entry as Row, Found, Level, Lines, LogWindow, Method, Note, Opens, Part, Place as Where, Risk,
-    Secret, There, Unlocked, Wants, Window, Work,
+    As, Copied, Data, Edit, Entry as Row, Found, Level, Lines, LogWindow, Method, Note, Opens, Part, Place as Where, Risk,
+    Secret, Source, There, Unlocked, Wants, Window, Work,
 };
 
 /// Where cards are saved, here and in Momentum.
@@ -94,6 +96,8 @@ pub struct Nfc {
     /// How many frames a reader and this card said since it was opened.
     frames: u32,
     language: Language,
+    /// A program opened it, for this.
+    asked: Option<Asked>,
 }
 
 impl Nfc {
@@ -109,6 +113,7 @@ impl Nfc {
             draft: None,
             frames: 0,
             language,
+            asked: None,
         }
     }
 
@@ -231,6 +236,7 @@ impl Nfc {
             log: view::no_log(),
             shown: None,
             ends_after,
+            seconds: 0,
         })
     }
 
@@ -443,7 +449,7 @@ impl Nfc {
                 None => Change::Stay.into(),
             },
             Place::Undo(0) => self.back(),
-            Place::Undo(_) => self.turn_screen(Screen::Undoing(Undoing::Going)),
+            Place::Undo(_) => self.turn_screen(Screen::Undoing(Undoing::Going(0))),
             Place::Unlocks(row) => {
                 let Some(door) = Doors::Unlock.open(around.menu()).nth(row) else { return Change::Stay.into() };
                 match self.unlock_about(door.about) {
@@ -530,16 +536,8 @@ impl Nfc {
         Change::Returned.into()
     }
 
-    /// Whether the first byte is the one that every number of this standard begins with.
     fn is_right(&self, numbers: &Numbers) -> bool {
-        match self.hand.card().map(|hand| hand.kind) {
-            Some(Kind::V) => numbers.uid.bytes().first() == Some(&0xE0),
-            // Its number says which SLIX it is, and the rest of the file is of that one.
-            Some(Kind::Slix(model)) => {
-                numbers.uid.bytes().try_into().ok().and_then(oxiflipper_slix::Model::of) == Some(model)
-            }
-            _ => true,
-        }
+        self.hand.card().is_none_or(|hand| hand.kind.takes(&numbers.uid))
     }
 
     fn touch_part(&mut self) -> Step {
@@ -569,9 +567,10 @@ impl Nfc {
                 self.turn_screen(Screen::Naming { naming: Naming::default(), is_known: true, saving });
                 Change::Moved.into()
             }
-            Screen::Use { reader: Reader::Asked, shown: shown @ None, .. } => {
-                *shown = Some(Scroll::end());
-                Change::Keys.into()
+            // The card stays on, which any other change would end.
+            Screen::Use { reader: Reader::Asked, shown, .. } => {
+                *shown = if shown.is_none() { Some(Scroll::end()) } else { None };
+                Change::Progress.into()
             }
             Screen::Details { .. } if self.hand.path().is_some() => self.go(Place::Edit(0)),
             Screen::Details { .. } => self.go(Place::Naming),
@@ -587,14 +586,14 @@ impl Nfc {
             }
             Screen::Log { window: Some(_), .. } => self.open_screen(Screen::SaveLog(SaveLog::Asked)),
             Screen::SaveLog(SaveLog::Asked | SaveLog::Failed(_)) => self.turn_screen(Screen::SaveLog(SaveLog::Going)),
-            Screen::Undoing(Undoing::Failed(_)) => self.turn_screen(Screen::Undoing(Undoing::Going)),
+            Screen::Undoing(Undoing::Failed(_)) => self.turn_screen(Screen::Undoing(Undoing::Going(0))),
             Screen::Numbers { selected, .. } => {
                 let selected = *selected;
                 self.touch_numbers(selected)
             }
             Screen::CopyReady { there: Some(to @ There { fits: true, .. }), .. } => {
                 let (to, place) = (*to, Where::Here);
-                self.turn_screen(Screen::Copying { to, place, done: 0, total: 0, over: None })
+                self.turn_screen(Screen::Copying { to, place, done: 0, total: 0, over: None, is_asked: false })
             }
             Screen::CopyReady { is_looking: false, .. } => {
                 self.wants = Wants::Hand;
@@ -666,11 +665,14 @@ impl Nfc {
                 self.hand = Hand::Card(card);
                 self.saved_one()
             }
-            // It is the one that the favorite is about, and it goes out next.
-            Work::Use { path, .. } => {
-                card.path = path.clone();
+            // It is what somebody named, and what goes on with it is next.
+            Work::Use { .. } | Work::Bytes { .. } | Work::CopyTo { .. } | Work::Store { .. } => {
                 self.hand = Hand::Card(card);
                 Change::Stay.into()
+            }
+            Work::Edit { .. } => {
+                self.hand = Hand::Card(card);
+                self.turn(Place::Details)
             }
             Work::Read { .. } | Work::Sum => {
                 card.path =
@@ -691,7 +693,7 @@ impl Nfc {
                     .cut(|place| matches!(place, Place::Edit(_) | Place::More(_) | Place::Found(_) | Place::Details));
                 self.turn(if is_saved { Place::Details } else { Place::Found(0) })
             }
-            Work::Undo { path } => {
+            Work::Undo { path, .. } => {
                 card.path = Some(path.clone());
                 self.hand = Hand::Card(card);
                 self.turn_screen(Screen::Undoing(Undoing::Done))
@@ -705,6 +707,229 @@ impl Nfc {
                 card.path = self.hand.path().cloned();
                 self.hand = Hand::Card(card);
                 Change::Stay.into()
+            }
+            _ => Change::Stay.into(),
+        }
+    }
+
+    fn hear(&mut self, work: &Work, told: Told<Found>) -> Step {
+        match (work, told) {
+            (_, Told::Found(Found::Broken(error))) => self.fail(Broken::Inside(error)),
+            (_, Told::Found(Found::Fault(fault))) => {
+                self.turn_screen(Screen::Failed { fault: Some(fault), details: None })
+            }
+            (work, Told::Found(Found::Card(card))) => self.heard_card(work, card),
+            // Nothing was read before Back, or before the card left.
+            (Work::Sum, Told::Found(Found::NoCard)) => self.back(),
+            (Work::Open { .. }, Told::Over(Ending::Failed(code))) => self.fail(Broken::Outside(code)),
+            (Work::Read { .. } | Work::Prepare { .. }, Told::Found(Found::Hearing(new))) => {
+                if let Screen::Read { hearing } = &mut self.screen {
+                    *hearing = new;
+                }
+                Change::Progress.into()
+            }
+            // It takes long enough for a person to want to see how far it is.
+            (Work::Read { .. }, Told::Progress { done: now, total: all }) => match &mut self.screen {
+                Screen::Read { .. } => {
+                    self.leave_behind();
+                    self.turn_screen(Screen::Reading {
+                        goes_on: false,
+                        place: Where::Here,
+                        done: now,
+                        total: all,
+                        is_over: false,
+                    });
+                    Change::Progress.into()
+                }
+                Screen::Reading { done, total, place, .. } => {
+                    (*done, *total, *place) = (now, all, Where::Here);
+                    Change::Progress.into()
+                }
+                _ => Change::Stay.into(),
+            },
+            (_, Told::Found(Found::Place(now))) => {
+                if let Screen::Reading { place, .. } | Screen::Copying { place, .. } = &mut self.screen {
+                    *place = now;
+                }
+                if let Screen::Unlocking { is_here, .. } = &mut self.screen {
+                    *is_here = now == Where::Here;
+                }
+                Change::Progress.into()
+            }
+            // It said how long, and that is over.
+            (Work::Use { .. }, Told::Over(Ending::Done)) => self.first_screen(),
+            (Work::Kinds, Told::Over(_)) => {
+                if let Some(asked) = &mut self.asked {
+                    asked.is_told = true;
+                }
+                Change::Stay.into()
+            }
+            (Work::Bytes { .. } | Work::CopyTo { .. } | Work::Edit { .. }, Told::Over(Ending::Failed(code)))
+                if !matches!(self.screen, Screen::Failed { .. } | Screen::Broken { .. }) =>
+            {
+                self.fail(Broken::Outside(code))
+            }
+            (Work::Use { .. }, Told::Over(Ending::Failed(code))) => match self.hand.card() {
+                Some(hand) if hand.kind.acts() == Acts::Never => self.saved_one(),
+                _ if matches!(self.screen, Screen::Failed { .. }) => Change::Stay.into(),
+                _ => self.fail(Broken::Outside(code)),
+            },
+            (Work::Use { .. } | Work::Listen, Told::Found(Found::Spoke(count))) => {
+                self.frames = count;
+                if let Screen::Use { reader, .. } = &mut self.screen
+                    && *reader != Reader::Asked
+                {
+                    *reader = Reader::Asked;
+                }
+                Change::Progress.into()
+            }
+            (Work::Use { .. }, Told::Found(Found::Log(window))) => {
+                if let Screen::Use { log, .. } = &mut self.screen {
+                    *log = window;
+                }
+                Change::Progress.into()
+            }
+            (Work::Use { .. }, Told::Found(Found::Wrote)) => {
+                if let Some(hand) = self.hand.card_mut() {
+                    hand.is_changed = true;
+                }
+                if let Screen::Use { wrote, .. } = &mut self.screen {
+                    *wrote = true;
+                }
+                Change::Progress.into()
+            }
+            (Work::Names { .. }, Told::Found(Found::Free(free))) => {
+                if let Screen::Naming { naming, is_known, .. } = &mut self.screen {
+                    naming.know(free);
+                    *is_known = true;
+                }
+                Change::Corrected.into()
+            }
+            (Work::Save { .. }, Told::Found(Found::Taken(number))) => {
+                let Screen::Naming { naming, saving, .. } = &mut self.screen else { return Change::Stay.into() };
+                *saving = None;
+                naming.is_taken(number).into()
+            }
+            (Work::Save { .. } | Work::Store { .. }, Told::Found(Found::Saved { path, revision })) => {
+                let name = name_of(&path);
+                if let Some(hand) = self.hand.card_mut() {
+                    (hand.path, hand.is_changed, hand.revision) = (Some(path), false, revision);
+                }
+                self.turn_screen(Screen::Saved { name, problem: None })
+            }
+            (Work::Store { path, .. }, Told::Over(Ending::Failed(code))) => {
+                self.turn_screen(Screen::Saved { name: name_of(path), problem: Some(code) })
+            }
+            (Work::Save { name }, Told::Over(Ending::Failed(code))) => {
+                self.turn_screen(Screen::Saved { name: name.clone(), problem: Some(code) })
+            }
+            (Work::TakeAny { .. }, Told::Over(ending)) => {
+                if let Screen::Inside { is_saving, .. } = &mut self.screen {
+                    *is_saving = false;
+                }
+                match ending {
+                    Ending::Failed(code) => {
+                        self.leave_behind();
+                        self.fail(Broken::Outside(code))
+                    }
+                    Ending::Done => {
+                        if let Some(hand) = self.hand.card_mut() {
+                            hand.is_changed |= hand.path.is_some();
+                        }
+                        Change::Keys.into()
+                    }
+                    Ending::Stopped => Change::Stay.into(),
+                }
+            }
+            (Work::Change { .. }, Told::Over(Ending::Failed(code))) => {
+                self.leave_behind();
+                self.fail(Broken::Outside(code))
+            }
+            (Work::Undo { .. }, Told::Over(Ending::Failed(code))) => {
+                self.turn_screen(Screen::Undoing(Undoing::Failed(code)))
+            }
+            (Work::Tell { .. }, Told::Found(Found::Lines(new))) => {
+                if let Screen::Part { lines, .. } = &mut self.screen {
+                    *lines = Some(new);
+                }
+                Change::Keys.into()
+            }
+            (Work::List { .. }, Told::Found(Found::Row { at, entry })) => {
+                if let Screen::Contents(rows) = &mut self.screen {
+                    rows.put(at.into(), entry);
+                }
+                Change::Stay.into()
+            }
+            (Work::List { .. }, Told::Found(Found::Count(count))) => {
+                if let Screen::Contents(rows) = &mut self.screen {
+                    (rows.count, rows.is_asking) = (Some(count.into()), false);
+                    rows.select(rows.selected.min(usize::from(count).saturating_sub(1)));
+                }
+                Change::Keys.into()
+            }
+            (Work::Bytes { .. }, Told::Found(Found::Bytes(new))) => {
+                if let Screen::Data { window, .. } = &mut self.screen {
+                    let is_first = window.is_none();
+                    *window = Some(new);
+                    if is_first {
+                        return Change::Keys.into();
+                    }
+                }
+                Change::Stay.into()
+            }
+            (Work::Log { .. }, Told::Found(Found::Log(new))) => {
+                if let Screen::Log { window, .. } = &mut self.screen {
+                    *window = Some(new);
+                }
+                Change::Stay.into()
+            }
+            (Work::SaveLog { .. }, Told::Over(ending)) => self.turn_screen(Screen::SaveLog(match ending {
+                Ending::Done => SaveLog::Done,
+                Ending::Failed(code) => SaveLog::Failed(code),
+                Ending::Stopped => SaveLog::Asked,
+            })),
+            (Work::Look, Told::Found(Found::There(there))) => self.see(there),
+            (Work::CopyTo { .. }, Told::Found(Found::There(Some(there)))) => {
+                if let Screen::Copying { to, .. } = &mut self.screen {
+                    *to = there;
+                }
+                Change::Progress.into()
+            }
+            (Work::Copy { .. } | Work::CopyTo { .. }, Told::Progress { done: now, total: all }) => {
+                if let Screen::Copying { done, total, place, .. } = &mut self.screen {
+                    (*done, *total, *place) = (now, all, Where::Here);
+                }
+                Change::Progress.into()
+            }
+            (Work::Unlock { .. }, Told::Progress { .. }) => {
+                if let Screen::Unlocking { is_here, .. } = &mut self.screen {
+                    *is_here = true;
+                }
+                Change::Progress.into()
+            }
+            (Work::Copy { .. } | Work::CopyTo { .. }, Told::Found(Found::Copied(copied))) => {
+                let Screen::Copying { over, .. } = &mut self.screen else { return Change::Stay.into() };
+                *over = Some(copied);
+                Change::Opened.into()
+            }
+            (Work::Prepare { .. }, Told::Found(Found::Prepared { secret, risk })) => {
+                if let Screen::OpenReady { prepared, is_asking } = &mut self.screen {
+                    (*prepared, *is_asking) = (Some((secret, risk)), false);
+                }
+                Change::Corrected.into()
+            }
+            (Work::Unlock { .. } | Work::Prepare { .. }, Told::Found(Found::Unlocked(unlocked))) => {
+                self.turn_screen(Screen::Unlocked(unlocked))
+            }
+            (Work::Listen, Told::Found(Found::Said(password))) => {
+                self.method = Method::Reader(password);
+                self.turn(Place::OpenReady)
+            }
+            (Work::Listen, Told::Found(Found::SaysNothing)) => {
+                if let Screen::Listening { says_nothing } = &mut self.screen {
+                    *says_nothing = true;
+                }
+                Change::Progress.into()
             }
             _ => Change::Stay.into(),
         }
@@ -751,7 +976,17 @@ impl Area for Nfc {
             Entry { name: "open.ready", words: Both("Unlock an Amiibo", "Destravar Amiibo") },
         ],
         files: &[".nfc", ".shd"],
-        operations: &[],
+        operations: &[
+            Operation::TagRead,
+            Operation::TagFacts,
+            Operation::TagSave,
+            Operation::TagEdit,
+            Operation::TagContents,
+            Operation::TagUse,
+            Operation::TagCopy,
+            Operation::NfcUndo,
+            Operation::NfcKinds,
+        ],
         guests: &[],
     };
     type Options = NoOptions;
@@ -769,7 +1004,7 @@ impl Area for Nfc {
             To::Use(path) => {
                 let ends_after = around.settings().files.closes_after.get().unsigned_abs() * 1000;
                 let (reader, log) = (Reader::Unknown, view::no_log());
-                return of_file(path, Screen::Use { reader, wrote: false, log, shown: None, ends_after });
+                return of_file(path, Screen::Use { reader, wrote: false, log, shown: None, ends_after, seconds: 0 });
             }
             To::Screen(At { entry, about, row }) => {
                 let row = row.unwrap_or(0);
@@ -807,7 +1042,7 @@ impl Area for Nfc {
             | Screen::Undoing(Undoing::Done)
             | Screen::Copying { over: Some(Copied::Done | Copied::Same), .. }
             | Screen::Unlocked(Unlocked::All { .. } | Unlocked::Shown(_) | Unlocked::Already) => signal(Signal::Done),
-            Screen::Copying { over: Some(Copied::Partly(_) | Copied::Password | Copied::Another), .. }
+            Screen::Copying { over: Some(Copied::Partly(_) | Copied::Password | Copied::Another | Copied::Nobody), .. }
             | Screen::NotYet
             | Screen::Unlocked(Unlocked::Some { .. } | Unlocked::NoPassword | Unlocked::Another) => {
                 signal(Signal::Attention)
@@ -906,10 +1141,6 @@ impl Area for Nfc {
                     *details = None;
                     Change::Returned.into()
                 }
-                Screen::Use { shown: shown @ Some(_), .. } => {
-                    *shown = None;
-                    Change::Keys.into()
-                }
                 Screen::Reading { is_over: is_over @ false, .. } => {
                     *is_over = true;
                     Change::Moved.into()
@@ -984,6 +1215,8 @@ impl Area for Nfc {
                 rows.count = rows.count.or(Some(0));
             }
             Screen::Part { lines, .. } => *lines = Some(Lines::default()),
+            // What came of it is told, and the card stays on.
+            Screen::Use { .. } if self.asked.is_some() && self.way.is_empty() => return self.first_screen(),
             _ => return self.back(),
         }
         Change::Moved.into()
@@ -994,14 +1227,21 @@ impl Area for Nfc {
         Some(match &self.screen {
             Screen::Opening => Work::Open { path: self.hand.path()?.clone() },
             Screen::Making(new) => Work::Make { new: *new },
+            Screen::Storing { path, new, uid, is_numbered } => {
+                Work::Store { path: path.clone(), new: *new, uid: *uid, is_numbered: *is_numbered }
+            }
+            Screen::Editing { edit, revision } => {
+                Work::Edit { path: self.hand.path()?.clone(), edit: *edit, revision: *revision }
+            }
+            Screen::At(Place::Add(_))
+                if self.asked.as_ref().is_some_and(|asked| asked.is_list() && !asked.is_told) =>
+            {
+                Work::Kinds
+            }
             Screen::Read { .. } => Work::Read { ways: self.ways, goes_on: false, language },
             Screen::Reading { is_over: true, .. } => Work::Sum,
             Screen::Reading { goes_on, .. } => Work::Read { ways: self.ways, goes_on: *goes_on, language },
-            Screen::Use { .. } => {
-                // One that is in hand is with the work already, with what a reader changed in it.
-                let path = if let Hand::File(path) = &self.hand { Some(path) } else { self.hand.path() };
-                Work::Use { path: path.cloned(), language }
-            }
+            Screen::Use { seconds, .. } => Work::Use { of: self.source(), language, seconds: *seconds },
             Screen::Naming { saving: Some(name), .. } => Work::Save { name: name.clone() },
             Screen::Naming { is_known: false, .. } => Work::Names { wanted: self.wanted() },
             Screen::Inside { is_saving: true, .. } => {
@@ -1015,18 +1255,23 @@ impl Area for Nfc {
             Screen::Data { data, window, scroll, .. } => {
                 let from = Window::start(u32::try_from(scroll.place()).unwrap_or(u32::MAX));
                 let is_here = window.as_ref().is_some_and(|window| window.from == from);
-                (!is_here).then_some(Work::Bytes { data: *data, from })?
+                (!is_here).then_some(Work::Bytes { of: self.source(), data: *data, from })?
             }
             Screen::SaveLog(SaveLog::Going) => Work::SaveLog { name: file_name(self.hand.name(language).as_str()) },
             Screen::Log { window, scroll } => {
                 let at = u32::try_from(scroll.place()).unwrap_or(u32::MAX);
                 (!view::is_in(window.as_ref(), at)).then_some(Work::Log { from: at, language })?
             }
-            Screen::Undoing(Undoing::Going) => Work::Undo { path: self.hand.path()?.clone() },
+            Screen::Undoing(Undoing::Going(revision)) => {
+                Work::Undo { path: self.hand.path()?.clone(), revision: *revision }
+            }
             Screen::Numbers { is_saving: true, .. } => {
                 Work::Change { numbers: self.draft?, path: self.hand.path().cloned() }
             }
             Screen::CopyReady { is_looking: true, .. } => Work::Look,
+            Screen::Copying { over: None, is_asked: true, .. } => {
+                Work::CopyTo { of: self.source(), over: self.asked.as_ref()?.over }
+            }
             Screen::Copying { to, over: None, .. } => Work::Copy { to: to.uid, password: self.password },
             Screen::Listening { .. } => Work::Listen,
             Screen::OpenReady { is_asking: true, .. } => Work::Prepare { method: self.method, of: self.wants },
@@ -1036,205 +1281,12 @@ impl Area for Nfc {
     }
 
     fn heard(&mut self, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, NoOptions>) -> Step {
-        match (work, told) {
-            (_, Told::Found(Found::Broken(error))) => self.fail(Broken::Inside(error)),
-            (_, Told::Found(Found::Fault(fault))) => {
-                self.turn_screen(Screen::Failed { fault: Some(fault), details: None })
-            }
-            (work, Told::Found(Found::Card(card))) => self.heard_card(work, card),
-            // Nothing was read before Back, or before the card left.
-            (Work::Sum, Told::Found(Found::NoCard)) => self.back(),
-            (Work::Open { .. }, Told::Over(Ending::Failed(code))) => self.fail(Broken::Outside(code)),
-            (Work::Read { .. } | Work::Prepare { .. }, Told::Found(Found::Hearing(new))) => {
-                if let Screen::Read { hearing } = &mut self.screen {
-                    *hearing = new;
-                }
-                Change::Progress.into()
-            }
-            // It takes long enough for a person to want to see how far it is.
-            (Work::Read { .. }, Told::Progress { done: now, total: all }) => match &mut self.screen {
-                Screen::Read { .. } => {
-                    self.leave_behind();
-                    self.turn_screen(Screen::Reading {
-                        goes_on: false,
-                        place: Where::Here,
-                        done: now,
-                        total: all,
-                        is_over: false,
-                    });
-                    Change::Progress.into()
-                }
-                Screen::Reading { done, total, place, .. } => {
-                    (*done, *total, *place) = (now, all, Where::Here);
-                    Change::Progress.into()
-                }
-                _ => Change::Stay.into(),
-            },
-            (_, Told::Found(Found::Place(now))) => {
-                if let Screen::Reading { place, .. } | Screen::Copying { place, .. } = &mut self.screen {
-                    *place = now;
-                }
-                if let Screen::Unlocking { is_here, .. } = &mut self.screen {
-                    *is_here = now == Where::Here;
-                }
-                Change::Progress.into()
-            }
-            (Work::Use { .. }, Told::Over(Ending::Failed(code))) => match self.hand.card() {
-                Some(hand) if hand.kind.acts() == Acts::Never => self.saved_one(),
-                _ if matches!(self.screen, Screen::Failed { .. }) => Change::Stay.into(),
-                _ => self.fail(Broken::Outside(code)),
-            },
-            (Work::Use { .. } | Work::Listen, Told::Found(Found::Spoke(count))) => {
-                self.frames = count;
-                if let Screen::Use { reader, .. } = &mut self.screen
-                    && *reader != Reader::Asked
-                {
-                    *reader = Reader::Asked;
-                    // OK shows what was said from now on.
-                    return Change::Keys.into();
-                }
-                Change::Progress.into()
-            }
-            (Work::Use { .. }, Told::Found(Found::Log(window))) => {
-                if let Screen::Use { log, .. } = &mut self.screen {
-                    *log = window;
-                }
-                Change::Progress.into()
-            }
-            (Work::Use { .. }, Told::Found(Found::Wrote)) => {
-                if let Some(hand) = self.hand.card_mut() {
-                    hand.is_changed = true;
-                }
-                if let Screen::Use { wrote, .. } = &mut self.screen {
-                    *wrote = true;
-                }
-                Change::Progress.into()
-            }
-            (Work::Names { .. }, Told::Found(Found::Free(free))) => {
-                if let Screen::Naming { naming, is_known, .. } = &mut self.screen {
-                    naming.know(free);
-                    *is_known = true;
-                }
-                Change::Corrected.into()
-            }
-            (Work::Save { .. }, Told::Found(Found::Taken(number))) => {
-                let Screen::Naming { naming, saving, .. } = &mut self.screen else { return Change::Stay.into() };
-                *saving = None;
-                naming.is_taken(number).into()
-            }
-            (Work::Save { name }, Told::Found(Found::Saved(path))) => {
-                if let Some(hand) = self.hand.card_mut() {
-                    (hand.path, hand.is_changed) = (Some(path), false);
-                }
-                self.turn_screen(Screen::Saved { name: name.clone(), problem: None })
-            }
-            (Work::Save { name }, Told::Over(Ending::Failed(code))) => {
-                self.turn_screen(Screen::Saved { name: name.clone(), problem: Some(code) })
-            }
-            (Work::TakeAny { .. }, Told::Over(ending)) => {
-                if let Screen::Inside { is_saving, .. } = &mut self.screen {
-                    *is_saving = false;
-                }
-                match ending {
-                    Ending::Failed(code) => {
-                        self.leave_behind();
-                        self.fail(Broken::Outside(code))
-                    }
-                    Ending::Done => {
-                        if let Some(hand) = self.hand.card_mut() {
-                            hand.is_changed |= hand.path.is_some();
-                        }
-                        Change::Keys.into()
-                    }
-                    Ending::Stopped => Change::Stay.into(),
-                }
-            }
-            (Work::Change { .. }, Told::Over(Ending::Failed(code))) => {
-                self.leave_behind();
-                self.fail(Broken::Outside(code))
-            }
-            (Work::Undo { .. }, Told::Over(Ending::Failed(code))) => {
-                self.turn_screen(Screen::Undoing(Undoing::Failed(code)))
-            }
-            (Work::Tell { .. }, Told::Found(Found::Lines(new))) => {
-                if let Screen::Part { lines, .. } = &mut self.screen {
-                    *lines = Some(new);
-                }
-                Change::Keys.into()
-            }
-            (Work::List { .. }, Told::Found(Found::Row { at, entry })) => {
-                if let Screen::Contents(rows) = &mut self.screen {
-                    rows.put(at.into(), entry);
-                }
-                Change::Stay.into()
-            }
-            (Work::List { .. }, Told::Found(Found::Count(count))) => {
-                if let Screen::Contents(rows) = &mut self.screen {
-                    (rows.count, rows.is_asking) = (Some(count.into()), false);
-                    rows.select(rows.selected.min(usize::from(count).saturating_sub(1)));
-                }
-                Change::Keys.into()
-            }
-            (Work::Bytes { .. }, Told::Found(Found::Bytes(new))) => {
-                if let Screen::Data { window, .. } = &mut self.screen {
-                    let is_first = window.is_none();
-                    *window = Some(new);
-                    if is_first {
-                        return Change::Keys.into();
-                    }
-                }
-                Change::Stay.into()
-            }
-            (Work::Log { .. }, Told::Found(Found::Log(new))) => {
-                if let Screen::Log { window, .. } = &mut self.screen {
-                    *window = Some(new);
-                }
-                Change::Stay.into()
-            }
-            (Work::SaveLog { .. }, Told::Over(ending)) => self.turn_screen(Screen::SaveLog(match ending {
-                Ending::Done => SaveLog::Done,
-                Ending::Failed(code) => SaveLog::Failed(code),
-                Ending::Stopped => SaveLog::Asked,
-            })),
-            (Work::Look, Told::Found(Found::There(there))) => self.see(there),
-            (Work::Copy { .. }, Told::Progress { done: now, total: all }) => {
-                if let Screen::Copying { done, total, place, .. } = &mut self.screen {
-                    (*done, *total, *place) = (now, all, Where::Here);
-                }
-                Change::Progress.into()
-            }
-            (Work::Unlock { .. }, Told::Progress { .. }) => {
-                if let Screen::Unlocking { is_here, .. } = &mut self.screen {
-                    *is_here = true;
-                }
-                Change::Progress.into()
-            }
-            (Work::Copy { .. }, Told::Found(Found::Copied(copied))) => {
-                let Screen::Copying { over, .. } = &mut self.screen else { return Change::Stay.into() };
-                *over = Some(copied);
-                Change::Opened.into()
-            }
-            (Work::Prepare { .. }, Told::Found(Found::Prepared { secret, risk })) => {
-                if let Screen::OpenReady { prepared, is_asking } = &mut self.screen {
-                    (*prepared, *is_asking) = (Some((secret, risk)), false);
-                }
-                Change::Corrected.into()
-            }
-            (Work::Unlock { .. } | Work::Prepare { .. }, Told::Found(Found::Unlocked(unlocked))) => {
-                self.turn_screen(Screen::Unlocked(unlocked))
-            }
-            (Work::Listen, Told::Found(Found::Said(password))) => {
-                self.method = Method::Reader(password);
-                self.turn(Place::OpenReady)
-            }
-            (Work::Listen, Told::Found(Found::SaysNothing)) => {
-                if let Screen::Listening { says_nothing } = &mut self.screen {
-                    *says_nothing = true;
-                }
-                Change::Progress.into()
-            }
-            _ => Change::Stay.into(),
+        let is_of_card = matches!(told, Told::Found(Found::Card(_)));
+        let step = self.hear(work, told);
+        if is_of_card {
+            self.learn();
         }
+        step
     }
 
     fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, NoOptions>) -> Step {
@@ -1274,16 +1326,20 @@ impl Area for Nfc {
             Screen::At(Place::Add(row)) => Some(Spot::new("nfc.add").on_row(*row)),
             Screen::At(Place::Unlocks(row)) => Some(Spot::new("nfc.unlock.list").on_row(*row)),
             Screen::Opening | Screen::At(Place::Ready) => Some(Spot::new("nfc").about(self.hand.path()?.clone())),
+            // What a program asked for is over, and the file has the rest.
+            _ if self.asked.is_some() && self.work().is_none() => {
+                Some(Spot::new("nfc").about(self.hand.path()?.clone()))
+            }
             _ => None,
         }
     }
 
-    fn ask(_: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
-        Err(ProblemCode::Unsupported)
+    fn ask(request: &Request<'_>, around: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
+        Self::asked(request, around.settings().language)
     }
 
     fn found(&self) -> JobFound<'_> {
-        JobFound::Unknown
+        self.gives()
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {

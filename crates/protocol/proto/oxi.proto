@@ -12,6 +12,7 @@ syntax = "proto3";
 package oxi;
 
 import "oxi_card.proto";
+import "oxi_nfc.proto";
 import "oxi_options.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
@@ -45,6 +46,16 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
+    TagFacts tag_facts = 16;
+    TagSave tag_save = 17;
+    TagEdit tag_edit = 18;
+    TagContents tag_contents = 19;
+    TagUse tag_use = 20;
+    TagCopy tag_copy = 21;
+    IbuttonKinds ibutton_kinds = 22;
+    IbuttonSearch ibutton_search = 23;
+    NfcUndo nfc_undo = 60;
+    NfcKinds nfc_kinds = 61;
   }
 }
 
@@ -213,6 +224,16 @@ message Job {
       TagReadResult tag_read = 13;
       SignalSendResult signal_send = 14;
       CardFormatResult card_format = 15;
+      TagFactsResult tag_facts = 16;
+      TagFactsResult tag_save = 17;
+      TagFactsResult tag_edit = 18;
+      TagContentsResult tag_contents = 19;
+      TagUseResult tag_use = 20;
+      TagCopyResult tag_copy = 21;
+      IbuttonKindsResult ibutton_kinds = 22;
+      IbuttonSearchResult ibutton_search = 23;
+      TagFactsResult nfc_undo = 60;
+      NfcKindsResult nfc_kinds = 61;
     }
   }
 
