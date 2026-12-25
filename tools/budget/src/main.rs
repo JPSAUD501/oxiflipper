@@ -26,7 +26,7 @@ use checkout::Checkout;
 use measure::Measure;
 use table::number;
 
-/// Flash for a whole image. The linker stops at the 860 KB that the radio stack leaves, and what is between
+/// Flash for a whole image. The linker stops the firmware at the 860 KB that the radio stack leaves, and what is between
 /// is for what is not written yet.
 const FLASH_LIMIT: u64 = 800 * 1024;
 /// Memory outside of the arena that areas and modules share: what is static, and the stack.
