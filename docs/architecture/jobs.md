@@ -1,0 +1,59 @@
+# Jobs
+
+A job is what the device does for a person or a program for a while: learn a signal, save a remote, send it for as long as a key is held. [`crates/app`](../../crates/app) runs them, [`crates/ports`](../../crates/ports) is what they may ask of the device, and [`crates/pretend`](../../crates/pretend) is a device in memory to test them on.
+
+Nothing here ran on a device yet, and no driver is behind a port. The firmware does not use these crates so far.
+
+## How a job lives
+
+**One is in front, and it ends in one way.** However a job ends, everything it had was given back before anybody hears that it is over. So the next one never finds a radio still in use, and no screen shows "stopped" while something is still sent. Each port rests when what holds it is dropped, so this needs no care from who writes a job, and it holds for one that is dropped halfway.
+
+**What is wanted is decided in one place, and that is the shell.** It gives each work once, and says after every key and every piece of news whether that is still wanted, by the screen that is on and the key that is held. So a way out of a screen that somebody adds later cannot forget to stop a job. The runner starts and stops what it is told and compares nothing. If it did, a held key would send a signal that has an end over and over, and a job that fails at once would start again without end. The two are not joined yet.
+
+**A key that is let go is not Back.** What sends ends the code that is on its way when the key goes up, because half a code is one that no receiver understands. That holds before the job had its first turn too, or it would be up to the order of the tasks whether a short tap opens the gate. Back, the lock and a lost link stop it at once, in the middle of a pulse if need be. Something that writes to a tag ends between two blocks. Whatever was told to stop has one second, a starting point, and is dropped then. Only a job that would leave the device or a tag broken is not stopped, and it is marked as `Critical` from the start. The link knows that too, so a program that wants to stop it hears that it goes on.
+
+**One number for each job, whoever started it.** The link counts them, for a person with `Link::begin`. So a program that asks what goes on sees the person's job too, and is told `BUSY` with its number. It may also stop it, as it may do whatever a person can. When the link stops a job it says why, and that reason goes with the job to its end. So the screen and the program hear the same one. The lock and the end of a connection do not stop a person's job through the link, since only the shell knows whether they should.
+
+**What fits together is counted, not listed.** A job names the parts of the chip that it needs, by the table of [who takes turns](hardware.md#who-takes-turns), and two fit when they share none. So Sub-GHz runs beside a GPS on the header, and not beside another radio. In the firmware the drivers borrow the parts themselves, and two that want the same do not compile together. This is the same rule for who has to say "in use" before it comes to that.
+
+## The shape of a port
+
+**A driver writes `poll_*`, and a job calls `async`.** A port is a trait that works behind `dyn`, with functions that answer or promise to wake the one who asked. Beside it is a small type with `async` calls, such as `Files` over `Card`, and that is all a job sees. An area may be a module that is loaded from the SD card, and this costs least in both cases: a module has the thin side in it, and the driver stays in the firmware, once. If each module were generic over the drivers instead, it would have a copy of all of them. A copy has its own wakers, which no interrupt knows, so it would also not work.
+
+**A buffer is of the one who asks,** and no port keeps it from one call to the next. The types see to it, as the borrow ends with the call. A driver that uses DMA copies to and from a buffer of its own.
+
+**A silence is an answer.** Most codes are only over once nothing follows, and a job that listens cannot tell that by itself.
+
+**A signal is asked for as late as it can be,** about 50 ms before it has to go out. When the sender took as many pulses as there was room for, a key that was let go went on for 1.7 seconds, since a repeat of NEC is only four pulses in 108 ms.
+
+**What sends takes a `Permit`.** It is made where a key or a paired agent is known to have asked. It cannot be copied, so it moves with the work through the runner to the task that has the drivers, and is gone with the job. That task has no way to make one, and without one there is no `Sender`. `ports` only says that there is such a thing. The type itself is of the shell.
+
+## The card
+
+**One task has the card, and jobs leave questions on a desk.** The calls of `crates/storage` borrow the storage and the buffer until they end, which cannot cross a `dyn` without a heap. So `serve` owns the storage, and each one who asks has a `Desk`, with room for one question and one block of 512 bytes. It costs a copy of each block. For that, a job, a program on the link and a script can have files at the same time, and they take turns by the question. Who saves has the card until the file is whole or given up, as `crates/storage` can only save one at a time. Nothing limits how long that is. So only what is at hand is saved like this. What comes slowly, such as an upload or what a script writes, goes to a file of its own, and `Files::replace` puts it in its place at the end.
+
+**A question that nobody waits for any more is dropped,** wherever the card is with it. That is safe because of what [`crates/storage` promises](overview.md#decisions). But who dropped the last step of a save does not know if the file is there. So a job that saves can be stopped until then, and does not give up that step by itself.
+
+**A path cannot leave its folder.** A `Path` is made of the folder of the area, which is a constant, and of a rest that is checked: no `..`, nothing empty, and nothing that is too long.
+
+**Settings are not on the card.** `Settings` keeps them in a store of the device, so that taking the card out changes nothing about how it behaves. That store is not written yet.
+
+## What it costs in RAM
+
+Measured with the compiler for the chip, `-Zprint-type-sizes`, on the three jobs of the infrared test. A later change of the compiler or of a job moves these.
+
+| What | Bytes |
+| --- | --- |
+| Learn, save, send: the job while it goes on | 760, 2,384, 872 |
+| The task that runs any of them, with the runner's part. Only the largest counts | 2,536 |
+| The runner, with room for four facts | 160 |
+| A desk of the card | 736 |
+| The storage, and beside it what answers the desks | 3,320 and 3,488 |
+
+The lengths of a raw signal, 4,112 bytes for the 1,024 that a file can have, are not of the job. They stay with the area, because the next job saves or sends them.
+
+**What takes a future takes the closure that makes it.** The compiler keeps an argument of an `async` function beside the variable that it was moved to, so each layer that takes a future has it twice. With two layers around it, the task that saves a remote takes 9,272 bytes instead of 2,536. The same goes for anything else that is large: lend it.
+
+## Tests
+
+`crates/pretend` has a card with a real file system that can be pulled out, a clock that a test moves, pulses that are given and collected, and faults to plant. A job is stopped there after each step that it takes, in each way that it can be stopped. After every one, nothing may be sending or listening, and the remote on the card has to be the old one or the new one, whole.

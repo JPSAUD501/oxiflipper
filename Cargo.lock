@@ -1089,6 +1089,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-app"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+]
+
+[[package]]
 name = "oxiflipper-badusb"
 version = "0.1.0"
 dependencies = [
@@ -1258,6 +1266,35 @@ name = "oxiflipper-parts"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+]
+
+[[package]]
+name = "oxiflipper-ports"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+]
+
+[[package]]
+name = "oxiflipper-pretend"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-client",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-infrared",
+ "oxiflipper-link",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+ "prost",
+ "serde_json",
 ]
 
 [[package]]
