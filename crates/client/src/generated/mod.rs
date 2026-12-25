@@ -92,7 +92,7 @@ pub const TOOLS: [(&str, &str); 11] = [
 ];
 
 /// Why something was not done, and what a person or a model reads about it.
-pub const PROBLEMS: [(&str, &str); 19] = [
+pub const PROBLEMS: [(&str, &str); 24] = [
     ("UNSUPPORTED", "This device does not know the operation, or cannot do it yet."),
     ("NOT_PAIRED", "Nobody paired this program. Ask with \"pair\"."),
     ("REFUSED", "The person said no. Do not ask again, unless the person says so."),
@@ -121,4 +121,12 @@ pub const PROBLEMS: [(&str, &str); 19] = [
         "TOO_MANY_OPEN",
         "Too many screens are open on the device, one over the other. Go back first, and then ask again.",
     ),
+    ("CARD_UNREADABLE", "There is a card, and the device cannot read it. The person has to take it out or format it."),
+    ("FOLDER_FULL", "The folder takes no more names, however much room the card has."),
+    ("CARD_LOCKED", "The card can be read and not be written."),
+    (
+        "IN_THE_WAY",
+        "A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone.",
+    ),
+    ("DAMAGED", "What is in the file is broken, or it is of another kind than its name says."),
 ];

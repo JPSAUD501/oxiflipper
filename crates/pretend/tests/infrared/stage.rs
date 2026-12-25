@@ -212,7 +212,7 @@ impl<'r> Stage<'r> {
                 let end = match end.why {
                     None | Some(Why::LetGo) if end.is_whole => End::Done,
                     None | Some(Why::LetGo) => End::Failed(ProblemCode::Failed),
-                    Some(Why::Person | Why::Link(_)) => End::Stopped,
+                    Some(Why::Person | Why::Link(_) | Why::GaveWay) => End::Stopped,
                 };
                 self.link.end(number, end, JobFound::default());
             }

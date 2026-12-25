@@ -101,9 +101,14 @@
               "REGION",
               "FAILED",
               "EXISTS",
-              "TOO_MANY_OPEN"
+              "TOO_MANY_OPEN",
+              "CARD_UNREADABLE",
+              "FOLDER_FULL",
+              "CARD_LOCKED",
+              "IN_THE_WAY",
+              "DAMAGED"
             ],
-            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device. TOO_LONG: It took longer than it may. LINK_LOST: The connection ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already. TOO_MANY_OPEN: Too many screens are open on the device, one over the other. Go back first, and then ask again."
+            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device. TOO_LONG: It took longer than it may. LINK_LOST: The connection ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already. TOO_MANY_OPEN: Too many screens are open on the device, one over the other. Go back first, and then ask again. CARD_UNREADABLE: There is a card, and the device cannot read it. The person has to take it out or format it. FOLDER_FULL: The folder takes no more names, however much room the card has. CARD_LOCKED: The card can be read and not be written. IN_THE_WAY: A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone. DAMAGED: What is in the file is broken, or it is of another kind than its name says."
           },
           "retry": {
             "type": "string",
@@ -119,12 +124,19 @@
             "minimum": 0,
             "maximum": 4294967295,
             "description": "The job that is in the way."
+          },
+          "missing_kb": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "How many kilobytes more it takes, when there is no room and the device knows."
           }
         },
         "required": [
           "code",
           "retry",
-          "job"
+          "job",
+          "missing_kb"
         ],
         "description": "Why it stopped or failed."
       },

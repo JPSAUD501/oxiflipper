@@ -4,7 +4,7 @@
 //! acted last: a command and a job have it with them, and what goes on by itself has it with the area where it does.
 
 use super::{App, Change, DEEPEST, End, Says, Shell};
-use crate::work::{By, Place, needs_permit};
+use crate::work::{By, Place, is_same, needs_permit};
 
 /// Who asked for what goes on by itself in each open area, by the number of its opening. Nobody does where the person
 /// stopped the program that asked for it, and there it ends as soon as it would go on.
@@ -19,7 +19,7 @@ impl Askers {
     }
 
     /// What nothing is known of came by itself, and is for the person.
-    fn of(&self, place: Place) -> Option<By> {
+    pub(super) fn of(&self, place: Place) -> Option<By> {
         let known = self.0.get(Self::at(place)).filter(|(opening, _)| *opening == place.opening);
         known.map_or(Some(By::Person), |(_, by)| *by)
     }
@@ -66,7 +66,8 @@ impl<A: App> Shell<A> {
             self.goes_on_by_itself()
         } else {
             let was_over = change == Change::Returned || before.work.as_ref().is_some_and(needs_permit);
-            !was_over && self.goes_on_by_itself() && self.app.work() != before.work
+            let is_going_on = before.work.as_ref().zip(self.app.work()).is_some_and(|(before, now)| is_same(before, &now));
+            !was_over && self.goes_on_by_itself() && !is_going_on
         };
         if is_theirs {
             self.askers.set(place, by);
@@ -76,6 +77,7 @@ impl<A: App> Shell<A> {
     /// Whether a program is doing something for the person, or just did. The picture says so, and Back stops it.
     pub(super) fn is_acting(&self) -> bool {
         self.acted.is_some()
+            || self.is_beside_acting()
             || self.pending.as_ref().is_some_and(|pending| pending.by == By::Agent)
             || !self.is_covered() && self.asker() == Some(By::Agent) && self.goes_on_by_itself()
             || self
@@ -117,6 +119,7 @@ impl<A: App> Shell<A> {
     /// not wait any longer for a job to end, either.
     pub(super) fn take_from_program(&mut self) {
         self.pending = None;
+        self.take_sides_from_program();
         self.askers.forget_program();
         if let Some(given) = self.given.as_mut().filter(|given| given.by == By::Agent) {
             given.is_wanted = false;

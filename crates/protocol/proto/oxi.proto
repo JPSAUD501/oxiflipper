@@ -115,6 +115,16 @@ message Problem {
     EXISTS = 18;
     // Too many screens are open on the device, one over the other. Go back first, and then ask again.
     TOO_MANY_OPEN = 19;
+    // There is a card, and the device cannot read it. The person has to take it out or format it.
+    CARD_UNREADABLE = 22;
+    // The folder takes no more names, however much room the card has.
+    FOLDER_FULL = 23;
+    // The card can be read and not be written.
+    CARD_LOCKED = 24;
+    // A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone.
+    IN_THE_WAY = 25;
+    // What is in the file is broken, or it is of another kind than its name says.
+    DAMAGED = 26;
   }
   enum Retry {
     // Asking again brings the same answer.
@@ -129,6 +139,8 @@ message Problem {
   Retry retry = 2;
   // The job that is in the way.
   uint32 job = 3;
+  // How many kilobytes more it takes, when there is no room and the device knows.
+  uint32 missing_kb = 5;
 }
 
 // Someone who acts on the device from outside.

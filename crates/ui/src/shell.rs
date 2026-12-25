@@ -6,7 +6,7 @@
 //! docs/design/shell.md.
 
 use oxiflipper_design::{
-    Action, Battery, Begins, Canvas, Color, Content, Detail, Frame, Icon, Key, Light, Line, List, Mark, Meaning,
+    Action, Battery, Begins, Canvas, Color, Content, Detail, Fit, Frame, Icon, Key, Light, Line, List, Mark, Meaning,
     Moment, NamesRead, Needs, Pattern, Row, Signal, Status, Takes, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
 };
@@ -14,26 +14,30 @@ use oxiflipper_protocol::oxi::Effect;
 
 use crate::{
     app::{App, Change, Device, End, Says, Wish},
+    beside::{Beside, Marks},
     favorites::Favorites,
     fingers::{Fingers, Later},
     guards::{ASKED, SETTLE, key_of},
     guests::Guests,
     lock::{self, Locked},
     look::Digest,
+    sdcard::SdCard,
     settings::{Lock, Settings},
-    shown::{Eye, Painter, Seen, Shown},
+    shown::{Eye, Painter, Seen, Shown, only},
     words::{self, common},
-    work::{By, Order, Permit, Place, Told, Work, needs_permit},
+    work::{By, Order, Permit, Place, Told, Work, is_same, needs_permit},
 };
 
 mod agent;
 mod kept;
 mod over;
+mod side;
 mod whose;
 
 pub use kept::Unchanged;
 use over::Answered;
 pub use over::Lets;
+use side::Side;
 use whose::Askers;
 
 /// The area that the quick panel opens.
@@ -79,6 +83,8 @@ enum Call {
 #[derive(Clone, Copy)]
 enum Quick {
     Lock,
+    /// It was on when the panel opened. The row stays, so that what the next press is for does not change.
+    Beside(Beside),
     Sound,
     Volume,
     Turn,
@@ -125,6 +131,8 @@ struct Given<W> {
     place: Place,
     by: By,
     is_command: bool,
+    /// How far it said last that it is.
+    done: u32,
     /// It was still wanted whenever somebody asked. One that was not is over, also when the same is wanted again.
     is_wanted: bool,
 }
@@ -215,6 +223,18 @@ pub struct Shell<A: App> {
     /// What an area said with the last touch, until that is over.
     wish: Option<Wish>,
     said_to_work: Option<bool>,
+    /// What the last touch turns on or off.
+    turns: Option<(Beside, bool)>,
+    sides: [Side<A::Work>; Beside::ALL.len()],
+    /// What was on as the panel opened.
+    has_row: [bool; Beside::ALL.len()],
+    /// What the last work without a screen found, and its number.
+    gave: Option<(u32, A::Found)>,
+    card: Option<SdCard>,
+    /// The areas do not know yet how it is.
+    card_news: Option<SdCard>,
+    /// Somebody put it in just now, and hears how it is.
+    is_put_in: bool,
     /// The screen that the quick panel was to open found no room.
     is_full: bool,
     /// When somebody last did something that may have changed a setting, until whoever keeps them looked.
@@ -271,6 +291,13 @@ impl<A: App> Shell<A> {
             answered: None,
             wish: None,
             said_to_work: None,
+            turns: None,
+            sides: [const { Side::NONE }; _],
+            has_row: [false; _],
+            gave: None,
+            card: None,
+            card_news: None,
+            is_put_in: false,
             is_full: false,
             changes: None,
             kept: 0,
@@ -295,8 +322,9 @@ impl<A: App> Shell<A> {
 
     /// Does something in the app, with what it may change of the device.
     fn with<T>(&mut self, act: impl FnOnce(&mut A, &mut Device<'_>) -> T) -> T {
-        let Self { app, settings, favorites, now, wish, said_to_work, .. } = self;
-        act(app, &mut Device { settings, favorites, now: *now, wish, lets: said_to_work })
+        let goes = self.goes();
+        let Self { app, settings, favorites, now, wish, said_to_work, turns, .. } = self;
+        act(app, &mut Device { settings, favorites, now: *now, wish, lets: said_to_work, turns, goes })
     }
 
     /// Whether there is nothing left to show, so that the power can go.
@@ -548,6 +576,7 @@ impl<A: App> Shell<A> {
             self.go_on();
         }
         self.receive();
+        self.tell_of_card();
         self.fingers.guards.tick(now);
         let nature = self.app.nature();
         let (is_used, is_at_work) =
@@ -667,7 +696,11 @@ impl<A: App> Shell<A> {
             self.wants(number);
         }
         let next = match self.pending.take() {
-            Some(pending) if pending.is_command || self.is_wanted(&pending.work) => pending,
+            Some(pending) if pending.is_command => pending,
+            // Its value may be another by now.
+            Some(pending) if self.is_wanted(&pending.work) => {
+                Pending { work: self.app.work().unwrap_or(pending.work), ..pending }
+            }
             _ => {
                 let work = self.app.work()?;
                 if needs_permit(&work) || !self.is_wanted(&work) || self.is_going(&work) {
@@ -692,14 +725,34 @@ impl<A: App> Shell<A> {
         self.app.begins(&work);
         self.is_stale = true;
         let place = self.app.place();
-        self.given = Some(Given { number, work: work.clone(), place, by, is_command, is_wanted: true });
+        self.given = Some(Given { number, work: work.clone(), place, by, is_command, done: 0, is_wanted: true });
         let permit = needs_permit(&work).then(|| Permit::new(by, work.effect()));
-        Order { number, work, by, permit, place }
+        Order { number, work, by, permit, place, beside: None }
+    }
+
+    /// What this job is to go on with, once, when its screen wants another value of the same work by now: see
+    /// [`Work::becomes`]. Whoever runs it asks as often as for [`Shell::wants`], and first. The order has the same number,
+    /// and a permit of its own, which is for nothing stronger than the first.
+    pub fn change(&mut self, number: u32) -> Option<Order<A::Work>> {
+        if self.wants_beside(number).is_some() {
+            return self.change_beside(number);
+        }
+        if !self.wants(number) {
+            return None;
+        }
+        let work = self.app.work()?;
+        let given = self.given.as_mut().filter(|given| !given.is_command && given.work != work)?;
+        given.work = work.clone();
+        let permit = needs_permit(&work).then(|| Permit::new(given.by, work.effect()));
+        Some(Order { number, work, by: given.by, permit, place: given.place, beside: None })
     }
 
     /// Whether this job is to go on. When it is not, it ends at once, or at the end of the code that is going out. After
     /// a no there is no yes.
     pub fn wants(&mut self, number: u32) -> bool {
+        if let Some(is_wanted) = self.wants_beside(number) {
+            return is_wanted;
+        }
         let given = self.given.as_ref().filter(|given| given.number == number);
         let is_wanted = given.is_some_and(|given| self.is_going_on(given));
         if let Some(given) = self.given.as_mut().filter(|given| given.number == number) {
@@ -716,12 +769,12 @@ impl<A: App> Shell<A> {
     fn is_there(&self, work: &A::Work) -> bool {
         // Back on what came over it, or on what it asks itself, is a no and does not stop it.
         let is_stopping = self.is_stopping() && self.nature().says != Says::Asking;
-        !self.is_covered() && !self.is_locked() && !is_stopping && self.app.work().as_ref() == Some(work)
+        !self.is_covered() && !self.is_locked() && !is_stopping && self.app.work().is_some_and(|now| is_same(work, &now))
     }
 
     /// Whether this work of the screen that is on was given, and is not over.
     fn is_going(&self, work: &A::Work) -> bool {
-        let is_it = |given: &Given<_>| given.is_wanted && given.work == *work && given.place == self.app.place();
+        let is_it = |given: &Given<_>| given.is_wanted && is_same(&given.work, work) && given.place == self.app.place();
         self.given.as_ref().is_some_and(is_it)
     }
 
@@ -735,8 +788,14 @@ impl<A: App> Shell<A> {
     /// When a job is over and its screen still wants it, the shell stops it there, as Back would. So no screen says that
     /// something goes on when nothing does, whoever or whatever ended it.
     pub fn tell(&mut self, number: u32, told: Told<A::Found>) -> bool {
-        let Some(given) = self.given.as_ref().filter(|given| given.number == number) else { return false };
-        let (work, place, is_command) = (given.work.clone(), given.place, given.is_command);
+        if self.wants_beside(number).is_some() {
+            return self.tell_beside(number, told).unwrap_or(false);
+        }
+        let Some(given) = self.given.as_mut().filter(|given| given.number == number) else { return false };
+        if let Told::Progress { done, .. } = told {
+            given.done = done;
+        }
+        let (work, place, is_command, done) = (given.work.clone(), given.place, given.is_command, given.done);
         let is_wanted = self.wants(number);
         let is_heard = is_command || is_wanted;
         let is_over = matches!(told, Told::Over(_));
@@ -746,12 +805,14 @@ impl<A: App> Shell<A> {
         }
         if is_heard {
             self.go_on_with(|app, device| app.heard(&work, told, device));
+        } else if is_over && self.app.place() == place {
+            self.go_on_with(|app, device| app.stopped(&work, done, device));
         }
         // The mark of a key stays for its time after the command is over, and the same may have begun again since: with a
         // key, or by itself when it needs none.
         let is_mark = is_command && !self.app.nature().is_at_work();
         let is_another = self.pending.is_some() || !is_heard && !needs_permit(&work);
-        let is_here = |shell: &Self| shell.app.place() == place && shell.app.work().as_ref() == Some(&work);
+        let is_here = |shell: &Self| shell.app.place() == place && shell.app.work().is_some_and(|now| is_same(&work, &now));
         if is_over && !is_mark && !is_another && is_here(self) && self.is_wanted(&work) {
             self.go_on_with(A::stop);
             debug_assert!(!is_here(self), "its `stop` leaves the work there");
@@ -762,6 +823,9 @@ impl<A: App> Shell<A> {
     /// A program stops this job, and its screen shows that. It says whether there was anything to stop: a command goes out
     /// whole, what is [`Says::Critical`] goes on to its end, and what nobody wants any more ends by itself.
     pub fn stop(&mut self, number: u32) -> bool {
+        if self.wants_beside(number).is_some() {
+            return self.stop_beside(number);
+        }
         let nature = self.app.nature();
         let is_going = nature.says != Says::Critical
             && self.given.as_ref().is_some_and(|given| {
@@ -843,6 +907,8 @@ impl<A: App> Shell<A> {
         self.fingers.forget();
         self.locked = Some(Locked::new(self.settings.code.filter(|_| asks)));
         self.pending = None;
+        // Only Back opens it, so nothing of a program could be stopped behind it.
+        self.take_sides_from_program();
         self.is_stale = true;
     }
 
@@ -1164,7 +1230,7 @@ impl<A: App> Shell<A> {
         let is_yes =
             is_ok && commits && !self.is_covered() && !self.guests.is_on() && self.nature().says == Says::Asking;
         let turn = self.settings.turn;
-        (self.is_stale, self.tapped) = (true, None);
+        (self.is_stale, self.tapped, self.turns) = (true, None, None);
         if !matches!(touch, Touch::Release(_)) {
             self.take_back_command();
         }
@@ -1187,7 +1253,7 @@ impl<A: App> Shell<A> {
                 self.settle();
             }
         } else if let Some(selected) = self.panel {
-            self.touch_panel(selected, touch, is_ok, by);
+            self.touch_panel(selected, touch, does, by);
             self.tapped = is_tap.then_some(self.now);
             if is_person && is_ok && !self.is_covered() {
                 self.keep_from_a_second_tap(Key::Ok, SETTLE);
@@ -1211,7 +1277,8 @@ impl<A: App> Shell<A> {
             self.asked(by, &before, change);
             self.follow_touch(change, sends);
             self.tapped = (is_tap && change == Change::Stay).then_some(self.now);
-            let was_there = change == Change::Returned || self.app.work() == before.work;
+            let was_there = change == Change::Returned 
+                || before.work.as_ref().zip(self.app.work()).is_some_and(|(before, now)| is_same(before, &now));
             let is_sending = self.nature().says == Says::SendingWhileHeld;
             let is_command = sends && (change == Change::Sent || is_sending);
             self.begin(does, is_command, was_there, by);
@@ -1232,6 +1299,9 @@ impl<A: App> Shell<A> {
                 self.keep_from_a_second_tap(key, time);
             }
         }
+        if let Some((beside, is_on)) = self.turns.take() {
+            self.turn(beside, is_on, does, by);
+        }
         if let Some(wish) = self.wish.take() {
             self.grant(wish);
         }
@@ -1246,6 +1316,7 @@ impl<A: App> Shell<A> {
     fn open_panel(&mut self) {
         self.quiet();
         (self.changed, self.is_full) = (self.now, false);
+        self.has_row = Beside::ALL.map(|beside| beside.lasts() && self.goes_on(beside));
         self.panel = Some(0);
     }
 
@@ -1377,10 +1448,15 @@ impl<A: App> Shell<A> {
         let has_sound = self.settings.sound.is_some();
         let has = [true, has_sound, volume, true, light, self.app.has(SETTINGS), bluetooth, turn_off];
         let rows = [Lock, Sound, Volume, Turn, Light, Settings, Bluetooth, Off];
-        rows.into_iter().zip(has).filter_map(|(row, has)| has.then_some(row))
+        let rows = rows.into_iter().zip(has).filter_map(|(row, has)| has.then_some(row));
+        let on = Beside::ALL.into_iter().zip(self.has_row).filter_map(|(row, has)| has.then_some(Quick::Beside(row)));
+        // The lock stays the first one, for who does not look.
+        let mut rows = rows;
+        rows.next().into_iter().chain(on).chain(rows)
     }
 
-    fn touch_panel(&mut self, selected: usize, touch: Touch, is_ok: bool, by: By) {
+    fn touch_panel(&mut self, selected: usize, touch: Touch, does: Does, by: By) {
+        let is_ok = does.is_ok;
         let is_sideways = matches!(touch, Touch::Press(Key::Left | Key::Right));
         let steps = match touch {
             Touch::Press(Key::Left) | Touch::Repeat(Key::Left) => -1,
@@ -1394,6 +1470,10 @@ impl<A: App> Shell<A> {
                 self.settings.sound = self.settings.sound.map(|is_on| !is_on);
             }
             (_, Some(Quick::Lock)) if is_ok => self.lock(),
+            (_, Some(Quick::Beside(beside))) if is_ok => {
+                let is_on = self.goes_on(beside);
+                self.turn(beside, !is_on, does, by);
+            }
             (_, Some(Quick::Volume)) if steps != 0 => {
                 // Whoever makes it louder wants to hear it.
                 self.settings.sound = Some(true);
@@ -1507,11 +1587,22 @@ impl<A: App> Shell<A> {
                 .map(|tapped| self.now.wrapping_sub(tapped) / BLINK)
                 .is_some_and(|part| part < 4 && part % 2 == 0),
         };
-        let canvas = &mut Canvas::new(&mut frame, self.settings.turn, moment);
+        let marks = if self.is_covered() { Marks::default() } else { Marks::of(self.goes()) };
+        self.paint(&mut frame, moment, marks);
+        // The marks are the first to go where the screen needs all of its room.
+        if !marks.is_empty() && frame.fit() == Fit::Broken {
+            frame = Frame::new();
+            self.paint(&mut frame, moment, Marks::default());
+        }
+        frame
+    }
+
+    fn paint(&self, frame: &mut Frame, moment: Moment, marks: Marks) {
+        let canvas = &mut Canvas::new(frame, self.settings.turn, moment);
         match self.scene {
             Some((Scene::Start, since)) => system::draw_start(canvas, self.now.wrapping_sub(since)),
             scene => {
-                self.see(&mut Painter(canvas));
+                self.see(&mut Painter { canvas, marks });
                 if let Some((Scene::Off, since)) = scene {
                     system::close(canvas, self.now.wrapping_sub(since));
                 } else if self.is_acting() {
@@ -1519,7 +1610,6 @@ impl<A: App> Shell<A> {
                 }
             }
         }
-        frame
     }
 
     /// Shows what is on, to the display or to a program. The device says nothing while it starts.
@@ -1533,12 +1623,14 @@ impl<A: App> Shell<A> {
             let time = self.condition.as_ref().map_or("", |condition| condition.time.as_str());
             let holding = self.fingers.keys.holding(self.now).filter(|(down, _)| *down == Key::Back);
             let down_for = holding.map_or(0, |(_, time)| time);
-            let state = lock::State { time, is_waiting: self.is_waiting(), down_for };
-            locked.show(eye, self.settings.language, &state, self.now);
+            self.all_marks().lend(|marks| {
+                let state = lock::State { time, is_waiting: self.is_waiting(), down_for, marks };
+                locked.show(eye, self.settings.language, &state, self.now);
+            });
         } else if let Some(selected) = self.panel {
             self.show_panel(eye, selected);
         } else {
-            self.app.show(&mut Shown::to(eye), &self.settings, &self.favorites);
+            self.app.show(&mut Shown::to(eye).beside(self.goes()), &self.settings, &self.favorites);
         }
     }
 
@@ -1554,6 +1646,12 @@ impl<A: App> Shell<A> {
             let Some(row) = self.quick().nth(index) else { return };
             match row {
                 Quick::Lock => show(Row::of(Action::press(say(words::LOCK))).icon(Icon::Lock)),
+                Quick::Beside(beside) => {
+                    let is_on = self.goes_on(beside);
+                    let action = Action::press(say(common::CHANGE));
+                    let action = if is_on { action } else { action.commits() };
+                    show(Row::new(say(beside.words()), action).detail(Detail::Switch(is_on)));
+                }
                 Quick::Volume => percent(words::VOLUME, self.settings.speaker.volume.get(), show),
                 Quick::Light => percent(words::DISPLAY_LIGHT, self.settings.display.light.get(), show),
                 Quick::Settings => show(Row::of(Action::press(say(words::SETTINGS))).icon(Icon::Settings)),
@@ -1576,8 +1674,11 @@ impl<A: App> Shell<A> {
         };
         let list = List { count: self.quick().count(), selected, row: &row, empty: None };
         let title = say(if self.is_full { common::TOO_MANY } else { words::QUICK });
-        let status = self.condition.as_ref().map(|condition| condition.status(&self.settings));
-        eye.see("", "quick", Seen::View(&View { status, ..View::new(title, Content::List(list)) }));
+        self.all_marks().lend(|marks| {
+            let known = self.condition.as_ref().map(|condition| condition.status(marks));
+            let status = known.or_else(|| (!marks.is_empty()).then(|| only(marks)));
+            eye.see("", "quick", Seen::View(&View { status, ..View::new(title, Content::List(list)) }));
+        });
     }
 }
 
@@ -1596,8 +1697,7 @@ fn meaning_of(shown: &Frame, touch: Touch) -> Option<Meaning> {
 }
 
 impl Condition {
-    pub fn status(&self, settings: &Settings) -> Status<'_> {
-        let marks: &[Mark] = if settings.sound == Some(false) { &[Mark::Silent] } else { &[] };
+    pub fn status<'a>(&'a self, marks: &'a [Mark]) -> Status<'a> {
         let battery = Battery { charge: Some(self.battery), is_charging: self.charging, ..Battery::default() };
         Status { time: self.time.as_str(), battery, marks, ..Status::default() }
     }

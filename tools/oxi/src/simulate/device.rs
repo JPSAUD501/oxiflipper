@@ -510,7 +510,7 @@ impl Answer {
             }
             Content::Unsupported => {
                 let (code, retry) = (ProblemCode::Unsupported, ProblemRetry::Never);
-                return link.reply(ticket, Reply::Problem(Problem { code, retry, job: 0 }));
+                return link.reply(ticket, Reply::Problem(Problem { code, retry, ..Problem::default() }));
             }
         };
         link.say(ticket, self.status, content, self.has_more)

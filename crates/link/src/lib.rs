@@ -559,6 +559,11 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
         }
     }
 
+    /// So many bytes more are needed for what this job saves. It is said before its end, which is [`ProblemCode::Full`].
+    pub fn lacks(&mut self, job: u32, bytes: u64) {
+        self.state.jobs.lacks(job, u32::try_from(bytes.div_ceil(1000)).unwrap_or(u32::MAX));
+    }
+
     /// A job ended, with what it found until then.
     pub fn end(&mut self, job: u32, end: End, found: JobFound<'_>) {
         if self.state.jobs.end(job, end, found) {
@@ -1468,7 +1473,12 @@ pub(crate) const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::TooManyOpen
         | ProblemCode::Changed
         | ProblemCode::NoCard
-        | ProblemCode::Full => ProblemRetry::AfterChange,
+        | ProblemCode::CardUnreadable
+        | ProblemCode::Full
+        | ProblemCode::FolderFull
+        | ProblemCode::CardLocked
+        | ProblemCode::InTheWay
+        | ProblemCode::Damaged => ProblemRetry::AfterChange,
     };
-    Problem { code, retry, job: 0 }
+    Problem { code, retry, job: 0, missing_kb: 0 }
 }
