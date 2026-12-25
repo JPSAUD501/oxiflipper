@@ -154,6 +154,9 @@ output: "= 5\n"
 [A size below zero is an error, and does not stop the device.]
 output: "= (crash)\n"
 
+[A block that does not hold a whole number of elements is a bad argument.]
+output: "view:buffer(000000)\n= Buffer len is not a multiple of element size\nat s.js:1\n"
+
 [A buffer is something, and so it is true.]
 output: "true\n= undefined\n"
 

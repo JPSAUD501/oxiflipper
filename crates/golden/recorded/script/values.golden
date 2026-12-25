@@ -243,3 +243,21 @@ output: "4 [undefined, undefined, undefined, 1]\n= undefined\n"
 
 [81]
 output: "undefined undefined undefined undefined undefined undefined undefined undefined undefined undefined\n= undefined\n"
+
+[82]
+output: "number string boolean null undefined object array foreign_ptr function array_buf data_view \n= undefined\n"
+
+[83]
+output: "true false null undefined \n= undefined\n"
+
+[84]
+output: "{\"d\": 3, \"b c\": 2, \"a\": 1} 2\n= undefined\n"
+
+[85]
+output: "c 3 \nb 2 \na 1 \nend \n= undefined\n"
+
+[86]
+output: "view:buffer(01007011ffff0200) 4 8 4464\n= undefined\n"
+
+[87]
+output: "3\n= undefined\n"

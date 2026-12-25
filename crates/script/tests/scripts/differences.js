@@ -285,6 +285,12 @@ Uint8Array(-1);
 //> = bad argument
 //> at s.js:1
 
+//-- A block that does not hold a whole number of elements is a bad argument.
+let b = ArrayBuffer(3); show(Uint8Array(b)); Uint16Array(b);
+//> view:buffer(000000)
+//> = bad argument
+//> at s.js:1
+
 //-- A buffer is something, and so it is true.
 if (ArrayBuffer(1)) show(1); if (Uint8Array(1)) show(2); show(!ArrayBuffer(1));
 //> 1
