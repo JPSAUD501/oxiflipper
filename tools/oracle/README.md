@@ -83,6 +83,10 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `cc1101 real HERTZ...`, `cc1101 strength` | what the chip is really tuned to, and the dBm of each byte that it can say |
 | `u2f talk CERTIFICATE CERTIFICATE_KEY KEY COUNTER EVENTS...` | what the security key answers with these files on the card, and the files after it. An empty word is a file that is not there. An event is `500:ok`, or `500:00000001...` for a packet, where the zeros at its end can be left out |
 | `u2f describe` | how the security key describes itself to a computer |
+| `expansion talk opens\|refuses TAKES EVENTS...` | what the Flipper does with a module on the header, from the moment in which its port is open. A session opens or is refused, and takes that many bytes, or all with -1. An event is `500:in:0101` for bytes of the module, `500:noise`, or `500:say:0A..` for what the session says |
+| `expansion settings FILE` | the port that the person chose |
+| `gps hear LINES` | what is known after these lines of a receiver |
+| `gps way LATITUDE LONGITUDE LATITUDE LONGITUDE` | the text about the way from the second place, where the Flipper is, to the first one |
 | `bluetooth profile serial COLOR BRANCH` | what the device tells the radio about itself for the phone apps. A color is 0 to 3: unknown, black, white, transparent |
 | `bluetooth profile remote NAME` | the same as the remote. An empty name is the usual one |
 | `bluetooth pairing METHOD KEEPS` | the same with a way to pair: 0 is none, 1 shows a code, 2 compares codes |
@@ -265,6 +269,14 @@ and one digit per pulse that says which value it is.
   chip are made up too: 32 times `22` for the one of the factory, and 32 times `11` for the one of the device. Of the 48
   bytes of `Data` Momentum sets 32, and the others are written here as zeros. The files of `files that Oxiflipper made`
   are ours.
+- **`expansion/settings`**: `port` is 0 for USART, 1 for LPUART, and more for none.
+- **`expansion/talks`**: `in` is what the module sends, with its time in milliseconds, `noise` is something that is no byte,
+  and `say` a message of the session. `session` is there when it is refused, or takes only that many bytes. All that
+  follows is what Momentum does. `out` is a frame, `speed` the port that goes on at another one, `heard` what the
+  session gets, and `end` the time at which it lets go of the port. `made-up` ones do what a module may, and most of them
+  have one or two things go wrong on the way.
+- **`gps/lines`**: what is known after them. A place that is not known is left out.
+- **`gps/ways`**: how far it is and in which direction, as the screen says it.
 - **`bluetooth/profile`**, **`bluetooth/pairing`**, **`bluetooth/battery`**, **`bluetooth/beacon`**: each `asked` is one
   thing that Momentum asks of the radio, in order. Numbers of services and texts are as a person reads them, and values
   and addresses as the radio has them. The times are in its units of 0.625 ms. The keys and the address are of the Flipper
@@ -292,7 +304,11 @@ The Sub-GHz chip is a pretend one, that writes down what it is told and has done
 
 A thread takes its turn when the one before it [waits](shim/worker.c), and the clock only goes by then. For Bad KB and U2F,
 [a computer](shim/computer.c) takes each report at once. So the times are those that the script asks for, and not how
-fast a real computer listens. It never answers `SET_REPORT`, because the interface refuses it.
+fast a real computer listens. It never answers `SET_REPORT`, because the interface refuses it. [The header](shim/header.c)
+gives each byte to the worker of the expansion modules and of the GPS as it comes, and a frame is out at once.
+
+A made-up case has a number, and it is the same each time. `MANY=20000 make -C tools/oracle record AREAS=expansion` makes
+more of them, for a test to try once. They do not belong in git.
 
 Bluetooth has no second core here. [`stack.c`](shim/stack.c) stands for it: it writes down what is asked, as a line, and says
 yes to all. ST's headers are used as they are, at the commit that Momentum pins, and are not in this repository.
@@ -421,6 +437,8 @@ Each has an input that shows it. We decide case by case whether to do the same.
 - **After a command that it does not know, a played key takes a zero for a reset,** because a zero of 60 microseconds is
   long enough for one at overdrive speed. So it says that it is there while the reader still writes.
 - **A copy goes to whatever key is there.** The memory of a DS1992 is written over the start of the one of a DS1996.
+- **A Dallas key whose number starts with a zero is not read.** `onewire_host_search` takes that byte for a sign that nothing
+  answered: `ibutton read ds1990 000000000000015E`.
 - **A Metakom whose parity is wrong is saved and sent, and nobody hears it.**
 
 ### The Sub-GHz chip
@@ -536,6 +554,38 @@ with what we answer instead.
 - **Starting over on a channel is refused.** Google's own test of a key asks for it.
 - **A signature leaves even when the counter could not be saved.** Read in `u2f_authenticate`, which does not look at what
   `u2f_data_cnt_write` says.
+
+### Expansion modules
+
+Our own code does otherwise in all of these. [Its test](../../protocols/expansion/tests/modules/momentum.rs) has the cases,
+with what we do instead.
+
+- **A module that is refused a session hears nothing.** The module gives up after a quarter of a second, calls again, and
+  asks the same, for ever. See `a session that is refused`. The protocol has a status for it.
+- **It confirms what the session did not take.** With the inbox of the session full, it hears nothing for a quarter of a
+  second. Then the connection is over and the rest is lost, and the module was told that it arrived: `a session that takes
+  no more`.
+- **A status that crosses with the end of a session breaks the connection.** The module confirms the last message, and has
+  just asked to close: `a status comes when its session is closed`.
+- **In the middle of a frame it hears neither noise nor silence.** `expansion_worker_receive_callback` gives what came
+  before as if it were all, so it waits half a second instead of a quarter, and a frame with a hole can go on. See
+  `noise in the middle of data`. The signal to stop is lost there too (Read).
+- **The 5 V stay on when the module is gone.** See `5 V are on when the module goes`.
+
+### GPS
+
+Our own code does otherwise in all of these. [Its test](../../protocols/gps/tests/momentum.rs) has the cases, with what we
+say instead.
+
+- **A place that the receiver takes back stays.** With a `V` in RMC, or a quality of 0 in GGA, it goes on as if the Flipper
+  were there. See `the position is lost, and a GGA says 0`.
+- **It believes anything that looks like a number:** 97 degrees, 61 minutes, 300 satellites, the 25th hour. Without `N` or
+  `S`, the latitude is 0.
+- **A line without an end stops it for good, and it writes one byte past its buffer.** That is so for 1024 bytes without a
+  new line, which is what a receiver at another speed can send. `gps hear` with such a line says `undefined`.
+- **The direction is wrong away from the equator.** It takes a degree to the east for as long as one to the north. In
+  Helsinki, what lies 1 km north and 1 km east is found, and what lies 1 km north and 2 km east is said to be in the east.
+  Over the date line it is the opposite direction. The same place is in the east.
 
 ### Bluetooth
 

@@ -74,6 +74,8 @@ extern bool weak_chance;
 void bluetooth_start(void);
 
 void answer_badusb(Words* words);
+void answer_expansion(Words* words);
+void answer_gps(Words* words);
 void answer_bluetooth(Words* words);
 void answer_findmy(Words* words);
 void answer_infrared(Words* words);

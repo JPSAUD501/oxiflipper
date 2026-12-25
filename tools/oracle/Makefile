@@ -73,6 +73,8 @@ MOMENTUM_SOURCES := \
 	applications/main/nfc/api/gallagher/gallagher_util.c applications/main/nfc/api/mosgortrans/mosgortrans_util.c \
 	applications/services/locale/locale.c lib/datetime/datetime.c \
 	lib/toolbox/bit_buffer.c lib/toolbox/simple_array.c \
+	applications/main/subghz/helpers/minmea.c applications/main/subghz/helpers/subghz_gps.c \
+	applications/services/expansion/expansion_settings.c applications/services/expansion/expansion_worker.c \
 	applications/main/u2f/u2f.c applications/main/u2f/u2f_data.c applications/main/u2f/u2f_hid.c \
 	targets/f7/furi_hal/furi_hal_usb_u2f.c \
 	$(patsubst %, lib/mbedtls/library/%.c, aes asn1parse asn1write bignum bignum_core constant_time des ecdsa ecp \
