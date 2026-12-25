@@ -54,7 +54,8 @@ fn main() -> ! {
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(feedback::run(board.motor, &shared.speaker)));
-    let card: &card::Keeper = defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
+    let card: &card::Keeper =
+        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
     tasks.spawn(defmt::unwrap!(card::run(card)));
     let panel = board.identity.panel;
     tasks.spawn(defmt::unwrap!(interface::run(board.display, panel, &shared.display_and_card, board.keys)));

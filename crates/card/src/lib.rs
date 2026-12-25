@@ -203,7 +203,7 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
         // No two cards that are formatted here get the same one, unless it is at the same microsecond.
         let date = self.outside.date();
         let day = u32::from(date.year) << 9 | u32::from(date.month) << 5 | u32::from(date.day);
-        let serial = (day << 16 | day >> 16) ^ self.outside.now();
+        let serial = day.rotate_right(16) ^ self.outside.now();
         let result = files.format(LABEL, serial, progress).await;
         self.conclude(self.outcome(&mut files, result));
         result

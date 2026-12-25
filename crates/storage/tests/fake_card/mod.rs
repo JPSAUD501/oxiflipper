@@ -379,7 +379,7 @@ impl Selected {
             Pace::High => {
                 assert!(fake.is_high, "nobody asked the card whether it can");
                 fake.high_bytes += 1;
-                let noise = if fake.faults.is_bad_at_high && fake.high_bytes % 50 == 0 { 0x10 } else { 0 };
+                let noise = if fake.faults.is_bad_at_high && fake.high_bytes.is_multiple_of(50) { 0x10 } else { 0 };
                 fake.exchange(byte) ^ noise
             }
             Pace::Slow | Pace::Fast => fake.exchange(byte),

@@ -310,8 +310,8 @@ fn byte(file: usize, version: u32, at: usize) -> u8 {
 
 fn head(file: usize, version: u32, length: usize) -> [u8; HEAD] {
     let mut head = [0; HEAD];
-    for (part, value) in head.chunks_exact_mut(4).zip([file as u32, version, length as u32]) {
-        part.copy_from_slice(&value.to_le_bytes());
+    for (part, value) in head.as_chunks_mut().0.iter_mut().zip([file as u32, version, length as u32]) {
+        *part = value.to_le_bytes();
     }
     head
 }

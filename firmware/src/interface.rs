@@ -59,12 +59,9 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
         let is_busy = wish != Wish::default() || started.is_some() || !contacts.is_at_rest();
         let mut next = pin!(Timer::at(now + Duration::from_millis(pace.wait(millis(now), is_busy).into())));
         // The bus can be the card's for a while. The keys go on then, and what is drawn after it is the newest picture.
-        while let Either3::First(mine) = select3(
-            only_if(shell.is_due(), turn.as_mut()),
-            only_if(contacts.is_at_rest(), keys.close()),
-            next.as_mut(),
-        )
-        .await
+        while let Either3::First(mine) =
+            select3(only_if(shell.is_due(), turn.as_mut()), only_if(contacts.is_at_rest(), keys.close()), next.as_mut())
+                .await
         {
             if let Some(picture) = shell.picture() {
                 defmt::unwrap!(display.show(mine, picture));
