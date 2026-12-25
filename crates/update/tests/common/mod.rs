@@ -238,7 +238,7 @@ impl Flipper {
         // The word is taken before the updater starts, so that a failure is not asked for forever.
         self.is_asked = false;
         let mut files = Storage::new(self.card.clone());
-        let device = Device { target: 7, end: Page::COUNT, options: [0; 128] };
+        let device = Device { target: 7, end: Page::COUNT, options: [0; 128], radio: None };
         let mut work = Box::new(Workspace::new());
         let myself = updater(&program(9, 300));
         run(&mut files, &mut self.chip, &device, &myself, &mut work, &mut |_, _| {})

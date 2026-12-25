@@ -52,7 +52,7 @@ fn main() -> ! {
     open_slot();
     let files = FILES.write(Storage::new(Card::new(Slot)));
     let mut chip = Chip::take();
-    let device = Device { target: 7, end: chip.end(), options: options() };
+    let device = Device { target: 7, end: chip.end(), options: options(), radio: None };
     let light = RefCell::new(Light::start());
     let show = |color| light.borrow_mut().show(Some(color));
     loop {

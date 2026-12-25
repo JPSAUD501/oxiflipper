@@ -15,6 +15,9 @@ pub struct Device {
     pub end: u8,
     /// The option bytes, only to compare them.
     pub options: [u8; 128],
+    /// Which radio stack the second core says it has, as [`Radio::version`](oxiflipper_rescue::Radio::version) counts.
+    /// None when nobody asked it, as in the updater, which never starts it.
+    pub radio: Option<[u8; 6]>,
 }
 
 /// A package that can be installed: every byte of it was read.
@@ -30,6 +33,9 @@ pub struct Checked {
     pub room: u64,
     /// The option bytes are not as the package expects. It is told, and changes nothing.
     pub has_other_options: bool,
+    /// It brings another radio stack than the one that is there, as far as [`Device::radio`] says. It is told, and
+    /// changes nothing.
+    pub has_other_radio: bool,
 }
 
 impl Checked {
@@ -53,7 +59,10 @@ pub async fn check<B: Blocks>(
     if device.target != 0 && package.target != device.target {
         return Err(unread(Reason::OtherModel(package.target)));
     }
-    let mut checked = Checked { package, folder, image: None, is_ours: true, room: 0, has_other_options };
+    let has_other_radio =
+        !package.radio.file.is_empty() && device.radio.is_some_and(|there| there != package.radio.version);
+    let mut checked =
+        Checked { package, folder, image: None, is_ours: true, room: 0, has_other_options, has_other_radio };
 
     let failed = |part| move |reason| Step::Check.problem(reason).with(part);
     checked.sum(files, &package.loader, package.loader_sum, work).await.map_err(failed(Part::Loader))?;

@@ -16,7 +16,7 @@ use proptest::prelude::*;
 
 type Files = BTreeMap<String, Vec<u8>>;
 
-const DEVICE: Device = Device { target: 7, end: Page::COUNT, options: [0; 128] };
+const DEVICE: Device = Device { target: 7, end: Page::COUNT, options: [0; 128], radio: None };
 
 fn checked(files: &Files, device: &Device) -> Result<Checked, Problem> {
     let flipper = Flipper::new(&ours(2, PAGE));
@@ -147,6 +147,10 @@ fn a_radio_stack_in_a_package_is_checked_and_left_alone() {
     change_line(&mut files, &format!("Radio CRC: {sum}"));
     let radio = checked(&files, &DEVICE).expect("a package").package.radio;
     assert_eq!((radio.address, radio.version), (0x080d_7000, [1, 20, 0, 0, 2, 3]));
+    for (there, is_other) in [(None, false), (Some([1, 20, 0, 0, 2, 3]), false), (Some([1, 20, 0, 0, 2, 1]), true)] {
+        let device = Device { radio: there, ..DEVICE };
+        assert_eq!(checked(&files, &device).expect("a package").has_other_radio, is_other, "{there:?}");
+    }
 
     let mut flipper = Flipper::new(&ours(2, PAGE));
     flipper.put("it", &files);
