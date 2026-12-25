@@ -54,6 +54,8 @@ MOMENTUM_SOURCES := \
 	lib/subghz/environment.c lib/subghz/receiver.c lib/subghz/registry.c lib/subghz/subghz_keystore.c \
 	lib/subghz/transmitter.c \
 	lib/lfrfid/lfrfid_dict_file.c lib/lfrfid/tools/fsk_demod.c lib/lfrfid/tools/fsk_ocs.c lib/lfrfid/tools/iso_3166.c \
+	lib/lfrfid/tools/t5577.c lib/lfrfid/tools/em4305.c \
+	lib/ibutton/ibutton_key.c lib/ibutton/ibutton_protocols.c lib/toolbox/pretty_format.c \
 	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
 	lib/nfc/nfc_poller.c lib/nfc/nfc_listener.c lib/nfc/nfc_scanner.c lib/nfc/protocols/nfc_poller_defs.c \
 	lib/nfc/protocols/nfc_listener_defs.c lib/toolbox/keys_dict.c lib/mbedtls/library/sha1.c \
@@ -64,6 +66,7 @@ MOMENTUM_SOURCES := \
 	lib/toolbox/stream/*.c \
 	lib/flipper_format/*.c \
 	lib/lfrfid/protocols/*.c \
+	lib/one_wire/*.c lib/ibutton/protocols/*.c lib/ibutton/protocols/*/*.c \
 	lib/nfc/helpers/*.c lib/nfc/protocols/*/*.c \
 	lib/subghz/blocks/*.c lib/subghz/protocols/*.c \
 	lib/infrared/encoder_decoder/*.c lib/infrared/encoder_decoder/*/*.c lib/infrared/signal/infrared_signal.c))))

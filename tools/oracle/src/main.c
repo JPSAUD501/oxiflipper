@@ -229,6 +229,14 @@ void put_hex(const char* key, const void* bytes, size_t size) {
     fputc('"', out);
 }
 
+void put_words(const char* key, const uint32_t* items, size_t count) {
+    open_list(key);
+    for(size_t i = 0; i < count; i++) {
+        put_number(NULL, items[i]);
+    }
+    close_list();
+}
+
 void put_pulses(const char* key, const Pulses* pulses) {
     open_list(key);
     for(size_t i = 0; i < pulses->count; i++) {
@@ -379,6 +387,7 @@ static _Noreturn void serve(char* line) {
         {"lfrfid", answer_lfrfid},
         {"subghz", answer_subghz},
         {"nfc", answer_nfc},
+        {"ibutton", answer_ibutton},
     };
 
     alarm(SECONDS_BEFORE_IT_HANGS);

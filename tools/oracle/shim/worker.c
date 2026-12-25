@@ -4,6 +4,7 @@
 #include <furi.h>
 
 #include "../src/oracle.h"
+#include "wire.h"
 
 #define PLANS_CAPACITY 64
 
@@ -60,6 +61,39 @@ void furi_delay_ms(uint32_t milliseconds) {
     while(next_event(end)) {
     }
     now = end;
+    wire_wait_ticks(milliseconds * 1000 * WIRE_TICKS_IN_A_MICROSECOND);
+}
+
+// Nothing here writes to one, so whoever waits for it waits to the end.
+FuriStreamBuffer* furi_stream_buffer_alloc(size_t size, size_t trigger_level) {
+    UNUSED(size);
+    UNUSED(trigger_level);
+    return calloc(1, 1);
+}
+
+void furi_stream_buffer_free(FuriStreamBuffer* stream_buffer) {
+    free(stream_buffer);
+}
+
+size_t furi_stream_buffer_receive(
+    FuriStreamBuffer* stream_buffer,
+    void* data,
+    size_t length,
+    uint32_t timeout) {
+    UNUSED(stream_buffer);
+    UNUSED(data);
+    UNUSED(length);
+    furi_delay_ms(timeout);
+    return 0;
+}
+
+// Only one thing runs at a time.
+__FuriCriticalInfo __furi_critical_enter(void) {
+    return (__FuriCriticalInfo){0};
+}
+
+void __furi_critical_exit(__FuriCriticalInfo info) {
+    UNUSED(info);
 }
 
 FuriThread* furi_thread_alloc_ex(

@@ -7,8 +7,10 @@
 
 mod badusb;
 mod format;
+mod ibutton;
 mod infrared;
 mod lfrfid;
+mod lfrfid_blank;
 mod nfc;
 mod nfc_cards;
 mod nfc_talk;
@@ -26,9 +28,10 @@ const AREAS: &[(&str, &[Record])] = &[
     ("badusb", &[badusb::record]),
     ("format", &[format::record]),
     ("infrared", &[infrared::record]),
-    ("lfrfid", &[lfrfid::record]),
+    ("lfrfid", &[lfrfid::record, lfrfid_blank::record]),
     ("subghz", &[subghz::record]),
     ("nfc", &[nfc::record, nfc_talk::record]),
+    ("ibutton", &[ibutton::record]),
 ];
 
 const COMMENT: &str = "The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.

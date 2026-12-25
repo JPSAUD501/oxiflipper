@@ -55,6 +55,7 @@ void put_bool(const char* key, bool value);
 void put_text(const char* key, const char* value);
 void put_bytes_as_text(const char* key, const void* bytes, size_t size);
 void put_hex(const char* key, const void* bytes, size_t size);
+void put_words(const char* key, const uint32_t* items, size_t count);
 void put_pulses(const char* key, const Pulses* pulses);
 
 // The card. It lives in memory, and only as long as the request.
@@ -76,3 +77,4 @@ void answer_format(Words* words);
 void answer_lfrfid(Words* words);
 void answer_subghz(Words* words);
 void answer_nfc(Words* words);
+void answer_ibutton(Words* words);

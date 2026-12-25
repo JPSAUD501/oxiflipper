@@ -17,6 +17,10 @@ _Noreturn void oracle_crash(const char* what, const char* file, int line);
         oracle_crash("the oracle has no " #name, __FILE_NAME__, __LINE__); \
     }
 
+NOT_HERE(furi_hal_ibutton_emulate_set_next)
+NOT_HERE(furi_hal_ibutton_emulate_start)
+NOT_HERE(furi_hal_ibutton_emulate_stop)
+NOT_HERE(furi_stream_buffer_send)
 NOT_HERE(furi_thread_stdin_read)
 NOT_HERE(furi_thread_stdin_unread)
 NOT_HERE(infrared_send)

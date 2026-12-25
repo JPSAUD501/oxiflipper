@@ -119,7 +119,7 @@ fn add_answer(case: &mut Case, talk: &Talk) {
     }
     if let Some(card) = &talk.card_after {
         let start = card.saved.find("Device type: ").expect("every saved card says what it is");
-        case.add("card_after", quote(card.saved[start..].as_bytes()));
+        case.add("card_after", quote(&card.saved.as_bytes()[start..]));
     }
 }
 
