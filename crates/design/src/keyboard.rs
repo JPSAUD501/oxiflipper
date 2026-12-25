@@ -13,9 +13,9 @@ use crate::{
 };
 
 const ROWS: usize = 4;
-const LETTERS: &str = "abcdefghijklmnopqrstuvwxyz-.";
-const DIGITS: &str = "1234567890.,-_@/:#&()'\"!?+=*";
-const SYMBOLS: &str = "$%;<>[]\\^`{}|~";
+pub(crate) const LETTERS: &str = "abcdefghijklmnopqrstuvwxyz-.";
+pub(crate) const DIGITS: &str = "1234567890.,-_@/:#&()'\"!?+=*";
+pub(crate) const SYMBOLS: &str = "$%;<>[]\\^`{}|~";
 const HEX: &str = "0123456789ABCDEF";
 /// As many letters as there is room for, each in one byte.
 const MOST: usize = 4 * LONGEST;
@@ -782,7 +782,7 @@ fn key_cap(canvas: &mut Canvas<'_>, area: Area, letter: char, selected: bool) {
 }
 
 /// The letters here and their accents all have the capital in the same place, 32 codes before.
-fn capital(letter: char) -> char {
+pub(crate) fn capital(letter: char) -> char {
     match letter {
         'a'..='z' | 'à'..='ü' => char::from_u32(u32::from(letter) - 32).unwrap_or(letter),
         _ => letter,
