@@ -7,6 +7,8 @@ use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 
 use crate::{
     area::Spot,
+    arrows::AtHome,
+    condition::Condition,
     favorites::Favorites,
     guests::Guest,
     options::{Groups, NoOptions},
@@ -19,6 +21,8 @@ use crate::{
 pub struct Device<'a> {
     pub settings: &'a mut Settings,
     pub favorites: &'a mut Favorites,
+    pub home: &'a mut AtHome,
+    pub condition: Option<&'a Condition>,
     pub now: u32,
     /// What the shell is to do once this touch is over.
     pub(crate) wish: &'a mut Option<Wish>,

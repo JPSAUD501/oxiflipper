@@ -5,7 +5,6 @@
 use embassy_futures::select::select;
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_catalog::System;
-use oxiflipper_design::Line;
 use oxiflipper_parts::{
     identity::Panel,
     keys::{Contacts, Pace},
@@ -61,9 +60,11 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
         }
         if let Some(battery) = power::news() {
             // Nothing keeps the time yet.
-            let time = Line::default();
-            shell.condition =
-                battery.map(|battery| Condition { time, battery: battery.level, charging: battery.is_charging });
+            shell.condition = Some(Condition {
+                battery: battery.as_ref().map(|battery| battery.level),
+                charging: battery.is_some_and(|battery| battery.is_charging),
+                ..Condition::default()
+            });
         }
     }
 }

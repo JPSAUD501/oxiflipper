@@ -5,6 +5,16 @@ use oxiflipper_design::{
     system::{Lock, Passcode, Prompt},
 };
 
+use crate::{arrows::AtHome, condition::Condition};
+
+/// What a screen can say of the device, besides its settings.
+#[derive(Clone, Copy)]
+pub struct Known<'a> {
+    /// There is none while nobody knows how the device is.
+    pub condition: Option<&'a Condition>,
+    pub home: &'a AtHome,
+}
+
 /// One screen, as a value. The display draws it and a program reads it, so both are told the same.
 #[derive(Clone, Copy)]
 pub(crate) enum Seen<'a> {
@@ -25,11 +35,16 @@ pub(crate) trait Eye {
 pub struct Shown<'a> {
     eye: &'a mut dyn Eye,
     area: &'static str,
+    known: Known<'a>,
 }
 
 impl<'a> Shown<'a> {
-    pub(crate) fn to(eye: &'a mut dyn Eye) -> Self {
-        Self { eye, area: "" }
+    pub(crate) fn to(eye: &'a mut dyn Eye, known: Known<'a>) -> Self {
+        Self { eye, area: "", known }
+    }
+
+    pub const fn known(&self) -> Known<'a> {
+        self.known
     }
 
     pub fn view(&mut self, name: &'static str, view: &View<'_>) {
@@ -42,7 +57,7 @@ impl<'a> Shown<'a> {
 
     /// For a screen of this area. The registry gives it.
     pub fn of(&mut self, area: &'static str) -> Shown<'_> {
-        Shown { eye: self.eye, area }
+        Shown { eye: self.eye, area, known: self.known }
     }
 }
 

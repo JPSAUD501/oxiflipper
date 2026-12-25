@@ -254,7 +254,7 @@ impl<A: App> Shell<A> {
     }
 
     pub(super) fn show_guest(&self, eye: &mut dyn Eye) {
-        self.guests.show(&mut Shown::to(eye), self.settings.language);
+        self.guests.show(&mut Shown::to(eye, self.known()), self.settings.language);
     }
 
     /// Turns it off, if it can. Nothing comes back from this.

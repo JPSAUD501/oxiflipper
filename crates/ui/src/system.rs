@@ -409,6 +409,12 @@ impl<R: Registry> App for System<R> {
         cards.peek().ok_or(ProblemCode::Unsupported)?;
         // Two areas may do the same, each with its own files.
         let card = cards.find(|card| target.is_empty() || card.opens(target)).ok_or(ProblemCode::Invalid)?;
+        if R::CARDS.first().is_some_and(|first| first.name == card.name) {
+            let first = R::First::ask(card.name, request, &mut With { options: &mut self.options, device })?;
+            self.close(device);
+            self.first = first;
+            return Ok(Change::Opened);
+        }
         let room = self.room(true)?;
         let here = R::Here::ask(card.name, request, &mut With { options: &mut self.options, device })?;
         Ok(self.put(room, here, true))
@@ -643,7 +649,8 @@ macro_rules! areas {
             ) {
                 match self {
                     $(Self::$Name(area) => {
-                        let sight = $crate::Sight::new(&options.$field, settings, favorites, CARDS);
+                        let known = to.known();
+                        let sight = $crate::Sight::new(&options.$field, settings, favorites, known, CARDS);
                         $crate::Area::show(area, &mut to.of(stringify!($field)), &sight);
                     })*
                 }

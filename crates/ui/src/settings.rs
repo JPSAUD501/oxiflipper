@@ -4,10 +4,10 @@
 //! one definition, as those of an area are: a new setting is a line here, and then the page, a program and the file have
 //! it.
 
-use oxiflipper_design::{Key, Turn};
+use oxiflipper_design::{Gauge, Key, Turn};
 
 use crate::{
-    lock::Code,
+    lock::{Code, Tries},
     options,
     options::{Choice, Counts, Groups, Number, Options, Setting, Unset, Value, give, read},
     words::{self, Both, Language, common},
@@ -25,9 +25,17 @@ pub struct Settings {
     pub sound: Option<bool>,
     /// Whoever keeps the settings keeps this apart from them: it is in no file, and no program reads it.
     pub code: Option<Code>,
+    /// Kept with the passcode, and as little to be read.
+    pub tries: Tries,
+    /// Kept with it, too: the device was locked, so it is when it starts again.
+    pub was_locked: bool,
     pub display: Display,
     pub speaker: Speaker,
     pub lock: Lock,
+    pub lock_shows: LockShows,
+    pub line: StatusLine,
+    pub home: Home,
+    pub dolphin: Dolphin,
     pub mods: Mods,
     pub connection: Connection,
     pub files: Files,
@@ -48,9 +56,15 @@ impl Settings {
             is_left_handed: turn == Turn::LeftHanded,
             sound: None,
             code: None,
+            tries: Tries::default(),
+            was_locked: false,
             display: Display::default(),
             speaker: Speaker::default(),
             lock: Lock::default(),
+            lock_shows: LockShows::default(),
+            line: StatusLine::default(),
+            home: Home::default(),
+            dolphin: Dolphin::default(),
             mods: Mods::default(),
             connection: Connection::default(),
             files: Files::default(),
@@ -90,11 +104,55 @@ options! {
         /// While a computer or a phone is connected and may act.
         pub waits_for_link: bool = false => Both("Stay open when linked", "Aberto em conexão"),
         pub at_start: bool = true => @person Both("Locked at start", "Ligar bloqueado"),
+        /// From the lock itself, without the passcode. It starts locked again.
+        pub turn_off: bool = true => @person Both("Turn off while locked", "Desligar bloqueado"),
         /// A program that is paired can then use the device, and open it.
         pub usb: bool = false => @person Both("USB while locked", "USB bloqueado"),
         pub bluetooth: bool = false => @person Both("Bluetooth while locked", "Bluetooth bloqueado"),
         /// All that is on the device and on the card, after ten wrong passcodes.
         pub erase_after_ten: bool = false => @person Both("Delete after 10 wrong", "Apagar após 10 erros"),
+    }
+}
+
+options! {
+    /// What the lock shows to anyone.
+    pub struct LockShows on "settings.lock.shows" {
+        pub time: bool = true => Both("Time", "Hora"),
+        pub seconds: bool = false => Both("Seconds", "Segundos"),
+        pub date: bool = true => Both("Date", "Data"),
+        pub line: bool = true => Both("Status line", "Linha de estado"),
+        /// The keys do the same without the words.
+        pub hint: bool = true => Both("How to open it", "Como abrir"),
+    }
+}
+
+options! {
+    /// The line at the top.
+    pub struct StatusLine on "settings.line" {
+        pub battery: Gauge = Gauge::Bar => Both("Battery", "Bateria"),
+        pub clock: bool = true => Both("Clock", "Relógio"),
+        /// That something waits is always there.
+        pub marks: bool = true => Both("Marks", "Marcas"),
+        pub frame: bool = false => Both("Frame", "Moldura"),
+        pub band: bool = false => Both("Dark band", "Faixa escura"),
+    }
+}
+
+options! {
+    pub struct Home on "settings.home" {
+        pub opens_on: OpensOn = OpensOn::Favorites => Both("Opens on", "Abre em"),
+        /// How far the first start came. At its end it never comes back by itself.
+        pub start: Number<0, 5> = Number::near(0) => Both("First start", "Primeiro início"),
+        /// The person was told what the arrows do on the screen of the dolphin.
+        pub knows_arrows: bool = false => Both("Arrows explained", "Setas explicadas"),
+    }
+}
+
+options! {
+    pub struct Dolphin on "settings.dolphin" {
+        /// With nothing done for so long.
+        pub angrier_after: AngrierAfter = AngrierAfter::Hours6 => Both("Angrier after", "Mais bravo após"),
+        pub always_happy: bool = false => Both("Always happy", "Sempre feliz"),
     }
 }
 
@@ -192,6 +250,72 @@ choice!(LockAfter {
     Minutes2 = "2min" same("2 min"),
     Minutes5 = "5min" same("5 min"),
     Minutes10 = "10min" same("10 min"),
+    Never = "never" common::NEVER,
+});
+
+choice!(Gauge {
+    Bar = "bar" Both("Bar", "Barra"),
+    BarAndNumber = "bar_and_number" Both("Bar and number", "Barra e número"),
+    Number = "number" Both("Number", "Número"),
+    NumberOnBlack = "white_on_black" Both("White on black", "Em preto"),
+    ThreeBlocks = "three_blocks" Both("Three blocks", "Três blocos"),
+    FiveBlocks = "five_blocks" Both("Five blocks", "Cinco blocos"),
+    Hidden = "hidden" Both("Hidden", "Oculta"),
+});
+
+/// Where the device starts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum OpensOn {
+    Favorites,
+    Dolphin,
+}
+
+choice!(OpensOn {
+    Favorites = "favorites" Both("Favorites", "Favoritos"),
+    Dolphin = "dolphin" Both("Dolphin", "Golfinho"),
+});
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AngrierAfter {
+    Minutes30,
+    Hour,
+    Hours2,
+    Hours4,
+    Hours6,
+    Hours8,
+    Hours12,
+    Hours24,
+    Hours48,
+    Never,
+}
+
+impl AngrierAfter {
+    pub const fn seconds(self) -> Option<u32> {
+        Some(match self {
+            Self::Minutes30 => 30 * 60,
+            Self::Hour => 3600,
+            Self::Hours2 => 2 * 3600,
+            Self::Hours4 => 4 * 3600,
+            Self::Hours6 => 6 * 3600,
+            Self::Hours8 => 8 * 3600,
+            Self::Hours12 => 12 * 3600,
+            Self::Hours24 => 24 * 3600,
+            Self::Hours48 => 48 * 3600,
+            Self::Never => return None,
+        })
+    }
+}
+
+choice!(AngrierAfter {
+    Minutes30 = "30min" same("30 min"),
+    Hour = "1h" same("1 h"),
+    Hours2 = "2h" same("2 h"),
+    Hours4 = "4h" same("4 h"),
+    Hours6 = "6h" same("6 h"),
+    Hours8 = "8h" same("8 h"),
+    Hours12 = "12h" same("12 h"),
+    Hours24 = "24h" same("24 h"),
+    Hours48 = "48h" same("48 h"),
     Never = "never" common::NEVER,
 });
 
@@ -324,6 +448,10 @@ impl Groups for Settings {
         self.display.each(&mut |setting| to("display", setting));
         self.speaker.each(&mut |setting| to("speaker", setting));
         self.lock.each(&mut |setting| to("lock", setting));
+        self.lock_shows.each(&mut |setting| to("lock_shows", setting));
+        self.line.each(&mut |setting| to("line", setting));
+        self.home.each(&mut |setting| to("home", setting));
+        self.dolphin.each(&mut |setting| to("dolphin", setting));
         self.mods.each(&mut |setting| to("mods", setting));
         self.connection.each(&mut |setting| to("connection", setting));
         self.files.each(&mut |setting| to("files", setting));
@@ -335,6 +463,10 @@ impl Groups for Settings {
             Some(("display", key)) => self.display.set(key, to, by),
             Some(("speaker", key)) => self.speaker.set(key, to, by),
             Some(("lock", key)) => self.lock.set(key, to, by),
+            Some(("lock_shows", key)) => self.lock_shows.set(key, to, by),
+            Some(("line", key)) => self.line.set(key, to, by),
+            Some(("home", key)) => self.home.set(key, to, by),
+            Some(("dolphin", key)) => self.dolphin.set(key, to, by),
             Some(("mods", key)) => self.mods.set(key, to, by),
             Some(("connection", key)) => self.connection.set(key, to, by),
             Some(("files", key)) => self.files.set(key, to, by),

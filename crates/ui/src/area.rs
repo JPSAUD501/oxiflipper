@@ -11,11 +11,14 @@ use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 
 use crate::{
     app::{Change, Device, Nature, Wish},
+    arrows::AtHome,
+    condition::Condition,
+    dolphin::Deed,
     favorites::Favorites,
     guests::Guest,
     options::{NoOptions, Options},
     settings::Settings,
-    shown::Shown,
+    shown::{Known, Shown},
     words::{Both, Language},
     work::{NoWork, Told, Work},
 };
@@ -240,6 +243,28 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
         self.device.favorites
     }
 
+    /// The rows of the main menu, the arrows and the dolphin.
+    pub const fn home(&mut self) -> &mut AtHome {
+        self.device.home
+    }
+
+    /// There is none while nobody knows how the device is.
+    pub const fn condition(&self) -> Option<&Condition> {
+        self.device.condition
+    }
+
+    /// The person did this, or a program for them. Whoever does it says so once it was done, and not when it begins. What
+    /// it is worth is for the dolphin to know.
+    pub fn did(&mut self, deed: Deed) {
+        let clock = self.device.condition.map_or(0, |condition| condition.clock);
+        self.device.home.dolphin.did(deed, clock);
+    }
+
+    /// Whether this device has a screen: "infrared.learn". What leads nowhere is not shown.
+    pub fn has(&self, screen: &str) -> bool {
+        has(self.cards, screen)
+    }
+
     /// What the device does over every screen, once this touch is over.
     pub const fn asks(&mut self, wish: Wish) {
         self.device.asks(wish);
@@ -262,6 +287,7 @@ pub struct Sight<'a, O> {
     pub options: &'a O,
     pub settings: &'a Settings,
     pub favorites: &'a Favorites,
+    known: Known<'a>,
     cards: &'static [&'static Card],
 }
 
@@ -270,9 +296,25 @@ impl<'a, O> Sight<'a, O> {
         options: &'a O,
         settings: &'a Settings,
         favorites: &'a Favorites,
+        known: Known<'a>,
         cards: &'static [&'static Card],
     ) -> Self {
-        Self { options, settings, favorites, cards }
+        Self { options, settings, favorites, known, cards }
+    }
+
+    /// There is none while nobody knows how the device is.
+    pub const fn condition(&self) -> Option<&'a Condition> {
+        self.known.condition
+    }
+
+    /// The rows of the main menu, the arrows and the dolphin.
+    pub const fn home(&self) -> &'a AtHome {
+        self.known.home
+    }
+
+    /// Whether this device has a screen: "infrared.learn". What leads nowhere is not shown.
+    pub fn has(&self, screen: &str) -> bool {
+        has(self.cards, screen)
     }
 
     /// In the language of the person.
@@ -288,6 +330,12 @@ impl<'a, O> Sight<'a, O> {
     pub fn menu(&self) -> impl Iterator<Item = &'static Card> + Clone + use<O> {
         menu(self.cards)
     }
+}
+
+fn has(cards: &[&Card], screen: &str) -> bool {
+    let (area, entry) = screen.split_once('.').unwrap_or((screen, ""));
+    let has_entry = |card: &Card| entry.is_empty() || card.entries.iter().any(|one| one.name == entry);
+    cards.iter().any(|card| card.name == area && has_entry(card))
 }
 
 fn menu(cards: &'static [&'static Card]) -> impl Iterator<Item = &'static Card> + Clone {

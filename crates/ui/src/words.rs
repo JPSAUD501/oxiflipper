@@ -52,6 +52,7 @@ pub mod common {
     /// Whoever asked did not wait for the answer.
     pub const EXPIRED: Both = Both("Expired", "Expirou");
     pub const FAILED: Both = Both("Failed", "Falhou");
+    pub const NO_CARD: Both = Both("No SD card", "Sem cartão SD");
     /// So many screens are open, each with something to lose, that there is no room for one more.
     pub const TOO_MANY: Both = Both("Go back first", "Volte antes");
 }
@@ -83,6 +84,14 @@ pub(crate) const PRESS_BACK: Both = Both("Press Back", "Aperte Voltar");
 pub(crate) const HOLD_BACK: Both = Both("Hold Back", "Segure Voltar");
 pub(crate) const PASSCODE: Both = Both("Passcode", "Código");
 pub(crate) const ARROWS_AND_OK: Both = Both("Arrows and OK", "Setas e OK");
-pub(crate) const WRONG: Both = Both("Wrong. Try again", "Errado. Tente de novo");
+pub(crate) const ONE_WRONG: Both = Both("1 wrong. Try again", "1 erro. Tente de novo");
+pub(crate) const LAST_TRY: Both = Both("Last try, then it deletes everything", "Última chance antes de apagar tudo");
 /// Followed by how many seconds are left.
 pub(crate) const WRONG_WAIT: Both = Both("Wrong. Wait", "Errado. Espere");
+pub(crate) const LOCKED: Both = Both("Locked", "Bloqueado");
+pub(crate) const ERASING: Both = Both("Deleting all", "Apagando tudo");
+pub(crate) const TEN_WRONG: Both = Both("Ten wrong passcodes", "Dez códigos errados");
+pub(crate) const REMOVE_PASSCODE: Both = Both("Remove passcode?", "Tirar o código?");
+pub(crate) const REST_STAYS: Both = Both("Everything else stays", "O resto fica como está");
+pub(crate) const KEEP: Both = Both("Keep", "Manter");
+pub(crate) const REMOVE: Both = Both("Remove", "Tirar");
