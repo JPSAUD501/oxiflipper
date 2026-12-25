@@ -49,7 +49,7 @@ pub fn meet(
         let receive = send.listen.receive;
         reader.heard(heard.get(receive));
     }
-    matches!(reader.next(), Step::Over)
+    false
 }
 
 /// The frame that arrives, if one does.

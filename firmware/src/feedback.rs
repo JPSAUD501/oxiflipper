@@ -7,25 +7,29 @@ use embassy_futures::{
     select::{Either, select},
 };
 use embassy_stm32::gpio::Output;
-use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::Timer;
 use oxiflipper_design::{Pattern, Rhythm};
 
-use crate::speaker::Speaker;
+use crate::{shared::Speaker, speaker::Tones, turns::Turns};
 
-pub type Patterns = Signal<NoopRawMutex, Pattern>;
+static NEXT: Signal<CriticalSectionRawMutex, Pattern> = Signal::new();
 
 /// What begins ends what was still going on.
-pub async fn run(mut motor: Output<'static>, mut speaker: Speaker, patterns: &Patterns) {
-    let mut pattern = patterns.wait().await;
+pub fn play(pattern: Pattern) {
+    NEXT.signal(pattern);
+}
+
+#[embassy_executor::task]
+pub async fn run(mut motor: Output<'static>, speaker: &'static Turns<Speaker>) {
+    let mut pattern = NEXT.wait().await;
     loop {
-        let both = join(vibrate(&mut motor, pattern.vibration), play(&mut speaker, pattern.tones));
-        let newer = select(patterns.wait(), both).await;
+        let both = join(vibrate(&mut motor, pattern.vibration), sound(speaker, pattern.tones));
+        let newer = select(NEXT.wait(), both).await;
         motor.set_low();
-        speaker.stop();
         pattern = match newer {
             Either::First(newer) => newer,
-            Either::Second(_) => patterns.wait().await,
+            Either::Second(_) => NEXT.wait().await,
         };
     }
 }
@@ -38,10 +42,17 @@ async fn vibrate(motor: &mut Output<'static>, rhythm: Rhythm) {
     motor.set_low();
 }
 
-async fn play(speaker: &mut Speaker, tones: &[(u16, u16)]) {
+/// Nothing while a radio has the speaker: when it is done, the moment for the sound is gone.
+async fn sound(speaker: &Turns<Speaker>, tones: &[(u16, u16)]) {
+    if tones.is_empty() {
+        return;
+    }
+    let Some(mut turn) = speaker.try_take() else { return };
+    let parts = &mut *turn;
+    let mut pin = parts.pin.lend();
+    let mut playing = Tones::new(parts.timer.reborrow(), pin.pin());
     for (hertz, time) in tones {
-        speaker.play(*hertz);
+        playing.play(*hertz);
         Timer::after_millis((*time).into()).await;
     }
-    speaker.stop();
 }

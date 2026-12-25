@@ -40,7 +40,7 @@ time_driver_impl!(static TIME: Time = Time(CriticalSectionMutex::new(RefCell::ne
     is_on_its_way: false,
 }))));
 
-/// Nothing may wait for a time before this. The clocks have to be set.
+/// The clocks have to be set. Who waits for a time before this gets it from here on.
 pub fn start(_timer: Peri<'static, peripherals::LPTIM1>) {
     rcc::enable_and_reset::<peripherals::LPTIM1>();
     // Before the timer is on, as this register asks, and never again.
@@ -52,7 +52,11 @@ pub fn start(_timer: Peri<'static, peripherals::LPTIM1>) {
     TIMER.arr().write(|w| w.set_arr(u16::MAX));
     while !TIMER.isr().read().arrok() {}
     TIMER.cr().modify(|w| w.set_cntstrt(true));
-    TIME.with(State::ring);
+    TIME.with(|state| {
+        // One that was set before the timer was on is lost, and so is the answer to it.
+        (state.last, state.alarm, state.is_on_its_way) = (0, 0, false);
+        state.ring();
+    });
     // SAFETY: its handler is below, and shares nothing outside of a critical section.
     unsafe { interrupt::LPTIM1.enable() };
 }

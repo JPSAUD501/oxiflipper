@@ -306,7 +306,10 @@ impl AskingCourse {
         let (kind, is_even, bytes) = split(block).ok_or(Trouble::Unexpected)?;
         let is_next = is_even == (self.number == 0);
         match (kind, sent) {
-            (Kind::End, Block::End) => Ok(Stage::Wake { turns_off: false }),
+            (Kind::End, Block::End) => {
+                self.tries = 0;
+                Ok(Stage::Wake { turns_off: false })
+            }
             (_, Block::End) => Err(Trouble::Unexpected),
             (Kind::Information { has_more }, _) if is_next => {
                 match self.part {
@@ -370,6 +373,7 @@ impl AskingCourse {
         });
         result.unwrap_or_else(|trouble| {
             if sent == Block::End {
+                self.tries = 0;
                 return Stage::Wake { turns_off: true };
             }
             talk.told(Err(trouble));
@@ -730,7 +734,8 @@ impl AnsweringCourse {
 
     fn told(&mut self, told: Told<'_>, answer: &mut Frame, application: &mut dyn Application) -> Reaction {
         let Told::Checked(block) = told else { return Reaction::Silence };
-        // For another card, which changes nothing here, or too late.
+        // An offer to another card, after which ours can still come, or one that comes too late. Any block ends the time for
+        // offers, also one for another card. Momentum has it like this too.
         if matches!(block, [first, ..] if first & 0xF0 == RATES && self.rates_for != Some(first & 0x0F)) {
             return Reaction::Silence;
         }
