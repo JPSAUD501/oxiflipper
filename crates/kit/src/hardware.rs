@@ -1,20 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod bluetooth;
+mod buses;
 mod contact_key;
 mod infrared;
 mod news;
 mod nfc;
+mod pins;
 mod refusal;
 mod rfid;
 mod subghz;
+mod terminal;
+mod usb;
 
+pub use bluetooth::{Bluetooth, BluetoothProfile, BluetoothRole, BluetoothService};
+pub use buses::{I2c, OneWire, Parity, Power, Serial, SerialPort, SerialSettings, Spi, SpiMode, SpiSettings};
 pub use contact_key::{ContactKey, ContactKeys, KeyRole};
 pub use infrared::Infrared;
 pub use news::{Ending, News};
 pub use nfc::{CardId, Family, Layer, Nfc, NfcCard, Role, Technology};
+pub use pins::{BitShape, Drive, Pin, Pins, Pull};
 pub use refusal::{Ban, By, Missing, Refusal};
 pub use rfid::Rfid;
 pub use subghz::{Radio, Sent, SubGhz, Tuning};
+pub use terminal::Terminal;
+pub use usb::{Endpoint, EndpointKind, Request, Usb, UsbClass, UsbInterface, UsbRole, Way};
 
 use crate::{Right, Rights};
 
@@ -42,6 +52,15 @@ pub trait Hardware {
     fn nfc(&mut self) -> &mut dyn Nfc;
     fn rfid(&mut self) -> &mut dyn Rfid;
     fn contact_keys(&mut self) -> &mut dyn ContactKeys;
+    fn usb(&mut self) -> &mut dyn Usb;
+    fn bluetooth(&mut self) -> &mut dyn Bluetooth;
+    fn pins(&mut self) -> &mut dyn Pins;
+    fn i2c(&mut self) -> &mut dyn I2c;
+    fn spi(&mut self) -> &mut dyn Spi;
+    fn serial(&mut self) -> &mut dyn Serial;
+    fn one_wire(&mut self) -> &mut dyn OneWire;
+    fn power(&mut self) -> &mut dyn Power;
+    fn terminal(&mut self) -> &mut dyn Terminal;
 }
 
 /// What an app can use. There is one of each, so an app has it or something else does.

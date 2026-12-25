@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_signal::Pulse;
+use oxiflipper_signal::{Level, Pulse};
 
-use crate::{ContactKey, NfcCard, Part, Refusal, infrared::Signal, rfid, subghz::{Code, Strength}};
+use crate::{
+    ContactKey, NfcCard, Part, Pin, Refusal, Request,
+    hid::Lamps,
+    infrared::Signal,
+    rfid,
+    subghz::{Code, Strength},
+};
 
 /// What came of the hardware that the app uses, for [`App::news`](crate::App::news). An app takes what it asked for, and
 /// all other news are nothing to it, so there can be more of them later.
@@ -35,6 +41,29 @@ pub enum News<'a> {
     /// A card of 125 kHz.
     Tag(&'a rfid::Card),
     ContactKey(ContactKey),
+    /// Whether something is at the other end of [`Part::Usb`] or [`Part::Bluetooth`].
+    Connected(Part, bool),
+    /// The lamps that the computer turned on, on the keyboard that the device is.
+    Lamps(Lamps),
+    /// Bytes from [`Part::Usb`], [`Part::Bluetooth`] or [`Part::Serial`], in the order in which they came. Each part says
+    /// what its channels are.
+    Bytes(Part, u8, &'a [u8]),
+    /// Some bytes were lost here, or came damaged, on this channel.
+    Broken(Part, u8),
+    /// After the last bytes nothing came for as long as two of them take, so what came is whole. Only
+    /// [`Part::Serial`] says it.
+    Pause(u8),
+    /// What a computer asks the device of [`UsbRole::Class`](crate::UsbRole::Class), with what it sent along.
+    Request(Request, &'a [u8]),
+    /// A pin changed to this, at this moment, in microseconds of a clock that goes round.
+    Pin(Pin, Level, u32),
+    PinPulses(Pin, &'a [Pulse]),
+    /// All of [`Pins::pulses`](crate::Pins::pulses) or [`Pins::bits`](crate::Pins::bits) went out.
+    PulsesOver(Pin),
+    /// In millivolts, one pin after the other as the app gave them.
+    Samples(&'a [u16]),
+    /// What a person typed in the terminal after the name.
+    Command(&'a str),
 }
 
 /// Why something is over.

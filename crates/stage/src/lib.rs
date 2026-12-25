@@ -81,6 +81,11 @@ impl<A: App> Stage<A> {
                 Step::Wait(time) => stage.wait(time),
                 Step::Type(text) => stage.type_text(text),
                 Step::News(news) => assert!(stage.news(news), "the app does not listen to {news:?}"),
+                Step::Answers(replies) => stage.change_bench(|bench| bench.answers = bench::answers_of(replies)),
+                Step::Level(pin, level) => stage.change_bench(|bench| bench.set_level(pin, level)),
+                Step::Millivolts(pin, millivolts) => stage.change_bench(|bench| {
+                    bench.millivolts.insert(pin, millivolts);
+                }),
                 Step::PullCard => stage.change_slot(|slot| *slot = Slot::new(Card::Out)),
             }
         }

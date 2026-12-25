@@ -21,12 +21,7 @@ pub trait Rfid {
 
     /// The same with a T5577 block by block, for an app that makes its own. `old` opens the blank, and it has `new`
     /// afterwards. Nothing is read back, because only the app knows what it is.
-    fn write_t5577(
-        &mut self,
-        image: &t5577::Image,
-        old: t5577::Password,
-        new: t5577::Password,
-    ) -> Result<(), Refusal>;
+    fn write_t5577(&mut self, image: &t5577::Image, old: t5577::Password, new: t5577::Password) -> Result<(), Refusal>;
 
     /// From now on [`News::Field`](crate::News::Field) says when a reader is there, and when it is not any more. It
     /// [`Listens`](crate::Nature::Listens).

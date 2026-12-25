@@ -18,6 +18,11 @@ pub trait Does: Sized {
 
     fn news(&mut self, _news: News<'_>, _with: &mut With<'_>) {}
 
+    /// Whether there was a screen to go back to.
+    fn back(&mut self) -> bool {
+        false
+    }
+
     fn wakes(&self) -> Option<u32> {
         None
     }
@@ -56,7 +61,7 @@ impl<D: Does> App for Plain<D> {
     }
 
     fn back(&mut self, _with: &mut With<'_>) -> Option<Change> {
-        None
+        self.0.back().then_some(Change::Returned)
     }
 
     fn news(&mut self, news: News<'_>, with: &mut With<'_>) -> Change {
