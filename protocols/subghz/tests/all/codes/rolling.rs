@@ -229,21 +229,21 @@ fn somfy_telis_is_as_upstream_has_it() {
 }
 
 /// These send other bits in each code of a press, and a history that has a line for each of them would only have one
-/// remote in it.
+/// remote in it. Every code is heard. The first one of a CAME TWEE has no silence before it here.
 #[test]
 fn all_that_a_press_sends_is_one_code() {
     let codes = [
-        Code::new(Protocol::CameTwee, 54, 0x003F_FF72_E0E0_E0EE),
-        Code::new(Protocol::CameAtomo, 62, 0x1234_5678_9ABC_DEF0),
-        Code::new(Protocol::NiceFlorS, 52, 0x2_8E12_3456_789A),
-        Code::new(Protocol::NiceFlorS, 72, 0x2_8E12_3456_789A).map(|code| code.with(Extra::More(0))),
+        (Code::new(Protocol::CameTwee, 54, 0x003F_FF72_E0E0_E0EE), 14),
+        (Code::new(Protocol::CameAtomo, 62, 0x1234_5678_9ABC_DEF0), 8),
+        (Code::new(Protocol::NiceFlorS, 52, 0x2_8E12_3456_789A), 16),
+        (Code::new(Protocol::NiceFlorS, 72, 0x2_8E12_3456_789A).map(|code| code.with(Extra::More(0))), 16),
     ];
-    for code in codes {
+    for (code, count) in codes {
         let (code, secret) = secret(&code.expect("it has these bits"));
         let press = |code: &Code, secret: &Secret| code.press(&Press::of(Key::Ok), secret).expect("it can be sent");
         let first = press(&code, &secret);
         let heard = hear(joined(first.sender));
-        assert!(heard.len() > 1 && heard[0] != heard[1], "{heard:?}");
+        assert!(heard.len() == count && heard[0] != heard[1], "{} of {count}: {heard:?}", heard.len());
         assert!(heard.iter().all(|code| code.is_same(&heard[0])), "{heard:?}");
         // This one says the same each time.
         if code.protocol() != Protocol::CameTwee {
@@ -278,8 +278,11 @@ fn halves_of_two_remotes_are_never_one_code() {
         let silence = second[second.len() - 1];
         let hear = |parts: &[&[Pulse]]| hear(joined([&[Pulse::high(500), silence][..], &parts.concat()].concat()));
         assert_eq!(hear(&[&first, &second]), [code]);
-        for between in [60_000, 1_000_000, 60_000_000] {
+        assert_eq!(hear(&[&first, &first]), []);
+        for between in [60_000, 100_000, 1_000_000, 60_000_000] {
             *before.last_mut().expect("it has pulses") = Pulse::low(between);
+            // After the silence of one code, nobody can tell whose half it is.
+            assert_eq!(hear(&[&before, &second]).is_empty(), between > 76_000, "{between} us later");
             for lost in 0..first.len() - 1 {
                 let mut damaged = first.clone();
                 damaged.remove(lost);
@@ -308,16 +311,36 @@ fn whatever_security_plus_1_counts_to_is_what_it_sends() {
     assert_eq!(press(1).expect("it can be sent").kept.key() as u32, 0xE600_0011);
 }
 
-/// Upstream checks the code before this one.
+/// Upstream says so of both, and its counter of Security+ 1.0 goes on from zero.
 #[test]
-fn a_damaged_code_of_somfy_keytis_is_not_heard() {
-    let code = Code::new(Protocol::SomfyKeytis, 80, 0x00A4_5353_7C4B_9855).expect("it has these bits");
-    let code = code.with(Extra::Held(0));
-    let new = |key| code.with_key(key).with_remote(&code.remote(&Secret::None).expect("it has one"), &Secret::None);
-    let good = new(code.key()).expect("it can be made");
-    let hear = |code: Code| hear(joined(Sender::new(&code, &Secret::None).expect("it can be sent")));
-    assert_eq!(hear(good).len(), 3);
-    assert_eq!(hear(good.with_key(good.key() ^ 1)), []);
+fn a_counter_of_security_plus_that_is_over_starts_where_its_remotes_do() {
+    let around = |mut code: Code, step| {
+        [(); 4].map(|()| {
+            code = code.press(&Press { step, ..Press::of(Key::Ok) }, &Secret::None).expect("it can be sent").kept;
+            code.remote(&Secret::None).and_then(|remote| remote.counter).expect("it counts")
+        })
+    };
+    let (one, _) = halves(Protocol::SecurityPlus1, 42, 0x05_1234, 0xFFFF_FFFA);
+    let counters = [0xFFFF_FFFC, 0xFFFF_FFFE, 0xE600_0000, 0xE600_0002];
+    assert_eq!(around(one, Step::By(1)), counters);
+    assert_eq!(around(one, Step::AroundZero), counters);
+    let (two, _) = halves(Protocol::SecurityPlus2, 62, 0x05_1234, 0xFFF_FFFD);
+    assert_eq!(around(two, Step::By(1)), [0xFFF_FFFE, 0xFFF_FFFF, 0xE50_0000, 0xE50_0001]);
+}
+
+/// Upstream has the checksum of a Keytis right in the code before this one, and hears it.
+#[test]
+fn a_code_of_somfy_with_a_wrong_checksum_is_not_heard() {
+    for (protocol, bits, extra) in
+        [(Protocol::SomfyTelis, 56, Extra::None), (Protocol::SomfyKeytis, 80, Extra::Held(0xC4_0019))]
+    {
+        let code = Code::new(protocol, bits, 0x00A4_5353_7C4B_9855).expect("it has these bits").with(extra);
+        let remote = code.remote(&Secret::None).expect("it has one");
+        let good = code.with_remote(&remote, &Secret::None).expect("it can be made");
+        let hear = |code: Code| hear(joined(Sender::new(&code, &Secret::None).expect("it can be sent")));
+        assert_eq!(hear(good), [good; 3]);
+        assert_eq!(hear(good.with_key(good.key() ^ 1)), []);
+    }
 }
 
 #[test]
