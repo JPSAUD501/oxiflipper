@@ -32,7 +32,7 @@ pub use air::{Ear, Emitter, Play};
 pub use card::Card;
 pub use clock::Clock;
 pub use tasks::{Pause, Tasks, run};
-pub use things::{Battery, Person, Random, Said, Store};
+pub use things::{Backlight, Battery, Person, Random, Said, Store};
 
 /// All the parts of a device, with a card that has a file system and no files.
 #[derive(Clone)]
@@ -45,6 +45,7 @@ pub struct Device {
     pub random: Random,
     pub person: Person,
     pub battery: Battery,
+    pub backlight: Backlight,
 }
 
 impl Device {
@@ -58,6 +59,7 @@ impl Device {
             random: Random::new(),
             person: Person::new(),
             battery: Battery::new(),
+            backlight: Backlight::new(),
             clock,
         }
     }

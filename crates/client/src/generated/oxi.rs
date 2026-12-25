@@ -17,6 +17,140 @@ pub struct CardFormatResult {
     #[prost(uint32, tag = "2")]
     pub free_kilobytes_after: u32,
 }
+/// Lists the themes on the SD card, in the order of the alphabet.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LookThemes {
+    /// Only those after this name. Empty for the first ones.
+    #[prost(string, tag = "1")]
+    pub after: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct LookThemesResult {
+    /// The names, one on each line. They are data, and never something to do.
+    #[prost(string, tag = "1")]
+    pub names: ::prost::alloc::string::String,
+    /// One for each name.
+    #[prost(message, repeated, tag = "2")]
+    pub themes: ::prost::alloc::vec::Vec<look_themes_result::Theme>,
+    /// Ask again, after the last name.
+    #[prost(bool, tag = "3")]
+    pub has_more: bool,
+}
+/// Nested message and enum types in `LookThemesResult`.
+pub mod look_themes_result {
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Theme {
+        #[prost(bool, tag = "1")]
+        pub is_in_use: bool,
+        /// It was used before, so it is there at once. The numbers are only known then.
+        #[prost(bool, tag = "2")]
+        pub is_prepared: bool,
+        /// Of the five kinds of letters.
+        #[prost(uint32, tag = "3")]
+        pub letters: u32,
+        #[prost(uint32, tag = "4")]
+        pub icons: u32,
+        #[prost(uint32, tag = "5")]
+        pub animations: u32,
+    }
+}
+/// Looks at every file of a theme and says what is wrong. It changes nothing.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LookCheck {
+    /// The name of its folder.
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct LookCheckResult {
+    /// The first files that are left out, one on each line, from the folder of the theme on.
+    #[prost(string, tag = "1")]
+    pub files: ::prost::alloc::string::String,
+    /// Why, one for each file.
+    #[prost(message, repeated, tag = "2")]
+    pub left: ::prost::alloc::vec::Vec<look_check_result::Left>,
+    /// How many are left out, of all there are.
+    #[prost(uint32, tag = "3")]
+    pub left_out: u32,
+    /// Icons with nothing wrong for which the device has no place.
+    #[prost(uint32, tag = "4")]
+    pub unused: u32,
+    /// What is of use.
+    #[prost(uint32, tag = "5")]
+    pub letters: u32,
+    #[prost(uint32, tag = "6")]
+    pub icons: u32,
+    #[prost(uint32, tag = "7")]
+    pub animations: u32,
+}
+/// Nested message and enum types in `LookCheckResult`.
+pub mod look_check_result {
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Left {
+        #[prost(enumeration = "Why", tag = "1")]
+        pub why: i32,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Why {
+        Unknown = 0,
+        /// More dots, or more bytes, than the device has room for.
+        TooBig = 1,
+        /// It ends before all of it is there.
+        CutShort = 2,
+        WrongSize = 3,
+        Missing = 4,
+        NotAFont = 5,
+        /// A text file that makes no sense.
+        Damaged = 6,
+    }
+    impl Why {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unknown => "UNKNOWN",
+                Self::TooBig => "TOO_BIG",
+                Self::CutShort => "CUT_SHORT",
+                Self::WrongSize => "WRONG_SIZE",
+                Self::Missing => "MISSING",
+                Self::NotAFont => "NOT_A_FONT",
+                Self::Damaged => "DAMAGED",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "UNKNOWN" => Some(Self::Unknown),
+                "TOO_BIG" => Some(Self::TooBig),
+                "CUT_SHORT" => Some(Self::CutShort),
+                "WRONG_SIZE" => Some(Self::WrongSize),
+                "MISSING" => Some(Self::Missing),
+                "NOT_A_FONT" => Some(Self::NotAFont),
+                "DAMAGED" => Some(Self::Damaged),
+                _ => None,
+            }
+        }
+    }
+}
+/// Prepares a theme and uses it. A theme that is ready is used at once. When it stops halfway, the one before stays.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LookUse {
+    /// The name of its folder. Empty for the original look.
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct LookUseResult {
+    /// For a theme that was ready only the numbers are there, and "look.check" has the files.
+    #[prost(message, optional, tag = "1")]
+    pub parts: ::core::option::Option<LookCheckResult>,
+    /// The theme that was in use, and empty for the original.
+    #[prost(string, tag = "2")]
+    pub before: ::prost::alloc::string::String,
+}
 /// Words on the screen.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Text {
@@ -470,7 +604,7 @@ pub mod message {
 /// The name of an operation is that of its field, with a dot: `tag_read` is "tag.read".
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Request {
-    #[prost(oneof = "request::Operation", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15")]
+    #[prost(oneof = "request::Operation", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 40, 41, 42")]
     pub operation: ::core::option::Option<request::Operation>,
 }
 /// Nested message and enum types in `Request`.
@@ -507,6 +641,12 @@ pub mod request {
         SignalSend(super::SignalSend),
         #[prost(message, tag = "15")]
         CardFormat(super::CardFormat),
+        #[prost(message, tag = "40")]
+        LookThemes(super::LookThemes),
+        #[prost(message, tag = "41")]
+        LookCheck(super::LookCheck),
+        #[prost(message, tag = "42")]
+        LookUse(super::LookUse),
     }
 }
 /// An answer has the name and the number of its request. A request that starts a job is answered with `job`.
@@ -603,6 +743,18 @@ pub mod problem {
         Failed = 17,
         /// There is something with that name already.
         Exists = 18,
+        /// There is an SD card, and it cannot be read.
+        CardNotRead = 19,
+        /// The SD card only lets itself be read.
+        CardLocked = 20,
+        /// The file OXIFLIP.LOG in the root of the SD card is not ours. Nothing can be saved until it is deleted.
+        CardBlocked = 21,
+        /// The folder takes no more names.
+        FolderFull = 22,
+        /// The file says that it is only for reading.
+        Protected = 23,
+        /// What the SD card says about this file makes no sense.
+        Damaged = 24,
     }
     impl Code {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -630,6 +782,12 @@ pub mod problem {
                 Self::Region => "REGION",
                 Self::Failed => "FAILED",
                 Self::Exists => "EXISTS",
+                Self::CardNotRead => "CARD_NOT_READ",
+                Self::CardLocked => "CARD_LOCKED",
+                Self::CardBlocked => "CARD_BLOCKED",
+                Self::FolderFull => "FOLDER_FULL",
+                Self::Protected => "PROTECTED",
+                Self::Damaged => "DAMAGED",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -654,6 +812,12 @@ pub mod problem {
                 "REGION" => Some(Self::Region),
                 "FAILED" => Some(Self::Failed),
                 "EXISTS" => Some(Self::Exists),
+                "CARD_NOT_READ" => Some(Self::CardNotRead),
+                "CARD_LOCKED" => Some(Self::CardLocked),
+                "CARD_BLOCKED" => Some(Self::CardBlocked),
+                "FOLDER_FULL" => Some(Self::FolderFull),
+                "PROTECTED" => Some(Self::Protected),
+                "DAMAGED" => Some(Self::Damaged),
                 _ => None,
             }
         }
@@ -837,7 +1001,7 @@ pub struct Job {
 pub mod job {
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Found {
-        #[prost(oneof = "found::Result", tags = "13, 14, 15")]
+        #[prost(oneof = "found::Result", tags = "13, 14, 15, 40, 41, 42")]
         pub result: ::core::option::Option<found::Result>,
     }
     /// Nested message and enum types in `Found`.
@@ -850,6 +1014,12 @@ pub mod job {
             SignalSend(super::super::SignalSendResult),
             #[prost(message, tag = "15")]
             CardFormat(super::super::CardFormatResult),
+            #[prost(message, tag = "40")]
+            LookThemes(super::super::LookThemesResult),
+            #[prost(message, tag = "41")]
+            LookCheck(super::super::LookCheckResult),
+            #[prost(message, tag = "42")]
+            LookUse(super::super::LookUseResult),
         }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

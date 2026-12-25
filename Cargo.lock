@@ -1679,6 +1679,14 @@ dependencies = [
 name = "oxiflipper-area-look"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-packs",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
+ "oxiflipper-trash",
  "oxiflipper-ui",
 ]
 

@@ -81,6 +81,16 @@ pub const fn icon_names(icon: Icon) -> &'static [&'static str] {
         | Icon::Trash
         | Icon::Eye
         | Icon::Play
-        | Icon::Stop => &[],
+        | Icon::Stop
+        | Icon::Computer
+        | Icon::Phone
+        | Icon::Devices
+        | Icon::Mouse
+        | Icon::Dolphin
+        | Icon::Dark
+        | Icon::Tools
+        | Icon::Program
+        | Icon::File
+        | Icon::Disk => &[],
     }
 }

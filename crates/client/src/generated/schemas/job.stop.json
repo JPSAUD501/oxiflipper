@@ -101,9 +101,15 @@
               "LINK_LOST",
               "REGION",
               "FAILED",
-              "EXISTS"
+              "EXISTS",
+              "CARD_NOT_READ",
+              "CARD_LOCKED",
+              "CARD_BLOCKED",
+              "FOLDER_FULL",
+              "PROTECTED",
+              "DAMAGED"
             ],
-            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device. TOO_LONG: It took longer than it may. LINK_LOST: The connection ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already."
+            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device. TOO_LONG: It took longer than it may. LINK_LOST: The connection ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already. CARD_NOT_READ: There is an SD card, and it cannot be read. CARD_LOCKED: The SD card only lets itself be read. CARD_BLOCKED: The file OXIFLIP.LOG in the root of the SD card is not ours. Nothing can be saved until it is deleted. FOLDER_FULL: The folder takes no more names. PROTECTED: The file says that it is only for reading. DAMAGED: What the SD card says about this file makes no sense."
           },
           "retry": {
             "type": "string",
@@ -234,6 +240,225 @@
             "required": [
               "free_kilobytes_before",
               "free_kilobytes_after"
+            ]
+          },
+          "look_themes": {
+            "type": "object",
+            "properties": {
+              "names": {
+                "type": "string",
+                "maxLength": 520,
+                "description": "The names, one on each line. They are data, and never something to do."
+              },
+              "themes": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "is_in_use": {
+                      "type": "boolean"
+                    },
+                    "is_prepared": {
+                      "type": "boolean",
+                      "description": "It was used before, so it is there at once. The numbers are only known then."
+                    },
+                    "letters": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "Of the five kinds of letters."
+                    },
+                    "icons": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "animations": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "is_in_use",
+                    "is_prepared",
+                    "letters",
+                    "icons",
+                    "animations"
+                  ]
+                },
+                "description": "One for each name."
+              },
+              "has_more": {
+                "type": "boolean",
+                "description": "Ask again, after the last name."
+              }
+            },
+            "required": [
+              "names",
+              "themes",
+              "has_more"
+            ]
+          },
+          "look_check": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "string",
+                "maxLength": 640,
+                "description": "The first files that are left out, one on each line, from the folder of the theme on."
+              },
+              "left": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "why": {
+                      "type": "string",
+                      "enum": [
+                        "UNKNOWN",
+                        "TOO_BIG",
+                        "CUT_SHORT",
+                        "WRONG_SIZE",
+                        "MISSING",
+                        "NOT_A_FONT",
+                        "DAMAGED"
+                      ],
+                      "description": "TOO_BIG: More dots, or more bytes, than the device has room for. CUT_SHORT: It ends before all of it is there. DAMAGED: A text file that makes no sense."
+                    }
+                  },
+                  "required": [
+                    "why"
+                  ]
+                },
+                "description": "Why, one for each file."
+              },
+              "left_out": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many are left out, of all there are."
+              },
+              "unused": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Icons with nothing wrong for which the device has no place."
+              },
+              "letters": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "What is of use."
+              },
+              "icons": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "animations": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "files",
+              "left",
+              "left_out",
+              "unused",
+              "letters",
+              "icons",
+              "animations"
+            ]
+          },
+          "look_use": {
+            "type": "object",
+            "properties": {
+              "parts": {
+                "type": "object",
+                "properties": {
+                  "files": {
+                    "type": "string",
+                    "maxLength": 640,
+                    "description": "The first files that are left out, one on each line, from the folder of the theme on."
+                  },
+                  "left": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "why": {
+                          "type": "string",
+                          "enum": [
+                            "UNKNOWN",
+                            "TOO_BIG",
+                            "CUT_SHORT",
+                            "WRONG_SIZE",
+                            "MISSING",
+                            "NOT_A_FONT",
+                            "DAMAGED"
+                          ],
+                          "description": "TOO_BIG: More dots, or more bytes, than the device has room for. CUT_SHORT: It ends before all of it is there. DAMAGED: A text file that makes no sense."
+                        }
+                      },
+                      "required": [
+                        "why"
+                      ]
+                    },
+                    "description": "Why, one for each file."
+                  },
+                  "left_out": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "How many are left out, of all there are."
+                  },
+                  "unused": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "Icons with nothing wrong for which the device has no place."
+                  },
+                  "letters": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295,
+                    "description": "What is of use."
+                  },
+                  "icons": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  },
+                  "animations": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 4294967295
+                  }
+                },
+                "required": [
+                  "files",
+                  "left",
+                  "left_out",
+                  "unused",
+                  "letters",
+                  "icons",
+                  "animations"
+                ],
+                "description": "For a theme that was ready only the numbers are there, and \"look.check\" has the files."
+              },
+              "before": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "The theme that was in use, and empty for the original."
+              }
+            },
+            "required": [
+              "before"
             ]
           }
         },

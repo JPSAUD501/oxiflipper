@@ -13,6 +13,7 @@ use crate::{
 };
 
 options! {
+    #[derive(Clone)]
     pub struct Look on "look" {
         /// The name of its folder, and empty for the original. It has to be prepared before it counts, so a program asks for
         /// it with "look.use".

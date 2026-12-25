@@ -23,7 +23,7 @@ oxiflipper_ui::areas! {
     scripts: Scripts = oxiflipper_area_scripts::Scripts;
     mods: Mods = oxiflipper_area_mods::Mods;
     find: Find = oxiflipper_area_find::Find;
-    look: Look = oxiflipper_area_look::Look;
+    look: Look = oxiflipper_area_look::Look, begun;
     connection: Connection = oxiflipper_area_connection::Connection;
     agents: Agents = oxiflipper_area_agents::Agents;
     update: Update = oxiflipper_area_update::Update;

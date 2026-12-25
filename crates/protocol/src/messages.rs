@@ -1551,6 +1551,188 @@ pub mod oxi {
         }
     }
 
+    /// Lists the themes on the SD card, in the order of the alphabet.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookThemes<'a> {
+        /// Only those after this name. Empty for the first ones.
+        pub after: &'a str,
+    }
+
+    impl<'a> Read<'a> for LookThemes<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.after = value.text(64)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookThemesResult<'a> {
+        /// The names, one on each line. They are data, and never something to do.
+        pub names: &'a str,
+        /// One for each name.
+        pub themes: &'a [LookThemesResultTheme],
+        /// Ask again, after the last name.
+        pub has_more: bool,
+    }
+
+    impl Write for LookThemesResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.names, 520);
+            for item in self.themes.iter().take(8) {
+                to.message(2, item);
+            }
+            to.number(3, u64::from(self.has_more));
+        }
+    }
+
+    /// Looks at every file of a theme and says what is wrong. It changes nothing.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookCheck<'a> {
+        /// The name of its folder.
+        pub name: &'a str,
+    }
+
+    impl<'a> Read<'a> for LookCheck<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.name = value.text(64)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookCheckResult<'a> {
+        /// The first files that are left out, one on each line, from the folder of the theme on.
+        pub files: &'a str,
+        /// Why, one for each file.
+        pub left: &'a [LookCheckResultLeft],
+        /// How many are left out, of all there are.
+        pub left_out: u32,
+        /// Icons with nothing wrong for which the device has no place.
+        pub unused: u32,
+        /// What is of use.
+        pub letters: u32,
+        pub icons: u32,
+        pub animations: u32,
+    }
+
+    impl Write for LookCheckResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.files, 640);
+            for item in self.left.iter().take(8) {
+                to.message(2, item);
+            }
+            to.number(3, u64::from(self.left_out));
+            to.number(4, u64::from(self.unused));
+            to.number(5, u64::from(self.letters));
+            to.number(6, u64::from(self.icons));
+            to.number(7, u64::from(self.animations));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum LookCheckResultWhy {
+        #[default]
+        Unknown = 0,
+        /// More dots, or more bytes, than the device has room for.
+        TooBig = 1,
+        /// It ends before all of it is there.
+        CutShort = 2,
+        WrongSize = 3,
+        Missing = 4,
+        NotAFont = 5,
+        /// A text file that makes no sense.
+        Damaged = 6,
+    }
+
+    impl TryFrom<Value<'_>> for LookCheckResultWhy {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Unknown,
+                1 => Self::TooBig,
+                2 => Self::CutShort,
+                3 => Self::WrongSize,
+                4 => Self::Missing,
+                5 => Self::NotAFont,
+                6 => Self::Damaged,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Prepares a theme and uses it. A theme that is ready is used at once. When it stops halfway, the one before stays.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookUse<'a> {
+        /// The name of its folder. Empty for the original look.
+        pub name: &'a str,
+    }
+
+    impl<'a> Read<'a> for LookUse<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.name = value.text(64)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookUseResult<'a> {
+        /// For a theme that was ready only the numbers are there, and "look.check" has the files.
+        pub parts: Option<LookCheckResult<'a>>,
+        /// The theme that was in use, and empty for the original.
+        pub before: &'a str,
+    }
+
+    impl Write for LookUseResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.parts {
+                to.message(1, message);
+            }
+            to.text(2, self.before, 64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookThemesResultTheme {
+        pub is_in_use: bool,
+        /// It was used before, so it is there at once. The numbers are only known then.
+        pub is_prepared: bool,
+        /// Of the five kinds of letters.
+        pub letters: u32,
+        pub icons: u32,
+        pub animations: u32,
+    }
+
+    impl Write for LookThemesResultTheme {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.is_in_use));
+            to.number(2, u64::from(self.is_prepared));
+            to.number(3, u64::from(self.letters));
+            to.number(4, u64::from(self.icons));
+            to.number(5, u64::from(self.animations));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookCheckResultLeft {
+        pub why: LookCheckResultWhy,
+    }
+
+    impl Write for LookCheckResultLeft {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.why as u64);
+        }
+    }
+
     /// Words on the screen.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Text<'a> {
@@ -2093,6 +2275,9 @@ pub mod oxi {
         TagRead(TagRead),
         SignalSend(SignalSend<'a>),
         CardFormat(CardFormat),
+        LookThemes(LookThemes<'a>),
+        LookCheck(LookCheck<'a>),
+        LookUse(LookUse<'a>),
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -2122,6 +2307,9 @@ pub mod oxi {
                 13 => Self::TagRead(value.message()?),
                 14 => Self::SignalSend(value.message()?),
                 15 => Self::CardFormat(value.message()?),
+                40 => Self::LookThemes(value.message()?),
+                41 => Self::LookCheck(value.message()?),
+                42 => Self::LookUse(value.message()?),
                 _ => return Ok(()),
             };
             Ok(())
@@ -2231,6 +2419,18 @@ pub mod oxi {
         Failed = 17,
         /// There is something with that name already.
         Exists = 18,
+        /// There is an SD card, and it cannot be read.
+        CardNotRead = 19,
+        /// The SD card only lets itself be read.
+        CardLocked = 20,
+        /// The file OXIFLIP.LOG in the root of the SD card is not ours. Nothing can be saved until it is deleted.
+        CardBlocked = 21,
+        /// The folder takes no more names.
+        FolderFull = 22,
+        /// The file says that it is only for reading.
+        Protected = 23,
+        /// What the SD card says about this file makes no sense.
+        Damaged = 24,
     }
 
     impl TryFrom<Value<'_>> for ProblemCode {
@@ -2257,6 +2457,12 @@ pub mod oxi {
                 16 => Self::Region,
                 17 => Self::Failed,
                 18 => Self::Exists,
+                19 => Self::CardNotRead,
+                20 => Self::CardLocked,
+                21 => Self::CardBlocked,
+                22 => Self::FolderFull,
+                23 => Self::Protected,
+                24 => Self::Damaged,
                 _ => return Err(Broken::Value),
             })
         }
@@ -2639,6 +2845,9 @@ pub mod oxi {
         TagRead(TagReadResult<'a>),
         SignalSend(SignalSendResult),
         CardFormat(CardFormatResult),
+        LookThemes(LookThemesResult<'a>),
+        LookCheck(LookCheckResult<'a>),
+        LookUse(LookUseResult<'a>),
     }
 
     impl Write for JobFound<'_> {
@@ -2648,6 +2857,9 @@ pub mod oxi {
                 Self::TagRead(message) => (13, message),
                 Self::SignalSend(message) => (14, message),
                 Self::CardFormat(message) => (15, message),
+                Self::LookThemes(message) => (40, message),
+                Self::LookCheck(message) => (41, message),
+                Self::LookUse(message) => (42, message),
             };
             to.message(number, message);
         }
@@ -2754,6 +2966,9 @@ pub mod oxi {
         TagRead,
         SignalSend,
         CardFormat,
+        LookThemes,
+        LookCheck,
+        LookUse,
     }
 
     impl Operation {
@@ -2775,6 +2990,9 @@ pub mod oxi {
                 Self::TagRead => "tag.read",
                 Self::SignalSend => "signal.send",
                 Self::CardFormat => "card.format",
+                Self::LookThemes => "look.themes",
+                Self::LookCheck => "look.check",
+                Self::LookUse => "look.use",
             }
         }
 
@@ -2786,9 +3004,11 @@ pub mod oxi {
                 | Self::EventsLeave
                 | Self::HistoryRead
                 | Self::ScreenLook
-                | Self::ScreenImage => Effect::Reads,
+                | Self::ScreenImage
+                | Self::LookThemes
+                | Self::LookCheck => Effect::Reads,
                 Self::TagRead => Effect::Listens,
-                Self::JobStop => Effect::Changes,
+                Self::JobStop | Self::LookUse => Effect::Changes,
                 Self::CardFormat => Effect::Replaces,
                 Self::ScreenChoose | Self::ScreenPress | Self::SignalSend => Effect::Sends,
             }
@@ -2800,6 +3020,9 @@ pub mod oxi {
                 Self::TagRead => Some(60000),
                 Self::SignalSend => Some(60000),
                 Self::CardFormat => Some(600000),
+                Self::LookThemes => Some(60000),
+                Self::LookCheck => Some(600000),
+                Self::LookUse => Some(600000),
                 _ => None,
             }
         }
@@ -2829,6 +3052,9 @@ pub mod oxi {
                 Self::TagRead(_) => Operation::TagRead,
                 Self::SignalSend(_) => Operation::SignalSend,
                 Self::CardFormat(_) => Operation::CardFormat,
+                Self::LookThemes(_) => Operation::LookThemes,
+                Self::LookCheck(_) => Operation::LookCheck,
+                Self::LookUse(_) => Operation::LookUse,
             })
         }
 
@@ -2836,6 +3062,8 @@ pub mod oxi {
         pub const fn target(&self) -> &'a str {
             match self {
                 Self::SignalSend(request) => request.path,
+                Self::LookCheck(request) => request.name,
+                Self::LookUse(request) => request.name,
                 _ => "",
             }
         }
@@ -2845,5 +3073,5 @@ pub mod oxi {
     pub const LARGEST_MESSAGE: usize = 1041;
 
     /// The most bytes that a [`JobFound`] takes.
-    pub const LARGEST_FOUND: usize = 233;
+    pub const LARGEST_FOUND: usize = 778;
 }
