@@ -10,6 +10,7 @@ mod format;
 mod infrared;
 mod lfrfid;
 mod nfc;
+mod nfc_base;
 mod oracle;
 mod subghz;
 
@@ -27,6 +28,7 @@ const AREAS: &[(&str, Record)] = &[
     ("lfrfid", lfrfid::record),
     ("subghz", subghz::record),
     ("nfc", nfc::record),
+    ("nfc-base", nfc_base::record),
 ];
 
 const COMMENT: &str = "The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.

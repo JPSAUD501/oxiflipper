@@ -976,6 +976,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-nfc"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-signal",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-parts"
 version = "0.1.0"
 dependencies = [

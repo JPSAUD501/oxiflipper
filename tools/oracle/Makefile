@@ -63,11 +63,16 @@ MOMENTUM_SOURCES := \
 	lib/subghz/blocks/*.c lib/subghz/protocols/*.c \
 	lib/infrared/encoder_decoder/*.c lib/infrared/encoder_decoder/*/*.c lib/infrared/signal/infrared_signal.c))))
 
-OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, $(wildcard src/*.c shim/*.c))
+# The readers and cards of ISO14443, with a radio of our own in src/nfc_base.c. They are one piece with one door, so that
+# another radio can be beside this one.
+BLOCKS := $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
+	$(wildcard $(MOMENTUM)/lib/nfc/protocols/iso14443_*/*_$(side).c))) $(OBJECTS)/ours/src/nfc_base.o
+
+OUR_OBJECTS := $(patsubst %.c, $(OBJECTS)/ours/%.o, $(filter-out src/nfc_base.c, $(wildcard src/*.c shim/*.c)))
 THEIR_OBJECTS := $(patsubst %.c, $(OBJECTS)/theirs/%.o, $(MOMENTUM_SOURCES))
 
 .PHONY: record
-$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o
+$(FOLDER)/oracle: $(OUR_OBJECTS) $(OBJECTS)/momentum.o $(OBJECTS)/nfc_base.o
 	@gcc -m32 -static $(LIBRARIES) $^ -o $@ -lm
 
 record: $(FOLDER)/oracle
@@ -77,6 +82,10 @@ record: $(FOLDER)/oracle
 $(OBJECTS)/momentum.o: $(THEIR_OBJECTS) shim/symbols.txt
 	@ld -r -m elf_i386 $(THEIR_OBJECTS) -o $@
 	@objcopy --redefine-syms=shim/symbols.txt $@
+
+$(OBJECTS)/nfc_base.o: $(BLOCKS) shim/symbols.txt
+	@ld -r --force-group-allocation -m elf_i386 $(BLOCKS) -o $@
+	@objcopy --redefine-syms=shim/symbols.txt --keep-global-symbol=answer_nfc_base $@
 
 $(OBJECTS)/ours/%.o: %.c Makefile
 	@mkdir -p $(@D)
@@ -102,4 +111,4 @@ $(OBJECTS)/theirs/$(PYRAMID).o: $(OBJECTS)/corrected/$(PYRAMID).c
 	@mkdir -p $(@D)
 	@gcc $(THEIRS) $(SYSROOT) -I$(MOMENTUM)/$(dir $(PYRAMID)) -MMD -c $< -o $@
 
--include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d)
+-include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d) $(BLOCKS:.o=.d)

@@ -1,0 +1,54 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[whole files]
+saved: "Filetype: Flipper NFC device\nVersion: 4\n# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, ISO14443-4B, ISO15693-3, FeliCa, NTAG/Ultralight, Mifare Classic, Mifare Plus, Mifare DESFire, SLIX, ST25TB, NTAG4xx, Type 4 Tag, EMV\nDevice type: ISO14443-3A\n# UID is common for all formats\nUID: DE AD BE EF\n# ISO14443-3A specific data\nATQA: 00 04\nSAK: 08\n"
+saved: "Filetype: Flipper NFC device\nVersion: 4\n# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, ISO14443-4B, ISO15693-3, FeliCa, NTAG/Ultralight, Mifare Classic, Mifare Plus, Mifare DESFire, SLIX, ST25TB, NTAG4xx, Type 4 Tag, EMV\nDevice type: ISO14443-4A\n# UID is common for all formats\nUID: 04 11 22 33 44 55 80\n# ISO14443-3A specific data\nATQA: 03 44\nSAK: 20\n# ISO14443-4A specific data\nT0: 78\nTA(1): 80\nTB(1): 71\nTC(1): 00\n"
+
+[Mifare Ultralight]
+protocol: NTAG/Ultralight
+name: Mifare Ultralight
+
+[Mifare Ultralight C]
+protocol: NTAG/Ultralight
+name: Mifare Ultralight C
+
+[NTAG203]
+protocol: NTAG/Ultralight
+name: NTAG203
+
+[Mifare Ultralight 11]
+protocol: NTAG/Ultralight
+name: Mifare Ultralight 11
+
+[Mifare Ultralight 21]
+protocol: NTAG/Ultralight
+name: Mifare Ultralight 21
+
+[NTAG213]
+protocol: NTAG/Ultralight
+name: NTAG213
+
+[NTAG215]
+protocol: NTAG/Ultralight
+name: NTAG215
+
+[NTAG216]
+protocol: NTAG/Ultralight
+name: NTAG216
+
+[NTAG I2C 1K]
+protocol: NTAG/Ultralight
+name: NTAG I2C 1K
+
+[NTAG I2C 2K]
+protocol: NTAG/Ultralight
+name: NTAG I2C 2K
+
+[NTAG I2C Plus 1K]
+protocol: NTAG/Ultralight
+name: NTAG I2C Plus 1K
+
+[NTAG I2C Plus 2K]
+protocol: NTAG/Ultralight
+name: NTAG I2C Plus 2K

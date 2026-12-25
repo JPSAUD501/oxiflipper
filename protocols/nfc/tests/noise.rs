@@ -1,0 +1,414 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Our reader and our card with each other, through air that loses and damages what they say. That they agree proves
+//! nothing about other cards: `momentum.rs` is for that.
+
+use oxiflipper_nfc::air::{Harm, meet};
+use oxiflipper_nfc::apdu::{Command, Status, answer};
+use oxiflipper_nfc::blocks::{Answering, Application, Asking, Ats, Introduced, Message, Next, Talk, Work};
+use oxiflipper_nfc::{Card, Frame, Reader, Seen, Technology, Trouble, a, b};
+use proptest::prelude::*;
+
+const NUMBER: a::Identity = a::Identity { uid: a::Uid::Seven([4, 1, 2, 3, 4, 5, 6]), atqa: [0x03, 0x44], sak: 0x20 };
+const NUMBER_B: b::Identity = b::Identity { uid: [1, 2, 3, 4], application: [5, 6, 7, 8], protocol: [0, 0x81, 0x71] };
+
+/// Asks each of these, and stops at the first trouble.
+#[derive(Default)]
+struct Asker {
+    commands: Vec<Vec<u8>>,
+    answers: Vec<Vec<u8>>,
+    trouble: Option<Trouble>,
+}
+
+impl Talk for Asker {
+    fn chosen(&mut self, _: Introduced<'_>) {}
+
+    fn ask(&mut self, command: &mut Message) -> Next {
+        match (self.trouble, self.commands.get(self.answers.len())) {
+            (Some(trouble), _) => Next::Fail(trouble),
+            (None, Some(next)) => {
+                command.extend(next);
+                Next::Send
+            }
+            (None, None) => Next::Over,
+        }
+    }
+
+    fn told(&mut self, answer: Result<&[u8], Trouble>) {
+        match answer {
+            Ok(answer) => self.answers.push(answer.to_vec()),
+            Err(trouble) => self.trouble = Some(trouble),
+        }
+    }
+}
+
+/// Turns every command around, and needs time for one that starts with an odd byte.
+#[derive(Default)]
+struct Turning {
+    heard: Vec<Vec<u8>>,
+}
+
+impl Application for Turning {
+    fn chosen(&mut self) {}
+
+    fn command(&mut self, command: &[u8], answer: &mut Message) -> Work {
+        self.heard.push(command.to_vec());
+        if command.first().is_some_and(|first| first % 2 == 1) { Work::Later(3) } else { self.resume(answer) }
+    }
+
+    fn resume(&mut self, answer: &mut Message) -> Work {
+        answer.extend(&turned(self.heard.last().expect("a command came")));
+        Work::Done
+    }
+}
+
+fn turned(bytes: &[u8]) -> Vec<u8> {
+    bytes.iter().rev().copied().collect()
+}
+
+fn harm() -> impl Strategy<Value = Harm> {
+    prop_oneof![Just(Harm::Lose), Just(Harm::Break), (0..2100_usize).prop_map(Harm::Flip)]
+}
+
+fn ats(code: u8) -> Ats {
+    // From 16 to 256 bytes in a frame, and the shortest wait.
+    Ats::new(&[5, 0x70 | code, 0x80, 0x00, 0x00]).expect("a right one")
+}
+
+fn commands() -> impl Strategy<Value = Vec<Vec<u8>>> {
+    prop::collection::vec(prop::collection::vec(any::<u8>(), 1..=264), 1..5)
+}
+
+/// How it ended, and what each side heard.
+type Ending = (Result<(), Trouble>, Vec<Vec<u8>>, Vec<Vec<u8>>);
+
+fn talk(is_a: bool, code: u8, commands: &[Vec<u8>], harms: impl FnMut(&Frame) -> Harm) -> Ending {
+    let asker = Asking::new(Asker { commands: commands.to_vec(), ..Asker::default() });
+    if is_a {
+        let mut reader = a::Reader::new(asker);
+        let mut card = a::Chip::new(NUMBER, Answering::new(ats(code), Turning::default()));
+        assert!(meet(&mut reader, &mut [(Technology::A, &mut card)], harms, 5000));
+        let result = reader.result().expect("it is over");
+        (result, reader.into_dialog().into_talk().answers, card.tag().application().heard.clone())
+    } else {
+        let mut reader = b::Reader::new(asker);
+        let identity = b::Identity { protocol: [0, code << 4 | 1, 0], ..NUMBER_B };
+        let mut card = b::Chip::new(identity, Answering::new(Ats::default(), Turning::default()));
+        assert!(meet(&mut reader, &mut [(Technology::B, &mut card)], harms, 5000));
+        let result = reader.result().expect("it is over");
+        (result, reader.into_dialog().into_talk().answers, card.tag().application().heard.clone())
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2000))]
+
+    /// However bad the air is, no answer is ever a wrong one and no command is ever carried out twice.
+    #[test]
+    fn nothing_wrong_is_ever_believed(
+        is_a: bool,
+        code in 0..=8_u8,
+        commands in commands(),
+        harms in prop::collection::vec(prop_oneof![2 => Just(Harm::None), 1 => harm()], 0..200),
+    ) {
+        let mut harms = harms.into_iter();
+        let (result, answers, heard) = talk(is_a, code, &commands, |_| harms.next().unwrap_or(Harm::None));
+        prop_assert!(result != Ok(()) || answers.len() == commands.len());
+        for (command, answer) in commands.iter().zip(&answers) {
+            prop_assert_eq!(&turned(command), answer);
+        }
+        prop_assert!(commands.starts_with(&heard), "{} commands were carried out {} times", commands.len(), heard.len());
+    }
+
+    /// When only some of it is lost, all of it comes through.
+    #[test]
+    fn a_card_that_is_held_badly_is_read(
+        is_a: bool,
+        code in 0..=8_u8,
+        commands in commands(),
+        start in 0..20_usize,
+        harms in prop::collection::vec((20..60_usize, harm()), 0..20),
+    ) {
+        // Which frame gets which harm. Choosing a card takes 14 frames, and one that is lost there starts it over.
+        let mut at = start;
+        let harms: Vec<(usize, Harm)> = harms.into_iter().map(|(after, harm)| { at += after; (at, harm) }).collect();
+        let mut count = 0;
+        let (result, answers, _) = talk(is_a, code, &commands, |_| {
+            count += 1;
+            harms.iter().find(|(at, _)| *at == count).map_or(Harm::None, |(_, harm)| *harm)
+        });
+        prop_assert_eq!(result, Ok(()));
+        prop_assert_eq!(answers.len(), commands.len());
+    }
+
+    /// Whatever is in the field, a card neither stops nor says anything longer than a frame.
+    #[test]
+    fn a_card_takes_any_frame(frames in prop::collection::vec(prop::collection::vec(any::<u8>(), 0..64), 1..40)) {
+        let mut card = a::Chip::new(NUMBER, Answering::new(ats(8), Turning::default()));
+        let mut card_b = b::Chip::new(NUMBER_B, Answering::new(Ats::default(), Turning::default()));
+        for bytes in [&[0x52][..], &[0xE0, 0x80]].into_iter().chain(frames.iter().map(Vec::as_slice)) {
+            for checksum in [oxiflipper_nfc::Checksum::A, oxiflipper_nfc::Checksum::B] {
+                let mut frame = Frame::new();
+                frame.extend(bytes);
+                frame.push_checksum(checksum);
+                card.heard(&frame);
+                card_b.heard(&frame);
+            }
+        }
+        card.chosen();
+    }
+
+    /// Several cards at once: the reader ends with one of them, whole, and knows that there are others.
+    #[test]
+    fn one_card_is_found_among_several(uids in prop::collection::hash_set(uid(), 1..5), sak in any::<u8>()) {
+        let uids: Vec<a::Uid> = uids.into_iter().collect();
+        let mut cards: Vec<_> = uids
+            .iter()
+            .map(|uid| a::Chip::new(a::Identity { uid: *uid, atqa: [0, 0x04], sak: sak & !0x04 }, ()))
+            .collect();
+        let mut field: Vec<_> = cards.iter_mut().map(|card| (Technology::A, card as &mut dyn Card)).collect();
+        let mut reader = a::Reader::new(());
+        prop_assert!(meet(&mut reader, &mut field, |_| Harm::None, 1000));
+        prop_assert_eq!(reader.result(), Some(Ok(())));
+        let found = reader.identity().expect("it was found").uid;
+        prop_assert!(uids.contains(&found));
+        prop_assert_eq!(reader.is_crowded(), uids.len() > 1);
+    }
+}
+
+fn uid() -> impl Strategy<Value = a::Uid> {
+    // Not all numbers are possible: 88 means that there is more, and starts none.
+    let first = (0..0x88_u8).prop_map(|byte| byte & 0x13);
+    (first, any::<[u8; 9]>(), 0..3).prop_map(|(first, rest, length)| {
+        let bytes = [&[first][..], &rest.map(|byte| byte & 0x81)].concat();
+        a::Uid::new(&bytes[..[4, 7, 10][length as usize]]).expect("a length that there is")
+    })
+}
+
+#[test]
+fn cards_of_type_b_take_turns() {
+    let mut found = 0;
+    for last in 0..64 {
+        let mut first = b::Chip::new(NUMBER_B, ());
+        let mut second = b::Chip::new(b::Identity { uid: [9, 9, 9, last], ..NUMBER_B }, ());
+        let mut reader = b::Reader::new(());
+        let field: &mut [(_, &mut dyn Card)] = &mut [(Technology::B, &mut first), (Technology::B, &mut second)];
+        assert!(meet(&mut reader, field, |_| Harm::None, 1000));
+        found += usize::from(reader.result() == Some(Ok(())));
+    }
+    // Two cards take the same turn once in four times, and there are three tries.
+    assert!(found > 58, "{found} of 64");
+}
+
+/// Reads, wakes the card up in some way, and reads again.
+struct Waking {
+    turns_off: bool,
+    steps: usize,
+    chosen: usize,
+}
+
+impl Talk for Waking {
+    fn chosen(&mut self, _: Introduced<'_>) {
+        self.chosen += 1;
+    }
+
+    fn ask(&mut self, command: &mut Message) -> Next {
+        self.steps += 1;
+        match self.steps {
+            1 | 3 => {
+                command.push(0);
+                Next::Send
+            }
+            2 => Next::Wake { turns_off: self.turns_off },
+            _ => Next::Over,
+        }
+    }
+
+    fn told(&mut self, answer: Result<&[u8], Trouble>) {
+        assert_eq!(answer, Ok(&[0][..]));
+    }
+}
+
+#[test]
+fn a_card_that_was_changed_is_noticed() {
+    let mut card = a::Chip::new(NUMBER, Answering::new(ats(8), Turning::default()));
+    let mut other = card_with(a::Uid::Four([1, 2, 3, 4]));
+    for turns_off in [false, true] {
+        let mut reader = a::Reader::new(Asking::new(Waking { turns_off, steps: 0, chosen: 0 }));
+        card.field_lost();
+        assert!(meet(&mut reader, &mut [(Technology::A, &mut card)], |_| Harm::None, 100));
+        assert_eq!((reader.result(), reader.dialog().talk().chosen), (Some(Ok(())), 2));
+
+        let mut reader = a::Reader::new(Asking::new(Waking { turns_off, steps: 0, chosen: 0 }));
+        card.field_lost();
+        while reader.dialog().talk().steps < 2 {
+            assert!(!meet(&mut reader, &mut [(Technology::A, &mut card)], |_| Harm::None, 1));
+        }
+        assert!(meet(&mut reader, &mut [(Technology::A, &mut other)], |_| Harm::None, 100));
+        assert_eq!(reader.result(), Some(Err(Trouble::OtherCard)));
+        other.field_lost();
+    }
+}
+
+fn card_with(uid: a::Uid) -> a::Chip<Answering<Turning>> {
+    a::Chip::new(a::Identity { uid, ..NUMBER }, Answering::new(ats(8), Turning::default()))
+}
+
+/// A phone has another number each time, and is the same one all the same.
+#[test]
+fn a_number_that_is_made_up_can_change() {
+    let mut first = card_with(a::Uid::Four([8, 1, 2, 3]));
+    let mut then = card_with(a::Uid::Four([8, 4, 5, 6]));
+    let mut reader = a::Reader::new(Asking::new(Waking { turns_off: true, steps: 0, chosen: 0 }));
+    while reader.dialog().talk().steps < 2 {
+        meet(&mut reader, &mut [(Technology::A, &mut first)], |_| Harm::None, 1);
+    }
+    assert!(meet(&mut reader, &mut [(Technology::A, &mut then)], |_| Harm::None, 100));
+    assert_eq!(reader.result(), Some(Ok(())));
+}
+
+/// The application that a Type 4 Tag has, as the NFC Forum's Type 4 Tag specification says.
+const NDEF: [u8; 7] = [0xD2, 0x76, 0x00, 0x00, 0x85, 0x01, 0x01];
+/// Where its files are, how long a read can be (0x3B), and that the message is in file E104.
+const CONTAINER: [u8; 15] = [0, 15, 0x20, 0, 0x3B, 0, 0x34, 4, 6, 0xE1, 4, 1, 0, 0, 0];
+
+struct Type4 {
+    message: Vec<u8>,
+    file: Option<u16>,
+}
+
+impl Application for Type4 {
+    fn chosen(&mut self) {
+        self.file = None;
+    }
+
+    fn command(&mut self, command: &[u8], answer: &mut Message) -> Work {
+        let status = match Command::read(command) {
+            Some(Command { instruction: 0xA4, parameters: [4, 0], data, .. }) if *data == NDEF => Status::DONE,
+            Some(Command { instruction: 0xA4, parameters: [0, 0x0C], data: &[high, low], .. }) => {
+                self.file = Some(u16::from_be_bytes([high, low]));
+                if matches!(self.file, Some(0xE103 | 0xE104)) { Status::DONE } else { Status::NOT_FOUND }
+            }
+            Some(Command { instruction: 0xB0, parameters, expects: Some(most), .. }) => {
+                let file = if self.file == Some(0xE103) { &CONTAINER[..] } else { &self.message };
+                let start = usize::from(u16::from_be_bytes(parameters));
+                match file.get(start..file.len().min(start + most as usize)) {
+                    Some(part) => {
+                        answer.extend(part);
+                        Status::DONE
+                    }
+                    None => Status::WRONG_PLACE,
+                }
+            }
+            Some(_) => Status::NO_SUCH_COMMAND,
+            None => Status::WRONG_LENGTH,
+        };
+        status.end(answer);
+        Work::Done
+    }
+
+    fn resume(&mut self, _: &mut Message) -> Work {
+        Work::Silence
+    }
+}
+
+/// Reads the message of a Type 4 Tag, in parts of 32 bytes. What it has when it is left is still good.
+struct NdefReader {
+    stage: usize,
+    memory: Vec<u8>,
+    seen: Option<Seen<1>>,
+    trouble: Option<Trouble>,
+}
+
+const PART: usize = 32;
+
+impl Talk for NdefReader {
+    fn chosen(&mut self, _: Introduced<'_>) {}
+
+    fn ask(&mut self, message: &mut Message) -> Next {
+        if let Some(trouble) = self.trouble {
+            return Next::Fail(trouble);
+        }
+        let select = |file: &'static [u8]| Command {
+            class: 0,
+            instruction: 0xA4,
+            parameters: [0, 0x0C],
+            data: file,
+            expects: None,
+        };
+        let read = |start: usize, most: u32| Command {
+            class: 0,
+            instruction: 0xB0,
+            parameters: [(start >> 8) as u8, start as u8],
+            data: &[],
+            expects: Some(most),
+        };
+        let command = match (self.stage, &self.seen) {
+            (0, _) => Command::select(&NDEF),
+            (1, _) => select(&[0xE1, 0x03]),
+            (2, _) => read(0, 15),
+            (3, _) => select(&[0xE1, 0x04]),
+            (_, None) => read(0, 2),
+            (_, Some(seen)) => match seen.missing().next() {
+                Some(hole) => read(usize::from(hole.start) * PART, PART as u32),
+                None => return Next::Over,
+            },
+        };
+        command.write(message);
+        Next::Send
+    }
+
+    fn told(&mut self, told: Result<&[u8], Trouble>) {
+        let data = match told.map(answer) {
+            Ok(Some((data, Status::DONE))) => data,
+            Ok(_) => return self.trouble = Some(Trouble::Unexpected),
+            Err(trouble) => return self.trouble = Some(trouble),
+        };
+        match (self.stage, &mut self.seen) {
+            (2, _) => assert_eq!(data, CONTAINER),
+            (4, seen @ None) => {
+                self.memory = vec![0; 2 + usize::from(u16::from_be_bytes([data[0], data[1]]))];
+                *seen = Some(Seen::new(self.memory.len().div_ceil(PART) as u16));
+            }
+            (_, Some(seen)) => {
+                let at = seen.missing().next().expect("a hole").start;
+                self.memory[usize::from(at) * PART..][..data.len()].copy_from_slice(data);
+                seen.mark(at);
+            }
+            _ => {}
+        }
+        self.stage += 1;
+    }
+}
+
+#[test]
+fn a_type_4_tag_is_read_and_a_cut_reading_is_kept() {
+    let message: Vec<u8> = [0, 200].into_iter().chain(0..200).collect();
+    let mut card = a::Chip::new(NUMBER, Answering::new(ats(5), Type4 { message: message.clone(), file: None }));
+    let ndef = || NdefReader { stage: 0, memory: Vec::new(), seen: None, trouble: None };
+
+    let mut reader = a::Reader::new(Asking::new(ndef()));
+    assert!(meet(&mut reader, &mut [(Technology::A, &mut card)], |_| Harm::None, 100));
+    assert_eq!(reader.result(), Some(Ok(())));
+    assert_eq!(reader.dialog().talk().memory, message);
+
+    // The card is taken away after the first three parts.
+    card.field_lost();
+    let mut reader = a::Reader::new(Asking::new(ndef()));
+    while reader.dialog().talk().seen.as_ref().is_none_or(|seen| seen.count() < 3) {
+        meet(&mut reader, &mut [(Technology::A, &mut card)], |_| Harm::None, 1);
+    }
+    assert!(meet(&mut reader, &mut [], |_| Harm::None, 100));
+    assert_eq!(reader.result(), Some(Err(Trouble::Silent)));
+    let left = reader.dialog().talk();
+    let seen = left.seen.as_ref().expect("it knows how long it is");
+    assert_eq!((seen.count(), seen.total(), seen.missing().next()), (3, 7, Some(3..7)));
+    assert_eq!(left.memory[..96], message[..96]);
+}
+
+#[test]
+fn a_reader_says_the_same_until_it_hears_something() {
+    let mut reader = a::Reader::new(());
+    let first = format!("{:?}", reader.next());
+    assert_eq!(first, format!("{:?}", reader.next()));
+}

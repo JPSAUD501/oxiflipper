@@ -56,6 +56,8 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc access BLOCK BITS` | what each key of a MIFARE Classic may do with a block |
 | `nfc version BYTES` | which Ultralight or NTAG answers that to GET_VERSION |
 | `nfc felica KEY CHALLENGE COUNTER BLOCKS DATA` | the session key and the signatures of a FeliCa Lite-S |
+| `nfc-base ask a\|b DO,DO,... ANSWERS...` | what Momentum's reader says to a card that answers so, and what it makes of it. It can `choose`, get the `ats`, `send=BYTES`, send a part with `more=BYTES`, `wait=BYTES` for a card that asks for time, ask for its `presence`, `deselect` and `halt`. An answer is `BYTES`, `+BYTES` with the checksum added, `-` for silence or `!` for a broken one |
+| `nfc-base card FILE FRAMES...` | what the emulated card of a file says to each frame. An app answers each command with the command and `9000` |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
 An answer can also have:
@@ -143,6 +145,10 @@ and one digit per pulse that says which value it is.
 - **`nfc/felica`**: the name is the card key, the challenge, the write counter, the blocks and what is in them. `read_mac`
   signs what the card reads out, and `write_mac` a write of the first 16 bytes.
 - **`nfc/crc`**, **`nfc/nonces`**, **`nfc/versions`**: as in the table above.
+- **`nfc-base/readers`**, **`nfc-base/cards`**: a conversation, line by line. `reader` is a frame with its checksum, or bytes, a
+  slash and the number of bits. After `within` comes how long it waits for the answer, in cycles of the field. `card` is
+  the answer, and `did` what the caller gets. `then` is how it ended, or that the card is `asleep`.
+- **`nfc-base/files`**: two files as they are saved, whole, and what the names of versions 2 and 3 are called now.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -166,12 +172,13 @@ make -C tools/oracle -B -j8 record OPTIMIZE=-O0 UNSET=zero
 make -C tools/oracle -B -j8 # the usual build again. Without -B, make sees nothing to do
 ```
 
-What it does not have: the other workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and leaves out
-of its list (weather, TPMS, POCSAG), a conversation with an NFC card (pollers, listeners, the blocks of ISO14443-4), the
-plugins that read the cards of transport companies, the radios and anything that waits. Nor what the sub-GHz app keeps
-in memory from one press to the next, such as the way back from the programming mode of a BFT or a FAAC. "Edit counter" of
-the app is a few presses with steps of its own (`subghz_scene_signal_settings.c`): the oracle answers each, and none is
-recorded.
+What it does not have: the other workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and
+leaves out of its list (weather, TPMS, POCSAG), a conversation with an NFC card above the blocks of ISO14443-4, the
+plugins that read the cards of transport companies, the radios and anything that waits. `nfc-base` calls the functions
+of the pollers and the listeners one by one, so the order is the one that the request gives, and not the one of their
+state machines. Nor what the sub-GHz app keeps in memory from one press to the next, such as the way back from the
+programming mode of a BFT or a FAAC. "Edit counter" of the app is a few presses with steps of its own
+(`subghz_scene_signal_settings.c`): the oracle answers each, and none is recorded.
 
 ARM can join a multiplication and an addition of floats into one step with one rounding, and x86 does not, so the last
 digit of a float can differ. `strtof` is glibc's.
@@ -284,6 +291,20 @@ In these, Momentum takes what our own code does not:
   writes no such file itself, unless a card says that it has no key.
 - **An old MIFARE Classic file loses everything when it is saved again.** With `Data format version: 1` all keys and blocks
   count as not read, so a card that is opened and renamed is written as `??`. See `Mifare Classic of version 2`.
+- **An empty block stops the device.** `iso14443_4_layer_decode_response` copies what comes after the first byte, and
+  `bit_buffer_copy_right` does not take nothing. `nfc-base ask a choose,ats,send=00A4 0400 DEADBEEF22 +20 +0578807100 +02` is a
+  card that does it to the reader, and `+E080 +02` a reader that does it to an emulated card.
+- **The rest of a long answer goes to the next command.** The reader does not know that more comes, so it drops the first
+  part. See `an answer in two parts` in `nfc-base/readers`: the answer to `01` is the end of the one to `00A4`.
+- **A card that asks for time gets 5 seconds, however little it asks for.** `iso14443_4a_poller_send_block_pwt_ext` takes the
+  larger of two times where it means the smaller. In type B, a card that asks for time is one that failed.
+- **An emulated card does not say its last answer again.** It takes R(NAK) for a question and sends one back, so an answer
+  that got lost is lost. See `an answer that was lost` in `nfc-base/cards`.
+- **An emulated card gives an app half of a command.** See `a command in two parts`: the first is answered as if it were all.
+- **An emulated card agrees to a bit rate and then stays with the old one.** See `a faster bit rate`.
+- **A number whose check byte is wrong is believed.** See `a number with a wrong check` in `nfc-base/readers`.
+- **Some cards of type B are not chosen.** One that has a byte more in its answer, and one that says how long a chain it
+  takes. Both are in `nfc-base/readers`, and in ISO14443-3.
 - **Block 0 counts as a block with a value.** `nfc access 0 FF0F00`: nobody may write it, and Momentum takes that for a sign
   of a value block.
 
