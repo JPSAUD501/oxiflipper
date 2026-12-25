@@ -3,7 +3,7 @@
 //! What an agent reads in a schema is what it gets, and the old messages are the same on this side too.
 
 use oxiflipper_client::{
-    OPERATIONS, Refused,
+    Refused, computer, operations,
     oxi::{Actor, HistoryReadResult, Job, Reply, Request, Screen, history_read_result, job, reply, request, screen},
     pb::Main,
     result,
@@ -11,9 +11,8 @@ use oxiflipper_client::{
 use prost::Message as _;
 use serde_json::{Value, json};
 
-fn schema(operation: &str, side: &str) -> Value {
-    let (_, schema) = OPERATIONS.iter().find(|(name, _)| *name == operation).expect("an operation");
-    serde_json::from_str::<Value>(schema).expect("JSON")[side].clone()
+fn output(operation: &str) -> &'static Value {
+    &operations().iter().find(|known| known.name == operation).expect("an operation").output
 }
 
 /// Fails when a value has something that the schema does not know, or not something that it promises.
@@ -51,22 +50,27 @@ fn what_comes_back_follows_its_schema() {
         ("events.leave", reply::Result::EventsLeave(Default::default())),
     ];
     for (operation, said) in cases {
-        follows(&schema(operation, "outputSchema"), &result(&Reply { result: Some(said) }), operation);
+        follows(output(operation), &result(&Reply { result: Some(said) }), operation);
     }
 }
 
 #[test]
 fn a_request_takes_what_its_schema_says_and_nothing_else() {
-    for (name, _) in OPERATIONS {
-        assert!(oxiflipper_client::request(name, json!({})).is_ok(), "{name}");
-        let misspelled = oxiflipper_client::request(name, json!({ "pth": 1 }));
+    let ask = |name: &str, arguments: Value| match oxiflipper_client::request::<Request>(name, arguments.clone()) {
+        Err(Refused::Unknown) => oxiflipper_client::request::<computer::Request>(name, arguments).map(|_| ()),
+        asked => asked.map(|_| ()),
+    };
+    for name in operations().iter().map(|operation| operation.name) {
+        assert!(ask(name, json!({})).is_ok(), "{name}");
+        let misspelled = ask(name, json!({ "pth": 1 }));
         assert!(matches!(misspelled, Err(Refused::Arguments(_))), "{name}: {misspelled:?}");
     }
-    let asked = oxiflipper_client::request("signal.send", json!({ "path": "/ext/subghz/gate.sub", "times": 2 }));
+    let asked =
+        oxiflipper_client::request::<Request>("signal.send", json!({ "path": "/ext/subghz/gate.sub", "times": 2 }));
     let expected =
         oxiflipper_client::oxi::SignalSend { path: "/ext/subghz/gate.sub".into(), times: 2, ..Default::default() };
     assert_eq!(asked.expect("a request"), Request { operation: Some(request::Operation::SignalSend(expected)) });
-    assert!(matches!(oxiflipper_client::request("gate.open", json!({})), Err(Refused::Unknown)));
+    assert!(matches!(ask("gate.open", json!({})), Err(Refused::Unknown)));
 }
 
 #[test]

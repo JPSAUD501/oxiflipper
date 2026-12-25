@@ -118,7 +118,7 @@ Most code changes need no change to the docs. Agents can read the code. But when
 - `protocols/*` - one crate per family of protocols, with its codes and its files. No screens, no hardware, no waiting. `protocols/infrared` is the first, and shows the shape.
 - `apps/*` - one crate per external app, on `crates/kit` and nothing of the firmware ([Apps](docs/architecture/apps.md)).
 - `crates/*`, the others - what protocols, screens and the firmware share. Each says what it is for at the top of its `lib.rs`.
-- `tools/*` - programs for whoever works here, such as the oracle, which asks Momentum's own C.
+- `tools/*` - programs for a computer: `oxi`, with which a person or an agent uses a Flipper, and those for whoever works here, such as the oracle, which asks Momentum's own C.
 - `firmware` - the device: display, keys, and the program that joins them to the UI. The only crate that knows the chip.
 - `scripts` - what is not Rust.
 

@@ -36,8 +36,8 @@ const ALONE: u32 = 5 * 60_000;
 const PAUSE: u32 = 80;
 /// How long the picture says that a program did something, in milliseconds.
 const ACTED: u32 = 2_000;
-/// How long a program that the person stopped is refused, in milliseconds. What tries again by itself has given up by
-/// then, and the link refuses it for as long.
+/// How long a program that the person stopped is refused, in milliseconds. What tries again by itself, with pauses of 1, 2
+/// and 4 seconds, has given up by then.
 const REFUSED_FOR: u32 = 10_000;
 
 pub struct Settings {
