@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! SHA-256, for the security key and for the keys of a tag that is looked for. The chip has no peripheral for it, and the
-//! usual crate takes 7 KB there because it writes out every round. It does not branch on what it is given.
+//! SHA-256, for the security key, for the keys of a tag that is looked for and for the modules of the firmware. The chip
+//! has no peripheral for it, and the usual crate takes 7 KB there because it writes out every round. It does not branch on
+//! what it is given.
 
 #![no_std]
 #![forbid(unsafe_code)]

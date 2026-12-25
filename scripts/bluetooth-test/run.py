@@ -16,24 +16,23 @@ It ends with 0 when all held, 1 when something did not, and 4 when the emulator 
 
 import argparse
 import json
-import os
 import random
 import re
-import shutil
-import signal
 import socket
 import struct
-import subprocess
 import sys
-import tempfile
 import time
 from collections.abc import Callable
-from contextlib import suppress
 from pathlib import Path
 from typing import NamedTuple
 
-RAM, RAM_SIZE = 0x2000_0000, 192 * 1024
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
+from trial import PATIENCE as EMULATOR_PATIENCE
+from trial import NoEmulator
+from trial import Trial as Program
+
 MARK = b"oxi bluetooth t1"
+KEYS = {"up": "up", "down": "down", "left": "left", "right": "right", "ok": "ret", "back": "backspace"}
 PATIENCE = 20
 SEALED = b"what comes first", b"two blocks, each after the other"
 
@@ -43,10 +42,6 @@ LIGHT, FULL = 3, 1
 ROOM = 1024
 WRONG_CODE, OTHER_CODE = 4, 12
 """Why a pairing fails, as Bluetooth numbers it."""
-
-
-class NoEmulator(Exception):
-    pass
 
 
 class Report(NamedTuple):
@@ -72,59 +67,24 @@ class Report(NamedTuple):
 REPORT = struct.Struct("<12I32s16sI")
 
 
-class Flipper:
-    """The example, on a device that is made for it and goes with it."""
+class Flipper(Program):
+    """The example, on a device that is made for it and goes with it. The phone lives by the clock on the wall."""
 
-    def __init__(self, firmware: Path, emulator: Path, stack: str | None = None):
-        # Short, because the path of a socket has at most 107 bytes.
-        name = f"bt-{os.getpid()}"
-        self.folder = emulator / "devices" / name
-        shutil.rmtree(self.folder, ignore_errors=True)
-        self.scratch = tempfile.TemporaryDirectory(prefix="bluetooth-test-")
-        said = Path(self.scratch.name) / "said"
-        call = [sys.executable, str(emulator / "flipperemu"), "--device", name, "run", "--firmware", str(firmware)]
-        call += ["--headless", "--audio", "none", "--no-sd"]
-        call += ["--radio-stack", stack] if stack else []
-        with said.open("wb") as output:
-            self.process = subprocess.Popen(
-                call, stdin=subprocess.DEVNULL, stdout=output, stderr=output, start_new_session=True
-            )
-        self.monitor = None
-        end = time.monotonic() + 60
-        while self.monitor is None:
-            if self.process.poll() is not None or time.monotonic() > end:
-                self.__exit__()
-                raise NoEmulator(f"{emulator} did not run it.\n{said.read_text(errors='replace')}")
-            try:
-                self.monitor = Monitor(str(self.folder / "monitor.sock"), timeout=30)
-            except OSError:
-                time.sleep(0.05)
-
-    def __enter__(self) -> "Flipper":
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        if self.monitor:
-            self.monitor.close()
-        # An emulator that hangs does not end when it is asked to.
-        with suppress(ProcessLookupError):
-            os.killpg(self.process.pid, signal.SIGKILL)
-        self.process.wait()
-        shutil.rmtree(self.folder, ignore_errors=True)
-        with suppress(FileNotFoundError):
-            self.scratch.cleanup()
+    def __init__(self, firmware: Path, emulator: Path, stack: str = "1.20.0"):
+        super().__init__(firmware, emulator, "--radio-stack", stack)
 
     def memory(self) -> tuple[int, bytes]:
         """Where the report is after its mark, and all from there on."""
-        copy = Path(self.scratch.name) / "ram"
-        self.monitor.cmd(f'pmemsave {RAM} {RAM_SIZE} "{copy}"')
-        ram = copy.read_bytes()
-        at = ram.find(MARK)
-        return (0, b"") if at < 0 else (RAM + at + len(MARK), ram[at + len(MARK) :])
+        end = time.monotonic() + EMULATOR_PATIENCE
+        while (found := self.find(MARK)) is None:
+            if time.monotonic() > end:
+                raise NoEmulator(f"{self.emulator} did not start it.")
+            time.sleep(0.05)
+        return found
 
     def report(self) -> Report:
         _, there = self.memory()
-        return Report(*REPORT.unpack_from(there or bytes(REPORT.size)))
+        return Report(*REPORT.unpack_from(there))
 
     def file(self) -> bytes:
         """The pairings as our firmware keeps them."""
@@ -136,7 +96,7 @@ class Flipper:
         """Leaves the pairings of another firmware where ours looks for them."""
         at, _ = self.memory()
         path = Path(self.scratch.name) / "gdb"
-        self.monitor.cmd(f'gdbserver "unix:{path},server=on,wait=off"')
+        self.ask(f'gdbserver "unix:{path},server=on,wait=off"')
         with socket.socket(socket.AF_UNIX) as debugger:
             debugger.settimeout(PATIENCE)
             debugger.connect(str(path))
@@ -150,16 +110,16 @@ class Flipper:
                 if b"$OK#" not in answer:
                     raise NoEmulator(f"the debugger of the emulator said {answer}")
                 debugger.sendall(b"+")
-        self.monitor.cmd("gdbserver none")
-        self.monitor.cmd("cont")
+        self.ask("gdbserver none")
+        self.ask("cont")
 
     def second_core(self) -> dict:
         """What the model says of itself."""
-        return json.loads(json.loads(self.monitor.cmd("qom-get /machine/soc/ipcc ble")))
+        return json.loads(json.loads(self.ask("qom-get /machine/soc/ipcc ble")))
 
     def press(self, key: str) -> None:
-        self.monitor.press(key, 150)
-        time.sleep(0.2)
+        self.ask(f"sendkey {KEYS[key]} 150")
+        time.sleep(0.4)
 
     def wait(self, is_so: Callable[[Report], bool], seconds: float = PATIENCE) -> Report:
         """The report when it is so, or the last one."""
@@ -169,7 +129,8 @@ class Flipper:
         return report
 
     def phone(self) -> "fe_ble.Central":
-        return fe_ble.Central(self.folder / "ble.sock", timeout=PATIENCE)
+        self.memory()  # The link is there once the firmware runs.
+        return fe_ble.Central(self.device / "ble.sock", timeout=PATIENCE)
 
     def shown_code(self) -> str:
         return f"{self.wait(lambda now: now.state == SHOWS_CODE).code:06}"
@@ -181,8 +142,8 @@ class Trial:
         self.known, self.keep = given.known, given.keep
         self.held = True
 
-    def flipper(self, stack: str | None = None) -> Flipper:
-        return Flipper(self.firmware, self.emulator, stack)
+    def flipper(self, *stack: str) -> Flipper:
+        return Flipper(self.firmware, self.emulator, *stack)
 
     def check(self, what: str, is_so: bool, seen: object = "") -> None:
         self.held &= bool(is_so)
@@ -194,7 +155,7 @@ class Serial:
 
     def __init__(self, phone: "fe_ble.Central"):
         self.phone = phone
-        self.sent, self.back, self.rooms = 0, b"", 0
+        self.back, self.rooms = b"", 0
         self.to, self.of, self.room = map(phone.char, (fe_ble.SERIAL_RX, fe_ble.SERIAL_TX, fe_ble.SERIAL_FLOW))
         phone.subscribe(self.of, indicate=True)
         phone.subscribe(self.room)
@@ -368,7 +329,7 @@ def phone(trial: Trial) -> None:
 def keyboard(trial: Trial) -> None:
     check = trial.check
     with trial.flipper() as flipper, flipper.phone() as computer:
-        now = flipper.wait(lambda now: now.state == RESTING)
+        flipper.wait(lambda now: now.state == RESTING)
         flipper.press("down")
         seen = computer.advertising()
         check("a computer finds a keyboard", seen["name"] == "Control Oxi" and seen["uuids"] == ["1812"], seen)
@@ -517,11 +478,10 @@ def main() -> int:
     if unknown := set(given.trials) - set(TRIALS):
         parser.error(f"there is no trial {', '.join(unknown)}")
 
-    global Monitor, fe_ble, fe_enclave
+    global fe_ble, fe_enclave
     sys.path.insert(0, str(given.emulator.absolute() / "scripts"))
     import fe_ble
     import fe_enclave
-    from fe_monitor import Monitor
 
     trial = Trial(given)
     for name in given.trials or TRIALS:
