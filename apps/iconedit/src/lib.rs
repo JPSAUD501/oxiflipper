@@ -22,7 +22,7 @@ mod write;
 
 use oxiflipper_design::{
     Action, Canvas, Content, Detail, Icon, Key, Line, List, Message, Name, Page, Picture, Question, Row, Scroll, Tabs,
-    Touch, Turn, View, step, within,
+    Touch, Turn, View, is_same_name, step, within,
 };
 use oxiflipper_kit::{
     About, Answer, App, Ask, Both, Card, Change, Group, Language, Origin, Scene, Step, Trouble, With, name_of,
@@ -149,6 +149,9 @@ enum Told {
     /// Of a save, which goes back to the formats.
     Save(Trouble),
 }
+
+/// The one of [`App::ABOUT`], from the top of the card.
+const FOLDER: &str = "/ext/apps_data/iconedit/";
 
 const TABS: [Icon; 4] = [Icon::Pencil, Icon::Play, Icon::Folder, Icon::Info];
 const DRAW: usize = 0;
@@ -295,6 +298,7 @@ impl IconEdit {
     }
 
     fn load(&mut self, file: &str, with: &mut With<'_>) -> Change {
+        let file = in_folder(file);
         if let Some((draft, name)) = Draft::at(file, with.files)
             && open(with.files, file, &mut self.album, png::is_dark).is_ok()
         {
@@ -352,6 +356,13 @@ impl IconEdit {
 
     fn target(&self, format: Format, frames: Frames) -> Target<'_> {
         Target { album: &self.album, place: self.place.as_str(), name: self.name.as_str(), format, frames }
+    }
+
+    fn ask_file(&self, words: &'static Words) -> Ask {
+        // The list opens where this picture is, or in the folder of the app.
+        let at = Line::from_format(format_args!("{FOLDER}{}{}", self.place.as_str(), self.name.as_str()));
+        let ends = &[".png", ".c", ".xbm", ".bmx"];
+        Ask::Browse { title: words.open, ends, empty: words.none_here, top: "/ext", at: Some(at) }
     }
 
     fn ask_file_name(&self, format: Format, frames: Frames, words: &'static Words) -> Change {
@@ -459,7 +470,7 @@ impl IconEdit {
             Do::New if self.is_unsaved => self.go_to(Screen::Lose { then: Then::New, selected: 0 }),
             Do::New => self.go_to(Screen::Sizes),
             Do::Open if self.is_unsaved => self.go_to(Screen::Lose { then: Then::Open, selected: 0 }),
-            Do::Open => Change::Ask(ask_file(words)),
+            Do::Open => Change::Ask(self.ask_file(words)),
             Do::Save => self.go_to(Screen::Formats { way: Way::Save, frames: self.all_frames() }),
             Do::Type => self.go_to(Screen::Formats { way: Way::Type, frames: self.all_frames() }),
             Do::Name => {
@@ -630,7 +641,7 @@ impl IconEdit {
             (_, Then::New) => self.go_to(Screen::Sizes),
             (_, Then::Open) => {
                 self.screen = Screen::Menu;
-                Change::Ask(ask_file(WORDS.of(with.language)))
+                Change::Ask(self.ask_file(WORDS.of(with.language)))
             }
         }
     }
@@ -817,8 +828,12 @@ fn parts(format: Format) -> &'static [Part] {
     }
 }
 
-fn ask_file(words: &'static Words) -> Ask {
-    Ask::File { title: words.open, ends: "", empty: words.none_yet }
+/// Where this file is in the folder of the app. The list gives the whole path of those too.
+fn in_folder(file: &str) -> &str {
+    match file.split_at_checked(FOLDER.len()) {
+        Some((folder, own)) if is_same_name(folder, FOLDER) => own,
+        _ => file,
+    }
 }
 
 impl App for IconEdit {
@@ -1220,7 +1235,7 @@ const SCENES: &[Scene] = &[
     Scene { name: "none yet", card: EMPTY, steps: &[RIGHT, RIGHT, DOWN, OK] },
     Scene {
         name: "a file that is no picture",
-        card: Card::In(&[("Notes.txt", "Buy milk")]),
+        card: Card::In(&[("notes.c", "Buy milk")]),
         steps: &[RIGHT, RIGHT, DOWN, OK, OK],
     },
     Scene {

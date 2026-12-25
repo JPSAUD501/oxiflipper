@@ -36,7 +36,7 @@ pub struct Words {
     pub save: &'static str,
     pub type_it: &'static str,
     pub name: &'static str,
-    pub none_yet: &'static str,
+    pub none_here: &'static str,
 
     pub size: &'static str,
     pub other_size: &'static str,
@@ -120,7 +120,7 @@ pub const WORDS: Both<Words> = Both {
         save: "Save",
         type_it: "Type",
         name: "Name",
-        none_yet: "Save one, and it will be here",
+        none_here: "PNG, C, XBM and BMX files show up here",
 
         size: "Size",
         other_size: "Another size",
@@ -213,7 +213,7 @@ pub const WORDS: Both<Words> = Both {
         save: "Salvar",
         type_it: "Digitar",
         name: "Nome",
-        none_yet: "Salve um, e ele vai estar aqui",
+        none_here: "Arquivos PNG, C, XBM e BMX aparecem aqui",
 
         size: "Tamanho",
         other_size: "Outro",
