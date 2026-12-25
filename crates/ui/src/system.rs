@@ -9,12 +9,14 @@ use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use crate::{
     app::{App, Change, Device, Nature},
     area::{Answer, Around, At, Card, Returned, Route, Spot, Step, To},
+    beside::Beside,
     favorites::Favorites,
     guests::Guest,
     options::Groups,
+    sdcard::{CardProblem, CardTrouble, Next, SdCard, Stand},
     settings::Settings,
     shown::Shown,
-    work::{Place, Told, Work},
+    work::{Place, Told, Work, needs_permit},
 };
 
 /// How many areas have room at once, over the first screen.
@@ -41,6 +43,13 @@ pub trait Registry: Sized + 'static {
     const CARDS: &'static [&'static Card];
 
     fn first() -> Self::First;
+    fn lasting(beside: Beside, options: &Self::Options) -> Option<Self::Work>;
+    fn does(
+        name: &str,
+        request: &Request<'_>,
+        with: &mut With<'_, '_, Self>,
+    ) -> Option<Result<Self::Work, ProblemCode>>;
+    fn gave(found: &Self::Found) -> JobFound<'_>;
 }
 
 /// One of the areas, as the system uses it.
@@ -66,6 +75,13 @@ pub trait Screens<R: Registry> {
     fn begins(&mut self, work: &R::Work);
     fn heard(&mut self, work: &R::Work, told: Told<R::Found>, with: &mut With<'_, '_, R>) -> Step;
     fn found(&self) -> JobFound<'_>;
+    fn card(&self) -> &'static Card;
+    fn stopped(&mut self, work: &R::Work, done: u32, with: &mut With<'_, '_, R>) -> Step;
+    fn beside(&self, beside: Beside) -> Option<R::Work>;
+    /// Whether this kind of work is of this area.
+    fn has(&self, work: &R::Work) -> bool;
+    fn sd_card(&mut self, card: SdCard, with: &mut With<'_, '_, R>) -> Step;
+    fn again(&mut self, with: &mut With<'_, '_, R>) -> Step;
 }
 
 /// What is at hand when something is done in an area.
@@ -120,6 +136,13 @@ pub struct System<R: Registry> {
     /// A program opened the last one, and nobody did anything on it since. The next one that a program opens takes its
     /// place, unless something would be lost with it.
     is_asked: bool,
+    /// Nobody said anything about it yet.
+    card: Option<SdCard>,
+    /// The card that was in as the last work of a screen began.
+    began_with: Option<u32>,
+    /// What the card is in the way of, and the area whose screen that is.
+    stand: Option<(Place, Stand)>,
+    lacks: Option<u64>,
     pub options: R::Options,
 }
 
@@ -132,6 +155,10 @@ impl<R: Registry> Default for System<R> {
             chain: [None; OPEN + FOLDED],
             openings: 0,
             is_asked: false,
+            card: None,
+            began_with: None,
+            stand: None,
+            lacks: None,
             options: R::Options::default(),
         }
     }
@@ -157,6 +184,19 @@ impl<R: Registry> System<R> {
             system.put(Room::Free(0), here, false);
             give(words, system);
         });
+        Stand::scenes(&mut |words, card, stand| {
+            give(words, Self { card: Some(card), stand: Some((Place::default(), stand)), ..Self::default() });
+        });
+    }
+
+    /// Of the area that does what a program asks for.
+    fn card_for(request: &Request<'_>) -> Result<&'static Card, ProblemCode> {
+        let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
+        let target = request.target();
+        let mut cards = Self::cards().filter(|card| card.operations.contains(&operation)).peekable();
+        cards.peek().ok_or(ProblemCode::Unsupported)?;
+        // Two areas may do the same, each with its own files.
+        cards.find(|card| target.is_empty() || card.opens(target)).ok_or(ProblemCode::Invalid)
     }
 
     fn links(&self) -> impl DoubleEndedIterator<Item = Link> {
@@ -168,6 +208,88 @@ impl<R: Registry> System<R> {
             Some(Link::Open(at)) if let Some((_, here)) = &self.rooms[at] => here,
             _ => &self.first,
         }
+    }
+
+    /// The areas that are open, from the one that is on down to the first screen.
+    fn all(&self) -> impl Iterator<Item = (Place, &dyn Screens<R>)> {
+        let open = self.links().rev().filter_map(|link| {
+            let Link::Open(at) = link else { return None };
+            let (opening, here) = self.rooms[at].as_ref()?;
+            Some((Place { at, opening: *opening }, here as &dyn Screens<R>))
+        });
+        open.chain([(Place::default(), &self.first as &dyn Screens<R>)])
+    }
+
+    fn at_mut(&mut self, place: Place) -> Option<(&mut dyn Screens<R>, &mut R::Options)> {
+        let here: &mut dyn Screens<R> = if place.opening == 0 {
+            &mut self.first
+        } else {
+            let (opening, here) = self.rooms.get_mut(place.at)?.as_mut()?;
+            if *opening != place.opening {
+                return None;
+            }
+            here
+        };
+        Some((here, &mut self.options))
+    }
+
+    /// What stands in for the screen that is on.
+    fn stand(&self) -> Option<&Stand> {
+        self.stand.as_ref().filter(|(place, _)| *place == self.place()).map(|(_, stand)| stand)
+    }
+
+    fn stand_mut(&mut self) -> Option<&mut Stand> {
+        let here = self.place();
+        self.stand.as_mut().filter(|(place, _)| *place == here).map(|(_, stand)| stand)
+    }
+
+    /// The area is on again after something that was over it. While the card is in its way it does not hear of that: only
+    /// what stands in for it asked for anything.
+    fn returned(&mut self, with: Returned<'_>, device: &mut Device<'_>) -> Change {
+        let Some(stand) = self.stand_mut() else {
+            let (top, options) = self.top_mut();
+            let step = top.returned(with, &mut With { options, device });
+            return self.follow_here(step, device);
+        };
+        match with {
+            Returned::NotOpened(code) => {
+                stand.refuse(code);
+                Change::Moved
+            }
+            // What was in the way is gone.
+            Returned::Answer(Answer::Deleted | Answer::Trashed(_)) => self.go_on(device),
+            Returned::Left | Returned::Answer(_) => Change::Returned,
+        }
+    }
+
+    /// The card is not in the way any more. What reads begins again by itself, and what writes waits for a key.
+    fn go_on(&mut self, device: &mut Device<'_>) -> Change {
+        self.stand = None;
+        let is_let = self.top().work().is_none_or(|work| !needs_permit(&work));
+        if is_let { Change::Returned } else { self.stop_under(device) }
+    }
+
+    /// Stops what the area still wants under what was over it.
+    fn stop_under(&mut self, device: &mut Device<'_>) -> Change {
+        let (top, options) = self.top_mut();
+        let step = top.stop(&mut With { options, device });
+        match self.follow_here(step, device) {
+            Change::Stay => Change::Returned,
+            change => change,
+        }
+    }
+
+    /// Nothing that the area showed is on this card, so it begins again, unless something would be lost with it.
+    fn begin_on_another(&mut self, device: &mut Device<'_>) -> Change {
+        let place = self.place();
+        if place.opening == 0 || self.top().is_unsaved() {
+            return self.go_on(device);
+        }
+        let name = self.top().card().name;
+        let with = &mut With { options: &mut self.options, device };
+        let Some(here) = R::Here::open(name, To::Screen(At::START), with) else { return self.go_on(device) };
+        self.stand = None;
+        self.put(Room::Last(place.at), here, self.is_asked)
     }
 
     fn top_mut(&mut self) -> (&mut dyn Screens<R>, &mut R::Options) {
@@ -282,11 +404,7 @@ impl<R: Registry> System<R> {
             Route::Use(path) => self.open_in("", To::Use(path.as_str()), false, device),
             Route::Errand(errand) => self.open_in("", To::Errand(errand), false, device),
         };
-        opened.unwrap_or_else(|code| {
-            let (top, options) = self.top_mut();
-            let step = top.returned(Returned::NotOpened(code), &mut With { options, device });
-            self.follow_here(step, device)
-        })
+        opened.unwrap_or_else(|code| self.returned(Returned::NotOpened(code), device))
     }
 
     /// For what comes by itself, which never opens another area over what the person sees.
@@ -295,6 +413,14 @@ impl<R: Registry> System<R> {
             Step::Here(change) => change,
             Step::Leave => self.leave(None, device),
             Step::Give(answer) => self.leave(Some(answer), device),
+            Step::Card(mut trouble) => {
+                if let CardTrouble { problem: CardProblem::Full(bytes), .. } = &mut trouble {
+                    *bytes = bytes.or(self.lacks);
+                }
+                self.lacks = None;
+                self.stand = Some((self.place(), Stand::new(trouble, self.began_with.is_some())));
+                Change::Opened
+            }
             Step::Go(_) => {
                 debug_assert!(false, "it goes to another area, and no key said so");
                 Change::Stay
@@ -320,9 +446,7 @@ impl<R: Registry> System<R> {
             // Whoever wanted the answer is not there any more.
             with = Returned::Left;
         }
-        let (top, options) = self.top_mut();
-        let step = top.returned(with, &mut With { options, device });
-        self.follow_here(step, device)
+        self.returned(with, device)
     }
 
     /// Says whether it opened. The file that it was about may be gone.
@@ -340,6 +464,7 @@ impl<R: Registry> System<R> {
         self.folded = [const { None }; FOLDED];
         self.chain = [None; OPEN + FOLDED];
         self.is_asked = false;
+        self.stand = None;
         match self.first.returned(Returned::Left, &mut With { options: &mut self.options, device }) {
             Step::Here(change) => change,
             _ => Change::Returned,
@@ -357,27 +482,51 @@ impl<R: Registry> App for System<R> {
     type Found = R::Found;
 
     fn nature(&self) -> Nature {
-        self.top().nature()
+        self.stand().map_or_else(|| self.top().nature(), |stand| stand.nature(self.card))
     }
 
     fn show(&self, to: &mut Shown<'_>, settings: &Settings, favorites: &Favorites) {
-        self.top().show(to, &self.options, settings, favorites);
+        match self.stand() {
+            Some(stand) => stand.show(to, self.top().card(), self.card, R::CARDS, settings.language),
+            None => self.top().show(to, &self.options, settings, favorites),
+        }
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
         self.is_asked = false;
+        let card = self.card;
+        if let Some(stand) = self.stand_mut() {
+            return match stand.touch(touch, is_ok, card, R::CARDS) {
+                Next::Here(change) => change,
+                Next::Leaves => self.stop(device),
+                Next::Goes(route) => self.follow(Step::Go(route), device),
+                Next::Again => {
+                    self.stand = None;
+                    let (top, options) = self.top_mut();
+                    let step = top.again(&mut With { options, device });
+                    self.follow_here(step, device)
+                }
+            };
+        }
         let (top, options) = self.top_mut();
         let step = top.touch(touch, is_ok, &mut With { options, device });
         self.follow(step, device)
     }
 
     fn end(&mut self, device: &mut Device<'_>) -> Change {
+        if self.stand().is_some() {
+            return Change::Stay;
+        }
         let (top, options) = self.top_mut();
         let step = top.end(&mut With { options, device });
         self.follow_here(step, device)
     }
 
     fn stop(&mut self, device: &mut Device<'_>) -> Change {
+        if self.stand().is_some() {
+            self.stand = None;
+            return if self.top().work().is_some() { self.stop_under(device) } else { Change::Returned };
+        }
         let (top, options) = self.top_mut();
         let step = top.stop(&mut With { options, device });
         self.follow_here(step, device)
@@ -388,7 +537,7 @@ impl<R: Registry> App for System<R> {
     }
 
     fn work(&self) -> Option<R::Work> {
-        self.top().work()
+        self.top().work().filter(|_| self.stand().is_none())
     }
 
     fn place(&self) -> Place {
@@ -398,7 +547,90 @@ impl<R: Registry> App for System<R> {
     }
 
     fn begins(&mut self, work: &R::Work) {
+        self.began_with = if let Some(SdCard::Ready { serial, .. }) = self.card { Some(serial) } else { None };
+        self.lacks = None;
         self.top_mut().0.begins(work);
+    }
+
+    fn stopped(&mut self, work: &R::Work, done: u32, device: &mut Device<'_>) -> Change {
+        let (top, options) = self.top_mut();
+        let step = top.stopped(work, done, &mut With { options, device });
+        self.follow_here(step, device)
+    }
+
+    fn beside(&self, beside: Beside) -> Option<(R::Work, Place)> {
+        self.all().find_map(|(place, here)| Some((here.beside(beside)?, place)))
+    }
+
+    fn lasting(&self, beside: Beside) -> Option<R::Work> {
+        R::lasting(beside, &self.options)
+    }
+
+    fn begins_beside(&mut self, work: &R::Work, place: Place) {
+        if let Some((here, _)) = self.at_mut(place) {
+            here.begins(work);
+        }
+    }
+
+    fn heard_beside(
+        &mut self,
+        work: &R::Work,
+        place: Option<Place>,
+        told: Told<R::Found>,
+        device: &mut Device<'_>,
+    ) -> Change {
+        let of_its_kind = || self.all().find(|(_, here)| here.has(work)).map(|(place, _)| place);
+        let Some(place) = place.or_else(of_its_kind) else { return Change::Stay };
+        let is_on = place == self.place() && self.stand().is_none();
+        let Some((here, options)) = self.at_mut(place) else { return Change::Stay };
+        let step = here.heard(work, told, &mut With { options, device });
+        if is_on {
+            return self.follow_here(step, device);
+        }
+        debug_assert!(matches!(step, Step::Here(_)), "it is under another screen, which does not close by itself");
+        Change::Stay
+    }
+
+    fn sd_card(&mut self, card: SdCard, device: &mut Device<'_>) -> Change {
+        let before = self.card.replace(card);
+        let on = self.place();
+        let mut step = Step::Here(Change::Stay);
+        let mut places = [None; OPEN + 1];
+        places.iter_mut().zip(self.all()).for_each(|(slot, (place, _))| *slot = Some(place));
+        for place in places.into_iter().flatten() {
+            let Some((here, options)) = self.at_mut(place) else { continue };
+            let own = here.sd_card(card, &mut With { options, device });
+            if place == on {
+                step = own;
+            }
+        }
+        let began_with = self.began_with;
+        let Some(stand) = self.stand_mut() else { return self.follow_here(step, device) };
+        let is_other = stand.hear(before, card);
+        match card {
+            SdCard::Ready { serial, .. } if stand.trouble.problem == CardProblem::Unusable => {
+                if began_with.is_some_and(|before| before != serial) {
+                    self.begin_on_another(device)
+                } else {
+                    self.go_on(device)
+                }
+            }
+            _ if is_other => Change::Opened,
+            _ => Change::Stay,
+        }
+    }
+
+    fn lacks(&mut self, bytes: u64) {
+        self.lacks = Some(bytes);
+    }
+
+    fn does(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Option<Result<R::Work, ProblemCode>> {
+        let card = Self::card_for(request).ok()?;
+        R::does(card.name, request, &mut With { options: &mut self.options, device })
+    }
+
+    fn gave<'a>(&self, found: &'a R::Found) -> JobFound<'a> {
+        R::gave(found)
     }
 
     fn heard(&mut self, work: &R::Work, told: Told<R::Found>, device: &mut Device<'_>) -> Change {
@@ -408,12 +640,7 @@ impl<R: Registry> App for System<R> {
     }
 
     fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
-        let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
-        let target = request.target();
-        let mut cards = Self::cards().filter(|card| card.operations.contains(&operation)).peekable();
-        cards.peek().ok_or(ProblemCode::Unsupported)?;
-        // Two areas may do the same, each with its own files.
-        let card = cards.find(|card| target.is_empty() || card.opens(target)).ok_or(ProblemCode::Invalid)?;
+        let card = Self::card_for(request)?;
         let room = self.room(true)?;
         let here = R::Here::ask(card.name, request, &mut With { options: &mut self.options, device })?;
         Ok(self.put(room, here, true))
@@ -508,6 +735,36 @@ macro_rules! areas {
             fn first() -> First {
                 First::$First(::core::default::Default::default())
             }
+
+            fn lasting(beside: $crate::Beside, options: &Options) -> Option<Work> {
+                let first = <$First as $crate::Area>::lasting(beside, &options.$first).map(Work::$First);
+                first$(.or_else(|| <$Name as $crate::Area>::lasting(beside, &options.$field).map(Work::$Name)))*
+            }
+
+            fn does(
+                name: &str,
+                request: &$crate::oxi::Request<'_>,
+                with: &mut $crate::With<'_, '_, Self>,
+            ) -> Option<Result<Work, $crate::oxi::ProblemCode>> {
+                match name {
+                    stringify!($first) => {
+                        let around = &mut with.around(|options| &mut options.$first);
+                        <$First as $crate::Area>::does(request, around).map(|work| work.map(Work::$First))
+                    }
+                    $(stringify!($field) => {
+                        let around = &mut with.around(|options| &mut options.$field);
+                        <$Name as $crate::Area>::does(request, around).map(|work| work.map(Work::$Name))
+                    })*
+                    _ => None,
+                }
+            }
+
+            fn gave(found: &Found) -> $crate::oxi::JobFound<'_> {
+                match found {
+                    Found::$First(found) => <$First as $crate::Area>::gave(found),
+                    $(Found::$Name(found) => <$Name as $crate::Area>::gave(found),)*
+                }
+            }
         }
     };
 
@@ -552,6 +809,13 @@ macro_rules! areas {
             fn name(&self) -> &'static str {
                 match self {
                     $(Self::$Name(work) => $crate::Work::name(work),)*
+                }
+            }
+
+            fn becomes(&self, next: &Self) -> bool {
+                match (self, next) {
+                    $((Self::$Name(work), Self::$Name(next)) => $crate::Work::becomes(work, next),)*
+                    _ => false,
                 }
             }
         }
@@ -648,7 +912,7 @@ macro_rules! areas {
             ) {
                 match self {
                     $(Self::$Name(area) => {
-                        let sight = $crate::Sight::new(&options.$field, settings, favorites, CARDS);
+                        let sight = $crate::Sight::new(&options.$field, settings, favorites, CARDS).beside(to.goes());
                         $crate::Area::show(area, &mut to.of(stringify!($field)), &sight);
                     })*
                 }
@@ -741,6 +1005,54 @@ macro_rules! areas {
             fn found(&self) -> $crate::oxi::JobFound<'_> {
                 match self {
                     $(Self::$Name(area) => $crate::Area::found(area),)*
+                }
+            }
+
+            fn card(&self) -> &'static $crate::Card {
+                match self {
+                    $(Self::$Name(_) => &<$Name as $crate::Area>::CARD,)*
+                }
+            }
+
+            fn stopped(
+                &mut self,
+                work: &Work,
+                done: u32,
+                with: &mut $crate::With<'_, '_, Areas>,
+            ) -> $crate::Step {
+                match (self, work) {
+                    $((Self::$Name(area), Work::$Name(work)) => {
+                        let around = &mut with.around(|options| &mut options.$field);
+                        $crate::Area::stopped(area, work, done, around)
+                    })*
+                    _ => $crate::Change::Stay.into(),
+                }
+            }
+
+            fn beside(&self, beside: $crate::Beside) -> Option<Work> {
+                match self {
+                    $(Self::$Name(area) => $crate::Area::beside(area, beside).map(Work::$Name),)*
+                }
+            }
+
+            fn has(&self, work: &Work) -> bool {
+                match (self, work) {
+                    $((Self::$Name(_), Work::$Name(_)) => true,)*
+                    _ => false,
+                }
+            }
+
+            fn sd_card(&mut self, card: $crate::SdCard, with: &mut $crate::With<'_, '_, Areas>) -> $crate::Step {
+                match self {
+                    $(Self::$Name(area) => {
+                        $crate::Area::sd_card(area, card, &mut with.around(|options| &mut options.$field))
+                    })*
+                }
+            }
+
+            fn again(&mut self, with: &mut $crate::With<'_, '_, Areas>) -> $crate::Step {
+                match self {
+                    $(Self::$Name(area) => $crate::Area::again(area, &mut with.around(|options| &mut options.$field)),)*
                 }
             }
         }

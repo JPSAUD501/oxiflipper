@@ -109,12 +109,18 @@ impl<A: App> Shell<A> {
     ///
     /// What [`Operation::needs_yes`](oxiflipper_protocol::oxi::Operation::needs_yes) is only done with the yes that the
     /// person gave to [`Shell::come_for`], and nothing here does it without one.
+    ///
+    /// One that has no screen begins beside whatever is open, and [`Order::beside`] says so. [`Shell::found_by`] has what it
+    /// found.
     pub fn ask(&mut self, number: u32, request: &Request<'_>, yes: Option<Yes>) -> Result<Order<A::Work>, ProblemCode> {
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
         if operation.needs_yes() && yes.and_then(|yes| yes.operation) != Some(operation) {
             return Err(ProblemCode::Refused);
         }
         let effect = operation.effect();
+        if let Some(order) = self.ask_beside(number, request, effect) {
+            return order;
+        }
         self.begin_for_program(effect, |app, device| app.ask(request, device))?;
         // It is what was asked for, and nothing stronger.
         let work = self.app.work().filter(|work| work.effect() <= effect);

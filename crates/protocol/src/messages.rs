@@ -2180,6 +2180,8 @@ pub mod oxi {
         pub retry: ProblemRetry,
         /// The job that is in the way.
         pub job: u32,
+        /// How many kilobytes more it takes, when there is no room and the device knows.
+        pub missing_kb: u32,
     }
 
     impl Write for Problem {
@@ -2187,6 +2189,7 @@ pub mod oxi {
             to.number(1, self.code as u64);
             to.number(2, self.retry as u64);
             to.number(3, u64::from(self.job));
+            to.number(5, u64::from(self.missing_kb));
         }
     }
 
@@ -2233,6 +2236,16 @@ pub mod oxi {
         Exists = 18,
         /// Too many screens are open on the device, one over the other. Go back first, and then ask again.
         TooManyOpen = 19,
+        /// There is a card, and the device cannot read it. The person has to take it out or format it.
+        CardUnreadable = 22,
+        /// The folder takes no more names, however much room the card has.
+        FolderFull = 23,
+        /// The card can be read and not be written.
+        CardLocked = 24,
+        /// A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone.
+        InTheWay = 25,
+        /// What is in the file is broken, or it is of another kind than its name says.
+        Damaged = 26,
     }
 
     impl TryFrom<Value<'_>> for ProblemCode {
@@ -2260,6 +2273,11 @@ pub mod oxi {
                 17 => Self::Failed,
                 18 => Self::Exists,
                 19 => Self::TooManyOpen,
+                22 => Self::CardUnreadable,
+                23 => Self::FolderFull,
+                24 => Self::CardLocked,
+                25 => Self::InTheWay,
+                26 => Self::Damaged,
                 _ => return Err(Broken::Value),
             })
         }

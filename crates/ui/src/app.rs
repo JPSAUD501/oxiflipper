@@ -7,9 +7,11 @@ use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 
 use crate::{
     area::Spot,
+    beside::{Beside, Goes},
     favorites::Favorites,
     guests::Guest,
     options::{Groups, NoOptions},
+    sdcard::SdCard,
     settings::Settings,
     shown::Shown,
     work::{Place, Told, Work},
@@ -23,6 +25,9 @@ pub struct Device<'a> {
     /// What the shell is to do once this touch is over.
     pub(crate) wish: &'a mut Option<Wish>,
     pub(crate) lets: &'a mut Option<bool>,
+    /// What somebody turns on or off that lasts.
+    pub(crate) turns: &'a mut Option<(Beside, bool)>,
+    pub(crate) goes: Goes,
 }
 
 impl Device<'_> {
@@ -89,6 +94,48 @@ pub trait App {
     /// What a work that it asked for says.
     fn heard(&mut self, _: &Self::Work, _: Told<Self::Found>, _: &mut Device<'_>) -> Change {
         Change::Stay
+    }
+
+    /// A work that nobody wants any more is over, after it was done this often. See
+    /// [`Area::stopped`](crate::Area::stopped).
+    fn stopped(&mut self, _: &Self::Work, _done: u32, _: &mut Device<'_>) -> Change {
+        Change::Stay
+    }
+
+    /// What an open area wants beside its screen, and whose it is. The one that is on comes first.
+    fn beside(&self, _: Beside) -> Option<(Self::Work, Place)> {
+        None
+    }
+
+    /// What this does while it is on, with the settings as they are now. There is none when no area has it.
+    fn lasting(&self, _: Beside) -> Option<Self::Work> {
+        None
+    }
+
+    /// [`App::begins`], for one beside.
+    fn begins_beside(&mut self, _: &Self::Work, _: Place) {}
+
+    /// [`App::heard`], for one beside. Without a place it is for whichever open area has that kind of work.
+    fn heard_beside(&mut self, _: &Self::Work, _: Option<Place>, _: Told<Self::Found>, _: &mut Device<'_>) -> Change {
+        Change::Stay
+    }
+
+    /// The card went in or out, or something else is known about it.
+    fn sd_card(&mut self, _: SdCard, _: &mut Device<'_>) -> Change {
+        Change::Stay
+    }
+
+    /// So many bytes more are needed for what the work that goes on saves. It fails after this.
+    fn lacks(&mut self, _bytes: u64) {}
+
+    /// The work for an operation that has no screen, or none when it has one: see [`App::ask`].
+    fn does(&mut self, _: &Request<'_>, _: &mut Device<'_>) -> Option<Result<Self::Work, ProblemCode>> {
+        None
+    }
+
+    /// What such a work gave, for the program.
+    fn gave<'a>(&self, _: &'a Self::Found) -> JobFound<'a> {
+        JobFound::Unknown
     }
 
     /// Does what a program asks for by the name of the operation, on the screen that shows it. That screen wants the work

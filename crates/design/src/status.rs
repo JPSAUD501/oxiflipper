@@ -39,10 +39,18 @@ pub enum Mark {
     Connected,
     /// The card is being read, and is not to be taken out.
     Reading,
+    /// There are 5 V on the header.
+    FiveVolts,
+    /// It says where it is to whoever looks for it.
+    Beacon,
+    /// A radio listens beside what the screen is about.
+    Listening,
+    /// The place is read from a GPS.
+    Gps,
 }
 
 impl Mark {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 11] = [
         Self::Waiting,
         Self::OpenWhileLocked,
         Self::Locked,
@@ -50,6 +58,10 @@ impl Mark {
         Self::Silent,
         Self::Connected,
         Self::Reading,
+        Self::FiveVolts,
+        Self::Beacon,
+        Self::Listening,
+        Self::Gps,
     ];
 
     const fn drawing(self) -> &'static Drawing<'static> {
@@ -61,6 +73,10 @@ impl Mark {
             Self::Silent => &SILENT,
             Self::Connected => &CONNECTED,
             Self::Reading => &READING,
+            Self::FiveVolts => &FIVE_VOLTS,
+            Self::Beacon => &BEACON,
+            Self::Listening => &LISTENING,
+            Self::Gps => &GPS,
         }
     }
 }
@@ -107,6 +123,12 @@ const NO_CARD: Drawing<'static> =
 const CONNECTED: Drawing<'static> = drawing!("..#.." "..##." "#.#.#" ".###." "#.#.#" "..##." "..#..");
 const READING: Drawing<'static> =
     drawing!("####...." "#..##..." "#...#.#." "#...#.##" "#...#.#." "#...#..." "#####...");
+const FIVE_VOLTS: Drawing<'static> =
+    drawing!("###.#...#" "#...#...#" "##..#...#" "..#.#...#" "..#..#.#." "#.#..#.#." ".#....#..");
+const BEACON: Drawing<'static> =
+    drawing!(".#...#." "#..#..#" "#.###.#" "#..#..#" ".#.#.#." "...#..." "..###..");
+const LISTENING: Drawing<'static> = drawing!(".###." "#...#" "#.#.#" "..#.#" ".#..#" "...#." "..#..");
+const GPS: Drawing<'static> = drawing!(".###." "#####" "##.##" "#####" ".###." ".###." "..#..");
 /// It is this small so that the title keeps its room.
 const SILENT: Drawing<'static> = drawing!("...#...." "..##...." "####.#.#" "####..#." "####.#.#" "..##...." "...#....");
 /// It has a clear edge of its own, and the charge shows on both sides of it.
@@ -131,6 +153,9 @@ impl Status<'_> {
     fn width_of(&self, shown: Shown) -> i32 {
         let time = if shown.has_time { Weight::Regular.width(self.time) + GAP } else { 0 };
         let marks = self.marks[..shown.marks].iter().map(|mark| mark.drawing().width() + GAP).sum::<i32>();
+        if !shown.has_time && shown.marks == 0 && self.battery.width() == 0 {
+            return 0;
+        }
         1 + self.battery.width() + time + if shown.marks > 0 { marks + 1 } else { 0 } + 2 * self.edge()
     }
 
@@ -144,7 +169,10 @@ impl Status<'_> {
     /// Beside a title, when this much is left for it, with the air between the two.
     pub(crate) fn width(&self, room: i32) -> i32 {
         const AIR: i32 = 6;
-        self.width_of(self.fitted(room - AIR)) + AIR
+        match self.width_of(self.fitted(room - AIR)) {
+            0 => 0,
+            width => width + AIR,
+        }
     }
 
     /// Over a picture that has the whole display. It clears its own place.
