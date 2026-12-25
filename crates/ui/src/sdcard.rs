@@ -64,7 +64,8 @@ pub const fn card_code(error: Error) -> ProblemCode {
         Error::NotFound | Error::NotAFolder | Error::IsAFolder | Error::BadName => ProblemCode::NotFound,
         Error::Exists => ProblemCode::Exists,
         Error::Changed => ProblemCode::Changed,
-        Error::NotEmpty | Error::Protected | Error::Inside | Error::TooLarge => ProblemCode::Failed,
+        Error::Protected => ProblemCode::Protected,
+        Error::NotEmpty | Error::Inside | Error::TooLarge => ProblemCode::Failed,
     }
 }
 
@@ -96,6 +97,11 @@ impl CardTrouble {
             _ => return None,
         };
         Some(problem.into())
+    }
+
+    /// How many bytes more it takes, which a card that is full says.
+    pub fn lacking(self, bytes: u64) -> Self {
+        Self { problem: CardProblem::Full(Some(bytes)), ..self }
     }
 
     /// What the screen is about, when that is not the area itself.

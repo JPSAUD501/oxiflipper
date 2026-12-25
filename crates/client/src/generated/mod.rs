@@ -16,7 +16,7 @@ pub mod pb_system;
 /// The name of each operation, and the JSON of what an agent reads about it: `name`, `description`, `effect`,
 /// `longestMs` for a job, `isPlanned` for one that no firmware does yet, `tool` for one that a model gets,
 /// `inputSchema` and `outputSchema`.
-pub const OPERATIONS: [(&str, &str); 90] = [
+pub const OPERATIONS: [(&str, &str); 99] = [
     ("hello", include_str!("schemas/hello.json")),
     ("pair", include_str!("schemas/pair.json")),
     ("status", include_str!("schemas/status.json")),
@@ -32,6 +32,15 @@ pub const OPERATIONS: [(&str, &str); 90] = [
     ("tag.read", include_str!("schemas/tag.read.json")),
     ("signal.send", include_str!("schemas/signal.send.json")),
     ("card.format", include_str!("schemas/card.format.json")),
+    ("file.find", include_str!("schemas/file.find.json")),
+    ("file.tree", include_str!("schemas/file.tree.json")),
+    ("file.copy", include_str!("schemas/file.copy.json")),
+    ("file.move", include_str!("schemas/file.move.json")),
+    ("file.unpack", include_str!("schemas/file.unpack.json")),
+    ("file.delete", include_str!("schemas/file.delete.json")),
+    ("trash.list", include_str!("schemas/trash.list.json")),
+    ("trash.restore", include_str!("schemas/trash.restore.json")),
+    ("trash.empty", include_str!("schemas/trash.empty.json")),
     ("app.get", include_str!("schemas/app.get.json")),
     ("app.install", include_str!("schemas/app.install.json")),
     ("app.delete", include_str!("schemas/app.delete.json")),
@@ -179,7 +188,7 @@ pub const TOOLS: [(&str, &str); 17] = [
 ];
 
 /// Why something was not done, and what a person or a model reads about it.
-pub const PROBLEMS: [(&str, &str); 24] = [
+pub const PROBLEMS: [(&str, &str); 25] = [
     ("UNSUPPORTED", "This device does not know the operation, or cannot do it yet."),
     ("NOT_PAIRED", "Nobody paired this program. Ask with \"pair\"."),
     ("REFUSED", "The person said no. Do not ask again, unless the person says so."),
@@ -216,4 +225,5 @@ pub const PROBLEMS: [(&str, &str); 24] = [
         "A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone.",
     ),
     ("DAMAGED", "What is in the file is broken, or it is of another kind than its name says."),
+    ("PROTECTED", "The file says that it is only for reading."),
 ];

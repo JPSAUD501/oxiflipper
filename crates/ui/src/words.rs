@@ -47,12 +47,13 @@ pub mod common {
     pub const SEND: Both = Both("Send", "Enviar");
     /// What Back does while something goes on.
     pub const STOP: Both = Both("Stop", "Parar");
+    pub const TRY_AGAIN: Both = Both("Try again", "Repetir");
+    pub const CLOSE: Both = Both("Close", "Fechar");
     pub const NEVER: Both = Both("Never", "Nunca");
     pub const NO: Both = Both("No", "Não");
     pub const KEEP: Both = Both("Keep", "Manter");
     pub const ALLOW: Both = Both("Allow", "Permitir");
     pub const DETAILS: Both = Both("Details", "Detalhes");
-    pub const TRY_AGAIN: Both = Both("Try again", "Repetir");
     /// What stands in the place of what is on its way.
     pub const OPENING: Both = Both("Opening", "Abrindo");
     pub const ALLOWED: Both = Both("Allowed", "Permitido");

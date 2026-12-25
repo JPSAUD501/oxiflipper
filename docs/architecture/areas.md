@@ -99,7 +99,7 @@ What one work finds and the next one needs can be too large for a screen: the 1,
 
 [`Rooms`](../../crates/ui/src/work.rs) has one for each area that can be open, and `Order::place` says which one a work has. It is empty when another area opened there. So an area that is still under another one finds what it had when the person comes back.
 
-At most three areas are open over the first screen. In RAM that is 12 KB at most for their screens and 15 KB for what they hold. With what is there now it is 11,256 and 13,512 bytes, and in the firmware, where the largest areas are not shown yet, almost nothing (measured with the compiler for the chip, December 2026). The rooms belong in the [arena](modules.md#memory), with whoever does the work. Nothing in the firmware has them yet.
+At most three areas are open over the first screen. In RAM that is 12 KB at most for their screens and 15 KB for what they hold. With what is there now it is 11,736 and 15,144 bytes, and in the firmware, where the largest areas are not shown yet, almost nothing (measured with the compiler for the chip, December 2026). The rooms belong in the [arena](modules.md#memory), with whoever does the work. Nothing in the firmware has them yet.
 
 ## Another area
 
@@ -120,7 +120,7 @@ An area knows no other one. It gives `Step::Go` with what it wants, and hears wi
 | `TakeOver`: something else uses what this area needs | `Yes`, once it is free |
 | `PickMod`: a mod or a script among the mods, for a favorite or an arrow | `Picked`, with what leads to it |
 
-`Returned::Left` is a no to any of them: the person left things as they were. The question, the result and the reason of a failure are screens of the area that does the errand. So whoever asks has none of its own, and only changes its list. `areas/files` does `Pick` today, `areas/connection` does `TakeOver`, and `areas/mods` does `PickMod`. Until some area takes one of the others, it is `NotOpened`.
+`Returned::Left` is a no to any of them: the person left things as they were. The question, the result and the reason of a failure are screens of the area that does the errand. So whoever asks has none of its own, and only changes its list. `areas/files` does all of them but two: `areas/connection` does `TakeOver`, and `areas/mods` does `PickMod`.
 
 **A mod opens in one place.** The menu, the files, an arrow and a favorite all lead to `areas/mods`: with `Route::File` for a file, and with the spot `mods.open` about its id for one that is on the card. Whether the person trusts it, whether a script has to end first and why it does not run are asked and said there, and nobody else has a screen for that. The work of that screen goes on until the mod closes. The mod has the display meanwhile, and the person comes back to where they opened it.
 

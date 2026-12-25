@@ -1065,7 +1065,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 session.writing.take_if(|_| !main.has_next);
                 return Ok(Heard::Done);
             }
-            Some(_) if matches!(meaning.area, Area::Storage | Area::Backup) => {
+            Some(_) if matches!(meaning.area, Area::Storage | Area::Files | Area::Backup) => {
                 self.interrupt_file(index)?;
                 return Ok(Heard::Again);
             }
@@ -1384,7 +1384,16 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::FieldSet(_)
             | Request::UsbLook
             | Request::UsbSet(_)
-            | Request::CardFollow(_) => {
+            | Request::CardFollow(_)
+            | Request::FileFind(_)
+            | Request::FileTree(_)
+            | Request::FileCopy(_)
+            | Request::FileMove(_)
+            | Request::FileUnpack(_)
+            | Request::FileDelete(_)
+            | Request::TrashList(_)
+            | Request::TrashRestore(_)
+            | Request::TrashEmpty(_) => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };
@@ -1539,6 +1548,7 @@ pub(crate) const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::CardUnreadable
         | ProblemCode::Full
         | ProblemCode::FolderFull
+        | ProblemCode::Protected
         | ProblemCode::CardLocked
         | ProblemCode::InTheWay
         | ProblemCode::Damaged => ProblemRetry::AfterChange,

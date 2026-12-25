@@ -1,6 +1,6 @@
 [package]
 name = "oxiflipper-hash"
-description = "SHA-256, small enough for the chip"
+description = "SHA-256 and MD5, small enough for the chip"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dev-dependencies]
+md5 = { version = "0.8", default-features = false }
 proptest.workspace = true
 sha2 = { version = "0.11", default-features = false }
 

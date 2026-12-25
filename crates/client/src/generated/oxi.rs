@@ -1748,6 +1748,178 @@ impl SettingCounts {
         }
     }
 }
+/// As many as there is room for in one answer.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FileRows {
+    /// One to a line: when it was last changed, its size in bytes or "folder", and its path, with a space between them. As in
+    /// "2026-12-25T14:30 1204 /ext/subghz/gate.sub". A path can have spaces.
+    #[prost(string, tag = "1")]
+    pub rows: ::prost::alloc::string::String,
+    /// Ask again with this number in `from` for those that come after. 0 when these were the last ones.
+    #[prost(uint32, tag = "2")]
+    pub next: u32,
+}
+/// Looks for files and folders by a part of their name. Upper and lower case are the same, and so is a letter with an accent
+/// and without it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FileFind {
+    #[prost(string, tag = "1")]
+    pub text: ::prost::alloc::string::String,
+    /// It looks in this folder and in all that are in it. Without one, on the whole card.
+    #[prost(string, tag = "2")]
+    pub folder: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "3")]
+    pub from: u32,
+}
+/// Lists a folder with all that is in it, however deep.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FileTree {
+    #[prost(string, tag = "1")]
+    pub folder: ::prost::alloc::string::String,
+    /// 1 is what is right in it. 0 has no end.
+    #[prost(uint32, tag = "2")]
+    pub depth: u32,
+    #[prost(uint32, tag = "3")]
+    pub from: u32,
+}
+/// Copies a file, or a folder with all that is in it. When it stops halfway, nothing of the copy is left.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FileCopy {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// The whole path of the copy, with its name.
+    #[prost(string, tag = "2")]
+    pub to: ::prost::alloc::string::String,
+    #[prost(enumeration = "OnTaken", tag = "3")]
+    pub on_taken: i32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FileCopyResult {
+    /// Where the copy is.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+/// Puts a file or a folder in another place, or gives it another name. The mark of a favorite goes with it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FileMove {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// The whole path that it gets, with its name.
+    #[prost(string, tag = "2")]
+    pub to: ::prost::alloc::string::String,
+    #[prost(enumeration = "OnTaken", tag = "3")]
+    pub on_taken: i32,
+    /// When there is a folder with that name, what is in this one goes into it. A file whose name is taken there gets a number.
+    #[prost(bool, tag = "4")]
+    pub merge: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FileMoveResult {
+    /// Where it is now.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// How many got a number when two folders became one.
+    #[prost(uint32, tag = "2")]
+    pub renamed: u32,
+}
+/// Takes the files out of a .tar archive.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FileUnpack {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// The folder for them, which must not be there yet.
+    #[prost(string, tag = "2")]
+    pub to: ::prost::alloc::string::String,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FileUnpackResult {
+    #[prost(uint32, tag = "1")]
+    pub files: u32,
+}
+/// Deletes a file, or a folder with all that is in it. It goes to the trash, from where "trash.restore" brings it back. Say
+/// `for_good` only when the person wants it gone.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FileDelete {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// It does not go to the trash, and there is no way back. Without this, something that is too large for the trash is
+    /// answered with UNSUPPORTED.
+    #[prost(bool, tag = "2")]
+    pub for_good: bool,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FileDeleteResult {
+    /// Its number in the trash. 0 when it is gone for good.
+    #[prost(uint32, tag = "1")]
+    pub number: u32,
+}
+/// Lists what is in the trash, the last thing first. A row has the number for "trash.restore", when it was deleted, its size in
+/// bytes or "?", and the path that it had.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TrashList {
+    #[prost(uint32, tag = "1")]
+    pub from: u32,
+}
+/// Puts something from the trash back where it was. When its name is taken there by now, it gets a number.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TrashRestore {
+    #[prost(uint32, tag = "1")]
+    pub number: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TrashRestoreResult {
+    /// Where it is now.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+/// Deletes one thing in the trash for good, or all of them.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TrashEmpty {
+    /// 0 is all of them.
+    #[prost(uint32, tag = "1")]
+    pub number: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TrashEmptyResult {
+    #[prost(uint32, tag = "1")]
+    pub freed_kilobytes: u32,
+    /// How many things are still in the trash.
+    #[prost(uint32, tag = "2")]
+    pub left: u32,
+}
+/// What to do when something has that name already.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum OnTaken {
+    /// Nothing changes, and the answer is EXISTS.
+    Refuse = 0,
+    /// It gets the next free name, such as "gate 2.sub". The answer has it.
+    Number = 1,
+    /// What was there goes to the trash.
+    Replace = 2,
+}
+impl OnTaken {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Refuse => "REFUSE",
+            Self::Number => "NUMBER",
+            Self::Replace => "REPLACE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "REFUSE" => Some(Self::Refuse),
+            "NUMBER" => Some(Self::Number),
+            "REPLACE" => Some(Self::Replace),
+            _ => None,
+        }
+    }
+}
 /// Says whether this Flipper can be found, and what it sends for that.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FindRead {}
@@ -3313,7 +3485,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -3351,6 +3523,24 @@ pub mod request {
         SignalSend(super::SignalSend),
         #[prost(message, tag = "15")]
         CardFormat(super::CardFormat),
+        #[prost(message, tag = "20")]
+        FileFind(super::FileFind),
+        #[prost(message, tag = "21")]
+        FileTree(super::FileTree),
+        #[prost(message, tag = "22")]
+        FileCopy(super::FileCopy),
+        #[prost(message, tag = "23")]
+        FileMove(super::FileMove),
+        #[prost(message, tag = "24")]
+        FileUnpack(super::FileUnpack),
+        #[prost(message, tag = "25")]
+        FileDelete(super::FileDelete),
+        #[prost(message, tag = "26")]
+        TrashList(super::TrashList),
+        #[prost(message, tag = "27")]
+        TrashRestore(super::TrashRestore),
+        #[prost(message, tag = "28")]
+        TrashEmpty(super::TrashEmpty),
         #[prost(message, tag = "60")]
         AppGet(super::AppGet),
         #[prost(message, tag = "61")]
@@ -3627,6 +3817,8 @@ pub mod problem {
         InTheWay = 25,
         /// What is in the file is broken, or it is of another kind than its name says.
         Damaged = 26,
+        /// The file says that it is only for reading.
+        Protected = 27,
     }
     impl Code {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -3660,6 +3852,7 @@ pub mod problem {
                 Self::CardLocked => "CARD_LOCKED",
                 Self::InTheWay => "IN_THE_WAY",
                 Self::Damaged => "DAMAGED",
+                Self::Protected => "PROTECTED",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -3690,6 +3883,7 @@ pub mod problem {
                 "CARD_LOCKED" => Some(Self::CardLocked),
                 "IN_THE_WAY" => Some(Self::InTheWay),
                 "DAMAGED" => Some(Self::Damaged),
+                "PROTECTED" => Some(Self::Protected),
                 _ => None,
             }
         }
@@ -3875,7 +4069,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335"
+            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -3889,6 +4083,24 @@ pub mod job {
             SignalSend(super::super::SignalSendResult),
             #[prost(message, tag = "15")]
             CardFormat(super::super::CardFormatResult),
+            #[prost(message, tag = "20")]
+            FileFind(super::super::FileRows),
+            #[prost(message, tag = "21")]
+            FileTree(super::super::FileRows),
+            #[prost(message, tag = "22")]
+            FileCopy(super::super::FileCopyResult),
+            #[prost(message, tag = "23")]
+            FileMove(super::super::FileMoveResult),
+            #[prost(message, tag = "24")]
+            FileUnpack(super::super::FileUnpackResult),
+            #[prost(message, tag = "25")]
+            FileDelete(super::super::FileDeleteResult),
+            #[prost(message, tag = "26")]
+            TrashList(super::super::FileRows),
+            #[prost(message, tag = "27")]
+            TrashRestore(super::super::TrashRestoreResult),
+            #[prost(message, tag = "28")]
+            TrashEmpty(super::super::TrashEmptyResult),
             #[prost(message, tag = "60")]
             AppGet(super::super::AppGetResult),
             #[prost(message, tag = "61")]

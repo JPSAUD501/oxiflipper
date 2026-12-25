@@ -13,8 +13,9 @@ use oxiflipper_files::Place as InFile;
 use oxiflipper_infrared::{Message, Protocol};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, ScreenContent, SignalSend, TagRead};
 use oxiflipper_ui::{
-    App, Around, BadCard, Beside, By, Change, Device, Ending, Favorites, Language, Nature, NoOptions, Order, Permit,
-    Place, Says, SdCard, Settings, Shell, Shown, Spot, Told, Work as _, settings::LockAfter,
+    App, Around, BadCard, Beside, By, Change, Device, Ending, Favorites, Kinds, Language, Nature, NoOptions, Order,
+    Permit, Place, Says, SdCard, Settings, Shell, Shown, Spot, Told, Work as _,
+    settings::{self, LockAfter},
 };
 
 /// The areas, where a program can also open the scene that is next. No real one has works beside its screen yet, so all of
@@ -131,7 +132,13 @@ impl App for Stage {
 }
 
 fn look_in(folder: &str) -> Work {
-    Work::Files(files::Work::List { folder: Line::of(folder) })
+    let show = files::Show {
+        order: settings::Order::FoldersFirst,
+        hidden: false,
+        files: Kinds::none(),
+        without: Line::default(),
+    };
+    Work::Files(files::Work::List { folder: Line::of(folder), from: files::From::Start, show })
 }
 
 /// The same numbers every time.
@@ -301,7 +308,13 @@ impl Play {
             return Some(self.random.one(&endings));
         }
         let found = match work {
-            Work::Files(_) => Found::Files(files::Found { name: Line::of("TV.ir"), is_folder: chance == 1 }),
+            Work::Files(files::Work::Weigh { .. }) => {
+                Found::Files(files::Found::Weighed { is_folder: false, has_something: false, fits_trash: chance == 1 })
+            }
+            Work::Files(_) if chance == 2 => Found::Files(files::Found::Window { first: 0, total: 1, at: 0 }),
+            Work::Files(_) => {
+                Found::Files(files::Found::Row { name: Line::of("TV.ir"), is_folder: chance == 1, id: 1 })
+            }
             Work::Infrared(infrared::Work::Learn) => {
                 let message = Message::new(Protocol::Nec, 4, chance).expect("it fits");
                 Found::Infrared(infrared::Found::Heard(infrared::Heard::Known(message)))
@@ -454,7 +467,7 @@ impl Play {
     /// All that the person reads, and where. The same area may be open twice, and all folders open with the same words.
     fn read(&mut self) -> String {
         let folder = match self.shell.app().work() {
-            Some(Work::Files(files::Work::List { folder })) => folder,
+            Some(Work::Files(files::Work::List { folder, .. })) => folder,
             _ => Line::default(),
         };
         let place = (self.shell.app().place(), folder);

@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What the screens want done with the card, and what comes of it, as values.
+
+use oxiflipper_design::{Line, Text};
+use oxiflipper_protocol::oxi::{Effect, OnTaken};
+use oxiflipper_storage::{Info, Stamp};
+use oxiflipper_trash::{Kept, Measured};
+use oxiflipper_ui::{Kinds, settings::Order};
+
+use crate::rows::{From, Rows, Window};
+
+/// How many bytes of a file come at a time.
+pub(crate) const PIECE: usize = 200;
+
+/// The longest word that a search is for, in bytes.
+pub(crate) const WORD: usize = 64;
+
+/// How many bytes one answer to a program has for its rows, as the protocol says.
+pub(crate) const ANSWER: usize = 400;
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the paths in")]
+pub enum Work {
+    /// Gives a [`Found::Window`], and then each [`Found::Row`] of it.
+    List {
+        folder: Line,
+        from: From,
+        show: Show,
+    },
+    /// The things in the trash around this row, the last one first.
+    Trash {
+        row: usize,
+    },
+    /// Gives each thing whose name has this in it. What it found is held for [`Work::FoundAgain`].
+    Find {
+        word: Text<WORD>,
+        folder: Line,
+        hidden: bool,
+    },
+    /// What the last search found and is still there.
+    FoundAgain,
+    /// A few rows for a program.
+    Answer {
+        about: About,
+        from: u32,
+    },
+    /// A part of a file, from this byte on.
+    Read {
+        path: Line,
+        from: u32,
+        length: u32,
+    },
+    /// All that there is to know about something. What is in the trash has a number.
+    Details {
+        path: Line,
+        id: Option<u32>,
+    },
+    /// What the question before something is deleted has to know.
+    Weigh {
+        path: Line,
+    },
+
+    MakeFolder {
+        path: Line,
+    },
+    /// Another name, another place, or both.
+    Move {
+        from: Line,
+        to: Line,
+        parts: Parts,
+        on_taken: OnTaken,
+        merges: bool,
+    },
+    Copy {
+        from: Line,
+        to: Line,
+        parts: Parts,
+        on_taken: OnTaken,
+    },
+    Unpack {
+        from: Line,
+        to: Line,
+    },
+    ToTrash {
+        path: Line,
+        parts: Parts,
+        favorite: Option<u32>,
+    },
+    Restore {
+        id: u32,
+    },
+    Delete {
+        path: Line,
+        parts: Parts,
+    },
+    /// One thing in the trash, for good.
+    Remove {
+        id: u32,
+    },
+    Empty,
+}
+
+/// See [`Thing::parts`](oxiflipper_ui::Thing::parts).
+pub type Parts = &'static [&'static str];
+
+/// Which things of a folder are in its list.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Show {
+    pub order: Order,
+    pub hidden: bool,
+    /// Folders are always in it.
+    pub files: Kinds,
+    /// All but this one, because a folder cannot go into itself.
+    pub without: Line,
+}
+
+/// What a program asked for a list of.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
+pub enum About {
+    Find { word: Text<WORD>, folder: Line },
+    Tree { folder: Line, depth: u32 },
+    Trash,
+}
+
+impl oxiflipper_ui::Work for Work {
+    fn effect(&self) -> Effect {
+        match self {
+            Self::List { .. }
+            | Self::Trash { .. }
+            | Self::Find { .. }
+            | Self::FoundAgain
+            | Self::Answer { .. }
+            | Self::Read { .. }
+            | Self::Details { .. }
+            | Self::Weigh { .. } => Effect::Reads,
+            // What was deleted can come back, so to the trash is only another place.
+            Self::MakeFolder { .. }
+            | Self::Move { .. }
+            | Self::Copy { .. }
+            | Self::Unpack { .. }
+            | Self::ToTrash { .. }
+            | Self::Restore { .. } => Effect::Changes,
+            Self::Delete { .. } | Self::Remove { .. } | Self::Empty => Effect::Replaces,
+        }
+    }
+
+    fn name(&self) -> &'static str {
+        match self {
+            Self::List { .. } => "files.list",
+            Self::Trash { .. } => "files.trash",
+            Self::Find { .. } | Self::FoundAgain => "files.find",
+            Self::Answer { .. } => "files.answer",
+            Self::Read { .. } => "files.read",
+            Self::Details { .. } => "files.details",
+            Self::Weigh { .. } => "files.weigh",
+            Self::MakeFolder { .. } => "files.new_folder",
+            Self::Move { .. } => "files.move",
+            Self::Copy { .. } => "files.copy",
+            Self::Unpack { .. } => "files.unpack",
+            Self::ToTrash { .. } => "files.to_trash",
+            Self::Restore { .. } => "files.restore",
+            Self::Delete { .. } | Self::Remove { .. } => "files.delete",
+            Self::Empty => "files.empty_trash",
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the paths in")]
+pub enum Found {
+    /// The rows that come are from this one on, of so many. `at` is where the place is that the work looked for.
+    Window {
+        first: usize,
+        total: usize,
+        at: usize,
+    },
+    /// Its name, or its path in what was found and in the trash.
+    Row {
+        name: Line,
+        is_folder: bool,
+        id: u32,
+    },
+    /// More was found than there is room for.
+    More,
+    /// How much there is in the trash.
+    Trash {
+        things: u32,
+        bytes: u64,
+    },
+    /// One row for a program.
+    Told {
+        path: Line,
+        when: Option<Stamp>,
+        size: Size,
+        id: u32,
+    },
+    /// Where a program goes on after the rows that it got.
+    Next(u32),
+    /// How long the file is.
+    Length(u32),
+    Bytes {
+        at: u32,
+        bytes: [u8; PIECE],
+        count: u8,
+    },
+    Info(Info),
+    /// How much there is in the folder until now.
+    Measured(Measured),
+    Md5([u8; 16]),
+    Kept(Kept),
+    Weighed {
+        is_folder: bool,
+        has_something: bool,
+        fits_trash: bool,
+    },
+    /// The name is taken, and this path is free.
+    Free(Line),
+    /// Where it is now.
+    Now {
+        path: Line,
+        is_folder: bool,
+        favorite: Option<u32>,
+    },
+    /// Its number in the trash.
+    Trashed(u32),
+    /// So many bytes more are needed on the card.
+    Missing(u64),
+    /// How many got a number when two folders became one, or how many files came out of an archive.
+    Count(u32),
+    /// What went for good, and how many things are still in the trash.
+    Freed {
+        bytes: u64,
+        left: u32,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Size {
+    Folder,
+    Bytes(u64),
+    /// A thing in the trash without a record.
+    Unknown,
+}
+
+/// What the works of this area keep.
+#[derive(Default)]
+pub struct Held {
+    /// Of the list that was read last, and its folder.
+    pub(crate) window: Window,
+    pub(crate) folder: Line,
+    /// What the last search found, to have it again on the way back from one of them.
+    pub(crate) found: Rows,
+}
+
+/// One row of an answer to a program: see `FileRows` in the protocol.
+pub(crate) fn told(path: &str, when: Option<Stamp>, size: Size, id: u32) -> Text<{ ANSWER }> {
+    use core::fmt::Write as _;
+    let mut row = Text::default();
+    if id > 0 {
+        let _ = write!(row, "{id} ");
+    }
+    let Stamp { year, month, day, hour, minute, .. } = when.unwrap_or(Stamp::EARLIEST);
+    let _ = write!(row, "{year}-{month:02}-{day:02}T{hour:02}:{minute:02} ");
+    let _ = match size {
+        Size::Folder => write!(row, "folder {path}"),
+        Size::Bytes(bytes) => write!(row, "{bytes} {path}"),
+        Size::Unknown => write!(row, "? {path}"),
+    };
+    row
+}

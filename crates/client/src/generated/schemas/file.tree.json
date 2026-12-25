@@ -1,0 +1,52 @@
+{
+  "name": "file.tree",
+  "description": "Lists a folder with all that is in it, however deep.",
+  "effect": "READS",
+  "longestMs": 120000,
+  "isPlanned": true,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "folder": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "depth": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "1 is what is right in it. 0 has no end."
+      },
+      "from": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "folder"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "rows": {
+        "type": "string",
+        "maxLength": 400,
+        "description": "One to a line: when it was last changed, its size in bytes or \"folder\", and its path, with a space between them. As in \"2026-12-25T14:30 1204 /ext/subghz/gate.sub\". A path can have spaces."
+      },
+      "next": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+      }
+    },
+    "required": [
+      "rows",
+      "next"
+    ]
+  }
+}

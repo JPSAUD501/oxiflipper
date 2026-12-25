@@ -32,6 +32,7 @@ device-lint = [
     "--package=oxiflipper-st25r3916",
     "--package=oxiflipper-storage",
     "--package=oxiflipper-subghz",
+    "--package=oxiflipper-trash",
     "--package=oxiflipper-turns",
     "--package=oxiflipper-u2f",
     "--package=oxiflipper-update",

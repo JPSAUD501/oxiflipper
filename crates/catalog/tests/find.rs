@@ -108,16 +108,15 @@ impl World<'_> {
             };
             let mut found = Vec::new();
             let ending = match &order.work {
-                Work::Files(files::Work::List { folder }) => {
+                Work::Files(files::Work::List { folder, show, .. }) => {
                     let folder = folder.as_str().trim_start_matches("/ext").trim_start_matches('/');
-                    found.extend(
-                        self.room
-                            .parts
-                            .card
-                            .names(folder)
-                            .iter()
-                            .map(|name| Found::Files(files::Found { name: Line::of(name), is_folder: false })),
-                    );
+                    let mut names = self.room.parts.card.names(folder);
+                    names.retain(|name| show.files.have(name));
+                    names.sort();
+                    let rows =
+                        names.iter().map(|name| files::Found::Row { name: Line::of(name), is_folder: false, id: 0 });
+                    let window = files::Found::Window { first: 0, total: names.len(), at: 0 };
+                    found.extend([window].into_iter().chain(rows).map(Found::Files));
                     Some(Ending::Done)
                 }
                 Work::Find(work) => {

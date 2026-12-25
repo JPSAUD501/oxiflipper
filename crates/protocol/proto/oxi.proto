@@ -27,6 +27,7 @@ import "oxi_card.proto";
 import "oxi_connection.proto";
 import "oxi_debug.proto";
 import "oxi_device.proto";
+import "oxi_files.proto";
 import "oxi_find.proto";
 import "oxi_login.proto";
 import "oxi_options.proto";
@@ -64,6 +65,15 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
+    FileFind file_find = 20;
+    FileTree file_tree = 21;
+    FileCopy file_copy = 22;
+    FileMove file_move = 23;
+    FileUnpack file_unpack = 24;
+    FileDelete file_delete = 25;
+    TrashList trash_list = 26;
+    TrashRestore trash_restore = 27;
+    TrashEmpty trash_empty = 28;
     AppGet app_get = 60;
     AppInstall app_install = 61;
     AppDelete app_delete = 62;
@@ -222,6 +232,8 @@ message Problem {
     IN_THE_WAY = 25;
     // What is in the file is broken, or it is of another kind than its name says.
     DAMAGED = 26;
+    // The file says that it is only for reading.
+    PROTECTED = 27;
   }
   enum Retry {
     // Asking again brings the same answer.
@@ -327,6 +339,15 @@ message Job {
       TagReadResult tag_read = 13;
       SignalSendResult signal_send = 14;
       CardFormatResult card_format = 15;
+      FileRows file_find = 20;
+      FileRows file_tree = 21;
+      FileCopyResult file_copy = 22;
+      FileMoveResult file_move = 23;
+      FileUnpackResult file_unpack = 24;
+      FileDeleteResult file_delete = 25;
+      FileRows trash_list = 26;
+      TrashRestoreResult trash_restore = 27;
+      TrashEmptyResult trash_empty = 28;
       AppGetResult app_get = 60;
       AppInstallResult app_install = 61;
       AppDeleteResult app_delete = 62;

@@ -183,7 +183,7 @@ const LAMPS: [(Both, Lamp); 10] = [
     (Both("Magenta", "Magenta"), steady(255, 0, 255)),
     (Both("White", "Branco"), steady(255, 255, 255)),
     (Both("Blink red", "Pisca verm."), blinks(255, 0, 0)),
-    (Both("Blink green", "Pisca verde"), blinks(0, 255, 0)),
+    (Both("Blink green", "Pisca verd."), blinks(0, 255, 0)),
     (Both("Blink blue", "Pisca azul"), blinks(0, 0, 255)),
 ];
 

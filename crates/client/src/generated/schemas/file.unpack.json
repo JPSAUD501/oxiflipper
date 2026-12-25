@@ -1,0 +1,40 @@
+{
+  "name": "file.unpack",
+  "description": "Takes the files out of a .tar archive.",
+  "effect": "CHANGES",
+  "longestMs": 1800000,
+  "isPlanned": true,
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "to": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "The folder for them, which must not be there yet."
+      }
+    },
+    "required": [
+      "path",
+      "to"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "files": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "files"
+    ]
+  }
+}
