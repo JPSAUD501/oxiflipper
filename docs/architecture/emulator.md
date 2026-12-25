@@ -13,7 +13,7 @@ scripts/emulator/boot.py target/thumbv7em-none-eabihf/release/oxiflipper \
 
 [`boot.py`](../../scripts/emulator/boot.py) lists its steps and what each exit code means at its top. The two things to know:
 
-- **`expect` takes the pictures of `cargo screens`.** The display of the emulator has to be the same dot for dot, so a picture we already keep is also the test of the firmware that draws it. Where the device shows what no picture knows, such as its battery, give the screen as text, with a `?` for those dots.
+- **`expect` takes the pictures of `cargo screens`.** The display of the emulator has to be the same dot for dot, so a picture we already keep is also the test of the firmware that draws it. Where the device shows what no picture knows, such as its battery, give the screen as text, with a `?` for those dots. Expect the home before the first key: the display comes on before the firmware listens to a long press.
 - **A crash is an answer.** It ends with 1, and nothing else does: a wrong call, an emulator that stopped and a mistake in the script have codes of their own. It names the function and the line where the chip stopped. After a panic that is always the panic handler. Which line panicked, and why, is in the log, and reading that takes an ELF and `defmt-print` in the `PATH` (`cargo install --locked defmt-print`).
 
 It also boots a release of Momentum, an update package as it is downloaded, and ends with 1 when that crashes too: Momentum halts, or starts again and shows a message. The next key wipes that message and the only trace of the crash, so `boot.py` looks for it before each key. A script that presses keys through `flipperemu` has to do the same. That is the way to ask whether a failure is ours or the emulator's, and to see how upstream behaves without a device. For more than keys and the screen, such as cards, radio signals, a serial port or GDB, call `flipperemu` in the emulator's folder. Its README is long and exact.
@@ -32,12 +32,13 @@ The model is one person's reading of the same documents and of the same upstream
 
 ## What our patches assume
 
-They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each with its reason. Only the second says how the chip behaves. `setup.sh --unassumed` builds a second emulator without it, and `OXIFLIPPER_EMULATOR` picks which one `boot.py` uses. What holds only with that patch is not proven.
+They are in [`scripts/emulator/patches`](../../scripts/emulator/patches), each with its reason. Only the second assumes how the chip behaves. `setup.sh --unassumed` builds a second emulator without it, and `OXIFLIPPER_EMULATOR` picks which one `boot.py` uses. What holds only with that patch is not proven.
 
 1. **Build only this board,** and ask no key server on the way. It changes how it is built, and not what the chip does.
 2. **LPTIM raises its reload flag when the counter goes back to 0,** and not one tick before, at `ARR`. ST's errata says that the flag comes one clock late, and draws it there (**Read** in ES0394 Rev 18, 2.11.3 and its figure 2). Nobody has looked at a chip. Embassy's driver counts a whole period as soon as it sees the flag, so without this patch its time jumps 2 s ahead for one tick, every 2 s. **If the patch is wrong, a firmware that keeps time that way has a wrong clock on every device.** To know, read the flag on one while the counter is at `0xFFFF`. Our clock only reads the counter, and does not need the answer.
 3. **A firmware that sleeps with interrupts on has not halted.** The emulator slows a chip that stopped for good down to a hundredth, and takes a loop around `wfi` for that. Then a key is seen too late, or not at all, and it looks like a mistake of the firmware. This is about the speed of the emulator: if it is wrong, only the computer's time is lost.
 4. **LPTIM does not lose a compare that comes while the model is at work.** That is a race inside the model, and no statement about the chip. Without it an alarm can come up to 2 s late.
+5. **SPI works with DMA.** The model called itself in a way that QEMU refuses, so every such transfer ended in a bus error. It sent the next byte before DMA had taken the last one, which no wire is fast enough for. And an overrun stayed after what ST says clears it (**Read** in its driver, `LL_SPI_ClearFlag_OVR`). A firmware that sends more than it receives, both with DMA, waits forever here, and would not on the chip.
 
 ## Somebody else's code
 

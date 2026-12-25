@@ -5,14 +5,15 @@
     cargo firmware --example clock_test
     run.py [--seconds N] target/thumbv7em-none-eabihf/release/examples/clock_test EMULATOR...
 
-An EMULATOR is a folder where scripts/setup_qemu.sh of FlipperZeroEmu was run. Run it at least in one as its author made it
-and in one with slow-compare.patch, which says how to build it: no one knows which of them is like the chip.
+An EMULATOR is a folder that scripts/emulator/setup.sh made. Run it at least in the two that it makes, without and with
+--unassumed, and in one with slow-compare.patch, which says how to build it: no one knows which is like the chip.
 
 The emulator counts instructions here, 16 ns for each, so the numbers do not depend on how busy this computer is. It ends
 with 0 when the clock held in all of them, 1 when it did not, and 4 when an emulator did not run.
 """
 
 import argparse
+import os
 import re
 import shutil
 import struct
@@ -59,7 +60,8 @@ def run(firmware: Path, emulator: Path, seconds: int) -> tuple[Report, int | Non
     sys.path.insert(0, str(emulator / "scripts"))
     from fe_monitor import Monitor
 
-    name = f"clock-test-{time.time_ns()}"
+    # Short, because the path of a socket has at most 107 bytes.
+    name = f"clock-test-{os.getpid()}"
     device = emulator / "devices" / name
     call = [sys.executable, str(emulator / "flipperemu"), "--device", name, "run", "--firmware", str(firmware)]
     call += ["--headless", "--audio", "none", "--no-sd", "--", "-icount", "shift=4,sleep=off"]
@@ -67,7 +69,7 @@ def run(firmware: Path, emulator: Path, seconds: int) -> tuple[Report, int | Non
         said, memory = Path(scratch) / "said", Path(scratch) / "ram"
         with said.open("wb") as output:
             process = subprocess.Popen(call, stdin=subprocess.DEVNULL, stdout=output, stderr=output)
-        monitor = report = None
+        monitor = report = lost = unsafe = None
         try:
             moved = time.monotonic()
             while process.poll() is None and time.monotonic() < moved + PATIENCE:
@@ -75,7 +77,12 @@ def run(firmware: Path, emulator: Path, seconds: int) -> tuple[Report, int | Non
                 try:
                     monitor = monitor or Monitor(str(device / "monitor.sock"))
                     monitor.cmd(f'pmemsave {RAM} {RAM_SIZE} "{memory}"')
+                    lost, unsafe = ask(monitor, "lost-compares"), ask(monitor, "unsafe-clears")
                 except OSError:
+                    # On a busy computer an answer can come too late, and would be taken for that of the next question.
+                    if monitor:
+                        monitor.close()
+                        monitor = None
                     continue
                 ram = memory.read_bytes()
                 at = ram.find(MARK)
@@ -89,7 +96,7 @@ def run(firmware: Path, emulator: Path, seconds: int) -> tuple[Report, int | Non
                     moved = time.monotonic()
             if process.poll() is not None or report is None:
                 raise NoEmulator(f"{emulator} did not run it.\n{said.read_text(errors='replace')}")
-            return report, ask(monitor, "lost-compares"), ask(monitor, "unsafe-clears")
+            return report, lost, unsafe
         finally:
             if monitor:
                 monitor.close()

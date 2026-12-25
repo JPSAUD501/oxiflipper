@@ -1,0 +1,102 @@
+SPI: transfers with DMA work.
+
+The model asks for DMA from inside a write to one of its registers, and DMA answers at once with a write of its own. QEMU
+takes that for a device that calls itself by mistake and refuses it, so every such transfer ended in a bus error. The model
+of the timers already allows it.
+
+What is sent also arrives at once here. On the chip a byte takes its time on the wire, and DMA takes the one before it
+meanwhile. So the next one now waits until that has happened. Otherwise a channel for sending that comes before the one
+for receiving fills the FIFO, bytes are lost, and the transfer never ends. A firmware that receives fewer bytes than it
+sends, both with DMA, would wait forever here and not on the chip. Neither ours nor Momentum does that.
+
+Whoever only sends leaves the flag of an overrun behind. Reading DR and then SR clears it, as ST's own driver does
+(LL_SPI_ClearFlag_OVR in stm32wbxx_ll_spi.h). The model only knew a write to SR, which that register does not take, so the
+next transfer failed.
+
+diff --git a/qemu/hw/arm/flipper/stm32wb55_spi.c b/qemu/hw/arm/flipper/stm32wb55_spi.c
+--- a/qemu/hw/arm/flipper/stm32wb55_spi.c
++++ b/qemu/hw/arm/flipper/stm32wb55_spi.c
+@@ -66,14 +66,18 @@
+                ((s->cr2 & CR2_ERRIE) && (sr & SR_OVR));
+ 
+     qemu_set_irq(s->irq, irq);
+-    qemu_set_irq(s->dma_tx, (s->cr1 & CR1_SPE) && (s->cr2 & CR2_TXDMAEN));
+-    qemu_set_irq(s->dma_rx, (s->cr2 & CR2_RXDMAEN) && (sr & SR_RXNE));
++    /* the next frame waits until DMA has taken the last one */
++    qemu_set_irq(s->dma_tx, (s->cr1 & CR1_SPE) && (s->cr2 & CR2_TXDMAEN) &&
++                            !((s->cr2 & CR2_RXDMAEN) && spi_rxne(s)));
++    /* asked again: a whole transfer may have happened in the line above */
++    qemu_set_irq(s->dma_rx, (s->cr2 & CR2_RXDMAEN) && spi_rxne(s));
+ }
+ 
+ static void spi_push_rx(WB55SpiState *s, uint8_t b)
+ {
+     if (s->rxcount >= 4) {
+         s->sr_err |= SR_OVR;            /* overrun: new data is lost */
++        s->ovr_read = false;
+         return;
+     }
+     s->rxfifo[s->rxcount++] = b;
+@@ -109,8 +113,15 @@
+     switch (addr) {
+     case 0x00: v = s->cr1; break;
+     case 0x04: v = s->cr2; break;
+-    case 0x08: v = spi_sr(s); break;
++    case 0x08:
++        v = spi_sr(s);
++        if (s->ovr_read) {              /* DR and then SR: OVR is cleared */
++            s->sr_err &= ~SR_OVR;
++            s->ovr_read = false;
++        }
++        break;
+     case 0x0C:
++        s->ovr_read = s->sr_err & SR_OVR;
+         if (size == 1) {
+             v = spi_pop_rx(s);
+         } else {
+@@ -182,6 +193,7 @@
+     s->cr1 = 0;
+     s->cr2 = 0x0700;                    /* DS = 8 bit */
+     s->sr_err = 0;
++    s->ovr_read = false;
+     s->crcpr = 7;
+     s->rxcount = 0;
+ }
+@@ -196,6 +208,7 @@
+     WB55SpiState *s = WB55_SPI(obj);
+ 
+     memory_region_init_io(&s->mmio, obj, &wb55_spi_ops, s, "spi", 0x400);
++    s->mmio.disable_reentrancy_guard = true;    /* DMA answers from inside a write */
+     sysbus_init_mmio(SYS_BUS_DEVICE(obj), &s->mmio);
+     sysbus_init_irq(SYS_BUS_DEVICE(obj), &s->irq);
+     qdev_init_gpio_out_named(DEVICE(obj), &s->dma_rx, "dma-rx", 1);
+@@ -212,8 +225,8 @@
+ 
+ static const VMStateDescription vmstate_wb55_spi = {
+     .name = "stm32wb55-spi",
+-    .version_id = 1,
+-    .minimum_version_id = 1,
++    .version_id = 2,
++    .minimum_version_id = 2,
+     .post_load = wb55_spi_post_load,
+     .fields = (const VMStateField[]) {
+         VMSTATE_UINT32(cr1, WB55SpiState),
+@@ -222,6 +235,7 @@
+         VMSTATE_UINT32(crcpr, WB55SpiState),
+         VMSTATE_UINT8_ARRAY(rxfifo, WB55SpiState, 4),
+         VMSTATE_INT32(rxcount, WB55SpiState),
++        VMSTATE_BOOL(ovr_read, WB55SpiState),
+         VMSTATE_END_OF_LIST()
+     }
+ };
+diff --git a/qemu/hw/arm/flipper/wb55.h b/qemu/hw/arm/flipper/wb55.h
+--- a/qemu/hw/arm/flipper/wb55.h
++++ b/qemu/hw/arm/flipper/wb55.h
+@@ -557,6 +557,7 @@
+     uint32_t cr1, cr2, sr_err, crcpr;
+     uint8_t rxfifo[4];
+     int rxcount;
++    bool ovr_read;              /* DR was read since OVR came */
+ };
+ unsigned wb55_spi_bits(WB55SpiState *s);    /* a frame's, as CR2.DS has it */
+ 
