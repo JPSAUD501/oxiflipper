@@ -61,6 +61,7 @@ mod protocol;
 mod script;
 mod signal;
 mod storage;
+mod turns;
 mod u2f;
 mod ui;
 
@@ -77,6 +78,7 @@ pub const CRATES: &[(&str, fn())] = &[
     ("script", script::call),
     ("signal", signal::call),
     ("storage", storage::call),
+    ("turns", turns::call),
     ("u2f", u2f::call),
     ("ui", ui::call),
 ];

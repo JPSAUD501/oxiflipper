@@ -1135,6 +1135,7 @@ version = "0.1.0"
 name = "oxiflipper-everything"
 version = "0.1.0"
 dependencies = [
+ "embassy-sync",
  "oxiflipper-badusb",
  "oxiflipper-design",
  "oxiflipper-files",
@@ -1146,6 +1147,7 @@ dependencies = [
  "oxiflipper-script",
  "oxiflipper-signal",
  "oxiflipper-storage",
+ "oxiflipper-turns",
  "oxiflipper-u2f",
  "oxiflipper-ui",
 ]
@@ -1176,6 +1178,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-everything",
  "oxiflipper-parts",
+ "oxiflipper-turns",
  "oxiflipper-ui",
  "panic-probe",
 ]
@@ -1277,6 +1280,14 @@ dependencies = [
 [[package]]
 name = "oxiflipper-storage"
 version = "0.1.0"
+
+[[package]]
+name = "oxiflipper-turns"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "embassy-sync",
+]
 
 [[package]]
 name = "oxiflipper-u2f"

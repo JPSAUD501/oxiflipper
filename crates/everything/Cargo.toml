@@ -9,6 +9,7 @@ publish.workspace = true
 
 # Every crate that runs on the device, each with a file of its name in src.
 [dependencies]
+embassy-sync.workspace = true
 oxiflipper-badusb = { path = "../../protocols/badusb" }
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
@@ -20,6 +21,7 @@ oxiflipper-protocol.workspace = true
 oxiflipper-script = { path = "../script" }
 oxiflipper-signal.workspace = true
 oxiflipper-storage = { path = "../storage" }
+oxiflipper-turns.workspace = true
 oxiflipper-u2f = { path = "../../protocols/u2f" }
 oxiflipper-ui.workspace = true
 

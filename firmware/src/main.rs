@@ -8,12 +8,7 @@ use panic_probe as _;
 
 use cortex_m::asm;
 use embassy_executor::InterruptExecutor;
-use embassy_futures::join::join4;
-use embassy_stm32::{
-    interrupt,
-    interrupt::{InterruptExt, Priority},
-};
-use embassy_sync::signal::Signal;
+use embassy_stm32::{interrupt, interrupt::InterruptExt};
 
 mod bench;
 mod board;
@@ -23,15 +18,18 @@ mod display;
 mod feedback;
 mod gauge;
 mod interface;
+mod interrupts;
 mod keys;
 mod light;
 mod power;
 mod semaphore;
+mod shared;
 mod speaker;
 mod time;
+mod turns;
 
 use board::Board;
-use display::Display;
+use shared::Shared;
 
 /// Every task runs in the interrupt of a peripheral that the Flipper does not have. What is below it, where `main` ends
 /// up, is for an app: one that never waits cannot keep the device from answering a key.
@@ -48,26 +46,19 @@ fn main() -> ! {
     #[cfg(feature = "everything")]
     oxiflipper_everything::all();
     let board = Board::take();
-    // Below every driver, so that none waits for a picture to be drawn.
-    interrupt::LCD.set_priority(Priority::P15);
-    let spawner = EXECUTOR.start(interrupt::LCD);
-    spawner.spawn(defmt::unwrap!(run(board)));
+    defmt::info!("board {}, name {}", board.identity.board, board.identity.name());
+    let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
+
+    interrupt::LCD.set_priority(interrupts::TASKS);
+    let tasks = EXECUTOR.start(interrupt::LCD);
+    // One line for each driver, with what is only its own and what it takes turns with.
+    tasks.spawn(defmt::unwrap!(light::run(&shared.bus)));
+    tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
+    tasks.spawn(defmt::unwrap!(feedback::run(board.motor, &shared.speaker)));
+    let panel = board.identity.panel;
+    tasks.spawn(defmt::unwrap!(interface::run(board.display, panel, &shared.display_and_card, board.keys)));
+    // The services will sleep here instead: see docs/architecture/hardware.md.
     loop {
         asm::wfi();
     }
-}
-
-#[embassy_executor::task]
-async fn run(board: Board) {
-    let Board { identity, display, card_select: _card_select, keys, bus, motor, speaker, bench: _bench } = board;
-    defmt::info!("board {}, name {}", identity.board, identity.name());
-    let display = defmt::unwrap!(Display::start(display, identity.panel).await);
-    let (wishes, patterns, batteries) = (Signal::new(), Signal::new(), Signal::new());
-    join4(
-        interface::run(display, keys, &wishes, &patterns, &batteries),
-        light::run(&bus, &wishes),
-        feedback::run(motor, speaker, &patterns),
-        power::run(&bus, &batteries),
-    )
-    .await;
 }

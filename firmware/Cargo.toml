@@ -41,6 +41,7 @@ panic-probe = { version = "1.0.0", features = ["print-defmt"] }
 oxiflipper-design.workspace = true
 oxiflipper-everything = { workspace = true, optional = true }
 oxiflipper-parts.workspace = true
+oxiflipper-turns.workspace = true
 oxiflipper-ui.workspace = true
 
 [lints]
