@@ -1,0 +1,15 @@
+[package]
+name = "oxiflipper-table"
+description = "What our games of dice and chance draw and say alike"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-kit.workspace = true
+
+[lints]
+workspace = true
