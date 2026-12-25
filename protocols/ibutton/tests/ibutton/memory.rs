@@ -94,7 +94,8 @@ proptest! {
 
         memory = [0; LARGEST];
         bus.slots = 0;
-        bus.leaves_at = 300 + leaves as usize % (whole - 300);
+        // Not in the last byte: it ends in ones, and those sound like a key that is gone.
+        bus.leaves_at = 300 + leaves as usize % (whole - 8 - 300);
         let mut host = Host::new(Reading::new(&mut memory));
         bus.run(&mut host);
         prop_assert_eq!(host.outcome(), Some(&Found::Part(key(model, 1))));
