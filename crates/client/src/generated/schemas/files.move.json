@@ -1,0 +1,30 @@
+{
+  "name": "files.move",
+  "description": "Gives a file or a folder another name or another place. When something has that name, nothing is done.",
+  "effect": "CHANGES",
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "Where it is."
+      },
+      "to": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "The whole new path, with the name."
+      }
+    },
+    "required": [
+      "path",
+      "to"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {}
+  }
+}
