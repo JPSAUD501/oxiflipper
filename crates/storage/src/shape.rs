@@ -78,11 +78,23 @@ pub(crate) fn partitions(block: &Block) -> [u32; 4] {
 }
 
 impl Shape {
-    pub fn new(boot: &Block, at: u32) -> Option<Self> {
+    /// The file system that starts at a block, on a card with so many.
+    pub fn new(boot: &Block, at: u32, count: u32) -> Option<Self> {
         if word(boot, 510) != 0xaa55 {
             return None;
         }
-        if &boot[3..11] == b"EXFAT   " { Self::exfat(boot, at) } else { Self::fat(boot, at) }
+        let shape = if &boot[3..11] == b"EXFAT   " { Self::exfat(boot, at) } else { Self::fat(boot, at) };
+        shape?.checked(count)
+    }
+
+    /// The table has to have a place for each cluster, and to end before the first one. Clusters past the end of the
+    /// card, as after a copy to a smaller one, are not counted, so nobody ever asks for them.
+    fn checked(mut self, count: u32) -> Option<Self> {
+        let needed = (self.cell(self.clusters + 1) + 4).div_ceil(BLOCK as u32);
+        let end = u64::from(self.table) + u64::from(self.tables) * u64::from(self.table_length);
+        self.clusters = self.clusters.min(count.checked_sub(self.heap)? >> self.shift);
+        let has_root = self.fixed_root.1 > 0 || self.has(self.root.first);
+        (self.table_length >= needed && end <= self.heap.into() && has_root).then_some(self)
     }
 
     fn fat(boot: &Block, at: u32) -> Option<Self> {
@@ -111,7 +123,7 @@ impl Shape {
         // Linux opens it, so a root without a fixed place decides first.
         let system = match (entries, clusters) {
             (_, 0) => return None,
-            (0, _) => System::Fat32,
+            (0, 1..0x0fff_fff6) => System::Fat32,
             (_, 1..4085) => System::Fat12,
             (_, 4085..65525) => System::Fat16,
             _ => return None,
@@ -132,7 +144,9 @@ impl Shape {
             clusters,
             root: Chain::linked(if is_32 { long(boot, 44) } else { 0 }),
             fixed_root: (root, entries),
-            count_at: (is_32 && word(boot, 48) != 0).then(|| at + word(boot, 48)),
+            count_at: Some(word(boot, 48))
+                .filter(|count| is_32 && (1..reserved).contains(count))
+                .map(|count| at + count),
             serial: long(boot, if is_32 { 67 } else { 39 }),
             bitmap: 0,
             letters: Chain::NONE,

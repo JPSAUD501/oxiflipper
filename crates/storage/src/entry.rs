@@ -3,7 +3,7 @@
 //! What a folder has for each file: a few entries of 32 bytes in a row, with the name, the size and the place.
 
 use crate::{
-    Stamp,
+    Error, Stamp,
     blocks::BLOCK,
     names::{SMALL_ENDING, SMALL_NAME, Short, from_code_page},
     shape::{Chain, Shape, long, wide, word},
@@ -130,14 +130,24 @@ impl Found {
         if self.is_exfat { wide(&self.stream, 8).min(self.size()) } else { self.size() }
     }
 
-    pub fn chain(&self, shape: &Shape) -> Chain {
-        if self.is_exfat {
-            let first = long(&self.stream, 20);
-            let count = if first == 0 { 0 } else { shape.clusters_for(self.size()) };
-            Chain { first, count, solid: self.stream[1] & 0x02 != 0 }
-        } else {
-            Chain::linked(word(&self.head, 26) | (word(&self.head, 20) & 0x0fff) << 16)
+    /// Where it is. The card says that, and it can say anything, so this is where it is checked.
+    pub fn chain(&self, shape: &Shape) -> Result<Chain, Error> {
+        if !self.is_exfat {
+            let chain = Chain::linked(word(&self.head, 26) | (word(&self.head, 20) & 0x0fff) << 16);
+            return if chain.first == 0 || shape.has(chain.first) { Ok(chain) } else { Err(Error::Corrupt) };
         }
+        if self.size() == 0 {
+            return Ok(Chain::NONE);
+        }
+        let (first, count) = (long(&self.stream, 20), shape.clusters_for(self.size()));
+        let solid = self.stream[1] & 0x02 != 0;
+        let most = if solid { (shape.clusters + 2).saturating_sub(first) } else { shape.clusters };
+        if shape.has(first) && count <= most { Ok(Chain { first, count, solid }) } else { Err(Error::Corrupt) }
+    }
+
+    /// What is free once it is gone. When it does not say where it is, that is nothing, and it can still go.
+    pub fn leaves(&self, shape: &Shape) -> Chain {
+        self.chain(shape).unwrap_or(Chain::NONE)
     }
 
     pub fn modified(&self) -> Stamp {

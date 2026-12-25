@@ -1,5 +1,5 @@
 //! The protocol of the card, against one that is made of the specification, byte by byte. It checks every sum that it
-//! gets, and it does not forgive a command that comes while it is busy.
+//! gets, and it does not forgive a command that comes while it is busy, or being let go in the middle of something.
 
 #![allow(clippy::unwrap_used, reason = "a test that cannot go on has failed")]
 
@@ -70,11 +70,18 @@ struct Fake {
     answer: VecDeque<u8>,
     /// How long it still writes, in bytes on the bus. Waiting makes it shorter.
     busy: u32,
+    /// And how long it takes to stop a long read.
+    stops_for: u32,
+    /// It goes on where it was after it was let go in the middle of something. Others forget what that was, and the
+    /// specification allows both, because nobody may do it.
+    remembers: bool,
     reads: usize,
     writes: usize,
     bytes: usize,
     faults: Faults,
     power_cycles: u32,
+    /// How often others could use the bus while it was selected.
+    shared: u32,
 }
 
 fn crc(bits: u32, by: u32, bytes: &[u8]) -> u32 {
@@ -105,16 +112,28 @@ impl Fake {
             command: vec![],
             answer: VecDeque::new(),
             busy: 0,
+            stops_for: 0,
+            remembers: false,
             reads: 0,
             writes: 0,
             bytes: 0,
             faults: Faults::default(),
             power_cycles: 0,
+            shared: 0,
         }
     }
 
     fn is_gone(&self) -> bool {
         self.faults.gone_after.is_some_and(|bytes| self.bytes >= bytes)
+    }
+
+    /// It is no longer selected. Only while it is busy does that change nothing.
+    fn let_go(&mut self) {
+        if self.busy == 0 && !self.remembers {
+            self.now = Now::Waiting;
+            self.answer.clear();
+            self.command.clear();
+        }
     }
 
     /// One byte in each direction, at the same time.
@@ -287,7 +306,7 @@ impl Fake {
                 ]);
                 return;
             }
-            12 if was_reading => {}
+            12 if was_reading => self.busy = self.stops_for,
             13 => more.push(0),
             16 if self.kind != Kind::Large => assert_eq!(value, 512),
             17 | 18 => {
@@ -314,6 +333,12 @@ struct Socket(Rc<RefCell<Fake>>);
 struct Selected {
     fake: Rc<RefCell<Fake>>,
     pace: Pace,
+}
+
+impl Drop for Selected {
+    fn drop(&mut self) {
+        self.fake.borrow_mut().let_go();
+    }
 }
 
 impl Selected {
@@ -377,6 +402,15 @@ impl Line for Selected {
     async fn wait(&mut self, _: u32) {
         Pause(false).await;
     }
+
+    async fn step_aside(&mut self, micros: u32) {
+        self.fake.borrow_mut().let_go();
+        // Here is where the display would use the bus.
+        Pause(false).await;
+        let mut fake = self.fake.borrow_mut();
+        fake.shared += 1;
+        fake.busy = fake.busy.saturating_sub(micros);
+    }
 }
 
 struct Pause(bool);
@@ -437,6 +471,25 @@ fn every_kind_of_card_starts_and_keeps_blocks() {
         run(card.read(5, &mut into)).unwrap();
         assert!(into[0] == blocks(3, 7)[0] && into[1..4] == [[0; BLOCK]; 3] && into[4] == blocks(3, 7)[4]);
         assert_eq!(run(card.read(0x3fff, &mut into)), Err(Fault::Damaged), "{kind:?}");
+    }
+}
+
+/// It can take as long as it wants to, and the display goes on meanwhile.
+#[test]
+fn a_card_that_is_slow_to_stop_is_waited_for() {
+    for busy in [0, 4, 20, 700] {
+        let (socket, mut card) = started(Kind::Large);
+        run(card.write(20, &blocks(5, 5))).unwrap();
+        assert!(socket.0.borrow().shared >= 5);
+        socket.0.borrow_mut().stops_for = busy;
+        let mut into = [[0; BLOCK]; 5];
+        run(card.read(20, &mut into)).unwrap();
+        run(card.read(22, &mut into[..1])).unwrap();
+        assert!(into[0] == into[2], "{busy}");
+        run(card.read(20, &mut into)).unwrap();
+        run(card.write(20, &blocks(7, 1))).unwrap();
+        run(card.read(20, &mut into)).unwrap();
+        assert!(into[0] == blocks(7, 1)[0] && into[1..] == blocks(5, 5)[1..], "{busy}");
     }
 }
 
@@ -511,11 +564,12 @@ fn another_card_is_not_taken_for_the_same() {
 
 #[test]
 fn a_dropped_transfer_leaves_whole_blocks_and_a_card_that_answers() {
-    for kind in KINDS {
+    for (kind, remembers) in KINDS.into_iter().flat_map(|kind| [(kind, false), (kind, true)]) {
         let (before, after) = (blocks(5, 5), blocks(9, 5));
         for count in [1, 5] {
             for polls in 1.. {
                 let (socket, mut card) = started(kind);
+                (socket.0.borrow_mut().remembers, socket.0.borrow_mut().stops_for) = (remembers, 50);
                 run(card.write(20, &before)).unwrap();
                 if run_for(polls, card.write(20, &after[..count])).is_some() {
                     break;
@@ -538,10 +592,11 @@ fn a_dropped_transfer_leaves_whole_blocks_and_a_card_that_answers() {
 /// The device can start over while the card is in the middle of a transfer, and the card does not know that.
 #[test]
 fn starts_a_card_that_was_left_in_the_middle() {
-    for count in [1, 5] {
+    for (count, remembers) in [(1, false), (5, false), (1, true), (5, true)] {
         for is_write in [false, true] {
             for polls in 1.. {
                 let (socket, mut card) = started(Kind::Large);
+                (socket.0.borrow_mut().remembers, socket.0.borrow_mut().stops_for) = (remembers, 50);
                 let mut into = [[0; BLOCK]; 5];
                 let done = if is_write {
                     run_for(polls, card.write(20, &blocks(5, count))).is_some()

@@ -97,8 +97,13 @@ impl Folder {
         Self { chain: shape.root, home: None, is_root: true }
     }
 
-    pub fn of(found: &Found, shape: &Shape) -> Self {
-        Self { chain: found.chain(shape), home: Some(found.span), is_root: false }
+    pub fn of(found: &Found, shape: &Shape) -> Result<Self, Error> {
+        let chain = found.chain(shape)?;
+        // On FAT it has a cluster from the start, with the way back in it.
+        if chain.count == 0 && !shape.is_exfat() {
+            return Err(Error::Corrupt);
+        }
+        Ok(Self { chain, home: Some(found.span), is_root: false })
     }
 
     fn is_fixed(&self, shape: &Shape) -> bool {
@@ -353,7 +358,7 @@ impl<B: Blocks> Storage<B> {
             if !found.is_folder() {
                 return Err(Error::NotAFolder);
             }
-            folder = Folder::of(&found, shape);
+            folder = Folder::of(&found, shape)?;
             if barred.is_some() && folder.home == barred {
                 return Err(Error::Inside);
             }
@@ -461,7 +466,7 @@ impl<B: Blocks> Storage<B> {
             let size = u64::from(chain.count) * shape.cluster();
             self.plan_place(&home, chain, size, size, true).await?;
         }
-        self.decide(Chain::NONE);
+        self.decide(Chain::NONE)?;
         self.settle().await?;
         folder.chain = chain;
         walk.folder.chain = chain;
@@ -544,8 +549,12 @@ impl<B: Blocks> Storage<B> {
         }
         head[2..4].copy_from_slice(&sum.to_le_bytes());
         self.plan.write(block, at + 2, &head[2..24])?;
-        let (block, at) = span.place(1).ok_or(Error::Corrupt)?;
-        self.plan.write(block, at + 1, &stream[1..])
+        let (second, at) = span.place(1).ok_or(Error::Corrupt)?;
+        if second != block {
+            // The sum in the first block is about both, and a file with a wrong one is not there.
+            self.plan.stands_together();
+        }
+        self.plan.write(second, at + 1, &stream[1..])
     }
 
     /// Adds a new file to the plan, in entries that are free.

@@ -34,9 +34,10 @@ pub struct Storage<B> {
     is_counted: bool,
     /// Where to look for free clusters first.
     pub(crate) near: u32,
-    /// The block where a plan waits, once the card has the file for it.
-    pub(crate) note: Option<u32>,
-    pub(crate) no_room_for_note: bool,
+    /// Someone looked for a free cluster everywhere, and there was none.
+    pub(crate) is_full: bool,
+    /// The block where a plan waits, or why the card has no file for it.
+    pub(crate) note: Result<u32, Error>,
     /// Moves on with every change, so that an open file knows when to look again.
     pub(crate) changes: u32,
     /// The name of the entry that was read last.
@@ -103,15 +104,15 @@ impl<B: Blocks> Storage<B> {
             free: None,
             is_counted: false,
             near: 0,
-            note: None,
-            no_room_for_note: false,
+            is_full: false,
+            note: Err(Error::NotFound),
             changes: 0,
             name: [0; names::LONGEST_NAME + 1],
             now: Stamp::EARLIEST,
         }
     }
 
-    /// The card itself, for what is not about files. Whoever writes to it has to mount it again.
+    /// The card itself, for what is not about files. Whoever writes to it unmounts before, and mounts again after.
     pub fn card(&mut self) -> &mut B {
         &mut self.card
     }
@@ -123,6 +124,10 @@ impl<B: Blocks> Storage<B> {
 
     /// Finds the files of the card that is in the slot, and completes the change that the power cut short, if there
     /// was one.
+    ///
+    /// This knows nothing of what was mounted before, because the card may have been in another device since. What a
+    /// dropped call left on it is completed by [`Storage::unmount`], if that came first. If not, it is as after a
+    /// power cut.
     pub async fn mount(&mut self) -> Result<System, Error> {
         self.forget_card();
         self.card.start().await?;
@@ -136,11 +141,11 @@ impl<B: Blocks> Storage<B> {
     pub(crate) async fn find_system(&mut self) -> Result<System, Error> {
         let slot = self.cache.load(&mut self.card, 0).await?;
         let first = self.cache.get(slot);
-        let mut shape = Shape::new(first, 0);
+        let mut shape = Shape::new(first, 0, self.card.count());
         for at in partitions(first).into_iter().filter(|&at| at > 0) {
             if shape.is_none() && at < self.card.count() {
                 let slot = self.cache.load(&mut self.card, at).await?;
-                shape = Shape::new(self.cache.get(slot), at);
+                shape = Shape::new(self.cache.get(slot), at, self.card.count());
             }
         }
         let mut shape = shape.ok_or(Error::Unknown)?;
@@ -149,7 +154,7 @@ impl<B: Blocks> Storage<B> {
         }
         self.read_count(&mut shape).await?;
         self.find_note(&shape).await?;
-        if let Some(note) = self.note {
+        if let Ok(note) = self.note {
             self.recall(&shape, note).await?;
         }
         // From here on, dropping this is like dropping any other call.
@@ -162,9 +167,12 @@ impl<B: Blocks> Storage<B> {
     }
 
     async fn find_note(&mut self, shape: &Shape) -> Result<(), Error> {
-        self.note = self.find_plan(shape).await?.and_then(|found| {
-            let first = found.chain(shape).first;
-            (!found.is_folder() && found.size() >= BLOCK as u64 && shape.has(first)).then(|| shape.block_of(first))
+        let found = self.find_plan(shape).await?;
+        self.note = found.ok_or(Error::NotFound).and_then(|found| {
+            let Chain { first, count, .. } = found.chain(shape)?;
+            // Something else has its name, and its place is not ours to take.
+            let is_ours = !found.is_folder() && found.size() >= BLOCK as u64 && count > 0;
+            if is_ours { Ok(shape.block_of(first)) } else { Err(Error::Exists) }
         });
         Ok(())
     }
@@ -209,7 +217,7 @@ impl<B: Blocks> Storage<B> {
         self.plan.clear();
         (self.loose, self.freeing) = (Loose::NOTHING, Freeing::NOTHING);
         (self.free, self.is_counted, self.near) = (None, false, 0);
-        (self.note, self.no_room_for_note) = (None, false);
+        (self.is_full, self.note) = (false, Err(Error::NotFound));
         self.changes = self.changes.wrapping_add(1);
     }
 
@@ -253,8 +261,17 @@ impl<B: Blocks> Storage<B> {
         Ok(self.cache.store(&mut self.card, slot, at).await?)
     }
 
+    /// Completes what the last call left, and lets go of the card, for the person to take it out or for a computer to
+    /// use it. From then on every call gives [`Error::Gone`], until [`Storage::mount`]. When this gives an error, the
+    /// card is let go of too, and it is as after a power cut.
+    pub async fn unmount(&mut self) -> Result<(), Error> {
+        let result = self.rest().await;
+        self.forget_card();
+        result
+    }
+
     /// Completes what a dropped call left, and leaves the count of what is free on the card. For when nobody has used
-    /// the card for a while, and for before it is taken out.
+    /// the card for a while.
     pub async fn rest(&mut self) -> Result<(), Error> {
         let result = self.rest_inside().await;
         self.end(result).await
@@ -293,11 +310,11 @@ impl<B: Blocks> Storage<B> {
     async fn begin_inside(&mut self) -> Result<Shape, Error> {
         self.settle().await?;
         let shape = self.shape.ok_or(Error::Gone)?;
-        if self.note.is_none() && !self.no_room_for_note {
+        if self.note.is_err() {
             match self.make_note(&shape).await {
-                // Without it, only a power cut in the middle of a change can hurt. A card that is full still has to
-                // let a person delete something.
-                Err(Error::Full | Error::FolderFull) => self.no_room_for_note = true,
+                // A card that is full still has to let a person delete something. [`Storage::decide`] refuses what
+                // cannot go on without it.
+                Err(error @ (Error::Full | Error::FolderFull | Error::Exists)) => self.note = Err(error),
                 result => result?,
             }
             self.settle().await?;
@@ -324,15 +341,11 @@ impl<B: Blocks> Storage<B> {
     async fn make_note(&mut self, shape: &Shape) -> Result<(), Error> {
         // A dropped call can have made it already.
         self.find_note(shape).await?;
-        if self.note.is_some() {
+        if self.note.is_ok() {
             return Ok(());
         }
         let mut root = Folder::root(shape);
-        let (span, short) = match self.make_room(shape, &mut root, PLAN, None).await {
-            // It is there and is not what we expect. Its place is not ours to take.
-            Err(Error::Exists) => return Err(Error::Full),
-            result => result?,
-        };
+        let (span, short) = self.make_room(shape, &mut root, PLAN, None).await?;
         let (cluster, _) = self.take(shape, self.near, 1).await?;
         let block = shape.block_of(cluster);
         self.cache.forget_blocks(block, 1);
@@ -341,9 +354,9 @@ impl<B: Blocks> Storage<B> {
         set_place(shape, &mut head, &mut stream, self.loose.chain, BLOCK as u64);
         let sum = self.name_sum(shape, PLAN).await?;
         self.plan_set(&span, &NewSet::new(shape, PLAN, head, stream, short, sum)).await?;
-        self.decide(Chain::NONE);
+        self.decide(Chain::NONE)?;
         self.settle().await?;
-        self.note = Some(block);
+        self.note = Ok(block);
         Ok(())
     }
 
@@ -453,8 +466,7 @@ impl<B: Blocks> Storage<B> {
         }
         let sum = self.name_sum(shape, name).await?;
         self.plan_set(&span, &NewSet::new(shape, name, head, stream, short, sum)).await?;
-        self.decide(Chain::NONE);
-        Ok(())
+        self.decide(Chain::NONE)
     }
 
     /// Deletes a file, or a folder that has nothing in it.
@@ -470,14 +482,13 @@ impl<B: Blocks> Storage<B> {
             return Err(Error::Protected);
         }
         if found.is_folder() {
-            let mut walk = self.walk(shape, Folder::of(&found, shape), 0).await?;
+            let mut walk = self.walk(shape, Folder::of(&found, shape)?, 0).await?;
             if self.next(shape, &mut walk).await?.is_some() {
                 return Err(Error::NotEmpty);
             }
         }
         self.plan_erase(&found.span).await?;
-        self.decide(found.chain(shape));
-        Ok(())
+        self.decide(found.leaves(shape))
     }
 
     /// Gives a file or folder another name, in the same folder or in another one. Nothing may have that name yet.
@@ -501,7 +512,9 @@ impl<B: Blocks> Storage<B> {
         let from_folder = self.folder(shape, from_folder, None).await?;
         let found = self.find(shape, from_folder, from_name).await?.ok_or(Error::NotFound)?;
         let mut folder = self.folder(shape, to_folder, Some(found.span)).await?;
-        let chain = found.chain(shape);
+        let chain = found.chain(shape)?;
+        // Halfway, two names lead to the same clusters, and whoever deletes one hurts the other.
+        self.plan.stands_together();
         let mut over = None;
         if replaces {
             over = self.find(shape, folder, name).await?.filter(|over| over.span != found.span);
@@ -515,15 +528,14 @@ impl<B: Blocks> Storage<B> {
             }
             self.plan_place(&over.span, chain, found.size(), found.valid(), true).await?;
             self.plan_erase(&found.span).await?;
-            self.decide(over.chain(shape));
-            return Ok(());
+            return self.decide(over.leaves(shape));
         }
         let (span, short) = self.make_room(shape, &mut folder, name, Some(&found)).await?;
         let sum = self.name_sum(shape, name).await?;
         self.plan_set(&span, &NewSet::new(shape, name, found.head, found.stream, short, sum)).await?;
         self.plan_erase(&found.span).await?;
         if found.is_folder() && !shape.is_exfat() && above_of(&folder) != above_of(&from_folder) {
-            let block = shape.block_of(chain.first);
+            let block = shape.block_of(Folder::of(&found, shape)?.chain.first);
             let slot = self.cache.load(&mut self.card, block).await?;
             let mut above = raw(self.cache.get(slot), ENTRY);
             if above.starts_with(b"..") {
@@ -531,8 +543,7 @@ impl<B: Blocks> Storage<B> {
                 self.plan.write(block, ENTRY + 20, &above[20..28])?;
             }
         }
-        self.decide(Chain::NONE);
-        Ok(())
+        self.decide(Chain::NONE)
     }
 
     /// How large the card is, and how much of it is free. The first time this can take seconds, because it reads the
@@ -597,8 +608,7 @@ impl<B: Blocks> Storage<B> {
             }
             self.plan.write(place.block, place.at, &entry)?;
         }
-        self.decide(Chain::NONE);
-        Ok(())
+        self.decide(Chain::NONE)
     }
 }
 

@@ -18,7 +18,7 @@ pub(crate) enum Link {
 
 impl Shape {
     /// Where the bytes of a cluster start in the table.
-    fn cell(&self, cluster: u32) -> u32 {
+    pub(crate) fn cell(&self, cluster: u32) -> u32 {
         match self.system {
             System::Fat12 => cluster + cluster / 2,
             System::Fat16 => cluster * 2,
@@ -181,6 +181,10 @@ impl<B: Blocks> Storage<B> {
 
     /// Adds to the plan that a cluster leads somewhere else, in every table.
     pub(crate) async fn plan_link(&mut self, shape: &Shape, cluster: u32, link: Link) -> Result<(), Error> {
+        // A cell of FAT12 can be in two blocks, and half of it leads anywhere.
+        if shape.system == System::Fat12 && shape.cell(cluster) as usize % BLOCK == BLOCK - 1 {
+            self.plan.stands_together();
+        }
         for table in (0..shape.tables).rev() {
             for (at, mask, to) in shape.cell_bytes(cluster, link) {
                 let block = shape.table + table * shape.table_length + at / BLOCK as u32;
@@ -223,6 +227,9 @@ impl<B: Blocks> Storage<B> {
 
     /// Free clusters in a row, up to as many as are wanted, from the first ones after `near`.
     async fn find_free(&mut self, shape: &Shape, near: u32, wanted: u32) -> Result<(u32, u32), Error> {
+        if self.is_full {
+            return Err(Error::Full);
+        }
         let start = if shape.has(near) { near } else { 2 };
         let end = shape.clusters + 2;
         let mut run: Option<(u32, u32)> = None;
@@ -240,6 +247,7 @@ impl<B: Blocks> Storage<B> {
                 break;
             }
         }
+        self.is_full = run.is_none();
         run.ok_or(Error::Full)
     }
 
@@ -296,6 +304,7 @@ impl<B: Blocks> Storage<B> {
             self.write_links(shape, last, 1, Link::End).await?;
         }
         self.free = self.free.map(|free| free + count);
+        self.is_full = false;
         self.loose.taking = None;
         Ok(())
     }
@@ -312,7 +321,7 @@ impl<B: Blocks> Storage<B> {
                 }
                 self.freeing = Freeing::of(rest);
                 self.free = self.free.map(|free| free + count);
-                self.no_room_for_note = false;
+                self.is_full = false;
             }
             let chain = self.freeing.chain;
             if chain.count == 0 || !shape.has(chain.first) {

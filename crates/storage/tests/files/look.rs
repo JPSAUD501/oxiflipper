@@ -14,6 +14,8 @@ pub struct Look {
     pub lost: usize,
     /// The copies of the table are the same.
     pub copies_match: bool,
+    /// What every system skips: parts of a name without a file, and clusters past the size of one.
+    pub leftovers: usize,
     pub label: String,
 }
 
@@ -55,7 +57,7 @@ pub fn look(image: &Image) -> Result<Look, String> {
     let boot = image.get(at);
     check!(u16_at(&boot, 510) == 0xaa55 && is_boot(&boot), "no file system");
     let read = |from: u32, count: u32| (from..from + count).flat_map(|n| image.get(n)).collect::<Vec<u8>>();
-    let look = Look { view: View::new(), lost: 0, copies_match: true, label: String::new() };
+    let look = Look { view: View::new(), lost: 0, copies_match: true, leftovers: 0, label: String::new() };
     let mut reader = Reader {
         image,
         is_exfat: false,
@@ -159,7 +161,8 @@ impl Reader<'_> {
                 next => cluster = next,
             }
         }
-        check!(needed.is_none_or(|needed| needed == count), "{count} clusters, and the size needs {needed:?}");
+        check!(needed.is_none_or(|needed| needed <= count), "{count} clusters, and the size needs {needed:?}");
+        self.look.leftovers += needed.map_or(0, |needed| count - needed);
         if let Some(size) = size {
             bytes.truncate(size);
         }
@@ -184,7 +187,7 @@ impl Reader<'_> {
                 break;
             }
             if entry[0] == 0xe5 {
-                check!(long.is_none(), "half of a long name in {path}/");
+                self.look.leftovers += usize::from(long.take().is_some());
                 continue;
             }
             let first = u16_at(entry, 26) | u16_at(entry, 20) << 16;
@@ -307,6 +310,7 @@ impl Reader<'_> {
                         self.add(&path, Some(bytes))?;
                     }
                 }
+                0xc0 | 0xc1 => self.look.leftovers += 1,
                 other => return Err(format!("an entry of kind {other:#x} in {path}/")),
             }
         }

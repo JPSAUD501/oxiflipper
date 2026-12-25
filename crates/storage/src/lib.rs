@@ -6,8 +6,13 @@
 //! [`sd::Card`] is an SD card over SPI, as [`Blocks`].
 //!
 //! Dropping any call at any point leaves the card as if the call was done or was never made. What it left halfway
-//! is completed or given back by the next call, so nobody has to do anything about it. When the power goes it is
-//! the same, except that clusters which were being taken can stay marked as in use, which costs space and no file.
+//! is completed or given back by the next call, so nobody has to do anything about it. The last of the calls is
+//! [`Storage::unmount`].
+//!
+//! When the power goes, or the card is pulled out or mounted again without that, it is the same for the files, but
+//! clusters that were being taken or freed can stay marked as in use, which costs space. This takes a hidden file in
+//! the root. On a card that is too full for it, what would need it is refused, and that is mostly giving a file
+//! another name.
 //!
 //! A path has its folders separated by `/`, and starts at the root of the card.
 
@@ -40,7 +45,7 @@ pub use storage::{Entry, Info, Place, Space, Storage};
 /// Why something could not be done.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// There is no card, or it stopped answering. [`Storage::mount`] starts again.
+    /// No card is mounted, or it stopped answering. [`Storage::mount`] starts again.
     Gone,
     /// The card says that it could not read or write a block.
     Damaged,
@@ -48,8 +53,10 @@ pub enum Error {
     Unknown,
     /// What the card says about its files makes no sense.
     Corrupt,
+    /// There is no room on the card, for this or for the hidden file that keeps a change whole.
     Full,
-    /// The folder has as many files as it can have. The root of a small card has the lowest limit.
+    /// The folder has as many files as it can have. The root of a small card has the lowest limit, and when that is
+    /// where the hidden file finds no room, this can come from a change in any folder.
     FolderFull,
     BadName,
     NotFound,

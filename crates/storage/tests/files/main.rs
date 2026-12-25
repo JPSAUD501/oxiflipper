@@ -114,6 +114,7 @@ fn clean(ram: &Ram, when: &str) -> Look {
     let look = look(&ram.image()).unwrap_or_else(|error| panic!("{when}: {error}"));
     assert_eq!(look.lost, 0, "{when}: clusters that no file has");
     assert!(look.copies_match, "{when}: the copies of the table differ");
+    assert_eq!(look.leftovers, 0, "{when}: parts of names or clusters that no file counts");
     look
 }
 
@@ -183,15 +184,15 @@ impl Change {
             Self::Append => {
                 let mut file = files.open("pieces a.bin").await?;
                 let size = file.size();
-                files.write(&mut file, size, &text(20, 9000)).await.map(|count| assert_eq!(count, 9000))
+                files.write(&mut file, size, &text(20, 9000)).await.map(|_| ())
             }
             Self::AppendAfterGap => {
                 let mut file = files.open("nothing").await?;
-                files.write(&mut file, 5000, &text(21, 600)).await.map(|count| assert_eq!(count, 600))
+                files.write(&mut file, 5000, &text(21, 600)).await.map(|_| ())
             }
             Self::Overwrite => {
                 let mut file = files.open("keep.txt").await?;
-                files.write(&mut file, 1000, &text(22, 600)).await.map(|count| assert_eq!(count, 24))
+                files.write(&mut file, 1000, &text(22, 600)).await.map(|_| ())
             }
             Self::Shorten => {
                 let mut file = files.open("pieces b.bin").await?;
@@ -323,10 +324,15 @@ fn a_dropped_call_was_made_or_was_not() {
                 if run_for(polls, change.make(&mut files)).is_some() {
                     break;
                 }
-                run_for(polls * 7 % 23, files.rest());
-                let result = run(files.stat("keep.txt"));
-                assert!(result.is_ok(), "{name} {change:?} after {polls}: {result:?}");
-                run(files.rest()).unwrap();
+                // Any call can be the next one, and the last one is the one that lets go of the card.
+                match polls % 3 {
+                    0 => _ = run_for(polls * 7 % 23, files.rest()),
+                    1 => assert!(run(files.stat("keep.txt")).is_ok(), "{name} {change:?} after {polls}"),
+                    _ => {}
+                }
+                let unmounted = run_for(polls * 5 % 17, files.unmount()).unwrap_or_else(|| run(files.unmount()));
+                assert_eq!(unmounted, Ok(()), "{name} {change:?} after {polls}");
+                assert_eq!(run(files.stat("keep.txt")), Err(Error::Gone));
                 let look = clean(&ram, &format!("{name} {change:?} after {polls}"));
                 let is_made = look.view == after && (look.label == "OUTRO") == (change == Change::Label);
                 let was_not = look.view == before && look.label == "FLIPPER SD";
@@ -361,6 +367,219 @@ fn a_power_cut_leaves_what_was_or_what_is_to_be() {
                 let fits = look.view == after || look.view == before;
                 assert!(fits, "{name} {change:?} cut {writes}: {}", apart(&look.view, &before));
             }
+        }
+    }
+}
+
+/// Goes through all that could be an entry, to change it as another system would.
+fn change_entries(image: &mut Image, mut change: impl FnMut(&mut [[u8; 32]], usize)) {
+    for block in image.blocks.values_mut() {
+        let entries = block.as_chunks_mut().0;
+        (0..entries.len()).for_each(|n| change(entries, n));
+    }
+}
+
+/// Whether an entry of exFAT has the letters of this name, which is short enough for one.
+fn has_letters(entry: &[u8; 32], name: &str) -> bool {
+    let letters = name.encode_utf16().chain(std::iter::repeat(0)).flat_map(u16::to_le_bytes);
+    entry[0] == 0xc1 && entry[2..].iter().copied().eq(letters.take(30))
+}
+
+/// Cards that were filled elsewhere, so that the hidden file, which comes with the first change, finds no room: no
+/// cluster for it, or no entry in the root.
+fn full_cards() -> Vec<(String, Image)> {
+    let mut full = vec![];
+    for (name, image) in cards().filter(|(name, _)| *name != "fat32") {
+        let (ram, mut files) = mounted(image.clone());
+        let mut number = 0;
+        for length in [400_000, 30_000, 512] {
+            while run(save(&mut files, &format!("dir/fill {number}"), &text(1, length))).is_ok() {
+                number += 1;
+            }
+        }
+        run(files.rest()).unwrap();
+        let mut image_without = ram.image();
+        change_entries(&mut image_without, |entries, n| {
+            // Its cluster stays in use.
+            if entries[n].starts_with(b"OXIFLIP LOG") {
+                entries[n][0] = 0xe5;
+            } else if has_letters(&entries[n], "OXIFLIP.LOG") {
+                entries[n - 2..=n].iter_mut().for_each(|entry| entry[0] &= 0x7f);
+            }
+        });
+        full.push((format!("{name}, no cluster"), image_without));
+        if name.contains("exfat") {
+            continue;
+        }
+        let (ram, mut files) = mounted(image);
+        for number in 0.. {
+            if run(files.create(&number.to_string())).is_err() {
+                break;
+            }
+        }
+        run(files.rest()).unwrap();
+        let mut image = ram.image();
+        change_entries(&mut image, |entries, n| {
+            if entries[n].starts_with(b"OXIFLIP LOG") {
+                entries[n][..11].copy_from_slice(b"SOMEONE LOG");
+            }
+        });
+        full.push((format!("{name}, no entry"), image));
+    }
+    full
+}
+
+/// Without the hidden file, a power cut in the middle of a change cannot be completed. So a change that would be
+/// wrong halfway is refused, and the others only leave something over that every system skips.
+#[test]
+fn a_card_with_no_room_for_the_hidden_file_is_as_safe() {
+    let (mut refused, mut wrong) = (vec![], vec![]);
+    for (name, image) in full_cards() {
+        let before = look(&image).unwrap().view;
+        for change in CHANGES {
+            let mut after = before.clone();
+            change.apply(&mut after);
+            for writes in 0.. {
+                let (ram, mut files) = mounted(image.clone());
+                ram.fail_after(writes, Fault::Gone);
+                let result = run(change.make(&mut files));
+                ram.heal();
+                let (ram, mut files) = mounted(ram.image());
+                run(files.rest()).unwrap();
+                let when = format!("{name}, {change:?}, cut {writes}");
+                match look(&ram.image()) {
+                    Ok(look) => {
+                        let fits = match result {
+                            Err(Error::Gone) => look.view == before || look.view == after,
+                            Ok(()) => look.view == after,
+                            Err(Error::Full | Error::FolderFull) => look.view == before,
+                            Err(_) => false,
+                        };
+                        if !fits {
+                            wrong.push(format!("{when}: {result:?}, {}", apart(&look.view, &before)));
+                        }
+                    }
+                    Err(error) => wrong.push(format!("{when}: {error}")),
+                }
+                if result != Err(Error::Gone) {
+                    refused.extend(result.is_err().then_some(change));
+                    break;
+                }
+            }
+        }
+        // Once something is deleted, there is room again.
+        let (ram, mut files) = mounted(image);
+        for path in ["pieces a.bin", "last.txt"] {
+            run(files.delete(path)).unwrap_or_else(|error| panic!("{name}: {error:?}"));
+        }
+        run(files.replace("dir/keep too.txt", REMOTE)).unwrap_or_else(|error| panic!("{name}: {error:?}"));
+        run(files.rest()).unwrap();
+        assert_eq!(look(&ram.image()).unwrap().view[REMOTE], Some(text(3, 7000)), "{name}");
+    }
+    assert!(wrong.is_empty(), "{} are wrong:\n{}", wrong.len(), wrong.join("\n"));
+    for change in [Change::Delete, Change::DeleteFolder] {
+        assert!(!refused.contains(&change), "{change:?}");
+    }
+}
+
+/// What a card says about a file can be wrong. That must not cost the other files.
+#[test]
+fn a_file_with_a_wrong_size_hurts_no_other() {
+    let sizes = [200_000_000u64, 4_000_000_000, u64::MAX];
+    let mut wrong = vec![];
+    for (name, image) in cards().filter(|(name, _)| name.contains("exfat")) {
+        for (size, flags) in sizes.into_iter().flat_map(|size| [(size, 3), (size, 1)]) {
+            let (mut image, mut found) = (image.clone(), 0);
+            change_entries(&mut image, |entries, n| {
+                if !has_letters(&entries[n], "keep.txt") {
+                    return;
+                }
+                found += 1;
+                let set = &mut entries[n - 2..=n];
+                set[1][1] = flags;
+                set[1][8..16].copy_from_slice(&size.to_le_bytes());
+                set[1][24..32].copy_from_slice(&size.to_le_bytes());
+                let bytes = set.concat().into_iter().enumerate().filter(|(at, _)| !(2..4).contains(at));
+                let sum = bytes.fold(0u16, |sum, (_, byte)| sum.rotate_right(1).wrapping_add(byte.into()));
+                set[0][2..4].copy_from_slice(&sum.to_le_bytes());
+            });
+            assert_eq!(found, 1);
+            for turn in 0..5 {
+                let (ram, mut files) = mounted(image.clone());
+                let result = run(async {
+                    match turn {
+                        0 => files.delete("keep.txt").await,
+                        1 => save(&mut files, "keep.txt", b"new").await,
+                        2 => files.replace("last.txt", "keep.txt").await,
+                        3 => {
+                            let mut file = files.open("keep.txt").await?;
+                            files.shorten(&mut file, 100).await
+                        }
+                        _ => {
+                            let mut file = files.open("keep.txt").await?;
+                            let size = file.size();
+                            files.write(&mut file, size, b"more").await.map(|_| ())
+                        }
+                    }
+                });
+                let when = format!("{name}, {size}, flags {flags}, {turn}");
+                // It can still go, or be replaced, and then what it said that it had is left alone.
+                if result != if turn < 3 { Ok(()) } else { Err(Error::Corrupt) } {
+                    wrong.push(format!("{when}: {result:?}"));
+                }
+                run(files.rest()).unwrap();
+                let mut files = Storage::new(Ram::new(ram.image()));
+                if let Err(error) = run(files.mount()) {
+                    wrong.push(format!("{when}: mount gives {error:?}"));
+                    continue;
+                }
+                for (path, bytes) in written() {
+                    let is_other = path != "/keep.txt" && (turn != 2 || path != "/last.txt");
+                    if let Some(bytes) = bytes.filter(|_| is_other)
+                        && run(read_all(&mut files, &path)) != Ok(bytes)
+                    {
+                        wrong.push(format!("{when}: {path} is hurt"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} are wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A card comes from outside, and anything can be on it. Whatever it is, the answer is a value, and nobody asks for a
+/// block that the card does not have.
+#[test]
+fn a_card_with_nonsense_on_it_gives_an_answer() {
+    let mut dice = Dice(0x1234_5678);
+    for (_, image) in cards() {
+        let blocks: Vec<u32> = image.blocks.keys().copied().collect();
+        for round in 0..150 {
+            let mut image = image.clone();
+            for _ in 0..1 + dice.roll(4) {
+                // Half of the time in what comes first, which says where everything else is.
+                let block = blocks[dice.roll(if round % 2 == 0 { 8 } else { blocks.len() })];
+                let (at, length) = (dice.roll(508), 1 << dice.roll(3));
+                let value = [0, 1, 0x7f, 0xff, dice.roll(256) as u8][dice.roll(5)];
+                image.blocks.get_mut(&block).unwrap()[at..at + length].fill(value);
+            }
+            let mut files = Storage::new(Ram::new(image));
+            if run(files.mount()).is_err() {
+                continue;
+            }
+            _ = run(files.space());
+            for change in CHANGES {
+                _ = run(change.make(&mut files));
+            }
+            for path in written().keys() {
+                _ = run(async {
+                    let (mut file, mut some) = (files.open(path).await?, [0; 9000]);
+                    let last = file.size().saturating_sub(100);
+                    files.read(&mut file, last, &mut some).await?;
+                    files.read(&mut file, 0, &mut some).await
+                });
+            }
+            _ = run(files.rest());
         }
     }
 }

@@ -36,18 +36,18 @@ pub(crate) struct Cursor {
 }
 
 impl File {
-    fn of(found: &Found, shape: &Shape, changes: u32) -> Self {
-        Self {
+    fn of(found: &Found, shape: &Shape, changes: u32) -> Result<Self, Error> {
+        Ok(Self {
             span: found.span,
             mark: found.mark(),
             serial: shape.serial,
             changes,
-            chain: found.chain(shape),
+            chain: found.chain(shape)?,
             size: found.size(),
             valid: found.valid(),
             is_read_only: found.is_read_only(),
             at: Cursor::default(),
-        }
+        })
     }
 
     /// In bytes, as of the last call that used it.
@@ -94,7 +94,7 @@ impl<B: Blocks> Storage<B> {
         let shape = self.begin_to_read().await?;
         match self.at(&shape, path).await {
             Ok(found) if found.is_folder() => Err(Error::IsAFolder),
-            Ok(found) => Ok(File::of(&found, &shape, self.changes)),
+            Ok(found) => File::of(&found, &shape, self.changes),
             Err(error) => self.failed(error),
         }
     }
@@ -115,8 +115,7 @@ impl<B: Blocks> Storage<B> {
         let (head, stream) = self.new_entry(shape, NEW_FILE);
         let sum = self.name_sum(shape, name).await?;
         self.plan_set(&span, &NewSet::new(shape, name, head, stream, short, sum)).await?;
-        self.decide(Chain::NONE);
-        Ok(())
+        self.decide(Chain::NONE)
     }
 
     /// Makes sure that a file is still what it was when it was opened.
@@ -149,7 +148,7 @@ impl<B: Blocks> Storage<B> {
         if found.mark() != file.mark || found.is_folder() {
             return Err(Error::Changed);
         }
-        *file = File::of(&found, shape, self.changes);
+        *file = File::of(&found, shape, self.changes)?;
         Ok(())
     }
 
@@ -341,7 +340,7 @@ impl<B: Blocks> Storage<B> {
         }
         let chain = self.attach(shape, chain, last).await?;
         self.plan_place(&file.span, chain, size, end, true).await?;
-        self.decide(spare);
+        self.decide(spare)?;
         (file.chain, file.size, file.valid) = (chain, size, end);
         Ok(bytes.len())
     }
@@ -410,7 +409,7 @@ impl<B: Blocks> Storage<B> {
         if let Some(last) = cut {
             self.plan_link(shape, last, Link::End).await?;
         }
-        self.decide(spare);
+        self.decide(spare)?;
         (file.chain, file.size, file.valid) = (chain, size, valid);
         file.at = Cursor::default();
         Ok(())

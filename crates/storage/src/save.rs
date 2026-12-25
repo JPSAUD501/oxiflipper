@@ -47,7 +47,7 @@ impl<B: Blocks> Storage<B> {
         let target = match self.find(shape, folder, name).await? {
             Some(found) if found.is_folder() => return Err(Error::IsAFolder),
             Some(found) if found.is_read_only() => return Err(Error::Protected),
-            Some(found) => Target::Over(found.span, found.chain(shape)),
+            Some(found) => Target::Over(found.span, found.leaves(shape)),
             None => {
                 let (span, short) = self.make_room(shape, &mut folder, name, None).await?;
                 Target::New(span, short)
@@ -139,7 +139,7 @@ impl<B: Blocks> Save<'_, B> {
         match self.target {
             Target::Over(span, before) => {
                 storage.plan_place(&span, chain, self.size, self.size, true).await?;
-                storage.decide(before);
+                storage.decide(before)
             }
             Target::New(span, short) => {
                 let (mut head, mut stream) = storage.new_entry(shape, NEW_FILE);
@@ -147,10 +147,9 @@ impl<B: Blocks> Save<'_, B> {
                 let sum = storage.name_sum(shape, self.name).await?;
                 let set = NewSet::new(shape, self.name, head, stream, short, sum);
                 storage.plan_set(&span, &set).await?;
-                storage.decide(Chain::NONE);
+                storage.decide(Chain::NONE)
             }
         }
-        Ok(())
     }
 }
 

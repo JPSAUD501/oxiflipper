@@ -14,8 +14,8 @@ pub trait Slot {
     where
         Self: 'a;
 
-    /// Waits for the bus and selects the card. Dropping the line lets the card and the bus go, also in the middle of
-    /// a transfer. The card only stops driving its data line eight clocks later, so whoever drops the line gives them
+    /// Waits for the bus and selects the card, until the line is dropped. That can be in the middle of a transfer.
+    /// The card only stops driving its data line eight clocks after it was let go, so whoever does that gives them
     /// before anyone else reads from the bus.
     async fn select(&mut self, pace: Pace) -> Self::Line<'_>;
     /// Gives at least 74 clocks at the slow pace, with the card not selected. A card needs them to wake up.
@@ -25,13 +25,17 @@ pub trait Slot {
     async fn wait(&mut self, micros: u32);
 }
 
-/// The bus, while the card is selected.
+/// The bus, while the card is selected. A card has to stay selected from a command to the end of its data, or it may
+/// forget what it was doing.
 #[allow(async_fn_in_trait, reason = "as above")]
 pub trait Line {
     async fn write(&mut self, bytes: &[u8]) -> Result<(), Fault>;
     /// Reads while it sends ones, which is what a card takes for silence.
     async fn read(&mut self, into: &mut [u8]) -> Result<(), Fault>;
     async fn wait(&mut self, micros: u32);
+    /// Lets the card and the bus go for so long, for others to use, and then selects the card again. This is only for
+    /// a card that is busy with what it got, which is the one time that it does not have to stay selected.
+    async fn step_aside(&mut self, micros: u32);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -148,7 +152,7 @@ const NO_MORE: u8 = 0xfd;
 
 /// In microseconds. A card has 100 ms for a read, 500 ms for a write and 1 s to start, and slow ones take longer.
 const READ_LIMIT: u32 = 300_000;
-const WRITE_LIMIT: u32 = 1_000_000;
+const BUSY_LIMIT: u32 = 1_000_000;
 const START_LIMIT: u32 = 1_500_000;
 const TRIES: u32 = 4;
 
@@ -249,6 +253,25 @@ async fn send(line: &mut impl Line, mark: u8, block: &Block) -> Result<(), Troub
     Err(Trouble::Silent)
 }
 
+/// Waits until the card is done with what it got. It says that it is busy with zeros. Others can use the bus meanwhile,
+/// and at the end the card is selected and can get more.
+async fn until_ready(line: &mut impl Line) -> Result<(), Trouble> {
+    let (mut waited, mut step) = (0, 20);
+    loop {
+        let mut bytes = [0; 8];
+        line.read(&mut bytes).await?;
+        if bytes[7] != 0 {
+            return Ok(());
+        }
+        if waited >= BUSY_LIMIT {
+            return Err(Trouble::Silent);
+        }
+        line.step_aside(step).await;
+        waited += step;
+        step = (step * 2).min(1000);
+    }
+}
+
 impl<S: Slot> Card<S> {
     pub const fn new(slot: S) -> Self {
         Self { slot, started: None, unfinished: None }
@@ -257,24 +280,6 @@ impl<S: Slot> Card<S> {
     /// `None` until it started, and again once it is gone.
     pub fn identity(&self) -> Option<Identity> {
         self.started.map(|started| started.identity)
-    }
-
-    /// Waits until the card is done with what it is writing. Others can use the bus meanwhile.
-    async fn wait_until_ready(&mut self, pace: Pace, limit: u32) -> Result<(), Trouble> {
-        let (mut waited, mut step) = (0, 20);
-        loop {
-            let mut bytes = [0; 8];
-            self.slot.select(pace).await.read(&mut bytes).await?;
-            if bytes[7] == 0xff {
-                return Ok(());
-            }
-            if waited >= limit {
-                return Err(Trouble::Silent);
-            }
-            self.slot.wait(step).await;
-            waited += step;
-            step = (step * 2).min(1000);
-        }
     }
 
     async fn wake_up(&mut self) -> Result<Started, Trouble> {
@@ -370,8 +375,8 @@ impl<S: Slot> Card<S> {
 
     /// Leads the card out of whatever it is in the middle of.
     async fn clear(&mut self, pace: Pace, unfinished: Unfinished) -> Result<(), Trouble> {
-        self.wait_until_ready(pace, WRITE_LIMIT).await?;
-        let mut line = self.slot.select(pace).await;
+        let line = &mut self.slot.select(pace).await;
+        until_ready(line).await?;
         // The rest of the block that was on its way. The card counts it, sees that the sum is wrong, and drops it.
         for _ in 0..9 {
             line.write(&ONES).await?;
@@ -387,11 +392,10 @@ impl<S: Slot> Card<S> {
         match unfinished {
             Unfinished::WriteMany => line.write(&[NO_MORE, 0xff]).await?,
             // When it was not reading, it says so, and that is fine.
-            Unfinished::Read => _ = command(&mut line, STOP, 0).await,
+            Unfinished::Read => _ = command(line, STOP, 0).await,
             _ => {}
         }
-        drop(line);
-        self.wait_until_ready(pace, WRITE_LIMIT).await
+        until_ready(line).await
     }
 
     async fn status(&mut self) -> Result<(), Trouble> {
@@ -442,8 +446,7 @@ impl<S: Slot> Card<S> {
         if is_many {
             // Past the last block of a card some complain here, and what was read is still right.
             command(line, STOP, 0).await?;
-            let mut byte = [0; 2];
-            line.read(&mut byte).await?;
+            until_ready(line).await?;
         }
         self.unfinished = None;
         Ok(())
@@ -455,16 +458,15 @@ impl<S: Slot> Card<S> {
         {
             let line = &mut self.slot.select(Pace::Fast).await;
             order(line, if is_many { WRITE_MANY } else { WRITE }, at).await?;
-        }
-        for number in start..from.len() {
-            let mark = if is_many { DATA_OF_MANY } else { DATA };
-            send(&mut self.slot.select(Pace::Fast).await, mark, from.get(number)).await?;
-            self.wait_until_ready(Pace::Fast, WRITE_LIMIT).await?;
-            *done += 1;
-        }
-        if is_many {
-            self.slot.select(Pace::Fast).await.write(&[NO_MORE, 0xff]).await?;
-            self.wait_until_ready(Pace::Fast, WRITE_LIMIT).await?;
+            for number in start..from.len() {
+                send(line, if is_many { DATA_OF_MANY } else { DATA }, from.get(number)).await?;
+                until_ready(line).await?;
+                *done += 1;
+            }
+            if is_many {
+                line.write(&[NO_MORE, 0xff]).await?;
+                until_ready(line).await?;
+            }
         }
         self.unfinished = None;
         // Taking a block is one thing, and having it is another. The card does not say which one it lost.

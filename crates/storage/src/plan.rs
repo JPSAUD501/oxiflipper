@@ -8,7 +8,9 @@
 //! that is dropped leaves either nothing that anyone can see, or a plan that the next call completes.
 //!
 //! For when the power goes, a plan of more than one block is first written to a block of its own, in a hidden file
-//! of the root. The next mount finds it there.
+//! of the root. The next mount finds it there. A card that is full can have no room for that file. Then a plan is
+//! carried out only if it is right after each of its blocks, which most are, because the block that makes the others
+//! count goes last, and the one that they count by goes first.
 
 use crate::{
     Error, Storage,
@@ -35,6 +37,8 @@ pub(crate) struct Plan {
     block: Block,
     end: usize,
     blocks: usize,
+    /// Halfway it would be wrong, and not only leave something over that every system skips.
+    is_one: bool,
     stage: Stage,
 }
 
@@ -60,12 +64,17 @@ struct Write {
 
 impl Plan {
     pub const fn new() -> Self {
-        Self { block: [0; BLOCK], end: HEAD, blocks: 0, stage: Stage::Open }
+        Self { block: [0; BLOCK], end: HEAD, blocks: 0, is_one: false, stage: Stage::Open }
     }
 
     pub fn clear(&mut self) {
         self.block.fill(0);
-        (self.end, self.blocks, self.stage) = (HEAD, 0, Stage::Open);
+        (self.end, self.blocks, self.is_one, self.stage) = (HEAD, 0, false, Stage::Open);
+    }
+
+    /// Says that its blocks are only right together.
+    pub fn stands_together(&mut self) {
+        self.is_one = true;
     }
 
     fn at(&self, start: usize) -> Option<Write> {
@@ -185,18 +194,23 @@ fn crc32(bytes: &[u8]) -> u32 {
 }
 
 impl<B: Blocks> Storage<B> {
-    /// The change is made. What it built now belongs to the card, and what it no longer needs is freed.
-    pub(crate) fn decide(&mut self, no_longer_needed: Chain) {
+    /// The change is made. What it built now belongs to the card, and what it no longer needs is freed. When it needs
+    /// the hidden file and there is none, it is not made, and the error is why there is none.
+    pub(crate) fn decide(&mut self, no_longer_needed: Chain) -> Result<(), Error> {
+        if self.plan.is_one && self.plan.needs_note() {
+            self.note?;
+        }
         self.plan.stage = Stage::Decided;
         self.loose = Loose::NOTHING;
         self.freeing = Freeing::of(no_longer_needed);
+        Ok(())
     }
 
     /// Finishes what the last call decided, and gives back what it did not get to use.
     pub(crate) async fn settle(&mut self) -> Result<(), Error> {
         let shape = self.shape.ok_or(Error::Gone)?;
         if self.plan.stage == Stage::Decided {
-            if let Some(note) = self.note.filter(|_| self.plan.needs_note()) {
+            if let Some(note) = self.note.ok().filter(|_| self.plan.needs_note()) {
                 self.sum_up(shape.serial).await?;
                 self.card.write(note, core::slice::from_ref(&self.plan.block)).await?;
             }
@@ -208,7 +222,7 @@ impl<B: Blocks> Storage<B> {
             self.changes = self.changes.wrapping_add(1);
         }
         if self.plan.stage == Stage::Done
-            && let Some(note) = self.note.filter(|_| self.plan.needs_note())
+            && let Some(note) = self.note.ok().filter(|_| self.plan.needs_note())
         {
             self.cache.forget_blocks(note, 1);
             self.card.zero(note, 1).await?;
