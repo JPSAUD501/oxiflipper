@@ -2,6 +2,8 @@
   "name": "screen.press",
   "description": "Presses a key, and gives the screen that comes after.",
   "effect": "SENDS",
+  "isPlanned": true,
+  "tool": "act",
   "inputSchema": {
     "type": "object",
     "properties": {

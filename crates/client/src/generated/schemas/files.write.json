@@ -1,0 +1,45 @@
+{
+  "name": "files.write",
+  "description": "Saves a new file. When there is one with that name, nothing is done.",
+  "effect": "CHANGES",
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 248,
+        "description": "The whole path of the new file, such as \"/ext/infrared/tv.ir\". Its name is in plain letters: ASCII."
+      },
+      "text": {
+        "type": "string",
+        "maxLength": 1048576,
+        "description": "What goes in it. Give this or `data`, and neither for an empty file."
+      },
+      "data": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 1398104,
+        "description": "The same, for what is not text."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "size": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many bytes were saved, and compared with what was sent."
+      }
+    },
+    "required": [
+      "size"
+    ]
+  }
+}

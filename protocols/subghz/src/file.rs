@@ -195,7 +195,8 @@ impl<'b> SubReader<'b> {
             "Manufacture" => {
                 let name = value.text()?;
                 if !name.is_empty() {
-                    first(&mut self.maker, Name::new(name).ok_or(value.error(Fault::TooLong))?);
+                    // No key has a longer name than we take, so none of them is the one of this remote.
+                    first(&mut self.maker, Name::new(name).unwrap_or(Name::UNKNOWN));
                 }
             }
             "CRC" => first(&mut self.checksum, value.numbers().one()?),
