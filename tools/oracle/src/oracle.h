@@ -65,6 +65,8 @@ const uint8_t* card_get(const char* path, size_t* size);
 extern bool imperial_units;
 /** How far the counter of a rolling code goes with each press: "Counter Incr." in the radio settings. */
 extern int32_t counter_step;
+/** What `rand` gives, each time. */
+extern int32_t chance;
 
 /** The device as the phone apps see it, for what needs Bluetooth to be on. */
 void bluetooth_start(void);
@@ -81,5 +83,6 @@ void answer_subghz(Words* words);
 void answer_subghz_engine(Words* words);
 void answer_nfc(Words* words);
 void answer_nfc_base(Words* words);
+void answer_nfc_chip(Words* words);
 void answer_cc1101(Words* words);
 void answer_u2f(Words* words);
