@@ -1,0 +1,77 @@
+# The FM Radio. tools/codes/chips/radio.c says what is in the lines.
+# Made by tools/codes/chips/record.py, from Momentum-Apps 85b0cdb.
+
+[tune 875]
+bytes: 29d4b018c0
+search up: 69d2f018c0
+search down: 69d27018c0
+
+[tune 881]
+bytes: 2a1db018c0
+search up: 6a1bf018c0
+search down: 6a1b7018c0
+
+[tune 899]
+bytes: 2af9b018c0
+search up: 6af7f018c0
+search down: 6af77018c0
+
+[tune 950]
+bytes: 2d68b018c0
+search up: 6d65f018c0
+search down: 6d657018c0
+
+[tune 991]
+bytes: 2f5cb018c0
+search up: 6f5af018c0
+search down: 6f5a7018c0
+
+[tune 1000]
+bytes: 2fcab018c0
+search up: 6fc8f018c0
+search down: 6fc87018c0
+
+[tune 1035]
+bytes: 3175b018c0
+search up: 7173f018c0
+search down: 71737018c0
+
+[tune 1067]
+bytes: 32fcb018c0
+search up: 72fbf018c0
+search down: 72fb7018c0
+
+[tune 1080]
+bytes: 339bb018c0
+search up: 7398f018c0
+search down: 73987018c0
+
+[answer 0]
+bytes: afcab7f000
+mhz: 99.99
+level: 15
+quality: Excellent
+
+[answer 1]
+bytes: afcb378000
+mhz: 100.00
+level: 8
+quality: Good
+
+[answer 2]
+bytes: a9d4364000
+mhz: 87.49
+level: 4
+quality: Fair
+
+[answer 3]
+bytes: b39bb80000
+mhz: 107.99
+level: 0
+quality: Poor
+
+[answer 4]
+bytes: ab00b7b000
+mhz: 89.95
+level: 11
+quality: Good

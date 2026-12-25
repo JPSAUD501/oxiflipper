@@ -1,0 +1,353 @@
+# The INA Meter. tools/codes/chips/ina.c says what is in the lines.
+# Made by tools/codes/chips/record.py, from Momentum-Apps 85b0cdb.
+
+[config INA219 Medium Medium Max]
+writes: 00=3fff
+
+[config INA226 Low Max Medium]
+writes: 00=0a3f
+
+[config INA226 Low Low Max]
+writes: 00=0e07
+
+[config INA226 Medium High Max]
+writes: 00=0eef
+
+[config INA226 Medium Medium Medium]
+writes: 00=0adf
+
+[config INA226 High Medium Medium]
+writes: 00=0b5f
+
+[config INA226 High High Max]
+writes: 00=0f6f
+
+[config INA226 Max Low Max]
+writes: 00=0fc7
+
+[config INA226 Max Max Medium]
+writes: 00=0bff
+
+[config INA228 Low Max Medium]
+writes: 00=0000 01=b1c5
+
+[config INA228 Low Low Max]
+writes: 00=0000 01=b007
+
+[config INA228 Medium High Max]
+writes: 00=0000 01=b747
+
+[config INA228 Medium Medium Medium]
+writes: 00=0000 01=b6c5
+
+[config INA228 High Medium Medium]
+writes: 00=0000 01=bac5
+
+[config INA228 High High Max]
+writes: 00=0000 01=bb47
+
+[config INA228 Max Low Max]
+writes: 00=0000 01=be07
+
+[config INA228 Max Max Medium]
+writes: 00=0000 01=bfc5
+
+[reading 0 INA209]
+shunt: 0
+bus: 0
+ohms: 0.100000001
+amperes: 0
+volts: 0
+
+[reading 1 INA219]
+shunt: 0
+bus: 2
+ohms: 0.100000001
+amperes: 0
+volts: 0
+
+[reading 2 INA226]
+shunt: 0
+bus: 0
+ohms: 0.100000001
+amperes: 0
+volts: 0
+
+[reading 3 INA228]
+shunt: 0
+bus: 0
+ohms: 0.100000001
+amperes: 0
+volts: 0
+
+[reading 4 INA209]
+shunt: 1
+bus: 8
+ohms: 0.00200000009
+amperes: 0.00499999964
+volts: 0.00400000019
+
+[reading 5 INA219]
+shunt: 1
+bus: a
+ohms: 0.00200000009
+amperes: 0.00499999964
+volts: 0.00400000019
+
+[reading 6 INA226]
+shunt: 1
+bus: 8
+ohms: 0.00200000009
+amperes: 0.00124999991
+volts: 0.00999999978
+
+[reading 7 INA228]
+shunt: 110
+bus: 810
+ohms: 0.00200000009
+amperes: 0.00265624986
+volts: 0.0251953136
+
+[reading 8 INA209]
+shunt: 7d0
+bus: 5d98
+ohms: 0.0500000007
+amperes: 0.399999985
+volts: 11.9800005
+
+[reading 9 INA219]
+shunt: 7d0
+bus: 5d9a
+ohms: 0.0500000007
+amperes: 0.399999985
+volts: 11.9800005
+
+[reading 10 INA226]
+shunt: 7d0
+bus: 5d98
+ohms: 0.0500000007
+amperes: 0.0999999963
+volts: 29.9499989
+
+[reading 11 INA228]
+shunt: 7d020
+bus: 5d9820
+ohms: 0.0500000007
+amperes: 0.200012491
+volts: 74.8753891
+
+[reading 12 INA209]
+shunt: 1f40
+bus: 2570
+ohms: 1
+amperes: 0.0799999982
+volts: 4.79200029
+
+[reading 13 INA219]
+shunt: 1f40
+bus: 2572
+ohms: 1
+amperes: 0.0799999982
+volts: 4.79200029
+
+[reading 14 INA226]
+shunt: 1f40
+bus: 2570
+ohms: 1
+amperes: 0.0199999996
+volts: 11.9799995
+
+[reading 15 INA228]
+shunt: 1f4030
+bus: 257030
+ohms: 1
+amperes: 0.0400009379
+volts: 29.9505863
+
+[reading 16 INA209]
+shunt: 7d00
+bus: 7ff8
+ohms: 1000
+amperes: 0.000319999993
+volts: 16.3800011
+
+[reading 17 INA219]
+shunt: 7d00
+bus: 7ffa
+ohms: 1000
+amperes: 0.000319999993
+volts: 16.3800011
+
+[reading 18 INA226]
+shunt: 7d00
+bus: 7ff8
+ohms: 1000
+amperes: 7.99999982e-05
+volts: 40.9500008
+
+[reading 19 INA228]
+shunt: 7d0040
+bus: 7ff840
+ohms: 1000
+amperes: 0.000160001248
+volts: 102.375786
+
+[reading 20 INA209]
+shunt: ffff
+bus: 1f40
+ohms: 9.99999997e-07
+amperes: -9.99999977
+volts: 4
+
+[reading 21 INA219]
+shunt: ffff
+bus: 1f42
+ohms: 9.99999997e-07
+amperes: -9.99999977
+volts: 4
+
+[reading 22 INA226]
+shunt: ffff
+bus: 1f40
+ohms: 9.99999997e-07
+amperes: -2.49999994
+volts: 10
+
+[reading 23 INA228]
+shunt: ffff50
+bus: 1f4050
+ohms: 9.99999997e-07
+amperes: -3.43749981
+volts: 25.0009766
+
+[reading 24 INA209]
+shunt: 8300
+bus: fff8
+ohms: 0.100000001
+amperes: -3.19999988
+volts: 32.7639999
+
+[reading 25 INA219]
+shunt: 8300
+bus: fffa
+ohms: 0.100000001
+amperes: -3.19999988
+volts: 32.7639999
+
+[reading 26 INA226]
+shunt: 8300
+bus: fff8
+ohms: 0.100000001
+amperes: -0.79999997
+volts: 81.909996
+
+[reading 27 INA228]
+shunt: 830060
+bus: 7ff860
+ohms: 0.100000001
+amperes: -1.59998116
+volts: 102.376175
+
+[reading 28 INA209]
+shunt: e0c0
+bus: 100
+ohms: 0.0125000002
+amperes: -6.39999976
+volts: 0.128000006
+
+[reading 29 INA219]
+shunt: e0c0
+bus: 102
+ohms: 0.0125000002
+amperes: -6.39999976
+volts: 0.128000006
+
+[reading 30 INA226]
+shunt: e0c0
+bus: 100
+ohms: 0.0125000002
+amperes: -1.59999994
+volts: 0.319999993
+
+[reading 31 INA228]
+shunt: e0c070
+bus: 10070
+ohms: 0.0125000002
+amperes: -3.19982494
+volts: 0.801367223
+
+[reading 32 INA209]
+shunt: 7fff
+bus: 2ee0
+ohms: 10
+amperes: 0.0327669978
+volts: 6.00000048
+
+[reading 33 INA219]
+shunt: 7fff
+bus: 2ee2
+ohms: 10
+amperes: 0.0327669978
+volts: 6.00000048
+
+[reading 34 INA226]
+shunt: 7fff
+bus: 2ee0
+ohms: 10
+amperes: 0.00819174945
+volts: 15
+
+[reading 35 INA228]
+shunt: 7fff80
+bus: 2ee080
+ohms: 10
+amperes: 0.0163837492
+volts: 37.501564
+
+[reading 36 INA209]
+shunt: 8000
+bus: 1230
+ohms: 0.100000001
+amperes: -3.27679987
+volts: 2.32800007
+
+[reading 37 INA219]
+shunt: 8000
+bus: 1232
+ohms: 0.100000001
+amperes: -3.27679987
+volts: 2.32800007
+
+[reading 38 INA226]
+shunt: 8000
+bus: 1230
+ohms: 0.100000001
+amperes: -0.819199967
+volts: 5.81999969
+
+[reading 39 INA228]
+shunt: 800090
+bus: 123090
+ohms: 0.100000001
+amperes: -1.63837177
+volts: 14.5517578
+
+[file without anything]
+read: ""
+written: "[app]\nledBlinking = 1\n\n[sensor]\nsensorType = INA219\ni2cAddress = 0x40\nshuntResistor = 0.100000\naltShuntResistor = 0.100000\nvoltagePrecision = Medium\ncurrentPrecision = Medium\nsensorAveraging = Max\n"
+
+[file of a person]
+read: "[app]\nledBlinking = 0\n\n[sensor]\nsensorType = INA226\ni2cAddress = 0x45\nshuntResistor = 0.002000\naltShuntResistor = 0.050000\nvoltagePrecision = Max\ncurrentPrecision = High\nsensorAveraging = Medium\n"
+written: "[app]\nledBlinking = 0\n\n[sensor]\nsensorType = INA226\ni2cAddress = 0x45\nshuntResistor = 0.002000\naltShuntResistor = 0.050000\nvoltagePrecision = Max\ncurrentPrecision = High\nsensorAveraging = Medium\n"
+
+[file by hand]
+read: "# mine\r\n  [ sensor ] rest\r\n\tsensorType=INA228\r\ni2cAddress = 65\r\nshuntResistor= 12.5 \r\n"
+written: "[app]\nledBlinking = 1\n\n[sensor]\nsensorType = INA228\ni2cAddress = 0x41\nshuntResistor = 12.500000\naltShuntResistor = 0.100000\nvoltagePrecision = Medium\ncurrentPrecision = Medium\nsensorAveraging = Max\n"
+
+[file with mistakes]
+read: "sensorType = INA226\n[sensor]\nsensorType = ina226\ni2cAddress = 200\nshuntResistor = much\nvoltagePrecision = high\nunknown = 1\ncurrentPrecision\n[app]\nledBlinking = no\n"
+written: "[app]\nledBlinking = 1\n\n[sensor]\nsensorType = INA219\ni2cAddress = 0x40\nshuntResistor = 0.100000\naltShuntResistor = 0.100000\nvoltagePrecision = Medium\ncurrentPrecision = Medium\nsensorAveraging = Max\n"
+
+[file in octal]
+read: "[sensor]\ni2cAddress = 0101\n[app]\nledBlinking = 0x0\n"
+written: "[app]\nledBlinking = 0\n\n[sensor]\nsensorType = INA219\ni2cAddress = 0x41\nshuntResistor = 0.100000\naltShuntResistor = 0.100000\nvoltagePrecision = Medium\ncurrentPrecision = Medium\nsensorAveraging = Max\n"

@@ -38,13 +38,15 @@ impl Smooth {
         let value = match (self.value, seconds) {
             (None, _) => new,
             (Some(old), None) => old,
-            (Some(old), Some(seconds)) => {
-                let seconds = seconds * weight;
-                old + (new - old) * (seconds / (self.time + seconds))
-            }
+            (Some(old), Some(seconds)) => old + (new - old) * self.part(seconds * weight),
         };
         self.value = Some(value);
         value
+    }
+
+    /// How much of a new value it takes over.
+    fn part(&self, seconds: f32) -> f32 {
+        seconds / (self.time + seconds)
     }
 
     fn value(&self) -> Vector {
@@ -94,6 +96,8 @@ pub(super) struct StillRotation {
     error: Smooth,
     /// The rotation as the acceleration shows it, which sees every turn but the one around the pull of the Earth.
     seen: Smooth,
+    /// It starts from nothing, and this is how much of it was seen since.
+    seen_part: f32,
     quiet_acceleration: u8,
     quiet_rotation: u8,
     weight: f32,
@@ -109,6 +113,7 @@ impl StillRotation {
             rotation: Smooth::new(1.0),
             error: Smooth::new(0.15),
             seen: Smooth::new(0.15),
+            seen_part: 0.0,
             quiet_acceleration: 0,
             quiet_rotation: 0,
             weight: 0.0,
@@ -140,6 +145,7 @@ impl StillRotation {
         if let (Some(seconds), Some(from), Some(to)) = (seconds, self.before.unit(), mean.unit()) {
             // Turns this small are the cross product.
             self.seen.add(from.cross(to) * (1.0 / seconds), Some(seconds), 1.0);
+            self.seen_part += (1.0 - self.seen_part) * self.seen.part(seconds);
         }
         self.before = mean;
     }
@@ -164,7 +170,7 @@ impl StillRotation {
         let is_a_turn = {
             let down = self.before.unit().unwrap_or(Vector::ZERO);
             let across = error - down * error.dot(down);
-            self.seen.value().length() * RATIO > across.length() + NOISE
+            self.seen.value().length() * RATIO > (across.length() + NOISE) * self.seen_part
         };
         (self.weight > ENOUGH && !is_a_turn).then_some(error)
     }

@@ -249,7 +249,7 @@ impl Chip for Radio {
                 return Some(Fact::NothingFound);
             }
             self.khz = Self::within(self.region, khz(answer.divider));
-        } else if answer.divider != divider(self.khz) {
+        } else if answer.divider.abs_diff(divider(self.khz)) > 1 {
             // It lost its power and came back.
             self.at = At::Send;
             return None;

@@ -1,0 +1,221 @@
+# The Lightmeter. tools/codes/chips/light.c says what is in the lines.
+# Made by tools/codes/chips/record.py, from Momentum-Apps 85b0cdb.
+
+[sensor BH1750 Low 8390]
+lux: 28066.666
+
+[sensor BH1750 High 8390]
+lux: 28066.666
+
+[sensor BH1750 Highest 8390]
+lux: 14033.333
+
+[sensor BH1750 Low 0000]
+lux: 0
+
+[sensor BH1750 High 0000]
+lux: 0
+
+[sensor BH1750 Highest 0000]
+lux: 0
+
+[sensor BH1750 Low 0001]
+lux: 0.833333313
+
+[sensor BH1750 High 0001]
+lux: 0.833333313
+
+[sensor BH1750 Highest 0001]
+lux: 0.416666657
+
+[sensor BH1750 Low 0114]
+lux: 229.999985
+
+[sensor BH1750 High 0114]
+lux: 229.999985
+
+[sensor BH1750 Highest 0114]
+lux: 114.999992
+
+[sensor BH1750 Low 7fff]
+lux: 27305.832
+
+[sensor BH1750 High 7fff]
+lux: 27305.832
+
+[sensor BH1750 Highest 7fff]
+lux: 13652.916
+
+[sensor BH1750 Low fffe]
+lux: 54611.6641
+
+[sensor BH1750 High fffe]
+lux: 54611.6641
+
+[sensor BH1750 Highest fffe]
+lux: 27305.832
+
+[sensor MAX44009 0000]
+lux: 0
+
+[sensor MAX44009 0001]
+lux: 0.0450000018
+
+[sensor MAX44009 0100]
+lux: 0.720000029
+
+[sensor MAX44009 5a07]
+lux: 240.480011
+
+[sensor MAX44009 880f]
+lux: 1647.36011
+
+[sensor MAX44009 e80f]
+lux: 105431.047
+
+[sensor MAX44009 ef0f]
+lux: 188006.406
+
+[sensor MAX44009 1f0f]
+lux: 22.9500008
+
+[camera 0.5 0 0]
+ev: -2.32192802
+time: 4.99999952
+f: 0.00500000035
+nearest time: 4
+
+[camera 0.5 5 7]
+ev: -2.32192802
+time: 156.799988
+f: 0.0577350296
+
+[camera 0.5 10 14]
+ev: -2.32192802
+time: 5119.99951
+f: 0.44721362
+
+[camera 3 2 3]
+ev: 0.263034463
+time: 3.33333325
+f: 0.0346410163
+nearest time: 4
+
+[camera 3 7 10]
+ev: 0.263034463
+time: 100.833328
+f: 0.282842726
+
+[camera 3 12 17]
+ev: 0.263034463
+time: 3413.33325
+f: 3.09838676
+nearest f: 2.79999995
+
+[camera 40 4 6]
+ev: 4
+time: 1
+f: 0.35777089
+nearest time: 1
+
+[camera 40 9 13]
+ev: 4
+time: 30.25
+f: 2.82842708
+nearest f: 2.79999995
+
+[camera 40 14 0]
+ev: 4
+time: 1024
+f: 0.0447213612
+
+[camera 320 6 9]
+ev: 7
+time: 0.5
+f: 2.0655911
+nearest time: 0.5
+nearest f: 2
+
+[camera 320 11 16]
+ev: 7
+time: 15.8203125
+f: 22.6274166
+nearest time: 15
+nearest f: 22
+
+[camera 320 1 3]
+ev: 7
+time: 0.0153124994
+f: 0.35777089
+nearest time: 0.0166666675
+
+[camera 1000 8 12]
+ev: 8.64385605
+time: 0.640000045
+f: 9.99999905
+nearest time: 0.5
+nearest f: 11
+
+[camera 1000 13 19]
+ev: 8.64385605
+time: 20.2500019
+f: 109.54451
+nearest time: 15
+nearest f: 128
+
+[camera 1000 3 6]
+ev: 8.64385605
+time: 0.0196000021
+f: 1.78885436
+nearest time: 0.020833334
+nearest f: 2
+
+[camera 25000 10 15]
+ev: 13.2877121
+time: 0.10240002
+f: 141.421341
+nearest time: 0.125
+
+[camera 25000 0 2]
+ev: 13.2877121
+time: 0.000100000019
+f: 2.23606777
+nearest f: 2
+
+[camera 25000 5 9]
+ev: 13.2877121
+time: 0.0031360006
+f: 18.2574177
+nearest time: 0.00400000019
+nearest f: 16
+
+[camera 98000 12 18]
+ev: 15.2585659
+time: 0.104489803
+f: 766.811523
+nearest time: 0.125
+
+[camera 98000 2 5]
+ev: 15.2585659
+time: 0.000102040824
+f: 12.5219803
+nearest f: 11
+
+[camera 98000 7 12]
+ev: 15.2585659
+time: 0.00308673503
+f: 98.9949417
+nearest time: 0.00400000019
+nearest f: 90
+
+[file 0]
+places: 4 0 3 0 0 1 0 0 0
+text: "Filetype: lightmeter\nVersion: 1\niso: 4\nnd: 0\naperture: 3\ndome: 0\nbacklight: 0\nmeasurement_resolution: 1\nlux_only: 0\ndevice_addr: 0\nsensor_type: 0\n"
+
+[file 1]
+places: 14 12 14 1 1 2 1 1 1
+text: "Filetype: lightmeter\nVersion: 1\niso: 14\nnd: 12\naperture: 14\ndome: 1\nbacklight: 1\nmeasurement_resolution: 2\nlux_only: 1\ndevice_addr: 1\nsensor_type: 1\n"
+
+[file 2]
+places: 0 3 0 1 0 0 1 0 1
+text: "Filetype: lightmeter\nVersion: 1\niso: 0\nnd: 3\naperture: 0\ndome: 1\nbacklight: 0\nmeasurement_resolution: 0\nlux_only: 1\ndevice_addr: 0\nsensor_type: 1\n"
