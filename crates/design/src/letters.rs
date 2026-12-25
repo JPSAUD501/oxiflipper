@@ -8,7 +8,7 @@ use core::fmt::Write as _;
 
 use crate::{
     canvas::{Area, Canvas},
-    frame::{Fit, digest},
+    frame::{Fit, WIDTH, digest},
     line::{Line, Text},
 };
 
@@ -43,13 +43,16 @@ struct Letter {
 }
 
 impl Weight {
-    fn find(self, character: char) -> Option<&'static Letter> {
-        let table = match self {
+    const fn table(self) -> &'static [Letter; COUNT] {
+        match self {
             Self::Regular => &REGULAR,
             Self::Bold => &BOLD,
-        };
+        }
+    }
+
+    fn find(self, character: char) -> Option<&'static Letter> {
         let place = u8::try_from(character).ok().and_then(|code| code.checked_sub(FIRST)).map(usize::from);
-        if let Some(letter) = place.and_then(|place| table.get(place)) {
+        if let Some(letter) = place.and_then(|place| self.table().get(place)) {
             return Some(letter);
         }
         Some(match character {
@@ -76,18 +79,45 @@ impl Weight {
 
     /// The same, without the signs that are only ours and look like others: "…" is like three dots.
     pub(crate) fn has_in_names(self, character: char) -> bool {
-        self.has(character) && !matches!(character, '•' | '…' | '−' | '␣' | '¬')
+        self.has(character) && !is_only_ours(character)
     }
 
     pub(crate) fn width_of(self, character: char) -> i32 {
+        self.known_width(character).unwrap_or(i32::from(UNKNOWN.width))
+    }
+
+    /// The same for a character that this alphabet has. A picture measures each letter of a long text a few times.
+    fn known_width(self, character: char) -> Option<i32> {
+        if character.is_ascii() && character != ' ' {
+            let place = (character as usize).checked_sub(FIRST.into())?;
+            return self.table().get(place).map(|letter| letter.width.into());
+        }
         let (base, mark) = split(character);
+        let letter = self.find(base)?;
         // An "i" is thinner than most of its accents.
-        i32::from(self.letter(base).width).max(mark.map_or(0, |mark| mark.rows(self).1))
+        Some(i32::from(letter.width).max(mark.map_or(0, |mark| mark.rows(self).1)))
+    }
+
+    /// The same for each digit of the number of a letter that is not here: see [`spell`].
+    const fn digit_widths(self) -> [u8; 16] {
+        let mut widths = [0; 16];
+        let mut digit = 0;
+        while digit < widths.len() {
+            let first = if digit < 10 { b'0' } else { b'a' - 10 };
+            widths[digit] = self.table()[first as usize + digit - FIRST as usize].width;
+            digit += 1;
+        }
+        widths
     }
 
     /// How wide the text is, without the gap after its last letter.
     pub fn width(self, text: &str) -> i32 {
         text.chars().map(|character| self.width_of(character) + 1).sum::<i32>().max(1) - 1
+    }
+
+    /// How wide the text is, when it is no wider than this. It looks at no more of a long one than it has to.
+    pub(crate) fn width_within(self, text: &str, room: i32) -> Option<i32> {
+        width_within(text, room, |letter| self.width_of(letter) + 1)
     }
 
     /// Where the text has to end to fit, on one line.
@@ -100,6 +130,10 @@ impl Weight {
             })
             .unwrap_or(text.len())
     }
+}
+
+const fn is_only_ours(character: char) -> bool {
+    matches!(character, '•' | '…' | '−' | '␣' | '¬')
 }
 
 /// What a person, a file or a radio calls a thing. It can be of any length and in any alphabet. When there is no room
@@ -146,13 +180,18 @@ impl<'a> Label<'a> {
         !matches!(self.rule, Rule::Ours)
     }
 
+    /// Whether it is a [`Name`], and not our words.
+    pub const fn is_name(self) -> bool {
+        matches!(self.rule, Rule::Name)
+    }
+
     /// On one line.
     pub(crate) fn width(self, weight: Weight) -> i32 {
         let told = if self.rule == Rule::Name { tell_apart(self.text, weight) } else { None };
         weight.width(told.as_ref().map_or(self.text, Text::as_str))
     }
 
-    /// How many lines it takes when it is this wide.
+    /// How many lines it takes when it is this wide, up to [`TOO_MANY`].
     pub(crate) fn lines(self, room: i32, weight: Weight) -> i32 {
         self.shape(room, weight).0
     }
@@ -162,6 +201,7 @@ impl<'a> Label<'a> {
         let told = if self.rule == Rule::Name { tell_apart(self.text, weight) } else { None };
         let text = told.as_ref().map_or(self.text, Text::as_str);
         lines_of(text, room, weight, self.rule.breaks())
+            .take(TOO_MANY)
             .fold((0, 0), |(count, _), piece| (count + 1, weight.width(piece.line)))
     }
 
@@ -239,22 +279,21 @@ pub(crate) fn exact_value(
     further: i32,
     weight: Weight,
 ) -> impl Iterator<Item = ExactLine<'_>> + Clone {
-    let sign_width = weight.width(SPLIT).max(weight.width(SEEN_SPACE)) + 1;
     let mut rest = Some(text);
     let mut goes_on = false;
     core::iter::from_fn(move || {
         let text = rest.take()?;
         let room = if goes_on { room - further } else { room };
         let is_first = !core::mem::replace(&mut goes_on, true);
-        let end = exact_end(text, room, weight);
+        let ExactEnd { end, with_sign, after_break } = exact_end(text, room, weight);
         if end == text.len() {
             return Some(ExactLine { goes_on: !is_first, ..ExactLine::of(text) });
         }
         // Between two words it needs no sign. The last space of a text is not between two: nothing would show it.
         let is_space = |end: usize| text[end..].starts_with(' ') && end + 1 < text.len();
         let is_between = is_space(end) && !text[..end].ends_with(BREAKS);
-        let end = if is_between { end } else { exact_end(text, room - sign_width, weight) };
-        let end = if is_space(end) { end + 1 } else { text[..end].rfind(BREAKS).map_or(end, |at| at + 1) };
+        let end = if is_between { end } else { with_sign };
+        let end = if is_space(end) { end + 1 } else { after_break.unwrap_or(end) };
         let (line, after) = text.split_at(end);
         let (line, has_space) = line.strip_suffix(' ').map_or((line, false), |line| (line, true));
         rest = Some(after);
@@ -267,11 +306,16 @@ pub(crate) fn exact_value(
     })
 }
 
-/// How wide a text is on one line, with every letter told apart.
-pub(crate) fn exact_width(text: &str, weight: Weight) -> i32 {
-    let mut width = 0;
-    text.chars().for_each(|letter| spell(letter, weight, &mut |letter| width += weight.width_of(letter) + 1));
-    width - 1
+/// How wide a text is on one line, with every letter told apart, when it is no wider than this.
+pub(crate) fn exact_width_within(text: &str, room: i32, weight: Weight) -> Option<i32> {
+    width_within(text, room, |letter| spelled_width(letter, weight))
+}
+
+/// `width_of` says how wide a letter is with the gap after it, and after the last one there is none.
+fn width_within(text: &str, room: i32, width_of: impl Fn(char) -> i32) -> Option<i32> {
+    let width =
+        text.chars().try_fold(0, |width, letter| Some(width + width_of(letter)).filter(|width| *width <= room + 1));
+    width.map(|width| width.max(1) - 1).filter(|width| *width <= room)
 }
 
 /// How a letter is written where every one counts. One that is not here has its number, always as long, so that no
@@ -281,19 +325,56 @@ fn spell(letter: char, weight: Weight, show: &mut dyn FnMut(char)) {
         return show(letter);
     }
     let code = u32::from(letter);
-    let (boxes, digits) = if code > 0xffff { (2, 6) } else { (1, 4) };
+    let (boxes, digits) = boxes_and_digits(code);
     (0..boxes).for_each(|_| show(char::REPLACEMENT_CHARACTER));
     (0..digits).rev().filter_map(|at| char::from_digit(code >> (4 * at) & 0xf, 16)).for_each(show);
 }
 
-/// Where such a text has to end to fit on one line, after one letter at least.
-fn exact_end(text: &str, room: i32, weight: Weight) -> usize {
-    let mut width = -1;
-    let is_past = |(at, letter): (usize, char)| {
-        spell(letter, weight, &mut |letter| width += weight.width_of(letter) + 1);
-        (width > room && at > 0).then_some(at)
+/// How many of each stand for a letter that is not here.
+const fn boxes_and_digits(code: u32) -> (i32, i32) {
+    if code > 0xffff { (2, 6) } else { (1, 4) }
+}
+
+/// How wide that is, with the gap after it.
+fn spelled_width(letter: char, weight: Weight) -> i32 {
+    if let Some(width) = weight.known_width(letter).filter(|_| !is_only_ours(letter)) {
+        return width + 1;
+    }
+    let widths = match weight {
+        Weight::Regular => const { &Weight::Regular.digit_widths() },
+        Weight::Bold => const { &Weight::Bold.digit_widths() },
     };
-    text.char_indices().find_map(is_past).unwrap_or(text.len())
+    let code = u32::from(letter);
+    let (boxes, digits) = boxes_and_digits(code);
+    let in_boxes = boxes * (i32::from(UNKNOWN.width) + 1);
+    (0..digits).fold(in_boxes, |width, at| width + i32::from(widths[(code >> (4 * at) & 0xf) as usize]) + 1)
+}
+
+/// Where such a text has to end to fit on one line, after one letter at least.
+struct ExactEnd {
+    end: usize,
+    /// With room for a sign after it. The next one is only for this.
+    with_sign: usize,
+    /// Behind the last place where that line may end before it is full.
+    after_break: Option<usize>,
+}
+
+/// It goes through no more of the text than one line.
+fn exact_end(text: &str, room: i32, weight: Weight) -> ExactEnd {
+    let (mut width, mut with_sign, mut after_break) = (-1, None, None);
+    let end = text.char_indices().find_map(|(at, letter)| {
+        width += spelled_width(letter, weight);
+        if with_sign.is_none() {
+            if at > 0 && width > room - SIGN_WIDTH {
+                with_sign = Some(at);
+            } else if BREAKS.contains(&letter) {
+                after_break = Some(at + 1);
+            }
+        }
+        (at > 0 && width > room).then_some(at)
+    });
+    let end = end.unwrap_or(text.len());
+    ExactEnd { end, with_sign: with_sign.unwrap_or(end), after_break }
 }
 
 fn lines_of(text: &str, room: i32, weight: Weight, at: Break) -> impl Iterator<Item = Piece<'_>> + Clone {
@@ -327,15 +408,25 @@ fn sign_at(text: &str, end: usize) -> &'static str {
 
 /// Where the first line of a text ends when it is this wide.
 fn line_end(text: &str, room: i32, weight: Weight, at: Break) -> usize {
-    let mut end = weight.end_within(text, room);
-    if at != Break::Letters && end < text.len() && !text[end..].starts_with([' ', '\n']) {
-        let line = &text[..end];
-        let after_word = line.rfind(BREAKS).or_else(|| {
-            // An address also breaks after a dot, and a number does not.
-            let is_in_name = |at: usize| text[at + 1..].starts_with(|letter: char| letter.is_ascii_alphabetic());
-            line.rmatch_indices('.').map(|(at, _)| at).find(|at| is_in_name(*at))
-        });
-        end = after_word.map_or(end, |at| at + 1);
+    let (mut width, mut after_word, mut after_dot, mut last) = (-1, None, None, ' ');
+    let past = text.char_indices().find_map(|(at, letter)| {
+        // An address also breaks after a dot, and a number does not.
+        if last == '.' && letter.is_ascii_alphabetic() {
+            after_dot = Some(at);
+        }
+        last = letter;
+        width += weight.width_of(letter) + 1;
+        if width > room || letter == '\n' {
+            return Some(at);
+        }
+        if BREAKS.contains(&letter) {
+            after_word = Some(at + 1);
+        }
+        None
+    });
+    let mut end = past.unwrap_or(text.len());
+    if at != Break::Letters && past.is_some() && !matches!(last, ' ' | '\n') {
+        end = after_word.or(after_dot).unwrap_or(end);
     }
     if at != Break::Words {
         let sign = sign_at(text, end);
@@ -348,13 +439,18 @@ fn line_end(text: &str, room: i32, weight: Weight, at: Break) -> usize {
     end.max(text.chars().next().map_or(0, char::len_utf8))
 }
 
+/// More lines than any display has. Who only asks whether a text fits needs to know no more, and to lay out all of a text
+/// that does not would take the time that everything else needs.
+const TOO_MANY: usize = WIDTH / LINE as usize + 1;
+
+/// How many lines a text takes, up to [`TOO_MANY`].
 pub(crate) fn count_lines(text: &str, room: i32, weight: Weight) -> i32 {
-    wrap(text, room, weight).count() as i32
+    wrap(text, room, weight).take(TOO_MANY).count() as i32
 }
 
 /// Whether all of it can be read in this many lines, wherever they break.
 pub(crate) fn fits(label: Label<'_>, room: i32, lines: i32, weight: Weight) -> bool {
-    lines_of(label.text, room, weight, Break::Letters).count() as i32 <= lines
+    lines_of(label.text, room, weight, Break::Letters).nth(lines.max(0) as usize).is_none()
 }
 
 /// Whether a line this wide ends in the middle of a word.
@@ -379,6 +475,8 @@ pub(crate) const MORE: &str = "…";
 const SEEN_SPACE: &str = "␣";
 /// After a part of a word.
 const SPLIT: &str = "¬";
+/// The room that either of them takes in a line, in both weights.
+const SIGN_WIDTH: i32 = if OPEN_BOX.width > NOT_SIGN.width { OPEN_BOX.width } else { NOT_SIGN.width } as i32 + 1;
 
 /// The person waits for a longer name to go by, and nobody reads more.
 const MOST_BYTES: usize = 160;
@@ -464,9 +562,19 @@ impl Canvas<'_> {
     /// Writes with the top of the capitals at `y`.
     pub fn write(&mut self, text: &str, x: i32, y: i32, align: Align, weight: Weight) {
         let mut left = align.left(x, weight.width(text));
+        let sight = self.columns_in_sight();
         for character in text.chars() {
-            self.letter(character, left, y, weight);
-            left += weight.width_of(character) + 1;
+            let width = weight.width_of(character);
+            if left < sight.end && left + width > sight.start {
+                self.letter(character, left, y, weight);
+            } else if character != ' ' {
+                // It would lose every dot, and so would all that comes after it.
+                self.worsen(Fit::Broken);
+                if left >= sight.end {
+                    return;
+                }
+            }
+            left += width + 1;
         }
     }
 
@@ -533,9 +641,10 @@ impl Canvas<'_> {
     }
 
     fn write_label(&mut self, Label { text, rule }: Label<'_>, area: Area, align: Align, weight: Weight) -> i32 {
-        let most = area.height / LINE;
+        // An area can be taller than the display when what is over it had no room.
+        let most = (area.height / LINE).min(TOO_MANY as i32 - 1);
         // Between words, unless that is what keeps a name from fitting.
-        let count_of = |at| lines_of(text, area.width, weight, at).count() as i32;
+        let count_of = |at| lines_of(text, area.width, weight, at).take(TOO_MANY).count() as i32;
         let is_tight = rule == Rule::Name && count_of(Break::Names) > most;
         let at = if is_tight { Break::Letters } else { rule.breaks() };
         let count = count_of(at);
@@ -707,6 +816,9 @@ impl Mark {
 /// An accented letter as the letter and its mark, so that each needs drawing only once.
 const fn split(character: char) -> (char, Option<Mark>) {
     use Mark::{Acute, Cedilla, Circumflex, Diaeresis, Grave, Tilde};
+    if character.is_ascii() {
+        return (character, None);
+    }
     let (base, mark) = match character {
         'á' => ('a', Acute),
         'é' => ('e', Acute),

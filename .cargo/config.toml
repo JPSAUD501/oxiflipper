@@ -1,6 +1,6 @@
 [alias]
 firmware = "build --release --package oxiflipper-firmware --target thumbv7em-none-eabihf"
-firmware-lint = "clippy --release --package oxiflipper-firmware --package oxiflipper-firmware-modules --target thumbv7em-none-eabihf --bins --examples -- --deny warnings"
+firmware-lint = "clippy --release --package oxiflipper-firmware --package oxiflipper-firmware-modules --package oxiflipper-firmware-apps --target thumbv7em-none-eabihf --bins --examples -- --deny warnings"
 # Apart from the firmware, because its examples would bring in what only the tests of these need.
 device-lint = [
     "clippy", "--release", "--target=thumbv7em-none-eabihf",
@@ -9,6 +9,7 @@ device-lint = [
     "--package=oxiflipper-arcade",
     "--package=oxiflipper-badusb",
     "--package=oxiflipper-bluetooth",
+    "--package=oxiflipper-calls",
     "--package=oxiflipper-catalog",
     "--package=oxiflipper-cc1101",
     "--package=oxiflipper-expansion",
@@ -28,6 +29,7 @@ device-lint = [
     "--package=oxiflipper-ports",
     "--package=oxiflipper-protocol",
     "--package=oxiflipper-rfid",
+    "--package=oxiflipper-sandbox",
     "--package=oxiflipper-script",
     "--package=oxiflipper-signal",
     "--package=oxiflipper-st25r3916",
@@ -44,7 +46,8 @@ brand = "run --quiet --package oxiflipper-simulator -- brand"
 oracle = "test --no-fail-fast --test oracle --"
 protocol = "run --quiet --package oxiflipper-protocol-gen"
 oxi = "run --quiet --package oxiflipper-oxi --"
-modules = "run --quiet --package oxiflipper-pack --"
+modules = "run --quiet --package oxiflipper-pack --bin oxiflipper-pack --"
+apps = "run --quiet --package oxiflipper-pack --bin apps --"
 
 [target.thumbv7em-none-eabihf]
 rustflags = ["-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tdefmt.x"]
