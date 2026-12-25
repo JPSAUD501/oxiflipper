@@ -12,4 +12,7 @@ cd "$folder"
 [ -d .git ] || git init --quiet
 git fetch --quiet --depth 1 https://github.com/Next-Flip/Momentum-Firmware.git "$revision"
 git checkout --quiet --detach FETCH_HEAD
+# The messages that phones and computers send. The external apps are 330 MB and stay out: the same command brings them,
+# with applications/external as its last word.
+git submodule --quiet update --init --depth 1 assets/protobuf
 echo "Momentum is in $(pwd)"

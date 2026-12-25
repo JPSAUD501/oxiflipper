@@ -2,7 +2,7 @@
 
 Start with [AGENTS.md](../AGENTS.md), which has the rules, the checks and what to read before each area.
 
-- [Parity](product/parity.md): what there is to build, and when it counts as done.
+- [Parity](product/parity.md): what there is to build, and when it counts as done. [Its ledger](product/parity/README.md) has every single thing, one per line.
 - [Architecture](architecture/overview.md): the crates, the boundary between them, and the decisions behind it.
 - [Hardware](architecture/hardware.md): pins, buses, memory, traps and recovery.
 - [Interface](design/interface.md): how a screen looks, behaves and speaks.

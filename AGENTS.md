@@ -54,6 +54,7 @@ The most common defect is a change that works where it was tried and is missing 
 CI runs these on every pull request. Each works from the root, and none needs a device:
 
 ```sh
+scripts/ledger.py check                         # the parity ledger is sound
 cargo fmt --check
 cargo clippy --all-targets -- --deny warnings   # everything but the firmware
 cargo test
