@@ -76,5 +76,6 @@ void answer_infrared(Words* words);
 void answer_format(Words* words);
 void answer_lfrfid(Words* words);
 void answer_subghz(Words* words);
+void answer_subghz_engine(Words* words);
 void answer_nfc(Words* words);
 void answer_u2f(Words* words);

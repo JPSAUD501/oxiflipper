@@ -1,0 +1,22 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[a new Flipper]
+file: ""
+saved: "Filetype: Flipper SubGhz Last Setting File\nVersion: 3\nFrequency: 433920000\nPreset: 1\nFeedbackLevel: 2\nFATrigger: -93.000000\nProtocolNames: false\nHopping: false\nIgnoreFilter: 0\nFilter: 2\nRSSI: -90.000000\nDelOldSignals: false\nGpsBaudrate: 0\nRemoveDuplicates: false\nRepeater: 0\nSound: false\nAutosave: false\nHoppingThreshold: -90.000000\n"
+
+[everything in another way]
+file: "Filetype: Flipper SubGhz Last Setting File\nVersion: 3\nFrequency: 868350000\nPreset: 3\nFeedbackLevel: 0\nFATrigger: -72.000000\nProtocolNames: true\nHopping: true\nIgnoreFilter: 21\nFilter: 1026\nRSSI: -65.000000\nDelOldSignals: true\nGpsBaudrate: 9600\nRemoveDuplicates: true\nRepeater: 2\nSound: true\nAutosave: true\nHoppingThreshold: -70.000000\n"
+saved: "Filetype: Flipper SubGhz Last Setting File\nVersion: 3\nFrequency: 868350000\nPreset: 3\nFeedbackLevel: 0\nFATrigger: -72.000000\nProtocolNames: true\nHopping: true\nIgnoreFilter: 21\nFilter: 1026\nRSSI: -65.000000\nDelOldSignals: true\nGpsBaudrate: 9600\nRemoveDuplicates: true\nRepeater: 2\nSound: true\nAutosave: true\nHoppingThreshold: -70.000000\n"
+
+[only some of it, in another order]
+file: "Filetype: Flipper SubGhz Last Setting File\nVersion: 3\nSound: true\nPreset: 2\nHopping: true\n"
+saved: "Filetype: Flipper SubGhz Last Setting File\nVersion: 3\nFrequency: 433920000\nPreset: 2\nFeedbackLevel: 2\nFATrigger: -93.000000\nProtocolNames: false\nHopping: true\nIgnoreFilter: 0\nFilter: 2\nRSSI: -90.000000\nDelOldSignals: false\nGpsBaudrate: 0\nRemoveDuplicates: false\nRepeater: 0\nSound: true\nAutosave: false\nHoppingThreshold: -90.000000\n"
+
+[a frequency and a preset that are not there]
+file: "Filetype: Flipper SubGhz Last Setting File\nVersion: 3\nFrequency: 5\nPreset: 90\n"
+saved: "Filetype: Flipper SubGhz Last Setting File\nVersion: 3\nFrequency: 433920000\nPreset: 1\nFeedbackLevel: 2\nFATrigger: -93.000000\nProtocolNames: false\nHopping: false\nIgnoreFilter: 0\nFilter: 2\nRSSI: -90.000000\nDelOldSignals: false\nGpsBaudrate: 0\nRemoveDuplicates: false\nRepeater: 0\nSound: false\nAutosave: false\nHoppingThreshold: -90.000000\n"
+
+[an older version]
+file: "Filetype: Flipper SubGhz Last Setting File\nVersion: 2\nPreset: 2\n"
+saved: "Filetype: Flipper SubGhz Last Setting File\nVersion: 3\nFrequency: 433920000\nPreset: 1\nFeedbackLevel: 2\nFATrigger: -93.000000\nProtocolNames: false\nHopping: false\nIgnoreFilter: 0\nFilter: 2\nRSSI: -90.000000\nDelOldSignals: false\nGpsBaudrate: 0\nRemoveDuplicates: false\nRepeater: 0\nSound: false\nAutosave: false\nHoppingThreshold: -90.000000\n"
