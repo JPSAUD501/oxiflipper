@@ -5,8 +5,8 @@
 
 use oxiflipper_storage::{Blocks, Error, Storage};
 
-/// The name that upstream gives it, so either firmware clears away what the other one had to leave.
-const FILE: &str = "rwfiletest.bin";
+/// The first is the one of upstream. What has it may be the person's, and stays: then the next one is taken.
+const NAMES: [&str; 4] = ["rwfiletest.bin", "rwfiletest2.bin", "rwfiletest3.bin", "rwfiletest4.bin"];
 const LENGTH: u32 = 16 * 1024;
 
 /// The sizes of the pieces, in bytes.
@@ -22,19 +22,20 @@ pub struct Speed {
 
 pub async fn measure<B: Blocks>(
     storage: &mut Storage<B>,
-    has_file: &mut bool,
+    left: &mut Option<&'static str>,
     now: &dyn Fn() -> u32,
     each: &mut dyn FnMut(Speed),
 ) -> Result<(), Error> {
+    let name = free_name(storage).await?;
     let mut piece = [0; SIZES[SIZES.len() - 1]];
     for size in SIZES {
         let mut tell = |is_write, micros: u32| {
             let bytes_per_second = u64::from(LENGTH) * 1_000_000 / u64::from(micros.max(1));
-            each(Speed { size, is_write, bytes_per_second: bytes_per_second as u32 });
+            each(Speed { size, is_write, bytes_per_second: bytes_per_second.try_into().unwrap_or(u32::MAX) });
         };
         let start = now();
-        *has_file = true;
-        let mut save = storage.save(FILE).await?;
+        *left = Some(name);
+        let mut save = storage.save(name).await?;
         for at in (0..LENGTH).step_by(size) {
             piece[..size].fill(at as u8);
             save.write(&piece[..size]).await?;
@@ -43,17 +44,24 @@ pub async fn measure<B: Blocks>(
         tell(true, now().wrapping_sub(start));
 
         let start = now();
-        let mut file = storage.open(FILE).await?;
+        let mut file = storage.open(name).await?;
         for at in (0..LENGTH).step_by(size) {
             storage.read(&mut file, at.into(), &mut piece[..size]).await?;
         }
         tell(false, now().wrapping_sub(start));
     }
-    storage.delete(FILE).await?;
-    *has_file = false;
+    storage.delete(name).await?;
+    *left = None;
     Ok(())
 }
 
-pub async fn clean_up<B: Blocks>(storage: &mut Storage<B>) -> Result<(), Error> {
-    storage.delete(FILE).await
+async fn free_name<B: Blocks>(storage: &mut Storage<B>) -> Result<&'static str, Error> {
+    for name in NAMES {
+        match storage.stat(name).await {
+            Ok(_) => {}
+            Err(Error::NotFound) => return Ok(name),
+            Err(error) => return Err(error),
+        }
+    }
+    Err(Error::Exists)
 }

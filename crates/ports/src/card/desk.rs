@@ -2,7 +2,7 @@
 
 use core::cell::{Cell, RefCell};
 use core::future::{Future, poll_fn};
-use core::ops::{ControlFlow, Range};
+use core::ops::{ControlFlow, DerefMut, Range};
 use core::pin::pin;
 use core::str;
 use core::task::{Context, Poll};
@@ -433,9 +433,14 @@ fn unpack<'a>(entries: &mut &'a [u8]) -> Option<Listed<'a>> {
     })
 }
 
-/// Answers the desks, one question after the other, for as long as it is polled. It has the card, and puts the date on
-/// what changes. When nobody asked for a while, the card gets what makes its next start faster.
-pub async fn serve<B: Blocks>(storage: &mut Storage<B>, desks: &[&Desk], clock: &dyn Clock) -> ! {
+/// Answers the desks, one question after the other, for as long as it is polled. It borrows the card for each one, so
+/// that whoever has it can look after it in between, and puts the date on what changes. When nobody asked for a while,
+/// the card gets what makes its next start faster.
+pub async fn serve<B, L>(lend: impl AsyncFn() -> L, desks: &[&Desk], clock: &dyn Clock) -> !
+where
+    B: Blocks,
+    L: DerefMut<Target = Storage<B>>,
+{
     /// In milliseconds. A starting point.
     const IDLE: u64 = 2000;
 
@@ -456,14 +461,15 @@ pub async fn serve<B: Blocks>(storage: &mut Storage<B>, desks: &[&Desk], clock: 
         .await;
         match next {
             Some(at) => {
+                let mut storage = lend().await;
                 storage.set_now(clock.date());
-                desks[at].serve(storage).await;
+                desks[at].serve(&mut *storage).await;
                 turn = at + 1;
                 rests_at = Some(clock.now().saturating_add(IDLE));
             }
             None => {
                 // Whatever is wrong with the card, the next one who asks is told.
-                let _ = storage.rest().await;
+                let _ = lend().await.rest().await;
                 rests_at = None;
             }
         }

@@ -88,7 +88,8 @@ const LOOK: u32 = 200;
 const BOUNCE: u32 = 20;
 /// How long after the last use the card gets what makes its next start faster.
 const IDLE: u32 = 2000;
-/// A card that does not start is tried so often, with a pause in between. Each time its power is cut too.
+/// A card that does not start is tried so often, with a pause in between. Each time its power is cut too, unless the
+/// header needs it.
 const TRIES: u32 = 3;
 const PAUSE: u32 = 500;
 
@@ -104,8 +105,8 @@ pub struct Keeper<M: RawMutex, S, O> {
 
 struct Part<S> {
     storage: Storage<Card<S>>,
-    /// The file of a measurement is still on the card.
-    has_test_file: bool,
+    /// The file of a measurement that did not end, which is still on the card.
+    test_file: Option<&'static str>,
 }
 
 impl<S> Rest for Part<S> {
@@ -142,7 +143,7 @@ impl<M: RawMutex, S> Drop for Files<'_, M, S> {
 impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     pub fn new(slot: S, outside: O) -> Self {
         Self {
-            part: Turns::new(Part { storage: Storage::new(Card::new(slot)), has_test_file: false }),
+            part: Turns::new(Part { storage: Storage::new(Card::new(slot)), test_file: None }),
             outside,
             state: Watch::new_with(State::Empty),
             work: Signal::new(),
@@ -159,7 +160,8 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     }
 
     /// Waits for a turn with the files. While a card is prepared that can take some seconds, and [`Keeper::state`] says
-    /// so before. Without a card, every call of the storage gives [`Error::Gone`].
+    /// so before. When there is no card, every call of the storage gives [`Error::Gone`]. In the moment before that was
+    /// noticed, one can still be answered with what was read before.
     pub async fn files(&self) -> Files<'_, M, S> {
         self.lend(self.part.take().await)
     }
@@ -200,7 +202,7 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     pub async fn format(&self, progress: &mut dyn FnMut(u8)) -> Result<System, Error> {
         let mut files = self.files().await;
         self.begin()?;
-        // No two cards that are formatted here get the same one, unless it is at the same microsecond.
+        // Two cards should not get the same one, and hardly can: it is made of the day and the microsecond.
         let date = self.outside.date();
         let day = u32::from(date.year) << 9 | u32::from(date.month) << 5 | u32::from(date.day);
         let serial = day.rotate_right(16) ^ self.outside.now();
@@ -210,10 +212,11 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     }
 
     /// Measures how fast files are written and read, in pieces of each of the [`SIZES`]. `each` gets one after the other.
+    /// It takes a name that nothing on the card has, and nothing of it stays, unless the card is pulled out meanwhile.
     pub async fn measure(&self, each: &mut dyn FnMut(Speed)) -> Result<(), Error> {
         let files = &mut self.files().await;
-        let Part { storage, has_test_file } = &mut *files.part;
-        speed::measure(storage, has_test_file, &|| self.outside.now(), each).await
+        let Part { storage, test_file } = &mut *files.part;
+        speed::measure(storage, test_file, &|| self.outside.now(), each).await
     }
 
     /// Notices the cards that go in and out, and looks after the one that is there. Nothing works without it.
@@ -263,9 +266,8 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
                     self.say(State::Starting);
                     _ = self.mount(part).await;
                 }
-                (State::Ready { .. }, Some(_)) if part.has_test_file => {
-                    part.has_test_file = false;
-                    _ = speed::clean_up(&mut part.storage).await;
+                (State::Ready { .. }, Some(_)) if let Some(name) = part.test_file.take() => {
+                    _ = part.storage.delete(name).await;
                 }
                 (State::Ready { .. }, Some(_)) if is_idle => _ = part.storage.rest().await,
                 _ => {}
@@ -284,7 +286,7 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     }
 
     async fn mount(&self, part: &mut Part<S>) -> Result<System, Error> {
-        part.has_test_file = false;
+        part.test_file = None;
         let mut result = part.storage.mount().await;
         for _ in 1..TRIES {
             // Trying again finds no file system where there is none.

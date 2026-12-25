@@ -24,7 +24,7 @@ fn blocks(seed: u8, count: usize) -> Vec<Block> {
     (0..count).map(|n| std::array::from_fn(|at| (at as u8).wrapping_mul(seed) ^ n as u8)).collect()
 }
 
-const KINDS: [Kind; 3] = [Kind::Old, Kind::Small, Kind::Large];
+const KINDS: [Kind; 4] = [Kind::Old, Kind::Small, Kind::Stubborn, Kind::Large];
 
 #[test]
 fn every_kind_of_card_starts_and_keeps_blocks() {

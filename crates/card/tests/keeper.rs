@@ -283,16 +283,20 @@ fn a_call_that_is_dropped_leaves_a_card_that_works() {
 fn a_measurement_leaves_nothing_behind() {
     let bench = Bench::new();
     bench.pass(1000);
+    bench.run(async { bench.keeper.files().await.rename("tv.ir", "rwfiletest.bin").await }).unwrap();
+    let left = || bench.has("rwfiletest2.bin");
     let mut speeds = vec![];
     bench.run(bench.keeper.measure(&mut |speed| speeds.push(speed))).unwrap();
     let sizes: Vec<_> = speeds.iter().map(|speed| (speed.size, speed.is_write)).collect();
     assert_eq!(sizes, SIZES.into_iter().flat_map(|size| [(size, true), (size, false)]).collect::<Vec<_>>());
     assert!(speeds.iter().all(|speed| speed.bytes_per_second > 0));
-    assert_eq!(bench.has("rwfiletest.bin"), Err(Error::NotFound));
+    assert_eq!(left(), Err(Error::NotFound));
 
     for step in 0..60 {
         bench.run_for(step * 2, bench.keeper.measure(&mut |_| {}));
         bench.pass(500);
-        assert_eq!(bench.has("rwfiletest.bin"), Err(Error::NotFound), "{step}");
+        assert_eq!(left(), Err(Error::NotFound), "{step}");
     }
+    let own = bench.run(async { bench.keeper.files().await.stat("rwfiletest.bin").await }).unwrap();
+    assert_eq!(own.size, 3000);
 }

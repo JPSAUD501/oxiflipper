@@ -23,6 +23,8 @@ pub enum Kind {
     Old,
     /// Later ones of the same size.
     Small,
+    /// The same, and they refuse to hear about large cards. Upstream is ready for them.
+    Stubborn,
     /// From 4 GB on.
     Large,
 }
@@ -145,9 +147,10 @@ impl Fake {
         self.faults.gone_after.is_some_and(|bytes| self.bytes >= bytes)
     }
 
-    /// It is no longer selected. Only while it is busy does that change nothing.
+    /// It is no longer selected. That changes nothing while it is busy, and only a command ends a long read.
     fn let_go(&mut self) {
-        if self.busy == 0 && !self.remembers {
+        let is_long = matches!(self.now, Now::Reading { is_many: true, .. });
+        if self.busy == 0 && !self.remembers && !is_long {
             self.now = Now::Waiting;
             self.answer.clear();
             self.command.clear();
@@ -273,7 +276,8 @@ impl Fake {
             self.answer.clear();
             return;
         }
-        if matches!(self.now, Now::Failed) && !matches!(index, 0 | 12) {
+        let is_long = matches!(self.now, Now::Failed | Now::Reading { is_many: true, .. });
+        if is_long && !matches!(index, 0 | 12) {
             self.answer.push_back(4);
             return;
         }
@@ -291,7 +295,12 @@ impl Fake {
             59 => self.checks = value & 1 == 1,
             55 => self.is_special = true,
             41 if is_special => {
-                assert!(self.kind != Kind::Large || value & 0x4000_0000 != 0, "it does not hear about large cards");
+                let hears_large = value & 0x4000_0000 != 0;
+                assert!(self.kind != Kind::Large || hears_large, "it does not hear about large cards");
+                if self.kind == Kind::Stubborn && hears_large {
+                    self.answer.push_back(state | 4);
+                    return;
+                }
                 self.asked = self.asked.saturating_sub(1);
                 if self.asked == 0 {
                     (self.is_idle, self.is_started, state) = (false, true, 0);

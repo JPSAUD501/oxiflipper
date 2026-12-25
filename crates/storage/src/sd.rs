@@ -177,8 +177,8 @@ const BUSY_LIMIT: u32 = 1_000_000;
 const START_LIMIT: u32 = 1_500_000;
 const TRIES: u32 = 4;
 
-/// How many blocks go in one command. It is the longest that the display can have to wait for the bus: about 10 ms at
-/// 16 MHz.
+/// How many blocks go in one command. The display waits for them, which is about 10 ms at 16 MHz, and for as long as a
+/// card that reads needs to find them.
 const RUN: u32 = 32;
 
 /// What to write: these blocks, or one of zeros again and again.
@@ -360,16 +360,19 @@ impl<S: Slot> Card<S> {
             }
         };
         let (mut waited, mut step) = (0, 1000);
+        // Whoever knows the question before also hears that we can count in blocks.
+        let mut offer = if is_new { 0x4000_0000 } else { 0 };
         loop {
             let answer = {
                 let turn = &mut self.slot.turn().await;
                 let line = &mut turn.select(Pace::Slow);
                 command(line, SPECIAL, 0).await?;
-                // Whoever knows the question before also hears that we can count in blocks.
-                command(line, START_UP, if is_new { 0x4000_0000 } else { 0 }).await?
+                command(line, START_UP, offer).await?
             };
             match answer {
                 0 => break,
+                // Upstream asks again without that, for cards which refuse to hear it.
+                _ if answer & ILLEGAL != 0 && offer != 0 => offer = 0,
                 _ if answer & ILLEGAL != 0 => return Err(Trouble::Damaged),
                 _ if waited >= START_LIMIT => return Err(Trouble::Silent),
                 _ => {}
