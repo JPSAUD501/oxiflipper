@@ -43,6 +43,7 @@ fn a_saved_game_that_cannot_be_is_a_new_one() {
         open(slot, Turn::Landscape).draw()
     };
     assert!(with(GOOD) != new);
+    let nothing = format!("Shape:{}", " 00".repeat(49));
     let line = |key: &str| GOOD.lines().find(|line| line.starts_with(key)).expect("a line");
     for (key, bad) in [
         ("Size", "Size: 200 200"),
@@ -50,6 +51,7 @@ fn a_saved_game_that_cannot_be_is_a_new_one() {
         ("Piece", "Piece: 41 0 3 3"),
         ("Piece", "Piece: 0 0 8 1"),
         ("Shape", "Shape: 00"),
+        ("Shape", nothing.as_str()),
         ("Row", ""),
     ] {
         assert!(with(&GOOD.replacen(line(key), bad, 1)) == new, "{bad}");

@@ -16,7 +16,9 @@ fn saved(best: u8) -> String {
 
 #[test]
 fn a_better_score_goes_where_momentum_looks_for_it_and_a_worse_one_does_not() {
-    for (before, is_better) in [(None, true), (Some(0), true), (Some(100), false)] {
+    // The last one is another card, put in while the game went on.
+    let cards = [(None, None, true), (Some(0), None, true), (Some(100), None, false), (None, Some(100), false)];
+    for (before, later, is_better) in cards {
         let mut slot = Slot::new(Card::In(&[]));
         if let Some(best) = before {
             slot.put(FILE, saved(best).as_bytes());
@@ -26,6 +28,9 @@ fn a_better_score_goes_where_momentum_looks_for_it_and_a_worse_one_does_not() {
         stage.down(Key::Ok);
         stage.down(Key::Left);
         stage.wait(20_000);
+        if let Some(best) = later {
+            stage.change_slot(|slot| slot.put(FILE, saved(best).as_bytes()));
+        }
         stage.up(Key::Left);
         stage.up(Key::Ok);
         stage.press(Key::Back);
