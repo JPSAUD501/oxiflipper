@@ -361,9 +361,8 @@ impl Parser<'_> {
         const HAS_WORD: u8 = Member::GET | Member::SET | Member::ASYNC | Member::GENERATOR;
         let member @ Member { name, .. } = self.member;
         let is_class = self.top().open == Open::Class;
-        if self.starts_args(memory, token)? || is_class && self.starts_type(memory, token)? {
-            return Ok(Next::Done);
-        } else if is_class && self.is_typed && matches!(token, Token::Mark(Mark::Question | Mark::Not)) {
+        let is_mark = is_class && self.is_typed && matches!(token, Token::Mark(Mark::Question | Mark::Not));
+        if is_mark || self.starts_args(memory, token)? || is_class && self.starts_type(memory, token)? {
             return Ok(Next::Done);
         } else if token == Token::Mark(Mark::OpenGroup) {
             return self.start_method(memory);

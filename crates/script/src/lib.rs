@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Runs the scripts of the Flipper: small programs in the part of JavaScript that Momentum has.
+//! Runs the scripts of the Flipper: small programs in JavaScript, or in TypeScript when the name ends with `.ts`.
+//!
+//! The reader takes the whole grammar of both, and goes over types. What the machine cannot run yet ends with an error.
 //!
 //! ```text
 //! file --> Reader: lexer --> parser --> code --> machine <--> memory
