@@ -218,9 +218,10 @@ impl Token {
         self.waiting(now).filter(|asked| asked.reply.is_none()).map(|asked| asked.heard + PATIENCE)
     }
 
-    /// What the person says to the question that is there. It holds for that one request and is used once.
-    pub fn reply(&mut self, reply: Reply, now: u64) {
-        if self.question(now).is_some()
+    /// What the person says to the question that they saw. It holds for that one request and is used once. When another
+    /// question took its place meanwhile, the reply does nothing.
+    pub fn reply(&mut self, seen: Question, reply: Reply, now: u64) {
+        if self.question(now) == Some(seen)
             && let Some(asked) = &mut self.asked
         {
             asked.reply = Some(reply);

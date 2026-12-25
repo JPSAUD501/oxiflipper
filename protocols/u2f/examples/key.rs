@@ -125,8 +125,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let head = [ASK_FOR_PACKET, packet.len() as u32].map(u32::to_le_bytes);
                 to.write_all(&[head.as_flattened(), packet].concat())?;
             }
-            TOUCH => token.reply(Reply::Agree, now),
-            REFUSE => token.reply(Reply::Refuse, now),
+            TOUCH | REFUSE => {
+                if let Some(question) = token.question(now) {
+                    token.reply(question, if command == TOUCH { Reply::Agree } else { Reply::Refuse }, now);
+                }
+            }
             _ => return Err(format!("there is no command {command}").into()),
         }
 
@@ -140,8 +143,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 eprintln!("{question:?}");
                 asked_at = Some(now);
             }
-            (Some(_), Some(at)) if agrees_after.is_some_and(|after| now >= at + after) => {
-                token.reply(Reply::Agree, now);
+            (Some(question), Some(at)) if agrees_after.is_some_and(|after| now >= at + after) => {
+                token.reply(question, Reply::Agree, now);
                 said.add("agrees", now);
                 asked_at = None;
             }

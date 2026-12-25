@@ -36,7 +36,10 @@ fn programs_get_the_answers_that_they_were_content_with() {
                         }
                     }
                 }
-                "agrees" => token.reply(Reply::Agree, at.parse().expect("a time")),
+                "agrees" => {
+                    let now = at.parse().expect("a time");
+                    token.reply(token.question(now).expect("someone asks"), Reply::Agree, now);
+                }
                 _ => {}
             }
         }

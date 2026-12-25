@@ -117,10 +117,15 @@ impl Device {
         self.token.question(self.now)
     }
 
+    fn reply(&mut self, reply: Reply) {
+        let question = self.question().expect("someone asks");
+        self.token.reply(question, reply, self.now);
+    }
+
     /// As a program does it: it asks until the person agrees.
     fn agreed(&mut self, message: &[u8]) -> Vec<u8> {
         assert_eq!(self.status(message), NOBODY_AGREED);
-        self.token.reply(Reply::Agree, self.now);
+        self.reply(Reply::Agree);
         let (data, status, _) = self.ask(message);
         assert_eq!(status, DONE);
         data
@@ -196,7 +201,7 @@ fn a_person_agrees_to_one_request_and_no_other() {
     assert_eq!(device.status(&other), NOBODY_AGREED);
     assert_eq!(device.question(), Some(question), "the second program waits for the first");
 
-    device.token.reply(Reply::Agree, device.now);
+    device.reply(Reply::Agree);
     assert_eq!(device.question(), None);
     assert_eq!(device.status(&other), NOBODY_AGREED);
     assert_eq!(device.status(&check), NOBODY_AGREED);
@@ -215,10 +220,17 @@ fn a_question_goes_when_nobody_asks_any_more() {
         device.now += PATIENCE - 1;
         assert_eq!(device.question(), Some(Question { purpose: Purpose::Register, site: Site::Ssh }));
     }
+    let seen = device.question().expect("it is still there");
     device.now += 1;
     assert_eq!(device.question(), None);
-    device.token.reply(Reply::Agree, device.now);
-    assert_eq!(device.status(&request), NOBODY_AGREED, "a touch with no question on the screen does nothing");
+    device.token.reply(seen, Reply::Agree, device.now);
+    assert_eq!(device.status(&request), NOBODY_AGREED, "a touch that comes too late does nothing");
+
+    device.now += PATIENCE;
+    let other = apdu(1, 3, &[CHALLENGE, site("github.com")].concat());
+    device.status(&other);
+    device.token.reply(seen, Reply::Agree, device.now);
+    assert_eq!(device.status(&other), NOBODY_AGREED, "nor does it count for the site that asks next");
 }
 
 #[test]
@@ -226,7 +238,7 @@ fn whoever_is_refused_does_not_ask_again() {
     let mut device = Device::new();
     let [first, second] = ["github.com", "google.com"].map(|name| apdu(1, 3, &[CHALLENGE, site(name)].concat()));
     device.status(&first);
-    device.token.reply(Reply::Refuse, device.now);
+    device.reply(Reply::Refuse);
     for _ in 0..3 {
         assert_eq!(device.status(&first), REFUSED);
         assert_eq!(device.question(), None);
@@ -308,7 +320,7 @@ fn the_counter_never_goes_back_when_the_power_goes() {
             let mut device = Device { card, chip, token, now: 0 };
             for _ in 0..9 {
                 device.status(&login);
-                device.token.reply(Reply::Agree, 0);
+                device.reply(Reply::Agree);
                 let (data, status, news) = device.ask(&login);
                 if status != DONE {
                     assert_eq!((status, news), (TROUBLE, Some(News::Trouble(Trouble::Card(Gone)))));
@@ -330,7 +342,7 @@ fn a_counter_that_was_not_saved_is_not_used_again() {
     let key = device.register("github.com");
     let login = sign_in(3, "github.com", &key.handle);
     device.status(&login);
-    device.token.reply(Reply::Agree, 0);
+    device.reply(Reply::Agree);
     // It is written, and the card does not say so.
     device.card.writes_left = Some(1);
     assert_eq!(device.status(&login), TROUBLE);
@@ -412,7 +424,7 @@ fn with_another_card_in_nothing_is_signed_and_nothing_is_written() {
             device.card = card.clone();
             device.now += PATIENCE;
             device.status(&request);
-            device.token.reply(Reply::Agree, device.now);
+            device.reply(Reply::Agree);
             let (_, status, news) = device.ask(&request);
             assert_eq!((status, news), (TROUBLE, Some(News::Trouble(Trouble::OtherCard))));
             assert_eq!(device.card.files, card.files);

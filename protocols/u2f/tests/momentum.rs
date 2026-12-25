@@ -199,7 +199,13 @@ fn replay(case: &Case, card: &mut Files) -> Vec<Packet> {
                     }
                 }
             }
-            "agrees" => token.reply(Reply::Agree, at.parse().expect("a time")),
+            "agrees" => {
+                let now = at.parse().expect("a time");
+                // Some of these touches come when nobody asks.
+                if let Some(question) = token.question(now) {
+                    token.reply(question, Reply::Agree, now);
+                }
+            }
             _ => {}
         }
     }
@@ -225,7 +231,7 @@ fn ours() -> (Files, Vec<u8>) {
             room[..answer.length].to_vec()
         };
         ask(&mut token);
-        token.reply(Reply::Agree, 0);
+        token.reply(token.question(0).expect("someone asks"), Reply::Agree, 0);
         ask(&mut token)
     };
     let registration = agreed(1, &[&CHALLENGE, &SITE]);
