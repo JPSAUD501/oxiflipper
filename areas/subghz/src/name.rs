@@ -50,7 +50,7 @@ pub(crate) enum Wanted {
 }
 
 /// "2026-12-25 14.30.05". A name of a file takes no colon.
-fn moment(when: Stamp) -> Line {
+pub(crate) fn moment(when: Stamp) -> Line {
     let Stamp { year, month, day, hour, minute, second } = when;
     Line::from_format(format_args!("{year}-{month:02}-{day:02} {hour:02}.{minute:02}.{second:02}"))
 }

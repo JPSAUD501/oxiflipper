@@ -15,7 +15,7 @@
 #![forbid(unsafe_code)]
 
 use oxiflipper_design::{Dial, Icon, Key, Keyboard, Line, Scroll, Signal, Touch, leap};
-use oxiflipper_ports::{Antenna, Limits};
+use oxiflipper_ports::{Antenna, Limits, Region};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, SignalSendResult};
 use oxiflipper_subghz::Step as CounterMoves;
 use oxiflipper_ui::{
@@ -30,6 +30,7 @@ mod folder_list;
 mod gate;
 mod heard;
 mod held;
+mod job;
 mod listen;
 mod name;
 mod options;
@@ -44,14 +45,15 @@ mod work;
 use folder::Folder;
 use heard::{Of, Rows};
 pub use held::{Hearing, Held, Kept, Moment};
+pub use job::{Tools, work};
 use name::Naming;
 pub use options::{CounterStep, Gps, GpsPins, Hertz, Loud, Modulation, Module, ModulePin, Options, Repeats, WhenFull};
 use record::Samples;
 use trouble::{Problem, Why};
 use way::{About, For, Place, Screen, Sent, Way};
 pub use work::{
-    Band, Counter, Fault, Found, Heard, How, Inside, Kind, List, ListEdit, Listening, Lists, Opened, Recording, Region,
-    Sending, Setting, What, Which, Work, Wrong,
+    Counter, Fault, Found, Heard, How, Inside, Kind, List, ListEdit, Listening, Lists, Opened, Recording, Sending,
+    Setting, What, Which, Work, Wrong,
 };
 
 /// Where `.sub` files are, here and in Momentum.
@@ -80,7 +82,8 @@ pub struct Subghz {
     inside: Inside,
     samples: Samples,
     lists: Option<Lists>,
-    region: Option<Region>,
+    /// None until somebody asked, and then also when nobody told the device where it is.
+    region: Option<Option<Region>>,
     /// Used not long ago, the last one first.
     lately: [u32; 4],
     /// Nothing came for so long that something may be wrong.
@@ -409,7 +412,7 @@ impl Subghz {
             Work::Change { .. } => self.was_changed(failure),
             Work::List { .. } => self.was_listed(failure),
             Work::ReadRegion => {
-                self.region.get_or_insert(Region::UNKNOWN);
+                self.region.get_or_insert(None);
                 Change::Moved.into()
             }
             Work::ReadLists => {
@@ -673,9 +676,6 @@ impl Area for Subghz {
         let found = match told {
             Told::Found(found) => found,
             Told::Progress { done, total } => {
-                if let Work::Send(_) = work {
-                    self.sent = done;
-                }
                 self.samples.told(done, total);
                 return Change::Progress.into();
             }
@@ -725,6 +725,10 @@ impl Area for Subghz {
             Found::NameTaken(name) => self.offer(&name),
             Found::File { name, is_folder } => {
                 self.folder.push(name.as_str(), is_folder);
+                Change::Stay.into()
+            }
+            Found::Sent(count) => {
+                self.sent = count;
                 Change::Stay.into()
             }
             Found::Barred(barred) => {

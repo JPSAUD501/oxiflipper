@@ -3,7 +3,7 @@
 //! What the screens want done, and what comes of it.
 
 use oxiflipper_design::{Line, Text};
-use oxiflipper_ports::{Antenna, Barred, Limits};
+use oxiflipper_ports::{Antenna, Barred, Limits, Region};
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{Code, Key, Name, Protocol, Radio, Secret, Selection, Step, Strength};
@@ -79,6 +79,7 @@ pub struct Recording {
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put a path in")]
 pub enum What {
     /// [`Held`](crate::Held) has it here.
     Heard(u8),
@@ -209,13 +210,16 @@ pub enum Found {
         name: Line,
         is_folder: bool,
     },
+    /// So many whole signals went out.
+    Sent(u32),
     /// It did not send, and this is why.
     Barred(Barred),
     NoModule,
     /// The radio did not get to its frequency.
     NoRadio,
     Fault(Fault),
-    Region(Region),
+    /// None when nobody told the device where it is.
+    Region(Option<Region>),
     Lists(Lists),
 }
 
@@ -284,31 +288,6 @@ pub enum Kind {
     },
 }
 
-/// Where the device may send, as whoever says so has it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Region {
-    /// Two letters. None when nobody told the device where it is.
-    pub country: Option<[u8; 2]>,
-    pub bands: [Option<Band>; Region::BANDS],
-}
-
-impl Region {
-    /// The countries in Momentum's own list have at most four.
-    pub const BANDS: usize = 6;
-
-    pub(crate) const UNKNOWN: Self = Self { country: None, bands: [None; Self::BANDS] };
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Band {
-    pub from: u32,
-    pub to: u32,
-    /// In dBm.
-    pub power: u8,
-    /// How much of the time, in percent.
-    pub duty: u8,
-}
-
 /// What a person has in `setting_user`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Lists {
@@ -322,6 +301,14 @@ impl Lists {
     pub const MOST: usize = 16;
 
     pub const NONE: Self = Self { mine: [0; Self::MOST], hopping: [0; Self::MOST], has_ours: true };
+
+    /// At the end, as long as there is room.
+    pub(crate) fn add(&mut self, list: List, frequency: u32) {
+        let all = if list == List::Mine { &mut self.mine } else { &mut self.hopping };
+        if let Some(place) = all.iter_mut().find(|place| **place == 0) {
+            *place = frequency;
+        }
+    }
 
     /// A place without one is a zero.
     pub fn of(&self, list: List) -> impl ExactSizeIterator<Item = u32> + '_ {

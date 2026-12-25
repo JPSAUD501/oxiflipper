@@ -2039,6 +2039,7 @@ name = "oxiflipper-pretend"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-app",
+ "oxiflipper-area-subghz",
  "oxiflipper-client",
  "oxiflipper-design",
  "oxiflipper-files",
@@ -2049,6 +2050,8 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-signal",
  "oxiflipper-storage",
+ "oxiflipper-subghz",
+ "oxiflipper-ui",
  "prost",
  "serde_json",
 ]

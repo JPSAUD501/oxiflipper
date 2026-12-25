@@ -30,7 +30,7 @@ pub use clock::Clock;
 pub use ear::{Ear, Heard, Listening};
 pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
 pub use person::{Battery, Charge, Person, Random};
-pub use radio::{Antenna, Barred, Limits, Radio, Tuning, Untuned};
+pub use radio::{Antenna, Band, Barred, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
 pub use settings::{Settings, Store, Stored, Unkept};
 pub use stop::{Stop, Stopped};
 pub use waker::WakerSlot;

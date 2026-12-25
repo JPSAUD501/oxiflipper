@@ -264,6 +264,12 @@ fn is_same_remote(one: &Code, other: &Code) -> bool {
     one.is_same(other) || is_alike()
 }
 
+/// Some remotes also count how often they said it, so no two of their codes are the same.
+fn is_same_press(one: &Code, other: &Code) -> bool {
+    let counted = |code: &Code| code.remote(&Secret::None).filter(|remote| remote.counter.is_some());
+    one.is_same(other) || one.protocol() == other.protocol() && counted(one).is_some() && counted(one) == counted(other)
+}
+
 /// Turns pulses into codes, and says each press once.
 pub struct Hearing {
     debounce: Debounce,
@@ -308,7 +314,7 @@ impl Hearing {
     }
 
     fn is_new(&mut self, code: &Code, now: u64) -> bool {
-        let known = self.recent.iter_mut().flatten().find(|(other, _)| other.is_same(code));
+        let known = self.recent.iter_mut().flatten().find(|(other, _)| is_same_press(other, code));
         if let Some((_, last)) = known {
             let is_held = now.saturating_sub(*last) < Self::HELD;
             *last = now;

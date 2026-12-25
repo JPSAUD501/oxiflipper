@@ -3,14 +3,14 @@
 //! Each screen with made-up signals in it. The ones that send are not here, because only a key or a program begins them.
 
 use oxiflipper_design::{Alphabet, Dial, Keyboard, Line, Text};
-use oxiflipper_ports::Barred;
+use oxiflipper_ports::{Band, Barred, Region};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{Code, Extra, New, Owner, Pace, Preset, Protocol, Radio, Remote, Secret, Strength};
 
 use crate::{
-    About, Band, Counter, Fault, For, Heard, Kind, List, ListEdit, Lists, Of, Opened, Options, Place, Problem, Region,
-    Screen, Sent, Subghz, Typing, What, Why, Wrong, words,
+    About, Counter, Fault, For, Heard, Kind, List, ListEdit, Lists, Of, Opened, Options, Place, Problem, Screen, Sent,
+    Subghz, Typing, What, Why, Wrong, words,
 };
 
 const WHEN: Stamp = Stamp { year: 2026, month: 12, day: 25, hour: 14, minute: 30, second: 4 };
@@ -128,7 +128,7 @@ fn listed(mut area: Subghz) -> Subghz {
 fn in_region(mut area: Subghz) -> Subghz {
     let band = |from, to, duty| Some(Band { from, to, power: 12, duty });
     let bands = [band(433_050_000, 434_790_000, 50), band(868_150_000, 868_550_000, 10), None, None, None, None];
-    area.region = Some(Region { country: Some(*b"BR"), bands });
+    area.region = Some(Some(Region { country: *b"BR", bands }));
     area
 }
 
@@ -259,7 +259,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("", blank(Screen::Reset));
     give("", blank(Screen::Radio));
     give("", in_region(blank(Screen::Region)));
-    give("not-set", Subghz { region: Some(Region::UNKNOWN), ..blank(Screen::Region) });
+    give("not-set", Subghz { region: Some(None), ..blank(Screen::Region) });
     give("", in_region(blank(Screen::Bands)));
     give("", blank(Screen::Allow { is_wider: false }));
     give("wider", blank(Screen::Allow { is_wider: true }));

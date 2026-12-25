@@ -8,13 +8,13 @@ use oxiflipper_design::{
     Action, Content, Detail, Details, Dial, Dialing, Fact, Icon, Key, Line, List as Rows, Message, Name, Picture,
     Question, Row, Text, View,
 };
+use oxiflipper_ports::{Band, Region};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_subghz::Settings;
 use oxiflipper_ui::{Around, Both, Change, Choice, Shown, Sight, Step, words::common};
 
 use crate::{
-    Band, For, Hertz, List, ListEdit, Lists, Options, Problem, Region, Screen, Subghz, Typing, facts::yes,
-    listen::long, words,
+    For, Hertz, List, ListEdit, Lists, Options, Problem, Screen, Subghz, Typing, facts::yes, listen::long, words,
 };
 
 const SEVERAL: Both = Both("Several", "Várias");
@@ -121,7 +121,7 @@ pub(crate) fn next<C: Choice>(value: C, is_next: bool) -> C {
 }
 
 fn country(region: &Region) -> Option<Text<4>> {
-    region.country.and_then(|letters| str::from_utf8(&letters).ok().map(Text::of))
+    str::from_utf8(&region.country).ok().map(Text::of)
 }
 
 /// "433.05 to 434.79 MHz".
@@ -285,7 +285,9 @@ impl Subghz {
                 return self.leave();
             }
             Screen::Region => match row {
-                0 if self.region.is_some_and(|region| region.bands[0].is_some()) => return self.go(Screen::Bands),
+                0 if self.region.flatten().is_some_and(|region| region.bands[0].is_some()) => {
+                    return self.go(Screen::Bands);
+                }
                 1 if options.beyond => (options.beyond, options.wider) = (false, false),
                 1 => return self.go(Screen::Allow { is_wider: false }),
                 2 if options.wider => options.wider = false,
@@ -525,9 +527,9 @@ impl Subghz {
     }
 
     fn show_region(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let known = self.region.as_ref().and_then(country);
+        let known = self.region.flatten().as_ref().and_then(country);
         let country = known.as_ref().map_or(sight.say(NOT_SET), Text::as_str);
-        let has_bands = self.region.is_some_and(|region| region.bands[0].is_some());
+        let has_bands = self.region.flatten().is_some_and(|region| region.bands[0].is_some());
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let change = Action::press(sight.say(common::CHANGE));
             show(match at {
@@ -543,7 +545,7 @@ impl Subghz {
     }
 
     fn show_bands(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let Some(region) = &self.region else {
+        let Some(region) = &self.region.flatten() else {
             let loading = Content::Loading(sight.say(words::OPENING));
             return to.view("bands", &View::new(sight.say(COUNTRY), loading));
         };
