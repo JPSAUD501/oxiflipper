@@ -66,14 +66,14 @@ impl Listener for Ears {
 /// What a master remote says.
 fn teach(seed: u32, counter: u32) -> u64 {
     let low = counter & 0xFF;
-    let mixed = (seed ^ low * 0x0101_0101).rotate_left(low & 0xF);
+    let mixed = (seed ^ (low * 0x0101_0101)).rotate_left(low & 0xF);
     MASTER << 48 | u64::from(mixed) << 16 | u64::from(low) << 8
 }
 
 /// The seed and the last eight bits of the counter, when it was a master remote that said it.
 fn taught(key: u64) -> Option<(u32, u32)> {
     let low = (key >> 8) as u32 & 0xFF;
-    let seed = ((key >> 16) as u32).rotate_right(low & 0xF) ^ low * 0x0101_0101;
+    let seed = ((key >> 16) as u32).rotate_right(low & 0xF) ^ (low * 0x0101_0101);
     (key >> 48 == MASTER && key & 0xFF == 0).then_some((seed, low))
 }
 
