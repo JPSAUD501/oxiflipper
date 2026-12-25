@@ -370,10 +370,13 @@ static _Noreturn void serve(char* line) {
         {"badusb", answer_badusb},
         {"expansion", answer_expansion},
         {"gps", answer_gps},
+        {"bluetooth", answer_bluetooth},
+        {"findmy", answer_findmy},
         {"infrared", answer_infrared},
         {"format", answer_format},
         {"lfrfid", answer_lfrfid},
         {"subghz", answer_subghz},
+        {"subghz-engine", answer_subghz_engine},
         {"nfc", answer_nfc},
         {"u2f", answer_u2f},
     };

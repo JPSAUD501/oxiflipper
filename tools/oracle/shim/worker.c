@@ -28,6 +28,7 @@ static size_t plans_count;
 static size_t plans_done;
 static uint32_t now;
 static uint32_t flags_at_the_end;
+static bool is_over;
 static FuriThread* thread;
 
 // A second thread, for whoever has to wait while the worker goes on. It only runs when something is given to it, or when
@@ -48,7 +49,7 @@ static struct {
     size_t done;
 } aside;
 
-// One is enough: only U2F has a timer.
+// One is enough: nothing here has two at the same time.
 struct FuriTimer {
     FuriTimerCallback callback;
     void* context;
@@ -111,7 +112,14 @@ void worker_end_aside(void) {
     aside.stack = NULL;
 }
 
+void worker_end(void* context, uint32_t value) {
+    UNUSED(context);
+    UNUSED(value);
+    is_over = true;
+}
+
 static bool next_event(uint32_t until) {
+    if(is_over) return false;
     uint32_t next_plan = plans_done < plans_count ? plans[plans_done].at : UINT32_MAX;
     if(aside.waits_for && aside.until <= until && aside.until < next_plan) {
         now = MAX(now, aside.until);
@@ -309,4 +317,70 @@ size_t furi_stream_buffer_receive(FuriStreamBuffer* stream, void* data, size_t l
     stream->size -= taken;
     memmove(stream->bytes, stream->bytes + taken, stream->size);
     return taken;
+}
+
+struct FuriMutex {
+    bool is_taken;
+};
+
+FuriMutex* furi_mutex_alloc(FuriMutexType type) {
+    furi_check(type == FuriMutexTypeNormal);
+    return calloc(1, sizeof(FuriMutex));
+}
+
+void furi_mutex_free(FuriMutex* mutex) {
+    free(mutex);
+}
+
+FuriStatus furi_mutex_acquire(FuriMutex* mutex, uint32_t timeout) {
+    // On the Flipper it would wait for ever, because nobody else is here to let it go.
+    furi_check(!mutex->is_taken || timeout != FuriWaitForever, "a mutex that is never let go");
+    if(mutex->is_taken) return FuriStatusErrorTimeout;
+    mutex->is_taken = true;
+    return FuriStatusOk;
+}
+
+FuriStatus furi_mutex_release(FuriMutex* mutex) {
+    if(!mutex->is_taken) return FuriStatusErrorResource;
+    mutex->is_taken = false;
+    return FuriStatusOk;
+}
+
+struct FuriMessageQueue {
+    size_t capacity;
+    size_t size;
+    size_t count;
+    uint8_t* messages;
+};
+
+FuriMessageQueue* furi_message_queue_alloc(uint32_t capacity, uint32_t size) {
+    furi_check(size <= sizeof(flags_at_the_end));
+    FuriMessageQueue* queue = calloc(1, sizeof(FuriMessageQueue));
+    *queue = (FuriMessageQueue){.capacity = capacity, .size = size, .messages = calloc(capacity, size)};
+    return queue;
+}
+
+void furi_message_queue_free(FuriMessageQueue* queue) {
+    free(queue->messages);
+    free(queue);
+}
+
+FuriStatus furi_message_queue_put(FuriMessageQueue* queue, const void* message, uint32_t timeout) {
+    UNUSED(timeout);
+    if(queue->count == queue->capacity) return FuriStatusErrorResource;
+    memcpy(&queue->messages[queue->count++ * queue->size], message, queue->size);
+    return FuriStatusOk;
+}
+
+FuriStatus furi_message_queue_get(FuriMessageQueue* queue, void* message, uint32_t timeout) {
+    furi_check(timeout == FuriWaitForever);
+    while(!queue->count) {
+        if(next_event(UINT32_MAX)) continue;
+        memcpy(message, &flags_at_the_end, queue->size);
+        return FuriStatusOk;
+    }
+    memcpy(message, queue->messages, queue->size);
+    queue->count--;
+    memmove(queue->messages, &queue->messages[queue->size], queue->count * queue->size);
+    return FuriStatusOk;
 }
