@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use oxiflipper_files::{Data, Error, Fault, Line, Part};
+use oxiflipper_nfc::file::{Head, Load, Stored};
+use oxiflipper_nfc::{Protocol, blocks};
+
+use crate::{Container, Tag, Version};
+
+const SIZE: &str = "NDEF Data Size";
+const DATA: &str = "NDEF Data";
+/// How much of the message is in a line.
+const IN_A_LINE: usize = 16;
+const VERSION: &str = "PICC Version";
+
+/// Momentum's file has no place for these, and it opens one that has them. They are only there when they say something.
+const OUR_CONTAINER: &str = "Oxiflipper container";
+const OUR_VERSION: &str = "Oxiflipper PICC version";
+const OUR_LENGTH: &str = "Oxiflipper message size";
+
+impl Stored for Tag<'_> {
+    type Key = &'static str;
+
+    fn protocol(&self) -> Protocol {
+        match (&self.container, &self.version) {
+            (None, Some(version)) if version.is_ntag4xx() => Protocol::Ntag4xx,
+            _ => Protocol::Type4,
+        }
+    }
+
+    fn uid(&self) -> &[u8] {
+        self.identity.uid.bytes()
+    }
+
+    fn part(&self) -> impl Iterator<Item = Line<'_, Self::Key>> {
+        let is_chip = self.protocol() == Protocol::Ntag4xx;
+        let version = self.version.as_ref().map(|version| Data::Bytes(&version.0));
+        let comment = if is_chip { "NTAG4xx specific data" } else { "Type 4 Tag specific data" };
+        let chip = version.filter(|_| is_chip).map(|version| Line::Field(VERSION, version));
+        let size = (!is_chip).then_some(Line::Field(SIZE, Data::Number(self.message().len() as u32)));
+        let data = self.message().chunks(IN_A_LINE).map(|bytes| Line::Field(DATA, Data::Bytes(bytes)));
+        let container = self.container.as_ref().filter(|container| **container != Container::DEFAULT);
+        let ours = [
+            container.map(|container| Line::Field(OUR_CONTAINER, Data::Items(container))),
+            version.filter(|_| !is_chip).map(|version| Line::Field(OUR_VERSION, version)),
+            (!self.is_whole() && !is_chip).then_some(Line::Field(OUR_LENGTH, Data::Number(self.length.into()))),
+        ];
+        let start = [Some(Line::Comment(comment)), chip, size];
+        let base = self.identity.lines().chain(self.ats.lines());
+        base.chain(start.into_iter().flatten()).chain(data).chain(ours.into_iter().flatten())
+    }
+}
+
+/// Reads the part of a file that belongs to a Type 4 Tag or an NTAG 4xx.
+///
+/// A tag that was not finished well is empty.
+#[derive(Debug)]
+pub struct Loading<'r, 'a> {
+    tag: &'r mut Tag<'a>,
+    base: blocks::Loading,
+    is_chip: bool,
+    size: Option<u32>,
+    length: Option<u16>,
+}
+
+impl<'r, 'a> Loading<'r, 'a> {
+    pub fn new(tag: &'r mut Tag<'a>) -> Self {
+        Self { tag, base: blocks::Loading::default(), is_chip: false, size: None, length: None }
+    }
+
+    fn complete(&mut self) -> Result<(), Fault> {
+        self.base.finish()?;
+        let card = self.base.card().ok_or(Fault::Missing("UID"))?;
+        (self.tag.identity, self.tag.ats) = (card.identity, card.ats);
+        if self.is_chip {
+            return if self.tag.version.is_some() { Ok(()) } else { Err(Fault::Missing(VERSION)) };
+        }
+        let size = self.size.ok_or(Fault::Missing(SIZE))?;
+        if u32::from(self.tag.known) < size {
+            return Err(Fault::Missing(DATA));
+        }
+        self.tag.known = size as u16;
+        self.tag.length = self.length.unwrap_or(0).max(self.tag.known);
+        self.tag.container.get_or_insert(Container::DEFAULT);
+        Ok(())
+    }
+}
+
+impl Load for Loading<'_, '_> {
+    fn open(&mut self, head: &Head) -> Result<(), Fault> {
+        self.tag.clear();
+        self.is_chip = head.protocol == Protocol::Ntag4xx;
+        (self.size, self.length) = (None, None);
+        self.base.open(head)
+    }
+
+    fn read(&mut self, part: &Part<'_>) -> Result<bool, Error> {
+        if self.base.read(part)? {
+            return Ok(true);
+        }
+        let Some(field) = part.field else { return Ok(false) };
+        let value = field.value;
+        match field.key {
+            SIZE if self.size.is_none() && !self.is_chip => {
+                let size = value.numbers::<u32>().one()?;
+                if size > self.tag.room().into() {
+                    return Err(value.error(Fault::OutOfRange));
+                }
+                self.size = Some(size);
+            }
+            DATA if !self.is_chip => {
+                for byte in value.bytes() {
+                    let known = usize::from(self.tag.known);
+                    let byte = byte?;
+                    if known < self.tag.room().into() {
+                        self.tag.memory[known] = byte;
+                        self.tag.known += 1;
+                    }
+                }
+            }
+            VERSION if self.is_chip && self.tag.version.is_none() => {
+                self.tag.version = Some(Version(value.bytes().all()?));
+            }
+            OUR_VERSION if !self.is_chip && self.tag.version.is_none() => {
+                self.tag.version = Some(Version(value.bytes().all()?));
+            }
+            OUR_CONTAINER if !self.is_chip && self.tag.container.is_none() => {
+                let bytes: [u8; Container::LENGTH] = value.bytes().all()?;
+                self.tag.container = Some(Container::read(&bytes).ok_or(value.error(Fault::Unknown))?);
+            }
+            OUR_LENGTH if self.length.is_none() => {
+                let length = value.numbers::<u32>().one()?;
+                self.length = Some(length.try_into().map_err(|_| value.error(Fault::OutOfRange))?);
+            }
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    fn finish(&mut self) -> Result<(), Fault> {
+        let result = self.complete();
+        if result.is_err() {
+            self.tag.clear();
+        }
+        result
+    }
+}

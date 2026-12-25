@@ -7,7 +7,7 @@
 
 mod last;
 
-use oxiflipper_design::{Action, Key, Line, Progress, Signal, Touch, View};
+use oxiflipper_design::{Action, Key, Line, Signal, Touch, View};
 use oxiflipper_kit::{
     About, App, Both, Card, Change, Clock, DateTime, Group, Language, Note, Origin, Pitch, Scene, Step, With,
 };
@@ -207,7 +207,7 @@ impl App for Countdown {
                     let time = Line::from_format(format_args!("{} {}", words.until, time.as_str()));
                     Face {
                         pairs: &[[time.as_str(), day.as_str()]],
-                        progress: Some(Progress::Known(percent)),
+                        percent: Some(percent),
                         action: Some(Action::press(words.pause)),
                         back: Some(words.stop),
                         ..face
@@ -217,7 +217,7 @@ impl App for Countdown {
                     Face {
                         chosen: Some(self.chosen),
                         under: &[part, words.paused],
-                        progress: Some(Progress::Paused(percent)),
+                        percent: Some(percent),
                         action: (left > 0).then_some(Action::press(words.go_on)),
                         back: Some(words.reset),
                         ..face
@@ -235,7 +235,7 @@ impl App for Countdown {
         }
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
+    fn touch(&mut self, touch: Touch, _is_ok: bool, with: &mut With<'_>) -> Change {
         if let State::Over { .. } = self.state {
             // Any key says that the person is there. One that is still down is from before.
             return if matches!(touch, Touch::Press(_) | Touch::Hold(_)) { self.reset(with) } else { Change::Stay };
@@ -248,6 +248,8 @@ impl App for Countdown {
             State::Counting { whole, run, .. } => shown(left(*whole, run)),
             _ => self.set,
         };
+        // There is nothing to start without a second.
+        let is_ok = seconds > 0 && matches!(touch, Touch::Press(Key::Ok) | Touch::Hold(Key::Ok));
         let stepped = self.stepped(seconds, touch);
         match &mut self.state {
             State::Setting if is_ok => self.start(with),

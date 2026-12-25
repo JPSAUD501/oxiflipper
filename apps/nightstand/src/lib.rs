@@ -93,8 +93,9 @@ impl App for Nightstand {
         show(&View::new(title.as_str(), Content::Drawing(&picture)));
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
+    fn touch(&mut self, touch: Touch, _is_ok: bool, with: &mut With<'_>) -> Change {
         self.read(with);
+        let is_ok = matches!(touch, Touch::Press(Key::Ok) | Touch::Hold(Key::Ok));
         match &mut self.stopwatch {
             None if is_ok => {
                 let mut stopwatch = Elapsed::default();

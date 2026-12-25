@@ -320,6 +320,10 @@ impl Frame {
         self.strips.as_chunks().0.iter()
     }
 
+    pub(crate) const fn copy(&mut self, strips: &[u8; WIDTH * HEIGHT / STRIP_ROWS]) {
+        self.strips = *strips;
+    }
+
     pub fn is_dark(&self, x: usize, y: usize) -> bool {
         x < WIDTH && y < HEIGHT && self.strips[y / STRIP_ROWS * WIDTH + x] & 1 << (y % STRIP_ROWS) != 0
     }

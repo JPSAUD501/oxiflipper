@@ -31,13 +31,13 @@ Until every byte is right, nothing of the file runs, and after a refusal its mem
 
 **While a module loads, everything else goes on.** The loader gives way after each 512 bytes, also when the file never makes it wait. To hash that many takes 50,000 instructions, so other work waits for about a millisecond at most, however large the module is. Back can stop it there, and then its memory is free too.
 
-**A module is not an app.** It is ours, so it is trusted, and runs with every right that the firmware has.
+**A module is not an app.** It is ours, so it is trusted, and runs with every right that the firmware has. An app of anybody runs in the [sandbox](sandbox.md).
 
 ## Memory
 
 [`memory.x`](../../firmware/memory.x) gives the first 52 KB of RAM to what is always there, with the stack at their end. The other 140 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing gets the lowest gap that it fits in and stays there, because it has addresses of itself. Today what is always there takes 7 KB without the stack.
 
-The arena is where it is so that the memory protection of the chip can cover it to the byte with three of its eight regions. A region is a power of two in size, starts at a multiple of it, and can leave out any of its eighths (**Read** in the ARMv7-M Architecture Reference Manual, B3.5). Nobody uses the protection yet.
+The arena is where it is so that the memory protection of the chip can cover it to the byte with three of its eight regions. A region is a power of two in size, starts at a multiple of it, and can leave out any of its eighths (**Read** in the ARMv7-M Architecture Reference Manual, B3.5). An app gets [its own two pieces](sandbox.md#how-it-is-kept-in) of the arena that way, and a module goes without.
 
 | Region | Size | Eighths that are left out | What it covers |
 | --- | --- | --- | --- |
@@ -49,7 +49,7 @@ With the same three, the arena can start at any multiple of 2 KB from `0x2000C00
 
 ## How it is moved to where there is room
 
-A module is linked as if it started at 0. The linker leaves a note for each address in it, and [`tools/modules`](../../tools/modules/src/main.rs) turns these into a list of two bytes for most of them. While the list is read, the loader adds where the module is.
+A module is linked as if it started at 0. The linker leaves a note for each address in it, and [`tools/modules`](../../tools/modules/src/lib.rs) turns these into a list of two bytes for most of them. While the list is read, the loader adds where the module is.
 
 Nobody has to trust that this finds every address: the tool links each module a second time somewhere else, and the first one, moved there, has to be the same byte for byte. A kind of note or of section that it does not know, or a name that is not in the module, ends the build.
 

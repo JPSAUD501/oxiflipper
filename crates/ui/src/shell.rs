@@ -566,14 +566,25 @@ impl<A: App> Shell<A> {
         }
     }
 
-    /// The picture, when there is another one for the display.
-    pub fn picture(&mut self) -> Option<&Frame> {
+    /// Whether [`Shell::picture`] could have another one. Whoever has to wait for the display asks this before, and goes
+    /// on with the keys meanwhile.
+    pub fn is_due(&self) -> bool {
+        self.is_new || self.is_old()
+    }
+
+    /// Whether what is there may no longer be so.
+    fn is_old(&self) -> bool {
         // A locked device has little to say, until somebody gives the passcode.
         let is_idle = self.scene.is_none()
             && !self.fingers.keys.is_down()
             && self.locked.as_ref().is_some_and(|lock| !lock.is_asking());
         let pause = if is_idle { 10 * PAUSE } else { PAUSE };
-        self.is_stale |= self.now.wrapping_sub(self.drawn) >= pause || self.marks() != self.marked;
+        self.is_stale || self.now.wrapping_sub(self.drawn) >= pause || self.marks() != self.marked
+    }
+
+    /// The picture, when there is another one for the display.
+    pub fn picture(&mut self) -> Option<&Frame> {
+        self.is_stale |= self.is_old();
         self.catch_up();
         self.shown.as_ref().filter(|_| core::mem::take(&mut self.is_new))
     }

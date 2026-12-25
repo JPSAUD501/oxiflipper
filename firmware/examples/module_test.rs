@@ -10,10 +10,9 @@
 
 use core::{
     alloc::Layout,
-    cell::{RefCell, UnsafeCell},
+    cell::RefCell,
     future::{Future, poll_fn},
     pin::Pin,
-    sync::atomic::{AtomicU32, Ordering::Relaxed},
     task::{Context, Poll, ready},
 };
 
@@ -44,16 +43,23 @@ use oxiflipper_signal::{Carrier, Decoder as _, Pulse};
 use oxiflipper_ui::Change;
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/clock.rs"]
 mod clock;
 #[path = "../src/loader.rs"]
 mod loader;
+#[path = "trial/report.rs"]
+mod report;
+#[expect(dead_code, reason = "nobody asks who has it here")]
 #[path = "../src/semaphore.rs"]
 mod semaphore;
 #[path = "../src/time.rs"]
 mod time;
 
-use loader::{Arena, Module, Open};
+use arena::Arena;
+use loader::{Module, Open};
+use report::Findings;
 
 mod made {
     include!(concat!(env!("OUT_DIR"), "/modules.rs"));
@@ -83,69 +89,6 @@ data: 9000 4500 560 560 560 1690 560 39000 9000 2250 560
 /// What `Fan` has in that file.
 const FAN: [u32; 11] = [9000, 4500, 560, 560, 560, 1690, 560, 39000, 9000, 2250, 560];
 const SCRIPT: &str = "REM It opens the notes\nDELAY 500\nGUI r\nSTRING notepad\nENTER\nNOTHING LIKE THIS\nSTRING Hi\n";
-
-/// What run.py finds in the memory, by its mark. The order is the one there.
-#[repr(C)]
-struct Report {
-    mark: [u8; 16],
-    is_over: AtomicU32,
-    check_count: AtomicU32,
-    picture_count: AtomicU32,
-    more: UnsafeCell<More>,
-}
-
-#[repr(C)]
-struct More {
-    checks: [Check; 48],
-    pictures: [[u8; 1024]; 4],
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Check {
-    what: [u8; 56],
-    got: u32,
-    wanted: u32,
-}
-
-// SAFETY: only `Findings` reaches what is not an atomic, and `run` has the only one.
-unsafe impl Sync for Report {}
-
-static REPORT: Report = Report {
-    mark: *b"oxi module test1",
-    is_over: AtomicU32::new(0),
-    check_count: AtomicU32::new(0),
-    picture_count: AtomicU32::new(0),
-    more: UnsafeCell::new(More { checks: [Check { what: [0; _], got: 0, wanted: 0 }; _], pictures: [[0; _]; _] }),
-};
-
-struct Findings;
-
-impl Findings {
-    fn more(&mut self) -> &mut More {
-        // SAFETY: there is one `Findings`, and it is borrowed for as long.
-        unsafe { &mut *REPORT.more.get() }
-    }
-
-    fn check(&mut self, what: &str, got: u32, wanted: u32) {
-        let at = REPORT.check_count.load(Relaxed);
-        let check = &mut self.more().checks[at as usize];
-        check.what.iter_mut().zip(what.bytes()).for_each(|(place, letter)| *place = letter);
-        (check.got, check.wanted) = (got, wanted);
-        REPORT.check_count.store(at + 1, Relaxed);
-    }
-
-    fn is(&mut self, what: &str, holds: bool) {
-        self.check(what, holds.into(), 1);
-    }
-
-    fn keep(&mut self, picture: &Frame) {
-        let at = REPORT.picture_count.load(Relaxed);
-        let places = self.more().pictures[at as usize].as_chunks_mut().0;
-        places.iter_mut().zip(picture.strips()).for_each(|(place, strip)| *place = *strip);
-        REPORT.picture_count.store(at + 1, Relaxed);
-    }
-}
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -184,7 +127,7 @@ async fn run() {
     use_some(&arena, &mut found).await;
     found.check("bytes free after all modules", arena.free() as u32, all as u32);
     found.is("they are in one piece", arena.block(whole).is_some());
-    REPORT.is_over.store(1, Relaxed);
+    found.end();
 }
 
 /// A file that is there at once, however much of it is asked for, and may be damaged.

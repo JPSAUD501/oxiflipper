@@ -133,13 +133,13 @@ const BLAST: Drawing = drawing!(
 
 /// What a cell shows of what is there.
 struct Tile<'a> {
-    drawing: &'a Drawing,
+    drawing: &'a Drawing<'a>,
     is_mirrored: bool,
     is_upside_down: bool,
 }
 
 impl<'a> Tile<'a> {
-    const fn of(drawing: &'a Drawing) -> Self {
+    const fn of(drawing: &'a Drawing<'a>) -> Self {
         Self { drawing, is_mirrored: false, is_upside_down: false }
     }
 }

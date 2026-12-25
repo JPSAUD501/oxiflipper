@@ -22,7 +22,7 @@ const SPARE: Drawing = drawing!(
     "#####"
 );
 
-const fn picture(kind: Kind) -> &'static Drawing {
+const fn picture(kind: Kind) -> &'static Drawing<'static> {
     match kind {
         Kind::Shield => {
             const {

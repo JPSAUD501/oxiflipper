@@ -1,0 +1,257 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use core::{fmt::Write as _, future::Future, ops::ControlFlow};
+
+use oxiflipper_design::{Line, is_same_name};
+use oxiflipper_kit::{Entry, Over, Right, Rights, Trouble};
+use oxiflipper_ports::{Files as Card, Folder, Path};
+use oxiflipper_storage::{Error, Place};
+
+/// The files that an app may have, as it knows them from [`oxiflipper_kit::Files`]. A name that it gives is a text from
+/// anywhere, and whoever has the files decides whether there is something of the app behind it.
+pub trait Files {
+    fn list(
+        &mut self,
+        folder: &str,
+        each: &mut dyn FnMut(Entry<'_>) -> bool,
+    ) -> impl Future<Output = Result<(), Trouble>>;
+
+    /// Less than there is room for is the end.
+    fn read(&mut self, name: &str, from: u32, into: &mut [u8]) -> impl Future<Output = Result<usize, Trouble>>;
+
+    /// Asks for pieces until the end, and only then is the file there. When there is a trouble it asks no more.
+    fn save(&mut self, name: &str, over: Over, pieces: &mut impl Pieces) -> impl Future<Output = Result<(), Trouble>>;
+
+    fn size(&mut self, name: &str) -> impl Future<Output = Result<u32, Trouble>>;
+
+    /// Writes over what the file has, and says how much of `bytes` that was. The file gets no longer.
+    fn write(&mut self, name: &str, at: u32, bytes: &[u8]) -> impl Future<Output = Result<usize, Trouble>>;
+
+    /// Up to 512 bytes, which are there whole or not at all. It makes the file when there is none.
+    fn add(&mut self, name: &str, bytes: &[u8]) -> impl Future<Output = Result<(), Trouble>>;
+
+    fn replace(&mut self, name: &str, to: &str) -> impl Future<Output = Result<(), Trouble>>;
+
+    fn rename(&mut self, name: &str, to: &str) -> impl Future<Output = Result<(), Trouble>>;
+
+    fn delete(&mut self, name: &str) -> impl Future<Output = Result<(), Trouble>>;
+}
+
+/// What is saved comes from the app, a piece at a time.
+pub trait Pieces {
+    fn next(&mut self) -> impl Future<Output = Piece<'_>>;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Piece<'a> {
+    Bytes(&'a [u8]),
+    /// That was all of it.
+    End,
+    /// The app is over. The file from before stays.
+    Nobody,
+}
+
+/// The folder of an app on the card, the file that the person chose last, and the rest of the card as far as they allowed
+/// it.
+///
+/// While it saves, nobody else has the card. That ends with the time that the app has for an event.
+pub struct Home<'c> {
+    card: Card<'c>,
+    /// From the root of the card: `apps_data/` and what its package says.
+    folder: Line,
+    rights: Rights,
+    /// As the app hears of it. It may always read this one.
+    chosen: Option<Line>,
+}
+
+const ALL: &str = "apps_data";
+/// What a name starts with that is from the root of the card.
+const TOP: &str = "/ext";
+
+impl<'c> Home<'c> {
+    /// `folder` is from a [`Card`](oxiflipper_calls::Card), so it is one name. `rights` are those that the person gave.
+    /// `chosen` is the file that they opened the app with: `/ext/nfc/Casa.nfc`.
+    pub fn new(card: Card<'c>, folder: &str, rights: Rights, chosen: Option<&str>) -> Option<Self> {
+        let mut home = Line::default();
+        write!(home, "{ALL}/{folder}").ok().filter(|()| !folder.is_empty() && !folder.contains('/'))?;
+        let chosen = match chosen {
+            Some(chosen) => Some(Line::whole(chosen)?),
+            None => None,
+        };
+        Some(Self { card, folder: home, rights, chosen })
+    }
+
+    /// The person chose this file in a list of the whole card. From now on the app may read this one, and not the one from
+    /// before.
+    pub fn choose(&mut self, file: &Line) {
+        self.chosen = Some(file.clone());
+    }
+
+    /// Where a name of the app is on the card. There is none for what it has no right to.
+    fn place<'n>(&self, name: &str, right: Right, whole: &'n mut Line) -> Result<Path<'n>, Trouble> {
+        *whole = Line::default();
+        if name.starts_with('/') {
+            let rest = name.strip_prefix(TOP).ok_or(Trouble::BadName)?;
+            let inner = if rest.is_empty() { rest } else { rest.strip_prefix('/').ok_or(Trouble::BadName)? };
+            whole.write_str(inner).map_err(|_| Trouble::BadName)?;
+            let path = Folder::CARD.path(whole.as_str()).map_err(trouble)?;
+            let is_own = self.is_own(path.rest());
+            return if is_own || self.rights.has(right) { Ok(path) } else { Err(Trouble::NotAllowed) };
+        }
+        let between = if name.is_empty() { "" } else { "/" };
+        // It has to be a path by itself. Behind the folder, one that starts with a `/` would only look like it.
+        Folder::CARD.path(name).map_err(trouble)?;
+        write!(whole, "{}{between}{name}", self.folder.as_str()).map_err(|_| Trouble::BadName)?;
+        Folder::CARD.path(whole.as_str()).map_err(trouble)
+    }
+
+    /// Whether this is the folder of the app, or something in it.
+    fn is_own(&self, path: &str) -> bool {
+        let own = self.folder.as_str();
+        let parts = path.split_at_checked(own.len());
+        parts.is_some_and(|(start, rest)| is_same_name(start, own) && (rest.is_empty() || rest.starts_with('/')))
+    }
+
+    /// The same for something that is read, which the person may have chosen.
+    fn place_to_read<'n>(&self, name: &str, whole: &'n mut Line) -> Result<Path<'n>, Trouble> {
+        if self.chosen.as_ref().is_some_and(|chosen| is_same_name(chosen.as_str(), name)) {
+            *whole = Line::default();
+            let path = name.strip_prefix(TOP).and_then(|name| name.strip_prefix('/')).ok_or(Trouble::BadName)?;
+            whole.write_str(path).map_err(|_| Trouble::BadName)?;
+            return Folder::CARD.path(whole.as_str()).map_err(trouble);
+        }
+        self.place(name, Right::AllFiles, whole)
+    }
+
+    /// The same for something that is made, changed or taken away. The folder of the app and the card itself are not.
+    fn place_to_change<'n>(&self, name: &str, whole: &'n mut Line) -> Result<Path<'n>, Trouble> {
+        let path = self.place(name, Right::Write, whole)?;
+        let is_itself = path.rest().is_empty() || is_same_name(path.rest(), self.folder.as_str());
+        if is_itself { Err(Trouble::BadName) } else { Ok(path) }
+    }
+
+    /// Makes the folders that this file is in, as far as they are not there.
+    async fn make_way_to(&mut self, file: Path<'_>) -> Result<(), Trouble> {
+        let file = file.rest();
+        let Some((parent, _)) = file.rsplit_once('/') else { return Ok(()) };
+        if self.card.stat(Folder::CARD.path(parent).map_err(trouble)?).await != Err(Error::NotFound) {
+            return Ok(());
+        }
+        for (end, _) in file.match_indices('/') {
+            match self.card.make_folder(Folder::CARD.path(&file[..end]).map_err(trouble)?).await {
+                Ok(()) | Err(Error::Exists) => {}
+                Err(error) => return Err(trouble(error)),
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Files for Home<'_> {
+    async fn list(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+        let mut whole = Line::default();
+        let place = self.place(folder, Right::AllFiles, &mut whole)?;
+        let is_home = is_same_name(place.rest(), self.folder.as_str());
+        let found = self.card.list(place, Place::START, |listed| {
+            let entry = Entry {
+                name: listed.name,
+                is_folder: listed.info.is_folder,
+                size: u32::try_from(listed.info.size).unwrap_or(u32::MAX),
+            };
+            if each(entry) { ControlFlow::Continue(()) } else { ControlFlow::Break(()) }
+        });
+        match found.await {
+            // An app that never saved has no folder yet.
+            Err(Error::NotFound) if is_home => Ok(()),
+            found => found.map(drop).map_err(trouble),
+        }
+    }
+
+    async fn read(&mut self, name: &str, from: u32, into: &mut [u8]) -> Result<usize, Trouble> {
+        let mut whole = Line::default();
+        let mut file = self.card.open(self.place_to_read(name, &mut whole)?).await.map_err(trouble)?;
+        self.card.read(&mut file, from.into(), into).await.map_err(trouble)
+    }
+
+    async fn save(&mut self, name: &str, over: Over, pieces: &mut impl Pieces) -> Result<(), Trouble> {
+        let mut whole = Line::default();
+        let place = self.place_to_change(name, &mut whole)?;
+        if over == Over::Nothing {
+            match self.card.stat(place).await {
+                Ok(_) => return Err(Trouble::Taken),
+                Err(Error::NotFound) => {}
+                Err(error) => return Err(trouble(error)),
+            }
+        }
+        self.make_way_to(place).await?;
+        let mut saving = self.card.save(place).await.map_err(trouble)?;
+        loop {
+            match pieces.next().await {
+                Piece::Bytes(bytes) => saving.write(bytes).await.map_err(trouble)?,
+                Piece::End => return saving.finish().await.map_err(trouble),
+                // Nobody hears this any more.
+                Piece::Nobody => return Err(Trouble::Gone),
+            }
+        }
+    }
+
+    async fn size(&mut self, name: &str) -> Result<u32, Trouble> {
+        let mut whole = Line::default();
+        let info = self.card.stat(self.place_to_read(name, &mut whole)?).await.map_err(trouble)?;
+        if info.is_folder { Err(Trouble::BadName) } else { Ok(u32::try_from(info.size).unwrap_or(u32::MAX)) }
+    }
+
+    async fn write(&mut self, name: &str, at: u32, bytes: &[u8]) -> Result<usize, Trouble> {
+        let mut whole = Line::default();
+        let place = self.place_to_change(name, &mut whole)?;
+        let mut file = self.card.open(place).await.map_err(trouble)?;
+        let left = self.card.stat(place).await.map_err(trouble)?.size.saturating_sub(at.into());
+        let count = usize::try_from(left).unwrap_or(usize::MAX).min(bytes.len());
+        self.card.write(&mut file, at.into(), &bytes[..count]).await.map_err(trouble)?;
+        Ok(count)
+    }
+
+    async fn add(&mut self, name: &str, bytes: &[u8]) -> Result<(), Trouble> {
+        let mut whole = Line::default();
+        let place = self.place_to_change(name, &mut whole)?;
+        let (mut file, end) = match self.card.open(place).await {
+            Ok(file) => (file, self.card.stat(place).await.map_err(trouble)?.size),
+            Err(Error::NotFound) => {
+                self.make_way_to(place).await?;
+                (self.card.create(place).await.map_err(trouble)?, 0)
+            }
+            Err(error) => return Err(trouble(error)),
+        };
+        self.card.write(&mut file, end, bytes).await.map_err(trouble)
+    }
+
+    async fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {
+        let (mut from, mut into) = (Line::default(), Line::default());
+        let (from, to) = (self.place_to_change(name, &mut from)?, self.place_to_change(to, &mut into)?);
+        self.card.replace(from, to).await.map_err(trouble)
+    }
+
+    async fn rename(&mut self, name: &str, to: &str) -> Result<(), Trouble> {
+        let (mut from, mut into) = (Line::default(), Line::default());
+        let (from, to) = (self.place_to_change(name, &mut from)?, self.place_to_change(to, &mut into)?);
+        self.card.rename(from, to).await.map_err(trouble)
+    }
+
+    async fn delete(&mut self, name: &str) -> Result<(), Trouble> {
+        let mut whole = Line::default();
+        let place = self.place_to_change(name, &mut whole)?;
+        self.card.delete(place).await.map_err(trouble)
+    }
+}
+
+fn trouble(error: Error) -> Trouble {
+    match error {
+        Error::Gone | Error::Unknown => Trouble::NoCard,
+        Error::Full | Error::FolderFull | Error::TooLarge | Error::NoLog => Trouble::Full,
+        Error::Exists => Trouble::Taken,
+        Error::NotFound | Error::Changed => Trouble::Gone,
+        Error::Protected | Error::NotEmpty => Trouble::Protected,
+        Error::BadName | Error::NotAFolder | Error::IsAFolder | Error::Inside => Trouble::BadName,
+        Error::Damaged | Error::Corrupt => Trouble::Damaged,
+    }
+}
