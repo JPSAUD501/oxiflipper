@@ -1578,8 +1578,11 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-barcode",
  "oxiflipper-counter",
+ "oxiflipper-geometry-flip",
+ "oxiflipper-jetpack-joyride",
  "oxiflipper-kit",
  "oxiflipper-qrcode",
+ "oxiflipper-scorched-tanks",
  "oxiflipper-tetris",
 ]
 
@@ -1725,6 +1728,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-geometry-flip"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-golden"
 version = "0.1.0"
 
@@ -1762,6 +1775,16 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-signal",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-jetpack-joyride"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -1897,6 +1920,16 @@ dependencies = [
  "oxiflipper-golden",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "oxiflipper-scorched-tanks"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
