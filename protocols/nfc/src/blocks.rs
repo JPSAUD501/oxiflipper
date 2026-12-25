@@ -730,15 +730,19 @@ impl AnsweringCourse {
 
     fn told(&mut self, told: Told<'_>, answer: &mut Frame, application: &mut dyn Application) -> Reaction {
         let Told::Checked(block) = told else { return Reaction::Silence };
-        let rates_for = self.rates_for.take();
+        // For another card, which changes nothing here, or too late.
+        if matches!(block, [first, ..] if first & 0xF0 == RATES && self.rates_for != Some(first & 0x0F)) {
+            return Reaction::Silence;
+        }
+        self.rates_for = None;
         match *block {
             [INTRODUCE, reader] if !self.is_open => self.introduce(reader, answer),
             _ if !self.is_open => Reaction::Silence,
-            [first, ref rates @ ..] if rates_for.is_some() && first & 0xF0 == RATES => {
+            [first, ref rates @ ..] if first & 0xF0 == RATES => {
                 // Agreeing to a faster rate and then not taking it ends the conversation. A reader that hears nothing
                 // stays with the one there is.
                 let is_faster = matches!(rates, [has_rates, rate, ..] if has_rates & 0x10 != 0 && rate & 0x0F != 0);
-                if Some(first & 0x0F) != rates_for || is_faster {
+                if is_faster {
                     return Reaction::Silence;
                 }
                 answer.push(first);
