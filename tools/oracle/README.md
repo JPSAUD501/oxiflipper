@@ -348,8 +348,8 @@ instead. What a pack is, and what we decided, is in [its page](../../docs/archit
   the second while that one plays: `no weights`.
 - **Coming back from an app starts the animation again, with its active part**: `coming back`.
 - **`Active cycles: 0` plays one step of the active part.**
-- **The active part goes wrong with more than 255 steps** in all its cycles together, because they are counted in a byte. So is the speed that
-  a person asks for: 300% of 100 pictures in a second is 44.
+- **The active part goes wrong with more than 255 steps** in all its cycles together, because they are counted in a byte. The
+  speed that a person asks for is cut to a byte too: 300% of 100 pictures in a second is 44.
 - **A font with a wrong table of long codes is searched for ever.** A length of 0 in it never ends the loop.
 - **How far letters go below their line is always 0.** `asset_packs.c` takes the larger one of 0 and a number that is never above it.
 - **A text whose last letter the font does not have is measured wrong,** by what the letter before it left behind.
