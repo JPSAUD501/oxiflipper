@@ -90,7 +90,7 @@ unsafe fn put<A: Area, F: Future<Output = Infallible> + 'static>(
     // until `close`.
     unsafe {
         let (desk, held, work) = (&raw mut (*placed).desk, &raw mut (*placed).held, &raw mut (*placed).live);
-        desk.write(Desk::new());
+        desk.write(Desk::default());
         held.write(A::Held::default());
         work.write(live(&*desk, &mut *held, ports));
         let door = &raw mut (*placed).door;

@@ -13,10 +13,9 @@ use oxiflipper_ui::Change;
 
 use crate::ports::Ports;
 
-/// One area: its screens, and the work that they want from the device.
-pub trait Area: Sized + 'static {
-    /// How it opens.
-    const NEW: Self;
+/// One area: its screens, and the work that they want from the device. Its default is how it opens. That is no constant,
+/// because one would be in the file with every byte that a large area has, also where nothing is yet.
+pub trait Area: Default + 'static {
     /// What it wants the device to do.
     type Work: Copy + PartialEq;
     /// What that work says back.
@@ -70,10 +69,6 @@ pub struct Desk<A> {
 }
 
 impl<A: Area> Desk<A> {
-    pub const fn new() -> Self {
-        Self { area: RefCell::new(A::NEW), changed: Cell::new(None) }
-    }
-
     /// Something that the work found on its way. What it says at its end is what it returns.
     pub fn tell(&self, event: A::Event) {
         let change = self.area.borrow_mut().heard(event);
@@ -90,7 +85,7 @@ impl<A: Area> Desk<A> {
 
 impl<A: Area> Default for Desk<A> {
     fn default() -> Self {
-        Self::new()
+        Self { area: RefCell::default(), changed: Cell::new(None) }
     }
 }
 

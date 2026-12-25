@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The interface's letter, in two weights. Capitals are 7 dots tall, small letters 5, and tails go 2 below the line.
-//! Accents fit in what is left, so a line of text is always [`LINE`] rows, from one above the capitals.
-//! Each letter is as wide as it needs, and every digit is 4 dots wide so that a number does not move as it changes.
+//! Accents fit in what is left, so a line of text is always [`LINE`] rows, from one above the capitals. Each letter is
+//! as wide as it needs, and every digit is 4 dots wide so that a number does not move as it changes.
 
 use core::fmt::Write as _;
 
@@ -217,8 +217,8 @@ impl<'a> ExactLine<'a> {
     }
 }
 
-/// The lines of a text that a machine reads line by line. One that goes on from the line over it starts this much further
-/// in, so nobody takes it for a line of its own.
+/// The lines of a text that a machine reads line by line. One that goes on from the line over it starts this much
+/// further in, so nobody takes it for a line of its own.
 pub(crate) fn exact_lines(text: &str, room: i32, further: i32) -> impl Iterator<Item = ExactLine<'_>> + Clone {
     text.lines().flat_map(move |line| exact_value(line, room, further, Weight::Regular))
 }
@@ -265,8 +265,8 @@ pub(crate) fn exact_width(text: &str, weight: Weight) -> i32 {
     width - 1
 }
 
-/// How a letter is written where every one counts. One that is not here has its number, always as long, so that no other
-/// text looks the same.
+/// How a letter is written where every one counts. One that is not here has its number, always as long, so that no
+/// other text looks the same.
 fn spell(letter: char, weight: Weight, show: &mut dyn FnMut(char)) {
     if letter == ' ' || weight.has_in_names(letter) {
         return show(letter);
@@ -365,7 +365,7 @@ fn longest_end(text: &str, room: i32, lines: i32, weight: Weight) -> &str {
     ends.find(|end| count_lines(end, room, weight) <= lines).unwrap_or_default()
 }
 
-const MORE: &str = "…";
+pub(crate) const MORE: &str = "…";
 /// In the place of a space that nobody would see.
 const SEEN_SPACE: &str = "␣";
 /// After a part of a word.
@@ -375,8 +375,8 @@ const SPLIT: &str = "¬";
 const MOST_BYTES: usize = 160;
 
 /// A name that would look like another, as it is told apart where OK acts on it. A space at its ends, or beside another
-/// one, is made visible. When it has a letter that is not here, or is longer than anyone reads, a number made from all of
-/// it comes last.
+/// one, is made visible. When it has a letter that is not here, or is longer than anyone reads, a number made from all
+/// of it comes last.
 fn tell_apart(name: &str, weight: Weight) -> Option<Text<MOST_BYTES>> {
     const NUMBER: usize = " #0000".len();
     let is_known = |letter| letter == ' ' || weight.has_in_names(letter);
@@ -402,15 +402,20 @@ fn tell_apart(name: &str, weight: Weight) -> Option<Text<MOST_BYTES>> {
         before = letter;
     }
     if !is_whole {
-        let number = digest(0, name);
         // It cannot be full: its room was kept.
-        let _ = write!(told, " #{:04X}", (number >> 16) ^ (number & 0xffff));
+        let _ = write!(told, " #{:04X}", number_of(name));
     }
     Some(told)
 }
 
+/// Tells a name from another one that would look the same.
+pub(crate) fn number_of(name: &str) -> u32 {
+    let number = digest(0, name);
+    (number >> 16) ^ (number & 0xffff)
+}
+
 /// What the dots take from a line.
-fn more(weight: Weight) -> i32 {
+pub(crate) fn more(weight: Weight) -> i32 {
     weight.width(MORE) + 1
 }
 
@@ -432,8 +437,8 @@ fn start_of(text: &str, room: i32, weight: Weight) -> &str {
     text[..weight.end_within(text, room)].trim_end()
 }
 
-/// The end of a name that has only this line. It gets more than half, because it may be a number and what kind of file it
-/// is. It starts with a word, when there is one that fits.
+/// The end of a name that has only this line. It gets more than half, because it may be a number and what kind of file
+/// it is. It starts with a word, when there is one that fits.
 fn end_of(text: &str, room: i32, weight: Weight) -> &str {
     let end = longest_end(text, room * 3 / 5, 1, weight);
     let word_in = |part: &'_ str| part.find(BREAKS).map(|at| part.len() - at - 1).filter(|length| *length > 0);
@@ -456,14 +461,15 @@ impl Canvas<'_> {
         }
     }
 
-    /// Writes on as many lines as it takes, and says how many. What happens when the area is too small for it depends on
-    /// whose words they are: see [`Label`].
+    /// Writes on as many lines as it takes, and says how many. What happens when the area is too small for it depends
+    /// on whose words they are: see [`Label`].
     pub fn write_lines<'a>(&mut self, label: impl Into<Label<'a>>, area: Area, align: Align, weight: Weight) -> i32 {
         self.write_label(label.into(), area, align, weight)
     }
 
     /// Writes what OK acts on. A name that is longer than its lines goes by, one line after the other, and stays at its
-    /// end. On a single line both of its ends stay. Until then nothing that takes a held key is offered. With no line at all for it the picture is broken.
+    /// end. On a single line both of its ends stay. Until then nothing that takes a held key is offered. With no line
+    /// at all for it the picture is broken.
     pub(crate) fn write_target(&mut self, label: Label<'_>, area: Area, align: Align, weight: Weight) -> i32 {
         let Label { text, rule } = label;
         let told = if rule == Rule::Name { tell_apart(text, weight) } else { None };
@@ -487,8 +493,8 @@ impl Canvas<'_> {
             }
             return self.write_label(label, area, align, weight);
         }
-        // What the dots take from the last line comes whole on the line over it. With one line there is none over it, so it
-        // is whole beside them.
+        // What the dots take from the last line comes whole on the line over it. With one line there is none over it,
+        // so it is whole beside them.
         let room = if most == 1 { area.width - more(weight) } else { area.width };
         let lines = || lines_of(text, room, weight, Break::Letters);
         let over = lines().count() as i32 - most;
@@ -1028,8 +1034,8 @@ mod tests {
     ];
 
     fn question(canvas: &mut Canvas<'_>, name: &str) {
-        let answers = [Action::hold("Delete"), Action::press("Rename"), Action::press("Keep")];
-        let question = Question { icon: Icon::Trash, thing: Name(name), answers: &answers, selected: 0 };
+        let answers = [Action::press("Keep"), Action::press("Rename"), Action::press("Delete")];
+        let question = Question { icon: Icon::Trash, thing: Name(name), answers: &answers, selected: 2 };
         View::new("Delete it?", Content::Question(question)).draw(canvas);
     }
 

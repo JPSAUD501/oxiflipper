@@ -1,0 +1,9 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[usb]
+device: 12010002EF02010883044157000101020001
+configuration: 09023100010100C0FA080B0001000000000904000002030000000921000100012222000705810340000507050103400005
+report_map: 06D0F10901A1010920150026FF007508954081020921150026FF00750895409102C0
+manufacturer: "Flipper Devices Inc."
+product_name: "U2F Token"

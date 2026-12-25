@@ -2,6 +2,8 @@
 
 //! A remote from a file: its buttons in a list, sent with OK, and a key of another remote, heard.
 
+use core::array;
+
 use oxiflipper_design::{Action, Content, Icon, Key, Line, List, Message, Name, Picture, Row, Touch, View, step};
 use oxiflipper_files::{Header, Part, Place, Reader};
 use oxiflipper_infrared::{Decoder, KINDS, Message as Code, Raw, SignalReader, name};
@@ -56,8 +58,13 @@ impl Default for Held {
     }
 }
 
+impl Default for Infrared {
+    fn default() -> Self {
+        Self { screen: Screen::Reading, buttons: array::from_fn(|_| None), count: 0, selected: 0 }
+    }
+}
+
 impl Area for Infrared {
-    const NEW: Self = Self { screen: Screen::Reading, buttons: [const { None }; MOST], count: 0, selected: 0 };
     type Work = Work;
     type Event = Event;
     type Held = Held;

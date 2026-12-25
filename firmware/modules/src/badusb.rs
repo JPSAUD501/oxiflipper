@@ -11,12 +11,14 @@ use crate::ports::Ports;
 
 const FILE: &str = "badusb/demo.txt";
 
+#[derive(Default)]
 pub struct BadUsb {
     screen: Screen,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 enum Screen {
+    #[default]
     Reading,
     /// How many lines it has, and the first one that does not work.
     Read {
@@ -27,7 +29,6 @@ enum Screen {
 }
 
 impl Area for BadUsb {
-    const NEW: Self = Self { screen: Screen::Reading };
     type Work = ();
     /// None when the file could not be read.
     type Event = Option<(u32, Option<u32>)>;
