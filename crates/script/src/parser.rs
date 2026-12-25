@@ -606,7 +606,9 @@ impl<'r> Parser<'r> {
             let index = entering.next as usize;
             entering.next += 1;
             match entering.phase {
-                Phase::Places => self.give_place(index, is_file, entering.next - scope.names - 1, &mut entering.captured),
+                Phase::Places => {
+                    self.give_place(index, is_file, entering.next - scope.names - 1, &mut entering.captured)
+                }
                 Phase::Tops if self.is_apart => self.emit_half(memory, Step::Declare, NOWHERE)?,
                 Phase::Tops => {
                     let is_constant = self.tables.name(index).kind == Kind::Const;
@@ -1229,7 +1231,9 @@ impl<'r> Parser<'r> {
                     return Ok(Next::Again);
                 }
             }
-            State::OnlyParam | State::EndStatement | State::EndFunction { .. } | State::End => return Err(memory.raise(Fault::Syntax)),
+            State::OnlyParam | State::EndStatement | State::EndFunction { .. } | State::End => {
+                return Err(memory.raise(Fault::Syntax));
+            }
         }
         Ok(Next::Done)
     }

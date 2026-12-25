@@ -12,11 +12,13 @@ use alloc::borrow::ToOwned;
 use alloc::collections::VecDeque;
 use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt::Write;
 
 use oxiflipper_script::{
-    Bytes, Class, Event, Failure, Fault, Function, Host, Kept, Kind, List, Member, Object, PAGE, Reader, Reading, Script, Text, Value,
+    Bytes, Class, Event, Failure, Fault, Function, Host, Kept, Kind, List, Member, Object, PAGE, Reader, Reading,
+    Script, Text, Value,
 };
 
 use super::show::{self, MOST_TEXT, show};
@@ -371,13 +373,7 @@ pub fn run(session: Session, open: &dyn Fn(&str) -> Vec<u8>, memory: &mut [u8], 
 const SCRATCH: usize = 16 * 1024;
 
 /// Reads a file and starts it.
-fn start(
-    script: Values,
-    name: &str,
-    source: &[u8],
-    names: Option<Object>,
-    pace: &mut dyn Pace,
-) -> Result<(), Fault> {
+fn start(script: Values, name: &str, source: &[u8], names: Option<Object>, pace: &mut dyn Pace) -> Result<(), Fault> {
     let mut scratch = vec![0; SCRATCH];
     let mut reader = script.open(name.as_bytes(), &mut scratch, names)?;
     loop {

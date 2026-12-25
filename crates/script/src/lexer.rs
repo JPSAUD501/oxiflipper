@@ -243,6 +243,11 @@ pub(crate) enum Lexed {
 /// How long a number can be in a file. It is read when its end is known, and an `f64` is known after fewer digits.
 const MOST_DIGITS: usize = 1024;
 
+/// Whether a byte ends a line. Both at once end one line, or two: nothing here counts them.
+fn is_line_end(byte: u8) -> bool {
+    matches!(byte, b'\n' | b'\r')
+}
+
 fn is_name(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'$'
 }
@@ -342,7 +347,7 @@ impl Lexer {
             State::Mark(length) => return self.read_mark(memory, writer, length as usize, byte),
             State::Text => match byte {
                 b'\\' => self.state = State::Escape,
-                b'\n' | b'\r' => return Err(memory.raise(Fault::Syntax)),
+                _ if is_line_end(byte) => return Err(memory.raise(Fault::Syntax)),
                 _ if byte == self.quote => {
                     self.state = State::Between;
                     return Ok(Lexed::Finished(Token::Text(writer.name(memory, self.size)?)));
@@ -404,13 +409,13 @@ impl Lexer {
                 }
             }
             State::LineComment => {
-                if byte == b'\n' {
+                if is_line_end(byte) {
                     self.is_new_line = true;
                     self.state = State::Between;
                 }
             }
             State::Comment { star } => {
-                self.is_new_line |= byte == b'\n';
+                self.is_new_line |= is_line_end(byte);
                 self.state = if star && byte == b'/' { State::Between } else { State::Comment { star: byte == b'*' } };
             }
         }
@@ -452,7 +457,7 @@ impl Lexer {
         self.size = 0;
         match byte {
             b' ' | b'\t'..=b'\r' => {
-                self.is_new_line |= byte == b'\n';
+                self.is_new_line |= is_line_end(byte);
                 return Ok(Lexed::Taken);
             }
             b'"' | b'\'' => {

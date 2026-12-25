@@ -309,13 +309,7 @@ fn start_in<H: Host>(
 }
 
 /// One turn of a reader, which gets so many bytes of the file if it wants them.
-pub fn read<H: Host>(
-    script: &mut Script<H>,
-    reader: &mut Reader,
-    source: &[u8],
-    steps: u32,
-    page: usize,
-) -> Reading {
+pub fn read<H: Host>(script: &mut Script<H>, reader: &mut Reader, source: &[u8], steps: u32, page: usize) -> Reading {
     let reading = script.read(reader, steps);
     if let Reading::Page(at) = reading {
         let rest = &source[at as usize..];

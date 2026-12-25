@@ -6,8 +6,8 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use oxiflipper_script::{
-    Bytes, Choice, Class, Event, Failure, Fault, Function, Host, Kept, Kind, List, Member, Object, OneOf, PAGE, Reading, Script, Text,
-    Value,
+    Bytes, Choice, Class, Event, Failure, Fault, Function, Host, Kept, Kind, List, Member, Object, OneOf, PAGE,
+    Reading, Script, Text, Value,
 };
 
 #[derive(Clone, Copy, PartialEq, Debug)]

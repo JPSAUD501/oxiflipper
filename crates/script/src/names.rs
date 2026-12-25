@@ -23,6 +23,12 @@ pub(crate) struct Hash(u32, u32);
 impl Hash {
     pub const EMPTY: Self = Self(0, 0x811c_9dc5);
     pub const ARGUMENTS: Self = Self::of(b"arguments");
+    const EVAL: Self = Self::of(b"eval");
+
+    /// Whether a script can use the name and not declare it.
+    fn is_taken(self) -> bool {
+        self == Self::ARGUMENTS || self == Self::EVAL
+    }
 
     pub const fn with(self, byte: u8) -> Self {
         Self(self.0.wrapping_mul(31).wrapping_add(byte as u32), (self.1 ^ byte as u32).wrapping_mul(0x0100_0193))
@@ -313,7 +319,7 @@ impl<'r> Tables<'r> {
 
     /// Declares a name in the scope that is open, and says where its record is among the open ones.
     pub fn declare(&mut self, hash: Hash, kind: Kind, flags: u8) -> Result<u16, Fault> {
-        if hash == Hash::ARGUMENTS {
+        if hash.is_taken() {
             return Err(Fault::Syntax);
         }
         self.add(Name { hash, kind, flags, slot: 0 })
@@ -402,7 +408,7 @@ impl<'r> Tables<'r> {
                 return Err(Fault::Twice);
             }
             if name.is(Name::CANDIDATE) {
-                if name.hash == Hash::ARGUMENTS {
+                if name.hash.is_taken() {
                     return Err(Fault::Syntax);
                 }
                 name.kind = Kind::Parameter;

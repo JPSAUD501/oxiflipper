@@ -165,8 +165,10 @@ fn each_file_keeps_its_own_names() {
         Some(source.as_bytes().to_vec())
     };
     let run = |source: &str| shell::run(cases::FILE, source.as_bytes(), &mut vec![0; 8192], &files);
-    let outcome = run("let name = 'one'; let only = 'mine'; load('asks.js');
-         let get = load('two.js'); print(name, get(), global.name); load('asks.js'); name = 'new'; print(name, get());");
+    let outcome = run(
+        "let name = 'one'; let only = 'mine'; load('asks.js');
+         let get = load('two.js'); print(name, get(), global.name); load('asks.js'); name = 'new'; print(name, get());",
+    );
     assert_eq!(outcome.printed, "one mine \none two two \ntwo changed \nnew two \n", "{}", outcome.end);
     let outcome = run("const fixed = 1; load('writes.js');");
     assert_eq!(outcome.end, "failed to exec file \"writes.js\": [fixed] is constant");

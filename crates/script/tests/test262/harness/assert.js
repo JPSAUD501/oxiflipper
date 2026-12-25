@@ -4,7 +4,7 @@ let $isSame = function (a, b) {
   if (a !== b) return a !== a && b !== b;
   return a !== 0 || 1 / a === 1 / b || 1 / a !== 1 / a;
 };
-let assert = function (value, message) {
+var assert = function (value, message) {
   if (value !== true) print("FAIL", message);
 };
 let assert_sameValue = function (actual, expected, message) {

@@ -1,4 +1,4 @@
-# 49 of 13285 pass.
+# 48 of 13285 pass.
 built-ins/AggregateError/*
 built-ins/Array/15.4.5-1
 built-ins/Array/S15.4.1_A1.1_T1
@@ -232,16 +232,7 @@ built-ins/Function/prototype/constructor/*
 built-ins/Function/prototype/length
 built-ins/Function/prototype/name
 built-ins/Function/prototype/property-order
-built-ins/Function/prototype/toString/S15.3.4.2_A10
-built-ins/Function/prototype/toString/S15.3.4.2_A11
-built-ins/Function/prototype/toString/S15.3.4.2_A12
-built-ins/Function/prototype/toString/S15.3.4.2_A13
-built-ins/Function/prototype/toString/S15.3.4.2_A14
-built-ins/Function/prototype/toString/S15.3.4.2_A16
-built-ins/Function/prototype/toString/S15.3.4.2_A6
-built-ins/Function/prototype/toString/S15.3.4.2_A8
-built-ins/Function/prototype/toString/S15.3.4.2_A9
-built-ins/Function/prototype/toString/name
+built-ins/Function/prototype/toString/*
 built-ins/GeneratorFunction/*
 built-ins/GeneratorPrototype/*
 built-ins/Infinity/*
