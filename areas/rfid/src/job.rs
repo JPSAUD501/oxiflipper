@@ -10,6 +10,7 @@
 use core::ops::ControlFlow;
 
 use oxiflipper_app::Tell;
+use oxiflipper_design::Line;
 use oxiflipper_files::{self as files, Fault, Field, Header, Place};
 use oxiflipper_ports::{Clock, Coil, Files, Folder, Path, Permit, Random, Saving, Stop, Stopped};
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -48,7 +49,7 @@ pub async fn work<P: Permit>(
         Work::Country { code } => stop.race(|| files_group::country(*code, files, tell)).await,
         Work::Names { wanted } => stop.race(|| files_group::names(wanted, files, tell)).await,
         Work::Save { name, card, password } => {
-            finish(stop.race(|| files_group::save(name.as_str(), card, *password, files, tell)).await).await
+            saved(stop.race(|| files_group::save(name.as_str(), card, *password, files, tell)).await, tell).await
         }
         Work::Keep { path, card, password } => {
             finish(stop.race(|| files_group::keep(path.as_str(), card, *password, files)).await).await
@@ -76,10 +77,29 @@ pub async fn work<P: Permit>(
 }
 
 /// A work that is over once its file is, and does nothing when it is stopped before that. `None` is a work that had
-/// nothing to save, such as a name that was already taken.
+/// nothing to save, such as a card whose numbers did not change.
 async fn finish(ready: Result<Result<Option<Saving<'_>>, Trouble>, Stopped>) -> Result<Result<(), Trouble>, Stopped> {
     Ok(match ready? {
         Ok(Some(saving)) => saving.finish().await.map_err(Trouble::Card),
+        Ok(None) => Ok(()),
+        Err(trouble) => Err(trouble),
+    })
+}
+
+/// A save that says where the new file is only once it is whole: a stop before that leaves the card as it was and tells
+/// nothing. `None` is a name that was taken, which already told the number that frees it.
+async fn saved(
+    ready: Result<Result<Option<(Saving<'_>, Line)>, Trouble>, Stopped>,
+    tell: &Tell<'_, Found>,
+) -> Result<Result<(), Trouble>, Stopped> {
+    Ok(match ready? {
+        Ok(Some((saving, path))) => match saving.finish().await {
+            Ok(()) => {
+                tell.fact(Found::Saved(path)).await;
+                Ok(())
+            }
+            Err(error) => Err(Trouble::Card(error)),
+        },
         Ok(None) => Ok(()),
         Err(trouble) => Err(trouble),
     })

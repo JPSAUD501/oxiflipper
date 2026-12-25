@@ -146,16 +146,48 @@ pub async fn record(
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
     let stem = free_stem(files).await?;
-    for (index, half) in Half::ALL.into_iter().enumerate() {
-        if stop.is_stopped() {
-            return Ok(());
+    match record_halves(stem.as_str(), coil, clock, files, stop, tell).await {
+        Ok(true) => {
+            tell.fact(Found::Recording(Recording { path: stem, has: [true, true] })).await;
+            Ok(())
         }
-        if !capture(half, index as u64, stem.as_str(), coil, clock, files, stop, tell).await? {
-            return Ok(());
+        // Stopped or failed before both halves were whole, so nothing of it is kept.
+        done => {
+            discard(stem.as_str(), files).await;
+            done.map(drop)
         }
     }
-    tell.fact(Found::Recording(Recording { path: stem, has: [true, true] })).await;
-    Ok(())
+}
+
+/// Captures both halves, and says whether both are whole. `false` when it was stopped in the middle.
+async fn record_halves(
+    stem: &str,
+    coil: &mut dyn Coil,
+    clock: &dyn Clock,
+    files: &mut Files<'_>,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Result<bool, Trouble> {
+    for (index, half) in Half::ALL.into_iter().enumerate() {
+        if stop.is_stopped() {
+            return Ok(false);
+        }
+        if !capture(half, index as u64, stem, coil, clock, files, stop, tell).await? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Takes away both halves of a recording that was not finished. The names were free, so these files are ours; one that
+/// is not there is nothing to undo.
+async fn discard(stem: &str, files: &mut Files<'_>) {
+    for half in Half::ALL {
+        let file = Line::from_format(format_args!("{stem}{}", half.end()));
+        if let Ok(path) = place(file.as_str()) {
+            let _ = files.delete(path).await;
+        }
+    }
 }
 
 /// Captures one half. Gives `false` when it was stopped before the half was whole, so that nothing is kept.

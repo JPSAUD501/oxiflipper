@@ -192,7 +192,7 @@ impl World {
         }
         let coil = &self.room.pretend.coil;
         let Some((encoder, after_write)) = &mut self.card else { return };
-        if !coil.is_energized() || (*after_write && coil.written().is_empty()) {
+        if !coil.is_energized() || (*after_write && coil.writes().iter().all(|write| write.gaps.is_empty())) {
             return;
         }
         let batch: Vec<Pulse> = encoder.by_ref().take(64).collect();
@@ -304,9 +304,9 @@ fn a_saved_card_is_copied_to_a_blank_and_read_back() {
     // Start the copy, and let it write a blank and read it back.
     port.press(&[Key::Ok]);
     port.wait(8000);
-    let written = port.world.room.pretend.coil.written();
+    let writes = port.world.room.pretend.coil.writes();
     let image = a_card().t5577().expect("a reader hears it");
     let gaps: Vec<Pulse> = image.write(None, None).expect("it fits").collect();
-    assert_eq!(written, gaps, "the gaps that went out are a T5577 write");
+    assert!(writes.iter().any(|write| write.gaps == gaps), "a T5577 write went out: {writes:?}");
     assert!(port.screen().starts_with("rfid.copy"), "{}", port.screen());
 }

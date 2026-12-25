@@ -85,15 +85,16 @@ async fn first_free(wanted: &Wanted, row: usize, files: &mut Files<'_>) -> Resul
     Ok(u8::MAX)
 }
 
-/// Makes a file, and never in the place of another one. `None` when the name was taken, and the number that frees it was
-/// told instead.
+/// Prepares a file, and never in the place of another one. It gives the saving and where it will be, so that the caller
+/// tells [`Found::Saved`] only once the file is finished. `None` when the name was taken, and the number that frees it
+/// was told instead.
 pub async fn save<'f>(
     name: &str,
     card: &Card,
     password: Password,
     files: &'f mut Files<'_>,
     tell: &Tell<'_, Found>,
-) -> Result<Option<Saving<'f>>, Trouble> {
+) -> Result<Option<(Saving<'f>, Line)>, Trouble> {
     let file = file_of(name);
     if exists(files, file.as_str()).await? {
         tell.fact(Found::Taken(free_number(name, files).await?)).await;
@@ -101,8 +102,7 @@ pub async fn save<'f>(
     }
     let mut saving = files.save(CARDS.path(file.as_str())?).await?;
     write_card(&mut saving, card, password).await?;
-    tell.fact(Found::Saved(Line::from_format(format_args!("/ext/lfrfid/{}", file.as_str())))).await;
-    Ok(Some(saving))
+    Ok(Some((saving, Line::from_format(format_args!("/ext/lfrfid/{}", file.as_str())))))
 }
 
 /// The number that makes this name free, for [`save`] to say when it is taken.
