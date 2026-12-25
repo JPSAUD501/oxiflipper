@@ -8,7 +8,8 @@
     "properties": {
       "path": {
         "type": "string",
-        "maxLength": 255
+        "maxLength": 255,
+        "description": "The whole path of the new folder."
       }
     },
     "required": [

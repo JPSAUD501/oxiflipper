@@ -291,10 +291,10 @@ impl Device {
         let until = Instant::now() + self.patience;
         loop {
             match self.session() {
-                Err(Error::LinkLost { .. } | Error::NotThere { .. } | Error::PortTaken(_))
+                Err(Error::LinkLost { .. } | Error::NotThere { .. } | Error::PortTaken(_) | Error::ShutOut(_))
                     if Instant::now() < until =>
                 {
-                    thread::sleep(BETWEEN_TRIES);
+                    thread::sleep(BETWEEN_TRIES)
                 }
                 Err(Error::NotThere { .. }) => return Err(Error::LinkLost { may_be_done: false }),
                 done => return done,
@@ -323,11 +323,13 @@ impl Session {
     fn open(address: &Address, keys: &Keys) -> Result<Self, Error> {
         let connection = Connection::over(address.open()?);
         let mut info = Vec::new();
-        connection.ask_old([Content::SystemDeviceInfoRequest(DeviceInfoRequest {})], |said| {
+        let said = connection.ask_old([Content::SystemDeviceInfoRequest(DeviceInfoRequest {})], |said| {
             if let Content::SystemDeviceInfoResponse(said) = said {
                 info.push((said.key, said.value));
             }
-        })?;
+        });
+        // It ends a connection that it does not want without a word that every firmware shares.
+        said.map_err(|error| if error.is_lost() { Error::ShutOut(address.clone()) } else { error })?;
         let mut session = Self { connection, info, key: None, hello: None, may_read: AtomicBool::new(false) };
         // On another firmware a message of ours ends the session.
         if session.said(OURS).is_some() {

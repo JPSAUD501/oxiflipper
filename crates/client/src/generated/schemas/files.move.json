@@ -8,12 +8,13 @@
     "properties": {
       "path": {
         "type": "string",
-        "maxLength": 255
+        "maxLength": 255,
+        "description": "Where it is."
       },
       "to": {
         "type": "string",
         "maxLength": 255,
-        "description": "The whole new path."
+        "description": "The whole new path, with the name."
       }
     },
     "required": [

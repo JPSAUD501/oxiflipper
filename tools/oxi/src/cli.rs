@@ -120,11 +120,13 @@ pub fn command() -> Command {
         );
     for group in groups() {
         let of_group = operations().iter().filter(|known| is_generated(known) && group_of(known) == group);
+        let is_planned = of_group.clone().all(|known| known.is_planned);
         let command = match of_group.clone().next() {
             Some(alone) if !alone.name.contains('.') => command_of(alone, group),
             _ => {
                 let inner = of_group.map(|known| command_of(known, known.name.split('.').nth(1).unwrap_or(known.name)));
-                let names: Vec<_> = inner.clone().map(|command| command.get_name().to_owned()).collect();
+                let names = inner.clone().filter(|command| !command.is_hide_set());
+                let names: Vec<_> = names.map(|command| command.get_name().to_owned()).collect();
                 let mut command = Command::new(group)
                     .about(format!("{}: {}", about(group), names.join(", ")))
                     .subcommand_required(true)
@@ -144,7 +146,7 @@ pub fn command() -> Command {
                 command
             }
         };
-        root = root.subcommand(command);
+        root = root.subcommand(command.hide(is_planned));
     }
     root.subcommand(
         Command::new("mcp")
@@ -229,9 +231,9 @@ fn about(group: &str) -> String {
 
 /// The command of an operation, out of its schema.
 fn command_of(operation: &Operation, name: &'static str) -> Command {
-    let mut said = operation.description.clone();
+    let mut said = operation.description.trim_end_matches('.').to_owned();
     if operation.is_planned {
-        said += " No firmware does this yet.";
+        said += ". No firmware does this yet";
     }
     let required = operation.input["required"].as_array().cloned().unwrap_or_default();
     let fields = operation.input["properties"].as_object().into_iter().flatten();
@@ -256,7 +258,8 @@ fn command_of(operation: &Operation, name: &'static str) -> Command {
         }
         arg.help(help.trim().to_owned())
     });
-    Command::new(name).about(said).args(args)
+    // It is there for `oxi simulate --planned`, and the help promises only what works.
+    Command::new(name).about(said).args(args).hide(operation.is_planned)
 }
 
 /// "LONG_NAME" is typed as "long-name".
@@ -517,7 +520,7 @@ fn exit(code: &str) -> u8 {
     match code {
         "INVALID" => 2,
         "NO_DEVICE" | "SEVERAL_DEVICES" | "PORT_TAKEN" | "NO_BLUETOOTH" | "LINK_LOST" => 3,
-        "NOT_PAIRED" | "REFUSED" | "NOT_ANSWERED" | "LOCKED" => 4,
+        "NOT_PAIRED" | "REFUSED" | "NOT_ANSWERED" | "LOCKED" | "SHUT_OUT" => 4,
         "STOPPED_BY_PERSON" => 5,
         "BUSY" => 6,
         "UNSUPPORTED" | "OTHER_FIRMWARE" => 7,

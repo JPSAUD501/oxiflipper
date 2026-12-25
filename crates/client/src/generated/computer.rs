@@ -120,6 +120,7 @@ pub mod files_list_result {
 /// Reads a file, or a part of it.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FilesRead {
+    /// Such as "/ext/infrared/tv.ir".
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
     /// How many bytes to leave out, to read the rest of a long file.
@@ -158,6 +159,7 @@ pub struct FilesSpaceResult {
 /// Saves a new file. When there is one with that name, nothing is done.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FilesWrite {
+    /// The whole path of the new file, such as "/ext/infrared/tv.ir". Its name is in plain letters: ASCII.
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
     /// What goes in it. Give this or `data`, and neither for an empty file.
@@ -176,6 +178,7 @@ pub struct FilesWriteResult {
 /// Makes a new folder. The one that it goes in has to be there.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FilesFolder {
+    /// The whole path of the new folder.
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
 }
@@ -184,9 +187,10 @@ pub struct FilesFolderResult {}
 /// Gives a file or a folder another name or another place. When something has that name, nothing is done.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FilesMove {
+    /// Where it is.
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
-    /// The whole new path.
+    /// The whole new path, with the name.
     #[prost(string, tag = "2")]
     pub to: ::prost::alloc::string::String,
 }
@@ -196,6 +200,7 @@ pub struct FilesMoveResult {}
 /// whole.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FilesReplace {
+    /// The whole path of the file.
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
     /// What goes in it. Give this or `data`, and neither for an empty file.
@@ -214,6 +219,7 @@ pub struct FilesReplaceResult {
 /// Deletes a file or an empty folder.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FilesDelete {
+    /// What goes away.
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
     /// A folder goes with all that is in it.

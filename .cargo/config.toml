@@ -7,6 +7,7 @@ screens = "run --quiet --package oxiflipper-simulator -- screens"
 gallery = "run --quiet --package oxiflipper-simulator -- gallery"
 brand = "run --quiet --package oxiflipper-simulator -- brand"
 protocol = "run --quiet --package oxiflipper-protocol-gen"
+oxi = "run --quiet --package oxiflipper-oxi --"
 
 [target.thumbv7em-none-eabihf]
 rustflags = ["-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tdefmt.x"]

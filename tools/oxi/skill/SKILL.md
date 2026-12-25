@@ -22,7 +22,7 @@ description: Uses a Flipper Zero that runs Oxiflipper through the `oxi` program 
 
 ## How it goes
 
-1. `oxi status --json`. It works before pairing. Look at `is_paired` problems, `is_locked`, `is_stopped` and `has_card`.
+1. `oxi status --json`. It works before pairing. Look at `is_locked`, `is_stopped` and `has_card`.
 2. Look before you change: `oxi files list /ext --json`, `oxi files read <path> --json`, `oxi screen image --save <file.png>`.
 3. Change: `oxi files write <path> --text ..` never writes over what is there, and `oxi files replace` does. Copy a file that
    is long, or that is not text, with `oxi files put <here> <there>` and `oxi files get <there> <here>`.
@@ -35,7 +35,7 @@ Files are in `/ext`, the SD card: `/ext/infrared` (`.ir`), `/ext/subghz` (`.sub`
 
 | Code | Exit | Do this |
 | --- | --- | --- |
-| `NOT_PAIRED`, `REFUSED`, `NOT_ANSWERED`, `LOCKED` | 4 | Only the person can change it. Tell them what is needed, and stop. |
+| `NOT_PAIRED`, `REFUSED`, `NOT_ANSWERED`, `LOCKED`, `SHUT_OUT` | 4 | Only the person can change it. Tell them what is needed, and stop. |
 | `STOPPED_BY_PERSON` | 5 | Stop, and ask. |
 | `LINK_LOST` | 3 | It may have been done. Read `oxi history read --json` before you ask for it again. |
 | `NO_DEVICE`, `PORT_TAKEN` | 3 | Ask them to plug it in, or to close the other program that uses it. |

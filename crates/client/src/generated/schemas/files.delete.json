@@ -8,7 +8,8 @@
     "properties": {
       "path": {
         "type": "string",
-        "maxLength": 255
+        "maxLength": 255,
+        "description": "What goes away."
       },
       "with_contents": {
         "type": "boolean",

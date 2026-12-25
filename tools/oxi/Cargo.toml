@@ -28,8 +28,9 @@ serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "sync", "time"] }
 
 [dev-dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 rmcp = { version = "3.17.0", default-features = false, features = ["client", "transport-streamable-http-server"] }
-tokio = { version = "1.55.0", features = ["net"] }
+tokio = { version = "1.55.0", features = ["net", "process"] }
 
 [lints]
 workspace = true

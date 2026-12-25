@@ -25,6 +25,8 @@ pub enum Error {
     NotThere { address: Address, why: String },
     /// Another program has the port. Only one can.
     PortTaken(Address),
+    /// The device is there, and takes no program now.
+    ShutOut(Address),
     /// There is no code for this way yet.
     NoBluetooth,
     /// It works, and it is not Oxiflipper, so it has only what every Flipper has.
@@ -106,6 +108,7 @@ impl Error {
             Self::NoDevice | Self::NotThere { .. } => "NO_DEVICE",
             Self::Several(_) => "SEVERAL_DEVICES",
             Self::PortTaken(_) => "PORT_TAKEN",
+            Self::ShutOut(_) => "SHUT_OUT",
             Self::NoBluetooth => "NO_BLUETOOTH",
             Self::OtherFirmware(_) => "OTHER_FIRMWARE",
             Self::LinkLost { .. } => "LINK_LOST",
@@ -162,6 +165,10 @@ impl fmt::Display for Error {
             Self::PortTaken(address) => write!(
                 to,
                 "Another program has {address}, and only one can. Close qFlipper, lab.flipper.net or the other oxi."
+            ),
+            Self::ShutOut(address) => write!(
+                to,
+                "The device at {address} takes no program now. It is locked, or it has no place for one more."
             ),
             Self::NoBluetooth => to.write_str("oxi cannot use Bluetooth yet. Use the cable."),
             Self::OtherFirmware(firmware) => write!(

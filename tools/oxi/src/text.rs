@@ -6,13 +6,17 @@ use std::fmt::Display;
 
 use serde_json::{Map, Value};
 
+/// How `oxi.Problem.Code` says that all went well.
+const NO_PROBLEM: &str = "NONE";
+
 /// Each field on its own line, and a list as a table.
 pub fn value(said: &Value) -> String {
     let Some(fields) = said.as_object().filter(|fields| !fields.is_empty()) else { return "Done.".into() };
     let mut lines = Vec::new();
     for (name, value) in fields {
         match value {
-            Value::Array(rows) => lines.push(if rows.is_empty() { "Nothing there.".into() } else { table(rows) }),
+            Value::Array(rows) if rows.is_empty() => lines.push(format!("{}: none", words(name))),
+            Value::Array(rows) => lines.push(table(rows)),
             Value::Object(_) => lines.push(format!("{}:\n{}", words(name), indented(&self::value(value)))),
             Value::String(text) if text.is_empty() => {}
             Value::Bool(false) if name == "has_more" => {}
@@ -26,7 +30,7 @@ pub fn job(job: &Value) -> String {
     let (number, operation) = (&job["job"], job["operation"].as_str().unwrap_or_default());
     let state = job["state"].as_str().unwrap_or_default().to_lowercase();
     let mut said = format!("Job {number}, {operation}: {state}");
-    if let Some(code) = job["problem"]["code"].as_str().filter(|code| *code != "NONE") {
+    if let Some(code) = job["problem"]["code"].as_str().filter(|code| *code != NO_PROBLEM) {
         let why = oxiflipper_client::PROBLEMS.iter().find(|(known, _)| *known == code).map(|(_, why)| *why);
         said += &format!(". {}", why.unwrap_or(code));
     }
@@ -61,7 +65,10 @@ pub fn event(event: &Value) -> String {
 
 fn table(rows: &[Value]) -> String {
     let columns: Vec<&String> = rows[0].as_object().map(|row| row.keys().collect()).unwrap_or_default();
-    let cells = |row: &Value| columns.iter().map(|name| one(&row[name.as_str()])).collect::<Vec<_>>();
+    let cell = |name: &str, value: &Value| {
+        if name == "problem" && value == NO_PROBLEM { String::new() } else { one(value) }
+    };
+    let cells = |row: &Value| columns.iter().map(|name| cell(name, &row[name.as_str()])).collect::<Vec<_>>();
     let mut lines = vec![columns.iter().map(|name| words(name)).collect::<Vec<_>>()];
     lines.extend(rows.iter().map(cells));
     let width = |index: usize| lines.iter().map(|line| line[index].chars().count()).max().unwrap_or(0);

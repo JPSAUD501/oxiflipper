@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The library against a device that runs the same crates as a real one, over a socket.
+
+mod common;
+
+use std::{sync::mpsc, thread};
+
+use common::{Bench, LONG};
+use oxiflipper_client::{
+    Device, Done, Error, Save, Wait, operations,
+    oxi::{Job, event::What, job::State, problem::Code},
+};
+use oxiflipper_design::Key;
+use oxiflipper_oxi::simulate::{Act, Notice};
+use serde_json::{Value, json};
+
+fn run(device: &Device, operation: &str, arguments: Value) -> Result<Value, &'static str> {
+    let done = device.run(operation, arguments, &mut Wait::for_the_end());
+    done.map(Done::into_json).map_err(|error| error.code())
+}
+
+/// Starts it, does the rest while it runs, and gives how it ended.
+fn job(bench: &Bench, device: &Device, operation: &str, arguments: Value, during: impl FnOnce()) -> Result<Job, Error> {
+    thread::scope(|scope| {
+        let runs = scope.spawn(|| device.run(operation, arguments, &mut Wait::for_the_end()));
+        bench.sees(|notice| matches!(notice, Notice::Started { .. }));
+        during();
+        runs.join().expect("it does not panic").map(|done| match done {
+            Done::Job(job) => job,
+            done => panic!("{operation} is a job, and it gave {done:?}"),
+        })
+    })
+}
+
+fn why(job: &Job) -> Code {
+    job.problem.as_ref().map_or(Code::None, |problem| problem.code())
+}
+
+#[test]
+fn only_the_person_lets_a_program_in() {
+    let bench = Bench::new("pairing", false);
+    let device = bench.device();
+    assert_eq!(run(&device, "files.list", json!({ "path": "/ext" })), Err("NOT_PAIRED"));
+    let seen: Vec<_> = bench.notices.lock().expect("one test uses it").try_iter().collect();
+    assert_eq!(seen, [], "a program that nobody paired does not make the device ask");
+
+    assert_eq!(bench.answer(&device, Act::No).map_err(|error| error.code()), Err("REFUSED"));
+    assert_eq!(device.pair("test", 1).map_err(|error| error.code()), Err("REFUSED"));
+    bench.flipper.act(Act::Unplug);
+    bench.answer(&device, Act::Yes).expect("the person changed their mind");
+    assert!(run(&device, "files.list", json!({ "path": "/ext" })).is_ok());
+
+    // Another run of the program has the same secret.
+    let later = bench.device();
+    assert!(later.greeting().expect("it answers").hello.expect("it is ours").is_paired);
+    bench.flipper.act(Act::Forget);
+    assert_eq!(run(&later, "files.list", json!({ "path": "/ext" })), Err("NOT_PAIRED"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_secret_that_others_can_read_is_not_used() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let (bench, _) = Bench::paired("secret", false);
+    let keys: Vec<_> = fs::read_dir(bench.home.join("keys")).expect("the folder").flatten().collect();
+    let [key] = &keys[..] else { panic!("one device has one file: {keys:?}") };
+    let others = |path| fs::metadata(path).expect("it is there").permissions().mode() & 0o077;
+    assert_eq!((others(key.path()), others(bench.home.join("keys"))), (0, 0));
+
+    fs::set_permissions(key.path(), fs::Permissions::from_mode(0o644)).expect("it is ours");
+    assert!(matches!(bench.device().greeting(), Err(Error::Exposed(_))));
+}
+
+#[test]
+fn a_file_is_there_whole_or_not_at_all() {
+    let (bench, device) = Bench::paired("files", false);
+    // More than the device takes at once, and not text.
+    let long: Vec<u8> = (0..40_000_u32).map(|number| (number * 7 % 251) as u8).collect();
+    device.save("/ext/nfc/long.bin", &long, Save::New).expect("it is new");
+    assert!(device.read_file("/ext/nfc/long.bin").expect("it is there") == long);
+
+    let write = |text: &str| run(&device, "files.write", json!({ "path": "/ext/nfc/long.bin", "text": text }));
+    assert_eq!(write("other"), Err("EXISTS"));
+    assert!(device.read_file("/ext/nfc/long.bin").expect("it is there") == long);
+    let replaced = run(&device, "files.replace", json!({ "path": "/ext/nfc/long.bin", "text": "other" }));
+    assert_eq!(replaced, Ok(json!({ "size": 5 })));
+    let names: Vec<_> = device.list("/ext/nfc").expect("it is there").into_iter().map(|file| file.name).collect();
+    assert_eq!(names, ["long.bin"], "nothing that is half a file stays");
+
+    let moved = |path: &str, to: &str| run(&device, "files.move", json!({ "path": path, "to": to }));
+    assert_eq!(moved("/ext/nfc/long.bin", "/ext/infrared/Television.ir"), Err("EXISTS"));
+    assert_eq!(moved("/ext/nfc/long.bin", "/ext/nfc/Long.bin"), Ok(json!({})));
+
+    let delete = |path: &str, all: bool| run(&device, "files.delete", json!({ "path": path, "with_contents": all }));
+    assert_eq!(delete("/ext/nfc/none", false), Err("NOT_FOUND"));
+    assert_eq!(delete("/ext/nfc", false), Err("INVALID"));
+    assert_eq!(delete("/ext/nfc", true), Ok(json!({})));
+
+    bench.flipper.act(Act::TakeCard);
+    assert_eq!(run(&device, "files.list", json!({ "path": "/ext" })), Err("NO_CARD"));
+    assert_eq!(run(&device, "files.write", json!({ "path": "/ext/a.txt", "text": "a" })), Err("NO_CARD"));
+}
+
+#[test]
+fn a_long_folder_comes_in_parts() {
+    let (_bench, device) = Bench::paired("folder", false);
+    for number in 0..210 {
+        device.save(&format!("/ext/nfc/{number:03}.nfc"), &[], Save::New).expect("it is new");
+    }
+    let list =
+        |skip: u32| run(&device, "files.list", json!({ "path": "/ext/nfc", "skip": skip })).expect("it is there");
+    let (first, rest) = (list(0), list(200));
+    assert_eq!((&first["count"], &first["has_more"]), (&json!(210), &json!(true)));
+    assert_eq!((&rest["files"][0]["name"], &rest["has_more"]), (&json!("200.nfc"), &json!(false)));
+}
+
+#[test]
+fn back_stops_a_program_until_the_person_lets_it_go_on() {
+    let (bench, device) = Bench::paired("back", true);
+    let ended = job(&bench, &device, "tag.read", json!({}), || {
+        bench.flipper.pass(500);
+        bench.flipper.act(Act::Press(Key::Back));
+    });
+    let ended = ended.expect("a job that was stopped is an answer");
+    assert_eq!((ended.state(), why(&ended)), (State::Stopped, Code::StoppedByPerson));
+
+    let write = || run(&device, "files.write", json!({ "path": "/ext/a.txt", "text": "a" }));
+    // The old messages say nothing of it, and the library finds out why.
+    assert_eq!(write(), Err("STOPPED_BY_PERSON"));
+    assert_eq!(run(&device, "tag.read", json!({})), Err("STOPPED_BY_PERSON"));
+    assert_eq!(run(&device, "status", json!({})).expect("it can read")["is_stopped"], true);
+    assert!(run(&device, "files.list", json!({ "path": "/ext" })).is_ok());
+
+    bench.flipper.act(Act::LetGoOn);
+    assert_eq!(write(), Ok(json!({ "size": 1 })));
+}
+
+#[test]
+fn a_locked_device_says_that_it_is_locked() {
+    let (bench, device) = Bench::paired("lock", false);
+    let list = || run(&device, "files.list", json!({ "path": "/ext" }));
+    assert!(list().is_ok());
+    bench.flipper.act(Act::Lock);
+    assert_eq!(run(&device, "status", json!({})).expect("it says so")["is_locked"], true);
+    assert_eq!(list(), Err("LOCKED"));
+    // It takes nobody who comes now.
+    device.close();
+    assert_eq!(list(), Err("SHUT_OUT"));
+}
+
+#[test]
+fn a_job_is_found_again_after_the_cable_was_out() {
+    let (bench, device) = Bench::paired("cable", true);
+    let read = job(&bench, &device, "tag.read", json!({}), || {
+        bench.flipper.act(Act::Unplug);
+        bench.flipper.pass(2_000);
+    });
+    let read = read.expect("it went on without the cable");
+    assert_eq!((read.state(), read.done, read.found.is_some()), (State::Done, 16, true));
+
+    // Nobody could stop it any more, so it stopped by itself.
+    let sent = json!({ "path": "/ext/infrared/Television.ir", "button": "Power", "times": 20 });
+    let sent = job(&bench, &device, "signal.send", sent, || bench.flipper.act(Act::Unplug)).expect("it is kept");
+    assert_eq!((sent.state(), why(&sent)), (State::Stopped, Code::LinkLost));
+
+    let gone = job(&bench, &device, "tag.read", json!({}), || bench.flipper.act(Act::Restart));
+    assert!(matches!(gone, Err(Error::Restarted)), "a number from before means another job: {gone:?}");
+}
+
+#[test]
+fn events_go_on_after_the_cable_was_out() {
+    let (bench, device) = Bench::paired("events", false);
+    let (hears, heard) = mpsc::channel();
+    // It listens until the device is gone.
+    thread::spawn(move || {
+        for event in device.with_patience(LONG).events(0).expect("it is paired").map_while(Result::ok) {
+            if let Some(What::Card(card)) = event.what {
+                let _ = hears.send(card.has_card);
+            }
+        }
+    });
+    let card = || heard.recv_timeout(LONG).expect("the card changed");
+    bench.flipper.act(Act::TakeCard);
+    assert!(!card());
+    bench.flipper.act(Act::Unplug);
+    bench.flipper.act(Act::PutCard);
+    assert!(card());
+    bench.flipper.act(Act::TakeCard);
+    assert!(!card(), "each comes once, and in its order");
+}
+
+#[test]
+fn what_is_not_marked_as_planned_works() {
+    let (_bench, device) = Bench::paired("promises", false);
+    for operation in operations() {
+        // The first two are how a connection starts, and `events` holds the last two.
+        if ["hello", "pair", "events.follow", "events.leave"].contains(&operation.name) {
+            continue;
+        }
+        let required = operation.input["required"].as_array().into_iter().flatten().filter_map(Value::as_str);
+        let given = |name: &str| match operation.input["properties"][name]["type"].as_str() {
+            Some("integer") => json!(1),
+            _ => json!("/ext/infrared/Television.ir"),
+        };
+        let arguments: Value = required.map(|name| (name.to_owned(), given(name))).collect();
+        let done = run(&device, operation.name, arguments);
+        assert_eq!(done == Err("UNSUPPORTED"), operation.is_planned, "{}: {done:?}", operation.name);
+    }
+}

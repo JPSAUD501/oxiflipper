@@ -157,15 +157,24 @@ impl Definitions {
         Ok(self.choices(of)?.get_value(number).ok_or(format!("{of} has no such choice"))?.name().to_owned())
     }
 
-    /// A person allows a tool as a whole, so all that is in it does the same to the world.
+    /// A person allows a tool as a whole, so all that is in it does the same to the world. Its operations share their
+    /// arguments too, so one name is one kind of value.
     fn check_tools(&self) -> Result<(), Box<dyn Error>> {
         let mut effects = BTreeMap::new();
+        let mut arguments = BTreeMap::new();
         for operation in self.operations()?.into_iter().chain(self.of_the_computer()?) {
             let Some(tool) = operation.tool else { continue };
             let effect = effects.entry(tool.clone()).or_insert(operation.effect.clone());
             if *effect != operation.effect {
                 let (name, own) = (operation.name, operation.effect);
                 return Err(format!("{name} is {own}, and the others of the tool {tool} are {effect}").into());
+            }
+            for field in operation.request.fields() {
+                let known = arguments.entry((tool.clone(), field.name().to_owned())).or_insert(field.kind());
+                if *known != field.kind() {
+                    let full = field.full_name();
+                    return Err(format!("{full} is of another kind than its namesake in the tool {tool}").into());
+                }
             }
         }
         Ok(())
