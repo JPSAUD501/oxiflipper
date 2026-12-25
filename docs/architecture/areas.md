@@ -65,8 +65,11 @@ An area knows no other one. It gives `Step::Go` with what it wants, and hears wi
 | `Place`: another folder | `Path`, where it is now |
 | `Details` | nothing |
 | `TakeOver`: something else uses what this area needs | `Yes`, once it is free |
+| `PickMod`: a mod or a script among the mods, for a favorite or an arrow | `Picked`, with what leads to it |
 
-`Returned::Left` is a no to any of them: the person left things as they were. The question, the result and the reason of a failure are screens of the area that does the errand. So whoever asks has none of its own, and only changes its list. `areas/files` does `Pick` today. Until some area takes one of the others, it is `NotOpened`.
+`Returned::Left` is a no to any of them: the person left things as they were. The question, the result and the reason of a failure are screens of the area that does the errand. So whoever asks has none of its own, and only changes its list. `areas/files` does `Pick` today, and `areas/mods` does `PickMod`. Until some area takes one of the others, it is `NotOpened`.
+
+**A mod opens in one place.** The menu, the files, an arrow and a favorite all lead to `areas/mods`: with `Route::File` for a file, and with the spot `mods.open` about its id for one that is on the card. Whether the person trusts it, whether a script has to end first and why it does not run are asked and said there, and nobody else has a screen for that. The work of that screen goes on until the mod closes. The mod has the display meanwhile, and the person comes back to where they opened it.
 
 **However deep the person goes, each Back is one step of the same way.** Three areas are open at once over the first screen. When a fourth one opens, the lowest that says where to [`fold`](../../crates/ui/src/area.rs) makes room: a `Spot` stays of it, and it opens again from there on the way back. So a list folds to its folder and its row, and a screen with something that is nowhere else, such as a remote that was learned and not saved, does not fold. Two spots are kept at a time. When the person goes deeper than that, the way back gets shorter from the bottom, by a screen that had nothing to lose. When nothing can fold, the new area does not open, and the one that wanted it says `TOO_MANY`. A program never shortens the way back of the person: it hears `BUSY`.
 
@@ -98,6 +101,8 @@ A question of a pairing, a battery that is almost empty and an alarm come over a
 **An operation that no program ever does alone** says `needs_yes` in the `.proto` files, and one guest says that it is the question for it. `Shell::come_for` lets that come, and `Shell::ask` takes the `Yes` that it gave, for that operation and no other. The link does not do this yet, so such an operation is still planned.
 
 **A work that wants to send while it runs,** as a script does, asks with `Shell::lets`. When that says `NotYet`, the work tells its screen, which becomes a question with the same `work`, and says what the person answered with `around.lets`. The work asks again and has its `Permit`, or a no.
+
+**A mod that wants to do something for the first time** does not ask by itself. Whoever runs it lets `oxiflipper_area_mods::question` come, with the name of the mod and what it wants, and goes by the reply. What a mod may always do is written down with a yes. A yes to sending is for that one time.
 
 ## An area on the card
 

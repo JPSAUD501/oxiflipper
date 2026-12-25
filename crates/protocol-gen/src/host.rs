@@ -27,7 +27,8 @@ fn said_of(definitions: &Definitions, table: &str, of: &str, named: fn(&str) -> 
 pub fn types(definitions: &Definitions) -> Result<Vec<(String, String)>, Box<dyn Error>> {
     let named = |package: &str| Module::from_protobuf_package_name(package);
     let files = definitions.for_types().file.into_iter().map(|file| (named(file.package()), file)).collect();
-    let made: BTreeMap<_, _> = Config::new().generate(files)?.into_iter().collect();
+    // It grows with each operation, and a job is in many things that are small without it.
+    let made: BTreeMap<_, _> = Config::new().boxed(".oxi.Job.found").generate(files)?.into_iter().collect();
 
     let mut sources = Vec::new();
     let mut modules = HEAD.to_owned();

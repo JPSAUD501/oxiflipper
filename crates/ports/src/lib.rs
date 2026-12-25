@@ -19,6 +19,7 @@ mod card;
 mod clock;
 mod ear;
 mod emitter;
+pub mod mods;
 mod person;
 mod settings;
 mod stop;

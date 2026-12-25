@@ -1521,6 +1521,257 @@ pub mod system {
 pub mod oxi {
     use super::*;
 
+    /// Says all that is known about an app.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AppGet<'a> {
+        /// The one that its file has: "snake".
+        pub id: &'a str,
+    }
+
+    impl<'a> Read<'a> for AppGet<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.id = value.text(32)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AppGetResult<'a> {
+        pub id: &'a str,
+        pub name: &'a str,
+        /// What it is for, in the language of the device when the app has it.
+        pub purpose: &'a str,
+        pub version: &'a str,
+        pub maker: &'a str,
+        pub trust: AppGetResultTrust,
+        pub license: &'a str,
+        /// The version of the firmware that it was made for.
+        pub made_for: &'a str,
+        pub path: &'a str,
+        pub bytes: u32,
+        /// Of the files that it keeps.
+        pub file_bytes: u32,
+        pub rights: &'a [AppGetResultRight],
+        /// The numbers beside the pins that it uses, as they are set for all apps: "13 14".
+        pub pins: &'a str,
+        pub refusal: AppRefusal,
+    }
+
+    impl Write for AppGetResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.id, 32);
+            to.text(2, self.name, 40);
+            to.text(3, self.purpose, 96);
+            to.text(4, self.version, 16);
+            to.text(5, self.maker, 32);
+            to.number(6, self.trust as u64);
+            to.text(7, self.license, 24);
+            to.text(8, self.made_for, 16);
+            to.text(9, self.path, 128);
+            to.number(10, u64::from(self.bytes));
+            to.number(11, u64::from(self.file_bytes));
+            for item in self.rights.iter().take(7) {
+                to.message(12, item);
+            }
+            to.text(13, self.pins, 24);
+            to.number(14, self.refusal as u64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum AppGetResultTrust {
+        /// Nobody we know signed it, and the person was not asked yet.
+        #[default]
+        Unsigned = 0,
+        /// Nobody we know signed it, and it opens because somebody said so.
+        Accepted = 1,
+        Signed = 2,
+    }
+
+    impl TryFrom<Value<'_>> for AppGetResultTrust {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Unsigned,
+                1 => Self::Accepted,
+                2 => Self::Signed,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Puts an app that is in a file on the card where the person finds it. All of the file is checked first, and the version that was there goes to the trash.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AppInstall<'a> {
+        pub path: &'a str,
+        /// The folder of the apps that it goes to: "Games".
+        pub group: &'a str,
+        /// It may be one that nobody we know signed. Without this such an app is UNSUPPORTED.
+        pub may_be_unsigned: bool,
+    }
+
+    impl<'a> Read<'a> for AppInstall<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.group = value.text(32)?,
+                3 => self.may_be_unsigned = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AppInstallResult<'a> {
+        pub id: &'a str,
+        pub version: &'a str,
+        /// The one whose place it took. Empty when there was none.
+        pub replaced_version: &'a str,
+    }
+
+    impl Write for AppInstallResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.id, 32);
+            to.text(2, self.version, 16);
+            to.text(3, self.replaced_version, 16);
+        }
+    }
+
+    /// Deletes an app with the files that it keeps. All of it goes to the trash, as one thing, unless the call says more.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AppDelete<'a> {
+        pub id: &'a str,
+        pub for_good: bool,
+        /// Only the app goes, and the files that it keeps stay.
+        pub keep_files: bool,
+    }
+
+    impl<'a> Read<'a> for AppDelete<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.id = value.text(32)?,
+                2 => self.for_good = value.number()? != 0,
+                3 => self.keep_files = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AppDeleteResult {
+        /// Its number in the trash. 0 when it cannot come back.
+        pub trash: u32,
+    }
+
+    impl Write for AppDeleteResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.trash));
+        }
+    }
+
+    /// What the person said when the app asked for something. One that it never asked for is not here.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AppGetResultRight {
+        pub name: AppGetResultRightName,
+        pub is_allowed: bool,
+    }
+
+    impl Write for AppGetResultRight {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.name as u64);
+            to.number(2, u64::from(self.is_allowed));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum AppGetResultRightName {
+        #[default]
+        Unknown = 0,
+        /// Types on a computer or a phone.
+        Keyboard = 1,
+        /// Sees the files that are not its own.
+        AllFiles = 2,
+        /// Changes files that are not its own.
+        Write = 3,
+        Pins = 4,
+        /// Listens. Sending is asked for each time.
+        Radio = 5,
+        /// Reads cards.
+        Card = 6,
+        Internet = 7,
+    }
+
+    impl TryFrom<Value<'_>> for AppGetResultRightName {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Unknown,
+                1 => Self::Keyboard,
+                2 => Self::AllFiles,
+                3 => Self::Write,
+                4 => Self::Pins,
+                5 => Self::Radio,
+                6 => Self::Card,
+                7 => Self::Internet,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Why an app does not open here, or closed by itself.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum AppRefusal {
+        #[default]
+        Runs = 0,
+        Gone = 1,
+        Broken = 2,
+        /// Its file does not say what it is.
+        NoManifest = 3,
+        TooOld = 4,
+        TooNew = 5,
+        OtherFirmware = 6,
+        /// It needs something that this version of the firmware does not have.
+        Missing = 7,
+        /// It needs files that are not on the card.
+        NeedsFiles = 8,
+        OtherDevice = 9,
+        /// It is a part of another app.
+        NotAlone = 10,
+        TooBig = 11,
+        /// It broke, or did not answer.
+        Stopped = 12,
+    }
+
+    impl TryFrom<Value<'_>> for AppRefusal {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Runs,
+                1 => Self::Gone,
+                2 => Self::Broken,
+                3 => Self::NoManifest,
+                4 => Self::TooOld,
+                5 => Self::TooNew,
+                6 => Self::OtherFirmware,
+                7 => Self::Missing,
+                8 => Self::NeedsFiles,
+                9 => Self::OtherDevice,
+                10 => Self::NotAlone,
+                11 => Self::TooBig,
+                12 => Self::Stopped,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
     /// Formats the SD card, which deletes everything that is on it. The person has to say yes on the device first.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct CardFormat {
@@ -2093,6 +2344,9 @@ pub mod oxi {
         TagRead(TagRead),
         SignalSend(SignalSend<'a>),
         CardFormat(CardFormat),
+        AppGet(AppGet<'a>),
+        AppInstall(AppInstall<'a>),
+        AppDelete(AppDelete<'a>),
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -2122,6 +2376,9 @@ pub mod oxi {
                 13 => Self::TagRead(value.message()?),
                 14 => Self::SignalSend(value.message()?),
                 15 => Self::CardFormat(value.message()?),
+                60 => Self::AppGet(value.message()?),
+                61 => Self::AppInstall(value.message()?),
+                62 => Self::AppDelete(value.message()?),
                 _ => return Ok(()),
             };
             Ok(())
@@ -2639,6 +2896,9 @@ pub mod oxi {
         TagRead(TagReadResult<'a>),
         SignalSend(SignalSendResult),
         CardFormat(CardFormatResult),
+        AppGet(AppGetResult<'a>),
+        AppInstall(AppInstallResult<'a>),
+        AppDelete(AppDeleteResult),
     }
 
     impl Write for JobFound<'_> {
@@ -2648,6 +2908,9 @@ pub mod oxi {
                 Self::TagRead(message) => (13, message),
                 Self::SignalSend(message) => (14, message),
                 Self::CardFormat(message) => (15, message),
+                Self::AppGet(message) => (60, message),
+                Self::AppInstall(message) => (61, message),
+                Self::AppDelete(message) => (62, message),
             };
             to.message(number, message);
         }
@@ -2754,6 +3017,9 @@ pub mod oxi {
         TagRead,
         SignalSend,
         CardFormat,
+        AppGet,
+        AppInstall,
+        AppDelete,
     }
 
     impl Operation {
@@ -2775,6 +3041,9 @@ pub mod oxi {
                 Self::TagRead => "tag.read",
                 Self::SignalSend => "signal.send",
                 Self::CardFormat => "card.format",
+                Self::AppGet => "app.get",
+                Self::AppInstall => "app.install",
+                Self::AppDelete => "app.delete",
             }
         }
 
@@ -2786,10 +3055,11 @@ pub mod oxi {
                 | Self::EventsLeave
                 | Self::HistoryRead
                 | Self::ScreenLook
-                | Self::ScreenImage => Effect::Reads,
+                | Self::ScreenImage
+                | Self::AppGet => Effect::Reads,
                 Self::TagRead => Effect::Listens,
-                Self::JobStop => Effect::Changes,
-                Self::CardFormat => Effect::Replaces,
+                Self::JobStop | Self::AppInstall => Effect::Changes,
+                Self::CardFormat | Self::AppDelete => Effect::Replaces,
                 Self::ScreenChoose | Self::ScreenPress | Self::SignalSend => Effect::Sends,
             }
         }
@@ -2800,6 +3070,9 @@ pub mod oxi {
                 Self::TagRead => Some(60000),
                 Self::SignalSend => Some(60000),
                 Self::CardFormat => Some(600000),
+                Self::AppGet => Some(10000),
+                Self::AppInstall => Some(600000),
+                Self::AppDelete => Some(600000),
                 _ => None,
             }
         }
@@ -2829,6 +3102,9 @@ pub mod oxi {
                 Self::TagRead(_) => Operation::TagRead,
                 Self::SignalSend(_) => Operation::SignalSend,
                 Self::CardFormat(_) => Operation::CardFormat,
+                Self::AppGet(_) => Operation::AppGet,
+                Self::AppInstall(_) => Operation::AppInstall,
+                Self::AppDelete(_) => Operation::AppDelete,
             })
         }
 
@@ -2845,5 +3121,5 @@ pub mod oxi {
     pub const LARGEST_MESSAGE: usize = 1041;
 
     /// The most bytes that a [`JobFound`] takes.
-    pub const LARGEST_FOUND: usize = 233;
+    pub const LARGEST_FOUND: usize = 489;
 }

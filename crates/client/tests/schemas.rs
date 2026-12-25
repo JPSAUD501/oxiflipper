@@ -45,7 +45,7 @@ fn what_comes_back_follows_its_schema() {
     let cases = [
         ("screen.look", reply::Result::ScreenLook(look)),
         ("history.read", reply::Result::HistoryRead(page)),
-        ("job.get", reply::Result::JobGet(Job { found: Some(found), ..Default::default() })),
+        ("job.get", reply::Result::JobGet(Job { found: Some(found.into()), ..Default::default() })),
         ("screen.image", reply::Result::ScreenImage(Default::default())),
         ("events.leave", reply::Result::EventsLeave(Default::default())),
     ];

@@ -11,7 +11,7 @@ use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 
 use crate::{
     app::{Change, Device, Nature, Wish},
-    favorites::Favorites,
+    favorites::{Favorites, Target},
     guests::Guest,
     options::{NoOptions, Options},
     settings::Settings,
@@ -123,6 +123,8 @@ pub enum To<'a> {
 pub enum Errand {
     /// The person picks a file or a folder: [`Answer::Path`].
     Pick(Pick),
+    /// The person picks one of the mods, or a script among them: [`Answer::Picked`].
+    PickMod,
     /// Asks before it does it, and then says how it went: [`Answer::Trashed`], [`Answer::Deleted`] or
     /// [`Answer::NotDone`]. So the area that wants it has no question and no result of its own.
     Delete(Thing),
@@ -340,6 +342,8 @@ pub enum Answer {
     Yes,
     /// Of what they picked, or where the thing is now.
     Path(Line),
+    /// What a favorite, a row of the menu or an arrow leads to.
+    Picked(Target),
     /// It is in the trash, under this number, and can come back.
     Trashed(u32),
     Deleted,
