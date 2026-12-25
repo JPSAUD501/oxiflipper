@@ -182,7 +182,9 @@ fn came_atomo_is_as_upstream_has_it() {
 
 #[test]
 fn came_twee_is_as_upstream_has_it() {
-    Tested { protocol: Protocol::CameTwee, text: came_twee, better: &[] }.check();
+    let tested = Tested { protocol: Protocol::CameTwee, text: came_twee, better: &[] };
+    tested.check();
+    tested.makes_what_is_added_by_hand();
 }
 
 #[test]
@@ -202,7 +204,9 @@ fn nice_flor_s_is_as_upstream_has_it() {
 
 #[test]
 fn revers_rb2_is_as_upstream_has_it() {
-    Tested { protocol: Protocol::ReversRb2, text: revers_rb2, better: &[] }.check();
+    let tested = Tested { protocol: Protocol::ReversRb2, text: revers_rb2, better: &[] };
+    tested.check();
+    tested.makes_what_is_added_by_hand();
 }
 
 #[test]

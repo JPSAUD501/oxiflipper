@@ -4,7 +4,7 @@ use oxiflipper_signal::{Level, Manchester, Pulse};
 
 use super::rolling::{Halves, Lengths, Sent};
 use super::{Kind, Listener};
-use crate::{Code, Fact, Protocol, Refused, Secret, Switches};
+use crate::{Code, Fact, Protocol, Refused, Remote, Secret, Switches};
 
 /// A remote whose ten switches say which one it is.
 ///
@@ -44,6 +44,11 @@ const fn mask(which: u32) -> u32 {
     0x0E0E_0E00 + 0x0F0F_0F11 * which
 }
 
+fn code(plain: u32) -> Code {
+    // Files have the first of the codes, as in upstream.
+    Code::heard(Protocol::CameTwee, BITS.into(), FIRST | u64::from(plain ^ mask(CODES - 1)))
+}
+
 /// What all the codes of a remote have in common. None when none of them ends like this one.
 fn open(code: &Code) -> Option<u32> {
     let hidden = code.key() as u32;
@@ -64,6 +69,19 @@ impl Kind for CameTwee {
             tell(Fact::Button((plain >> 6 & 0xF) as u8, None));
             tell(Fact::Switches(Switches::two(10, (plain >> 18) as u16)));
         }
+    }
+
+    /// The serial is all that the remote says, with its button.
+    fn remote(code: &Code, _secret: &Secret) -> Option<Remote> {
+        open(code).map(|plain| Remote { serial: (plain >> 4 & 0xFF_FFFF).into(), button: 0, counter: None })
+    }
+
+    fn make(_code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
+        Ok(code((remote.serial as u32 & 0xFF_FFFF) << 4))
+    }
+
+    fn blank(bits: u16) -> Option<Code> {
+        Self::fits(bits).then(|| code(0))
     }
 
     fn of_press(code: &Code) -> Code {

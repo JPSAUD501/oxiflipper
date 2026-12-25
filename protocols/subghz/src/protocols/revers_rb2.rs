@@ -4,7 +4,7 @@ use oxiflipper_signal::{Level, Manchester, Pulse};
 
 use super::rolling::{Halves, Lengths, Sent};
 use super::{Kind, Listener};
-use crate::{Code, Fact, Protocol, Refused, Secret};
+use crate::{Code, Fact, Protocol, Refused, Remote, Secret};
 
 /// The remotes RB2 and RB2M of Revers, which have one button and always say the same.
 #[derive(Debug)]
@@ -45,6 +45,10 @@ impl Listener for Ears {
     }
 }
 
+const fn serial(code: &Code) -> u64 {
+    code.key() >> 10 & 0xFFFF_FFFF
+}
+
 impl Kind for ReversRb2 {
     type Listener = Ears;
     type Frame = u64;
@@ -54,7 +58,20 @@ impl Kind for ReversRb2 {
     }
 
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
-        tell(Fact::Serial(code.key() >> 10 & 0xFFFF_FFFF));
+        tell(Fact::Serial(serial(code)));
+    }
+
+    fn remote(code: &Code, _secret: &Secret) -> Option<Remote> {
+        Some(Remote { serial: serial(code), button: 0, counter: None })
+    }
+
+    fn make(code: &Code, remote: &Remote, _secret: &Secret) -> Result<Code, Refused> {
+        let others = code.key() & !(u64::from(u32::MAX) << 10);
+        Ok(code.with_key(others | (remote.serial & u64::from(u32::MAX)) << 10))
+    }
+
+    fn blank(bits: u16) -> Option<Code> {
+        Code::new(Protocol::ReversRb2, bits, 0xFFFF_F000_0000_0200)
     }
 
     fn frame(code: &Code, _secret: &Secret) -> Result<u64, Refused> {
