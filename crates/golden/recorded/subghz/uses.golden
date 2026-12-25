@@ -49,7 +49,7 @@ text: "KeeLoq 64bit\r\nKey:EC36198AE6A2C584\r\nFix:0x21A34567    Cnt:0000\r\nHop
 app: ok
 sent: 7E5671BFE6A2C584
 text: "KeeLoq 64bit\r\nKey:7E5671BFE6A2C584\r\nFix:0x21A34567    Cnt:0001\r\nHop:0xFD8E6A7E    Btn:2\r\nMF:Test_Simple"
-after: "Protocol: KeeLoq\nBit: 64\nKey: 7E 56 71 BF E6 A2 C5 84\nManufacture: Test_Simple\n"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 7E 56 71 BF E6 A2 C5 84\nManufacture: Test_Simple\nCounterMode: 0\n"
 
 [KeeLoq: mode 1 ok ok ok mode 0 ok]
 file: "Protocol: KeeLoq\nBit: 64\nKey: 82 B6 1E 3A E6 A2 C5 84\nManufacture: Test_Simple\n"
@@ -227,29 +227,29 @@ sent: A3456786CF625AAB
 text: "Faac SLH 64bit\r\nKey:A3456786CF625AAB\r\nFix:A3456786    Cnt:00043\r\nHop:CF625AAB    Btn:6\r\nSn:A345678 Sd:89ABCDEF"
 app: up
 sent: 520FDEF89ABC4400
-sent_on_release: 520FDEF89ABC4400 520FDEF89ABC4400
+sent_on_release: 0000000015659785 A345678638956B52
 text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
 app: ok
-sent: 520FDEF89ABC4400
-text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
+sent: A345678657482D1D
+text: "Faac SLH 64bit\r\nKey:A345678657482D1D\r\nFix:A3456786    Cnt:00045\r\nHop:57482D1D    Btn:6\r\nSn:A345678 Sd:89ABCDEF"
 app: down
-sent: 520FDEF89ABC4400
-text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
+sent: A34567862DA33B52
+text: "Faac SLH 64bit\r\nKey:A34567862DA33B52\r\nFix:A3456786    Cnt:00046\r\nHop:2DA33B52    Btn:6\r\nSn:A345678 Sd:89ABCDEF"
 app: left
-sent: 520FDEF89ABC4400
-text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
+sent: A3456786E0ED5357
+text: "Faac SLH 64bit\r\nKey:A3456786E0ED5357\r\nFix:A3456786    Cnt:00047\r\nHop:E0ED5357    Btn:6\r\nSn:A345678 Sd:89ABCDEF"
 app: right
-sent: 520FDEF89ABC4400
-text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
+sent: A345678668023A17
+text: "Faac SLH 64bit\r\nKey:A345678668023A17\r\nFix:A3456786    Cnt:00048\r\nHop:68023A17    Btn:6\r\nSn:A345678 Sd:89ABCDEF"
 app: ok
-sent: 520FDEF89ABC4400
-text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
+sent: A34567863B7F1306
+text: "Faac SLH 64bit\r\nKey:A34567863B7F1306\r\nFix:A3456786    Cnt:00049\r\nHop:3B7F1306    Btn:6\r\nSn:A345678 Sd:89ABCDEF"
 app: again
-text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
+text: "Faac SLH 64bit\r\nKey:A34567863B7F1306\r\nFix:A3456786    Cnt:00049\r\nHop:3B7F1306    Btn:6\r\nSn:A345678 Sd:89ABCDEF"
 app: ok
-sent: 520FDEF89ABC4400
-text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
-after: "Protocol: Faac SLH\nBit: 64\nKey: 52 0F DE F8 9A BC 44 00\nSeed: 89 AB CD EF\nAllowZeroSeed: true\n"
+sent: A3456786C58F4DAC
+text: "Faac SLH 64bit\r\nKey:A3456786C58F4DAC\r\nFix:A3456786    Cnt:0004A\r\nHop:C58F4DAC    Btn:6\r\nSn:A345678 Sd:89ABCDEF"
+after: "Protocol: Faac SLH\nBit: 64\nKey: A3 45 67 86 C5 8F 4D AC\nSeed: 89 AB CD EF\nAllowZeroSeed: true\n"
 
 [Faac SLH: counter 4660 ok counter 0 ok]
 file: "Protocol: Faac SLH\nBit: 64\nKey: A3 45 67 86 DB EA 9D 64\nSeed: 89 AB CD EF\nAllowZeroSeed: true\n"
@@ -271,16 +271,16 @@ after: "Protocol: Faac SLH\nBit: 64\nKey: A3 45 67 86 37 32 0C 5F\nSeed: 89 AB C
 file: "Protocol: Faac SLH\nBit: 64\nKey: A3 45 67 86 DB EA 9D 64\nSeed: 89 AB CD EF\nAllowZeroSeed: true\n"
 app: up
 sent: 520F574475664300
-sent_on_release: 520F574475664300 520F574475664300
+sent_on_release: 000000004BAE3F7B A3456786CF625AAB
 text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520F574475664300\r\nKd:520F89ABCDEF4300\r\nSeed:89ABCDEF mCnt:43"
 app: up
 sent: 520FDEF89ABC4400
-sent_on_release: 520FDEF89ABC4400 520FDEF89ABC4400
+sent_on_release: 0000000015659785 A345678638956B52
 text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
 app: ok
-sent: 520FDEF89ABC4400
-text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
-after: "Protocol: Faac SLH\nBit: 64\nKey: 52 0F DE F8 9A BC 44 00\nSeed: 89 AB CD EF\nAllowZeroSeed: true\n"
+sent: A345678657482D1D
+text: "Faac SLH 64bit\r\nKey:A345678657482D1D\r\nFix:A3456786    Cnt:00045\r\nHop:57482D1D    Btn:6\r\nSn:A345678 Sd:89ABCDEF"
+after: "Protocol: Faac SLH\nBit: 64\nKey: A3 45 67 86 57 48 2D 1D\nSeed: 89 AB CD EF\nAllowZeroSeed: true\n"
 
 [Star Line: ok up ok down left right ok again ok]
 file: "Protocol: Star Line\nBit: 64\nKey: FD 74 02 69 6A 2C 58 40\nManufacture: Test_Simple\n"
@@ -372,7 +372,7 @@ text: "Nice FloR-S 52bit\r\nKey:0x22EB275BC5A78\r\nSn:1A34567\r\nCnt:0000 Btn:02
 app: ok
 sent: 00022FE3566D8BA9
 text: "Nice FloR-S 52bit\r\nKey:0x22FE3566D8BA9\r\nSn:1A34567\r\nCnt:0001 Btn:02\r\n"
-after: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 02 2F E3 56 6D 8B A9\n"
+after: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 02 2F E3 56 6D 8B A9\nCounterMode: 0\n"
 
 [Nice FloR-S: mode 1 ok ok mode 0 ok]
 file: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 02 E1 61 A8 73 95 B7\n"
@@ -439,7 +439,7 @@ text: "Alutech AT-4N\r\nKey:0xB01FAFC6C47CF6AB\nCRC:13  72bit\r\nSn:0x1A345678  
 app: ok
 sent: 66AF41621C79DA96
 text: "Alutech AT-4N\r\nKey:0x66AF41621C79DA96\nCRC:7D  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:0001\r\n"
-after: "Protocol: Alutech AT-4N\nBit: 72\nKey: 66 AF 41 62 1C 79 DA 96\nCRC: 125\n"
+after: "Protocol: Alutech AT-4N\nBit: 72\nKey: 66 AF 41 62 1C 79 DA 96\nCRC: 125\nCounterMode: 0\n"
 
 [Alutech AT-4N: mode 1 ok ok mode 0 ok]
 file: "Protocol: Alutech AT-4N\nBit: 72\nKey: 62 BE 36 1C 5D 2D 9E 35\nCRC: 27\n"
@@ -505,7 +505,7 @@ text: "CAME Atomo 62b\r\nKey:06FA74F3E7F13680\r\nSn:0x1A345678       Btn:1\r\nCn
 app: ok
 sent: 0FE07B8B2099B39F
 text: "CAME Atomo 62b\r\nKey:01F8474DF664C600\r\nSn:0x1A345678       Btn:1\r\nCnt:0001\r\nBtn_Cnt:0x04"
-after: "Protocol: CAME Atomo\nBit: 62\nKey: 0F E0 7B 8B 20 99 B3 9F\n"
+after: "Protocol: CAME Atomo\nBit: 62\nKey: 0F E0 7B 8B 20 99 B3 9F\nCounterMode: 0\n"
 
 [CAME Atomo: mode 1 ok ok mode 0 ok]
 file: "Protocol: CAME Atomo\nBit: 62\nKey: 08 4F BD B9 9E 88 26 6F\n"

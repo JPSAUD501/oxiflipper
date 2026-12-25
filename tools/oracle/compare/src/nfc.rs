@@ -2,6 +2,8 @@
 
 //! Puts a card of ours in front of a reader of Momentum.
 
+use std::fmt;
+
 use serde::Deserialize;
 
 use crate::{Oracle, Trouble};
@@ -13,6 +15,29 @@ pub struct Heard<'a> {
     pub frame: &'a str,
     /// The field went away before it, so the card starts again.
     pub starts_again: bool,
+}
+
+/// What a card says to that, in the words of the README of the oracle.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// Written like [`Heard::frame`].
+    Frame(String),
+    Silence,
+    /// Only the start of a frame of ISO15693 came.
+    Incomplete,
+    /// What came is no frame of ISO15693.
+    BadFormat,
+}
+
+impl fmt::Display for Answer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Frame(frame) => frame,
+            Self::Silence => "silence",
+            Self::Incomplete => "incomplete",
+            Self::BadFormat => "bad-format",
+        })
+    }
 }
 
 #[derive(Deserialize)]
@@ -27,7 +52,7 @@ struct Talk {
 pub fn answer_reader(
     oracle: &mut Oracle,
     reader: &str,
-    mut card: impl FnMut(Heard<'_>) -> String,
+    mut card: impl FnMut(Heard<'_>) -> Answer,
 ) -> Result<String, Trouble> {
     let mut question = format!("{reader} answers");
     loop {
@@ -41,7 +66,7 @@ pub fn answer_reader(
         // After the frame comes how long the reader waits.
         let frame = asked.split(' ').next().unwrap_or(asked);
         let starts_again = last.find(|line| !line.starts_with('*')).is_none_or(|line| line == "off");
-        question.push(' ');
-        question.push_str(&card(Heard { frame, starts_again }));
+        let answer = card(Heard { frame, starts_again });
+        question.push_str(&format!(" {answer}"));
     }
 }

@@ -4,6 +4,7 @@ use std::any::Any;
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::Path;
 use std::process::ExitCode;
 
 use proptest::strategy::{BoxedStrategy, Strategy, ValueTree};
@@ -42,7 +43,9 @@ pub trait Subject {
 /// Where we do something else than Momentum because we want to.
 pub struct Difference<I, A> {
     pub why: &'static str,
-    /// Gets the input, our answer and Momentum's. It says no when there is anything else that differs.
+    /// Gets the input, our answer and Momentum's. It should say no when anything else differs too. One that does not look
+    /// at the answers forgives every mistake in the inputs that it takes, so nothing is found in those. Better than such an
+    /// entry is a question that leads Momentum around the difference, where there is one.
     pub is: fn(&I, &A, &A) -> bool,
 }
 
@@ -60,7 +63,7 @@ pub fn without_a_piece<T: Clone>(list: &[T]) -> Vec<Vec<T>> {
     shorter
 }
 
-/// The comparisons of one crate. Called from the `main` of its `tests/oracle.rs`.
+/// The comparisons of one crate, by the name of its folder in `protocols`. Called from the `main` of its `tests/oracle.rs`.
 ///
 /// The words after `cargo oracle` are names of crates to compare, or all of them if there is none, `--times` for how many
 /// inputs each subject gets, and `--seed` for other inputs.
@@ -72,6 +75,12 @@ pub fn run(name: &str, compare: impl FnOnce(&mut Run)) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // Each crate is a program of its own, and none knows the others.
+    let protocols = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../protocols");
+    if let Some(unknown) = wish.names.iter().find(|name| !protocols.join(name).join("tests/oracle.rs").exists()) {
+        eprintln!("There is nothing to compare in protocols/{unknown}");
+        return ExitCode::FAILURE;
+    }
     if !wish.names.is_empty() && !wish.names.iter().any(|wanted| wanted == name) {
         return ExitCode::SUCCESS;
     }

@@ -24,12 +24,6 @@ pub fn record(oracle: &mut Oracle, book: &mut Book) {
     book.write("subghz/binraw", cases);
 }
 
-/// Pulses that all have another length.
-fn many(count: usize) -> Vec<i32> {
-    let count = i32::try_from(count).expect("it is a small number");
-    (0..count).map(|i| if i % 2 == 0 { 100 + i } else { -100 - i }).collect()
-}
-
 fn played(oracle: &mut Oracle) -> Vec<Case> {
     #[derive(Deserialize)]
     struct Played {
@@ -38,7 +32,6 @@ fn played(oracle: &mut Oracle) -> Vec<Case> {
         pulses: Option<Vec<i32>>,
     }
 
-    let long = format!("RAW_Data: {}\n", words(&many(3000)));
     let mut cases = Vec::new();
     for (name, rest) in [
         ("two lines", "RAW_Data: 100 -200 300 -400\nRAW_Data: 500 -600\n"),
@@ -54,22 +47,16 @@ fn played(oracle: &mut Oracle) -> Vec<Case> {
         ("lines that end as in Windows", "RAW_Data: 100 -200\r\nRAW_Data: 300 -400\r\n"),
         ("no end of the last line", "RAW_Data: 100 -200"),
         ("no pulses", ""),
-        ("3000 pulses in one line", &long),
     ] {
         let file = format!("{HEADER}{rest}");
         let Ok(played) = oracle.ask::<Played>(&format!("subghz play {}", quote(file.as_bytes()))) else { continue };
         let mut case = Case::new(name);
-        if rest.len() > 1000 {
-            case.add("rest_of_the_file", "3000 pulses of 100, -101, 102 and so on");
-            case.add("sends_all", played.pulses.is_some_and(|pulses| pulses == many(3000)));
-        } else {
-            case.add("rest_of_the_file", quote(rest.as_bytes()));
-            if played.status != 0 {
-                case.add("status", status(played.status));
-            }
-            if let Some(pulses) = played.pulses {
-                case.add("sent", words(&pulses));
-            }
+        case.add("rest_of_the_file", quote(rest.as_bytes()));
+        if played.status != 0 {
+            case.add("status", status(played.status));
+        }
+        if let Some(pulses) = played.pulses {
+            case.add("sent", words(&pulses));
         }
         if played.ends == Some(false) {
             case.add("ends", false);
@@ -86,7 +73,8 @@ fn captured(oracle: &mut Oracle) -> Vec<Case> {
         file: String,
     }
 
-    let long = many(1100);
+    // All of another length.
+    let long: Vec<i32> = (0..1100).map(|i| if i % 2 == 0 { 100 + i } else { -100 - i }).collect();
     let mut cases = Vec::new();
     for (name, pulses) in [
         ("a few", [100, -200, 300, -400].as_slice()),

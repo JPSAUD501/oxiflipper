@@ -58,15 +58,20 @@ impl Do {
         ]
     }
 
-    fn words(self) -> String {
-        let keys = |modifiers: Modifiers, key: Option<Key>| {
-            u16::from(modifiers.bits()) << 8 | u16::from(key.map_or(0, Key::usage))
-        };
+    fn words(self, keys: &mut Down, media: &mut Down) -> String {
+        let usage = |key: Option<Key>| u16::from(key.map_or(0, Key::usage));
+        let with = |modifiers: Modifiers, key: u16| u16::from(modifiers.bits()) << 8 | key;
         match self {
-            Self::Press(modifiers, key) => format!("press {}", keys(modifiers, key)),
-            Self::Release(modifiers, key) => format!("release {}", keys(modifiers, key)),
-            Self::PressMedia(media) => format!("press_media {}", media.usage()),
-            Self::ReleaseMedia(media) => format!("release_media {}", media.usage()),
+            Self::Press(modifiers, key) => format!("press {}", with(modifiers, keys.press(usage(key)))),
+            Self::Release(modifiers, key) => {
+                keys.release(usage(key));
+                format!("release {}", with(modifiers, usage(key)))
+            }
+            Self::PressMedia(key) => format!("press_media {}", media.press(key.usage())),
+            Self::ReleaseMedia(key) => {
+                media.release(key.usage());
+                format!("release_media {}", key.usage())
+            }
             Self::PressMouse(buttons) => format!("press_mouse {}", buttons.bits()),
             Self::ReleaseMouse(buttons) => format!("release_mouse {}", buttons.bits()),
             Self::Move(x, y) => format!("move {x} {y}"),
@@ -81,26 +86,36 @@ fn hex(report: Report, link: Link) -> String {
     number.iter().chain(bytes.iter()).map(|byte| format!("{byte:02X}")).collect()
 }
 
-/// Momentum presses a key again that is already down, in a second place. Then each release takes one of the two.
-fn presses_twice((_, steps): &(Link, Vec<Do>)) -> bool {
-    let (mut keys, mut media) = (Slots::<Key, 6>::default(), Slots::<Media, 2>::default());
-    steps.iter().any(|step| match *step {
-        Do::Press(_, Some(key)) => keys.contains(key) || !keys.press(key),
-        Do::Release(_, Some(key)) => keys.release(key) && false,
-        Do::PressMedia(key) => media.contains(key) || !media.press(key),
-        Do::ReleaseMedia(key) => media.release(key) && false,
-        _ => false,
-    })
+/// What is down, as long as there were places for it.
+struct Down {
+    keys: Vec<u16>,
+    places: usize,
+}
+
+impl Down {
+    /// What Momentum is asked to press. It gives a key that is down already a second place, and we do not, so there it is
+    /// asked to press nothing, which is 0.
+    fn press(&mut self, key: u16) -> u16 {
+        if self.keys.contains(&key) {
+            return 0;
+        }
+        if key != 0 && self.keys.len() < self.places {
+            self.keys.push(key);
+        }
+        key
+    }
+
+    fn release(&mut self, key: u16) {
+        self.keys.retain(|down| *down != key);
+    }
 }
 
 impl Subject for Reports {
     type Input = (Link, Vec<Do>);
     type Answer = Vec<String>;
     const NAME: &'static str = "reports";
-    const ON_PURPOSE: &'static [Difference<Self::Input, Self::Answer>] = &[Difference {
-        why: "a key that is down is not pressed again, and Momentum gives it a second place",
-        is: |input, _, _| presses_twice(input),
-    }];
+    /// There is one, and Momentum is asked around it: see [`Down`].
+    const ON_PURPOSE: &'static [Difference<Self::Input, Self::Answer>] = &[];
 
     fn inputs() -> BoxedStrategy<Self::Input> {
         (prop::sample::select(&[Link::Usb, Link::Bluetooth][..]), prop::collection::vec(Do::any(), 1..12)).boxed()
@@ -147,7 +162,8 @@ impl Subject for Reports {
 
     fn theirs(oracle: &mut Oracle, (link, steps): &Self::Input) -> Result<Self::Answer, Trouble> {
         let link = if *link == Link::Bluetooth { "bluetooth" } else { "usb" };
-        let words: Vec<String> = steps.iter().map(|step| step.words()).collect();
+        let (mut keys, mut media) = (Down { keys: Vec::new(), places: 6 }, Down { keys: Vec::new(), places: 2 });
+        let words: Vec<String> = steps.iter().map(|step| step.words(&mut keys, &mut media)).collect();
         let seen: Seen = oracle.ask(&format!("badusb press {link} {}", words.join(" ")))?;
         Ok(seen.reports.into_iter().map(|(_, report)| report).collect())
     }

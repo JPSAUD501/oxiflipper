@@ -14,8 +14,9 @@
 #define ALUTECH_PATH "/ext/alutech"
 
 // Every key here is made up. None opens anything. The names of manufacturers are those that keeloq.c and
-// kinggates_stylo_4k.c treat in a way of their own: all but AN-Motors and HCS101, which have no key. The second number is
-// how the key of one remote comes out of it (see keeloq_common.h).
+// kinggates_stylo_4k.c treat in a way of their own: all but AN-Motors and HCS101, which have no key. faac_slh.c only finds
+// its way back from the programming mode when its key has the name FAAC_SLH. The second number is how the key of one
+// remote comes out of it (see keeloq_common.h).
 static const char KEYS[] = "Filetype: Flipper SubGhz Keystore File\n"
                            "Version: 0\n"
                            "Encryption: 0\n"
@@ -23,7 +24,7 @@ static const char KEYS[] = "Filetype: Flipper SubGhz Keystore File\n"
                            "2B3C4D5E6F708192:2:Test_Normal\n"
                            "3C4D5E6F708192A3:3:Test_Secure\n"
                            "4D5E6F708192A3B4:4:Test_Xor\n"
-                           "5E6F708192A3B4C5:5:Test_Faac\n"
+                           "5E6F708192A3B4C5:5:FAAC_SLH\n"
                            "6F708192A3B4C5D6:6:Test_Serial_1\n"
                            "708192A3B4C5D6E7:7:Test_Serial_2\n"
                            "8192A3B4C5D6E7F8:8:Test_Serial_3\n"

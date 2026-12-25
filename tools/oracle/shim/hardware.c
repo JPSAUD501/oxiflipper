@@ -52,7 +52,7 @@ FuriHalRtcLocaleUnits furi_hal_rtc_get_locale_units(void) {
     return imperial_units ? FuriHalRtcLocaleUnitsImperial : FuriHalRtcLocaleUnitsMetric;
 }
 
-// The rest of what a new Flipper is set to. It is not locked, and nobody looks for defects.
+// The rest of what a new Flipper is set to.
 FuriHalRtcLocaleTimeFormat furi_hal_rtc_get_locale_timeformat(void) {
     return FuriHalRtcLocaleTimeFormat24h;
 }
@@ -61,6 +61,7 @@ FuriHalRtcLocaleDateFormat furi_hal_rtc_get_locale_dateformat(void) {
     return FuriHalRtcLocaleDateFormatDMY;
 }
 
+// The Flipper is not locked and nobody looks for defects.
 bool furi_hal_rtc_is_flag_set(FuriHalRtcFlag flag) {
     (void)flag;
     return false;

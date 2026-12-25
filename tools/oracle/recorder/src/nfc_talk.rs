@@ -5,7 +5,7 @@
 use std::fmt::Write;
 
 use oxiflipper_golden::{Case, quote};
-use oxiflipper_oracle::{Heard, Oracle, answer_reader};
+use oxiflipper_oracle::{Answer, Heard, Oracle, answer_reader};
 use serde::Deserialize;
 
 use crate::nfc::{CAPTURES, Card, add_card};
@@ -99,7 +99,7 @@ fn add_talk(case: &mut Case, talk: &Talk) {
                 }
                 case.add("reader", frame);
             }
-            "<" => case.add("card", if rest == "-" { "silence" } else { rest }),
+            "<" => case.add("card", rest),
             "*" => case.add("app", rest),
             _ => case.add("field", key),
         }
@@ -156,6 +156,9 @@ fn known_cards(oracle: &mut Oracle) -> Vec<Case> {
     add(oracle, "NTAG213 that wants a password", "NTAG/Ultralight", &locked);
     let c = capture(oracle, "Ultralight_C");
     add(oracle, "Ultralight C", "NTAG/Ultralight", &c);
+    // Nobody could read the key of the captured card, so it has one of zeros. The dictionary has the maker's first.
+    let dictionary = "\"NTAG/Ultralight\" dictionary 49454D4B41455242214E4143554F594600000000000000000000000000000000";
+    add(oracle, "Ultralight C and a dictionary", dictionary, &c);
 
     add(oracle, "ISO15693-3", "ISO15693-3", &file("ISO15693-3", UID_15693, VICINITY));
     let slix = |private: bool| {
@@ -222,7 +225,7 @@ fn classic(oracle: &mut Oracle) -> Vec<Case> {
 }
 
 /// Reads a card that is not Momentum's.
-fn read_ours(oracle: &mut Oracle, name: &str, reader: &str, card: impl FnMut(Heard<'_>) -> String) -> Option<Case> {
+fn read_ours(oracle: &mut Oracle, name: &str, reader: &str, card: impl FnMut(Heard<'_>) -> Answer) -> Option<Case> {
     let question = answer_reader(oracle, reader, card).ok()?;
     let talk: Talk = oracle.ask(&question).ok()?;
     let mut case = Case::new(name);
@@ -233,7 +236,7 @@ fn read_ours(oracle: &mut Oracle, name: &str, reader: &str, card: impl FnMut(Hea
 fn made_up_cards(oracle: &mut Oracle) -> Vec<Case> {
     use cards::Card;
     let a =
-        |mut card: Card| Box::new(move |heard: Heard<'_>| card.hears(&heard)) as Box<dyn FnMut(Heard<'_>) -> String>;
+        |mut card: Card| Box::new(move |heard: Heard<'_>| card.hears(&heard)) as Box<dyn FnMut(Heard<'_>) -> Answer>;
     [
         ("ISO14443-3B", a(Card::b())),
         ("ISO14443-4B", a(Card::b())),
@@ -253,18 +256,19 @@ fn bad_answers(oracle: &mut Oracle) -> Vec<Case> {
     const HERE: &str = "0400 DEADBEEF22 08B6DD";
     let halted = frame_a(vec![0x20]);
     let cases = [
-        ("nobody answers", "ISO14443-3A", "- - - -".to_owned()),
-        ("two cards at once", "ISO14443-3A", "incomplete".into()),
+        ("nobody answers", "ISO14443-3A", "silence silence silence silence".to_owned()),
         ("the check byte of the UID is wrong", "ISO14443-3A", "0400 DEADBEEF23".into()),
         ("the SAK has a wrong CRC", "ISO14443-3A", "0400 DEADBEEF22 08B6DE".into()),
-        ("the card leaves before its SAK", "ISO14443-3A", "0400 DEADBEEF22 -".into()),
-        ("the ATS does not come", "ISO14443-4A", format!("0400 DEADBEEF22 {halted} -")),
+        ("the card leaves before its SAK", "ISO14443-3A", "0400 DEADBEEF22 silence".into()),
+        ("the ATS does not come", "ISO14443-4A", format!("0400 DEADBEEF22 {halted} silence")),
         ("the ATS has a wrong CRC", "ISO14443-4A", format!("0400 DEADBEEF22 {halted} 02780000")),
         ("a MIFARE Classic says no", "Mifare Classic", format!("{HERE} 04/4")),
-        ("nobody answers REQB", "ISO14443-3B", "-".into()),
-        ("nobody answers the inventory", "ISO15693-3", "-".into()),
+        ("nobody answers REQB", "ISO14443-3B", "silence".into()),
+        ("nobody answers the inventory", "ISO15693-3", "silence".into()),
+        ("only the start of a frame answers the inventory", "ISO15693-3", "incomplete".into()),
+        ("what answers the inventory is no frame", "ISO15693-3", "bad-format".into()),
         ("the inventory has a wrong CRC", "ISO15693-3", "0000554433221124 16E00000".replace(' ', "")),
-        ("nobody answers the polling", "FeliCa", "-".into()),
+        ("nobody answers the polling", "FeliCa", "silence".into()),
     ];
     let mut recorded = Vec::new();
     for (name, protocol, answers) in cases {

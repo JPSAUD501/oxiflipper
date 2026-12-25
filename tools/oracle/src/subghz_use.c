@@ -109,6 +109,28 @@ static size_t shown_counter(const Remote* remote, uint32_t* counter) {
     return count;
 }
 
+/** How many modes the counter of this remote has, or none. */
+static uint32_t count_modes(const Remote* remote) {
+    static const struct {
+        const char* protocol;
+        uint32_t count;
+    } modes[] = {{"Nice FloR-S", 3}, {"CAME Atomo", 4}, {"Alutech AT-4N", 3}, {"KeeLoq", 7}};
+    for(size_t i = 0; i < COUNT_OF(modes); i++) {
+        if(strcmp(modes[i].protocol, remote->decoder->protocol->name) == 0) return modes[i].count;
+    }
+    return 0;
+}
+
+static void write_mode(const Remote* remote, uint32_t mode) {
+    flipper_format_rewind(remote->file);
+    flipper_format_insert_or_update_uint32(remote->file, "CounterMode", &mode, 1);
+}
+
+static void set_mode(const Remote* remote, uint32_t mode) {
+    if(mode >= count_modes(remote)) refuse("the app does not offer that for this remote");
+    write_mode(remote, mode);
+}
+
 static void edit_counter(const Remote* remote, uint32_t wanted) {
     uint32_t counter;
     size_t digits = shown_counter(remote, &counter);
@@ -128,18 +150,13 @@ static void edit_counter(const Remote* remote, uint32_t wanted) {
     send_once(remote);
     close_list();
     counter_step = step;
-}
 
-static void set_mode(const Remote* remote, uint32_t mode) {
-    static const struct {
-        const char* protocol;
-        uint32_t count;
-    } modes[] = {{"Nice FloR-S", 3}, {"CAME Atomo", 4}, {"Alutech AT-4N", 3}, {"KeeLoq", 7}};
-    size_t i = 0;
-    while(i < COUNT_OF(modes) && strcmp(modes[i].protocol, remote->decoder->protocol->name) != 0) i++;
-    if(i == COUNT_OF(modes) || mode >= modes[i].count) refuse("the app does not offer that for this remote");
+    // Whoever leaves these settings also saves the mode, which is 0 when the file did not say.
+    if(!count_modes(remote)) return;
+    uint32_t mode = 0;
     flipper_format_rewind(remote->file);
-    flipper_format_insert_or_update_uint32(remote->file, "CounterMode", &mode, 1);
+    flipper_format_read_uint32(remote->file, "CounterMode", &mode, 1);
+    write_mode(remote, mode);
 }
 
 // A file and what the person does: `ok`, `up`, `down`, `left` and `right`, `again` for leaving the remote and opening it once

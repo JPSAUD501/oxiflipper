@@ -84,6 +84,22 @@ static void write_frame(char* text, const RadioFrame* frame) {
     }
 }
 
+// What a card can say but a frame.
+static const char* const no_frames[] = {
+    [RadioSilence] = "silence",
+    [RadioIncomplete] = "incomplete",
+    [RadioBadFormat] = "bad-format",
+};
+
+static RadioHeard next_answer(Words* words, RadioFrame* answer) {
+    Word word = next_word(words);
+    for(RadioHeard heard = RadioSilence; heard < COUNT_OF(no_frames); heard++) {
+        if(strcmp(no_frames[heard], word.bytes) == 0) return heard;
+    }
+    *answer = next_frame(&(Words){word.bytes});
+    return RadioAnswer;
+}
+
 // One line of the conversation.
 static void put_line(char who, const RadioFrame* frame, const char* after) {
     static char text[RADIO_FRAME_SIZE * 3 + 64];
@@ -91,6 +107,16 @@ static void put_line(char who, const RadioFrame* frame, const char* after) {
     write_frame(text + size, frame);
     strcat(text, after);
     put_text(NULL, text);
+}
+
+static void put_answer(RadioHeard heard, const RadioFrame* answer) {
+    if(heard == RadioAnswer) {
+        put_line('<', answer, "");
+        return;
+    }
+    char line[16];
+    snprintf(line, sizeof(line), "< %s", no_frames[heard]);
+    put_text(NULL, line);
 }
 
 static NfcCommand ignore(NfcGenericEvent event, void* context) {
@@ -159,35 +185,19 @@ static RadioHeard ask(void* context, const RadioFrame* sent, uint32_t wait, Radi
     put_line('>', sent, after);
     if(++field->frames == FRAMES_BEFORE_IT_ENDS) longjmp(field->leave, LeaveEndless);
 
+    RadioHeard heard;
     if(field->card.radio) {
         // A card does not understand the waves of another technology.
         bool same = radio_settings(field->card.radio)->tech == radio_settings(field->reader)->tech;
-        if(same && radio_card_hears(field->card.radio, sent, answer)) {
-            put_line('<', answer, "");
-            field->silences = 0;
-            return RadioAnswer;
-        }
+        heard = same && radio_card_hears(field->card.radio, sent, answer) ? RadioAnswer : RadioSilence;
     } else {
         if(!more_words(field->answers)) longjmp(field->leave, LeaveWaiting);
-        char* word = field->answers->rest;
-        if(strncmp(word, "incomplete", 10) == 0 || strncmp(word, "format", 6) == 0) {
-            const char* name = next_name(field->answers);
-            char line[32];
-            snprintf(line, sizeof(line), "< %s", name);
-            put_text(NULL, line);
-            return *name == 'i' ? RadioIncomplete : RadioBadFormat;
-        }
-        if(*word != '-') {
-            *answer = next_frame(field->answers);
-            put_line('<', answer, "");
-            field->silences = 0;
-            return RadioAnswer;
-        }
-        next_word(field->answers);
+        heard = next_answer(field->answers, answer);
     }
-    put_text(NULL, "< -");
-    if(++field->silences == SILENCES_BEFORE_IT_ENDS) longjmp(field->leave, LeaveSilence);
-    return RadioSilence;
+    put_answer(heard, answer);
+    if(heard == RadioAnswer) field->silences = 0;
+    if(heard == RadioSilence && ++field->silences == SILENCES_BEFORE_IT_ENDS) longjmp(field->leave, LeaveSilence);
+    return heard;
 }
 
 static void field_off(void* context) {
@@ -325,6 +335,9 @@ static NfcCommand on_ultralight(Reader* reader, const MfUltralightPollerEvent* e
         break;
     }
     case MfUltralightPollerEventTypeAuthRequest: {
+        // nfc_mf_ultralight_c_dict_attack_worker_callback leaves this without an answer, and the poller goes on to ask for
+        // a key. Told to skip the login, it would come back here for ever.
+        if(reader->dictionary) break;
         uint8_t* uid = now->iso14443_3a_data->uid;
         uint8_t uid_size = now->iso14443_3a_data->uid_len;
         bool skip = reader->write || auth->type == MfUltralightAuthTypeNone;
@@ -635,11 +648,7 @@ static void emulate(Words* words) {
         }
         RadioFrame frame = next_frame(words), answer;
         put_line('>', &frame, "");
-        if(radio_card_hears(card.radio, &frame, &answer)) {
-            put_line('<', &answer, "");
-        } else {
-            put_text(NULL, "< -");
-        }
+        put_answer(radio_card_hears(card.radio, &frame, &answer) ? RadioAnswer : RadioSilence, &answer);
     }
     close_list();
 

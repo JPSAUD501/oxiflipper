@@ -37,7 +37,7 @@ const USES: [(&str, &str, &[&str]); 12] = [
     ("KeeLoq of BFT", "KeeLoq 0x1A34567 0x2 0x41 0x1A34567 BFT", &[EVERY_KEY, "up up up ok", "up again ok"]),
     ("KeeLoq of Aprimatic", "KeeLoq 0x1A34567 0x2 0x41 0 Aprimatic", &[EVERY_KEY]),
     ("KeeLoq of Dea_Mio", "KeeLoq 0x1A34567 0x2 0x41 0 Dea_Mio", &[EVERY_KEY]),
-    ("Faac SLH", "\"Faac SLH\" 0x1A345678 0x6 0x41 0x89ABCDEF Test_Faac", &[EVERY_KEY, COUNTER, "up up ok"]),
+    ("Faac SLH", "\"Faac SLH\" 0x1A345678 0x6 0x41 0x89ABCDEF FAAC_SLH", &[EVERY_KEY, COUNTER, "up up ok"]),
     ("Star Line", "\"Star Line\" 0x1A3456 0x2 0x41 0 Test_Simple", &[EVERY_KEY, COUNTER]),
     ("Nice FloR-S", "\"Nice FloR-S\" 0x1A34567 0x2 0x41 0 flor", &[EVERY_KEY, COUNTER, "mode 1 ok ok mode 0 ok"]),
     ("Alutech AT-4N", "\"Alutech AT-4N\" 0x1A345678 0x44 0x41 0", &[EVERY_KEY, COUNTER, "mode 1 ok ok mode 0 ok"]),

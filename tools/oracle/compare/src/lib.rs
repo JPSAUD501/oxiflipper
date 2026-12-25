@@ -25,6 +25,6 @@ mod oracle;
 mod typed;
 
 pub use compare::{Difference, Run, Subject, run, without_a_piece};
-pub use nfc::{Heard, answer_reader};
+pub use nfc::{Answer, Heard, answer_reader};
 pub use oracle::{Oracle, Trouble};
 pub use typed::typed;

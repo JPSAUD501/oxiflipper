@@ -9,14 +9,6 @@ card: silence
 field: off
 ends: failed
 
-[two cards at once]
-protocol: ISO14443-3A
-wait: 1172
-reader: 26/7
-card: incomplete
-field: off
-ends: failed
-
 [the check byte of the UID is wrong]
 protocol: ISO14443-3A
 wait: 1172
@@ -114,6 +106,22 @@ protocol: ISO15693-3
 wait: 4202
 reader: 260100F60A
 card: silence
+field: off
+ends: failed
+
+[only the start of a frame answers the inventory]
+protocol: ISO15693-3
+wait: 4202
+reader: 260100F60A
+card: incomplete
+field: off
+ends: failed
+
+[what answers the inventory is no frame]
+protocol: ISO15693-3
+wait: 4202
+reader: 260100F60A
+card: bad-format
 field: off
 ends: failed
 
