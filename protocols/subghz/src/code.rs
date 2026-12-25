@@ -115,12 +115,12 @@ impl Code {
         }
     }
 
-    /// Whether a remote that is held said the same again. How fast it was measured to be is never twice the same, and
-    /// who made it is something that we found out.
+    /// Whether a remote that is held said the same again. How fast it was measured to be is never twice the same, who made
+    /// it is something that we found out, and some remotes number the codes of a press.
     pub fn is_same(&self, other: &Self) -> bool {
         let said = |code: &Self| match code.extra {
             Extra::Pace(_) | Extra::Maker(_) | Extra::Held(_) => Self { extra: Extra::None, ..*code },
-            _ => *code,
+            _ => crate::protocols::of_press(code),
         };
         said(self) == said(other)
     }

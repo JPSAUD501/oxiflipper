@@ -57,6 +57,7 @@ mod power_smart;
 pub(crate) mod princeton;
 mod revers_rb2;
 mod roger;
+mod rolling;
 mod scher_khan;
 mod security_plus_1;
 mod security_plus_2;
@@ -125,6 +126,11 @@ pub(crate) trait Kind {
 
     /// The code once it was sent, when a remote changes more in it than the counter.
     fn after(code: &Code) -> Code {
+        *code
+    }
+
+    /// The code without what changes in it while a button is held, to know which ones come from one press.
+    fn of_press(code: &Code) -> Code {
         *code
     }
 
@@ -302,6 +308,12 @@ macro_rules! protocols {
         pub(crate) fn after(code: &Code) -> Code {
             match code.protocol() {
                 $(Protocol::$Name => $file::$Name::after(code),)+
+            }
+        }
+
+        pub(crate) fn of_press(code: &Code) -> Code {
+            match code.protocol() {
+                $(Protocol::$Name => $file::$Name::of_press(code),)+
             }
         }
 
