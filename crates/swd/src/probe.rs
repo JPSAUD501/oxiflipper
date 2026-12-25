@@ -34,14 +34,14 @@ pub enum Job {
     Recover,
     /// Asks for power, without which no access port answers, and gives the last [`Control`].
     PowerUp,
-    /// The register, from 0 to 12, and the bank for the one at 4.
+    /// The register, from 0 to 12, and the bank for the one at 4. Without one it is the bank that was selected last.
     ReadDebug {
         register: u8,
-        bank: u8,
+        bank: Option<u8>,
     },
     WriteDebug {
         register: u8,
-        bank: u8,
+        bank: Option<u8>,
         value: u32,
     },
     /// Registers go from 0 to 0xFC.
@@ -122,6 +122,7 @@ enum Move {
     Word(Request, u32),
     /// Only when the chip has another one selected.
     Select(u32),
+    Nothing,
 }
 
 /// The steps of [`Job::ReadWords`]: once the first three, and then one of the others again and again.
@@ -167,11 +168,11 @@ impl Work {
                     self.step += 1;
                     return Event::Pulses(pulses);
                 }
-                Move::Select(value) if probe.selected == Some(value) => {
+                Move::Select(value) if probe.selected != Some(value) => (Request::write_debug(debug::SELECT), value),
+                Move::Select(_) | Move::Nothing => {
                     self.step += 1;
                     continue;
                 }
-                Move::Select(value) => (Request::write_debug(debug::SELECT), value),
                 Move::Word(request, value) => (request, value),
             };
             self.doing = Some((next, Transfer::new(request, value, probe.habits)));
@@ -188,7 +189,7 @@ impl Work {
                     Move::Word(request, _) if request.is_read() => self.word = word,
                     // Whoever writes it by hand may have chosen anything.
                     Move::Word(request, _) if request == Request::write_debug(debug::SELECT) => probe.selected = None,
-                    Move::Word(..) | Move::Send(_) => {}
+                    Move::Word(..) | Move::Send(_) | Move::Nothing => {}
                 }
                 return self.go_on();
             }
@@ -260,7 +261,9 @@ impl Work {
             (Job::PowerUp, 1 | 3) => read(Request::read_debug(debug::CONTROL)),
             (Job::PowerUp, 2) => write(Request::write_debug(debug::CONTROL), self.word | Control::POWER),
 
-            (Job::ReadDebug { bank, .. } | Job::WriteDebug { bank, .. }, 0) => Some(select(0, 0, bank)),
+            (Job::ReadDebug { bank, .. } | Job::WriteDebug { bank, .. }, 0) => {
+                Some(bank.map_or(Move::Nothing, |bank| select(0, 0, bank)))
+            }
             (Job::ReadDebug { register, .. }, 1) => read(Request::read_debug(register)),
             (Job::WriteDebug { register, value, .. }, 1) => write(Request::write_debug(register), value),
 

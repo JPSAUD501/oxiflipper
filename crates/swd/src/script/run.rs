@@ -97,7 +97,7 @@ pub enum Said {
     /// `dp_read`, with the register from 0 to 3.
     Debug {
         register: u8,
-        bank: u8,
+        bank: Option<u8>,
         value: u32,
     },
     /// `ap_read`

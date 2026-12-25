@@ -40,10 +40,11 @@ pub enum Command<'a> {
     Write { address: u32, value: u32 },
     /// `mem_read address`
     Read { address: u32 },
-    /// `dp_write value register bank`. Here registers go from 0 to 3.
-    WriteDebug { value: u32, register: u8, bank: u8 },
+    /// `dp_write value register bank`. Here registers go from 0 to 3. Without a bank, or with one above 15, it is the one
+    /// that was selected last.
+    WriteDebug { value: u32, register: u8, bank: Option<u8> },
     /// `dp_read register bank`
-    ReadDebug { register: u8, bank: u8 },
+    ReadDebug { register: u8, bank: Option<u8> },
     /// `ap_scan`: looks for all access ports.
     Ports,
     /// `ap_select port`: the one that everything after it goes through.
@@ -224,6 +225,11 @@ impl<'a> Words<'a> {
         self.next()?.map_or(Ok(0), number)
     }
 
+    fn bank(&mut self) -> Result<Option<u8>, Mistake> {
+        let bank = self.next()?.map(number).transpose()?;
+        Ok(bank.filter(|bank| *bank < 16).map(|bank| bank as u8))
+    }
+
     fn number_to(&mut self, last: u32) -> Result<u32, Mistake> {
         within(self.number()?, 0, last)
     }
@@ -287,15 +293,10 @@ impl<'a> Command<'a> {
             Name::Modify => Self::Modify { address: words.number()?, value: words.number()?, mask: words.number()? },
             Name::Write => Self::Write { address: words.number()?, value: words.number()? },
             Name::Read => Self::Read { address: words.number()? },
-            Name::WriteDebug => Self::WriteDebug {
-                value: words.number()?,
-                register: words.number_to(3)? as u8,
-                bank: within(words.number_or_0()?, 0, 15)? as u8,
-            },
-            Name::ReadDebug => Self::ReadDebug {
-                register: words.number_to(3)? as u8,
-                bank: within(words.number_or_0()?, 0, 15)? as u8,
-            },
+            Name::WriteDebug => {
+                Self::WriteDebug { value: words.number()?, register: words.number_to(3)? as u8, bank: words.bank()? }
+            }
+            Name::ReadDebug => Self::ReadDebug { register: words.number_to(3)? as u8, bank: words.bank()? },
             Name::Ports => Self::Ports,
             Name::SelectPort => Self::SelectPort(words.number_to(255)? as u8),
             Name::ReadPort => Self::ReadPort { register: words.number_to(255)? as u8 },

@@ -1,0 +1,322 @@
+# Scripts of SWD Probe, with the chip of tools/codes/debug/chip.h.
+# setup: what a person answers, and whether the chip calculates with fractions.
+# Made by tools/codes/debug/record.py, from Momentum-Apps 85b0cdb.
+
+[basic]
+setup: 1 1
+script: a.swd "# Reads and writes.\nap_select 0\nmem_write 0x20000000 0xdeadbeef\nmem_read 0x20000000\nmem_read 536870912\nmem_ldmst 0x20000000 0x00001234 0xFFFF0000\nmem_read 0x20000000\n\nmem_read 0x08000010\nmem_write 0x20000ffc 1\nmem_read 0xE000ED00\ncore_cpuid\n"
+said: DEADBEEF
+said: DEADBEEF
+said: DEAD1234
+said: 6B779B10
+said: 410FC241
+said: 0x410FC241
+good: 1
+clock: 0 8
+ram: 20000000 dead1234
+ram: 20000ffc 00000001
+core: 0 00000000 1f0f0f0f
+
+[ports]
+setup: 1 1
+script: a.swd "dp_read 0\ndp_read 1 0\ndp_read 1 1\ndp_read 1 2\ndp_read 1 3\ndp_read 1 4\nap_read 0xFC\nap_read 0xF8\nap_read 0\nap_write 0x20000040 4\nap_write 0x55AA55AA 0xC\nap_read 4\nap_read 0xC\ndp_write 0x010000F0 2\ndp_read 1\ndp_write 0x00000002 2\ndp_read 1\nmem_read 0x20000040\nap_select 1\nap_read 0xFC\nap_read 0xF8\n"
+said: result: 0x2BA01477
+said: result: 0xF0000000
+said: result: 0x00000040
+said: result: 0x10413041
+said: result: 0x00000001
+said: result: 0x00000001
+said: AP0 FC: 24770011
+said: AP0 F8: E00FF003
+said: AP0 00: 00000000
+said: AP0 04: 20000040
+said: AP0 0C: 55AA55AA
+said: result: 0xF0000000
+said: result: 0x10413041
+said: 55AA55AA
+said: AP1 FC: 44770001
+said: AP1 F8: FFFFFFFF
+good: 1
+clock: 0 8
+ram: 20000040 55aa55aa
+core: 0 00000000 1f0f0f0f
+
+[all ports]
+setup: 1 1
+script: a.swd "status 0\nap_scan\nap_select 0\nmem_read 0x08000000\n"
+said: 88000000
+good: 1
+clock: 0 8
+core: 0 00000000 1f0f0f0f
+
+[no port]
+setup: 1 1
+script: a.swd "beep 0\nap_select 3\nbeep 1\n"
+beep: 0
+failed: 2
+good: 0
+clock: 0 8
+core: 0 00000000 1f0f0f0f
+
+[jump]
+setup: 1 1
+script: a.swd "beep 1\ngoto there\nbeep 0\nmem_write 0x20000000 1\n.label here\nmem_write 0x20000004 2\n.label there\nmem_write 0x20000008 3\n"
+beep: 1
+good: 1
+clock: 0 8
+ram: 20000008 00000003
+core: 0 00000000 1f0f0f0f
+
+[calls]
+setup: 1 1
+script: a.swd "swd_idle_bits 4\nmax_tries 3\ncall \"second one\"\nmem_read 0x30000000\nbeep 0\n"
+script: second one.swd "# It begins with one try, and stops here.\nerrors ignore\nmem_read 0x40000000\nerrors fail\ncall third\nbeep 1\n"
+script: third.swd "mem_write 0x20000000 7\nmem_read 0x20000000\n"
+said: 00000007
+beep: 1
+said: 12345678
+beep: 0
+good: 1
+clock: 0 4
+ram: 20000000 00000007
+core: 0 00000000 1f0f0f0f
+
+[calls what fails]
+setup: 1 1
+script: a.swd "beep 1\n\ncall b\nbeep 0\n"
+script: b.swd "\n\nmem_read 0x40000000\nbeep 1\n"
+beep: 1
+failed: 3
+good: 0
+clock: 0 8
+core: 0 00000000 1f0f0f0f
+
+[talk]
+setup: 1 1
+script: a.swd "message 0 \"gonna call call_test_2\" dialog\nmessage 1500 Hello\nstatus 0\nmessage 20 \"not shown\"\nstatus 1\n# \"a quote in a comment\nmessage 0 \"is it still here\" dialog\n"
+message: gonna call call_test_2
+wait: 0
+asks: gonna call call_test_2
+message: Hello
+wait: 1500
+wait: 20
+message: is it still here
+wait: 0
+asks: is it still here
+good: 1
+clock: 0 8
+core: 0 00000000 1f0f0f0f
+
+[talk no]
+setup: 0 1
+script: a.swd "message 0 \"gonna call call_test_2\" dialog\nmessage 1500 Hello\nstatus 0\nmessage 20 \"not shown\"\nstatus 1\n# \"a quote in a comment\nmessage 0 \"is it still here\" dialog\n"
+message: gonna call call_test_2
+wait: 0
+asks: gonna call call_test_2
+failed: 1
+good: 0
+clock: 0 8
+core: 0 00000000 1f0f0f0f
+
+[core]
+setup: 1 1
+script: a.swd "errors ignore\ncore_regs\ncore_step\nerrors fail\ncore_halt\ncore_reg_get 15\ncore_step\ncore_reg_get 15\ncore_reg_set 3 0x11223344\ncore_reg_get 3\ncore_reg_get 0x40\ncore_reg_set 0x5F 77\ncore_reg_get 0x5F\ncore_regs\ncore_continue\n"
+said: Core halted
+said: 0x1F0F0F0F
+said: Core stepped
+said: 0x1F0F0F11
+said: 0x11223344
+said: 0x50404040
+said: 0x0000004D
+said:    R00 0x10000000
+said:    R01 0x11010101
+said:    R02 0x12020202
+said:    R03 0x11223344
+said:    R04 0x14040404
+said:    R05 0x15050505
+said:    R06 0x16060606
+said:    R07 0x17070707
+said:    R08 0x18080808
+said:    R09 0x19090909
+said:    R10 0x1A0A0A0A
+said:    R11 0x1B0B0B0B
+said:    R12 0x1C0C0C0C
+said: SP/R13 0x1D0D0D0D
+said: LR/R14 0x1E0E0E0E
+said: PC/R15 0x1F0F0F11
+said:   xPSR 0x20101010
+said:    MSP 0x21111111
+said:    PSP 0x22121212
+said:  Flags 0x24141414
+said:  FPCSR 0x31212121
+said: FP S00 0x50404040
+said: FP S01 0x51414141
+said: FP S02 0x52424242
+said: FP S03 0x53434343
+said: FP S04 0x54444444
+said: FP S05 0x55454545
+said: FP S06 0x56464646
+said: FP S07 0x57474747
+said: FP S08 0x58484848
+said: FP S09 0x59494949
+said: FP S10 0x5A4A4A4A
+said: FP S11 0x5B4B4B4B
+said: FP S12 0x5C4C4C4C
+said: FP S13 0x5D4D4D4D
+said: FP S14 0x5E4E4E4E
+said: FP S15 0x5F4F4F4F
+said: FP S16 0x60505050
+said: FP S17 0x61515151
+said: FP S18 0x62525252
+said: FP S19 0x63535353
+said: FP S20 0x64545454
+said: FP S21 0x65555555
+said: FP S22 0x66565656
+said: FP S23 0x67575757
+said: FP S24 0x68585858
+said: FP S25 0x69595959
+said: FP S26 0x6A5A5A5A
+said: FP S27 0x6B5B5B5B
+said: FP S28 0x6C5C5C5C
+said: FP S29 0x6D5D5D5D
+said: FP S30 0x6E5E5E5E
+said: FP S31 0x0000004D
+said: Core continued
+good: 1
+clock: 0 8
+core: 0 00000000 1f0f0f11
+
+[core runs]
+setup: 1 1
+script: a.swd "core_reg_get 0\nerrors ignore\ncore_regs\ncore_step\nerrors fail\ncore_halt\ncore_reg_get 15\ncore_step\ncore_reg_get 15\ncore_reg_set 3 0x11223344\ncore_reg_get 3\ncore_reg_get 0x40\ncore_reg_set 0x5F 77\ncore_reg_get 0x5F\ncore_regs\ncore_continue\n"
+failed: 1
+good: 0
+clock: 0 8
+core: 0 00000000 1f0f0f0f
+
+[core without fractions]
+setup: 1 0
+script: a.swd "core_halt\ncore_regs\ncore_reg_get 0x40\n"
+said: Core halted
+said:    R00 0x10000000
+said:    R01 0x11010101
+said:    R02 0x12020202
+said:    R03 0x13030303
+said:    R04 0x14040404
+said:    R05 0x15050505
+said:    R06 0x16060606
+said:    R07 0x17070707
+said:    R08 0x18080808
+said:    R09 0x19090909
+said:    R10 0x1A0A0A0A
+said:    R11 0x1B0B0B0B
+said:    R12 0x1C0C0C0C
+said: SP/R13 0x1D0D0D0D
+said: LR/R14 0x1E0E0E0E
+said: PC/R15 0x1F0F0F0F
+said:   xPSR 0x20101010
+said:    MSP 0x21111111
+said:    PSP 0x22121212
+said:  Flags 0x24141414
+failed: 3
+good: 0
+clock: 0 8
+core: 1 00000003 1f0f0f0f
+
+[settings]
+setup: 1 1
+script: a.swd "swd_idle_bits 33\nswd_idle_bits 12\nswd_clock_delay 2000000\nswd_clock_delay 100\nmax_tries 0\nmax_tries 3\nblock_size 2\nmem_read 0x30000000\nmem_read 0x20000000\n"
+said: 12345678
+said: 00000000
+good: 1
+clock: 100 12
+core: 0 00000000 1f0f0f0f
+
+[unknown]
+setup: 1 1
+script: a.swd "beep 0\nblink 3\n"
+beep: 0
+failed: 2
+good: 0
+clock: 0 8
+core: 0 00000000 1f0f0f0f
+
+[nothing there]
+setup: 1 1
+script: a.swd "abort\nmem_read 0x40000000\nbeep 0\n"
+failed: 2
+good: 0
+clock: 0 8
+core: 0 00000000 1f0f0f0f
+
+[nothing there ignored]
+setup: 1 1
+script: a.swd "errors ignore\nmem_read 0x40000000\nmem_read 0x08000000\n"
+said: 88000000
+good: 1
+clock: 0 8
+core: 0 00000000 1f0f0f0f
+
+[dump]
+setup: 1 1
+script: a.swd "max_tries 1\nblock_size 256\nmem_dump /ext/out.bin 0x08000000 0x400 \nbeep 0\n"
+beep: 0
+good: 1
+clock: 0 8
+core: 0 00000000 1f0f0f0f
+file: /ext/out.bin
+bytes: 00000088c4e6dd0088cdbb794cb499f2109b776bd48155e49868335d5c4f11d62036ef4ee41ccdc7a803ab406cea88b930d16632f4b744abb89e22247c85009d406cde150453bc8ec8399a078c207880500756f914ee3372d8d411eb9cbbef6360a2cddc2489ab55e86f89ceac566747703d45c034242339f80a01b2bcf1de2a80d8bca344bf9a1c08a67895cc8c560e90733487545a12001841f078dc27cef1a00eac6a64f589e328dc675cecc245d5b0a9234e749001c73877df3ffc5dbdb8c0449b31842b79aa481257230cf9349cd0df121594c6f08d58adce061c94ac7fe07a8af8a4616871684846ea2c2f2463f01502dcb4fcdf5478e3bdcd3cca9b4600b179bfc4975738887e35b14c65132a104cf1a2d432cf1b9819ad945c008b0d20e76886e4cd46ffa8b424786c9b02f13082e069f468bee2b84f9c5b7c367ad4401d584d040436c6c8ea133f8cd1f1b750b8cf30149fada9d8858b229c6c699b60534714243a258de8200306ac07e17e70eebef734d59c70f8bb7ae9bca25862808936db447014540857f2cccc3dd0459024aebe540b8c3718f269b0dcd84729a0bf25a264a6031b288de193ec73bf0cb05a9d8574417bfe38285977fc0e37f0c0f5146984dcf2e148c3d05a0caaaed3d0908c4c94776ac5585e483e1c4526b7e02b0430a412e2a868f9bf212ce09d9af0c67b13b4ad598c789437053c7b157e0062f3f6c448d16f882fafe84c168d6110fd6adad4e3485398ca26cc5cb104452098e2bde47ec036a8659eaf6c4c7c2830335aa1f419381ab80016937ce7f30b40ced18404b5affdc89b8d768c826bef50694968145027e1d836055a9c1de3d26004c14b24eb9ec4e8d17c3dacb85ab6709f382f348616a8f86cf420bc53d299803ab01244218e8b08086c04ccee497d90d527f654bc056f18a3e3e7dc89c160a0709fd964577d52283e5bcbec243944b00b17bd74f2f43538d9d2aefcbfb027c0a68ea0848d6c1948744a920c5b280bd04106849428e4fc580fc2751cf69feee0dc7d67a4c35be068aa39592c9117d2f077f54ab45ed3c37845b13c3c2c8fb500136d2ec4f94aa788e028204cc7069910aee411d494c28a987ba0035c627e7c20495cf5e42f3a6ea81618e76cfdf55f30e4d3d8f4cab151b8b18fca7c986d43407f4bbc04662935c84c07ae8c33e526501ac39f1401a118d8e77e919cce5c0a60b53a83249c18fce882f674ac69d4ed7050b266343790dff81d6e58bc044cd180eb294a44d207c308b9e53bcc9fc3b49086a12d546d7fa618545d1fdc3a3b98a02119116408f78928efd402ecd5b27bb0bc90f474a36e6d388a4ce6fc702a5fc05708d8843ee6504825c4c90c0ca242d0f27fbb94d95d3458c03bad1ca71926e08df79ea474d517685bb3902c429109f0286f82b40f4dfb78f62a743cdd08ed
+
+[dump words]
+setup: 1 1
+script: a.swd "max_tries 1\nblock_size 4\nmem_dump /ext/out.bin 0x08000100 32 \nbeep 0\n"
+beep: 0
+good: 1
+clock: 0 8
+core: 0 00000000 1f0f0f0f
+file: /ext/out.bin
+bytes: 00b179bfc4975738887e35b14c65132a104cf1a2d432cf1b9819ad945c008b0d
+
+[dump past the end]
+setup: 1 1
+script: a.swd "max_tries 1\nblock_size 256\nmem_dump /ext/out.bin 0x08000F00 0x200 \nbeep 0\n"
+wait: 100
+failed: 3
+good: 0
+clock: 0 8
+core: 0 00000000 1f0f0f0f
+file: /ext/out.bin
+bytes: 005f21c8c445ff40882cddb94c13bb3210fa98abd4e0762498c7549d5cae32162095108fe47bee07a862cc806c49aaf930308872f41666ebb8fd43647ce421dd40cbff5504b2ddcec898bb478c7f99c050667739144d55b2d833332b9c1a11a46001ef1c24e8cc95e8ceaa0eacb58887709c660034834479f86922f2bc50006b8037dee3441ebc5c08059ad5cceb774e90d255c754b9334018a011b9dc86ef31a06dcdaa6454ab23283b899cec216715b008458e74ef220738d60080fcbcdef8c0a3bc71848a9aea487178630c5856dcd03e3455942512ce580cf0461cf3cdbfe0d9ab38a4c089b168a7672a2c8e45a3f074231cb45b01957842df0d3c29bd86
+
+[dump with holes]
+setup: 1 1
+script: a.swd "max_tries 1\nblock_size 256\nmem_dump /ext/out.bin 0x08000F00 0x200 1\nbeep 0\n"
+wait: 100
+beep: 0
+good: 1
+clock: 0 8
+core: 0 00000000 1f0f0f0f
+file: /ext/out.bin
+bytes: 005f21c8c445ff40882cddb94c13bb3210fa98abd4e0762498c7549d5cae32162095108fe47bee07a862cc806c49aaf930308872f41666ebb8fd43647ce421dd40cbff5504b2ddcec898bb478c7f99c050667739144d55b2d833332b9c1a11a46001ef1c24e8cc95e8ceaa0eacb58887709c660034834479f86922f2bc50006b8037dee3441ebc5c08059ad5cceb774e90d255c754b9334018a011b9dc86ef31a06dcdaa6454ab23283b899cec216715b008458e74ef220738d60080fcbcdef8c0a3bc71848a9aea487178630c5856dcd03e3455942512ce580cf0461cf3cdbfe0d9ab38a4c089b168a7672a2c8e45a3f074231cb45b01957842df0d3c29bd86cefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaaddecefaadde
+
+[dump a part]
+setup: 1 1
+script: a.swd "max_tries 2\nblock_size 128\nmem_dump /ext/out.bin 0x08000F00 0x200 2\nbeep 0\n"
+wait: 100
+wait: 100
+beep: 0
+good: 1
+clock: 0 8
+core: 0 00000000 1f0f0f0f
+file: /ext/out.bin
+bytes: 005f21c8c445ff40882cddb94c13bb3210fa98abd4e0762498c7549d5cae32162095108fe47bee07a862cc806c49aaf930308872f41666ebb8fd43647ce421dd40cbff5504b2ddcec898bb478c7f99c050667739144d55b2d833332b9c1a11a46001ef1c24e8cc95e8ceaa0eacb58887709c660034834479f86922f2bc50006b8037dee3441ebc5c08059ad5cceb774e90d255c754b9334018a011b9dc86ef31a06dcdaa6454ab23283b899cec216715b008458e74ef220738d60080fcbcdef8c0a3bc71848a9aea487178630c5856dcd03e3455942512ce580cf0461cf3cdbfe0d9ab38a4c089b168a7672a2c8e45a3f074231cb45b01957842df0d3c29bd86
+
+[dump nothing]
+setup: 1 1
+script: a.swd "max_tries 1\nblock_size 256\nmem_dump /ext/out.bin 0x40000000 0x200 2\nbeep 0\n"
+wait: 100
+failed: 3
+good: 0
+clock: 0 8
+core: 0 00000000 1f0f0f0f
+file: /ext/out.bin

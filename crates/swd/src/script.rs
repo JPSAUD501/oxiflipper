@@ -9,6 +9,7 @@
 //! A script that works in SWD Probe works here, and these are better:
 //!
 //! - What is missing in a line is said. There it was a 0, so `mem_write 0x20000000` wrote one.
+//! - A chip that is busy is asked again, where the script ended.
 //! - More than one space between two words is still one.
 //! - The last line needs no end, a file may have more than 1000 lines, and a `goto` to nowhere is an error.
 //! - A write is over when the chip took it, so one that nothing takes fails.
