@@ -39,7 +39,15 @@ fn message(text: &str) -> Message {
 }
 
 fn found(text: &str) -> Found {
-    Found { message: message(text), is_repeat: text.ends_with(" repeat") }
+    Found { message: with_highest_bit(message(text)), is_repeat: text.ends_with(" repeat") }
+}
+
+/// Every command of RC5X has its highest bit. Upstream does not say so.
+fn with_highest_bit(message: Message) -> Message {
+    match message.protocol() {
+        Protocol::Rc5X => Message::new(Protocol::Rc5X, message.address(), message.command() | 0x40).expect("it fits"),
+        _ => message,
+    }
 }
 
 #[test]
@@ -117,8 +125,8 @@ fn a_recording_is_sent_as_it_was_heard_and_again_after_a_silence() {
     assert_eq!(again.split_first(), Some((&Pulse::low(230_000), &code[..])));
 }
 
-/// What a code cannot tell apart: a message of the longer variant that looks like one of the shorter, and the highest
-/// bit of a command of RC5X, which upstream never sends.
+/// What a code cannot tell apart: a message of the longer variant that looks like one of the shorter, and a command of
+/// RC5X without its highest bit.
 fn as_heard(message: Message) -> Message {
     let (address, command) = (message.address(), message.command());
     let short = match message.protocol() {
@@ -128,10 +136,9 @@ fn as_heard(message: Message) -> Message {
         Protocol::Nec42Ext if is_checked(address, 13) && is_checked(command, 8) => {
             Message::new(Protocol::Nec42, address & 0x1FFF, command & 0xFF)
         }
-        Protocol::Rc5X => Message::new(Protocol::Rc5X, address, command & 0x3F),
         _ => None,
     };
-    short.unwrap_or(message)
+    short.unwrap_or(with_highest_bit(message))
 }
 
 fn is_checked(number: u32, bits: u32) -> bool {

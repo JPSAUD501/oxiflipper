@@ -118,7 +118,8 @@ const SIRC: Shape = Shape {
     lead: Some((2400, 600)),
     bits: Bits::Marks { space: 600, zero: 600, one: 1200 },
     counts: &[20, 15, 12],
-    split: 9000,
+    // Upstream waits for more than 9000. A held code of 20 ones leaves 6600, so there only the last one is heard.
+    split: 5000,
     silence: 10_000,
     held: Held::Whole(Gap::Fills(45_000)),
 };
@@ -212,8 +213,13 @@ impl Family {
                 is_right.then_some((Protocol::Pioneer, address.into(), command.into()))?
             }
             (Self::Rc5, _) => {
-                let protocol = if code.bit(1) { Protocol::Rc5 } else { Protocol::Rc5X };
-                (protocol, code.reversed(3, 5), code.reversed(8, 6))
+                let (address, command) = (code.reversed(3, 5), code.reversed(8, 6));
+                // The second start bit is the highest bit of the command, the other way round.
+                if code.bit(1) {
+                    (Protocol::Rc5, address, command)
+                } else {
+                    (Protocol::Rc5X, address, 1 << 6 | command)
+                }
             }
             (Self::Rc6, _) => {
                 let is_right = code.field(0, 4) == 1;

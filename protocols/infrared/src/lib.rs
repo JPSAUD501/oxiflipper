@@ -3,7 +3,8 @@
 //! What infrared remotes send: the codes of the protocols, heard and sent, and the `.ir` files that keep them.
 //!
 //! The lengths, the tolerances and the layout of the bits are those of Momentum (`lib/infrared/encoder_decoder`), so
-//! that both firmwares hear and send the same.
+//! that both firmwares send the same. We hear what it hears, and also two things that it misses: the codes of a held key
+//! of SIRC20 with little silence between them, and the highest bit of a command of RC5X.
 
 #![no_std]
 #![forbid(unsafe_code)]

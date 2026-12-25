@@ -64,7 +64,8 @@ impl Protocol {
             Self::Samsung32 => ("Samsung32", 8, 8, 38_000, 1),
             Self::Rc6 => ("RC6", 8, 8, 36_000, 1),
             Self::Rc5 => ("RC5", 5, 6, 36_000, 1),
-            // Upstream sends and hears only six of the seven bits, and says seven in files.
+            // Its commands start at 64: the highest bit is what tells it from RC5. Upstream hears and saves them without
+            // that bit, so one from a file may not have it, and is sent as if it had.
             Self::Rc5X => ("RC5X", 5, 7, 36_000, 1),
             Self::Sirc => ("SIRC", 5, 7, 40_000, 3),
             Self::Sirc15 => ("SIRC15", 8, 7, 40_000, 3),
