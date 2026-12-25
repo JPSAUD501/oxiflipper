@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 oxiflipper-arkanoid = { path = "../../apps/arkanoid" }
 oxiflipper-barcode = { path = "../../apps/barcode" }
+oxiflipper-blackjack = { path = "../../apps/blackjack" }
 oxiflipper-calculator = { path = "../../apps/calculator" }
 oxiflipper-counter = { path = "../../apps/counter" }
 oxiflipper-flappy-bird = { path = "../../apps/flappy-bird" }
@@ -21,8 +22,10 @@ oxiflipper-programmercalc = { path = "../../apps/programmercalc" }
 oxiflipper-qrcode = { path = "../../apps/qrcode" }
 oxiflipper-resistors = { path = "../../apps/resistors" }
 oxiflipper-scorched-tanks = { path = "../../apps/scorched-tanks" }
+oxiflipper-solitaire = { path = "../../apps/solitaire" }
 oxiflipper-t-rex-runner = { path = "../../apps/t-rex-runner" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
+oxiflipper-videopoker = { path = "../../apps/videopoker" }
 oxiflipper-voltcalc = { path = "../../apps/voltcalc" }
 oxiflipper-yapinvaders = { path = "../../apps/yapinvaders" }
 

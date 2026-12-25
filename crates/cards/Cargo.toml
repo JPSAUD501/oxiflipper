@@ -1,0 +1,16 @@
+[package]
+name = "oxiflipper-cards"
+description = "Playing cards for the games that use them: a deck, a pile and the picture of a card"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-kit.workspace = true
+
+[lints]
+workspace = true
