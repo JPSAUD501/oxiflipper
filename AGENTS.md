@@ -113,6 +113,7 @@ Most code changes need no change to the docs. Agents can read the code. But when
 - `crates/gallery` - the pieces at work with made-up things, for what no real screen uses yet. When a real screen covers a piece, its made-up one goes.
 - `crates/simulator` - draws on a computer, with the same code: `docs/screens`, `docs/design/gallery` and `assets/brand`.
 - `protocols/*` - one crate per family of protocols, with its codes and its files. No screens, no hardware, no waiting. `protocols/infrared` is the first, and shows the shape.
+- `apps/*` - one crate per external app, on `crates/kit` and nothing of the firmware ([Apps](docs/architecture/apps.md)).
 - `crates/*`, the others - what protocols, screens and the firmware share. Each says what it is for at the top of its `lib.rs`.
 - `tools/*` - programs for whoever works here, such as the oracle, which asks Momentum's own C.
 - `firmware` - the device: display, keys, and the program that joins them to the UI. The only crate that knows the chip.
@@ -127,6 +128,7 @@ New logic starts in a crate of its own that builds on a computer, and `firmware`
 | How the pieces fit, and what was decided | [Architecture](docs/architecture/overview.md) |
 | Pins, buses, memory, recovery | [Hardware](docs/architecture/hardware.md) |
 | What agents, phones and computers can do | [Agents](docs/architecture/agents.md) |
+| An external app | [Apps](docs/architecture/apps.md) |
 | Any screen, text, sound or light | [Interface](docs/design/interface.md) |
 | Name, mark, colors | [Brand](docs/design/brand.md) |
 | What to build, and what "done" means | [Parity](docs/product/parity.md) |

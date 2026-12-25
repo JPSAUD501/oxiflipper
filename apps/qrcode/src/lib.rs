@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Shows a text as a QR code, from a file or typed here. Its files are those of Momentum's QR Code app.
+
+#![cfg_attr(not(test), no_std)]
+#![forbid(unsafe_code)]
+
+mod file;
+mod shape;
+mod words;
+
+use oxiflipper_design::{
+    Action, Area, Canvas, Content, Detail, Icon, Ink, Key, Line, List, Message, Name, Picture, Row, Touch, View, step,
+};
+use oxiflipper_kit::{About, Answer, App, Ask, Both, Card, Change, Group, Language, Origin, Scene, Step, With};
+use oxiflipper_kit::{License, Trouble};
+use oxiflipper_qr::Code;
+
+use file::{ENDS, Problem, Text};
+use shape::{Part, Shape, Wish};
+use words::{WORDS, Words};
+
+pub struct QrCode {
+    screen: Screen,
+    shown: Option<Shown>,
+    /// It was opened with a file, so there is no first screen to go back to.
+    has_no_home: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Screen {
+    Home {
+        selected: usize,
+    },
+    Code,
+    Details {
+        selected: usize,
+    },
+    Problem(Problem),
+    /// The code was not saved. It is still there.
+    NotSaved(Trouble),
+}
+
+/// The code, and all that it is made from.
+struct Shown {
+    /// None until it is saved.
+    name: Option<Line>,
+    text: Text,
+    shape: Shape,
+    code: Code,
+}
+
+#[derive(Clone, Copy)]
+enum Detailed {
+    Part(Part),
+    Save,
+}
+
+const PARTS: [Detailed; 4] =
+    [Detailed::Part(Part::Mode), Detailed::Part(Part::Version), Detailed::Part(Part::Level), Detailed::Save];
+
+const SAVED: usize = 0;
+const NEW: usize = 1;
+
+impl Shown {
+    fn new(name: Option<Line>, text: Text, wish: Wish) -> Result<Self, Problem> {
+        let shape = Shape::of(text.bytes(), wish).ok_or(Problem::TooLong)?;
+        let code = shape.code(text.bytes()).ok_or(Problem::TooLong)?;
+        Ok(Self { name, text, shape, code })
+    }
+
+    /// The last row is only there while there is something to save.
+    fn rows(&self) -> &'static [Detailed] {
+        if self.name.is_none() { &PARTS } else { &PARTS[..3] }
+    }
+}
+
+/// The name of a file, without its folder and its ending.
+fn name_of(file: &str) -> Line {
+    let name = file.rsplit('/').next().unwrap_or(file);
+    Line::from_format(format_args!("{}", name.strip_suffix(ENDS).unwrap_or(name)))
+}
+
+impl QrCode {
+    fn load(&mut self, file: &str, with: &mut With<'_>) -> Change {
+        let shown = file::read(with.files, file).and_then(|(text, wish)| Shown::new(Some(name_of(file)), text, wish));
+        self.screen = match shown {
+            Ok(shown) => {
+                self.shown = Some(shown);
+                Screen::Code
+            }
+            Err(problem) => Screen::Problem(problem),
+        };
+        Change::Opened
+    }
+
+    fn save(&mut self, name: &str, with: &mut With<'_>) -> Change {
+        let Some(shown) = &mut self.shown else { return Change::Stay };
+        let file = Line::from_format(format_args!("{name}{ENDS}"));
+        self.screen = match file::save(with.files, file.as_str(), &shown.text) {
+            Ok(()) => {
+                shown.name = Some(name_of(file.as_str()));
+                Screen::Code
+            }
+            Err(trouble) => Screen::NotSaved(trouble),
+        };
+        Change::Opened
+    }
+
+    fn unsaved(&self) -> Option<&Shown> {
+        self.shown.as_ref().filter(|shown| shown.name.is_none())
+    }
+
+    fn details<'a>(&self, shown: &'a Shown, selected: usize, words: &'a Words, show: &mut dyn FnMut(&View<'_>)) {
+        let rows = shown.rows();
+        let Shape { mode, version, level } = shown.shape;
+        let version = Line::from_format(format_args!("{version}"));
+        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+            let (name, value) = match rows[at] {
+                Detailed::Part(Part::Mode) => (words.mode, words.modes[mode as usize]),
+                Detailed::Part(Part::Version) => (words.version, version.as_str()),
+                Detailed::Part(Part::Level) => (words.level, words.levels[level as usize]),
+                Detailed::Save => return show(Row::of(Action::press(words.save))),
+            };
+            show(Row::new(name, Action::press(words.change)).detail(Detail::Choice(value.into())));
+        };
+        let list = Content::Menu(List { count: rows.len(), selected, row: &row, empty: None });
+        match &shown.name {
+            Some(name) => show(&View::new(Name(name.as_str()), list)),
+            None => show(&View::new(words.new, list)),
+        }
+    }
+}
+
+fn draw(code: &Code, canvas: &mut Canvas<'_>) {
+    let area = canvas.area();
+    let side = code.side();
+    let dot = area.width.min(area.height) / side as i32;
+    let place = area.center(dot * side as i32, dot * side as i32);
+    for (y, top) in (0..side).zip((place.y..).step_by(dot as usize)) {
+        for (x, left) in (0..side).zip((place.x..).step_by(dot as usize)) {
+            if code.is_dark(x, y) {
+                canvas.fill(Area::new(left, top, dot, dot), Ink::Dark);
+            }
+        }
+    }
+}
+
+const fn message<'a>(heading: &'a str, body: &'a str) -> Message<'a> {
+    Message { picture: Picture::Icon(Icon::Warning), heading, body, progress: None }
+}
+
+impl App for QrCode {
+    const ABOUT: About = About {
+        id: "qrcode",
+        name: Both { english: "QR Code", portuguese: "QR Code" },
+        purpose: Both { english: "Shows a text as a QR code", portuguese: "Mostra um texto como QR code" },
+        group: Group::Tools,
+        folder: "qrcode",
+        old_folder: Some("qrcodes"),
+        origin: Origin::Follows {
+            source: "https://github.com/Next-Flip/Momentum-Apps/tree/dev/qrcode",
+            authors: "Bob Matcuk",
+            license: License::Mit,
+            notice: include_str!("../NOTICE"),
+        },
+    };
+
+    const SCENES: &'static [Scene] = &[
+        Scene { name: "as it opens", card: EXAMPLES, steps: &[] },
+        Scene { name: "the saved codes", card: EXAMPLES, steps: &[Step::Press(Key::Ok)] },
+        Scene {
+            name: "a small code",
+            card: EXAMPLES,
+            steps: &[Step::Press(Key::Ok), Step::Press(Key::Down), Step::Press(Key::Ok)],
+        },
+        Scene { name: "a large code", card: EXAMPLES, steps: &[Step::Press(Key::Ok), Step::Press(Key::Ok)] },
+        Scene {
+            name: "its details",
+            card: EXAMPLES,
+            steps: &[Step::Press(Key::Ok), Step::Press(Key::Ok), Step::Press(Key::Right)],
+        },
+        Scene {
+            name: "a text to type",
+            card: EXAMPLES,
+            steps: &[Step::Press(Key::Down), Step::Press(Key::Ok), Step::Press(Key::Ok)],
+        },
+        Scene {
+            name: "its name",
+            card: EXAMPLES,
+            steps: &[Step::Press(Key::Down), Step::Press(Key::Ok), Step::Type("Hello")],
+        },
+        Scene {
+            name: "a new code that was not saved",
+            card: EXAMPLES,
+            steps: &[
+                Step::Press(Key::Down),
+                Step::Press(Key::Ok),
+                Step::Type("Hello"),
+                Step::Press(Key::Back),
+                Step::Press(Key::Right),
+                Step::Press(Key::Up),
+            ],
+        },
+        Scene { name: "no codes yet", card: Card::In(&[]), steps: &[Step::Press(Key::Ok)] },
+        Scene { name: "no card", card: Card::Out, steps: &[Step::Press(Key::Ok)] },
+        Scene {
+            name: "no card to save to",
+            card: EXAMPLES,
+            steps: &[
+                Step::Press(Key::Down),
+                Step::Press(Key::Ok),
+                Step::Type("Hello"),
+                Step::PullCard,
+                Step::Type("Greeting"),
+            ],
+        },
+        Scene {
+            name: "another kind of file",
+            card: Card::In(&[("Gate.qrcode", "Filetype: Flipper SubGhz Key File\nVersion: 1\n")]),
+            steps: &[Step::Press(Key::Ok), Step::Press(Key::Ok)],
+        },
+        Scene {
+            name: "a text that is too long",
+            card: Card::In(&[("Book.qrcode", TOO_LONG)]),
+            steps: &[Step::Press(Key::Ok), Step::Press(Key::Ok)],
+        },
+    ];
+
+    fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
+        let mut app = Self { screen: Screen::Home { selected: SAVED }, shown: None, has_no_home: file.is_some() };
+        if let Some(file) = file {
+            app.load(file, with);
+        }
+        app
+    }
+
+    fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
+        let words = WORDS.of(language);
+        match (self.screen, &self.shown) {
+            (Screen::Home { selected }, _) => {
+                let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    show(match at {
+                        SAVED => Row::new(words.saved, Action::press(words.open)).icon(Icon::Folder),
+                        _ => Row::new(words.new, Action::press(words.write)).icon(Icon::Plus),
+                    });
+                };
+                show(&View::new(words.title, Content::List(List { count: 2, selected, row: &row, empty: None })));
+            }
+            (Screen::Code, Some(shown)) => {
+                let name = shown.name.as_ref().map_or(words.new, Line::as_str);
+                show(&View::new(Name(name), Content::Drawing(&|canvas| draw(&shown.code, canvas))));
+            }
+            (Screen::Details { selected }, Some(shown)) => self.details(shown, selected, words, show),
+            (Screen::Problem(Problem::TooLong) | Screen::Code | Screen::Details { .. }, _) => {
+                show(&View::new(words.title, Content::Message(message(words.too_long, words.too_long_body))));
+            }
+            (Screen::Problem(Problem::File(fault)), _) => {
+                show(&View::new(words.title, Content::Message(fault.message(language))));
+            }
+            (Screen::NotSaved(trouble), _) => {
+                show(&View::new(words.title, Content::Message(trouble.message(language))));
+            }
+        }
+    }
+
+    fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
+        let words = WORDS.of(with.language);
+        match (&mut self.screen, &mut self.shown) {
+            (Screen::Home { selected: SAVED }, _) if is_ok => {
+                Change::Ask(Ask::File { title: words.saved, ends: ENDS, empty: words.none_yet })
+            }
+            (Screen::Home { .. }, _) if is_ok => {
+                // What was typed and not saved is there again.
+                let text = self.unsaved().map(|shown| Line::from_format(format_args!("{}", shown.text.as_str())));
+                Change::Ask(Ask::Text { title: words.text, longest: 64, text: text.unwrap_or_default() })
+            }
+            (Screen::Home { selected }, _) => {
+                *selected = step(*selected, 2, touch);
+                Change::Moved
+            }
+            (screen @ Screen::Code, Some(_)) if matches!(touch, Touch::Press(Key::Right | Key::Ok)) => {
+                *screen = Screen::Details { selected: 0 };
+                Change::Opened
+            }
+            (Screen::Details { selected }, Some(shown)) => {
+                let is_sideways = matches!(touch, Touch::Press(Key::Left | Key::Right));
+                match shown.rows().get(*selected) {
+                    Some(Detailed::Save) if is_ok => {
+                        Change::Ask(Ask::Name { title: words.name, ends: ENDS, name: Line::default(), own: None })
+                    }
+                    Some(Detailed::Part(part)) if is_ok || is_sideways => {
+                        let text = shown.text.bytes();
+                        let shape = shown.shape.step(text, *part, touch == Touch::Press(Key::Left));
+                        if let Some(code) = shape.code(text) {
+                            (shown.shape, shown.code) = (shape, code);
+                        }
+                        Change::Moved
+                    }
+                    _ => {
+                        *selected = step(*selected, shown.rows().len(), touch);
+                        Change::Moved
+                    }
+                }
+            }
+            _ => Change::Stay,
+        }
+    }
+
+    fn back(&mut self, _with: &mut With<'_>) -> Option<Change> {
+        self.screen = match self.screen {
+            Screen::Details { .. } | Screen::NotSaved(_) => Screen::Code,
+            Screen::Code | Screen::Problem(_) if !self.has_no_home => {
+                Screen::Home { selected: if self.unsaved().is_some() { NEW } else { SAVED } }
+            }
+            _ => return None,
+        };
+        Some(Change::Returned)
+    }
+
+    fn answered(&mut self, answer: Answer<'_>, with: &mut With<'_>) -> Change {
+        match answer {
+            Answer::File(file) => self.load(file, with),
+            Answer::Name(name) => self.save(name, with),
+            Answer::Text(text) => match Text::new(text).and_then(|text| Shown::new(None, text, Wish::default())) {
+                Ok(shown) => {
+                    (self.shown, self.screen) = (Some(shown), Screen::Code);
+                    // Without a name it is not saved, and the code is there all the same.
+                    let title = WORDS.of(with.language).name;
+                    Change::Ask(Ask::Name { title, ends: ENDS, name: Line::default(), own: None })
+                }
+                Err(problem) => {
+                    self.screen = Screen::Problem(problem);
+                    Change::Opened
+                }
+            },
+            Answer::Nothing => Change::Returned,
+        }
+    }
+
+    /// Whoever reads the code needs the light, for as long as it takes.
+    fn keeps_light(&self) -> bool {
+        self.screen == Screen::Code
+    }
+}
+
+const EXAMPLES: Card = Card::In(&[
+    ("Flipper Zero.qrcode", "Filetype: QRCode\nVersion: 0\nMessage: https://flipperzero.one\n"),
+    ("Contact.qrcode", CONTACT),
+]);
+const CONTACT: &str = "Filetype: QRCode\nVersion: 1\nQRMode: B\nQRVersion: 7\nQRECC: M\nMessage: BEGIN:VCARD\n\
+    Message: VERSION:3.0\nMessage: N:Doe;John\nMessage: TEL:+1 555 0100\nMessage: END:VCARD\n";
+/// More than the 321 letters that fit.
+const TOO_LONG: &str = "Filetype: QRCode\nVersion: 1\n\
+    Message: It was a dark and stormy night, and the rain fell in torrents, except at occasional intervals.\n\
+    Message: It was a dark and stormy night, and the rain fell in torrents, except at occasional intervals.\n\
+    Message: It was a dark and stormy night, and the rain fell in torrents, except at occasional intervals.\n\
+    Message: It was a dark and stormy night, and the rain fell in torrents, except at occasional intervals.\n";
