@@ -15,7 +15,7 @@ pub enum Mark {
 }
 
 impl Mark {
-    const fn drawing(self) -> &'static Drawing {
+    const fn drawing(self) -> &'static Drawing<'static> {
         match self {
             Self::Ok => const { &drawing!(".###." "#####" "#####" "#####" ".###.") },
             Self::Up => const { &drawing!("..#.." ".###." "#####") },

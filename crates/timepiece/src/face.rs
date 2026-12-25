@@ -15,13 +15,14 @@ pub struct Face<'a> {
     pub digits: &'a str,
     /// Which two digits Up and Down change, from the left. They have arrows over and under them.
     pub chosen: Option<usize>,
-    /// One after the other, a second each. They have the same size.
-    pub pictures: &'a [Drawing],
+    pub picture: Option<&'a Drawing<'a>>,
     /// Two short things to read under the digits, side by side where there is room for both. The second may be empty.
     pub pairs: &'a [[&'a str; 2]],
     /// What there is to read under them, the most important first. What has no room is left out, from the end.
     pub under: &'a [&'a str],
-    pub progress: Option<Progress>,
+    /// How far it is, in hundredths.
+    pub percent: Option<u8>,
+    /// Only what is written beside OK. A face is a drawing, so the app looks at the key itself, as a game does.
     pub action: Option<Action<'a>>,
     pub back: Option<&'a str>,
     pub more: Option<&'a str>,
@@ -40,7 +41,7 @@ const PAIR: i32 = 16;
 const AIR: i32 = 3;
 
 /// The digits are in the place of what a message has in its middle.
-const NOTHING: Drawing = Drawing::packed(0, 0, &[]);
+const NOTHING: Drawing = Drawing::packed(0, 0, &[]).expect("as many bits as dots");
 
 /// What the keys do, for whoever draws all that is over it.
 #[derive(Clone, Copy, Default)]
@@ -53,8 +54,11 @@ pub struct Keys<'a> {
 
 impl Keys<'_> {
     /// Draws them, with a title that may be empty, and gives the place that is left.
-    pub fn draw(&self, title: &str, progress: Option<Progress>, canvas: &mut Canvas<'_>) -> Area {
+    pub fn draw(&self, title: &str, percent: Option<u8>, canvas: &mut Canvas<'_>) -> Area {
         let Self { action, back, more, right } = *self;
+        // The bar of a time that runs would have a glint, and that stands still in a package, where a drawing crosses as the
+        // dots of one moment. The digits already say that it goes on.
+        let progress = percent.map(Progress::Paused);
         let message = Message { picture: Picture::Large(&NOTHING), heading: "", body: "", progress };
         View { action, back, more, right, ..View::new(title, Content::Message(message)) }.draw(canvas);
 
@@ -67,7 +71,7 @@ impl Keys<'_> {
         if lines > 0 {
             area.take_bottom(1 + ROW * if canvas.is_portrait() { lines } else { 1 });
         }
-        if progress.is_some() {
+        if percent.is_some() {
             area.take_bottom(ROW - 1);
         }
         area
@@ -83,11 +87,10 @@ impl Face<'_> {
 
     fn draw(&self, canvas: &mut Canvas<'_>) {
         let portrait = canvas.is_portrait();
-        let Self { title, progress, action, back, more, right, .. } = *self;
+        let Self { title, percent, action, back, more, right, .. } = *self;
         let keys = Keys { action, back, more, right };
-        let mut area = keys.draw(title, progress, canvas);
-        let picture = canvas.moment().now as usize / 1000 % self.pictures.len().max(1);
-        if let Some(picture) = self.pictures.get(picture) {
+        let mut area = keys.draw(title, percent, canvas);
+        if let Some(picture) = self.picture {
             let place = if portrait {
                 area.take_top(4);
                 area.take_top(picture.height() + AIR)

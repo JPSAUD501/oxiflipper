@@ -25,8 +25,9 @@ pub struct Side<'a> {
     does: Does,
 }
 
+/// As in [`Side::once`], [`Side::repeated`] and [`Side::shows`].
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Does {
+pub enum Does {
     Sends,
     Repeats,
     Shows,
@@ -48,12 +49,16 @@ impl<'a> Side<'a> {
         Self { words, does: Does::Shows }
     }
 
-    pub const fn words(&self) -> &'a str {
+    pub const fn words(self) -> &'a str {
         self.words
     }
 
+    pub const fn does(self) -> Does {
+        self.does
+    }
+
     /// Whether the key sends, and does not only bring up other keys.
-    pub const fn is_command(&self) -> bool {
+    pub const fn is_command(self) -> bool {
         !matches!(self.does, Does::Shows)
     }
 

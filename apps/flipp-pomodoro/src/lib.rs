@@ -322,8 +322,8 @@ impl Pomodoro {
         Face {
             title: title.as_str(),
             digits: digits.as_str(),
-            // They only move while the time does.
-            pictures: &pictures[..if is_running { 2 } else { 1 }],
+            // One after the other with each second, and only while the time goes on.
+            picture: Some(if is_running { &pictures[self.run.gone() as usize / 1000 % 2] } else { &pictures[0] }),
             under: &[words.about(before, self.stage.next()).as_str()],
             action: Some(Action::press(action)),
             back: Some(words.menu),
@@ -484,6 +484,10 @@ impl App for Pomodoro {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
+        let is_ok = match self.screen {
+            Screen::Time => matches!(touch, Touch::Press(Key::Ok) | Touch::Hold(Key::Ok)),
+            _ => is_ok,
+        };
         self.is_covered = false;
         self.run.settle(with.now);
         let was_calling = self.alarm.take().is_some();
