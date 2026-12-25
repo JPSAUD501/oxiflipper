@@ -59,6 +59,8 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `cc1101 run inside\|module\|amplifier\|other-select STEPS...` | what the driver of the Sub-GHz chip does to it and to its pins. The steps are at the top of [`src/cc1101.c`](src/cc1101.c) |
 | `cc1101 check inside\|module REGION EXTENDED BYPASS HERTZ...` | whether it may send there, with the number of the region that the factory wrote and the two settings |
 | `cc1101 real HERTZ...`, `cc1101 strength` | what the chip is really tuned to, and the dBm of each byte that it can say |
+| `u2f talk CERTIFICATE CERTIFICATE_KEY KEY COUNTER EVENTS...` | what the security key answers with these files on the card, and the files after it. An empty word is a file that is not there. An event is `500:ok`, or `500:00000001...` for a packet, where the zeros at its end can be left out |
+| `u2f describe` | how the security key describes itself to a computer |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
 An answer can also have:
@@ -153,6 +155,13 @@ and one digit per pulse that says which value it is.
 - **`cc1101/rules`**: `answers` has one word for each of the `hertz`.
 - **`cc1101/numbers`**: `real` is what the chip is tuned to for each of the `hertz`, and `event` the three registers. `dbm` is
   the strength for a byte of 0, 1 and so on up to 255.
+- **`u2f/describe`**: the descriptors by cable.
+- **`u2f/talks`**: the files before, with a certificate that we made up, then what happens: `in` is a packet to the key with its
+  time in milliseconds, `out` one from it, `agrees` a press of OK while a question is on the screen, and `shown` what the
+  app hears of. Zeros at the end of a packet are left out. `key_after` and the like are files that changed. The keys of the
+  chip are made up too: 32 times `22` for the one of the factory, and 32 times `11` for the one of the device. Of the 48
+  bytes of `Data` Momentum sets 32, and the others are written here as zeros. The files of `files that Oxiflipper made`
+  are ours.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -166,9 +175,10 @@ They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we ar
 
 The Sub-GHz chip is a pretend one, that writes down what it is told and has done it at once. Nothing is on the air.
 
-Bad KB is the one worker that is here from its start to its end, with [a clock](shim/worker.c) that only goes by while it waits, and [a
-computer](shim/computer.c) that takes each report at once. So the times are those that the script asks for, and not how
-fast a real computer listens. It never answers `SET_REPORT`, because the interface refuses it.
+Bad KB and U2F are the workers that are here from their start to their end, with [a clock](shim/worker.c) that only goes
+by while it waits, and [a computer](shim/computer.c) that takes each report at once. So the times are those that the
+script asks for, and not how fast a real computer listens. It never answers `SET_REPORT`, because the interface refuses
+it.
 
 C also lets a program read past an array or before a variable is set, and the oracle does not see that. Such an answer
 changes with the build. So this has to leave no difference in git:
@@ -320,6 +330,28 @@ In these, Momentum takes what our own code does not:
   count as not read, so a card that is opened and renamed is written as `??`. See `Mifare Classic of version 2`.
 - **Block 0 counts as a block with a value.** `nfc access 0 FF0F00`: nobody may write it, and Momentum takes that for a sign
   of a value block.
+
+### U2F
+
+Our own code does otherwise in all of these. [Its test](../../protocols/u2f/tests/momentum.rs) has a list of the cases,
+with what we answer instead.
+
+- **A touch goes to whoever asks next.** The person agrees to register at one site, and if another program asks first, it is
+  registered at that one. See `a touch for another site`. A request that only checks a key uses the touch up.
+- **A key file that cannot be read is replaced by a new key,** and every registration is lost without a word: `a damaged
+  key`. A counter file that cannot be read starts again from 0, and a site that remembers more locks the key out.
+- **It asks for a touch before it looks whose key it is,** so with two keys plugged in this one asks for the other's sites:
+  `a key of someone else`.
+- **Any consent but the usual one signs without asking.** The specification knows only 8 for that. The signature does say
+  that nobody agreed.
+- **The length and the class of a message do not count.** Half a registration is answered with a question.
+- **It has one error for all, `1`, and often none.** A program that comes in between ends the message of the first one, and
+  neither hears of it. A message that stops is waited for without end.
+- **It does as if it had no lock, and has half of one.** `LOCK` gets no answer. When the time is over, one more request is
+  refused, and all later locks end at once, because nobody takes back the signal that the time is over (read in `u2f_hid.c`).
+- **Starting over on a channel is refused.** Google's own test of a key asks for it.
+- **A signature leaves even when the counter could not be saved.** Read in `u2f_authenticate`, which does not look at what
+  `u2f_data_cnt_write` says.
 
 ### Flipper Format
 

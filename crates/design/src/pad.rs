@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    action::{Action, Sends},
+    action::{Action, Aside, draw_wait},
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
     keys::Key,
     letters::{Align, LINE, Weight, count_lines, wrap},
     line::Line,
-    message::Progress,
 };
 
 /// Two directions that belong together.
@@ -49,10 +48,10 @@ impl<'a> Side<'a> {
         Self { words, does: Does::Shows }
     }
 
-    const fn sends(self, words: &str) -> Option<Sends<'_>> {
+    const fn sends(self, words: &str) -> Option<Aside<'_>> {
         match self.does {
             Does::Shows => None,
-            does => Some(Sends { words, repeats: matches!(does, Does::Repeats) }),
+            does => Some(Aside::sends(words, matches!(does, Does::Repeats))),
         }
     }
 }
@@ -107,12 +106,14 @@ impl Pad<'_> {
         arrow(canvas, Key::Up, x - 2, 1, &words.0);
         arrow(canvas, Key::Down, x - 2, height - 4, &words.1);
 
-        // How much there is for words beside the center, in landscape. With a name over its arrow, both are in the middle.
+        // How much there is for words beside the center, in landscape. With a name over its arrow, both are in the
+        // middle.
         let beside = button.x - 9 - 2 * EDGE;
         let is_stacked = !canvas.is_portrait()
             && matches!(self.horizontal, Axis::Adjust(name) if Weight::Regular.width(name) + Weight::Regular.width(" +") + 1 > beside);
         let side_y = if is_stacked { y + LINE / 2 } else { y };
-        // Long words in portrait have their own rows, one over the center and one under it, and the arrows go there with them.
+        // Long words in portrait have their own rows, one over the center and one under it, and the arrows go there
+        // with them.
         let beside_arrow = width - 9 - EDGE;
         let (left_y, right_y) = match self.horizontal {
             Axis::Pair(..) if canvas.is_portrait() && !fits_under(aside.0.as_str(), aside.1.as_str(), width) => {
@@ -200,7 +201,8 @@ impl Pad<'_> {
         canvas.outline(button);
         let (x, y) = (canvas.width() / 2, button.y + 5);
         canvas.write(self.center.label, x, y, Align::Center, Weight::Regular);
-        if self.center.held {
+        // It has no mark to say so.
+        if self.center.is_held() || self.center.commits {
             canvas.worsen(Fit::Broken);
         }
         if canvas.offer(&self.center) {
@@ -209,9 +211,7 @@ impl Pad<'_> {
             }
         } else {
             canvas.fill(button, Ink::Clear);
-            if let Some(percent) = canvas.name_passed() {
-                Progress::Known(percent).draw(&mut canvas.part(button.inset(0, (button.height - 7) / 2)));
-            }
+            draw_wait(canvas, button.inset(0, (button.height - 7) / 2));
         }
     }
 
