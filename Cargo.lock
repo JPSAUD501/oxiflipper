@@ -1642,6 +1642,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-cards"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-desfire",
+ "oxiflipper-felica",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "oxiflipper-st25tb",
+ "oxiflipper-ultralight",
+]
+
+[[package]]
 name = "oxiflipper-cc1101"
 version = "0.1.0"
 dependencies = [

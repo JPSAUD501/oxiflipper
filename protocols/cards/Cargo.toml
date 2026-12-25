@@ -1,0 +1,22 @@
+[package]
+name = "oxiflipper-cards"
+description = "What the cards of transport, shops and machines say, once they are read"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-desfire = { path = "../desfire" }
+oxiflipper-felica = { path = "../felica" }
+oxiflipper-files.workspace = true
+oxiflipper-nfc = { path = "../nfc" }
+oxiflipper-st25tb = { path = "../st25tb" }
+oxiflipper-ultralight = { path = "../ultralight" }
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+
+[lints]
+workspace = true

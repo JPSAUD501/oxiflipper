@@ -1,0 +1,1325 @@
+metro,1,0,Cite
+metro,1,1,Saint-Michel
+metro,1,4,Odeon
+metro,1,6,Maubert - Mutualite
+metro,1,8,Chatelet
+metro,1,9,Les Halles
+metro,1,12,Louvre - Rivoli
+metro,1,13,Pont Neuf
+metro,1,14,Cite
+metro,1,15,Hotel de Ville
+metro,2,0,Rennes
+metro,2,1,Hotel de Ville
+metro,2,2,Cambronne
+metro,2,3,Sevres-Lecourbe
+metro,2,4,Segur
+metro,2,6,Saint-Francois-Xavier
+metro,2,7,Duroc
+metro,2,8,Vaneau
+metro,2,9,Sevres - Babylone
+metro,2,10,Rue du Bac
+metro,2,11,Rennes
+metro,2,12,Saint-Sulpice
+metro,2,14,Mabillon
+metro,2,15,Saint-Germain-des-Pres
+metro,3,0,Villette
+metro,3,1,Aime Cesaire
+metro,3,4,Porte de la Villette
+metro,3,5,Aubervilliers-Pantin Quatre Chemins
+metro,3,6,Fort d'Aubervilliers
+metro,3,7,La Courneuve - 8 Mai 1945
+metro,3,9,Hoche
+metro,3,10,Eglise de Pantin
+metro,3,11,Bobigny-Pantin - Raymond Queneau
+metro,3,12,Bobigny Pablo Picasso
+metro,3,13,Montreuil - Hopital
+metro,3,14,La Dhuys
+metro,4,0,Montparnasse
+metro,4,2,Pernety
+metro,4,3,Plaisance
+metro,4,4,Gaite
+metro,4,6,Edgar Quinet
+metro,4,7,Vavin
+metro,4,8,Montparnasse Bienvenue
+metro,4,12,Saint-Placide
+metro,4,14,Notre-Dame des Champs
+metro,5,0,Nation
+metro,5,2,Robespierre
+metro,5,3,Porte de Montreuil
+metro,5,4,Maraichers
+metro,5,5,Buzenval
+metro,5,6,Rue des Boulets
+metro,5,7,Porte de Vincennes
+metro,5,9,Picpus
+metro,5,10,Nation
+metro,5,11,Nation
+metro,5,12,Avron
+metro,5,13,Alexandre Dumas
+metro,6,0,Saint-Lazare
+metro,6,1,Malesherbes
+metro,6,2,Monceau
+metro,6,3,Villiers
+metro,6,4,Quatre Septembre
+metro,6,5,Opera
+metro,6,7,Havre-Caumartin
+metro,6,8,Saint-Lazare
+metro,6,9,Saint-Lazare
+metro,6,10,Saint-Augustin
+metro,6,12,Europe
+metro,6,13,Liege
+metro,7,0,Auteuil
+metro,7,3,Porte de Saint-Cloud
+metro,7,7,Porte d'Auteuil
+metro,7,8,Eglise d'Auteuil
+metro,7,9,Michel-Ange - Auteuil
+metro,7,10,Michel-Ange - Molitor
+metro,7,11,Chardon Lagache
+metro,7,12,Mirabeau
+metro,7,14,Exelmans
+metro,7,15,Jasmin
+metro,8,0,Republique
+metro,8,1,Rambuteau
+metro,8,3,Arts et Metiers
+metro,8,4,Jacques Bonsergent
+metro,8,5,Goncourt
+metro,8,6,Temple
+metro,8,7,Republique
+metro,8,10,Oberkampf
+metro,8,11,Parmentier
+metro,8,12,Filles du Calvaire
+metro,8,13,Saint-Sebastien - Froissart
+metro,8,14,Richard-Lenoir
+metro,8,15,Saint-Ambroise
+metro,9,0,Austerlitz
+metro,9,1,Quai de la Gare
+metro,9,2,Chevaleret
+metro,9,4,Saint-Marcel
+metro,9,7,Gare d'Austerlitz
+metro,9,8,Gare de Lyon
+metro,9,10,Quai de la Rapee
+metro,9,14,Gare de Lyon
+metro,10,0,Invalides
+metro,10,1,Champs-Elysees - Clemenceau
+metro,10,2,Concorde
+metro,10,3,Madeleine
+metro,10,4,Bir-Hakeim
+metro,10,7,Ecole Militaire
+metro,10,8,La Tour-Maubourg
+metro,10,9,Invalides
+metro,10,11,Saint-Denis - Universite
+metro,10,12,Varenne
+metro,10,13,Assemblee Nationale
+metro,10,14,Solferino
+metro,11,0,Sentier
+metro,11,1,Tuileries
+metro,11,2,Palais Royal - Musee du Louvre
+metro,11,3,Pyramides
+metro,11,4,Bourse
+metro,11,6,Grands Boulevards
+metro,11,7,Richelieu - Drouot
+metro,11,8,Bonne Nouvelle
+metro,11,10,Strasbourg - Saint-Denis
+metro,11,11,Chateau d'Eau
+metro,11,13,Sentier
+metro,11,14,Reaumur - Sebastopol
+metro,11,15,Etienne Marcel
+metro,12,0,Ile Saint-Louis
+metro,12,1,Faidherbe - Chaligny
+metro,12,2,Reuilly - Diderot
+metro,12,3,Montgallet
+metro,12,4,Censier - Daubenton
+metro,12,5,Place Monge
+metro,12,6,Cardinal Lemoine
+metro,12,7,Jussieu
+metro,12,8,Sully - Morland
+metro,12,9,Pont Marie (Cite des Arts)
+metro,12,10,Saint-Paul (Le Marais)
+metro,12,11,Bastille
+metro,12,12,Bastille
+metro,12,13,Chemin Vert
+metro,12,14,Breguet-Sabin
+metro,12,15,Ledru-Rollin
+metro,13,0,Daumesnil
+metro,13,1,Porte Doree
+metro,13,3,Porte de Charenton
+metro,13,7,Bercy
+metro,13,8,Dugommier
+metro,13,10,Michel Bizot
+metro,13,11,Daumesnil
+metro,13,12,Bel-Air
+metro,14,0,Italie
+metro,14,2,Porte de Choisy
+metro,14,3,Porte d'Italie
+metro,14,8,Maison Blanche
+metro,14,9,Maison Blanche
+metro,14,10,Tolbiac
+metro,14,11,Nationale
+metro,14,12,Campo-Formio
+metro,14,13,Les Gobelins
+metro,14,14,Place d'Italie
+metro,14,15,Corvisart
+metro,15,0,Denfert
+metro,15,1,Cour Saint-Emilion
+metro,15,2,Porte d'Orleans
+metro,15,3,Bibliotheque Francois Mitterrand
+metro,15,4,Mouton-Duvernet
+metro,15,5,Alesia
+metro,15,6,Olympiades
+metro,15,7,Mairie de Montrouge
+metro,15,8,Glaciere
+metro,15,9,Saint-Jacques
+metro,15,10,Raspail
+metro,15,14,Denfert-Rochereau
+metro,16,0,Felix Faure
+metro,16,1,Falguiere
+metro,16,2,Pasteur
+metro,16,3,Volontaires
+metro,16,4,Vaugirard
+metro,16,5,Convention
+metro,16,6,Porte de Versailles
+metro,16,9,Balard
+metro,16,10,Lourmel
+metro,16,11,Boucicaut
+metro,16,12,Felix Faure
+metro,16,13,Charles Michels
+metro,16,14,Javel - Andre Citroen
+metro,17,0,Passy
+metro,17,2,Porte Dauphine
+metro,17,4,La Motte-Picquet - Grenelle
+metro,17,5,Commerce
+metro,17,6,Avenue Emile Zola
+metro,17,7,Dupleix
+metro,17,8,Passy
+metro,17,9,Ranelagh
+metro,17,11,La Muette
+metro,17,13,Rue de la Pompe
+metro,17,14,Boissiere
+metro,17,15,Trocadero
+metro,18,0,Etoile
+metro,18,1,Iena
+metro,18,3,Alma - Marceau
+metro,18,4,Miromesnil
+metro,18,5,Saint-Philippe-du-Roule
+metro,18,7,Franklin D. Roosevelt
+metro,18,8,George V
+metro,18,9,Kleber
+metro,18,10,Victor Hugo
+metro,18,11,Argentine
+metro,18,12,Charles de Gaulle - Etoile
+metro,18,14,Ternes
+metro,18,15,Courcelles
+metro,19,0,Clichy - Saint Ouen
+metro,19,1,Mairie de Clichy
+metro,19,2,Gabriel Peri
+metro,19,3,Les Agnettes
+metro,19,4,Asnieres - Gennevilliers Les Courtilles
+metro,19,5,Saint-Ouen
+metro,19,6,Mairie de Saint-Ouen
+metro,19,7,Saint-Denis - Pleyel
+metro,19,10,Garibaldi
+metro,19,11,Mairie de Saint-Ouen
+metro,19,13,Carrefour Pleyel
+metro,19,14,Saint-Denis - Porte de Paris
+metro,19,15,Basilique de Saint-Denis
+metro,20,0,Montmartre
+metro,20,1,Porte de Clignancourt
+metro,20,5,Mairie d'Aubervilliers
+metro,20,6,Porte de la Chapelle
+metro,20,7,Marx Dormoy
+metro,20,8,Front Populaire
+metro,20,9,Marcadet - Poissonniers
+metro,20,10,Simplon
+metro,20,11,Jules Joffrin
+metro,20,12,Lamarck - Caulaincourt
+metro,21,0,Lafayette
+metro,21,1,Chaussee d'Antin - La Fayette
+metro,21,2,Le Peletier
+metro,21,3,Cadet
+metro,21,4,Chateau Rouge
+metro,21,7,Barbes - Rochechouart
+metro,21,8,Gare du Nord
+metro,21,9,Gare de l'Est
+metro,21,10,Poissonniere
+metro,21,11,Chateau Landon
+metro,22,0,Buttes Chaumont
+metro,22,1,Porte de Pantin
+metro,22,2,Ourcq
+metro,22,4,Corentin Cariou
+metro,22,6,Crimee
+metro,22,8,Riquet
+metro,22,9,La Chapelle
+metro,22,10,Louis Blanc
+metro,22,11,Stalingrad
+metro,22,12,Jaures
+metro,22,13,Laumiere
+metro,22,14,Bolivar
+metro,22,15,Colonel Fabien
+metro,23,0,Belleville
+metro,23,1,Rosny-Bois-Perrier
+metro,23,2,Porte des Lilas
+metro,23,3,Mairie des Lilas
+metro,23,4,Porte de Bagnolet
+metro,23,5,Gallieni
+metro,23,6,Coteaux Beauclair
+metro,23,7,Serge Gainsbourg
+metro,23,8,Place des Fetes
+metro,23,9,Botzaris
+metro,23,10,Danube
+metro,23,11,Pre-Saint-Gervais
+metro,23,12,Romainville-Carnot
+metro,23,13,Buttes Chaumont
+metro,23,14,Jourdain
+metro,23,15,Telegraphe
+metro,24,0,Pere Lachaise
+metro,24,1,Voltaire
+metro,24,2,Charonne
+metro,24,4,Pere Lachaise
+metro,24,5,Menilmontant
+metro,24,6,Rue Saint-Maur
+metro,24,7,Philippe Auguste
+metro,24,8,Saint-Fargeau
+metro,24,9,Pelleport
+metro,24,10,Gambetta
+metro,24,12,Belleville
+metro,24,13,Couronnes
+metro,24,14,Pyrenees
+metro,25,0,Charenton
+metro,25,2,Croix de Chavaux
+metro,25,3,Mairie de Montreuil
+metro,25,4,Maisons-Alfort - Les Juilliottes
+metro,25,5,Creteil - L'Echat
+metro,25,6,Creteil - Universite
+metro,25,7,Creteil - Prefecture
+metro,25,8,Saint-Mande
+metro,25,9,Pointe du Lac
+metro,25,10,Berault
+metro,25,11,Chateau de Vincennes
+metro,25,12,Liberte
+metro,25,13,Charenton - Ecoles
+metro,25,14,Ecole Veterinaire de Maisons-Alfort
+metro,25,15,Maisons-Alfort - Stade
+metro,26,0,Ivry - Villejuif
+metro,26,3,Porte d'Ivry
+metro,26,4,Pierre et Marie Curie
+metro,26,5,Mairie d'Ivry
+metro,26,6,Le Kremlin-Bicetre
+metro,26,7,Villejuif Leo Lagrange
+metro,26,8,Villejuif Paul Vaillant-Couturier
+metro,26,9,Villejuif - Louis Aragon
+metro,26,10,Hopital Bicetre
+metro,26,11,Villejuif - Gustave Roussy
+metro,26,12,L'Hay-les-Roses
+metro,26,13,Chevilly-Larue  (Marche International )
+metro,26,14,Thiais - Orly  (Pont de Rungis )
+metro,26,15,Aeroport d'Orly
+metro,27,0,Vanves
+metro,27,2,Porte de Vanves
+metro,27,3,Barbara
+metro,27,4,Bagneux - Lucie Aubrac
+metro,27,7,Malakoff - Plateau de Vanves
+metro,27,8,Malakoff - Rue Etienne Dolet
+metro,27,9,Chatillon-Montrouge
+metro,28,0,Issy
+metro,28,2,Corentin Celton
+metro,28,3,Mairie d'Issy
+metro,28,8,Marcel Sembat
+metro,28,9,Billancourt
+metro,28,10,Pont de Sevres
+metro,29,0,Levallois
+metro,29,4,Boulogne Jean Jaures
+metro,29,5,Antony
+metro,29,8,Les Sablons
+metro,29,9,Pont de Neuilly
+metro,29,10,Esplanade de la Defense
+metro,29,11,La Defense (Grande Arche)
+metro,29,12,Porte de Champerret
+metro,29,13,Louise Michel
+metro,29,14,Anatole France
+metro,29,15,Pont de Levallois - Becon
+metro,30,0,Pereire
+metro,30,1,Porte Maillot
+metro,30,4,Wagram
+metro,30,5,Pereire
+metro,30,6,Pont Cardinet
+metro,30,7,Porte de Clichy
+metro,30,8,Brochant
+metro,30,9,Porte de Clichy
+metro,30,12,Guy Moquet
+metro,30,13,Porte de Saint-Ouen
+metro,31,0,Pigalle
+metro,31,2,Funiculaire de Montmartre
+metro,31,4,Anvers
+metro,31,5,Abbesses
+metro,31,6,Pigalle
+metro,31,7,Blanche
+metro,31,8,Trinite - d'Estienne d'Orves
+metro,31,9,Notre-Dame-de-Lorette
+metro,31,10,Saint-Georges
+metro,31,12,Rome
+metro,31,13,Place de Clichy
+metro,31,14,La Fourche
+train,1,7,0,Luxembourg
+train,1,10,0,Chatelet les Halles
+train,3,1,1,Saint-Michel Notre-Dame
+train,6,6,0,Auber
+train,9,13,0,Gare de Lyon
+train,10,9,0,Invalides
+train,14,4,0,Cite Universitaire
+train,15,12,0,Port Royal
+train,15,13,0,Denfert-Rochereau
+train,15,13,1,Denfert-Rochereau
+train,16,1,1,Nation
+train,16,2,1,Vincennes
+train,16,2,2,Fontenay-sous-Bois
+train,16,3,1,Nogent-sur-Marne
+train,16,3,2,Joinville-le-Pont
+train,16,4,1,Saint-Maur - Creteil
+train,16,5,1,Le Parc de Saint-Maur
+train,16,6,1,Champigny
+train,16,7,1,La Varenne - Chennevieres
+train,16,8,1,Sucy - Bonneuil
+train,16,8,2,Boissy-Saint-Leger
+train,17,1,1,Charles de Gaulle - Etoile
+train,17,4,1,La Defense
+train,17,4,2,La Defense
+train,17,5,1,Nanterre Prefecture
+train,17,5,2,Nanterre Universite
+train,17,5,3,Nanterre Ville
+train,17,6,1,Rueil-Malmaison
+train,17,8,1,Chatou - Croissy
+train,17,9,1,Le Vesinet - Centre
+train,17,9,2,Le Vesinet - Le Pecq
+train,17,9,3,Saint-Germain-en-Laye
+train,18,2,1,Gentilly
+train,18,2,2,Laplace
+train,18,2,3,Arcueil - Cachan
+train,18,3,1,Bagneux
+train,18,3,2,Bourg-la-Reine
+train,18,4,1,Parc de Sceaux
+train,18,4,2,La Croix de Berny
+train,18,5,1,Antony
+train,18,5,2,Fontaine Michalon
+train,18,5,3,Les Baconnets
+train,18,6,1,Massy - Verrieres
+train,18,6,2,Massy - Palaiseau
+train,18,6,3,Massy - Palaiseau
+train,18,7,1,Palaiseau
+train,18,7,2,Palaiseau - Villebon
+train,18,8,1,Lozere
+train,18,9,1,Le Guichet
+train,18,9,2,Orsay Ville
+train,18,10,1,Bures-sur-Yvette
+train,18,10,2,La Hacquiniere
+train,18,10,3,Gif-sur-Yvette
+train,18,10,4,Courcelle-sur-Yvette
+train,18,10,5,Saint-Remy-les-Chevreuse
+train,19,5,0,Saint-Ouen
+train,20,1,1,Gare de l'Est
+train,20,1,7,Rosa Parks
+train,20,4,1,Pantin
+train,20,5,1,Noisy-le-Sec
+train,20,6,1,Bondy
+train,20,7,1,Le Raincy - Villemomble - Montfermeil
+train,20,7,2,Gagny
+train,20,9,1,Le Chenay Gagny
+train,20,9,2,Le Chenay Gagny
+train,20,9,3,Chelles - Gournay
+train,20,10,1,Vaires - Torcy
+train,20,11,1,Lagny - Thorigny
+train,20,13,1,Esbly
+train,20,14,1,Meaux
+train,20,15,1,Trilport
+train,20,15,2,Changis - Saint-Jean
+train,20,15,3,Isles - Armentieres - Congis
+train,20,15,4,Nanteuil - Saacy
+train,20,16,1,Lizy-sur-Ourcq
+train,20,16,2,Crouy-sur-Ourcq
+train,20,16,3,La Ferte-sous-Jouarre
+train,20,16,4,Nanteuil - Saacy
+train,21,5,1,Rosny Bois Perrier
+train,21,5,2,Rosny-sous-Bois
+train,21,5,3,Val de Fontenay
+train,21,6,1,Nogent - Le Perreux
+train,21,7,1,Les Boullereaux Champigny
+train,21,7,2,Les Boullereaux Champigny
+train,21,8,1,Villiers-sur-Marne - Le Plessis-Trevise
+train,21,9,1,Les Yvris Noisy-le-Grand
+train,21,10,1,Emerainville - Pontault-Combault
+train,21,10,2,Roissy-en-Brie
+train,21,11,1,Ozoir-la-Ferriere
+train,21,12,1,Gretz-Armainvilliers
+train,21,12,2,Tournan
+train,21,15,1,Marles-en-Brie
+train,21,15,2,Mortcerf
+train,21,15,3,Guerard - La Celle-sur-Morin
+train,21,15,4,Faremoutiers - Pommeuse
+train,21,15,5,Mouroux
+train,21,15,6,Verneuil-l'Etang
+train,21,15,7,Mormant
+train,21,16,1,Coulommiers
+train,21,16,2,Gare de Chailly Boissy le Chatel
+train,21,16,3,Saint-Simeon
+train,21,16,5,Nangis
+train,21,17,1,Longueville
+train,21,17,2,Sainte-Colombe Septveilles
+train,21,17,3,Champbenoist Poigny
+train,21,17,4,Provins
+train,21,17,5,La Ferte-Gaucher
+train,22,9,0,Gare du Nord
+train,23,13,2,Couilly - Saint-Germain - Quincy
+train,23,13,3,Montry - Conde
+train,23,14,1,Villiers Montbarbin
+train,23,14,2,Crecy-la-Chapelle
+train,26,5,1,Val de Fontenay
+train,26,6,1,Neuilly-Plaisance
+train,26,6,2,Bry-sur-Marne
+train,26,7,1,Noisy-le-Grand - Mont d'Est
+train,26,8,1,Noisy - Champs
+train,26,10,1,Noisiel
+train,26,10,2,Lognes
+train,26,10,3,Torcy
+train,26,11,1,Bussy-Saint-Georges
+train,26,12,1,Val d'Europe
+train,26,13,1,Marne-la-Vallee Chessy
+train,26,13,2,Marne-la-Vallee Chessy
+train,28,4,1,Sceaux
+train,28,4,2,Fontenay-aux-Roses
+train,28,4,3,Robinson
+train,29,7,1,Aeroport d'Orly
+train,30,1,1,Gare Saint-Lazare
+train,30,3,1,Pont Cardinet
+train,30,4,1,Clichy - Levallois
+train,30,4,2,Asnieres-sur-Seine
+train,30,4,3,Becon les Bruyeres
+train,30,4,4,Courbevoie
+train,30,4,5,La Defense
+train,30,4,8,La Defense
+train,30,5,1,Puteaux
+train,30,5,2,Suresnes Mont Valerien
+train,30,7,1,Le Val d'Or
+train,30,7,2,Saint-Cloud
+train,30,7,3,Garches - Marnes-la-Coquette
+train,30,8,1,Vaucresson
+train,30,9,1,La Celle-Saint-Cloud
+train,30,9,2,Bougival
+train,30,9,3,Louveciennes
+train,30,9,4,Marly-le-Roi
+train,30,10,1,L'Etang-la-Ville
+train,30,10,2,Saint-Nom-la-Breteche Foret de Marly
+train,31,7,1,Sevres - Ville-d'Avray
+train,31,7,2,Chaville Rive Droite
+train,31,7,3,Viroflay Rive Droite
+train,31,8,1,Montreuil
+train,31,8,2,Versailles Rive Droite
+train,32,5,1,Les Vallees
+train,32,5,2,La Garenne-Colombes
+train,32,5,4,Nanterre Universite
+train,32,5,11,Nanterre-La-Folie
+train,32,7,1,Houilles - Carrieres-sur-Seine
+train,32,7,2,Sartrouville
+train,32,9,1,Maisons-Laffitte
+train,32,10,1,Acheres Grand Cormier
+train,32,10,2,Poissy
+train,32,11,1,Villennes-sur-Seine
+train,32,12,1,Vernouillet - Verneuil
+train,32,12,2,Les Clairieres de Verneuil
+train,32,13,1,Les Mureaux
+train,32,13,2,Aubergenville Elisabethville
+train,32,14,1,Epone - Mezieres
+train,32,15,1,Mantes Station
+train,32,15,2,Mantes-la-Jolie
+train,32,16,1,Mantes Station
+train,32,16,2,Mantes-la-Jolie
+train,32,16,3,Rosny-sur-Seine
+train,32,16,4,Bonnieres
+train,33,10,1,Acheres Ville
+train,33,11,1,Neuville Universite
+train,33,11,2,Cergy Prefecture
+train,33,12,1,Cergy Saint-Christophe
+train,33,12,2,Cergy le Haut
+train,35,4,1,Bois-Colombes
+train,35,5,1,Colombes
+train,35,5,2,Le Stade
+train,35,6,1,Argenteuil
+train,35,8,1,Val d'Argenteuil
+train,35,8,2,Cormeilles-en-Parisis
+train,35,9,1,La Frette - Montigny
+train,35,9,2,Herblay
+train,35,10,1,Conflans-Sainte-Honorine
+train,35,10,2,Conflans Fin d'Oise
+train,35,11,1,Maurecourt
+train,35,11,2,Andresy
+train,35,11,3,Chanteloup-les-Vignes
+train,35,12,1,Triel-sur-Seine
+train,35,12,2,Vaux-sur-Seine
+train,35,13,1,Thun le Paradis
+train,35,13,2,Meulan - Hardricourt
+train,35,14,1,Juziers
+train,35,14,2,Gargenville
+train,35,15,1,Issou - Porcheville
+train,35,15,2,Limay
+train,35,16,2,Breval
+train,40,1,1,Gare de Lyon
+train,40,1,3,Paris-Bercy Bourgogne - Pays d'Auvergne
+train,40,5,1,Maisons-Alfort - Alfortville
+train,40,5,2,Le Vert de Maisons
+train,40,6,2,Creteil Pompadour
+train,40,7,1,Villeneuve Triage
+train,40,8,1,Villeneuve-Saint-Georges
+train,40,9,1,Vigneux-sur-Seine
+train,40,9,2,Juvisy
+train,40,10,1,Viry-Chatillon
+train,40,10,2,Ris-Orangis
+train,40,11,1,Grand Bourg
+train,40,11,2,Evry - Val de Seine
+train,40,12,1,Corbeil-Essonnes
+train,40,12,2,Moulin Galant
+train,40,12,3,Mennecy
+train,40,13,1,Ballancourt
+train,40,14,1,La Ferte-Alais
+train,40,16,1,Boutigny
+train,40,16,2,Maisse
+train,40,17,1,Buno - Gironville
+train,40,17,2,Boigneville
+train,40,17,4,Boigneville
+train,41,0,1,Saint-Michel Notre-Dame
+train,41,0,2,Musee d'Orsay
+train,41,1,1,Gare d'Austerlitz
+train,41,3,1,Bibliotheque Francois Mitterrand
+train,41,4,1,Ivry-sur-Seine
+train,41,4,2,Vitry-sur-Seine
+train,41,5,1,Les Ardoines
+train,41,5,2,Choisy-le-Roi
+train,41,7,1,Villeneuve-le-Roi
+train,41,8,1,Ablon
+train,41,9,1,Athis-Mons
+train,42,9,1,Savigny-sur-Orge
+train,42,9,3,Epinay-sur-Orge
+train,42,10,1,Sainte-Genevieve-des-Bois
+train,42,11,1,Saint-Michel-sur-Orge
+train,42,12,1,Bretigny
+train,42,12,3,Marolles-en-Hurepoix
+train,42,13,1,Bouray
+train,42,13,2,Lardy
+train,42,14,1,Gare de Chamarande
+train,42,14,2,Etrechy
+train,42,15,1,Etampes
+train,42,15,2,Saint-Martin d'Etampes
+train,42,16,1,Etampes
+train,42,16,2,Saint-Martin d'Etampes
+train,42,17,1,Guillerval
+train,42,17,2,Monnerville
+train,42,17,3,Angerville
+train,43,9,1,Montgeron - Crosne
+train,43,9,2,Montgeron - Crosne
+train,43,9,3,Yerres
+train,43,10,1,Brunoy
+train,43,10,2,Brunoy
+train,43,11,1,Boussy-Saint-Antoine
+train,43,11,2,Combs-la-Ville - Quincy
+train,43,12,1,Lieusaint - Moissy
+train,43,13,1,Savigny-le-Temple - Nandy
+train,43,13,2,Cesson
+train,43,15,1,Le Mee
+train,43,15,2,Melun
+train,43,16,1,Livry-sur-Seine
+train,43,16,2,Chartrettes
+train,43,16,3,Fontaine-le-Port
+train,43,17,1,Hericy
+train,43,17,2,Vulaines-sur-Seine - Samoreau
+train,43,17,3,Champagne-sur-Seine
+train,43,17,4,Vernou-sur-Seine
+train,43,17,5,La Grande-Paroisse
+train,44,12,1,Essonnes Robinson
+train,44,12,2,Villabe
+train,44,13,1,Le Plessis Chenet
+train,44,13,2,Le Coudray-Montceaux
+train,44,13,3,Saint-Fargeau
+train,44,14,1,Ponthierry - Pringy
+train,44,14,2,Boissise-le-Roi
+train,44,15,1,Vosves
+train,44,16,1,Bois-le-Roi
+train,44,16,2,Le Coudray-Montceaux
+train,44,17,1,Fontainebleau - Avon
+train,44,17,2,Thomery
+train,44,17,3,Moret - Veneux-les-Sablons
+train,44,17,4,Montigny-sur-Loing
+train,44,17,5,Bourron-Marlotte - Grez
+train,44,17,6,Nemours-Saint-Pierre
+train,44,17,7,Bagneaux-sur-Loing
+train,44,17,8,Souppes - Chateau-Landon
+train,44,17,9,Saint-Mammes
+train,44,17,10,Montereau
+train,45,10,1,Grigny Centre
+train,45,11,1,Orangis Bois de l'Epine
+train,45,11,2,Evry - Courcouronnes
+train,45,12,2,Le Bras de Fer
+train,50,0,1,Haussmann Saint-Lazare
+train,50,1,1,Gare du Nord
+train,50,1,6,Magenta
+train,50,4,1,Stade de France Saint-Denis
+train,50,5,1,Saint-Denis
+train,50,5,2,Epinay - Villetaneuse
+train,50,5,4,Saint-Denis
+train,50,6,1,La Barre Ormesson
+train,50,7,1,Enghien-les-Bains
+train,50,7,2,Champ de Courses d'Enghien
+train,50,7,3,Champ de Courses d'Enghien
+train,50,8,1,Ermont - Eaubonne
+train,50,8,3,Gros Noyer Saint-Prix
+train,50,8,4,Ermont Halte
+train,50,9,1,Saint-Leu-la-Foret
+train,50,9,2,Vaucelles
+train,50,9,3,Taverny
+train,50,10,1,Bessancourt
+train,50,10,2,Frepillon
+train,50,10,3,Mery-sur-Oise
+train,50,11,1,Meriel
+train,50,11,2,Valmondois
+train,50,12,1,L'Isle-Adam - Parmain
+train,50,12,2,Champagne-sur-Oise
+train,50,12,3,Persan - Beaumont
+train,50,12,4,Persan - Beaumont
+train,50,12,5,Bruyeres-sur-Oise
+train,51,4,1,La Plaine Stade de France
+train,51,4,2,La Courneuve - Aubervilliers
+train,51,4,3,La Courneuve - Aubervilliers
+train,51,4,5,La Plaine Stade de France
+train,51,5,1,Le Bourget
+train,51,5,2,Le Bourget
+train,51,7,1,Drancy
+train,51,7,2,Le Blanc-Mesnil
+train,51,8,1,Aulnay-sous-Bois
+train,51,9,1,Sevran - Livry
+train,51,9,2,Sevran - Livry
+train,51,9,3,Vert Galant
+train,51,10,1,Villeparisis - Mitry-le-Neuf
+train,51,11,1,Mitry - Claye
+train,51,11,2,Mitry - Claye
+train,51,11,3,Compans
+train,51,12,1,Thieux - Nantouillet
+train,51,12,2,Dammartin - Juilly - Saint-Mard
+train,52,6,1,Pierrefitte - Stains
+train,52,7,1,Garges - Sarcelles
+train,52,8,1,Villiers-le-Bel - Gonesse - Arnouville
+train,52,10,1,Goussainville
+train,52,10,2,Les Noues
+train,52,10,3,Louvres
+train,52,11,1,Survilliers - Fosses
+train,53,6,1,Deuil - Montmagny
+train,53,7,1,Groslay
+train,53,8,1,Sarcelles - Saint-Brice
+train,53,9,1,Ecouen - Ezanville
+train,53,9,2,Domont
+train,53,10,1,Bouffemont - Moisselles
+train,53,10,2,Montsoult - Maffliers
+train,53,11,1,Villaines
+train,53,11,2,Belloy - Saint-Martin
+train,53,11,3,Viarmes
+train,53,11,4,Seugy
+train,53,11,5,Luzarches
+train,54,8,1,Cernay
+train,54,9,1,Franconville - Le Plessis-Bouchard
+train,54,9,2,Montigny - Beauchamp
+train,54,10,1,Pierrelaye
+train,54,11,1,Saint-Ouen-l'Aumone Liesse
+train,54,11,2,Pontoise
+train,54,11,6,Saint-Ouen-l'Aumone
+train,54,12,1,Osny
+train,54,12,2,Boissy-l'Aillerie
+train,54,15,1,Montgeroult - Courcelles
+train,54,15,2,Us
+train,54,15,3,Santeuil - Le Perchay
+train,54,15,4,Chars
+train,55,0,1,Neuilly Porte Maillot
+train,55,0,2,Avenue Foch
+train,55,0,3,Avenue Henri Martin
+train,55,0,4,Boulainvilliers
+train,55,0,5,Avenue du President Kennedy Maison de Radio France
+train,55,0,12,Neuilly Porte Maillot
+train,55,1,1,Pereire Levallois
+train,55,2,1,Porte de Clichy
+train,55,3,1,Saint-Ouen
+train,55,4,1,Les Gresillons
+train,55,5,1,Gennevilliers
+train,55,6,1,Epinay-sur-Seine
+train,55,7,1,Saint-Gratien
+train,56,11,1,Gare Epluches
+train,56,11,2,Pont Petit
+train,56,11,3,Chaponval
+train,56,11,4,Auvers-sur-Oise
+train,57,11,1,Presles - Courcelles
+train,57,12,1,Nointel - Mours
+train,60,1,1,Gare Montparnasse
+train,60,4,1,Vanves - Malakoff
+train,60,4,2,Clamart
+train,60,5,1,Meudon
+train,60,5,2,Bellevue
+train,60,5,3,Sevres Rive Gauche
+train,60,6,1,Chaville Rive Gauche
+train,60,6,2,Viroflay Rive Gauche
+train,60,6,3,Viroflay Rive Gauche
+train,60,7,1,Versailles Chantiers
+train,60,10,1,Saint-Cyr
+train,60,11,1,Saint-Quentin en Yvelines - Montigny-le-Bretonneux
+train,60,11,2,Trappes
+train,60,12,1,La Verriere
+train,60,12,2,La Verriere
+train,60,12,3,Coignieres
+train,60,13,1,Les Essarts-le-Roi
+train,60,14,1,Le Perray
+train,60,14,2,Rambouillet
+train,60,15,1,Gazeran
+train,61,10,1,Fontenay-le-Fleury
+train,61,11,1,Villepreux - Les Clayes
+train,61,12,1,Plaisir - Les Clayes
+train,61,12,2,Plaisir - Grignon
+train,61,13,1,Beynes
+train,61,13,2,Mareil-sur-Mauldre
+train,61,13,3,Maule
+train,61,13,4,Nezel - Aulnay
+train,61,15,1,Gare de Villiers Neauphle Pontchartrain
+train,61,15,2,Montfort-l'Amaury - Mere
+train,61,15,3,Garancieres - La Queue
+train,61,15,4,Orgerus - Behoust
+train,61,15,5,Tacoignieres - Richebourg
+train,61,16,1,Houdan
+train,63,7,1,Porchefontaine
+train,63,7,2,Versailles Chateau Rive Gauche
+train,64,0,2,Pont de l'Alma
+train,64,0,4,Invalides
+train,64,1,1,Champ de Mars Tour Eiffel
+train,64,2,1,Javel
+train,64,3,1,Pont du Garigliano - Hopital Europeen G. Pompidou
+train,64,4,1,Issy - Val de Seine
+train,64,5,1,Issy
+train,64,5,2,Meudon Val Fleury
+train,64,6,1,Chaville - Velizy
+train,65,8,1,Jouy-en-Josas
+train,65,8,2,Petit Jouy Les Loges
+train,65,9,1,Bievres
+train,65,9,2,Vauboyen
+train,65,10,1,Igny
+train,65,11,1,Massy - Palaiseau
+train,70,9,1,Sevran Beaudottes
+train,70,9,2,Sevran Beaudottes
+train,70,9,3,Parc des Expositions
+train,70,9,5,Villepinte
+train,70,10,1,Aeroport CDG 1 (Terminal 3) - RER
+train,70,10,3,Aeroport CDG 1 (Terminal 3) - RER
+train,70,10,4,Aeroport Charles de Gaulle 2 (Terminal 2)
+train,72,7,1,Sannois
+train,73,11,1,Eragny - Neuville
+train,73,11,2,Saint-Ouen-l'Aumone Quartier de l'Eglise
+train,75,7,1,Les Saules
+train,75,7,2,Orly Ville
+train,75,9,1,Pont de Rungis Aeroport d'Orly
+train,75,9,2,Rungis la Fraternelle
+train,75,10,1,Chemin d'Antony
+train,75,12,1,Massy - Verrieres
+train,76,12,1,La Norville - Saint-Germain-les-Arpajon
+train,76,12,2,Arpajon
+train,76,12,3,Egly
+train,76,13,1,Breuillet - Bruyeres-le-Chatel
+train,76,13,2,Breuillet Village
+train,76,13,3,Saint-Cheron
+train,76,14,1,Sermaise
+train,76,15,1,Dourdan
+train,76,15,2,Dourdan la Foret
+tram,0,0,1,Bobigny - Pablo Picasso
+tram,0,0,2,Maryse Bastie
+tram,0,0,3,Avenue de France
+tram,0,0,4,Baron Le Roy
+tram,0,0,5,Porte de Charenton
+tram,0,0,6,Porte Doree
+tram,0,0,7,Montempoivre
+tram,0,0,8,Alexandra David-Neel
+tram,0,0,9,Place de la Logistique
+tram,0,0,10,La Croix de Berny
+tram,0,0,11,La Croix de Berny
+tram,0,0,12,Robert Schuman (Parc Silic Centre)
+tram,0,0,13,La Fraternelle
+tram,0,0,14,Marche de Saint-Denis
+tram,0,0,15,Basilique de Saint-Denis
+tram,0,1,0,Caroline Aigle (Orlyfret)
+tram,0,1,1,Coeur d'Orly
+tram,0,1,2,Aeroport d'Orly (Terminal 4)
+tram,0,1,3,La Courneuve - Six Routes
+tram,0,1,4,LaVallee
+tram,0,1,5,LaVallee
+tram,0,1,6,Marie De Miribel
+tram,0,1,7,Danton
+tram,0,1,8,Porte de Bagnolet
+tram,0,1,9,Maurice Lachatre
+tram,0,1,10,Severine
+tram,0,1,11,Hopital Avicenne
+tram,0,1,12,Adrienne Bolland
+tram,0,1,13,Escadrille Normandie-Niemen
+tram,0,1,14,La Ferme
+tram,0,1,15,Liberation
+tram,0,2,0,Hopital Robert Debre
+tram,0,2,2,Butte du Chapeau Rouge
+tram,0,2,4,Porte de Pantin - Parc de la Villette
+tram,0,2,6,Delphine Seyrig
+tram,0,2,8,Ella Fitzgerald
+tram,0,2,9,Theatre La Piscine
+tram,0,2,10,Porte de la Villette (Cite des Sciences et de l'industrie)
+tram,0,2,12,Canal Saint-Denis
+tram,0,2,14,Rosa Parks
+tram,0,3,0,Porte d'Aubervilliers
+tram,0,3,2,Colette Besson
+tram,0,3,3,Les Peintres
+tram,0,3,4,Porte de la Chapelle
+tram,0,3,6,Porte de Montreuil
+tram,0,3,8,Porte de Vincennes
+tram,0,3,12,Cite-Jardin
+tram,0,3,13,Cite-Jardin
+tram,0,4,6,Vallee aux Loups
+tram,0,4,7,Vallee aux Loups
+tram,0,5,0,Malabry
+tram,0,5,1,Malabry
+tram,0,5,10,Noveos
+tram,0,5,11,Noveos
+tram,0,6,0,Les Fauvelles
+tram,0,6,1,Charlebourg
+tram,0,6,2,Jacqueline Auriol
+tram,0,6,3,Victor Basch
+tram,0,6,4,Parc Pierre Lagravere
+tram,0,6,5,Parc des Sports
+tram,0,6,6,Puteaux
+tram,0,6,8,Suresnes Longchamp
+tram,0,6,9,Les Coteaux
+tram,0,6,10,Les Milons
+tram,0,6,11,Parc de Saint-Cloud
+tram,0,6,12,Musee de Sevres
+tram,0,6,13,Brimborion
+tram,0,6,14,Meudon-sur-Seine
+tram,0,6,15,Les Moulineaux
+tram,0,7,0,Jacques-Henri Lartigue
+tram,0,7,1,Issy - Val de Seine
+tram,0,7,8,Hopital Beclere
+tram,0,7,9,Hopital Beclere
+tram,0,7,11,Faubourg de l'Arche
+tram,0,7,12,La Defense (Grande Arche)
+tram,0,8,2,Jardin Parisien
+tram,0,8,3,Jardin Parisien
+tram,0,13,0,Porte d'Ivry
+tram,0,17,0,Gilbert Bonnemaison
+tram,0,17,1,Cesar
+tram,0,17,4,Delaunay - Belleville
+tram,0,17,12,Saint-Denis - Porte de Paris
+tram,0,18,0,Rose Bertin
+tram,0,18,3,Epinay-sur-Seine
+tram,0,18,7,Blumenthal
+tram,0,19,4,Pierre de Geyter
+tram,0,20,5,Saint-Denis
+tram,0,20,7,Auguste Delaune
+tram,0,20,8,Les Mobiles
+tram,0,20,10,Pablo Neruda
+tram,0,20,12,Pont de Bondy
+tram,0,20,13,Petit Noisy
+tram,0,20,14,Gare de Noisy-le-Sec
+tram,0,21,11,Lacepede
+tram,0,21,12,Jean Vilar
+tram,0,21,15,Paul Eluard
+tram,0,22,11,Les Beatus
+tram,0,25,9,Pave Blanc
+tram,0,25,11,Georges Pompidou
+tram,0,25,13,Georges Millandy
+tram,0,25,15,Meudon-la-Foret
+tram,0,26,1,Velizy 2
+tram,0,26,3,Diane Arbus - Porte des Poissonniers
+tram,0,26,4,Porte de Clignancourt
+tram,0,26,5,Angelique Compoint - Porte de Montmartre
+tram,0,26,6,Porte de Saint-Ouen
+tram,0,26,7,Epinettes - Pouchet
+tram,0,26,8,Honore De Balzac
+tram,0,26,9,Porte de Clichy - Tribunal de Paris
+tram,0,26,11,L'Onde (Maison des Arts)
+tram,0,26,13,Robert Wagner
+tram,0,28,10,L'Ile-Saint-Denis
+tram,0,28,11,Mairie de Villeneuve-la-Garenne
+tram,0,28,12,La Noue
+tram,0,28,13,Chemin des Reniers
+tram,0,28,14,Parc des Chanteraines
+tram,0,28,15,Gare de Gennevilliers
+tram,0,29,0,Timbaud
+tram,0,29,1,Le Village
+tram,0,29,3,Le Luth
+tram,0,30,4,Marche de Saint-Denis
+tram,0,31,1,Baudelaire
+tram,0,31,2,Roger Semat
+tram,0,31,3,Guynemer
+tram,0,31,4,Petit Pierrefitte
+tram,0,31,5,Joncherolles
+tram,0,31,6,Suzanne Valadon
+tram,0,31,7,Mairie de Pierrefitte
+tram,0,31,8,Alcide d'Orbigny
+tram,0,31,9,Jacques Prevert
+tram,0,31,10,Butte Pinson (Parc Regional)
+tram,0,31,11,Les Cholettes
+tram,0,31,12,Les Flanades
+tram,0,31,13,Paul Valery
+tram,0,31,14,Locheres
+tram,1,2,0,Porte de Versailles - Parc des Expositions
+tram,1,2,2,Porte d'Issy
+tram,1,2,3,Suzanne Lenglen
+tram,1,2,5,La Courneuve - Six Routes
+tram,1,2,7,Porte de Versailles - Parc des Expositions
+tram,1,3,11,Henri Farman
+tram,1,4,9,Jean Rostand
+tram,1,8,7,Viroflay - Rive Gauche
+tram,1,10,0,Saint-Denis
+tram,1,10,4,Asnieres - Quatre Routes
+tram,1,10,8,Basilique de Saint-Denis
+tram,1,10,9,Basilique de Saint-Denis
+tram,1,10,12,Chemin des Reniers
+tram,1,10,13,Pont du Garigliano
+tram,1,10,14,Balard
+tram,1,10,15,Desnouettes
+tram,1,11,0,Porte de Versailles - Parc des Expositions
+tram,1,11,1,Georges Brassens
+tram,1,11,2,Porte de Vanves
+tram,1,11,3,Didot
+tram,1,11,4,Jean Moulin
+tram,1,11,5,Porte d'Orleans
+tram,1,11,6,Montsouris
+tram,1,11,7,Cite Universitaire
+tram,1,11,8,Stade Charlety - Porte de Gentilly
+tram,1,11,9,Poterne des Peupliers
+tram,1,11,10,Porte d'Italie
+tram,1,11,11,Porte de Choisy
+tram,1,11,12,Porte d'Ivry
+tram,1,11,13,Saint-Denis
+tram,1,11,14,Gaston Roulaud
+tram,1,11,15,Gaston Roulaud
+tram,1,12,0,Hopital Avicenne
+tram,1,12,1,Hopital Avicenne
+tram,1,12,2,Hopital Delafontaine
+tram,1,12,3,Hopital Delafontaine
+tram,1,12,6,Hotel de Ville de la Courneuve
+tram,1,12,7,Hotel de Ville de la Courneuve
+tram,1,12,10,L'Ile-Saint-Denis
+tram,1,12,11,L'Ile-Saint-Denis
+tram,1,12,12,La Courneuve - 8 Mai 1945
+tram,1,12,13,La Courneuve - 8 Mai 1945
+tram,1,12,14,La Courneuve - Six Routes
+tram,1,13,2,La Noue
+tram,1,13,3,La Noue
+tram,1,13,4,Le Luth
+tram,1,13,5,Le Luth
+tram,1,13,6,Les Courtilles
+tram,1,13,7,Les Courtilles
+tram,1,13,8,Le Village
+tram,1,13,9,Le Village
+tram,1,13,12,Mairie de Villeneuve-la-Garenne
+tram,1,13,13,Mairie de Villeneuve-la-Garenne
+tram,1,13,14,Marche de Saint-Denis
+tram,1,13,15,Marche de Saint-Denis
+tram,1,14,0,Maurice Lachatre
+tram,1,14,1,Maurice Lachatre
+tram,1,14,2,Parc des Chanteraines
+tram,1,14,3,Parc des Chanteraines
+tram,1,14,8,Stade Geo Andre
+tram,1,14,9,Stade Geo Andre
+tram,1,14,10,Theatre Gerard Philipe
+tram,1,14,11,Theatre Gerard Philipe
+tram,1,14,12,Timbaud
+tram,1,14,13,Timbaud
+tram,1,15,3,Pont du Garigliano
+tram,1,16,7,La Courneuve - 8 Mai 1945
+tram,1,16,9,Saint-Denis
+tram,1,16,13,Hopital Delafontaine
+tram,1,17,6,Robert Wagner
+tram,1,17,9,Les Courtilles
+tram,1,28,14,Aeroport d'Orly (Terminal 4)
+tram,1,28,15,Aeroport d'Orly (Terminal 4)
+tram,1,29,0,Auguste Perret (Cimetiere Parisien)
+tram,1,29,1,Auguste Perret (Cimetiere Parisien)
+tram,1,29,2,Bretagne
+tram,1,29,3,Bretagne
+tram,1,29,4,Chatillon - Montrouge
+tram,1,29,5,Caroline Aigle (Orlyfret)
+tram,1,29,6,Vauban
+tram,1,29,7,Coeur d'Orly
+tram,1,29,8,Centre de Chatillon
+tram,1,29,9,Domaine Cherioux
+tram,1,29,10,Parc Andre Malraux
+tram,1,29,11,Helene Boucher (Orlytech)
+tram,1,29,12,La Belle Epine
+tram,1,29,13,Division Leclerc
+tram,1,29,14,La Fraternelle
+tram,1,29,15,Soleil Levant
+tram,1,30,0,Lamartine
+tram,1,30,1,Hopital Beclere
+tram,1,30,2,Moulin Vert
+tram,1,30,3,Mail de la Plaine
+tram,1,30,4,Place de la Logistique
+tram,1,30,5,Place de la Logistique
+tram,1,30,6,Porte de l'Essonne
+tram,1,30,7,Porte de l'Essonne
+tram,1,30,8,Porte de Rungis
+tram,1,30,9,Porte de Rungis
+tram,1,30,10,Chevilly-Larue
+tram,1,30,11,Chevilly-Larue
+tram,1,30,12,Robert Schuman (Parc Silic Centre)
+tram,1,30,13,Robert Schuman (Parc Silic Centre)
+tram,1,30,14,Saarinen
+tram,1,30,15,Saarinen
+tram,1,31,0,Villejuif - Louis Aragon
+tram,1,31,1,Villejuif - Louis Aragon
+tram,20,6,4,Bondy
+tram,22,6,1,Remise a Jorelle
+tram,22,7,1,Les Coquetiers
+tram,22,7,2,Allee de la Tour-Rendez-vous
+tram,22,7,3,Les Pavillons-sous-Bois
+tram,22,8,1,Gargan
+tram,22,8,2,Lycee Henri Sellier
+tram,22,8,3,Republique - Marx Dormoy
+tram,22,8,4,Leon Blum
+tram,22,8,5,Maurice Audin
+tram,22,8,6,Clichy-sous-Bois - Mairie
+tram,22,8,7,Romain Rolland
+tram,22,8,8,Clichy - Montfermeil
+tram,22,8,9,Notre-Dame-des-Anges
+tram,22,8,10,Arboretum
+tram,22,8,11,Hopital de Montfermeil
+tram,22,9,1,L'Abbaye
+tram,22,9,2,Freinville Sevran
+tram,30,10,5,Saint-Nom-la-Breteche Foret de Marly
+tram,36,7,1,Saint-Germain-en-Laye
+tram,36,8,2,Camp des Loges
+tram,36,9,9,Mareil-Marly
+tram,36,9,10,Fourqueux - Bel Air
+tram,36,9,11,Lisiere Pereire
+tram,36,10,3,Bailly
+tram,36,10,7,Noisy-le-Roi
+tram,36,10,8,L'Etang - Les Sablons
+tram,36,11,1,Les Portes de Saint-Cyr
+tram,36,11,2,Allee Royale
+tram,42,9,9,Epinay-sur-Orge
+tram,50,5,7,Epinay - Villetaneuse
+tram,50,5,8,Epinay - Villetaneuse
+tram,50,5,9,Villetaneuse Universite
+tram,50,5,10,Villetaneuse Universite
+tram,51,5,4,Le Bourget
+tram,51,5,5,Le Bourget
+tram,51,5,6,Dugny - La Courneuve
+tram,51,5,7,Dugny - La Courneuve
+tram,51,6,1,Stains la Cerisaie
+tram,51,6,2,Stains la Cerisaie
+tram,51,8,6,Aulnay-sous-Bois
+tram,51,9,4,Rougemont Chanteloup
+tram,52,6,4,Pierrefitte - Stains
+tram,52,6,5,Pierrefitte - Stains
+tram,55,6,4,Epinay-sur-Seine
+tram,55,6,5,Epinay-sur-Seine
+tram,60,10,4,Saint-Cyr
+tram,64,0,1,Porte de Vincennes
+tram,64,0,4,Bobigny - Pablo Picasso
+tram,64,0,11,Alexandra David-Neel
+tram,64,0,12,Montempoivre
+tram,64,0,13,Porte Doree
+tram,64,0,14,Porte de Charenton
+tram,64,0,15,Baron Le Roy
+tram,64,1,0,Avenue de France
+tram,64,1,1,Maryse Bastie
+tram,64,1,3,Porte de l'Essonne
+tram,64,1,4,Aeroport d'Orly (Terminal 4)
+tram,64,1,5,Porte de Montreuil
+tram,64,1,6,Caroline Aigle (Orlyfret)
+tram,64,1,7,Marie De Miribel
+tram,64,1,8,La Fraternelle
+tram,64,1,9,Porte de Bagnolet
+tram,64,1,10,Saarinen
+tram,64,1,11,Severine
+tram,64,1,12,Place de la Logistique
+tram,64,1,13,Adrienne Bolland
+tram,64,1,14,Chevilly-Larue
+tram,64,1,15,Porte des Lilas
+tram,64,2,0,Bretagne
+tram,64,2,1,Hopital Robert Debre
+tram,64,2,2,Liberation
+tram,64,2,3,Butte du Chapeau Rouge
+tram,64,2,4,Escadrille Normandie-Niemen
+tram,64,2,5,Porte de Pantin - Parc de la Villette
+tram,64,2,6,Hopital Avicenne
+tram,64,2,7,Delphine Seyrig
+tram,64,2,8,Maurice Lachatre
+tram,64,2,9,Ella Fitzgerald
+tram,64,2,10,Danton
+tram,64,2,11,Porte de la Villette (Cite des Sciences et de l'industrie)
+tram,64,2,12,Hotel de Ville de la Courneuve
+tram,64,2,13,Canal Saint-Denis
+tram,64,2,14,Cosmonautes
+tram,64,2,15,Rosa Parks
+tram,64,3,0,Cimetiere de Saint-Denis
+tram,64,3,1,Porte d'Aubervilliers
+tram,64,3,2,Marche de Saint-Denis
+tram,64,3,3,Colette Besson
+tram,64,3,4,Saint-Denis
+tram,64,3,5,Porte de l'Essonne
+tram,64,3,7,Porte de la Chapelle
+tram,64,3,12,Porte de Vincennes
+tram,64,5,9,Pont de Bezons
+tram,64,5,10,Parc Pierre Lagravere
+tram,64,5,11,Victor Basch
+tram,64,5,12,Jacqueline Auriol
+tram,64,5,13,Charlebourg
+tram,64,5,14,Les Fauvelles
+tram,64,5,15,Faubourg de l'Arche
+tram,64,6,5,La Defense (Grande Arche)
+tram,64,12,9,La Defense (Grande Arche)
+tram,64,12,10,Puteaux
+tram,64,12,11,Belvedere
+tram,64,12,12,Suresnes Longchamp
+tram,64,12,13,Les Coteaux
+tram,64,12,14,Les Milons
+tram,64,12,15,Parc de Saint-Cloud
+tram,64,13,0,Musee de Sevres
+tram,64,13,1,Brimborion
+tram,64,13,2,Meudon-sur-Seine
+tram,64,13,3,Les Moulineaux
+tram,64,13,4,Jacques-Henri Lartigue
+tram,64,13,5,Issy - Val de Seine
+tram,64,17,8,Rose Bertin
+tram,64,18,1,Saint-Denis
+tram,64,18,5,Villetaneuse Universite
+tram,64,18,8,Gilbert Bonnemaison
+tram,64,18,10,Les Beatus
+tram,64,18,14,Epinay - Orgemont
+tram,64,19,0,Paul Eluard
+tram,64,19,2,Pierre de Geyter
+tram,64,19,6,Pablo Neruda
+tram,64,19,9,Lacepede
+tram,64,19,11,Les Mobiles
+tram,64,19,15,Epinay - Orgemont
+tram,64,20,1,Delaunay - Belleville
+tram,64,20,6,Auguste Delaune
+tram,64,20,7,Jean Vilar
+tram,64,20,15,Pont de Bondy
+tram,64,21,0,Petit Noisy
+tram,64,21,4,Blumenthal
+tram,64,22,1,Epinay-sur-Seine
+tram,64,22,7,Villetaneuse Universite
+tram,64,22,10,Cesar
+tram,64,25,10,Pave Blanc
+tram,64,25,12,Georges Pompidou
+tram,64,25,14,Georges Millandy
+tram,64,26,0,Meudon-la-Foret
+tram,64,26,2,Velizy 2
+tram,64,26,4,Dewoitine
+tram,64,26,6,Inovel Parc Nord
+tram,64,26,8,Louvois
+tram,64,26,12,L'Onde (Maison des Arts)
+tram,64,26,13,Porte de Clichy - Tribunal de Paris
+tram,64,26,14,Honore De Balzac
+tram,64,26,15,Epinettes - Pouchet
+tram,64,27,0,Porte de Saint-Ouen
+tram,64,27,1,Angelique Compoint - Porte de Montmartre
+tram,64,27,2,Porte de Clignancourt
+tram,64,27,3,Diane Arbus - Porte des Poissonniers
+tram,64,28,10,Garges - Sarcelles
+tram,64,28,12,Locheres
+tram,64,28,13,Paul Valery
+tram,64,28,14,Les Flanades
+tram,64,28,15,Les Cholettes
+tram,64,29,0,Butte Pinson (Parc Regional)
+tram,64,29,1,Jacques Prevert
+tram,64,29,2,Alcide d'Orbigny
+tram,64,29,3,Mairie de Pierrefitte
+tram,64,29,4,Suzanne Valadon
+tram,64,29,5,L'Ile-Saint-Denis
+tram,64,29,6,Mairie de Villeneuve-la-Garenne
+tram,64,29,7,Guynemer
+tram,64,29,8,Roger Semat
+tram,64,29,9,Baudelaire
+tram,64,29,10,Timbaud
+tram,64,29,11,Parc des Chanteraines
+tram,64,29,14,La Noue
+tram,64,29,15,Gare de Gennevilliers
+tram,65,2,1,Porte d'Issy
+tram,65,2,4,Suzanne Lenglen
+tram,65,2,6,La Courneuve - 8 Mai 1945
+tram,65,3,10,Henri Farman
+tram,65,7,1,Bois de Saint-Eutrope
+tram,65,7,2,Traite de Rome
+tram,65,7,3,Bois Briard
+tram,65,7,4,Evry - Courcouronnes
+tram,65,8,6,Viroflay - Rive Droite
+tram,65,8,8,Viroflay - Rive Gauche
+tram,65,11,4,Massy Europe
+tram,65,11,5,Massy-Palaiseau
+tram,65,11,14,Porte d'Ivry
+tram,65,12,3,Longjumeau
+tram,65,12,4,Champlan
+tram,65,12,5,Balard
+tram,65,12,8,Desnouettes
+tram,65,12,9,Porte de Versailles - Parc des Expositions
+tram,65,12,10,Georges Brassens
+tram,65,12,11,Brancion
+tram,65,12,13,Porte de Vanves
+tram,65,12,14,Didot
+tram,65,12,15,Jean Moulin
+tram,65,13,0,Porte d'Orleans
+tram,65,13,1,Montsouris
+tram,65,13,2,Cite Universitaire
+tram,65,13,3,Stade Charlety - Porte de Gentilly
+tram,65,13,4,Poterne des Peupliers
+tram,65,13,5,Porte d'Italie
+tram,65,13,6,Porte de Choisy
+tram,65,14,5,Gravigny Balizy
+tram,65,14,6,Petit Vaux
+tram,65,15,1,Parc du Chateau
+tram,65,15,2,Coteaux de l'Orge
+tram,65,15,3,Amedee Gordini
+tram,65,15,4,Ferme Neuve
+tram,65,16,11,Mairie de Villeneuve-la-Garenne
+tram,65,17,0,Jean Rostand
+tram,65,17,4,Asnieres - Quatre Routes
+tram,65,29,7,Vauban
+tram,65,29,9,Centre de Chatillon
+tram,65,29,12,Parc Andre Malraux
+tram,65,29,14,Division Leclerc
+tram,65,30,0,Soleil Levant
+tram,65,30,2,Hopital Beclere
+tram,122,28,11,Porte de Choisy
+tram,122,28,12,Chateaudun - Barbes
+tram,122,28,13,Cimetiere Parisien d'Ivry
+tram,122,28,14,La Briqueterie
+tram,122,28,15,Germaine Tailleferre
+tram,122,29,0,Beethoven - Concorde
+tram,122,29,1,Musee MAC VAL
+tram,122,29,2,Mairie de Vitry-sur-Seine
+tram,122,29,3,Camille Groult
+tram,122,29,4,Constant Coquelin
+tram,122,29,5,Watteau - Rondenay
+tram,122,29,6,Trois Communes
+tram,122,29,7,Verdun - Hoche
+tram,122,29,8,Rouget de Lisle
+tram,122,29,9,Carle - Darthe
+tram,122,29,10,Four - Peary
+tram,122,29,11,Christophe Colomb
+tram,122,29,12,Les Saules
+tram,122,29,13,Orly - Gaston Viens
+tram,122,29,14,Orly - Gaston Viens
+tram,122,29,15,Les Saules
+tram,122,30,0,Christophe Colomb
+tram,122,30,1,Les Saules
+tram,122,30,2,Christophe Colomb
+tram,122,30,3,Four - Peary
+tram,122,30,4,Carle - Darthe
+tram,122,30,5,Rouget de Lisle
+tram,122,30,6,Verdun - Hoche
+tram,122,30,7,Trois Communes
+tram,122,30,8,Watteau - Rondenay
+tram,122,30,9,Constant Coquelin
+tram,122,30,10,Camille Groult
+tram,122,30,11,Mairie de Vitry-sur-Seine
+tram,122,30,12,Musee MAC VAL
+tram,122,30,13,Beethoven - Concorde
+tram,122,30,14,Germaine Tailleferre
+tram,122,30,15,La Briqueterie
+tram,122,31,0,Cimetiere Parisien d'Ivry
+tram,122,31,1,Chateaudun - Barbes
+tram,122,31,2,Porte de Choisy
