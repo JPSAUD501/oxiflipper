@@ -93,8 +93,15 @@ impl<'p> Keeper<'p> {
         }
     }
 
-    /// Does one of the works. [`Work::Watch`] has no end, and for that there is [`Watching`].
-    pub async fn work(&mut self, work: &Work, permit: Option<&Permit>, tell: &mut dyn FnMut(Found)) -> Option<Ending> {
+    /// Does one of the works. [`Work::Watch`] has no end, and for that there is [`Watching`]. `who` is the name of the
+    /// program that has the link, for what a program chose on the screen.
+    pub async fn work(
+        &mut self,
+        work: &Work,
+        permit: Option<&Permit>,
+        who: &str,
+        tell: &mut dyn FnMut(Found),
+    ) -> Option<Ending> {
         let done = match (work, permit) {
             (Work::Watch, _) => return None,
             (Work::Read { path }, _) => {
@@ -102,7 +109,7 @@ impl<'p> Keeper<'p> {
                 return Some(read.map_or_else(Ending::Failed, |()| Ending::Done));
             }
             (Work::Save(new), Some(permit)) => self.save(new, permit).await.map(drop),
-            (Work::TurnOn, Some(permit)) => self.turn_on(permit, ""),
+            (Work::TurnOn, Some(permit)) => self.turn_on(permit, who),
             (Work::TurnOff, Some(permit)) => {
                 self.turn_off(permit);
                 Ok(())
