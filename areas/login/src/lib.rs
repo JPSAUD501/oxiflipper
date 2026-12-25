@@ -261,7 +261,7 @@ fn show_question(question: &Question, to: &mut Shown<'_>, sight: &Sight<'_, NoOp
         Purpose::SignIn => ("ask", WANTS_LOGIN, LOG_IN),
         Purpose::OnlyTouch => ("touch", WANTS_A_TOUCH, ALLOW),
     };
-    let prompt = Prompt { who, what: sight.say(what), no: sight.say(NO), yes: Action::press(sight.say(yes)) };
+    let prompt = Prompt { who, what: sight.say(what), no: sight.say(NO), yes: Action::press(sight.say(yes)).commits() };
     to.prompt(name, &prompt);
 }
 
