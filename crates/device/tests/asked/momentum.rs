@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The same words and messages as Momentum's own command line got, and what it answered.
+
+use oxiflipper_client::pb::{CommandStatus, Main, main::Content};
+use oxiflipper_golden::{Case, quote, unquote};
+
+use crate::{
+    EXFAT, FAT32,
+    card::Image,
+    commands::Terminal,
+    fake::{Fake, Files},
+    messages::Desk,
+};
+
+/// Where we chose another answer, and why. A program that knows the old one can use ours.
+const WE_CHOSE: &[(&str, &str)] = &[
+    ("keys that a terminal has and Momentum does not know", "they move, and leave no letters behind"),
+    ("several names fit", "they are in order"),
+    ("the names are looked at and left", "the same"),
+    ("exit", "there is nothing to leave, and there the cable is dead after it"),
+    ("a light that is not there", "it names the whole of what is wrong"),
+    ("what only a debug build tracks", "it is not kept for one"),
+    ("the pins with a wrong word", "the usage has the name of the command"),
+    ("the space", "the numbers are not rounded down to half a megabyte, and the fake card does not say who made it"),
+    ("the space of the old internal memory", "there is no hidden folder for it until something is put into it"),
+    ("names in other languages", "they come as UTF-8, and in the messages they are not left out"),
+    ("a text that is not typed", "Ctrl+C ends it"),
+    ("the parts after an error", "one request gets one answer"),
+];
+
+fn cases(file: &str) -> Vec<Case> {
+    let chosen = |case: &Case| WE_CHOSE.iter().any(|(name, _)| case.name().rsplit(": ").next() == Some(name));
+    oxiflipper_golden::open(&format!("console/{file}")).into_cases().into_iter().filter(|case| !chosen(case)).collect()
+}
+
+fn files(case: &Case) -> Files {
+    Files::new(Image::load(if case.get("card") == "exfat" { EXFAT } else { FAT32 }))
+}
+
+#[test]
+fn a_terminal_sees_what_it_saw_there() {
+    let mut differ = Vec::new();
+    for case in ["shell", "device", "files"].into_iter().flat_map(cases) {
+        let device = Fake::default();
+        let did = device.did.clone();
+        let mut terminal = Terminal::ready(files(&case), device);
+        for (sent, said) in case.all("send").zip(case.all("said")) {
+            let mut seen = terminal.send(&unquote(sent));
+            // A key that starts like a longer one is over when nothing comes after it.
+            seen.extend(terminal.wait(1_000));
+            let mut there = unquote(said);
+            if case.name() == "two names fit" {
+                swap(&mut there, b"led", b"log");
+            }
+            if seen != there {
+                differ.push(format!("{}: {sent}\n  there {}\n  here  {}", case.name(), quote(&there), quote(&seen)));
+            }
+        }
+        let there: Vec<_> = case.all("did").collect();
+        let mut here = did.take();
+        // Only ours asks the device for these. There a command reads them by itself.
+        here.retain(|did| !did.starts_with("look") && !did.starts_with("follow"));
+        if here != there {
+            differ.push(format!("{}\n  there {there:?}\n  here  {here:?}", case.name()));
+        }
+    }
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
+}
+
+/// Here the names are in order, and there in none. The rest of what is seen is the same.
+fn swap(seen: &mut [u8], one: &[u8; 3], other: &[u8; 3]) {
+    for at in 2..seen.len() {
+        let name = &mut seen[at - 2..=at];
+        if name == one {
+            name.copy_from_slice(other);
+        } else if name == other {
+            name.copy_from_slice(one);
+        }
+    }
+}
+
+#[test]
+fn a_program_gets_what_it_got_there() {
+    let mut differ = Vec::new();
+    for case in cases("messages") {
+        let mut desk = Desk::new(files(&case));
+        let id = desk.connect();
+        for (sent, said) in case.all("send").zip(case.all("said")) {
+            let seen = facts(Desk::read(&desk.answer(id, &hex(sent))));
+            let there = facts(Desk::read(&hex(said)));
+            if seen != there {
+                differ.push(format!("{}: {sent}\n  there {there:?}\n  here  {seen:?}", case.name()));
+            }
+        }
+        let there: Vec<_> = case.all("did").collect();
+        let here = desk.device.did.take();
+        if here != there {
+            differ.push(format!("{}\n  there {there:?}\n  here  {here:?}", case.name()));
+        }
+    }
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
+}
+
+fn hex(digits: &str) -> Vec<u8> {
+    let digit = |at: usize| digits.get(at..at + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok());
+    (0..digits.len()).step_by(2).map(|at| digit(at).expect("hex")).collect()
+}
+
+/// What a program makes of the answers. It may not count on how many files come in one message, and the link says of
+/// itself that it knows our own messages.
+fn facts(mains: Vec<Main>) -> Vec<(u32, CommandStatus, Option<Content>)> {
+    let mut facts: Vec<(u32, CommandStatus, Option<Content>)> = Vec::new();
+    for main in mains {
+        match (facts.last_mut(), main.content) {
+            (_, Some(Content::SystemDeviceInfoResponse(fact))) if fact.key == "oxiflipper_protocol" => {}
+            (Some((id, _, Some(Content::StorageListResponse(all)))), Some(Content::StorageListResponse(more)))
+                if *id == main.command_id =>
+            {
+                all.file.extend(more.file);
+            }
+            (_, content) => facts.push((
+                main.command_id,
+                CommandStatus::try_from(main.command_status).expect("a known one"),
+                content,
+            )),
+        }
+    }
+    facts
+}
