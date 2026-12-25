@@ -2,6 +2,7 @@
   "name": "screen.image",
   "description": "Reads the picture itself.",
   "effect": "READS",
+  "tool": "look",
   "inputSchema": {
     "type": "object",
     "properties": {},
