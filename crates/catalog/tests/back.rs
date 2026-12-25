@@ -366,8 +366,9 @@ fn scene(number: usize) -> Option<System> {
 fn back_stops_a_program_and_leads_out_whatever_goes_on() {
     const RUNS: u32 = 60;
     for number in 0.. {
-        let Some(first) = scene(number) else { break };
-        drop(first);
+        if scene(number).is_none() {
+            break;
+        }
         for seed in 0..RUNS {
             let of_scene = || scene(number).expect("it is there");
             // The person opened it, a program did, or a program does something over it.
