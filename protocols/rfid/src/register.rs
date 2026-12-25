@@ -6,7 +6,7 @@ use crate::{Card, Protocol};
 /// The last bits of a signal, whoever sent them.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Register<Words: ?Sized> {
-    /// How many bits came since the last card or the last trouble, up to 255.
+    /// How many of them count, up to 255. A card takes those that it was made of, and trouble takes all.
     fresh: u8,
     /// The newest bit is the lowest one of the first word.
     words: Words,
@@ -17,9 +17,9 @@ impl<const COUNT: usize> Register<[u32; COUNT]> {
 }
 
 impl Register<[u32]> {
-    /// Forgets all bits, so that no code is made of two that have something missing between them.
+    /// Forgets all bits, so that no code is made of two that have something missing between them. This happens at almost
+    /// every pulse of a card that is not for this register, so it has to cost nothing.
     pub fn clear(&mut self) {
-        self.words.fill(0);
         self.fresh = 0;
     }
 
@@ -35,14 +35,19 @@ impl Register<[u32]> {
     fn get(&self, back: usize, count: usize) -> u32 {
         let low = back - count;
         let part = |index: usize| self.words.get(index).copied().unwrap_or(0);
-        let both = u64::from(part(low / 32 + 1)) << 32 | u64::from(part(low / 32));
-        (both >> (low % 32)) as u32 & (u32::MAX >> (32 - count))
+        let (word, shift) = (low / 32, low as u32 % 32);
+        (part(word) >> shift | part(word + 1).checked_shl(32 - shift).unwrap_or(0)) & (u32::MAX >> (32 - count))
     }
 
-    fn get_long(&self, back: usize, count: usize) -> u64 {
+    /// Whether these bits are there, this far from the end. Almost always the first ones say that they are not.
+    fn has(&self, back: usize, bits: u64, count: usize) -> bool {
         match count {
-            ..=32 => self.get(back, count).into(),
-            _ => u64::from(self.get(back, 32)) << (count - 32) | u64::from(self.get(back - 32, count - 32)),
+            ..=32 => self.get(back, count) == bits as u32,
+            _ => {
+                let rest = count - 32;
+                self.get(back, 32) == (bits >> rest) as u32
+                    && self.get(back - 32, rest) == bits as u32 & (u32::MAX >> (32 - rest))
+            }
         }
     }
 
@@ -54,32 +59,43 @@ impl Register<[u32]> {
     pub fn find(&mut self, protocol: Protocol, behind: usize) -> Option<Card> {
         let shape = protocol.shape();
         let (round, count, again) = (usize::from(shape.round), shape.start_bits.into(), usize::from(shape.again));
+        let whole = round + again + behind;
+        if usize::from(self.fresh) < whole {
+            return None;
+        }
         // Bits that are split are heard as zeros, and here they are ones.
         let turn = if matches!(shape.line, Line::Biphase { split: true, .. }) { u64::MAX } else { 0 };
         let start = (shape.start ^ turn) & (u64::MAX >> (64 - count));
-        if self.fresh < shape.round || self.get_long(round + again + behind, count) != start {
+        if !self.has(whole, start, count) {
             return None;
         }
-        if again > 0 && self.get_long(again + behind, again) != shape.start >> (count - again) {
+        if again > 0 && !self.has(again + behind, start >> (count - again), again) {
             return None;
         }
         let mut code = Code::EMPTY;
         for from in (0..round).step_by(32) {
-            code.set(from, 32, (self.get(round + again + behind - from, 32) ^ turn as u32).into());
+            code.set(from, 32, (self.get(whole - from, 32) ^ turn as u32).into());
         }
         let card = Card::open(protocol, &code)?;
-        self.fresh = 0;
+        // The next round may have started with the bits that came again.
+        self.fresh = shape.again;
         Some(card)
     }
 
     /// Takes in as many of the same bit, and gives the card that is over with one of them. The protocols are in their
     /// order.
     pub fn hear(&mut self, bit: bool, count: u32, protocols: &[Protocol]) -> Option<Card> {
-        (0..count).fold(None, |found, _| {
+        let mut found = None;
+        for _ in 0..count {
             self.push(bit);
-            let now = protocols.iter().find_map(|protocol| self.find(*protocol, 0));
-            first(found, now)
-        })
+            for protocol in protocols {
+                if let Some(card) = self.find(*protocol, 0) {
+                    take_first(&mut found, Some(card));
+                    break;
+                }
+            }
+        }
+        found
     }
 
     pub fn fresh(&self) -> u8 {
@@ -92,10 +108,11 @@ impl Register<[u32]> {
     }
 }
 
-/// Of two cards that were heard in the same pulse, the one that comes first in the order of the protocols.
-pub(crate) fn first(one: Option<Card>, other: Option<Card>) -> Option<Card> {
-    match (one, other) {
-        (Some(one), Some(other)) => Some(if other.protocol() < one.protocol() { other } else { one }),
-        (one, other) => one.or(other),
+/// Of the cards that were heard in the same pulse, keeps the one that comes first in the order of the protocols.
+pub(crate) fn take_first(found: &mut Option<Card>, other: Option<Card>) {
+    if let Some(other) = other
+        && found.as_ref().is_none_or(|found| other.protocol() < found.protocol())
+    {
+        *found = Some(other);
     }
 }

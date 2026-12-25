@@ -24,7 +24,7 @@ fn hundredths(number: i32) -> String {
 }
 
 /// The sentences of upstream, long and short, made of our facts.
-fn describe(card: &Card, is_metric: bool) -> (String, String) {
+pub fn describe(card: &Card, is_metric: bool) -> (String, String) {
     let data = card.data();
     let both = |text: String| (text.clone(), text);
     match card.facts() {

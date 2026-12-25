@@ -312,7 +312,10 @@ fn second_sum(data: &Bytes) -> u8 {
 pub(super) fn open_noralsy(code: &Code, data: &mut Bytes) -> bool {
     open_whole(code, data);
     let Check { found, right } = Noralsy::check(data);
-    found == right
+    // The sums of nothing add up too, and nothing is what the zeros of an InstaFob say when its number ends as this card
+    // starts. Upstream takes those for a Noralsy.
+    let is_blank = data[2..].iter().all(|byte| *byte == 0);
+    found == right && !is_blank
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

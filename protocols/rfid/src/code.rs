@@ -101,8 +101,23 @@ pub(crate) struct Shape {
     pub again: u8,
 }
 
+/// Looked up with each bit that is heard.
+static SHAPES: [Shape; Protocol::ALL.len()] = {
+    let mut shapes = [Protocol::ALL[0].describe(); Protocol::ALL.len()];
+    let mut at = 0;
+    while at < shapes.len() {
+        shapes[at] = Protocol::ALL[at].describe();
+        at += 1;
+    }
+    shapes
+};
+
 impl Protocol {
-    pub(crate) const fn shape(self) -> Shape {
+    pub(crate) fn shape(self) -> &'static Shape {
+        &SHAPES[self as usize]
+    }
+
+    const fn describe(self) -> Shape {
         let (line, round, start, start_bits, again) = match self {
             Self::Em4100 => (Line::Manchester { half: 32 }, 64, 0x1FF, 9, 9),
             Self::Em4100Rf32 => (Line::Manchester { half: 16 }, 64, 0x1FF, 9, 9),

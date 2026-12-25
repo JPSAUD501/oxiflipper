@@ -150,11 +150,15 @@ pub struct GProx2 {
     /// Sixteen bits. Most cards have 256.
     pub profile: u16,
     pub length: u8,
-    /// None when there is no place for that many bits.
+    /// None when there is no place for that many bits, or when the bits are missing that every card has between the
+    /// others.
     pub wiegand: Option<Wiegand>,
 }
 
 impl GProx2 {
+    /// What every card starts with.
+    const START: u64 = 0b11_1110;
+
     /// The byte that the others are mixed with, and those.
     fn unmix(data: &Bytes) -> [u8; 9] {
         let mut sent = [0; 9];
@@ -169,7 +173,10 @@ impl GProx2 {
     pub(super) fn read(data: &Bytes) -> Self {
         let plain = Self::unmix(data);
         let length = plain[1] >> 2;
-        let wiegand = (length <= 40).then(|| Wiegand::new(length, bits::read(&plain, 32, length.into()))).flatten();
+        let is_framed =
+            bits::read(data, 0, 6) == Self::START && (10..96).step_by(5).all(|at| bits::read(data, at, 1) == 0);
+        let wiegand =
+            (is_framed && length <= 40).then(|| Wiegand::new(length, bits::read(&plain, 32, length.into()))).flatten();
         Self {
             key: plain[0],
             check: plain[1] & 0b11,
@@ -185,7 +192,7 @@ impl GProx2 {
         let mut plain = [0, self.length << 2 | self.check, high, low, 0, 0, 0, 0, 0];
         bits::write(&mut plain, 32, self.length.into(), wiegand.bits());
         let sent = plain.map(|byte| (byte ^ self.key).reverse_bits());
-        bits::write(data, 0, 6, 0b11_1110);
+        bits::write(data, 0, 6, Self::START);
         for nibble in 0..18 {
             bits::write(data, 6 + 5 * nibble, 5, bits::read(&sent, 4 * nibble, 4) << 1);
         }
@@ -215,6 +222,5 @@ impl GProx2 {
 
 pub(super) fn open_gprox(code: &Code, data: &mut Bytes) -> bool {
     open_whole(code, data);
-    let is_framed = (10..96).step_by(5).all(|at| !code.is_set(at));
-    is_framed && GProx2::read(data).has_parity() == Some(true)
+    GProx2::read(data).has_parity() == Some(true)
 }

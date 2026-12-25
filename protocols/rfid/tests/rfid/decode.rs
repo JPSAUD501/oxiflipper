@@ -37,7 +37,9 @@ fn signal(case: &Case) -> Vec<i32> {
 
 fn hear(demodulation: Demodulation, signal: &[i32]) -> Vec<String> {
     let mut decoder = Decoder::new(demodulation);
-    signal.iter().filter_map(|length| decoder.feed(pulse(*length))).map(|card| name(&card)).collect()
+    // A pulse is over when the next one has come.
+    let end = signal.last().map(|last| -1000 * last.signum());
+    signal.iter().copied().chain(end).filter_map(|length| decoder.feed(pulse(length))).map(|card| name(&card)).collect()
 }
 
 /// We hear a card in every round, and upstream mostly in every second one: it forgets what it had of the next.
@@ -57,6 +59,21 @@ fn upstreams_signals_are_heard_as_the_same_cards() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Both of these send what a HID card may send too. Whoever starts to listen in the middle of a round has heard enough for
+/// the other one first.
+#[test]
+fn it_does_not_matter_where_a_signal_starts() {
+    for name in ["H10301 5E8005", "FDX-A 61EA75D31F"] {
+        let sent = card(name);
+        // One round and a little more, one wave after the other.
+        for skip in (0..2 * 96 * 7).step_by(5) {
+            let mut decoder = Decoder::new(Demodulation::Ask);
+            let mut heard = sent.encoder().skip(skip).take(5 * 2 * 96 * 7).filter_map(|pulse| decoder.feed(pulse));
+            assert!(heard.all(|heard| heard == sent), "{name} from pulse {skip} on");
+        }
+    }
 }
 
 #[test]

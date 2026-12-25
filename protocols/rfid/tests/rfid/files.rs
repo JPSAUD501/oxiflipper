@@ -20,8 +20,10 @@ fn read(text: &[u8]) -> Result<Card, Error> {
         card = card.or(reader.read(&part)?);
         Ok(())
     })?;
-    let missing = header.missing().map(|fault| Error { line: 0, fault });
-    card.ok_or_else(|| missing.or(reader.finish()).expect("a file without a card has something wrong"))
+    if let Some(fault) = header.missing() {
+        return Err(Error { line: 0, fault });
+    }
+    card.ok_or_else(|| reader.finish().expect("a file without a card has something wrong"))
 }
 
 fn save(card: &Card) -> String {

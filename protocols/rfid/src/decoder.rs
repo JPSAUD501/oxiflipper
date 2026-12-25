@@ -2,7 +2,7 @@
 
 use oxiflipper_signal::{Level, Manchester, Pulse, Width};
 
-use crate::register::{Register, first};
+use crate::register::{Register, take_first};
 use crate::{Card, Demodulation, Protocol};
 
 /// Hears every protocol at once.
@@ -14,9 +14,11 @@ use crate::{Card, Demodulation, Protocol};
 pub struct Decoder {
     demodulation: Demodulation,
     last: Option<Level>,
+    whole: Whole,
     rf64: Halves<4>,
     rf32: Halves<3>,
     rf16: Halves<3>,
+    waves: Waves,
     ask: Ask,
     psk: Psk,
 }
@@ -26,9 +28,11 @@ impl Decoder {
         Self {
             demodulation,
             last: None,
+            whole: Whole::NEW,
             rf64: Halves::new(256, 100),
             rf32: Halves::new(128, 50),
             rf16: Halves::new(64, 25),
+            waves: Waves::NEW,
             ask: Ask::NEW,
             psk: Psk::NEW,
         }
@@ -43,20 +47,53 @@ impl oxiflipper_signal::Decoder for Decoder {
             self.reset();
             self.last = Some(pulse.level());
         }
-        let strong = [
-            self.rf64.feed(pulse, &[Protocol::Em4100, Protocol::Electra]),
-            self.rf32.feed(pulse, &[Protocol::Em4100Rf32]),
-            self.rf16.feed(pulse, &[Protocol::Em4100Rf16]),
-        ];
-        let other = match self.demodulation {
-            Demodulation::Ask => self.ask.feed(pulse),
-            Demodulation::Psk => self.psk.feed(pulse),
-        };
-        strong.into_iter().fold(other, first)
+        let mut found = if self.demodulation == Demodulation::Ask { self.waves.feed(pulse) } else { None };
+        let Some(pulse) = self.whole.feed(pulse) else { return found };
+        take_first(&mut found, self.rf64.feed(pulse, &[Protocol::Em4100, Protocol::Electra]));
+        take_first(&mut found, self.rf32.feed(pulse, &[Protocol::Em4100Rf32]));
+        take_first(&mut found, self.rf16.feed(pulse, &[Protocol::Em4100Rf16]));
+        match self.demodulation {
+            Demodulation::Ask => self.ask.feed(pulse, &mut found),
+            Demodulation::Psk => take_first(&mut found, self.psk.feed(pulse)),
+        }
+        found
     }
 
     fn reset(&mut self) {
         *self = Self::new(self.demodulation);
+    }
+}
+
+/// Puts pulses together again that noise cut in two, and gives each one when the next has come. Upstream throws both parts
+/// away and with them the round.
+///
+/// Only pulses that are far longer than noise go through here. A wave of 64 µs may well be high for as short a time.
+#[derive(Clone, Copy, Debug)]
+struct Whole {
+    held: Option<Pulse>,
+    /// The next one still belongs to it.
+    is_cut: bool,
+}
+
+impl Whole {
+    const NEW: Self = Self { held: None, is_cut: false };
+
+    fn feed(&mut self, pulse: Pulse) -> Option<Pulse> {
+        /// Pulses up to this long are noise, in microseconds.
+        const NOISE: u32 = 16;
+
+        let is_noise = pulse.length() <= NOISE;
+        match self.held {
+            Some(held) if is_noise || self.is_cut && pulse.level() == held.level() => {
+                self.is_cut = pulse.level() != held.level();
+                self.held = Some(Pulse::new(held.level(), held.length().saturating_add(pulse.length())));
+                None
+            }
+            _ => {
+                self.is_cut = false;
+                self.held.replace(pulse)
+            }
+        }
     }
 }
 
@@ -67,7 +104,6 @@ struct Ask {
     rf40: Halves<3>,
     fdx_b: Changes<5>,
     rf64: Changes<3>,
-    waves: Waves,
     direct: Direct,
 }
 
@@ -77,21 +113,15 @@ impl Ask {
         rf40: Halves::new(160, 64),
         fdx_b: Changes::new(128, 60),
         rf64: Changes::new(256, 120),
-        waves: Waves::NEW,
         direct: Direct { is_inverted: false, register: Register::EMPTY },
     };
 
-    fn feed(&mut self, pulse: Pulse) -> Option<Card> {
-        [
-            self.waves.feed(pulse),
-            self.fdx_b.feed(pulse, &[Protocol::FdxB]),
-            self.rf32.feed(pulse),
-            self.rf64.feed(pulse, &[Protocol::Jablotron, Protocol::GProx2]),
-            self.direct.feed(pulse),
-            self.rf40.feed(pulse, &[Protocol::RadioKey]),
-        ]
-        .into_iter()
-        .fold(None, first)
+    fn feed(&mut self, pulse: Pulse, found: &mut Option<Card>) {
+        take_first(found, self.fdx_b.feed(pulse, &[Protocol::FdxB]));
+        take_first(found, self.rf32.feed(pulse));
+        take_first(found, self.rf64.feed(pulse, &[Protocol::Jablotron, Protocol::GProx2]));
+        take_first(found, self.direct.feed(pulse));
+        take_first(found, self.rf40.feed(pulse, &[Protocol::RadioKey]));
     }
 }
 
@@ -161,9 +191,7 @@ impl Terminated {
             (_, Level::High) if next != Terminator::High && pulse.is_near(400, TOLERANCE) => {
                 self.next = Terminator::Short;
                 // The mark starts with a one of its own.
-                let card = (register.fresh() > Protocol::InstaFob.shape().round)
-                    .then(|| register.find(Protocol::InstaFob, 1))
-                    .flatten();
+                let card = register.find(Protocol::InstaFob, 1);
                 register.clear();
                 return card;
             }
@@ -263,7 +291,9 @@ impl Waves {
         let bit = core::mem::replace(&mut self.is_long, is_long);
         self.count = 1;
         let (rf50, rf64): (&mut Register<[u32]>, &mut Register<[u32]>) = (&mut self.rf50, &mut self.rf64);
-        first(rf50.hear(bit, (cycles + 25) / 50, &PROTOCOLS), rf64.hear(bit, (cycles + 32) / 64, &[Protocol::IoProx]))
+        let mut found = rf50.hear(bit, (cycles + 25) / 50, &PROTOCOLS);
+        take_first(&mut found, rf64.hear(bit, (cycles + 32) / 64, &[Protocol::IoProx]));
+        found
     }
 }
 
@@ -332,7 +362,7 @@ impl Psk {
                 continue;
             }
             if let Some(card) = register.hear(is_high != is_inverted, bits, &PROTOCOLS) {
-                found = first(found, Some(card));
+                take_first(&mut found, Some(card));
                 fresh = fresh.min(register.fresh());
             }
         }

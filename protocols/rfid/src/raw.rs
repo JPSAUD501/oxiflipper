@@ -174,6 +174,7 @@ impl RawReader {
 #[derive(Clone, Debug)]
 pub struct Chunk {
     bytes: [u8; Self::START + Self::MOST],
+    /// Without the first four bytes, which say it to whoever reads the file.
     length: usize,
 }
 
@@ -191,12 +192,12 @@ impl Chunk {
     const WAVE: usize = 10;
 
     pub const fn new() -> Self {
-        Self { bytes: [0; Self::START + Self::MOST], length: Self::START }
+        Self { bytes: [0; Self::START + Self::MOST], length: 0 }
     }
 
     /// False when there is no place for it: [`take`](Self::take) what there is and give it again.
     pub fn push(&mut self, wave: Wave) -> bool {
-        if self.length + Self::WAVE > self.bytes.len() {
+        if self.length + Self::WAVE > Self::MOST {
             return false;
         }
         for mut number in [wave.high, wave.period] {
@@ -210,15 +211,14 @@ impl Chunk {
     }
 
     fn put(&mut self, byte: u8) {
-        self.bytes[self.length] = byte;
+        self.bytes[Self::START + self.length] = byte;
         self.length += 1;
     }
 
     /// The bytes to add to the file, and nothing is left. They are none when there are no waves.
     pub fn take(&mut self) -> &[u8] {
-        let length = core::mem::replace(&mut self.length, Self::START);
-        let size = (length - Self::START) as u32;
-        self.bytes[..Self::START].copy_from_slice(&size.to_le_bytes());
-        if size == 0 { &[] } else { &self.bytes[..length] }
+        let length = core::mem::take(&mut self.length);
+        self.bytes[..Self::START].copy_from_slice(&(length as u32).to_le_bytes());
+        if length == 0 { &[] } else { &self.bytes[..Self::START + length] }
     }
 }

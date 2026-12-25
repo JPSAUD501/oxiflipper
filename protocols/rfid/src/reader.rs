@@ -8,8 +8,6 @@ use crate::{Card, Decoder, Demodulation};
 #[derive(Clone, Debug)]
 pub struct Reader {
     decoder: Decoder,
-    /// The last pulse, and whether noise cut it so that the next one still belongs to it.
-    held: Option<(Pulse, bool)>,
     card: Option<Card>,
     /// How often it came again.
     times: u8,
@@ -23,39 +21,14 @@ impl Reader {
     pub const PATIENCE: u32 = 2000;
     /// How long the field is off in between, in milliseconds.
     pub const PAUSE: u32 = 50;
-    /// Pulses up to this long are noise, in microseconds.
-    pub const NOISE: u32 = 16;
 
     pub const fn new(demodulation: Demodulation) -> Self {
-        Self { decoder: Decoder::new(demodulation), held: None, card: None, times: 0, presence: Presence::NEW }
+        Self { decoder: Decoder::new(demodulation), card: None, times: 0, presence: Presence::NEW }
     }
 
     /// Gives the card each time that it can be believed.
-    ///
-    /// Noise cuts a pulse in two, and here both are put together again. Upstream throws both away and with them the round.
     pub fn feed(&mut self, pulse: Pulse) -> Option<Card> {
         self.presence.feed(pulse);
-        match self.held {
-            Some((held, _)) if pulse.length() <= Self::NOISE => {
-                self.held = Some((joined(held, pulse), pulse.level() != held.level()));
-                None
-            }
-            Some((held, true)) if pulse.level() == held.level() => {
-                self.held = Some((joined(held, pulse), false));
-                None
-            }
-            Some((held, _)) => {
-                self.held = Some((pulse, false));
-                self.hear(held)
-            }
-            None => {
-                self.held = Some((pulse, false));
-                None
-            }
-        }
-    }
-
-    fn hear(&mut self, pulse: Pulse) -> Option<Card> {
         let card = self.decoder.feed(pulse)?;
         self.times = if self.card.replace(card) == Some(card) { self.times.saturating_add(1) } else { 0 };
         (self.times >= card.protocol().rereads()).then_some(card)
@@ -70,10 +43,6 @@ impl Reader {
     pub const fn is_touched(&self) -> bool {
         self.presence.is_there
     }
-}
-
-fn joined(one: Pulse, other: Pulse) -> Pulse {
-    Pulse::new(one.level(), one.length().saturating_add(other.length()))
 }
 
 /// Without a card the field is always at one level but for noise. With one it is about as long at each.

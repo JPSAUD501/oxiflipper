@@ -5,6 +5,7 @@
 use oxiflipper_signal::{Crc, bits};
 
 use super::{Bytes, Check};
+use crate::Protocol;
 use crate::code::{Code, odd_parity};
 use crate::wiegand::{Format, Numbers, Wiegand};
 
@@ -43,10 +44,13 @@ pub(super) fn close_h10301(data: &Bytes, code: &mut Code) {
 }
 
 pub(super) fn open_h10301(code: &Code, data: &mut Bytes) -> bool {
-    let Some(sent) = code.read_pairs::<6>(8, BITS.into()) else { return false };
-    data[..3].copy_from_slice(&bits::read(&sent, 19, 24).to_be_bytes()[5..]);
-    let has_parity = H10301::read(data).wiegand().is_some_and(|right| right.bits() == bits::read(&sent, 18, 26));
-    bits::read(&sent, 0, 18) == H10301_START && has_parity
+    code.read_pairs::<6>(8, BITS.into()).is_some_and(|sent| take_h10301(&sent, data))
+}
+
+fn take_h10301(sent: &[u8], data: &mut Bytes) -> bool {
+    data[..3].copy_from_slice(&bits::read(sent, 19, 24).to_be_bytes()[5..]);
+    let has_parity = H10301::read(data).wiegand().is_some_and(|right| right.bits() == bits::read(sent, 18, 26));
+    bits::read(sent, 0, 18) == H10301_START && has_parity
 }
 
 /// A card of HID with any number of bits.
@@ -103,6 +107,18 @@ pub(super) fn open_hid(code: &Code, data: &mut Bytes) -> bool {
         *data = sent;
         true
     })
+}
+
+/// Some HID cards send just what a card of a narrower protocol sends, and are that one. Whoever starts to listen in the
+/// middle of the start would take one for the other, because an H10301 card is over before a HID card is, and an FDX-A
+/// one starts before it.
+pub(super) fn narrower(data: &Bytes) -> Option<(Protocol, Bytes)> {
+    let mut taken = Bytes::default();
+    if take_h10301(data, &mut taken) {
+        return Some((Protocol::H10301, taken));
+    }
+    // The end of the data is the first half of the start of FDX-A.
+    (data[5] == 0 && FdxA::has_parity(data)).then_some((Protocol::FdxA, *data))
 }
 
 /// How many bits the long card has behind its start.

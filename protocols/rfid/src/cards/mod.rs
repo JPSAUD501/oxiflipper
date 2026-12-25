@@ -248,8 +248,8 @@ impl Card {
     }
 
     /// The card that a reader hears when this one is sent. Some protocols have no place for every bit of the data, so a
-    /// file can have a card that comes back a little different. None when a reader would hear nothing, or a card of
-    /// another protocol.
+    /// file can have a card that comes back a little different, or as one of a narrower protocol. None when a reader would
+    /// hear nothing.
     pub fn as_heard(&self) -> Option<Self> {
         Self::open(self.protocol, &self.code())
     }
@@ -315,6 +315,10 @@ impl Card {
             Protocol::GProx2 => biphase::open_gprox(code, into),
             Protocol::Noralsy => ask::open_noralsy(code, into),
             Protocol::InstaFob => ask::open_instafob(code, into),
+        };
+        let (protocol, data) = match protocol {
+            Protocol::HidProx if is_right => hid::narrower(&data).unwrap_or((protocol, data)),
+            _ => (protocol, data),
         };
         is_right.then_some(Self { protocol, data })
     }
