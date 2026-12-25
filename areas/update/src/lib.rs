@@ -1,9 +1,1075 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The update of the firmware, and what to do when it goes wrong. It is not begun: how to begin is in
-//! docs/architecture/areas.md.
+//! The update of the firmware from a package on the card, the copies of the settings, and the files that came with the
+//! version in use. Whoever installs is the updater, after a restart: these screens find a package, check all of it, ask
+//! the person, and say afterwards how it went.
+//!
+//! It is begun and not finished: nothing changes the radio stack, and the screens say that it stays.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
-pub type Update = oxiflipper_ui::Planned;
+use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Text, Touch, leap, step};
+use oxiflipper_protocol::oxi::{
+    JobFound, Operation, ProblemCode, Request, SettingsRestoreResult, SettingsSaveResult, UpdateCheckResult,
+    UpdateInstallResult, UpdateLastResult, UpdateListResult, UpdateProblem, UpdateRepairResult,
+};
+use oxiflipper_ui::{
+    Area, Around, At, Card, Change, Ending, Entry, Language, Nature, NoOptions, Says, Shown, Sight, Spot, Step, To,
+    Told,
+};
+use oxiflipper_update::{Part, Problem, Reason, Repaired, Step as Stage};
+
+mod doing;
+mod packages;
+mod scenes;
+mod show;
+mod words;
+mod work;
+
+use doing::MOST_CHANGED;
+pub use doing::{Asker, Ports, work};
+pub use packages::{Package, Packages, Place, Radios, Version};
+pub use work::{Asked, Found, Last, Outcome, Work};
+
+/// The one that is in use.
+pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub struct Update {
+    screen: Screen,
+    /// It began at the first screen, which has all the others under it. If not, Back leaves from where it began.
+    is_whole: bool,
+    packages: Packages,
+    /// The card was looked through, so `packages` is all that there is.
+    has_looked: bool,
+    /// The package that the person looks at, or that is being checked.
+    chosen: Option<Package>,
+    /// The person chose it in the list of versions, and goes back there.
+    is_picked: bool,
+    /// What reading all of it told: the KB that its files take, and whether it expects other option bytes.
+    fits: Option<(u32, bool)>,
+    /// There was an update before, so there is something to tell about it.
+    has_last: bool,
+    last: Option<Last>,
+    /// What the work found that its end shows. A screen that changed before the end would stop the work there.
+    end: Option<End>,
+    /// The newest version there is, when a program that knows it said so.
+    newest: Option<Version>,
+    /// The version in use.
+    here: &'static str,
+    /// What a program asked for, for the answer.
+    asked: Option<Operation>,
+    /// The text of that answer.
+    said: Text<480>,
+}
+
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the texts in")]
+enum Screen {
+    Look {
+        for_versions: bool,
+    },
+    Describe,
+    Ready,
+    Nothing,
+    /// There is no card, or one that cannot be read.
+    NoCard {
+        is_there: bool,
+        then: Again,
+    },
+    Unknown {
+        selected: usize,
+    },
+    Battery,
+    Bluetooth,
+    Refused(Trouble),
+    Check {
+        percent: u8,
+    },
+    Copy {
+        percent: u8,
+        may_be_unsigned: bool,
+    },
+    Stopped(Option<Trouble>),
+    Install {
+        may_be_unsigned: bool,
+    },
+    Failed(Trouble),
+    Problem {
+        trouble: Trouble,
+        scroll: Scroll,
+        before: Before,
+    },
+    /// Reads how the last update ended, to say it as it is over or to show all that is known about it.
+    Ending {
+        is_new: bool,
+    },
+    Done,
+    Last {
+        scroll: Scroll,
+    },
+    News {
+        text: Text<NEWS>,
+        is_there: bool,
+        scroll: Scroll,
+        language: Language,
+        before: BeforeNews,
+    },
+    More {
+        selected: usize,
+    },
+    Versions {
+        selected: usize,
+    },
+    Backups {
+        backups: Backups,
+        is_there: bool,
+        selected: usize,
+    },
+    Save {
+        to: Option<Place>,
+    },
+    Saved,
+    /// The settings were not saved.
+    Unsaved(ProblemCode),
+    AskRestore {
+        name: Text<40>,
+        selected: usize,
+    },
+    Restore {
+        from: Place,
+    },
+    Restored,
+    NotRestored(ProblemCode),
+    Repair,
+    Repairing {
+        replaces: bool,
+        percent: Option<u8>,
+        names: Names,
+    },
+    AskChanged {
+        names: Names,
+        done: Repaired,
+        selected: usize,
+    },
+    Changed {
+        names: Names,
+        done: Repaired,
+        selected: usize,
+    },
+    Repaired {
+        back: u32,
+        left: u32,
+    },
+    RepairStopped,
+    /// There is no package of this version, or something else was wrong.
+    NotRepaired(ProblemCode),
+    Help {
+        scroll: Scroll,
+    },
+    /// The device starts again for a computer. The picture stays, because the chip draws nothing.
+    Computer,
+    NotRestarted,
+}
+
+/// What a work found, as far as nothing else keeps it.
+#[derive(Clone, Copy)]
+enum End {
+    Refused(Problem),
+    BatteryIsLow,
+    Saved { bytes: u32 },
+    Restored { files: u32 },
+    Repaired(Repaired),
+}
+
+/// What a card that comes goes on with.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Again {
+    Start,
+    Versions,
+    Package,
+    Backup,
+    Last,
+}
+
+/// The screen that a [`Screen::Problem`] says more about.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Before {
+    Refused,
+    Stopped,
+    Failed,
+    Done,
+}
+
+/// The screen that a [`Screen::News`] was opened from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BeforeNews {
+    More,
+    Package,
+    Done,
+}
+
+/// What went wrong, with the code that Momentum has for it.
+#[derive(Clone, Debug)]
+struct Trouble {
+    problem: Problem,
+    code: Text<8>,
+}
+
+impl From<Problem> for Trouble {
+    fn from(problem: Problem) -> Self {
+        Self { problem, code: code(&problem) }
+    }
+}
+
+fn code(problem: &Problem) -> Text<8> {
+    let (step, percent) = problem.code();
+    Text::from_format(format_args!("{step}-{percent}"))
+}
+
+fn for_program<'a>(problem: &Problem, code: &'a str) -> UpdateProblem<'a> {
+    UpdateProblem {
+        step: problem.step.name(),
+        reason: problem.reason.name(),
+        file: problem.part.map_or("", Part::name),
+        code,
+    }
+}
+
+/// So much of the way to a new version is done when the device restarts, in percent. The updater goes on from there.
+const COPIED: u8 = 60;
+
+/// The longest text of what is new, in bytes.
+const NEWS: usize = 1024;
+
+type Names = [Option<Place>; MOST_CHANGED];
+
+/// The newest copies of the settings.
+#[derive(Default)]
+struct Backups {
+    names: [Option<Text<40>>; Self::MOST],
+    is_cut: bool,
+}
+
+impl Backups {
+    const MOST: usize = 12;
+
+    fn push(&mut self, name: Text<40>) {
+        let is_before = |there: &Text<40>| rank(name.as_str()) > rank(there.as_str());
+        let Some(place) = self.names.iter().position(|there| there.as_ref().is_none_or(is_before)) else {
+            self.is_cut = true;
+            return;
+        };
+        self.is_cut |= self.names[Self::MOST - 1].is_some();
+        self.names[place..].rotate_right(1);
+        self.names[place] = Some(name);
+    }
+
+    fn count(&self) -> usize {
+        self.names.iter().flatten().count()
+    }
+
+    fn get(&self, at: usize) -> Option<&str> {
+        self.names.get(at)?.as_ref().map(Text::as_str)
+    }
+}
+
+/// Those with a date go before others, and the newest first.
+fn rank(name: &str) -> (Option<&str>, &str) {
+    (name.strip_prefix(COPY), name)
+}
+
+/// Before the date in the name of a copy.
+const COPY: &str = "settings-";
+
+/// A row of [`Screen::More`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Item {
+    News,
+    Versions,
+    Backup,
+    Repair,
+    Last,
+    Help,
+}
+
+impl Update {
+    fn new(screen: Screen, is_whole: bool) -> Self {
+        Self {
+            screen,
+            is_whole,
+            packages: Packages::default(),
+            has_looked: false,
+            chosen: None,
+            is_picked: false,
+            fits: None,
+            has_last: false,
+            last: None,
+            end: None,
+            newest: None,
+            here: VERSION,
+            asked: None,
+            said: Text::default(),
+        }
+    }
+
+    /// For a package that is not read yet.
+    fn about(place: Place, screen: Screen) -> Self {
+        let chosen = Package { place, name: Text::default(), has_news: false, radios: None, wrong: None };
+        Self { chosen: Some(chosen), ..Self::new(screen, false) }
+    }
+
+    fn items(&self) -> impl Iterator<Item = Item> {
+        let (has_news, has_last) = (self.with_news(BeforeNews::More).is_some(), self.has_last);
+        let all = [Item::News, Item::Versions, Item::Backup, Item::Repair, Item::Last, Item::Help];
+        all.into_iter().filter(move |item| match item {
+            Item::News => has_news,
+            Item::Last => has_last,
+            _ => true,
+        })
+    }
+
+    /// The package whose text of what is new there is to read: the one that is offered, or that of the version in use.
+    fn with_news(&self, before: BeforeNews) -> Option<&Place> {
+        if before == BeforeNews::Done {
+            return self.last.as_ref()?.news.as_ref();
+        }
+        let here = || packages::version(self.here).and_then(|version| self.packages.of(version));
+        let package = self.chosen.as_ref().or_else(|| here().filter(|_| before == BeforeNews::More))?;
+        package.has_news.then_some(&package.place)
+    }
+
+    /// Whether this is the first screen, with all the others under it.
+    fn is_home(&self) -> bool {
+        self.is_whole && !self.is_picked
+    }
+
+    /// The first screen, once the device looked.
+    fn home(&self) -> Screen {
+        match &self.chosen {
+            Some(_) => Screen::Ready,
+            None if self.has_looked => Screen::Nothing,
+            None => Screen::Look { for_versions: false },
+        }
+    }
+
+    fn to(&mut self, screen: Screen) -> Step {
+        self.screen = screen;
+        Change::Opened.into()
+    }
+
+    fn back_to(&mut self, screen: Screen) -> Step {
+        self.screen = screen;
+        Change::Returned.into()
+    }
+
+    /// From one of the screens that [`Screen::More`] leads to.
+    fn back_to_more(&mut self, item: Item) -> Step {
+        if !self.is_whole {
+            return Step::Leave;
+        }
+        let selected = self.items().position(|there| there == item).unwrap_or(0);
+        self.back_to(Screen::More { selected })
+    }
+
+    /// From one of the screens that come after the package. One that cannot be installed has no screen that offers it.
+    fn back_to_package(&mut self) -> Step {
+        match &self.chosen {
+            Some(Package { wrong: None, name, .. }) if !name.as_str().is_empty() => self.back_to(Screen::Ready),
+            _ => self.back_from_package(),
+        }
+    }
+
+    fn back_from_package(&mut self) -> Step {
+        if !self.is_picked {
+            return Step::Leave;
+        }
+        let place = self.chosen.take().map(|package| package.place);
+        let selected = self.packages.iter().position(|there| Some(&there.place) == place.as_ref()).unwrap_or(0);
+        self.is_picked = false;
+        self.choose_newest();
+        self.back_to(Screen::Versions { selected })
+    }
+
+    fn back(&mut self) -> Step {
+        match &self.screen {
+            Screen::Ready => self.back_from_package(),
+            Screen::Unknown { .. }
+            | Screen::Battery
+            | Screen::Bluetooth
+            | Screen::Refused(_)
+            | Screen::Stopped(_)
+            | Screen::Failed(_) => self.back_to_package(),
+            Screen::Problem { before, trouble, .. } => {
+                let trouble = trouble.clone();
+                let screen = match before {
+                    Before::Refused => Screen::Refused(trouble),
+                    Before::Stopped => Screen::Stopped(Some(trouble)),
+                    Before::Failed => Screen::Failed(trouble),
+                    Before::Done => Screen::Done,
+                };
+                self.back_to(screen)
+            }
+            Screen::News { before, .. } => match before {
+                BeforeNews::More => self.back_to_more(Item::News),
+                BeforeNews::Package => self.back_to(Screen::Ready),
+                BeforeNews::Done => self.back_to(Screen::Done),
+            },
+            Screen::More { .. } => {
+                let home = self.home();
+                self.back_to(home)
+            }
+            Screen::Versions { .. } | Screen::NoCard { then: Again::Versions, .. } => self.back_to_more(Item::Versions),
+            Screen::Backups { .. } | Screen::NoCard { then: Again::Backup, .. } => self.back_to_more(Item::Backup),
+            Screen::Last { .. } | Screen::NoCard { then: Again::Last, .. } => self.back_to_more(Item::Last),
+            Screen::Help { .. } => self.back_to_more(Item::Help),
+            Screen::Saved
+            | Screen::Unsaved(_)
+            | Screen::AskRestore { .. }
+            | Screen::Restored
+            | Screen::NotRestored(_) => self.back_to(Screen::backups()),
+            Screen::Changed { .. } => {
+                let screen = core::mem::replace(&mut self.screen, Screen::Repair);
+                let Screen::Changed { names, done, .. } = screen else { return Change::Stay.into() };
+                self.back_to(Screen::AskChanged { names, done, selected: 1 })
+            }
+            Screen::AskChanged { done, .. } => {
+                let screen = Screen::Repaired { back: done.back, left: done.changed };
+                self.to(screen)
+            }
+            Screen::Repair | Screen::Repaired { .. } | Screen::RepairStopped | Screen::NotRepaired(_) => {
+                self.back_to_more(Item::Repair)
+            }
+            _ => Step::Leave,
+        }
+    }
+
+    fn choose_newest(&mut self) {
+        let here = packages::version(self.here);
+        self.chosen = self.packages.newest().filter(|package| package.version() > here).cloned();
+    }
+
+    fn install(&mut self) -> Step {
+        self.to(Screen::Copy { percent: 0, may_be_unsigned: true })
+    }
+
+    fn ok(&mut self, language: Language) -> Step {
+        match &self.screen {
+            Screen::Ready => self.to(Screen::Unknown { selected: 0 }),
+            Screen::Unknown { selected: 0 } | Screen::Failed(_) => self.back_to_package(),
+            Screen::Unknown { .. } if self.chosen.as_ref().is_some_and(|package| package.radios.is_some()) => {
+                self.to(Screen::Bluetooth)
+            }
+            Screen::Unknown { .. } | Screen::Battery | Screen::Bluetooth | Screen::Stopped(_) => self.install(),
+            Screen::More { selected } => {
+                let Some(item) = self.items().nth(*selected) else { return Change::Stay.into() };
+                let screen = match item {
+                    Item::News => Screen::news(BeforeNews::More, language),
+                    Item::Versions if self.has_looked => Screen::Versions { selected: 0 },
+                    Item::Versions => Screen::Look { for_versions: true },
+                    Item::Backup => Screen::backups(),
+                    // The row said that it does it.
+                    Item::Repair => Screen::repairing(false),
+                    Item::Last => Screen::Ending { is_new: false },
+                    Item::Help => Screen::Help { scroll: Scroll::default() },
+                };
+                self.to(screen)
+            }
+            Screen::Versions { selected } => {
+                let Some(package) = self.packages.get(*selected).cloned() else { return Change::Stay.into() };
+                self.is_picked = true;
+                self.open_package(package)
+            }
+            Screen::Backups { selected: 0, .. } => self.to(Screen::Save { to: None }),
+            Screen::Backups { backups, selected, .. } => {
+                let Some(name) = backups.get(selected - 1).map(Text::of) else { return Change::Stay.into() };
+                self.to(Screen::AskRestore { name, selected: 0 })
+            }
+            Screen::AskRestore { selected: 0, .. } | Screen::AskChanged { selected: 0, .. } => self.back(),
+            Screen::AskRestore { name, .. } => {
+                let from = Text::from_format(format_args!("backup/{}.tar", name.as_str()));
+                self.to(Screen::Restore { from })
+            }
+            Screen::Repair => self.to(Screen::repairing(false)),
+            Screen::AskChanged { selected: 1, .. } => {
+                let screen = core::mem::replace(&mut self.screen, Screen::Repair);
+                let Screen::AskChanged { names, done, .. } = screen else { return Change::Stay.into() };
+                self.to(Screen::Changed { names, done, selected: 0 })
+            }
+            Screen::AskChanged { .. } => self.to(Screen::repairing(true)),
+            Screen::Done if self.is_without_files() => self.to(Screen::repairing(false)),
+            Screen::Done
+            | Screen::Saved
+            | Screen::Unsaved(_)
+            | Screen::Restored
+            | Screen::NotRestored(_)
+            | Screen::Repaired { .. }
+            | Screen::RepairStopped
+            | Screen::NotRepaired(_)
+            | Screen::NotRestarted => self.back(),
+            _ => Change::Stay.into(),
+        }
+    }
+
+    /// The firmware of the last update is there, and its files are not.
+    fn is_without_files(&self) -> bool {
+        self.last.as_ref().is_some_and(|last| last.result == Some(Outcome::WithoutFiles))
+    }
+
+    /// The screen that offers a package, or that says what is wrong with it.
+    fn open_package(&mut self, package: Package) -> Step {
+        let screen = match package.wrong {
+            Some(reason) => Screen::Refused(description(reason).into()),
+            None => Screen::Ready,
+        };
+        self.chosen = Some(package);
+        self.to(screen)
+    }
+
+    /// What Down opens, where the picture says that it does.
+    fn below(&self, language: Language) -> Option<Screen> {
+        let (trouble, before) = match &self.screen {
+            Screen::Ready | Screen::Nothing | Screen::NoCard { then: Again::Start, .. } if self.is_home() => {
+                return Some(Screen::More { selected: 0 });
+            }
+            Screen::Ready => {
+                self.with_news(BeforeNews::Package)?;
+                return Some(Screen::news(BeforeNews::Package, language));
+            }
+            Screen::Done => match self.last.as_ref()? {
+                Last { problem: Some(problem), .. } => ((*problem).into(), Before::Done),
+                Last { news: Some(_), .. } => return Some(Screen::news(BeforeNews::Done, language)),
+                _ => return None,
+            },
+            Screen::Refused(trouble) => (trouble.clone(), Before::Refused),
+            Screen::Stopped(Some(trouble)) => (trouble.clone(), Before::Stopped),
+            Screen::Failed(trouble) => (trouble.clone(), Before::Failed),
+            _ => return None,
+        };
+        Some(Screen::Problem { trouble, scroll: Scroll::default(), before })
+    }
+
+    /// A key that only moves something.
+    fn move_by(&mut self, touch: Touch) -> Step {
+        let rows = self.rows();
+        match &mut self.screen {
+            Screen::More { selected }
+            | Screen::Versions { selected }
+            | Screen::Backups { selected, .. }
+            | Screen::Changed { selected, .. } => *selected = leap(*selected, rows, touch),
+            Screen::Unknown { selected }
+            | Screen::AskRestore { selected, .. }
+            | Screen::AskChanged { selected, .. } => {
+                *selected = step(*selected, rows, touch);
+            }
+            Screen::Problem { scroll, .. }
+            | Screen::Last { scroll }
+            | Screen::News { scroll, .. }
+            | Screen::Help { scroll } => {
+                scroll.touch(touch);
+                return Change::Stay.into();
+            }
+            _ => return Change::Stay.into(),
+        }
+        Change::Moved.into()
+    }
+
+    /// Of a list or a question.
+    fn rows(&self) -> usize {
+        match &self.screen {
+            Screen::More { .. } => self.items().count(),
+            Screen::Versions { .. } => self.packages.count() + usize::from(self.packages.is_cut),
+            Screen::Backups { backups, .. } => 1 + backups.count() + usize::from(backups.is_cut),
+            Screen::Changed { names, done, .. } => {
+                let count = names.iter().flatten().count();
+                count + usize::from(done.changed as usize > count)
+            }
+            Screen::AskChanged { .. } => 3,
+            Screen::Unknown { .. } | Screen::AskRestore { .. } => 2,
+            _ => 0,
+        }
+    }
+
+    /// The card went away or was not read, in one of the works that only look at it.
+    fn not_read(&mut self, code: ProblemCode) -> Step {
+        let then = match &self.screen {
+            Screen::Look { for_versions: true } => Again::Versions,
+            Screen::Describe | Screen::Check { .. } => Again::Package,
+            Screen::Backups { .. } => Again::Backup,
+            Screen::Ending { .. } => Again::Last,
+            _ => Again::Start,
+        };
+        self.to(Screen::NoCard { is_there: code != ProblemCode::NoCard, then })
+    }
+
+    /// The end of a work that did what it was there for, with what it found.
+    fn over(&mut self, work: &Work) -> Step {
+        let end = self.end.take();
+        let screen = match (work, end) {
+            (Work::Look, _) => {
+                self.has_looked = true;
+                self.choose_newest();
+                self.say_packages();
+                if matches!(self.screen, Screen::Look { for_versions: true }) {
+                    Screen::Versions { selected: 0 }
+                } else {
+                    self.home()
+                }
+            }
+            (Work::WaitForCard, _) => match self.screen {
+                Screen::NoCard { then: Again::Versions, .. } => Screen::Look { for_versions: true },
+                Screen::NoCard { then: Again::Package, .. } => Screen::Describe,
+                Screen::NoCard { then: Again::Backup, .. } => Screen::backups(),
+                Screen::NoCard { then: Again::Last, .. } => Screen::Ending { is_new: false },
+                _ => Screen::Look { for_versions: false },
+            },
+            (Work::Describe { .. }, _) => match self.chosen.as_ref().and_then(|package| package.wrong) {
+                Some(reason) => Screen::Refused(description(reason).into()),
+                None => Screen::Ready,
+            },
+            (Work::Install { .. }, Some(End::Refused(problem)))
+                if matches!(problem.reason, Reason::CardRead | Reason::CardWrite) =>
+            {
+                Screen::Stopped(Some(problem.into()))
+            }
+            (Work::Check { .. } | Work::Install { .. }, Some(End::Refused(problem))) => Screen::Refused(problem.into()),
+            (Work::Install { .. }, Some(End::BatteryIsLow)) => Screen::Battery,
+            (Work::Check { .. } | Work::WaitForCable, _) => Screen::Ready,
+            (Work::News { .. }, _) => {
+                if let Screen::News { is_there, .. } = &mut self.screen {
+                    *is_there = true;
+                }
+                return Change::Opened.into();
+            }
+            (Work::Backups, _) => {
+                if let Screen::Backups { is_there, .. } = &mut self.screen {
+                    *is_there = true;
+                }
+                return Change::Opened.into();
+            }
+            (Work::Last, _) => {
+                let problem = self.last.as_ref().and_then(|last| last.problem);
+                self.said = problem.map_or_else(Text::default, |problem| Text::of(code(&problem).as_str()));
+                match (&self.screen, self.last.as_ref().map(|last| last.result)) {
+                    (Screen::Ending { is_new: true }, Some(Some(Outcome::Failed))) => {
+                        Screen::Failed(problem.unwrap_or(nobody_knows()).into())
+                    }
+                    (Screen::Ending { is_new: true }, Some(_)) => Screen::Done,
+                    _ => Screen::Last { scroll: Scroll::default() },
+                }
+            }
+            (Work::Save { .. }, Some(End::Saved { .. })) => {
+                self.end = end;
+                Screen::Saved
+            }
+            (Work::Restore { .. }, Some(End::Restored { .. })) => {
+                self.end = end;
+                Screen::Restored
+            }
+            (Work::Repair { replaces }, Some(End::Repaired(done))) => {
+                let Screen::Repairing { names, .. } = &mut self.screen else { return Change::Stay.into() };
+                let names = core::mem::take(names);
+                self.said = Text::default();
+                for name in names.iter().flatten() {
+                    say_line(&mut self.said, format_args!("/ext/{}\n", name.as_str()));
+                }
+                self.end = end;
+                if done.changed == 0 || *replaces {
+                    Screen::Repaired { back: done.back, left: 0 }
+                } else {
+                    Screen::AskChanged { names, done, selected: 0 }
+                }
+            }
+            (Work::Bootloader, _) => Screen::NotRestarted,
+            // It said nothing that a screen could show, so the shell stops it there.
+            _ => return Change::Stay.into(),
+        };
+        self.to(screen)
+    }
+
+    fn failed(&mut self, work: &Work, code: ProblemCode) -> Step {
+        let screen = match (work, code) {
+            (Work::Describe { .. } | Work::Check { .. } | Work::Install { .. }, ProblemCode::NotFound) => {
+                Screen::Refused(description(Reason::NotWhole).into())
+            }
+            (Work::Install { .. }, _) if matches!(self.screen, Screen::Install { .. }) => {
+                Screen::Failed(nobody_knows().into())
+            }
+            (Work::Install { .. }, ProblemCode::Refused) => Screen::Ready,
+            (Work::Install { .. }, _) => Screen::Stopped(Some(Stage::Check.problem(Reason::CardRead).into())),
+            (Work::Save { .. }, _) => Screen::Unsaved(code),
+            (Work::Restore { .. }, _) => Screen::NotRestored(code),
+            (Work::Repair { .. }, _) => Screen::NotRepaired(code),
+            (Work::Bootloader, _) => Screen::NotRestarted,
+            (Work::WaitForCable, _) => Screen::Ready,
+            (Work::News { .. }, _) => return self.back(),
+            _ => return self.not_read(code),
+        };
+        self.to(screen)
+    }
+
+    fn found_one(&mut self, work: &Work, found: Found) -> Step {
+        match (work, found) {
+            (Work::Look, Found::Package(package)) => self.packages.push(package),
+            (Work::Look, Found::Unnamed) => self.packages.is_cut = true,
+            (Work::Look, Found::HasLast) => self.has_last = true,
+            (_, Found::Package(package)) => self.chosen = Some(package),
+            (_, Found::Fits { kilobytes, has_other_options }) => self.fits = Some((kilobytes, has_other_options)),
+            // It is the same work, and nothing stops it from here on.
+            (Work::Install { may_be_unsigned, .. }, Found::Installing) => {
+                return self.to(Screen::Install { may_be_unsigned: *may_be_unsigned });
+            }
+            (_, Found::Text(piece)) => {
+                if let Screen::News { text, .. } = &mut self.screen {
+                    let _ = piece.as_str().chars().all(|letter| text.push(letter));
+                }
+            }
+            (_, Found::Last(last)) => self.last = Some(last),
+            (_, Found::Backup(name)) => {
+                if let Screen::Backups { backups, .. } = &mut self.screen {
+                    backups.push(name);
+                }
+            }
+            (_, Found::Saved { place, bytes }) => {
+                self.said = Text::from_format(format_args!("/ext/{}", place.as_str()));
+                self.end = Some(End::Saved { bytes });
+            }
+            (_, Found::Changed(name)) => {
+                if let Screen::Repairing { names, .. } = &mut self.screen
+                    && let Some(place) = names.iter_mut().find(|place| place.is_none())
+                {
+                    *place = Some(name);
+                }
+            }
+            (_, Found::Refused(problem)) => self.end = Some(End::Refused(problem)),
+            (_, Found::BatteryIsLow) => self.end = Some(End::BatteryIsLow),
+            (_, Found::Restored { files }) => self.end = Some(End::Restored { files }),
+            (_, Found::Repaired(done)) => self.end = Some(End::Repaired(done)),
+            (_, Found::Installing | Found::Unnamed | Found::HasLast) => {}
+        }
+        Change::Stay.into()
+    }
+
+    fn say_packages(&mut self) {
+        self.said = Text::default();
+        let is_whole = self.packages.iter().all(|package| {
+            let (place, name) = (package.place.as_str(), package.name.as_str());
+            say_line(&mut self.said, format_args!("/ext/{place}\t{name}\n"))
+        });
+        self.packages.is_cut |= !is_whole;
+    }
+}
+
+/// Says a line whole or not at all, because half a path is another path.
+fn say_line(said: &mut Text<480>, line: core::fmt::Arguments<'_>) -> bool {
+    let line = Line::from_format(line);
+    let has_room = said.as_str().len() + line.as_str().len() <= 480;
+    if has_room {
+        let _ = line.as_str().chars().all(|letter| said.push(letter));
+    }
+    has_room
+}
+
+/// It ended without a word.
+const fn nobody_knows() -> Problem {
+    Stage::Package.problem(Reason::Unknown)
+}
+
+const fn description(reason: Reason) -> Problem {
+    Stage::Package.problem(reason).with(Part::Description)
+}
+
+impl Screen {
+    fn news(before: BeforeNews, language: Language) -> Self {
+        Self::News { text: Text::default(), is_there: false, scroll: Scroll::default(), language, before }
+    }
+
+    fn backups() -> Self {
+        Self::Backups { backups: Backups::default(), is_there: false, selected: 0 }
+    }
+
+    fn repairing(replaces: bool) -> Self {
+        Self::Repairing { replaces, percent: None, names: Names::default() }
+    }
+}
+
+fn percent(done: u32, total: u32) -> Option<u8> {
+    (total > 0).then(|| (u64::from(done.min(total)) * 100 / u64::from(total)) as u8)
+}
+
+/// A path that a program or another area gave, from the root of the card.
+fn place(path: &str) -> Option<Place> {
+    let path = path.strip_prefix("/ext/").or_else(|| path.strip_prefix("/any/"))?;
+    Text::whole(path)
+}
+
+impl Area for Update {
+    const CARD: Card = Card {
+        name: "update",
+        title: words::UPDATE,
+        icon: Icon::Update,
+        is_in_menu: false,
+        entries: &[
+            Entry { name: "versions", words: words::VERSIONS },
+            Entry { name: "backup", words: words::BACKUP },
+            Entry { name: "repair", words: words::REPAIR_FILES },
+            Entry { name: "last", words: words::LAST },
+            Entry { name: "done", words: words::ENDED },
+            Entry { name: "help", words: words::HELP },
+        ],
+        files: &[".fuf"],
+        operations: &[
+            Operation::UpdateList,
+            Operation::UpdateCheck,
+            Operation::UpdateInstall,
+            Operation::UpdateRepair,
+            Operation::UpdateLast,
+            Operation::SettingsSave,
+            Operation::SettingsRestore,
+            Operation::DeviceRecovery,
+        ],
+        guests: &[],
+    };
+    type Options = NoOptions;
+    type Work = Work;
+    type Found = Found;
+    type Held = ();
+
+    fn open(to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+        let screen = match to {
+            To::Screen(At { entry, .. }) => match entry {
+                "" => return Some(Self::new(Screen::Look { for_versions: false }, true)),
+                "versions" => Screen::Look { for_versions: true },
+                "backup" => Screen::backups(),
+                "repair" => Screen::Repair,
+                "last" => Screen::Ending { is_new: false },
+                "done" => Screen::Ending { is_new: true },
+                "help" => Screen::Help { scroll: Scroll::default() },
+                _ => return None,
+            },
+            To::File(path) => return Some(Self::about(place(path)?, Screen::Describe)),
+            To::Use(_) | To::Errand(_) => return None,
+        };
+        Some(Self::new(screen, false))
+    }
+
+    fn nature(&self) -> Nature {
+        let (says, is_awaited) = match &self.screen {
+            Screen::Look { .. }
+            | Screen::Describe
+            | Screen::Check { .. }
+            | Screen::Copy { .. }
+            | Screen::Ending { .. }
+            | Screen::Save { .. }
+            | Screen::Repairing { .. }
+            | Screen::News { is_there: false, .. }
+            | Screen::Backups { is_there: false, .. } => (Says::Signal(Signal::Working), true),
+            // Half of the settings of one time and half of another are no settings.
+            Screen::Install { .. } | Screen::Restore { .. } | Screen::Computer => (Says::Critical, true),
+            Screen::Done | Screen::Saved | Screen::Restored | Screen::Repaired { .. } => {
+                (Says::Signal(Signal::Done), false)
+            }
+            Screen::Refused(_)
+            | Screen::Stopped(Some(_))
+            | Screen::Failed(_)
+            | Screen::Battery
+            | Screen::Unsaved(_)
+            | Screen::NotRestored(_)
+            | Screen::NotRepaired(_)
+            | Screen::NotRestarted => (Says::Signal(Signal::Failed), false),
+            _ => (Says::Nothing, false),
+        };
+        Nature { says, is_awaited, ..Nature::STILL }
+    }
+
+    fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        self.draw(to, sight);
+    }
+
+    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        let language = around.settings().language;
+        match touch {
+            Touch::Press(Key::Back) => self.back(),
+            _ if is_ok => self.ok(language),
+            Touch::Press(Key::Down) => match self.below(language) {
+                Some(screen) => self.to(screen),
+                None => self.move_by(touch),
+            },
+            _ => self.move_by(touch),
+        }
+    }
+
+    fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        match &self.screen {
+            Screen::Copy { .. } => self.to(Screen::Stopped(None)),
+            Screen::Check { .. } | Screen::Battery => self.back_to_package(),
+            Screen::Look { for_versions: true } => self.back_to_more(Item::Versions),
+            Screen::News { .. } | Screen::Backups { .. } => self.back(),
+            Screen::Ending { is_new: false } => self.back_to_more(Item::Last),
+            Screen::Save { .. } => self.back_to(Screen::backups()),
+            Screen::Repairing { .. } => self.to(Screen::RepairStopped),
+            Screen::Restore { .. } => self.to(Screen::NotRestored(ProblemCode::Stopped)),
+            Screen::Install { .. } => self.to(Screen::Failed(nobody_knows().into())),
+            Screen::Computer => self.to(Screen::NotRestarted),
+            _ => Step::Leave,
+        }
+    }
+
+    fn work(&self) -> Option<Work> {
+        let chosen = || self.chosen.as_ref().map(|package| package.place.clone());
+        Some(match &self.screen {
+            Screen::Look { .. } => Work::Look,
+            Screen::NoCard { .. } => Work::WaitForCard,
+            Screen::Battery => Work::WaitForCable,
+            Screen::Describe => Work::Describe { place: chosen()? },
+            Screen::Check { .. } => Work::Check { place: chosen()? },
+            Screen::Copy { may_be_unsigned, .. } | Screen::Install { may_be_unsigned } => {
+                Work::Install { place: chosen()?, may_be_unsigned: *may_be_unsigned }
+            }
+            Screen::News { is_there: false, language, before, .. } => {
+                Work::News { place: self.with_news(*before)?.clone(), language: *language }
+            }
+            Screen::Ending { .. } => Work::Last,
+            Screen::Backups { is_there: false, .. } => Work::Backups,
+            Screen::Save { to } => Work::Save { to: to.clone() },
+            Screen::Restore { from } => Work::Restore { from: from.clone() },
+            Screen::Repairing { replaces, .. } => Work::Repair { replaces: *replaces },
+            Screen::Computer => Work::Bootloader,
+            _ => return None,
+        })
+    }
+
+    fn begins(&mut self, work: &Work) {
+        self.end = None;
+        match (work, &mut self.screen) {
+            (Work::Look, _) => (self.packages, self.chosen) = (Packages::default(), None),
+            (Work::Check { .. } | Work::Install { .. }, _) => self.fits = None,
+            (_, Screen::News { text, .. }) => *text = Text::default(),
+            (_, Screen::Backups { backups, .. }) => *backups = Backups::default(),
+            (_, Screen::Repairing { names, .. }) => *names = Names::default(),
+            _ => {}
+        }
+    }
+
+    fn heard(&mut self, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, NoOptions>) -> Step {
+        match told {
+            Told::Progress { done, total } => {
+                let now = percent(done, total);
+                match &mut self.screen {
+                    Screen::Check { percent } => *percent = now.unwrap_or(0),
+                    Screen::Copy { percent, .. } => {
+                        *percent = (u16::from(now.unwrap_or(0)) * u16::from(COPIED) / 100) as u8;
+                    }
+                    Screen::Repairing { percent, .. } => *percent = now,
+                    _ => return Change::Stay.into(),
+                }
+                Change::Progress.into()
+            }
+            Told::Found(found) => self.found_one(work, found),
+            Told::Over(Ending::Done) => self.over(work),
+            Told::Over(Ending::Failed(code)) => self.failed(work, code),
+            Told::Over(Ending::Stopped) => Change::Stay.into(),
+        }
+    }
+
+    fn fold(&self) -> Option<Spot> {
+        let spot = match &self.screen {
+            Screen::Ready | Screen::Nothing | Screen::More { .. } if self.is_home() => "update",
+            Screen::Versions { .. } => "update.versions",
+            Screen::Backups { .. } => "update.backup",
+            Screen::Last { .. } => "update.last",
+            Screen::Help { .. } => "update.help",
+            _ => return None,
+        };
+        // Under the first screen, Back would lead somewhere else than before.
+        (self.is_whole == (spot == "update")).then(|| Spot::new(spot))
+    }
+
+    fn ask(request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<Self, ProblemCode> {
+        let place = |path| place(path).ok_or(ProblemCode::Invalid);
+        let update = match request {
+            Request::UpdateList(asked) => Self {
+                newest: packages::version(asked.newest),
+                ..Self::new(Screen::Look { for_versions: false }, true)
+            },
+            Request::UpdateCheck(asked) => Self::about(place(asked.path)?, Screen::Check { percent: 0 }),
+            Request::UpdateInstall(asked) => {
+                let may_be_unsigned = asked.may_be_unsigned;
+                Self::about(place(asked.path)?, Screen::Copy { percent: 0, may_be_unsigned })
+            }
+            Request::UpdateRepair(asked) => Self::new(Screen::repairing(asked.replaces_changed), false),
+            Request::UpdateLast => Self::new(Screen::Ending { is_new: false }, false),
+            Request::SettingsSave(asked) => {
+                let to = if asked.path.is_empty() { None } else { Some(place(asked.path)?) };
+                Self::new(Screen::Save { to }, false)
+            }
+            Request::SettingsRestore(asked) => Self::new(Screen::Restore { from: place(asked.path)? }, false),
+            Request::DeviceRecovery => Self::new(Screen::Computer, false),
+            _ => return Err(ProblemCode::Unsupported),
+        };
+        Ok(Self { asked: request.operation(), ..update })
+    }
+
+    fn found(&self) -> JobFound<'_> {
+        let keeps_radio = self.chosen.as_ref().is_some_and(|package| package.radios.is_some());
+        let trouble = match &self.screen {
+            Screen::Refused(trouble) | Screen::Stopped(Some(trouble)) | Screen::Failed(trouble) => Some(trouble),
+            _ => None,
+        };
+        let problem = trouble.map(|trouble| for_program(&trouble.problem, trouble.code.as_str()));
+        match (self.asked, &self.end) {
+            (Some(Operation::UpdateList), _) => JobFound::UpdateList(UpdateListResult {
+                version: self.here,
+                packages: self.said.as_str(),
+                has_more: self.packages.is_cut,
+            }),
+            (Some(Operation::UpdateCheck), _) => {
+                let missing = match trouble {
+                    Some(Trouble { problem: Problem { reason: Reason::NoRoom(missing), .. }, .. }) => *missing,
+                    _ => 0,
+                };
+                JobFound::UpdateCheck(UpdateCheckResult {
+                    fits: self.fits.is_some(),
+                    problem,
+                    name: self.chosen.as_ref().map_or("", |package| package.name.as_str()),
+                    kilobytes: self.fits.map_or(missing, |(kilobytes, _)| kilobytes),
+                    has_other_radio: keeps_radio,
+                    has_other_options: self.fits.is_some_and(|(_, has_other_options)| has_other_options),
+                })
+            }
+            (Some(Operation::UpdateInstall), _) => JobFound::UpdateInstall(UpdateInstallResult {
+                problem,
+                is_battery_low: matches!(self.screen, Screen::Battery),
+                keeps_radio,
+            }),
+            (Some(Operation::UpdateRepair), Some(End::Repaired(Repaired { back, changed }))) => {
+                let names = self.said.as_str();
+                JobFound::UpdateRepair(UpdateRepairResult { back: *back, changed: *changed, names })
+            }
+            (Some(Operation::UpdateLast), _) => {
+                let Some(last) = &self.last else { return JobFound::UpdateLast(UpdateLastResult::default()) };
+                let asked = last.asked.as_ref();
+                JobFound::UpdateLast(UpdateLastResult {
+                    result: last.result.map_or("", Outcome::name),
+                    to: last.name.as_str(),
+                    from: asked.map_or("", |asked| asked.from.as_str()),
+                    date: asked.map_or("", |asked| asked.date.as_str()),
+                    by_program: asked.is_some_and(|asked| asked.by_program),
+                    problem: last.problem.map(|problem| for_program(&problem, self.said.as_str())),
+                    in_trash: last.thrown,
+                })
+            }
+            (Some(Operation::SettingsSave), Some(End::Saved { bytes })) => {
+                JobFound::SettingsSave(SettingsSaveResult { path: self.said.as_str(), bytes: *bytes })
+            }
+            (Some(Operation::SettingsRestore), Some(End::Restored { files })) => {
+                JobFound::SettingsRestore(SettingsRestoreResult { files: *files, saved: self.said.as_str() })
+            }
+            (Some(Operation::DeviceRecovery), _) => JobFound::DeviceRecovery,
+            _ => JobFound::Unknown,
+        }
+    }
+
+    fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
+        scenes::scenes(give);
+    }
+}

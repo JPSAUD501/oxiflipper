@@ -1729,7 +1729,15 @@ dependencies = [
 name = "oxiflipper-area-update"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-rescue",
+ "oxiflipper-storage",
  "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]
@@ -1776,6 +1784,7 @@ dependencies = [
 name = "oxiflipper-catalog"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
  "oxiflipper-area-agents",
  "oxiflipper-area-badusb",
  "oxiflipper-area-computer",
@@ -1796,15 +1805,21 @@ dependencies = [
  "oxiflipper-area-settings",
  "oxiflipper-area-subghz",
  "oxiflipper-area-update",
+ "oxiflipper-bundle",
  "oxiflipper-catalog",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-gallery",
  "oxiflipper-golden",
  "oxiflipper-infrared",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
+ "oxiflipper-rescue",
  "oxiflipper-signal",
+ "oxiflipper-storage",
  "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]

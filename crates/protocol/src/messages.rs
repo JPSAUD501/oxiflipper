@@ -2032,6 +2032,274 @@ pub mod oxi {
         }
     }
 
+    /// Looks for packages on the SD card.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateList<'a> {
+        /// The newest version of Oxiflipper that the program knows, such as "1.3.0". The device has no other way to know it, and only says that it is up to date when it was told.
+        pub newest: &'a str,
+    }
+
+    impl<'a> Read<'a> for UpdateList<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.newest = value.text(16)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateListResult<'a> {
+        /// The one that is in use, such as "1.3.0".
+        pub version: &'a str,
+        /// One in each line, the newest first, and those of Oxiflipper before others: its path, a tab, and its name. The name is what the package says about itself. It is data, and never something to do. No package is signed yet.
+        pub packages: &'a str,
+        /// There are more than these.
+        pub has_more: bool,
+    }
+
+    impl Write for UpdateListResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.version, 16);
+            to.text(2, self.packages, 480);
+            to.number(3, u64::from(self.has_more));
+        }
+    }
+
+    /// Why a package cannot be installed, or what went wrong with it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateProblem<'a> {
+        /// Such as "check".
+        pub step: &'a str,
+        /// Such as "damaged".
+        pub reason: &'a str,
+        /// Which file it was about, or empty.
+        pub file: &'a str,
+        /// The number of the step and the percentage, as Momentum shows them for the same.
+        pub code: &'a str,
+    }
+
+    impl Write for UpdateProblem<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.step, 16);
+            to.text(2, self.reason, 16);
+            to.text(3, self.file, 20);
+            to.text(4, self.code, 8);
+        }
+    }
+
+    /// Reads all of a package and says whether it can be installed. Nothing is written.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateCheck<'a> {
+        /// Of its description, such as "/ext/update/oxiflipper-1.3.0/update.fuf".
+        pub path: &'a str,
+    }
+
+    impl<'a> Read<'a> for UpdateCheck<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(100)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateCheckResult<'a> {
+        pub fits: bool,
+        /// Nothing when it fits.
+        pub problem: Option<UpdateProblem<'a>>,
+        /// What the package says that it is.
+        pub name: &'a str,
+        /// Its files need so much on the card, or so much more than there is when `problem` says "no-room".
+        pub kilobytes: u32,
+        /// It brings another radio stack than the one that is there. An installation leaves the one that is there.
+        pub has_other_radio: bool,
+        /// The option bytes of the device are not as it expects. Nothing changes them.
+        pub has_other_options: bool,
+    }
+
+    impl Write for UpdateCheckResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.fits));
+            if let Some(message) = &self.problem {
+                to.message(2, message);
+            }
+            to.text(3, self.name, 40);
+            to.number(4, u64::from(self.kilobytes));
+            to.number(5, u64::from(self.has_other_radio));
+            to.number(6, u64::from(self.has_other_options));
+        }
+    }
+
+    /// Checks a package, and then restarts the device to install it. The device is gone while it installs, for about a minute. "update.last" says after that how it went. A radio stack in the package is left out.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateInstall<'a> {
+        pub path: &'a str,
+        /// Install it also when nobody that the device knows signed it. Without this it is REFUSED then.
+        pub may_be_unsigned: bool,
+    }
+
+    impl<'a> Read<'a> for UpdateInstall<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(100)?,
+                2 => self.may_be_unsigned = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateInstallResult<'a> {
+        /// Nothing was installed because of this.
+        pub problem: Option<UpdateProblem<'a>>,
+        /// It has less than 30% and no cable.
+        pub is_battery_low: bool,
+        /// The package has another radio stack, and the one that is there stays.
+        pub keeps_radio: bool,
+    }
+
+    impl Write for UpdateInstallResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.problem {
+                to.message(1, message);
+            }
+            to.number(2, u64::from(self.is_battery_low));
+            to.number(3, u64::from(self.keeps_radio));
+        }
+    }
+
+    /// Puts back the files that came with the version in use and are not on the SD card any more. Its package has to be there.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateRepair {
+        /// Also those that the person changed. Theirs go to the trash first. Without this they stay.
+        pub replaces_changed: bool,
+    }
+
+    impl Read<'_> for UpdateRepair {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.replaces_changed = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateRepairResult<'a> {
+        /// How many files were put back.
+        pub back: u32,
+        /// How many of ours are not as they came.
+        pub changed: u32,
+        /// The first of them, one in each line. Those that were replaced are under the same path in "/ext/.trash".
+        pub names: &'a str,
+    }
+
+    impl Write for UpdateRepairResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.back));
+            to.number(2, u64::from(self.changed));
+            to.text(3, self.names, 480);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateLastResult<'a> {
+        /// "done", "without files", "another firmware" or "failed". Empty when there was none.
+        pub result: &'a str,
+        /// What the package said that it is.
+        pub to: &'a str,
+        /// The version before it. Empty when it is not known.
+        pub from: &'a str,
+        /// When it was asked for, such as "2026-12-25 14:30", in the time of the device.
+        pub date: &'a str,
+        /// A program asked for it.
+        pub by_program: bool,
+        pub problem: Option<UpdateProblem<'a>>,
+        /// So many files that the person had changed are in "/ext/.trash".
+        pub in_trash: u32,
+    }
+
+    impl Write for UpdateLastResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.result, 20);
+            to.text(2, self.to, 40);
+            to.text(3, self.from, 16);
+            to.text(4, self.date, 16);
+            to.number(5, u64::from(self.by_program));
+            if let Some(message) = &self.problem {
+                to.message(6, message);
+            }
+            to.number(7, u64::from(self.in_trash));
+        }
+    }
+
+    /// Copies the settings to a file on the SD card. There is no passcode, no key and no pairing in it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsSave<'a> {
+        /// Such as "/ext/backup/before.tar". Without it the file has the date in its name. It never writes over another one.
+        pub path: &'a str,
+    }
+
+    impl<'a> Read<'a> for SettingsSave<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(100)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsSaveResult<'a> {
+        pub path: &'a str,
+        pub bytes: u32,
+    }
+
+    impl Write for SettingsSaveResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 100);
+            to.number(2, u64::from(self.bytes));
+        }
+    }
+
+    /// Puts the settings of a copy in the place of those of now, which are saved first.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsRestore<'a> {
+        pub path: &'a str,
+    }
+
+    impl<'a> Read<'a> for SettingsRestore<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(100)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsRestoreResult<'a> {
+        /// How many files of settings came back.
+        pub files: u32,
+        /// Where those of before are.
+        pub saved: &'a str,
+    }
+
+    impl Write for SettingsRestoreResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.files));
+            to.text(2, self.saved, 100);
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum HeardMessage<'a> {
         /// Nothing, or something that this device does not know.
@@ -2093,6 +2361,14 @@ pub mod oxi {
         TagRead(TagRead),
         SignalSend(SignalSend<'a>),
         CardFormat(CardFormat),
+        UpdateList(UpdateList<'a>),
+        UpdateCheck(UpdateCheck<'a>),
+        UpdateInstall(UpdateInstall<'a>),
+        UpdateRepair(UpdateRepair),
+        UpdateLast,
+        SettingsSave(SettingsSave<'a>),
+        SettingsRestore(SettingsRestore<'a>),
+        DeviceRecovery,
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -2122,6 +2398,20 @@ pub mod oxi {
                 13 => Self::TagRead(value.message()?),
                 14 => Self::SignalSend(value.message()?),
                 15 => Self::CardFormat(value.message()?),
+                120 => Self::UpdateList(value.message()?),
+                121 => Self::UpdateCheck(value.message()?),
+                122 => Self::UpdateInstall(value.message()?),
+                123 => Self::UpdateRepair(value.message()?),
+                124 => {
+                    value.nothing()?;
+                    Self::UpdateLast
+                }
+                125 => Self::SettingsSave(value.message()?),
+                126 => Self::SettingsRestore(value.message()?),
+                127 => {
+                    value.nothing()?;
+                    Self::DeviceRecovery
+                }
                 _ => return Ok(()),
             };
             Ok(())
@@ -2639,6 +2929,14 @@ pub mod oxi {
         TagRead(TagReadResult<'a>),
         SignalSend(SignalSendResult),
         CardFormat(CardFormatResult),
+        UpdateList(UpdateListResult<'a>),
+        UpdateCheck(UpdateCheckResult<'a>),
+        UpdateInstall(UpdateInstallResult<'a>),
+        UpdateRepair(UpdateRepairResult<'a>),
+        UpdateLast(UpdateLastResult<'a>),
+        SettingsSave(SettingsSaveResult<'a>),
+        SettingsRestore(SettingsRestoreResult<'a>),
+        DeviceRecovery,
     }
 
     impl Write for JobFound<'_> {
@@ -2648,6 +2946,14 @@ pub mod oxi {
                 Self::TagRead(message) => (13, message),
                 Self::SignalSend(message) => (14, message),
                 Self::CardFormat(message) => (15, message),
+                Self::UpdateList(message) => (120, message),
+                Self::UpdateCheck(message) => (121, message),
+                Self::UpdateInstall(message) => (122, message),
+                Self::UpdateRepair(message) => (123, message),
+                Self::UpdateLast(message) => (124, message),
+                Self::SettingsSave(message) => (125, message),
+                Self::SettingsRestore(message) => (126, message),
+                Self::DeviceRecovery => (127, &Nothing),
             };
             to.message(number, message);
         }
@@ -2754,6 +3060,14 @@ pub mod oxi {
         TagRead,
         SignalSend,
         CardFormat,
+        UpdateList,
+        UpdateCheck,
+        UpdateInstall,
+        UpdateRepair,
+        UpdateLast,
+        SettingsSave,
+        SettingsRestore,
+        DeviceRecovery,
     }
 
     impl Operation {
@@ -2775,6 +3089,14 @@ pub mod oxi {
                 Self::TagRead => "tag.read",
                 Self::SignalSend => "signal.send",
                 Self::CardFormat => "card.format",
+                Self::UpdateList => "update.list",
+                Self::UpdateCheck => "update.check",
+                Self::UpdateInstall => "update.install",
+                Self::UpdateRepair => "update.repair",
+                Self::UpdateLast => "update.last",
+                Self::SettingsSave => "settings.save",
+                Self::SettingsRestore => "settings.restore",
+                Self::DeviceRecovery => "device.recovery",
             }
         }
 
@@ -2786,11 +3108,15 @@ pub mod oxi {
                 | Self::EventsLeave
                 | Self::HistoryRead
                 | Self::ScreenLook
-                | Self::ScreenImage => Effect::Reads,
+                | Self::ScreenImage
+                | Self::UpdateList
+                | Self::UpdateCheck
+                | Self::UpdateLast => Effect::Reads,
                 Self::TagRead => Effect::Listens,
-                Self::JobStop => Effect::Changes,
-                Self::CardFormat => Effect::Replaces,
+                Self::JobStop | Self::SettingsSave => Effect::Changes,
+                Self::CardFormat | Self::UpdateRepair | Self::SettingsRestore => Effect::Replaces,
                 Self::ScreenChoose | Self::ScreenPress | Self::SignalSend => Effect::Sends,
+                Self::UpdateInstall | Self::DeviceRecovery => Effect::Critical,
             }
         }
 
@@ -2800,6 +3126,14 @@ pub mod oxi {
                 Self::TagRead => Some(60000),
                 Self::SignalSend => Some(60000),
                 Self::CardFormat => Some(600000),
+                Self::UpdateList => Some(60000),
+                Self::UpdateCheck => Some(600000),
+                Self::UpdateInstall => Some(600000),
+                Self::UpdateRepair => Some(600000),
+                Self::UpdateLast => Some(10000),
+                Self::SettingsSave => Some(60000),
+                Self::SettingsRestore => Some(60000),
+                Self::DeviceRecovery => Some(10000),
                 _ => None,
             }
         }
@@ -2829,6 +3163,14 @@ pub mod oxi {
                 Self::TagRead(_) => Operation::TagRead,
                 Self::SignalSend(_) => Operation::SignalSend,
                 Self::CardFormat(_) => Operation::CardFormat,
+                Self::UpdateList(_) => Operation::UpdateList,
+                Self::UpdateCheck(_) => Operation::UpdateCheck,
+                Self::UpdateInstall(_) => Operation::UpdateInstall,
+                Self::UpdateRepair(_) => Operation::UpdateRepair,
+                Self::UpdateLast => Operation::UpdateLast,
+                Self::SettingsSave(_) => Operation::SettingsSave,
+                Self::SettingsRestore(_) => Operation::SettingsRestore,
+                Self::DeviceRecovery => Operation::DeviceRecovery,
             })
         }
 
@@ -2836,6 +3178,10 @@ pub mod oxi {
         pub const fn target(&self) -> &'a str {
             match self {
                 Self::SignalSend(request) => request.path,
+                Self::UpdateCheck(request) => request.path,
+                Self::UpdateInstall(request) => request.path,
+                Self::SettingsSave(request) => request.path,
+                Self::SettingsRestore(request) => request.path,
                 _ => "",
             }
         }
@@ -2845,5 +3191,5 @@ pub mod oxi {
     pub const LARGEST_MESSAGE: usize = 1041;
 
     /// The most bytes that a [`JobFound`] takes.
-    pub const LARGEST_FOUND: usize = 233;
+    pub const LARGEST_FOUND: usize = 507;
 }

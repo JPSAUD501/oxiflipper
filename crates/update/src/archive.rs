@@ -1,21 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_storage::{Blocks, Storage};
-
-use crate::{Event, Reason, Tar, Unpacker, Workspace};
+use crate::{Event, Files, Reason, Tar, Unpacker, Workspace};
 
 /// What is done with an archive as it is read.
 #[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
-pub trait Sink<B: Blocks> {
-    async fn take(&mut self, files: &mut Storage<B>, event: Event<'_>) -> Result<(), Reason>;
+pub trait Sink<F: Files> {
+    async fn take(&mut self, files: &mut F, event: Event<'_>) -> Result<(), Reason>;
 }
 
 /// Reads an archive to its end, with everything that says whether it is whole.
-pub async fn read_archive<B: Blocks>(
-    files: &mut Storage<B>,
+pub async fn read_archive<F: Files>(
+    files: &mut F,
     path: &str,
     work: &mut Workspace,
-    sink: &mut impl Sink<B>,
+    sink: &mut impl Sink<F>,
 ) -> Result<(), Reason> {
     let mut file = files.open(path).await.map_err(Reason::reading)?;
     let (mut unpacker, mut tar) = (Unpacker::new(path), Tar::new());

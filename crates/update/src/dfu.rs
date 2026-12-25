@@ -3,9 +3,9 @@
 //! The file that has a firmware, in the format of ST that every tool for the Flipper uses (**Read** in UM0391).
 
 use oxiflipper_rescue::{Crc, PAGE, Page};
-use oxiflipper_storage::{Blocks, File, Storage};
+use oxiflipper_storage::File;
 
-use crate::{Reason, Workspace};
+use crate::{Files, Reason, Workspace};
 
 /// Where each page of a firmware is in its file. Only [`Image::read`] makes one, after it read all of the file, so every
 /// page in it is one that may be written.
@@ -45,8 +45,8 @@ impl Piece {
 
 impl Image {
     /// Reads the whole file, for a device where our part of the flash ends before this page.
-    pub(crate) async fn read<B: Blocks>(
-        files: &mut Storage<B>,
+    pub(crate) async fn read<F: Files>(
+        files: &mut F,
         file: &mut File,
         end: u8,
         work: &mut Workspace,
@@ -129,9 +129,9 @@ impl Image {
 
     /// What a page should have. The rest of the last page of a piece is as it is after an erase. False is for a page
     /// that this says nothing about.
-    pub(crate) async fn page<B: Blocks>(
+    pub(crate) async fn page<F: Files>(
         &self,
-        files: &mut Storage<B>,
+        files: &mut F,
         file: &mut File,
         page: Page,
         into: &mut [u8; PAGE],
@@ -152,7 +152,7 @@ fn within(at: u32, length: u32, end: u32) -> Result<u32, Reason> {
     at.checked_add(length).filter(|after| *after <= end).ok_or(Reason::NotWhole)
 }
 
-async fn exactly<B: Blocks>(files: &mut Storage<B>, file: &mut File, at: u32, into: &mut [u8]) -> Result<(), Reason> {
+async fn exactly<F: Files>(files: &mut F, file: &mut File, at: u32, into: &mut [u8]) -> Result<(), Reason> {
     let count = files.read(file, at.into(), into).await.map_err(Reason::reading)?;
     if count == into.len() { Ok(()) } else { Err(Reason::CardRead) }
 }

@@ -21,6 +21,7 @@ mod device;
 mod door;
 mod errors;
 mod files;
+#[allow(clippy::large_enum_variant, reason = "a computer has room for a message, whichever it is")]
 mod generated;
 mod json;
 mod keys;

@@ -405,10 +405,16 @@ impl<R: Registry> App for System<R> {
     fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
         let target = request.target();
-        let mut cards = Self::cards().filter(|card| card.operations.contains(&operation)).peekable();
-        cards.peek().ok_or(ProblemCode::Unsupported)?;
-        // Two areas may do the same, each with its own files.
-        let card = cards.find(|card| target.is_empty() || card.opens(target)).ok_or(ProblemCode::Invalid)?;
+        let mut cards = Self::cards().filter(|card| card.operations.contains(&operation));
+        let first = cards.next().ok_or(ProblemCode::Unsupported)?;
+        // Two areas may do the same, each with its own files. One alone says itself what is wrong with a file.
+        let card = match cards.next() {
+            Some(second) if !target.is_empty() => {
+                let mut all = [first, second].into_iter().chain(cards);
+                all.find(|card| card.opens(target)).ok_or(ProblemCode::Invalid)?
+            }
+            _ => first,
+        };
         let room = self.room(true)?;
         let here = R::Here::ask(card.name, request, &mut With { options: &mut self.options, device })?;
         Ok(self.put(room, here, true))

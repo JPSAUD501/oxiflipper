@@ -3,10 +3,10 @@
 use core::ops::ControlFlow;
 
 use oxiflipper_rescue::Path;
-use oxiflipper_storage::{Blocks, Error, File, Place, Storage};
+use oxiflipper_storage::{Error, File, Info, Place};
 
 use crate::{
-    Event, LIST, Line, Lines, Md5, Problem, Reason, Sink, Step, Workspace, read_archive,
+    Event, Files, LIST, Line, Lines, Md5, Problem, Reason, Sink, Step, Workspace, read_archive,
     settings::{append, remove},
 };
 
@@ -21,8 +21,8 @@ pub const TRASH: &str = ".trash";
 /// First all of the new ones are unpacked beside the old ones and compared with their list. Then those of the version
 /// before go, and the new ones take their place. It can be cut anywhere and begins again: what is in its place already
 /// is known by its sum, so it is not taken for a file of the person.
-pub async fn put_files<B: Blocks>(
-    files: &mut Storage<B>,
+pub async fn put_files<F: Files>(
+    files: &mut F,
     archive: &str,
     work: &mut Workspace,
     tell: &mut dyn FnMut(Step, u8),
@@ -92,18 +92,113 @@ pub async fn put_files<B: Blocks>(
     Ok(kept)
 }
 
+/// What [`repair_files`] did.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Repaired {
+    /// How many files were put back.
+    pub back: u32,
+    /// How many are not as they came. They were left, or went to the trash when ours were to take their place.
+    pub changed: u32,
+}
+
+/// Puts back what came with a firmware and is not on the card any more, from the archive of its package. No file that is
+/// there is touched, unless `replaces` says to put ours in the place of those that were changed. Then theirs go to the
+/// trash first. Each of these is given to `changed`.
+///
+/// It can be stopped anywhere, and what was put back until then stays.
+pub async fn repair_files<F: Files>(
+    files: &mut F,
+    archive: &str,
+    replaces: bool,
+    work: &mut Workspace,
+    changed: &mut dyn FnMut(&str),
+) -> Result<Repaired, Problem> {
+    let failed = |reason| Step::Files.problem(reason).with(crate::Part::Resources);
+    delete_all(files, STAGING).await.map_err(failed)?;
+    let mut done = Repaired::default();
+    let mut back = PutBack { file: None, count: 0 };
+    read_archive(files, archive, work, &mut back).await.map_err(failed)?;
+    let mut lines = Lines::open(files, LIST).await.map_err(failed)?;
+    while let Some(line) = lines.next(files).await.map_err(failed)? {
+        let Line::File { sum, name, .. } = line else { continue };
+        if sum_of(files, name, work).await.map_err(failed)?.is_none_or(|(there, _)| there == sum) {
+            continue;
+        }
+        changed(name);
+        done.changed += 1;
+        if replaces {
+            throw_away(files, name).await.map_err(failed)?;
+        }
+    }
+    if replaces && done.changed > 0 {
+        read_archive(files, archive, work, &mut back).await.map_err(failed)?;
+    }
+    delete_all(files, STAGING).await.map_err(failed)?;
+    done.back = back.count;
+    Ok(done)
+}
+
+/// Unpacks what is missing. A file is only there once it is whole. The list always takes the place of the old one, as it
+/// is what says which files are ours.
+struct PutBack {
+    /// The one that is being written, and how much of it is there.
+    file: Option<(File, Path, u64)>,
+    count: u32,
+}
+
+/// Where a file waits until it is whole.
+const HALF: &str = "update/.new/half";
+
+impl<F: Files> Sink<F> for PutBack {
+    async fn take(&mut self, files: &mut F, event: Event<'_>) -> Result<(), Reason> {
+        match event {
+            Event::Folder("") => {}
+            Event::Folder(name) => {
+                make_folders(files, name).await?;
+                match files.stat(name).await {
+                    Ok(_) => {}
+                    Err(Error::NotFound) => make_folder(files, name).await?,
+                    Err(error) => return Err(Reason::reading(error)),
+                }
+            }
+            Event::File(name, _) => {
+                self.file = None;
+                let is_missing = match files.stat(name).await {
+                    Ok(_) => false,
+                    Err(Error::NotFound | Error::NotAFolder) => true,
+                    Err(error) => return Err(Reason::reading(error)),
+                };
+                if is_missing || name == LIST {
+                    make_folders(files, HALF).await?;
+                    let path = Path::of(&[name]).ok_or(Reason::CardWrite)?;
+                    remove(files, HALF).await?;
+                    self.file = Some((files.create(HALF).await.map_err(Reason::writing)?, path, 0));
+                    self.count += u32::from(is_missing && name != LIST);
+                }
+            }
+            Event::Bytes(bytes) => {
+                if let Some((file, _, at)) = &mut self.file {
+                    append(files, file, at, bytes).await?;
+                }
+            }
+            Event::End => {
+                if let Some((_, path, _)) = self.file.take() {
+                    make_folders(files, &path).await?;
+                    files.replace(HALF, &path).await.map_err(Reason::writing)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 fn staged(name: &str) -> Result<Path, Reason> {
     Path::of(&[STAGING, "/", name]).ok_or(Reason::CardWrite)
 }
 
 /// Takes away a file of the version before. One that the new version has too stays until its turn, as it can be the same.
 /// Gives how many went to the trash.
-async fn clean<B: Blocks>(
-    files: &mut Storage<B>,
-    name: &str,
-    old: [u8; 16],
-    work: &mut Workspace,
-) -> Result<u32, Reason> {
+async fn clean<F: Files>(files: &mut F, name: &str, old: [u8; 16], work: &mut Workspace) -> Result<u32, Reason> {
     let Some((there, _)) = sum_of(files, name, work).await? else { return Ok(0) };
     let new = sum_of(files, &staged(name)?, work).await?.map(|(sum, _)| sum);
     if new == Some(there) {
@@ -118,18 +213,14 @@ async fn clean<B: Blocks>(
     Ok(1)
 }
 
-async fn throw_away<B: Blocks>(files: &mut Storage<B>, name: &str) -> Result<(), Reason> {
+async fn throw_away<F: Files>(files: &mut F, name: &str) -> Result<(), Reason> {
     let to = Path::of(&[TRASH, "/", name]).ok_or(Reason::CardWrite)?;
     make_folders(files, &to).await?;
     files.replace(name, &to).await.map_err(Reason::writing)
 }
 
 /// The sum and the size of a file. None when there is none.
-async fn sum_of<B: Blocks>(
-    files: &mut Storage<B>,
-    path: &str,
-    work: &mut Workspace,
-) -> Result<Option<([u8; 16], u64)>, Reason> {
+async fn sum_of<F: Files>(files: &mut F, path: &str, work: &mut Workspace) -> Result<Option<([u8; 16], u64)>, Reason> {
     let mut file = match files.open(path).await {
         Ok(file) => file,
         Err(Error::NotFound | Error::NotAFolder | Error::IsAFolder) => return Ok(None),
@@ -146,7 +237,7 @@ async fn sum_of<B: Blocks>(
     }
 }
 
-async fn make_folder<B: Blocks>(files: &mut Storage<B>, path: &str) -> Result<(), Reason> {
+async fn make_folder<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> {
     match files.make_folder(path).await {
         Ok(()) | Err(Error::Exists) => Ok(()),
         Err(error) => Err(Reason::writing(error)),
@@ -154,7 +245,7 @@ async fn make_folder<B: Blocks>(files: &mut Storage<B>, path: &str) -> Result<()
 }
 
 /// Makes the folders that something is in.
-async fn make_folders<B: Blocks>(files: &mut Storage<B>, path: &str) -> Result<(), Reason> {
+async fn make_folders<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> {
     for (at, _) in path.match_indices('/') {
         make_folder(files, &path[..at]).await?;
     }
@@ -163,7 +254,7 @@ async fn make_folders<B: Blocks>(files: &mut Storage<B>, path: &str) -> Result<(
 
 /// Deletes a folder if nothing is in it, and then those that it was in. A list names a folder before what is in it, so
 /// the outer ones only become empty after their own turn.
-async fn delete_empty<B: Blocks>(files: &mut Storage<B>, path: &str) -> Result<(), Reason> {
+async fn delete_empty<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> {
     let mut path = path;
     loop {
         // The person can have a file there now.
@@ -182,17 +273,12 @@ async fn delete_empty<B: Blocks>(files: &mut Storage<B>, path: &str) -> Result<(
 
 /// Deletes a folder with all that is in it, without a list of it in memory: it goes down to the first thing that can be
 /// deleted, and begins again.
-async fn delete_all<B: Blocks>(files: &mut Storage<B>, folder: &str) -> Result<(), Reason> {
+async fn delete_all<F: Files>(files: &mut F, folder: &str) -> Result<(), Reason> {
     let mut path = Path::of(&[folder]).ok_or(Reason::CardWrite)?;
     loop {
         let mut inside = None;
-        let mut each = |entry: oxiflipper_storage::Entry<'_>| {
-            let mut text = [0; 255];
-            inside = entry
-                .name
-                .text(&mut text)
-                .and_then(|name| Path::of(&[&path, "/", name]))
-                .map(|path| (path, entry.info.is_folder));
+        let mut each = |name: &str, info: Info| {
+            inside = Path::of(&[&path, "/", name]).filter(|_| !name.is_empty()).map(|path| (path, info.is_folder));
             ControlFlow::Break(())
         };
         match files.list(&path, Place::START, &mut each).await {
@@ -218,8 +304,8 @@ struct Unpack {
     file: Option<(File, u64)>,
 }
 
-impl<B: Blocks> Sink<B> for Unpack {
-    async fn take(&mut self, files: &mut Storage<B>, event: Event<'_>) -> Result<(), Reason> {
+impl<F: Files> Sink<F> for Unpack {
+    async fn take(&mut self, files: &mut F, event: Event<'_>) -> Result<(), Reason> {
         match event {
             Event::Folder("") | Event::End => self.file = None,
             Event::Folder(name) => {

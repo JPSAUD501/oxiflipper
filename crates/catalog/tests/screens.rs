@@ -141,6 +141,10 @@ fn a_program_can_choose_whatever_it_reads() {
 fn back_leads_out_of_every_screen() {
     const MOST: usize = 6;
     each_scene(|name, mut device| {
+        // Its work ends it, and no key.
+        if device.shell.look(0).lend(|screen| screen.says) == ScreenSays::Critical {
+            return;
+        }
         for _ in 0..MOST {
             press(&mut device, Key::Back);
         }

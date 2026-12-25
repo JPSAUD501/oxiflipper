@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_rescue::{Flash, Journal, NotWritten, PAGE, Page, Path, Piece, State, finish};
-use oxiflipper_storage::{Blocks, Storage};
 
-use crate::{Checked, Part, Problem, Reason, Step, Workspace};
+use crate::{Checked, Files, Part, Problem, Reason, Step, Workspace};
 
 /// From which firmware to which, as far as the part that always stays is concerned.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -134,8 +133,8 @@ impl Iterator for Install {
 }
 
 /// Does all that an [`Install`] says.
-pub fn write<B: Blocks, F: Flash>(
-    files: &mut Storage<B>,
+pub fn write<C: Files, F: Flash>(
+    files: &mut C,
     package: &Checked,
     flash: &mut F,
     journal: &mut Journal,

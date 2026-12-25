@@ -1,0 +1,40 @@
+{
+  "name": "settings.save",
+  "description": "Copies the settings to a file on the SD card. There is no passcode, no key and no pairing in it.",
+  "effect": "CHANGES",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 100,
+        "description": "Such as \"/ext/backup/before.tar\". Without it the file has the date in its name. It never writes over another one."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 100
+      },
+      "bytes": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "path",
+      "bytes"
+    ]
+  }
+}

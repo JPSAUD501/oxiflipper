@@ -1,0 +1,45 @@
+{
+  "name": "update.repair",
+  "description": "Puts back the files that came with the version in use and are not on the SD card any more. Its package has to be there.",
+  "effect": "REPLACES",
+  "longestMs": 600000,
+  "isPlanned": true,
+  "tool": "files_replace",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "replaces_changed": {
+        "type": "boolean",
+        "description": "Also those that the person changed. Theirs go to the trash first. Without this they stay."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "back": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many files were put back."
+      },
+      "changed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many of ours are not as they came."
+      },
+      "names": {
+        "type": "string",
+        "maxLength": 480,
+        "description": "The first of them, one in each line. Those that were replaced are under the same path in \"/ext/.trash\"."
+      }
+    },
+    "required": [
+      "back",
+      "changed",
+      "names"
+    ]
+  }
+}

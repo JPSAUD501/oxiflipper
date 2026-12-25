@@ -68,6 +68,9 @@ enum Tool {
   // Uses the Flipper as a person does, by its screen and its keys. OK can transmit or delete, so look at the screen first
   // and do only what the person asked for.
   ACT = 11;
+  // Replaces the firmware of the Flipper with a package that is on its SD card, or restarts it into the recovery of its chip,
+  // where it does nothing until a computer or the person gets it out. Do it only when the person asked for that.
+  INSTALL = 12;
 }
 
 // The strongest thing that an operation can do, from less to more.

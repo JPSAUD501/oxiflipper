@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Each screen with made-up things in it.
+
+use oxiflipper_design::{Scroll, Text};
+use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_ui::Language;
+use oxiflipper_update::{Part, Problem, Reason, Repaired, Step};
+
+use crate::{
+    Again, Asked, Backups, Before, BeforeNews, Last, Names, Outcome, Package, Packages, Radios, Screen, Update,
+};
+
+const HERE: &str = "1.3.0";
+
+fn package(name: &str, folder: &str) -> Package {
+    Package {
+        place: Text::from_format(format_args!("update/{folder}/update.fuf")),
+        name: Text::of(name),
+        has_news: true,
+        radios: None,
+        wrong: None,
+    }
+}
+
+fn newer() -> Package {
+    package("Oxiflipper 1.4.0", "oxiflipper-1.4.0")
+}
+
+fn on(screen: Screen) -> Update {
+    Update { here: HERE, has_looked: true, ..Update::new(screen, true) }
+}
+
+fn with(package: Package, screen: Screen) -> Update {
+    Update { chosen: Some(package), ..on(screen) }
+}
+
+fn last(result: Outcome, problem: Option<Problem>) -> Last {
+    Last {
+        result: Some(result),
+        problem,
+        name: Text::of("Oxiflipper 1.3.0"),
+        folder: Text::of("update/oxiflipper-1.3.0"),
+        thrown: 0,
+        news: Some(Text::of("update/oxiflipper-1.3.0/update.fuf")),
+        asked: Some(Asked { from: Text::of("1.2.0"), date: Text::of("2026-12-25 14:30"), by_program: false }),
+    }
+}
+
+fn after(last: Last, screen: Screen) -> Update {
+    Update { last: Some(last), has_last: true, is_whole: false, ..on(screen) }
+}
+
+pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
+    let details =
+        |problem: Problem, before| Screen::Problem { trouble: problem.into(), scroll: Scroll::default(), before };
+    give("", on(Screen::Look { for_versions: false }));
+    give("opening", with(newer(), Screen::Describe));
+    give("", with(newer(), Screen::Ready));
+    give("same", with(package("Oxiflipper 1.3.0", "oxiflipper-1.3.0"), Screen::Ready));
+    give("older", with(package("Oxiflipper 1.2.0", "oxiflipper-1.2.0"), Screen::Ready));
+    give("another", with(package("Momentum 12", "mntm-012"), Screen::Ready));
+    give("opened", Update { is_whole: false, ..with(newer(), Screen::Ready) });
+    give("", on(Screen::Nothing));
+    give("up-to-date", Update { newest: Some([1, 3, 0]), ..on(Screen::Nothing) });
+    give("no-card", on(Screen::NoCard { is_there: false, then: Again::Start }));
+    give("not-read", on(Screen::NoCard { is_there: true, then: Again::Start }));
+    give("no-card-below", on(Screen::NoCard { is_there: false, then: Again::Backup }));
+
+    let radios = Some(Radios { there: [1, 19, 0, 0, 0, 3], brings: [1, 20, 0, 0, 0, 3] });
+    give("", with(newer(), Screen::Unknown { selected: 0 }));
+    give("", with(Package { radios, ..newer() }, Screen::Bluetooth));
+    give("", with(newer(), Screen::Battery));
+    give("", with(newer(), Screen::Check { percent: 40 }));
+    give("", with(newer(), Screen::Copy { percent: 30, may_be_unsigned: true }));
+    give("", with(newer(), Screen::Stopped(None)));
+    let not_read = Step::Check.problem(Reason::CardRead).with(Part::Resources);
+    give("failed", with(newer(), Screen::Stopped(Some(not_read.into()))));
+    give("", with(newer(), Screen::Install { may_be_unsigned: true }));
+
+    let description = |reason| Step::Package.problem(reason).with(Part::Description);
+    for (words, problem) in [
+        ("not-whole", Step::Check.problem(Reason::NotWhole).with(Part::Firmware)),
+        ("damaged", Step::Check.problem(Reason::Damaged).with(Part::Firmware)),
+        ("other-model", description(Reason::OtherModel(18))),
+        ("too-old", description(Reason::TooOld(1))),
+        ("full", Step::Files.problem(Reason::NoRoom(40 * 1024)).with(Part::Resources)),
+        ("not-read", not_read),
+    ] {
+        give(words, with(newer(), Screen::Refused(problem.into())));
+        give(words, with(Package { radios, ..newer() }, details(problem, Before::Refused)));
+    }
+
+    let not_equal = Step::Compare.problem(Reason::NotEqual).with(Part::Firmware).at(52);
+    let no_files = Step::Files.problem(Reason::CardWrite).with(Part::Resources).at(12);
+    let some_settings = Step::Restore.problem(Reason::Damaged).with(Part::Backup).at(60);
+    let opening = Screen::Ending { is_new: true };
+    give("opening", after(last(Outcome::Done, None), opening));
+    give("", after(last(Outcome::Done, None), Screen::Done));
+    give("trash", after(Last { thrown: 3, ..last(Outcome::Done, None) }, Screen::Done));
+    give("settings", after(last(Outcome::Done, Some(some_settings)), Screen::Done));
+    give("no-files", after(last(Outcome::WithoutFiles, Some(no_files)), Screen::Done));
+    give("", after(last(Outcome::Failed, Some(not_equal)), Screen::Failed(not_equal.into())));
+    give("after", after(last(Outcome::Failed, Some(not_equal)), details(not_equal, Before::Failed)));
+
+    let news = |text: &str, is_there| Screen::News {
+        text: Text::of(text),
+        is_there,
+        scroll: Scroll::default(),
+        language: Language::English,
+        before: BeforeNews::More,
+    };
+    give("opening", with(newer(), news("", false)));
+    give(
+        "",
+        with(
+            newer(),
+            news("A remote learns a whole panel in one go.\nThe list of versions says which one is in use.\n", true),
+        ),
+    );
+
+    let mut packages = Packages::default();
+    let broken = Package { wrong: Some(Reason::NotWhole), ..package("my-build", "my-build") };
+    [
+        package("Momentum 12", "mntm-012"),
+        package("Oxiflipper 1.2.0", "oxiflipper-1.2.0"),
+        broken,
+        package("Oxiflipper 1.3.0", "oxiflipper-1.3.0"),
+        newer(),
+    ]
+    .into_iter()
+    .for_each(|package| packages.push(package));
+    let more = Screen::More { selected: 0 };
+    give("", Update { packages: packages.clone(), has_last: true, chosen: Some(newer()), ..on(more) });
+    give("first", on(Screen::More { selected: 1 }));
+    give("", Update { packages: packages.clone(), ..on(Screen::Versions { selected: 0 }) });
+    let mut many = packages;
+    (0..Packages::MOST).for_each(|_| many.push(newer()));
+    give("too-many", Update { packages: many, ..on(Screen::Versions { selected: Packages::MOST }) });
+    give("empty", on(Screen::Versions { selected: 0 }));
+
+    let mut backups = Backups::default();
+    ["settings-2026-11-02", "before the trip", "settings-2026-12-25", "settings-2026-12-25 (2)"]
+        .into_iter()
+        .for_each(|name| backups.push(Text::of(name)));
+    give("opening", on(Screen::backups()));
+    give("", on(Screen::Backups { backups, is_there: true, selected: 0 }));
+    give("empty", on(Screen::Backups { backups: Backups::default(), is_there: true, selected: 0 }));
+    let mut backups = Backups::default();
+    (0..=Backups::MOST).for_each(|_| backups.push(Text::of("settings-2026-12-25")));
+    give("too-many", on(Screen::Backups { backups, is_there: true, selected: Backups::MOST + 1 }));
+    give("", on(Screen::Save { to: None }));
+    give("", on(Screen::Saved));
+    give("", on(Screen::Unsaved(ProblemCode::Failed)));
+    give("no-card", on(Screen::Unsaved(ProblemCode::NoCard)));
+    give("full", on(Screen::Unsaved(ProblemCode::Full)));
+    give("", on(Screen::AskRestore { name: Text::of("settings-2026-12-25"), selected: 0 }));
+    give("", on(Screen::Restore { from: Text::of("backup/settings-2026-12-25.tar") }));
+    give("", on(Screen::Restored));
+    give("damaged", on(Screen::NotRestored(ProblemCode::Invalid)));
+    give("", on(Screen::NotRestored(ProblemCode::Failed)));
+
+    let mut names = Names::default();
+    names[0] = Some(Text::of("infrared/assets/tv.ir"));
+    names[1] = Some(Text::of("subghz/assets/setting_user"));
+    names[2] = Some(Text::of("dolphin/manifest.txt"));
+    let done = Repaired { back: 12, changed: 3 };
+    let going = |replaces| Screen::Repairing { replaces, percent: Some(45), names: Names::default() };
+    give("", on(Screen::Repair));
+    give("", on(going(false)));
+    give("replaces", on(going(true)));
+    give("", on(Screen::AskChanged { names: names.clone(), done, selected: 0 }));
+    give("", on(Screen::Changed { names, done, selected: 0 }));
+    give("", on(Screen::Repaired { back: 12, left: 0 }));
+    give("nothing", on(Screen::Repaired { back: 0, left: 0 }));
+    give("kept", on(Screen::Repaired { back: 12, left: 3 }));
+    give("", on(Screen::RepairStopped));
+    give("no-package", on(Screen::NotRepaired(ProblemCode::NotFound)));
+    give("damaged", on(Screen::NotRepaired(ProblemCode::Invalid)));
+    give("no-card", on(Screen::NotRepaired(ProblemCode::NoCard)));
+    give("full", on(Screen::NotRepaired(ProblemCode::Full)));
+    give("", on(Screen::NotRepaired(ProblemCode::Failed)));
+
+    let sheet = || Screen::Last { scroll: Scroll::default() };
+    give("", after(last(Outcome::Done, None), sheet()));
+    give("failed", after(last(Outcome::Failed, Some(not_equal)), sheet()));
+    give("empty", on(sheet()));
+    give("", on(Screen::Help { scroll: Scroll::default() }));
+    give("", on(Screen::Computer));
+    give("", on(Screen::NotRestarted));
+}

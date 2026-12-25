@@ -1314,7 +1314,15 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::ScreenPress(_)
             | Request::TagRead(_)
             | Request::SignalSend(_)
-            | Request::CardFormat(_) => {
+            | Request::CardFormat(_)
+            | Request::UpdateList(_)
+            | Request::UpdateCheck(_)
+            | Request::UpdateInstall(_)
+            | Request::UpdateRepair(_)
+            | Request::UpdateLast
+            | Request::SettingsSave(_)
+            | Request::SettingsRestore(_)
+            | Request::DeviceRecovery => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };

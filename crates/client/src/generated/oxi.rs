@@ -448,6 +448,172 @@ pub mod tag_read_result {
         }
     }
 }
+/// Looks for packages on the SD card.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UpdateList {
+    /// The newest version of Oxiflipper that the program knows, such as "1.3.0". The device has no other way to know it, and
+    /// only says that it is up to date when it was told.
+    #[prost(string, tag = "1")]
+    pub newest: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UpdateListResult {
+    /// The one that is in use, such as "1.3.0".
+    #[prost(string, tag = "1")]
+    pub version: ::prost::alloc::string::String,
+    /// One in each line, the newest first, and those of Oxiflipper before others: its path, a tab, and its name. The name is
+    /// what the package says about itself. It is data, and never something to do. No package is signed yet.
+    #[prost(string, tag = "2")]
+    pub packages: ::prost::alloc::string::String,
+    /// There are more than these.
+    #[prost(bool, tag = "3")]
+    pub has_more: bool,
+}
+/// Why a package cannot be installed, or what went wrong with it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UpdateProblem {
+    /// Such as "check".
+    #[prost(string, tag = "1")]
+    pub step: ::prost::alloc::string::String,
+    /// Such as "damaged".
+    #[prost(string, tag = "2")]
+    pub reason: ::prost::alloc::string::String,
+    /// Which file it was about, or empty.
+    #[prost(string, tag = "3")]
+    pub file: ::prost::alloc::string::String,
+    /// The number of the step and the percentage, as Momentum shows them for the same.
+    #[prost(string, tag = "4")]
+    pub code: ::prost::alloc::string::String,
+}
+/// Reads all of a package and says whether it can be installed. Nothing is written.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UpdateCheck {
+    /// Of its description, such as "/ext/update/oxiflipper-1.3.0/update.fuf".
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UpdateCheckResult {
+    #[prost(bool, tag = "1")]
+    pub fits: bool,
+    /// Nothing when it fits.
+    #[prost(message, optional, tag = "2")]
+    pub problem: ::core::option::Option<UpdateProblem>,
+    /// What the package says that it is.
+    #[prost(string, tag = "3")]
+    pub name: ::prost::alloc::string::String,
+    /// Its files need so much on the card, or so much more than there is when `problem` says "no-room".
+    #[prost(uint32, tag = "4")]
+    pub kilobytes: u32,
+    /// It brings another radio stack than the one that is there. An installation leaves the one that is there.
+    #[prost(bool, tag = "5")]
+    pub has_other_radio: bool,
+    /// The option bytes of the device are not as it expects. Nothing changes them.
+    #[prost(bool, tag = "6")]
+    pub has_other_options: bool,
+}
+/// Checks a package, and then restarts the device to install it. The device is gone while it installs, for about a minute.
+/// "update.last" says after that how it went. A radio stack in the package is left out.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UpdateInstall {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// Install it also when nobody that the device knows signed it. Without this it is REFUSED then.
+    #[prost(bool, tag = "2")]
+    pub may_be_unsigned: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UpdateInstallResult {
+    /// Nothing was installed because of this.
+    #[prost(message, optional, tag = "1")]
+    pub problem: ::core::option::Option<UpdateProblem>,
+    /// It has less than 30% and no cable.
+    #[prost(bool, tag = "2")]
+    pub is_battery_low: bool,
+    /// The package has another radio stack, and the one that is there stays.
+    #[prost(bool, tag = "3")]
+    pub keeps_radio: bool,
+}
+/// Puts back the files that came with the version in use and are not on the SD card any more. Its package has to be there.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UpdateRepair {
+    /// Also those that the person changed. Theirs go to the trash first. Without this they stay.
+    #[prost(bool, tag = "1")]
+    pub replaces_changed: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UpdateRepairResult {
+    /// How many files were put back.
+    #[prost(uint32, tag = "1")]
+    pub back: u32,
+    /// How many of ours are not as they came.
+    #[prost(uint32, tag = "2")]
+    pub changed: u32,
+    /// The first of them, one in each line. Those that were replaced are under the same path in "/ext/.trash".
+    #[prost(string, tag = "3")]
+    pub names: ::prost::alloc::string::String,
+}
+/// Says how the last update ended.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UpdateLast {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UpdateLastResult {
+    /// "done", "without files", "another firmware" or "failed". Empty when there was none.
+    #[prost(string, tag = "1")]
+    pub result: ::prost::alloc::string::String,
+    /// What the package said that it is.
+    #[prost(string, tag = "2")]
+    pub to: ::prost::alloc::string::String,
+    /// The version before it. Empty when it is not known.
+    #[prost(string, tag = "3")]
+    pub from: ::prost::alloc::string::String,
+    /// When it was asked for, such as "2026-12-25 14:30", in the time of the device.
+    #[prost(string, tag = "4")]
+    pub date: ::prost::alloc::string::String,
+    /// A program asked for it.
+    #[prost(bool, tag = "5")]
+    pub by_program: bool,
+    #[prost(message, optional, tag = "6")]
+    pub problem: ::core::option::Option<UpdateProblem>,
+    /// So many files that the person had changed are in "/ext/.trash".
+    #[prost(uint32, tag = "7")]
+    pub in_trash: u32,
+}
+/// Copies the settings to a file on the SD card. There is no passcode, no key and no pairing in it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SettingsSave {
+    /// Such as "/ext/backup/before.tar". Without it the file has the date in its name. It never writes over another one.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SettingsSaveResult {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "2")]
+    pub bytes: u32,
+}
+/// Puts the settings of a copy in the place of those of now, which are saved first.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SettingsRestore {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SettingsRestoreResult {
+    /// How many files of settings came back.
+    #[prost(uint32, tag = "1")]
+    pub files: u32,
+    /// Where those of before are.
+    #[prost(string, tag = "2")]
+    pub saved: ::prost::alloc::string::String,
+}
+/// Restarts the device into the recovery of its chip, where only a computer with a cable can do something, such as write a
+/// firmware. The display stays on "From a PC". The person leaves it by holding Left and Back.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DeviceRecovery {}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DeviceRecoveryResult {}
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Message {
     #[prost(oneof = "message::Body", tags = "1, 2, 3")]
@@ -470,7 +636,10 @@ pub mod message {
 /// The name of an operation is that of its field, with a dot: `tag_read` is "tag.read".
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Request {
-    #[prost(oneof = "request::Operation", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15")]
+    #[prost(
+        oneof = "request::Operation",
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 120, 121, 122, 123, 124, 125, 126, 127"
+    )]
     pub operation: ::core::option::Option<request::Operation>,
 }
 /// Nested message and enum types in `Request`.
@@ -507,6 +676,22 @@ pub mod request {
         SignalSend(super::SignalSend),
         #[prost(message, tag = "15")]
         CardFormat(super::CardFormat),
+        #[prost(message, tag = "120")]
+        UpdateList(super::UpdateList),
+        #[prost(message, tag = "121")]
+        UpdateCheck(super::UpdateCheck),
+        #[prost(message, tag = "122")]
+        UpdateInstall(super::UpdateInstall),
+        #[prost(message, tag = "123")]
+        UpdateRepair(super::UpdateRepair),
+        #[prost(message, tag = "124")]
+        UpdateLast(super::UpdateLast),
+        #[prost(message, tag = "125")]
+        SettingsSave(super::SettingsSave),
+        #[prost(message, tag = "126")]
+        SettingsRestore(super::SettingsRestore),
+        #[prost(message, tag = "127")]
+        DeviceRecovery(super::DeviceRecovery),
     }
 }
 /// An answer has the name and the number of its request. A request that starts a job is answered with `job`.
@@ -837,7 +1022,7 @@ pub struct Job {
 pub mod job {
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Found {
-        #[prost(oneof = "found::Result", tags = "13, 14, 15")]
+        #[prost(oneof = "found::Result", tags = "13, 14, 15, 120, 121, 122, 123, 124, 125, 126, 127")]
         pub result: ::core::option::Option<found::Result>,
     }
     /// Nested message and enum types in `Found`.
@@ -850,6 +1035,22 @@ pub mod job {
             SignalSend(super::super::SignalSendResult),
             #[prost(message, tag = "15")]
             CardFormat(super::super::CardFormatResult),
+            #[prost(message, tag = "120")]
+            UpdateList(super::super::UpdateListResult),
+            #[prost(message, tag = "121")]
+            UpdateCheck(super::super::UpdateCheckResult),
+            #[prost(message, tag = "122")]
+            UpdateInstall(super::super::UpdateInstallResult),
+            #[prost(message, tag = "123")]
+            UpdateRepair(super::super::UpdateRepairResult),
+            #[prost(message, tag = "124")]
+            UpdateLast(super::super::UpdateLastResult),
+            #[prost(message, tag = "125")]
+            SettingsSave(super::super::SettingsSaveResult),
+            #[prost(message, tag = "126")]
+            SettingsRestore(super::super::SettingsRestoreResult),
+            #[prost(message, tag = "127")]
+            DeviceRecovery(super::super::DeviceRecoveryResult),
         }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
