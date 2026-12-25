@@ -65,7 +65,7 @@ const fn wired(registers: Registers) -> Registers {
 impl Preset<Direct> {
     /// The eight bytes are levels of power. With OOK the first is for a 0 and the second for a 1, and with the others
     /// only the first counts.
-    pub const fn direct(registers: Registers, power: [u8; 8]) -> Self {
+    const fn direct(registers: Registers, power: [u8; 8]) -> Self {
         let control = registers.get(Pktctrl0);
         let registers = match control & FORMAT {
             SYNCHRONOUS | ASYNCHRONOUS => registers,
@@ -106,7 +106,7 @@ const fn forbidden(level: u8) -> bool {
 impl Preset<Packets> {
     /// Each packet says how long it is, and none is longer than what the memory of the chip holds with all that comes
     /// with it. The errata has the number: with longer ones the chip can stay deaf without saying so.
-    pub const fn packets(registers: Registers, power: [u8; 8]) -> Self {
+    const fn packets(registers: Registers, power: [u8; 8]) -> Self {
         let registers = registers
             .with(Pktctrl0, registers.get(Pktctrl0) & !(FORMAT | LENGTH) | VARIABLE)
             .with(Pktctrl1, registers.get(Pktctrl1) | APPEND)

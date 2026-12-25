@@ -119,8 +119,7 @@ pub(crate) enum State {
 }
 
 impl State {
-    /// `None` for a number that the data sheet does not have. A read in the middle of a change can give one (errata,
-    /// "SPI Read Synchronization Issue").
+    /// `None` for a number that the data sheet does not have.
     pub(crate) const fn read(byte: u8) -> Option<Self> {
         match byte & 0x1F {
             1 => Some(Self::Idle),

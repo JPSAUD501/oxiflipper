@@ -24,8 +24,8 @@ use core::task::{Context, Poll, Waker};
 use embedded_hal::digital::{ErrorType as PinType, InputPin, OutputPin};
 use embedded_hal::spi::{ErrorType as BusType, SpiBus};
 use oxiflipper_cc1101::{
-    Board, DataPin, Direct, Frequency, Front, LONGEST_PACKET, Packets, Payload, Place, Preset, Pull, Radio, Range, Rules,
-    Trouble, Tuned, Wiring,
+    Board, DataPin, Direct, Frequency, Front, LONGEST_PACKET, Packets, Payload, Place, Preset, Pull, Radio, Range,
+    Rules, Trouble, Tuned, Wiring,
 };
 
 /// Each does as little as the compiler lets it, so that what is measured is the driver.

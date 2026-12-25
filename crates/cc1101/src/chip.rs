@@ -159,8 +159,11 @@ impl<B: Board> Chip<B> {
         Err(Trouble::Stuck)
     }
 
+    /// `None` while it changes: a look in the middle of a change can say anything (errata, "SPI Read Synchronization
+    /// Issue").
     pub fn state(&mut self) -> Result<Option<State>, Trouble> {
-        self.status(Status::State).map(State::read)
+        let (first, second) = (self.status(Status::State)?, self.status(Status::State)?);
+        Ok(State::read(second).filter(|_| first == second))
     }
 
     pub async fn reach(&mut self, state: State) -> Result<(), Trouble> {
