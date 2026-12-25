@@ -3,7 +3,7 @@
 use core::ops::ControlFlow;
 
 use oxiflipper_console::Page;
-use oxiflipper_storage::{Blocks, Error, Info, Place, Storage};
+use oxiflipper_storage::{Blocks, Entry, Error, Info, Place, Stamp, Storage};
 
 use crate::Failure;
 
@@ -151,12 +151,38 @@ impl Path {
             && own.chars().flat_map(char::to_uppercase).eq(other[..own.len()].chars().flat_map(char::to_uppercase))
     }
 
-    /// The old name of the internal memory works on any card.
+    /// Before something is put there. The folder of the old internal memory is made with the first that goes into it, and
+    /// until then it only looks as if it was there.
     pub(crate) async fn prepare<B: Blocks>(&self, storage: &mut Storage<B>) -> Result<(), Failure> {
         if self.root == Root::Internal && storage.stat(INTERNAL).await == Err(Error::NotFound) {
             storage.make_folder(INTERNAL).await?;
         }
         Ok(())
+    }
+
+    fn is_internal_root(&self) -> bool {
+        self.root == Root::Internal && self.is_root()
+    }
+
+    pub(crate) async fn stat<B: Blocks>(&self, storage: &mut Storage<B>) -> Result<Info, Error> {
+        match storage.stat(self.on_card()).await {
+            Err(Error::NotFound) if self.is_internal_root() => {
+                Ok(Info { is_folder: true, is_read_only: false, is_hidden: false, size: 0, modified: Stamp::EARLIEST })
+            }
+            info => info,
+        }
+    }
+
+    pub(crate) async fn list<B: Blocks>(
+        &self,
+        storage: &mut Storage<B>,
+        from: Place,
+        each: &mut dyn FnMut(Entry<'_>) -> ControlFlow<()>,
+    ) -> Result<Option<Place>, Error> {
+        match storage.list(self.on_card(), from, each).await {
+            Err(Error::NotFound) if self.is_internal_root() => Ok(None),
+            next => next,
+        }
     }
 
     /// Goes to a file or folder of this folder, and says what it is and where the next one is. None at the end.
@@ -165,6 +191,7 @@ impl Path {
         storage: &mut Storage<B>,
         from: Place,
     ) -> Result<Option<(Info, Option<Place>)>, Failure> {
+        let is_internal_root = self.is_internal_root();
         let (own, spare) = self.bytes.split_at_mut(self.length);
         let own = str::from_utf8(own).unwrap_or_default();
         let mut found: Option<(Info, Option<usize>)> = None;
@@ -180,7 +207,11 @@ impl Path {
                 found = Some((entry.info, name));
                 ControlFlow::Continue(())
             })
-            .await?;
+            .await;
+        let next = match next {
+            Err(Error::NotFound) if is_internal_root => None,
+            next => next?,
+        };
         let Some((info, name)) = found else { return Ok(None) };
         self.length += 1 + name.ok_or(Failure::BadName)?;
         Ok(Some((info, next)))

@@ -108,9 +108,10 @@ pub enum Next {
 /// What happens with what is typed while a command runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hears {
-    /// Ctrl+C stops it. The rest waits for the prompt, so a script can send several lines at once.
+    /// Ctrl+C stops it. The rest waits for the prompt, so a script can send several lines at once. Once more waits than
+    /// there is room for, Ctrl+C has to wait too, so this is only for work that comes to its end by itself.
     Stop,
-    /// Ctrl+C stops it, and the rest is lost. For what only ends that way, or a full buffer would keep Ctrl+C out.
+    /// Ctrl+C stops it, always, and the rest is lost. For what waits for time or for the world.
     OnlyStop,
     /// It gets every byte, Ctrl+C too.
     All,
@@ -143,10 +144,13 @@ pub trait Commands {
     }
 
     /// Does a short piece. It can wait for the card or for a chip, and never for time or for a person.
+    ///
+    /// It can be dropped where it waits. The run is then as it was left there, and [`Commands::stop`] comes next.
     async fn next(&mut self, run: &mut Self::Run, around: Around<'_, '_>) -> Next;
 
-    /// It was stopped, or nobody is there to read. What it turned on goes off here, and what it opened is closed.
-    async fn stop(&mut self, _: Self::Run) {}
+    /// It was stopped, or nobody is there to read. What it turned on goes off here, and what it opened is closed. When this
+    /// is dropped where it waits, it is called again.
+    async fn stop(&mut self, _: &mut Self::Run) {}
 }
 
 /// What runs, when two areas are joined.
@@ -189,7 +193,7 @@ impl<A: Commands, B: Commands> Commands for (A, B) {
         }
     }
 
-    async fn stop(&mut self, run: Self::Run) {
+    async fn stop(&mut self, run: &mut Self::Run) {
         match run {
             Either::First(run) => self.0.stop(run).await,
             Either::Second(run) => self.1.stop(run).await,

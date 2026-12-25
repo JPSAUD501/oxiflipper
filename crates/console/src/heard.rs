@@ -43,6 +43,15 @@ impl Heard {
         taken
     }
 
+    /// Drops all up to the last of these, and says true. Drops all when there is none.
+    pub(crate) fn skip_past(&mut self, byte: u8) -> bool {
+        let last = self.bytes[..self.length].iter().rposition(|one| *one == byte);
+        let start = last.map_or(self.length, |at| at + 1);
+        self.bytes.copy_within(start..self.length, 0);
+        self.length -= start;
+        last.is_some()
+    }
+
     pub(crate) fn clear(&mut self) {
         self.length = 0;
     }

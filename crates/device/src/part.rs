@@ -22,8 +22,10 @@ fn name(number: u8, into: &mut [u8; NAME]) -> &str {
 }
 
 impl Part {
-    /// Finds out first if there can be such a file.
+    /// Finds out first if there can be such a file. When this fails or is dropped, and as long as it is not finished, there
+    /// can be a hidden file to [`forget`].
     pub async fn create<B: Blocks>(storage: &mut Storage<B>, number: u8, target: &Path) -> Result<Self, Failure> {
+        target.prepare(storage).await?;
         drop(storage.save(target.on_card()).await.map_err(to_write)?);
         let mut own = [0; NAME];
         let own = name(number, &mut own);
@@ -45,28 +47,25 @@ impl Part {
 
     /// Gives it its name, also in the place of another file when it `replaces`.
     pub async fn finish<B: Blocks>(
-        self,
+        &self,
         storage: &mut Storage<B>,
         target: &Path,
         replaces: bool,
     ) -> Result<(), Failure> {
         let mut own = [0; NAME];
         let own = name(self.number, &mut own);
-        let result = if replaces {
-            storage.replace(own, target.on_card()).await
+        Ok(if replaces {
+            storage.replace(own, target.on_card()).await?
         } else {
-            storage.rename(own, target.on_card()).await
-        };
-        if result.is_err() {
-            self.give_up(storage).await;
-        }
-        Ok(result?)
+            storage.rename(own, target.on_card()).await?
+        })
     }
+}
 
-    pub async fn give_up<B: Blocks>(self, storage: &mut Storage<B>) {
-        // When this fails too, the card is gone or worn out, and the next one with this number tries again.
-        let _ = storage.delete(name(self.number, &mut [0; NAME])).await;
-    }
+/// Deletes the hidden file with this number, if there is one.
+pub(crate) async fn forget<B: Blocks>(storage: &mut Storage<B>, number: u8) {
+    // When this fails, the card is gone or worn out, and the next one with this number tries again.
+    let _ = storage.delete(name(number, &mut [0; NAME])).await;
 }
 
 /// Puts bytes at the end of a file.
@@ -87,6 +86,7 @@ fn to_write(error: Error) -> Failure {
 
 /// Opens a file to add to it, or makes it.
 pub(crate) async fn open_or_create<B: Blocks>(storage: &mut Storage<B>, path: &Path) -> Result<File, Failure> {
+    path.prepare(storage).await?;
     match storage.open(path.on_card()).await {
         Err(Error::NotFound) => Ok(storage.create(path.on_card()).await?),
         file => file.map_err(to_write),

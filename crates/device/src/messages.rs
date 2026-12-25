@@ -14,7 +14,7 @@ use crate::{
     Card, Device, End, Failure, Moment, Path, Power, PowerDebug,
     facts::{self, Fact, Form, LONGEST_NAME, Paper},
     md5::Md5,
-    part::Part,
+    part::{self, Part},
     tree::Remove,
 };
 
@@ -34,6 +34,9 @@ const AROUND_NAME: usize = 16;
 /// Order::Abandon(ticket)  ->  messages.abandon(..)
 /// then, until it is false  ->  messages.work(..)
 /// ```
+///
+/// Each of these can be dropped where it waits. What [`Messages::work`] did not finish goes on with the next call, and
+/// what [`Messages::hear`] did not finish is answered as an error, because nobody knows how far it came.
 pub struct Messages<const SESSIONS: usize> {
     slots: [Slot; SESSIONS],
     other: Path,
@@ -45,15 +48,20 @@ struct Slot {
     /// What it is about.
     path: Path,
     job: Option<(Ticket, Job)>,
+    /// There can be a hidden file with the number of this slot.
+    has_hidden: bool,
 }
 
 #[allow(clippy::large_enum_variant, reason = "each program has room for the largest one, and there is no heap")]
 enum Job {
     Say(Answer),
-    /// This part of a file is on the card.
-    GoOn(Part),
-    /// The next part has to come first.
-    Waits(Part),
+    /// It was not heard to its end.
+    Broken,
+    /// All that came of a file is on the card. The link is told once, and then the next part has to come first.
+    Write {
+        part: Part,
+        is_told: bool,
+    },
     Facts {
         about: About,
         at: Option<usize>,
@@ -67,7 +75,7 @@ enum Job {
     Sums {
         from: Option<Place>,
         largest: u32,
-        now: Option<(Info, Option<Place>, Option<Sum>)>,
+        now: Option<(Info, Option<Sum>)>,
         folder: usize,
     },
     Read {
@@ -123,7 +131,7 @@ impl<const SESSIONS: usize> Default for Messages<SESSIONS> {
 impl<const SESSIONS: usize> Messages<SESSIONS> {
     /// Build it where it stays, as with `StaticCell::init_with`.
     pub fn new() -> Self {
-        Self { slots: array::from_fn(|_| Slot { path: Path::EMPTY, job: None }), other: Path::EMPTY, room: [0; NAMES] }
+        Self { slots: array::from_fn(|_| Slot { path: Path::EMPTY, job: None, has_hidden: false }), other: Path::EMPTY, room: [0; NAMES] }
     }
 
     /// Takes a request over, or the next part of one. False when it is not about any of this, and another area has to
@@ -140,35 +148,33 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
         let index =
             self.slots.iter().position(is_this).or_else(|| self.slots.iter().position(|slot| slot.job.is_none()));
         let Some(index) = index else { return false };
-        let Slot { path, job } = &mut self.slots[index];
+        let Slot { path, job, has_hidden } = &mut self.slots[index];
         let before = job.take().map(|(_, job)| job);
+        // It stays so when this is dropped where it waits.
+        *job = Some((ticket, Job::Broken));
         let result = if let HeardMainContent::StorageWriteRequest(asked) = asked {
-            // The hidden files of the commands come before these.
-            write(card, path, before, crate::files::COPY + 1 + index as u8, asked, has_more).await
+            write(card, path, before, (hidden(index), has_hidden), asked, has_more).await
         } else {
             let result = match hear_about_files(card, path, &mut self.other, asked).await {
                 Some(result) => Some(result),
                 None => hear_about_device(device, asked).await.map(Ok),
             };
-            let Some(result) = result else { return false };
+            let Some(result) = result else {
+                *job = None;
+                return false;
+            };
             result
         };
-        let new = match result {
-            Ok(Some(job)) => job,
-            // The device is about to start again.
-            Ok(None) => return true,
-            Err(failure) => Job::Say(Answer::Status(failure.status())),
-        };
-        self.slots[index].job = Some((ticket, new));
+        // Nothing is left of it when the device is about to start again.
+        let new = result.unwrap_or_else(|failure| Some(Job::Say(Answer::Status(failure.status()))));
+        *job = new.map(|job| (ticket, job));
         true
     }
 
     /// Nobody waits for this any more.
-    pub async fn abandon<C: Card>(&mut self, ticket: Ticket, card: &mut C) {
+    pub fn abandon(&mut self, ticket: Ticket) {
         for slot in &mut self.slots {
-            if let Some((_, Job::GoOn(part) | Job::Waits(part))) = slot.job.take_if(|(own, _)| *own == ticket) {
-                part.give_up(&mut *card.storage().await).await;
-            }
+            slot.job.take_if(|(own, _)| *own == ticket);
         }
     }
 
@@ -181,18 +187,32 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
         card: &mut C,
     ) -> bool {
         let mut goes_on = false;
-        for slot in &mut self.slots {
-            let Some((ticket, job)) = slot.job.take() else { continue };
-            let mut way = Way { link, ticket, is_full: false };
-            let left = match step(job, &mut slot.path, &mut self.room, &mut way, device, card).await {
-                Ok(left) => left,
-                Err(failure) => Some(Job::Say(Answer::Status(failure.status()))),
+        for (index, slot) in self.slots.iter_mut().enumerate() {
+            if slot.has_hidden && !matches!(slot.job, Some((_, Job::Write { .. }))) {
+                part::forget(&mut *card.storage().await, hidden(index)).await;
+                slot.has_hidden = false;
+            }
+            let Some((ticket, job)) = &mut slot.job else { continue };
+            let mut way = Way { link, ticket: *ticket, is_full: false };
+            let is_over = match step(job, &mut slot.path, &mut self.room, &mut way, device, card).await {
+                Ok(is_over) => is_over,
+                Err(failure) => {
+                    *job = Job::Say(Answer::Status(failure.status()));
+                    false
+                }
             };
-            goes_on |= left.is_some() && !way.is_full && !matches!(left, Some(Job::Waits(_)));
-            slot.job = left.map(|job| (ticket, job));
+            goes_on |= !is_over && !way.is_full && !matches!(job, Job::Write { .. });
+            if is_over {
+                slot.job = None;
+            }
         }
         goes_on
     }
+}
+
+/// The number of the hidden file of a slot. The one of the commands comes before these.
+fn hidden(slot: usize) -> u8 {
+    crate::files::COPY + 1 + slot as u8
 }
 
 /// The way back to who asked.
@@ -211,125 +231,124 @@ impl<const LINKED: usize> Way<'_, LINKED> {
     }
 }
 
-/// Does the next piece, and gives what is left of it.
+/// Does the next piece. True when that was the last one.
+///
+/// Nothing in the job changes before what it waits for is done, so a piece that was dropped is only done again.
 async fn step<const LINKED: usize, D: Device, C: Card>(
-    job: Job,
+    job: &mut Job,
     path: &mut Path,
     room: &mut [u8; NAMES],
     way: &mut Way<'_, LINKED>,
     device: &mut D,
     card: &mut C,
-) -> Result<Option<Job>, Failure> {
+) -> Result<bool, Failure> {
     use CommandStatus::Ok as Fine;
-    Ok(match job {
-        Job::Say(answer) => (!say_answer(way, answer)).then_some(Job::Say(answer)),
-        Job::GoOn(part) => {
-            way.link.go_on(way.ticket);
-            Some(Job::Waits(part))
+    match job {
+        Job::Say(answer) => return Ok(say_answer(way, *answer)),
+        Job::Broken => {
+            card.changed();
+            *job = Job::Say(Answer::Status(CommandStatus::Error));
         }
-        Job::Waits(part) => Some(Job::Waits(part)),
-        Job::Facts { about, mut at, asked } => {
+        Job::Write { is_told, .. } => {
+            if !core::mem::replace(is_told, true) {
+                way.link.go_on(way.ticket);
+            }
+        }
+        Job::Facts { about, at, asked } => {
             let mut paper = Paper::new();
-            while let Some(from) = at {
+            while let Some(from) = *at {
                 let form = if let Asked::Property { .. } = asked { Form::Dots } else { Form::Old };
-                let fact = match &about {
+                let fact = match about {
                     About::Device => paper.write(facts::DEVICE, from, &device.facts(), form),
                     About::Power(power) => paper.write(facts::POWER, from, power, form),
                     About::PowerDebug(power) => paper.write(facts::POWER_DEBUG, from, power, form),
                 };
                 let Some(fact) = fact else { break };
-                if !say_fact(way, &fact, &asked) {
-                    return Ok(Some(Job::Facts { about, at, asked }));
+                if !say_fact(way, &fact, asked) {
+                    return Ok(false);
                 }
-                at = fact.next;
+                *at = fact.next;
             }
-            let is_told = !matches!(asked, Asked::Property { .. }) || way.say(Fine, SaidMainContent::Empty, false);
-            (!is_told).then_some(Job::Facts { about, at: None, asked })
+            *at = None;
+            return Ok(!matches!(asked, Asked::Property { .. }) || way.say(Fine, SaidMainContent::Empty, false));
         }
         Job::List { from, largest } => {
-            let mut guard = card.storage().await;
-            let Some(next) = list(&mut *guard, path, from, largest, room, way).await? else {
-                return Ok(Some(Job::List { from, largest }));
-            };
-            next.map(|from| Job::List { from: Some(from), largest })
+            let next = list(&mut *card.storage().await, path, *from, *largest, room, way).await?;
+            if let Some(next) = next {
+                *from = next;
+                return Ok(next.is_none());
+            }
         }
-        Job::Sums { from, largest, now: None, folder } => {
-            path.cut(folder);
+        Job::Sums { from, largest, now, folder } => {
+            if let Some((info, sum)) = now {
+                if let Some(going) = sum
+                    && !going.is_done
+                {
+                    if going.step(&mut *card.storage().await, room).await.is_err() {
+                        *sum = None;
+                    }
+                    return Ok(false);
+                }
+                let text = sum.as_ref().map(Sum::text);
+                let md5sum = text.as_ref().and_then(|text| str::from_utf8(text).ok()).unwrap_or_default();
+                let name = path.on_card().rsplit('/').next().unwrap_or_default();
+                let file = messages::File { md5sum, ..file_of(info, name) };
+                if way.say(Fine, SaidMainContent::StorageListResponse(messages::ListResponse { file: &[file] }), true) {
+                    *now = None;
+                }
+                return Ok(false);
+            }
+            path.cut(*folder);
             let mut guard = card.storage().await;
-            let entry = match from {
+            let entry = match *from {
                 Some(from) => path.enter(&mut *guard, from).await?,
                 None => None,
             };
             let Some((info, next)) = entry else {
+                *from = None;
                 let end = SaidMainContent::StorageListResponse(messages::ListResponse { file: &[] });
-                return Ok((!way.say(Fine, end, false)).then_some(Job::Sums {
-                    from: None,
-                    largest,
-                    now: None,
-                    folder,
-                }));
+                return Ok(way.say(Fine, end, false));
             };
-            let now = if is_too_large(&info, largest) {
-                None
-            } else {
+            if !is_too_large(&info, *largest) {
                 // One that cannot be read has no sum.
                 let file = if info.is_folder { None } else { guard.open(path.on_card()).await.ok() };
-                Some((info, next, file.map(Sum::new)))
-            };
-            Some(Job::Sums { from: next, largest, now, folder })
-        }
-        Job::Sums { from, largest, now: Some((info, next, mut sum)), folder } => {
-            if let Some(going) = &mut sum
-                && !going.is_done
-            {
-                if going.step(&mut *card.storage().await, room).await.is_err() {
-                    sum = None;
-                }
-                return Ok(Some(Job::Sums { from, largest, now: Some((info, next, sum)), folder }));
+                *now = Some((info, file.map(Sum::new)));
             }
-            let text = sum.as_ref().map(Sum::text);
-            let md5sum = text.as_ref().and_then(|text| str::from_utf8(text).ok()).unwrap_or_default();
-            let name = path.on_card().rsplit('/').next().unwrap_or_default();
-            let file = messages::File { md5sum, ..file_of(&info, name) };
-            let is_told =
-                way.say(Fine, SaidMainContent::StorageListResponse(messages::ListResponse { file: &[file] }), true);
-            Some(Job::Sums { from, largest, now: (!is_told).then_some((info, next, sum)), folder })
+            *from = next;
         }
-        Job::Read { mut file, at } => {
-            let count = card.storage().await.read(&mut file, at, &mut room[..PART]).await?;
-            let end = at + count as u64;
+        Job::Read { file, at } => {
+            let count = card.storage().await.read(file, *at, &mut room[..PART]).await?;
+            let end = *at + count as u64;
             if count < PART && end < file.size() {
                 return Err(Failure::Internal);
             }
             let part = messages::File { data: &room[..count], ..messages::File::default() };
             let has_more = end < file.size();
             let part = SaidMainContent::StorageReadResponse(messages::ReadResponse { file: Some(part) });
-            match way.say(Fine, part, has_more) {
-                false => Some(Job::Read { file, at }),
-                true => has_more.then_some(Job::Read { file, at: end }),
+            if way.say(Fine, part, has_more) {
+                *at = end;
+                return Ok(!has_more);
             }
         }
-        Job::Delete(mut remove) => {
+        Job::Delete(remove) => {
             let result = remove.step(&mut *card.storage().await, path).await;
             card.changed();
-            Some(match result {
+            *job = match result {
                 Ok(true) => Job::Say(Answer::Status(CommandStatus::Ok)),
-                Ok(false) => Job::Delete(remove),
+                Ok(false) => return Ok(false),
                 // Which one of the files it was, nobody would know.
                 Err(_) => Job::Say(Answer::Status(CommandStatus::Error)),
-            })
+            };
         }
         Job::Sum(sum) if sum.is_done => {
             let text = sum.text();
             let md5sum = str::from_utf8(&text).unwrap_or_default();
             let content = SaidMainContent::StorageMd5sumResponse(messages::Md5sumResponse { md5sum });
-            (!way.say(Fine, content, false)).then_some(Job::Sum(sum))
+            return Ok(way.say(Fine, content, false));
         }
-        Job::Sum(mut sum) => {
-            sum.step(&mut *card.storage().await, room).await?;
-            Some(Job::Sum(sum))
-        }
-    })
+        Job::Sum(sum) => sum.step(&mut *card.storage().await, room).await?,
+    }
+    Ok(false)
 }
 
 impl Sum {
@@ -432,8 +451,8 @@ async fn list<const LINKED: usize, B: Blocks>(
 ) -> Result<Option<Option<Place>>, Failure> {
     let mut found: [Option<(Info, usize)>; FILES] = [None; FILES];
     let (mut count, mut used) = (0, 0);
-    let next = storage
-        .list(path.on_card(), from.unwrap_or(Place::START), &mut |entry| {
+    let next = path
+        .list(storage, from.unwrap_or(Place::START), &mut |entry| {
             if is_too_large(&entry.info, largest) {
                 return ControlFlow::Continue(());
             }
@@ -457,34 +476,31 @@ async fn list<const LINKED: usize, B: Blocks>(
     Ok(way.say(CommandStatus::Ok, content, next.is_some()).then_some(next))
 }
 
-/// Puts a part of a file on the card.
+/// Puts a part of a file on the card, in the hidden file with this number until the last one is there.
 async fn write<C: Card>(
     card: &mut C,
     path: &mut Path,
     before: Option<Job>,
-    number: u8,
+    (number, has_hidden): (u8, &mut bool),
     asked: &messages::WriteRequest<'_>,
     has_more: bool,
 ) -> Result<Option<Job>, Failure> {
     let mut guard = card.storage().await;
     let storage = &mut *guard;
     let mut part = match before {
-        Some(Job::GoOn(part) | Job::Waits(part)) => part,
+        Some(Job::Write { part, .. }) => part,
         _ => {
             path.set(asked.path)?;
-            path.prepare(storage).await?;
+            *has_hidden = true;
             Part::create(storage, number, path).await?
         }
     };
-    let data = asked.file.map_or(&[][..], |file| file.data);
-    if let Err(failure) = part.add(storage, data).await {
-        part.give_up(storage).await;
-        return Err(failure);
-    }
+    part.add(storage, asked.file.map_or(&[], |file| file.data)).await?;
     if has_more {
-        return Ok(Some(Job::GoOn(part)));
+        return Ok(Some(Job::Write { part, is_told: false }));
     }
     part.finish(storage, path, true).await?;
+    *has_hidden = false;
     drop(guard);
     card.changed();
     Ok(Some(Job::Say(Answer::Status(CommandStatus::Ok))))
@@ -547,15 +563,14 @@ async fn carry_out<C: Card>(
     }
     let mut guard = card.storage().await;
     let storage = &mut *guard;
-    path.prepare(storage).await?;
     let on_card = path.on_card();
     match asked {
         HeardMainContent::StorageInfoRequest(_) => return say(Answer::Space(storage.space().await?)),
         // Upstream does not know the root of a card as a folder here.
         HeardMainContent::StorageStatRequest(_) if on_card.is_empty() => return Err(Failure::BadName),
-        HeardMainContent::StorageStatRequest(_) => return say(Answer::Stat(storage.stat(on_card).await?)),
+        HeardMainContent::StorageStatRequest(_) => return say(Answer::Stat(path.stat(storage).await?)),
         HeardMainContent::StorageListRequest(asked) => {
-            if !storage.stat(on_card).await?.is_folder {
+            if !path.stat(storage).await?.is_folder {
                 return Err(Failure::NotFound);
             }
             let (from, largest) = (Some(Place::START), asked.filter_max_size);
@@ -584,7 +599,10 @@ async fn carry_out<C: Card>(
             other.prepare(storage).await?;
             rename(storage, path, other).await?;
         }
-        _ => storage.make_folder(on_card).await?,
+        _ => {
+            path.prepare(storage).await?;
+            storage.make_folder(on_card).await?;
+        }
     }
     drop(guard);
     card.changed();

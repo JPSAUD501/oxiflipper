@@ -9,6 +9,7 @@ use crate::{
     card::{Image, run},
     cards,
     fake::{Fake, Files},
+    run_within,
 };
 
 /// The other end of the cable.
@@ -17,6 +18,8 @@ pub struct Terminal {
     commands: (FileCommands<Files>, DeviceCommands<Fake>),
     pub files: Files,
     now: u64,
+    /// After so many polls the firmware drops what it does.
+    polls: Option<usize>,
 }
 
 impl Terminal {
@@ -24,7 +27,7 @@ impl Terminal {
         let mut shell = Shell::new();
         shell.open(Greeting { drawing: "", firmware: "Oxiflipper" }, Trust::Yes, 0);
         let commands = (FileCommands::new(files.clone()), DeviceCommands::new(device));
-        Self { shell, commands, files, now: 100 }
+        Self { shell, commands, files, now: 100, polls: None }
     }
 
     /// With the first prompt read.
@@ -37,7 +40,8 @@ impl Terminal {
     pub fn see(&mut self) -> Vec<u8> {
         let mut seen = Vec::new();
         loop {
-            let work = run(self.shell.work(&mut self.commands, self.now));
+            let work = self.shell.work(&mut self.commands, self.now);
+            let Some(work) = run_within(&mut self.polls, work) else { continue };
             let mut packet = [0; 64];
             loop {
                 let count = self.shell.take(&mut packet);
@@ -127,6 +131,9 @@ fn the_clock_is_read_and_set() {
     assert_eq!(terminal.says("uptime"), "Uptime: 1h2m5s");
     assert_eq!(terminal.says("date 2027-01-02 03:04:05 6"), "New datetime is: 2027-01-02 03:04:05 6");
     assert!(terminal.says("date 2027-13-02 03:04:05 6").contains("Invalid datetime data"));
+    for date in ["2026-02-31", "2027-02-29", "2026-04-31"] {
+        assert_eq!(terminal.says(&format!("date {date} 03:04:05 6")), "Invalid datetime data", "{date}");
+    }
     assert!(terminal.says("date 2027-01-02").contains("Invalid datetime format"));
     assert_eq!(terminal.says("date"), "2027-01-02 03:04:05 6");
 }
@@ -224,6 +231,67 @@ fn what_it_follows_ends_with_the_command() {
 }
 
 #[test]
+fn ctrl_c_gets_through_whatever_was_typed_before() {
+    for line in ["log", "input dump", "top", "sleep 1000h"] {
+        let mut terminal = Terminal::ready(empty_card(), Fake::default());
+        terminal.send(format!("{line}\r").as_bytes());
+        for _ in 0..10 {
+            assert_eq!(terminal.shell.feed(&[b'x'; 64]), 64, "{line}");
+            terminal.see();
+        }
+        assert!(terminal.send(b"\x03").ends_with(b"\r\n>: "), "{line}");
+    }
+}
+
+#[test]
+fn a_command_that_is_dropped_leaves_nothing_half_done() {
+    let files = empty_card();
+    files.save("file", &[b'x'; 1_000]);
+    let image = files.ram.image();
+    for polls in 0.. {
+        let mut terminal = Terminal::ready(Files::new(image.clone()), Fake::default());
+        terminal.polls = Some(polls);
+        assert!(terminal.send(b"storage copy /ext/file /ext/other\r").ends_with(b">: "), "{polls}");
+        let is_whole = terminal.polls.take().is_some();
+        let list = terminal.says("storage list /ext");
+        let has_other = list == "\t[F] file 1000b\r\n\t[F] other 1000b\r\n";
+        assert!(has_other || !is_whole && list == "\t[F] file 1000b\r\n", "{polls}: {list}");
+        if is_whole {
+            break;
+        }
+    }
+
+    let text: Vec<u8> = (b'a'..=b'z').cycle().take(600).collect();
+    for polls in 0.. {
+        let mut terminal = Terminal::ready(Files::new(image.clone()), Fake::default());
+        terminal.send(b"storage write /ext/text\r");
+        terminal.polls = Some(polls);
+        assert!(terminal.send(&[&text[..], b"\x03"].concat()).ends_with(b">: "), "{polls}");
+        let is_whole = terminal.polls.take().is_some();
+        let content = terminal.files.read("text").expect("a file");
+        // All that it had heard, and once.
+        assert!(content == text || !is_whole && content == text[..512], "{polls}: {}", content.len());
+        if is_whole {
+            break;
+        }
+    }
+}
+
+#[test]
+fn a_format_can_be_stopped_and_begun_again() {
+    let mut terminal = Terminal::ready(empty_card(), Fake::default());
+    terminal.send(b"storage format /ext\r");
+    terminal.shell.feed(b"y");
+    for _ in 0..4 {
+        assert_eq!(run(terminal.shell.work(&mut terminal.commands, terminal.now)), Work::Again);
+    }
+    let seen = terminal.send(b"\x03");
+    assert!(seen.ends_with(b"please wait...\r\n\r\n>: "), "{}", seen.escape_ascii());
+    terminal.send(b"storage format /ext\r");
+    assert!(terminal.send(b"y").ends_with(b"successfully formatted.\r\n\r\n>: "));
+}
+
+#[test]
 fn the_keyboard_of_a_computer_presses_the_keys() {
     let device = Fake::default();
     let did = device.did.clone();
@@ -302,6 +370,39 @@ fn a_path_leads_to_the_same_file_by_each_of_its_names() {
     }
     assert!(terminal.says("storage stat").starts_with("Usage:\r\nstorage <cmd>"));
     assert!(terminal.says("storage mkdir \"/ext/a").starts_with("Usage:"));
+}
+
+#[test]
+fn to_look_at_the_old_internal_memory_writes_nothing() {
+    let mut terminal = Terminal::ready(empty_card(), Fake::default());
+    let missing = "Storage error: file/dir not exist\r\n";
+    for (line, says) in [
+        ("list /int", "\tEmpty\r\n"),
+        ("tree /int", "\tEmpty\r\n"),
+        ("list /int/keys", missing),
+        ("stat /int/x", missing),
+        ("read /int/x", missing),
+        ("md5 /int/x", missing),
+        ("copy /int /ext/copy", ""),
+        ("migrate /int /ext/other", ""),
+    ] {
+        assert_eq!(terminal.says(&format!("storage {line}")), says, "{line}");
+    }
+    assert!(terminal.says("storage stat /int").starts_with("Storage, "));
+    assert!(terminal.files.has("copy") && !terminal.files.has(".int"));
+    for line in ["storage mkdir /int/keys", "storage copy /ext/copy /int/copy", "storage rename /ext/copy /int/moved"] {
+        terminal.says("storage remove /ext/.int/keys");
+        terminal.says("storage remove /ext/.int/copy");
+        terminal.says("storage remove /ext/.int");
+        assert!(!terminal.files.has(".int"));
+        assert_eq!(terminal.says(line), "", "{line}");
+        assert!(terminal.files.has(".int"));
+    }
+    terminal.says("storage remove /ext/.int/moved");
+    terminal.says("storage remove /ext/.int");
+    terminal.send(b"storage write_chunk /int/a 1\r");
+    terminal.send(b"1");
+    assert_eq!(terminal.files.read(".int/a").as_deref(), Some(&b"1"[..]));
 }
 
 #[test]

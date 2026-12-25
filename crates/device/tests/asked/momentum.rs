@@ -19,6 +19,7 @@ const WE_CHOSE: &[(&str, &str)] = &[
     ("several names fit", "they are in order"),
     ("the names are looked at and left", "the same"),
     ("exit", "there is nothing to leave, and there the cable is dead after it"),
+    ("a day that is not in the calendar", "the clock is not set to a day that never comes"),
     ("a light that is not there", "it names the whole of what is wrong"),
     ("what only a debug build tracks", "it is not kept for one"),
     ("the pins with a wrong word", "the usage has the name of the command"),

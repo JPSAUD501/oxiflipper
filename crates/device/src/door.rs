@@ -277,11 +277,18 @@ pub struct Moment {
 }
 
 impl Moment {
-    /// Whether the clock can hold it.
+    /// Whether there is such a day, and the clock can hold it.
     pub fn is_valid(&self) -> bool {
+        let days = match self.month {
+            // Every fourth of these years is a long one, 2000 too.
+            2 => 28 + u8::from(self.year.is_multiple_of(4)),
+            4 | 6 | 9 | 11 => 30,
+            _ => 31,
+        };
         matches!(self.year, 2000..=2099)
             && matches!(self.month, 1..=12)
-            && matches!(self.day, 1..=31)
+            && matches!(self.day, 1..)
+            && self.day <= days
             && matches!(self.weekday, 1..=7)
             && self.hour <= 23
             && self.minute <= 59

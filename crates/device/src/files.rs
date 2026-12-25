@@ -3,7 +3,7 @@
 use core::ops::ControlFlow;
 
 use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Page, Wrong};
-use oxiflipper_storage::{BLOCK, Blocks, Entry, File, Info, Place, Storage, System};
+use oxiflipper_storage::{BLOCK, Blocks, Entry, File, Format, Info, Place, Storage, System};
 
 use crate::{
     Card, Failure, Path,
@@ -115,7 +115,6 @@ pub struct FileCommands<C> {
     /// What the command that runs is about.
     path: Path,
     other: Path,
-    is_prepared: bool,
     /// What was typed and is not on the card yet.
     waiting: [u8; BLOCK],
 }
@@ -132,7 +131,7 @@ pub enum Run {
     Timestamp,
     Read { file: Option<File>, at: u64 },
     ReadChunks { size: u32, file: Option<File>, at: u64, now: Reading },
-    Write { file: Option<File>, waiting: usize },
+    Write { text: Option<Text>, waiting: usize },
     WriteChunk { left: u32, file: Option<File>, waiting: usize, failed: Option<Failure> },
     Copy(Copy),
     Remove,
@@ -153,16 +152,41 @@ pub enum Reading {
     Sends(u64),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// A file that a person writes to.
+pub struct Text {
+    file: File,
+    /// How long it is without what waits.
+    length: u64,
+}
+
+impl Text {
+    /// Puts what waits at its end, once, also when a call before this one did it and was dropped.
+    async fn add<B: Blocks>(&mut self, storage: &mut Storage<B>, waiting: &[u8]) -> Result<(), Failure> {
+        if self.file.size() == self.length {
+            part::add(storage, &mut self.file, waiting).await?;
+        }
+        self.length = self.file.size();
+        Ok(())
+    }
+}
+
+#[allow(clippy::large_enum_variant, reason = "there is only one, and no heap for it")]
 pub enum Formatting {
     Asks,
     Waits,
-    Formats,
+    Begins,
+    GoesOn(Format),
 }
 
 impl<C: Card> FileCommands<C> {
     pub const fn new(card: C) -> Self {
-        Self { card, path: Path::EMPTY, other: Path::EMPTY, is_prepared: false, waiting: [0; BLOCK] }
+        Self { card, path: Path::EMPTY, other: Path::EMPTY, waiting: [0; BLOCK] }
+    }
+
+    /// Whether the files can be others after what it does now.
+    fn changes(run: &Run) -> bool {
+        let is_asked = matches!(run, Run::Format(Formatting::Asks | Formatting::Waits | Formatting::Begins));
+        Self::effect(run) >= Effect::Changes && !is_asked
     }
 
     /// What it does with `/`, where all the places are.
@@ -198,11 +222,6 @@ impl<C: Card> FileCommands<C> {
         }
         let mut guard = self.card.storage().await;
         let storage = &mut *guard;
-        if !self.is_prepared {
-            path.prepare(storage).await?;
-            other.prepare(storage).await?;
-            self.is_prepared = true;
-        }
         match run {
             Run::Say(_) | Run::Failed(_) | Run::Timestamp | Run::Info | Run::Format(_) => {}
             Run::List { from, is_empty } => {
@@ -244,7 +263,7 @@ impl<C: Card> FileCommands<C> {
                 page.number(space.free / 1_024).text("KiB free\r\n");
             }
             Run::Stat => {
-                let info = storage.stat(path.on_card()).await?;
+                let info = path.stat(storage).await?;
                 if info.is_folder {
                     page.text("Directory\r\n");
                 } else {
@@ -295,27 +314,28 @@ impl<C: Card> FileCommands<C> {
                     }
                 }
             }
-            Run::Write { file, waiting } => {
-                let file = match file {
-                    Some(file) => file,
+            Run::Write { text, waiting } => {
+                let text = match text {
+                    Some(text) => text,
                     None => {
-                        let opened = part::open_or_create(storage, path).await?;
+                        let file = part::open_or_create(storage, path).await?;
                         page.text("Just write your text data. New line by Ctrl+Enter, exit by Ctrl+C.\r\n");
-                        file.insert(opened)
+                        let length = file.size();
+                        text.insert(Text { file, length })
                     }
                 };
                 while let Some(byte) = heard.byte() {
                     if byte == CTRL_C {
                         page.text("\r\n");
-                        part::add(storage, file, &self.waiting[..*waiting]).await?;
+                        text.add(storage, &self.waiting[..*waiting]).await?;
                         return Ok(Next::Done);
                     }
                     page.raw(&[byte]);
                     self.waiting[*waiting] = byte;
                     *waiting += 1;
                     if *waiting == self.waiting.len() {
+                        text.add(storage, &self.waiting).await?;
                         *waiting = 0;
-                        part::add(storage, file, &self.waiting).await?;
                     }
                 }
                 return Ok(Next::Listen);
@@ -357,8 +377,14 @@ impl<C: Card> FileCommands<C> {
             }
             Run::Remove if path.is_root() => return Err(Failure::BadName),
             Run::Remove => storage.delete(path.on_card()).await?,
-            Run::Rename => storage.rename(path.on_card(), other.on_card()).await?,
-            Run::Mkdir => storage.make_folder(path.on_card()).await?,
+            Run::Rename => {
+                other.prepare(storage).await?;
+                storage.rename(path.on_card(), other.on_card()).await?;
+            }
+            Run::Mkdir => {
+                path.prepare(storage).await?;
+                storage.make_folder(path.on_card()).await?;
+            }
             Run::Md5 { file, sum } => {
                 let file = match file {
                     Some(file) => file,
@@ -426,7 +452,7 @@ impl<C: Card> FileCommands<C> {
             Formatting::Waits => Ok(match heard.byte() {
                 Some(b'y' | b'Y') => {
                     page.text("Formatting, please wait...\r\n");
-                    *formatting = Formatting::Formats;
+                    *formatting = Formatting::Begins;
                     Next::More
                 }
                 Some(_) => {
@@ -435,9 +461,17 @@ impl<C: Card> FileCommands<C> {
                 }
                 None => Next::Listen,
             }),
-            Formatting::Formats => {
+            Formatting::Begins => {
                 let serial = self.card.serial();
-                self.card.storage().await.format("Flipper SD", serial, &mut |_| {}).await?;
+                let format = self.card.storage().await.start_format("Flipper SD", serial).await?;
+                *formatting = Formatting::GoesOn(format);
+                Ok(Next::More)
+            }
+            // Of how much is done nothing is said, because programs take the next line for the end.
+            Formatting::GoesOn(format) => {
+                if self.card.storage().await.go_on_formatting(format).await?.1.is_none() {
+                    return Ok(Next::More);
+                }
                 page.text("SD card was successfully formatted.\r\n");
                 Ok(Next::Done)
             }
@@ -478,7 +512,7 @@ async fn list<B: Blocks>(
         });
         ControlFlow::Continue(())
     };
-    Ok(storage.list(path.on_card(), from, &mut each).await?)
+    Ok(path.list(storage, from, &mut each).await?)
 }
 
 fn say_entry(page: &mut Page<'_>, info: &Info, name: &mut dyn FnMut(&mut Page<'_>)) {
@@ -498,7 +532,6 @@ impl<C: Card> Commands for FileCommands<C> {
     fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         let verb = arguments.one_of(&VERBS).ok_or(USAGE)?;
         let path = arguments.quoted().ok_or(USAGE)?;
-        self.is_prepared = false;
         self.other = Path::EMPTY;
         if path == "/" {
             return self.all(verb);
@@ -533,7 +566,7 @@ impl<C: Card> Commands for FileCommands<C> {
             Verb::Timestamp => Run::Timestamp,
             Verb::Read => Run::Read { file: None, at: 0 },
             Verb::ReadChunks => Run::ReadChunks { size, file: None, at: 0, now: Reading::Asks },
-            Verb::Write => Run::Write { file: None, waiting: 0 },
+            Verb::Write => Run::Write { text: None, waiting: 0 },
             Verb::WriteChunk => Run::WriteChunk { left: size, file: None, waiting: 0, failed: None },
             Verb::Copy => Run::Copy(Copy::new(COPY, &self.path, &self.other)),
             Verb::Remove => Run::Remove,
@@ -564,7 +597,8 @@ impl<C: Card> Commands for FileCommands<C> {
 
     fn hears(run: &Run) -> Hears {
         match run {
-            Run::Write { .. } | Run::WriteChunk { .. } | Run::ReadChunks { .. } | Run::Format(_) => Hears::All,
+            Run::Write { .. } | Run::WriteChunk { .. } | Run::ReadChunks { .. } => Hears::All,
+            Run::Format(Formatting::Asks | Formatting::Waits) => Hears::All,
             _ => Hears::Stop,
         }
     }
@@ -572,23 +606,32 @@ impl<C: Card> Commands for FileCommands<C> {
     async fn next(&mut self, run: &mut Run, around: Around<'_, '_>) -> Next {
         let Around { now, heard, page } = around;
         let result = self.step(run, Around { now, heard, page }).await;
-        if Self::effect(run) >= Effect::Changes && !matches!(run, Run::Format(Formatting::Waits)) {
+        if Self::changes(run) {
             self.card.changed();
         }
-        result.unwrap_or_else(|failure| {
-            page.text("Storage error: ").text(failure.text()).text("\r\n");
-            Next::Done
-        })
+        match result {
+            Ok(next) => next,
+            Err(failure) => {
+                if let Run::Copy(copy) = run {
+                    copy.give_up(&mut *self.card.storage().await).await;
+                }
+                page.text("Storage error: ").text(failure.text()).text("\r\n");
+                Next::Done
+            }
+        }
     }
 
-    async fn stop(&mut self, run: Run) {
-        let mut storage = self.card.storage().await;
+    async fn stop(&mut self, run: &mut Run) {
+        if Self::changes(run) {
+            // The piece that was dropped may have come this far.
+            self.card.changed();
+        }
         match run {
             // What was typed until now counts.
-            Run::Write { file: Some(mut file), waiting } => {
-                let _ = part::add(&mut *storage, &mut file, &self.waiting[..waiting]).await;
+            Run::Write { text: Some(text), waiting } => {
+                let _ = text.add(&mut *self.card.storage().await, &self.waiting[..*waiting]).await;
             }
-            Run::Copy(copy) => copy.give_up(&mut *storage).await,
+            Run::Copy(copy) => copy.give_up(&mut *self.card.storage().await).await,
             _ => {}
         }
     }

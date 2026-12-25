@@ -1339,6 +1339,19 @@ fn formats_a_card_of_any_size() {
 }
 
 #[test]
+fn a_format_does_not_go_on_with_another_card() {
+    let ram = Ram::new(Image::load(CARDS[1].1));
+    let mut files = Storage::new(ram.clone());
+    let mut format = run(files.start_format("", 1)).unwrap();
+    run(files.go_on_formatting(&mut format)).unwrap();
+    let another = Image::load(CARDS[1].1);
+    ram.0.borrow_mut().image = another.clone();
+    run(files.mount()).unwrap();
+    assert_eq!(run(files.go_on_formatting(&mut format)), Err(Error::Changed));
+    assert!(ram.image() == another);
+}
+
+#[test]
 fn a_format_that_stops_leaves_no_half() {
     for megabytes in [4, 40_000] {
         let mut image = Image::load(CARDS[1].1);

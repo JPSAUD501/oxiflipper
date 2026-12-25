@@ -449,6 +449,8 @@ impl Console {
 
     fn remove(&mut self, from: usize, to: usize) {
         self.edit();
+        // Who takes something away sees where the line ends.
+        self.is_cut &= from == to;
         self.line.copy_within(to..self.length, from);
         self.length -= to - from;
         self.cursor = from;

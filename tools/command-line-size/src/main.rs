@@ -299,7 +299,7 @@ async fn work(files: Files<'_>) {
                     some(messages.hear(ticket, &asked, has_more, &mut Chip, &mut { files }).await);
                 }
                 #[cfg(feature = "messages")]
-                Order::Abandon(ticket) => messages.abandon(ticket, &mut { files }).await,
+                Order::Abandon(ticket) => messages.abandon(ticket),
                 Order::Close(id) => link.close(id),
                 other => _ = black_box(other),
             }

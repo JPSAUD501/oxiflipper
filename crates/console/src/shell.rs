@@ -8,7 +8,6 @@ use crate::{
     console::{Console, EVERY, RED, RESET},
     heard::Heard,
     keys::Keys,
-    page::Page,
     table::{Around, Command, Commands, Hears, List, Next, Wrong},
 };
 
@@ -69,24 +68,25 @@ pub enum Work {
     OpenSession,
 }
 
-enum Run<R> {
-    /// With the last command that was listed.
-    Help {
-        last: &'static str,
-    },
-    About(&'static Command),
-    OpenSession,
-    Enter(&'static str),
-    Leave,
-    Area(R),
-}
-
 enum Now<R> {
     Closed,
-    Greets { until: u64, greeting: Greeting },
+    Greets {
+        until: u64,
+        greeting: Greeting,
+    },
     Types,
-    Asks { run: Run<R>, is_shown: bool, until: u64 },
-    Runs(Run<R>),
+    /// Lists the commands, after the last one that is listed.
+    Helps {
+        last: &'static str,
+    },
+    Asks {
+        run: R,
+        is_shown: bool,
+        until: u64,
+    },
+    Runs(R),
+    /// What comes from here on is for the session, which starts once the echo of its command is out.
+    Opens,
     Talks,
 }
 
@@ -145,6 +145,8 @@ impl<C: Commands> Shell<C> {
     /// The port is closed, or the device is locked. What runs stops, but a line that came before that and was not read
     /// yet is still done when it changes something: a script can send `power reboot` and leave. The lines that were
     /// typed stay for the next time.
+    ///
+    /// Call it again when it was dropped where it waits.
     pub async fn close(&mut self, commands: &mut C, now: u64) {
         while let Now::Types = self.now
             && !self.heard.is_empty()
@@ -158,11 +160,12 @@ impl<C: Commands> Shell<C> {
                 }
             }
         }
-        match mem::replace(&mut self.now, Now::Closed) {
-            Now::Runs(Run::Area(run)) => commands.stop(run).await,
-            Now::Asks { is_shown, .. } => self.is_withdrawn |= is_shown,
+        match &mut self.now {
+            Now::Runs(run) => commands.stop(run).await,
+            Now::Asks { is_shown, .. } => self.is_withdrawn |= *is_shown,
             _ => {}
         }
+        self.now = Now::Closed;
         self.console.clear();
         self.heard.clear();
     }
@@ -173,10 +176,9 @@ impl<C: Commands> Shell<C> {
             // Nobody hears it, and it must not hold up who sends it.
             Now::Closed => return bytes.len(),
             Now::Talks => return 0,
-            Now::Greets { .. } | Now::Types => return self.heard.put(bytes),
-            Now::Asks { .. } => Hears::Stop,
-            Now::Runs(Run::Area(run)) => C::hears(run),
-            Now::Runs(_) => Hears::Stop,
+            Now::Greets { .. } | Now::Types | Now::Opens => return self.heard.put(bytes),
+            Now::Helps { .. } | Now::Asks { .. } => Hears::Stop,
+            Now::Runs(run) => C::hears(run),
         };
         if hears == Hears::All {
             return self.heard.put(bytes);
@@ -215,7 +217,7 @@ impl<C: Commands> Shell<C> {
     /// The strongest thing that the command that runs can do, for the display to show that someone acts.
     pub fn acts(&self) -> Option<Effect> {
         match &self.now {
-            Now::Runs(Run::Area(run)) => Some(C::effect(run)),
+            Now::Runs(run) => Some(C::effect(run)),
             _ => None,
         }
     }
@@ -224,7 +226,7 @@ impl<C: Commands> Shell<C> {
     /// [`Shell::let_go_on`].
     pub fn stop(&mut self) {
         self.is_held = true;
-        if let Now::Asks { .. } | Now::Runs(_) = self.now {
+        if let Now::Helps { .. } | Now::Asks { .. } | Now::Runs(_) = self.now {
             self.is_stopping = true;
             self.heard.clear();
         }
@@ -270,6 +272,10 @@ impl<C: Commands> Shell<C> {
     }
 
     /// Does the next thing. Call it after anything that went in, or that was taken.
+    ///
+    /// It can be dropped where it waits, for Back or when the cable is out. Nobody knows then how far the command came, so
+    /// it does not go on: the next call stops it, and so does [`Shell::close`]. Never drop it only because bytes came. It
+    /// does a short piece, and they can wait for that.
     pub async fn work(&mut self, commands: &mut C, now: u64) -> Work {
         if mem::take(&mut self.is_withdrawn) {
             return Work::AskNoMore;
@@ -280,27 +286,33 @@ impl<C: Commands> Shell<C> {
         if !self.console.is_quiet() {
             return Work::Again;
         }
-        match mem::replace(&mut self.now, Now::Closed) {
-            Now::Closed => Work::Wait(None),
-            Now::Types => Work::Again,
-            Now::Talks => {
-                self.now = Now::Talks;
-                Work::Wait(None)
-            }
-            Now::Greets { until, greeting } => {
-                if now < until {
-                    self.now = Now::Greets { until, greeting };
-                    return Work::Wait(Some(until));
-                }
+        match &mut self.now {
+            Now::Closed | Now::Talks => return Work::Wait(None),
+            Now::Types => {}
+            Now::Greets { until, .. } if now < *until => return Work::Wait(Some(*until)),
+            Now::Greets { greeting, .. } => {
                 for text in ["\r\n", greeting.drawing, "\r\n", greeting.firmware, "\r\n", HINT] {
                     self.console.say_text(text);
                 }
                 self.done();
-                Work::Again
             }
-            Now::Asks { run, is_shown, until } => self.go_on_asking(run, is_shown, until, now),
-            Now::Runs(run) => self.go_on(commands, run, now).await,
+            Now::Helps { .. } if self.is_stopping => self.done(),
+            Now::Helps { last } => {
+                let (length, next) = self.console.help(Self::ALL, last);
+                self.console.say_page(length);
+                match next {
+                    Some(next) => *last = next,
+                    None => self.done(),
+                }
+            }
+            Now::Opens => {
+                self.now = Now::Talks;
+                return Work::OpenSession;
+            }
+            Now::Asks { .. } => return self.go_on_asking(now),
+            Now::Runs(_) => return self.go_on(commands, now).await,
         }
+        Work::Again
     }
 
     fn read_keys(&mut self, commands: &mut C, now: u64) -> Work {
@@ -340,18 +352,33 @@ impl<C: Commands> Shell<C> {
             return self.done_with("this command cannot be run while an application is open");
         }
         let run = match (command.name, command.opens) {
-            ("help" | "?", _) => match arguments.word() {
-                None => Run::Help { last: "" },
-                Some(name) => match self.console.find(Self::ALL, name) {
-                    Some(command) => Run::About(command),
-                    None => return self.done_with("there is no such command"),
-                },
-            },
-            ("start_rpc_session", _) => Run::OpenSession,
-            (_, Some(inner)) => Run::Enter(inner),
-            ("exit", None) if command.within == Some(EVERY) => Run::Leave,
+            ("help" | "?", _) => {
+                let Some(name) = arguments.word() else {
+                    self.now = Now::Helps { last: "" };
+                    return;
+                };
+                let Some(command) = self.console.find(Self::ALL, name) else {
+                    return self.done_with("there is no such command");
+                };
+                for text in ["usage: ", command.name, " ", command.usage, "\r\n", command.about] {
+                    self.console.say_text(text);
+                }
+                return self.done();
+            }
+            ("start_rpc_session", _) => {
+                self.now = Now::Opens;
+                return;
+            }
+            (_, Some(inner)) => {
+                self.console.within = Some(inner);
+                return self.done();
+            }
+            ("exit", None) if command.within == Some(EVERY) => {
+                self.console.within = None;
+                return self.done();
+            }
             (_, None) => match commands.start(command, &mut arguments) {
-                Ok(run) => Run::Area(run),
+                Ok(run) => run,
                 Err(wrong) => {
                     let left = arguments.rest().len();
                     match wrong {
@@ -362,22 +389,31 @@ impl<C: Commands> Shell<C> {
                 }
             },
         };
-        let effect = if let Run::Area(run) = &run { C::effect(run) } else { Effect::Open };
-        self.now = if effect == Effect::Open {
-            Now::Runs(run)
-        } else if self.is_held && effect > Effect::Reads {
+        let effect = C::effect(&run);
+        if effect == Effect::Open {
+            return self.run(run);
+        }
+        if self.is_held && effect > Effect::Reads {
             return self.done_with("stopped on the Flipper");
-        } else {
-            match self.trust {
-                Trust::Yes => Now::Runs(run),
-                Trust::Asks => Now::Asks { run, is_shown: false, until: now + ANSWER_WITHIN },
-                Trust::No => return self.done_with("not allowed on the Flipper"),
-                Trust::Silent => return self.done_with("nobody answered on the Flipper"),
-            }
-        };
+        }
+        match self.trust {
+            Trust::Yes => self.run(run),
+            Trust::Asks => self.now = Now::Asks { run, is_shown: false, until: now + ANSWER_WITHIN },
+            Trust::No => self.done_with("not allowed on the Flipper"),
+            Trust::Silent => self.done_with("nobody answered on the Flipper"),
+        }
     }
 
-    fn go_on_asking(&mut self, run: Run<C::Run>, is_shown: bool, until: u64, now: u64) -> Work {
+    fn run(&mut self, run: C::Run) {
+        if C::hears(&run) == Hears::OnlyStop {
+            // As it is with what comes while it runs.
+            self.is_stopping = self.heard.skip_past(CTRL_C);
+        }
+        self.now = Now::Runs(run);
+    }
+
+    fn go_on_asking(&mut self, now: u64) -> Work {
+        let Now::Asks { run, is_shown, until } = mem::replace(&mut self.now, Now::Types) else { return Work::Again };
         if self.is_stopping || now >= until {
             if !self.is_stopping {
                 self.trust = Trust::Silent;
@@ -393,12 +429,12 @@ impl<C: Commands> Shell<C> {
                 Work::Wait(Some(until))
             }
             Trust::Asks => {
-                let effect = if let Run::Area(run) = &run { C::effect(run) } else { Effect::Open };
+                let effect = C::effect(&run);
                 self.now = Now::Asks { run, is_shown: true, until };
                 Work::Ask(effect)
             }
             Trust::Yes => {
-                self.now = Now::Runs(run);
+                self.run(run);
                 Work::Again
             }
             Trust::No | Trust::Silent => {
@@ -408,61 +444,37 @@ impl<C: Commands> Shell<C> {
         }
     }
 
-    async fn go_on(&mut self, commands: &mut C, run: Run<C::Run>, now: u64) -> Work {
-        match run {
-            Run::Area(run) if self.is_stopping => {
-                commands.stop(run).await;
-                self.done();
+    async fn go_on(&mut self, commands: &mut C, now: u64) -> Work {
+        let Now::Runs(run) = &mut self.now else { return Work::Again };
+        if self.is_stopping {
+            if C::hears(run) == Hears::All {
+                // It was for the command, and is no line.
+                self.heard.clear();
             }
-            Run::Area(mut run) => {
-                let has_news = !self.heard.is_empty() && C::hears(&run) == Hears::All;
-                let until = match self.next {
-                    Next::At(at) if now < at => Some(at),
-                    Next::Listen => None,
-                    Next::More | Next::At(_) | Next::Done => Some(now),
-                };
-                if until != Some(now) && !has_news {
-                    self.now = Now::Runs(Run::Area(run));
-                    return Work::Wait(until);
-                }
-                let mut page: Page<'_> = self.console.page();
-                self.next = commands.next(&mut run, Around { now, heard: &mut self.heard, page: &mut page }).await;
-                let length = page.len();
-                if length > 0 {
-                    self.console.say_page(length);
-                }
-                match self.next {
-                    Next::Done => self.done(),
-                    _ => self.now = Now::Runs(Run::Area(run)),
-                }
-            }
-            Run::Help { .. } if self.is_stopping => self.done(),
-            Run::Help { last } => {
-                let (length, last) = self.console.help(Self::ALL, last);
-                self.console.say_page(length);
-                match last {
-                    Some(last) => self.now = Now::Runs(Run::Help { last }),
-                    None => self.done(),
-                }
-            }
-            Run::About(command) => {
-                for text in ["usage: ", command.name, " ", command.usage, "\r\n", command.about] {
-                    self.console.say_text(text);
-                }
-                self.done();
-            }
-            Run::Enter(inner) => {
-                self.console.within = Some(inner);
-                self.done();
-            }
-            Run::Leave => {
-                self.console.within = None;
-                self.done();
-            }
-            Run::OpenSession => {
-                self.now = Now::Talks;
-                return Work::OpenSession;
-            }
+            commands.stop(run).await;
+            self.done();
+            return Work::Again;
+        }
+        let has_news = !self.heard.is_empty() && C::hears(run) == Hears::All;
+        let until = match self.next {
+            Next::At(at) if now < at => Some(at),
+            Next::Listen => None,
+            Next::More | Next::At(_) | Next::Done => Some(now),
+        };
+        if until != Some(now) && !has_news {
+            return Work::Wait(until);
+        }
+        let mut page = self.console.page();
+        // It stays so when this is dropped where it waits.
+        self.is_stopping = true;
+        self.next = commands.next(run, Around { now, heard: &mut self.heard, page: &mut page }).await;
+        self.is_stopping = false;
+        let length = page.len();
+        if length > 0 {
+            self.console.say_page(length);
+        }
+        if self.next == Next::Done {
+            self.done();
         }
         Work::Again
     }

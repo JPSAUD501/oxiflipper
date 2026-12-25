@@ -539,7 +539,7 @@ impl<D: Device> Commands for DeviceCommands<D> {
     fn hears(run: &Run) -> Hears {
         match run {
             Run::Echo | Run::Keyboard(_) | Run::Reset { .. } => Hears::All,
-            Run::Log { .. } | Run::Dump { .. } => Hears::OnlyStop,
+            Run::Log { .. } | Run::Dump { .. } | Run::Top { .. } | Run::Sleep { .. } => Hears::OnlyStop,
             _ => Hears::Stop,
         }
     }
@@ -648,12 +648,12 @@ impl<D: Device> Commands for DeviceCommands<D> {
         Next::Done
     }
 
-    async fn stop(&mut self, run: Run) {
+    async fn stop(&mut self, run: &mut Run) {
         match run {
             Run::Log { is_on: true, .. } => self.device.follow_log(None),
             Run::Dump { is_on: true } => self.device.follow_keys(false),
             // It was said already, and a program that turns the device off does not stay to see it.
-            Run::End { end, at: Some(_) } => self.device.end(end),
+            Run::End { end, at: Some(_) } => self.device.end(*end),
             _ => {}
         }
     }

@@ -16,6 +16,7 @@ use crate::{
     cards,
     commands::empty_card,
     fake::{Fake, Files},
+    run_within,
 };
 
 const AREAS: Areas = Areas::NONE
@@ -34,12 +35,14 @@ pub struct Desk {
     messages: Messages<2>,
     pub device: Fake,
     files: Files,
+    /// After so many polls the firmware drops what it does.
+    polls: Option<usize>,
 }
 
 impl Desk {
     pub fn new(files: Files) -> Self {
         let link = Link::new(AREAS, [None; MOST_PAIRINGS], 1);
-        Self { link, messages: Messages::new(), device: Fake::default(), files }
+        Self { link, messages: Messages::new(), device: Fake::default(), files, polls: None }
     }
 
     pub fn connect(&mut self) -> SessionId {
@@ -53,15 +56,16 @@ impl Desk {
                 match order {
                     Order::Do { ticket, asked: Asked::Old(asked), has_more, .. } => {
                         let hear = self.messages.hear(ticket, &asked, has_more, &mut self.device, &mut self.files);
-                        assert!(run(hear), "{asked:?}");
+                        assert!(run_within(&mut self.polls, hear).unwrap_or(true), "{asked:?}");
                     }
-                    Order::Abandon(ticket) => run(self.messages.abandon(ticket, &mut self.files)),
+                    Order::Abandon(ticket) => self.messages.abandon(ticket),
                     Order::Close(id) => self.link.close(id),
                     Order::Release(_) => {}
                     other => panic!("{other:?}"),
                 }
             }
-            if !run(self.messages.work(&mut self.link, &mut self.device, &mut self.files)) {
+            let work = self.messages.work(&mut self.link, &mut self.device, &mut self.files);
+            if run_within(&mut self.polls, work) == Some(false) {
                 break;
             }
         }
@@ -167,6 +171,10 @@ fn read(path: &str) -> Content {
     Content::StorageReadRequest(storage::ReadRequest { path: path.into() })
 }
 
+fn md5(path: &str) -> Content {
+    Content::StorageMd5sumRequest(storage::Md5sumRequest { path: path.into() })
+}
+
 fn stat(path: &str) -> Content {
     Content::StorageStatRequest(storage::StatRequest { path: path.into() })
 }
@@ -211,6 +219,32 @@ fn a_file_is_written_whole_or_not_at_all() {
         ] {
             let said = desk.write(id, path, &[&part, &part, &part]);
             assert_eq!(said.iter().map(Main::command_status).collect::<Vec<_>>(), [status], "{path}");
+        }
+    }
+}
+
+#[test]
+fn an_upload_that_is_dropped_leaves_a_whole_file_and_gets_one_answer() {
+    let files = empty_card();
+    let (old, new) = ([b'o'; 1_000], [b'n'; 1_000]);
+    files.save("file", &old);
+    let free = run(files.get().space()).expect("the space").free;
+    let image = files.ram.image();
+    for polls in 0.. {
+        let mut desk = Desk::new(Files::new(image.clone()));
+        let id = desk.connect();
+        desk.polls = Some(polls);
+        let said = desk.write(id, "/ext/file", &[&new[..512], &new[512..]]);
+        let is_whole = desk.polls.take().is_some();
+        let [answer] = &said[..] else { panic!("{polls}: {said:?}") };
+        let is_fine = answer.command_status() == Status::Ok;
+        let content = desk.files.read("file").expect("a file");
+        // When it was told that something went wrong, it can be either.
+        assert!(content == new || !is_fine && content == old, "{polls}: {answer:?}");
+        assert_eq!(run(desk.files.get().space()).expect("the space").free, free, "{polls}");
+        if is_whole {
+            assert!(is_fine);
+            break;
         }
     }
 }
@@ -332,6 +366,24 @@ fn files_are_moved_and_deleted_as_programs_know_it() {
 }
 
 #[test]
+fn to_look_at_the_old_internal_memory_writes_nothing() {
+    let mut desk = Desk::new(empty_card());
+    let id = desk.connect();
+    for sums in [false, true] {
+        assert_eq!(desk.list(id, "/int", sums, 0).map(|parts| parts.concat()), Ok(vec![]));
+    }
+    let folder = storage::File { r#type: storage::file::FileType::Dir as i32, ..Default::default() };
+    let expected = Content::StorageStatResponse(storage::StatResponse { file: Some(folder) });
+    assert_eq!(desk.ask(id, stat("/int")), Ok(vec![expected]));
+    for asked in [stat("/int/x"), read("/int/x"), md5("/int/x")] {
+        assert_eq!(desk.ask(id, asked), Err(Status::ErrorStorageNotExist));
+    }
+    assert!(!desk.files.has(".int"));
+    desk.write(id, "/int/x", &[b"1"]);
+    assert_eq!(desk.files.read(".int/x").as_deref(), Some(&b"1"[..]));
+}
+
+#[test]
 fn a_card_that_is_pulled_out_is_an_answer() {
     let mut desk = Desk::new(empty_card());
     let id = desk.connect();
@@ -387,6 +439,13 @@ fn the_device_does_what_an_old_program_asks() {
     let set = |month| Content::SystemSetDatetimeRequest(system::SetDateTimeRequest { datetime: Some(at(month, 0)) });
     assert_eq!(desk.ask(id, set(1)), done());
     assert_eq!(desk.ask(id, set(13)), Err(Status::ErrorInvalidParameters));
+    let leap = |year| {
+        let datetime = system::DateTime { day: 29, year, ..at(2, 0) };
+        Content::SystemSetDatetimeRequest(system::SetDateTimeRequest { datetime: Some(datetime) })
+    };
+    assert_eq!(desk.ask(id, leap(2028)), done());
+    assert_eq!(desk.ask(id, leap(2027)), Err(Status::ErrorInvalidParameters));
+    assert_eq!(desk.ask(id, set(1)), done());
     let expected = system::GetDateTimeResponse { datetime: Some(at(1, 6)) };
     let get = Content::SystemGetDatetimeRequest(system::GetDateTimeRequest {});
     assert_eq!(desk.ask(id, get), Ok(vec![Content::SystemGetDatetimeResponse(expected)]));

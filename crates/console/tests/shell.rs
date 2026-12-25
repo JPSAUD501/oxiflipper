@@ -3,6 +3,7 @@
 //! What a person and a program at the other end of the cable see.
 
 use std::{
+    future::pending,
     pin::pin,
     task::{Context, Poll, Waker},
 };
@@ -22,6 +23,7 @@ enum Run {
     Count { next: u32, last: u32 },
     Lamp,
     Mark,
+    Stuck,
     Take { left: usize },
     Say(String),
     Long(usize),
@@ -31,6 +33,7 @@ const COMMANDS: List = List::These(&[
     Command::new("count", "<last>", "Counts, one each second"),
     Command::new("lamp", "", "Has a light on until Ctrl+C").alone(),
     Command::new("mark", "", "Makes a mark"),
+    Command::new("stuck", "", "Has a light on, and waits for a chip that does not answer"),
     Command::new("take", "<bytes>", "Takes raw bytes"),
     Command::new("say", "<text>", "Says it").words(&["hello", "help me", "no"]),
     Command::new("long", "", "Has a long answer"),
@@ -48,6 +51,7 @@ impl Commands for Some {
             ("count", _) => Run::Count { next: 1, last: arguments.number().ok_or(Wrong::Argument("count", "<last>"))? },
             ("lamp", _) => Run::Lamp,
             ("mark", _) => Run::Mark,
+            ("stuck", _) => Run::Stuck,
             ("take", _) => Run::Take { left: arguments.number().ok_or(Wrong::Say("how many?"))? as usize },
             ("say", None) => Run::Say(arguments.rest().into()),
             ("long", _) => Run::Long(0),
@@ -57,7 +61,7 @@ impl Commands for Some {
 
     fn effect(run: &Run) -> Effect {
         match run {
-            Run::Lamp | Run::Mark => Effect::Changes,
+            Run::Lamp | Run::Mark | Run::Stuck => Effect::Changes,
             Run::Take { .. } => Effect::Reads,
             _ => Effect::Open,
         }
@@ -87,6 +91,10 @@ impl Commands for Some {
                 self.mark = true;
                 Next::Done
             }
+            Run::Stuck => {
+                self.lamp = true;
+                pending().await
+            }
             Run::Take { left } => {
                 let room = (*left).min(page.room());
                 let taken = heard.take(&mut page.spare()[..room]);
@@ -108,7 +116,7 @@ impl Commands for Some {
         }
     }
 
-    async fn stop(&mut self, _: Run) {
+    async fn stop(&mut self, _: &mut Run) {
         self.lamp = false;
     }
 }
@@ -195,6 +203,22 @@ fn a_program_finds_the_prompt_and_opens_a_session() {
     assert_eq!(left[..2], [4, 3]);
     assert_eq!(terminal.shell.feed(b"for the session"), 0);
 
+    // Most programs wait for the echo first.
+    terminal.shell.session_ended();
+    assert_eq!(terminal.see(), "\r\n>: ");
+    assert_eq!(terminal.shell.feed(b"start_rpc_session\r"), 18);
+    let mut packet = [0; 64];
+    let mut length = 0;
+    while !packet[..length].ends_with(b"\n") {
+        assert_eq!(wait(terminal.shell.work(&mut terminal.commands, terminal.now)), Work::Again);
+        length = terminal.shell.take(&mut packet);
+    }
+    assert_eq!([&[4, 8][..], &[3, 0x2a], &[0]].map(|packet| terminal.shell.feed(packet)), [2, 2, 1]);
+    terminal.see();
+    assert_eq!(terminal.work, Work::OpenSession);
+    assert_eq!(terminal.shell.left(&mut left), 5);
+    assert_eq!(left[..5], [4, 8, 3, 0x2a, 0]);
+
     terminal.shell.session_ended();
     assert_eq!(terminal.see(), "\r\n>: ");
     assert_eq!(terminal.types("count 1\r"), "count 1\r\n1\r\n\r\n>: ");
@@ -228,9 +252,45 @@ fn a_command_that_ends_only_with_ctrl_c_always_hears_it() {
     assert_eq!(terminal.types("\x03"), "\r\n>: ");
     assert!(!terminal.commands.lamp);
 
+    // A script can send both at once.
+    assert_eq!(terminal.types("lamp\r\x03"), "lamp\r\n\r\n>: ");
+    assert!(!terminal.commands.lamp);
+
     // It goes off too when the cable comes out.
     terminal.types("lamp\r");
     wait(terminal.shell.close(&mut terminal.commands, terminal.now));
+    assert!(!terminal.commands.lamp);
+}
+
+#[test]
+fn a_command_that_is_dropped_where_it_waits_is_stopped() {
+    let dropped = || {
+        let mut terminal = Terminal::ready();
+        terminal.shell.feed(b"stuck\r");
+        let waits = |terminal: &mut Terminal| {
+            let work = pin!(terminal.shell.work(&mut terminal.commands, terminal.now));
+            work.poll(&mut Context::from_waker(Waker::noop())).is_pending()
+        };
+        while !waits(&mut terminal) {
+            terminal.shell.take(&mut [0; 64]);
+        }
+        assert!(terminal.commands.lamp);
+        assert_eq!(terminal.shell.acts(), Some(Effect::Changes));
+        terminal
+    };
+    let mut terminal = dropped();
+    terminal.shell.stop();
+    assert_eq!(terminal.see(), "\r\n>: ");
+    assert!(!terminal.commands.lamp);
+    assert_eq!(terminal.types("say no\r"), "say no\r\nno\r\n>: ");
+
+    let mut terminal = dropped();
+    wait(terminal.shell.close(&mut terminal.commands, terminal.now));
+    assert!(!terminal.commands.lamp);
+
+    // Nobody knows how far it came, so it does not go on.
+    let mut terminal = dropped();
+    assert_eq!(terminal.see(), "\r\n>: ");
     assert!(!terminal.commands.lamp);
 }
 
@@ -352,6 +412,9 @@ fn a_line_that_is_too_long_is_not_run_in_part() {
     assert_eq!(seen, format!("{longest}\r\n{}\r\n>: ", &longest[4..]));
     let seen = terminal.types(&format!("{longest}y\r"));
     assert!(seen.contains("\x07") && seen.contains("longer than 1024 bytes"), "{seen:?}");
+    // Not once the person took some of it away.
+    let seen = terminal.types(&format!("{longest}y\x7f\x7f\r"));
+    assert!(seen.ends_with(&format!("\r\n{}\r\n>: ", &longest[4..LONGEST_LINE - 2])), "{seen:?}");
 }
 
 #[test]

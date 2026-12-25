@@ -4,7 +4,10 @@
 
 use oxiflipper_storage::{Blocks, Error, File, Info, Place, Storage};
 
-use crate::{Failure, Path, part::Part};
+use crate::{
+    Failure, Path,
+    part::{self, Part},
+};
 
 /// How many folders can be in one another.
 const DEEPEST: usize = 32;
@@ -75,8 +78,9 @@ impl Remove {
 
     pub async fn step<B: Blocks>(&mut self, storage: &mut Storage<B>, path: &mut Path) -> Result<bool, Failure> {
         match storage.delete(path.on_card()).await {
-            Ok(()) if path.len() == self.start => return Ok(true),
-            Ok(()) => path.pop(),
+            // It is gone already when the call that deleted it was dropped.
+            Ok(()) | Err(Error::NotFound) if path.len() == self.start => return Ok(true),
+            Ok(()) | Err(Error::NotFound) => path.pop(),
             Err(Error::NotEmpty) => {
                 path.enter(storage, Place::START).await?.ok_or(Failure::Internal)?;
             }
@@ -118,13 +122,13 @@ impl Copy {
     ) -> Result<bool, Failure> {
         match &mut self.now {
             Copying::Begins => {
-                let info = storage.stat(from.on_card()).await?;
-                if !info.is_folder {
+                if !from.stat(storage).await?.is_folder {
                     return self.open(storage, from, to).await;
                 }
                 if from.has_inside(to) || from.on_card() == to.on_card() {
                     return Err(Failure::BadName);
                 }
+                to.prepare(storage).await?;
                 storage.make_folder(to.on_card()).await?;
                 self.walk = Some(Walk::new());
                 self.now = Copying::Walks;
@@ -133,8 +137,9 @@ impl Copy {
                 let count = storage.read(file, part.size(), room).await?;
                 if count > 0 {
                     part.add(storage, &room[..count]).await?;
-                } else if let Copying::File(_, part) = core::mem::replace(&mut self.now, Copying::Walks) {
+                } else {
                     part.finish(storage, to, false).await?;
+                    self.now = Copying::Walks;
                     return Ok(self.walk.is_none());
                 }
             }
@@ -163,10 +168,9 @@ impl Copy {
         Ok(false)
     }
 
-    pub async fn give_up<B: Blocks>(self, storage: &mut Storage<B>) {
-        if let Copying::File(_, part) = self.now {
-            part.give_up(storage).await;
-        }
+    /// Leaves no half of a file, wherever it was when it ended.
+    pub async fn give_up<B: Blocks>(&self, storage: &mut Storage<B>) {
+        part::forget(storage, self.number).await;
     }
 }
 
@@ -214,6 +218,7 @@ impl Join {
                 if is_same || from.has_inside(to) {
                     return Err(Failure::BadName);
                 }
+                to.prepare(storage).await?;
                 self.now = Joining::Moves;
             }
             Joining::Moves => match storage.rename(from.on_card(), to.on_card()).await {
