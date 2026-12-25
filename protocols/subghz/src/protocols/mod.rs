@@ -25,6 +25,7 @@ mod dooya;
 mod elplast;
 mod faac_slh;
 mod feron;
+mod fixed;
 mod gang_qi;
 mod gate_tx;
 mod hay21;
@@ -143,7 +144,7 @@ pub(crate) trait Kind {
 /// Hears one protocol.
 pub(crate) trait Listener: Default {
     /// A code, when this pulse ends one. After it, the listener is as after a [`reset`](Self::reset), unless there is
-    /// something about this code that it has to remember.
+    /// something about this code that it has to remember, or its last pulse is the start of the next one too.
     fn hear(&mut self, pulse: Pulse) -> Option<Code>;
 
     fn reset(&mut self) {
