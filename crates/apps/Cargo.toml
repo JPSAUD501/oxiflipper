@@ -11,10 +11,13 @@ publish.workspace = true
 oxiflipper-barcode = { path = "../../apps/barcode" }
 oxiflipper-calculator = { path = "../../apps/calculator" }
 oxiflipper-counter = { path = "../../apps/counter" }
+oxiflipper-geometry-flip = { path = "../../apps/geometry_flip" }
+oxiflipper-jetpack-joyride = { path = "../../apps/jetpack_joyride" }
 oxiflipper-multi-converter = { path = "../../apps/multi-converter" }
 oxiflipper-programmercalc = { path = "../../apps/programmercalc" }
 oxiflipper-qrcode = { path = "../../apps/qrcode" }
 oxiflipper-resistors = { path = "../../apps/resistors" }
+oxiflipper-scorched-tanks = { path = "../../apps/scorched_tanks" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
 oxiflipper-voltcalc = { path = "../../apps/voltcalc" }
 oxiflipper-kit.workspace = true
