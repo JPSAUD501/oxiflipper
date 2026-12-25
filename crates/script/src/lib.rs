@@ -51,7 +51,7 @@ mod script;
 mod value;
 mod word;
 
-pub use fault::{Failure, Fault};
+pub use fault::{Failure, Fault, Missing};
 pub use host::{Argument, Bytes, Choice, Class, Function, Host, List, Member, Object, OneOf, Text};
 pub use reader::{PAGE, Reader, Reading};
 pub use script::{Event, Fields, Kept, Place, Script};

@@ -8,8 +8,8 @@ use crate::value::Kind;
 pub enum Fault {
     /// The file makes no sense from the subject on.
     Syntax,
-    /// The subject is a word of JavaScript that scripts for the Flipper do not have, such as `new` or `try`.
-    Unsupported,
+    /// A part of JavaScript that scripts for the Flipper do not have.
+    Unsupported(Missing),
     /// A file has at most 62 KB of code and 1024 digits in a number, and its names and the brackets that are open fit in the
     /// memory of its [reader](crate::Reader). A call has at most 255 arguments, or
     /// 16,383 with `apply`. One search for a name compares no more bytes than the script has.
@@ -74,6 +74,30 @@ pub enum Fault {
     NoText,
     /// The script called `die`, with the subject.
     Died,
+}
+
+/// What scripts for the Flipper do not have.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Missing {
+    /// `eval` and `new Function`: code that is made while the script runs.
+    Eval,
+    With,
+    BigInt,
+    /// `Proxy` and `Reflect`.
+    Proxy,
+    Intl,
+    /// `@name`, and `accessor`.
+    Decorator,
+    /// `<b>text</b>` in a script.
+    Jsx,
+    /// `WeakRef` and `FinalizationRegistry`.
+    WeakRef,
+    /// `SharedArrayBuffer` and `Atomics`.
+    SharedMemory,
+    /// The flag `v` of a regular expression.
+    UnicodeClass,
+    /// The engine takes it, and cannot run it yet.
+    NotYet,
 }
 
 /// An error on its way up. What went wrong is in the memory of the script, so that handing it on takes no code.

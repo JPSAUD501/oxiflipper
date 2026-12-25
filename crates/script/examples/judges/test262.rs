@@ -235,7 +235,7 @@ impl Test {
         let Ok(run) = run else { return Some("the engine panics".to_owned()) };
         if self.is_wrong() {
             let is_refused =
-                matches!(run.failure, Some(Failure::Script(Fault::Syntax | Fault::Twice | Fault::Unsupported)));
+                matches!(run.failure, Some(Failure::Script(Fault::Syntax | Fault::Twice | Fault::Unsupported(_))));
             return (!is_refused).then(|| "it is taken".to_owned());
         }
         let text = run.to_string();

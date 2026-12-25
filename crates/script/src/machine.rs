@@ -14,7 +14,7 @@
 //! file does not have itself is looked for by its name: at the top of the other files, and then among the global names.
 
 use crate::code::{Count, FILE_NAME, IS_CONSTANT, IS_HIDDEN, NAME, NAMES_HEAD, Step, TEXT_HEAD, name_value};
-use crate::fault::{Fault, Raised};
+use crate::fault::{Fault, Missing, Raised};
 use crate::memory::{HEADROOM, Memory, Root, Shape, UnitWord, WORD};
 use crate::object::{COMPARED, Names, Search};
 use crate::value::{Kind, Spot, Tag, Value};
@@ -761,6 +761,8 @@ impl<'m> Machine<'m> {
                 let value = Value::bool(self.compare(step, self.below(1), self.below(0)));
                 self.replace(2, value);
             }
+            // It does nothing to a number, and a script gives it nothing else until there are conversions.
+            Step::Plus => {}
             Step::LooseEqual => return Err(self.memory.raise(Fault::LooseEqual)),
             Step::LooseNotEqual => return Err(self.memory.raise(Fault::LooseNotEqual)),
 
@@ -844,8 +846,8 @@ impl<'m> Machine<'m> {
                     _ => Fault::MisplacedReturn,
                 }));
             }
-            // The reader does not write the others yet.
-            _ => return Err(self.memory.raise(Fault::Unsupported)),
+            // The reader writes them already.
+            _ => return Err(self.memory.raise(Fault::Unsupported(Missing::NotYet))),
         }
         Ok(None)
     }

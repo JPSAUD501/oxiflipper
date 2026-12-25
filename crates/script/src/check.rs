@@ -77,7 +77,13 @@ impl<'c> Checker<'c> {
         let (byte, place) = (self.code.get(at + 1).copied().unwrap_or(0), self.half(at + 1) as usize);
         let (mut takes, mut gives) = step.heights();
         match step {
-            Step::Call | Step::New | Step::SuperCall | Step::Join | Step::FieldsBut => takes += byte as usize,
+            Step::Call | Step::New | Step::SuperCall | Step::Join | Step::FieldsBut | Step::Gather => {
+                takes += byte as usize;
+            }
+            Step::Reach | Step::Element | Step::Others => {
+                takes += byte as usize;
+                gives += byte as usize;
+            }
             Step::Count => {
                 takes += Count::from_byte(byte).below as usize;
                 gives += Count::from_byte(byte).below as usize;
@@ -106,7 +112,7 @@ impl<'c> Checker<'c> {
         match step {
             Step::Jump => return self.go(place, after, frame),
             Step::JumpUnless => self.go(place, after, frame)?,
-            Step::And | Step::Or | Step::Nullish => self.go(place, before, frame)?,
+            Step::And | Step::Or | Step::Nullish | Step::Defined => self.go(place, before, frame)?,
             Step::Optional | Step::NextKey | Step::Next => self.go(place, before, frame)?,
             Step::OptionalCall | Step::NextResult => self.go(place, with(before.values - 1), frame)?,
             Step::Try | Step::Aside => self.go(place, with(before.values + 1), frame)?,
@@ -132,7 +138,10 @@ fn read(source: &[u8]) -> Option<(u32, Result<(), String>)> {
     let mut scratch = vec![0; 64 * 1024];
     let mut reader = Reader::new(&mut memory, unit, &mut scratch, b"a.js", false).ok()?;
     let mut longest = 0;
+    let mut turns = 0;
     loop {
+        turns += 1;
+        assert!(turns < 400 * (source.len() + 100), "it never ends:\n{}", String::from_utf8_lossy(source));
         match reader.read(&mut memory, 1) {
             Reading::Paused => {}
             Reading::Page(at) => reader.give(&source[at as usize..source.len().min(at as usize + PAGE)]),

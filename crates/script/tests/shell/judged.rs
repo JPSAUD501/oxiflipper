@@ -51,7 +51,7 @@ impl Judged {
     pub fn fault(&self) -> Option<String> {
         let run = Run::new(&self.file, self.source.as_bytes(), MEMORY);
         let is_refused =
-            matches!(run.failure, Some(Failure::Script(Fault::Syntax | Fault::Twice | Fault::Unsupported)));
+            matches!(run.failure, Some(Failure::Script(Fault::Syntax | Fault::Twice | Fault::Unsupported(_))));
         match &self.meant {
             Meant::Prints(meant) => {
                 let ours = cases::trimmed(&run.to_string());
@@ -184,7 +184,7 @@ impl std::fmt::Display for Run {
             None => return Ok(()),
             Some(Failure::Script(Fault::Syntax | Fault::Twice)) => "SyntaxError",
             Some(Failure::Script(Fault::NotDefined | Fault::TooEarly)) => "ReferenceError",
-            Some(Failure::Script(Fault::Unsupported)) => "not supported",
+            Some(Failure::Script(Fault::Unsupported(_))) => "not supported",
             Some(Failure::Script(Fault::Died)) => "died",
             Some(Failure::Script(Fault::Memory | Fault::TooLarge | Fault::TooManyFiles)) => "too large",
             Some(_) => "TypeError",
