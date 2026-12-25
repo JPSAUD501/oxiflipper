@@ -1,19 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Puts `memory.x` where the linker looks for it, and what `cargo modules` made where a program can include it.
+//! Puts the map of the memory where the linker looks for it, and what `cargo modules` made where a program can include it.
 
 use std::{env, error::Error, fmt::Write as _, fs, path::Path};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    println!("cargo::rerun-if-changed=memory.x");
+    // `cargo budget` says by how much a program is too big, and with the real map the linker would not make it.
+    let is_measured = env::var_os("CARGO_FEATURE_EVERYTHING").is_some();
+    let map = if is_measured { "measure.x" } else { "memory.x" };
+    println!("cargo::rerun-if-changed={map}");
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_MODULES");
     let folder = env::var("OUT_DIR")?;
-    let mut memory = fs::read_to_string("memory.x")?;
-    if env::var_os("CARGO_FEATURE_EVERYTHING").is_some() {
-        // It is only measured, and never runs. `cargo budget` says by how much it is too big, and the linker would not.
-        memory = memory.replace("LENGTH = 860K", "LENGTH = 16M");
-    }
-    fs::write(Path::new(&folder).join("memory.x"), memory)?;
+    fs::copy(map, Path::new(&folder).join("memory.x"))?;
     println!("cargo::rustc-link-search={folder}");
 
     let modules = match env::var("OXIFLIPPER_MODULES") {

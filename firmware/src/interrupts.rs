@@ -9,7 +9,7 @@ use cortex_m::peripheral::NVIC;
 use embassy_stm32::{
     bind_interrupts, dma, exti,
     interrupt::{
-        Priority,
+        self, Priority,
         typelevel::{EXTI2, EXTI15_10, Handler, Interrupt, TIM1_CC, TIM1_TRG_COM_TIM17, TIM1_UP_TIM16, TIM2},
     },
     peripherals,
@@ -48,23 +48,34 @@ const SIGNALS: Priority = Priority::P4;
 /// For all the others, which wake a task and are done.
 const DRIVERS: Priority = Priority::P8;
 /// For the tasks, so that none keeps a driver waiting.
-pub const TASKS: Priority = Priority::P15;
+const TASKS: Priority = Priority::P15;
 
 /// How many interrupts the chip has, apart from the ones of the core.
 const COUNT: usize = 63;
 
+/// How urgent each one is, by its number. `cargo budget` finds it by its name in the program: an interrupt is only on top
+/// of what is less urgent, so this says how many of them the stack has to hold at once.
+#[used]
+static URGENCY: [u8; COUNT] = {
+    use interrupt::Interrupt::{self, *};
+
+    const FIRST: [Interrupt; 6] = [TIM1_UP_TIM16, TIM1_TRG_COM_TIM17, TIM1_CC, TIM2, EXTI2, EXTI15_10];
+    let mut all = [DRIVERS as u8; COUNT];
+    let mut at = 0;
+    while at < FIRST.len() {
+        all[FIRST[at] as usize] = SIGNALS as u8;
+        at += 1;
+    }
+    all[LCD as usize] = TASKS as u8;
+    all
+};
+
 /// Embassy leaves them all at the highest, above which nothing can go.
 pub fn rank(all: &NVIC) {
-    for priority in &all.ipr[..COUNT] {
+    for (priority, urgency) in all.ipr.iter().zip(&URGENCY) {
         // SAFETY: what two interrupts share is in critical sections, so none counts on keeping another out.
-        unsafe { priority.write(DRIVERS as u8) };
+        unsafe { priority.write(*urgency) };
     }
-    TIM1_UP_TIM16::set_priority(SIGNALS);
-    TIM1_TRG_COM_TIM17::set_priority(SIGNALS);
-    TIM1_CC::set_priority(SIGNALS);
-    TIM2::set_priority(SIGNALS);
-    EXTI2::set_priority(SIGNALS);
-    EXTI15_10::set_priority(SIGNALS);
 }
 
 type Code = CriticalSectionMutex<Option<fn()>>;

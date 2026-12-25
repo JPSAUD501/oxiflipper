@@ -33,9 +33,10 @@ pub fn write(now: &Measure, base: Option<&Measure>) -> String {
         String::new(),
         "In bytes. Each crate is measured alone with what it depends on, over a program that does nothing, so what two of \
          them share is in both. The last column is the code of the image with all of them, by the crate that has the \
-         source of each function. What the compiler put inside of another function counts there. `+` after a stack: \
-         someone is called there through a pointer, or calls itself, and that is not in the number. The stack of an \
-         image is that of `main`, the deepest task, every interrupt on top of the others, and a panic at the end."
+         source of each function. What the compiler put inside of another function counts there. A stack is the \
+         deepest way through the calls that can be read, whether it is ever taken or not. `+` after it: someone is called \
+         there through a pointer, or calls itself, and that is not in the number. The stack of an image is that of \
+         `main`, the deepest task, the deepest interrupt of each urgency on top of the others, and a panic at the end."
             .to_owned(),
     ]);
     lines.join("\n")

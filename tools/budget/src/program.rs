@@ -22,6 +22,8 @@ pub struct Program {
     pub largest_future: u64,
     /// Where the vector table points, with a zero where it points nowhere. The first is where the program starts.
     pub handlers: Vec<u64>,
+    /// How urgent each interrupt is, by its number, with 0 as the most. Only the firmware has it.
+    pub urgency: Vec<u8>,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -92,7 +94,8 @@ impl Program {
             Some(table) => table.data()?.as_chunks::<4>().0.iter().skip(1).map(address_of).collect(),
             None => Vec::new(),
         };
-        Ok(Self { size: size(&file), functions: functions(&file, &sources(&entries))?, largest_future, handlers })
+        let functions = functions(&file, &sources(&entries))?;
+        Ok(Self { size: size(&file), functions, largest_future, handlers, urgency: urgency(&file)?.to_vec() })
     }
 }
 
@@ -115,6 +118,14 @@ fn size(file: &object::File<'_>) -> Size {
         }
     }
     size
+}
+
+/// The table in `firmware/src/interrupts.rs`.
+fn urgency<'a>(file: &object::File<'a>) -> Result<&'a [u8], Box<dyn Error>> {
+    let is_it = |name: &str| format!("{:#}", rustc_demangle::demangle(name)).ends_with("::interrupts::URGENCY");
+    let Some(table) = file.symbols().find(|symbol| symbol.name().is_ok_and(is_it)) else { return Ok(&[]) };
+    let section = file.section_by_index(table.section_index().ok_or("the urgency of the interrupts is nowhere")?)?;
+    Ok(section.data_range(table.address(), table.size())?.unwrap_or_default())
 }
 
 /// The address of a function, without the bit that says it is Thumb.

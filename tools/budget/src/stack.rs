@@ -65,16 +65,16 @@ impl Stack {
 }
 
 impl Depth {
-    /// With this much below it.
-    pub const fn after(self, bytes: u64) -> Self {
-        Self { bytes: self.bytes + bytes, ..self }
+    /// With the other one below it.
+    pub const fn on(self, other: Self) -> Self {
+        Self { bytes: self.bytes + other.bytes, is_open: self.is_open || other.is_open }
     }
 
     pub fn deepest(depths: impl Iterator<Item = Self>) -> Self {
         depths.reduce(Self::or).unwrap_or_default()
     }
 
-    fn or(self, other: Self) -> Self {
+    pub fn or(self, other: Self) -> Self {
         Self { bytes: self.bytes.max(other.bytes), is_open: self.is_open || other.is_open }
     }
 }
@@ -264,7 +264,8 @@ mod tests {
             // sub sp, #8
             function(0x0800_9b84, &[0xb082]),
         ];
-        let program = Program { size: Size::default(), functions, largest_future: 0, handlers: Vec::new() };
+        let program =
+            Program { size: Size::default(), functions, largest_future: 0, handlers: Vec::new(), urgency: Vec::new() };
         let stack = Stack::of(&program, |_| false);
         assert_eq!(stack.from(0x0800_0bcc), Depth { bytes: 16, is_open: true });
         assert_eq!(stack.from(0x0800_8fe4), Depth { bytes: 16, is_open: true });

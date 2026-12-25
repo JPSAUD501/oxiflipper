@@ -8,7 +8,7 @@ use panic_probe as _;
 
 use cortex_m::asm;
 use embassy_executor::InterruptExecutor;
-use embassy_stm32::{interrupt, interrupt::InterruptExt};
+use embassy_stm32::interrupt;
 
 mod bench;
 mod board;
@@ -49,7 +49,6 @@ fn main() -> ! {
     defmt::info!("board {}, name {}", board.identity.board, board.identity.name());
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
 
-    interrupt::LCD.set_priority(interrupts::TASKS);
     let tasks = EXECUTOR.start(interrupt::LCD);
     // One line for each driver, with what is only its own and what it takes turns with.
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus)));

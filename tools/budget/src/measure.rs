@@ -2,6 +2,7 @@
 
 //! What everything takes: each crate alone, and all of them in one image with the firmware.
 
+use std::collections::BTreeMap;
 use std::error::Error;
 
 use crate::checkout::{Build, Checkout, Crate};
@@ -11,9 +12,11 @@ use crate::stack::{Depth, Stack};
 /// The files that call the crates. What they call is what is measured, and not the calls.
 const CALLS: &str = "crates/everything/src/";
 /// What the core puts on the stack before a handler runs: 26 words with the ones of the FPU, and one to align them.
-const ENTRY: u64 = 27 * 4;
-/// The place of the first handler in the vector table that is not for something that went wrong.
+const ENTRY: Depth = Depth { bytes: 27 * 4, is_open: false };
+/// The places in the vector table of the first handler that is not for something that went wrong, and of the first one
+/// that is not of the core.
 const FIRST_HANDLER: usize = 10;
+const FIRST_INTERRUPT: usize = 15;
 
 pub struct Measure {
     pub image: Whole,
@@ -73,8 +76,8 @@ impl Measure {
         let known = crates.iter().map(|one| one.within).chain(others.iter().map(|(_, code)| *code)).sum();
         others.push(("Rust itself", size(&together, &checkout.crates).code.saturating_sub(known)));
         // The last one that is built stays where `cargo firmware` leaves its own.
-        let image = whole(&checkout.build(Build::Image)?, &checkout.crates);
-        Ok(Self { image, together: whole(&together, &checkout.crates), crates, others })
+        let image = whole(&checkout.build(Build::Image)?, &checkout.crates)?;
+        Ok(Self { image, together: whole(&together, &checkout.crates)?, crates, others })
     }
 }
 
@@ -122,15 +125,29 @@ fn is_panic(function: &Function) -> bool {
     ["core::panicking::panic_fmt", "rust_begin_unwind"].iter().any(|name| function.name.ends_with(name))
 }
 
-fn whole(program: &Program, crates: &[Crate]) -> Whole {
-    let stack = Stack::of(program, is_panic);
-    let at = |address: u64| program.functions.iter().find(|function| function.address == address);
-    let main = program.handlers.first().copied().unwrap_or_default();
-    let mut handlers = program.handlers.get(FIRST_HANDLER..).unwrap_or_default().to_vec();
-    handlers.sort_unstable();
-    handlers.dedup();
-    handlers.retain(|address| at(*address).is_some_and(|function| !function.name.starts_with("DefaultHandler")));
+/// The deepest that interrupts go on top of each other. One only interrupts what is less urgent, so of those that are
+/// equally urgent there is one at a time.
+fn interrupts(program: &Program, stack: &Stack) -> Result<Depth, Box<dyn Error>> {
+    let mut deepest = BTreeMap::new();
+    for (place, address) in program.handlers.iter().enumerate().skip(FIRST_HANDLER) {
+        let handler = program.functions.iter().find(|function| function.address == *address);
+        if handler.is_none_or(|handler| handler.name.starts_with("DefaultHandler")) {
+            continue;
+        }
+        let urgency = match place.checked_sub(FIRST_INTERRUPT) {
+            Some(number) => *program.urgency.get(number).ok_or("an interrupt has no urgency in the firmware")?,
+            // Those of the core stay as a reset leaves them.
+            None => 0,
+        };
+        let one = stack.from(*address);
+        deepest.entry(urgency).and_modify(|most: &mut Depth| *most = most.or(one)).or_insert(one);
+    }
+    Ok(deepest.into_values().fold(Depth::default(), |all, one| one.on(ENTRY).on(all)))
+}
 
+fn whole(program: &Program, crates: &[Crate]) -> Result<Whole, Box<dyn Error>> {
+    let stack = Stack::of(program, is_panic);
+    let main = program.handlers.first().copied().unwrap_or_default();
     // The executor calls a task through a pointer, so the deepest one is what nobody calls by its address.
     let tasks = program.functions.iter().filter(|function| {
         let address = function.address;
@@ -140,7 +157,34 @@ fn whole(program: &Program, crates: &[Crate]) -> Whole {
     let panic = Depth::deepest(
         program.functions.iter().filter(|function| is_panic(function)).map(|function| stack.from(function.address)),
     );
-    let interrupts = handlers.iter().map(|address| stack.from(*address).after(ENTRY));
-    let stack = interrupts.chain([task, panic]).fold(stack.from(main), |all, one| one.after(all.bytes));
-    Whole { size: size(program, crates), future: program.largest_future, stack }
+    let stack = panic.on(interrupts(program, &stack)?).on(task).on(stack.from(main));
+    Ok(Whole { size: size(program, crates), future: program.largest_future, stack })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_more_urgent_interrupt_is_on_top_of_another() {
+        // `sub sp, #n`, for 8, 16, 24 and 32 bytes.
+        let functions = [2, 4, 6, 8].iter().zip(1..).map(|(words, at)| Function {
+            name: String::new(),
+            address: at * 16,
+            size: 2,
+            source: None,
+            code: vec![(at * 16, vec![0x80 | words, 0xb0])],
+        });
+        let mut handlers = vec![0; FIRST_INTERRUPT];
+        handlers.extend([16, 32, 48, 64]);
+        let program = Program {
+            size: Size::default(),
+            functions: functions.collect(),
+            largest_future: 0,
+            handlers,
+            urgency: vec![0x80, 0x80, 0x40, 0x80],
+        };
+        let deepest = interrupts(&program, &Stack::of(&program, |_| false)).expect("all have an urgency");
+        assert_eq!(deepest, Depth { bytes: 32 + 24 + 2 * 108, is_open: false });
+    }
 }
