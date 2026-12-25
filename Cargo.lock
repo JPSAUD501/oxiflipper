@@ -1638,6 +1638,7 @@ dependencies = [
  "oxiflipper-color-guess",
  "oxiflipper-combo-cracker",
  "oxiflipper-counter",
+ "oxiflipper-doom",
  "oxiflipper-flappy-bird",
  "oxiflipper-flip-crypt",
  "oxiflipper-flipbip",
@@ -2031,6 +2032,17 @@ dependencies = [
 [[package]]
 name = "oxiflipper-design"
 version = "0.1.0"
+
+[[package]]
+name = "oxiflipper-doom"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
 
 [[package]]
 name = "oxiflipper-expansion"

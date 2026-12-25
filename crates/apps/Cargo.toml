@@ -19,6 +19,7 @@ oxiflipper-calculator = { path = "../../apps/calculator" }
 oxiflipper-color-guess = { path = "../../apps/color-guess" }
 oxiflipper-combo-cracker = { path = "../../apps/combo-cracker" }
 oxiflipper-counter = { path = "../../apps/counter" }
+oxiflipper-doom = { path = "../../apps/doom" }
 oxiflipper-flappy-bird = { path = "../../apps/flappy-bird" }
 oxiflipper-flip-crypt = { path = "../../apps/flip-crypt" }
 oxiflipper-flipbip = { path = "../../apps/flipbip" }
