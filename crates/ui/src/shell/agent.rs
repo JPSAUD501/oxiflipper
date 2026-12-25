@@ -135,7 +135,7 @@ impl<A: App> Shell<A> {
 
     /// Whether a program may do something now, to the screen that it read.
     fn admit(&mut self, revision: u32) -> Result<(), ProblemCode> {
-        if self.is_program_stopped {
+        if self.refused.is_some() {
             return Err(ProblemCode::StoppedByPerson);
         }
         if self.is_locked() {

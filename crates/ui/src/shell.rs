@@ -36,6 +36,9 @@ const ALONE: u32 = 5 * 60_000;
 const PAUSE: u32 = 80;
 /// How long the picture says that a program did something, in milliseconds.
 const ACTED: u32 = 2_000;
+/// How long a program that the person stopped is refused, in milliseconds. What tries again by itself has given up by
+/// then, and the link refuses it for as long.
+const REFUSED_FOR: u32 = 10_000;
 
 pub struct Settings {
     pub language: Language,
@@ -133,8 +136,6 @@ enum Call {
 
 #[derive(Clone, Copy)]
 enum Quick {
-    /// A program that the person stopped may go on.
-    LetProgram,
     Lock,
     Turn,
     Sound,
@@ -210,8 +211,8 @@ pub struct Shell<A: App> {
     doer: By,
     /// When a program last did something.
     acted: Option<u32>,
-    /// The person stopped a program with Back, and none does anything until they let it.
-    is_program_stopped: bool,
+    /// When the person stopped a program with Back. None does anything for [`REFUSED_FOR`] after that.
+    refused: Option<u32>,
     /// The last Back did that, so it does not leave the screen, too. It still stops the work there, and held it still
     /// opens the panel.
     is_back_spent: bool,
@@ -268,7 +269,7 @@ impl<A: App> Shell<A> {
             given: None,
             doer: By::Person,
             acted: None,
-            is_program_stopped: false,
+            refused: None,
             is_back_spent: false,
             revision: 0,
             said: None,
@@ -343,6 +344,13 @@ impl<A: App> Shell<A> {
     pub fn down(&mut self, key: Key, now: u32) {
         self.now = now;
         self.withdraw();
+        if key == Key::Back {
+            // Once the finger is on it, nothing goes on that a program could be seen to do.
+            self.is_back_spent = self.is_acting();
+            if self.is_back_spent {
+                (self.refused, self.acted, self.is_stale) = (Some(now), None, true);
+            }
+        }
         let meant = self.fingers.touch(key, self.settings.turn, now);
         if matches!(key, Key::Ok | Key::Back) {
             // The person does not wait for what is left of the keys before.
@@ -361,12 +369,6 @@ impl<A: App> Shell<A> {
     fn press(&mut self, key: Key, meant: Key) {
         let now = self.now;
         let is_way_out = self.fingers.keys.touch(meant);
-        if meant == Key::Back {
-            self.is_back_spent = self.is_acting();
-            if self.is_back_spent {
-                (self.is_program_stopped, self.acted, self.is_stale) = (true, None, true);
-            }
-        }
         if self.is_for_no_screen(meant) {
             self.lit = Some(now);
             return;
@@ -503,6 +505,7 @@ impl<A: App> Shell<A> {
         self.now = now;
         self.withdraw();
         self.acted = self.acted.filter(|since| now.wrapping_sub(*since) < ACTED);
+        self.refused = self.refused.filter(|since| now.wrapping_sub(*since) < REFUSED_FOR);
         let touch = self.fingers.keys.tick(now);
         self.take(touch);
         match touch {
@@ -644,6 +647,9 @@ impl<A: App> Shell<A> {
     fn give(&mut self, number: u32, pending: Pending<A::Work>) -> Order<A::Work> {
         let Pending { work, is_command, .. } = pending;
         let by = self.doer;
+        // What it brings may be on the screen already, from the time before.
+        self.app.begins(&work);
+        self.is_stale = true;
         self.given = Some(Given { number, work: work.clone(), by, is_command, is_wanted: true });
         let permit = needs_permit(&work).then(|| Permit::new(by, work.effect()));
         Order { number, work, permit, place: self.app.place() }
@@ -1248,9 +1254,9 @@ impl<A: App> Shell<A> {
     }
 
     fn quick(&self) -> impl Iterator<Item = Quick> + use<A> {
-        use Quick::{Home, LetProgram, Lock, Off, Sound, Turn};
-        let has = [self.is_program_stopped, true, true, self.settings.sound.is_some(), self.can_turn_off, true];
-        [LetProgram, Lock, Turn, Sound, Off, Home].into_iter().zip(has).filter_map(|(row, has)| has.then_some(row))
+        use Quick::{Home, Lock, Off, Sound, Turn};
+        let has = [true, true, self.settings.sound.is_some(), self.can_turn_off, true];
+        [Lock, Turn, Sound, Off, Home].into_iter().zip(has).filter_map(|(row, has)| has.then_some(row))
     }
 
     fn touch_panel(&mut self, selected: usize, touch: Touch, is_ok: bool) {
@@ -1260,10 +1266,6 @@ impl<A: App> Shell<A> {
             (Touch::Press(Key::Back), _) => self.uncover(),
             (_, Some(Quick::Sound)) if is_ok || is_sideways => {
                 self.settings.sound = self.settings.sound.map(|is_on| !is_on);
-            }
-            (_, Some(Quick::LetProgram)) if is_ok => {
-                self.is_program_stopped = false;
-                self.uncover();
             }
             (_, Some(Quick::Lock)) if is_ok => self.lock(),
             (_, Some(Quick::Off)) if is_ok => self.scene = Some((Scene::Off, self.now)),
@@ -1404,10 +1406,6 @@ impl<A: App> Shell<A> {
         let row = |index: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some(row) = self.quick().nth(index) else { return };
             show(match row {
-                // It is only there while it is stopped.
-                Quick::LetProgram => Row::new(say(words::AGENT), Action::press(say(common::CHANGE)))
-                    .icon(Icon::Shield)
-                    .detail(Detail::Switch(false)),
                 Quick::Lock => Row::of(Action::press(say(words::LOCK))).icon(Icon::Lock),
                 Quick::Turn => Row::of(Action::press(say(words::TURN))).icon(Icon::Turn),
                 Quick::Sound => {

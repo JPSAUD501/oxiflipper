@@ -76,16 +76,34 @@ struct Port {
 
 /// All that is not the device: the card, the air, and the work that goes on.
 struct World {
-    going: Option<Order<Work>>,
+    going: Option<Going>,
     /// How many there were.
     jobs: u32,
     rooms: Rooms<Held, OPEN>,
     has_card: bool,
     /// What the next work ends with, before it does anything.
     ends_with: Option<Ending>,
+    /// The card gives this many things to the next work, and then it goes on with no end.
+    hangs_after: Option<usize>,
+    /// What is sent has no end.
+    is_slow: bool,
     /// What the ears are about to hear.
     air: Vec<Pulse>,
+    /// The silence after that did not come yet.
+    is_cut: bool,
     sent: Vec<Sent>,
+}
+
+/// A work, and what it has for itself.
+struct Going {
+    order: Order<Work>,
+    hearing: infrared::Hearing,
+}
+
+impl Going {
+    fn new(order: Order<Work>) -> Self {
+        Self { order, hearing: infrared::Hearing::default() }
+    }
 }
 
 /// To send takes the permit, so that nothing does it without one.
@@ -141,7 +159,10 @@ impl World {
             rooms: Rooms::default(),
             has_card: true,
             ends_with: None,
+            hangs_after: None,
+            is_slow: false,
             air: Vec::new(),
+            is_cut: false,
             sent: Vec::new(),
         }
     }
@@ -149,33 +170,37 @@ impl World {
     /// Does all that there is to do now.
     fn run(&mut self, device: &mut Device) {
         loop {
-            if let Some(order) = self.going.take_if(|order| !device.shell.wants(order.number)) {
-                device.shell.tell(order.number, Told::Over(Ending::Stopped));
+            if let Some(going) = self.going.take_if(|going| !device.shell.wants(going.order.number)) {
+                device.shell.tell(going.order.number, Told::Over(Ending::Stopped));
             }
-            let (order, is_new) = match self.going.take() {
-                Some(order) => (order, false),
+            let (mut going, is_new) = match self.going.take() {
+                Some(going) => (going, false),
                 None => {
                     let begin = |_: &Work| {
                         self.jobs += 1;
                         Some(self.jobs)
                     };
                     let Some(order) = device.shell.order(begin) else { return };
-                    (order, true)
+                    (Going::new(order), true)
                 }
             };
             let ending = match self.ends_with.take() {
                 Some(ending) => Some(ending),
-                None => self.work(&order, is_new, device),
+                None => self.work(&mut going, is_new, device),
             };
             match ending {
-                Some(ending) => _ = device.shell.tell(order.number, Told::Over(ending)),
-                None => return self.going = Some(order),
+                Some(ending) => _ = device.shell.tell(going.order.number, Told::Over(ending)),
+                None => return self.going = Some(going),
             }
         }
     }
 
     /// Goes on with it, and says how it ended if it did.
-    fn work(&mut self, order: &Order<Work>, is_new: bool, device: &mut Device) -> Option<Ending> {
+    fn work(&mut self, going: &mut Going, is_new: bool, device: &mut Device) -> Option<Ending> {
+        let Going { order, hearing } = going;
+        // How much of what is on the card comes, and whether it comes to its end.
+        let hangs_after = if is_new { self.hangs_after.take() } else { Some(0) };
+        let (most, is_whole) = (hangs_after.unwrap_or(usize::MAX), hangs_after.is_none());
         let ended = |result: Result<(), ProblemCode>| Some(result.map_or_else(Ending::Failed, |()| Ending::Done));
         let shell = &mut device.shell;
         let held = self.rooms.of(order.place);
@@ -188,11 +213,11 @@ impl World {
                     "/ext/infrared/attic" => &[],
                     _ => return ended(Err(ProblemCode::NotFound)),
                 };
-                for (name, is_folder) in there {
+                for (name, is_folder) in there.iter().take(most) {
                     let found = files::Found { name: Line::of(name), is_folder: *is_folder };
                     shell.tell(order.number, Told::Found(Found::Files(found)));
                 }
-                return ended(Ok(()));
+                return is_whole.then_some(Ending::Done);
             }
             _ => panic!("nothing else has any work"),
         };
@@ -201,23 +226,26 @@ impl World {
         match work {
             infrared::Work::Open { .. } if !self.has_card => ended(Err(ProblemCode::NoCard)),
             infrared::Work::Open { path } if path.as_str() == TV => {
-                let mut opening = Opening::default();
+                let (mut opening, mut keys) = (Opening::default(), Vec::new());
                 for mut piece in FILE.as_bytes().chunks(50) {
                     while let Some(found) = opening.read(&mut piece).expect("it is a remote") {
-                        tell(found);
+                        keys.push(found);
                     }
                 }
                 opening.finish().expect("it says what it is");
-                ended(Ok(()))
+                keys.into_iter().take(most).for_each(|found| _ = tell(found));
+                is_whole.then_some(Ending::Done)
             }
             infrared::Work::Open { .. } => ended(Err(ProblemCode::NotFound)),
             infrared::Work::Learn => {
                 if !self.air.is_empty() {
-                    let heard: Vec<_> = self.air.drain(..).filter_map(|pulse| held.hear(pulse)).collect();
-                    heard.into_iter().chain(held.silence()).for_each(|found| _ = tell(found));
+                    let heard: Vec<_> = self.air.drain(..).filter_map(|pulse| hearing.hear(pulse, held)).collect();
+                    let last = if self.is_cut { None } else { hearing.silence(held) };
+                    heard.into_iter().chain(last).for_each(|found| _ = tell(found));
                 }
                 None
             }
+            infrared::Work::Send { .. } if self.is_slow => None,
             // While the key is down it goes on, and one code is enough here.
             infrared::Work::Send { how: How::Held, .. } if !is_new => None,
             infrared::Work::Send { what, how } => {
@@ -276,7 +304,7 @@ impl Port {
         let number = self.world.jobs + 1;
         let order = self.device.shell.ask(number, &Request::SignalSend(SignalSend { path, button, times: 2 }))?;
         assert_eq!(order.number, number);
-        (self.world.jobs, self.world.going) = (number, Some(order));
+        (self.world.jobs, self.world.going) = (number, Some(Going::new(order)));
         Ok(number)
     }
 
@@ -489,6 +517,134 @@ fn what_a_program_asks_for_comes_over_the_screen_of_the_person_and_goes() {
     }
 }
 
+/// A program opened the screen, but what was heard there does not come again.
+#[test]
+fn what_was_learned_for_a_program_stays_when_it_does_the_next_thing() {
+    let failure = Some(Ending::Failed(ProblemCode::Busy));
+    // The program ends the listening, or the person does, or it fails.
+    for (is_person, ends_with) in [(false, None), (true, None), (false, failure)] {
+        let mut port = Port::new();
+        assert_eq!(port.device.shell.open("infrared.learn", None), Ok(()));
+        port.run();
+        port.hear("test_kaseikyo decoder_input1");
+        port.hear("test_kaseikyo decoder_input2");
+        port.wait(3000);
+        if is_person {
+            port.press(&[Key::Back]);
+        } else if ends_with.is_some() {
+            port.world.ends_with = ends_with;
+        } else {
+            assert!(port.device.shell.stop(port.world.jobs));
+        }
+        port.wait(11_000);
+        let before = port.read();
+        for _ in 0..10 {
+            assert!(port.ask(TV, "Power").is_ok(), "{before}");
+            port.run();
+            port.wait(200);
+        }
+        port.wait(5000);
+        assert_eq!(port.read(), before);
+        if ends_with.is_some() {
+            assert_eq!(port.device.screen(), "infrared.problem");
+            port.press(&[Key::Back]);
+        }
+        assert!(port.device.screen() == "infrared.learned" && port.read().contains("2 keys"), "{}", port.read());
+        port.press(&[Key::Back]);
+        assert_eq!(port.device.screen(), "home.dolphin");
+    }
+}
+
+/// Also long after the program did something, and with a Back that opens the panel.
+#[test]
+fn back_stops_a_program_however_long_its_work_goes_on() {
+    let stopped = Err(ProblemCode::StoppedByPerson);
+    let ways = [(true, 50), (true, HOLD), (false, 50), (false, HOLD)];
+    for (after, (is_sending, length)) in [500, 2500, 20_000].into_iter().flat_map(|after| ways.map(|way| (after, way)))
+    {
+        let name = format!("after {after}, sending: {is_sending}, Back for {length}");
+        let mut port = Port::new();
+        if is_sending {
+            port.world.is_slow = true;
+            port.ask(TV, "Power").expect("nothing goes on");
+        } else {
+            port.device.shell.open("infrared.learn", None).expect("nothing goes on");
+        }
+        port.wait(after);
+        assert!(port.device.shell.wants(port.world.jobs), "{name}");
+        port.press_for(Key::Back, length);
+        assert!(port.world.going.is_none(), "{name}");
+        assert_eq!(port.device.shell.open("infrared.learn", None), stopped, "{name}");
+        assert_eq!(port.device.shell.choose(0, 1), stopped, "{name}");
+        assert_eq!(port.device.shell.press_key(0, Key::Down, false), stopped, "{name}");
+        assert_eq!(port.ask(TV, "Power").map(|_| ()), stopped, "{name}");
+        if length == HOLD {
+            assert_eq!(port.device.screen(), "quick", "{name}");
+            port.press(&[Key::Back]);
+        }
+        assert_eq!(port.device.screen(), "home.dolphin", "{name}");
+        port.wait(10_000);
+        assert!(port.ask(TV, "Power").is_ok(), "{name}");
+    }
+}
+
+/// When something comes over a screen its work is over, and begins from its start again afterwards.
+#[test]
+fn a_work_that_begins_again_brings_nothing_twice() {
+    fn panel(port: &mut Port) {
+        port.press_for(Key::Back, HOLD);
+        port.press(&[Key::Back]);
+    }
+    fn program(port: &mut Port) {
+        port.ask("/ext/No.ir", "").expect("nothing goes on");
+        port.wait(3000);
+        port.press(&[Key::Back]);
+    }
+    // The last row of the remotes opens the folder, and its second one the remote.
+    let ways: [(&str, &[Key]); 2] = [
+        ("files.pick", &[Key::Ok, Key::Ok, Key::Up]),
+        ("infrared.remote", &[Key::Ok, Key::Ok, Key::Up, Key::Ok, Key::Down]),
+    ];
+    for (screen, way) in ways {
+        for (interrupt, by) in [(panel as fn(&mut Port), "the panel"), (program, "a program")] {
+            let read = |hangs_after| {
+                let mut port = Port::new();
+                port.press(way);
+                port.world.hangs_after = hangs_after;
+                port.press(&[Key::Ok]);
+                if hangs_after.is_some() {
+                    assert_eq!(port.device.screen().rsplit('.').next(), Some("opening"));
+                    interrupt(&mut port);
+                }
+                port.wait(1000);
+                assert_eq!(port.device.screen(), screen);
+                if screen == "infrared.remote" {
+                    // All of its keys.
+                    port.press(&[Key::Ok, Key::Ok]);
+                }
+                port.read()
+            };
+            for count in 0..4 {
+                assert_eq!(read(Some(count)), read(None), "{by} came after {count}");
+            }
+        }
+    }
+}
+
+#[test]
+fn half_of_a_signal_is_no_part_of_the_next_one() {
+    let mut port = Port::new();
+    port.press(&[Key::Ok, Key::Ok, Key::Down, Key::Down, Key::Down, Key::Ok]);
+    port.world.is_cut = true;
+    port.hear_lengths(&[700; 3]);
+    port.press(&[Key::Back]);
+    port.world.is_cut = false;
+    // The same area, with what it holds.
+    port.press(&[Key::Ok]);
+    port.hear_lengths(&[900; 9]);
+    assert!(port.read().contains("RAW 9"), "{}", port.read());
+}
+
 /// Nothing of what is open is thrown away to make room.
 #[test]
 fn what_does_not_fit_does_not_open() {
@@ -592,7 +748,7 @@ fn the_same_work_twice_is_two_jobs() {
     // Read more.
     port.press(&[Key::Down, Key::Ok]);
     let second = port.world.jobs;
-    let order = port.world.going.as_ref().expect("it listens again");
+    let Going { order, .. } = port.world.going.as_ref().expect("it listens again");
     assert_eq!((order.number, order.work.name()), (second, "infrared.learn"));
     assert!(second > first);
     // The end of the first is late, and is not that of the second.

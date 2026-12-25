@@ -68,7 +68,6 @@ pub(crate) const TURN: Both = Both("Turn", "Girar tela");
 pub(crate) const SOUND: Both = Both("Sound", "Som");
 pub(crate) const GO_HOME: Both = Both("Go home", "Ir ao início");
 pub(crate) const TURN_OFF: Both = Both("Turn off", "Desligar");
-pub(crate) const AGENT: Both = Both("Agent", "Agente");
 pub(crate) const WAITING: Both = Both("Something is waiting", "Algo espera você");
 pub(crate) const PRESS_BACK: Both = Both("Press Back", "Aperte Voltar");
 pub(crate) const HOLD_BACK: Both = Both("Hold Back", "Segure Voltar");

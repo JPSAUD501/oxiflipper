@@ -202,8 +202,9 @@ pub trait Area: Sized {
     /// What its work finds, as values: a screen never waits for a pin.
     type Found;
     /// What its works keep for the next one and is too large for a screen: the timings of a signal that was heard, until
-    /// it is sent or saved. Whoever does the work has it, and gives an empty one to each area that opens. See
-    /// [`Rooms`](crate::Rooms). It is `()` when there is nothing.
+    /// it is sent or saved. Only what is whole counts in there, because a work can be over at any time. Whoever does the
+    /// work has it, and gives an empty one to each area that opens. See [`Rooms`](crate::Rooms). It is `()` when there
+    /// is nothing.
     type Held: Default;
 
     /// There is none when it does not have this, as when a file is not what its name says.
@@ -228,6 +229,11 @@ pub trait Area: Sized {
     fn work(&self) -> Option<Self::Work> {
         None
     }
+
+    /// This work begins now. It may have begun before: when something came over the screen it was over there, and it
+    /// begins from its start when the screen is on again. So whatever the work gives again goes away here, such as the
+    /// first files of a folder. What it gives only once stays, such as a key that was learned.
+    fn begins(&mut self, _: &Self::Work) {}
 
     fn heard(&mut self, _: &Self::Work, _: Told<Self::Found>) -> Step {
         Change::Stay.into()

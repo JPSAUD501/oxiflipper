@@ -16,7 +16,7 @@ An area is one definition, the trait [`Area`](../../crates/ui/src/area.rs), for 
 8. **Answer a program.** `ask` gets one operation of the card and opens the area where its screen shows that. The `work` is the same as for a key, and so is the code that does it. `found` is what it gave.
 9. **Keep settings with [`options!`](../../crates/ui/src/options.rs).** A field is a `bool`, a `Choice` with a name for each value, a `Number` in a range, a `Text` or a color, and is written with its first value and its words. That is all: the screen, a program and the file read and set it by name, and who says something else hears what it could be. `@person` is for one that no program may change.
 10. **Give its `scenes`,** one for each screen and for each way that it can go wrong, with made-up things in it. The pictures of `cargo screens` come from there, and so do [the checks](../../crates/catalog/tests/screens.rs) for all areas: the words fit in both languages and both ways to hold the device, also after a child pressed anything, Back leads out, and what an agent is told is what the person sees.
-11. **Test what it does,** with a pretend port in the place of the hardware, as [infrared does](../../crates/catalog/tests/infrared.rs): the same thing with keys and as an agent.
+11. **Test what it does,** with a pretend port in the place of the hardware, as [infrared does](../../crates/catalog/tests/infrared.rs): the same thing with keys and as an agent, and with each work that finds things interrupted and [begun again](#a-work-begins-again).
 12. **Finish.** When what is there is of use to a person, take `begun` away.
 
 An operation or a kind of thing found that the protocol does not have yet goes into the `.proto` files first ([Agents](agents.md#one-source-for-every-type)).
@@ -33,13 +33,20 @@ Whoever has the hardware asks the shell after every key, every tick and every ev
 
 **A `Permit` is the only way to send, write or erase.** Whatever does one of these takes a reference to it. Only the shell makes one, from a key whose picture said so or from a paired agent, it cannot be copied, and it goes with its work. It says who did it, for the record. A test gets one the same way, by pressing the key.
 
+## A work begins again
+
+When the quick panel, the lock or something of an agent comes over a screen, what goes on there is over. When the screen is on again and still wants the work, `Shell::order` gives it again, as another job, and it goes through the folder or the file from its start. What sends, writes or erases is the exception: only a key or an agent begins that.
+
+- **What the work gives again goes away first.** The shell tells the area with `begins` whenever a work begins, the first time too. `areas/files` empties its list there, or each file would be in it twice. What comes only once stays, such as the keys of a remote that were learned.
+- **What is half done belongs to the work,** and is gone with it. So whoever does it makes that new for each job, as `Hearing` and `Opening` in `areas/infrared`, and never puts it in `Held`.
+
 ## What a work keeps
 
 What one work finds and the next one needs can be too large for a screen: the 1,024 lengths of a raw signal, or a dump of 4 KB. An area names it as its type `Held`, whoever does the work has it, and a screen has only the place of it in there. It has at most 5 KB, which the compiler checks. [`areas/infrared`](../../areas/infrared/src/held.rs) learns a signal into it that no protocol knows, and sends it from there with no card.
 
 [`Rooms`](../../crates/ui/src/work.rs) has one for each area that can be open, and `Order::place` says which one a work has. It is empty when another area opened there. So an area that is still under another one finds what it had when the person comes back.
 
-At most three areas are open over the first screen. In RAM that is 12 KB at most for their screens and 15 KB for what they hold. With what is there now it is 9,492 and 13,956 bytes, and in the firmware, where the largest areas are not shown yet, almost nothing (measured with the compiler for the chip, December 2026). The rooms belong in the [arena](modules.md#memory), with whoever does the work. Nothing in the firmware has them yet.
+At most three areas are open over the first screen. In RAM that is 12 KB at most for their screens and 15 KB for what they hold. With what is there now it is 9,504 and 12,564 bytes, and in the firmware, where the largest areas are not shown yet, almost nothing (measured with the compiler for the chip, December 2026). The rooms belong in the [arena](modules.md#memory), with whoever does the work. Nothing in the firmware has them yet.
 
 ## Another area
 
@@ -48,7 +55,9 @@ An area knows no other one. It gives `Step::Go` with what it wants, and hears wi
 - **`Route::Area`** opens one by its name, and **`Route::File`** the one that opens this file.
 - **`Route::Pick`** lets the person pick a file or a folder. It says what for, which ends of names count, and where to begin. `returned` gets the path, or hears that nothing was picked. [`areas/files`](../../areas/files/src/lib.rs) does this for all of them: it is the one that opens with `To::Pick`, and answers with `Step::Give`.
 
-**Nothing that is open is thrown away for something new.** When three are open, the next one does not open: an area hears `NotOpened`, and a program `BUSY`. A screen that a program opened, and that nobody touched since, is the exception: the next one that it opens takes its place. So a program that sends ten signals in a row leaves the person one Back away from where they were.
+**Nothing that is open is thrown away for something new.** When three are open, the next one does not open: an area hears `NotOpened`, and a program `BUSY`. A screen that a program opened is the exception: the next one that it opens takes its place, so a program that sends ten signals in a row leaves the person one Back away from where they were. It stays, too, once somebody used it, or a work that listens found something for it: a remote that was learned or a card that was read does not come again when somebody asks for it. So a program that reads card after card hears `BUSY` too, and goes back or home first.
+
+**One key opens one area.** `Go` only counts as the answer to a touch. An area that wants a file and then a folder asks for the second one when the person pressed something, and not from `returned`. A build for tests stops there.
 
 **The first screen is never on top of anything.** To go to `home` or `home.menu` by name closes what is open, as "Go home" in the quick panel does.
 

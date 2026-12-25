@@ -149,9 +149,8 @@ impl Learned {
         (0..self.rows()).find(|at| self.row(*at).1.is_none()).unwrap_or(0)
     }
 
-    /// What a key that nobody asked for is called: "NEC 08", or "RAW 67", for its 67 lengths, when no protocol
-    /// knows it. When another one
-    /// would be the same, it has its address too, or its place.
+    /// What a key that nobody asked for is called: "NEC 08", or "RAW 67", for its 67 lengths, when no protocol knows it.
+    /// When another one would be the same, it has its address too, or its place.
     pub fn name(&self, heard: Heard) -> Line {
         let others = || self.more.iter().flatten().filter(|other| **other != heard);
         match heard {

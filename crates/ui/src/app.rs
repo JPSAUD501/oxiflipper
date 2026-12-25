@@ -48,6 +48,9 @@ pub trait App {
         Place::default()
     }
 
+    /// See [`Area::begins`](crate::Area::begins).
+    fn begins(&mut self, _: &Self::Work) {}
+
     /// What a work that it asked for says.
     fn heard(&mut self, _: &Self::Work, _: Told<Self::Found>) -> Change {
         Change::Stay

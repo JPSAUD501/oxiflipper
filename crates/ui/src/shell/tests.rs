@@ -1264,20 +1264,17 @@ fn a_person_comes_before_a_program() {
 }
 
 #[test]
-fn back_stops_the_program_until_the_person_lets_it_go_on() {
+fn back_stops_the_program_and_keeps_it_out_for_a_while() {
     let mut shell = shell(Screen::Gate);
     assert_eq!(shell.press_key(0, Key::Ok, true), Ok(()));
     assert!(shell.order(|_| Some(1)).is_some());
     press(&mut shell, Key::Back);
     assert!(!shell.wants(1));
     assert_eq!(shell.press_key(0, Key::Ok, true), Err(ProblemCode::StoppedByPerson));
-    wait(&mut shell, 60_000);
+    wait(&mut shell, 9_000);
     assert_eq!(shell.press_key(0, Key::Down, false), Err(ProblemCode::StoppedByPerson));
-    // It is the first thing on the panel, for as long as there is something to let go on.
-    hold(&mut shell, Key::Back);
-    wait(&mut shell, 500);
-    press(&mut shell, Key::Ok);
-    wait(&mut shell, 500);
+    // Nobody has to do anything for it to go on.
+    wait(&mut shell, 1_500);
     assert_eq!(shell.press_key(0, Key::Down, false), Ok(()));
 }
 

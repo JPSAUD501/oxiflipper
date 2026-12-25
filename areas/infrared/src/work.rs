@@ -16,7 +16,7 @@ pub(crate) const NAME: usize = 32;
 pub enum Work {
     /// Finds the keys of a remote, and gives each one as [`Found::Key`]. See [`Opening`].
     Open { path: Line },
-    /// Listens with [`Held`](crate::Held), and gives what it says, also when the same signal comes again.
+    /// Listens with a [`Hearing`](crate::Hearing), and gives what it says, also when the same signal comes again.
     Learn,
     /// It says after each time how many there were.
     Send { what: What, how: How },

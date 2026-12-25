@@ -211,6 +211,11 @@ impl Area for Files {
         matches!(self.screen, Screen::Opening { .. }).then(|| Work::List { folder: self.folder.clone() })
     }
 
+    fn begins(&mut self, work: &Work) {
+        let Work::List { folder } = work;
+        self.open_folder(folder.clone());
+    }
+
     fn heard(&mut self, _: &Work, told: Told<Found>) -> Step {
         let Screen::Opening { entries } = &mut self.screen else { return Change::Stay.into() };
         self.screen = match told {

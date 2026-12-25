@@ -62,28 +62,19 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
             result?;
 
             // What the device shows by itself is the same over every area.
-            let hold_back = |shell: &mut Shell<System>| {
-                shell.down(Key::Back, 0);
-                shell.tick(HOLD);
-                shell.up(Key::Back, HOLD);
-            };
             let mut quick = shell(System::default());
-            hold_back(&mut quick);
+            quick.down(Key::Back, 0);
+            quick.tick(HOLD);
+            quick.up(Key::Back, HOLD);
             save(quick, Some("shell"), "")?;
             let mut lock = shell(System::default());
             lock.lock();
             save(lock, Some("shell"), "")?;
-            let acting = || {
-                let mut shell = shell(System::default());
-                match shell.press_key(0, Key::Ok, false) {
-                    Ok(()) => Ok(shell),
-                    Err(problem) => Err(format!("an agent cannot press OK on the first screen: {problem:?}")),
-                }
-            };
-            save(acting()?, Some("shell"), "while-an-agent-acts")?;
-            let mut stopped = acting()?;
-            hold_back(&mut stopped);
-            save(stopped, Some("shell"), "after-an-agent")?;
+            let mut acting = shell(System::default());
+            acting
+                .press_key(0, Key::Ok, false)
+                .map_err(|problem| format!("an agent cannot press OK on the first screen: {problem:?}"))?;
+            save(acting, Some("shell"), "while-an-agent-acts")?;
         }
     }
     Ok(())

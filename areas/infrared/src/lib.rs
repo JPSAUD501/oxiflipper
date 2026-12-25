@@ -25,7 +25,7 @@ mod keys;
 mod work;
 
 pub use button::{Button, Kind};
-pub use held::Held;
+pub use held::{Hearing, Held};
 pub use keys::Heard;
 use keys::{Keys, Learned, Saved};
 pub use work::{Found, How, Opening, What, Work};
@@ -635,6 +635,14 @@ impl Area for Infrared {
                 Some(Work::Send { what, how: How::Times(*times) })
             }
             _ => None,
+        }
+    }
+
+    fn begins(&mut self, work: &Work) {
+        match work {
+            Work::Open { path } => self.keys = Keys::Saved(Saved::new(path.clone())),
+            // What was learned before stays, and so does the remote that sends.
+            Work::Learn | Work::Send { .. } => {}
         }
     }
 

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::Touch;
-use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
-use oxiflipper_ui::{App, Area, Card, Change, Nature, Place, Returned, Route, Settings, Shown, Step, To, Told};
+use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request};
+use oxiflipper_ui::{
+    App, Area, Card, Change, Nature, Place, Returned, Route, Settings, Shown, Step, To, Told, Work as _,
+};
 
 use crate::{CARDS, First, Found, Here, Home, Options, Work};
 
@@ -24,8 +26,8 @@ pub struct System {
     over: [Option<(u32, Here)>; OPEN],
     /// How many have opened so far.
     openings: u32,
-    /// A program opened the last one, and nobody did anything on it since. The next one that a program opens takes its
-    /// place.
+    /// A program opened the last one, nobody did anything on it since, and it has nothing that would be lost. The next
+    /// one that a program opens takes its place.
     is_asked: bool,
     /// Whoever keeps the settings reads them here, and fills them before the shell gets this.
     pub options: Options,
@@ -53,6 +55,7 @@ pub(crate) trait Screens {
     fn stop(&mut self) -> Step;
     fn returned(&mut self, with: Returned<'_>) -> Step;
     fn work(&self) -> Option<Work>;
+    fn begins(&mut self, work: &Work);
     fn heard(&mut self, work: &Work, told: Told<Found>) -> Step;
     fn found(&self) -> JobFound<'_>;
 }
@@ -220,7 +223,13 @@ impl App for System {
         last.map_or(Place::default(), |(at, (opening, _))| Place { at, opening: *opening })
     }
 
+    fn begins(&mut self, work: &Work) {
+        self.top_mut().0.begins(work);
+    }
+
     fn heard(&mut self, work: &Work, told: Told<Found>) -> Change {
+        // What was heard or read from a card does not come again when somebody asks for it, as a file does.
+        self.is_asked &= !matches!(told, Told::Found(_)) || work.effect() <= Effect::Reads;
         let step = self.top_mut().0.heard(work, told);
         self.follow_here(step)
     }
@@ -492,6 +501,13 @@ macro_rules! screens {
             fn work(&self) -> Option<Work> {
                 match self {
                     $(Self::$Name(area) => ::oxiflipper_ui::Area::work(area).map(Work::$Name),)*
+                }
+            }
+
+            fn begins(&mut self, work: &Work) {
+                match (self, work) {
+                    $((Self::$Name(area), Work::$Name(work)) => ::oxiflipper_ui::Area::begins(area, work),)*
+                    _ => {}
                 }
             }
 

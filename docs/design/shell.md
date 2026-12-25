@@ -61,7 +61,7 @@ What it can do and what it is refused is in [Agents](../architecture/agents.md#t
 - **To choose a row goes through the list at once.** No picture is drawn for the rows on the way, as nobody reads them.
 - **A text that is too long for an answer has "…" in the middle.** Both ends are kept, because the names of two files are often the same until the last letter.
 - **What it does is not for the person's next key.** A key that they were about to press as the screen changed does nothing for 300 ms, as with everything that changes by itself.
-- **Back stops it at once,** while it acts and for two seconds after, and does not leave the screen, too. Held, it still opens the panel. Who sees the device do something by itself reaches for Back, and may be a moment late.
+- **Back stops it at once,** however long its work goes on and for two seconds after, and does not leave the screen, too. Held, it still opens the panel. Who sees the device do something by itself reaches for Back, and may be a moment late. For ten seconds nothing that it asks for is done.
 
 ## In the dark
 
