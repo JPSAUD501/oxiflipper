@@ -1756,6 +1756,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-flizzer-tracker"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-synth",
+]
+
+[[package]]
 name = "oxiflipper-gallery"
 version = "0.1.0"
 dependencies = [
@@ -2058,6 +2070,10 @@ dependencies = [
  "oxiflipper-signal",
  "proptest",
 ]
+
+[[package]]
+name = "oxiflipper-synth"
+version = "0.1.0"
 
 [[package]]
 name = "oxiflipper-t-rex-runner"
