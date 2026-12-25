@@ -1583,6 +1583,8 @@ dependencies = [
  "oxiflipper-geometry-flip",
  "oxiflipper-jetpack-joyride",
  "oxiflipper-kit",
+ "oxiflipper-malveke-gb-photo",
+ "oxiflipper-nfc-maker",
  "oxiflipper-qrcode",
  "oxiflipper-scorched-tanks",
  "oxiflipper-t-rex-runner",
@@ -1854,6 +1856,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-malveke-gb-photo"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-modules"
 version = "0.1.0"
 dependencies = [
@@ -1878,6 +1891,20 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-signal",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-nfc-maker"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-ndef",
+ "oxiflipper-nfc",
+ "oxiflipper-stage",
+ "oxiflipper-type4",
+ "oxiflipper-ultralight",
 ]
 
 [[package]]

@@ -1,0 +1,23 @@
+[package]
+name = "oxiflipper-nfc-maker"
+description = "Makes NFC tags with a link, a contact or a network"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-kit.workspace = true
+oxiflipper-ndef = { path = "../../protocols/ndef" }
+oxiflipper-nfc = { path = "../../protocols/nfc" }
+oxiflipper-type4 = { path = "../../protocols/type4" }
+oxiflipper-ultralight = { path = "../../protocols/ultralight" }
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+oxiflipper-stage.workspace = true
+
+[lints]
+workspace = true
