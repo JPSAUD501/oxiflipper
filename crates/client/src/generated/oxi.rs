@@ -561,7 +561,7 @@ pub mod problem {
         NotAnswered = 4,
         /// The device is locked.
         Locked = 5,
-        /// Something else is going on. When it is a job, `job` says which.
+        /// Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which.
         Busy = 6,
         /// What was asked makes no sense.
         Invalid = 7,
@@ -593,6 +593,8 @@ pub mod problem {
         OtherStopped = 19,
         /// This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program.
         OtherNotPaired = 20,
+        /// Too many screens are open on the device, one over the other. Go back first, and then ask again.
+        TooManyOpen = 21,
     }
     impl Code {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -622,6 +624,7 @@ pub mod problem {
                 Self::Exists => "EXISTS",
                 Self::OtherStopped => "OTHER_STOPPED",
                 Self::OtherNotPaired => "OTHER_NOT_PAIRED",
+                Self::TooManyOpen => "TOO_MANY_OPEN",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -648,6 +651,7 @@ pub mod problem {
                 "EXISTS" => Some(Self::Exists),
                 "OTHER_STOPPED" => Some(Self::OtherStopped),
                 "OTHER_NOT_PAIRED" => Some(Self::OtherNotPaired),
+                "TOO_MANY_OPEN" => Some(Self::TooManyOpen),
                 _ => None,
             }
         }

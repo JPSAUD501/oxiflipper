@@ -12,7 +12,7 @@ One idea is behind all of them: **a key is for the picture that was there as it 
 - **What sends also needs the same value.** On one remote, Up for a temperature is not Up for a timer: what comes with the number, "°" or ":", and the names of the facts beside it are a part of what the key does.
 - **A hold is 500 ms, and counts from when the picture says what it does.** One that began before has to begin again, and so does one under which anything changed: another gate, or the same script with something else in it. The same goes for a press that is not up yet, also when what was there comes back before it is. Work that gets further, or something that was heard, leaves it alone while the picture says the same about OK. After a tap the mark blinks twice.
 - **While OK is held the arrows do nothing,** neither on its way to 500 ms nor while it sends, because they are a ring around OK and a thumb touches them. Letting go of it ends it, and so does Back.
-- **One touch at a time, and one command for each.** However many keys a thumb was on, a screen gets one touch per key or tick, so whoever sends asks `Shell::command` in between and loses none.
+- **One touch at a time, and one command for each.** However many keys a thumb was on, a screen gets one touch per key or tick, so whoever does the work asks `Shell::order` in between and loses none.
 - **What only makes sense once does not repeat.** A key that stays down changes the volume again and again, but turns the TV on, or the picture around, only once.
 
 ## Two keys, or two taps
@@ -36,11 +36,13 @@ One idea is behind all of them: **a key is for the picture that was there as it 
 
 ## Work, and stopping it
 
-- **Only the person starts what acts on something else.** No event starts to send, a gate stops when OK is up whatever is on the screen by then, and a gate or a script that a question interrupted does not go on after the answer. Listening and reading do. Apart from a paired agent, nothing else lets a signal out.
+- **Only the person starts what acts on something else.** No event starts to send, a gate stops when OK is up whatever is on the screen by then, and a gate or a script that a question interrupted does not go on after the answer. Listening and reading do. Apart from a paired agent, nothing else lets a signal out. What lets it is a `Permit`, which the shell makes for one work and gives once. The next key, or an event that changes the screen, takes it back when nobody took it. How the job before it ends does not.
 - **A Back that goes down where work goes on always stops it,** however new that screen is: to stop is safe, and what comes next may be the part that cannot be stopped. Nothing may be sent from the moment it goes down, whether it then leaves or opens the panel. While it is down, `Shell::happened` takes no event, so a login that comes just then does not take the Stop away.
-- **What breaks when it stops halfway does not stop.** During `Says::Critical` no key does anything, neither the panel nor the lock comes over it, and no event takes its screen away. It does not begin while `Shell::is_stopping`, and a build for tests stops when it does.
+- **What breaks when it stops halfway does not stop.** During `Says::Critical` no key does anything, neither the panel nor the lock comes over it, and no event takes its screen away. It does not begin while `Shell::is_stopping`, and a build for tests stops when it does. While it still waits for the job before it to end, it has not begun, and Back takes it away.
 - **A question says how it ended.** After a yes a screen says "Allowed", and when whoever asked did not wait it says "Expired", so nobody thinks that their yes came in time. The next question of the same kind takes the place of that screen, so an old answer never shows up after it. A no is silent, because the person chose it. A build for tests stops where a yes only goes back.
 - **What was found and not saved is no news when it is opened again:** no light and no sound.
+- **What comes of a work goes to the screen that wants it.** After the person left, or after another key began something else, it goes to nothing. How a command ended is the exception, because it goes out whole.
+- **When a job is over and its screen still wants it, the shell stops it there,** as Back would. So no screen says that something goes on when nothing does, whatever ended it: a program, a cable, or a job that gave up.
 - **An `End` of a pause `commits`,** so who presses OK to see a dark display does not lose the place in a script.
 
 ## Behind the panel and the lock
@@ -50,6 +52,19 @@ One idea is behind all of them: **a key is for the picture that was there as it 
 - **The lock says once, with light and vibration, that something came,** also when that was behind the panel before it. It has "Something is waiting" until the person opens it, but never what it is. What comes again and again does not call again for five minutes, or until Back is pressed, unless the first was only news and this one wants an answer.
 - **When the device locks by itself, a question is not answered:** it waits. What comes by itself gives the person the time before the lock once more, and only once.
 - **Turning the device off and on opens nothing.** With a passcode it starts locked, also after an update.
+
+## A paired agent
+
+What it can do and what it is refused is in [Agents](../architecture/agents.md#the-screen-for-an-agent). The rules for fingers are not for it: it does not wait for a long name to go by, for the end of a double tap, or with a key held down. It read all of the screen as data.
+
+- **It does what OK does on the picture, and nothing else.** So it cannot send from a screen that a person could not send from.
+- **To choose a row goes through the list at once.** No picture is drawn for the rows on the way, as nobody reads them.
+- **A text that is too long for an answer has "…" in the middle.** Both ends are kept, because the names of two files are often the same until the last letter.
+- **What it does is not for the person's next key.** A key that they were about to press as the screen changed does nothing for 300 ms, as with everything that changes by itself.
+- **Each thing that goes on belongs to who asked for it, and has that with it.** A command that waits and a job say so themselves. What goes on by itself, such as listening or reading a folder, belongs to who opened that screen or began it there. When something of an agent was over it and it begins again, it is still the person's, and the other way round. Nothing goes by who acted last.
+- **Back stops it at once, and takes all that it has in one step** as the key goes down: the command that nobody took yet, its job, and what would go on by itself on each screen that it opened. So whatever ends in that moment, nothing of it begins after. What the screen says about itself is not asked for that, as a screen that only reads does not say that it is at work. What the person does on the screen that it used stops too.
+- **That one Back does not leave the screen, too.** It counts for an agent that acts, and for two seconds after: who sees the device do something by itself reaches for Back, and may be a moment late. Held, it still opens the panel. After it nothing of the agent is left that could take another Back, so the next one is the person's and leads on. For ten seconds nothing that the agent asks for is done.
+- **What an agent began does not go on after the lock,** as only Back opens it.
 
 ## In the dark
 

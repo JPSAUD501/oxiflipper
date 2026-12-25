@@ -4,7 +4,9 @@
 flowchart LR
   subgraph computer["Builds and is tested on a computer"]
     design["crates/design<br>every piece of the interface"]
-    ui["crates/ui<br>screens, languages"]
+    areas["areas/*<br>one crate for each thing to use it for"]
+    catalog["crates/catalog<br>one line for each area"]
+    ui["crates/ui<br>the shell, and what an area is"]
     gallery["crates/gallery<br>the pieces at work"]
     sim["crates/simulator<br>draws the pictures"]
     parts["crates/parts<br>what to write to each chip on the board"]
@@ -24,10 +26,15 @@ flowchart LR
     stage["crates/stage<br>runs an app on a computer"]
   end
   fw["firmware<br>the chip and its peripherals"]
+  catalog --> areas
+  areas --> ui
+  areas --> protocols
   ui --> design
+  ui --> protocol
   gallery --> ui
-  sim --> ui
+  sim --> catalog
   sim --> gallery
+  fw --> catalog
   sim --> apps
   sim --> stage
   stage --> ui
@@ -35,7 +42,6 @@ flowchart LR
   apps --> kit
   kit --> design
   kit --> files
-  fw --> ui
   fw --> parts
   parts --> design
   fw --> link
@@ -73,7 +79,9 @@ This is what makes the project testable. A protocol is checked against captures 
 
 **One state, drawn whole.** What the person is looking at is one value. A key or the time changes it, and it is drawn as a full frame. A frame is 1 KB, so there is nothing to gain from tracking what changed, and a screen cannot be left half drawn.
 
-**One shell around every screen.** [`Shell`](../../crates/ui/src/shell.rs) has the keys, the time, the quick panel, the lock and the signals. A screen says what it is like: whether it is at work or asks something, and when it goes on by itself. What a radio, a cable or a mod brings comes in by one door, `Shell::happened`. The shell does the rest: Back stops the work before it leaves, a held one does so before the panel opens, no key lands on a screen it was not meant for, nothing starts behind the lock, and the light ends with what it says. Whoever sends, whether by radio, to a reader or to a computer, only goes by `Shell::may_send`. An action that says it sends, `Action::sends`, has to start it, done by the person on the picture that shows it, and not a screen, an event or the answer to something else, and it is over as soon as anything covers the screen that sends, something else takes its place there, or the key is up when it was to be held. A key of a remote is one command, and `Shell::command` gives it once: only for a key that the picture shows, and never for an event. Whoever sends asks after every key and tick, because the next one takes it back. So who writes a screen does not have to remember any of it, and cannot forget. The gallery runs in the same shell.
+**One shell around every screen.** [`Shell`](../../crates/ui/src/shell.rs) has the keys, the time, the quick panel, the lock and the signals. A screen says what it is like: whether it is at work or asks something, and when it goes on by itself. What a radio, a cable or a mod brings comes in by one door, `Shell::happened`. The shell does the rest: Back stops the work before it leaves, a held one does so before the panel opens, no key lands on a screen it was not meant for, nothing starts behind the lock, and the light ends with what it says. A screen only says what is to be done, as a value, and `Shell::order` gives it to whoever has the hardware. What sends, writes or erases comes with a `Permit`, and nothing can do it without one. An action that says so, `Action::sends` or one that `commits`, has to start it, done by the person on the picture that shows it, and not a screen, an event or the answer to something else. What sends is over as soon as anything covers the screen that sends, something else takes its place there, or the key is up when it was to be held. A key of a remote is one command, and is given once: only for a key that the picture shows, and never for an event. Whoever has the hardware asks after every key and tick, because the next key takes it back. So who writes a screen does not have to remember any of it, and cannot forget. The gallery runs in the same shell.
+
+**An area is one definition.** What a person uses the device for, such as remotes or badges, is a crate that knows no other one, and [`Area`](../../crates/ui/src/area.rs) is all that the rest of the device knows of it. The keys, a paired agent, a shortcut and a script all go through it, to the same screen and the same work. With a list for each of them, one would always be missing. The registry makes an enum of all areas, with no heap, so an open one takes the room of the largest: at most 4 KB, for each of the three that can be open at once. One that needs something of another, such as a file that the person picks, says what it wants and hears what came of it, and neither learns which one it was. [Areas](areas.md) says how to add one.
 
 **A screen says what, and `design` decides where.** A screen gives a `View`: a title, a content and what OK does. One place lays it out for each way to hold the device, so no screen handles portrait by itself. A mod will give the same `View` from its own side of the sandbox, as data, and will look and turn like the rest without being trusted with the display.
 
@@ -114,4 +122,4 @@ These limits are known:
 
 **The radio stack is ST's.** It is a closed binary from ST that already comes on the device. We talk to it. Only an update that the person confirmed on that screen may replace it, and nothing does before the first tests on a device.
 
-**An agent is a person's hands, not a guest.** Once a person pairs an agent on the device, it can do what the person can, without a question each time. A question that comes every time gets a yes without being read, and stops the work that the agent was asked to do alone. What protects the person is the pairing itself, which happens on the device, a display that says who is acting, and Back, which stops it. The rules of `Shell::may_send` above are for keys pressed on the device. A paired agent needs a way of its own through the shell, which does not exist yet. [Agents](agents.md) has the protocol, the pairing and what the shell has to offer.
+**An agent is a person's hands, not a guest.** Once a person pairs an agent on the device, it can do what the person can, without a question each time. A question that comes every time gets a yes without being read, and stops the work that the agent was asked to do alone. What protects the person is the pairing itself, which happens on the device, a display that says who is acting, and Back, which stops it. It goes through the shell as a key does, to what the picture says that OK does, and its `Permit` says that it was the agent. [Agents](agents.md) has the protocol, the pairing and what is still missing.

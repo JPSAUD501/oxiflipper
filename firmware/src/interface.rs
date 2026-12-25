@@ -4,12 +4,13 @@
 
 use embassy_futures::select::select;
 use embassy_time::{Duration, Instant, Timer};
+use oxiflipper_catalog::System;
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_parts::{
     identity::Panel,
     keys::{Contacts, Pace},
 };
-use oxiflipper_ui::{Condition, Language, Settings, Shell, System};
+use oxiflipper_ui::{Condition, Language, Settings, Shell};
 
 use crate::{
     display::{self, Display},
@@ -35,7 +36,7 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
         code: None,
         lock_after: Some(MINUTE),
     };
-    let mut shell = Shell::new(System::new(), settings);
+    let mut shell = Shell::new(System::default(), settings);
     let (mut contacts, mut pace, mut wish) = (Contacts::default(), Pace::default(), Wish::default());
     let mut now = Instant::now();
     shell.start_up(millis(now));

@@ -8,7 +8,7 @@ Our firmware runs whole, as the ELF that `cargo firmware` makes, on a computer t
 scripts/emulator/setup.sh       # fetches, patches and builds it, once
 cargo firmware --locked
 scripts/emulator/boot.py target/thumbv7em-none-eabihf/release/oxiflipper \
-  expect:docs/screens/home.landscape.en.png press:ok shot:/tmp/menu.png show
+  expect:docs/screens/home/dolphin.landscape.en.png press:ok shot:/tmp/menu.png show
 ```
 
 [`boot.py`](../../scripts/emulator/boot.py) lists its steps and what each exit code means at its top. The two things to know:

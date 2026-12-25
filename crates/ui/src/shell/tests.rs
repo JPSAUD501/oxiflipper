@@ -1,9 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Axis, Graph, HOLD, Message, Name, Pad, Picture, Progress, Value, system::ASKING};
+use oxiflipper_protocol::oxi::ProblemCode;
 
 use super::*;
-use crate::app::Nature;
+use crate::{
+    app::Nature,
+    work::{Ending, NoWork},
+};
+
+/// What any of them sends.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Sending;
+
+impl Work for Sending {
+    fn effect(&self) -> Effect {
+        Effect::Sends
+    }
+
+    fn name(&self) -> &'static str {
+        "test.send"
+    }
+}
 
 /// One screen of each nature.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -36,6 +54,13 @@ enum Screen {
 }
 
 impl App for Screen {
+    type Work = Sending;
+    type Found = NoWork;
+
+    fn work(&self) -> Option<Sending> {
+        Some(Sending)
+    }
+
     fn nature(&self) -> Nature {
         let (says, end) = match self {
             Self::Sending => (Says::SendingWhileHeld, None),
@@ -51,7 +76,7 @@ impl App for Screen {
         Nature { says, end, is_awaited: *self == Self::Script }
     }
 
-    fn draw(&self, canvas: &mut Canvas<'_>, _: &Settings) {
+    fn show(&self, to: &mut Shown<'_>, _: &Settings) {
         if matches!(self, Self::Named | Self::NamedForGood) {
             let message = Message {
                 picture: Picture::Icon(Icon::Card),
@@ -62,18 +87,26 @@ impl App for Screen {
             let name = Name("Gate of the parking lot of the building downtown, Entry 1 BLOCK B");
             let for_good = Action::press("Write").commits();
             let action = Some(if *self == Self::Named { Action::hold("Write").sends() } else { for_good });
-            return View { action, ..View::new(name, Content::Message(message)) }.draw(canvas);
+            return to.view("test", &View { action, ..View::new(name, Content::Message(message)) });
+        }
+        if *self == Self::Late {
+            let draw = |canvas: &mut Canvas<'_>| {
+                let send = Some(Action::hold("Send").sends().harmless());
+                let action = if canvas.moment().age >= 1000 { send } else { None };
+                let message = Message { picture: Picture::Icon(Icon::Card), heading: "", body: "", progress: None };
+                View { action, ..View::new(Name("Test"), Content::Message(message)) }.draw(canvas);
+            };
+            return to.view("test", &View::new("", Content::Drawing(&draw)));
         }
         let action = match self {
             Self::Gate | Self::Sent => Action::hold("Send").sends().harmless(),
             Self::Question | Self::QuestionOverSending => Action::hold("Allow"),
             Self::Finished => Action::press("Save"),
-            Self::Late if canvas.moment().age >= 1000 => Action::hold("Send").sends().harmless(),
             _ => Action::press("Open"),
         };
         let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| show(Row::of(action));
         let list = List { count: 1, selected: 0, row: &row, empty: None };
-        View::new(Name("Test"), Content::Menu(list)).draw(canvas);
+        to.view("test", &View::new(Name("Test"), Content::Menu(list)));
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Settings, _: u32) -> Change {
@@ -474,28 +507,35 @@ struct Ticking {
 }
 
 impl App for Ticking {
+    type Work = Sending;
+    type Found = NoWork;
+
+    fn work(&self) -> Option<Sending> {
+        Some(Sending)
+    }
+
     fn nature(&self) -> Nature {
         Nature { says: Says::Signal(Signal::Working), end: None, is_awaited: self.is_awaited }
     }
 
-    fn draw(&self, canvas: &mut Canvas<'_>, _: &Settings) {
+    fn show(&self, to: &mut Shown<'_>, _: &Settings) {
         let number = Line::from_format(format_args!("{}.92", 300 + self.turns));
         let number = number.as_str();
         let action = Some(Action::press("Send").sends());
         let title = match self.shows {
             Shows::Graph => {
                 let graph = Graph { number, unit: "MHz", samples: &[], threshold: 45 };
-                return View { action, ..View::new(Name("Room"), Content::Graph(graph)) }.draw(canvas);
+                return to.view("test", &View { action, ..View::new(Name("Room"), Content::Graph(graph)) });
             }
             Shows::Value => {
                 let value = Value { number, facts: &[], state: "", sends: true, pressed: None };
-                return View { action, ..View::new(Name("Room"), Content::Value(value)) }.draw(canvas);
+                return to.view("test", &View { action, ..View::new(Name("Room"), Content::Value(value)) });
             }
             Shows::Title => {
                 let message =
                     Message { picture: Picture::Icon(Icon::Card), heading: "Playing", body: "", progress: None };
                 let action = Some(Action::press("Save"));
-                return View { action, ..View::new(number, Content::Message(message)) }.draw(canvas);
+                return to.view("test", &View { action, ..View::new(number, Content::Message(message)) });
             }
             Shows::Row => "Near",
         };
@@ -503,7 +543,7 @@ impl App for Ticking {
             let delete = Action::hold("Delete");
             show(Row::new(Name("Keyboard"), delete).detail(Detail::News(number.into())));
         };
-        View::new(title, Content::List(List { count: 1, selected: 0, row: &row, empty: None })).draw(canvas);
+        to.view("test", &View::new(title, Content::List(List { count: 1, selected: 0, row: &row, empty: None })));
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Settings, _: u32) -> Change {
@@ -650,18 +690,25 @@ fn the_mark_of_a_hold_blinks_after_a_tap() {
 struct Remote(u32);
 
 impl App for Remote {
+    type Work = Sending;
+    type Found = NoWork;
+
+    fn work(&self) -> Option<Sending> {
+        Some(Sending)
+    }
+
     fn nature(&self) -> Nature {
         Nature::STILL
     }
 
-    fn draw(&self, canvas: &mut Canvas<'_>, _: &Settings) {
+    fn show(&self, to: &mut Shown<'_>, _: &Settings) {
         let pad = Pad {
             vertical: Axis::Adjust("Volume"),
             horizontal: Axis::Adjust("Channel"),
             center: Action::press("OK").sends(),
             pressed: None,
         };
-        View::new(Name("TV"), Content::Pad(pad)).draw(canvas);
+        to.view("test", &View::new(Name("TV"), Content::Pad(pad)));
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Settings, _: u32) -> Change {
@@ -701,7 +748,7 @@ fn keys_that_overlap_send_all_that_they_did() {
         let mut wait = |remote: &mut Shell<Remote>, time| {
             for _ in 0..time / 10 {
                 remote.tick(remote.now + 10);
-                commands += u32::from(remote.command());
+                commands += u32::from(remote.order(|_| Some(1)).is_some());
             }
             core::mem::take(&mut commands)
         };
@@ -714,7 +761,7 @@ fn keys_that_overlap_send_all_that_they_did() {
                 remote.down(*key, remote.now)
             }
             *is_down = !*is_down;
-            all += u32::from(remote.command()) + wait(&mut remote, gap);
+            all += u32::from(remote.order(|_| Some(1)).is_some()) + wait(&mut remote, gap);
         }
         all += wait(&mut remote, 200);
         assert_eq!((remote.app().0, all), (order.len() as u32 / 2, order.len() as u32 / 2), "{order:?} {gap}");
@@ -1063,46 +1110,302 @@ fn back_held_as_the_work_ends_still_opens_the_panel() {
     assert!(shell.app == Screen::Finished && shell.panel.is_some());
 }
 
-/// With real keys and a real settings row, which goes past the other hand on the way to portrait.
+/// Who may send, and how each one is told apart afterwards.
 #[test]
-fn turning_it_back_keeps_the_hand_that_holds_it() {
-    fn tap(shell: &mut Shell<crate::System>, key: Key, length: u32) {
-        let wait = |shell: &mut Shell<_>, time| (0..time).step_by(10).for_each(|_| shell.tick(shell.now + 10));
-        wait(shell, 400);
-        // Even the end of the key is for the way the picture was as it went down.
-        let key = shell.settings.turn.pressed(key);
-        shell.down(key, shell.now);
-        wait(shell, length);
-        shell.up(key, shell.now);
-    }
-    let turn = |shell: &mut Shell<crate::System>| {
-        tap(shell, Key::Back, 600);
-        tap(shell, Key::Down, 50);
-        tap(shell, Key::Ok, 50);
-        shell.settings.turn
+fn the_permit_comes_from_whoever_did_it() {
+    let by =
+        |shell: &mut Shell<Screen>| shell.order(|_| Some(1)).and_then(|order| order.permit).map(|permit| permit.by());
+    let mut held = shell(Screen::Gate);
+    held.down(Key::Ok, 0);
+    assert_eq!(by(&mut held), None);
+    wait(&mut held, 600);
+    assert_eq!(by(&mut held), Some(By::Person));
+    // It is one for each time that somebody does it.
+    assert_eq!(by(&mut held), None);
+    assert!(held.wants(1));
+    held.up(Key::Ok, held.now);
+    assert!(!held.wants(1));
+
+    let mut chosen = shell(Screen::Gate);
+    let revision = chosen.revision();
+    assert_eq!(chosen.choose(revision, 1), Ok(()));
+    assert_eq!(by(&mut chosen), Some(By::Agent));
+
+    // An event is nobody.
+    let mut idle = shell(Screen::Gate);
+    happen(&mut idle, |_| Change::Sent);
+    assert_eq!(by(&mut idle), None);
+}
+
+#[test]
+fn a_command_that_nobody_took_is_not_sent_later() {
+    let mut remote = Shell::new(Remote(0), shell(Screen::Home).settings);
+    remote.tick(1000);
+    remote.down(Key::Up, 1000);
+    assert!(remote.order(|_| Some(1)).is_some_and(|order| order.permit.is_some()));
+    remote.up(Key::Up, 1050);
+    remote.tick(2000);
+    remote.down(Key::Up, 2000);
+    happen(&mut remote, |_| Change::Moved);
+    assert!(remote.order(|_| Some(1)).is_none());
+}
+
+/// The one before still goes out. The next key is not lost by that, nor by how it ends.
+#[test]
+fn a_command_waits_for_the_one_before() {
+    let mut remote = Shell::new(Remote(0), shell(Screen::Home).settings);
+    // Whoever runs it asks after every key, and has room for this one when `number` is there.
+    let press = |remote: &mut Shell<Remote>, key, number| {
+        remote.tick(remote.now + 1000);
+        remote.down(key, remote.now);
+        let is_given = remote.order(|_| number).is_some();
+        remote.up(key, remote.now + 50);
+        is_given
     };
-    // A key that stays down for long is still only one step.
-    for (hand, key, steps, length) in [
-        (Turn::Landscape, Key::Ok, 2, 50),
-        (Turn::Landscape, Key::Right, 2, 900),
-        (Turn::Landscape, Key::Left, 1, 50),
-        (Turn::LeftHanded, Key::Ok, 1, 50),
-        (Turn::LeftHanded, Key::Left, 2, 900),
-    ] {
-        let settings = Settings {
-            language: Language::English,
-            turn: hand,
-            is_left_handed: hand == Turn::LeftHanded,
-            sound: None,
-            code: None,
-            lock_after: None,
-        };
-        let mut shell = Shell::new(crate::System::new(), settings);
-        tap(&mut shell, Key::Ok, 50);
-        tap(&mut shell, Key::Down, 50);
-        (0..steps).for_each(|_| tap(&mut shell, key, length));
-        assert!(shell.settings.turn == Turn::Portrait, "{key:?} {steps}");
-        let turns = [turn(&mut shell), turn(&mut shell), turn(&mut shell)];
-        assert_eq!(turns, [hand, Turn::Portrait, hand], "{key:?} {steps}");
+    assert!(press(&mut remote, Key::Up, Some(1)));
+    assert!(!press(&mut remote, Key::Down, None));
+    remote.tick(remote.now + 10);
+    assert!(remote.order(|_| None).is_none());
+    assert!(remote.tell(1, Told::Over(Ending::Done)));
+    assert!(remote.order(|_| Some(2)).is_some_and(|order| order.number == 2 && order.permit.is_some()));
+    // It is over, whatever is said of it.
+    assert!(!remote.tell(1, Told::Over(Ending::Done)));
+}
+
+/// It writes a tag when somebody presses OK, for as long as that takes.
+struct Writer {
+    is_writing: bool,
+    /// What its screen says while it writes.
+    says: Says,
+}
+
+impl Writer {
+    const fn new(says: Says) -> Self {
+        Self { is_writing: false, says }
     }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct Writing;
+
+impl Work for Writing {
+    fn effect(&self) -> Effect {
+        Effect::WritesTag
+    }
+
+    fn name(&self) -> &'static str {
+        "test.write"
+    }
+}
+
+impl App for Writer {
+    type Work = Writing;
+    type Found = NoWork;
+
+    fn work(&self) -> Option<Writing> {
+        self.is_writing.then_some(Writing)
+    }
+
+    fn nature(&self) -> Nature {
+        let says = if self.is_writing { self.says } else { Says::Nothing };
+        Nature { says, ..Nature::STILL }
+    }
+
+    fn show(&self, to: &mut Shown<'_>, _: &Settings) {
+        let action = if self.is_writing { Action::press("Look") } else { Action::press("Write").commits() };
+        let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| show(Row::of(action));
+        to.view("test", &View::new("Tag", Content::Menu(List { count: 1, selected: 0, row: &row, empty: None })));
+    }
+
+    fn touch(&mut self, _: Touch, is_ok: bool, _: &mut Settings, _: u32) -> Change {
+        if self.is_writing || !is_ok {
+            return Change::Moved;
+        }
+        self.is_writing = true;
+        Change::Opened
+    }
+
+    fn end(&mut self) -> Change {
+        Change::Stay
+    }
+
+    fn stop(&mut self) -> Change {
+        self.is_writing = false;
+        Change::Returned
+    }
+
+    fn home(&mut self) {
+        self.is_writing = false;
+    }
+}
+
+/// The job before may take long to end, and the person goes on using the keys.
+#[test]
+fn a_screen_that_says_it_writes_does_or_ends() {
+    for key in Key::ALL {
+        let mut writer = Shell::new(Writer::new(Says::Signal(Signal::Working)), shell(Screen::Home).settings);
+        writer.tick(1000);
+        for key in [Key::Ok, key] {
+            writer.down(key, writer.now);
+            assert!(writer.order(|_| None).is_none());
+            writer.up(key, writer.now + 50);
+            writer.tick(writer.now + 1000);
+        }
+        let is_begun = writer.order(|_| Some(1)).is_some_and(|order| order.permit.is_some());
+        assert_eq!((is_begun, writer.app().is_writing), (key != Key::Back, key != Key::Back), "{key:?}");
+    }
+    // No touch began this one.
+    let mut writer = Shell::new(Writer::new(Says::Signal(Signal::Working)), shell(Screen::Home).settings);
+    happen(&mut writer, |app| {
+        app.is_writing = true;
+        Change::Opened
+    });
+    writer.tick(10);
+    assert_eq!((writer.order(|_| Some(1)).is_none(), writer.app().is_writing), (true, false));
+}
+
+/// What breaks when it stops halfway does not break when it never began.
+#[test]
+fn what_cannot_be_stopped_does_not_begin_after_back() {
+    let mut writer = Shell::new(Writer::new(Says::Critical), shell(Screen::Home).settings);
+    writer.tick(1000);
+    assert_eq!(writer.press_key(0, Key::Ok, false), Ok(()));
+    assert!(writer.order(|_| None).is_none());
+    writer.down(Key::Back, 1100);
+    assert_eq!((writer.order(|_| Some(1)).is_none(), writer.app().is_writing), (true, false));
+}
+
+/// A list that is longer than what a program reads at once.
+struct Rows {
+    names: [&'static str; 40],
+    selected: usize,
+}
+
+impl App for Rows {
+    type Work = NoWork;
+    type Found = NoWork;
+
+    fn work(&self) -> Option<NoWork> {
+        None
+    }
+
+    fn nature(&self) -> Nature {
+        Nature::STILL
+    }
+
+    fn show(&self, to: &mut Shown<'_>, _: &Settings) {
+        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| show(Row::new(self.names[at], Action::press("Open")));
+        let list = List { count: self.names.len(), selected: self.selected, row: &row, empty: None };
+        to.view("test", &View::new("Rows", Content::List(list)));
+    }
+
+    fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Settings, _: u32) -> Change {
+        if is_ok {
+            self.names[self.selected] = "Opened";
+            return Change::Opened;
+        }
+        self.selected = step(self.selected, self.names.len(), touch);
+        Change::Moved
+    }
+
+    fn end(&mut self) -> Change {
+        Change::Stay
+    }
+
+    fn stop(&mut self) -> Change {
+        Change::Stay
+    }
+
+    fn home(&mut self) {}
+}
+
+#[test]
+fn a_program_chooses_nothing_that_changed_since_it_read_it() {
+    let rows = || Shell::new(Rows { names: ["Same"; 40], selected: 20 }, shell(Screen::Home).settings);
+    let mut same = rows();
+    let revision = same.look(0).revision();
+    assert_eq!(same.look(30).revision(), revision, "to read further down makes it no other screen");
+    assert_eq!(same.choose(revision, 3), Ok(()));
+    assert_eq!(same.app.names[2], "Opened");
+
+    // It is neither on the part that was read last nor the selected one.
+    let mut other = rows();
+    let revision = other.look(0).revision();
+    other.look(30);
+    happen(&mut other, |rows| {
+        rows.names[2] = "Other";
+        Change::Stay
+    });
+    assert_eq!(other.choose(revision, 3), Err(ProblemCode::Changed));
+}
+
+#[test]
+fn a_person_comes_before_a_program() {
+    let press = |shell: &mut Shell<Screen>, revision| shell.press_key(revision, Key::Ok, true);
+    let mut free = shell(Screen::Gate);
+    let revision = free.revision();
+
+    let mut locked = shell(Screen::Gate);
+    locked.lock();
+    assert_eq!(press(&mut locked, 0), Err(ProblemCode::Locked));
+
+    // The answer is the person's, also when the program says that it read the question.
+    let mut asked = shell(Screen::Question);
+    let question = asked.revision();
+    assert_eq!(press(&mut asked, question), Err(ProblemCode::Refused));
+    assert_eq!(asked.app, Screen::Question);
+
+    let mut busy = shell(Screen::Gate);
+    busy.down(Key::Up, 0);
+    assert_eq!(press(&mut busy, 0), Err(ProblemCode::Busy));
+    busy.up(Key::Up, 100);
+    assert_eq!(press(&mut busy, 0), Ok(()));
+
+    // What it read is not there any more.
+    open(&mut free, Screen::Home);
+    assert_eq!(press(&mut free, revision), Err(ProblemCode::Changed));
+}
+
+#[test]
+fn back_stops_the_program_and_keeps_it_out_for_a_while() {
+    let mut shell = shell(Screen::Gate);
+    assert_eq!(shell.press_key(0, Key::Ok, true), Ok(()));
+    assert!(shell.order(|_| Some(1)).is_some());
+    press(&mut shell, Key::Back);
+    assert!(!shell.wants(1));
+    assert_eq!(shell.press_key(0, Key::Ok, true), Err(ProblemCode::StoppedByPerson));
+    wait(&mut shell, 9_000);
+    assert_eq!(shell.press_key(0, Key::Down, false), Err(ProblemCode::StoppedByPerson));
+    // Nobody has to do anything for it to go on.
+    wait(&mut shell, 1_500);
+    assert_eq!(shell.press_key(0, Key::Down, false), Ok(()));
+}
+
+/// A program that locks the device does not take the key of the lock away.
+#[test]
+fn a_program_that_locks_the_device_leaves_back_to_the_person() {
+    let mut shell = shell(Screen::Home);
+    shell.settings.code = Code::new(&[Key::Up, Key::Down, Key::Up, Key::Down]);
+    assert_eq!(shell.press_key(0, Key::Back, true), Ok(()));
+    // The first row of the panel is the lock.
+    assert_eq!(shell.press_key(0, Key::Ok, false), Ok(()));
+    assert!(shell.is_locked());
+    [Key::Back, Key::Up, Key::Down, Key::Up, Key::Down].into_iter().for_each(|key| press(&mut shell, key));
+    assert!(!shell.is_locked());
+}
+
+/// A program that reads the screen again and again has to know when it says something new, and only then.
+#[test]
+fn a_screen_has_a_new_number_when_it_says_something_else() {
+    let mut shell = shell(Screen::Named);
+    let first = shell.look(0).revision();
+    // The name goes by, and says the same.
+    wait(&mut shell, 5000);
+    assert_eq!(shell.revision(), first);
+    open(&mut shell, Screen::Gate);
+    let second = shell.revision();
+    assert!(second > first);
+    // To go back to it is one more change.
+    open(&mut shell, Screen::Named);
+    assert!(shell.revision() > second);
 }

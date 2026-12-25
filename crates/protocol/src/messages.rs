@@ -2171,7 +2171,7 @@ pub mod oxi {
         NotAnswered = 4,
         /// The device is locked.
         Locked = 5,
-        /// Something else is going on. When it is a job, `job` says which.
+        /// Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which.
         Busy = 6,
         /// What was asked makes no sense.
         Invalid = 7,
@@ -2201,6 +2201,8 @@ pub mod oxi {
         OtherStopped = 19,
         /// This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program.
         OtherNotPaired = 20,
+        /// Too many screens are open on the device, one over the other. Go back first, and then ask again.
+        TooManyOpen = 21,
     }
 
     impl TryFrom<Value<'_>> for ProblemCode {
@@ -2229,6 +2231,7 @@ pub mod oxi {
                 18 => Self::Exists,
                 19 => Self::OtherStopped,
                 20 => Self::OtherNotPaired,
+                21 => Self::TooManyOpen,
                 _ => return Err(Broken::Value),
             })
         }

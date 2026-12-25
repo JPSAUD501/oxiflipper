@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Somebody who presses anything, to see what the screens make of it.
+
+use oxiflipper_design::{Fit, Key};
+use oxiflipper_ui::{App, Shell};
+
+/// Uses the keys as a child would.
+pub struct Child {
+    random: u32,
+}
+
+impl Child {
+    /// The same number makes it do the same.
+    pub const fn new(random: u32) -> Self {
+        Self { random }
+    }
+
+    /// A simple generator, so that a failure comes again (Numerical Recipes).
+    fn pick(&mut self, below: u32) -> u32 {
+        self.random = self.random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (self.random >> 16) % below
+    }
+
+    /// All that it finds has to have words that can be read. `name` is where it began.
+    pub fn play<A: App>(&mut self, mut shell: Shell<A>, name: &str) {
+        let mut now = 0;
+        let mut wait = |shell: &mut Shell<A>, milliseconds: u32| {
+            for _ in 0..milliseconds / 10 {
+                now += 10;
+                shell.tick(now);
+                shell.picture();
+            }
+            now
+        };
+        for _ in 0..200 {
+            let key = Key::ALL[self.pick(6) as usize];
+            let now = wait(&mut shell, 10 * self.pick(40));
+            shell.down(key, now);
+            let now = wait(&mut shell, [50, 600][usize::from(self.pick(4) == 0)]);
+            shell.up(key, now);
+            assert!(shell.draw().fit() < Fit::Broken, "from {name}, after {key:?}: {:?}", shell.look(0));
+        }
+    }
+}

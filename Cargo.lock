@@ -1611,6 +1611,155 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-area-agents"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-apps"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-badusb"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-connection"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-debug"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-files"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-protocol",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-findmy"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-gpio"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-home"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-ibutton"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-infrared"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-infrared",
+ "oxiflipper-protocol",
+ "oxiflipper-signal",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-look"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-nfc"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-remote"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-rfid"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-scripts"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-settings"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-subghz"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-u2f"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-area-update"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-ui",
+]
+
+[[package]]
 name = "oxiflipper-arkanoid"
 version = "0.1.0"
 dependencies = [
@@ -1664,6 +1813,41 @@ dependencies = [
  "oxiflipper-keypad",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-catalog"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-area-agents",
+ "oxiflipper-area-apps",
+ "oxiflipper-area-badusb",
+ "oxiflipper-area-connection",
+ "oxiflipper-area-debug",
+ "oxiflipper-area-files",
+ "oxiflipper-area-findmy",
+ "oxiflipper-area-gpio",
+ "oxiflipper-area-home",
+ "oxiflipper-area-ibutton",
+ "oxiflipper-area-infrared",
+ "oxiflipper-area-look",
+ "oxiflipper-area-nfc",
+ "oxiflipper-area-remote",
+ "oxiflipper-area-rfid",
+ "oxiflipper-area-scripts",
+ "oxiflipper-area-settings",
+ "oxiflipper-area-subghz",
+ "oxiflipper-area-u2f",
+ "oxiflipper-area-update",
+ "oxiflipper-catalog",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-gallery",
+ "oxiflipper-golden",
+ "oxiflipper-infrared",
+ "oxiflipper-protocol",
+ "oxiflipper-signal",
+ "oxiflipper-ui",
 ]
 
 [[package]]
@@ -1746,6 +1930,7 @@ dependencies = [
  "embassy-time-driver",
  "embassy-time-queue-utils",
  "heapless",
+ "oxiflipper-catalog",
  "oxiflipper-design",
  "oxiflipper-expansion",
  "oxiflipper-firmware-modules",
@@ -1788,6 +1973,7 @@ name = "oxiflipper-gallery"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+ "oxiflipper-protocol",
  "oxiflipper-ui",
 ]
 
@@ -1949,6 +2135,7 @@ dependencies = [
  "gethostname",
  "getrandom",
  "md-5",
+ "oxiflipper-catalog",
  "oxiflipper-client",
  "oxiflipper-design",
  "oxiflipper-link",
@@ -2123,6 +2310,7 @@ name = "oxiflipper-simulator"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-apps",
+ "oxiflipper-catalog",
  "oxiflipper-design",
  "oxiflipper-gallery",
  "oxiflipper-kit",
@@ -2214,6 +2402,7 @@ name = "oxiflipper-ui"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+ "oxiflipper-protocol",
 ]
 
 [[package]]

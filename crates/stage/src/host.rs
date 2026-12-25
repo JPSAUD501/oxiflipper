@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Action, Alphabet, Canvas, Commands, Content, Icon, Key, Keyboard, LONGEST, Line, List, Message, Name, Picture, Row,
-    Touch, Turn, Typing, View, free_name, is_same_name, leap, within,
+    Action, Alphabet, Commands, Content, Icon, Key, Keyboard, LONGEST, Line, List, Message, Name, Picture, Row, Touch,
+    Turn, Typing, View, free_name, is_same_name, leap, within,
 };
 use oxiflipper_kit::{Answer, App, Ask, Both, Change, Files, Language, Random, Trouble, With, file_named, name_of};
-use oxiflipper_ui::{App as Screen, Change as Shown, End, Language as Spoken, Nature, Settings};
+use oxiflipper_ui::{
+    App as Screen, Change as Shown, End, Language as Spoken, Nature, NoWork, Settings, Shown as Display,
+};
 
 use crate::slot::{Slot, is_name};
 
@@ -287,7 +289,7 @@ impl Way {
 }
 
 impl Asking {
-    fn draw(&self, canvas: &mut Canvas<'_>, language: Language) {
+    fn show(&self, to: &mut Display<'_>, language: Language) {
         let words = WORDS.of(language);
         let (Ask::Text { title, .. } | Ask::Name { title, .. } | Ask::File { title, .. }) = &self.ask;
         let content = match &self.way {
@@ -312,30 +314,37 @@ impl Asking {
                 let content =
                     Content::List(List { count: found.len(), selected: *selected, row: &row, empty: Some(empty) });
                 return match above.last() {
-                    Some((path, _)) => View::new(Name(name_of(path.as_str(), "")), content).draw(canvas),
-                    None => View::new(*title, content).draw(canvas),
+                    Some((path, _)) => to.view("files", &View::new(Name(name_of(path.as_str(), "")), content)),
+                    None => to.view("files", &View::new(*title, content)),
                 };
             }
         };
-        View::new(*title, content).draw(canvas);
+        to.view("keyboard", &View::new(*title, content));
     }
 }
 
 impl<A: App> Screen for Host<A> {
+    type Work = NoWork;
+    type Found = NoWork;
+
+    fn work(&self) -> Option<NoWork> {
+        None
+    }
+
     fn nature(&self) -> Nature {
         // The shell ends what has an end when it covers the screen, and this is how it says that it does.
         let is_running = self.asking.is_none() && self.app.wakes().is_some() || self.is_playing();
         Nature { end: is_running.then_some(End::Screen(u32::MAX)), ..Nature::STILL }
     }
 
-    fn draw(&self, canvas: &mut Canvas<'_>, settings: &Settings) {
+    fn show(&self, to: &mut Display<'_>, settings: &Settings) {
         let language = language(settings.language);
         match &self.asking {
-            Some(asking) => asking.draw(canvas, language),
+            Some(asking) => asking.show(to, language),
             None => {
                 let mut count = 0;
                 self.app.show(language, &mut |view| {
-                    view.draw(canvas);
+                    to.view("app", view);
                     count += 1;
                 });
                 assert_eq!(count, 1, "an app shows one thing at a time");

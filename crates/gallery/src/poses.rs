@@ -10,7 +10,7 @@ use oxiflipper_design::{
 use oxiflipper_ui::{Change, Language};
 
 use crate::{
-    AIR, About, BADGE, GATE, Gallery, Layer, NoUpdate, PASSCODE, Screen, Sent, TV, draw::draw_paused, line, say,
+    AIR, About, BADGE, GATE, Gallery, Layer, NoUpdate, PASSCODE, Screen, Sent, TV, draw::show_paused, line, say,
 };
 
 pub type Pose = (&'static str, fn(Gallery) -> Gallery);
@@ -258,6 +258,7 @@ const fn after(age: u32) -> Moment {
         age,
         name_late: 0,
         ok_down_for: 0,
+        reads_all: false,
         names_read: NamesRead::NONE,
         hides_hold: false,
         too_early: [false; 6],
@@ -556,7 +557,9 @@ pub const EXTREMES: &[Extreme] = &[
         let question = Question { icon: Icon::Radio, thing: Name(FILE), answers: &answers, selected: 0 };
         View::new(say(language, "Same name", "Nome repetido"), Content::Question(question)).draw(canvas);
     }),
-    ("long-paused", after(1500), |canvas, language| draw_paused(canvas, language, LONGER, 40)),
+    ("long-paused", after(1500), |canvas, language| {
+        show_paused(language, LONGER, 40, &mut |view| view.draw(canvas));
+    }),
     ("long-write", after(60_000), |canvas, language| {
         let message = Message {
             picture: Picture::Icon(Icon::Card),
