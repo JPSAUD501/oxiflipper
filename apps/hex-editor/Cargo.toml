@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-hex-editor"
+description = "Changes the bytes of a file of any size, in their place"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-kit.workspace = true
+oxiflipper-viewer.workspace = true
+
+[dev-dependencies]
+oxiflipper-stage.workspace = true
+
+[lints]
+workspace = true

@@ -1581,12 +1581,16 @@ dependencies = [
  "oxiflipper-counter",
  "oxiflipper-flappy-bird",
  "oxiflipper-geometry-flip",
+ "oxiflipper-hex-editor",
+ "oxiflipper-hex-viewer",
+ "oxiflipper-image-viewer",
  "oxiflipper-jetpack-joyride",
  "oxiflipper-kit",
  "oxiflipper-qrcode",
  "oxiflipper-scorched-tanks",
  "oxiflipper-t-rex-runner",
  "oxiflipper-tetris",
+ "oxiflipper-text-viewer",
  "oxiflipper-yapinvaders",
 ]
 
@@ -1795,12 +1799,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-hex-editor"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-viewer",
+]
+
+[[package]]
+name = "oxiflipper-hex-viewer"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-viewer",
+]
+
+[[package]]
 name = "oxiflipper-hid"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
  "oxiflipper-files",
  "oxiflipper-golden",
+]
+
+[[package]]
+name = "oxiflipper-image-viewer"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-viewer",
 ]
 
 [[package]]
@@ -2083,6 +2119,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-text-viewer"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-viewer",
+]
+
+[[package]]
 name = "oxiflipper-turns"
 version = "0.1.0"
 dependencies = [
@@ -2109,6 +2156,15 @@ name = "oxiflipper-ui"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+]
+
+[[package]]
+name = "oxiflipper-viewer"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
 ]
 
 [[package]]
