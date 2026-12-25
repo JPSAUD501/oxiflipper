@@ -26,6 +26,7 @@ device-lint = [
     "--package=oxiflipper-keypad",
     "--package=oxiflipper-link",
     "--package=oxiflipper-modules",
+    "--package=oxiflipper-ndef",
     "--package=oxiflipper-nfc",
     "--package=oxiflipper-packs",
     "--package=oxiflipper-parts",
@@ -41,7 +42,9 @@ device-lint = [
     "--package=oxiflipper-storage",
     "--package=oxiflipper-subghz",
     "--package=oxiflipper-turns",
+    "--package=oxiflipper-type4",
     "--package=oxiflipper-u2f",
+    "--package=oxiflipper-ultralight",
     "--package=oxiflipper-update",
     "--", "--deny", "warnings",
 ]

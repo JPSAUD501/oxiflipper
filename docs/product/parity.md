@@ -14,7 +14,7 @@ The first four can be proven on a computer, and an area where they hold is **bui
 
 **Every function, feature and option** is a line in [the ledger](parity/README.md), with its place in upstream, who answers for it here, and how we know that it works. The first two of the five are read there: an area is built when none of its lines is open. The ledger also has what a person never sees but someone counts on, such as the messages of the phone apps and the functions that apps call, and says for each kind what closing it takes. A line that turns out to be missing is added before the work that it asks for.
 
-**ST's radio stack stays as it is.** An update compares the one of the package with the one that is there, says so when they differ, and writes nothing there. Whether that changes after the first tests on a device is for a person to decide, and the lines about it in the ledger stay open until then.
+**ST's radio stack is changed last.** Until the first tests on a device are done, an update compares the one of the package and leaves the one that is there. After them, only an update that the person confirmed on that screen changes it. The lines about it in the ledger stay open until then.
 
 An area may land in parts. Each protocol goes in by itself, starting with the ones people meet every day.
 
