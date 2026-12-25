@@ -1,0 +1,8 @@
+The files language.d.ts, iteration.d.ts, collections.d.ts, text.d.ts and bytes.d.ts of this folder follow the
+declarations of the standard library that come with TypeScript 5.8.3 (lib.es5.d.ts to lib.esnext.*.d.ts):
+
+    Copyright (c) Microsoft Corporation. All rights reserved.
+    Licensed under the Apache License, Version 2.0. The license is in LICENSE-APACHE, in this folder.
+
+They were changed: what a script engine on a Flipper Zero does not have is left out, `any` became `unknown` or an exact
+type, the lists of numbers have one description, and the calls without `new` that scripts for Momentum make were added.

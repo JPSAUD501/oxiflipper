@@ -1,0 +1,8 @@
+{
+  // For scripts in JavaScript that were written for Momentum: names are checked, a type that is missing is not an error.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "checkJs": true,
+    "strict": false
+  }
+}

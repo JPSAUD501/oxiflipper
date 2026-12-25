@@ -1,0 +1,49 @@
+{
+  // What the device does with a file, told to the editor. Extend it: { "extends": "oxiflipper/tsconfig.json" }
+  "compilerOptions": {
+    "target": "esnext",
+    // Not "esnext", which drops `import x = require("...")` and `export =` without a word.
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "moduleDetection": "force",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": false,
+    "isolatedModules": true,
+    "useDefineForClassFields": true,
+    "noEmit": true,
+
+    // The package has the library of the device. TypeScript's own has names that the device lacks.
+    "noLib": true,
+    // Found beside this file, so that a copy of the folder is enough and nothing has to be installed.
+    "typeRoots": [".."],
+    "types": ["oxiflipper"],
+
+    "strict": true,
+    "allowJs": true,
+    "skipLibCheck": true,
+
+    // The names that Momentum has for its modules. `old` has those where a call stands still and not gives a promise.
+    "paths": {
+      "oxiflipper/*": ["./modules/*.d.ts"],
+      "@next-flip/fz-sdk-mntm/*": ["./old/*.d.ts", "./modules/*.d.ts"],
+      "@flipperdevices/fz-sdk/*": ["./old/*.d.ts", "./modules/*.d.ts"],
+      "badusb": ["./old/badusb.d.ts"],
+      "blebeacon": ["./old/blebeacon.d.ts"],
+      "event_loop": ["./old/event_loop.d.ts"],
+      "flipper": ["./modules/flipper.d.ts"],
+      "gpio": ["./modules/gpio.d.ts"],
+      "gui": ["./modules/gui.d.ts"],
+      "gui/*": ["./old/gui/*.d.ts", "./modules/gui/*.d.ts"],
+      "i2c": ["./old/i2c.d.ts"],
+      "math": ["./modules/math.d.ts"],
+      "notification": ["./modules/notification.d.ts"],
+      "serial": ["./old/serial.d.ts"],
+      "spi": ["./old/spi.d.ts"],
+      "storage": ["./old/storage.d.ts"],
+      "subghz": ["./old/subghz.d.ts"],
+      "tests": ["./modules/tests.d.ts"],
+      "usbdisk": ["./old/usbdisk.d.ts"],
+      "vgm": ["./old/vgm.d.ts"]
+    }
+  }
+}
