@@ -50,7 +50,6 @@ const MORE: Both = Both("More", "Mais");
 const ARROWS: Both = Both("Arrows", "Setas");
 const ALL: Both = Both("All", "Tudo");
 const NO_KEYS: Both = Both("No keys yet", "Sem teclas");
-const NOT_ALL: Both = Both("Not all fit", "Não cabe tudo");
 const SENDING: Both = Both("Sending", "Enviando");
 const SENT: Both = Both("Sent", "Enviado");
 const NOT_SENT: Both = Both("Not sent", "Não enviou");
@@ -378,7 +377,7 @@ impl Infrared {
         let send = Action::at_once(sight.say(common::SEND)).sends();
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             if at == self.keys.count() {
-                return show(Row::fact(sight.say(NOT_ALL), ""));
+                return show(Row::fact(sight.say(common::NOT_ALL), ""));
             }
             let name = self.keys.say(at, sight.language());
             let is_sent = at == selected && sent != Sent::Nothing;
@@ -681,7 +680,7 @@ impl Area for Infrared {
                         return Change::Heard(Signal::Done).into();
                     }
                     Found::TooLong => Some(QUICK_TAP),
-                    Found::Full => Some(NOT_ALL),
+                    Found::Full => Some(common::NOT_ALL),
                     Found::Key { .. } => return Change::Stay.into(),
                 };
                 Change::Heard(Signal::Failed).into()
@@ -786,7 +785,7 @@ impl Area for Infrared {
         give("recorded", Self::new(Self::listen(1), recorded()));
         let wrong = |wrong| Screen::Learn { selected: 3, sent: nothing, wrong: Some(wrong) };
         give("too-long", Self::new(wrong(QUICK_TAP), learned(Kind::Tv, 3)));
-        give("full", Self::new(wrong(NOT_ALL), recorded()));
+        give("full", Self::new(wrong(common::NOT_ALL), recorded()));
         give("", Self::new(Screen::Learned { selected: 0 }, learned(Kind::Tv, 12)));
         give("go-on", Self::new(Screen::Learned { selected: 1 }, learned(Kind::Tv, 1)));
         give("", Self::new(Screen::Opening, saved(&[])));

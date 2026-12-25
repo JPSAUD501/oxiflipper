@@ -1608,6 +1608,10 @@ dependencies = [
 name = "oxiflipper-area-connection"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -1792,8 +1796,10 @@ dependencies = [
  "oxiflipper-gallery",
  "oxiflipper-golden",
  "oxiflipper-infrared",
+ "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-signal",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -2177,6 +2183,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-ports",
  "oxiflipper-protocol",
 ]
 
@@ -3254,15 +3261,15 @@ dependencies = [
 
 [[package]]
 name = "windows-link"
-version = "0.101.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
-
-[[package]]
-name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-link"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
 
 [[package]]
 name = "windows-sys"

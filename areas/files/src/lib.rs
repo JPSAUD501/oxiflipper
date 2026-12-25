@@ -24,7 +24,6 @@ use entries::{Entries, Entry};
 const FILES: Both = Both("Files", "Arquivos");
 const OPENING: Both = Both("Opening", "Abrindo");
 const USE_THIS: Both = Both("Use this", "Usar esta");
-const NOT_ALL: Both = Both("Not all fit", "Não cabe tudo");
 const NONE: Both = Both("None here", "Nenhum aqui");
 const NO_CARD: Both = Both("No SD card", "Sem cartão SD");
 const NOT_READ: Both = Both("The card was not read", "O cartão não foi lido");
@@ -110,7 +109,7 @@ impl Files {
                 }
                 Some(Entry { name, .. }) => Row::new(Name(name), picks),
                 None if at == 0 && self.pick.takes_folder => Row::new(sight.say(USE_THIS), picks).icon(Icon::Check),
-                None => Row::fact(sight.say(NOT_ALL), ""),
+                None => Row::fact(sight.say(common::NOT_ALL), ""),
             });
         };
         let mut kinds = Line::default();

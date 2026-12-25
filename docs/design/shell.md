@@ -57,6 +57,7 @@ A `Guest` comes over the screens, and all of them are where they were when it go
 - **Nobody answers a question on a locked device.** One that was there as it locks is answered with `Locked`, and one that comes later at once. A notice waits, and the lock says that something does.
 - **An alarm rings over the lock, also in silent mode, and opens nothing.** Its vibration and its notes come again with each round, and the display blinks with them. Any key ends it, because who reaches for it in the dark does not look. Back is for a little later. A held Back opens the quick panel as always, and on a locked device nothing more.
 - **A question stands for a minute.** Whoever asked may also not wait that long. In both cases the display says "Expired", so nobody thinks that their yes came in time.
+- **After a yes the display says so for a moment,** unless whoever asked still has something to do for it: a phone that is pairing decides too, so what is said then is how that ended. A guest says which of the two it is.
 - **The key that says yes is the key for what it opens.** When a yes leads to a screen that begins something, its permit goes there with it.
 
 ## A work that asks

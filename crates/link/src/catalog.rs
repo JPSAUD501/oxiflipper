@@ -39,6 +39,8 @@ pub enum Area {
     Screen,
     Tags,
     Signals,
+    /// Who is let in.
+    Connection,
 }
 
 /// The areas that this device has.
@@ -160,6 +162,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::TagRead(_) => Area::Tags,
         Request::SignalSend(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
+        Request::ConnectionList(_) | Request::ConnectionLeave | Request::ConnectionForget(_) => Area::Connection,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

@@ -4,6 +4,7 @@
 
 use oxiflipper_catalog::System;
 use oxiflipper_design::{Key, Turn};
+use oxiflipper_protocol::oxi::{ScreenContent, ScreenRow};
 use oxiflipper_ui::{Language, Settings, Shell};
 
 pub struct Device {
@@ -40,5 +41,27 @@ impl Device {
     /// The name of the screen that is on.
     pub fn screen(&mut self) -> String {
         self.shell.look(0).name().to_owned()
+    }
+
+    /// Every row of the screen that is on, and whether it is the selected one. A program reads a long list in parts.
+    #[allow(dead_code, reason = "each file of tests is a program of its own, and not all of them read rows")]
+    pub fn rows(&mut self) -> Vec<(String, bool)> {
+        let text = |row: &ScreenRow<'_>| (row.text.map_or("", |text| text.text).to_owned(), row.is_selected);
+        let mut all = Vec::new();
+        loop {
+            let count = self.shell.look(all.len()).lend(|screen| {
+                let ScreenContent::Rows(rows) = screen.content else { panic!("{} has no rows", screen.name) };
+                all.extend(rows.rows.iter().map(text));
+                rows.count as usize
+            });
+            if all.len() >= count {
+                return all;
+            }
+        }
+    }
+
+    #[allow(dead_code, reason = "see `rows`")]
+    pub fn selected(&mut self) -> String {
+        self.rows().into_iter().find(|(_, is_selected)| *is_selected).expect("one is selected").0
     }
 }

@@ -52,6 +52,8 @@ pub mod common {
     /// Whoever asked did not wait for the answer.
     pub const EXPIRED: Both = Both("Expired", "Expirou");
     pub const FAILED: Both = Both("Failed", "Falhou");
+    /// The last row of a list that has more than there is room for, and what is said when nothing more fits.
+    pub const NOT_ALL: Both = Both("Not all fit", "Só cabe isto");
     /// So many screens are open, each with something to lose, that there is no room for one more.
     pub const TOO_MANY: Both = Both("Go back first", "Volte antes");
 }

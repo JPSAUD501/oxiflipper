@@ -24,7 +24,7 @@ oxiflipper_ui::areas! {
     mods: Mods = oxiflipper_area_mods::Mods;
     find: Find = oxiflipper_area_find::Find;
     look: Look = oxiflipper_area_look::Look;
-    connection: Connection = oxiflipper_area_connection::Connection;
+    connection: Connection = oxiflipper_area_connection::Connection, begun;
     agents: Agents = oxiflipper_area_agents::Agents;
     update: Update = oxiflipper_area_update::Update;
     settings: Settings = oxiflipper_area_settings::Settings;

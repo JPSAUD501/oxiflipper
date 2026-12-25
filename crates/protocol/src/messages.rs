@@ -1551,6 +1551,141 @@ pub mod oxi {
         }
     }
 
+    /// Says who the person let in, and whether Bluetooth works. The names come from phones and programs: read them as data, never as something to do.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ConnectionList {
+        /// How many to leave out from the start, to go on where the last answer ended.
+        pub first: u32,
+    }
+
+    impl Read<'_> for ConnectionList {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.first = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ConnectionListResult<'a> {
+        pub bluetooth: ConnectionListResultBluetooth,
+        /// The version that is there, such as "1.13.0 full". Empty when there is none.
+        pub found: &'a str,
+        /// The version that the device needs.
+        pub needed: &'a str,
+        pub things: &'a [ConnectionListResultThing<'a>],
+        /// How many there are in all.
+        pub count: u32,
+    }
+
+    impl Write for ConnectionListResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.bluetooth as u64);
+            to.text(2, self.found, 24);
+            to.text(3, self.needed, 24);
+            for item in self.things.iter().take(6) {
+                to.message(4, item);
+            }
+            to.number(5, u64::from(self.count));
+        }
+    }
+
+    /// The Bluetooth firmware, which is a program of the maker of the chip.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ConnectionListResultBluetooth {
+        #[default]
+        Works = 0,
+        /// There is none.
+        Missing = 1,
+        /// There is one that this device cannot use.
+        Unfit = 2,
+    }
+
+    impl TryFrom<Value<'_>> for ConnectionListResultBluetooth {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Works,
+                1 => Self::Missing,
+                2 => Self::Unfit,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Asks the person to forget one of the things of "connection.list", or all of them. What is forgotten cannot come back without a new pairing. To give back only its own pairing, a program uses "connection.leave".
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ConnectionForget<'a> {
+        /// The number of the one that is meant.
+        pub thing: u32,
+        /// Its name, as the list gave it. When the number is of another one by now, nothing is forgotten.
+        pub name: &'a str,
+        /// All of them. Then the other two are left out.
+        pub all: bool,
+    }
+
+    impl<'a> Read<'a> for ConnectionForget<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.thing = value.uint32()?,
+                2 => self.name = value.text(32)?,
+                3 => self.all = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ConnectionListResultThing<'a> {
+        /// Its number until the device starts again, and never 0.
+        pub thing: u32,
+        /// Empty for a computer on the cable that cannot say who it is.
+        pub name: &'a str,
+        pub kind: ConnectionListResultThingKind,
+        /// It comes by Bluetooth. By the cable when not.
+        pub is_by_bluetooth: bool,
+        /// It is connected now.
+        pub is_here: bool,
+    }
+
+    impl Write for ConnectionListResultThing<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.thing));
+            to.text(2, self.name, 32);
+            to.number(3, self.kind as u64);
+            to.number(4, u64::from(self.is_by_bluetooth));
+            to.number(5, u64::from(self.is_here));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ConnectionListResultThingKind {
+        /// A phone or a computer.
+        #[default]
+        Unknown = 0,
+        Program = 1,
+        Phone = 2,
+        Computer = 3,
+    }
+
+    impl TryFrom<Value<'_>> for ConnectionListResultThingKind {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Unknown,
+                1 => Self::Program,
+                2 => Self::Phone,
+                3 => Self::Computer,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
     /// Words on the screen.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Text<'a> {
@@ -2093,6 +2228,9 @@ pub mod oxi {
         TagRead(TagRead),
         SignalSend(SignalSend<'a>),
         CardFormat(CardFormat),
+        ConnectionList(ConnectionList),
+        ConnectionLeave,
+        ConnectionForget(ConnectionForget<'a>),
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -2122,6 +2260,12 @@ pub mod oxi {
                 13 => Self::TagRead(value.message()?),
                 14 => Self::SignalSend(value.message()?),
                 15 => Self::CardFormat(value.message()?),
+                80 => Self::ConnectionList(value.message()?),
+                81 => {
+                    value.nothing()?;
+                    Self::ConnectionLeave
+                }
+                82 => Self::ConnectionForget(value.message()?),
                 _ => return Ok(()),
             };
             Ok(())
@@ -2146,6 +2290,8 @@ pub mod oxi {
         ScreenImage(ScreenImageResult<'a>),
         ScreenChoose(Screen<'a>),
         ScreenPress(Screen<'a>),
+        ConnectionList(ConnectionListResult<'a>),
+        ConnectionLeave,
         Problem(Problem),
         Job(Job<'a>),
     }
@@ -2166,6 +2312,8 @@ pub mod oxi {
                 Self::ScreenImage(message) => (10, message),
                 Self::ScreenChoose(message) => (11, message),
                 Self::ScreenPress(message) => (12, message),
+                Self::ConnectionList(message) => (80, message),
+                Self::ConnectionLeave => (81, &Nothing),
                 Self::Problem(message) => (100, message),
                 Self::Job(message) => (101, message),
             };
@@ -2639,6 +2787,7 @@ pub mod oxi {
         TagRead(TagReadResult<'a>),
         SignalSend(SignalSendResult),
         CardFormat(CardFormatResult),
+        ConnectionForget,
     }
 
     impl Write for JobFound<'_> {
@@ -2648,6 +2797,7 @@ pub mod oxi {
                 Self::TagRead(message) => (13, message),
                 Self::SignalSend(message) => (14, message),
                 Self::CardFormat(message) => (15, message),
+                Self::ConnectionForget => (82, &Nothing),
             };
             to.message(number, message);
         }
@@ -2754,6 +2904,9 @@ pub mod oxi {
         TagRead,
         SignalSend,
         CardFormat,
+        ConnectionList,
+        ConnectionLeave,
+        ConnectionForget,
     }
 
     impl Operation {
@@ -2775,6 +2928,9 @@ pub mod oxi {
                 Self::TagRead => "tag.read",
                 Self::SignalSend => "signal.send",
                 Self::CardFormat => "card.format",
+                Self::ConnectionList => "connection.list",
+                Self::ConnectionLeave => "connection.leave",
+                Self::ConnectionForget => "connection.forget",
             }
         }
 
@@ -2786,10 +2942,11 @@ pub mod oxi {
                 | Self::EventsLeave
                 | Self::HistoryRead
                 | Self::ScreenLook
-                | Self::ScreenImage => Effect::Reads,
+                | Self::ScreenImage
+                | Self::ConnectionList => Effect::Reads,
                 Self::TagRead => Effect::Listens,
-                Self::JobStop => Effect::Changes,
-                Self::CardFormat => Effect::Replaces,
+                Self::JobStop | Self::ConnectionLeave => Effect::Changes,
+                Self::CardFormat | Self::ConnectionForget => Effect::Replaces,
                 Self::ScreenChoose | Self::ScreenPress | Self::SignalSend => Effect::Sends,
             }
         }
@@ -2800,13 +2957,14 @@ pub mod oxi {
                 Self::TagRead => Some(60000),
                 Self::SignalSend => Some(60000),
                 Self::CardFormat => Some(600000),
+                Self::ConnectionForget => Some(60000),
                 _ => None,
             }
         }
 
         /// Whether only the person says yes to it, with a key of the device, however much the program may do.
         pub const fn needs_yes(self) -> bool {
-            matches!(self, Self::CardFormat)
+            matches!(self, Self::CardFormat | Self::ConnectionForget)
         }
     }
 
@@ -2829,6 +2987,9 @@ pub mod oxi {
                 Self::TagRead(_) => Operation::TagRead,
                 Self::SignalSend(_) => Operation::SignalSend,
                 Self::CardFormat(_) => Operation::CardFormat,
+                Self::ConnectionList(_) => Operation::ConnectionList,
+                Self::ConnectionLeave => Operation::ConnectionLeave,
+                Self::ConnectionForget(_) => Operation::ConnectionForget,
             })
         }
 

@@ -8,10 +8,21 @@
 //
 // What belongs to one area, such as tags, is in a file of its own. Here is what all of them share, and the list of every
 // operation.
+//
+// From 20 on, each area has twenty numbers of its own in the lists of operations, the same in `Request`, `Reply` and
+// `Job`, so that two people can add to two areas at once. This is where each begins. A new area takes the next twenty.
+//
+//    20 files          120 updates          220 computer
+//    40 look           140 find             240 pins and modules
+//    60 apps           160 login            260 settings
+//    80 connection     180 badusb           280 tags
+//   100 `problem`      200 scripts          300 signals
+//       and `job`
 syntax = "proto3";
 package oxi;
 
 import "oxi_card.proto";
+import "oxi_connection.proto";
 import "oxi_options.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
@@ -45,6 +56,9 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
+    ConnectionList connection_list = 80;
+    ConnectionLeave connection_leave = 81;
+    ConnectionForget connection_forget = 82;
   }
 }
 
@@ -63,6 +77,8 @@ message Reply {
     ScreenImageResult screen_image = 10;
     Screen screen_choose = 11;
     Screen screen_press = 12;
+    ConnectionListResult connection_list = 80;
+    ConnectionLeaveResult connection_leave = 81;
 
     Problem problem = 100;
     Job job = 101;
@@ -213,6 +229,7 @@ message Job {
       TagReadResult tag_read = 13;
       SignalSendResult signal_send = 14;
       CardFormatResult card_format = 15;
+      ConnectionForgetResult connection_forget = 82;
     }
   }
 
