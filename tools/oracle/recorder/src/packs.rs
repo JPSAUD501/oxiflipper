@@ -115,7 +115,9 @@ fn pictures(oracle: &mut Oracle) -> Vec<Case> {
     picture("a net", 10, 10, |x, y| (x + y) % 3 == 0);
     // What comes again is far back, and nothing comes again.
     picture("tiles", 128, 64, |x, y| (x * 7 + y % 15 * 13) % 11 < 4);
-    picture("noise", 33, 21, |x, y| (((x as u32 + 1) * 0x9E37) ^ ((y as u32 + 1) * 0x79B9)).count_ones().is_multiple_of(2));
+    picture("noise", 33, 21, |x, y| {
+        (((x as u32 + 1) * 0x9E37) ^ ((y as u32 + 1) * 0x79B9)).count_ones().is_multiple_of(2)
+    });
     cases
 }
 

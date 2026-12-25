@@ -1,0 +1,45 @@
+LPTIM: raise the reload flag as the counter goes back to 0, not one tick before.
+
+Embassy's clock on LPTIM1 adds a period of 0x10000 ticks as soon as it sees the flag. Raised while the counter was still
+at 0xFFFF, the time jumped 2 s ahead for that tick, every 2 s.
+
+ST's errata has the flag come where this patch puts it (ES0394 Rev 18, 2.11.3 and its figure 2). Not checked on a chip.
+
+diff --git a/qemu/hw/arm/flipper/stm32wb55_lptim.c b/qemu/hw/arm/flipper/stm32wb55_lptim.c
+index b44d945..f5253e1 100644
+--- a/qemu/hw/arm/flipper/stm32wb55_lptim.c
++++ b/qemu/hw/arm/flipper/stm32wb55_lptim.c
+@@ -18,6 +18,12 @@
+  * costs nothing while it runs.  What is on the output is not kept as a level;
+  * wb55_lptim_pwm() tells the board the period and the high part.
+  *
++ * A counter that runs on and on raises ARRM as it goes from ARR to 0 (ES0394
++ * 2.11.3, figure 2).  Drivers that keep time with it add a whole period as
++ * soon as they see the flag (Embassy's and Zephyr's),
++ * so one tick earlier would send their clock a period ahead for that tick.
++ * Not checked on a chip.
++ *
+  * Copyright (c) 2026, Kara Zajac
+  * SPDX-License-Identifier: BSD-3-Clause
+  */
+@@ -102,10 +108,8 @@ static void lptim_schedule(WB55LptimState *s)
+         uint32_t pos = t % period;
+         if (cmp > pos && cmp <= arr) {
+             next = base + cmp;
+-        } else if (arr > pos) {
+-            next = base + arr;
+         } else {
+-            next = base + period + MIN(cmp, arr);
++            next = base + period;
+         }
+     }
+     timer_mod(s->timer, lptim_tick_time(s, next));
+@@ -145,7 +149,7 @@ static void lptim_events(WB55LptimState *s, uint64_t from, uint64_t to)
+             s->isr |= ISR_CMPM;
+         }
+     }
+-    if ((!wrapped && a < arr && arr <= b) || (wrapped && arr > a)) {
++    if (wrapped) {
+         s->isr |= ISR_ARRM;
+     }
+ }
