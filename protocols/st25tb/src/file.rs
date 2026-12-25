@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+//! The part of a file that is only of these cards.
+//!
+//! Every line is one of Momentum's. Only a block that was not read is ours, with `??` for its bytes. Momentum opens no file
+//! with such a line, and never saves a card that was not read to the end.
+
 use core::fmt::{self, Display, Write};
 
 use oxiflipper_files::{Data, Error, Fault, Items, Line, Part, Value};
@@ -50,8 +55,6 @@ impl Items for NotRead {
     }
 }
 
-/// A block that was not read has `??` for its bytes. Momentum opens no file with such a line, and never saves a card that
-/// was not read to the end.
 impl Stored for Memory {
     type Key = Key;
 
