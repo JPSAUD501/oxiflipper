@@ -296,7 +296,14 @@ impl FlipCrypt {
     fn ask_file(&mut self, job: Job, words: &Words) -> Change {
         self.screen = self.setup(job);
         self.asked = Asked::File;
-        Change::Ask(Ask::File { title: words.from_file, ends: ENDS, empty: words.no_file })
+        Change::Ask(Ask::Browse {
+            title: words.from_file,
+            ends: &[ENDS],
+            empty: words.no_file,
+            top: "/ext",
+            // The list opens in the folder of the app, where the results are.
+            at: Some(line("/ext/apps_data/flip_crypt/")),
+        })
     }
 
     /// Whether the text can be made again from the result, with the keys that are chosen.
