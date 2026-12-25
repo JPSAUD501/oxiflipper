@@ -1,4 +1,4 @@
-# Matches of Scorched Tanks. tools/codes/arcade.py says what is in the lines.
+# Matches of Scorched Tanks. tools/codes/scorched_geometry.py says what is in the lines.
 # Made by it, from Momentum-Apps 85b0cdb. A shot that leaves the display on the left is not here.
 
 [match 1]

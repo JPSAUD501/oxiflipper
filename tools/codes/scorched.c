@@ -35,7 +35,7 @@ enum { ColorBlack, FontSecondary, FuriWaitForever };
 #define notification_message(app, sequence)
 
 static char chances[1 << 12];
-// arcade.py puts it where the app takes the rest of a division of rand().
+// scorched_geometry.py puts it where the app takes the rest of a division of rand().
 static int below(int count) {
     int chance = rand() % count;
     sprintf(chances + strlen(chances), " %d", chance);

@@ -14,14 +14,18 @@ pub trait Visit {
 }
 
 pub fn each(visit: &mut impl Visit) {
+    visit.visit::<oxiflipper_arkanoid::App>();
     visit.visit::<oxiflipper_asteroids::Asteroids>();
     visit.visit::<oxiflipper_barcode::Barcode>();
     visit.visit::<oxiflipper_bomberduck::Bomberduck>();
     visit.visit::<oxiflipper_counter::Counter>();
+    visit.visit::<oxiflipper_flappy_bird::App>();
     visit.visit::<oxiflipper_geometry_flip::GeometryFlip>();
     visit.visit::<oxiflipper_jetpack_joyride::JetpackJoyride>();
     visit.visit::<oxiflipper_qrcode::QrCode>();
     visit.visit::<oxiflipper_roots_of_life::RootsOfLife>();
     visit.visit::<oxiflipper_scorched_tanks::ScorchedTanks>();
+    visit.visit::<oxiflipper_t_rex_runner::App>();
     visit.visit::<oxiflipper_tetris::Tetris>();
+    visit.visit::<oxiflipper_yapinvaders::App>();
 }

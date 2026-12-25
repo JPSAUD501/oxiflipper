@@ -1582,17 +1582,42 @@ dependencies = [
 name = "oxiflipper-apps"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-arkanoid",
  "oxiflipper-asteroids",
  "oxiflipper-barcode",
  "oxiflipper-bomberduck",
  "oxiflipper-counter",
+ "oxiflipper-flappy-bird",
  "oxiflipper-geometry-flip",
  "oxiflipper-jetpack-joyride",
  "oxiflipper-kit",
  "oxiflipper-qrcode",
  "oxiflipper-roots-of-life",
  "oxiflipper-scorched-tanks",
+ "oxiflipper-t-rex-runner",
  "oxiflipper-tetris",
+ "oxiflipper-yapinvaders",
+]
+
+[[package]]
+name = "oxiflipper-arcade"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+]
+
+[[package]]
+name = "oxiflipper-arkanoid"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-arcade",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -1750,6 +1775,17 @@ dependencies = [
  "oxiflipper-infrared",
  "oxiflipper-signal",
  "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-flappy-bird"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-arcade",
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
@@ -2068,6 +2104,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-t-rex-runner"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-arcade",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-tetris"
 version = "0.1.0"
 dependencies = [
@@ -2105,6 +2153,18 @@ name = "oxiflipper-ui"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+]
+
+[[package]]
+name = "oxiflipper-yapinvaders"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-arcade",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
