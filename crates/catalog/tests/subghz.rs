@@ -3,7 +3,9 @@
 //! The signals under 1 GHz with keys and with a program. What a work finds is said by the test, and what does the work
 //! has its own in `crates/pretend`.
 
-use oxiflipper_area_subghz::{Found, Heard, How, Kind, Modulation, Opened, Sending, Strongest, Work};
+use oxiflipper_area_subghz::{
+    Found, Heard, How, Kind, Model, Modulation, Numbers, Opened, Sending, Strongest, What, Work,
+};
 use oxiflipper_catalog::{self as catalog, System};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::Barred;
@@ -33,6 +35,10 @@ struct Air {
     sent: Vec<(How, By)>,
     /// Who let the repeater begin.
     repeats: Vec<By>,
+    /// The numbers of the next new remote. Without them the card does not have what its maker needs.
+    dice: Option<Numbers>,
+    /// What got a name.
+    made: Vec<(Model, Numbers, String)>,
     /// So many signals are left from the last time.
     on_card: u8,
     /// What the next sending says before it fails.
@@ -80,6 +86,13 @@ impl Air {
                 return self.going = Some(order);
             }
             Work::Listen(_) | Work::RecordTo { .. } | Work::Find(_) => return self.going = Some(order),
+            Work::Roll(_) => match self.dice {
+                Some(numbers) => tell(Told::Found(catalog::Found::Subghz(Found::Rolled(numbers)))),
+                None => return tell(Told::Over(Ending::Failed(ProblemCode::Unsupported))),
+            },
+            Work::Save { what: What::New { model, numbers }, name } => {
+                self.made.push((*model, *numbers, name.as_str().to_owned()));
+            }
             Work::LookBack => {
                 let waiting = Found::Waiting { heard: self.on_card, has_recording: false };
                 tell(Told::Found(catalog::Found::Subghz(waiting)));
@@ -235,6 +248,49 @@ fn a_frequency_that_is_found_is_the_one_to_listen_on() {
         panic!("it does not listen")
     };
     assert_eq!((how.setting.frequency, how.hop), (433_657_000, None));
+}
+
+#[test]
+fn a_new_remote_has_the_numbers_that_the_person_sees_and_is_saved_with_its_name() {
+    let mut port = Port::open("subghz.new.brand", None);
+    let press = |port: &mut Port, keys: &[Key]| keys.iter().for_each(|key| port.press_for(*key, 50));
+    // CAME is the eighth, and the hand took over with a key that went to the last one.
+    press(&mut port, &[Key::Down; 8]);
+    press(&mut port, &[Key::Ok]);
+    assert_eq!((port.device.screen().as_str(), port.rows()), ("subghz.new.kind", 9));
+
+    // The last row looks for the frequency of an old remote, and comes back to the kind that has it.
+    press(&mut port, &[Key::Up, Key::Ok]);
+    assert_eq!(port.device.screen(), "subghz.analyzer");
+    port.find(Found::Frequency(Strongest { hertz: 868_340_000, strength: Strength(-500) }));
+    port.wait(1_000);
+    press(&mut port, &[Key::Ok]);
+    assert_eq!(port.device.screen(), "subghz.new.kind");
+
+    // The card does not have what this maker needs, which is known before anybody thinks of a name.
+    press(&mut port, &[Key::Ok]);
+    assert_eq!(port.device.screen(), "subghz.new.no-keys");
+    port.wait(1_000);
+    press(&mut port, &[Key::Back]);
+    assert_eq!(port.device.screen(), "subghz.new.kind");
+
+    let dice = Numbers { first: 0x120, ..Numbers::default() };
+    port.air.dice = Some(dice);
+    press(&mut port, &[Key::Ok]);
+    assert_eq!(port.device.screen(), "subghz.name");
+    press(&mut port, &[Key::Up, Key::Ok, Key::Ok]);
+    assert_eq!(port.device.screen(), "subghz.new.number");
+    // Another digit in the place of the last one.
+    press(&mut port, &[Key::Left, Key::Ok, Key::Right, Key::Right, Key::Ok, Key::Left, Key::Left, Key::Down, Key::Ok]);
+    assert_eq!(port.device.screen(), "subghz.new.numbers");
+    press(&mut port, &[Key::Up, Key::Ok, Key::Down]);
+    assert_eq!(port.device.screen(), "subghz.name");
+    assert!(port.air.made.is_empty(), "nothing is on the card before it has a name");
+    press(&mut port, &[Key::Ok]);
+    let [(model, numbers, name)] = &port.air.made[..] else { panic!("{:?}", port.air.made) };
+    assert_eq!((model.brand().name(), model.recipe().frequency), ("CAME", 868_350_000));
+    assert_eq!((*numbers, name.as_str()), (Numbers { first: 0x121, ..dice }, "Garage"));
+    assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.gate", 0), "to make it sends nothing");
 }
 
 #[test]
