@@ -16,6 +16,7 @@ mod guests;
 mod lock;
 mod look;
 pub mod options;
+pub mod sdcard;
 pub mod settings;
 mod shell;
 mod shown;

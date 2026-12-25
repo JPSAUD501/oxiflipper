@@ -1452,7 +1452,8 @@ pub(crate) const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::Refused
         | ProblemCode::Invalid
         | ProblemCode::StoppedByPerson
-        | ProblemCode::Region => ProblemRetry::Never,
+        | ProblemCode::Damaged
+        | ProblemCode::Region =>ProblemRetry::Never,
         ProblemCode::NotAnswered
         | ProblemCode::Busy
         | ProblemCode::Stopped
@@ -1465,6 +1466,11 @@ pub(crate) const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::Exists
         | ProblemCode::Changed
         | ProblemCode::NoCard
+        | ProblemCode::CardNotRead
+        | ProblemCode::CardLocked
+        | ProblemCode::CardBlocked
+        | ProblemCode::Protected
+        | ProblemCode::FolderFull
         | ProblemCode::Full => ProblemRetry::AfterChange,
     };
     Problem { code, retry, job: 0 }
