@@ -23,7 +23,22 @@ macro_rules! steps {
             $($(#[$note])* $name),*
         }
 
-        const STEPS: &[(Step, u8)] = &[$((Step::$name, $size)),*];
+        /// The number of each step.
+        #[expect(non_upper_case_globals)]
+        mod byte {
+            $(pub const $name: u8 = super::Step::$name as u8;)*
+        }
+
+        const SIZES: &[u8] = &[$($size),*];
+
+        impl Step {
+            pub fn from_byte(byte: u8) -> Self {
+                match byte {
+                    $(byte::$name => Self::$name,)*
+                    _ => Self::End,
+                }
+            }
+        }
 
         /// How many values each step takes off the stack, and how many it puts there.
         #[cfg(test)]
@@ -301,13 +316,9 @@ pub(crate) const IS_CONSTANT: u8 = 1;
 pub(crate) const IS_HIDDEN: u8 = 2;
 
 impl Step {
-    pub fn from_byte(byte: u8) -> Self {
-        STEPS.get(byte as usize).map_or(Self::End, |step| step.0)
-    }
-
     /// The bytes after the step, without those of a text or of the names of a file.
     pub fn size(self) -> usize {
-        STEPS.get(self as usize).map_or(0, |step| step.1 as usize)
+        SIZES.get(self as usize).map_or(0, |size| *size as usize)
     }
 
     /// The bytes that come after those, by the two halves behind the step.

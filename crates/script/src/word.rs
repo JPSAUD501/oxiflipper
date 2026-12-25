@@ -3,6 +3,8 @@
 //! The names that the engine knows by heart. A script finds a method, a global function or the answer of `typeof` here,
 //! so none of them takes memory of the script.
 
+use crate::table::{Table, table};
+
 macro_rules! words {
     ($($name:ident $text:literal)*) => {
         #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Debug)]
@@ -11,7 +13,22 @@ macro_rules! words {
             $($name),*
         }
 
-        const WORDS: &[(&str, Word)] = &[$(($text, Word::$name)),*];
+        /// The number of each word.
+        #[expect(non_upper_case_globals)]
+        mod index {
+            $(pub const $name: u32 = super::Word::$name as u32;)*
+        }
+
+        static TEXTS: Table = table!($($text)*);
+
+        impl Word {
+            pub fn from_index(index: u32) -> Self {
+                match index {
+                    $(index::$name => Self::$name,)*
+                    _ => Self::Undefined,
+                }
+            }
+        }
     };
 }
 
@@ -94,16 +111,12 @@ words! {
 }
 
 impl Word {
-    pub fn from_index(index: u32) -> Self {
-        WORDS.get(index as usize).map_or(Self::Undefined, |word| word.1)
-    }
-
     pub fn text(self) -> &'static str {
-        WORDS.get(self as usize).map_or("", |word| word.0)
+        TEXTS.text(self as usize)
     }
 
     pub fn find(text: &[u8]) -> Option<Self> {
-        WORDS.iter().find(|word| word.0.as_bytes() == text).map(|word| word.1)
+        TEXTS.find(text).map(|index| Self::from_index(index as u32))
     }
 
     /// Whether a script finds it without an object.

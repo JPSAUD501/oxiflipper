@@ -9,7 +9,8 @@ use core::cell::Cell;
 
 use crate::fault::{Fault, Raised};
 use crate::machine::Machine;
-use crate::memory::{End, Root, Shape, WORD};
+use crate::memory::{Root, Shape, WORD};
+use crate::number;
 use crate::value::{Kind, Tag, Value};
 
 /// The members of a module or of an object. They are part of the program, so a script pays no memory for them.
@@ -253,7 +254,7 @@ impl Argument for i32 {
     /// Cuts a fraction off.
     fn read(values: &dyn Values, value: Value) -> Option<Self> {
         let number = values.number(value)?;
-        i32::try_from(number as i64).ok().filter(|_| !number.is_nan())
+        i32::try_from(number::whole(number)).ok().filter(|_| !number.is_nan())
     }
 }
 
@@ -263,7 +264,7 @@ impl Argument for u32 {
     /// Cuts a fraction off.
     fn read(values: &dyn Values, value: Value) -> Option<Self> {
         let number = values.number(value)?;
-        u32::try_from(number as i64).ok().filter(|_| !number.is_nan())
+        u32::try_from(number::whole(number)).ok().filter(|_| !number.is_nan())
     }
 }
 
@@ -541,23 +542,22 @@ impl Machine<'_> {
 
     pub fn attempt<T>(&mut self, act: impl FnOnce(&mut Self) -> Result<T, Raised>) -> Result<T, Fault> {
         self.memory.begin_whole();
-        let depth = self.memory.depth;
-        let result = act(self).map_err(|Raised| match self.memory.end() {
-            End::Wrong(fault) => fault,
-            End::Lack(_) | End::Again => Fault::Memory,
-        });
-        self.memory.task.end();
-        self.memory.depth = depth;
-        result
+        let result = act(self);
+        self.memory.end_whole(result)
     }
 
     /// Makes a value for the host, and holds it until code of the script runs again.
     fn make(&mut self, make: impl FnOnce(&mut Self) -> Result<Value, Raised>) -> Result<Value, Fault> {
-        self.attempt(|machine| {
-            let value = make(machine)?;
-            machine.hold(value)?;
-            Ok(value)
-        })
+        self.memory.begin_whole();
+        let made = make(self);
+        self.made(made)
+    }
+
+    /// The part of it that is the same for everything that is made, so that it is there once.
+    #[inline(never)]
+    fn made(&mut self, made: Result<Value, Raised>) -> Result<Value, Fault> {
+        let held = made.and_then(|value| self.hold(value).map(|()| value));
+        self.memory.end_whole(held)
     }
 
     fn hold(&mut self, value: Value) -> Result<(), Raised> {

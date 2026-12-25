@@ -393,6 +393,17 @@ impl<'m> Memory<'m> {
         self.is_clean = false;
     }
 
+    /// It is done, or left as if it never began.
+    pub fn end_whole<T>(&mut self, result: Result<T, Raised>) -> Result<T, Fault> {
+        let result = result.map_err(|Raised| match self.end() {
+            End::Wrong(fault) => fault,
+            End::Lack(_) | End::Again => Fault::Memory,
+        });
+        self.task.end();
+        self.depth = self.begun;
+        result
+    }
+
     /// Gives up, because so many words more do not fit.
     pub fn lack(&self, words: usize) -> Raised {
         self.fault.set(Fault::Memory);

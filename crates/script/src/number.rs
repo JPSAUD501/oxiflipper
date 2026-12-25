@@ -249,8 +249,9 @@ impl Digits {
             digits.put_text(b"nan");
             return digits;
         }
-        if size < 9.2e18 && size as u64 as f64 == size {
-            return Self::whole(number as i64, 10);
+        let whole = whole(number);
+        if size < 9.2e18 && whole as f64 == number {
+            return Self::whole(whole, 10);
         }
         if size == f64::INFINITY {
             digits.put_text(b"inf");
@@ -287,9 +288,9 @@ impl Digits {
     /// Rounds like the printf of the Flipper: up from the middle, and from the middle to an even digit, but never to 0.
     fn put_fraction(&mut self, number: f64, mut places: u32, trim: bool) {
         let one = ten_to(places);
-        let mut whole = number as u64;
+        let mut whole = self::whole(number) as u64;
         let scaled = (number - whole as f64) * one;
-        let mut part = scaled as u64;
+        let mut part = self::whole(scaled) as u64;
         let rest = scaled - part as f64;
         if rest > 0.5 || rest == 0.5 && (part == 0 || part & 1 == 1) {
             part += 1;
@@ -331,7 +332,7 @@ fn scientific(number: f64) -> (f64, i32) {
 }
 
 /// The same as `as i64`. This core has no `f64` in hardware and the library compares the number three times first, which is
-/// long for a list with thousands of numbers.
+/// long, and takes as much code as this at every place where it is done.
 pub(crate) fn whole(number: f64) -> i64 {
     let bits = number.to_bits();
     let power = ((bits >> 52) as i32 & 0x7ff) - 1075;

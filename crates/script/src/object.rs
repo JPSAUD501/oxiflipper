@@ -341,13 +341,17 @@ impl Machine<'_> {
     // Making values.
 
     pub fn new_number(&mut self, number: f64) -> Result<Value, Raised> {
-        let whole = number as i64;
-        if whole as f64 == number && Value::fits(whole) {
+        let whole = number::whole(number);
+        if Value::fits(whole) && whole as f64 == number {
             return Ok(Value::int(whole as i32));
         }
         let block = self.memory.allocate(Shape::Number, 8)?;
         self.memory.bytes_mut(block).copy_from_slice(&number.to_le_bytes());
         Ok(Value::block(block))
+    }
+
+    pub fn new_whole(&mut self, number: i64) -> Result<Value, Raised> {
+        if Value::fits(number) { Ok(Value::int(number as i32)) } else { self.new_number(number as f64) }
     }
 
     pub fn new_object(&mut self, parent: Value) -> Result<Value, Raised> {
@@ -428,11 +432,10 @@ impl Machine<'_> {
 
     /// The key of a member of a value. The elements of a view have whole numbers, and a fraction is cut off.
     pub fn key_for(&mut self, value: Value, key: Value) -> Result<Value, Raised> {
-        match self.number(key) {
-            Some(number) if self.kind(value) == Kind::View => {
-                Ok(Value::int((number as i32).clamp(-1, HANDLE_MAX as i32)))
-            }
-            _ => self.key(key),
+        if self.kind(value) == Kind::View && self.kind(key) == Kind::Number {
+            Ok(Value::int(self.whole(key).clamp(-1, HANDLE_MAX as i64) as i32))
+        } else {
+            self.key(key)
         }
     }
 
@@ -942,7 +945,7 @@ impl Machine<'_> {
             Some(&[a, b, c, d]) => u32::from_le_bytes([a, b, c, d]) as i64,
             _ => return Ok(Value::UNDEFINED),
         };
-        self.new_number(number as f64)
+        self.new_whole(number)
     }
 
     pub fn write_element(&mut self, view: u16, index: usize, value: Value) -> Result<(), Raised> {
@@ -976,8 +979,8 @@ impl Machine<'_> {
         Ok(())
     }
 
-    /// What a view keeps of a value.
-    fn whole(&self, value: Value) -> i64 {
+    /// A number without its fraction, and what a view keeps of a value that is none.
+    pub fn whole(&self, value: Value) -> i64 {
         match (value.as_int(), value.as_block()) {
             (Some(number), _) => number as i64,
             (_, Some(block)) => self.memory.number(block).map_or(0, number::whole),

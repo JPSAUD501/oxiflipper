@@ -1043,7 +1043,9 @@ impl<'m> Machine<'m> {
         let at = self.pc + 1;
         let step = Step::from_byte(self.memory.code_byte(self.pc));
         self.pc = at + step.size();
+        // What it needs from the bytes behind it: the first two as one number, or only the first one.
         let half = self.memory.code_half(at);
+        let byte = half as u8;
         let name = name_value(half, self.unit);
         match step {
             Step::End => {
@@ -1053,7 +1055,7 @@ impl<'m> Machine<'m> {
             Step::Text => self.pc += self.memory.code_half(at + 2) as usize,
             Step::Line | Step::Lines => {}
             Step::Body => {
-                let count = self.memory.code_byte(at + 1) as usize;
+                let count = (half >> 8) as usize;
                 self.memory.need(count + HEADROOM)?;
                 for _ in 0..count {
                     self.memory.push(Value::UNDEFINED);
@@ -1086,7 +1088,7 @@ impl<'m> Machine<'m> {
                 let this = self.this();
                 self.memory.push(this);
             }
-            Step::Byte => self.memory.push(Value::int(self.memory.code_byte(at) as i32)),
+            Step::Byte => self.memory.push(Value::int(byte as i32)),
             Step::Whole => {
                 let bytes = self.memory.code(at, 4).try_into().unwrap_or_default();
                 self.memory.push(Value::int(i32::from_le_bytes(bytes)));
@@ -1099,21 +1101,21 @@ impl<'m> Machine<'m> {
             Step::Literal => self.memory.push(name),
 
             Step::Local => {
-                self.memory.push(self.memory.stack(self.frame + LOCALS + self.memory.code_byte(at) as usize));
+                self.memory.push(self.memory.stack(self.frame + LOCALS + byte as usize));
             }
             Step::SetLocal => {
-                let place = self.frame + LOCALS + self.memory.code_byte(at) as usize;
+                let place = self.frame + LOCALS + byte as usize;
                 self.memory.set_stack(place, self.below(0));
             }
             Step::Argument => {
-                let value = self.memory.stack(self.argument_place(self.memory.code_byte(at)));
+                let value = self.memory.stack(self.argument_place(byte));
                 self.memory.push(if value == Value::EMPTY { Value::UNDEFINED } else { value });
             }
             Step::SetArgument => {
-                self.memory.set_stack(self.argument_place(self.memory.code_byte(at)), self.below(0));
+                self.memory.set_stack(self.argument_place(byte), self.below(0));
             }
             Step::Outer | Step::SetOuter => {
-                let scope = self.outer(self.memory.code_byte(at));
+                let scope = self.outer(byte);
                 let index = 1 + self.memory.code_half(at + 1) as usize;
                 if step == Step::Outer {
                     self.memory.push(self.memory.get(scope, index));
@@ -1150,7 +1152,7 @@ impl<'m> Machine<'m> {
             }
             Step::Itself => self.memory.push(self.function(self.frame)),
             Step::Blank => {
-                let place = self.frame + LOCALS + self.memory.code_byte(at) as usize;
+                let place = self.frame + LOCALS + byte as usize;
                 self.memory.set_stack(place, Value::EMPTY);
             }
             Step::Check => {
@@ -1164,7 +1166,7 @@ impl<'m> Machine<'m> {
                 self.set_scope(Value::block(scope));
             }
             Step::Leave => {
-                let scope = self.outer(self.memory.code_byte(at) - 1);
+                let scope = self.outer(byte - 1);
                 self.set_scope(self.memory.get(scope, 0));
             }
             Step::Renew => {
@@ -1174,13 +1176,13 @@ impl<'m> Machine<'m> {
                 self.set_scope(Value::block(new));
             }
             Step::Given => {
-                let value = self.memory.stack(self.argument_place(self.memory.code_byte(at)));
+                let value = self.memory.stack(self.argument_place(byte));
                 if value != Value::EMPTY && value != Value::UNDEFINED {
                     self.pc = self.memory.code_half(at + 1) as usize;
                 }
             }
             Step::Rest => {
-                let first = self.argument_place(self.memory.code_byte(at));
+                let first = self.argument_place(byte);
                 // Those that the caller left out are the last ones.
                 let mut end = self.frame;
                 while end > first && self.memory.stack(end - 1) == Value::EMPTY {
@@ -1232,10 +1234,9 @@ impl<'m> Machine<'m> {
             }
             Step::Count | Step::BitNot if self.converts(1) => self.pc = at - 1,
             Step::Count => {
-                let count = Count::from_byte(self.memory.code_byte(at));
+                let count = Count::from_byte(byte);
                 let old = self.below(0);
-                let number = self.number(old).ok_or_else(|| self.memory.raise(Fault::MixedKinds))?;
-                let new = self.new_number(number + if count.down { -1.0 } else { 1.0 })?;
+                let new = self.calculate(if count.down { Step::Subtract } else { Step::Add }, old, Value::int(1))?;
                 self.memory.push(new);
                 for index in 1..=count.below as usize {
                     self.set_below(index, self.below(index + 1));
@@ -1250,8 +1251,11 @@ impl<'m> Machine<'m> {
             }
             Step::Not => self.set_below(0, Value::bool(!self.is_true(self.below(0)))),
             Step::BitNot => {
-                let number = self.number(self.below(0)).ok_or_else(|| self.memory.raise(Fault::MixedKinds))?;
-                let value = self.new_number(!(number as i64) as f64)?;
+                let value = self.below(0);
+                if self.kind(value) != Kind::Number {
+                    return Err(self.memory.raise(Fault::MixedKinds));
+                }
+                let value = self.new_whole(!self.whole(value))?;
                 self.set_below(0, value);
             }
             Step::Typeof => self.set_below(0, Value::known(self.type_word(self.below(0)))),
@@ -1267,24 +1271,13 @@ impl<'m> Machine<'m> {
             | Step::ShiftRightZero
             | Step::BitAnd
             | Step::BitXor
-            | Step::BitOr
-                if self.converts(2) =>
-            {
-                self.pc = at - 1;
-            }
-            Step::Add
-            | Step::Multiply
-            | Step::Divide
-            | Step::Remainder
-            | Step::Subtract
-            | Step::ShiftLeft
-            | Step::ShiftRight
-            | Step::ShiftRightZero
-            | Step::BitAnd
-            | Step::BitXor
             | Step::BitOr => {
-                let value = self.calculate(step, self.below(1), self.below(0))?;
-                self.replace(2, value);
+                if self.converts(2) {
+                    self.pc = at - 1;
+                } else {
+                    let value = self.calculate(step, self.below(1), self.below(0))?;
+                    self.replace(2, value);
+                }
             }
             Step::Less | Step::LessEqual | Step::Greater | Step::GreaterEqual | Step::Equal | Step::NotEqual => {
                 let value = Value::bool(self.compare(step, self.below(1), self.below(0))?);
@@ -1320,8 +1313,8 @@ impl<'m> Machine<'m> {
                 self.memory.push(self.below(0));
                 self.set_below(1, Value::UNDEFINED);
             }
-            Step::Call => return self.call(Call { count: self.memory.code_byte(at) as usize, flags: 0 }),
-            Step::New => self.construct(self.memory.code_byte(at) as usize)?,
+            Step::Call => return self.call(Call { count: byte as usize, flags: 0 }),
+            Step::New => self.construct(byte as usize)?,
             Step::Return => {
                 let value = self.below(0);
                 return Ok(self.leave(value));
@@ -1408,7 +1401,7 @@ impl<'m> Machine<'m> {
             }
 
             Step::Misplaced => {
-                return Err(self.memory.raise(match self.memory.code_byte(at) {
+                return Err(self.memory.raise(match byte {
                     0 => Fault::MisplacedBreak,
                     1 => Fault::MisplacedContinue,
                     _ => Fault::MisplacedReturn,
@@ -1449,6 +1442,7 @@ impl<'m> Machine<'m> {
 
     pub fn is_true(&self, value: Value) -> bool {
         match value.tag() {
+            Tag::Int(number) => number != 0,
             Tag::Constant(word) => word == Word::True,
             Tag::Known(word) => word != Word::Empty,
             Tag::Text(_) => true,
@@ -1460,46 +1454,42 @@ impl<'m> Machine<'m> {
         if step == Step::Add && self.text(left).is_some() && self.text(right).is_some() {
             return self.join(left, right);
         }
-        if let (Some(left), Some(right)) = (left.as_int(), right.as_int()) {
-            // The common case, without the library for `f64`: this core has none in hardware.
-            let (left, right) = (left as i64, right as i64);
+        // This core has no `f64` in hardware, so two whole numbers go without the library for it where they can.
+        if step == Step::Divide || left.as_int().is_none() || right.as_int().is_none() {
+            let (Some(left), Some(right)) = (self.number(left), self.number(right)) else {
+                return Err(self.memory.raise(Fault::MixedKinds));
+            };
             let number = match step {
                 Step::Add => Some(left + right),
                 Step::Subtract => Some(left - right),
                 Step::Multiply => Some(left * right),
+                Step::Divide => Some(if right == 0.0 { f64::NAN } else { left / right }),
                 _ => None,
             };
             if let Some(number) = number {
-                return if Value::fits(number) {
-                    Ok(Value::int(number as i32))
-                } else {
-                    self.new_number(number as f64)
-                };
+                return self.new_number(number);
             }
         }
-        let (Some(left), Some(right)) = (self.number(left), self.number(right)) else {
-            return Err(self.memory.raise(Fault::MixedKinds));
-        };
-        let whole = (left as i64, right as i64);
-        self.new_number(match step {
+        let (left, right) = (self.whole(left), self.whole(right));
+        self.new_whole(match step {
             Step::Add => left + right,
             Step::Subtract => left - right,
             Step::Multiply => left * right,
-            Step::Divide if right == 0.0 => f64::NAN,
-            Step::Divide => left / right,
-            Step::Remainder if whole.1 == 0 => f64::NAN,
-            Step::Remainder => whole.0.wrapping_rem(whole.1) as f64,
-            Step::ShiftLeft => whole.0.wrapping_shl(whole.1 as u32) as f64,
-            Step::ShiftRight => whole.0.wrapping_shr(whole.1 as u32) as f64,
-            Step::ShiftRightZero => (whole.0 as u32).wrapping_shr(whole.1 as u32) as f64,
-            Step::BitAnd => (whole.0 & whole.1) as f64,
-            Step::BitXor => (whole.0 ^ whole.1) as f64,
-            _ => (whole.0 | whole.1) as f64,
+            Step::Remainder if right == 0 => return self.new_number(f64::NAN),
+            Step::Remainder => left.wrapping_rem(right),
+            Step::ShiftLeft => left.wrapping_shl(right as u32),
+            Step::ShiftRight => left.wrapping_shr(right as u32),
+            Step::ShiftRightZero => (left as u32).wrapping_shr(right as u32) as i64,
+            Step::BitAnd => left & right,
+            Step::BitXor => left ^ right,
+            _ => left | right,
         })
     }
 
     fn compare(&self, step: Step, left: Value, right: Value) -> Result<bool, Raised> {
-        let order = if let (Some(left), Some(right)) = (self.number(left), self.number(right)) {
+        let order = if let (Some(left), Some(right)) = (left.as_int(), right.as_int()) {
+            Some(left.cmp(&right))
+        } else if let (Some(left), Some(right)) = (self.number(left), self.number(right)) {
             left.partial_cmp(&right)
         } else if left == right && matches!(step, Step::Equal | Step::NotEqual) {
             Some(Ordering::Equal)

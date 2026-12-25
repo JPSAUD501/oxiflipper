@@ -46,13 +46,17 @@ impl Short {
         }
     }
 
-    /// Whole letters only.
+    /// Whole letters only: the last one goes when it has fewer bytes than its first one says.
     fn text(&self) -> &[u8] {
         let text = self.bytes.get(..self.length).unwrap_or_default();
-        match core::str::from_utf8(text) {
-            Err(error) if error.error_len().is_none() => text.get(..error.valid_up_to()).unwrap_or_default(),
-            _ => text,
-        }
+        let last = text.iter().rposition(|byte| byte & 0xc0 != 0x80).unwrap_or(0);
+        let bytes = match text.get(last) {
+            Some(0xf0..) => 4,
+            Some(0xe0..) => 3,
+            Some(0xc0..) => 2,
+            _ => 1,
+        };
+        if text.len() < last + bytes { text.get(..last).unwrap_or_default() } else { text }
     }
 }
 
@@ -117,24 +121,21 @@ impl Machine<'_> {
         fault.explain(self.text(subject).unwrap_or_default(), &mut |text| message.add(text));
         let message = self.new_text(message.text())?;
         let trace = self.new_trace(Some(fault), subject)?;
-        self.new_error(fault.kind(), trace, [(Word::Message, message)])
+        self.new_error(fault.kind(), trace, &[(Word::Message, message)])
     }
 
     /// An error with those of the fields that have a value.
-    fn new_error<const N: usize>(
-        &mut self,
-        kind: Word,
-        trace: Value,
-        fields: [(Word, Value); N],
-    ) -> Result<Value, Raised> {
+    fn new_error(&mut self, kind: Word, trace: Value, fields: &[(Word, Value)]) -> Result<Value, Raised> {
         let count = fields.iter().filter(|field| field.1 != Value::UNDEFINED).count();
         let block = self.memory.allocate(Shape::Object, (1 + 2 * (1 + count)) * WORD)?;
         self.memory.set(block, 0, Value::prototype(kind));
-        let fields = fields.into_iter().filter(|field| field.1 != Value::UNDEFINED);
-        let fields = fields.map(|(name, value)| (Value::known(name), value));
-        for (index, (key, value)) in [(TRACE, trace)].into_iter().chain(fields).enumerate() {
-            self.memory.set(block, 1 + 2 * index, key);
-            self.memory.set(block, 2 + 2 * index, value);
+        self.memory.set(block, 1, TRACE);
+        self.memory.set(block, 2, trace);
+        let mut at = 3;
+        for &(name, value) in fields.iter().filter(|field| field.1 != Value::UNDEFINED) {
+            self.memory.set(block, at, Value::known(name));
+            self.memory.set(block, at + 1, value);
+            at += 2;
         }
         Ok(Value::block(block))
     }
@@ -155,7 +156,7 @@ impl Machine<'_> {
         };
         let message = if message == Value::UNDEFINED { message } else { self.text_from(message)? };
         let trace = self.new_trace(None, Value::UNDEFINED)?;
-        self.new_error(kind, trace, [(Word::Message, message), (Word::Cause, cause), (Word::Errors, errors)])
+        self.new_error(kind, trace, &[(Word::Message, message), (Word::Cause, cause), (Word::Errors, errors)])
     }
 
     /// What an error has from the prototype of its kind.

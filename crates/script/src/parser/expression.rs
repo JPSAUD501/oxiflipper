@@ -10,6 +10,7 @@ use super::statement::START as START_OF_STATEMENT;
 use super::*;
 use crate::code::{EMPTY_NAME, Function};
 use crate::fault::Missing;
+use crate::number;
 
 // What a list, an object or a bracket can be.
 /// Not names that are declared, because there is a field in it.
@@ -220,8 +221,8 @@ impl Parser<'_> {
     }
 
     fn emit_number(&mut self, memory: &mut Memory, number: f64) -> Result<(), Raised> {
-        let whole = number as i64;
-        if whole as f64 != number || !Value::fits(whole) {
+        let whole = number::whole(number);
+        if !Value::fits(whole) || whole as f64 != number {
             self.writer.step(memory, self.before, Step::Float, &number.to_le_bytes())
         } else if let Ok(byte) = u8::try_from(whole) {
             self.emit_byte(memory, Step::Byte, byte)
@@ -418,12 +419,7 @@ impl Parser<'_> {
                 self.emit(memory, Step::This)?;
                 return Ok(Next::Done);
             }
-            Token::Keyword(Keyword::Constant(value)) => {
-                let step = match value {
-                    Value::TRUE => Step::True,
-                    Value::FALSE => Step::False,
-                    _ => Step::Null,
-                };
+            Token::Keyword(Keyword::Constant(step)) => {
                 self.emit(memory, step)?;
                 return Ok(Next::Done);
             }

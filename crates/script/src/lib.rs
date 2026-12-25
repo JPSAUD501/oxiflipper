@@ -56,6 +56,7 @@ mod parser;
 mod reader;
 mod script;
 mod state;
+mod table;
 mod task;
 mod value;
 mod word;

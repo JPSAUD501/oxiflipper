@@ -121,7 +121,7 @@ impl Task {
     /// Counts what a step does for longer than most steps take. One is a word that is looked at, a field that is compared,
     /// or some bytes that are read: up to about 75 instructions of the chip.
     pub fn add_work(&self, work: usize) {
-        self.work.set(self.work.get().saturating_add(work as u32));
+        self.work.set(self.work.get() + work as u32);
     }
 
     /// What the next task came to, if it is over.

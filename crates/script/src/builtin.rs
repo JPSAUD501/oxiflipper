@@ -41,7 +41,7 @@ impl Machine<'_> {
     }
 
     fn number_argument(&self, call: Call, index: usize) -> Result<i64, Raised> {
-        Ok(self.number(self.wanted(call, index, Kind::Number)?).unwrap_or(0.0) as i64)
+        Ok(self.whole(self.wanted(call, index, Kind::Number)?))
     }
 
     fn number_or(&self, call: Call, index: usize, default: i64) -> Result<i64, Raised> {
@@ -88,7 +88,7 @@ impl Machine<'_> {
                 let (is_negative, base, digits) = number::int_head(after(start), base.clamp(0, 36) as u32);
                 // Zeros say nothing, and a text can have thousands of them.
                 let start = self.skip(text, start + digits, |byte| byte == b'0')?;
-                self.new_number(number::int_digits(after(start), base, is_negative) as f64)
+                self.new_whole(number::int_digits(after(start), base, is_negative) as i64)
             }
 
             Word::ArrayBuffer => {
@@ -140,9 +140,9 @@ impl Machine<'_> {
                     10 => Digits::exact(number),
                     // A negative number is shown as the 32 bits that hold it.
                     2..=36 if (i32::MIN as f64..0.0).contains(&number) => {
-                        Digits::whole(number as i32 as u32 as i64, base as u32)
+                        Digits::whole(self.whole(this) as u32 as i64, base as u32)
                     }
-                    2..=36 => Digits::whole(number as i64, base as u32),
+                    2..=36 => Digits::whole(self.whole(this), base as u32),
                     _ => return Ok(Value::known(Word::Empty)),
                 };
                 self.new_text(digits.text())
