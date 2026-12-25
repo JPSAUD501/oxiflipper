@@ -83,7 +83,7 @@ MOMENTUM_SOURCES := \
 
 # Readers and cards, and the drivers of the radios, each with a radio of our own in the file of its name. A piece has only
 # the doors in its `_DOORS`, and without them one, `answer_` and its name, so that another radio can be beside this one.
-RADIOS := nfc_base nfc_chip nfc_felica nfc_ultralight cc1101
+RADIOS := nfc_base nfc_cards nfc_chip nfc_felica nfc_ultralight cc1101
 nfc_base_DOORS := nfc_base nfc_desfire
 doors = $(or $($(1)_DOORS),$(1))
 both_sides = $(patsubst $(MOMENTUM)/%.c, $(OBJECTS)/theirs/%.o, $(foreach side, poller poller_i listener listener_i, \
@@ -102,6 +102,15 @@ NDEF := $(patsubst %, $(OBJECTS)/ndef/ndef_of_%.o, ultralight classic slix type_
 nfc_ultralight_PARTS := $(NDEF) $(foreach family, iso14443_3a mf_ultralight type_4_tag ntag4xx mf_desfire, \
 	$(call both_sides,$(family))) $(patsubst %, $(OBJECTS)/theirs/%.o, lib/nfc/helpers/nxp_native_command \
 	lib/toolbox/pretty_format applications/main/nfc/helpers/mf_ultralight_auth)
+
+# The plugins that explain a card have no radio. They are a piece because the settings of the language that they ask for are
+# only here.
+CARDS := applications/main/nfc/plugins/supported_cards
+nfc_cards_PARTS := $(patsubst %, $(OBJECTS)/theirs/%.o, lib/datetime/datetime applications/services/locale/locale \
+	applications/main/nfc/helpers/nfc_emv_parser $(addprefix $(CARDS)/, aic all_in_one clipper itso mykey myki opal \
+	sonicare trt ventra))
+$(nfc_cards_PARTS): THEIRS += $(addprefix -I$(MOMENTUM)/lib/, flipper_application bit_lib datetime)
+$(OBJECTS)/ours/src/nfc_cards.o: OURS += $(addprefix -I$(MOMENTUM)/lib/, flipper_application datetime)
 
 # The driver of the NFC chip, with a chip of our own in src/nfc_chip.c. It is a piece too, because it moves pins and
 # waits for them, and nothing else here has any.
