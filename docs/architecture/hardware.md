@@ -7,7 +7,7 @@ Unless it says otherwise, everything here was **Read** in Momentum at `mntm-012`
 ## Memory
 
 - **Flash: 860 KB for us, out of 1 MB.** The radio stack starts at `0x080D7000`. [`memory.x`](../../firmware/memory.x) ends there, so a firmware that is too big fails to link instead of failing on the device. A device with a different radio stack can have a different limit, so an installer has to read it from the option bytes (`SFSA`).
-- **RAM: 192 KB for us.** The remaining 64 KB is shared with the second core, and is not for general use.
+- **RAM: 192 KB for us.** The remaining 64 KB is shared with the second core, and is not for general use. [`second_core.rs`](../../firmware/src/second_core.rs) has the first 10 KB, where the two cores leave each other messages, and uses half of them. The light radio stack leaves us 18 KB there, the full one 10, and the extended one 2 (**Read** in the model of the [emulator](emulator.md)).
 - **One-time memory: 32 bytes at `0x1FFF7000`** say which board, display, case, region and name a device has. The factory changed the layout twice, and [`identity.rs`](../../crates/parts/src/identity.rs) reads all three. The second half of the newest one is written later, so it can be missing. We only read it.
 
 ## Clocks
@@ -53,6 +53,22 @@ This is a rule for our code, and nobody has seen on a chip whether it holds. An 
 
 The second core uses the flash, the clocks and the random numbers too. The chip has 32 hardware semaphores for that. ST's binary decides what each number means, so [`semaphore.rs`](../../firmware/src/semaphore.rs) has the ones of its `hsem_map.h`. Ask for one before touching what it stands for, even while the second core is off: whoever starts Bluetooth later will not know that you did not. We hold `Clock48` for good, so that the second core never turns off the 48 MHz that we use.
 
+**The flash is the one that both need all the time.** The radio reads its program from there, and nobody reads while something is erased or written. So [`flash.rs`](../../firmware/src/flash.rs) does what ST asks for (**Read** in AN5289, figure 10): it says before and after that it erases, looks for the two semaphores of the radio with the interrupts off, writes eight bytes or erases one page, and gives the turn back for at least a microsecond. Only pages between our program and the radio stack can be named, so no mistake reaches the stack.
+
+## The second core
+
+[`crates/second-core`](../../crates/second-core/src/lib.rs) decides what to say to it, [`second_core.rs`](../../firmware/src/second_core.rs) carries that, and [`bluetooth.rs`](../../firmware/src/bluetooth.rs) is what the rest of the firmware sees.
+
+- **We take its program as it is.** Nothing here installs, updates or removes one. It has to be the light or the full stack, 1.12.0 or later, as upstream asks. With another, or with none, everything but Bluetooth works, the keys too. With the extended one nobody can ask for a key either, because it leaves too little memory for the question. Below 1.20.0 the second core does not change the clocks for us, which the deep sleep has to know.
+- **It starts over between two roles.** A role is what others see: a device for phones, a keyboard, or nobody. ST has no command that takes a service away, so upstream starts the core over too. The answers that somebody waits for on its other channel, such as a key, come first.
+- **Nothing is in the air until somebody gives it a role,** and a beacon waits for one.
+- **It can stop by a mistake of its own,** and then answers nothing any more. It leaves a mark at the start of the shared memory (**Read** in AN5289), and we look for it every five seconds. There is no Bluetooth then until the device starts again. Upstream crashes on purpose.
+- **ST's installer can run in its place,** after an update that did not end. We say so and stay there. Upstream leaves it by itself, which restarts the whole chip.
+- **The installer writes 52 bytes about itself** where the radio stack writes 32 (**Read** in ST's `mbox_def.h`, and seen in the emulator).
+- **What nobody has seen on a chip,** in the order to look at it: that it starts and says 1.20.0. That a phone pairs, and pairs again after the role changed. That the root keys of an upstream `.bt.keys` and its devices are taken, because the bytes of the devices are ST's own and no document has them. That a page of the flash is written while a phone sends. Then the power and the pace that it really sends with, against a receiver.
+
+**[`run.py`](../../scripts/bluetooth-test/run.py) tests it,** with a phone and a computer that the script plays in the [emulator](emulator.md). Run it when anything here changes.
+
 ## Who is on each bus
 
 | Bus | Devices |
@@ -76,9 +92,9 @@ The second core uses the flash, the clocks and the random numbers too. The chip 
 | I2C1 | [`bus.rs`](../../firmware/src/bus.rs) |
 | LPTIM1 | `time.rs`, and nobody else gets it |
 | USB | Its driver |
-| IPCC | The driver of the second core |
-| Random numbers, AES1, public keys | One driver, which asks for the semaphore first |
-| The flash | Whoever writes it |
+| IPCC | `second_core.rs`. `bluetooth.rs` has its channels, and whoever needs the second core for something else asks it over `shared.rs` |
+| Random numbers, AES1, the flash | `shared.rs`, as [`random.rs`](../../firmware/src/random.rs), [`secrets.rs`](../../firmware/src/secrets.rs) and `flash.rs`. Each asks for its semaphore |
+| Public keys (PKA) | No driver |
 | The date, its alarm, the watchdog, the deep sleep of the core, and so the loop at the end of `main` | The services |
 | The memory protection of the core | Whoever runs an app |
 | The cycle counter | Everybody. The board starts it, and reading it changes nothing |

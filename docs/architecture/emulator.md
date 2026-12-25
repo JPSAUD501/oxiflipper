@@ -24,7 +24,9 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 | --- | --- |
 | Starting, clocks, interrupts, display, keys, crashes | Yes. Ours sleeps in `wfi`, and needs patch 3 for its keys to come in time. |
 | A clock on LPTIM1 | Yes, when it holds with patch 2 and without it, as ours does in its [test](hardware.md#lptim1-keeps-the-time). Not imitated are the time that the timer needs to take an alarm, and the tick between a match and its flag (**Read** in ST's errata ES0394, 2.11.3). |
-| The radio stack and the SD card | Momentum uses both there. Ours does not use them yet. |
+| The SD card | Momentum uses it there. Ours does not use it yet. |
+| Bluetooth | The order of what is said, and what a phone sees of it: a [test](hardware.md#the-second-core) finds the device, pairs and sends bytes. ST's stack is imitated and not run, from the same documents. It says yes to commands that it does not know, such as the tests of the radio and the list of paired devices. It keeps no content of a beacon, and has a format of its own for the paired devices. So a `.bt.keys` that goes from Momentum to ours and back proves what is around them, and not what ST writes there. |
+| The keys that nobody can read | How one is asked for and used. The factory's are not there: it has others in their place, and says what upstream expects for the ten blocks that it tries. |
 | How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. |
 | Limits in microseconds, noise, a radio in the air, contrast of the display | No. |
 

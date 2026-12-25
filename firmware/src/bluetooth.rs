@@ -76,6 +76,20 @@ pub enum Fault {
     SecondCore(second_core::Fault),
 }
 
+impl defmt::Format for Fault {
+    fn format(&self, to: defmt::Formatter) {
+        match self {
+            Self::NoStack => defmt::write!(to, "nothing is installed"),
+            Self::InTheInstaller => defmt::write!(to, "the installer runs"),
+            Self::Unfit(_) => defmt::write!(to, "another stack is installed"),
+            Self::Refused(Refusal { command, status }) => {
+                defmt::write!(to, "it refused {=u16:#x} with {=u8:#x}", command, status)
+            }
+            Self::SecondCore(fault) => defmt::write!(to, "{}", fault),
+        }
+    }
+}
+
 pub enum Order {
     /// Ends the role that there is, and starts this one. The pairings stay the ones that are loaded.
     Be(Role, RootKeys),
@@ -207,7 +221,7 @@ pub async fn run(
     // What is in this memory after the power came is anything.
     Known::take().await.load(&[]);
     let fault = Driver { mailbox: Mailbox::new(mailbox, core), random, bluetooth, beacon: None }.go_on().await;
-    defmt::error!("there is no Bluetooth: {}", defmt::Debug2Format(&fault));
+    defmt::error!("there is no Bluetooth: {}", fault);
     bluetooth.forget_the_session();
     // Nobody waits for an order that cannot be carried out.
     loop {

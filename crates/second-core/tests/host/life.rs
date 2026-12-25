@@ -212,7 +212,12 @@ fn a_test_of_the_radio_leaves_the_power_as_it_was() {
 #[test]
 fn what_the_second_core_says_about_itself() {
     const LIGHT: u32 = 3;
-    let running = |version: u32, kind: u32| Found::read(&[0, 0x0102_0000, 0, 0, version, 0x0000_0A00, kind, 0]);
+    let read = |said: &[u32]| {
+        let mut words = [0; Found::WORDS];
+        words[..said.len()].copy_from_slice(said);
+        Found::read(&words)
+    };
+    let running = |version: u32, kind: u32| read(&[0, 0x0102_0000, 0, 0, version, 0x0000_0A00, kind]);
     let check = |version, kind| running(version, kind).stack.expect("there is one").check();
     assert_eq!(check(0x0114_0001, LIGHT), Ok(()));
     assert_eq!(check(0x0200_0001, LIGHT), Ok(()));
@@ -220,7 +225,7 @@ fn what_the_second_core_says_about_itself() {
     assert_eq!(check(0x0114_0001, 2), Err(Unfit::OtherKind));
     assert_eq!(running(0, 0).stack, None);
     // The same, as the installer says it.
-    let found = Found::read(&[0xA946_56B9, 0, 0, 0x0102_0000, 0, 0x0114_0001, 0, LIGHT]);
+    let found = read(&[0xA946_56B9, 0, 0, 0x0102_0000, 0, 0x0114_0001, 0, LIGHT]);
     assert_eq!(found.installer, Version { major: 1, minor: 2, patch: 0 });
     assert!(matches!(found.stack, Some(Stack { version: Version { major: 1, minor: 20, patch: 0 }, .. })));
 }

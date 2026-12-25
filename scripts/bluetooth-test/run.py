@@ -327,6 +327,15 @@ def phone(trial: Trial) -> None:
             phone.disconnect()
             now = flipper.wait(lambda now: now.state == ALONE)
             check("it hears that the phone left", now.why == GONE, now)
+
+            words = pair(flipper, phone)
+            now = flipper.wait(lambda now: now.state == PAIRED)
+            check("a phone that forgot it pairs again, with a code", words == wanted and now.state == PAIRED, (words, now))
+            phone.write(phone.char(fe_ble.SERIAL_STATUS), bytes(4))
+            ended = phone.wait_disconnected()
+            now = flipper.wait(lambda now: now.state == ALONE)
+            check("a phone that asks for another session is let go", (ended[0], now.why) == ("flipper", RESTART), (ended, now))
+
             phone.connect()
             before = now.code
             phone.say("pair")
