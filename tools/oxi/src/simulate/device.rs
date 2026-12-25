@@ -398,7 +398,7 @@ fn shell() -> Shell<System> {
     let settings = Settings {
         language: Language::English,
         turn: Turn::Landscape,
-        sideways: Turn::Landscape,
+        is_left_handed: false,
         sound: Some(false),
         code: None,
         lock_after: None,
