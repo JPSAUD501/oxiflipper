@@ -2060,6 +2060,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-swd"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-t-rex-runner"
 version = "0.1.0"
 dependencies = [
