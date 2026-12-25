@@ -3,6 +3,7 @@ free flipper_free
 calloc flipper_calloc
 realloc flipper_realloc
 strdup flipper_strdup
+rand flipper_rand
 printf __wrap_printf
 puts __wrap_puts
 putchar __wrap_putchar
