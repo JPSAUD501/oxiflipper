@@ -368,6 +368,8 @@ static _Noreturn void serve(char* line) {
         void (*answer)(Words* words);
     } areas[] = {
         {"badusb", answer_badusb},
+        {"expansion", answer_expansion},
+        {"gps", answer_gps},
         {"bluetooth", answer_bluetooth},
         {"findmy", answer_findmy},
         {"infrared", answer_infrared},
@@ -378,6 +380,7 @@ static _Noreturn void serve(char* line) {
         {"nfc", answer_nfc},
         {"nfc-base", answer_nfc_base},
         {"nfc-desfire", answer_nfc_desfire},
+        {"cc1101", answer_cc1101},
         {"u2f", answer_u2f},
     };
 

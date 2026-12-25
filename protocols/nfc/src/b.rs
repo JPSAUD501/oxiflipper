@@ -18,13 +18,14 @@ const HALT: u8 = 0x50;
 const CHOOSE: u8 = 0x1D;
 /// Asks sleeping cards too.
 const ALL: u8 = 0x08;
-/// How many times cards can speak one after the other, when they do not come through together. The question says it as a
-/// power of two.
-const SLOTS: u8 = 4;
-/// How many rounds of turns there are. Two cards take the same turn once in four times.
-const ROUNDS: u8 = 8;
-/// In how many rounds only others have to speak until the card from before counts as absent. One answer can get lost.
-const ABSENT: u8 = 3;
+/// How many turns there are in a round. The question says it as a power of two. With two, a card that only knows the first
+/// turn is heard soon too.
+const TURNS: u8 = 2;
+/// How many rounds of turns there are. In one of two, two cards do not get in each other's way.
+const ROUNDS: u8 = 16;
+/// How often the card from before has to be called by its number until it counts as absent. A call can get lost, and so can
+/// the answer.
+const CALLS: u8 = 4;
 /// How long a card has to say who it is. The NFC Forum gives it 7680 cycles, and Momentum this.
 const ANSWER: Cycles = Cycles(9000);
 /// We take frames of 256 bytes, at 106 kbit/s.
@@ -63,66 +64,89 @@ pub type Reader<D> = Session<Choosing, D>;
 
 /// How a reader chooses a card of type B.
 ///
-/// It asks all at once. When what comes back is broken, there may be several, so it asks them to take turns, and chooses
-/// the first one that it hears well. When it looks for the card from before, it lets others pass until it is sure that
-/// this one does not speak.
+/// The standard has several kinds of card (ISO/IEC 14443-3, 7.6 to 7.9):
+///
+/// - It takes the turn that chance gave it, or it only speaks when that is the first one, or it says nothing at all when
+///   cards are asked to take turns.
+/// - Its number stays, or it makes up a new one when it gets a field. By the edition of 2001, also when it wakes from sleep.
+/// - It says who it is in 12 bytes, or in 13.
+///
+/// What all of them do is to answer when they are asked all at once, and to hear their own number. So nothing else is needed
+/// for a card that is alone, and none for one whose number is known:
+///
+/// 1. The card from before is called by its number, which sends it to sleep. Others do not hear that, whatever they say
+///    in between. When it answers, it is woken and chosen by the same number.
+/// 2. When it never answers, its number is gone. Then any card is right that can be the same one with a new number.
+///    Without a card from before, any card is.
+/// 3. One that answers alone is found. When several do, they take turns until one of the right ones is heard. One that is
+///    surely wrong is sent to sleep, and leaves the word to those that take no turns.
+///
+/// Several cards that take no turns and have numbers that nobody knows cannot be told apart, by any reader. And one whose
+/// number changes when it wakes, but not when it gets a field, is not found again next to another card. The standard does not
+/// allow that any more.
 #[derive(Default, Debug)]
 pub struct Choosing {
     stage: Stage,
     /// The card from before, and whether it lost the field.
     before: Option<(Identity, bool)>,
-    /// Who else spoke in this round: the card from before with a new number, or another one.
-    other: Option<Identity>,
-    /// Whether something in this round was broken, which can have been the card from before.
-    is_broken: bool,
+    /// How often that one was called in vain.
+    calls: u8,
     rounds: u8,
-    /// In how many of the rounds the card from before was not there.
-    absent: u8,
 }
 
 #[derive(Clone, Copy, Default, Debug)]
 enum Stage {
+    /// All may speak at once.
     #[default]
     Ask,
     /// Whoever chose this turn may speak.
     Turn(u8),
+    /// This card goes to sleep, and only this one answers.
+    Halt(Identity),
+    /// The card from before is there, and asleep.
+    Wake(Identity),
     Choose(Identity),
 }
 
 impl Choosing {
-    /// A card said who it is.
-    fn met(&mut self, card: Identity) -> Choice<Identity> {
-        match self.before {
-            Some((before, was_off)) if before.uid != card.uid => {
-                if self.other.is_none() || <Self as crate::Choosing>::is_same(&before, &card, was_off) {
-                    self.other = Some(card);
-                }
-                self.go_on()
-            }
-            _ => {
-                self.stage = Stage::Choose(card);
-                Choice::GoOn
+    /// The card from before, as long as it can still have its number.
+    fn known(&self) -> Option<Identity> {
+        self.before.filter(|_| self.calls < CALLS).map(|(before, _)| before)
+    }
+
+    /// Whether it can be the card from before, whose number is gone.
+    fn is_right(&self, card: &Identity) -> bool {
+        self.before.is_none_or(|(before, was_off)| <Self as crate::Choosing>::is_same(&before, card, was_off))
+    }
+
+    /// What comes after all were asked at once. None is when what came back is broken, because there are several or because
+    /// the air is bad.
+    fn asked(&mut self, card: Option<Identity>) -> Result<Stage, Trouble> {
+        match (self.known(), card) {
+            (Some(known), Some(card)) if card.uid == known.uid => Ok(Stage::Choose(card)),
+            (Some(known), _) => Ok(Stage::Halt(known)),
+            (None, Some(card)) if self.is_right(&card) => Ok(Stage::Choose(card)),
+            (None, Some(_)) => Err(Trouble::OtherCard),
+            (None, None) if self.rounds == ROUNDS => Err(Trouble::Damaged),
+            (None, None) => {
+                self.rounds += 1;
+                Ok(Stage::Turn(0))
             }
         }
     }
 
-    /// Gives the next one its turn.
-    fn go_on(&mut self) -> Choice<Identity> {
-        let next = if let Stage::Turn(turn) = self.stage { turn + 1 } else { 0 };
-        self.stage = Stage::Turn(next % SLOTS);
-        if next < SLOTS {
-            return Choice::GoOn;
-        }
-        let was_broken = core::mem::take(&mut self.is_broken);
-        if let Some(other) = self.other.take().filter(|_| !was_broken) {
-            self.absent += 1;
-            if self.absent == ABSENT {
-                self.stage = Stage::Choose(other);
-                return Choice::GoOn;
+    /// What comes after a card was sent to sleep.
+    fn halted(&mut self, card: Identity, is_asleep: bool) -> Result<Stage, Trouble> {
+        match self.before {
+            Some(_) if self.known().is_none() => Ok(Stage::Ask),
+            _ if is_asleep => Ok(Stage::Wake(card)),
+            // It still has its number, so it is listening to its family and hears nothing else.
+            Some((_, false)) => Err(Trouble::Silent),
+            _ => {
+                self.calls += 1;
+                Ok(Stage::Ask)
             }
         }
-        self.rounds += 1;
-        if self.rounds < ROUNDS { Choice::GoOn } else { Choice::Failed(Trouble::Damaged) }
     }
 }
 
@@ -140,17 +164,24 @@ impl crate::Choosing for Choosing {
     }
 
     fn ask(&mut self, question: &mut Frame) -> Listen {
+        // Those that are surely wrong stay asleep.
+        let who = if self.before.is_none() || self.known().is_some() { ALL } else { 0 };
         let within = match self.stage {
-            Stage::Ask => {
-                question.extend(&[ASK, 0x00, ALL]);
+            Stage::Ask | Stage::Wake(_) => {
+                question.extend(&[ASK, 0x00, who]);
                 ANSWER
             }
             Stage::Turn(0) => {
-                question.extend(&[ASK, 0x00, ALL | SLOTS.ilog2() as u8]);
+                question.extend(&[ASK, 0x00, who | TURNS.ilog2() as u8]);
                 ANSWER
             }
             Stage::Turn(turn) => {
                 question.push(turn << 4 | ASK);
+                ANSWER
+            }
+            Stage::Halt(card) => {
+                question.push(HALT);
+                question.extend(&card.uid);
                 ANSWER
             }
             Stage::Choose(card) => {
@@ -170,27 +201,43 @@ impl crate::Choosing for Choosing {
             Heard::Frame(frame) => frame.checked(Checksum::B),
             _ => None,
         };
-        match (self.stage, answer) {
+        let card = match (self.stage, answer) {
             // Some cards have one byte more, about pauses that we do not need to know.
             (Stage::Ask | Stage::Turn(_), Some(&[ASK_ANSWER, a, b, c, d, e, f, g, h, i, j, k, ref more @ ..]))
                 if more.len() <= 1 =>
             {
-                self.met(Identity { uid: [a, b, c, d], application: [e, f, g, h], protocol: [i, j, k] })
+                Some(Identity { uid: [a, b, c, d], application: [e, f, g, h], protocol: [i, j, k] })
             }
-            (Stage::Ask | Stage::Turn(_), Some(_)) => Choice::Failed(Trouble::Unexpected),
-            (Stage::Ask, None) if matches!(heard, Heard::Silence) => Choice::Failed(Trouble::Gone),
-            (Stage::Ask, None) => self.go_on(),
-            (Stage::Turn(_), None) => {
-                self.is_broken |= !matches!(heard, Heard::Silence);
-                self.go_on()
-            }
-            // The other half of the byte says how long a chain of blocks the card takes.
-            (Stage::Choose(card), Some(&[number, ..])) if number & 0x0F == 0 => Choice::Chosen(card),
-            (Stage::Choose(_), Some(_)) => Choice::Failed(Trouble::Unexpected),
-            (Stage::Choose(_), None) => Choice::Failed(match heard {
-                Heard::Silence => Trouble::Silent,
-                _ => Trouble::Damaged,
+            (Stage::Ask | Stage::Turn(_), Some(_)) => return Choice::Failed(Trouble::Unexpected),
+            _ => None,
+        };
+        let is_silent = matches!(heard, Heard::Silence);
+        let next = match self.stage {
+            Stage::Ask if is_silent => Err(Trouble::Gone),
+            Stage::Ask => self.asked(card),
+            Stage::Turn(turn) => Ok(match card {
+                Some(card) if self.is_right(&card) => Stage::Choose(card),
+                Some(card) => Stage::Halt(card),
+                None if turn + 1 < TURNS => Stage::Turn(turn + 1),
+                None => Stage::Ask,
             }),
+            Stage::Halt(card) => self.halted(card, answer == Some(&[0x00])),
+            // Others can have answered too, or instead. That changes nothing for the number.
+            Stage::Wake(card) => Ok(Stage::Choose(card)),
+            Stage::Choose(card) => match answer {
+                // The other half of the byte says how long a chain of blocks the card takes.
+                Some(&[number, ..]) if number & 0x0F == 0 => return Choice::Chosen(card),
+                Some(_) => Err(Trouble::Unexpected),
+                None if is_silent => Err(Trouble::Silent),
+                None => Err(Trouble::Damaged),
+            },
+        };
+        match next {
+            Ok(stage) => {
+                self.stage = stage;
+                Choice::GoOn
+            }
+            Err(trouble) => Choice::Failed(trouble),
         }
     }
 
