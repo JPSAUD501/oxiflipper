@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 
 RAM, RAM_SIZE = 0x2000_0000, 192 * 1024
-PATIENCE = 20
+PATIENCE = 60
 """For how many seconds here a program may find nothing new."""
 
 
@@ -60,8 +60,14 @@ class Trial:
             self.monitor = self.monitor or Monitor(str(self.device / "monitor.sock"))
             self.monitor.cmd(f'pmemsave {RAM} {RAM_SIZE} "{memory}"')
         except OSError:
+            # It is not there yet, or this computer was so busy that the answer came too late. Next time it is asked again.
+            if self.monitor:
+                self.monitor.close()
+            self.monitor = None
             return None
         ram = memory.read_bytes()
+        # Linux writes a file that is replaced to the disk at once, and the emulator would stand still for as long.
+        memory.unlink()
         at = ram.find(mark)
         return ram[at + len(mark) :] if at >= 0 else None
 
