@@ -16,11 +16,13 @@ import argparse
 import os
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import sys
 import tempfile
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import NamedTuple
 
@@ -63,12 +65,15 @@ def run(firmware: Path, emulator: Path, seconds: int) -> tuple[Report, int | Non
     # Short, because the path of a socket has at most 107 bytes.
     name = f"clock-test-{os.getpid()}"
     device = emulator / "devices" / name
+    shutil.rmtree(device, ignore_errors=True)
     call = [sys.executable, str(emulator / "flipperemu"), "--device", name, "run", "--firmware", str(firmware)]
     call += ["--headless", "--audio", "none", "--no-sd", "--", "-icount", "shift=4,sleep=off"]
     with tempfile.TemporaryDirectory(prefix="clock-test-") as scratch:
         said, memory = Path(scratch) / "said", Path(scratch) / "ram"
         with said.open("wb") as output:
-            process = subprocess.Popen(call, stdin=subprocess.DEVNULL, stdout=output, stderr=output)
+            process = subprocess.Popen(
+                call, stdin=subprocess.DEVNULL, stdout=output, stderr=output, start_new_session=True
+            )
         monitor = report = lost = unsafe = None
         try:
             moved = time.monotonic()
@@ -94,13 +99,15 @@ def run(firmware: Path, emulator: Path, seconds: int) -> tuple[Report, int | Non
                     break
                 if report.seconds > before:
                     moved = time.monotonic()
-            if process.poll() is not None or report is None:
+            if process.poll() is not None or monitor is None or report is None:
                 raise NoEmulator(f"{emulator} did not run it.\n{said.read_text(errors='replace')}")
             return report, lost, unsafe
         finally:
             if monitor:
                 monitor.close()
-            process.terminate()
+            # An emulator that hangs does not end when it is asked to.
+            with suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
             process.wait()
             shutil.rmtree(device, ignore_errors=True)
 
