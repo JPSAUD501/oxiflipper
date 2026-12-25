@@ -11,6 +11,7 @@ mod infrared;
 mod lfrfid;
 mod nfc;
 mod oracle;
+mod packs;
 mod subghz;
 mod u2f;
 
@@ -29,6 +30,7 @@ const AREAS: &[(&str, Record)] = &[
     ("subghz", subghz::record),
     ("nfc", nfc::record),
     ("u2f", u2f::record),
+    ("packs", packs::record),
 ];
 
 const COMMENT: &str = "The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.

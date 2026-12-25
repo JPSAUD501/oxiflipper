@@ -1170,6 +1170,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-packs"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "proptest",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "oxiflipper-parts"
 version = "0.1.0"
 dependencies = [
