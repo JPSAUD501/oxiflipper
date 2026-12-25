@@ -1,0 +1,715 @@
+# What Metroflip shows of all other cards.
+# Made by tools/codes/metroflip/record.py, from Metroflip in Momentum-Apps 85b0cdb.
+
+[intertic: star_example]
+file: "Filetype: Flipper NFC device\nVersion: 4\n# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, ISO14443-4B, ISO15693-3, FeliCa, NTAG/Ultralight, Mifare Classic, Mifare Plus, Mifare DESFire, SLIX, ST25TB\nDevice type: ST25TB\n# UID is common for all formats\nUID: D0 02 33 7B AA FB 4F 28\n# ST25TB specific data\nST25TB Type: 512AT\nBlock 0: 30 20 40 91\nBlock 1: 24 08 09 25\nBlock 2: CD AA 0F 04\nBlock 3: 00 00 00 00\nBlock 4: 00 00 00 00\nBlock 5: 01 00 00 FF\nBlock 6: FE FF FF FF\nBlock 7: 00 00 00 00\nBlock 8: 00 00 00 00\nBlock 9: 28 20 00 00\nBlock 10: 00 00 00 00\nBlock 11: 00 00 00 00\nBlock 12: 00 00 00 00\nBlock 13: 00 00 00 00\nBlock 14: 00 00 00 00\nBlock 15: 30 0A E7 83\nSystem OTP Block: FF FF FF FF\n"
+text: "\x1B#Star\nUID: 00 00 00 00 00 00 00 00\nCountry Code:\n0x250 (France\n\nOrganizational Authority:\n0x908\n\nContract Application\nVersion Number: 9\n\nContract Provider: 1\n\nContract End Date:\n08-06-2028\n\nCity: \nRennes\n\nSystem: \nSTAR / Keolis\n\nLast usage: USAGE_A\n\nRemaining Trips:\n1\n\nUSAGE A:\n\n  DateStamp: 08-06-2028\n  TimeStamp: 00:00\n  Code/Nature: 0x0\n  Code/Type: 0x0\n  GeoRouteId: 0\n  Direction: 0\n  Passengers: 0\n  ValidityTimeFirstStamp:\n     00:00\n\nUSAGE B:\n\n  DateStamp: 08-06-2028\n  TimeStamp: 00:00\n  Code/Nature: 0x0\n  Code/Type: 0x0\n  GeoRouteId: 0\n  Direction: 0\n  Passengers: 0\n  ValidityTimeFirstStamp:\n     00:00\n"
+
+[intertic: star_example2]
+with: UID: D0 02 33 6E 9A 13 5E CD
+with: Block 5: 00 00 00 FF
+with: Block 6: FD FF FF FF
+with: Block 9: DD 1C 00 00
+with: Block 10: 08 38 A0 FC
+with: Block 11: 02 00 B3 42
+with: Block 12: 00 E1 03 46
+with: Block 14: 03 18 00 00
+with: Block 15: 48 78 2B A0
+text: "\x1B#Star\nUID: 00 00 00 00 00 00 00 00\nCountry Code:\n0x250 (France\n\nOrganizational Authority:\n0x908\n\nContract Application\nVersion Number: 9\n\nContract Provider: 1\n\nContract End Date:\n08-06-2028\n\nCity: \nRennes\n\nSystem: \nSTAR / Keolis\n\nLast usage: USAGE_B\n\nRemaining Trips:\n0\n\nUSAGE A:\n\n  DateStamp: 08-06-2028\n  TimeStamp: 00:00\n  Code/Nature: 0x0\n  Code/Type: 0x0\n  GeoRouteId: 0\n  Direction: 0\n  Passengers: 0\n  ValidityTimeFirstStamp:\n     00:00\n\nUSAGE B:\n\n  DateStamp: 02-09-2025\n  TimeStamp: 17:11\n  Code/Nature: 0x1\n  Code/Type: 0x1\n  GeoRouteId: 2\n  Direction: 1\n  Passengers: 1\n  ValidityTimeFirstStamp:\n     17:11\n"
+
+[intertic: Lyon]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ST25TB\nUID: D0 02 33 7B AA FB 4F 28\nST25TB Type: 512AT\nBlock 0: 19 D0 00 00\nBlock 1: 24 57 00 25\nBlock 2: 90 02 00 04\nBlock 3: 00 00 00 40\nBlock 4: 00 00 00 00\nBlock 5: 07 00 00 FF\nBlock 6: 00 00 00 00\nBlock 7: E3 EB A9 9C\nBlock 8: 2D A1 DF 5A\nBlock 9: 49 94 3F 47\nBlock 10: 4F EA 14 11\nBlock 11: DA BC 22 85\nBlock 12: BD CC E0 2F\nBlock 13: DA C8 6F 73\nBlock 14: D8 B8 EC CD\nBlock 15: 00 00 00 00\nSystem OTP Block: FF FF FF FF\n"
+text: "\x1B#Star\nUID: 00 00 00 00 00 00 00 00\nCountry Code:\n0x250 (France\n\nOrganizational Authority:\n0x57\n\nContract Application\nVersion Number: 9\n\nContract Provider: 1\n\nContract End Date:\n01-10-2025\n\nCity: \nLyon\n\nSystem: \nTCL / Keolis\n\nLast usage: USAGE_A\n\nRemaining Trips:\n7\n\nUSAGE A:\n\n  EventDateStamp: 14-01-2024\n  EventTimeStamp: 22:21\n  EventValidityTimeFirstStamp:\n  02:26\n\nUSAGE B:\n\n  EventDateStamp: 17-04-2024\n  EventTimeStamp: 18:31\n  EventValidityTimeFirstStamp:\n  07:17\n"
+
+[intertic: Lille 10]
+with: Block 0: 10 00 00 40
+with: Block 1: 24 00 00 25
+with: Block 2: 90 02 00 14
+with: Block 3: C8 38 9E 85
+with: Block 4: AD 82 DB 47
+with: Block 7: 7A 72 70 AE
+with: Block 8: 0D 26 60 A1
+with: Block 9: E8 77 65 C9
+with: Block 10: A5 23 DD EB
+with: Block 11: 6D 97 F2 B0
+with: Block 12: 96 36 25 A1
+with: Block 13: E8 64 6B B6
+with: Block 14: 27 7F 18 CC
+text: "\x1B#Star\nUID: 00 00 00 00 00 00 00 00\nCountry Code:\n0x250 (France\n\nOrganizational Authority:\n0x00\n\nContract Application\nVersion Number: 9\n\nContract Provider: 5\n\nContract End Date:\n01-10-2025\n\nCity: \nLille\n\nSystem: \nIl\xC3\xA9via / Keolis\n\nLast usage: USAGE_A\n\nRemaining Trips:\n7\n\nUSAGE A:\n\n  DateStamp: 15-04-2024\n  TimeStamp: 16:07\n\n  Code/Nature: 0x1\n  Code/Type: 0x3\n  GeoVehicleId: 2742\n  GeoRouteId: 11888\n  Direction: 1\n  Passengers: 12\n  ValidityTimeFirstStamp:\n      21:09\n\nUSAGE B:\n\n  DateStamp: 03-03-2023\n  TimeStamp: 15:32\n\n  Code/Nature: 0x16\n  Code/Type: 0x18\n  GeoVehicleId: 23990\n  GeoRouteId: 8485\n  Direction: 0\n  Passengers: 13\n  ValidityTimeFirstStamp:\n      22:05\n"
+
+[intertic: Reims 10]
+with: Block 0: 10 00 00 40
+with: Block 1: 24 78 00 25
+with: Block 2: 90 02 00 10
+with: Block 3: B5 9F 61 3E
+with: Block 4: A8 7D DA 65
+with: Block 6: 01 00 00 00
+with: Block 7: 75 5B 01 C6
+with: Block 8: C5 AC 13 09
+with: Block 9: D9 B8 D7 08
+with: Block 10: 5A F0 9B 6A
+with: Block 11: 35 AA 9A 1A
+with: Block 12: 1F 03 AB 07
+with: Block 13: 9A 6E 47 FC
+with: Block 14: 42 53 93 E9
+text: "\x1B#Star\nUID: 00 00 00 00 00 00 00 00\nCountry Code:\n0x250 (France\n\nOrganizational Authority:\n0x78\n\nContract Application\nVersion Number: 9\n\nContract Provider: 4\n\nContract End Date:\n01-10-2025\n\nCity: \nReims\n\nSystem: \nCitura / Transdev\n\nLast usage: USAGE_B\n\nRemaining Trips:\n7\n\nUSAGE A:\n\n  DateStamp: 25-01-2025\n  TimeStamp: 17:55\n  Count: 61\n  Code/Nature:\n0x5 (?)\n  Code/Type: 0x9\n  GeoVehicleId: 64337\n  GeoRouteId: 8960\n  Direction: 2\n  Passengers: 11\n  ValidityTimeFirstStamp: 14:45\n\nUSAGE B:\n\n  DateStamp: 01-08-2024\n  TimeStamp: 14:54\n  Count: 2\n  Code/Nature:\n0x8 (?)\n  Code/Type: 0x6\n  GeoVehicleId: 21610\n  GeoRouteId: 981\n  Direction: 2\n  Passengers: 0\n  ValidityTimeFirstStamp: 13:19\n"
+
+[intertic: Annecy 10]
+with: Block 0: 10 00 00 40
+with: Block 1: 25 02 05 25
+with: Block 2: 90 02 00 4C
+with: Block 3: 6C 14 0A CD
+with: Block 4: 93 18 91 37
+with: Block 7: 85 B8 DA 31
+with: Block 8: 0C FD E0 04
+with: Block 9: 52 4E D0 29
+with: Block 10: 61 44 05 76
+with: Block 11: 43 6A 62 87
+with: Block 12: B7 1C 2F 76
+with: Block 13: 83 70 E1 C6
+with: Block 14: 47 B5 39 4E
+text: "\x1B#Star\nUID: 00 00 00 00 00 00 00 00\nCountry Code:\n0x250 (France\n\nOrganizational Authority:\n0x502\n\nContract Application\nVersion Number: 9\n\nContract Provider: 83\n\nContract End Date:\n01-10-2025\n\nCity: \nAnnecy\n\nSystem: \nSibra\n\nLast usage: USAGE_A\n\nRemaining Trips:\n7\n\nUSAGE A:\n\n  DateStamp: 04-07-2023\n  TimeStamp: 05:22\n  Code/Nature: 0x10\n  Code/Type: 0x1b\n  GeoRouteId: 6291\n  Direction: 0\n  Passengers: 12\n  ValidityTimeFirstStamp:\n     15:49\n\nUSAGE B:\n\n  DateStamp: 16-06-2024\n  TimeStamp: 02:48\n  Code/Nature: 0x6\n  Code/Type: 0x3\n  GeoRouteId: 10819\n  Direction: 1\n  Passengers: 13\n  ValidityTimeFirstStamp:\n     18:38\n"
+
+[intertic: Strasbourg 10]
+with: Block 0: 10 00 00 40
+with: Block 1: 24 91 00 25
+with: Block 3: A5 30 D3 11
+with: Block 4: 89 22 75 56
+with: Block 5: FF FF FF FF
+with: Block 7: 6B 80 21 55
+with: Block 8: C1 22 F8 39
+with: Block 9: C0 E5 F6 AC
+with: Block 10: F8 D1 46 E8
+with: Block 11: 99 89 E9 65
+with: Block 12: 8A 31 4A 20
+with: Block 13: 15 44 1A DA
+with: Block 14: 1F E5 43 8C
+text: "\x1B#Star\nUID: 00 00 00 00 00 00 00 00\nCountry Code:\n0x250 (France\n\nOrganizational Authority:\n0x91\n\nContract Application\nVersion Number: 9\n\nContract Provider: 1\n\nContract End Date:\n01-10-2025\n\nCity: \nStrasbourg\n\nSystem: \nCTS\n\nLast usage: USAGE_A\n\nRemaining Trips:\n16777215\n\nUSAGE A:\n\n  EventDateStamp: 22-07-2025\n  EventTimeStamp: 10:14\n  EventValidityTimeFirstStamp:\n   00:53\n\nUSAGE B:\n\n  EventDateStamp: 17-03-2023\n  EventTimeStamp: 03:38\n  EventValidityTimeFirstStamp:\n   03:17\n"
+
+[intertic: Nimes 10]
+with: Block 0: 10 00 00 40
+with: Block 1: 24 13 09 25
+with: Block 2: 90 02 00 0C
+with: Block 3: BE 23 DB 4E
+with: Block 4: 6E 5D 9E 59
+with: Block 6: 01 00 00 00
+with: Block 7: 62 A6 FB F3
+with: Block 8: 44 59 43 91
+with: Block 9: 11 B1 85 A4
+with: Block 10: 49 47 42 62
+with: Block 11: F4 23 03 61
+with: Block 12: AE C1 BA 27
+with: Block 13: D2 47 16 FC
+with: Block 14: DB 80 0B 63
+text: "\x1B#Star\nUID: 00 00 00 00 00 00 00 00\nCountry Code:\n0x250 (France\n\nOrganizational Authority:\n0x913\n\nContract Application\nVersion Number: 9\n\nContract Provider: 3\n\nContract End Date:\n01-10-2025\n\nCity: \nN\xC3\xAEmes\n\nSystem: \nTango / Transdev\n\nLast usage: USAGE_B\n\nRemaining Trips:\n7\n\nUSAGE A:\n\n  EventDateStamp: 20-11-2024\n  EventTimeStamp: 14:28\n  EventValidityTimeFirstStamp:\n    12:27\n\nUSAGE B:\n\n  EventDateStamp: 03-09-2024\n  EventTimeStamp: 01:12\n  EventValidityTimeFirstStamp:\n    04:47\n"
+
+[intertic: Lille 19]
+with: Block 1: 24 00 00 25
+with: Block 2: 90 02 00 14
+with: Block 7: F9 DA C0 43
+with: Block 8: 15 F8 CC 31
+with: Block 9: 25 CC 63 01
+with: Block 10: 00 24 53 67
+with: Block 11: 7B A6 EC 4E
+with: Block 12: 0D 82 66 98
+with: Block 13: E7 F0 53 6D
+with: Block 14: 44 BB 0C D4
+text: "\x1B#Star\nUID: 00 00 00 00 00 00 00 00\nCountry Code:\n0x250 (France\n\nOrganizational Authority:\n0x00\n\nContract Application\nVersion Number: 9\n\nContract Provider: 5\n\nContract End Date:\n01-10-2025\n\nCity: \nLille\n\nSystem: \nIl\xC3\xA9via / Keolis\n\nLast usage: USAGE_A\n\nRemaining Trips:\n7\n\nUSAGE A:\n\n  DateStamp: 03-01-2025\n  TimeStamp: 00:27\n\n  Code/Nature: 0x4\n  Code/Type: 0x18\n  GeoVehicleId: 57428\n  GeoRouteId: 355\n  Direction: 3\n  Passengers: 3\n  ValidityTimeFirstStamp:\n      01:14\n\nUSAGE B:\n\n  DateStamp: 20-11-2024\n  TimeStamp: 23:48\n\n  Code/Nature: 0xe\n  Code/Type: 0xc\n  GeoVehicleId: 2101\n  GeoRouteId: 11603\n  Direction: 3\n  Passengers: 12\n  ValidityTimeFirstStamp:\n      07:43\n"
+
+[intertic: Reims 19]
+with: Block 1: 24 78 00 25
+with: Block 2: 90 02 00 10
+with: Block 6: 01 00 00 00
+with: Block 7: C1 AF C2 27
+with: Block 8: 70 D1 EE 4A
+with: Block 9: 21 1B 61 56
+with: Block 10: 3F 2D 14 77
+with: Block 11: 18 1F E3 8D
+with: Block 12: B3 EA 1F 33
+with: Block 13: A8 C2 26 1D
+with: Block 14: CD CA 37 47
+text: "\x1B#Star\nUID: 00 00 00 00 00 00 00 00\nCountry Code:\n0x250 (France\n\nOrganizational Authority:\n0x78\n\nContract Application\nVersion Number: 9\n\nContract Provider: 4\n\nContract End Date:\n01-10-2025\n\nCity: \nReims\n\nSystem: \nCitura / Transdev\n\nLast usage: USAGE_B\n\nRemaining Trips:\n7\n\nUSAGE A:\n\n  DateStamp: 25-04-2025\n  TimeStamp: 01:25\n  Count: 62\n  Code/Nature:\n0x5 (?)\n  Code/Type: 0x2\n  GeoVehicleId: 41696\n  GeoRouteId: 11056\n  Direction: 2\n  Passengers: 3\n  ValidityTimeFirstStamp: 13:21\n\nUSAGE B:\n\n  DateStamp: 13-03-2024\n  TimeStamp: 18:43\n  Count: 56\n  Code/Nature:\n0x0 (?)\n  Code/Type: 0x12\n  GeoVehicleId: 54630\n  GeoRouteId: 3731\n  Direction: 1\n  Passengers: 8\n  ValidityTimeFirstStamp: 11:20\n"
+
+[intertic: Annecy 19]
+with: Block 1: 25 02 05 25
+with: Block 2: 90 02 00 4C
+with: Block 7: AB 3A 94 06
+with: Block 8: 1C 9D F3 2C
+with: Block 9: CF 79 07 29
+with: Block 10: 3D 2F E3 38
+with: Block 11: AE 00 81 C2
+with: Block 12: BD 5C C2 89
+with: Block 13: A0 E2 99 C8
+with: Block 14: C1 12 90 52
+text: "\x1B#Star\nUID: 00 00 00 00 00 00 00 00\nCountry Code:\n0x250 (France\n\nOrganizational Authority:\n0x502\n\nContract Application\nVersion Number: 9\n\nContract Provider: 83\n\nContract End Date:\n01-10-2025\n\nCity: \nAnnecy\n\nSystem: \nSibra\n\nLast usage: USAGE_A\n\nRemaining Trips:\n7\n\nUSAGE A:\n\n  DateStamp: 05-09-2025\n  TimeStamp: 10:47\n  Code/Nature: 0xc\n  Code/Type: 0x16\n  GeoRouteId: 7452\n  Direction: 0\n  Passengers: 10\n  ValidityTimeFirstStamp:\n     08:46\n\nUSAGE B:\n\n  DateStamp: 15-08-2023\n  TimeStamp: 00:32\n  Code/Nature: 0x1a\n  Code/Type: 0x4\n  GeoRouteId: 7357\n  Direction: 3\n  Passengers: 2\n  ValidityTimeFirstStamp:\n     05:07\n"
+
+[intertic: Strasbourg 19]
+with: Block 1: 24 91 00 25
+with: Block 5: FF FF FF FF
+with: Block 7: 2A A5 07 9D
+with: Block 8: 69 DD EA 8C
+with: Block 9: CD E8 53 5E
+with: Block 10: 26 0E 1E DF
+with: Block 11: A8 58 CB D9
+with: Block 12: B4 A1 43 7C
+with: Block 13: F7 73 19 41
+with: Block 14: BB 64 F5 8F
+text: "\x1B#Star\nUID: 00 00 00 00 00 00 00 00\nCountry Code:\n0x250 (France\n\nOrganizational Authority:\n0x91\n\nContract Application\nVersion Number: 9\n\nContract Provider: 1\n\nContract End Date:\n01-10-2025\n\nCity: \nStrasbourg\n\nSystem: \nCTS\n\nLast usage: USAGE_A\n\nRemaining Trips:\n16777215\n\nUSAGE A:\n\n  EventDateStamp: 12-01-2024\n  EventTimeStamp: 04:04\n  EventValidityTimeFirstStamp:\n   18:46\n\nUSAGE B:\n\n  EventDateStamp: 14-05-2023\n  EventTimeStamp: 06:03\n  EventValidityTimeFirstStamp:\n   08:27\n"
+
+[intertic: Nimes 19]
+with: Block 1: 24 13 09 25
+with: Block 2: 90 02 00 0C
+with: Block 6: 01 00 00 00
+with: Block 7: 16 E7 D3 41
+with: Block 8: 61 58 71 91
+with: Block 9: D4 7C 2B F2
+with: Block 10: FF A3 D1 1C
+with: Block 11: 0A 3B 81 99
+with: Block 12: 1D 9F D6 22
+with: Block 13: 2C 51 8A C0
+with: Block 14: 33 D2 C3 71
+text: "\x1B#Star\nUID: 00 00 00 00 00 00 00 00\nCountry Code:\n0x250 (France\n\nOrganizational Authority:\n0x913\n\nContract Application\nVersion Number: 9\n\nContract Provider: 3\n\nContract End Date:\n01-10-2025\n\nCity: \nN\xC3\xAEmes\n\nSystem: \nTango / Transdev\n\nLast usage: USAGE_B\n\nRemaining Trips:\n7\n\nUSAGE A:\n\n  EventDateStamp: 11-01-2025\n  EventTimeStamp: 10:36\n  EventValidityTimeFirstStamp:\n    11:47\n\nUSAGE B:\n\n  EventDateStamp: 26-01-2024\n  EventTimeStamp: 00:39\n  EventValidityTimeFirstStamp:\n    21:12\n"
+
+[intertic: Amiens]
+with: Block 1: 24 06 00 25
+with: Block 7: 15 B7 8D 78
+with: Block 8: CB 6C 6A DB
+with: Block 9: 9D 64 0D E5
+with: Block 10: A9 85 D3 43
+with: Block 11: 40 64 9C 92
+with: Block 12: 5B 35 58 F3
+with: Block 13: F7 D8 89 DF
+with: Block 14: A3 F8 78 F1
+text: it crashed
+
+[intertic: a city that nobody knows]
+with: Block 1: 24 99 09 25
+with: Block 7: 0C 7D DC 14
+with: Block 8: 69 7A E5 1C
+with: Block 9: 69 EE 6B C0
+with: Block 10: EB C6 11 95
+with: Block 11: 28 1B 5B 21
+with: Block 12: 8F 1E 0D 09
+with: Block 13: 24 2F BC F8
+with: Block 14: 67 13 F6 EE
+text: it crashed
+
+[intertic: the other product of the same shape]
+with: Block 0: 11 D0 00 00
+with: Block 1: 24 08 09 25
+with: Block 7: 38 97 5F F8
+with: Block 8: 5C 1E B8 C2
+with: Block 9: 72 D3 7B BC
+with: Block 10: 89 D2 53 70
+with: Block 11: 3F 58 47 5E
+with: Block 12: 73 65 65 B3
+with: Block 13: CE 88 84 80
+with: Block 14: 6F A0 E9 B0
+text: "\x1B#Star\nUID: 00 00 00 00 00 00 00 00\nUNKNOWN PID:\n0x11\n"
+
+[intertic: another product]
+with: Block 0: 01 D0 00 00
+with: Block 1: 24 08 09 25
+with: Block 7: C0 DE 14 18
+with: Block 8: 3F E5 E0 CA
+with: Block 9: D4 F5 CA 2A
+with: Block 10: BC 3C 2D E2
+with: Block 11: E2 2B 9A 57
+with: Block 12: B9 6F 0B B7
+with: Block 13: 5C 04 0E BD
+with: Block 14: 0C 1C E9 29
+text: "\x1B#Star\nUID: 00 00 00 00 00 00 00 00\nUNKNOWN PID:\n0x01\n"
+
+[intertic: another country]
+with: Block 1: 24 08 69 05
+with: Block 7: 40 45 CD 37
+with: Block 8: 37 75 B4 0A
+with: Block 9: A6 3E B2 A8
+with: Block 10: 9A 4B 13 D9
+with: Block 11: E7 88 91 9A
+with: Block 12: BC DD 04 E6
+with: Block 13: 50 4A 9B FA
+with: Block 14: F0 33 F1 D0
+text: "\x1B#Unknown card\n"
+
+[japan: a file of the time before]
+file: "Filetype: Flipper Metroflip File\nVersion: 1\nDevice type: FeliCa\nCard Type: Japan Transit IC\nTravel Log: \nLog 00: 16 01 00 00 31 53 01 07 01 37 1B 00 00 00 0F 00\nLog 01: C7 46 00 00 31 55 67 4B EE A9 D4 03 00 00 0E 00\nLog 02: 16 01 00 00 31 53 82 42 CE 11 4C 04 00 00 0D 00\nLog 03: 16 02 00 00 31 54 01 18 00 00 30 07 00 00 0C 00\nLog 04: 16 01 00 00 31 47 D5 1A E3 2F 54 01 00 00 0B 00\nLog 05: C8 46 00 00 31 55 85 63 0E B8 EA 01 00 00 0A 00\nLog 06: 16 01 00 00 31 55 E5 26 82 08 76 02 00 00 09 00\nLog 07: 16 01 00 02 31 46 03 0D EF 0D DA 02 00 00 08 00\nLog 0B: 16 02 00 00 31 52 E7 34 00 00 E8 03 00 00 04 00\nLog 08: C8 46 00 00 31 55 85 63 0E B8 14 00 00 00 07 00\nLog 09: 16 01 00 00 31 45 05 1B FA 0A C6 00 00 00 06 00\nLog 0A: 16 01 00 00 31 53 01 83 1D 08 58 01 00 00 05 00\nLog 0B: 16 02 00 00 31 52 01 3B 00 00 32 02 00 00 04 00\nLog 0C: 16 01 00 00 31 47 25 09 82 49 46 00 00 00 03 00\nLog 0D: 16 01 00 02 31 46 D5 14 EF 0D DA 02 00 00 02 00\nLog 0E: 12 07 00 00 31 45 02 FD 00 00 E8 03 00 00 01 00\n"
+text: "2024-10-19, 27 yen, train\nEast Tokaido, JT, Shinagawa, 3, SGW\nCentral Tokaido, CA, Numazu, 3, 0\x0C2024-10-21, 980 yen, shop EEA9 at 12:58\x0C2024-10-19, 1100 yen, train\nYurikamome, U, Shiodome, 2, 0\nToyoko, TY, Hiyoshi, 13, 0\x0C2024-10-20, 1840 yen, top up\x0C2024-10-07, 340 yen, train\nKeikyu Main, KK, Kanagawa, 36, 0\nGinza, G, Ueno, 16, 0\x0C2024-10-21, 490 yen, machine 0EB8 at 16:43\x0C2024-10-21, 630 yen, train\nMarunouchi, M, Korakuen, 22, 0\nRinkai, R, Oimachi, 7, 0\x0C2024-10-06, 730 yen, train\nChuo Rapid, JC, Shinjuku, 5, SJK\nAsakusa, A, Mita, 8, 0\x0C2024-10-21, 20 yen, machine 0EB8 at 16:43\x0C2024-10-05, 198 yen, train\nJoban, JJ, Ryugasakishi, 12, 0\nTokyo Monorail, MO, Haneda Airport T3, 8, 0\x0C2024-10-19, 344 yen, train\nCentral Tokaido, CA, Aizuma, 59, 0\nNegishi, JK, Shin-sugita, 5, 0\x0C2024-10-18, 562 yen, top up\x0C2024-10-07, 70 yen, train\nYamanote, JY, Yoyogi, 18, 0\nYurikamome, U, Daiba, 7, 0\x0C2024-10-06, 730 yen, train\nKeikyu Main, KK, Kagetsu-sojiji, 30, 0\nAsakusa, A, Mita, 8, 0\x0C2024-10-05, 1000 yen, birthday"
+
+[japan: machines]
+block: 0301000000212501E303000000000000
+is: "2000-01-01, 0 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 0401000002422501E303E70300000000
+is: "2001-02-02, 999 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 0501000004632501E303CE0700000000
+is: "2002-03-03, 1998 yen, bus"
+block: 0701000006842501E303B50B00000000
+is: "2003-04-04, 2997 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 0801000008A52501E3039C0F00000000
+is: "2004-05-05, 3996 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 090100000AC62501E303831300000000
+is: "2005-06-06, 4995 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 120100000CE72501E3036A1700000000
+is: "2006-07-07, 5994 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 130100000F082501E303511B00000000
+is: "2007-08-08, 6993 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 1401000011292501E303381F00000000
+is: "2008-09-09, 7992 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 15010000134A2501E3031F2300000000
+is: "2009-10-10, 8991 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 16010000156B2501E303062700000000
+is: "2010-11-11, 9990 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 17010000178C2501E303ED2A00000000
+is: "2011-12-12, 10989 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 18010000182D2501E303D42E00000000
+is: "2012-01-13, 11988 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 190100001A4E2501E303BB3200000000
+is: "2013-02-14, 12987 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 1A0100001C6F2501E303A23600000000
+is: "2014-03-15, 13986 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 1C0100001E902501E303893A00000000
+is: "2015-04-16, 14985 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 1D01000020B12501E303703E00000000
+is: "2016-05-17, 15984 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 1F01000022D22501E303574200000000
+is: "2017-06-18, 16983 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 2001000024F32501E3033E4600000000
+is: "2018-07-19, 17982 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 2101000027142501E303254A00000000
+is: "2019-08-20, 18981 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 2201000029352501E3030C4E00000000
+is: "2020-09-21, 19980 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 240100002B562501E303F35100000000
+is: "2021-10-22, 20979 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 340100002D772501E303DA5500000000
+is: "2022-11-23, 21978 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 350100002F982501E303C15900000000
+is: "2023-12-24, 22977 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: 3601000030392501E303A85D00000000
+is: "2024-01-25, 23976 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: C7010000325A2501E3038F6100000000
+is: "2025-02-26, 24975 yen, shop E303 at 04:40"
+block: C8010000347B2501E303766500000000
+is: "2026-03-27, 25974 yen, machine E303 at 04:40"
+
+[japan: processes]
+block: 1602000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, top up"
+block: C802000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, top up"
+block: 1603000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: C803000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, machine E303 at 04:40"
+block: 1604000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: C804000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, machine E303 at 04:40"
+block: 1605000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: C805000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, machine E303 at 04:40"
+block: 1606000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: C806000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, machine E303 at 04:40"
+block: 1607000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, birthday"
+block: C807000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, birthday"
+block: 1608000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: C808000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, machine E303 at 04:40"
+block: 160D000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: C80D000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, machine E303 at 04:40"
+block: 160F000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: C80F000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, machine E303 at 04:40"
+block: 1611000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: C811000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, machine E303 at 04:40"
+block: 1613000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: C813000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, machine E303 at 04:40"
+block: 1614000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: C814000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, machine E303 at 04:40"
+block: 161F000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: C81F000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, machine E303 at 04:40"
+block: 1623000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: C823000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, machine E303 at 04:40"
+block: 1646000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: C846000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, machine E303 at 04:40"
+block: 1648000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: C848000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, machine E303 at 04:40"
+block: 1649000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: C849000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, machine E303 at 04:40"
+block: 164A000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: C84A000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, machine E303 at 04:40"
+block: 164B000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nYurakucho, Y, Unknown, 0, 24"
+block: C84B000030A62501E303E80300000000
+is: "2024-05-06, 1000 yen, machine E303 at 04:40"
+
+[japan: one end, and the ends of numbers]
+block: 1601000130A62501E303E80300000100
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Shinagawa, 25, SGW\nUnknown, ??, Unknown, 0, 0"
+block: C746000030A6BF7FABCDFFFF00000000
+is: "2024-05-06, 65535 yen, shop ABCD at 23:59"
+
+[japan: stations 1]
+block: 1601000030A688FE1DFEE80300000080
+is: "2024-05-06, 1000 yen, train\n#8 Imazatosuji, I, Unknown, 0, 21\nNegishi, JK, Unknown, 0, 11"
+block: 1601000030A6580A090CE80300000000
+is: "2024-05-06, 1000 yen, train\nTaita, CI, Mino Kawai, 1, 0\nHokuriku Main, A, Omi-Shiotsu, 3, 0"
+block: 1601000030A63E218222E80300000020
+is: "2024-05-06, 1000 yen, train\nMinobu, CC, Ichikawa-Daimon, 26, 0\n#2 Tanimachi, T, Temmabashi, 22, 0"
+block: 1601000030A6F315CE11E80300000000
+is: "2024-05-06, 1000 yen, train\nOedo, E, Ushigome-yanagicho, 4, 0\nToyoko, TY, Hiyoshi, 13, 0"
+block: 1601000030A66DFE0A25E80300000000
+is: "2024-05-06, 1000 yen, train\nKosai, B, Unknown, 0, 11\nSan'yo Main, A, Aboshi, 88, 0"
+block: 1601000030A68324FAFEE80300000080
+is: "2024-05-06, 1000 yen, train\n#3 Yotsubashi, Y, Namba, 15, 0\nTokyo Monorail, MO, Unknown, 0, 11"
+block: 1601000030A6430CD606E80300000000
+is: "2024-05-06, 1000 yen, train\nTaketoyo, CD, Taketoyo, 9, 0\nKeikyu Airport, KK, Haneda-Airport, 16, 0"
+block: 1601000030A65F160907E80300000000
+is: "2024-05-06, 1000 yen, train\nYamatoji, Q, Nara, 36, 0\nHokuriku Main, A, Kawake, 7, 0"
+block: 1601000030A6E7FEE739E80300000000
+is: "2024-05-06, 1000 yen, train\nNamboku, N, Unknown, 0, 19\nNamboku, N, Oji-kamiya, 17, 0"
+block: 1601000030A65FFE050EE80300000000
+is: "2024-05-06, 1000 yen, train\nKansai Main, CJ, Unknown, 0, 1\nJoban Local, JL, Shin-Matsudo, 24, 0"
+block: 1601000030A6D60383FEE80300000020
+is: "2024-05-06, 1000 yen, train\nKeikyu Airport, KK, Otorii, 13, 0\n#3 Yotsubashi, Y, Unknown, 0, 21"
+block: 1601000030A6CEFEE3FEE80300000000
+is: "2024-05-06, 1000 yen, train\nToyoko, TY, Unknown, 0, 1\nYurakucho, Y, Unknown, 0, 24"
+block: 1601000030A603752D4AE80300000000
+is: "2024-05-06, 1000 yen, train\nCentral Chuo, CF, Nakatsugawa, 19, 0\nKabe, B, Bairin, 11, 0"
+block: 1601000030A670FEFA09E80300000000
+is: "2024-05-06, 1000 yen, train\nKansai Airport, S, Unknown, 0, 47\nTokyo Monorail, MO, Tenkubashi, 7, 0"
+block: 1601000030A65BFEEF08E80300000000
+is: "2024-05-06, 1000 yen, train\nOsaka Loop, O, Unknown, 0, 19\nAsakusa, A, Nihombashi, 13, 0"
+block: 1601000030A673FE8622E80300000020
+is: "2024-05-06, 1000 yen, train\nAko, N, Unknown, 0, 5\n#6 Sakaisuji, K, Sakaisuji-Hommachi, 15, 0"
+block: 1601000030A68416F10AE80300000080
+is: "2024-05-06, 1000 yen, train\n#4 Chuo, C, Cosmosquare, 10, 0\nShinjuku, S, Hamacho, 10, 0"
+block: 1601000030A644178716E80300000020
+is: "2024-05-06, 1000 yen, train\nTakayama, CG, Hida-Kanayama, 14, 0\n#7 Nagahori T-R, N, Nagahoribashi, 16, 0"
+block: 1601000030A624FE2470E80300000000
+is: "2024-05-06, 1000 yen, train\nGeibi, P, Unknown, 0, 2\nGeibi, P, Shimofukawa, 6, 0"
+block: 1601000030A684274308E80300000080
+is: "2024-05-06, 1000 yen, train\n#4 Chuo, C, Midoribashi, 20, 0\nTaketoyo, CD, Okkawa, 6, 0"
+
+[japan: stations 2]
+block: 1601000030A682FE8626E80300000020
+is: "2024-05-06, 1000 yen, train\nYurikamome, U, Unknown, 0, 16\n#6 Sakaisuji, K, Ebisucho, 18, 0"
+block: 1601000030A660FED20AE80300000000
+is: "2024-05-06, 1000 yen, train\nKyoto, A, Unknown, 0, 21\nDen-en-toshi, DT, Sakura-shinmachi, 5, 0"
+block: 1601000030A60B08E5FEE80300000000
+is: "2024-05-06, 1000 yen, train\nSagano, E, Uzumasa, 7, 0\nM Honancho, Mb, Unknown, 0, 3"
+block: 1601000030A68125D0FEE80300000080
+is: "2024-05-06, 1000 yen, train\n#1 Midosuji, M, Daikokucho, 21, 0\nDen-en-toshi, DT, Unknown, 0, 27"
+block: 1601000030A65C046004E80300000000
+is: "2024-05-06, 1000 yen, train\nSakurajima, P, Sakurajima, 17, 0\nKyoto, A, JR Fujinomori, 4, 0"
+block: 1601000030A626445C03E80300000000
+is: "2024-05-06, 1000 yen, train\nKure, Y, Tadanoumi, 28, 0\nSakurajima, P, Universal City, 16, 0"
+block: 1601000030A6F204D30AE80300000000
+is: "2024-05-06, 1000 yen, train\nOedo, E, Morishita, 13, 0\nSetagaya, SG, Shoin-jinja-mae, 4, 0"
+block: 1601000030A60A5301E2E80300000000
+is: "2024-05-06, 1000 yen, train\nSan'yo FY-MH, X, Mihara, 20, 0\nKyoto, A, Suita, 44, 0"
+block: 1601000030A684261D04E80300000080
+is: "2024-05-06, 1000 yen, train\n#4 Chuo, C, Morinomiya, 19, 0\nNegishi, JK, Hongodai, 2, 0"
+block: 1601000030A6851B85FEE803000000A0
+is: "2024-05-06, 1000 yen, train\n#5 Sennichimae, S, Nodahanshin, 11, 0\n#5 Sennichimae, S, Unknown, 0, 24"
+block: 1601000030A673143DFEE80300000000
+is: "2024-05-06, 1000 yen, train\nAko, N, Odomi, 7, 0\nGotemba, CB, Unknown, 0, 17"
+block: 1601000030A6D1FE5C02E80300000000
+is: "2024-05-06, 1000 yen, train\nIkegami, IK, Unknown, 0, 15\nSakurajima, P, Nishikujo, 14, 0"
+block: 1601000030A65B0B870EE80300000020
+is: "2024-05-06, 1000 yen, train\nOsaka Loop, O, Shin-Imamiya, 19, 0\n#7 Nagahori T-R, N, Kyobashi, 22, 0"
+block: 1601000030A65F422042E80300000000
+is: "2024-05-06, 1000 yen, train\nKansai Main, CJ, Kanie, 3, 0\nKibi Momotaro, U, Bizen-Mikado, 2, 0"
+block: 1601000030A684FEF02FE80300000080
+is: "2024-05-06, 1000 yen, train\n#4 Chuo, C, Unknown, 0, 23\nMita, I, Itabashi-honcho, 19, 0"
+block: 1601000030A6F2361F48E80300000000
+is: "2024-05-06, 1000 yen, train\nOedo, E, Hikarigaoka, 38, 0\nSeto-Ohashi, M, Kukuhara, 7, 0"
+block: 1601000030A66A0D23FEE80300000000
+is: "2024-05-06, 1000 yen, train\nOsaka Higashi, F, Takaida Chuo, 9, 0\nHakubi, V, Unknown, 0, 18"
+block: 1601000030A62049E62DE80300000000
+is: "2024-05-06, 1000 yen, train\nKibi Momotaro, U, Hattori, 8, 0\nHanzomon, Z, Suitengumae, 10, 0"
+block: 1601000030A643FE82FEE80300000020
+is: "2024-05-06, 1000 yen, train\nTaketoyo, CD, Unknown, 0, 9\n#2 Tanimachi, T, Unknown, 0, 36"
+block: 1601000030A61F43E73BE80300000000
+is: "2024-05-06, 1000 yen, train\nSeto-Ohashi, M, Bizen-Nishiichi, 3, 0\nNamboku, N, Shimo, 18, 0"
+
+[japan: stations 3]
+block: 1601000030A6D1022DFEE80300000000
+is: "2024-05-06, 1000 yen, train\nIkegami, IK, Gotanda, 1, 0\nKabe, B, Unknown, 0, 16"
+block: 1601000030A6D30B0111E80300000000
+is: "2024-05-06, 1000 yen, train\nSetagaya, SG, Setagaya, 5, 0\nKeihin Tohoku, JK, Higashi-kanagawa, 13, 0"
+block: 1601000030A6D02AF2FEE80300000000
+is: "2024-05-06, 1000 yen, train\nDen-en-toshi, DT, Miyazakidai, 12, 0\nOedo, E, Unknown, 0, 38"
+block: 1601000030A65CFEE4FEE80300000000
+is: "2024-05-06, 1000 yen, train\nSakurajima, P, Unknown, 0, 17\nTozai, T, Unknown, 0, 23"
+block: 1601000030A6F30DD202E80300000000
+is: "2024-05-06, 1000 yen, train\nOedo, E, Hongo-sanchome, 8, 0\nDen-en-toshi, DT, Shibuya, 1, 0"
+block: 1601000030A682546A0BE80300000000
+is: "2024-05-06, 1000 yen, train\nYurikamome, U, Shin-toyosu, 15, 0\nOsaka Higashi, F, JR Kawachi-Eiwa, 10, 0"
+block: 1601000030A61FFE2642E80300000000
+is: "2024-05-06, 1000 yen, train\nSeto-Ohashi, M, Unknown, 0, 8\nKure, Y, Sunami, 30, 0"
+block: 1601000030A6E4472512E80300000000
+is: "2024-05-06, 1000 yen, train\nTozai, T, Waseda, 4, 0\nYamanote, JY, Sugamo, 11, 0"
+block: 1601000030A635FE3D0BE80300000000
+is: "2024-05-06, 1000 yen, train\nUnknown, ??, Unknown, 4, 0\nGotemba, CB, Suruga-Oyama, 8, 0"
+block: 1601000030A68811EF0EE80300000080
+is: "2024-05-06, 1000 yen, train\n#8 Imazatosuji, I, Shinmori-Furuichi, 16, 0\nAsakusa, A, Sengakuji, 7, 0"
+block: 1601000030A60C041D0EE80300000000
+is: "2024-05-06, 1000 yen, train\nOsaka Loop, O, Kyobashi, 8, 0\nNegishi, JK, Kannai, 10, 0"
+block: 1601000030A65F148C24E80300000020
+is: "2024-05-06, 1000 yen, train\nYamatoji, Q, Koriyama, 34, 0\nNanko PortTown, P, Nanko-higashi, 15, 0"
+block: 1601000030A6E52FD512E80300000000
+is: "2024-05-06, 1000 yen, train\nMarunouchi, M, Akasaka-mitsuke, 13, 0\nKeikyu Main, KK, Tsurumi-ichiba, 28, 0"
+block: 1601000030A6F30FD3FEE80300000000
+is: "2024-05-06, 1000 yen, train\nOedo, E, Kasuga, 7, 0\nSetagaya, SG, Unknown, 0, 10"
+block: 1601000030A60000CFFEE80300000000
+is: "2024-05-06, 1000 yen, train\nUnknown, ??, Unknown, 7, 0\nMeguro, MG, Unknown, 0, 1"
+block: 1601000030A6055FCE20E80300000000
+is: "2024-05-06, 1000 yen, train\nJoban, JJ, Haranomachi, 61, 0\nToyoko, TY, Gakugei-daigaku, 5, 0"
+block: 1601000030A61D0C6015E80300000000
+is: "2024-05-06, 1000 yen, train\nNegishi, JK, Yamate, 8, 0\nKyoto, A, Tamamizu, 16, 0"
+block: 1601000030A6D110880FE80300000020
+is: "2024-05-06, 1000 yen, train\nIkegami, IK, Hasunuma, 14, 0\n#8 Imazatosuji, I, Shimizu, 15, 0"
+block: 1601000030A67316831CE80300000020
+is: "2024-05-06, 1000 yen, train\nAko, N, Saidaiji, 6, 0\n#3 Yotsubashi, Y, Nishi-Umeda, 11, 0"
+block: 1601000030A66D1886FEE80300000020
+is: "2024-05-06, 1000 yen, train\nKosai, B, Adogawa, 16, 0\n#6 Sakaisuji, K, Unknown, 0, 20"
+
+[japan: stations 4]
+block: 1601000030A605020AFEE80300000000
+is: "2024-05-06, 1000 yen, train\nJoban, JJ, Nippori, 2, NPR\nSan'yo HS-IK, R, Unknown, 0, 16"
+block: 1601000030A60B0E20FEE80300000000
+is: "2024-05-06, 1000 yen, train\nSagano, E, Kameoka, 11, 0\nKibi Momotaro, U, Unknown, 0, 10"
+block: 1601000030A602286003E80300000000
+is: "2024-05-06, 1000 yen, train\nUtsunomiya, JU, Mamada, 18, 0\nKyoto, A, Inari, 3, 0"
+block: 1601000030A6632A812DE80300000020
+is: "2024-05-06, 1000 yen, train\nHanwa, R, Yamanakadani, 50, 0\n#1 Midosuji, M, Nishitanabe, 25, 0"
+block: 1601000030A62D460C0CE80300000000
+is: "2024-05-06, 1000 yen, train\nKabe, B, Furuichibashi, 7, 0\nOsaka Loop, O, Tennoji, 1, 0"
+block: 1601000030A6D6010BFEE80300000000
+is: "2024-05-06, 1000 yen, train\nKeikyu Airport, KK, Keikyu Kamata, 11, 0\nSagano, E, Unknown, 0, 16"
+block: 1601000030A603FEE62FE80300000000
+is: "2024-05-06, 1000 yen, train\nChuo-Sobu, JB, Unknown, 0, 1\nHanzomon, Z, Kiyosumi-shirakawa, 11, 0"
+block: 1601000030A6D02401FEE80300000000
+is: "2024-05-06, 1000 yen, train\nDen-en-toshi, DT, Futako-shinchi, 8, 0\nKobe, A, Unknown, 0, 63"
+block: 1601000030A686244307E80300000080
+is: "2024-05-06, 1000 yen, train\n#6 Sakaisuji, K, Nagahoribashi, 16, 0\nTaketoyo, CD, Kamezaki, 5, 0"
+block: 1601000030A687FE8C1AE803000000A0
+is: "2024-05-06, 1000 yen, train\n#7 Nagahori T-R, N, Unknown, 0, 11\nNanko PortTown, P, Trade Center-mae, 10, 0"
+block: 1601000030A6D50B8246E80300000000
+is: "2024-05-06, 1000 yen, train\nKeikyu Main, KK, Omorimachi, 9, 0\nYurikamome, U, Shibaura-futo, 5, 0"
+block: 1601000030A601CD0315E80300000000
+is: "2024-05-06, 1000 yen, train\nKyoto, A, Nishioji, 32, 0\nChuo Rapid, JC, Ogikubo, 9, 0"
+block: 1601000030A66AFE2473E80300000000
+is: "2024-05-06, 1000 yen, train\nOsaka Higashi, F, Unknown, 0, 9\nGeibi, P, Akiyaguchi, 4, 0"
+block: 1601000030A6CF17E37FE80300000000
+is: "2024-05-06, 1000 yen, train\nTamagawa, TM, Unoki, 3, 0\nYurakucho, Y, Tatsumi, 23, 0"
+block: 1601000030A6036E2D44E80300000000
+is: "2024-05-06, 1000 yen, train\nCentral Chuo, CF, Nojiri, 25, 0\nKabe, B, Shimo-Gion, 6, 0"
+block: 1601000030A6FA01D6FEE80300000000
+is: "2024-05-06, 1000 yen, train\nTokyo Monorail, MO, Monorail Hamamatsucho, 1, 0\nKeikyu Airport, KK, Unknown, 0, 16"
+block: 1601000030A6F0FE05FEE80300000000
+is: "2024-05-06, 1000 yen, train\nMita, I, Unknown, 0, 1\nJoban Local, JL, Unknown, 0, 32"
+block: 1601000030A6264DF218E80300000000
+is: "2024-05-06, 1000 yen, train\nKure, Y, Ato, 20, 0\nOedo, E, Roppongi, 23, 0"
+block: 1601000030A6D1033E24E80300000000
+is: "2024-05-06, 1000 yen, train\nIkegami, IK, Osakihirokouji, 2, 0\nMinobu, CC, Kai-Ueno, 29, 0"
+block: 1601000030A6EFFE7022E80300000000
+is: "2024-05-06, 1000 yen, train\nAsakusa, A, Unknown, 0, 1\nKansai Airport, S, Rinku Town, 46, 0"
+
+[japan: stations 5]
+block: 1601000030A68CFE870AE803000000A0
+is: "2024-05-06, 1000 yen, train\nNanko PortTown, P, Unknown, 0, 18\n#7 Nagahori T-R, N, Yokozutsumi, 25, 0"
+block: 1601000030A6D20E8523E80300000020
+is: "2024-05-06, 1000 yen, train\nDen-en-toshi, DT, Futako-tamagawa, 7, 0\n#5 Sennichimae, S, Sakuragawa, 15, 0"
+block: 1601000030A6CF21E359E80300000000
+is: "2024-05-06, 1000 yen, train\nMeguro, MG, Meguro, 1, 0\nChiyoda, C, Nogizaka, 5, 0"
+block: 1601000030A6820300FEE80300000000
+is: "2024-05-06, 1000 yen, train\nRinkai, R, Shinonome, 2, 0\nUnknown, ??, Unknown, 5, 0"
+block: 1601000030A624751F42E80300000000
+is: "2024-05-06, 1000 yen, train\nGeibi, P, Yaga, 2, 0\nSeto-Ohashi, M, Omoto, 2, 0"
+block: 1601000030A6631E02FEE80300000000
+is: "2024-05-06, 1000 yen, train\nHanwa, R, Izumi-Hashimoto, 42, 0\nMobile Suica, , Unknown, 0, 1"
+block: 1601000030A663078116E80300000020
+is: "2024-05-06, 1000 yen, train\nHanwa, R, Abikocho, 25, 0\n#1 Midosuji, M, Higashimikuni, 12, 0"
+block: 1601000030A6F034F030E80300000000
+is: "2024-05-06, 1000 yen, train\nMita, I, Sengoku, 14, 0\nMita, I, Itabashikuyakushomae, 18, 0"
+block: 1601000030A663FEE42EE80300000000
+is: "2024-05-06, 1000 yen, train\nHanwa, R, Unknown, 0, 53\nHibiya, H, Ningyocho, 14, 0"
+block: 1601000030A6F1137309E80300000000
+is: "2024-05-06, 1000 yen, train\nShinjuku, S, Funabori, 17, 0\nAko, N, Sogo, 16, 0"
+block: 1601000030A6FA04CF1BE80300000000
+is: "2024-05-06, 1000 yen, train\nTokyo Monorail, MO, Oi Keibajo Mae, 3, 0\nMeguro, MG, Okusawa, 7, 0"
+block: 1601000030A63EFE6A03E80300000000
+is: "2024-05-06, 1000 yen, train\nMinobu, CC, Unknown, 0, 29\nOsaka Higashi, F, Shin-Kami, 14, 0"
+block: 1601000030A6881BD52BE80300000080
+is: "2024-05-06, 1000 yen, train\n#8 Imazatosuji, I, Imazato, 21, 0\nKeikyu Main, KK, Oppama, 54, 0"
+block: 1601000030A65B08E35DE80300000000
+is: "2024-05-06, 1000 yen, train\nOsaka Loop, O, Ashiharabashi, 17, 0\nChiyoda, C, Yoyogi-koen, 2, 0"
+block: 1601000030A609FEE44CE80300000000
+is: "2024-05-06, 1000 yen, train\nHokuriku Main, A, Unknown, 0, 1\nTozai, T, Otemachi, 9, 0"
+block: 1601000030A65B043E08E80300000000
+is: "2024-05-06, 1000 yen, train\nOsaka Loop, O, Nishikujo, 14, 0\nMinobu, CC, Fujinomiya, 6, 0"
+block: 1601000030A62301D30DE80300000000
+is: "2024-05-06, 1000 yen, train\nJR Tozai, H, Amagasaki, 49, 0\nSetagaya, SG, Miyanosaka, 7, 0"
+block: 1601000030A6440C234AE80300000000
+is: "2024-05-06, 1000 yen, train\nTakayama, CG, Mino-Ota, 7, 0\nHakubi, V, Kinoyama, 13, 0"
+block: 1601000030A6D004021EE80300000000
+is: "2024-05-06, 1000 yen, train\nOimachi, OM, Tokoshi-koen, 3, 0\nMobile Suica, , Unknown, 0, 1"
+block: 1601000030A60C038327E80300000020
+is: "2024-05-06, 1000 yen, train\nOsaka Loop, O, Sakuranomiya, 9, 0\n#3 Yotsubashi, Y, Kishinosato, 18, 0"
+
+[japan: stations 6]
+block: 1601000030A63D0C7024E80300000000
+is: "2024-05-06, 1000 yen, train\nGotemba, CB, Ashigara, 9, 0\nKansai Airport, S, Kansai Airport, 47, 0"
+block: 1601000030A68C202513E80300000080
+is: "2024-05-06, 1000 yen, train\nNanko PortTown, P, Port Town-higashi, 13, 0\nYamanote, JY, Komagome, 10, 0"
+block: 1601000030A68524F1FEE80300000080
+is: "2024-05-06, 1000 yen, train\n#5 Sennichimae, S, Namba, 16, 0\nShinjuku, S, Unknown, 0, 21"
+block: 1601000030A658FE0906E80300000000
+is: "2024-05-06, 1000 yen, train\nTaita, CI, Unknown, 0, 0\nHokuriku Main, A, Torahime, 8, 0"
+block: 1601000030A620478231E80300000020
+is: "2024-05-06, 1000 yen, train\nKibi Momotaro, U, Bitchu-Takamatsu, 6, 0\n#2 Tanimachi, T, Hirano, 32, 0"
+block: 1601000030A66D1225FEE80300000000
+is: "2024-05-06, 1000 yen, train\nKosai, B, Hira, 20, 0\nYamanote, JY, Unknown, 0, 10"
+block: 1601000030A6E6355804E80300000000
+is: "2024-05-06, 1000 yen, train\nHanzomon, Z, Oshiage, 14, 0\nTaita, CI, Nemoto, 5, 0"
+block: 1601000030A644FED5FEE80300000000
+is: "2024-05-06, 1000 yen, train\nTakayama, CG, Unknown, 0, 28\nKeikyu Main, KK, Unknown, 0, 64"
+block: 1601000030A60B140A60E80300000000
+is: "2024-05-06, 1000 yen, train\nSagano, E, Sonobe, 16, 0\nSan'yo IZ-HS, G, Seno, 7, 0"
+block: 1601000030A6EF09E543E80300000000
+is: "2024-05-06, 1000 yen, train\nAsakusa, A, Takaracho, 12, 0\nM Honancho, Mb, Nakano-fujimicho, 4, 0"
+block: 1601000030A66D05E6FEE80300000000
+is: "2024-05-06, 1000 yen, train\nKosai, B, Otsukyo, 29, 0\nHanzomon, Z, Unknown, 0, 14"
+block: 1601000030A623425803E80300000000
+is: "2024-05-06, 1000 yen, train\nHakubi, V, Kiyone, 6, 0\nTaita, CI, Tajimi, 7, 0"
+block: 1601000030A626FE3D11E80300000000
+is: "2024-05-06, 1000 yen, train\nKure, Y, Unknown, 0, 5\nGotemba, CB, Iwanami, 13, 0"
+block: 1601000030A681FEE533E80300000080
+is: "2024-05-06, 1000 yen, train\n#1 Midosuji, M, Unknown, 0, 30\nMarunouchi, M, Shinjuku-sanchome, 9, 0"
+block: 1601000030A62503CE1FE80300000000
+is: "2024-05-06, 1000 yen, train\nYamanote, JY, Gotanda, 23, 0\nToyoko, TY, Toritsu-daigaku, 6, 0"
+block: 1601000030A644210CFEE80300000000
+is: "2024-05-06, 1000 yen, train\nTakayama, CG, Nagisa, 22, 0\nOsaka Loop, O, Unknown, 0, 1"
+block: 1601000030A6F115E728E80300000000
+is: "2024-05-06, 1000 yen, train\nShinjuku, S, Ichinoe, 18, 0\nNamboku, N, Azabu-juban, 4, 0"
+block: 1601000030A6D2FE0206E80300000000
+is: "2024-05-06, 1000 yen, train\nDen-en-toshi, DT, Unknown, 0, 7\nKeihin Tohoku, JK, Ueno, 30, UEN"
+block: 1601000030A6822FF3FEE80300000080
+is: "2024-05-06, 1000 yen, train\n#2 Tanimachi, T, Tanabe, 30, 0\nOedo, E, Unknown, 0, 28"
+
+[octopus: 0]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: FeliCa\nUID: 01 01 0A 10 2F 1D 6C 05\nData format version: 2\nManufacture id: 01 01 0A 10 2F 1D 6C 05\nManufacture parameter: 05 31 43 45 46 82 B7 FF\nIC Type: FeliCa Standard\nSystem found: 1\n\n\nSystem 00: 8008\n\nArea found: 1\nArea 000: | Code 0000 | Services #000-#000 |\n\nService found: 1\nService 000: | Code 0117 | Attrib. 0F | Public  | Random | Read Only  |\n\nPublic blocks read: 1\nBlock 0000: | Service code 0117 | Block index 00 | Data: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 |\n"
+text: "\x1B#Octopus Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nIf this card was issued \nbefore 2017 October 1st:\nBalance: -HK$ 35.00\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nIf this card was issued \nafter 2017 October 1st:\nBalance: -HK$ 50.00\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[octopus: 349]
+with: Block 0000: | Service code 0117 | Block index 00 | Data: 00 00 01 5D 00 00 00 00 00 00 00 00 00 00 00 00 |
+text: "\x1B#Octopus Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nIf this card was issued \nbefore 2017 October 1st:\nBalance: -HK$ 0.10\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nIf this card was issued \nafter 2017 October 1st:\nBalance: -HK$ 15.10\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[octopus: 350]
+with: Block 0000: | Service code 0117 | Block index 00 | Data: 00 00 01 5E 00 00 00 00 00 00 00 00 00 00 00 00 |
+text: "\x1B#Octopus Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nIf this card was issued \nbefore 2017 October 1st:\nBalance: HK$ 0.00\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nIf this card was issued \nafter 2017 October 1st:\nBalance: -HK$ 15.00\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[octopus: 351]
+with: Block 0000: | Service code 0117 | Block index 00 | Data: 00 00 01 5F 00 00 00 00 00 00 00 00 00 00 00 00 |
+text: "\x1B#Octopus Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nIf this card was issued \nbefore 2017 October 1st:\nBalance: HK$ 0.10\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nIf this card was issued \nafter 2017 October 1st:\nBalance: -HK$ 14.90\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[octopus: 499]
+with: Block 0000: | Service code 0117 | Block index 00 | Data: 00 00 01 F3 00 00 00 00 00 00 00 00 00 00 00 00 |
+text: "\x1B#Octopus Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nIf this card was issued \nbefore 2017 October 1st:\nBalance: HK$ 14.90\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nIf this card was issued \nafter 2017 October 1st:\nBalance: -HK$ 0.10\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[octopus: 500]
+with: Block 0000: | Service code 0117 | Block index 00 | Data: 00 00 01 F4 00 00 00 00 00 00 00 00 00 00 00 00 |
+text: "\x1B#Octopus Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nIf this card was issued \nbefore 2017 October 1st:\nBalance: HK$ 15.00\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nIf this card was issued \nafter 2017 October 1st:\nBalance: HK$ 0.00\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[octopus: 1234]
+with: Block 0000: | Service code 0117 | Block index 00 | Data: 00 00 04 D2 00 00 00 00 00 00 00 00 00 00 00 00 |
+text: "\x1B#Octopus Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nIf this card was issued \nbefore 2017 October 1st:\nBalance: HK$ 88.40\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nIf this card was issued \nafter 2017 October 1st:\nBalance: HK$ 73.40\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[octopus: 65535]
+with: Block 0000: | Service code 0117 | Block index 00 | Data: 00 00 FF FF 00 00 00 00 00 00 00 00 00 00 00 00 |
+text: "\x1B#Octopus Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nIf this card was issued \nbefore 2017 October 1st:\nBalance: HK$ 6518.50\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nIf this card was issued \nafter 2017 October 1st:\nBalance: HK$ 6503.50\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[nol: a file that is too short]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: Mifare DESFire\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\nPICC Version: 04 01 01 01 00 18 05 04 01 01 02 01 11 05 04 11 22 33 44 55 80 00 11 22 33 44 01 21\nPICC Free Memory: 7424\nPICC Change Key ID: 00\nPICC Config Changeable: true\nPICC Free Create Delete: false\nPICC Free Directory List: true\nPICC Key Changeable: true\nPICC Flags: 00\nPICC Max Keys: 01\nPICC Key 0 Version: 00\nApplication Count: 2\nApplication IDs: 00 40 78 FF FF FF\nApplication 004078 Change Key ID: 00\nApplication 004078 Config Changeable: false\nApplication 004078 Free Create Delete: false\nApplication 004078 Free Directory List: true\nApplication 004078 Key Changeable: false\nApplication 004078 Flags: 00\nApplication 004078 Max Keys: 01\nApplication 004078 Key 0 Version: 00\nApplication ffffff Change Key ID: 00\nApplication ffffff Config Changeable: false\nApplication ffffff Free Create Delete: false\nApplication ffffff Free Directory List: true\nApplication ffffff Key Changeable: false\nApplication ffffff Flags: 00\nApplication ffffff Max Keys: 01\nApplication ffffff Key 0 Version: 00\nApplication ffffff File IDs: 08\nApplication ffffff File 8 Type: 00\nApplication ffffff File 8 Communication Settings: 00\nApplication ffffff File 8 Access Rights: 0F EE\nApplication ffffff File 8 Size: 63\nApplication ffffff File 8: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n"
+text: "none"
+
+[nol: a card]
+with: Application ffffff File 8 Size: 64
+with: Application ffffff File 8: 41 64 D8 3C FB B3 E2 2A 4C B0 16 96 77 33 0B DB D7 21 0D FF 07 6C E2 EF 87 B0 B1 25 EC 1D 7D A0 A6 EB 8C 9E BD 69 FE 29 D7 6D 43 30 F1 44 6B EA B0 C1 1F DE CB 91 CE 37 5B C8 FB BC BD E5 C0 99
+text: "\x1B#nol\n\nSerial No.: 123 456 7890"
+
+[nol: the smallest]
+with: Application ffffff File 8 Size: 64
+with: Application ffffff File 8: 3F C1 EA 37 8B FE 9B A0 00 00 00 01 92 ED CF 45 1A 1A FE 87 8B 33 E9 68 61 79 59 CE 3F 1F 65 A8 DE 52 71 00 78 14 E8 A2 5F 2D D9 7F 1C FB 10 F6 28 27 68 8D E6 A1 6A 3B 0D 46 41 38 A6 23 32 55
+text: "\x1B#nol\n\nSerial No.: 000 000 0000"
+
+[nol: the largest]
+with: Application ffffff File 8 Size: 64
+with: Application ffffff File 8: BB 2E DB 20 1A DB 9C CF FF FF FF FC 23 86 42 EA 12 6A 1E 48 CC 11 D3 57 C3 0D 8B 76 28 DB D2 5E 63 B2 29 F1 C4 06 95 45 DE 11 CC 9D EA 95 9C 21 2E 9C 82 B1 47 8C 28 1D 68 7C 96 6C 37 7B 9A A2
+text: "\x1B#nol\n\nSerial No.: 429 496 7295"
+
+[nol: another]
+with: Application ffffff File 8 Size: 64
+with: Application ffffff File 8: 71 E0 C0 7C F0 8A F2 58 0E 66 92 81 DF 56 1D 80 2A 75 91 59 FB 7F F3 37 F5 CA E3 BF 37 29 C6 19 C6 0A 3C AB 35 9E EE FB 01 5C 33 B2 DF 14 61 AA F8 EB 18 B9 00 74 51 30 21 DA 89 78 20 6F 5C 66
+text: "\x1B#nol\n\nSerial No.: 003 020 0400"
+
+[tmobilitat: a card]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ISO14443-4A\nUID: 04 11 22 33\nATQA: 00 04\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 2A 26 01 02 03 04 11 22 33 44\n"
+text: "\x1B#T-Mobilitat\nCard number: 287454020"
+
+[tmobilitat: a large number]
+with: T1...Tk: 2A 26 FF FF FF FE
+text: "\x1B#T-Mobilitat\nCard number: 4294967294"
+
+[tmoney: a card]
+answers: 9000 000030399000
+text: "Balance: 12345 KRW"
+
+[tmoney: a full card]
+answers: 9000 0007A1209000
+text: "Balance: 500000 KRW"
+
+[tmoney: a select with an answer]
+answers: 6F0084009000 000000009000
+text: "Balance: 0 KRW"
+
+[tmoney: another card]
+answers: 6A82
+text: "none"
+
+[tmoney: no balance]
+answers: 9000 6D00
+text: "none"
+
+[tmoney: a short balance]
+answers: 9000 30399000
+text: "none"
