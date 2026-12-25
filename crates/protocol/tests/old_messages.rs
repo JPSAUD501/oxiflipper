@@ -267,6 +267,22 @@ fn values() -> Vec<Message> {
     );
     all.extend(results.map(|code| said(0, Said::SystemUpdateResponse(system::UpdateResponse { code }))));
     all.extend([Pc0, Pc1, Pc3, Pb2, Pb3, Pa4, Pa6, Pa7].map(|pin| heard(0, Heard::GpioReadPin(gpio::ReadPin { pin }))));
+    all.extend(
+        [gpio::GpioPinMode::Output, gpio::GpioPinMode::Input]
+            .map(|mode| said(0, Said::GpioGetPinModeResponse(gpio::GetPinModeResponse { mode }))),
+    );
+    all.extend(
+        [gpio::GpioInputPull::No, gpio::GpioInputPull::Up, gpio::GpioInputPull::Down]
+            .map(|pull_mode| heard(0, Heard::GpioSetInputPull(gpio::SetInputPull { pin: Pc0, pull_mode }))),
+    );
+    all.extend(
+        [gpio::GpioOtgMode::Off, gpio::GpioOtgMode::On]
+            .map(|mode| heard(0, Heard::GpioSetOtgMode(gpio::SetOtgMode { mode }))),
+    );
+    all.extend(
+        [app::AppState::AppClosed, app::AppState::AppStarted]
+            .map(|state| said(0, Said::AppStateResponse(app::AppStateResponse { state }))),
+    );
     all
 }
 

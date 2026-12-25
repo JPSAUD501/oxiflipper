@@ -277,3 +277,21 @@ gpio_read_pin { pin: PA6 }
 = 05ba03020806
 gpio_read_pin { pin: PA7 }
 = 05ba03020807
+gpio_get_pin_mode_response { mode: OUTPUT }
+= 03b20300
+gpio_get_pin_mode_response { mode: INPUT }
+= 05b203020801
+gpio_set_input_pull { pull_mode: NO }
+= 03a20300
+gpio_set_input_pull { pull_mode: UP }
+= 05a203021001
+gpio_set_input_pull { pull_mode: DOWN }
+= 05a203021002
+gpio_set_otg_mode { mode: OFF }
+= 03d20400
+gpio_set_otg_mode { mode: ON }
+= 05d204020801
+app_state_response { state: APP_CLOSED }
+= 03d20300
+app_state_response { state: APP_STARTED }
+= 05d203020801

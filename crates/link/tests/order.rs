@@ -6,7 +6,7 @@
 use oxiflipper_client::{
     oxi::{Event, Message as Ours, event, message::Body},
     pb::{CommandStatus as Status, Empty, Main, main::Content},
-    pb_app, pb_gui, pb_storage as storage, pb_system as system, result,
+    pb_app, pb_desktop, pb_gui, pb_storage as storage, pb_system as system, result,
 };
 use oxiflipper_link::{Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, SessionId, Ticket};
 use oxiflipper_protocol::{
@@ -646,7 +646,12 @@ fn a_device_that_locks_stops_the_job_and_hears_no_more() {
     let replies = device.replies(id);
     assert_eq!(replies[1].1["code"], "LOCKED");
     assert_eq!(replies[2].1, json!({ "version": 1, "is_paired": true, "is_locked": true, "boot": 7 }));
-    assert_eq!(device.link.open(ActorWay::Bluetooth, ASKS), None);
+    for way in [ActorWay::Bluetooth, ActorWay::Usb] {
+        assert_eq!(device.link.open(way, ASKS), None);
+        let allowed = device.link.open(way, Manners { asks: true, works_locked: true }).expect("a free place");
+        device.link.close(allowed);
+        device.settle();
+    }
 
     device.link.set_locked(false);
     assert!(matches!(device.ask(id, 5, "screen.look", json!({}))[..], [Did::Do(_)]));
@@ -802,17 +807,22 @@ fn a_file_that_lost_a_part_is_closed_and_answered_once() {
 
 #[test]
 fn a_file_that_is_left_halfway_is_closed_before_the_next_thing() {
-    let mut device = Device::new();
-    let id = device.paired();
-    let did = device.send(id, write(2, true));
-    let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
-    device.link.go_on(ticket);
-    let did = device.send(id, delete(3, "/ext/b"));
-    assert_eq!(did[0], Did::Abandon(ticket));
-    device.done(&did[1..]);
-    assert_eq!(device.statuses(id), [(2, Status::ErrorContinuousCommandInterrupted), (3, Status::Ok)]);
+    // Another file is another thing too.
+    for next in [delete(3, "/ext/b"), write(3, false)] {
+        let mut device = Device::new();
+        let id = device.paired();
+        let did = device.send(id, write(2, true));
+        let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
+        device.link.go_on(ticket);
+        let did = device.send(id, next);
+        assert_eq!(did[0], Did::Abandon(ticket));
+        device.done(&did[1..]);
+        assert_eq!(device.statuses(id), [(2, Status::ErrorContinuousCommandInterrupted), (3, Status::Ok)]);
+    }
 
     // A file is open and something else is being done when the link drops.
+    let mut device = Device::new();
+    let id = device.paired();
     let file = device.starts_file(id, 4);
     let did = device.send(id, key(5, 4, 1));
     let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
@@ -822,6 +832,65 @@ fn a_file_that_is_left_halfway_is_closed_before_the_next_thing() {
     assert_eq!(device.settle(), [Did::Abandon(file), Did::Abandon(ticket)]);
     assert_eq!(device.link.say(ticket, CommandStatus::Ok, SaidMainContent::Empty, false), Err(NotSaid::Gone));
     assert!(device.link.open(ActorWay::Usb, ASKS).is_some());
+}
+
+/// What `rpc_desktop.c`, `rpc_gui.c`, `rpc_system.c` and `rpc.c` of Momentum answer, in each state that they know.
+#[test]
+fn what_needs_nothing_of_the_device_is_answered_as_upstream_answers_it() {
+    let follow = Content::DesktopStatusSubscribeRequest(pb_desktop::StatusSubscribeRequest {});
+    let leave = Content::DesktopStatusUnsubscribeRequest(pb_desktop::StatusUnsubscribeRequest {});
+    let is_locked = Content::DesktopIsLockedRequest(pb_desktop::IsLockedRequest {});
+    let mirror = Content::GuiStartScreenStreamRequest(pb_gui::StartScreenStreamRequest {});
+    let mirror_no_more = Content::GuiStopScreenStreamRequest(pb_gui::StopScreenStreamRequest {});
+    let end_display = Content::GuiStopVirtualDisplayRequest(pb_gui::StopVirtualDisplayRequest {});
+    let mut device = Device::new();
+    let id = device.paired_as("claude", TOKEN, Manners { asks: true, works_locked: true });
+
+    let says = |device: &mut Device, content: &Content, status| {
+        assert_eq!(device.send(id, old(2, content.clone())), []);
+        assert_eq!(device.statuses(id), [(2, status)], "{content:?}");
+    };
+    let version = old(2, Content::SystemProtobufVersionRequest(system::ProtobufVersionRequest {}));
+    assert_eq!(device.send(id, version), []);
+    let version = system::ProtobufVersionResponse { major: 0, minor: 25 };
+    assert_eq!(device.received(id), [old(2, Content::SystemProtobufVersionResponse(version))]);
+
+    // A device that is not locked says so with an error.
+    says(&mut device, &is_locked, Status::Error);
+    says(&mut device, &leave, Status::Error);
+    says(&mut device, &follow, Status::Ok);
+    says(&mut device, &follow, Status::Error);
+    for locked in [true, false] {
+        device.link.set_locked(locked);
+        let status = Content::DesktopStatus(pb_desktop::Status { locked });
+        assert_eq!(device.received(id), [old(0, status)]);
+        says(&mut device, &is_locked, if locked { Status::Ok } else { Status::Error });
+    }
+    says(&mut device, &leave, Status::Ok);
+    device.link.set_locked(true);
+    assert_eq!(device.received(id), []);
+    device.link.set_locked(false);
+
+    says(&mut device, &mirror_no_more, Status::Ok);
+    says(&mut device, &mirror, Status::Ok);
+    says(&mut device, &mirror, Status::ErrorVirtualDisplayAlreadyStarted);
+    says(&mut device, &mirror_no_more, Status::Ok);
+
+    says(&mut device, &end_display, Status::ErrorVirtualDisplayNotStarted);
+    device.does(id, display(3));
+    assert_eq!(device.statuses(id), [(3, Status::Ok)]);
+    assert_eq!(device.send(id, display(4)), []);
+    assert_eq!(device.statuses(id), [(4, Status::ErrorVirtualDisplayAlreadyStarted)]);
+    assert_eq!(device.send(id, old(5, end_display)), [Did::EndDisplay]);
+    assert_eq!(device.statuses(id), [(5, Status::Ok)]);
+
+    // It hears that the session ends before that ends.
+    assert_eq!(device.send(id, old(6, Content::StopSession(Default::default()))), []);
+    let mut packet = [0; 64];
+    let length = device.link.take(id, &mut packet);
+    let said = Main::decode_length_delimited(&packet[..length]).expect("a message");
+    assert_eq!((said.command_id, said.command_status()), (6, Status::Ok));
+    assert_eq!(device.settle(), [Did::Close(id)]);
 }
 
 #[test]
