@@ -179,6 +179,10 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::CardRead | Request::CardRelease | Request::CardUse | Request::CardMeasure => Area::Card,
         Request::DeviceOff => Area::Power,
         Request::DeviceReset | Request::DeviceWipe => Area::FactoryReset,
+        Request::UpdateList(_) | Request::UpdateCheck(_) | Request::UpdateInstall(_) => Area::Update,
+        Request::UpdateRepair(_) | Request::UpdateLast => Area::Update,
+        Request::SettingsSave(_) | Request::SettingsRestore(_) => Area::Backup,
+        Request::DeviceRecovery => Area::Power,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

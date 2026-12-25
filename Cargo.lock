@@ -1745,7 +1745,15 @@ dependencies = [
 name = "oxiflipper-area-update"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-rescue",
+ "oxiflipper-storage",
  "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]
@@ -1779,6 +1787,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-bundle"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.9.1",
+ "object",
+ "oxiflipper-rescue",
+ "oxiflipper-update",
+]
+
+[[package]]
 name = "oxiflipper-catalog"
 version = "0.1.0"
 dependencies = [
@@ -1805,6 +1823,7 @@ dependencies = [
  "oxiflipper-area-settings",
  "oxiflipper-area-subghz",
  "oxiflipper-area-update",
+ "oxiflipper-bundle",
  "oxiflipper-catalog",
  "oxiflipper-design",
  "oxiflipper-files",
@@ -1815,10 +1834,12 @@ dependencies = [
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
+ "oxiflipper-rescue",
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-u2f",
  "oxiflipper-ui",
+ "oxiflipper-update",
  "p256",
 ]
 
@@ -1907,6 +1928,7 @@ dependencies = [
  "oxiflipper-infrared",
  "oxiflipper-modules",
  "oxiflipper-parts",
+ "oxiflipper-rescue",
  "oxiflipper-signal",
  "oxiflipper-turns",
  "oxiflipper-ui",
@@ -1924,6 +1946,20 @@ dependencies = [
  "oxiflipper-infrared",
  "oxiflipper-signal",
  "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-rescue"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "oxiflipper-design",
+ "oxiflipper-parts",
+ "oxiflipper-rescue",
+ "oxiflipper-storage",
+ "oxiflipper-update",
+ "stm32-metapac",
 ]
 
 [[package]]
@@ -1994,11 +2030,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-live"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "serde_json",
+]
+
+[[package]]
 name = "oxiflipper-modules"
 version = "0.1.0"
 dependencies = [
  "embassy-futures",
  "oxiflipper-hash",
+ "proptest",
+]
+
+[[package]]
+name = "oxiflipper-nfc"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-signal",
  "proptest",
 ]
 
@@ -2112,6 +2168,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-rescue"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
+ "proptest",
+]
+
+[[package]]
+name = "oxiflipper-rfid"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-signal",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-script"
 version = "0.1.0"
 dependencies = [
@@ -2138,6 +2214,16 @@ dependencies = [
  "oxiflipper-stage",
  "oxiflipper-ui",
  "png",
+]
+
+[[package]]
+name = "oxiflipper-st25r3916"
+version = "0.1.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
 ]
 
 [[package]]
@@ -2204,6 +2290,19 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+]
+
+[[package]]
+name = "oxiflipper-update"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.9.1",
+ "oxiflipper-bundle",
+ "oxiflipper-files",
+ "oxiflipper-pretend",
+ "oxiflipper-rescue",
+ "oxiflipper-storage",
+ "proptest",
 ]
 
 [[package]]

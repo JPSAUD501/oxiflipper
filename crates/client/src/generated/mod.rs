@@ -16,7 +16,7 @@ pub mod pb_system;
 /// The name of each operation, and the JSON of what an agent reads about it: `name`, `description`, `effect`,
 /// `longestMs` for a job, `isPlanned` for one that no firmware does yet, `tool` for one that a model gets,
 /// `inputSchema` and `outputSchema`.
-pub const OPERATIONS: [(&str, &str); 48] = [
+pub const OPERATIONS: [(&str, &str); 56] = [
     ("hello", include_str!("schemas/hello.json")),
     ("pair", include_str!("schemas/pair.json")),
     ("status", include_str!("schemas/status.json")),
@@ -38,6 +38,14 @@ pub const OPERATIONS: [(&str, &str); 48] = [
     ("connection.list", include_str!("schemas/connection.list.json")),
     ("connection.leave", include_str!("schemas/connection.leave.json")),
     ("connection.forget", include_str!("schemas/connection.forget.json")),
+    ("update.list", include_str!("schemas/update.list.json")),
+    ("update.check", include_str!("schemas/update.check.json")),
+    ("update.install", include_str!("schemas/update.install.json")),
+    ("update.repair", include_str!("schemas/update.repair.json")),
+    ("update.last", include_str!("schemas/update.last.json")),
+    ("settings.save", include_str!("schemas/settings.save.json")),
+    ("settings.restore", include_str!("schemas/settings.restore.json")),
+    ("device.recovery", include_str!("schemas/device.recovery.json")),
     ("login.read", include_str!("schemas/login.read.json")),
     ("login.open", include_str!("schemas/login.open.json")),
     ("settings.list", include_str!("schemas/settings.list.json")),
@@ -68,7 +76,7 @@ pub const OPERATIONS: [(&str, &str); 48] = [
 ];
 
 /// The tools that a model gets, and what it reads about each.
-pub const TOOLS: [(&str, &str); 14] = [
+pub const TOOLS: [(&str, &str); 15] = [
     (
         "status",
         "Says how the Flipper is: its battery, whether it has an SD card, whether it is locked, which job runs, and whether the person stopped you. Works before pairing. Call it first, and again when something was refused.",
@@ -121,6 +129,10 @@ pub const TOOLS: [(&str, &str); 14] = [
     (
         "erase",
         "Deletes an alarm, or asks the person to reset the Flipper or to delete all that is on it. There is no way back, so do it only when the person asked for exactly that.",
+    ),
+    (
+        "install",
+        "Replaces the firmware of the Flipper with a package that is on its SD card, or restarts it into the recovery of its chip, where it does nothing until a computer or the person gets it out. Do it only when the person asked for that.",
     ),
 ];
 

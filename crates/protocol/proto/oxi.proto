@@ -30,6 +30,7 @@ import "oxi_options.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
 import "oxi_tag.proto";
+import "oxi_update.proto";
 
 message Message {
   oneof body {
@@ -82,6 +83,14 @@ message Request {
     CardMeasure card_measure = 272;
     DeviceReset device_reset = 273;
     DeviceWipe device_wipe = 274;
+    UpdateList update_list = 120;
+    UpdateCheck update_check = 121;
+    UpdateInstall update_install = 122;
+    UpdateRepair update_repair = 123;
+    UpdateLast update_last = 124;
+    SettingsSave settings_save = 125;
+    SettingsRestore settings_restore = 126;
+    DeviceRecovery device_recovery = 127;
   }
 }
 
@@ -273,6 +282,14 @@ message Job {
       CardMeasureResult card_measure = 272;
       DeviceResetResult device_reset = 273;
       DeviceWipeResult device_wipe = 274;
+      UpdateListResult update_list = 120;
+      UpdateCheckResult update_check = 121;
+      UpdateInstallResult update_install = 122;
+      UpdateRepairResult update_repair = 123;
+      UpdateLastResult update_last = 124;
+      SettingsSaveResult settings_save = 125;
+      SettingsRestoreResult settings_restore = 126;
+      DeviceRecoveryResult device_recovery = 127;
     }
   }
 

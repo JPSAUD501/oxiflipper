@@ -6,7 +6,7 @@ use std::task::{Context, Poll};
 
 use oxiflipper_design::Text;
 use oxiflipper_ports::machine::{
-    self, CardFacts, CardIs, Case, Charging, Deed, Erase, Facts, Power, Speed, Speeds, Told, Trouble,
+    self, CardFacts, CardIs, Case, Charging, Chip, Deed, Erase, Facts, Power, Speed, Speeds, Told, Trouble,
 };
 
 use crate::Clock;
@@ -22,6 +22,7 @@ struct Inside {
     clock: Clock,
     power: Cell<Option<Power>>,
     card: RefCell<CardIs>,
+    radio: Cell<Option<[u8; 6]>>,
     fails: Cell<Option<Trouble>>,
     hangs: Cell<bool>,
     done: Cell<u32>,
@@ -45,6 +46,7 @@ impl Machine {
             clock,
             power: Cell::new(Some(power)),
             card: RefCell::new(CardIs::InUse(Self::card())),
+            radio: Cell::new(Some([1, 20, 0, 0, 0, 3])),
             fails: Cell::new(None),
             hangs: Cell::new(false),
             done: Cell::new(0),
@@ -75,6 +77,10 @@ impl Machine {
 
     pub fn set_card(&self, card: CardIs) {
         *self.0.card.borrow_mut() = card;
+    }
+
+    pub fn set_radio(&self, radio: Option<[u8; 6]>) {
+        self.0.radio.set(radio);
     }
 
     /// What is asked next ends like this.
@@ -109,6 +115,11 @@ impl Machine {
 }
 
 impl machine::Machine for Machine {
+    /// A Flipper Zero with all of its flash free for a firmware.
+    fn chip(&self) -> Chip {
+        Chip { target: 7, end: 215, options: [0; 128], radio: self.0.radio.get() }
+    }
+
     fn poll_do(
         &self,
         cx: &mut Context<'_>,
@@ -168,7 +179,7 @@ impl machine::Machine for Machine {
                 Told::Speeds(Speeds(speeds))
             }
             Deed::Erase(Erase::Card { .. }) => Told::Card(self.card_after("Flipper SD")),
-            Deed::Restart(_) | Deed::Erase(_) => Told::Done,
+            Deed::Restart(_) | Deed::Install | Deed::Erase(_) => Told::Done,
         }))
     }
 

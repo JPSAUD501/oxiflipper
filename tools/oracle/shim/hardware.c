@@ -17,7 +17,6 @@ _Noreturn void oracle_crash(const char* what, const char* file, int line);
         oracle_crash("the oracle has no " #name, __FILE_NAME__, __LINE__); \
     }
 
-NOT_HERE(furi_delay_us)
 NOT_HERE(furi_thread_stdin_read)
 NOT_HERE(scene_manager_get_scene_state)
 NOT_HERE(variable_item_list_add)
@@ -69,6 +68,12 @@ int32_t counter_step = 1;
 
 int32_t furi_hal_subghz_get_rolling_counter_mult(void) {
     return counter_step;
+}
+
+int32_t chance;
+
+int flipper_rand(void) {
+    return chance;
 }
 
 // Chance gives the same bytes each time: 1, 2, 3 and so on.

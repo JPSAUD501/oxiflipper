@@ -1,0 +1,87 @@
+{
+  "name": "update.last",
+  "description": "Says how the last update ended.",
+  "effect": "READS",
+  "longestMs": 10000,
+  "isPlanned": true,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "result": {
+        "type": "string",
+        "maxLength": 20,
+        "description": "\"done\", \"without files\", \"another firmware\" or \"failed\". Empty when there was none."
+      },
+      "to": {
+        "type": "string",
+        "maxLength": 40,
+        "description": "What the package said that it is."
+      },
+      "from": {
+        "type": "string",
+        "maxLength": 16,
+        "description": "The version before it. Empty when it is not known."
+      },
+      "date": {
+        "type": "string",
+        "maxLength": 16,
+        "description": "When it was asked for, such as \"2026-12-25 14:30\", in the time of the device."
+      },
+      "by_program": {
+        "type": "boolean",
+        "description": "A program asked for it."
+      },
+      "problem": {
+        "type": "object",
+        "properties": {
+          "step": {
+            "type": "string",
+            "maxLength": 16,
+            "description": "Such as \"check\"."
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 16,
+            "description": "Such as \"damaged\"."
+          },
+          "file": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "Which file it was about, or empty."
+          },
+          "code": {
+            "type": "string",
+            "maxLength": 8,
+            "description": "The number of the step and the percentage, as Momentum shows them for the same."
+          }
+        },
+        "required": [
+          "step",
+          "reason",
+          "file",
+          "code"
+        ]
+      },
+      "in_trash": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "So many files that the person had changed are in \"/ext/.trash\"."
+      }
+    },
+    "required": [
+      "result",
+      "to",
+      "from",
+      "date",
+      "by_program",
+      "in_trash"
+    ]
+  }
+}

@@ -111,11 +111,6 @@ const OFTEN: u64 = 2_000;
 /// With a clock on it.
 const EACH_SECOND: u64 = 1_000;
 
-/// The yes of the shell, for a port that knows no shell.
-struct Yes<'a>(#[expect(dead_code, reason = "to have it is what counts")] &'a oxiflipper_ui::Permit);
-
-impl oxiflipper_ports::Permit for Yes<'_> {}
-
 /// Does one work. Whoever has the drivers calls this for each [`Order`](oxiflipper_ui::Order) of this area, passes what
 /// it tells to the shell, and then how it ended.
 pub async fn run(
@@ -188,7 +183,7 @@ async fn erase(
 ) -> Result<Ending, Trouble> {
     let Some(permit) = permit else { return Ok(Ending::Failed(ProblemCode::Refused)) };
     let mut progress = |done, total| tell(Told::Progress { done, total });
-    if let Some(found) = Found::of(whole.erase(&Yes(permit), what, &mut progress).await?) {
+    if let Some(found) = Found::of(whole.erase(permit, what, &mut progress).await?) {
         tell(Told::Found(found));
     }
     Ok(Ending::Done)

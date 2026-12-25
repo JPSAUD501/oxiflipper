@@ -1337,7 +1337,15 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::CardUse
             | Request::CardMeasure
             | Request::DeviceReset
-            | Request::DeviceWipe => {
+            | Request::DeviceWipe
+            | Request::UpdateList(_)
+            | Request::UpdateCheck(_)
+            | Request::UpdateInstall(_)
+            | Request::UpdateRepair(_)
+            | Request::UpdateLast
+            | Request::SettingsSave(_)
+            | Request::SettingsRestore(_)
+            | Request::DeviceRecovery => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };

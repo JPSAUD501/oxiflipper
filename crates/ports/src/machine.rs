@@ -13,6 +13,8 @@ use crate::Permit;
 ///
 /// It does one thing at a time. A work uses it through [`Whole`].
 pub trait Machine {
+    fn chip(&self) -> Chip;
+
     /// Asks, and gives the answer when it is there. Until then it is called again with the same question, and says how
     /// far it is: what is done, and of how much.
     fn poll_do(
@@ -45,6 +47,8 @@ pub enum Deed {
     Measure,
     /// The device is gone before there is an answer. What cannot stop halfway ends first.
     Restart(Start),
+    /// Restarts into the updater, with the package that the file `.fupdate` on the card names.
+    Install,
     Erase(Erase),
 }
 
@@ -64,8 +68,21 @@ pub enum Erase {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Start {
     Again,
-    /// Where another firmware can be put on it.
+    /// ST's bootloader, where a computer can put another firmware on it.
     Recovery,
+}
+
+/// What the chip under the firmware says about itself, only to compare a package with it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Chip {
+    /// The model that is in its one-time memory, or 0 for a device without one.
+    pub target: u32,
+    /// The number after the last page of the flash that is ours.
+    pub end: u8,
+    pub options: [u8; 128],
+    /// Which radio stack the second core says that it has: major, minor, sub, branch, release, and which of the stacks
+    /// it is. None while it did not say.
+    pub radio: Option<[u8; 6]>,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -233,6 +250,11 @@ impl<'a> Whole<'a> {
         progress: &mut dyn FnMut(u32, u32),
     ) -> Result<Told, Trouble> {
         self.wait_for(Deed::Erase(what), progress).await
+    }
+
+    /// Nobody gets another firmware without having asked for it.
+    pub async fn install(&self, _permit: &(impl Permit + ?Sized)) -> Result<Told, Trouble> {
+        self.wait_for(Deed::Install, &mut |_, _| {}).await
     }
 
     async fn wait_for(&self, what: Deed, progress: &mut dyn FnMut(u32, u32)) -> Result<Told, Trouble> {

@@ -77,6 +77,9 @@ enum Tool {
   // Deletes an alarm, or asks the person to reset the Flipper or to delete all that is on it. There is no way back, so do it
   // only when the person asked for exactly that.
   ERASE = 14;
+  // Replaces the firmware of the Flipper with a package that is on its SD card, or restarts it into the recovery of its chip,
+  // where it does nothing until a computer or the person gets it out. Do it only when the person asked for that.
+  INSTALL = 15;
 }
 
 // The strongest thing that an operation can do, from less to more.
