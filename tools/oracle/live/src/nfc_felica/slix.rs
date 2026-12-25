@@ -45,7 +45,7 @@ pub struct Asker {
     model: Model,
     slix: Slix,
     uid: [u8; 8],
-    /// The last random number of our tag, and of Momentum's.
+    /// The last random number of our tag, and of Momentum's, which remembers it without the field.
     random: [[u8; 2]; 2],
     is_deaf: bool,
     /// It was told to hide while it was hidden, which ours does not hear, and Momentum's can turn deaf from.
@@ -121,7 +121,7 @@ impl Curious for Asker {
         let block = chance.below(30) as u8;
         // Whoever wants something of a hidden tag opens it first, most of the time.
         let what = if self.slix.is_private && !chance.one_in(4) { chance.below(2) } else { chance.below(16) };
-        let has_random = self.random != [[0; 2]; 2];
+        let has_random = self.random[0] != [0; 2];
         Some(match what {
             0 | 1 if !has_random => self.tag.about(chance, "a random number", &[RANDOM, NXP], &[]),
             0 if self.slix.is_private => self.hidden(chance, "a password", SET_PASSWORD, Password::Privacy),
@@ -147,7 +147,7 @@ impl Curious for Asker {
                 let question = self.tag.next(chance);
                 if question.is_none() {
                     (self.is_deaf, self.was_told_hidden) = (false, false);
-                    (self.said, self.random) = (0, [[0; 2]; 2]);
+                    (self.said, self.random[0]) = (0, [0; 2]);
                 }
                 return question;
             }
@@ -203,8 +203,14 @@ impl Curious for Asker {
         let bytes = question.ours.bytes();
         let Some(&[flags, command]) = bytes.first_chunk() else { return };
         let data = bytes.get(if flags & 0x20 == 0 { 3 } else { 11 }..bytes.len() - 2).unwrap_or_default();
+        if command == RANDOM {
+            for (random, answer) in self.random.iter_mut().zip([ours, theirs]) {
+                if let Some(&[0, a, b]) = answer {
+                    *random = [a, b];
+                }
+            }
+        }
         match (command, ours, theirs) {
-            (RANDOM, Some(&[0, a, b]), Some(&[0, c, d])) => self.random = [[a, b], [c, d]],
             (SET_PASSWORD, Some([0]), _) => {
                 self.said |= data[0];
                 self.slix.is_private &= data[0] != 0x04;

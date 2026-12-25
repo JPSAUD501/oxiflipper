@@ -36,7 +36,8 @@ const ONLY_QUIET: u8 = THEN_QUIET | THEN_QUIET_PERSISTENT;
 pub struct Nxp<'a> {
     slix: &'a mut Slix,
     model: Model,
-    /// The last random number, and what makes the next one.
+    /// The last random number since the field came, and what makes the next one. Assumed: it is zeros before the first one,
+    /// as in Momentum.
     random: [u8; 2],
     seed: u32,
     /// The passwords that a reader said since it gave the field. One bit for each, as in the commands.
@@ -427,6 +428,7 @@ impl Maker for Nxp<'_> {
 
     fn field_lost(&mut self) {
         self.said = 0;
+        self.random = [0; 2];
         self.is_deaf = false;
     }
 }
