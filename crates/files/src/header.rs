@@ -11,7 +11,14 @@ const VERSION: &str = "Version";
 #[derive(Debug)]
 pub struct Header<K: 'static> {
     kinds: &'static [Kind<K>],
-    named: Option<&'static Kind<K>>,
+    needs: Needs<K>,
+}
+
+#[derive(Debug)]
+enum Needs<K: 'static> {
+    Kind,
+    Version(&'static Kind<K>),
+    Nothing,
 }
 
 /// A kind of file that can be opened here.
@@ -26,32 +33,37 @@ pub struct Kind<K> {
 
 impl<K: Copy> Header<K> {
     pub const fn new(kinds: &'static [Kind<K>]) -> Self {
-        Self { kinds, named: None }
+        Self { kinds, needs: Needs::Kind }
     }
 
-    /// What the file is and its version, once both were there. After that, the header is over.
+    /// What the file is and its version, with the line that ends the header. A later line is none of it.
     pub fn read(&mut self, part: &Part<'_>) -> Result<Option<(K, u32)>, Error> {
-        match (part.field, self.named) {
-            (Some(Field { key: FILETYPE, value }), None) => {
+        match (part.field, &self.needs) {
+            (Some(Field { key: FILETYPE, value }), Needs::Kind) => {
                 let name = value.text()?;
                 let kind = self.kinds.iter().find(|kind| kind.name == name);
-                self.named = Some(kind.ok_or(value.error(Fault::OtherKind))?);
+                self.needs = Needs::Version(kind.ok_or(value.error(Fault::OtherKind))?);
                 Ok(None)
             }
-            (Some(Field { key: VERSION, value }), Some(named)) => {
-                let version = value.numbers().one()?;
+            (Some(Field { key: VERSION, value }), Needs::Version(named)) => {
+                let (version, kind) = (value.numbers().one()?, named.kind);
                 if !named.versions.contains(&version) {
                     return Err(value.error(Fault::OtherVersion(version)));
                 }
-                Ok(Some((named.kind, version)))
+                self.needs = Needs::Nothing;
+                Ok(Some((kind, version)))
             }
             _ => Ok(None),
         }
     }
 
-    /// What is wrong with a file that ended before its header did.
-    pub fn missing(&self) -> Fault {
-        Fault::Missing(if self.named.is_none() { FILETYPE } else { VERSION })
+    /// What is wrong with a file that ended here, if its header did not.
+    pub const fn missing(&self) -> Option<Fault> {
+        match self.needs {
+            Needs::Kind => Some(Fault::Missing(FILETYPE)),
+            Needs::Version(_) => Some(Fault::Missing(VERSION)),
+            Needs::Nothing => None,
+        }
     }
 }
 

@@ -822,6 +822,7 @@ version = "0.1.0"
 name = "oxiflipper-files"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-golden",
  "proptest",
 ]
 
