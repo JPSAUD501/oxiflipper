@@ -1098,8 +1098,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-console"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+ "oxiflipper-protocol",
+]
+
+[[package]]
 name = "oxiflipper-design"
 version = "0.1.0"
+
+[[package]]
+name = "oxiflipper-device"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-client",
+ "oxiflipper-console",
+ "oxiflipper-golden",
+ "oxiflipper-link",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
+ "prost",
+]
 
 [[package]]
 name = "oxiflipper-files"
@@ -1195,7 +1216,9 @@ dependencies = [
 name = "oxiflipper-recorder"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-client",
  "oxiflipper-golden",
+ "prost",
  "serde",
  "serde_json",
 ]

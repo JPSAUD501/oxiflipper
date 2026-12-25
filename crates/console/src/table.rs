@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use crate::{Arguments, Effect, Heard, Page};
+
+/// What a person reads about a command, and when it can run.
+#[derive(Clone, Copy, Debug)]
+pub struct Command {
+    pub name: &'static str,
+    /// What goes after the name.
+    pub usage: &'static str,
+    pub about: &'static str,
+    /// What the first argument can be, for Tab.
+    pub words: &'static [&'static str],
+    /// It would disturb an app that is open.
+    pub is_alone: bool,
+    /// The inner command line that has it.
+    pub within: Option<&'static str>,
+    /// The inner command line that it opens. It does nothing else.
+    pub opens: Option<&'static str>,
+}
+
+impl Command {
+    pub const fn new(name: &'static str, usage: &'static str, about: &'static str) -> Self {
+        Self { name, usage, about, words: &[], is_alone: false, within: None, opens: None }
+    }
+
+    pub const fn words(self, words: &'static [&'static str]) -> Self {
+        Self { words, ..self }
+    }
+
+    pub const fn alone(self) -> Self {
+        Self { is_alone: true, ..self }
+    }
+
+    pub const fn within(self, shell: &'static str) -> Self {
+        Self { within: Some(shell), ..self }
+    }
+
+    pub const fn opens(self, shell: &'static str) -> Self {
+        Self { opens: Some(shell), ..self }
+    }
+}
+
+/// The commands of one area, or of two.
+#[derive(Debug)]
+pub enum List {
+    These(&'static [Command]),
+    Both(&'static List, &'static List),
+}
+
+impl List {
+    /// Calls `each` with every command, in no order that means something.
+    pub(crate) fn each(&'static self, each: &mut dyn FnMut(&'static Command)) {
+        match self {
+            Self::These(commands) => commands.iter().for_each(each),
+            Self::Both(first, second) => {
+                first.each(each);
+                second.each(each);
+            }
+        }
+    }
+
+    /// The first by name, after this one, that is `wanted`.
+    pub(crate) fn after(
+        &'static self,
+        name: &str,
+        wanted: &dyn Fn(&'static Command) -> bool,
+    ) -> Option<&'static Command> {
+        let mut found: Option<&'static Command> = None;
+        self.each(&mut |command| {
+            if command.name > name && found.is_none_or(|found| command.name < found.name) && wanted(command) {
+                found = Some(command);
+            }
+        });
+        found
+    }
+
+    fn has(&self, one: &Command) -> bool {
+        match self {
+            Self::These(commands) => commands.iter().any(|it| (it.name, it.within) == (one.name, one.within)),
+            Self::Both(first, second) => first.has(one) || second.has(one),
+        }
+    }
+}
+
+/// Why a command did not start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wrong {
+    /// What is left of the arguments is not what this command takes: its name, with the word that chose what it does,
+    /// and what goes after that.
+    Argument(&'static str, &'static str),
+    /// A text for the person, such as all that the command can do.
+    Say(&'static str),
+}
+
+/// What a command wants after a piece of its answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Next {
+    /// To go on at once.
+    More,
+    /// To go on at this time, or when something was typed for it.
+    At(u64),
+    /// To go on when something was typed for it.
+    Listen,
+    Done,
+}
+
+/// What happens with what is typed while a command runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hears {
+    /// Ctrl+C stops it. The rest waits for the prompt, so a script can send several lines at once.
+    Stop,
+    /// Ctrl+C stops it, and the rest is lost. For what only ends that way, or a full buffer would keep Ctrl+C out.
+    OnlyStop,
+    /// It gets every byte, Ctrl+C too.
+    All,
+}
+
+/// What a command has while it does a piece of its work.
+pub struct Around<'a, 'p> {
+    /// In milliseconds, from any start.
+    pub now: u64,
+    pub heard: &'a mut Heard,
+    /// Empty, and as large as [`crate::LONGEST_LINE`].
+    pub page: &'a mut Page<'p>,
+}
+
+/// The commands of an area.
+#[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
+pub trait Commands {
+    /// A command with its arguments read, and how far it is.
+    type Run;
+
+    const LIST: &'static List;
+
+    /// Reads the arguments. Nothing happens before the first [`Commands::next`], because it may not be allowed.
+    fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Self::Run, Wrong>;
+
+    fn effect(run: &Self::Run) -> Effect;
+
+    fn hears(_: &Self::Run) -> Hears {
+        Hears::Stop
+    }
+
+    /// Does a short piece. It can wait for the card or for a chip, and never for time or for a person.
+    async fn next(&mut self, run: &mut Self::Run, around: Around<'_, '_>) -> Next;
+
+    /// It was stopped, or nobody is there to read. What it turned on goes off here, and what it opened is closed.
+    async fn stop(&mut self, _: Self::Run) {}
+}
+
+/// What runs, when two areas are joined.
+pub enum Either<A, B> {
+    First(A),
+    Second(B),
+}
+
+impl<A: Commands, B: Commands> Commands for (A, B) {
+    type Run = Either<A::Run, B::Run>;
+
+    const LIST: &'static List = &List::Both(A::LIST, B::LIST);
+
+    fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Self::Run, Wrong> {
+        if A::LIST.has(command) {
+            self.0.start(command, arguments).map(Either::First)
+        } else {
+            self.1.start(command, arguments).map(Either::Second)
+        }
+    }
+
+    fn effect(run: &Self::Run) -> Effect {
+        match run {
+            Either::First(run) => A::effect(run),
+            Either::Second(run) => B::effect(run),
+        }
+    }
+
+    fn hears(run: &Self::Run) -> Hears {
+        match run {
+            Either::First(run) => A::hears(run),
+            Either::Second(run) => B::hears(run),
+        }
+    }
+
+    async fn next(&mut self, run: &mut Self::Run, around: Around<'_, '_>) -> Next {
+        match run {
+            Either::First(run) => self.0.next(run, around).await,
+            Either::Second(run) => self.1.next(run, around).await,
+        }
+    }
+
+    async fn stop(&mut self, run: Self::Run) {
+        match run {
+            Either::First(run) => self.0.stop(run).await,
+            Either::Second(run) => self.1.stop(run).await,
+        }
+    }
+}
