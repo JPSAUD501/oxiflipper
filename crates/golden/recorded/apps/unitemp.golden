@@ -1,0 +1,895 @@
+# What Unitemp 1.6 makes of the sensors that tools/codes/sensors/record.py has. unitemp.c beside
+# it says what the lines of a chip are. Made from Momentum-Apps 85b0cdb and from Momentum mntm-012.
+
+[kinds]
+kind: DHT11, Single wire, th, 2000 ms
+kind: DHT12, Single wire, th, 2000 ms
+kind: DHT20, I2C, th, 1000 ms, 70 to 70
+kind: DHT21, Single wire, th, 1000 ms
+kind: DHT22, Single wire, th, 2000 ms
+kind: Dallas, One wire, t, 1000 ms
+kind: AM2320, Single wire, th, 2000 ms
+kind: AM2320_I2C, I2C, th, 2000 ms, B8 to B8
+kind: HTU21x, I2C, th, 250 ms, 80 to 82
+kind: AHT10, I2C, th, 1000 ms, 70 to 72
+kind: SHT30, I2C, th, 1000 ms, 88 to 8A
+kind: GXHT30, I2C, th, 1000 ms, 88 to 8A
+kind: LM75, I2C, t, 500 ms, 90 to 9E
+kind: HDC1080, I2C, th, 250 ms, 80 to 80
+kind: BMP180, I2C, tp, 1000 ms, EE to EE
+kind: BMP280, I2C, tp, 500 ms, EC to EE
+kind: BME280, I2C, thp, 500 ms, EC to EE
+kind: BME680, I2C, thp, 500 ms, EC to EE
+kind: MAX31855, SPI, t, 500 ms
+kind: MAX6675, SPI, t, 500 ms
+kind: SCD30, I2C, thc, 2000 ms, C2 to C2
+kind: SCD40, I2C, thc, 5000 ms, C4 to C4
+
+[DHT11]
+file: x DHT11 0 13
+lengths: 80 80 50 26 50 26 50 70 50 70 50 26 50 70 50 70 50 70 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 70 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 26 50 26 50 70 50 70 50 70 50 70
+status: ok
+temperature: 24
+humidity: 55
+
+[DHT11 with tenths]
+file: x DHT11 0 13
+lengths: 80 80 50 26 50 26 50 70 50 26 50 70 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 70 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 26 50 70 50 26 50 70 50 26 50 26 50 26 50 70 50 26 50 70
+status: ok
+temperature: 24.5
+humidity: 40
+
+[DHT11 below zero]
+file: x DHT11 0 13
+lengths: 80 80 50 26 50 70 50 26 50 70 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 26 50 70 50 70 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 70 50 70 50 26 50 70 50 26 50 70 50 70 50 26
+status: ok
+temperature: -5.0999999
+humidity: 80
+
+[DHT11 with a wrong checksum]
+file: x DHT11 0 13
+lengths: 80 80 50 26 50 26 50 70 50 70 50 26 50 70 50 70 50 70 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 70 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 26 50 70 50 26 50 26 50 26 50 26
+status: checksum
+
+[DHT11 that is not there]
+file: x DHT11 0 13
+status: timeout
+
+[DHT12]
+file: x DHT12 0 2
+lengths: 80 80 50 26 50 26 50 70 50 70 50 70 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 70 50 26 50 70 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 70 50 26 50 26 50 70 50 70 50 26 50 26 50 26 50 26 50 26
+status: ok
+temperature: 26.6000004
+humidity: 56
+
+[DHT21]
+file: x DHT21 0 17
+lengths: 80 80 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 26 50 70 50 26 50 26 50 70 50 26 50 26 50 70 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 26 50 26 50 26 50 26 50 70 50 70 50 26 50 70 50 70 50 26 50 70 50 26 50 26 50 26 50 70 50 26
+status: ok
+temperature: 26.8999996
+humidity: 65.8000031
+
+[DHT22]
+file: x DHT22 0 17
+lengths: 80 80 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 26 50 70 50 26 50 26 50 26 50 70 50 70 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 26 50 70 50 26 50 70 50 70 50 70 50 70 50 70 50 70 50 70 50 70 50 26 50 70 50 70 50 70 50 26
+status: ok
+temperature: 35.0999985
+humidity: 65.1999969
+
+[DHT22 below zero]
+file: x DHT22 0 17
+lengths: 80 80 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 26 50 70 50 26 50 26 50 26 50 70 50 70 50 26 50 26 50 70 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 70 50 26 50 26 50 70 50 26 50 70 50 26 50 70 50 70 50 70 50 26 50 26 50 70 50 70
+status: ok
+temperature: -10.1000004
+humidity: 65.1999969
+
+[DHT22 copy below zero]
+file: x DHT22 0 17
+lengths: 80 80 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 26 50 70 50 26 50 26 50 26 50 70 50 70 50 26 50 26 50 70 50 70 50 70 50 70 50 70 50 70 50 70 50 70 50 70 50 26 50 26 50 70 50 70 50 26 50 70 50 70 50 26 50 26 50 70 50 26 50 70 50 26 50 26 50 26
+status: ok
+temperature: -10.1000004
+humidity: 65.1999969
+
+[DHT22 with a slow clock]
+file: x DHT22 0 17
+lengths: 80 80 58 32 58 32 58 32 58 32 58 32 58 32 58 82 58 32 58 82 58 32 58 32 58 32 58 82 58 82 58 32 58 32 58 32 58 32 58 32 58 32 58 32 58 32 58 32 58 82 58 32 58 82 58 32 58 82 58 82 58 82 58 82 58 82 58 82 58 82 58 82 58 32 58 82 58 82 58 82 58 32
+status: ok
+temperature: 35.0999985
+humidity: 65.1999969
+
+[AM2320]
+file: x AM2320 0 6
+lengths: 80 80 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 70 50 70 50 70 50 70 50 26 50 70 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 26 50 70 50 70 50 70 50 70 50 70 50 26 50 70 50 26 50 70 50 70 50 70 50 26 50 70 50 70 50 70 50 70
+status: ok
+temperature: 25
+humidity: 50
+
+[AM2320_I2C]
+file: x AM2320_I2C 0 B8
+has: 030004 030401f400fa31a5
+status: ok
+temperature: 25
+humidity: 50
+wrote: 030004
+
+[AM2320_I2C below zero]
+file: x AM2320_I2C 0 B8
+has: 030004 030401f48065100d
+status: ok
+temperature: -10.1000004
+humidity: 50
+wrote: 030004
+
+[AM2320_I2C with a wrong checksum]
+file: x AM2320_I2C 0 B8
+has: 030004 030401f400fa31a4
+status: checksum
+wrote: 030004
+
+[AM2320_I2C that is not there]
+file: x AM2320_I2C 0 B8
+status: timeout
+
+[DHT20]
+file: x DHT20 0 70
+has: - 18
+has: AC3300 188cccd6000082
+status: ok
+temperature: 25
+humidity: 55.0000191
+wrote: A80000 BE0800 AC3300
+
+[DHT20 that is not ready]
+file: x DHT20 0 70
+has: - 08
+has: AC3300 188cccd6000082
+has: 1B0000 181234
+has: 1C0000 185678
+has: 1E0000 189abc
+status: ok
+temperature: 25
+humidity: 55.0000191
+wrote: A80000 BE0800 1B0000 BB1234 1C0000 BC5678 1E0000 BE9ABC AC3300
+
+[DHT20 with a wrong checksum]
+file: x DHT20 0 70
+has: - 18
+has: AC3300 188cccd6000083
+status: checksum
+wrote: A80000 BE0800 AC3300
+
+[AHT10]
+file: x AHT10 0 72
+has: - 18
+has: AC3300 188cccd6000082
+status: ok
+temperature: 25
+humidity: 55.0000191
+wrote: A80000 E10800 AC3300
+
+[AHT10 without a checksum]
+file: x AHT10 0 70
+has: - 18
+has: AC3300 188cccd60000ff
+status: checksum
+wrote: A80000 E10800 AC3300
+
+[HTU21x]
+file: x HTU21x 0 80
+has: F3 683a7c
+has: F5 4e856b
+status: ok
+temperature: 24.6844406
+humidity: 32.336422
+wrote: F5 F3
+
+[HTU21x cold and wet]
+file: x HTU21x 0 80
+has: F3 2f0045
+has: F5 c802ff
+status: ok
+temperature: -14.5922089
+humidity: 91.6383972
+wrote: F5 F3
+
+[HTU21x with a wrong checksum]
+file: x HTU21x 0 80
+has: F3 683a7d
+has: F5 4e856b
+status: checksum
+wrote: F5 F3
+
+[SHT30]
+file: x SHT30 0 8A
+has: E000 6666938000a2
+has: 2400 6666938000a2
+status: ok
+temperature: 25
+humidity: 50.0007629
+wrote: E000
+
+[GXHT30]
+file: x GXHT30 0 88
+has: E000 6666938000a2
+status: ok
+temperature: 25
+humidity: 50.0007629
+wrote: 2236 E000
+
+[SHT30 cold and wet]
+file: x SHT30 0 8A
+has: E000 20005dffffac
+has: 2400 20005dffffac
+status: ok
+temperature: -23.1246662
+humidity: 100
+wrote: E000
+
+[GXHT30 cold and wet]
+file: x GXHT30 0 88
+has: E000 20005dffffac
+status: ok
+temperature: -23.1246662
+humidity: 100
+wrote: 2236 E000
+
+[LM75 with 7F00]
+file: x LM75 0 9E
+has: 00 7f00
+status: ok
+temperature: 127
+wrote: 0100 00
+
+[LM75 with 7D00]
+file: x LM75 0 9E
+has: 00 7d00
+status: ok
+temperature: 125
+wrote: 0100 00
+
+[LM75 with 1900]
+file: x LM75 0 9E
+has: 00 1900
+status: ok
+temperature: 25
+wrote: 0100 00
+
+[LM75 with 0020]
+file: x LM75 0 9E
+has: 00 0020
+status: ok
+temperature: 0.125
+wrote: 0100 00
+
+[LM75 with 0000]
+file: x LM75 0 9E
+has: 00 0000
+status: ok
+temperature: 0
+wrote: 0100 00
+
+[LM75 with FFE0]
+file: x LM75 0 9E
+has: 00 ffe0
+status: ok
+temperature: -0.125
+wrote: 0100 00
+
+[LM75 with E700]
+file: x LM75 0 9E
+has: 00 e700
+status: ok
+temperature: -25
+wrote: 0100 00
+
+[LM75 with C900]
+file: x LM75 0 9E
+has: 00 c900
+status: ok
+temperature: -55
+wrote: 0100 00
+
+[LM75 with bits that do not count]
+file: x LM75 0 90
+has: 00 e71f
+status: ok
+temperature: -24.875
+wrote: 0100 00
+
+[HDC1080]
+file: x HDC1080 0 80
+has: FF 1050
+has: 00 6666
+has: 01 8000
+status: ok
+temperature: 25.9989929
+humidity: 50
+wrote: FF 020800 00 01
+
+[HDC1080 that is another chip]
+file: x HDC1080 0 80
+has: FF 5449
+has: 00 6666
+has: 01 8000
+status: ok
+temperature: 25.9989929
+humidity: 50
+wrote: FF 00 01
+
+[BMP180]
+file: x BMP180 0 EE
+has: D0 55
+has: AA 0198ffb8c7d17fe57ff55a71182e00048000ddf90b34
+has: F6 000000
+turns: F42E F6 6cfa00
+turns: F4F4 F6 5d2300
+status: ok
+temperature: 15
+pressure: 69963
+wrote: E0B6 D0 AA F42E F6 F4F4
+
+[BMP180 on a cold day]
+file: x BMP180 0 EE
+has: D0 55
+has: AA 0198ffb8c7d17fe57ff55a71182e00048000ddf90b34
+has: F6 000000
+turns: F42E F6 659a00
+turns: F4F4 F6 59d800
+status: ok
+temperature: -1.5
+pressure: 64935
+wrote: E0B6 D0 AA F42E F6 F4F4
+
+[BMP280]
+file: x BMP280 0 EC
+has: D0 58
+has: 88 706b436718fc7d8e43d6d00b270b8c00f9ff8c3cf8c67017
+has: F3 004f90
+has: F7 655ac07eed008000
+status: ok
+temperature: 25.0799999
+pressure: 100656
+wrote: E0B6 D0 F44F F590 88 8E F4 F3 FA F7 FD
+
+[BMP280 on a cold day]
+file: x BMP280 0 EE
+has: D0 58
+has: 88 706b436718fc7d8e43d6d00b270b8c00f9ff8c3cf8c67017
+has: F3 004f90
+has: F7 655ac061a8008000
+status: ok
+temperature: -12.6400003
+pressure: 94918
+wrote: E0B6 D0 F44F F590 88 8E F4 F3 FA F7 FD
+
+[BME280]
+file: x BME280 0 EC
+has: D0 60
+has: 88 706b436718fc7d8e43d6d00b270b8c00f9ff8c3cf8c67017
+has: A1 4b
+has: E1 6f01001322031e
+has: F2 01
+has: F3 004f90
+has: F7 655ac07eed006b00
+status: ok
+temperature: 25.0799999
+humidity: 43.5527344
+pressure: 100656
+wrote: E0B6 D0 F201 F2 F44F F590 88 8E A1 E1 F4 F3 FA F7 FD
+
+[BME280 with a wrong half]
+file: x BME280 0 EC
+has: D0 60
+has: 88 706b436718fc7d8e43d6d00b270b8c00f9ff8c3cf8c67017
+has: A1 4b
+has: E1 6f0100132d031e
+has: F2 01
+has: F3 004f90
+has: F7 655ac07eed006b00
+status: ok
+temperature: 25.0799999
+humidity: 39.375
+pressure: 100656
+wrote: E0B6 D0 F201 F2 F44F F590 88 8E A1 E1 F4 F3 FA F7 FD
+
+[BME280 in dry air]
+file: x BME280 0 EC
+has: D0 60
+has: 88 706b436718fc7d8e43d6d00b270b8c00f9ff8c3cf8c67017
+has: A1 4b
+has: E1 6f01001322031e
+has: F2 01
+has: F3 004f90
+has: F7 655ac07eed004000
+status: ok
+temperature: 25.0799999
+humidity: 0
+pressure: 100656
+wrote: E0B6 D0 F201 F2 F44F F590 88 8E A1 E1 F4 F3 FA F7 FD
+
+[BME280 that is a BMP280]
+file: x BME280 0 EC
+has: D0 58
+has: 88 706b436718fc7d8e43d6d00b270b8c00f9ff8c3cf8c67017
+has: F3 004f90
+has: F7 655ac07eed008000
+status: ok
+temperature: 25.0799999
+humidity: 0
+pressure: 100656
+wrote: E0B6 D0 F44F F590 88 8E A1 F4 F3 FA F7 FD
+
+[BME680]
+file: x BME680 0 EE
+has: D0 61
+has: 89 0065670300d58efdd65800691a85ff281e000088faa6f51e00
+has: E1 402430002d14789cb965000000000000
+has: 72 00
+has: 74 4c
+has: F4 0101
+has: 1D 000052850076e5805208
+status: ok
+temperature: 22.1986332
+humidity: 44.4530487
+pressure: 102652.125
+wrote: E0B6 D0 72 7201 744D 7510 89 E1 F4 74 1D 1F 22 25
+
+[BME680 on a cold day]
+file: x BME680 0 EE
+has: D0 61
+has: 89 0065670300d58efdd65800691a85ff281e000088faa6f51e00
+has: E1 402430002d14789cb965000000000000
+has: 72 00
+has: 74 4c
+has: F4 0101
+has: 1D 00005091005cc6006978
+status: ok
+temperature: -11.5654297
+humidity: 80.0510254
+pressure: 98309.1016
+wrote: E0B6 D0 72 7201 744D 7510 89 E1 F4 74 1D 1F 22 25
+
+[BME680 in very wet air]
+file: x BME680 0 EE
+has: D0 61
+has: 89 0065670300d58efdd65800691a85ff281e000088faa6f51e00
+has: E1 402430002d14789cb965000000000000
+has: 72 00
+has: 74 4c
+has: F4 0101
+has: 1D 000052850076e5809c40
+status: ok
+temperature: 22.1986332
+humidity: 100
+pressure: 102652.125
+wrote: E0B6 D0 72 7201 744D 7510 89 E1 F4 74 1D 1F 22 25
+
+[SCD30]
+file: x SCD30 0 C2
+has: 4600 0002e3
+has: 5306 0001b0
+has: 0202 0001b0
+has: 0300 43dbcb8b853741d970999aed4243bf333388
+status: ok
+temperature: 27.2000008
+humidity: 48.7999992
+co2: 439.089996
+wrote: 0010000081 46000002E3 4600 53060001B0 0202 0300
+
+[SCD30 that was told something else]
+file: x SCD30 0 C2
+has: 4600 000574
+has: 5306 000081
+has: 0202 0001b0
+has: 0300 43dbcb8b853741d970999aed4243bf333388
+status: ok
+temperature: 27.2000008
+humidity: 48.7999992
+co2: 439.089996
+wrote: 0010000081 46000002E3 4600 53060001B0 0202 0300
+
+[SCD30 with a wrong checksum]
+file: x SCD30 0 C2
+has: 4600 0002e3
+has: 5306 0001b0
+has: 0202 0001b0
+has: 0300 43dbcb8b853741d970999aed4243bf333389
+status: ok
+temperature: 27.2000008
+humidity: -128
+co2: 439.089996
+wrote: 0010000081 46000002E3 4600 53060001B0 0202 0300
+
+[SCD40]
+file: x SCD40 0 C4
+has: E4B8 800604
+has: EC05 01f4336667a25eb93c
+status: ok
+temperature: 25.0026703
+humidity: 37.0016022
+co2: 500
+wrote: 21B1 EC05
+
+[SCD40 with a wrong checksum]
+file: x SCD40 0 C4
+has: E4B8 800604
+has: EC05 01f4336667a25eb93d
+status: ok
+temperature: 25.0026703
+humidity: -128
+co2: 500
+wrote: 21B1 EC05
+
+[MAX31855 with 6400]
+file: x MAX31855 0 4
+spi: 64001900
+status: ok
+temperature: 1600
+
+[MAX31855 with 3E80]
+file: x MAX31855 0 4
+spi: 3E801900
+status: ok
+temperature: 1000
+
+[MAX31855 with 064C]
+file: x MAX31855 0 4
+spi: 064C1900
+status: ok
+temperature: 100.75
+
+[MAX31855 with 0190]
+file: x MAX31855 0 4
+spi: 01901900
+status: ok
+temperature: 25
+
+[MAX31855 with 0000]
+file: x MAX31855 0 4
+spi: 00001900
+status: ok
+temperature: 0
+
+[MAX31855 with FFFC]
+file: x MAX31855 0 4
+spi: FFFC1900
+status: ok
+temperature: -0.25
+
+[MAX31855 with FFF0]
+file: x MAX31855 0 4
+spi: FFF01900
+status: ok
+temperature: -1
+
+[MAX31855 with F060]
+file: x MAX31855 0 4
+spi: F0601900
+status: ok
+temperature: -250
+
+[MAX31855 that has no thermocouple]
+file: x MAX31855 0 4
+spi: 01911901
+status: error
+
+[MAX31855 with a short to ground]
+file: x MAX31855 0 4
+spi: 01911902
+status: error
+
+[MAX31855 with a short to the supply]
+file: x MAX31855 0 4
+spi: 01911904
+status: error
+
+[MAX31855 with two faults]
+file: x MAX31855 0 4
+spi: 01911903
+status: ok
+temperature: 25
+
+[MAX31855 that is not there]
+file: x MAX31855 0 4
+spi: FFFFFFFF
+status: timeout
+
+[MAX6675 with 0320]
+file: x MAX6675 0 2
+spi: 0320
+status: ok
+temperature: 25
+
+[MAX6675 with 7FF8]
+file: x MAX6675 0 2
+spi: 7FF8
+status: ok
+temperature: 1023.75
+
+[MAX6675 with 0008]
+file: x MAX6675 0 2
+spi: 0008
+status: ok
+temperature: 0.25
+
+[MAX6675 that has no thermocouple]
+file: x MAX6675 0 2
+spi: 0004
+status: error
+
+[MAX6675 that is not there]
+file: x MAX6675 0 2
+spi: FFFF
+status: error
+
+[DS18B20 with 07D0]
+file: x Dallas 0 17 28FF641E821603E2
+chip: 28ff641e821603e2 d0074b467fff0c10f4
+status: ok
+temperature: 125
+wrote: 5528FF641E821603E24E4B467F 5528FF641E821603E248 CC44 5528FF641E821603E2BE
+
+[DS18B20 with 0550]
+file: x Dallas 0 17 28FF641E821603E2
+chip: 28ff641e821603e2 50054b467fff0c101c
+status: ok
+temperature: 85
+wrote: 5528FF641E821603E24E4B467F 5528FF641E821603E248 CC44 5528FF641E821603E2BE
+
+[DS18B20 with 0191]
+file: x Dallas 0 17 28FF641E821603E2
+chip: 28ff641e821603e2 91014b467fff0c1070
+status: ok
+temperature: 25.0625
+wrote: 5528FF641E821603E24E4B467F 5528FF641E821603E248 CC44 5528FF641E821603E2BE
+
+[DS18B20 with 00A2]
+file: x Dallas 0 17 28FF641E821603E2
+chip: 28ff641e821603e2 a2004b467fff0c1074
+status: ok
+temperature: 10.125
+wrote: 5528FF641E821603E24E4B467F 5528FF641E821603E248 CC44 5528FF641E821603E2BE
+
+[DS18B20 with 0008]
+file: x Dallas 0 17 28FF641E821603E2
+chip: 28ff641e821603e2 08004b467fff0c10e2
+status: ok
+temperature: 0.5
+wrote: 5528FF641E821603E24E4B467F 5528FF641E821603E248 CC44 5528FF641E821603E2BE
+
+[DS18B20 with 0000]
+file: x Dallas 0 17 28FF641E821603E2
+chip: 28ff641e821603e2 00004b467fff0c10c8
+status: ok
+temperature: 0
+wrote: 5528FF641E821603E24E4B467F 5528FF641E821603E248 CC44 5528FF641E821603E2BE
+
+[DS18B20 with FFF8]
+file: x Dallas 0 17 28FF641E821603E2
+chip: 28ff641e821603e2 f8ff4b467fff0c10c3
+status: ok
+temperature: -0.5
+wrote: 5528FF641E821603E24E4B467F 5528FF641E821603E248 CC44 5528FF641E821603E2BE
+
+[DS18B20 with FF5E]
+file: x Dallas 0 17 28FF641E821603E2
+chip: 28ff641e821603e2 5eff4b467fff0c106a
+status: ok
+temperature: -10.125
+wrote: 5528FF641E821603E24E4B467F 5528FF641E821603E248 CC44 5528FF641E821603E2BE
+
+[DS18B20 with FE6F]
+file: x Dallas 0 17 28FF641E821603E2
+chip: 28ff641e821603e2 6ffe4b467fff0c10e8
+status: ok
+temperature: -25.0625
+wrote: 5528FF641E821603E24E4B467F 5528FF641E821603E248 CC44 5528FF641E821603E2BE
+
+[DS18B20 with FC90]
+file: x Dallas 0 17 28FF641E821603E2
+chip: 28ff641e821603e2 90fc4b467fff0c104f
+status: ok
+temperature: -55
+wrote: 5528FF641E821603E24E4B467F 5528FF641E821603E248 CC44 5528FF641E821603E2BE
+
+[DS18S20 with 00AA]
+file: x Dallas 0 17 10FF641E82160307
+chip: 10ff641e82160307 aa004b46ffff0c1087
+status: ok
+temperature: 85
+wrote: CC44 5510FF641E82160307BE
+
+[DS18S20 with 0032]
+file: x Dallas 0 17 10FF641E82160307
+chip: 10ff641e82160307 32004b46ffff0c106b
+status: ok
+temperature: 25
+wrote: CC44 5510FF641E82160307BE
+
+[DS18S20 with 0001]
+file: x Dallas 0 17 10FF641E82160307
+chip: 10ff641e82160307 01004b46ffff0c1052
+status: ok
+temperature: 0.5
+wrote: CC44 5510FF641E82160307BE
+
+[DS18S20 with 0000]
+file: x Dallas 0 17 10FF641E82160307
+chip: 10ff641e82160307 00004b46ffff0c1011
+status: ok
+temperature: 0
+wrote: CC44 5510FF641E82160307BE
+
+[DS18S20 with FFFF]
+file: x Dallas 0 17 10FF641E82160307
+chip: 10ff641e82160307 ffff4b46ffff0c10ca
+status: ok
+temperature: -0.5
+wrote: CC44 5510FF641E82160307BE
+
+[DS18S20 with FFCE]
+file: x Dallas 0 17 10FF641E82160307
+chip: 10ff641e82160307 ceff4b46ffff0c1075
+status: ok
+temperature: -25
+wrote: CC44 5510FF641E82160307BE
+
+[DS18S20 with FF92]
+file: x Dallas 0 17 10FF641E82160307
+chip: 10ff641e82160307 92ff4b46ffff0c1057
+status: ok
+temperature: -55
+wrote: CC44 5510FF641E82160307BE
+
+[DS1822]
+file: x Dallas 0 7 22FF641E82160369
+chip: 22ff641e82160369 91014b467fff0c1070
+status: ok
+temperature: 25.0625
+wrote: 5522FF641E821603694E4B467F 5522FF641E8216036948 CC44 5522FF641E82160369BE
+
+[DS18B20 with 9 bits]
+file: x Dallas 0 7 28FF641E821603E2
+chip: 28ff641e821603e2 90014b461fff0c10a3
+status: ok
+temperature: 25
+wrote: 5528FF641E821603E24E4B467F 5528FF641E821603E248 CC44 5528FF641E821603E2BE
+
+[DS18B20 with a wrong checksum]
+file: x Dallas 0 7 28FF641E821603E2
+chip: 28ff641e821603e2 91014b467fff0c1071
+status: checksum
+wrote: 5528FF641E821603E24E4B467F 5528FF641E821603E248 CC44 5528FF641E821603E2BE
+
+[DS18B20 that is not there]
+file: x Dallas 0 7 28FF641E821603E2
+status: timeout
+
+[list with some of each]
+read: "Kitchen DHT22 -5 13\nAttic Dallas 0 17 28FF641E821603E2\nOut?side BME280 0 EC\nOven MAX31855 20 4\n"
+room for single wire: 6 7 10 12 14
+room for one wire: 6 7 10 12 14 17
+room for spi: 6 7 10 12 14
+room for i2c: yes
+saved: "Kitchen DHT22 -5 13\nAttic Dallas 0 17 28FF641E821603E2\nOut?side BME280 0 EC\nOven MAX31855 20 4\n"
+
+[list with two on a bus]
+read: "a Dallas 0 17 28FF641E821603E2\nb Dallas -20 17 10FF641E82160307\n"
+room for single wire: 2 3 4 5 6 7 10 12 13 14 15 16
+room for one wire: 2 3 4 5 6 7 10 12 13 14 15 16 17
+room for spi: 2 3 4 5 6 7 10 12 13 14 15 16
+room for i2c: yes
+saved: "a Dallas 0 17 28FF641E821603E2\nb Dallas -20 17 10FF641E82160307\n"
+
+[list with one on a pin of I2C]
+read: "x DHT11 0 16\ny MAX6675 0 2\n"
+room for single wire: 4 6 7 10 12 13 14 15 17
+room for one wire: 4 6 7 10 12 13 14 15 17
+room for spi: 4 6 7 10 12 13 14 15 17
+room for i2c: no
+saved: "x DHT11 0 16\ny MAX6675 0 2\n"
+
+[list with addresses that cannot be]
+read: "a LM75 0 FF\nb SHT30 0 8A\nc BMP180 0 0\n"
+room for single wire: 2 3 4 5 6 7 10 12 13 14 17
+room for one wire: 2 3 4 5 6 7 10 12 13 14 17
+room for spi: 2 3 4 5 6 7 10 12 13 14 17
+room for i2c: yes
+saved: "a LM75 0 90\nb SHT30 0 8A\nc BMP180 0 EE\n"
+
+[list with a long name]
+read: "ABCDEFGHIJ AM2320_I2C 7 B8\n"
+room for single wire: 2 3 4 5 6 7 10 12 13 14 17
+room for one wire: 2 3 4 5 6 7 10 12 13 14 17
+room for spi: 2 3 4 5 6 7 10 12 13 14 17
+room for i2c: yes
+saved: "ABCDEFGHIJ AM2320_I2C 7 B8\n"
+
+[list with lines that are no sensor]
+read: "a DHT22 0 13\nb NTC 0 2\n\nc DHT22 0 1\nd DHT22 1 14\n"
+room for single wire: 2 3 4 5 6 7 10 12 15 16 17
+room for one wire: 2 3 4 5 6 7 10 12 15 16 17
+room for spi: 2 3 4 5 6 7 10 12 15 16 17
+room for i2c: yes
+saved: "a DHT22 0 13\nd DHT22 1 14\n"
+
+[settings new]
+read: "INFINITY_BACKLIGHT 1\nTEMP_UNIT 0\nPRESSURE_UNIT 0\nHEAT_INDEX 0\n"
+saved: "INFINITY_BACKLIGHT 1\nTEMP_UNIT 0\nPRESSURE_UNIT 0\nHEAT_INDEX 0\n"
+
+[settings all others]
+read: "INFINITY_BACKLIGHT 0\nTEMP_UNIT 1\nPRESSURE_UNIT 3\nHEAT_INDEX 1\n"
+saved: "INFINITY_BACKLIGHT 0\nTEMP_UNIT 1\nPRESSURE_UNIT 3\nHEAT_INDEX 1\n"
+
+[settings of an older version]
+read: "INFINITY_BACKLIGHT 0\nTEMP_UNIT 1\n"
+saved: "INFINITY_BACKLIGHT 0\nTEMP_UNIT 1\nPRESSURE_UNIT 0\nHEAT_INDEX 0\n"
+
+[settings in another order]
+read: "PRESSURE_UNIT 2\nSOMETHING 5\nTEMP_UNIT 1\n"
+saved: "INFINITY_BACKLIGHT 1\nTEMP_UNIT 1\nPRESSURE_UNIT 2\nHEAT_INDEX 0\n"
+
+[search nobody]
+
+[search one]
+chip: 28FF641E821603E2 00
+found: 28FF641E821603E2
+
+[search five]
+chip: 28FF641E821603E2 00
+chip: 28FF641E82160461 00
+chip: 10A0B0C0D0E0F0C9 00
+chip: 22000000000001CB 00
+chip: 2801000000000029 00
+found: 10A0B0C0D0E0F0C9
+found: 2801000000000029
+found: 28FF641E82160461
+found: 28FF641E821603E2
+found: 22000000000001CB
+
+[units at 30]
+temperature: 30
+humidity: 50
+pressure: 100000
+heat index: 31.0491104
+fahrenheit: 86
+pressures: 750.063782 29.5300713 100 1000
+
+[units at 35]
+temperature: 35
+humidity: 75
+pressure: 95000
+heat index: 53.3292122
+fahrenheit: 95
+pressures: 712.560608 28.0535679 95 950
+
+[units at 41.5]
+temperature: 41.5
+humidity: 20
+pressure: 108500
+heat index: 41.573391
+fahrenheit: 106.699997
+pressures: 813.819214 32.0401268 108.5 1085
+
+[units at 20]
+temperature: 20
+humidity: 50
+pressure: 30000
+heat index: 25.1949368
+fahrenheit: 68
+pressures: 225.019135 8.85902119 30 300
+
+[echo 0]
+meters: 0
+
+[echo 150]
+meters: 0.0258030016
+
+[echo 1000]
+meters: 0.172020018
+
+[echo 5814]
+meters: 1.00012434
+
+[echo 23200]
+meters: 3.99086404

@@ -1,0 +1,18 @@
+[package]
+name = "oxiflipper-sensors"
+description = "The sensors of temperature, humidity, pressure, CO2 and distance that a person connects to the header"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+# One logarithm and one square root, which `core` does not have.
+libm = { version = "0.2.15", default-features = false }
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+
+[lints]
+workspace = true

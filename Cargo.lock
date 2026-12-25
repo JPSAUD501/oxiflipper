@@ -3009,6 +3009,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-sensors"
+version = "0.1.0"
+dependencies = [
+ "libm",
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-signal"
 version = "0.1.0"
 dependencies = [

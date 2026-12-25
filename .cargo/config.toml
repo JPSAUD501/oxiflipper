@@ -41,6 +41,7 @@ device-lint = [
     "--package=oxiflipper-scenery",
     "--package=oxiflipper-script",
     "--package=oxiflipper-second-core",
+    "--package=oxiflipper-sensors",
     "--package=oxiflipper-signal",
     "--package=oxiflipper-sketch",
     "--package=oxiflipper-st25r3916",
