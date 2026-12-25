@@ -11,17 +11,21 @@ pub struct Here {
     /// How many slots have a key. They fill up in order.
     keys: u8,
     link: Option<Link>,
+    /// How often it was asked for a computer since then.
+    looks: u8,
     typed: [Option<Stroke>; TYPED],
     count: usize,
     noise: u8,
 }
 
+/// A computer takes a moment to see a new keyboard.
+const LOOKS: u8 = 10;
 /// A code, Enter and Tab.
 const TYPED: usize = 16;
 
 impl Default for Here {
     fn default() -> Self {
-        Self { keys: Slot::USUAL.number(), link: None, typed: [None; TYPED], count: 0, noise: 0 }
+        Self { keys: Slot::USUAL.number(), link: None, looks: 0, typed: [None; TYPED], count: 0, noise: 0 }
     }
 }
 
@@ -101,12 +105,13 @@ impl Device for Here {
     }
 
     fn connect(&mut self, link: Link) -> Result<(), Refusal> {
-        (self.link, self.count) = (Some(link), 0);
+        (self.link, self.looks, self.count) = (Some(link), 0, 0);
         Ok(())
     }
 
     fn is_connected(&mut self) -> bool {
-        self.link.is_some()
+        self.looks = self.looks.saturating_add(1);
+        self.link.is_some() && self.looks > LOOKS
     }
 
     fn press(&mut self, stroke: Option<Stroke>) -> Result<(), Refusal> {

@@ -475,7 +475,7 @@ impl<D: Device> Totp<D> {
         }
         let (index, screen) = match after {
             After::Open(lock, done) => {
-                self.lock = Some(lock);
+                (self.lock, self.behind) = (Some(lock), None);
                 (self.index, done.map_or(Screen::Home, Screen::Done))
             }
             After::Show(index) => (index, Screen::Home),
@@ -816,9 +816,9 @@ impl<D: Device> Totp<D> {
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some(deed) = row_at(&deeds, at) else { return };
             show(match deed {
-                Deed::Cable => Row::of(Action::press(words.type_by_cable).sends()).icon(Icon::Usb),
-                Deed::Bluetooth => Row::of(Action::press(words.type_by_bluetooth).sends()).icon(Icon::Bluetooth),
-                Deed::Next => Row::of(Action::press(words.next_code).commits()).icon(Icon::Plus),
+                Deed::Cable => Row::new(words.cable, Action::press(words.type_it).sends()).icon(Icon::Usb),
+                Deed::Bluetooth => Row::new("Bluetooth", Action::press(words.type_it).sends()).icon(Icon::Bluetooth),
+                Deed::Next => Row::new(words.next_code, Action::press(words.get).commits()).icon(Icon::Plus),
                 Deed::Edit => Row::of(Action::press(words.edit)).icon(Icon::Pencil),
                 Deed::Place => Row::new(words.place, Action::press(words.change))
                     .icon(Icon::Move)
@@ -866,7 +866,7 @@ impl<D: Device> Totp<D> {
             Doubt::Leave => {
                 (words.leave_it, Icon::Pencil, self.draft.name().unwrap_or(words.new_account), [words.go_on, words.leave])
             }
-            Doubt::RemovePin => (words.remove_it, Icon::Lock, words.title, [words.keep, words.remove]),
+            Doubt::RemovePin => (words.remove_it, Icon::Lock, words.all_accounts, [words.keep, words.remove]),
             Doubt::Export => (words.export_it, Icon::Warning, words.all_accounts, [words.no, words.yes]),
         };
         let answers = answers.map(Action::press);
@@ -1133,7 +1133,8 @@ impl<D: Device> App for Totp<D> {
             let moved = self.move_hand(with);
             self.settle(moved, Way::Home)
         } else if is_late {
-            self.behind = Some(self.screen);
+            // The QR code is gone with the lock, so it is asked for again.
+            self.behind = Some(if matches!(self.screen, Screen::Qr) { Screen::Warning } else { self.screen });
             self.close_accounts();
             Change::Opened
         } else if matches!(self.screen, Screen::Home) {

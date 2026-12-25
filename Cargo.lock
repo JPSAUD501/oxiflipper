@@ -1587,6 +1587,7 @@ dependencies = [
  "oxiflipper-scorched-tanks",
  "oxiflipper-t-rex-runner",
  "oxiflipper-tetris",
+ "oxiflipper-totp",
  "oxiflipper-yapinvaders",
 ]
 

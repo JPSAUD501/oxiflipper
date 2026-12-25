@@ -118,7 +118,7 @@ impl Settings {
                 choice(words.zone, zone.as_str());
             }
             Entry::ZoneMinutes => {
-                let minutes = Line::from_format(format_args!("{} min", self.zone.minutes().abs() % 60));
+                let minutes = Line::from_format(format_args!("{}", self.zone.minutes().abs() % 60));
                 choice(words.zone_minutes, minutes.as_str());
             }
             Entry::Face => {

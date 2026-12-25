@@ -98,6 +98,9 @@ fn smooth(rows: &[u8; HEIGHT as usize], x: i32, y: i32) -> bool {
     if near_x == near_y && near_x != far_x && near_y != far_y { near_x } else { seed(rows, column, row) }
 }
 
+/// Between two groups, one over the other.
+const LEAST_GAP: i32 = 2;
+
 impl Face {
     const fn size(self) -> (i32, i32) {
         match self {
@@ -109,6 +112,10 @@ impl Face {
             Self::Slanted => (13, 14),
             Self::Small => (WIDTH, HEIGHT),
         }
+    }
+
+    const fn row_width(self, count: i32) -> i32 {
+        count * (self.size().0 + 1) - 1
     }
 
     fn is_dark(self, rows: &[u8; HEIGHT as usize], x: i32, y: i32) -> bool {
@@ -134,18 +141,41 @@ impl Face {
     }
 }
 
+/// How a code goes in this width.
+struct Shape {
+    face: Face,
+    count: i32,
+    parts: i32,
+    /// All of it is in one row.
+    is_whole: bool,
+}
+
+impl Shape {
+    fn new(width: i32, code: &str, face: u8, groups: Groups) -> Self {
+        let face = FACES[usize::from(face) % FACES.len()];
+        let count = code.len() as i32;
+        let is_whole = face.row_width(count) <= width;
+        let parts = match groups {
+            Groups::One if is_whole => 1,
+            Groups::One => 2,
+            groups => groups as i32,
+        };
+        Self { face, count, parts, is_whole }
+    }
+}
+
+/// How high a code is at least.
+pub fn height(width: i32, code: &str, face: u8, groups: Groups) -> i32 {
+    let Shape { face, parts, is_whole, .. } = Shape::new(width, code, face, groups);
+    let (_, height) = face.size();
+    if is_whole { height } else { parts * (height + LEAST_GAP) - LEAST_GAP }
+}
+
 /// Draws a code in the middle of the area. Where it does not fit in one row, each group has a row of its own.
 pub fn draw(canvas: &mut Canvas<'_>, area: Area, code: &str, face: u8, groups: Groups) {
-    let face = FACES[usize::from(face) % FACES.len()];
+    let Shape { face, count, parts, is_whole } = Shape::new(area.width, code, face, groups);
     let (width, height) = face.size();
-    let count = code.len() as i32;
-    let row_width = |count: i32| count * (width + 1) - 1;
-    let is_whole = row_width(count) <= area.width;
-    let parts = match groups {
-        Groups::One if is_whole => 1,
-        Groups::One => 2,
-        groups => groups as i32,
-    };
+    let row_width = |count| face.row_width(count);
     let of_part = (count + parts - 1) / parts.max(1);
     let row_of = |part: i32| (part * of_part, ((part + 1) * of_part).min(count));
     let mut draw_row = |(from, to): (i32, i32), left: i32, top: i32| {
@@ -177,7 +207,7 @@ pub fn draw(canvas: &mut Canvas<'_>, area: Area, code: &str, face: u8, groups: G
         }
         return;
     }
-    let gap = ((area.height - parts * height) / parts).clamp(2, 5);
+    let gap = ((area.height - parts * height) / parts).clamp(LEAST_GAP, 5);
     let mut top = area.center(area.width, parts * (height + gap) - gap).y;
     for part in 0..parts {
         let (from, to) = row_of(part);

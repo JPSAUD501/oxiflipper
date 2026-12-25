@@ -2,7 +2,7 @@
 
 //! The pictures that no piece of the design system has: the code, the PIN, the faces and the QR code.
 
-use oxiflipper_design::{Align, Area, Canvas, Drawing, Icon, Ink, LINE, Line, Name, Weight, drawing};
+use oxiflipper_design::{Align, Area, Canvas, Drawing, Icon, Ink, LINE, Line, Name, Weight, drawing, wrap};
 use oxiflipper_qr::Code as Qr;
 
 use crate::config::Groups;
@@ -52,12 +52,20 @@ impl Home<'_> {
         let (at, count) = self.place;
         let place = Line::from_format(format_args!("{}/{count}", at + 1));
 
-        let mut title = area.take_top(if portrait { 2 * LINE } else { LINE }).inset(2, 0);
+        let mut title = area.inset(2, 0);
         if count > 1 {
             canvas.write(place.as_str(), title.right(), 1, Align::Right, Weight::Regular);
             title.take_right(Weight::Regular.width(place.as_str()) + 4);
         }
-        canvas.write_lines(Name(self.name), title, Align::Left, Weight::Bold);
+        // A long name gets the lines that the code leaves.
+        let feet = if portrait { 2 * LINE + 3 } else { LINE };
+        let code = self.code.map_or(2 * LINE, |code| faces::height(area.width, code, self.face, self.groups));
+        let most = ((area.height - 2 - feet - LINE - code) / LINE).clamp(1, 4) as usize;
+        let is_short = wrap(self.name, title.width, Weight::Bold).nth(1).is_none();
+        let weight = if is_short { Weight::Bold } else { Weight::Regular };
+        let lines = wrap(self.name, title.width, weight).take(most).count().max(1) as i32;
+        title.height = area.take_top(lines * LINE).height;
+        canvas.write_lines(Name(self.name), title, Align::Left, weight);
         let line = area.take_top(2);
         canvas.part(line).rule(1);
 
@@ -75,10 +83,13 @@ impl Home<'_> {
 
         self.draw_under(canvas, area.take_bottom(LINE).inset(2, 0));
         if count > 1 {
-            let y = area.center(0, LEFT.height()).y;
+            // In portrait five letters are as wide as the picture, so there they are under them.
+            let y = if portrait { area.bottom() - LEFT.height() } else { area.center(0, LEFT.height()).y };
             canvas.draw(&LEFT, area.x, y);
             canvas.draw(&RIGHT, area.right() - RIGHT.width(), y);
-            area = area.inset(LEFT.width() + 1, 0);
+            if !portrait {
+                area = area.inset(LEFT.width() + 1, 0);
+            }
         }
         match self.code {
             Ok(code) => faces::draw(canvas, area.inset(0, 1), code, self.face, self.groups),
