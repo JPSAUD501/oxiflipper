@@ -337,7 +337,7 @@ impl<A: App> Host<A> {
 
     /// Something came from outside. False is that the app does not listen to it.
     pub fn hear(&mut self, news: News<'_>) -> (bool, Shown) {
-        if self.has_left || !self.world.bench.takes(&news) {
+        if self.has_left || !self.world.bench.takes(&news, self.world.age()) {
             return (false, Shown::Stay);
         }
         (true, self.tell(news))

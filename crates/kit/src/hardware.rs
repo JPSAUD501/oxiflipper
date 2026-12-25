@@ -1,12 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod contact_key;
 mod infrared;
 mod news;
+mod nfc;
 mod refusal;
+mod rfid;
+mod subghz;
 
+pub use contact_key::{ContactKey, ContactKeys, KeyRole};
 pub use infrared::Infrared;
 pub use news::{Ending, News};
+pub use nfc::{CardId, Family, Layer, Nfc, NfcCard, Role, Technology};
 pub use refusal::{Ban, By, Missing, Refusal};
+pub use rfid::Rfid;
+pub use subghz::{Radio, Sent, SubGhz, Tuning};
 
 use crate::{Right, Rights};
 
@@ -30,6 +38,10 @@ pub trait Hardware {
     fn keep_sending(&mut self, part: Part) -> Result<(), Refusal>;
 
     fn infrared(&mut self) -> &mut dyn Infrared;
+    fn subghz(&mut self) -> &mut dyn SubGhz;
+    fn nfc(&mut self) -> &mut dyn Nfc;
+    fn rfid(&mut self) -> &mut dyn Rfid;
+    fn contact_keys(&mut self) -> &mut dyn ContactKeys;
 }
 
 /// What an app can use. There is one of each, so an app has it or something else does.

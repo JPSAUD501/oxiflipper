@@ -1,0 +1,79 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! An app with one screen, for what is not about screens.
+
+use oxiflipper_design::{Action, Key, Name, Touch, Turn, View};
+use oxiflipper_kit::{App, Card, Change, Language, News, Rights, Scene, With};
+use oxiflipper_stage::{Slot, Stage};
+
+use super::common;
+
+/// What such an app does. OK, Left and Right say on the picture that they send, and Up and Down do not.
+pub trait Does: Sized {
+    const RIGHTS: Rights;
+
+    fn open(with: &mut With<'_>) -> Self;
+
+    fn key(&mut self, key: Key, with: &mut With<'_>);
+
+    fn news(&mut self, _news: News<'_>, _with: &mut With<'_>) {}
+
+    fn wakes(&self) -> Option<u32> {
+        None
+    }
+
+    fn wake(&mut self, _with: &mut With<'_>) {}
+}
+
+pub struct Plain<D>(pub D);
+
+impl<D: Does> App for Plain<D> {
+    const ABOUT: oxiflipper_kit::About = common::ABOUT;
+    const RIGHTS: Rights = D::RIGHTS;
+    const SCENES: &'static [Scene] = &[];
+
+    fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
+        Self(D::open(with))
+    }
+
+    fn show(&self, _language: Language, show: &mut dyn FnMut(&View<'_>)) {
+        show(&View {
+            title: Name("Thing").into(),
+            action: Some(Action::press("Do").sends()),
+            left: Some(Action::press("This").sends()),
+            right: Some(Action::press("That").sends()),
+            ..common::screen("")
+        });
+    }
+
+    fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
+        match touch {
+            _ if is_ok => self.0.key(Key::Ok, with),
+            Touch::Press(key) => self.0.key(key, with),
+            _ => {}
+        }
+        Change::Progress
+    }
+
+    fn back(&mut self, _with: &mut With<'_>) -> Option<Change> {
+        None
+    }
+
+    fn news(&mut self, news: News<'_>, with: &mut With<'_>) -> Change {
+        self.0.news(news, with);
+        Change::Progress
+    }
+
+    fn wakes(&self) -> Option<u32> {
+        self.0.wakes()
+    }
+
+    fn wake(&mut self, with: &mut With<'_>) -> Change {
+        self.0.wake(with);
+        Change::Progress
+    }
+}
+
+pub fn stage<D: Does>() -> Stage<Plain<D>> {
+    Stage::new(Slot::new(Card::In(&[])), Language::English, Turn::Landscape)
+}

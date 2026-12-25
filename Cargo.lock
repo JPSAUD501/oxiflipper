@@ -2017,7 +2017,9 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-hid",
  "oxiflipper-infrared",
+ "oxiflipper-rfid",
  "oxiflipper-signal",
+ "oxiflipper-subghz",
 ]
 
 [[package]]

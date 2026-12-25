@@ -12,7 +12,9 @@ oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-hid = { path = "../../protocols/hid" }
 oxiflipper-infrared = { path = "../../protocols/infrared" }
+oxiflipper-rfid = { path = "../../protocols/rfid" }
 oxiflipper-signal.workspace = true
+oxiflipper-subghz = { path = "../../protocols/subghz" }
 
 [lints]
 workspace = true

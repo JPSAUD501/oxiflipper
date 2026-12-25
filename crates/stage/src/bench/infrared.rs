@@ -6,7 +6,7 @@ use oxiflipper_kit::{
     signal::{Level, Pulse},
 };
 
-use super::{Act, Hears, Tools, length};
+use super::{Act, Does, Hears, Tools, length};
 
 impl Infrared for Tools<'_> {
     fn send(&mut self, signal: Signal<'_>, lasts: Lasts) -> Result<(), Refusal> {
@@ -23,7 +23,7 @@ impl Infrared for Tools<'_> {
             Act::Raw(_, _, pulses, _) => length(pulses.iter().copied()),
             _ => super::A_WHILE,
         };
-        Tools::send(self, Part::Infrared, time, lasts, act);
+        self.begin(Part::Infrared, Does::Works, time, lasts, act);
         Ok(())
     }
 

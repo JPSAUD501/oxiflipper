@@ -1,25 +1,41 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The hardware as an app sees it, with nothing behind it. A test or a scene says what comes and what is plugged in, and
-//! asks afterwards what the app did. Who may begin what, and what ends it, is as on the device.
+//! asks afterwards what the app did. Who may begin what, and what ends it, is as on the device. The files that an app
+//! gives to a part are not opened here.
 
+mod cards;
 mod infrared;
+mod nfc;
+mod subghz;
 
-use std::collections::{HashMap, VecDeque};
+use std::{
+    collections::{HashMap, VecDeque},
+    ops::RangeInclusive,
+};
 
 use oxiflipper_kit::{
-    Ban, By, Ending, Hardware, Infrared, Lasts, Leaves, Nature, News, Part, Refusal, Right, Rights,
+    Ban, By, Ending, Hardware, ContactKey, ContactKeys, Infrared, Lasts, Leaves, Nature, News, Nfc, NfcCard, Part, Refusal, Rfid, Right, Rights, SubGhz, Technology, Tuning,
     infrared::Message,
+    rfid,
     signal::{Carrier, Pulse},
+    subghz::{Code, Strength},
 };
 
 /// How long something takes that says nothing of its time.
 const A_WHILE: u32 = 100;
 
-#[derive(Default)]
 pub struct Bench {
     /// What something else on the device has right now.
     pub taken: HashMap<Part, By>,
+    /// Whether the radio on top is plugged in.
+    pub has_radio: bool,
+    /// Where one may send, in Hz.
+    pub region: Vec<RangeInclusive<u32>>,
+    /// How loud it is on a frequency.
+    pub strength: fn(u32) -> Strength,
+    /// What a card or a chip says when it is asked this. None is that it says nothing.
+    pub answers: Answers,
     pub(crate) named: Rights,
     /// The key that the app hears of right now `sends` on the picture.
     pub(crate) has_key: bool,
@@ -46,6 +62,26 @@ pub enum Act {
     Infrared(Message, Lasts),
     /// Marks and pauses that no protocol made, on this carrier.
     Raw(Part, Carrier, Vec<Pulse>, Lasts),
+    Code(Code, Tuning, Lasts),
+    Pulses(Vec<Pulse>, Tuning, Lasts),
+    Packet(Vec<u8>, Tuning),
+    /// It sends, writes or is what is in this file.
+    File(Part, String),
+    /// It keeps what it read in this file.
+    Saves(Part, String),
+    TalksTo(Technology),
+    /// What it said to a card or a chip, whatever the answer was.
+    Says(Part, Vec<u8>),
+    IsCard(NfcCard),
+    /// What it told a reader that asked.
+    Answers(Vec<u8>),
+    /// It keeps the field on.
+    HoldsField(Part),
+    IsTag(rfid::Card),
+    WritesTag(rfid::Card),
+    WritesBlocks(Vec<u32>),
+    IsKey(ContactKey),
+    WritesKey(ContactKey),
 }
 
 /// What an app does with one part.
@@ -61,12 +97,30 @@ struct Use {
 enum Hears {
     Signals,
     Raw,
+    Packets,
+    /// Cards, or keys.
+    Cards,
+    Field,
+}
+
+/// What is asked, by which part, and the answer.
+pub type Answers = Box<dyn FnMut(Part, &[u8]) -> Option<Vec<u8>>>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Does {
+    /// It sends, writes, or is something.
+    Works,
+    /// The app talks to a card.
+    Talks,
+    /// The app answers a reader.
+    Answers,
 }
 
 /// What a key began.
 #[derive(Clone, Copy)]
 struct Begun {
     nature: Nature,
+    does: Does,
     lasts: Lasts,
     until: Option<u32>,
 }
@@ -78,6 +132,24 @@ pub(crate) struct Tools<'a> {
     pub given: Rights,
     /// In milliseconds, since the app opened.
     pub now: u32,
+}
+
+impl Default for Bench {
+    fn default() -> Self {
+        Self {
+            taken: HashMap::new(),
+            has_radio: false,
+            region: vec![433_050_000..=434_790_000, 868_000_000..=868_600_000, 915_000_000..=928_000_000],
+            strength: |_| Strength(-1000),
+            answers: Box::new(|_, _| None),
+            named: Rights::NONE,
+            has_key: false,
+            is_locked: false,
+            uses: HashMap::new(),
+            news: VecDeque::new(),
+            done: Vec::new(),
+        }
+    }
 }
 
 impl Bench {
@@ -140,15 +212,18 @@ impl Bench {
         self.news.clear();
     }
 
-    /// Someone pulls it out, or it breaks.
-    pub fn lose(&mut self, part: Part, why: Refusal) {
-        if self.uses(part) {
-            self.uses.remove(&part);
-            self.news.push_back(News::Lost(part, why));
-        }
+    fn does(&self, part: Part, does: Does) -> bool {
+        self.uses.get(&part).and_then(|with| with.begun).is_some_and(|begun| begun.does == does)
     }
 
-    pub(crate) fn takes(&self, news: &News<'_>) -> bool {
+    /// Says this to what is there, and gives its answer.
+    fn ask(&mut self, part: Part, say: &[u8], now: u32) -> Option<Vec<u8>> {
+        self.log(now, Act::Says(part, say.to_vec()));
+        (self.answers)(part, say)
+    }
+
+    /// Whether the app hears of it. What is over is over.
+    pub(crate) fn takes(&mut self, news: &News<'_>, now: u32) -> bool {
         let hears = |part| {
             let with = self.uses.get(&part)?;
             let is_deaf = with.begun.is_some_and(|begun| begun.nature == Nature::Sends) || self.is_locked;
@@ -157,6 +232,26 @@ impl Bench {
         match *news {
             News::Infrared(_) => hears(Part::Infrared) == Some(Hears::Signals),
             News::Pulses(part, _) => hears(part) == Some(Hears::Raw),
+            News::Code(..) => hears(Part::SubGhz) == Some(Hears::Signals),
+            News::Packet(..) => hears(Part::SubGhz) == Some(Hears::Packets),
+            News::Card(_) => hears(Part::Nfc) == Some(Hears::Cards) || self.does(Part::Nfc, Does::Talks),
+            News::Gone(part) => hears(part) == Some(Hears::Cards) || self.does(part, Does::Talks),
+            News::Asked(_) => self.does(Part::Nfc, Does::Answers),
+            News::Field(part, _) => hears(part) == Some(Hears::Field),
+            News::Tag(_) => hears(Part::Rfid) == Some(Hears::Cards),
+            News::ContactKey(_) => hears(Part::ContactKey) == Some(Hears::Cards),
+            News::Progress(part, _) => self.does(part, Does::Works),
+            // The test says how it went: a card was written, the computer went away.
+            News::Ended(part, _) => {
+                let has_begun = self.uses.get(&part).is_some_and(|with| with.begun.is_some());
+                self.end(part, now);
+                has_begun
+            }
+            News::Lost(part, _) => {
+                let is_used = self.uses(part);
+                self.drop(part, now);
+                is_used
+            }
             _ => false,
         }
     }
@@ -206,15 +301,22 @@ impl Tools<'_> {
         Ok(())
     }
 
+    /// What lasts until the app, the person or the test ends it.
+    fn work(&mut self, part: Part, right: Right, does: Does, act: Act) -> Result<(), Refusal> {
+        self.check(part, right, Nature::Sends)?;
+        self.begin(part, does, A_WHILE, Lasts::UntilStopped, act);
+        Ok(())
+    }
+
     /// `time` is how long it takes once.
-    fn send(&mut self, part: Part, time: u32, lasts: Lasts, act: Act) {
+    fn begin(&mut self, part: Part, does: Does, time: u32, lasts: Lasts, act: Act) {
         let until = match lasts {
             Lasts::Once => Some(self.now + time),
             Lasts::Times(times) => Some(self.now + time * u32::from(times.max(1))),
             Lasts::WhileHeld | Lasts::UntilStopped => None,
         };
         self.bench.log(self.now, act);
-        self.bench.uses.entry(part).or_default().begun = Some(Begun { nature: Nature::Sends, lasts, until });
+        self.bench.uses.entry(part).or_default().begun = Some(Begun { nature: Nature::Sends, does, lasts, until });
     }
 }
 
@@ -235,6 +337,22 @@ impl Hardware for Tools<'_> {
     }
 
     fn infrared(&mut self) -> &mut dyn Infrared {
+        self
+    }
+
+    fn subghz(&mut self) -> &mut dyn SubGhz {
+        self
+    }
+
+    fn nfc(&mut self) -> &mut dyn Nfc {
+        self
+    }
+
+    fn rfid(&mut self) -> &mut dyn Rfid {
+        self
+    }
+
+    fn contact_keys(&mut self) -> &mut dyn ContactKeys {
         self
     }
 }

@@ -29,13 +29,17 @@ pub use about::{About, Group, License, Origin};
 pub use app::{Answer, App, Ask, Bytes, Change, OldFile, With};
 pub use device::{BEATS, Battery, Deed, Device, Glow, Kind, NoRandom, Rgb};
 pub use files::{Entry, Fault, Files, Over, Trouble, read_lines, save_lines};
-pub use hardware::{Ban, By, Ending, Hardware, Infrared, Lasts, Leaves, Missing, Nature, News, Part, Refusal};
+pub use hardware::{Ban, By, CardId, ContactKey, ContactKeys, Ending, Family, Hardware, Infrared, KeyRole, Lasts, Layer, Leaves, Missing, Nature, News, Nfc, NfcCard, Part, Radio, Refusal, Rfid, Role, Sent, SubGhz, Technology, Tuning};
 /// The keys of a computer, for [`Stroke`].
 pub use oxiflipper_hid as hid;
 /// The signals of remotes, for [`Infrared`].
 pub use oxiflipper_infrared as infrared;
+/// The cards of 125 kHz, for [`Rfid`].
+pub use oxiflipper_rfid as rfid;
 /// Marks, pauses and carriers, for all that sends or listens.
 pub use oxiflipper_signal as signal;
+/// Codes and presets, for [`SubGhz`].
+pub use oxiflipper_subghz as subghz;
 pub use path::{file_named, name_of};
 pub use random::Random;
 pub use rights::{Right, Rights};
