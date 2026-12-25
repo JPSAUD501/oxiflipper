@@ -50,6 +50,11 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `subghz capture PULSES...` | the raw file that the app records, and how long its lines are |
 | `subghz binraw PULSES...` | what the protocol BinRAW makes of a signal that nobody knows |
 | `subghz protocols`, `subghz keys` | the protocols of the firmware, in order, and our made-up keys |
+| `subghz-engine settings FILE` | the frequencies, those to hop through and the presets, with this `setting_user` file |
+| `subghz-engine last-settings FILE PRESETS` | the file with the last settings, read and saved again, when there are that many presets |
+| `subghz-engine start FREQUENCY LATITUDE LONGITUDE PRESET [REGISTERS]` | the file of a code that was heard so. A latitude of `nan` is none |
+| `subghz-engine record PULSES...` | the file of a raw recording |
+| `subghz-engine bin-raw WORDS...` | the BinRAW files found in a signal. A word is a pulse, or how loud it is in dBm from then on: `r-75.5` |
 | `badusb run usb\|bluetooth LAYOUT SCRIPT EVENTS...` | what a script types: each report with its time, and how it ended. An empty layout is the built-in one. An event is `500:ok`, `pause`, `connect`, `disconnect` or `lamps=1` |
 | `badusb press usb\|bluetooth STEPS...` | the report after each `press`, `release`, `press_media`, `release_media`, `press_mouse`, `release_mouse`, `move X Y` or `scroll N` |
 | `badusb describe usb\|bluetooth` | how the keyboard describes itself to a computer |
@@ -75,6 +80,16 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `ibutton encode FILE STEPS`, `ibutton decode CYCLES...` | the signal of a Cyfral or a Metakom, in cycles of the processor, 64 in a microsecond |
 | `u2f talk CERTIFICATE CERTIFICATE_KEY KEY COUNTER EVENTS...` | what the security key answers with these files on the card, and the files after it. An empty word is a file that is not there. An event is `500:ok`, or `500:00000001...` for a packet, where the zeros at its end can be left out |
 | `u2f describe` | how the security key describes itself to a computer |
+| `bluetooth profile serial COLOR BRANCH` | what the device tells the radio about itself for the phone apps. A color is 0 to 3: unknown, black, white, transparent |
+| `bluetooth profile remote NAME` | the same as the remote. An empty name is the usual one |
+| `bluetooth pairing METHOD KEEPS` | the same with a way to pair: 0 is none, 1 shows a code, 2 compares codes |
+| `bluetooth serial SIZE EVENTS...` | the serial service with a buffer of that size. An event is `phone:200` for bytes that come, `read` when the device took all, `send:200`, `open`, `close`, or `session:00` for what the phone writes |
+| `bluetooth battery PERCENT CHARGING` | the two values of the battery |
+| `bluetooth beacon LEAST MOST POWER DATA` | a beacon, with its times in milliseconds and its power as a step of the radio |
+| `bluetooth keys FILE`, `bluetooth keep DEVICES` | the pairings in a `.bt.keys` file, in hex, and the file of new ones |
+| `bluetooth settings FILE`, `bluetooth switch ON` | the same for `.bt.settings` |
+| `findmy state PERCENT FILE` | the tag in a state file, what is sent with a battery that full, and the file that saves it again |
+| `findmy import nrf\|haystack NETWORK PATH FILE` | the tag in a file of another app. A network is 0 to 2: Apple, Samsung, Tile |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
 A frame of NFC is hex with its CRC. `/7` after it says how many bits it has, and `:0110` is a parity bit for each byte, where
@@ -176,6 +191,15 @@ and one digit per pulse that says which value it is.
 - **`subghz/binraw`**: Momentum's raw captures without the ones that say something to another protocol. `round` is what the
   saved file sends.
 - **`subghz/files`**: what Momentum takes for a good file.
+- **`subghz-engine/settings`**, **`subghz-engine/last_settings`**: a file, and what Momentum makes of it. A `preset` is its
+  registers and its name. The library does not have the presets FM95, FM15k and Pagers: the app adds them after those of
+  the file (`subghz.c`).
+- **`subghz-engine/starts`**: the whole file of one code, with the preset, the frequency and the place in the name.
+- **`subghz-engine/recordings`**: the `pulses` that came, and the file with them. None is shorter than 51 microseconds or
+  as long as a second, because Momentum leaves those out.
+- **`subghz-engine/bin_raw`**: the captures of `subghz/captures`, cut to 600 pulses, as signals that no protocol knows. The
+  radio is quiet, then loud while they come, and quiet again. `sent` is one round of what the file sends. It lacks the last
+  pulse when that one runs into the first of the next round. Nothing but `pulses` is there when Momentum finds nothing.
 - **`badusb/describe`**: the descriptors by cable, and what a computer reads by Bluetooth. The `address` is as the radio
   has it, last byte first.
 - **`badusb/identity`**: who the device says it is after the first line of a script.
@@ -225,6 +249,18 @@ and one digit per pulse that says which value it is.
   chip are made up too: 32 times `22` for the one of the factory, and 32 times `11` for the one of the device. Of the 48
   bytes of `Data` Momentum sets 32, and the others are written here as zeros. The files of `files that Oxiflipper made`
   are ours.
+- **`bluetooth/profile`**, **`bluetooth/pairing`**, **`bluetooth/battery`**, **`bluetooth/beacon`**: each `asked` is one
+  thing that Momentum asks of the radio, in order. Numbers of services and texts are as a person reads them, and values
+  and addresses as the radio has them. The times are in its units of 0.625 ms. The keys and the address are of the Flipper
+  in [`computer.c`](shim/computer.c), whose number in the chip is made up.
+- **`bluetooth/serial`**: the `events` as in the table above, and also `received`, when the bytes get to the session, and
+  `start over`, when the phone asks for that.
+- **`bluetooth/keys`**, **`bluetooth/switch`**: a file that was `read` and what is in it, or the `file` that was made. The
+  bytes of the devices are made up: only the second core knows what they mean.
+- **`findmy/state`**: the file that was `read` with the battery at so many `percent`, what is in it, what is `asked` of the
+  radio, and the `file` after it. The tags are made up.
+- **`findmy/import`**: the network that the person had `chosen`, the `name` and the `text` of a file, and the tag in it or
+  the `error` that the person reads.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -239,6 +275,9 @@ They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we ar
 A thread takes its turn when the one before it [waits](shim/worker.c), and the clock only goes by then. For Bad KB and U2F,
 [a computer](shim/computer.c) takes each report at once. So the times are those that the script asks for, and not how
 fast a real computer listens. It never answers `SET_REPORT`, because the interface refuses it.
+
+Bluetooth has no second core here. [`stack.c`](shim/stack.c) stands for it: it writes down what is asked, as a line, and says
+yes to all. ST's headers are used as they are, at the commit that Momentum pins, and are not in this repository.
 
 C also lets a program read past an array or before a variable is set, and the oracle does not see that. Such an answer
 changes with the build. So this has to leave no difference in git:
@@ -357,6 +396,9 @@ Each has an input that shows it. We decide case by case whether to do the same.
   `the id of a DS1992 to a rw1990.1`.
 - **A key with memory that a Flipper plays does not answer to its own number,** and cannot be written. A reader that calls it
   with MATCH ROM hears nothing. And a DS1990 that is played answers a search for another key to its end.
+- **After a command that it does not know, a played key takes a zero for a reset,** because a zero of 60 microseconds is
+  long enough for one at overdrive speed. So it says that it is there while the reader still writes.
+- **A copy goes to whatever key is there.** The memory of a DS1992 is written over the start of the one of a DS1996.
 - **A Metakom whose parity is wrong is saved and sent, and nobody hears it.**
 
 ### Bad KB
@@ -451,6 +493,25 @@ with what we answer instead.
 - **Starting over on a channel is refused.** Google's own test of a key asks for it.
 - **A signature leaves even when the counter could not be saved.** Read in `u2f_authenticate`, which does not look at what
   `u2f_data_cnt_write` says.
+
+### Bluetooth
+
+- **Two values are read from the wrong place.** The information of a keyboard is the address of the four bytes and not the
+  bytes, so a computer reads where they are in memory (`hid_service.c`, `ble_svc_hid_update_info`). The state of the session
+  is one byte and is sent as four (`serial_service.c`, `ble_svc_serial_update_rpc_char`).
+- **A long branch cuts off the date** of the software revision, and the phone apps look for it there: `long branch`.
+- **More bytes than there was room for are lost,** with a line in the log. The phone hears of nothing: `too much`.
+- **The battery never says that it is almost empty.** It says that it cannot tell.
+- **Whoever is near can read the reports of the keyboard.** They ask for no encryption: `permissions 00`.
+
+### FindMy
+
+- **A tag of Apple goes out with the wrong kind of address.** The two top bits say that it is a random one, and the radio is
+  told that it is public.
+- **One bad line loses everything.** A state file with an address that is one byte short starts over with a tag of nobody:
+  `without an address`. A number that nobody can choose is taken as it is.
+- **Text that is not Base64 has a size of chance.** `base64_decode` does not set it, and the import looks at it. So no case
+  of `findmy/import` has such text.
 
 ### Flipper Format
 

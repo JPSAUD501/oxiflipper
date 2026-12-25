@@ -1,0 +1,291 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[apple]
+percent: 100
+read: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+on: true
+every: 3
+power: 4
+network: 0
+shows_address: true
+address: 20AB77095EC1
+data: 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon says 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon every 4800 to 5040, channels 7, address 20AB77095EC1 of type 0, power 1D
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+
+[samsung]
+percent: 100
+read: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 1\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 02 01 04 1B 16 5A FD 13 4F 0A 2C 81 97 D5 60 3E B8 11 7C 09 42 AA 5D E3 28 F6 01 94 CC 37 02\n"
+on: true
+every: 3
+power: 4
+network: 1
+shows_address: true
+address: 20AB77095EC1
+data: 0201041B165AFD134F0A2C8197D5603EB8117C0942AA5DE328F60194CC3702
+asked: beacon says 0201041B165AFD134F0A2C8197D5603EB8117C0942AA5DE328F60194CC3702
+asked: beacon every 4800 to 5040, channels 7, address 20AB77095EC1 of type 0, power 1D
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 1\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 02 01 04 1B 16 5A FD 13 4F 0A 2C 81 97 D5 60 3E B8 11 7C 09 42 AA 5D E3 28 F6 01 94 CC 37 02\n"
+
+[tile]
+percent: 100
+read: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 2\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 02 01 06 03 03 ED FE 0D 16 ED FE 02 00 5B 1E 90 A7 D4 36 C8 0F\n"
+on: true
+every: 3
+power: 4
+network: 2
+shows_address: true
+address: 20AB77095EC1
+data: 0201060303EDFE0D16EDFE02005B1E90A7D436C80F
+asked: beacon says 0201060303EDFE0D16EDFE02005B1E90A7D436C80F
+asked: beacon every 4800 to 5040, channels 7, address 20AB77095EC1 of type 0, power 1D
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 2\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 02 01 06 03 03 ED FE 0D 16 ED FE 02 00 5B 1E 90 A7 D4 36 C8 0F\n"
+
+[before there were others]
+percent: 100
+read: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+on: true
+every: 3
+power: 4
+network: 0
+shows_address: false
+address: 20AB77095EC1
+data: 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon says 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon every 4800 to 5040, channels 7, address 20AB77095EC1 of type 0, power 1D
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: false\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+
+[no file yet]
+percent: 100
+read: ""
+on: false
+every: 5
+power: 6
+network: 0
+shows_address: false
+address: 665544332211
+data: 1EFF4C00121900000000000000000000000000000000000000000000000000
+asked: beacon says 1EFF4C00121900000000000000000000000000000000000000000000000000
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: false\nbroadcast_interval: 5\ntransmit_power: 6\ntag_type: 0\nshow_mac: false\nmac: 66 55 44 33 22 11\ndata: 1E FF 4C 00 12 19 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n"
+
+[another kind]
+percent: 100
+read: "Filetype: Found Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+on: false
+every: 5
+power: 6
+network: 0
+shows_address: false
+address: 665544332211
+data: 1EFF4C00121900000000000000000000000000000000000000000000000000
+asked: beacon says 1EFF4C00121900000000000000000000000000000000000000000000000000
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: false\nbroadcast_interval: 5\ntransmit_power: 6\ntag_type: 0\nshow_mac: false\nmac: 66 55 44 33 22 11\ndata: 1E FF 4C 00 12 19 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n"
+
+[newer]
+percent: 100
+read: "Filetype: FindMy Flipper State\nVersion: 2\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+on: false
+every: 5
+power: 6
+network: 0
+shows_address: false
+address: 665544332211
+data: 1EFF4C00121900000000000000000000000000000000000000000000000000
+asked: beacon says 1EFF4C00121900000000000000000000000000000000000000000000000000
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: false\nbroadcast_interval: 5\ntransmit_power: 6\ntag_type: 0\nshow_mac: false\nmac: 66 55 44 33 22 11\ndata: 1E FF 4C 00 12 19 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n"
+
+[without an address]
+percent: 100
+read: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+on: false
+every: 5
+power: 6
+network: 0
+shows_address: false
+address: 665544332211
+data: 1EFF4C00121900000000000000000000000000000000000000000000000000
+asked: beacon says 1EFF4C00121900000000000000000000000000000000000000000000000000
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: false\nbroadcast_interval: 5\ntransmit_power: 6\ntag_type: 0\nshow_mac: false\nmac: 66 55 44 33 22 11\ndata: 1E FF 4C 00 12 19 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n"
+
+[a digit too few]
+percent: 100
+read: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02\n"
+on: false
+every: 5
+power: 6
+network: 0
+shows_address: false
+address: 665544332211
+data: 1EFF4C00121900000000000000000000000000000000000000000000000000
+asked: beacon says 1EFF4C00121900000000000000000000000000000000000000000000000000
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: false\nbroadcast_interval: 5\ntransmit_power: 6\ntag_type: 0\nshow_mac: false\nmac: 66 55 44 33 22 11\ndata: 1E FF 4C 00 12 19 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n"
+
+[apple's data as samsung's]
+percent: 100
+read: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 1\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+on: true
+every: 3
+power: 4
+network: 1
+shows_address: true
+address: 20AB77095EC1
+data: 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon says 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon every 4800 to 5040, channels 7, address 20AB77095EC1 of type 0, power 1D
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 1\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+
+[battery at 81]
+percent: 81
+read: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+on: true
+every: 3
+power: 4
+network: 0
+shows_address: true
+address: 20AB77095EC1
+data: 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon says 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon every 4800 to 5040, channels 7, address 20AB77095EC1 of type 0, power 1D
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+
+[battery at 80]
+percent: 80
+read: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+on: true
+every: 3
+power: 4
+network: 0
+shows_address: true
+address: 20AB77095EC1
+data: 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon says 1EFF4C001219509B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon every 4800 to 5040, channels 7, address 20AB77095EC1 of type 0, power 1D
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 50 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+
+[battery at 51]
+percent: 51
+read: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+on: true
+every: 3
+power: 4
+network: 0
+shows_address: true
+address: 20AB77095EC1
+data: 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon says 1EFF4C001219509B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon every 4800 to 5040, channels 7, address 20AB77095EC1 of type 0, power 1D
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 50 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+
+[battery at 50]
+percent: 50
+read: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+on: true
+every: 3
+power: 4
+network: 0
+shows_address: true
+address: 20AB77095EC1
+data: 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon says 1EFF4C001219A09B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon every 4800 to 5040, channels 7, address 20AB77095EC1 of type 0, power 1D
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 A0 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+
+[battery at 21]
+percent: 21
+read: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+on: true
+every: 3
+power: 4
+network: 0
+shows_address: true
+address: 20AB77095EC1
+data: 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon says 1EFF4C001219A09B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon every 4800 to 5040, channels 7, address 20AB77095EC1 of type 0, power 1D
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 A0 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+
+[battery at 20]
+percent: 20
+read: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+on: true
+every: 3
+power: 4
+network: 0
+shows_address: true
+address: 20AB77095EC1
+data: 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon says 1EFF4C001219F09B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon every 4800 to 5040, channels 7, address 20AB77095EC1 of type 0, power 1D
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 F0 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+
+[battery at 0]
+percent: 0
+read: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+on: true
+every: 3
+power: 4
+network: 0
+shows_address: true
+address: 20AB77095EC1
+data: 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon says 1EFF4C001219F09B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon every 4800 to 5040, channels 7, address 20AB77095EC1 of type 0, power 1D
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 F0 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+
+[every 1 s]
+percent: 100
+read: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 1\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+on: true
+every: 1
+power: 4
+network: 0
+shows_address: true
+address: 20AB77095EC1
+data: 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon says 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon every 1600 to 1840, channels 7, address 20AB77095EC1 of type 0, power 1D
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 1\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+
+[every 10 s]
+percent: 100
+read: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 10\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+on: true
+every: 10
+power: 4
+network: 0
+shows_address: true
+address: 20AB77095EC1
+data: 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon says 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon every 16000 to 16240, channels 7, address 20AB77095EC1 of type 0, power 1D
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 10\ntransmit_power: 4\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+
+[0 dBm]
+percent: 100
+read: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 0\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+on: true
+every: 3
+power: 0
+network: 0
+shows_address: true
+address: 20AB77095EC1
+data: 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon says 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon every 4800 to 5040, channels 7, address 20AB77095EC1 of type 0, power 19
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 0\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+
+[6 dBm]
+percent: 100
+read: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 6\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"
+on: true
+every: 3
+power: 6
+network: 0
+shows_address: true
+address: 20AB77095EC1
+data: 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon says 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+asked: beacon every 4800 to 5040, channels 7, address 20AB77095EC1 of type 0, power 1F
+file: "Filetype: FindMy Flipper State\nVersion: 1\nbeacon_active: true\nbroadcast_interval: 3\ntransmit_power: 6\ntag_type: 0\nshow_mac: true\nmac: 20 AB 77 09 5E C1\ndata: 1E FF 4C 00 12 19 00 9B 3D 41 7A C2 58 0E F3 16 6D A4 2F 88 51 CB 07 E9 34 72 BD 60 1C 02 00\n"

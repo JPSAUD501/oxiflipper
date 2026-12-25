@@ -1,0 +1,124 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[nrf: apple]
+chosen: 0
+name: C1-5E-09-77-AB-20_2026-12-25 10_20_30.txt
+text: "2026-12-25 10:20:30.456, -61 dBm, 0x1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200\n2026-12-25 10:20:31.512, -58 dBm, 0x00\n"
+network: 0
+address: 20AB77095EC1
+data: 1EFF4C001219009B3D417AC2580EF3166DA42F8851CB07E93472BD601C0200
+
+[nrf: samsung]
+chosen: 1
+name: C1-5E-09-77-AB-20_2026-12-25 10_20_30.txt
+text: "2026-12-25 10:20:30.456, -61 dBm, 0x0201041B165AFD134F0A2C8197D5603EB8117C0942AA5DE328F60194CC3702\n2026-12-25 10:20:31.512, -58 dBm, 0x00\n"
+network: 1
+address: 20AB77095EC1
+data: 0201041B165AFD134F0A2C8197D5603EB8117C0942AA5DE328F60194CC3702
+
+[nrf: tile]
+chosen: 2
+name: C1-5E-09-77-AB-20_2026-12-25 10_20_30.txt
+text: "2026-12-25 10:20:30.456, -61 dBm, 0x0201060303EDFE0D16EDFE02005B1E90A7D436C80F\n2026-12-25 10:20:31.512, -58 dBm, 0x00\n"
+network: 2
+address: 20AB77095EC1
+data: 0201060303EDFE0D16EDFE02005B1E90A7D436C80F
+
+[nrf: small letters]
+chosen: 2
+name: c1-5e-09-77-ab-20.txt
+text: "2026-12-25 10:20:30.456, -61 dBm, 0x0201060303edfe0d16edfe02005b1e90a7d436c80f\n2026-12-25 10:20:31.512, -58 dBm, 0x00\n"
+network: 2
+address: 20AB77095EC1
+data: 0201060303EDFE0D16EDFE02005B1E90A7D436C80F
+
+[nrf: end of a line of windows]
+chosen: 2
+name: C1-5E-09-77-AB-20_2026-12-25 10_20_30.txt
+text: "2026-12-25 10:20:30.456, -61 dBm, 0x0201060303EDFE0D16EDFE02005B1E90A7D436C80F\r\n2026-12-25 10:20:31.512, -58 dBm, 0x00\r\n"
+network: 2
+address: 20AB77095EC1
+data: 0201060303EDFE0D16EDFE02005B1E90A7D436C80F
+
+[nrf: another network]
+chosen: 0
+name: C1-5E-09-77-AB-20_2026-12-25 10_20_30.txt
+text: "2026-12-25 10:20:30.456, -61 dBm, 0x0201060303EDFE0D16EDFE02005B1E90A7D436C80F\n2026-12-25 10:20:31.512, -58 dBm, 0x00\n"
+error: Wrong payload size
+
+[nrf: a digit is missing]
+chosen: 2
+name: C1-5E-09-77-AB-20_2026-12-25 10_20_30.txt
+text: "2026-12-25 10:20:30.456, -61 dBm, 0x0201060303EDFE0D16EDFE02005B1E90A7D436C80\n2026-12-25 10:20:31.512, -58 dBm, 0x00\n"
+error: Wrong payload size
+
+[nrf: not a digit]
+chosen: 2
+name: C1-5E-09-77-AB-20_2026-12-25 10_20_30.txt
+text: "2026-12-25 10:20:30.456, -61 dBm, 0x0201060303EDFE0D16EDFE02005G1E90A7D436C80F\n2026-12-25 10:20:31.512, -58 dBm, 0x00\n"
+error: Invalid payload
+
+[nrf: a name without an address]
+chosen: 2
+name: tile.txt
+text: "2026-12-25 10:20:30.456, -61 dBm, 0x0201060303EDFE0D16EDFE02005B1E90A7D436C80F\n2026-12-25 10:20:31.512, -58 dBm, 0x00\n"
+error: Filename must have MAC address
+
+[nrf: a name with other letters]
+chosen: 2
+name: my tile of the red bag.txt
+text: "2026-12-25 10:20:30.456, -61 dBm, 0x0201060303EDFE0D16EDFE02005B1E90A7D436C80F\n2026-12-25 10:20:31.512, -58 dBm, 0x00\n"
+error: Filename must have MAC address
+
+[nrf: another text]
+chosen: 2
+name: C1-5E-09-77-AB-20_2026-12-25 10_20_30.txt
+text: "Nothing was heard\n"
+error: Wrong file format
+
+[haystack: public key]
+chosen: 0
+name: keys.keys
+text: "Private key: AAAA\nPublic key: +/v7Pz8AESIzRFVmd4iZqrvM3e7/ECAwQFBgcA==\n"
+network: 0
+address: 003F3FFBFBFB
+data: 1EFF4C00121900112233445566778899AABBCCDDEEFF102030405060700300
+
+[haystack: advertisement key]
+chosen: 0
+name: keys.keys
+text: "Advertisement key: +/v7Pz8AESIzRFVmd4iZqrvM3e7/ECAwQFBgcA==\nPrivate key: AAAA\n"
+network: 0
+address: 003F3FFBFBFB
+data: 1EFF4C00121900112233445566778899AABBCCDDEEFF102030405060700300
+
+[haystack: end of windows]
+chosen: 0
+name: keys.keys
+text: "Public key: +/v7Pz8AESIzRFVmd4iZqrvM3e7/ECAwQFBgcA==\r\n"
+network: 0
+address: 003F3FFBFBFB
+data: 1EFF4C00121900112233445566778899AABBCCDDEEFF102030405060700300
+
+[haystack: without its end]
+chosen: 0
+name: keys.keys
+text: "Public key: +/v7Pz8AESIzRFVmd4iZqrvM3e7/ECAwQFBgcA=="
+network: 0
+address: 003F3FFBFBFB
+data: 1EFF4C00121900112233445566778899AABBCCDDEEFF102030405060700300
+
+[haystack: two keys]
+chosen: 0
+name: keys.keys
+text: "Public key: +/v7Pz8AESIzRFVmd4iZqrvM3e7/ECAwQFBgcA==\nPublic key: AAAA\n"
+network: 0
+address: 003F3FFBFBFB
+data: 1EFF4C00121900112233445566778899AABBCCDDEEFF102030405060700300
+
+[haystack: no key]
+chosen: 0
+name: keys.keys
+text: "Private key: +/v7Pz8AESIzRFVmd4iZqrvM3e7/ECAwQFBgcA==\n"
+error: Wrong file format

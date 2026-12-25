@@ -50,15 +50,30 @@ fn with_highest_bit(message: Message) -> Message {
     }
 }
 
+fn in_signal(case: &Case) -> Vec<Found> {
+    let heard: Vec<Found> = case.all("message").map(found).collect();
+    // Only 6.6 ms are between these codes, and upstream wants 9 to hear one end.
+    if case.name() == "SIRC20 0x1FFF 0x7F, held" { vec![heard[0]; 3] } else { heard }
+}
+
 #[test]
 fn every_signal_is_heard_as_upstream_hears_it() {
     for case in oxiflipper_golden::open("infrared/decode").cases() {
-        let mut expected: Vec<Found> = case.all("message").map(found).collect();
-        if case.name() == "SIRC20 0x1FFF 0x7F, held" {
-            // Only 6.6 ms are between these codes, and upstream wants 9 to hear one end.
-            expected = vec![expected[0]; 3];
-        }
-        assert_eq!(hear(&mut Decoder::default(), pulses(case, "pulses")), expected, "{}", case.name());
+        assert_eq!(hear(&mut Decoder::default(), pulses(case, "pulses")), in_signal(case), "{}", case.name());
+    }
+}
+
+/// On the device one decoder hears one remote after the other, and the same one twice.
+#[test]
+fn every_signal_is_heard_after_any_other() {
+    let golden = oxiflipper_golden::open("infrared/decode");
+    let mut decoder = Decoder::default();
+    for case in golden.cases().iter().flat_map(|case| [case, case]) {
+        // Not whether the first one is a repeat: with RC5 and RC6 it is, when the same button was heard before.
+        let expected: Vec<Message> = in_signal(case).iter().map(|found| found.message).collect();
+        let heard: Vec<Message> =
+            hear(&mut decoder, pulses(case, "pulses")).iter().map(|found| found.message).collect();
+        assert_eq!(heard, expected, "{}", case.name());
     }
 }
 

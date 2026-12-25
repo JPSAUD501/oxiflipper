@@ -6,6 +6,8 @@
 #![forbid(unsafe_code)]
 
 mod badusb;
+mod bluetooth;
+mod findmy;
 mod format;
 mod ibutton;
 mod infrared;
@@ -16,6 +18,7 @@ mod nfc_cards;
 mod nfc_describe;
 mod nfc_talk;
 mod subghz;
+mod subghz_engine;
 mod subghz_raw;
 mod subghz_use;
 mod u2f;
@@ -30,10 +33,13 @@ type Record = fn(&mut Oracle, &mut Book);
 /// The folder of each area, and who writes in it.
 const AREAS: &[(&str, &[Record])] = &[
     ("badusb", &[badusb::record]),
+    ("bluetooth", &[bluetooth::record]),
+    ("findmy", &[findmy::record]),
     ("format", &[format::record]),
     ("infrared", &[infrared::record]),
     ("lfrfid", &[lfrfid::record, lfrfid_blank::record]),
     ("subghz", &[subghz::record, subghz_raw::record, subghz_use::record]),
+    ("subghz-engine", &[subghz_engine::record]),
     ("nfc", &[nfc::record, nfc_talk::record, nfc_describe::record]),
     ("ibutton", &[ibutton::record]),
     ("u2f", &[u2f::record]),
