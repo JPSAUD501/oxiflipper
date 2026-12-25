@@ -31,7 +31,7 @@ use super::{
     serial::{Came, Closed, Port, Speaks, Which},
 };
 use crate::{
-    shared::{LowPowerSerial, Serial, Shared},
+    shared::{LowPowerSerial, Serial, Shared, Supply},
     turns::{Rest, Turn, Turns},
 };
 
@@ -155,12 +155,19 @@ static HAS_MODULE: CriticalSectionMutex<Cell<bool>> = CriticalSectionMutex::new(
 #[embassy_executor::task(pool_size = 2)]
 pub async fn run(port: Which, shared: &'static Shared) {
     match port {
-        Which::Usart => serve(port, &shared.serial, |part| Header::new(None, Some(part), None, None)).await,
-        Which::Lpuart => serve(port, &shared.low_power_serial, |part| Header::new(None, None, Some(part), None)).await,
+        Which::Usart => serve(port, shared, &shared.serial, |part| Header::new(None, Some(part), None, None)).await,
+        Which::Lpuart => {
+            serve(port, shared, &shared.low_power_serial, |part| Header::new(None, None, Some(part), None)).await
+        }
     }
 }
 
-async fn serve<T: Rest>(port: Which, turns: &'static Turns<T>, header: fn(&mut T) -> Header<'_>) {
+async fn serve<T: Rest>(
+    port: Which,
+    shared: &'static Shared,
+    turns: &'static Turns<T>,
+    header: fn(&mut T) -> Header<'_>,
+) {
     let news = &NEWS[port as usize];
     loop {
         let now = SETTINGS.lock(|cell| cell.get());
@@ -173,7 +180,7 @@ async fn serve<T: Rest>(port: Which, turns: &'static Turns<T>, header: fn(&mut T
         let mut turn = turns.take().await;
         let header = header(&mut turn);
         // Dropped halfway, all of it lets go: a module finds out because nobody answers.
-        if let Either::Second(Err(why)) = select(news.wait(), work(&header, port, listens, log)).await {
+        if let Either::Second(Err(why)) = select(news.wait(), work(&header, &shared.supply, port, listens, log)).await {
             defmt::warn!("a serial port does not open: {}", defmt::Debug2Format(&why));
             news.wait().await;
         }
@@ -209,6 +216,8 @@ static CALLED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 #[derive(Default)]
 struct Served {
     feed: Option<Feed>,
+    /// A card that hangs would turn off the 3.3 V, which the module may live from.
+    supply: Option<Turn<'static, Supply>>,
 }
 
 impl Drop for Served {
@@ -217,7 +226,13 @@ impl Drop for Served {
     }
 }
 
-async fn work(header: &Header<'_>, port: Which, listens: bool, log: Option<Line>) -> Result<(), Closed> {
+async fn work(
+    header: &Header<'_>,
+    supply: &'static Turns<Supply>,
+    port: Which,
+    listens: bool,
+    log: Option<Line>,
+) -> Result<(), Closed> {
     let mut text = [0; 64];
     if !listens {
         let Some(line) = log else { return Ok(()) };
@@ -265,6 +280,8 @@ async fn work(header: &Header<'_>, port: Which, listens: bool, log: Option<Line>
                 Order::Connected => {
                     defmt::info!("a module is there");
                     HAS_MODULE.lock(|has| has.set(true));
+                    // The card may have them off right now, and the module does not wait for it.
+                    served.supply = supply.try_take();
                 }
                 // Nobody answers the messages that go through it yet, and the module hears that.
                 Order::OpenSession => host.opened(false, millis()),
@@ -272,6 +289,7 @@ async fn work(header: &Header<'_>, port: Which, listens: bool, log: Option<Line>
                 Order::Gone(why) => {
                     defmt::info!("the module is gone: {}", defmt::Debug2Format(&why));
                     HAS_MODULE.lock(|has| has.set(false));
+                    served.supply = None;
                 }
             }
         }

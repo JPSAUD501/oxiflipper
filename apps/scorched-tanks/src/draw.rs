@@ -59,7 +59,7 @@ struct Field {
     /// How many dots of the field one dot of the display is.
     scale: i32,
     top: i32,
-    tank: &'static Drawing,
+    tank: &'static Drawing<'static>,
 }
 
 const WIDE: Field = Field { scale: 1, top: 0, tank: &TANK };

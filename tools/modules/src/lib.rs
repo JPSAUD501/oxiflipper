@@ -1,0 +1,309 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Takes a linked program apart, so that it can go anywhere in memory: what is in it, and every address of itself that it
+//! has. `cargo modules` and `cargo apps` are made of it.
+//!
+//! Both link each program twice, at different addresses. Without the addresses that this found the two have to be the same,
+//! byte for byte. So nobody has to trust that it found every one.
+
+use std::{
+    collections::BTreeMap,
+    env,
+    error::Error,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+use object::elf::{
+    R_ARM_ABS32, R_ARM_NONE, R_ARM_PC24, R_ARM_PREL31, R_ARM_REL32, R_ARM_THM_JUMP19, R_ARM_THM_JUMP24,
+    R_ARM_THM_MOVT_ABS, R_ARM_THM_MOVW_ABS_NC, R_ARM_THM_PC8, R_ARM_THM_PC11, R_ARM_THM_PC22, RelocationType,
+    SHF_ALLOC,
+};
+use object::read::elf::ElfFile32;
+use object::{Object, ObjectSection, ObjectSymbol, RelocationFlags, RelocationTarget, SectionFlags, SectionKind};
+use oxiflipper_modules::{ALIGN, Mover, Moves};
+
+pub const TARGET: &str = "thumbv7em-none-eabihf";
+
+/// A linked program, without the addresses that the linker gave it.
+#[derive(PartialEq)]
+pub struct Program {
+    /// They can go to different places.
+    pub pieces: Vec<Piece>,
+    /// By the piece that they are in, and where.
+    addresses: BTreeMap<(usize, u32), Address>,
+}
+
+#[derive(Default, PartialEq)]
+pub struct Piece {
+    /// Room before the bytes that starts with nothing in it, such as a stack.
+    pub room: u32,
+    pub bytes: Vec<u8>,
+    /// What starts as zeros, after the bytes.
+    pub zeros: u32,
+    /// What the bytes are: code, constants, and data that starts with a value.
+    pub sizes: [u64; 3],
+}
+
+/// An address of the program itself.
+#[derive(Clone, Copy, PartialEq)]
+struct Address {
+    form: Form,
+    /// In which piece it is, and where. Of a lower half, only its own 16 bits are known.
+    piece: usize,
+    at: u32,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Form {
+    Whole,
+    Low,
+    High,
+}
+
+/// A program for one place, and what to do when it goes elsewhere.
+pub struct Placed {
+    pub image: Vec<u8>,
+    /// The stream that `oxiflipper_modules::Mover` reads.
+    pub moves: Vec<u8>,
+}
+
+impl Program {
+    /// `starts` is where the linker put the start of each piece, the lowest first.
+    pub fn read(program: &[u8], starts: &[u32]) -> Result<Self, String> {
+        let file = ElfFile32::<object::Endianness>::parse(program).map_err(|why| why.to_string())?;
+        let piece_of = |address: u64| {
+            let piece =
+                starts.iter().rposition(|start| u64::from(*start) <= address).ok_or("it is before the start")?;
+            Ok::<_, String>((piece, (address - u64::from(starts[piece])) as u32))
+        };
+        let mut read = Self { pieces: starts.iter().map(|_| Piece::default()).collect(), addresses: BTreeMap::new() };
+        let mut places = BTreeMap::new();
+        for section in file.sections() {
+            let name = section.name().map_err(|why| why.to_string())?;
+            let SectionFlags::Elf { sh_flags, .. } = section.flags() else { continue };
+            // The others are for a debugger or for the packer, and never for the chip.
+            if !sh_flags.contains(SHF_ALLOC) || section.size() == 0 {
+                continue;
+            }
+            if section.align() > ALIGN as u64 {
+                return Err(format!("{name} has to start at a multiple of {}", section.align()));
+            }
+            let (index, start) = piece_of(section.address())?;
+            let piece = &mut read.pieces[index];
+            let kind = match section.kind() {
+                SectionKind::Text => 0,
+                SectionKind::ReadOnlyData | SectionKind::ReadOnlyString => 1,
+                SectionKind::Data => 2,
+                SectionKind::UninitializedData if name == ".bss" => {
+                    piece.zeros = section.size() as u32;
+                    continue;
+                }
+                SectionKind::UninitializedData if piece.bytes.is_empty() => {
+                    piece.room = start + section.size() as u32;
+                    continue;
+                }
+                _ => return Err(format!("{name} belongs in memory, and nobody knows what it is")),
+            };
+            piece.sizes[kind] += section.size();
+            // Between two of them there may be a gap, to align the second.
+            piece.bytes.resize((start - piece.room) as usize, 0);
+            piece.bytes.extend_from_slice(section.data().map_err(|why| why.to_string())?);
+            for (place, relocation) in section.relocations() {
+                let RelocationFlags::Elf { r_type } = relocation.flags() else { continue };
+                let RelocationTarget::Symbol(symbol) = relocation.target() else {
+                    if r_type == R_ARM_NONE {
+                        continue;
+                    }
+                    return Err(format!("what is at {place:#x} leads nowhere"));
+                };
+                let symbol = file.symbol_by_index(symbol).map_err(|why| why.to_string())?;
+                let name = symbol.name().unwrap_or("something");
+                if symbol.section_index().is_none() && r_type != R_ARM_NONE {
+                    return Err(format!("{name}, at {place:#x}, is not in the program"));
+                }
+                let (target, _) = piece_of(symbol.address())?;
+                match r_type {
+                    R_ARM_NONE => {}
+                    R_ARM_ABS32 | R_ARM_THM_MOVW_ABS_NC | R_ARM_THM_MOVT_ABS => {
+                        places.insert(piece_of(place)?, (r_type, target, symbol.index()));
+                    }
+                    // How far it is from there, which stays the same as long as both are in one piece.
+                    R_ARM_PC24 | R_ARM_THM_PC22 | R_ARM_THM_JUMP24 | R_ARM_THM_JUMP19 | R_ARM_THM_PC11
+                    | R_ARM_THM_PC8 | R_ARM_REL32 | R_ARM_PREL31
+                        if target == index => {}
+                    other => {
+                        return Err(format!("nobody knows how to move {name}, at {place:#x}: relocation {other:?}"));
+                    }
+                }
+            }
+        }
+        // What comes next starts right after the bytes.
+        for piece in &mut read.pieces {
+            piece.bytes.resize(piece.bytes.len().next_multiple_of(ALIGN), 0);
+        }
+        read.find_addresses(&places, starts)?;
+        Ok(read)
+    }
+
+    fn find_addresses<S: PartialEq>(
+        &mut self,
+        places: &BTreeMap<(usize, u32), (RelocationType, usize, S)>,
+        starts: &[u32],
+    ) -> Result<(), String> {
+        for (place, (kind, target, symbol)) in places {
+            let (form, value) = match *kind {
+                R_ARM_ABS32 => (Form::Whole, u32::from_le_bytes(*self.word(*place)?)),
+                R_ARM_THM_MOVW_ABS_NC => (Form::Low, half(self.word(*place)?).1.into()),
+                _ => {
+                    // The compiler writes both halves together, the lower one first, and nothing between them changes that
+                    // register. So the one that belongs to this is the last one before it that has the same.
+                    let (register, high) = half(self.word(*place)?);
+                    let mut low = None;
+                    for (at, (kind, _, other)) in places.range(..place).rev() {
+                        let (other_register, value) = half(self.word(*at)?);
+                        if *kind == R_ARM_THM_MOVW_ABS_NC && at.0 == place.0 && other_register == register {
+                            low = (other == symbol).then_some(value);
+                            break;
+                        }
+                    }
+                    let low = low.ok_or_else(|| format!("the lower half of the address at {place:x?} is not there"))?;
+                    (Form::High, u32::from(high) << 16 | u32::from(low))
+                }
+            };
+            let at = value.wrapping_sub(starts[*target]);
+            let at = if form == Form::Low { at & 0xFFFF } else { at };
+            self.addresses.insert(*place, Address { form, piece: *target, at });
+        }
+        // Whatever the linker wrote there is said by `addresses` now.
+        for (place, address) in self.addresses.clone() {
+            address.form.put(self.word(place)?, 0);
+        }
+        Ok(())
+    }
+
+    fn word(&mut self, (piece, at): (usize, u32)) -> Result<&mut [u8; 4], String> {
+        let piece = &mut self.pieces[piece];
+        let at = at.checked_sub(piece.room).and_then(|at| piece.bytes.get_mut(at as usize..)?.first_chunk_mut());
+        at.ok_or_else(|| "an address is where there are no bytes".to_owned())
+    }
+
+    /// The program with its pieces at these places, counted from its start. That is at `base`. There is nothing in the image
+    /// where there is only room.
+    pub fn place(&self, starts: &[u32], base: u32) -> Result<Placed, String> {
+        let mut placed = Placed { image: Vec::new(), moves: Vec::new() };
+        for (piece, start) in self.pieces.iter().zip(starts) {
+            placed.image.resize((start + piece.room) as usize, 0);
+            placed.image.extend_from_slice(&piece.bytes);
+        }
+        let mut last = 0;
+        for (&(piece, at), address) in &self.addresses {
+            let place = starts[piece] + at;
+            let value = base.wrapping_add(starts[address.piece]).wrapping_add(address.at);
+            let bytes = placed.image.get_mut(place as usize..).and_then(<[u8]>::first_chunk_mut);
+            address.form.put(bytes.ok_or("an address is where there are no bytes")?, value);
+            let moves = match address.form {
+                Form::Whole => Moves::Whole,
+                Form::Low => Moves::Low,
+                Form::High => Moves::High { low: value as u16 },
+            };
+            moves.write(place - last, |word| placed.moves.extend(word.to_le_bytes()));
+            last = place;
+        }
+        Ok(placed)
+    }
+}
+
+impl Placed {
+    /// The image as the loader leaves it at this address.
+    pub fn moved(&self, base: u32) -> Result<Vec<u8>, String> {
+        let mut image = self.image.clone();
+        let mut mover = Mover::new(base);
+        for word in self.moves.as_chunks().0 {
+            mover
+                .feed(u16::from_le_bytes(*word), &mut image)
+                .map_err(|_| "it has moves that the loader cannot read")?;
+        }
+        Ok(image)
+    }
+}
+
+impl Form {
+    fn put(self, bytes: &mut [u8; 4], value: u32) {
+        let half = match self {
+            Self::Whole => {
+                *bytes = value.to_le_bytes();
+                return;
+            }
+            Self::Low => value as u16,
+            Self::High => (value >> 16) as u16,
+        };
+        let [a, b, c, d] = *bytes;
+        let first = u16::from_le_bytes([a, b]) & !0x040F | half >> 12 | (half >> 11 & 1) << 10;
+        let second = u16::from_le_bytes([c, d]) & !0x70FF | (half >> 8 & 7) << 12 | half & 0xFF;
+        let ([a, b], [c, d]) = (first.to_le_bytes(), second.to_le_bytes());
+        *bytes = [a, b, c, d];
+    }
+}
+
+/// The register of a `MOVW` or a `MOVT`, and what it puts there.
+fn half(bytes: &[u8; 4]) -> (u16, u16) {
+    let (first, second) = (u16::from_le_bytes([bytes[0], bytes[1]]), u16::from_le_bytes([bytes[2], bytes[3]]));
+    let half = (first & 0xF) << 12 | (first >> 10 & 1) << 11 | (second >> 12 & 7) << 8 | second & 0xFF;
+    (second >> 8 & 0xF, half)
+}
+
+/// The programs of a package of this workspace.
+pub struct Workspace {
+    pub root: PathBuf,
+}
+
+impl Workspace {
+    pub fn find() -> Result<Self, Box<dyn Error>> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).ok_or("it is not in tools/modules")?;
+        Ok(Self { root: root.to_owned() })
+    }
+
+    pub fn build(&self, package: &str) -> Command {
+        let mut cargo = Command::new(env::var_os("CARGO").unwrap_or("cargo".into()));
+        cargo.current_dir(&self.root).args([
+            "build",
+            "--locked",
+            "--release",
+            "--target",
+            TARGET,
+            "--package",
+            package,
+        ]);
+        cargo
+    }
+
+    /// Links all programs of this package by a script that names its starts like `starts` does, and says where they are.
+    pub fn link(
+        &self,
+        package: &str,
+        script: &str,
+        into: &Path,
+        starts: &[(&str, u32)],
+        more: &[&str],
+    ) -> Result<PathBuf, Box<dyn Error>> {
+        let target = into.join(format!("at-{:x}", starts[0].1));
+        // These take the place of the ones in .cargo/config.toml, which are for the firmware.
+        let script = format!("-T{}", self.root.join(script).display());
+        let starts = starts.iter().map(|(name, start)| format!("--defsym={name}={start}"));
+        let flags = [script, "--emit-relocs".to_owned()].into_iter().chain(starts);
+        let flags = flags.map(|flag| format!("-Clink-arg={flag}")).collect::<Vec<_>>().join("\x1f");
+        let mut build = self.build(package);
+        run(build.env("CARGO_ENCODED_RUSTFLAGS", flags).arg("--target-dir").arg(&target).args(more))?;
+        Ok(target.join(TARGET).join("release"))
+    }
+}
+
+pub fn run(command: &mut Command) -> Result<(), Box<dyn Error>> {
+    let status = command.status()?;
+    if status.success() { Ok(()) } else { Err(format!("cargo: {status}").into()) }
+}
+
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
