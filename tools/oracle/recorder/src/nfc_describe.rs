@@ -752,7 +752,7 @@ fn ndef(oracle: &mut Oracle) -> Vec<Case> {
     ];
     for (name, memory) in &memories {
         let mut ntag = Dump::new(oracle, NTAG);
-        ntag.write_over("Page", 4, &vec![0; 144], |_| false);
+        ntag.write_over("Page", 4, &[0; 144], |_| false);
         ntag.write_over("Page", 4, memory, |_| false);
         let vicinity = vicinity(memory);
         let mut classic = Dump::new(oracle, CLASSIC_1K);

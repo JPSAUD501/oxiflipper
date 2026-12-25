@@ -135,6 +135,9 @@ $(OBJECTS)/theirs/lib/subghz/subghz_file_encoder_worker.o: THEIRS += -include fu
 # A Flipper is built without the checks of the strings, and one plugin asks for more letters than a number has.
 $(OBJECTS)/theirs/furi/core/string.o: THEIRS += -DNDEBUG
 
+# These use a variable that never changes where C wants a constant, which gcc only takes when it optimizes.
+$(OBJECTS)/theirs/$(PLUGINS)/banapass.o $(OBJECTS)/variants/ndef_%.o: THEIRS += -O1
+
 # The parities of a Pyramid card come from memory that is not part of the card, and change from run to run (see the README).
 # This is the only file that we correct, so that the card has the parities it is meant to have.
 PYRAMID := lib/lfrfid/protocols/protocol_pyramid

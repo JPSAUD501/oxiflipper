@@ -50,13 +50,16 @@ fn hex(words: &[u32]) -> String {
     words.iter().map(|word| format!("{word:08X}")).collect::<Vec<_>>().join(" ")
 }
 
+/// Its name, the chip, what the app does, and the words of the card that are not zero before that.
+type Burn = (&'static str, &'static str, String, &'static [(usize, u32)]);
+
 fn blanks(oracle: &mut Oracle) -> Vec<Case> {
-    let locked = [(0, PASSWORD_IS_NEEDED), (7, 0x1122_3344)];
-    let cases: [(&str, &str, String, &[(usize, u32)]); 11] = [
+    const LOCKED: &[(usize, u32)] = &[(0, PASSWORD_IS_NEEDED), (7, 0x1122_3344)];
+    let cases: [Burn; 11] = [
         ("a new T5577", "t5577", format!("write {EM4100}"), &[]),
-        ("a T5577 that asks for a password", "t5577", format!("write {EM4100}"), &locked),
-        ("the right password", "t5577", format!("write-with-password 11223344 {EM4100}"), &locked),
-        ("a wrong password", "t5577", format!("write-with-password 11223345 {EM4100}"), &locked),
+        ("a T5577 that asks for a password", "t5577", format!("write {EM4100}"), LOCKED),
+        ("the right password", "t5577", format!("write-with-password 11223344 {EM4100}"), LOCKED),
+        ("a wrong password", "t5577", format!("write-with-password 11223345 {EM4100}"), LOCKED),
         ("a password that a T5577 does not ask for", "t5577", format!("write-with-password 11223344 {EM4100}"), &[]),
         ("a new T5577 gets a password", "t5577", format!("set-password 11223344 {EM4100}"), &[]),
         // The password of the card is what was in block 7, as soon as block 0 says that it needs one.
@@ -66,8 +69,8 @@ fn blanks(oracle: &mut Oracle) -> Vec<Case> {
             format!("set-password 11223344 {EM4100}"),
             &[(7, 5)],
         ),
-        ("the password is taken away", "t5577", "clear 11223344".to_owned(), &locked),
-        ("a wrong password does not take it away", "t5577", "clear 11223345".to_owned(), &locked),
+        ("the password is taken away", "t5577", "clear 11223344".to_owned(), LOCKED),
+        ("a wrong password does not take it away", "t5577", "clear 11223345".to_owned(), LOCKED),
         ("a new EM4305", "em4305", format!("write {EM4100}"), &[]),
         ("an EM4305 that asks for a login", "em4305", format!("write {EM4100}"), &[(4, LOGIN_IS_NEEDED)]),
     ];
