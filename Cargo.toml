@@ -77,3 +77,6 @@ opt-level = "z"
 # It hears a pulse every few hundred microseconds, and there are more than fifty protocols to come.
 [profile.release.package.oxiflipper-subghz]
 opt-level = "z"
+
+[profile.release.package.oxiflipper-weather]
+opt-level = "z"

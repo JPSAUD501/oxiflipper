@@ -2112,6 +2112,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-weather"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-signal",
+ "oxiflipper-subghz",
+]
+
+[[package]]
 name = "oxiflipper-yapinvaders"
 version = "0.1.0"
 dependencies = [
