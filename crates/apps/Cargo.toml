@@ -19,6 +19,12 @@ oxiflipper-scorched-tanks = { path = "../../apps/scorched-tanks" }
 oxiflipper-t-rex-runner = { path = "../../apps/t-rex-runner" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
 oxiflipper-yapinvaders = { path = "../../apps/yapinvaders" }
+oxiflipper-dtmf-dolphin = { path = "../../apps/dtmf-dolphin" }
+oxiflipper-metronome = { path = "../../apps/metronome" }
+oxiflipper-morse-code = { path = "../../apps/morse-code" }
+oxiflipper-music-player = { path = "../../apps/music-player" }
+oxiflipper-tone-gen = { path = "../../apps/tone-gen" }
+oxiflipper-tuning-fork = { path = "../../apps/tuning-fork" }
 oxiflipper-kit.workspace = true
 
 [lints]

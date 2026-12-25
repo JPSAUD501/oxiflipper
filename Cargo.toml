@@ -38,6 +38,7 @@ oxiflipper-qr = { path = "crates/qr" }
 oxiflipper-signal = { path = "crates/signal" }
 oxiflipper-stage = { path = "crates/stage" }
 oxiflipper-storage = { path = "crates/storage" }
+oxiflipper-tones = { path = "crates/tones" }
 oxiflipper-tunes = { path = "crates/tunes" }
 oxiflipper-turns = { path = "crates/turns" }
 oxiflipper-ui = { path = "crates/ui" }

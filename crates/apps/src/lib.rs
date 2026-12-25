@@ -25,4 +25,10 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_t_rex_runner::App>();
     visit.visit::<oxiflipper_tetris::Tetris>();
     visit.visit::<oxiflipper_yapinvaders::App>();
+    visit.visit::<oxiflipper_dtmf_dolphin::DtmfDolphin>();
+    visit.visit::<oxiflipper_metronome::Metronome>();
+    visit.visit::<oxiflipper_morse_code::MorseCode>();
+    visit.visit::<oxiflipper_music_player::MusicPlayer>();
+    visit.visit::<oxiflipper_tone_gen::ToneGen>();
+    visit.visit::<oxiflipper_tuning_fork::TuningFork>();
 }

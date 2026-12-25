@@ -12,6 +12,8 @@
 
 mod text;
 
+use core::cell::Cell;
+
 use oxiflipper_files::{Error, Fault, Header, Kind, Reader};
 
 use text::Text;
@@ -22,6 +24,10 @@ const NOTES: &str = "Notes";
 const PARTS: u32 = 128;
 const OCTAVES: u32 = 16;
 const DOTS: u32 = 16;
+/// What comes before the notes ends by here, or it is no song. So a large file of another kind is not read to its end.
+const HEAD: u32 = 4096;
+/// Nothing that long is a song either. It is more than Momentum has memory for.
+const LONGEST: u32 = 65_536;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Format {
@@ -87,6 +93,14 @@ impl Format {
 
 impl Tune {
     pub fn open<E>(format: Format, read: &mut Read<'_, E>) -> Result<Self, Trouble<E>> {
+        let is_too_long = Cell::new(false);
+        let read: &mut Read<'_, E> = &mut |from, into| {
+            if from > LONGEST {
+                is_too_long.set(true);
+                return Ok(0);
+            }
+            read(from, into)
+        };
         let mut tune = match format {
             Format::Fmf => Self::open_fmf(read)?,
             Format::Rtttl => Self::open_rtttl(read)?,
@@ -97,6 +111,7 @@ impl Tune {
         let (mut place, mut notes) = (tune.start, [Note::default(); 16]);
         loop {
             match tune.notes(&mut place, &mut notes, read)? {
+                0 if is_too_long.get() => return Err(tune.wrong(Fault::TooLong)),
                 0 if tune.count == 0 => return Err(tune.wrong(Fault::Missing(NOTES))),
                 0 => return Ok(tune),
                 count => {
@@ -112,12 +127,7 @@ impl Tune {
     }
 
     /// Gives as many of the next notes as there is room for, and says how many. None is the end of the song.
-    pub fn notes<E>(
-        &self,
-        place: &mut Place,
-        into: &mut [Note],
-        read: &mut Read<'_, E>,
-    ) -> Result<usize, Trouble<E>> {
+    pub fn notes<E>(&self, place: &mut Place, into: &mut [Note], read: &mut Read<'_, E>) -> Result<usize, Trouble<E>> {
         let mut text = Text::new(read, place.0, self.format == Format::Fmf);
         let mut count = 0;
         for free in into {
@@ -171,7 +181,7 @@ impl Tune {
                 (_, _, _, None, _) => Fault::Missing("Octave"),
                 (.., None) => Fault::Missing(NOTES),
             };
-            if count == 0 {
+            if count == 0 || from > HEAD {
                 return Err(Trouble::Content(Error { line: last_line, fault }));
             }
         }
@@ -182,12 +192,13 @@ impl Tune {
         const OTHER: Error = Error { line: 1, fault: Fault::OtherKind };
         let mut defaults = Defaults { tempo: 63, part: 4, octave: 6 };
         let mut text = Text::new(read, 0, false);
-        text.skip(|byte| byte != b':')?;
-        text.next()?.ok_or(Trouble::Content(OTHER))?;
-        let mut letter = None;
+        let (mut has_name, mut letter) = (false, None);
         loop {
-            match text.next()?.ok_or(Trouble::Content(OTHER))? {
-                b':' => break,
+            let byte = text.next()?;
+            match byte.filter(|_| text.place() <= HEAD).ok_or(Trouble::Content(OTHER))? {
+                b':' if has_name => break,
+                b':' => has_name = true,
+                _ if !has_name => {}
                 b'=' => {
                     text.skip_space()?;
                     let number = text.number()?;

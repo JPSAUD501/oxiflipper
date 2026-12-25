@@ -1579,14 +1579,20 @@ dependencies = [
  "oxiflipper-arkanoid",
  "oxiflipper-barcode",
  "oxiflipper-counter",
+ "oxiflipper-dtmf-dolphin",
  "oxiflipper-flappy-bird",
  "oxiflipper-geometry-flip",
  "oxiflipper-jetpack-joyride",
  "oxiflipper-kit",
+ "oxiflipper-metronome",
+ "oxiflipper-morse-code",
+ "oxiflipper-music-player",
  "oxiflipper-qrcode",
  "oxiflipper-scorched-tanks",
  "oxiflipper-t-rex-runner",
  "oxiflipper-tetris",
+ "oxiflipper-tone-gen",
+ "oxiflipper-tuning-fork",
  "oxiflipper-yapinvaders",
 ]
 
@@ -1674,6 +1680,17 @@ dependencies = [
 [[package]]
 name = "oxiflipper-design"
 version = "0.1.0"
+
+[[package]]
+name = "oxiflipper-dtmf-dolphin"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-tones",
+]
 
 [[package]]
 name = "oxiflipper-expansion"
@@ -1852,12 +1869,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-metronome"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-tones",
+]
+
+[[package]]
 name = "oxiflipper-modules"
 version = "0.1.0"
 dependencies = [
  "embassy-futures",
  "oxiflipper-hash",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-morse-code"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-tones",
+]
+
+[[package]]
+name = "oxiflipper-music-player"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-tones",
+ "oxiflipper-tunes",
 ]
 
 [[package]]
@@ -2083,11 +2132,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-tone-gen"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-tones",
+]
+
+[[package]]
+name = "oxiflipper-tones"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+]
+
+[[package]]
 name = "oxiflipper-tunes"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
+]
+
+[[package]]
+name = "oxiflipper-tuning-fork"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-tones",
 ]
 
 [[package]]
