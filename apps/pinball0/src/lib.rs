@@ -14,7 +14,7 @@ mod ours;
 mod point;
 mod scenes;
 mod settings;
-pub mod sounds;
+mod sounds;
 mod table;
 mod words;
 
@@ -58,6 +58,8 @@ pub struct Pinball0 {
     /// When the game goes on by a turn, and when a key was last used.
     next: u32,
     touched: u32,
+    /// What was heard last, and when it is over.
+    heard: Option<(Event, u32)>,
 }
 
 /// Which table it is.
@@ -197,6 +199,9 @@ impl Pinball0 {
         (self.game.phase, self.game.score) = (Phase::Over, 0);
         (self.chosen, self.best, self.kept, self.trouble) = (table, 0, 0, None);
         if let Err(wrong) = self.chosen.read(&mut self.game, with.files) {
+            if self.settings.sound {
+                with.sound.play(sounds::WRONG);
+            }
             return self.open_screen(Screen::Wrong(wrong));
         }
         // With no card there is still a game. It is only said when there is something to keep.
@@ -251,7 +256,20 @@ impl Pinball0 {
         self.screen = Screen::Paused { selected: 0 };
     }
 
-    fn play(&mut self, touch: Touch, now: u32) -> Change {
+    /// What matters less never cuts it short: a flipper is no reason not to hear that the ball is lost.
+    fn sound(&mut self, event: Event, with: &mut With<'_>) {
+        let notes = sounds::notes(event);
+        let is_cut = self.heard.is_some_and(|(other, until)| event < other && until.wrapping_sub(with.now) as i32 > 0);
+        if !self.settings.sound || notes.is_empty() || is_cut {
+            return;
+        }
+        with.sound.play(notes);
+        let length = notes.iter().filter_map(|note| note.milliseconds).map(u32::from).sum();
+        self.heard = Some((event, with.now.wrapping_add(length)));
+    }
+
+    fn play(&mut self, touch: Touch, with: &mut With<'_>) -> Change {
+        let now = with.now;
         // A key that something lies on is not a person.
         if !matches!(touch, Touch::Repeat(_)) {
             self.touched = now;
@@ -276,6 +294,9 @@ impl Pinball0 {
             }
             _ => return Change::Stay,
         };
+        if let Some(event) = event {
+            self.sound(event, with);
+        }
         let is_felt = matches!(event, Some(Event::Released | Event::Pushed | Event::Tilted));
         if is_felt && self.settings.vibration { Change::Felt } else { Change::Progress }
     }
@@ -343,8 +364,9 @@ impl Pinball0 {
 
     fn change_setting(&mut self, at: usize, with: &mut With<'_>) -> Change {
         let changes: fn(&mut Settings, &Settings) = match at {
-            0 => |all, before| all.vibration = !before.vibration,
-            1 => |all, before| all.tests = !before.tests,
+            0 => |all, before| all.sound = !before.sound,
+            1 => |all, before| all.vibration = !before.vibration,
+            2 => |all, before| all.tests = !before.tests,
             _ => return Change::Stay,
         };
         // What else is in the file stays, also when the card came after the app opened.
@@ -410,8 +432,9 @@ impl Pinball0 {
         let words = WORDS.of(language);
         let change = Action::press(words.change);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match (at, trouble) {
-            (0, _) => show(Row::new(words.vibration, change).detail(Detail::Switch(self.settings.vibration))),
-            (1, _) => show(Row::new(words.test_mode, change).detail(Detail::Switch(self.settings.tests))),
+            (0, _) => show(Row::new(words.sound, change).detail(Detail::Switch(self.settings.sound))),
+            (1, _) => show(Row::new(words.vibration, change).detail(Detail::Switch(self.settings.vibration))),
+            (2, _) => show(Row::new(words.test_mode, change).detail(Detail::Switch(self.settings.tests))),
             (_, Some(trouble)) => show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading)),
             _ => {}
         };
@@ -450,7 +473,7 @@ impl Pinball0 {
 }
 
 const fn settings_rows(trouble: Option<Trouble>) -> usize {
-    2 + trouble.is_some() as usize
+    3 + trouble.is_some() as usize
 }
 
 const fn warning<'a>(heading: &'a str, body: &'a str) -> Message<'a> {
@@ -488,6 +511,7 @@ impl App for Pinball0 {
             trouble: None,
             next: with.now,
             touched: with.now,
+            heard: None,
         };
         if let Some(file) = file {
             app.load(Table::Card(line(file)), with);
@@ -528,7 +552,7 @@ impl App for Pinball0 {
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         match &mut self.screen {
             Screen::Menu => self.touch_menu(touch, is_ok, with),
-            Screen::Playing => self.play(touch, with.now),
+            Screen::Playing => self.play(touch, with),
             Screen::Paused { .. } | Screen::Over { .. } => self.touch_list(touch, is_ok, with),
             Screen::Ending { selected, .. } if !is_ok => {
                 *selected = step(*selected, 2, touch);
@@ -604,7 +628,11 @@ impl App for Pinball0 {
         if with.now.wrapping_sub(self.next) as i32 > LATE as i32 {
             self.next = with.now.wrapping_add(TURN);
         }
-        if self.game.turn() != Some(Event::Over) {
+        let event = self.game.turn();
+        if let Some(event) = event {
+            self.sound(event, with);
+        }
+        if event != Some(Event::Over) {
             return Change::Progress;
         }
         self.keep(with);

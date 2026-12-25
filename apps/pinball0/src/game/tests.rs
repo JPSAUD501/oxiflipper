@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_golden::Case;
+use oxiflipper_kit::{Note, Pitch};
 
 use super::*;
 use crate::json::Source;
 use crate::ours::{GAMES, OURS};
-use crate::sounds::{Note, notes};
+use crate::sounds::notes;
 
 /// The turns that are the same in both. After them a mistake of Momentum's app shows, which is not in ours:
 /// a bumper pushes a ball that waits, an arc catches one that comes from its open side, a right flipper that rests pulls
@@ -80,7 +81,7 @@ fn numbers<T: std::str::FromStr<Err: std::fmt::Debug>>(text: &str) -> Vec<T> {
 
 /// The notes in what the case heard. None is a vibration or a light.
 fn heard(signal: &str) -> Option<Vec<Note>> {
-    let mut notes: Vec<Note> = Vec::new();
+    let mut notes: Vec<(Option<u8>, u16)> = Vec::new();
     let mut key = None;
     for word in signal.split(' ') {
         if let Some(name) = word.strip_prefix("note_") {
@@ -88,17 +89,21 @@ fn heard(signal: &str) -> Option<Vec<Note>> {
             let at =
                 ["c", "cs", "d", "ds", "e", "f", "fs", "g", "gs", "a", "as", "b"].iter().position(|one| *one == name);
             key = Some(12 * (octave.parse::<u8>().expect("an octave") + 1) + at.expect("a note") as u8);
-            notes.push(Note { key, milliseconds: 0 });
+            notes.push((key, 0));
         } else if word == "sound_off" {
             key = None;
         } else if let Some(time) = word.strip_prefix("delay_") {
-            if notes.last().is_none_or(|note| note.key != key) {
-                notes.push(Note { key, milliseconds: 0 });
+            if notes.last().is_none_or(|note| note.0 != key) {
+                notes.push((key, 0));
             }
-            notes.last_mut().expect("the one before").milliseconds += time.parse::<u16>().expect("a time");
+            notes.last_mut().expect("the one before").1 += time.parse::<u16>().expect("a time");
         }
     }
-    notes.iter().any(|note| note.key.is_some()).then_some(notes)
+    let note = |(key, time): (Option<u8>, u16)| match key {
+        Some(key) => Note::new(Pitch::key(key), time),
+        None => Note::rest(time),
+    };
+    notes.iter().any(|(key, _)| key.is_some()).then(|| notes.into_iter().map(note).collect())
 }
 
 #[test]

@@ -153,7 +153,7 @@ fn the_settings_keep_what_this_app_does_not_show() {
         *slot = Slot::new(Card::In(&[]));
         slot.put(FILE, file([0, 1, 1, 0]).as_bytes());
     });
-    press(&mut stage, &[Key::Up, Key::Up, Key::Ok, Key::Ok]);
+    press(&mut stage, &[Key::Up, Key::Up, Key::Ok, Key::Down, Key::Ok]);
     assert_eq!(stage.slot().text(FILE), Some(&*file([0, 1, 0, 0])));
     press(&mut stage, &[Key::Down, Key::Ok]);
     assert_eq!(stage.slot().text(FILE), Some(&*file([0, 1, 0, 1])));
@@ -165,10 +165,28 @@ fn it_vibrates_only_when_the_person_wants_it() {
     play(&mut stage);
     assert_eq!(stage.felt(), 1);
     // The setting is under the tables, and then another ball is set free, in another game.
-    press(&mut stage, &[Key::Back, Key::Back, Key::Up, Key::Up, Key::Ok, Key::Ok, Key::Back]);
+    press(&mut stage, &[Key::Back, Key::Back, Key::Up, Key::Up, Key::Ok, Key::Down, Key::Ok, Key::Back]);
     press(&mut stage, &[Key::Down, Key::Down, Key::Down, Key::Ok, Key::Down, Key::Ok, Key::Ok]);
     assert_eq!(stage.felt(), 1);
     assert!(stage.app().is_playing());
+}
+
+/// The whole melody of a ball that is lost, also when somebody plays with the flippers meanwhile, and nothing with the
+/// sound off.
+#[test]
+fn a_lost_ball_is_heard_when_the_person_wants_it() {
+    let count = |sound: &'static str| {
+        let mut stage = stage(Card::In(&[]));
+        stage.change_slot(|slot| slot.put(".pinball0.conf", sound.as_bytes()));
+        press(&mut stage, &[Key::Up, Key::Up, Key::Ok, Key::Back, Key::Down, Key::Down]);
+        play(&mut stage);
+        for _ in 0..100 {
+            stage.tap(Key::Left);
+        }
+        stage.heard().windows(12).filter(|notes| notes.iter().all(|heard| heard.note.milliseconds == Some(50))).count()
+    };
+    assert_eq!(count("Filetype: Pinball0 Settings File\nVersion: 1\nSound: 1\n"), 1);
+    assert_eq!(count("Filetype: Pinball0 Settings File\nVersion: 1\nSound: 0\n"), 0);
 }
 
 /// One second after the game began or after the last push, also when the ball waited in that time.

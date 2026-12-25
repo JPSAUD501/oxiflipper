@@ -73,7 +73,7 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "a game that is paused in the list", card: EMPTY, steps: &[OK, OK, BACK, BACK] },
     Scene { name: "another table would end it", card: EMPTY, steps: &[OK, OK, BACK, BACK, DOWN, DOWN, OK] },
     Scene { name: "settings", card: EMPTY, steps: &[UP, UP, OK] },
-    Scene { name: "a setting that is not on the card", card: Card::Out, steps: &[UP, UP, OK, DOWN, OK, DOWN] },
+    Scene { name: "a setting that is not on the card", card: Card::Out, steps: &[UP, UP, OK, DOWN, DOWN, OK, DOWN] },
     Scene { name: "the test tables", card: TESTS, steps: &[UP, UP, UP, UP] },
     Scene { name: "a ball that is moved by hand", card: TESTS, steps: &[UP, UP, UP, UP, UP, UP, OK, LEFT] },
     Scene { name: "how to play", card: EMPTY, steps: &[UP, OK] },
