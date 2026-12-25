@@ -7,6 +7,7 @@ flowchart LR
     ui["crates/ui<br>screens, languages"]
     gallery["crates/gallery<br>the pieces at work"]
     sim["crates/simulator<br>draws the pictures"]
+    parts["crates/parts<br>what to write to each chip on the board"]
     later["one crate per protocol family<br>or file format, as they come"]
   end
   fw["firmware<br>the chip and its peripherals"]
@@ -15,6 +16,8 @@ flowchart LR
   sim --> ui
   sim --> gallery
   fw --> ui
+  fw --> parts
+  parts --> design
   fw --> later
 ```
 
@@ -30,6 +33,12 @@ This is what makes the project testable. A protocol is checked against captures 
 
 **Embassy, with no operating system.** Each task is an `async` function, and waiting for a key, a timer or a transfer lets the others run. Upstream gives each task a thread with a stack of its own, which is where much of its RAM goes. The price is that a task that never waits holds up the rest. So timing that cannot slip, such as the edges of a signal, belongs to a timer, a DMA channel or an interrupt.
 
+**Our tasks run inside an interrupt.** It is the lowest one, so every driver can cut in while a picture is drawn. Below it, where `main` ends up, there is nothing yet: that is where an app will run. An app that never waits then cannot keep the device from answering Back, and nobody has to count its instructions for that. Upstream gets the same from the priorities of its threads.
+
+**One owner for each peripheral.** `Board::take` takes the chip apart once and hands each driver what is its own. What several radios need goes to the bench, which lends it to one at a time ([Hardware](hardware.md#who-takes-turns)). Two radios fighting over a timer is a mistake that does not compile, and what is lent goes back to rest by itself.
+
+**One revision of Embassy's repository.** All its crates come from the same commit, named in [`Cargo.toml`](../../Cargo.toml), and change together. Bluetooth needs `embassy-stm32-wpan`, which has only an empty release on crates.io (**Verified**, December 2026), and it does not work with the released versions of the others. The price is a first download of several hundred megabytes, and that whoever moves the revision reads what changed. Release versions come back when there is one of each.
+
 **One state, drawn whole.** What the person is looking at is one value. A key or the time changes it, and it is drawn as a full frame. A frame is 1 KB, so there is nothing to gain from tracking what changed, and a screen cannot be left half drawn.
 
 **One shell around every screen.** [`Shell`](../../crates/ui/src/shell.rs) has the keys, the time, the quick panel, the lock and the signals. A screen says what it is like: whether it is at work or asks something, and when it goes on by itself. What a radio, a cable or a mod brings comes in by one door, `Shell::happened`. The shell does the rest: Back stops the work before it leaves, a held one does so before the panel opens, no key lands on a screen it was not meant for, nothing starts behind the lock, and the light ends with what it says. Whoever sends, whether by radio, to a reader or to a computer, only goes by `Shell::may_send`. An action that says it sends, `Action::sends`, has to start it, done by the person on the picture that shows it, and not a screen, an event or the answer to something else, and it is over as soon as anything covers the screen that sends, something else takes its place there, or the key is up when it was to be held. A key of a remote is one command, and `Shell::command` gives it once: only for a key that the picture shows, and never for an event. Whoever sends asks after every key and tick, because the next one takes it back. So who writes a screen does not have to remember any of it, and cannot forget. The gallery runs in the same shell.
@@ -40,4 +49,4 @@ This is what makes the project testable. A protocol is checked against captures 
 
 **Files stay compatible.** The formats are described in upstream's `documentation/file_formats`. They are part of our contract with the person.
 
-**The radio stack stays as it is.** It is a closed binary from ST that already comes on the device. We talk to it and never replace it. The Embassy crate for it, `embassy-stm32-wpan`, has only an empty release on crates.io (**Verified**, December 2026), so Bluetooth will mean pinning a revision of Embassy's repository.
+**The radio stack stays as it is.** It is a closed binary from ST that already comes on the device. We talk to it and never replace it.

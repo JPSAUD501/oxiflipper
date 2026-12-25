@@ -107,6 +107,7 @@ Most code changes need no change to the docs. Agents can read the code. But when
 - `crates/design` - the design system: letters, icons, every piece of a screen, what a touch of a key means, and the signals of light, vibration and sound. No dependencies.
 - `crates/ui` - every screen, in both languages, and the shell they all run in: keys and time go in, frames and signals come out. It knows no hardware.
 - `crates/gallery` - the pieces at work with made-up things, for what no real screen uses yet. When a real screen covers a piece, its made-up one goes.
+- `crates/parts` - what the chips on the board are told and what they answer: register values, the one-time memory, the bounce of a key. It decides, and `firmware` carries it out.
 - `crates/simulator` - draws on a computer, with the same code: `docs/screens`, `docs/design/gallery` and `assets/brand`.
 - `firmware` - the device: display, keys, and the program that joins them to the UI. The only crate that knows the chip.
 - `scripts` - what is not Rust.

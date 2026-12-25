@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/design", "crates/gallery", "crates/ui", "crates/simulator", "firmware"]
+members = ["crates/design", "crates/gallery", "crates/parts", "crates/ui", "crates/simulator", "firmware"]
 # The firmware only builds for the Flipper: `cargo firmware`.
-default-members = ["crates/design", "crates/gallery", "crates/ui", "crates/simulator"]
+default-members = ["crates/design", "crates/gallery", "crates/parts", "crates/ui", "crates/simulator"]
 
 [workspace.package]
 version = "0.1.0"
@@ -14,7 +14,14 @@ publish = false
 [workspace.dependencies]
 oxiflipper-design = { path = "crates/design" }
 oxiflipper-gallery = { path = "crates/gallery" }
+oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-ui = { path = "crates/ui" }
+# Every Embassy crate comes from this one revision, so they change together. See docs/architecture/overview.md.
+embassy-executor = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
+embassy-futures = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
+embassy-stm32 = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
+embassy-sync = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
+embassy-time = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
