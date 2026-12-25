@@ -50,11 +50,13 @@ enum Did {
 struct Device {
     link: Link<2>,
     now: u64,
+    /// The number of the last question.
+    question: u32,
 }
 
 impl Device {
     fn new() -> Self {
-        Self { link: Link::new(AREAS, [None; MOST_PAIRINGS], 7), now: 1_000 }
+        Self { link: Link::new(AREAS, [None; MOST_PAIRINGS], 7), now: 1_000, question: 0 }
     }
 
     fn connect(&mut self) -> SessionId {
@@ -69,7 +71,7 @@ impl Device {
     fn paired_as(&mut self, program: &str, token: [u8; 16], manners: Manners) -> SessionId {
         let id = self.link.open(ActorWay::Usb, manners).expect("a free place");
         self.ask(id, 1, "pair", json!({ "program": program }));
-        self.link.decide(Decision::Yes(token));
+        self.decide(Decision::Yes(token));
         self.settle();
         assert!(self.replies(id)[0].1["token"].is_string());
         id
@@ -87,6 +89,10 @@ impl Device {
         let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
         self.link.go_on(ticket);
         ticket
+    }
+
+    fn decide(&mut self, decision: Decision) {
+        self.link.decide(self.question, decision);
     }
 
     fn acting(&self) -> Option<String> {
@@ -123,7 +129,10 @@ impl Device {
                 Order::Start { job, .. } => Did::Start(job),
                 Order::Stop { job } => Did::Stop(job),
                 Order::Abandon(ticket) => Did::Abandon(ticket),
-                Order::Ask(question) => Did::Ask(question.who.program.as_str().into(), question.code),
+                Order::Ask(question) => {
+                    self.question = question.number;
+                    Did::Ask(question.who.program.as_str().into(), question.code)
+                }
                 Order::AskNoMore => Did::AskNoMore,
                 Order::Release(key) => Did::Release(key),
                 Order::Close(id) => Did::Close(id),
@@ -228,6 +237,11 @@ fn start_app(command_id: u32) -> Main {
     old(command_id, Content::AppStartRequest(asked))
 }
 
+/// With the secret that it got when it was paired.
+fn claude() -> Value {
+    json!({ "program": "claude", "token": "BwcHBwcHBwcHBwcHBwcHBw==" })
+}
+
 fn send_signal() -> Value {
     json!({ "path": "/ext/subghz/gate.sub" })
 }
@@ -247,7 +261,7 @@ fn a_program_acts_only_after_the_person_accepted_it() {
     let replies = device.replies(id);
     assert_eq!((&replies[0].1["code"], &replies[1].1["code"]), (&json!("NOT_PAIRED"), &json!("BUSY")));
 
-    device.link.decide(Decision::Yes(TOKEN));
+    device.decide(Decision::Yes(TOKEN));
     device.settle();
     assert_eq!(device.replies(id)[0].0, 2);
     assert_eq!(device.ask(id, 5, "signal.send", send_signal()), [Did::Start(1)]);
@@ -267,7 +281,7 @@ fn a_no_is_final_until_the_person_opens_the_door_again() {
     let mut device = Device::new();
     let id = device.connect();
     device.ask(id, 1, "pair", json!({ "program": "claude" }));
-    device.link.decide(Decision::No);
+    device.decide(Decision::No);
     assert_eq!(device.settle(), []);
     device.link.close(id);
 
@@ -284,15 +298,21 @@ fn a_yes_that_comes_too_late_pairs_nobody() {
     let id = device.connect();
     device.ask(id, 1, "pair", json!({ "program": "claude" }));
     assert_eq!(device.wait(), [Did::AskNoMore]);
-    device.link.decide(Decision::Yes(TOKEN));
+    device.decide(Decision::Yes(TOKEN));
     assert_eq!(device.replies(id)[0].1["code"], "NOT_ANSWERED");
 
-    // The one that asked is gone, and another is in its place.
+    // The yes was to the question before this one.
+    let first = device.question;
     device.ask(id, 2, "pair", json!({ "program": "claude" }));
+    device.link.decide(first, Decision::Yes(TOKEN));
+    assert_eq!(device.settle(), []);
+    assert_eq!(device.replies(id), []);
+
+    // The one that asked is gone, and another is in its place.
     device.link.close(id);
     let id = device.connect();
     assert_eq!(device.settle(), [Did::AskNoMore]);
-    device.link.decide(Decision::Yes(TOKEN));
+    device.decide(Decision::Yes(TOKEN));
     device.settle();
     assert_eq!(device.replies(id), []);
     assert!(device.link.pairings().iter().all(Option::is_none));
@@ -311,7 +331,7 @@ fn an_old_program_waits_for_the_person_and_then_goes_on() {
 
     assert_eq!(device.send(id, delete(2, "/ext/a")), [Did::Ask(String::new(), None)]);
     assert_eq!(device.received(id), []);
-    device.link.decide(Decision::Yes(TOKEN));
+    device.decide(Decision::Yes(TOKEN));
     let did = device.settle();
     device.done(&did);
     assert_eq!(device.statuses(id), [(2, Status::Ok)]);
@@ -324,7 +344,7 @@ fn an_old_program_waits_for_the_person_and_then_goes_on() {
     assert!(device.link.wants_picture());
     device.link.ask_again(ActorWay::Usb);
     device.send(id, delete(4, "/ext/a"));
-    device.link.decide(Decision::No);
+    device.decide(Decision::No);
     assert_eq!(device.settle(), []);
     device.send(id, delete(5, "/ext/a"));
     assert_eq!(device.statuses(id), [(4, Status::ErrorStorageDenied), (5, Status::ErrorStorageDenied)]);
@@ -356,7 +376,7 @@ fn back_stops_a_job_and_its_program_until_the_person_lets_it_go_on() {
     // An agent in a loop does not get around it, and neither does a new connection.
     device.link.close(id);
     let id = device.connect();
-    device.ask(id, 1, "hello", json!({ "program": "claude", "token": "BwcHBwcHBwcHBwcHBwcHBw==" }));
+    device.ask(id, 1, "hello", claude());
     assert_eq!(device.ask(id, 2, "signal.send", send_signal()), []);
     device.send(id, delete(3, "/ext/a"));
     let said = device.received(id);
@@ -596,7 +616,7 @@ fn a_link_that_drops_stops_what_it_sends_and_not_what_it_reads() {
     assert_eq!(device.settle(), [Did::Stop(1)]);
     device.link.end(1, End::Stopped, JobFound::Unknown);
 
-    let hello = json!({ "program": "claude", "token": "BwcHBwcHBwcHBwcHBwcHBw==" });
+    let hello = claude();
     let id = device.connect();
     device.ask(id, 1, "hello", hello.clone());
     device.ask(id, 2, "tag.read", json!({}));
@@ -622,7 +642,7 @@ fn a_device_that_locks_stops_the_job_and_hears_no_more() {
     assert_eq!(device.settle(), [Did::Stop(1)]);
     device.link.end(1, End::Stopped, JobFound::Unknown);
     device.ask(id, 3, "screen.look", json!({}));
-    device.ask(id, 4, "hello", json!({ "program": "claude", "token": "BwcHBwcHBwcHBwcHBwcHBw==" }));
+    device.ask(id, 4, "hello", claude());
     let replies = device.replies(id);
     assert_eq!(replies[1].1["code"], "LOCKED");
     assert_eq!(replies[2].1, json!({ "version": 1, "is_paired": true, "is_locked": true, "boot": 7 }));
@@ -1018,7 +1038,7 @@ fn a_question_goes_away_when_the_device_locks() {
         device.link.set_locked(true);
         assert_eq!(device.settle(), if is_shown { &[Did::AskNoMore][..] } else { &[] });
         // Whoever has the locked device says yes.
-        device.link.decide(Decision::Yes(TOKEN));
+        device.decide(Decision::Yes(TOKEN));
         assert_eq!(device.settle(), []);
         assert_eq!(device.replies(id)[0].1["code"], "LOCKED");
         assert!(device.link.pairings().iter().all(Option::is_none));
@@ -1029,7 +1049,7 @@ fn a_question_goes_away_when_the_device_locks() {
         assert_eq!(device.send(id, delete(2, "/ext/a")), [Did::Ask(String::new(), None)]);
         device.link.set_locked(true);
         assert_eq!(device.settle(), [Did::AskNoMore]);
-        device.link.decide(Decision::Yes(TOKEN));
+        device.decide(Decision::Yes(TOKEN));
         assert_eq!(device.settle(), []);
         // Nobody is asked on a locked device.
         assert_eq!(device.send(id, delete(3, "/ext/a")), []);
@@ -1049,7 +1069,7 @@ fn back_holds_a_program_that_comes_back_without_its_name() {
             // The person let whoever is on this cable act.
             let other = device.connect();
             device.send(other, delete(1, "/ext/a"));
-            device.link.decide(Decision::Yes(TOKEN));
+            device.decide(Decision::Yes(TOKEN));
             let did = device.settle();
             device.done(&did);
             device.link.close(other);
@@ -1076,7 +1096,7 @@ fn back_holds_every_way_that_a_program_uses() {
     let manners = Manners { asks: false, works_locked: false };
     let usb = device.paired_as("claude", TOKEN, manners);
     let phone = device.link.open(ActorWay::Bluetooth, manners).expect("a free place");
-    device.ask(phone, 1, "hello", json!({ "program": "claude", "token": "BwcHBwcHBwcHBwcHBwcHBw==" }));
+    device.ask(phone, 1, "hello", claude());
     device.does(usb, key(2, 4, 0));
     assert!(device.link.stop());
     device.settle();
@@ -1092,13 +1112,17 @@ fn a_program_that_says_it_is_another_leaves_what_it_had() {
     device.send(id, old(2, Content::GuiStartScreenStreamRequest(pb_gui::StartScreenStreamRequest {})));
     device.ask(id, 3, "events.follow", json!({}));
     device.does(id, key(4, 4, 0));
-    assert_eq!(device.ask(id, 5, "hello", json!({ "program": "nobody" })), [Did::Release(InputKey::Ok)]);
+    device.ask(id, 8, "tag.read", json!({}));
+    device.received(id);
+    let taken = [Did::Stop(1), Did::Release(InputKey::Ok)];
+    assert_eq!(device.ask(id, 5, "hello", json!({ "program": "nobody" })), taken);
+    device.link.end(1, End::Stopped, JobFound::Unknown);
     device.link.screen_changed(1);
     assert_eq!(device.events(id), []);
     assert!(!device.link.wants_picture());
     // Who acted is the one that the person accepted, and Back holds that one.
     assert!(device.link.stop());
-    device.ask(id, 6, "hello", json!({ "program": "claude", "token": "BwcHBwcHBwcHBwcHBwcHBw==" }));
+    device.ask(id, 6, "hello", claude());
     assert_eq!(device.send(id, key(7, 4, 0)), []);
 }
 
@@ -1195,7 +1219,7 @@ fn a_second_program_with_the_same_name_takes_the_place_of_the_first() {
         let mut device = Device::new();
         let first = device.link.open(ActorWay::Bluetooth, ASKS).expect("a free place");
         device.ask(first, 1, "pair", json!({ "program": "claude" }));
-        device.link.decide(Decision::Yes(TOKEN));
+        device.decide(Decision::Yes(TOKEN));
         device.ask(first, 2, "events.follow", json!({}));
         device.does(first, key(3, 4, 0));
         let file = device.starts_file(first, 4);
@@ -1208,8 +1232,13 @@ fn a_second_program_with_the_same_name_takes_the_place_of_the_first() {
 
         let second = device.link.open(ActorWay::Usb, ASKS).expect("a free place");
         device.ask(second, 1, "pair", json!({ "program": "claude" }));
-        device.link.decide(Decision::Yes([8; 16]));
+        device.decide(Decision::Yes([8; 16]));
         assert_eq!(device.settle(), if is_stopped { &[][..] } else { &taken });
+        // The job of the first takes its time to end, and that keeps the person from nothing.
+        device.does(second, key(9, 4, 0));
+        assert!(device.link.stop());
+        assert_eq!(device.settle(), [Did::Release(InputKey::Ok)]);
+        device.link.let_go_on();
         device.link.end(1, End::Stopped, JobFound::Unknown);
         device.received(first);
 
@@ -1227,17 +1256,128 @@ fn a_second_program_with_the_same_name_takes_the_place_of_the_first() {
 
 #[test]
 fn back_holds_a_program_that_says_who_it_is_only_later() {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Link {
+        Stays,
+        DropsAfterHello,
+        DropsBeforeHello,
+    }
+    let manners = Manners { asks: false, works_locked: false };
+    for link in [Link::Stays, Link::DropsAfterHello, Link::DropsBeforeHello] {
+        let mut device = Device::new();
+        let id = device.paired_as("claude", TOKEN, manners);
+        device.link.close(id);
+        let mut id = device.link.open(ActorWay::Usb, manners).expect("a free place");
+        assert_eq!(device.ask(id, 1, "tag.read", json!({})), [Did::Start(1)]);
+        if link == Link::DropsBeforeHello {
+            device.link.close(id);
+            id = device.link.open(ActorWay::Usb, manners).expect("a free place");
+        }
+        device.ask(id, 2, "hello", claude());
+        if link == Link::DropsAfterHello {
+            device.link.close(id);
+        }
+        assert!(device.link.stop());
+        assert_eq!(device.settle(), [Did::Stop(1)]);
+        device.link.end(1, End::Stopped, JobFound::Unknown);
+        if link == Link::DropsAfterHello {
+            // It said who it is, so it is held wherever it comes by.
+            id = device.link.open(ActorWay::Bluetooth, manners).expect("a free place");
+            device.ask(id, 1, "hello", claude());
+        }
+        assert_eq!([device.send(id, key(3, 4, 0)), device.ask(id, 4, "signal.send", send_signal())], [vec![], vec![]]);
+        device.link.let_go_on();
+        assert_eq!(device.ask(id, 5, "signal.send", send_signal()), [Did::Start(2)]);
+    }
+}
+
+#[test]
+fn back_holds_a_program_that_says_who_it_is_after_it() {
+    for (asks, drops) in [(true, false), (true, true), (false, false), (false, true)] {
+        let manners = Manners { asks, works_locked: false };
+        let mut device = Device::new();
+        let id = device.paired_as("claude", TOKEN, manners);
+        device.link.close(id);
+        let mut id = device.link.open(ActorWay::Usb, manners).expect("a free place");
+        device.ask(id, 1, "hello", json!({ "program": "claude" }));
+        let mut did = device.send(id, key(2, 4, 0));
+        if asks {
+            assert_eq!(did, [Did::Ask("claude".into(), None)]);
+            device.decide(Decision::Yes(TOKEN));
+            did = device.settle();
+        }
+        device.done(&did);
+        assert!(device.link.stop());
+        assert_eq!(device.settle(), [Did::Release(InputKey::Ok)]);
+
+        if drops {
+            device.link.close(id);
+            id = device.link.open(ActorWay::Usb, manners).expect("a free place");
+        }
+        device.ask(id, 3, "hello", claude());
+        assert_eq!([device.send(id, key(4, 4, 0)), device.ask(id, 5, "signal.send", send_signal())], [vec![], vec![]]);
+        // Now that it said it, it is held wherever it comes by.
+        let phone = device.link.open(ActorWay::Bluetooth, manners).expect("a free place");
+        device.ask(phone, 1, "hello", claude());
+        assert_eq!(device.send(phone, key(2, 4, 0)), []);
+        device.link.let_go_on();
+        device.does(id, key(6, 4, 0));
+        assert_eq!(device.ask(id, 7, "signal.send", send_signal()), [Did::Start(1)]);
+    }
+}
+
+#[test]
+fn back_holds_every_way_of_a_program_that_may_be_the_one() {
+    let manners = Manners { asks: false, works_locked: false };
+    for ways in [[ActorWay::Usb, ActorWay::Bluetooth], [ActorWay::Bluetooth, ActorWay::Usb]] {
+        let mut device = Device::new();
+        let first = device.paired_as("claude", TOKEN, manners);
+        device.link.close(first);
+        // On the cable it does not say yet that it is the one on the phone too.
+        let ids = ways.map(|way| device.link.open(way, manners).expect("a free place"));
+        let [cable, phone] = if ways[0] == ActorWay::Usb { ids } else { [ids[1], ids[0]] };
+        device.ask(phone, 1, "hello", claude());
+        device.ask(cable, 1, "tag.read", json!({}));
+        assert!(device.link.stop());
+        device.settle();
+        device.ask(cable, 2, "hello", claude());
+        device.ask(phone, 2, "hello", json!({ "program": "nobody" }));
+        assert_eq!(device.send(phone, key(3, 4, 0)), []);
+    }
+}
+
+#[test]
+fn a_yes_that_comes_after_back_lets_the_program_go_on() {
+    let manners = Manners { asks: false, works_locked: false };
+    let mut device = Device::new();
+    let id = device.link.open(ActorWay::Usb, manners).expect("a free place");
+    device.ask(id, 1, "hello", json!({ "program": "claude" }));
+    device.does(id, key(2, 4, 0));
+    assert!(device.link.stop());
+    device.settle();
+    device.ask(id, 3, "pair", json!({ "program": "claude" }));
+    device.decide(Decision::Yes(TOKEN));
+    device.settle();
+    // What it did before is not the paired one's, so the Back that leaves the question stops nobody.
+    assert!(!device.link.stop());
+    device.link.close(id);
+    let id = device.link.open(ActorWay::Usb, manners).expect("a free place");
+    device.ask(id, 1, "hello", claude());
+    device.does(id, key(2, 4, 0));
+}
+
+#[test]
+fn a_pairing_that_is_taken_back_ends_what_was_begun_before_the_name() {
     let manners = Manners { asks: false, works_locked: false };
     let mut device = Device::new();
     let id = device.paired_as("claude", TOKEN, manners);
+    let program = device.link.pairings()[0].expect("a pairing").program;
     device.link.close(id);
     let id = device.link.open(ActorWay::Usb, manners).expect("a free place");
     device.ask(id, 1, "tag.read", json!({}));
-    device.ask(id, 2, "hello", json!({ "program": "claude", "token": "BwcHBwcHBwcHBwcHBwcHBw==" }));
-    assert!(device.link.stop());
+    device.ask(id, 2, "hello", claude());
+    device.link.forget(&program);
     assert_eq!(device.settle(), [Did::Stop(1)]);
-    device.link.end(1, End::Stopped, JobFound::Unknown);
-    assert_eq!(device.ask(id, 3, "signal.send", send_signal()), []);
 }
 
 #[test]
@@ -1251,7 +1391,7 @@ fn back_holds_every_way_that_a_program_comes_by_later() {
     let phone = device.link.open(ActorWay::Bluetooth, manners).expect("a free place");
     device.does(phone, key(1, 4, 0));
     // Only now it says that it is the one that was stopped, and what it began before that ends too.
-    let hello = json!({ "program": "claude", "token": "BwcHBwcHBwcHBwcHBwcHBw==" });
+    let hello = claude();
     assert_eq!(device.ask(phone, 2, "hello", hello), [Did::Release(InputKey::Ok)]);
     device.link.close(phone);
     // The second time it does not say who it is.
@@ -1279,9 +1419,9 @@ fn a_yes_that_makes_a_program_another_one_takes_what_it_had() {
     device.link.close(id);
     let id = device.connect();
     device.ask(id, 1, "pair", json!({ "program": "other" }));
-    device.ask(id, 2, "hello", json!({ "program": "claude", "token": "BwcHBwcHBwcHBwcHBwcHBw==" }));
+    device.ask(id, 2, "hello", claude());
     device.does(id, key(3, 4, 0));
-    device.link.decide(Decision::Yes([8; 16]));
+    device.decide(Decision::Yes([8; 16]));
     assert_eq!(device.settle(), [Did::Release(InputKey::Ok)]);
 }
 

@@ -2,7 +2,7 @@
 
 use oxiflipper_protocol::oxi::ActorWay;
 
-use crate::words::Words;
+use crate::{WAYS, words::Words};
 
 /// What a program calls itself. Nothing proves it.
 pub type Program = Words<32>;
@@ -35,13 +35,11 @@ pub(crate) struct Paired(usize);
 
 pub(crate) struct Pairings {
     list: [Option<Pairing>; MOST_PAIRINGS],
-    /// Which ones the person stopped. It outlives the session, or it would be enough to connect again.
-    held: [bool; MOST_PAIRINGS],
 }
 
 impl Pairings {
     pub fn new(list: [Option<Pairing>; MOST_PAIRINGS]) -> Self {
-        Self { list, held: [false; MOST_PAIRINGS] }
+        Self { list }
     }
 
     pub const fn list(&self) -> &[Option<Pairing>; MOST_PAIRINGS] {
@@ -64,7 +62,6 @@ impl Pairings {
     pub fn add(&mut self, pairing: Pairing) -> Option<Paired> {
         let place = self.list.iter().position(Option::is_none)?;
         self.list[place] = Some(pairing);
-        self.held[place] = false;
         Some(Paired(place))
     }
 
@@ -74,17 +71,46 @@ impl Pairings {
         self.list[place] = None;
         Some(Paired(place))
     }
+}
 
-    pub fn hold(&mut self, paired: Paired) {
-        self.held[paired.0] = true;
+/// Who may not act until the person lets it go on, for each way: every pairing, and last whoever is not paired.
+/// It outlives the session, or it would be enough to connect again.
+pub(crate) struct Holds([[bool; MOST_PAIRINGS + 1]; WAYS]);
+
+impl Holds {
+    pub const NONE: Self = Self([[false; MOST_PAIRINGS + 1]; WAYS]);
+    const STRANGERS: usize = MOST_PAIRINGS;
+
+    pub const fn is_held(&self, way: ActorWay, paired: Option<Paired>) -> bool {
+        let place = match paired {
+            Some(Paired(place)) => place,
+            None => Self::STRANGERS,
+        };
+        self.0[way as usize][place]
     }
 
-    pub fn is_held(&self, paired: Paired) -> bool {
-        self.held[paired.0]
+    /// The person stopped it. One that did not say who it is can be any of those that come the same way.
+    pub fn stop(&mut self, way: ActorWay, paired: Option<Paired>) {
+        match paired {
+            Some(paired) => self.hold(way, paired),
+            None => self.0[way as usize] = [true; MOST_PAIRINGS + 1],
+        }
     }
 
-    pub fn let_all_go_on(&mut self) {
-        self.held = [false; MOST_PAIRINGS];
+    /// Wherever it comes by, and nobody who is not paired goes on where it is, or it would be enough to say no more who it
+    /// is.
+    pub fn hold(&mut self, way: ActorWay, paired: Paired) {
+        for held in &mut self.0 {
+            held[paired.0] = true;
+        }
+        self.0[way as usize][Self::STRANGERS] = true;
+    }
+
+    /// The person said yes to it after all that they stopped.
+    pub fn let_go_on(&mut self, paired: Paired) {
+        for held in &mut self.0 {
+            held[paired.0] = false;
+        }
     }
 }
 

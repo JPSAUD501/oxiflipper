@@ -28,13 +28,15 @@ The `.proto` files say it all: the messages, how large each text can be, and for
 | micropb 0.8.0 | 44.5 KB | 6,584 bytes |
 | Ours | 16.2 KB | 48 bytes |
 
-Both write a full reader and writer for every message. Ours has one of each, and a message only adds which fields it has. It also has no code to write what the device only hears, nor to read what it only says, and what it reads stays in the frame that it came in. `crates/link` with all of that takes 42.3 KB, in a test program that calls everything, and 8.8 KB of RAM for two sessions. Optimizing these crates for size alone (`opt-level = "z"`) would take 3.6 KB off.
+Both write a full reader and writer for every message. Ours has one of each, and a message only adds which fields it has. It also has no code to write what the device only hears, nor to read what it only says, and what it reads stays in the frame that it came in. `crates/link` with all of that takes 43.2 KB, in a test program that calls everything, and 8.8 KB of RAM for two sessions. Optimizing these crates for size alone (`opt-level = "z"`) would take 3.8 KB off.
 
 ## Who may act
 
 **The pairing is the consent.** A person pairs an agent once, on the device. From then on it reads, writes, erases and sends without a question. What protects the person is described in [Architecture](overview.md): the display says who acts, and Back stops it.
 
 **The question can be recognized.** The program picks four digits, and both show them, so a yes goes to the program that the person is looking at. A name comes only in plain ASCII, because one letter can look like another. The question stands for a minute. A no is final for that cable or phone until the person plugs it in again or opens the screen of the connection, so an agent in a loop cannot tire them into a yes. The name says which program it is: another one that is paired with the same name takes the place of the first, which loses all that it had, as if the person took its pairing back.
+
+**Taking a pairing back does not close the way.** The program is a stranger from then on. Where the person set that nobody is asked it can go on at once, also with a message that waited, and where they said yes to whoever is there it can with the old ones. Back holds it.
 
 **A paired program proves itself with a secret of 16 random bytes.** A challenge would keep the secret off the wire, but whoever can read the wire on that computer can also read the file with the secret, and a hash costs flash. The device keeps it in the internal memory and never on the card, which anyone can take out.
 
@@ -50,7 +52,9 @@ Both write a full reader and writer for every message. Ours has one of each, and
 
 **The pins and the 5 V output are not in `take_back` yet.** What a program set stays after Back, the lock and the end of the connection, as in upstream. The link does not know what a pin was before, so whoever writes that area has to bring it, and until then Back does not stop a motor on the header.
 
-**Back holds the program that it stopped.** What it asked for ends, with an answer that says so, what it has is taken back, and it can only read until the person lets it go on, also when it connects again. If Back only ended the job, an agent that tries again would undo it. It is not enough to come back without saying who it is: whoever is not paired is held too, on every way that the program is connected or comes by later. When it is paired again it may act, as the person said yes to that after they stopped it. When several act, each Back stops another one, also while the first takes its time to end. Something like erasing a folder ends as soon as nothing is left half done, so a part of it may be gone.
+**Back holds the program that it stopped.** What it asked for ends, with an answer that says so, what it has is taken back, and it can only read until the person lets it go on, also when it connects again. If Back only ended the job, an agent that tries again would undo it. It is not enough to come back without saying who it is: whoever is not paired is held too, on every way that the program is connected or comes by later. When it is paired again it may act, as the person said yes to that after they stopped it. When several act, each Back stops another one, also while the first takes its time to end. Something like erasing a folder ends as soon as nothing is left half done, so a part of it may be gone. The device keeps this in memory only, so after a restart every program may act again.
+
+**It is not enough to say who it is only afterwards either.** What a program began before it showed its secret becomes that of its pairing. When Back stops one that never showed it, any program that is there or comes the same way can be that one, so all of these are held, and from then on wherever they come by. So that Back can stop more than one. One that comes by another way, and never came by this one since, cannot be known.
 
 **Back stays a key for an old app, which never says what it is.** Someone who uses the phone as a remote control presses Back all the time, and must not be shut out for it. So `Link::stop` stops nothing then, and the shell does what Back does on that screen: it leaves it, and ends what the screen sends. An app that the phone leads is such a screen. When the phone has the display, a short Back goes to it like any other key, and one that is held takes the display from it.
 
@@ -58,7 +62,7 @@ Both write a full reader and writer for every message. Ours has one of each, and
 
 **Old messages wait for each other, and ours do not.** An old program expects its answers in order. Ours overlap, up to four in one session, and a stop is heard while other things run. An old message waits in the only buffer that a session has. So a program sends one of them at a time, or its stop waits behind the second.
 
-**A job answers at once, and then goes on.** One runs at a time, as the radios have one owner. The last four are kept with what they found, so a program that lost its connection can ask for the result. When the connection ends, what sends stops, and what reads or writes a tag gets to its end: half a tag is worse than one that nobody waits for. Each job has a longest time.
+**A job answers at once, and then goes on.** One runs at a time, as the radios have one owner. The last four are kept with what they found, so a program that lost its connection can ask for the result. When the connection ends, what sends stops, and what reads or writes a tag gets to its end: half a tag is worse than one that nobody waits for. When its pairing goes, or it says that it is another program, any job of it stops. Each job has a longest time.
 
 **An event says what is true now.** Only the last change of each thing is kept. Nothing fills up, and a slow program gets fewer events and not old ones. The picture of the display goes out only when no answer waits.
 

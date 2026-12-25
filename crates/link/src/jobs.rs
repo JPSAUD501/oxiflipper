@@ -95,6 +95,10 @@ impl Jobs {
         self.iter().find(|job| job.runs())
     }
 
+    pub fn running_mut(&mut self) -> Option<&mut Job> {
+        self.kept.iter_mut().flatten().find(|job| job.runs())
+    }
+
     /// Starts one, when none runs. It takes the place of the oldest that is kept, whose last event is given back.
     pub fn start(&mut self, operation: Operation, by: Actor, entry: u32, now: u64) -> (u32, u32) {
         self.last += 1;
