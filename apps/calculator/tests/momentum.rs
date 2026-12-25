@@ -22,8 +22,14 @@ const WRONG: [(&str, &str, &str); 8] = [
     ("2^3^2", "64", "512"),
 ];
 
-/// The rest of a division by what is too large for any number. It gives the first number back.
-const GOES_ON: &str = "(2603.375^4%sinh(8896.875)-0.625)+0.75";
+/// It goes on from a division by zero and from what is too large, as if they were numbers. Over one of them anything is
+/// 0, and the rest of a division by one is what was divided. So these look like answers.
+const GOES_ON: [&str; 4] = [
+    "(2603.375^4%sinh(8896.875)-0.625)+0.75",
+    "((7552+6669)%exp(8800.25)*1031.25)-pi%pi",
+    "0+0.125*(7384+e/6.625/(0.5*0.75/0))",
+    "0.75-((0.125-6/6)%(7.625/0-1.875*0))",
+];
 
 fn ours(formula: &str) -> Result<f64, Trouble> {
     let read = Formula::read(formula).unwrap_or_else(|| panic!("the keys do not give {formula}"));
@@ -39,11 +45,10 @@ fn a_formula_comes_to_the_same() {
         let ours = ours(formula);
         let is_same = match ours {
             Ok(ours) => (ours - theirs).abs() <= 1e-12 * theirs.abs().max(1.0),
-            // It goes on from what is too large, and then anything over that is 0.
             Err(Trouble::TooLarge | Trouble::AlmostZero) if theirs == 0.0 => true,
             Err(_) => !theirs.is_finite(),
         };
-        let is_known = GOES_ON == formula || WRONG.iter().any(|(wrong, ..)| *wrong == formula);
+        let is_known = GOES_ON.contains(&formula) || WRONG.iter().any(|(wrong, ..)| *wrong == formula);
         (!is_same && !is_known).then(|| format!("{formula}: {ours:?}, not {theirs}"))
     });
     assert_eq!(differs.collect::<Vec<_>>(), [""; 0]);

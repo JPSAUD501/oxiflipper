@@ -22,7 +22,7 @@ impl Value {
     pub fn text(&self, room: i32) -> Line {
         match self {
             Self::Text(text) => text.clone(),
-            Self::Number(number) => number.fitted(room, Weight::Bold),
+            Self::Number(number) => number.fitted(Number::ALL, room, Weight::Bold),
             Self::Words(words) => Line::from_format(format_args!("{words}")),
         }
     }

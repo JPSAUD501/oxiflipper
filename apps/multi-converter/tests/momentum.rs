@@ -58,6 +58,8 @@ fn a_definition_is_exact() {
         let ours = from.convert(value, to).expect("there is such a thing");
         assert!((ours - result).abs() <= 1e-14 * result.abs(), "{value} {from:?} is {ours} {to:?}, not {result}");
     }
+    let colder = [(-273.16, Celsius, Fahrenheit), (-459.68, Fahrenheit, Kelvin), (-0.01, Kelvin, Celsius)];
+    assert_eq!(colder.map(|(value, from, to)| from.convert(value, to)), [Err(BelowAbsoluteZero); 3]);
 }
 
 fn open(last: &str) -> Stage<MultiConverter> {

@@ -44,10 +44,17 @@ pub enum Refusal {
     Full,
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, Eq, Debug)]
 pub struct Formula {
+    /// What is after `count` was erased, and counts for nothing.
     tokens: [Token; MOST],
     count: usize,
+}
+
+impl PartialEq for Formula {
+    fn eq(&self, other: &Self) -> bool {
+        self.tokens() == other.tokens()
+    }
 }
 
 impl Token {

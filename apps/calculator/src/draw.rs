@@ -17,7 +17,7 @@ pub enum Under {
 impl Under {
     pub fn text(&self, room: i32) -> Line {
         let number = |number: &Number, weight: Weight| {
-            let number = number.fitted(room - width("= ", weight) - 1, weight);
+            let number = number.fitted(Number::ALL, room - width("= ", weight) - 1, weight);
             Line::from_format(format_args!("= {}", number.as_str()))
         };
         match self {

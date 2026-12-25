@@ -236,7 +236,7 @@ impl App for Calculator {
         Scene { name: "a key that has nothing to do here", card: Card::Out, steps: &[UP, RIGHT, RIGHT, OK] },
         Scene { name: "as long as it gets", card: LONGEST, steps: &[OK] },
         Scene { name: "functions", card: Card::Out, steps: FUNCTIONS_KEY },
-        Scene { name: "a function with a long name", card: Card::Out, steps: LAST_FUNCTIONS },
+        Scene { name: "the last function", card: Card::Out, steps: LAST_FUNCTION },
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
@@ -313,5 +313,4 @@ const RIGHT: Step = Step::Press(Button::Right);
 /// From the 5, whichever way the device is held.
 const EQUALS_KEY: &[Step] = &[DOWN, DOWN, LEFT, LEFT, OK];
 const FUNCTIONS_KEY: &[Step] = &[DOWN, DOWN, LEFT, LEFT, LEFT, OK];
-const LAST_FUNCTIONS: &[Step] =
-    &[DOWN, DOWN, LEFT, LEFT, LEFT, OK, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN, DOWN];
+const LAST_FUNCTION: &[Step] = &[DOWN, DOWN, LEFT, LEFT, LEFT, OK, UP];

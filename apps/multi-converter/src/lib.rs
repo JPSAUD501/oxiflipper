@@ -297,12 +297,12 @@ impl Choosing {
             }
             // The other one gives way, so that every unit can be on both sides.
             Choice::From => {
-                let before = core::mem::replace(&mut self.from, self.from.step(is_next));
-                self.to = if self.to == self.from { before } else { self.to };
+                let from = self.from.step(is_next);
+                (self.from, self.to) = (from, if from == self.to { self.from } else { self.to });
             }
             Choice::To => {
-                let before = core::mem::replace(&mut self.to, self.to.step(is_next));
-                self.from = if self.from == self.to { before } else { self.from };
+                let to = self.to.step(is_next);
+                (self.from, self.to) = (if to == self.from { self.to } else { self.from }, to);
             }
         }
     }

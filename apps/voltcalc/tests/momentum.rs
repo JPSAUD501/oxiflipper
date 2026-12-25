@@ -12,7 +12,8 @@ use oxiflipper_voltcalc::{
 fn the_third_one_comes_to_the_same() {
     use Quantity::{Current, Resistance, Voltage};
     for case in oxiflipper_golden::open("apps/voltcalc").cases() {
-        let three = |key: &str| case.get(key).split(' ').map(|text| text.parse::<f64>().expect("a number")).collect::<Vec<_>>();
+        let three =
+            |key: &str| case.get(key).split(' ').map(|text| text.parse::<f64>().expect("a number")).collect::<Vec<_>>();
         let known: Vec<_> = [Voltage, Resistance, Current].into_iter().zip(three("typed")).collect();
         let known: Vec<_> = known.into_iter().filter(|(_, value)| *value != 0.0).collect();
         // With all three it does nothing, though 1 V, 2 ohm and 3 A are no circuit. Here there are never three.

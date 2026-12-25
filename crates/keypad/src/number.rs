@@ -91,9 +91,12 @@ impl Number {
         text
     }
 
-    /// With as many digits as there is room for, in dots.
-    pub fn fitted(&self, room: i32, weight: Weight) -> Line {
-        let texts = (1..=DIGITS).rev().map(|most| self.text(most));
+    /// All that there may be of a number.
+    pub const ALL: usize = DIGITS;
+
+    /// With at most this many digits, and no more than there is room for, in dots.
+    pub fn fitted(&self, most: usize, room: i32, weight: Weight) -> Line {
+        let texts = (1..=most).rev().map(|most| self.text(most));
         texts.into_iter().find(|text| width(text.as_str(), weight) <= room).unwrap_or_else(|| self.text(1))
     }
 

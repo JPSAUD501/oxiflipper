@@ -110,14 +110,18 @@ const PAD: Pad<Key> = Pad {
     },
 };
 
-/// From a millionth to a billion.
-const PREFIXES: [&str; 6] = ["u", "m", "", "k", "M", "G"];
+/// From a trillionth to a billion.
+const PREFIXES: [&str; 8] = ["p", "n", "u", "m", "", "k", "M", "G"];
+
+/// A number has this much in portrait, in dots, beside its unit or over it.
+const WORD: i32 = 44;
 
 /// As "4.7 kΩ".
 fn measure(value: f64, most_digits: usize, unit: &str) -> Line {
     let Some(number) = Number::new(value) else { return Line::default() };
-    let (number, prefix) = number.scaled(&PREFIXES, -2);
-    Line::from_format(format_args!("{} {prefix}{unit}", number.text(most_digits).as_str()))
+    let (number, prefix) = number.scaled(&PREFIXES, -4);
+    let text = number.fitted(most_digits, WORD, Weight::Regular);
+    Line::from_format(format_args!("{} {prefix}{unit}", text.as_str()))
 }
 
 /// The same in the letters of the design system, which have no Ω.
@@ -331,6 +335,7 @@ impl App for VoltCalc {
         Scene { name: "one that is worked out is selected", card: TWO, steps: &[DOWN, DOWN] },
         Scene { name: "it never ends", card: THIRD, steps: &[DOWN] },
         Scene { name: "divided by zero", card: ZERO, steps: &[DOWN, DOWN] },
+        Scene { name: "a long one", card: LONGEST, steps: &[] },
         Scene { name: "all of the rows", card: TWO, steps: &[DOWN, DOWN, DOWN, DOWN] },
         Scene { name: "nothing is typed yet", card: Card::Out, steps: &[OK] },
         Scene { name: "one is typed, and another follows", card: TWO, steps: &[OK] },
@@ -397,4 +402,4 @@ const DOWN: Step = Step::Press(Button::Down);
 const TWO: Card = last_card!("V 12 I 0.02");
 const THIRD: Card = last_card!("V 10 R 3");
 const ZERO: Card = last_card!("V 5 I 0");
-const LONGEST: Card = last_card!("V 12 I 0.123456789");
+const LONGEST: Card = last_card!("V 9999999999 I 0.123456789");
