@@ -1,0 +1,52 @@
+{
+  "name": "usb.look",
+  "description": "Says what the Flipper is on the cable right now.",
+  "effect": "READS",
+  "longestMs": 5000,
+  "isPlanned": true,
+  "tool": "inspect",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "role": {
+        "type": "string",
+        "enum": [
+          "OTHER",
+          "ONE_PORT",
+          "TWO_PORTS",
+          "KEYBOARD",
+          "OTHER_ID",
+          "LOGIN_KEY"
+        ],
+        "description": "OTHER: Something else than one of these. KEYBOARD: With a mouse."
+      },
+      "has_cable": {
+        "type": "boolean"
+      },
+      "is_connected": {
+        "type": "boolean"
+      },
+      "is_seen": {
+        "type": "boolean",
+        "description": "A computer gave it an address."
+      },
+      "user": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "The program that uses it."
+      }
+    },
+    "required": [
+      "role",
+      "has_cable",
+      "is_connected",
+      "is_seen",
+      "user"
+    ]
+  }
+}

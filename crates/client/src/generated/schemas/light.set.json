@@ -1,0 +1,49 @@
+{
+  "name": "light.set",
+  "description": "Lights the light, and the display. It goes out at the end.",
+  "effect": "CHANGES",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "test",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "red": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Each from 0 to 255."
+      },
+      "green": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "blue": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "display": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "blinks": {
+        "type": "boolean",
+        "description": "The light blinks, and the display stays as it is."
+      },
+      "lasts_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "0 is for one second."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {}
+  }
+}

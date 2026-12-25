@@ -1,0 +1,68 @@
+{
+  "name": "usb.set",
+  "description": "Changes what a computer finds on the cable. It types nothing, and goes back to what it was at the end.",
+  "effect": "CHANGES",
+  "longestMs": 600000,
+  "isPlanned": true,
+  "tool": "test",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "role": {
+        "type": "string",
+        "enum": [
+          "OTHER",
+          "ONE_PORT",
+          "TWO_PORTS",
+          "KEYBOARD",
+          "OTHER_ID",
+          "LOGIN_KEY"
+        ],
+        "description": "OTHER: Something else than one of these. KEYBOARD: With a mouse."
+      },
+      "is_disconnected": {
+        "type": "boolean",
+        "description": "As if somebody pulled the cable out."
+      },
+      "lasts_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "0 is for ten seconds."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "role": {
+        "type": "string",
+        "enum": [
+          "OTHER",
+          "ONE_PORT",
+          "TWO_PORTS",
+          "KEYBOARD",
+          "OTHER_ID",
+          "LOGIN_KEY"
+        ],
+        "description": "OTHER: Something else than one of these. KEYBOARD: With a mouse."
+      },
+      "has_cable": {
+        "type": "boolean"
+      },
+      "is_connected": {
+        "type": "boolean"
+      },
+      "is_seen": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "role",
+      "has_cable",
+      "is_connected",
+      "is_seen"
+    ]
+  }
+}

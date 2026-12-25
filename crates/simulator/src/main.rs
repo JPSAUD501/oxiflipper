@@ -5,8 +5,8 @@
 use std::{env, error::Error, fs, path::Path};
 
 use oxiflipper_catalog::System;
-use oxiflipper_design::{Fit, HOLD, Key, Turn};
-use oxiflipper_ui::{Language, Settings, Shell};
+use oxiflipper_design::{Fit, HOLD, Key, Signal, Turn};
+use oxiflipper_ui::{App, Language, Says, Settings, Shell};
 
 mod apps;
 mod brand;
@@ -55,7 +55,15 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
             let mut result = Ok(());
             System::scenes(&mut |words, system| {
                 if result.is_ok() {
-                    result = save(shell(system), None, words);
+                    let sends = system.nature().says == Says::Signal(Signal::Sending);
+                    let mut shell = shell(system);
+                    // Nothing sends by itself, so it stopped, and begins as it does for a person.
+                    if sends && shell.draw().meaning(Key::Ok).is_some_and(|meaning| meaning.sends) {
+                        shell.tick(HOLD - 100);
+                        shell.down(Key::Ok, HOLD - 100);
+                        shell.up(Key::Ok, HOLD - 50);
+                    }
+                    result = save(shell, None, words);
                 }
             });
             result?;

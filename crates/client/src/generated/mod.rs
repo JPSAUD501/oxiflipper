@@ -16,7 +16,7 @@ pub mod pb_system;
 /// The name of each operation, and the JSON of what an agent reads about it: `name`, `description`, `effect`,
 /// `longestMs` for a job, `isPlanned` for one that no firmware does yet, `tool` for one that a model gets,
 /// `inputSchema` and `outputSchema`.
-pub const OPERATIONS: [(&str, &str); 25] = [
+pub const OPERATIONS: [(&str, &str); 41] = [
     ("hello", include_str!("schemas/hello.json")),
     ("pair", include_str!("schemas/pair.json")),
     ("status", include_str!("schemas/status.json")),
@@ -32,6 +32,22 @@ pub const OPERATIONS: [(&str, &str); 25] = [
     ("tag.read", include_str!("schemas/tag.read.json")),
     ("signal.send", include_str!("schemas/signal.send.json")),
     ("card.format", include_str!("schemas/card.format.json")),
+    ("registers.read", include_str!("schemas/registers.read.json")),
+    ("memory.read", include_str!("schemas/memory.read.json")),
+    ("tasks.read", include_str!("schemas/tasks.read.json")),
+    ("log.read", include_str!("schemas/log.read.json")),
+    ("light.set", include_str!("schemas/light.set.json")),
+    ("vibration.set", include_str!("schemas/vibration.set.json")),
+    ("sound.play", include_str!("schemas/sound.play.json")),
+    ("keys.follow", include_str!("schemas/keys.follow.json")),
+    ("display.test", include_str!("schemas/display.test.json")),
+    ("radio.listen", include_str!("schemas/radio.listen.json")),
+    ("radio.send", include_str!("schemas/radio.send.json")),
+    ("infrared.test", include_str!("schemas/infrared.test.json")),
+    ("field.set", include_str!("schemas/field.set.json")),
+    ("usb.look", include_str!("schemas/usb.look.json")),
+    ("usb.set", include_str!("schemas/usb.set.json")),
+    ("card.follow", include_str!("schemas/card.follow.json")),
     ("info", include_str!("schemas/info.json")),
     ("files.list", include_str!("schemas/files.list.json")),
     ("files.read", include_str!("schemas/files.read.json")),
@@ -45,7 +61,7 @@ pub const OPERATIONS: [(&str, &str); 25] = [
 ];
 
 /// The tools that a model gets, and what it reads about each.
-pub const TOOLS: [(&str, &str); 11] = [
+pub const TOOLS: [(&str, &str); 13] = [
     (
         "status",
         "Says how the Flipper is: its battery, whether it has an SD card, whether it is locked, which job runs, and whether the person stopped you. Works before pairing. Call it first, and again when something was refused.",
@@ -86,6 +102,14 @@ pub const TOOLS: [(&str, &str); 11] = [
     (
         "act",
         "Uses the Flipper as a person does, by its screen and its keys. OK can transmit or delete, so look at the screen first and do only what the person asked for.",
+    ),
+    (
+        "inspect",
+        "Looks inside of the Flipper: its memory, its tasks, its log, the registers of its battery and what it is on the USB cable. For whoever works on the device. It changes nothing.",
+    ),
+    (
+        "test",
+        "Tests a part of the Flipper that transmits nothing: its light, its motor, its speaker, its display, and what a computer finds on the cable. All of it is as it was when the test ends.",
     ),
 ];
 

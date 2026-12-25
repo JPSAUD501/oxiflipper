@@ -15,6 +15,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod bench;
 mod card;
 mod clock;
 mod ear;

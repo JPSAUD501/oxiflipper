@@ -93,16 +93,18 @@ fn what_an_area_offers_opens_by_its_name() {
 fn a_program_reads_what_the_person_sees() {
     each_scene(|name, mut device| {
         let frame = device.shell.draw();
-        let look = device.shell.look(0);
-        let told = look.lend(|screen| {
-            // The key OK of a pad is a row too.
-            let of_rows = match screen.content {
-                ScreenContent::Rows(rows) => {
-                    rows.rows.iter().find(|row| row.is_selected || row.value == "OK").and_then(|row| row.ok)
-                }
-                _ => None,
-            };
-            of_rows.or(screen.ok).map(|ScreenAction { is_held, sends, .. }| (is_held, sends))
+        // It gets a few rows at a time, and the selected one may be further down.
+        let told = (0..20).step_by(5).find_map(|first| {
+            device.shell.look(first).lend(|screen| {
+                // The key OK of a pad is a row too.
+                let of_rows = match screen.content {
+                    ScreenContent::Rows(rows) => {
+                        rows.rows.iter().find(|row| row.is_selected || row.value == "OK").and_then(|row| row.ok)
+                    }
+                    _ => None,
+                };
+                of_rows.or(screen.ok).map(|ScreenAction { is_held, sends, .. }| (is_held, sends))
+            })
         });
         // The keyboard says what its own keys do.
         let seen =

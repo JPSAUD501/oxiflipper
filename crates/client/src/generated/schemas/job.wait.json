@@ -235,6 +235,515 @@
               "free_kilobytes_before",
               "free_kilobytes_after"
             ]
+          },
+          "registers_read": {
+            "type": "object",
+            "properties": {
+              "registers": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "chip": {
+                      "type": "string",
+                      "maxLength": 8
+                    },
+                    "name": {
+                      "type": "string",
+                      "maxLength": 16
+                    },
+                    "address": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "value": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "chip",
+                    "name",
+                    "address",
+                    "value"
+                  ]
+                }
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many there are in all."
+              }
+            },
+            "required": [
+              "registers",
+              "count"
+            ]
+          },
+          "memory_read": {
+            "type": "object",
+            "properties": {
+              "free": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "least": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The least that was ever free since the start."
+              },
+              "largest": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The largest piece in one."
+              },
+              "apps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "What an app that is loaded from the card may take."
+              },
+              "pieces": {
+                "type": "array",
+                "maxItems": 32,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "address": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "address",
+                    "bytes"
+                  ]
+                },
+                "description": "The free pieces."
+              }
+            },
+            "required": [
+              "free",
+              "total",
+              "least",
+              "largest",
+              "apps",
+              "pieces"
+            ]
+          },
+          "tasks_read": {
+            "type": "object",
+            "properties": {
+              "tasks": {
+                "type": "array",
+                "maxItems": 12,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 16
+                    },
+                    "waits_for": {
+                      "type": "string",
+                      "maxLength": 16,
+                      "description": "What wakes it. Empty while it runs."
+                    },
+                    "priority": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "stack_used": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "The deepest that its stack ever went, and all of it, in bytes."
+                    },
+                    "stack": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    },
+                    "memory": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "In bytes, while the setting \"system.track_memory\" counts it."
+                    },
+                    "processor": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "Its part of the processor, in tenths of a percent."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "waits_for",
+                    "priority",
+                    "stack_used",
+                    "stack",
+                    "memory",
+                    "processor"
+                  ]
+                }
+              },
+              "idle": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "For how much of the time nothing ran, in tenths of a percent."
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many there are in all."
+              }
+            },
+            "required": [
+              "tasks",
+              "idle",
+              "count"
+            ]
+          },
+          "log_read": {
+            "type": "object",
+            "properties": {
+              "lines": {
+                "type": "string",
+                "maxLength": 896,
+                "description": "One line each: the seconds since the start, the level, who says it, and what."
+              },
+              "last": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The number of the last one. Ask for what comes after it."
+              },
+              "lost": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many were gone already before these, or between them."
+              }
+            },
+            "required": [
+              "lines",
+              "last",
+              "lost"
+            ]
+          },
+          "light_set": {
+            "type": "object",
+            "properties": {}
+          },
+          "vibration_set": {
+            "type": "object",
+            "properties": {}
+          },
+          "sound_play": {
+            "type": "object",
+            "properties": {
+              "lasts_ms": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "lasts_ms"
+            ]
+          },
+          "keys_follow": {
+            "type": "object",
+            "properties": {
+              "up": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How often each one was pressed."
+              },
+              "down": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "left": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "right": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "ok": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "pressed": {
+                "type": "array",
+                "maxItems": 32,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "enum": [
+                        "UP",
+                        "DOWN",
+                        "LEFT",
+                        "RIGHT",
+                        "OK",
+                        "BACK"
+                      ]
+                    },
+                    "is_held": {
+                      "type": "boolean",
+                      "description": "It was held, or came again while it was down."
+                    },
+                    "at_ms": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "Since the start of the device."
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "is_held",
+                    "at_ms"
+                  ]
+                },
+                "description": "The last ones, the newest at the end."
+              }
+            },
+            "required": [
+              "up",
+              "down",
+              "left",
+              "right",
+              "ok",
+              "pressed"
+            ]
+          },
+          "display_test": {
+            "type": "object",
+            "properties": {
+              "pictures": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "pictures"
+            ]
+          },
+          "radio_listen": {
+            "type": "object",
+            "properties": {
+              "kilohertz": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "What the radio was really tuned to."
+              },
+              "under_zero": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many dBm under zero it is now, and at its strongest."
+              },
+              "strongest_under_zero": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "packets": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "kilohertz",
+              "under_zero",
+              "strongest_under_zero",
+              "packets"
+            ]
+          },
+          "radio_send": {
+            "type": "object",
+            "properties": {
+              "kilohertz": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "packets": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "kilohertz",
+              "packets"
+            ]
+          },
+          "infrared_test": {
+            "type": "object",
+            "properties": {
+              "expected_us": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How long it should take, and how long it took, in microseconds."
+              },
+              "measured_us": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "expected_us",
+              "measured_us"
+            ]
+          },
+          "field_set": {
+            "type": "object",
+            "properties": {
+              "hertz": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "duty": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How much of the time it is on, in tenths of a percent."
+              }
+            },
+            "required": [
+              "hertz",
+              "duty"
+            ]
+          },
+          "usb_look": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "OTHER",
+                  "ONE_PORT",
+                  "TWO_PORTS",
+                  "KEYBOARD",
+                  "OTHER_ID",
+                  "LOGIN_KEY"
+                ],
+                "description": "OTHER: Something else than one of these. KEYBOARD: With a mouse."
+              },
+              "has_cable": {
+                "type": "boolean"
+              },
+              "is_connected": {
+                "type": "boolean"
+              },
+              "is_seen": {
+                "type": "boolean",
+                "description": "A computer gave it an address."
+              },
+              "user": {
+                "type": "string",
+                "maxLength": 32,
+                "description": "The program that uses it."
+              }
+            },
+            "required": [
+              "role",
+              "has_cable",
+              "is_connected",
+              "is_seen",
+              "user"
+            ]
+          },
+          "usb_set": {
+            "type": "object",
+            "properties": {
+              "role": {
+                "type": "string",
+                "enum": [
+                  "OTHER",
+                  "ONE_PORT",
+                  "TWO_PORTS",
+                  "KEYBOARD",
+                  "OTHER_ID",
+                  "LOGIN_KEY"
+                ],
+                "description": "OTHER: Something else than one of these. KEYBOARD: With a mouse."
+              },
+              "has_cable": {
+                "type": "boolean"
+              },
+              "is_connected": {
+                "type": "boolean"
+              },
+              "is_seen": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "role",
+              "has_cable",
+              "is_connected",
+              "is_seen"
+            ]
+          },
+          "card_follow": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many commands there were, of which these are the last."
+              },
+              "exchanges": {
+                "type": "string",
+                "maxLength": 896,
+                "description": "One line each, in hexadecimal: the command, a space and the answer. Of more than 24 bytes it has the start and \"..\"."
+              }
+            },
+            "required": [
+              "count",
+              "exchanges"
+            ]
           }
         },
         "description": "What it found. A job that stopped halfway has what it got until then. An event does not carry it: ask with \"job.get\"."

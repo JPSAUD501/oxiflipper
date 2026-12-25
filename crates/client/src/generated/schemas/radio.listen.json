@@ -1,0 +1,91 @@
+{
+  "name": "radio.listen",
+  "description": "Listens with a radio to a carrier, or counts the packets of a test, and says how strong it is.",
+  "effect": "LISTENS",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "listen",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "radio": {
+        "type": "string",
+        "enum": [
+          "SUBGHZ",
+          "SUBGHZ_OUTSIDE",
+          "BLUETOOTH"
+        ],
+        "description": "SUBGHZ_OUTSIDE: A Sub-GHz radio on the pins."
+      },
+      "kilohertz": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "For Sub-GHz."
+      },
+      "antenna": {
+        "type": "string",
+        "enum": [
+          "AUTOMATIC",
+          "ISOLATED",
+          "MHZ_315",
+          "MHZ_433",
+          "MHZ_868"
+        ],
+        "description": "AUTOMATIC: The one that fits the frequency."
+      },
+      "channel": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "For Bluetooth, from 0 to 39."
+      },
+      "counts_packets": {
+        "type": "boolean"
+      },
+      "is_fast": {
+        "type": "boolean",
+        "description": "For Bluetooth: 2 Mbps, and not 1."
+      },
+      "longest_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "kilohertz": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "What the radio was really tuned to."
+      },
+      "under_zero": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many dBm under zero it is now, and at its strongest."
+      },
+      "strongest_under_zero": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "packets": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "kilohertz",
+      "under_zero",
+      "strongest_under_zero",
+      "packets"
+    ]
+  }
+}

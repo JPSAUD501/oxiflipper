@@ -12,6 +12,7 @@ syntax = "proto3";
 package oxi;
 
 import "oxi_card.proto";
+import "oxi_debug.proto";
 import "oxi_options.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
@@ -45,6 +46,22 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
+    RegistersRead registers_read = 400;
+    MemoryRead memory_read = 401;
+    TasksRead tasks_read = 402;
+    LogRead log_read = 403;
+    LightSet light_set = 404;
+    VibrationSet vibration_set = 405;
+    SoundPlay sound_play = 406;
+    KeysFollow keys_follow = 407;
+    DisplayTest display_test = 408;
+    RadioListen radio_listen = 409;
+    RadioSend radio_send = 410;
+    InfraredTest infrared_test = 411;
+    FieldSet field_set = 412;
+    UsbLook usb_look = 413;
+    UsbSet usb_set = 414;
+    CardFollow card_follow = 415;
   }
 }
 
@@ -213,6 +230,22 @@ message Job {
       TagReadResult tag_read = 13;
       SignalSendResult signal_send = 14;
       CardFormatResult card_format = 15;
+      RegistersReadResult registers_read = 400;
+      MemoryReadResult memory_read = 401;
+      TasksReadResult tasks_read = 402;
+      LogReadResult log_read = 403;
+      LightSetResult light_set = 404;
+      VibrationSetResult vibration_set = 405;
+      SoundPlayResult sound_play = 406;
+      KeysFollowResult keys_follow = 407;
+      DisplayTestResult display_test = 408;
+      RadioListenResult radio_listen = 409;
+      RadioSendResult radio_send = 410;
+      InfraredTestResult infrared_test = 411;
+      FieldSetResult field_set = 412;
+      UsbLookResult usb_look = 413;
+      UsbSetResult usb_set = 414;
+      CardFollowResult card_follow = 415;
     }
   }
 

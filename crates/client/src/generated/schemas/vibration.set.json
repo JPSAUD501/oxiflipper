@@ -1,0 +1,24 @@
+{
+  "name": "vibration.set",
+  "description": "Turns the motor on. It is refused while a setting keeps it still.",
+  "effect": "CHANGES",
+  "longestMs": 5000,
+  "isPlanned": true,
+  "tool": "test",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "lasts_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Up to 5000."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {}
+  }
+}

@@ -68,6 +68,12 @@ enum Tool {
   // Uses the Flipper as a person does, by its screen and its keys. OK can transmit or delete, so look at the screen first
   // and do only what the person asked for.
   ACT = 11;
+  // Looks inside of the Flipper: its memory, its tasks, its log, the registers of its battery and what it is on the USB
+  // cable. For whoever works on the device. It changes nothing.
+  INSPECT = 30;
+  // Tests a part of the Flipper that transmits nothing: its light, its motor, its speaker, its display, and what a
+  // computer finds on the cable. All of it is as it was when the test ends.
+  TEST = 31;
 }
 
 // The strongest thing that an operation can do, from less to more.
