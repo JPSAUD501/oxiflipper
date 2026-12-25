@@ -179,7 +179,9 @@ impl Permissions {
     pub fn is_writable(&self, block: LiteBlock) -> bool {
         match block {
             LiteBlock::Pad(_) | LiteBlock::Reg => block.bit().is_some_and(|bit| self.has(WRITABLE, bit)),
-            LiteBlock::Id | LiteBlock::SerC | LiteBlock::Ckv | LiteBlock::Ck => self.is_system_writable(),
+            LiteBlock::Id | LiteBlock::SerC => self.is_system_writable(),
+            // Whoever proves to know the old key can still change it when the rest is closed.
+            LiteBlock::Ckv | LiteBlock::Ck => self.is_system_writable() || self.needs_proof(block),
             LiteBlock::Rc | LiteBlock::Mc | LiteBlock::MacA | LiteBlock::State => true,
             LiteBlock::Mac | LiteBlock::DId | LiteBlock::SysC | LiteBlock::Wcnt | LiteBlock::CrcCheck => false,
         }

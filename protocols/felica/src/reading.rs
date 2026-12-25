@@ -102,17 +102,13 @@ impl<'a> Reading<'a> {
         }
     }
 
-    fn block(&mut self, at: usize) -> Stage {
-        if at < LiteBlock::COUNT {
-            return Stage::Lite(at);
-        }
-        let key = self.entering.proven_key();
-        if let Some(key) = key {
+    /// Goes on behind this block of a Lite.
+    fn after(&mut self, at: usize) -> Stage {
+        // The card never gives its key, but it proved that this is the one.
+        if let Some(key) = self.entering.proven_key().filter(|_| at == LiteBlock::Ck.position()) {
             self.card.write(LiteBlock::Ck, [0; 2], &key);
         }
-        // Without the key, the zeros that the card gives for it are nothing that was read.
-        self.card.read -= u8::from(key.is_none() && self.card.read > 0);
-        Stage::Over
+        if at + 1 < LiteBlock::COUNT { Stage::Lite(at + 1) } else { Stage::Over }
     }
 
     /// Whether this is an answer to the question, and goes on if it is.
@@ -123,12 +119,14 @@ impl<'a> Reading<'a> {
                 match blocks(rest) {
                     Some(Ok([data])) => {
                         self.card.write(block, [0, rest[1]], data);
-                        self.card.read += 1;
+                        // Without the key, the zeros that the card gives for it are nothing that was read.
+                        let is_read = block != LiteBlock::Ck || self.entering.proven_key().is_some();
+                        self.card.read += u8::from(is_read);
                     }
                     Some(Err(status)) => self.card.write(block, status, &[0; 16]),
                     _ => return false,
                 }
-                self.block(at + 1)
+                self.after(at)
             }
             Stage::Systems => {
                 let Some((count, codes)) = rest.split_first() else { return false };
@@ -213,7 +211,7 @@ impl<'a> Reading<'a> {
             return self.entering.give_up();
         }
         self.stage = match self.stage {
-            Stage::Lite(at) => self.block(at + 1),
+            Stage::Lite(at) => self.after(at),
             Stage::Systems => Stage::OnlySystem,
             Stage::Nodes(nodes) => self.service(nodes.system, nodes.start),
             Stage::Blocks { system, at, .. } => self.service(system, at + LENGTH_OF_SERVICE),

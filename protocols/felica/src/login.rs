@@ -38,6 +38,7 @@ pub(crate) struct Entering {
     stage: Stage,
     trust: Trust,
     proof: Option<Proof>,
+    was_refused: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -59,12 +60,13 @@ fn is_old(card: &Identity) -> bool {
 
 impl Entering {
     pub fn new(login: Option<Login>) -> Self {
-        Self { login, stage: Stage::Over, trust: Trust::None, proof: None }
+        Self { login, stage: Stage::Over, trust: Trust::None, proof: None, was_refused: false }
     }
 
     /// The card lost what it knew.
     pub fn start(&mut self) {
         self.proof = None;
+        self.was_refused = false;
         self.stage = if self.login.is_some() { Stage::Challenge } else { Stage::Over };
     }
 
@@ -126,6 +128,11 @@ impl Entering {
                     Stage::Prove
                 }
                 Stage::Enter(_) if is_done => Stage::Check,
+                // When its answer was lost, the card counted the write, and refuses the same proof a second time.
+                Stage::Enter(_) if !self.was_refused => {
+                    self.was_refused = true;
+                    Stage::Count
+                }
                 _ => Stage::Over,
             };
             return true;

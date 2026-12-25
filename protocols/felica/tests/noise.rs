@@ -218,6 +218,42 @@ fn a_standard_is_no_place_for_a_lite() {
     assert_eq!(reader.result(), Some(Err(Trouble::OtherKind)));
 }
 
+/// The card counts what the reader believes to be lost, and refuses the same proof a second time.
+#[test]
+fn any_one_frame_can_be_lost_in_a_login() {
+    let mut theirs = lite(LITE_S, [1; 8]);
+    let mut chip = Chip::new(&mut theirs, 7);
+    // A login is only believed with a proof.
+    let strict = first(&[0xFF, 0xFF, 0xFF, 0x00, 0x07, 0, 0, 0, 0, 0, 0, 0, 1]);
+    assert_eq!(write(&mut chip, LiteBlock::Mc, strict, None), [0, 0]);
+    for lost in 0..80 {
+        chip.field_lost();
+        let (mut card, mut count) = (Room::new(), 0);
+        let reader = talk(Reader::new(Reading::with(&mut card, Some(LOGIN))), &mut chip, |_| {
+            count += 1;
+            if count == lost { Harm::Lose } else { Harm::None }
+        });
+        assert_eq!((reader.result(), reader.dialog().trust()), (Some(Ok(())), Trust::LoggedIn), "without {lost}");
+        assert_eq!(data(&card, LiteBlock::Ck), KEY);
+    }
+}
+
+/// Whoever knows the old key gives a new one to a card that is closed, when its maker allowed that.
+#[test]
+fn a_closed_card_can_take_a_new_key() {
+    let proof = Proof::new(&KEY, &CHALLENGE);
+    for (allowed, with_proof) in [(0, [1, 0xA8]), (1, [0, 0])] {
+        let mut card = lite(LITE_S, [1; 8]);
+        let mut chip = Chip::new(&mut card, 7);
+        let closed = first(&[0xFF, 0xFF, 0x00, 0x00, 0x07, allowed]);
+        assert_eq!(write(&mut chip, LiteBlock::Mc, closed, None), [0, 0]);
+        chip.field_lost();
+        assert_eq!(write(&mut chip, LiteBlock::Rc, CHALLENGE, None), [0, 0]);
+        assert_eq!(write(&mut chip, LiteBlock::Ck, [9; 16], None), [1, 0xA8]);
+        assert_eq!(write(&mut chip, LiteBlock::Ck, [9; 16], Some((&proof, [1, 0, 0]))), with_proof);
+    }
+}
+
 /// A proof is for one block, one count and one moment.
 #[test]
 fn a_proof_is_good_once() {
