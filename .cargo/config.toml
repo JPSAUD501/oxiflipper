@@ -15,6 +15,7 @@ device-lint = [
     "--package=oxiflipper-findmy",
     "--package=oxiflipper-gps",
     "--package=oxiflipper-hash",
+    "--package=oxiflipper-header",
     "--package=oxiflipper-hid",
     "--package=oxiflipper-infrared",
     "--package=oxiflipper-link",

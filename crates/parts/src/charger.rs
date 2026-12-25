@@ -35,6 +35,43 @@ impl Change {
     }
 }
 
+/// The register of what it feeds, which [`is_feeding`] reads.
+pub const FEED: u8 = 0x03;
+/// The register of what went wrong since it was last read, which [`has_feed_fault`] reads.
+pub const FAULTS: u8 = 0x0c;
+/// The registers of the voltages, which [`battery_millivolts`] and [`has_cable`] read.
+pub const BATTERY: u8 = 0x0e;
+pub const CABLE: u8 = 0x11;
+
+/// Feeds what is on the header out of the battery, or stops.
+pub const fn feed(is_on: bool) -> Change {
+    Change { register: FEED, bits: 0b0010_0000, value: (is_on as u8) << 5 }
+}
+
+/// The most that the header may draw: 2.15 A while it starts, for what fills up first, and else 1.4 A.
+pub const fn feed_limit(is_start: bool) -> Change {
+    Change { register: 0x0a, bits: 0b0000_0111, value: if is_start { 6 } else { 3 } }
+}
+
+pub const fn is_feeding(feed: u8) -> bool {
+    feed & 0b0010_0000 != 0
+}
+
+/// The header drew too much, or the battery is too low for it.
+pub const fn has_feed_fault(faults: u8) -> bool {
+    faults & 0b0100_0000 != 0
+}
+
+/// While it feeds the header, its own 5 V look like a cable here.
+pub const fn has_cable(cable: u8) -> bool {
+    const LEAST: u16 = 4_500;
+    cable & 0x80 != 0 && 2_600 + (cable & 0x7f) as u16 * 100 >= LEAST
+}
+
+pub const fn battery_millivolts(battery: u8) -> u16 {
+    2_304 + (battery & 0x7f) as u16 * 20
+}
+
 /// Whether the cable feeds the battery. A full one that is still on the cable counts, as it does upstream.
 pub const fn is_charging(status: u8) -> bool {
     status & 0b0001_1000 != 0
