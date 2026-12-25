@@ -27,6 +27,7 @@ pub struct Settings {
     pub code: Option<Code>,
     pub display: Display,
     pub speaker: Speaker,
+    pub advanced: Advanced,
     pub lock: Lock,
     pub mods: Mods,
     pub connection: Connection,
@@ -50,6 +51,7 @@ impl Settings {
             code: None,
             display: Display::default(),
             speaker: Speaker::default(),
+            advanced: Advanced::default(),
             lock: Lock::default(),
             mods: Mods::default(),
             connection: Connection::default(),
@@ -77,6 +79,12 @@ options! {
     pub struct Speaker on "settings.sound" {
         /// In percent.
         pub volume: Number<0, 100, 5> = Number::near(100) => words::VOLUME,
+    }
+}
+
+options! {
+    pub struct Advanced on "settings.advanced" {
+        pub units: Units = Units::Metric => Both("Units", "Unidades"),
     }
 }
 
@@ -193,6 +201,17 @@ choice!(LockAfter {
     Minutes5 = "5min" same("5 min"),
     Minutes10 = "10min" same("10 min"),
     Never = "never" common::NEVER,
+});
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Units {
+    Metric,
+    Imperial,
+}
+
+choice!(Units {
+    Metric = "metric" Both("Metric", "Métricas"),
+    Imperial = "imperial" Both("Imperial", "Imperiais"),
 });
 
 /// How often a mod or a script asks before it sends, after the person started it.
@@ -323,6 +342,7 @@ impl Groups for Settings {
         self.each_of_device(to);
         self.display.each(&mut |setting| to("display", setting));
         self.speaker.each(&mut |setting| to("speaker", setting));
+        self.advanced.each(&mut |setting| to("advanced", setting));
         self.lock.each(&mut |setting| to("lock", setting));
         self.mods.each(&mut |setting| to("mods", setting));
         self.connection.each(&mut |setting| to("connection", setting));
@@ -334,6 +354,7 @@ impl Groups for Settings {
             Some((DEVICE, key)) => self.set_of_device(key, to),
             Some(("display", key)) => self.display.set(key, to, by),
             Some(("speaker", key)) => self.speaker.set(key, to, by),
+            Some(("advanced", key)) => self.advanced.set(key, to, by),
             Some(("lock", key)) => self.lock.set(key, to, by),
             Some(("mods", key)) => self.mods.set(key, to, by),
             Some(("connection", key)) => self.connection.set(key, to, by),

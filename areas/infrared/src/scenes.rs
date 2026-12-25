@@ -10,7 +10,7 @@ use crate::{
     ASSETS, Infrared, Looks, Reason, Trouble,
     button::{Button, Kind},
     keys::{Called, Heard, Keys, Learned, Mark, Names, Slot, State},
-    screen::{Asked, Goal, Heading, Layer, Naming, Screen, Sent, Source, Write},
+    screen::{Asked, Goal, Heading, Layer, Naming, Screen, Sent, Source, Used, Write},
     words,
 };
 
@@ -188,12 +188,14 @@ fn remote(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
     give("empty", saved(keys(0), &[]));
     give("too-many", saved(keys(100), &["Key"; 101]));
 
-    let air = |at, pressed, is_sent| Infrared {
+    let air = |at, pressed, button| Infrared {
         path: Line::of(AIR),
-        ..saved(Screen::Climate { at, pressed, is_sent }, &CLIMATES)
+        used: Used { button, climate: Some(at) },
+        ..saved(Screen::Climate { at, pressed }, &CLIMATES)
     };
-    give("", air(2, None, false));
-    give("sent", air(5, Some(Key::Up), true));
+    give("", air(2, None, None));
+    give("sent", air(5, Some(Key::Up), Some(5)));
+    give("off", air(3, None, Some(0)));
     // The one that sends is not here, because it only comes from a program that asks for it.
     give("", saved(Screen::Sent, &[]));
     give("", saved(Screen::Asked(Asked::List { name: Text::default(), from: 1 }), &[]));

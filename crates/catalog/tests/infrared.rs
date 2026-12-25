@@ -21,7 +21,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_signal::{Decoder as _, Level, Pulse};
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{App as _, By, Ending, Language, OPEN, Order, Permit, Rooms, Told, Work as _};
+use oxiflipper_ui::{App as _, By, Ending, Language, OPEN, Order, Permit, Rooms, Told, Work as _, settings::Units};
 
 mod device;
 
@@ -515,12 +515,53 @@ fn the_keys_of_the_device_are_those_of_a_saved_remote() {
     port.press(&[Key::Ok]);
     assert_eq!(port.device.screen(), "infrared.remote.keys");
     port.world.forget();
-    // What no protocol knows goes out as it was recorded. It is the last button, over two other rows.
-    port.press(&[Key::Up, Key::Up, Key::Up, Key::Ok]);
+    // The one that was used last is selected. What no protocol knows goes out as it was recorded.
+    assert!(!port.read().contains("Netflix"), "{}", port.read());
+    port.press(&[Key::Down, Key::Down, Key::Ok]);
     assert_eq!(lengths(&port)[1..6], [500, 600, 500, 700, 500]);
     assert_eq!(port.world.senders(), [By::Person]);
-    port.press(&[Key::Back, Key::Back]);
+    // To the keys that were used last, to the first ones, and out.
+    port.press(&[Key::Back, Key::Back, Key::Back]);
     assert_eq!(port.device.screen(), "home.dolphin");
+}
+
+/// An air conditioner keeps nothing of what it was told before, so each press says all of it, and the display says what
+/// was said last.
+#[test]
+fn an_air_conditioner_is_a_number_that_goes_up_and_down() {
+    let mut port = Port::new();
+    let one = |(name, command): (&str, &str)| {
+        format!("#\nname: {name}\ntype: parsed\nprotocol: NEC\naddress: 04 00 00 00\ncommand: {command} 00 00 00\n")
+    };
+    let all: String = [("Cool_18", "12"), ("Cool_23", "17"), ("Off", "01"), ("Heat_23", "27")].map(one).concat();
+    port.world.put(ON_CARD, &format!("Filetype: IR signals file\nVersion: 1\n{all}"));
+    port.device.shell.settings.advanced.units = Units::Imperial;
+    port.device.shell.open("", Some(TV)).expect("this opens such files");
+    port.run();
+    port.wait(3000);
+    assert!(port.device.screen() == "infrared.remote.air" && port.read().contains("64°"), "{}", port.read());
+    port.press(&[Key::Up]);
+    assert!(port.read().contains("73°") && port.read().contains("Sent: on"), "{}", port.read());
+    // The first thing that is there to choose is how to turn it off.
+    port.press(&[Key::Ok, Key::Ok, Key::Back]);
+    assert!(port.read().contains("73°") && port.read().contains("Sent: off"), "{}", port.read());
+    port.press(&[Key::Right]);
+    assert_eq!(port.messages(), [0x17, 0x01, 0x27].map(nec));
+}
+
+/// Power is one press away for whoever turned the TV on before.
+#[test]
+fn a_remote_opens_on_the_keys_that_were_used_last() {
+    let mut port = Port::new();
+    open(&mut port);
+    port.press(&[Key::Ok, Key::Up, Key::Back, Key::Back]);
+    port.world.forget();
+    open(&mut port);
+    port.press(&[Key::Up]);
+    assert_eq!(port.messages(), [nec(8)]);
+    // The others are one step back.
+    port.press(&[Key::Back, Key::Up]);
+    assert_eq!(port.messages(), [8, 2].map(nec));
 }
 
 /// Of what went out last. A silence comes before it.
@@ -643,7 +684,11 @@ fn a_program_sends_what_is_not_saved_and_tries_a_library() {
     // The person can send that one again, and look at the rest of the library.
     assert_eq!(port.device.screen(), "infrared.tried");
     port.world.forget();
-    port.press(&[Key::Ok, Key::Right, Key::Ok, Key::Left, Key::Ok]);
+    port.press(&[Key::Ok, Key::Right, Key::Ok]);
+    // One that is held goes on, and nothing goes out for that.
+    port.press_for(Key::Right, 1000);
+    port.press_for(Key::Left, 3000);
+    port.press(&[Key::Ok]);
     let tried = |command, address| Message::new(Protocol::Nec, address, command).expect("it fits");
     assert_eq!(port.messages(), [tried(1, 1), tried(2, 7), tried(1, 1)]);
     port.press(&[Key::Back]);

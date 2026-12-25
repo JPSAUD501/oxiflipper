@@ -15,7 +15,7 @@ use crate::{
     keys::{Called, Heard, Keys, Learned, Mark, Names, Purpose, Slot, State},
     screen::{
         ANSWERS, Asked, CARRIERS, Does, EditRow, Goal, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Library,
-        Naming, OPTIONS, Pressed, ROOT, SECOND, Screen, Sent, Source, VERTICAL, Wanted, Write,
+        Naming, OPTIONS, Pressed, ROOT, SECOND, Screen, Sent, Source, Used, VERTICAL, Wanted, Write,
     },
     words,
     work::{Edit, How, To, What, Which, Work},
@@ -88,9 +88,9 @@ impl Infrared {
     /// The remote itself: its climates or a pad when it has them, and if not all of its buttons.
     pub fn remote(&self) -> Screen {
         if let Some(at) = self.first_climate() {
-            return Screen::Climate { at, pressed: None, is_sent: false };
+            return Screen::Climate { at: self.used.climate.unwrap_or(at), pressed: None };
         }
-        match self.first_layer() {
+        match Some(self.layer).filter(|layer| self.has_layer(*layer)).or(self.first_layer()) {
             Some(layer) => Screen::Pad { layer, pressed: None },
             None => Screen::Keys { selected: 0, sent: Sent::Nothing },
         }
@@ -192,6 +192,7 @@ impl Infrared {
 
     /// Reads the file, and then goes there. After a change this is what is true, and not what was asked for.
     pub fn reopen(&mut self, then: Goal) -> Step {
+        self.used = Used::default();
         self.keys = Keys::Saved(Names::default());
         self.screen = Screen::Opening { then };
         Change::Opened.into()
@@ -257,7 +258,8 @@ impl Infrared {
                 return self.reopen(then);
             }
             Screen::Pad { layer, .. } if Some(*layer) != self.first_layer() => {
-                self.screen = self.remote();
+                let layer = self.first_layer().unwrap_or(*layer);
+                self.screen = Screen::Pad { layer, pressed: None };
                 return Change::Keys.into();
             }
             Screen::Keys { .. } if !matches!(self.remote(), Screen::Keys { .. }) => Goal::Remote,
@@ -324,7 +326,7 @@ impl Infrared {
 
     /// Nothing that was learned before is a part of it.
     fn learn(&mut self, learned: Learned) {
-        self.keys = Keys::Learned(learned);
+        (self.keys, self.used) = (Keys::Learned(learned), Used::default());
         self.session = self.session.wrapping_add(1);
     }
 
@@ -559,12 +561,13 @@ impl Infrared {
             },
             Screen::Pad { layer, .. } => {
                 let layer = *layer;
-                return self.touch_pad(layer, touch);
+                return self.touch_pad(layer, touch, around);
             }
             Screen::Climate { at, .. } => {
                 let (at, Touch::Press(key) | Touch::Repeat(key)) = (*at, touch) else { return Change::Stay.into() };
                 let Some(at) = self.climate_after(at, key) else { return Change::Stay.into() };
-                self.screen = Screen::Climate { at, pressed: Some(key), is_sent: true };
+                self.screen = Screen::Climate { at, pressed: Some(key) };
+                self.used = Used { button: Some(at), climate: Some(at) };
                 return Change::Sent.into();
             }
             Screen::Tried { at, number, .. } => {
@@ -587,7 +590,7 @@ impl Infrared {
         Change::Moved.into()
     }
 
-    fn touch_pad(&mut self, layer: Layer, touch: Touch) -> Step {
+    fn touch_pad(&mut self, layer: Layer, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step {
         let (Touch::Press(key) | Touch::Repeat(key)) = touch else { return Change::Stay.into() };
         let is_held = key == Key::Ok;
         match self.does(layer, key) {
@@ -595,18 +598,24 @@ impl Infrared {
             Some(Does::Sends { repeats: false, .. }) if matches!(touch, Touch::Repeat(_)) => Change::Stay.into(),
             Some(Does::Sends { at, .. }) => {
                 self.screen = Screen::Pad { layer, pressed: Some(Pressed { key, at, is_held }) };
+                (self.used.button, around.options.layer) = (Some(at), layer);
                 if is_held { Change::Moved } else { Change::Sent }.into()
             }
             Some(Does::Shows(layer)) => {
                 self.screen = Screen::Pad { layer, pressed: None };
                 Change::Keys.into()
             }
-            Some(Does::ShowsAll) => self.opened(Screen::Keys { selected: 0, sent: Sent::Nothing }),
+            Some(Does::ShowsAll) => {
+                let selected = self.used.button.unwrap_or(0);
+                self.opened(Screen::Keys { selected, sent: Sent::Nothing })
+            }
         }
     }
 
     fn touch_tried(&mut self, at: usize, number: u32, touch: Touch) -> Step {
-        let Touch::Press(key) = touch else { return Change::Stay.into() };
+        let (Touch::Press(key) | Touch::Repeat(key @ (Key::Left | Key::Right))) = touch else {
+            return Change::Stay.into();
+        };
         let most = match self.signals(at) {
             0 => u32::MAX,
             count => count,
@@ -616,7 +625,7 @@ impl Infrared {
                 let step = if key == Key::Left { number.saturating_sub(1) } else { number + 1 };
                 let number = step.clamp(1, most);
                 self.screen = Screen::Tried { at, number, is_sending: false };
-                Change::Keys.into()
+                Change::Moved.into()
             }
             Key::Up => self.opened(Self::names(Source::Library { at, number })),
             Key::Down if number < most => {
@@ -695,7 +704,8 @@ impl Infrared {
             Screen::Keys { selected, .. } => {
                 let row = *selected;
                 match self.keys_row(row) {
-                    Some(KeysRow::Button(_)) => {
+                    Some(KeysRow::Button(at)) => {
+                        self.used.button = Some(at);
                         self.screen = Screen::Keys { selected: row, sent: Sent::Now };
                         Change::Moved.into()
                     }
@@ -786,7 +796,7 @@ impl Infrared {
             }
             Screen::Pad { layer, .. } => {
                 let layer = *layer;
-                self.touch_pad(layer, Touch::Press(Key::Ok))
+                self.touch_pad(layer, Touch::Press(Key::Ok), around)
             }
             Screen::Problem { again: Some((write, name)), .. } => {
                 let screen = Screen::Writing(*write, name.clone());
@@ -1152,8 +1162,13 @@ impl Infrared {
                 let (before, again) = (self.before(*write), Some((*write, name.clone())));
                 return self.opened(Screen::Problem { heading: Heading::Words(heading), trouble, before, again });
             }
-            Screen::Pad { .. } | Screen::Climate { .. } => (words::NOT_SENT, Goal::Remote),
-            Screen::Keys { selected, .. } => (words::NOT_SENT, Goal::Keys(*selected)),
+            Screen::Pad { .. } | Screen::Climate { .. } | Screen::Keys { .. } => {
+                let before =
+                    if let Screen::Keys { selected, .. } = &self.screen { Goal::Keys(*selected) } else { Goal::Remote };
+                // Nothing says that it was sent.
+                self.used.button = None;
+                (words::NOT_SENT, before)
+            }
             Screen::Key { at, .. } => (words::NOT_SENT, Goal::Key(*at)),
             Screen::KeyDetails { at, .. } | Screen::DeleteKey { at, .. } => (words::NOT_READ, Goal::Key(*at)),
             Screen::Trying { at, .. } => (words::NOT_SENT, Goal::Library(*at)),

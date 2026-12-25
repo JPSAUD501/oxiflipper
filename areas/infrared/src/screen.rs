@@ -2,11 +2,12 @@
 
 use oxiflipper_design::{Icon, Key, Keyboard, Line, Scroll, Text};
 use oxiflipper_infrared::Message;
-use oxiflipper_ui::Both;
+use oxiflipper_ui::{Both, Choice};
 
 use crate::{
     Looks, Trouble,
     button::{Button, Kind},
+    words,
     work::{Edit, NAME},
 };
 
@@ -74,7 +75,6 @@ pub enum Screen {
     Climate {
         at: usize,
         pressed: Option<Key>,
-        is_sent: bool,
     },
     Details {
         scroll: Scroll,
@@ -268,6 +268,33 @@ pub enum Layer {
     First,
     More,
     Arrows,
+}
+
+impl Choice for Layer {
+    const ALL: &'static [Self] = &[Self::First, Self::More, Self::Arrows];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::First => "first",
+            Self::More => "more",
+            Self::Arrows => "arrows",
+        }
+    }
+
+    fn words(self) -> Both {
+        match self {
+            Self::First => Both("First", "Primeiras"),
+            Self::More => words::MORE,
+            Self::Arrows => words::ARROWS,
+        }
+    }
+}
+
+/// What was sent last of the remote that is open.
+#[derive(Clone, Copy, Default)]
+pub struct Used {
+    pub button: Option<usize>,
+    pub climate: Option<usize>,
 }
 
 /// The key that was just used, and what of the remote it sends.

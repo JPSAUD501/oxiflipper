@@ -1,7 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Icon, Line};
-use oxiflipper_ui::{Both, Choice, Language};
+use oxiflipper_ui::{Both, Choice, Language, settings::Units};
+
+/// How the person has the names that we have words for.
+#[derive(Clone, Copy)]
+pub struct Reader {
+    pub language: Language,
+    pub units: Units,
+}
+
+impl Reader {
+    /// Remotes and files have degrees Celsius.
+    pub const fn degrees(self, celsius: u8) -> u8 {
+        match self.units {
+            Units::Metric => celsius,
+            Units::Imperial => (celsius * 9 + 2) / 5 + 32,
+        }
+    }
+}
 
 /// A button that many remotes have, so that we know what to call it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -198,10 +215,29 @@ impl Button {
             Self::Mode => Both("Mode", "Modo"),
             Self::Timer => Both("Timer", "Timer"),
             Self::Coldest => Both("Coldest", "Frio máx."),
-            Self::Cool => Both("Cool 23°", "Frio 23°"),
+            Self::Cool => Both("Cool", "Frio"),
             Self::Hottest => Both("Hottest", "Calor máx."),
-            Self::Heat => Both("Heat 23°", "Calor 23°"),
+            Self::Heat => Both("Heat", "Calor"),
             Self::Dry => Both("Dry", "Seco"),
+        }
+    }
+
+    /// Its words, with the temperature when it is for one.
+    pub fn say(self, reader: Reader) -> Line {
+        let words = self.words().of(reader.language);
+        match self {
+            // The one that these names are for in the libraries of upstream.
+            Self::Cool | Self::Heat => Line::from_format(format_args!("{words} {}°", reader.degrees(23))),
+            _ => Line::of(words),
+        }
+    }
+
+    /// Whether it turns an air conditioner on or off. None when nobody can say.
+    pub const fn turns_on(self) -> Option<bool> {
+        match self {
+            Self::Off | Self::TurnOff => Some(false),
+            Self::TurnOn | Self::Coldest | Self::Cool | Self::Hottest | Self::Heat | Self::Dry => Some(true),
+            _ => None,
         }
     }
 
@@ -276,13 +312,13 @@ impl Climate {
         Line::from_format(format_args!("{}_{}", self.mode.name(), self.degrees))
     }
 
-    pub fn say(self, language: Language) -> Line {
+    pub fn say(self, reader: Reader) -> Line {
         let mode = match self.mode {
             Mode::Cool => Both("Cool", "Frio"),
             Mode::Heat => Both("Heat", "Calor"),
             Mode::Dry => Both("Dry", "Seco"),
         };
-        Line::from_format(format_args!("{} {}°", mode.of(language), self.degrees))
+        Line::from_format(format_args!("{} {}°", mode.of(reader.language), reader.degrees(self.degrees)))
     }
 }
 

@@ -12,7 +12,7 @@ use oxiflipper_ui::{Both, Choice, Language, Shown, Sight, Target, words::common}
 use crate::{
     Infrared, Looks, Options, Reason, SendFrom, Trouble,
     act::Offer,
-    button::{Button, Kind},
+    button::{Button, Kind, Reader},
     keys::{Keys, Learned, Purpose, State},
     screen::{
         Asked, CARRIERS, Does, EditRow, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Naming, OPTIONS,
@@ -24,6 +24,10 @@ use crate::{
 
 type See<'a> = Sight<'a, Options>;
 type Give<'g> = &'g mut dyn FnMut(Row<'_>);
+
+const fn reader(sight: &See<'_>) -> Reader {
+    Reader { language: sight.language(), units: sight.settings.advanced.units }
+}
 
 const fn message<'a>(icon: Icon, heading: &'a str, body: &'a str) -> Content<'a> {
     Content::Message(Message { picture: Picture::Icon(icon), heading, body, progress: None })
@@ -85,7 +89,7 @@ impl Infrared {
             }
             Screen::Pad { layer, pressed } => self.see_pad(*layer, *pressed, to, sight),
             Screen::Keys { selected, sent } => self.see_keys(*selected, *sent, to, sight),
-            Screen::Climate { at, pressed, is_sent } => self.see_climate(*at, *pressed, *is_sent, to, sight),
+            Screen::Climate { at, pressed } => self.see_climate(*at, *pressed, to, sight),
             Screen::Details { scroll } => {
                 let names = self.keys.names();
                 let count = |state| names.map_or(0, |names| names.count_of(state));
@@ -116,7 +120,7 @@ impl Infrared {
             Screen::Edit { selected } => self.see_edit(*selected, to, sight),
             Screen::EditKeys { selected } => {
                 let row = |at: usize, show: Give<'_>| {
-                    let name = self.keys.say(at, sight.language());
+                    let name = self.keys.say(at, reader(sight));
                     let row = Row::new(Name(name.as_str()), Action::press(sight.say(common::OPEN)));
                     let is_broken = self.keys.names().and_then(|names| names.state(at)) == Some(State::Broken);
                     show(if is_broken { row.icon(Icon::Warning) } else { row });
@@ -132,7 +136,7 @@ impl Infrared {
             }
             Screen::Order { selected, carried } => {
                 let row = |at: usize, show: Give<'_>| {
-                    let name = self.keys.say(Self::carried_row(at, *selected, *carried), sight.language());
+                    let name = self.keys.say(Self::carried_row(at, *selected, *carried), reader(sight));
                     show(match carried {
                         None => Row::new(Name(name.as_str()), Action::press(sight.say(words::MOVE))),
                         Some(_) if at == *selected => {
@@ -157,7 +161,7 @@ impl Infrared {
                 to.view("key.carrier", &View::new(sight.say(words::CARRIER), Content::List(list)));
             }
             Screen::KeyDetails { at, looks, scroll } => {
-                let title = self.keys.say(*at, sight.language());
+                let title = self.keys.say(*at, reader(sight));
                 let texts = looks.map(|looks| Facts::new(looks, sight));
                 let facts = texts.as_ref().map(|texts| texts.all(sight));
                 let content = match &facts {
@@ -167,7 +171,7 @@ impl Infrared {
                 to.view("key.details", &View::new(Name(title.as_str()), content));
             }
             Screen::DeleteKey { at, looks, selected } => {
-                let name = self.keys.say(*at, sight.language());
+                let name = self.keys.say(*at, reader(sight));
                 let code = match looks {
                     Some(Looks::Known(code)) => Line::from_format(format_args!(", {}", short(*code).as_str())),
                     Some(Looks::Raw { lengths, .. }) => {
@@ -203,7 +207,7 @@ impl Infrared {
                     if at == self.keys.count() {
                         return show(self.favorite(sight));
                     }
-                    let name = self.keys.say(at, sight.language());
+                    let name = self.keys.say(at, reader(sight));
                     let count = Text::<12>::from_format(format_args!("{}", self.signals(at)));
                     let test = Action::press(sight.say(words::TEST)).sends();
                     show(Row::new(Name(name.as_str()), test).detail(Detail::Text(count.as_str().into())));
@@ -214,7 +218,7 @@ impl Infrared {
             }
             Screen::Trying { at, sent, model, .. } => {
                 let (total, sent) = (self.signals(*at), *sent);
-                let heading = self.keys.say(*at, sight.language());
+                let heading = self.keys.say(*at, reader(sight));
                 let of = sight.say(Both("of", "de"));
                 let (body, progress) = match total {
                     0 => (Line::from_format(format_args!("{sent}")), Progress::Unknown),
@@ -246,7 +250,7 @@ impl Infrared {
                 to.view("trying.none", &View { action, ..View::new(Name(title.as_str()), content) });
             }
             Screen::Tried { at, number, is_sending } => {
-                let (title, name) = (self.title(sight.language()), self.keys.say(*at, sight.language()));
+                let (title, name) = (self.title(sight.language()), self.keys.say(*at, reader(sight)));
                 let title = Line::from_format(format_args!("{} {} {number}", title.as_str(), name.as_str()));
                 let shows = |words| Some(Side::shows(sight.say(words)));
                 let pad = Pad {
@@ -329,9 +333,9 @@ impl Infrared {
         let save = if is_saved { save.commits() } else { save };
         let row = |at: usize, show: Give<'_>| {
             let name = match (self.offer(what, at), what, &self.keys) {
-                (Some(Offer::Own), Naming::New(own), Keys::Learned(learned)) => learned.say_new(own, sight.language()),
-                (Some(Offer::Button(button)), ..) => Line::of(sight.say(button.words())),
-                (Some(Offer::Climate(climate)), ..) => climate.say(sight.language()),
+                (Some(Offer::Own), Naming::New(own), Keys::Learned(learned)) => learned.say_new(own, reader(sight)),
+                (Some(Offer::Button(button)), ..) => button.say(reader(sight)),
+                (Some(Offer::Climate(climate)), ..) => climate.say(reader(sight)),
                 _ => {
                     let open = Action::press(sight.say(common::OPEN));
                     return show(Row::new(sight.say(words::TYPE_IT), open).icon(Icon::Keyboard));
@@ -358,7 +362,7 @@ impl Infrared {
                 let new = if count == 1 { Both("new", "novo") } else { Both("new", "novos") };
                 (words::BUTTONS_ADDED, Line::from_format(format_args!("{}, {count} {}", self.stem(), sight.say(new))))
             }
-            Purpose::Replace(_) => (words::NEW_SIGNAL, self.keys.say(0, sight.language())),
+            Purpose::Replace(_) => (words::NEW_SIGNAL, self.keys.say(0, reader(sight))),
         };
         let save = Action::press(sight.say(words::SAVE));
         // A new remote gets its name first.
@@ -449,7 +453,7 @@ impl Infrared {
         let open = Action::press(sight.say(common::OPEN));
         let row = |at: usize, show: Give<'_>| match self.keys_row(at) {
             Some(KeysRow::Button(at)) => {
-                let name = self.keys.say(at, sight.language());
+                let name = self.keys.say(at, reader(sight));
                 let is_sent = at == selected && sent != Sent::Nothing;
                 show(Row::new(Name(name.as_str()), send).detail(Detail::Chosen(is_sent)));
             }
@@ -468,12 +472,16 @@ impl Infrared {
         to.view("remote.keys", &View::new(title, Content::Menu(list(self.keys_rows(), selected, &row))));
     }
 
-    fn see_climate(&self, at: usize, pressed: Option<Key>, is_sent: bool, to: &mut Shown<'_>, sight: &See<'_>) {
+    fn see_climate(&self, at: usize, pressed: Option<Key>, to: &mut Shown<'_>, sight: &See<'_>) {
         let Some(climate) = self.keys.names().and_then(|names| names.climate(at)) else { return };
-        let number = Text::<8>::from_format(format_args!("{}°", climate.degrees));
+        let number = Text::<8>::from_format(format_args!("{}°", reader(sight).degrees(climate.degrees)));
         let mode = Fact::new(sight.say(words::MODE), sight.say(climate.mode.words()));
         let facts = [Fact { sideways: self.climate_after(at, Key::Right).is_some(), ..mode }];
-        let state = if is_sent { sight.say(words::SENT_ON) } else { "" };
+        let turned_on = self.used.button.and_then(|sent| match self.keys.button(sent) {
+            Some(button) => button.turns_on(),
+            None => self.keys.names()?.climate(sent).map(|_| true),
+        });
+        let state = turned_on.map_or("", |is_on| sight.say(if is_on { words::SENT_ON } else { words::SENT_OFF }));
         let value = Value { number: number.as_str(), facts: &facts, state, sends: true, pressed };
         let title = self.title(sight.language());
         let action = Some(Action::press(sight.say(words::MORE)));
@@ -516,7 +524,7 @@ impl Infrared {
                 Some(KeyRow::Delete) | None => Row::new(sight.say(words::DELETE), open),
             });
         };
-        let title = self.keys.say(at, sight.language());
+        let title = self.keys.say(at, reader(sight));
         let content = Content::Menu(list(self.key_rows(at), selected, &row));
         to.view("key", &View::new(Name(title.as_str()), content));
     }
@@ -531,7 +539,7 @@ impl Infrared {
                     Language::English => Line::from_format(format_args!("Button {number} is damaged")),
                     Language::Portuguese => Line::from_format(format_args!("Botão {number} com defeito")),
                 };
-                (self.keys.say(at, sight.language()), heading)
+                (self.keys.say(at, reader(sight)), heading)
             }
         };
         let body = match trouble.reason {
@@ -577,7 +585,7 @@ fn see_learn(learned: &Learned, selected: usize, wrong: Option<Both>, to: &mut S
         }
         let slot = learned.slot(at);
         let is_again = matches!(learned.purpose(), Purpose::Replace(_));
-        let name = learned.say(slot, sight.language());
+        let name = learned.say(slot, reader(sight));
         show(match learned.heard(slot) {
             Some(_) => Row::new(Name(name.as_str()), send).detail(Detail::Chosen(true)),
             // The one that is there now, which may have any name.

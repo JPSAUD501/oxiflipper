@@ -3,11 +3,10 @@
 use oxiflipper_design::{LONGEST, Line, free_name, is_same_name};
 use oxiflipper_files::Place;
 use oxiflipper_infrared::Message;
-use oxiflipper_ui::Language;
 
 use crate::{
     Held, What,
-    button::{Button, Buttons, Climate, Climates, Kind},
+    button::{Button, Buttons, Climate, Climates, Kind, Reader},
     words,
     work::row,
 };
@@ -393,19 +392,19 @@ impl Learned {
         row(self.count(), known, raw, self.name(slot).as_str())
     }
 
-    pub fn say(&self, slot: Slot, language: Language) -> Line {
+    pub fn say(&self, slot: Slot, reader: Reader) -> Line {
         let name = self.name(slot);
-        let words = Button::named(name.as_str()).map(|button| Line::of(button.words().of(language)));
-        words.or_else(|| Climate::named(name.as_str()).map(|climate| climate.say(language))).unwrap_or(name)
+        let words = Button::named(name.as_str()).map(|button| button.say(reader));
+        words.or_else(|| Climate::named(name.as_str()).map(|climate| climate.say(reader))).unwrap_or(name)
     }
 
     /// What a new one is before the person gave it a name.
-    pub fn say_new(&self, at: usize, language: Language) -> Line {
+    pub fn say_new(&self, at: usize, reader: Reader) -> Line {
         match self.heard(Slot::More(at)) {
             Some(Heard::Recorded { lengths, .. }) if self.has_no_name(at) => {
-                Line::from_format(format_args!("{lengths} {}", words::SOME_TIMINGS.of(language)))
+                Line::from_format(format_args!("{lengths} {}", words::SOME_TIMINGS.of(reader.language)))
             }
-            _ => self.say(Slot::More(at), language),
+            _ => self.say(Slot::More(at), reader),
         }
     }
 
@@ -485,7 +484,7 @@ impl Keys {
         }
     }
 
-    fn button(&self, at: usize) -> Option<Button> {
+    pub fn button(&self, at: usize) -> Option<Button> {
         match self {
             Self::Saved(names) | Self::Library(names) => Button::named(names.name(at)),
             Self::Learned(_) => Button::named(self.name(at).as_str()),
@@ -503,17 +502,17 @@ impl Keys {
     }
 
     /// What the person reads. Two that would have the same words have their names instead.
-    pub fn say(&self, at: usize, language: Language) -> Line {
-        let words = |button: Button| button.words().of(language);
-        let own = self.button(at).map(words);
+    pub fn say(&self, at: usize, reader: Reader) -> Line {
+        let words = |button: Button| button.words().of(reader.language);
+        let button = self.button(at);
         let is_other = |own| (0..self.count()).any(|other| other != at && self.button(other).map(words) == Some(own));
         let name = self.name(at);
-        match own.filter(|own| !is_other(*own)) {
-            Some(own) => Line::of(own),
+        match button.filter(|button| !is_other(words(*button))) {
+            Some(own) => own.say(reader),
             // One without a name is known by its place.
             None if name.as_str().is_empty() => Line::from_format(format_args!("#{}", at + 1)),
             None => match Climate::named(name.as_str()) {
-                Some(climate) => climate.say(language),
+                Some(climate) => climate.say(reader),
                 None => name,
             },
         }

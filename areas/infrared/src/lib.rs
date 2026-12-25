@@ -33,10 +33,11 @@ pub use button::{Button, Kind};
 pub use held::{Hearing, Held};
 pub use jobs::{Ports, run};
 pub use keys::{Heard, Learned, State};
+pub use screen::Layer;
 pub use work::{Edit, Found, HearAs, How, Looks, Reason, Through, To, Trouble, What, Which, Work};
 
 use keys::{Keys, Mark, Names};
-use screen::{Goal, Heading, LIBRARIES, Naming, Pressed, ROOT, Screen, Sent};
+use screen::{Goal, Heading, LIBRARIES, Naming, Pressed, ROOT, Screen, Sent, Used};
 use work::ROWS;
 
 options! {
@@ -48,6 +49,8 @@ options! {
         /// Whether a module on pin 2 gets 5 V from pin 1 while it sends.
         pub power_module: bool = false => words::POWER_MODULE,
         pub hear_as: HearAs = HearAs::Automatic => words::HEAR_AS,
+        /// The keys that were used last, which are those that a remote opens on when it has them.
+        pub layer: Layer = Layer::First => words::OPENS_ON,
     }
 }
 
@@ -99,6 +102,8 @@ pub struct Infrared {
     is_rooted: bool,
     through: Through,
     hear_as: HearAs,
+    layer: Layer,
+    used: Used,
     /// Another one for each remote that is learned.
     session: u8,
     /// How many different signals a program wants to hear.
@@ -134,6 +139,8 @@ impl Infrared {
             is_rooted: false,
             through: Through::Inside,
             hear_as: HearAs::Automatic,
+            layer: Layer::First,
+            used: Used::default(),
             session: 0,
             most: None,
             trouble: None,
@@ -141,8 +148,13 @@ impl Infrared {
         }
     }
 
-    fn with(self, options: &Options) -> Self {
-        Self { through: options.through(), hear_as: options.hear_as, ..self }
+    fn with(mut self, options: &Options) -> Self {
+        self.goes_by(options);
+        self
+    }
+
+    const fn goes_by(&mut self, options: &Options) {
+        (self.through, self.hear_as, self.layer) = (options.through(), options.hear_as, options.layer);
     }
 
     fn of(path: Line, then: Goal) -> Self {
@@ -241,7 +253,7 @@ impl Area for Infrared {
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
         self.gave.operation = None;
         let step = self.act(touch, is_ok, around);
-        (self.through, self.hear_as) = (around.options.through(), around.options.hear_as);
+        self.goes_by(around.options);
         step
     }
 
@@ -321,7 +333,7 @@ impl Area for Infrared {
     }
 
     fn returned(&mut self, with: Returned<'_>, around: &mut Around<'_, '_, Options>) -> Step {
-        (self.through, self.hear_as) = (around.options.through(), around.options.hear_as);
+        self.goes_by(around.options);
         match (with, &self.screen) {
             // Another area came over it, and with that its work was over. Nobody allowed it to begin again.
             (
