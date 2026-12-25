@@ -1,22 +1,47 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Action, Axis, Canvas, Commands, Content, Detail, Details, Dialing, Fact, Graph, Icon, Line, List, Message, Name,
-    Pad, Page, Picture, Progress, Question, Row, Side, Status, Tabs, Value, View,
-    brand::MARK,
+    Action, Axis, Canvas, Commands, Content, Detail, Details, Dialing, Fact, Found, Graph, Icon, Journey, Line, List,
+    Message, Name, Pad, Page, Picture, Progress, Question, Row, Side, Status, Tabs, Value, View,
     system::{Prompt, Who},
 };
 use oxiflipper_ui::{Language, Settings};
 
 use crate::{
-    About, Air, BUTTONS, Edit, Flows, HEARD, Kept, Kind, Layer, MODES, MORE, READING, Screen, TABS, Thing, can_use,
-    lock, say,
+    About, Air, BUTTONS, COPIED, Edit, Flows, HEARD, Kept, Kind, Layer, MODES, MORE, NoUpdate, READING, SCRIPTS,
+    Screen, Sent, TABS, Thing, can_use, lock, say,
 };
 
 const SAMPLES: [u8; 40] = [
     4, 6, 5, 9, 6, 4, 12, 8, 5, 4, 7, 60, 82, 74, 88, 70, 9, 6, 5, 8, 4, 6, 10, 5, 4, 66, 90, 84, 78, 92, 71, 8, 5, 6,
     4, 9, 7, 5, 6, 8,
 ];
+
+/// A script that can go on from where it is.
+pub(crate) fn draw_paused(canvas: &mut Canvas<'_>, language: Language, name: &str, percent: u8) {
+    let done = done(language, percent);
+    let message = Message {
+        picture: Picture::Icon(Icon::Keyboard),
+        heading: say(language, "Paused", "Pausado"),
+        body: done.as_str(),
+        progress: Some(Progress::Paused(percent)),
+    };
+    // It loses the place, and a key that is pressed only to see the display does not.
+    let action = Some(Action::press(say(language, "End", "Encerrar")).commits());
+    let right = Some(go_on(language));
+    View { action, right, ..View::new(Name(name), Content::Message(message)) }.draw(canvas);
+}
+
+fn go_on(language: Language) -> Action<'static> {
+    Action::press(say(language, "Go on", "Continuar")).sends().commits()
+}
+
+fn done(language: Language, percent: u8) -> Line {
+    match language {
+        Language::English => Line::from_format(format_args!("{percent}% done")),
+        Language::Portuguese => Line::from_format(format_args!("{percent}% pronto")),
+    }
+}
 
 /// The made-up screens as they are at one moment.
 pub(crate) struct Drawing<'a> {
@@ -33,19 +58,17 @@ impl Drawing<'_> {
         self.flows.name_of(about, self.settings.language)
     }
 
+    /// From a list. What opens a gate takes a held key there, and a press goes to the screen of the gate.
     fn action_of(&self, thing: Thing) -> Action<'static> {
         match thing.kind {
-            Kind::Gate => Action::hold(self.say("Send", "Enviar")).sends(),
-            Kind::Card => Action::hold(self.say("Use", "Usar")).sends(),
+            Kind::Gate => Action::hold(self.say("Send", "Enviar")).sends().harmless(),
+            Kind::Card => Action::press(self.say("Use", "Usar")).sends(),
             Kind::Tv | Kind::Air => Action::press(self.say("Open", "Abrir")),
         }
     }
 
-    fn action_on(&self, about: About) -> Action<'static> {
-        match about {
-            About::Thing(thing) => self.action_of(thing),
-            _ => Action::hold(self.say("Send", "Enviar")).sends(),
-        }
+    fn send(&self) -> Action<'static> {
+        Action::at_once(self.say("Send", "Enviar")).sends()
     }
 
     fn mode(&self) -> &'static str {
@@ -55,7 +78,7 @@ impl Drawing<'_> {
 
     fn none_yet(&self) -> Message<'static> {
         Message {
-            picture: Picture::Large(&MARK),
+            picture: Picture::Dolphin,
             heading: self.say("None yet", "Nenhum ainda"),
             body: self.say("Read the first", "Leia o primeiro"),
             progress: None,
@@ -83,7 +106,15 @@ impl Drawing<'_> {
                 show(if tab == 0 {
                     Row::new(name, Action::press(self.say("Read", "Ler"))).icon(icon)
                 } else {
-                    Row::new(name, Action::press(self.say("Open", "Abrir"))).icon(icon).detail(Detail::More)
+                    let row = Row::new(name, Action::press(self.say("Open", "Abrir"))).icon(icon);
+                    // The place that a script keeps is found again from here.
+                    match self.flows.paused.filter(|_| index == SCRIPTS) {
+                        Some(percent) => {
+                            let done = Line::from_format(format_args!("{percent}%"));
+                            return show(row.detail(Detail::Text(done.as_str().into())));
+                        }
+                        None => row.detail(Detail::More),
+                    }
                 });
             }
         };
@@ -128,11 +159,11 @@ impl Drawing<'_> {
             Screen::Home { tab } => self.draw_home(canvas, *tab),
             Screen::Thing(thing) => View {
                 more,
-                action: Some(self.action_of(*thing)),
+                action: Some(if thing.kind == Kind::Gate { self.send() } else { self.action_of(*thing) }),
                 ..named(self.name(About::Thing(*thing)).as_str(),
                     Content::Invite(icon(
                         thing.icon,
-                        self.say("Hold OK", "Segure OK"),
+                        self.say("Press OK", "Aperte OK"),
                         if thing.kind == Kind::Card {
                             self.say("Then hold it to the reader", "E encoste no leitor")
                         } else {
@@ -151,7 +182,7 @@ impl Drawing<'_> {
             .draw(canvas),
             Screen::Sent(about) => {
                 let message = icon(Icon::Check, self.say("Sent", "Enviado"), "");
-                View { action: Some(self.action_on(*about)), ..named(self.name(*about).as_str(), Content::Message(message)) }
+                View { action: Some(self.send()), more, ..named(self.name(*about).as_str(), Content::Message(message)) }
                     .draw(canvas);
             }
             Screen::Tv { thing, layer, pressed, .. } => {
@@ -172,19 +203,19 @@ impl Drawing<'_> {
                     Layer::Arrows => Pad {
                         vertical: Axis::Pair(Some(Side::repeated(self.say("Up", "Cima"))), Some(Side::repeated(self.say("Down", "Baixo")))),
                         horizontal: Axis::Pair(Some(Side::repeated(self.say("Left", "Esq."))), Some(Side::repeated(self.say("Right", "Dir.")))),
-                        center: Action::press("OK").sends(),
+                        center: Action::at_once("OK").sends(),
                         pressed,
                     },
                 };
                 named(self.name(About::Thing(*thing)).as_str(), Content::Pad(pad)).draw(canvas);
             }
-            Screen::Buttons { thing, selected, is_sent } => {
+            Screen::Buttons { thing, selected, sent } => {
                 let row = |index: usize, show: &mut dyn FnMut(Row<'_>)| {
                     let Some((english, portuguese)) = BUTTONS.get(index) else {
                         return show(Row::of(Action::press(self.say("Details", "Detalhes"))));
                     };
-                    let row = Row::new(Name(self.say(english, portuguese)), Action::press(self.say("Send", "Enviar")).sends());
-                    show(row.detail(Detail::Chosen(*is_sent && index == *selected)));
+                    let row = Row::new(Name(self.say(english, portuguese)), self.send());
+                    show(row.detail(Detail::Chosen(*sent != Sent::Nothing && index == *selected)));
                 };
                 let list = List { count: BUTTONS.len() + 1, selected: *selected, row: &row, empty: None };
                 named(self.name(About::Thing(*thing)).as_str(), Content::Menu(list)).draw(canvas);
@@ -217,9 +248,9 @@ impl Drawing<'_> {
                             let turn = [self.say("Turn off", "Desligar"), self.say("Turn on", "Ligar")][index];
                             // Another mode turns it on as well, and this says so.
                             let is_chosen = *is_sent && (index == 0) == (self.flows.air == Air::Off);
-                            Row::of(Action::press(turn).sends()).detail(Detail::Chosen(is_chosen))
+                            Row::of(Action::at_once(turn).sends()).detail(Detail::Chosen(is_chosen))
                         }
-                        2 => Row::new(self.say("Mode", "Modo"), Action::press(self.say("Change", "Mudar")).sends())
+                        2 => Row::new(self.say("Mode", "Modo"), Action::at_once(self.say("Change", "Mudar")).sends())
                             .detail(Detail::Choice(self.mode().into())),
                         _ => Row::of(Action::press(self.say("Details", "Detalhes"))),
                     });
@@ -231,14 +262,15 @@ impl Drawing<'_> {
                 let picture = about.icon();
                 let words = icon(picture, self.say("On", "Ativo"), self.say("Hold it to the reader", "Encoste no leitor"));
                 let content = Content::Message(Message { picture: Picture::Emitting(picture), ..words });
-                View { back: stop, ..named(self.name(*about).as_str(), content) }.draw(canvas);
+                let more = more.filter(|_| matches!(about, About::Thing(_)));
+                View { back: stop, more, ..named(self.name(*about).as_str(), content) }.draw(canvas);
             }
             Screen::Hold => View {
                 back: stop,
                 ..view(
                     self.say("Read a card", "Ler cartão"),
                     Content::Message(Message {
-                        progress: Some(Progress::Unknown),
+                        picture: Picture::Receiving(Icon::Card),
                         ..icon(
                             Icon::Card,
                             self.say("Hold a card", "Encoste o cartão"),
@@ -253,30 +285,34 @@ impl Drawing<'_> {
                     Language::English => Line::from_format(format_args!("{parts} of 16 parts")),
                     Language::Portuguese => Line::from_format(format_args!("{parts} de 16 partes")),
                 };
-                let progress = Some(Progress::Known((u32::from(*parts) * 100 / 16) as u8));
-                let message = |heading| Content::Message(Message { progress, ..icon(Icon::Card, heading, done.as_str()) });
+                let percent = (u32::from(*parts) * 100 / 16) as u8;
+                let message = |heading, progress| {
+                    Content::Message(Message { progress: Some(progress), ..icon(Icon::Card, heading, done.as_str()) })
+                };
                 if let Screen::Stopped { .. } = screen {
-                    let stopped = view(self.say("Read a card", "Ler cartão"), message(self.say("Stopped", "Parado")));
+                    let words = message(self.say("Stopped", "Parado"), Progress::Paused(percent));
+                    let stopped = view(self.say("Read a card", "Ler cartão"), words);
                     View { action: keep(self.say("Go on", "Continuar")), ..stopped }.draw(canvas);
                 } else {
-                    let reading = message(self.say("Hold it still", "Não tire o cartão"));
-                    View { back: stop, ..view(self.say("Reading", "Lendo"), reading) }.draw(canvas);
+                    let words = message(self.say("Hold it still", "Não tire o cartão"), Progress::Known(percent));
+                    View { back: stop, ..view(self.say("Reading", "Lendo"), words) }.draw(canvas);
                 }
             }
             Screen::Found { about, selected } => {
                 let (title, icon, using) = if *about == About::Read {
-                    (self.say("Card read", "Cartão lido"), Icon::Card, self.say("Use", "Usar"))
+                    let using = Action::press(self.say("Use", "Usar")).sends();
+                    (self.say("Card read", "Cartão lido"), Icon::Card, using)
                 } else {
-                    (self.say("Signal heard", "Sinal ouvido"), Icon::Radio, self.say("Send", "Enviar"))
+                    (self.say("Signal heard", "Sinal ouvido"), Icon::Radio, self.send())
                 };
-                let answers = [
+                let actions = [
                     Action::press(self.say("Save", "Salvar")),
-                    Action::hold(using).sends(),
+                    using,
                     Action::press(self.say("Details", "Detalhes")),
                 ];
                 let name = self.name(*about);
-                let question = Question { icon, thing: Name(name.as_str()), answers: &answers, selected: *selected };
-                view(title, Content::Question(question)).draw(canvas);
+                let found = Found { icon, thing: Name(name.as_str()), actions: &actions, selected: *selected };
+                view(title, Content::Found(found)).draw(canvas);
             }
             Screen::Names { about, selected } => {
                 let names = about.names();
@@ -284,7 +320,7 @@ impl Drawing<'_> {
                     show(if let Some((english, portuguese, icon)) = names.get(index) {
                         // The name that it gets, which has a number when there is one like it.
                         let name = self.flows.free_name(self.say(english, portuguese), *about);
-                        return show(Row::new(Name(name.as_str()), Action::press(self.say("Save", "Salvar"))).icon(*icon));
+                        return show(Row::new(Name(name.as_str()), Action::press(self.say("Save", "Salvar")).commits()).icon(*icon));
                     } else {
                         Row::of(Action::press(self.say("Type it", "Digitar"))).icon(Icon::Pencil)
                     });
@@ -396,7 +432,7 @@ impl Drawing<'_> {
             Screen::Delete { about, selected } => {
                 let answers = [
                     Action::press(self.say("Keep", "Manter")),
-                    Action::hold(self.say("Delete", "Apagar")),
+                    Action::press(self.say("Delete", "Apagar")),
                 ];
                 let name = self.name(*about);
                 let thing = Name(name.as_str());
@@ -476,7 +512,7 @@ impl Drawing<'_> {
                     show(Row::new(Name(self.name(about).as_str()), open).detail(detail));
                 };
                 let empty = Message {
-                    progress: Some(Progress::Unknown),
+                    picture: Picture::Receiving(Icon::Radio),
                     ..icon(
                         Icon::Radio,
                         self.say("Press the remote", "Aperte o controle"),
@@ -508,14 +544,14 @@ impl Drawing<'_> {
                 } else {
                     View {
                         action: keep(self.say("Listen", "Ouvir")),
-                        more: Some(self.say("Go on", "Continuar")),
+                        right: keep(self.say("Go on", "Continuar")),
                         ..view(self.say("Strongest signal", "Sinal mais forte"), graph)
                     }
                 }
                 .draw(canvas);
             }
             Screen::Script { scroll } => View {
-                action: Some(Action::hold(self.say("Run", "Rodar")).sends()),
+                action: Some(Action::press(self.say("Run", "Rodar")).sends().commits()),
                 ..named("demo.txt",
                     Content::Page(Page {
                         text: "REM Hello\nDELAY 500\nGUI r\nDELAY 200\nSTRING notepad\nENTER\nDELAY 500\nSTRING Hello from a dolphin\nENTER",
@@ -524,33 +560,111 @@ impl Drawing<'_> {
                 )
             }
             .draw(canvas),
-            Screen::Running { percent } => {
-                let done = match self.settings.language {
-                    Language::English => Line::from_format(format_args!("{percent}% done")),
-                    Language::Portuguese => Line::from_format(format_args!("{percent}% pronto")),
+            Screen::Running { percent } | Screen::Paused { percent } => {
+                let done = done(self.settings.language, *percent);
+                let message = |heading, progress| Message {
+                    progress: Some(progress),
+                    ..icon(Icon::Keyboard, heading, done.as_str())
                 };
-                View {
-                    back: stop,
-                    ..named("demo.txt",
-                        Content::Message(Message {
-                            progress: Some(Progress::Known(*percent)),
-                            ..icon(Icon::Keyboard, self.say("Typing", "Digitando"), done.as_str())
-                        }),
-                    )
+                let end = Action::press(self.say("End", "Encerrar"));
+                if let Screen::Paused { .. } = screen {
+                    draw_paused(canvas, self.settings.language, "demo.txt", *percent);
+                } else {
+                    let picture = Picture::Emitting(Icon::Keyboard);
+                    let content = Content::Message(Message { picture, ..message(self.say("Typing", "Digitando"), Progress::Known(*percent)) });
+                    let pause = self.say("Pause", "Pausar");
+                    let (back, right) = (Some(pause), Some(Action::press(pause)));
+                    View { action: Some(end), back, right, ..named("demo.txt", content) }.draw(canvas);
                 }
-                .draw(canvas);
             }
             Screen::Searching => View {
                 back: stop,
                 ..view(
                     self.say("TV remote", "Controle de TV"),
                     Content::Message(Message {
-                        progress: Some(Progress::Unknown),
+                        picture: Picture::Receiving(Icon::Remote),
                         ..icon(
                             Icon::Remote,
                             self.say("Point and press", "Aponte e aperte"),
                             self.say("Any key", "Qualquer botão"),
                         )
+                    }),
+                )
+            }
+            .draw(canvas),
+            Screen::Checking => View {
+                back: stop,
+                ..view(self.say("Update", "Atualização"), Content::Loading(self.say("Looking for a new version", "Procurando uma versão nova")))
+            }
+            .draw(canvas),
+            Screen::Update => View {
+                action: Some(Action::press(self.say("Install", "Instalar")).commits()),
+                more: Some(self.say("What is new", "Novidades")),
+                ..view(
+                    self.say("Update", "Atualização"),
+                    Content::Message(icon(
+                        Icon::Update,
+                        "Oxiflipper 1.3",
+                        self.say("It takes a minute", "Leva um minuto"),
+                    )),
+                )
+            }
+            .draw(canvas),
+            Screen::NoUpdate(why) => {
+                let (action, picture, heading, body) = match why {
+                    NoUpdate::Newest => (
+                        None,
+                        Icon::Check,
+                        self.say("Up to date", "Tudo em dia"),
+                        self.say("1.3 is the newest", "A 1.3 é a mais nova"),
+                    ),
+                    NoUpdate::Battery => (
+                        Some(Action::press(self.say("Try again", "Repetir")).commits()),
+                        Icon::Warning,
+                        self.say("Battery too low", "Pouca bateria"),
+                        self.say("Plug it in to install", "Ligue na tomada para instalar"),
+                    ),
+                    NoUpdate::Stopped => (
+                        Some(Action::press(self.say("Install", "Instalar")).commits()),
+                        Icon::Update,
+                        self.say("Copy stopped", "Cópia parada"),
+                        self.say("Nothing has changed", "Nada mudou"),
+                    ),
+                    NoUpdate::Copy => (
+                        Some(Action::press(self.say("Try again", "Repetir")).commits()),
+                        Icon::Warning,
+                        self.say("The copy failed", "A cópia falhou"),
+                        self.say("Check the SD card", "Veja o cartão SD"),
+                    ),
+                };
+                let message = Content::Message(icon(picture, heading, body));
+                View { action, ..view(self.say("Update", "Atualização"), message) }.draw(canvas);
+            }
+            Screen::News { scroll } => {
+                let text = self.say(
+                    "A badge is used with one press.\nA script goes on from where it stopped.\nThe dolphin leaps when the device starts.",
+                    "O crachá é usado com um toque.\nUm script continua de onde parou.\nO golfinho salta quando o aparelho liga.",
+                );
+                view("Oxiflipper 1.3", Content::Page(Page { text, scroll })).draw(canvas);
+            }
+            Screen::Updating { percent } => {
+                let journey = |heading, body| Content::Journey(Journey { heading, body, percent: *percent });
+                let title = self.say("Update", "Atualização");
+                if *percent < COPIED {
+                    let copying = journey(self.say("Copying", "Copiando"), "");
+                    View { back: stop, ..view(title, copying) }.draw(canvas);
+                } else {
+                    let keep_on = self.say("Do not turn it off", "Não desligue");
+                    view(title, journey(self.say("Installing", "Instalando"), keep_on)).draw(canvas);
+                }
+            }
+            Screen::Updated => View {
+                action: keep(self.say("Close", "Fechar")),
+                ..view(
+                    "Oxiflipper 1.3",
+                    Content::Message(Message {
+                        picture: Picture::Dolphin,
+                        ..icon(Icon::Check, self.say("Updated", "Atualizado"), self.say("Everything is as it was", "Está tudo como antes"))
                     }),
                 )
             }
@@ -566,23 +680,23 @@ impl Drawing<'_> {
             }
             Screen::Prompt => Prompt {
                 who: Who::Mod(self.say("Weather", "Clima")),
-                what: self.say("wants to listen to the radio", "quer ouvir o rádio"),
+                what: self.say("Let it always listen to the radio?", "Deixar sempre ouvir o rádio?"),
                 no: self.say("No", "Não"),
-                yes: self.say("Allow", "Permitir"),
+                yes: Action::hold(self.say("Allow", "Permitir")),
             }
             .draw(canvas),
             Screen::Login => Prompt {
                 who: Who::Site("github.com"),
                 what: self.say("wants you to log in", "pede para entrar"),
                 no: self.say("No", "Não"),
-                yes: self.say("Log in", "Entrar"),
+                yes: Action::press(self.say("Log in", "Entrar")),
             }
             .draw(canvas),
             Screen::Allowed { is_login } => {
                 let (title, body) = if *is_login {
                     ("github.com", self.say("Go on at the computer", "Continue no computador"))
                 } else {
-                    (self.say("Weather", "Clima"), self.say("It can listen to the radio", "Já pode ouvir o rádio"))
+                    (self.say("Weather", "Clima"), self.say("It can always listen to the radio", "Sempre pode ouvir o rádio"))
                 };
                 named(title, Content::Message(icon(Icon::Check, self.say("Allowed", "Permitido"), body))).draw(canvas);
             }
@@ -596,7 +710,7 @@ impl Drawing<'_> {
                 ..view(
                     "Oxiflipper",
                     Content::Message(Message {
-                        picture: Picture::Large(&MARK),
+                        picture: Picture::Dolphin,
                         ..icon(Icon::Star, self.say("Hello", "Olá"), self.say("Let us set it up", "Vamos preparar tudo"))
                     }),
                 )
@@ -619,7 +733,7 @@ impl Drawing<'_> {
                 ..named(
                     "demo.txt",
                     Content::Message(Message {
-                        picture: Picture::Large(&MARK),
+                        picture: Picture::Dolphin,
                         ..icon(Icon::Check, self.say("Finished", "Terminou"), self.say("It ran to the end", "Rodou até o fim"))
                     }),
                 )
@@ -639,10 +753,11 @@ impl Drawing<'_> {
                 2 => Row::new(self.say("Lock", "Bloqueio"), change).detail(Detail::Choice(minutes.into())),
                 3 => Row::new(self.say("Sound", "Som"), change)
                     .detail(Detail::Switch(self.settings.sound.unwrap_or_default())),
-                _ => Row::new("Bluetooth", change).detail(Detail::Switch(self.flows.bluetooth)),
+                4 => Row::new("Bluetooth", change).detail(Detail::Switch(self.flows.bluetooth)),
+                _ => Row::new(self.say("Update", "Atualização"), open).detail(Detail::More),
             });
         };
-        let list = List { count: 5, selected, row: &row, empty: None };
+        let list = List { count: 6, selected, row: &row, empty: None };
         View::new(self.say("Settings", "Ajustes"), Content::List(list)).draw(canvas);
     }
 }

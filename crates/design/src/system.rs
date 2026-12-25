@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Screens that belong to the firmware alone. What mods are given must leave this module out. A mod can still
-//! draw something alike, but it cannot get anything from it: Back never reaches a mod, the passcode is only asked after
+//! Screens that belong to the firmware alone. What mods are given must leave this module out. A mod can still draw
+//! something alike, but it cannot get anything from it: Back never reaches a mod, the passcode is only asked after
 //! Back, and a permission is given by the firmware itself.
 
 use crate::{
@@ -11,6 +11,7 @@ use crate::{
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
     letters::{Align, LINE, Label, Rule, Weight, count_lines},
+    motion::{self, STEP},
     numerals::{NUMERAL_HEIGHT, numerals_width},
     signal::{Color, Light, Pattern},
 };
@@ -19,32 +20,32 @@ use crate::{
 pub const ASKING: Pattern =
     Pattern { color: Color::White, light: Light::Steady, vibration: &[80, 80, 280], tones: &[(1319, 150)] };
 
-/// A key of a remote gave one command. The finger felt it already, so there is only a light, and it stays on while the key
-/// repeats.
+/// A key of a remote gave one command. The finger felt it already, so there is only a light, and it stays on while the
+/// key repeats.
 pub const COMMAND: Pattern = Pattern { color: Color::Purple, light: Light::Once(&[150]), vibration: &[], tones: &[] };
 
 /// Who asks. The firmware knows it, and each has its own picture, so that a mod called "github.com" is still a mod.
 #[derive(Clone, Copy)]
 pub enum Who<'a> {
-    /// By its name. The firmware does not take one that is too long for this, or that differs from another only in capitals
-    /// or spaces.
+    /// By its name. The firmware does not take one that is too long for this, or that differs from another only in
+    /// capitals or spaces.
     Mod(&'a str),
     /// By its address.
     Site(&'a str),
-    /// A computer asked for a site that the firmware has no address for. The words say so, and the number is the same each
-    /// time the same site asks.
+    /// A computer asked for a site that the firmware has no address for. The words say so, and the number is the same
+    /// each time the same site asks.
     Unknown { words: &'a str, number: &'a str },
 }
 
-/// Asks for something in the name of a mod or of a computer. Back means no, and yes always takes a held key. While the
-/// question cannot be read whole there is no yes, neither to see nor to take. Call [`Keys::settle`](crate::Keys::settle)
-/// when it comes up, so that a key from before does not answer it.
+/// Asks for something in the name of a mod or of a computer. Back means no. While the question cannot be read whole
+/// there is no yes, neither to see nor to take. The shell sees to it that no key from before it came up answers it.
 pub struct Prompt<'a> {
     pub who: Who<'a>,
-    /// What they get. The firmware writes it.
+    /// What they get. The firmware writes it, and says "always" where it is given for good.
     pub what: &'a str,
     pub no: &'a str,
-    pub yes: &'a str,
+    /// What is given for good takes a held key. What is asked for each time takes a press.
+    pub yes: Action<'a>,
 }
 
 impl Prompt<'_> {
@@ -62,8 +63,16 @@ impl Prompt<'_> {
         canvas.draw(icon.drawing(), band.right() - edge - Icon::SIZE, band.bottom() - edge - Icon::SIZE);
         canvas.fill(band, Ink::Flip);
 
-        let action = Some(Action::hold(self.yes));
-        let foot = Foot { action, back: Some(self.no), more: None, state: "", has_rule: true, keeps_place: false };
+        let action = Some(self.yes.commits());
+        let foot = Foot {
+            action,
+            back: Some(self.no),
+            more: None,
+            right: None,
+            state: "",
+            has_rule: true,
+            keeps_place: false,
+        };
         let place = area.take_bottom(foot.height(canvas));
 
         // A name with nothing in it, or with spaces that nobody sees, could be taken for another.
@@ -80,9 +89,23 @@ impl Prompt<'_> {
         let taken = canvas.write_lines(label, name, Align::Left, label.weight(name.width, name.height / LINE));
         room.take_top(taken * LINE);
         canvas.write_lines(self.what, room, Align::Left, Weight::Regular);
-        [words, who, self.what].into_iter().for_each(|text| canvas.aim(text));
+        canvas.aim(words);
+        canvas.aim_at_name(who);
+        canvas.aim(self.what);
         foot.draw(&mut canvas.part(place));
     }
+}
+
+pub use crate::motion::{CLOSING, START};
+
+/// What the display shows while the device starts, for [`START`].
+pub fn draw_start(canvas: &mut Canvas<'_>, age: u32) {
+    motion::draw_start(canvas, age);
+}
+
+/// Closes the picture that is there, as the device goes off. After [`CLOSING`] there is nothing left of it.
+pub fn close(canvas: &mut Canvas<'_>, age: u32) {
+    motion::close(canvas, age);
 }
 
 /// The locked device.
@@ -122,6 +145,8 @@ pub struct Passcode<'a> {
     pub heading: &'a str,
     pub length: usize,
     pub given: usize,
+    /// How long ago a wrong one was given, in milliseconds. It shakes for a moment.
+    pub refused_for: Option<u32>,
     pub hint: &'a str,
 }
 
@@ -129,15 +154,18 @@ impl Passcode<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let whole = canvas.area();
         let x = whole.width / 2;
-        const STEP: i32 = 10;
+        const SLOT: i32 = 10;
         let length = self.length as i32;
         // A long one takes two rows.
-        let in_row = if length * STEP > whole.width { (length + 1) / 2 } else { length };
-        let slots = whole.center(in_row * STEP - 2, if in_row < length { 2 * STEP - 2 } else { STEP - 2 });
-        canvas.draw(Icon::Lock.drawing(), x - Icon::SIZE / 2, slots.y - 24);
+        let in_row = if length * SLOT > whole.width { (length + 1) / 2 } else { length };
+        let slots = whole.center(in_row * SLOT - 2, if in_row < length { 2 * SLOT - 2 } else { SLOT - 2 });
+        let step = self.refused_for.map_or(usize::MAX, |age| (age / STEP) as usize);
+        let aside = [3, -3, 2, -1].get(step).copied().unwrap_or(0);
+        canvas.draw(Icon::Lock.drawing(), x - Icon::SIZE / 2 + aside, slots.y - 24);
         canvas.write(self.heading, x, slots.y - 11, Align::Center, Weight::Bold);
         for slot in 0..length {
-            let place = Area::new(slots.x + slot % in_row * STEP, slots.y + slot / in_row * STEP, STEP - 2, STEP - 2);
+            let place =
+                Area::new(slots.x + aside + slot % in_row * SLOT, slots.y + slot / in_row * SLOT, SLOT - 2, SLOT - 2);
             canvas.outline(place);
             if slot < self.given as i32 {
                 canvas.fill(place.inset(2, 2), Ink::Dark);
@@ -176,28 +204,28 @@ mod tests {
         ];
         for turn in Turn::ALL {
             for (at, (who, what, can_be_allowed)) in prompts.into_iter().enumerate() {
-                let mut frame = Frame::new();
-                Prompt { who, what, no: "No", yes: "Allow" }.draw(&mut Canvas::new(
-                    &mut frame,
-                    turn,
-                    Moment::default(),
-                ));
-                assert_eq!(frame.offers(Touch::Hold(Key::Ok)), can_be_allowed, "{turn:?}: {at}, {what}");
-                assert!(!frame.offers(Touch::Press(Key::Ok)));
+                for (yes, touch) in [
+                    (Action::hold("Allow"), Touch::Hold(Key::Ok)),
+                    (Action::press("Log in"), Touch::Press(Key::Ok)),
+                    (Action::press("Log in").sends(), Touch::Press(Key::Ok)),
+                ] {
+                    let mut frame = Frame::new();
+                    let prompt = Prompt { who, what, no: "No", yes };
+                    prompt.draw(&mut Canvas::new(&mut frame, turn, Moment::default()));
+                    assert_eq!(frame.offers(touch), can_be_allowed, "{turn:?}: {at}, {what}");
+                    assert!(!yes.is_held() || !frame.offers(Touch::Press(Key::Ok)));
+                }
             }
             for yes in ["", " ", "Ж"] {
                 let mut frame = Frame::new();
-                let prompt = Prompt { who: Mod("Weather"), what: "wants to listen", no: "No", yes };
+                let prompt = Prompt { who: Mod("Weather"), what: "wants to listen", no: "No", yes: Action::hold(yes) };
                 prompt.draw(&mut Canvas::new(&mut frame, turn, Moment::default()));
                 assert!(!frame.offers(Touch::Hold(Key::Ok)), "{turn:?}: nobody can read {yes:?}");
             }
             let mut frame = Frame::new();
             let yes = "Allow access";
-            Prompt { who: Mod("Weather"), what: "wants to listen", no: "No", yes }.draw(&mut Canvas::new(
-                &mut frame,
-                turn,
-                Moment::default(),
-            ));
+            Prompt { who: Mod("Weather"), what: "wants to listen", no: "No", yes: Action::hold(yes) }
+                .draw(&mut Canvas::new(&mut frame, turn, Moment::default()));
             let is_whole = turn != Turn::Portrait;
             assert_eq!(frame.offers(Touch::Hold(Key::Ok)), is_whole, "{turn:?}: the answer is part of the question");
         }
