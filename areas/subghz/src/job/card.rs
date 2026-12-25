@@ -162,7 +162,7 @@ pub async fn open(
         }
         (Signal::Raw(_), None) => return Err(Trouble::Gone),
     };
-    tell.fact(Found::Opened(Opened { radio, kind, when })).await;
+    tell.fact(Found::Opened(Opened::new(&radio, kind, when))).await;
     Ok(())
 }
 

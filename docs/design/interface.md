@@ -273,6 +273,7 @@ The same few signals everywhere, so that a person can use the device without loo
 | | Light | Vibration | Sound |
 | --- | --- | --- | --- |
 | **Done** | Green, once | One short | Two notes, going up |
+| **Done, with less**, where the person chose it for one kind of news | Green, once | One short, or none | None |
 | **Failed** | Red, twice | Two short | Two notes, going down |
 | **Working** | Blue, slow, while it lasts | None | None |
 | **Waiting**: it works, and something that it needs has not come | Blue, two short, while it lasts | None | None |

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use oxiflipper_ports::{self as ports, Barred, Limits, Region, Tuning, Untuned, Used};
+use oxiflipper_ports::{self as ports, Antenna, Barred, Limits, Region, Tuning, Untuned, Used};
 
 use crate::{Clock, Ear, Emitter};
 
@@ -16,27 +16,34 @@ pub struct Radio {
     now: Rc<Now>,
 }
 
+/// How loud it is at a frequency, in tenths of a dBm.
+type Remote = Box<dyn Fn(u32) -> i16>;
+
 #[derive(Default)]
 struct Now {
     frequency: Cell<Option<u32>>,
     barred: Cell<Option<Barred>>,
     untuned: Cell<Option<Untuned>>,
+    /// Somebody who sends all the time, and how loud that is at each frequency.
+    remote: RefCell<Option<Remote>>,
+    has_module: Cell<bool>,
+    is_outside: Cell<bool>,
 }
 
 #[derive(Clone)]
-struct Loudness(Rc<Cell<i16>>);
+struct Loudness {
+    strength: Rc<Cell<i16>>,
+    now: Rc<Now>,
+}
 
 impl Radio {
     /// In tenths of a dBm, when nobody sends.
     pub const NOISE: i16 = -1000;
 
     pub(crate) fn new(clock: Clock) -> Self {
-        Self {
-            ear: Ear::new(),
-            emitter: Emitter::new(clock),
-            loudness: Loudness(Rc::new(Cell::new(Self::NOISE))),
-            now: Rc::default(),
-        }
+        let now = Rc::<Now>::default();
+        let loudness = Loudness { strength: Rc::new(Cell::new(Self::NOISE)), now: now.clone() };
+        Self { ear: Ear::new(), emitter: Emitter::new(clock), loudness, now }
     }
 
     /// Where it was tuned to last, in hertz.
@@ -46,7 +53,17 @@ impl Radio {
 
     /// How loud it is from now on, in tenths of a dBm.
     pub fn set_strength(&self, strength: i16) {
-        self.loudness.0.set(strength);
+        self.loudness.strength.set(strength);
+    }
+
+    /// A remote that is held beside it. It says how loud that is where the radio is tuned to.
+    pub fn hold(&self, remote: Option<Remote>) {
+        *self.now.remote.borrow_mut() = remote;
+    }
+
+    /// Whether there is a radio outside from now on.
+    pub fn set_module(&self, has_module: bool) {
+        self.now.has_module.set(has_module);
     }
 
     /// Why it may not send from now on.
@@ -65,8 +82,15 @@ impl ports::Radio for Radio {
         assert!(!self.ear.is_listening() && !self.emitter.is_sending(), "it is in use");
         assert!(!to.registers.is_empty(), "it does not know how to listen");
         self.now.untuned.get().map_or(Ok(()), Err)?;
+        let is_outside = match to.from {
+            Antenna::Automatic => self.now.has_module.get(),
+            Antenna::Inside => false,
+            Antenna::Outside if self.now.has_module.get() => true,
+            Antenna::Outside => return Err(Untuned::NoModule),
+        };
+        self.now.is_outside.set(is_outside);
         self.now.frequency.set(Some(to.hertz));
-        Ok(if to.from == ports::Antenna::Outside { Used::Outside } else { Used::Inside })
+        Ok(if is_outside { Used::Outside } else { Used::Inside })
     }
 
     fn may_send(&self, _: u32, _: Limits) -> Result<(), Barred> {
@@ -81,13 +105,20 @@ impl ports::Radio for Radio {
         (&mut self.ear, &mut self.loudness)
     }
 
+    fn has_module(&mut self) -> bool {
+        self.now.has_module.get()
+    }
+
     fn emitter(&mut self) -> &mut dyn ports::Emitter {
         &mut self.emitter
     }
 }
 
 impl ports::Meter for Loudness {
-    fn strength(&mut self) -> i16 {
-        self.0.get()
+    fn strength(&mut self) -> Option<i16> {
+        let remote = self.now.remote.borrow();
+        let held = remote.as_ref().zip(self.now.frequency.get()).map(|(remote, frequency)| remote(frequency));
+        let is_there = !self.now.is_outside.get() || self.now.has_module.get();
+        is_there.then(|| held.unwrap_or(self.strength.get()))
     }
 }

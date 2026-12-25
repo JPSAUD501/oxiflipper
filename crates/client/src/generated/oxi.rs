@@ -379,6 +379,23 @@ pub struct SubghzSignal {
     pub milliseconds: u32,
     #[prost(uint32, tag = "14")]
     pub pulses: u32,
+    /// Where it was heard, when a GPS said so.
+    #[prost(message, optional, tag = "15")]
+    pub place: ::core::option::Option<SubghzPlace>,
+}
+/// A place on the ground, in millionths of a degree.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzPlace {
+    /// To the north, unless `is_south`.
+    #[prost(uint32, tag = "1")]
+    pub latitude: u32,
+    #[prost(bool, tag = "2")]
+    pub is_south: bool,
+    /// To the east, unless `is_west`.
+    #[prost(uint32, tag = "3")]
+    pub longitude: u32,
+    #[prost(bool, tag = "4")]
+    pub is_west: bool,
 }
 /// Listens until it hears a remote that it knows, and says what that is. Ask the person to press the key of the remote a
 /// few times, close to the Flipper.
@@ -508,6 +525,81 @@ pub struct SubghzFrequenciesResult {
     /// Those of the firmware are there too.
     #[prost(bool, tag = "3")]
     pub has_ours: bool,
+}
+/// Finds the frequency of a remote. Ask the person to hold its key down, close to the Flipper. The frequency is what
+/// "subghz.listen" takes to hear what the remote says.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzFind {
+    /// For how long, up to 120. 0 for 30.
+    #[prost(uint32, tag = "1")]
+    pub seconds: u32,
+    /// How weak a signal may be and still count, in dBm under zero: 80 is -80 dBm. 0 for what the person has set, and else
+    /// from 60 to 97.
+    #[prost(uint32, tag = "2")]
+    pub weakest: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzFindResult {
+    /// In hertz. 0 when nothing was strong enough.
+    #[prost(uint32, tag = "1")]
+    pub frequency: u32,
+    /// How strong it was, in dBm under zero.
+    #[prost(uint32, tag = "2")]
+    pub strength: u32,
+}
+/// Sends again each signal that it hears, for a remote that is too far from its gate. It opens a screen that says so, and
+/// goes on until its time is up, somebody stops it or the person presses Back. The limits of the region hold.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzRepeat {
+    /// As in "subghz.listen", and the next one too.
+    #[prost(uint32, tag = "1")]
+    pub frequency: u32,
+    #[prost(string, tag = "2")]
+    pub modulation: ::prost::alloc::string::String,
+    /// How often each signal goes out, up to 100. 0 for what the person has set.
+    #[prost(uint32, tag = "3")]
+    pub times: u32,
+    /// For how long. 0 until it is stopped.
+    #[prost(uint32, tag = "4")]
+    pub seconds: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzRepeatResult {
+    /// How many signals went out, each counted as often as it was sent.
+    #[prost(uint32, tag = "1")]
+    pub sent: u32,
+}
+/// Says how the radio outside, the GPS and the region are. With a GPS that is on it takes a few seconds, because it looks
+/// for a place.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzStatus {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzStatusResult {
+    /// Which radio the person chose: "automatic", "inside" or "outside".
+    #[prost(string, tag = "1")]
+    pub module: ::prost::alloc::string::String,
+    /// A radio outside answers.
+    #[prost(bool, tag = "2")]
+    pub has_module: bool,
+    /// "off", "automatic", or how fast it speaks.
+    #[prost(string, tag = "3")]
+    pub gps: ::prost::alloc::string::String,
+    /// The GPS says something that makes sense.
+    #[prost(bool, tag = "4")]
+    pub gps_answers: bool,
+    #[prost(uint32, tag = "5")]
+    pub satellites: u32,
+    /// Nothing while it does not know.
+    #[prost(message, optional, tag = "6")]
+    pub place: ::core::option::Option<SubghzPlace>,
+    /// In UTC, such as 133005 for 13:30:05.
+    #[prost(bool, tag = "7")]
+    pub has_time: bool,
+    #[prost(uint32, tag = "8")]
+    pub time: u32,
+    /// Such as "BR". Empty when nobody told the Flipper where it is, and then it only sends when the person allowed that.
+    #[prost(string, tag = "9")]
+    pub country: ::prost::alloc::string::String,
 }
 /// Reads the tag that is on the back of the device.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -642,7 +734,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 30, 31, 32, 33, 34, 35, 36"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 30, 31, 32, 33, 34, 35, 36, 310, 311, 312"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -694,6 +786,12 @@ pub mod request {
         SubghzDecode(super::SubghzDecode),
         #[prost(message, tag = "36")]
         SubghzFrequencies(super::SubghzFrequencies),
+        #[prost(message, tag = "310")]
+        SubghzFind(super::SubghzFind),
+        #[prost(message, tag = "311")]
+        SubghzRepeat(super::SubghzRepeat),
+        #[prost(message, tag = "312")]
+        SubghzStatus(super::SubghzStatus),
     }
 }
 /// An answer has the name and the number of its request. A request that starts a job is answered with `job`.
@@ -1024,7 +1122,7 @@ pub struct Job {
 pub mod job {
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Found {
-        #[prost(oneof = "found::Result", tags = "13, 14, 15, 30, 31, 32, 33, 34, 35, 36")]
+        #[prost(oneof = "found::Result", tags = "13, 14, 15, 30, 31, 32, 33, 34, 35, 36, 310, 311, 312")]
         pub result: ::core::option::Option<found::Result>,
     }
     /// Nested message and enum types in `Found`.
@@ -1051,6 +1149,12 @@ pub mod job {
             SubghzDecode(super::super::SubghzDecodeResult),
             #[prost(message, tag = "36")]
             SubghzFrequencies(super::super::SubghzFrequenciesResult),
+            #[prost(message, tag = "310")]
+            SubghzFind(super::super::SubghzFindResult),
+            #[prost(message, tag = "311")]
+            SubghzRepeat(super::super::SubghzRepeatResult),
+            #[prost(message, tag = "312")]
+            SubghzStatus(super::super::SubghzStatusResult),
         }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

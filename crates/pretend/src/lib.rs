@@ -25,6 +25,7 @@
 mod air;
 mod card;
 mod clock;
+mod gps;
 mod radio;
 mod tasks;
 mod things;
@@ -32,6 +33,7 @@ mod things;
 pub use air::{Ear, Emitter, Play};
 pub use card::Card;
 pub use clock::Clock;
+pub use gps::Gps;
 pub use radio::Radio;
 pub use tasks::{Pause, Tasks, run};
 pub use things::{Battery, Person, Random, Said, Store};
@@ -44,6 +46,7 @@ pub struct Device {
     pub ear: Ear,
     pub emitter: Emitter,
     pub radio: Radio,
+    pub gps: Gps,
     pub store: Store,
     pub random: Random,
     pub person: Person,
@@ -58,6 +61,7 @@ impl Device {
             ear: Ear::new(),
             emitter: Emitter::new(clock.clone()),
             radio: Radio::new(clock.clone()),
+            gps: Gps::default(),
             store: Store::new(),
             random: Random::new(),
             person: Person::new(),

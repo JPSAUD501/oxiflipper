@@ -10,7 +10,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Step};
 
-use crate::{About, Counter, Kind, Options, Problem, Screen, Subghz, Typing, words};
+use crate::{About, Counter, Kind, Options, Problem, Screen, Sheet, Subghz, words};
 
 const TYPE_IT: Both = Both("Type it", "Digitar");
 const IN_USE: Both = Both("Name in use", "Nome em uso");
@@ -37,6 +37,8 @@ pub(crate) struct Naming {
     pub taken: Option<u8>,
     /// Has room for all that the keyboard takes, with an accent on each letter.
     pub name: Text<{ LONGEST * 2 }>,
+    /// For a name that is typed.
+    pub keyboard: Option<Keyboard>,
 }
 
 /// A row of the names.
@@ -56,12 +58,47 @@ pub(crate) fn moment(when: Stamp) -> Line {
 
 impl Subghz {
     pub(crate) fn go_names(&mut self, about: About) -> Step {
-        self.naming = Naming::default();
+        self.sheet = Sheet::Naming(Naming::default());
         self.go(Screen::Names(about))
     }
 
+    /// Which of the proposed names are taken. None until somebody looked.
+    pub(crate) fn taken(&self) -> Option<u8> {
+        self.sheet.naming().and_then(|naming| naming.taken)
+    }
+
+    pub(crate) fn set_taken(&mut self, taken: u8) {
+        if let Some(naming) = self.sheet.naming_mut() {
+            naming.taken = Some(taken);
+        }
+    }
+
+    pub(crate) fn look_for_names_again(&mut self) {
+        if let Some(naming) = self.sheet.naming_mut() {
+            naming.taken = None;
+        }
+    }
+
+    /// The name that was chosen.
+    pub(crate) fn chosen_name(&self) -> &str {
+        self.sheet.naming().map_or("", |naming| naming.name.as_str())
+    }
+
+    fn choose_name(&mut self, about: About, name: &str) -> Step {
+        if let Some(naming) = self.sheet.naming_mut() {
+            naming.name = Text::of(name);
+        }
+        self.go(Screen::Saving(about))
+    }
+
+    fn give_keyboard(&mut self) {
+        if let Some(naming) = self.sheet.naming_mut() {
+            naming.keyboard = Some(Keyboard::new(Alphabet::File, LONGEST));
+        }
+    }
+
     pub(crate) fn names(&self, about: About) -> impl Iterator<Item = Wanted> + use<> {
-        let taken = self.naming.taken.unwrap_or(0);
+        let taken = self.taken().unwrap_or(0);
         let proposed = (0..PROPOSED.len()).filter(move |at| taken & 1 << at == 0).map(Wanted::Proposed);
         // Nothing says yet when it came.
         let has_moment = self.opened.is_some() && self.opened_of == Some((about, self.of_heard(about)));
@@ -91,12 +128,9 @@ impl Subghz {
         let Screen::Names(about) = self.screen() else { return self.type_on(touch, true, around) };
         let Some(wanted) = self.names(about).nth(self.row()) else { return Change::Stay.into() };
         match self.wanted(wanted, around.settings().language) {
-            Some(name) => {
-                self.naming.name = Text::of(name.as_str());
-                self.go(Screen::Saving(about))
-            }
+            Some(name) => self.choose_name(about, name.as_str()),
             None => {
-                self.typing = Some(Typing::Letters(Keyboard::new(Alphabet::File, LONGEST)));
+                self.give_keyboard();
                 self.go(Screen::TypeName(about))
             }
         }
@@ -104,14 +138,14 @@ impl Subghz {
 
     pub(crate) fn type_on(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
         let screen = self.screen();
-        let Some(Typing::Letters(keyboard)) = &mut self.typing else { return self.leave() };
+        let Some(keyboard) = self.sheet.keyboard_mut() else { return self.leave() };
         match keyboard.touch(touch, is_ok, around.settings().turn, around.now) {
             Typed::Going => Change::Moved.into(),
             Typed::Left => self.leave(),
             Typed::Saved => match screen {
                 Screen::TypeName(about) => {
-                    self.naming.name = Text::of(keyboard.text());
-                    self.go(Screen::Saving(about))
+                    let name = Line::of(keyboard.text());
+                    self.choose_name(about, name.as_str())
                 }
                 _ => match self.typed_counter() {
                     Some(number) if self.is_far(number) => self.go(Screen::FarAhead),
@@ -123,8 +157,7 @@ impl Subghz {
     }
 
     pub(crate) fn typed_counter(&self) -> Option<u32> {
-        let Some(Typing::Letters(keyboard)) = &self.typing else { return None };
-        u32::from_str_radix(keyboard.text(), 16).ok()
+        u32::from_str_radix(self.sheet.keyboard()?.text(), 16).ok()
     }
 
     fn is_far(&self, number: u32) -> bool {
@@ -137,9 +170,9 @@ impl Subghz {
         self.way.pop();
         if self.screen() != Screen::TypeName(about) {
             self.way.push(crate::Place::new(Screen::TypeName(about)));
-            self.typing = Some(Typing::Letters(Keyboard::new(Alphabet::File, LONGEST)));
+            self.give_keyboard();
         }
-        if let Some(Typing::Letters(keyboard)) = &mut self.typing {
+        if let Some(keyboard) = self.sheet.keyboard_mut() {
             keyboard.offer(name.as_str());
         }
         Change::Corrected.into()
@@ -151,15 +184,15 @@ impl Subghz {
             return self.fail_instead(Problem::file(words::NOT_SAVED, code).again(Screen::Saving(about)));
         }
         if about == About::Heard {
-            self.rows.save(self.heard, self.naming.name.as_str());
+            let name = Line::of(self.chosen_name());
+            self.rows.save(self.heard, name.as_str());
         }
-        self.folder.is_read = false;
         self.way.replace(Screen::Saved);
         Change::Opened.into()
     }
 
     pub(crate) fn show_name(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let name = Name(self.naming.name.as_str());
+        let name = Name(self.chosen_name());
         match self.screen() {
             Screen::Names(about) => {
                 let save = Action::press(sight.say(words::SAVE)).commits();
@@ -203,7 +236,7 @@ impl Subghz {
         to: &mut Shown<'_>,
         sight: &Sight<'_, Options>,
     ) {
-        let Some(Typing::Letters(keyboard)) = &self.typing else { return };
+        let Some(keyboard) = self.sheet.keyboard() else { return };
         let words = Commands {
             save: sight.say(words::SAVE),
             space: sight.say(SPACE),

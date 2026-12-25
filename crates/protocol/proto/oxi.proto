@@ -54,6 +54,10 @@ message Request {
     SubghzRecord subghz_record = 34;
     SubghzDecode subghz_decode = 35;
     SubghzFrequencies subghz_frequencies = 36;
+
+    SubghzFind subghz_find = 310;
+    SubghzRepeat subghz_repeat = 311;
+    SubghzStatus subghz_status = 312;
   }
 }
 
@@ -230,6 +234,10 @@ message Job {
       SubghzRecordResult subghz_record = 34;
       SubghzDecodeResult subghz_decode = 35;
       SubghzFrequenciesResult subghz_frequencies = 36;
+
+      SubghzFindResult subghz_find = 310;
+      SubghzRepeatResult subghz_repeat = 311;
+      SubghzStatusResult subghz_status = 312;
     }
   }
 

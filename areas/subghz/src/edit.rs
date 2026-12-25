@@ -14,9 +14,10 @@ use oxiflipper_subghz::Protocol;
 use oxiflipper_ui::{Around, Both, Change, Errand, Route, Shown, Sight, Step, Target, Thing, words::common};
 
 use crate::{
-    About, Counter, FOLDER, Kind, Modulation, Opened, Options, Problem, Screen, Subghz, Typing,
+    About, Counter, FOLDER, Kind, Opened, Options, Problem, Screen, Sheet, Subghz,
     facts::{self, Value},
     listen::long,
+    position::coordinates,
     record::seconds,
     words,
 };
@@ -25,6 +26,7 @@ const BUTTONS: Both = Both("Buttons", "Botões");
 const RENAME: Both = Both("Rename", "Renomear");
 const FAVORITE: Both = Both("Favorite", "Favorito");
 const MOVE_TO: Both = Both("Move to", "Levar para");
+const WHERE: Both = Both("Where", "Onde");
 const NOW: Both = Both("Now", "Agora");
 const MOVES: Both = Both("Moves", "Anda");
 const AS_USUAL: Both = Both("As usual", "Normal");
@@ -36,6 +38,7 @@ pub(crate) enum Edit {
     WhatIsIt,
     Buttons,
     Counter,
+    Where,
     Rename,
     Favorite,
     MoveTo,
@@ -150,10 +153,12 @@ impl Subghz {
         let is_recording = self.facts().is_some_and(|opened| matches!(opened.kind, Kind::Recording { .. }));
         let is_from_details = self.way.back().any(|place| place.screen == Screen::Details(about));
         let has_counter = self.counter().is_some() && self.kind().is_some_and(Protocol::can_be_sent);
+        let has_place = self.facts().is_some_and(|opened| opened.place.is_some()) || self.radio.watching.gps.is_some();
         let all = [
             (Edit::WhatIsIt, is_file && is_recording),
             (Edit::Buttons, is_file && self.has_buttons()),
             (Edit::Counter, is_file && has_counter),
+            (Edit::Where, has_place),
             (Edit::Rename, is_file),
             (Edit::Favorite, is_file),
             (Edit::MoveTo, is_file),
@@ -177,6 +182,7 @@ impl Subghz {
                 Some(Edit::WhatIsIt) => self.go(Screen::Decode { is_on: true }),
                 Some(Edit::Buttons) => self.go(Screen::Buttons),
                 Some(Edit::Counter) => self.go(Screen::Counter),
+                Some(Edit::Where) => self.go(Screen::Position(about)),
                 Some(Edit::Rename) => self.goes(Errand::Name),
                 Some(Edit::MoveTo) => self.goes(Errand::Place),
                 Some(Edit::Delete) => self.goes(Errand::Delete),
@@ -206,7 +212,7 @@ impl Subghz {
                 let count = lengths[0];
                 let text = Value::from_format(format_args!("{counter:0count$X}"));
                 let keyboard = Keyboard::new(Alphabet::Hex, count).with_lengths(lengths).with_text(text.as_str());
-                self.typing = keyboard.map(Typing::Letters);
+                self.sheet = keyboard.map_or(Sheet::Nothing, Sheet::Counter);
                 self.go(Screen::TypeCounter)
             }
             Screen::Counter if self.ways().len() > 1 => {
@@ -319,6 +325,7 @@ impl Subghz {
                 Edit::WhatIsIt => of(words::WHAT_IS_IT),
                 Edit::Buttons => of(BUTTONS),
                 Edit::Counter => of(words::COUNTER),
+                Edit::Where => of(WHERE),
                 Edit::Rename => of(RENAME),
                 Edit::Favorite => Row::new(sight.say(FAVORITE), Action::press(sight.say(common::CHANGE)))
                     .detail(Detail::Switch(is_favorite)),
@@ -384,9 +391,11 @@ impl Subghz {
                 tell(Both("Pulses", "Pulsos"), number(*pulses));
             }
         }
-        tell(words::FREQUENCY, Value::of(long(opened.radio.frequency).as_str()));
-        let modulation = Modulation::of(&opened.radio.preset);
-        tell(words::MODULATION, Value::of(modulation.map_or("CUSTOM", oxiflipper_ui::Choice::key)));
+        tell(words::FREQUENCY, Value::of(long(opened.frequency).as_str()));
+        tell(words::MODULATION, Value::of(opened.modulation.map_or("CUSTOM", oxiflipper_ui::Choice::key)));
+        if let Some(place) = opened.place {
+            tell(WHERE, coordinates(place));
+        }
         let Stamp { year, month, day, hour, minute, second } = opened.when;
         let when = format_args!("{year}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}");
         tell(Both("Heard", "Ouvido"), Value::from_format(when));

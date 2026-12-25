@@ -3,10 +3,12 @@
 //! What the screens want done, and what comes of it.
 
 use oxiflipper_design::{Line, Text};
-use oxiflipper_ports::{Antenna, Barred, Limits, Region};
+use oxiflipper_files::Decimal;
+use oxiflipper_gps::{self as gps, Time};
+use oxiflipper_ports::{Antenna, Barred, Limits, Region, SerialPins};
 use oxiflipper_protocol::oxi::{Effect, SubghzFrequency};
 use oxiflipper_storage::Stamp;
-use oxiflipper_subghz::{Code, Key, Name, Protocol, Radio, Secret, Selection, Step, Strength};
+use oxiflipper_subghz::{self as subghz, Code, Key, Name, Protocol, Radio, Secret, Selection, Step, Strength};
 
 use crate::{Modulation, Module, Options, Repeats, WhenFull};
 
@@ -18,6 +20,16 @@ pub type Inside = Text<64>;
 pub enum Work {
     /// Keeps what it hears in [`Held`](crate::Held), and gives each one as [`Found::Heard`].
     Listen(Listening),
+    /// Reads what the last listening heard back into [`Held`](crate::Held), and gives each one as [`Found::Heard`].
+    Recall,
+    /// What the last time left without a name, as [`Found::Waiting`].
+    LookBack,
+    /// Goes through the frequencies until the strongest one rests, which is [`Found::Frequency`].
+    Find(Finding),
+    /// Sends again what it hears. No other work sends without a key for each signal.
+    Repeat(Repeating),
+    /// Says once a second where the device is and whether the radio outside answers.
+    Watch(Watching),
     /// Writes what it hears to the draft as it comes.
     Record(Recording),
     /// The same into a new file, for so many seconds.
@@ -85,6 +97,7 @@ pub struct Listening {
     pub repeats: Repeats,
     pub when_full: WhenFull,
     pub saves_all: bool,
+    pub gps: Option<Serial>,
     /// It is over with the first remote, which it also gives as [`Found::Opened`].
     pub ends_with_first: bool,
 }
@@ -93,6 +106,65 @@ pub struct Listening {
 pub struct Recording {
     pub setting: Setting,
     pub above: Option<Strength>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Finding {
+    /// What is quieter does not count.
+    pub above: Strength,
+    pub antenna: Antenna,
+    /// None goes on until something is found.
+    pub seconds: Option<u32>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Repeating {
+    pub setting: Setting,
+    pub hop: Option<Strength>,
+    /// How often it sends each one, whole.
+    pub each: u32,
+    pub limits: Limits,
+    /// None goes on until it is stopped.
+    pub seconds: Option<u32>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Watching {
+    pub gps: Option<Serial>,
+    /// Whether to look for the radio outside.
+    pub looks_outside: bool,
+    /// It is over once it knows all that there is to know, and after so many seconds in any case.
+    pub seconds: Option<u32>,
+}
+
+/// Where the GPS speaks.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Serial {
+    pub pins: SerialPins,
+    /// None looks for it.
+    pub speed: Option<u32>,
+}
+
+/// A place on the ground, in millionths of a degree.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Where {
+    pub latitude: i32,
+    pub longitude: i32,
+}
+
+/// How it goes with the GPS.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Sky {
+    /// Nothing that makes sense came yet.
+    Looking,
+    /// Nor did it at any speed.
+    NoAnswer,
+    Speaks {
+        /// None while it sees too few satellites.
+        place: Option<Where>,
+        satellites: Option<u8>,
+        time: Option<Time>,
+    },
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -173,20 +245,27 @@ impl oxiflipper_ui::Work for Work {
         match self {
             Self::Decode { .. }
             | Self::Open { .. }
+            | Self::Recall
+            | Self::LookBack
+            | Self::Watch(_)
             | Self::LookForNames
             | Self::List { .. }
             | Self::ReadRegion
             | Self::ReadLists => Effect::Reads,
-            Self::Listen(_) | Self::Record(_) => Effect::Listens,
+            Self::Listen(_) | Self::Record(_) | Self::Find(_) => Effect::Listens,
             Self::Save { .. } | Self::Make { .. } | Self::RecordTo { .. } | Self::ChangeLists(_) => Effect::Changes,
             Self::Change { .. } => Effect::Replaces,
-            Self::Send(_) => Effect::Sends,
+            Self::Send(_) | Self::Repeat(_) => Effect::Sends,
         }
     }
 
     fn name(&self) -> &'static str {
         match self {
             Self::Listen(_) => "subghz.listen",
+            Self::Recall | Self::LookBack => "subghz.heard",
+            Self::Find(_) => "subghz.find",
+            Self::Repeat(_) => "subghz.repeat",
+            Self::Watch(_) => "subghz.status",
             Self::Record(_) | Self::RecordTo { .. } => "subghz.record",
             Self::Decode { .. } => "subghz.decode",
             Self::Open { .. } => "subghz.facts",
@@ -209,8 +288,27 @@ pub enum Found {
     Forgotten(u8),
     /// There is no room for another one.
     Full,
+    /// How many the last listening heard that nobody saved, and whether a recording has no name yet.
+    Waiting {
+        heard: u8,
+        has_recording: bool,
+    },
+    /// How loud it was in one round over the frequencies, and what is strong enough to be it.
+    Near {
+        strength: Strength,
+        now: Option<Strongest>,
+    },
+    /// It rests, so this is it.
+    Frequency(Strongest),
+    /// What the repeater heard goes out from now on, or that is over.
+    Repeats(bool),
+    Sky(Sky),
+    /// Whether a radio outside answers.
+    HasModule(bool),
     /// Which radio it is. Only said for the one outside.
     IsOutside,
+    /// The radio outside is gone, and the one inside goes on.
+    IsInside,
     /// How loud it is, ten times each second, and how much is recorded, in tenths of a second.
     Louder {
         strength: Strength,
@@ -238,6 +336,13 @@ pub enum Found {
     /// None when nobody told the device where it is.
     Region(Option<Region>),
     Lists(Lists),
+}
+
+/// A frequency, and how strong it was there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Strongest {
+    pub hertz: u32,
+    pub strength: Strength,
 }
 
 /// Where a file stops making sense.
@@ -269,9 +374,11 @@ pub struct Heard {
     pub protocol: Option<Protocol>,
     /// What tells it from the others of its kind: the last four digits of its serial or of its code.
     pub tail: u16,
-    /// Whose key opened it, when the kind alone says little.
+    /// Whose key opened it, when the kind alone says little. Of one that is saved it is the name.
     pub maker: Option<Name>,
     pub strength: Strength,
+    pub times: u8,
+    pub is_saved: bool,
     /// The one that is there was pressed again.
     pub is_again: bool,
 }
@@ -279,7 +386,11 @@ pub struct Heard {
 /// All that a screen says about a signal.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Opened {
-    pub radio: Radio,
+    pub frequency: u32,
+    /// None for one that was made for a file.
+    pub modulation: Option<Modulation>,
+    /// Where it was heard.
+    pub place: Option<Where>,
     pub kind: Kind,
     /// When it came, or when its file was written.
     pub when: Stamp,
@@ -343,6 +454,50 @@ impl Lists {
     }
 }
 
+impl Where {
+    /// None for numbers that are on no map.
+    fn new(Decimal(latitude): Decimal, Decimal(longitude): Decimal) -> Option<Self> {
+        let is_there = latitude.unsigned_abs() <= 90_000_000 && longitude.unsigned_abs() <= 180_000_000;
+        is_there.then_some(Self { latitude: latitude as i32, longitude: longitude as i32 })
+    }
+
+    pub(crate) fn of_file(position: subghz::Position) -> Option<Self> {
+        Self::new(position.latitude, position.longitude)
+    }
+
+    pub(crate) fn of_gps(position: gps::Position) -> Option<Self> {
+        Self::new(position.latitude, position.longitude)
+    }
+
+    pub(crate) fn in_file(self) -> subghz::Position {
+        subghz::Position { latitude: Decimal(self.latitude.into()), longitude: Decimal(self.longitude.into()) }
+    }
+
+    pub(crate) fn way_to(self, there: Self) -> gps::Way {
+        let position = |place: Self| gps::Position {
+            latitude: Decimal(place.latitude.into()),
+            longitude: Decimal(place.longitude.into()),
+        };
+        position(self).way_to(&position(there))
+    }
+}
+
+impl Sky {
+    pub(crate) const fn place(&self) -> Option<Where> {
+        match self {
+            Self::Speaks { place, .. } => *place,
+            Self::Looking | Self::NoAnswer => None,
+        }
+    }
+}
+
+impl Opened {
+    pub(crate) fn new(radio: &Radio, kind: Kind, when: Stamp) -> Self {
+        let place = radio.position.and_then(Where::of_file);
+        Self { frequency: radio.frequency, modulation: Modulation::of(&radio.preset), place, kind, when }
+    }
+}
+
 impl Setting {
     pub(crate) fn of(options: &Options) -> Self {
         Self {
@@ -364,14 +519,23 @@ impl Listening {
             repeats: options.repeats,
             when_full: options.when_full,
             saves_all: options.save_all,
+            gps: options.serial(),
             ends_with_first: false,
         }
     }
 }
 
-impl Recording {
+impl Finding {
     pub(crate) fn of(options: &Options) -> Self {
-        Self { setting: Setting::of(options), above: options.above.strength() }
+        let above = Strength(options.find_above.get() as i16 * 10);
+        Self { above, antenna: options.module.antenna(), seconds: None }
+    }
+}
+
+impl Watching {
+    pub(crate) fn of(options: &Options) -> Self {
+        // On Automatic nothing is missing without one.
+        Self { gps: options.serial(), looks_outside: options.module == Module::Outside, seconds: None }
     }
 }
 

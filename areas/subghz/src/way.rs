@@ -87,6 +87,24 @@ pub(crate) enum Screen {
 
     Folder,
 
+    /// Looks for a frequency, or shows the one that was found.
+    Analyzer {
+        is_on: bool,
+    },
+    /// The frequencies that were found before.
+    Others,
+    FinderOptions,
+
+    Repeater {
+        is_on: bool,
+    },
+    RepeaterOptions,
+    /// What the repeater sent again.
+    Repeated,
+
+    /// Where it was heard, and where the device is.
+    Position(About),
+
     Options,
     Ignore,
     Frequency(For),
@@ -117,7 +135,11 @@ impl Screen {
     pub(crate) const fn about(self) -> Option<About> {
         match self {
             Self::Found | Self::Removed => Some(About::Heard),
-            Self::Names(about) | Self::TypeName(about) | Self::Details(about) | Self::Edit(about) => Some(about),
+            Self::Names(about)
+            | Self::TypeName(about)
+            | Self::Details(about)
+            | Self::Edit(about)
+            | Self::Position(about) => Some(about),
             Self::Gate
             | Self::Buttons
             | Self::Counter

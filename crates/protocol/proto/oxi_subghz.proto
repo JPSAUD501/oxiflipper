@@ -32,6 +32,18 @@ message SubghzSignal {
   // How long a recording is, and how much is in it.
   uint32 milliseconds = 13;
   uint32 pulses = 14;
+  // Where it was heard, when a GPS said so.
+  SubghzPlace place = 15;
+}
+
+// A place on the ground, in millionths of a degree.
+message SubghzPlace {
+  // To the north, unless `is_south`.
+  uint32 latitude = 1;
+  bool is_south = 2;
+  // To the east, unless `is_west`.
+  uint32 longitude = 3;
+  bool is_west = 4;
 }
 
 // Listens until it hears a remote that it knows, and says what that is. Ask the person to press the key of the remote a
@@ -137,4 +149,65 @@ message SubghzFrequenciesResult {
   repeated SubghzFrequency hopping = 2 [(size) = {items: 16}];
   // Those of the firmware are there too.
   bool has_ours = 3;
+}
+
+// Finds the frequency of a remote. Ask the person to hold its key down, close to the Flipper. The frequency is what
+// "subghz.listen" takes to hear what the remote says.
+message SubghzFind {
+  option (operation) = {effect: LISTENS, is_job: true, longest_ms: 130000, tool: LISTEN, is_planned: true};
+  // For how long, up to 120. 0 for 30.
+  uint32 seconds = 1;
+  // How weak a signal may be and still count, in dBm under zero: 80 is -80 dBm. 0 for what the person has set, and else
+  // from 60 to 97.
+  uint32 weakest = 2;
+}
+
+message SubghzFindResult {
+  // In hertz. 0 when nothing was strong enough.
+  uint32 frequency = 1;
+  // How strong it was, in dBm under zero.
+  uint32 strength = 2;
+}
+
+// Sends again each signal that it hears, for a remote that is too far from its gate. It opens a screen that says so, and
+// goes on until its time is up, somebody stops it or the person presses Back. The limits of the region hold.
+message SubghzRepeat {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 86400000, tool: SEND, is_planned: true};
+  // As in "subghz.listen", and the next one too.
+  uint32 frequency = 1;
+  string modulation = 2 [(size) = {bytes: 16}];
+  // How often each signal goes out, up to 100. 0 for what the person has set.
+  uint32 times = 3;
+  // For how long. 0 until it is stopped.
+  uint32 seconds = 4;
+}
+
+message SubghzRepeatResult {
+  // How many signals went out, each counted as often as it was sent.
+  uint32 sent = 1;
+}
+
+// Says how the radio outside, the GPS and the region are. With a GPS that is on it takes a few seconds, because it looks
+// for a place.
+message SubghzStatus {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 30000, tool: FILES_READ, is_planned: true};
+}
+
+message SubghzStatusResult {
+  // Which radio the person chose: "automatic", "inside" or "outside".
+  string module = 1 [(size) = {bytes: 16}];
+  // A radio outside answers.
+  bool has_module = 2;
+  // "off", "automatic", or how fast it speaks.
+  string gps = 3 [(size) = {bytes: 16}];
+  // The GPS says something that makes sense.
+  bool gps_answers = 4;
+  uint32 satellites = 5;
+  // Nothing while it does not know.
+  SubghzPlace place = 6;
+  // In UTC, such as 133005 for 13:30:05.
+  bool has_time = 7;
+  uint32 time = 8;
+  // Such as "BR". Empty when nobody told the Flipper where it is, and then it only sends when the person allowed that.
+  string country = 9 [(size) = {bytes: 2}];
 }

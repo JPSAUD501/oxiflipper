@@ -7,6 +7,9 @@ use oxiflipper_ui::Both;
 pub const SIGNALS: Both = Both("Signals", "Sinais");
 pub const LISTEN: Both = Both("Listen", "Ouvir");
 pub const RECORD: Both = Both("Record", "Gravar");
+pub const FIND: Both = Both("Find", "Procurar");
+pub const REPEATER: Both = Both("Repeater", "Repetidor");
+pub const HEARD: Both = Both("Heard", "Ouvidos");
 pub const SAVED_ONES: Both = Both("Saved", "Salvos");
 pub const RADIO: Both = Both("Sub-GHz", "Sub-GHz");
 
@@ -27,6 +30,8 @@ pub const SAVE_ALL: Both = Both("Save all", "Salvar tudo");
 pub const SOUND: Both = Both("Sound", "Som");
 pub const ABOVE: Both = Both("Above", "Acima de");
 pub const ALL_OF_IT: Both = Both("All", "Tudo");
+pub const TELL_BY: Both = Both("Tell me by", "Avisar por");
+pub const EACH_FOR: Both = Both("Each for", "Cada um");
 pub const OFF: Both = Both("Off", "Não");
 
 pub const OUTSIDE_RADIO: Both = Both("Outside radio", "Rádio externo");
@@ -85,6 +90,7 @@ pub const NO_KEYS: Both = Both("Its maker needs the SD card", "Este fabricante p
 pub const DID_NOT_START: Both = Both("The radio did not start", "O rádio não ligou");
 pub const OUT_OF_REACH: Both = Both("Out of reach", "Fora do alcance");
 pub const OFF_AND_ON: Both = Both("Turn it off and on", "Desligue e ligue");
+pub const NO_PLACE: Both = Both("No GPS signal yet", "Sem sinal do GPS");
 pub const NONE_YET: Both = Both("None yet", "Nenhum ainda");
 pub const NOTHING: Both = Both("", "");
 pub const BEGIN_WITH: Both = Both("Begin with", "Começar em");

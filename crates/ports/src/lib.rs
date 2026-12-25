@@ -19,6 +19,7 @@ mod card;
 mod clock;
 mod ear;
 mod emitter;
+mod gps;
 mod person;
 mod radio;
 mod settings;
@@ -29,6 +30,7 @@ pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Savin
 pub use clock::Clock;
 pub use ear::{Ear, Heard, Listening};
 pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
+pub use gps::{Gps, Receiving, SerialPins};
 pub use person::{Battery, Charge, Person, Random};
 pub use radio::{Antenna, Band, Barred, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
 pub use settings::{Settings, Store, Stored, Unkept};

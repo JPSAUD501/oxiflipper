@@ -102,7 +102,7 @@ impl Subghz {
             Sent::Nothing => {
                 let body = match &moves {
                     Some(moves) => moves.as_str(),
-                    None if sight.options.module == Module::Outside => sight.say(FROM_OUTSIDE),
+                    None if self.radio.module == Module::Outside => sight.say(FROM_OUTSIDE),
                     None if is_recording => sight.say(ONCE),
                     None => sight.say(WHILE_HELD),
                 };

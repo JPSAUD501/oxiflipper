@@ -6,7 +6,7 @@ use oxiflipper_subghz::{
     BinRaw, Code, Debounce, Extra, Maker, Name, Pace, Protocol, Radio, Receiver, Secret, Selection, Strength,
 };
 
-use crate::{Found, Heard, Modulation, Repeats, WhenFull, heard::Rows};
+use crate::{Found, Heard, Modulation, Of, Repeats, WhenFull, Where, heard::Rows};
 
 /// What was heard, whole, for the work that says, saves or sends it. The screen has the place of each.
 pub struct Held {
@@ -17,20 +17,74 @@ pub struct Held {
     bits: BinRaw,
     /// Where the last one went, from which the next goes on.
     last: usize,
+    /// The file of what was heard has these, and not those of a listening before.
+    pub(crate) is_on_card: bool,
+    /// How fast the GPS turned out to speak.
+    pub(crate) gps_speed: Option<u32>,
 }
 
-/// A [`Code`] with short numbers in the place of what many of them have.
+/// A [`Code`] with short numbers in the place of what many of them have. There are a hundred, so each byte counts.
 #[derive(Clone, Copy)]
 struct Item {
-    /// None for the bits of an unknown one.
-    protocol: Option<Protocol>,
-    bits: u16,
     key: u64,
     slim: Slim,
-    when: Stamp,
-    tuning: u8,
-    /// Whether it came from a recording and not from the air.
-    is_recorded: bool,
+    when: When,
+    /// None as [`Item::NOWHERE`].
+    place: Where,
+    /// The longest code has 176.
+    bits: u8,
+    /// None for the bits of an unknown one.
+    protocol: Option<Protocol>,
+    times: u8,
+    mark: Mark,
+}
+
+/// Its tuning in the lowest four bits, then the list that it is in, and whether it is saved.
+#[derive(Clone, Copy)]
+struct Mark(u8);
+
+impl Mark {
+    const SAVED: u8 = 1 << 6;
+
+    const fn new(tuning: u8, of: Of) -> Self {
+        Self(tuning & 0xF | (of as u8) << 4)
+    }
+
+    fn tuning(self) -> usize {
+        usize::from(self.0 & 0xF)
+    }
+
+    const fn is_of(self, of: Of) -> bool {
+        self.0 >> 4 & 3 == of as u8
+    }
+
+    const fn is_saved(self) -> bool {
+        self.0 & Self::SAVED != 0
+    }
+}
+
+/// A moment to the second, in 32 bits. What is after 2043 is in that year.
+#[derive(Clone, Copy)]
+pub(crate) struct When(pub u32);
+
+impl When {
+    pub fn of(when: Stamp) -> Self {
+        let year = u32::from(when.year.clamp(1980, 2043) - 1980);
+        let day = year << 9 | u32::from(when.month) << 5 | u32::from(when.day);
+        Self(day << 17 | u32::from(when.hour) << 12 | u32::from(when.minute) << 6 | u32::from(when.second))
+    }
+
+    pub fn stamp(self) -> Stamp {
+        let part = |from: u32, bits: u32| (self.0 >> from & ((1 << bits) - 1)) as u8;
+        Stamp {
+            year: 1980 + (self.0 >> 26) as u16,
+            month: part(22, 4),
+            day: part(17, 5),
+            hour: part(12, 5),
+            minute: part(6, 6),
+            second: part(0, 6),
+        }
+    }
 }
 
 /// An [`Extra`] whose maker is a number.
@@ -61,17 +115,44 @@ pub struct Moment {
     pub modulation: Modulation,
     pub strength: Strength,
     pub when: Stamp,
-    pub is_recorded: bool,
+    pub place: Option<Where>,
+    pub of: Of,
 }
 
 impl Item {
-    const fn new(moment: &Moment, tuning: u8) -> Self {
-        let Moment { when, is_recorded, .. } = *moment;
-        Self { protocol: None, bits: 0, key: 0, slim: Slim::None, when, tuning, is_recorded }
+    const NOWHERE: Where = Where { latitude: i32::MIN, longitude: i32::MIN };
+
+    fn new(moment: &Moment, tuning: u8) -> Self {
+        Self {
+            key: 0,
+            slim: Slim::None,
+            when: When::of(moment.when),
+            place: moment.place.unwrap_or(Self::NOWHERE),
+            bits: 0,
+            protocol: None,
+            times: 1,
+            mark: Mark::new(tuning, moment.of),
+        }
     }
 
     const fn with(self, code: &Code) -> Self {
-        Self { protocol: Some(code.protocol()), bits: code.bits(), key: code.key(), ..self }
+        Self { protocol: Some(code.protocol()), bits: code.bits() as u8, key: code.key(), ..self }
+    }
+
+    fn place(&self) -> Option<Where> {
+        Some(self.place).filter(|place| *place != Self::NOWHERE)
+    }
+
+    /// It is the one that was there, pressed once more.
+    fn after(mut self, before: Option<Self>) -> Self {
+        if let Some(before) = before {
+            self.times = before.times.saturating_add(1);
+            self.mark.0 |= before.mark.0 & Mark::SAVED;
+            if self.place().is_none() {
+                self.place = before.place;
+            }
+        }
+        self
     }
 }
 
@@ -83,6 +164,8 @@ impl Default for Held {
             tunings: [None; Self::TUNINGS],
             bits: BinRaw::EMPTY,
             last: 0,
+            is_on_card: false,
+            gps_speed: None,
         }
     }
 }
@@ -93,13 +176,82 @@ impl Held {
 
     pub fn get(&self, at: u8) -> Option<(Kept<'_>, Radio, Stamp)> {
         let item = self.items.get(usize::from(at))?.as_ref()?;
-        let (frequency, modulation) = (*self.tunings.get(usize::from(item.tuning))?)?;
-        let radio = Radio { frequency, preset: modulation.preset(), position: None };
+        let (frequency, modulation) = (*self.tunings.get(item.mark.tuning())?)?;
+        let position = item.place().map(Where::in_file);
+        let radio = Radio { frequency, preset: modulation.preset(), position };
         let kept = match item.protocol {
             None => Kept::Bits(&self.bits),
             Some(_) => Kept::Code(self.code(at.into())?),
         };
-        Some((kept, radio, item.when))
+        Some((kept, radio, item.when.stamp()))
+    }
+
+    pub(crate) fn times(&self, at: u8) -> u8 {
+        self.items.get(usize::from(at)).copied().flatten().map_or(0, |item| item.times)
+    }
+
+    pub(crate) fn is_saved(&self, at: u8) -> bool {
+        self.items.get(usize::from(at)).copied().flatten().is_some_and(|item| item.mark.is_saved())
+    }
+
+    pub(crate) fn is_of(&self, at: u8, of: Of) -> bool {
+        self.items.get(usize::from(at)).copied().flatten().is_some_and(|item| item.mark.is_of(of))
+    }
+
+    pub(crate) fn saved(&mut self, at: u8) {
+        if let Some(Some(item)) = self.items.get_mut(usize::from(at)) {
+            item.mark.0 |= Mark::SAVED;
+        }
+    }
+
+    /// Forgets all that was heard, in its place, because all of it at once is too much for a stack.
+    pub(crate) fn empty(&mut self) {
+        self.items.fill(None);
+        self.makers.fill(None);
+        self.tunings.fill(None);
+        self.bits = BinRaw::EMPTY;
+        (self.last, self.is_on_card) = (0, false);
+    }
+
+    /// Puts one back where it was in a listening before this one. None for a code are the bits that are in
+    /// [`Held::bits`] by then.
+    pub(crate) fn restore(&mut self, at: u8, code: Option<&Code>, moment: &Moment, times: u8, is_saved: bool) {
+        let Some(tuning) = self.tuning(moment) else { return };
+        let mut item = Item { times, ..Item::new(moment, tuning) };
+        if let Some(code) = code {
+            item = Item { slim: self.slim(code.extra()), ..item.with(code) };
+        }
+        if let Some(place) = self.items.get_mut(usize::from(at)) {
+            *place = Some(item);
+        }
+        if is_saved {
+            self.saved(at);
+        }
+    }
+
+    /// The places from the oldest to the newest, once all are back.
+    pub(crate) fn in_order(&mut self) -> impl Iterator<Item = u8> + use<> {
+        let count = self.items.len();
+        let newest = (0..count).filter_map(|at| Some((self.items[at]?.when.0, at))).max();
+        self.last = newest.map_or(0, |(_, at)| at);
+        let last = self.last;
+        (1..=count).map(move |step| ((last + step) % count) as u8)
+    }
+
+    /// What a list says about this one.
+    pub(crate) fn heard(&self, at: u8, strength: Strength) -> Option<Heard> {
+        let item = self.items.get(usize::from(at))?.as_ref()?;
+        let code = self.code(at.into());
+        Some(Heard {
+            at,
+            protocol: item.protocol,
+            tail: code.map_or_else(|| self.tail_of_bits(), |code| tail(&code)),
+            maker: code.and_then(|code| code.maker().name).filter(|name| *name != Name::UNKNOWN),
+            strength,
+            times: item.times,
+            is_saved: item.mark.is_saved(),
+            is_again: false,
+        })
     }
 
     /// The counter of a remote that was sent from here goes on from where it is now.
@@ -120,13 +272,13 @@ impl Held {
         when_full: WhenFull,
         found: &mut dyn FnMut(Found),
     ) -> Option<u8> {
-        let serial = serial(code);
         let same = (0..Rows::MOST).find(|at| {
             repeats == Repeats::OneRow
-                && self.items[*at].is_some_and(|item| item.is_recorded == moment.is_recorded)
+                && self.items[*at].is_some_and(|item| item.mark.is_of(moment.of))
                 && self.code(*at).is_some_and(|other| is_same_remote(&other, code))
         });
-        let Some(at) = same.or_else(|| self.place(when_full, found)) else {
+        let before = same.and_then(|at| self.items[at]);
+        let Some(at) = same.or_else(|| self.place(when_full, moment.of, found)) else {
             found(Found::Full);
             return None;
         };
@@ -135,15 +287,14 @@ impl Held {
             return None;
         };
         let slim = self.slim(code.extra());
-        self.items[at] = Some(Item { slim, ..Item::new(moment, tuning).with(code) });
+        self.items[at] = Some(Item { slim, ..Item::new(moment, tuning).with(code) }.after(before));
         self.last = at;
+        let heard = self.heard(at as u8, moment.strength)?;
         found(Found::Heard(Heard {
-            at: at as u8,
-            protocol: Some(code.protocol()),
-            tail: serial.map_or(code.key(), |(serial, _)| serial) as u16,
+            // It may be one that had no room above.
             maker: code.maker().name.filter(|name| *name != Name::UNKNOWN),
-            strength: moment.strength,
             is_again: same.is_some(),
+            ..heard
         }));
         Some(at as u8)
     }
@@ -161,49 +312,47 @@ impl Held {
             self.items[before] = None;
             found(Found::Forgotten(before as u8));
         }
-        let place = self.place(when_full, found);
+        let place = self.place(when_full, moment.of, found);
         let Some((at, tuning)) = place.zip(self.tuning(moment)) else { return found(Found::Full) };
         self.items[at] = Some(Item::new(moment, tuning));
         self.last = at;
-        let bytes = self.bits.blocks().next().map_or(&[][..], |(_, bytes)| bytes);
-        found(Found::Heard(Heard {
-            at: at as u8,
-            protocol: None,
-            tail: bytes.iter().take(2).fold(0, |tail, byte| tail << 8 | u16::from(*byte)),
-            maker: None,
-            strength: moment.strength,
-            is_again: false,
-        }));
+        if let Some(heard) = self.heard(at as u8, moment.strength) {
+            found(Found::Heard(heard));
+        }
     }
 
-    /// Another look into a recording begins.
-    pub fn forget_recorded(&mut self) {
-        self.items.iter_mut().for_each(|item| *item = item.filter(|item| !item.is_recorded));
+    /// Another list of this kind begins.
+    pub(crate) fn forget(&mut self, of: Of) {
+        self.items.iter_mut().for_each(|item| *item = item.filter(|item| !item.mark.is_of(of)));
     }
 
-    /// The next free place, or that of the oldest one.
-    fn place(&mut self, when_full: WhenFull, found: &mut dyn FnMut(Found)) -> Option<usize> {
-        let count = self.items.len();
-        let free = (1..=count).map(|step| (self.last + step) % count).find(|at| self.items[*at].is_none());
-        free.or_else(|| {
-            let oldest = (self.last + 1) % count;
-            (when_full == WhenFull::RemoveOld).then(|| {
-                self.items[oldest] = None;
-                found(Found::Forgotten(oldest as u8));
-                oldest
-            })
-        })
+    /// The next free place, or that of the oldest one in the same list.
+    fn place(&mut self, when_full: WhenFull, of: Of, found: &mut dyn FnMut(Found)) -> Option<usize> {
+        let (count, last) = (self.items.len(), self.last);
+        let mut places = (1..=count).map(|step| (last + step) % count);
+        if let Some(free) = places.clone().find(|at| self.items[*at].is_none()) {
+            return Some(free);
+        }
+        let is_it = |at: &usize| self.items[*at].is_some_and(|item| item.mark.is_of(of));
+        let oldest = places.find(is_it).filter(|_| when_full == WhenFull::RemoveOld)?;
+        self.items[oldest] = None;
+        found(Found::Forgotten(oldest as u8));
+        Some(oldest)
     }
 
     fn code(&self, at: usize) -> Option<Code> {
         let item = self.items.get(at)?.as_ref()?;
-        Some(Code::new(item.protocol?, item.bits, item.key)?.with(self.extra(item.slim)))
+        Some(Code::new(item.protocol?, item.bits.into(), item.key)?.with(self.extra(item.slim)))
+    }
+
+    fn tail_of_bits(&self) -> u16 {
+        let bytes = self.bits.blocks().next().map_or(&[][..], |(_, bytes)| bytes);
+        bytes.iter().take(2).fold(0, |tail, byte| tail << 8 | u16::from(*byte))
     }
 
     fn tuning(&mut self, moment: &Moment) -> Option<u8> {
         let tuning = Some((moment.frequency, moment.modulation));
-        let is_used =
-            |at: usize, items: &[Option<Item>]| items.iter().flatten().any(|item| usize::from(item.tuning) == at);
+        let is_used = |at: usize, items: &[Option<Item>]| items.iter().flatten().any(|item| item.mark.tuning() == at);
         let known = self.tunings.iter().position(|other| *other == tuning);
         let at = known.or_else(|| (0..Self::TUNINGS).find(|at| !is_used(*at, &self.items)))?;
         self.tunings[at] = tuning;
@@ -258,6 +407,11 @@ fn serial(code: &Code) -> Option<(u64, u8)> {
     Some((remote.serial, remote.button))
 }
 
+/// The end of what tells it from the others of its kind.
+fn tail(code: &Code) -> u16 {
+    serial(code).map_or(code.key(), |(serial, _)| serial) as u16
+}
+
 /// A rolling code is another one with each press, and still the same remote.
 fn is_same_remote(one: &Code, other: &Code) -> bool {
     let is_alike = || one.protocol() == other.protocol() && serial(one).is_some() && serial(one) == serial(other);
@@ -265,7 +419,7 @@ fn is_same_remote(one: &Code, other: &Code) -> bool {
 }
 
 /// Some remotes also count how often they said it, so no two of their codes are the same.
-fn is_same_press(one: &Code, other: &Code) -> bool {
+pub(crate) fn is_same_press(one: &Code, other: &Code) -> bool {
     let counted = |code: &Code| code.remote(&Secret::None).filter(|remote| remote.counter.is_some());
     one.is_same(other) || one.protocol() == other.protocol() && counted(one).is_some() && counted(one) == counted(other)
 }

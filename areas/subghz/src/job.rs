@@ -3,14 +3,15 @@
 //! Does the [`Work`] of the area over the ports of the device.
 //!
 //! - `air` is what uses the radio, and the look into a recording, which is the same with a file for an ear.
-//! - `card` is what only uses files.
+//! - `find` looks for a frequency, `repeat` sends again what it hears, and `sky` listens to the GPS.
+//! - `card` is what only uses files, and `log` is the file of what was heard.
 
 use core::ops::ControlFlow;
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
 use oxiflipper_files::{self as files, Place, Update};
-use oxiflipper_ports::{Barred, Clock, Files, Folder, Path, Permit, Radio, Saving, Stop, Untuned};
+use oxiflipper_ports::{Barred, Clock, Files, Folder, Gps, Path, Permit, Radio, Saving, Stop, Untuned};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, File};
 use oxiflipper_subghz::{
@@ -22,12 +23,17 @@ use crate::{Fault, Found, Held, What, Work, Wrong};
 
 mod air;
 mod card;
+mod find;
+mod log;
+mod repeat;
+mod sky;
 
 /// What the device lends to a work.
 pub struct Tools<'t, P> {
     pub files: Files<'t>,
     pub clock: &'t dyn Clock,
     pub radio: &'t mut dyn Radio,
+    pub gps: &'t mut dyn Gps,
     /// Reads the keys of the makers, which are on the card and only open with a key of the chip.
     pub cipher: &'t mut dyn Cipher,
     /// None for a work that sends nothing.
@@ -45,10 +51,15 @@ pub async fn work<P: Permit>(
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
-    let Tools { mut files, clock, radio, cipher, permit, language } = tools;
+    let Tools { mut files, clock, radio, gps, cipher, permit, language } = tools;
     let files = &mut files;
     let done = match work {
-        Work::Listen(how) => stop.race(|| air::listen(how, files, clock, radio, cipher, held, tell)).await,
+        Work::Listen(how) => stop.race(|| air::listen(how, files, clock, radio, gps, cipher, held, tell)).await,
+        Work::Recall => stop.race(|| log::recall(files, held, tell)).await,
+        Work::LookBack => stop.race(|| log::look_back(files, tell)).await,
+        Work::Find(how) => stop.race(|| find::find(how, files, clock, radio, tell)).await,
+        Work::Repeat(how) => Ok(repeat::repeat(how, files, clock, radio, cipher, permit, held, stop, tell).await),
+        Work::Watch(how) => stop.race(|| sky::watch(how, clock, radio, gps, held, tell)).await,
         Work::Record(how) => Ok(air::record(how, crate::DRAFT, None, files, clock, radio, held, stop, tell).await),
         Work::RecordTo { how, path, seconds } => {
             Ok(air::record(how, path.as_str(), Some(*seconds), files, clock, radio, held, stop, tell).await)
@@ -59,7 +70,15 @@ pub async fn work<P: Permit>(
         Work::LookForNames => stop.race(|| card::look_for_names(files, language, tell)).await,
         Work::Save { what, name } => match stop.race(|| card::check_name(name.as_str(), files, tell)).await {
             Ok(Ok(())) if *what == What::Draft => Ok(card::name_draft(name.as_str(), files).await),
-            Ok(Ok(())) => card::finish(stop.race(|| card::save(what, name.as_str(), files, held)).await).await,
+            Ok(Ok(())) => {
+                let done = card::finish(stop.race(|| card::save(what, name.as_str(), files, held)).await).await;
+                if let (What::Heard(at), Ok(Ok(()))) = (what, &done) {
+                    held.saved(*at);
+                    // It is saved in any case, and at worst the list offers it once more.
+                    let _ = log::keep(files, held, *at, None, Some(name.as_str())).await;
+                }
+                done
+            }
             other => other,
         },
         Work::Make { path, radio, code } => {

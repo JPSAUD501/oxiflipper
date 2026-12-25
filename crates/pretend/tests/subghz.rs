@@ -7,17 +7,18 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_subghz::{
-    Found, Hearing, Held, How, Kind, Listening, Modulation, Opened, Recording, Repeats, Sending, Setting, Tools, What,
-    WhenFull, Which, Work, work,
+    Finding, Found, Hearing, Held, How, Kind, Listening, Modulation, Opened, Recording, Repeating, Repeats, Sending,
+    Serial, Setting, Tools, Watching, What, WhenFull, Where, Which, Work, work,
 };
 use oxiflipper_design::Line;
-use oxiflipper_ports::{self as ports, Antenna, Barred, Desk, Files, Limits, Slot, serve};
+use oxiflipper_ports::{self as ports, Antenna, Barred, Desk, Files, Limits, SerialPins, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_signal::Pulse;
 use oxiflipper_storage::{Fault, Storage};
 use oxiflipper_subghz::{
-    BinRaw, Cipher, Code, Extra, Key, New, Pace, Protocol, Remote, Secret, Selection, Sender, Signal, Step, SubReader,
+    BinRaw, Cipher, Code, Extra, Key, New, Pace, Protocol, Remote, Secret, Selection, Sender, Signal, Step, Strength,
+    SubReader,
 };
 use oxiflipper_ui::Language;
 
@@ -31,6 +32,7 @@ const LISTENING: Listening = Listening {
     repeats: Repeats::OneRow,
     when_full: WhenFull::Stop,
     saves_all: false,
+    gps: None,
     ends_with_first: false,
 };
 const LISTEN: Work = Work::Listen(LISTENING);
@@ -75,8 +77,9 @@ impl Room {
                 files: Files::new(&self.desks[0]),
                 clock: &self.device.clock,
                 radio: &mut radio,
+                gps: &mut self.device.gps.clone(),
                 cipher: &mut NoKeys,
-                permit: matches!(asked, Work::Send(_)).then_some(&Permit),
+                permit: matches!(asked, Work::Send(_) | Work::Repeat(_)).then_some(&Permit),
                 language: Language::English,
             };
             let (stop, tell) = (running.stop(), running.tell::<Found>());
@@ -248,7 +251,7 @@ fn a_recording_is_whole_when_it_is_stopped_and_none_is_lost_to_the_next() {
     stage.give(&pulses);
     let found = stage.stop(Why::Person);
     assert!(found.iter().any(|found| matches!(found, Found::Heard(_))), "it was recognized meanwhile");
-    assert!(matches!(found.last(), Some(Found::Louder { tenths: 1.., .. })));
+    assert!(matches!(found.last(), Some(Found::Louder { tenths: 1.., .. })), "{found:?}");
     let first = stage.file("subghz/.draft.sub");
 
     stage.start(RECORD);
@@ -310,4 +313,152 @@ fn a_program_gets_the_whole_of_what_it_asked_for_and_never_writes_over_a_file() 
     assert_eq!(counter_of(opened(&found)), Some(9));
     let (result, found) = stage.does(decode(2));
     assert!(result.is_ok() && !found.iter().any(|found| matches!(found, Found::Opened(_))), "there are only two");
+}
+
+/// With its checksum, as a module says it.
+fn sentence(text: &str) -> String {
+    format!("${text}*{:02X}\r\n", text.bytes().fold(0, |sum, byte| sum ^ byte))
+}
+
+#[test]
+fn what_was_heard_is_still_there_for_the_next_time_with_its_place_and_its_name() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    // It is the third of the speeds that are tried.
+    room.device.gps.set_speed(19_200);
+    let gps = Some(Serial { pins: SerialPins::Pins15And16, speed: None });
+    stage.start(Work::Listen(Listening { gps, finds_unknown: true, ..LISTENING }));
+    for _ in 0..8 {
+        room.device.gps.say(&sentence("GPGGA,173004,2333.0312,S,04637.9986,W,1,09,1.0,760.0,M,0.0,M,,"));
+        stage.run_for(500);
+    }
+    stage.give(&pressed(&remote(7)));
+    stage.run_for(1_000);
+    let pace = Extra::Pace(Pace { pulse: 350, guard: Some(30) });
+    stage.give(&pressed(&Code::new(Protocol::Princeton, 24, 0x12_3456).expect("it fits").with(pace)));
+    let found = stage.stop(Why::Person);
+    assert!(!room.device.gps.is_heard(), "it gives the pins back");
+    let places = found.iter().filter_map(|found| if let Found::Heard(it) = found { Some(it.at) } else { None });
+    let [gate, bell] = places.collect::<Vec<_>>()[..] else { panic!("{found:?}") };
+    assert_eq!(stage.does(save(What::Heard(gate), "Gate")).0, Ok(()));
+
+    // The device was off.
+    drop(stage);
+    let mut stage = Stage::new(&room);
+    assert_eq!(stage.does(Work::LookBack).1, [Found::Waiting { heard: 1, has_recording: false }]);
+    let (_, found) = stage.does(Work::Recall);
+    let [Found::Heard(first), Found::Heard(second)] = &found[..] else { panic!("{found:?}") };
+    let name = first.maker.as_ref().map(|name| name.as_str());
+    assert_eq!((first.at, name, first.is_saved), (gate, Some("Gate"), true));
+    assert_eq!((second.at, second.protocol, second.is_saved), (bell, Some(Protocol::Princeton), false));
+    let (_, found) = stage.does(Work::Open { what: What::Heard(gate) });
+    assert_eq!(counter_of(opened(&found)), Some(7));
+    let Some(Found::Opened(Opened { place, .. })) = found.last() else { panic!("{found:?}") };
+    assert_eq!(*place, Some(Where { latitude: -23_550_520, longitude: -46_633_310 }));
+
+    // The next listening goes on with this list, and one that hears nothing leaves it alone.
+    stage.start(LISTEN);
+    stage.stop(Why::Person);
+    drop(stage);
+    assert_eq!(Stage::new(&room).does(Work::Recall).1.len(), 2);
+}
+
+#[test]
+fn the_frequency_of_a_remote_is_found_where_it_is_and_not_where_it_is_known() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    let is_at = 433_657_000_u32;
+    // Each kHz beside it takes a fifth of a dBm away.
+    room.device.radio.hold(Some(Box::new(move |hertz| -400 - (hertz.abs_diff(is_at) / 500).min(600) as i16)));
+    let finding = Finding { above: Strength(-930), antenna: Antenna::Inside, seconds: None };
+    let (result, found) = stage.does(Work::Find(finding));
+    let Some(Found::Frequency(found)) = found.last() else { panic!("{found:?}") };
+    assert_eq!((result, found.hertz % 1_000), (Ok(()), 0));
+    assert!(found.hertz.abs_diff(is_at) <= 10_000, "{}", found.hertz);
+
+    room.device.radio.hold(None);
+    let (result, found) = stage.does(Work::Find(Finding { seconds: Some(3), ..finding }));
+    let is_nothing = |found: &Found| matches!(found, Found::Near { now: None, .. });
+    assert!(result.is_ok() && found.iter().all(is_nothing), "{found:?}");
+
+    // Who does not look for it goes from one to the next, and rests where somebody is.
+    stage.start(Work::Listen(Listening { hop: Some(Strength(-700)), ..LISTENING }));
+    let mut were_at = std::collections::BTreeSet::new();
+    for _ in 0..10 {
+        stage.run_for(100);
+        were_at.insert(room.device.radio.frequency());
+    }
+    room.device.radio.set_strength(-500);
+    stage.run_for(200);
+    let is_at = room.device.radio.frequency();
+    stage.run_for(700);
+    assert!(were_at.len() > 3 && room.device.radio.frequency() == is_at, "{were_at:?}");
+    stage.stop(Why::Person);
+}
+
+#[test]
+fn a_repeater_says_what_it_hears_and_never_what_it_said() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    let radio = &room.device.radio;
+    let repeating = Repeating { setting: SETTING, hop: None, each: 9, limits: Limits::Region, seconds: None };
+    let pulses = |counter| {
+        let once = || Sender::new(&remote(counter), &Secret::None).expect("it can be sent");
+        once().chain(once()).chain([Pulse::low(20_000)]).collect::<Vec<_>>()
+    };
+    stage.start(Work::Repeat(repeating));
+    stage.give(&pulses(7));
+    assert_eq!(radio.emitter.plays().len(), 1);
+    while radio.emitter.is_sending() {
+        stage.run_for(1);
+    }
+    let echo = radio.emitter.plays()[0].pulses.clone();
+    let mut hearing = Hearing::new(Selection::ALL);
+    let sent = echo.iter().find_map(|pulse| hearing.hear(*pulse, 0)).or_else(|| hearing.silence(0));
+    assert_eq!(sent.as_ref().and_then(counter_of), Some(7), "its counter is the one of the remote");
+    for pulse in &echo {
+        radio.ear.give([*pulse]);
+        stage.run_for(0);
+    }
+    assert_eq!(radio.emitter.plays().len(), 1, "it heard itself");
+    stage.run_for(2_000);
+    stage.give(&pulses(8));
+    // Back ends it in the middle of a signal.
+    let found = stage.stop(Why::Person);
+    assert_eq!(radio.emitter.plays().len(), 2);
+    assert!(found.contains(&Found::Sent(9)) && !found.contains(&Found::Sent(18)), "{found:?}");
+
+    radio.bar(Some(Barred::Region));
+    let barred = vec![Found::Barred(Barred::Region)];
+    assert_eq!(stage.does(Work::Repeat(repeating)), (Err(ProblemCode::Region), barred));
+    assert_eq!(radio.emitter.plays().len(), 2);
+}
+
+#[test]
+fn a_radio_outside_that_is_pulled_out_leaves_the_one_inside_and_what_is_recorded() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    let radio = &room.device.radio;
+    radio.set_module(true);
+    let outside = |antenna| Setting { antenna, ..SETTING };
+    let watching = Watching { gps: None, looks_outside: true, seconds: Some(2) };
+    assert_eq!(stage.does(Work::Watch(watching)).1, [Found::Region(None), Found::HasModule(true)]);
+
+    stage.start(Work::Listen(Listening { setting: outside(Antenna::Automatic), ..LISTENING }));
+    stage.run_for(1_000);
+    radio.set_module(false);
+    stage.run_for(1_000);
+    stage.give(&pressed(&remote(7)));
+    let found = stage.stop(Why::Person);
+    assert!(matches!(found[..], [Found::IsOutside, Found::IsInside, Found::Heard(_)]), "{found:?}");
+
+    radio.set_module(true);
+    stage.start(Work::Record(Recording { setting: outside(Antenna::Outside), above: None }));
+    stage.give(&pressed(&remote(8)));
+    radio.set_module(false);
+    let (result, found) = stage.end();
+    assert_eq!((result, found.last()), (Err(ProblemCode::Unsupported), Some(&Found::NoModule)));
+    let what = What::Draft;
+    let (_, found) = stage.does(Work::Decode { what, opens: Some(0) });
+    assert_eq!(counter_of(opened(&found)), Some(8), "what came until then is whole");
 }

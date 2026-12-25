@@ -3,7 +3,7 @@
 //! The signals under 1 GHz with keys and with a program. What a work finds is said by the test, and what does the work
 //! has its own in `crates/pretend`.
 
-use oxiflipper_area_subghz::{Found, Heard, How, Kind, Opened, Sending, Work};
+use oxiflipper_area_subghz::{Found, Heard, How, Kind, Modulation, Opened, Sending, Strongest, Work};
 use oxiflipper_catalog::{self as catalog, System};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::Barred;
@@ -31,6 +31,10 @@ struct Air {
     jobs: u32,
     /// How each sending was asked for, and by whom.
     sent: Vec<(How, By)>,
+    /// Who let the repeater begin.
+    repeats: Vec<By>,
+    /// So many signals are left from the last time.
+    on_card: u8,
     /// What the next sending says before it fails.
     barred: Option<Barred>,
 }
@@ -70,7 +74,21 @@ impl Air {
                     return self.going = Some(order);
                 }
             }
-            Work::Listen(_) | Work::RecordTo { .. } => return self.going = Some(order),
+            Work::Repeat(_) => {
+                let permit = order.permit.as_ref().expect("nothing is sent without it");
+                self.repeats.push(permit.by());
+                return self.going = Some(order);
+            }
+            Work::Listen(_) | Work::RecordTo { .. } | Work::Find(_) => return self.going = Some(order),
+            Work::LookBack => {
+                let waiting = Found::Waiting { heard: self.on_card, has_recording: false };
+                tell(Told::Found(catalog::Found::Subghz(waiting)));
+            }
+            Work::Recall => {
+                for at in 0..self.on_card {
+                    tell(Told::Found(catalog::Found::Subghz(heard(at, 0x3F01 + u16::from(at)))));
+                }
+            }
             _ => {}
         }
         tell(Told::Over(Ending::Done));
@@ -137,13 +155,14 @@ fn code() -> Code {
 }
 
 fn opened() -> Opened {
-    let radio = Radio { frequency: 433_920_000, preset: Preset::Am650, position: None };
-    Opened { radio, kind: Kind::Code { code: code(), secret: Secret::None, mode: 0 }, when: Stamp::EARLIEST }
+    let kind = Kind::Code { code: code(), secret: Secret::None, mode: 0 };
+    let modulation = Some(Modulation::Am650);
+    Opened { frequency: 433_920_000, modulation, place: None, kind, when: Stamp::EARLIEST }
 }
 
 fn heard(at: u8, tail: u16) -> Found {
     let (protocol, strength) = (Some(Protocol::Princeton), Strength(-500));
-    Found::Heard(Heard { at, protocol, tail, maker: None, strength, is_again: false })
+    Found::Heard(Heard { at, protocol, tail, maker: None, strength, times: 1, is_saved: false, is_again: false })
 }
 
 #[test]
@@ -184,6 +203,57 @@ fn what_was_heard_stays_until_the_person_leaves() {
     assert!(port.air.going.is_none() && port.rows() > 1);
     port.press_for(Key::Back, 50);
     assert_eq!(port.device.screen(), "home.dolphin");
+
+    // The first screen offers what the last time left.
+    let mut port = Port::new();
+    let without = {
+        port.device.shell.open("subghz", None).expect("it opens");
+        port.air.run(&mut port.device);
+        port.rows()
+    };
+    let mut port = Port::new();
+    port.air.on_card = 2;
+    port.device.shell.open("subghz", None).expect("it opens");
+    port.wait(3_000);
+    assert_eq!(port.rows(), without + 1);
+    // It is the last one, just over the first.
+    port.press_for(Key::Up, 50);
+    port.press_for(Key::Ok, 50);
+    assert_eq!(port.device.screen(), "subghz.listen");
+    assert!(port.rows() > 2 && port.air.going.is_none(), "both are there, and nothing listens");
+}
+
+#[test]
+fn a_frequency_that_is_found_is_the_one_to_listen_on() {
+    let mut port = Port::open("subghz.analyzer", None);
+    port.find(Found::Frequency(Strongest { hertz: 433_657_000, strength: Strength(-500) }));
+    assert!(port.air.going.is_none(), "it stops at the first one");
+    // A key that was on its way does not take a number that just came to rest.
+    port.wait(1_000);
+    port.press_for(Key::Ok, 50);
+    let Some(Order { work: catalog::Work::Subghz(Work::Listen(how)), .. }) = &port.air.going else {
+        panic!("it does not listen")
+    };
+    assert_eq!((how.setting.frequency, how.hop), (433_657_000, None));
+}
+
+#[test]
+fn a_repeater_is_on_from_one_key_to_the_next() {
+    let mut port = Port::open("subghz.repeater", None);
+    port.wait(1_000);
+    assert_eq!((port.device.screen().as_str(), port.air.repeats.len()), ("subghz.repeater", 0), "to open it does not");
+    port.press_for(Key::Ok, 50);
+    assert_eq!(port.air.repeats, [By::Person]);
+    // What comes and goes meanwhile takes nobody's leave away.
+    port.find(heard(0, 0x3F01));
+    port.find(Found::Repeats(true));
+    port.find(Found::Sent(9));
+    port.find(Found::Repeats(false));
+    port.wait(600_000);
+    assert!(port.air.going.is_some() && port.air.repeats.len() == 1, "it has no end of its own");
+    port.press_for(Key::Back, 50);
+    assert!(port.air.going.is_none());
+    assert_eq!((port.device.screen().as_str(), port.rows()), ("subghz.repeated", 1));
 }
 
 #[test]
@@ -216,7 +286,8 @@ fn a_program_hears_a_remote_saves_it_and_sends_it() {
     let number = port.air.jobs + 1;
     let order = port.device.shell.ask(number, &Request::SubghzSave(save), None).expect("it saves");
     let catalog::Work::Subghz(Work::Make { path, radio, code: made }) = &order.work else { panic!("it does not save") };
-    assert_eq!((path.as_str(), *radio, *made), (GATE, opened().radio, code()));
+    let described = Radio { frequency: 433_920_000, preset: Preset::Am650, position: None };
+    assert_eq!((path.as_str(), *radio, *made), (GATE, described, code()));
     port.air.jobs = number;
     port.device.shell.tell(number, Told::Over(Ending::Done));
     let unknown = SubghzSave { protocol: "Security+ 2.0", bits: 62, ..save };

@@ -1952,6 +1952,8 @@ pub mod oxi {
         /// How long a recording is, and how much is in it.
         pub milliseconds: u32,
         pub pulses: u32,
+        /// Where it was heard, when a GPS said so.
+        pub place: Option<SubghzPlace>,
     }
 
     impl Write for SubghzSignal<'_> {
@@ -1970,6 +1972,29 @@ pub mod oxi {
             to.number(12, u64::from(self.counter));
             to.number(13, u64::from(self.milliseconds));
             to.number(14, u64::from(self.pulses));
+            if let Some(message) = &self.place {
+                to.message(15, message);
+            }
+        }
+    }
+
+    /// A place on the ground, in millionths of a degree.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzPlace {
+        /// To the north, unless `is_south`.
+        pub latitude: u32,
+        pub is_south: bool,
+        /// To the east, unless `is_west`.
+        pub longitude: u32,
+        pub is_west: bool,
+    }
+
+    impl Write for SubghzPlace {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.latitude));
+            to.number(2, u64::from(self.is_south));
+            to.number(3, u64::from(self.longitude));
+            to.number(4, u64::from(self.is_west));
         }
     }
 
@@ -2211,6 +2236,114 @@ pub mod oxi {
         }
     }
 
+    /// Finds the frequency of a remote. Ask the person to hold its key down, close to the Flipper. The frequency is what "subghz.listen" takes to hear what the remote says.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzFind {
+        /// For how long, up to 120. 0 for 30.
+        pub seconds: u32,
+        /// How weak a signal may be and still count, in dBm under zero: 80 is -80 dBm. 0 for what the person has set, and else from 60 to 97.
+        pub weakest: u32,
+    }
+
+    impl Read<'_> for SubghzFind {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.seconds = value.uint32()?,
+                2 => self.weakest = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzFindResult {
+        /// In hertz. 0 when nothing was strong enough.
+        pub frequency: u32,
+        /// How strong it was, in dBm under zero.
+        pub strength: u32,
+    }
+
+    impl Write for SubghzFindResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.frequency));
+            to.number(2, u64::from(self.strength));
+        }
+    }
+
+    /// Sends again each signal that it hears, for a remote that is too far from its gate. It opens a screen that says so, and goes on until its time is up, somebody stops it or the person presses Back. The limits of the region hold.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzRepeat<'a> {
+        /// As in "subghz.listen", and the next one too.
+        pub frequency: u32,
+        pub modulation: &'a str,
+        /// How often each signal goes out, up to 100. 0 for what the person has set.
+        pub times: u32,
+        /// For how long. 0 until it is stopped.
+        pub seconds: u32,
+    }
+
+    impl<'a> Read<'a> for SubghzRepeat<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.frequency = value.uint32()?,
+                2 => self.modulation = value.text(16)?,
+                3 => self.times = value.uint32()?,
+                4 => self.seconds = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzRepeatResult {
+        /// How many signals went out, each counted as often as it was sent.
+        pub sent: u32,
+    }
+
+    impl Write for SubghzRepeatResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.sent));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzStatusResult<'a> {
+        /// Which radio the person chose: "automatic", "inside" or "outside".
+        pub module: &'a str,
+        /// A radio outside answers.
+        pub has_module: bool,
+        /// "off", "automatic", or how fast it speaks.
+        pub gps: &'a str,
+        /// The GPS says something that makes sense.
+        pub gps_answers: bool,
+        pub satellites: u32,
+        /// Nothing while it does not know.
+        pub place: Option<SubghzPlace>,
+        /// In UTC, such as 133005 for 13:30:05.
+        pub has_time: bool,
+        pub time: u32,
+        /// Such as "BR". Empty when nobody told the Flipper where it is, and then it only sends when the person allowed that.
+        pub country: &'a str,
+    }
+
+    impl Write for SubghzStatusResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.module, 16);
+            to.number(2, u64::from(self.has_module));
+            to.text(3, self.gps, 16);
+            to.number(4, u64::from(self.gps_answers));
+            to.number(5, u64::from(self.satellites));
+            if let Some(message) = &self.place {
+                to.message(6, message);
+            }
+            to.number(7, u64::from(self.has_time));
+            to.number(8, u64::from(self.time));
+            to.text(9, self.country, 2);
+        }
+    }
+
     /// Reads the tag that is on the back of the device.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagRead {
@@ -2385,6 +2518,9 @@ pub mod oxi {
         SubghzRecord(SubghzRecord<'a>),
         SubghzDecode(SubghzDecode<'a>),
         SubghzFrequencies(SubghzFrequencies),
+        SubghzFind(SubghzFind),
+        SubghzRepeat(SubghzRepeat<'a>),
+        SubghzStatus,
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -2421,6 +2557,12 @@ pub mod oxi {
                 34 => Self::SubghzRecord(value.message()?),
                 35 => Self::SubghzDecode(value.message()?),
                 36 => Self::SubghzFrequencies(value.message()?),
+                310 => Self::SubghzFind(value.message()?),
+                311 => Self::SubghzRepeat(value.message()?),
+                312 => {
+                    value.nothing()?;
+                    Self::SubghzStatus
+                }
                 _ => return Ok(()),
             };
             Ok(())
@@ -2945,6 +3087,9 @@ pub mod oxi {
         SubghzRecord(SubghzRecordResult),
         SubghzDecode(SubghzDecodeResult<'a>),
         SubghzFrequencies(SubghzFrequenciesResult<'a>),
+        SubghzFind(SubghzFindResult),
+        SubghzRepeat(SubghzRepeatResult),
+        SubghzStatus(SubghzStatusResult<'a>),
     }
 
     impl Write for JobFound<'_> {
@@ -2961,6 +3106,9 @@ pub mod oxi {
                 Self::SubghzRecord(message) => (34, message),
                 Self::SubghzDecode(message) => (35, message),
                 Self::SubghzFrequencies(message) => (36, message),
+                Self::SubghzFind(message) => (310, message),
+                Self::SubghzRepeat(message) => (311, message),
+                Self::SubghzStatus(message) => (312, message),
             };
             to.message(number, message);
         }
@@ -3074,6 +3222,9 @@ pub mod oxi {
         SubghzRecord,
         SubghzDecode,
         SubghzFrequencies,
+        SubghzFind,
+        SubghzRepeat,
+        SubghzStatus,
     }
 
     impl Operation {
@@ -3102,6 +3253,9 @@ pub mod oxi {
                 Self::SubghzRecord => "subghz.record",
                 Self::SubghzDecode => "subghz.decode",
                 Self::SubghzFrequencies => "subghz.frequencies",
+                Self::SubghzFind => "subghz.find",
+                Self::SubghzRepeat => "subghz.repeat",
+                Self::SubghzStatus => "subghz.status",
             }
         }
 
@@ -3115,11 +3269,12 @@ pub mod oxi {
                 | Self::ScreenLook
                 | Self::ScreenImage
                 | Self::SubghzFacts
-                | Self::SubghzDecode => Effect::Reads,
-                Self::TagRead | Self::SubghzListen => Effect::Listens,
+                | Self::SubghzDecode
+                | Self::SubghzStatus => Effect::Reads,
+                Self::TagRead | Self::SubghzListen | Self::SubghzFind => Effect::Listens,
                 Self::JobStop | Self::SubghzSave | Self::SubghzRecord | Self::SubghzFrequencies => Effect::Changes,
                 Self::CardFormat | Self::SubghzEdit => Effect::Replaces,
-                Self::ScreenChoose | Self::ScreenPress | Self::SignalSend => Effect::Sends,
+                Self::ScreenChoose | Self::ScreenPress | Self::SignalSend | Self::SubghzRepeat => Effect::Sends,
             }
         }
 
@@ -3136,6 +3291,9 @@ pub mod oxi {
                 Self::SubghzRecord => Some(660000),
                 Self::SubghzDecode => Some(120000),
                 Self::SubghzFrequencies => Some(10000),
+                Self::SubghzFind => Some(130000),
+                Self::SubghzRepeat => Some(86400000),
+                Self::SubghzStatus => Some(30000),
                 _ => None,
             }
         }
@@ -3172,6 +3330,9 @@ pub mod oxi {
                 Self::SubghzRecord(_) => Operation::SubghzRecord,
                 Self::SubghzDecode(_) => Operation::SubghzDecode,
                 Self::SubghzFrequencies(_) => Operation::SubghzFrequencies,
+                Self::SubghzFind(_) => Operation::SubghzFind,
+                Self::SubghzRepeat(_) => Operation::SubghzRepeat,
+                Self::SubghzStatus => Operation::SubghzStatus,
             })
         }
 

@@ -10,7 +10,7 @@ use oxiflipper_subghz::Strength;
 use oxiflipper_ui::{Around, Both, Change, Choice, Errand, Language, Route, Shown, Sight, Step, Thing, words::common};
 
 use crate::{
-    About, DRAFT, For, Key, Options, Problem, Screen, Sent, Subghz,
+    About, DRAFT, For, HearsFrom, Key, Kind, Options, Problem, Screen, Sent, Subghz,
     listen::{long, short},
     pages::next,
     words,
@@ -79,6 +79,10 @@ impl Samples {
     /// In samples, of which there are ten each second.
     const SHORT: u8 = 20;
 
+    pub fn levels(&self) -> &[u8] {
+        &self.levels[..self.count]
+    }
+
     pub fn told(&mut self, done: u32, total: u32) {
         let percent = u64::from(done) * 100 / u64::from(total.max(1));
         self.percent = percent.min(100) as u8;
@@ -104,7 +108,7 @@ impl Samples {
 }
 
 /// From the noise at -100 dBm to a remote beside the antenna at -40 dBm (Assumed), as 0 to 100.
-fn level(strength: Strength) -> u8 {
+pub(crate) fn level(strength: Strength) -> u8 {
     ((i32::from(strength.0) + 1_000) / 6).clamp(0, 100) as u8
 }
 
@@ -123,6 +127,14 @@ impl Subghz {
             return Change::Opened.into();
         }
         self.go(Screen::Record)
+    }
+
+    /// How long the recording without a name is, in tenths of a second.
+    pub(crate) fn tenths(&self) -> u32 {
+        match self.opened.as_ref().map(|opened| &opened.kind) {
+            Some(Kind::Recording { milliseconds, .. }) if self.samples.tenths == 0 => milliseconds / 100,
+            _ => self.samples.tenths,
+        }
     }
 
     pub(crate) fn end_record(&mut self) -> Step {
@@ -206,12 +218,18 @@ impl Subghz {
         match self.screen() {
             Screen::Record => self.show_graph(to, sight),
             Screen::Recorded => {
-                let length = seconds(self.samples.tenths, sight.language());
+                // One of the last time is on the card, and only the card says how long it is.
+                if self.samples.tenths == 0 && self.facts().is_none() {
+                    let loading = Content::Loading(sight.say(words::OPENING));
+                    return to.view("opening", &View::new(sight.say(words::RECORDING), loading));
+                }
+                let length = seconds(self.tenths(), sight.language());
                 let what = match self.samples.known {
                     Some(_) => self.title_of(About::Heard, sight),
                     None => Line::of(sight.say(words::RECORDING)),
                 };
-                let frequency = long(self.radio.recording.setting.frequency);
+                let frequency = self.facts().map_or(self.radio.listening.setting.frequency, |opened| opened.frequency);
+                let frequency = long(frequency);
                 let thing = format_args!("{}, {}, {}", what.as_str(), length.as_str(), frequency.as_str());
                 let thing = Line::from_format(thing);
                 let actions = [
@@ -263,7 +281,7 @@ impl Subghz {
         let threshold = sight.options.above.strength();
         let title = if samples.is_cut {
             Line::of(sight.say(LOST))
-        } else if self.is_outside && samples.came < u32::from(Samples::SHORT) {
+        } else if self.hears_from == HearsFrom::Outside && samples.came < u32::from(Samples::SHORT) {
             Line::of(sight.say(FROM_OUTSIDE))
         } else if threshold.is_some() && !samples.is_going_in {
             Line::of(sight.say(WAITING))
@@ -275,7 +293,7 @@ impl Subghz {
         let graph = Graph {
             number: frequency.as_str(),
             unit: "MHz",
-            samples: &samples.levels[..samples.count],
+            samples: samples.levels(),
             threshold: threshold.map_or(0, level),
             marks: Some(Marks { every: 10, since: samples.came as usize % 10 }),
         };
