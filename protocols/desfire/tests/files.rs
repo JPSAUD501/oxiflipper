@@ -122,3 +122,25 @@ fn a_reason_is_kept_in_the_file() {
     assert_eq!(gaps, [(Some(1), Reason::Refused(Status(0xCA)))]);
     assert!(!loading.memory().is_whole());
 }
+
+/// The card refused the versions of its keys and said that it has no files, which no line says.
+#[test]
+fn an_application_without_files_opens_again() {
+    let settings = "PICC Change Key ID: 00\nPICC Config Changeable: false\nPICC Free Create Delete: false\nPICC Free \
+        Directory List: false\nPICC Key Changeable: false\nPICC Flags: 00\nPICC Max Keys: 01\n";
+    let of_application = settings.replace("PICC", "Application 010203").replace("List: false", "List: true");
+    let file = LOCKED.replace(
+        "Application Count: 0\n",
+        &format!(
+            "Application Count: 1\nApplication IDs: 01 02 03\n{of_application}Application 010203 Not Read: 64 AE\n"
+        ),
+    );
+    let mut room = [0; 256];
+    let ours = save_again(file.as_bytes(), &mut room).expect("it opens");
+    assert!(ours.contains("Application 010203 Not Read: 64 AE\n"));
+    let mut loading = Loading::new(Memory::new(&mut room));
+    load(ours.as_bytes(), Protocol::Desfire, &mut loading).expect("it opens again");
+    let application = loading.memory().application([1, 2, 3]).expect("it is there");
+    assert!(!application.is_locked());
+    assert_eq!(application.files().count(), 0);
+}

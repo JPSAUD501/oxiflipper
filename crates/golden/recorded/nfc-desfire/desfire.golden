@@ -213,15 +213,8 @@ reader: 03BB010000000400003935 within 1048576
 reader: 02BB02000000200000F0B0 within 1048576
 reader: 500057CD within 1172
 reader: 52/7 within 1172
-reader: 9320 within 1172
-reader: 937088041122BFB3F9 within 1172
-reader: 9520 within 1172
-reader: 957033445580A29D9C within 1172
-reader: E0803173 within 40000
-reader: 500057CD within 1172
-success: true
+success: false
 error: 2
-saved: "Filetype: Flipper NFC device\nVersion: 4\n# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, ISO14443-4B, ISO15693-3, FeliCa, NTAG/Ultralight, Mifare Classic, Mifare Plus, Mifare DESFire, SLIX, ST25TB, NTAG4xx, Type 4 Tag, EMV\nDevice type: Mifare DESFire\n# UID is common for all formats\nUID: 04 11 22 33 44 55 80\n# ISO14443-3A specific data\nATQA: 03 44\nSAK: 20\n# ISO14443-4A specific data\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n# Mifare DESFire specific data\nPICC Version: 04 01 01 01 00 18 05 04 01 01 01 04 18 05 04 11 22 33 44 55 80 BA 55 54 53 50 01 21\nPICC Free Memory: 7328\nPICC Change Key ID: 00\nPICC Config Changeable: true\nPICC Free Create Delete: true\nPICC Free Directory List: true\nPICC Key Changeable: true\nPICC Flags: 00\nPICC Max Keys: 01\nPICC Key 0 Version: 10\nApplication Count: 1\nApplication IDs: 11 22 33\nApplication 112233 Change Key ID: 00\nApplication 112233 Config Changeable: true\nApplication 112233 Free Create Delete: true\nApplication 112233 Free Directory List: true\nApplication 112233 Key Changeable: true\nApplication 112233 Flags: 00\nApplication 112233 Max Keys: 01\nApplication 112233 Key 0 Version: 00\nApplication 112233 File IDs: 01 02\nApplication 112233 File 1 Type: 03\nApplication 112233 File 1 Communication Settings: 00\nApplication 112233 File 1 Access Rights: 00 E0\nApplication 112233 File 1 Size: 4\nApplication 112233 File 1 Max: 8\nApplication 112233 File 1 Cur: 3\nApplication 112233 File 2 Type: 04\nApplication 112233 File 2 Communication Settings: 00\nApplication 112233 File 2 Access Rights: 00 E0\nApplication 112233 File 2 Size: 32\nApplication 112233 File 2 Max: 9\nApplication 112233 File 2 Cur: 5\n"
 
 [the first generation]
 says: 60 AF04010100001A05
@@ -400,15 +393,8 @@ reader: 03AF3569 within 1048576
 reader: 02AFED70 within 1048576
 reader: 500057CD within 1172
 reader: 52/7 within 1172
-reader: 9320 within 1172
-reader: 937088041122BFB3F9 within 1172
-reader: 9520 within 1172
-reader: 957033445580A29D9C within 1172
-reader: E0803173 within 40000
-reader: 500057CD within 1172
-success: true
+success: false
 error: 2
-saved: "Filetype: Flipper NFC device\nVersion: 4\n# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, ISO14443-4B, ISO15693-3, FeliCa, NTAG/Ultralight, Mifare Classic, Mifare Plus, Mifare DESFire, SLIX, ST25TB, NTAG4xx, Type 4 Tag, EMV\nDevice type: Mifare DESFire\n# UID is common for all formats\nUID: 04 11 22 33 44 55 80\n# ISO14443-3A specific data\nATQA: 03 44\nSAK: 20\n# ISO14443-4A specific data\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n# Mifare DESFire specific data\nPICC Version: 04 03 01 01 00 16 05 04 03 01 01 04 16 05 04 11 22 33 44 55 80 BA 55 54 53 50 01 21\nPICC Change Key ID: 00\nPICC Config Changeable: false\nPICC Free Create Delete: false\nPICC Free Directory List: false\nPICC Key Changeable: false\nPICC Flags: 00\nPICC Max Keys: 00\nApplication Count: 0\n"
 
 [no DESFire]
 otherwise: 6D00
@@ -422,12 +408,5 @@ reader: E0803173 within 40000
 reader: 0260164E within 1048576
 reader: 500057CD within 1172
 reader: 52/7 within 1172
-reader: 9320 within 1172
-reader: 937088041122BFB3F9 within 1172
-reader: 9520 within 1172
-reader: 957033445580A29D9C within 1172
-reader: E0803173 within 40000
-reader: 500057CD within 1172
-success: true
+success: false
 error: 2
-saved: "Filetype: Flipper NFC device\nVersion: 4\n# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, ISO14443-4B, ISO15693-3, FeliCa, NTAG/Ultralight, Mifare Classic, Mifare Plus, Mifare DESFire, SLIX, ST25TB, NTAG4xx, Type 4 Tag, EMV\nDevice type: Mifare DESFire\n# UID is common for all formats\nUID: 04 11 22 33 44 55 80\n# ISO14443-3A specific data\nATQA: 03 44\nSAK: 20\n# ISO14443-4A specific data\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n# Mifare DESFire specific data\nPICC Version: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nPICC Change Key ID: 00\nPICC Config Changeable: false\nPICC Free Create Delete: false\nPICC Free Directory List: false\nPICC Key Changeable: false\nPICC Flags: 00\nPICC Max Keys: 00\nApplication Count: 0\n"

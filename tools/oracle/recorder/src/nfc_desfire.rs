@@ -78,6 +78,7 @@ impl Card {
         let mut answers: Vec<String> = Vec::new();
         let mut at = 0;
         let mut is_gone = false;
+        let mut has_said_how_it_talks = false;
         loop {
             let heard: Heard = oracle.ask(&format!("nfc-desfire {question} {}", answers.join(" "))).ok()?;
             let asked = heard.talk.iter().filter_map(|line| line.strip_prefix("reader ")).nth(answers.len());
@@ -85,7 +86,12 @@ impl Card {
             let choosing = CHOOSING.iter().find(|(start, _)| has_blocks && asked.starts_with(start));
             answers.push(match (choosing, asked.len().checked_sub(4)) {
                 _ if is_gone => "-".into(),
-                (Some((_, answer)), _) => (*answer).into(),
+                // From then on it only hears blocks, and what wakes a card up is none.
+                (Some(_), _) if has_said_how_it_talks => "-".into(),
+                (Some((start, answer)), _) => {
+                    has_said_how_it_talks = *start == "E080";
+                    (*answer).into()
+                }
                 (None, Some(end)) => {
                     // A block starts with 02 or 03, and its answer has the same number.
                     let (start, command) = asked[..end].split_at(if has_blocks { 2 } else { 0 });

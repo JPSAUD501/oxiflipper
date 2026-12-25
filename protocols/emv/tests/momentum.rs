@@ -122,7 +122,7 @@ fn a_card_that_leaves_is_no_whole_card() {
 #[test]
 fn a_card_without_the_list_is_no_bank_card() {
     let case = case("a card without a list of applications");
-    assert_eq!((case.get("found"), case.get("success")), ("false", "true"));
+    assert_eq!(case.get("found"), "false");
     let mut card = chip(NUMBER, Script::of(&case));
     let ours = read(Reading::new(), &mut [&mut card], 5000, |_| Harm::None);
     assert_eq!(ours.result, Some(Err(Trouble::OtherKind)));

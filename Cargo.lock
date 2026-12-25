@@ -1224,9 +1224,12 @@ dependencies = [
 name = "oxiflipper-live"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-desfire",
+ "oxiflipper-emv",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-st25tb",
  "serde_json",
 ]
 

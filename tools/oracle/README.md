@@ -63,6 +63,9 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc felica KEY CHALLENGE COUNTER BLOCKS DATA` | the session key and the signatures of a FeliCa Lite-S |
 | `nfc-base ask a\|b DO,DO,... ANSWERS...` | what Momentum's reader says to a card that answers so, and what it makes of it. It can `choose`, get the `ats`, `send=BYTES`, send a part with `more=BYTES`, `wait=BYTES` for a card that asks for time, ask for its `presence`, `deselect` and `halt`. An answer is `BYTES`, `+BYTES` with the checksum added, `-` for silence or `!` for a broken one |
 | `nfc-base card FILE FRAMES...` | what the emulated card of a file says to each frame. An app answers each command with the command and `9000` |
+| `nfc-desfire read KIND ANSWERS...` | what Momentum's whole reader says to a card that answers so, if the app takes it for read, and the file that it saves. A kind is `desfire`, `emv` or `st25tb`. A question that has no answer yet gets silence, so whoever plays the card asks again with one answer more each time |
+| `nfc-desfire find KIND ANSWERS...` | the same for its scan: if it takes the card for one of this kind |
+| `nfc-desfire write BLOCK BYTES ANSWERS...` | how it writes a block of an ST25TB |
 | `u2f talk CERTIFICATE CERTIFICATE_KEY KEY COUNTER EVENTS...` | what the security key answers with these files on the card, and the files after it. An empty word is a file that is not there. An event is `500:ok`, or `500:00000001...` for a packet, where the zeros at its end can be left out |
 | `u2f describe` | how the security key describes itself to a computer |
 | `bluetooth profile serial COLOR BRANCH` | what the device tells the radio about itself for the phone apps. A color is 0 to 3: unknown, black, white, transparent |
@@ -175,6 +178,11 @@ and one digit per pulse that says which value it is.
   slash and the number of bits. After `within` comes how long it waits for the answer, in cycles of the field. `card` is
   the answer, and `did` what the caller gets. `then` is how it ended, or that the card is `asleep`.
 - **`nfc-base/files`**: two files as they are saved, whole, and what the names of versions 2 and 3 are called now.
+- **`nfc-desfire/desfire`**, **`nfc-desfire/emv`**, **`nfc-desfire/st25tb`**: made-up cards. `says` is a command and what the
+  card answers, in the order in which a reader comes to them, because the same command has another answer in another
+  application. To everything else it says what is in `otherwise`, and `-` is a card that leaves then. A `reader` is as in
+  `nfc-base`. `found` is what the scan says, and `success` that the app takes the card for read and gets the file in `saved`.
+  The numbers of the bank cards start as those of no bank do.
 - **`u2f/describe`**: the descriptors by cable.
 - **`u2f/talks`**: the files before, with a certificate that we made up, then what happens: `in` is a packet to the key with its
   time in milliseconds, `out` one from it, `agrees` a press of OK while a question is on the screen, and `shown` what the
@@ -221,8 +229,8 @@ make -C tools/oracle -B -j8 # the usual build again. Without -B, make sees nothi
 ```
 
 What it does not have: the other workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and
-leaves out of its list (weather, TPMS, POCSAG), a conversation with an NFC card above the blocks of ISO14443-4, the
-plugins that read the cards of transport companies, the radios themselves and anything that waits. `nfc-base` calls the
+leaves out of its list (weather, TPMS, POCSAG), a conversation with an NFC card above the blocks of ISO14443-4 other than
+those of `nfc-desfire`, the plugins that read the cards of transport companies, the radios themselves and anything that waits. `nfc-base` calls the
 functions of the pollers and the listeners one by one, so the order is the one that the request gives, and not the one
 of their state machines. Nor what the sub-GHz app keeps in memory from one press to the next, such as the way back from
 the programming mode of a BFT or a FAAC. "Edit counter" of the app is a few presses with steps of its own
@@ -385,6 +393,30 @@ In these, Momentum takes what our own code does not:
   lines have to be in order, as in a `.sub` file: with `SAK` before `ATQA` it does not open. Ours does.
 - **Block 0 counts as a block with a value.** `nfc access 0 FF0F00`: nobody may write it, and Momentum takes that for a sign
   of a value block.
+- **A DESFire that refuses the last question is lost whole.** The reader says `5000` then, which a card that takes blocks does
+  not hear, wants to choose it again, and gets no answer: see `records` in `nfc-desfire/desfire`. What any application but
+  the last refuses is forgotten without a word, and so are the files that come after it there.
+- **The records of a DESFire are never read.** It asks for as many of them as one has bytes, so the card refuses. The one
+  that is read is a file with records of one byte, and of that only the newest.
+- **Some DESFire cards stop the device.** One with an application without keys, one with an empty file that anybody may read,
+  and one that does not tell the settings of a file, which then cannot be saved. `live` makes all three.
+- **The second rights of a DESFire file hide its data.** They are read from one byte too early, as above, so nobody sees that
+  anyone may read it: see `two applications`.
+- **The bank card that is read is the last one of the list,** and not the one that the card wants to be taken first: `two
+  applications, the first one first`. When the last one does not open, nothing is read.
+- **A bank card that leaves is saved as a whole one:** `a card that leaves` in `nfc-desfire/emv`. So is a card that is none:
+  `a card without a list of applications`.
+- **What a bank card said is lost on the way to the file.** A name ends at its first space. The tries of the PIN are written
+  as four bytes, of which two are the counter of the card (`16973827` is 3 tries and 259 uses). The counters and the payments
+  have no line. The profile is lost when it comes without a tag. The reader stops at the record with the number, and after
+  that looks only into files 2 and 3 for the name.
+- **A card number with 15 digits is not found** when only the second track has it: `a number with 15 digits`. The end of the
+  number is looked for in the first half of a byte.
+- **The 16th payment of a bank card stops the device.** There is room for 16, and the check comes too early.
+- **An ST25TB of a kind that is not known stops the device** (`st25tb_get_type_from_uid`), and one block that does not come
+  loses all the others: `a card that leaves after 9 blocks` in `nfc-desfire/st25tb`.
+- **Of two ST25TB at once none is read.** It asks all for a name at the same time and has no way to sort them out (read in
+  `st25tb_poller_select`).
 
 ### U2F
 

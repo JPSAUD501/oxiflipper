@@ -8,9 +8,12 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+oxiflipper-desfire = { path = "../../../protocols/desfire" }
+oxiflipper-emv = { path = "../../../protocols/emv" }
 oxiflipper-files.workspace = true
 oxiflipper-golden.workspace = true
 oxiflipper-nfc = { path = "../../../protocols/nfc" }
+oxiflipper-st25tb = { path = "../../../protocols/st25tb" }
 serde_json = "1.0"
 
 [lints]

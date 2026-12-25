@@ -245,7 +245,8 @@ fn number(bytes: &[u8], at: usize) -> u32 {
     bytes.get(at..).and_then(<[u8]>::first_chunk).map_or(0, |bytes| u32::from_le_bytes(*bytes))
 }
 
-/// Reads a file of these cards. The lines have to come in the order in which both firmwares write them.
+/// Reads a file of these cards. The lines have to come in the order in which both firmwares write them: one that is out of
+/// its place stays there, or is passed over like one that nobody knows.
 #[derive(Debug)]
 pub struct Loading<'m> {
     talk: blocks::Loading,
@@ -365,9 +366,11 @@ impl<'m> Loading<'m> {
         Ok(true)
     }
 
-    /// An application without files has no line that says so. One that was not read to its end does.
+    /// An application without files has no line that says so. One whose files are not known does.
     fn leave(&mut self) {
-        let has_gap = self.has(Kind::Gap);
+        let is_unknown =
+            |gap: &[u8]| gap[0] == Command::Files as u8 || !matches!(Reason::of(gap[1]), Reason::Refused(_));
+        let has_gap = self.memory.now().any(|(kind, bytes)| kind == Kind::Gap && is_unknown(bytes));
         if self.scope.is_some() && self.has(Kind::KeySettings) && !self.has(Kind::FileIds) && !has_gap {
             self.put(Kind::FileIds, &[]);
         }
@@ -400,6 +403,10 @@ impl<'m> Loading<'m> {
         {
             self.memory.change(0, &[command as u8, reason]);
             return Ok(true);
+        }
+        let is_known = |gap: &[u8]| gap[..2] == [command as u8, reason] && gap.get(2).copied() == file;
+        if self.memory.now().any(|(kind, bytes)| kind == Kind::Gap && is_known(bytes)) {
+            return Ok(false);
         }
         self.memory.put_gap(command, Reason::of(reason), file);
         Ok(true)
@@ -550,8 +557,10 @@ impl Load for Loading<'_> {
             core::cmp::Ordering::Greater => return Err(Fault::TooMany),
             core::cmp::Ordering::Equal => {}
         }
-        // One that says itself that the reading was cut has no more to answer for.
-        if self.memory.gaps().any(|gap| !gap.reason.is_locked()) {
+        // One that ends with what was lost, or had no room, has no more to answer for.
+        if let Some((Kind::Gap, &[_, reason, ..])) = self.memory.entries().last()
+            && !matches!(Reason::of(reason), Reason::Refused(_))
+        {
             return Ok(());
         }
         let missing = self.memory.first_missing().map(|missing| match missing {

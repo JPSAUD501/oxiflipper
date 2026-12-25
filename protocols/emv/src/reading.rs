@@ -209,7 +209,7 @@ impl Reading {
             match tag {
                 tags::ENTRY => *application = Application::default(),
                 tags::APPLICATION => fill(&mut application.id, value),
-                tags::LABEL => application.label = Name::of_card(value),
+                tags::LABEL => application.label = Name::of_application(value),
                 tags::PRIORITY => application.priority = value.first().map(|priority| priority & 0x0F),
                 _ => {}
             }
@@ -225,7 +225,7 @@ impl Reading {
                     self.card.learn(tags::PROFILE, &[*first, *second]);
                     fill(&mut self.files, files);
                 }
-                (tags::LABEL, _) => self.card.applications[self.card.chosen].label = Name::of_card(value),
+                (tags::LABEL, _) => self.card.applications[self.card.chosen].label = Name::of_application(value),
                 (tags::LOG, &[file, last]) if (1..=30).contains(&file) => self.log = Some((file, last)),
                 (tags::LOG_FORMAT, _) => fill(&mut self.format, value),
                 _ => self.card.learn(tag, value),

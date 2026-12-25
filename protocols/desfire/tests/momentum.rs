@@ -5,6 +5,7 @@
 mod common;
 
 use common::{NUMBER, Script, case, chip, read, save_again};
+use oxiflipper_golden::Case;
 use oxiflipper_nfc::Trouble;
 use oxiflipper_nfc::air::Harm;
 
@@ -12,15 +13,20 @@ fn lines(file: &str) -> Vec<&str> {
     file.lines().filter(|line| !line.starts_with("# Device type can be")).collect()
 }
 
+/// Our file of a card that Momentum has read too.
+fn our_file(case: &Case) -> String {
+    let mut card = chip(NUMBER, Script::of(case));
+    let ours = read(&mut [&mut card], &mut [0; 4096], 5000, |_| Harm::None);
+    assert_eq!(ours.result, Some(Ok(())), "{}", case.name());
+    let ours = ours.file.expect("it was read");
+    assert_eq!(save_again(ours.as_bytes(), &mut [0; 4096]), Ok(ours.clone()), "{}, opened again", case.name());
+    ours
+}
+
 /// Our file against Momentum's: `+` is a line that only ours has, and `-` one that only Momentum's has.
 fn differences(name: &str) -> Vec<String> {
     let case = case(name);
-    let mut card = chip(NUMBER, Script::of(&case));
-    let ours = read(&mut [&mut card], &mut [0; 4096], 5000, |_| Harm::None);
-    assert_eq!(ours.result, Some(Ok(())), "{name}");
-    let ours = ours.file.expect("it was read");
-    assert_eq!(save_again(ours.as_bytes(), &mut [0; 4096]), Ok(ours.clone()), "{name}, opened again");
-
+    let ours = our_file(&case);
     let theirs = String::from_utf8(case.quoted("saved")).expect("it is text");
     let (ours, theirs) = (lines(&ours), lines(&theirs));
     let only = |sign: char, these: &[&str], those: &[&str]| {
@@ -50,13 +56,21 @@ fn a_second_set_of_rights_counts() {
     assert_eq!(differences("two applications"), expected);
 }
 
-/// Momentum asks for as many records as one of them has bytes. The card has not that many, and refuses.
+/// Momentum asks for as many records as one of them has bytes. The card has not that many and refuses, and Momentum is left
+/// without any of it.
 #[test]
 fn records_are_read() {
-    let [linear, cyclic] = &*differences("records") else { panic!("two lines are only ours") };
-    assert_eq!(linear, "+Application 112233 File 1: 10 11 12 13 14 15 16 17 18 19 1A 1B");
-    assert!(cyclic.starts_with("+Application 112233 File 2: 30 31 32 "));
-    assert_eq!(cyclic.split(' ').count(), 4 + 160);
+    let case = case("records");
+    assert_eq!((case.get("found"), case.get("success")), ("true", "false"));
+    let ours = our_file(&case);
+    let data = |file: &str| {
+        let line = ours.lines().find_map(|line| line.strip_prefix(file)).expect("it has data");
+        line.to_owned()
+    };
+    assert_eq!(data("Application 112233 File 1: "), "10 11 12 13 14 15 16 17 18 19 1A 1B");
+    let cyclic = data("Application 112233 File 2: ");
+    assert!(cyclic.starts_with("30 31 32 ") && cyclic.ends_with(" CD CE CF"));
+    assert_eq!(cyclic.split(' ').count(), 160);
 }
 
 #[test]
@@ -64,12 +78,11 @@ fn an_application_that_does_not_open_says_why() {
     assert_eq!(differences("an application that does not open"), ["+Application 112233 Not Read: 5A A0"]);
 }
 
-/// Momentum calls these readings a success, and shows a card without anything on it. Its scan does not find one here.
 #[test]
 fn another_card_is_no_desfire() {
     for name in ["another card with version numbers", "no DESFire"] {
         let case = case(name);
-        assert_eq!((case.get("found"), case.get("success")), ("false", "true"));
+        assert_eq!((case.get("found"), case.get("success")), ("false", "false"));
         let mut card = chip(NUMBER, Script::of(&case));
         let ours = read(&mut [&mut card], &mut [0; 256], 5000, |_| Harm::None);
         assert_eq!((ours.result, ours.file), (Some(Err(Trouble::OtherKind)), None), "{name}");

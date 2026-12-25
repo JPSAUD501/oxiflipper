@@ -173,7 +173,7 @@ impl Card {
     /// Takes what is known out of an answer.
     pub(crate) fn learn(&mut self, tag: u32, value: &[u8]) {
         match tag {
-            tags::NAME => self.name = Name::of_card(value),
+            tags::NAME => self.name = Name::of_application(value),
             tags::HOLDER => {
                 // A card that does not want to say it has spaces and a slash there.
                 if value.iter().any(u8::is_ascii_alphanumeric) {
@@ -234,6 +234,11 @@ impl Name {
         let letters = bytes.iter().take(Self::LONGEST);
         letters.for_each(|byte| name.push(if matches!(byte, b' '..=b'~') { *byte } else { b'?' }));
         Self(name)
+    }
+
+    /// Of an application, which is shorter. Momentum has no room for more when it opens the file.
+    pub(crate) fn of_application(bytes: &[u8]) -> Self {
+        Self::of_card(bytes.get(..16).unwrap_or(bytes))
     }
 
     /// None is when it is too long.
