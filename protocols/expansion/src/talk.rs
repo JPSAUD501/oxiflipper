@@ -3,14 +3,22 @@
 use crate::SILENCE;
 use crate::frame::{Data, MOST};
 
+/// How much of what came can wait for the session. It can be busy for longer than the quarter of a second that a module waits
+/// for its status, such as with a slow card. This keeps what a person does with a module meanwhile: one press of a key is
+/// about 30 bytes. Whoever sends a file has to wait for the card anyway.
+const KEPT: usize = 4 * MOST;
+
 /// What goes through a session, both ways, one frame at a time.
+///
+/// The two ways never wait for each other. A session may take nothing more before it could say what it has to say, so that
+/// goes on while the other side waits for a status.
 pub(crate) struct Talk {
-    /// What came, until the session took all of it.
-    heard: Option<Data>,
-    taken: usize,
+    /// What came, until the session took it.
+    heard: Waiting<KEPT>,
+    /// The last frame that came gets its status once there is room for one more. Until then none may come.
+    is_owed: bool,
     /// What the session says and did not go out yet.
-    said: [u8; MOST],
-    filled: usize,
+    said: Waiting<MOST>,
     message: Message,
     /// The last frame went out, and its status did not come.
     is_unconfirmed: bool,
@@ -21,10 +29,9 @@ pub(crate) struct Talk {
 impl Talk {
     pub(crate) const fn new() -> Self {
         Self {
-            heard: None,
-            taken: 0,
-            said: [0; MOST],
-            filled: 0,
+            heard: Waiting::new(),
+            is_owed: false,
+            said: Waiting::new(),
             message: Message::Start { length: 0, shift: 0 },
             is_unconfirmed: false,
             waits_since: 0,
@@ -40,52 +47,49 @@ impl Talk {
         *self = Self { is_unconfirmed: self.is_unconfirmed, ..Self::new() };
     }
 
-    /// True when it carried nothing, and so needs nobody to take it.
-    pub(crate) fn hear(&mut self, data: Data) -> bool {
-        self.taken = 0;
-        self.heard = (!data.is_empty()).then_some(data);
-        self.heard.is_none()
+    /// Takes a frame, unless a status [is owed](Self::is_owed): then it is not its turn. True when it gets its status now.
+    pub(crate) fn hear(&mut self, data: &Data) -> bool {
+        self.heard.fill(|room| {
+            room.iter_mut().zip(data.iter()).for_each(|(place, byte)| *place = *byte);
+            data.len()
+        });
+        self.is_owed = self.heard.room() < MOST;
+        !self.is_owed
     }
 
     pub(crate) fn heard(&self) -> &[u8] {
-        self.heard.as_ref().map_or(&[], |data| &data[self.taken..])
+        self.heard.bytes()
     }
 
-    /// The session has not taken all that came.
-    pub(crate) fn is_full(&self) -> bool {
-        self.heard.is_some()
+    pub(crate) fn is_owed(&self) -> bool {
+        self.is_owed
     }
 
-    /// True when that was the rest of what came.
+    /// True when the frame that waited for its status gets it now.
     pub(crate) fn took(&mut self, length: usize) -> bool {
-        let is_all = !self.heard().is_empty() && length >= self.heard().len();
-        self.taken += length;
-        if is_all {
-            self.heard = None;
-        }
-        is_all
+        self.heard.drop_first(length);
+        let is_paid = self.is_owed && self.heard.room() >= MOST;
+        self.is_owed &= !is_paid;
+        is_paid
     }
 
     pub(crate) fn say(&mut self, now: u64, fill: impl FnOnce(&mut [u8]) -> usize) {
-        let room = &mut self.said[self.filled..];
-        if room.is_empty() {
+        if self.said.room() == 0 {
             return;
         }
-        let length = fill(room).min(room.len());
-        if self.filled == 0 {
+        if self.said.bytes().is_empty() {
             self.waits_since = now;
         }
-        self.filled += length;
+        self.said.fill(fill);
     }
 
     pub(crate) fn next(&mut self, now: u64) -> Option<Data> {
-        if self.is_unconfirmed || self.filled == 0 {
+        if self.is_unconfirmed || self.said.bytes().is_empty() {
             return None;
         }
-        let length = self.message.end(&self.said[..self.filled]);
-        let data = Data::first_of(&self.said[..length]);
-        self.said.copy_within(length..self.filled, 0);
-        self.filled -= length;
+        let length = self.message.end(self.said.bytes());
+        let data = Data::first_of(&self.said.bytes()[..length]);
+        self.said.drop_first(length);
         self.is_unconfirmed = true;
         self.waits_since = now;
         Some(data)
@@ -102,7 +106,39 @@ impl Talk {
     /// A frame that nobody confirmed is only missed when there is more to say, as Momentum has it: a module confirms what it
     /// read, and it may read when it has the time.
     pub(crate) fn gives_up_at(&self) -> Option<u64> {
-        (self.is_unconfirmed && self.filled > 0).then_some(self.waits_since + SILENCE)
+        (self.is_unconfirmed && !self.said.bytes().is_empty()).then_some(self.waits_since + SILENCE)
+    }
+}
+
+/// Bytes that wait, the first one first.
+struct Waiting<const SIZE: usize> {
+    bytes: [u8; SIZE],
+    length: usize,
+}
+
+impl<const SIZE: usize> Waiting<SIZE> {
+    const fn new() -> Self {
+        Self { bytes: [0; SIZE], length: 0 }
+    }
+
+    fn bytes(&self) -> &[u8] {
+        &self.bytes[..self.length]
+    }
+
+    fn room(&self) -> usize {
+        SIZE - self.length
+    }
+
+    /// `fill` puts bytes in the room, and gives their length.
+    fn fill(&mut self, fill: impl FnOnce(&mut [u8]) -> usize) {
+        let length = fill(&mut self.bytes[self.length..]);
+        self.length += length.min(self.room());
+    }
+
+    fn drop_first(&mut self, length: usize) {
+        let length = length.min(self.length);
+        self.bytes.copy_within(length..self.length, 0);
+        self.length -= length;
     }
 }
 

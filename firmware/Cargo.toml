@@ -34,9 +34,13 @@ oxiflipper-parts.workspace = true
 oxiflipper-turns.workspace = true
 oxiflipper-ui.workspace = true
 
-# For the examples. Embassy brings it anyway.
+# What only the examples use. Embassy brings the first one anyway.
 [dev-dependencies]
 heapless = "0.9.4"
+oxiflipper-firmware-modules = { path = "modules" }
+oxiflipper-infrared = { path = "../protocols/infrared" }
+oxiflipper-modules.workspace = true
+oxiflipper-signal.workspace = true
 
 [lints]
 workspace = true

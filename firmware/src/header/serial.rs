@@ -54,7 +54,6 @@ pub enum Ways {
 const RING: usize = 1024;
 
 struct State {
-    ring: [AtomicU8; RING],
     ear: CriticalSectionMutex<RefCell<Ear<RING>>>,
     reader: AtomicWaker,
     speaker: AtomicWaker,
@@ -65,7 +64,6 @@ struct State {
 impl State {
     const fn new() -> Self {
         Self {
-            ring: [const { AtomicU8::new(0) }; RING],
             ear: CriticalSectionMutex::new(RefCell::new(Ear::new())),
             reader: AtomicWaker::new(),
             speaker: AtomicWaker::new(),
@@ -75,12 +73,18 @@ impl State {
 }
 
 static STATES: [State; 2] = [State::new(), State::new()];
+/// Apart from the rest, so that all of it starts as zero and takes no flash.
+static RINGS: [[AtomicU8; RING]; 2] = [const { [const { AtomicU8::new(0) }; RING] }; 2];
 
 impl Which {
     pub const ALL: [Self; 2] = [Self::Usart, Self::Lpuart];
 
     fn state(self) -> &'static State {
         &STATES[self as usize]
+    }
+
+    fn ring(self) -> &'static [AtomicU8; RING] {
+        &RINGS[self as usize]
     }
 
     fn registers(self) -> Usart {
@@ -359,7 +363,6 @@ fn set_line(port: Usart, which: Which, line: &Registers) {
 
 fn start_ring(which: Which) {
     let channel = which.channel();
-    let ring = &which.state().ring;
     let ch = pac::DMA1.ch(channel);
     ch.cr().write_value(Cr(0));
     pac::DMA1.ifcr().write(|w| {
@@ -370,7 +373,7 @@ fn start_ring(which: Which) {
     which.state().ear.lock(|ear| ear.replace(Ear::new()));
     pac::DMAMUX1.ccr(channel).write(|w| w.set_dmareq_id(which.requests().0));
     ch.par().write_value(which.registers().rdr().as_ptr() as u32);
-    ch.mar().write_value(ring.as_ptr() as u32);
+    ch.mar().write_value(which.ring().as_ptr() as u32);
     ch.ndtr().write(|w| w.set_ndt(RING as u32));
     ch.cr().write(|w| {
         w.set_circ(true);
@@ -418,10 +421,9 @@ impl Hears {
 
     /// What there is now, without waiting.
     pub fn look(&mut self, buffer: &mut [u8]) -> Option<Came> {
-        let state = self.which.state();
         Some(match self.which.with_ear(Ear::next)? {
             Heard::Bytes(range) => {
-                let bytes = state.ring[range].iter().zip(buffer);
+                let bytes = self.which.ring()[range].iter().zip(buffer);
                 let count = bytes.map(|(from, to)| *to = from.load(Relaxed) & self.mask).count();
                 if !self.which.with_ear(|ear, left| ear.took(count, left)) {
                     return self.look_again();

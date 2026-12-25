@@ -70,14 +70,15 @@ extern int32_t counter_step;
 void bluetooth_start(void);
 
 void answer_badusb(Words* words);
-void answer_bluetooth(Words* words);
 void answer_expansion(Words* words);
-void answer_findmy(Words* words);
 void answer_gps(Words* words);
+void answer_bluetooth(Words* words);
+void answer_findmy(Words* words);
 void answer_infrared(Words* words);
 void answer_format(Words* words);
 void answer_lfrfid(Words* words);
 void answer_subghz(Words* words);
 void answer_subghz_engine(Words* words);
 void answer_nfc(Words* words);
+void answer_cc1101(Words* words);
 void answer_u2f(Words* words);

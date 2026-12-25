@@ -7,7 +7,7 @@ Unless it says otherwise, everything here was **Read** in Momentum at `mntm-012`
 ## Memory
 
 - **Flash: 860 KB for us, out of 1 MB.** The radio stack starts at `0x080D7000`. [`memory.x`](../../firmware/memory.x) ends there, so a firmware that is too big fails to link instead of failing on the device. A device with a different radio stack can have a different limit, so an installer has to read it from the option bytes (`SFSA`).
-- **RAM: 192 KB for us.** The remaining 64 KB is shared with the second core, and is not for general use.
+- **RAM: 192 KB for us.** The remaining 64 KB is shared with the second core, and is not for general use. Ours is in two parts: 52 KB for what is always there, and 140 KB for [what comes and goes](modules.md#memory).
 - **One-time memory: 32 bytes at `0x1FFF7000`** say which board, display, case, region and name a device has. The factory changed the layout twice, and [`identity.rs`](../../crates/parts/src/identity.rs) reads all three. The second half of the newest one is written later, so it can be missing. We only read it.
 
 ## Clocks
@@ -123,7 +123,7 @@ There are fewer timers than radios, so the bench has what more than one of them 
 - **A turn on SPI2 or I2C1 is short,** a frame or a transfer, because the display and the light cannot wait. The others last as long as the job.
 - **The one long turn on SPI2 is a card that has to start again.** For 250 ms its 3.3 V are off, and the three wires, its select and its contact are low, or it would get power through them. The display stands still meanwhile, as upstream's does. The driver of the card takes the supply and then SPI2, and makes plain outputs of the wires, so if it is dropped halfway both come back at rest.
 - **A dropped transfer can leave I2C1 stuck.** The part itself starts again, but a chip that was in the middle of a byte still holds the data line low until the clock moves. Nothing drops one today. The first driver that does has to give the bus those clock pulses, in the `rest` of `bus.rs`.
-- **Nobody is told that somebody waits.** Something that listens in the background all the time, as upstream does for modules on the serial port, has to give its turn back by itself. So the file of the header will have a function that asks its listener for the port, and whoever wants the port calls it before `take`.
+- **Nobody is told that somebody waits.** So what works in the background all the time has to be asked for its part. The serial ports have such a thing: see [who has a serial port](#who-has-a-serial-port).
 - **Eight can wait for the same part.** A ninth asks again and again until it has a place, and what is less urgent than the tasks stands still meanwhile.
 
 ## Interrupts
@@ -137,7 +137,36 @@ Each one is bound in the file of its driver, also when what it drives takes turn
 | 15 | The tasks |
 
 - **A radio that has microseconds runs its code in the interrupt itself.** It borrows that right with the part, and the code is gone when the job ends. What came before the code was there never runs it. Everybody else wakes a task, which can be 2 ms late while a frame is drawn.
+- **The lines of the header share one handler,** `Told` of [`edges.rs`](../../firmware/src/header/edges.rs), which runs the code that a job left for a line. Embassy's own can only be used by a driver that knows its pin when it is compiled, and a script does not.
+- **A key that we pretend to be answers in the interrupt.** Its presence takes about 150 µs there, once for each reset of the reader. Everything else that is as urgent is on the bench too, so no other radio waits for it. A serial port may, and its DMA goes on meanwhile.
 - **A line belongs to a number, whatever the port.** The keys have 3, 6 and 10 to 13. So A6, B3, C3, TX and the contact that says whether there is an SD card can have no interrupt, and somebody has to look at them. Upstream stops with an error when it is asked for one of these. A7 and RX share line 7, and B2 and the NFC chip line 2.
+
+## The header
+
+[`firmware/src/header`](../../firmware/src/header/mod.rs) is for whoever is told a pin only while it runs: a script, an agent, the GPIO app. A driver that always has the same pins borrows them from the bench by name, and the compiler sees who shares what. A script can ask for the same pin twice, and hears no the second time. In both cases the turn comes first, so two jobs never have the same pin.
+
+- **What is let go of is analog and has no pull,** as upstream leaves it, also when a job is dropped in the middle of a pulse or a byte. Embassy leaves the pull.
+- **A chip on I2C that was cut off in the middle of a byte** holds the data line low. The next one who takes the bus gives it up to nine clocks first, and says which wire is low when that does not help.
+- **The 5 V on pin 1** come from the cable when there is one, and else out of the battery, for as long as somebody wants them: the person, a module or a job. The charger turns them off by itself when too much is drawn. We see that within half a second, say why, and wait until somebody asks again. As in upstream, a load may take 2.15 A for the first 30 ms, and 1.4 A after that.
+- **The 3.3 V on pin 9 have no such guard.** They are the same as those of the SD card, and nothing on the board says that too much is drawn. The card is the first to fail then. Upstream does not know it either.
+- **A debug probe for another device** needs two pins of ours that it can read and write within a microsecond, and nothing else. `Loose` gives that, on any two pins.
+
+### Who has a serial port
+
+A module, the log, a GPS and a tool may all want the same one. [`modules.rs`](../../firmware/src/header/modules.rs) decides:
+
+1. **A job that asks for it gets it,** through `serial` or `low_power_serial` there, and not through `take`. What works in the background stops at once. A module that was connected hears nobody any more, and calls again when the job is over. `has_module` lets a screen ask the person first.
+2. **Else a module may have it,** on the port that the person chose. Until one calls, the port is off and only a falling edge of its input wakes the chip.
+3. **The log goes out on the same port meanwhile,** if the person wants it there, and is quiet while a module is connected. Upstream writes both at once, and they disturb each other. Its log is on from the start, and ours is off until somebody turns it on.
+
+A module that asks for a remote session is told no, because nobody joins it to the [link](agents.md) yet.
+
+### What to look at first on a device
+
+- **Whether a single byte is heard at once.** Our port asks for an interrupt for the first byte and lets DMA take it. That both happen is **Assumed**, here and in a [patch of the emulator](emulator.md#what-our-patches-assume). If only DMA hears of it, a lone byte comes when the line goes quiet, one byte later, and a stream of them after half the ring. Nothing is lost.
+- **A key that we pretend to be,** with a real reader. The answer to a bit has to start within a few microseconds, and at overdrive speed within one or two. The emulator does not measure that.
+- **5 V with too much on them,** and a cable that goes in and out meanwhile. The emulator's charger knows no fault.
+- **The converter,** against a meter. Its noise with the converter of the core voltage running is unknown, as is whether the trim of the reference is read from the right place.
 
 ## On the internal I2C
 
@@ -145,6 +174,18 @@ Each one is bound in the file of its driver, also when what it drives takes turn
 - **LP5562, the lights.** It may not say that it heard its own reset, so an error there means nothing (**Assumed**). It needs 488 µs after it is turned on. The amber in [`light.rs`](../../crates/parts/src/light.rs) is **Assumed** until someone sees it.
 - **BQ25896, the charger.** Its watchdog puts every register back unless it is turned off.
 - **BQ27220, the gauge.** It stays on with the device off and remembers the battery. We teach it only when what it has is not what we would write, and it takes all the values or none. Its datasheet is wrong about how to write to it, so [`gauge.rs`](../../firmware/src/gauge.rs) keeps upstream's order and waits. A gauge that does not know the battery says any number, so then we show none.
+
+## The Sub-GHz chip
+
+The one inside and the one of a module on the header are both a CC1101, and [`cc1101`](../../crates/cc1101/src/lib.rs) drives either. It knows no pin of ours, so this is what whoever joins them has to get right. It was **Read** in TI's data sheet (SWRS061I) and its errata (SWRZ020E), unless it says otherwise.
+
+- **SPI1 at 4 MHz, in mode 0.** The chip takes 6.5 MHz when bytes follow each other without a pause, and 8 MHz, which upstream uses, only for one byte at a time. SPI1 gets 64 MHz and halves it, so 4 is the next.
+- **The data line of the bus says when the chip is ready,** while it is selected and before the first bit. So that pin is also read as a pin. The line of the header needs a pull-up, or a missing module looks like one that is ready.
+- **The chip and the processor both can drive the data pin** (GDO0). The processor's pin is an output only while a `Sending` exists: after `send` gave it, and before it is dropped. Until then it is an input with a pull to low, because with OOK a pin that nobody holds could go out as a signal (**Assumed**).
+- **Three filters lead to the antenna inside,** and the pin of a switch and the chip's own GDO2 choose one. On a module GDO2 is high to listen and low to send, and `PC3` turns on the amplifier of an E07 (**Read** in upstream).
+- **Sleep forgets.** Seven of the levels of power, the registers from 0x29 on and any packet are gone. So a job starts with a reset, and never from what an earlier one left.
+- **Only what a reset does not leave as it has to be is written,** and what it leaves comes from the data sheet. That a module with a copy of the chip starts with the same values is **Assumed**. On one that does not, a setting would end up different from upstream's, which writes every setting of a preset.
+- **The synthesizer can fail to hold a frequency,** and only a register says so. The ranges that upstream allows are wider than the data sheet's, and which part of them a chip holds is **Assumed** to differ from one to the next.
 
 ## Secrets
 

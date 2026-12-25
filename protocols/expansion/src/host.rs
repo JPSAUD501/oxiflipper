@@ -12,10 +12,11 @@ use crate::{FIRST_SPEED, SILENCE};
 /// What a module may ask for, in baud. A Flipper has said yes to these so far, so a module counts on it.
 const SPEEDS: RangeInclusive<u32> = 9_600..=4_000_000;
 /// A module calls with a whole byte at 9600 baud, which takes 1.04 ms, and only its first edge is the call. A port that
-/// opened at once would take the next edge for the start of a byte. Momentum is slower than that by nature.
-const CALL: u64 = 2;
+/// opened at once would take the next edge for the start of a byte. Of three milliseconds on the clock, two are whole.
+/// Momentum is slower than that by nature.
+const CALL: u64 = 3;
 /// How long the 5 V stay on for a module that is gone. One that only lost a byte is back in half a second: it needs a
-/// quarter to notice, and so do we.
+/// quarter to notice, and so do we. It still has them then, and does not ask again.
 const POWER_LINGERS: u64 = 2_000;
 
 /// The Flipper's side: it waits for a module, and serves the one that is there.
@@ -59,7 +60,7 @@ enum State {
 enum Supply {
     NotAsked,
     Asked,
-    /// Its module is gone, and they go back at this time.
+    /// Its module is gone, and they go back at this time if none came back.
     Lingers(u64),
 }
 
@@ -106,7 +107,7 @@ pub enum PortUse {
 pub enum Power {
     On,
     Off,
-    /// The module that switched them on is gone, so they are what they were before.
+    /// The module that switched them on is gone and did not come back, so they are what they were before.
     AsBefore,
 }
 
@@ -124,7 +125,7 @@ pub enum End {
     Refused,
     /// It did not confirm what the session said, and there is more to say.
     Unconfirmed,
-    /// The session did not take what the module said.
+    /// The session did not take what the module said, and there was no room for more.
     SessionStuck,
     /// The session is over on this side.
     SessionOver,
@@ -179,8 +180,7 @@ impl Host {
         }
     }
 
-    /// Takes bytes that came, and says how many. The rest has to come again once [`next`](Self::next) has nothing more
-    /// and the session took what it [`heard`](Self::heard).
+    /// Takes bytes that came, and says how many. The rest has to come again after [`next`](Self::next) has nothing to do.
     pub fn feed(&mut self, bytes: &[u8], now: u64) -> usize {
         for (place, &byte) in bytes.iter().enumerate() {
             if matches!(self.state, State::Listening | State::Called(_)) {
@@ -226,8 +226,7 @@ impl Host {
         if mem::take(&mut self.is_called) {
             return Some(Order::Send(Frame::Heartbeat.packet()));
         }
-        // What the module sent is confirmed before anything of the session goes out: it waits for nothing else.
-        if self.state != State::Open || self.talk.is_full() {
+        if self.state != State::Open {
             return None;
         }
         self.talk.next(now).map(|data| Order::Send(Frame::Data(data).packet()))
@@ -257,8 +256,9 @@ impl Host {
         }
     }
 
-    /// What the module said in the session. Give it to the session, and tell with [`took`](Self::took) how much of it was
-    /// taken. Nothing else is heard until all is, for at most a quarter of a second.
+    /// What the module said in the session and nobody took yet. Offer it to the session before more bytes go in, and tell
+    /// with [`took`](Self::took) how much of it was taken. The module is told to go on for as long as there is room for more,
+    /// and it does not wait for longer than a quarter of a second.
     pub fn heard(&self) -> &[u8] {
         self.talk.heard()
     }
@@ -280,19 +280,24 @@ impl Host {
     /// When to call [`tick`](Self::tick), if nothing comes before.
     pub fn wakes_at(&self) -> Option<u64> {
         let state = match self.state {
-            State::Listening | State::Opening => None,
+            State::Listening => match self.power {
+                Supply::Lingers(until) => Some(until),
+                Supply::NotAsked | Supply::Asked => None,
+            },
+            State::Opening => None,
             State::Called(until) => Some(until),
             State::Answered | State::Connected | State::Open => Some(self.since + SILENCE),
         };
-        let power = match self.power {
-            Supply::Lingers(until) => Some(until),
-            Supply::NotAsked | Supply::Asked => None,
-        };
-        [state, self.talk.gives_up_at(), power].into_iter().flatten().min()
+        [state, self.talk.gives_up_at()].into_iter().flatten().min()
     }
 
     pub fn tick(&mut self, now: u64) {
         match self.state {
+            // Not while one calls: it may be the module that needs them.
+            State::Listening if matches!(self.power, Supply::Lingers(until) if now >= until) => {
+                self.power = Supply::NotAsked;
+                self.steps.push(Step::Power(Power::AsBefore));
+            }
             State::Called(until) if now >= until => {
                 self.state = State::Answered;
                 self.speed = FIRST_SPEED;
@@ -300,17 +305,13 @@ impl Host {
                 self.since = now;
             }
             State::Answered | State::Connected | State::Open if now >= self.since + SILENCE => {
-                let is_stuck = self.talk.is_full();
+                let is_stuck = self.talk.is_owed();
                 self.end(if is_stuck { End::SessionStuck } else { End::Silent }, now);
             }
             _ => {}
         }
         if self.talk.gives_up_at().is_some_and(|until| now >= until) {
             self.end(End::Unconfirmed, now);
-        }
-        if matches!(self.power, Supply::Lingers(until) if now >= until) {
-            self.power = Supply::NotAsked;
-            self.steps.push(Step::Power(Power::AsBefore));
         }
     }
 
@@ -326,11 +327,7 @@ impl Host {
 
     /// Something has to be done before the next byte means anything.
     fn is_busy(&self) -> bool {
-        !self.steps.is_empty()
-            || self.is_called
-            || self.state == State::Opening
-            || self.talk.is_full()
-            || self.port != self.wanted()
+        !self.steps.is_empty() || self.is_called || self.state == State::Opening || self.port != self.wanted()
     }
 
     fn reply(&mut self, status: Status) {
@@ -346,6 +343,9 @@ impl Host {
                     self.steps.push(Step::Connected);
                     self.speed = speed;
                     self.state = State::Connected;
+                    if matches!(self.power, Supply::Lingers(_)) {
+                        self.power = Supply::Asked;
+                    }
                 } else {
                     self.reply(Status::WrongSpeed);
                 }
@@ -371,8 +371,8 @@ impl Host {
                 self.steps.push(Step::CloseSession);
                 self.reply(Status::Done);
             }
-            (State::Open, Frame::Data(data)) => {
-                if self.talk.hear(data) {
+            (State::Open, Frame::Data(data)) if !self.talk.is_owed() => {
+                if self.talk.hear(&data) {
                     self.reply(Status::Done);
                 }
             }

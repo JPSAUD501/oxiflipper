@@ -20,7 +20,7 @@ use embassy_sync::{
     pipe::Pipe,
     signal::Signal,
 };
-use embassy_time::{Instant, Timer};
+use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_expansion::{Host, Order, Port as ModulePort, PortUse, Power};
 use oxiflipper_header::{Asker, Line, Unfit};
 
@@ -337,7 +337,8 @@ fn millis() -> u64 {
 
 async fn until(time: Option<u64>) {
     match time {
-        Some(time) => Timer::at(Instant::from_millis(time)).await,
+        // One tick more, because a millisecond is no whole number of them and this may not be too early.
+        Some(time) => Timer::at(Instant::from_millis(time) + Duration::from_ticks(1)).await,
         None => pending().await,
     }
 }

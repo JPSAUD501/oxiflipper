@@ -91,6 +91,7 @@ fn main() -> ! {
 }
 
 type Text = heapless::String<160>;
+type Why = heapless::String<64>;
 
 /// Puts what was heard together until the end of a line. What comes after that is for the next one.
 struct Lines {
@@ -106,7 +107,7 @@ impl Lines {
 
     async fn next(&mut self, hears: &mut Hears) -> Text {
         loop {
-            while let Some(place) = self.waiting.next() {
+            for place in self.waiting.by_ref() {
                 match self.bytes[place] {
                     b'\n' => return core::mem::take(&mut self.text),
                     byte => _ = self.text.push(byte.into()),
@@ -193,14 +194,14 @@ fn level(word: Option<&str>) -> Level {
     if word == Some("high") { Level::High } else { Level::Low }
 }
 
-fn why(error: impl core::fmt::Debug) -> Text {
-    let mut text = Text::new();
+fn why(error: impl core::fmt::Debug) -> Why {
+    let mut text = Why::new();
     _ = write!(text, "{error:?}");
     text
 }
 
 /// What one line asks for. All that it has is let go of when the next line comes.
-async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result<(), Text> {
+async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result<(), Why> {
     let mut words = line.split_ascii_whitespace();
     let what = words.next().unwrap_or("");
     let pin = |words: &mut core::str::SplitAsciiWhitespace<'_>| {
@@ -249,12 +250,16 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
                 }
             }
         }
-        // Nobody reads for a second, and then all that is there.
+        // Nobody reads until the second pin is high, and then all that is there.
         "storm" => {
             let mut watch = Watch::new(header).map_err(why)?;
             watch.add(pin(&mut words)?, Pull::None, Edges::Both).map_err(why)?;
+            let mut enough = header.pin(pin(&mut words)?).map_err(why)?;
+            enough.hear(Pull::Down);
             say!(speaks, "watching");
-            Timer::after_secs(number(words.next()).into()).await;
+            while enough.level() == Level::Low {
+                Timer::after_millis(1).await;
+            }
             let mut heard = 0;
             while let Change::To { .. } = watch.next().await {
                 heard += 1;

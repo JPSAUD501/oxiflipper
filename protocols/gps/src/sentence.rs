@@ -18,6 +18,9 @@ pub struct Time {
 }
 
 /// What one line says. RMC, GGA and GLL say where the receiver is, each in its own order.
+///
+/// An RMC has the date too. It has to look right like every field, and it is not given out: Momentum shows it nowhere, and
+/// next to a time that came in another line it would be a day off at midnight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sentence {
     /// None when the receiver does not know it. Some then repeat the last one, and say that it does not count.
