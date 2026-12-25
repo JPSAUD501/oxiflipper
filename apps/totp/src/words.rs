@@ -332,7 +332,7 @@ pub const WORDS: Both<Words> = Both {
         locking: ("Trancando", "Seus segredos ganham uma nova tranca"),
         stops: "Parar",
         plug_in: ("Ligue o cabo", "Digita assim que o computador aparecer"),
-        pair: ("Pareie o computador", "Procure"),
+        pair: ("Pareie o computador", "Procure por"),
         typing: "Digitando",
         in_use: ("Em uso", "Um computador está mexendo nas contas"),
 

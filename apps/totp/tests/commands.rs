@@ -177,3 +177,30 @@ fn a_pin_from_the_terminal_is_asked_for_on_the_device() {
     assert!(listed.ends_with("1\tMail\tsha1\t6\ttotp\r\n"), "{listed:?}");
     assert!(terminal.run("tz", "", &[]).contains("Current timezone offset is -3.5"));
 }
+
+#[test]
+fn the_settings_of_the_terminal_are_kept_until_a_reset() {
+    let mut terminal = Terminal::new();
+    terminal.run("add Bank -t hotp -i 7 -b tab -b slower", "JBSWY3DP\r", &[]);
+    let details = "Property\tValue\r\nIndex\t1\r\nType\thotp\r\nName\tBank\r\nHashing algorithm\tsha1\r\n\
+        Number of digits\t6\r\nToken counter\t7\r\nAutomation features\tType <Tab> key at the end\r\n\
+        \tType slower\r\n";
+    assert_eq!(terminal.run("lsattr 1 --tsv", "", &[]), details);
+
+    let color = |text: String| text.replace("\x1b[92m", "").replace("\x1b[96m", "").replace("\x1b[0m", "");
+    let set = color(terminal.run("automation bt usb -k azerty -w 1.5", "", &[]));
+    assert_eq!(set, "Automation method is set to \"usb\" and \"bt\" (AZERTY) [1.5 sec.]\r\n");
+    terminal.run("notify vibro", "", &[]);
+    assert_eq!(color(terminal.run("notify", "", &[])), "Current notification method is \"vibro\"\r\n");
+    let file = terminal.slot.text("totp.conf").expect("a file");
+    let expected = "NotificationMethod: 2\nAutomationMethod: 3\nAutomationKbLayout: 1\nBadBTProfile: 0\n\
+        AutomationInitialDelay: 1500\n";
+    assert!(file.contains(expected), "{file}");
+
+    terminal.run("reset", "yes\r", &[]);
+    assert_eq!(terminal.slot.text("totp.conf"), None);
+    terminal.touch(Key::Ok);
+    terminal.work();
+    assert_eq!(terminal.run("ls", "", &[]), "There are no tokens\r\n");
+    assert!(terminal.run("notify", "", &[]).contains("\"sound\""));
+}

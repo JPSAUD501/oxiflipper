@@ -410,7 +410,8 @@ fn say_automation(color: &str, words: &str, settings: &Settings, out: &mut Out<'
     out.color(color, format_args!("{}", settings.layout.word()));
     out.color(color, format_args!(")"));
     out.color(color, format_args!(" ["));
-    out.color(color, format_args!("{}.{}", settings.delay / 1000, settings.delay % 1000 / 100));
+    let tenths = (u32::from(settings.delay) + 50) / 100;
+    out.color(color, format_args!("{}.{}", tenths / 10, tenths % 10));
     out.color(color, format_args!(" sec.]"));
     out.put("\r\n");
 }
