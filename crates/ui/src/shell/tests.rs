@@ -1173,10 +1173,16 @@ fn a_command_waits_for_the_one_before() {
 }
 
 /// It writes a tag when somebody presses OK, for as long as that takes.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Writer {
-    Ready,
-    Writing,
+struct Writer {
+    is_writing: bool,
+    /// What its screen says while it writes.
+    says: Says,
+}
+
+impl Writer {
+    const fn new(says: Says) -> Self {
+        Self { is_writing: false, says }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1197,25 +1203,25 @@ impl App for Writer {
     type Found = NoWork;
 
     fn work(&self) -> Option<Writing> {
-        (*self == Self::Writing).then_some(Writing)
+        self.is_writing.then_some(Writing)
     }
 
     fn nature(&self) -> Nature {
-        let says = if *self == Self::Writing { Says::Signal(Signal::Working) } else { Says::Nothing };
+        let says = if self.is_writing { self.says } else { Says::Nothing };
         Nature { says, ..Nature::STILL }
     }
 
     fn show(&self, to: &mut Shown<'_>, _: &Settings) {
-        let action = if *self == Self::Writing { Action::press("Look") } else { Action::press("Write").commits() };
+        let action = if self.is_writing { Action::press("Look") } else { Action::press("Write").commits() };
         let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| show(Row::of(action));
         to.view("test", &View::new("Tag", Content::Menu(List { count: 1, selected: 0, row: &row, empty: None })));
     }
 
     fn touch(&mut self, _: Touch, is_ok: bool, _: &mut Settings, _: u32) -> Change {
-        if *self == Self::Writing || !is_ok {
+        if self.is_writing || !is_ok {
             return Change::Moved;
         }
-        *self = Self::Writing;
+        self.is_writing = true;
         Change::Opened
     }
 
@@ -1224,12 +1230,12 @@ impl App for Writer {
     }
 
     fn stop(&mut self) -> Change {
-        *self = Self::Ready;
+        self.is_writing = false;
         Change::Returned
     }
 
     fn home(&mut self) {
-        *self = Self::Ready;
+        self.is_writing = false;
     }
 }
 
@@ -1237,7 +1243,7 @@ impl App for Writer {
 #[test]
 fn a_screen_that_says_it_writes_does_or_ends() {
     for key in Key::ALL {
-        let mut writer = Shell::new(Writer::Ready, shell(Screen::Home).settings);
+        let mut writer = Shell::new(Writer::new(Says::Signal(Signal::Working)), shell(Screen::Home).settings);
         writer.tick(1000);
         for key in [Key::Ok, key] {
             writer.down(key, writer.now);
@@ -1246,16 +1252,27 @@ fn a_screen_that_says_it_writes_does_or_ends() {
             writer.tick(writer.now + 1000);
         }
         let is_begun = writer.order(|_| Some(1)).is_some_and(|order| order.permit.is_some());
-        assert_eq!((is_begun, *writer.app() == Writer::Writing), (key != Key::Back, key != Key::Back), "{key:?}");
+        assert_eq!((is_begun, writer.app().is_writing), (key != Key::Back, key != Key::Back), "{key:?}");
     }
     // No touch began this one.
-    let mut writer = Shell::new(Writer::Ready, shell(Screen::Home).settings);
+    let mut writer = Shell::new(Writer::new(Says::Signal(Signal::Working)), shell(Screen::Home).settings);
     happen(&mut writer, |app| {
-        *app = Writer::Writing;
+        app.is_writing = true;
         Change::Opened
     });
     writer.tick(10);
-    assert_eq!((writer.order(|_| Some(1)).is_none(), *writer.app()), (true, Writer::Ready));
+    assert_eq!((writer.order(|_| Some(1)).is_none(), writer.app().is_writing), (true, false));
+}
+
+/// What breaks when it stops halfway does not break when it never began.
+#[test]
+fn what_cannot_be_stopped_does_not_begin_after_back() {
+    let mut writer = Shell::new(Writer::new(Says::Critical), shell(Screen::Home).settings);
+    writer.tick(1000);
+    assert_eq!(writer.press_key(0, Key::Ok, false), Ok(()));
+    assert!(writer.order(|_| None).is_none());
+    writer.down(Key::Back, 1100);
+    assert_eq!((writer.order(|_| Some(1)).is_none(), writer.app().is_writing), (true, false));
 }
 
 /// A list that is longer than what a program reads at once.
