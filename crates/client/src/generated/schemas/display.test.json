@@ -1,0 +1,61 @@
+{
+  "name": "display.test",
+  "description": "Shows a picture that tests the display, and says how many pictures a second it draws.",
+  "effect": "CHANGES",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "test",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "pattern": {
+        "type": "string",
+        "enum": [
+          "FULL",
+          "ACROSS",
+          "DOWN",
+          "BOARD",
+          "BLOCK",
+          "SPEED"
+        ],
+        "description": "BLOCK: A block that moves. SPEED: As many pictures as it can."
+      },
+      "size": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "In dots, from 1 to 25."
+      },
+      "is_swapped": {
+        "type": "boolean",
+        "description": "Black and white change places."
+      },
+      "contrast": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "From 1 to 63. 0 leaves it as it is."
+      },
+      "lasts_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "0 is for ten seconds."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "pictures": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "pictures"
+    ]
+  }
+}

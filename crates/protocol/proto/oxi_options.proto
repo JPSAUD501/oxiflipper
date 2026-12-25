@@ -80,6 +80,12 @@ enum Tool {
   // Replaces the firmware of the Flipper with a package that is on its SD card, or restarts it into the recovery of its chip,
   // where it does nothing until a computer or the person gets it out. Do it only when the person asked for that.
   INSTALL = 15;
+  // Looks inside of the Flipper: its memory, its tasks, its log, the registers of its battery and what it is on the USB
+  // cable. For whoever works on the device. It changes nothing.
+  INSPECT = 16;
+  // Tests a part of the Flipper that transmits nothing: its light, its motor, its speaker, its display, and what a
+  // computer finds on the cable. All of it is as it was when the test ends.
+  TEST = 17;
 }
 
 // The strongest thing that an operation can do, from less to more.

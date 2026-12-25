@@ -1,0 +1,103 @@
+{
+  "name": "tasks.read",
+  "description": "The tasks, and what each one uses.",
+  "effect": "READS",
+  "longestMs": 6000,
+  "isPlanned": true,
+  "tool": "inspect",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "over_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Looks again for so long, up to 5000. 0 is once."
+      },
+      "first": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Those from this one on, as only 12 fit in an answer. The first is 0."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "tasks": {
+        "type": "array",
+        "maxItems": 12,
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 16
+            },
+            "waits_for": {
+              "type": "string",
+              "maxLength": 16,
+              "description": "What wakes it. Empty while it runs."
+            },
+            "priority": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "stack_used": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "The deepest that its stack ever went, and all of it, in bytes."
+            },
+            "stack": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "memory": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "In bytes, while the setting \"system.track_memory\" counts it."
+            },
+            "processor": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Its part of the processor, in tenths of a percent."
+            }
+          },
+          "required": [
+            "name",
+            "waits_for",
+            "priority",
+            "stack_used",
+            "stack",
+            "memory",
+            "processor"
+          ]
+        }
+      },
+      "idle": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "For how much of the time nothing ran, in tenths of a percent."
+      },
+      "count": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many there are in all."
+      }
+    },
+    "required": [
+      "tasks",
+      "idle",
+      "count"
+    ]
+  }
+}

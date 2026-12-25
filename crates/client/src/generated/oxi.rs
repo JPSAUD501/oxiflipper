@@ -699,6 +699,708 @@ pub struct ConnectionForget {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ConnectionForgetResult {}
+/// The registers of the charger and of the gauge of the battery.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RegistersRead {
+    /// Those from this one on, as only 20 fit in an answer. The first is 0.
+    #[prost(uint32, tag = "1")]
+    pub first: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct RegistersReadResult {
+    #[prost(message, repeated, tag = "1")]
+    pub registers: ::prost::alloc::vec::Vec<registers_read_result::Register>,
+    /// How many there are in all.
+    #[prost(uint32, tag = "2")]
+    pub count: u32,
+}
+/// Nested message and enum types in `RegistersReadResult`.
+pub mod registers_read_result {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Register {
+        #[prost(string, tag = "1")]
+        pub chip: ::prost::alloc::string::String,
+        #[prost(string, tag = "2")]
+        pub name: ::prost::alloc::string::String,
+        #[prost(uint32, tag = "3")]
+        pub address: u32,
+        #[prost(uint32, tag = "4")]
+        pub value: u32,
+    }
+}
+/// How much memory there is, in bytes.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MemoryRead {}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct MemoryReadResult {
+    #[prost(uint32, tag = "1")]
+    pub free: u32,
+    #[prost(uint32, tag = "2")]
+    pub total: u32,
+    /// The least that was ever free since the start.
+    #[prost(uint32, tag = "3")]
+    pub least: u32,
+    /// The largest piece in one.
+    #[prost(uint32, tag = "4")]
+    pub largest: u32,
+    /// What an app that is loaded from the card may take.
+    #[prost(uint32, tag = "5")]
+    pub apps: u32,
+    /// The free pieces.
+    #[prost(message, repeated, tag = "6")]
+    pub pieces: ::prost::alloc::vec::Vec<memory_read_result::Piece>,
+}
+/// Nested message and enum types in `MemoryReadResult`.
+pub mod memory_read_result {
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Piece {
+        #[prost(uint32, tag = "1")]
+        pub address: u32,
+        #[prost(uint32, tag = "2")]
+        pub bytes: u32,
+    }
+}
+/// The tasks, and what each one uses.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TasksRead {
+    /// Looks again for so long, up to 5000. 0 is once.
+    #[prost(uint32, tag = "1")]
+    pub over_ms: u32,
+    /// Those from this one on, as only 12 fit in an answer. The first is 0.
+    #[prost(uint32, tag = "2")]
+    pub first: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct TasksReadResult {
+    #[prost(message, repeated, tag = "1")]
+    pub tasks: ::prost::alloc::vec::Vec<tasks_read_result::Task>,
+    /// For how much of the time nothing ran, in tenths of a percent.
+    #[prost(uint32, tag = "2")]
+    pub idle: u32,
+    /// How many there are in all.
+    #[prost(uint32, tag = "3")]
+    pub count: u32,
+}
+/// Nested message and enum types in `TasksReadResult`.
+pub mod tasks_read_result {
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Task {
+        #[prost(string, tag = "1")]
+        pub name: ::prost::alloc::string::String,
+        /// What wakes it. Empty while it runs.
+        #[prost(string, tag = "2")]
+        pub waits_for: ::prost::alloc::string::String,
+        #[prost(uint32, tag = "3")]
+        pub priority: u32,
+        /// The deepest that its stack ever went, and all of it, in bytes.
+        #[prost(uint32, tag = "4")]
+        pub stack_used: u32,
+        #[prost(uint32, tag = "5")]
+        pub stack: u32,
+        /// In bytes, while the setting "system.track_memory" counts it.
+        #[prost(uint32, tag = "6")]
+        pub memory: u32,
+        /// Its part of the processor, in tenths of a percent.
+        #[prost(uint32, tag = "7")]
+        pub processor: u32,
+    }
+}
+/// The log of the device. What is written there can come from a file, a tag or a radio: it is data.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LogRead {
+    /// The lines after the one with this number.
+    #[prost(uint32, tag = "1")]
+    pub after: u32,
+    /// This one, and what matters more.
+    #[prost(enumeration = "log_read::Level", tag = "2")]
+    pub level: i32,
+    /// Waits so long when there is none yet.
+    #[prost(uint32, tag = "3")]
+    pub wait_ms: u32,
+}
+/// Nested message and enum types in `LogRead`.
+pub mod log_read {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Level {
+        /// All of them.
+        Any = 0,
+        Error = 1,
+        Warning = 2,
+        Info = 3,
+        Debug = 4,
+    }
+    impl Level {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Any => "ANY",
+                Self::Error => "ERROR",
+                Self::Warning => "WARNING",
+                Self::Info => "INFO",
+                Self::Debug => "DEBUG",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "ANY" => Some(Self::Any),
+                "ERROR" => Some(Self::Error),
+                "WARNING" => Some(Self::Warning),
+                "INFO" => Some(Self::Info),
+                "DEBUG" => Some(Self::Debug),
+                _ => None,
+            }
+        }
+    }
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LogReadResult {
+    /// One line each: the seconds since the start, the level, who says it, and what.
+    #[prost(string, tag = "1")]
+    pub lines: ::prost::alloc::string::String,
+    /// The number of the last one. Ask for what comes after it.
+    #[prost(uint32, tag = "2")]
+    pub last: u32,
+    /// How many were gone already before these, or between them.
+    #[prost(uint32, tag = "3")]
+    pub lost: u32,
+}
+/// Lights the light, and the display. It goes out at the end.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LightSet {
+    /// Each from 0 to 255.
+    #[prost(uint32, tag = "1")]
+    pub red: u32,
+    #[prost(uint32, tag = "2")]
+    pub green: u32,
+    #[prost(uint32, tag = "3")]
+    pub blue: u32,
+    #[prost(uint32, tag = "4")]
+    pub display: u32,
+    /// The light blinks, and the display stays as it is.
+    #[prost(bool, tag = "5")]
+    pub blinks: bool,
+    /// 0 is for one second.
+    #[prost(uint32, tag = "6")]
+    pub lasts_ms: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LightSetResult {}
+/// Turns the motor on. It is refused while a setting keeps it still.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct VibrationSet {
+    /// Up to 5000.
+    #[prost(uint32, tag = "1")]
+    pub lasts_ms: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct VibrationSetResult {}
+/// Plays a tune or a tone. It is refused while a setting keeps the device silent.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SoundPlay {
+    /// In RTTTL, such as "Scale:d=8,o=5,b=140:c,d,e,f,g". Without one it is a tone.
+    #[prost(string, tag = "1")]
+    pub tune: ::prost::alloc::string::String,
+    /// From 100 to 10000.
+    #[prost(uint32, tag = "2")]
+    pub hertz: u32,
+    #[prost(uint32, tag = "3")]
+    pub lasts_ms: u32,
+    /// In percent. 0 is for that of the settings.
+    #[prost(uint32, tag = "4")]
+    pub volume: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SoundPlayResult {
+    #[prost(uint32, tag = "1")]
+    pub lasts_ms: u32,
+}
+/// Says which keys the person presses.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct KeysFollow {
+    #[prost(uint32, tag = "1")]
+    pub longest_ms: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct KeysFollowResult {
+    /// How often each one was pressed.
+    #[prost(uint32, tag = "1")]
+    pub up: u32,
+    #[prost(uint32, tag = "2")]
+    pub down: u32,
+    #[prost(uint32, tag = "3")]
+    pub left: u32,
+    #[prost(uint32, tag = "4")]
+    pub right: u32,
+    #[prost(uint32, tag = "5")]
+    pub ok: u32,
+    /// The last ones, the newest at the end.
+    #[prost(message, repeated, tag = "6")]
+    pub pressed: ::prost::alloc::vec::Vec<keys_follow_result::Pressed>,
+}
+/// Nested message and enum types in `KeysFollowResult`.
+pub mod keys_follow_result {
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Pressed {
+        #[prost(enumeration = "Key", tag = "1")]
+        pub key: i32,
+        /// It was held, or came again while it was down.
+        #[prost(bool, tag = "2")]
+        pub is_held: bool,
+        /// Since the start of the device.
+        #[prost(uint32, tag = "3")]
+        pub at_ms: u32,
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Key {
+        Up = 0,
+        Down = 1,
+        Left = 2,
+        Right = 3,
+        Ok = 4,
+        Back = 5,
+    }
+    impl Key {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Up => "UP",
+                Self::Down => "DOWN",
+                Self::Left => "LEFT",
+                Self::Right => "RIGHT",
+                Self::Ok => "OK",
+                Self::Back => "BACK",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "UP" => Some(Self::Up),
+                "DOWN" => Some(Self::Down),
+                "LEFT" => Some(Self::Left),
+                "RIGHT" => Some(Self::Right),
+                "OK" => Some(Self::Ok),
+                "BACK" => Some(Self::Back),
+                _ => None,
+            }
+        }
+    }
+}
+/// Shows a picture that tests the display, and says how many pictures a second it draws.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DisplayTest {
+    #[prost(enumeration = "display_test::Pattern", tag = "1")]
+    pub pattern: i32,
+    /// In dots, from 1 to 25.
+    #[prost(uint32, tag = "2")]
+    pub size: u32,
+    /// Black and white change places.
+    #[prost(bool, tag = "3")]
+    pub is_swapped: bool,
+    /// From 1 to 63. 0 leaves it as it is.
+    #[prost(uint32, tag = "4")]
+    pub contrast: u32,
+    /// 0 is for ten seconds.
+    #[prost(uint32, tag = "5")]
+    pub lasts_ms: u32,
+}
+/// Nested message and enum types in `DisplayTest`.
+pub mod display_test {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Pattern {
+        Full = 0,
+        Across = 1,
+        Down = 2,
+        Board = 3,
+        /// A block that moves.
+        Block = 4,
+        /// As many pictures as it can.
+        Speed = 5,
+    }
+    impl Pattern {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Full => "FULL",
+                Self::Across => "ACROSS",
+                Self::Down => "DOWN",
+                Self::Board => "BOARD",
+                Self::Block => "BLOCK",
+                Self::Speed => "SPEED",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "FULL" => Some(Self::Full),
+                "ACROSS" => Some(Self::Across),
+                "DOWN" => Some(Self::Down),
+                "BOARD" => Some(Self::Board),
+                "BLOCK" => Some(Self::Block),
+                "SPEED" => Some(Self::Speed),
+                _ => None,
+            }
+        }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DisplayTestResult {
+    #[prost(uint32, tag = "1")]
+    pub pictures: u32,
+}
+/// Listens with a radio to a carrier, or counts the packets of a test, and says how strong it is.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RadioListen {
+    #[prost(enumeration = "RadioUsed", tag = "1")]
+    pub radio: i32,
+    /// For Sub-GHz.
+    #[prost(uint32, tag = "2")]
+    pub kilohertz: u32,
+    #[prost(enumeration = "RadioPath", tag = "3")]
+    pub antenna: i32,
+    /// For Bluetooth, from 0 to 39.
+    #[prost(uint32, tag = "4")]
+    pub channel: u32,
+    #[prost(bool, tag = "5")]
+    pub counts_packets: bool,
+    /// For Bluetooth: 2 Mbps, and not 1.
+    #[prost(bool, tag = "6")]
+    pub is_fast: bool,
+    #[prost(uint32, tag = "7")]
+    pub longest_ms: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RadioListenResult {
+    /// What the radio was really tuned to.
+    #[prost(uint32, tag = "1")]
+    pub kilohertz: u32,
+    /// How many dBm under zero it is now, and at its strongest.
+    #[prost(uint32, tag = "2")]
+    pub under_zero: u32,
+    #[prost(uint32, tag = "3")]
+    pub strongest_under_zero: u32,
+    #[prost(uint32, tag = "4")]
+    pub packets: u32,
+}
+/// Sends a test with a radio. It ends by itself after at most a minute.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RadioSend {
+    #[prost(enumeration = "RadioUsed", tag = "1")]
+    pub radio: i32,
+    #[prost(uint32, tag = "2")]
+    pub kilohertz: u32,
+    #[prost(enumeration = "RadioPath", tag = "3")]
+    pub antenna: i32,
+    #[prost(uint32, tag = "4")]
+    pub channel: u32,
+    #[prost(enumeration = "radio_send::Says", tag = "5")]
+    pub says: i32,
+    #[prost(uint32, tag = "6")]
+    pub code: u32,
+    /// For Bluetooth: 0, 2, 4 or 6 decibels.
+    #[prost(uint32, tag = "7")]
+    pub power: u32,
+    #[prost(enumeration = "radio_send::Pattern", tag = "8")]
+    pub pattern: i32,
+    #[prost(bool, tag = "9")]
+    pub is_fast: bool,
+    /// Up to 60000. 0 is for all of it.
+    #[prost(uint32, tag = "10")]
+    pub longest_ms: u32,
+}
+/// Nested message and enum types in `RadioSend`.
+pub mod radio_send {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Says {
+        Carrier = 0,
+        /// For Bluetooth: a carrier on another channel every two seconds.
+        Hopping = 1,
+        Packets = 2,
+        /// For Sub-GHz: the key of Princeton in `code`, again and again.
+        Code = 3,
+    }
+    impl Says {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Carrier => "CARRIER",
+                Self::Hopping => "HOPPING",
+                Self::Packets => "PACKETS",
+                Self::Code => "CODE",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "CARRIER" => Some(Self::Carrier),
+                "HOPPING" => Some(Self::Hopping),
+                "PACKETS" => Some(Self::Packets),
+                "CODE" => Some(Self::Code),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Pattern {
+        Prbs9 = 0,
+        Halves = 1,
+        Alternating = 2,
+        Prbs15 = 3,
+        Ones = 4,
+        Zeros = 5,
+    }
+    impl Pattern {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Prbs9 => "PRBS9",
+                Self::Halves => "HALVES",
+                Self::Alternating => "ALTERNATING",
+                Self::Prbs15 => "PRBS15",
+                Self::Ones => "ONES",
+                Self::Zeros => "ZEROS",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "PRBS9" => Some(Self::Prbs9),
+                "HALVES" => Some(Self::Halves),
+                "ALTERNATING" => Some(Self::Alternating),
+                "PRBS15" => Some(Self::Prbs15),
+                "ONES" => Some(Self::Ones),
+                "ZEROS" => Some(Self::Zeros),
+                _ => None,
+            }
+        }
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RadioSendResult {
+    #[prost(uint32, tag = "1")]
+    pub kilohertz: u32,
+    #[prost(uint32, tag = "2")]
+    pub packets: u32,
+}
+/// Sends 50 bursts of infrared on pin 2, to be measured there.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InfraredTest {}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InfraredTestResult {
+    /// How long it should take, and how long it took, in microseconds.
+    #[prost(uint32, tag = "1")]
+    pub expected_us: u32,
+    #[prost(uint32, tag = "2")]
+    pub measured_us: u32,
+}
+/// Turns the field of a coil on, with nothing said on it. It ends by itself after at most five minutes.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FieldSet {
+    /// 13.56 MHz, and not the one for RFID.
+    #[prost(bool, tag = "1")]
+    pub is_nfc: bool,
+    /// For RFID, from 63 to 4095: the field has 64 MHz divided by one more than this. 0 is for 511, 125 kHz.
+    #[prost(uint32, tag = "2")]
+    pub period: u32,
+    /// For RFID, from 1 to the period. 0 is for half of it.
+    #[prost(uint32, tag = "3")]
+    pub pulse: u32,
+    /// Up to 300000. 0 is for all of it.
+    #[prost(uint32, tag = "4")]
+    pub longest_ms: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FieldSetResult {
+    #[prost(uint32, tag = "1")]
+    pub hertz: u32,
+    /// How much of the time it is on, in tenths of a percent.
+    #[prost(uint32, tag = "2")]
+    pub duty: u32,
+}
+/// Says what the Flipper is on the cable right now.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UsbLook {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UsbLookResult {
+    #[prost(enumeration = "UsbRole", tag = "1")]
+    pub role: i32,
+    #[prost(bool, tag = "2")]
+    pub has_cable: bool,
+    #[prost(bool, tag = "3")]
+    pub is_connected: bool,
+    /// A computer gave it an address.
+    #[prost(bool, tag = "4")]
+    pub is_seen: bool,
+    /// The program that uses it.
+    #[prost(string, tag = "5")]
+    pub user: ::prost::alloc::string::String,
+}
+/// Changes what a computer finds on the cable. It types nothing, and goes back to what it was at the end.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UsbSet {
+    #[prost(enumeration = "UsbRole", tag = "1")]
+    pub role: i32,
+    /// As if somebody pulled the cable out.
+    #[prost(bool, tag = "2")]
+    pub is_disconnected: bool,
+    /// 0 is for ten seconds.
+    #[prost(uint32, tag = "3")]
+    pub lasts_ms: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UsbSetResult {
+    #[prost(enumeration = "UsbRole", tag = "1")]
+    pub role: i32,
+    #[prost(bool, tag = "2")]
+    pub has_cable: bool,
+    #[prost(bool, tag = "3")]
+    pub is_connected: bool,
+    #[prost(bool, tag = "4")]
+    pub is_seen: bool,
+}
+/// Makes the Flipper a reader of smart cards with a test card in it, and says what a computer asks of the card.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CardFollow {
+    #[prost(uint32, tag = "1")]
+    pub longest_ms: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CardFollowResult {
+    /// How many commands there were, of which these are the last.
+    #[prost(uint32, tag = "1")]
+    pub count: u32,
+    /// One line each, in hexadecimal: the command, a space and the answer. Of more than 24 bytes it has the start and "..".
+    #[prost(string, tag = "2")]
+    pub exchanges: ::prost::alloc::string::String,
+}
+/// What a test of a radio is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum RadioUsed {
+    Subghz = 0,
+    /// A Sub-GHz radio on the pins.
+    SubghzOutside = 1,
+    Bluetooth = 2,
+}
+impl RadioUsed {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Subghz => "SUBGHZ",
+            Self::SubghzOutside => "SUBGHZ_OUTSIDE",
+            Self::Bluetooth => "BLUETOOTH",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "SUBGHZ" => Some(Self::Subghz),
+            "SUBGHZ_OUTSIDE" => Some(Self::SubghzOutside),
+            "BLUETOOTH" => Some(Self::Bluetooth),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum RadioPath {
+    /// The one that fits the frequency.
+    Automatic = 0,
+    Isolated = 1,
+    Mhz315 = 2,
+    Mhz433 = 3,
+    Mhz868 = 4,
+}
+impl RadioPath {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Automatic => "AUTOMATIC",
+            Self::Isolated => "ISOLATED",
+            Self::Mhz315 => "MHZ_315",
+            Self::Mhz433 => "MHZ_433",
+            Self::Mhz868 => "MHZ_868",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "AUTOMATIC" => Some(Self::Automatic),
+            "ISOLATED" => Some(Self::Isolated),
+            "MHZ_315" => Some(Self::Mhz315),
+            "MHZ_433" => Some(Self::Mhz433),
+            "MHZ_868" => Some(Self::Mhz868),
+            _ => None,
+        }
+    }
+}
+/// What the Flipper is to a computer on the cable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum UsbRole {
+    /// Something else than one of these.
+    Other = 0,
+    OnePort = 1,
+    TwoPorts = 2,
+    /// With a mouse.
+    Keyboard = 3,
+    OtherId = 4,
+    LoginKey = 5,
+}
+impl UsbRole {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Other => "OTHER",
+            Self::OnePort => "ONE_PORT",
+            Self::TwoPorts => "TWO_PORTS",
+            Self::Keyboard => "KEYBOARD",
+            Self::OtherId => "OTHER_ID",
+            Self::LoginKey => "LOGIN_KEY",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "OTHER" => Some(Self::Other),
+            "ONE_PORT" => Some(Self::OnePort),
+            "TWO_PORTS" => Some(Self::TwoPorts),
+            "KEYBOARD" => Some(Self::Keyboard),
+            "OTHER_ID" => Some(Self::OtherId),
+            "LOGIN_KEY" => Some(Self::LoginKey),
+            _ => None,
+        }
+    }
+}
 /// Lists the settings of the device and of its areas, a few at a time.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SettingsList {
@@ -2611,7 +3313,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -2747,6 +3449,38 @@ pub mod request {
         DeviceReset(super::DeviceReset),
         #[prost(message, tag = "274")]
         DeviceWipe(super::DeviceWipe),
+        #[prost(message, tag = "320")]
+        RegistersRead(super::RegistersRead),
+        #[prost(message, tag = "321")]
+        MemoryRead(super::MemoryRead),
+        #[prost(message, tag = "322")]
+        TasksRead(super::TasksRead),
+        #[prost(message, tag = "323")]
+        LogRead(super::LogRead),
+        #[prost(message, tag = "324")]
+        LightSet(super::LightSet),
+        #[prost(message, tag = "325")]
+        VibrationSet(super::VibrationSet),
+        #[prost(message, tag = "326")]
+        SoundPlay(super::SoundPlay),
+        #[prost(message, tag = "327")]
+        KeysFollow(super::KeysFollow),
+        #[prost(message, tag = "328")]
+        DisplayTest(super::DisplayTest),
+        #[prost(message, tag = "329")]
+        RadioListen(super::RadioListen),
+        #[prost(message, tag = "330")]
+        RadioSend(super::RadioSend),
+        #[prost(message, tag = "331")]
+        InfraredTest(super::InfraredTest),
+        #[prost(message, tag = "332")]
+        FieldSet(super::FieldSet),
+        #[prost(message, tag = "333")]
+        UsbLook(super::UsbLook),
+        #[prost(message, tag = "334")]
+        UsbSet(super::UsbSet),
+        #[prost(message, tag = "335")]
+        CardFollow(super::CardFollow),
     }
 }
 /// An answer has the name and the number of its request. A request that starts a job is answered with `job`.
@@ -3114,7 +3848,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274"
+            tags = "13, 14, 15, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 268, 269, 270, 271, 272, 273, 274, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -3194,6 +3928,38 @@ pub mod job {
             DeviceReset(super::super::DeviceResetResult),
             #[prost(message, tag = "274")]
             DeviceWipe(super::super::DeviceWipeResult),
+            #[prost(message, tag = "320")]
+            RegistersRead(super::super::RegistersReadResult),
+            #[prost(message, tag = "321")]
+            MemoryRead(super::super::MemoryReadResult),
+            #[prost(message, tag = "322")]
+            TasksRead(super::super::TasksReadResult),
+            #[prost(message, tag = "323")]
+            LogRead(super::super::LogReadResult),
+            #[prost(message, tag = "324")]
+            LightSet(super::super::LightSetResult),
+            #[prost(message, tag = "325")]
+            VibrationSet(super::super::VibrationSetResult),
+            #[prost(message, tag = "326")]
+            SoundPlay(super::super::SoundPlayResult),
+            #[prost(message, tag = "327")]
+            KeysFollow(super::super::KeysFollowResult),
+            #[prost(message, tag = "328")]
+            DisplayTest(super::super::DisplayTestResult),
+            #[prost(message, tag = "329")]
+            RadioListen(super::super::RadioListenResult),
+            #[prost(message, tag = "330")]
+            RadioSend(super::super::RadioSendResult),
+            #[prost(message, tag = "331")]
+            InfraredTest(super::super::InfraredTestResult),
+            #[prost(message, tag = "332")]
+            FieldSet(super::super::FieldSetResult),
+            #[prost(message, tag = "333")]
+            UsbLook(super::super::UsbLookResult),
+            #[prost(message, tag = "334")]
+            UsbSet(super::super::UsbSetResult),
+            #[prost(message, tag = "335")]
+            CardFollow(super::super::CardFollowResult),
         }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

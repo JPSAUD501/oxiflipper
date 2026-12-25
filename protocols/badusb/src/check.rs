@@ -53,12 +53,14 @@ struct TextCheck {
     spaces: u64,
     /// Around each letter.
     delay: u32,
+    /// The same when it is typed again, because `STRING_DELAY` is only for the first time.
+    delay_again: u32,
     then_enter: bool,
 }
 
 impl TextCheck {
     const fn new(place: Place, way: Way) -> Self {
-        Self { way, place, lost: None, ends_with_space: false, spaces: 0, delay: 0, then_enter: false }
+        Self { way, place, lost: None, ends_with_space: false, spaces: 0, delay: 0, delay_again: 0, then_enter: false }
     }
 }
 
@@ -117,7 +119,7 @@ impl<'a> Check<'a> {
                 self.text.spaces += u64::from(can_type);
                 if !self.text.ends_with_space {
                     let strokes = core::mem::take(&mut self.text.spaces);
-                    self.takes(Length { waits_ms: strokes.saturating_mul(self.text.delay.into()), strokes });
+                    self.types(strokes, strokes);
                 }
                 if self.text.lost.is_none() && byte.is_ascii() && !can_type {
                     self.text.lost = Some(char::from(byte));
@@ -130,7 +132,7 @@ impl<'a> Check<'a> {
                     found(Problem { place: self.text.place, what: Trouble::Doubt(doubt) });
                 }
                 let enter = u64::from(self.text.then_enter);
-                self.takes(Length { waits_ms: u64::from(self.text.delay) * (1 + enter), strokes: enter });
+                self.types(1 + enter, enter);
             }
             Piece::Command(place, parsed) => {
                 if let Ok(Parsed { command: Command::Text(text), .. }) = parsed {
@@ -138,6 +140,7 @@ impl<'a> Check<'a> {
                     self.text.then_enter = text.then_enter;
                     if text.way == Way::Keys {
                         self.text.delay = self.delays.next_text.take().unwrap_or(self.delays.text);
+                        self.text.delay_again = self.delays.text;
                     }
                 }
                 let mut tell = |what| found(Problem { place, what });
@@ -171,6 +174,13 @@ impl<'a> Check<'a> {
     fn takes(&mut self, length: Length) {
         self.length.add(length, 1);
         self.last_length.add(length, 1);
+    }
+
+    /// A part of a text, with how many times it waits.
+    fn types(&mut self, waits: u64, strokes: u64) {
+        let length = |delay: u32| Length { waits_ms: waits.saturating_mul(delay.into()), strokes };
+        self.length.add(length(self.text.delay), 1);
+        self.last_length.add(length(self.text.delay_again), 1);
     }
 
     fn time(&mut self, command: Command) {

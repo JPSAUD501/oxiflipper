@@ -17,7 +17,7 @@
 //    60 apps           160 login            260 settings
 //    80 connection     180 badusb           280 tags
 //   100 `problem`      200 scripts          300 signals
-//       and `job`
+//       and `job`                           320 diagnostics
 syntax = "proto3";
 package oxi;
 
@@ -25,6 +25,7 @@ import "oxi_app.proto";
 import "oxi_badusb.proto";
 import "oxi_card.proto";
 import "oxi_connection.proto";
+import "oxi_debug.proto";
 import "oxi_device.proto";
 import "oxi_find.proto";
 import "oxi_login.proto";
@@ -112,6 +113,22 @@ message Request {
     CardMeasure card_measure = 272;
     DeviceReset device_reset = 273;
     DeviceWipe device_wipe = 274;
+    RegistersRead registers_read = 320;
+    MemoryRead memory_read = 321;
+    TasksRead tasks_read = 322;
+    LogRead log_read = 323;
+    LightSet light_set = 324;
+    VibrationSet vibration_set = 325;
+    SoundPlay sound_play = 326;
+    KeysFollow keys_follow = 327;
+    DisplayTest display_test = 328;
+    RadioListen radio_listen = 329;
+    RadioSend radio_send = 330;
+    InfraredTest infrared_test = 331;
+    FieldSet field_set = 332;
+    UsbLook usb_look = 333;
+    UsbSet usb_set = 334;
+    CardFollow card_follow = 335;
   }
 }
 
@@ -329,6 +346,22 @@ message Job {
       CardMeasureResult card_measure = 272;
       DeviceResetResult device_reset = 273;
       DeviceWipeResult device_wipe = 274;
+      RegistersReadResult registers_read = 320;
+      MemoryReadResult memory_read = 321;
+      TasksReadResult tasks_read = 322;
+      LogReadResult log_read = 323;
+      LightSetResult light_set = 324;
+      VibrationSetResult vibration_set = 325;
+      SoundPlayResult sound_play = 326;
+      KeysFollowResult keys_follow = 327;
+      DisplayTestResult display_test = 328;
+      RadioListenResult radio_listen = 329;
+      RadioSendResult radio_send = 330;
+      InfraredTestResult infrared_test = 331;
+      FieldSetResult field_set = 332;
+      UsbLookResult usb_look = 333;
+      UsbSetResult usb_set = 334;
+      CardFollowResult card_follow = 335;
     }
   }
 

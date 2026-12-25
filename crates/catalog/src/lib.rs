@@ -28,5 +28,5 @@ oxiflipper_ui::areas! {
     agents: Agents = oxiflipper_area_agents::Agents;
     update: Update = oxiflipper_area_update::Update, begun;
     settings: Settings = oxiflipper_area_settings::Settings;
-    diagnostics: Diagnostics = oxiflipper_area_diagnostics::Diagnostics;
+    diagnostics: Diagnostics = oxiflipper_area_diagnostics::Diagnostics, begun;
 }

@@ -76,6 +76,8 @@ pub struct Settings {
     pub mods: Mods,
     pub connection: Connection,
     pub files: Files,
+    pub system: System,
+    pub log: Log,
 }
 
 impl Default for Settings {
@@ -111,6 +113,8 @@ impl Settings {
             mods: Mods::default(),
             connection: Connection::default(),
             files: Files::default(),
+            system: System::default(),
+            log: Log::default(),
         }
     }
 
@@ -188,6 +192,31 @@ options! {
         pub path: PathShown = PathShown::Folder => Both("Path", "Caminho"),
         /// How long what was opened from the favorites stays, in seconds. 0 is for good.
         pub closes_after: Number<0, 60> = Number::near(0) => Both("Close after", "Fechar após"),
+    }
+}
+
+options! {
+    /// For whoever works on the device.
+    pub struct System on "diagnostics" {
+        /// The pins of the debugger work, also in sleep, and some screens say more.
+        pub debug: bool = false => Both("Debug", "Depuração"),
+        /// Without it the device only rests, for one that freezes in its deep sleep.
+        pub deep_sleep: bool = true => Both("Deep sleep", "Sono profundo"),
+        /// Whose memory is counted. Everything gets slower while it is.
+        pub track_memory: TrackMemory = TrackMemory::None => Both("Track use", "Medir uso"),
+    }
+}
+
+options! {
+    pub struct Log on "diagnostics.log" {
+        pub level: LogLevel = LogLevel::Default => Both("Level", "Nível"),
+        /// Where a computer reads it, by their numbers.
+        pub pins: LogPins = LogPins::Main => Both("Pins", "Pinos"),
+        /// In bits a second.
+        pub speed: LogSpeed = LogSpeed::B230400 => Both("Speed", "Velocidade"),
+        pub colors: bool = true => Both("Colors", "Cores"),
+        /// What each line begins with.
+        pub time: LogTime = LogTime::SinceStart => Both("Time", "Hora"),
     }
 }
 
@@ -290,6 +319,92 @@ choice!(PathShown {
     Whole = "whole" Both("Whole", "Inteiro"),
 });
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TrackMemory {
+    None,
+    /// Of the app that is open.
+    Main,
+    /// And of the tasks that it started.
+    Tree,
+    All,
+}
+
+choice!(TrackMemory {
+    None = "none" Both("None", "Nada"),
+    Main = "main" Both("Main", "Principal"),
+    Tree = "tree" Both("Tree", "Ele e filhas"),
+    All = "all" Both("All", "Tudo"),
+});
+
+/// From nothing to everything, each with all before it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LogLevel {
+    Default,
+    None,
+    Error,
+    Warning,
+    Info,
+    Debug,
+    Trace,
+}
+
+choice!(LogLevel {
+    Default = "default" Both("Default", "Padrão"),
+    None = "none" Both("None", "Nenhum"),
+    Error = "error" Both("Error", "Erro"),
+    Warning = "warning" Both("Warning", "Aviso"),
+    Info = "info" Both("Info", "Info"),
+    Debug = "debug" Both("Debug", "Depurar"),
+    Trace = "trace" Both("Trace", "Tudo"),
+});
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LogPins {
+    Main,
+    Second,
+    None,
+}
+
+choice!(LogPins {
+    Main = "13_14" same("13, 14"),
+    Second = "15_16" same("15, 16"),
+    None = "none" Both("None", "Nenhum"),
+});
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LogSpeed {
+    B9600,
+    B38400,
+    B57600,
+    B115200,
+    B230400,
+    B460800,
+    B921600,
+    B1843200,
+}
+
+choice!(LogSpeed {
+    B9600 = "9600" same("9600"),
+    B38400 = "38400" same("38400"),
+    B57600 = "57600" same("57600"),
+    B115200 = "115200" same("115200"),
+    B230400 = "230400" same("230400"),
+    B460800 = "460800" same("460800"),
+    B921600 = "921600" same("921600"),
+    B1843200 = "1843200" same("1843200"),
+});
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LogTime {
+    SinceStart,
+    Date,
+}
+
+choice!(LogTime {
+    SinceStart = "since_start" Both("Since start", "Ligado há"),
+    Date = "date" Both("Date", "Data"),
+});
+
 pub(crate) const LOCK_AFTER: Both = Both("Lock after", "Bloquear em");
 
 impl Choice for Language {
@@ -381,6 +496,8 @@ impl Groups for Settings {
         self.mods.each(&mut |setting| to("mods", setting));
         self.connection.each(&mut |setting| to("connection", setting));
         self.files.each(&mut |setting| to("files", setting));
+        self.system.each(&mut |setting| to("system", setting));
+        self.log.each(&mut |setting| to("log", setting));
     }
 
     fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {
@@ -403,6 +520,8 @@ impl Groups for Settings {
             Some(("mods", key)) => self.mods.set(key, to, by),
             Some(("connection", key)) => self.connection.set(key, to, by),
             Some(("files", key)) => self.files.set(key, to, by),
+            Some(("system", key)) => self.system.set(key, to, by),
+            Some(("log", key)) => self.log.set(key, to, by),
             _ => Err(Unset::NotFound),
         }
     }

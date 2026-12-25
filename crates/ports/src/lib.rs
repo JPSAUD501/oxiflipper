@@ -18,6 +18,7 @@
 
 mod asking;
 mod beacon;
+pub mod bench;
 mod card;
 mod clock;
 mod ear;
