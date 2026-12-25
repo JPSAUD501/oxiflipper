@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Every screen, and each way that it goes wrong, for the pictures and for the tests. The two that send are not here,
-//! because only the person gets to them: the shell leaves such a screen when no key opened it.
+//! Every screen, and each way that it goes wrong, for the pictures and for the tests. The two that send are here too,
+//! because [`Shell::of_scene`](oxiflipper_ui::Shell::of_scene) draws them as if a key had opened them.
 
 use oxiflipper_design::{Alphabet, Dial, Keyboard, Line, Scroll, Text};
 use oxiflipper_files::{Error, Fault};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_rfid::{Card, Protocol};
-use oxiflipper_tags::{Broken, Copied, Copying, Doors, Hearing, Naming, Ready, There};
+use oxiflipper_tags::{Broken, Copied, Copying, Doors, Hearing, Naming, Reader, Ready, There};
 
 use crate::{
-    Hand, InHand, Kind, Place, Recording, Rfid, Unlocked,
+    Half, Hand, InHand, Kind, Place, Recording, Rfid, Unlocked, What,
     card::{with_number, wrong},
     screen::{Purpose, Recordings, Screen, Then},
 };
@@ -158,6 +158,14 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     give("half", one([false, true], Screen::At(Place::Recording(1))));
     give("", one(both, Screen::Analyzing));
     give("", one(both, Screen::NoCard));
+
+    // The two that send a reader: a card in hand, and a recording that is played.
+    for (words, reader) in [("", Reader::Unknown), ("reader", Reader::Near)] {
+        give(words, read(Screen::Use { what: What::Card(fob), reader, ends_after: 0 }));
+    }
+    for (words, skips) in [("", false), ("skips", true)] {
+        give(words, one(both, Screen::Sending { half: Half::First, skips }));
+    }
 
     let file = |screen| Rfid::new(Hand::File(Line::of(OFFICE)), screen);
     give("", file(Screen::Opening { then: Then::Open }));

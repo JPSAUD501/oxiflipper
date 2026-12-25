@@ -122,8 +122,9 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
         Screen::Numbers { selected, .. } => show_numbers(area, *selected, to, sight),
         Screen::Dial { dial, at } => {
             let Some(number) = area.draft.and_then(|draft| numbers(&draft).nth(*at)) else { return };
+            // "At most" is too wide beside a twelve-digit largest, so the note is as short as the Portuguese one.
             let note: Line = match language {
-                Language::English => Line::from_format(format_args!("At most {}", number.most)),
+                Language::English => Line::from_format(format_args!("Max {}", number.most)),
                 Language::Portuguese => Line::from_format(format_args!("Até {}", number.most)),
             };
             let fits = dial.text().parse().is_ok_and(|value: u64| value <= number.most);
