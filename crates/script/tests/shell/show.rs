@@ -8,7 +8,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write;
 
-use oxiflipper_script::{Fault, Kind, List, Object, Text, Value, Values};
+use oxiflipper_script::{Fault, Kind, List, Object, Script, Text, Value, Values};
 
 /// Where a run ends that prints without an end. A list with twenty times itself in it has three million elements, as deep
 /// as `show` looks.
@@ -188,6 +188,19 @@ fn kind_word(kind: Kind) -> &'static str {
     }
 }
 
+/// What a script threw that nobody caught.
+pub fn thrown(script: &mut Script) -> Option<String> {
+    let value = script.thrown()?;
+    let values = script.values()?;
+    let mut text = Vec::new();
+    if values.show(value, &mut |piece| text.extend_from_slice(piece)).is_ok() {
+        return Some(format!("thrown: {}", String::from_utf8_lossy(&text)));
+    }
+    let mut text = "thrown: ".to_owned();
+    show(values, value, None, &mut text).ok()?;
+    Some(text)
+}
+
 /// The words of mJS for an error. An argument has a number here, and not the name that mJS gives it.
 pub fn words(fault: &Fault, subject: &str, wrong: Option<Value>) -> String {
     match fault {
@@ -203,6 +216,8 @@ pub fn words(fault: &Fault, subject: &str, wrong: Option<Value>) -> String {
         Fault::Constant => format!("[{subject}] is constant"),
         Fault::OfTheFirmware => format!("[{subject}] reaches into the firmware, which a script cannot do here"),
         Fault::NotCallable => "calling non-callable".to_owned(),
+        Fault::NotConstructor => "calling non-constructor with new".to_owned(),
+        Fault::Thrown => "thrown".to_owned(),
         Fault::NoMember => "type error".to_owned(),
         Fault::NotWritable => "unsupported object type".to_owned(),
         Fault::MixedKinds => "implicit type conversion is prohibited".to_owned(),

@@ -19,10 +19,13 @@ pub enum Event {
     /// [values](Script::values) before that.
     Paused { at_rest: bool },
     /// The script calls a function of the host, which is the one at that place in the class. It waits for
-    /// [`Script::answer`] or [`Script::fail`].
+    /// [`Script::answer`] or [`Script::fail`]. With [`Script::park`] the host can call functions of the script meanwhile.
     Call(CallId, ClassId, u8),
     /// The file, or the function that the host called, is done.
     Returned(CallId, Value),
+    /// An error went past this call to whoever catches it. If the script waited for the host, it waits no more. If the
+    /// host started it, it does not return.
+    Left(CallId),
     /// No script reaches an object of the host any more: its class, and its number there.
     Dropped(ClassId, u32),
     /// The script is over. [`Script::place`] and [`Script::subject`] say where and what.
@@ -45,8 +48,6 @@ pub struct Place<'s> {
 /// and goes on from there with [`Self::resume`], also at another address. It is how a [`File`](crate::File) gets in, too.
 pub struct Script<'m> {
     machine: Machine<'m>,
-    /// What was wrong with the last file.
-    wrong: Option<Wrong>,
 }
 
 impl<'m> Script<'m> {
@@ -55,7 +56,7 @@ impl<'m> Script<'m> {
         let mut machine = Machine::new(Memory::new(block)?, classes);
         let global = machine.attempt(|machine| machine.new_object(Value::NULL))?;
         machine.memory.set_root(Root::Global, global);
-        Ok(Self { machine, wrong: None })
+        Ok(Self { machine })
     }
 
     /// Goes on with the script that was put down in a block, if there is one. The classes are the ones that it had, in the
@@ -63,9 +64,7 @@ impl<'m> Script<'m> {
     pub fn resume(block: &'m mut [u8], classes: &'m Classes) -> Option<Self> {
         let mut machine = Machine::new(Memory::take_up(block)?, classes);
         machine.carry(false);
-        let mut wrong = Wrong::default();
-        wrong.carry(&mut machine.memory.wrong(false));
-        Some(Self { machine, wrong: wrong.fault.is_some().then_some(wrong) })
+        Some(Self { machine })
     }
 
     /// Puts the script down, wherever it is. The block has to come back as it is now.
@@ -82,15 +81,19 @@ impl<'m> Script<'m> {
         self.machine.is_still() && self.is_tidy()
     }
 
-    /// Runs the file that was read last, before anything else that waits. If something was wrong with it, that is the next
-    /// event.
+    /// Runs the file that was read last, before anything else that waits. If something was wrong with it, that is an error
+    /// where the script waits for the file.
     pub fn start(&mut self) -> CallId {
-        self.machine.fault = match &self.wrong {
+        let id = self.machine.start_file();
+        let wrong = match Wrong::read(&self.machine.memory) {
             Some(wrong) => wrong.fault,
             None if self.machine.memory.root(Root::File).as_spot().is_none() => Some(Fault::Changed),
-            None => self.machine.fault,
+            None => None,
         };
-        CallId(self.machine.start_file())
+        if let Some(fault) = wrong {
+            self.machine.start_throw(fault);
+        }
+        CallId(id)
     }
 
     // Running.
@@ -106,13 +109,17 @@ impl<'m> Script<'m> {
             return Event::Dropped(class, handle);
         }
         let result = match self.machine.fault.take().filter(|_| !self.machine.is_over) {
-            Some(fault) => Err(fault),
+            Some(fault) => {
+                self.machine.forget_error();
+                Err(fault)
+            }
             None => self.machine.run(steps),
         };
         match result {
             Ok(Stop::Paused) => Event::Paused { at_rest: self.machine.is_at_rest() },
             Ok(Stop::Call(id, class, item)) => Event::Call(CallId(id), ClassId(class), item),
             Ok(Stop::Returned(id, value)) => Event::Returned(CallId(id), value),
+            Ok(Stop::Left(id)) => Event::Left(CallId(id)),
             Ok(Stop::Idle) => Event::Idle,
             Err(fault) => {
                 // What the last step was at is given up.
@@ -165,18 +172,42 @@ impl<'m> Script<'m> {
         is_at_rest
     }
 
+    // The three ways in which a function of the host answers. It is done at once or in a while, and the script stands still
+    // up to then. It is done in a while, and the script can be called meanwhile. Or it gives the script something at once
+    // that it hears the end of later, such as a promise.
+
     /// Gives the script what a function that it called came to, now or any time later. It says whether that call waits.
     pub fn answer(&mut self, call: CallId, value: impl Into<Value>) -> bool {
         self.machine.answer(call.0, value.into())
     }
 
-    /// Ends the script, because of a function that it called or of anything else.
-    pub fn fail(&mut self, fault: Fault) {
+    /// The function that the script called fails with an error, which the script can catch there. What it is about, the host
+    /// [says](Values::blame) before. It says whether that call waits.
+    pub fn fail(&mut self, call: CallId, fault: Fault) -> bool {
+        self.machine.fail(call.0, fault)
+    }
+
+    /// One of the two, by how something ended that the script waits for.
+    pub fn settle(&mut self, call: CallId, result: Result<Value, Fault>) -> bool {
+        match result {
+            Ok(value) => self.answer(call, value),
+            Err(fault) => self.fail(call, fault),
+        }
+    }
+
+    /// The script can be [called](Self::call) while it waits for this answer, as in the loop that brings it its events. It
+    /// says whether that call waits.
+    pub fn park(&mut self, call: CallId) -> bool {
+        self.machine.park(call.0)
+    }
+
+    /// Ends the script with the next run. It cannot catch this.
+    pub fn end(&mut self, fault: Fault) {
         self.machine.fault = Some(fault);
     }
 
-    /// Calls a function of the script. It runs when the ones before it returned and the script waits for the host or has
-    /// nothing to do, up to its [`Event::Returned`]. The script has to be at rest.
+    /// Calls a function of the script, which comes to its [`Event::Returned`] or [`Event::Left`]. It begins when the ones
+    /// before it are done, and the script has nothing to do or is [parked](Self::park). The script has to be at rest.
     pub fn call(&mut self, function: Function, this: Value, arguments: &[Value]) -> Result<CallId, Fault> {
         if !self.machine.is_at_rest() {
             return Err(Fault::Busy);
@@ -192,27 +223,35 @@ impl<'m> Script<'m> {
 
     // Errors.
 
-    /// Where the script stands: the line that runs, the one that called its function, and so on.
+    /// What the script threw, if it is over because nobody caught that.
+    pub fn thrown(&self) -> Option<Value> {
+        let is_thrown = self.machine.is_over && self.machine.thrown == Some(Fault::Thrown);
+        is_thrown.then(|| self.machine.memory.root(Root::Thrown))
+    }
+
+    /// Where the script stands: the line that runs, the one that called its function, and so on. When it ended with an
+    /// error, that is where the error was made, for the last eight calls if it was caught on its way.
     pub fn place(&self, index: usize) -> Option<Place<'_>> {
-        let file = |unit| match self.machine.memory.next_unit(unit) {
-            Some(there) if there == unit => {
-                self.machine.text(Value::text(Spot { unit, at: FILE_NAME })).unwrap_or_default()
-            }
-            // There was no room for as much as its name.
-            _ => &[],
+        let (unit, line) = match self.machine.memory.root(Root::Trace).as_block() {
+            Some(trace) if self.machine.is_over => self.machine.place_in(trace, index)?,
+            _ => match Wrong::read(&self.machine.memory) {
+                Some(wrong) if index == 0 => (wrong.unit, wrong.line),
+                wrong => {
+                    let spot = self.machine.place(index - wrong.is_some() as usize)?;
+                    (spot.unit, self.machine.line(spot))
+                }
+            },
         };
-        let before = match &self.wrong {
-            Some(wrong) if index == 0 => return Some(Place { file: file(wrong.unit), line: wrong.line }),
-            wrong => wrong.is_some() as usize,
-        };
-        let spot = self.machine.place(index - before)?;
-        Some(Place { file: file(spot.unit), line: self.machine.line(spot) })
+        // Without the room for a file there is not even its name.
+        let is_there = self.machine.memory.is_unit(unit);
+        let file = is_there.then(|| self.machine.text(Value::text(Spot { unit, at: FILE_NAME }))).flatten();
+        Some(Place { file: file.unwrap_or_default(), line })
     }
 
     /// What a [`Fault`] is about.
     pub fn subject(&self) -> &[u8] {
-        match &self.wrong {
-            Some(wrong) => wrong.near(),
+        match Wrong::read(&self.machine.memory) {
+            Some(wrong) => wrong.near_in(&self.machine.memory),
             None => self.machine.text(self.machine.memory.root(Root::Subject)).unwrap_or_default(),
         }
     }

@@ -42,6 +42,7 @@ mod check;
 mod code;
 mod collector;
 mod door;
+mod errors;
 mod fault;
 mod lexer;
 mod machine;

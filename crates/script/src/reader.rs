@@ -55,8 +55,20 @@ impl Default for Wrong {
 }
 
 impl Wrong {
+    /// What was wrong with the file that was read last, if anything was.
+    pub fn read(memory: &Memory) -> Option<Self> {
+        let mut wrong = Self::default();
+        wrong.carry(&mut Words::new(&mut memory.wrong_words(), false));
+        wrong.fault.is_some().then_some(wrong)
+    }
+
     pub fn near(&self) -> &[u8] {
         self.near.get(..self.length as usize).unwrap_or_default()
+    }
+
+    /// The same, where it is in the memory.
+    pub fn near_in<'m>(&self, memory: &'m Memory) -> &'m [u8] {
+        memory.wrong_bytes(2).get(..self.length as usize).unwrap_or_default()
     }
 
     pub fn carry(&mut self, words: &mut Words) {

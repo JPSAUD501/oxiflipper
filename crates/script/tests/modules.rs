@@ -191,7 +191,9 @@ impl<'m> Bench<'m> {
                     match self.call(call, class.name, class.members[item as usize].0) {
                         Ok(Some(value)) => self.answer(call, value),
                         Ok(None) => {}
-                        Err(fault) => self.script.fail(fault),
+                        Err(fault) => {
+                            self.script.fail(call, fault);
+                        }
                     }
                 }
                 Event::Dropped(_, view) => self.shown.push(format!("view {view} is gone")),
@@ -203,7 +205,7 @@ impl<'m> Bench<'m> {
                     self.make_room();
                     self.wait();
                 }
-                failed @ Event::Failed(_) => return failed,
+                event @ (Event::Failed(_) | Event::Left(_)) => return event,
             }
         }
         Event::Idle
@@ -372,6 +374,7 @@ impl<'m> Bench<'m> {
             ("event_loop", "subscribe") => self.subscribe().map(Some),
             ("event_loop", "run") => {
                 self.waiting.push(Waiting::Loop(call));
+                self.script.park(call);
                 Ok(None)
             }
             ("event_loop", "stop") => {

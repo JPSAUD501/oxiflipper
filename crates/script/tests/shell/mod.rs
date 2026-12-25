@@ -139,6 +139,8 @@ struct Run<'f> {
     printed: String,
     /// The names of the files that wait for another one, and the calls that wait for them.
     loading: Vec<(String, CallId)>,
+    /// The call that failed last. If the script goes on after that, it waits for no file any more.
+    failed: Option<CallId>,
 }
 
 /// A file that a script wants.
@@ -162,14 +164,14 @@ pub fn run(name: &str, source: &[u8], memory: &mut [u8], files: Files) -> Outcom
 /// The same, with every file in pieces.
 pub fn run_in(name: &str, source: &[u8], memory: &mut [u8], files: Files, pieces: Pieces) -> Outcome {
     // A number that no loop of a script has, so that it stops in the middle of everything.
-    let run = Run { files, pieces, steps: 97, printed: String::new(), loading: Vec::new() };
+    let run = Run { files, pieces, steps: 97, printed: String::new(), loading: Vec::new(), failed: None };
     run.whole(name, source, memory, None)
 }
 
 /// Runs a file a step at a time. After each one the script is put down, and goes on in other memory.
 #[allow(dead_code, reason = "one test needs it")]
 pub fn run_moved(name: &str, source: &[u8], size: usize, files: Files) -> Outcome {
-    let run = Run { files, pieces: WHOLE, steps: 1, printed: String::new(), loading: Vec::new() };
+    let run = Run { files, pieces: WHOLE, steps: 1, printed: String::new(), loading: Vec::new(), failed: None };
     run.whole(name, source, &mut vec![0; size], Some(&mut vec![0; size]))
 }
 
@@ -224,8 +226,15 @@ impl Run<'_> {
                 return (script, TOO_LONG.to_owned());
             }
             script = moved(script, classes, &mut spare);
-            match script.run(self.steps) {
+            let event = script.run(self.steps);
+            if let Event::Call(..) | Event::Returned(..) = event
+                && let Some(failed) = self.failed.take()
+            {
+                self.loading.retain(|loading| loading.1 != failed);
+            }
+            match event {
                 Event::Paused { .. } => {}
+                Event::Left(call) => self.loading.retain(|loading| loading.1 != call),
                 Event::Call(call, class, item) => {
                     let result = match turns::name_of(CLASSES, class, item) {
                         ("", "load") => self.load(&mut script, call),
@@ -238,7 +247,10 @@ impl Run<'_> {
                         Ok(None) => {
                             script.answer(call, Value::UNDEFINED);
                         }
-                        Err(fault) => script.fail(fault),
+                        Err(fault) => {
+                            script.fail(call, fault);
+                            self.failed = Some(call);
+                        }
                     }
                 }
                 Event::Returned(_, value) => {
@@ -264,7 +276,8 @@ impl Run<'_> {
                     for (name, _) in &self.loading {
                         let _ = write!(text, "failed to exec file \"{name}\": ");
                     }
-                    return (script, text + &words(fault, &subject, wrong));
+                    let words = show::thrown(&mut script).unwrap_or_else(|| words(fault, &subject, wrong));
+                    return (script, text + &words);
                 }
                 event => panic!("{event:?} without a reason"),
             }

@@ -356,6 +356,7 @@ fn what_the_host_makes_lives_until_the_script_runs() {
             let (number, list) = (values.new_number(0.25).expect("room"), values.new_list().expect("room"));
             values.append(list, number).and_then(|()| values.append(list, second)).expect("there is room");
             // Another collection, with these four in the hands of the host.
+            script.park(delay);
             script.collect();
             while script.values().is_none() {
                 script.run(1);
@@ -420,6 +421,8 @@ fn a_call_waits_until_no_code_runs() {
         event => panic!("{event:?} and no value"),
     };
     let Event::Call(second, ..) = end else { panic!("{end:?} and not the second wait") };
+    assert_eq!(script.run(9), Event::Idle, "only a parked script can be called");
+    assert!(script.park(second));
     for (call, seen) in calls.into_iter().zip([1.0, 12.0]) {
         assert_eq!(returned(&mut script), (call, Some(seen)));
     }

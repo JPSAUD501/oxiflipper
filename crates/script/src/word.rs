@@ -48,6 +48,14 @@ words! {
     Int16Array "Int16Array"
     Uint32Array "Uint32Array"
     Int32Array "Int32Array"
+    Error "Error"
+    TypeError "TypeError"
+    RangeError "RangeError"
+    SyntaxError "SyntaxError"
+    ReferenceError "ReferenceError"
+    EvalError "EvalError"
+    UriError "URIError"
+    AggregateError "AggregateError"
 
     Parent "__p"
     Value "value"
@@ -66,6 +74,14 @@ words! {
     Splice "splice"
     ByteLength "byteLength"
     Buffer "buffer"
+    Name "name"
+    Message "message"
+    Constructor "constructor"
+    Prototype "prototype"
+    Cause "cause"
+    Errors "errors"
+    Stack "stack"
+    ValueOf "valueOf"
 
     // From here on, what reaches into the firmware on Momentum, and is not here.
     Ffi "ffi"
@@ -93,6 +109,24 @@ impl Word {
     /// Whether a script finds it without an object.
     pub fn is_global(self) -> bool {
         self >= Self::Global && self < Self::Parent
+    }
+
+    /// Whether it makes errors of a kind.
+    pub fn is_error(self) -> bool {
+        self >= Self::Error && self <= Self::AggregateError
+    }
+
+    /// The bytes of an element, and whether it has a sign, if it makes typed arrays.
+    pub fn view(self) -> Option<(u8, bool)> {
+        Some(match self {
+            Self::Uint8Array => (1, false),
+            Self::Int8Array => (1, true),
+            Self::Uint16Array => (2, false),
+            Self::Int16Array => (2, true),
+            Self::Uint32Array => (4, false),
+            Self::Int32Array => (4, true),
+            _ => return None,
+        })
     }
 
     pub fn is_of_the_firmware(self) -> bool {

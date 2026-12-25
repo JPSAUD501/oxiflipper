@@ -52,7 +52,8 @@ pub(crate) enum Shape {
     Unit,
     /// An object that nobody reaches any more, and whose host has to hear of it. The next one is in its first word.
     Gone,
-    /// Where its code is, the scope that it was made in, and its `this` if it has that from there.
+    /// Where its code is, the scope that it was made in, its `this` if it has that from there, and an object for its
+    /// fields if it has some.
     Function,
     /// The scope around it, and the values of its names.
     Scope,
@@ -161,9 +162,10 @@ pub(crate) const UNITS: usize = 64;
 /// The words at the start of the memory: a mark, the state of the memory and that of the machine, what was wrong with the
 /// last file, the [roots](Root), and the block of each file in half a word.
 const MEMORY: usize = 1;
-const MACHINE: usize = MEMORY + 32;
-const WRONG: usize = MACHINE + 9;
-pub(crate) const ROOTS: usize = WRONG + 5;
+const MACHINE: usize = MEMORY + 34;
+const WRONG: usize = MACHINE + 10;
+pub(crate) const ROOTS: usize = WRONG + WRONG_WORDS;
+pub(crate) const WRONG_WORDS: usize = 5;
 const FILES: usize = ROOTS + ROOT_COUNT;
 /// Where the table starts.
 pub(crate) const HEAD: usize = FILES + UNITS / 2;
@@ -190,9 +192,13 @@ pub(crate) enum Root {
     /// The first and the last call of the host that waits for its turn, or [`Value::EMPTY`].
     FirstCall,
     LastCall,
+    /// What was thrown, while it looks for who catches it, and when it ended the script.
+    Thrown,
+    /// Where that was, for what is no error and so does not know it itself.
+    Trace,
 }
 
-pub(crate) const ROOT_COUNT: usize = 9;
+pub(crate) const ROOT_COUNT: usize = 11;
 
 /// Why something did not come to its end.
 pub(crate) enum End {
@@ -314,6 +320,21 @@ impl<'m> Memory<'m> {
     /// Where it is written down what was wrong with the last file.
     pub fn wrong(&mut self, is_written: bool) -> Words<'_> {
         Words::new(self.words.get_mut(WRONG..ROOTS).unwrap_or_default(), is_written)
+    }
+
+    /// The words of that.
+    pub fn wrong_words(&self) -> [[u8; WORD]; WRONG_WORDS] {
+        self.words.get(WRONG..ROOTS).and_then(|words| words.try_into().ok()).unwrap_or_default()
+    }
+
+    /// The bytes of those from one on.
+    pub fn wrong_bytes(&self, word: usize) -> &[u8] {
+        self.words.get(WRONG + word..ROOTS).unwrap_or_default().as_flattened()
+    }
+
+    /// Nothing is wrong with it any more.
+    pub fn forget_wrong(&mut self) {
+        self.set_word(WRONG, 0);
     }
 
     /// Says what went wrong, once for all who hand the error on.
@@ -545,6 +566,10 @@ impl<'m> Memory<'m> {
             return NONE;
         }
         (self.word(FILES + unit as usize / 2) >> (unit % 2 * 16)) as u16
+    }
+
+    pub fn is_unit(&self, unit: u8) -> bool {
+        self.unit_block(unit) != NONE
     }
 
     pub fn set_unit_block(&mut self, unit: u8, block: u16) {

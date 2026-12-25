@@ -95,12 +95,15 @@ impl Machine<'_> {
                 let bytes = self.number_argument(call, 0)?;
                 self.new_buffer(usize::try_from(bytes).map_err(|_| self.memory.raise(Fault::BadArgument(0)))?)
             }
-            Word::Uint8Array => self.make_view(call, 1, false),
-            Word::Int8Array => self.make_view(call, 1, true),
-            Word::Uint16Array => self.make_view(call, 2, false),
-            Word::Int16Array => self.make_view(call, 2, true),
-            Word::Uint32Array => self.make_view(call, 4, false),
-            Word::Int32Array => self.make_view(call, 4, true),
+
+            word if word.is_error() => {
+                self.make_error(word, [0, 1, 2].map(|index| self.given(call, index).unwrap_or(Value::UNDEFINED)))
+            }
+            Word::Object => match self.given(call, 0) {
+                None | Some(Value::NULL) => self.new_object(Value::NULL),
+                Some(value) if !self.is_plain(value) => Ok(value),
+                Some(_) => Err(self.memory.raise(Fault::BadArgument(0))),
+            },
 
             Word::Create => {
                 let parent = self.given(call, 0).ok_or_else(|| self.memory.raise(Fault::MissingArgument(0)))?;
@@ -125,6 +128,10 @@ impl Machine<'_> {
             }
 
             Word::ToString => {
+                if let Some((name, message)) = self.error_parts(self.memory.stack(call.this))? {
+                    let (name, message) = (self.text_from(name)?, self.text_from(message)?);
+                    return self.error_text(name, message);
+                }
                 let this = self.this_of(call, Kind::Number)?;
                 let base = self.number_or(call, 0, 10)?;
                 let number = self.number(this).unwrap_or(0.0);
@@ -200,7 +207,10 @@ impl Machine<'_> {
                 self.splice(array, start..start + taken, call.this + 4, count.saturating_sub(2))
             }
 
-            _ => Err(self.memory.raise(Fault::NotCallable)),
+            _ => match word.view() {
+                Some((size, signed)) => self.make_view(call, size, signed),
+                None => Err(self.memory.raise(Fault::NotCallable)),
+            },
         }
     }
 

@@ -24,8 +24,8 @@ use crate::fault::Raised;
 use crate::state::Words;
 use crate::value::Value;
 
-/// The most tasks of a step, and one more. `splice` has seven, and so has the host when it writes a field.
-pub(crate) const MOST: usize = 10;
+/// The most tasks of a step, and one more. An error that becomes a text has ten.
+pub(crate) const MOST: usize = 12;
 
 /// The work after which a step gives up, in the measure of [`Task::add_work`].
 pub(crate) const TURN: u32 = 256;

@@ -12,6 +12,9 @@
 //! A name that is used waits in the scope that is open. When that closes, what it did not declare goes to the scope around
 //! it. So a scope has no name twice, neither as a use nor as a declaration, and a closed one has only what it declares.
 //!
+//! Between the scopes are notes: what the second read has to know of a place before it has read on, such as that a `try` has
+//! a `finally`.
+//!
 //! No letters are kept. Two names are the same when two different hashes of 32 bits are.
 
 use crate::fault::Fault;
@@ -58,10 +61,21 @@ pub(crate) enum Kind {
     Itself,
     /// The list of the arguments.
     Arguments,
+    /// The error of a `catch`.
+    Catch,
 }
 
-const KINDS: [Kind; 8] =
-    [Kind::Use, Kind::Let, Kind::Const, Kind::Var, Kind::Function, Kind::Parameter, Kind::Itself, Kind::Arguments];
+const KINDS: [Kind; 9] = [
+    Kind::Use,
+    Kind::Let,
+    Kind::Const,
+    Kind::Var,
+    Kind::Function,
+    Kind::Parameter,
+    Kind::Itself,
+    Kind::Arguments,
+    Kind::Catch,
+];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -77,10 +91,28 @@ pub(crate) enum Region {
     Body,
     /// A bracket, which turns out to be the parameters of an arrow or nothing.
     Group,
+
+    // From here on, what is no scope but a note.
+    /// Nothing worth to know.
+    Nothing,
+    /// A `try` with a `finally`.
+    Finally,
+    /// The same, with a `catch`.
+    CatchFinally,
 }
 
-const REGIONS: [Region; 7] =
-    [Region::File, Region::Function, Region::Expression, Region::Arrow, Region::Block, Region::Body, Region::Group];
+const REGIONS: [Region; 10] = [
+    Region::File,
+    Region::Function,
+    Region::Expression,
+    Region::Arrow,
+    Region::Block,
+    Region::Body,
+    Region::Group,
+    Region::Nothing,
+    Region::Finally,
+    Region::CatchFinally,
+];
 
 impl Region {
     pub fn is_function(self) -> bool {
@@ -159,7 +191,7 @@ impl Name {
     fn from_record([a, b, [kind, flags, c, d]]: Record) -> Self {
         Self {
             hash: Hash(u32::from_le_bytes(a), u32::from_le_bytes(b)),
-            kind: KINDS[(kind & 7) as usize],
+            kind: KINDS.get(kind as usize).copied().unwrap_or(Kind::Use),
             flags,
             slot: u16::from_le_bytes([c, d]),
         }
@@ -180,7 +212,7 @@ impl Scope {
 
     fn from_record([[a, b, c, kind], [d, e, f, g], [h, i, j, k]]: Record) -> Self {
         Self {
-            region: REGIONS.get((kind & 15) as usize).copied().unwrap_or(Region::Group),
+            region: REGIONS.get((kind & 15) as usize).copied().unwrap_or(Region::Nothing),
             is_entered: kind & Self::ENTERED != 0,
             start: u32::from_le_bytes([a, b, c, 0]),
             names: u16::from_le_bytes([d, e]),
@@ -246,6 +278,18 @@ impl<'r> Tables<'r> {
         self.words.get(at).map_or(0, |word| u32::from_le_bytes(*word))
     }
 
+    /// The word that was put there when the stack was so deep.
+    pub fn at(&self, depth: usize) -> u32 {
+        self.below(self.depth.wrapping_sub(depth))
+    }
+
+    pub fn set_at(&mut self, depth: usize, word: u32) {
+        let at = self.words.len().wrapping_sub(depth);
+        if let Some(place) = self.words.get_mut(at) {
+            *place = word.to_le_bytes();
+        }
+    }
+
     /// Whether so many records and a word fit.
     fn need(&self, records: usize) -> Result<(), Fault> {
         let records = self.records + self.open + records;
@@ -304,6 +348,32 @@ impl<'r> Tables<'r> {
         self.scope = self.records as u16;
         self.finish_record(None, scope.to_record());
         Ok(())
+    }
+
+    /// Puts a note on a token. [`Self::end_note`] says what it means, when that is known.
+    pub fn add_note(&mut self, start: u32) -> Result<u16, Fault> {
+        self.need(1)?;
+        let region = Region::Nothing;
+        let note = Scope { region, is_entered: false, start, names: 0, count: 0, parent: NONE, code: 0 };
+        self.finish_record(None, note.to_record());
+        Ok(self.records as u16 - 1)
+    }
+
+    pub fn end_note(&mut self, note: u16, region: Region) {
+        if region == Region::Nothing && note as usize + 1 == self.records {
+            self.drop_last();
+        } else {
+            let scope = self.get(note);
+            self.set(note, Scope { region, ..scope });
+        }
+    }
+
+    /// Takes the last record that is done away.
+    fn drop_last(&mut self) {
+        let (from, end) = (self.records, self.records + self.open);
+        self.words.copy_within(from * RECORD..end * RECORD, (from - 1) * RECORD);
+        self.work += self.open / 4;
+        self.records -= 1;
     }
 
     /// Where the open record of a name is, among those from a place on.
@@ -387,6 +457,11 @@ impl<'r> Tables<'r> {
                 }
                 kind
             }
+            (Kind::Catch, Kind::Var) => {
+                // The function around it has that name too.
+                old.flags |= Name::TWICE;
+                Kind::Catch
+            }
             (Kind::Itself, kind) | (Kind::Var, kind @ (Kind::Var | Kind::Function)) => kind,
             (kind @ (Kind::Function | Kind::Parameter), Kind::Var) => kind,
             (Kind::Function | Kind::Parameter, Kind::Function) if region.has_vars() => Kind::Function,
@@ -442,6 +517,13 @@ impl<'r> Tables<'r> {
         if at < self.open {
             let index = self.records + at;
             let mut name = self.name(index);
+            if name.kind == Kind::Catch && name.is(Name::TWICE) {
+                self.need(1)?;
+                name.flags &= !Name::TWICE;
+                self.finish_record(None, name.to_record());
+                self.set_name(index + 1, Name { kind: Kind::Var, flags: Name::IS_NAME, ..name });
+                return Ok(());
+            }
             if name.hash == Hash::ARGUMENTS && matches!(scope.region, Region::Function | Region::Expression) {
                 name.kind = Kind::Arguments;
             }
@@ -488,10 +570,7 @@ impl<'r> Tables<'r> {
             && matches!(scope.region, Region::Block | Region::Body | Region::Group)
         {
             // Nothing is in it that the second read has to know.
-            let (from, end) = (self.records, self.records + self.open);
-            self.words.copy_within(from * RECORD..end * RECORD, (from - 1) * RECORD);
-            self.work += self.open / 4;
-            self.records -= 1;
+            self.drop_last();
         }
         self.scope = scope.parent;
         Ok(())
@@ -504,14 +583,24 @@ impl<'r> Tables<'r> {
         (self.scope, self.next, self.depth) = (NONE, 0, 0);
     }
 
-    /// Whether the token at a place opens a scope, and which kind.
+    /// Whether the token at a place opens a scope or has a note, and which kind.
     pub fn next_scope(&mut self, start: u32) -> Option<Region> {
-        while self.next < self.records && self.record(self.next)[2][1] & Name::IS_NAME != 0 {
+        while self.next < self.records
+            && (self.record(self.next)[2][1] & Name::IS_NAME != 0
+                || self.get(self.next as u16).region == Region::Nothing)
+        {
             self.next += 1;
             self.work += 1;
         }
         let scope = self.get(self.next as u16);
         (self.next < self.records && scope.start == start).then_some(scope.region)
+    }
+
+    /// Whether a token has this note, which is not needed any more then.
+    pub fn take_note(&mut self, start: u32, region: Region) -> bool {
+        let is_there = self.next_scope(start) == Some(region);
+        self.next += is_there as usize;
+        is_there
     }
 
     /// Opens the scope that [`Self::next_scope`] found.

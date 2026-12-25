@@ -44,6 +44,9 @@ static BYTES: [u8; 256] = {
 /// The words of an object before its fields, and of an array before its elements.
 const OBJECT_HEAD: usize = 1;
 const ARRAY_HEAD: usize = 2;
+/// Where the object for the fields of a function is.
+const FUNCTION_FIELDS: usize = 3;
+pub(crate) const FUNCTION_WORDS: usize = 4;
 const WORD: usize = crate::memory::WORD;
 /// How many bytes of two texts are compared in the time of one [`add_work`](crate::memory::Memory::add_work).
 pub(crate) const COMPARED: usize = 8;
@@ -92,8 +95,16 @@ impl Machine<'_> {
         self.text(value).map_or(0, <[u8]>::len)
     }
 
+    /// Where the bytes of a text in the memory are.
+    pub fn text_span(&self, value: Value) -> Range<usize> {
+        match self.text_place(value) {
+            Some(Place::Memory(span)) => span,
+            _ => 0..0,
+        }
+    }
+
     /// Copies a part of a text to a place in the memory.
-    fn put_text(&mut self, value: Value, part: Range<usize>, to: usize) -> Result<(), Raised> {
+    pub fn put_text(&mut self, value: Value, part: Range<usize>, to: usize) -> Result<(), Raised> {
         match self.text_place(value) {
             Some(Place::Fixed(text)) => self.memory.write(to, text.get(part).unwrap_or_default()),
             Some(Place::Memory(span)) => self.memory.copy(span.start + part.start..span.start + part.end, to)?,
@@ -261,6 +272,16 @@ impl Machine<'_> {
         } else {
             match (value.tag(), self.kind(value)) {
                 (Tag::Constant(word), _) => write(word.text().as_bytes()),
+                (_, Kind::Object) => {
+                    let parts = self.error_parts(value)?.filter(|(name, message)| {
+                        [name, message].into_iter().all(|part| self.kind(*part) != Kind::Object)
+                    });
+                    let (name, message) = parts.ok_or_else(|| self.memory.raise(Fault::NoText))?;
+                    let is_both = [name, message].into_iter().all(|part| part != Value::known(Word::Empty));
+                    self.show(name, write)?;
+                    write(if is_both { b": " } else { b"" });
+                    self.show(message, write)?;
+                }
                 (_, Kind::Buffer | Kind::View | Kind::Foreign) => write(self.type_word(value).text().as_bytes()),
                 _ => return Err(self.memory.raise(Fault::NoText)),
             }
@@ -277,7 +298,7 @@ impl Machine<'_> {
             Tag::Constant(Word::Null) => Kind::Null,
             Tag::Constant(Word::True | Word::False) => Kind::Boolean,
             Tag::Constant(_) | Tag::Empty => Kind::Undefined,
-            Tag::Native(Word::Object) | Tag::Class(_) => Kind::Object,
+            Tag::Native(Word::Object) | Tag::Class(_) | Tag::Prototype(_) => Kind::Object,
             Tag::Native(_) | Tag::Host(..) | Tag::Handle(_) => Kind::Foreign,
             Tag::Function(_) => Kind::Function,
             Tag::Block(block) => match self.memory.shape(block) {
@@ -308,7 +329,13 @@ impl Machine<'_> {
         }
     }
 
-    fn block_of(&self, value: Value, shape: Shape) -> Option<u16> {
+    /// Whether it is a typed array of this kind.
+    pub fn is_view(&self, value: Value, word: Word) -> bool {
+        let view = self.block_of(value, Shape::View);
+        view.is_some_and(|view| Some(element_of(self.memory.detail(view))) == word.view().map(|(a, b)| (a as usize, b)))
+    }
+
+    pub fn block_of(&self, value: Value, shape: Shape) -> Option<u16> {
         value.as_block().filter(|&block| self.memory.shape(block) == shape)
     }
 
@@ -341,7 +368,7 @@ impl Machine<'_> {
     }
 
     /// A list with some elements of another one, which has them.
-    fn new_array_from(&mut self, list: u16, part: Range<usize>) -> Result<Value, Raised> {
+    pub fn new_array_from(&mut self, list: u16, part: Range<usize>) -> Result<Value, Raised> {
         let block = self.new_array_for(part.len())?;
         while let Some(piece) = self.memory.task.piece(part.len(), PIECE)? {
             self.memory.add_work(piece.len());
@@ -489,7 +516,7 @@ impl Machine<'_> {
 
     /// Looks for a field in an object and in its parents: which of them has it, and where its value is there. If none has
     /// it, that is the first one that is no object with fields.
-    fn find_above(&self, object: Value, key: Value) -> Result<(Value, Option<usize>), Raised> {
+    pub fn find_above(&self, object: Value, key: Value) -> Result<(Value, Option<usize>), Raised> {
         let task = &self.memory.task;
         if let Some(holder) = task.finished() {
             let place = task.finished().and_then(Value::as_int);
@@ -598,7 +625,29 @@ impl Machine<'_> {
                 native(&METHODS).ok_or_else(|| self.no_member(key))
             }
             Kind::Number => native(&[Word::ToString]).ok_or_else(|| self.no_member(key)),
-            Kind::Function | Kind::Foreign => native(&[Word::Apply]).ok_or_else(|| self.no_member(key)),
+            Kind::Function => {
+                if let Some(method) = native(&[Word::Apply]) {
+                    return Ok(method);
+                }
+                let Some(function) = value.as_block() else { return Ok(Value::UNDEFINED) };
+                let fields = self.memory.get(function, FUNCTION_FIELDS).as_block();
+                let own = match fields {
+                    Some(fields) => self.own_field(fields, key)?,
+                    None => None,
+                };
+                match own {
+                    Some(value) => Ok(value),
+                    None if word == Some(Word::Prototype) && !self.is_arrow(function) => {
+                        self.make_prototype(function, fields)
+                    }
+                    None => Ok(Value::UNDEFINED),
+                }
+            }
+            Kind::Foreign => match (value.tag(), word) {
+                (Tag::Native(kind), Some(Word::Prototype)) if kind.is_error() => Ok(Value::prototype(kind)),
+                (Tag::Native(kind), Some(Word::Name)) => Ok(Value::known(kind)),
+                _ => native(&[Word::Apply]).ok_or_else(|| self.no_member(key)),
+            },
             Kind::Array => {
                 if let Some(index) = index {
                     return Ok(self.element(value, index));
@@ -668,8 +717,36 @@ impl Machine<'_> {
             (Tag::Native(Word::Object), Tag::Known(word @ (Word::Create | Word::DefineProperty))) => {
                 Value::native(word)
             }
+            (Tag::Prototype(kind), Tag::Known(word)) => self.error_member(object, kind, word)?,
             _ => Value::UNDEFINED,
         })
+    }
+
+    /// Whether a function has its `this` from where it was made. Then it makes no objects.
+    pub fn is_arrow(&self, function: u16) -> bool {
+        self.memory.get(function, 2) != Value::EMPTY
+    }
+
+    /// The parent of the objects that a function makes. It gets one when somebody first asks.
+    fn make_prototype(&mut self, function: u16, fields: Option<u16>) -> Result<Value, Raised> {
+        let prototype = self.new_object_with(Word::Constructor, Value::block(function))?;
+        match fields {
+            Some(fields) => self.set_field(fields, Value::known(Word::Prototype), prototype)?,
+            None => {
+                let fields = self.new_object_with(Word::Prototype, prototype)?;
+                self.memory.set(function, FUNCTION_FIELDS, fields);
+            }
+        }
+        Ok(prototype)
+    }
+
+    fn new_object_with(&mut self, key: Word, value: Value) -> Result<Value, Raised> {
+        let object = self.new_object(Value::NULL)?;
+        if let Some(block) = object.as_block() {
+            self.memory.set(block, OBJECT_HEAD, Value::known(key));
+            self.memory.set(block, OBJECT_HEAD + 1, value);
+        }
+        Ok(object)
     }
 
     pub fn set(&mut self, target: Value, key: Value, value: Value) -> Result<(), Raised> {
@@ -687,15 +764,9 @@ impl Machine<'_> {
                     let length = value.as_int().and_then(|length| usize::try_from(length).ok());
                     return self.set_array_length(block, length.ok_or_else(|| self.memory.raise(Fault::NotWritable))?);
                 }
-                // The list gets the object for its fields when that has the first one.
-                let extra = match self.memory.get(block, 1).as_block() {
-                    Some(extra) => extra,
-                    None => self.new_object(Value::NULL)?.as_block().unwrap_or_default(),
-                };
-                self.set_field(extra, key, value)?;
-                self.memory.set(block, 1, Value::block(extra));
-                Ok(())
+                self.set_field_of(block, 1, key, value)
             }
+            Shape::Function => self.set_field_of(block, FUNCTION_FIELDS, key, value),
             Shape::View => {
                 self.write_element(block, index.ok_or_else(|| self.memory.raise(Fault::NotWritable))?, value)
             }
@@ -703,22 +774,39 @@ impl Machine<'_> {
         }
     }
 
-    /// An object that is its own parent would be searched without an end.
-    fn set_parent(&mut self, object: u16, parent: Value) -> Result<(), Raised> {
+    /// Writes a field of something that gets the object for its fields when it has the first one.
+    fn set_field_of(&mut self, block: u16, at: usize, key: Value, value: Value) -> Result<(), Raised> {
+        let fields = match self.memory.get(block, at).as_block() {
+            Some(fields) => fields,
+            None => self.new_object(Value::NULL)?.as_block().unwrap_or_default(),
+        };
+        self.set_field(fields, key, value)?;
+        self.memory.set(block, at, Value::block(fields));
+        Ok(())
+    }
+
+    /// The first parent of a value that is this one, or that has no parent.
+    pub fn climb(&self, value: Value, wanted: Value) -> Result<Value, Raised> {
         let task = &self.memory.task;
-        let is_right = task.once(|| {
-            let mut above = if task.started() == Value::EMPTY { parent } else { task.started() };
+        task.once(|| {
+            let mut above = if task.started() == Value::EMPTY { value } else { task.started() };
             while let Some(block) = self.block_of(above, Shape::Object) {
-                if block == object {
-                    return Ok(Value::FALSE);
-                }
                 self.memory.add_work(1);
                 above = self.memory.get(block, 0);
+                if above == wanted {
+                    break;
+                }
                 task.go_on_with(above)?;
             }
-            Ok(Value::bool(above.is_nothing() || matches!(above.tag(), Tag::Class(_))))
-        })?;
-        if is_right != Value::TRUE {
+            Ok(above)
+        })
+    }
+
+    /// An object that is its own parent would be searched without an end.
+    fn set_parent(&mut self, object: u16, parent: Value) -> Result<(), Raised> {
+        let itself = Value::block(object);
+        let top = if parent == itself { itself } else { self.climb(parent, itself)? };
+        if !top.is_nothing() && !matches!(top.tag(), Tag::Class(_) | Tag::Prototype(_)) {
             return Err(self.memory.raise(Fault::NotWritable));
         }
         self.memory.set(object, 0, parent);
@@ -923,13 +1011,19 @@ impl Machine<'_> {
     pub fn next_key(&self, value: Value, cursor: Value) -> Result<Option<(Value, Value, Value)>, Raised> {
         let block = value.as_block().unwrap_or_default();
         let is_array = self.memory.shape(block) == Shape::Array;
+        let is_error = self.trace_of(value).is_some();
         let task = &self.memory.task;
         let found = task.once(|| {
             let mut cursor = if task.started() == Value::EMPTY { cursor } else { task.started() };
             while let Some((key, value, next)) = self.key_at(block, cursor) {
                 self.memory.add_work(1);
                 let is_parent = !is_array && key == Value::known(Word::Parent) && next == Value::int(0);
-                let is_there = value != Value::EMPTY && !matches!(key.tag(), Tag::Class(_));
+                let is_hidden = match key.tag() {
+                    Tag::Class(_) | Tag::Native(_) => true,
+                    Tag::Known(Word::Message | Word::Cause | Word::Errors) => is_error,
+                    _ => false,
+                };
+                let is_there = value != Value::EMPTY && !is_hidden;
                 if is_there && (!is_parent || value.as_block().is_some()) {
                     return Ok(cursor);
                 }

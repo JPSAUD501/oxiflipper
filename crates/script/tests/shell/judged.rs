@@ -7,7 +7,7 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
 use oxiflipper_golden::{Golden, unquote};
-use oxiflipper_script::{CallId, Classes, Event, Fault, PAGE, Script, Value};
+use oxiflipper_script::{CallId, Classes, Event, Fault, Object, PAGE, Script, Value};
 
 use super::cases::{self, Case};
 use super::turns::{self, Names, Source, Steps};
@@ -124,13 +124,15 @@ fn add(all: &mut Vec<Judged>, place: &str, file: &str, scripts: Vec<Case>) {
 pub struct Run {
     pub printed: String,
     pub failure: Option<Fault>,
+    /// The name of what it threw, or that itself if it has none.
+    thrown: Option<String>,
     pub is_too_long: bool,
 }
 
 impl Run {
     /// Runs a file that has `print`, `console` and `require` from the device.
     pub fn new(name: &str, source: &[u8], memory: usize) -> Self {
-        let mut run = Self { printed: String::new(), failure: None, is_too_long: false };
+        let mut run = Self { printed: String::new(), failure: None, thrown: None, is_too_long: false };
         run.failure = run.go(name, source, &mut vec![0; memory]).err();
         run
     }
@@ -148,15 +150,18 @@ impl Run {
                 break;
             }
             match script.run(STEPS) {
-                Event::Paused { .. } => {}
+                Event::Paused { .. } | Event::Left(_) => {}
                 Event::Call(call, class, item) => {
                     let (class, member) = turns::name_of(CLASSES, class, item);
                     if let Err(fault) = self.call(&mut script, call, class, member) {
-                        script.fail(fault);
+                        script.fail(call, fault);
                     }
                 }
                 Event::Returned(..) => return Ok(()),
-                Event::Failed(fault) => return Err(fault),
+                Event::Failed(fault) => {
+                    self.thrown = thrown(&mut script);
+                    return Err(fault);
+                }
                 event => panic!("{event:?} without a reason"),
             }
         }
@@ -184,19 +189,32 @@ impl Run {
     }
 }
 
+fn thrown(script: &mut Script) -> Option<String> {
+    let value = script.thrown()?;
+    let values = script.values()?;
+    let name = match values.read_as::<Object>(value) {
+        Some(object) => values.get(object, "name").ok()?,
+        None => value,
+    };
+    let mut text = Vec::new();
+    values.show(name, &mut |piece| text.extend_from_slice(piece)).ok()?;
+    Some(String::from_utf8_lossy(&text).into_owned())
+}
+
 /// The words of `tools/script-judges`: the name of the error is the last line.
 impl std::fmt::Display for Run {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.printed)?;
+        if let Some(thrown) = &self.thrown {
+            return writeln!(f, "= {thrown}");
+        }
         let error = match &self.failure {
             None if self.is_too_long => "too long",
             None => return Ok(()),
-            Some(Fault::Syntax | Fault::Twice) => "SyntaxError",
-            Some(Fault::NotDefined | Fault::TooEarly) => "ReferenceError",
             Some(Fault::Unsupported) => "not supported",
             Some(Fault::Died) => "died",
             Some(Fault::Memory | Fault::TooLarge | Fault::TooManyFiles) => "too large",
-            Some(_) => "TypeError",
+            Some(fault) => fault.error(),
         };
         writeln!(f, "= {error}")
     }

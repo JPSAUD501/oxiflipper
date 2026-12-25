@@ -107,7 +107,10 @@ fn run(memory: &mut [u8], scratch: &mut [u8], source: &[u8]) -> Option<()> {
                 Ok(value) => {
                     script.answer(call, value);
                 }
-                Err(fault) => script.fail(fault),
+                Err(fault) => {
+                    script.park(call);
+                    script.fail(call, fault);
+                }
             },
             Event::Returned(call, value) => {
                 black_box(call);
@@ -118,7 +121,7 @@ fn run(memory: &mut [u8], scratch: &mut [u8], source: &[u8]) -> Option<()> {
                 script.call(function, Value::NULL, &[value]).ok()?;
             }
             Event::Failed(fault) => {
-                black_box((fault, script.subject()));
+                black_box((fault, fault.error(), script.subject(), script.thrown()));
                 let mut index = 0;
                 while let Some(place) = script.place(index) {
                     black_box(place);
@@ -127,6 +130,7 @@ fn run(memory: &mut [u8], scratch: &mut [u8], source: &[u8]) -> Option<()> {
                 return None;
             }
             Event::Dropped(..) => script.collect(),
+            Event::Left(call) => script.end(black_box(if script.answer(call, Value::NULL) { Fault::Busy } else { Fault::Changed })),
             Event::Paused { .. } => {}
             Event::Idle => return Some(()),
         }

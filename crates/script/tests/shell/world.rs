@@ -292,8 +292,16 @@ struct Held {
 enum Waiting {
     Loop(CallId),
     /// The function of this subscription runs.
-    Callback(usize),
+    Callback(usize, CallId),
     File(String, CallId),
+}
+
+impl Waiting {
+    fn call(&self) -> CallId {
+        match self {
+            Self::Loop(call) | Self::Callback(_, call) | Self::File(_, call) => *call,
+        }
+    }
 }
 
 /// What a script did, and how it ended.
@@ -383,26 +391,38 @@ impl World {
             }
             let result = match pace.run(&mut script) {
                 Event::Paused { .. } | Event::Dropped(..) => Ok(()),
-                Event::Call(call, class, item) => match turns::name_of(CLASSES, class, item) {
-                    ("", "load") => match self.load(&mut script, call) {
-                        Ok((path, source, names)) => {
-                            script = self.read(script, classes, &path, &source, names, pace);
-                            Ok(())
+                Event::Left(call) => {
+                    self.waiting.retain(|waiting| waiting.call() != call);
+                    Ok(())
+                }
+                Event::Call(call, class, item) => {
+                    let result = match turns::name_of(CLASSES, class, item) {
+                        ("", "load") => self.load(&mut script, call).map(Some),
+                        ("event_loop", "run") => {
+                            self.is_loop_over = false;
+                            self.waiting.push(Waiting::Loop(call));
+                            script.park(call);
+                            self.write("event_loop.run()\n");
+                            Ok(None)
                         }
-                        Err(fault) => Err(fault),
-                    },
-                    ("event_loop", "run") => {
-                        self.is_loop_over = false;
-                        self.waiting.push(Waiting::Loop(call));
-                        self.write("event_loop.run()\n");
-                        Ok(())
+                        function => self.call(&mut script, function, pace).map(|value| {
+                            script.answer(call, value);
+                            None
+                        }),
+                    };
+                    match result {
+                        Ok(Some((path, source, names))) => {
+                            script = self.read(script, classes, &path, &source, names, pace);
+                        }
+                        Ok(None) => {}
+                        Err(fault) => {
+                            script.fail(call, fault);
+                        }
                     }
-                    function => self.call(&mut script, function, pace).map(|value| {
-                        script.answer(call, value);
-                    }),
-                },
+                    Ok(())
+                }
                 Event::Returned(_, value) => match self.waiting.pop() {
-                    Some(Waiting::Callback(subscription)) => self.called_back(&mut script, subscription, value, pace),
+                    Some(Waiting::Callback(subscription, _)) => self.called_back(&mut script, subscription, value, pace),
                     Some(Waiting::File(_, call) | Waiting::Loop(call)) => {
                         script.answer(call, value);
                         Ok(())
@@ -424,7 +444,7 @@ impl World {
                 }
             };
             if let Err(fault) = result {
-                script.fail(fault);
+                script.end(fault);
             }
         }
     }
@@ -869,8 +889,8 @@ impl World {
             arguments.extend((0..values.length(more)).map(|index| values.element(more, index)));
         }
         if let Some(callback) = values.read_as::<Function>(values.kept(&held.callback)) {
-            script.call(callback, Value::UNDEFINED, &arguments)?;
-            self.waiting.push(Waiting::Callback(index));
+            let call = script.call(callback, Value::UNDEFINED, &arguments)?;
+            self.waiting.push(Waiting::Callback(index, call));
         }
         Ok(())
     }

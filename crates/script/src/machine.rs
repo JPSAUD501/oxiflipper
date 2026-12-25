@@ -5,10 +5,12 @@
 //! Everything that a running script holds is on the stack in its memory, as [`Value`]s, so the collector sees it all:
 //!
 //! ```text
-//! this | function | arguments | where to go on, frame before | scope | names of the function | values of the expression
-//! What the host started has one word more below `this`: the number of that call. A function of the host has no scope, and
-//! the number is there while the script waits for it.
+//! this | function | arguments | where to go on, frame before | scope | trap | names of the function | values
 //! ```
+//!
+//! What the host started has one word more below `this`: the number of that call. A function of the host has no scope: see
+//! [`SCOPE`]. A `try` puts a trap among the values, which says where an error goes from there. See [`Machine::throw_on`] for
+//! how it gets there.
 //!
 //! The reader has worked out where each name is, so a step finds it by its place. A name that a function inside uses is not
 //! in the frame but in a [scope](crate::memory::Shape::Scope), which lives for as long as something reaches it. Only what a
@@ -23,6 +25,7 @@ use crate::code::{Count, FILE_NAME, IS_CONSTANT, IS_HIDDEN, NAME, NAMES_HEAD, St
 use crate::door::Classes;
 use crate::fault::{Fault, Raised};
 use crate::memory::{End, HEADROOM, Memory, PIECE, Root, Shape, UnitWord, WORD};
+use crate::object::FUNCTION_WORDS;
 use crate::value::{Kind, Spot, Tag, Value};
 use crate::word::Word;
 
@@ -33,15 +36,36 @@ pub(crate) enum Stop {
     Call(u32, u8, u8),
     /// What the host started is done.
     Returned(u32, Value),
+    /// An error went past this call.
+    Left(u32),
     /// There is nothing to do until the host does something.
     Idle,
 }
 
-/// Where the scope is in a frame, and the names of the function.
+/// Where the scope is in a frame. For a function of the host that is the number of the call while the script waits for it,
+/// [`Value::EMPTY`] when it has its answer, and [`Value::NULL`] when it failed. Then the answer or the [`Fault`] is in the
+/// place of `this`.
 const SCOPE: usize = 2;
-const LOCALS: usize = 3;
+/// Where the innermost trap is, counted from the frame, or 0. For a function of the host that is `true` when the script is
+/// parked there, and what it is about when it failed.
+const TRAP: usize = 3;
+/// Where the names of the function start.
+const LOCALS: usize = 4;
+/// The words of a trap: where to go, the scope there, and the trap before it. The error takes the place of the first one.
+const TRAP_WORDS: usize = 3;
+
 /// The frame was started by the host.
 const FROM_HOST: i32 = 1 << 24;
+/// It makes an object, which is its `this`.
+const IS_NEW: i32 = 1 << 25;
+/// It turns an operand into a value without fields, for the step that begins again after it. Below `this` is a note: which
+/// operand it is, and how many ways were tried.
+const CONVERTS: i32 = 1 << 26;
+/// Nothing is called yet: the next way to do that has to be found for the object on the stack, which is above the note.
+const SEEKS: i32 = 1 << 27;
+const FLAGS: i32 = FROM_HOST | IS_NEW | CONVERTS | SEEKS;
+/// The first way that was tried, in a note.
+const TRIED: i32 = 1 << 8;
 /// What a step takes by itself, in the measure of [`Memory::add_work`].
 pub(crate) const STEP: u32 = 8;
 /// More arguments than the word of a frame has room for.
@@ -64,7 +88,7 @@ impl Call {
     }
 
     fn from_value(value: Value) -> Option<Self> {
-        value.as_int().map(|bits| Self { count: (bits & !FROM_HOST) as usize, flags: bits & FROM_HOST })
+        value.as_int().map(|bits| Self { count: (bits & !FLAGS) as usize, flags: bits & FLAGS })
     }
 }
 
@@ -83,6 +107,9 @@ pub(crate) struct Machine<'m> {
     file: u32,
     /// Why the script ends with the next run.
     pub fault: Option<Fault>,
+    /// An error that is on its way to whoever catches it, and the frame that it has come to in its search.
+    pub thrown: Option<Fault>,
+    look: usize,
     pub is_over: bool,
 
     pub classes: &'m Classes,
@@ -128,6 +155,8 @@ impl<'m> Machine<'m> {
             last_id: 0,
             file: 0,
             fault: None,
+            thrown: None,
+            look: 0,
             is_over: false,
             classes,
             met: [NOT_MET; 8],
@@ -136,7 +165,7 @@ impl<'m> Machine<'m> {
 
     pub fn carry(&mut self, is_written: bool) {
         let (mut unit, mut next) = (self.unit as u16, Call::to_value(self.next));
-        let mut fault = self.fault.map_or(0, Fault::pack);
+        let [mut fault, mut thrown] = [self.fault, self.thrown].map(|fault| fault.map_or(0, Fault::pack));
         let mut words = self.memory.machine(is_written);
         words.size(&mut self.pc);
         words.half(&mut unit);
@@ -145,8 +174,11 @@ impl<'m> Machine<'m> {
         words.word(&mut self.last_id);
         words.word(&mut self.file);
         words.word(&mut fault);
+        words.word(&mut thrown);
+        words.size(&mut self.look);
         words.is(&mut self.is_over);
-        (self.unit, self.next, self.fault) = (unit as u8, Call::from_value(next), Fault::unpack(fault));
+        (self.unit, self.next) = (unit as u8, Call::from_value(next));
+        (self.fault, self.thrown) = (Fault::unpack(fault), Fault::unpack(thrown));
         self.stand_on(self.frame);
         if self.memory.unit_block(self.unit) != crate::memory::NONE {
             self.memory.use_unit(self.unit);
@@ -161,7 +193,7 @@ impl<'m> Machine<'m> {
     /// Whether no code of the script goes on by itself.
     #[inline(always)]
     pub fn is_still(&self) -> bool {
-        !self.has_code && self.next.is_none()
+        !self.has_code && self.next.is_none() && self.thrown.is_none()
     }
 
     fn new_id(&mut self) -> u32 {
@@ -246,6 +278,11 @@ impl<'m> Machine<'m> {
         Ok(())
     }
 
+    /// Whether a file is to start, or could not be read.
+    pub fn is_starting(&self) -> bool {
+        self.file != 0
+    }
+
     /// Hands to the host what something came to that it started.
     fn give(&mut self, value: Value) -> Stop {
         let id = number_of(self.memory.pop()) as u32;
@@ -259,6 +296,7 @@ impl<'m> Machine<'m> {
         self.memory.push(Value::int(self.pc as i32 | (self.unit as i32) << 16 | flags));
         self.memory.push(Value::int(down as i32 | (count as i32) << 16));
         self.memory.push(scope);
+        self.memory.push(Value::UNDEFINED);
         self.stand_on(frame);
     }
 
@@ -299,14 +337,19 @@ impl<'m> Machine<'m> {
         self.memory.stack(frame - self.count(frame) - 1)
     }
 
+    /// Whether the frame is a function of the host whose arguments are still there.
+    fn is_asked(&self) -> bool {
+        self.frame != 0 && !self.has_code && self.scope() != Value::EMPTY
+    }
+
     /// `this` of a function of the host, while the script waits for it.
     pub fn this_of_host(&self) -> Value {
-        if self.waits(self.frame).is_some() { self.this() } else { Value::UNDEFINED }
+        if self.is_asked() { self.this() } else { Value::UNDEFINED }
     }
 
     /// An argument of that function.
     pub fn argument(&self, index: usize) -> Option<Value> {
-        let count = if self.waits(self.frame).is_some() { self.count(self.frame) } else { 0 };
+        let count = if self.is_asked() { self.count(self.frame) } else { 0 };
         (index < count).then(|| self.memory.stack(self.frame - count + index))
     }
 
@@ -330,32 +373,79 @@ impl<'m> Machine<'m> {
         self.memory.stack(frame + SCOPE).as_int().map(|id| id as u32)
     }
 
+    /// The frame of a call of the host that waits.
+    fn waiting(&self, id: u32) -> Option<usize> {
+        let mut frame = self.frame;
+        while frame != 0 && self.waits(frame) != Some(id) {
+            frame = self.before(frame);
+        }
+        Some(frame).filter(|frame| *frame != 0)
+    }
+
     /// Gives a call of the host its answer, and says whether it waits. The script goes on with it once what was called
     /// after it is done.
     pub fn answer(&mut self, id: u32, value: Value) -> bool {
-        let mut frame = self.frame;
-        while frame != 0 {
-            if self.waits(frame) == Some(id) {
-                self.memory.set_stack(self.this_place(frame), value);
-                self.memory.set_stack(frame + SCOPE, Value::EMPTY);
-                return true;
-            }
-            frame = self.before(frame);
+        self.end_call(id, value, Value::EMPTY)
+    }
+
+    /// The same with an error, about what the [subject](Root::Subject) says now.
+    pub fn fail(&mut self, id: u32, fault: Fault) -> bool {
+        self.end_call(id, Value::int(fault.pack() as i32), Value::NULL)
+    }
+
+    fn end_call(&mut self, id: u32, value: Value, state: Value) -> bool {
+        let Some(frame) = self.waiting(id) else { return false };
+        self.memory.set_stack(self.this_place(frame), value);
+        self.memory.set_stack(frame + SCOPE, state);
+        self.memory.set_stack(frame + TRAP, self.memory.root(Root::Subject));
+        true
+    }
+
+    /// Lets functions of the script run while it waits for this call.
+    pub fn park(&mut self, id: u32) -> bool {
+        let frame = self.waiting(id);
+        if let Some(frame) = frame {
+            self.memory.set_stack(frame + TRAP, Value::TRUE);
         }
-        false
+        frame.is_some()
+    }
+
+    /// Takes the frame off the stack, with the function and its arguments. What is left is why it was called: the flags.
+    fn drop_frame(&mut self) -> i32 {
+        let back = number_of(self.memory.stack(self.frame));
+        let before = self.before(self.frame);
+        self.memory.depth = self.this_place(self.frame);
+        self.stand_on(before);
+        self.go(Spot { unit: (back >> 16) as u8, at: back as u16 });
+        back as i32 & FLAGS
     }
 
     /// Leaves the frame, with a value for who called it.
     fn leave(&mut self, value: Value) -> Option<Stop> {
-        let back = number_of(self.memory.stack(self.frame));
-        let before = self.before(self.frame);
-        self.memory.depth = self.frame - self.count(self.frame) - 2;
-        self.stand_on(before);
-        self.go(Spot { unit: (back >> 16) as u8, at: back as u16 });
-        if back & FROM_HOST as usize != 0 {
+        let this = self.this();
+        let flags = self.drop_frame();
+        self.hand(if flags & IS_NEW != 0 && self.is_plain(value) { this } else { value }, flags)
+    }
+
+    /// Hands a value to who made a call that is off the stack.
+    fn hand(&mut self, value: Value, flags: i32) -> Option<Stop> {
+        if flags & FROM_HOST != 0 {
             return Some(self.give(value));
         }
-        self.memory.push(value);
+        if flags & CONVERTS == 0 {
+            self.memory.push(value);
+            return None;
+        }
+        let note = self.below(0).as_int().unwrap_or(0);
+        let operand = (note & (TRIED - 1)) as usize;
+        if self.is_plain(value) {
+            self.memory.pop();
+            self.set_below(operand, value);
+        } else {
+            self.set_below(0, Value::int(note + TRIED));
+            self.memory.push(self.below(operand + 1));
+            self.next = Some(Call { count: 0, flags: SEEKS });
+        }
         None
     }
 
@@ -379,10 +469,17 @@ impl<'m> Machine<'m> {
 
     /// The line of a step that has just run.
     pub fn line(&self, spot: Spot) -> u32 {
+        self.count_lines(spot, (FILE_NAME as usize, 1), usize::MAX).1
+    }
+
+    /// Goes over so many steps on the way to that one, from a place where the line is known, and says how far it came.
+    pub fn count_lines(&self, spot: Spot, from: (usize, u32), most: usize) -> (usize, u32) {
         let start = self.memory.unit_start(spot.unit);
-        let mut code = self.memory.at(start + FILE_NAME as usize..start + spot.at as usize);
-        let mut line = 1;
-        while let Some((&step, after)) = code.split_first() {
+        let end = spot.at as usize;
+        let mut code = self.memory.at(start + from.0..start + end);
+        let mut line = from.1;
+        for _ in 0..most {
+            let Some((&step, after)) = code.split_first() else { break };
             let step = Step::from_byte(step);
             let halves = |at: usize| after.get(at..at + 2).map_or(0, |half| u16::from_le_bytes([half[0], half[1]]));
             let size = step.size() + step.tail(halves(0), halves(2));
@@ -393,7 +490,7 @@ impl<'m> Machine<'m> {
             }
             code = after.get(size..).unwrap_or_default();
         }
-        line
+        (end - code.len(), line)
     }
 
     /// Calls the function below its arguments.
@@ -415,11 +512,8 @@ impl<'m> Machine<'m> {
             Tag::Native(Word::Apply) => self.next = Some(Call { count: self.spread(count)?, flags }),
             Tag::Native(word) => {
                 let value = self.call_native(word, count)?;
-                self.replace(count + 2, value);
-                if flags & FROM_HOST != 0 {
-                    self.memory.pop();
-                    return Ok(Some(self.give(value)));
-                }
+                self.memory.depth -= count + 2;
+                return Ok(self.hand(value, flags));
             }
             _ => return Err(self.memory.raise(Fault::NotCallable)),
         }
@@ -445,11 +539,91 @@ impl<'m> Machine<'m> {
 
     /// Makes a function whose code is there.
     fn new_function(&mut self, at: u16, this: Value) -> Result<(), Raised> {
-        let block = self.memory.allocate(Shape::Function, 3 * WORD)?;
+        let block = self.memory.allocate(Shape::Function, FUNCTION_WORDS * WORD)?;
         self.memory.set(block, 0, Value::function(Spot { unit: self.unit, at }));
         self.memory.set(block, 1, self.scope());
         self.memory.set(block, 2, this);
         self.memory.push(Value::block(block));
+        Ok(())
+    }
+
+    /// `new f(...)`: puts a new object below the function, as its `this`, and has it called.
+    fn construct(&mut self, count: usize) -> Result<(), Raised> {
+        let function = self.below(count);
+        let (this, flags) = match function.tag() {
+            Tag::Block(block) if self.memory.shape(block) == Shape::Function && !self.is_arrow(block) => {
+                let parent = self.get(function, Value::known(Word::Prototype))?;
+                let parent = if self.kind(parent) == Kind::Object { parent } else { Value::NULL };
+                (self.new_object(parent)?, IS_NEW)
+            }
+            // These make a new object in any case.
+            Tag::Native(Word::Object | Word::ArrayBuffer) => (Value::UNDEFINED, 0),
+            Tag::Native(word) if word.is_error() || word.view().is_some() => (Value::UNDEFINED, 0),
+            _ => {
+                self.memory.set_root(Root::Subject, Value::UNDEFINED);
+                return Err(self.memory.raise(Fault::NotConstructor));
+            }
+        };
+        self.memory.add_work(count / 4);
+        self.memory.push(this);
+        for index in 0..=count {
+            self.set_below(index, self.below(index + 1));
+        }
+        self.set_below(count + 1, this);
+        self.next = Some(Call { count, flags });
+        Ok(())
+    }
+
+    /// `value instanceof class`
+    fn is_made_by(&mut self, value: Value, class: Value) -> Result<bool, Raised> {
+        match class.tag() {
+            Tag::Block(block) if self.memory.shape(block) == Shape::Function && !self.is_arrow(block) => {
+                let prototype = self.get(class, Value::known(Word::Prototype))?;
+                Ok(prototype.as_block().is_some() && self.climb(value, prototype)? == prototype && value != prototype)
+            }
+            Tag::Native(word) if word.is_error() => {
+                let above = self.climb(value, Value::prototype(word))?;
+                // Every kind of error is an `Error`, and so is the prototype of each.
+                let is_one = |kind| kind == word || word == Word::Error;
+                let is_itself = matches!(value.tag(), Tag::Prototype(kind) if kind == word);
+                Ok(matches!(above.tag(), Tag::Prototype(kind) if is_one(kind)) && !is_itself)
+            }
+            Tag::Native(Word::Object) => Ok(!self.is_plain(value)),
+            Tag::Native(Word::ArrayBuffer) => Ok(self.kind(value) == Kind::Buffer),
+            Tag::Native(word) if word.view().is_some() => Ok(self.is_view(value, word)),
+            _ => Err(self.memory.raise(Fault::NotCallable)),
+        }
+    }
+
+    /// Has the first operand of a step that is an object turned into a plain value, by a function that can be one of the
+    /// script. The step begins again after that. It says whether there is one.
+    fn converts(&mut self, operands: usize) -> bool {
+        let is_object = |operand: &usize| self.kind(self.below(*operand)) == Kind::Object;
+        let Some(operand) = (0..operands).rev().find(is_object) else { return false };
+        let object = self.below(operand);
+        self.memory.push(Value::int(operand as i32));
+        self.memory.push(object);
+        self.next = Some(Call { count: 0, flags: SEEKS });
+        true
+    }
+
+    /// Finds what turns the object on the stack into a plain value: `valueOf`, and then `toString`.
+    fn seek(&mut self) -> Result<(), Raised> {
+        let (note, object) = (self.below(1).as_int().unwrap_or(0), self.below(0));
+        let name = match note / TRIED {
+            0 => Word::ValueOf,
+            1 => Word::ToString,
+            _ => return Err(self.memory.raise(Fault::MixedKinds)),
+        };
+        let method = self.get(object, Value::known(name))?;
+        let flags = if matches!(self.kind(method), Kind::Function | Kind::Foreign) {
+            self.memory.push(method);
+            CONVERTS
+        } else {
+            self.set_below(1, Value::int(note + TRIED));
+            SEEKS
+        };
+        self.next = Some(Call { count: 0, flags });
         Ok(())
     }
 
@@ -644,6 +818,107 @@ impl<'m> Machine<'m> {
         self.frame - self.count(self.frame) + index as usize
     }
 
+    // Errors.
+
+    /// Something went wrong where the script stands, and from here on it is an error that looks for who catches it.
+    pub fn start_throw(&mut self, fault: Fault) {
+        if fault.can_be_caught() {
+            (self.thrown, self.look) = (Some(fault), self.frame);
+        } else {
+            self.fault = Some(fault);
+        }
+    }
+
+    /// The script ends for a reason that is no error of its own.
+    pub fn forget_error(&mut self) {
+        self.thrown = None;
+        self.memory.set_root(Root::Trace, Value::UNDEFINED);
+    }
+
+    /// The trap that an error in this frame goes to, or 0.
+    fn trap(&self, frame: usize) -> usize {
+        if self.is_host(frame) { 0 } else { number_of(self.memory.stack(frame + TRAP)) }
+    }
+
+    /// Goes on with an error, in turns:
+    ///
+    /// 1. It looks for a trap from frame to frame, and changes nothing. If there is none, the script ends with every frame
+    ///    still there.
+    /// 2. What went wrong in the machine becomes an object. What is no error gets a trace beside it, because a `finally`
+    ///    throws it again.
+    /// 3. The frames above the trap end, one after the other, and the host hears of its calls among them.
+    /// 4. The script goes on at the trap.
+    fn throw_on(&mut self, fault: Fault) -> Result<Option<Stop>, Raised> {
+        while self.look != 0 && self.trap(self.look) == 0 {
+            self.look = self.before(self.look);
+            self.memory.add_work(1);
+            if self.memory.task.is_over() {
+                return Ok(None);
+            }
+        }
+        if self.look == 0 {
+            return Err(self.uncaught(fault));
+        }
+        self.memory.is_clean = false;
+        if fault != Fault::Thrown {
+            let error = self.new_error_of(fault)?;
+            self.memory.set_root(Root::Thrown, error);
+            self.thrown = Some(Fault::Thrown);
+            return Ok(None);
+        }
+        let value = self.memory.root(Root::Thrown);
+        if self.memory.root(Root::Trace) == Value::UNDEFINED && self.trace_of(value).is_none() {
+            let trace = self.new_trace(None, Value::UNDEFINED)?;
+            self.memory.set_root(Root::Trace, trace);
+            return Ok(None);
+        }
+
+        if self.file != 0 {
+            self.memory.set_root(Root::File, Value::UNDEFINED);
+            self.memory.forget_wrong();
+            return Ok(Some(Stop::Left(core::mem::take(&mut self.file))));
+        }
+        if let Some(Call { count, flags }) = self.next.take() {
+            // It did not get a frame yet. If the host started it, its number is below `this`.
+            let id = self.below(count + 2);
+            return Ok((flags & FROM_HOST != 0).then(|| Stop::Left(number_of(id) as u32)));
+        }
+        if self.frame != self.look {
+            if let Some(id) = self.waits(self.frame) {
+                self.memory.set_stack(self.frame + SCOPE, Value::EMPTY);
+                return Ok(Some(Stop::Left(id)));
+            }
+            let is_from_host = self.drop_frame() & FROM_HOST != 0;
+            return Ok(is_from_host.then(|| Stop::Left(number_of(self.memory.pop()) as u32)));
+        }
+
+        let trap = self.frame + self.trap(self.frame);
+        let [place, scope, before] = [0, 1, 2].map(|index| self.memory.stack(trap + index));
+        self.memory.depth = trap;
+        self.set_scope(scope);
+        self.memory.set_stack(self.frame + TRAP, before);
+        self.memory.push(value);
+        self.pc = number_of(place);
+        self.thrown = None;
+        for root in [Root::Thrown, Root::Subject] {
+            self.memory.set_root(root, Value::UNDEFINED);
+        }
+        if Step::from_byte(self.memory.code_byte(self.pc)) != Step::Aside {
+            self.memory.set_root(Root::Trace, Value::UNDEFINED);
+        }
+        Ok(None)
+    }
+
+    /// Nobody catches it. What became an object on its way through a `finally` is what it was before.
+    fn uncaught(&mut self, fault: Fault) -> Raised {
+        let trace = self.trace_of(self.memory.root(Root::Thrown)).filter(|_| fault == Fault::Thrown);
+        let Some(trace) = trace else { return self.memory.raise(fault) };
+        self.memory.set_root(Root::Trace, Value::block(trace));
+        let (fault, subject) = self.fault_of(trace).unwrap_or((fault, Value::UNDEFINED));
+        self.memory.set_root(Root::Subject, subject);
+        self.memory.raise(fault)
+    }
+
     // Steps.
 
     /// Runs for about so many steps. Each turn does a part of a collection, or a step, or a part of one that takes long.
@@ -664,7 +939,12 @@ impl<'m> Machine<'m> {
                 return Ok(Stop::Idle);
             } else {
                 let (start, depth, next) = (self.pc, self.memory.depth, self.next);
-                match if self.is_still() { self.go_on() } else { self.step() } {
+                let result = match self.thrown {
+                    Some(fault) => self.throw_on(fault),
+                    None if self.is_still() => self.go_on(),
+                    None => self.step(),
+                };
+                match result {
                     Ok(None) => self.memory.task.end(),
                     Ok(Some(stop)) => {
                         self.memory.task.end();
@@ -680,7 +960,18 @@ impl<'m> Machine<'m> {
                             End::Wrong(fault) => {
                                 // An error is where the step ends.
                                 self.pc = end;
-                                return Err(fault);
+                                if self.thrown.is_some() {
+                                    return Err(fault);
+                                }
+                                if !fault.can_be_caught() {
+                                    self.forget_error();
+                                    return Err(fault);
+                                }
+                                self.memory.task.end();
+                                if fault != Fault::Thrown {
+                                    self.memory.set_root(Root::Trace, Value::UNDEFINED);
+                                }
+                                self.start_throw(fault);
                             }
                         }
                     }
@@ -702,6 +993,7 @@ impl<'m> Machine<'m> {
         if self.memory.collection.is_asked || self.memory.has_room() {
             Ok(self.memory.collection.is_asked)
         } else {
+            self.forget_error();
             Err(Fault::Memory)
         }
     }
@@ -712,14 +1004,25 @@ impl<'m> Machine<'m> {
             && let Some(file) = self.memory.root(Root::File).as_spot()
         {
             self.enter_file(file.unit)?;
-        } else if self.frame != 0 && self.waits(self.frame).is_none() {
-            return Ok(self.leave(self.this()));
-        } else if let Some(call) = self.memory.root(Root::FirstCall).as_block() {
-            self.enter(call)?;
-        } else {
-            return Ok(Some(Stop::Idle));
+            return Ok(None);
         }
-        Ok(None)
+        if self.frame != 0 {
+            let detail = self.memory.stack(self.frame + TRAP);
+            match self.scope() {
+                Value::EMPTY => return Ok(self.leave(self.this())),
+                Value::NULL => {
+                    self.memory.set_root(Root::Subject, detail);
+                    let fault = self.this().as_int().and_then(|bits| Fault::unpack(bits as u32));
+                    return Err(self.memory.raise(fault.unwrap_or(Fault::Busy)));
+                }
+                _ if detail != Value::TRUE => return Ok(Some(Stop::Idle)),
+                _ => {}
+            }
+        }
+        match self.memory.root(Root::FirstCall).as_block() {
+            Some(call) => self.enter(call).map(|()| None),
+            None => Ok(Some(Stop::Idle)),
+        }
     }
 
     /// Does one step, or as much of it as a turn has time for. As long as it can still give up, it takes nothing off the
@@ -728,6 +1031,9 @@ impl<'m> Machine<'m> {
         self.memory.is_clean = false;
         self.memory.need(HEADROOM)?;
         if let Some(call) = self.next.take() {
+            if call.flags & SEEKS != 0 {
+                return self.seek().map(|()| None);
+            }
             return self.call(call);
         }
         let at = self.pc + 1;
@@ -920,6 +1226,7 @@ impl<'m> Machine<'m> {
                 self.set(self.below(2), key, value)?;
                 self.replace(3, value);
             }
+            Step::Count | Step::BitNot if self.converts(1) => self.pc = at - 1,
             Step::Count => {
                 let count = Count::from_byte(self.memory.code_byte(at));
                 let old = self.below(0);
@@ -956,12 +1263,31 @@ impl<'m> Machine<'m> {
             | Step::ShiftRightZero
             | Step::BitAnd
             | Step::BitXor
+            | Step::BitOr
+                if self.converts(2) =>
+            {
+                self.pc = at - 1;
+            }
+            Step::Add
+            | Step::Multiply
+            | Step::Divide
+            | Step::Remainder
+            | Step::Subtract
+            | Step::ShiftLeft
+            | Step::ShiftRight
+            | Step::ShiftRightZero
+            | Step::BitAnd
+            | Step::BitXor
             | Step::BitOr => {
                 let value = self.calculate(step, self.below(1), self.below(0))?;
                 self.replace(2, value);
             }
             Step::Less | Step::LessEqual | Step::Greater | Step::GreaterEqual | Step::Equal | Step::NotEqual => {
                 let value = Value::bool(self.compare(step, self.below(1), self.below(0))?);
+                self.replace(2, value);
+            }
+            Step::InstanceOf => {
+                let value = Value::bool(self.is_made_by(self.below(1), self.below(0))?);
                 self.replace(2, value);
             }
             Step::LooseEqual => return Err(self.memory.raise(Fault::LooseEqual)),
@@ -989,6 +1315,7 @@ impl<'m> Machine<'m> {
                 self.set_below(1, Value::UNDEFINED);
             }
             Step::Call => return self.call(Call { count: self.memory.code_byte(at) as usize, flags: 0 }),
+            Step::New => self.construct(self.memory.code_byte(at) as usize)?,
             Step::Return => {
                 let value = self.below(0);
                 return Ok(self.leave(value));
@@ -1040,6 +1367,40 @@ impl<'m> Machine<'m> {
             }
             Step::Clear => self.memory.set_root(Root::Result, Value::UNDEFINED),
 
+            Step::Throw => {
+                self.memory.set_root(Root::Trace, Value::UNDEFINED);
+                return Err(self.throw(self.below(0)));
+            }
+            Step::Try => {
+                let trap = self.memory.depth - self.frame;
+                for value in [Value::int(half as i32), self.scope(), self.memory.stack(self.frame + TRAP)] {
+                    self.memory.push(value);
+                }
+                self.memory.set_stack(self.frame + TRAP, Value::int(trap as i32));
+            }
+            Step::EndTry => {
+                let trap = self.frame + self.trap(self.frame);
+                self.memory.set_stack(self.frame + TRAP, self.memory.stack(trap + TRAP_WORDS - 1));
+                // The value that a `return` gives is above it.
+                for index in trap + TRAP_WORDS..self.memory.depth {
+                    self.memory.set_stack(index - TRAP_WORDS, self.memory.stack(index));
+                }
+                self.memory.depth -= TRAP_WORDS;
+            }
+            Step::Aside => {
+                self.memory.push(Value::int(self.pc as i32));
+                self.pc = half as usize;
+            }
+            Step::Back => {
+                self.pc = number_of(self.below(0));
+                if Step::from_byte(self.memory.code_byte(self.pc)) == Step::Throw {
+                    // The error only came by here, so it is where it was.
+                    self.pc += 1;
+                    return Err(self.throw(self.below(1)));
+                }
+                self.memory.pop();
+            }
+
             Step::Misplaced => {
                 return Err(self.memory.raise(match self.memory.code_byte(at) {
                     0 => Fault::MisplacedBreak,
@@ -1053,6 +1414,11 @@ impl<'m> Machine<'m> {
         Ok(None)
     }
 
+    fn throw(&mut self, value: Value) -> Raised {
+        self.memory.set_root(Root::Thrown, value);
+        self.memory.raise(Fault::Thrown)
+    }
+
     /// A member is about to be called. When that cannot be, the script ends there, and its name is what the error is about.
     fn expect_call(&mut self, member: Value, name: Value) {
         if !matches!(self.kind(member), Kind::Function | Kind::Foreign) {
@@ -1061,6 +1427,11 @@ impl<'m> Machine<'m> {
     }
 
     // Values.
+
+    /// Whether a value is no object of any kind.
+    pub fn is_plain(&self, value: Value) -> bool {
+        matches!(self.kind(value), Kind::Undefined | Kind::Null | Kind::Boolean | Kind::Number | Kind::Text)
+    }
 
     pub fn number(&self, value: Value) -> Option<f64> {
         match value.tag() {

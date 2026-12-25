@@ -155,7 +155,7 @@ pub trait Values {
     /// Lets go of a value, also of the one that [`Self::kept`] gave.
     fn release(&mut self, kept: Kept);
 
-    /// Writes a value as `print` shows it. An object has no text.
+    /// Writes a value as `print` shows it. An object has no text, but for an error: `name: message`.
     fn show(&self, value: Value, write: &mut dyn FnMut(&[u8])) -> Result<(), Fault>;
     /// Says what the error is about with which the module ends the script: its [subject](crate::Script::subject).
     fn blame(&mut self, name: &str);
@@ -512,7 +512,10 @@ impl Values for Machine<'_> {
     }
 
     fn show(&self, value: Value, write: &mut dyn FnMut(&[u8])) -> Result<(), Fault> {
-        self.show(value, write).map_err(|Raised| self.memory.fault())
+        self.memory.task.begin_whole();
+        let result = self.show(value, write).map_err(|Raised| self.memory.fault());
+        self.memory.task.end();
+        result
     }
 
     fn blame(&mut self, name: &str) {
