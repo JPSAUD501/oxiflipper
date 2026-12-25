@@ -41,7 +41,7 @@ The counter has 16 bits and goes round every 2 s. An alarm comes at least once a
 
 **An alarm can be some ticks late.** The timer rings one tick after the match (**Read** in ES0394, 2.11.3), and takes its time for each alarm. So tasks wait for milliseconds with it, and never for microseconds: those take the cycle counter or a timer of their own.
 
-**[`run.py`](../../scripts/clock-test/run.py) tests it,** with alarms at random, close behind one another, at the end of a round and seconds apart. Run it when the driver, the clocks or the revision of Embassy change: in the emulator as its author wrote it, with our patches, and with [`slow-compare.patch`](../../scripts/clock-test/slow-compare.patch) too, where the timer is as slow and as strict as ST's documents allow. They differ in what nobody has seen on a chip, so the clock has to be right in all of them.
+**[`run.py`](../../scripts/clock-test/run.py) tests it,** with alarms at random, close behind one another, at the end of a round and seconds apart. Run it when the driver, the clocks or the revision of Embassy change: in the [emulator](emulator.md) with all our patches, in the one of `setup.sh --unassumed`, and with [`slow-compare.patch`](../../scripts/clock-test/slow-compare.patch) too, where the timer is as slow and as strict as ST's documents allow. They differ in what nobody has seen on a chip, so the clock has to be right in all of them.
 
 ### After the start, nothing may keep interrupts off for longer than 20 µs
 
@@ -146,9 +146,27 @@ Each one is bound in the file of its driver, also when what it drives takes turn
 - **BQ25896, the charger.** Its watchdog puts every register back unless it is turned off.
 - **BQ27220, the gauge.** It stays on with the device off and remembers the battery. We teach it only when what it has is not what we would write, and it takes all the values or none. Its datasheet is wrong about how to write to it, so [`gauge.rs`](../../firmware/src/gauge.rs) keeps upstream's order and waits. A gauge that does not know the battery says any number, so then we show none.
 
+## Secrets
+
+**The chip keeps AES keys that nobody can read,** in numbered slots. The second core loads one into AES1 when asked. Slots 1 to 10 come from the factory. Slot 11 is this device's own, and what upstream closes with it opens on no other Flipper. A slot is written once in the life of the device, so an empty one is filled only when the person said yes.
+
+**What upstream closed with them has each four bytes the other way round** from what the AES standard says, because it hands the chip numbers as they lie in memory (**Read** in `furi_hal_crypto.c`). The driver keeps the order of the standard, and who reads such a file turns the bytes. If this is wrong, no security key of upstream opens here, so it is the first thing to try on a device that has one.
+
+**A signature with P-256 will be made in software.** The security key needs two things of the curve: the public key of a private one, and a signature.
+
+| Way | Flash | Time at 64 MHz | Same time for every key |
+| --- | --- | --- | --- |
+| [P256-Cortex-M4](https://github.com/Emill/P256-Cortex-M4), assembly, MIT | 6.5 KB | about 4 ms | Yes, by design. Its count of instructions was the same for all keys tried |
+| `p256` of RustCrypto, Apache 2.0 or MIT | 31 KB | about 200 ms | Yes, by design, and the same count too |
+| The accelerator of the chip (PKA) | Almost none | About 82 ms on average, with the CPU free | No |
+
+The first is the one to take. The times of the two are instructions counted in an emulator, at one cycle each, so a device needs longer (**Assumed**). Those of the accelerator are **Read** in RM0434, tables 152 and 153. It says there that they depend on how many ones the secret number has, and a computer that measures many signatures learns from that. The second core uses the accelerator too, for pairing, so it would have to be asked for with a semaphore.
+
 ## Traps
 
 - **The display and the SD card share SPI2,** at different speeds. Whoever has the turn sets its own, and both selects are high in between.
+- **A card holds the bus until its select goes up,** and it needs one more byte of clocks after that, which upstream sends too. A write can keep it busy for hundreds of milliseconds, so [`sd.rs`](../../crates/storage/src/sd.rs) lets go of the bus while it waits, and the display goes on.
+- **Upstream drives the card at 32 MHz,** although it calls that 16 MHz. The limit is 25 MHz until a card is asked to change to high speed, which upstream does not do (**Assumed**, from what we know of the specification). Upstream also does not check the sums of what it reads. We ask the card to check them, check them ourselves and try again, so a card that cannot keep up is noticed.
 - **OK is the chip's boot pin.** It reads high when pressed, and the other five read low. Held during a reset, it starts ST's bootloader instead of the firmware.
 - **There are two displays,** ERC and MGG. They need different contrast settings, and the one-time memory says which one a device has. One that does not say has the ERC.
 - **RFID and NFC share a pin.** `PA2` is the RFID pull and also the interrupt of the NFC chip, so only one can be active. While nobody has it, it is high, and `PB13` is low. That is how upstream leaves them at the start and after RFID, and it says that this pulls the antenna down from both sides. After NFC upstream leaves `PA2` open instead.

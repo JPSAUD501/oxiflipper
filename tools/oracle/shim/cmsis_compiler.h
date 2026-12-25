@@ -11,3 +11,7 @@ static inline uint32_t __get_PRIMASK(void) {
 static inline uint32_t __get_IPSR(void) {
     return 0;
 }
+
+static inline uint32_t __REV(uint32_t value) {
+    return __builtin_bswap32(value);
+}

@@ -1,0 +1,62 @@
+# The shell
+
+What the [`Shell`](../../crates/ui/src/shell.rs) and its [`Guards`](../../crates/ui/src/guards.rs) do by themselves, for every screen. Who writes a screen does not need any of it: that is in [Interface](interface.md#what-a-screen-says). This is for who changes the shell, and says what each rule is for.
+
+One idea is behind all of them: **a key is for the picture that was there as it went down.** The shell sees what that was from the picture itself. A [`Frame`](../../crates/design/src/frame.rs) knows what each key does on it, to what, and with which value, so two of them can be compared, and no screen has to say when its keys changed.
+
+## One key
+
+- **A direction answers as it goes down.** OK and Back answer as they come up, because they can also be held. Where OK is an `Action::at_once` it answers as it goes down, too, and however short the tap, one whole code goes out: a gate does not hear half of one.
+- **OK does what the picture says.** A screen gets `is_ok` from `Frame::offers`, asked with the picture that is on the display. While our words on it, or the name of what OK acts on, are not whole, it offers nothing that sends, `commits` or is held.
+- **OK does one thing.** A picture that offers two different ones is broken.
+- **What sends also needs the same value.** On one remote, Up for a temperature is not Up for a timer: what comes with the number, "°" or ":", and the names of the facts beside it are a part of what the key does.
+- **A hold is 500 ms, and counts from when the picture says what it does.** One that began before has to begin again, and so does one under which anything changed: another gate, or the same script with something else in it. The same goes for a press that is not up yet, also when what was there comes back before it is. Work that gets further, or something that was heard, leaves it alone while the picture says the same about OK. After a tap the mark blinks twice.
+- **While OK is held the arrows do nothing,** neither on its way to 500 ms nor while it sends, because they are a ring around OK and a thumb touches them. Letting go of it ends it, and so does Back.
+- **One touch at a time, and one command for each.** However many keys a thumb was on, a screen gets one touch per key or tick, so whoever sends asks `Shell::command` in between and loses none.
+- **What only makes sense once does not repeat.** A key that stays down changes the volume again and again, but turns the TV on, or the picture around, only once.
+
+## Two keys, or two taps
+
+- **Two quick keys both count,** even when the second goes down before the first comes up. An arrow that goes down under OK waits for OK to come up. After less than 500 ms OK was a tap, and every arrow from under it counts next, in order and up to eight, also one that came up first. One that is up by then never repeats. Otherwise OK was held, and the thumb only touched them. When something else comes to the screen by itself, they are for nothing any more. It counts on what the first one brings only when it sends nothing there, or does the same to the same thing as before.
+- **Back takes back an OK that is not up yet,** and then does what it always does. Who sees the mistake with the finger still on OK reaches for Back. A key that `commits` with a press, OK or an arrow, does nothing before it is up, however long it is down, and any other key takes it back, also one that does nothing yet. That key then does what it always does, unless it sends or `commits` too: a thumb on `End` that touches Right does not go on with the script. The picture shows that the finger is on it.
+- **The second half of a double tap does nothing that matters.** When a press opens a screen where the same key sends, runs, answers or types, that key waits for 300 ms after it is up, however slow the tap was. The same goes for closing the panel over one, and for OK that would stop what the first press began.
+- **A finger that stays down is no tap.** Where OK sends for as long as it is down, it begins after 150 ms all the same: who knows the gate opens its screen and keeps OK down.
+- **Who is in a hurry taps again and again.** So each tap that does not count makes the next one wait as long, for what `commits`. Anything else waits once: who hits OK to end the wrong script ends it, and does not run it again. After it ended the wait is 700 ms, because the same key runs it.
+- **A tap on what takes a held key takes no time away from it.** On Erase it takes one letter away, also while the hold still waits. A key held for that long does nothing at all.
+- **The key that skips the start does nothing else,** unless it is Back on a locked device, and the next one counts at once.
+
+## A new picture
+
+- **Whatever brought a screen, nothing that `commits` is done on it for 300 ms.** With a key that was down as it came, not until 300 ms after that key is up. The end of a long name waits as long, so that it is read too.
+- **When something changes by itself, the keys that came to do something else do nothing for 300 ms,** and have to be pressed again if they were down. On another screen that is every key. On the same one it is only OK and the arrows that send or `commits`, each by itself, so a title or a number that never rests does not take Back or the list away from the person.
+- **OK that still sends the same to the same thing is not ignored,** as after "Sent": a person whose gate did not move tries again at once.
+- **A question that a press answers takes no OK for 700 ms,** because it may come while the person goes through a list.
+- **When a press changes what the keys do,** as on a remote with more than one layer, the key has to be pressed again. A key that only brings up other keys does it at once. After one that sends, the layer goes back when the key is up and its mark is gone.
+- **A screen never leaves by itself while a key is down.**
+
+## Work, and stopping it
+
+- **Only the person starts what acts on something else.** No event starts to send, a gate stops when OK is up whatever is on the screen by then, and a gate or a script that a question interrupted does not go on after the answer. Listening and reading do. Apart from a paired agent, nothing else lets a signal out.
+- **A Back that goes down where work goes on always stops it,** however new that screen is: to stop is safe, and what comes next may be the part that cannot be stopped. Nothing may be sent from the moment it goes down, whether it then leaves or opens the panel. While it is down, `Shell::happened` takes no event, so a login that comes just then does not take the Stop away.
+- **What breaks when it stops halfway does not stop.** During `Says::Critical` no key does anything, neither the panel nor the lock comes over it, and no event takes its screen away. It does not begin while `Shell::is_stopping`, and a build for tests stops when it does.
+- **A question says how it ended.** After a yes a screen says "Allowed", and when whoever asked did not wait it says "Expired", so nobody thinks that their yes came in time. The next question of the same kind takes the place of that screen, so an old answer never shows up after it. A no is silent, because the person chose it. A build for tests stops where a yes only goes back.
+- **What was found and not saved is no news when it is opened again:** no light and no sound.
+- **An `End` of a pause `commits`,** so who presses OK to see a dark display does not lose the place in a script.
+
+## Behind the panel and the lock
+
+- **Back, held, gets to the quick panel from anywhere,** even as a job ends. It stops the work: nothing is sent, typed, read or asked behind the panel or the lock.
+- **What comes up behind the panel waits until it closes.** A key that began over the panel does nothing under it that `commits`.
+- **The lock says once, with light and vibration, that something came,** also when that was behind the panel before it. It has "Something is waiting" until the person opens it, but never what it is. What comes again and again does not call again for five minutes, or until Back is pressed, unless the first was only news and this one wants an answer.
+- **When the device locks by itself, a question is not answered:** it waits. What comes by itself gives the person the time before the lock once more, and only once.
+- **Turning the device off and on opens nothing.** With a passcode it starts locked, also after an update.
+
+## In the dark
+
+- **A key lights the display and does what it says,** because the picture is there without the light.
+- **What `commits` does nothing until 700 ms later,** held or not, also when it was a key coming up that lit the display, so nobody does it by tapping twice at a dark display.
+- **While something goes on, an arrow only lights it,** and so does OK unless it sends. Back stops the work at once.
+
+## The way it is held
+
+"Turn" in the quick panel goes back from portrait to the hand that used it last, also after a restart. Going past the other hand in the settings does not count as using it.

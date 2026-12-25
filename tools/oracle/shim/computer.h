@@ -8,7 +8,7 @@
 /** A report with its number first, whatever the way it came. */
 typedef struct {
     uint32_t at;
-    uint8_t bytes[16];
+    uint8_t bytes[64];
     uint8_t size;
 } Received;
 
@@ -27,7 +27,11 @@ typedef struct {
 const Computer* computer(void);
 void computer_connect(void);
 void computer_disconnect(void);
+/** Sends a report to the device by cable. */
+void computer_send(const void* bytes, size_t size);
 /** Turns the lamps of the keyboard on and off. The bits are those of HidKeyboardLeds. */
 void computer_set_lamps(uint8_t lamps);
 /** Asks for a descriptor of the interface, as a computer does after the cable is plugged in. */
 size_t computer_ask_descriptor(uint8_t kind, const void** bytes);
+/** Puts a name that the device gives by cable into the answer. */
+void computer_put_string(const char* key, const struct usb_string_descriptor* string);

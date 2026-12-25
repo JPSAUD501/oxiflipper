@@ -2,11 +2,12 @@
 
 use core::fmt;
 
-/// The longest text a person can type, in characters. Every one the keyboard has takes at most two bytes.
+/// The longest text a person can type, in characters.
 pub const LONGEST: usize = 64;
 
-/// Any name that can be typed, and the words and numbers that are put together for a screen.
-pub type Line = Text<{ 2 * LONGEST }>;
+/// Any name that can be typed, also one from elsewhere whose letters take four bytes each, and the words and numbers
+/// that are put together for a screen.
+pub type Line = Text<{ 4 * LONGEST }>;
 
 /// A text that is made while the device runs, in at most this many bytes. What does not fit is left out.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -15,13 +16,13 @@ pub struct Text<const BYTES: usize> {
     length: usize,
 }
 
-/// The name to give to a thing when somebody wants this one: the same, or with a number when it is taken. From two equal
-/// names nobody can tell which thing OK acts on. `is_taken` has to know every thing that can be there beside it, in every
-/// language, and [`is_same_name`] is what it compares with.
+/// The name to give to a thing when somebody wants this one: the same, or with a number when it is taken. From two
+/// equal names nobody can tell which thing OK acts on. `is_taken` has to know every thing that can be there beside it,
+/// in every language, and [`is_same_name`] is what it compares with.
 ///
-/// It always comes after the whole name, and never in the place of a number that is there: "Casa 13" may be another house.
-/// Only what says the type of a file comes after it, so that it still does: "gate 2.sub". When it makes the name longer
-/// than [`LONGEST`], the name loses its last letters. There is none when it does not fit in a [`Line`] as it is.
+/// It always comes after the whole name, and never in the place of a number that is there: "Casa 13" may be another
+/// house. Only what says the type of a file comes after it, so that it still does: "gate 2.sub". When it makes the name
+/// longer than [`LONGEST`], the name loses its last letters. There is none when it does not fit in a [`Line`] as it is.
 pub fn free_name(wanted: &str, is_taken: impl Fn(&str) -> bool) -> Option<Line> {
     let mut name = Line::default();
     if !wanted.chars().all(|letter| name.push(letter)) {
@@ -44,7 +45,7 @@ pub fn free_name(wanted: &str, is_taken: impl Fn(&str) -> bool) -> Option<Line> 
     (2u32..).find_map(|number| {
         let end = Text::<24>::from_format(format_args!(" {number}{kind}"));
         let ends = stem.char_indices().map(|(at, letter)| at + letter.len_utf8()).take(longest - end.count());
-        let cut = ends.take_while(|cut| *cut <= 2 * LONGEST - end.length).last().unwrap_or(0);
+        let cut = ends.take_while(|cut| *cut <= 4 * LONGEST - end.length).last().unwrap_or(0);
         let name = Line::from_format(format_args!("{}{}", stem[..cut].trim_end(), end.as_str()));
         (!is_taken(name.as_str())).then_some(name)
     })
@@ -152,6 +153,6 @@ mod tests {
         // The longest that can be typed is still one that can be changed later.
         let long = "ã".repeat(LONGEST);
         assert_eq!(free(&long, &[&long]).map(|name| name.chars().count()), Some(LONGEST));
-        assert_eq!(free(&"ã".repeat(LONGEST + 1), &[]), None);
+        assert_eq!(free(&"🐬".repeat(LONGEST + 1), &[]), None);
     }
 }

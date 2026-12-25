@@ -133,8 +133,8 @@ impl<P: Pin> Silent<P> {
         Self(pin)
     }
 
-    pub fn lend(&mut self) -> Lent<'_, P> {
-        Lent(self.0.reborrow())
+    pub fn lend(&mut self) -> LentPin<'_, P> {
+        LentPin(self.0.reborrow())
     }
 }
 
@@ -145,15 +145,15 @@ impl<P: Pin> Rest for Silent<P> {
 }
 
 /// A driver borrows the pin from this, so it is gone when this lets the pin rest.
-pub struct Lent<'b, P: Pin>(Peri<'b, P>);
+pub struct LentPin<'b, P: Pin>(Peri<'b, P>);
 
-impl<P: Pin> Lent<'_, P> {
+impl<P: Pin> LentPin<'_, P> {
     pub fn pin(&mut self) -> Peri<'_, P> {
         self.0.reborrow()
     }
 }
 
-impl<P: Pin> Drop for Lent<'_, P> {
+impl<P: Pin> Drop for LentPin<'_, P> {
     fn drop(&mut self) {
         hold(self.0.reborrow(), Level::Low);
     }
