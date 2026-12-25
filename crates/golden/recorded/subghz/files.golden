@@ -1,0 +1,70 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[as it should be]
+file: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 95 D5 D4\nTE: 400\n"
+status: ok
+text: "Princeton 24bit\r\nKey:0x0095D5D4\r\nYek:0x002BABA9\r\nSn:0x95D5D Btn:4 (4b)\r\nTe:400us  GT:Te*30\r\n"
+saved: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 95 D5 D4\nTE: 400\nGuard_time: 30\n"
+
+[with the silence after it]
+file: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 95 D5 D4\nTE: 400\nGuard_time: 20\n"
+status: ok
+text: "Princeton 24bit\r\nKey:0x0095D5D4\r\nYek:0x002BABA9\r\nSn:0x95D5D Btn:4 (4b)\r\nTe:400us  GT:Te*20\r\n"
+
+[without the length of a pulse]
+file: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 95 D5 D4\n"
+status: no TE
+
+[without how many bits]
+file: "Protocol: Princeton\nKey: 00 00 00 00 00 95 D5 D4\nTE: 400\n"
+status: no Bit
+
+[another number of bits]
+file: "Protocol: Princeton\nBit: 23\nKey: 00 00 00 00 00 95 D5 D4\nTE: 400\n"
+status: wrong Bit
+
+[more bits in the key than it says]
+file: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 FF 95 D5 D4\nTE: 400\n"
+status: ok
+text: "Princeton 24bit\r\nKey:0x0095D5D4\r\nYek:0x002BABA9\r\nSn:0xFF95D5D Btn:4 (4b)\r\nTe:400us  GT:Te*30\r\n"
+saved: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 FF 95 D5 D4\nTE: 400\nGuard_time: 30\n"
+
+[too little key]
+file: "Protocol: Princeton\nBit: 24\nKey: 95 D5 D4\nTE: 400\n"
+status: no Key
+
+[a key in lower case]
+file: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 95 d5 d4\nTE: 400\n"
+status: ok
+text: "Princeton 24bit\r\nKey:0x0095D5D4\r\nYek:0x002BABA9\r\nSn:0x95D5D Btn:4 (4b)\r\nTe:400us  GT:Te*30\r\n"
+saved: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 95 D5 D4\nTE: 400\nGuard_time: 30\n"
+
+[the lines in another order]
+file: "Protocol: Princeton\nTE: 400\nKey: 00 00 00 00 00 95 D5 D4\nBit: 24\n"
+status: no Key
+
+[12 bits]
+file: "Protocol: CAME\nBit: 12\nKey: 00 00 00 00 00 00 0B 7F\n"
+status: ok
+text: "CAME 12bit\r\nKey:0x00000B7F\r\nYek:0x00000FED\r\n"
+
+[24 bits of the same protocol]
+file: "Protocol: CAME\nBit: 24\nKey: 00 00 00 00 00 AB CB 7F\n"
+status: ok
+text: "CAME 24bit\r\nKey:0x00ABCB7F\r\nYek:0x00FED3D5\r\n"
+
+[a number of bits that CAME does not have]
+file: "Protocol: CAME\nBit: 13\nKey: 00 00 00 00 00 00 0B 7F\n"
+status: ok
+text: "CAME 13bit\r\nKey:0x00000B7F\r\nYek:0x00001FDA\r\n"
+
+[a maker that nobody knows]
+file: "Protocol: KeeLoq\nBit: 64\nKey: C2 9E 5D 1B 0C 47 A8 F3\nManufacture: Nobody\n"
+status: ok
+text: "KeeLoq 64bit\r\nKey:C29E5D1B0C47A8F3\r\nFix:0xCF15E230    Cnt:????\r\nHop:0xD8BA7943    Btn:C\r\nMF:Unknown"
+saved: "Protocol: KeeLoq\nBit: 64\nKey: C2 9E 5D 1B 0C 47 A8 F3\nManufacture: Unknown\n"
+
+[half of the message]
+file: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 29 0F B9 BE EE\n"
+status: something else is missing

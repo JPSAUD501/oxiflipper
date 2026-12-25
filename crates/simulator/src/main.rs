@@ -38,7 +38,7 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
         for (turn, held) in [(Turn::Landscape, "landscape"), (Turn::Portrait, "portrait")] {
             for (name, keys) in PATHS {
                 let settings =
-                    Settings { language, turn, sideways: Turn::Landscape, sound: None, code: None, lock_after: None };
+                    Settings { language, turn, is_left_handed: false, sound: None, code: None, lock_after: None };
                 let mut shell = Shell::new(System::new(), settings);
                 let mut now = 0;
                 for (key, length) in keys {

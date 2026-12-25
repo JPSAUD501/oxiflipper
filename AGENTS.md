@@ -8,7 +8,7 @@ Read these instructions as good defaults. If one fights the task in front of you
 
 - **Parity in what a person can do, not in code.** Momentum's behavior is the reference. Its architecture is not. A feature is done when someone who used it there finds nothing missing here ([Parity](docs/product/parity.md)).
 - **The task comes before the technology.** A person wants to copy a card or open the gate, not to pick a protocol. Each screen says what is happening, what to do next, and nothing else ([Interface](docs/design/interface.md)).
-- **It never surprises the hardware.** The device does not transmit, erase or write a card unless the person asked for that, on this screen, just now.
+- **It never surprises the hardware.** The device does not transmit, erase or write a card unless the person asked for that, on this screen, just now. An agent that the person paired, on the device, acts for that person, and may transmit, erase and write without a question each time. The display shows that it is acting, and Back stops it at once.
 - **It always answers.** A key gets a response at once, whatever the radio is doing. An action that takes time shows that it is running and can be stopped with Back.
 - **A person's files are theirs.** Oxiflipper reads and writes the file formats the Flipper already has, so a card works in both firmwares and nobody is locked in.
 - **Correct by construction.** Types, exhaustive matches and ownership of the peripherals rule out the mistake where they can. What they cannot rule out is tested against captures.
@@ -16,7 +16,7 @@ Read these instructions as good defaults. If one fights the task in front of you
 
 ### Non-goals
 
-- **Running `.fap` apps made for other firmwares.** That takes thousands of C functions with the shape of the old system. The apps worth having are rewritten. A person can reopen this decision; a change cannot do it in passing.
+- **Running `.fap` apps made for other firmwares.** That takes thousands of C functions with the shape of the old system. The apps that Momentum ships are rewritten, all of them, on a platform of our own. A person can reopen this decision; a change cannot do it in passing.
 - **A line-by-line translation.** C written in Rust keeps the problems of C.
 - **Other hardware.** The Flipper Zero, hardware target `f7`, and nothing else.
 
@@ -27,6 +27,7 @@ Read these instructions as good defaults. If one fights the task in front of you
 - **Radio stack**: ST's closed Bluetooth binary, which runs on the chip's second core.
 - **Frame**: one full picture of the display. **Screen**: what the person is looking at.
 - **Capture**: a recorded signal or card dump used to test a protocol.
+- **Paired agent**: a program that works for the person through a link, such as an assistant on their computer, and that the person accepted on the device.
 - **Key**: one of the six buttons, always by its name: Up, Down, Left, Right, OK, Back.
 
 ## Ways to hurt someone
@@ -53,12 +54,15 @@ The most common defect is a change that works where it was tried and is missing 
 CI runs these on every pull request. Each works from the root, and none needs a device:
 
 ```sh
+scripts/ledger.py check                         # the parity ledger is sound
 cargo fmt --check
 cargo clippy --all-targets -- --deny warnings   # everything but the firmware
 cargo test
 cargo firmware-lint                             # clippy for the chip
+cargo device-lint                               # the same, for the crates that run there: a new one joins the list in .cargo/config.toml
 cargo firmware                                  # links only if it fits beside the radio stack
 cargo screens && cargo gallery && cargo brand   # must leave no difference in git
+cargo protocol                                  # the same, for the types made from the .proto files
 ```
 
 - **A change someone can see** is looked at. Run `cargo screens` and open the images in `docs/screens`, in both languages and both ways to hold it. Add a new screen to [the list](crates/simulator/src/main.rs). When a piece of the design system changes, run `cargo gallery` and look at [its sheets](docs/design/gallery) whole: a change to one piece reaches every screen.
@@ -108,6 +112,9 @@ Most code changes need no change to the docs. Agents can read the code. But when
 - `crates/ui` - every screen, in both languages, and the shell they all run in: keys and time go in, frames and signals come out. It knows no hardware.
 - `crates/gallery` - the pieces at work with made-up things, for what no real screen uses yet. When a real screen covers a piece, its made-up one goes.
 - `crates/simulator` - draws on a computer, with the same code: `docs/screens`, `docs/design/gallery` and `assets/brand`.
+- `protocols/*` - one crate per family of protocols, with its codes and its files. No screens, no hardware, no waiting. `protocols/infrared` is the first, and shows the shape.
+- `crates/*`, the others - what protocols, screens and the firmware share. Each says what it is for at the top of its `lib.rs`.
+- `tools/*` - programs for whoever works here, such as the oracle, which asks Momentum's own C.
 - `firmware` - the device: display, keys, and the program that joins them to the UI. The only crate that knows the chip.
 - `scripts` - what is not Rust.
 
@@ -119,6 +126,7 @@ New logic starts in a crate of its own that builds on a computer, and `firmware`
 | --- | --- |
 | How the pieces fit, and what was decided | [Architecture](docs/architecture/overview.md) |
 | Pins, buses, memory, recovery | [Hardware](docs/architecture/hardware.md) |
+| What agents, phones and computers can do | [Agents](docs/architecture/agents.md) |
 | Any screen, text, sound or light | [Interface](docs/design/interface.md) |
 | Name, mark, colors | [Brand](docs/design/brand.md) |
 | What to build, and what "done" means | [Parity](docs/product/parity.md) |

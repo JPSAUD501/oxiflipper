@@ -106,7 +106,9 @@ impl Locked {
 
     /// A passcode that somebody began and left is not there for the next one to end.
     pub fn tick(&mut self, now: u32) {
-        if self.wait(now) == 0 && now.wrapping_sub(self.touched) >= PATIENCE {
+        // The clock goes round, and what is over does not come back with it.
+        self.waiting = self.waiting.filter(|_| self.wait(now) > 0);
+        if self.waiting.is_none() && now.wrapping_sub(self.touched) >= PATIENCE {
             self.given = None;
         }
     }

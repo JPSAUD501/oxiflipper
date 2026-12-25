@@ -22,6 +22,11 @@ pub enum Key {
     Back,
 }
 
+impl Key {
+    /// Each at the place that `key as usize` gives.
+    pub const ALL: [Self; 6] = [Self::Up, Self::Down, Self::Left, Self::Right, Self::Ok, Self::Back];
+}
+
 /// How the person holds the device.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Turn {

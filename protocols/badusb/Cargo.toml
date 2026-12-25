@@ -1,0 +1,18 @@
+[package]
+name = "oxiflipper-badusb"
+description = "Scripts that type on a computer: how they are read, checked and carried out"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-hid = { path = "../hid" }
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

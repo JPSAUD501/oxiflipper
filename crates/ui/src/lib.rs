@@ -6,6 +6,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod app;
 mod fingers;
 mod guards;
 mod language;
@@ -13,7 +14,8 @@ mod lock;
 mod shell;
 mod system;
 
+pub use app::{App, Change, End, Nature, Says};
 pub use language::Language;
 pub use lock::Code;
-pub use shell::{App, Change, Condition, End, Nature, Says, Settings, Shell};
+pub use shell::{Condition, Settings, Shell};
 pub use system::System;

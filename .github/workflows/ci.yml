@@ -21,6 +21,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - run: python3 scripts/ledger.py check
       # Installs what rust-toolchain.toml names.
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
@@ -28,12 +29,14 @@ jobs:
       - run: cargo clippy --locked --all-targets -- --deny warnings
       - run: cargo test --locked
       - run: cargo firmware-lint
+      - run: cargo device-lint
       - run: cargo firmware --locked
-      - name: Screens and brand match the code
+      - name: Screens, brand and protocol match the code
         run: |
           cargo screens
           cargo gallery
           cargo brand
+          cargo protocol
           git add --intent-to-add .
           git diff --exit-code --stat
       - uses: actions/upload-artifact@v7

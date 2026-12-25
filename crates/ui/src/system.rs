@@ -35,7 +35,8 @@ impl System {
 
     fn back(&mut self) -> Change {
         self.screen = match self.screen {
-            Screen::Home | Screen::Menu { .. } => Screen::Home,
+            Screen::Home => return Change::Stay,
+            Screen::Menu { .. } => Screen::Home,
             Screen::Language { .. } => Screen::Menu { selected: Entry::Language },
             Screen::About => Screen::Menu { selected: Entry::About },
         };

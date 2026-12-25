@@ -1,0 +1,107 @@
+# What mJS does with crates/script/tests/scripts, as Momentum mntm-012 (e1784e7) has it.
+# Made by tools/mjs. Do not edit: its README says how to record it again.
+
+[1]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[2]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[3]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[4]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[5]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[6]
+output: "nan\n= undefined\n"
+
+[7]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[8]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[9]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[10]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[11]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[12]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[13]
+output: "= can't iterate over non-object value\nat s.js:1\n"
+
+[14]
+output: "= can't iterate over non-object value\nat s.js:1\n"
+
+[15]
+output: "= can't iterate over non-object value\nat s.js:1\n"
+
+[16]
+output: "= can't iterate over non-object value\nat s.js:1\n"
+
+[17]
+output: "true\nundefined\n= undefined\n"
+
+[18]
+output: "{\"01\": 5, \"1.500000\": 4, \"-1\": 3, \"null\": 2, \"true\": 1}\n= undefined\n"
+
+[19]
+output: "[3]\n= undefined\n"
+
+[20]
+output: "buffer(0000)\n= undefined\n"
+
+[21]
+output: "null \"A\" null null\n= undefined\n"
+
+[22]
+output: "false true false\n= undefined\n"
+
+[23]
+output: "= argument should be a string, number given\nat s.js:1\n"
+
+[24]
+output: "= missing argument\nat s.js:1\n"
+
+[25]
+output: "= argument should be a number, string given\nat s.js:1\n"
+
+[26]
+output: "= argument should be a number, string given\nat s.js:1\n"
+
+[27]
+output: "= argument should be a number, string given\nat s.js:1\n"
+
+[28]
+output: "foreign_ptr\n= undefined\n"
+
+[29]
+output: "undefined\n= undefined\n"
+
+[30]
+output: "= unsupported object type\nat s.js:1\n"
+
+[31]
+output: "foreign_ptr\n= undefined\n"
+
+[32]
+output: "5 5\n= undefined\n"
+
+[33]
+output: "2\n= undefined\n"
+
+[34]
+output: "0.33333333333333331 1 3.5 0 nan nan\n= undefined\n"
+
+[35]
+output: "2 0 1 \"\" undefined\n= undefined\n"

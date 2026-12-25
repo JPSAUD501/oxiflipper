@@ -1,0 +1,58 @@
+{
+  "name": "status",
+  "description": "Says how the device is.",
+  "effect": "OPEN",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "firmware": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "version": {
+        "type": "string",
+        "maxLength": 32
+      },
+      "is_simulated": {
+        "type": "boolean",
+        "description": "Nothing that this device does is real."
+      },
+      "battery_percent": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "is_charging": {
+        "type": "boolean"
+      },
+      "has_card": {
+        "type": "boolean",
+        "description": "False also while the device is locked, unless the person lets this way work then."
+      },
+      "is_locked": {
+        "type": "boolean"
+      },
+      "job": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The job that runs, or 0. It is 0 also when `has_card` does not say it."
+      }
+    },
+    "required": [
+      "firmware",
+      "version",
+      "is_simulated",
+      "battery_percent",
+      "is_charging",
+      "has_card",
+      "is_locked",
+      "job"
+    ]
+  }
+}

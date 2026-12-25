@@ -1,0 +1,100 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[NEC]
+address_bits: 8
+command_bits: 8
+frequency: 38000
+duty_cycle: 0.33
+frames: 1
+
+[NECext]
+address_bits: 16
+command_bits: 16
+frequency: 38000
+duty_cycle: 0.33
+frames: 1
+
+[NEC42]
+address_bits: 13
+command_bits: 8
+frequency: 38000
+duty_cycle: 0.33
+frames: 1
+
+[NEC42ext]
+address_bits: 26
+command_bits: 16
+frequency: 38000
+duty_cycle: 0.33
+frames: 1
+
+[Samsung32]
+address_bits: 8
+command_bits: 8
+frequency: 38000
+duty_cycle: 0.33
+frames: 1
+
+[RC6]
+address_bits: 8
+command_bits: 8
+frequency: 36000
+duty_cycle: 0.33
+frames: 1
+
+[RC5]
+address_bits: 5
+command_bits: 6
+frequency: 36000
+duty_cycle: 0.33
+frames: 1
+
+[RC5X]
+address_bits: 5
+command_bits: 7
+frequency: 36000
+duty_cycle: 0.33
+frames: 1
+
+[SIRC]
+address_bits: 5
+command_bits: 7
+frequency: 40000
+duty_cycle: 0.33
+frames: 3
+
+[SIRC15]
+address_bits: 8
+command_bits: 7
+frequency: 40000
+duty_cycle: 0.33
+frames: 3
+
+[SIRC20]
+address_bits: 13
+command_bits: 7
+frequency: 40000
+duty_cycle: 0.33
+frames: 3
+
+[Kaseikyo]
+address_bits: 26
+command_bits: 10
+frequency: 38000
+duty_cycle: 0.33
+frames: 1
+
+[RCA]
+address_bits: 4
+command_bits: 8
+frequency: 38000
+duty_cycle: 0.33
+frames: 1
+
+[Pioneer]
+address_bits: 8
+command_bits: 8
+frequency: 40000
+duty_cycle: 0.33
+frames: 2

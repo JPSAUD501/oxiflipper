@@ -28,7 +28,7 @@ One idea is behind all of them: **a key is for the picture that was there as it 
 ## A new picture
 
 - **Whatever brought a screen, nothing that `commits` is done on it for 300 ms.** With a key that was down as it came, not until 300 ms after that key is up. The end of a long name waits as long, so that it is read too.
-- **When something changes by itself, the keys that came to do something else do nothing for 300 ms,** and have to be pressed again if they were down. On another screen that is every key. On the same one it is only OK and the arrows that send, each by itself, so a title or a number that never rests does not take Back or the list away from the person.
+- **When something changes by itself, the keys that came to do something else do nothing for 300 ms,** and have to be pressed again if they were down. On another screen that is every key. On the same one it is only OK and the arrows that send or `commits`, each by itself, so a title or a number that never rests does not take Back or the list away from the person.
 - **OK that still sends the same to the same thing is not ignored,** as after "Sent": a person whose gate did not move tries again at once.
 - **A question that a press answers takes no OK for 700 ms,** because it may come while the person goes through a list.
 - **When a press changes what the keys do,** as on a remote with more than one layer, the key has to be pressed again. A key that only brings up other keys does it at once. After one that sends, the layer goes back when the key is up and its mark is gone.
