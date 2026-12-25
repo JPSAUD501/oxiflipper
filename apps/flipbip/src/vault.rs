@@ -184,21 +184,25 @@ pub fn load(files: &mut dyn Files) -> Result<Phrase, Lack> {
 }
 
 /// Puts the phrase in the place of the one that is there. The codes of that one go, because what is sent to them would
-/// go to a wallet that is not here any more. At each step the card has a pair that opens, so nothing is lost when the
-/// power goes away.
+/// go to a wallet that is not here any more. They go before the new phrase is the one that opens, and at each step the
+/// card has a pair that opens, so when the power goes away there is one wallet and no code of another.
 pub fn save(files: &mut dyn Files, phrase: &Phrase) -> Result<(), Trouble> {
-    let before = match find(files) {
-        Ok(before) => Some(before),
+    let (before, is_other) = match find(files) {
+        Ok((vault, pair)) => {
+            let is_other = vault.phrase.words() != phrase.words();
+            (Some((vault, pair)), is_other)
+        }
         Err(Lack::Card(trouble)) => return Err(trouble),
-        Err(Lack::Nothing | Lack::Broken) => None,
+        Err(Lack::Broken) => (None, true),
+        Err(Lack::Nothing) => (None, false),
     };
-    let is_other = before.as_ref().is_none_or(|(vault, _)| vault.phrase.words() != phrase.words());
     // The pair that opens now is the last to change.
     let pairs = if before.as_ref().is_some_and(|(_, pair)| *pair == COPY) { [FIRST, COPY] } else { [COPY, FIRST] };
     let names = || pairs.into_iter().flat_map(|pair| pair.into_iter().map(move |name| (pair, name)));
     let vault = Vault::of(phrase.clone());
     for (at, (pair, name)) in names().enumerate() {
-        let Err(trouble) = vault.write(files, pair, name) else { continue };
+        let codes = if is_other && name == FIRST[0] { delete_codes(files) } else { Ok(()) };
+        let Err(trouble) = codes.and_then(|()| vault.write(files, pair, name)) else { continue };
         for (pair, name) in names().take(at + 1) {
             // What cannot be done here either leaves the pair that nobody touched.
             let _ = match &before {
@@ -208,7 +212,7 @@ pub fn save(files: &mut dyn Files, phrase: &Phrase) -> Result<(), Trouble> {
         }
         return Err(trouble);
     }
-    if is_other { delete_codes(files) } else { Ok(()) }
+    Ok(())
 }
 
 /// The phrase, its copy and its codes. The phrase goes first.

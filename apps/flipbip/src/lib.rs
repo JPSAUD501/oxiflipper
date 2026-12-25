@@ -3,8 +3,8 @@
 //! Makes a wallet, or opens one from the words of its recovery phrase, and shows its addresses. Its files are those of
 //! Momentum's FlipBIP.
 //!
-//! All that is secret is in here and is wiped as it goes: the words, the passphrase, the rolls of the die, the seed and
-//! the keys.
+//! The words, the passphrase, the rolls of the die, the seed and the keys are wiped as they go. What is not in the reach
+//! of an app is the keyboard of the firmware, which the passphrase is typed with.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -228,6 +228,11 @@ impl Draft {
             &[]
         }
     }
+
+    /// The row to go on from, after the last word. There is none when they do not belong together.
+    fn end(&self) -> usize {
+        self.count - usize::from(self.after().is_empty())
+    }
 }
 
 impl FlipBip {
@@ -438,7 +443,7 @@ impl FlipBip {
             Screen::Mismatch
         } else {
             // What to do with them is after the last one.
-            Screen::Draft { selected: if is_next { draft.count } else { at } }
+            Screen::Draft { selected: if is_next { draft.end() } else { at } }
         };
         Change::Opened
     }
@@ -484,14 +489,14 @@ impl FlipBip {
     fn stay(&mut self, doubt: Doubt) {
         self.screen = match (doubt, &self.draft) {
             (Doubt::LoseRolls { rolls, face }, _) => Screen::Roll { rolls, face },
-            (Doubt::LoseWords | Doubt::Replace(_), Some(draft)) => Screen::Draft { selected: draft.count },
+            (Doubt::LoseWords | Doubt::Replace(_), Some(draft)) => Screen::Draft { selected: draft.end() },
             _ => Screen::Home,
         };
     }
 
     fn after_trouble(&self, then: Then) -> Screen {
         match (then, &self.draft) {
-            (Then::Draft, Some(draft)) => Screen::Draft { selected: draft.count },
+            (Then::Draft, Some(draft)) => Screen::Draft { selected: draft.end() },
             (Then::Addresses, _) => Screen::Addresses { selected: CODES },
             _ => Screen::Home,
         }

@@ -74,30 +74,55 @@ impl Files for Failing {
     }
 }
 
-#[test]
-fn a_wallet_that_is_being_replaced_is_never_lost() {
-    let mut only_the_copy = saved(KNOWN);
-    only_the_copy.put(".flipbip.dat", b"fb01\n");
-    for before in [saved(KNOWN), only_the_copy] {
-        for changes in 0..4 {
-            // The power goes away, and nothing can be put back.
-            let mut card = Failing { slot: before.clone(), changes, wrong: usize::MAX };
-            assert_eq!(save(&mut card, &phrase(OTHER)), Err(Trouble::Full));
-            let there = on_card(&card.slot).expect("one of them");
-            assert!([KNOWN, OTHER].contains(&there.as_str()), "after {changes}: {there}");
-
-            // One file is refused, so the wallet from before is still the one.
-            let mut card = Failing { slot: before.clone(), changes, wrong: 1 };
-            assert_eq!(save(&mut card, &phrase(OTHER)), Err(Trouble::Full));
-            assert_eq!(on_card(&card.slot).as_deref(), Ok(KNOWN), "after {changes}");
+/// Saves the other phrase on a card where one change after another goes wrong, until there is none left to go wrong.
+fn save_until_it_works(before: &Slot, wrong: usize, check: impl Fn(usize, &Slot)) {
+    for changes in 0.. {
+        let mut card = Failing { slot: before.clone(), changes, wrong };
+        if save(&mut card, &phrase(OTHER)) == Err(Trouble::Full) {
+            check(changes, &card.slot);
+        } else {
+            assert_eq!(on_card(&card.slot).as_deref(), Ok(OTHER));
+            assert!(card.slot.text("BTC00.qrcode").is_none());
+            // Two files, their copies, and the codes of a wallet that was there.
+            assert!(changes >= 4);
+            return;
         }
     }
-    // On a card with nothing, half of a wallet would be damage that nobody did.
-    for changes in 0..4 {
-        let mut card = Failing { slot: Slot::new(Card::In(&[])), changes, wrong: 1 };
-        assert_eq!(save(&mut card, &phrase(OTHER)), Err(Trouble::Full));
-        assert_eq!(card.slot.names().count(), 0, "after {changes}");
+}
+
+#[test]
+fn a_wallet_that_is_being_replaced_is_never_lost() {
+    let (mut only_the_first, mut only_the_copy) = (saved(KNOWN), saved(KNOWN));
+    only_the_first.put(".flipbip.dat.bak", b"fb01\n");
+    only_the_copy.put(".flipbip.dat", b"fb01\n");
+    for mut before in [saved(KNOWN), only_the_first, only_the_copy] {
+        before.put("BTC00.qrcode", b"an address of it");
+        // The power goes away, and nothing can be put back.
+        save_until_it_works(&before, usize::MAX, |changes, slot| {
+            let there = on_card(slot).expect("one of them");
+            assert!([KNOWN, OTHER].contains(&there.as_str()), "after {changes}: {there}");
+            // What is sent to a code of a wallet that is gone would be lost.
+            assert!(there == KNOWN || slot.text("BTC00.qrcode").is_none(), "after {changes}");
+        });
+        // One file is refused, so the wallet from before is still the one.
+        save_until_it_works(&before, 1, |changes, slot| {
+            assert_eq!(on_card(slot).as_deref(), Ok(KNOWN), "after {changes}");
+        });
     }
+    // Nobody can say whose the codes beside damaged files are.
+    let mut damaged = Slot::new(Card::In(&[]));
+    damaged.put(".flipbip.dat", b"fb01\n");
+    damaged.put("BTC00.qrcode", b"an address of another");
+    save_until_it_works(&damaged, 1, |_, _| {});
+    // The same words again are the same wallet, so its codes are still good.
+    let mut same = saved(KNOWN);
+    same.put("BTC00.qrcode", b"an address of it");
+    save(&mut same, &phrase(KNOWN)).expect("a card with room");
+    assert!(same.text("BTC00.qrcode").is_some());
+    // On a card with nothing, half of a wallet would be damage that nobody did.
+    save_until_it_works(&Slot::new(Card::In(&[])), 1, |changes, slot| {
+        assert_eq!(slot.names().count(), 0, "after {changes}");
+    });
 }
 
 fn press(stage: &mut Stage<FlipBip>, keys: &[Key]) {
@@ -162,9 +187,20 @@ fn words_that_are_entered_replace_the_wallet_only_when_the_person_says_so() {
     // The words are still there, so nobody enters them again.
     press(&mut stage, &[Key::Ok, Key::Down, Key::Ok]);
     assert_eq!(on_card(stage.slot()).as_deref(), Ok(OTHER));
-    // What is sent to a code of the wallet that is gone would be lost.
     assert!(stage.slot().text("BTC00.qrcode").is_none());
     assert!(stage.slot().text("Mine.qrcode").is_some());
+}
+
+#[test]
+fn a_wrong_last_word_is_corrected_after_the_words_were_almost_lost() {
+    let mut stage = Stage::<FlipBip>::new(Slot::new(Card::In(&[])), Language::English, Turn::Landscape);
+    press(&mut stage, &[Key::Down, Key::Ok, Key::Down, Key::Ok]);
+    (0..12).for_each(|_| spell(&mut stage, "abandon"));
+    // They do not belong together. Then the way out, and "Keep", which goes to the last word.
+    press(&mut stage, &[Key::Ok, Key::Back, Key::Ok, Key::Ok]);
+    spell(&mut stage, "about");
+    press(&mut stage, &[Key::Down, Key::Ok]);
+    assert_eq!(on_card(stage.slot()).as_deref(), Ok(KNOWN));
 }
 
 #[test]
