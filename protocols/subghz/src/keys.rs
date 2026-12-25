@@ -214,8 +214,7 @@ impl SecretReader {
     }
 }
 
-/// Upstream does not use the start value as the file has it: it adds to each byte the one before it. No oracle answered
-/// for this one, because it is written in the assembly of the chip.
+/// Upstream does not use the start value as the file has it: it adds to each byte the one before it.
 fn stir(start: [u8; 16]) -> [u8; 16] {
     let mut stirred = start;
     for (byte, before) in stirred[1..].iter_mut().zip(start) {

@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// Signals that are saved: infrared and radio.
+syntax = "proto3";
+package oxi;
+
+import "oxi_options.proto";
+
+// Sends something that is saved: a button of a remote, or a signal.
+message SignalSend {
+  option (operation) = {effect: SENDS, is_job: true, longest_ms: 60000, tool: SEND, is_planned: true};
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+  // Which button, when the file has more than one.
+  string button = 2 [(size) = {bytes: 32}];
+  // 0 is once.
+  uint32 times = 3;
+}
+
+message SignalSendResult {
+  uint32 sent = 1;
+}
