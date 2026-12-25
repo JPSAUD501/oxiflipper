@@ -9,6 +9,9 @@ First it is asked to start as ST's bootloader. Then it crashes in every way that
 it rests, with an alarm every two or three minutes, for N seconds of the date in the emulator. That is the time of this
 computer: the date does not run faster.
 
+The emulator has two clocks. The date goes by the one of this computer. The tasks go by the time that the emulated processor
+had, which is less when this computer is busy. So each is compared with its own, and not with the other.
+
 It ends with 0 when all of it held, 1 when it did not, and 4 when the emulator did not run.
 """
 
@@ -61,6 +64,18 @@ def read(flipper: Flipper) -> tuple[Report, list[str]] | None:
     return report, said.decode(errors="replace").splitlines()
 
 
+class Clocks(NamedTuple):
+    """The two of the emulator, in seconds."""
+
+    processor: float
+    computer: float
+
+
+def clocks(flipper: Flipper) -> Clocks:
+    had, missed = (int(flipper.command(f"qom-get /machine {name}")) / 1e6 for name in ("clock", "clock-steal"))
+    return Clocks(had, had + missed)
+
+
 def reaches_bootloader(flipper: Flipper) -> bool:
     """Whether a start that was asked for ST's bootloader gets there, and the next one would not. The emulator has a loop
     in its place."""
@@ -87,21 +102,25 @@ def main() -> int:
         print(f"{'ok ' if held else 'BAD'} starts ST's bootloader, once")
         flipper.command("system_reset")
         moved, last, now = time.monotonic(), None, None
+        first = None
         # It is stuck when nothing changed for a minute.
         while time.monotonic() < moved + 60:
             time.sleep(1)
             now = read(flipper)
             if now != last:
                 moved, last = time.monotonic(), now
-            if now and now[0].starts >= len(SAID) and now[0].seconds >= given.seconds:
-                break
+            if now and now[0].starts >= len(SAID):
+                here = clocks(flipper)
+                first = first or (now[0], here)
+                if now[0].seconds >= given.seconds:
+                    break
     except Failure as failure:
         print(failure, file=sys.stderr)
         return NO_EMULATOR
     finally:
         flipper.close()
-    if now is None:
-        print("It never started.", file=sys.stderr)
+    if now is None or first is None:
+        print("It never got to the rest.", file=sys.stderr)
         return 1
 
     report, said = now
@@ -111,15 +130,20 @@ def main() -> int:
         print(f"{'ok ' if is_good else 'BAD'} {line or 'never came: ' + wanted}")
     # Each takes three minutes at most, and three seconds until its key.
     due = report.seconds // 184
+    before, then = first
+    by_tasks = report.seconds - before.seconds - (here.processor - then.processor)
+    by_date = report.by_date - before.by_date - (here.computer - then.computer)
+    # Each is looked at once a second, at the start and at the end.
     limits = [
         ("starts that nobody asked for", report.starts - len(SAID), 0),
         ("seconds that it did not get to", max(0, given.seconds - report.seconds), 0),
-        ("seconds that the date and the tasks are apart", abs(report.seconds - report.by_date), 1),
+        ("seconds that the tasks are off", round(abs(by_tasks), 1), 2),
+        ("seconds that the date is off", round(abs(by_date), 1), 2),
         ("alarms that are missing", max(0, due - report.alarms), 0),
         ("alarms that came too early or not at all", report.wrong, 0),
         ("the latest alarm, in seconds", report.latest, 1),
     ]
-    print(f"{report.seconds} s of rest, {report.stops} deep sleeps, {report.alarms} alarms")
+    print(f"{report.seconds} s of rest, {report.by_date} s by the date, {report.stops} deep sleeps, {report.alarms} alarms")
     held &= report.stops > 0
     for what, value, most in limits:
         held &= value <= most
