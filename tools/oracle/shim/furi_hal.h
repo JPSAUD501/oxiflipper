@@ -3,7 +3,11 @@
 // call has to be looked at.
 #pragma once
 
+#include <furi_hal_bt.h>
 #include <furi_hal_crypto.h>
 #include <furi_hal_infrared.h>
 #include <furi_hal_rtc.h>
 #include <furi_hal_subghz.h>
+#include <furi_hal_usb.h>
+#include <furi_hal_usb_hid.h>
+#include <furi_hal_version.h>

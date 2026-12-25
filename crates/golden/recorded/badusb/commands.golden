@@ -1,0 +1,894 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[every key by usb]
+link: usb
+script: "DOWNARROW\nDOWN\nLEFTARROW\nLEFT\nRIGHTARROW\nRIGHT\nUPARROW\nUP\nENTER\nBREAK\nPAUSE\nCAPSLOCK\nDELETE\nBACKSPACE\nEND\nESC\nESCAPE\nHOME\nINSERT\nNUMLOCK\nPAGEUP\nPAGEDOWN\nPRINTSCREEN\nSCROLLLOCK\nSPACE\nTAB\nMENU\nAPP\nF1\nF2\nF3\nF4\nF5\nF6\nF7\nF8\nF9\nF10\nF11\nF12\nF13\nF14\nF15\nF16\nF17\nF18\nF19\nF20\nF21\nF22\nF23\nF24\n"
+typed: 01000051 01 01000051 01 01000050 01 01000050 01 0100004F 01 0100004F 01 01000052 01 01000052 01 01000028 01 01000048 01 01000048 01 01000039 01 0100004C 01 0100002A 01 0100004D 01 01000029 01 01000029 01 0100004A 01 01000049 01 01000053 01 0100004B 01 0100004E 01 01000046 01 01000047 01 0100002C 01 0100002B 01 01000065 01 01000065 01 0100003A 01 0100003B 01 0100003C 01 0100003D 01 0100003E 01 0100003F 01 01000040 01 01000041 01 01000042 01 01000043 01 01000044 01 01000045 01 01000068 01 01000069 01 0100006A 01 0100006B 01 0100006C 01 0100006D 01 0100006E 01 0100006F 01 01000070 01 01000071 01 01000072 01 01000073 01
+state: done
+line: 52 of 52
+
+[every modifier by usb]
+link: usb
+script: "CTRL\nCONTROL\nSHIFT\nALT\nGUI\nWINDOWS\n"
+typed: 0101 01 0101 01 0102 01 0104 01 0108 01 0108 01
+state: done
+line: 6 of 6
+
+[every media key by usb]
+link: usb
+script: "MEDIA POWER\nMEDIA REBOOT\nMEDIA SLEEP\nMEDIA LOGOFF\nMEDIA EXIT\nMEDIA HOME\nMEDIA BACK\nMEDIA FORWARD\nMEDIA REFRESH\nMEDIA SNAPSHOT\nMEDIA PLAY\nMEDIA PAUSE\nMEDIA PLAY_PAUSE\nMEDIA NEXT_TRACK\nMEDIA PREV_TRACK\nMEDIA STOP\nMEDIA EJECT\nMEDIA MUTE\nMEDIA VOLUME_UP\nMEDIA VOLUME_DOWN\nMEDIA FN\nMEDIA BRIGHT_UP\nMEDIA BRIGHT_DOWN\n"
+typed: 0330 03 0331 03 0332 03 039C01 03 030402 03 032302 03 032402 03 032502 03 032702 03 0365 03 03B0 03 03B1 03 03CD 03 03B5 03 03B6 03 03B7 03 03B8 03 03E2 03 03E9 03 03EA 03 039D02 03 036F 03 0370 03
+state: done
+line: 23 of 23
+
+[every button of the mouse by usb]
+link: usb
+script: "LEFTCLICK\nLEFT_CLICK\nRIGHTCLICK\nRIGHT_CLICK\nMIDDLECLICK\nMIDDLE_CLICK\nWHEELCLICK\nWHEEL_CLICK\n"
+typed: 0201 02 0201 02 0202 02 0202 02 0204 02 0204 02 0204 02 0204 02
+state: done
+line: 8 of 8
+
+[every number by usb]
+link: usb
+script: "ALTCHAR 0123456789"
+typed: 01000083 01 0104 01040062 0104 01040059 0104 0104005A 0104 0104005B 0104 0104005C 0104 0104005D 0104 0104005E 0104 0104005F 0104 01040060 0104 01040061 0104 01
+state: done
+line: 1 of 1
+
+[a bit of all by usb]
+link: usb
+script: "STRING aZ!\nHOLD CTRL\nTAB\nRELEASE CTRL\nGLOBE f\nMEDIA MUTE\nMOUSEMOVE 1 -1\nMOUSESCROLL 2\nSYSRQ b\nHOLD a"
+typed: 01000004 01 0102001D 01 0102001E 01 0101 0101002B 0101 01 039D02 01000009 01 03 03E2 03 020001FF 0200000002 01040046 0104004605 01 01000004 01
+state: done
+line: 10 of 10
+
+[every key by bluetooth]
+link: bluetooth
+script: "DOWNARROW\nDOWN\nLEFTARROW\nLEFT\nRIGHTARROW\nRIGHT\nUPARROW\nUP\nENTER\nBREAK\nPAUSE\nCAPSLOCK\nDELETE\nBACKSPACE\nEND\nESC\nESCAPE\nHOME\nINSERT\nNUMLOCK\nPAGEUP\nPAGEDOWN\nPRINTSCREEN\nSCROLLLOCK\nSPACE\nTAB\nMENU\nAPP\nF1\nF2\nF3\nF4\nF5\nF6\nF7\nF8\nF9\nF10\nF11\nF12\nF13\nF14\nF15\nF16\nF17\nF18\nF19\nF20\nF21\nF22\nF23\nF24\n"
+typed: 01000051 01 01000051 01 01000050 01 01000050 01 0100004F 01 0100004F 01 01000052 01 01000052 01 01000028 01 01000048 01 01000048 01 01000039 01 0100004C 01 0100002A 01 0100004D 01 01000029 01 01000029 01 0100004A 01 01000049 01 01000053 01 0100004B 01 0100004E 01 01000046 01 01000047 01 0100002C 01 0100002B 01 01000065 01 01000065 01 0100003A 01 0100003B 01 0100003C 01 0100003D 01 0100003E 01 0100003F 01 01000040 01 01000041 01 01000042 01 01000043 01 01000044 01 01000045 01 01000068 01 01000069 01 0100006A 01 0100006B 01 0100006C 01 0100006D 01 0100006E 01 0100006F 01 01000070 01 01000071 01 01000072 01 01000073 01
+state: done
+line: 52 of 52
+
+[every modifier by bluetooth]
+link: bluetooth
+script: "CTRL\nCONTROL\nSHIFT\nALT\nGUI\nWINDOWS\n"
+typed: 0101 01 0101 01 0102 01 0104 01 0108 01 0108 01
+state: done
+line: 6 of 6
+
+[every media key by bluetooth]
+link: bluetooth
+script: "MEDIA POWER\nMEDIA REBOOT\nMEDIA SLEEP\nMEDIA LOGOFF\nMEDIA EXIT\nMEDIA HOME\nMEDIA BACK\nMEDIA FORWARD\nMEDIA REFRESH\nMEDIA SNAPSHOT\nMEDIA PLAY\nMEDIA PAUSE\nMEDIA PLAY_PAUSE\nMEDIA NEXT_TRACK\nMEDIA PREV_TRACK\nMEDIA STOP\nMEDIA EJECT\nMEDIA MUTE\nMEDIA VOLUME_UP\nMEDIA VOLUME_DOWN\nMEDIA FN\nMEDIA BRIGHT_UP\nMEDIA BRIGHT_DOWN\n"
+typed: 0330 03 0331 03 0332 03 039C01 03 030402 03 032302 03 032402 03 032502 03 032702 03 0365 03 03B0 03 03B1 03 03CD 03 03B5 03 03B6 03 03B7 03 03B8 03 03E2 03 03E9 03 03EA 03 039D02 03 036F 03 0370 03
+state: done
+line: 23 of 23
+
+[every button of the mouse by bluetooth]
+link: bluetooth
+script: "LEFTCLICK\nLEFT_CLICK\nRIGHTCLICK\nRIGHT_CLICK\nMIDDLECLICK\nMIDDLE_CLICK\nWHEELCLICK\nWHEEL_CLICK\n"
+typed: 0201 02 0201 02 0202 02 0202 02 0204 02 0204 02 0204 02 0204 02
+state: done
+line: 8 of 8
+
+[every number by bluetooth]
+link: bluetooth
+script: "ALTCHAR 0123456789"
+typed: 01000083 01 0104 01040062 0104 01040059 0104 0104005A 0104 0104005B 0104 0104005C 0104 0104005D 0104 0104005E 0104 0104005F 0104 01040060 0104 01040061 0104 01
+state: done
+line: 1 of 1
+
+[a bit of all by bluetooth]
+link: bluetooth
+script: "STRING aZ!\nHOLD CTRL\nTAB\nRELEASE CTRL\nGLOBE f\nMEDIA MUTE\nMOUSEMOVE 1 -1\nMOUSESCROLL 2\nSYSRQ b\nHOLD a"
+typed: 01000004 01 0102001D 01 0102001E 01 0101 0101002B 0101 01 039D02 01000009 01 03 03E2 03 020001FF 0200000002 01040046 0104004605 01 01000004 01
+state: done
+line: 10 of 10
+
+[every letter with a modifier]
+link: usb
+script: "CTRL a\nCTRL b\nCTRL c\nCTRL d\nCTRL e\nCTRL f\nCTRL g\nCTRL h\nCTRL i\nCTRL j\nCTRL k\nCTRL l\nCTRL m\nCTRL n\nCTRL o\nCTRL p\nCTRL q\nCTRL r\nCTRL s\nCTRL t\nCTRL u\nCTRL v\nCTRL w\nCTRL x\nCTRL y\nCTRL z\n"
+typed: 01010004 01 01010005 01 01010006 01 01010007 01 01010008 01 01010009 01 0101000A 01 0101000B 01 0101000C 01 0101000D 01 0101000E 01 0101000F 01 01010010 01 01010011 01 01010012 01 01010013 01 01010014 01 01010015 01 01010016 01 01010017 01 01010018 01 01010019 01 0101001A 01 0101001B 01 0101001C 01 0101001D 01
+state: done
+line: 26 of 26
+
+[every letter with a modifier in French]
+link: usb
+layout: fr-FR
+script: "CTRL a\nCTRL b\nCTRL c\nCTRL d\nCTRL e\nCTRL f\nCTRL g\nCTRL h\nCTRL i\nCTRL j\nCTRL k\nCTRL l\nCTRL m\nCTRL n\nCTRL o\nCTRL p\nCTRL q\nCTRL r\nCTRL s\nCTRL t\nCTRL u\nCTRL v\nCTRL w\nCTRL x\nCTRL y\nCTRL z\n"
+typed: 01010014 01 01010005 01 01010006 01 01010007 01 01010008 01 01010009 01 0101000A 01 0101000B 01 0101000C 01 0101000D 01 0101000E 01 0101000F 01 01010033 01 01010011 01 01010012 01 01010013 01 01010004 01 01010015 01 01010016 01 01010017 01 01010018 01 01010019 01 0101001D 01 0101001B 01 0101001C 01 0101001A 01
+state: done
+line: 26 of 26
+
+[every number and symbol with a modifier]
+link: usb
+script: "CTRL 0\nCTRL 1\nCTRL 2\nCTRL 3\nCTRL 4\nCTRL 5\nCTRL 6\nCTRL 7\nCTRL 8\nCTRL 9\nCTRL !\nCTRL \"\nCTRL #\nCTRL $\nCTRL %\nCTRL &\nCTRL '\nCTRL (\nCTRL )\nCTRL *\nCTRL +\nCTRL ,\nCTRL -\nCTRL .\nCTRL /\nCTRL :\nCTRL ;\nCTRL <\nCTRL =\nCTRL >\nCTRL ?\nCTRL @\nCTRL [\nCTRL \\\nCTRL ]\nCTRL ^\nCTRL _\nCTRL `\nCTRL {\nCTRL |\nCTRL }\nCTRL ~\n"
+typed: 01010027 01 0101001E 01 0101001F 01 01010020 01 01010021 01 01010022 01 01010023 01 01010024 01 01010025 01 01010026 01 0101001E 01 01010034 01 01010020 01 01010021 01 01010022 01 01010024 01 01010034 01 01010026 01 01010027 01 01010025 01 0101002E 01 01010036 01 0101002D 01 01010037 01 01010038 01 01010033 01 01010033 01 01010036 01 0101002E 01 01010037 01 01010038 01 0101001F 01 0101002F 01 01010031 01 01010030 01 01010023 01 0101002D 01 01010035 01 0101002F 01 01010031 01 01010030 01 01010035 01
+state: done
+line: 42 of 42
+
+[every number and symbol with a modifier in French]
+link: usb
+layout: fr-FR
+script: "CTRL 0\nCTRL 1\nCTRL 2\nCTRL 3\nCTRL 4\nCTRL 5\nCTRL 6\nCTRL 7\nCTRL 8\nCTRL 9\nCTRL !\nCTRL \"\nCTRL #\nCTRL $\nCTRL %\nCTRL &\nCTRL '\nCTRL (\nCTRL )\nCTRL *\nCTRL +\nCTRL ,\nCTRL -\nCTRL .\nCTRL /\nCTRL :\nCTRL ;\nCTRL <\nCTRL =\nCTRL >\nCTRL ?\nCTRL @\nCTRL [\nCTRL \\\nCTRL ]\nCTRL ^\nCTRL _\nCTRL `\nCTRL {\nCTRL |\nCTRL }\nCTRL ~\n"
+typed: 01010027 01 0101001E 01 0101001F 01 01010020 01 01010021 01 01010022 01 01010023 01 01010024 01 01010025 01 01010026 01 01010038 01 01010020 01 01010020 01 01010030 01 01010034 01 0101001E 01 01010021 01 01010022 01 0101002D 01 01010031 01 0101002E 01 01010010 01 01010023 01 01010036 01 01010037 01 01010037 01 01010036 01 01010064 01 0101002E 01 01010064 01 01010010 01 01010027 01 01010022 01 01010025 01 0101002D 01 0101002F 01 01010025 01 01010024 01 01010021 01 01010023 01 0101002E 01 0101001F 01
+state: done
+line: 42 of 42
+
+[system request in French]
+link: usb
+layout: fr-FR
+script: "SYSRQ q\nSYSRQ 1"
+typed: 01040046 0104004604 01 01040046 010400461E 01
+state: done
+line: 2 of 2
+
+[text]
+link: usb
+script: "STRING Hello, World!"
+typed: 0102000B 01 01000008 01 0100000F 01 0100000F 01 01000012 01 01000036 01 0100002C 01 0102001A 01 01000012 01 01000015 01 0100000F 01 01000007 01 0102001E 01
+state: done
+line: 1 of 1
+
+[text with enter]
+link: usb
+script: "STRINGLN Hello, World!"
+typed: 0102000B 01 01000008 01 0100000F 01 0100000F 01 01000012 01 01000036 01 0100002C 01 0102001A 01 01000012 01 01000015 01 0100000F 01 01000007 01 0102001E 01 01000028 01
+state: done
+line: 1 of 1
+
+[text with spaces around it]
+link: usb
+script: "STRING  a b  "
+typed: 0100002C 01 01000004 01 0100002C 01 01000005 01
+state: done
+line: 1 of 1
+
+[text with a tab]
+link: usb
+script: "STRING a\tb"
+typed: 01000004 01 0100002B 01 01000005 01
+state: done
+line: 1 of 1
+
+[text with letters that no layout has]
+link: usb
+script: "STRING a\xC3\xA9\xE2\x82\xACb"
+typed: 01000004 01 01000005 01
+state: done
+line: 1 of 1
+
+[text of two equal letters]
+link: usb
+script: "STRING aa"
+typed: 01000004 01 01000004 01
+state: done
+line: 1 of 1
+
+[text without text]
+link: usb
+script: "STRING"
+typed: 01020017 01 01020015 01 0102000C 01 01020011 01 0102000A 01
+state: done
+line: 1 of 1
+
+[text with enter and without text]
+link: usb
+script: "STRINGLN"
+typed: 01020017 01 01020015 01 0102000C 01 01020011 01 0102000A 01 0102000F 01 01020011 01 01000028 01
+state: done
+line: 1 of 1
+
+[lines with spaces and tabs before them]
+link: usb
+script: "  STRING a\n\tSTRING b"
+typed: 01000004 01 01000005 01
+state: done
+line: 2 of 2
+
+[windows line ends]
+link: usb
+script: "STRING a\r\nENTER\r\n"
+typed: 01000004 01 01000028 01
+state: done
+line: 2 of 2
+
+[no line end]
+link: usb
+script: "ENTER"
+typed: 01000028 01
+state: done
+line: 1 of 1
+
+[blank lines]
+link: usb
+script: "\n\nSTRING a\n\n\nSTRING b\n\n"
+typed: 01000004 01 01000005 01
+state: done
+line: 5 of 5
+
+[comments]
+link: usb
+script: "REM STRING a\nREM\nSTRING b"
+typed: 01000005 01
+state: done
+line: 3 of 3
+
+[a mark at the start of the file]
+link: usb
+script: "\xEF\xBB\xBFSTRING a"
+typed: 
+state: done
+line: 1 of 1
+
+[a chain with spaces]
+link: usb
+script: "CTRL ALT DELETE"
+typed: 0105004C 01
+state: done
+line: 1 of 1
+
+[a chain with hyphens]
+link: usb
+script: "CTRL-ALT-DELETE"
+typed: 0105004C 01
+state: done
+line: 1 of 1
+
+[a chain with all]
+link: usb
+script: "CTRL-SHIFT ALT-GUI F5"
+typed: 010F003E 01
+state: done
+line: 1 of 1
+
+[a chain with two spaces]
+link: usb
+script: "CTRL  c"
+typed: 0101002C 01
+state: done
+line: 1 of 1
+
+[a chain that ends with a hyphen]
+link: usb
+script: "CTRL -"
+typed: 0101002D 01
+state: done
+line: 1 of 1
+
+[a chain of only modifiers]
+link: usb
+script: "CTRL SHIFT"
+typed: 0103 01
+state: done
+line: 1 of 1
+
+[a chain with a big letter]
+link: usb
+script: "GUI R"
+typed: 01080015 01
+state: done
+line: 1 of 1
+
+[a chain with a word that nobody knows]
+link: usb
+script: "CTRL DEL"
+typed: 01010007 01
+state: done
+line: 1 of 1
+
+[a chain with a click]
+link: usb
+script: "CTRL LEFTCLICK"
+typed: 0101000F 01
+state: done
+line: 1 of 1
+
+[a word that nobody knows]
+link: usb
+script: "HELLO"
+typed: 0100000B 01
+state: done
+line: 1 of 1
+
+[a key with text after it]
+link: usb
+script: "ENTER now"
+typed: 01000028 01
+state: done
+line: 1 of 1
+
+[a key in small letters]
+link: usb
+script: "enter"
+typed: 01000008 01
+state: done
+line: 1 of 1
+
+[a letter that the layout does not have]
+link: usb
+script: "CTRL \xC3\xA9"
+typed: 0101 01
+state: done
+line: 1 of 1
+
+[delay]
+link: usb
+script: "STRING a\nDELAY 250\nSTRING b"
+typed: 01000004 01 +250 01000005 01
+state: done
+line: 3 of 3
+
+[delay of zero]
+link: usb
+script: "STRING a\nDELAY 0\nSTRING b"
+typed: 01000004 01
+state: script error
+line: 2 of 3
+error: 2 "Invalid number 0"
+
+[delay with a unit]
+link: usb
+script: "STRING a\nDELAY 100ms\nSTRING b"
+typed: 01000004 01 +100 01000005 01
+state: done
+line: 3 of 3
+
+[delay with two spaces]
+link: usb
+script: "STRING a\nDELAY  100\nSTRING b"
+typed: 01000004 01 +100 01000005 01
+state: done
+line: 3 of 3
+
+[delay without a value]
+link: usb
+script: "STRING a\nDELAY\nSTRING b"
+typed: 01000004 01
+state: script error
+line: 2 of 3
+error: 2 "Invalid number ELAY"
+
+[delay with a word]
+link: usb
+script: "STRING a\nDELAY x\nSTRING b"
+typed: 01000004 01
+state: script error
+line: 2 of 3
+error: 2 "Invalid number x"
+
+[delay below zero]
+link: usb
+script: "STRING a\nDELAY -1\nSTRING b"
+typed: 01000004 01
+state: script error
+line: 2 of 3
+error: 2 "Invalid number -1"
+
+[delay that does not fit]
+link: usb
+script: "STRING a\nDELAY 4294967296\nSTRING b"
+typed: 01000004 01
+state: script error
+line: 2 of 3
+error: 2 "Invalid number 4294967296"
+
+[default delay]
+link: usb
+script: "DEFAULT_DELAY 100\nSTRING a\nSTRING b\nDELAY 300\nSTRING c"
+typed: +100 01000004 01 +100 01000005 01 +500 01000006 01
+state: done
+line: 5 of 5
+
+[default delay, the other name]
+link: usb
+script: "DEFAULTDELAY 100\nSTRING a\nSTRING b"
+typed: +100 01000004 01 +100 01000005 01
+state: done
+line: 3 of 3
+
+[default delay and a repeat]
+link: usb
+script: "DEFAULT_DELAY 100\nSTRING a\nREPEAT 2\nSTRING b"
+typed: +100 01000004 01 +200 01000004 01 +100 01000004 01 +100 01000005 01
+state: done
+line: 4 of 4
+
+[default delay and comments]
+link: usb
+script: "DEFAULT_DELAY 100\nSTRING a\nREM one\nREM two\nSTRING b"
+typed: +100 01000004 01 +300 01000005 01
+state: done
+line: 5 of 5
+
+[default delay without a value]
+link: usb
+script: "DEFAULT_DELAY"
+typed: 
+state: script error
+line: 1 of 1
+error: 1 "Invalid number EFAULT_DELAY"
+
+[string delay]
+link: usb
+script: "STRING_DELAY 50\nSTRING abc\nSTRING de"
+typed: +50 01000004 01 +50 01000005 01 +50 01000006 01 +50 01000007 01 01000008 01
+state: done
+line: 3 of 3
+
+[string delay, the other name]
+link: usb
+script: "STRINGDELAY 50\nSTRINGLN abc\nSTRING de"
+typed: +50 01000004 01 +50 01000005 01 +50 01000006 01 +50 01000028 01 +50 01000007 01 01000008 01
+state: done
+line: 3 of 3
+
+[string delay for all]
+link: usb
+script: "DEFAULT_STRING_DELAY 50\nSTRING ab\nSTRINGLN cd\nENTER"
+typed: +50 01000004 01 +50 01000005 01 +100 01000006 01 +50 01000007 01 +50 01000028 01 +50 01000028 01
+state: done
+line: 4 of 4
+
+[string delay for all, the other name]
+link: usb
+script: "DEFAULTSTRINGDELAY 50\nSTRING ab\nSTRING cd"
+typed: +50 01000004 01 +50 01000005 01 +100 01000006 01 +50 01000007 01
+state: done
+line: 3 of 3
+
+[string delay over the one for all]
+link: usb
+script: "DEFAULT_STRING_DELAY 50\nSTRING_DELAY 10\nSTRING ab\nSTRING cd"
+typed: +10 01000004 01 +10 01000005 01 +60 01000006 01 +50 01000007 01
+state: done
+line: 4 of 4
+
+[string delay of zero over the one for all]
+link: usb
+script: "DEFAULT_STRING_DELAY 50\nSTRING_DELAY 0\nSTRING ab\nSTRING cd"
+typed: +50 01000004 01 +50 01000005 01 +100 01000006 01 +50 01000007 01
+state: done
+line: 4 of 4
+
+[string delay and a repeat]
+link: usb
+script: "STRING_DELAY 50\nSTRING ab\nREPEAT 1"
+typed: +50 01000004 01 +50 01000005 01 +50 01000004 01 01000005 01
+state: done
+line: 3 of 3
+
+[string delay and default delay]
+link: usb
+script: "DEFAULT_DELAY 200\nSTRING_DELAY 50\nSTRING ab\nENTER"
+typed: +450 01000004 01 +50 01000005 01 +250 01000028 01
+state: done
+line: 4 of 4
+
+[repeat]
+link: usb
+script: "STRING ab\nREPEAT 3\nENTER"
+typed: 01000004 01 01000005 01 01000004 01 01000005 01 01000004 01 01000005 01 01000004 01 01000005 01 01000028 01
+state: done
+line: 3 of 3
+
+[repeat a delay]
+link: usb
+script: "DELAY 100\nREPEAT 3\nENTER"
+typed: +400 01000028 01
+state: done
+line: 3 of 3
+
+[repeat a click]
+link: usb
+script: "LEFTCLICK\nREPEAT 1"
+typed: 0201 02 0201 02
+state: done
+line: 2 of 2
+
+[repeat zero times]
+link: usb
+script: "ENTER\nREPEAT 0\nTAB"
+typed: 01000028 01
+state: script error
+line: 2 of 3
+error: 2 "Invalid number 0"
+
+[repeat without a value]
+link: usb
+script: "ENTER\nREPEAT\nTAB"
+typed: 01000028 01
+state: script error
+line: 2 of 3
+error: 2 "Invalid number EPEAT"
+
+[repeat after a comment]
+link: usb
+script: "ENTER\nREM hello\nREPEAT 2\nTAB"
+typed: 01000028 01 0100002B 01
+state: done
+line: 4 of 4
+
+[repeat after a blank line]
+link: usb
+script: "ENTER\n\nREPEAT 2\nTAB"
+typed: 01000028 01 01000028 01 01000028 01 0100002B 01
+state: done
+line: 3 of 3
+
+[repeat at the start]
+link: usb
+script: "REPEAT 2\nTAB"
+typed: 0100002B 01
+state: done
+line: 2 of 2
+
+[hold a modifier]
+link: usb
+script: "HOLD SHIFT\nENTER\nRELEASE SHIFT\nENTER"
+typed: 0102 01020028 0102 01 01000028 01
+state: done
+line: 4 of 4
+
+[hold a modifier while typing]
+link: usb
+script: "HOLD SHIFT\nSTRING aBc\nRELEASE SHIFT"
+typed: 0102 01020004 0102 01020005 01 01000006 01
+state: done
+line: 3 of 3
+
+[hold a modifier and tap it]
+link: usb
+script: "HOLD CTRL\nCTRL c\nTAB\nRELEASE CTRL"
+typed: 0101 01010006 01 0100002B 01
+state: done
+line: 4 of 4
+
+[hold a letter]
+link: usb
+script: "HOLD a\nDELAY 500\nRELEASE a"
+typed: 01000004 +500 01
+state: done
+line: 3 of 3
+
+[hold a letter and tap it]
+link: usb
+script: "HOLD a\nSTRING ab\nRELEASE a"
+typed: 01000004 0100000404 0100000004 0100000504 0100000004 01
+state: done
+line: 3 of 3
+
+[hold a chain]
+link: usb
+script: "HOLD CTRL SHIFT\nENTER\nRELEASE CTRL SHIFT"
+typed: 0101 01010028 0101 01
+state: done
+line: 3 of 3
+
+[hold a button of the mouse]
+link: usb
+script: "HOLD LEFTCLICK\nMOUSEMOVE 10 10\nRELEASE LEFTCLICK"
+typed: 0201 02010A0A 02
+state: done
+line: 3 of 3
+
+[hold until the end]
+link: usb
+script: "HOLD SHIFT\nHOLD a\nHOLD RIGHTCLICK\nDELAY 100"
+typed: 0102 01020004 0202 +100 01
+state: done
+line: 4 of 4
+
+[hold six]
+link: usb
+script: "HOLD a\nHOLD b\nHOLD c\nHOLD d\nHOLD e\nHOLD f\nRELEASE c\nHOLD g"
+typed: 01000004 0100000405 010000040506 01000004050607 0100000405060708 010000040506070809 010000040500070809 01000004050A070809 01
+state: done
+line: 8 of 8
+
+[hold seven]
+link: usb
+script: "HOLD a\nHOLD b\nHOLD c\nHOLD d\nHOLD e\nHOLD f\nHOLD g"
+typed: 01000004 0100000405 010000040506 01000004050607 0100000405060708 010000040506070809 01
+state: script error
+line: 7 of 7
+error: 7 "Too many keys are held"
+
+[hold six with modifiers]
+link: usb
+script: "HOLD CTRL\nHOLD SHIFT\nHOLD ALT\nHOLD GUI\nHOLD a\nHOLD b\nHOLD c"
+typed: 0101 0103 0107 010F 010F0004 010F000405 01
+state: script error
+line: 7 of 7
+error: 7 "Too many keys are held"
+
+[hold six and tap]
+link: usb
+script: "HOLD a\nHOLD b\nHOLD c\nHOLD d\nHOLD e\nHOLD f\nSTRING g"
+typed: 01000004 0100000405 010000040506 01000004050607 0100000405060708 010000040506070809 01
+state: done
+line: 7 of 7
+
+[hold nothing]
+link: usb
+script: "HOLD"
+typed: 01000012 01
+state: done
+line: 1 of 1
+
+[hold a word that nobody knows]
+link: usb
+script: "HOLD HELLO"
+typed: 0100000B 01
+state: done
+line: 1 of 1
+
+[release with nothing held]
+link: usb
+script: "RELEASE a"
+typed: 
+state: script error
+line: 1 of 1
+error: 1 "No keys are held"
+
+[release something else]
+link: usb
+script: "HOLD a\nRELEASE b\nDELAY 100\nENTER"
+typed: 01000004 +100 0100000428 01000004 01
+state: done
+line: 4 of 4
+
+[release without a value]
+link: usb
+script: "HOLD a\nRELEASE"
+typed: 01000004 01
+state: done
+line: 2 of 2
+
+[system request]
+link: usb
+script: "SYSRQ b"
+typed: 01040046 0104004605 01
+state: done
+line: 1 of 1
+
+[system request while a key is held]
+link: usb
+script: "HOLD CTRL\nSYSRQ b\nENTER"
+typed: 0101 01050046 0105004605 01 01000028 01
+state: done
+line: 3 of 3
+
+[system request without a value]
+link: usb
+script: "SYSRQ"
+typed: 01040046 010400461C 01
+state: done
+line: 1 of 1
+
+[number of a character]
+link: usb
+script: "ALTCHAR 65"
+typed: 01000083 01 0104 0104005E 0104 0104005D 0104 01
+state: done
+line: 1 of 1
+
+[number of a character with a zero]
+link: usb
+script: "ALTCHAR 0233"
+typed: 01000083 01 0104 01040062 0104 0104005A 0104 0104005B 0104 0104005B 0104 01
+state: done
+line: 1 of 1
+
+[number of a character with letters]
+link: usb
+script: "ALTCHAR 6x"
+typed: 01000083 01 0104 0104005E 0104 01
+state: script error
+line: 1 of 1
+error: 1 "Invalid altchar 6x"
+
+[number of a character without a value]
+link: usb
+script: "ALTCHAR"
+typed: 01000083 01 0104 01
+state: script error
+line: 1 of 1
+error: 1 "Invalid altchar LTCHAR"
+
+[text by numbers]
+link: usb
+script: "ALTSTRING Hi !~"
+typed: 01000083 01 0104 0104005F 0104 0104005A 0104 01 0104 01040059 0104 01040062 0104 0104005D 0104 01 0104 0104005B 0104 0104005A 0104 01 0104 0104005B 0104 0104005B 0104 01 0104 01040059 0104 0104005A 0104 0104005E 0104 01
+state: done
+line: 1 of 1
+
+[text by numbers, the other name]
+link: usb
+script: "ALTCODE Hi"
+typed: 01000083 01 0104 0104005F 0104 0104005A 0104 01 0104 01040059 0104 01040062 0104 0104005D 0104 01
+state: done
+line: 1 of 1
+
+[text by numbers with letters that it does not have]
+link: usb
+script: "ALTSTRING a\xC3\xA9b"
+typed: 01000083 01 0104 01040061 0104 0104005F 0104 01 0104 01040061 0104 01040060 0104 01
+state: done
+line: 1 of 1
+
+[text by numbers without text]
+link: usb
+script: "ALTSTRING"
+typed: 01000083 01 0104 0104005F 0104 0104005E 0104 01 0104 01040060 0104 0104005C 0104 01 0104 01040060 0104 0104005B 0104 01 0104 01040060 0104 0104005C 0104 01 0104 01040060 0104 0104005A 0104 01 0104 0104005F 0104 0104005B 0104 01 0104 0104005F 0104 01040060 0104 01 0104 0104005F 0104 01040059 0104 01
+state: done
+line: 1 of 1
+
+[media with a word that nobody knows]
+link: usb
+script: "MEDIA HELLO"
+typed: 
+state: script error
+line: 1 of 1
+error: 1 "No keycode defined for HELLO"
+
+[media without a value]
+link: usb
+script: "MEDIA"
+typed: 
+state: script error
+line: 1 of 1
+error: 1 "No keycode defined for EDIA"
+
+[globe with a letter]
+link: usb
+script: "GLOBE f"
+typed: 039D02 01000009 01 03
+state: done
+line: 1 of 1
+
+[globe with a key]
+link: usb
+script: "GLOBE LEFT"
+typed: 039D02 01000050 01 03
+state: done
+line: 1 of 1
+
+[globe with a modifier]
+link: usb
+script: "GLOBE SHIFT f"
+typed: 039D02 01000016 01 03
+state: done
+line: 1 of 1
+
+[globe without a value]
+link: usb
+script: "GLOBE"
+typed: 039D02 0100000F 01 03
+state: done
+line: 1 of 1
+
+[mouse]
+link: usb
+script: "MOUSEMOVE 10 -20\nMOUSE_MOVE -127 127\nMOUSESCROLL 5\nMOUSE_SCROLL -5"
+typed: 02000AEC 0200817F 0200000005 02000000FB
+state: done
+line: 4 of 4
+
+[mouse to nowhere]
+link: usb
+script: "MOUSEMOVE 0 0\nMOUSESCROLL 0"
+typed: 
+state: done
+line: 2 of 2
+
+[mouse far away]
+link: usb
+script: "MOUSEMOVE 300 -200"
+typed: 02002C38
+state: done
+line: 1 of 1
+
+[mouse one too far]
+link: usb
+script: "MOUSEMOVE 128 -129"
+typed: 0200807F
+state: done
+line: 1 of 1
+
+[mouse with two spaces]
+link: usb
+script: "MOUSEMOVE  10 20"
+typed: 02000A0A
+state: done
+line: 1 of 1
+
+[mouse wheel far away]
+link: usb
+script: "MOUSESCROLL -300"
+typed: 02000000D4
+state: done
+line: 1 of 1
+
+[mouse with a word]
+link: usb
+script: "MOUSEMOVE x y"
+typed: 
+state: script error
+line: 1 of 1
+error: 1 "Invalid Number x y"
+
+[a button before going on]
+link: usb
+script: "STRING a\nWAIT_FOR_BUTTON_PRESS\nSTRING b"
+typed: 01000004 01
+state: wait for button
+line: 2 of 3
+
+[a button lets it go on]
+link: usb
+event: 700 ok
+script: "STRING a\nWAIT_FOR_BUTTON_PRESS\nSTRING b"
+typed: 01000004 01 +700 01000005 01
+state: done
+line: 3 of 3
+
+[stopped]
+link: usb
+event: 300 ok
+script: "HOLD SHIFT\nDELAY 1000\nENTER"
+typed: 0102 +300 01
+state: idle
+line: 2 of 3
+
+[stopped between two letters]
+link: usb
+event: 250 ok
+script: "DEFAULT_STRING_DELAY 100\nSTRING abcdef"
+typed: +100 01000004 01 +100 01000005 01
+state: idle
+line: 2 of 2
+
+[paused and gone on]
+link: usb
+event: 200 pause
+event: 900 pause
+script: "STRING a\nDELAY 500\nSTRING b"
+typed: 01000004 01 +1200 01000005 01
+state: done
+line: 3 of 3
+
+[paused between two letters]
+link: usb
+event: 150 pause
+event: 900 pause
+script: "DEFAULT_STRING_DELAY 100\nSTRING abc"
+typed: +100 01000004 01 +900 01000005 01 +100 01000006 01
+state: done
+line: 2 of 2
+
+[paused with a key held]
+link: usb
+event: 200 pause
+event: 900 pause
+script: "HOLD SHIFT\nDELAY 500\nENTER"
+typed: 0102 +1200 01020028 0102 01
+state: done
+line: 3 of 3
+
+[paused and stopped]
+link: usb
+event: 200 pause
+event: 900 ok
+script: "HOLD SHIFT\nDELAY 500\nENTER"
+typed: 0102 +900 01
+state: idle
+line: 2 of 3
+
+[the computer goes away]
+link: usb
+event: 200 disconnect
+script: "HOLD SHIFT\nDELAY 500\nENTER"
+typed: 0102
+state: not connected
+line: 2 of 3

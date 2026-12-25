@@ -44,6 +44,8 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `subghz create NAME SERIAL BUTTON COUNTER [SEED] [MAKER]` | the file of a new remote |
 | `subghz keeloq DATA KEY SEED` | the cipher, and the key of one remote for each way of learning |
 | `subghz protocols`, `subghz keys` | the protocols of the firmware, in order, and our made-up keys |
+| `badusb run usb\|bluetooth LAYOUT SCRIPT EVENTS...` | what a script types: each report with its time, and how it ended. An empty layout is the built-in one. An event is `500:ok`, `pause`, `connect`, `disconnect` or `lamps=1` |
+| `badusb describe usb\|bluetooth` | how the keyboard describes itself to a computer |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
 An answer can also have:
@@ -93,6 +95,14 @@ and one digit per pulse that says which value it is.
   `heard_text` what Momentum reads in the signal. `heard` is there when it is not the file. `heard_at_percent` says how much
   shorter or longer all pulses can be, in steps of 4. `up`, `down`, `left` and `right` are the file after another button.
 - **`subghz/files`**: what Momentum takes for a good file.
+- **`badusb/describe`**: the descriptors by cable, and what a computer reads by Bluetooth. The `address` is as the radio
+  has it, last byte first.
+- **`badusb/identity`**: who the device says it is after the first line of a script.
+- **`badusb/layouts`**: a `.kl` file, every character that it has a key for, and what `STRING` types for them.
+- **`badusb/demos`**, **`badusb/commands`**: what a script types. Each word of `typed` is a report without the zeros at its
+  end, by Bluetooth too with its number first: 1 for keys, 2 for the mouse, 3 for media. `+100` is a time in milliseconds
+  that goes by. A report that repeats the last one of its number is left out. An `event` has its time from the start of
+  the script. `line` and `error` count lines as Momentum does, without the empty ones.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -103,7 +113,11 @@ They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we ar
 - Memory that starts as zeros, and Momentum's own `printf`, which rounds in its own way.
 - Each request has a process of its own, so none sees what another one left.
 
-What it does not have: the workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and leaves out of
+Bad KB is the one worker that is here, with [a clock](shim/worker.c) that only goes by while it waits, and [a
+computer](shim/computer.c) that takes each report at once. So the times are those that the script asks for, and not how
+fast a real computer listens. It never answers `SET_REPORT`, because the interface refuses it.
+
+What it does not have: the other workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and leaves out of
 its list (weather, TPMS, POCSAG), the radios and anything that waits. ARM can join a multiplication and an addition of
 floats into one step with one rounding, and x86 does not, so the last digit of a float can differ. `strtof` is glibc's.
 
@@ -146,6 +160,32 @@ Each has an input that shows it. We decide case by case whether to do the same.
 - **The command line shows zeros for Hörmann BiSecur.** `get_string` prints fields that only `get_string_brief` works out,
   and `subghz rx` never calls that one. The app does.
 - **The lines of a `.sub` file have to be in order.** With `Key` before `Bit` it says that there is no `Key`.
+
+### Bad KB
+
+Our own code does otherwise in all of these. [Its test](../../protocols/badusb/tests/scripts/momentum.rs) has a list of
+the cases, with what we type instead.
+
+- **A button of the mouse stays down.** `furi_hal_hid_mouse_release(0)` takes no bit away, so by cable `HOLD LEFTCLICK`
+  outlives the script, also when it is stopped. By Bluetooth it does not.
+- **A word that nobody knows is typed as its first letter.** `HELLO` types `h`, and `CTRL ALT DEL` types Ctrl+Alt+D. The
+  error that it writes for the person is never shown.
+- **A command without a value reads its own name.** `STRING` types `TRING`, `HOLD` holds `o`, and `ID 1234:abcd` names the
+  device `234` and `abcd`. `MOUSEMOVE 10` reads past the end of the line.
+- **Num Lock is key 0x83,** *Locking Num Lock*, which is above the 101 of its own descriptor. So `ALTCHAR` does nothing for
+  Num Lock. It also never hears of the lamps, because the interface refuses `SET_REPORT`.
+- **F13 to F24 are above 101 too,** so a computer can ignore them.
+- **What is held is lost.** With `HOLD SHIFT`, `STRING aBc` types `ABc`, because the Shift of the `B` takes the held one
+  with it. `SYSRQ` lets go of everything. `HOLD CTRL SHIFT` holds only Ctrl.
+- **`CTRL LEFTCLICK` types Ctrl+L,** and `CTRL +` on an American layout is Ctrl and `=`.
+- **A long way of the mouse is cut off.** `MOUSEMOVE 300 -200` moves by 44 and 56. `MOUSEMOVE  10 20`, with two spaces,
+  moves by 10 and 10.
+- **A seventh key is lost without a word** when six are held and a text is typed.
+- **`REPEAT` after a comment repeats the comment,** and one `REPEAT` after another never ends: `a`, `REPEAT 2`, `REPEAT 1`.
+- **`SYSRQ` takes the key from the layout.** Linux knows it by its place, so `SYSRQ b` is another request on other
+  layouts.
+- **A script from Windows has `\r` in its Bluetooth name,** and one that starts with a byte order mark loses its first line.
+- **Held keys stay down in a pause.**
 
 ### Flipper Format
 

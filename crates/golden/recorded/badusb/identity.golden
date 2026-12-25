@@ -1,0 +1,176 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[cable, all of it]
+script: "ID 1234:abcd Flipper Devices:Flipper Zero"
+link: usb
+vendor: 1234
+product: ABCD
+manufacturer: "Flipper Devices"
+product_name: "Flipper Zero"
+
+[cable, only numbers]
+script: "ID 1234:abcd"
+link: usb
+vendor: 1234
+product: ABCD
+manufacturer: "234"
+product_name: "abcd"
+
+[cable, no product]
+script: "ID 1234:abcd Maker"
+link: usb
+vendor: 1234
+product: ABCD
+manufacturer: "Maker"
+product_name: ""
+
+[cable, no maker]
+script: "ID 1234:abcd :Product"
+link: usb
+vendor: 1234
+product: ABCD
+manufacturer: ""
+product_name: ""
+
+[cable, short numbers]
+script: "ID 1:2 A:B"
+link: usb
+vendor: 0001
+product: 0002
+manufacturer: "A"
+product_name: "B"
+
+[cable, a colon in the product]
+script: "ID 1234:abcd A:B:C"
+link: usb
+vendor: 1234
+product: ABCD
+manufacturer: "A"
+product_name: "B:C"
+
+[cable, zeros]
+script: "ID 0:0 A:B"
+link: usb
+vendor: 046D
+product: C529
+manufacturer: "A"
+product_name: "B"
+
+[cable, windows line ends]
+script: "ID 1234:abcd Maker:Product\r"
+link: usb
+vendor: 1234
+product: ABCD
+manufacturer: "Maker"
+product_name: "Product"
+
+[cable, names of 31]
+script: "ID 1234:abcd aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+link: usb
+vendor: 1234
+product: ABCD
+manufacturer: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+product_name: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+[cable, a product of 32]
+script: "ID 1234:abcd A:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbB"
+link: usb
+vendor: 1234
+product: ABCD
+manufacturer: "A"
+product_name: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+[cable, a maker of 32]
+script: "ID 1234:abcd aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaA:B"
+link: usb
+vendor: 1234
+product: ABCD
+manufacturer: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+product_name: ""
+
+[cable, numbers with five digits]
+script: "ID 12345:abcde A:B"
+link: usb
+vendor: 2345
+product: BCDE
+manufacturer: "A"
+product_name: "B"
+
+[cable, not numbers]
+script: "ID hello:world A:B"
+link: usb
+vendor: 046D
+product: C529
+manufacturer: ""
+product_name: ""
+
+[cable, no value]
+script: "ID"
+link: usb
+vendor: 046D
+product: C529
+manufacturer: ""
+product_name: ""
+
+[cable, on the second line]
+script: "REM first\nID 1234:abcd A:B"
+link: usb
+vendor: 046D
+product: C529
+manufacturer: ""
+product_name: ""
+
+[cable, after a blank line]
+script: "\nID 1234:abcd A:B"
+link: usb
+vendor: 046D
+product: C529
+manufacturer: ""
+product_name: ""
+
+[bluetooth]
+script: "BLE_ID AA:BB:CC:DD:EE:FF Smart Fridge"
+link: bluetooth
+address: FFEEDDCCBBAA
+name: "Smart Fridge"
+
+[bluetooth, the old name]
+script: "BT_ID aa:bb:cc:dd:ee:ff Smart Fridge"
+link: bluetooth
+address: FFEEDDCCBBAA
+name: "Smart Fridge"
+
+[bluetooth, dashes]
+script: "BLE_ID AA-BB-CC-DD-EE-FF Smart Fridge"
+link: bluetooth
+address: FFEEDDCCBBAA
+name: "Smart Fridge"
+
+[bluetooth, windows line ends]
+script: "BLE_ID AA:BB:CC:DD:EE:FF Smart Fridge\r"
+link: bluetooth
+address: FFEEDDCCBBAA
+name: "Smart Fridge\r"
+
+[bluetooth, no name]
+script: "BLE_ID AA:BB:CC:DD:EE:FF"
+link: usb
+vendor: 046D
+product: C529
+manufacturer: ""
+product_name: ""
+
+[bluetooth, not an address]
+script: "BLE_ID hello world, it is me"
+link: usb
+vendor: 046D
+product: C529
+manufacturer: ""
+product_name: ""
+
+[bluetooth, a name of 40]
+script: "BLE_ID AA:BB:CC:DD:EE:FF abcdefghijklmnopqrstuvwxyzabcdefghijklmn"
+link: bluetooth
+address: FFEEDDCCBBAA
+name: "abcdefghijklmnopqrs"
