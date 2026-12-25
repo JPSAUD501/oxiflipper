@@ -20,6 +20,7 @@ device-lint = [
     "--package=oxiflipper-infrared",
     "--package=oxiflipper-link",
     "--package=oxiflipper-modules",
+    "--package=oxiflipper-ndef",
     "--package=oxiflipper-nfc",
     "--package=oxiflipper-parts",
     "--package=oxiflipper-ports",
@@ -32,7 +33,9 @@ device-lint = [
     "--package=oxiflipper-subghz",
     "--package=oxiflipper-tags",
     "--package=oxiflipper-turns",
+    "--package=oxiflipper-type4",
     "--package=oxiflipper-u2f",
+    "--package=oxiflipper-ultralight",
     "--", "--deny", "warnings",
 ]
 screens = "run --quiet --package oxiflipper-simulator -- screens"

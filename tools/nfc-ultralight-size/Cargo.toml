@@ -1,0 +1,39 @@
+[package]
+name = "nfc-ultralight-size"
+description = "Calls all of MIFARE Ultralight, Type 4 Tags and NDEF, to measure the flash and the memory that each takes on the chip"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+oxiflipper-ndef = { path = "../../protocols/ndef" }
+oxiflipper-nfc = { path = "../../protocols/nfc" }
+oxiflipper-type4 = { path = "../../protocols/type4" }
+oxiflipper-ultralight = { path = "../../protocols/ultralight" }
+
+# Without any of them there is only what the base of NFC has, so the difference is what the part takes.
+[features]
+default = ["ultralight", "type-4", "ndef"]
+ultralight = ["ultralight-reads", "ultralight-writes", "ultralight-is", "ultralight-files"]
+ultralight-reads = []
+ultralight-writes = []
+ultralight-is = []
+ultralight-files = []
+type-4 = ["type-4-reads", "type-4-writes", "type-4-is", "type-4-files"]
+type-4-reads = []
+type-4-writes = []
+type-4-is = []
+type-4-files = []
+ndef = ["ndef-reads", "ndef-writes"]
+ndef-reads = []
+ndef-writes = []
+
+# As the firmware is built.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+
+# It builds only for the chip and is not part of the firmware, so it is no member of the workspace above.
+[workspace]

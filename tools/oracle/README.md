@@ -69,6 +69,12 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc felica KEY CHALLENGE COUNTER BLOCKS DATA` | the session key and the signatures of a FeliCa Lite-S |
 | `nfc-base ask a\|b DO,DO,... ANSWERS...` | what Momentum's reader says to a card that answers so, and what it makes of it. It can `choose`, get the `ats`, `send=BYTES`, send a part with `more=BYTES`, `wait=BYTES` for a card that asks for time, ask for its `presence`, `deselect` and `halt`. An answer is `BYTES`, `+BYTES` with the checksum added, `-` for silence or `!` for a broken one |
 | `nfc-base card FILE FRAMES...` | what the emulated card of a file says to each frame. An app answers each command with the command and `9000` |
+| `nfc-ultralight card FILE FRAMES...` | what the emulated Ultralight, NTAG or Type 4 Tag of a file says to each frame, or to each whole command, and the file after it. `wake` is being chosen, and `off` is the field that goes away |
+| `nfc-ultralight ultralight read\|keys CARD SECRETS ANSWERS...` | what Momentum's reader asks, and the file it makes of the answers. A secret is a password or a key, and `-` is none. `.` in the answers, or none at all, lets Momentum's own card answer, which is `CARD`. With `-` there is no card |
+| `nfc-ultralight ultralight write CARD FILE ANSWERS...` | the same for writing a file, and what is on the card then |
+| `nfc-ultralight type4 read\|version CARD ANSWERS...`, `nfc-ultralight type4 write CARD FILE ANSWERS...` | the same for a Type 4 Tag, in whole commands. `version` is how an NTAG 4xx is read |
+| `nfc-ultralight password amiibo\|xiaomi UID` | the password that the maker gives to a tag with that number |
+| `nfc-ultralight ndef FILE` | what a person reads about the NDEF messages in a card file |
 | `nfc-chip SUPPLY STEPS...` | what the driver of the NFC chip tells it. The supply is what the chip measures, in steps of 23.4 mV. A step is `init`, `wake`, `rest`, `watch`, `unwatch`, `reset`, `field`, `stop`, `sleep`, `idle`, `chosen`, `reqa`, `wupa`, `start-only`, `reader=a`, `card=v`, `ask=BYTES`, `ask-number=BYTES`, `hear=BYTES`, `answer=BYTES`, or one of [these](src/nfc_chip.c) with a parity of its own |
 | `cc1101 run inside\|module\|amplifier\|other-select STEPS...` | what the driver of the Sub-GHz chip does to it and to its pins. The steps are at the top of [`src/cc1101.c`](src/cc1101.c) |
 | `cc1101 check inside\|module REGION EXTENDED BYPASS HERTZ...` | whether it may send there, with the number of the region that the factory wrote and the two settings |
@@ -196,6 +202,14 @@ and one digit per pulse that says which value it is.
   slash and the number of bits. After `within` comes how long it waits for the answer, in cycles of the field. `card` is
   the answer, and `did` what the caller gets. `then` is how it ended, or that the card is `asleep`.
 - **`nfc-base/files`**: two files as they are saved, whole, and what the names of versions 2 and 3 are called now.
+- **`nfc-ultralight/tags`**: a tag of each model, with something on every page. The other files name one of these as their
+  `tag`, and `with` is a line of its file that is another one there. So are `after`, and `new` for what is to be written.
+- **`nfc-ultralight/cards`**, **`nfc-ultralight/readers`**: conversations as in `nfc-base`, with Momentum's own card in both. A
+  `wake` is a card that is chosen, and `off` a field that goes away. `secrets` are the passwords or keys that the reader was
+  given.
+- **`nfc-ultralight/type-4`**: the same in whole commands, and `goodbye`. The cards of the last three are not Momentum's.
+- **`nfc-ultralight/messages`**: what is in the `memory` of a card from an address on, with zeros everywhere else, and the
+  `text` that a person reads.
 - **`nfc-chip/transfers`**: what `do` made the driver tell the chip. Each `spi` is one transfer, with what it `gives` back.
   The chip only remembers what it is told, says at once that it did it, and starts with the registers of its data sheet.
   `ticks` are the pulses that the driver plays itself, on a clock of 64 MHz. `heard` is what the caller gets, `error` the
@@ -270,10 +284,11 @@ make -C tools/oracle -B -j8 # the usual build again. Without -B, make sees nothi
 ```
 
 What it does not have: the other workers, raw `.sub` files as they are sent, the sensors that Momentum compiles and leaves out
-of its list (weather, TPMS, POCSAG), a conversation with an NFC card above the blocks of ISO14443-4, the plugins that read the
-cards of transport companies, the radios but for what the Sub-GHz chip is told, and anything that waits. `nfc-base` calls the
-functions of the pollers and the listeners one by one, so the order is the one that the request gives, and not the one of
-their state machines. Nor what the sub-GHz app keeps in memory from one press to the next, such as the way back from the
+of its list (weather, TPMS, POCSAG), a conversation with an NFC card above the blocks of ISO14443-4 other than that of a
+Type 4 Tag, the plugins that read the cards of transport companies, the radios but for what the Sub-GHz chip is told, and
+anything that waits. `nfc-base` calls the functions of the pollers and the listeners one by one, so the order is the one that
+the request gives, and not the one of their state machines. `nfc-ultralight` runs those of its family whole, and leaves out
+how the card is chosen. Nor what the sub-GHz app keeps in memory from one press to the next, such as the way back from the
 programming mode of a BFT or a FAAC. "Edit counter" of the app is a few presses with steps of its own
 (`subghz_scene_signal_settings.c`): the oracle answers each, and none is recorded. And `nfc-chip` has no
 time and no air: nothing is late, and nobody answers but the request.
@@ -288,12 +303,14 @@ code, and says where they differ:
 
 ```sh
 cargo run --release --package oxiflipper-live -- nfc-base 600 1
+cargo run --release --package oxiflipper-live -- nfc-ultralight 100 1
 ```
 
 The area comes first, then how much to ask, and then a number to start chance from. The program knows each reason to differ
 and checks that it is the one. Most are below. Two are choices of ours: our reader asks again where Momentum's gives up, and
-we refuse an ATS with more than 64 bytes after its length. A difference without a reason is shown with its question, and the
-program fails.
+we refuse an ATS with more than 64 bytes after its length. In bad air our Ultralight reader has two more: it does not send a
+password again when the tag may count the wrong ones, and a question that nobody ever answers is one that the tag does not
+know. A difference without a reason is shown with its question, and the program fails.
 
 To add a library, list its files in the [`Makefile`](Makefile), an area in [`src`](src) and its questions in
 [`recorder`](recorder/src). A call to the hardware does not link until someone decides in [`shim`](shim) what it does.
@@ -497,6 +514,31 @@ In these, Momentum takes what our own code does not:
   lines have to be in order, as in a `.sub` file: with `SAK` before `ATQA` it does not open. Ours does.
 - **Block 0 counts as a block with a value.** `nfc access 0 FF0F00`: nobody may write it, and Momentum takes that for a sign
   of a value block.
+
+Of the Ultralight, the NTAG and the Type 4 Tag, where `live` knows each of these as a reason to differ:
+
+- **The emulated Ultralight C says yes to any key.** See the first proof in `Mifare Ultralight C with a list of keys`. The reader
+  notices, but whoever only wants to write does not have to. A card whose `AUTH1` only guards writing is guarded from reading
+  too.
+- **Three questions stop the device, or never end.** AUTHENTICATE to a tag that has no key, with another second byte than 0:
+  `wake +1A01` with an NTAG213. FAST_READ of 64 pages or more: `wake +3A0040` with an NTAG215. And any reading of an NTAG that
+  shows its number and its counter too near to the end of its pages, where the search for a place goes on for ever.
+- **A counter that is full gets no answer,** where a tag says no.
+- **A page after the last one is believed.** The check lets one more through, for reading and for writing.
+- **An emulated NTAG I2C has things in other places than a real one.** Its registers are on the pages where Momentum's reader
+  keeps them, what is written to its fast memory is lost, and its second sector is guarded like the first one. That of a
+  Plus 2K hides pages E5 and E6 as if the password were there.
+- **A damaged frame sends the emulated tag to sleep,** and one that wakes up can still be in the sector from before.
+- **The reader takes four pages at a time and keeps one from an Ultralight C, an NTAG203 and an NTAG I2C,** and gives up at the
+  first page that it may not read. It takes the zeros that a tag shows for a password to be one.
+- **Three kinds are written only halfway.** The writer has no last step for an Ultralight C, an NTAG203 or an NTAG I2C, so it goes
+  on until someone stops it. With one locked page it writes none: `NTAG213 with a locked page, written`.
+- **A Type 4 Tag keeps a message that is written in two parts, and not one that starts at the second byte.** `00D6000100` takes
+  that byte for the first one of the length, and one byte at the start is taken for four. The length only grows.
+- **The locks of a Type 4 Tag do not count,** and an answer of more than 246 bytes that a reader asks for has no room.
+- **One bad record hides the whole message.** So do a record in chunks and a Bluetooth device with a name. See `text: none` in
+  `nfc-ultralight/messages`. A text whose language has more than two letters starts with the rest of them.
+- **A message on a MIFARE Classic 4K after sector 16 is looked for in the first sectors:** `on a MIFARE Classic 4K in sector 17`.
 
 ### U2F
 

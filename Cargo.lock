@@ -2042,6 +2042,8 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-type4",
+ "oxiflipper-ultralight",
  "serde_json",
 ]
 
@@ -2051,6 +2053,14 @@ version = "0.1.0"
 dependencies = [
  "embassy-futures",
  "oxiflipper-hash",
+ "proptest",
+]
+
+[[package]]
+name = "oxiflipper-ndef"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
  "proptest",
 ]
 
@@ -2297,6 +2307,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-type4"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-u2f"
 version = "0.1.0"
 dependencies = [
@@ -2329,6 +2349,16 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-ultralight"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
 ]
 
 [[package]]
