@@ -1,0 +1,37 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[82A4166C]
+weak: true
+after_1: 41520BB6
+after_32: F1913CC3
+after_64: 8D65734B
+after_96: 9A427B20
+
+[01200145]
+weak: true
+after_1: 009080A2
+after_32: C9761446
+after_64: 63E5BCA7
+after_96: 993730BD
+
+[00000000]
+weak: false
+after_1: 00000000
+after_32: 00000000
+after_64: 00000000
+after_96: 00000000
+
+[FFFFFFFF]
+weak: false
+after_1: FFFFFF7F
+after_32: 00D8C0F3
+after_64: D6268F72
+after_96: E94B31BA
+
+[11223344]
+weak: false
+after_1: 08911922
+after_32: 989F7147
+after_64: 789C0A3C
+after_96: 691D7551

@@ -8,7 +8,13 @@ flowchart LR
     gallery["crates/gallery<br>the pieces at work"]
     sim["crates/simulator<br>draws the pictures"]
     parts["crates/parts<br>what to write to each chip on the board"]
-    later["one crate per protocol family<br>or file format, as they come"]
+    link["crates/link<br>who acts from outside"]
+    protocol["crates/protocol<br>what they say"]
+    client["crates/client<br>the same, on a computer"]
+    gen["crates/protocol-gen<br>makes the types of both"]
+    protocols["protocols/*<br>one crate per family"]
+    signal["crates/signal<br>pulses, encoders, decoders"]
+    files["crates/files<br>the text format of the files"]
   end
   fw["firmware<br>the chip and its peripherals"]
   ui --> design
@@ -18,10 +24,16 @@ flowchart LR
   fw --> ui
   fw --> parts
   parts --> design
-  fw --> later
+  fw --> link
+  link --> protocol
+  gen -.-> protocol
+  gen -.-> client
+  fw --> protocols
+  protocols --> signal
+  protocols --> files
 ```
 
-The arrows point at what a crate depends on. Nothing depends on `firmware`.
+The arrows point at what a crate depends on, and the dotted ones at what is generated. Nothing depends on `firmware`, which does not use `crates/link` yet.
 
 ## One boundary: hardware or not
 
@@ -49,8 +61,14 @@ This is what makes the project testable. A protocol is checked against captures 
 
 **Not all of our own code lives in flash.** Upstream fills the 860 KB that the radio stack leaves, and already keeps more than half a megabyte of its own code on the SD card (**Read** in its release `mntm-012`). We expect to have to do the same (**Assumed**: the size of our own code is not measured yet). So an area that is not needed to start the device, to use it without a card or to recover it can be built as a module that is loaded from the card. A module is ours, comes from the same commit as the firmware, and is refused when it does not. A table that can live on the card is not compiled in without need. How modules are loaded is still to be proven, so nothing may count on it yet. What it asks of the code today is that each area has a narrow door.
 
+**A protocol never waits.** It is given pulses, or pieces of a file, and gives back what it found, so the same code runs against a capture and against a radio. Waiting for a card or a timer is up to whoever has it. Nothing has to fit in memory as a whole: a signal is sent a piece at a time from a `Source`, and a line of a file can be longer than the room there is for it.
+
 **Files stay compatible.** The formats are described in upstream's `documentation/file_formats`. They are part of our contract with the person.
+
+**A save copies what it does not change.** A new file is made of ranges of the old one, byte by byte, and of the lines that are new. So a comment, and a field that only another firmware knows, are still there after a change here. Upstream writes some files again from what it understood of them, and loses the rest.
+
+**Numbers in a file are read strictly.** Upstream takes the `38000` of `38000Hz`, ignores values that are left over, and reads any word that is not `true` as `false`. Here each of these is an error with its line, because a signal that is sent wrong is worse than one that is not sent. What is between two values is space, a comma, or a comma and then space, because Momentum has recordings with commas and reads them. Two commas with no value between them are an error. A `nan` in a number with a point is no value, and not an error: Momentum writes it when it does not know the number.
 
 **The radio stack stays as it is.** It is a closed binary from ST that already comes on the device. We talk to it and never replace it.
 
-**An agent is a person's hands, not a guest.** Once a person pairs an agent on the device, it can do what the person can, without a question each time. A question that comes every time gets a yes without being read, and stops the work that the agent was asked to do alone. What protects the person is the pairing itself, which happens on the device, a display that says who is acting, and Back, which stops it. The rules of `Shell::may_send` above are for keys pressed on the device. A paired agent needs a way of its own through the shell, which does not exist yet.
+**An agent is a person's hands, not a guest.** Once a person pairs an agent on the device, it can do what the person can, without a question each time. A question that comes every time gets a yes without being read, and stops the work that the agent was asked to do alone. What protects the person is the pairing itself, which happens on the device, a display that says who is acting, and Back, which stops it. The rules of `Shell::may_send` above are for keys pressed on the device. A paired agent needs a way of its own through the shell, which does not exist yet. [Agents](agents.md) has the protocol, the pairing and what the shell has to offer.

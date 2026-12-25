@@ -58,8 +58,10 @@ cargo fmt --check
 cargo clippy --all-targets -- --deny warnings   # everything but the firmware
 cargo test
 cargo firmware-lint                             # clippy for the chip
+cargo device-lint                               # the same, for the crates that run there: a new one joins the list in .cargo/config.toml
 cargo firmware                                  # links only if it fits beside the radio stack
 cargo screens && cargo gallery && cargo brand   # must leave no difference in git
+cargo protocol                                  # the same, for the types made from the .proto files
 ```
 
 - **A change someone can see** is looked at. Run `cargo screens` and open the images in `docs/screens`, in both languages and both ways to hold it. Add a new screen to [the list](crates/simulator/src/main.rs). When a piece of the design system changes, run `cargo gallery` and look at [its sheets](docs/design/gallery) whole: a change to one piece reaches every screen.
@@ -108,8 +110,10 @@ Most code changes need no change to the docs. Agents can read the code. But when
 - `crates/design` - the design system: letters, icons, every piece of a screen, what a touch of a key means, and the signals of light, vibration and sound. No dependencies.
 - `crates/ui` - every screen, in both languages, and the shell they all run in: keys and time go in, frames and signals come out. It knows no hardware.
 - `crates/gallery` - the pieces at work with made-up things, for what no real screen uses yet. When a real screen covers a piece, its made-up one goes.
-- `crates/parts` - what the chips on the board are told and what they answer: register values, the one-time memory, the bounce of a key. It decides, and `firmware` carries it out.
 - `crates/simulator` - draws on a computer, with the same code: `docs/screens`, `docs/design/gallery` and `assets/brand`.
+- `protocols/*` - one crate per family of protocols, with its codes and its files. No screens, no hardware, no waiting. `protocols/infrared` is the first, and shows the shape.
+- `crates/*`, the others - what protocols, screens and the firmware share. Each says what it is for at the top of its `lib.rs`.
+- `tools/*` - programs for whoever works here, such as the oracle, which asks Momentum's own C.
 - `firmware` - the device: display, keys, and the program that joins them to the UI. The only crate that knows the chip.
 - `scripts` - what is not Rust.
 
@@ -121,6 +125,7 @@ New logic starts in a crate of its own that builds on a computer, and `firmware`
 | --- | --- |
 | How the pieces fit, and what was decided | [Architecture](docs/architecture/overview.md) |
 | Pins, buses, memory, recovery | [Hardware](docs/architecture/hardware.md) |
+| What agents, phones and computers can do | [Agents](docs/architecture/agents.md) |
 | Any screen, text, sound or light | [Interface](docs/design/interface.md) |
 | Name, mark, colors | [Brand](docs/design/brand.md) |
 | What to build, and what "done" means | [Parity](docs/product/parity.md) |

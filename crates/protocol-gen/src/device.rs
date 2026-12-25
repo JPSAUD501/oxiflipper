@@ -1,0 +1,514 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The types of the device. They borrow what they carry from the frame it came in, or from who answers, so they have no
+//! heap and no room of their own to size. What is the same for all of them is in `crates/protocol/src/wire.rs`.
+
+use std::{
+    collections::HashSet,
+    error::Error,
+    fmt::{self, Write as _},
+};
+
+use prost_reflect::{EnumDescriptor, FieldDescriptor, Kind, MessageDescriptor, OneofDescriptor};
+
+use crate::definitions::{Definitions, comment, message_of, messages};
+
+pub fn types(definitions: &Definitions) -> Result<String, Box<dyn Error>> {
+    let mut device = Device { definitions, heard: HashSet::new(), said: HashSet::new() };
+    collect(&definitions.message("PB.Main")?, Side::Heard, &mut device.heard);
+    collect(&definitions.message("PB.Main")?, Side::Said, &mut device.said);
+
+    let mut out = String::from(
+        "// SPDX-License-Identifier: GPL-3.0-only\n\n\
+         //! What travels, as the device sees it.\n//!\n\
+         //! Made by `cargo protocol` from `crates/protocol/proto`. Change those files, and not this one.\n\n\
+         // A match says each field, also where there is one.\n#![allow(clippy::single_match)]\n\n\
+         use crate::wire::{Broken, Kept, Nothing, Read, Value, Write, Writer};\n\n",
+    );
+    for file in definitions.files() {
+        writeln!(out, "pub mod {} {{\nuse super::*;\n", module(file.package_name()))?;
+        for message in messages(&file) {
+            device.message(&mut out, &message)?;
+            for kind in message.child_enums() {
+                enumeration(&mut out, &kind)?;
+            }
+        }
+        for kind in file.enums() {
+            enumeration(&mut out, &kind)?;
+        }
+        if file.package_name() == "oxi" {
+            device.operations(&mut out)?;
+            for (name, message) in [("LARGEST_MESSAGE", "oxi.Message"), ("LARGEST_FOUND", "oxi.Job.Found")] {
+                let largest = definitions.largest(&definitions.message(message)?);
+                writeln!(
+                    out,
+                    "/// The most bytes that a [`{}`] takes.",
+                    message.rsplit("oxi.").next().unwrap_or("").replace('.', "")
+                )?;
+                writeln!(out, "pub const {name}: usize = {largest};\n")?;
+            }
+        }
+        if file.package_name() == "PB" {
+            let main = definitions.message("PB.Main")?;
+            for name in ["storage_write_request", "oxi"] {
+                let field = main.get_field_by_name(name).ok_or_else(|| format!("PB.Main has no {name}"))?;
+                writeln!(
+                    out,
+                    "/// The number of `{name}`, which says what a message is when the rest of it cannot be read.\n\
+                     pub const {}: u32 = {};\n",
+                    name.to_uppercase(),
+                    field.number()
+                )?;
+            }
+        }
+        out.push_str("}\n\n");
+    }
+    Ok(out)
+}
+
+/// The device has no code to write what only it hears, nor to read what only it says. A program that sends one of those
+/// is told that we do not know it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Side {
+    Heard,
+    Said,
+}
+
+/// The messages that are not the same on both sides, because of what they can carry.
+fn is_split(message: &MessageDescriptor) -> bool {
+    matches!(message.full_name(), "PB.Main" | "oxi.Message")
+}
+
+fn is_on(side: Side, field: &FieldDescriptor) -> bool {
+    let name = field.name();
+    let only_said = name.ends_with("_response") || matches!(name, "empty" | "desktop_status" | "reply" | "event");
+    let on_both =
+        matches!(name, "gui_screen_frame" | "gui_send_input_event_request" | "app_data_exchange_request" | "oxi");
+    let has_side = is_split(field.parent_message()) && field.containing_oneof().is_some();
+    !has_side || on_both || only_said == (side == Side::Said)
+}
+
+fn collect(message: &MessageDescriptor, side: Side, found: &mut HashSet<String>) {
+    if found.insert(message.full_name().to_owned()) {
+        for field in message.fields().filter(|field| is_on(side, field)) {
+            if let Ok(inner) = message_of(&field) {
+                collect(&inner, side, found);
+            }
+        }
+    }
+}
+
+/// What is made for a message.
+#[derive(Clone, Copy)]
+struct Kinds {
+    is_heard: bool,
+    is_said: bool,
+    /// Of a message that has a type for each side.
+    side: Option<Side>,
+}
+
+impl Kinds {
+    fn named(self, name: &str) -> String {
+        match self.side {
+            Some(Side::Heard) => format!("Heard{name}"),
+            Some(Side::Said) => format!("Said{name}"),
+            None => name.to_owned(),
+        }
+    }
+}
+
+struct Device<'d> {
+    definitions: &'d Definitions,
+    heard: HashSet<String>,
+    said: HashSet<String>,
+}
+
+impl Device<'_> {
+    fn message(&self, out: &mut String, message: &MessageDescriptor) -> Result<(), Box<dyn Error>> {
+        if is_empty(message) {
+            return Ok(());
+        }
+        let is_heard = self.heard.contains(message.full_name());
+        let is_said = self.said.contains(message.full_name());
+        if is_split(message) {
+            self.kind(out, message, Kinds { is_heard, is_said: false, side: Some(Side::Heard) })?;
+            self.kind(out, message, Kinds { is_heard: false, is_said, side: Some(Side::Said) })
+        } else if is_heard || is_said {
+            self.kind(out, message, Kinds { is_heard, is_said, side: None })
+        } else {
+            Ok(())
+        }
+    }
+
+    fn kind(&self, out: &mut String, message: &MessageDescriptor, kinds: Kinds) -> Result<(), Box<dyn Error>> {
+        let name = kinds.named(&type_name(message));
+        let doc = documentation(&comment(&message.parent_file(), message.path()));
+        let own: Vec<_> = message.fields().filter(|field| field.containing_oneof().is_none()).collect();
+        match message.oneofs().next() {
+            Some(choice) if own.is_empty() => self.choice(out, &choice, &name, &doc, kinds),
+            _ => self.structure(out, message, &name, &doc, own, kinds),
+        }
+    }
+
+    fn structure(
+        &self,
+        out: &mut String,
+        message: &MessageDescriptor,
+        name: &str,
+        doc: &str,
+        own: Vec<FieldDescriptor>,
+        kinds: Kinds,
+    ) -> Result<(), Box<dyn Error>> {
+        let choice = message.oneofs().next();
+        let life = lifetime(message);
+        let choice_type = |oneof: &OneofDescriptor| format!("{name}{}", pascal(oneof.name()));
+        if let Some(choice) = &choice {
+            self.choice(out, choice, &choice_type(choice), "", kinds)?;
+        }
+
+        writeln!(out, "{doc}#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub struct {name}{life} {{")?;
+        for field in &own {
+            out.push_str(&documentation(&comment(&message.parent_file(), field.path())));
+            writeln!(out, "pub {}: {},", identifier(field.name()), field_type(self.definitions, field))?;
+        }
+        if let Some(choice) = &choice {
+            let life = if choice.fields().any(|field| has_lifetime(&field)) { "<'a>" } else { "" };
+            writeln!(out, "pub {}: {}{life},", identifier(choice.name()), choice_type(choice))?;
+        }
+        out.push_str("}\n\n");
+
+        if kinds.is_said {
+            let mut numbered: Vec<(u32, String)> =
+                own.iter().map(|field| (field.number(), write_field(self.definitions, field))).collect();
+            if let Some(choice) = &choice {
+                let first = choice.fields().map(|field| field.number()).min().unwrap_or(0);
+                numbered.push((first, format!("self.{}.write(to);", identifier(choice.name()))));
+            }
+            // In the order of their numbers, which is how nanopb writes them.
+            numbered.sort();
+            writeln!(out, "impl Write for {name}{} {{\nfn write(&self, to: &mut Writer<'_>) {{", anonymous(&life))?;
+            numbered.iter().try_for_each(|(_, line)| writeln!(out, "{line}"))?;
+            out.push_str("}\n}\n\n");
+        }
+
+        if kinds.is_heard {
+            let unused = if life.is_empty() { "<'_>" } else { "<'a>" };
+            let head =
+                if life.is_empty() { "impl Read<'_> for".to_owned() } else { "impl<'a> Read<'a> for".to_owned() };
+            writeln!(out, "{head} {name}{life} {{")?;
+            writeln!(
+                out,
+                "fn field(&mut self, number: u32, value: Value{unused}) -> Result<(), Broken> {{\nmatch number {{"
+            )?;
+            for field in &own {
+                if field.is_list() {
+                    return Err(format!("{}: a device has no room to read a list", field.full_name()).into());
+                }
+                let value = read_value(self.definitions, field);
+                writeln!(out, "{} => self.{} = {value},", field.number(), identifier(field.name()))?;
+            }
+            match &choice {
+                Some(choice) => writeln!(out, "_ => self.{}.field(number, value)?,", identifier(choice.name()))?,
+                None => out.push_str("_ => {}\n"),
+            }
+            out.push_str("}\nOk(())\n}\n}\n\n");
+        }
+        Ok(())
+    }
+
+    fn choice(
+        &self,
+        out: &mut String,
+        choice: &OneofDescriptor,
+        name: &str,
+        doc: &str,
+        kinds: Kinds,
+    ) -> Result<(), Box<dyn Error>> {
+        let message = choice.parent_message();
+        let side = kinds.side.unwrap_or(Side::Heard);
+        let mut fields: Vec<_> = choice.fields().filter(|field| is_on(side, field)).collect();
+        fields.sort_by_key(|field| field.number());
+        let life = if fields.iter().any(has_lifetime) { "<'a>" } else { "" };
+        writeln!(out, "{doc}#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub enum {name}{life} {{")?;
+        out.push_str("/// Nothing, or something that this device does not know.\n#[default]\nUnknown,\n");
+        for field in &fields {
+            let inner = message_of(field)?;
+            out.push_str(&documentation(&comment(&message.parent_file(), field.path())));
+            match is_empty(&inner) {
+                true => writeln!(out, "{},", pascal(field.name()))?,
+                false => writeln!(out, "{}({}),", pascal(field.name()), {
+                    let own = if is_split(&inner) { kinds.named(&type_name(&inner)) } else { type_name(&inner) };
+                    path(field, &own, &lifetime(&inner))
+                })?,
+            }
+        }
+        out.push_str("}\n\n");
+
+        if kinds.is_said {
+            writeln!(out, "impl Write for {name}{} {{\nfn write(&self, to: &mut Writer<'_>) {{", anonymous(life))?;
+            out.push_str("let (number, message): (u32, &dyn Write) = match self {\nSelf::Unknown => return,\n");
+            for field in &fields {
+                match is_empty(&message_of(field)?) {
+                    true => writeln!(out, "Self::{} => ({}, &Nothing),", pascal(field.name()), field.number())?,
+                    false => {
+                        writeln!(out, "Self::{}(message) => ({}, message),", pascal(field.name()), field.number())?
+                    }
+                }
+            }
+            out.push_str("};\nto.message(number, message);\n}\n}\n\n");
+        }
+
+        if kinds.is_heard {
+            let (head, value) = if life.is_empty() {
+                ("impl Read<'_> for", "Value<'_>")
+            } else {
+                ("impl<'a> Read<'a> for", "Value<'a>")
+            };
+            writeln!(
+                out,
+                "{head} {name}{life} {{\nfn field(&mut self, number: u32, value: {value}) -> Result<(), Broken> {{"
+            )?;
+            out.push_str("*self = match number {\n");
+            for field in &fields {
+                let variant = pascal(field.name());
+                match is_empty(&message_of(field)?) {
+                    true => writeln!(out, "{} => {{ value.nothing()?; Self::{variant} }}", field.number())?,
+                    false => writeln!(out, "{} => Self::{variant}(value.message()?),", field.number())?,
+                }
+            }
+            out.push_str("_ => return Ok(()),\n};\nOk(())\n}\n}\n\n");
+        }
+        Ok(())
+    }
+
+    fn operations(&self, out: &mut String) -> Result<(), Box<dyn Error>> {
+        let operations = self.definitions.operations()?;
+        let effects = self.definitions.pool.get_enum_by_name("oxi.Effect").ok_or("oxi.Effect is not defined")?;
+        out.push_str("/// The strongest thing that an operation can do, from less to more.\n");
+        out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]\npub enum Effect {\n");
+        for value in effects.values().filter(|value| value.number() != 0) {
+            out.push_str(&documentation(&comment(&effects.parent_file(), value.path())));
+            writeln!(out, "{},", pascal(value.name()))?;
+        }
+        out.push_str("}\n\n/// The name of a [`Request`], without what it carries.\n");
+        out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum Operation {\n");
+        for operation in &operations {
+            writeln!(out, "{},", pascal(operation.field.name()))?;
+        }
+        out.push_str("}\n\nimpl Operation {\n/// Such as \"tag.read\".\npub const fn name(self) -> &'static str {\nmatch self {\n");
+        for operation in &operations {
+            writeln!(out, "Self::{} => {:?},", pascal(operation.field.name()), operation.name)?;
+        }
+        out.push_str("}\n}\n\npub const fn effect(self) -> Effect {\nmatch self {\n");
+        for effect in effects.values() {
+            let same = operations.iter().filter(|operation| operation.effect == effect.name());
+            let same: Vec<_> = same.map(|operation| format!("Self::{}", pascal(operation.field.name()))).collect();
+            if !same.is_empty() {
+                writeln!(out, "{} => Effect::{},", same.join(" | "), pascal(effect.name()))?;
+            }
+        }
+        out.push_str("}\n}\n\n/// How long the job that it starts may take. None when it starts none.\n");
+        out.push_str("pub const fn longest_ms(self) -> Option<u32> {\nmatch self {\n");
+        for operation in operations.iter().filter(|operation| operation.is_job) {
+            writeln!(out, "Self::{} => Some({}),", pascal(operation.field.name()), operation.longest_ms)?;
+        }
+        out.push_str("_ => None,\n}\n}\n}\n\n");
+
+        out.push_str("impl<'a> Request<'a> {\npub const fn operation(&self) -> Option<Operation> {\nSome(match self {\nSelf::Unknown => return None,\n");
+        for operation in &operations {
+            let name = pascal(operation.field.name());
+            let carried = if is_empty(&operation.request) { "" } else { "(_)" };
+            writeln!(out, "Self::{name}{carried} => Operation::{name},")?;
+        }
+        out.push_str("})\n}\n\n/// What it acts on, for the record of what was done.\npub const fn target(&self) -> &'a str {\nmatch self {\n");
+        for operation in &operations {
+            if let Some(target) = &operation.target {
+                writeln!(
+                    out,
+                    "Self::{}(request) => request.{},",
+                    pascal(operation.field.name()),
+                    identifier(target.name())
+                )?;
+            }
+        }
+        out.push_str("_ => \"\",\n}\n}\n}\n\n");
+        Ok(())
+    }
+}
+
+fn enumeration(out: &mut String, kind: &EnumDescriptor) -> fmt::Result {
+    let name = enum_name(kind);
+    out.push_str(&documentation(&comment(&kind.parent_file(), kind.path())));
+    writeln!(out, "#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]\npub enum {name} {{")?;
+    let mut values: Vec<_> = kind.values().collect();
+    values.sort_by_key(|value| value.number());
+    for value in &values {
+        out.push_str(&documentation(&comment(&kind.parent_file(), value.path())));
+        let default = if value.number() == 0 { "#[default]\n" } else { "" };
+        writeln!(out, "{default}{} = {},", pascal(value.name()), value.number())?;
+    }
+    writeln!(out, "}}\n\nimpl TryFrom<Value<'_>> for {name} {{\ntype Error = Broken;\n")?;
+    writeln!(out, "fn try_from(value: Value<'_>) -> Result<Self, Broken> {{\nOk(match value.number()? {{")?;
+    for value in &values {
+        writeln!(out, "{} => Self::{},", value.number(), pascal(value.name()))?;
+    }
+    writeln!(out, "_ => return Err(Broken::Value),\n}})\n}}\n}}\n")
+}
+
+fn field_type(definitions: &Definitions, field: &FieldDescriptor) -> String {
+    if definitions.size(field).is_kept {
+        return "Kept<'a>".into();
+    }
+    match field.kind() {
+        Kind::Bool => "bool".into(),
+        Kind::Int32 => "i32".into(),
+        Kind::Uint64 => "u64".into(),
+        Kind::String => "&'a str".into(),
+        Kind::Bytes => "&'a [u8]".into(),
+        Kind::Enum(kind) => prefix(field, kind.package_name()) + &enum_name(&kind),
+        Kind::Message(message) => {
+            let name = path(field, &type_name(&message), &lifetime(&message));
+            match (field.is_list(), is_only_choice(&message)) {
+                (true, _) => format!("&'a [{name}]"),
+                (false, true) => name,
+                (false, false) => format!("Option<{name}>"),
+            }
+        }
+        _ => "u32".into(),
+    }
+}
+
+/// The most bytes that a field takes. The old definitions do not say it.
+fn most(definitions: &Definitions, field: &FieldDescriptor) -> String {
+    match definitions.size(field).bytes {
+        0 => "usize::MAX".to_owned(),
+        most => most.to_string(),
+    }
+}
+
+fn read_value(definitions: &Definitions, field: &FieldDescriptor) -> String {
+    let most = most(definitions, field);
+    match field.kind() {
+        Kind::Bool => "value.number()? != 0".into(),
+        Kind::Int32 => "value.int32()?".into(),
+        Kind::Uint64 => "value.number()?".into(),
+        Kind::String => format!("value.text({most})?"),
+        Kind::Bytes => format!("value.bytes({most})?"),
+        Kind::Enum(_) => "value.try_into()?".into(),
+        Kind::Message(message) if is_only_choice(&message) => "value.message()?".into(),
+        Kind::Message(_) => "Some(value.message()?)".into(),
+        _ => "value.uint32()?".into(),
+    }
+}
+
+fn write_field(definitions: &Definitions, field: &FieldDescriptor) -> String {
+    let (number, name) = (field.number(), identifier(field.name()));
+    if definitions.size(field).is_kept {
+        return format!("if !self.{name}.0.is_empty() {{ to.message({number}, &self.{name}); }}");
+    }
+    match field.kind() {
+        Kind::Bool => format!("to.number({number}, u64::from(self.{name}));"),
+        Kind::Int32 => format!("to.int32({number}, self.{name});"),
+        Kind::Uint64 => format!("to.number({number}, self.{name});"),
+        Kind::String => format!("to.text({number}, self.{name}, {});", most(definitions, field)),
+        Kind::Bytes => format!("to.bytes({number}, self.{name});"),
+        Kind::Enum(_) => format!("to.number({number}, self.{name} as u64);"),
+        Kind::Message(_) if field.is_list() => {
+            // The old definitions do not say how many.
+            let most = match definitions.size(field).items {
+                0 => String::new(),
+                most => format!(".iter().take({most})"),
+            };
+            format!("for item in self.{name}{most} {{ to.message({number}, item); }}")
+        }
+        Kind::Message(message) if is_only_choice(&message) => {
+            let unknown = path(field, &type_name(&message), "");
+            format!("if !matches!(self.{name}, {unknown}::Unknown) {{ to.message({number}, &self.{name}); }}")
+        }
+        Kind::Message(_) => format!("if let Some(message) = &self.{name} {{ to.message({number}, message); }}"),
+        _ => format!("to.number({number}, u64::from(self.{name}));"),
+    }
+}
+
+/// It has no fields, so that it is there is all it says, and it gets no type.
+fn is_empty(message: &MessageDescriptor) -> bool {
+    message.fields().len() == 0
+}
+
+/// It has a choice and nothing else, so its type is the choice.
+fn is_only_choice(message: &MessageDescriptor) -> bool {
+    message.oneofs().len() == 1 && message.fields().all(|field| field.containing_oneof().is_some())
+}
+
+fn has_lifetime(field: &FieldDescriptor) -> bool {
+    match field.kind() {
+        Kind::String | Kind::Bytes => true,
+        Kind::Message(message) => field.is_list() || message.fields().any(|field| has_lifetime(&field)),
+        _ => false,
+    }
+}
+
+fn lifetime(message: &MessageDescriptor) -> String {
+    if message.fields().any(|field| has_lifetime(&field)) { "<'a>".into() } else { String::new() }
+}
+
+fn anonymous(life: &str) -> &str {
+    if life.is_empty() { "" } else { "<'_>" }
+}
+
+/// `PB_Storage` is `storage`.
+fn module(package: &str) -> String {
+    package.trim_start_matches("PB_").to_lowercase()
+}
+
+fn prefix(field: &FieldDescriptor, package: &str) -> String {
+    let own = field.parent_message();
+    if own.package_name() == package { String::new() } else { format!("{}::", module(package)) }
+}
+
+fn path(field: &FieldDescriptor, name: &str, life: &str) -> String {
+    let package = message_of(field).map(|message| message.package_name().to_owned()).unwrap_or_default();
+    format!("{}{name}{life}", prefix(field, &package))
+}
+
+fn type_name(message: &MessageDescriptor) -> String {
+    match message.parent_message() {
+        Some(parent) => nested_name(&type_name(&parent), message.name()),
+        None => message.name().to_owned(),
+    }
+}
+
+fn enum_name(kind: &EnumDescriptor) -> String {
+    match kind.parent_message() {
+        Some(parent) => nested_name(&type_name(&parent), kind.name()),
+        None => kind.name().to_owned(),
+    }
+}
+
+/// `Job.State` is `JobState`, and `File.FileType` is `FileType`.
+fn nested_name(parent: &str, name: &str) -> String {
+    if name.starts_with(parent) { name.to_owned() } else { format!("{parent}{name}") }
+}
+
+/// `tag_read`, `APP_CLOSED` and `StageMissing` are `TagRead`, `AppClosed` and `StageMissing`.
+fn pascal(name: &str) -> String {
+    let word = |word: &str| {
+        let is_shouted = !word.chars().any(|letter| letter.is_lowercase());
+        let mut letters = word.chars();
+        let first = letters.next().map(|letter| letter.to_ascii_uppercase());
+        let rest = letters.as_str();
+        first
+            .into_iter()
+            .chain(if is_shouted { rest.to_lowercase() } else { rest.to_owned() }.chars())
+            .collect::<String>()
+    };
+    name.split('_').map(word).collect()
+}
+
+fn identifier(name: &str) -> String {
+    if name == "type" { "r#type".into() } else { name.to_owned() }
+}
+
+fn documentation(text: &str) -> String {
+    text.lines().fold(String::new(), |lines, line| lines + format!("/// {line}").trim_end() + "\n")
+}

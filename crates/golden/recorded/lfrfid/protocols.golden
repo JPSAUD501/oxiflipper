@@ -1,0 +1,177 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[EM4100]
+manufacturer: EM-Micro
+bytes: 5
+ask: true
+psk: true
+rereads: 3
+
+[EM4100/32]
+manufacturer: EM-Micro
+bytes: 5
+ask: true
+psk: true
+rereads: 3
+
+[EM4100/16]
+manufacturer: EM-Micro
+bytes: 5
+ask: true
+psk: true
+rereads: 3
+
+[Electra]
+manufacturer: Electra
+bytes: 8
+ask: true
+psk: true
+rereads: 3
+
+[H10301]
+manufacturer: HID
+bytes: 3
+ask: true
+psk: false
+rereads: 3
+
+[Idteck]
+manufacturer: IDTECK
+bytes: 8
+ask: false
+psk: true
+rereads: 6
+
+[Indala26]
+manufacturer: Motorola
+bytes: 4
+ask: false
+psk: true
+rereads: 6
+
+[IoProxXSF]
+manufacturer: Kantech
+bytes: 4
+ask: true
+psk: false
+rereads: 3
+
+[AWID]
+manufacturer: AWID
+bytes: 9
+ask: true
+psk: false
+rereads: 3
+
+[FDX-A]
+manufacturer: FECAVA
+bytes: 5
+ask: true
+psk: false
+rereads: 3
+
+[FDX-B]
+manufacturer: ISO
+bytes: 11
+ask: true
+psk: false
+rereads: 3
+
+[HIDProx]
+manufacturer: Generic
+bytes: 6
+ask: true
+psk: false
+rereads: 6
+
+[HIDExt]
+manufacturer: Generic
+bytes: 12
+ask: true
+psk: false
+rereads: 3
+
+[Pyramid]
+manufacturer: Farpointe
+bytes: 4
+ask: true
+psk: false
+rereads: 3
+
+[Viking]
+manufacturer: Viking
+bytes: 4
+ask: true
+psk: false
+rereads: 3
+
+[Jablotron]
+manufacturer: Jablotron
+bytes: 5
+ask: true
+psk: false
+rereads: 3
+
+[Paradox]
+manufacturer: Paradox
+bytes: 6
+ask: true
+psk: false
+rereads: 3
+
+[PAC/Stanley]
+manufacturer: N/A
+bytes: 4
+ask: true
+psk: false
+rereads: 3
+
+[Keri]
+manufacturer: Keri
+bytes: 4
+ask: false
+psk: true
+rereads: 6
+
+[Gallagher]
+manufacturer: Gallagher
+bytes: 8
+ask: true
+psk: false
+rereads: 3
+
+[Nexwatch]
+manufacturer: Honeywell
+bytes: 8
+ask: false
+psk: true
+rereads: 6
+
+[Radio Key]
+manufacturer: Securakey
+bytes: 6
+ask: true
+psk: false
+rereads: 3
+
+[GProxII]
+manufacturer: Guardall
+bytes: 12
+ask: true
+psk: false
+rereads: 3
+
+[Noralsy]
+manufacturer: Noralsy
+bytes: 12
+ask: true
+psk: false
+rereads: 3
+
+[InstaFob]
+manufacturer: Hillman Group
+bytes: 8
+ask: true
+psk: false
+rereads: 3

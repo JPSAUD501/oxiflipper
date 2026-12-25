@@ -1,0 +1,55 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[with comments, as old firmware wrote it]
+file: "Filetype: Flipper RFID key\nVersion: 1\n# Key type can be EM4100, H10301 or I40134\nKey type: EM4100\n# Data size for EM4100 is 5, for H10301 is 3, for I40134 is 3\nData: 01 23 45 67 89\n"
+card: EM4100 0123456789
+saved: "Filetype: Flipper RFID key\nVersion: 1\nKey type: EM4100\nData: 01 23 45 67 89\n"
+
+[a name with a space]
+file: "Filetype: Flipper RFID key\nVersion: 1\nKey type: Radio Key\nData: 00 01 02 03 04 05\n"
+card: Radio_Key 000102030405
+saved: "Filetype: Flipper RFID key\nVersion: 1\nKey type: Radio Key\nData: 00 01 02 03 04 05\n"
+
+[the old name of Indala26]
+file: "Filetype: Flipper RFID key\nVersion: 1\nKey type: I40134\nData: 0A 12 34\n"
+card: Indala26 6F010430
+saved: "Filetype: Flipper RFID key\nVersion: 1\nKey type: Indala26\nData: 6F 01 04 30\n"
+
+[the old name of Indala26, with other parities]
+file: "Filetype: Flipper RFID key\nVersion: 1\nKey type: I40134\nData: FF 00 01\n"
+card: Indala26 029388C8
+saved: "Filetype: Flipper RFID key\nVersion: 1\nKey type: Indala26\nData: 02 93 88 C8\n"
+
+[a type that nobody knows]
+file: "Filetype: Flipper RFID key\nVersion: 1\nKey type: EM5000\nData: 01 02 03 04 05\n"
+card: none
+
+[a type in lower case]
+file: "Filetype: Flipper RFID key\nVersion: 1\nKey type: em4100\nData: 01 02 03 04 05\n"
+card: none
+
+[too little data]
+file: "Filetype: Flipper RFID key\nVersion: 1\nKey type: EM4100\nData: 01 02 03 04\n"
+card: none
+
+[too much data]
+file: "Filetype: Flipper RFID key\nVersion: 1\nKey type: EM4100\nData: 01 02 03 04 05 06\n"
+card: EM4100 0102030405
+saved: "Filetype: Flipper RFID key\nVersion: 1\nKey type: EM4100\nData: 01 02 03 04 05\n"
+
+[another version]
+file: "Filetype: Flipper RFID key\nVersion: 2\n# Key type can be EM4100, H10301 or I40134\nKey type: EM4100\n# Data size for EM4100 is 5, for H10301 is 3, for I40134 is 3\nData: 01 23 45 67 89\n"
+card: none
+
+[another type of file]
+file: "Filetype: Flipper iButton key\nVersion: 1\n# Key type can be EM4100, H10301 or I40134\nKey type: EM4100\n# Data size for EM4100 is 5, for H10301 is 3, for I40134 is 3\nData: 01 23 45 67 89\n"
+card: none
+
+[the data before the type]
+file: "Filetype: Flipper RFID key\nVersion: 1\nData: 01 02 03 04 05\nKey type: EM4100\n"
+card: none
+
+[an empty file]
+file: ""
+card: none

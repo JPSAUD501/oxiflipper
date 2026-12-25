@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Stands in for the hardware layer. A library that calls something else of it does not compile, and that is wanted: each
+// call has to be looked at.
+#pragma once
+
+#include <furi_hal_crypto.h>
+#include <furi_hal_infrared.h>
+#include <furi_hal_random.h>
+#include <furi_hal_rtc.h>
+#include <furi_hal_subghz.h>

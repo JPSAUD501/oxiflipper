@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-link"
+description = "Who acts on a Flipper from outside, what they may do and what they did, with no knowledge of the hardware"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-protocol.workspace = true
+
+[dev-dependencies]
+oxiflipper-client.workspace = true
+prost = "0.14.6"
+serde_json = "1"
+
+[lints]
+workspace = true

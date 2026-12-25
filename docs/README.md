@@ -5,6 +5,7 @@ Start with [AGENTS.md](../AGENTS.md), which has the rules, the checks and what t
 - [Parity](product/parity.md): what there is to build, and when it counts as done.
 - [Architecture](architecture/overview.md): the crates, the boundary between them, and the decisions behind it.
 - [Hardware](architecture/hardware.md): pins, buses, memory, traps and recovery.
+- [Agents](architecture/agents.md): how agents, phones and computers talk to the device, and what they may do.
 - [Interface](design/interface.md): how a screen looks, behaves and speaks.
 - [Brand](design/brand.md): the name, the mark, the colors.
 

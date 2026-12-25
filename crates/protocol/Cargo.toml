@@ -1,0 +1,11 @@
+[package]
+name = "oxiflipper-protocol"
+description = "What travels between a Flipper and a computer, a phone or an agent, with no knowledge of the hardware"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
