@@ -26,7 +26,7 @@ pub use capture::{Edges, Heard, Inbox};
 pub use plan::{Entry, Plan};
 pub use queue::{Progress, Queue};
 pub use waves::{Tick, Waves, Width};
-pub use wire::{Action, Hold, Key, Responder, Slot};
+pub use wire::{Action, Hold, Key, Responder, Slot, Step};
 
 /// How fast the core and both timers count.
 pub const CLOCK: u32 = 64_000_000;

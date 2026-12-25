@@ -2,7 +2,7 @@
 
 //! The microseconds of a 1-Wire bus, which one side pulls low and both let go.
 
-use core::ops::Range;
+use crate::PER_MICRO;
 
 /// What whoever asks does to the wire: pull it low for some time, and then leave it alone. One bit is one of these, and
 /// so is a reset. All of it is in microseconds.
@@ -16,21 +16,36 @@ pub struct Slot {
     pub rest: u32,
 }
 
+/// One thing that a slot does to the wire.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Step {
+    Pull,
+    LetGo,
+    Look,
+}
+
 impl Slot {
     /// The longest that no interrupt may come. It is the limit for all of the firmware.
     pub const ALONE: u32 = 20;
 
-    /// When no interrupt may come, counted from the start.
+    /// What to do, and when, counted from the first of them.
+    pub fn steps(self) -> impl Iterator<Item = (u32, Step)> {
+        let pull = (self.low > 0).then_some([(0, Step::Pull), (self.low, Step::LetGo)]);
+        let look = self.look.map(|look| (self.low + look, Step::Look));
+        pull.into_iter().flatten().chain(look)
+    }
+
+    /// From when on no interrupt may come until the last step is done, if there is any such time.
     ///
     /// The low of a one has to be exact, and so has the look. A longer low has room for an interrupt or two, and so has
     /// the time before a look that comes late, as the one after a reset.
-    pub const fn alone(&self) -> Range<u32> {
+    pub const fn alone(&self) -> Option<u32> {
         let end = match self.look {
             Some(look) => self.low + look,
             None if self.low <= Self::ALONE => self.low,
-            None => 0,
+            None => return None,
         };
-        end.saturating_sub(Self::ALONE)..end
+        Some(end.saturating_sub(Self::ALONE))
     }
 }
 
@@ -61,6 +76,16 @@ pub enum Action {
     LetGo,
 }
 
+impl<K: Key + ?Sized> Key for &mut K {
+    fn answer(&self) -> Option<u32> {
+        (**self).answer()
+    }
+
+    fn rose(&mut self, low: u32) -> Option<Hold> {
+        (**self).rose(low)
+    }
+}
+
 /// Is a key on a wire, in the interrupts of an edge and of an alarm.
 #[derive(Debug)]
 pub struct Responder<K> {
@@ -83,20 +108,20 @@ impl<K: Key> Responder<K> {
         &mut self.key
     }
 
-    /// The wire rose or fell, and this is where it is now. The time is in microseconds, and goes around.
+    /// The wire rose or fell, and this is where it is now. The time is in beats of the clock, and goes around.
     ///
     /// Two edges can be so close that there is one interrupt for both. Then the wire is where it was before, and there
     /// was a short pulse that is over.
     pub fn moved(&mut self, is_high: bool, now: u32) -> Action {
         match (self.fell.take(), is_high) {
-            (Some(fell), true) => self.rose(now.wrapping_sub(fell)),
+            (Some(fell), true) => self.rose(now.wrapping_sub(fell) / PER_MICRO),
             (None, false) => self.fall(now),
             (None, true) => match self.answer {
                 // The reader let go already, and has yet to look.
                 Some(_) => self.fall(now),
                 None => self.rose(1),
             },
-            (Some(fell), false) => match self.rose(now.wrapping_sub(fell)) {
+            (Some(fell), false) => match self.rose(now.wrapping_sub(fell) / PER_MICRO) {
                 Action::None => self.fall(now),
                 // A reader that pulls the wire before the key said that it is there does not wait for it.
                 _ => {
