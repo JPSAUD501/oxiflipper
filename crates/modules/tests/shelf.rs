@@ -5,6 +5,8 @@ use std::ops::Range;
 use oxiflipper_modules::Shelf;
 use proptest::prelude::*;
 
+/// It does not start at a multiple of everything.
+const START: usize = 1004;
 const SIZE: usize = 100;
 
 #[derive(Clone, Debug)]
@@ -25,7 +27,7 @@ proptest! {
     /// end all of it is one piece again.
     #[test]
     fn nothing_is_shared_or_lost(steps in prop::collection::vec(any_do(), 0..60)) {
-        let mut shelf = Shelf::<8>::new(SIZE);
+        let mut shelf = Shelf::<8>::new(START..START + SIZE);
         let mut held: Vec<Range<usize>> = Vec::new();
         for step in steps {
             match step {
@@ -35,7 +37,7 @@ proptest! {
                         let wanted = start..start + size;
                         held.iter().all(|other| wanted.end <= other.start || other.end <= wanted.start)
                     };
-                    let lowest = (0..=SIZE - size).step_by(align).find(|start| is_free(*start));
+                    let lowest = (START..=START + SIZE - size).find(|start| start % align == 0 && is_free(*start));
                     let lowest = lowest.filter(|_| held.len() < 8).map(|start| start..start + size);
                     prop_assert_eq!(shelf.take(size, align), lowest.clone());
                     held.extend(lowest);
@@ -46,6 +48,6 @@ proptest! {
             prop_assert_eq!(shelf.free(), SIZE - held.iter().map(Range::len).sum::<usize>());
         }
         held.iter().for_each(|range| shelf.give_back(range));
-        prop_assert_eq!(shelf.take(SIZE, 1), Some(0..SIZE));
+        prop_assert_eq!(shelf.take(SIZE, 1), Some(START..START + SIZE));
     }
 }

@@ -63,7 +63,7 @@ impl Arena {
         // It is no part of the program, so the compiler knows of nothing that is there.
         let start = NonNull::new(ptr::with_exposed_provenance_mut(start))?;
         let is_first = !IS_TAKEN.swap(true, Ordering::Relaxed);
-        is_first.then(|| Self { start, shelf: RefCell::new(Shelf::new(end - start.addr().get())) })
+        is_first.then(|| Self { start, shelf: RefCell::new(Shelf::new(start.addr().get()..end)) })
     }
 
     /// None when there is no gap for it.
@@ -98,8 +98,9 @@ impl Arena {
 
 impl Block<'_> {
     pub fn start(&self) -> NonNull<u8> {
+        let start = self.arena.start;
         // SAFETY: the shelf only gives out what is in the arena.
-        unsafe { self.arena.start.add(self.range.start) }
+        unsafe { start.add(self.range.start - start.addr().get()) }
     }
 
     fn bytes(&mut self) -> &mut [u8] {
