@@ -342,8 +342,9 @@ with what we do instead.
 
 - **A module that is refused a session hears nothing.** The module gives up after a quarter of a second, calls again, and
   asks the same, for ever. See `a session that is refused`. The protocol has a status for it.
-- **It confirms what the session did not take.** With the inbox of the session full, the rest is lost, and the module was
-  told that it arrived: `a session that takes no more`.
+- **It confirms what the session did not take.** With the inbox of the session full, it hears nothing for a quarter of a
+  second. Then the connection is over and the rest is lost, and the module was told that it arrived: `a session that takes
+  no more`.
 - **A status that crosses with the end of a session breaks the connection.** The module confirms the last message, and has
   just asked to close: `a status comes when its session is closed`.
 - **In the middle of a frame it hears neither noise nor silence.** `expansion_worker_receive_callback` gives what came

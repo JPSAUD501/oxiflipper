@@ -11,7 +11,7 @@ use oxiflipper_golden::{Case, open};
 use crate::flipper::{Did, Flipper, Sessions};
 
 /// Momentum opens the port as fast as it can, and the times are counted from there. Ours waits until the call is over.
-const CALL: u64 = 2;
+const CALL: u64 = 3;
 
 /// One that takes what it has room for, and says what the case tells it to.
 struct Scripted {
@@ -217,8 +217,8 @@ fn stops_in_content(bytes: &[u8]) -> bool {
 const DIFFERENT: &[(&str, &[&str], End, u64)] = &[
     // It just stops answering, and the module calls again for ever. A module that is told can do something else.
     ("a session that is refused", &["36 out 020103", "141 out 0101"], End::Silent, 391),
-    // It confirms what it could not hand on yet, and loses it.
-    ("a session that takes no more", &["296 close"], End::SessionStuck, 296),
+    // It loses what the session does not take in a quarter of a second, and hears nothing meanwhile. Here it waits.
+    ("a session that takes no more", &["246 out 0101", "496 close"], End::Silent, 496),
     // The module confirms a message and closes the session, and both cross on the line. That is nobody's mistake.
     ("a status comes when its session is closed", &["52 out 0101"], End::Silent, 302),
 ];

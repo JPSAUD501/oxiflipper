@@ -7,8 +7,8 @@ use crate::steps::Steps;
 use crate::talk::Talk;
 use crate::{FIRST_SPEED, SILENCE};
 
-/// Nothing may be said for this long after the speed changed, in milliseconds.
-const SETTLES: u64 = 25;
+/// Nothing may be said for 25 milliseconds after the speed changed. Of 26 on the clock, 25 are whole.
+const SETTLES: u64 = 26;
 /// After this much silence the module says that it is still there. The Video Game Module does it after 200 too.
 const BEATS: u64 = 200;
 /// A Flipper takes a quarter of a second to notice that something went wrong, and hears no call before.
@@ -132,7 +132,7 @@ impl Module {
             if matches!(self.state, State::Resting(_)) {
                 return bytes.len();
             }
-            if !self.steps.is_empty() || self.is_calling || self.talk.is_full() || self.port_speed != Some(self.speed) {
+            if !self.steps.is_empty() || self.is_calling || self.port_speed != Some(self.speed) {
                 return place;
             }
             self.since = now;
@@ -172,7 +172,7 @@ impl Module {
             self.since = now;
             return Some(ModuleOrder::Call);
         }
-        if self.state != State::Open || self.awaited.is_some() || self.talk.is_full() {
+        if self.state != State::Open || self.awaited.is_some() {
             return None;
         }
         let data = self.talk.next(now)?;
@@ -202,7 +202,6 @@ impl Module {
     pub fn wakes_at(&self) -> Option<u64> {
         match self.state {
             State::Resting(until) | State::Settling(until) => Some(until),
-            _ if self.talk.is_full() => None,
             _ => Some(self.since + self.patience()),
         }
     }
@@ -263,8 +262,8 @@ impl Module {
                     self.lose(Lost::Refused, now);
                 }
             }
-            (State::Open, Frame::Data(data)) => {
-                if self.talk.hear(data) {
+            (State::Open, Frame::Data(data)) if !self.talk.is_owed() => {
+                if self.talk.hear(&data) {
                     self.steps.push(Step::Status(Status::Done));
                 }
             }

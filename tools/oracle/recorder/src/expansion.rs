@@ -207,6 +207,15 @@ fn named() -> Vec<(&'static str, Talk)> {
             let talk = Talk::open().say(&message(&long[..5])).after(100).say(&message(&long[..90]));
             talk.after(100).status(0).after(240).status(0).after(240).status(0)
         }),
+        ("two messages in the same moment", {
+            let talk = Talk::open().say(&message(&long[..5])).say(&message(&long[..90]));
+            (0..3).fold(talk, |talk, _| talk.after(2).status(0)).after(100).beat()
+        }),
+        ("the module says something while a long message goes out", {
+            let talk = Talk::open().say(&message(&long)).data(&message(&long[..5]));
+            let talk = talk.after(2).status(0).data(&message(&long[..70])[..64]).after(2);
+            (0..3).fold(talk.data(&message(&long[..70])[64..]), |talk, _| talk.after(2).status(0)).after(100).beat()
+        }),
         ("a message that is not confirmed, and nothing more to say", {
             let talk = Talk::open().say(&message(&long[..5]));
             (0..4).fold(talk, |talk, _| talk.after(200).beat())
@@ -241,7 +250,10 @@ fn named() -> Vec<(&'static str, Talk)> {
         ("a session that is refused", Talk { session: Some(Session::Refused), ..Talk::open().after(100).beat() }),
         (
             "a session that takes no more",
-            Talk { session: Some(Session::Takes(40)), ..Talk::open().data(&long[..30]).after(5).data(&long[..30]) },
+            Talk {
+                session: Some(Session::Takes(40)),
+                ..Talk::open().data(&long[..30]).after(5).data(&long[..30]).after(200).beat()
+            },
         ),
     ]
 }
@@ -274,11 +286,19 @@ fn made_up(chance: &mut Chance) -> Talk {
             (true, 4..=6) => {
                 let length = chance.one_of(&[1, 3, 62, 63, 64, 130]);
                 let message = message(&chance.bytes(length));
-                let parts = message.len().div_ceil(64);
+                let mut parts = message.len().div_ceil(64);
                 let mut talk = talk.say(&message);
+                if chance.is_one_in(4) {
+                    talk = talk.say(&message);
+                    parts *= 2;
+                }
                 // The last one can go without an answer, as long as nothing more is said.
                 for _ in 0..parts - usize::from(chance.is_one_in(6)) {
-                    talk = talk.after(1 + chance.below(40) as u64).status(0);
+                    talk = talk.after(1 + chance.below(40) as u64);
+                    if chance.is_one_in(4) {
+                        talk = talk.data(&message[..message.len().min(64)]).after(chance.below(2) as u64);
+                    }
+                    talk = talk.status(0);
                 }
                 talk
             }
