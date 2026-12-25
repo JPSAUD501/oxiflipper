@@ -1880,6 +1880,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-avr"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-badusb"
 version = "0.1.0"
 dependencies = [
@@ -2307,6 +2315,13 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-flash-chips"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
 ]
 
 [[package]]
