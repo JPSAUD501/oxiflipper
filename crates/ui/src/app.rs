@@ -145,11 +145,15 @@ pub struct Nature {
     /// it: the switch of a right, the row that takes away a pairing. A program that presses them is refused, and can still
     /// go to another row. A question of [`Says::Asking`] is that anyway.
     pub is_only_for_person: bool,
+    /// The person leaves this open and does something else, such as to log in at a computer, so the device does not lock
+    /// by itself. Unlike work that is awaited, it keeps no light on.
+    pub stays_open: bool,
 }
 
 impl Nature {
     /// Nothing goes on, and it stays until the person leaves.
-    pub const STILL: Self = Self { says: Says::Nothing, end: None, is_awaited: false, is_only_for_person: false };
+    pub const STILL: Self =
+        Self { says: Says::Nothing, end: None, is_awaited: false, is_only_for_person: false, stays_open: false };
 
     pub(crate) fn pattern(self) -> Option<Pattern> {
         match self.says {

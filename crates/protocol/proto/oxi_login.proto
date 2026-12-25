@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// The Flipper as a key to log in on sites, by the cable.
+syntax = "proto3";
+package oxi;
+
+import "oxi_options.proto";
+
+// Says what the login key does right now: whether a computer is there, which site waits for the person and what is wrong
+// with the key. Only the person says yes to a site, with a key of the Flipper.
+message LoginRead {
+  option (operation) = {effect: READS, tool: LOOK, is_planned: true};
+}
+
+// Opens the login key on the Flipper, so that a computer at its cable finds it. It does not take the cable from a program
+// that uses it, and says yes to no site: tell the person to look at the Flipper when a site asks.
+message LoginOpen {
+  option (operation) = {effect: LISTENS, tool: LISTEN, is_planned: true};
+}
+
+message LoginResult {
+  enum State {
+    // The login key is not open, so no computer finds it.
+    CLOSED = 0;
+    OPENING = 1;
+    // It waits for a computer.
+    NO_COMPUTER = 2;
+    // A computer is there, and nobody asks.
+    READY = 3;
+    // A site waits for the person, who has to press OK on the Flipper.
+    ASKS = 4;
+    // Something else uses the cable, and only the person can take it.
+    IN_USE = 5;
+    // The person has to make a key first, on the Flipper.
+    NO_KEY = 6;
+    // The key cannot be used. `trouble` says why.
+    BROKEN = 7;
+  }
+  enum Trouble {
+    NONE = 0;
+    // The file of the key is damaged.
+    DAMAGED = 1;
+    // Another Flipper made this key, and it only works there.
+    OTHER_FLIPPER = 2;
+    // It signed as often as it can.
+    USED_UP = 3;
+    // The chip gave an error.
+    CHIP = 4;
+    NO_CARD = 5;
+    CARD_NOT_READ = 6;
+    CARD_FULL = 7;
+    // Nothing can be saved on the card.
+    CARD_LOCKED = 8;
+  }
+  enum Wants {
+    NOTHING = 0;
+    TO_LOG_IN = 1;
+    TO_ADD_THIS_KEY = 2;
+    // Only a press of OK, with nothing for a site.
+    A_TOUCH = 3;
+  }
+  enum Certificate {
+    // Made by this Flipper, a new one for each site.
+    OWN = 0;
+    // The one on the card.
+    FROM_CARD = 1;
+    // The one on the card does not open, so it is as with OWN.
+    FROM_CARD_BROKEN = 2;
+  }
+
+  State state = 1;
+  Trouble trouble = 2;
+  Wants wants = 3;
+  // Who asks: the address of the site, or a number that is always the same for a site that the Flipper does not know.
+  string site = 4 [(size) = {bytes: 32}];
+  // How long the question is there.
+  uint32 asked_ago_ms = 5;
+  // How often the key logged in until now.
+  uint32 logins = 6;
+  Certificate certificate = 7;
+  // The last day that the certificate on the card is good for: 2031-12-12.
+  string certificate_until = 8 [(size) = {bytes: 10}];
+}

@@ -1551,6 +1551,159 @@ pub mod oxi {
         }
     }
 
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LoginResult<'a> {
+        pub state: LoginResultState,
+        pub trouble: LoginResultTrouble,
+        pub wants: LoginResultWants,
+        /// Who asks: the address of the site, or a number that is always the same for a site that the Flipper does not know.
+        pub site: &'a str,
+        /// How long the question is there.
+        pub asked_ago_ms: u32,
+        /// How often the key logged in until now.
+        pub logins: u32,
+        pub certificate: LoginResultCertificate,
+        /// The last day that the certificate on the card is good for: 2031-12-12.
+        pub certificate_until: &'a str,
+    }
+
+    impl Write for LoginResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.state as u64);
+            to.number(2, self.trouble as u64);
+            to.number(3, self.wants as u64);
+            to.text(4, self.site, 32);
+            to.number(5, u64::from(self.asked_ago_ms));
+            to.number(6, u64::from(self.logins));
+            to.number(7, self.certificate as u64);
+            to.text(8, self.certificate_until, 10);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum LoginResultState {
+        /// The login key is not open, so no computer finds it.
+        #[default]
+        Closed = 0,
+        Opening = 1,
+        /// It waits for a computer.
+        NoComputer = 2,
+        /// A computer is there, and nobody asks.
+        Ready = 3,
+        /// A site waits for the person, who has to press OK on the Flipper.
+        Asks = 4,
+        /// Something else uses the cable, and only the person can take it.
+        InUse = 5,
+        /// The person has to make a key first, on the Flipper.
+        NoKey = 6,
+        /// The key cannot be used. `trouble` says why.
+        Broken = 7,
+    }
+
+    impl TryFrom<Value<'_>> for LoginResultState {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Closed,
+                1 => Self::Opening,
+                2 => Self::NoComputer,
+                3 => Self::Ready,
+                4 => Self::Asks,
+                5 => Self::InUse,
+                6 => Self::NoKey,
+                7 => Self::Broken,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum LoginResultTrouble {
+        #[default]
+        None = 0,
+        /// The file of the key is damaged.
+        Damaged = 1,
+        /// Another Flipper made this key, and it only works there.
+        OtherFlipper = 2,
+        /// It signed as often as it can.
+        UsedUp = 3,
+        /// The chip gave an error.
+        Chip = 4,
+        NoCard = 5,
+        CardNotRead = 6,
+        CardFull = 7,
+        /// Nothing can be saved on the card.
+        CardLocked = 8,
+    }
+
+    impl TryFrom<Value<'_>> for LoginResultTrouble {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Damaged,
+                2 => Self::OtherFlipper,
+                3 => Self::UsedUp,
+                4 => Self::Chip,
+                5 => Self::NoCard,
+                6 => Self::CardNotRead,
+                7 => Self::CardFull,
+                8 => Self::CardLocked,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum LoginResultWants {
+        #[default]
+        Nothing = 0,
+        ToLogIn = 1,
+        ToAddThisKey = 2,
+        /// Only a press of OK, with nothing for a site.
+        ATouch = 3,
+    }
+
+    impl TryFrom<Value<'_>> for LoginResultWants {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Nothing,
+                1 => Self::ToLogIn,
+                2 => Self::ToAddThisKey,
+                3 => Self::ATouch,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum LoginResultCertificate {
+        /// Made by this Flipper, a new one for each site.
+        #[default]
+        Own = 0,
+        /// The one on the card.
+        FromCard = 1,
+        /// The one on the card does not open, so it is as with OWN.
+        FromCardBroken = 2,
+    }
+
+    impl TryFrom<Value<'_>> for LoginResultCertificate {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Own,
+                1 => Self::FromCard,
+                2 => Self::FromCardBroken,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
     /// Words on the screen.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Text<'a> {
@@ -2093,6 +2246,8 @@ pub mod oxi {
         TagRead(TagRead),
         SignalSend(SignalSend<'a>),
         CardFormat(CardFormat),
+        LoginRead,
+        LoginOpen,
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -2122,6 +2277,14 @@ pub mod oxi {
                 13 => Self::TagRead(value.message()?),
                 14 => Self::SignalSend(value.message()?),
                 15 => Self::CardFormat(value.message()?),
+                16 => {
+                    value.nothing()?;
+                    Self::LoginRead
+                }
+                17 => {
+                    value.nothing()?;
+                    Self::LoginOpen
+                }
                 _ => return Ok(()),
             };
             Ok(())
@@ -2146,6 +2309,8 @@ pub mod oxi {
         ScreenImage(ScreenImageResult<'a>),
         ScreenChoose(Screen<'a>),
         ScreenPress(Screen<'a>),
+        LoginRead(LoginResult<'a>),
+        LoginOpen(LoginResult<'a>),
         Problem(Problem),
         Job(Job<'a>),
     }
@@ -2166,6 +2331,8 @@ pub mod oxi {
                 Self::ScreenImage(message) => (10, message),
                 Self::ScreenChoose(message) => (11, message),
                 Self::ScreenPress(message) => (12, message),
+                Self::LoginRead(message) => (16, message),
+                Self::LoginOpen(message) => (17, message),
                 Self::Problem(message) => (100, message),
                 Self::Job(message) => (101, message),
             };
@@ -2754,6 +2921,8 @@ pub mod oxi {
         TagRead,
         SignalSend,
         CardFormat,
+        LoginRead,
+        LoginOpen,
     }
 
     impl Operation {
@@ -2775,6 +2944,8 @@ pub mod oxi {
                 Self::TagRead => "tag.read",
                 Self::SignalSend => "signal.send",
                 Self::CardFormat => "card.format",
+                Self::LoginRead => "login.read",
+                Self::LoginOpen => "login.open",
             }
         }
 
@@ -2786,8 +2957,9 @@ pub mod oxi {
                 | Self::EventsLeave
                 | Self::HistoryRead
                 | Self::ScreenLook
-                | Self::ScreenImage => Effect::Reads,
-                Self::TagRead => Effect::Listens,
+                | Self::ScreenImage
+                | Self::LoginRead => Effect::Reads,
+                Self::TagRead | Self::LoginOpen => Effect::Listens,
                 Self::JobStop => Effect::Changes,
                 Self::CardFormat => Effect::Replaces,
                 Self::ScreenChoose | Self::ScreenPress | Self::SignalSend => Effect::Sends,
@@ -2829,6 +3001,8 @@ pub mod oxi {
                 Self::TagRead(_) => Operation::TagRead,
                 Self::SignalSend(_) => Operation::SignalSend,
                 Self::CardFormat(_) => Operation::CardFormat,
+                Self::LoginRead => Operation::LoginRead,
+                Self::LoginOpen => Operation::LoginOpen,
             })
         }
 

@@ -39,6 +39,8 @@ pub enum Area {
     Screen,
     Tags,
     Signals,
+    /// The key to log in on a computer.
+    Login,
 }
 
 /// The areas that this device has.
@@ -160,6 +162,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::TagRead(_) => Area::Tags,
         Request::SignalSend(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
+        Request::LoginRead | Request::LoginOpen => Area::Login,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

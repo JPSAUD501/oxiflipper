@@ -97,7 +97,11 @@ A question of a pairing, a battery that is almost empty and an alarm come over a
 
 **An operation that no program ever does alone** says `needs_yes` in the `.proto` files, and one guest says that it is the question for it. `Shell::come_for` lets that come, and `Shell::ask` takes the `Yes` that it gave, for that operation and no other. The link does not do this yet, so such an operation is still planned.
 
-**A work that wants to send while it runs,** as a script does, asks with `Shell::lets`. When that says `NotYet`, the work tells its screen, which becomes a question with the same `work`, and says what the person answered with `around.lets`. The work asks again and has its `Permit`, or a no.
+**A work that wants to send while it runs,** as a script does, asks with `Shell::lets`. When that says `NotYet`, the work tells its screen, which becomes a question with the same `work`, and says what the person answered with `around.lets`. The work asks again and has its `Permit`, or a no. A yes counts once. That one yes is enough for the rest of a script is only so for sending, where the setting for programs is to ask once.
+
+**A work that asks about several things, one after the other,** as a login key does for each site, needs more: the next question may be on its way to the screen as the person answers the one before. It goes by [`Asking`](../../crates/ports/src/asking.rs), which takes an answer only once the screen has the last question. Whoever has the screen says there with `seen` that it told the shell of a question, and while `is_open` it asks `Shell::lets` and gives what comes.
+
+**A screen that the person leaves open to use something else** says `stays_open` in its `Nature`: a login key waits for a site on the computer. The device does not lock by itself there, and the display goes dark as usual.
 
 ## An area on the card
 

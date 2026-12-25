@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What a job may ask of the device: to hear pulses, to read and keep files, to wait, and to send.
+//! What a job may ask of the device: to hear pulses, to read and keep files, to wait, to send, and
+//! to be a key to log in.
 //!
 //! Each port has two sides. A driver writes a trait whose functions never wait: they answer, or say that they will wake
 //! the one who asked. A job uses a small type with `async` calls over a reference to that trait, such as [`Files`] over
@@ -15,19 +16,23 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod asking;
 mod card;
 mod clock;
 mod ear;
 mod emitter;
+mod key_cable;
 mod person;
 mod settings;
 mod stop;
 mod waker;
 
+pub use asking::Asking;
 pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Saving, Slot, serve};
 pub use clock::Clock;
 pub use ear::{Ear, Heard, Listening};
 pub use emitter::{Emitter, Late, Permit, Sender, Unsent};
+pub use key_cable::{KeyCable, NoComputer, Plugged, User};
 pub use person::{Battery, Charge, Person, Random};
 pub use settings::{Settings, Store, Stored, Unkept};
 pub use stop::{Stop, Stopped};

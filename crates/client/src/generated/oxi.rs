@@ -17,6 +17,208 @@ pub struct CardFormatResult {
     #[prost(uint32, tag = "2")]
     pub free_kilobytes_after: u32,
 }
+/// Says what the login key does right now: whether a computer is there, which site waits for the person and what is wrong
+/// with the key. Only the person says yes to a site, with a key of the Flipper.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LoginRead {}
+/// Opens the login key on the Flipper, so that a computer at its cable finds it. It does not take the cable from a program
+/// that uses it, and says yes to no site: tell the person to look at the Flipper when a site asks.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LoginOpen {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LoginResult {
+    #[prost(enumeration = "login_result::State", tag = "1")]
+    pub state: i32,
+    #[prost(enumeration = "login_result::Trouble", tag = "2")]
+    pub trouble: i32,
+    #[prost(enumeration = "login_result::Wants", tag = "3")]
+    pub wants: i32,
+    /// Who asks: the address of the site, or a number that is always the same for a site that the Flipper does not know.
+    #[prost(string, tag = "4")]
+    pub site: ::prost::alloc::string::String,
+    /// How long the question is there.
+    #[prost(uint32, tag = "5")]
+    pub asked_ago_ms: u32,
+    /// How often the key logged in until now.
+    #[prost(uint32, tag = "6")]
+    pub logins: u32,
+    #[prost(enumeration = "login_result::Certificate", tag = "7")]
+    pub certificate: i32,
+    /// The last day that the certificate on the card is good for: 2031-12-12.
+    #[prost(string, tag = "8")]
+    pub certificate_until: ::prost::alloc::string::String,
+}
+/// Nested message and enum types in `LoginResult`.
+pub mod login_result {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum State {
+        /// The login key is not open, so no computer finds it.
+        Closed = 0,
+        Opening = 1,
+        /// It waits for a computer.
+        NoComputer = 2,
+        /// A computer is there, and nobody asks.
+        Ready = 3,
+        /// A site waits for the person, who has to press OK on the Flipper.
+        Asks = 4,
+        /// Something else uses the cable, and only the person can take it.
+        InUse = 5,
+        /// The person has to make a key first, on the Flipper.
+        NoKey = 6,
+        /// The key cannot be used. `trouble` says why.
+        Broken = 7,
+    }
+    impl State {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Closed => "CLOSED",
+                Self::Opening => "OPENING",
+                Self::NoComputer => "NO_COMPUTER",
+                Self::Ready => "READY",
+                Self::Asks => "ASKS",
+                Self::InUse => "IN_USE",
+                Self::NoKey => "NO_KEY",
+                Self::Broken => "BROKEN",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "CLOSED" => Some(Self::Closed),
+                "OPENING" => Some(Self::Opening),
+                "NO_COMPUTER" => Some(Self::NoComputer),
+                "READY" => Some(Self::Ready),
+                "ASKS" => Some(Self::Asks),
+                "IN_USE" => Some(Self::InUse),
+                "NO_KEY" => Some(Self::NoKey),
+                "BROKEN" => Some(Self::Broken),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Trouble {
+        None = 0,
+        /// The file of the key is damaged.
+        Damaged = 1,
+        /// Another Flipper made this key, and it only works there.
+        OtherFlipper = 2,
+        /// It signed as often as it can.
+        UsedUp = 3,
+        /// The chip gave an error.
+        Chip = 4,
+        NoCard = 5,
+        CardNotRead = 6,
+        CardFull = 7,
+        /// Nothing can be saved on the card.
+        CardLocked = 8,
+    }
+    impl Trouble {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::None => "NONE",
+                Self::Damaged => "DAMAGED",
+                Self::OtherFlipper => "OTHER_FLIPPER",
+                Self::UsedUp => "USED_UP",
+                Self::Chip => "CHIP",
+                Self::NoCard => "NO_CARD",
+                Self::CardNotRead => "CARD_NOT_READ",
+                Self::CardFull => "CARD_FULL",
+                Self::CardLocked => "CARD_LOCKED",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NONE" => Some(Self::None),
+                "DAMAGED" => Some(Self::Damaged),
+                "OTHER_FLIPPER" => Some(Self::OtherFlipper),
+                "USED_UP" => Some(Self::UsedUp),
+                "CHIP" => Some(Self::Chip),
+                "NO_CARD" => Some(Self::NoCard),
+                "CARD_NOT_READ" => Some(Self::CardNotRead),
+                "CARD_FULL" => Some(Self::CardFull),
+                "CARD_LOCKED" => Some(Self::CardLocked),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Wants {
+        Nothing = 0,
+        ToLogIn = 1,
+        ToAddThisKey = 2,
+        /// Only a press of OK, with nothing for a site.
+        ATouch = 3,
+    }
+    impl Wants {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Nothing => "NOTHING",
+                Self::ToLogIn => "TO_LOG_IN",
+                Self::ToAddThisKey => "TO_ADD_THIS_KEY",
+                Self::ATouch => "A_TOUCH",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NOTHING" => Some(Self::Nothing),
+                "TO_LOG_IN" => Some(Self::ToLogIn),
+                "TO_ADD_THIS_KEY" => Some(Self::ToAddThisKey),
+                "A_TOUCH" => Some(Self::ATouch),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Certificate {
+        /// Made by this Flipper, a new one for each site.
+        Own = 0,
+        /// The one on the card.
+        FromCard = 1,
+        /// The one on the card does not open, so it is as with OWN.
+        FromCardBroken = 2,
+    }
+    impl Certificate {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Own => "OWN",
+                Self::FromCard => "FROM_CARD",
+                Self::FromCardBroken => "FROM_CARD_BROKEN",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "OWN" => Some(Self::Own),
+                "FROM_CARD" => Some(Self::FromCard),
+                "FROM_CARD_BROKEN" => Some(Self::FromCardBroken),
+                _ => None,
+            }
+        }
+    }
+}
 /// Words on the screen.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Text {
@@ -470,7 +672,7 @@ pub mod message {
 /// The name of an operation is that of its field, with a dot: `tag_read` is "tag.read".
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Request {
-    #[prost(oneof = "request::Operation", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15")]
+    #[prost(oneof = "request::Operation", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17")]
     pub operation: ::core::option::Option<request::Operation>,
 }
 /// Nested message and enum types in `Request`.
@@ -507,12 +709,16 @@ pub mod request {
         SignalSend(super::SignalSend),
         #[prost(message, tag = "15")]
         CardFormat(super::CardFormat),
+        #[prost(message, tag = "16")]
+        LoginRead(super::LoginRead),
+        #[prost(message, tag = "17")]
+        LoginOpen(super::LoginOpen),
     }
 }
 /// An answer has the name and the number of its request. A request that starts a job is answered with `job`.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Reply {
-    #[prost(oneof = "reply::Result", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 100, 101")]
+    #[prost(oneof = "reply::Result", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 17, 100, 101")]
     pub result: ::core::option::Option<reply::Result>,
 }
 /// Nested message and enum types in `Reply`.
@@ -543,6 +749,10 @@ pub mod reply {
         ScreenChoose(super::Screen),
         #[prost(message, tag = "12")]
         ScreenPress(super::Screen),
+        #[prost(message, tag = "16")]
+        LoginRead(super::LoginResult),
+        #[prost(message, tag = "17")]
+        LoginOpen(super::LoginResult),
         #[prost(message, tag = "100")]
         Problem(super::Problem),
         #[prost(message, tag = "101")]

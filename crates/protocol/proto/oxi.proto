@@ -12,6 +12,7 @@ syntax = "proto3";
 package oxi;
 
 import "oxi_card.proto";
+import "oxi_login.proto";
 import "oxi_options.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
@@ -45,6 +46,8 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
+    LoginRead login_read = 16;
+    LoginOpen login_open = 17;
   }
 }
 
@@ -63,6 +66,8 @@ message Reply {
     ScreenImageResult screen_image = 10;
     Screen screen_choose = 11;
     Screen screen_press = 12;
+    LoginResult login_read = 16;
+    LoginResult login_open = 17;
 
     Problem problem = 100;
     Job job = 101;
