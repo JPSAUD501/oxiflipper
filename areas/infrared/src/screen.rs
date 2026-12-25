@@ -2,13 +2,14 @@
 
 use oxiflipper_design::{Icon, Key, Keyboard, Line, Scroll, Text};
 use oxiflipper_infrared::Message;
+use oxiflipper_signal::Carrier;
 use oxiflipper_ui::{Both, Choice};
 
 use crate::{
     Looks, Trouble,
     button::{Button, Kind},
     words,
-    work::{Edit, NAME},
+    work::{Edit, How, Lengths, NAME},
 };
 
 pub enum Screen {
@@ -123,6 +124,8 @@ pub enum Screen {
         /// The first one, and the last that went out.
         from: u32,
         sent: u32,
+        /// The last one that a program wants.
+        to: Option<u32>,
         /// The device that it is of, when the file says it.
         model: Line,
     },
@@ -143,7 +146,7 @@ pub enum Screen {
     /// A program asked for it.
     Sending {
         what: Wanted,
-        times: u32,
+        how: How,
     },
     Sent,
     Asked(Asked),
@@ -164,10 +167,12 @@ pub enum Screen {
 
 /// What a program wants to send.
 #[derive(Clone)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the lengths in")]
 pub enum Wanted {
     /// The button of the remote that is open.
     Named(Text<NAME>),
     Message(Message),
+    Raw(Carrier, Lengths),
 }
 
 /// What a program asked for that has no other screen.
@@ -177,9 +182,13 @@ pub enum Asked {
         name: Text<NAME>,
         from: u32,
     },
+    Libraries {
+        from: u32,
+    },
     /// The button that is learned, in the remote that is open or a new one.
     Add,
-    Edit(Edit),
+    /// With the revision that the program read.
+    Edit(Edit, u32),
 }
 
 #[derive(Clone, Copy)]

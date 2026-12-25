@@ -15,9 +15,9 @@ use oxiflipper_infrared::{Decoder, Index, Message, Protocol, Raw, SILENCE};
 use oxiflipper_ports::{self as ports, Desk, Files, Late, Pin, Sender, Slot, Taken, serve};
 use oxiflipper_pretend::{Ear, Play, Tasks};
 use oxiflipper_protocol::oxi::{
-    Effect, InfraredEdit, InfraredEditChange, InfraredFacts, InfraredListen, InfraredSave, InfraredSaveResult,
-    InfraredSend, InfraredSignals, InfraredTry, InfraredTryResult, JobFound, ProblemCode, Request, ScreenContent,
-    ScreenSays, SignalSend, SignalSendResult,
+    Effect, InfraredEdit, InfraredEditChange, InfraredFacts, InfraredLibraries, InfraredLibrariesResult,
+    InfraredListen, InfraredSave, InfraredSaveResult, InfraredSend, InfraredSignals, InfraredTry, InfraredTryResult,
+    JobFound, ProblemCode, Request, ScreenContent, ScreenSays, SignalSend, SignalSendResult,
 };
 use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse};
 use oxiflipper_storage::Storage;
@@ -683,7 +683,7 @@ fn a_program_uses_the_same_remote() {
 fn facts(port: &mut Port, path: &str, button: &str, from: u32) -> (Vec<String>, u32) {
     port.ask_for(&Request::InfraredFacts(InfraredFacts { path, button, from })).expect("nothing goes on");
     port.wait(500);
-    let JobFound::InfraredFacts(InfraredSignals { rows, next }) = port.device.shell.found() else {
+    let JobFound::InfraredFacts(InfraredSignals { rows, next, .. }) = port.device.shell.found() else {
         panic!("{}", port.read())
     };
     let found = (rows.lines().map(str::to_owned).collect(), next);
@@ -741,7 +741,9 @@ fn a_program_reads_all_of_a_file_page_by_page() {
 #[test]
 fn a_program_sends_what_is_not_saved_and_tries_a_library() {
     let mut port = Port::new();
-    let send = |protocol, address| Request::InfraredSend(InfraredSend { protocol, address, command: 8, times: 2 });
+    let send = |protocol, address| {
+        Request::InfraredSend(InfraredSend { protocol, address, command: 8, times: 2, ..Default::default() })
+    };
     assert_eq!(port.ask_for(&send("NEC", 0x100)), Err(ProblemCode::Invalid), "it has more bits than NEC");
     assert_eq!(port.ask_for(&send("Nobody", 4)), Err(ProblemCode::Invalid));
     assert!(port.ask_for(&send("NEC", 4)).is_ok());
@@ -752,7 +754,7 @@ fn a_program_sends_what_is_not_saved_and_tries_a_library() {
     port.world.forget();
     port.world.put("infrared/assets/tv.ir", LIBRARY);
     let path = "/ext/infrared/assets/tv.ir";
-    let tries = Request::InfraredTry(InfraredTry { path, button: "power", from: 0 });
+    let tries = Request::InfraredTry(InfraredTry { path, button: "power", from: 0, to: 0 });
     let number = port.ask_for(&tries).expect("nothing goes on");
     port.run();
     // It is told that the TV went on.
@@ -775,6 +777,87 @@ fn a_program_sends_what_is_not_saved_and_tries_a_library() {
 }
 
 #[test]
+fn a_program_sends_timings_and_holds_a_button() {
+    let mut port = Port::new();
+    let raw = InfraredSend { timings: "9024 4512 564 20000 564", ..Default::default() };
+    port.ask_for(&Request::InfraredSend(raw)).expect("nothing goes on");
+    port.wait(1000);
+    assert_eq!(lengths(&port)[1..6], [9024, 4512, 564, 20000, 564]);
+    port.wait(2000);
+    port.world.forget();
+
+    // NEC says once which button it is, and then only that it is still down.
+    let held = InfraredSend { protocol: "NEC", address: 4, command: 8, hold: 1000, ..Default::default() };
+    port.ask_for(&Request::InfraredSend(held)).expect("nothing goes on");
+    port.wait(3000);
+    assert_eq!(port.messages(), [nec(8)]);
+    let sent: u32 = lengths(&port).iter().sum();
+    assert!((900_000..1_300_000).contains(&sent), "{sent}");
+    port.wait(2000);
+
+    let long = "500 ".repeat(225);
+    for (wrong, code) in [
+        (InfraredSend { times: 2, hold: 5, ..held }, ProblemCode::Invalid),
+        (InfraredSend { protocol: "NEC", ..raw }, ProblemCode::Invalid),
+        (InfraredSend { timings: "500 x 500", ..raw }, ProblemCode::Invalid),
+        (InfraredSend { carrier: 5, ..raw }, ProblemCode::Invalid),
+        (InfraredSend { timings: &long, ..raw }, ProblemCode::TooLong),
+    ] {
+        assert_eq!(port.ask_for(&Request::InfraredSend(wrong)), Err(code), "{wrong:?}");
+    }
+}
+
+/// The names of the libraries, and a part of one of them, is all that an agent needs to look for a TV with the person.
+#[test]
+fn a_program_knows_the_libraries_and_tries_a_part_of_one() {
+    let mut port = Port::new();
+    port.world.put("infrared/assets/tv.ir", LIBRARY);
+    port.ask_for(&Request::InfraredLibraries(InfraredLibraries::default())).expect("nothing goes on");
+    port.wait(500);
+    let rows = "/ext/infrared/assets/tv.ir TV\n2 Power\n1 Vol_up\n1 Mute";
+    let found = InfraredLibrariesResult { rows, next: 0 };
+    assert_eq!(port.device.shell.found(), JobFound::InfraredLibraries(found));
+    port.wait(2000);
+
+    let tries =
+        |from, to| Request::InfraredTry(InfraredTry { path: "/ext/infrared/assets/tv.ir", button: "Power", from, to });
+    assert_eq!(port.ask_for(&tries(2, 1)), Err(ProblemCode::Invalid));
+    port.ask_for(&tries(1, 1)).expect("nothing goes on");
+    port.wait(1500);
+    assert_eq!(port.device.shell.found(), JobFound::InfraredTry(InfraredTryResult { last: 1 }));
+    let power = Message::new(Protocol::Nec, 1, 1).expect("it fits");
+    assert!(port.messages().iter().all(|message| *message == power) && port.device.screen() == "infrared.tried");
+}
+
+/// What the person changed after a program read the remote is not lost.
+#[test]
+fn a_program_changes_only_the_remote_that_it_read() {
+    let mut port = Port::new();
+    let read = |port: &mut Port, request: &Request<'_>| {
+        port.ask_for(request).expect("nothing goes on");
+        port.wait(500);
+        let found = match port.device.shell.found() {
+            JobFound::InfraredFacts(found) | JobFound::InfraredEdit(found) => (found.rows.to_owned(), found.revision),
+            _ => panic!("{}", port.read()),
+        };
+        port.wait(3000);
+        found
+    };
+    let (_, first) = read(&mut port, &Request::InfraredFacts(InfraredFacts { path: TV, button: "", from: 0 }));
+    let delete = |button, revision| {
+        let change = InfraredEditChange::Delete;
+        Request::InfraredEdit(InfraredEdit { path: TV, button, change, revision, ..Default::default() })
+    };
+    let (rows, second) = read(&mut port, &delete("Power", first));
+    assert!(first != second && rows.starts_with("1 NEC 0x04 0x02 - - Vol_up\n2 "), "{rows}");
+    let before = port.world.file(ON_CARD);
+    port.ask_for(&delete("Mute", first)).expect("nothing goes on");
+    port.wait(500);
+    assert!(port.read().contains("The file is another by now"), "{}", port.read());
+    assert_eq!(port.world.file(ON_CARD), before);
+}
+
+#[test]
 fn a_program_hears_a_remote_and_the_person_can_save_it() {
     let mut port = Port::new();
     port.ask_for(&Request::InfraredListen(InfraredListen { count: 2, ..Default::default() })).expect("nothing goes on");
@@ -785,7 +868,7 @@ fn a_program_hears_a_remote_and_the_person_can_save_it() {
         port.hear(&format!("test_kaseikyo {case}"));
     }
     let rows = "1 Kaseikyo 0x325441 0x1B - - Kaseikyo 1B\n2 Kaseikyo 0x325441 0x1C - - Kaseikyo 1C";
-    assert_eq!(port.device.shell.found(), JobFound::InfraredListen(InfraredSignals { rows, next: 0 }));
+    assert_eq!(port.device.shell.found(), JobFound::InfraredListen(InfraredSignals { rows, next: 0, revision: 0 }));
     assert!(port.device.screen() == "infrared.learned" && port.world.going.is_none());
     assert!(port.world.plays().is_empty());
 }
@@ -1080,7 +1163,7 @@ fn the_end_of_a_library_is_as_near_as_its_start() {
     let mut tries = |from| {
         let steps = port.world.steps;
         let path = "/ext/infrared/assets/tv.ir";
-        let tries = Request::InfraredTry(InfraredTry { path, button: "Power", from });
+        let tries = Request::InfraredTry(InfraredTry { path, button: "Power", from, to: 0 });
         let number = port.ask_for(&tries).expect("nothing goes on");
         port.run();
         let JobFound::InfraredTry(InfraredTryResult { last }) = port.device.shell.found() else { panic!() };

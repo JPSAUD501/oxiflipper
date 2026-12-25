@@ -40,11 +40,18 @@
         "minimum": 0,
         "maximum": 4294967295,
         "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+      },
+      "revision": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Of the remote: another number whenever its file says something else. \"infrared.edit\" takes it. 0 for what is not a remote."
       }
     },
     "required": [
       "rows",
-      "next"
+      "next",
+      "revision"
     ]
   }
 }

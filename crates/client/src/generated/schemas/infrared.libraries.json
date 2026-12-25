@@ -1,0 +1,40 @@
+{
+  "name": "infrared.libraries",
+  "description": "Lists the libraries that come with the firmware, with the buttons that each one has. \"infrared.try\" sends one of them.",
+  "effect": "READS",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "from": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The first library that is wanted. 0 is the first one there is."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "rows": {
+        "type": "string",
+        "maxLength": 400,
+        "description": "A line with the path of a library and its name, as in \"/ext/infrared/assets/tv.ir TV\", and then one for each of its buttons, with how many different signals it has, as in \"324 Power\"."
+      },
+      "next": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Ask again with this number in `from` for the others. 0 when these were the last ones."
+      }
+    },
+    "required": [
+      "rows",
+      "next"
+    ]
+  }
+}

@@ -1,6 +1,6 @@
 {
   "name": "infrared.send",
-  "description": "Sends an infrared signal that is not saved.",
+  "description": "Sends an infrared signal that is not saved: a protocol with its address and command, or the timings of a recording.",
   "effect": "SENDS",
   "longestMs": 60000,
   "isPlanned": true,
@@ -29,11 +29,31 @@
         "minimum": 0,
         "maximum": 4294967295,
         "description": "0 is once."
+      },
+      "hold": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "In place of `times`: goes on for so long, as when a person holds the button. In milliseconds, and 10000 at most."
+      },
+      "timings": {
+        "type": "string",
+        "maxLength": 900,
+        "description": "In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in \"9024 4512 564 564\". There is room for about 200. More is answered with TOO_LONG: write it to a file, and send that with \"signal.send\"."
+      },
+      "carrier": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Of the timings, in hertz, from 10000 to 1000000. 0 is 38000, which most remotes have."
+      },
+      "duty": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Of the timings: how much of each wave is light, in percent. 0 is a third."
       }
     },
-    "required": [
-      "protocol"
-    ],
     "additionalProperties": false
   },
   "outputSchema": {

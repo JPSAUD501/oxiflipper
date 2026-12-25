@@ -637,7 +637,7 @@ impl Infrared {
             }
             Key::Up => self.opened(Self::names(Source::Library { at, number })),
             Key::Down if number < most => {
-                self.opened(Screen::Trying { at, from: number + 1, sent: number, model: Line::default() })
+                self.opened(Screen::Trying { at, from: number + 1, sent: number, to: None, model: Line::default() })
             }
             Key::Down => self.opened(Screen::NoneWorked { at }),
             Key::Ok | Key::Back => Change::Stay.into(),
@@ -777,7 +777,7 @@ impl Infrared {
             },
             Screen::Library { selected } if *selected < self.keys.count() => {
                 let at = *selected;
-                self.opened(Screen::Trying { at, from: 1, sent: 0, model: Line::default() })
+                self.opened(Screen::Trying { at, from: 1, sent: 0, to: None, model: Line::default() })
             }
             Screen::Library { .. } => self.turn_favorite(around),
             Screen::Trying { at, from, sent, .. } => {
@@ -1023,19 +1023,20 @@ impl Infrared {
             Screen::Key { at, looks: None, .. }
             | Screen::KeyDetails { at, looks: None, .. }
             | Screen::DeleteKey { at, looks: None, .. } => Some(Work::Look { path: path(), place: place(*at)? }),
-            Screen::Trying { at, from: number, .. } => {
-                Some(Work::Try { path: path(), name: self.keys.name(*at), number: *number, from })
+            Screen::Trying { at, from: number, to, .. } => {
+                Some(Work::Try { path: path(), name: self.keys.name(*at), number: *number, to: *to, from })
             }
             Screen::Tried { at, number, is_sending: true } => {
                 let what = What::Numbered { path: path(), name: self.keys.name(*at), number: *number };
                 Some(send(what, How::Held))
             }
-            Screen::Sending { what, times } => {
+            Screen::Sending { what, how } => {
                 let what = match what {
                     Wanted::Named(name) => What::Named { path: path(), name: name.clone() },
                     Wanted::Message(message) => What::Message(*message),
+                    Wanted::Raw(carrier, lengths) => What::Raw(*carrier, lengths.clone()),
                 };
-                Some(send(what, How::Times(*times)))
+                Some(send(what, *how))
             }
             Screen::Asked(Asked::List { name, from }) => {
                 Some(Work::List { path: path(), name: name.clone(), from: *from })
@@ -1044,7 +1045,10 @@ impl Infrared {
                 let Keys::Learned(learned) = &self.keys else { return None };
                 Some(Work::Save { to: To::Either(path()), learned: learned.clone() })
             }
-            Screen::Asked(Asked::Edit(edit)) => Some(Work::Edit { path: path(), edit: edit.clone() }),
+            Screen::Asked(Asked::Libraries { from }) => Some(Work::Libraries { from: *from }),
+            Screen::Asked(Asked::Edit(edit, revision)) => {
+                Some(Work::Edit { path: path(), edit: edit.clone(), revision: Some(*revision) })
+            }
             _ => None,
         }
     }
@@ -1052,6 +1056,7 @@ impl Infrared {
     fn writes(&self, write: Write, name: &Line) -> Option<Work> {
         let path = self.path.clone();
         let new = Self::new_path(name);
+        let edit = |edit| Work::Edit { path: self.path.clone(), edit, revision: None };
         Some(match (write, &self.keys) {
             (Write::New(Source::Learned), Keys::Learned(learned)) => {
                 Work::Save { to: To::New(new), learned: learned.clone() }
@@ -1060,14 +1065,10 @@ impl Infrared {
             (Write::New(Source::Library { at, number }), keys) => {
                 Work::Collect { path, name: keys.name(at), number, to: new }
             }
-            (Write::Rename { at }, _) => {
-                Work::Edit { path, edit: Edit::Rename { which: Which::At(at), name: name.clone() } }
-            }
-            (Write::Delete { at }, _) => Work::Edit { path, edit: Edit::Delete { which: Which::At(at) } },
-            (Write::Move { from, to }, _) => Work::Edit { path, edit: Edit::Move { which: Which::At(from), to } },
-            (Write::Carrier { at, frequency }, _) => {
-                Work::Edit { path, edit: Edit::Carrier { which: Which::At(at), frequency } }
-            }
+            (Write::Rename { at }, _) => edit(Edit::Rename { which: Which::At(at), name: name.clone() }),
+            (Write::Delete { at }, _) => edit(Edit::Delete { which: Which::At(at) }),
+            (Write::Move { from, to }, _) => edit(Edit::Move { which: Which::At(from), to }),
+            (Write::Carrier { at, frequency }, _) => edit(Edit::Carrier { which: Which::At(at), frequency }),
             _ => return None,
         })
     }
@@ -1100,6 +1101,11 @@ impl Infrared {
                 *is_ready = true;
                 Change::Moved.into()
             }
+            // There may be more of them than a program wanted.
+            Screen::Trying { at, sent, to: Some(_), .. } => {
+                let (at, number) = (*at, (*sent).max(1));
+                self.opened(Screen::Tried { at, number, is_sending: false })
+            }
             Screen::Trying { at, .. } => {
                 let at = *at;
                 self.opened(Screen::NoneWorked { at })
@@ -1120,8 +1126,8 @@ impl Infrared {
             }
             Screen::Asked(asked) => {
                 let heading = match asked {
-                    Asked::List { .. } => words::READ,
-                    Asked::Add | Asked::Edit(_) => words::SAVED,
+                    Asked::List { .. } | Asked::Libraries { .. } => words::READ,
+                    Asked::Add | Asked::Edit(..) => words::SAVED,
                 };
                 let body = oxiflipper_ui::Both("", "");
                 self.opened(Screen::Done { heading, body, then: Goal::Leave })
@@ -1200,9 +1206,9 @@ impl Infrared {
             Screen::Trying { at, .. } => (words::NOT_SENT, Goal::Library(*at)),
             Screen::Tried { at, number, .. } => (words::NOT_SENT, Goal::Tried { at: *at, number: *number }),
             Screen::Sending { .. } => (words::NOT_SENT, Goal::Leave),
-            Screen::Asked(Asked::List { .. }) => (words::NOT_READ, Goal::Leave),
+            Screen::Asked(Asked::List { .. } | Asked::Libraries { .. }) => (words::NOT_READ, Goal::Leave),
             Screen::Asked(Asked::Add) => (words::NOT_SAVED, Goal::Leave),
-            Screen::Asked(Asked::Edit(_)) => (words::NOTHING_CHANGED, Goal::Leave),
+            Screen::Asked(Asked::Edit(..)) => (words::NOTHING_CHANGED, Goal::Leave),
             _ => return Change::Stay.into(),
         };
         let at = match (work, &self.keys) {

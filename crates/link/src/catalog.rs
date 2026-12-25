@@ -166,7 +166,8 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::InfraredTry(_)
         | Request::InfraredListen(_)
         | Request::InfraredSave(_)
-        | Request::InfraredEdit(_) => Area::Infrared,
+        | Request::InfraredEdit(_)
+        | Request::InfraredLibraries(_) => Area::Infrared,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

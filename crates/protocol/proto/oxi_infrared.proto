@@ -17,6 +17,24 @@ message InfraredSignals {
   string rows = 1 [(size) = {bytes: 400}];
   // Ask again with this number in `from` for those that come after. 0 when these were the last ones.
   uint32 next = 2;
+  // Of the remote: another number whenever its file says something else. "infrared.edit" takes it. 0 for what is not a
+  // remote.
+  uint32 revision = 3;
+}
+
+// Lists the libraries that come with the firmware, with the buttons that each one has. "infrared.try" sends one of them.
+message InfraredLibraries {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 60000, tool: FILES_READ, is_planned: true};
+  // The first library that is wanted. 0 is the first one there is.
+  uint32 from = 1;
+}
+
+message InfraredLibrariesResult {
+  // A line with the path of a library and its name, as in "/ext/infrared/assets/tv.ir TV", and then one for each of its
+  // buttons, with how many different signals it has, as in "324 Power".
+  string rows = 1 [(size) = {bytes: 400}];
+  // Ask again with this number in `from` for the others. 0 when these were the last ones.
+  uint32 next = 2;
 }
 
 // Lists the signals of a remote or of a library, such as "/ext/infrared/TV.ir", and recognizes the recordings in it.
@@ -28,16 +46,26 @@ message InfraredFacts {
   uint32 from = 3;
 }
 
-// Sends an infrared signal that is not saved.
+// Sends an infrared signal that is not saved: a protocol with its address and command, or the timings of a recording.
 message InfraredSend {
   option (operation) = {effect: SENDS, is_job: true, longest_ms: 60000, tool: SEND, is_planned: true};
   // As the files have it, such as "NEC", "NECext", "Samsung32", "RC5" or "SIRC".
-  string protocol = 1 [(size) = {bytes: 32, is_required: true}];
+  string protocol = 1 [(size) = {bytes: 32}];
   // One with more bits than the protocol has is answered with INVALID.
   uint32 address = 2;
   uint32 command = 3;
   // 0 is once.
   uint32 times = 4;
+  // In place of `times`: goes on for so long, as when a person holds the button. In milliseconds, and 10000 at most.
+  uint32 hold = 5;
+  // In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in
+  // "9024 4512 564 564". There is room for about 200. More is answered with TOO_LONG: write it to a file, and send that
+  // with "signal.send".
+  string timings = 6 [(size) = {bytes: 900}];
+  // Of the timings, in hertz, from 10000 to 1000000. 0 is 38000, which most remotes have.
+  uint32 carrier = 7;
+  // Of the timings: how much of each wave is light, in percent. 0 is a third.
+  uint32 duty = 8;
 }
 
 message InfraredSendResult {
@@ -52,6 +80,8 @@ message InfraredTry {
   string button = 2 [(size) = {bytes: 32, is_required: true}];
   // The first one that goes out. 0 is the first one there is.
   uint32 from = 3;
+  // The last one that goes out. 0 is the last one there is.
+  uint32 to = 4;
 }
 
 message InfraredTryResult {
@@ -92,7 +122,8 @@ message InfraredSaveResult {
   string button = 1 [(size) = {bytes: 80}];
 }
 
-// Changes one button of a remote that is saved. All else in the file stays as it is.
+// Changes one button of a remote that is saved. All else in the file stays as it is. The answer has all buttons as they are
+// then, and the new revision.
 message InfraredEdit {
   option (operation) = {effect: REPLACES, is_job: true, longest_ms: 60000, tool: FILES_REPLACE, is_planned: true};
   enum Change {
@@ -115,6 +146,6 @@ message InfraredEdit {
   uint32 position = 5;
   // In hertz, from 10000 to 1000000.
   uint32 carrier = 6;
+  // Of what was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
+  uint32 revision = 7;
 }
-
-message InfraredEditResult {}

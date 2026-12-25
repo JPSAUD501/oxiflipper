@@ -1320,7 +1320,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::InfraredTry(_)
             | Request::InfraredListen(_)
             | Request::InfraredSave(_)
-            | Request::InfraredEdit(_) => {
+            | Request::InfraredEdit(_)
+            | Request::InfraredLibraries(_) => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };

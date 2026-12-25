@@ -7,6 +7,7 @@ use oxiflipper_files::{Error, Place};
 use oxiflipper_infrared::Message;
 use oxiflipper_ports::Fault;
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
+use oxiflipper_signal::Carrier;
 use oxiflipper_ui::{Both, Choice};
 
 use crate::{
@@ -24,14 +25,9 @@ pub(crate) const ROWS: usize = 400;
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the paths in")]
 pub enum Work {
     /// Finds the buttons of a remote, and gives each one as [`Found::Key`]. Those of a library are [`Found::Group`]s.
-    Open {
-        path: Line,
-    },
+    Open { path: Line },
     /// What one signal of a remote is: [`Found::Looks`].
-    Look {
-        path: Line,
-        place: Place,
-    },
+    Look { path: Line, place: Place },
     /// Gives each signal that it hears, also when the same one comes again.
     /// While the session is the same, what no protocol knows adds up in [`Held`](crate::Held).
     Learn {
@@ -46,56 +42,36 @@ pub enum Work {
     },
     /// What the libraries that come with the firmware call this code: [`Found::Name`]. Those for this kind of remote come
     /// first.
-    Name {
-        kind: Kind,
-        message: Message,
-    },
+    Name { kind: Kind, message: Message },
     /// Whether something was learned and not saved: [`Found::Waits`].
     Waits,
     /// Whether there is a module on pin 2: [`Found::Module`].
     Module,
     /// What was learned and not saved: what it is for as [`Found::Kind`], perhaps with [`Found::For`] and [`Found::Has`],
     /// and then each button as [`Found::Kept`].
-    Draft {
-        session: u8,
-    },
+    Draft { session: u8 },
     /// Each signal of a remote or a library as a [`Found::Row`], from this one on, for as long as they go in one answer.
     /// With a name only those that have it.
-    List {
-        path: Line,
-        name: Text<NAME>,
-        from: u32,
-    },
+    List { path: Line, name: Text<NAME>, from: u32 },
+    /// The buttons of each library that comes with the firmware, from this library on, in the same way. The first is 1.
+    Libraries { from: u32 },
     /// It says after each time how many there were.
-    Send {
-        what: What,
-        how: How,
-        from: Through,
-    },
-    /// Sends each signal of a library with this name once, from this number on. The first one is 1.
-    Try {
-        path: Line,
-        name: Line,
-        number: u32,
-        from: Through,
-    },
+    Send { what: What, how: How, from: Through },
+    /// Sends each signal of a library with this name once, from this number on, and to the other one when there is one. The
+    /// first one is 1.
+    Try { path: Line, name: Line, number: u32, to: Option<u32>, from: Through },
     /// Gives each remote that is saved as [`Found::Remote`].
     Remotes,
     /// Saves what was learned: a new remote with this name, or in the remote at this path.
-    Save {
-        to: To,
-        learned: Learned,
-    },
+    Save { to: To, learned: Learned },
     /// A new remote with the signal of a library that worked, and the others of the same device.
-    Collect {
-        path: Line,
-        name: Line,
-        number: u32,
-        to: Line,
-    },
+    Collect { path: Line, name: Line, number: u32, to: Line },
     Edit {
         path: Line,
         edit: Edit,
+        /// What a program read before, and 0 when it does not say. It gets the buttons that are there after it, as
+        /// [`Work::List`] gives them.
+        revision: Option<u32>,
     },
 }
 
@@ -162,6 +138,51 @@ pub enum What {
     Learned(Heard),
     /// It is nowhere.
     Message(Message),
+    Raw(Carrier, Lengths),
+}
+
+/// The lengths of a recording that a program gave. Seven bits to a byte, the lowest first, so that most of them take two.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Lengths {
+    bytes: [u8; Self::ROOM],
+    end: u16,
+}
+
+impl Lengths {
+    /// For all that one request can say.
+    const ROOM: usize = 420;
+
+    /// Numbers with a space between.
+    pub fn read(text: &str) -> Result<Self, ProblemCode> {
+        let mut all = Self { bytes: [0; Self::ROOM], end: 0 };
+        for word in text.split_ascii_whitespace() {
+            let length = word.parse().ok().filter(|length| (1..=Self::LONGEST).contains(length));
+            all.push(length.ok_or(ProblemCode::Invalid)?).ok_or(ProblemCode::TooLong)?;
+        }
+        if all.end == 0 { Err(ProblemCode::Invalid) } else { Ok(all) }
+    }
+
+    /// In microseconds. What comes after a longer silence is another signal.
+    const LONGEST: u32 = 1_000_000;
+
+    fn push(&mut self, mut length: u32) -> Option<()> {
+        loop {
+            let place = self.bytes.get_mut(usize::from(self.end))?;
+            self.end += 1;
+            *place = (length & 0x7F) as u8;
+            length >>= 7;
+            if length == 0 {
+                return Some(());
+            }
+            *place |= 0x80;
+        }
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = u32> {
+        self.bytes[..usize::from(self.end)]
+            .split_inclusive(|byte| byte & 0x80 == 0)
+            .map(|bytes| bytes.iter().rev().fold(0, |length, byte| length << 7 | u32::from(byte & 0x7F)))
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -169,6 +190,8 @@ pub enum How {
     /// For as long as the key is down, and at least once.
     Held,
     Times(u32),
+    /// As if a key was down for so many milliseconds.
+    For(u32),
 }
 
 /// Where the light goes out.
@@ -220,6 +243,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Open { .. }
             | Self::Look { .. }
             | Self::List { .. }
+            | Self::Libraries { .. }
             | Self::Remotes
             | Self::Waits
             | Self::Module
@@ -237,6 +261,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Open { .. } => "infrared.open",
             Self::Look { .. } => "infrared.look",
             Self::List { .. } => "infrared.facts",
+            Self::Libraries { .. } => "infrared.libraries",
             Self::Remotes => "infrared.remotes",
             Self::Waits => "infrared.waits",
             Self::Module => "infrared.module",
@@ -269,6 +294,8 @@ pub enum Found {
     Row(Line),
     /// There was no room for the rows from this one on.
     More(u32),
+    /// Of the remote that the rows are of.
+    Revision(u32),
     /// The name that a new button got.
     Added(Line),
     /// The name of a remote that is saved, without its folder and its type.
@@ -360,6 +387,8 @@ pub enum Reason {
     Taken,
     /// The signal came apart on its way out.
     Late,
+    /// The file is not the one that a program read.
+    Changed,
     /// Something else has pin 2.
     PinInUse,
     /// The 5 V of the module did not start.
@@ -378,6 +407,7 @@ impl Reason {
             Self::Damaged | Self::NotSendable | Self::TooLong => ProblemCode::Invalid,
             Self::Gone => ProblemCode::NotFound,
             Self::Taken => ProblemCode::Exists,
+            Self::Changed => ProblemCode::Changed,
             Self::PinInUse => ProblemCode::Busy,
         }
     }
@@ -391,6 +421,7 @@ impl Reason {
             ProblemCode::Invalid => Self::Damaged,
             ProblemCode::NotFound => Self::Gone,
             ProblemCode::Exists => Self::Taken,
+            ProblemCode::Changed => Self::Changed,
             _ => Self::Unsaid,
         }
     }

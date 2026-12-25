@@ -159,6 +159,7 @@ impl Reason {
             Self::Gone => Both("It is not there any more", "Não está mais lá"),
             Self::Taken => IN_USE,
             Self::Unsaid => Both("", ""),
+            Self::Changed => Both("The file is another by now", "O arquivo já é outro"),
             Self::PinInUse => Both("Pin 2 is in use", "O pino 2 está em uso"),
             Self::NoPower(Fault::TooMuchCurrent) => {
                 Both("The module asks for too much. Unplug it", "O módulo puxa demais. Desligue-o")

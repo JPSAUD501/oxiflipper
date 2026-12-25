@@ -9,8 +9,8 @@
 
 use oxiflipper_design::{Icon, Line, Signal, Text, Touch, is_same_name};
 use oxiflipper_protocol::oxi::{
-    InfraredSaveResult, InfraredSendResult, InfraredSignals, InfraredTryResult, JobFound, Operation, ProblemCode,
-    Request, SignalSendResult,
+    InfraredLibrariesResult, InfraredSaveResult, InfraredSendResult, InfraredSignals, InfraredTryResult, JobFound,
+    Operation, ProblemCode, Request, SignalSendResult,
 };
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, Change, Choice, End, Ending, Entry, Errand, Kinds, Language, Nature, Pick,
@@ -128,6 +128,7 @@ struct Gave {
     text: Text<ROWS>,
     /// How many went out, the last one that did, or where to go on.
     number: u32,
+    revision: u32,
 }
 
 /// Where remotes are saved, here and in Momentum.
@@ -194,6 +195,7 @@ impl Area for Infrared {
             Operation::InfraredListen,
             Operation::InfraredSave,
             Operation::InfraredEdit,
+            Operation::InfraredLibraries,
         ],
         guests: &[],
     };
@@ -417,14 +419,18 @@ impl Area for Infrared {
 
     fn found(&self) -> JobFound<'_> {
         let (text, number) = (self.gave.text.as_str(), self.gave.number);
+        let signals = InfraredSignals { rows: text, next: number, revision: self.gave.revision };
         match self.gave.operation {
             Some(Operation::SignalSend) => JobFound::SignalSend(SignalSendResult { sent: number }),
-            Some(Operation::InfraredFacts) => JobFound::InfraredFacts(InfraredSignals { rows: text, next: number }),
+            Some(Operation::InfraredFacts) => JobFound::InfraredFacts(signals),
             Some(Operation::InfraredSend) => JobFound::InfraredSend(InfraredSendResult { sent: number }),
             Some(Operation::InfraredTry) => JobFound::InfraredTry(InfraredTryResult { last: number }),
-            Some(Operation::InfraredListen) => JobFound::InfraredListen(InfraredSignals { rows: text, next: 0 }),
+            Some(Operation::InfraredListen) => JobFound::InfraredListen(InfraredSignals { next: 0, ..signals }),
             Some(Operation::InfraredSave) => JobFound::InfraredSave(InfraredSaveResult { button: text }),
-            Some(Operation::InfraredEdit) => JobFound::InfraredEdit,
+            Some(Operation::InfraredEdit) => JobFound::InfraredEdit(signals),
+            Some(Operation::InfraredLibraries) => {
+                JobFound::InfraredLibraries(InfraredLibrariesResult { rows: text, next: number })
+            }
             _ => JobFound::Unknown,
         }
     }
@@ -486,6 +492,7 @@ impl Infrared {
             }
             (Found::Row(row), ..) => self.gave.add(row.as_str()),
             (Found::More(number), ..) => self.gave.number = number,
+            (Found::Revision(revision), ..) => self.gave.revision = revision,
             (Found::Added(name), ..) => self.gave.text = Text::of(name.as_str()),
             (Found::Remote(name), Screen::Names { source, .. }, _) => {
                 let source = *source;

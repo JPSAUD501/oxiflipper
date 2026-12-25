@@ -46,12 +46,13 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
-    InfraredFacts infrared_facts = 40;
-    InfraredSend infrared_send = 41;
-    InfraredTry infrared_try = 42;
-    InfraredListen infrared_listen = 43;
-    InfraredSave infrared_save = 44;
-    InfraredEdit infrared_edit = 45;
+    InfraredFacts infrared_facts = 380;
+    InfraredSend infrared_send = 381;
+    InfraredTry infrared_try = 382;
+    InfraredListen infrared_listen = 383;
+    InfraredSave infrared_save = 384;
+    InfraredEdit infrared_edit = 385;
+    InfraredLibraries infrared_libraries = 386;
   }
 }
 
@@ -220,12 +221,13 @@ message Job {
       TagReadResult tag_read = 13;
       SignalSendResult signal_send = 14;
       CardFormatResult card_format = 15;
-      InfraredSignals infrared_facts = 40;
-      InfraredSendResult infrared_send = 41;
-      InfraredTryResult infrared_try = 42;
-      InfraredSignals infrared_listen = 43;
-      InfraredSaveResult infrared_save = 44;
-      InfraredEditResult infrared_edit = 45;
+      InfraredSignals infrared_facts = 380;
+      InfraredSendResult infrared_send = 381;
+      InfraredTryResult infrared_try = 382;
+      InfraredSignals infrared_listen = 383;
+      InfraredSaveResult infrared_save = 384;
+      InfraredSignals infrared_edit = 385;
+      InfraredLibrariesResult infrared_libraries = 386;
     }
   }
 

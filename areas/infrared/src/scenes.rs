@@ -297,6 +297,7 @@ fn problems(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
         ("power", Heading::Words(words::NO_POWER), Reason::NoPower(Fault::Charging), None),
         ("not-heard", Heading::Words(words::NOT_READ), Reason::Unsaid, None),
         ("taken", Heading::Words(words::NOTHING_CHANGED), Reason::Taken, None),
+        ("changed", Heading::Words(words::NOTHING_CHANGED), Reason::Changed, None),
         ("damaged", Heading::Damaged(11), Reason::Damaged, Some(152)),
         ("not-sendable", Heading::Damaged(11), Reason::NotSendable, Some(152)),
         ("long", Heading::Damaged(11), Reason::TooLong, Some(152)),

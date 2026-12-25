@@ -1560,9 +1560,44 @@ pub mod oxi {
         pub rows: &'a str,
         /// Ask again with this number in `from` for those that come after. 0 when these were the last ones.
         pub next: u32,
+        /// Of the remote: another number whenever its file says something else. "infrared.edit" takes it. 0 for what is not a remote.
+        pub revision: u32,
     }
 
     impl Write for InfraredSignals<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.rows, 400);
+            to.number(2, u64::from(self.next));
+            to.number(3, u64::from(self.revision));
+        }
+    }
+
+    /// Lists the libraries that come with the firmware, with the buttons that each one has. "infrared.try" sends one of them.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InfraredLibraries {
+        /// The first library that is wanted. 0 is the first one there is.
+        pub from: u32,
+    }
+
+    impl Read<'_> for InfraredLibraries {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.from = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InfraredLibrariesResult<'a> {
+        /// A line with the path of a library and its name, as in "/ext/infrared/assets/tv.ir TV", and then one for each of its buttons, with how many different signals it has, as in "324 Power".
+        pub rows: &'a str,
+        /// Ask again with this number in `from` for the others. 0 when these were the last ones.
+        pub next: u32,
+    }
+
+    impl Write for InfraredLibrariesResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.rows, 400);
             to.number(2, u64::from(self.next));
@@ -1590,7 +1625,7 @@ pub mod oxi {
         }
     }
 
-    /// Sends an infrared signal that is not saved.
+    /// Sends an infrared signal that is not saved: a protocol with its address and command, or the timings of a recording.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct InfraredSend<'a> {
         /// As the files have it, such as "NEC", "NECext", "Samsung32", "RC5" or "SIRC".
@@ -1600,6 +1635,14 @@ pub mod oxi {
         pub command: u32,
         /// 0 is once.
         pub times: u32,
+        /// In place of `times`: goes on for so long, as when a person holds the button. In milliseconds, and 10000 at most.
+        pub hold: u32,
+        /// In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in "9024 4512 564 564". There is room for about 200. More is answered with TOO_LONG: write it to a file, and send that with "signal.send".
+        pub timings: &'a str,
+        /// Of the timings, in hertz, from 10000 to 1000000. 0 is 38000, which most remotes have.
+        pub carrier: u32,
+        /// Of the timings: how much of each wave is light, in percent. 0 is a third.
+        pub duty: u32,
     }
 
     impl<'a> Read<'a> for InfraredSend<'a> {
@@ -1609,6 +1652,10 @@ pub mod oxi {
                 2 => self.address = value.uint32()?,
                 3 => self.command = value.uint32()?,
                 4 => self.times = value.uint32()?,
+                5 => self.hold = value.uint32()?,
+                6 => self.timings = value.text(900)?,
+                7 => self.carrier = value.uint32()?,
+                8 => self.duty = value.uint32()?,
                 _ => {}
             }
             Ok(())
@@ -1633,6 +1680,8 @@ pub mod oxi {
         pub button: &'a str,
         /// The first one that goes out. 0 is the first one there is.
         pub from: u32,
+        /// The last one that goes out. 0 is the last one there is.
+        pub to: u32,
     }
 
     impl<'a> Read<'a> for InfraredTry<'a> {
@@ -1641,6 +1690,7 @@ pub mod oxi {
                 1 => self.path = value.text(255)?,
                 2 => self.button = value.text(32)?,
                 3 => self.from = value.uint32()?,
+                4 => self.to = value.uint32()?,
                 _ => {}
             }
             Ok(())
@@ -1741,7 +1791,7 @@ pub mod oxi {
         }
     }
 
-    /// Changes one button of a remote that is saved. All else in the file stays as it is.
+    /// Changes one button of a remote that is saved. All else in the file stays as it is. The answer has all buttons as they are then, and the new revision.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct InfraredEdit<'a> {
         pub path: &'a str,
@@ -1753,6 +1803,8 @@ pub mod oxi {
         pub position: u32,
         /// In hertz, from 10000 to 1000000.
         pub carrier: u32,
+        /// Of what was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
+        pub revision: u32,
     }
 
     impl<'a> Read<'a> for InfraredEdit<'a> {
@@ -1764,6 +1816,7 @@ pub mod oxi {
                 4 => self.name = value.text(64)?,
                 5 => self.position = value.uint32()?,
                 6 => self.carrier = value.uint32()?,
+                7 => self.revision = value.uint32()?,
                 _ => {}
             }
             Ok(())
@@ -2347,6 +2400,7 @@ pub mod oxi {
         InfraredListen(InfraredListen),
         InfraredSave(InfraredSave<'a>),
         InfraredEdit(InfraredEdit<'a>),
+        InfraredLibraries(InfraredLibraries),
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -2376,12 +2430,13 @@ pub mod oxi {
                 13 => Self::TagRead(value.message()?),
                 14 => Self::SignalSend(value.message()?),
                 15 => Self::CardFormat(value.message()?),
-                40 => Self::InfraredFacts(value.message()?),
-                41 => Self::InfraredSend(value.message()?),
-                42 => Self::InfraredTry(value.message()?),
-                43 => Self::InfraredListen(value.message()?),
-                44 => Self::InfraredSave(value.message()?),
-                45 => Self::InfraredEdit(value.message()?),
+                380 => Self::InfraredFacts(value.message()?),
+                381 => Self::InfraredSend(value.message()?),
+                382 => Self::InfraredTry(value.message()?),
+                383 => Self::InfraredListen(value.message()?),
+                384 => Self::InfraredSave(value.message()?),
+                385 => Self::InfraredEdit(value.message()?),
+                386 => Self::InfraredLibraries(value.message()?),
                 _ => return Ok(()),
             };
             Ok(())
@@ -2904,7 +2959,8 @@ pub mod oxi {
         InfraredTry(InfraredTryResult),
         InfraredListen(InfraredSignals<'a>),
         InfraredSave(InfraredSaveResult<'a>),
-        InfraredEdit,
+        InfraredEdit(InfraredSignals<'a>),
+        InfraredLibraries(InfraredLibrariesResult<'a>),
     }
 
     impl Write for JobFound<'_> {
@@ -2914,12 +2970,13 @@ pub mod oxi {
                 Self::TagRead(message) => (13, message),
                 Self::SignalSend(message) => (14, message),
                 Self::CardFormat(message) => (15, message),
-                Self::InfraredFacts(message) => (40, message),
-                Self::InfraredSend(message) => (41, message),
-                Self::InfraredTry(message) => (42, message),
-                Self::InfraredListen(message) => (43, message),
-                Self::InfraredSave(message) => (44, message),
-                Self::InfraredEdit => (45, &Nothing),
+                Self::InfraredFacts(message) => (380, message),
+                Self::InfraredSend(message) => (381, message),
+                Self::InfraredTry(message) => (382, message),
+                Self::InfraredListen(message) => (383, message),
+                Self::InfraredSave(message) => (384, message),
+                Self::InfraredEdit(message) => (385, message),
+                Self::InfraredLibraries(message) => (386, message),
             };
             to.message(number, message);
         }
@@ -3032,6 +3089,7 @@ pub mod oxi {
         InfraredListen,
         InfraredSave,
         InfraredEdit,
+        InfraredLibraries,
     }
 
     impl Operation {
@@ -3059,6 +3117,7 @@ pub mod oxi {
                 Self::InfraredListen => "infrared.listen",
                 Self::InfraredSave => "infrared.save",
                 Self::InfraredEdit => "infrared.edit",
+                Self::InfraredLibraries => "infrared.libraries",
             }
         }
 
@@ -3071,7 +3130,8 @@ pub mod oxi {
                 | Self::HistoryRead
                 | Self::ScreenLook
                 | Self::ScreenImage
-                | Self::InfraredFacts => Effect::Reads,
+                | Self::InfraredFacts
+                | Self::InfraredLibraries => Effect::Reads,
                 Self::TagRead | Self::InfraredListen => Effect::Listens,
                 Self::JobStop | Self::InfraredSave => Effect::Changes,
                 Self::CardFormat | Self::InfraredEdit => Effect::Replaces,
@@ -3093,6 +3153,7 @@ pub mod oxi {
                 Self::InfraredListen => Some(60000),
                 Self::InfraredSave => Some(60000),
                 Self::InfraredEdit => Some(60000),
+                Self::InfraredLibraries => Some(60000),
                 _ => None,
             }
         }
@@ -3128,6 +3189,7 @@ pub mod oxi {
                 Self::InfraredListen(_) => Operation::InfraredListen,
                 Self::InfraredSave(_) => Operation::InfraredSave,
                 Self::InfraredEdit(_) => Operation::InfraredEdit,
+                Self::InfraredLibraries(_) => Operation::InfraredLibraries,
             })
         }
 
@@ -3148,5 +3210,5 @@ pub mod oxi {
     pub const LARGEST_MESSAGE: usize = 1041;
 
     /// The most bytes that a [`JobFound`] takes.
-    pub const LARGEST_FOUND: usize = 413;
+    pub const LARGEST_FOUND: usize = 419;
 }

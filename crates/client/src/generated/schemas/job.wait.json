@@ -249,11 +249,18 @@
                 "minimum": 0,
                 "maximum": 4294967295,
                 "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Of the remote: another number whenever its file says something else. \"infrared.edit\" takes it. 0 for what is not a remote."
               }
             },
             "required": [
               "rows",
-              "next"
+              "next",
+              "revision"
             ]
           },
           "infrared_send": {
@@ -296,11 +303,18 @@
                 "minimum": 0,
                 "maximum": 4294967295,
                 "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Of the remote: another number whenever its file says something else. \"infrared.edit\" takes it. 0 for what is not a remote."
               }
             },
             "required": [
               "rows",
-              "next"
+              "next",
+              "revision"
             ]
           },
           "infrared_save": {
@@ -318,7 +332,50 @@
           },
           "infrared_edit": {
             "type": "object",
-            "properties": {}
+            "properties": {
+              "rows": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "One to a line, with a space between: its position from 1, protocol, address, command, carrier in hertz, how many timings it has, and its name, which can have spaces. As in \"1 NEC 0x04 0x08 - - Power\".\n\nWhat is not there is \"-\". A recording has a carrier and timings, and also a protocol when one knows it, as in \"2 NEC 0x04 0x09 38000 67 Mute\". When all five are \"-\", the signal is damaged and cannot be sent."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Ask again with this number in `from` for those that come after. 0 when these were the last ones."
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Of the remote: another number whenever its file says something else. \"infrared.edit\" takes it. 0 for what is not a remote."
+              }
+            },
+            "required": [
+              "rows",
+              "next",
+              "revision"
+            ]
+          },
+          "infrared_libraries": {
+            "type": "object",
+            "properties": {
+              "rows": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "A line with the path of a library and its name, as in \"/ext/infrared/assets/tv.ir TV\", and then one for each of its buttons, with how many different signals it has, as in \"324 Power\"."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Ask again with this number in `from` for the others. 0 when these were the last ones."
+              }
+            },
+            "required": [
+              "rows",
+              "next"
+            ]
           }
         },
         "description": "What it found. A job that stopped halfway has what it got until then. An event does not carry it: ask with \"job.get\"."

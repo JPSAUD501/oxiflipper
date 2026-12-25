@@ -30,6 +30,27 @@ pub struct InfraredSignals {
     /// Ask again with this number in `from` for those that come after. 0 when these were the last ones.
     #[prost(uint32, tag = "2")]
     pub next: u32,
+    /// Of the remote: another number whenever its file says something else. "infrared.edit" takes it. 0 for what is not a
+    /// remote.
+    #[prost(uint32, tag = "3")]
+    pub revision: u32,
+}
+/// Lists the libraries that come with the firmware, with the buttons that each one has. "infrared.try" sends one of them.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InfraredLibraries {
+    /// The first library that is wanted. 0 is the first one there is.
+    #[prost(uint32, tag = "1")]
+    pub from: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct InfraredLibrariesResult {
+    /// A line with the path of a library and its name, as in "/ext/infrared/assets/tv.ir TV", and then one for each of its
+    /// buttons, with how many different signals it has, as in "324 Power".
+    #[prost(string, tag = "1")]
+    pub rows: ::prost::alloc::string::String,
+    /// Ask again with this number in `from` for the others. 0 when these were the last ones.
+    #[prost(uint32, tag = "2")]
+    pub next: u32,
 }
 /// Lists the signals of a remote or of a library, such as "/ext/infrared/TV.ir", and recognizes the recordings in it.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -42,7 +63,7 @@ pub struct InfraredFacts {
     #[prost(uint32, tag = "3")]
     pub from: u32,
 }
-/// Sends an infrared signal that is not saved.
+/// Sends an infrared signal that is not saved: a protocol with its address and command, or the timings of a recording.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct InfraredSend {
     /// As the files have it, such as "NEC", "NECext", "Samsung32", "RC5" or "SIRC".
@@ -56,6 +77,20 @@ pub struct InfraredSend {
     /// 0 is once.
     #[prost(uint32, tag = "4")]
     pub times: u32,
+    /// In place of `times`: goes on for so long, as when a person holds the button. In milliseconds, and 10000 at most.
+    #[prost(uint32, tag = "5")]
+    pub hold: u32,
+    /// In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in
+    /// "9024 4512 564 564". There is room for about 200. More is answered with TOO_LONG: write it to a file, and send that
+    /// with "signal.send".
+    #[prost(string, tag = "6")]
+    pub timings: ::prost::alloc::string::String,
+    /// Of the timings, in hertz, from 10000 to 1000000. 0 is 38000, which most remotes have.
+    #[prost(uint32, tag = "7")]
+    pub carrier: u32,
+    /// Of the timings: how much of each wave is light, in percent. 0 is a third.
+    #[prost(uint32, tag = "8")]
+    pub duty: u32,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct InfraredSendResult {
@@ -73,6 +108,9 @@ pub struct InfraredTry {
     /// The first one that goes out. 0 is the first one there is.
     #[prost(uint32, tag = "3")]
     pub from: u32,
+    /// The last one that goes out. 0 is the last one there is.
+    #[prost(uint32, tag = "4")]
+    pub to: u32,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct InfraredTryResult {
@@ -148,7 +186,8 @@ pub struct InfraredSaveResult {
     #[prost(string, tag = "1")]
     pub button: ::prost::alloc::string::String,
 }
-/// Changes one button of a remote that is saved. All else in the file stays as it is.
+/// Changes one button of a remote that is saved. All else in the file stays as it is. The answer has all buttons as they are
+/// then, and the new revision.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct InfraredEdit {
     #[prost(string, tag = "1")]
@@ -166,6 +205,9 @@ pub struct InfraredEdit {
     /// In hertz, from 10000 to 1000000.
     #[prost(uint32, tag = "6")]
     pub carrier: u32,
+    /// Of what was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
+    #[prost(uint32, tag = "7")]
+    pub revision: u32,
 }
 /// Nested message and enum types in `InfraredEdit`.
 pub mod infrared_edit {
@@ -209,8 +251,6 @@ pub mod infrared_edit {
         }
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct InfraredEditResult {}
 /// Words on the screen.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Text {
@@ -666,7 +706,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 40, 41, 42, 43, 44, 45"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 380, 381, 382, 383, 384, 385, 386"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -704,18 +744,20 @@ pub mod request {
         SignalSend(super::SignalSend),
         #[prost(message, tag = "15")]
         CardFormat(super::CardFormat),
-        #[prost(message, tag = "40")]
+        #[prost(message, tag = "380")]
         InfraredFacts(super::InfraredFacts),
-        #[prost(message, tag = "41")]
+        #[prost(message, tag = "381")]
         InfraredSend(super::InfraredSend),
-        #[prost(message, tag = "42")]
+        #[prost(message, tag = "382")]
         InfraredTry(super::InfraredTry),
-        #[prost(message, tag = "43")]
+        #[prost(message, tag = "383")]
         InfraredListen(super::InfraredListen),
-        #[prost(message, tag = "44")]
+        #[prost(message, tag = "384")]
         InfraredSave(super::InfraredSave),
-        #[prost(message, tag = "45")]
+        #[prost(message, tag = "385")]
         InfraredEdit(super::InfraredEdit),
+        #[prost(message, tag = "386")]
+        InfraredLibraries(super::InfraredLibraries),
     }
 }
 /// An answer has the name and the number of its request. A request that starts a job is answered with `job`.
@@ -1046,7 +1088,7 @@ pub struct Job {
 pub mod job {
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Found {
-        #[prost(oneof = "found::Result", tags = "13, 14, 15, 40, 41, 42, 43, 44, 45")]
+        #[prost(oneof = "found::Result", tags = "13, 14, 15, 380, 381, 382, 383, 384, 385, 386")]
         pub result: ::core::option::Option<found::Result>,
     }
     /// Nested message and enum types in `Found`.
@@ -1059,18 +1101,20 @@ pub mod job {
             SignalSend(super::super::SignalSendResult),
             #[prost(message, tag = "15")]
             CardFormat(super::super::CardFormatResult),
-            #[prost(message, tag = "40")]
+            #[prost(message, tag = "380")]
             InfraredFacts(super::super::InfraredSignals),
-            #[prost(message, tag = "41")]
+            #[prost(message, tag = "381")]
             InfraredSend(super::super::InfraredSendResult),
-            #[prost(message, tag = "42")]
+            #[prost(message, tag = "382")]
             InfraredTry(super::super::InfraredTryResult),
-            #[prost(message, tag = "43")]
+            #[prost(message, tag = "383")]
             InfraredListen(super::super::InfraredSignals),
-            #[prost(message, tag = "44")]
+            #[prost(message, tag = "384")]
             InfraredSave(super::super::InfraredSaveResult),
-            #[prost(message, tag = "45")]
-            InfraredEdit(super::super::InfraredEditResult),
+            #[prost(message, tag = "385")]
+            InfraredEdit(super::super::InfraredSignals),
+            #[prost(message, tag = "386")]
+            InfraredLibraries(super::super::InfraredLibrariesResult),
         }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

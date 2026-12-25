@@ -5,8 +5,8 @@
 use core::{cell::Cell, cmp::Ordering, ops::ControlFlow};
 
 use oxiflipper_app::Tell;
-use oxiflipper_design::{Line, free_name, is_same_name};
-use oxiflipper_files::{Header, Line as Text, Part, Place, header};
+use oxiflipper_design::{Line, Text, free_name, is_same_name};
+use oxiflipper_files::{Header, Line as Written, Part, Place, header};
 use oxiflipper_infrared::{
     Code, Edit as Change, Editor, File as Kind, Group, Index, KINDS, Message, SILENCE, Signal, SignalReader, Spot,
     model, name,
@@ -102,6 +102,7 @@ pub async fn run(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, te
         Work::List { path, name, from } => {
             stop.race(|| facts(&mut files, path.as_str(), name.as_str(), *from, held, tell)).await
         }
+        Work::Libraries { from } => stop.race(|| libraries(&mut files, *from, held, tell)).await,
         Work::Send { what, how, from } => match out {
             Some(out) => {
                 let unlit = Unlit { out, from: *from, pins, clock };
@@ -109,11 +110,11 @@ pub async fn run(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, te
             }
             None => Ok(Err(Failure::Stopped)),
         },
-        Work::Try { path, name, number, from } => match out {
+        Work::Try { path, name, number, to, from } => match out {
             Some(out) => {
                 let unlit = Unlit { out, from: *from, pins, clock };
                 let signals = Signals::new(path.as_str(), name.as_str(), *number);
-                stop.race(|| go_through(&mut files, unlit, signals, held, stop, tell)).await
+                stop.race(|| go_through(&mut files, unlit, signals, *to, held, stop, tell)).await
             }
             None => Ok(Err(Failure::Stopped)),
         },
@@ -136,10 +137,18 @@ pub async fn run(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, te
                 other => other.map(|saving| saving.map(drop)),
             }
         }
-        Work::Edit { path, edit } => match stop.race(|| change(&mut files, path.as_str(), edit, held)).await {
-            Ok(Ok(saving)) => Ok(saving.finish().await.map_err(Failure::from)),
-            other => other.map(|saving| saving.map(drop)),
-        },
+        Work::Edit { path, edit, revision } => {
+            let path = path.as_str();
+            let saved = match stop.race(|| change(&mut files, path, edit, *revision, held)).await {
+                Ok(Ok(saving)) => Ok(saving.finish().await.map_err(Failure::from)),
+                other => other.map(|saving| saving.map(drop)),
+            };
+            if let (Ok(Ok(())), Some(_)) = (&saved, revision) {
+                // It is changed, also when nobody can say what is there now.
+                let _ = stop.race(|| facts(&mut files, path, "", 1, held, tell)).await;
+            }
+            saved
+        }
     };
     match result {
         Ok(Ok(())) => Ending::Done,
@@ -253,10 +262,26 @@ async fn next(files: &mut Files<'_>, file: &mut File, from: Place, lengths: &mut
 
 const FNV: u32 = 0x811C_9DC5;
 
-/// FNV-1a, in 32 bits.
+/// FNV-1a, in 32 bits, without the end of a line.
 fn digest(start: u32, bytes: &[u8]) -> u32 {
-    let bytes = bytes.trim_ascii_end().iter();
-    bytes.fold(start, |digest, byte| (digest ^ u32::from(*byte)).wrapping_mul(0x0100_0193))
+    digest_all(start, bytes.trim_ascii_end())
+}
+
+fn digest_all(start: u32, bytes: &[u8]) -> u32 {
+    bytes.iter().fold(start, |digest, byte| (digest ^ u32::from(*byte)).wrapping_mul(0x0100_0193))
+}
+
+/// Another number whenever the file says something else. It is never 0, which a program says for any.
+async fn revision(files: &mut Files<'_>, file: &mut File) -> Result<u32> {
+    let (mut digest, mut at, mut bytes) = (FNV, 0, [0; 128]);
+    loop {
+        let count = files.read(file, at, &mut bytes).await?;
+        if count == 0 {
+            return Ok(digest.max(1));
+        }
+        digest = digest_all(digest, &bytes[..count]);
+        at += count as u64;
+    }
 }
 
 /// The index of a library, which is a file beside it.
@@ -344,13 +369,8 @@ async fn kind(files: &mut Files<'_>, file: &mut File) -> Result<Kind> {
 async fn open(files: &mut Files<'_>, path: &str, held: &mut Held, tell: &Tell<'_, Found>) -> Result<()> {
     let mut file = files.open(path_of(path)?).await?;
     if kind(files, &mut file).await? == Kind::Library {
-        let is_ours = path.starts_with(ASSETS);
-        if let Some(mut shelf) = Shelf::of(files, path).await
-            && listed(files, &mut shelf, is_ours, tell).await.is_some()
-        {
-            return Ok(());
-        }
-        return count(files, &mut file, is_ours, held, tell).await;
+        let give = async |name: &str, count| tell.fact(Found::Group { name: Line::of(name), count }).await;
+        return groups(files, &mut file, path, held, give).await;
     }
     let mut from = Some(Place::START);
     while let Some(place) = from {
@@ -366,13 +386,66 @@ async fn open(files: &mut Files<'_>, path: &str, held: &mut Held, tell: &Tell<'_
     Ok(())
 }
 
+/// Gives the different names of a library, with how many signals each one has. Those of the device are in the order that
+/// people look for them, and others in that of the file.
+async fn groups(
+    files: &mut Files<'_>,
+    file: &mut File,
+    path: &str,
+    held: &mut Held,
+    mut give: impl AsyncFnMut(&str, u32),
+) -> Result<()> {
+    let is_ours = path.starts_with(ASSETS);
+    if let Some(mut shelf) = Shelf::of(files, path).await
+        && listed(files, &mut shelf, is_ours, &mut give).await.is_some()
+    {
+        return Ok(());
+    }
+    count(files, file, is_ours, held, &mut give).await
+}
+
+/// All libraries that are there, from this one on, for as long as they go in one answer. Each goes in whole.
+async fn libraries(files: &mut Files<'_>, from: u32, held: &mut Held, tell: &Tell<'_, Found>) -> Result<()> {
+    let mut told = 0;
+    for (number, library) in (1..).zip(&LIBRARIES).skip_while(|(number, _)| *number < from) {
+        let path = Line::from_format(format_args!("{ASSETS}{}", library.file));
+        let mut file = match files.open(path_of(path.as_str())?).await {
+            Err(Error::NotFound) => continue,
+            file => file?,
+        };
+        // What a person put in its place can have more names than fit.
+        let mut rows = Text::<ROWS>::from_format(format_args!("{} {}\n", path.as_str(), library.words.0));
+        let give = async |name: &str, count: u32| {
+            let row = Line::from_format(format_args!("{count} {name}\n"));
+            if rows.as_str().len() + row.as_str().len() <= ROWS {
+                rows = Text::from_format(format_args!("{}{}", rows.as_str(), row.as_str()));
+            }
+        };
+        groups(files, &mut file, path.as_str(), held, give).await?;
+        told += rows.as_str().len();
+        if told > ROWS {
+            tell.fact(Found::More(number)).await;
+            break;
+        }
+        for row in rows.as_str().lines() {
+            tell.fact(Found::Row(Line::of(row))).await;
+        }
+    }
+    Ok(())
+}
+
 /// When the turn of a name of a library is.
 fn turn(name: &str, is_ours: bool) -> u32 {
     Button::named(name).filter(|_| is_ours).map_or(Button::ALL.len() as u32, |button| button as u32)
 }
 
 /// The names of a library as its index has them, in the same order as [`count`].
-async fn listed(files: &mut Files<'_>, shelf: &mut Shelf, is_ours: bool, tell: &Tell<'_, Found>) -> Option<()> {
+async fn listed(
+    files: &mut Files<'_>,
+    shelf: &mut Shelf,
+    is_ours: bool,
+    give: &mut impl AsyncFnMut(&str, u32),
+) -> Option<()> {
     let mut turns = [u32::MAX; MOST];
     let turns = turns.get_mut(..shelf.index.names.into())?;
     for (at, own) in (0..).zip(turns.iter_mut()) {
@@ -383,19 +456,18 @@ async fn listed(files: &mut Files<'_>, shelf: &mut Shelf, is_ours: bool, tell: &
         let (at, next) = (0..).zip(turns.iter_mut()).min_by_key(|(_, turn)| **turn)?;
         *next = u32::MAX;
         let group = shelf.group(files, at).await?;
-        tell.fact(Found::Group { name: Line::of(group.name()), count: group.count }).await;
+        give(group.name(), group.count).await;
     }
     Some(())
 }
 
-/// The different names of a library, with how many signals each one has. Those of the device are in the order that people
-/// look for them, and others in that of the file.
+/// The same without an index, by reading all of it.
 async fn count(
     files: &mut Files<'_>,
     file: &mut File,
     is_ours: bool,
     held: &mut Held,
-    tell: &Tell<'_, Found>,
+    give: &mut impl AsyncFnMut(&str, u32),
 ) -> Result<()> {
     /// The name, how many, where the first one is, the last one, and when its turn is.
     const WIDTH: usize = 6;
@@ -427,7 +499,7 @@ async fn count(
         *turn = TOLD;
         let (count, place) = (*count, Place { offset: *offset, line: *line });
         if let Some(entry) = next(files, file, place, &mut []).await? {
-            tell.fact(Found::Group { name: entry.name, count }).await;
+            give(entry.name.as_str(), count).await;
         }
     }
     Ok(())
@@ -455,7 +527,9 @@ async fn facts(
     tell: &Tell<'_, Found>,
 ) -> Result<()> {
     let mut file = files.open(path_of(path)?).await?;
-    kind(files, &mut file).await?;
+    if kind(files, &mut file).await? == Kind::Remote {
+        tell.fact(Found::Revision(revision(files, &mut file).await?)).await;
+    }
     let (mut from, mut position, mut told) = (Some(Place::START), 0, 0);
     while let Some(place) = from {
         let Some(entry) = next(files, &mut file, place, held.room()).await? else { break };
@@ -627,10 +701,10 @@ async fn write_draft<'f>(
     let mut saving = files.save(path_of(DRAFT)?).await?;
     saving.write_text(header(KINDS[0].name, 1)).await?;
     saving
-        .write_text([Text::Comment(Line::from_format(format_args!("{KIND}{}", learned.kind().key())).as_str())])
+        .write_text([Written::Comment(Line::from_format(format_args!("{KIND}{}", learned.kind().key())).as_str())])
         .await?;
     if !path.is_empty() {
-        saving.write_text([Text::Comment(Line::from_format(format_args!("{FOR}{path}")).as_str())]).await?;
+        saving.write_text([Written::Comment(Line::from_format(format_args!("{FOR}{path}")).as_str())]).await?;
     }
     for (slot, heard) in learned.all() {
         let lines = add_one(&mut saving, learned.name(slot).as_str(), heard, held, &mut old).await?;
@@ -685,9 +759,9 @@ async fn add_one(
                 .copied()
                 .filter(|place| place.end > 0)
                 .ok_or(Reason::Gone)?;
-            saving.write_text([Text::Comment("")]).await?;
+            saving.write_text([Written::Comment("")]).await?;
             let start = saving.size() as u32;
-            saving.write_text([Text::Field("name", oxiflipper_files::Data::Text(name))]).await?;
+            saving.write_text([Written::Field("name", oxiflipper_files::Data::Text(name))]).await?;
             let named = (saving.size() as u32 - start) as u8;
             saving.copy(old, u64::from(place.start + u32::from(place.name))..place.end.into()).await?;
             Ok(Lines { start, end: saving.size() as u32, name: named })
@@ -886,7 +960,7 @@ async fn send(
         return go_out(unlit, &signal, how, is_toggled, stop, tell).await;
     }
     let found = match what {
-        What::Learned(_) | What::Message(_) => None,
+        What::Learned(_) | What::Message(_) | What::Raw(..) => None,
         What::Saved { path, place } => {
             let mut file = files.open(path_of(path.as_str())?).await?;
             Some(next(files, &mut file, *place, held.room()).await?.ok_or(Reason::Gone)?)
@@ -902,6 +976,10 @@ async fn send(
     let signal = match (found, what) {
         (Some(entry), _) => entry.kept?.signal(held),
         (None, What::Message(message)) => Some(Signal::Known(*message)),
+        (None, What::Raw(carrier, lengths)) => {
+            let count = held.room().iter_mut().zip(lengths.iter()).map(|(place, length)| *place = length).count();
+            held.recorded(*carrier, count).map(Signal::Raw)
+        }
         (None, _) => None,
     };
     go_out(unlit, &signal.ok_or(Reason::Gone)?, how, is_toggled, stop, tell).await
@@ -920,6 +998,12 @@ async fn go_out(
     let sender = &mut lit.sender;
     match how {
         How::Held => play(sender, signal, is_toggled, || stop.is_wanted()).await,
+        How::For(length) => {
+            let end = clock.now() + u64::from(length);
+            play(sender, signal, is_toggled, || stop.is_wanted() && clock.now() < end).await?;
+            tell.progress(1, 1);
+            if stop.is_wanted() { Ok(()) } else { Err(Failure::Stopped) }
+        }
         How::Times(times) => {
             for sent in 1..=times {
                 play(sender, signal, is_toggled ^ (sent % 2 == 0), || false).await?;
@@ -992,6 +1076,7 @@ async fn go_through(
     files: &mut Files<'_>,
     unlit: Unlit<'_>,
     mut signals: Signals<'_>,
+    to: Option<u32>,
     held: &mut Held,
     stop: &Stop,
     tell: &Tell<'_, Found>,
@@ -1001,12 +1086,15 @@ async fn go_through(
     let mut lit = unlit.choose(tell).await?;
     let (mut is_any, mut model) = (false, 0);
     while let Some((entry, _)) = signals.next(files, &mut file, held.room()).await? {
+        if to.is_some_and(|to| signals.number > to) {
+            break;
+        }
         let start = clock.now();
         is_any = true;
         if core::mem::replace(&mut model, signals.model) != signals.model {
             tell.fact(Found::Model(model_at(files, &mut file, signals.model).await?)).await;
         }
-        tell.progress(signals.number, 0);
+        tell.progress(signals.number, to.unwrap_or(0));
         let is_toggled = held.toggle();
         // One that is broken is not a reason to leave the others out.
         if let Some(signal) = entry.kept.ok().and_then(|kept| kept.signal(held)) {
@@ -1196,7 +1284,19 @@ async fn is_taken(files: &mut Files<'_>, path: &str, at: usize, wanted: &str) ->
     Ok(files.read_text(&mut file, Place::START, see).await?.is_break())
 }
 
-async fn change<'f>(files: &'f mut Files<'_>, path: &str, edit: &Edit, held: &mut Held) -> Result<Saving<'f>> {
+async fn change<'f>(
+    files: &'f mut Files<'_>,
+    path: &str,
+    edit: &Edit,
+    wanted: Option<u32>,
+    held: &mut Held,
+) -> Result<Saving<'f>> {
+    if let Some(wanted @ 1..) = wanted {
+        let mut file = files.open(path_of(path)?).await?;
+        if revision(files, &mut file).await? != wanted {
+            return Err(Reason::Changed.into());
+        }
+    }
     let (Edit::Rename { which, .. } | Edit::Delete { which } | Edit::Move { which, .. } | Edit::Carrier { which, .. }) =
         edit;
     let at = match which {

@@ -275,7 +275,8 @@ impl Infrared {
                         let (address, command) = (message.address(), message.command());
                         Line::from_format(format_args!("{} {address:02X} {command:02X}", message.protocol().name()))
                     }
-                    _ => title,
+                    Wanted::Raw(carrier, _) => kilohertz(carrier.frequency),
+                    Wanted::Named(_) => title,
                 };
                 let message = Message {
                     picture: Picture::Emitting(Icon::Remote),
@@ -289,8 +290,8 @@ impl Infrared {
             Screen::Asked(asked) => {
                 let title = self.title(sight.language());
                 let (name, words) = match asked {
-                    Asked::List { .. } => ("reading", words::READING),
-                    Asked::Add | Asked::Edit(_) => ("saving", words::SAVING),
+                    Asked::List { .. } | Asked::Libraries { .. } => ("reading", words::READING),
+                    Asked::Add | Asked::Edit(..) => ("saving", words::SAVING),
                 };
                 to.view(name, &View::new(Name(title.as_str()), Content::Loading(sight.say(words))));
             }

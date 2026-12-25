@@ -21,6 +21,12 @@
         "minimum": 0,
         "maximum": 4294967295,
         "description": "The first one that goes out. 0 is the first one there is."
+      },
+      "to": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The last one that goes out. 0 is the last one there is."
       }
     },
     "required": [
