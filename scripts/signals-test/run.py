@@ -272,8 +272,10 @@ class Signals(Trial):
 
     def compare(self, heard: list[int], wanted: Pulses) -> int | None:
         """How far one pulse is off at most, in microseconds, or none when they are not the same pulses."""
-        heard = without_ends([pulse for pulse in heard if pulse not in (SILENCE, LOST)])
-        if LOST in heard or len(heard) != len(wanted):
+        if LOST in heard:
+            return None
+        heard = without_ends([pulse for pulse in heard if pulse != SILENCE])
+        if len(heard) != len(wanted):
             return None
         return max((abs(one - other) for one, other in zip(heard, wanted, strict=True)), default=0)
 
@@ -300,11 +302,12 @@ class Signals(Trial):
         self.tell(f"{count} captures of Momentum, {pulses_in} pulses, give its {messages} messages", not wrong,
                   ", ".join(wrong))
         self.tell("no pulse is off by more than a tick of 1 us", most <= 1, f"{most}")
-        for shortest, span in ((5, 5), (2, 1)):
-            pulses = without_ends(made(3000, shortest, span))
+        # The second one comes faster than the decoders take it, and has as many pulses as there is room for.
+        for number, shortest, span in ((3000, 5, 5), (1000, 2, 1)):
+            pulses = without_ends(made(number, shortest, span))
             heard, _ = self.play_in("ir", [abs(pulse) for pulse in pulses], 400)
             off = self.compare(heard, pulses)
-            self.tell(f"3000 pulses from {shortest} us", off is not None and off <= 1, f"off by {off} us")
+            self.tell(f"{number} pulses from {shortest} us", off is not None and off <= 1, f"off by {off} us")
         self.tell_load(start, self.report())
 
     def hear_too_late(self) -> None:
