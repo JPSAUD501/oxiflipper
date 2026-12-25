@@ -12,5 +12,7 @@ uint32_t worker_now(void);
 /** The events have to come in the order in which they happen. */
 void worker_plan(uint32_t at, Event event, void* context, uint32_t value);
 /** Runs the thread that was started last until it ends. When it waits and nothing is planned any more, it gets these
-    flags. */
+    flags, or this message from its queue. */
 void worker_run(uint32_t last_flags);
+/** An event after which nothing that is planned happens, for a thread that would go on for ever. */
+void worker_end(void* context, uint32_t value);
