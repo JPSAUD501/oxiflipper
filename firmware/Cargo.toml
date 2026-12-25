@@ -32,5 +32,12 @@ oxiflipper-parts.workspace = true
 oxiflipper-turns.workspace = true
 oxiflipper-ui.workspace = true
 
+# What only the examples use.
+[dev-dependencies]
+oxiflipper-firmware-modules = { path = "modules" }
+oxiflipper-infrared = { path = "../protocols/infrared" }
+oxiflipper-modules.workspace = true
+oxiflipper-signal.workspace = true
+
 [lints]
 workspace = true
