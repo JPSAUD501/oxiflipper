@@ -683,7 +683,6 @@ impl AnsweringCourse {
         if !is_for_me || has_address && !self.ats.takes_addresses() {
             return Reaction::Silence;
         }
-        self.rates_for = None;
         let card = has_number.then_some(self.card);
         let number = u8::from(!is_even);
         let is_same = number == self.number;
@@ -735,14 +734,16 @@ impl AnsweringCourse {
 
     fn told(&mut self, told: Told<'_>, answer: &mut Frame, application: &mut dyn Application) -> Reaction {
         let Told::Checked(block) = told else { return Reaction::Silence };
+        // An offer to another card, after which ours can still come, or one that comes too late. Any block ends the time for
+        // offers, also one for another card. Momentum has it like this too.
+        if matches!(block, [first, ..] if first & 0xF0 == RATES && self.rates_for != Some(first & 0x0F)) {
+            return Reaction::Silence;
+        }
+        self.rates_for = None;
         match *block {
             [INTRODUCE, reader] if !self.is_open => self.introduce(reader, answer),
             _ if !self.is_open => Reaction::Silence,
             [first, ref rates @ ..] if first & 0xF0 == RATES => {
-                // For another card, which changes nothing here, or too late.
-                if self.rates_for.take_if(|number| *number == first & 0x0F).is_none() {
-                    return Reaction::Silence;
-                }
                 // Agreeing to a faster rate and then not taking it ends the conversation. A reader that hears nothing
                 // stays with the one there is.
                 let is_faster = matches!(rates, [has_rates, rate, ..] if has_rates & 0x10 != 0 && rate & 0x0F != 0);
