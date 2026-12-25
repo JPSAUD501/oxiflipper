@@ -17,7 +17,7 @@ use embassy_time::{Instant, Timer};
 use oxiflipper_design::Signal as Says;
 use oxiflipper_parts::charger::{self, ADDRESS, Change, STARTS_WITHIN, STATE, State};
 use oxiflipper_services::{
-    battery::{Alone, Cap, Empty, Limit, Low, Notice, Reading, Use},
+    battery::{Alone, Answer, Cap, Empty, Limit, Low, Notice, Reading, Use},
     log::Level,
     supply::{FiveVolts, Order},
 };
@@ -40,6 +40,9 @@ pub struct Choice {
 
 static CHOICE: CriticalSectionMutex<Choice> = CriticalSectionMutex::new(Choice { limit: Limit::NONE, off_after: None });
 static NEWEST: Signal<CriticalSectionRawMutex, Option<(Reading, Use)>> = Signal::new();
+static NOTICE: CriticalSectionMutex<Notice> = CriticalSectionMutex::new(Notice::None);
+static ANSWER: Signal<CriticalSectionRawMutex, Answer> = Signal::new();
+static IS_LOW: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static FIVE_VOLTS: Count = Count::new();
 static FIVE_VOLTS_NOW: CriticalSectionMutex<FiveVolts> = CriticalSectionMutex::new(FiveVolts::Off);
 static NO_CHARGING: Count = Count::new();
@@ -52,6 +55,25 @@ static ASKED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// How the battery is, and what it does, when that was read again since the last time. Inside is none when nobody knows.
 pub fn news() -> Option<Option<(Reading, Use)>> {
     NEWEST.try_take()
+}
+
+/// Whether little was left, since the last time that somebody asked. It is said once, until a cable was there.
+#[expect(dead_code, reason = "the screen that says it comes later")]
+pub fn is_low() -> bool {
+    IS_LOW.try_take().is_some()
+}
+
+/// What to show about an empty battery. While it counts down, it is up to date once a second.
+#[expect(dead_code, reason = "the screen that says it comes later")]
+pub fn notice() -> Notice {
+    NOTICE.lock(|notice| *notice)
+}
+
+/// What the person says to that.
+#[expect(dead_code, reason = "the screen that says it comes later")]
+pub fn answer(answer: Answer) {
+    ANSWER.signal(answer);
+    ASKED.signal(());
 }
 
 #[expect(dead_code, reason = "the settings come later")]
@@ -119,7 +141,8 @@ pub async fn run(bus: &'static Bus) {
         });
         light::battery(known.map(|(_, does)| does));
         NEWEST.signal(known);
-        select(ASKED.wait(), Timer::after_secs(2)).await;
+        let pause = if keeper.is_counting { 1 } else { 2 };
+        select(ASKED.wait(), Timer::after_secs(pause)).await;
     }
 }
 
@@ -192,6 +215,13 @@ impl Keeper {
         if self.low.look(reading.level, has_cable) {
             log::say!(Level::Warning, "power", "{} % are left", reading.level);
             feedback::play(Says::Attention.pattern());
+            IS_LOW.signal(());
+        }
+        if has_cable {
+            IS_LOW.reset();
+        }
+        if let Some(answer) = ANSWER.try_take() {
+            self.empty.answer(answer, now);
         }
         let notice = self.empty.look(now, reading.is_empty, has_cable);
         match notice {
@@ -204,6 +234,7 @@ impl Keeper {
             Notice::Show(_) => {}
             Notice::TurnOff => turn_off(),
         }
+        NOTICE.lock(|old| *old = notice);
         self.is_counting = notice != Notice::None;
         Ok(Some((reading, reading.in_use(may_charge))))
     }

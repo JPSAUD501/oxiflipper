@@ -17,7 +17,7 @@ use crate::{
     clock, display,
     interrupts::{self, Direct},
     keys, restart,
-    shared::{DisplayAndCard, LowPowerSerial, Serial, Shared, Speaker, Supply},
+    shared::{DisplayAndCard, LowPowerSerial, Motor, Serial, Shared, Speaker, Supply},
     time,
     turns::Turns,
     watch,
@@ -28,7 +28,6 @@ pub struct Board {
     pub shared: Shared,
     pub display: display::Wires,
     pub keys: keys::Wires,
-    pub motor: Output<'static>,
     #[expect(dead_code, reason = "no driver yet")]
     pub card: Card,
     #[expect(dead_code, reason = "no driver yet")]
@@ -164,6 +163,7 @@ impl Board {
                     rx_dma: p.DMA1_CH7,
                 }),
                 speaker: Turns::new(Speaker { timer: p.TIM16, pin: Silent::new(p.PB8) }),
+                motor: Turns::new(Motor::new(p.PA8)),
                 supply: Turns::new(Supply(OutputOpenDrain::new(p.PA3, Level::High, Speed::Low))),
                 display_and_card: Turns::new(DisplayAndCard {
                     spi: p.SPI2,
@@ -190,7 +190,6 @@ impl Board {
                 ok: (p.PH3, p.EXTI3),
                 back: (p.PC13, p.EXTI13),
             },
-            motor: Output::new(p.PA8, Level::Low, Speed::Low),
             card: Card { detect: p.PC10 },
             usb: Usb { usb: p.USB, minus: p.PA11, plus: p.PA12 },
             second_core: SecondCore { mailbox: p.IPCC },

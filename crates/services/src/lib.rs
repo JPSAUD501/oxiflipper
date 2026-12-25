@@ -10,6 +10,7 @@
 pub mod alarm;
 pub mod battery;
 pub mod calendar;
+pub mod colors;
 pub mod glow;
 pub mod kept;
 pub mod log;

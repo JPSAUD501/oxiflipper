@@ -64,6 +64,8 @@ mod shared;
 mod sleep;
 #[path = "../src/speaker.rs"]
 mod speaker;
+#[path = "../src/strip.rs"]
+mod strip;
 #[path = "../src/time.rs"]
 mod time;
 #[path = "../src/turns.rs"]
@@ -171,8 +173,8 @@ fn main() -> ! {
     watch::start(board.services.watchdog);
     tasks.spawn(defmt::unwrap!(watch::run()));
     tasks.spawn(defmt::unwrap!(calendar::run()));
-    tasks.spawn(defmt::unwrap!(light::run(&shared.bus)));
-    tasks.spawn(defmt::unwrap!(feedback::run(board.motor, &shared.speaker)));
+    tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
+    tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     match start {
         // run.py resets the chip then, as Left and Back do.
         0 => restart::restart(Boot::Bootloader),

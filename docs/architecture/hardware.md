@@ -228,6 +228,7 @@ The first is the one to take. The times of the two are instructions counted in a
 - **RFID and NFC share a pin.** `PA2` is the RFID pull and also the interrupt of the NFC chip, so only one can be active. While nobody has it, it is high, and `PB13` is low. That is how upstream leaves them at the start and after RFID, and it says that this pulls the antenna down from both sides. After NFC upstream leaves `PA2` open instead.
 - **Two pins send when they are high:** `PB9` (infrared) and `PB13` (RFID). They are held low from the start and whenever nobody uses them.
 - **The backlight is not a pin.** It is a channel of the LP5562, over I2C. Without it the display still works, but dark.
+- **Some people put three LEDs of any color in its place** (SK6805), with the pin of the motor, `PA8`, as their only wire (**Read** in upstream). So the pin takes turns, and such a Flipper does not vibrate. [`strip.rs`](../../firmware/src/strip.rs) sends to them with upstream's times and with the interrupts off for one pulse at a time, where upstream has them off for all 100 µs. Nothing is sent before the person says that the LEDs are there.
 
 ## What to look at first on a device
 
@@ -238,6 +239,7 @@ What the emulator cannot say about the services, with what goes wrong if we are 
 3. **Turning off, and back on with Back, with a cable and with the alarm.** Then look whether the date went on.
 4. **The date from Momentum to here and back.**
 5. **The 5 V,** with nothing on the header, with a load, and with a cable that comes and goes.
+6. **The pulses for LEDs of any color,** with an oscilloscope on `PA8`: 0.3 µs high for a 0 and 0.6 µs for a 1.
 
 ## The way back
 

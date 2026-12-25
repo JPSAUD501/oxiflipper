@@ -135,6 +135,15 @@ pub enum Notice {
     TurnOff,
 }
 
+/// What the person says to it. Turning off at once needs no word here.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Answer {
+    /// Finish what they do. The count goes on.
+    Hide,
+    /// Stay on, and be asked again later.
+    Stay,
+}
+
 impl Empty {
     /// As upstream.
     const TIME: u64 = 90_000;
@@ -157,16 +166,12 @@ impl Empty {
         }
     }
 
-    /// The person wants to finish what they do.
-    pub fn hide(&mut self) {
+    pub fn answer(&mut self, answer: Answer, now: u64) {
         if let Self::Counting { is_hidden, .. } = self {
-            *is_hidden = true;
-        }
-    }
-
-    pub fn stay(&mut self, now: u64) {
-        if let Self::Counting { .. } = self {
-            *self = Self::Stays { until: now + Self::STAYS };
+            match answer {
+                Answer::Hide => *is_hidden = true,
+                Answer::Stay => *self = Self::Stays { until: now + Self::STAYS },
+            }
         }
     }
 }
@@ -218,10 +223,10 @@ mod tests {
     fn empty_counts_down_hides_and_stays_on() {
         let mut empty = Empty::default();
         assert_eq!(empty.look(1_000, true, false), Notice::Show(90));
-        empty.hide();
+        empty.answer(Answer::Hide, 2_000);
         assert_eq!(empty.look(75_999, true, false), Notice::None);
         assert_eq!(empty.look(76_000, true, false), Notice::Show(15));
-        empty.stay(80_000);
+        empty.answer(Answer::Stay, 80_000);
         assert_eq!(empty.look(379_999, true, false), Notice::None);
         assert_eq!(empty.look(380_000, true, false), Notice::Show(90));
         assert_eq!(empty.look(470_000, true, false), Notice::TurnOff);

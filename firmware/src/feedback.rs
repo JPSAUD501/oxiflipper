@@ -6,13 +6,17 @@ use embassy_futures::{
     join::join,
     select::{Either, select},
 };
-use embassy_stm32::gpio::Output;
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::Timer;
 use oxiflipper_design::{Pattern, Rhythm};
 use oxiflipper_services::glow::Comfort;
 
-use crate::{light, shared::Speaker, speaker::Tones, turns::Turns};
+use crate::{
+    light,
+    shared::{Motor, Speaker},
+    speaker::Tones,
+    turns::Turns,
+};
 
 #[derive(Clone, Copy)]
 struct Part {
@@ -55,27 +59,29 @@ pub fn say_goodbye() {
 }
 
 #[embassy_executor::task]
-pub async fn run(mut motor: Output<'static>, speaker: &'static Turns<Speaker>) {
+pub async fn run(motor: &'static Turns<Motor>, speaker: &'static Turns<Speaker>) {
     let mut part = NEXT.wait().await;
     loop {
         let comfort = if part.is_forced { Comfort::MOST } else { light::comfort() };
-        let rhythm = if comfort.vibrates { part.vibration } else { &[] };
-        let both = join(vibrate(&mut motor, rhythm), sound(speaker, part.tones, comfort));
-        let newer = select(NEXT.wait(), both).await;
-        motor.set_low();
-        part = match newer {
+        let can_vibrate = comfort.vibrates && !light::has_colors();
+        let rhythm = if can_vibrate { part.vibration } else { &[] };
+        let both = join(vibrate(motor, rhythm), sound(speaker, part.tones, comfort));
+        part = match select(NEXT.wait(), both).await {
             Either::First(newer) => newer,
             Either::Second(_) => NEXT.wait().await,
         };
     }
 }
 
-async fn vibrate(motor: &mut Output<'static>, rhythm: Rhythm) {
+async fn vibrate(motor: &Turns<Motor>, rhythm: Rhythm) {
+    if rhythm.is_empty() {
+        return;
+    }
+    let mut turn = motor.take().await;
     for part in rhythm {
-        motor.toggle();
+        turn.0.toggle();
         Timer::after_millis((*part).into()).await;
     }
-    motor.set_low();
 }
 
 /// Nothing while a radio has the speaker: when it is done, the moment for the sound is gone.
