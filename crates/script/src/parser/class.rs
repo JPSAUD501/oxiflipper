@@ -20,6 +20,8 @@ pub(super) struct Member {
     pub next: u8,
     /// It can also stand for a value.
     pub is_short: bool,
+    /// The word before it only says something to TypeScript.
+    pub is_plain: bool,
 }
 
 impl Member {
@@ -154,7 +156,13 @@ impl Parser<'_> {
                 }
                 return Ok(if self.has_name { Next::Done } else { Next::Again });
             }
-            State::ClassHead { is_statement } => return self.start_class(memory, token, is_statement),
+            State::ClassHead { is_statement } => {
+                if self.is_typed && token == Token::Keyword(Keyword::Implements) {
+                    return self.start_types(memory, self.state);
+                } else if !self.starts_args(memory, token)? {
+                    return self.start_class(memory, token, is_statement);
+                }
+            }
             State::OpenClass => {
                 expect(memory, token, Mark::OpenBrace)?;
                 let mut class = self.class();
@@ -176,6 +184,8 @@ impl Parser<'_> {
                     (Token::Mark(Mark::CloseBrace), false) => return self.end_object(),
                     (Token::Mark(Mark::Semicolon), true) => {}
                     (Token::Mark(Mark::Spread), false) => return self.start_spread(memory),
+                    (Token::Mark(Mark::Binary(Step::Multiply)), _) => return self.read_key(memory, token),
+                    (_, true) if self.can_try() => return self.start_erased_member(memory),
                     (Token::Mark(Mark::At), _) => return Err(memory.raise(Fault::Unsupported(Missing::Decorator))),
                     _ => return self.read_key(memory, token),
                 }
@@ -276,7 +286,14 @@ impl Parser<'_> {
                 self.member.is_short = flags == 0 && matches!(token, Token::Name(_));
                 self.hash = self.word;
                 let is_first = flags & !Member::STATIC == 0;
+                let is_modifier = matches!(
+                    token,
+                    Token::Name(Soft::Readonly | Soft::Override | Soft::Abstract | Soft::Declare)
+                        | Token::Keyword(Keyword::Access)
+                );
+                self.member.is_plain = is_modifier && self.is_typed && is_first && is_class;
                 self.member.next = match token {
+                    _ if self.member.is_plain => flags,
                     Token::Name(Soft::Get) if is_first => flags | Member::GET,
                     Token::Name(Soft::Set) if is_first => flags | Member::SET,
                     Token::Name(Soft::Async) if is_first => flags | Member::ASYNC,
@@ -311,10 +328,11 @@ impl Parser<'_> {
             Token::Name(_) | Token::Keyword(_) | Token::Private | Token::Text(_) | Token::Number(_) => true,
             Token::Mark(Mark::OpenIndex) => true,
             Token::Mark(Mark::Binary(Step::Multiply)) => next & (Member::GET | Member::SET | Member::ACCESSOR) == 0,
-            Token::Mark(Mark::OpenBrace) => next == Member::STATIC,
+            Token::Mark(Mark::OpenBrace) => next == Member::STATIC && !self.member.is_plain,
             _ => false,
         };
-        if !has_key || next & NO_LINE != 0 && self.spot.is_new_line {
+        let is_near = next & NO_LINE != 0 || self.member.is_plain;
+        if !has_key || is_near && self.spot.is_new_line {
             self.state = State::AfterKey;
             return Ok(Next::Again);
         } else if next & Member::ACCESSOR != 0 {
@@ -334,11 +352,16 @@ impl Parser<'_> {
     fn after_key(&mut self, memory: &mut Memory, token: Token) -> Turn {
         const HAS_WORD: u8 = Member::GET | Member::SET | Member::ASYNC | Member::GENERATOR;
         let member @ Member { name, .. } = self.member;
-        if token == Token::Mark(Mark::OpenGroup) {
+        let is_class = self.top().open == Open::Class;
+        if self.starts_args(memory, token)? || is_class && self.starts_type(memory, token)? {
+            return Ok(Next::Done);
+        } else if is_class && self.is_typed && matches!(token, Token::Mark(Mark::Question | Mark::Not)) {
+            return Ok(Next::Done);
+        } else if token == Token::Mark(Mark::OpenGroup) {
             return self.start_method(memory);
         } else if member.is(HAS_WORD) {
             return wrong(memory);
-        } else if self.top().open == Open::Class {
+        } else if is_class {
             if !member.is(Member::PRIVATE | Member::COMPUTED)
                 && (self.is_named(memory, name, "constructor") || self.is_static_prototype(memory))
             {

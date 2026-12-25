@@ -126,6 +126,9 @@ impl Parser<'_> {
                     return Ok(Next::Again);
                 } else if self.top().open != Open::File {
                     return wrong(memory);
+                } else if token == Token::Name(Soft::Type) && self.can_try() {
+                    self.start_type_import();
+                    return Ok(Next::Done);
                 }
                 self.is_module = true;
                 self.first_link = NOWHERE;
@@ -173,6 +176,8 @@ impl Parser<'_> {
                 if token == Token::Mark(Mark::CloseBrace) {
                     self.state = State::ModuleFrom;
                     return Ok(Next::Done);
+                } else if self.starts_linked(token) {
+                    return Ok(Next::Done);
                 }
                 self.start_linked(memory, token)?;
                 self.state = State::ImportAs;
@@ -202,6 +207,11 @@ impl Parser<'_> {
             },
             State::Export => return self.start_export(memory, token),
             State::ExportDefault => match token {
+                Token::Keyword(Keyword::Interface) if self.is_typed => self.start_interface(memory)?,
+                Token::Keyword(Keyword::Function) if self.can_try() => {
+                    self.start_signature(memory, State::ExportDefault)?;
+                }
+                Token::Name(Soft::Abstract) if self.can_try() => self.start_abstract(),
                 Token::Keyword(Keyword::Function) => {
                     self.state = State::FunctionWord { is_statement: true, kind: 0 };
                 }
@@ -216,6 +226,8 @@ impl Parser<'_> {
             State::ExportName => {
                 if token == Token::Mark(Mark::CloseBrace) {
                     self.state = State::AfterExports;
+                    return Ok(Next::Done);
+                } else if self.starts_linked(token) {
                     return Ok(Next::Done);
                 }
                 self.start_linked(memory, token)?;
@@ -333,6 +345,13 @@ impl Parser<'_> {
             Token::Keyword(Keyword::Let | Keyword::Const | Keyword::Var | Keyword::Function | Keyword::Class)
             | Token::Name(Soft::Async)
             | Token::Mark(Mark::At) => {
+                self.exports = Exports::Names;
+                self.state = State::Statement;
+                return Ok(Next::Again);
+            }
+            Token::Keyword(Keyword::Interface) | Token::Name(Soft::Abstract | Soft::Declare | Soft::Type)
+                if self.is_typed =>
+            {
                 self.exports = Exports::Names;
                 self.state = State::Statement;
                 return Ok(Next::Again);

@@ -405,6 +405,9 @@ impl Parser<'_> {
                 return wrong(memory);
             }
         }
+        if self.starts_erased(memory, token)? {
+            return Ok(Next::Done);
+        }
         match token {
             Token::Mark(Mark::OpenBrace) => {
                 self.clear(memory)?;
@@ -584,6 +587,9 @@ impl Parser<'_> {
                 self.state = State::CatchClose;
             }
             State::CatchClose => {
+                if self.starts_type(memory, token)? {
+                    return Ok(Next::Done);
+                }
                 expect(memory, token, Mark::CloseGroup)?;
                 self.state = State::OpenBlock;
             }
@@ -639,6 +645,10 @@ impl Parser<'_> {
     }
 
     fn read_let(&mut self, memory: &mut Memory, token: Token, kind: Kind) -> Turn {
+        // `let a!: number`
+        if self.starts_type(memory, token)? || self.is_typed && token == Token::Mark(Mark::Not) {
+            return Ok(Next::Done);
+        }
         if token == Token::Mark(Mark::Assign(None)) {
             self.save_named(memory, self.declared_place)?;
             self.open(memory, Open::Let, kind as u8, self.declared)?;
@@ -879,6 +889,9 @@ impl Parser<'_> {
                 self.state = State::LetName(kind);
             }
             State::ForLet(kind) => {
+                if self.starts_type(memory, token)? {
+                    return Ok(Next::Done);
+                }
                 if self.top().small == 0
                     && let Some(each) = self.each_word(token)
                 {

@@ -221,6 +221,8 @@ pub(crate) enum Want {
     Type,
     /// A template text goes on. Whether it is also kept as it is written.
     Template { is_raw: bool },
+    /// The same in a type, where nobody asks for the text.
+    TypeTemplate,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -608,7 +610,8 @@ impl Lexer {
                 _ if is_line_end(byte) => return wrong(memory),
                 _ if byte == self.quote => {
                     self.state = State::Between;
-                    return Ok(Lexed::Finished(Token::Text(writer.name(memory, self.size)?)));
+                    let text = if self.want == Want::Type { NOWHERE } else { writer.name(memory, self.size)? };
+                    return Ok(Lexed::Finished(Token::Text(text)));
                 }
                 _ => {
                     self.half = 0;
@@ -828,6 +831,9 @@ impl Lexer {
 
     fn end_template(&mut self, memory: &mut Memory, writer: &mut Writer, is_last: bool) -> Result<Lexed, Raised> {
         self.state = State::Between;
+        if self.want == Want::TypeTemplate {
+            return Ok(Lexed::Finished(Token::Template { text: NOWHERE, raw: NOWHERE, is_last }));
+        }
         let text = writer.name(memory, self.size)?;
         if self.want == (Want::Template { is_raw: true }) && self.has_escape && writer.is_on {
             // A text with a backslash is in the code.
@@ -911,7 +917,7 @@ impl Lexer {
     fn start(&mut self, memory: &mut Memory, writer: &mut Writer, byte: u8) -> Result<Lexed, Raised> {
         (self.size, self.half, self.has_escape) = (0, 0, false);
         let is_after_number = core::mem::take(&mut self.is_after_number);
-        if let Want::Template { .. } = self.want {
+        if let Want::Template { .. } | Want::TypeTemplate = self.want {
             self.quote = b'`';
             self.state = State::Template;
             return Ok(match self.read_template(memory, writer, byte)? {
@@ -929,7 +935,10 @@ impl Lexer {
                 self.state = State::Text;
             }
             b'`' => {
-                self.want = Want::Template { is_raw: self.want == Want::Operator };
+                self.want = match self.want {
+                    Want::Type => Want::TypeTemplate,
+                    want => Want::Template { is_raw: want == Want::Operator },
+                };
                 self.quote = byte;
                 self.state = State::Template;
             }

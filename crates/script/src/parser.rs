@@ -17,6 +17,7 @@ mod function;
 mod module;
 mod pattern;
 mod statement;
+mod types;
 
 use crate::code::{Count, IS_CONSTANT, IS_HIDDEN, NAME, NOWHERE, Step, UNDEFINED_NAME, Writer};
 use crate::fault::{Fault, Raised};
@@ -28,6 +29,7 @@ use crate::value::Value;
 use class::Member;
 use module::Exports;
 use statement::Exit;
+use types::{Attempt, Typing};
 
 macro_rules! opens {
     ($($(#[$note:meta])* $name:ident)*) => {
@@ -84,6 +86,26 @@ opens! {
     Element
     /// Where an element of a pattern goes, as in [`Open::Assign`].
     Bind
+
+    // Of a type, which is a machine of its own in `types.rs`.
+    /// What a type stands on. `small`: what can follow it.
+    Ground
+    /// `small`: what it can be.
+    TypeGroup
+    TypeList
+    /// `small`: whether a function type follows.
+    TypeArgs
+    /// The key of a member.
+    TypeKey
+    TypeBlock
+    TypeTemplate
+    /// Between `extends` and `?`.
+    TypeCheck
+    /// Between `?` and `:`.
+    TypeChoice
+    /// A bracket that is only gone over.
+    Ahead
+    AheadTemplate
 
     // From here on, what holds an expression.
     Statement
@@ -418,6 +440,8 @@ enum State {
     AttributeValue,
     AttributeComma,
 
+    Type(Typing),
+
     End,
 }
 
@@ -552,11 +576,22 @@ pub(crate) struct Parser<'r> {
     word: Hash,
     size: usize,
     text: u16,
+    /// Whether the file can have types.
+    is_typed: bool,
+    /// Where it goes on after a type, what was known of that, how many `<` are open, and where the last `>` was.
+    after: State,
+    typed: u8,
+    args: u8,
+    args_end: u32,
+    attempt: Option<Attempt>,
+    /// Where the last attempt was, and whether it worked out.
+    answer: (u32, bool),
 }
 
 const NO_HINT: (u16, u16) = (NOWHERE, NOWHERE);
 /// The text of the token was not asked for yet.
 const NOT_ASKED: u16 = 0;
+const NO_ANSWER: (u32, bool) = (u32::MAX, false);
 
 fn told<T>(memory: &Memory, result: Result<T, Fault>) -> Result<T, Raised> {
     result.map_err(|fault| memory.raise(fault))
@@ -572,6 +607,7 @@ fn expect(memory: &Memory, token: Token, mark: Mark) -> Result<(), Raised> {
 
 impl<'r> Parser<'r> {
     pub fn new(memory: &mut Memory, tables: Tables<'r>, file: &[u8], is_apart: bool) -> Result<Self, Raised> {
+        let is_typed = [".ts", ".mts", ".cts"].iter().any(|end| file.ends_with(end.as_bytes()));
         let mut parser = Self {
             tables,
             writer: Writer::new(memory, file)?,
@@ -602,6 +638,13 @@ impl<'r> Parser<'r> {
             word: Hash::EMPTY,
             size: 0,
             text: NOT_ASKED,
+            is_typed,
+            after: State::End,
+            typed: 0,
+            args: 0,
+            args_end: 0,
+            attempt: None,
+            answer: NO_ANSWER,
         };
         told(memory, parser.tables.open_scope(Region::File, 0))?;
         parser.open(memory, Open::File, 0, 0)?;
@@ -620,6 +663,7 @@ impl<'r> Parser<'r> {
         self.state = State::Statement;
         // Nobody else sees the names of a module.
         self.is_apart &= !self.is_module;
+        self.answer = NO_ANSWER;
         let kind = self.frame.kind;
         (self.flow, self.class, self.frame) = (0, 0, Frame { kind, name: NOWHERE, ..Frame::default() });
         (self.before, self.spot.line) = (1, 1);
@@ -668,6 +712,7 @@ impl<'r> Parser<'r> {
     pub fn want(&self) -> Want {
         match self.state {
             State::Operator | State::AfterGroup => Want::Operator,
+            State::Type(typing) => Self::want_of(typing),
             State::Template => Want::Template { is_raw: self.top().open == Open::Tagged },
             _ => Want::Value,
         }
@@ -1204,6 +1249,7 @@ impl<'r> Parser<'r> {
             | State::AttributeColon
             | State::AttributeValue
             | State::AttributeComma => self.read_module(memory, token),
+            State::Type(typing) => self.read_type(memory, token, typing),
             State::OnlyParam | State::EndStatement | State::EndFunction { .. } | State::Leaving(_) | State::End => {
                 wrong(memory)
             }

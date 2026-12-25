@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::vec::Vec;
 use std::{format, fs, string::String, vec};
 
-use crate::code::{Count, FILE_NAME, Step};
+use crate::code::{Count, FILE_NAME, Step, TEXT_HEAD};
 use crate::memory::Memory;
 use crate::reader::{PAGE, Reader, Reading};
 
@@ -129,8 +129,78 @@ impl<'c> Checker<'c> {
     }
 }
 
+/// What is in the operand of a step, beside plain bytes: a name or a place in the code, and where.
+fn halves(step: Step) -> &'static [(usize, bool)] {
+    const NAME: &[(usize, bool)] = &[(1, true)];
+    const PLACE: &[(usize, bool)] = &[(1, false)];
+    match step {
+        Step::Literal | Step::Global | Step::SetGlobal | Step::TypeofGlobal | Step::Declare => NAME,
+        Step::Check | Step::Constant | Step::PrivateKey | Step::ClassMethod => NAME,
+        Step::Get | Step::GetKeep | Step::Set | Step::Method => NAME,
+        Step::Field | Step::Getter | Step::Setter => NAME,
+        Step::Regex => &[(1, true), (3, true)],
+        Step::Body => &[(5, true)],
+        Step::Link => &[(2, false), (4, true), (6, true), (8, true)],
+        Step::Module | Step::Jump | Step::JumpUnless | Step::And | Step::Or | Step::Nullish | Step::Defined => PLACE,
+        Step::Optional | Step::OptionalCall | Step::NextKey | Step::Next | Step::NextResult => PLACE,
+        Step::Try | Step::Aside | Step::Function | Step::Arrow | Step::Closure | Step::Tagged => PLACE,
+        Step::Given => &[(2, false)],
+        _ => &[],
+    }
+}
+
+/// The steps of a file, without the lines and with every place as the number of the step there.
+fn steps(code: &[u8]) -> Vec<String> {
+    let checker = Checker { code, steps: BTreeMap::new(), left: Vec::new() };
+    let mut places = Vec::new();
+    let mut at = FILE_NAME as usize;
+    while at < code.len() {
+        let (step, next) = checker.step(at);
+        places.push((at, next, step));
+        at = next;
+        if step == Step::End {
+            break;
+        }
+    }
+    let is_silent = |step| matches!(step, Step::Text | Step::Line | Step::Lines);
+    let index = |place: u16| {
+        let before = places.iter().filter(|other| other.0 < place as usize && !is_silent(other.2)).count();
+        format!("->{before}")
+    };
+    let text = |name: u16| match checker.code.get(name as usize + TEXT_HEAD..) {
+        Some(text) if name >= FILE_NAME => {
+            let length = checker.half(name as usize + 3) as usize;
+            String::from_utf8_lossy(text.get(..length).unwrap_or_default()).into_owned()
+        }
+        _ => format!("{name:x}"),
+    };
+    let mut all = Vec::new();
+    for (at, next, step) in places.iter().copied().filter(|place| !is_silent(place.2)) {
+        let mut operand = String::new();
+        let mut here = at + 1;
+        let tail: Vec<_> = match step {
+            Step::Names => (at + 3..next).step_by(3).map(|at| (at, true)).collect(),
+            Step::Texts => (at + 2..next).step_by(2).map(|at| (at, true)).collect(),
+            _ => halves(step).iter().map(|(offset, is_name)| (at + offset, *is_name)).collect(),
+        };
+        for (place, is_name) in tail {
+            operand += &format!("{:?}", &code[here..place]);
+            let half = checker.half(place);
+            operand += &if is_name { text(half) } else { index(half) };
+            here = place + 2;
+        }
+        all.push(format!("{step:?} {operand}{:?}", &code[here..next]));
+    }
+    all
+}
+
 /// Reads a file with the least work at a time. It gives what the longest turn did, and whether the code is right.
 fn read(name: &[u8], source: &[u8]) -> Result<(u32, Result<(), String>), String> {
+    let (longest, code) = read_code(name, source)?;
+    Ok((longest, Checker::check(&code)))
+}
+
+fn read_code(name: &[u8], source: &[u8]) -> Result<(u32, Vec<u8>), String> {
     let mut bytes = vec![0; 128 * 1024];
     let mut memory = Memory::new(&mut bytes);
     memory.collect();
@@ -153,7 +223,7 @@ fn read(name: &[u8], source: &[u8]) -> Result<(u32, Result<(), String>), String>
         format!("{:?} at line {}, near {}", wrong.fault, wrong.line, String::from_utf8_lossy(wrong.near()))
     })?;
     let start = memory.unit_start(unit);
-    Ok((longest, Checker::check(memory.at(start..start + reader.length()))))
+    Ok((longest, memory.at(start..start + reader.length()).to_vec()))
 }
 
 /// Every script of the tests, also those that others wrote.
@@ -182,6 +252,67 @@ fn every_way_to_a_step_leaves_the_same_on_the_stack() {
         }
     }
     assert!(taken > 600, "{taken}");
+}
+
+/// What TypeScript has beside types gives code, and not always that of TypeScript.
+const MAKES_CODE: [&str; 6] = ["enum", "namespace", "fields from", "short name", "a.ts", "require as"];
+
+/// Every `.ts` file is taken or not as TypeScript does, and gives the code of what TypeScript makes of it.
+#[test]
+fn types_give_no_code() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/types");
+    let table = fs::read_to_string(folder.join("table.ts")).expect("the table is there");
+    let cases = table.split("\n//-- ").skip(1).filter_map(|case| case.split_once('\n'));
+    let mut all: Vec<_> = cases.map(|(name, source)| (String::from(name), String::from(source))).collect();
+    let judged = oxiflipper_golden::open("script/types");
+    let fixtures = oxiflipper_golden::open("script/types/ts-blank-space");
+    for case in fixtures.cases() {
+        let source = fs::read_to_string(folder.join("ts-blank-space").join(case.name())).expect("the file is there");
+        all.push((String::from(case.name()), source));
+    }
+    let mut wrong = String::new();
+    for (name, source) in all {
+        let mut cases = judged.cases().iter().chain(fixtures.cases());
+        let Some(case) = cases.find(|case| case.name() == name) else { panic!("nobody judged {name}") };
+        // There it is the standard that judges, and not TypeScript.
+        let is_ours = name.contains("which TypeScript reads as");
+        let ours = read_code(b"s.ts", source.as_bytes());
+        let (code, js) = match (ours, case.find("js").map(|_| case.quoted("js"))) {
+            (Ok((_, code)), Some(js)) => (code, js),
+            (Ok(_), None) if is_ours => continue,
+            (Err(_), None) if !is_ours => continue,
+            (Ok(_), None) => {
+                wrong += &format!("{name}: it is taken\n");
+                continue;
+            }
+            (Err(why), _) => {
+                wrong += &format!("{name}: {why}\n");
+                continue;
+            }
+        };
+        if let Err(why) = Checker::check(&code) {
+            wrong += &format!("{name}: {why}\n");
+        }
+        if MAKES_CODE.iter().any(|word| name.contains(word)) {
+            continue;
+        }
+        let (_, theirs) = read_code(b"s.js", &js).unwrap_or_else(|why| panic!("{name}: {why}"));
+        let (ours, theirs) = (steps(&code), steps(&theirs));
+        if let Some(at) = (0..ours.len().max(theirs.len())).find(|&at| ours.get(at) != theirs.get(at)) {
+            let near = |steps: &[String]| {
+                steps
+                    .get(at.saturating_sub(3)..)
+                    .unwrap_or_default()
+                    .iter()
+                    .take(8)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            };
+            wrong += &format!("{name}, step {at}:\n    {}\n    {}\n", near(&ours), near(&theirs));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong}");
 }
 
 /// The same for the files of test262, if `tools/script-judges/fetch.sh` was here: every one that makes sense can be read,

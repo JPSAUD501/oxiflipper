@@ -36,6 +36,9 @@ impl Parser<'_> {
                 self.hint = (self.token_text(memory)?, NOWHERE);
             }
             State::OpenParams { is_statement, kind } => {
+                if self.starts_args(memory, token)? {
+                    return Ok(Next::Done);
+                }
                 expect(memory, token, Mark::OpenGroup)?;
                 self.start_function(memory, if is_statement { Region::Function } else { Region::Expression }, kind)?;
             }
@@ -45,6 +48,10 @@ impl Parser<'_> {
                     return Ok(Next::Again);
                 }
                 Token::Mark(Mark::Spread) => self.state = State::RestParam,
+                // It only says what `this` is.
+                Token::Keyword(Keyword::This) if self.is_typed && self.frame.parameters == 0 => {
+                    self.state = State::EndParam;
+                }
                 _ => {
                     if self.starts_pattern(memory, token, Whose::Parameter, Kind::Bound)? {
                         self.frame.flags |= Frame::HAS_DEFAULT;
@@ -63,13 +70,18 @@ impl Parser<'_> {
                     self.open(memory, Open::Default, index, self.declared)?;
                     self.next_hint = (self.declared_place.text, self.declared);
                     self.state = State::Operand;
-                } else {
+                } else if token == Token::Mark(Mark::Question) && self.is_typed {
+                    // It says nothing to who is called.
+                } else if !self.starts_type(memory, token)? {
                     self.end_param(memory, self.declared, index)?;
                     self.end_parameter();
                     return Ok(Next::Again);
                 }
             }
             State::EndParam => {
+                if self.starts_type(memory, token)? {
+                    return Ok(Next::Done);
+                }
                 self.state = State::Param;
                 if token != Token::Mark(Mark::Comma) {
                     expect(memory, token, Mark::CloseGroup)?;
@@ -89,6 +101,9 @@ impl Parser<'_> {
                 self.state = State::EndParams;
             }
             State::EndParams => {
+                if self.starts_type(memory, token)? {
+                    return Ok(Next::Done);
+                }
                 expect(memory, token, Mark::CloseGroup)?;
                 // Below the frame of the function around it, and in the second read the names of that.
                 let member = self.below(4 + self.writer.is_on as usize);
@@ -103,10 +118,16 @@ impl Parser<'_> {
                 self.start_function(memory, Region::Arrow, Function::ASYNC)?;
             }
             State::AfterParams => {
+                if self.starts_type(memory, token)? {
+                    return Ok(Next::Done);
+                }
                 self.expect_arrow(memory, token)?;
                 self.state = State::ArrowBody;
             }
             State::OpenBody => {
+                if self.starts_type(memory, token)? {
+                    return Ok(Next::Done);
+                }
                 expect(memory, token, Mark::OpenBrace)?;
                 self.start_body(memory)?;
             }
