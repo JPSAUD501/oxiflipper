@@ -14,8 +14,10 @@ pub trait Visit {
 }
 
 pub fn each(visit: &mut impl Visit) {
+    visit.visit::<oxiflipper_4inrow::FourInARow>();
     visit.visit::<oxiflipper_barcode::Barcode>();
     visit.visit::<oxiflipper_counter::Counter>();
+    visit.visit::<oxiflipper_game15::Game15>();
     visit.visit::<oxiflipper_qrcode::QrCode>();
     visit.visit::<oxiflipper_tetris::Tetris>();
 }

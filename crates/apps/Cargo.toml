@@ -8,8 +8,10 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+oxiflipper-4inrow = { path = "../../apps/4inrow" }
 oxiflipper-barcode = { path = "../../apps/barcode" }
 oxiflipper-counter = { path = "../../apps/counter" }
+oxiflipper-game15 = { path = "../../apps/game15" }
 oxiflipper-qrcode = { path = "../../apps/qrcode" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
 oxiflipper-kit.workspace = true
