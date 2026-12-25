@@ -36,14 +36,18 @@ oxiflipper-ui.workspace = true
 
 [dev-dependencies]
 # The tests go over what is only begun, too.
+oxiflipper-app.workspace = true
 oxiflipper-catalog = { path = ".", features = ["begun"] }
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-gallery.workspace = true
 oxiflipper-golden.workspace = true
 oxiflipper-infrared = { path = "../../protocols/infrared" }
+oxiflipper-ports.workspace = true
+oxiflipper-pretend = { path = "../pretend" }
 oxiflipper-protocol.workspace = true
 oxiflipper-signal.workspace = true
+oxiflipper-storage.workspace = true
 
 [lints]
 workspace = true

@@ -2,9 +2,6 @@
 
 //! The colors of a light that a person put in the place of the one of the display: what it shows, and when.
 
-use core::future::pending;
-
-use oxiflipper_ports::Backlight;
 use oxiflipper_ui::{
     options::Rgb,
     settings::{Look, Rainbow},
@@ -58,18 +55,4 @@ pub fn rainbow(hue: u8, strength: u8, brightness: u8) -> Rgb {
         4 => [rising, low, brightness],
         _ => [brightness, low, falling],
     })
-}
-
-/// Shows a color for as long as this goes on, and then again what the light had. Nothing is kept.
-pub async fn shine(backlight: &dyn Backlight, colors: [Rgb; 3], before: [Rgb; 3]) {
-    struct Back<'b>(&'b dyn Backlight, [Rgb; 3]);
-    impl Drop for Back<'_> {
-        fn drop(&mut self) {
-            self.0.show(self.1.map(|Rgb(color)| color));
-        }
-    }
-
-    let _back = Back(backlight, before);
-    backlight.show(colors.map(|Rgb(color)| color));
-    pending().await
 }

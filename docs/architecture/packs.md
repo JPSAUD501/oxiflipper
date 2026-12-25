@@ -1,6 +1,6 @@
 # Asset packs and animations
 
-An asset pack is a folder on the card that changes how the device looks: its animations, its icons and its letters. The animations that come with the firmware have the same files. [`crates/packs`](../../crates/packs/src/lib.rs) reads all of them and decides which animation plays. It is not joined to a screen or to the card yet.
+An asset pack is a folder on the card that changes how the device looks: its animations, its icons and its letters. The animations that come with the firmware have the same files. [`crates/packs`](../../crates/packs/src/lib.rs) reads all of them and decides which animation plays. [`areas/look`](../../areas/look/src/lib.rs) lists them, prepares one and has it as a setting. No screen draws with one yet.
 
 What is written here was **read** in Momentum and compared with its own code on a computer, with the two packs of its release and with damaged ones ([the oracle](../../tools/oracle/README.md)). None of it was tried on a device.
 
@@ -19,7 +19,7 @@ What is written here was **read** in Momentum and compared with its own code on 
 ```
 
 - **Every part can be missing,** and then ours stays. With a `manifest.txt` the animations are those of the pack alone, and without one the original ones. A folder whose name starts with a dot is not a pack.
-- **Packs of the first versions** were in `/ext/dolphin_custom`. Each moves to the new place at the start. One whose name is taken there stays where it is, whole, and is not in the list until a person renames it. This rule is ours, and what moves them is not written yet. Momentum puts the two folders together and gives a number to each file whose name is taken, so nothing asks for it, and what one pack does not have comes from the other.
+- **Packs of the first versions** were in `/ext/dolphin_custom`. Each moves to the new place at the start. One whose name is taken there stays where it is, whole, and is not in the list until a person renames it. This rule is ours. [`move_old`](../../areas/look/src/prepare.rs) does it, and the firmware does not call it yet. Momentum puts the two folders together and gives a number to each file whose name is taken, so nothing asks for it, and what one pack does not have comes from the other.
 - **A picture** (`.bm`) is one byte that says if it is packed, and the dots: a row starts on a byte, and its first dot is the lowest bit. A packed one has a byte that means nothing and its length in two bytes, and then heatshrink with a window of 8 bits and a length of 4. It does not say its own size. An icon has it before the picture, in two numbers of four bytes, and the pictures of an animation have the size in their text file.
 - **The pictures of an animation are `frame_0.bm`, and those of an icon `frame_00.bm`.** Momentum's document has the first for both, and its packer makes the right ones. So a pack made by hand can have the other, and [`Frame`](../../crates/packs/src/folder.rs) can name both.
 - **There is no file for an icon called `.icon`.** The nearest thing is the folder of an icon that moves, whose `meta` has the width, the height, the pictures in a second and how many there are.
@@ -30,6 +30,12 @@ What is written here was **read** in Momentum and compared with its own code on 
 Momentum keeps the whole pack in memory, and each picture of the animation that plays. The largest animation of its release takes 49 KB that way. We keep what the text file says, the bubble that shows, the letters, and one picture or two: at most 1 KB each. [`Playing`](../../crates/packs/src/playing.rs) says which picture comes next, so that it is read before it has to show.
 
 A packed picture only repeats what came up to 256 bytes before, and that is still in the picture. So it needs no other memory, wherever the pieces are cut.
+
+## Prepared once
+
+A pack has hundreds of files, and a start may not read all of them. So the first time that a person uses one, every file is checked, and what has a place here goes to one file in its folder, [`.oxi.theme`](../../areas/look/src/theme.rs). It starts with a digest of the names, the sizes and the dates of all the files: with the same ones the pack is in use at once, and with others it is prepared again. It is written whole or not at all, so to stop halfway leaves the pack that was in use.
+
+Animations are not in it, only how many can play. They are read from their own files as they play.
 
 ## What is too large, or damaged
 
