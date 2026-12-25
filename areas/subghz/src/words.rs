@@ -64,7 +64,11 @@ pub const REMOVED: Both = Both("Removed", "Tirado");
 pub const UNDO: Both = Both("Undo", "Desfazer");
 pub const TRY_AGAIN: Both = Both("Try again", "Repetir");
 pub const GOT_IT: Both = Both("Got it", "Entendi");
+pub const CODE: Both = Both("Code", "Código");
+pub const SERIAL: Both = Both("Serial", "Série");
+pub const BUTTON: Both = Both("Button", "Botão");
 pub const COUNTER: Both = Both("Counter", "Contador");
+pub const SEED: Both = Both("Seed", "Semente");
 pub const WHAT_IS_IT: Both = Both("What is it?", "O que é?");
 
 pub const PRESS_OK: Both = Both("Press OK", "Aperte OK");

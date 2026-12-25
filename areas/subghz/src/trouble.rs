@@ -7,7 +7,7 @@ use oxiflipper_ports::Barred;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, Change, Shown, Sight, Step, words::common};
 
-use crate::{Fault, FromCard, Lists, Options, Place, Screen, Sheet, Subghz, What, Wrong, words};
+use crate::{About, Fault, FromCard, Lists, Options, Place, Screen, Sheet, Subghz, What, Wrong, words};
 
 const ONLY_LISTENING: Both = Both("Only listening here", "Aqui só dá para ouvir");
 const NOT_IN_REGION: Both = Both("Not allowed in your region", "Proibido na sua região");
@@ -137,6 +137,7 @@ impl Subghz {
                 return self.leave();
             }
             Screen::Folder if self.sheet.folder().is_none() => self.end_list(),
+            Screen::Names(About::New) if !self.has_numbers() => return self.leave(),
             Screen::Names(_) if self.taken().is_none() => self.set_taken(0),
             Screen::Region | Screen::Bands if self.sheet.region().is_none() => self.sheet = Sheet::Region(None),
             Screen::Lists | Screen::Own(_) | Screen::Frequency(_) | Screen::AllFrequencies(_)

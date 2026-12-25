@@ -10,7 +10,7 @@ use oxiflipper_protocol::oxi::{Effect, SubghzFrequency};
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{self as subghz, Code, Key, Name, Protocol, Radio, Secret, Selection, Step, Strength};
 
-use crate::{Modulation, Module, Options, Repeats, WhenFull};
+use crate::{Model, Modulation, Module, Numbers, Options, Repeats, WhenFull};
 
 /// The name of a folder in the one that the area has.
 pub type Inside = Text<64>;
@@ -49,6 +49,9 @@ pub enum Work {
         what: What,
     },
     Send(Sending),
+    /// Finds what the maker of a new remote needs on the card, and gives it numbers as [`Found::Rolled`]. It fails with
+    /// [`Unsupported`](oxiflipper_protocol::oxi::ProblemCode::Unsupported) when the card does not have it.
+    Roll(Model),
     /// Which of the names that the device proposes are taken, as [`Found::Taken`].
     LookForNames,
     /// Never writes over anything: see [`Found::NameTaken`].
@@ -177,6 +180,11 @@ pub enum What {
     File(Line),
     /// The recording that has no name yet.
     Draft,
+    /// A remote that is made when it is saved, and is nowhere before.
+    New {
+        model: Model,
+        numbers: Numbers,
+    },
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -250,6 +258,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Recall
             | Self::LookBack
             | Self::Watch(_)
+            | Self::Roll(_)
             | Self::LookForNames
             | Self::List { .. }
             | Self::ReadRegion
@@ -272,6 +281,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Decode { .. } => "subghz.decode",
             Self::Open { .. } => "subghz.facts",
             Self::Send(_) => "subghz.send",
+            Self::Roll(_) => "subghz.new",
             Self::LookForNames => "subghz.names",
             Self::Save { .. } | Self::Make { .. } => "subghz.save",
             Self::Change { .. } => "subghz.edit",
@@ -330,6 +340,8 @@ pub enum Found {
     /// The card was too slow for some of it.
     Lost,
     Opened(Opened),
+    /// The first numbers of a new remote.
+    Rolled(Numbers),
     /// One bit for each of the names that the device proposes.
     Taken(u8),
     /// Nothing was saved. This name is free.

@@ -6,15 +6,15 @@ use core::ops::{ControlFlow, Range};
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, free_name};
 use oxiflipper_files::{Change, Data, Header, Kind as FileKind, Line as Written, Place, Update, header};
-use oxiflipper_ports::{Files, Folder, Path, Saving, Stopped};
+use oxiflipper_ports::{Files, Folder, Path, Random, Saving, Stopped};
 use oxiflipper_storage::{Error, File, Place as From, Stamp};
 use oxiflipper_subghz::{BinRaw, Cipher, Code, Radio, Refused, Remote, Saved, Signal};
 use oxiflipper_ui::Language;
 
 use super::air::go_through;
-use super::{SIGNALS, Trouble, path_of, place, read, secret, update};
+use super::{SIGNALS, Trouble, path_of, place, read, secret, secret_of_new, update};
 use crate::{
-    Counter, ENDING, Found, Held, Kept, Kind, List, ListEdit, Lists, Opened, What,
+    Counter, ENDING, Found, Held, Kept, Kind, List, ListEdit, Lists, Model, Opened, What,
     held::is_same_remote,
     name::{PROPOSED, moment as named},
     name_of,
@@ -103,12 +103,38 @@ pub async fn name_draft(name: &str, files: &mut Files<'_>) -> Result<(), Trouble
     Ok(())
 }
 
-pub async fn save<'f>(what: &What, name: &str, files: &'f mut Files<'_>, held: &Held) -> Result<Saving<'f>, Trouble> {
+/// The numbers of a new remote, once it is sure that it can be made.
+pub async fn roll(
+    model: Model,
+    files: &mut Files<'_>,
+    cipher: &mut dyn Cipher,
+    random: &dyn Random,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
+    let recipe = model.recipe();
+    secret_of_new(files, cipher, recipe).await?;
+    tell.fact(Found::Rolled(recipe.roll(random))).await;
+    Ok(())
+}
+
+pub async fn save<'f>(
+    what: &What,
+    name: &str,
+    files: &'f mut Files<'_>,
+    cipher: &mut dyn Cipher,
+    held: &Held,
+) -> Result<Saving<'f>, Trouble> {
     let file = file_of(name);
     let to = SIGNALS.path(file.as_str())?;
     if let What::Heard(at) = what {
         let (kept, radio, _) = held.get(*at).ok_or(Trouble::Gone)?;
         return Ok(write(files, to, &kept, &radio).await?);
+    }
+    if let What::New { model, numbers } = what {
+        let recipe = model.recipe();
+        let secret = secret_of_new(files, cipher, recipe).await?;
+        let code = recipe.code(numbers, &secret)?;
+        return Ok(write(files, to, &Kept::Code(code), &recipe.radio()).await?);
     }
     let mut from = files.open(place(path_of(what).unwrap_or_default())?).await?;
     let size = from.size();
@@ -137,6 +163,7 @@ pub async fn open(
             };
             (radio, signal, 0, when, None)
         }
+        (What::New { .. }, _) => return Err(Trouble::Gone),
         (_, path) => {
             let path = path.unwrap_or_default();
             let when = files.stat(place(path)?).await?.modified;

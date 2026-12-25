@@ -830,6 +830,8 @@ async fn prepare(
             let (saved, file) = read(files, path_of(&how.what).unwrap_or_default(), bits).await?;
             (saved.radio, (saved.signal, Some(file)), saved.mode, saved.repeats)
         }
+        // Its counter has to be on the card before it is sent.
+        What::New { .. } => return Err(Trouble::Gone),
     };
     radio.may_send(tuned.frequency, how.limits)?;
     let registers = tuned.preset.registers().bytes();

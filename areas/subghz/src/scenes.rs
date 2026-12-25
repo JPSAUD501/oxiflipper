@@ -8,11 +8,12 @@ use oxiflipper_ports::{Band, Barred, Region};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{Code, Extra, New, Owner, Pace, Protocol, Remote, Secret, Strength};
+use oxiflipper_ui::Choice;
 
 use crate::{
-    About, Asked, Counter, Fault, Folder, For, FromCard, Gps, Heard, HearsFrom, Kind, List, ListEdit, Lists,
-    Modulation, Module, Of, Opened, Options, Place, Problem, Screen, Sent, Sheet, Sky, Strongest, Subghz, Waiting,
-    What, Where, Why, Wrong, name::Naming, words,
+    About, Asked, Brand, Counter, Fault, Folder, For, FromCard, Gps, Heard, HearsFrom, Kind, List, ListEdit, Lists,
+    Model, Modulation, Module, Numbers, Of, Opened, Options, Part, Place, Problem, Screen, Sent, Sheet, Sky, Strongest,
+    Subghz, Waiting, What, Where, Why, Wrong, make::Making, name::Naming, words,
 };
 
 const WHEN: Stamp = Stamp { year: 2026, month: 12, day: 25, hour: 14, minute: 30, second: 4 };
@@ -117,6 +118,18 @@ fn typing(area: Subghz, keyboard: Keyboard) -> Subghz {
     with(area, Sheet::Naming(Naming { keyboard: Some(keyboard), ..Naming::default() }))
 }
 
+/// The kind of this maker in this row of its list.
+fn model(maker: &str, row: usize) -> Option<Model> {
+    let brand = <Brand as Choice>::ALL.iter().find(|brand| brand.name() == maker)?;
+    brand.models().nth(row)
+}
+
+fn making(screen: Screen, model: Model, first: u64) -> Subghz {
+    let numbers = Some(Numbers { first, button: 6, counter: 2, seed: 0x5E11_3F01 });
+    let naming = Naming { taken: Some(0), name: Text::of("Garagem"), keyboard: None };
+    with(over(Screen::Names(About::New), screen), Sheet::Making(Making { model, numbers, naming }))
+}
+
 fn dial(mut area: Subghz, text: &str) -> Subghz {
     area.sheet.set_dial(Dial::new(text));
     area
@@ -193,6 +206,46 @@ fn repeated(mut area: Subghz) -> Subghz {
     area
 }
 
+/// A remote that did not exist before.
+fn each_new(give: &mut dyn FnMut(&'static str, Subghz)) {
+    give("", blank(Screen::Makers));
+    let (Some(atomo), Some(slh), Some(nice), Some(bett), Some(allmatic)) =
+        (model("CAME", 4), model("FAAC", 0), model("Nice", 0), model("BETT", 0), model("Allmatic", 0))
+    else {
+        return;
+    };
+    give("", on_row(blank(Screen::Kinds(atomo.brand())), 4));
+    give("not-sure", on_row(blank(Screen::Kinds(allmatic.brand())), 2));
+    give("same-band", blank(Screen::Kinds(nice.brand())));
+    let mut opening = making(Screen::Names(About::New), slh, 0);
+    if let Sheet::Making(making) = &mut opening.sheet {
+        making.numbers = None;
+    }
+    give("", opening);
+    give("", making(Screen::NoKeys, slh, 0));
+    give("new", on_row(making(Screen::Names(About::New), atomo, 0x1A2B_3F01), 4));
+    give("", making(Screen::Numbers, slh, 0x0A5_C3F1));
+    give("two", making(Screen::Numbers, atomo, 0x1A2B_3F01));
+    give("code", making(Screen::Numbers, bett, 0x3F10));
+    let hex = Keyboard::new(Alphabet::Hex, 5).with_lengths(&[5]).with_text("7FFFF");
+    if let Some(mut keyboard) = hex {
+        let typed = |keyboard| {
+            let mut area = making(Screen::TypeNumber(Part::Code), bett, 0x3F10);
+            if let Sheet::Making(making) = &mut area.sheet {
+                making.naming.keyboard = Some(keyboard);
+            }
+            area
+        };
+        give("", typed(keyboard.clone()));
+        keyboard.offer("7FFFF");
+        give("not-valid", typed(keyboard));
+    }
+    give("", known(blank(Screen::Made(atomo)), About::File, None));
+    let mut no_keys = making(Screen::Problem, slh, 0x0A5_C3F1);
+    no_keys.problem = Problem::new(words::NOT_SAVED, words::NO_KEYS).again(Screen::Saving(About::New));
+    give("new-no-keys", no_keys);
+}
+
 pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     let file = |screen| known(blank(screen), About::File, simple());
     let rolls = |screen| known(blank(screen), About::File, rolling());
@@ -240,6 +293,8 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("taken", typing(naming(Screen::TypeName(About::Heard)), taken));
     give("", naming(Screen::Saving(About::Heard)));
     give("", naming(Screen::Saved));
+
+    each_new(give);
 
     give("", known(blank(Screen::Gate), About::File, None));
     give("", file(Screen::Gate));

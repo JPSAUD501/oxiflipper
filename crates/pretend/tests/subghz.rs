@@ -7,8 +7,8 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_subghz::{
-    Finding, Found, Hearing, Held, How, Kind, Listening, Modulation, Opened, Recording, Repeating, Repeats, Sending,
-    Serial, Setting, Tools, Watching, What, WhenFull, Where, Which, Work, work,
+    Finding, Found, Hearing, Held, How, Kind, Listening, Model, Modulation, Numbers, Opened, Recording, Repeating,
+    Repeats, Sending, Serial, Setting, Tools, Watching, What, WhenFull, Where, Which, Work, work,
 };
 use oxiflipper_design::Line;
 use oxiflipper_ports::{self as ports, Antenna, Barred, Desk, Files, Limits, SerialPins, Slot, serve};
@@ -17,8 +17,8 @@ use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_signal::Pulse;
 use oxiflipper_storage::{Fault, Storage};
 use oxiflipper_subghz::{
-    BinRaw, Cipher, Code, Extra, Key, New, Pace, Protocol, Remote, Secret, Selection, Sender, Signal, Step, Strength,
-    SubReader,
+    BinRaw, Cipher, Code, Extra, Key, Learning, MakerKey, Name, New, Owner, Pace, Protocol, Remote, Secret, Selection,
+    Sender, Signal, Step, Strength, SubReader,
 };
 use oxiflipper_ui::Language;
 
@@ -79,6 +79,7 @@ impl Room {
                 radio: &mut radio,
                 gps: &mut self.device.gps.clone(),
                 cipher: &mut NoKeys,
+                random: &self.device.random,
                 permit: matches!(asked, Work::Send(_) | Work::Repeat(_)).then_some(&Permit),
                 language: Language::English,
             };
@@ -168,7 +169,11 @@ fn remote(counter: u32) -> Code {
 
 /// As a person who holds the key for a moment.
 fn pressed(code: &Code) -> Vec<Pulse> {
-    let once = || Sender::new(code, &Secret::None).expect("it can be sent");
+    pressed_with(code, &Secret::None)
+}
+
+fn pressed_with(code: &Code, secret: &Secret) -> Vec<Pulse> {
+    let once = || Sender::new(code, secret).expect("it can be sent");
     once().chain(once()).chain(once()).chain([Pulse::low(200_000)]).collect()
 }
 
@@ -505,4 +510,109 @@ fn a_radio_outside_that_is_pulled_out_leaves_the_one_inside_and_what_is_recorded
     let what = What::Draft;
     let (_, found) = stage.does(Work::Decode { what, opens: Some(0) });
     assert_eq!(counter_of(opened(&found)), Some(8), "what came until then is whole");
+}
+
+/// Made up, as no key of a maker may be here.
+const MAKER_KEY: u64 = 0x0102_0304_0506_0708;
+const ALUTECH: [u8; 32] = [
+    0x6A, 0xF3, 0x7B, 0xE0, 0x54, 0x76, 0x10, 0x32, 0xA1, 0xB2, 0xC3, 0xD4, 0xEC, 0xA8, 0x64, 0x21, 0x5E, 0x6F, 0x70,
+    0x81, 0x92, 0xA3, 0xB4, 0xC5, 0x13, 0x57, 0x9B, 0xDF, 0, 0, 0, 0,
+];
+
+/// What the card would have for this kind.
+fn secret_of(model: Model) -> Secret {
+    let recipe = model.recipe();
+    match (recipe.key, recipe.protocol) {
+        (Some(name), _) => {
+            let learning = match (recipe.protocol, name) {
+                (Protocol::FaacSlh, _) => Learning::Faac,
+                (_, "BFT") => Learning::Secure,
+                _ => Learning::Normal,
+            };
+            let key = MakerKey { name: Name::new(name).expect("it is short"), learning, key: MAKER_KEY };
+            Secret::Maker(recipe.open_owner().or_else(|| Owner::of(&key)).expect("it is known how it is used"))
+        }
+        (None, Protocol::AlutechAt4n) => Secret::Table(ALUTECH),
+        (None, Protocol::NiceFlorS) => Secret::Table(core::array::from_fn(|at| (at * 37 + 11) as u8)),
+        (None, _) => Secret::None,
+    }
+}
+
+#[test]
+fn every_kind_of_new_remote_is_heard_as_itself_with_the_numbers_it_was_given() {
+    let random = Device::new().random;
+    for model in Model::all() {
+        let (recipe, secret) = (model.recipe(), secret_of(model));
+        let is_heard = |numbers: Numbers| {
+            let what = format!("{} {recipe:?} {numbers:X?}", model.brand().name());
+            let code = recipe.code(&numbers, &secret).unwrap_or_else(|refused| panic!("{refused:?}: {what}"));
+            let mut hearing = Hearing::new(Selection::ALL);
+            let mut heard: Vec<_> =
+                pressed_with(&code, &secret).into_iter().filter_map(|pulse| hearing.hear(pulse, 0)).collect();
+            heard.extend(hearing.silence(0));
+            let same = heard.iter().find(|heard| (heard.protocol(), heard.bits()) == (recipe.protocol, recipe.bits));
+            let same = same.unwrap_or_else(|| panic!("{heard:?} is not {code:?}: {what}"));
+            // Nothing in the air says who made it, nor its seed.
+            let same = match code.extra() {
+                extra @ (Extra::Maker(_) | Extra::Seed(_)) => same.with(*extra),
+                _ => *same,
+            };
+            let remote = if recipe.is_rolling() {
+                Remote { serial: numbers.first, button: numbers.button, counter: Some(numbers.counter) }
+            } else {
+                assert_eq!(code.key(), numbers.first, "{what}");
+                code.remote(&secret).expect("it has parts")
+            };
+            assert_eq!(same.remote(&secret), Some(remote), "{what}");
+        };
+        let numbers = recipe.roll(&random);
+        is_heard(numbers);
+        // The largest that can be typed for each is one that it can have, or the keyboard does not take it.
+        for (part, digits) in recipe.parts() {
+            let largest = u64::MAX >> (64 - 4 * digits);
+            if let Some(typed) = recipe.with(numbers, *part, largest) {
+                is_heard(typed);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_new_remote_is_on_the_card_once_it_has_a_name_and_only_a_key_sends_it() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    let model = |maker: &str, protocol| {
+        let is_it = |model: &Model| model.brand().name() == maker && model.recipe().protocol == protocol;
+        Model::all().find(is_it).expect("it can be made")
+    };
+    let roll = |stage: &mut Stage<'_>, model| {
+        let (result, found) = stage.does(Work::Roll(model));
+        let [Found::Rolled(numbers)] = found[..] else { panic!("{result:?} {found:?}") };
+        (What::New { model, numbers }, numbers)
+    };
+    let (atomo, numbers) = roll(&mut stage, model("CAME", Protocol::CameAtomo));
+    assert_eq!(stage.does(save(atomo.clone(), "Gate")), (Ok(()), vec![]));
+    let gate = saved(&stage.file("subghz/Gate.sub"));
+    assert_eq!(gate.remote(&Secret::None).map(|remote| remote.serial), Some(numbers.first));
+    assert_eq!(stage.does(save(atomo, "Gate")).0, Err(ProblemCode::Exists));
+    assert!(room.device.radio.emitter.plays().is_empty(), "nothing is sent by making it");
+    assert_eq!(stage.does(send("/ext/subghz/Gate.sub", How::Times(1))), (Ok(()), vec![Found::Sent(1)]));
+    assert_eq!(counter_of(&saved(&stage.file("subghz/Gate.sub"))), Some(numbers.counter + 1));
+
+    // Without the keys of the makers there is nothing to give a name to.
+    let beninca = model("Beninca", Protocol::KeeLoq);
+    assert_eq!(stage.does(Work::Roll(beninca)), (Err(ProblemCode::Unsupported), vec![]));
+    let keys = "Filetype: Flipper SubGhz Keystore File\nVersion: 0\nEncryption: 0\n0102030405060708:2:Beninca\n";
+    room.device.card.put("subghz/assets/keeloq_mfcodes_user", keys.as_bytes());
+    // The card was in a computer meanwhile.
+    drop(stage);
+    let mut stage = Stage::new(&room);
+    let (new, _) = roll(&mut stage, beninca);
+    assert_eq!(stage.does(save(new, "Garage")), (Ok(()), vec![]));
+    let (result, found) = stage.does(Work::Open { what: What::File(Line::of("/ext/subghz/Garage.sub")) });
+    let Some(Found::Opened(Opened { kind: Kind::Code { code, secret, .. }, .. })) = found.last() else {
+        panic!("{found:?}")
+    };
+    let remote = code.remote(secret).expect("its maker is known");
+    assert_eq!((result, remote.button, remote.counter), (Ok(()), 1, Some(5)));
 }

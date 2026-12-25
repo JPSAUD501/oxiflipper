@@ -2,7 +2,7 @@
 
 use oxiflipper_subghz::Key;
 
-use crate::{Asked, Counter, List, ListEdit};
+use crate::{Asked, Brand, Counter, List, ListEdit, Model, Part};
 
 /// The screens from the first one that opened to the one that the person sees. Back goes one of them back.
 pub(crate) struct Way {
@@ -36,6 +36,8 @@ pub(crate) enum About {
     File,
     /// The recording that has no name yet.
     Draft,
+    /// The remote that is being made. There is nothing to read about it.
+    New,
 }
 
 /// What a frequency is chosen for.
@@ -60,6 +62,16 @@ pub(crate) enum Screen {
     TypeName(About),
     Saving(About),
     Saved,
+
+    /// The makers of new remotes, and the kinds that one of them has.
+    Makers,
+    Kinds(Brand),
+    /// What this maker needs is not on the card.
+    NoKeys,
+    Numbers,
+    TypeNumber(Part),
+    /// It is saved, and its receiver does not know it yet.
+    Made(Model),
 
     /// A gate, or a recording: its file says which.
     Gate,
@@ -148,6 +160,7 @@ impl Screen {
             | Self::TypeCounter
             | Self::FarAhead => Some(About::File),
             Self::Recorded | Self::More => Some(About::Draft),
+            Self::Numbers | Self::TypeNumber(_) | Self::NoKeys => Some(About::New),
             _ => None,
         }
     }

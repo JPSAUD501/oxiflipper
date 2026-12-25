@@ -127,6 +127,9 @@ impl Subghz {
     }
 
     fn listen_there(&mut self, hertz: u32, options: &mut Options) -> Step {
+        if let Some(brand) = self.unsure_of() {
+            return self.is_at(brand, hertz);
+        }
         let Some(hertz) = Hertz::new(hertz) else { return STAY };
         if let Some(of) = self.wanted_for() {
             if of == For::Listening {
@@ -155,7 +158,8 @@ impl Subghz {
 
     pub(crate) fn show_finder(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let change = Action::press(sight.say(common::CHANGE));
-        let use_it = if self.wanted_for().is_some() { common::USE } else { words::LISTEN };
+        let is_asked = self.wanted_for().is_some() || self.unsure_of().is_some();
+        let use_it = if is_asked { common::USE } else { words::LISTEN };
         let use_it = Action::press(sight.say(use_it));
         match self.screen() {
             Screen::Analyzer { is_on } => self.show_search(is_on, use_it, to, sight),

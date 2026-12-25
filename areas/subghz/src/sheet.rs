@@ -3,7 +3,7 @@
 use oxiflipper_design::{Dial, Keyboard};
 use oxiflipper_ports::Region;
 
-use crate::{Lists, folder::Folder, name::Naming};
+use crate::{Lists, folder::Folder, make::Making, name::Naming};
 
 /// What only a few screens that belong together have to remember. Whoever comes next takes its place, and what is lost
 /// is read again when the person goes back, so all of it needs no more room than the largest one.
@@ -12,6 +12,7 @@ pub(crate) enum Sheet {
     Nothing,
     Folder(Folder),
     Naming(Naming),
+    Making(Making),
     Counter(Keyboard),
     Frequencies {
         /// None until they were read.
@@ -33,14 +34,14 @@ impl Sheet {
 
     pub const fn naming(&self) -> Option<&Naming> {
         match self {
-            Self::Naming(naming) => Some(naming),
+            Self::Naming(naming) | Self::Making(Making { naming, .. }) => Some(naming),
             _ => None,
         }
     }
 
     pub const fn naming_mut(&mut self) -> Option<&mut Naming> {
         match self {
-            Self::Naming(naming) => Some(naming),
+            Self::Naming(naming) | Self::Making(Making { naming, .. }) => Some(naming),
             _ => None,
         }
     }
@@ -48,7 +49,7 @@ impl Sheet {
     /// The letters that are typed now, wherever they go.
     pub const fn keyboard(&self) -> Option<&Keyboard> {
         match self {
-            Self::Naming(naming) => naming.keyboard.as_ref(),
+            Self::Naming(naming) | Self::Making(Making { naming, .. }) => naming.keyboard.as_ref(),
             Self::Counter(keyboard) => Some(keyboard),
             _ => None,
         }
@@ -56,7 +57,7 @@ impl Sheet {
 
     pub const fn keyboard_mut(&mut self) -> Option<&mut Keyboard> {
         match self {
-            Self::Naming(naming) => naming.keyboard.as_mut(),
+            Self::Naming(naming) | Self::Making(Making { naming, .. }) => naming.keyboard.as_mut(),
             Self::Counter(keyboard) => Some(keyboard),
             _ => None,
         }

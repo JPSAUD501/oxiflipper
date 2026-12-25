@@ -10,7 +10,7 @@ use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Step, words::common};
 
 use crate::{
     About, FromCard, Gps, Heard, HearsFrom, Modulation, Of, Options, Place, Samples, Screen, Sky, Subghz, What, heard,
-    record::seconds, words,
+    make::NEW, record::seconds, words,
 };
 
 const FULL: Both = Both("List is full", "Lista cheia");
@@ -31,6 +31,7 @@ pub(crate) enum Signals {
     Listen,
     Record,
     Find,
+    New,
     Saved,
     Radio,
     Repeater,
@@ -41,10 +42,11 @@ pub(crate) enum Signals {
 }
 
 impl Signals {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Listen,
         Self::Record,
         Self::Find,
+        Self::New,
         Self::Saved,
         Self::Radio,
         Self::Repeater,
@@ -57,6 +59,7 @@ impl Signals {
             Self::Listen => (words::LISTEN, Icon::Read),
             Self::Record => (words::RECORD, Icon::Radio),
             Self::Find => (words::FIND, Icon::Globe),
+            Self::New => (NEW, Icon::Plus),
             Self::Saved => (words::SAVED_ONES, Icon::Folder),
             Self::Radio => (words::RADIO, Icon::Settings),
             Self::Repeater => (words::REPEATER, Icon::Turn),
@@ -158,7 +161,7 @@ impl Subghz {
     /// What a look inside is about.
     pub(crate) fn decoded(&self) -> What {
         let is_draft = self.way.back().any(|place| matches!(place.screen, Screen::Recorded | Screen::More));
-        self.what(if is_draft { About::Draft } else { About::File })
+        if is_draft { What::Draft } else { What::File(self.path.clone()) }
     }
 
     pub(crate) fn choices(&self) -> impl Iterator<Item = Choice> + Clone + use<> {
@@ -181,6 +184,7 @@ impl Subghz {
                 }
                 Some(Signals::Record) => self.go_record(),
                 Some(Signals::Find) => self.go(Screen::Analyzer { is_on: true }),
+                Some(Signals::New) => self.go_to(Self::makers(around.options)),
                 Some(Signals::Saved) => {
                     self.list_again();
                     self.go(Screen::Folder)
@@ -419,6 +423,7 @@ impl Subghz {
                 let row = self.rows.with(self.heard);
                 row.map_or_else(|| Line::of(sight.say(words::UNKNOWN)), |row| self.rows.name(row, sight.language()))
             }
+            About::New => self.title_of_new(),
             About::Draft => {
                 let length = seconds(self.tenths(), sight.language());
                 Line::from_format(format_args!("{}, {}", sight.say(words::RECORDING), length.as_str()))

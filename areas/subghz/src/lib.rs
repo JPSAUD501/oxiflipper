@@ -3,8 +3,9 @@
 //! Remotes of gates, and other radios under 1 GHz: what is heard is a list of remotes and not of codes, a saved one opens
 //! its gate with one key, and what nobody knows is recorded as it is.
 //!
-//! - `listen`, `gate`, `name`, `edit`, `record`, `folder_list`, `pages`, `finder`, `repeater`, `position` and `trouble`
-//!   are the screens, each file with those that belong together. New remotes get a file of their own beside them.
+//! - `listen`, `gate`, `name`, `make`, `edit`, `record`, `folder_list`, `pages`, `finder`, `repeater`, `position` and
+//!   `trouble` are the screens, each file with those that belong together.
+//! - `recipes` is the table of the remotes that the device can make.
 //! - `asked` is what a program asks for, on a screen that says so.
 //! - `way` is how the person got to a screen. What several screens are about is in [`Subghz`] itself, so that listening
 //!   goes on under the ones that open over it, and `sheet` is what only the screen on top needs.
@@ -20,8 +21,8 @@ use oxiflipper_ports::Limits;
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_subghz::{Step as CounterMoves, Strength};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Card, Change, End, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot, Step, To,
-    Told,
+    Answer, Area, Around, At, Card, Change, Choice, End, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot,
+    Step, To, Told,
 };
 
 mod asked;
@@ -35,10 +36,12 @@ mod heard;
 mod held;
 mod job;
 mod listen;
+mod make;
 mod name;
 mod options;
 mod pages;
 mod position;
+mod recipes;
 mod record;
 mod repeater;
 mod scenes;
@@ -59,6 +62,7 @@ pub use options::{
     CounterStep, Each, FindAbove, Gps, GpsPins, Hertz, Loud, Modulation, Module, ModulePin, Options, Repeats, TellBy,
     WhenFull,
 };
+pub use recipes::{Brand, Model, Numbers, Part, Recipe};
 use record::Samples;
 use sheet::Sheet;
 use trouble::{Problem, Why};
@@ -283,17 +287,22 @@ impl Subghz {
         if self.way.pop() && self.way.pop_to(is_list) { Change::Returned.into() } else { Step::Leave }
     }
 
-    fn what(&self, about: About) -> What {
-        match about {
+    /// None for a new remote that has no numbers yet.
+    fn what(&self, about: About) -> Option<What> {
+        Some(match about {
             About::Heard => What::Heard(self.heard),
             About::File => What::File(self.path.clone()),
             About::Draft => What::Draft,
-        }
+            About::New => {
+                let (model, numbers) = self.making()?;
+                What::New { model, numbers: numbers? }
+            }
+        })
     }
 
     /// What the screen shows the facts of.
     fn about(&self) -> Option<About> {
-        self.screen().about()
+        self.screen().about().filter(|about| *about != About::New)
     }
 
     /// The facts, when they are about what is on the screen.
@@ -324,6 +333,9 @@ impl Subghz {
             Screen::Found => 3,
             Screen::Names(about) => self.names(about).count(),
             Screen::Edit(about) => self.edits(about).count(),
+            Screen::Makers => <Brand as Choice>::ALL.len(),
+            Screen::Kinds(brand) => brand.models().len() + usize::from(brand.asks_for_frequency()),
+            Screen::Numbers => self.parts().len() + 1,
             Screen::Counter => 2,
             Screen::Moves => self.ways().len(),
             Screen::Recorded => 3,
@@ -355,6 +367,10 @@ impl Subghz {
             Screen::Analyzer { .. } | Screen::Others | Screen::FinderOptions => self.press_finder(around.options),
             Screen::Repeater { .. } | Screen::RepeaterOptions => self.press_repeater(around.options),
             Screen::Names(_) | Screen::TypeName(_) => self.press_name(touch, around),
+            Screen::Makers | Screen::Kinds(_) | Screen::NoKeys | Screen::Numbers | Screen::Made(_) => {
+                self.press_make(around.options)
+            }
+            Screen::TypeNumber(_) => self.type_on(touch, true, around),
             Screen::Gate | Screen::Buttons => self.press_gate(),
             Screen::Details(_)
             | Screen::Edit(_)
@@ -421,7 +437,9 @@ impl Subghz {
                 }
                 Some(Change::Moved.into())
             }
-            (Screen::TypeName(_) | Screen::TypeCounter, _) => Some(self.type_on(touch, false, around)),
+            (Screen::TypeName(_) | Screen::TypeCounter | Screen::TypeNumber(_), _) => {
+                Some(self.type_on(touch, false, around))
+            }
             (Screen::Options | Screen::RecordOptions | Screen::Radio, Key::Left | Key::Right) if is_press => {
                 self.change_option(key, around)
             }
@@ -459,18 +477,18 @@ impl Subghz {
         self.way.back().any(|place| place.screen == Screen::Record)
     }
 
-    fn send(&self, about: About, key: oxiflipper_subghz::Key) -> Work {
+    fn send(&self, about: About, key: oxiflipper_subghz::Key) -> Option<Work> {
         // A recording goes out whole.
         let is_whole = self.facts().is_some_and(|opened| matches!(opened.kind, Kind::Recording { .. }));
         let how = if is_whole { How::Times(1) } else { How::Held };
-        Work::Send(Sending {
-            what: self.what(about),
+        Some(Work::Send(Sending {
+            what: self.what(about)?,
             which: Which::Key(key),
             how,
             moves: self.radio.moves,
             limits: self.radio.limits,
             antenna: self.radio.module.antenna(),
-        })
+        }))
     }
 
     fn is_sending_recording(&self) -> bool {
@@ -545,6 +563,7 @@ impl Subghz {
                 self.is_unwatched = true;
                 STAY
             }
+            Work::Roll(_) => self.was_rolled(failure),
             Work::LookForNames => {
                 if self.taken().is_none() {
                     self.set_taken(0);
@@ -589,6 +608,7 @@ impl Area for Subghz {
             Entry { name: "listen", words: words::LISTEN },
             Entry { name: "record", words: words::RECORD },
             Entry { name: "analyzer", words: words::FIND },
+            Entry { name: "new.brand", words: make::NEW },
             Entry { name: "saved", words: words::SAVED_ONES },
             Entry { name: "radio", words: words::RADIO },
             Entry { name: "repeater", words: words::REPEATER },
@@ -617,6 +637,7 @@ impl Area for Subghz {
             To::Screen(At { entry: "listen", .. }) => new(Screen::Listen { is_on: true }),
             To::Screen(At { entry: "record", .. }) => new(Screen::Record),
             To::Screen(At { entry: "analyzer", .. }) => new(Screen::Analyzer { is_on: true }),
+            To::Screen(At { entry: "new.brand", .. }) => Some(Self::new(Self::makers(options), options)),
             To::Screen(At { entry: "saved", .. }) => new(Screen::Folder),
             To::Screen(At { entry: "radio", .. }) => new(Screen::Radio),
             To::Screen(At { entry: "repeater", .. }) => new(Screen::Repeater { is_on: false }),
@@ -652,7 +673,9 @@ impl Area for Subghz {
                 Says::Signal(Signal::Sending)
             }
             (_, Screen::Asked(_)) => Says::Signal(Signal::Working),
-            (_, Screen::Found | Screen::Recorded | Screen::Saved | Screen::Done(_)) => Says::Signal(Signal::Done),
+            (_, Screen::Found | Screen::Recorded | Screen::Saved | Screen::Made(_) | Screen::Done(_)) => {
+                Says::Signal(Signal::Done)
+            }
             (_, Screen::Broken | Screen::Refused | Screen::Problem) => Says::Signal(Signal::Failed),
             _ => Says::Nothing,
         };
@@ -680,6 +703,12 @@ impl Area for Subghz {
             Screen::Repeated => self.show_repeated(to, sight),
             Screen::Position(about) => self.show_position(about, to, sight),
             Screen::Names(_) | Screen::TypeName(_) | Screen::Saving(_) | Screen::Saved => self.show_name(to, sight),
+            Screen::Makers
+            | Screen::Kinds(_)
+            | Screen::NoKeys
+            | Screen::Numbers
+            | Screen::TypeNumber(_)
+            | Screen::Made(_) => self.show_make(to, sight),
             Screen::Gate | Screen::Buttons => self.show_gate(to, sight),
             Screen::Asked(_) | Screen::Done(_) => self.show_asked(to, sight),
             Screen::Details(_)
@@ -711,7 +740,7 @@ impl Area for Subghz {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
-        let is_typing = matches!(self.screen(), Screen::TypeName(_) | Screen::TypeCounter);
+        let is_typing = matches!(self.screen(), Screen::TypeName(_) | Screen::TypeCounter | Screen::TypeNumber(_));
         let step = match touch {
             _ if is_typing => self.type_on(touch, is_ok, around),
             Touch::Release(key) => {
@@ -802,11 +831,14 @@ impl Area for Subghz {
                 Screen::Recorded => About::Draft,
                 _ => About::Heard,
             };
-            return Some(self.send(about, key));
+            return self.send(about, key);
         }
         let work = match place.screen {
             Screen::Asked(asked) => self.asked_work(asked),
-            Screen::Saving(about) => Some(Work::Save { what: self.what(about), name: Line::of(self.chosen_name()) }),
+            Screen::Saving(about) => {
+                self.what(about).map(|what| Work::Save { what, name: Line::of(self.chosen_name()) })
+            }
+            Screen::Names(About::New) if !self.has_numbers() => self.making().map(|(model, _)| Work::Roll(model)),
             Screen::Signals if !self.waiting.is_read => Some(Work::LookBack),
             Screen::Listen { is_on: false } if self.from_card == FromCard::Wanted => Some(Work::Recall),
             Screen::Analyzer { is_on: true } => Some(Work::Find(self.radio.finding)),
@@ -826,7 +858,7 @@ impl Area for Subghz {
         };
         let look = || {
             let about = self.about().filter(|_| self.facts().is_none() || self.is_old)?;
-            Some(Work::Open { what: self.what(about) })
+            Some(Work::Open { what: self.what(about)? })
         };
         let goes_on = || match place.screen {
             // What it shows is not disturbed by the same remote, and the radio is free to look again.
@@ -968,6 +1000,7 @@ impl Area for Subghz {
                 (self.opened, self.opened_of, self.is_old) = (Some(opened), Some(about), false);
                 Change::Moved.into()
             }
+            Found::Rolled(numbers) => self.rolled(numbers),
             Found::Taken(names) => {
                 self.set_taken(names);
                 Change::Moved.into()

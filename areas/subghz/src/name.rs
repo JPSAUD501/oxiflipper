@@ -10,8 +10,9 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Step};
 
-use crate::{About, Counter, Kind, Options, Problem, Screen, Sheet, Subghz, words};
+use crate::{About, Counter, Kind, Options, Problem, Screen, Sheet, Subghz, make::NOT_VALID, words};
 
+const NUMBERS: Both = Both("Numbers", "Números");
 const TYPE_IT: Both = Both("Type it", "Digitar");
 const IN_USE: Both = Both("Name in use", "Nome em uso");
 const IN_REMOTES: Both = Both("It is in Remotes", "Está em Controles");
@@ -48,6 +49,8 @@ pub(crate) enum Wanted {
     /// What it is and when it came.
     Made,
     Typed,
+    /// The numbers of a new remote, before it has a name.
+    Numbers,
 }
 
 /// "2026-12-25 14.30.05". A name of a file takes no colon.
@@ -102,10 +105,11 @@ impl Subghz {
         let proposed = (0..PROPOSED.len()).filter(move |at| taken & 1 << at == 0).map(Wanted::Proposed);
         // Nothing says yet when it came.
         let has_moment = self.opened.is_some() && self.opened_of == Some((about, self.of_heard(about)));
-        proposed.chain(has_moment.then_some(Wanted::Made)).chain([Wanted::Typed])
+        let numbers = (about == About::New).then_some(Wanted::Numbers);
+        proposed.chain(has_moment.then_some(Wanted::Made)).chain([Wanted::Typed]).chain(numbers)
     }
 
-    /// None for what is typed.
+    /// None for what opens another screen.
     fn wanted(&self, wanted: Wanted, language: oxiflipper_ui::Language) -> Option<Line> {
         match wanted {
             Wanted::Proposed(at) => Some(Line::of(PROPOSED.get(at)?.0.of(language))),
@@ -120,15 +124,19 @@ impl Subghz {
                 };
                 Some(Line::from_format(format_args!("{kind} {}", moment(opened.when).as_str())))
             }
-            Wanted::Typed => None,
+            Wanted::Typed | Wanted::Numbers => None,
         }
     }
 
     pub(crate) fn press_name(&mut self, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step {
         let Screen::Names(about) = self.screen() else { return self.type_on(touch, true, around) };
+        if about == About::New && !self.has_numbers() {
+            return Change::Stay.into();
+        }
         let Some(wanted) = self.names(about).nth(self.row()) else { return Change::Stay.into() };
         match self.wanted(wanted, around.settings().language) {
             Some(name) => self.choose_name(about, name.as_str()),
+            None if wanted == Wanted::Numbers => self.go(Screen::Numbers),
             None => {
                 self.give_keyboard();
                 self.go(Screen::TypeName(about))
@@ -147,6 +155,7 @@ impl Subghz {
                     let name = Line::of(keyboard.text());
                     self.choose_name(about, name.as_str())
                 }
+                Screen::TypeNumber(part) => self.set_number(part),
                 _ => match self.typed_counter() {
                     Some(number) if self.is_far(number) => self.go(Screen::FarAhead),
                     Some(number) => self.go(Screen::Changing(Counter::Is(number))),
@@ -180,6 +189,9 @@ impl Subghz {
 
     pub(crate) fn was_saved(&mut self, failure: Option<ProblemCode>) -> Step {
         let Screen::Saving(about) = self.screen() else { return Change::Stay.into() };
+        if about == About::New {
+            return self.was_made(failure);
+        }
         if let Some(code) = failure {
             return self.fail_instead(Problem::file(words::NOT_SAVED, code).again(Screen::Saving(about)));
         }
@@ -194,6 +206,11 @@ impl Subghz {
     pub(crate) fn show_name(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let name = Name(self.chosen_name());
         match self.screen() {
+            Screen::Names(About::New) if !self.has_numbers() => {
+                let title = self.title_of_new();
+                let loading = Content::Loading(sight.say(words::OPENING));
+                to.view("new.opening", &View::new(Name(title.as_str()), loading));
+            }
             Screen::Names(about) => {
                 let save = Action::press(sight.say(words::SAVE)).commits();
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
@@ -202,12 +219,16 @@ impl Subghz {
                         Wanted::Proposed(at) => PROPOSED[at].1,
                         Wanted::Made => Icon::Radio,
                         Wanted::Typed => Icon::Pencil,
+                        Wanted::Numbers => Icon::Settings,
                     };
                     match self.wanted(wanted, sight.language()) {
                         // The time in it makes it as long as a name of the person can be.
                         Some(name) if wanted == Wanted::Made => show(Row::new(Name(name.as_str()), save).icon(icon)),
                         Some(name) => show(Row::new(name.as_str(), save).icon(icon)),
-                        None => show(Row::of(Action::press(sight.say(TYPE_IT))).icon(icon)),
+                        None => {
+                            let words = if wanted == Wanted::Numbers { NUMBERS } else { TYPE_IT };
+                            show(Row::of(Action::press(sight.say(words))).icon(icon));
+                        }
                     }
                 };
                 let list = List { count: self.names(about).count(), selected: self.row(), row: &row, empty: None };
@@ -242,7 +263,7 @@ impl Subghz {
             space: sight.say(SPACE),
             erase: sight.say(ERASE),
             all: sight.say(ALL),
-            taken: sight.say(IN_USE),
+            taken: sight.say(if let Screen::TypeNumber(_) = self.screen() { NOT_VALID } else { IN_USE }),
         };
         to.view(screen, &View::new(sight.say(title), Content::Keyboard { keyboard, words }));
     }

@@ -8,7 +8,7 @@ use oxiflipper_ui::{
     options::{Kind, Number, Value},
 };
 
-use crate::{Serial, words};
+use crate::{Brand, Serial, words};
 
 options! {
     /// What a person chose for listening, for recordings and for the radio itself.
@@ -43,6 +43,8 @@ options! {
         pub gps: Gps = Gps::Off => words::GPS,
         pub gps_pins: GpsPins = GpsPins::Thirteen => words::GPS_PINS,
         pub counter_step: CounterStep = CounterStep::One => words::COUNTER_STEP,
+        /// Whose remote was made last.
+        pub new_maker: Brand = Brand::FIRST => Both("Last maker", "Última marca"),
         pub name_by_kind: bool = false => words::TYPE_IN_NAME,
         pub data_pin: bool = false => words::DATA_ON_17,
         /// To send outside of what the region allows, in the usual bands.

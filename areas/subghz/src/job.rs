@@ -11,15 +11,15 @@ use core::ops::ControlFlow;
 use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
 use oxiflipper_files::{self as files, Place, Update};
-use oxiflipper_ports::{Barred, Clock, Files, Folder, Gps, Path, Permit, Radio, Saving, Stop, Untuned};
+use oxiflipper_ports::{Barred, Clock, Files, Folder, Gps, Path, Permit, Radio, Random, Saving, Stop, Untuned};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, File};
 use oxiflipper_subghz::{
-    BinRaw, Cipher, Code, Needs, Refused, Saved, Search, Secret, SecretReader, Secrets, SubReader,
+    BinRaw, Cipher, Code, Needs, Owner, Refused, Saved, Search, Secret, SecretReader, Secrets, SubReader,
 };
 use oxiflipper_ui::Language;
 
-use crate::{Fault, Found, Held, What, Work, Wrong};
+use crate::{Fault, Found, Held, Recipe, What, Work, Wrong};
 
 mod air;
 mod card;
@@ -36,6 +36,8 @@ pub struct Tools<'t, P> {
     pub gps: &'t mut dyn Gps,
     /// Reads the keys of the makers, which are on the card and only open with a key of the chip.
     pub cipher: &'t mut dyn Cipher,
+    /// For the numbers of a new remote, which no other one should have.
+    pub random: &'t dyn Random,
     /// None for a work that sends nothing.
     pub permit: Option<&'t P>,
     /// In which the names that the device proposes are looked for.
@@ -51,7 +53,7 @@ pub async fn work<P: Permit>(
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
-    let Tools { mut files, clock, radio, gps, cipher, permit, language } = tools;
+    let Tools { mut files, clock, radio, gps, cipher, random, permit, language } = tools;
     let files = &mut files;
     let done = match work {
         Work::Listen(how) => stop.race(|| air::listen(how, files, clock, radio, gps, cipher, held, tell)).await,
@@ -67,11 +69,12 @@ pub async fn work<P: Permit>(
         Work::Decode { what, opens } => stop.race(|| air::decode(what, *opens, files, cipher, held, tell)).await,
         Work::Send(how) => Ok(air::send(how, files, radio, cipher, permit, held, stop, tell).await),
         Work::Open { what } => stop.race(|| card::open(what, files, cipher, held, tell)).await,
+        Work::Roll(model) => stop.race(|| card::roll(*model, files, cipher, random, tell)).await,
         Work::LookForNames => stop.race(|| card::look_for_names(files, language, tell)).await,
         Work::Save { what, name } => match stop.race(|| card::check_name(name.as_str(), files, tell)).await {
             Ok(Ok(())) if *what == What::Draft => Ok(card::name_draft(name.as_str(), files).await),
             Ok(Ok(())) => {
-                let done = card::finish(stop.race(|| card::save(what, name.as_str(), files, held)).await).await;
+                let done = card::finish(stop.race(|| card::save(what, name.as_str(), files, cipher, held)).await).await;
                 if let (What::Heard(at), Ok(Ok(()))) = (what, &done) {
                     held.saved(*at);
                     // It is saved in any case, and at worst the list offers it once more.
@@ -197,6 +200,8 @@ fn fault(error: files::Error) -> Fault {
 const SIGNALS: Folder = Folder::new("subghz");
 /// What nobody gave a name.
 const AUTOSAVE: Folder = Folder::new("subghz/Autosave");
+/// The keys of the makers, those that come with the firmware and those of the person.
+const KEYS: [&str; 2] = ["/ext/subghz/assets/keeloq_mfcodes", "/ext/subghz/assets/keeloq_mfcodes_user"];
 const ASSETS: Folder = Folder::new("subghz/assets");
 
 /// A path as the screens and programs have it, in the innermost of our folders, so that this one is made when it is
@@ -245,19 +250,53 @@ async fn update<'f>(files: &'f mut Files<'_>, path: &str, code: &Code) -> Result
 /// What a protocol needs to read or make its codes, and the code with the name of who made the remote. Without the file
 /// it is as if the card did not know that maker.
 async fn secret(files: &mut Files<'_>, cipher: &mut dyn Cipher, code: Code) -> (Code, Secret) {
-    let table = match code.protocol().needs() {
-        Needs::Nothing => return (code, Secret::None),
+    match code.protocol().needs() {
         Needs::Maker => {
             let mut search = Search::new(&code);
-            for path in ["/ext/subghz/assets/keeloq_mfcodes", "/ext/subghz/assets/keeloq_mfcodes_user"] {
+            for path in KEYS {
                 if search.is_over() {
                     break;
                 }
                 let offer = |secrets| matches!(secrets, Secrets::Key(key) if search.offer(&key));
                 read_secrets(files, cipher, path, offer).await;
             }
-            return search.finish();
+            search.finish()
         }
+        needs => (code, table(files, cipher, needs).await),
+    }
+}
+
+/// What a remote of this kind needs, before there is one.
+async fn secret_of_new(files: &mut Files<'_>, cipher: &mut dyn Cipher, recipe: &Recipe) -> Result<Secret, Refused> {
+    let Some(name) = recipe.key else {
+        let needs = recipe.protocol.needs();
+        return match table(files, cipher, needs).await {
+            Secret::None if needs != Needs::Nothing => Err(Refused::NoTable),
+            secret => Ok(secret),
+        };
+    };
+    let mut owner = recipe.open_owner();
+    for path in KEYS {
+        if owner.is_some() {
+            break;
+        }
+        let offer = |secrets| {
+            if let Secrets::Key(key) = secrets
+                && key.name.as_str() == name
+            {
+                owner = Owner::of(&key);
+            }
+            owner.is_some()
+        };
+        read_secrets(files, cipher, path, offer).await;
+    }
+    owner.map(Secret::Maker).ok_or(Refused::NoMaker)
+}
+
+/// The table that a protocol needs, if it needs one and the card has it.
+async fn table(files: &mut Files<'_>, cipher: &mut dyn Cipher, needs: Needs) -> Secret {
+    let table = match needs {
+        Needs::Nothing | Needs::Maker => return Secret::None,
         Needs::NiceFlorSTable => "/ext/subghz/assets/nice_flor_s",
         Needs::AlutechAt4nTable => "/ext/subghz/assets/alutech_at_4n",
     };
@@ -269,7 +308,7 @@ async fn secret(files: &mut Files<'_>, cipher: &mut dyn Cipher, code: Code) -> (
         true
     })
     .await;
-    (code, secret)
+    secret
 }
 
 /// Gives each secret of a file, until one was the last that somebody needs.
@@ -302,7 +341,7 @@ async fn read_secrets(
 /// The file of something that is not only in memory.
 fn path_of(what: &What) -> Option<&str> {
     match what {
-        What::Heard(_) => None,
+        What::Heard(_) | What::New { .. } => None,
         What::File(path) => Some(path.as_str()),
         What::Draft => Some(crate::DRAFT),
     }
