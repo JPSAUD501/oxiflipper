@@ -6,6 +6,8 @@
 #![forbid(unsafe_code)]
 
 mod badusb;
+mod bluetooth;
+mod findmy;
 mod format;
 mod infrared;
 mod lfrfid;
@@ -23,6 +25,8 @@ type Record = fn(&mut Oracle, &mut Book);
 
 const AREAS: &[(&str, Record)] = &[
     ("badusb", badusb::record),
+    ("bluetooth", bluetooth::record),
+    ("findmy", findmy::record),
     ("format", format::record),
     ("infrared", infrared::record),
     ("lfrfid", lfrfid::record),
