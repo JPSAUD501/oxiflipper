@@ -3,6 +3,8 @@
 //! The signals under 1 GHz with keys and with a program. What a work finds is said by the test, and what does the work
 //! has its own in `crates/pretend`.
 
+use std::num::NonZeroU32;
+
 use oxiflipper_area_subghz::{
     Found, Heard, How, Kind, Model, Modulation, Numbers, Opened, Sending, Strongest, What, Work,
 };
@@ -13,7 +15,9 @@ use oxiflipper_protocol::oxi::{
     JobFound, ProblemCode, Request, ScreenContent, SignalSend, SubghzListen, SubghzRecord, SubghzSave,
 };
 use oxiflipper_storage::Stamp;
-use oxiflipper_subghz::{Code, Extra, Pace, Preset, Protocol, Radio, Secret, Strength};
+use oxiflipper_subghz::{
+    Code, Extra, Learning, MakerKey, Name, New, Owner, Pace, Preset, Protocol, Radio, Remote, Secret, Strength,
+};
 use oxiflipper_ui::{By, Ending, Language, Order, Told, Work as _};
 
 mod device;
@@ -43,6 +47,8 @@ struct Air {
     on_card: u8,
     /// What the next sending says before it fails.
     barred: Option<Barred>,
+    /// What every file says, when it is not the one of [`opened`].
+    code: Option<(Code, Secret)>,
 }
 
 impl Air {
@@ -68,7 +74,13 @@ impl Air {
         let catalog::Work::Subghz(work) = &order.work else { panic!("nothing else has any work") };
         let mut tell = |told| _ = device.shell.tell(order.number, told);
         match work {
-            Work::Open { .. } => tell(Told::Found(catalog::Found::Subghz(Found::Opened(opened())))),
+            Work::Open { .. } => {
+                let mut opened = opened();
+                if let Some((code, secret)) = self.code {
+                    opened.kind = Kind::Code { code, secret, mode: 0 };
+                }
+                tell(Told::Found(catalog::Found::Subghz(Found::Opened(opened))));
+            }
             Work::Send(Sending { how, .. }) => {
                 if let Some(barred) = self.barred.take() {
                     tell(Told::Found(catalog::Found::Subghz(Found::Barred(barred))));
@@ -85,7 +97,9 @@ impl Air {
                 self.repeats.push(permit.by());
                 return self.going = Some(order);
             }
-            Work::Listen(_) | Work::RecordTo { .. } | Work::Find(_) => return self.going = Some(order),
+            Work::Listen(_) | Work::Learn(_) | Work::RecordTo { .. } | Work::Find(_) => {
+                return self.going = Some(order);
+            }
             Work::Roll(_) => match self.dice {
                 Some(numbers) => tell(Told::Found(catalog::Found::Subghz(Found::Rolled(numbers)))),
                 None => return tell(Told::Over(Ending::Failed(ProblemCode::Unsupported))),
@@ -291,6 +305,50 @@ fn a_new_remote_has_the_numbers_that_the_person_sees_and_is_saved_with_its_name(
     assert_eq!((model.brand().name(), model.recipe().frequency), ("CAME", 868_350_000));
     assert_eq!((*numbers, name.as_str()), (Numbers { first: 0x121, ..dice }, "Garage"));
     assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.gate", 0), "to make it sends nothing");
+}
+
+#[test]
+fn a_receiver_is_taught_one_step_after_the_other_and_only_a_key_sends_in_them() {
+    let name = Name::new("FAAC_SLH").expect("it is short");
+    let owner = Owner::of(&MakerKey { name, learning: Learning::Faac, key: 0x0102_0304_0506_0708 });
+    let secret = Secret::Maker(owner.expect("it is known how it is used"));
+    let remote = Remote { serial: 0xA5_3F01, button: 6, counter: Some(2) };
+    let code = New { protocol: Protocol::FaacSlh, bits: 64, remote, seed: Some(7) }.code(&secret);
+    let mut port = Port::new();
+    port.air.code = Some((code.expect("it can be made"), secret));
+    port.device.shell.open("", Some(GATE)).expect("it opens");
+    port.air.run(&mut port.device);
+    port.wait(3_000);
+    let press = |port: &mut Port, keys: &[Key]| keys.iter().for_each(|key| port.press_for(*key, 50));
+    let is_learning = |port: &Port| {
+        let work = port.air.going.as_ref().map(|order| &order.work);
+        matches!(work, Some(catalog::Work::Subghz(Work::Learn(_))))
+    };
+
+    // The person takes over with the first key.
+    press(&mut port, &[Key::Up, Key::Down, Key::Down, Key::Ok]);
+    assert_eq!(port.device.screen(), "subghz.teach.how");
+    press(&mut port, &[Key::Down, Key::Ok, Key::Ok]);
+    assert!(is_learning(&port));
+    // To stop it is to be a step before it, from which it is one key away.
+    press(&mut port, &[Key::Back]);
+    assert!(port.air.going.is_none() && port.device.screen() == "subghz.teach");
+    press(&mut port, &[Key::Ok]);
+    port.find(Found::Seed(NonZeroU32::MIN));
+    port.wait(1_500);
+    assert_eq!((port.air.going.is_none(), port.air.sent.len()), (true, 0), "to be at a step sends nothing");
+
+    // Right only goes on from what was sent.
+    press(&mut port, &[Key::Right, Key::Up]);
+    port.press_for(Key::Ok, 1_500);
+    port.wait(3_000);
+    port.press_for(Key::Ok, 1_500);
+    assert_eq!(port.air.sent, [(How::Held, By::Person); 2]);
+    press(&mut port, &[Key::Right]);
+    assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.teach", 2));
+    port.press_for(Key::Ok, 1_500);
+    press(&mut port, &[Key::Right]);
+    assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.gate", 3));
 }
 
 #[test]

@@ -3,12 +3,14 @@
 //! The radio under 1 GHz without its screens: the work of its area, over a pretend device.
 
 use std::cell::{Cell, RefCell};
+use std::num::NonZeroU32;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_subghz::{
-    Finding, Found, Hearing, Held, How, Kind, Listening, Model, Modulation, Numbers, Opened, Recording, Repeating,
-    Repeats, Sending, Serial, Setting, Tools, Watching, What, WhenFull, Where, Which, Work, work,
+    Finding, Found, Hearing, Held, How, Kind, Learning as Lesson, Listening, Model, Modulation, Numbers, Opened,
+    Recording, Repeating, Repeats, Sending, Serial, Setting, Tools, Wants, Watching, What, WhenFull, Where, Which,
+    Work, work,
 };
 use oxiflipper_design::Line;
 use oxiflipper_ports::{self as ports, Antenna, Barred, Desk, Files, Limits, SerialPins, Slot, serve};
@@ -196,6 +198,7 @@ fn send(path: &str, how: How) -> Work {
         what: What::File(Line::of(path)),
         which: Which::Key(Key::Ok),
         how,
+        seed: None,
         moves: Step::By(1),
         limits: Limits::Region,
         antenna: Antenna::Inside,
@@ -615,4 +618,76 @@ fn a_new_remote_is_on_the_card_once_it_has_a_name_and_only_a_key_sends_it() {
     };
     let remote = code.remote(secret).expect("its maker is known");
     assert_eq!((result, remote.button, remote.counter), (Ok(()), 1, Some(5)));
+}
+
+#[test]
+fn a_new_remote_gets_what_only_the_old_one_of_its_gate_says() {
+    const SEED: u32 = 0x0123_4567;
+    let room = Room::new();
+    room.device.card.put(
+        "subghz/assets/keeloq_mfcodes_user",
+        "Filetype: Flipper SubGhz Keystore File\nVersion: 0\nEncryption: 0\n\
+         0102030405060708:5:FAAC_SLH\n0102030405060708:3:BFT\n0102030405060708:2:DoorHan\n"
+            .as_bytes(),
+    );
+    let mut stage = Stage::new(&room);
+    let secret = |name, learning| {
+        let key = MakerKey { name: Name::new(name).expect("it is short"), learning, key: 0x0102_0304_0506_0708 };
+        Secret::Maker(Owner::of(&key).expect("it is known how it is used"))
+    };
+    let old = |protocol, button, counter, secret: &Secret| {
+        let remote = Remote { serial: 0x5_3F01, button, counter: Some(counter) };
+        New { protocol, bits: 64, remote, seed: Some(SEED) }.code(secret).expect("it can be made")
+    };
+    let seed = NonZeroU32::new(SEED).expect("it is one");
+    let learn = |wants| Work::Learn(Lesson { setting: SETTING, wants });
+    let new = |stage: &mut Stage<'_>, maker: &str, protocol, name: &str| {
+        let is_it = |model: &Model| model.brand().name() == maker && model.recipe().protocol == protocol;
+        let model = Model::all().find(is_it).expect("it can be made");
+        let numbers = model.recipe().roll(&room.device.random);
+        assert_eq!(stage.does(save(What::New { model, numbers }, name)), (Ok(()), vec![]));
+        numbers
+    };
+
+    // The master remote of a FAAC says the seed, and no other button of it does.
+    let faac = secret("FAAC_SLH", Learning::Faac);
+    let numbers = new(&mut stage, "FAAC", Protocol::FaacSlh, "Gate");
+    stage.start(learn(Wants::Seed(Protocol::FaacSlh)));
+    stage.give(&pressed_with(&old(Protocol::FaacSlh, 6, 8, &faac), &faac));
+    assert_eq!(room.result.get(), None);
+    stage.give(&pressed_with(&old(Protocol::FaacSlh, 0x10, 9, &faac), &faac));
+    assert_eq!(stage.end(), (Ok(()), vec![Found::Seed(seed)]));
+    let Work::Send(sending) = send("/ext/subghz/Gate.sub", How::Times(1)) else { unreachable!() };
+    assert_eq!(stage.does(Work::Send(Sending { seed: Some(seed), ..sending })), (Ok(()), vec![Found::Sent(1)]));
+    let gate = saved(&stage.file("subghz/Gate.sub"));
+    assert_eq!(*gate.extra(), Extra::Seed(Some(SEED)));
+    let is = Remote { serial: numbers.first, button: numbers.button, counter: Some(numbers.counter + 1) };
+    assert_eq!(gate.remote(&faac), Some(is), "it counts on where it was, under the new seed");
+
+    // A BFT says its seed with all buttons down, and then any button makes a whole copy of it.
+    let bft = secret("BFT", Learning::Secure);
+    stage.start(learn(Wants::Seed(Protocol::KeeLoq)));
+    stage.give(&pressed_with(&old(Protocol::KeeLoq, 0xF, 8, &bft), &bft));
+    assert_eq!(stage.end(), (Ok(()), vec![Found::Seed(seed)]));
+    stage.start(learn(Wants::Remote { maker: "BFT", seed }));
+    stage.give(&pressed_with(&old(Protocol::KeeLoq, 0xF, 8, &bft), &bft));
+    assert_eq!(room.result.get(), None, "all buttons are still down");
+    stage.give(&pressed_with(&old(Protocol::KeeLoq, 2, 9, &bft), &bft));
+    let (result, found) = stage.end();
+    let [Found::Heard(heard)] = &found[..] else { panic!("{result:?} {found:?}") };
+    assert_eq!(stage.does(save(What::Heard(heard.at), "Copy")), (Ok(()), vec![]));
+    let copy = saved(&stage.file("subghz/Copy.sub"));
+    assert_eq!(copy.maker().seed, Some(SEED));
+    assert_eq!(copy.remote(&bft), Some(Remote { serial: 0x5_3F01, button: 2, counter: Some(9) }));
+
+    // The old one of a DoorHan is one that is here, in whichever folder, and never the new one itself.
+    new(&mut stage, "DoorHan", Protocol::KeeLoq, "New");
+    for path in ["subghz/Old.sub", "subghz/Beach/Older.sub"] {
+        room.device.card.put(path, &stage.file("subghz/New.sub"));
+    }
+    drop(stage);
+    let mut stage = Stage::new(&room);
+    let (result, found) = stage.does(Work::Others { maker: "DoorHan", path: Line::of("/ext/subghz/New.sub") });
+    let file = |name: &str| Found::File { name: Line::of(name), is_folder: false };
+    assert_eq!((result, found), (Ok(()), vec![file("Old.sub"), file("Beach/Older.sub")]));
 }
