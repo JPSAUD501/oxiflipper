@@ -151,16 +151,20 @@ impl Subghz {
     fn button_words(&self, button: u8, sight: &Sight<'_, Options>) -> Line {
         const UP: Both = Both("Up", "Subir");
         const DOWN: Both = Both("Down", "Descer");
-        const TEACH: Both = Both("Teach", "Cadastrar");
-        let protocol = match self.facts().map(|opened| &opened.kind) {
-            Some(Kind::Code { code, .. }) => Some(code.protocol()),
+        let code = match self.facts().map(|opened| &opened.kind) {
+            Some(Kind::Code { code, .. }) => Some(code),
             _ => None,
         };
-        let known = match (protocol, button) {
+        let maker = code.and_then(|code| code.maker().name);
+        let maker = maker.as_ref().map_or("", |name| name.as_str());
+        let known = match (code.map(subghz::Code::protocol), button) {
             (Some(subghz::Protocol::SomfyTelis), 1) => Some(common::STOP),
             (Some(subghz::Protocol::SomfyTelis), 2) => Some(UP),
             (Some(subghz::Protocol::SomfyTelis), 4) => Some(DOWN),
-            (Some(subghz::Protocol::SomfyTelis), 8) => Some(TEACH),
+            (Some(subghz::Protocol::SomfyTelis), 8) | (Some(subghz::Protocol::FaacSlh), 0x10) => Some(words::TEACH),
+            (Some(subghz::Protocol::KeeLoq), 0xF) if matches!(maker, "Aprimatic" | "BFT" | "Dea_Mio") => {
+                Some(words::TEACH)
+            }
             _ => None,
         };
         match known {

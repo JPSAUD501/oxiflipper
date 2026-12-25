@@ -2,6 +2,8 @@
 
 //! Each screen with made-up signals in it. The ones that send are not here, because only a key or a program begins them.
 
+use core::num::NonZeroU32;
+
 use oxiflipper_design::{Alphabet, Dial, Keyboard, Line, Text};
 use oxiflipper_gps::Time;
 use oxiflipper_ports::{Band, Barred, Region};
@@ -13,7 +15,12 @@ use oxiflipper_ui::Choice;
 use crate::{
     About, Asked, Brand, Counter, Fault, Folder, For, FromCard, Gps, Heard, HearsFrom, Kind, List, ListEdit, Lists,
     Model, Modulation, Module, Numbers, Of, Opened, Options, Part, Place, Problem, Screen, Sent, Sheet, Sky, Strongest,
-    Subghz, Waiting, What, Where, Why, Wrong, make::Making, name::Naming, words,
+    Subghz, Waiting, What, Where, Why, Wrong,
+    lessons::{Course, Does, Whose},
+    make::Making,
+    name::Naming,
+    teach::stages,
+    words,
 };
 
 const WHEN: Stamp = Stamp { year: 2026, month: 12, day: 25, hour: 14, minute: 30, second: 4 };
@@ -246,6 +253,66 @@ fn each_new(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("new-no-keys", no_keys);
 }
 
+const OLD: &str = "/ext/subghz/Casa/Controle velho.sub";
+/// More steps than all lessons have.
+const STEPS: usize = 80;
+
+/// How a receiver learns a remote.
+fn each_lesson(give: &mut dyn FnMut(&'static str, Subghz)) {
+    let of = |screen| known(blank(screen), About::File, rolling());
+    let doorhan = Course::of(Protocol::KeeLoq, "DoorHan");
+    give("", of(Screen::Teaches(doorhan)));
+    give("remote", of(Screen::Teaches(Course::of(Protocol::KeeLoq, "BFT"))));
+    give("board", of(Screen::Teaches(Course::of(Protocol::KeeLoq, "AN-Motors"))));
+
+    // The same step is in more than one lesson.
+    let mut names = [""; STEPS];
+    for lesson in Course::all().flat_map(Course::lessons) {
+        if lesson.risks_the_old() {
+            give("", of(Screen::TeachWarning(lesson)));
+        }
+        for stage in stages(lesson, NonZeroU32::MIN) {
+            let task = stage.task();
+            let mut places = names.iter_mut().take_while(|name| **name != task.name);
+            let Some(place) = places.find(|name| name.is_empty()) else { continue };
+            *place = task.name;
+            let area = of(Screen::Teach(stage));
+            match task.does {
+                Does::Chooses => {
+                    let copies = |names: &[&str]| {
+                        let mut folder = Folder::default();
+                        names.iter().for_each(|name| folder.push(name, false));
+                        folder.is_read = true;
+                        with(of(Screen::Teach(stage)), Sheet::Copies(folder))
+                    };
+                    give("opening", area);
+                    give("", copies(&["Controle velho.sub", "Casa da praia/Portão da garagem.sub"]));
+                    give("empty", copies(&[]));
+                }
+                Does::Sends(Whose::Old, _) => give(task.name, with(area, Sheet::Old(Line::of(OLD)))),
+                _ => give(task.name, area),
+            }
+        }
+    }
+
+    let Some(slh) = Course::of(Protocol::FaacSlh, "").lessons().nth(1) else { return };
+    for stage in stages(slh, NonZeroU32::MIN) {
+        let after = |sent, is_quiet| {
+            let mut area = of(Screen::Teach(stage));
+            (area.way.top_mut().sent, area.is_quiet) = (sent, is_quiet);
+            area
+        };
+        match stage.task().name {
+            "master-hear" => {
+                give("heard", after(Sent::Done, false));
+                give("quiet", after(Sent::Nothing, true));
+            }
+            "send-some" => give("sent", after(Sent::Done, false)),
+            _ => {}
+        }
+    }
+}
+
 pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     let file = |screen| known(blank(screen), About::File, simple());
     let rolls = |screen| known(blank(screen), About::File, rolling());
@@ -295,6 +362,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("", naming(Screen::Saved));
 
     each_new(give);
+    each_lesson(give);
 
     give("", known(blank(Screen::Gate), About::File, None));
     give("", file(Screen::Gate));

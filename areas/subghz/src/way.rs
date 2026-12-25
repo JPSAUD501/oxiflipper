@@ -2,7 +2,10 @@
 
 use oxiflipper_subghz::Key;
 
-use crate::{Asked, Brand, Counter, List, ListEdit, Model, Part};
+use crate::{
+    Asked, Brand, Counter, List, ListEdit, Model, Part, Stage,
+    lessons::{Course, Lesson},
+};
 
 /// The screens from the first one that opened to the one that the person sees. Back goes one of them back.
 pub(crate) struct Way {
@@ -72,6 +75,11 @@ pub(crate) enum Screen {
     TypeNumber(Part),
     /// It is saved, and its receiver does not know it yet.
     Made(Model),
+    /// What the person has, of what the receiver learns a remote with.
+    Teaches(Course),
+    /// The old remote may be lost with this way.
+    TeachWarning(Lesson),
+    Teach(Stage),
 
     /// A gate, or a recording: its file says which.
     Gate,
@@ -153,6 +161,7 @@ impl Screen {
             | Self::Edit(about)
             | Self::Position(about) => Some(about),
             Self::Gate
+            | Self::Teach(_)
             | Self::Buttons
             | Self::Counter
             | Self::Moves

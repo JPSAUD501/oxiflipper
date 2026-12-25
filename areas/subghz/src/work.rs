@@ -2,6 +2,8 @@
 
 //! What the screens want done, and what comes of it.
 
+use core::num::NonZeroU32;
+
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::Decimal;
 use oxiflipper_gps::{self as gps, Time};
@@ -49,6 +51,14 @@ pub enum Work {
         what: What,
     },
     Send(Sending),
+    /// Waits for what the old remote says while a receiver learns the new one, and is over with it.
+    Learn(Learning),
+    /// The saved remotes of this maker, without the one that has this path. Each is a [`Found::File`], with the folder that
+    /// it is in.
+    Others {
+        maker: &'static str,
+        path: Line,
+    },
     /// Finds what the maker of a new remote needs on the card, and gives it numbers as [`Found::Rolled`]. It fails with
     /// [`Unsupported`](oxiflipper_protocol::oxi::ProblemCode::Unsupported) when the card does not have it.
     Roll(Model),
@@ -142,6 +152,20 @@ pub struct Watching {
     pub seconds: Option<u32>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Learning {
+    pub setting: Setting,
+    pub wants: Wants,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Wants {
+    /// What a remote of this kind says when it teaches, which is [`Found::Seed`].
+    Seed(Protocol),
+    /// The remote of this maker that has the seed. It is kept in [`Held`](crate::Held) with both, and is [`Found::Heard`].
+    Remote { maker: &'static str, seed: NonZeroU32 },
+}
+
 /// Where the GPS speaks.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Serial {
@@ -192,6 +216,9 @@ pub struct Sending {
     pub what: What,
     pub which: Which,
     pub how: How,
+    /// What the old remote of the person said. The remote has it from now on, in its file too, or its receiver would not
+    /// know it for one of its own.
+    pub seed: Option<NonZeroU32>,
     /// How far a rolling counter goes with it.
     pub moves: Step,
     pub limits: Limits,
@@ -261,9 +288,10 @@ impl oxiflipper_ui::Work for Work {
             | Self::Roll(_)
             | Self::LookForNames
             | Self::List { .. }
+            | Self::Others { .. }
             | Self::ReadRegion
             | Self::ReadLists => Effect::Reads,
-            Self::Listen(_) | Self::Record(_) | Self::Find(_) => Effect::Listens,
+            Self::Listen(_) | Self::Record(_) | Self::Find(_) | Self::Learn(_) => Effect::Listens,
             Self::Save { .. } | Self::Make { .. } | Self::RecordTo { .. } | Self::ChangeLists(_) => Effect::Changes,
             Self::Change { .. } => Effect::Replaces,
             Self::Send(_) | Self::Repeat(_) => Effect::Sends,
@@ -281,11 +309,12 @@ impl oxiflipper_ui::Work for Work {
             Self::Decode { .. } => "subghz.decode",
             Self::Open { .. } => "subghz.facts",
             Self::Send(_) => "subghz.send",
+            Self::Learn(_) => "subghz.teach",
             Self::Roll(_) => "subghz.new",
             Self::LookForNames => "subghz.names",
             Self::Save { .. } | Self::Make { .. } => "subghz.save",
             Self::Change { .. } => "subghz.edit",
-            Self::List { .. } => "subghz.list",
+            Self::List { .. } | Self::Others { .. } => "subghz.list",
             Self::ReadRegion => "subghz.region",
             Self::ReadLists | Self::ChangeLists(_) => "subghz.frequencies",
         }
@@ -342,6 +371,8 @@ pub enum Found {
     Opened(Opened),
     /// The first numbers of a new remote.
     Rolled(Numbers),
+    /// What the old remote said.
+    Seed(NonZeroU32),
     /// One bit for each of the names that the device proposes.
     Taken(u8),
     /// Nothing was saved. This name is free.

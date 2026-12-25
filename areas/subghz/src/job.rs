@@ -3,6 +3,7 @@
 //! Does the [`Work`] of the area over the ports of the device.
 //!
 //! - `air` is what uses the radio, and the look into a recording, which is the same with a file for an ear.
+//! - `teach` is what a new remote needs from the old one.
 //! - `find` looks for a frequency, `repeat` sends again what it hears, and `sky` listens to the GPS.
 //! - `card` is what only uses files, and `log` is the file of what was heard.
 
@@ -27,6 +28,7 @@ mod find;
 mod log;
 mod repeat;
 mod sky;
+mod teach;
 
 /// What the device lends to a work.
 pub struct Tools<'t, P> {
@@ -68,6 +70,8 @@ pub async fn work<P: Permit>(
         }
         Work::Decode { what, opens } => stop.race(|| air::decode(what, *opens, files, cipher, held, tell)).await,
         Work::Send(how) => Ok(air::send(how, files, radio, cipher, permit, held, stop, tell).await),
+        Work::Learn(how) => stop.race(|| teach::learn(how, files, clock, radio, cipher, held, tell)).await,
+        Work::Others { maker, path } => stop.race(|| teach::others(maker, path.as_str(), files, cipher, tell)).await,
         Work::Open { what } => stop.race(|| card::open(what, files, cipher, held, tell)).await,
         Work::Roll(model) => stop.race(|| card::roll(*model, files, cipher, random, tell)).await,
         Work::LookForNames => stop.race(|| card::look_for_names(files, language, tell)).await,
@@ -275,7 +279,16 @@ async fn secret_of_new(files: &mut Files<'_>, cipher: &mut dyn Cipher, recipe: &
             secret => Ok(secret),
         };
     };
-    let mut owner = recipe.open_owner();
+    let owner = match recipe.open_owner() {
+        None => owner(files, cipher, name).await,
+        open => open,
+    };
+    owner.map(Secret::Maker).ok_or(Refused::NoMaker)
+}
+
+/// A maker, by the name that its key has on the card.
+async fn owner(files: &mut Files<'_>, cipher: &mut dyn Cipher, name: &str) -> Option<Owner> {
+    let mut owner = None;
     for path in KEYS {
         if owner.is_some() {
             break;
@@ -290,7 +303,7 @@ async fn secret_of_new(files: &mut Files<'_>, cipher: &mut dyn Cipher, recipe: &
         };
         read_secrets(files, cipher, path, offer).await;
     }
-    owner.map(Secret::Maker).ok_or(Refused::NoMaker)
+    owner
 }
 
 /// The table that a protocol needs, if it needs one and the card has it.

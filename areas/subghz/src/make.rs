@@ -12,17 +12,18 @@ use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, words::common
 
 use crate::{
     About, Brand, ENDING, FOLDER, Model, Numbers, Options, Part, Place, Problem, STAY, Screen, Sheet, Subghz,
-    name::Naming, words,
+    lessons::Course, name::Naming, words,
 };
 
 /// The row has no room for more beside its icon, so the title of the next screen has all of it.
 pub(crate) const NEW: Both = Both("New remote", "Novo");
 const NEW_REMOTE: Both = Both("New remote", "Novo controle");
-const CHOOSE: Both = Both("Choose", "Escolher");
+pub(crate) const CHOOSE: Both = Both("Choose", "Escolher");
 const NOT_SURE: Both = Both("Not sure?", "Não sabe?");
-const NEEDS_CARD: Both = Both("It needs the SD card", "Precisa do cartão SD");
-const KEYS_ARE_THERE: Both = Both("The keys of this maker are there", "As chaves do fabricante ficam nele");
+pub(crate) const NEEDS_CARD: Both = Both("It needs the SD card", "Precisa do cartão SD");
+pub(crate) const KEYS_ARE_THERE: Both = Both("The keys of this maker are there", "As chaves do fabricante ficam nele");
 const NAME_IT: Both = Both("Name it", "Dar nome");
+const TEACH_IT: Both = Both("Teach it", "Cadastrar");
 const USE_IT: Both = Both("Use it", "Usar");
 pub(crate) const NOT_VALID: Both = Both("Not valid", "Inválido");
 
@@ -143,17 +144,22 @@ impl Subghz {
         self.go(Screen::Names(About::New))
     }
 
+    /// With one kind there is nothing to choose.
+    pub(crate) fn go_brand(&mut self, brand: Brand) -> Step {
+        let mut models = brand.models();
+        match (models.len(), models.next()) {
+            (1, Some(model)) => self.make(model),
+            _ => self.go(Screen::Kinds(brand)),
+        }
+    }
+
     pub(crate) fn press_make(&mut self, options: &mut Options) -> Step {
         let row = self.row();
         match self.screen() {
             Screen::Makers => {
                 let Some(brand) = Brand::ALL.get(row).copied() else { return STAY };
                 options.new_maker = brand;
-                let mut models = brand.models();
-                match (models.len(), models.next()) {
-                    (1, Some(model)) => self.make(model),
-                    _ => self.go(Screen::Kinds(brand)),
-                }
+                self.go_brand(brand)
             }
             Screen::Kinds(brand) => match brand.models().nth(row) {
                 Some(model) => self.make(model),
@@ -164,6 +170,10 @@ impl Subghz {
                 None => self.leave(),
             },
             Screen::NoKeys => self.leave(),
+            Screen::Made(model) if row == 0 => {
+                let recipe = model.recipe();
+                self.go_teach(Course::of(recipe.protocol, recipe.key.unwrap_or_default()))
+            }
             Screen::Made(_) => self.go(Screen::Gate),
             _ => STAY,
         }
@@ -276,8 +286,9 @@ impl Subghz {
             Screen::TypeNumber(part) => self.show_typing("new.number", part.words(), to, sight),
             Screen::Made(model) => {
                 let thing = Line::from_format(format_args!("{}, {}", self.title().as_str(), short(model).as_str()));
-                let actions = [Action::press(sight.say(USE_IT))];
-                let found = Choices { icon: Icon::Gate, thing: Name(thing.as_str()), actions: &actions, selected: 0 };
+                let actions = [TEACH_IT, USE_IT].map(|words| Action::press(sight.say(words)));
+                let (thing, selected) = (Name(thing.as_str()), self.row());
+                let found = Choices { icon: Icon::Gate, thing, actions: &actions, selected };
                 to.view("new.saved", &View::new(sight.say(words::SAVED), Content::Found(found)));
             }
             _ => {}

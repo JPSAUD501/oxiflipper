@@ -13,8 +13,8 @@ use oxiflipper_subghz::{Code, Extra, Maker, Pace, Protocol, Radio as Tuned, Secr
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, options::Value as _, words::common};
 
 use crate::{
-    Counter, Hertz, How, Kind, List, ListEdit, Modulation, Of, Opened, Options, Place, Problem, Repeats, Screen,
-    Sending, Sheet, Sky, Strongest, Subghz, What, WhenFull, Where, Which, Why, Work, finder, listen::long, words,
+    Counter, Hertz, How, Kind, List, ListEdit, Modulation, Of, Opened, Options, Place, Problem, Repeats, Screen, Sheet,
+    Sky, Strongest, Subghz, What, WhenFull, Where, Which, Why, Work, finder, listen::long, words,
 };
 
 const LISTENING: Both = Both("Listening", "Ouvindo");
@@ -178,14 +178,7 @@ impl Subghz {
     pub(crate) fn asked_work(&self, asked: Asked) -> Option<Work> {
         let path = self.path.clone();
         Some(match asked {
-            Asked::Send { times } => Work::Send(Sending {
-                what: What::File(path),
-                which: self.which,
-                how: How::Times(times),
-                moves: self.radio.moves,
-                limits: self.radio.limits,
-                antenna: self.radio.module.antenna(),
-            }),
+            Asked::Send { times } => Work::Send(self.sending(What::File(path), self.which, How::Times(times))),
             Asked::Listen => Work::Listen(self.radio.listening),
             Asked::Facts => Work::Open { what: What::File(path) },
             Asked::Decode { which } => Work::Decode { what: What::File(path), opens: Some(which) },

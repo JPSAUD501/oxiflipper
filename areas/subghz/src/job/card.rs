@@ -260,7 +260,7 @@ pub async fn known(code: &Code, files: &mut Files<'_>) -> Option<Line> {
 }
 
 /// Gives what is in a folder and belongs here, and whether it is a folder itself.
-async fn each(
+pub async fn each(
     folder: Path<'_>,
     files: &mut Files<'_>,
     mut give: impl AsyncFnMut(&mut Files<'_>, Line, bool) -> ControlFlow<()>,

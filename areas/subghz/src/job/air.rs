@@ -18,7 +18,7 @@ use oxiflipper_subghz::{
 };
 
 use super::sky::Watcher;
-use super::{AUTOSAVE, Trouble, card, log, path_of, place, read, secret, update};
+use super::{AUTOSAVE, Trouble, card, log, path_of, place, read, secret, teach, update};
 use crate::{
     Found, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Recording, Repeats, Sending, Setting, What,
     WhenFull, Where, Which, heard::Rows,
@@ -842,7 +842,11 @@ async fn prepare(
         (Signal::Raw(from), Some(file)) => Out::Recording(file, from),
         (Signal::Raw(_), None) => return Err(Trouble::Gone),
         (Signal::Code(code), _) => {
-            let (code, secret) = secret(files, cipher, code).await;
+            let (saved, secret) = secret(files, cipher, code).await;
+            let code = match how.seed {
+                Some(seed) => teach::with_seed(&saved, seed, &secret)?,
+                None => saved,
+            };
             let key = match how.which {
                 Which::Key(key) => key,
                 Which::Button(button) => [Key::Ok, Key::Up, Key::Down, Key::Left, Key::Right]
@@ -851,7 +855,7 @@ async fn prepare(
                     .ok_or(oxiflipper_subghz::Refused::NoSuchButton)?,
             };
             let press = code.press(&Press { key, step: how.moves, mode }, &secret)?;
-            if press.kept != code {
+            if press.kept != saved {
                 match &how.what {
                     What::Heard(at) => {
                         held.change(*at, &press.kept);

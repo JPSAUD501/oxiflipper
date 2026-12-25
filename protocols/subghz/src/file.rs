@@ -377,8 +377,10 @@ impl Code {
     pub fn update(&self) -> Update<'_, 2> {
         let key = ("Key", Change::Set(self.key_data()));
         let extra = match self.extra() {
-            // They were in the file already, and sending does not change them.
-            Extra::Pace(_) | Extra::Maker(_) | Extra::Seed(_) => None,
+            // They were in the file already, and nothing changes them.
+            Extra::Pace(_) | Extra::Maker(_) => None,
+            // A receiver has the one of its first remote, which another one gets when it is taught.
+            Extra::Seed(None) => None,
             extra => extra.fields()[0],
         };
         // No line has an empty key, so there is nothing to remove when only the key changes.

@@ -58,6 +58,8 @@ pub const SAVE_AS: Both = Both("Save as", "Salvar como");
 pub const DETAILS: Both = Both("Details", "Detalhes");
 pub const MORE: Both = Both("More", "Mais");
 pub const EDIT: Both = Both("Edit", "Editar");
+/// A receiver learns the remote.
+pub const TEACH: Both = Both("Teach", "Cadastrar");
 pub const DELETE: Both = Both("Delete", "Apagar");
 pub const REMOVE: Both = Both("Remove", "Tirar");
 pub const REMOVED: Both = Both("Removed", "Tirado");

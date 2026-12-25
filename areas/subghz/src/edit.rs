@@ -37,6 +37,7 @@ const HOW_IT_MOVES: Both = Both("How it moves", "Como ele anda");
 pub(crate) enum Edit {
     WhatIsIt,
     Buttons,
+    Teach,
     Counter,
     Where,
     Rename,
@@ -157,6 +158,8 @@ impl Subghz {
         let all = [
             (Edit::WhatIsIt, is_file && is_recording),
             (Edit::Buttons, is_file && self.has_buttons()),
+            // A receiver learns what counts, and knows the rest by its code.
+            (Edit::Teach, is_file && has_counter),
             (Edit::Counter, is_file && has_counter),
             (Edit::Where, has_place),
             (Edit::Rename, is_file),
@@ -181,6 +184,10 @@ impl Subghz {
             Screen::Edit(about) => match self.edits(about).nth(row) {
                 Some(Edit::WhatIsIt) => self.go(Screen::Decode { is_on: true }),
                 Some(Edit::Buttons) => self.go(Screen::Buttons),
+                Some(Edit::Teach) => match self.course() {
+                    Some(course) => self.go_teach(course),
+                    None => Change::Stay.into(),
+                },
                 Some(Edit::Counter) => self.go(Screen::Counter),
                 Some(Edit::Where) => self.go(Screen::Position(about)),
                 Some(Edit::Rename) => self.goes(Errand::Name),
@@ -324,6 +331,7 @@ impl Subghz {
             show(match edit {
                 Edit::WhatIsIt => of(words::WHAT_IS_IT),
                 Edit::Buttons => of(BUTTONS),
+                Edit::Teach => of(words::TEACH),
                 Edit::Counter => of(words::COUNTER),
                 Edit::Where => of(WHERE),
                 Edit::Rename => of(RENAME),

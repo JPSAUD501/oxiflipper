@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Dial, Keyboard};
+use oxiflipper_design::{Dial, Keyboard, Line};
 use oxiflipper_ports::Region;
 
 use crate::{Lists, folder::Folder, make::Making, name::Naming};
@@ -11,6 +11,10 @@ use crate::{Lists, folder::Folder, make::Making, name::Naming};
 pub(crate) enum Sheet {
     Nothing,
     Folder(Folder),
+    /// The saved remotes one of which may be the old one, with the folders that they are in.
+    Copies(Folder),
+    /// The one that is, with its path.
+    Old(Line),
     Naming(Naming),
     Making(Making),
     Counter(Keyboard),
@@ -28,6 +32,20 @@ impl Sheet {
     pub const fn folder(&self) -> Option<&Folder> {
         match self {
             Self::Folder(folder) if folder.is_read => Some(folder),
+            _ => None,
+        }
+    }
+
+    pub const fn copies(&self) -> Option<&Folder> {
+        match self {
+            Self::Copies(copies) if copies.is_read => Some(copies),
+            _ => None,
+        }
+    }
+
+    pub const fn old(&self) -> Option<&Line> {
+        match self {
+            Self::Old(path) => Some(path),
             _ => None,
         }
     }
