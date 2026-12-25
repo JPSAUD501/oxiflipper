@@ -9,6 +9,7 @@ use embassy_stm32::{
 };
 use embassy_time::Timer;
 use oxiflipper_design::Frame;
+use oxiflipper_parts::identity::Panel;
 
 mod command {
     pub const RESET: u8 = 0xe2;
@@ -28,29 +29,29 @@ mod command {
     pub const COLUMN_0: [u8; 2] = [0x10, 0x00];
 }
 
-pub struct Display<'d> {
-    spi: Spi<'d, Blocking, Master>,
-    select: Output<'d>,
+/// What it is connected to.
+pub struct Wires {
+    pub spi: Spi<'static, Blocking, Master>,
+    pub select: Output<'static>,
     /// High for pixels, low for commands.
-    data: Output<'d>,
+    pub data: Output<'static>,
     /// The controller resets when this pin falls, so it is held for as long as the display is used.
-    _reset: Output<'d>,
+    pub reset: Output<'static>,
 }
 
-impl<'d> Display<'d> {
-    pub async fn start(
-        spi: Spi<'d, Blocking, Master>,
-        select: Output<'d>,
-        data: Output<'d>,
-        mut reset: Output<'d>,
-    ) -> Result<Self, spi::Error> {
-        reset.set_low();
+pub struct Display {
+    wires: Wires,
+}
+
+impl Display {
+    pub async fn start(mut wires: Wires, panel: Panel) -> Result<Self, spi::Error> {
+        wires.reset.set_low();
         Timer::after_millis(1).await;
-        reset.set_high();
+        wires.reset.set_high();
         Timer::after_millis(1).await;
 
-        let mut display = Self { spi, select, data, _reset: reset };
-        // Upstream's values for the ERC display. The MGG one takes a ratio of 6 and a contrast of 28.
+        let mut display = Self { wires };
+        let (ratio, contrast) = panel.contrast();
         display.send(
             Level::Low,
             &[
@@ -59,9 +60,9 @@ impl<'d> Display<'d> {
                 command::COLUMNS_NORMAL,
                 command::ROWS_REVERSED,
                 command::FIRST_LINE_0,
-                command::RESISTOR_RATIO | 5,
+                command::RESISTOR_RATIO | ratio,
                 command::CONTRAST,
-                32,
+                contrast,
                 command::POWER_ON,
             ],
         )?;
@@ -79,10 +80,10 @@ impl<'d> Display<'d> {
     }
 
     fn send(&mut self, data: Level, bytes: &[u8]) -> Result<(), spi::Error> {
-        self.data.set_level(data);
-        self.select.set_low();
-        let sent = self.spi.blocking_write(bytes);
-        self.select.set_high();
+        self.wires.data.set_level(data);
+        self.wires.select.set_low();
+        let sent = self.wires.spi.blocking_write(bytes);
+        self.wires.select.set_high();
         sent
     }
 }

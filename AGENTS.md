@@ -59,6 +59,7 @@ cargo fmt --check
 cargo clippy --all-targets -- --deny warnings   # everything but the firmware
 cargo test
 cargo firmware-lint                             # clippy for the chip
+cargo device-lint                               # the same, for the crates that run there: a new one joins the list in .cargo/config.toml
 cargo firmware                                  # links only if it fits beside the radio stack
 cargo screens && cargo gallery && cargo brand   # must leave no difference in git
 cargo protocol                                  # the same, for the types made from the .proto files

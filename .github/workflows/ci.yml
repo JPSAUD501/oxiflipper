@@ -29,6 +29,7 @@ jobs:
       - run: cargo clippy --locked --all-targets -- --deny warnings
       - run: cargo test --locked
       - run: cargo firmware-lint
+      - run: cargo device-lint
       - run: cargo firmware --locked
       - name: Screens, brand and protocol match the code
         run: |
