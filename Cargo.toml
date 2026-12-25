@@ -27,6 +27,7 @@ oxiflipper-calls = { path = "crates/calls" }
 oxiflipper-card = { path = "crates/card" }
 oxiflipper-catalog = { path = "crates/catalog" }
 oxiflipper-client = { path = "crates/client" }
+oxiflipper-console = { path = "crates/console" }
 oxiflipper-design = { path = "crates/design" }
 oxiflipper-expansion = { path = "protocols/expansion" }
 oxiflipper-files = { path = "crates/files" }

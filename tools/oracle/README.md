@@ -86,6 +86,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc-base ask a\|b DO,DO,... ANSWERS...` | what Momentum's reader says to a card that answers so, and what it makes of it. It can `choose`, get the `ats`, `send=BYTES`, send a part with `more=BYTES`, `wait=BYTES` for a card that asks for time, ask for its `presence`, `deselect` and `halt`. An answer is `BYTES`, `+BYTES` with the checksum added, `-` for silence or `!` for a broken one |
 | `nfc-base card FILE FRAMES...` | what the emulated card of a file says to each frame. An app answers each command with the command and `9000` |
 | `nfc-chip SUPPLY STEPS...` | what the driver of the NFC chip tells it. The supply is what the chip measures, in steps of 23.4 mV. A step is `init`, `wake`, `rest`, `watch`, `unwatch`, `reset`, `field`, `stop`, `sleep`, `idle`, `chosen`, `reqa`, `wupa`, `start-only`, `reader=a`, `card=v`, `ask=BYTES`, `ask-number=BYTES`, `hear=BYTES`, `answer=BYTES`, or one of [these](src/nfc_chip.c) with a parity of its own |
+| `console CARD WORDS...` | what comes out of the cable by itself, and then after each word that a terminal or a program sends, and what the device did. The card is a file of `crates/storage/tests/files/cards` |
 | `cc1101 run inside\|module\|amplifier\|other-select STEPS...` | what the driver of the Sub-GHz chip does to it and to its pins. The steps are at the top of [`src/cc1101.c`](src/cc1101.c) |
 | `cc1101 check inside\|module REGION EXTENDED BYPASS HERTZ...` | whether it may send there, with the number of the region that the factory wrote and the two settings |
 | `cc1101 real HERTZ...`, `cc1101 strength` | what the chip is really tuned to, and the dBm of each byte that it can say |
@@ -308,6 +309,10 @@ and one digit per pulse that says which value it is.
   chip are made up too: 32 times `22` for the one of the factory, and 32 times `11` for the one of the device. Of the 48
   bytes of `Data` Momentum sets 32, and the others are written here as zeros. The files of `files that Oxiflipper made`
   are ours.
+- **`console/shell`**, **`console/device`**, **`console/files`**: what a terminal `send`s, and what it was `said`, until nothing
+  more comes for a second. `did` is what the device did. The greeting is left out. The facts of the device are made up,
+  the same ones as in `crates/device/tests/asked/fake.rs`.
+- **`console/messages`**: the same behind `start_rpc_session`, in hex.
 - **`expansion/settings`**: `port` is 0 for USART, 1 for LPUART, and more for none.
 - **`expansion/talks`**: `in` is what the module sends, with its time in milliseconds, `noise` is something that is no byte,
   and `say` a message of the session. `session` is there when it is refused, or takes only that many bytes. All that
@@ -357,6 +362,10 @@ starts a thread of its own gets [a second one](shim/worker.c), and the two run i
 
 A made-up case has a number, and it is the same each time. `MANY=20000 make -C tools/oracle record AREAS=expansion` makes
 more of them, for a test to try once. They do not belong in git.
+
+The command line has all of the shell, the messages, the storage service and FatFs, on a card that is blocks in memory.
+[Its threads](console/host.c) take turns, and each goes on until it waits. Only the commands that act on what is there
+are in it: not `gpio`, `i2c`, `loader` or `crypto`, nor what unpacks archives. `help` therefore has fewer names.
 
 Bluetooth has no second core here. [`stack.c`](shim/stack.c) stands for it: it writes down what is asked, as a line, and says
 yes to all. ST's headers are used as they are, at the commit that Momentum pins, and are not in this repository.
@@ -651,6 +660,26 @@ And a script that waits for the button of the Flipper cannot be paused in Moment
   lines have to be in order, as in a `.sub` file: with `SAK` before `ATQA` it does not open. Ours does.
 - **Block 0 counts as a block with a value.** `nfc access 0 FF0F00`: nobody may write it, and Momentum takes that for a sign
   of a value block.
+
+### The command line
+
+[The test](../../crates/device/tests/asked/momentum.rs) has a list of the cases where we chose another answer.
+
+- **A message with an empty name reaches the code as no text at all.** `StatRequest`, `ListRequest`, `InfoRequest` and
+  `GetRequest` of a property with nothing in them end the oracle in `string_set_str` or `strcmp`. What a Flipper reads
+  at address 0 is not known.
+- **`storage write` does not end on an empty line.** Ctrl+C counts only when something waits to be written. If not, it
+  goes into the file as a letter, also after exactly 512 of them. See `a text that is not typed`.
+- **After `exit` nothing answers** until the cable is pulled out.
+- **Files with a name in another language are missing in the messages,** and a program that copies the card does not know.
+  `storage list` prints their names in code page 850. See `names in other languages`.
+- **Each part of a file that cannot be written gets an answer,** all with the number of the same request. See `the parts
+  after an error`.
+- **The first byte after the end of a session is lost,** and the prompt waits for it: `console CARD
+  "start_rpc_session\r" "\x05\x08\x01\x9A\x01\x00" "date\r"` runs `ate`.
+- **`storage info /ext` loses up to 512 KB,** because it divides before it multiplies.
+- **The usage of `power 5v` says `power_otg`,** which is no command, and the one of `led` shows only the number when the
+  color is wrong.
 
 ### U2F
 
