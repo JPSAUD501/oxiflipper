@@ -49,6 +49,17 @@ impl<'a> Path<'a> {
     /// In bytes, with the folder. The programs that talk to the device cannot name a longer one.
     pub const LONGEST: usize = 255;
 
+    /// A path as a person and a program write it: "/ext/nfc/card.nfc", or "/ext" for the whole card. "/any" is an old
+    /// name of the same.
+    pub fn named(path: &'a str) -> Result<Self, Error> {
+        let rest = ["/ext", "/any"].iter().find_map(|card| path.strip_prefix(card)).ok_or(Error::NotFound)?;
+        match rest.strip_prefix('/') {
+            Some(rest) => Folder::CARD.path(rest),
+            None if rest.is_empty() => Ok(Folder::CARD.itself()),
+            None => Err(Error::NotFound),
+        }
+    }
+
     pub const fn folder(self) -> Folder {
         self.folder
     }

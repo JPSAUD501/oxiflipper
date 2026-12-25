@@ -16,10 +16,12 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod card;
 mod needs;
 mod news;
 mod runner;
 
+pub use card::problem;
 pub use needs::Needs;
 pub use news::{End, News, Progress, Tell};
 pub use runner::{InUse, Job, Loan, Runner, Running, Why};

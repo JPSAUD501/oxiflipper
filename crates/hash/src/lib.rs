@@ -3,9 +3,15 @@
 //! SHA-256, for the security key, for the keys of a tag that is looked for and for the modules of the firmware. The chip
 //! has no peripheral for it, and the usual crate takes 7 KB there because it writes out every round. It does not branch on
 //! what it is given.
+//!
+//! And MD5, which only tells files apart: see [`Md5`].
 
 #![no_std]
 #![forbid(unsafe_code)]
+
+mod md5;
+
+pub use md5::Md5;
 
 const START: [u32; 8] =
     [0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19];

@@ -110,6 +110,18 @@ message Problem {
     FAILED = 17;
     // There is something with that name already.
     EXISTS = 18;
+    // There is an SD card, and it cannot be read.
+    CARD_NOT_READ = 19;
+    // The SD card only lets itself be read.
+    CARD_LOCKED = 20;
+    // The file OXIFLIP.LOG in the root of the SD card is not ours. Nothing can be saved until it is deleted.
+    CARD_BLOCKED = 21;
+    // The folder takes no more names.
+    FOLDER_FULL = 22;
+    // The file says that it is only for reading.
+    PROTECTED = 23;
+    // What the SD card says about this file makes no sense.
+    DAMAGED = 24;
   }
   enum Retry {
     // Asking again brings the same answer.
