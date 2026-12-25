@@ -9,6 +9,7 @@ Start with [AGENTS.md](../AGENTS.md), which has the rules, the checks and what t
 - [Modules](architecture/modules.md): the parts of our own code that are loaded from the card, and what may cross to them.
 - [Emulator](architecture/emulator.md): running the firmware without a device, and what that proves.
 - [Agents](architecture/agents.md): how agents, phones and computers talk to the device, and what they may do.
+- [External apps](architecture/apps.md): how one is built, tested and licensed, and how to begin another.
 - [Interface](design/interface.md): how a screen looks, behaves and speaks.
 - [Brand](design/brand.md): the name, the mark, the colors.
 

@@ -85,7 +85,9 @@ void furi_log_print_raw_format(FuriLogLevel level, const char* format, ...) {
 
 void* furi_record_open(const char* name) {
     if(strcmp(name, "bt") == 0) return oracle_bluetooth();
-    furi_check(strcmp(name, RECORD_STORAGE) == 0, "a record that the oracle does not have");
+    // Nobody looks into the other ones.
+    bool is_known = strcmp(name, RECORD_STORAGE) == 0 || strcmp(name, "power") == 0 || strcmp(name, "rpc") == 0;
+    furi_check(is_known, "a record that the oracle does not have");
     return (void*)name;
 }
 
