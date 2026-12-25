@@ -227,11 +227,10 @@ fn a_proof_is_good_once() {
     let pad = LiteBlock::Pad(0);
     assert_eq!(write(&mut chip, pad, [1; 16], Some((&proof, [0; 3]))), [2, 0xB2]);
     assert_eq!(write(&mut chip, LiteBlock::Rc, CHALLENGE, None), [0, 0]);
-    assert_eq!(write(&mut chip, pad, [1; 16], Some((&proof, [0; 3]))), [2, 0xB2], "it counted the challenge");
-    assert_eq!(write(&mut chip, pad, [1; 16], Some((&proof, [1, 0, 0]))), [0, 0]);
-    assert_eq!(write(&mut chip, pad, [1; 16], Some((&proof, [1, 0, 0]))), [2, 0xB2]);
+    assert_eq!(write(&mut chip, pad, [1; 16], Some((&proof, [0; 3]))), [0, 0]);
+    assert_eq!(write(&mut chip, pad, [1; 16], Some((&proof, [0; 3]))), [2, 0xB2]);
     chip.field_lost();
-    assert_eq!(write(&mut chip, pad, [1; 16], Some((&proof, [2, 0, 0]))), [2, 0xB2]);
+    assert_eq!(write(&mut chip, pad, [1; 16], Some((&proof, [1, 0, 0]))), [2, 0xB2]);
 }
 
 /// The two numbers of REG only go down, and a permission that is taken away does not come back.
@@ -241,17 +240,22 @@ fn what_only_goes_one_way() {
     let mut chip = Chip::new(&mut card, 7);
     // It is all zeros, and nothing is lower.
     let ones = [1; 16];
-    assert_eq!(write(&mut chip, LiteBlock::Reg, ones, None), [0, 0]);
+    assert_eq!(write(&mut chip, LiteBlock::Reg, ones, None), [1, 0xA9]);
     assert_eq!(data(chip.card(), LiteBlock::Reg), [0; 16]);
     let last = std::array::from_fn(|at| if at < 8 { 0 } else { 5 });
     assert_eq!(write(&mut chip, LiteBlock::Reg, last, None), [0, 0]);
     assert_eq!(data(chip.card(), LiteBlock::Reg), last);
 
-    assert_eq!(write(&mut chip, LiteBlock::Mc, first(&[0xFE, 0xFF, 0xFF, 0x00, 0x07]), None), [0, 0]);
+    let (open, closed) = (first(&[0xFF, 0xFF, 0xFF, 0x00, 0x07]), first(&[0xFE, 0xFF, 0xFF, 0x00, 0x07]));
+    assert_eq!(write(&mut chip, LiteBlock::Mc, closed, None), [0, 0]);
+    assert_eq!(write(&mut chip, LiteBlock::Mc, open, None), [0, 0]);
+    chip.field_lost();
+    assert_eq!(write(&mut chip, LiteBlock::Pad(0), ones, None), [0, 0], "it was given back in time");
+    assert_eq!(write(&mut chip, LiteBlock::Mc, closed, None), [0, 0]);
     assert_eq!(write(&mut chip, LiteBlock::Pad(0), ones, None), [0, 0], "until the field is gone");
     chip.field_lost();
     assert_eq!(write(&mut chip, LiteBlock::Pad(0), ones, None), [1, 0xA8]);
-    assert_eq!(write(&mut chip, LiteBlock::Mc, first(&[0xFF, 0xFF, 0xFF, 0x00, 0x07]), None), [0, 0]);
+    assert_eq!(write(&mut chip, LiteBlock::Mc, open, None), [0, 0]);
     chip.field_lost();
     assert_eq!(write(&mut chip, LiteBlock::Pad(0), ones, None), [1, 0xA8]);
 }

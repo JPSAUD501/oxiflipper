@@ -204,19 +204,21 @@ impl Permissions {
         }
     }
 
-    /// What it is after a reader wrote this into it. A permission that was taken away does not come back.
-    pub(crate) fn written(&self, new: &[u8; 16], mut kept: [u8; 16]) -> [u8; 16] {
+    /// What it is after a reader wrote this into it, while these permissions are the ones that count. What was taken away
+    /// can be given back as long as the field is on, and never after that.
+    pub(crate) fn written(&self, new: &[u8; 16]) -> [u8; 16] {
+        let is_system_open = self.is_system_writable();
         // The last bit of the first two bytes is for these very bytes.
         let is_open = self.has(WRITABLE, 15);
-        for (at, (kept, new)) in kept.iter_mut().zip(new).enumerate() {
+        core::array::from_fn(|at| {
+            let (old, new) = (self.0[at], new[at]);
             match at {
-                WRITABLE..SYSTEM_WRITABLE if is_open => *kept &= new,
-                SYSTEM_WRITABLE..READ_NEEDS_LOGIN if self.is_system_writable() => *kept = *new,
-                READ_NEEDS_LOGIN..=STATE_NEEDS_PROOF if is_open => *kept |= new,
-                13.. => *kept = 0,
-                _ => {}
+                WRITABLE..SYSTEM_WRITABLE if is_open => old & new,
+                SYSTEM_WRITABLE..READ_NEEDS_LOGIN if is_system_open => new,
+                READ_NEEDS_LOGIN..=STATE_NEEDS_PROOF if is_open => old | new,
+                13.. => 0,
+                _ => old,
             }
-        }
-        kept
+        })
     }
 }

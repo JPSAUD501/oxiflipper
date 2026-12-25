@@ -27,12 +27,11 @@ const MOST_OF_STANDARD: usize = 15;
 /// The most services that a reader can ask about at once.
 const MOST_SERVICES: u8 = 32;
 
-/// When a Lite with a configuration that is closed cannot be written any more, and between which counts it says that this
-/// will come. An open one counts further.
-const LAST_COUNT: u32 = 0x00FF_FE00;
+/// The write counter of a Lite, from table 3-3 of Sony's manual of the Lite-S (M741): where it stops while the numbers of
+/// the card can still be changed, where it stops after that, and after how many writes the card says that it wears out.
 const LAST_COUNT_WHILE_OPEN: u32 = 0x00FF_FFFF;
-const WORN_AFTER: u32 = 0x1027;
-const WORN_BEFORE: u32 = 0x00FF_FDFF;
+const LAST_COUNT: u32 = 0x00FF_FE00;
+const WORN_AFTER: u32 = 10_000;
 
 /// Why a card does not do something: the first byte is a bit for the block that is wrong, or all of them.
 const ALL: u8 = 0xFF;
@@ -42,6 +41,7 @@ const BAD_SERVICE_ORDER: u8 = 0xA3;
 const BAD_SERVICE: u8 = 0xA6;
 const BAD_MODE: u8 = 0xA7;
 const BAD_BLOCK: u8 = 0xA8;
+const NOT_LOWER: u8 = 0xA9;
 const TWO_PROOFS: u8 = 0xB0;
 const NEEDS_LOGIN: u8 = 0xB1;
 const BAD_PROOF: u8 = 0xB2;
@@ -293,16 +293,28 @@ impl<'a> Chip<'a> {
             second.check(2)?;
             let [a, b, c, _] = count.to_le_bytes();
             let ours = self.proof.as_ref().map(|proof| proof.of_write([a, b, c], block, new));
-            let theirs = data.get(1).map(|proof| &proof[..8]);
-            if ours.is_none() || ours.as_ref().map(|proof| &proof[..]) != theirs || count == self.last_count() {
+            let is_right = match (ours, data.get(1)) {
+                (Some(ours), Some(theirs)) => theirs[..8] == ours && theirs[8..11] == [a, b, c],
+                _ => false,
+            };
+            if !is_right || count == self.last_count() {
                 return Err([2, BAD_PROOF]);
             }
         }
+        if block == LiteBlock::Reg && !is_lower(&self.card.data(block), new) {
+            return Err([1, NOT_LOWER]);
+        }
         self.keep(block, new);
-        if count < self.last_count() {
+        // What is lost without the field wears nothing out.
+        let counts = match block {
+            LiteBlock::Rc => false,
+            LiteBlock::State => needs_proof,
+            _ => true,
+        };
+        if counts && count < self.last_count() {
             self.set_count(count + 1);
         }
-        let is_worn = !self.permissions.is_system_writable() && (WORN_AFTER + 1..WORN_BEFORE).contains(&count);
+        let is_worn = counts && !self.permissions.is_system_writable() && count > WORN_AFTER;
         Ok(if is_worn { DONE_AND_WORN } else { DONE })
     }
 
@@ -311,12 +323,11 @@ impl<'a> Chip<'a> {
             LiteBlock::Rc => {
                 self.proof = Some(Proof::new(&self.card.data(LiteBlock::Ck), new));
             }
-            LiteBlock::Reg => self.change(block, |old| lower(old, new)),
             // The start is the number of the card.
             LiteBlock::Id => self.change(block, |old| old[8..].copy_from_slice(&new[8..])),
             LiteBlock::Mc => {
                 let permissions = self.permissions;
-                self.change(block, |old| *old = permissions.written(new, *old));
+                self.change(block, |old| *old = permissions.written(new));
             }
             LiteBlock::State => {
                 self.change(block, |old| *old = *new);
@@ -424,20 +435,13 @@ fn last_code(system: &System<'_>, first: u16, last: u16, code: u16) -> u16 {
     services.map(|service| service.code).max().map_or(code, |last| last.max(code)) | 0x3F
 }
 
-/// What a REG block is after a reader wrote this into it: its two numbers only go down, and the rest is only new when both
-/// of them did or stayed.
-fn lower(old: &mut [u8; 16], new: &[u8; 16]) {
-    let number =
-        |bytes: &[u8; 16], at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
-    let is_lower = [0, 4].map(|at| number(new, at) <= number(old, at));
-    for (at, is_lower) in [0, 4].into_iter().zip(is_lower) {
-        if is_lower {
-            old[at..at + 4].copy_from_slice(&new[at..at + 4]);
-        }
-    }
-    if is_lower == [true; 2] {
-        old[8..].copy_from_slice(&new[8..]);
-    }
+/// Whether a REG block may become this: its two numbers never go up.
+fn is_lower(old: &[u8; 16], new: &[u8; 16]) -> bool {
+    let numbers = |block: &[u8; 16]| {
+        let [a, b, c, d, e, f, g, h, ..] = *block;
+        [u32::from_le_bytes([a, b, c, d]), u32::from_le_bytes([e, f, g, h])]
+    };
+    numbers(new).iter().zip(numbers(old)).all(|(new, old)| *new <= old)
 }
 
 /// What a reader wants of blocks: which ones, and through which service.
