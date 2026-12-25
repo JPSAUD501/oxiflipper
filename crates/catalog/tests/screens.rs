@@ -8,9 +8,9 @@ use oxiflipper_catalog::System;
 use oxiflipper_design::{Fit, HOLD, Key, Takes, Text, Turn};
 use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_gallery::Child;
-use oxiflipper_protocol::oxi::{ScreenAction, ScreenContent, ScreenSays};
+use oxiflipper_protocol::oxi::{ProblemCode, ScreenAction, ScreenContent, ScreenSays};
 use oxiflipper_ui::{
-    Both, By, Ending, Groups, Language, Settings, Told, Work as _, groups, options,
+    App as _, Both, By, Ending, Groups, Language, Settings, Told, Work as _, groups, options,
     options::{Kind, Number, Rgb, Setting, Unset},
 };
 
@@ -93,7 +93,18 @@ fn what_an_area_offers_opens_by_its_name() {
 fn a_program_reads_what_the_person_sees() {
     each_scene(|name, mut device| {
         let frame = device.shell.draw();
-        let look = device.shell.look(0);
+        // A program reads a few rows at a time.
+        let mut look = device.shell.look(0);
+        for first in 1.. {
+            let is_there = look.lend(|screen| match screen.content {
+                ScreenContent::Rows(rows) => first >= rows.count || rows.rows.iter().any(|row| row.is_selected),
+                _ => true,
+            });
+            if is_there {
+                break;
+            }
+            look = device.shell.look(first as usize);
+        }
         let told = look.lend(|screen| {
             // The key OK of a pad is a row too.
             let of_rows = match screen.content {
@@ -129,7 +140,10 @@ fn a_program_can_choose_whatever_it_reads() {
                     let mut device = Device::new(system, Turn::Landscape, Language::English);
                     let look = device.shell.look(0);
                     let done = device.shell.choose(look.revision(), node);
-                    assert_eq!(done, Ok(()), "{} {words}, {node}", look.name());
+                    // What is for the person alone can still be read and gone to.
+                    let is_refused = done == Err(ProblemCode::Refused);
+                    let is_for_person = device.shell.app().nature().is_only_for_person;
+                    assert!(done == Ok(()) || is_refused && is_for_person, "{} {words}, {node}: {done:?}", look.name());
                 }
                 scene += 1;
             });

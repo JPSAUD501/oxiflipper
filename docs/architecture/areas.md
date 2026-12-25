@@ -46,7 +46,7 @@ What one work finds and the next one needs can be too large for a screen: the 1,
 
 [`Rooms`](../../crates/ui/src/work.rs) has one for each area that can be open, and `Order::place` says which one a work has. It is empty when another area opened there. So an area that is still under another one finds what it had when the person comes back.
 
-At most three areas are open over the first screen. In RAM that is 12 KB at most for their screens and 15 KB for what they hold. With what is there now it is 9,504 and 12,564 bytes, and in the firmware, where the largest areas are not shown yet, almost nothing (measured with the compiler for the chip, December 2026). The rooms belong in the [arena](modules.md#memory), with whoever does the work. Nothing in the firmware has them yet.
+At most three areas are open over the first screen. In RAM that is 12 KB at most for their screens and 15 KB for what they hold. With what is there now it is 9,840 and 12,564 bytes, and in the firmware, where the largest areas are not shown yet, almost nothing (measured with the compiler for the chip, December 2026). The rooms belong in the [arena](modules.md#memory), with whoever does the work. Nothing in the firmware has them yet.
 
 ## Another area
 
@@ -66,7 +66,7 @@ An area knows no other one. It gives `Step::Go` with what it wants, and hears wi
 | `Details` | nothing |
 | `TakeOver`: something else uses what this area needs | `Yes`, once it is free |
 
-`Returned::Left` is a no to any of them: the person left things as they were. The question, the result and the reason of a failure are screens of the area that does the errand. So whoever asks has none of its own, and only changes its list. `areas/files` does `Pick` today. Until some area takes one of the others, it is `NotOpened`.
+`Returned::Left` is a no to any of them: the person left things as they were. The question, the result and the reason of a failure are screens of the area that does the errand. So whoever asks has none of its own, and only changes its list. `areas/files` does `Pick` today, and `areas/connection` does `TakeOver`. Until some area takes one of the others, it is `NotOpened`.
 
 **However deep the person goes, each Back is one step of the same way.** Three areas are open at once over the first screen. When a fourth one opens, the lowest that says where to [`fold`](../../crates/ui/src/area.rs) makes room: a `Spot` stays of it, and it opens again from there on the way back. So a list folds to its folder and its row, and a screen with something that is nowhere else, such as a remote that was learned and not saved, does not fold. Two spots are kept at a time. When the person goes deeper than that, the way back gets shorter from the bottom, by a screen that had nothing to lose. When nothing can fold, the new area does not open, and the one that wanted it says `TOO_MANY`. A program never shortens the way back of the person: it hears `BUSY`.
 

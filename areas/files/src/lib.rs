@@ -24,7 +24,7 @@ use entries::{Entries, Entry};
 const FILES: Both = Both("Files", "Arquivos");
 const OPENING: Both = Both("Opening", "Abrindo");
 const USE_THIS: Both = Both("Use this", "Usar esta");
-const NOT_ALL: Both = Both("Not all fit", "Não cabe tudo");
+const NOT_ALL: Both = Both("Not all fit", "Não coube");
 const NONE: Both = Both("None here", "Nenhum aqui");
 const NO_CARD: Both = Both("No SD card", "Sem cartão SD");
 const NOT_READ: Both = Both("The card was not read", "O cartão não foi lido");
