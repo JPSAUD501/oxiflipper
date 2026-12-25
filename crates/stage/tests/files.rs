@@ -20,7 +20,7 @@ const GARAGE: &str = "/ext/subghz/home/Garage.SUB";
 struct Tool {
     file: Option<Line>,
     results: Vec<Result<usize, Trouble>>,
-    number: Option<u32>,
+    number: Option<i32>,
 }
 
 type Act = fn(&mut Tool, &mut With<'_>);

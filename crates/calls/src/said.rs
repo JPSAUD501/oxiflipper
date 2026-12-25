@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Reached, Signal};
-use oxiflipper_kit::{Ask, Bytes};
+use oxiflipper_kit::{Ask, Bytes, Through};
 
 use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as};
 
@@ -44,7 +44,11 @@ pub enum Wish<'a> {
     File { title: &'a str, ends: &'a str, empty: &'a str },
     Browse { title: &'a str, ends: Ends<'a>, empty: &'a str, top: &'a str, at: Option<&'a str> },
     Hex { title: &'a str, least: u16, most: u16, bytes: &'a [u8] },
-    Number { title: &'a str, least: u32, most: u32, number: u32, unit: &'a str },
+    Number { title: &'a str, least: i32, most: i32, number: i32, unit: &'a str },
+    Exact { title: &'a str, longest: u16, text: &'a str },
+    Secret { title: &'a str, longest: u16 },
+    Several { title: &'a str, ends: Ends<'a>, empty: &'a str, top: &'a str, most: u8 },
+    Type { title: &'a str, through: Through, count: u32 },
 }
 
 impl Wish<'_> {
@@ -55,8 +59,12 @@ impl Wish<'_> {
                 let most = usize::from(most);
                 (1..=most).contains(&least.into()) && most <= Bytes::MOST && bytes.len() <= most
             }
-            Self::Number { least, most, .. } => least <= most && most <= Ask::HIGHEST,
-            Self::Text { .. } | Self::Name { .. } | Self::File { .. } | Self::Browse { .. } => true,
+            Self::Number { least, most, .. } => least <= most,
+            Self::Text { longest, .. } | Self::Exact { longest, .. } | Self::Secret { longest, .. } => {
+                (1..=Ask::LONGEST).contains(&longest.into())
+            }
+            Self::Several { most, .. } => (1..=Ask::FILES).contains(&most.into()),
+            Self::Name { .. } | Self::File { .. } | Self::Browse { .. } | Self::Type { .. } => true,
         }
     }
 }
@@ -133,7 +141,13 @@ crosses_as!(Wish<'a> {
     3 => Browse { title, ends, empty, top, at },
     4 => Hex { title, least, most, bytes },
     5 => Number { title, least, most, number, unit },
+    6 => Exact { title, longest, text },
+    7 => Secret { title, longest },
+    8 => Several { title, ends, empty, top, most },
+    9 => Type { title, through, count },
 });
+
+crosses_as!(Through { 0 => Cable, 1 => Bluetooth });
 
 crosses_as!(Signal {
     0 => Done,

@@ -24,8 +24,8 @@ use oxiflipper_calls::{Answer, Did, Event, LONGEST_CARD};
 use oxiflipper_counter::Counter;
 use oxiflipper_design::{Canvas, Frame, Key, Line, Moment, Touch, Turn, View};
 use oxiflipper_kit::{
-    Answer as Known, App, Clock, DateTime, Entry, Files, Hours, Language, Note, Order, Over, Random, Sound, Trouble,
-    With,
+    self as kit, Answer as Known, App, Battery, Clock, DateTime, Deed, Entry, Files, Glow, Hours, Language, NoRandom,
+    Note, Order, Over, Random, Rgb, Sound, Trouble, With,
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_qrcode::QrCode;
@@ -166,7 +166,7 @@ async fn open<'a>(
     name: &str,
     files: Memory,
     screen: &'a Screen,
-) -> Guest<'a, Cage<'a>, Memory, Mute> {
+) -> Guest<'a, Cage<'a>, Memory, Mute, Mute> {
     let mut room = [0; LONGEST_CARD];
     let checked = defmt::unwrap!(Checked::new(&mut Stored::new(name), &mut room).await.ok());
     let mut block = defmt::unwrap!(arena.block(checked.package().memory()));
@@ -174,7 +174,7 @@ async fn open<'a>(
     let allowed = checked.allow(checked.package().card.rights);
     let placed = defmt::unwrap!(load(&mut Stored::new(name), &allowed, block.bytes(), base).await.ok());
     // The trial is where it can go wrong, so it says why and does not go on.
-    Guest::new(defmt::unwrap!(Cage::new(seat, block, &placed)), files, Mute, screen)
+    Guest::new(defmt::unwrap!(Cage::new(seat, block, &placed)), files, Mute, Mute, screen)
 }
 
 async fn refuse(arena: &Arena, found: &mut Findings) {
@@ -207,16 +207,16 @@ async fn compare<A: App>(
 ) {
     let text = if A::ABOUT.id == QrCode::ABOUT.id { LINK } else { BOOK };
     let mut guest = open(arena, seat, A::ABOUT.id, Memory { text }, screen).await;
-    let (mut random, mut files, mut sound) = (Random::new(RANDOM), Memory { text }, Mute);
+    let (mut random, mut files, mut sound, mut device) = (Random::new(RANDOM), Memory { text }, Mute, Mute);
     let mut now = u32::MAX - 3_000;
-    let mut here = A::open(None, &mut with(now, &mut random, &mut files, &mut sound));
+    let mut here = A::open(None, &mut with(now, &mut random, &mut files, &mut sound, &mut device));
     let mut opened = guest.tell(Event::Open { file: None, random: RANDOM }, at(now), |_| ()).await;
     let mut same = 0;
     for number in 0..steps {
         same += u32::from(opened.is_ok() && picture(screen) == picture_of(&here) && is_as(&here, screen));
         now = now.wrapping_add(170);
         let event = step(number);
-        let with = &mut with(now, &mut random, &mut files, &mut sound);
+        let with = &mut with(now, &mut random, &mut files, &mut sound, &mut device);
         match event {
             Event::Touch { touch, is_ok } => drop(here.touch(touch, is_ok, with)),
             Event::Wake => drop(here.wake(with)),
@@ -239,12 +239,19 @@ fn is_as(here: &impl App, screen: &Screen) -> bool {
 }
 
 fn at(time: u32) -> Now {
-    Now { time, language: Language::Portuguese, turn: Turn::Landscape, clock: CLOCK }
+    Now { time, language: Language::Portuguese, turn: Turn::Landscape, clock: CLOCK, battery: Battery::default() }
 }
 
 /// The same for the app that runs here.
-fn with<'a>(now: u32, random: &'a mut Random, files: &'a mut Memory, sound: &'a mut Mute) -> With<'a> {
-    With { now, language: Language::Portuguese, turn: Turn::Landscape, clock: CLOCK, random, files, sound }
+fn with<'a>(
+    now: u32,
+    random: &'a mut Random,
+    files: &'a mut Memory,
+    sound: &'a mut Mute,
+    device: &'a mut Mute,
+) -> With<'a> {
+    let Now { language, turn, clock, battery, .. } = at(now);
+    With { now, language, turn, clock, battery, random, files, sound, device }
 }
 
 fn picture(screen: &Screen) -> Frame {
@@ -396,7 +403,7 @@ async fn beside<T>(work: impl Future<Output = T>, holds: impl Fn() -> bool) -> (
     }
 }
 
-/// None of the apps here plays anything.
+/// None of the apps here plays anything, or does more with the device.
 struct Mute;
 
 impl Sound for Mute {
@@ -413,6 +420,24 @@ impl Sound for Mute {
     }
 
     fn stop(&mut self) {}
+}
+
+impl kit::Device for Mute {
+    fn light(&mut self, _: Option<Glow>) {}
+
+    fn blink(&mut self, _: Rgb, _: u16) {}
+
+    fn vibrate(&mut self, _: &[u16]) -> usize {
+        0
+    }
+
+    fn backlight(&mut self, _: Option<u8>) {}
+
+    fn random_bytes(&mut self, _: &mut [u8]) -> Result<(), NoRandom> {
+        Err(NoRandom)
+    }
+
+    fn did(&mut self, _: Deed) {}
 }
 
 /// A folder with one file, that takes whatever is saved and keeps none of it.

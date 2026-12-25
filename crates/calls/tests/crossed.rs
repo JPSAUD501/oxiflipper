@@ -3,13 +3,13 @@
 //! Every screen of every app is the same when all that the app hears and says crosses as bytes.
 
 use oxiflipper_calls::{
-    Answer as Known, Called, Crosses, DESK, Did, Event, Firmware, Inside, REQUEST, Reader, Request, Said, Tune, Wish,
-    Writer, put_entry, put_reply, read_samples, show,
+    Answer as Known, Called, Crosses, DESK, Did, Ends, Event, Firmware, Inside, REQUEST, Reader, Request, Said, Tune,
+    Wish, Writer, put_entry, put_reply, read_samples, read_strokes, show,
 };
 use oxiflipper_design::{Drawing, Line, Scroll, Touch, Turn, View};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Bytes, Change, Files, Language, Note, Over, Rights, SAMPLES, Scene, Sound, Trouble, With,
-    file_named,
+    About, Answer, App, Ask, Bytes, Change, Device, Files, Language, Note, OldFile, Over, Rights, SAMPLES, Scene,
+    Sound, Stroke, Trouble, With, file_named,
 };
 use oxiflipper_stage::Stage;
 
@@ -27,6 +27,7 @@ struct Outside<'a> {
     desk: &'a mut [u8; DESK],
     files: &'a mut dyn Files,
     sound: &'a mut dyn Sound,
+    device: &'a mut dyn Device,
     saving: Option<(String, Over, Vec<u8>)>,
 }
 
@@ -102,6 +103,17 @@ impl Firmware for Outside<'_> {
                 self.sound.stop();
                 put_found(to, Ok(false));
             }
+            Request::Light(glow) => put_done(to, || self.device.light(glow)),
+            Request::Blink { color, milliseconds } => put_done(to, || self.device.blink(color, milliseconds)),
+            Request::Vibrate(beats) => put_found(to, Ok(self.device.vibrate(beats.as_slice()) as u8)),
+            Request::Backlight(percent) => put_done(to, || self.device.backlight(percent)),
+            Request::RandomBytes { most } => {
+                let mut bytes = vec![0; most.into()];
+                let given = self.device.random_bytes(&mut bytes);
+                put_reply(to, Ok(()));
+                to.put(given.ok().map(|()| &bytes[..]));
+            }
+            Request::Tell(deed) => put_done(to, || self.device.did(deed)),
         }
         let length = to.length();
         self.desk[..length].copy_from_slice(&answer[..length]);
@@ -111,6 +123,11 @@ impl Firmware for Outside<'_> {
 
 fn notes(tune: Tune<'_>) -> Vec<Note> {
     tune.notes().collect()
+}
+
+fn put_done(to: &mut Writer<'_>, act: impl FnOnce()) {
+    act();
+    put_reply(to, Ok(()));
 }
 
 fn put_found<T: for<'a> Crosses<'a>>(to: &mut Writer<'_>, found: Result<T, Trouble>) {
@@ -131,13 +148,14 @@ impl<A: App> Crossed<A> {
             language: with.language,
             turn: with.turn,
             clock: with.clock,
+            battery: with.battery,
             reached: Some(self.scroll.reached()),
             event,
         };
         let mut to = Writer::new(desk);
         to.put(called);
         let length = to.finish().expect("an event is short");
-        let mut outside = Outside { desk, files: with.files, sound: with.sound, saving: None };
+        let mut outside = Outside { desk, files: with.files, sound: with.sound, device: with.device, saving: None };
         self.inside.answer(length, &mut outside).expect("it crosses")
     }
 
@@ -176,21 +194,30 @@ fn asked(wish: Wish<'_>) -> Ask {
     // Only an app built into the firmware has words that stay.
     let stays = |text: &str| -> &'static str { text.to_owned().leak() };
     let line = |text: &str| file_named(text, "", None).unwrap_or_default();
+    let all = |ends: Ends<'_>| &*ends.as_slice().iter().map(|end| stays(end)).collect::<Vec<_>>().leak();
     match wish {
         Wish::Text { title, longest, text } => {
             Ask::Text { title: stays(title), longest: longest.into(), text: line(text) }
         }
+        Wish::Exact { title, longest, text } => {
+            Ask::Exact { title: stays(title), longest: longest.into(), text: line(text) }
+        }
+        Wish::Secret { title, longest } => Ask::Secret { title: stays(title), longest: longest.into() },
+        Wish::Type { title, through, count } => Ask::Type { title: stays(title), through, count },
+        Wish::Several { title, ends, empty, top, most } => Ask::Several {
+            title: stays(title),
+            ends: all(ends),
+            empty: stays(empty),
+            top: stays(top),
+            most: most.into(),
+        },
         Wish::Name { title, ends, name, own } => {
             Ask::Name { title: stays(title), ends: stays(ends), name: line(name), own: own.map(line) }
         }
         Wish::File { title, ends, empty } => Ask::File { title: stays(title), ends: stays(ends), empty: stays(empty) },
-        Wish::Browse { title, ends, empty, top, at } => Ask::Browse {
-            title: stays(title),
-            ends: ends.as_slice().iter().map(|end| stays(end)).collect::<Vec<_>>().leak(),
-            empty: stays(empty),
-            top: stays(top),
-            at: at.map(line),
-        },
+        Wish::Browse { title, ends, empty, top, at } => {
+            Ask::Browse { title: stays(title), ends: all(ends), empty: stays(empty), top: stays(top), at: at.map(line) }
+        }
         Wish::Hex { title, least, most, bytes } => Ask::Hex {
             title: stays(title),
             least: least.into(),
@@ -207,6 +234,7 @@ impl<A: App> App for Crossed<A> {
     const ABOUT: About = A::ABOUT;
     const RIGHTS: Rights = A::RIGHTS;
     const ICON: Option<Drawing<'static>> = A::ICON;
+    const OLD_FILE: Option<OldFile> = A::OLD_FILE;
     const SCENES: &'static [Scene] = A::SCENES;
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
@@ -240,6 +268,9 @@ impl<A: App> App for Crossed<A> {
             Answer::File(file) => Known::File(Line::as_str(file)),
             Answer::Hex(bytes) => Known::Hex(bytes),
             Answer::Number(number) => Known::Number(number),
+            Answer::OneOf { file, left } => Known::OneOf { file: Line::as_str(file), left: left as u16 },
+            Answer::Secret(secret) => Known::Secret(secret),
+            Answer::Typed(typed) => Known::Typed(typed),
             Answer::Nothing => Known::Nothing,
             _ => panic!("an answer that does not cross"),
         };
@@ -262,6 +293,12 @@ impl<A: App> App for Crossed<A> {
         let count = read_samples(&desk[..length], &mut samples).expect("samples");
         into[..count].copy_from_slice(&samples[..count]);
         count
+    }
+
+    fn strokes(&mut self, from: u32, into: &mut [Stroke], with: &mut With<'_>) -> usize {
+        let mut desk = [0; DESK];
+        let length = self.send(Event::Strokes { from, most: into.len() as u8 }, with, &mut desk);
+        read_strokes(&desk[..length], into).expect("strokes").len()
     }
 
     fn clock_set(&mut self, with: &mut With<'_>) -> Change {

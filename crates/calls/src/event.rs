@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Key, Reached, Touch, Turn};
-use oxiflipper_kit::{Clock, DateTime, Hours, Language, Order};
+use oxiflipper_kit::{Battery, Clock, DateTime, End, Hours, Language, Order, Typed};
 
 use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
 
@@ -13,6 +13,7 @@ pub struct Called<'a> {
     pub language: Language,
     pub turn: Turn,
     pub clock: Clock,
+    pub battery: Battery,
     /// How far into the page of its last screen the person is. The firmware draws that page, so only it knows.
     pub reached: Option<Reached>,
     pub event: Event<'a>,
@@ -40,9 +41,15 @@ pub enum Event<'a> {
     Leave,
     /// Somebody set the clock.
     ClockSet,
-    /// The speaker needs the next samples. This is the only one that is not answered with a [`Said`](crate::Said), but with
-    /// what [`read_samples`](crate::read_samples) reads.
+    /// The speaker needs the next samples. The answer is not a [`Said`](crate::Said), but what
+    /// [`read_samples`](crate::read_samples) reads.
     Samples,
+    /// What is typed from this stroke on, and at most so many, for a [`Wish::Type`](crate::Wish::Type). The answer is what
+    /// [`read_strokes`](crate::read_strokes) reads.
+    Strokes {
+        from: u32,
+        most: u8,
+    },
 }
 
 /// What the person answered to a [`Wish`](crate::Wish).
@@ -53,10 +60,17 @@ pub enum Answer<'a> {
     File(&'a str),
     Nothing,
     Hex(&'a [u8]),
-    Number(u32),
+    Number(i32),
+    /// One of several files, and how many come after it. The app may read it while it hears of it, and not later.
+    OneOf {
+        file: &'a str,
+        left: u16,
+    },
+    Secret(&'a str),
+    Typed(Typed),
 }
 
-crosses_whole!(Called<'a> { now, language, turn, clock, reached, event });
+crosses_whole!(Called<'a> { now, language, turn, clock, battery, reached, event });
 
 crosses_as!(Event<'a> {
     0 => Open { file, random },
@@ -69,6 +83,7 @@ crosses_as!(Event<'a> {
     7 => Leave,
     8 => ClockSet,
     9 => Samples,
+    10 => Strokes { from, most },
 });
 
 crosses_as!(Answer<'a> {
@@ -78,7 +93,14 @@ crosses_as!(Answer<'a> {
     3 => Nothing,
     4 => Hex(bytes),
     5 => Number(number),
+    6 => OneOf { file, left },
+    7 => Secret(secret),
+    8 => Typed(typed),
 });
+
+crosses_whole!(Typed { end, count, left_out });
+
+crosses_as!(End { 0 => Whole, 1 => Stopped, 2 => Lost, 3 => NotAllowed });
 
 crosses_whole!(Clock { time, millisecond, hours, order });
 

@@ -9,13 +9,15 @@ use oxiflipper_design::{
 };
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
-    About, App, Both, Change, Clock, DateTime, Group, Hours, Language, License, NOTES, Note, Order, Origin, Over,
-    Pitch, Right, Rights, SAMPLES, Scene, With,
+    About, App, Battery, Both, Change, Clock, DateTime, Deed, End, Glow, Group, Hours, Kind, Language, License, NOTES,
+    Note, OldFile, Order, Origin, Over, Pitch, Rgb, Right, Rights, SAMPLES, STROKES, Scene, Stroke, Through, Typed,
+    With, hid,
 };
 use proptest::prelude::*;
 
 use crate::{
-    Answer, Called, Card, DESK, Did, Ends, Event, Reader, Request, Said, Tune, Wish, Writer, Written, read_samples,
+    Answer, Beats, Called, Card, DESK, Did, Ends, Event, Reader, Request, Said, Tune, Wish, Writer, Written,
+    read_samples, read_strokes,
     view::{ICONS, ICONS_OF, put_view, scroll_of, show},
     wire::Crosses,
 };
@@ -209,6 +211,7 @@ impl App for Sample {
     };
     const RIGHTS: Rights = Rights::NONE.with(Right::Radio);
     const ICON: Option<Drawing<'static>> = Some(DOTS);
+    const OLD_FILE: Option<OldFile> = Some(OldFile { from: "apps/Games/sample.save", to: "best.txt" });
     const SCENES: &'static [Scene] = &[];
 
     fn open(_: Option<&str>, _: &mut With<'_>) -> Self {
@@ -249,9 +252,16 @@ fn each_event() -> Vec<Vec<u8>> {
         Event::Leave,
         Event::Answered(Answer::Hex(&[0xCA, 0xFE])),
         Event::Answered(Answer::Number(433_920)),
+        Event::Answered(Answer::Number(-5)),
+        Event::Answered(Answer::OneOf { file: "c/d.txt", left: 31 }),
+        Event::Answered(Answer::Secret("s")),
         Event::ClockSet,
         Event::Samples,
+        Event::Strokes { from: 70_000, most: 32 },
     ];
+    for end in [End::Whole, End::Stopped, End::Lost, End::NotAllowed] {
+        events.push(Event::Answered(Answer::Typed(Typed { end, count: 70_000, left_out: 2 })));
+    }
     for key in Key::ALL {
         let touches = [Touch::Press(key), Touch::Repeat(key), Touch::Hold(key), Touch::Release(key)];
         events.extend(touches.map(|touch| Event::Touch { touch, is_ok: key == Key::Ok }));
@@ -261,8 +271,11 @@ fn each_event() -> Vec<Vec<u8>> {
         Clock { hours: Hours::Half { midnight: 12 }, order: Order::MonthDayYear, ..CLOCK },
         CLOCK,
     ];
-    let called =
-        |event, clock| Called { now: 77, language: Language::Portuguese, turn: Turn::Portrait, clock, reached, event };
+    let battery = Battery { percent: Some(80), is_charging: true };
+    let called = |event, clock| {
+        let (language, turn) = (Language::Portuguese, Turn::Portrait);
+        Called { now: 77, language, turn, clock, battery, reached, event }
+    };
     let events = events.into_iter().map(|event| as_bytes(called(event, CLOCK)));
     events.chain(clocks.map(|clock| as_bytes(called(Event::Wake, clock)))).collect()
 }
@@ -287,8 +300,29 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::PlayNext(Tune::new(&notes[..1], other)),
         Request::Stream { rate: 44_100 },
         Request::Silence,
+        Request::Light(Some(Glow::new(Rgb::new(1, 2, 3)).holding_charge())),
+        Request::Light(None),
+        Request::Blink { color: Rgb::RED, milliseconds: 300 },
+        Request::Vibrate(Beats::new(&[300, 50])),
+        Request::Backlight(Some(40)),
+        Request::RandomBytes { most: 256 },
     ];
-    requests.map(as_bytes).to_vec()
+    let kinds = [Kind::SubGhz, Kind::Rfid, Kind::Nfc, Kind::Infrared, Kind::ContactKey];
+    let with_kind = [
+        Deed::Looked,
+        Deed::Read,
+        Deed::Saved,
+        Deed::SavedTyped,
+        Deed::Used,
+        Deed::UsedTyped,
+        Deed::Wrote,
+        Deed::AddedKey,
+        Deed::HeardReader,
+        Deed::Recorded,
+    ];
+    let deeds = [Deed::FoundFrequency, Deed::Bridged, Deed::LoggedIn, Deed::Typed, Deed::Ran, Deed::Played, Deed::Won];
+    let deeds = kinds.map(Deed::Looked).into_iter().chain(with_kind.map(|deed| deed(Kind::Nfc))).chain(deeds);
+    requests.map(as_bytes).into_iter().chain(deeds.map(|deed| as_bytes(Request::Tell(deed)))).collect()
 }
 
 fn each_did() -> Vec<Vec<u8>> {
@@ -304,7 +338,12 @@ fn each_did() -> Vec<Vec<u8>> {
             at: Some("/ext/subghz/Casa.sub"),
         },
         Wish::Hex { title: "Chave", least: 4, most: 8, bytes: &[1, 2, 3, 4] },
-        Wish::Number { title: "Vezes", least: 1, most: 99, number: 5, unit: "x" },
+        Wish::Number { title: "Vezes", least: -1, most: 99, number: 5, unit: "x" },
+        Wish::Exact { title: "Texto", longest: 255, text: " oi " },
+        Wish::Secret { title: "Senha", longest: 63 },
+        Wish::Several { title: "Juntar", ends: Ends::default(), empty: "Nenhum", top: "/ext", most: 32 },
+        Wish::Type { title: "Digitar", through: Through::Cable, count: 70_000 },
+        Wish::Type { title: "Digitar", through: Through::Bluetooth, count: 1 },
     ];
     let signals = [
         Signal::Done,
@@ -346,7 +385,7 @@ fn what_version_1_says_stays_as_it_is() {
     let found = [each_event(), each_request(), each_did(), screens, vec![card]].map(hash);
     assert_eq!(
         found,
-        ["a2d71a1a", "b9017626", "80de7982", "ba388f5a", "98a717f5"],
+        ["1caeb8fb", "6993a1c0", "df50ab35", "ba388f5a", "69a84cce"],
         "what it hears, asks for, did and shows, and its card"
     );
 }
@@ -368,22 +407,43 @@ fn notes_and_samples_cross_as_they_are() {
     assert!(read_samples(&samples, &mut into).is_err());
 }
 
+#[test]
+fn strokes_cross_as_they_are_and_never_more_than_there_is_room_for() {
+    let mut strokes = vec![
+        Stroke::Letter('ã'),
+        Stroke::Letter('\n'),
+        Stroke::Key(hid::Modifiers::LEFT_CTRL | hid::Modifiers::RIGHT_ALT, hid::Key::F12),
+        Stroke::Media(hid::Media::GLOBE),
+        Stroke::Rest(u16::MAX),
+    ];
+    strokes.resize(STROKES, Stroke::Letter('🐬'));
+    let mut bytes = [0; crate::LONGEST_STROKES];
+    let mut to = Writer::new(&mut bytes);
+    to.many(&strokes, STROKES);
+    let length = to.finish().expect("the longest ones fit");
+    let mut into = [Stroke::Rest(0); STROKES];
+    assert_eq!(read_strokes(&bytes[..length], &mut into), Ok(&strokes[..]));
+    assert!(read_strokes(&bytes[..length], &mut into[1..]).is_err());
+    assert!(read_strokes(&bytes[..length - 1], &mut into).is_err());
+}
+
 /// The keyboards of the firmware count on a question that has an answer.
 #[test]
 fn a_question_without_an_answer_is_none() {
     let hex = |least, most, bytes| Wish::Hex { title: "", least, most, bytes };
     let number = |least, most| Wish::Number { title: "", least, most, number: 0, unit: "" };
+    let secret = |longest| Wish::Secret { title: "", longest };
+    let several = |most| Wish::Several { title: "", ends: Ends::default(), empty: "", top: "/ext", most };
     let is_asked = |wish| {
         let mut bytes = as_bytes(Did::Ask(wish));
         bytes.extend([0; 4]);
         Said::read(&bytes).is_ok()
     };
-    for wish in [hex(1, 32, &[7; 32]), hex(4, 4, &[]), number(0, 9_999_999), number(5, 5)] {
+    for wish in [hex(1, 32, &[7; 32]), hex(4, 4, &[]), number(i32::MIN, i32::MAX), secret(255), several(32)] {
         assert!(is_asked(wish), "{wish:?}");
     }
-    for wish in
-        [hex(0, 4, &[]), hex(5, 4, &[]), hex(1, 33, &[]), hex(1, 2, &[7; 3]), number(5, 4), number(0, 10_000_000)]
-    {
+    let bad_bytes = [hex(0, 4, &[]), hex(5, 4, &[]), hex(1, 33, &[]), hex(1, 2, &[7; 3])];
+    for wish in bad_bytes.into_iter().chain([number(5, 4), secret(0), secret(256), several(0), several(33)]) {
         assert!(!is_asked(wish), "{wish:?}");
     }
 }
@@ -394,6 +454,7 @@ fn a_card_says_what_the_app_says() {
     let card = Card::read(&bytes).expect("the compiler wrote it");
     let about = Sample::ABOUT;
     assert_eq!((card.id, card.folder, card.old_folder), (about.id, about.folder, about.old_folder));
+    assert_eq!(card.old_file, Some(("apps/Games/sample.save", "best.txt")));
     let words = |both: Both<&'static str>| [both.english, both.portuguese];
     assert_eq!([card.name.english, card.name.portuguese], words(about.name));
     assert_eq!([card.purpose.english, card.purpose.portuguese], words(about.purpose));
@@ -414,7 +475,9 @@ fn a_card_with_a_name_that_lies_is_none() {
         bytes[at..at + old.len()].copy_from_slice(new.as_bytes());
         bytes
     };
-    for (old, new) in [("Sample", "Sam\nle"), ("Sample", " ample"), ("sample", "../nfc"), ("sample", "a/samp")] {
+    for (old, new) in
+        [("Sample", "Sam\nle"), ("Sample", " ample"), ("sample", "../nfc"), ("sample", "a/samp"), ("Games", "..//.")]
+    {
         assert!(Card::read(&with(old, new)).is_err(), "{new:?}");
     }
     assert!(Card::read(&with("Sample", "Simple")).is_ok());
