@@ -27,8 +27,11 @@ embassy-time = { workspace = true, features = ["defmt", "tick-hz-32_768"] }
 embassy-time-driver.workspace = true
 embassy-time-queue-utils.workspace = true
 panic-probe = { version = "1.0.0", features = ["print-defmt"] }
+oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
 oxiflipper-design.workspace = true
+oxiflipper-hid = { path = "../protocols/hid" }
 oxiflipper-parts.workspace = true
+oxiflipper-second-core.workspace = true
 oxiflipper-turns.workspace = true
 oxiflipper-ui.workspace = true
 

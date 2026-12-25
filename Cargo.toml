@@ -21,6 +21,7 @@ oxiflipper-golden = { path = "crates/golden" }
 oxiflipper-hash = { path = "crates/hash" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-protocol = { path = "crates/protocol" }
+oxiflipper-second-core = { path = "crates/second-core" }
 oxiflipper-signal = { path = "crates/signal" }
 oxiflipper-turns = { path = "crates/turns" }
 oxiflipper-ui = { path = "crates/ui" }

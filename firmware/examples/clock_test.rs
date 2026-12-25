@@ -23,6 +23,7 @@ use panic_probe as _;
 
 #[path = "../src/clock.rs"]
 mod clock;
+#[expect(dead_code, reason = "only who writes the flash looks at one that it does not take")]
 #[path = "../src/semaphore.rs"]
 mod semaphore;
 #[path = "../src/time.rs"]

@@ -4,4 +4,12 @@ MEMORY
 {
   FLASH : ORIGIN = 0x08000000, LENGTH = 860K
   RAM   : ORIGIN = 0x20000000, LENGTH = 192K
+  /* What both cores see. The second one looks for its first word, and keeps what comes after this, how much depends on
+     the radio stack. second_core.rs checks that before it touches it. */
+  SHARED : ORIGIN = 0x20030000, LENGTH = 10K
 }
+SECTIONS
+{
+  .shared (NOLOAD) : ALIGN(4) { *(.shared) } > SHARED
+}
+INSERT BEFORE .vector_table;
