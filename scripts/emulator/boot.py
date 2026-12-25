@@ -36,6 +36,8 @@ import traceback
 import zlib
 from collections.abc import Callable
 from contextlib import suppress
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
 from typing import NoReturn
 
@@ -64,7 +66,12 @@ try:
     (EMULATOR / "build/qemu/qemu-system-arm").stat()
     import fe_screen
     from fe_monitor import Monitor
-except (OSError, ImportError) as error:
+
+    # The launcher knows how Momentum says that it crashed. Its file has no suffix, so a plain import does not find it.
+    loader = SourceFileLoader("flipperemu", str(EMULATOR / "flipperemu"))
+    flipperemu = module_from_spec(spec_from_loader(loader.name, loader))
+    loader.exec_module(flipperemu)
+except Exception as error:  # Whatever breaks here is theirs, and must not end with 1.
     print(f"There is no whole emulator in {EMULATOR}: run scripts/emulator/setup.sh ({error})", file=sys.stderr)
     sys.exit(NO_EMULATOR)
 
@@ -199,8 +206,13 @@ class Flipper:
         return self.monitor.cmd(line)
 
     def check(self) -> None:
-        # Both are a text with JSON or a sentence in it, and empty when there is nothing to say.
-        if json.loads(self.command(f"qom-get {CPU} last-fault")) or json.loads(self.command(f"qom-get {CPU} lockup")):
+        assert self.monitor
+        fault = json.loads(self.command(f"qom-get {CPU} last-fault"))  # A text, empty when there was none.
+        # Momentum crashes without a fault: it writes why to its log and halts, or leaves a note and starts again.
+        halt = flipperemu.firmware_halt(flipperemu.Device(self.name), self.monitor)
+        note = flipperemu.last_fault(self.monitor)
+        # Ours sleeps in the same two instructions as a halt. Only one that says so is one.
+        if fault or note or (halt and halt["kind"]):
             raise Failure(CRASHED, "The firmware crashed.")
 
     def screen(self) -> Dots:
@@ -223,6 +235,7 @@ class Flipper:
 
     def press(self, key: str, milliseconds: int) -> None:
         assert self.monitor
+        self.check()  # The first key after a crash of Momentum wipes its note.
         self.monitor.press(key, milliseconds)
 
     def expect(self, path: Path, wanted: tuple[Dots, bytes]) -> None:
@@ -270,29 +283,13 @@ class Flipper:
             step(self)
         self.check()
 
-    def status(self, *how: str) -> str:
-        """What the launcher finds out by itself. We can ask nothing more after this."""
+    def tell_fault(self) -> None:
+        """In words, with the function and the line. We can ask nothing more after this."""
         assert self.monitor
         self.monitor.close()  # It takes one at a time.
-        status = subprocess.run(self.launcher("status", *how), capture_output=True, text=True)
-        if status.returncode:
-            raise Failure(NO_EMULATOR, f"The emulator does not say how the firmware is.\n{status.stdout}{status.stderr}")
-        return status.stdout
-
-    def tell_fault(self) -> None:
-        """In words, with the function and the line."""
-        lines = [line for line in self.status().splitlines() if line.startswith(("firmware", "fault"))]
-        print("\n".join(lines), file=sys.stderr)
-
-    def look_back(self) -> None:
-        """Momentum crashes without a fault: it writes why to its log and halts, or leaves a note and starts again."""
-        status = json.loads(self.status("--json"))
-        halted, note = status["halted"], status["fault"]
-        # Ours sleeps in the same two instructions as a halt. Only one that says so is one.
-        if halted and halted["kind"]:
-            raise Failure(CRASHED, f"The firmware halted: {halted['report']}")
-        if note:
-            raise Failure(CRASHED, f"The firmware crashed and started again: {note}")
+        status = subprocess.run(self.launcher("status"), capture_output=True, text=True)
+        lines = [line for line in status.stdout.splitlines() if line.startswith(("firmware", "fault"))]
+        print("\n".join(lines) or status.stderr, file=sys.stderr)
 
 
 def code_of(work: Callable[[], None]) -> int:
@@ -361,18 +358,16 @@ def main() -> int:
         signal.signal(number, signal.SIG_IGN)  # `timeout` sends it twice, and the second would cut the end short.
         sys.exit(128 + number)
 
-    signal.signal(signal.SIGTERM, stop)
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(number) != signal.SIG_IGN:  # `nohup` asks to outlive the terminal.
+            signal.signal(number, stop)
     flipper = Flipper(given.firmware, given.card, options, given.patience)
     try:
         code = code_of(lambda: flipper.walk(steps))
-        if code == NO_EMULATOR:
-            return code
         if code == CRASHED:
             code_of(flipper.log)
-            code_of(flipper.tell_fault)
-            return code
-        found = code_of(flipper.look_back)
-        return CRASHED if found == CRASHED else code or found
+            flipper.tell_fault()
+        return code
     finally:
         flipper.close()
 
