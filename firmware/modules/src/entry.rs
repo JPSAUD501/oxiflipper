@@ -147,6 +147,8 @@ macro_rules! module {
         #[unsafe(link_section = ".head")]
         static HEAD: $crate::entry::Head = $crate::entry::Head::new($brings);
 
+        $crate::borrow_from_the_firmware!();
+
         #[panic_handler]
         fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
             HEAD.panic(info)

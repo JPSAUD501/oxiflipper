@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use object::elf::{
     R_ARM_ABS32, R_ARM_NONE, R_ARM_PC24, R_ARM_PREL31, R_ARM_REL32, R_ARM_THM_JUMP19, R_ARM_THM_JUMP24,
@@ -13,10 +13,15 @@ use object::{
 };
 use oxiflipper_modules::{ALIGN, Moves};
 
+/// How firmware/modules/src/lent.rs marks what the firmware has.
+const LENT: &str = "lent.";
+
 /// What a linked program has that its module needs.
 pub struct Packed {
     pub image: Vec<u8>,
     pub zeros: u64,
+    /// Where the image wants the number of a function that the firmware lends, and the name of that.
+    pub lent: Vec<(usize, String)>,
     /// The stream that `oxiflipper_modules::Mover` reads.
     pub moves: Vec<u8>,
     /// What the image is made of: code, constants, and data that starts with a value.
@@ -27,7 +32,7 @@ impl Packed {
     /// `base` is the address that it was linked at.
     pub fn new(program: &[u8], base: u32) -> Result<Self, String> {
         let file = ElfFile32::<object::Endianness>::parse(program).map_err(|why| why.to_string())?;
-        let mut packed = Self { image: Vec::new(), zeros: 0, moves: Vec::new(), sizes: [0; 3] };
+        let mut packed = Self { image: Vec::new(), zeros: 0, lent: Vec::new(), moves: Vec::new(), sizes: [0; 3] };
         let mut places = BTreeMap::new();
         for section in file.sections() {
             let name = section.name().map_err(|why| why.to_string())?;
@@ -70,6 +75,10 @@ impl Packed {
                 let symbol = file.symbol_by_index(symbol).map_err(|why| why.to_string())?;
                 if symbol.section_index().is_none() {
                     let name = symbol.name().unwrap_or("something");
+                    if let Some(name) = name.strip_prefix(LENT).filter(|_| r_type == R_ARM_ABS32) {
+                        packed.lent.push(((place - u64::from(base)) as usize, name.to_owned()));
+                        continue;
+                    }
                     return Err(format!("{name}, at {place:#x}, is not in the module"));
                 }
                 places.insert(place - u64::from(base), (r_type, symbol.index()));
@@ -81,13 +90,21 @@ impl Packed {
         Ok(packed)
     }
 
+    /// Writes down which of the functions that the firmware lends the module wants. Before this the image is not whole.
+    pub fn number(&mut self, all: &BTreeSet<String>) {
+        for (at, name) in &self.lent {
+            let number = all.iter().position(|other| other == name).unwrap_or(all.len());
+            self.image[*at..][..4].copy_from_slice(&(number as u32).to_le_bytes());
+        }
+    }
+
     /// The image, and where it has addresses.
     pub fn body(&self) -> Vec<u8> {
         [&self.image[..], &self.moves].concat()
     }
 
     fn find_moves(&mut self, places: &BTreeMap<u64, (RelocationType, SymbolIndex)>) -> Result<(), String> {
-        let mut last = 0;
+        let mut all: BTreeMap<u64, Moves> = self.lent.iter().map(|(place, _)| (*place as u64, Moves::Lent)).collect();
         for (&place, &(kind, symbol)) in places {
             let moves = match kind {
                 R_ARM_ABS32 => Moves::Whole,
@@ -105,6 +122,10 @@ impl Packed {
                     }
                 }
             };
+            all.insert(place, moves);
+        }
+        let mut last = 0;
+        for (place, moves) in all {
             moves.write((place - last) as u32, |word| self.moves.extend(word.to_le_bytes()));
             last = place;
         }

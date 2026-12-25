@@ -8,11 +8,15 @@
 //! Each is linked twice, at two addresses. The first is packed, and moved to the second it has to be what the linker made
 //! there. So nobody has to trust that every address in it was found.
 //!
+//! What the compiler calls by itself is not in them, because the firmware lends it. The `manifest` has the names of these
+//! functions by their numbers, and `firmware/build.rs` makes the list of their addresses from that.
+//!
 //! They are in `target/modules`, with the `manifest` that `firmware/build.rs` reads. A firmware only gets one from here,
 //! right after its modules were made. So it can not have been made with others.
 
 mod pack;
 
+use std::collections::BTreeSet;
 use std::env;
 use std::error::Error;
 use std::fmt::Write as _;
@@ -65,18 +69,27 @@ fn main() -> Result<(), Box<dyn Error>> {
         let pack = |folder: &Path, base| -> Result<_, Box<dyn Error>> {
             Ok(Packed::new(&fs::read(folder.join(name))?, base).map_err(|why| format!("{name}: {why}"))?)
         };
-        let packed = pack(&programs, 0)?;
-        if moved(&packed, ELSEWHERE)? != pack(&elsewhere, ELSEWHERE)?.image {
+        modules.push((name, pack(&programs, 0)?, pack(&elsewhere, ELSEWHERE)?));
+    }
+    // What the firmware has to have for them. What nobody calls is not kept in flash for this.
+    let wanted = modules.iter().flat_map(|(_, packed, _)| &packed.lent);
+    let lent: BTreeSet<String> = wanted.map(|(_, name)| name.clone()).collect();
+    for (name, packed, other) in &mut modules {
+        packed.number(&lent);
+        other.number(&lent);
+        if moved(packed, ELSEWHERE)? != other.image {
             return Err(format!("{name} is not what the linker makes of it when it is moved").into());
         }
-        modules.push((name, packed));
     }
 
-    let bodies: Vec<[u8; 32]> = modules.iter().map(|(_, packed)| sha256(&[&packed.body()])).collect();
-    let id = Build::of(&bodies);
+    let bodies: Vec<[u8; 32]> = modules.iter().map(|(_, packed, _)| sha256(&[&packed.body()])).collect();
+    let id = Build::of(&bodies, lent.iter().map(String::as_str));
     let mut manifest = format!("build {}\n", hex(&id.0));
+    for name in &lent {
+        writeln!(manifest, "lent {name}")?;
+    }
     println!("{:12} {:>7} {:>7} {:>7} {:>7} {:>7}", "", "code", "fixed", "data", "zeros", "file");
-    for (name, packed) in &modules {
+    for (name, packed, _) in &modules {
         let file = [&header(id)[..], &packed.body()].concat();
         fs::write(folder.join(format!("{name}.mod")), &file)?;
         let (hash, image) = (hex(&sha256(&[&file])), packed.image.len());
@@ -93,10 +106,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The image as the loader leaves it at this address.
+/// The image as the loader leaves it at this address, but for the functions of the firmware, whose numbers stay.
 fn moved(packed: &Packed, base: u32) -> Result<Vec<u8>, String> {
     let mut image = packed.image.clone();
-    let mut mover = Mover::new(base);
+    let mut mover = Mover::new(base, Some);
     for word in packed.moves.as_chunks().0 {
         mover.feed(u16::from_le_bytes(*word), &mut image).map_err(|_| "it has moves that the loader cannot read")?;
     }

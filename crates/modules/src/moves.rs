@@ -5,8 +5,11 @@
 //!
 //! A word has the kind in its two highest bits. The rest is how many halfwords further on the place is than the one
 //! before it.
+//!
+//! What a module calls in the firmware has a place too. The image has only a number there, and whoever puts the module in
+//! memory knows the address.
 
-/// An address of the module itself, in one of the three ways that code of this chip has them.
+/// An address of the module itself, in one of the three ways that code of this chip has them, or one that is not in it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Moves {
     /// The four bytes of one, among data.
@@ -16,9 +19,12 @@ pub enum Moves {
     /// The upper half, in a `MOVT`. The lower half of the same address says whether the sum carries, and it is not in the
     /// instruction.
     High { low: u16 },
+    /// The four bytes with the number of a function that the firmware lends.
+    Lent,
 }
 
-const FAR: u16 = 0;
+/// With the longest step there is only the way to the next place, and with any other a [`Moves::Lent`].
+const LENT: u16 = 0;
 const WHOLE: u16 = 1;
 const LOW: u16 = 2;
 const HIGH: u16 = 3;
@@ -32,14 +38,15 @@ impl Moves {
     /// Writes one that is `by` bytes after the one before it.
     pub fn write(self, by: u32, mut out: impl FnMut(u16)) {
         let mut halfwords = by / 2;
-        while halfwords > LONGEST_STEP.into() {
-            out(FAR << 14 | LONGEST_STEP);
+        while halfwords >= LONGEST_STEP.into() {
+            out(LENT << 14 | LONGEST_STEP);
             halfwords -= u32::from(LONGEST_STEP);
         }
         let kind = match self {
             Self::Whole => WHOLE,
             Self::Low => LOW,
             Self::High { .. } => HIGH,
+            Self::Lent => LENT,
         };
         out(kind << 14 | halfwords as u16);
         if let Self::High { low } = self {
@@ -50,17 +57,18 @@ impl Moves {
 
 /// Reads the stream, a word at a time, and corrects the image for where it is.
 #[derive(Clone, Debug)]
-pub struct Mover {
+pub struct Mover<L> {
     base: u32,
+    lent: L,
     at: usize,
     /// The next word is the lower half of the address whose upper half is at this place.
     waits: bool,
 }
 
-impl Mover {
-    /// `base` is the address of the first byte of the image.
-    pub const fn new(base: u32) -> Self {
-        Self { base, at: 0, waits: false }
+impl<L: Fn(u32) -> Option<u32>> Mover<L> {
+    /// `base` is the address of the first byte of the image, and `lent` knows the address of a function by its number.
+    pub const fn new(base: u32, lent: L) -> Self {
+        Self { base, lent, at: 0, waits: false }
     }
 
     pub fn feed(&mut self, word: u16, image: &mut [u8]) -> Result<(), NotAMove> {
@@ -71,7 +79,11 @@ impl Mover {
         }
         self.at += usize::from(word & LONGEST_STEP) * 2;
         match word >> 14 {
-            FAR => {}
+            LENT if word == LONGEST_STEP => {}
+            LENT => {
+                let bytes = self.place(image)?;
+                *bytes = (self.lent)(u32::from_le_bytes(*bytes)).ok_or(NotAMove)?.to_le_bytes();
+            }
             WHOLE => {
                 let bytes = self.place(image)?;
                 *bytes = u32::from_le_bytes(*bytes).wrapping_add(self.base).to_le_bytes();

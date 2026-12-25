@@ -56,7 +56,7 @@ impl Block<'_> {
         let listed = manifest.find(name).ok_or(Refusal::Unknown)?;
         let base = self.start().addr().get() as u32;
         let (module, rest) = self.bytes().split_at_mut_checked(listed.room()).ok_or(Refusal::NoRoom)?;
-        read(listed, manifest.build, file, module, base).await?;
+        read(manifest, listed, file, module, base).await?;
         // What was just written has to be there before the core fetches it as code.
         asm::dsb();
         asm::isb();

@@ -13,5 +13,6 @@ pub mod badusb;
 pub mod door;
 pub mod entry;
 pub mod infrared;
+mod lent;
 pub mod ports;
 pub mod script;
