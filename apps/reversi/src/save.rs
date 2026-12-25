@@ -87,15 +87,17 @@ fn to_bytes(game: &Game) -> [u8; SIZE] {
 /// As in Momentum when the file does not say it.
 pub fn read_level(files: &mut dyn Files) -> Level {
     let mut start = Header::new(KINDS);
-    let mut level = Level::Easy;
+    let mut level = None;
     let result = read_lines::<64>(files, SETTINGS, |part| {
         start.read(&part)?;
-        if part.field.is_some_and(|field| field.key == LEVEL && field.value.beginning().trim() == "Hard") {
-            level = Level::Hard;
+        if let Some(field) = part.field.filter(|field| field.key == LEVEL) {
+            // Of two lines for the same, the first one counts.
+            let is_hard = field.value.beginning().trim() == "Hard";
+            level.get_or_insert(if is_hard { Level::Hard } else { Level::Easy });
         }
         Ok(())
     });
-    if result.is_ok() && start.missing().is_none() { level } else { Level::Easy }
+    level.filter(|_| result.is_ok() && start.missing().is_none()).unwrap_or(Level::Easy)
 }
 
 pub fn write_level(files: &mut dyn Files, level: Level) -> Result<(), Trouble> {

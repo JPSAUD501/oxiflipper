@@ -67,20 +67,24 @@ const FIRST: Settings = Settings { speed: Speed::Normal, seed: Seed::AtRest };
 /// Those of the first time when there are none, or none that make sense.
 pub fn read(files: &mut dyn Files) -> Settings {
     let mut start = Header::new(KINDS);
-    let mut settings = FIRST;
+    let (mut speed, mut seed) = (None, None);
     let result = read_lines::<64>(files, FILE, |part| {
         start.read(&part)?;
         if let Some(field) = part.field {
+            // Of two lines for the same, the first one counts.
             let text = field.value.beginning().trim();
             match field.key {
-                "Speed" => settings.speed = Speed::ALL.into_iter().find(|it| it.name() == text).unwrap_or(FIRST.speed),
-                "Seed" => settings.seed = Seed::ALL.into_iter().find(|it| it.name() == text).unwrap_or(FIRST.seed),
+                "Speed" => _ = speed.get_or_insert_with(|| Speed::ALL.into_iter().find(|it| it.name() == text)),
+                "Seed" => _ = seed.get_or_insert_with(|| Seed::ALL.into_iter().find(|it| it.name() == text)),
                 _ => {}
             }
         }
         Ok(())
     });
-    if result.is_ok() && start.missing().is_none() { settings } else { FIRST }
+    if result.is_err() || start.missing().is_some() {
+        return FIRST;
+    }
+    Settings { speed: speed.flatten().unwrap_or(FIRST.speed), seed: seed.flatten().unwrap_or(FIRST.seed) }
 }
 
 pub fn write(files: &mut dyn Files, settings: Settings) -> Result<(), Trouble> {

@@ -277,13 +277,12 @@ mod tests {
             With { now: 0, language: Language::English, turn: Turn::Landscape, random: &mut random, files: &mut files };
         let mut app = GameOfLife { field, ..GameOfLife::open(None, &mut with) };
         let mut alone = app.field.clone();
-        let mut ages = 0;
-        while app.field == alone {
+        let ages = (1..200).find(|_| {
             app.grow(&mut with);
             alone.step();
-            ages += 1;
-        }
+            app.field != alone
+        });
         // They are there first, then once around, and then left at rest for a while.
-        assert!((30 + u32::from(REST)..200).contains(&ages), "after {ages} generations");
+        assert!(ages.is_some_and(|ages| ages > 30 + u32::from(REST)), "after {ages:?} generations");
     }
 }

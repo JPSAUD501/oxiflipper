@@ -12,24 +12,30 @@ const KINDS: &[Kind<()>] = &[Kind { name: "Oxiflipper Tic Tac Toe", versions: 1.
 
 /// A new game when there is none, or none that makes sense.
 pub fn read(files: &mut dyn Files) -> Game {
+    find(files).unwrap_or(Game::new())
+}
+
+fn find(files: &mut dyn Files) -> Option<Game> {
     let mut start = Header::new(KINDS);
-    let mut game = Game::new();
-    let mut is_whole = true;
+    let (mut squares, mut turn, mut x, mut o) = (None, None, None, None);
     let result = read_lines::<64>(files, FILE, |part| {
         start.read(&part)?;
         if let Some(field) = part.field {
+            // Of two lines for the same, the first one counts.
             let text = field.value.beginning().trim();
-            is_whole &= match field.key {
-                "Board" => board(text).map(|board| game.board = board).is_some(),
-                "Turn" => mark(text).map(|turn| game.turn = turn).is_some(),
-                "X" => text.parse().map(|won| game.x = won).is_ok(),
-                "O" => text.parse().map(|won| game.o = won).is_ok(),
-                _ => true,
-            };
+            match field.key {
+                "Board" => _ = squares.get_or_insert_with(|| board(text)),
+                "Turn" => _ = turn.get_or_insert_with(|| mark(text)),
+                "X" => _ = x.get_or_insert_with(|| text.parse().ok()),
+                "O" => _ = o.get_or_insert_with(|| text.parse().ok()),
+                _ => {}
+            }
         }
         Ok(())
     });
-    if result.is_ok() && start.missing().is_none() && is_whole { game } else { Game::new() }
+    let is_ours = result.is_ok() && start.missing().is_none();
+    let game = Game { board: squares??, turn: turn??, x: x??, o: o?? };
+    is_ours.then_some(game)
 }
 
 pub fn write(files: &mut dyn Files, game: &Game) -> Result<(), Trouble> {

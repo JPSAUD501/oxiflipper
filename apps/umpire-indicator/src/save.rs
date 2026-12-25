@@ -20,11 +20,13 @@ pub fn read(files: &mut dyn Files) -> Counts {
     let result = read_lines::<128>(files, FILE, |part| {
         start.read(&part)?;
         if let Some(field) = part.field.filter(|field| field.key == "Counts") {
-            counts = Counts::from_all(field.value.beginning().split_ascii_whitespace().map(count));
+            // Of two lines for the same, the first one counts.
+            let all = field.value.beginning().split_ascii_whitespace().map(count);
+            counts.get_or_insert_with(|| Counts::from_all(all));
         }
         Ok(())
     });
-    counts.filter(|_| result.is_ok() && start.missing().is_none()).unwrap_or(Counts::new())
+    counts.flatten().filter(|_| result.is_ok() && start.missing().is_none()).unwrap_or(Counts::new())
 }
 
 pub fn write(files: &mut dyn Files, counts: &Counts) -> Result<(), Trouble> {

@@ -124,8 +124,9 @@ mod tests {
         for case in oxiflipper_golden::open("apps/umpire").cases() {
             let digits: Vec<u8> = case.name().bytes().map(|digit| digit - b'0').collect();
             let count = Count { balls: digits[0], strikes: digits[1], outs: digits[2] };
-            for (after, key) in [(count.ball(), "ball"), (count.strike(), "strike"), (count.out(), "out")] {
-                let Count { balls, strikes, outs } = after.0;
+            let (ball, strike, out) = (count.ball().0, count.strike().0, count.out().0);
+            for (after, key) in [(ball, "ball"), (strike, "strike"), (out, "out"), (Count::ZERO, "clear")] {
+                let Count { balls, strikes, outs } = after;
                 assert_eq!(format!("{balls}{strikes}{outs}"), case.get(key), "{} {key}", case.name());
             }
         }
