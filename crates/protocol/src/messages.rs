@@ -2215,7 +2215,7 @@ pub mod oxi {
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagUseResult {
-        /// How often a reader asked for the number and got it. Not every kind can know.
+        /// How often a reader asked for the number and got it. A 125 kHz reader asks with nothing but its field, so for those cards it is how often a field came near.
         pub asked: u32,
     }
 
@@ -2233,7 +2233,7 @@ pub mod oxi {
         pub kind: &'a str,
         pub number: &'a [u8],
         pub part: TagCopyPart,
-        /// The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one that answers.
+        /// The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one that answers. A 125 kHz blank may say nothing at all: when it is empty, one that is silent is written too, and `had` is then empty.
         pub over: &'a [u8],
         /// For 125 kHz: the password that the blank has now, and the one to lock the copy with. Four bytes, or empty for none. 00000000 is a password like any other, so empty, not zero, says that there is none.
         pub password: &'a [u8],
@@ -2404,6 +2404,7 @@ pub mod oxi {
         pub from: u32,
         pub kinds: &'a [RfidKindsResultKind<'a>],
         pub total: u32,
+        pub numbers: &'a [RfidKindsResultNumber<'a>],
     }
 
     impl Write for RfidKindsResult<'_> {
@@ -2413,6 +2414,9 @@ pub mod oxi {
                 to.message(2, item);
             }
             to.number(3, u64::from(self.total));
+            for item in self.numbers.iter().take(16) {
+                to.message(4, item);
+            }
         }
     }
 
@@ -2421,7 +2425,7 @@ pub mod oxi {
     pub struct RfidUnlock<'a> {
         /// Tried first, in this order: four bytes for each, one after the other.
         pub passwords: &'a [u8],
-        /// After those, try the ones that card copiers are known to use.
+        /// After those, try the ones that card copiers are known to use, and then those of `/ext/lfrfid/passwords.txt`.
         pub and_known: bool,
         /// The number that the card to open says now. Any other is left alone. Empty is the first one that answers.
         pub over: &'a [u8],
@@ -2445,8 +2449,10 @@ pub mod oxi {
         pub end: TagCopyResultEnd,
         /// The one that opened it. Four bytes, or empty.
         pub password: &'a [u8],
-        /// Whether the card still says the number it had before.
+        /// Whether the card still says the number it had before. It is an empty card otherwise.
         pub kept_number: bool,
+        /// How many lines of `/ext/lfrfid/passwords.txt` are no password, and were passed over.
+        pub skipped: u32,
     }
 
     impl Write for RfidUnlockResult<'_> {
@@ -2454,16 +2460,19 @@ pub mod oxi {
             to.number(1, self.end as u64);
             to.bytes(2, self.password);
             to.number(3, u64::from(self.kept_number));
+            to.number(4, u64::from(self.skipped));
         }
     }
 
     /// Records both halves of a 125 kHz signal to the SD card, for a card that no protocol reads.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RfidRecord<'a> {
-        /// Without the end of its name: the two halves are `.ask.raw` and `.psk.raw`. INVALID when it is taken, with a free one.
+        /// Either of its two files, such as `/ext/lfrfid/Gate.ask.raw`: one half ends with `.ask.raw` and the other one with `.psk.raw`. EXISTS when one of them is there already. Empty is the next "Record 1" that is free.
         pub path: &'a str,
-        /// How long each half is. 5 when 0.
+        /// How long each half is, up to 55. 5 when 0.
         pub seconds: u32,
+        /// Which halves to make. ANY_WAY is both, one after the other.
+        pub way: TagReadWay,
     }
 
     impl<'a> Read<'a> for RfidRecord<'a> {
@@ -2471,6 +2480,7 @@ pub mod oxi {
             match number {
                 1 => self.path = value.text(255)?,
                 2 => self.seconds = value.uint32()?,
+                3 => self.way = value.try_into()?,
                 _ => {}
             }
             Ok(())
@@ -2481,24 +2491,21 @@ pub mod oxi {
     pub struct RfidRecordResult<'a> {
         /// Where it was saved, without the end of its name.
         pub path: &'a str,
-        /// How many waves were recorded, of both halves.
+        /// How many waves were recorded, of both halves. None was lost: when the SD card is too slow for that, nothing is kept and the answer is TOO_LONG.
         pub pulses: u32,
-        /// How many were lost because the SD card was slow.
-        pub lost: u32,
     }
 
     impl Write for RfidRecordResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.path, 255);
             to.number(2, u64::from(self.pulses));
-            to.number(3, u64::from(self.lost));
         }
     }
 
     /// Plays a recording to a reader again and again, until it is stopped.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RfidSend<'a> {
-        /// One of the `.ask.raw` or `.psk.raw` files, or the name without the end.
+        /// An `.ask.raw` or a `.psk.raw` file.
         pub path: &'a str,
         /// 0 is until somebody stops it.
         pub seconds: u32,
@@ -2517,23 +2524,23 @@ pub mod oxi {
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RfidSendResult {
-        /// How long it played, in milliseconds.
+        /// How long it played, in milliseconds. When it was stopped, up to the last quarter of a second is not in it.
         pub played: u32,
-        /// How many waves were lost because the SD card was slow.
-        pub lost: u32,
+        /// How often there was a hole in it, because the SD card was slow.
+        pub holes: u32,
     }
 
     impl Write for RfidSendResult {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.played));
-            to.number(2, u64::from(self.lost));
+            to.number(2, u64::from(self.holes));
         }
     }
 
     /// Looks for a card in a recording that is already on the SD card.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RfidAnalyze<'a> {
-        /// One of the `.ask.raw` or `.psk.raw` files, or the name without the end.
+        /// An `.ask.raw` or a `.psk.raw` file.
         pub path: &'a str,
     }
 
@@ -2549,19 +2556,22 @@ pub mod oxi {
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct RfidAnalyzeResult<'a> {
-        /// The field it was recorded in.
+        /// The field it was recorded in: waves in a second, and which part of each is high, in millionths.
         pub frequency: u32,
         pub duty: u32,
-        /// Waves whose high is as long as their period, or longer: it was recorded badly or is noise.
+        /// Waves with nothing in one of their two parts: it was recorded badly or is noise.
         pub warnings: u32,
-        /// The sum of the highs, and of the periods.
+        /// The sum of the highs, and of the periods, in microseconds.
         pub high_sum: u32,
         pub period_sum: u32,
         /// The card that was found, empty when there is none.
         pub kind: &'a str,
         pub number: &'a [u8],
-        /// How many waves came before it.
+        /// How many waves came before it was known.
         pub at: u32,
+        pub waves: u32,
+        /// The file ends in the middle of something, or makes no sense from there on. The rest is of what comes before that.
+        pub is_cut: bool,
     }
 
     impl Write for RfidAnalyzeResult<'_> {
@@ -2574,6 +2584,8 @@ pub mod oxi {
             to.text(6, self.kind, 16);
             to.bytes(7, self.number);
             to.number(8, u64::from(self.at));
+            to.number(9, u64::from(self.waves));
+            to.number(10, u64::from(self.is_cut));
         }
     }
 
@@ -2645,8 +2657,8 @@ pub mod oxi {
         pub maker: &'a str,
         /// How many bytes it has.
         pub bytes: u32,
-        /// The numbers that a person can type, each with its name and the largest it can be. A kind has at most four.
-        pub numbers: &'a [RfidKindsResultKindNumber<'a>],
+        /// How many of `numbers` are its own. They come after those of the kinds before it. A kind has at most four, and none when nobody knows how it keeps them, so that only its bytes can be typed.
+        pub numbers: u32,
     }
 
     impl Write for RfidKindsResultKind<'_> {
@@ -2654,24 +2666,25 @@ pub mod oxi {
             to.text(1, self.name, 16);
             to.text(2, self.maker, 16);
             to.number(3, u64::from(self.bytes));
-            for item in self.numbers.iter().take(4) {
-                to.message(4, item);
-            }
+            to.number(4, u64::from(self.numbers));
         }
     }
 
+    /// One that a person can type, and that is printed on many cards.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct RfidKindsResultKindNumber<'a> {
+    pub struct RfidKindsResultNumber<'a> {
         /// Such as "Facility" or "Number".
         pub name: &'a str,
-        /// The largest that it can be, in decimal, as some do not fit in a number of four bytes.
-        pub most: &'a str,
+        /// The largest that it can be is `most_high` times 4294967296 and `most`, as some have more than four bytes.
+        pub most: u32,
+        pub most_high: u32,
     }
 
-    impl Write for RfidKindsResultKindNumber<'_> {
+    impl Write for RfidKindsResultNumber<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.name, 16);
-            to.text(2, self.most, 16);
+            to.number(2, u64::from(self.most));
+            to.number(3, u64::from(self.most_high));
         }
     }
 
@@ -3599,6 +3612,7 @@ pub mod oxi {
                 Self::TagEdit(request) => request.path,
                 Self::TagContents(request) => request.path,
                 Self::RfidRecord(request) => request.path,
+                Self::RfidSend(request) => request.path,
                 Self::RfidAnalyze(request) => request.path,
                 _ => "",
             }
@@ -3609,5 +3623,5 @@ pub mod oxi {
     pub const LARGEST_MESSAGE: usize = 1041;
 
     /// The most bytes that a [`JobFound`] takes.
-    pub const LARGEST_FOUND: usize = 804;
+    pub const LARGEST_FOUND: usize = 728;
 }

@@ -34,7 +34,7 @@
         "type": "string",
         "contentEncoding": "base64",
         "maxLength": 24,
-        "description": "The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one that answers."
+        "description": "The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one that answers. A 125 kHz blank may say nothing at all: when it is empty, one that is silent is written too, and `had` is then empty."
       },
       "password": {
         "type": "string",

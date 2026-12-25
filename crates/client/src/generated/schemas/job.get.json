@@ -503,7 +503,7 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "How often a reader asked for the number and got it. Not every kind can know."
+                "description": "How often a reader asked for the number and got it. A 125 kHz reader asks with nothing but its field, so for those cards it is how often a field came near."
               }
             },
             "required": [
@@ -662,28 +662,10 @@
                       "description": "How many bytes it has."
                     },
                     "numbers": {
-                      "type": "array",
-                      "maxItems": 4,
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "name": {
-                            "type": "string",
-                            "maxLength": 16,
-                            "description": "Such as \"Facility\" or \"Number\"."
-                          },
-                          "most": {
-                            "type": "string",
-                            "maxLength": 16,
-                            "description": "The largest that it can be, in decimal, as some do not fit in a number of four bytes."
-                          }
-                        },
-                        "required": [
-                          "name",
-                          "most"
-                        ]
-                      },
-                      "description": "The numbers that a person can type, each with its name and the largest it can be. A kind has at most four."
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "How many of `numbers` are its own. They come after those of the kinds before it. A kind has at most four, and none when nobody knows how it keeps them, so that only its bytes can be typed."
                     }
                   },
                   "required": [
@@ -698,12 +680,43 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295
+              },
+              "numbers": {
+                "type": "array",
+                "maxItems": 16,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "maxLength": 16,
+                      "description": "Such as \"Facility\" or \"Number\"."
+                    },
+                    "most": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295,
+                      "description": "The largest that it can be is `most_high` times 4294967296 and `most`, as some have more than four bytes."
+                    },
+                    "most_high": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4294967295
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "most",
+                    "most_high"
+                  ]
+                }
               }
             },
             "required": [
               "from",
               "kinds",
-              "total"
+              "total",
+              "numbers"
             ]
           },
           "rfid_unlock": {
@@ -730,13 +743,20 @@
               },
               "kept_number": {
                 "type": "boolean",
-                "description": "Whether the card still says the number it had before."
+                "description": "Whether the card still says the number it had before. It is an empty card otherwise."
+              },
+              "skipped": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many lines of `/ext/lfrfid/passwords.txt` are no password, and were passed over."
               }
             },
             "required": [
               "end",
               "password",
-              "kept_number"
+              "kept_number",
+              "skipped"
             ]
           },
           "rfid_record": {
@@ -751,19 +771,12 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "How many waves were recorded, of both halves."
-              },
-              "lost": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 4294967295,
-                "description": "How many were lost because the SD card was slow."
+                "description": "How many waves were recorded, of both halves. None was lost: when the SD card is too slow for that, nothing is kept and the answer is TOO_LONG."
               }
             },
             "required": [
               "path",
-              "pulses",
-              "lost"
+              "pulses"
             ]
           },
           "rfid_send": {
@@ -773,18 +786,18 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "How long it played, in milliseconds."
+                "description": "How long it played, in milliseconds. When it was stopped, up to the last quarter of a second is not in it."
               },
-              "lost": {
+              "holes": {
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "How many waves were lost because the SD card was slow."
+                "description": "How often there was a hole in it, because the SD card was slow."
               }
             },
             "required": [
               "played",
-              "lost"
+              "holes"
             ]
           },
           "rfid_analyze": {
@@ -794,7 +807,7 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "The field it was recorded in."
+                "description": "The field it was recorded in: waves in a second, and which part of each is high, in millionths."
               },
               "duty": {
                 "type": "integer",
@@ -805,13 +818,13 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "Waves whose high is as long as their period, or longer: it was recorded badly or is noise."
+                "description": "Waves with nothing in one of their two parts: it was recorded badly or is noise."
               },
               "high_sum": {
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "The sum of the highs, and of the periods."
+                "description": "The sum of the highs, and of the periods, in microseconds."
               },
               "period_sum": {
                 "type": "integer",
@@ -832,7 +845,16 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "How many waves came before it."
+                "description": "How many waves came before it was known."
+              },
+              "waves": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "is_cut": {
+                "type": "boolean",
+                "description": "The file ends in the middle of something, or makes no sense from there on. The rest is of what comes before that."
               }
             },
             "required": [
@@ -843,7 +865,9 @@
               "period_sum",
               "kind",
               "number",
-              "at"
+              "at",
+              "waves",
+              "is_cut"
             ]
           }
         },

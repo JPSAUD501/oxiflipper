@@ -11,7 +11,7 @@
       "path": {
         "type": "string",
         "maxLength": 255,
-        "description": "One of the `.ask.raw` or `.psk.raw` files, or the name without the end."
+        "description": "An `.ask.raw` or a `.psk.raw` file."
       }
     },
     "required": [
@@ -26,7 +26,7 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,
-        "description": "The field it was recorded in."
+        "description": "The field it was recorded in: waves in a second, and which part of each is high, in millionths."
       },
       "duty": {
         "type": "integer",
@@ -37,13 +37,13 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,
-        "description": "Waves whose high is as long as their period, or longer: it was recorded badly or is noise."
+        "description": "Waves with nothing in one of their two parts: it was recorded badly or is noise."
       },
       "high_sum": {
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,
-        "description": "The sum of the highs, and of the periods."
+        "description": "The sum of the highs, and of the periods, in microseconds."
       },
       "period_sum": {
         "type": "integer",
@@ -64,7 +64,16 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,
-        "description": "How many waves came before it."
+        "description": "How many waves came before it was known."
+      },
+      "waves": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "is_cut": {
+        "type": "boolean",
+        "description": "The file ends in the middle of something, or makes no sense from there on. The rest is of what comes before that."
       }
     },
     "required": [
@@ -75,7 +84,9 @@
       "period_sum",
       "kind",
       "number",
-      "at"
+      "at",
+      "waves",
+      "is_cut"
     ]
   }
 }

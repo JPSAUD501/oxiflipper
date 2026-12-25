@@ -626,7 +626,8 @@ pub struct TagUse {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TagUseResult {
-    /// How often a reader asked for the number and got it. Not every kind can know.
+    /// How often a reader asked for the number and got it. A 125 kHz reader asks with nothing but its field, so for those
+    /// cards it is how often a field came near.
     #[prost(uint32, tag = "1")]
     pub asked: u32,
 }
@@ -643,7 +644,8 @@ pub struct TagCopy {
     #[prost(enumeration = "tag_copy::Part", tag = "4")]
     pub part: i32,
     /// The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one
-    /// that answers.
+    /// that answers. A 125 kHz blank may say nothing at all: when it is empty, one that is silent is written too, and `had`
+    /// is then empty.
     #[prost(bytes = "vec", tag = "5")]
     pub over: ::prost::alloc::vec::Vec<u8>,
     /// For 125 kHz: the password that the blank has now, and the one to lock the copy with. Four bytes, or empty for none.
@@ -811,10 +813,12 @@ pub struct RfidKindsResult {
     pub kinds: ::prost::alloc::vec::Vec<rfid_kinds_result::Kind>,
     #[prost(uint32, tag = "3")]
     pub total: u32,
+    #[prost(message, repeated, tag = "4")]
+    pub numbers: ::prost::alloc::vec::Vec<rfid_kinds_result::Number>,
 }
 /// Nested message and enum types in `RfidKindsResult`.
 pub mod rfid_kinds_result {
-    #[derive(Clone, PartialEq, ::prost::Message)]
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
     pub struct Kind {
         /// Such as "EM4100".
         #[prost(string, tag = "1")]
@@ -824,21 +828,22 @@ pub mod rfid_kinds_result {
         /// How many bytes it has.
         #[prost(uint32, tag = "3")]
         pub bytes: u32,
-        /// The numbers that a person can type, each with its name and the largest it can be. A kind has at most four.
-        #[prost(message, repeated, tag = "4")]
-        pub numbers: ::prost::alloc::vec::Vec<kind::Number>,
+        /// How many of `numbers` are its own. They come after those of the kinds before it. A kind has at most four, and none
+        /// when nobody knows how it keeps them, so that only its bytes can be typed.
+        #[prost(uint32, tag = "4")]
+        pub numbers: u32,
     }
-    /// Nested message and enum types in `Kind`.
-    pub mod kind {
-        #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-        pub struct Number {
-            /// Such as "Facility" or "Number".
-            #[prost(string, tag = "1")]
-            pub name: ::prost::alloc::string::String,
-            /// The largest that it can be, in decimal, as some do not fit in a number of four bytes.
-            #[prost(string, tag = "2")]
-            pub most: ::prost::alloc::string::String,
-        }
+    /// One that a person can type, and that is printed on many cards.
+    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Number {
+        /// Such as "Facility" or "Number".
+        #[prost(string, tag = "1")]
+        pub name: ::prost::alloc::string::String,
+        /// The largest that it can be is `most_high` times 4294967296 and `most`, as some have more than four bytes.
+        #[prost(uint32, tag = "2")]
+        pub most: u32,
+        #[prost(uint32, tag = "3")]
+        pub most_high: u32,
     }
 }
 /// Takes the password from a locked T5577, trying one after another, and leaves it an open card with the number it had.
@@ -847,7 +852,7 @@ pub struct RfidUnlock {
     /// Tried first, in this order: four bytes for each, one after the other.
     #[prost(bytes = "vec", tag = "1")]
     pub passwords: ::prost::alloc::vec::Vec<u8>,
-    /// After those, try the ones that card copiers are known to use.
+    /// After those, try the ones that card copiers are known to use, and then those of `/ext/lfrfid/passwords.txt`.
     #[prost(bool, tag = "2")]
     pub and_known: bool,
     /// The number that the card to open says now. Any other is left alone. Empty is the first one that answers.
@@ -862,36 +867,41 @@ pub struct RfidUnlockResult {
     /// The one that opened it. Four bytes, or empty.
     #[prost(bytes = "vec", tag = "2")]
     pub password: ::prost::alloc::vec::Vec<u8>,
-    /// Whether the card still says the number it had before.
+    /// Whether the card still says the number it had before. It is an empty card otherwise.
     #[prost(bool, tag = "3")]
     pub kept_number: bool,
+    /// How many lines of `/ext/lfrfid/passwords.txt` are no password, and were passed over.
+    #[prost(uint32, tag = "4")]
+    pub skipped: u32,
 }
 /// Records both halves of a 125 kHz signal to the SD card, for a card that no protocol reads.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RfidRecord {
-    /// Without the end of its name: the two halves are `.ask.raw` and `.psk.raw`. INVALID when it is taken, with a free one.
+    /// Either of its two files, such as `/ext/lfrfid/Gate.ask.raw`: one half ends with `.ask.raw` and the other one with
+    /// `.psk.raw`. EXISTS when one of them is there already. Empty is the next "Record 1" that is free.
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
-    /// How long each half is. 5 when 0.
+    /// How long each half is, up to 55. 5 when 0.
     #[prost(uint32, tag = "2")]
     pub seconds: u32,
+    /// Which halves to make. ANY_WAY is both, one after the other.
+    #[prost(enumeration = "tag_read::Way", tag = "3")]
+    pub way: i32,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RfidRecordResult {
     /// Where it was saved, without the end of its name.
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
-    /// How many waves were recorded, of both halves.
+    /// How many waves were recorded, of both halves. None was lost: when the SD card is too slow for that, nothing is kept
+    /// and the answer is TOO_LONG.
     #[prost(uint32, tag = "2")]
     pub pulses: u32,
-    /// How many were lost because the SD card was slow.
-    #[prost(uint32, tag = "3")]
-    pub lost: u32,
 }
 /// Plays a recording to a reader again and again, until it is stopped.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RfidSend {
-    /// One of the `.ask.raw` or `.psk.raw` files, or the name without the end.
+    /// An `.ask.raw` or a `.psk.raw` file.
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
     /// 0 is until somebody stops it.
@@ -900,31 +910,31 @@ pub struct RfidSend {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RfidSendResult {
-    /// How long it played, in milliseconds.
+    /// How long it played, in milliseconds. When it was stopped, up to the last quarter of a second is not in it.
     #[prost(uint32, tag = "1")]
     pub played: u32,
-    /// How many waves were lost because the SD card was slow.
+    /// How often there was a hole in it, because the SD card was slow.
     #[prost(uint32, tag = "2")]
-    pub lost: u32,
+    pub holes: u32,
 }
 /// Looks for a card in a recording that is already on the SD card.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RfidAnalyze {
-    /// One of the `.ask.raw` or `.psk.raw` files, or the name without the end.
+    /// An `.ask.raw` or a `.psk.raw` file.
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct RfidAnalyzeResult {
-    /// The field it was recorded in.
+    /// The field it was recorded in: waves in a second, and which part of each is high, in millionths.
     #[prost(uint32, tag = "1")]
     pub frequency: u32,
     #[prost(uint32, tag = "2")]
     pub duty: u32,
-    /// Waves whose high is as long as their period, or longer: it was recorded badly or is noise.
+    /// Waves with nothing in one of their two parts: it was recorded badly or is noise.
     #[prost(uint32, tag = "3")]
     pub warnings: u32,
-    /// The sum of the highs, and of the periods.
+    /// The sum of the highs, and of the periods, in microseconds.
     #[prost(uint32, tag = "4")]
     pub high_sum: u32,
     #[prost(uint32, tag = "5")]
@@ -934,9 +944,14 @@ pub struct RfidAnalyzeResult {
     pub kind: ::prost::alloc::string::String,
     #[prost(bytes = "vec", tag = "7")]
     pub number: ::prost::alloc::vec::Vec<u8>,
-    /// How many waves came before it.
+    /// How many waves came before it was known.
     #[prost(uint32, tag = "8")]
     pub at: u32,
+    #[prost(uint32, tag = "9")]
+    pub waves: u32,
+    /// The file ends in the middle of something, or makes no sense from there on. The rest is of what comes before that.
+    #[prost(bool, tag = "10")]
+    pub is_cut: bool,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct Message {

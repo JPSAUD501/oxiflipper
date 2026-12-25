@@ -11,13 +11,22 @@
       "path": {
         "type": "string",
         "maxLength": 255,
-        "description": "Without the end of its name: the two halves are `.ask.raw` and `.psk.raw`. INVALID when it is taken, with a free one."
+        "description": "Either of its two files, such as `/ext/lfrfid/Gate.ask.raw`: one half ends with `.ask.raw` and the other one with `.psk.raw`. EXISTS when one of them is there already. Empty is the next \"Record 1\" that is free."
       },
       "seconds": {
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,
-        "description": "How long each half is. 5 when 0."
+        "description": "How long each half is, up to 55. 5 when 0."
+      },
+      "way": {
+        "type": "string",
+        "enum": [
+          "ANY_WAY",
+          "MOST",
+          "INDALA"
+        ],
+        "description": "Which halves to make. ANY_WAY is both, one after the other. ANY_WAY: Both, one after the other, until a card begins to answer. MOST: The strength of the field: most cards. INDALA: The phase: Indala and Keri."
       }
     },
     "required": [
@@ -37,19 +46,12 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,
-        "description": "How many waves were recorded, of both halves."
-      },
-      "lost": {
-        "type": "integer",
-        "minimum": 0,
-        "maximum": 4294967295,
-        "description": "How many were lost because the SD card was slow."
+        "description": "How many waves were recorded, of both halves. None was lost: when the SD card is too slow for that, nothing is kept and the answer is TOO_LONG."
       }
     },
     "required": [
       "path",
-      "pulses",
-      "lost"
+      "pulses"
     ]
   }
 }

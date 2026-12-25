@@ -38,7 +38,7 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,
-        "description": "How often a reader asked for the number and got it. Not every kind can know."
+        "description": "How often a reader asked for the number and got it. A 125 kHz reader asks with nothing but its field, so for those cards it is how often a field came near."
       }
     },
     "required": [

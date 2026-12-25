@@ -46,28 +46,10 @@
               "description": "How many bytes it has."
             },
             "numbers": {
-              "type": "array",
-              "maxItems": 4,
-              "items": {
-                "type": "object",
-                "properties": {
-                  "name": {
-                    "type": "string",
-                    "maxLength": 16,
-                    "description": "Such as \"Facility\" or \"Number\"."
-                  },
-                  "most": {
-                    "type": "string",
-                    "maxLength": 16,
-                    "description": "The largest that it can be, in decimal, as some do not fit in a number of four bytes."
-                  }
-                },
-                "required": [
-                  "name",
-                  "most"
-                ]
-              },
-              "description": "The numbers that a person can type, each with its name and the largest it can be. A kind has at most four."
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "How many of `numbers` are its own. They come after those of the kinds before it. A kind has at most four, and none when nobody knows how it keeps them, so that only its bytes can be typed."
             }
           },
           "required": [
@@ -82,12 +64,43 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295
+      },
+      "numbers": {
+        "type": "array",
+        "maxItems": 16,
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "maxLength": 16,
+              "description": "Such as \"Facility\" or \"Number\"."
+            },
+            "most": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "The largest that it can be is `most_high` times 4294967296 and `most`, as some have more than four bytes."
+            },
+            "most_high": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "name",
+            "most",
+            "most_high"
+          ]
+        }
       }
     },
     "required": [
       "from",
       "kinds",
-      "total"
+      "total",
+      "numbers"
     ]
   }
 }

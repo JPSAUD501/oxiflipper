@@ -16,7 +16,7 @@
       },
       "and_known": {
         "type": "boolean",
-        "description": "After those, try the ones that card copiers are known to use."
+        "description": "After those, try the ones that card copiers are known to use, and then those of `/ext/lfrfid/passwords.txt`."
       },
       "over": {
         "type": "string",
@@ -51,13 +51,20 @@
       },
       "kept_number": {
         "type": "boolean",
-        "description": "Whether the card still says the number it had before."
+        "description": "Whether the card still says the number it had before. It is an empty card otherwise."
+      },
+      "skipped": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many lines of `/ext/lfrfid/passwords.txt` are no password, and were passed over."
       }
     },
     "required": [
       "end",
       "password",
-      "kept_number"
+      "kept_number",
+      "skipped"
     ]
   }
 }

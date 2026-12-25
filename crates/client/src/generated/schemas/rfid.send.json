@@ -11,7 +11,7 @@
       "path": {
         "type": "string",
         "maxLength": 255,
-        "description": "One of the `.ask.raw` or `.psk.raw` files, or the name without the end."
+        "description": "An `.ask.raw` or a `.psk.raw` file."
       },
       "seconds": {
         "type": "integer",
@@ -20,6 +20,9 @@
         "description": "0 is until somebody stops it."
       }
     },
+    "required": [
+      "path"
+    ],
     "additionalProperties": false
   },
   "outputSchema": {
@@ -29,18 +32,18 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,
-        "description": "How long it played, in milliseconds."
+        "description": "How long it played, in milliseconds. When it was stopped, up to the last quarter of a second is not in it."
       },
-      "lost": {
+      "holes": {
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,
-        "description": "How many waves were lost because the SD card was slow."
+        "description": "How often there was a hole in it, because the SD card was slow."
       }
     },
     "required": [
       "played",
-      "lost"
+      "holes"
     ]
   }
 }
