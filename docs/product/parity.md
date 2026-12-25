@@ -4,13 +4,15 @@ The goal is that a person who uses Momentum can move to Oxiflipper and miss noth
 
 ## When an area is done
 
-1. **Everything a person could do, they can do here.** Not every option: an option that only made up for a poor default can go. Say which one, and why.
+1. **Everything a person could do, they can do here.** Every function, every feature and every option, also the ones we would not have made. A better default does not remove the choice: it moves it to where it does not get in the way.
 2. **Their files open,** and what we save opens in the other firmware.
 3. **The same captures decode to the same values,** and what we send, upstream decodes.
 4. **It is better in a way a person can name.** Fewer steps, a clearer screen, a faster answer, or something that was not possible.
 5. **It ran on a device,** against real cards, remotes and tags.
 
-An area may land in parts. Protocols go in one at a time, starting with the ones people meet every day.
+The first four can be proven on a computer, and an area where they hold is **built**. Only the fifth makes it **done**. The first run on a device waits until all that a computer can prove is proven, so until then no area is called done.
+
+An area may land in parts. Each protocol goes in by itself, starting with the ones people meet every day.
 
 ## Areas
 
@@ -31,10 +33,13 @@ The paths are in upstream, under `applications/` and `lib/`.
 | Sub-GHz | Read, save, send, raw, add by hand, frequency analyzer | `main/subghz`, `lib/subghz` | Recognize the remote first and leave radio details for later |
 | NFC | Read, write, emulate, keys, card parsers | `main/nfc`, `lib/nfc` | Show the progress of a long read, and what is missing |
 | U2F | Security key over USB | `main/u2f` | Say which site is asking |
-| Scripts | JavaScript | `system/js_app` | Decide the engine before the area starts |
-| Apps | The ones that ship with upstream, from the clock to the games | `external` | Only the ones people use, picked one at a time |
-| Look | Themes, asset packs, animations, menu styles | `lib/momentum`, `main/momentum_app` | One good default, and few ways to change it |
+| Scripts | JavaScript | `system/js_app` | An error that says which line, and what to do about it |
+| Apps | Every one that ships with upstream, from the clock to the games | `external` | They look and behave like the rest of the device |
+| Look | Themes, asset packs, animations, menu styles | `lib/momentum`, `main/momentum_app` | A default so good that few people change it |
+| Agents | Not in upstream: a person's assistant sees and does what the person can | | All of it is ours to make |
 
 ## The order
 
-Foundation and recovery come first, because nothing should run on a person's device without a way back. Then connection, which makes testing fast. Then home, files and the simple radios. Sub-GHz and NFC come last: they are the largest, and need everything before them to be solid.
+The firmware and its main areas come first, whole. The external apps come after them, on an app platform of our own.
+
+Within the firmware there are two lines of work. What needs no hardware, which is every protocol and file format, goes on in parallel, since nothing holds one back from another. What joins them to the chip goes in order. Foundation and recovery come first, because nothing should run on a person's device without a way back. Then connection, which makes testing fast. Then home, files and the simple radios. Sub-GHz and NFC come last: they are the largest, and need everything before them to be solid.
