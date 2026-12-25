@@ -1,5 +1,5 @@
 [package]
-name = "oxiflipper-catalog"
+name = "oxiflipper-apps"
 description = "Every external app of ours"
 version.workspace = true
 edition.workspace = true

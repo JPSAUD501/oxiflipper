@@ -1,0 +1,117 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Every part that more than one driver uses, each with its own turns.
+
+#![expect(dead_code, reason = "no driver yet for the radios, the header and the card")]
+
+use embassy_stm32::{
+    Peri,
+    gpio::{Level, Output, OutputOpenDrain},
+    pac,
+    peripherals::*,
+};
+
+use crate::{
+    bench::{Bench, Silent},
+    bus::Bus,
+    turns::{Rest, Turns, close, hold, reset, stop},
+};
+
+/// Whoever needs two of them at once takes them from the top down, so that no two wait for each other.
+pub struct Shared {
+    pub bench: Turns<Bench>,
+    pub serial: Turns<Serial>,
+    pub low_power_serial: Turns<LowPowerSerial>,
+    pub speaker: Turns<Speaker>,
+    pub supply: Turns<Supply>,
+    pub display_and_card: Turns<DisplayAndCard>,
+    pub bus: Bus,
+}
+
+/// TX and RX of the header, with what it takes to use both at once. Apart from the bench, so that a GPS can tell a radio
+/// where it is.
+pub struct Serial {
+    pub tx: Peri<'static, PB6>,
+    pub rx: Peri<'static, PB7>,
+    /// For RX, or for A7, which has the same number. TX has none, because its line is a key's.
+    pub line_7: Peri<'static, EXTI7>,
+    pub port: Peri<'static, USART1>,
+    pub tx_dma: Peri<'static, DMA1_CH5>,
+    pub rx_dma: Peri<'static, DMA1_CH6>,
+}
+
+impl Rest for Serial {
+    fn rest(&mut self) {
+        stop(pac::DMA1, [4, 5]);
+        reset(&mut self.port);
+        close([7]);
+    }
+}
+
+/// C1 and C0 of the header, as TX and RX of a serial port, or as the data and the clock of I2C.
+pub struct LowPowerSerial {
+    pub c1: Peri<'static, PC1>,
+    pub line_1: Peri<'static, EXTI1>,
+    pub c0: Peri<'static, PC0>,
+    pub line_0: Peri<'static, EXTI0>,
+    pub port: Peri<'static, LPUART1>,
+    pub i2c: Peri<'static, I2C3>,
+    pub tx_dma: Peri<'static, DMA1_CH1>,
+    pub rx_dma: Peri<'static, DMA1_CH7>,
+}
+
+impl Rest for LowPowerSerial {
+    fn rest(&mut self) {
+        stop(pac::DMA1, [0, 6]);
+        reset(&mut self.port);
+        reset(&mut self.i2c);
+        close([0, 1]);
+    }
+}
+
+/// No current goes through it while the pin is low.
+pub struct Speaker {
+    pub timer: Peri<'static, TIM16>,
+    pub pin: Silent<PB8>,
+}
+
+impl Rest for Speaker {
+    fn rest(&mut self) {
+        reset(&mut self.timer);
+        self.pin.rest();
+    }
+}
+
+/// The 3.3 V of the header and of the SD card, which are on unless somebody has this.
+pub struct Supply(pub OutputOpenDrain<'static>);
+
+impl Rest for Supply {
+    fn rest(&mut self) {
+        self.0.set_high();
+    }
+}
+
+/// SPI2, with its wires. Each of the two makes of them what it needs when its turn comes, and holds its own select low
+/// while it talks. The card can also pull all of them low, to be without any power for a while.
+pub struct DisplayAndCard {
+    pub spi: Peri<'static, SPI2>,
+    pub spi_clock: Peri<'static, PD1>,
+    pub spi_in: Peri<'static, PC2>,
+    pub spi_out: Peri<'static, PB15>,
+    pub in_dma: Peri<'static, DMA1_CH3>,
+    pub out_dma: Peri<'static, DMA1_CH4>,
+    pub display: Output<'static>,
+    pub card: Output<'static>,
+}
+
+impl Rest for DisplayAndCard {
+    fn rest(&mut self) {
+        self.display.set_high();
+        self.card.set_high();
+        stop(pac::DMA1, [2, 3]);
+        reset(&mut self.spi);
+        // The display and the card always listen to these two.
+        hold(self.spi_clock.reborrow(), Level::Low);
+        hold(self.spi_out.reborrow(), Level::Low);
+    }
+}

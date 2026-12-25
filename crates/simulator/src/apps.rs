@@ -4,7 +4,7 @@
 
 use std::{error::Error, path::Path};
 
-use oxiflipper_catalog::{Visit, each};
+use oxiflipper_apps::{Visit, each};
 use oxiflipper_design::{Fit, Frame, Turn};
 use oxiflipper_kit::{App, Language};
 use oxiflipper_stage::Stage;

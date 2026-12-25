@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::hash::sha256;
+use oxiflipper_hash::sha256;
+
 use crate::message::Hash;
 
 /// What a site calls itself to a key, and what a person knows it by.
