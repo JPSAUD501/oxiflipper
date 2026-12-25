@@ -49,11 +49,13 @@ void close_object(void);
 void open_list(const char* key);
 void close_list(void);
 void put_number(const char* key, int64_t value);
+/** NaN and the infinities become null. */
 void put_double(const char* key, double value);
 void put_bool(const char* key, bool value);
 void put_text(const char* key, const char* value);
 void put_bytes_as_text(const char* key, const void* bytes, size_t size);
 void put_hex(const char* key, const void* bytes, size_t size);
+void put_words(const char* key, const uint32_t* items, size_t count);
 void put_pulses(const char* key, const Pulses* pulses);
 
 // The card. It lives in memory, and only as long as the request.
@@ -61,10 +63,18 @@ void card_put(const char* path, const void* bytes, size_t size);
 /** NULL when there is no such file. */
 const uint8_t* card_get(const char* path, size_t* size);
 
+/** What the storage says of the card: an FS_Error. The files are there all the same. */
+extern int card_state;
+
+/** What furi_hal_random_get gives each time from now on, instead of the next bytes. */
+extern bool is_chance_set;
+extern uint32_t chance;
 /** Which units the person chose in the settings of the Flipper. */
 extern bool imperial_units;
 /** How far the counter of a rolling code goes with each press: "Counter Incr." in the radio settings. */
 extern int32_t counter_step;
+/** What `rand` gives, each time. */
+extern int32_t rand_gives;
 
 /** The device as the phone apps see it, for what needs Bluetooth to be on. */
 void bluetooth_start(void);
@@ -77,8 +87,14 @@ void answer_findmy(Words* words);
 void answer_infrared(Words* words);
 void answer_format(Words* words);
 void answer_lfrfid(Words* words);
+void answer_lfrfid_tools(Words* words);
 void answer_subghz(Words* words);
 void answer_subghz_engine(Words* words);
 void answer_nfc(Words* words);
+void nfc_describe(Words* words);
+void answer_ibutton(Words* words);
+void answer_nfc_base(Words* words);
+void answer_nfc_chip(Words* words);
 void answer_cc1101(Words* words);
 void answer_u2f(Words* words);
+void answer_packs(Words* words);

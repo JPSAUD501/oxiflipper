@@ -1,0 +1,1347 @@
+# Numbers from one unit to another, cut to nine letters by the app.
+# Made by tools/codes/calculators.py, from Momentum-Apps 85b0cdb.
+
+[unit 0]
+units: DEC HEX
+typed: 15988001
+shows: "F3F521"
+
+[unit 1]
+units: DEC HEX
+typed: 42880484
+shows: "28E4DE4"
+
+[unit 2]
+units: DEC HEX
+typed: 67446523
+shows: "40526FB"
+
+[unit 3]
+units: DEC HEX
+typed: 68695682
+shows: "4183682"
+
+[unit 4]
+units: DEC HEX
+typed: 86865469
+shows: "52D763D"
+
+[unit 5]
+units: DEC HEX
+typed: 13775685
+shows: "D23345"
+
+[unit 6]
+units: DEC BIN
+typed: 453
+shows: "111000101"
+
+[unit 7]
+units: DEC BIN
+typed: 115
+shows: "1110011"
+
+[unit 8]
+units: DEC BIN
+typed: 459
+shows: "111001011"
+
+[unit 9]
+units: DEC BIN
+typed: 308
+shows: "100110100"
+
+[unit 10]
+units: DEC BIN
+typed: 319
+shows: "100111111"
+
+[unit 11]
+units: DEC BIN
+typed: 285
+shows: "100011101"
+
+[unit 12]
+units: HEX DEC
+typed: 35D6B60
+shows: "56453984"
+
+[unit 13]
+units: HEX DEC
+typed: 4949EF5
+shows: "76848885"
+
+[unit 14]
+units: HEX DEC
+typed: 461EAF9
+shows: "73526009"
+
+[unit 15]
+units: HEX DEC
+typed: 5D824D4
+shows: "98051284"
+
+[unit 16]
+units: HEX DEC
+typed: 3ED5F4A
+shows: "65888074"
+
+[unit 17]
+units: HEX DEC
+typed: 4B131D8
+shows: "78721496"
+
+[unit 18]
+units: HEX BIN
+typed: E2
+shows: "11100010"
+
+[unit 19]
+units: HEX BIN
+typed: 7B
+shows: "1111011"
+
+[unit 20]
+units: HEX BIN
+typed: 2
+shows: "10"
+
+[unit 21]
+units: HEX BIN
+typed: 13B
+shows: "100111011"
+
+[unit 22]
+units: HEX BIN
+typed: 2A
+shows: "101010"
+
+[unit 23]
+units: HEX BIN
+typed: 39
+shows: "111001"
+
+[unit 24]
+units: BIN DEC
+typed: 10010100
+shows: "148"
+
+[unit 25]
+units: BIN DEC
+typed: 110100011
+shows: "419"
+
+[unit 26]
+units: BIN DEC
+typed: 110011
+shows: "51"
+
+[unit 27]
+units: BIN DEC
+typed: 11100111
+shows: "231"
+
+[unit 28]
+units: BIN DEC
+typed: 110
+shows: "6"
+
+[unit 29]
+units: BIN DEC
+typed: 110100010
+shows: "418"
+
+[unit 30]
+units: BIN HEX
+typed: 111001001
+shows: "1C9"
+
+[unit 31]
+units: BIN HEX
+typed: 101011111
+shows: "15F"
+
+[unit 32]
+units: BIN HEX
+typed: 11111100
+shows: "FC"
+
+[unit 33]
+units: BIN HEX
+typed: 101011100
+shows: "15C"
+
+[unit 34]
+units: BIN HEX
+typed: 10100001
+shows: "A1"
+
+[unit 35]
+units: BIN HEX
+typed: 1101100
+shows: "6C"
+
+[unit 36]
+units: C F
+typed: 24.17
+shows: "75.506"
+
+[unit 37]
+units: C F
+typed: 37662.036
+shows: "67823.663"
+
+[unit 38]
+units: C F
+typed: 121.0
+shows: "249.800"
+
+[unit 39]
+units: C F
+typed: -37.9
+shows: "-36.220"
+
+[unit 40]
+units: C F
+typed: 7.14
+shows: "44.852"
+
+[unit 41]
+units: C F
+typed: 34.143
+shows: "93.457"
+
+[unit 42]
+units: C K
+typed: 212.0
+shows: "485.150"
+
+[unit 43]
+units: C K
+typed: 6535.751
+shows: "6808.901"
+
+[unit 44]
+units: C K
+typed: 140.578
+shows: "413.728"
+
+[unit 45]
+units: C K
+typed: 78267.0
+shows: "78540.150"
+
+[unit 46]
+units: C K
+typed: 3935.0
+shows: "4208.150"
+
+[unit 47]
+units: C K
+typed: 138.0
+shows: "411.150"
+
+[unit 48]
+units: F C
+typed: 37.7
+shows: "3.167"
+
+[unit 49]
+units: F C
+typed: 2.0
+shows: "-16.667"
+
+[unit 50]
+units: F C
+typed: 55.053
+shows: "12.807"
+
+[unit 51]
+units: F C
+typed: 57244.3
+shows: "31784.612"
+
+[unit 52]
+units: F C
+typed: 1043.57
+shows: "561.983"
+
+[unit 53]
+units: F C
+typed: 760.638
+shows: "404.799"
+
+[unit 54]
+units: F K
+typed: -69.0
+shows: "217.039"
+
+[unit 55]
+units: F K
+typed: 0.158
+shows: "255.460"
+
+[unit 56]
+units: F K
+typed: 36454.09
+shows: "20507.644"
+
+[unit 57]
+units: F K
+typed: 3.636
+shows: "257.392"
+
+[unit 58]
+units: F K
+typed: 3983.089
+shows: "2468.200"
+
+[unit 59]
+units: F K
+typed: 222.0
+shows: "378.706"
+
+[unit 60]
+units: K C
+typed: 8.0
+shows: "-265.150"
+
+[unit 61]
+units: K C
+typed: 42.73
+shows: "-230.420"
+
+[unit 62]
+units: K C
+typed: 52.2
+shows: "-220.950"
+
+[unit 63]
+units: K C
+typed: 63621.911
+shows: "63348.760"
+
+[unit 64]
+units: K C
+typed: 43734.75
+shows: "43461.600"
+
+[unit 65]
+units: K C
+typed: 26277.38
+shows: "26004.231"
+
+[unit 66]
+units: K F
+typed: 0.38
+shows: "-458.986"
+
+[unit 67]
+units: K F
+typed: 1.0
+shows: "-457.870"
+
+[unit 68]
+units: K F
+typed: 0.357
+shows: "-459.027"
+
+[unit 69]
+units: K F
+typed: 305.0
+shows: "89.330"
+
+[unit 70]
+units: K F
+typed: 457.9
+shows: "364.550"
+
+[unit 71]
+units: K F
+typed: 3.0
+shows: "-454.270"
+
+[unit 72]
+units: km m
+typed: 3244.37
+shows: "3244370.1"
+
+[unit 73]
+units: km m
+typed: 1025.33
+shows: "1025329.9"
+
+[unit 74]
+units: km m
+typed: 0.85
+shows: "850.00002"
+
+[unit 75]
+units: km m
+typed: 971.601
+shows: "971601.01"
+
+[unit 76]
+units: km m
+typed: 1375.8
+shows: "1375800.0"
+
+[unit 77]
+units: km m
+typed: 188.288
+shows: "188287.99"
+
+[unit 78]
+units: km cm
+typed: 336.98
+shows: "33698001."
+
+[unit 79]
+units: km cm
+typed: 0.3
+shows: "30000.001"
+
+[unit 80]
+units: km cm
+typed: 40769.51
+shows: "407695117"
+
+[unit 81]
+units: km cm
+typed: 111.227
+shows: "11122699."
+
+[unit 82]
+units: km cm
+typed: 7046.4
+shows: "704639990"
+
+[unit 83]
+units: km cm
+typed: 18.0
+shows: "1800000.0"
+
+[unit 84]
+units: km mi
+typed: 22.0
+shows: "13.670164"
+
+[unit 85]
+units: km mi
+typed: 0.2
+shows: "0.124274"
+
+[unit 86]
+units: km mi
+typed: 754.0
+shows: "468.51380"
+
+[unit 87]
+units: km mi
+typed: 0.142
+shows: "0.088235"
+
+[unit 88]
+units: km mi
+typed: 9.26
+shows: "5.753897"
+
+[unit 89]
+units: km mi
+typed: 50.0
+shows: "31.068555"
+
+[unit 90]
+units: km ft
+typed: 96.698
+shows: "317250.64"
+
+[unit 91]
+units: km ft
+typed: 269.0
+shows: "882545.93"
+
+[unit 92]
+units: km ft
+typed: 0.8
+shows: "2624.6719"
+
+[unit 93]
+units: km ft
+typed: 39.96
+shows: "131102.35"
+
+[unit 94]
+units: km ft
+typed: 56.6
+shows: "185695.53"
+
+[unit 95]
+units: km ft
+typed: 1178.0
+shows: "3864829.3"
+
+[unit 96]
+units: km in
+typed: 192.0
+shows: "7559055.1"
+
+[unit 97]
+units: km in
+typed: 1.5
+shows: "59055.118"
+
+[unit 98]
+units: km in
+typed: 0.0
+shows: "0.000000"
+
+[unit 99]
+units: km in
+typed: 51.4
+shows: "2023622.1"
+
+[unit 100]
+units: km in
+typed: 80.0
+shows: "3149606.2"
+
+[unit 101]
+units: km in
+typed: 0.6
+shows: "23622.048"
+
+[unit 102]
+units: m km
+typed: 5157.7
+shows: "5.157700"
+
+[unit 103]
+units: m km
+typed: 0.9
+shows: "0.000900"
+
+[unit 104]
+units: m km
+typed: 21.869
+shows: "0.021869"
+
+[unit 105]
+units: m km
+typed: 158.0
+shows: "0.158000"
+
+[unit 106]
+units: m km
+typed: 19.9
+shows: "0.019900"
+
+[unit 107]
+units: m km
+typed: 11.6
+shows: "0.011600"
+
+[unit 108]
+units: m cm
+typed: 60.742
+shows: "6074.2000"
+
+[unit 109]
+units: m cm
+typed: 5.3
+shows: "530.00001"
+
+[unit 110]
+units: m cm
+typed: 9.01
+shows: "901.00002"
+
+[unit 111]
+units: m cm
+typed: 46.5
+shows: "4650.0000"
+
+[unit 112]
+units: m cm
+typed: 7887.0
+shows: "788700.00"
+
+[unit 113]
+units: m cm
+typed: 2.0
+shows: "200.00000"
+
+[unit 114]
+units: m mi
+typed: 18694.96
+shows: "11.616508"
+
+[unit 115]
+units: m mi
+typed: 28.1
+shows: "0.017461"
+
+[unit 116]
+units: m mi
+typed: 58504.83
+shows: "36.353209"
+
+[unit 117]
+units: m mi
+typed: 12001.67
+shows: "7.457491"
+
+[unit 118]
+units: m mi
+typed: 235.5
+shows: "0.146333"
+
+[unit 119]
+units: m mi
+typed: 0.46
+shows: "0.000286"
+
+[unit 120]
+units: m ft
+typed: 216.2
+shows: "709.31757"
+
+[unit 121]
+units: m ft
+typed: 262.43
+shows: "860.99079"
+
+[unit 122]
+units: m ft
+typed: 1051.6
+shows: "3450.1311"
+
+[unit 123]
+units: m ft
+typed: 0.41
+shows: "1.345144"
+
+[unit 124]
+units: m ft
+typed: 0.379
+shows: "1.243438"
+
+[unit 125]
+units: m ft
+typed: 1.0
+shows: "3.280840"
+
+[unit 126]
+units: m in
+typed: 3586.5
+shows: "141200.78"
+
+[unit 127]
+units: m in
+typed: 751.0
+shows: "29566.929"
+
+[unit 128]
+units: m in
+typed: 109.59
+shows: "4314.5667"
+
+[unit 129]
+units: m in
+typed: 338.0
+shows: "13307.086"
+
+[unit 130]
+units: m in
+typed: 5.57
+shows: "219.29134"
+
+[unit 131]
+units: m in
+typed: 0.93
+shows: "36.614174"
+
+[unit 132]
+units: cm km
+typed: 0.238
+shows: "0.000002"
+
+[unit 133]
+units: cm km
+typed: 15811.07
+shows: "0.158111"
+
+[unit 134]
+units: cm km
+typed: 31.0
+shows: "0.000310"
+
+[unit 135]
+units: cm km
+typed: 0.2
+shows: "0.000002"
+
+[unit 136]
+units: cm km
+typed: 0.0
+shows: "0.000000"
+
+[unit 137]
+units: cm km
+typed: 0.37
+shows: "0.000004"
+
+[unit 138]
+units: cm m
+typed: 7.76
+shows: "0.077600"
+
+[unit 139]
+units: cm m
+typed: 440.0
+shows: "4.400000"
+
+[unit 140]
+units: cm m
+typed: 35356.05
+shows: "353.56050"
+
+[unit 141]
+units: cm m
+typed: 443.317
+shows: "4.433170"
+
+[unit 142]
+units: cm m
+typed: 36.0
+shows: "0.360000"
+
+[unit 143]
+units: cm m
+typed: 1314.56
+shows: "13.145601"
+
+[unit 144]
+units: cm mi
+typed: 21.59
+shows: "0.000134"
+
+[unit 145]
+units: cm mi
+typed: 0.222
+shows: "0.000001"
+
+[unit 146]
+units: cm mi
+typed: 18642.52
+shows: "0.115839"
+
+[unit 147]
+units: cm mi
+typed: 1485.26
+shows: "0.009229"
+
+[unit 148]
+units: cm mi
+typed: 2305.0
+shows: "0.014323"
+
+[unit 149]
+units: cm mi
+typed: 6.049
+shows: "0.000038"
+
+[unit 150]
+units: cm ft
+typed: 8.0
+shows: "0.262467"
+
+[unit 151]
+units: cm ft
+typed: 179.04
+shows: "5.874016"
+
+[unit 152]
+units: cm ft
+typed: 2.0
+shows: "0.065617"
+
+[unit 153]
+units: cm ft
+typed: 2138.0
+shows: "70.144357"
+
+[unit 154]
+units: cm ft
+typed: 1.0
+shows: "0.032808"
+
+[unit 155]
+units: cm ft
+typed: 0.5
+shows: "0.016404"
+
+[unit 156]
+units: cm in
+typed: 136.62
+shows: "53.787400"
+
+[unit 157]
+units: cm in
+typed: 0.1
+shows: "0.039370"
+
+[unit 158]
+units: cm in
+typed: 13.672
+shows: "5.382677"
+
+[unit 159]
+units: cm in
+typed: 18.327
+shows: "7.215354"
+
+[unit 160]
+units: cm in
+typed: 945.3
+shows: "372.16535"
+
+[unit 161]
+units: cm in
+typed: 1.0
+shows: "0.393701"
+
+[unit 162]
+units: mi km
+typed: 931.915
+shows: "1499.7717"
+
+[unit 163]
+units: mi km
+typed: 21621.0
+shows: "34795.626"
+
+[unit 164]
+units: mi km
+typed: 2.0
+shows: "3.218688"
+
+[unit 165]
+units: mi km
+typed: 4.581
+shows: "7.372405"
+
+[unit 166]
+units: mi km
+typed: 32.16
+shows: "51.756503"
+
+[unit 167]
+units: mi km
+typed: 1.0
+shows: "1.609344"
+
+[unit 168]
+units: mi m
+typed: 10897.0
+shows: "17537021."
+
+[unit 169]
+units: mi m
+typed: 796.67
+shows: "1282116.0"
+
+[unit 170]
+units: mi m
+typed: 11.07
+shows: "17815.437"
+
+[unit 171]
+units: mi m
+typed: 0.0
+shows: "0.000000"
+
+[unit 172]
+units: mi m
+typed: 585.0
+shows: "941466.24"
+
+[unit 173]
+units: mi m
+typed: 66.6
+shows: "107182.30"
+
+[unit 174]
+units: mi cm
+typed: 1188.1
+shows: "191206156"
+
+[unit 175]
+units: mi cm
+typed: 36591.289
+shows: "588879715"
+
+[unit 176]
+units: mi cm
+typed: 1752.34
+shows: "282011780"
+
+[unit 177]
+units: mi cm
+typed: 50815.9
+shows: "817802612"
+
+[unit 178]
+units: mi cm
+typed: 234.18
+shows: "37687616."
+
+[unit 179]
+units: mi cm
+typed: 11.5
+shows: "1850745.6"
+
+[unit 180]
+units: mi ft
+typed: 17.716
+shows: "93540.477"
+
+[unit 181]
+units: mi ft
+typed: 663.848
+shows: "3505117.5"
+
+[unit 182]
+units: mi ft
+typed: 24106.47
+shows: "127282165"
+
+[unit 183]
+units: mi ft
+typed: 1.341
+shows: "7080.4797"
+
+[unit 184]
+units: mi ft
+typed: 1.0
+shows: "5280.0000"
+
+[unit 185]
+units: mi ft
+typed: 50426.001
+shows: "266249280"
+
+[unit 186]
+units: mi in
+typed: 5918.3
+shows: "374983475"
+
+[unit 187]
+units: mi in
+typed: 0.32
+shows: "20275.199"
+
+[unit 188]
+units: mi in
+typed: 190.7
+shows: "12082751."
+
+[unit 189]
+units: mi in
+typed: 1.0
+shows: "63360.000"
+
+[unit 190]
+units: mi in
+typed: 98371.0
+shows: "623278656"
+
+[unit 191]
+units: mi in
+typed: 158.67
+shows: "10053331."
+
+[unit 192]
+units: ft km
+typed: 272.757
+shows: "0.083136"
+
+[unit 193]
+units: ft km
+typed: 19.2
+shows: "0.005852"
+
+[unit 194]
+units: ft km
+typed: 61796.0
+shows: "18.835421"
+
+[unit 195]
+units: ft km
+typed: 0.326
+shows: "0.000099"
+
+[unit 196]
+units: ft km
+typed: 10.04
+shows: "0.003060"
+
+[unit 197]
+units: ft km
+typed: 7.3
+shows: "0.002225"
+
+[unit 198]
+units: ft m
+typed: 0.94
+shows: "0.286512"
+
+[unit 199]
+units: ft m
+typed: 5.91
+shows: "1.801368"
+
+[unit 200]
+units: ft m
+typed: 13.91
+shows: "4.239768"
+
+[unit 201]
+units: ft m
+typed: 1.0
+shows: "0.304800"
+
+[unit 202]
+units: ft m
+typed: 12129.818
+shows: "3697.1686"
+
+[unit 203]
+units: ft m
+typed: 43182.11
+shows: "13161.906"
+
+[unit 204]
+units: ft cm
+typed: 7460.5
+shows: "227396.04"
+
+[unit 205]
+units: ft cm
+typed: 2147.0
+shows: "65440.560"
+
+[unit 206]
+units: ft cm
+typed: 1.2
+shows: "36.576001"
+
+[unit 207]
+units: ft cm
+typed: 1.0
+shows: "30.480000"
+
+[unit 208]
+units: ft cm
+typed: 123.0
+shows: "3749.0400"
+
+[unit 209]
+units: ft cm
+typed: 11258.0
+shows: "343143.84"
+
+[unit 210]
+units: ft mi
+typed: 16.1
+shows: "0.003049"
+
+[unit 211]
+units: ft mi
+typed: 155.9
+shows: "0.029527"
+
+[unit 212]
+units: ft mi
+typed: 0.57
+shows: "0.000108"
+
+[unit 213]
+units: ft mi
+typed: 81.0
+shows: "0.015341"
+
+[unit 214]
+units: ft mi
+typed: 19.37
+shows: "0.003669"
+
+[unit 215]
+units: ft mi
+typed: 767.84
+shows: "0.145424"
+
+[unit 216]
+units: ft in
+typed: 70.192
+shows: "842.30401"
+
+[unit 217]
+units: ft in
+typed: 0.5
+shows: "6.000000"
+
+[unit 218]
+units: ft in
+typed: 9372.576
+shows: "112470.91"
+
+[unit 219]
+units: ft in
+typed: 32072.26
+shows: "384867.11"
+
+[unit 220]
+units: ft in
+typed: 0.0
+shows: "0.000000"
+
+[unit 221]
+units: ft in
+typed: 7087.85
+shows: "85054.201"
+
+[unit 222]
+units: in km
+typed: 3.9
+shows: "0.000099"
+
+[unit 223]
+units: in km
+typed: 1.023
+shows: "0.000026"
+
+[unit 224]
+units: in km
+typed: 109.05
+shows: "0.002770"
+
+[unit 225]
+units: in km
+typed: 8.633
+shows: "0.000219"
+
+[unit 226]
+units: in km
+typed: 26.2
+shows: "0.000665"
+
+[unit 227]
+units: in km
+typed: 1.51
+shows: "0.000038"
+
+[unit 228]
+units: in m
+typed: 2.09
+shows: "0.053086"
+
+[unit 229]
+units: in m
+typed: 3572.33
+shows: "90.737184"
+
+[unit 230]
+units: in m
+typed: 28.721
+shows: "0.729513"
+
+[unit 231]
+units: in m
+typed: 1.893
+shows: "0.048082"
+
+[unit 232]
+units: in m
+typed: 2871.9
+shows: "72.946258"
+
+[unit 233]
+units: in m
+typed: 38.71
+shows: "0.983234"
+
+[unit 234]
+units: in cm
+typed: 10324.68
+shows: "26224.686"
+
+[unit 235]
+units: in cm
+typed: 3.969
+shows: "10.081260"
+
+[unit 236]
+units: in cm
+typed: 3.82
+shows: "9.702800"
+
+[unit 237]
+units: in cm
+typed: 2.5
+shows: "6.350000"
+
+[unit 238]
+units: in cm
+typed: 233.0
+shows: "591.82000"
+
+[unit 239]
+units: in cm
+typed: 4.05
+shows: "10.287000"
+
+[unit 240]
+units: in mi
+typed: 629.726
+shows: "0.009939"
+
+[unit 241]
+units: in mi
+typed: 0.13
+shows: "0.000002"
+
+[unit 242]
+units: in mi
+typed: 1108.41
+shows: "0.017494"
+
+[unit 243]
+units: in mi
+typed: 0.372
+shows: "0.000006"
+
+[unit 244]
+units: in mi
+typed: 28265.1
+shows: "0.446103"
+
+[unit 245]
+units: in mi
+typed: 35.21
+shows: "0.000556"
+
+[unit 246]
+units: in ft
+typed: 0.229
+shows: "0.019083"
+
+[unit 247]
+units: in ft
+typed: 2221.0
+shows: "185.08333"
+
+[unit 248]
+units: in ft
+typed: 4.0
+shows: "0.333333"
+
+[unit 249]
+units: in ft
+typed: 0.608
+shows: "0.050667"
+
+[unit 250]
+units: in ft
+typed: 9943.32
+shows: "828.61002"
+
+[unit 251]
+units: in ft
+typed: 12822.934
+shows: "1068.5777"
+
+[unit 252]
+units: deg rad
+typed: 11.0
+shows: "0.191986"
+
+[unit 253]
+units: deg rad
+typed: 3496.0
+shows: "61.016711"
+
+[unit 254]
+units: deg rad
+typed: 920.58
+shows: "16.067152"
+
+[unit 255]
+units: deg rad
+typed: 9.1
+shows: "0.158825"
+
+[unit 256]
+units: deg rad
+typed: 5552.24
+shows: "96.904873"
+
+[unit 257]
+units: deg rad
+typed: 545.7
+shows: "9.524262"
+
+[unit 258]
+units: rad deg
+typed: 0.3
+shows: "17.188735"
+
+[unit 259]
+units: rad deg
+typed: 171.0
+shows: "9797.5782"
+
+[unit 260]
+units: rad deg
+typed: 78617.3
+shows: "4504439.3"
+
+[unit 261]
+units: rad deg
+typed: 9.5
+shows: "544.30990"
+
+[unit 262]
+units: rad deg
+typed: 45554.9
+shows: "2610103.4"
+
+[unit 263]
+units: rad deg
+typed: 433.0
+shows: "24809.072"
+
+[unit 264]
+units: DEC HEX
+typed: 0
+shows: ""
+
+[unit 265]
+units: C F
+typed: 0
+shows: "32.000"
+
+[unit 266]
+units: K C
+typed: 0
+shows: "-273.150"
+
+[unit 267]
+units: cm km
+typed: 1
+shows: "0.000010"
+
+[unit 268]
+units: F C
+typed: -500
+shows: "-295.556"

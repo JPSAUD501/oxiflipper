@@ -25,6 +25,7 @@ mod dooya;
 mod elplast;
 mod faac_slh;
 mod feron;
+mod fixed;
 mod gang_qi;
 mod gate_tx;
 mod hay21;
@@ -52,11 +53,13 @@ mod nero_radio;
 mod nero_sketch;
 mod nice_flo;
 mod nice_flor_s;
+mod pairs;
 mod phoenix_v2;
 mod power_smart;
 pub(crate) mod princeton;
 mod revers_rb2;
 mod roger;
+mod rolling;
 mod scher_khan;
 mod security_plus_1;
 mod security_plus_2;
@@ -98,8 +101,9 @@ pub(crate) trait Kind {
         remote::next(counter, press.step)
     }
 
-    /// Whether this button does not open anything, but shows the remote to a receiver. Then the counter does not move.
-    fn is_teaching(_button: u8, _secret: &Secret) -> bool {
+    /// Whether the counter does not move when this key sends this button, which shows the remote to a receiver and opens
+    /// nothing.
+    fn keeps_counter(_button: u8, _key: Key, _secret: &Secret) -> bool {
         false
     }
 
@@ -128,6 +132,11 @@ pub(crate) trait Kind {
         *code
     }
 
+    /// The code without what changes in it while a button is held, to know which ones come from one press.
+    fn of_press(code: &Code) -> Code {
+        *code
+    }
+
     fn frame(_code: &Code, _secret: &Secret) -> Result<Self::Frame, Refused> {
         Err(Refused::CannotBeSent)
     }
@@ -141,21 +150,11 @@ pub(crate) trait Kind {
 /// Hears one protocol.
 pub(crate) trait Listener: Default {
     /// A code, when this pulse ends one. After it, the listener is as after a [`reset`](Self::reset), unless there is
-    /// something about this code that it has to remember.
+    /// something about this code that it has to remember, or its last pulse is the start of the next one too.
     fn hear(&mut self, pulse: Pulse) -> Option<Code>;
 
     fn reset(&mut self) {
         *self = Self::default();
-    }
-}
-
-/// Hears nothing.
-#[derive(Clone, Copy, Default, Debug)]
-pub(crate) struct Deaf;
-
-impl Listener for Deaf {
-    fn hear(&mut self, _pulse: Pulse) -> Option<Code> {
-        None
     }
 }
 
@@ -269,9 +268,9 @@ macro_rules! protocols {
             }
         }
 
-        pub(crate) fn is_teaching(protocol: Protocol, button: u8, secret: &Secret) -> bool {
+        pub(crate) fn keeps_counter(protocol: Protocol, button: u8, key: Key, secret: &Secret) -> bool {
             match protocol {
-                $(Protocol::$Name => $file::$Name::is_teaching(button, secret),)+
+                $(Protocol::$Name => $file::$Name::keeps_counter(button, key, secret),)+
             }
         }
 
@@ -302,6 +301,12 @@ macro_rules! protocols {
         pub(crate) fn after(code: &Code) -> Code {
             match code.protocol() {
                 $(Protocol::$Name => $file::$Name::after(code),)+
+            }
+        }
+
+        pub(crate) fn of_press(code: &Code) -> Code {
+            match code.protocol() {
+                $(Protocol::$Name => $file::$Name::of_press(code),)+
             }
         }
 

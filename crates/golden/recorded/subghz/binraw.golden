@@ -1,0 +1,74 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[acurite_592txr]
+heard: nothing
+
+[bett_raw]
+heard: "Protocol: BinRAW\nBit: 2\nTE: 101\nBit_RAW: 2\nData_RAW: 00\n"
+text: "BinRAW 2bit\r\nKey:00\r\nTe:101us\r\n"
+round: -40400
+rounds: 1
+
+[came_raw]
+heard: "Protocol: BinRAW\nBit: 105\nTE: 337\nBit_RAW: 105\nData_RAW: 00 00 00 00 00 00 00 00 00 16 CB 6D 96 4B\n"
+text: "BinRAW 105bit\r\nKey:0000000000000000000000000000\r\nTe:337us\r\n"
+round: -22916 337 -337 674 -674 / 01232341(23)4 4123414123
+rounds: 200
+
+[dickert_raw]
+heard: "Protocol: BinRAW\nBit: 219\nTE: 410\nBit_RAW: 219\nData_RAW: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 16 D9 65 96 59 65 96 49 64 96 59 6D 96 59\n"
+text: "BinRAW 219bit\r\nKey:00000000000000000000000000000000000000000000000000000000\r\nTe:410us\r\n"
+round: -45100 410 -410 820 -820 / 012323(2341)8 4141234141(4123)3 23(2341)3
+rounds: 200
+
+[dooya_raw]
+heard: nothing
+
+[linear_delta3_raw]
+heard: "Protocol: BinRAW\nBit: 129\nTE: 502\nBit_RAW: 129\nData_RAW: 00 00 00 00 00 00 00 00 00 08 08 0F 08 0F 0F 0F 0F\n"
+text: "BinRAW 129bit\r\nKey:0000000000000000000000000000000000\r\nTe:502us\r\n"
+round: -34638 502 -3514 2008 -2008 / 0121234123434343
+rounds: 200
+
+[magellan_raw]
+heard: nothing
+
+[mastercode_raw]
+heard: "Protocol: BinRAW\nBit: 121\nTE: 1058\nBit_RAW: 121\nData_RAW: 00 00 03 4D A6 DB 6D 24 92 49 24 DB 69 24 92 69\n"
+text: "BinRAW 121bit\r\nKey:00000000000000000000000000000000\r\nTe:1058us\r\n"
+round: -15870 2116 -1058 1058 -2116 / 01234121234(12)6 (34)11 (12)4 (34)7 12343
+rounds: 200
+
+[megacode_raw]
+heard: nothing
+
+[nice_flo_raw]
+heard: "Protocol: BinRAW\nBit: 109\nTE: 695\nBit_RAW: 109\nData_RAW: 00 00 00 00 01 65 92 5B 6D 96 5B 24 B6 5B\n"
+text: "BinRAW 109bit\r\nKey:0000000000000000000000000000\r\nTe:695us\r\n"
+round: -25020 695 -695 1390 -1390 / 01234123414141(23)5 41234123234141412323412323
+rounds: 200
+
+[phoenix_v2_raw]
+heard: nothing
+
+[power_smart_raw]
+heard: nothing
+
+[princeton_raw]
+heard: "Protocol: BinRAW\nBit: 127\nTE: 554\nBit_RAW: 127\nData_RAW: 00 00 00 01 1D DD DD 11 1D 1D 1D DD DD 11 11 11\n"
+text: "BinRAW 127bit\r\nKey:00000000000000000000000000000000\r\nTe:554us\r\n"
+round: -16620 554 -1662 1662 -554 / 012(34)5 1212(1234)3 (34)4 (12)6 1
+rounds: 200
+
+[smc5326_raw]
+heard: "Protocol: BinRAW\nBit: 128\nTE: 317\nBit_RAW: 128\nData_RAW: 00 00 00 74 77 77 74 74 74 74 74 74 77 74 74 77\n"
+text: "BinRAW 128bit\r\nKey:00000000000000000000000000000000\r\nTe:317us\r\n"
+round: -7925 951 -317 317 -951 / 01234(12)5 (3412)6 1212341234121
+rounds: 200
+
+[vauno_en8822c_raw]
+heard: "Protocol: BinRAW\nBit: 205\nTE: 489\nBit_RAW: 205\nData_RAW: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n"
+text: "BinRAW 205bit\r\nKey:0000000000000000000000000000000000000000000000000000\r\nTe:489us\r\n"
+round: -20049000
+rounds: 1
