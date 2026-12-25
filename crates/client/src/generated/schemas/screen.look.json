@@ -2,6 +2,8 @@
   "name": "screen.look",
   "description": "Reads the screen as data.",
   "effect": "READS",
+  "isPlanned": true,
+  "tool": "look",
   "inputSchema": {
     "type": "object",
     "properties": {
