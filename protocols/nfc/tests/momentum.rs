@@ -142,9 +142,7 @@ fn ours(name: &str) -> Option<(&'static [&'static str], Result<(), Trouble>)> {
         }
         "type B, nobody there" => (&["0500083973"; 2], Err(Trouble::Gone)),
         // There can be several, so it asks them to take turns, and then all of them once more.
-        "type B, broken" => {
-            (&["05000A2B50", "1554B7", "25D786", "355696", "off", "0500083973", "0500083973"], Err(Trouble::Gone))
-        }
+        "type B, broken" => (&["050009B062", "1554B7", "0500083973", "0500083973", "0500083973"], Err(Trouble::Gone)),
         // The standard has a longer answer too.
         "type B with 13 bytes" => (&["1D1122334400080100DB35", "off", "0500083973", "0500083973"], Err(Trouble::Gone)),
         "type B that is not chosen" | "type B that takes another number" => {

@@ -3,7 +3,7 @@
 //! Our reader and our card with each other, through air that loses and damages what they say. That they agree proves
 //! nothing about other cards: `momentum.rs` is for that.
 
-use oxiflipper_nfc::air::{Harm, meet};
+use oxiflipper_nfc::air::{Habits, Harm, Turns, meet};
 use oxiflipper_nfc::apdu::{Command, Status, answer};
 use oxiflipper_nfc::blocks::{Answering, Application, Asking, Ats, Introduced, Message, Next, Talk, Work};
 use oxiflipper_nfc::{
@@ -206,11 +206,12 @@ struct Waking {
     times: usize,
     steps: usize,
     chosen: usize,
+    trouble: Option<Trouble>,
 }
 
 impl Waking {
     fn new(turns_off: bool, times: usize) -> Self {
-        Self { turns_off, times, steps: 0, chosen: 0 }
+        Self { turns_off, times, steps: 0, chosen: 0, trouble: None }
     }
 }
 
@@ -221,7 +222,9 @@ impl Talk for Waking {
 
     fn ask(&mut self, command: &mut Message) -> Next {
         self.steps += 1;
-        if self.steps > 2 * self.times + 1 {
+        if let Some(trouble) = self.trouble {
+            Next::Fail(trouble)
+        } else if self.steps > 2 * self.times + 1 {
             Next::Over
         } else if self.steps.is_multiple_of(2) {
             Next::Wake { turns_off: self.turns_off }
@@ -232,7 +235,10 @@ impl Talk for Waking {
     }
 
     fn told(&mut self, answer: Result<&[u8], Trouble>) {
-        assert_eq!(answer, Ok(&[0][..]));
+        match answer {
+            Ok(answer) => assert_eq!(answer, [0]),
+            Err(trouble) => self.trouble = Some(trouble),
+        }
     }
 }
 
@@ -322,34 +328,60 @@ impl Tag for Echo {
     }
 }
 
+/// How a reading of several cards ended.
+#[derive(Debug)]
+struct Outcome {
+    result: Result<(), Trouble>,
+    /// Whether the card at the end is the one that was chosen first. That one can have a new number when `renews` is true.
+    is_same: bool,
+    frames: usize,
+}
+
+/// `harm` gets the number of the frame. The late cards come when the first one was chosen.
+fn read<C: Choosing, D: Dialog<C::Identity>>(
+    renews: bool,
+    dialog: D,
+    mut cards: Vec<Box<dyn Card>>,
+    mut late: Vec<Box<dyn Card>>,
+    mut harm: impl FnMut(usize) -> Harm,
+) -> Outcome {
+    let mut reader = Session::<C, D>::new(dialog);
+    let mut frames = 0;
+    let mut first = None;
+    loop {
+        let mut field: Vec<(_, &mut dyn Card)> = Vec::new();
+        for card in &mut cards {
+            field.push((C::TECHNOLOGY, card.as_mut()));
+        }
+        let harm = |_: &Frame| {
+            frames += 1;
+            harm(frames)
+        };
+        if meet(&mut reader, &mut field, harm, 1) {
+            break;
+        }
+        if first.is_none() && reader.identity().is_some() {
+            first = reader.identity().cloned();
+            cards.append(&mut late);
+        }
+    }
+    let is_same = first.zip(reader.identity()).is_some_and(|(first, last)| C::is_same(&first, last, renews));
+    Outcome { result: reader.result().expect("it is over"), is_same, frames }
+}
+
 /// Loses and breaks each frame of a conversation, one at a time. All of them have to end well, and with the card that was
-/// chosen first. That one can have a new number when `renews` is true.
+/// chosen first.
 fn survives_each_lost_frame<C: Choosing, D: Dialog<C::Identity>>(
     renews: bool,
     dialog: impl Fn() -> D,
     cards: impl Fn() -> Vec<Box<dyn Card>>,
 ) {
     let talk = |harmed: Option<(usize, Harm)>| {
-        let mut cards = cards();
-        let mut field: Vec<(_, &mut dyn Card)> = Vec::new();
-        for card in &mut cards {
-            field.push((C::TECHNOLOGY, card.as_mut()));
-        }
-        let what = format!("{} cards of {:?}: {harmed:?}", field.len(), C::TECHNOLOGY);
-        let mut reader = Session::<C, D>::new(dialog());
-        let mut count = 0;
-        let mut harm = |_: &Frame| {
-            count += 1;
-            harmed.filter(|(at, _)| *at == count).map_or(Harm::None, |(_, harm)| harm)
-        };
-        let mut first = None;
-        while !meet(&mut reader, &mut field, &mut harm, 1) {
-            first = first.or(reader.identity().cloned());
-        }
-        assert_eq!(reader.result(), Some(Ok(())), "{what}");
-        let (first, last) = (first.expect("a card"), reader.identity().expect("a card"));
-        assert!(C::is_same(&first, last, renews), "{what}: {first:?}, and then {last:?}");
-        count
+        let harm = |frame| harmed.filter(|(at, _)| *at == frame).map_or(Harm::None, |(_, harm)| harm);
+        let outcome = read::<C, D>(renews, dialog(), cards(), Vec::new(), harm);
+        let is_right = outcome.result == Ok(()) && outcome.is_same;
+        assert!(is_right, "{} cards of {:?}, {harmed:?}: {outcome:?}", cards().len(), C::TECHNOLOGY);
+        outcome.frames
     };
     let frames = talk(None);
     for at in 1..=frames {
@@ -409,43 +441,242 @@ fn card_b_with(identity: b::Identity) -> b::Chip<Answering<Turning>> {
     b::Chip::new(identity, Answering::new(Ats::default(), Turning::default()))
 }
 
-/// Has another number each time that it gets a field.
-struct Renewing<C> {
-    card: C,
-    make: fn(u8) -> C,
-    times: u8,
+/// Makes up another number from time to time.
+struct Renewing {
+    card: Box<dyn Card>,
+    make: Box<dyn Fn(u32) -> Box<dyn Card>>,
+    times: u32,
+    number: Number,
+    is_asleep: bool,
 }
 
-impl<C: Card + 'static> Renewing<C> {
-    fn boxed(make: fn(u8) -> C) -> Box<dyn Card> {
-        Box::new(Self { card: make(0), make, times: 0 })
+impl Renewing {
+    fn boxed(number: Number, make: impl Fn(u32) -> Box<dyn Card> + 'static) -> Box<dyn Card> {
+        Box::new(Self { card: make(0), make: Box::new(make), times: 0, number, is_asleep: false })
+    }
+
+    fn renew(&mut self, times: u32) {
+        self.times = times;
+        self.card = (self.make)(times);
+        self.is_asleep = false;
     }
 }
 
-impl<C: Card> Card for Renewing<C> {
+impl Card for Renewing {
     fn heard(&mut self, frame: &Frame) -> Reply<'_> {
-        self.card.heard(frame)
+        let is_woken = self.is_asleep && matches!(*frame.bytes(), [0x05, _, 0x08, _, _]);
+        if is_woken && matches!(self.number, Number::RenewsWhenWoken | Number::RenewsOnlyWhenWoken) {
+            self.renew(self.times + 1);
+        }
+        let reply = self.card.heard(frame);
+        self.is_asleep |= matches!(reply, Reply::Sleep | Reply::Send { is_last: true, .. });
+        reply
     }
 
     fn field_lost(&mut self) {
-        self.times += 1;
-        self.card = (self.make)(self.times);
+        self.renew(if self.number == Number::RenewsOnlyWhenWoken { 0 } else { self.times + 1 });
     }
 }
 
 /// A phone has another number each time, and is the same one all the same, also next to a card of another kind.
 #[test]
 fn a_number_that_is_made_up_can_change() {
-    let phone = || Renewing::boxed(|times| card_with(a::Uid::Four([8, 1, 2, times])));
-    let passport = || Renewing::boxed(|times| card_b_with(b::Identity { uid: [times, 1, 2, 3], ..NUMBER_B }));
-    let other = b::Identity { uid: [9; 4], application: [9; 4], ..NUMBER_B };
+    let phone = || Renewing::boxed(Number::Renews, |times| Box::new(card_with(a::Uid::Four([8, 1, 2, times as u8]))));
     for turns_off in [false, true] {
         let waking = || Asking::new(Waking::new(turns_off, 5));
         survives_each_lost_frame::<a::Choosing, _>(true, waking, || vec![phone()]);
         survives_each_lost_frame::<a::Choosing, _>(true, waking, || vec![phone(), Box::new(card_with(NUMBER.uid))]);
-        survives_each_lost_frame::<b::Choosing, _>(true, waking, || vec![passport()]);
-        survives_each_lost_frame::<b::Choosing, _>(true, waking, || vec![passport(), Box::new(card_b_with(other))]);
     }
+}
+
+/// What the number of a card does.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Number {
+    Stays,
+    /// It is a new one with each field.
+    Renews,
+    /// And also each time that the card wakes. In type B, the standard had it so in 2001.
+    RenewsWhenWoken,
+    /// It is the first one again with each field.
+    RenewsOnlyWhenWoken,
+}
+
+const TURNS: [Turns; 3] = [Turns::Any, Turns::First, Turns::None];
+const CHANGES: [Number; 3] = [Number::Stays, Number::Renews, Number::RenewsWhenWoken];
+
+/// A card of one of the kinds that the standard has. Those with the same application are of one kind for a reader.
+fn kind_of_b(turns: Turns, number: Number, application: u8, seed: u32) -> Box<dyn Card> {
+    let make = move |times: u32| {
+        let number = (seed << 16 | u32::from(application) << 8 | times).wrapping_mul(0x9E37_79B9);
+        let identity = b::Identity { uid: number.to_be_bytes(), application: [application; 4], ..NUMBER_B };
+        Box::new(Habits::new(card_b_with(identity), turns, seed % 2 == 1)) as Box<dyn Card>
+    };
+    match number {
+        Number::Stays => make(0),
+        _ => Renewing::boxed(number, make),
+    }
+}
+
+#[test]
+fn every_kind_of_type_b_is_read_alone() {
+    let only_when_woken = [false, true].map(|turns_off| (Turns::Any, Number::RenewsOnlyWhenWoken, turns_off));
+    for (turns, number, turns_off) in kinds().chain(only_when_woken) {
+        for seed in 0..20 {
+            let waking = || Asking::new(Waking::new(turns_off, 3));
+            let renews = number != Number::Stays;
+            let card = || vec![kind_of_b(turns, number, 5, seed)];
+            survives_each_lost_frame::<b::Choosing, _>(renews, waking, card);
+        }
+    }
+}
+
+/// Next to any other card. Two that take no turns are left out: no reader can choose one of them.
+#[test]
+fn every_kind_of_type_b_is_read_next_to_another() {
+    for (turns, number, turns_off) in kinds() {
+        for other in TURNS.into_iter().filter(|other| (turns, *other) != (Turns::None, Turns::None)) {
+            // One that has a new number is only told from another card when that is of another kind.
+            for application in if number == Number::Stays { &[5, 9][..] } else { &[9] } {
+                for seed in 0..5 {
+                    let waking = || Asking::new(Waking::new(turns_off, 3));
+                    let cards = || {
+                        let other = kind_of_b(other, Number::Stays, *application, seed + 100);
+                        vec![kind_of_b(turns, number, 5, seed), other]
+                    };
+                    survives_each_lost_frame::<b::Choosing, _>(number != Number::Stays, waking, cards);
+                }
+            }
+        }
+    }
+}
+
+/// Two that take no turns and differ only in their number. The reader knows the one that was there first.
+#[test]
+fn a_known_number_needs_no_turns() {
+    for (seed, turns_off) in (0..50).flat_map(|seed| [(seed, false), (seed, true)]) {
+        let card = |seed| vec![kind_of_b(Turns::None, Number::Stays, 5, seed)];
+        let dialog = Asking::new(Waking::new(turns_off, 3));
+        let outcome = read::<b::Choosing, _>(false, dialog, card(seed), card(seed + 100), |_| Harm::None);
+        assert!(outcome.result == Ok(()) && outcome.is_same, "{seed}: {outcome:?}");
+    }
+}
+
+fn kinds() -> impl Iterator<Item = (Turns, Number, bool)> {
+    let numbers = |turns| CHANGES.into_iter().map(move |number| (turns, number));
+    TURNS.into_iter().flat_map(numbers).flat_map(|(turns, number)| [(turns, number, false), (turns, number, true)])
+}
+
+/// A small source of chance, so that everybody who counts gets the same numbers.
+struct Chance(u32);
+
+impl Chance {
+    fn below(&mut self, end: u32) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 17;
+        self.0 ^= self.0 << 5;
+        self.0 % end
+    }
+}
+
+/// What somebody has in a wallet: how many cards, and what each of them is.
+#[derive(Clone, Copy)]
+struct Wallet {
+    count: u32,
+    seed: u32,
+    turns_off: bool,
+    times: usize,
+}
+
+impl Wallet {
+    fn new(chance: &mut Chance) -> Self {
+        Self {
+            count: 1 + chance.below(3),
+            seed: 1 + chance.below(1 << 14),
+            turns_off: chance.below(2) == 0,
+            times: 1 + chance.below(5) as usize,
+        }
+    }
+
+    /// Phones have a new number each time, and nobody can tell two of them apart. So there is one at most.
+    fn cards_a(self) -> Vec<Box<dyn Card>> {
+        let mut chance = Chance(self.seed);
+        let mut card = |at| -> Box<dyn Card> {
+            let seed = chance.below(1 << 24);
+            if at == 0 && chance.below(2) == 0 {
+                return Renewing::boxed(Number::Renews, move |times| {
+                    let [_, a, b, c] = seed.wrapping_add(times).wrapping_mul(0x9E37_79B9).to_be_bytes();
+                    Box::new(card_with(a::Uid::Four([8, a, b, c])))
+                });
+            }
+            // The first byte differs in few bits, and is not the one of a phone. No byte is 88, which means that there is more.
+            let mut uid = [0x04 | (chance.below(4) << 4) as u8; 10];
+            uid[1..].fill_with(|| chance.below(0x88) as u8);
+            let length = [4, 7, 10][chance.below(3) as usize];
+            Box::new(card_with(a::Uid::new(&uid[..length]).expect("a length that there is")))
+        };
+        (0..self.count).map(&mut card).collect()
+    }
+
+    /// Those that keep their number are all of one kind for the reader, and only those that make one up are not. One at
+    /// most takes no turns.
+    fn cards_b(self) -> Vec<Box<dyn Card>> {
+        let mut chance = Chance(self.seed);
+        let mut card = |at: u32| {
+            let turns = TURNS[chance.below(if at == 0 { 3 } else { 2 }) as usize];
+            let number = CHANGES[chance.below(3) as usize];
+            let application = if number == Number::Stays { 5 } else { 10 + at as u8 };
+            kind_of_b(turns, number, application, chance.below(1 << 16))
+        };
+        (0..self.count).map(&mut card).collect()
+    }
+
+    fn read<C: Choosing>(self, cards: fn(Self) -> Vec<Box<dyn Card>>, harm: impl FnMut(usize) -> Harm) -> Outcome
+    where
+        Asking<Waking>: Dialog<C::Identity>,
+    {
+        let dialog = Asking::new(Waking::new(self.turns_off, self.times));
+        read::<C, _>(true, dialog, cards(self), Vec::new(), harm)
+    }
+}
+
+/// Counts how readings of made-up wallets end. Its numbers are for whoever changes how a card is chosen:
+/// `cargo test --release --package oxiflipper-nfc --test noise -- --ignored --nocapture`.
+#[test]
+#[ignore = "counts for minutes"]
+fn wallets() {
+    count_wallets::<a::Choosing>(Wallet::cards_a);
+    count_wallets::<b::Choosing>(Wallet::cards_b);
+}
+
+fn count_wallets<C: Choosing>(cards: fn(Wallet) -> Vec<Box<dyn Card>>)
+where
+    Asking<Waking>: Dialog<C::Identity>,
+{
+    let mut chance = Chance(1);
+    let [mut clean, mut each, mut often] = [[0_u32; 3]; 3];
+    let count = |counts: &mut [u32; 3], outcome: &Outcome| {
+        counts[match outcome {
+            Outcome { result: Err(_), .. } => 1,
+            Outcome { is_same: false, .. } => 2,
+            _ => 0,
+        }] += 1;
+    };
+    for at in 0..12_000 {
+        let wallet = Wallet::new(&mut chance);
+        let outcome = wallet.read::<C>(cards, |_| Harm::None);
+        count(&mut clean, &outcome);
+        for harmed in (1..=outcome.frames).filter(|_| at % 4 == 0) {
+            for harm in [Harm::Lose, Harm::Break] {
+                let harm = |frame| if frame == harmed { harm } else { Harm::None };
+                count(&mut each, &wallet.read::<C>(cards, harm));
+            }
+        }
+        let harm = |_| if chance.below(24) == 0 { Harm::Lose } else { Harm::None };
+        count(&mut often, &wallet.read::<C>(cards, harm));
+    }
+    println!("{:?}: ended well, ended in trouble, and with another card", C::TECHNOLOGY);
+    println!("  nothing is lost: {clean:?}\n  each one, one at a time: {each:?}\n  1 of 24: {often:?}");
+    assert_eq!([clean[1..].iter().sum::<u32>(), each[1..].iter().sum()], [0, 0]);
 }
 
 /// The application that a Type 4 Tag has, as the NFC Forum's Type 4 Tag specification says.
