@@ -86,17 +86,27 @@ fn what_an_area_offers_opens_by_its_name() {
 fn a_program_reads_what_the_person_sees() {
     each_scene(|name, mut device| {
         let frame = device.shell.draw();
-        let look = device.shell.look(0);
-        let told = look.lend(|screen| {
-            // The key OK of a pad is a row too.
-            let of_rows = match screen.content {
-                ScreenContent::Rows(rows) => {
-                    rows.rows.iter().find(|row| row.is_selected || row.value == "OK").and_then(|row| row.ok)
-                }
-                _ => None,
-            };
-            of_rows.or(screen.ok).map(|ScreenAction { is_held, sends, .. }| (is_held, sends))
-        });
+        // A long list is read in parts.
+        let mut first = 0;
+        let told = loop {
+            let (told, next) = device.shell.look(first).lend(|screen| {
+                let (of_rows, next) = match screen.content {
+                    ScreenContent::Rows(rows) => {
+                        // The key OK of a pad is a row too.
+                        let row = rows.rows.iter().find(|row| row.is_selected || row.value == "OK");
+                        let next = first + rows.rows.len();
+                        (
+                            row.and_then(|row| row.ok),
+                            Some(next).filter(|next| row.is_none() && *next < rows.count as usize),
+                        )
+                    }
+                    _ => (None, None),
+                };
+                (of_rows.or(screen.ok).map(|ScreenAction { is_held, sends, .. }| (is_held, sends)), next)
+            });
+            let Some(next) = next else { break told };
+            first = next;
+        };
         // The keyboard says what its own keys do.
         let seen =
             frame.takes().zip(frame.meaning(Key::Ok)).map(|(takes, meaning)| (takes == Takes::Hold, meaning.sends));
