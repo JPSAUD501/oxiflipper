@@ -32,7 +32,7 @@ import boot  # noqa: E402
 
 MARK = b"oxi card test 1\0"
 FILES = 12
-PATIENCE = 60
+PATIENCE = 60  # seconds
 
 
 class Report(NamedTuple):
@@ -73,9 +73,14 @@ class Device(boot.Flipper):
         return Report(*words[:14], words[14:26], words[26 : 26 + FILES], words[26 + FILES :])
 
     def until(self, what: str, is_right) -> Report:
+        """Gives up after a minute of the device, or when nothing happened there in one of ours. A computer that is busy
+        makes the first much longer than the second."""
+        first = last = self.report()
         end = time.monotonic() + PATIENCE
         while not is_right(report := self.report()):
-            if time.monotonic() > end:
+            if report != last:
+                last, end = report, time.monotonic() + PATIENCE
+            if time.monotonic() > end or report.millis - first.millis > PATIENCE * 1000:
                 raise Bad(f"It never {what}: {report}")
             self.check()
             time.sleep(0.02)
