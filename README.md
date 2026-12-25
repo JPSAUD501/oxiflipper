@@ -13,9 +13,11 @@ Oxiflipper takes [Momentum](https://github.com/Next-Flip/Momentum-Firmware) as i
 
 ## Status
 
-**Just started, and never run on a device.** Do not install it on a Flipper you use.
+**In the making, and never run on a device.** Do not install it on a Flipper you use.
 
-It builds for the chip, drives the display and reads the keys. A person can open the menu, choose between English and Portuguese, and see the version. The screens above come from the simulator, which runs the same code. What comes next is in the [milestones](https://github.com/JPSAUD501/oxiflipper/milestones).
+The firmware builds for the chip, drives the display and reads the keys. A person can open the menu, choose between English and Portuguese, and see the version. The screens above come from the simulator, which runs the same code.
+
+More is written and tested on a computer, but nobody can use it on the device yet: infrared, 125 kHz cards, the Sub-GHz remotes with fixed codes, the base of NFC, the script engine, and the first [apps and games](docs/screens/apps). What comes next is in the [milestones](https://github.com/JPSAUD501/oxiflipper/milestones).
 
 ## Try it
 
