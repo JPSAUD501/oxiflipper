@@ -19,6 +19,11 @@ oxiflipper-scorched-tanks = { path = "../../apps/scorched-tanks" }
 oxiflipper-t-rex-runner = { path = "../../apps/t-rex-runner" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
 oxiflipper-yapinvaders = { path = "../../apps/yapinvaders" }
+oxiflipper-ibutton-converter = { path = "../../apps/ibutton-converter" }
+oxiflipper-fmf-to-sub = { path = "../../apps/fmf-to-sub" }
+oxiflipper-subghz-playlist-creator = { path = "../../apps/subghz-playlist-creator" }
+oxiflipper-em4100-generator = { path = "../../apps/em4100-generator" }
+oxiflipper-sub-analyzer = { path = "../../apps/sub-analyzer" }
 oxiflipper-kit.workspace = true
 
 [lints]

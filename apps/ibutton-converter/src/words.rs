@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use oxiflipper_kit::Both;
+
+pub struct Words {
+    pub title: &'static str,
+    pub heading: &'static str,
+    pub body: &'static str,
+    pub choose: &'static str,
+    /// Over the list of files.
+    pub key: &'static str,
+    pub no_keys: &'static str,
+    pub see: &'static str,
+    pub direct: &'static str,
+    pub reversed: &'static str,
+    pub way: &'static str,
+    pub kind: &'static str,
+    pub number: &'static str,
+    pub save: &'static str,
+    /// Over the keyboard.
+    pub name: &'static str,
+    pub saved: &'static str,
+    pub saved_body: &'static str,
+    pub others: &'static str,
+    pub is_dallas: &'static str,
+    pub is_dallas_body: &'static str,
+}
+
+pub const WORDS: Both<Words> = Both {
+    english: Words {
+        title: "iButton Converter",
+        heading: "Copy a key to a blank",
+        body: "Turn a Cyfral or Metakom key into a Dallas one",
+        choose: "Choose",
+        key: "Which key?",
+        no_keys: "Read one with iButton first",
+        see: "See",
+        direct: "Direct",
+        reversed: "Reversed",
+        way: "Way",
+        kind: "Type",
+        number: "Number",
+        save: "Save",
+        name: "Name",
+        saved: "Saved",
+        saved_body: "Write it to a blank with iButton. If the door stays shut, try another way",
+        others: "Other ways",
+        is_dallas: "Nothing to convert",
+        is_dallas_body: "It is a Dallas key already",
+    },
+    portuguese: Words {
+        title: "Conversor iButton",
+        heading: "Copie para uma virgem",
+        body: "Transforme uma chave Cyfral ou Metakom em Dallas",
+        choose: "Escolher",
+        key: "Qual chave?",
+        no_keys: "Leia uma no iButton antes",
+        see: "Ver",
+        direct: "Direta",
+        reversed: "Invertida",
+        way: "Conversão",
+        kind: "Tipo",
+        number: "Número",
+        save: "Salvar",
+        name: "Nome",
+        saved: "Salva",
+        saved_body: "Grave numa virgem com o iButton. Se a porta não abrir, tente outra conversão",
+        others: "Outras",
+        is_dallas: "Nada a converter",
+        is_dallas_body: "Ela já é uma chave Dallas",
+    },
+};

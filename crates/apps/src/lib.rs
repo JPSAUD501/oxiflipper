@@ -25,4 +25,9 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_t_rex_runner::App>();
     visit.visit::<oxiflipper_tetris::Tetris>();
     visit.visit::<oxiflipper_yapinvaders::App>();
+    visit.visit::<oxiflipper_ibutton_converter::IButtonConverter>();
+    visit.visit::<oxiflipper_fmf_to_sub::FmfToSub>();
+    visit.visit::<oxiflipper_subghz_playlist_creator::PlaylistCreator>();
+    visit.visit::<oxiflipper_em4100_generator::Em4100Generator>();
+    visit.visit::<oxiflipper_sub_analyzer::SubAnalyzer>();
 }
