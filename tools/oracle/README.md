@@ -45,6 +45,11 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `subghz create NAME SERIAL BUTTON COUNTER [SEED] [MAKER]` | the file of a new remote |
 | `subghz keeloq DATA KEY SEED` | the cipher, and the key of one remote for each way of learning |
 | `subghz protocols`, `subghz keys` | the protocols of the firmware, in order, and our made-up keys |
+| `subghz-engine settings FILE` | the frequencies, those to hop through and the presets, with this `setting_user` file |
+| `subghz-engine last-settings FILE PRESETS` | the file with the last settings, read and saved again, when there are that many presets |
+| `subghz-engine start FREQUENCY LATITUDE LONGITUDE PRESET [REGISTERS]` | the file of a code that was heard so. A latitude of `nan` is none |
+| `subghz-engine record PULSES...` | the file of a raw recording |
+| `subghz-engine bin-raw WORDS...` | the BinRAW files found in a signal. A word is a pulse, or how loud it is in dBm from then on: `r-75.5` |
 | `badusb run usb\|bluetooth LAYOUT SCRIPT EVENTS...` | what a script types: each report with its time, and how it ended. An empty layout is the built-in one. An event is `500:ok`, `pause`, `connect`, `disconnect` or `lamps=1` |
 | `badusb describe usb\|bluetooth` | how the keyboard describes itself to a computer |
 | `nfc file FILE` | the card in an `.nfc` file, the file that saves it again, and if that one opens as the same card |
@@ -120,6 +125,15 @@ and one digit per pulse that says which value it is.
   button again. A `-` is a message without a button: the programming mode of a FAAC. Without these lines only OK sends.
   KeeLoq has other buttons on the last key for some makers: see `right` in `subghz/encode`.
 - **`subghz/files`**: what Momentum takes for a good file.
+- **`subghz-engine/settings`**, **`subghz-engine/last_settings`**: a file, and what Momentum makes of it. A `preset` is its
+  registers and its name. The library does not have the presets FM95, FM15k and Pagers: the app adds them after those of
+  the file (`subghz.c`).
+- **`subghz-engine/starts`**: the whole file of one code, with the preset, the frequency and the place in the name.
+- **`subghz-engine/recordings`**: the `pulses` that came, and the file with them. None is shorter than 51 microseconds or
+  as long as a second, because Momentum leaves those out.
+- **`subghz-engine/bin_raw`**: the captures of `subghz/captures`, cut to 600 pulses, as signals that no protocol knows. The
+  radio is quiet, then loud while they come, and quiet again. `sent` is one round of what the file sends. It lacks the last
+  pulse when that one runs into the first of the next round. Nothing but `pulses` is there when Momentum finds nothing.
 - **`badusb/describe`**: the descriptors by cable, and what a computer reads by Bluetooth. The `address` is as the radio
   has it, last byte first.
 - **`badusb/identity`**: who the device says it is after the first line of a script.

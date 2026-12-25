@@ -1031,6 +1031,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-subghz"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-signal",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-ui"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The files with settings and with keys, against what Momentum reads in them.
+
+use oxiflipper_files::{Error, Fault, parts};
+use oxiflipper_subghz::{
+    Cipher, Group, Hidden, LastSettings, LastSettingsReader, Learning, MakerKey, Name, Protocol, Registers,
+    SecretReader, Secrets, Settings, SettingsReader,
+};
+
+use crate::support::{text, write};
+
+#[test]
+fn the_frequencies_and_presets_are_those_of_upstream() {
+    for case in oxiflipper_golden::open("subghz-engine/settings").cases() {
+        let mut settings: Settings = Settings::new();
+        let mut reader = SettingsReader::default();
+        let mut errors = Vec::new();
+        let _ = parts::<()>(text(case, "file").as_bytes(), |part| {
+            errors.extend(reader.read(&part, &mut settings).err());
+            Ok(())
+        });
+        assert_eq!(
+            !errors.is_empty(),
+            case.name() == "a frequency that the radio cannot have" || case.name() == "another version"
+        );
+
+        let list =
+            |key| -> Vec<u32> { case.get(key).split(' ').map(|word| word.parse().expect("it is a number")).collect() };
+        assert_eq!(settings.frequencies().collect::<Vec<_>>(), list("frequencies"), "{}", case.name());
+        assert_eq!([settings.default_frequency()][..], list("default"), "{}", case.name());
+        assert_eq!(settings.hopping().collect::<Vec<_>>(), list("hopping"), "{}", case.name());
+
+        // The last three are not in the library of upstream but in its app (`subghz.c`).
+        let hex = |bytes: &[u8]| bytes.iter().map(|byte| format!("{byte:02X}")).collect::<String>();
+        let presets: Vec<String> =
+            settings.presets().map(|(name, preset)| format!("{} {name}", hex(preset.registers().bytes()))).collect();
+        assert_eq!(presets[..presets.len() - 3], case.all("preset").collect::<Vec<_>>(), "{}", case.name());
+    }
+}
+
+/// Upstream goes to the first frequency of all then, which is 300 MHz.
+#[test]
+fn a_default_frequency_that_is_not_in_the_list_is_added() {
+    let file = "Filetype: Flipper SubGhz Setting File\nVersion: 1\nDefault_frequency: 433123000\n";
+    let mut settings: Settings = Settings::new();
+    let mut reader = SettingsReader::default();
+    parts(file.as_bytes(), |part| reader.read(&part, &mut settings)).expect("it is good");
+    assert_eq!(settings.default_frequency(), 433_123_000);
+    assert_eq!(settings.frequencies().last(), Some(433_123_000));
+}
+
+#[test]
+fn registers_that_would_do_something_else_are_refused() {
+    let good = [0x02, 0x0D, 0x21, 0xB6, 0, 0, 0, 0xC0, 0, 0, 0, 0, 0, 0];
+    assert_eq!(Registers::new(&good).map(|registers| registers.pairs().count()), Ok(2));
+    assert_eq!(Registers::new(&good[..13]), Err(Fault::TooFew));
+    assert_eq!(Registers::new(&good[..4]), Err(Fault::TooFew));
+    // To the chip this address is the order to transmit.
+    let mut sends = good;
+    sends[2] = 0x35;
+    assert_eq!(Registers::new(&sends), Err(Fault::OutOfRange));
+}
+
+#[test]
+fn the_last_settings_are_read_and_written_as_upstream_does() {
+    for case in oxiflipper_golden::open("subghz-engine/last_settings").cases() {
+        let mut settings = LastSettings::default();
+        let mut reader = LastSettingsReader::default();
+        let _ = parts::<()>(text(case, "file").as_bytes(), |part| {
+            let _ = reader.read(&part, &mut settings);
+            Ok(())
+        });
+        if case.name() == "a frequency and a preset that are not there" {
+            // Whoever has the list of presets looks for it there.
+            assert_eq!(settings.preset, 90);
+            settings.preset = 1;
+        }
+        assert_eq!(write(settings.lines()), text(case, "saved"), "{}", case.name());
+    }
+}
+
+#[test]
+fn a_hidden_group_is_what_upstream_filters() {
+    let golden = oxiflipper_golden::open("subghz/protocols");
+    for (group, name) in [
+        (Group::Cars, "cars"),
+        (Group::Alarms, "alarms"),
+        (Group::Sensors, "sensors"),
+        (Group::Princeton, "princeton"),
+        (Group::NiceFlorS, "nice_flor_s"),
+    ] {
+        let selection = Hidden::default().set(group, true).selection();
+        for case in golden.cases() {
+            let Some(protocol) = Protocol::named(case.name()) else { continue };
+            let is_hidden = case.find("filters").is_some_and(|filters| filters.split(' ').any(|filter| filter == name));
+            assert_eq!(selection.has(protocol), !is_hidden, "{}", case.name());
+        }
+    }
+}
+
+#[test]
+fn the_protocols_hear_in_the_order_of_upstream() {
+    let golden = oxiflipper_golden::open("subghz/protocols");
+    let hears = |kind: &str| kind == "static" || kind == "dynamic";
+    let theirs = golden.cases().iter().filter(|case| hears(case.get("type"))).map(|case| case.name());
+    assert!(theirs.eq(Protocol::all().map(Protocol::name)));
+}
+
+/// Made up, and only here: it turns words around and adds to them, so that a mistake in the order of bytes, words or
+/// blocks does not go unseen.
+struct Made;
+
+const PAD: [u32; 4] = [0x0102_0304, 0x1122_3344, 0x5566_7788, 0x99AA_BBCC];
+
+impl Made {
+    fn encrypt(block: [u32; 4]) -> [u32; 4] {
+        let [a, b, c, d] = block;
+        [d.wrapping_add(PAD[0]), a.wrapping_add(PAD[1]), b.wrapping_add(PAD[2]), c.wrapping_add(PAD[3])]
+    }
+}
+
+impl Cipher for Made {
+    fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
+        let [d, a, b, c] = block;
+        [a.wrapping_sub(PAD[1]), b.wrapping_sub(PAD[2]), c.wrapping_sub(PAD[3]), d.wrapping_sub(PAD[0])]
+    }
+}
+
+const IV: [u8; 16] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 250];
+
+/// One line of an encrypted file: the text up to a whole number of blocks, each mixed with the one before it. The start
+/// is the sum of each byte and the one before it, which is what the assembly of upstream does.
+fn encrypted(before: &mut [u8; 16], text: &[u8]) -> String {
+    let mut line = String::new();
+    for block in text.chunks(16) {
+        let mut mixed = *before;
+        mixed.iter_mut().zip(block).for_each(|(byte, plain)| *byte ^= plain);
+        let words = [0, 1, 2, 3].map(|at| u32::from_le_bytes(mixed[at * 4..][..4].try_into().expect("four bytes")));
+        let bytes: Vec<u8> = Made::encrypt(words).iter().flat_map(|word| word.to_le_bytes()).collect();
+        before.copy_from_slice(&bytes);
+        line.extend(bytes.iter().map(|byte| format!("{byte:02X}")));
+    }
+    line + "\n"
+}
+
+fn stirred() -> [u8; 16] {
+    let mut stirred = IV;
+    for at in 1..16 {
+        stirred[at] = IV[at].wrapping_add(IV[at - 1]);
+    }
+    stirred
+}
+
+fn read_secrets(file: &str) -> (Vec<Secrets>, Vec<Error>, Option<Fault>) {
+    let mut reader = SecretReader::default();
+    let (mut secrets, mut errors) = (Vec::new(), Vec::new());
+    let _ = parts::<()>(file.as_bytes(), |part| {
+        match reader.read(&part, &mut Made) {
+            Ok(secret) => secrets.extend(secret),
+            Err(error) => errors.push(error),
+        }
+        Ok(())
+    });
+    (secrets, errors, reader.missing())
+}
+
+fn key(name: &str, learning: Learning, key: u64) -> Secrets {
+    Secrets::Key(MakerKey { name: Name::new(name).expect("it is short"), learning, key })
+}
+
+#[test]
+fn keys_are_read_one_at_a_time() {
+    const START: &str = "Filetype: Flipper SubGhz Keystore File\nVersion: 0\n";
+    let plain = format!(
+        "{START}Encryption: 0\n# mine\n1A2B3C4D5E6F7081:1:Test_Simple\n0000000000000005:9:Test\n\
+         0000000000000005:8:A_name_of_31_letters_is_the_mos\n"
+    );
+    let (secrets, errors, missing) = read_secrets(&plain);
+    let expected = [
+        key("Test_Simple", Learning::Simple, 0x1A2B_3C4D_5E6F_7081),
+        key("A_name_of_31_letters_is_the_mos", Learning::MagicSerial3, 5),
+    ];
+    assert_eq!((secrets, missing), (expected.to_vec(), None));
+    assert_eq!(errors, [Error { line: 6, fault: Fault::Unknown }]);
+
+    let mut before = stirred();
+    let iv: String = IV.iter().map(|byte| format!(" {byte:02X}")).collect();
+    let mut file = format!("{START}Encryption: 1\nIV:{iv}\n");
+    for line in ["1A2B3C4D5E6F7081:1:Test_Simple", "0000000000000005:8:A_name_of_31_letters_is_the_mos"] {
+        let mut padded = line.as_bytes().to_vec();
+        padded.resize(padded.len().next_multiple_of(16), 0);
+        file += &encrypted(&mut before, &padded);
+    }
+    assert_eq!(read_secrets(&file), (expected.to_vec(), vec![], None));
+}
+
+#[test]
+fn a_table_is_read() {
+    let table: [u8; 32] = std::array::from_fn(|at| at as u8 * 7);
+    let iv: String = IV.iter().map(|byte| format!(" {byte:02X}")).collect();
+    let file = format!(
+        "Filetype: Flipper SubGhz Keystore RAW File\nVersion: 0\nEncryption: 1\nIV:{iv}\nEncrypt_data: RAW\n{}",
+        encrypted(&mut stirred(), &table)
+    );
+    assert_eq!(read_secrets(&file), (vec![Secrets::Table(table)], vec![], None));
+    let half = &file[..file.len() - 20];
+    assert_eq!(read_secrets(half), (vec![], vec![], Some(Fault::TooFew)));
+}
