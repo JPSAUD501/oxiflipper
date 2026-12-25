@@ -129,8 +129,8 @@ message SubghzEdit {
 
 message SubghzEditResult {}
 
-// Says which frequencies the person added to those of the firmware, and changes that list. Without a frequency it only
-// says it.
+// Says which frequencies the person added to those of the firmware, and changes that list by one thing. When it is asked
+// for no change it only says it.
 message SubghzFrequencies {
   option (operation) = {effect: CHANGES, is_job: true, longest_ms: 10000, is_planned: true};
   // In hertz, and so is the next.
@@ -138,6 +138,9 @@ message SubghzFrequencies {
   uint32 remove = 2;
   // They are for the list to go through while it listens, and not for the one to choose from.
   bool is_for_hopping = 3;
+  // To offer those of the firmware too, or only those of the person.
+  bool add_ours = 4;
+  bool remove_ours = 5;
 }
 
 message SubghzFrequency {

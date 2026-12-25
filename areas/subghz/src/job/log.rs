@@ -160,6 +160,17 @@ pub async fn forget(files: &mut Files<'_>, held: &Held, at: u8) -> Result<(), Tr
     Ok(())
 }
 
+/// Two of them are one now, which keeps the name that either had.
+pub async fn join(files: &mut Files<'_>, held: &mut Held, into: u8, gone: u8) -> Result<(), Trouble> {
+    if !held.is_on_card {
+        return Ok(());
+    }
+    let mut file = files.open(place(HEARD)?).await?;
+    let name = slot(files, &mut file, gone, &mut [0; SLOT]).await?.and_then(|gone| gone.saved_as);
+    keep(files, held, into, None, name.as_ref().map(Name::as_str)).await?;
+    forget(files, held, gone).await
+}
+
 async fn open(files: &mut Files<'_>) -> Result<Option<File>, Trouble> {
     match files.open(place(HEARD)?).await {
         Ok(file) => Ok(Some(file)),

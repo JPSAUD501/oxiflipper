@@ -106,6 +106,8 @@ pub struct Listening {
 pub struct Recording {
     pub setting: Setting,
     pub above: Option<Strength>,
+    /// It goes on with the one that is there, of which there are so many tenths of a second. None for a new one.
+    pub after: Option<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -286,6 +288,17 @@ pub enum Found {
     Heard(Heard),
     /// The place of an old one is for a new one now.
     Forgotten(u8),
+    /// Two rows were the same remote, which is one now and was heard so often.
+    Joined {
+        into: u8,
+        gone: u8,
+        times: u8,
+    },
+    /// A file of the person has this one already, with this name.
+    Named {
+        at: u8,
+        name: Line,
+    },
     /// There is no room for another one.
     Full,
     /// How many the last listening heard that nobody saved, and whether a recording has no name yet.

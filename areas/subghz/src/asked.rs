@@ -117,10 +117,11 @@ impl Subghz {
             Request::SubghzFrequencies(request) => {
                 let list = if request.is_for_hopping { List::Hopping } else { List::Mine };
                 let hertz = |hertz| Hertz::new(hertz).map(Hertz::get).ok_or(ProblemCode::Invalid);
-                let edit = match (request.add, request.remove) {
-                    (0, 0) => None,
-                    (add, 0) => Some(ListEdit::Add(list, hertz(add)?)),
-                    (0, remove) => Some(ListEdit::Remove(list, remove)),
+                let edit = match (request.add, request.remove, request.add_ours, request.remove_ours) {
+                    (0, 0, false, false) => None,
+                    (add, 0, false, false) => Some(ListEdit::Add(list, hertz(add)?)),
+                    (0, remove, false, false) => Some(ListEdit::Remove(list, remove)),
+                    (0, 0, is_on, is_off) if is_on != is_off => Some(ListEdit::Ours(is_on)),
                     _ => return Err(ProblemCode::Invalid),
                 };
                 new(Asked::Frequencies(edit), "")
@@ -195,7 +196,7 @@ impl Subghz {
                 }
                 _ => return None,
             },
-            Asked::Record { seconds } => Work::RecordTo { how: self.radio.recording(), path, seconds },
+            Asked::Record { seconds } => Work::RecordTo { how: self.radio.recording(None), path, seconds },
             Asked::Edit { counter } => Work::Change { path, to: Counter::Is(counter) },
             Asked::Frequencies(Some(edit)) => Work::ChangeLists(edit),
             Asked::Frequencies(None) => Work::ReadLists,

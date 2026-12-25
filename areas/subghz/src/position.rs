@@ -17,18 +17,20 @@ const YOU_ARE_AT: Both = Both("You are at", "Você está");
 const SATELLITES: Both = Both("Satellites", "Satélites");
 const TIME: Both = Both("Time (UTC)", "Hora (UTC)");
 const TURN_IT_ON: Both = Both("Turn on the GPS in Sub-GHz", "Ligue o GPS em Sub-GHz");
+const NOT_KNOWN: Both = Both("Unknown", "Sem dados");
 const NO_ANSWER: Both = Both("The GPS does not answer", "O GPS não responde");
 
 const fn direction(direction: Direction) -> Both {
     match direction {
         Direction::North => Both("North", "Norte"),
-        Direction::NorthEast => Both("Northeast", "Nordeste"),
+        // The whole words are wider than portrait is.
+        Direction::NorthEast => Both("NE", "Nordeste"),
         Direction::East => Both("East", "Leste"),
-        Direction::SouthEast => Both("Southeast", "Sudeste"),
+        Direction::SouthEast => Both("SE", "Sudeste"),
         Direction::South => Both("South", "Sul"),
-        Direction::SouthWest => Both("Southwest", "Sudoeste"),
+        Direction::SouthWest => Both("SW", "Sudoeste"),
         Direction::West => Both("West", "Oeste"),
-        Direction::NorthWest => Both("Northwest", "Noroeste"),
+        Direction::NorthWest => Both("NW", "Noroeste"),
     }
 }
 
@@ -92,7 +94,7 @@ impl Subghz {
 
     pub(crate) fn show_position(&self, about: About, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let title = self.title_of(about, sight);
-        let unknown = || Value::of(sight.say(words::UNKNOWN));
+        let unknown = || Value::of(sight.say(NOT_KNOWN));
         let (here, there) = (self.here(), self.facts().and_then(|opened| opened.place));
         let way = here.zip(there).map(|(here, there)| here.way_to(there));
 

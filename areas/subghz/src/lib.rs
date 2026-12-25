@@ -184,8 +184,8 @@ impl Radio {
         }
     }
 
-    const fn recording(&self) -> Recording {
-        Recording { setting: self.listening.setting, above: self.above }
+    const fn recording(&self, after: Option<u32>) -> Recording {
+        Recording { setting: self.listening.setting, above: self.above, after }
     }
 
     const fn repeating(&self) -> Repeating {
@@ -746,7 +746,7 @@ impl Area for Subghz {
         };
         // A program may have asked for others.
         if !matches!(self.screen(), Screen::Asked(_)) {
-            self.radio = Radio::of(around.options);
+            self.set_radio(Radio::of(around.options));
         }
         step
     }
@@ -831,7 +831,7 @@ impl Area for Subghz {
         let goes_on = || match place.screen {
             // What it shows is not disturbed by the same remote, and the radio is free to look again.
             Screen::Analyzer { .. } | Screen::Others | Screen::FinderOptions => None,
-            _ if self.has_record() => Some(Work::Record(self.radio.recording())),
+            _ if self.has_record() => Some(Work::Record(self.recording())),
             _ if self.is_listening() => Some(Work::Listen(self.radio.listening)),
             _ => None,
         };
@@ -851,8 +851,10 @@ impl Area for Subghz {
         self.why = None;
         match work {
             Work::Listen(_) => (self.hears_from, self.from_card) = (HearsFrom::Inside, FromCard::No),
-            Work::Record(_) | Work::RecordTo { .. } => {
-                self.samples = Samples::default();
+            Work::Record(how) | Work::RecordTo { how, .. } => {
+                if how.after.is_none() {
+                    self.samples = Samples::default();
+                }
                 self.hears_from = HearsFrom::Inside;
             }
             Work::Recall => {
@@ -919,6 +921,19 @@ impl Area for Subghz {
             Found::Forgotten(at) => {
                 self.forget(at);
                 Change::Moved.into()
+            }
+            Found::Joined { into, gone, times } => {
+                self.rows.join(into, gone, times);
+                if self.heard == gone {
+                    self.heard = into;
+                }
+                self.forget(gone);
+                self.opened_of = self.opened_of.filter(|of| *of != (About::Heard, into));
+                Change::Moved.into()
+            }
+            Found::Named { at, name } => {
+                self.rows.save(at, name.as_str());
+                Change::Progress.into()
             }
             Found::Full => {
                 self.rows.fill(true);

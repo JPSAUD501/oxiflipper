@@ -10,7 +10,7 @@ use oxiflipper_subghz::Strength;
 use oxiflipper_ui::{Around, Both, Change, Choice, Errand, Language, Route, Shown, Sight, Step, Thing, words::common};
 
 use crate::{
-    About, DRAFT, For, HearsFrom, Key, Kind, Options, Problem, Screen, Sent, Subghz,
+    About, DRAFT, For, HearsFrom, Key, Kind, Options, Problem, Radio, Recording, Screen, Sent, Setting, Subghz,
     listen::{long, short},
     pages::next,
     words,
@@ -55,6 +55,8 @@ pub(crate) struct Samples {
     cut_for: u8,
     /// The remote that was recognized in it.
     pub known: Option<u8>,
+    /// How much there was when an option changed that it goes on with.
+    pub after: Option<u32>,
 }
 
 impl Default for Samples {
@@ -69,6 +71,7 @@ impl Default for Samples {
             is_cut: false,
             cut_for: 0,
             known: None,
+            after: None,
         }
     }
 }
@@ -127,6 +130,21 @@ impl Subghz {
             return Change::Opened.into();
         }
         self.go(Screen::Record)
+    }
+
+    /// What was set changed. A file has one frequency and one modulation, so with others the recording begins again.
+    pub(crate) fn set_radio(&mut self, radio: Radio) {
+        let of_file = |radio: &Radio| Setting { has_sound: false, ..radio.listening.setting };
+        let (old, new) = (self.recording(), radio.recording(None));
+        let is_same = of_file(&self.radio) == of_file(&radio);
+        self.radio = radio;
+        if self.has_record() && (old.setting, old.above) != (new.setting, new.above) {
+            self.samples.after = is_same.then_some(self.samples.tenths);
+        }
+    }
+
+    pub(crate) fn recording(&self) -> Recording {
+        self.radio.recording(self.samples.after)
     }
 
     /// How long the recording without a name is, in tenths of a second.

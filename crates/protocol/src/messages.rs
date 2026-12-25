@@ -2183,7 +2183,7 @@ pub mod oxi {
         }
     }
 
-    /// Says which frequencies the person added to those of the firmware, and changes that list. Without a frequency it only says it.
+    /// Says which frequencies the person added to those of the firmware, and changes that list by one thing. When it is asked for no change it only says it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SubghzFrequencies {
         /// In hertz, and so is the next.
@@ -2191,6 +2191,9 @@ pub mod oxi {
         pub remove: u32,
         /// They are for the list to go through while it listens, and not for the one to choose from.
         pub is_for_hopping: bool,
+        /// To offer those of the firmware too, or only those of the person.
+        pub add_ours: bool,
+        pub remove_ours: bool,
     }
 
     impl Read<'_> for SubghzFrequencies {
@@ -2199,6 +2202,8 @@ pub mod oxi {
                 1 => self.add = value.uint32()?,
                 2 => self.remove = value.uint32()?,
                 3 => self.is_for_hopping = value.number()? != 0,
+                4 => self.add_ours = value.number()? != 0,
+                5 => self.remove_ours = value.number()? != 0,
                 _ => {}
             }
             Ok(())

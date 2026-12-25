@@ -54,8 +54,12 @@ impl Mark {
         usize::from(self.0 & 0xF)
     }
 
+    const fn list(self) -> u8 {
+        self.0 >> 4 & 3
+    }
+
     const fn is_of(self, of: Of) -> bool {
-        self.0 >> 4 & 3 == of as u8
+        self.list() == of as u8
     }
 
     const fn is_saved(self) -> bool {
@@ -321,6 +325,27 @@ impl Held {
         }
     }
 
+    /// Makes one of this one and the next that is the same remote, and gives the place that is free now. What is left has
+    /// the last code of the two, where the older one was.
+    pub(crate) fn join(&mut self, at: u8) -> Option<u8> {
+        let into = usize::from(at);
+        let (item, code) = ((*self.items.get(into)?)?, self.code(into)?);
+        let is_it = |other: &usize| {
+            *other != into
+                && self.items[*other].is_some_and(|other| other.mark.list() == item.mark.list())
+                && self.code(*other).is_some_and(|other| is_same_remote(&other, &code))
+        };
+        let gone = (0..self.items.len()).find(is_it)?;
+        let other = self.items[gone].take()?;
+        let (old, new) = if other.when.0 < item.when.0 { (other, item) } else { (item, other) };
+        let joined = new.after(Some(old));
+        self.items[into] = Some(Item { times: old.times.saturating_add(new.times), ..joined });
+        if self.last == gone {
+            self.last = into;
+        }
+        Some(gone as u8)
+    }
+
     /// Another list of this kind begins.
     pub(crate) fn forget(&mut self, of: Of) {
         self.items.iter_mut().for_each(|item| *item = item.filter(|item| !item.mark.is_of(of)));
@@ -413,7 +438,7 @@ fn tail(code: &Code) -> u16 {
 }
 
 /// A rolling code is another one with each press, and still the same remote.
-fn is_same_remote(one: &Code, other: &Code) -> bool {
+pub(crate) fn is_same_remote(one: &Code, other: &Code) -> bool {
     let is_alike = || one.protocol() == other.protocol() && serial(one).is_some() && serial(one) == serial(other);
     one.is_same(other) || is_alike()
 }

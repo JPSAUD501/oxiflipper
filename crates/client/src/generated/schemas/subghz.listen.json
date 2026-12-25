@@ -99,6 +99,36 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 4294967295
+          },
+          "place": {
+            "type": "object",
+            "properties": {
+              "latitude": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "To the north, unless `is_south`."
+              },
+              "is_south": {
+                "type": "boolean"
+              },
+              "longitude": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "To the east, unless `is_west`."
+              },
+              "is_west": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "latitude",
+              "is_south",
+              "longitude",
+              "is_west"
+            ],
+            "description": "Where it was heard, when a GPS said so."
           }
         },
         "required": [

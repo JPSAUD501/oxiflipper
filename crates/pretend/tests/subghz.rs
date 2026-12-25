@@ -36,7 +36,7 @@ const LISTENING: Listening = Listening {
     ends_with_first: false,
 };
 const LISTEN: Work = Work::Listen(LISTENING);
-const RECORDING: Recording = Recording { setting: SETTING, above: None };
+const RECORDING: Recording = Recording { setting: SETTING, above: None, after: None };
 const RECORD: Work = Work::Record(RECORDING);
 
 struct Permit;
@@ -272,6 +272,17 @@ fn a_recording_is_whole_when_it_is_stopped_and_none_is_lost_to_the_next() {
     stage.run_for(50);
     assert_eq!(stage.stop(Why::Person), [Found::Sent(0)]);
 
+    // What it takes changed, and the one that is there goes on.
+    let half = stage.file("subghz/.draft.sub");
+    room.device.radio.set_strength(-500);
+    stage.start(Work::Record(Recording { above: Some(Strength(-700)), after: Some(1), ..RECORDING }));
+    stage.run_for(200);
+    stage.give(&pressed(&remote(9)));
+    stage.stop(Why::Person);
+    assert!(stage.file("subghz/.draft.sub").starts_with(&half));
+    let (_, found) = stage.does(Work::Decode { what: What::Draft, opens: Some(1) });
+    assert_eq!(counter_of(opened(&found)), Some(9));
+
     assert_eq!(stage.does(save(What::Draft, "Bell")), (Ok(()), vec![]));
     assert_eq!(room.device.card.file("subghz/.draft.sub"), None);
     assert!(room.device.card.file("subghz/Bell.sub").is_some());
@@ -364,6 +375,39 @@ fn what_was_heard_is_still_there_for_the_next_time_with_its_place_and_its_name()
 }
 
 #[test]
+fn a_remote_that_has_a_name_is_listed_with_it_and_once_when_the_person_wants_it_so() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    stage.start(LISTEN);
+    stage.give(&pressed(&remote(7)));
+    let found = stage.stop(Why::Person);
+    let [Found::Heard(heard)] = &found[..] else { panic!("{found:?}") };
+    assert_eq!(stage.does(save(What::Heard(heard.at), "Gate")).0, Ok(()));
+
+    // Somebody else listens, and it is another code of the same remote.
+    drop(stage);
+    let mut stage = Stage::new(&room);
+    stage.start(Work::Listen(Listening { repeats: Repeats::EachOne, ..LISTENING }));
+    for counter in [8, 9] {
+        stage.give(&pressed(&remote(counter)));
+        stage.run_for(1_000);
+    }
+    let found = stage.stop(Why::Person);
+    let name = |at| Found::Named { at, name: Line::of("Gate") };
+    let [Found::Heard(one), first, Found::Heard(other), second] = &found[..] else { panic!("{found:?}") };
+    assert_eq!((first, second), (&name(one.at), &name(other.at)));
+
+    stage.start(LISTEN);
+    let found = stage.stop(Why::Person);
+    assert_eq!(found, [Found::Joined { into: one.at, gone: other.at, times: 2 }]);
+    let (_, found) = stage.does(Work::Recall);
+    let [Found::Heard(only)] = &found[..] else { panic!("{found:?}") };
+    assert_eq!((only.times, only.is_saved), (2, true));
+    let (_, found) = stage.does(Work::Open { what: What::Heard(only.at) });
+    assert_eq!(counter_of(opened(&found)), Some(9), "the last one is what the receiver knows");
+}
+
+#[test]
 fn the_frequency_of_a_remote_is_found_where_it_is_and_not_where_it_is_known() {
     let room = Room::new();
     let mut stage = Stage::new(&room);
@@ -453,7 +497,7 @@ fn a_radio_outside_that_is_pulled_out_leaves_the_one_inside_and_what_is_recorded
     assert!(matches!(found[..], [Found::IsOutside, Found::IsInside, Found::Heard(_)]), "{found:?}");
 
     radio.set_module(true);
-    stage.start(Work::Record(Recording { setting: outside(Antenna::Outside), above: None }));
+    stage.start(Work::Record(Recording { setting: outside(Antenna::Outside), ..RECORDING }));
     stage.give(&pressed(&remote(8)));
     radio.set_module(false);
     let (result, found) = stage.end();

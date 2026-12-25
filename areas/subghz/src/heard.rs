@@ -135,6 +135,17 @@ impl Rows {
         }
     }
 
+    /// The other one was the same remote. What the person called it stays.
+    pub fn join(&mut self, into: u8, gone: u8, times: u8) {
+        let name = self.with(gone).filter(|gone| gone.is_saved).map(|gone| gone.label);
+        if let Some(row) = self.change(into) {
+            row.times = times;
+            if let Some(label) = name {
+                (row.is_saved, row.label) = (true, label);
+            }
+        }
+    }
+
     pub fn forget_all(&mut self, of: Of) {
         while let Some(at) = self.rows.iter().flatten().find(|row| row.of == of).map(|row| row.at) {
             self.forget(at);

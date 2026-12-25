@@ -21,7 +21,7 @@ use super::sky::Watcher;
 use super::{AUTOSAVE, Trouble, card, log, path_of, place, read, secret, update};
 use crate::{
     Found, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Recording, Repeats, Sending, Setting, What,
-    WhenFull, Where, Which,
+    WhenFull, Where, Which, heard::Rows,
 };
 
 /// How often the radio is asked how loud it is, in milliseconds.
@@ -259,6 +259,14 @@ pub async fn listen(
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
+    if how.repeats == Repeats::OneRow {
+        for into in 0..Rows::MOST as u8 {
+            while let Some(gone) = held.join(into) {
+                tell.fact(Found::Joined { into, gone, times: held.times(into) }).await;
+                let _ = log::join(files, held, into, gone).await;
+            }
+        }
+    }
     let mut pulses = [Pulse::low(0); LONGEST_UNKNOWN];
     let mut catcher = Catcher::new(how.setting.frequency, how.selection, how.finds_unknown, &mut pulses);
     if let Some(over) = how.hop {
@@ -313,6 +321,18 @@ pub async fn listen(
             let name = name.as_ref().map(Line::as_str);
             // Without a card the list is still here, and only lost with the area.
             let _ = log::keep(files, held, at, Some(moment.strength), name).await;
+            if is_again || held.is_saved(at) {
+                continue;
+            }
+            let known = match held.get(at) {
+                Some((Kept::Code(code), ..)) => card::known(&code, files).await,
+                _ => None,
+            };
+            if let Some(name) = known {
+                held.saved(at);
+                let _ = log::keep(files, held, at, None, Some(name.as_str())).await;
+                tell.fact(Found::Named { at, name }).await;
+            }
         }
         drop(there);
         catcher.reset();
@@ -390,9 +410,30 @@ struct Draft<'p> {
     recorder: Recorder,
     /// How long all of it is, in microseconds.
     length: u64,
+    is_new: bool,
 }
 
 impl<'p> Draft<'p> {
+    /// The one that is there, to go on with it. None when it is not there any more.
+    async fn go_on(path: &'p str, tenths: u32, files: &mut Files<'_>) -> Result<Option<Self>, Trouble> {
+        let file = match files.open(place(path)?).await {
+            Ok(file) => file,
+            Err(Error::NotFound) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        Ok(Some(Self {
+            path,
+            seconds: None,
+            size: file.size(),
+            file,
+            text: [0; 512],
+            filled: 0,
+            recorder: Recorder::default(),
+            length: u64::from(tenths) * 100_000,
+            is_new: false,
+        }))
+    }
+
     async fn begin(
         path: &'p str,
         seconds: Option<u32>,
@@ -413,7 +454,8 @@ impl<'p> Draft<'p> {
         let new = card::is_free(path, files).await?;
         let file = files.create(new).await?;
         let recorder = Recorder::default();
-        let mut draft = Self { path, seconds, file, size: 0, text: [0; 512], filled: 0, recorder, length: 0 };
+        let mut draft =
+            Self { path, seconds, file, size: 0, text: [0; 512], filled: 0, recorder, length: 0, is_new: true };
         let radio = Tuned { frequency: setting.frequency, preset: setting.modulation.preset(), position: None };
         let mut writer = Writer::new(radio.recording_lines());
         loop {
@@ -465,7 +507,7 @@ impl<'p> Draft<'p> {
         self.write(&text, files).await?;
         let text = self.recorder.finish();
         self.write(&text, files).await?;
-        if self.recorder.count() == 0 {
+        if self.is_new && self.recorder.count() == 0 {
             return files.delete(place(self.path)?).await;
         }
         self.flush(files).await
@@ -486,8 +528,16 @@ pub async fn record(
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
     Tuner::new(&how.setting, tell).go(radio, how.setting.frequency).await?;
-    let Ok(draft) = stop.race(|| Draft::begin(path, seconds, &how.setting, files)).await else { return Ok(()) };
-    let mut draft = draft?;
+    let begin = async || {
+        if let Some(tenths) = how.after
+            && let Some(draft) = Draft::go_on(path, tenths, files).await?
+        {
+            return Ok(draft);
+        }
+        Draft::begin(path, seconds, &how.setting, files).await
+    };
+    let Ok(draft) = stop.race(begin).await else { return Ok(()) };
+    let mut draft: Draft<'_> = draft?;
     let recorded = stop.race(|| fill(&mut draft, how, files, clock, radio, held, tell)).await;
     let ended = draft.end(files).await;
     recorded.unwrap_or(Ok(()))?;

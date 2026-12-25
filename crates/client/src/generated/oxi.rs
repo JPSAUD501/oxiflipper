@@ -498,8 +498,8 @@ pub struct SubghzEdit {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzEditResult {}
-/// Says which frequencies the person added to those of the firmware, and changes that list. Without a frequency it only
-/// says it.
+/// Says which frequencies the person added to those of the firmware, and changes that list by one thing. When it is asked
+/// for no change it only says it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzFrequencies {
     /// In hertz, and so is the next.
@@ -510,6 +510,11 @@ pub struct SubghzFrequencies {
     /// They are for the list to go through while it listens, and not for the one to choose from.
     #[prost(bool, tag = "3")]
     pub is_for_hopping: bool,
+    /// To offer those of the firmware too, or only those of the person.
+    #[prost(bool, tag = "4")]
+    pub add_ours: bool,
+    #[prost(bool, tag = "5")]
+    pub remove_ours: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SubghzFrequency {

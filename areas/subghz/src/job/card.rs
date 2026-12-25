@@ -8,14 +8,16 @@ use oxiflipper_design::{Line, free_name};
 use oxiflipper_files::{Change, Data, Header, Kind as FileKind, Line as Written, Place, Update, header};
 use oxiflipper_ports::{Files, Folder, Path, Saving, Stopped};
 use oxiflipper_storage::{Error, File, Place as From, Stamp};
-use oxiflipper_subghz::{BinRaw, Cipher, Code, Radio, Refused, Remote, Signal};
+use oxiflipper_subghz::{BinRaw, Cipher, Code, Radio, Refused, Remote, Saved, Signal};
 use oxiflipper_ui::Language;
 
 use super::air::go_through;
 use super::{SIGNALS, Trouble, path_of, place, read, secret, update};
 use crate::{
     Counter, ENDING, Found, Held, Kept, Kind, List, ListEdit, Lists, Opened, What,
+    held::is_same_remote,
     name::{PROPOSED, moment as named},
+    name_of,
 };
 
 /// The frequencies and presets of the person, here and in Momentum.
@@ -200,9 +202,44 @@ pub async fn change<'f>(
 }
 
 pub async fn list(folder: &str, files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
-    /// How many names wait to be told.
+    each(SIGNALS.path(folder)?, files, async |_, name, is_folder| {
+        tell.fact(Found::File { name, is_folder }).await;
+        ControlFlow::Continue(())
+    })
+    .await
+}
+
+/// The name of the file that has this remote. It is not looked for in the folders of the person, and a file that makes no
+/// sense is another one.
+pub async fn known(code: &Code, files: &mut Files<'_>) -> Option<Line> {
+    let mut found = None;
+    let mut bits = BinRaw::EMPTY;
+    let looked = each(SIGNALS.itself(), files, async |files, name, is_folder| {
+        if is_folder {
+            return ControlFlow::Continue(());
+        }
+        let path = Line::from_format(format_args!("{}/{}", crate::FOLDER, name.as_str()));
+        if let Ok((Saved { signal: Signal::Code(other), .. }, _)) = read(files, path.as_str(), &mut bits).await
+            && is_same_remote(&other, code)
+        {
+            found = Some(Line::of(name_of(name.as_str())));
+            return ControlFlow::Break(());
+        }
+        ControlFlow::Continue(())
+    });
+    // Without a card nothing is known.
+    let _ = looked.await;
+    found
+}
+
+/// Gives what is in a folder and belongs here, and whether it is a folder itself.
+async fn each(
+    folder: Path<'_>,
+    files: &mut Files<'_>,
+    mut give: impl AsyncFnMut(&mut Files<'_>, Line, bool) -> ControlFlow<()>,
+) -> Result<(), Trouble> {
+    /// How many names wait to be given.
     const AT_ONCE: usize = 4;
-    let folder = SIGNALS.path(folder)?;
     let mut from = Some(From::default());
     while let Some(place) = from {
         let mut names: [Option<(Line, bool)>; AT_ONCE] = [const { None }; AT_ONCE];
@@ -224,7 +261,9 @@ pub async fn list(folder: &str, files: &mut Files<'_>, tell: &Tell<'_, Found>) -
             next => next?,
         };
         for (name, is_folder) in names.into_iter().flatten() {
-            tell.fact(Found::File { name, is_folder }).await;
+            if give(files, name, is_folder).await.is_break() {
+                return Ok(());
+            }
         }
     }
     Ok(())

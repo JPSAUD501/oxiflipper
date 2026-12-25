@@ -1,0 +1,50 @@
+{
+  "name": "subghz.repeat",
+  "description": "Sends again each signal that it hears, for a remote that is too far from its gate. It opens a screen that says so, and goes on until its time is up, somebody stops it or the person presses Back. The limits of the region hold.",
+  "effect": "SENDS",
+  "longestMs": 86400000,
+  "isPlanned": true,
+  "tool": "send",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "frequency": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "As in \"subghz.listen\", and the next one too."
+      },
+      "modulation": {
+        "type": "string",
+        "maxLength": 16
+      },
+      "times": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How often each signal goes out, up to 100. 0 for what the person has set."
+      },
+      "seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "For how long. 0 until it is stopped."
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "sent": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many signals went out, each counted as often as it was sent."
+      }
+    },
+    "required": [
+      "sent"
+    ]
+  }
+}
