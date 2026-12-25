@@ -25,8 +25,8 @@
 //!
 //! The kinds, their commands and the files follow Unitemp, and the ultrasonic sensor follows HC-SR04, both apps that
 //! Momentum ships. `NOTICE` names their authors. What we do in another way is said where it is done, and
-//! `tests/unitemp.rs` lists every answer that is not the same. Waits and constants that are not from there are from the
-//! datasheet of the chip. **Nothing of this was tried with a real sensor.**
+//! `tests/unitemp.rs` lists every answer that is not the same. Waits and constants that are not from there are **assumed**:
+//! they are what we know of the datasheet of the chip. Nothing of this was tried with a real sensor.
 
 #![no_std]
 #![forbid(unsafe_code)]
