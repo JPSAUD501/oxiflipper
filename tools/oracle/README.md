@@ -39,10 +39,16 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `lfrfid show NAME DATA [imperial]` | the texts that a person reads |
 | `lfrfid write NAME DATA` | the words that go into a blank T5577 and a blank EM4305 |
 | `lfrfid protocols`, `lfrfid file FILE` | as for infrared, with `.rfid` files |
+| `lfrfid_tools t5577 PAGE MASK PASSWORD BLOCKS...` | the field while the blocks of the mask are written. A password of `""` is none |
+| `lfrfid_tools em4305 MASK WORDS...` | the same for an EM4305 |
+| `lfrfid_tools settings` | the bits of each setting of both chips |
+| `lfrfid_tools open_raw FILE` | what a recording (`.ask.raw`, `.psk.raw`) has: each time that the signal is high, and that with the low one after it |
+| `lfrfid_tools save_raw FREQUENCY WAVES...` | a recording of those |
 | `subghz decode all\|NAME PULSES...` | the messages heard: the texts a person reads and the file it is saved as |
 | `subghz encode FILE [KEY [STEP]]` | what a `.sub` file sends while the key is held, and the file after it. A key of 0 to 4 is OK, Up, Down, Left, Right. The step is how far a counter goes, 1 if nobody says |
 | `subghz show FILE` | what a person reads after opening it, and the file that saves it again |
 | `subghz create NAME SERIAL BUTTON COUNTER [SEED] [MAKER]` | the file of a new remote |
+| `subghz by-hand NUMBER` | the files of the remotes that "Add manually" makes in one step, when that is the number that chance gives |
 | `subghz keeloq DATA KEY SEED` | the cipher, and the key of one remote for each way of learning |
 | `subghz protocols`, `subghz keys` | the protocols of the firmware, in order, and our made-up keys |
 | `subghz-engine settings FILE` | the frequencies, those to hop through and the presets, with this `setting_user` file |
@@ -120,6 +126,11 @@ and one digit per pulse that says which value it is.
   what a reader gives.
 - **`lfrfid/files`**: the card in the file or `none`, and the file that saves it again. A space in a name is written `_`,
   except inside of files.
+- **`lfrfid_tools/t5577`** and **`lfrfid_tools/em4305`**: the name is the place, the data and the password. `field` is for
+  how many microseconds the field is on, and below zero for how many it is off.
+- **`lfrfid_tools/settings`**: the bits of each setting of a T5577 and an EM4305, in the word that has all of them.
+- **`lfrfid_tools/raw`**: the bytes of a recording, and its `waves` until the end or the first error. The writer of these
+  files drops the last buffer when a person stops it. In the ones here that buffer is there.
 - **`subghz/protocols`**: in the order in which they listen. The first one that knows a signal takes it, and all start again.
 - **`subghz/keys`**: the keys of makers, **all made up by us**. They open nothing. Real ones are not here and must not
   come here. The real names are all those that `keeloq.c` and `kinggates_stylo_4k.c` treat in a way of their own, but
@@ -135,7 +146,8 @@ and one digit per pulse that says which value it is.
   asks for 200 repeats (`subghz_txrx_tx_start`), and in some protocols a repeat has more than one round. Hormann HSM takes
   10 whatever it is asked. The command line and scripts ask for a number of their own. `after` is the file when sending
   changed it, which is how a rolling code goes on. `text` is what a person reads before that, and `heard_text` what
-  Momentum reads in the signal. `heard` is there when it is not the file. `heard_at_percent` says how much shorter or longer
+  Momentum reads in the signal. `heard` is there when it is not the file. `heard_later` is what else it hears in the
+  same signal, when one that is held can be read as two protocols. `heard_at_percent` says how much shorter or longer
   all pulses can be before nobody hears the remote or another protocol takes it first. Only 60 to 140 was tried, in steps
   of 4, so a range that ends there can go on. `up`, `down`, `left` and `right` are the file while that key is held, where
   it is not the one of OK. When the key is let go, the app puts the first button back (`subghz_scene_transmitter.c`).
@@ -314,6 +326,36 @@ Each has an input that shows it. We decide case by case whether to do the same.
   3. The checksum is over the wrong bit, so Momentum hears the card, but a door that looks at the parity does not have to.
   `lfrfid write Pyramid 1A008564` gave `082A9245` or `082A91A7` as block 4, and the second one is right. This is the one file
   that the [`Makefile`](Makefile) corrects, so the recorded cards have the right parities.
+- **The first bit of a Gallagher card is missing on an EM4305.** `protocol_gallagher_write_data` starts one bit too far,
+  so what the blank sends is no Gallagher card, and Momentum does not read it back.
+- **The digits of most HID cards are wrong.** `protocol_hid_generic_string_cat_protocol_bits` goes on four bits behind the
+  first digit, also when that one has fewer. The 42 bits of `5800856402FC` are `1800856402F`, and it shows `100215900BF`.
+- **One clean Idteck card in about twenty is read as another.** The decoders that expect the wave in the wrong place count
+  nine bits in a clean run of eight or more, so they hear a round of 65. Idteck has no parity, no checksum and no start
+  that has to come again, so the wrong number passes, comes first, and is the same in each round. `4944544BA3C2D00E` is
+  believed as `4944544BA3C2D007`, and 44 of 999 random ones went the same way.
+- **One PAC/Stanley card in 35 is never read.** `protocol_pac_stanley_decoder_feed` takes no pulse beyond 4,000 us. The last
+  letter is a checksum, and where it is 0x7E its six ones, its parity, its last bit and the eight ones of the next start are
+  one pulse of 4,096 us. `PAC/Stanley FB158F00` is such a card. So were 288 of 10,000 random ones, and none of them was
+  heard.
+- **Some InstaFob cards are read as a Noralsy card.** `InstaFob 00107060FFFBF3BB` is `Noralsy BB0000000000000000000000`, and
+  `InstaFob 00107060777614C9` is `Noralsy BB0A64800000000000000000`, again and again. The decoder of Noralsy looks at twelve
+  bits and at sums, and the zeros of an InstaFob add up.
+- **A Pyramid card may be heard as an AWID too.** `Pyramid 1AA223EF` gives `AWID 253B2838B000000000` in between, so neither
+  comes often enough in a row.
+- **Some cards are written well and never found again.** The app compares what it reads with the bytes as they were typed,
+  and not all of those reach the card. An AWID of a length that nobody has gets 26 and loses its last six bits, an FDX-A
+  gets its parities, a Keri its first bit, and an Idteck and an InstaFob the start that all of them have. Indala26, Paradox,
+  Gallagher and Radio Key have bits in the file that the card has no place for. `lfrfid write AWID 5800856402FC31EA7D` gives
+  the blocks of `1A00856402FC31EA40`, which Momentum reads, and still says that the card cannot be written.
+- **A card that nobody can read is written all the same.** Noralsy, Nexwatch and GProxII have sums that the write does not
+  correct. `lfrfid write Noralsy 000000000000000000000000` gives the blocks of a card that Momentum never hears.
+- **A write that sets a password cannot be tried again.** `lfrfid_worker_mode_write_and_set_pass_process` sends every block
+  with the password 0, first the one that locks the card and last the one that holds the password. From then on the card
+  ignores 0, so a block that was lost in between stays lost, however long the app goes on.
+- **An InstaFob that gets a password sends it to everybody.** It uses all blocks, and the password replaces the last.
+- **A raw recording loses its end, and its header decides how much memory is taken.** `lfrfid_raw_read_worker_thread` stops
+  without the buffer that is not full yet, and `lfrfid_raw_file_read_header` allocates as much as the file says.
 
 ### Sub-GHz
 

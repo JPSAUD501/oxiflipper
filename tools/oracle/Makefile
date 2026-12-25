@@ -61,7 +61,10 @@ MOMENTUM_SOURCES := \
 	lib/subghz/environment.c lib/subghz/receiver.c lib/subghz/registry.c lib/subghz/subghz_keystore.c \
 	lib/subghz/transmitter.c lib/subghz/subghz_setting.c lib/subghz/devices/cc1101_configs.c \
 	applications/main/subghz/subghz_last_settings.c \
+	$(patsubst %, applications/main/subghz/helpers/%.c, subghz_gen_info subghz_txrx_create_protocol_key) \
 	lib/lfrfid/lfrfid_dict_file.c lib/lfrfid/tools/fsk_demod.c lib/lfrfid/tools/fsk_ocs.c lib/lfrfid/tools/iso_3166.c \
+	lib/lfrfid/lfrfid_raw_file.c lib/lfrfid/tools/em4305.c lib/lfrfid/tools/t5577.c lib/lfrfid/tools/varint_pair.c \
+	lib/toolbox/varint.c \
 	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
 	lib/toolbox/bit_buffer.c lib/toolbox/simple_array.c \
 	applications/main/subghz/helpers/minmea.c applications/main/subghz/helpers/subghz_gps.c \
