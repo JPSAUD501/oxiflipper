@@ -1,0 +1,17 @@
+[package]
+name = "oxiflipper-tunes"
+description = "Songs in the two formats that the Flipper plays, FMF and RTTTL"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-files.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+
+[lints]
+workspace = true

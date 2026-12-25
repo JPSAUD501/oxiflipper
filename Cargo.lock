@@ -2083,6 +2083,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-tunes"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-turns"
 version = "0.1.0"
 dependencies = [
