@@ -55,7 +55,7 @@ const DEFAULTS: [(usize, u8); 14] = [
     (0x69, 0x7C),
 ];
 
-/// All that the chip was told until it had to say something.
+/// All that the chip was told until it had to say something, or to wait for a reader as a card.
 #[derive(Clone, Debug)]
 pub struct Said {
     pub command: u8,
@@ -87,7 +87,7 @@ pub struct Chip {
     /// The register that keeps the chip from turning itself off too early.
     pub allows_heat: bool,
     pub supply: u8,
-    /// It never says that something was received.
+    /// It never says that a frame is over: one that it hears, or one that it sends as a card.
     pub never_ends: bool,
     pub is_running: bool,
     pub is_transparent: bool,
@@ -241,6 +241,7 @@ impl Chip {
                 return Some(Act::Send);
             }
             0xCD | 0xCE => {
+                self.say(command, 0);
                 self.state = State::Idle;
                 self.was_asleep = command == 0xCE;
                 self.is_listening = true;

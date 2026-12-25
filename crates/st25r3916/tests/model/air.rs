@@ -100,6 +100,7 @@ pub struct World {
     answers: Vec<Answer>,
     pauses: VecDeque<u64>,
     sent: HashMap<usize, Vec<u8>>,
+    has_field: bool,
     wake: Option<u64>,
 }
 
@@ -118,6 +119,7 @@ impl World {
             answers: Vec::new(),
             pauses: VecDeque::new(),
             sent: HashMap::new(),
+            has_field: false,
             wake: None,
         }
     }
@@ -183,8 +185,12 @@ impl World {
         }
     }
 
-    /// Tells each chip that looks for a field when one comes or goes.
+    /// Tells each chip that looks for a field when one comes or goes, and the real cards when none is left.
     fn look_at_fields(&mut self) {
+        let has_field = self.chips.iter().any(Chip::has_field);
+        if std::mem::replace(&mut self.has_field, has_field) && !has_field {
+            self.cards.iter_mut().for_each(|(_, card)| card.field_lost());
+        }
         for who in 0..self.chips.len() {
             let is_there = (0..self.chips.len()).any(|other| other != who && self.chips[other].has_field());
             let now = self.now;
@@ -218,7 +224,9 @@ impl World {
                 chip.is_sending = false;
                 chip.is_listening = true;
                 chip.clear_fifo();
-                chip.happen(now, chip::SENT);
+                if !(chip.is_card() && chip.never_ends) {
+                    chip.happen(now, chip::SENT);
+                }
                 if let Some(wait) = chip.wait_time().filter(|_| !chip.is_card()) {
                     self.plan(who, now + wait, Event::NoAnswer);
                 }
@@ -383,6 +391,11 @@ impl World {
         }
         if let Some(mine) = chip.answer(now, &question.bytes, question.bits) {
             if !mine.is_empty() {
+                if question.technology == Technology::F {
+                    // ST's library is ready for this one to come through the FIFO too, and the data sheet does not say.
+                    chip.put(now, &as_bits(&question.bytes)[..question.bits]);
+                    chip.happen(now, chip::RECEIVED);
+                }
                 let split = if question.bits > 7 { question.bits % 8 } else { 0 };
                 let wait = if question.technology == Technology::A { FIRST_ANSWER_A } else { 32_768 };
                 let answer = as_answer(question.technology, question.end + wait, &mine, split);

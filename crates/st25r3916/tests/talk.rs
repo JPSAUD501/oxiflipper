@@ -318,6 +318,28 @@ fn an_answer_that_never_ends_is_broken() {
     assert_eq!(reader.result(), Some(Ok(())));
 }
 
+/// The chip can lose the end of an answer. Momentum waits 10 ms for it, and goes on.
+#[test]
+fn a_card_goes_on_after_an_answer_that_never_ends() {
+    let world = world();
+    let (reader_door, card_door) = (chip(&world), chip(&world));
+    let wake = Frame::short(0x52, 7);
+    let mut first = Script::new(Technology::A, [wake, with_checksum("9370DEADBEEF22"), frame("3000")]);
+    let mut second = Script::new(Technology::A, [frame("3001")]);
+    let mut card = Answers::new(Cycles(1236), [frame("0102"), frame("0304")]);
+    let mut radio = started(&reader_door);
+    let talking = async {
+        let mut reading = radio.reading();
+        card_door.with(|chip| chip.never_ends = true);
+        reading.talk(&mut first).await.expect("the chip is well");
+        card_door.with(|chip| chip.never_ends = false);
+        pass(&reader_door, Cycles::millis(40)).await;
+        reading.talk(&mut second).await.expect("the chip is well");
+    };
+    beside((&card_door, &Guise::A(identity(FOUR)), &mut card), talking);
+    assert_eq!((&first.heard[2..], &second.heard[..]), (&["0102/16".to_owned()][..], &["0304/16".to_owned()][..]));
+}
+
 #[test]
 fn the_field_of_somebody_else_is_seen() {
     let world = world();

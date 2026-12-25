@@ -14,10 +14,8 @@ const LONGEST: Cycles = Cycles::millis(100);
 const WAKE_NEW: u8 = 0x26;
 const WAKE_ALL: u8 = 0x52;
 
-/// A field that is on, for one reader after the other: what one said to a card is still true for the next. The field
-/// goes off when this goes.
-///
-/// The field is off until somebody has something to say.
+/// The field, for one reader after the other. It is off until one has something to say, and off again when this goes.
+/// Between two readers it stays on, and it is theirs to ask for a [`Step::Reset`].
 pub struct Reading<'a, S: SpiDevice, L: Line> {
     job: Job<'a, S, L>,
     /// What the chip is set for. Nothing is while the field is off.
@@ -270,12 +268,14 @@ impl<'a> Question<'a> {
 
     fn type_a(&self, receive: Receive) -> u8 {
         let sends = if self.content == Content::Stream { type_a::SENDS_PARITY } else { 0 };
-        sends
-            | match receive {
-                Receive::Checked => 0,
-                Receive::Kept => type_a::KEEPS_PARITY,
-                Receive::Collisions => type_a::COLLISIONS,
-            }
+        let hears = match receive {
+            Receive::Kept => type_a::KEEPS_PARITY,
+            Receive::Collisions if self.content != Content::Nothing => type_a::COLLISIONS,
+            // The answer to a question that wakes cards is a standard frame, for which the data sheet wants a zero. The
+            // chip says that there was a collision all the same: ST's library waits for that here, and has the zero too.
+            Receive::Checked | Receive::Collisions => 0,
+        };
+        sends | hears
     }
 
     fn interrupts(&self) -> Interrupts {

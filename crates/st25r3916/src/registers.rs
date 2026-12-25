@@ -61,7 +61,8 @@ pub(crate) mod type_a {
     pub const SENDS_PARITY: u8 = 0x80;
     /// The parity that was heard goes to the FIFO, and nobody checks it.
     pub const KEEPS_PARITY: u8 = 0x40;
-    /// The answer can start in the middle of a byte, and several cards can give one.
+    /// The answer goes on from the question, which can be in the middle of a byte. It is for the questions that ask for a
+    /// number, and has to be off for all others.
     pub const COLLISIONS: u8 = 0x01;
 }
 

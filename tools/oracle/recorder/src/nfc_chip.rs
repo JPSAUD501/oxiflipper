@@ -51,6 +51,7 @@ pub fn record(oracle: &mut Oracle, book: &mut Book) {
     let long = "5A".repeat(256);
     read("a reader of type A wakes a card", "reader=a field wupa hear=0400");
     read("a reader of type A wakes a new card", "reader=a field reqa hear=0400");
+    read("a reader of type A asks for a number", "reader=a field ask-number=9320 hear=DEADBEEF22");
     read("a reader of type A asks", "reader=a field ask=3000 hear=04112233");
     read("a reader of type A hears a few bits", "reader=a field ask=3000 hear=0A/4");
     read("a reader of type A asks a lot", &format!("reader=a field ask={long} hear={long}"));

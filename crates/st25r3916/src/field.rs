@@ -7,6 +7,8 @@ use crate::settings::CARD_MODE;
 use crate::{Fault, Job, Line, Radio};
 
 /// Looks for the field of another reader, and says nothing to it. The chip rests when this goes.
+///
+/// The oscillator runs meanwhile, as in Momentum. Only [`Radio::emulate`] waits for a field without it.
 pub struct Watching<'a, S: SpiDevice, L: Line> {
     job: Job<'a, S, L>,
     /// What was said last.

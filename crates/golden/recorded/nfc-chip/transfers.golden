@@ -316,6 +316,66 @@ spi: 5E gives 0200
 spi: 9F gives 0400
 heard: 0400/16
 
+[a reader of type A asks for a number]
+supply: 200
+do: wake
+spi: 42 gives 00
+spi: 167FFFFFFF
+spi: 42 gives 00
+spi: 0280
+spi: 56 gives 7FFFFFFF
+spi: 5A gives 80000000
+spi: 16FFFFFFFF
+spi: 71 gives 10
+spi: 42 gives 80
+spi: 0283
+do: reader=a
+spi: 42 gives 83
+spi: 4A gives 00
+spi: 66 gives 82
+spi: 67 gives 82
+spi: FB3000
+spi: FB3100
+spi: FB3200
+spi: FB3300
+spi: 43 gives 08
+spi: FB70 gives 00
+spi: FB3040
+spi: FB71 gives 00
+spi: FB3103
+spi: FB72 gives 00
+spi: FB3240
+spi: FB73 gives 00
+spi: FB3303
+spi: 0B08
+spi: 0C2D
+spi: 0D00
+spi: 0E00
+spi: FB0C51
+spi: FB0D00
+do: field
+spi: 42 gives 83
+spi: FB1500
+spi: 42 gives 83
+spi: 02CB
+do: ask-number=9320
+spi: DB
+spi: 52 gives 00
+spi: 45 gives 00
+spi: 56 gives FFFFFFFF
+spi: 5A gives 00000000
+spi: 1687BF0FFF
+spi: 2310
+spi: 2200
+spi: 809320
+spi: C5
+do: hear=DEADBEEF22
+spi: 56 gives 87BF0FFF
+spi: 5A gives 30000000
+spi: 5E gives 0500
+spi: 9F gives DEADBEEF22
+heard: DEADBEEF22/40
+
 [a reader of type A asks]
 supply: 200
 do: wake

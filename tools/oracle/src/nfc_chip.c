@@ -509,6 +509,10 @@ static FuriHalNfcError talk(const char* name, char* what) {
         size_t bits = read_bits(what, bytes, sizeof(bytes));
         return furi_hal_nfc_poller_tx(bytes, bits);
     }
+    if(strcmp(name, "ask-number") == 0) {
+        size_t bits = read_bits(what, bytes, sizeof(bytes));
+        return furi_hal_nfc_iso14443a_tx_sdd_frame(bytes, bits);
+    }
     if(strcmp(name, "ask-own") == 0) {
         size_t bits = read_bits(what, bytes, sizeof(bytes));
         return furi_hal_nfc_iso14443a_poller_tx_custom_parity(bytes, bits);

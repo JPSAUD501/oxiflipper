@@ -110,16 +110,24 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
         Err(Fault::Stuck)
     }
 
-    /// Starts the oscillator and whatever else is asked for, and says what happened in the meantime.
-    async fn turn_on(&mut self, parts: u8) -> Result<Interrupts, Fault> {
+    /// Starts the oscillator and whatever else is asked for.
+    async fn turn_on(&mut self, parts: u8) -> Result<(), Fault> {
         self.bus.listen_for(Interrupts::OSCILLATOR)?;
         self.bus.write(Register::Operation, &[operation::ON | parts])?;
-        let until = self.line.now().plus(STARTS_WITHIN);
-        let happened = self.next(Some(until)).await?.map_or(Interrupts::NONE, |(happened, _)| happened);
-        match self.display()? & display::OSCILLATOR {
-            0 => Err(Fault::Oscillator),
-            _ => Ok(happened),
+        // As a card, the chip starts it by itself when a field comes. It can have said so together with that, and says it
+        // only once.
+        if !self.is_running()? {
+            let until = self.line.now().plus(STARTS_WITHIN);
+            self.next(Some(until)).await?;
+            if !self.is_running()? {
+                return Err(Fault::Oscillator);
+            }
         }
+        Ok(())
+    }
+
+    fn is_running(&mut self) -> Result<bool, Fault> {
+        Ok(self.display()? & display::OSCILLATOR != 0)
     }
 
     fn display(&mut self) -> Result<u8, Fault> {

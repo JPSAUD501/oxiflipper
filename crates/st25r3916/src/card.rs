@@ -12,8 +12,8 @@ use crate::registers::{Command, Interrupts, Register, display, operation, passiv
 use crate::settings::Settings;
 use crate::{Fault, Job, Line, Load, Moment, Radio, Wires, v};
 
-/// Longer than any answer takes.
-const LONGEST: Cycles = Cycles::millis(100);
+/// Longer than any answer takes. 256 bytes of type A take 22 ms.
+const LONGEST: Cycles = Cycles::millis(30);
 
 /// How long the receiver does not listen after an answer of ours, in the steps of the chip. It takes this for the least
 /// that it can do, which is 19 microseconds.
@@ -165,9 +165,11 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
             // A parity that is not the odd one is no damage: a reader of MIFARE Classic encrypts it. The chip only says
             // that there was one, and not where, so the card has its checksum to tell the two apart.
             let is_damaged = core::mem::take(&mut since).has(Interrupts::FRAMING);
-            // What the chip answers by itself does not come here. What does during its turn is for nobody.
+            // What the chip answers by itself does not come here, and what does during its turn is for nobody. In FeliCa
+            // it can: ST's library drops a question that comes together with this.
+            let is_for_card = turn != Turn::Chip && !happened.has(Interrupts::CHOSEN_F);
             let was_asleep = turn == Turn::Card { was_asleep: true };
-            let left = match turn != Turn::Chip && !is_damaged && self.take_question()? {
+            let left = match is_for_card && !is_damaged && self.take_question()? {
                 true => self.reply(guise, card, wires, at).await?,
                 false => Left::Listening,
             };
@@ -258,7 +260,8 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
         self.bus.command(Command::Transmit)?;
         let until = self.line.now().plus(LONGEST);
         loop {
-            let Some((happened, _)) = self.next(Some(until)).await? else { return Err(Fault::Stuck) };
+            // The reader asks again when it did not hear this one.
+            let Some((happened, _)) = self.next(Some(until)).await? else { return Ok(true) };
             if happened.has(Interrupts::FIELD_OFF) {
                 return Ok(false);
             }
