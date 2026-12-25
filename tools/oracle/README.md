@@ -273,15 +273,20 @@ Each has an input that shows it. We decide case by case whether to do the same.
   nine bits in a clean run of eight or more, so they hear a round of 65. Idteck has no parity, no checksum and no start
   that has to come again, so the wrong number passes, comes first, and is the same in each round. `4944544BA3C2D00E` is
   believed as `4944544BA3C2D007`, and 44 of 999 random ones went the same way.
-- **Some InstaFob cards are read as a Noralsy card of zeros.** `InstaFob 00107060FFFBF3BB` is
-  `Noralsy BB0000000000000000000000`, again and again. The decoder of Noralsy looks at twelve bits and at sums, and zeros
-  add up.
+- **One PAC/Stanley card in 35 is never read.** `protocol_pac_stanley_decoder_feed` takes no pulse beyond 4,000 us. The last
+  letter is a checksum, and where it is 0x7E its six ones, its parity, its last bit and the eight ones of the next start are
+  one pulse of 4,096 us. `PAC/Stanley FB158F00` is such a card. So were 288 of 10,000 random ones, and none of them was
+  heard.
+- **Some InstaFob cards are read as a Noralsy card.** `InstaFob 00107060FFFBF3BB` is `Noralsy BB0000000000000000000000`, and
+  `InstaFob 00107060777614C9` is `Noralsy BB0A64800000000000000000`, again and again. The decoder of Noralsy looks at twelve
+  bits and at sums, and the zeros of an InstaFob add up.
 - **A Pyramid card may be heard as an AWID too.** `Pyramid 1AA223EF` gives `AWID 253B2838B000000000` in between, so neither
   comes often enough in a row.
 - **Some cards are written well and never found again.** The app compares what it reads with the bytes as they were typed,
-  and the write corrects them first: an AWID of a length that nobody has gets 26 and loses its last six bits, an FDX-A
-  gets its parities, and a Keri its first bit. `lfrfid write AWID 5800856402FC31EA7D` gives the blocks of
-  `1A00856402FC31EA40`, which Momentum reads, and still says that the card cannot be written.
+  and not all of those reach the card. An AWID of a length that nobody has gets 26 and loses its last six bits, an FDX-A
+  gets its parities, a Keri its first bit, and an Idteck and an InstaFob the start that all of them have. Indala26, Paradox,
+  Gallagher and Radio Key have bits in the file that the card has no place for. `lfrfid write AWID 5800856402FC31EA7D` gives
+  the blocks of `1A00856402FC31EA40`, which Momentum reads, and still says that the card cannot be written.
 - **A card that nobody can read is written all the same.** Noralsy, Nexwatch and GProxII have sums that the write does not
   correct. `lfrfid write Noralsy 000000000000000000000000` gives the blocks of a card that Momentum never hears.
 - **A write that sets a password cannot be tried again.** `lfrfid_worker_mode_write_and_set_pass_process` sends every block

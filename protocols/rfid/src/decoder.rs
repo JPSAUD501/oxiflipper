@@ -306,10 +306,14 @@ struct Direct {
 
 impl Direct {
     fn feed(&mut self, pulse: Pulse) -> Option<Card> {
+        /// Twice the longest row, which has 16 bits: the last letter may end in as many ones as the start has. Upstream takes
+        /// nothing beyond 4 ms, so it never hears a card that has this row.
+        const SILENCE: u32 = 2 * 16 * 256;
+
         let register: &mut Register<[u32]> = &mut self.register;
         let bits = match pulse.length() {
             61..128 => 1,
-            length @ 128..=4000 => (length + 128) / 256,
+            length @ 128..SILENCE => (length + 128) / 256,
             _ => {
                 register.clear();
                 return None;
@@ -340,23 +344,22 @@ impl Psk {
 
         let is_high = pulse.level() == Level::High;
         let length = pulse.length();
-        let shifted = match length {
-            0..64 => 0,
-            _ if is_high => length + SHIFT,
-            64..=SHIFT => length,
-            _ => length - SHIFT,
-        };
-        let whole = if length > 127 { length } else { 0 };
+        // Too short to be a bit in any way. The others go on as if it was not there.
+        if length < 64 {
+            return None;
+        }
+        let shifted = if is_high { length.saturating_add(SHIFT) } else { length.saturating_sub(SHIFT) };
 
         let mut found = None;
         let mut fresh = u8::MAX;
         for (register, (length, is_inverted)) in
-            self.0.iter_mut().zip([(whole, false), (whole, true), (shifted, false), (shifted, true)])
+            self.0.iter_mut().zip([(length, false), (length, true), (shifted, false), (shifted, true)])
         {
             let register: &mut Register<[u32]> = register;
-            let bits = (length + 128) / 256;
-            // No code has as many bits that are the same.
-            if bits >= 96 {
+            let bits = length.saturating_add(128) / 256;
+            // No code has as many bits that are the same. And where a pulse is none at all, this is not the way to hear it:
+            // going on would join its neighbors to the code of a card that is not there.
+            if !(1..96).contains(&bits) {
                 register.clear();
                 continue;
             }

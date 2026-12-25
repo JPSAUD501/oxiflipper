@@ -60,15 +60,30 @@ fn upstreams_signals_are_heard_as_the_same_cards() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// The start of these is all that tells them from others, and eight bits that are the same may be heard as nine. Upstream
-/// takes this one for 4944544BA3C2D007.
+/// Each of these has something in it that hides the card, or looks like another one that comes first.
 #[test]
-fn an_idteck_is_not_taken_for_another() {
-    let sent = card("Idteck 4944544BA3C2D00E");
-    for skip in 0..64 {
-        let mut reader = Reader::new(Demodulation::Psk);
-        let heard = seen(&sent).skip(skip).take(1000).find_map(|pulse| reader.feed(pulse));
-        assert_eq!(heard, Some(sent), "from pulse {skip} on");
+fn a_card_is_believed_as_itself() {
+    let cards = [
+        // Eight bits that are the same may be heard as nine. Upstream takes this one for 4944544BA3C2D007.
+        ("Idteck 4944544BA3C2D00E", 0),
+        // Whoever expects the wave in the wrong place loses the short bits, and what is left is Keri 81FFFFFF.
+        ("Indala26 7BDBD5B0", 12),
+        // The checksum ends in as many ones as the start has, which makes a row of 16. Upstream never hears it.
+        ("PAC/Stanley FB158F00", 0),
+        // It ends as a Noralsy starts, and the zeros behind it add up. Upstream takes it for that.
+        ("InstaFob 00107060777614C9", 0),
+    ];
+    for (name, longer) in cards {
+        let sent = card(name);
+        for skip in 0..64 {
+            let mut reader = Reader::new(sent.protocol().demodulation());
+            let heard = seen(&sent).skip(skip).take(3000).find_map(|pulse| {
+                let high = pulse.level() == Level::High;
+                let length = if high { pulse.length() + longer } else { pulse.length() - longer };
+                reader.feed(Pulse::new(pulse.level(), length))
+            });
+            assert_eq!(heard, Some(sent), "{name} from pulse {skip} on");
+        }
     }
 }
 

@@ -181,6 +181,10 @@ impl Image {
     /// what block 7 had before. So it is sent twice, and a new blank most likely has zero there, which [`unlock`] takes
     /// away. And a card that leaves the field while its chip changes block 7 may keep neither password.
     ///
+    /// A new block 0 is taken to count from the next command on, because the chip starts again after each block. No chip
+    /// was asked. If one waits until the field was off, a try that sets or takes away a password does only half of it, and
+    /// one that also loses a block needs a third.
+    ///
     /// None when the card needs all of its blocks and so has no place for a password: it would send it to everybody.
     pub fn write(&self, old: Password, new: Password) -> Option<Write> {
         let is_full = self.blocks().len() > PASSWORD;
