@@ -34,6 +34,7 @@ gallery = "run --quiet --package oxiflipper-simulator -- gallery"
 brand = "run --quiet --package oxiflipper-simulator -- brand"
 budget = "run --quiet --package oxiflipper-budget --"
 protocol = "run --quiet --package oxiflipper-protocol-gen"
+oxi = "run --quiet --package oxiflipper-oxi --"
 modules = "run --quiet --package oxiflipper-pack --"
 
 [target.thumbv7em-none-eabihf]

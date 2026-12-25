@@ -1,0 +1,15 @@
+# Lets whoever sits at this computer use a Flipper, and the boards that debug one, without root.
+# Install: oxi udev | sudo tee /etc/udev/rules.d/42-oxiflipper.rules
+#          sudo udevadm control --reload && sudo udevadm trigger
+
+# The Flipper on its cable.
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="5740", ATTRS{manufacturer}=="Flipper Devices Inc.", GROUP="dialout", TAG+="uaccess"
+# The Flipper while it is recovered, which is how its chip loads a firmware by itself.
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="df11", ATTRS{manufacturer}=="STMicroelectronics", GROUP="dialout", TAG+="uaccess"
+# The Flipper as a security key.
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="5741", ATTRS{manufacturer}=="Flipper Devices Inc.", ENV{ID_SECURITY_TOKEN}="1", GROUP="dialout", TAG+="uaccess"
+# The WiFi board with Black Magic, and with CMSIS-DAP.
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="303a", ATTRS{idProduct}=="40??", ATTRS{manufacturer}=="Flipper Devices Inc.", GROUP="dialout", TAG+="uaccess"
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="303a", ATTRS{idProduct}=="40??", ATTRS{manufacturer}=="CMSIS-DAP", GROUP="dialout", TAG+="uaccess"
+# ST-LINK V3.
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="37??", ATTRS{manufacturer}=="STMicroelectronics", GROUP="dialout", TAG+="uaccess"
