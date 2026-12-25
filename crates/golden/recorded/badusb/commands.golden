@@ -487,6 +487,22 @@ typed: +450 01000004 01 +50 01000005 01 +250 01000028 01
 state: done
 line: 4 of 4
 
+[string delay without a value]
+link: usb
+script: "STRING_DELAY"
+typed: 
+state: script error
+line: 1 of 1
+error: 1 "Invalid number TRING_DELAY"
+
+[string delay for all without a value]
+link: usb
+script: "DEFAULT_STRING_DELAY"
+typed: 
+state: script error
+line: 1 of 1
+error: 1 "Invalid number EFAULT_STRING_DELAY"
+
 [repeat]
 link: usb
 script: "STRING ab\nREPEAT 3\nENTER"
@@ -652,6 +668,14 @@ typed: 0100000B 01
 state: done
 line: 1 of 1
 
+[hold a letter that the layout does not have]
+link: usb
+script: "HOLD \xC3\xA9"
+typed: 
+state: script error
+line: 1 of 1
+error: 1 "Unknown keycode for \xC3\xA9"
+
 [release with nothing held]
 link: usb
 script: "RELEASE a"
@@ -673,6 +697,21 @@ script: "HOLD a\nRELEASE"
 typed: 01000004 01
 state: done
 line: 2 of 2
+
+[release a word that nobody knows]
+link: usb
+script: "HOLD a\nRELEASE HELLO"
+typed: 01000004 01
+state: done
+line: 2 of 2
+
+[release a letter that the layout does not have]
+link: usb
+script: "HOLD a\nRELEASE \xC3\xA9"
+typed: 01000004 01
+state: script error
+line: 2 of 2
+error: 2 "No keycode defined for \xC3\xA9"
 
 [system request]
 link: usb
@@ -746,6 +785,14 @@ typed: 01000083 01 0104 01040061 0104 0104005F 0104 01 0104 01040061 0104 010400
 state: done
 line: 1 of 1
 
+[text by numbers with only a letter that it does not have]
+link: usb
+script: "ALTSTRING \xC3\xA9"
+typed: 01000083 01
+state: script error
+line: 1 of 1
+error: 1 "Invalid altstring \xC3\xA9"
+
 [text by numbers without text]
 link: usb
 script: "ALTSTRING"
@@ -797,6 +844,21 @@ typed: 039D02 0100000F 01 03
 state: done
 line: 1 of 1
 
+[globe with a word that nobody knows]
+link: usb
+script: "GLOBE HELLO"
+typed: 039D02 0100000B 01 03
+state: done
+line: 1 of 1
+
+[globe with a letter that the layout does not have]
+link: usb
+script: "GLOBE \xC3\xA9"
+typed: 
+state: script error
+line: 1 of 1
+error: 1 "No keycode defined for \xC3\xA9"
+
 [mouse]
 link: usb
 script: "MOUSEMOVE 10 -20\nMOUSE_MOVE -127 127\nMOUSESCROLL 5\nMOUSE_SCROLL -5"
@@ -846,6 +908,22 @@ typed:
 state: script error
 line: 1 of 1
 error: 1 "Invalid Number x y"
+
+[mouse with a word after the first number]
+link: usb
+script: "MOUSEMOVE 10 y"
+typed: 
+state: script error
+line: 1 of 1
+error: 1 "Invalid Number y"
+
+[mouse wheel with a word]
+link: usb
+script: "MOUSESCROLL x"
+typed: 
+state: script error
+line: 1 of 1
+error: 1 "Invalid Number x"
 
 [a button before going on]
 link: usb
