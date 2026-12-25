@@ -3,12 +3,12 @@
 
 #include <bt/bt_service/bt_i.h>
 #include <dolphin/dolphin.h>
-#include <extra_services/hid_service.h>
 #include <furi.h>
-#include <services/battery_service.h>
-#include <services/dev_info_service.h>
+#include <furi_ble/event_dispatcher.h>
+#include <toolbox/version.h>
 
 #include "../src/oracle.h"
+#include "stack.h"
 #include "worker.h"
 
 static Computer state;
@@ -135,7 +135,18 @@ FuriHalBleProfileBase* bt_profile_start(
     UNUSED(bt);
     state.is_bluetooth = true;
     profile->get_gap_config(&state.bluetooth, params);
-    return profile->start(params);
+    ble_event_dispatcher_init();
+    FuriHalBleProfileBase* started = profile->start(params);
+    uint8_t size;
+    state.report_map = stack_value("2A4B", &size);
+    state.report_map_size = size;
+    const uint8_t* information = stack_value("2A4A", &size);
+    memcpy(state.information, information, sizeof(state.information));
+    return started;
+}
+
+void computer_receive(uint8_t report, const void* bytes, size_t size) {
+    receive(bytes, size, report);
 }
 
 bool bt_profile_restore_default(Bt* bt) {
@@ -171,61 +182,6 @@ void bt_set_status_changed_callback(Bt* bt, BtStatusChangedCallback callback, vo
     status_changed = callback;
     status_context = context;
     if(status == BtStatusConnected) set_status(status);
-}
-
-void furi_hal_bt_start_advertising(void) {
-}
-
-void furi_hal_bt_stop_advertising(void) {
-}
-
-BleServiceBattery* ble_svc_battery_start(bool auto_update) {
-    UNUSED(auto_update);
-    return NULL;
-}
-
-void ble_svc_battery_stop(BleServiceBattery* service) {
-    UNUSED(service);
-}
-
-BleServiceDevInfo* ble_svc_dev_info_start(void) {
-    return NULL;
-}
-
-void ble_svc_dev_info_stop(BleServiceDevInfo* service) {
-    UNUSED(service);
-}
-
-BleServiceHid* ble_svc_hid_start(void) {
-    return NULL;
-}
-
-void ble_svc_hid_stop(BleServiceHid* service) {
-    UNUSED(service);
-}
-
-bool ble_svc_hid_update_report_map(BleServiceHid* service, const uint8_t* bytes, uint16_t size) {
-    UNUSED(service);
-    state.report_map = bytes;
-    state.report_map_size = size;
-    return true;
-}
-
-bool ble_svc_hid_update_info(BleServiceHid* service, uint8_t* bytes) {
-    UNUSED(service);
-    memcpy(state.information, bytes, sizeof(state.information));
-    return true;
-}
-
-bool ble_svc_hid_update_input_report(
-    BleServiceHid* service,
-    uint8_t number,
-    uint8_t* bytes,
-    uint16_t size) {
-    UNUSED(service);
-    // The characteristics start at 0 and the numbers of the reports at 1.
-    receive(bytes, size, number + 1);
-    return true;
 }
 
 // Both ways.
@@ -265,12 +221,55 @@ const char* furi_hal_version_get_name_ptr(void) {
 const char* furi_hal_version_get_ble_local_device_name_ptr(void) {
     // The first byte is the kind of the name in an advertisement.
     return "\x09"
-           "Flipper Oracle";
+           "Oracle";
 }
 
 const uint8_t* furi_hal_version_get_ble_mac(void) {
     static const uint8_t address[GAP_MAC_ADDR_SIZE] = {0x56, 0x34, 0x12, 0x26, 0xE1, 0x80};
     return address;
+}
+
+FuriHalVersionColor case_color;
+
+FuriHalVersionColor furi_hal_version_get_hw_color(void) {
+    return case_color;
+}
+
+uint32_t LL_FLASH_GetUDN(void) {
+    return 0x123456;
+}
+
+// What Bluetooth tells of the firmware.
+
+const char* branch = "dev";
+
+const Version* version_get(void) {
+    return NULL;
+}
+
+uint8_t version_get_target(const Version* version) {
+    UNUSED(version);
+    return 7;
+}
+
+const char* version_get_githash(const Version* version) {
+    UNUSED(version);
+    return "e1784e7a";
+}
+
+const char* version_get_gitbranch(const Version* version) {
+    UNUSED(version);
+    return branch;
+}
+
+const char* version_get_gitbranchnum(const Version* version) {
+    UNUSED(version);
+    return "6912";
+}
+
+const char* version_get_builddate(const Version* version) {
+    UNUSED(version);
+    return "25-12-2026";
 }
 
 void dolphin_deed(DolphinDeed deed) {
