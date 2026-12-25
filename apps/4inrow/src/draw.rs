@@ -55,7 +55,7 @@ pub struct Picture<'a> {
     pub words: &'a Words,
 }
 
-const fn piece(player: Player) -> &'static Drawing {
+const fn piece(player: Player) -> &'static Drawing<'static> {
     match player {
         Player::X => &X,
         Player::O => &O,

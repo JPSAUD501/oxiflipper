@@ -1,0 +1,411 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use std::{format, string::String, vec, vec::Vec};
+
+use oxiflipper_design::{
+    Action, Axis, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Fact, Found, Frame, Graph, Icon, Journey,
+    Key, List, Message, Moment, Name, Pad, Page, Picture, Progress, Question, Reached, Row, Scroll, Side, Signal, Tabs,
+    Touch, Turn, Value, View,
+};
+use oxiflipper_hash::sha256;
+use oxiflipper_kit::{
+    About, App, Both, Change, Clock, DateTime, Group, Hours, Language, License, NOTES, Note, Order, Origin, Over,
+    Pitch, Right, Rights, SAMPLES, Scene, With,
+};
+use proptest::prelude::*;
+
+use crate::{
+    Answer, Called, Card, DESK, Did, Ends, Event, Reader, Request, Said, Tune, Wish, Writer, Written, read_samples,
+    view::{ICONS, ICONS_OF, put_view, scroll_of, show},
+    wire::Crosses,
+};
+
+const TURNS: [Turn; 3] = [Turn::Landscape, Turn::LeftHanded, Turn::Portrait];
+const LONG: &str =
+    "Um nome que não cabe em linha nenhuma, nem com as letras mais estreitas: illllllllllllllllllllllllli";
+const DOTS: Drawing<'static> = match Drawing::packed(9, 9, &[0x55; 18]) {
+    Some(drawing) => drawing,
+    None => panic!("9 by 9 dots take 18 bytes"),
+};
+
+/// The least that a screen has besides its content, and the most.
+fn both(content: Content<'_>, each: &mut dyn FnMut(&View<'_>)) {
+    each(&View::new("Portão", content));
+    each(&View {
+        tabs: Some(Tabs { icons: &[Icon::Gate, Icon::Tv, Icon::Card], selected: 1 }),
+        action: Some(Action::hold("Abrir").sends()),
+        back: Some("Parar"),
+        more: Some("Mais"),
+        right: Some(Action::press("Salvar").commits()),
+        ..View::new(Name(LONG), content)
+    });
+}
+
+/// Every kind of screen, and in them every part that one can have.
+fn each_screen(icons: &[Icon], each: &mut dyn FnMut(&View<'_>)) {
+    let mut say = |content: Content<'_>| both(content, each);
+    let details = [
+        Detail::None,
+        Detail::Text(LONG.into()),
+        Detail::News("novo".into()),
+        Detail::Choice("Sim".into()),
+        Detail::Switch(true),
+        Detail::Chosen(false),
+        Detail::More,
+        Detail::Carried,
+        Detail::Strength(2),
+    ];
+    let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+        let detail = details[at % details.len()];
+        show(match at % 3 {
+            0 => Row::new(Name(LONG), Action::press("Abrir")).detail(detail),
+            1 => Row::of(Action::hold("Enviar").sends()).icon(icons[at % icons.len()]).detail(detail),
+            _ => Row::fact("Bits", "24").detail(detail),
+        });
+    };
+    let message = |picture| Message { picture, heading: "Lendo", body: LONG, progress: None };
+    for (count, selected) in [(1, 0), (icons.len() * 3, 0), (icons.len() * 3, 70), (60_000, 59_999)] {
+        let list = List { count, selected, row: &row, empty: None };
+        say(Content::List(list));
+        say(Content::Menu(list));
+    }
+    let empty = Some(message(Picture::Dolphin));
+    say(Content::List(List { count: 0, selected: 0, row: &row, empty }));
+    for icon in icons {
+        say(Content::Message(message(Picture::Icon(*icon))));
+    }
+    for picture in [Picture::Emitting(Icon::Radio), Picture::Receiving(Icon::Card), Picture::Large(&DOTS)] {
+        say(Content::Message(message(picture)));
+        say(Content::Invite(message(picture)));
+    }
+    for progress in [Progress::Known(40), Progress::Paused(70), Progress::Unknown] {
+        say(Content::Message(Message { progress: Some(progress), ..message(Picture::Icon(Icon::Update)) }));
+    }
+    say(Content::Journey(Journey { heading: "Quase", body: "Não desligue", percent: 80 }));
+    say(Content::Loading("Procurando"));
+    let answers = [Action::press("Manter"), Action::hold("Apagar").commits()];
+    for selected in 0..2 {
+        say(Content::Question(Question { icon: Icon::Trash, thing: Name("Casa"), answers: &answers, selected }));
+        say(Content::Found(Found { icon: Icon::Card, thing: Name(LONG), actions: &answers, selected }));
+    }
+    let pair = Axis::Pair(Some(Side::once("Mudo")), Some(Side::shows("Mais")));
+    let other = Axis::Pair(Some(Side::repeated("Canal")), None);
+    for pressed in Key::ALL.map(Some).into_iter().chain([None]) {
+        let center = Action::at_once("Ligar").sends();
+        say(Content::Pad(Pad { vertical: Axis::Adjust("Volume"), horizontal: pair, center, pressed }));
+        say(Content::Pad(Pad { vertical: other, horizontal: Axis::Adjust("Canal"), center, pressed }));
+    }
+    let facts = [Fact::new("Modo", "Frio"), Fact { name: "Vento", value: LONG, sideways: true }];
+    for pressed in [Some(Key::Up), None] {
+        say(Content::Value(Value { number: "23", facts: &facts, state: "Ligado", sends: true, pressed }));
+    }
+    let mut dial = Dial::new("433.92");
+    dial.press(Key::Right);
+    say(Content::Dial(Dialing { dial: &dial, unit: "MHz", note: "Não pode" }));
+    for lines in [0, 3] {
+        let (one, other) = (Scroll::down(lines), Scroll::down(lines));
+        let facts = [facts[0], facts[1], facts[0], facts[1], facts[0]];
+        say(Content::Details(Details { facts: &facts, scroll: &one }));
+        say(Content::Page(Page { text: &LONG.repeat(4), scroll: &other }));
+    }
+    say(Content::Graph(Graph { number: "433.92", unit: "MHz", samples: &[3, 9, 80, 12, 7], threshold: 45 }));
+    say(Content::Drawing(&|canvas| canvas.draw_large(&DOTS, 20, 20)));
+}
+
+fn written(view: &View<'_>, turn: Turn) -> Vec<u8> {
+    let mut desk = [0; DESK];
+    let mut to = Writer::new(&mut desk);
+    put_view(&mut to, view, turn, 0);
+    let length = to.finish().unwrap_or_else(|| panic!("{view:?} does not cross"));
+    desk[..length].to_vec()
+}
+
+fn draw(view: &View<'_>, turn: Turn) -> Frame {
+    let mut frame = Frame::new();
+    view.draw(&mut Canvas::new(&mut frame, turn, Moment::default()));
+    frame
+}
+
+fn as_bytes<'a>(value: impl Crosses<'a>) -> Vec<u8> {
+    let mut desk = [0; DESK];
+    let mut to = Writer::new(&mut desk);
+    to.put(value);
+    let length = to.finish().expect("it is short");
+    desk[..length].to_vec()
+}
+
+#[test]
+fn every_kind_of_screen_crosses() {
+    each_screen(&ICONS, &mut |view| {
+        for turn in TURNS {
+            let scroll = scroll_of(view).cloned().unwrap_or_default();
+            let mut crossed = None;
+            show(&written(view, turn), &scroll, &mut |view| crossed = Some(draw(view, turn))).expect("a screen");
+            assert!(crossed.expect("one").strips().eq(draw(view, turn).strips()), "{view:?}, {turn:?}");
+        }
+    });
+}
+
+struct Sample;
+
+impl App for Sample {
+    const ABOUT: About = About {
+        id: "sample",
+        name: Both { english: "Sample", portuguese: "Exemplo" },
+        purpose: Both { english: "Shows a card", portuguese: "Mostra um cartão" },
+        group: Group::Tools,
+        folder: "sample",
+        old_folder: Some("old/sample"),
+        origin: Origin::Follows {
+            source: "https://example.com",
+            authors: "Someone",
+            license: License::Mit,
+            notice: "",
+        },
+    };
+    const RIGHTS: Rights = Rights::NONE.with(Right::Radio);
+    const ICON: Option<Drawing<'static>> = Some(DOTS);
+    const SCENES: &'static [Scene] = &[];
+
+    fn open(_: Option<&str>, _: &mut With<'_>) -> Self {
+        Self
+    }
+
+    fn show(&self, _: Language, _: &mut dyn FnMut(&View<'_>)) {}
+
+    fn touch(&mut self, _: Touch, _: bool, _: &mut With<'_>) -> Change {
+        Change::Stay
+    }
+
+    fn back(&mut self, _: &mut With<'_>) -> Option<Change> {
+        None
+    }
+}
+
+const CLOCK: Clock = Clock {
+    time: DateTime::from_seconds(1_798_214_400),
+    millisecond: 250,
+    hours: Hours::Day,
+    order: Order::YearMonthDay,
+};
+
+fn each_event() -> Vec<Vec<u8>> {
+    let reached = Some(Reached { at: (12, 3), steps: -1, pages: 2 });
+    let mut events = vec![
+        Event::Open { file: Some("/ext/nfc/Casa.nfc"), random: 0xDEAD_BEEF },
+        Event::Open { file: None, random: 1 },
+        Event::Back,
+        Event::Answered(Answer::Text("a")),
+        Event::Answered(Answer::Name("b")),
+        Event::Answered(Answer::File("c/d.txt")),
+        Event::Answered(Answer::Nothing),
+        Event::Wake,
+        Event::Pause,
+        Event::Look,
+        Event::Leave,
+        Event::Answered(Answer::Hex(&[0xCA, 0xFE])),
+        Event::Answered(Answer::Number(433_920)),
+        Event::ClockSet,
+        Event::Samples,
+    ];
+    for key in Key::ALL {
+        let touches = [Touch::Press(key), Touch::Repeat(key), Touch::Hold(key), Touch::Release(key)];
+        events.extend(touches.map(|touch| Event::Touch { touch, is_ok: key == Key::Ok }));
+    }
+    let clocks = [
+        Clock { time: DateTime::from_seconds(1), millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear },
+        Clock { hours: Hours::Half { midnight: 12 }, order: Order::MonthDayYear, ..CLOCK },
+        CLOCK,
+    ];
+    let called =
+        |event, clock| Called { now: 77, language: Language::Portuguese, turn: Turn::Portrait, clock, reached, event };
+    let events = events.into_iter().map(|event| as_bytes(called(event, CLOCK)));
+    events.chain(clocks.map(|clock| as_bytes(called(Event::Wake, clock)))).collect()
+}
+
+fn each_request() -> Vec<Vec<u8>> {
+    let notes = [Note::new(Pitch::hertz(440), 200), Note::held(Pitch::key(60)).at(40).fading()];
+    let (one, other) = (&mut [0; _], &mut [0; _]);
+    let requests = [
+        Request::List { folder: "loja", from: 300 },
+        Request::Read { name: "Livro.txt", from: 70_000, most: 512 },
+        Request::Save { name: "Livro.txt", over: Over::Nothing },
+        Request::Save { name: "Livro.txt", over: Over::Itself },
+        Request::Piece(b"Tipo"),
+        Request::Keep,
+        Request::Rename { name: "a", to: "b" },
+        Request::Delete { name: "a" },
+        Request::Size { name: "a" },
+        Request::Write { name: "a", at: 70_000, bytes: b"novo" },
+        Request::Add { name: "a", bytes: b"fim" },
+        Request::Replace { name: "a", to: "b" },
+        Request::Play(Tune::new(&notes, one)),
+        Request::PlayNext(Tune::new(&notes[..1], other)),
+        Request::Stream { rate: 44_100 },
+        Request::Silence,
+    ];
+    requests.map(as_bytes).to_vec()
+}
+
+fn each_did() -> Vec<Vec<u8>> {
+    let wishes = [
+        Wish::Text { title: "Texto", longest: 64, text: "oi" },
+        Wish::Name { title: "Nome", ends: ".txt", name: "Casa", own: Some("loja/Casa.txt") },
+        Wish::File { title: "Abrir", ends: ".txt", empty: "Nenhum" },
+        Wish::Browse {
+            title: "Abrir",
+            ends: Ends::new(&[".sub", ".nfc"]).expect("two are few"),
+            empty: "Nenhum",
+            top: "/ext",
+            at: Some("/ext/subghz/Casa.sub"),
+        },
+        Wish::Hex { title: "Chave", least: 4, most: 8, bytes: &[1, 2, 3, 4] },
+        Wish::Number { title: "Vezes", least: 1, most: 99, number: 5, unit: "x" },
+    ];
+    let signals = [Signal::Done, Signal::Failed, Signal::Working, Signal::Sending, Signal::Attention];
+    let others = [Did::Stay, Did::Progress, Did::Moved, Did::Felt, Did::Keys, Did::Opened, Did::Returned, Did::Closed];
+    let all = others.into_iter().chain(signals.map(Did::Says)).chain(wishes.map(Did::Ask));
+    all.map(as_bytes).collect()
+}
+
+fn card() -> Vec<u8> {
+    let card = const { Written::of::<Sample>("2.1", "Someone else") };
+    card.bytes[..card.length.into()].to_vec()
+}
+
+/// An app that was built years ago writes these bytes, and reads them. When this fails a message is not what it was: the
+/// new form needs a number of its own, and [`VERSION`](crate::VERSION) goes up.
+#[test]
+fn what_version_1_says_stays_as_it_is() {
+    let mut screens = Vec::new();
+    each_screen(&ICONS[..ICONS_OF[0]], &mut |view| screens.push(written(view, Turn::Landscape)));
+    // The version of this firmware is in it, which is another one with each release.
+    let made_for = env!("CARGO_PKG_VERSION").as_bytes();
+    let mut card = card();
+    let at = card.windows(made_for.len()).position(|bytes| bytes == made_for).expect("it is there");
+    card.splice(at - 2..at + made_for.len(), []);
+    let hash = |messages: Vec<Vec<u8>>| {
+        let messages: Vec<&[u8]> = messages.iter().map(Vec::as_slice).collect();
+        sha256(&messages)[..4].iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+    };
+    let found = [each_event(), each_request(), each_did(), screens, vec![card]].map(hash);
+    assert_eq!(
+        found,
+        ["8a530059", "b9017626", "80c98732", "04440b0b", "98a717f5"],
+        "what it hears, asks for, did and shows, and its card"
+    );
+}
+
+/// What the speaker is asked to play is what the app gave, and never more than it can take.
+#[test]
+fn notes_and_samples_cross_as_they_are() {
+    let notes: Vec<Note> = (0..2 * NOTES).map(|at| Note::new(Pitch::key(at as u8), at as u16).at(at as u8)).collect();
+    let room = &mut [0; _];
+    let tune = as_bytes(Request::Play(Tune::new(&notes, room)));
+    let Ok(Request::Play(tune)) = Reader::new(&tune).take() else { panic!("it is a tune") };
+    assert_eq!(tune.notes().collect::<Vec<_>>(), notes[..NOTES]);
+
+    let samples: Vec<u8> = (0..SAMPLES as i16 + 1).flat_map(|at| (at * -60).to_le_bytes()).collect();
+    let mut into = [0; SAMPLES];
+    assert_eq!(read_samples(&samples[..6], &mut into), Ok(3));
+    assert_eq!(into[..4], [0, -60, -120, 0]);
+    assert!(read_samples(&samples[..5], &mut into).is_err());
+    assert!(read_samples(&samples, &mut into).is_err());
+}
+
+/// The keyboards of the firmware count on a question that has an answer.
+#[test]
+fn a_question_without_an_answer_is_none() {
+    let hex = |least, most, bytes| Wish::Hex { title: "", least, most, bytes };
+    let number = |least, most| Wish::Number { title: "", least, most, number: 0, unit: "" };
+    let is_asked = |wish| {
+        let mut bytes = as_bytes(Did::Ask(wish));
+        bytes.extend([0; 4]);
+        Said::read(&bytes).is_ok()
+    };
+    for wish in [hex(1, 32, &[7; 32]), hex(4, 4, &[]), number(0, 9_999_999), number(5, 5)] {
+        assert!(is_asked(wish), "{wish:?}");
+    }
+    for wish in
+        [hex(0, 4, &[]), hex(5, 4, &[]), hex(1, 33, &[]), hex(1, 2, &[7; 3]), number(5, 4), number(0, 10_000_000)]
+    {
+        assert!(!is_asked(wish), "{wish:?}");
+    }
+}
+
+#[test]
+fn a_card_says_what_the_app_says() {
+    let bytes = card();
+    let card = Card::read(&bytes).expect("the compiler wrote it");
+    let about = Sample::ABOUT;
+    assert_eq!((card.id, card.folder, card.old_folder), (about.id, about.folder, about.old_folder));
+    let words = |both: Both<&'static str>| [both.english, both.portuguese];
+    assert_eq!([card.name.english, card.name.portuguese], words(about.name));
+    assert_eq!([card.purpose.english, card.purpose.portuguese], words(about.purpose));
+    assert_eq!(card.group, about.group);
+    assert_eq!((card.version, card.maker), ("2.1", "Someone else"));
+    assert_eq!((card.after, card.source), (Some("Someone"), Some("https://example.com")));
+    assert_eq!((card.license, card.rights), (Some(License::Mit), Sample::RIGHTS));
+    assert_eq!(card.icon.map(|icon| icon.bits().to_vec()), Some(DOTS.bits().to_vec()));
+}
+
+/// A name that lies about itself in the question whether the app may run, and a folder that is somebody else's.
+#[test]
+fn a_card_with_a_name_that_lies_is_none() {
+    let right = card();
+    let with = |old: &str, new: &str| {
+        let at = right.windows(old.len()).position(|bytes| bytes == old.as_bytes()).expect("it is there");
+        let mut bytes = right.clone();
+        bytes[at..at + old.len()].copy_from_slice(new.as_bytes());
+        bytes
+    };
+    for (old, new) in [("Sample", "Sam\nle"), ("Sample", " ample"), ("sample", "../nfc"), ("sample", "a/samp")] {
+        assert!(Card::read(&with(old, new)).is_err(), "{new:?}");
+    }
+    assert!(Card::read(&with("Sample", "Simple")).is_ok());
+}
+
+/// Whatever is on the desk is read, and drawn if it says that it is a screen. Nothing there may stop the device.
+#[test]
+fn no_bytes_from_an_app_stop_the_firmware() {
+    let mut screens = Vec::new();
+    each_screen(&ICONS, &mut |view| screens.push(written(view, Turn::Landscape)));
+    let messages = [each_did(), each_request(), vec![card()]].concat();
+    // Most of what decides something is at the start of a message.
+    let place = prop_oneof![(0_usize..40), (0_usize..DESK)];
+    let changes = prop::collection::vec((place, prop_oneof![any::<u8>(), Just(0), Just(0xFF)]), 0..6);
+    let reached = Reached { at: (12, 0), steps: 0, pages: 0 };
+    let reached = as_bytes(reached);
+    let strategy = (
+        (any::<prop::sample::Index>(), any::<prop::sample::Index>(), changes, 0..DESK),
+        prop::collection::vec((0..reached.len(), any::<u8>()), 0..4),
+    );
+    proptest!(ProptestConfig::with_cases(10_000), |((screen, message, changes, cut) in strategy.0, wrong in strategy.1)| {
+        let change = |bytes: &[u8]| {
+            let mut bytes = bytes.to_vec();
+            for (at, byte) in &changes {
+                if let Some(place) = bytes.get_mut(*at) {
+                    *place = *byte;
+                }
+            }
+            bytes.truncate(if cut % 4 == 0 { cut } else { DESK });
+            bytes
+        };
+        let scroll = Scroll::default();
+        let mut reached = reached.clone();
+        wrong.iter().for_each(|(at, byte)| reached[*at] = *byte);
+        if let Ok(reached) = Reader::new(&reached).take() {
+            scroll.reach(reached);
+        }
+        let screen = change(screen.get(&screens));
+        for turn in TURNS {
+            let _ = show(&screen, &scroll, &mut |view| {
+                draw(view, turn);
+            });
+        }
+        let message = change(message.get(&messages));
+        let _ = Said::read(&message).map(|said| format!("{said:?}"));
+        let _ = Reader::new(&message).take::<Request<'_>>();
+        let _ = Card::read(&message);
+    });
+}

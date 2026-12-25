@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::ops::Range;
+
 use crate::{
     action::{Action, Aside},
     drawing::Drawing,
@@ -160,9 +162,20 @@ impl<'f> Canvas<'f> {
         self.moment
     }
 
+    /// The columns of this part that anyone can see.
+    pub(crate) const fn columns_in_sight(&self) -> Range<i32> {
+        self.visible.x - self.part.x..self.visible.right() - self.part.x
+    }
+
     /// Whether the display is taller than it is wide, whatever the size of this part.
     pub const fn is_portrait(&self) -> bool {
         matches!(self.turn, Turn::Portrait)
+    }
+
+    /// Puts a picture of the whole display here that was drawn somewhere else, for the same way to hold the device. These are
+    /// its [`strips`](Frame::strips).
+    pub const fn copy(&mut self, strips: &[u8; WIDTH * HEIGHT / 8]) {
+        self.frame.copy(strips);
     }
 
     pub fn dot(&mut self, x: i32, y: i32, ink: Ink) {
