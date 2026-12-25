@@ -1,0 +1,18 @@
+[package]
+name = "oxiflipper-player"
+description = "What our players of sound and video share"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-kit.workspace = true
+
+[dev-dependencies]
+oxiflipper-stage.workspace = true
+
+[lints]
+workspace = true

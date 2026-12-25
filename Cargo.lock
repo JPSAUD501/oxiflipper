@@ -1587,6 +1587,7 @@ dependencies = [
  "oxiflipper-scorched-tanks",
  "oxiflipper-t-rex-runner",
  "oxiflipper-tetris",
+ "oxiflipper-wav-player",
  "oxiflipper-yapinvaders",
 ]
 
@@ -1908,6 +1909,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-player"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-ports"
 version = "0.1.0"
 dependencies = [
@@ -2114,6 +2124,18 @@ dependencies = [
 [[package]]
 name = "oxiflipper-voice"
 version = "0.1.0"
+
+[[package]]
+name = "oxiflipper-wav-player"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-player",
+ "oxiflipper-stage",
+]
 
 [[package]]
 name = "oxiflipper-yapinvaders"

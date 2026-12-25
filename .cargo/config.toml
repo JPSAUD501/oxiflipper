@@ -21,6 +21,7 @@ device-lint = [
     "--package=oxiflipper-modules",
     "--package=oxiflipper-nfc",
     "--package=oxiflipper-parts",
+    "--package=oxiflipper-player",
     "--package=oxiflipper-ports",
     "--package=oxiflipper-protocol",
     "--package=oxiflipper-rfid",
