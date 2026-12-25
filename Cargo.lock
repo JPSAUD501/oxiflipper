@@ -1255,6 +1255,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-storage"
+version = "0.1.0"
+
+[[package]]
 name = "oxiflipper-u2f"
 version = "0.1.0"
 dependencies = [
