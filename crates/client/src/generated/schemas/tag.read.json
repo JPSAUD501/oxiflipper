@@ -3,6 +3,8 @@
   "description": "Reads the tag that is on the back of the device.",
   "effect": "LISTENS",
   "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "listen",
   "inputSchema": {
     "type": "object",
     "properties": {

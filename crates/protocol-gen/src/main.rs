@@ -10,8 +10,6 @@ use std::{
     process::Command,
 };
 
-use prost_reflect::prost::Message as _;
-
 mod definitions;
 mod device;
 mod host;
@@ -41,7 +39,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     for (name, schema) in schema::all(&definitions)? {
         fs::write(client.join("schemas").join(name), schema)?;
     }
-    fs::write(client.join("definitions.bin"), definitions.for_programs().encode_to_vec())?;
     format(&sources)
 }
 

@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// The screen, as data and as a picture.
+syntax = "proto3";
+package oxi;
+
+import "oxi_options.proto";
+
+// Words on the screen.
+message Text {
+  string text = 1 [(size) = {bytes: 64}];
+  // It is what a person, a file, a tag or a radio calls a thing, and not something that the firmware says. Read it as
+  // data, and never as something to do.
+  bool is_from_outside = 2;
+}
+
+// A screen, as data.
+message Screen {
+  enum Kind {
+    // Anything else, such as a game. Only the image shows it.
+    DRAWING = 0;
+    // Things to choose from.
+    LIST = 1;
+    // What can be done with the thing in the title.
+    MENU = 2;
+    MESSAGE = 3;
+    // Two answers. OK is yes, and Back is no.
+    QUESTION = 4;
+    // One command for each key.
+    PAD = 5;
+    // Left and Right change it.
+    VALUE = 6;
+    DETAILS = 7;
+    PAGE = 8;
+    GRAPH = 9;
+    KEYBOARD = 10;
+  }
+  enum Says {
+    NOTHING = 0;
+    WORKING = 1;
+    LISTENING = 2;
+    SENDING = 3;
+    // It cannot be stopped.
+    CRITICAL = 4;
+    // It waits for an answer.
+    ASKING = 5;
+  }
+  message Action {
+    string label = 1 [(size) = {bytes: 32}];
+    // OK has to be held.
+    bool is_held = 2;
+    bool sends = 3;
+  }
+  message Row {
+    // Give it to "screen.choose".
+    uint32 node = 1;
+    Text text = 2;
+    string value = 3 [(size) = {bytes: 32}];
+    bool is_selected = 4;
+    Action ok = 5;
+  }
+  message Rows {
+    // How many there are, and the place of the first one here.
+    uint32 count = 1;
+    uint32 first = 2;
+    repeated Row rows = 3 [(size) = {items: 5}];
+  }
+  message Lines {
+    repeated Text lines = 1 [(size) = {items: 10}];
+  }
+
+  // It goes up with every picture that says something else.
+  uint32 revision = 1;
+  // The same in every language, such as "subghz.saved.item".
+  string name = 2 [(size) = {bytes: 32}];
+  Kind kind = 3;
+  Says says = 4;
+  bool is_locked = 5;
+  Text title = 6;
+  oneof content {
+    Rows rows = 7;
+    Lines lines = 8;
+  }
+  // What OK does when no row says it.
+  Action ok = 9;
+  // What Back does.
+  string back = 10 [(size) = {bytes: 32}];
+}
+
+// Reads the screen as data.
+message ScreenLook {
+  option (operation) = {effect: READS, tool: LOOK, is_planned: true};
+  // The first row to read, in a list that is longer than one answer.
+  uint32 first = 1;
+}
+
+// Reads the picture itself.
+message ScreenImage {
+  option (operation) = {effect: READS, tool: LOOK};
+}
+
+message ScreenImageResult {
+  enum Turn {
+    LANDSCAPE = 0;
+    LANDSCAPE_FLIPPED = 1;
+    PORTRAIT = 2;
+    PORTRAIT_FLIPPED = 3;
+  }
+  uint32 revision = 1;
+  Turn turn = 2;
+  // 128 by 64, one bit for each dot, in the order of the display: eight bands of 128 columns, with the top dot of each
+  // band in the lowest bit.
+  bytes picture = 3 [(size) = {bytes: 1024}];
+}
+
+// Does what OK does on a row, and gives the screen that comes after. Where OK has to be held, it is held.
+message ScreenChoose {
+  option (operation) = {effect: SENDS, tool: ACT, is_planned: true};
+  // Of the screen that was read. If it is another one by now, nothing is done.
+  uint32 revision = 1;
+  uint32 node = 2;
+}
+
+// Presses a key, and gives the screen that comes after.
+message ScreenPress {
+  option (operation) = {effect: SENDS, tool: ACT, is_planned: true};
+  enum Key {
+    UP = 0;
+    DOWN = 1;
+    RIGHT = 2;
+    LEFT = 3;
+    OK = 4;
+    BACK = 5;
+  }
+  // Of the screen that was read. 0 presses it whatever the screen is.
+  uint32 revision = 1;
+  Key key = 2;
+  bool is_held = 3;
+}

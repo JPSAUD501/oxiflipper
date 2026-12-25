@@ -25,18 +25,20 @@ pub fn types(definitions: &Definitions) -> Result<String, Box<dyn Error>> {
          // A match says each field, also where there is one.\n#![allow(clippy::single_match)]\n\n\
          use crate::wire::{Broken, Kept, Nothing, Read, Value, Write, Writer};\n\n",
     );
-    for file in definitions.files() {
-        writeln!(out, "pub mod {} {{\nuse super::*;\n", module(file.package_name()))?;
-        for message in messages(&file) {
-            device.message(&mut out, &message)?;
-            for kind in message.child_enums() {
+    for (package, files) in definitions.packages() {
+        writeln!(out, "pub mod {} {{\nuse super::*;\n", module(&package))?;
+        for file in files {
+            for message in messages(&file) {
+                device.message(&mut out, &message)?;
+                for kind in message.child_enums() {
+                    enumeration(&mut out, &kind)?;
+                }
+            }
+            for kind in file.enums() {
                 enumeration(&mut out, &kind)?;
             }
         }
-        for kind in file.enums() {
-            enumeration(&mut out, &kind)?;
-        }
-        if file.package_name() == "oxi" {
+        if package == "oxi" {
             device.operations(&mut out)?;
             for (name, message) in [("LARGEST_MESSAGE", "oxi.Message"), ("LARGEST_FOUND", "oxi.Job.Found")] {
                 let largest = definitions.largest(&definitions.message(message)?);
@@ -48,7 +50,7 @@ pub fn types(definitions: &Definitions) -> Result<String, Box<dyn Error>> {
                 writeln!(out, "pub const {name}: usize = {largest};\n")?;
             }
         }
-        if file.package_name() == "PB" {
+        if package == "PB" {
             let main = definitions.message("PB.Main")?;
             for name in ["storage_write_request", "oxi"] {
                 let field = main.get_field_by_name(name).ok_or_else(|| format!("PB.Main has no {name}"))?;
@@ -283,7 +285,7 @@ impl Device<'_> {
 
     fn operations(&self, out: &mut String) -> Result<(), Box<dyn Error>> {
         let operations = self.definitions.operations()?;
-        let effects = self.definitions.pool.get_enum_by_name("oxi.Effect").ok_or("oxi.Effect is not defined")?;
+        let effects = self.definitions.choices("oxi.Effect")?;
         out.push_str("/// The strongest thing that an operation can do, from less to more.\n");
         out.push_str("#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]\npub enum Effect {\n");
         for value in effects.values().filter(|value| value.number() != 0) {

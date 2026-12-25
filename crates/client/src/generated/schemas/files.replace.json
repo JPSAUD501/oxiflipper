@@ -1,0 +1,45 @@
+{
+  "name": "files.replace",
+  "description": "Saves a file in the place of the one that has that name, or as a new one. The old one is only gone once the new one is whole.",
+  "effect": "REPLACES",
+  "tool": "files_replace",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 248,
+        "description": "The whole path of the file."
+      },
+      "text": {
+        "type": "string",
+        "maxLength": 1048576,
+        "description": "What goes in it. Give this or `data`, and neither for an empty file."
+      },
+      "data": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 1398104,
+        "description": "The same, for what is not text."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "size": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many bytes were saved, and compared with what was sent."
+      }
+    },
+    "required": [
+      "size"
+    ]
+  }
+}
