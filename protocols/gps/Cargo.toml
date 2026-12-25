@@ -1,0 +1,18 @@
+[package]
+name = "oxiflipper-gps"
+description = "What a GPS receiver says over a serial port, and how far a place is from here"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-files.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true
