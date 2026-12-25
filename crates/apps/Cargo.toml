@@ -20,6 +20,7 @@ oxiflipper-color-guess = { path = "../../apps/color-guess" }
 oxiflipper-combo-cracker = { path = "../../apps/combo-cracker" }
 oxiflipper-counter = { path = "../../apps/counter" }
 oxiflipper-doom = { path = "../../apps/doom" }
+oxiflipper-dtmf-dolphin = { path = "../../apps/dtmf-dolphin" }
 oxiflipper-etch = { path = "../../apps/etch" }
 oxiflipper-flappy-bird = { path = "../../apps/flappy-bird" }
 oxiflipper-flip-crypt = { path = "../../apps/flip-crypt" }
@@ -33,8 +34,11 @@ oxiflipper-iconedit = { path = "../../apps/iconedit" }
 oxiflipper-jetpack-joyride = { path = "../../apps/jetpack-joyride" }
 oxiflipper-key-copier = { path = "../../apps/key-copier" }
 oxiflipper-kit.workspace = true
+oxiflipper-metronome = { path = "../../apps/metronome" }
+oxiflipper-morse-code = { path = "../../apps/morse-code" }
 oxiflipper-multi-converter = { path = "../../apps/multi-converter" }
 oxiflipper-multi-dice = { path = "../../apps/multi-dice" }
+oxiflipper-music-player = { path = "../../apps/music-player" }
 oxiflipper-paint = { path = "../../apps/paint" }
 oxiflipper-passgen = { path = "../../apps/passgen" }
 oxiflipper-pinball0 = { path = "../../apps/pinball0" }
@@ -50,6 +54,8 @@ oxiflipper-snake20 = { path = "../../apps/snake20" }
 oxiflipper-solitaire = { path = "../../apps/solitaire" }
 oxiflipper-t-rex-runner = { path = "../../apps/t-rex-runner" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
+oxiflipper-tone-gen = { path = "../../apps/tone-gen" }
+oxiflipper-tuning-fork = { path = "../../apps/tuning-fork" }
 oxiflipper-videopoker = { path = "../../apps/videopoker" }
 oxiflipper-voltcalc = { path = "../../apps/voltcalc" }
 oxiflipper-yapinvaders = { path = "../../apps/yapinvaders" }

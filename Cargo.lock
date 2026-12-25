@@ -1639,6 +1639,7 @@ dependencies = [
  "oxiflipper-combo-cracker",
  "oxiflipper-counter",
  "oxiflipper-doom",
+ "oxiflipper-dtmf-dolphin",
  "oxiflipper-etch",
  "oxiflipper-flappy-bird",
  "oxiflipper-flip-crypt",
@@ -1652,8 +1653,11 @@ dependencies = [
  "oxiflipper-jetpack-joyride",
  "oxiflipper-key-copier",
  "oxiflipper-kit",
+ "oxiflipper-metronome",
+ "oxiflipper-morse-code",
  "oxiflipper-multi-converter",
  "oxiflipper-multi-dice",
+ "oxiflipper-music-player",
  "oxiflipper-paint",
  "oxiflipper-passgen",
  "oxiflipper-pinball0",
@@ -1669,6 +1673,8 @@ dependencies = [
  "oxiflipper-solitaire",
  "oxiflipper-t-rex-runner",
  "oxiflipper-tetris",
+ "oxiflipper-tone-gen",
+ "oxiflipper-tuning-fork",
  "oxiflipper-videopoker",
  "oxiflipper-voltcalc",
  "oxiflipper-yapinvaders",
@@ -2049,6 +2055,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-dtmf-dolphin"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-tones",
+]
+
+[[package]]
 name = "oxiflipper-etch"
 version = "0.1.0"
 dependencies = [
@@ -2364,12 +2381,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-metronome"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-tones",
+]
+
+[[package]]
 name = "oxiflipper-modules"
 version = "0.1.0"
 dependencies = [
  "embassy-futures",
  "oxiflipper-hash",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-morse-code"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-tones",
 ]
 
 [[package]]
@@ -2393,6 +2431,17 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-table",
+]
+
+[[package]]
+name = "oxiflipper-music-player"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-tones",
+ "oxiflipper-tunes",
 ]
 
 [[package]]
@@ -2789,6 +2838,43 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-tone-gen"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-tones",
+]
+
+[[package]]
+name = "oxiflipper-tones"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-kit",
+]
+
+[[package]]
+name = "oxiflipper-tunes"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+]
+
+[[package]]
+name = "oxiflipper-tuning-fork"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-tones",
 ]
 
 [[package]]

@@ -48,6 +48,8 @@ oxiflipper-sketch = { path = "crates/sketch" }
 oxiflipper-stage = { path = "crates/stage" }
 oxiflipper-storage = { path = "crates/storage" }
 oxiflipper-table = { path = "crates/table" }
+oxiflipper-tones = { path = "crates/tones" }
+oxiflipper-tunes = { path = "crates/tunes" }
 oxiflipper-turns = { path = "crates/turns" }
 oxiflipper-ui = { path = "crates/ui" }
 # Every Embassy crate comes from this one revision, so they change together. See docs/architecture/overview.md.
