@@ -41,6 +41,7 @@ oxiflipper-services.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-turns.workspace = true
 oxiflipper-ui.workspace = true
+oxiflipper-usb.workspace = true
 
 # What only the examples use. Embassy brings the first one anyway.
 [dev-dependencies]

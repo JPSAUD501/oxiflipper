@@ -674,6 +674,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "embassy-net-driver-channel"
+version = "0.5.0"
+source = "git+https://github.com/embassy-rs/embassy?rev=8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f#8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f"
+dependencies = [
+ "embassy-sync",
+ "xarxa-driver",
+]
+
+[[package]]
 name = "embassy-ptp-driver"
 version = "0.1.0"
 source = "git+https://github.com/embassy-rs/embassy?rev=8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f#8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f"
@@ -746,6 +755,7 @@ dependencies = [
  "defmt",
  "document-features",
  "embassy-time-driver",
+ "embassy-time-queue-utils",
  "embedded-hal 0.2.7",
  "embedded-hal 1.0.0",
  "embedded-hal-async",
@@ -767,6 +777,24 @@ source = "git+https://github.com/embassy-rs/embassy?rev=8d6bfc1a2c7ca3bc932d3f9a
 dependencies = [
  "embassy-executor-timer-queue",
  "heapless",
+]
+
+[[package]]
+name = "embassy-usb"
+version = "0.7.0"
+source = "git+https://github.com/embassy-rs/embassy?rev=8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f#8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f"
+dependencies = [
+ "aligned",
+ "bitflags 2.13.2",
+ "block-device-driver",
+ "document-features",
+ "embassy-futures",
+ "embassy-net-driver-channel",
+ "embassy-sync",
+ "embassy-usb-driver",
+ "embedded-io-async",
+ "heapless",
+ "portable-atomic",
 ]
 
 [[package]]
@@ -871,7 +899,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2008,6 +2036,7 @@ dependencies = [
  "oxiflipper-tetris",
  "oxiflipper-turns",
  "oxiflipper-ui",
+ "oxiflipper-usb",
  "panic-probe",
 ]
 
@@ -2595,6 +2624,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-usb"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
+ "embassy-usb",
+ "oxiflipper-hid",
+ "oxiflipper-turns",
+ "oxiflipper-u2f",
+]
+
+[[package]]
 name = "oxiflipper-voltcalc"
 version = "0.1.0"
 dependencies = [
@@ -3005,7 +3048,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3342,7 +3385,7 @@ dependencies = [
  "fastrand",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

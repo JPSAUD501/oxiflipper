@@ -9,6 +9,7 @@ use embassy_stm32::{
     peripherals::*,
     time::Hertz,
 };
+use embassy_time::Instant;
 use oxiflipper_parts::identity::{self, Identity};
 
 use crate::{
@@ -26,6 +27,7 @@ use crate::{
     shared::{DisplayAndCard, LowPowerSerial, Motor, Probe, Serial, Shared, Speaker, Supply},
     time,
     turns::Turns,
+    usb::{self, Cable},
     watch,
 };
 
@@ -35,8 +37,6 @@ pub struct Board {
     pub display: display::Wires,
     pub keys: keys::Wires,
     pub card: Card,
-    #[expect(dead_code, reason = "no driver yet")]
-    pub usb: Usb,
     /// How the two cores call each other.
     pub mailbox: Peri<'static, IPCC>,
     /// The second core uses it as well, so `semaphore.rs` comes before it.
@@ -51,13 +51,6 @@ pub struct Board {
 pub struct Card {
     /// Low while there is a card. Its line is the one of Up, so somebody has to look.
     pub detect: Peri<'static, PC10>,
-}
-
-#[expect(dead_code, reason = "no driver yet")]
-pub struct Usb {
-    pub usb: Peri<'static, USB>,
-    pub minus: Peri<'static, PA11>,
-    pub plus: Peri<'static, PA12>,
 }
 
 pub struct Services {
@@ -132,6 +125,7 @@ impl Board {
                         reference: p.VREFBUF,
                     },
                 }),
+                cable: Cable::new(usb::Wires { port: p.USB, minus: p.PA11, plus: p.PA12, quiet_since: Instant::now() }),
                 serial: Turns::new(Serial {
                     tx: p.PB6,
                     rx: p.PB7,
@@ -185,7 +179,6 @@ impl Board {
                 back: (p.PC13, p.EXTI13),
             },
             card: Card { detect: p.PC10 },
-            usb: Usb { usb: p.USB, minus: p.PA11, plus: p.PA12 },
             mailbox: p.IPCC,
             public_key: p.PKA,
             services: Services { clock: p.RTC, saved, watchdog: p.IWDG, core: core.SCB },

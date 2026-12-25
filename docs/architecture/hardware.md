@@ -99,7 +99,7 @@ The second core uses the flash, the clocks and the random numbers too. The chip 
 | The select of the card and its contact, C12 and C10 | [`card.rs`](../../firmware/src/card.rs) |
 | I2C1 | [`bus.rs`](../../firmware/src/bus.rs) |
 | LPTIM1 | `time.rs`, and nobody else gets it |
-| USB | Its driver |
+| USB, `PA11` and `PA12` | `shared.rs`, as [the cable](#the-cable) |
 | IPCC | `second_core.rs`. `bluetooth.rs` has its channels, and whoever needs the second core for something else asks it over `shared.rs` |
 | Random numbers, AES1, the flash | `shared.rs`, as [`random.rs`](../../firmware/src/random.rs), [`secrets.rs`](../../firmware/src/secrets.rs) and `flash.rs`. Each asks for its semaphore |
 | Public keys (PKA) | No driver |
@@ -214,6 +214,18 @@ The port tells a byte with a wrong parity, stop bit or noise as `Wrong`, in the 
 - **LP5562, the lights.** It may not say that it heard its own reset, so an error there means nothing (**Assumed**). It needs 488 µs after it is turned on. The amber in [`light.rs`](../../crates/parts/src/light.rs) is **Assumed** until someone sees it.
 - **BQ25896, the charger.** Its watchdog puts every register back unless it is turned off. Reading its faults clears them, so only `power.rs` reads them, and the log has each one.
 - **BQ27220, the gauge.** It stays on with the device off and remembers the battery. We teach it only when what it has is not what we would write, and it takes all the values or none. Its datasheet is wrong about how to write to it, so [`gauge.rs`](../../firmware/src/gauge.rs) keeps upstream's order and waits. A gauge that does not know the battery says any number, so then we show none.
+
+## The cable
+
+The Flipper is one thing at a time to a computer: one or two serial ports, a keyboard with a mouse, a security key, a disk, a reader with a smart card in it, or nothing. The roles are in [`oxiflipper-usb`](../../crates/usb/src/lib.rs), which builds on a computer, and [`usb.rs`](../../firmware/src/usb.rs) gives them the chip. All of it ran in the emulator, and none of it on a device.
+
+- **A computer reads of us what it reads of Momentum,** byte for byte, because programs find the Flipper by it. qFlipper looks for 0483:5740 and the maker `Flipper Devices Inc.`, and takes the port with the same serial number (**Read** in its source). Its udev rules for Linux want the same numbers and maker. Upstream's scripts look for `flip_` in the serial number (**Read**). That lab.flipper.net asks the browser for those two numbers is **Assumed**. Two roles are different on purpose. The keyboard says that it can wake the computer, and its map has the keys from F13 to F24. The card reader says that it gives 5 V, where upstream's says that it gives none, and has no serial number, where upstream's names one that cannot be read.
+- **The command line is the usual role.** A job that needs another one borrows the cable, and when it ends, or is dropped, the command line comes back by itself. While the device is locked the cable can be closed, and then a computer sees nothing. A job that the person had started goes on, but one that keeps the command line on its first port, such as the bridge to a UART, has to close that port by itself.
+- **Between two roles a computer sees nothing for 500 ms,** or it can take the second for the first (**Read** in upstream).
+- **A cable that is out looks like a computer that sleeps:** the bus is silent. So the roles treat both the same, and the serial port goes on where it was when a computer wakes up.
+- **Embassy keeps in a static that the computer asked something.** A role that is dropped before it takes the question leaves it there, and the next one looks for it without end, so no task runs any more. Each role takes it before it goes. Without that, the emulator stands still within a few changes of role.
+- **The block needs its 48 MHz,** so there can be no deep sleep while a computer sees a role (**Read** in upstream). A role holds `sleep::stay_awake` for as long as it is there. The command line is there without a cable too, so who starts it in `main` has to do that only while there is one.
+- **A computer that resets the bus and then never asks what is there** gets the device anew after 2.5 s, as upstream does.
 
 ## The NFC chip
 

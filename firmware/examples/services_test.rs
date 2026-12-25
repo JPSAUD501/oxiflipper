@@ -82,6 +82,8 @@ mod strip;
 mod time;
 #[path = "../src/turns.rs"]
 mod turns;
+#[path = "../src/usb.rs"]
+mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 

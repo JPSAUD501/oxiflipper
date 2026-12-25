@@ -34,6 +34,7 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 | The date and its alarm | Yes, by the clock of this computer, so an hour takes an hour. The tasks go by the time that the emulated processor had, and fall behind the date when this computer is busy: 92 s in two hours, once. |
 | Deep sleep, the watchdog, a crystal that stops | No. It waits instead of stopping its clocks, and its watchdog never restarts anything. |
 | Crashes that are told after the restart, ST's bootloader | Yes: [`run.py`](../../scripts/services-test/run.py) makes every kind of crash, one after the other, and then rests with alarms. The bootloader is a loop in its place. |
+| USB | Yes: what a computer reads, data both ways, and a cable that is pulled. [`scripts/usb-test/run.py`](../../scripts/usb-test/run.py) plays the computer for each role. Not waking a computer up, which the model does not know, nor how a real one takes its time. |
 | How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. |
 | The date | It goes on through a reset. When the emulator is started again it is lost with our firmware, because it keeps the date and not where its clock comes from. |
 | Limits in microseconds, noise, a radio in the air, contrast of the display | No. |

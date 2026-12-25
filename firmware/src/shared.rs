@@ -20,11 +20,13 @@ use crate::{
     second_core::SecondCore,
     secrets::Secrets,
     turns::{Rest, Turns, close, hold, reset, stop},
+    usb::Cable,
 };
 
 /// Whoever needs two of them at once takes them from the top down, so that no two wait for each other.
 pub struct Shared {
     pub bench: Turns<Bench>,
+    pub cable: Cable,
     pub serial: Turns<Serial>,
     pub low_power_serial: Turns<LowPowerSerial>,
     pub probe: Turns<Probe>,

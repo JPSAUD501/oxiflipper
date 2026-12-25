@@ -46,6 +46,8 @@ mod strip;
 mod time;
 mod trial;
 mod turns;
+#[expect(dead_code, reason = "no command line, script, security key or disk yet")]
+mod usb;
 mod watch;
 
 use board::Board;

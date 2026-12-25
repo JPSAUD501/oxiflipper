@@ -97,6 +97,9 @@ mod time;
 mod trial;
 #[path = "../src/turns.rs"]
 mod turns;
+#[path = "../src/usb.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod usb;
 #[path = "../src/watch.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod watch;

@@ -47,6 +47,7 @@ device-lint = [
     "--package=oxiflipper-u2f",
     "--package=oxiflipper-ultralight",
     "--package=oxiflipper-update",
+    "--package=oxiflipper-usb",
     "--", "--deny", "warnings",
 ]
 screens = "run --quiet --package oxiflipper-simulator -- screens"
