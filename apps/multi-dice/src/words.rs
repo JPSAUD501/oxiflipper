@@ -15,8 +15,6 @@ pub struct Words {
     pub roll: &'static str,
     pub draw: &'static str,
     pub shake: &'static str,
-    /// Before the number of the result.
-    pub result: &'static str,
     pub player: &'static str,
     pub new_score: &'static str,
     /// Before the first answer.
@@ -41,7 +39,6 @@ pub const WORDS: Both<Words> = Both {
         roll: "Roll",
         draw: "Draw",
         shake: "Shake",
-        result: "Result",
         player: "Player",
         new_score: "New score",
         ask_ball: "Ask it something with a yes or a no",
@@ -114,7 +111,6 @@ pub const WORDS: Both<Words> = Both {
         roll: "Rolar",
         draw: "Tirar",
         shake: "Agitar",
-        result: "Resultado",
         player: "Jogador",
         new_score: "Novo placar",
         ask_ball: "Pergunte algo que se responde com sim ou não",

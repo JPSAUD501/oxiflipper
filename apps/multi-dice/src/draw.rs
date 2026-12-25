@@ -19,19 +19,18 @@ pub fn draw(app: &MultiDice, words: &Words, canvas: &mut Canvas<'_>) {
         Kind::War => words.draw,
         Kind::Ball | Kind::DevilBall => words.shake,
     };
-    let result = Line::from_format(format_args!("{} {}", words.result, app.results));
     let area = Area { height: canvas.height(), ..canvas.area() };
     let foot = draw_foot(&mut canvas.part(area), &[(Mark::Ok, action)]);
     let mut room = Area { height: foot, ..area };
     draw_head(app, words, canvas, &mut room);
     let fell = app.fell();
-    if fell.is_some() && app.rolling.is_none() {
-        // It stands for the time of the roll that Momentum shows: the same number twice is not the same result.
+    if let Some(clock) = app.fell_at.filter(|_| fell.is_some() && app.rolling.is_none()) {
+        let time = clock.to_second(clock.time);
         if canvas.is_portrait() {
             let line = room.take_bottom(LINE);
-            canvas.write(result.as_str(), line.width / 2, line.y, Align::Center, Weight::Regular);
+            canvas.write(time.as_str(), line.width / 2, line.y, Align::Center, Weight::Regular);
         } else {
-            canvas.write(result.as_str(), 2, foot + 3, Align::Left, Weight::Regular);
+            canvas.write(time.as_str(), 2, foot + 3, Align::Left, Weight::Regular);
         }
     } else if canvas.is_portrait() {
         room.take_bottom(LINE);

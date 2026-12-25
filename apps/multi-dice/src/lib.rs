@@ -12,7 +12,7 @@ mod score;
 mod words;
 
 use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, View, step};
-use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, Origin, Scene, Step, With};
+use oxiflipper_kit::{About, App, Both, Card, Change, Clock, Group, Language, Origin, Scene, Step, With};
 use oxiflipper_table::{GAME, Keeper, Kept};
 
 use draw::{draw, name};
@@ -32,8 +32,8 @@ pub struct MultiDice {
     count: u8,
     /// What fell last, and of which kind.
     last: Option<(Kind, Fell)>,
-    /// How many times something fell since the app opened.
-    results: u32,
+    /// The time as it lay still.
+    fell_at: Option<Clock>,
     score: Score,
     keeper: Keeper<Score>,
     rolling: Option<Rolling>,
@@ -79,7 +79,7 @@ impl MultiDice {
         if self.rolling.take().is_none() {
             return;
         }
-        self.count_result();
+        self.count_result(with);
         if let Some((_, Fell::Cards(_))) = self.last {
             self.keep(with);
         }
@@ -89,8 +89,8 @@ impl MultiDice {
         self.keeper.save(&self.score, with.files);
     }
 
-    fn count_result(&mut self) {
-        self.results = self.results.saturating_add(1);
+    fn count_result(&mut self, with: &With<'_>) {
+        self.fell_at = Some(with.clock);
         if let Some((_, Fell::Cards([one, other]))) = self.last {
             self.score.count(usize::from(other > one));
         }
@@ -170,7 +170,7 @@ impl App for MultiDice {
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
         let (score, keeper) = Keeper::open(with.files);
-        Self { kind: 0, count: 1, last: None, results: 0, score, keeper, rolling: None, list: None }
+        Self { kind: 0, count: 1, last: None, fell_at: None, score, keeper, rolling: None, list: None }
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -248,7 +248,7 @@ impl App for MultiDice {
 
     fn wake(&mut self, with: &mut With<'_>) -> Change {
         if self.rolling.as_ref().is_some_and(|rolling| rolling.is_held) {
-            self.count_result();
+            self.count_result(with);
         }
         self.roll(with);
         if let Some(rolling) = &mut self.rolling {
@@ -282,7 +282,7 @@ const UNSAVED: &[Step] = &[RIGHT, RIGHT, OK, OK, OK, RIGHT, BACK, DOWN, DOWN, DO
 mod tests {
     use super::*;
     use oxiflipper_design::{Fit, Frame, Moment, Turn};
-    use oxiflipper_kit::Random;
+    use oxiflipper_kit::{Hours, Random};
     use oxiflipper_stage::{CLOCK, Silence, Slot};
 
     /// Chance decides which of the words there are, so no picture of a scene shows that all of them fit.
@@ -293,7 +293,8 @@ mod tests {
         let mut with =
             With { now: 0, language, turn, clock: CLOCK, random: &mut random, files: &mut slot, sound: &mut Silence };
         let mut app = MultiDice::open(None, &mut with);
-        (app.results, app.score) = (99, Score([score::MOST, 999]));
+        app.score = Score([score::MOST, 999]);
+        app.fell_at = Some(Clock { hours: Hours::Half { midnight: 0 }, ..CLOCK });
         let mut broken = Vec::new();
         for (at, kind) in Kind::ALL.into_iter().enumerate() {
             app.kind = at;
