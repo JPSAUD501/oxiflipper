@@ -1578,6 +1578,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-arkanoid",
  "oxiflipper-barcode",
+ "oxiflipper-chess",
  "oxiflipper-counter",
  "oxiflipper-flappy-bird",
  "oxiflipper-geometry-flip",
@@ -1648,6 +1649,17 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "oxiflipper-golden",
+]
+
+[[package]]
+name = "oxiflipper-chess"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
