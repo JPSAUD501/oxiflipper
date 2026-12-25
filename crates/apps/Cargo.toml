@@ -9,9 +9,12 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-barcode = { path = "../../apps/barcode" }
+oxiflipper-blackjack = { path = "../../apps/blackjack" }
 oxiflipper-counter = { path = "../../apps/counter" }
 oxiflipper-qrcode = { path = "../../apps/qrcode" }
+oxiflipper-solitaire = { path = "../../apps/solitaire" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
+oxiflipper-videopoker = { path = "../../apps/videopoker" }
 oxiflipper-kit.workspace = true
 
 [lints]

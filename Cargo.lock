@@ -1577,10 +1577,13 @@ name = "oxiflipper-apps"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-barcode",
+ "oxiflipper-blackjack",
  "oxiflipper-counter",
  "oxiflipper-kit",
  "oxiflipper-qrcode",
+ "oxiflipper-solitaire",
  "oxiflipper-tetris",
+ "oxiflipper-videopoker",
 ]
 
 [[package]]
@@ -1604,6 +1607,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-blackjack"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-cards",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-bluetooth"
 version = "0.1.0"
 dependencies = [
@@ -1611,6 +1626,15 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-parts",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-cards"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
 ]
 
 [[package]]
@@ -1928,6 +1952,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-solitaire"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-cards",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-stage"
 version = "0.1.0"
 dependencies = [
@@ -1988,6 +2024,18 @@ name = "oxiflipper-ui"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+]
+
+[[package]]
+name = "oxiflipper-videopoker"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-cards",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
