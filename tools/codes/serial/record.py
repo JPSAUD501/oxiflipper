@@ -31,7 +31,7 @@ APPS = "Momentum-Apps 85b0cdb"
 def cut(source, *names):
     """The functions with these names, each up to the first brace in the first column."""
     text = source.read_text(encoding="utf-8")
-    return "\n".join(re.search(rf"^(?:static |void ).*\n? *\b{name}\([\s\S]*?^}}$", text, re.M)[0] for name in names)
+    return "\n".join(re.search(rf"^(?:static |void |UHFWorkerEvent ).*\n? *\b{name}\([\s\S]*?^}}$", text, re.M)[0] for name in names)
 
 
 def header(source):
@@ -124,11 +124,29 @@ def record_esp(apps, folder):
     (folder / "esp_boot.golden").write_text(COMMENT.format(what="Talks with the ROM of an ESP.", whence=whence) + talk)
 
 
+def record_uhf(apps, folder):
+    app = apps / "simultaneous_rfid_reader"
+    helpers = app / "helpers"
+    whole = ["buffer.h", "uart.h", "tag.h", "module_settings.h", "module.h", "module_cmd.h", "worker.h"]
+    whole += ["buffer.c", "uart.c", "tag.c", "module.c"]
+    text = "".join(header(helpers / f"yrm100x_{name}") for name in whole)
+    text += cut(helpers / "yrm100x_worker.c", "read_bank_till_max_length")
+    text += header(helpers / "extract_tag_info.c")
+    text += cut(helpers / "uart_process.c", "uart_demo_process_line")
+    with tempfile.TemporaryDirectory() as place:
+        theirs = Path(place) / "theirs.c"
+        theirs.write_text(text, encoding="utf-8")
+        talk = run(place, f'-DTHEIRS="{theirs}"', HERE / "uhf.c")
+    whence = f"the Simultaneous RFID Reader in {APPS}, with readers and tags that are made up"
+    (folder / "uhf.golden").write_text(COMMENT.format(what="Talks with readers of UHF tags.", whence=whence) + talk)
+
+
 def main():
     apps, package, folder = map(Path, sys.argv[1:])
     record_cameras(apps, folder)
     record_dither(package, folder)
     record_esp(apps, folder)
+    record_uhf(apps, folder)
 
 
 if __name__ == "__main__":

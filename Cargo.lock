@@ -2120,6 +2120,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-uhf"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+]
+
+[[package]]
 name = "oxiflipper-ui"
 version = "0.1.0"
 dependencies = [
