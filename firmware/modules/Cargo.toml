@@ -1,0 +1,36 @@
+[package]
+name = "oxiflipper-firmware-modules"
+description = "The parts of Oxiflipper that are loaded from the SD card"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Each program is a module. `cargo modules` links them with module.x, which is not how the firmware is linked.
+[[bin]]
+name = "infrared"
+test = false
+bench = false
+
+[[bin]]
+name = "badusb"
+test = false
+bench = false
+
+[lib]
+test = false
+bench = false
+doctest = false
+
+[dependencies]
+embassy-futures.workspace = true
+oxiflipper-badusb = { path = "../../protocols/badusb" }
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-infrared = { path = "../../protocols/infrared" }
+oxiflipper-signal.workspace = true
+oxiflipper-ui.workspace = true
+
+[lints]
+workspace = true

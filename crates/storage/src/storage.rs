@@ -71,6 +71,16 @@ pub struct Place(u32);
 
 impl Place {
     pub const START: Self = Self(0);
+
+    /// For whoever has to keep it as a number, such as a program that takes a long list in pieces.
+    pub const fn number(self) -> u32 {
+        self.0
+    }
+
+    /// The place that had this number. Any number is safe: one that is past the end is the end.
+    pub const fn at(number: u32) -> Self {
+        Self(number)
+    }
 }
 
 pub struct Entry<'a> {

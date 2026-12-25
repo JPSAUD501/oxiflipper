@@ -17,12 +17,25 @@ flowchart LR
     files["crates/files<br>the text format of the files"]
     storage["crates/storage<br>the SD card and its files"]
     card["crates/card<br>who keeps the card of the device"]
+    app["crates/app<br>runs the jobs"]
+    ports["crates/ports<br>what a job may ask of the device"]
+    pretend["crates/pretend<br>a device in memory, for tests"]
+    apps["apps/*<br>one crate per external app"]
+    kit["crates/kit<br>what an app is written with"]
+    stage["crates/stage<br>runs an app on a computer"]
   end
   fw["firmware<br>the chip and its peripherals"]
   ui --> design
   gallery --> ui
   sim --> ui
   sim --> gallery
+  sim --> apps
+  sim --> stage
+  stage --> ui
+  stage --> kit
+  apps --> kit
+  kit --> design
+  kit --> files
   fw --> ui
   fw --> parts
   parts --> design
@@ -35,9 +48,15 @@ flowchart LR
   protocols --> files
   fw --> card
   card --> storage
+  app --> ports
+  pretend --> ports
+  ports --> storage
+  ports --> signal
+  ports --> files
+  fw -. to come .-> app
 ```
 
-The arrows point at what a crate depends on, and the dotted ones at what is generated. Nothing depends on `firmware`, which does not use `crates/link` yet.
+The arrows point at what a crate depends on, and the dotted ones at what is generated. Nothing depends on `firmware`, which does not use `crates/link` yet and knows nothing of the [apps](apps.md).
 
 ## One boundary: hardware or not
 
@@ -63,7 +82,9 @@ This is what makes the project testable. A protocol is checked against captures 
 
 **No `.fap` apps.** Running apps made for other firmwares means offering their C interface, with thousands of functions and the memory model behind them, and that would decide our architecture for us. The apps that upstream ships are written again, on a platform of ours. What we keep compatible is the person's files, which are the part they cannot get back.
 
-**Not all of our own code lives in flash.** Upstream fills the 860 KB that the radio stack leaves, and already keeps more than half a megabyte of its own code on the SD card (**Read** in its release `mntm-012`). We expect to have to do the same (**Assumed**: the size of our own code is not measured yet). So an area that is not needed to start the device, to use it without a card or to recover it can be built as a module that is loaded from the card. A module is ours, comes from the same commit as the firmware, and is refused when it does not. A table that can live on the card is not compiled in without need. How modules are loaded is still to be proven, so nothing may count on it yet. What it asks of the code today is that each area has a narrow door.
+**Not all of our own code lives in flash.** Upstream fills the 860 KB that the radio stack leaves, and already keeps more than half a megabyte of its own code on the SD card (**Read** in its release `mntm-012`). We expect to have to do the same (**Assumed**: the size of our own code is not measured yet). So an area that is not needed to start the device, to use it without a card or to recover it can be built as a module that is loaded from the card. A module is ours, comes from the same build as the firmware, and is refused when it does not. A table that can live on the card is not compiled in without need. [Modules](modules.md) has how they are loaded, which is proven in the emulator and not on a device, and the narrow door that this asks of each area.
+
+**A job asks through ports, and gives everything back however it ends.** What takes time, such as learning a signal, is an `async` function that knows no driver. One place starts it, stops it and numbers it, for a person and for a program alike ([Jobs](jobs.md)).
 
 **A protocol never waits.** It is given pulses, or pieces of a file, and gives back what it found, so the same code runs against a capture and against a radio. Waiting for a card or a timer is up to whoever has it. Nothing has to fit in memory as a whole: a signal is sent a piece at a time from a `Source`, and a line of a file can be longer than the room there is for it.
 
