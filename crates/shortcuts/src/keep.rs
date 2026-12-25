@@ -323,18 +323,44 @@ async fn write_theirs(files: &mut Files<'_>, list: List) -> Result<(), Error> {
     saving.finish().await
 }
 
-/// Gives each row of a list, in its order. The menu without a file is as it comes.
+/// Goes through a list, for whoever has something else to ask of the card between two rows.
+pub struct Reading {
+    loaded: Loaded,
+    next: usize,
+}
+
+impl Reading {
+    /// The menu without a file, or without a card, is as it comes.
+    pub async fn new(files: &mut Files<'_>, list: List) -> Result<Self, Error> {
+        let loaded = match Loaded::new(files, list).await {
+            Err(Error::Gone) if list == List::Menu => Loaded { list, ours: None, theirs: None, rows: list.first() },
+            loaded => loaded?,
+        };
+        Ok(Self { loaded, next: 0 })
+    }
+
+    /// The next row, with its place in the list.
+    pub async fn next(&mut self, files: &mut Files<'_>) -> Result<Option<(usize, Target)>, Error> {
+        while let Some(row) = self.loaded.rows.all().get(self.next).copied() {
+            let at = self.next;
+            self.next += 1;
+            if let Some(target) = self.loaded.target(files, row.at).await? {
+                return Ok(Some((at, target)));
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// Gives each row of a list, in its order.
 pub async fn each(
     files: &mut Files<'_>,
     list: List,
     mut each: impl FnMut(usize, Target) -> ControlFlow<()>,
 ) -> Result<(), Error> {
-    let mut loaded = Loaded::new(files, list).await?;
-    for at in 0..loaded.rows.all().len() {
-        let target = loaded.target(files, loaded.rows.all()[at].at).await?;
-        if let Some(target) = target
-            && each(at, target).is_break()
-        {
+    let mut reading = Reading::new(files, list).await?;
+    while let Some((at, target)) = reading.next(files).await? {
+        if each(at, target).is_break() {
             break;
         }
     }

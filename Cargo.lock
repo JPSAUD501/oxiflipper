@@ -1639,6 +1639,11 @@ name = "oxiflipper-area-home"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-shortcuts",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -1792,8 +1797,12 @@ dependencies = [
  "oxiflipper-gallery",
  "oxiflipper-golden",
  "oxiflipper-infrared",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
+ "oxiflipper-shortcuts",
  "oxiflipper-signal",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 

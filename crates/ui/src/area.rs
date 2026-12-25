@@ -332,7 +332,7 @@ impl<'a, O> Sight<'a, O> {
     }
 }
 
-fn has(cards: &[&Card], screen: &str) -> bool {
+pub(crate) fn has(cards: &[&Card], screen: &str) -> bool {
     let (area, entry) = screen.split_once('.').unwrap_or((screen, ""));
     let has_entry = |card: &Card| entry.is_empty() || card.entries.iter().any(|one| one.name == entry);
     cards.iter().any(|card| card.name == area && has_entry(card))

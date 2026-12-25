@@ -139,12 +139,14 @@ fn a_program_can_choose_whatever_it_reads() {
 
 #[test]
 fn back_leads_out_of_every_screen() {
-    const MOST: usize = 6;
+    const MOST: usize = 8;
     each_scene(|name, mut device| {
         for _ in 0..MOST {
             press(&mut device, Key::Back);
         }
-        assert_eq!(device.screen(), "home.dolphin", "{name}");
+        // There is nothing behind the first thing that a new device asks.
+        let is_first = name.starts_with("home.start.") && device.screen() == "home.start.language";
+        assert!(is_first || device.screen() == "home.dolphin", "{name} ends at {}", device.screen());
     });
 }
 
@@ -173,7 +175,9 @@ fn turning_it_back_keeps_the_hand_that_holds_it() {
     ] {
         let mut device = Device::new(System::default(), hand, Language::English);
         device.shell.settings.is_left_handed = hand == Turn::LeftHanded;
-        [Key::Ok, Key::Up, Key::Ok, Key::Down].into_iter().for_each(|key| press(&mut device, key));
+        [Key::Right, Key::Right, Key::Right, Key::Up, Key::Ok, Key::Down]
+            .into_iter()
+            .for_each(|key| press(&mut device, key));
         assert_eq!(device.screen(), "settings");
         (0..steps).for_each(|_| device.press_for(key, length, &mut |_| {}));
         assert!(device.shell.settings.turn == Turn::Portrait, "{key:?} {steps}");
@@ -198,10 +202,12 @@ fn a_work_that_is_over_leaves_no_screen_that_says_it_goes_on() {
     let mut works = HashSet::new();
     each_new_scene(|name, mut device| {
         let Some(order) = device.shell.order(|_| Some(1)) else { return };
-        works.insert(order.work.name());
+        let work = order.work.name();
+        works.insert(work);
         device.shell.tell(order.number, Told::Over(Ending::Stopped));
         assert_eq!(device.shell.look(0).lend(|screen| screen.says), ScreenSays::Nothing, "{name}");
-        assert!(device.shell.order(|_| Some(2)).is_none(), "{name}");
+        // Where it leads back to may have work of its own.
+        assert!(device.shell.order(|_| Some(2)).is_none_or(|next| next.work.name() != work), "{name}");
     });
     assert!(works.contains("infrared.learn") && works.contains("files.list"), "{works:?}");
 }

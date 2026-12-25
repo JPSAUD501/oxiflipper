@@ -8,7 +8,7 @@ use oxiflipper_protocol::oxi::{Effect, JobFound, Operation, ProblemCode, Request
 
 use crate::{
     app::{App, Change, Device, Nature},
-    area::{Answer, Around, At, Card, Returned, Route, Spot, Step, To},
+    area::{Answer, Around, At, Card, Returned, Route, Spot, Step, To, has},
     favorites::Favorites,
     guests::Guest,
     options::Groups,
@@ -139,6 +139,11 @@ impl<R: Registry> System<R> {
     /// What there is on this device, for a list of it. One that is not begun has no name.
     pub fn cards() -> impl Iterator<Item = &'static Card> {
         R::CARDS.iter().copied().filter(|card| !card.name.is_empty())
+    }
+
+    /// Whether this device has a screen, for whoever looks for things to show: "infrared.learn".
+    pub fn has_screen(screen: &str) -> bool {
+        has(R::CARDS, screen)
     }
 
     /// What can come by itself, of all areas.

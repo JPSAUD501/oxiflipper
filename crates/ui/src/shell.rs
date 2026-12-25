@@ -624,13 +624,13 @@ impl<A: App> Shell<A> {
         self.receive();
         self.fingers.guards.tick(now);
         let nature = self.app.nature();
-        let (is_used, is_at_work) =
-            (touch.is_some() || self.fingers.keys.is_down(), !self.is_covered() && nature.is_at_work());
-        // What goes on keeps the device open. The light is for a person who waits for the end of it.
-        if is_used || is_at_work {
+        let is_used = touch.is_some() || self.fingers.keys.is_down();
+        let [is_at_work, is_awaited] = [nature.is_at_work(), nature.is_awaited].map(|is| is && !self.is_covered());
+        // What goes on keeps the device open. The light is for a person who looks at it.
+        if is_used || is_at_work || is_awaited {
             self.used = now;
         }
-        if (is_used || is_at_work && nature.is_awaited) && self.locked.is_none() {
+        if (is_used || is_awaited) && self.locked.is_none() {
             self.lit = Some(now);
         }
         // The clock goes round, and no light comes back with it.

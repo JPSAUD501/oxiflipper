@@ -9,7 +9,7 @@ use oxiflipper_parts::{
     identity::Panel,
     keys::{Contacts, Pace},
 };
-use oxiflipper_ui::{Condition, Settings, Shell};
+use oxiflipper_ui::{Condition, SdCard, Settings, Shell};
 
 use crate::{
     display::{self, Display},
@@ -27,6 +27,7 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
     let mut keys = Keys::new(keys);
     let settings = Settings { sound: Some(true), ..Settings::default() };
     let mut shell = Shell::new(System::default(), settings);
+    shell.condition = Some(condition(None));
     let (mut contacts, mut pace, mut wish) = (Contacts::default(), Pace::default(), Wish::default());
     let mut now = Instant::now();
     shell.start_up(millis(now));
@@ -59,13 +60,19 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
             None => shell.tick(millis(now)),
         }
         if let Some(battery) = power::news() {
-            // Nothing keeps the time yet.
-            shell.condition = Some(Condition {
-                battery: battery.as_ref().map(|battery| battery.level),
-                charging: battery.is_some_and(|battery| battery.is_charging),
-                ..Condition::default()
-            });
+            shell.condition = Some(condition(battery.map(|battery| (battery.level, battery.is_charging))));
         }
+    }
+}
+
+/// What is known of the device so far. Nothing keeps the time yet, and nothing reads the card: a screen that waited for it
+/// would do so for ever.
+fn condition(battery: Option<(u8, bool)>) -> Condition {
+    Condition {
+        battery: battery.map(|(level, _)| level),
+        charging: battery.is_some_and(|(_, is_charging)| is_charging),
+        card: SdCard::Missing,
+        ..Condition::default()
     }
 }
 

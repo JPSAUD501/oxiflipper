@@ -3,8 +3,8 @@
 //! The shell with a clock and with fingers.
 
 use oxiflipper_catalog::System;
-use oxiflipper_design::{Key, Turn};
-use oxiflipper_ui::{Language, Settings, Shell};
+use oxiflipper_design::{Key, Text, Turn};
+use oxiflipper_ui::{Condition, Date, Language, Settings, Shell};
 
 pub struct Device {
     pub shell: Shell<System>,
@@ -14,7 +14,15 @@ pub struct Device {
 impl Device {
     pub fn new(system: System, turn: Turn, language: Language) -> Self {
         let settings = Settings::new(language, turn);
-        Self { shell: Shell::new(system, settings), now: 0 }
+        let mut shell = Shell::new(system, settings);
+        shell.condition = Some(Condition {
+            time: Text::of("14:32"),
+            date: Some(Date { weekday: 5, day: 25, month: 12 }),
+            battery: Some(78),
+            name: Text::of("Tucano"),
+            ..Condition::default()
+        });
+        Self { shell, now: 0 }
     }
 
     /// Presses a key as the person sees it, and gives them the time to see what it did. `meanwhile` is done all the time.

@@ -100,6 +100,8 @@ pub struct Dolphin {
     /// Of today, for its mood.
     calmed: u8,
     flags: u32,
+    /// Points that came while a level waits for the person. The file has no place for them.
+    waiting: u32,
     /// When something was last done, in seconds since 1970. 0 when nobody knew the time.
     last: u64,
     /// The file does not have it yet.
@@ -156,7 +158,11 @@ impl Dolphin {
     pub fn go_up(&mut self) -> bool {
         let is_ready = self.is_ready();
         if is_ready {
-            (self.points, self.is_new) = (self.points + 1, true);
+            // It may be full again at once.
+            self.points += 1;
+            let points = self.points + core::mem::take(&mut self.waiting);
+            self.rise_to(points);
+            self.is_new = true;
         }
         is_ready
     }
@@ -171,9 +177,15 @@ impl Dolphin {
         self.calmed = (before + worth).min(MOST_OF_DAY);
         self.anger = self.anger.saturating_sub(self.calmed / CALMS - before / CALMS);
         // It stops at the end of a level, so that the person sees each one.
-        let end = ENDS.into_iter().find(|end| self.points <= *end).unwrap_or(Self::MOST);
-        self.points = (self.points + u32::from(worth)).min(end);
+        self.rise_to(self.points + u32::from(worth));
         (self.last, self.is_new) = (now, true);
+    }
+
+    /// Not past the end of this level: the rest waits there.
+    fn rise_to(&mut self, points: u32) {
+        let end = ENDS.into_iter().find(|end| self.points <= *end).unwrap_or(Self::MOST);
+        self.waiting = self.waiting.saturating_add(points.saturating_sub(end));
+        self.points = points.min(end);
     }
 
     fn begin_day(&mut self, now: u64) {
@@ -201,7 +213,7 @@ impl Dolphin {
     }
 
     pub fn set_points(&mut self, points: u32) {
-        (self.points, self.is_new) = (points.min(Self::MOST), true);
+        (self.points, self.waiting, self.is_new) = (points.min(Self::MOST), 0, true);
     }
 
     pub fn set_anger(&mut self, anger: u8) {
@@ -224,6 +236,7 @@ impl Dolphin {
             today,
             calmed: bytes[7].min(MOST_OF_DAY),
             flags: four(8),
+            waiting: 0,
             last: u64::from(four(24)) | u64::from(four(28)) << 32,
             is_new: false,
         }
@@ -259,9 +272,9 @@ mod tests {
         }
         assert_eq!((dolphin.points(), dolphin.level(), dolphin.is_ready()), (100, 1, true));
         assert!(dolphin.go_up());
-        assert_eq!((dolphin.level(), dolphin.progress()), (2, Some((1, 100))));
+        assert_eq!((dolphin.level(), dolphin.progress()), (2, Some((39, 100))));
         dolphin.did(Deed::Saved(Group::Nfc), MORNING + DAY);
-        assert_eq!(dolphin.points(), 104);
+        assert_eq!(dolphin.points(), 142);
     }
 
     #[test]

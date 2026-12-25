@@ -142,8 +142,8 @@ pub struct Nature {
     pub says: Says,
     /// When it goes on by itself, if it does. Work that goes on when something happens has none.
     pub end: Option<End>,
-    /// It is work that will be over, however long it takes, so the light of the display stays on for who waits for it.
-    /// To listen, or to use a badge, has no end.
+    /// The person looks at it without a key: work that will be over, however long it takes, or the clock on a table. So
+    /// the light of the display stays on. To listen, or to use a badge, has no end.
     pub is_awaited: bool,
     /// What OK, Left and Right do right now is for the person alone, because it would let a program do more than they let
     /// it: the switch of a right, the row that takes away a pairing. A program that presses them is refused, and can still
