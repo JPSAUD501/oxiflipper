@@ -1,0 +1,39 @@
+{
+  "name": "info",
+  "description": "Says all that the device tells about itself, also one with another firmware.",
+  "effect": "OPEN",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "entries": {
+        "type": "array",
+        "maxItems": 1000,
+        "items": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "value": {
+              "type": "string",
+              "maxLength": 255
+            }
+          },
+          "required": [
+            "key",
+            "value"
+          ]
+        }
+      }
+    },
+    "required": [
+      "entries"
+    ]
+  }
+}

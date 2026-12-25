@@ -26,6 +26,7 @@ cargo screens    # draws every screen into docs/screens
 cargo gallery    # draws the design system into docs/design/gallery
 cargo test
 cargo firmware   # builds for the Flipper, without installing anything
+cargo oxi simulate   # a Flipper with no hardware, for programs and agents to talk to
 ```
 
 ## Read next
