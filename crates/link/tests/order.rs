@@ -509,6 +509,29 @@ fn each_back_stops_another_program() {
 }
 
 #[test]
+fn one_program_writes_a_file_while_another_waits_for_a_long_answer() {
+    let mut device = Device::new();
+    let claude = device.paired();
+    let codex = device.paired_as("codex", [8; 16], ASKS);
+    assert_eq!(device.ask(claude, 2, "tag.read", json!({})), [Did::Start(1)]);
+    let sum = storage::Md5sumRequest { path: "/ext/update.tar".into() };
+    let sum = device.send(claude, old(3, Content::StorageMd5sumRequest(sum)));
+    assert!(matches!(sum[..], [Did::Do(_)]));
+
+    let ticket = device.starts_file(codex, 2);
+    let last = device.send(codex, write(2, false));
+    assert_eq!(last, [Did::Do(ticket)]);
+    device.done(&last);
+    assert_eq!(device.statuses(codex), [(2, Status::Ok)]);
+
+    // Neither was in the way of the other.
+    device.done(&sum);
+    assert_eq!(device.statuses(claude), [(2, Status::Ok), (3, Status::Ok)]);
+    device.ask(claude, 4, "job.get", json!({ "job": 1 }));
+    assert_eq!(device.replies(claude)[0].1["state"], "RUNNING");
+}
+
+#[test]
 fn an_app_tells_the_program_that_leads_it_how_it_is() {
     let mut device = Device::new();
     let id = device.paired();
