@@ -94,6 +94,9 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc-ultralight ndef FILE` | what a person reads about the NDEF messages in a card file |
 | `nfc-chip SUPPLY STEPS...` | what the driver of the NFC chip tells it. The supply is what the chip measures, in steps of 23.4 mV. A step is `init`, `wake`, `rest`, `watch`, `unwatch`, `reset`, `field`, `stop`, `sleep`, `idle`, `chosen`, `reqa`, `wupa`, `start-only`, `reader=a`, `card=v`, `ask=BYTES`, `ask-number=BYTES`, `hear=BYTES`, `answer=BYTES`, or one of [these](src/nfc_chip.c) with a parity of its own |
 | `console CARD WORDS...` | what comes out of the cable by itself, and then after each word that a terminal or a program sends, and what the device did. The card is a file of `crates/storage/tests/files/cards` |
+| `nfc-desfire read KIND ANSWERS...` | what Momentum's whole reader says to a card that answers so, if the app takes it for read, and the file that it saves. A kind is `desfire`, `emv` or `st25tb`. A question that has no answer yet gets silence, so whoever plays the card asks again with one answer more each time |
+| `nfc-desfire find KIND ANSWERS...` | the same for its scan: if it takes the card for one of this kind |
+| `nfc-desfire write BLOCK BYTES ANSWERS...` | how it writes a block of an ST25TB |
 | `cc1101 run inside\|module\|amplifier\|other-select STEPS...` | what the driver of the Sub-GHz chip does to it and to its pins. The steps are at the top of [`src/cc1101.c`](src/cc1101.c) |
 | `cc1101 check inside\|module REGION EXTENDED BYPASS HERTZ...` | whether it may send there, with the number of the region that the factory wrote and the two settings |
 | `cc1101 real HERTZ...`, `cc1101 strength` | what the chip is really tuned to, and the dBm of each byte that it can say |
@@ -312,6 +315,11 @@ and one digit per pulse that says which value it is.
   `ticks` are the pulses that the driver plays itself, on a clock of 64 MHz. `heard` is what the caller gets, `error` the
   number of a `FuriHalNfcError`. As a card of ISO15693, `hear` has a bit for each place where a pause can be, and as its
   reader one for each half of a bit. The start of the chip is there once, in the first cases.
+- **`nfc-desfire/desfire`**, **`nfc-desfire/emv`**, **`nfc-desfire/st25tb`**: made-up cards. `says` is a command and what the
+  card answers, in the order in which a reader comes to them, because the same command has another answer in another
+  application. To everything else it says what is in `otherwise`, and `-` is a card that leaves then. A `reader` is as in
+  `nfc-base`. `found` is what the scan says, and `success` that the app takes the card for read and gets the file in `saved`.
+  The numbers of the bank cards start as those of no bank do.
 - **`cc1101/transfers`**: each `event` is what happened next. A line of hex is one time that the chip was selected, and each
   word in it one call to the bus: an address and what is written there, or an order. What is read is written `00`.
   `switch` is the pin of the antenna, `c3` the one of a module's amplifier, `a4` the select pin that is kept high for the
@@ -684,6 +692,30 @@ And a script that waits for the button of the Flipper cannot be paused in Moment
   lines have to be in order, as in a `.sub` file: with `SAK` before `ATQA` it does not open. Ours does.
 - **Block 0 counts as a block with a value.** `nfc access 0 FF0F00`: nobody may write it, and Momentum takes that for a sign
   of a value block.
+- **A DESFire that refuses the last question is lost whole.** The reader says `5000` then, which a card that takes blocks does
+  not hear, wants to choose it again, and gets no answer: see `records` in `nfc-desfire/desfire`. What any application but
+  the last refuses is forgotten without a word, and so are the files that come after it there.
+- **The records of a DESFire are never read.** It asks for as many of them as one has bytes, so the card refuses. The one
+  that is read is a file with records of one byte, and of that only the newest.
+- **Some DESFire cards stop the device.** One with an application without keys, one with an empty file that anybody may read,
+  and one that does not tell the settings of a file, which then cannot be saved. `live` makes all three.
+- **The second rights of a DESFire file hide its data.** They are read from one byte too early, as above, so nobody sees that
+  anyone may read it: see `two applications`.
+- **The bank card that is read is the last one of the list,** and not the one that the card wants to be taken first: `two
+  applications, the first one first`. When the last one does not open, nothing is read.
+- **A bank card that leaves is saved as a whole one:** `a card that leaves` in `nfc-desfire/emv`. So is a card that is none:
+  `a card without a list of applications`.
+- **What a bank card said is lost on the way to the file.** A name ends at its first space. The tries of the PIN are written
+  as four bytes, of which two are the counter of the card (`16973827` is 3 tries and 259 uses). The counters and the payments
+  have no line. The profile is lost when it comes without a tag. The reader stops at the record with the number, and after
+  that looks only into files 2 and 3 for the name.
+- **A card number with 15 digits is not found** when only the second track has it: `a number with 15 digits`. The end of the
+  number is looked for in the first half of a byte.
+- **The 16th payment of a bank card stops the device.** There is room for 16, and the check comes too early.
+- **An ST25TB of a kind that is not known stops the device** (`st25tb_get_type_from_uid`), and one block that does not come
+  loses all the others: `a card that leaves after 9 blocks` in `nfc-desfire/st25tb`.
+- **Of two ST25TB at once none is read.** It asks all for a name at the same time and has no way to sort them out (read in
+  `st25tb_poller_select`).
 
 Of the Ultralight, the NTAG and the Type 4 Tag, where `live` knows each of these as a reason to differ:
 

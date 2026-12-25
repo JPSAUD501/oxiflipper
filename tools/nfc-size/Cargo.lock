@@ -6,6 +6,25 @@ version = 4
 name = "nfc-size"
 version = "0.0.0"
 dependencies = [
+ "oxiflipper-desfire",
+ "oxiflipper-emv",
+ "oxiflipper-nfc",
+ "oxiflipper-st25tb",
+]
+
+[[package]]
+name = "oxiflipper-desfire"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-nfc",
+]
+
+[[package]]
+name = "oxiflipper-emv"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
  "oxiflipper-nfc",
 ]
 
@@ -24,3 +43,11 @@ dependencies = [
 [[package]]
 name = "oxiflipper-signal"
 version = "0.1.0"
+
+[[package]]
+name = "oxiflipper-st25tb"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-nfc",
+]

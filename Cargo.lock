@@ -1949,6 +1949,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-desfire"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-design"
 version = "0.1.0"
 
@@ -1972,6 +1982,16 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-infrared",
  "oxiflipper-signal",
+ "proptest",
+]
+
+[[package]]
+name = "oxiflipper-emv"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
  "proptest",
 ]
 
@@ -2231,9 +2251,12 @@ dependencies = [
 name = "oxiflipper-live"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-desfire",
+ "oxiflipper-emv",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-st25tb",
  "oxiflipper-type4",
  "oxiflipper-ultralight",
  "serde_json",
@@ -2535,6 +2558,16 @@ name = "oxiflipper-st25r3916"
 version = "0.1.0"
 dependencies = [
  "embedded-hal 1.0.0",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
+name = "oxiflipper-st25tb"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
  "proptest",

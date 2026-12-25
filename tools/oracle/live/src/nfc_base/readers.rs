@@ -220,7 +220,7 @@ pub fn theirs_with_our_card(oracle: &mut Oracle, chance: &mut Chance, count: usi
 }
 
 /// From a line of the oracle, which says after the frame how long its reader waits.
-fn heard_frame(question: &str) -> Frame {
+pub fn heard_frame(question: &str) -> Frame {
     let word = question.split(' ').next().unwrap_or_default();
     match word.split_once('/') {
         Some((byte, bits)) => Frame::short(unhex(byte)[0], bits.parse().expect("a number of bits")),
