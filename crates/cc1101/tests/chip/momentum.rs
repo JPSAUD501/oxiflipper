@@ -2,7 +2,9 @@
 
 //! What Momentum's own driver told the chip, played to the same pretend chip as ours. It has to end the same.
 
-use oxiflipper_cc1101::{Direct, Frequency, Packets, Payload, Place, Preset, Range, Refusal, Rules};
+use oxiflipper_cc1101::{
+    Direct, Frequency, LONGEST_PACKET, Packets, Payload, Place, Preset, Radio, Range, Refusal, Rules,
+};
 use oxiflipper_golden::{Case, Golden, open};
 
 use crate::pretend::{Bench, Seen, run};
@@ -29,7 +31,12 @@ fn momentum(case: &Case) -> Bench {
             // It keeps the other chip on the header quiet. Whoever owns the pins of the header does that.
             Some(("a4", "1")) => {}
             Some(_) => panic!("{}: what is {event}?", case.name()),
-            None if event.starts_with('>') => {}
+            None if event == "> hear" => {
+                let (payload, strength, quality) = heard(case);
+                chip.settle();
+                chip.hear(&payload, strength, quality);
+            }
+            None if event.starts_with(['>', '<']) => {}
             None => {
                 chip.select();
                 for word in event.split_whitespace() {
@@ -45,6 +52,14 @@ fn momentum(case: &Case) -> Bench {
     chip.settle();
     drop(chip);
     bench
+}
+
+/// The packet that comes in this case, with its strength and its quality.
+fn heard(case: &Case) -> (Vec<u8>, u8, u8) {
+    let memory = bytes(after(case, "hear").expect("a packet comes"));
+    let [length, ref payload @ .., strength, quality] = *memory else { panic!("{} hears no packet", case.name()) };
+    assert_eq!(usize::from(length), payload.len());
+    (payload.to_vec(), strength, quality)
 }
 
 /// How a recorded case ends.
@@ -77,10 +92,17 @@ fn tuned_to(case: &Case) -> Frequency {
     Frequency::new(hertz).expect("the chip has it")
 }
 
+/// A chip that somebody used before for something else, of which nothing may stay.
+fn used(place: &str) -> (Bench, Radio<Bench>) {
+    let bench = Bench::new(None);
+    let mut radio = bench.radio(place);
+    drop(run(radio.tune(&Preset::MSK, Frequency::new(315_000_000).expect("the chip has it"))).expect("it tunes"));
+    (bench, radio)
+}
+
 /// Ours does the same job, up to the same point.
 fn listen<M>(case: &Case, preset: &Preset<M>, end: End) -> Seen {
-    let bench = Bench::new(None);
-    let mut radio = bench.radio(case.get("place"));
+    let (bench, mut radio) = used(case.get("place"));
     run(async {
         let mut tuned = radio.tune(preset, tuned_to(case)).await.expect("it tunes");
         let receiving = tuned.receive().await.expect("it listens");
@@ -97,8 +119,7 @@ fn listen<M>(case: &Case, preset: &Preset<M>, end: End) -> Seen {
 }
 
 fn send(case: &Case, preset: &Preset<Direct>, end: End) -> Seen {
-    let bench = Bench::new(None);
-    let mut radio = bench.radio(case.get("place"));
+    let (bench, mut radio) = used(case.get("place"));
     run(async {
         let mut tuned = radio.tune(preset, tuned_to(case)).await.expect("it tunes");
         let sending = tuned.send(&ANYWHERE).await.expect("it sends");
@@ -211,6 +232,31 @@ fn a_packet_goes_out_as_momentum_sends_it() {
         seen.amplifier = false;
         assert_eq!(ours, seen, "{}", case.name());
     }
+}
+
+#[test]
+fn a_packet_comes_in_as_momentum_reads_it() {
+    let golden = transfers();
+    let mut count = 0;
+    for case in golden.cases().iter().filter(|case| case.get("steps").contains(" hear ")) {
+        let theirs = case.all("event").find_map(|event| event.strip_prefix("< ")).expect("it read a packet");
+        let (payload, strength, quality) = heard(case);
+        let bench = Bench::new(None);
+        let mut radio = bench.radio(case.get("place"));
+        run(async {
+            let mut tuned = radio.tune(&Preset::GFSK, tuned_to(case)).await.expect("it tunes");
+            let mut receiving = tuned.receive().await.expect("it listens");
+            bench.chip().hear(&payload, strength, quality);
+            let mut buffer = [0; LONGEST_PACKET];
+            let received = receiving.next(&mut buffer).await.expect("it came");
+            assert_eq!(buffer[..received.length], bytes(theirs), "{}", case.name());
+            // And it listens again.
+            bench.chip().settle();
+            assert_eq!(bench.chip().seen(), with_a_length(momentum(case).chip().seen()), "{}", case.name());
+        });
+        count += 1;
+    }
+    assert_eq!(count, 4 * 2);
 }
 
 #[test]

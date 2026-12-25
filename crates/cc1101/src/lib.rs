@@ -39,8 +39,7 @@ pub use embedded_hal::spi::{ErrorKind, MODE_0 as BUS_MODE};
 pub use frequency::{Frequency, Path};
 pub use preset::{Direct, Packets, Preset, Problem};
 pub use radio::{
-    DataPin, Identity, LONGEST_PACKET, Payload, Pull, Quality, Radio, Received, Receiving, Sending, Strength, Trouble,
-    Tuned,
+    DataPin, Identity, LONGEST_PACKET, Payload, Pull, Radio, Received, Receiving, Sending, Strength, Trouble, Tuned,
 };
 pub use registers::{Register, Registers};
 pub use rules::{Band, Place, Range, Refusal, Rules};

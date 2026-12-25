@@ -166,6 +166,7 @@ impl<B: Board> Chip<B> {
         Ok(State::read(second).filter(|_| first == second))
     }
 
+    /// Only for a state that lasts. One that passes can be over before the first look.
     pub async fn reach(&mut self, state: State) -> Result<(), Trouble> {
         for _ in 0..STEPS {
             if self.state()? == Some(state) {
@@ -174,6 +175,24 @@ impl<B: Board> Chip<B> {
             self.wait(STEP).await;
         }
         Err(Trouble::Stuck)
+    }
+
+    /// Waits until the chip listens. A packet can come and be over before the first look, when another job had the
+    /// processor, and then its bytes say that it did listen.
+    pub async fn reach_listening(&mut self) -> Result<(), Trouble> {
+        for _ in 0..STEPS {
+            if self.state()? == Some(State::Receiving) || self.steady(Status::Received)? != 0 {
+                return Ok(());
+            }
+            self.wait(STEP).await;
+        }
+        Err(Trouble::Stuck)
+    }
+
+    /// Whether the last calibration found a way to hold the frequency (errata).
+    pub fn holds(&mut self) -> Result<bool, Trouble> {
+        const NOT_FOUND: u8 = 0x3F;
+        Ok(self.read(Register::Fscal1)? & NOT_FOUND != NOT_FOUND)
     }
 
     pub fn write_power(&mut self, power: &[u8; 8]) -> Result<(), Trouble> {

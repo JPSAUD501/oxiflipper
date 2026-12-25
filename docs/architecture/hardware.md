@@ -101,6 +101,7 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 - **The chip and the processor both can drive the data pin** (GDO0). The processor's pin is an output only while a `Sending` exists: after `send` gave it, and before it is dropped. Until then it is an input with a pull to low, because with OOK a pin that nobody holds could go out as a signal (**Assumed**).
 - **Three filters lead to the antenna inside,** and the pin of a switch and the chip's own GDO2 choose one. On a module GDO2 is high to listen and low to send, and `PC3` turns on the amplifier of an E07 (**Read** in upstream).
 - **Sleep forgets.** Seven of the levels of power, the registers from 0x29 on and any packet are gone. So a job starts with a reset, and never from what an earlier one left.
+- **Only what a reset does not leave as it has to be is written,** and what it leaves comes from the data sheet. That a module with a copy of the chip starts with the same values is **Assumed**. On one that does not, a setting would end up different from upstream's, which writes every setting of a preset.
 - **The synthesizer can fail to hold a frequency,** and only a register says so. The ranges that upstream allows are wider than the data sheet's, and which part of them a chip holds is **Assumed** to differ from one to the next.
 
 ## Secrets

@@ -151,7 +151,8 @@ and one digit per pulse that says which value it is.
 - **`cc1101/transfers`**: each `event` is what happened next. A line of hex is one time that the chip was selected, and each
   word in it one call to the bus: an address and what is written there, or an order. What is read is written `00`.
   `switch` is the pin of the antenna, `c3` the one of a module's amplifier, `a4` the select pin that is kept high for the
-  other chip, and `> step` is where a step starts. What comes before the first step is how the driver starts.
+  other chip, `> step` is where a step starts, and `<` the packet that the driver gives. What comes before the first step
+  is how the driver starts.
 - **`cc1101/rules`**: `answers` has one word for each of the `hertz`.
 - **`cc1101/numbers`**: `real` is what the chip is tuned to for each of the `hertz`, and `event` the three registers. `dbm` is
   the strength for a byte of 0, 1 and so on up to 255.

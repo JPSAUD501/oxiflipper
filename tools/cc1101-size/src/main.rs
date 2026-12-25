@@ -138,10 +138,11 @@ fn rules() -> Rules<'static> {
 async fn signal(mut tuned: Tuned<'_, Made, Direct>) -> Result<(), Trouble> {
     let mut receiving = tuned.receive().await?;
     black_box((receiving.strength()?, receiving.quality()?));
+    receiving.confirm()?;
     drop(receiving);
     let mut tuned = tuned.retune(black_box(Frequency::new(868_350_000)).ok_or(Trouble::Absent)?).await?.isolate();
-    let sending = tuned.send(&rules()).await?;
-    drop(black_box(sending));
+    let mut sending = tuned.send(&rules()).await?;
+    sending.confirm()?;
     Ok(())
 }
 

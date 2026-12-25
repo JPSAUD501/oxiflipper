@@ -110,6 +110,14 @@ fn transfers(oracle: &mut Oracle) -> Vec<Case> {
             place,
             &format!("{} send 4F78692101FF tx", ready("preset GFSK", 433_920_000)),
         );
+        // Its length goes before it, and its strength and its quality after.
+        for (length, heard) in [("a", "064F78692101FF"), ("the longest", &format!("3D{}", "5A".repeat(0x3D)))] {
+            ask(
+                format!("{place}, {length} packet comes"),
+                place,
+                &format!("{} flush-rx rx hear {heard}D8AA flush-rx rx", ready("preset GFSK", 433_920_000)),
+            );
+        }
     }
 
     // From one end of each range to the other.

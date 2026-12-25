@@ -75,6 +75,8 @@ pub enum Fault {
     Stubborn,
     /// The wire of the data pin is broken.
     DataWire,
+    /// It never starts a signal.
+    Mute,
 }
 
 /// What the next byte of a transfer is.
@@ -97,6 +99,8 @@ pub struct Chip {
     pub air: Vec<u32>,
     /// The packets that went out, with their length.
     pub sent: Vec<Vec<u8>>,
+    /// In microseconds: how much later than it asked for a job goes on, because another one had the processor.
+    pub late: u64,
     now: u64,
     ready_at: u64,
     /// MARCSTATE, and what it will be when.
@@ -133,6 +137,7 @@ impl Chip {
             strength: 0,
             air: Vec::new(),
             sent: Vec::new(),
+            late: 0,
             now: 0,
             ready_at: 0,
             state: IDLE,
@@ -182,7 +187,9 @@ impl Chip {
         assert_eq!(self.state, RECEIVING, "nobody listens");
         assert_eq!(self.registers[PKTCTRL0] & 0b0011_0011, 0b0000_0001, "it wants packets with a length");
         assert_ne!(self.registers[PKTCTRL1] & 0b100, 0, "it says how strong they were");
-        if payload.len() > usize::from(self.registers[PKTLEN]) {
+        // The data sheet forbids 0. Upstream's chat writes it and hears its packets, so here it means that there is no limit.
+        let limit = self.registers[PKTLEN];
+        if limit != 0 && payload.len() > usize::from(limit) {
             return;
         }
         self.received.push_back(payload.len() as u8);
@@ -320,10 +327,10 @@ impl Chip {
         match order {
             0x30 => {
                 let (fault, now, ready_at) = (self.fault, self.now, self.now + 200);
-                let outside = (self.switch, self.amplifier, self.strength);
+                let outside = (self.switch, self.amplifier, self.strength, self.late);
                 let (air, sent) = (std::mem::take(&mut self.air), std::mem::take(&mut self.sent));
                 *self = Self { now, ready_at, selected: true, air, sent, ..Self::new(fault) };
-                (self.switch, self.amplifier, self.strength) = outside;
+                (self.switch, self.amplifier, self.strength, self.late) = outside;
             }
             0x33 => {
                 assert_eq!(self.state, IDLE, "it calibrates from idle");
@@ -331,6 +338,7 @@ impl Chip {
                 self.state = MANUAL_CALIBRATION;
                 self.plan.push_back((self.now + 735, IDLE));
             }
+            0x34 | 0x35 if self.fault == Some(Fault::Mute) => {}
             0x34 | 0x35 => {
                 let end = if order == 0x34 { RECEIVING } else { SENDING };
                 if self.state == end {
@@ -383,6 +391,7 @@ impl Chip {
             0x33 => 0x80 | 0x2A,
             0x34 => self.strength,
             0x35 => self.state,
+            0x3A => self.to_send.len() as u8 | u8::from(self.state == UNDERFLOW) << 7,
             0x3B => self.received.len() as u8 | u8::from(self.state == OVERFLOW) << 7,
             0x3F => {
                 assert_ne!(self.state, RECEIVING, "the last byte could come twice (errata)");
@@ -555,7 +564,9 @@ impl embedded_hal_async::delay::DelayNs for Clock {
         let mut gave_way = false;
         std::future::poll_fn(|_| if std::mem::replace(&mut gave_way, true) { Poll::Ready(()) } else { Poll::Pending })
             .await;
-        embedded_hal::delay::DelayNs::delay_ns(self, ns);
+        let mut chip = self.0.chip();
+        let late = chip.late;
+        chip.wait(u64::from(ns.div_ceil(1_000)) + late);
     }
 }
 

@@ -3,7 +3,7 @@
 //
 //   cc1101 run <inside|module|amplifier|other-select> <step>...
 //       reset | sleep | idle | rx | tx | flush-rx | preset <name> | custom <hex> | frequency <hertz> | send <hex>
-//       | hear <hex> | analyzer <hertz> <wide|narrow>
+//       | hear <hex, as the chip has it in its memory> | analyzer <hertz> <wide|narrow>
 //   cc1101 check <inside|module> <region> <extended> <bypass> <hertz>...
 //   cc1101 real <hertz>...
 //   cc1101 strength
@@ -335,6 +335,11 @@ static void run_step(const Driver* driver, const char* step, Words* words) {
         chip.waiting = next_hex(words, chip.memory, sizeof(chip.memory));
         uint8_t size;
         driver->read(bytes, &size);
+        char event[4 + 2 * sizeof(chip.memory)] = "< ";
+        for(size_t i = 0; i < size; i++) {
+            snprintf(event + 2 + 2 * i, 3, "%02X", bytes[i]);
+        }
+        put_text(NULL, event);
     } else if(strcmp(step, "analyzer") == 0) {
         scanned = next_number(words);
         analyze(strcmp(next_name(words), "narrow") == 0);

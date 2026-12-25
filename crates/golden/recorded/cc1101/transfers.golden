@@ -731,6 +731,66 @@ event: 3B 3F06 7F4F78692101FF
 event: > tx
 event: 35 3D
 
+[inside, a packet comes]
+place: inside
+steps: reset idle preset GFSK idle frequency 433920000 flush-rx rx hear 064F78692101FFD8AA flush-rx rx
+event: 30 022E 022F 026F 022E 002F 39
+event: > reset
+event: 36 30 022E
+event: > idle
+event: 36 3D
+event: > preset
+event: 36 30 022E
+event: 0206 0347 0805 0B06 0446 054C 0900 0600 10C8 1193 1212 1534 1818 1916 1B43 1C40 1D91 20FB
+event: 7EC000000000000000
+event: > idle
+event: 36 3D
+event: > frequency
+event: 0D10 0EB0 0F71 33 3D
+event: switch=0
+event: 006F
+event: > flush-rx
+event: 3A
+event: > rx
+event: 34 3D
+event: > hear
+event: FF00 000000000000
+event: < 4F78692101FF
+event: > flush-rx
+event: 3A
+event: > rx
+event: 34 3D
+
+[inside, the longest packet comes]
+place: inside
+steps: reset idle preset GFSK idle frequency 433920000 flush-rx rx hear 3D5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5AD8AA flush-rx rx
+event: 30 022E 022F 026F 022E 002F 39
+event: > reset
+event: 36 30 022E
+event: > idle
+event: 36 3D
+event: > preset
+event: 36 30 022E
+event: 0206 0347 0805 0B06 0446 054C 0900 0600 10C8 1193 1212 1534 1818 1916 1B43 1C40 1D91 20FB
+event: 7EC000000000000000
+event: > idle
+event: 36 3D
+event: > frequency
+event: 0D10 0EB0 0F71 33 3D
+event: switch=0
+event: 006F
+event: > flush-rx
+event: 3A
+event: > rx
+event: 34 3D
+event: > hear
+event: FF00 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+event: < 5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A
+event: > flush-rx
+event: 3A
+event: > rx
+event: 34 3D
+
 [module, start]
 place: module
 steps: 
@@ -1398,6 +1458,62 @@ event: > send
 event: 3B 3F06 7F4F78692101FF
 event: > tx
 event: 35 3D 002F
+
+[module, a packet comes]
+place: module
+steps: reset idle preset GFSK idle frequency 433920000 flush-rx rx hear 064F78692101FFD8AA flush-rx rx
+event: 30 022E 022F 026F 022E 002E 39
+event: > reset
+event: 36 30 022E 002E
+event: > idle
+event: 36 3D 002E
+event: > preset
+event: 36 30 022E 002E
+event: 0206 0347 0805 0B06 0446 054C 0900 0600 10C8 1193 1212 1534 1818 1916 1B43 1C40 1D91 20FB
+event: 7EC000000000000000
+event: > idle
+event: 36 3D 002E
+event: > frequency
+event: 0D10 0EB0 0F71 33 3D
+event: > flush-rx
+event: 3A
+event: > rx
+event: 34 3D 006F
+event: > hear
+event: FF00 000000000000
+event: < 4F78692101FF
+event: > flush-rx
+event: 3A
+event: > rx
+event: 34 3D 006F
+
+[module, the longest packet comes]
+place: module
+steps: reset idle preset GFSK idle frequency 433920000 flush-rx rx hear 3D5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5AD8AA flush-rx rx
+event: 30 022E 022F 026F 022E 002E 39
+event: > reset
+event: 36 30 022E 002E
+event: > idle
+event: 36 3D 002E
+event: > preset
+event: 36 30 022E 002E
+event: 0206 0347 0805 0B06 0446 054C 0900 0600 10C8 1193 1212 1534 1818 1916 1B43 1C40 1D91 20FB
+event: 7EC000000000000000
+event: > idle
+event: 36 3D 002E
+event: > frequency
+event: 0D10 0EB0 0F71 33 3D
+event: > flush-rx
+event: 3A
+event: > rx
+event: 34 3D 006F
+event: > hear
+event: FF00 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+event: < 5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A
+event: > flush-rx
+event: 3A
+event: > rx
+event: 34 3D 006F
 
 [amplifier, start]
 place: amplifier
@@ -2210,6 +2326,72 @@ event: > tx
 event: 35 3D 002F
 event: c3=1
 
+[amplifier, a packet comes]
+place: amplifier
+steps: reset idle preset GFSK idle frequency 433920000 flush-rx rx hear 064F78692101FFD8AA flush-rx rx
+event: c3=0
+event: 30 022E 022F 026F 022E 002E 39
+event: > reset
+event: 36 30 022E 002E
+event: > idle
+event: 36 3D 002E
+event: c3=0
+event: > preset
+event: 36 30 022E 002E
+event: 0206 0347 0805 0B06 0446 054C 0900 0600 10C8 1193 1212 1534 1818 1916 1B43 1C40 1D91 20FB
+event: 7EC000000000000000
+event: > idle
+event: 36 3D 002E
+event: c3=0
+event: > frequency
+event: 0D10 0EB0 0F71 33 3D
+event: > flush-rx
+event: 3A
+event: > rx
+event: 34 3D 006F
+event: c3=0
+event: > hear
+event: FF00 000000000000
+event: < 4F78692101FF
+event: > flush-rx
+event: 3A
+event: > rx
+event: 34 3D 006F
+event: c3=0
+
+[amplifier, the longest packet comes]
+place: amplifier
+steps: reset idle preset GFSK idle frequency 433920000 flush-rx rx hear 3D5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5AD8AA flush-rx rx
+event: c3=0
+event: 30 022E 022F 026F 022E 002E 39
+event: > reset
+event: 36 30 022E 002E
+event: > idle
+event: 36 3D 002E
+event: c3=0
+event: > preset
+event: 36 30 022E 002E
+event: 0206 0347 0805 0B06 0446 054C 0900 0600 10C8 1193 1212 1534 1818 1916 1B43 1C40 1D91 20FB
+event: 7EC000000000000000
+event: > idle
+event: 36 3D 002E
+event: c3=0
+event: > frequency
+event: 0D10 0EB0 0F71 33 3D
+event: > flush-rx
+event: 3A
+event: > rx
+event: 34 3D 006F
+event: c3=0
+event: > hear
+event: FF00 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+event: < 5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A
+event: > flush-rx
+event: 3A
+event: > rx
+event: 34 3D 006F
+event: c3=0
+
 [other-select, start]
 place: other-select
 steps: 
@@ -2909,6 +3091,64 @@ event: > send
 event: 3B 3F06 7F4F78692101FF
 event: > tx
 event: 35 3D 002F
+
+[other-select, a packet comes]
+place: other-select
+steps: reset idle preset GFSK idle frequency 433920000 flush-rx rx hear 064F78692101FFD8AA flush-rx rx
+event: a4=1
+event: 30 022E 022F 026F 022E 002E 39
+event: > reset
+event: 36 30 022E 002E
+event: > idle
+event: 36 3D 002E
+event: > preset
+event: 36 30 022E 002E
+event: 0206 0347 0805 0B06 0446 054C 0900 0600 10C8 1193 1212 1534 1818 1916 1B43 1C40 1D91 20FB
+event: 7EC000000000000000
+event: > idle
+event: 36 3D 002E
+event: > frequency
+event: 0D10 0EB0 0F71 33 3D
+event: > flush-rx
+event: 3A
+event: > rx
+event: 34 3D 006F
+event: > hear
+event: FF00 000000000000
+event: < 4F78692101FF
+event: > flush-rx
+event: 3A
+event: > rx
+event: 34 3D 006F
+
+[other-select, the longest packet comes]
+place: other-select
+steps: reset idle preset GFSK idle frequency 433920000 flush-rx rx hear 3D5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5AD8AA flush-rx rx
+event: a4=1
+event: 30 022E 022F 026F 022E 002E 39
+event: > reset
+event: 36 30 022E 002E
+event: > idle
+event: 36 3D 002E
+event: > preset
+event: 36 30 022E 002E
+event: 0206 0347 0805 0B06 0446 054C 0900 0600 10C8 1193 1212 1534 1818 1916 1B43 1C40 1D91 20FB
+event: 7EC000000000000000
+event: > idle
+event: 36 3D 002E
+event: > frequency
+event: 0D10 0EB0 0F71 33 3D
+event: > flush-rx
+event: 3A
+event: > rx
+event: 34 3D 006F
+event: > hear
+event: FF00 00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+event: < 5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A5A
+event: > flush-rx
+event: 3A
+event: > rx
+event: 34 3D 006F
 
 [inside, 281000000 Hz]
 place: inside

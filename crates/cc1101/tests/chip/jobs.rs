@@ -5,8 +5,8 @@
 use std::pin::pin;
 
 use oxiflipper_cc1101::{
-    Band, Direct, Frequency, Identity, LONGEST_PACKET, Payload, Place, Preset, Problem, Quality, Range, Refusal,
-    Register, Registers, Rules, Trouble,
+    Band, Direct, Frequency, Identity, LONGEST_PACKET, Payload, Place, Preset, Problem, Range, Refusal, Register,
+    Registers, Rules, Trouble,
 };
 
 use crate::pretend::{Bench, Fault, RESET, poll, run};
@@ -127,18 +127,17 @@ fn packets_come_in_whole_or_not_at_all() {
         let mut tuned = radio.tune(&Preset::GFSK, at(433_920_000)).await.expect("it tunes");
         let mut receiving = tuned.receive().await.expect("it listens");
         let mut buffer = [0; LONGEST_PACKET];
-        for (payload, quality) in [
-            (&b"Hi"[..], Quality { level: 5, intact: true }),
-            (&longest, Quality { level: 127, intact: false }),
-            (b"There", Quality { level: 0, intact: true }),
-        ] {
-            // An empty one means nothing, and one that is too long is not for us.
+        for (payload, quality) in [(&b"Hi"[..], 5), (&longest, 127), (b"There", 0)] {
+            // An empty one means nothing, one that is too long is not for us, and one with a wrong checksum is damaged.
             bench.chip().hear(&[], 0, 0x80);
             assert!(poll(receiving.next(&mut buffer), 5).is_none());
             bench.chip().hear(&[0; LONGEST_PACKET + 1], 0, 0x80);
             assert!(poll(receiving.next(&mut buffer), 5).is_none());
 
-            bench.chip().hear(payload, 0xD8, quality.level | u8::from(quality.intact) << 7);
+            bench.chip().hear(payload, 0xD8, quality);
+            assert!(poll(receiving.next(&mut buffer), 5).is_none());
+
+            bench.chip().hear(payload, 0xD8, quality | 0x80);
             let received = receiving.next(&mut buffer).await.expect("it came");
             assert_eq!(&buffer[..received.length], payload);
             assert_eq!(received.quality, quality);
@@ -175,6 +174,41 @@ fn what_an_earlier_job_left_in_the_chip_is_not_a_packet() {
     assert_eq!(bench.chip().sent, [b"\x05Whole"]);
 }
 
+/// Another job may have the processor for as long as a frame takes, and a packet can be over before anybody looks.
+#[test]
+fn a_packet_is_gone_when_send_says_so_however_late_it_looks() {
+    let longest = [7; LONGEST_PACKET];
+    for late in [0, 2_000, 5_000, 15_000, 33_000] {
+        for preset in [Preset::GFSK, Preset::MSK] {
+            for length in [1, 5, 20, LONGEST_PACKET] {
+                for (fault, sent, packets) in [(None, Ok(()), 1), (Some(Fault::Mute), Err(Trouble::Stuck), 0)] {
+                    let bench = Bench::new(fault);
+                    bench.chip().late = late;
+                    let mut radio = bench.radio("inside");
+                    let mut tuned = run(radio.tune(&preset, at(433_920_000))).expect("it tunes");
+                    let payload = Payload::new(&longest[..length]).expect("it fits");
+                    assert_eq!(run(tuned.send(&EUROPE, payload)), sent, "{length} bytes, {late} us late");
+                    assert_eq!(bench.chip().sent.len(), packets, "{length} bytes, {late} us late");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_packet_that_came_before_the_first_look_is_not_lost() {
+    let bench = Bench::new(None);
+    let mut radio = bench.radio("inside");
+    let mut tuned = run(radio.tune(&Preset::GFSK, at(433_920_000))).expect("it tunes");
+    let mut receiving = pin!(tuned.receive());
+    assert!(poll(receiving.as_mut(), 1).is_none());
+    bench.chip().hear(b"Early", 0, 0x80);
+    let mut receiving = run(receiving).expect("it listened");
+    let mut buffer = [0; LONGEST_PACKET];
+    assert_eq!(run(receiving.next(&mut buffer)).expect("it came").length, 5);
+    assert!(buffer.starts_with(b"Early"));
+}
+
 #[test]
 fn a_check_says_what_is_wrong() {
     let check = |fault| {
@@ -193,6 +227,29 @@ fn a_frequency_that_the_chip_cannot_hold_is_not_used() {
     let tuned = run(bench.radio("inside").tune(&Preset::AM650, at(281_000_000))).map(drop);
     assert_eq!(tuned, Err(Trouble::NoLock));
     bench.chip().assert_rest();
+
+    // The chip calibrates again on its way to a signal, and that can fail too.
+    let bench = Bench::new(None);
+    let mut radio = bench.radio("inside");
+    run(async {
+        let mut tuned = radio.tune(&Preset::AM650, at(433_920_000)).await.expect("it tunes");
+        bench.chip().fault = Some(Fault::NoLock);
+        assert_eq!(tuned.receive().await.map(drop), Err(Trouble::NoLock));
+        bench.chip().fault = None;
+        let mut tuned = tuned.retune(at(433_920_000)).await.expect("it tunes");
+        bench.chip().fault = Some(Fault::NoLock);
+        assert_eq!(tuned.send(&EUROPE).await.map(drop), Err(Trouble::NoLock));
+    });
+    bench.chip().fault = None;
+    run(async {
+        let mut tuned = radio.tune(&Preset::GFSK, at(433_920_000)).await.expect("it tunes");
+        let mut receiving = tuned.receive().await.expect("it listens");
+        bench.chip().hear(b"Last", 0, 0x80);
+        bench.chip().fault = Some(Fault::NoLock);
+        let mut buffer = [0; LONGEST_PACKET];
+        assert_eq!(receiving.next(&mut buffer).await.expect("it came").length, 4);
+        assert_eq!(receiving.next(&mut buffer).await, Err(Trouble::NoLock));
+    });
 }
 
 /// The person pulls a module out while it waits, and puts it back. It answers, and is tuned to 800 MHz.
@@ -219,6 +276,32 @@ fn a_module_that_lost_its_power_does_not_send() {
 }
 
 #[test]
+fn a_module_that_lost_its_power_does_not_go_on_as_if_nothing_was() {
+    let bench = Bench::new(None);
+    let mut radio = bench.radio("module");
+    run(async {
+        let mut tuned = radio.tune(&Preset::GFSK, at(433_920_000)).await.expect("it tunes");
+        let mut receiving = tuned.receive().await.expect("it listens");
+        bench.chip().lose_power();
+        assert_eq!(receiving.next(&mut [0; LONGEST_PACKET]).await, Err(Trouble::Absent));
+    });
+    run(async {
+        let mut tuned = radio.tune(&Preset::AM650, at(433_920_000)).await.expect("it tunes");
+        let mut receiving = tuned.receive().await.expect("it listens");
+        assert_eq!(receiving.confirm(), Ok(()));
+        bench.chip().lose_power();
+        assert_eq!(receiving.confirm(), Err(Trouble::Absent));
+    });
+    run(async {
+        let mut tuned = radio.tune(&Preset::AM650, at(433_920_000)).await.expect("it tunes");
+        let mut sending = tuned.send(&EUROPE).await.expect("it sends");
+        assert_eq!(sending.confirm(), Ok(()));
+        bench.chip().lose_power();
+        assert_eq!(sending.confirm(), Err(Trouble::Absent));
+    });
+}
+
+#[test]
 fn a_chip_that_does_not_stop_is_reset() {
     let bench = Bench::new(None);
     let mut radio = bench.radio("amplifier");
@@ -230,6 +313,17 @@ fn a_chip_that_does_not_stop_is_reset() {
         assert_eq!(tuned.receive().await.map(drop), Err(Trouble::Stuck));
     });
     bench.chip().assert_rest();
+}
+
+#[test]
+fn a_chip_that_does_not_start_is_not_waited_for() {
+    let bench = Bench::new(Some(Fault::Mute));
+    let mut radio = bench.radio("inside");
+    run(async {
+        let mut tuned = radio.tune(&Preset::AM650, at(433_920_000)).await.expect("it tunes");
+        assert_eq!(tuned.receive().await.map(drop), Err(Trouble::Stuck));
+        assert_eq!(tuned.send(&EUROPE).await.map(drop), Err(Trouble::Stuck));
+    });
 }
 
 /// Ours is written as numbers, and the one of the pretend chip field by field.

@@ -97,6 +97,7 @@ pub(crate) enum Status {
     Quality = 0x33,
     Strength = 0x34,
     State = 0x35,
+    ToSend = 0x3A,
     Received = 0x3B,
 }
 
