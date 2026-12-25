@@ -82,6 +82,7 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `ibutton read KIND ROM [MEMORY]` | the key that the app reads. A kind is `ds1990`, `ds1992`, `ds1996`, `ds1971`, or a blank one: `rw1990.1`, `rw1990.2`, `tm01`, `tm2004` |
 | `ibutton write id\|copy FILE KIND ROM [MEMORY]` | what is on that key after the app wrote the file to it |
 | `ibutton emulate FILE STEPS...` | what a reader hears from a Flipper that plays the key. A step is `reset`, `write HEX`, `read COUNT`, `search ROM`, `wait MICROSECONDS`, `fast` or `slow` |
+| `ibutton slots SLOTS... key KIND ROM [MEMORY]` | what a reader of ours sees on that key, one digit for each slot, and the key after them. A slot is `LOW/LOOK/REST` in microseconds, or `LOW/-/REST` when nobody looks |
 | `ibutton encode FILE STEPS`, `ibutton decode CYCLES...` | the signal of a Cyfral or a Metakom, in cycles of the processor, 64 in a microsecond |
 | `nfc-base ask a\|b DO,DO,... ANSWERS...` | what Momentum's reader says to a card that answers so, and what it makes of it. It can `choose`, get the `ats`, `send=BYTES`, send a part with `more=BYTES`, `wait=BYTES` for a card that asks for time, ask for its `presence`, `deselect` and `halt`. An answer is `BYTES`, `+BYTES` with the checksum added, `-` for silence or `!` for a broken one |
 | `nfc-base card FILE FRAMES...` | what the emulated card of a file says to each frame. An app answers each command with the command and `9000` |
@@ -547,6 +548,11 @@ Each has an input that shows it. We decide case by case whether to do the same.
   `the id of a DS1992 to a rw1990.1`.
 - **A key with memory that a Flipper plays does not answer to its own number,** and cannot be written. A reader that calls it
   with MATCH ROM hears nothing. And a DS1990 that is played answers a search for another key to its end.
+- **After a command that it does not know, a played key takes a zero for a reset,** because a zero of 60 microseconds is
+  long enough for one at overdrive speed. So it says that it is there while the reader still writes.
+- **A copy goes to whatever key is there.** The memory of a DS1992 is written over the start of the one of a DS1996.
+- **A Dallas key whose number starts with a zero is not read.** `onewire_host_search` takes that byte for a sign that nothing
+  answered: `ibutton read ds1990 000000000000015E`.
 - **A Metakom whose parity is wrong is saved and sent, and nobody hears it.**
 
 ### The Sub-GHz chip
