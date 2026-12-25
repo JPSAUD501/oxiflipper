@@ -1,6 +1,6 @@
 # External apps
 
-Momentum ships 234 external apps, and all of them are written again here, on a platform of our own. That platform, with its sandbox, its calls and the screen that lists the apps, does not exist yet. This page is about the half that does not need it: an app as a crate that runs on a computer.
+Momentum ships 234 external apps, and all of them are written again here, on a platform of our own. The [sandbox](sandbox.md) that runs them is there, on trial. The screen that lists them, and what opens one from the card, are not. This page is about writing one: a crate that runs on a computer, and that the sandbox runs as it is.
 
 ## The shape
 
@@ -10,22 +10,27 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 | --- | --- |
 | `apps/<name>` | One crate per app: its screens, its words, its files, its rules |
 | [`crates/kit`](../../crates/kit/src/lib.rs) | All that an app may use, besides the design system and the text format of the files |
-| [`crates/stage`](../../crates/stage/src/lib.rs) | Runs an app in the real shell, with a card in memory, a speaker that writes down what it plays, and a clock that a test moves. It is in the place of the platform |
+| [`crates/stage`](../../crates/stage/src/lib.rs) | Runs an app in the real shell, with a card in memory, a speaker that writes down what it plays, and a clock that a test moves. It is in the place of the sandbox |
 | [`crates/apps`](../../crates/apps/src/lib.rs) | The list of all apps, for whatever goes through them |
+| [`firmware/apps`](../../firmware/apps/src/lib.rs) | Makes a program of each, for its package |
 
 **An app depends on `kit`, `design`, `files`, and libraries that need no hardware either.** Never on `ui`, `firmware`, `storage`, `stage` or another app. What two apps need is a library of its own, as [`crates/qr`](../../crates/qr/src/lib.rs) and [`crates/cards`](../../crates/cards/src/lib.rs) are, or [`crates/arcade`](../../crates/arcade/src/lib.rs), with the pause, the end, the best and the fingers on Left and Right of our small games, or a crate in `protocols`. It is `no_std`, has no heap and no `unsafe`, and `cargo device-lint` goes through it with the others.
 
-**What an app needs from outside is asked for as a value.** The keyboards for text and for hex, the number that is set digit by digit, the list of files and the search for a free name are the firmware's: an app returns `Change::Ask` and hears the answer. So they are the same everywhere and take no room in each app. A person who typed an answer never hears that it is wrong afterwards: how many bytes, and from which number to which, is a part of the question. A new kind of app, one that reads a card or a pin, brings one more thing to ask for, and the apps that are there do not change. Nothing of that kind is here yet, and it comes with the first app that needs it.
+**What an app needs from outside is asked for as a value.** The keyboards for text and for hex, the number that is set digit by digit, the list of files and the search for a free name are the firmware's: an app returns `Change::Ask` and hears the answer. So they are the same everywhere and take no room in each app. A person who typed an answer never hears that it is wrong afterwards: how many bytes, and from which number to which, is a part of the question. A new kind of app, one that reads a card or a pin, brings one more thing to ask for, and the apps that are there do not change. Nothing of that kind is here yet, and it comes with the first app that needs it. Such an app says so in `App::RIGHTS`, and the person reads that before it opens.
 
-**The firmware has the last word on the keys.** A held Back never reaches an app. A short one is `App::back`, in which the app goes one step back or says that there is none, and then it closes. While something is sent, typed or written, Back stops that first. What [Interface](../design/interface.md#what-belongs-to-the-firmware) says of Back and a mod is stricter, and the platform has to settle which of the two holds. An app is right with either, because it saves in `leave`, or as it happens, and not on the way back.
+**The firmware has the last word on the keys.** A held Back never reaches an app. A short one is `App::back`, in which the app goes one step back or says that there is none, and then it closes. While something is sent, typed or written, Back stops that first. An app that does not answer is closed by the next Back. It saves in `leave`, or as it happens, and not on the way back, because it may not get that far.
+
+**[Interface](../design/interface.md#what-belongs-to-the-firmware) does not know this yet.** It says that Back never reaches a mod, and what protects the passcode builds on that: on a false lock, Back leaves. An app that takes the short Back could draw such a lock and go on. So before an app opens from the list, the real lock needs a sign that an app cannot give, such as a held Back.
 
 ## Two kinds of screens
 
 **A tool gives lists, messages, questions and pages.** They turn, speak and answer keys as every other screen does, and the app only says what is in them. Whoever writes one never handles portrait.
 
-**A game gives a `Content::Drawing`.** Then the canvas is all its own, and so is the work: it looks at the size and draws well in both ways to hold the device. The shell knows nothing of what is there, so OK does what the app says and the picture has no mark for it. Its title is all that an agent can read of it, so it says what counts, such as the lines so far. What is around the game, from the pause to the end, is lists again.
+**A screen has at most 48 facts, 8 answers and 16 tabs,** and a little less than 4 KB for all of its words. One with more ends the app as it says it, with "its screen is too much" for the place.
 
-**A game asks for its keys with `App::is_playing`.** Everywhere else OK counts as it comes up, because it can also be held, and nobody hears that an arrow came up: too late for a game. While `is_playing` is true, each key but Back is a `Press` as it goes down, a `Repeat` while it stays there and a `Release` as it comes up, and two of them can be down at once. It is true while the game runs, and false in its pause and at its end, where the lists want the keys as usual. Back stays `App::back`. `stage` does this for the tests. **The shell of the firmware does not yet,** and has to when the platform comes.
+**A game gives a `Content::Drawing`.** Then the canvas is all its own, and so is the work: it looks at the size and draws well in both ways to hold the device. In a package it crosses as the dots of one moment, so what moves in it by itself stands still until the app is called again: such an app says when with `App::wakes`. The shell knows nothing of what is there, so OK does what the app says and the picture has no mark for it. Its title is all that an agent can read of it, so it says what counts, such as the lines so far. What is around the game, from the pause to the end, is lists again.
+
+**A game asks for its keys with `App::is_playing`.** Everywhere else OK counts as it comes up, because it can also be held, and nobody hears that an arrow came up: too late for a game. While `is_playing` is true, each key but Back is a `Press` as it goes down, a `Repeat` while it stays there and a `Release` as it comes up, and two of them can be down at once. It is true while the game runs, and false in its pause and at its end, where the lists want the keys as usual. Back stays `App::back`. `stage` does this for the tests. **The shell of the firmware does not yet,** and has to before it opens an app.
 
 **A game says when it goes on, with `App::wakes`,** and is not called before that. Time is a number in `With::now`, from a clock that goes round. When something covers the screen, `App::pause` says so, and a game does not go on by itself.
 
@@ -103,4 +108,4 @@ A picture, a font, a sound or a list of words has a license of its own. One that
 
 ## A new one
 
-Begin with a copy of [`apps/counter`](../../apps/counter/src/lib.rs), which is the least there is. [`apps/tetris`](../../apps/tetris/src/lib.rs) is a game, [`apps/barcode`](../../apps/barcode/src/lib.rs) a tool with an editor and files, and [`apps/qrcode`](../../apps/qrcode/src/lib.rs) one that leans on a library. Then it takes two lines in `crates/apps`, and the pictures, the lint for the chip and the tests find it.
+Begin with a copy of [`apps/counter`](../../apps/counter/src/lib.rs), which is the least there is. [`apps/tetris`](../../apps/tetris/src/lib.rs) is a game, [`apps/barcode`](../../apps/barcode/src/lib.rs) a tool with an editor and files, and [`apps/qrcode`](../../apps/qrcode/src/lib.rs) one that leans on a library. Then it takes two lines in `crates/apps`, and the pictures, the lint for the chip and the tests find it. A file in `firmware/apps/src/bin` makes its package. It says how much stack the app gets, and too little ends the app the first time that it goes that deep. So open its deepest screen in a package, as [`app_test`](../../firmware/examples/app_test.rs) does.

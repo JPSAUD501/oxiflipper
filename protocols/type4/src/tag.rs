@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use oxiflipper_nfc::a::{Identity, Uid};
+use oxiflipper_nfc::blocks::Ats;
+
+use crate::commands::LAST_START;
+use crate::{Container, Version};
+
+/// All that is known of a card, with the message in memory that somebody lends to it.
+#[derive(Debug)]
+pub struct Tag<'a> {
+    pub identity: Identity,
+    pub ats: Ats,
+    /// What the chip says about itself, if it is one of NXP.
+    pub version: Option<Version>,
+    /// None is when nothing is known but the chip, or nothing at all.
+    pub container: Option<Container>,
+    pub(crate) memory: &'a mut [u8],
+    /// Of the message, as the card says it.
+    pub(crate) length: u16,
+    /// How much of its file is in the memory, which can be more than the message.
+    pub(crate) known: u16,
+}
+
+impl<'a> Tag<'a> {
+    /// One of which nothing is known. The memory has room for the longest message that can be read.
+    pub fn new(memory: &'a mut [u8]) -> Self {
+        Self {
+            identity: Identity { uid: Uid::Seven([0; 7]), atqa: [0x03, 0x44], sak: 0x20 },
+            ats: Ats::default(),
+            version: None,
+            container: None,
+            memory,
+            length: 0,
+            known: 0,
+        }
+    }
+
+    pub fn clear(&mut self) {
+        (self.version, self.container) = (None, None);
+        (self.length, self.known) = (0, 0);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.container.is_none() && self.version.is_none()
+    }
+
+    /// Makes it a new tag with no message, and a number of its own.
+    pub fn renew(&mut self, random: [u8; 6]) {
+        let [a, b, c, d, e, f] = random;
+        self.clear();
+        self.identity = Identity { uid: Uid::Seven([4, a, b, c, d, e, f]), atqa: [0x03, 0x44], sak: 0x20 };
+        // Frames of 256 bytes, no other bit rate, 77 ms for an answer, and it takes numbers.
+        self.ats = Ats::new(&[6, 0x78, 0x00, 0x81, 0x02, 0x80]).unwrap_or_default();
+        self.container = Some(Container::DEFAULT);
+    }
+
+    /// The message, or the start of it when the rest is missing.
+    pub fn message(&self) -> &[u8] {
+        &self.memory[..self.known.min(self.length).into()]
+    }
+
+    /// How long the whole message is.
+    pub fn length(&self) -> u16 {
+        self.length
+    }
+
+    pub fn is_whole(&self) -> bool {
+        self.container.is_some() && self.known >= self.length
+    }
+
+    /// How long a message can be here.
+    pub fn room(&self) -> u16 {
+        self.memory.len().min(usize::from(LAST_START - 2)) as u16
+    }
+
+    /// Lets something write a message, and takes as many bytes of it as that says.
+    pub fn write_message(&mut self, write: impl FnOnce(&mut [u8]) -> usize) {
+        let length = write(self.memory).min(self.room().into()) as u16;
+        (self.length, self.known) = (length, length);
+    }
+
+    /// Keeps the next part of the message.
+    pub(crate) fn keep(&mut self, bytes: &[u8]) {
+        let end = (usize::from(self.known) + bytes.len()).min(self.length.min(self.room()).into());
+        let place = &mut self.memory[usize::from(self.known)..end];
+        place.copy_from_slice(&bytes[..place.len()]);
+        self.known = end as u16;
+    }
+
+    /// Whether this is surely another card. One that begins with 08 makes up a number each time.
+    pub(crate) fn is_other(&self, identity: &Identity) -> bool {
+        let is_made_up = |uid| matches!(uid, Uid::Four([8, ..]));
+        self.identity.uid != identity.uid && !(is_made_up(self.identity.uid) && is_made_up(identity.uid))
+    }
+}

@@ -16,6 +16,6 @@ mod moves;
 mod shelf;
 
 pub use file::{ALIGN, Build, HEADER, Listed, Manifest, header};
-pub use load::{Bytes, Refusal, read};
+pub use load::{Bytes, Refusal, Unfilled, fill, read};
 pub use moves::{Mover, Moves, NotAMove};
 pub use shelf::Shelf;

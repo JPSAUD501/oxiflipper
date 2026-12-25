@@ -1,0 +1,27 @@
+[package]
+name = "command-line-size"
+description = "Calls the command line and the old messages, to measure the flash and the memory that they take on the chip"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[features]
+shell = []
+messages = []
+
+[dependencies]
+oxiflipper-console = { path = "../../crates/console" }
+oxiflipper-device = { path = "../../crates/device" }
+oxiflipper-link = { path = "../../crates/link" }
+oxiflipper-protocol = { path = "../../crates/protocol" }
+oxiflipper-storage = { path = "../../crates/storage" }
+
+# As the firmware is built.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+
+# It builds only for the chip and is not part of the firmware, so it is no member of the workspace above.
+[workspace]

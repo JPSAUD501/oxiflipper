@@ -8,7 +8,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use embassy_stm32::pac::HSEM;
 
-#[expect(dead_code, reason = "the radio stack, the flash and random numbers come later")]
+#[expect(dead_code, reason = "public keys, the deep sleeps and Thread have no driver")]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, defmt::Format)]
 #[repr(u8)]
 pub enum Semaphore {
@@ -60,6 +60,11 @@ impl Semaphore {
             TAKEN.fetch_and(!self.bit(), Ordering::Release);
             None
         }
+    }
+
+    /// Whether neither core has it. For the one that this core only looks at.
+    pub fn is_free(self) -> bool {
+        !HSEM.r(self as usize).read().lock()
     }
 
     const fn bit(self) -> u32 {

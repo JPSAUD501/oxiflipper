@@ -56,11 +56,11 @@ fn is_an_empty_block(Crash(place): &Crash) -> bool {
 
 const EMPTY_BLOCK: &str = "an empty block stops Momentum";
 
-fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02X}")).collect()
 }
 
-fn unhex(text: &str) -> Vec<u8> {
+pub fn unhex(text: &str) -> Vec<u8> {
     let digits = text.as_bytes().chunks(2).map(|two| std::str::from_utf8(two).expect("it is hex"));
     digits.map(|two| u8::from_str_radix(two, 16).expect("it is hex")).collect()
 }
@@ -69,14 +69,14 @@ fn spaced(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02X}")).collect::<Vec<_>>().join(" ")
 }
 
-fn frame(bytes: &[u8]) -> Frame {
+pub fn frame(bytes: &[u8]) -> Frame {
     let mut frame = Frame::new();
     frame.extend(bytes);
     frame
 }
 
 /// As the oracle writes it.
-fn written(frame: &Frame) -> String {
+pub fn written(frame: &Frame) -> String {
     if frame.is_whole() { hex(frame.bytes()) } else { format!("{}/{}", hex(frame.bytes()), frame.bits()) }
 }
 
@@ -84,7 +84,7 @@ fn checked(bytes: &[u8]) -> Vec<u8> {
     [bytes, &Checksum::A.of(bytes)].concat()
 }
 
-fn talk(answer: &Value) -> Vec<&str> {
+pub fn talk(answer: &Value) -> Vec<&str> {
     let lines = answer["talk"].as_array().expect("there is a talk");
     lines.iter().map(|line| line.as_str().expect("a line is a text")).collect()
 }

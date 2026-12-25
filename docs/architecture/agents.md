@@ -124,6 +124,25 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 
 **Bluetooth has a trap.** The value that tells the phone how much it may send replaces the last one, and does not add to it. So it is only told again once everything it was given came. Upstream has room for 1,024 bytes, and that an app takes any other number is **Assumed**.
 
+## The command line
+
+`crates/console` is the shell on the cable, and `crates/device` has the commands and the old messages of what every device has: itself and its files. An area brings its own commands from its own crate.
+
+**The wire is Momentum's, letter by letter.** Programs wait for a blank line and `>: `, take away the echo of what they sent and look for the words of an error. So the tests ask ours what Momentum's own C was asked, in the [oracle](../../tools/oracle/README.md), and compare what comes back. The list of the cases where we chose something else is in [that test](../../crates/device/tests/asked/momentum.rs), with why. The ones that a person or a script can notice:
+
+- `help` is in order and says what each command does, LF runs a line too, and Tab also completes what goes after a command.
+- The lines that were typed are still there when the cable comes back.
+- Names are UTF-8, in both ways. Upstream prints code page 850 and leaves such files out of its messages.
+- A full card says so. Scripts of upstream take it for an error that they do not know.
+- `storage migrate` deletes the folders that it emptied, and says when a file has the name of a folder.
+- A session that cannot start says why, after the words that programs look for.
+
+**The person is asked here as in the messages.** What the device is needs no answer. The first command that reads a file or changes something asks once for as long as the cable is in, with the same setting that never asks. A script waits for the prompt meanwhile, and after a minute it reads that nobody answered. Back stops a command, and for ten seconds the next ones that do more than read are refused, as in the messages. Both say that the person pressed Back. When it was one that takes the content of a file, what still comes of that is dropped until nothing came for half a second, or the rest of the file would be read as commands.
+
+**A file that comes in messages is written beside the old one,** hidden in the root of the card, and gets its name with the last part. So a cable that is pulled out leaves the old file and not half of the new one, and the card needs room for both. `storage write_chunk` cannot do that, as nothing says which one is the last: scripts send a file in pieces that are commands of their own, and check its MD5 at the end.
+
+**What was only read.** No program was run against ours: not qFlipper, not a phone app. What qFlipper waits for was read in its source, at `1d26683f`, and `storage.py` of upstream is played back in a test. The answers about keys, the display and the alert are from our reading of upstream.
+
 ## The screen, for an agent
 
 [`Shell`](../../crates/ui/src/shell/agent.rs) has a way in for a paired agent. The link does not use it yet, so `screen.look`, `screen.choose` and `screen.press` still answer `UNSUPPORTED`. `screen.image` needs only the picture.

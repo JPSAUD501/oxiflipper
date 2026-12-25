@@ -71,6 +71,8 @@ fn config() -> Config {
         lsi: true,
         lse: Some(LseConfig { frequency: Hertz(32_768), mode: LseMode::Oscillator(LseDrive::High) }),
     };
+    // Embassy writes this one a second time, and what it writes by default takes the clock away from the date.
+    rcc.mux.rtcsel = mux::Rtcsel::Lse;
     rcc.mux.lptim1sel = mux::Lptimsel::Lse;
     rcc.mux.clk48sel = mux::Clk48sel::Pllsai1Q;
     rcc.mux.rngsel = mux::Rngsel::Clk48;

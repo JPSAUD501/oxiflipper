@@ -12,7 +12,7 @@ macro_rules! numeral {
 }
 
 /// The digits, and what goes between and after them. Nothing else has a large form.
-const fn numeral(character: char) -> Option<&'static Drawing> {
+const fn numeral(character: char) -> Option<&'static Drawing<'static>> {
     Some(match character {
         '0' => numeral![
             ".#####."
@@ -267,12 +267,18 @@ impl Canvas<'_> {
     /// Writes the digits from this corner. A character with no large form is left out, and breaks the picture.
     pub fn write_numerals(&mut self, text: &str, x: i32, y: i32) {
         let mut left = x;
+        let sight = self.columns_in_sight();
         for character in text.chars() {
             let Some(drawing) = numeral(character) else {
                 self.worsen(Fit::Broken);
                 continue;
             };
-            drawing.dots().for_each(|(column, row)| self.letter_dot(left + column, y + row));
+            if left < sight.end && left + drawing.width() > sight.start {
+                drawing.dots().for_each(|(column, row)| self.letter_dot(left + column, y + row));
+            } else {
+                // Each of its dots is lost.
+                self.worsen(Fit::Broken);
+            }
             left += drawing.width() + GAP;
         }
     }
