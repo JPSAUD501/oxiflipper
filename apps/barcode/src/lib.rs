@@ -526,7 +526,7 @@ impl App for Barcode {
             }
             Answer::Name(name) => (self.draft.name, self.draft.has_changed) = (line(name), true),
             Answer::Text(text) => (self.draft.data, self.draft.has_changed) = (line(text), true),
-            Answer::Nothing => {}
+            _ => {}
         }
         Change::Returned
     }

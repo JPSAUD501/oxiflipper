@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Runs an external app on a computer, inside the real shell, with a card in memory and a clock that only moves when it
-//! is told to. It is for the tests of the apps and for their pictures.
+//! Runs an external app on a computer, inside the real shell, with a card in memory, a speaker that writes down what it
+//! is given, and a clock that only moves when it is told to. It is for the tests of the apps and for their pictures.
 //!
 //! It is in the place of the platform, which will run them on the device. So what a person sees of it, the list of
 //! files and the keyboard, is only as good as the tests of an app need. When the platform is there, this crate is all
@@ -11,13 +11,15 @@
 
 mod host;
 mod slot;
+mod speaker;
 
-use oxiflipper_design::{DELAY, Frame, HOLD, Key, REPEAT, Touch, Turn};
-use oxiflipper_kit::{App, Card, Language, Random, Scene, Step};
+use oxiflipper_design::{DELAY, Frame, HOLD, Key, Pattern, REPEAT, Touch, Turn};
+use oxiflipper_kit::{App, Card, Clock, DateTime, Hours, Language, Order, Rights, Scene, Step};
 use oxiflipper_ui::{Change, Settings, Shell};
 
 use host::{Host, World};
 pub use slot::Slot;
+pub use speaker::Heard;
 
 /// How often the clock ticks, as the shell asks for while a key is down.
 const TICK: u32 = 10;
@@ -28,6 +30,8 @@ const APART: u32 = 60;
 const LOOK: u32 = 700;
 /// The light goes off 30 seconds after the last thing that happened.
 const LIGHT: u32 = 10_000;
+/// When every app opens: 25/12/2026, 14:32.
+const START: DateTime = DateTime::from_seconds(1_798_209_120);
 
 pub struct Stage<A: App> {
     shell: Shell<Host<A>>,
@@ -35,6 +39,7 @@ pub struct Stage<A: App> {
     lit: u32,
     /// The keys that a game knows to be down.
     held: Vec<Held>,
+    said: Vec<Pattern>,
 }
 
 struct Held {
@@ -78,8 +83,9 @@ impl<A: App> Stage<A> {
             Settings { language: spoken, turn, is_left_handed: false, sound: None, code: None, lock_after: None };
         // Not at zero, because no app may count on it.
         let now = u32::MAX - 3_000;
-        let host = Host::new(World { now, language, turn, random: Random::new(2026), slot }, file);
-        let mut stage = Self { shell: Shell::new(host, settings), now, lit: now, held: Vec::new() };
+        let clock = Clock { time: START, millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear };
+        let host = Host::new(World::new(slot, clock, now, language, turn), file);
+        let mut stage = Self { shell: Shell::new(host, settings), now, lit: now, held: Vec::new(), said: Vec::new() };
         stage.shell.tick(now);
         stage.shell.went_on(|_| Change::Opened);
         stage.wait(LOOK);
@@ -99,10 +105,18 @@ impl<A: App> Stage<A> {
                     host.wake()
                 });
             }
+            if self.shell.app().world.speaker.is_streaming() {
+                self.shell.went_on(|host| {
+                    host.world.now = now;
+                    host.feed();
+                    Change::Stay
+                });
+            }
             if self.app().keeps_light() && now.wrapping_sub(self.lit) >= LIGHT {
                 self.lit = now;
                 self.shell.went_on(|_| Change::Progress);
             }
+            self.said.extend(self.shell.started());
         }
     }
 
@@ -178,25 +192,39 @@ impl<A: App> Stage<A> {
         self.wait(LOOK);
     }
 
-    /// Puts this in the keyboard that is there, and saves it.
+    /// Puts this in the keyboard that is there, or in the place of the number, and saves it.
     pub fn type_text(&mut self, text: &str) {
         self.shell.went_on(|host| {
             host.type_text(text);
             Change::Opened
         });
         self.wait(LOOK);
-        // From the first letter of a new keyboard to its Save.
-        let way: &[Key] = match self.shell.settings.turn {
-            Turn::Portrait => &[Key::Up, Key::Up, Key::Ok],
-            _ => &[Key::Up, Key::Up, Key::Left, Key::Ok],
-        };
+        let way = self.shell.app().way_to_save();
         way.iter().for_each(|key| self.press(*key));
+    }
+
+    /// Somebody sets the clock, or the person writes the time in another way.
+    pub fn set_clock(&mut self, change: impl FnOnce(&mut Clock)) {
+        let now = self.now;
+        self.shell.went_on(|host| {
+            host.world.now = now;
+            host.set_clock(change)
+        });
+    }
+
+    /// The person gives the app these rights, and no others. Until then it has all that it asks for.
+    pub fn allow(&mut self, rights: Rights) {
+        self.shell.went_on(|host| {
+            host.world.rights = rights;
+            Change::Stay
+        });
     }
 
     /// Lets a test look at the card, and change what it does.
     pub fn change_slot(&mut self, change: impl FnOnce(&mut Slot)) {
         self.shell.went_on(|host| {
             change(&mut host.world.slot);
+            host.world.slot.give_to(A::ABOUT.folder);
             Change::Stay
         });
     }
@@ -209,9 +237,32 @@ impl<A: App> Stage<A> {
         &self.shell.app().app
     }
 
-    /// How often the person felt something that they did.
+    /// How often the person would feel something that they did. The shell has no vibration without a light and a sound yet,
+    /// so this only counts what the app asked for.
     pub fn felt(&self) -> u32 {
         self.shell.app().felt
+    }
+
+    /// What the shell gave to the light, the vibration and the speaker, from the first on. It is not what the app said:
+    /// something may be in between.
+    pub fn said(&self) -> &[Pattern] {
+        &self.said
+    }
+
+    /// The notes that were heard, and those that will be when nothing stops them.
+    pub fn heard(&self) -> &[Heard] {
+        self.shell.app().world.speaker.heard()
+    }
+
+    /// All samples that the app gave.
+    pub fn samples(&self) -> &[i16] {
+        self.shell.app().world.speaker.samples()
+    }
+
+    /// Whether a note or a stream goes on.
+    pub fn is_sounding(&self) -> bool {
+        let world = &self.shell.app().world;
+        world.speaker.is_sounding(self.now.wrapping_sub(world.opened))
     }
 
     /// Whether the keyboard is there.

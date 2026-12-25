@@ -18,8 +18,9 @@ pub fn file_named(name: &str, ends: &str, beside: Option<&Line>) -> Result<Line,
     }
 }
 
-/// What a person calls this file: no folder, and no ending.
+/// What a person calls this file: no folder, and no ending. `Gate.SUB` ends with ".sub" too, as in Momentum.
 pub fn name_of<'a>(file: &'a str, ends: &str) -> &'a str {
     let name = file.rsplit('/').next().unwrap_or(file);
-    name.strip_suffix(ends).unwrap_or(name)
+    let parts = name.len().checked_sub(ends.len()).and_then(|at| name.split_at_checked(at));
+    parts.filter(|(_, end)| end.eq_ignore_ascii_case(ends)).map_or(name, |(start, _)| start)
 }

@@ -359,7 +359,7 @@ impl App for QrCode {
                     Change::Opened
                 }
             },
-            Answer::Nothing => Change::Returned,
+            _ => Change::Returned,
         }
     }
 
