@@ -20,7 +20,12 @@ const SECONDS: u64 = 5000;
 const ROOM: usize = 64;
 
 /// Listens until there is a card to believe. The two ways take turns, and one that starts to hear keeps its turn.
-pub async fn listen(way: Listen, coil: &mut dyn Coil, clock: &dyn Clock, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+pub async fn listen(
+    way: Listen,
+    coil: &mut dyn Coil,
+    clock: &dyn Clock,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
     let (ways, count) = match way {
         Listen::Only(demod) => ([demod, demod], 1),
         Listen::Turns => ([Demodulation::Ask, Demodulation::Psk], 2),
@@ -154,7 +159,10 @@ pub async fn record(
 }
 
 /// Captures one half. Gives `false` when it was stopped before the half was whole, so that nothing is kept.
-#[allow(clippy::too_many_arguments, reason = "a capture touches the coil, the clock, the files and the person's answer")]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a capture touches the coil, the clock, the files and the person's answer"
+)]
 async fn capture(
     half: Half,
     index: u64,
@@ -228,9 +236,7 @@ async fn put(chunk: &mut Chunk, high: &mut Option<u32>, pulse: Pulse, saving: &m
 /// Looks for a card in both halves of a recording that is already on the SD card.
 pub async fn analyze(recording: &Recording, files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
     for (half, has) in Half::ALL.into_iter().zip(recording.has) {
-        if has
-            && let Some(card) = in_half(recording, half, files).await?
-        {
+        if has && let Some(card) = in_half(recording, half, files).await? {
             tell.fact(Found::Card { card, password: None }).await;
             return Ok(());
         }

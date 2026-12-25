@@ -195,6 +195,7 @@ pub(crate) async fn read_card(files: &mut Files<'_>, path: Path<'_>) -> Result<(
     if let Some(fault) = header.missing() {
         return Err(files::Error { line: 0, fault }.into());
     }
-    let card = card.ok_or_else(|| reader.finish().unwrap_or(files::Error { line: 0, fault: Fault::Missing("Data") }))?;
+    let card =
+        card.ok_or_else(|| reader.finish().unwrap_or(files::Error { line: 0, fault: Fault::Missing("Data") }))?;
     Ok((card, password))
 }

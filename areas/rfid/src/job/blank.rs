@@ -138,7 +138,8 @@ async fn write_and_read<P: Permit>(
         let Some(Heard::Pulses(count)) = clock.within(left, || blanking.hear(&mut buffer)).await else {
             continue;
         };
-        if let Some(card) = buffer.get(..count).unwrap_or_default().iter().filter_map(|pulse| reader.feed(*pulse)).last()
+        if let Some(card) =
+            buffer.get(..count).unwrap_or_default().iter().filter_map(|pulse| reader.feed(*pulse)).last()
         {
             return Ok(Some(card));
         }
@@ -242,7 +243,8 @@ async fn look(coil: &mut dyn Coil, clock: &dyn Clock, demod: Demodulation) -> Re
             continue;
         };
         let settled = clock.now().saturating_sub(start) >= u64::from(Reader::SETTLE);
-        if let Some(card) = buffer.get(..count).unwrap_or_default().iter().filter_map(|pulse| reader.feed(*pulse)).last()
+        if let Some(card) =
+            buffer.get(..count).unwrap_or_default().iter().filter_map(|pulse| reader.feed(*pulse)).last()
             && settled
         {
             return Ok(Some(card));

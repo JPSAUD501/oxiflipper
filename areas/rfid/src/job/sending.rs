@@ -115,7 +115,12 @@ async fn play(
 }
 
 /// Loads the pulses, and says once if the card ran dry because the reader's field needed them sooner.
-async fn flush(loading: &mut Loading<'_>, pulses: &[Pulse], told: &mut bool, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+async fn flush(
+    loading: &mut Loading<'_>,
+    pulses: &[Pulse],
+    told: &mut bool,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
     if loading.load(&mut pulses.iter().copied()).await.is_err() && !*told {
         *told = true;
         tell.fact(Found::Skips).await;

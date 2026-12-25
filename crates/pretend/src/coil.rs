@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::task::{Context, Poll};
 
 use oxiflipper_ports::{self as ports, Heard, Late, WakerSlot};
-use oxiflipper_signal::{Carrier, Level, Pulse};
+use oxiflipper_signal::{Carrier, Pulse};
 
 /// The 125 kHz antenna of a pretend device. A test puts a card in front of it, reads back the gaps that were written,
 /// sees what the device loads as a card, and turns a reader's field on and off.
@@ -20,8 +20,6 @@ pub struct Coil(Rc<RefCell<Antenna>>);
 #[derive(Default)]
 struct Antenna {
     mode: Mode,
-    /// How long a silence has to be, while something is captured. The field of a read, so that a read is energized.
-    field: Option<Carrier>,
     /// What a card near the antenna loads into the field, for whoever captures it.
     heard: VecDeque<Waiting>,
     /// The gaps of a write, in the order in which they went out.
@@ -65,17 +63,15 @@ impl Coil {
         self.0.borrow().mode != Mode::Idle
     }
 
-    /// What a card near the antenna loads into the field. Nobody hears it unless the device reads.
+    /// What a card near the antenna loads into the field, as a steady stream. Nobody hears it unless the device reads.
+    /// A real card has no gaps between its pulses, so none is put in: a gap in the field is told with
+    /// [`present_silence`](Coil::present_silence).
     pub fn present(&self, pulses: impl IntoIterator<Item = Pulse>) {
         let mut antenna = self.0.borrow_mut();
         if antenna.mode != Mode::Reading {
             return;
         }
-        let silence = antenna.field.map_or(0, |_| 1);
         for pulse in pulses {
-            if pulse.level() == Level::Low && pulse.length() >= silence.max(1) {
-                antenna.put(Waiting::Silence);
-            }
             antenna.put(Waiting::Pulse(pulse));
         }
     }
@@ -144,11 +140,10 @@ impl Antenna {
 }
 
 impl ports::Coil for Coil {
-    fn listen(&mut self, field: Carrier) {
+    fn listen(&mut self, _field: Carrier) {
         let mut antenna = self.0.borrow_mut();
         assert!(antenna.mode == Mode::Idle, "the antenna does two things at once");
         antenna.mode = Mode::Reading;
-        antenna.field = Some(field);
     }
 
     fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [Pulse]) -> Poll<Heard> {
@@ -176,11 +171,10 @@ impl ports::Coil for Coil {
         }
     }
 
-    fn start_write(&mut self, field: Carrier) {
+    fn start_write(&mut self, _field: Carrier) {
         let mut antenna = self.0.borrow_mut();
         assert!(antenna.mode == Mode::Idle, "the antenna does two things at once");
         antenna.mode = Mode::Writing;
-        antenna.field = Some(field);
     }
 
     fn poll_write(&mut self, _cx: &mut Context<'_>, pulses: &[Pulse]) -> Poll<Result<usize, Late>> {
@@ -225,7 +219,6 @@ impl ports::Coil for Coil {
     fn rest(&mut self) {
         let mut antenna = self.0.borrow_mut();
         antenna.mode = Mode::Idle;
-        antenna.field = None;
         antenna.heard.clear();
     }
 }
