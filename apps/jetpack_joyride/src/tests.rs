@@ -78,3 +78,16 @@ fn only_a_held_ok_clears_the_scores() {
     let mut bytes = [1; 9];
     assert_eq!(stage.slot().clone().read("jetpack.save", 0, &mut bytes), Ok(8));
 }
+
+#[test]
+fn clearing_can_be_tried_again_when_the_card_is_back() {
+    let mut stage = stage(SCORES);
+    stage.hold(Key::Ok, 500);
+    stage.press(Key::Back);
+    stage.press(Key::Up);
+    stage.change_slot(|slot| *slot = Slot::new(Card::Out));
+    stage.hold(Key::Ok, 1_000);
+    stage.change_slot(|slot| *slot = Slot::new(SCORES));
+    stage.hold(Key::Ok, 1_000);
+    assert_eq!(on_card(&stage), Save::default());
+}

@@ -42,7 +42,7 @@ pub const WORDS: Both<Words> = Both {
         new_game: "Novo jogo",
         distance: "Voou",
         coins: "Moedas",
-        best: "Recorde",
+        best: "Melhor",
         all_coins: "Ao todo",
         not_saved: "Não salvo",
         clear: "Zerar tudo",

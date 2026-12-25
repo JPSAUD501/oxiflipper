@@ -78,7 +78,7 @@ impl JetpackJoyride {
         let go_on = matches!(self.state, State::Paused { .. }).then_some(Entry::GoOn);
         let numbers = [Entry::NewGame, Entry::Distance, Entry::Best, Entry::Coins, Entry::AllCoins];
         let not_saved = self.trouble.map(Entry::NotSaved);
-        go_on.into_iter().chain(numbers).chain(not_saved).chain([Entry::Clear])
+        go_on.into_iter().chain(numbers).chain([Entry::Clear]).chain(not_saved)
     }
 
     /// The game that is there.
@@ -331,4 +331,4 @@ const PAUSED: &[Step] = &[UP, TAP, TAP, UP, TAP, Step::Press(Key::Back)];
 const CRASH: &[Step] = &[UP, Step::Wait(13_500)];
 const OVER: &[Step] = &[UP, Step::Wait(15_000)];
 const DOWN: Step = Step::Press(Key::Down);
-const TO_THE_END: &[Step] = &[UP, Step::Wait(15_000), DOWN, DOWN, DOWN, DOWN, DOWN];
+const TO_THE_END: &[Step] = &[UP, Step::Wait(15_000), DOWN, DOWN, DOWN, DOWN, DOWN, DOWN];

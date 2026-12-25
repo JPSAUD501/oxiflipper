@@ -45,7 +45,7 @@ pub const WORDS: Both<Words> = Both {
             Each line is a thing, its column and its height. A spike on the ground in column 8 is 2,8,0.\n\n\
             1 is a block. 2 is a spike, and 3, 4 and 5 are spikes that point down, left and right.\n\n\
             6 makes a ship of the cube, and 7 a cube of the ship. After 8 the ship falls up, and after 9 down.\n\n\
-            A platform of 15 blocks is b,10,0,15. What comes after a # is only for who reads it.",
+            A platform of 15 blocks is b,10,0,15, and w is the same as b. What comes after a # is only for who reads it.",
         none_yet: "Copy .gflvl files to apps_data/geometry_flip on the SD card",
         empty: "Nothing to play here",
         empty_body: "No line in this file is a part of a level",
@@ -76,7 +76,7 @@ pub const WORDS: Both<Words> = Both {
             1 é um bloco. 2 é um espinho, e 3, 4 e 5 são espinhos que apontam para baixo, esquerda e direita.\n\n\
             6 faz do cubo uma nave, e 7 faz da nave um cubo. Depois do 8 a nave cai para cima, e depois do 9, para \
             baixo.\n\n\
-            Uma plataforma de 15 blocos é b,10,0,15. O que vem depois de # é só para quem lê.",
+            Uma plataforma de 15 blocos é b,10,0,15, e w é o mesmo que b. O que vem depois de # é só para quem lê.",
         none_yet: "Copie arquivos .gflvl para apps_data/geometry_flip no cartão SD",
         empty: "Nada para jogar aqui",
         empty_body: "Nenhuma linha deste arquivo é parte de uma fase",
