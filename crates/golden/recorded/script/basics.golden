@@ -1,0 +1,89 @@
+# What mJS does with crates/script/tests/scripts, as Momentum mntm-012 (e1784e7) has it.
+# Made by tools/mjs. Do not edit: its README says how to record it again.
+
+[1]
+output: "= 2\n"
+
+[2]
+output: "= [x] is not defined\nat s.js:1\n"
+
+[3]
+output: "= [x] is not defined\nat s.js:1\n"
+
+[4]
+output: "= [y] is not defined\nat s.js:1\n"
+
+[5]
+output: "7 \n= undefined\n"
+
+[6]
+output: "9 \n= undefined\n"
+
+[7]
+output: "= parse error: [5: 6};\n]\nat s.js:1\n"
+
+[8]
+output: "[1, 2, 3] 2 undefined undefined undefined\n= undefined\n"
+
+[9]
+output: "{\"y\": 2, \"__p\": {\"x\": 1}}\n1 \ny \n__p \n5 \n5 \n{\"x\": 5}\n= undefined\n"
+
+[10]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[11]
+output: "= implicit type conversion is prohibited\nat s.js:1\n"
+
+[12]
+output: "= Use ===, not ==\nat s.js:1\n"
+
+[13]
+output: "= Use !==, not !=\nat s.js:1\n"
+
+[14]
+output: "= type error\nat s.js:1\n"
+
+[15]
+output: "= unsupported object type\nat s.js:1\n"
+
+[16]
+output: "5 h undefined 104 111 101 2 3 -1 ello el lo HELLO \n= undefined\n"
+
+[17]
+output: "= type error\nat s.js:1\n"
+
+[18]
+output: "= misplaced 'break'\nat s.js:1\n"
+
+[19]
+output: "= misplaced 'continue'\nat s.js:1\n"
+
+[20]
+output: "= cannot return\nat s.js:1\n"
+
+[21]
+output: "1 \n= cannot return\nat s.js:2\n"
+
+[22]
+output: "= type error\nat s.js:3\nat s.js:6\nat s.js:8\n"
+
+[23]
+output: "= parse error: [;\n]\nat s.js:1\n"
+
+[24]
+output: "= parse error: [* 7 blah b]\nat s.js:1\n"
+
+[25]
+output: "= oops\nat s.js:1\n"
+
+[26]
+output: "= 5\n"
+
+[27]
+output: "= 1\n"
+
+[28]
+output: "= 5\n"
+
+[29]
+output: "= function\n"

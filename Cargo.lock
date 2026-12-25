@@ -1006,6 +1006,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-script"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-signal"
 version = "0.1.0"
 dependencies = [

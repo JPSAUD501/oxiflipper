@@ -1,0 +1,15 @@
+[package]
+name = "oxiflipper-script"
+description = "The JavaScript that Flipper scripts are written in, run a step at a time in one block of memory"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

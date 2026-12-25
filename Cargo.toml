@@ -47,3 +47,7 @@ opt-level = "s"
 lto = "fat"
 codegen-units = 1
 debug = 2
+
+# Scripts wait for people and for radios, and the engine is one of the largest pieces.
+[profile.release.package.oxiflipper-script]
+opt-level = "z"
