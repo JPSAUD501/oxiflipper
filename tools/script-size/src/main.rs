@@ -87,10 +87,10 @@ fn answer(script: &mut Script<Device>, call: Call) -> Result<Value, Fault> {
             if let Some(options) = options {
                 let OneOf(parity) = script.field::<OneOf<Parity>>(options, "parity")?;
                 black_box(parity);
-                script.fields(options, |script, name, value| {
+                let mut fields = script.fields(options);
+                while let Some((name, value)) = script.next_field(&mut fields)? {
                     black_box((script.text(name), value));
-                    Ok(())
-                })?;
+                }
             }
             black_box((speed, script.this(Module::Timer)?));
             let callback: Function = script.argument(2)?;

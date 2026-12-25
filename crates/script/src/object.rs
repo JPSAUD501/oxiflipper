@@ -2,7 +2,7 @@
 
 //! Texts, objects and lists: how they are laid out in blocks, and how a script reads and writes what is in them.
 //!
-//! A method that may collect says so by taking `&mut self`. Who calls it has the values that it needs on the stack.
+//! What makes something new can [lack](crate::memory::Memory::make_room) the memory for it. Then it has changed nothing.
 
 use core::ops::Range;
 
@@ -530,7 +530,6 @@ impl Machine<'_> {
         }
     }
 
-    /// The value, the key and what they go to are on the stack.
     pub fn set(&mut self, target: Value, key: Value, value: Value) -> Result<(), Raised> {
         let index = key.as_int().and_then(|index| usize::try_from(index).ok());
         let Some(block) = target.as_block() else { return Err(self.memory.raise(Fault::NotWritable)) };

@@ -171,9 +171,7 @@ impl Machine<'_> {
                 let is_field = [(object, Kind::Object), (key, Kind::Text), (what, Kind::Object)];
                 if object.as_block().is_some() && is_field.iter().all(|(value, kind)| self.kind(*value) == *kind) {
                     let key = self.key(key)?;
-                    self.memory.set_stack(call.this + 3, key);
                     let value = self.get(what, Value::known(Word::Value))?;
-                    self.memory.set_stack(call.this + 4, value);
                     if value != Value::UNDEFINED {
                         self.set(object, key, value)?;
                     }
@@ -273,13 +271,12 @@ impl Machine<'_> {
         let taken = self.number_or(call, 1, length as i64)?.clamp(0, (length - start) as i64) as usize;
         let inserted = call.count.saturating_sub(2);
         let list = self.new_array_from(this.as_block().unwrap_or_default(), start..start + taken)?;
-        self.memory.push(list);
         self.move_elements(this, start + taken, start + inserted)?;
         self.memory.add_work(2 * inserted);
         for index in 0..inserted {
             self.set(this, Value::int((start + index) as i32), self.memory.stack(call.this + 4 + index))?;
         }
-        Ok(self.memory.pop())
+        Ok(list)
     }
 
     /// A typed array over a buffer, of so many elements, or with the numbers of a list.
@@ -303,9 +300,7 @@ impl Machine<'_> {
             return Err(self.memory.raise(Fault::Memory));
         }
         let buffer = self.new_buffer(length * bytes)?;
-        self.memory.push(buffer);
         let view = self.new_view(buffer, size, signed)?;
-        self.memory.pop();
         if let (Kind::Array, Some(array), Some(buffer)) = (self.kind(source), source.as_block(), buffer.as_block()) {
             self.write_elements(buffer, bytes, array, length);
         }

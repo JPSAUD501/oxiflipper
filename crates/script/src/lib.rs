@@ -46,5 +46,5 @@ mod word;
 
 pub use fault::{Failure, Fault};
 pub use host::{Argument, Bytes, Choice, Class, Function, Host, List, Member, Object, OneOf, Text};
-pub use script::{Event, Kept, Place, Script};
+pub use script::{Event, Fields, Kept, Place, Script};
 pub use value::{Kind, Value};

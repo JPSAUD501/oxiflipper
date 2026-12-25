@@ -4,13 +4,14 @@
 //!
 //! What a token means depends on the [`State`], and on the constructs that are still open. Those are [`Context`]s on the
 //! stack of the script, one word each, and not on the stack of the firmware. One token can close them all, so there are
-//! never more than [`MOST_OPEN`].
+//! never more than [`MOST_OPEN`]. What it writes for each one fits in the words that the construct had on the stack, so a
+//! byte needs [little room](NEEDED) whatever it closes, and never collects.
 
 use crate::code::{Count, NOWHERE, Step, Writer, known_name};
 use crate::fault::{Fault, Raised};
 use crate::lexer::{Keyword, Lexed, Lexer, Mark, Token};
 use crate::machine::STEP;
-use crate::memory::Memory;
+use crate::memory::{Memory, WORD};
 use crate::value::Value;
 use crate::word::Word;
 
@@ -186,6 +187,10 @@ const MOST_OPEN: usize = 1024;
 /// How many jumps go to the end of a loop by themselves. The token that ends the loop fills them all in.
 const MOST_BREAKS: u8 = 255;
 
+/// The words that a byte needs at most, for what it opens and writes. A `break` also writes a byte for each scope that it
+/// leaves.
+const NEEDED: usize = 32;
+
 /// What the parser does with a byte and with a token takes, in the measure of [`Memory::add_work`].
 const BYTE: u32 = 3;
 const TOKEN: usize = 8;
@@ -291,30 +296,51 @@ impl Parser {
     /// Reads bytes for as long as so many steps take, and says how many.
     pub fn read(&mut self, memory: &mut Memory, bytes: &[u8], steps: u32) -> usize {
         let mut left = steps.saturating_mul(STEP);
-        for (index, &byte) in bytes.iter().enumerate() {
+        let mut index = 0;
+        while let Some(&byte) = bytes.get(index) {
             if left == 0 {
                 return index;
             }
             if self.broken.is_some() && self.near_length as usize == NEAR {
                 break;
             }
-            memory.work.set(0);
-            if self.broken.is_none()
-                && let Err(Raised) = self.read_byte(memory, byte)
-            {
-                self.broken = Some(memory.fault());
-                if self.broken == Some(Fault::Unsupported) {
-                    // The subject is the word, and nothing after it.
-                    continue;
-                }
+            memory.begin();
+            // When there was no room, the byte is for the next turn, if there is time for one.
+            if self.has_room(memory) {
+                self.read_one(memory, byte);
+                index += 1;
             }
-            if self.broken != Some(Fault::Unsupported) {
-                self.put_near(byte);
-            }
-            self.line += (byte == b'\n' && self.broken.is_none()) as u32;
-            left = left.saturating_sub(BYTE.saturating_add(memory.work.get()));
+            left = left.saturating_sub(BYTE.saturating_add(memory.work()));
         }
         bytes.len()
+    }
+
+    /// Whether there is room for whatever the next byte is. If there was none, there is now, or the file is broken.
+    fn has_room(&mut self, memory: &mut Memory) -> bool {
+        let needed = NEEDED + self.current.scopes as usize / WORD;
+        if self.broken.is_some() || memory.need_code(needed).is_ok() {
+            return true;
+        }
+        if !memory.make_room(0) {
+            self.broken = Some(memory.fault());
+        }
+        false
+    }
+
+    fn read_one(&mut self, memory: &mut Memory, byte: u8) {
+        if self.broken.is_none()
+            && let Err(Raised) = self.read_byte(memory, byte)
+        {
+            self.broken = Some(memory.fault());
+            if self.broken == Some(Fault::Unsupported) {
+                // The subject is the word, and nothing after it.
+                return;
+            }
+        }
+        if self.broken != Some(Fault::Unsupported) {
+            self.put_near(byte);
+        }
+        self.line += (byte == b'\n' && self.broken.is_none()) as u32;
     }
 
     fn read_byte(&mut self, memory: &mut Memory, byte: u8) -> Result<(), Raised> {
@@ -335,6 +361,8 @@ impl Parser {
 
     /// The file has ended. What is left on the stack is gone.
     pub fn finish(&mut self, memory: &mut Memory) -> Result<(), Raised> {
+        memory.begin();
+        self.has_room(memory);
         if self.broken.is_none() {
             // Ends the last token.
             let result = self.read_byte(memory, b'\n').and_then(|()| {
@@ -390,7 +418,7 @@ impl Parser {
         if memory.depth - self.floor >= MOST_OPEN {
             return Err(memory.raise(Fault::TooLarge));
         }
-        memory.reserve(1)?;
+        memory.need(1)?;
         memory.push(value);
         Ok(())
     }

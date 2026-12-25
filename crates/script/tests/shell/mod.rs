@@ -340,14 +340,15 @@ fn show(script: &mut Script<Shell>, value: Value, depth: usize, out: &mut String
             out.push('{');
             let mut first = true;
             if let Some(object) = script.read_as::<Object>(value) {
-                script.fields(object, |script, key, value| {
+                let mut fields = script.fields(object);
+                while let Some((key, value)) = script.next_field(&mut fields)? {
                     if !std::mem::take(&mut first) {
                         *out += ", ";
                     }
                     show(script, key.into(), depth, out)?;
                     *out += ": ";
-                    show(script, value, depth + 1, out)
-                })?;
+                    show(script, value, depth + 1, out)?;
+                }
             }
             out.push('}');
             return Ok(());

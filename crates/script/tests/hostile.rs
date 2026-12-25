@@ -91,7 +91,6 @@ fn what_is_too_large_ends_with_an_error() {
         "let f = function() { f(); }; f();".to_owned(),
         "let f = function() { f.apply(null, [1, 2, 3]); }; f();".to_owned(),
         "let a = []; a.length = 20000; let f = function() { }; f.apply(null, a);".to_owned(),
-        "let p = print.apply; let a = [p]; a.push(a); p.apply(p, a);".to_owned(),
     ] {
         let is_long = source.len() > 1000;
         let outcome = run(&source, if is_long { 256 * 1024 } else { 48 * 1024 });
@@ -245,9 +244,12 @@ fn an_object_can_reach_itself() {
 
 #[test]
 fn a_loop_without_an_end_can_be_left_at_any_time() {
-    for source in
-        ["while (true) { }", "for (;;) { }", "let f = function() { return 1; }; while (f()) { f.apply(null, []); }"]
-    {
+    for source in [
+        "while (true) { }",
+        "for (;;) { }",
+        "let f = function() { return 1; }; while (f()) { f.apply(null, []); }",
+        "let p = print.apply; let a = [p]; a.push(a); p.apply(p, a);",
+    ] {
         let mut memory = vec![0; 2048];
         let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
         script.open(b"loop.js").expect("there is memory");

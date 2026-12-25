@@ -540,10 +540,10 @@ impl<'s, 'm> Bench<'s, 'm> {
         }
         if let Some(fields) = fields {
             let mut all = Vec::new();
-            self.script.fields(fields, |script, name, value| {
-                all.push((String::from_utf8_lossy(script.text(name)).into_owned(), value));
-                Ok(())
-            })?;
+            let mut fields = self.script.fields(fields);
+            while let Some((name, value)) = self.script.next_field(&mut fields)? {
+                all.push((String::from_utf8_lossy(self.script.text(name)).into_owned(), value));
+            }
             for (name, value) in all {
                 self.set(number as u32, name, value)?;
             }

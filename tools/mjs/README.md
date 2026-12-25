@@ -49,8 +49,7 @@ digits or more in base 2.
 
 Ours has limits of its own: 63 KB of code in one file, 255 arguments written in a call, 64 files at a time, and 256 KB
 of memory. The others keep a single step short, and no script in use comes near them: 1024 digits in a number of the file,
-about a thousand brackets and statements inside one another, and 255 `apply` that call one another. A script that goes past
-one ends with an error.
+and about a thousand brackets and statements inside one another. A script that goes past one ends with an error.
 
 ## What it is not
 
