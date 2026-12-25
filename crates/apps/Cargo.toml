@@ -10,8 +10,11 @@ publish.workspace = true
 [dependencies]
 oxiflipper-barcode = { path = "../../apps/barcode" }
 oxiflipper-counter = { path = "../../apps/counter" }
+oxiflipper-geometry-flip = { path = "../../apps/geometry_flip" }
+oxiflipper-jetpack-joyride = { path = "../../apps/jetpack_joyride" }
 oxiflipper-pinball0 = { path = "../../apps/pinball0" }
 oxiflipper-qrcode = { path = "../../apps/qrcode" }
+oxiflipper-scorched-tanks = { path = "../../apps/scorched_tanks" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
 oxiflipper-kit.workspace = true
 
