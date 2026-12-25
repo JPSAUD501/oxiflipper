@@ -1,0 +1,4557 @@
+# What FlipCrypt makes of a text, and what it makes of that again.
+# Made by tools/codes/record.py, from Momentum-Apps 85b0cdb.
+
+[0]
+method: blake2s
+way: to
+text: "x"
+result: "ec308c07c83582c663e922066c44923bf71bc104ffb82479fb06dc22503c9b0c"
+
+[1]
+method: blake2s
+way: to
+text: "xPx"
+result: "a45b69b25a506238fdabdcfec1b4a45f1e3cb9914dd72864cba9b7c40248dc0b"
+
+[2]
+method: blake2s
+way: to
+text: "x9\\x"
+result: "7aaabca5d89003c47c8d7acd14bdcaa3faff198841caa4c30112d40a95bdb14b"
+
+[3]
+method: blake2s
+way: to
+text: "xg>^!|x"
+result: "d6d96f7b635fa67c11f940d676ac0d8c4cad6b99d1c73961662c959504358679"
+
+[4]
+method: blake2s
+way: to
+text: "xL|`qxvx"
+result: "76630447361725c1c850297997aa2219718c7976bd95c051cddd3a11cd03381c"
+
+[5]
+method: blake2s
+way: to
+text: "xE|z6n@3B\\TMjWx"
+result: "b1aaef76381eef2a2cce9f6d5eb1ac0c6eea06d972ac99e6b61b8db40e8f809a"
+
+[6]
+method: blake2s
+way: to
+text: "x1[.tzmobk\\'Ce-x"
+result: "f3af03da3e280f7d3015839f74451384e4dbeade6fcdc6143f2c40b32a8df371"
+
+[7]
+method: blake2s
+way: to
+text: "xf~!4pWVzD{Q]/P(x"
+result: "ed0f769f2d0083c2ce85bf332665bf2ed8d22398e573c34389772c6ef91e19e7"
+
+[8]
+method: blake2s
+way: to
+text: "xe?8#Xj/;SA|1f YMHmu}~0Q1S/tPsx"
+result: "92cb4c697a4d2a2c3c2acb79f9d34d0beef1e723d019f0311e0be99e5407ced0"
+
+[9]
+method: blake2s
+way: to
+text: "x] CB4.Y,}NseDZ]Av+Qn`KW'j(O=g5x"
+result: "bbea860e1d196f7aebd12c7a57749ab7cb6b0db6ea3671bee03a766bc751e495"
+
+[10]
+method: blake2s
+way: to
+text: "x>P?vdqF0l4aAjFlD.f^,9o>oJ-[6|U+x"
+result: "f0cc6ebea776741565ea871f2aa31d7761c25238326a17b7f16a0716f2c3f655"
+
+[11]
+method: blake2s
+way: to
+text: "x;KF\"d`?`wvpz_S3A?wd U7?]GiMt@#4+p9!3K:['aS!)?4LY0=Uc`x"
+result: "2ced1b1a284893c7a928905aa2f12304c003b0e8bb4934ab74664cfc7dc3d797"
+
+[12]
+method: blake2s
+way: to
+text: "xU*9G1e}}v^@AY8so#N\"l8g29pE4%G&d^`h<M(PQ>>@1}r08zrQD*Y4x"
+result: "9251e49b93a948cd822661a107c577300adda3d7cd5bb604b529ce4e3aebdcf6"
+
+[13]
+method: blake2s
+way: to
+text: "xL3PRPk9sNUo>~EZS.T}e,m^%_#ky19SAK1%1.\\NS\"4BSLf.>c# (Wbmx"
+result: "77f7227fb91357d5fe5c5cedeeada77fd737954f1261ed204dd77b52fa8777b1"
+
+[14]
+method: blake2s
+way: to
+text: "x8g/2mHIo05{4/~HHqb|[IzY(uf+'c[/0\\1z}\"|]vj;B QtoN-kU|KYXx_>8`Kx"
+result: "11fe26924fc4df2afa6ee516a8d09acb8e77561bcd5e907831ce6d9caf7faf44"
+
+[15]
+method: blake2s
+way: to
+text: "x@nQR):#X&wUD]VKM\"u,)(R8|g&Y+{ud=L>uaFPpGNXIiWXM!yD#L-6Q9Ie\"YQzx"
+result: "24db73342ec2856a653c2383c147a12efff1252fa8e23f6f5385f316251944e1"
+
+[16]
+method: blake2s
+way: to
+text: "x+C4'0F**~F 28lQv(/v4plUuT#{|aoPxzu{]|$(]: Z$w&bSTQSO%ARL7!D(`06x"
+result: "53932613271acafbd337c6310a79d286e14e913e581c846fa032f1cd7fbfb159"
+
+[17]
+method: blake2s
+way: to
+text: "xUO@:]0(@g,yqjnMaa>O* D{OGUPAfX]6C7<``U=R|@ecX7LyYO^*,Z=F7J<.\\ W)oJ&D:ien7fF<=/Z\"4bchFr_/)DY]EZ<S|aAw7P#[20HWJx"
+result: "08c4b24bbf765f75755108a31d0e3294b07cdff393e2ab793847b3b02e83f2a1"
+
+[18]
+method: blake2s
+way: to
+text: "xCO%=#X@<G}[Rny;_zPoAE4HH[vqlUCrr\"60ZLmI2\"()4+Y\\~[G>u)&@.[)*msTNX+@.Lq)~kHy(aH~I%Mf~FH&cQHA0qYk8ljbBgF\\VZ>qr=fYx"
+result: "a9a8e3da20455eb9d44cfe21ff2aa35981b347af18dd06a44bd3c00726b43505"
+
+[19]
+method: blake2s
+way: to
+text: "x1G#YR;fr3xeIAQz=r7wY@>w\\^FHKC*CnH`WVBhDA7MBLYr;|k+?8<rc 4'0cx{S)ZQZ;*G+~vk&WeD-|U\"i;wToIxG.\\}/E$KVnI\\j;jkH9fQ.>x"
+result: "88b71942de6346b89425a17aae16bebb39c3a0ccd7d768abba247250db0cd730"
+
+[20]
+method: blake2s
+way: to
+text: "xha\")L'E'~B_:4@(S*SaLAj-.T`EWL2hyMvX[;}R}@xdMww.Ktzc3+{n&><|bow;Is^y!}3[>8|o`SZ$oVNaa%]s3yTQkSh\\tjIx$XLrL+vqz9753}Ka+fx"
+result: "ab47e657b92911c4b4f00f5ff6c4a8b726bbec65c0ef41dc2efb1146830f3ff8"
+
+[21]
+method: blake2s
+way: to
+text: "xRAEl]mb<=HHII(CB4SXhz8>celq?(29'0d5=Fo$:{t;($oi?lhtPfG+a+%r7>V>5Z9`vU:MKQdfh,lE1{ZFU U&s}$=,!$!yJ$gXN|#K2=}Maa)Gcqu=6'x"
+result: "9ab2c88a599749bf26ef07769fe45e0f89b4ce9935807f7c1b9d89210d9a1521"
+
+[22]
+method: blake2s
+way: to
+text: "x \"Pz$=[  /2J(H)v0Xv'~G$bjiqJ!@OdWZ3p&s2No~a)GBs,WsXv}w_L@8u%E{m)OjQ}mW2T(9K}``/9mgFlQ0\"^Z}!ec,d..f,/5L|j`Xb$%~+}WT!++v%)5[@0Xx"
+result: "b6d73fc4da0534f0c31bcf19ea5b1345e792e40d53641441da801d16c2ba74e5"
+
+[23]
+method: blake2s
+way: to
+text: "xtIy}LylvE#P)qF*(R@%#/4FhWY?8,<E>>&rf+e}%2sN&dsM{+hq5[&@BXTFSi>4D#wx-A.A/Bd'R-]nl};Uq,4Pf&5keu,04lQ_CNukLE;!<0pQ>`8gHo&cZu[N8\\Fx"
+result: "5610b0bc9aa0df6f9ecedc79a55dbe8b8af4720a3057b90b23fecb8c1043f1cb"
+
+[24]
+method: blake2s
+way: to
+text: "x#nwL55d^@;Ez!G@943Lj_/SM*[wF8EXl$70=SmwnD` @OyAF<%U0^tV01WRIV7vdO*\"VXO_\"gm/!Ny[l{-Z81O-bem:9%LIHl9/3IMIX((Czqh;Ik|E,A0RX#3/,IEGx"
+result: "b1229a224406e48fb543c062318d1c0640969dd96a0f3845af9bf937ac9f4ac9"
+
+[25]
+method: blake2s
+way: to
+text: "xX|/o41i0UfNC\"{,gZ.1N0D>V1)b4>Hkct8 q'Cz;#uHB\\;fw\"[c>uS|*l&jH8`TouPuYnixGw!%V{ocyy=&)ANf7\\,&_AVfqYozoTOnf:Y7'<4[4DUJ>~G?y-K9d!W}OeCQAIl-?R>i'Q|b8]E4OBFb.]]S+=3'Zvw5\":JD_jQFUS=kb'H&n]]$vH\\H5|1WqB:FhPewAI*O{:D<0-}x1oT,}n\".B[hlJ&NQN8V{i+XSu@NG!C{;Rve_`bbG%x"
+result: "c89a40667666a72ade9de04d8fe50009c6a9474a1f9127b1ba0e69229b65e3f3"
+
+[26]
+method: fnv-1a
+way: to
+text: "x"
+result: "0xfd0c5087"
+
+[27]
+method: fnv-1a
+way: to
+text: "xSx"
+result: "0xca3a3b8c"
+
+[28]
+method: fnv-1a
+way: to
+text: "xN@x"
+result: "0x990fc16b"
+
+[29]
+method: fnv-1a
+way: to
+text: "x&t8<Qx"
+result: "0xd7b9d0b8"
+
+[30]
+method: fnv-1a
+way: to
+text: "x&KQxF:x"
+result: "0x26bfc5f7"
+
+[31]
+method: fnv-1a
+way: to
+text: "xm-&(0-%hK\"RMNx"
+result: "0x54280d57"
+
+[32]
+method: fnv-1a
+way: to
+text: "xP~@<M(*yDt1Zf~x"
+result: "0xab10bf72"
+
+[33]
+method: fnv-1a
+way: to
+text: "x2Jzr:h}:>+>3\\KFx"
+result: "0xc91c8dbd"
+
+[34]
+method: fnv-1a
+way: to
+text: "xMlb='|25/gC}yutN*0J7r!5#j:Q=xx"
+result: "0x3b961df1"
+
+[35]
+method: fnv-1a
+way: to
+text: "xnnzn2VsPhw);Z?Mrv&jyD0]',a.lc\\x"
+result: "0x7e16f3a6"
+
+[36]
+method: fnv-1a
+way: to
+text: "xEt'`jc1u[~SBxZ%L'~BSiAWH>(mP$|[x"
+result: "0x7167fd44"
+
+[37]
+method: fnv-1a
+way: to
+text: "xK=Dr{J00pQQ5x0E@Z#W06l3k@ld Hv,lC6?U69O=AYu>xeB\\eqXySx"
+result: "0x55649908"
+
+[38]
+method: fnv-1a
+way: to
+text: "xLh2F\\aJ!7BqG Nh$e*`]4g^F-6llckLaKeL\" $D.L,::/<5\\i9+;aNx"
+result: "0x47ca2ea4"
+
+[39]
+method: fnv-1a
+way: to
+text: "xF:`/z)>uE]NJk^l{\"Uw(xfSV24.X\"yMY5(@\"}D+Xs|<9JKPOO_wLKI%x"
+result: "0x6bd5fc4d"
+
+[40]
+method: fnv-1a
+way: to
+text: "xvs2=cGb$ITy?f:?:M1\\KhgH_a1{j8)x+Pn4M1$=_u=*4)_MLc;a^}]'5gAktzx"
+result: "0xaa9678ec"
+
+[41]
+method: fnv-1a
+way: to
+text: "xaC[d`>Ig,G#y-^0E1X3JHuZ&C^h&9U)P:xZXlxLawLZs,B\\ 8*j=px\"l/kYy|<x"
+result: "0x8972b1cc"
+
+[42]
+method: fnv-1a
+way: to
+text: "xXt}r<zA)HMyRH4*X$LRt|ndM${XVaXEz,D1U*J]Jte<fVpSflv8>,}@\"86?vVH$x"
+result: "0xbbf1e12f"
+
+[43]
+method: fnv-1a
+way: to
+text: "x23(JkFSXjDx)cI0v8*6>1MJ3#$rZn}ewC=RS#'O$|,Zd%C9xsO,6j/oRN]j#9q7y&*T8hr1Eq#(/1[bDH. >?Ui6.,}\"_j(FJ&{Hb7(_T+db^x"
+result: "0x96f4ac3b"
+
+[44]
+method: fnv-1a
+way: to
+text: "xp03k@]PS]MCkn3WS*{0;Y~<~s7k>LL)yTmujJggXq+Zb2X@-+^iiGN-\\9*>F1rq*p`zdtsT:A[b8&?%i:\"RgX{<\\Xx&\\) \"mM8k^#rph:d%Q@sx"
+result: "0x483eacbd"
+
+[45]
+method: fnv-1a
+way: to
+text: "x@g&)WD-#]E: 3#K;B<MK?5?-`c%~!q>5O!a!}*aOrt!Ju+L,enl:r%CV7(12| ].99[+H?3#DE{4nYyDAbG_NW[K:<w*#m|,om>B`X#g7x;94.ux"
+result: "0x31c35cd3"
+
+[46]
+method: fnv-1a
+way: to
+text: "xJ@NJz9kB<4)V9b'19eL).s]R@q[[%qq;BH.Gz@{c,3CHvhFC@@-?(I5]H_^AQ=,MH?Sr;,OkB#ai8Gr#y4sebD`6M=Nus/[S9R@0ik`-RwYWPZw1s[4$@x"
+result: "0x390dd0f6"
+
+[47]
+method: fnv-1a
+way: to
+text: "x^J|!-NAr'G/98G6n4lomZW`[cD|iGw#>:XqO9-4eDGm?Vdwedhxvh36}U7kFFfcS$H+6yU=BEc+Pe-x^'Mi)!au9\"Lh8uY\"Ut(U=>g<x|DNu|DEmP5Q:7ax"
+result: "0x301237db"
+
+[48]
+method: fnv-1a
+way: to
+text: "xa95 @<[()\\:C:R. /#GNX!f,*oMq[\\q`Og$lMTcGT|\\s{CHf\"$LPZYW(\"AGYTF?Swa'@27*-Q?ToZu9F[D9dy*z8zPf}1hgB}9l{cX4nNFO9*#fpO'-/pjp0}ZQ[mx"
+result: "0xb99422a8"
+
+[49]
+method: fnv-1a
+way: to
+text: "x\\RL6k9d#N=:R|Z|wOZ0m-V+uO#w$dN{oN)HG29\\T w3`s\"!>&JbB0z;30kJhWHM(Nbmg7i)bYCN%(5D(8)h{@w8aHe\"{otfje]2w9s> 8e=>({ |b]*W4ah:j@n1bxx"
+result: "0x7ce9af82"
+
+[50]
+method: fnv-1a
+way: to
+text: "x3f/yxN<{Co0O-r;TK^!sh>5#2Vh@`I$SA7S6W\"l)It|=cx!H\\DE<Qbt(o9k9'~DwC-Oc26jggtV+g@\\H0t4&{A[<>VYNSIJ3 TZ8/b;8?~N? r.y~3f*)n.@%ftLQ^vx"
+result: "0xf82daa8c"
+
+[51]
+method: fnv-1a
+way: to
+text: "xDe{~ydTK\\gpjoLEu's/OI^mV+C>,A:E`]Ih:vP+03jA_'Sx6C<H:}30<5\"$WtqoO~AN]/x+&|DvNqib=hjfjRG==jhhfhkm3=1<Qw0*wkLM)g\\`<|.y#tijq|k{Rr(Q,7xj{q`[`nh;*GC?O0jn5TjgLD_S/X?Qxad&Z b5N_+L[^<Cmv5B8Cr1hyyp~I>Zx%Z5.@2p*q4t]P9Dk/eV=WxuaMrUI0^sq-0e#.ZU'<Q%;(!hLOWLX-r&\"xr^^x"
+result: "0xdc9147fa"
+
+[52]
+method: md2
+way: to
+text: "x"
+result: "a0365d9bf982aaad3526a01db8a7206d"
+
+[53]
+method: md2
+way: to
+text: "x+x"
+result: "f55c0288e1855dad392e4d6dfc04ec6a"
+
+[54]
+method: md2
+way: to
+text: "x?Sx"
+result: "336644382e9cec105a105139ffb224eb"
+
+[55]
+method: md2
+way: to
+text: "x`mFcvx"
+result: "92ed9e1a80d3caacf6b292cc3dc7ca06"
+
+[56]
+method: md2
+way: to
+text: "x^r=`&Rx"
+result: "acd3239eadb5977482e6524c54020477"
+
+[57]
+method: md2
+way: to
+text: "x-,\"bHd5;S?T!Vx"
+result: "1b6068ac7d6b806f5ff00c0c87077148"
+
+[58]
+method: md2
+way: to
+text: "xj2'$s4q-Y}-[h2x"
+result: "02a7035251f82f3c8c67ce9f83abae21"
+
+[59]
+method: md2
+way: to
+text: "xUeoImk5sBBOqM.=x"
+result: "bde90c4b906ec4cfe9532a9b9f9a9398"
+
+[60]
+method: md2
+way: to
+text: "x\\9(.xPnn<$Lu<m=@9P1O0B#63py8_x"
+result: "abd57cae71e0e4818ee30db5d1d3ed37"
+
+[61]
+method: md2
+way: to
+text: "x-#Y|h[tb\\:(Vy&j{=!O')K?bUem8V/x"
+result: "b100ed6ccf4f0e98d28f20c1bd6e2559"
+
+[62]
+method: md2
+way: to
+text: "xA^^Fk+S4KhRW~IToSt->b[I1Z@Rok`ix"
+result: "773630eceff56e5548c32abd63eced54"
+
+[63]
+method: md2
+way: to
+text: "xyI<f8]CND:eDr0`NJx@AV`bL0K@kV{-oGs+bhAQLmwO6c1cCt=+cAx"
+result: "dd08ef4234b321ef0079bea6162df364"
+
+[64]
+method: md2
+way: to
+text: "xa[$h,}OuWDFuc;b/jIK(J]O\"vojypWld~>IDJBn?\\\"'AWCfUd*(~bLx"
+result: "9ab07f64da96c604e89dab4adaaa6cbe"
+
+[65]
+method: md2
+way: to
+text: "xW(@)+#o*RBeE$|Hv2o='1J.2s7?MQ}J;L!T{1,U>J3N6.Xx'9:zNBQux"
+result: "d5adaf9b950b149aa9a4d3a410fa0c5f"
+
+[66]
+method: md2
+way: to
+text: "x9O\\MPAFl*$$=mKH_dHX+@L>c}J+mu3GdL?M_H0,=0&Ob4rYz.\\DKIMJz\\s480x"
+result: "e115379d49634ad0283662fa82616a08"
+
+[67]
+method: md2
+way: to
+text: "xM$\\~,H9r2?O$3AOPv!!['x-z# f7\"URPD,)Bzyld=0v*TFx9%5:#)GLCkaUHOFx"
+result: "5840de4e703941f90053e95e690dbfad"
+
+[68]
+method: md2
+way: to
+text: "xe(>NC5d}jA)qCvYFh5\\|{v,V!yJevT8%0?7qK`+&AJn aoA<1-RcT36,%hh#]~8x"
+result: "fd6a7db317cbbb4a7409586ac72eebd6"
+
+[69]
+method: md2
+way: to
+text: "x$(M{W\"/b^:\"[yg1vee[PLhK5%\"gESLj+tZ$Y{IJO.?gi+sm4]8tyrM{}1f6\"Om~I780IyYfDR!\\&[{,fQO>Qh7eQ}d[-A^KIVZk_@e3cq_`_ex"
+result: "11dd92d42a40e7f14d30f1c74195761d"
+
+[70]
+method: md2
+way: to
+text: "xd[Pv>PR+?BFBvBL$r}.`yd{8x<g<V ?||%2d[^|.P3I`bJCX[Kb+4B+#tnAD8\\7)?PrY>TiN@K0jqa:LPu*%j6+:]=l7bH]vb<kq`'36.VM<Ntx"
+result: "d92f968ea9d1d30cd6233bb0598d8912"
+
+[71]
+method: md2
+way: to
+text: "xa]8s/d/Q_4[PFCiGI+]Hf;iKd1l]mfW]lZzc(/S~<Q&_P@EYAO~{da\"eq&O]9dr\\d>C@;D^}m?:qG,B;N/8O@|65RWdWI.'3\\}HBHUQiik)SV{gx"
+result: "42236343284d0b9de271dc374eb0e692"
+
+[72]
+method: md2
+way: to
+text: "x2;iG|!%x&\\UT? ZC.V,Elx9#>8aii6ATlc>+lA>L0fb,E)%`(\"oNLwyQR)p9M|q#M_ncf+AGE@T%;4+<^'4d:Lj3.UvP\\y-z[>p0,`%l\\\\VfbzWQA7vB\"x"
+result: "ae9c763f7e94ab6b28e5b7c1ed06a024"
+
+[73]
+method: md2
+way: to
+text: "x jbex*]MC x`('!G(I03U9}\\L@zE+&Hrib\"a;[p;@p>D&SRm(],-F=_\\&6v^vAHgwCRY+4D*3 zD2.aM#UJW(~TJwf@d|%J9Sg=`S!T@,h1`}q4[a$nJ `x"
+result: "67b7c2ad7d3358e98f408e12ac138953"
+
+[74]
+method: md2
+way: to
+text: "xbWY*m9-?&]{rBKS%tb2[Jc1Ph6M/1 2-O`]jI4PH`E69H;)QFjU!*K]nx(io/p5OyB+=P{og?r8fBZ;;f;!/akHq$v6ii-Gp$a!tJW][j>mPL~({wm&{3WXip(^5vx"
+result: "933ad58f571f31110d6401e294f769df"
+
+[75]
+method: md2
+way: to
+text: "x<L6Insn4[,ClfyCzlK7vD*PLKCp\"S>(q>uaG|d>~Nj|rVth-0Z[PDh2'YE-fWt6/o%qOSt2H~nW.d]hI7HB$[$`3$:Y}duR-YIBH[Pt F~{mQY5q5#{F~Lgp%jQ<7@x"
+result: "a764056df344eac0118835205efa5002"
+
+[76]
+method: md2
+way: to
+text: "x-^>*x3QH+4M-T\"_IEt$GSsH:!Hei?{Gk`l,dL\"W8QMJZ#HO*Nyv?1>5*(:J@!YA)1y-y6nl};E7O\"d[l[0>&{.qCD~pXFU2@#rF}x1J;J1Rh&8F,4<EF~&X1hMtp#Qqx"
+result: "1a78573da236b1a9f8eff1248b334775"
+
+[77]
+method: md2
+way: to
+text: "x1VenCUG5H[9D}vek##R;j+QBQ_i|\\[nG\\Lf0xpem#<{m\\@q${|AZ!gz-@:X<0+?1|{an?+KCb|n!<b4w,S\";*N4|2?Ls+@oE7QC45_v!,O^qx(hqK1nU\"Z+gG^ n~}&~*@,T1kzeZ^9c4z}|+i=qf.#xIB-\\o*JA,)twAV?KY5dy'q_n99?}TA]pY=lJQ\"%0B7jAUbg`Gs4=6SJD\"6o)%SE9dm2{~P:V~s\\H7Y?jx+|OhDh,J ?`e|Bf8$?3x"
+result: "007b75f58680319446129a0416fea8a4"
+
+[78]
+method: md5
+way: to
+text: "x"
+result: "9dd4e461268c8034f5c8564e155c67a6"
+
+[79]
+method: md5
+way: to
+text: "x]x"
+result: "49d203d17f7f5f1a043b22563f82a2ee"
+
+[80]
+method: md5
+way: to
+text: "xrsx"
+result: "a0d19d782f4729ea036593a4f1913581"
+
+[81]
+method: md5
+way: to
+text: "x'z]e2x"
+result: "0ec355f61ac61fcc4203e6d5635892f6"
+
+[82]
+method: md5
+way: to
+text: "xKkz<VOx"
+result: "da60abdd2c7aaf33c2041931c9125785"
+
+[83]
+method: md5
+way: to
+text: "x(p**O*\\kOKGxPx"
+result: "3394fc29702c613706bb9c4f55584713"
+
+[84]
+method: md5
+way: to
+text: "x)qCw5Fv;L1u/fax"
+result: "c4a6ba14c8decf9a95c52512c82a86e1"
+
+[85]
+method: md5
+way: to
+text: "x5z6qd0/W,\"IL2\\Vx"
+result: "cef16de7dd03f919c1df26b86f7501a4"
+
+[86]
+method: md5
+way: to
+text: "xk06LI.@(it.r|Q5B(ny%<21}KYGDix"
+result: "8d466ed45e557311dd69ce2b04c8c274"
+
+[87]
+method: md5
+way: to
+text: "x\" EHQse_k{,T|`ZXPjZt)WQ:MY#(i x"
+result: "7590ffac6319980fe4cca964f2d4c1b3"
+
+[88]
+method: md5
+way: to
+text: "xJ5kJlZ=uF+vTghu^3HC[BePu<j>]rfpx"
+result: "aafb0576d8980849b31360e67935d232"
+
+[89]
+method: md5
+way: to
+text: "xi|fgJZ3+=`Y>`uOUD;gzGKk`f0;6V.i(d,X+{pxa^i1|9*.@8NeSCx"
+result: "3dded2e9369209b70a6cd0ef6467983c"
+
+[90]
+method: md5
+way: to
+text: "x!TS~#=tq+4F6/GL5k(ke&*UZXGnO&WAIxR55~4J_~yk{zlo.k&UKy*x"
+result: "43269f4a2e9aab4d54e4690429d72f44"
+
+[91]
+method: md5
+way: to
+text: "xM/2+2`;/@C.@tm)L3Hr48G+m:{chf*)}uce(gp.QM&\\@)\\Y0?bWh%f+x"
+result: "eb0a98223e19e13cb009dccc87717ae9"
+
+[92]
+method: md5
+way: to
+text: "x-)Y1h7)NI'%&Unaso}h9\\6w`<H`\\D7px}'9|C* wAst,BKpYsEvt*j\\D ^#F\\x"
+result: "ede1589a874843cf1c2706757a058ee3"
+
+[93]
+method: md5
+way: to
+text: "x6vSmtOHDs+41\\U3dH;Nc+'{NbF/v/`l]h|^$C5ZO-J+ 4Wg1rY@y1So<CAtT4>x"
+result: "0f5cc3e20f51c773a843a7d415270bbc"
+
+[94]
+method: md5
+way: to
+text: "x^TD,50\\eyxIR?\"$/@AM;ozO7H@q<f~JsR;0Adz:7#%n|eD0&<\\m\\J&%^CsODhMNx"
+result: "73e66d15c350b2360d8baa3cfaf2fb5b"
+
+[95]
+method: md5
+way: to
+text: "x(Sr<~sAy3JYc\\bw-j\"nsp\\[;\")B=<P\"pb/.]Bf-\"usN|6VOt^m0G[y9&Uzm`#oE.-'=mBvXzveB@]k,EBs4}\"=\"L-q_m/`pK/adwS<Uok,]7qx"
+result: "ea31cfb0e9de09c8af4a36bec036f53d"
+
+[96]
+method: md5
+way: to
+text: "x\\ (/TE|d^KWmRdcGE)3}Mpf]'y K|/S )lp#u#fei]H w?{.`^p/7}F;]e_dny3dnzr<O!mDW<.H/#1RY'@wg.E;S;%A9Y+V1~BM0w:&U|9VDFx"
+result: "4612fc96c59131dd4e27a2d1446cb85b"
+
+[97]
+method: md5
+way: to
+text: "x=7cW^H,Ja3!ArMP:iRW/rMbxs,.Mn`8{9IyM-^ [u6#oQ\\@#S=@Y[u;\\Kxwa-.^/>NWVpS t< }*uh4bEmvl#2*-FHFbs2JZLvGlOJi\\;4/LUfbx"
+result: "08a18076c83367f2f9643669946c6436"
+
+[98]
+method: md5
+way: to
+text: "x<${.=Lldh*:a#{A#/<nMxhbaG/D]r.rsV 7y%(!*<AW'I^zgsg;e%pXk7'`D=ZJd>q\\82!]le; s-=_oJ$^DA9F$&'462po0y8Natm'}^-H6I0F;6!~GNx"
+result: "372a15618a287a63b02cf41a0a476cc8"
+
+[99]
+method: md5
+way: to
+text: "xT6).d%IkSD~qDdnX</0~&`Xb!J1<\"/1tLQ%C~eKPN`A,:mEo&^#?hrDY{~^Ecq-8PaD[\\2<d&Q//_e0)T=>$mCWo-AeG2pGhR\"sp5G[M;xoX`2M^z3_J.7x"
+result: "08c961e203843e5f8a66a028e7f73e6c"
+
+[100]
+method: md5
+way: to
+text: "x$Z/ytiT{oT&sN!mPxPQ1y|V$pb|\":\\vHecjfEB<de`U #Y(1@|NO_0 wjxqh.|II`O{X7E`K6+M 4>W`^iO$/a:YiDfw{WMj{&$u+X7r@^rv+rV'C\\bv)Q'cr&o#Wx"
+result: "73906f446f137a3a459540f7ab7dd790"
+
+[101]
+method: md5
+way: to
+text: "xw<sD-jO[k5X*i\\qo!cBI3&y|Yy!Z;~|0!apCu[)\\j|^P*nzO VY{r@_WOKj?@'mX<H;/!jpP3J5k6~dQe<z;8([oP.KT&.0KV:Fvlg5_DnvAi7R^AaFDQt:NN*;t7`x"
+result: "684a843d1e2c46429892a706e9129414"
+
+[102]
+method: md5
+way: to
+text: "xxi&N'gBbnZ#@U^\\su/h$(pq/Z3ZYO\\##ZU^KNbY;FInd3gZ,K'zDy]Iz>Dh*s%XXcq2hb/lc73|M3tkrx|g!)R%YcyoCh$ ><4l50CRmfEZ-BYU8:\"HpkS6lVSZy{LIx"
+result: "3cad0eef37a6513720b7270ada2f0421"
+
+[103]
+method: md5
+way: to
+text: "x#|Fac3ue>0e4f`9F9LK2J,zG piD*yi3WyWxJ2]}XGzB`T1%fh,MoyirZ{E+lIUc:EU&Mi(PSeM$:jWB*fDx'Js&2}xqEPS-w#L$YKJLMNBK#seJYK$6QEK!(BR>GsB-8aBiJ:rj4+m';$\\H7v$ojXQ0xnbz(&SHcJpj2C._p,q$$~u64TZBsEc>'HIet#1o3]p5*e&Km\\s}3aXO_UI:hbA319-%o0uz\"E@ou[v62r!oiCP+X%|G:9tB4.*Jx"
+result: "aae00684b49182c9abae1b2cf25c4dbb"
+
+[104]
+method: murmurhash3
+way: to
+text: "x"
+result: "1050319643"
+
+[105]
+method: murmurhash3
+way: to
+text: "xux"
+result: "3561523038"
+
+[106]
+method: murmurhash3
+way: to
+text: "x:Zx"
+result: "2629478994"
+
+[107]
+method: murmurhash3
+way: to
+text: "x.ZAB&x"
+result: "3781078202"
+
+[108]
+method: murmurhash3
+way: to
+text: "xEo6Mk5x"
+result: "4287111765"
+
+[109]
+method: murmurhash3
+way: to
+text: "xB\"(JDFu8m4Tc}x"
+result: "3374933614"
+
+[110]
+method: murmurhash3
+way: to
+text: "x#:GeR:[g|tB_O_x"
+result: "2690447283"
+
+[111]
+method: murmurhash3
+way: to
+text: "xK~49vf>umNo$961x"
+result: "2926094337"
+
+[112]
+method: murmurhash3
+way: to
+text: "x_j?r7+`Gt'[cNYZ]CZ0hr64J:red@x"
+result: "1042806485"
+
+[113]
+method: murmurhash3
+way: to
+text: "xb!_w`EX\"zfq>\"j+Lb0q&96b5]hf6EUx"
+result: "1414061906"
+
+[114]
+method: murmurhash3
+way: to
+text: "xPIIBt:V8CKQ5)D$lvGgHYDJ}PXYx5m8x"
+result: "2338113099"
+
+[115]
+method: murmurhash3
+way: to
+text: "x_ _I+[`'&mZ8*5;Qt#_7K>f)jKe#%Bi,NN)zCEaz{D9Ku@]=K)/|Ox"
+result: "3119963899"
+
+[116]
+method: murmurhash3
+way: to
+text: "x%&.FcCi)`@1KGWN)d%V,&}|V2<*bQl\\KQe]}k@Nk7O.5=Ktla\\<_9Xx"
+result: "1506560186"
+
+[117]
+method: murmurhash3
+way: to
+text: "xj`3!mx~\\8p yioNY:Nd/G~;&F#O\\{R?8U:aH*i-eIXwF|QoQdk6FX0\\x"
+result: "895419687"
+
+[118]
+method: murmurhash3
+way: to
+text: "x}lpn;9`7!;t(kwL;?r3shxFP=dR@+Rq!~Y/A|]mT/)3~@.YaB&<7]L.rYI>#ax"
+result: "1335598159"
+
+[119]
+method: murmurhash3
+way: to
+text: "x6RC1U\\lvi*Ba`4Jv$M+Z8E:kF}s$7il-x3$wg'N?z3;\"4vO2#-=O]?#dJb0$(Nx"
+result: "420049645"
+
+[120]
+method: murmurhash3
+way: to
+text: "x2ix.\\v:\"L0&Uc`WvB35myxetgcXbhQ2@~:n>JLaLYy#`\\Y|)RiL55sX B*r[\\m5x"
+result: "1946295755"
+
+[121]
+method: murmurhash3
+way: to
+text: "xjqym`tw+T,G=\"[Qb<[I!fHU}>H,}_#HFy#ok24i^h@]}hdUTfv%If15T`wW*~7(hXSN7^1Z!3LXH*tA6c!<1q$IpIA/'5\"%wbIl(U;ER!M!&~x"
+result: "3101924304"
+
+[122]
+method: murmurhash3
+way: to
+text: "xc6&I3Q.C#! -dT_R\"@:)n7#$H1V3m{v:7wEiP</bcY{f!|I-E(\\<3AuZbMbF0wW8er:e&5*<* +@pT}ZcL_GEa~_`'NGZY^s!kYhpW?sbUFr5rx"
+result: "263328814"
+
+[123]
+method: murmurhash3
+way: to
+text: "x.f3V}0(M-7vz%Frr`Z$_\\~TavT4eM^8M?-,N]:.q,jY0R]1XQFsW7)Y?RmdsN&ET,6.\\X?&&yP23\\Gq3GlbYc+.l>u+7OD506`8wTf~A$jkJF[Vx"
+result: "972679675"
+
+[124]
+method: murmurhash3
+way: to
+text: "xEAb^YNT*6R;,DTU\"@0lDhG&j<R#?&=`< \"-i(P3n]hS@c-W?#a#1~%7Cf.&K#?2z-6lM.1mO#[6z%gz<06l8'KMEif?-0C1I/_3_75mbNW7H.!r*{~f@Gx"
+result: "3207482486"
+
+[125]
+method: murmurhash3
+way: to
+text: "xep3DI3\\p]Sh&p4.h5OFz/<1g;!fqzwwbp0|\"j}(%DT3EC[cf%@%c 2}>d=r*XGN;M7lYgD9lNSx*@d+qjAnY~L]5s&$f~Fh@5%=j]o^|:F b%yh#=)b20lx"
+result: "1193270494"
+
+[126]
+method: murmurhash3
+way: to
+text: "xAt?^B`e;4')H6'WE*7\\Q<\\mcUt:~/H\"3)j)+ZpH8~.af\"4.6U?bnghx>zKh8d*D~PV7uMkkoJF.3JzpH:!w)g@/t2Ix_l~AT'(\\sR_-d<`_py>9rEqQKU(_T0H#K~x"
+result: "1551409267"
+
+[127]
+method: murmurhash3
+way: to
+text: "xu\\1?-S)!y]|/`UP ahk'\\[F-+?1xq%v9RH~hKs#hPE: %Kh*~g\"6rBB5bE|wPb_~P^k3j@;LtQJJkEF=DHyGhtQ#ts$sZp[cAo_J(B}BFVaOb|,ru11:@Y8RU} n{Px"
+result: "1841816860"
+
+[128]
+method: murmurhash3
+way: to
+text: "x-C(-AGvRdk'f*_)\\+Q6$T7[fUbg%nw!NTg:02{s4ByZG;s5}m%63O?qYKdKaXP~2HDEjw{3Pp'ssyk7,g-%I]@.uhV%V9;'\"aO PT8$uX{Iw3Pi|VVKv0Y'VtqT)]^hx"
+result: "2303593692"
+
+[129]
+method: murmurhash3
+way: to
+text: "xPNpkD1D<7o3}0@Gub.7*O[!qF^afHFJr8)1S]W+ajlYegB5g|Ft(*58u_]3+O\"lv3*0MQsrJ*U1p#dT|@4<lOc\"y.TD\\P`'q{4/G,npgNMXR=|b%pR~CH%R3e@G|}y*p8~9AJ%zk:MOz<S'2Jj-W8)/q.R3&zX$0zq}6<DJ0B_R w0za&,zz[UAC=VRl!WrhIp?\\MI4c3=Ua&h~ i@KZr&cR>hP5CEih:(_L@%:4`I39~iE^v r.e2*zR4/~x"
+result: "2114773174"
+
+[130]
+method: sha-1
+way: to
+text: "x"
+result: "11f6ad8ec52a2984abaafd7c3b516503785c2072"
+
+[131]
+method: sha-1
+way: to
+text: "xdx"
+result: "01ad7988dd9508d25dad4f45524ecc795e3e7840"
+
+[132]
+method: sha-1
+way: to
+text: "xrfx"
+result: "c23a9240544293e5a24f1be413c9f8568043ee9f"
+
+[133]
+method: sha-1
+way: to
+text: "xYlBJ|x"
+result: "33975aff34d3c1116437c0cbab39559132c4813f"
+
+[134]
+method: sha-1
+way: to
+text: "xHuW*;wx"
+result: "6a641941d967e6162c52eec17bab88b74312fbb8"
+
+[135]
+method: sha-1
+way: to
+text: "x5q~z&1JqKjHwUx"
+result: "9f6183627295a20e744eb907527deac35e99a3c8"
+
+[136]
+method: sha-1
+way: to
+text: "xRFDmL@!pQG3 ~ex"
+result: "b51c7a9440cd6bf52a0e21b078015f4dca8365c2"
+
+[137]
+method: sha-1
+way: to
+text: "xck^%~0'294Y=;;bx"
+result: "805b7600ff8aa67bdf23c12ad966350fb2ff1251"
+
+[138]
+method: sha-1
+way: to
+text: "xX\\WS+U2qP#w?=l5U8$XOm0sqxu4yTx"
+result: "609fe5e8fba802104ca7ee0a04682ea372b8857a"
+
+[139]
+method: sha-1
+way: to
+text: "x m32i/:X7Cq &hy`2+#W]}0r dGZ(^x"
+result: "8f4473f580cd49fd6ffad01f19e311f55b3fcfd1"
+
+[140]
+method: sha-1
+way: to
+text: "x.I!-!\"fj+[_~+i.qn=MK~'NdofH.sIcx"
+result: "39c124242139dbeef7f9ab243222245afcd5a699"
+
+[141]
+method: sha-1
+way: to
+text: "x=..r6(crDNo|BL!mJp~)aExn\"]y7K067nu|4Ut)Kp4|ne[I{N>q@vx"
+result: "4e3e40f4453792ad67d1519caa2f8f241dd199ae"
+
+[142]
+method: sha-1
+way: to
+text: "x]]N`msUP@IQTFUJiJ(\"f !tOgVfJspWkPx$S~S+bhrEPPd>m%Y>i($x"
+result: "3a262dd6dc9d98f655fa8ec9ae52dbe74258fa37"
+
+[143]
+method: sha-1
+way: to
+text: "x^*ck|o>;h~|GR7Tj\\)2SAXxx]]o}_:10/Osa}6clAivdA{:<Yz\\,M<Ax"
+result: "8aaecc0e679e23262aad167e6f3290d57ae7ce3c"
+
+[144]
+method: sha-1
+way: to
+text: "x+xJgjy1j=TZP+&]n}qN5>5P,c\\I$cwg('-ct.7VF95n3'd]%FU2&|h`n-eFhCx"
+result: "aa4b32d798388aea8e22f80f39c5108228d2637b"
+
+[145]
+method: sha-1
+way: to
+text: "x)vd9fIaYui`ZK8n6!w8@y]Yz0mU+3\\R'K2Qlu'gNy`Q*'\"-&1W]_t5NuPA#v\"\\x"
+result: "bc64e911e7a00403fab0b04dcc4c78b792c785f3"
+
+[146]
+method: sha-1
+way: to
+text: "xHhq[xKzDHXnShRTtvBtCrZ^|sraZ[D==tE\"]:glgyJzdz[3ucO@[JcwxNqZ!T% x"
+result: "ded2ebfb8c6fffb5f04a2478a281d5152a9450e8"
+
+[147]
+method: sha-1
+way: to
+text: "xbrN:3GPy+10>3P)[/J8D|9nrO#zG~<VS80GKmr5cOXNHc9<\\W!W,yr879g%E)6[B[(IFb^CWh]\"M8';YjOc0X@5Lo!B1gK-:tpJ5(Gr_%m0yAx"
+result: "5e9c69d498c2c80f689087a81944282115c65154"
+
+[148]
+method: sha-1
+way: to
+text: "xf7&9 9/S-9UO@Wi2f9~6rgmo0nu[_dP,uTD~23=ne^oVb!93Y|#b|7@PsJB9Ic^}pYo~c-!~,OgEKddtE8(9.YrP*.Gqu^#u_'E(Pg;`B> R%gx"
+result: "0531d256000b3cc1d64971af082255ec699a1dc8"
+
+[149]
+method: sha-1
+way: to
+text: "x4jPT (5{:uP'7E(:vg<NC7=3pQhLmv;9EmSMH1$.<<SkQJB-e0-OA>DZ28Yez[<tG%$3rqkr9nOekPPpQhG=+K)6GiOpv't/aU,Z.[>bFnt$q,tx"
+result: "3fb6b63d17f8d1db6c3427be8f18671795d62176"
+
+[150]
+method: sha-1
+way: to
+text: "x&`ad.T]zl1bo(lWU>&@+\"!1;&<h%SF&Tv5:u<P@z TPQ\"7+mS&3-s8PnI ?&0[X%T0)JDXp^A.K.K6Kp-,V06]4VsxPCz+ULBc+A17V;[kVxnZ[g8$j<rx"
+result: "8f138888c1320c50d3634e23e60540d2bfd100ab"
+
+[151]
+method: sha-1
+way: to
+text: "xGKL&l]B9G\\2JG)a_:0<u>D{Ce=0F@VR[@jrQ{7E?fLH?3S2f$-^GO<cpge5no/ascIYHBXanOX#eG)hYg$<c(I+;b2t5E(68]H<^$>Ly`Xl_MCO?\"-|`mkx"
+result: "98631559f994e1daac7ba058cb51c37934ffbf2a"
+
+[152]
+method: sha-1
+way: to
+text: "x/zB{\\t5Vh)G ]4b=Q;#QY\\o6aPZ.\" F.P-*s(.]A9$W#82OI=vAq7-3Rf@Jb.t{)2hF{3(,:Yy;\\ w+k%4t@=AOIxBS89WE oM*`Oa^b3%VVk]k\".8,7D0 4')DbZx"
+result: "a75008f6e0838d20db0a7d790569abdfb26e674b"
+
+[153]
+method: sha-1
+way: to
+text: "xB=@-Ei>M_?=N028tohkd 95SLA@\\rX_OlCSW^0o]':8B!5mH6sa_8Q6c6'ph^wt<54hI'=YR)P:tId4&6xP`_R@)F\\a]}'=Q(%PW&;kJ2A^hJu9 'a\\.'XA>?|z?3Hx"
+result: "a2c7b7c409392280c89305f72f876cec64edd568"
+
+[154]
+method: sha-1
+way: to
+text: "xndZGnQH+v}JEbA}VJ|0)?D/ l,a8)>i03)F*aw%=9@\\'~3qZ0X8\\f}?U6jjy/%^h)}D!CQv9 Ez M_jF5dWB/e-+hb{,M}qS-&s C1ZM]i_[yB\\v44JU8r:tL}#LR3gx"
+result: "1e94d76cf116b271cd59a96c1611dcfcb989b7c7"
+
+[155]
+method: sha-1
+way: to
+text: "x9ta'x\":9mMJsNdiAm;Bl~TLw*<~<H$>8c^C@/mV)2P3aCKWGsNB)P\"@[!u-\\'EE-6b7s~n[Aw s/%GX_cG!B}~*sIj%_^|xzY?cDj()[<Bxq ZvXDZ{Y]V#d\\/Up'BsYTX0$2pi I+S8}79!@x>tfUC!,j^vSA3@!\\mqbcJ;gzKI4Y<6(W%k6wb.-6Sqizr'~7(HRq/<@3NYx=wzy?B2?P@C|\\[1ztSy?|!qTl.3pBqXeWW@] ?x(DFw=q3Hx"
+result: "9e97a6ff6e7e6edfbc3fad07d1690cc0c388333b"
+
+[156]
+method: sha-224
+way: to
+text: "x"
+result: "54a2f7f92a5f975d8096af77a126edda7da60c5aa872ef1b871701ae"
+
+[157]
+method: sha-224
+way: to
+text: "xKx"
+result: "65eb4b5050b33cd19935984e51b434f6f462bf86341a180e9fd6daff"
+
+[158]
+method: sha-224
+way: to
+text: "xpEx"
+result: "6a70d31f6840620edb20f950c0245dff91c26b754672352d2b634137"
+
+[159]
+method: sha-224
+way: to
+text: "xb'A-`x"
+result: "011fde291423eacbdfbb8e511e358a3c02735358c0de3a57fb8466ff"
+
+[160]
+method: sha-224
+way: to
+text: "x(VsStTx"
+result: "b51647bb3533077c168544965bae415798016274491bfdf1f307e4f9"
+
+[161]
+method: sha-224
+way: to
+text: "x-$P20SK)D|R#yx"
+result: "9e4ad6c8531521ef889c1ee54061d2bd7de9ce6ab14adac40e6d5c87"
+
+[162]
+method: sha-224
+way: to
+text: "xA27JWVW)oFc3a}x"
+result: "e06bfb9d1842cf561702af5d78a81825a3213690fe35d5d64208c301"
+
+[163]
+method: sha-224
+way: to
+text: "xJp2zHr_F+Nz5W!Px"
+result: "0563b939153fe52f882238b53e17a06a9da9ea68e5ca839e730e2f23"
+
+[164]
+method: sha-224
+way: to
+text: "x!B%m*782\"bFE6HT05KnKh63T~65Cfx"
+result: "69f1066d39e0814ce1a4c44b7f3f0f73f0c7abe4879ff075a35521da"
+
+[165]
+method: sha-224
+way: to
+text: "xtD%0mcQZv/Q;YuZ9O$IyC'MYW3Sp_#x"
+result: "c9b4933b857aa1eb08a39e0260baf1df66cb716f798ba5ae5df2d2f3"
+
+[166]
+method: sha-224
+way: to
+text: "xx5frq@\\A]JDmp-E-vp)Ep{:c?g2GSHJx"
+result: "d8d264ec0e3c769d4c03d506a9a1ebc019c66fd635309c8ad1446ea3"
+
+[167]
+method: sha-224
+way: to
+text: "xIuE3PgXzwpP8dh;3N0AfdwabvV*wp'~d8AT1<QhIV%MraN#o%1W3}x"
+result: "a6616f375a14c974bf88a03dc148ecab7d6b9495772ed43d78dcc8c8"
+
+[168]
+method: sha-224
+way: to
+text: "xr\"CHQz1/12>c~Fd\\I/Bi-X%cWMbTMF:e+&B*o\"YSl^)t'3P9N!#k:Ex"
+result: "ba55d74f13f0ab27752aedef575d74bebeaa2b83dcf30675eac812cd"
+
+[169]
+method: sha-224
+way: to
+text: "xJHI_'6F.uz[)d HOQGU$+Q?@:PEGA#+a6<M3I|*_)eRl%>hwSa78?]tx"
+result: "17dcb605e22c4379c0ab4aa6766ea056cf70290fdec16a53a5c03854"
+
+[170]
+method: sha-224
+way: to
+text: "xXp0FA3, |;Ms$^mX+7BdmOI^}W.8*s0D9+a&E,]Ym\\~UMJuw\"rx\"^H4ej['69x"
+result: "db092845813e56565ee418a27c8ef22ebf31055f4ab1980ef752d005"
+
+[171]
+method: sha-224
+way: to
+text: "x)2v9!*XmrC]'~+F.jBM.5SS;)NK7<ba0_#}67OS(QYA[AB#>F*n /L.Xpdg731x"
+result: "9c1a2730fdb70afe82346f066f1c46550f73d1129c84ae1b7b3bb67e"
+
+[172]
+method: sha-224
+way: to
+text: "xbW9q+L>\"C=7'@F6Ul?Y5ElyYE~0e9(E77c9Nxl\\.aa+QX,n+PP/o*S<PRUYK^Ekx"
+result: "999db160ef22e6c59c93d59852dff4edbe49bc5ba0d231392b33f721"
+
+[173]
+method: sha-224
+way: to
+text: "xcT\\K81CV>[d(HH;FC-=S\"9wN|Vcn>oZXawPGDK- ?]ZN\\lR11.$)}t]I|r{X.<?\\_j2J7GPJTc}6}>VB=C%k+yYzK$]D,'7=#;/\"1~*l27k6vx"
+result: "2360833980cb9b2bcd854dc469b445448c0a66fad54b21970522f7c5"
+
+[174]
+method: sha-224
+way: to
+text: "xrYd9J18;qj*4Eh`_W -'@[/O6]/n;u>NeuV?&?)!\\@0^,)k_Z]U@deV#,r7c$VX~EtIc\\{ uWj4I[<e:W'`;GU$zpJ/l}8FU){#X;~>}2gJ?sKx"
+result: "7d6b608b52724de6da798c87f100dfa87aa8eba80b1e973d1585061a"
+
+[175]
+method: sha-224
+way: to
+text: "xJ|h; jK;L!{,W\\66*s`\\KhF`d?vGLI/mcGhY.9,,0}.;fsD :tM]$R:Ze#58j1es5gMnwV^x*G+`+)v?4>gQrJeK'cPxfB'>[!KwYAE\\x_]<s }x"
+result: "73127204c5053c547986128c77c99b040159ae69516cacf2c16ec587"
+
+[176]
+method: sha-224
+way: to
+text: "x3W8Ou/`*H>-#0W>+C5['A%tTtI$_x>tZP!-KvZf.vrSno}Ae~'0X!<l?_#2#LnHd mx?x&!nT>$G*?4w-9+R'2&Jb2<L adx6`u;UI  X6-gtmfSMa08lx"
+result: "cc19a221229ad14605051c919b149396e79d970bff1658c8cc83dbf5"
+
+[177]
+method: sha-224
+way: to
+text: "x\"6F:;~ZKF]o=*1q>NdZ>&Daj_Iby&~5h:E' \"E6wi;^~jP04ccyfa,zjfAlGe.`\\/8F]zc\"cUt('QJ93RAV(1@#^x]XS;6E8}#g$ISJ2y@.c/aA?^|O;xyx"
+result: "d1e18d7027933426150fd6f38034b6977579a8a34dca85d5886732a2"
+
+[178]
+method: sha-224
+way: to
+text: "xwwswY/f?&o)\"t8x:$l[Tnki}F>|I*8dpIB{)MXFv*ew[C$iIZj:FVo(dc{CRg,L]PC~K4~RX9HOM~0g-Ur?q*)D@^q1O7GoJe?B\"Wj0n=Y!;b>);Y+I#g:@~HTlGDx"
+result: "07f85df0e6b882eb0c8a5970e7df5dbf58ce55d5cf5faee1ebf2ece3"
+
+[179]
+method: sha-224
+way: to
+text: "xb5nz%A+yYdE{%'5C|nu6K_.eY*!=,B09ta<Ta-X\\nr0u[Za3Wys*Y6qec<k,M5Fr?v,-uP9d.*?PCOYybQ80|')/guCf{=_K?K86>Ka4[On+R04#!;>k`$:=U;0ea/x"
+result: "eb21dbd80c5c3781e48edab6f2de0ffe941916a7174ad932e4b88c23"
+
+[180]
+method: sha-224
+way: to
+text: "x)Ijp*g~F,??=0)/qXJ;tF_]=Hun3C\"$|e_+?Knn[?te2[C1Ks)GP\\:9:wk;zt+LhG5Z20\\v&?~\"C9F?3;+gG^GznQ</;q-'\"$T9.{k+*W-5HK}YJj{# V{Tp_c82=Scx"
+result: "fc793ee529f6dc6bf3fada6a0d5855b66dd0455d71853aec0df65db6"
+
+[181]
+method: sha-224
+way: to
+text: "xbTMc+C!i~dkxg1Ec(}w0^U/t-6-wLMDLet\\$  )/z{,2oIyQ`32zV4`bK?yja]R\\Ct.bB'\"'8n7.KHdTD/lJ<)R^b}D]r\"r-#`(K2@L,#4y 8Id-~@Ho__?3ZFswZ4i(!?7eCMdyAD1RYs=5\\nxUC,WLC4?Jg@PJF;G9S6.Z+6B:FCmOB}*MSg[lt62Yrva]5(w^D!v+lj)E+Y-_?_UO/jIs|\"G:kWbmaGJp(pgKH|qrW`mE\\v ,h^f5|UW~x"
+result: "f405e91bfd2d54f7aac6b860a40e5d17f9343e292309d8bc053cf1b2"
+
+[182]
+method: sha-256
+way: to
+text: "x"
+result: "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+
+[183]
+method: sha-256
+way: to
+text: "xKx"
+result: "0567a22bcabfd8549c3f91aa2ab540e1b1f7abe881a4c94fc6fd7f41ef9c3f9f"
+
+[184]
+method: sha-256
+way: to
+text: "x:xx"
+result: "c112135eba78e245328a56708479ce9e120785dcb0365df2ea5d6fb4afe3c4b9"
+
+[185]
+method: sha-256
+way: to
+text: "x:I'_[x"
+result: "12b0f26974069edac56cebbf958066c617f4836c34607eaa9731d8088f2d0a62"
+
+[186]
+method: sha-256
+way: to
+text: "xpW?@e x"
+result: "c93f3f4f68bcb975d81bbfe395bdb863f85152f94c1dce72fe79c22e8aae618d"
+
+[187]
+method: sha-256
+way: to
+text: "xx2q7a4]`z([.Ox"
+result: "74d3754678dd8b5e6eb82d72054d47a1e8282d046a015e0caec0731d2c528492"
+
+[188]
+method: sha-256
+way: to
+text: "x}Cgx+N${3ltj6+x"
+result: "c62f02eb7d0ba4da260bab30d1750bf9ad8da95d1e3c8feaf4f0caf58a6853eb"
+
+[189]
+method: sha-256
+way: to
+text: "xDXRw(lnY>bA.=EAx"
+result: "fe324b7e37e66a1f77fafffb28c7a366f7d20fd788038efd351b3e75c5d773d2"
+
+[190]
+method: sha-256
+way: to
+text: "x*OswY8(~]c@Q/L39^kMRn$6L;vT5?x"
+result: "2c60f63742bc3c151e775b1571500660dd3c5ffcb7f7278070540cf7543f072d"
+
+[191]
+method: sha-256
+way: to
+text: "xS7x;e)f0UTI-@2F:!J,u3p?NN:-UMEx"
+result: "f2222890361279e8a9a9c358e6eef992fa313c1e936cc60e8f321733438c858a"
+
+[192]
+method: sha-256
+way: to
+text: "x%VF,l`v`#wYQh!CfS_+vq)^6R(y[.Y6x"
+result: "8c0fcf0090df9c167826e22151c9e2dd63e9adf192d8a8a7620934a46e9e5155"
+
+[193]
+method: sha-256
+way: to
+text: "xou7aih;dVvtq,2 $/5=#bmMv?_D@T'J-Vk]Ath'(tq,~,j7JWx7#Px"
+result: "399d2d4b9dc5513507b48c9e60491749d2ecb21ec5478474183cb699fe91a111"
+
+[194]
+method: sha-256
+way: to
+text: "x4@WMT&w'_v|y5McA{H%`)\"kD4jC`/ps.4QO>8L5I!M>N>t~rUd?-/2x"
+result: "b54550294fad6ab375cc8b2bda3a32d4d9033cfc38603ea75a1235dc24dfdf68"
+
+[195]
+method: sha-256
+way: to
+text: "x4[lC`LoF.l0Z,zRgPU!%B@l:Kp^5JE91DekX^}um,s~\\_+:7Wp'g<9)x"
+result: "a98e574409267ac6bf4c7fee7c26492a5a4016de792fa273d13fb95e5c58fb78"
+
+[196]
+method: sha-256
+way: to
+text: "x|xMW!_Gw!6+@NTYJ2B$yxJ/!?IxyKj\\3bO*o)v>,=G9#]:,k|BGq\\AD >*Y(ex"
+result: "3fefff01dd47bf1ebad0d0fc857dfce5477614fef28dbecd81615b53c7333d20"
+
+[197]
+method: sha-256
+way: to
+text: "xbe<<z8?,0Mi-VkFFGG6>jRI#%cG_2a7wU-A#WLs&oUXo\\h7zo^;!S76\\\\M_LNLx"
+result: "ac463e73177a8762b1ff27d53bb586d3f0cecb0aad772ccd30dde5c77687d25a"
+
+[198]
+method: sha-256
+way: to
+text: "x/Dcxoo/Bmz\\#HegF>}'&5[D!lez|;snaEw:S&z+yseOu\"Lh47,uayr?%NI*:58|x"
+result: "ae5870fee56693d760e1e2cd0489068dd68e7bdd9ee7c0474bfbb38247eb0438"
+
+[199]
+method: sha-256
+way: to
+text: "xlT92j8G\\Rb>F^9#i_Im5zx#Lcil;1.}H~]*RS&{dwRSXT@{^%$6d?#4)kxF6P8?oyfZn3AlW]tW@W9>ul?N}hS1$3($~WYB]dCK=v?%/  7zkx"
+result: "9585a3a5bf32a9d4c54f838919812c50561c294ea5be7775c5bb3dc078794f1b"
+
+[200]
+method: sha-256
+way: to
+text: "xog/h\\*=;:h.u*.Ossvy{Rf.\"PQ!E?\"bym+L-lG[rt:~4lQ,Q&6.,G\\joCeel9{#APoq)+g?X7ReA-z71)bEJ\"E,ffK9)8sf7/WsA<!a4rY2Oy x"
+result: "20d714142d42bf5fc449451e530c1a19461c107d747bce9d5c648d35c026dcdb"
+
+[201]
+method: sha-256
+way: to
+text: "x;YXDk!)/w 9QhB;&^[&{hn2'mfwE\"KT,dgu-fZB[f-d4;;4\"p|d[XS#NpcS+aM)!_RHIk'zk[,i.)Y\"XU{d.@m) %I5(.(8NN)xG+d|OB<hc*2<x"
+result: "b379926a9ed0aa3e2126410b54222f33dd8b0ce046c511b14b7db49d9e43a953"
+
+[202]
+method: sha-256
+way: to
+text: "x{!%ohtL3b=P/^AVNhOs^>zSipE#@50oTO=USHZGzoZZi#=t52,j;4im:d.ggQn=,vX,:RDTOJ!sOV+hU<D%Q_-.7%l49n#w*ah=w[lKQMy>zq-UsG8(Ifx"
+result: "c017341053984d0f822996572f8b822e8785e28323a9e3311acf262ff7ef0f84"
+
+[203]
+method: sha-256
+way: to
+text: "xSgyPips7tf|f%Xb2eZT!s{Us+~[\"4;?`Xn[$48pr t!j *rUjy2\"};6l^I{\"DQQ$Kw 0k\"_]rq:\"XL|\":TPPGlh`D0:;\\pWW2!yTmdxE -EvSDI<ns<jx4x"
+result: "7156d7322670201e3364cc6baf531eca91c3c9a71ee10dddf7784baa3d0d2bfe"
+
+[204]
+method: sha-256
+way: to
+text: "x-`<_R#w\"-e)@OwG.z$X|OfTx(0;97{1T!U!w4juE0eSX>*7OoiS29\\;HBt4~Z0{cwOOt+~^y>^9O~H`3~AxUUK|D>\"CMw0}~0Qhktl0eX,P9*W:n;\"kL6 0#ua@d[x"
+result: "8181c0890605044746ac6eab5f4b979f0db06105827d14c901333d5ce13db394"
+
+[205]
+method: sha-256
+way: to
+text: "x[Xy>37nM~Q)?TmILt8zag_]B0=Q8#?Ke>g=\\6o=K%<>eo'!dWY*%MO+KecTe9Rznr^)VCm'7u|UB;bA`$,4>/rd4LVMY}8tk k}!P2,a=.JzaOBdkDl:##1?FuopnNx"
+result: "5bf7ba1f2d85432aa53e6fd9b6c2ff0dddd85d5099a05be7e269cf575958c64a"
+
+[206]
+method: sha-256
+way: to
+text: "xO3!:37L;bZ<8uRYH(9lR53P|lbQUF?D\"'@'~mz$)]z=f)4+`1@#l<KB%RSys;+B~Qk(Biu)c\" SVQe?@!5rqA^6p3QDg{tyyq>`<}%9uj0Kg_86?v4|/2VXgi\\PZscbx"
+result: "4bd105bafd8c715da4c174cbaf2bf5ab2be0ab9cec79f819c91671f473eee005"
+
+[207]
+method: sha-256
+way: to
+text: "x%`1ojO~[fp@0>QpnHe?oYSN+4oysA&sSZ#%dkH\\^?zUWz96 B+rYQ.nY,V?+' aB6;*@lOw'GU|5v|jA1,_rVl!j,Xx-qBhg$;1d2c8Ks?OcNgOsG6WP5 um/\\(Ptgj[(=d;5l9#w0j.rSUx:oB_r7y[kqjs9Wh=V(zkT@DjWPs6.h[|tj!vTGp`@ +>/O+i&[hf.MO=z`#usSOuNalX0;9c#388:.o+hrUl^_zFXR&)RxBw1+<D;;lho#{~x"
+result: "7555f6a9f913f044ba47f2d2ccc16925d365a24147d88dbab6b0da5fbe76bf1d"
+
+[208]
+method: sha-384
+way: to
+text: "x"
+result: "d752c2c51fba0e29aa190570a9d4253e44077a058d3297fa3a5630d5bd012622f97c28acaed313b5c83bb990caa7da85"
+
+[209]
+method: sha-384
+way: to
+text: "x>x"
+result: "0d710a22c9e56416fbd4760eba4151e1934fd8810fa2af4527f078de2cf4abc550d41a412b3f7900b2d4d6e53fed5984"
+
+[210]
+method: sha-384
+way: to
+text: "xdTx"
+result: "bdfefa148e3a261186fe6a8b6d34fbe225238388dd61dd135a92f6439f5a3e0b44c4486682162547ea879e6de7d55940"
+
+[211]
+method: sha-384
+way: to
+text: "x^9YOJx"
+result: "3404e3314bfff5aa2678975eb71c50cbd9219fbb5f8c6e3831072ed8bd350bb7da657e9e94223daaf1ece612d4d7578a"
+
+[212]
+method: sha-384
+way: to
+text: "x<z/L]rx"
+result: "521f45c860590f98e8cf58babb145e45d686eb9880de6923d6d6d56cf83feb04f9fa15bf4f08a98dd3d5700421cb36a1"
+
+[213]
+method: sha-384
+way: to
+text: "xuie6V8|Q2Wd#$x"
+result: "22ca6791a6a7dabb06fb5c5c6897cf252642373f1253d84b569f23745abc1a79393e4421472f2994cf1674d60ef71a72"
+
+[214]
+method: sha-384
+way: to
+text: "xj,j1k|v)ah<:j?x"
+result: "d78a775f85a6fec78128151b791f28aef57488c3e60a011168406ad661781413fb625940517bc0f9db9d407a4529d020"
+
+[215]
+method: sha-384
+way: to
+text: "xC:yt)(BavuGN'jZx"
+result: "585fa7be40534d93ef582a9621bda6351764e2ff559bc841e812ecf48bdbc082e303355cf5efbbd31e5db8b4e976b0f2"
+
+[216]
+method: sha-384
+way: to
+text: "xHDgAau5K{#:+v5Ir&MieR>,y9pBdxx"
+result: "422ddcce3c2de2143ac7a9fd20457c136f7c1b191f1a6fb1483d76407230f438250447002d0a278b5f2517d90e40f16d"
+
+[217]
+method: sha-384
+way: to
+text: "xa$!#XHHck`Nf$dmh2{h4M2YQ4d[,\\fx"
+result: "96184cf61f8865343874eeb6bfcde7d3211472500f5033a630b50289d2b074e11d745a16f2f8034de092adf7ba0f8b60"
+
+[218]
+method: sha-384
+way: to
+text: "xgWH#PRF}')F fg\\t{}6M{K,){i!VDLWx"
+result: "5fd76eb8f8b7fd3bfca1d6c1a54a82333a8d19141fbcf142de9dbe27814673655ad9211ddcb33ff0cb71124c39161ae0"
+
+[219]
+method: sha-384
+way: to
+text: "x,vpBT80b*%1z'@<3EL3(0{:Ks.4S9dmH0Z_lZ~sD3QP(yQ@xrd`OWx"
+result: "3a0e6da797120e2f4d5ef2ac879d7631e9a3befd561980e64af01ef01f09eaf070655f81e49c0cc8ca2f2c93fb24693f"
+
+[220]
+method: sha-384
+way: to
+text: "x*OgMl5f5I/N /BH:ox/X[zY<xH#)p}wkF3>Q5K>CA<tB\\tG=Ytn|nOx"
+result: "8537212372a1a426fc2dc99bcbe3149622953a78cc47779400b4bf408219ba4b0085c8c31c0aa599da7f27e42391010a"
+
+[221]
+method: sha-384
+way: to
+text: "x-PiS(H<,jL<Jw=&.6q.wf%Bg2,{xl({xC}=ooB?r6Xs!;G(R0!vYl9.x"
+result: "9daed447f3c2ec4ae34dd2ce294616b10362d52bcf37b7c20c8d0ce8d01c16cf9e6cba042881f5139ab93fb48fb8ec2c"
+
+[222]
+method: sha-384
+way: to
+text: "x?~/b,9`@d+ +cnKJc\\iFKdyIxBnw@?)X*'Wqd,sd81f6Q0nY:^qFnR3/[MS'(x"
+result: "e442cac49dcb462d2f7624e6e133cc1ce0f3edd4b50a1e8a28d2279e0f89aff27eb99114e6a19a237dcce2cccb8339e8"
+
+[223]
+method: sha-384
+way: to
+text: "xEJLg/m.W@T6>H6AZSr=l5L\",27z8$ `;3|b.3UR\"C!WaC(qbC3p}.Q\"aT=DI-6x"
+result: "2ff497062985a1de7288872876375c035ef853cc4911e81c3f7c0ec4ad54e1b4dd840ad48b8c82a4e1cb766fc44b9741"
+
+[224]
+method: sha-384
+way: to
+text: "xoB'|=}}!%6jG 0BNkhXz+bcA$6-c+>NxAn# }LJ]>EX@vL]%;&34cWsN!vyEa Vx"
+result: "61fe9ba1a201959ad2fa1bc08b5b5eb55ad8c5e019b92a09c9a311e38a291d760f3bd91e8f9e6549dd6a117a79882d91"
+
+[225]
+method: sha-384
+way: to
+text: "xi)>5nS._!04Dnxsll]8SNU%!3Ble-YeHIKG J+z<~e9C)$TQ\\*5FjrGeuK^FiIA? rD`nw~m-q}!P\"%:f^D1]8X< V7R|{Z95 }PO2oiW02Krx"
+result: "fde377a7e9a4612c2d5ebc933b31c70408c4281ea6d50965a250c1b169bc237e58dde56af6d16db67ec046590a7a15f7"
+
+[226]
+method: sha-384
+way: to
+text: "x]U4<%Y~jz~R?+=+]8b9}(>;4yUVmS<[(rOtxo'V_yvAc,B;!atwshwv>yYZcuFtse{n8G]GLex~d*<$NIxl~D@w=]h\\uamhtE[\\FKY3H^aI;e<x"
+result: "1843626577e74f8a2e9996bbbbc707abddcbd2681d28c5a94ffc12da41fab624e84d399a125082c86fa7373b3efb3f1b"
+
+[227]
+method: sha-384
+way: to
+text: "x_p8NW<^UC&z`H{4z^~G!2rP\"_*Gex8y hI5'is^?CtJ9CgrD>\\f}2jLQ5['hd,);CW8%2}$=JbBk$nl|' Y}VwH[sls5)G.\" Y}RSs6w7cP&2Orx"
+result: "aef633c51c430dc8faf9d420cf896c5ae2dc47cfdacaed95f234c613c194242c90ac60a371c2817efdad8500c208e940"
+
+[228]
+method: sha-384
+way: to
+text: "xJ}.y~NVLaQQd^IWeJ};{Y2z-uZxI9j<AXTz(jV_(Cw7~<a_~bdGE<ilrVI.|~g\\s2xsjCd;n@+KDop>Igrz(,_ut!fO+EHcYop6tGMI~k<;c-~G+`v|H-x"
+result: "364b2243b617fd18f872cf7f4477946b7727b85026fb4b4ba7e971279b7af8a31539affd1325bc7d56a01f9b02cc5079"
+
+[229]
+method: sha-384
+way: to
+text: "x:NH&M%o`/Jh$A~,BZs&{G+5\"*{?-T1Q/h]R\\yac'HMA`)0\\Vg^j\")|!sgTC(@Fhzn]Vy>8]]Ca?b@b+$?j(,/Y<GlD/TpV:aN-&Lsam#c?+%]58qZH!~:(x"
+result: "6183b44c8807fb6b5b24ab4333327b4999d7e3d3ce4e4cd40d76a25eb0b8cb0c38f4b03c97659343da6363b41f42d6a8"
+
+[230]
+method: sha-384
+way: to
+text: "x\"5<lkG0rs>3=AVp&/+MWy]+]YZ,H/IYpyvcxOtIJ2>(m[`+l.(.9Hy?NEE?<X9zi591J@<:([ Zp2bG7_-WpUSAVE?m\\-1-d`^/\"AtQ}:<k\"x%2u,qT+a5Ra.y;P[x"
+result: "8c2b20b872df40d0d7e4abd2bed568fd56832ea963b74f089a38e54ecfd6d28c71a0d3879d6b0d13f7e1f812a4ed20dc"
+
+[231]
+method: sha-384
+way: to
+text: "xO6oxmfi`LoG5qkbD1{mxI<~*5h|\\g\"VuvX/ pyV;]fZ'a:&<\\\\1hl'azy]T|),_)N\\2#h[K)[:@G@E+j2q9qvhaVah`yFV1#: \\u$v_S&0ijZupn-q;6'gB\\@FnDO8x"
+result: "ee9b97ffb5404ae84341d2df6883f648d9a19aa7d5648613ef5148af4f76c44cb01a8264cb3933505c4ff346fffb2730"
+
+[232]
+method: sha-384
+way: to
+text: "xC?R;|cjw^&qG!kmSY~P`l>FkJg>|0wSm$,N|u#&z+yTmHYX}E{>foMvVjfoJ$}1j#r>T|eMBwD^Kgsa_$'O1UOhfBl7hDi=5rt<q$S40A\"Q0D+qV&Xod7Tk(b>]D*l1x"
+result: "467a0041037c48395dd6779eebcf827a23918f40a41d1cabf9de84dcc4a090e19bd756c9c670627dad9d13b9a15ac732"
+
+[233]
+method: sha-384
+way: to
+text: "x`4bO~L+|_o~21eNYP*7HrX&fJ# jquqMl_+CWLvDYB y.j-w8V\\\\F|BmP77m<0W,,f}8DfRp$rO[EBY,?srW_S~Y0)MD)W;?dJ.|XuHQK,_wJDv&IY|mvtcp0>Mk<|k:Y}Qnj36kP3(i<2xL>}L*#?Gv`Svh#XVjr7-8(|7WH(j]+<8|KoFZRV%yGR9(\"6Yav4}|ZG>[-*mc25Exw`PBJkmY_+-Z#uYAwRF^x2{JI)'wwQ?e0/'m@`XSi*':x"
+result: "ed50c7ec36b9678b888829eb4a7bfb49d6d045934f9272e9b063565ac02ac7df6bab332b4d0a99359bf52528295dfc73"
+
+[234]
+method: sha-512
+way: to
+text: "x"
+result: "a4abd4448c49562d828115d13a1fccea927f52b4d5459297f8b43e42da89238bc13626e43dcb38ddb082488927ec904fb42057443983e88585179d50551afe62"
+
+[235]
+method: sha-512
+way: to
+text: "xxx"
+result: "9057ff1aa9509b2a0af624d687461d2bbeb07e2f37d953b1ce4a9dc921a7f19c45dc35d7c5363b373792add57d0d7dc41596e1c585d6ef7844cdf8ae87af443f"
+
+[236]
+method: sha-512
+way: to
+text: "xf x"
+result: "1cd5d36caac98befcf4ea6f97b914e1f37d5c2a040dd714037001b2ac8dd4175368b8b4211a36c724614d18d09cabc780a7e3ddedd19071175d7724781dd841c"
+
+[237]
+method: sha-512
+way: to
+text: "xkv,80x"
+result: "4aa90e9cf1858511b7c5f1a534d23b184561154293e40503f014a7d0433e5ba496b544ccd5251b103771de0e3b4460d6e98850df17e1fa465c0dffc981184f06"
+
+[238]
+method: sha-512
+way: to
+text: "xL(@qI>x"
+result: "baac0546d1c2a13d1ca4a297689334aa35130a6c3ec9321a706274c498674fe7b6a61a39403a0c3a7e331829d2088e4a67c0b18519e5cbf7e10079933f95417b"
+
+[239]
+method: sha-512
+way: to
+text: "x6[VAug~o$iK`&x"
+result: "f28f2e5fdab92f9955974526cadad5d7fdd40abdcd94d0e3b78a02f4626d072841c82caeb00bfb5638ad96b3b1c178b5d5bc3a42e71fc9ab3618f584b5d868a7"
+
+[240]
+method: sha-512
+way: to
+text: "x//h@ QzT,iYLCdx"
+result: "f17777cdb823b41d4a3372d7e10bf824438c59cb8e8d8c05900fcf013922fa7f08fbe8be980b064029761206e5359812128b6c4efae885a40e5d98e06ba9b91b"
+
+[241]
+method: sha-512
+way: to
+text: "xJyG5+\\?d:SZ6pOQx"
+result: "26e47bb4aa2d193ade8759fa02e8fd0d02fa5bc21b2dacef7db5ed443dd473d5f35aac678da650f3c9c1bed6711290a6e416e5176b83c77f6263e3c407734a70"
+
+[242]
+method: sha-512
+way: to
+text: "xpC&`N\" wQ!}ko;'9C=a=O>5).J5:}x"
+result: "3cb601da4c32b0790015849568a6571033b5760fabda168484ff303ac87f413ec42e2175c7817539ba6dd0194d79e7e0ab236209646106c355a668b7f655b44b"
+
+[243]
+method: sha-512
+way: to
+text: "x<8VII,7dtWoT@Bl&d'IrR}ki?fD^3ix"
+result: "254478ce45229009d71d7148a55f939cbed95e52bbfcb35ab5606850dde7efe5f10ae1976e05bbaad3dfcb4db0e0156a9ecdc4ba0e93a1cfb7786c1d0921ece8"
+
+[244]
+method: sha-512
+way: to
+text: "xjj}\\7D{=/rGd d[[Eb0v.v$k1K4!2n^x"
+result: "d66c25057f4eb1a569786f1ed17fba9ee7cfd133113df114c3fb59240db1e473f3a8ac73a9694e5006e8b3f886a7c4228e62e3dd8b6e9285f350e2df66d6f7c8"
+
+[245]
+method: sha-512
+way: to
+text: "xr=QSCyKkb/5%K@(PZ Dh5Gr\\{Zxj29!ldAFVpI.BFgs~Jep\\9n,0(x"
+result: "22461091ea1a2f1e9ba2608df23b2f9d5e4ce98e7152b3a11aaf97b05691a9ed4950c17e7ee5fd521e4a0a3e0ebcf7775dd0df33fe2ed625f3055ffc6e6e3380"
+
+[246]
+method: sha-512
+way: to
+text: "x4T#Vd;;eH;V7.\\APor'tk7VI~6Me{6JmT&Gxw7f$:p+WD*yGO_;Gs;x"
+result: "c95a32676fb8a37f7ff322594a898afb16fc15243167133669a39e68982243bce5545282a14e864b1285fa184b88d2793a7a39b2b087e5b51452575c14f96c47"
+
+[247]
+method: sha-512
+way: to
+text: "x_> !j.z;c$bj>?3.{0G(:b^8['x/%bU+)\"4Dip~AE8bQ#7j;y*p^}H,x"
+result: "06ab6136987ff4a53c34a355e9a295bc8a0773f48821052b04c2d81be99d6310b05262dbeec9c96e1224f3d0ad64fd27c0f8310c1afc37fc404b331b669afb21"
+
+[248]
+method: sha-512
+way: to
+text: "x:A~#-(t}RS9s|N8WTV3*1QDf1l?mXk;n!5Y1X`D+V, OE@+\\/(+]Wn\\R(P},Tx"
+result: "8e344756580fe21f8abe764495f1a324194368d3b8ae4da4564ead3059976da133a7d6b9db06879abf05d4a76e5348572e370de765b810d1032e3b1a92435edd"
+
+[249]
+method: sha-512
+way: to
+text: "xUZglTk1+\"i^aYdR\"4{-MYaVr)$qUdwVz;K*AnW4^TNQv.`mFtp<|!wrU3bw`Znx"
+result: "00927aed8eb8cb06345d0e931e9e4da8f31a783c2119639c550a498f45cba80710b9974f27ecd5b4674c7231e89dadc35b4fd9a7a911a890b3078ca439c15973"
+
+[250]
+method: sha-512
+way: to
+text: "x}v:{M@LWWux2*FS.4oESa6-px8un3-/nL5 ROs'qCv46ZA*fW{$YTE2N/@USs[ex"
+result: "9d48fc2e15f5b5628f1437c7c0f6a9486960bae8b90e6152d04cadc52cb2abc253cd0f4b60711f837f152b936a0cd4be00aefd93381b092b8503ee376a23569d"
+
+[251]
+method: sha-512
+way: to
+text: "x\\d?}/i3\"\".N-bc&#aG70'L3JsST>@B}S V|KJ#K']j[]i!m!aenaI-.j=n;;X=_X%pn2Zd=oWPQkP.E[k-WUom&#&n9bR$2GiH[PI|$DD_KTsx"
+result: "92c5d45c1a8cb7f47e529454ecb4bcf1bcc179545e2a200a36bd35fe61abc465fc67dbdc82a20c6a0b916450f6e61d3c989234ddf7ef17f882e6a264a359a316"
+
+[252]
+method: sha-512
+way: to
+text: "xG>4C&]X'L@XK?k~sS_E({V)Y`)O83N'E1X&c/'@i\"v,$,RgPU+T/YVg\"+.Bo[fWfTch^!><w%T`gG5Im$z!6GC}NfL*pKei.?CvoyYx@O;PZ(/x"
+result: "1767640ab4bf3ca3c7bbd32bb689479379bdbd5c960d8ddc831eed67fa5dab8ed96e9a5c8cdd460bd666b6ec1e5cce0b9d095f1bbbdf8abf86a3faba0605682d"
+
+[253]
+method: sha-512
+way: to
+text: "x$SNxS(_v2kt@Sd[UGP<AmQliNLWqNkb|;[*!8 aw~?V`V\"=\\w'LQlXo>oE#4-R%N5,X{u]*ug$G5Ga{Cf2@-|Yu944sCP~S,1gVm0lYT|4Pbyk-x"
+result: "fa8cf6fbdcf61b1ef5a2d1e433e9cc1b7d02e44ee615190e79d2ea81f2bf118b2a2784134ba3143d234de1f6d3c7da18c337f310f993f91bccff6eec29db072a"
+
+[254]
+method: sha-512
+way: to
+text: "xg6T6{}Hih..WMzREFCJ!Wlj&zWj9z/|bIacE_[KclXRz'l?*|iw\"\\iNP~)LH `CciZM={+OV[o'fyO|#f)GNv^arzHeejo/u-+V+FP( vwCq9c.GAt\"8qx"
+result: "75cf8fa936576bf58064a4c18308bde69d1f1f8dce2bf21f93e2a99548bcca4babc8729cabe1ada2fbb99521b6f4d2b11cf14c69ce8950e8656d5a3a30b508d2"
+
+[255]
+method: sha-512
+way: to
+text: "x$2[SS}r_scxJDH]CX[Gbd3V!vVPz}gD*4cQZ`cC=,eH46CxS%r_p(I2R=O2$_3H->L<v6|$OhqE&IlzsUr\"U'?h-Q\\)\\d\\4mAN!#6!+'?IaG*!twiqGPh]x"
+result: "f642a154edb6ebaf505269081e822c52d2461833691d47423598770e05b61d5c4e4d2e75036ca60341d1b4990321bc1d5366ab974d6945d14e8900ef11182158"
+
+[256]
+method: sha-512
+way: to
+text: "xTG~OFa_ t(,N4,wMfO[DJL9\"%kfr,(11>V({?=f\"bDj*yF3&Q0$}Wu\\t^B h3-wm/HDf2aAwE5*W{DN`y,jzR=?Ijkn?JH6VCAyfA=:QWMf+!Bs1dOP?=d#LMSWllx"
+result: "96549dfb611ca996f19b4b68aa075495c4174fb2a9fa0e39eb60fd2099a4c3c40c334d7eee1db97ebbf6935f1b699286a28a0813fc9bbade302ac9e6a634ca09"
+
+[257]
+method: sha-512
+way: to
+text: "x:Ro4RIh;<V\"HCx,%)Wvhx?T6IwBMGn|FF}0%o_?bt/ayLF&.b3M!}o-;Nh8?my'\"MHcJp_h& ~oW%.zxC\":?#]2!=*KBOp7}*zILd94~sJLX/7MtKsk1q_T%7Z*'yqx"
+result: "6a1daedf93b7aec9466fa5013ef5aeb2842c8ee54aa96f1bfd1c293412f79fbdc68e1a3d1bb2ae7347b77e64b4ba3758c9ad7298d349c3f77f5decd707ae3967"
+
+[258]
+method: sha-512
+way: to
+text: "x2EfM]jP@o1Nxp$aXdloqH~S&[=v|`rn~UcocClx{Q>Ld*ay'i?5_78plRm8H2xXUi-V|DuM|MV|LO'yI2G6T!OUi2?6~fY)MFOfPG4=8zwV,t?uZakowOJTw>aug0e1x"
+result: "33faf727dee71b45a308556b4694eb1b890ff66256bbcc227c884e3471391afe9e19183dbe8fb52a6c4dc2716f41609d6ee29f9472cdf7ffb83b097d1ac9f152"
+
+[259]
+method: sha-512
+way: to
+text: "xJY^2X2C]DF}cbPTlb+#6MW&`%c64}\"f)4QWPL3hJTa(o92 y&WYFpXoi2S%?=_Rv+0qFN}y.^G%qd>83+C(TNA/>sP\"^Y<u[u=#8*lg./XVK/OOp\"Ne4]sc'#@qnMFJ:h1TH>02v*)VR(!N3,:6M_nHuJsHy89B@`bCAK%Y:`EVzD8,c:cudK8hV*O6%#B/K(5?#+T?V*G>c>6:u2cWruK1WR-EnX R'qeZk~,Ib>w8X'D8P5Q[gI|m5\"kF+x"
+result: "0bd02724ec292d6efa6765453dfcab1d943ca1533b23e304a7784e3fcd3a580c8840a1d089d51a247ddd8967a5daa579d6dff8edbc3c7d79668e290436da91e9"
+
+[260]
+method: xxhash64
+way: to
+text: "x"
+result: "5C80C09683041123"
+
+[261]
+method: xxhash64
+way: to
+text: "xEx"
+result: "9A3293B60B5EE417"
+
+[262]
+method: xxhash64
+way: to
+text: "xDmx"
+result: "A5697A201D802FB6"
+
+[263]
+method: xxhash64
+way: to
+text: "xFRIkAx"
+result: "5192696C34CBEE7E"
+
+[264]
+method: xxhash64
+way: to
+text: "x@SvTrzx"
+result: "0D345D5CF133CE26"
+
+[265]
+method: xxhash64
+way: to
+text: "xYCidg!b.;f9icx"
+result: "5E59140216C7D874"
+
+[266]
+method: xxhash64
+way: to
+text: "xs$Q *8]L`4$?idx"
+result: "ECBA44E4AC4154C6"
+
+[267]
+method: xxhash64
+way: to
+text: "x._:gINJr>BVm66|x"
+result: "A1351C5F2B535225"
+
+[268]
+method: xxhash64
+way: to
+text: "xAxW5r!)s/4s:j[\\<br0=D`A!8YA25x"
+result: "DDDE1C4ADC0E1FBD"
+
+[269]
+method: xxhash64
+way: to
+text: "x||MiOVv/2V-$[Un4z-t* `nKCwJx0Ex"
+result: "5782BAEFB0F923EE"
+
+[270]
+method: xxhash64
+way: to
+text: "xCT0Jz@CPth:Ao;x$wDK|&gPr,ZF@o-cx"
+result: "DA06D4A1AD60B2A3"
+
+[271]
+method: xxhash64
+way: to
+text: "x0o;LploH'ACN^?i:ow\"m.\" ?KL6x4;f$Ls:n+8ou\\/Rt/H]6FT<jhx"
+result: "0A972A01FB4E988A"
+
+[272]
+method: xxhash64
+way: to
+text: "x-bB)s9a%mU$$5V_~pn2+#r6Ei6s)PrIf3r0C\\k%t&(;#:`gWuQgvY%x"
+result: "4DC837C688120170"
+
+[273]
+method: xxhash64
+way: to
+text: "xb`8&IzEMXx's0rX5yoPP[oPm^2akRm1 iE7=E t}j3-NpL?x0#?$<!jx"
+result: "6D95E26A008DAC81"
+
+[274]
+method: xxhash64
+way: to
+text: "x.0O{z3]vE0k_/kRVJ6:r(iUSwGbWB3x0kfMODVkj$]sj2Lc\"GWv+_79%,$@3Lx"
+result: "EE9730CFD043BB8B"
+
+[275]
+method: xxhash64
+way: to
+text: "xRcGF>@VIC{Mm%zxe6J*-bZ7#)<3L(Si~n8ZJ4I5aG~?Y[VNZBv))sE>A]1Q|Znx"
+result: "5330EEE6C9D584D1"
+
+[276]
+method: xxhash64
+way: to
+text: "xV1K>Ss:&^LJ2C;b%/A@/'BZna5+@NW(ln$t5[qVlrn5;+LT2w3<=v@139xdj]t(x"
+result: "FA66EC70E1BB4D01"
+
+[277]
+method: xxhash64
+way: to
+text: "xiU7a~O!cnF&H9Guw4=aiL,zz=f]!(-gu1u[og[jpT5it#l\"[ 1zw:Uc&5mx2FW?DQvitYL-x|;d78OZ}Mb+1OhRa,}/%KzA\\:|EQ>0<KQ{)\\|x"
+result: "1876FDE7B31FE81F"
+
+[278]
+method: xxhash64
+way: to
+text: "xtZ,o%ZPZf0crdD)/k#t5xKuQue9lvG-8[&{t|Z}-@K$|j]QOzJwTw/ii).q28A}[5.Em@yf%`9Sf#5Bn//w{5U+YB9{aGubPWW?ni3qH68wo|&x"
+result: "D10ABBFF8A56AF85"
+
+[279]
+method: xxhash64
+way: to
+text: "xTm3{%k(<J3rN 7^f>eHu'4ZyyTHG|:ow,}yi7;\\5=Lt8|/7hJ81k$H.f%Y;,42)+8knf#Lhdvh;\\BT%TI;d1$r.rQ?s =LR*SHJ-d9xw:fo36RIx"
+result: "72BEEE576022C1CC"
+
+[280]
+method: xxhash64
+way: to
+text: "xc?`>*\\+@[zg'0bnXu8^b1A,fnp{x4k2l3R\"{lgBv1 vuOgHxhW7v#ubiw}ZHOrc)XTp0v0t@!{ Xg~uc/vG G;ngOB8 j9:1nW=QFCz]uAc32w1_~D!b]x"
+result: "EFC8F6777747AD13"
+
+[281]
+method: xxhash64
+way: to
+text: "x@H5ll5Rmkg\\aG}q$Dp^JCOd!%,:Yo$|zz:#/9C33]'w8tWD\\[/a\\_wzB x:`C-#;c^zE}Y(Y`,uPYr2t/~e'Mz!p/*?:=y# KfK<CszsXA]Nyz`-}2.j@Ex"
+result: "8ECF6117927DC8C4"
+
+[282]
+method: xxhash64
+way: to
+text: "xU$}?c0 |b:a/0.6_ ?u^eVwX!=poy0mxJt+IB')#8NZxNU$@t\"xO#{>B-u8TJ{v/2'GJUL47{R+$`SWTE;en OSs#mb@t7_-djj=@LaN(y5$\\cq sCdFHQu^ _]|7x"
+result: "453FA4BF8434B6DF"
+
+[283]
+method: xxhash64
+way: to
+text: "xfzo%yGv'Mvn+G522b[0.l0@L=joNu>zqkg?X4\\*#ogk5-|tXB^w'N;>&H;aV#b6^;md5dHVX<pTzOjlKl+*jL{u6gJi'K2M[/LxR8 .\\w]Q~GIgl!r6Z[so%\\Ns<\"xx"
+result: "91C81D2C25F36BCD"
+
+[284]
+method: xxhash64
+way: to
+text: "xK0cp^\"88]6f&#R}PS]X`=g|j0d?E)4f~9|2,)OxaYnCa8E:XiM|H.Ke95kVQ{{(\\%>4)I!$@\"K\\:89oS%-;'fG 3)IW?sF\\Fb]&I|sh}@?{]QMAXUb%H!Z_P$cx7:|sx"
+result: "AF06A33C89F5E96B"
+
+[285]
+method: xxhash64
+way: to
+text: "x_7~uJ+1wx+3lNuydc'=_w#s*5kj-A[UlrVHBK0.XdPy^4WUQ[e|N7=8Op}K)[<c0OZvffbAwnldT?G+D00=M<E7n%&tD>c6-f0sfl(-!*V0hZcFgI/'dsn/[6IYEyqKGST]zQMX,O%CN8Fveu3pW $ 4^%-hTG6,r'x5s=S]r}=^2/Cb6\"k$W)**Ad[VGq,H\\AVhb{{:q)&Fu6t:n!CV~ z).'US0Qs$=I0M0!~tjY(iK)F4a5AAceuT3J@?x"
+result: "A4720525CB69A22D"
+
+[286]
+method: siphash
+way: to
+key: "xR{_w^i$$K&|]}Tx"
+text: "x"
+result: "493b6be372143513"
+
+[287]
+method: siphash
+way: to
+key: "xY9V.lYE~GdTE.zx"
+text: "x)x"
+result: "cf3ff62247f78e06"
+
+[288]
+method: siphash
+way: to
+key: "xaz^%:7G2_S\"aIYx"
+text: "x &x"
+result: "884214225c8bbfe1"
+
+[289]
+method: siphash
+way: to
+key: "xcP{&L0~,JdFxR}x"
+text: "x!2RGqx"
+result: "64c60d002f003516"
+
+[290]
+method: siphash
+way: to
+key: "x4:H&G6]D?h@twJx"
+text: "xlhm5{kx"
+result: "21b80b5764789ded"
+
+[291]
+method: siphash
+way: to
+key: "xQ\\<i`;G\"[9Up+Zx"
+text: "xL1zHvs^\\6oQ[Tx"
+result: "cc29b30fe7968106"
+
+[292]
+method: siphash
+way: to
+key: "xNot4va%CC)N#_Gx"
+text: "x310.X?g.$=eY\\;x"
+result: "337d88ca08ae251d"
+
+[293]
+method: siphash
+way: to
+key: "x6Tl#;?( S1k2qMx"
+text: "xjms3*SwP>EOoQO-x"
+result: "ed88b0ff31988658"
+
+[294]
+method: siphash
+way: to
+key: "x(}`&jfhH$?aq(dx"
+text: "xE\"n2eFl3^irgs2~|;{JwS5?ALUL5Jx"
+result: "6976fa1e5ee60286"
+
+[295]
+method: siphash
+way: to
+key: "x#a<_?F(Q@e\"=Dsx"
+text: "xkR)G1<^J=UN43jP4B#~G+Ag&i4\"Q+Cx"
+result: "515fa43e7fc1b868"
+
+[296]
+method: siphash
+way: to
+key: "x4}dp`NrIP2oVr\\x"
+text: "xh2dKuEi)7\\|2<T(e#l-Ox[2c$b9HppNx"
+result: "abbc6cb2ac119eb0"
+
+[297]
+method: siphash
+way: to
+key: "xz!Q:zK{t,F\\Ni7x"
+text: "xlT#_ehQ4{Ae3[B-+1w\\Z?b^]1Gm\\qK{v:}'-&R]pqF6IPw#5(bHC|x"
+result: "a288e89424769af7"
+
+[298]
+method: siphash
+way: to
+key: "xT$2&=u3YKda~ 7x"
+text: "xl1*,2cUCMSKy-B1}m2QfbZ'g (ld02++,mY?m6gVq7Km#ul5[<t*LTx"
+result: "d57b963800e7f55a"
+
+[299]
+method: siphash
+way: to
+key: "xj@1^[}o5M7@~h=x"
+text: "xfQ 50-NB}kswn}NBIDH:7YmS8vhsrSw8R<G{tI${WAc|sg}y_A;\".)@x"
+result: "611cd0e6a7b4627c"
+
+[300]
+method: siphash
+way: to
+key: "xzV/9X:4s9J \"5/x"
+text: "xScp/v|8Su=O\"^`W|y8tB83AvL3\"leeXKNXPq%zC'C.VT*.~8LOq^7@Hc9#,[Yx"
+result: "e56c7fcfdfb5b07b"
+
+[301]
+method: siphash
+way: to
+key: "xEuC/X1J^@V?VT$x"
+text: "xsL<+zwW-HJWm=Z-2zT9';p=anN>so6S3e(5>yhmgMHC0w`@,gjyzkXaQmznx0;x"
+result: "e2d1020cf6ff0532"
+
+[302]
+method: siphash
+way: to
+key: "x}l6>:gedKJ7AL_x"
+text: "x)L\"GfmNyWwzd{@T&rKsta}32b3\"QOsbWD)TxX:Q(l,&4aH@'M6vYjytOqJu.DuSx"
+result: "b7317303d8fc6c5a"
+
+[303]
+method: siphash
+way: to
+key: "xW4{Xo~z43aQt?9x"
+text: "xM=\"e]eyfuX1Hq<xvelqt+S|G5)$&g_8`*G*~S_ %r-v^[,4!vH/=wL*Yb,2}whL\"R(`>I*5A-U9k`[vBa5%Z^8bix8n9FR1KR`RL-nH-.bkQCx"
+result: "422214c96905a967"
+
+[304]
+method: siphash
+way: to
+key: "x}tl,f*gkOzO1)fx"
+text: "xaFS15yfm|(i,7a)=>CubY {tH[HwE&kjleY&FSb;\"VodB^|uNjz#*p@!B`?c<>Ur>p*ra!\\oQP#U6(2T\"]sI']\"AqG'R>~GA3Z_v]JQ(RI}~%Ix"
+result: "458bbabaaf173b38"
+
+[305]
+method: siphash
+way: to
+key: "xwM\"okh.aXTE!iCx"
+text: "xkE_<_MCI/PzSfn6w--WS@B*o5Y14Ro5@!RB\"UKLOv4Waht9Ffd@(|sesr%7jGAMI4*Q$5snw:.A%0p`DZVA>6(B8}hs!\"'ut%Pc Stywg]aTz{ x"
+result: "96f84a9a1a7da55a"
+
+[306]
+method: siphash
+way: to
+key: "x@JIB nG&7Dp-1Kx"
+text: "xeo46Ea^kvM3U7u+\\dLLX(a.5@A;hRa5;1,T=\\9Z@t\\6}otu+q?tI%1JuZC6LDQ:7c71't)PF) #si2\"v]fPYHK<28BkE_fxJ;,]##`!51&/\"Uj*m.EK'/x"
+result: "6ff9f296be34961b"
+
+[307]
+method: siphash
+way: to
+key: "x%FMs8tdn9_z'Udx"
+text: "x/uYDvW1.@}mErIzB!^L[-4YZ.Jsr*:f`RtAgl3LKD?uHR:t>J_{Oy]vw4&s7GpD$21B>&|Vx$PSV1>Z`m%VLsh\\hX#RH=zPp't=Xv~@xc*a;2|,jBc `[bx"
+result: "ba9296ecc4f72bb6"
+
+[308]
+method: siphash
+way: to
+key: "x+(;} 5.n1IXTARx"
+text: "x5G@\\9pg]EvQh0@c&ND/] ]5M}9J!$SN+wT^hOV?UxgVmNi-#+1BuL'))jAvj+9@TQ7]BvcoU~d^7M$*N)jvKB wYOoHJA$OzVF//71e|AVnHK}(\"'=LLF`K9Q&Z{tx"
+result: "a9106dba6e901c27"
+
+[309]
+method: siphash
+way: to
+key: "xj..Ur\\Na!Ek/F3x"
+text: "x{Y$&dV<j7Tv&bLi7dNL~\"6hqs+!3j1e7'vJma.Vv#2Pn#_kvWq\\X*Q$u@:zvAD!?KI8)BX02v%mB?5FJI~GG}lkma+k'XAjW2hV=81t;~+]9y]A(,X#t%hcQmFYS;vx"
+result: "251925de9e00c1af"
+
+[310]
+method: siphash
+way: to
+key: "xveqxcjGH*1%6C<x"
+text: "xKu-Q1}j^s$!n6EJ|h[fF0ezqG{QLuL=i(>m96WA|_c8[|UW~.m5ma9BNrV#Rp'c[0H_VM4tDjM.4'Ngz3d%}ZeHXHUesfch (y=uV;~ELn{Mta/8Zpvy}@BH$MD<[2Ax"
+result: "f259b5ccb1a4f9d1"
+
+[311]
+method: siphash
+way: to
+key: "xaF?=xsGsxMSt/_x"
+text: "x20Rn|^@&:/\\1Q*a,?y#n&AU}ik/WAy\\`q9l{q)d_`c<s6Nc9*eb/+=\"h9Jjje\\[h,\\2#!E'iu^h^O9840-KbprJJ\"Ygi&YyR9^^'C@9HE:,J:Bk,/)59nFZ5jt\"eScJXk6_BR<t8lDzMU):)kb{=VVDQD?n8OePnh#{Dm\\sP:?GC~iYZi%2R:l_ AjOi#H*^S6b\"4U{,iX;j$t:?R<.fpSlIEHlg!!r9P~D@M'HAGl\"L_Hl~R5{[-2UHEu-*x"
+result: "9318192bd7e9b9c6"
+
+[312]
+method: affine
+way: to
+key: "1 27"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Uif hbuf bu 7 jt pqfo, boe opcpez lopxt Kbaa? [~]"
+
+[313]
+method: affine
+way: to
+key: "5 30"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Zrc mizc iz 7 wu afcv, ivx vanaxy gvaou Bidd? [~]"
+
+[314]
+method: affine
+way: to
+key: "25 28"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Htw uahw ah 7 si mlwn, anx nmzmxc qnmei Rabb? [~]"
+
+[315]
+method: scytale
+way: to
+key: "2"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tdh en ogbaotdey  aktn o7w si sJ aozpze?n ,[ ~a]n"
+
+[316]
+method: scytale
+way: to
+key: "2"
+text: "Hello"
+result: "Hleol"
+
+[317]
+method: scytale
+way: to
+key: "3"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tokhpneeo nwg,sa  taJena dza ztn? o 7b[ o~id]sy  "
+
+[318]
+method: scytale
+way: to
+key: "3"
+text: "Hello"
+result: "Hloel"
+
+[319]
+method: scytale
+way: to
+key: "4"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "T   hinJesoa  bzgoozapd?tey en [ ,k~a n]tao nw7ds"
+
+[320]
+method: scytale
+way: to
+key: "4"
+text: "Hello"
+result: "Hloel"
+
+[321]
+method: scytale
+way: to
+key: "5"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "TtnoJh ,dae7 yz  a zgink?asdn t  o[eonw~ pos]aeb "
+
+[322]
+method: scytale
+way: to
+key: "5"
+text: "Hello"
+result: "Hello"
+
+[323]
+method: scytale
+way: to
+key: "6"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tapno hteow[e nbs~ 7,o ]g  dJaiayatsn ze dkz o n?"
+
+[324]
+method: scytale
+way: to
+key: "6"
+text: "Hello"
+result: "Hello"
+
+[325]
+method: scytale
+way: to
+key: "7"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tei,onzh s bozea aow? tonds g pdy [a7e  J~t nnka]"
+
+[326]
+method: scytale
+way: to
+key: "7"
+text: "Hello"
+result: "Hello"
+
+[327]
+method: scytale
+way: to
+key: "8"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tei,onzh s bozea aow? tonds g pdy [a7e  J~t nnka]"
+
+[328]
+method: scytale
+way: to
+key: "8"
+text: "Hello"
+result: "Hello"
+
+[329]
+method: scytale
+way: to
+key: "9"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tt7pnooz]he eddwze in ys? as,n   gt  okJ[a oabna~"
+
+[330]
+method: scytale
+way: to
+key: "9"
+text: "Hello"
+result: "Hello"
+
+[331]
+method: baconian
+way: to
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "BAABBAABBBAABAA AABBAAAAAABAABBAABAA AAAAABAABB 7 ABAAABAABA ABBBAABBBBAABAAABBAB, AAAAAABBABAAABB ABBABABBBAAAAABABBBAAAABBBBAAA ABABAABBABABBBABABBABAABA ABAABAAAAABBAABBBAAB? [~]"
+
+[332]
+method: baconian
+way: to
+text: "a"
+result: "AAAAA"
+
+[333]
+method: baconian
+way: to
+text: "Hi"
+result: "AABBBABAAA"
+
+[334]
+method: baconian
+way: to
+text: "x+OPq)5YTjTehgW6x"
+result: "BABBB+ABBBAABBBBBAAAA)5BBAAABAABBABAABBAABBAABAAAABBBAABBABABBA6BABBB"
+
+[335]
+method: baconian
+way: to
+text: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+result: "BABBBBBAAB*ABBAAABAABABBAAAAAAA`37}BABBBABABB~ABBBB'@BAABB;ABABABAABAAAAABBABAB\"AAABAAAAABAABBBAABAABABBAABBBA+ABBBBAABBABBAAAABBABBABBA8AABBABABBAABBAABAAAA\"5,$AAAABBAABB)[ABABBABBAA5BAABB[ABABAABABBBABBB}BAABABABBB"
+
+[336]
+method: baconian
+way: to
+text: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+result: "BABBBBABAA_=ABABAABBBAABBAABAABBABAAA;9#^BABBBABABABAAAAABBABBABBA8ABBABABBBBABBABABABBBAABBBABABABBAB>BABBA)AAAAAABAABABBBBABABA{{ABBBBABBAA&9ABBBA)AABBAAABBAABAAB! BABBABABBB'ABABA7[AABBABBAAB_\\.=BABBAABAAABBAABABBABAAABB,5BABBA{BAABAABBBA(_BABBBABAABBABAB=AABBAABABBBAAAA2!*BAABB$@AAAAAABAAA\"ABBBB?<>+BBAABBABABABABB.BAAAAABAAA?BABBB`&AABAA2BABBA$BAABAABBBAABAABAABBA1AAABABAABA,BAAABABAABBAAAABBAAB/ABBBBAABAAAABBBAABBA'<@9ABBBAABAABAABBAABABB>ABBAA+ABABAABABAABBAAABBBB5BBAABBAABA]AABABABAABABBBB_{AAAAA.BABAABABABBAABA*AAABBBAABBBABAA4;9BAABB)9BBAAB0AAAAAAABBBAAABB1[ABBBB:ABBBA;=8%AABBABABAAABAAAAABBA!)\"+AAAAABABABBABBBAAAAAABAABBBAAA^BBAABBABBA>4ABABA}BAABAAAAAABAAAA`BABBAAAABBBBAAAAAAAAAABAAABAAA\"AAAAB;{ABABA+AABBB>BABAABAABA@BABAAAAABB*BBAAB++AAAAA]^\"BABABAAAAAAAABB6AABBA4+BAABA^BABBB`AABAA8.\":ABBAA9=BBAAABABBBABBBABAABB]{BABBB"
+
+[337]
+method: atbash
+way: to
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Gsv tzgv zg 7 rh lkvm, zmw mlylwb pmldh Qzaa? [~]"
+
+[338]
+method: atbash
+way: to
+text: "a"
+result: "z"
+
+[339]
+method: atbash
+way: to
+text: "Hi"
+result: "Sr"
+
+[340]
+method: atbash
+way: to
+text: "x+OPq)5YTjTehgW6x"
+result: "c+LKj)5BGqGvstD6c"
+
+[341]
+method: atbash
+way: to
+text: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+result: "cA*nQnz`37}co~K'@G;PhyE\"xYSVDL+KtBMd8TdNJ\"5,$yg)[ON5g[POc}Hc"
+
+[342]
+method: atbash
+way: to
+text: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+result: "cF_=pLNgR;9#^CPJMd8MKmoGem>d)zqKP{{kN&9L)tTQ! Dc'p7[ta_\\.=DraMw,5D{hL(_cqe=ToJ2!*g$@Zr\"K?<>+aEo.JR?C`&V2d$HlQt1xh,IqJa/kVST'<@9LqTO>N+ppnk5ah]Uqk_{Z.FEH*wGF4;9G)9a0zsw1[K:l;=8%TfrT!)\"+zEcZqB^Ad>4P}hzj`dWbZvR\"y;{p+s>fH@Fw*A++Z]^\"EZW6T4+H^c`V8.\":N9=bClG]{c"
+
+[343]
+method: rot13
+way: to
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Gur tngr ng 7 vf bcra, naq abobql xabjf Wnmm? [~]"
+
+[344]
+method: rot13
+way: to
+text: "a"
+result: "n"
+
+[345]
+method: rot13
+way: to
+text: "Hi"
+result: "Uv"
+
+[346]
+method: rot13
+way: to
+text: "x+OPq)5YTjTehgW6x"
+result: "k+BCd)5LGwGrutJ6k"
+
+[347]
+method: rot13
+way: to
+text: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+result: "kM*zWzn`37}ky~C'@G;XfoI\"pOURJB+CtLAj8TjZD\"5,$og)[YZ5g[XYk}Fk"
+
+[348]
+method: rot13
+way: to
+text: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+result: "kH_=xBZgV;9#^KXDAj8ACayGia>j)nwCX{{cZ&9B)tTW! Jk'x7[tm_\\.=JvmAq,5J{fB(_kwi=TyD2!*g$@Nv\"C?<>+mIy.DV?K`&R2j$FbWt1pf,EwDm/cRUT'<@9BwTY>Z+xxzc5mf]Swc_{N.HIF*qGH4;9G)9m0nuq1[C:b;=8%ThvT!)\"+nIkNwL^Mj>4X}fnd`jQlNrV\"o;{x+u>hF@Hq*M++N]^\"INQ6T4+F^k`R8.\":Z9=lKbG]{k"
+
+[349]
+method: base32
+way: to
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "KRUGKIDHMF2GKIDBOQQDOIDJOMQG64DFNYWCAYLOMQQG433CN5SHSIDLNZXXO4ZAJJQXU6R7EBNX4XI="
+
+[350]
+method: base32
+way: to
+text: "a"
+result: "ME======"
+
+[351]
+method: base32
+way: to
+text: "Hi"
+result: "JBUQ===="
+
+[352]
+method: base32
+way: to
+text: "x+OPq)5YTjTehgW6x"
+result: "PAVU6UDRFE2VSVDKKRSWQZ2XGZ4A===="
+
+[353]
+method: base32
+way: to
+text: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+result: "PBNCU3KKNVQWAMZXPV4GY7SQE5AFIO2LONRFMITDIJEEKV2PFNIGOWKOO44EO52NKERDKLBEMJ2CSW2MJU2XIW2LJR4H2U3Y"
+
+[354]
+method: base32
+way: to
+text: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+result: "PBKV6PLLJ5GXISJ3HERV4WCLKFHHOOCOKBXGYVDWNY7HOKLBNJIEW633OBGSMOKPFFTUOSRBEBLXQJ3LG5NWO6S7LQXD2V3JPJHGILBVK55XGTZIL54GU5R5I5WFCMRBFJ2CIQCBNERFAPZ4HYVXUVTMFZIUSP2YMATEKMTXERJW6STHGFRXGLCSNJIXUL3QIVEEOJZ4IA4U62SHJQ7E2K3LNNWXANL2ONOUM2TQL55UCLSVKZJSUZCUKU2DWOKUFE4XUMDBNBSDCW2QHJXTWPJYEVDXK2KHEEUSEK3BKZ4EC2SZLZNHOPRUJN6XGYLRMB3UI6KBMVESEYR3PNVSW2B6OVJUAVLEFJNCWK2BLVPCEVSBIQ3EONBLKNPHQYCFHAXCEOSNHE6XSWDPKROXW6A="
+
+[355]
+method: base58
+way: to
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "EfegaxFh2xjBKsyq4MGhKgr8cKKb37UcP5zFvwRC1CYTJtAmjwjrxRznzLUPRbKruPA"
+
+[356]
+method: base58
+way: to
+text: "a"
+result: "2g"
+
+[357]
+method: base58
+way: to
+text: "Hi"
+result: "6Wc"
+
+[358]
+method: base58
+way: to
+text: "x+OPq)5YTjTehgW6x"
+result: "28VnWZC93sEW7zoBjAG9Mubu"
+
+[359]
+method: base58
+way: to
+text: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+result: "NL1UC6xMzMte5Ay6MimdwYtjS4D1a3tnZHEhJbiJ8L6vTY455xrYrEEqDF8h2ubpCAkKfKhGGRrHTWXzdD"
+
+[360]
+method: base58
+way: to
+text: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+result: "HZNdjuSqd5voUc2siXmT6id2jJJmZNNevFiuudEYxd1PMYyyF6LV7BxfF2EnCTXpPWhuXu9DBpQ78yUzu9MAMMd3QRuE9EeX53AEvBBZDJMSSo1VaudBKvxpM7hQokdPXA86cDypDbYvTbTayYVNjASrDb3Yymd7Jxkw9MKKcFqZaGrz6YEBAziwkUrcDB41eDSFrePFv8T3Ff8HR4qUsPgXeujEE2CobubyPNVC9cVHmkGU7yq4JD8TkSDx36q1Cb9Rd1FR8e2tpPU2K7yJ9UYqqy4Hn5WhopYWUKJ2fqW31kq7H8Ft4mR4wurCahqfpRrWW3834qACYAw2hhUfqbAQ5oM"
+
+[361]
+method: base64
+way: to
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "VGhlIGdhdGUgYXQgNyBpcyBvcGVuLCBhbmQgbm9ib2R5IGtub3dzIEpheno/IFt+XQ=="
+
+[362]
+method: base64
+way: to
+text: "a"
+result: "YQ=="
+
+[363]
+method: base64
+way: to
+text: "Hi"
+result: "SGk="
+
+[364]
+method: base64
+way: to
+text: "x+OPq)5YTjTehgW6x"
+result: "eCtPUHEpNVlUalRlaGdXNng="
+
+[365]
+method: base64
+way: to
+text: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+result: "eFoqbUptYWAzN314bH5QJ0BUO0tzYlYiY0JIRVdPK1BnWU53OEd3TVEiNSwkYnQpW0xNNXRbS0x4fVN4"
+
+[366]
+method: base64
+way: to
+text: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+result: "eFVfPWtPTXRJOzkjXlhLUU53OE5QbmxUdm4+dylhalBLe3twTSY5TylnR0ohIFd4J2s3W2d6X1wuPVdpek5kLDVXe3NPKF94anY9R2xRMiEqdCRAQWkiUD88Pit6VmwuUUk/WGAmRTJ3JFNvSmcxY3MsUmpRei9wRUhHJzxAOU9qR0w+TStra21wNXpzXUZqcF97QS5VVlMqZFRVNDs5VCk5ejBhaGQxW1A6bzs9OCVHdWlHISkiK2FWeEFqWV5adz40S31zYXFgd0R5QWVJImI7e2sraD51U0BVZCpaKytBXV4iVkFENkc0K1NeeGBFOC4iOk05PXlYb1Rde3g="
+
+[367]
+method: base64
+way: to
+text: "xxx"
+result: "eHh4"
+
+[368]
+method: base64
+way: to
+text: "xxxx"
+result: "eHh4eA=="
+
+[369]
+method: base64
+way: to
+text: "xxxxx"
+result: "eHh4eHg="
+
+[370]
+method: base64
+way: to
+text: "xxxxxx"
+result: "eHh4eHh4"
+
+[371]
+method: base64
+way: to
+text: "xxxxxxx"
+result: "eHh4eHh4eA=="
+
+[372]
+method: base64
+way: to
+text: "xxxxxxxx"
+result: "eHh4eHh4eHg="
+
+[373]
+method: base32
+way: to
+text: "xxx"
+result: "PB4HQ==="
+
+[374]
+method: base32
+way: to
+text: "xxxx"
+result: "PB4HQ6A="
+
+[375]
+method: base32
+way: to
+text: "xxxxx"
+result: "PB4HQ6DY"
+
+[376]
+method: base32
+way: to
+text: "xxxxxx"
+result: "PB4HQ6DYPA======"
+
+[377]
+method: base32
+way: to
+text: "xxxxxxx"
+result: "PB4HQ6DYPB4A===="
+
+[378]
+method: base32
+way: to
+text: "xxxxxxxx"
+result: "PB4HQ6DYPB4HQ==="
+
+[379]
+method: caesar
+way: to
+key: "1"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Uif hbuf bu 7 jt pqfo, boe opcpez lopxt Kbaa? [~]"
+
+[380]
+method: caesar
+way: to
+key: "2"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Vjg icvg cv 7 ku qrgp, cpf pqdqfa mpqyu Lcbb? [~]"
+
+[381]
+method: caesar
+way: to
+key: "3"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Wkh jdwh dw 7 lv rshq, dqg qrergb nqrzv Mdcc? [~]"
+
+[382]
+method: caesar
+way: to
+key: "4"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Xli kexi ex 7 mw stir, erh rsfshc orsaw Nedd? [~]"
+
+[383]
+method: caesar
+way: to
+key: "5"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Ymj lfyj fy 7 nx tujs, fsi stgtid pstbx Ofee? [~]"
+
+[384]
+method: caesar
+way: to
+key: "6"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Znk mgzk gz 7 oy uvkt, gtj tuhuje qtucy Pgff? [~]"
+
+[385]
+method: caesar
+way: to
+key: "7"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Aol nhal ha 7 pz vwlu, huk uvivkf ruvdz Qhgg? [~]"
+
+[386]
+method: caesar
+way: to
+key: "8"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Bpm oibm ib 7 qa wxmv, ivl vwjwlg svwea Rihh? [~]"
+
+[387]
+method: caesar
+way: to
+key: "9"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Cqn pjcn jc 7 rb xynw, jwm wxkxmh twxfb Sjii? [~]"
+
+[388]
+method: caesar
+way: to
+key: "10"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Dro qkdo kd 7 sc yzox, kxn xylyni uxygc Tkjj? [~]"
+
+[389]
+method: caesar
+way: to
+key: "11"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Esp rlep le 7 td zapy, lyo yzmzoj vyzhd Ulkk? [~]"
+
+[390]
+method: caesar
+way: to
+key: "12"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Ftq smfq mf 7 ue abqz, mzp zanapk wzaie Vmll? [~]"
+
+[391]
+method: caesar
+way: to
+key: "13"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Gur tngr ng 7 vf bcra, naq abobql xabjf Wnmm? [~]"
+
+[392]
+method: caesar
+way: to
+key: "14"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Hvs uohs oh 7 wg cdsb, obr bcpcrm ybckg Xonn? [~]"
+
+[393]
+method: caesar
+way: to
+key: "15"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Iwt vpit pi 7 xh detc, pcs cdqdsn zcdlh Ypoo? [~]"
+
+[394]
+method: caesar
+way: to
+key: "16"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Jxu wqju qj 7 yi efud, qdt dereto ademi Zqpp? [~]"
+
+[395]
+method: caesar
+way: to
+key: "17"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Kyv xrkv rk 7 zj fgve, reu efsfup befnj Arqq? [~]"
+
+[396]
+method: caesar
+way: to
+key: "18"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Lzw yslw sl 7 ak ghwf, sfv fgtgvq cfgok Bsrr? [~]"
+
+[397]
+method: caesar
+way: to
+key: "19"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Max ztmx tm 7 bl hixg, tgw ghuhwr dghpl Ctss? [~]"
+
+[398]
+method: caesar
+way: to
+key: "20"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Nby auny un 7 cm ijyh, uhx hivixs ehiqm Dutt? [~]"
+
+[399]
+method: caesar
+way: to
+key: "21"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Ocz bvoz vo 7 dn jkzi, viy ijwjyt fijrn Evuu? [~]"
+
+[400]
+method: caesar
+way: to
+key: "22"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Pda cwpa wp 7 eo klaj, wjz jkxkzu gjkso Fwvv? [~]"
+
+[401]
+method: caesar
+way: to
+key: "23"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Qeb dxqb xq 7 fp lmbk, xka klylav hkltp Gxww? [~]"
+
+[402]
+method: caesar
+way: to
+key: "24"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Rfc eyrc yr 7 gq mncl, ylb lmzmbw ilmuq Hyxx? [~]"
+
+[403]
+method: caesar
+way: to
+key: "25"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Sgd fzsd zs 7 hr nodm, zmc mnancx jmnvr Izyy? [~]"
+
+[404]
+method: caesar
+way: to
+key: "26"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[405]
+method: affine
+way: to
+key: "1 24"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Rfc eyrc yr 7 gq mncl, ylb lmzmbw ilmuq Hyxx? [~]"
+
+[406]
+method: affine
+way: to
+key: "3 12"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tja gota ot 7 mq ehab, obx berexi sbecq Poll? [~]"
+
+[407]
+method: affine
+way: to
+key: "5 8"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Dvg qmdg md 7 ay ejgz, mzb zerebc kzesy Fmhh? [~]"
+
+[408]
+method: affine
+way: to
+key: "7 19"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Cwb pzcb zc 7 dv tabm, zmu mtgtul rmtxv Kzss? [~]"
+
+[409]
+method: affine
+way: to
+key: "9 21"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Son fdsn ds 7 xj zinq, dqe qzmzel pqztj Gduu? [~]"
+
+[410]
+method: affine
+way: to
+key: "11 17"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Cat pbct bc 7 lr zkto, boi ozmzif hozjr Wbqq? [~]"
+
+[411]
+method: affine
+way: to
+key: "15 16"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Dfm qedm ed 7 uo gvmr, erx rgtgxa yrgwo Jepp? [~]"
+
+[412]
+method: affine
+way: to
+key: "17 20"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Vza ikva kv 7 qe ofax, kxj xobojc yxoue Hktt? [~]"
+
+[413]
+method: affine
+way: to
+key: "19 18"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Hni ukhi kh 7 go qjix, kxp xqdqpy sxqmo Zkrr? [~]"
+
+[414]
+method: affine
+way: to
+key: "21 25"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Ckz ptcz tc 7 fh bwzg, tge gbobed vgbnh Atyy? [~]"
+
+[415]
+method: affine
+way: to
+key: "23 1"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Scl fxsl xs 7 zv helk, xko khuhod tkhjv Wxaa? [~]"
+
+[416]
+method: affine
+way: to
+key: "25 23"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Cor pvcr vc 7 nd hgri, vis ihuhsx lihzd Mvww? [~]"
+
+[417]
+method: vigenere
+way: to
+key: "d"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Wkh jdwh dw 7 lv rshq, dqg qrergb nqrzv Mdcc? [~]"
+
+[418]
+method: vigenere
+way: to
+key: "Lo"
+text: "a"
+result: "l"
+
+[419]
+method: vigenere
+way: to
+key: "aCqWI"
+text: "Hi"
+result: "Hk"
+
+[420]
+method: vigenere
+way: to
+key: "PoUmhDrBb"
+text: "x+OPq)5YTjTehgW6x"
+result: "m+CJc)5FWaUfwuQ6j"
+
+[421]
+method: vigenere
+way: to
+key: "QWjwqfMADeRVFMkmjiVjtSWWr"
+text: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+result: "nV*vFcf`37}jl~S'@X;BngH\"mNQMRX+IyUJn8WsVM\"5,$ry)[XM5w[OCs}Xj"
+
+[422]
+method: vigenere
+way: to
+key: "MARpQsgBYjcIXBjDESxnjucJGimYLBJXupmRZRKqJqDEOBXqBrBuDrJqUceRNSJ"
+text: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+result: "jU_=bDClO;9#^YIZPe8KQwoXnk>j)jdRT{{vU&9A)eRK! Fu'e7[vl_\\.=NhqXt,5F{iR(_bxw=DbR2!*k$@Bc\"S?<>+qEb.KK?B`&V2j$KxVg1th,HbWa/nNJO'<@9LkPO>Q+chzy5tu]Opx_{M.SGT*mQO4;9I)9l0rgu1[Z:e;=8%PklK!)\"+oWuQkP^Aq>4N}jjg`qFcRrA\"k;{w+h>lH@Kv*F++B]^\"TJF6O4+P^y`N8.\":P9=cPlG]{g"
+
+[423]
+method: beaufort
+way: to
+key: "T"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Amp ntap ta 7 lb fepg, tgq gfsfqv jgfxb Ktuu? [~]"
+
+[424]
+method: beaufort
+way: to
+key: "MT"
+text: "a"
+result: "m"
+
+[425]
+method: beaufort
+way: to
+key: "VlWCl"
+text: "Hi"
+result: "Od"
+
+[426]
+method: beaufort
+way: to
+key: "qZGclVvWc"
+text: "x+OPq)5YTjTehgW6x"
+result: "t+LRm)5NCmDyjtK6f"
+
+[427]
+method: beaufort
+way: to
+key: "zynSqApANAbMjKhdicncrFGEZ"
+text: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+result: "cZ*bJea`37}sp~Y'@H;RuiP\"fCBYRO+CzIRd8TcBC\"5,$ph)[EO5u[QQp}Rn"
+
+[428]
+method: beaufort
+way: to
+key: "zVyoeuiJqslhNAPHhIdwCBxkStNQFlnyEpWDghnoKByXmqhafKLYSlibvBfDhOd"
+text: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+result: "cB_=oASbA;9#^MGCYl8ALcwOnq>a)csIA{{dH&9Z)kZC! Rb'u7[jx_\\.=HyiAl,5O{jK(_adv=BpP2!*r$@Lq\"D?<>+mNq.FT?I`&Z2l$WpQp1ww,NlSk/bOEB'<@9ZrJW>V+ytkn5cf]Fje_{N.WKT*kFK4;9W)9x0dze1[Y:a;=8%EhqR!)\"+mVkAwM^Mc>4I}til`zYhDdG\"c;{p+o>eW@Kr*J++J]^\"VSI6B4+V^d`L8.\":V9=jLpD]{f"
+
+[429]
+method: porta
+way: to
+key: "q"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Lpz ovlz vl 7 qk ghzf, vfy fgwgyd sfgbk Rvee? [~]"
+
+[430]
+method: porta
+way: to
+key: "lR"
+text: "a"
+result: "s"
+
+[431]
+method: porta
+way: to
+key: "WUYCa"
+text: "Hi"
+result: "Ss"
+
+[432]
+method: porta
+way: to
+key: "QNxYKGPec"
+text: "x+OPq)5YTjTehgW6x"
+result: "c+IEe)5GDqEspzL6l"
+
+[433]
+method: porta
+way: to
+key: "UZQlfLsjWgDsGDRxyOhgDWAYn"
+text: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+result: "aA*uOos`37}bp~E'@D;YjrH\"xZTYGL+BrLBd8QkUL\"5,$qb)[UQ5i[NZb}Cj"
+
+[434]
+method: porta
+way: to
+key: "gwKOolQZhSaTJCRvvEpaCAlASwxoUFwZGKQEnglofOxUgvxsreUCRrxhwhFIGSf"
+text: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+result: "hJ_=pHTbQ;9#^LNHAa8JBfvJgg>j)owKX{{gX&9D)nQY! Ll'n7[ye_\\.=HojIx,5H{lD(_azl=RuI2!*e$@Xw\"H?<>+eKo.FY?I`&V2g$JmZr1ul,KoIa/mNUP'<@9KxOV>W+zrzb5ma]Sse_{Y.ALD*oHE4;9B)9e0pnt1[K:h;=8%VatQ!)\"+qLmWrJ^Ci>4S}kya`lTjRuR\"q;{n+s>cL@Av*E++Z]^\"FWQ6P4+B^j`Z8.\":W9=bIhG]{j"
+
+[435]
+method: aes-128
+way: to
+key: "x+mO-9;7pFxs@8Dx"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "ADC3F20F85BDEC06469A1FAF70FF3422308B2978285808C780C75F3BFDC666D1265EDD6464D3D1A2D463CA1C0BE7D8E1EE"
+
+[436]
+method: aes-128
+way: to
+key: "x.*NE++KW6!CTIHx"
+text: "a"
+result: "0C"
+
+[437]
+method: aes-128
+way: to
+key: "x&]+pMoV*OOXdPnx"
+text: "Hi"
+result: "6818"
+
+[438]
+method: aes-128
+way: to
+key: "xwY7~HgC?Y3k#`:x"
+text: "x+OPq)5YTjTehgW6x"
+result: "CBE2977BF91C9C67858A919DDE89533CEC"
+
+[439]
+method: aes-128
+way: to
+key: "xO~,_\\z\"(p%,dynx"
+text: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+result: "E037A9361DBBD0B1E43FD9F45723DE2BAA11F483F22C2F01776EED48E00D99D363A4E5BA17CBCBECE6354B5B7FC8F0038E7C4FFE1F1063CC0B1942A6"
+
+[440]
+method: aes-128
+way: to
+key: "xRqiyx8f8y2JR;1x"
+text: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9O"
+result: "21C03B0C2FED1CC9D716492D3A4CC79F20578DC53F983B394FE4B8C6941AFA98128FC81881468F0F31B32EDD0863B3574B4AE76DC09062EC7E43AA03E1190CAD4671FF077FA5E45BEBA7319FE2AA16E8FEBDDB016130877F2D8884398D90A293D3F3360E2E8B82462581B6C1637128DCED41948613D2A118D791830FF83E79CA"
+
+[441]
+method: rc4
+way: to
+key: "x"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "50C65338A07127B32E8E372E6A1B1DCCC25AC7BE1B611458B9DDBD603FC4D74C4815DAD979CE3D3417C9E6902D74FD9C90"
+
+[442]
+method: rc4
+way: to
+key: "xx"
+text: "a"
+result: "65"
+
+[443]
+method: rc4
+way: to
+key: "x<rix"
+text: "Hi"
+result: "BF8B"
+
+[444]
+method: rc4
+way: to
+key: "x4Q/Lf_~A,y6wR;x"
+text: "x+OPq)5YTjTehgW6x"
+result: "4FB9BAEE1792DDFF3A218507F529F633F1"
+
+[445]
+method: rc4
+way: to
+key: "x6Cc+wdVnyfOF.O:wl'_+t=Uq5.sd}T`[+TZ{m>x"
+text: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+result: "B54CF6A8B68404380C25932BE940D30FD7C8DEE9888713597482EBFE7FA30238997F4FA680881037A36506DE79B24F38484CD7C811DA55F5997F4EA4"
+
+[446]
+method: rc4
+way: to
+key: "xVBfO?uteK1W@xO`b^avii.M0VVCaTjA5{:<c9{p>QMR?,OY|vXU_*4 -R-rU*x"
+text: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+result: "EC87CFC504EE114C767000556DCCD29C2709C8D866459F14198CC53010223AF6BF7621D5C2AA189F9DD9A621DB9B72083CFAFE3AAE664748EDDDB2E55767F46BA690E9D4E05072A5B5A1E8C78642CBC4B06EE37A9465D7CC477015804A375117F70E4BA39308A911DEC0847ABEC03308B83E45A1394939F14002BFA9536F7257258FF0467741336F43DE970D4E16C248753D5B3BB3C64E308C4FEB8469534D561001BA07A55D5DACC0AAC4EC118F4EF0E620A27E34283D03C31251F76FEBFA70AC4A5186D9A5CF7DD7D5BBA1E3B0AFA14DDEC429824EA836961322D204495FD48C1C9F2B5F4CF5B715BE9366A05909DB1AFAE59356FB3A975CAF062F2BED"
+
+[447]
+method: rail-fence
+way: to
+key: "2"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tegt t7i pn n ooykosJz?[]h aea  soe,adnbd nw az ~"
+
+[448]
+method: rail-fence
+way: to
+key: "2"
+text: "Hello"
+result: "Hloel"
+
+[449]
+method: rail-fence
+way: to
+key: "3"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tg 7 nnoyoJ?]h aea  soe,adnbd nw az ~ettip  oksz["
+
+[450]
+method: rail-fence
+way: to
+key: "3"
+text: "Hello"
+result: "Hoell"
+
+[451]
+method: rail-fence
+way: to
+key: "4"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tt7pnooz]hae  oeadbdnwaz~eg ti n  oyksJ?[ as,n   "
+
+[452]
+method: rail-fence
+way: to
+key: "4"
+text: "Hello"
+result: "Helol"
+
+[453]
+method: rail-fence
+way: to
+key: "5"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "T  nyJ]heasoadd  a~ettip  oksz[ a  e,nbnwz g7noo?"
+
+[454]
+method: rail-fence
+way: to
+key: "5"
+text: "Hello"
+result: "Hello"
+
+[455]
+method: rail-fence
+way: to
+key: "6"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "TtnoJha e,bd ae 7p oysz] e oan wz~gti n ko?[asdn "
+
+[456]
+method: rail-fence
+way: to
+key: "6"
+text: "Hello"
+result: "Hello"
+
+[457]
+method: rail-fence
+way: to
+key: "7"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "T7no]h  adnw~eti  ks[ as,n   g  noyJ?aeoebdaztpoz"
+
+[458]
+method: rail-fence
+way: to
+key: "7"
+text: "Hello"
+result: "Hello"
+
+[459]
+method: rail-fence
+way: to
+key: "8"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tiozh snbaze7  oJ?  odd  gtpnys[aaea w~t n ko]e,n"
+
+[460]
+method: rail-fence
+way: to
+key: "8"
+text: "Hello"
+result: "Hello"
+
+[461]
+method: rail-fence
+way: to
+key: "9"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "T y]hsod ~eipok[  ebn g7noo?a ,nwztt  szeaad a nJ"
+
+[462]
+method: rail-fence
+way: to
+key: "9"
+text: "Hello"
+result: "Hello"
+
+[463]
+method: rail-fence
+way: to
+key: "10"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tpohoenwe nks s,  gi yJa adat7noz]e dbz~ t o?[an "
+
+[464]
+method: rail-fence
+way: to
+key: "10"
+text: "Hello"
+result: "Hello"
+
+[465]
+method: rail-fence
+way: to
+key: "11"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "TnJhe, aep sz oawzg no?asdn ti k[e n ~ 7oy]a bdto"
+
+[466]
+method: rail-fence
+way: to
+key: "11"
+text: "Hello"
+result: "Hello"
+
+[467]
+method: rail-fence
+way: to
+key: "12"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "T ?h,az ennz[ eda~gp J]aon t osesbw iooa dnt7yk  "
+
+[468]
+method: rail-fence
+way: to
+key: "12"
+text: "Hello"
+result: "Hello"
+
+[469]
+method: rail-fence
+way: to
+key: "13"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tn]had~e  [ ,n gno?aebztpozeoda  yJas  tiks  nw7o"
+
+[470]
+method: rail-fence
+way: to
+key: "13"
+text: "Hello"
+result: "Hello"
+
+[471]
+method: rail-fence
+way: to
+key: "14"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "T hdneno abg o]a,d~tny[ee   pk?aonzt oz swa7isJ  "
+
+[472]
+method: rail-fence
+way: to
+key: "14"
+text: "Hello"
+result: "Hello"
+
+[473]
+method: rail-fence
+way: to
+key: "15"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tohnbe o ddgnyaa t ke,n no]aew~tps[ o  7 J? saziz"
+
+[474]
+method: rail-fence
+way: to
+key: "15"
+text: "Hello"
+result: "Hello"
+
+[475]
+method: rail-fence
+way: to
+key: "16"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tohbdeoy n g kadntnoeaw  sa, tnJ ea7pz] oz~i ?[s "
+
+[476]
+method: rail-fence
+way: to
+key: "16"
+text: "Hello"
+result: "Hello"
+
+[477]
+method: rail-fence
+way: to
+key: "17"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tyhd eok bngooanwt sed  nJaaat z ,z7n? e ip[so~ ]"
+
+[478]
+method: rail-fence
+way: to
+key: "17"
+text: "Hello"
+result: "Hello"
+
+[479]
+method: rail-fence
+way: to
+key: "18"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tkh neyo dwgosab toJena  zadztn? a 7 [ ,~in]se po"
+
+[480]
+method: rail-fence
+way: to
+key: "18"
+text: "Hello"
+result: "Hello"
+
+[481]
+method: rail-fence
+way: to
+key: "19"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tohnweks   gyJadatozebz o?an t [ d~7n] ai s, noep"
+
+[482]
+method: rail-fence
+way: to
+key: "19"
+text: "Hello"
+result: "Hello"
+
+[483]
+method: rail-fence
+way: to
+key: "20"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "Tshw eoJ nagkza zty?ed  o[ab~to] n7  dinsa  o,pne"
+
+[484]
+method: rail-fence
+way: to
+key: "20"
+text: "Hello"
+result: "Hello"
+
+[485]
+method: rail-fence
+way: to
+key: "21"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "TJh aesz wzgo?an tk[e ~ y]adto b7o ni sd noap e,n"
+
+[486]
+method: rail-fence
+way: to
+key: "21"
+text: "Hello"
+result: "Hello"
+
+[487]
+method: rail-fence
+way: to
+key: "22"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "TzhazeJ?   gs[aw~to]en ka ty d7o biosn  odpnean ,"
+
+[488]
+method: rail-fence
+way: to
+key: "22"
+text: "Hello"
+result: "Hello"
+
+[489]
+method: rail-fence
+way: to
+key: "23"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "T?hz ez[ a~gJ]a tsew oantk  7y diosb oonp ednn,a "
+
+[490]
+method: rail-fence
+way: to
+key: "23"
+text: "Hello"
+result: "Hello"
+
+[491]
+method: rail-fence
+way: to
+key: "24"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "T[h ~e?] zgzaatJe  sawto n7k  iysd oobpoenn ,d na"
+
+[492]
+method: rail-fence
+way: to
+key: "24"
+text: "Hello"
+result: "Hello"
+
+[493]
+method: rail-fence
+way: to
+key: "25"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "T]h~e[  g?aztzea Ja ts w7o niks  yodpoebno,n  adn"
+
+[494]
+method: rail-fence
+way: to
+key: "25"
+text: "Hello"
+result: "Hello"
+
+[495]
+method: rail-fence
+way: to
+key: "26"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "The] ~g[a t?ez zaatJ  7s wiosn ko pyedno,b oann d"
+
+[496]
+method: rail-fence
+way: to
+key: "26"
+text: "Hello"
+result: "Hello"
+
+[497]
+method: scytale
+way: to
+key: "2"
+text: "x&|L\\RHjyKWv x"
+result: "xj&y|KLW\\vR Hx"
+
+[498]
+method: scytale
+way: to
+key: "3"
+text: "xl;Ul ZGT3CeNKJ]Ym }x"
+result: "xGJlT];3YUCmle  N}ZKx"
+
+[499]
+method: scytale
+way: to
+key: "4"
+text: "x`OQAHdL3yv,!;(V5-xk(_VxJDhx"
+result: "xL(_`3VVOy5xQv-JA,xDH!khd;(x"
+
+[500]
+method: scytale
+way: to
+key: "5"
+text: "x'/HmWneg,\\D]SB#CmXP*E3d6zj#piNf,Lx"
+result: "xeBEp'g#3i/,CdNH\\m6fmDXz,W]PjLnS*#x"
+
+[501]
+method: scytale
+way: to
+key: "6"
+text: "xm_^zZ/WAAYkU\\%y|&oN?:Q^X\"0]7:m+_,A&mW*^]x"
+result: "xW%:7&mAyQ:m_A|^mW^Y&X+*zko\"_^ZUN0,]/\\?]Ax"
+
+[502]
+method: scytale
+way: to
+key: "7"
+text: "x%l:kv=BRJ4$U]z{b_ e#.{!V|rGPh:aR:~)!`G|t\\y\\@?d_x"
+result: "xBz.P)y%R{{h!\\lJb!:`@:4_VaG?k$ |R|dvUer:t_=]#G~\\x"
+
+[503]
+method: scytale
+way: to
+key: "8"
+text: "x^b#dD1$FfUfh1&EILJ6]fN5p}A)Nz$RpE/h#GS}?#|T-xNW~]g&vhpx"
+result: "x$&fNh|]^FENz#TgbfI5$G-&#ULpRSxvdfJ}p}NhDh6AE?Wp11])/#~x"
+
+[504]
+method: scytale
+way: to
+key: "9"
+text: "x{rd~\\\\p9L(,^(NG3h/v31JwlSB) HII1&z$%<<^A0!m[/LIvR$A2z;s_3MqzSx"
+result: "xpN1 $!R_{9GJH%m$3rL3wI<[AMd(hlI</2q~,/S1^Lzz\\^vB&AI;S\\(3)z0vsx"
+
+[505]
+method: playfair
+way: to
+key: "z"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "sifhdqfzyotnuklcocokdmidlomythbacu"
+
+[506]
+method: playfair
+way: to
+key: "xNhlsxf"
+text: "a"
+result: "fn"
+
+[507]
+method: playfair
+way: to
+key: "SCtrNrIIhwmK"
+text: "Hi"
+result: "wh"
+
+[508]
+method: playfair
+way: to
+key: "tiIpgeJxhIzjfXRdZoTATvUZh"
+text: "x+OPq)5YTjTehgW6x"
+result: "hdisnepiirfghh"
+
+[509]
+method: playfair
+way: to
+key: "GNdJYTgJUjbCKPmTus"
+text: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+result: "zransewofpbeuwkcqmxlftgdrdvslkbfpubqwazz"
+
+[510]
+method: playfair
+way: to
+key: "ZwNBUNJGpdwljOveyUpLITbB"
+text: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+result: "ulatxolmcxbnpeupoebnmolfirvipguqclwnoibpbqtmgopixvmointgmgrtbqaovqxsgmniyfivgpixxuaxinrhgdkzyqlylkimsyielwgpcomkdownhxcmbgohopuhkbxbibcohidqrtsomtku"
+
+[511]
+method: playfair
+way: to
+key: "Jumping"
+text: "balloon"
+result: "cbhzetti"
+
+[512]
+method: playfair
+way: to
+key: "monarchy"
+text: "xx"
+result: "zzzz"
+
+[513]
+method: polybius
+way: to
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "442315221144151144244334351533113314333412341454253334524324115555"
+
+[514]
+method: polybius
+way: to
+text: "a"
+result: "11"
+
+[515]
+method: polybius
+way: to
+text: "Hi"
+result: "2324"
+
+[516]
+method: polybius
+way: to
+text: "x+OPq)5YTjTehgW6x"
+result: "53343541544424441523225253"
+
+[517]
+method: polybius
+way: to
+text: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+result: "535532243211533135442543125113122315523435225433522252324112443132442531534353"
+
+[518]
+method: polybius
+way: to
+text: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+result: "534525343244245325413352333533314451335211243525353234222224525325225552245533145243345324512231414411243555513141245315524334242213434224415535152322342422313225253235554321243511455143144445445511231435342245242211515311245455522543114152145411152412252345434514551151111422435315325453344453"
+
+[519]
+method: baconian
+way: to
+text: "H"
+result: "AABBB"
+
+[520]
+method: baconian
+way: to
+text: "bDGtyOQODWUpMhXGDuCZfRcNkM"
+result: "AAAABAAABBAABBABAABBBBAAAABBBABAAAAABBBAAAABBBABBABABAAABBBBABBAAAABBBBABBBAABBAAAABBBABAAAAABABBAABAABABBAAABAAABAABBABABABAABBAA"
+
+[521]
+method: baconian
+way: to
+text: "YFgzhcyKFaQqqonbPGdcWvBuEaOjYsXABgxxIVbuuusStgJPDL"
+result: "BBAAAAABABAABBABBAABAABBBAAABABBAAAABABAAABABAAAAABAAAABAAAABAAAAABBBAABBABAAAABABBBBAABBAAAABBAAABABABBABABABAAAABBABAAAABAAAAAAAABBBAABAABBBAAABAABABABBBAAAAAAAAABAABBABABBBBABBBABAAABABABAAAABBABAABABAABABAABAABABAABABAABBAABBAABAABABBBBAAABBABABB"
+
+[522]
+method: atbash
+way: from
+text: "Gsv tzgv zg 7 rh lkvm, zmw mlylwb pmldh Qzaa? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[523]
+method: atbash
+way: from
+text: "z"
+result: "a"
+
+[524]
+method: atbash
+way: from
+text: "Sr"
+result: "Hi"
+
+[525]
+method: atbash
+way: from
+text: "c+LKj)5BGqGvstD6c"
+result: "x+OPq)5YTjTehgW6x"
+
+[526]
+method: atbash
+way: from
+text: "cA*nQnz`37}co~K'@G;PhyE\"xYSVDL+KtBMd8TdNJ\"5,$yg)[ON5g[POc}Hc"
+result: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+
+[527]
+method: atbash
+way: from
+text: "cF_=pLNgR;9#^CPJMd8MKmoGem>d)zqKP{{kN&9L)tTQ! Dc'p7[ta_\\.=DraMw,5D{hL(_cqe=ToJ2!*g$@Zr\"K?<>+aEo.JR?C`&V2d$HlQt1xh,IqJa/kVST'<@9LqTO>N+ppnk5ah]Uqk_{Z.FEH*wGF4;9G)9a0zsw1[K:l;=8%TfrT!)\"+zEcZqB^Ad>4P}hzj`dWbZvR\"y;{p+s>fH@Fw*A++Z]^\"EZW6T4+H^c`V8.\":N9=bClG]{c"
+result: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+
+[528]
+method: rot13
+way: from
+text: "Gur tngr ng 7 vf bcra, naq abobql xabjf Wnmm? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[529]
+method: rot13
+way: from
+text: "n"
+result: "a"
+
+[530]
+method: rot13
+way: from
+text: "Uv"
+result: "Hi"
+
+[531]
+method: rot13
+way: from
+text: "k+BCd)5LGwGrutJ6k"
+result: "x+OPq)5YTjTehgW6x"
+
+[532]
+method: rot13
+way: from
+text: "kM*zWzn`37}ky~C'@G;XfoI\"pOURJB+CtLAj8TjZD\"5,$og)[YZ5g[XYk}Fk"
+result: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+
+[533]
+method: rot13
+way: from
+text: "kH_=xBZgV;9#^KXDAj8ACayGia>j)nwCX{{cZ&9B)tTW! Jk'x7[tm_\\.=JvmAq,5J{fB(_kwi=TyD2!*g$@Nv\"C?<>+mIy.DV?K`&R2j$FbWt1pf,EwDm/cRUT'<@9BwTY>Z+xxzc5mf]Swc_{N.HIF*qGH4;9G)9m0nuq1[C:b;=8%ThvT!)\"+nIkNwL^Mj>4X}fnd`jQlNrV\"o;{x+u>hF@Hq*M++N]^\"INQ6T4+F^k`R8.\":Z9=lKbG]{k"
+result: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+
+[534]
+method: base32
+way: from
+text: "KRUGKIDHMF2GKIDBOQQDOIDJOMQG64DFNYWCAYLOMQQG433CN5SHSIDLNZXXO4ZAJJQXU6R7EBNX4XI="
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[535]
+method: base32
+way: from
+text: "ME======"
+result: "a"
+
+[536]
+method: base32
+way: from
+text: "JBUQ===="
+result: "Hi"
+
+[537]
+method: base32
+way: from
+text: "PAVU6UDRFE2VSVDKKRSWQZ2XGZ4A===="
+result: "x+OPq)5YTjTehgW6x"
+
+[538]
+method: base32
+way: from
+text: "PBNCU3KKNVQWAMZXPV4GY7SQE5AFIO2LONRFMITDIJEEKV2PFNIGOWKOO44EO52NKERDKLBEMJ2CSW2MJU2XIW2LJR4H2U3Y"
+result: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+
+[539]
+method: base32
+way: from
+text: "PBKV6PLLJ5GXISJ3HERV4WCLKFHHOOCOKBXGYVDWNY7HOKLBNJIEW633OBGSMOKPFFTUOSRBEBLXQJ3LG5NWO6S7LQXD2V3JPJHGILBVK55XGTZIL54GU5R5I5WFCMRBFJ2CIQCBNERFAPZ4HYVXUVTMFZIUSP2YMATEKMTXERJW6STHGFRXGLCSNJIXUL3QIVEEOJZ4IA4U62SHJQ7E2K3LNNWXANL2ONOUM2TQL55UCLSVKZJSUZCUKU2DWOKUFE4XUMDBNBSDCW2QHJXTWPJYEVDXK2KHEEUSEK3BKZ4EC2SZLZNHOPRUJN6XGYLRMB3UI6KBMVESEYR3PNVSW2B6OVJUAVLEFJNCWK2BLVPCEVSBIQ3EONBLKNPHQYCFHAXCEOSNHE6XSWDPKROXW6A="
+result: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+
+[540]
+method: base58
+way: from
+text: "EfegaxFh2xjBKsyq4MGhKgr8cKKb37UcP5zFvwRC1CYTJtAmjwjrxRznzLUPRbKruPA"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[541]
+method: base58
+way: from
+text: "2g"
+result: "a"
+
+[542]
+method: base58
+way: from
+text: "6Wc"
+result: "Hi"
+
+[543]
+method: base58
+way: from
+text: "28VnWZC93sEW7zoBjAG9Mubu"
+result: "x+OPq)5YTjTehgW6x"
+
+[544]
+method: base58
+way: from
+text: "NL1UC6xMzMte5Ay6MimdwYtjS4D1a3tnZHEhJbiJ8L6vTY455xrYrEEqDF8h2ubpCAkKfKhGGRrHTWXzdD"
+result: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+
+[545]
+method: base58
+way: from
+text: "HZNdjuSqd5voUc2siXmT6id2jJJmZNNevFiuudEYxd1PMYyyF6LV7BxfF2EnCTXpPWhuXu9DBpQ78yUzu9MAMMd3QRuE9EeX53AEvBBZDJMSSo1VaudBKvxpM7hQokdPXA86cDypDbYvTbTayYVNjASrDb3Yymd7Jxkw9MKKcFqZaGrz6YEBAziwkUrcDB41eDSFrePFv8T3Ff8HR4qUsPgXeujEE2CobubyPNVC9cVHmkGU7yq4JD8TkSDx36q1Cb9Rd1FR8e2tpPU2K7yJ9UYqqy4Hn5WhopYWUKJ2fqW31kq7H8Ft4mR4wurCahqfpRrWW3834qACYAw2hhUfqbAQ5oM"
+result: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+
+[546]
+method: base64
+way: from
+text: "VGhlIGdhdGUgYXQgNyBpcyBvcGVuLCBhbmQgbm9ib2R5IGtub3dzIEpheno/IFt+XQ=="
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[547]
+method: base64
+way: from
+text: "YQ=="
+result: "a"
+
+[548]
+method: base64
+way: from
+text: "SGk="
+result: "Hi"
+
+[549]
+method: base64
+way: from
+text: "eCtPUHEpNVlUalRlaGdXNng="
+result: "x+OPq)5YTjTehgW6x"
+
+[550]
+method: base64
+way: from
+text: "eFoqbUptYWAzN314bH5QJ0BUO0tzYlYiY0JIRVdPK1BnWU53OEd3TVEiNSwkYnQpW0xNNXRbS0x4fVN4"
+result: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+
+[551]
+method: base64
+way: from
+text: "eFVfPWtPTXRJOzkjXlhLUU53OE5QbmxUdm4+dylhalBLe3twTSY5TylnR0ohIFd4J2s3W2d6X1wuPVdpek5kLDVXe3NPKF94anY9R2xRMiEqdCRAQWkiUD88Pit6VmwuUUk/WGAmRTJ3JFNvSmcxY3MsUmpRei9wRUhHJzxAOU9qR0w+TStra21wNXpzXUZqcF97QS5VVlMqZFRVNDs5VCk5ejBhaGQxW1A6bzs9OCVHdWlHISkiK2FWeEFqWV5adz40S31zYXFgd0R5QWVJImI7e2sraD51U0BVZCpaKytBXV4iVkFENkc0K1NeeGBFOC4iOk05PXlYb1Rde3g="
+result: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+
+[552]
+method: base64
+way: from
+text: "eHh4"
+result: "xxx"
+
+[553]
+method: base64
+way: from
+text: "eHh4eA=="
+result: "xxxx"
+
+[554]
+method: base64
+way: from
+text: "eHh4eHg="
+result: "xxxxx"
+
+[555]
+method: base64
+way: from
+text: "eHh4eHh4"
+result: "xxxxxx"
+
+[556]
+method: base64
+way: from
+text: "eHh4eHh4eA=="
+result: "xxxxxxx"
+
+[557]
+method: base64
+way: from
+text: "eHh4eHh4eHg="
+result: "xxxxxxxx"
+
+[558]
+method: base32
+way: from
+text: "PB4HQ==="
+result: "xxx"
+
+[559]
+method: base32
+way: from
+text: "PB4HQ6A="
+result: "xxxx"
+
+[560]
+method: base32
+way: from
+text: "PB4HQ6DY"
+result: "xxxxx"
+
+[561]
+method: base32
+way: from
+text: "PB4HQ6DYPA======"
+result: "xxxxxx"
+
+[562]
+method: base32
+way: from
+text: "PB4HQ6DYPB4A===="
+result: "xxxxxxx"
+
+[563]
+method: base32
+way: from
+text: "PB4HQ6DYPB4HQ==="
+result: "xxxxxxxx"
+
+[564]
+method: caesar
+way: from
+key: "1"
+text: "Uif hbuf bu 7 jt pqfo, boe opcpez lopxt Kbaa? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[565]
+method: caesar
+way: from
+key: "2"
+text: "Vjg icvg cv 7 ku qrgp, cpf pqdqfa mpqyu Lcbb? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[566]
+method: caesar
+way: from
+key: "3"
+text: "Wkh jdwh dw 7 lv rshq, dqg qrergb nqrzv Mdcc? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[567]
+method: caesar
+way: from
+key: "4"
+text: "Xli kexi ex 7 mw stir, erh rsfshc orsaw Nedd? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[568]
+method: caesar
+way: from
+key: "5"
+text: "Ymj lfyj fy 7 nx tujs, fsi stgtid pstbx Ofee? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[569]
+method: caesar
+way: from
+key: "6"
+text: "Znk mgzk gz 7 oy uvkt, gtj tuhuje qtucy Pgff? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[570]
+method: caesar
+way: from
+key: "7"
+text: "Aol nhal ha 7 pz vwlu, huk uvivkf ruvdz Qhgg? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[571]
+method: caesar
+way: from
+key: "8"
+text: "Bpm oibm ib 7 qa wxmv, ivl vwjwlg svwea Rihh? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[572]
+method: caesar
+way: from
+key: "9"
+text: "Cqn pjcn jc 7 rb xynw, jwm wxkxmh twxfb Sjii? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[573]
+method: caesar
+way: from
+key: "10"
+text: "Dro qkdo kd 7 sc yzox, kxn xylyni uxygc Tkjj? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[574]
+method: caesar
+way: from
+key: "11"
+text: "Esp rlep le 7 td zapy, lyo yzmzoj vyzhd Ulkk? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[575]
+method: caesar
+way: from
+key: "12"
+text: "Ftq smfq mf 7 ue abqz, mzp zanapk wzaie Vmll? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[576]
+method: caesar
+way: from
+key: "13"
+text: "Gur tngr ng 7 vf bcra, naq abobql xabjf Wnmm? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[577]
+method: caesar
+way: from
+key: "14"
+text: "Hvs uohs oh 7 wg cdsb, obr bcpcrm ybckg Xonn? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[578]
+method: caesar
+way: from
+key: "15"
+text: "Iwt vpit pi 7 xh detc, pcs cdqdsn zcdlh Ypoo? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[579]
+method: caesar
+way: from
+key: "16"
+text: "Jxu wqju qj 7 yi efud, qdt dereto ademi Zqpp? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[580]
+method: caesar
+way: from
+key: "17"
+text: "Kyv xrkv rk 7 zj fgve, reu efsfup befnj Arqq? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[581]
+method: caesar
+way: from
+key: "18"
+text: "Lzw yslw sl 7 ak ghwf, sfv fgtgvq cfgok Bsrr? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[582]
+method: caesar
+way: from
+key: "19"
+text: "Max ztmx tm 7 bl hixg, tgw ghuhwr dghpl Ctss? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[583]
+method: caesar
+way: from
+key: "20"
+text: "Nby auny un 7 cm ijyh, uhx hivixs ehiqm Dutt? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[584]
+method: caesar
+way: from
+key: "21"
+text: "Ocz bvoz vo 7 dn jkzi, viy ijwjyt fijrn Evuu? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[585]
+method: caesar
+way: from
+key: "22"
+text: "Pda cwpa wp 7 eo klaj, wjz jkxkzu gjkso Fwvv? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[586]
+method: caesar
+way: from
+key: "23"
+text: "Qeb dxqb xq 7 fp lmbk, xka klylav hkltp Gxww? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[587]
+method: caesar
+way: from
+key: "24"
+text: "Rfc eyrc yr 7 gq mncl, ylb lmzmbw ilmuq Hyxx? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[588]
+method: caesar
+way: from
+key: "25"
+text: "Sgd fzsd zs 7 hr nodm, zmc mnancx jmnvr Izyy? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[589]
+method: caesar
+way: from
+key: "26"
+text: "The gate at 7 is open, and nobody knows Jazz? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[590]
+method: affine
+way: from
+key: "1 24"
+text: "Rfc eyrc yr 7 gq mncl, ylb lmzmbw ilmuq Hyxx? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[591]
+method: affine
+way: from
+key: "3 12"
+text: "Tja gota ot 7 mq ehab, obx berexi sbecq Poll? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[592]
+method: affine
+way: from
+key: "5 8"
+text: "Dvg qmdg md 7 ay ejgz, mzb zerebc kzesy Fmhh? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[593]
+method: affine
+way: from
+key: "7 19"
+text: "Cwb pzcb zc 7 dv tabm, zmu mtgtul rmtxv Kzss? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[594]
+method: affine
+way: from
+key: "9 21"
+text: "Son fdsn ds 7 xj zinq, dqe qzmzel pqztj Gduu? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[595]
+method: affine
+way: from
+key: "11 17"
+text: "Cat pbct bc 7 lr zkto, boi ozmzif hozjr Wbqq? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[596]
+method: affine
+way: from
+key: "15 16"
+text: "Dfm qedm ed 7 uo gvmr, erx rgtgxa yrgwo Jepp? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[597]
+method: affine
+way: from
+key: "17 20"
+text: "Vza ikva kv 7 qe ofax, kxj xobojc yxoue Hktt? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[598]
+method: affine
+way: from
+key: "19 18"
+text: "Hni ukhi kh 7 go qjix, kxp xqdqpy sxqmo Zkrr? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[599]
+method: affine
+way: from
+key: "21 25"
+text: "Ckz ptcz tc 7 fh bwzg, tge gbobed vgbnh Atyy? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[600]
+method: affine
+way: from
+key: "23 1"
+text: "Scl fxsl xs 7 zv helk, xko khuhod tkhjv Wxaa? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[601]
+method: affine
+way: from
+key: "25 23"
+text: "Cor pvcr vc 7 nd hgri, vis ihuhsx lihzd Mvww? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[602]
+method: vigenere
+way: from
+key: "d"
+text: "Wkh jdwh dw 7 lv rshq, dqg qrergb nqrzv Mdcc? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[603]
+method: vigenere
+way: from
+key: "Lo"
+text: "l"
+result: "a"
+
+[604]
+method: vigenere
+way: from
+key: "aCqWI"
+text: "Hk"
+result: "Hi"
+
+[605]
+method: vigenere
+way: from
+key: "PoUmhDrBb"
+text: "m+CJc)5FWaUfwuQ6j"
+result: "x+OPq)5YTjTehgW6x"
+
+[606]
+method: vigenere
+way: from
+key: "QWjwqfMADeRVFMkmjiVjtSWWr"
+text: "nV*vFcf`37}jl~S'@X;BngH\"mNQMRX+IyUJn8WsVM\"5,$ry)[XM5w[OCs}Xj"
+result: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+
+[607]
+method: vigenere
+way: from
+key: "MARpQsgBYjcIXBjDESxnjucJGimYLBJXupmRZRKqJqDEOBXqBrBuDrJqUceRNSJ"
+text: "jU_=bDClO;9#^YIZPe8KQwoXnk>j)jdRT{{vU&9A)eRK! Fu'e7[vl_\\.=NhqXt,5F{iR(_bxw=DbR2!*k$@Bc\"S?<>+qEb.KK?B`&V2j$KxVg1th,HbWa/nNJO'<@9LkPO>Q+chzy5tu]Opx_{M.SGT*mQO4;9I)9l0rgu1[Z:e;=8%PklK!)\"+oWuQkP^Aq>4N}jjg`qFcRrA\"k;{w+h>lH@Kv*F++B]^\"TJF6O4+P^y`N8.\":P9=cPlG]{g"
+result: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+
+[608]
+method: beaufort
+way: from
+key: "T"
+text: "Amp ntap ta 7 lb fepg, tgq gfsfqv jgfxb Ktuu? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[609]
+method: beaufort
+way: from
+key: "MT"
+text: "m"
+result: "a"
+
+[610]
+method: beaufort
+way: from
+key: "VlWCl"
+text: "Od"
+result: "Hi"
+
+[611]
+method: beaufort
+way: from
+key: "qZGclVvWc"
+text: "t+LRm)5NCmDyjtK6f"
+result: "x+OPq)5YTjTehgW6x"
+
+[612]
+method: beaufort
+way: from
+key: "zynSqApANAbMjKhdicncrFGEZ"
+text: "cZ*bJea`37}sp~Y'@H;RuiP\"fCBYRO+CzIRd8TcBC\"5,$ph)[EO5u[QQp}Rn"
+result: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+
+[613]
+method: beaufort
+way: from
+key: "zVyoeuiJqslhNAPHhIdwCBxkStNQFlnyEpWDghnoKByXmqhafKLYSlibvBfDhOd"
+text: "cB_=oASbA;9#^MGCYl8ALcwOnq>a)csIA{{dH&9Z)kZC! Rb'u7[jx_\\.=HyiAl,5O{jK(_adv=BpP2!*r$@Lq\"D?<>+mNq.FT?I`&Z2l$WpQp1ww,NlSk/bOEB'<@9ZrJW>V+ytkn5cf]Fje_{N.WKT*kFK4;9W)9x0dze1[Y:a;=8%EhqR!)\"+mVkAwM^Mc>4I}til`zYhDdG\"c;{p+o>eW@Kr*J++J]^\"VSI6B4+V^d`L8.\":V9=jLpD]{f"
+result: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+
+[614]
+method: porta
+way: from
+key: "q"
+text: "Lpz ovlz vl 7 qk ghzf, vfy fgwgyd sfgbk Rvee? [~]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[615]
+method: porta
+way: from
+key: "lR"
+text: "s"
+result: "a"
+
+[616]
+method: porta
+way: from
+key: "WUYCa"
+text: "Ss"
+result: "Hi"
+
+[617]
+method: porta
+way: from
+key: "QNxYKGPec"
+text: "c+IEe)5GDqEspzL6l"
+result: "x+OPq)5YTjTehgW6x"
+
+[618]
+method: porta
+way: from
+key: "UZQlfLsjWgDsGDRxyOhgDWAYn"
+text: "aA*uOos`37}bp~E'@D;YjrH\"xZTYGL+BrLBd8QkUL\"5,$qb)[UQ5i[NZb}Cj"
+result: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+
+[619]
+method: porta
+way: from
+key: "gwKOolQZhSaTJCRvvEpaCAlASwxoUFwZGKQEnglofOxUgvxsreUCRrxhwhFIGSf"
+text: "hJ_=pHTbQ;9#^LNHAa8JBfvJgg>j)owKX{{gX&9D)nQY! Ll'n7[ye_\\.=HojIx,5H{lD(_azl=RuI2!*e$@Xw\"H?<>+eKo.FY?I`&V2g$JmZr1ul,KoIa/mNUP'<@9KxOV>W+zrzb5ma]Sse_{Y.ALD*oHE4;9B)9e0pnt1[K:h;=8%VatQ!)\"+qLmWrJ^Ci>4S}kya`lTjRuR\"q;{n+s>cL@Av*E++Z]^\"FWQ6P4+B^j`Z8.\":W9=bIhG]{j"
+result: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+
+[620]
+method: aes-128
+way: from
+key: "x+mO-9;7pFxs@8Dx"
+text: "ADC3F20F85BDEC06469A1FAF70FF3422308B2978285808C780C75F3BFDC666D1265EDD6464D3D1A2D463CA1C0BE7D8E1EE"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[621]
+method: aes-128
+way: from
+key: "x.*NE++KW6!CTIHx"
+text: "0C"
+result: "a"
+
+[622]
+method: aes-128
+way: from
+key: "x&]+pMoV*OOXdPnx"
+text: "6818"
+result: "Hi"
+
+[623]
+method: aes-128
+way: from
+key: "xwY7~HgC?Y3k#`:x"
+text: "CBE2977BF91C9C67858A919DDE89533CEC"
+result: "x+OPq)5YTjTehgW6x"
+
+[624]
+method: aes-128
+way: from
+key: "xO~,_\\z\"(p%,dynx"
+text: "E037A9361DBBD0B1E43FD9F45723DE2BAA11F483F22C2F01776EED48E00D99D363A4E5BA17CBCBECE6354B5B7FC8F0038E7C4FFE1F1063CC0B1942A6"
+result: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+
+[625]
+method: aes-128
+way: from
+key: "xRqiyx8f8y2JR;1x"
+text: "21C03B0C2FED1CC9D716492D3A4CC79F20578DC53F983B394FE4B8C6941AFA98128FC81881468F0F31B32EDD0863B3574B4AE76DC09062EC7E43AA03E1190CAD4671FF077FA5E45BEBA7319FE2AA16E8FEBDDB016130877F2D8884398D90A293D3F3360E2E8B82462581B6C1637128DCED41948613D2A118D791830FF83E79CA"
+result: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9O"
+
+[626]
+method: rc4
+way: from
+key: "x"
+text: "50C65338A07127B32E8E372E6A1B1DCCC25AC7BE1B611458B9DDBD603FC4D74C4815DAD979CE3D3417C9E6902D74FD9C90"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[627]
+method: rc4
+way: from
+key: "xx"
+text: "65"
+result: "a"
+
+[628]
+method: rc4
+way: from
+key: "x<rix"
+text: "BF8B"
+result: "Hi"
+
+[629]
+method: rc4
+way: from
+key: "x4Q/Lf_~A,y6wR;x"
+text: "4FB9BAEE1792DDFF3A218507F529F633F1"
+result: "x+OPq)5YTjTehgW6x"
+
+[630]
+method: rc4
+way: from
+key: "x6Cc+wdVnyfOF.O:wl'_+t=Uq5.sd}T`[+TZ{m>x"
+text: "B54CF6A8B68404380C25932BE940D30FD7C8DEE9888713597482EBFE7FA30238997F4FA680881037A36506DE79B24F38484CD7C811DA55F5997F4EA4"
+result: "xZ*mJma`37}xl~P'@T;KsbV\"cBHEWO+PgYNw8GwMQ\"5,$bt)[LM5t[KLx}Sx"
+
+[631]
+method: rc4
+way: from
+key: "xVBfO?uteK1W@xO`b^avii.M0VVCaTjA5{:<c9{p>QMR?,OY|vXU_*4 -R-rU*x"
+text: "EC87CFC504EE114C767000556DCCD29C2709C8D866459F14198CC53010223AF6BF7621D5C2AA189F9DD9A621DB9B72083CFAFE3AAE664748EDDDB2E55767F46BA690E9D4E05072A5B5A1E8C78642CBC4B06EE37A9465D7CC477015804A375117F70E4BA39308A911DEC0847ABEC03308B83E45A1394939F14002BFA9536F7257258FF0467741336F43DE970D4E16C248753D5B3BB3C64E308C4FEB8469534D561001BA07A55D5DACC0AAC4EC118F4EF0E620A27E34283D03C31251F76FEBFA70AC4A5186D9A5CF7DD7D5BBA1E3B0AFA14DDEC429824EA836961322D204495FD48C1C9F2B5F4CF5B715BE9366A05909DB1AFAE59356FB3A975CAF062F2BED"
+result: "xU_=kOMtI;9#^XKQNw8NPnlTvn>w)ajPK{{pM&9O)gGJ! Wx'k7[gz_\\.=WizNd,5W{sO(_xjv=GlQ2!*t$@Ai\"P?<>+zVl.QI?X`&E2w$SoJg1cs,RjQz/pEHG'<@9OjGL>M+kkmp5zs]Fjp_{A.UVS*dTU4;9T)9z0ahd1[P:o;=8%GuiG!)\"+aVxAjY^Zw>4K}saq`wDyAeI\"b;{k+h>uS@Ud*Z++A]^\"VAD6G4+S^x`E8.\":M9=yXoT]{x"
+
+[632]
+method: rail-fence
+way: from
+key: "2"
+text: "Tegt t7i pn n ooykosJz?[]h aea  soe,adnbd nw az ~"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[633]
+method: rail-fence
+way: from
+key: "2"
+text: "Hloel"
+result: "Hello"
+
+[634]
+method: rail-fence
+way: from
+key: "3"
+text: "Tg 7 nnoyoJ?]h aea  soe,adnbd nw az ~ettip  oksz["
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[635]
+method: rail-fence
+way: from
+key: "3"
+text: "Hoell"
+result: "Hello"
+
+[636]
+method: rail-fence
+way: from
+key: "4"
+text: "Tt7pnooz]hae  oeadbdnwaz~eg ti n  oyksJ?[ as,n   "
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[637]
+method: rail-fence
+way: from
+key: "4"
+text: "Helol"
+result: "Hello"
+
+[638]
+method: rail-fence
+way: from
+key: "5"
+text: "T  nyJ]heasoadd  a~ettip  oksz[ a  e,nbnwz g7noo?"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[639]
+method: rail-fence
+way: from
+key: "5"
+text: "Hello"
+result: "Hello"
+
+[640]
+method: rail-fence
+way: from
+key: "6"
+text: "TtnoJha e,bd ae 7p oysz] e oan wz~gti n ko?[asdn "
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[641]
+method: rail-fence
+way: from
+key: "6"
+text: "Hello"
+result: "Hello"
+
+[642]
+method: rail-fence
+way: from
+key: "7"
+text: "T7no]h  adnw~eti  ks[ as,n   g  noyJ?aeoebdaztpoz"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[643]
+method: rail-fence
+way: from
+key: "7"
+text: "Hello"
+result: "Hello"
+
+[644]
+method: rail-fence
+way: from
+key: "8"
+text: "Tiozh snbaze7  oJ?  odd  gtpnys[aaea w~t n ko]e,n"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[645]
+method: rail-fence
+way: from
+key: "8"
+text: "Hello"
+result: "Hello"
+
+[646]
+method: rail-fence
+way: from
+key: "9"
+text: "T y]hsod ~eipok[  ebn g7noo?a ,nwztt  szeaad a nJ"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[647]
+method: rail-fence
+way: from
+key: "9"
+text: "Hello"
+result: "Hello"
+
+[648]
+method: rail-fence
+way: from
+key: "10"
+text: "Tpohoenwe nks s,  gi yJa adat7noz]e dbz~ t o?[an "
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[649]
+method: rail-fence
+way: from
+key: "10"
+text: "Hello"
+result: "Hello"
+
+[650]
+method: rail-fence
+way: from
+key: "11"
+text: "TnJhe, aep sz oawzg no?asdn ti k[e n ~ 7oy]a bdto"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[651]
+method: rail-fence
+way: from
+key: "11"
+text: "Hello"
+result: "Hello"
+
+[652]
+method: rail-fence
+way: from
+key: "12"
+text: "T ?h,az ennz[ eda~gp J]aon t osesbw iooa dnt7yk  "
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[653]
+method: rail-fence
+way: from
+key: "12"
+text: "Hello"
+result: "Hello"
+
+[654]
+method: rail-fence
+way: from
+key: "13"
+text: "Tn]had~e  [ ,n gno?aebztpozeoda  yJas  tiks  nw7o"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[655]
+method: rail-fence
+way: from
+key: "13"
+text: "Hello"
+result: "Hello"
+
+[656]
+method: rail-fence
+way: from
+key: "14"
+text: "T hdneno abg o]a,d~tny[ee   pk?aonzt oz swa7isJ  "
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[657]
+method: rail-fence
+way: from
+key: "14"
+text: "Hello"
+result: "Hello"
+
+[658]
+method: rail-fence
+way: from
+key: "15"
+text: "Tohnbe o ddgnyaa t ke,n no]aew~tps[ o  7 J? saziz"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[659]
+method: rail-fence
+way: from
+key: "15"
+text: "Hello"
+result: "Hello"
+
+[660]
+method: rail-fence
+way: from
+key: "16"
+text: "Tohbdeoy n g kadntnoeaw  sa, tnJ ea7pz] oz~i ?[s "
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[661]
+method: rail-fence
+way: from
+key: "16"
+text: "Hello"
+result: "Hello"
+
+[662]
+method: rail-fence
+way: from
+key: "17"
+text: "Tyhd eok bngooanwt sed  nJaaat z ,z7n? e ip[so~ ]"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[663]
+method: rail-fence
+way: from
+key: "17"
+text: "Hello"
+result: "Hello"
+
+[664]
+method: rail-fence
+way: from
+key: "18"
+text: "Tkh neyo dwgosab toJena  zadztn? a 7 [ ,~in]se po"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[665]
+method: rail-fence
+way: from
+key: "18"
+text: "Hello"
+result: "Hello"
+
+[666]
+method: rail-fence
+way: from
+key: "19"
+text: "Tohnweks   gyJadatozebz o?an t [ d~7n] ai s, noep"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[667]
+method: rail-fence
+way: from
+key: "19"
+text: "Hello"
+result: "Hello"
+
+[668]
+method: rail-fence
+way: from
+key: "20"
+text: "Tshw eoJ nagkza zty?ed  o[ab~to] n7  dinsa  o,pne"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[669]
+method: rail-fence
+way: from
+key: "20"
+text: "Hello"
+result: "Hello"
+
+[670]
+method: rail-fence
+way: from
+key: "21"
+text: "TJh aesz wzgo?an tk[e ~ y]adto b7o ni sd noap e,n"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[671]
+method: rail-fence
+way: from
+key: "21"
+text: "Hello"
+result: "Hello"
+
+[672]
+method: rail-fence
+way: from
+key: "22"
+text: "TzhazeJ?   gs[aw~to]en ka ty d7o biosn  odpnean ,"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[673]
+method: rail-fence
+way: from
+key: "22"
+text: "Hello"
+result: "Hello"
+
+[674]
+method: rail-fence
+way: from
+key: "23"
+text: "T?hz ez[ a~gJ]a tsew oantk  7y diosb oonp ednn,a "
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[675]
+method: rail-fence
+way: from
+key: "23"
+text: "Hello"
+result: "Hello"
+
+[676]
+method: rail-fence
+way: from
+key: "24"
+text: "T[h ~e?] zgzaatJe  sawto n7k  iysd oobpoenn ,d na"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[677]
+method: rail-fence
+way: from
+key: "24"
+text: "Hello"
+result: "Hello"
+
+[678]
+method: rail-fence
+way: from
+key: "25"
+text: "T]h~e[  g?aztzea Ja ts w7o niks  yodpoebno,n  adn"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[679]
+method: rail-fence
+way: from
+key: "25"
+text: "Hello"
+result: "Hello"
+
+[680]
+method: rail-fence
+way: from
+key: "26"
+text: "The] ~g[a t?ez zaatJ  7s wiosn ko pyedno,b oann d"
+result: "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+[681]
+method: rail-fence
+way: from
+key: "26"
+text: "Hello"
+result: "Hello"
+
+[682]
+method: scytale
+way: from
+key: "2"
+text: "xj&y|KLW\\vR Hx"
+result: "x&|L\\RHjyKWv x"
+
+[683]
+method: scytale
+way: from
+key: "3"
+text: "xGJlT];3YUCmle  N}ZKx"
+result: "xl;Ul ZGT3CeNKJ]Ym }x"
+
+[684]
+method: scytale
+way: from
+key: "4"
+text: "xL(_`3VVOy5xQv-JA,xDH!khd;(x"
+result: "x`OQAHdL3yv,!;(V5-xk(_VxJDhx"
+
+[685]
+method: scytale
+way: from
+key: "5"
+text: "xeBEp'g#3i/,CdNH\\m6fmDXz,W]PjLnS*#x"
+result: "x'/HmWneg,\\D]SB#CmXP*E3d6zj#piNf,Lx"
+
+[686]
+method: scytale
+way: from
+key: "6"
+text: "xW%:7&mAyQ:m_A|^mW^Y&X+*zko\"_^ZUN0,]/\\?]Ax"
+result: "xm_^zZ/WAAYkU\\%y|&oN?:Q^X\"0]7:m+_,A&mW*^]x"
+
+[687]
+method: scytale
+way: from
+key: "7"
+text: "xBz.P)y%R{{h!\\lJb!:`@:4_VaG?k$ |R|dvUer:t_=]#G~\\x"
+result: "x%l:kv=BRJ4$U]z{b_ e#.{!V|rGPh:aR:~)!`G|t\\y\\@?d_x"
+
+[688]
+method: scytale
+way: from
+key: "8"
+text: "x$&fNh|]^FENz#TgbfI5$G-&#ULpRSxvdfJ}p}NhDh6AE?Wp11])/#~x"
+result: "x^b#dD1$FfUfh1&EILJ6]fN5p}A)Nz$RpE/h#GS}?#|T-xNW~]g&vhpx"
+
+[689]
+method: scytale
+way: from
+key: "9"
+text: "xpN1 $!R_{9GJH%m$3rL3wI<[AMd(hlI</2q~,/S1^Lzz\\^vB&AI;S\\(3)z0vsx"
+result: "x{rd~\\\\p9L(,^(NG3h/v31JwlSB) HII1&z$%<<^A0!m[/LIvR$A2z;s_3MqzSx"
+
+[690]
+method: playfair
+way: from
+key: "z"
+text: "sifhdqfzyotnuklcocokdmidlomythbacu"
+result: "thegateatisopenandnobodyknowsiazzx"
+
+[691]
+method: playfair
+way: from
+key: "xNhlsxf"
+text: "fn"
+result: "ax"
+
+[692]
+method: playfair
+way: from
+key: "SCtrNrIIhwmK"
+text: "wh"
+result: "hi"
+
+[693]
+method: playfair
+way: from
+key: "tiIpgeJxhIzjfXRdZoTATvUZh"
+text: "hdisnepiirfghh"
+result: "xopqytitehgwxx"
+
+[694]
+method: playfair
+way: from
+key: "GNdJYTgJUjbCKPmTus"
+text: "zransewofpbeuwkcqmxlftgdrdvslkbfpubqwazz"
+result: "xzmimaxlptksbvcbhewopgynwgwmqbtlmtklxsxx"
+
+[695]
+method: playfair
+way: from
+key: "ZwNBUNJGpdwljOveyUpLITbB"
+text: "ulatxolmcxbnpeupoebnmolfirvipguqclwnoibpbqtmgopixvmointgmgrtbqaovqxsgmniyfivgpixxuaxinrhgdkzyqlylkimsyielwgpcomkdownhxcmbgohopuhkbxbibcohidqrtsomtku"
+result: "xukomtixkqnwnpnltvnwaipkpmoggiwxkgzwizndwsoxivglqtaipzvlqixewsoigcsriqzpehgoiglmkxkmpzsfipauvsdtutzahdpoguigavxaiyzwksaqwdyaeibkhusudzavadgsxemyxotx"
+
+[696]
+method: playfair
+way: from
+key: "Jumping"
+text: "cbhzetti"
+result: "balxloon"
+
+[697]
+method: playfair
+way: from
+key: "monarchy"
+text: "zzzz"
+result: "xxxx"
+
+[698]
+method: polybius
+way: from
+text: "442315221144151144244334351533113314333412341454253334524324115555"
+result: "THEGATEATISOPENANDNOBODYKNOWSIAZZ"
+
+[699]
+method: polybius
+way: from
+text: "11"
+result: "A"
+
+[700]
+method: polybius
+way: from
+text: "2324"
+result: "HI"
+
+[701]
+method: polybius
+way: from
+text: "53343541544424441523225253"
+result: "XOPQYTITEHGWX"
+
+[702]
+method: polybius
+way: from
+text: "535532243211533135442543125113122315523435225433522252324112443132442531534353"
+result: "XZMIMAXLPTKSBVCBHEWOPGYNWGWMQBTLMTKLXSX"
+
+[703]
+method: polybius
+way: from
+text: "534525343244245325413352333533314451335211243525353234222224525325225552245533145243345324512231414411243555513141245315524334242213434224415535152322342422313225253235554321243511455143144445445511231435342245242211515311245455522543114152145411152412252345434514551151111422435315325453344453"
+result: "XUKOMTIXKQNWNPNLTVNWAIPKPMOGGIWXKGZWIZNDWSOXIVGLQTAIPZVLQIXEWSOIGCSRIQZPEHGOIGLMKKMPZSFIPAUVSDTUTZAHDPOGUIGAVXAIYZWKSAQWDYAEIBKHUSUDZAVADGSXEMYXOTX"
+
+[704]
+method: baconian
+way: from
+text: "AABBB"
+result: "H"
+
+[705]
+method: baconian
+way: from
+text: "AAAABAAABBAABBABAABBBBAAAABBBABAAAAABBBAAAABBBABBABABAAABBBBABBAAAABBBBABBBAABBAAAABBBABAAAAABABBAABAABABBAAABAAABAABBABABABAABBAA"
+result: "BDGTYOQODWUPMHXGDUCZFRCNKM"
+
+[706]
+method: baconian
+way: from
+text: "BBAAAAABABAABBABBAABAABBBAAABABBAAAABABAAABABAAAAABAAAABAAAABAAAAABBBAABBABAAAABABBBBAABBAAAABBAAABABABBABABABAAAABBABAAAABAAAAAAAABBBAABAABBBAAABAABABABBBAAAAAAAAABAABBABABBBBABBBABAAABABABAAAABBABAABABAABABAABAABABAABABAABBAABBAABAABABBBBAAABBABABB"
+result: "YFGZHCYKFAQQQONBPGDCWVBUEAOJYSXABGXXIVBUUUSSTGJPDL"

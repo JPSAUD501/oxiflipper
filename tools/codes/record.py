@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Writes crates/golden/recorded/apps, which our codes and our Tetris are compared with.
+"""Writes crates/golden/recorded/apps, which our codes, our ciphers and our Tetris are compared with.
 
     python3 -m venv venv && venv/bin/pip install zxing-cpp==3.2.2 segno==1.6.6 numpy==2.5.5
     venv/bin/python tools/codes/record.py MOMENTUM_APPS crates/golden/recorded/apps
 
 MOMENTUM_APPS is a clone of github.com/Next-Flip/Momentum-Apps at 85b0cdb4e7dec08d16db6ceea3ec3fc5078bedb4, and gcc is
-needed for its QR library, its CODE-39 and its Tetris.
+needed for its QR library, its CODE-39, its Tetris and its ciphers.
 
 Nothing here is made by us alone. The QR codes are drawn by the library of Momentum's app, and how much fits is what
 segno says. The bars of EAN and UPC are drawn by zxing. Those of CODE-39 are what the loader of Momentum's app gives, and
 those of the others are put together here from its tables. Then zxing reads every code and has to find the text in it.
-The games are played by the rules of Momentum's Tetris.
+The games are played by the rules of Momentum's Tetris, and the ciphers, hashes and encodings are those of its FlipCrypt.
 """
 
 import bisect
@@ -248,9 +248,82 @@ def record_tetris(apps, folder):
     (folder / "tetris.golden").write_text("".join(out))
 
 
+def record_flip_crypt(apps, folder):
+    chance = random.Random(2026)
+    printable = "".join(map(chr, range(32, 127)))
+    letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    sentence = "The gate at 7 is open, and nobody knows Jazz? [~]"
+
+    def some(alphabet, count):
+        # Neither end is a space, so that a reader of the file sees all of it.
+        return "x" + "".join(chance.choices(alphabet, k=count - 2)) + "x" if count > 2 else "x" * count
+
+    def word(count):
+        return "".join(chance.choices(letters, k=count))
+
+    texts = [sentence, "a", "Hi", *(some(printable, count) for count in [17, 60, 254])]
+    # What decides how a hash ends is how far the text is from a whole block, of 16, 32, 64 or 128 bytes.
+    sizes = [1, 3, 4, 7, 8, 15, 16, 17, 31, 32, 33, 55, 56, 57, 63, 64, 65, 111, 112, 113, 119, 120, 127, 128, 129, 254]
+
+    questions = []
+    for method in ["blake2s", "fnv-1a", "md2", "md5", "murmurhash3", "sha-1", "sha-224", "sha-256", "sha-384", "sha-512"]:
+        questions += [(method, "to", "", some(printable, size)) for size in sizes]
+    questions += [("xxhash64", "to", "", some(printable, size)) for size in sizes]
+    questions += [("siphash", "to", some(printable, 16), some(printable, size)) for size in sizes]
+
+    there_and_back = [(method, "", text) for method in ["atbash", "rot13", "base32", "base58", "base64"] for text in texts]
+    there_and_back += [("base64", "", "x" * size) for size in range(3, 9)] + [("base32", "", "x" * size) for size in range(3, 9)]
+    there_and_back += [("caesar", str(shift), sentence) for shift in range(1, 27)]
+    # The app has every odd number but 13 for the first key, and 1 to 30 for the second. Over 26 it does not read all of
+    # its own texts again.
+    there_and_back += [("affine", f"{one} {chance.randint(1, 26)}", sentence) for one in range(1, 26, 2) if one != 13]
+    questions += [("affine", "to", f"{one} {two}", sentence) for one, two in [(1, 27), (5, 30), (25, 28)]]
+    # Letters only: a key with anything else gives letters that are none.
+    for method in ["vigenere", "beaufort", "porta"]:
+        there_and_back += [(method, word(size), text) for size, text in zip([1, 2, 5, 9, 25, 63], texts)]
+    there_and_back += [("aes-128", some(printable, 16), text[:128]) for text in texts]
+    there_and_back += [("rc4", some(printable, size), text) for size, text in zip([1, 2, 5, 16, 40, 63], texts)]
+    there_and_back += [("rail-fence", str(rails), text) for rails in range(2, 27) for text in [sentence, "Hello"]]
+    # It only reads these again when the text fills the whole of the rod.
+    questions += [("scytale", "to", str(turns), text) for turns in range(2, 10) for text in [sentence, "Hello"]]
+    there_and_back += [("scytale", str(turns), some(printable, turns * 7)) for turns in range(2, 10)]
+    # Playfair and Polybius have no J, and leave out all that is not a letter.
+    there_and_back += [("playfair", word(size), text) for size, text in zip([1, 7, 12, 25, 18, 24], texts)]
+    there_and_back += [("playfair", "Jumping", "balloon"), ("playfair", "monarchy", "xx"), ("polybius", "", sentence)]
+    there_and_back += [("polybius", "", text) for text in texts[1:]]
+    questions += [("baconian", "to", "", text) for text in texts]
+    there_and_back += [("baconian", "", word(size)) for size in [1, 26, 50]]
+
+    with tempfile.TemporaryDirectory() as place:
+        theirs = apps / "flip_crypt"
+        # One of its files asks for the firmware, and takes nothing from it.
+        (Path(place) / "furi.h").write_text("")
+        used = "aes affine atbash baconian beaufort caesar playfair polybius porta railfence rc4 rot13 scytale vigenere"
+        sources = [theirs / "ciphers" / f"{name}.c" for name in used.split()]
+        sources += [*sorted((theirs / "hashes").glob("*.c")), *sorted((theirs / "encoders").glob("*.c"))]
+        program = build(place, "flip_crypt.c", f"-I{theirs}", f"-I{place}", *sources, "-lm")
+
+        def answer(questions):
+            answers = ask(program, ["\t".join(question) for question in questions])
+            return [bytes.fromhex(line).decode("latin-1") for line in answers]
+
+        questions += [(method, "to", key, text) for method, key, text in there_and_back]
+        answers = answer(questions)
+        back = [(method, "from", key, coded) for (method, _, key, _), coded in zip(questions, answers, strict=True)]
+        back = back[len(questions) - len(there_and_back) :]
+        answers += answer(back)
+
+    out = [COMMENT.format(what="What FlipCrypt makes of a text, and what it makes of that again.", more="")]
+    for at, ((method, way, key, text), answer) in enumerate(zip(questions + back, answers, strict=True)):
+        out.append(f"\n[{at}]\nmethod: {method}\nway: {way}\n" + (f"key: {quote(key)}\n" if key else ""))
+        out.append(f"text: {quote(text)}\nresult: {quote(answer)}\n")
+    (folder / "flip_crypt.golden").write_text("".join(out))
+
+
 if __name__ == "__main__":
     apps, folder = map(Path, sys.argv[1:])
     folder.mkdir(parents=True, exist_ok=True)
     record_qr(apps, folder)
     record_barcodes(apps, folder)
     record_tetris(apps, folder)
+    record_flip_crypt(apps, folder)

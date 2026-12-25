@@ -1,0 +1,34 @@
+FlipCrypt follows the app of Tyl3rA (https://github.com/Tyl3rA/FlipCrypt), version 0.6, under the GNU General Public
+License, version 3, as this app is.
+
+AES, MD2, MD5, SHA-1 and RC4 are from the RustCrypto project, under the MIT license or the Apache License 2.0. The other
+ciphers, hashes and encodings are written from their published descriptions, and none has code of the libraries that the
+app of Tyl3rA brings with it. The lessons are written anew.
+
+The QR codes follow the QRCode library, with these terms:
+
+The MIT License (MIT)
+
+This library is written and maintained by Richard Moore.
+Major parts were derived from Project Nayuki's library.
+
+Copyright (c) 2017 Richard Moore     (https://github.com/ricmoo/QRCode)
+Copyright (c) 2017 Project Nayuki    (https://www.nayuki.io/page/qr-code-generator-library)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
