@@ -58,8 +58,9 @@ pub const fn turn(turn: Turn) -> Both {
     }
 }
 
-/// What that setting is called.
+/// What the settings of the device are called.
 pub const GRIP: Both = Both("Grip", "Posição");
+pub const LANGUAGE: Both = Both("Language", "Idioma");
 
 pub(crate) const QUICK: Both = Both("Shortcuts", "Atalhos");
 pub(crate) const LOCK: Both = Both("Lock", "Bloquear");

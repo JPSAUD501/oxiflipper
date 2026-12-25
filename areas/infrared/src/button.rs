@@ -151,10 +151,8 @@ impl Choice for Kind {
             Self::Any => "any",
         }
     }
-}
 
-impl Kind {
-    pub const fn words(self) -> Both {
+    fn words(self) -> Both {
         match self {
             Self::Tv => Both("TV", "TV"),
             Self::Sound => Both("Sound", "Som"),
@@ -162,7 +160,9 @@ impl Kind {
             Self::Any => Both("Any remote", "Qualquer"),
         }
     }
+}
 
+impl Kind {
     pub const fn asks_for(self) -> &'static [Button] {
         use Button::*;
         match self {

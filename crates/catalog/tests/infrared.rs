@@ -3,14 +3,17 @@
 //! An area from the first key to the pulses that leave, with keys and with a program. The files, the ears and the light
 //! are pretend ones, and all else is what runs on the device.
 
+use oxiflipper_area_files as files;
 use oxiflipper_area_infrared::{self as infrared, How, Opening, What};
-use oxiflipper_catalog::{Found, System, Work};
-use oxiflipper_design::{HOLD, Key, Turn};
+use oxiflipper_catalog::{Found, Held, OPEN, System, Work};
+use oxiflipper_design::{HOLD, Key, Line, Turn};
 use oxiflipper_files::{Place, parts};
-use oxiflipper_infrared::{Decoder, Message, Protocol, SILENCE, Signal, SignalReader, name};
-use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request, ScreenContent, SignalSend, SignalSendResult};
+use oxiflipper_infrared::{Decoder, Message, Protocol, Raw, SILENCE, Signal, SignalReader, name};
+use oxiflipper_protocol::oxi::{
+    JobFound, ProblemCode, Request, ScreenContent, ScreenSays, SignalSend, SignalSendResult,
+};
 use oxiflipper_signal::{Decoder as _, Level, Pulse, Repeat};
-use oxiflipper_ui::{By, Ending, Language, Order, Permit, Told};
+use oxiflipper_ui::{App as _, By, Ending, Language, Order, Permit, Rooms, Told, Work as _};
 
 mod device;
 
@@ -72,9 +75,14 @@ struct Port {
 }
 
 /// All that is not the device: the card, the air, and the work that goes on.
-#[derive(Default)]
 struct World {
     going: Option<Order<Work>>,
+    /// How many there were.
+    jobs: u32,
+    rooms: Rooms<Held, OPEN>,
+    has_card: bool,
+    /// What the next work ends with, before it does anything.
+    ends_with: Option<Ending>,
     /// What the ears are about to hear.
     air: Vec<Pulse>,
     sent: Vec<Sent>,
@@ -86,13 +94,15 @@ fn play(signal: &Signal<'_>, is_wanted: impl FnMut() -> bool, least: u32, permit
     Sent { pulses: Repeat::new(signal.play(false), least, is_wanted).collect(), by: permit.by() }
 }
 
-/// The signal that a file has at this place, or under this name.
-fn find(what: &What, with: &mut dyn FnMut(&Signal<'_>)) -> Result<(), ProblemCode> {
+/// The signal that is held, or that a file has at this place or under this name.
+fn find(
+    what: &What,
+    held: &infrared::Held,
+    has_card: bool,
+    with: &mut dyn FnMut(&Signal<'_>),
+) -> Result<(), ProblemCode> {
     let path = match what {
-        What::Learned(message) => {
-            with(&Signal::Known(*message));
-            return Ok(());
-        }
+        What::Learned(heard) => return held.signal(*heard).map(|signal| with(&signal)).ok_or(ProblemCode::NotFound),
         What::Saved { path, .. } | What::Named { path, .. } => path,
     };
     let is_it = |other: &str, at: Place| match what {
@@ -100,6 +110,7 @@ fn find(what: &What, with: &mut dyn FnMut(&Signal<'_>)) -> Result<(), ProblemCod
         What::Named { name, .. } => other == name.as_str(),
         What::Learned(_) => false,
     };
+    has_card.then_some(()).ok_or(ProblemCode::NoCard)?;
     if path.as_str() != TV {
         return Err(ProblemCode::NotFound);
     }
@@ -123,75 +134,107 @@ fn find(what: &What, with: &mut dyn FnMut(&Signal<'_>)) -> Result<(), ProblemCod
 }
 
 impl World {
+    fn new() -> Self {
+        Self {
+            going: None,
+            jobs: 0,
+            rooms: Rooms::default(),
+            has_card: true,
+            ends_with: None,
+            air: Vec::new(),
+            sent: Vec::new(),
+        }
+    }
+
     /// Does all that there is to do now.
     fn run(&mut self, device: &mut Device) {
         loop {
-            if let Some(order) = device.shell.order() {
-                self.going = Some(order);
+            if let Some(order) = self.going.take_if(|order| !device.shell.wants(order.number)) {
+                device.shell.tell(order.number, Told::Over(Ending::Stopped));
             }
-            let Some(order) = self.going.take() else { return };
-            let Work::Infrared(work) = &order.work else { panic!("nothing else has any work") };
-            let mut tell = |told: Told<infrared::Found>| {
-                device.shell.tell(&order.work, told.of(|found| Some(Found::Infrared(found))).expect("it is one"))
+            let (order, is_new) = match self.going.take() {
+                Some(order) => (order, false),
+                None => {
+                    let begin = |_: &Work| {
+                        self.jobs += 1;
+                        Some(self.jobs)
+                    };
+                    let Some(order) = device.shell.order(begin) else { return };
+                    (order, true)
+                }
             };
-            match work {
-                infrared::Work::Open { path } if path.as_str() == TV => {
-                    let mut opening = Opening::default();
-                    for mut piece in FILE.as_bytes().chunks(50) {
-                        while let Some(found) = opening.read(&mut piece).expect("it is a remote") {
-                            tell(Told::Found(found));
-                        }
-                    }
-                    opening.finish().expect("it says what it is");
-                    tell(Told::Over(Ending::Done));
+            let ending = match self.ends_with.take() {
+                Some(ending) => Some(ending),
+                None => self.work(&order, is_new, device),
+            };
+            match ending {
+                Some(ending) => _ = device.shell.tell(order.number, Told::Over(ending)),
+                None => return self.going = Some(order),
+            }
+        }
+    }
+
+    /// Goes on with it, and says how it ended if it did.
+    fn work(&mut self, order: &Order<Work>, is_new: bool, device: &mut Device) -> Option<Ending> {
+        let ended = |result: Result<(), ProblemCode>| Some(result.map_or_else(Ending::Failed, |()| Ending::Done));
+        let shell = &mut device.shell;
+        let held = self.rooms.of(order.place);
+        let work = match &order.work {
+            Work::Infrared(work) => work,
+            Work::Files(files::Work::List { folder }) => {
+                let there: &[_] = match folder.as_str() {
+                    _ if !self.has_card => return ended(Err(ProblemCode::NoCard)),
+                    "/ext/infrared" => &[("TV.ir", false), ("notes.txt", false), ("attic", true), (".draft.ir", false)],
+                    "/ext/infrared/attic" => &[],
+                    _ => return ended(Err(ProblemCode::NotFound)),
+                };
+                for (name, is_folder) in there {
+                    let found = files::Found { name: Line::of(name), is_folder: *is_folder };
+                    shell.tell(order.number, Told::Found(Found::Files(found)));
                 }
-                infrared::Work::Open { .. } => {
-                    tell(Told::Over(Ending::Failed(ProblemCode::NotFound)));
+                return ended(Ok(()));
+            }
+            _ => panic!("nothing else has any work"),
+        };
+        let held = held.infrared();
+        let mut tell = |found| shell.tell(order.number, Told::Found(Found::Infrared(found)));
+        match work {
+            infrared::Work::Open { .. } if !self.has_card => ended(Err(ProblemCode::NoCard)),
+            infrared::Work::Open { path } if path.as_str() == TV => {
+                let mut opening = Opening::default();
+                for mut piece in FILE.as_bytes().chunks(50) {
+                    while let Some(found) = opening.read(&mut piece).expect("it is a remote") {
+                        tell(found);
+                    }
                 }
-                infrared::Work::Learn => {
-                    let mut decoder = Decoder::default();
-                    for pulse in self.air.drain(..) {
-                        let ended = if pulse.length() > SILENCE { decoder.silence() } else { None };
-                        for found in ended.into_iter().chain(decoder.feed(pulse)).filter(|found| !found.is_repeat) {
-                            tell(Told::Found(infrared::Found::Heard(found.message)));
-                        }
-                    }
-                    if let Some(found) = decoder.silence().filter(|found| !found.is_repeat) {
-                        tell(Told::Found(infrared::Found::Heard(found.message)));
-                    }
-                    if device.shell.wants(&order.work) {
-                        self.going = Some(order);
-                    }
-                    return;
+                opening.finish().expect("it says what it is");
+                ended(Ok(()))
+            }
+            infrared::Work::Open { .. } => ended(Err(ProblemCode::NotFound)),
+            infrared::Work::Learn => {
+                if !self.air.is_empty() {
+                    let heard: Vec<_> = self.air.drain(..).filter_map(|pulse| held.hear(pulse)).collect();
+                    heard.into_iter().chain(held.silence()).for_each(|found| _ = tell(found));
                 }
-                infrared::Work::Send { what, how } => {
-                    let permit = order.permit.as_ref().expect("nothing is sent without it");
-                    let (least, mut more) = match how {
-                        // A code takes about a tenth of a second.
-                        How::Held => (1, true),
-                        How::Times(times) => (*times, false),
-                    };
-                    let mut sent = None;
-                    let shell = &device.shell;
-                    let found = find(what, &mut |signal| {
-                        // While the key is down it goes on, and here for one code more.
-                        let is_wanted = || core::mem::take(&mut more) && shell.wants(&order.work);
-                        sent = Some(play(signal, is_wanted, least, permit));
-                    });
-                    self.sent.extend(sent);
-                    let mut tell = |told: Told<infrared::Found>| {
-                        let told = told.of(|found| Some(Found::Infrared(found))).expect("it is one");
-                        device.shell.tell(&order.work, told)
-                    };
-                    match found {
-                        Ok(()) => {
-                            tell(Told::Progress { done: least, total: least });
-                            tell(Told::Over(Ending::Done));
-                        }
-                        Err(code) => {
-                            tell(Told::Over(Ending::Failed(code)));
-                        }
+                None
+            }
+            // While the key is down it goes on, and one code is enough here.
+            infrared::Work::Send { how: How::Held, .. } if !is_new => None,
+            infrared::Work::Send { what, how } => {
+                let permit = order.permit.as_ref().expect("nothing is sent without it");
+                let least = if let How::Times(times) = how { *times } else { 1 };
+                let mut sent = None;
+                let found = find(what, held, self.has_card, &mut |signal| {
+                    sent = Some(play(signal, || false, least, permit));
+                });
+                self.sent.extend(sent);
+                match (found, how) {
+                    (Ok(()), How::Held) => None,
+                    (Ok(()), How::Times(_)) => {
+                        shell.tell(order.number, Told::Progress { done: least, total: least });
+                        ended(Ok(()))
                     }
+                    (Err(code), _) => ended(Err(code)),
                 }
             }
         }
@@ -201,7 +244,40 @@ impl World {
 impl Port {
     fn new() -> Self {
         let device = Device::new(System::default(), Turn::Landscape, Language::English);
-        Self { device, world: World::default() }
+        Self { device, world: World::new() }
+    }
+
+    /// Where a person has learned two keys of a TV, and still listens.
+    fn learning() -> Self {
+        let mut port = Self::new();
+        // The menu, the remotes, and a TV.
+        port.press(&[Key::Ok, Key::Ok, Key::Ok]);
+        port.hear("test_kaseikyo decoder_input1");
+        port.hear("test_kaseikyo decoder_input2");
+        assert_eq!((port.device.screen().as_str(), port.rows_chosen()), ("infrared.learn", 2));
+        port
+    }
+
+    /// How many rows of the screen say that they are done.
+    fn rows_chosen(&mut self) -> usize {
+        self.device.shell.look(0).lend(|screen| match screen.content {
+            ScreenContent::Rows(rows) => rows.rows.iter().filter(|row| row.value == "chosen").count(),
+            _ => 0,
+        })
+    }
+
+    /// All that a program reads there.
+    fn read(&mut self) -> String {
+        self.device.shell.look(0).lend(|screen| format!("{} {:?} {:?}", screen.name, screen.title, screen.content))
+    }
+
+    /// The link takes what a program asks for.
+    fn ask(&mut self, path: &str, button: &str) -> Result<u32, ProblemCode> {
+        let number = self.world.jobs + 1;
+        let order = self.device.shell.ask(number, &Request::SignalSend(SignalSend { path, button, times: 2 }))?;
+        assert_eq!(order.number, number);
+        (self.world.jobs, self.world.going) = (number, Some(order));
+        Ok(number)
     }
 
     fn run(&mut self) {
@@ -223,11 +299,21 @@ impl Port {
     fn hear(&mut self, case: &str) {
         let recorded = oxiflipper_golden::open("infrared/decode");
         let case = recorded.cases().iter().find(|other| other.name() == case).expect("it is recorded");
-        self.world.air.extend(
+        self.hear_pulses(
             case.pulses("pulses")
                 .into_iter()
                 .map(|signed| Pulse::new(if signed > 0 { Level::High } else { Level::Low }, signed.unsigned_abs())),
         );
+    }
+
+    /// Of a remote that no protocol knows.
+    fn hear_lengths(&mut self, lengths: &[u32]) {
+        let levels = [Level::High, Level::Low].into_iter().cycle();
+        self.hear_pulses(lengths.iter().zip(levels).map(|(length, level)| Pulse::new(level, *length)));
+    }
+
+    fn hear_pulses(&mut self, pulses: impl Iterator<Item = Pulse>) {
+        self.world.air.extend(pulses);
         self.wait(50);
     }
 
@@ -298,9 +384,8 @@ fn a_program_uses_the_same_remote() {
     port.world.sent.clear();
 
     // The same without a screen in between, and the display says what goes on.
-    let send = |path, button| Request::SignalSend(SignalSend { path, button, times: 2 });
     port.wait(500);
-    assert_eq!(port.device.shell.ask(&send(TV, "Vol_up")), Ok(()));
+    assert!(port.ask(TV, "Vol_up").is_ok());
     assert_eq!(port.device.screen(), "infrared.sending");
     port.run();
     assert_eq!(port.device.shell.found(), JobFound::SignalSend(SignalSendResult { sent: 2 }));
@@ -311,10 +396,10 @@ fn a_program_uses_the_same_remote() {
     port.wait(2000);
     assert_eq!(port.device.screen(), "infrared.remote", "it is where the person was");
 
-    assert_eq!(port.device.shell.ask(&send(TV, "Nobody")), Ok(()));
+    assert!(port.ask(TV, "Nobody").is_ok());
     port.run();
     assert_eq!(port.device.screen(), "infrared.problem");
-    assert_eq!(port.device.shell.ask(&send("/ext/subghz/Gate.sub", "")), Err(ProblemCode::Invalid));
+    assert_eq!(port.ask("/ext/subghz/Gate.sub", ""), Err(ProblemCode::Invalid));
 }
 
 #[test]
@@ -371,4 +456,246 @@ fn a_program_learns_too() {
         assert!(rows.rows[0].ok.is_some_and(|ok| ok.sends));
     });
     assert!(port.world.sent.is_empty());
+}
+
+/// Whatever a program does, the person finds what they had where they left it.
+#[test]
+fn what_a_program_asks_for_comes_over_the_screen_of_the_person_and_goes() {
+    for (is_deep, path, asks) in [false, true]
+        .into_iter()
+        .flat_map(|deep| [(deep, TV, 1), (deep, TV, 2), (deep, TV, 3), (deep, "/ext/No.ir", 10)])
+    {
+        let mut port = Port::learning();
+        port.press(&[Key::Back]);
+        if is_deep {
+            // Two areas, one over the other: the person is about to pick a file.
+            port.press(&[Key::Back, Key::Ok, Key::Up, Key::Ok]);
+        }
+        port.wait(1000);
+        let before = port.read();
+        assert!(before.starts_with(if is_deep { "files.pick" } else { "infrared.learned" }), "{before}");
+        for _ in 0..asks {
+            assert!(port.ask(path, "Power").is_ok());
+            port.run();
+            port.wait(200);
+        }
+        port.wait(5000);
+        if path != TV {
+            // How the last one ended is there until somebody saw it, and nothing of the others.
+            assert_eq!(port.device.screen(), "infrared.problem");
+            port.press(&[Key::Back]);
+        }
+        assert_eq!(port.read(), before, "{asks}");
+    }
+}
+
+/// Nothing of what is open is thrown away to make room.
+#[test]
+fn what_does_not_fit_does_not_open() {
+    let mut port = Port::new();
+    for _ in 0..OPEN {
+        assert_eq!(port.device.shell.open("settings", None), Ok(()));
+        port.wait(3000);
+        // From here on it is in use, and nothing takes its place.
+        port.press(&[Key::Down]);
+    }
+    let before = port.read();
+    assert_eq!(port.ask(TV, "Power"), Err(ProblemCode::Busy));
+    assert_eq!(port.device.shell.open("settings.about", None), Err(ProblemCode::Busy));
+    assert_eq!(port.read(), before);
+    port.press(&[Key::Back; OPEN]);
+    assert_eq!(port.device.screen(), "home.dolphin");
+}
+
+#[test]
+fn to_go_home_by_name_leaves_nothing_open_under_it() {
+    for (name, screen) in [("home", "home.dolphin"), ("home.menu", "home.menu")] {
+        let mut port = Port::learning();
+        port.press(&[Key::Back]);
+        port.wait(1000);
+        assert_eq!(port.device.shell.open(name, None), Ok(()));
+        assert_eq!((port.device.screen().as_str(), port.device.shell.app().place().opening), (screen, 0));
+        port.wait(3000);
+        port.press(&[Key::Back]);
+        assert_eq!(port.device.screen(), "home.dolphin");
+    }
+}
+
+#[test]
+fn what_was_learned_is_still_there_after_a_failure() {
+    let failure = Some(Ending::Failed(ProblemCode::Busy));
+    // A key that is tried does not go out.
+    let mut port = Port::learning();
+    port.press(&[Key::Up]);
+    port.world.ends_with = failure;
+    port.press_for(Key::Ok, HOLD);
+    assert_eq!(port.device.screen(), "infrared.problem");
+    port.press(&[Key::Back]);
+    assert_eq!((port.device.screen().as_str(), port.rows_chosen()), ("infrared.learn", 2));
+
+    // The ears stop working.
+    let mut port = Port::learning();
+    port.world.ends_with = failure;
+    port.wait(1000);
+    assert_eq!(port.device.screen(), "infrared.problem");
+    port.press(&[Key::Back]);
+    assert_eq!(port.device.screen(), "infrared.learned");
+    port.press(&[Key::Ok]);
+    assert!(port.read().contains("Power"), "{}", port.read());
+
+    // The same with a remote that is saved.
+    let mut port = Port::new();
+    open(&mut port);
+    port.world.ends_with = failure;
+    port.press(&[Key::Up]);
+    assert_eq!(port.device.screen(), "infrared.problem");
+    port.press(&[Key::Back]);
+    assert_eq!(port.device.screen(), "infrared.remote");
+}
+
+/// The link, the time or the hardware can end a work, and no key says so.
+#[test]
+fn no_screen_says_that_it_goes_on_when_nothing_does() {
+    let says = |port: &mut Port| port.device.shell.look(0).lend(|screen| screen.says);
+    let mut port = Port::learning();
+    port.world.ends_with = Some(Ending::Stopped);
+    port.run();
+    assert_eq!((port.device.screen().as_str(), says(&mut port)), ("infrared.learned", ScreenSays::Nothing));
+    assert!(port.ask(TV, "Power").is_ok());
+    port.world.ends_with = Some(Ending::Stopped);
+    port.run();
+    assert_eq!((port.device.screen().as_str(), says(&mut port)), ("infrared.learned", ScreenSays::Nothing));
+
+    // A program stops each job by its number, and only that one.
+    for is_listening in [true, false] {
+        let mut port = Port::learning();
+        if !is_listening {
+            port.press(&[Key::Back]);
+            port.wait(1000);
+            port.ask(TV, "Power").expect("nothing goes on");
+        }
+        let number = port.world.jobs;
+        assert!(!port.device.shell.stop(number - 1) && !port.device.shell.stop(number + 1));
+        assert!(port.device.shell.stop(number) && !port.device.shell.wants(number));
+        assert_eq!((port.device.screen().as_str(), says(&mut port)), ("infrared.learned", ScreenSays::Nothing));
+        port.run();
+        assert!(port.world.going.is_none() && !port.device.shell.stop(number));
+    }
+}
+
+#[test]
+fn the_same_work_twice_is_two_jobs() {
+    let mut port = Port::learning();
+    let first = port.world.jobs;
+    port.press(&[Key::Back]);
+    port.wait(1000);
+    // Read more.
+    port.press(&[Key::Down, Key::Ok]);
+    let second = port.world.jobs;
+    let order = port.world.going.as_ref().expect("it listens again");
+    assert_eq!((order.number, order.work.name()), (second, "infrared.learn"));
+    assert!(second > first);
+    // The end of the first is late, and is not that of the second.
+    assert!(!port.device.shell.tell(first, Told::Over(Ending::Failed(ProblemCode::Failed))));
+    assert_eq!((port.device.screen().as_str(), port.device.shell.wants(second)), ("infrared.learn", true));
+}
+
+/// The longest one that there may be, and there is no card for it.
+#[test]
+fn a_signal_that_no_protocol_knows_is_learned_whole_and_sent_again() {
+    let mut port = Port::new();
+    port.world.has_card = false;
+    // The menu, the remotes, and any remote.
+    port.press(&[Key::Ok, Key::Ok, Key::Down, Key::Down, Key::Down, Key::Ok]);
+    let lengths: Vec<u32> = (0..Raw::MOST as u32).map(|at| 300 + at * 7 % 900).collect();
+    let title = |port: &mut Port| {
+        let look = port.device.shell.look(0);
+        look.lend(|screen| screen.title.map(|title| title.text.to_owned())).unwrap_or_default()
+    };
+    // Somebody holds the button.
+    port.hear_lengths(&[&lengths[..], &[500]].concat());
+    assert_eq!((title(&mut port).as_str(), port.rows_chosen()), ("Just a quick tap", 0));
+    port.hear_lengths(&lengths);
+    assert_eq!((title(&mut port).as_str(), port.rows_chosen()), ("Point and press", 1));
+    assert!(port.read().contains("RAW 1024"));
+    // The same button once more, as a receiver hears it, is not another one.
+    port.hear_lengths(&lengths.iter().map(|length| length + length / 10).collect::<Vec<_>>());
+    assert_eq!(port.rows_chosen(), 1);
+    port.hear_lengths(&[900; 9]);
+    assert_eq!((title(&mut port).as_str(), port.rows_chosen()), ("Not all fit", 1));
+
+    port.press(&[Key::Up]);
+    port.press_for(Key::Ok, HOLD);
+    let sent: Vec<_> = port.world.sent[0].pulses.iter().map(|pulse| pulse.length()).collect();
+    // A silence comes before it, and its last length is dark, so nobody sees it.
+    assert!(sent[1..] == lengths[..Raw::MOST - 1], "{} went out", sent.len());
+
+    // It is of this area only: the next one begins with nothing.
+    port.press(&[Key::Back, Key::Back]);
+    port.press(&[Key::Ok, Key::Ok]);
+    port.hear_lengths(&[900; 9]);
+    assert!(port.read().contains("RAW 9"), "{}", port.read());
+}
+
+#[test]
+fn an_area_gets_the_file_that_the_person_picks_in_another_one() {
+    let pick = |port: &mut Port| {
+        // The menu, the remotes, and the last row.
+        port.press(&[Key::Ok, Key::Ok, Key::Up, Key::Ok]);
+        port.wait(1000);
+        port.device.screen()
+    };
+    let mut port = Port::new();
+    assert_eq!(pick(&mut port), "files.pick");
+    // Only what it is for, and the folders before.
+    let read = port.read();
+    assert!(
+        read.contains("Which remote") && read.contains("TV.ir") && !read.contains("notes") && !read.contains("draft")
+    );
+    // A folder with nothing in it, back to the one before, and the file.
+    port.press(&[Key::Ok]);
+    port.wait(1000);
+    assert!(port.read().contains("None here"), "{}", port.read());
+    port.press(&[Key::Back, Key::Down, Key::Ok]);
+    port.wait(1000);
+    assert!(port.device.screen() == "infrared.remote" && port.read().contains("\"TV\""), "{}", port.read());
+    port.press(&[Key::Up]);
+    assert_eq!(port.messages(), [nec(2)]);
+    // It goes back to where it was picked.
+    port.press(&[Key::Back]);
+    assert_eq!(port.device.screen(), "infrared");
+
+    // Nothing was picked.
+    let mut port = Port::new();
+    pick(&mut port);
+    port.press(&[Key::Back]);
+    assert_eq!(port.device.screen(), "infrared");
+
+    // There is nothing to pick from.
+    let mut port = Port::new();
+    port.world.has_card = false;
+    assert_eq!(pick(&mut port), "files.pick.problem");
+    port.press(&[Key::Back]);
+    assert_eq!(port.device.screen(), "infrared");
+}
+
+#[test]
+fn a_program_picks_too() {
+    let mut port = Port::new();
+    assert_eq!(port.device.shell.open("infrared", None), Ok(()));
+    let choose = |port: &mut Port, words: &str| {
+        let look = port.device.shell.look(0);
+        let node = look.lend(|screen| match screen.content {
+            ScreenContent::Rows(rows) => {
+                rows.rows.iter().find(|row| row.text.is_some_and(|text| text.text == words)).map(|row| row.node)
+            }
+            _ => None,
+        });
+        assert_eq!(port.device.shell.choose(look.revision(), node.expect(words)), Ok(()), "{words}");
+        port.run();
+    };
+    choose(&mut port, "Saved ones");
+    assert_eq!(port.device.screen(), "files.pick");
+    choose(&mut port, "TV.ir");
+    assert_eq!(port.device.screen(), "infrared.remote");
 }

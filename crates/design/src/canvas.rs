@@ -361,7 +361,7 @@ impl<'f> Canvas<'f> {
     }
 
     /// Also just outside of this part.
-    fn is_dark(&self, x: i32, y: i32) -> bool {
+    pub(crate) fn is_dark(&self, x: i32, y: i32) -> bool {
         let (x, y) = (self.part.x + x, self.part.y + y);
         whole(self.turn).contains(x, y) && {
             let (column, row) = turned(self.turn, x as usize, y as usize);

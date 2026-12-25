@@ -12,6 +12,7 @@ oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-protocol.workspace = true
+oxiflipper-signal.workspace = true
 oxiflipper-ui.workspace = true
 
 [lints]

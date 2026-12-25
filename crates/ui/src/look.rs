@@ -47,10 +47,31 @@ struct Line<'a> {
 
 type Each<'e> = &'e mut dyn FnMut(Said<'_>);
 
-/// Says all of a screen, with the rows and the lines from this one on. The selected row always comes, wherever it is.
-fn say(seen: Seen<'_>, first: usize, each: Each<'_>) {
+/// Which rows or lines of a long screen are wanted: so many, from this one on.
+#[derive(Clone, Copy)]
+struct Window {
+    first: usize,
+    rows: usize,
+    lines: usize,
+}
+
+impl Window {
+    const ALL: Self = Self { first: 0, rows: usize::MAX, lines: usize::MAX };
+
+    /// What one answer has.
+    const fn from(first: usize) -> Self {
+        Self { first, rows: ROWS, lines: LINES }
+    }
+
+    fn has_row(self, at: usize) -> bool {
+        at.checked_sub(self.first).is_some_and(|at| at < self.rows)
+    }
+}
+
+/// Says all of a screen, with the rows and the lines that are wanted. The selected row always comes, wherever it is.
+fn say(seen: Seen<'_>, window: Window, each: Each<'_>) {
     match seen {
-        Seen::View(view) => say_view(view, first, each),
+        Seen::View(view) => say_view(view, window, each),
         Seen::Prompt(Prompt { who, what, no, yes }) => {
             let (words, who) = match *who {
                 Who::Mod(who) | Who::Site(who) => ("", who),
@@ -76,13 +97,13 @@ fn say_lines<const COUNT: usize>(lines: [Label<'_>; COUNT], each: Each<'_>) {
     }
 }
 
-fn say_view(view: &View<'_>, first: usize, each: Each<'_>) {
+fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
     each(Said::Title(view.title));
     match &view.content {
         Content::List(list) | Content::Menu(list) => match list {
             List { count: 0, empty: Some(message), .. } => say_message(message, each),
             _ => {
-                say_rows(list, first, each);
+                say_rows(list, window, each);
                 return view.back.into_iter().for_each(|back| each(Said::Back(back)));
             }
         },
@@ -94,27 +115,27 @@ fn say_view(view: &View<'_>, first: usize, each: Each<'_>) {
         Content::Loading(words) => say_lines([(*words).into()], each),
         Content::Question(question) => {
             let answer = |at: usize| question.answers.get(at).map(|yes| if at == 0 { *yes } else { yes.commits() });
-            say_choice(question.thing, question.answers.len(), question.selected, &answer, first, each);
+            say_choice(question.thing, question.answers.len(), question.selected, &answer, window, each);
         }
         Content::Found(found) => {
             let action = |at: usize| found.actions.get(at).copied();
-            say_choice(found.thing, found.actions.len(), found.selected, &action, first, each);
+            say_choice(found.thing, found.actions.len(), found.selected, &action, window, each);
         }
-        Content::Pad(pad) => return say_pad(pad, first, each),
+        Content::Pad(pad) => return say_pad(pad, window, each),
         Content::Value(value) => {
             each(Said::Rows(1 + value.facts.len()));
             let number = Fact::new(value.number, value.state);
-            say_facts([number].iter().chain(value.facts), first, &|value| value.into(), each);
+            say_facts([number].iter().chain(value.facts), window, &|value| value.into(), each);
         }
         Content::Dial(dialing) => {
             say_lines([Name(dialing.dial.text()).into(), dialing.unit.into(), dialing.note.into()], each);
         }
         Content::Details(details) => {
             each(Said::Rows(details.facts.len()));
-            say_facts(details.facts.iter(), first, &|value| Name(value).into(), each);
+            say_facts(details.facts.iter(), window, &|value| Name(value).into(), each);
         }
         Content::Page(page) => {
-            for (piece, at) in pieces(page.text).zip(0..).skip(first).take(LINES) {
+            for (piece, at) in pieces(page.text).zip(0..).skip(window.first).take(window.lines) {
                 each(Said::Line(at, Name(piece).into()));
             }
         }
@@ -144,18 +165,17 @@ fn say_percent(percent: u8, each: Each<'_>) {
 }
 
 /// The rows of this answer, and the selected one.
-fn asked_for(count: usize, selected: usize, first: usize) -> impl Iterator<Item = usize> {
-    let window = first..count.min(first.saturating_add(ROWS));
-    let apart = Some(selected).filter(|at| *at < count && !window.contains(at));
-    window.chain(apart)
+fn asked_for(count: usize, selected: usize, window: Window) -> impl Iterator<Item = usize> {
+    let apart = Some(selected).filter(|at| *at < count && !window.has_row(*at));
+    (window.first..count.min(window.first.saturating_add(window.rows))).chain(apart)
 }
 
-fn say_rows(list: &List<'_>, first: usize, each: Each<'_>) {
+fn say_rows(list: &List<'_>, window: Window, each: Each<'_>) {
     let List { count, selected, row, .. } = *list;
     each(Said::Rows(count));
     // A list that shrinks can leave the selection past its end.
     let selected = if count == 0 { 0 } else { within(selected, count) };
-    for at in asked_for(count, selected, first) {
+    for at in asked_for(count, selected, window) {
         row(at, &mut |row| {
             let mut strength = Text::<SHORT>::default();
             let (value, is_news) = match row.detail {
@@ -185,32 +205,32 @@ fn say_choice<'a>(
     count: usize,
     selected: usize,
     action: &dyn Fn(usize) -> Option<Action<'a>>,
-    first: usize,
+    window: Window,
     each: Each<'_>,
 ) {
     let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
         show(action(at).map_or(Row::fact(thing, ""), Row::of));
     };
-    say_rows(&List { count: count + 1, selected, row: &row, empty: None }, first, each);
+    say_rows(&List { count: count + 1, selected, row: &row, empty: None }, window, each);
 }
 
 fn say_facts<'a>(
     facts: impl Iterator<Item = &'a Fact<'a>>,
-    first: usize,
+    window: Window,
     value: &dyn Fn(&'a str) -> Label<'a>,
     each: Each<'_>,
 ) {
-    for (fact, at) in facts.zip(0..).skip(first).take(ROWS) {
+    for (fact, at) in facts.zip(0..).skip(window.first).take(window.rows) {
         let (name, value) = (fact.name.into(), value(fact.value));
         each(Said::Row(Line { at, name, value, is_news: false, is_selected: false, action: None }));
     }
 }
 
 /// The row of each key is at the place of the key, and choosing it presses the key.
-fn say_pad(pad: &Pad<'_>, first: usize, each: Each<'_>) {
+fn say_pad(pad: &Pad<'_>, window: Window, each: Each<'_>) {
     each(Said::Rows(Key::Back as usize));
     let mut key = |key: Key, name: &str, does: Option<Action<'_>>| {
-        if (first..first + ROWS).contains(&(key as usize)) {
+        if window.has_row(key as usize) {
             let value = ["Up", "Down", "Left", "Right", "OK", "Back"][key as usize].into();
             let row =
                 Line { at: key as usize, name: name.into(), value, is_news: false, is_selected: false, action: does };
@@ -277,6 +297,17 @@ const fn kind(seen: Seen<'_>) -> oxi::ScreenKind {
     }
 }
 
+/// All of a text, or its two ends when it is too long, because names that begin the same often end in another way.
+fn cut<const BYTES: usize>(text: &str) -> Text<BYTES> {
+    const LEFT_OUT: &str = "…";
+    Text::whole(text).unwrap_or_else(|| {
+        let end = (BYTES - LEFT_OUT.len()) / 2;
+        let start = BYTES - LEFT_OUT.len() - end;
+        let (start, end) = (text.floor_char_boundary(start), text.ceil_char_boundary(text.len() - end));
+        Text::from_format(format_args!("{}{LEFT_OUT}{}", &text[..start], &text[end..]))
+    })
+}
+
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 struct Words<const BYTES: usize> {
     text: Text<BYTES>,
@@ -285,7 +316,7 @@ struct Words<const BYTES: usize> {
 
 impl<const BYTES: usize> Words<BYTES> {
     fn of(label: Label<'_>) -> Self {
-        Self { text: Text::of(label.text()), is_from_outside: label.is_from_outside() }
+        Self { text: cut(label.text()), is_from_outside: label.is_from_outside() }
     }
 
     fn lend(&self) -> oxi::Text<'_> {
@@ -303,7 +334,7 @@ struct Does {
 impl Does {
     fn of(action: Action<'_>) -> Self {
         let is_held = action.takes == Takes::Hold;
-        Self { label: Text::of(action.label), is_held, sends: action.sends }
+        Self { label: cut(action.label), is_held, sends: action.sends }
     }
 
     fn lend(&self) -> oxi::ScreenAction<'_> {
@@ -442,7 +473,7 @@ impl Look {
                 }
             }
             Said::Ok(action) => self.ok = Some(Does::of(action)),
-            Said::Back(back) => self.back = Text::of(back),
+            Said::Back(back) => self.back = cut(back),
         }
     }
 }
@@ -463,20 +494,19 @@ impl Eye for Reader<'_> {
         let dot = if area.is_empty() || name.is_empty() { "" } else { "." };
         self.look.name = Text::from_format(format_args!("{area}{dot}{name}"));
         self.look.kind = kind(seen);
-        say(seen, self.first, &mut |said| self.look.take(said, self.first));
+        say(seen, Window::from(self.first), &mut |said| self.look.take(said, self.first));
     }
 }
 
-/// All that a screen says, in short, without what changes by itself. While it is the same, the screen is too.
+/// All that a screen says, in short, without what changes by itself. While it is the same, the screen is too. A program
+/// reads a long one in parts, so all of it counts, wherever the program is.
 pub(crate) struct Digest {
     sum: u32,
-    /// Where the program that looks is in a long list. What it reads there counts as well.
-    first: usize,
 }
 
 impl Digest {
-    pub const fn new(first: usize) -> Self {
-        Self { sum: 0x811c_9dc5, first }
+    pub const fn new() -> Self {
+        Self { sum: 0x811c_9dc5 }
     }
 
     pub const fn sum(&self) -> u32 {
@@ -501,7 +531,7 @@ impl Eye for Digest {
     fn see(&mut self, area: &'static str, name: &'static str, seen: Seen<'_>) {
         [area, name].into_iter().for_each(|text| self.add(text.as_bytes()));
         self.add(&[kind(seen) as u8]);
-        say(seen, self.first, &mut |said| match said {
+        say(seen, Window::ALL, &mut |said| match said {
             Said::Title(title) => self.add(title.text().as_bytes()),
             Said::Rows(count) => self.add(&count.to_le_bytes()),
             Said::Row(line) => {
@@ -544,7 +574,7 @@ impl Eye for Finder {
         let Some(wanted) = self.node.checked_sub(1).map(|at| at as usize) else { return };
         let is_pad = matches!(seen, Seen::View(View { content: Content::Pad(_), .. }));
         let (mut selected, mut is_there, mut is_carried) = (None, false, false);
-        say(seen, wanted, &mut |said| {
+        say(seen, Window { rows: 1, ..Window::from(wanted) }, &mut |said| {
             if let Said::Row(line) = said {
                 is_there |= line.at == wanted && line.action.is_some();
                 if line.is_selected {
@@ -571,6 +601,14 @@ mod tests {
     extern crate std;
 
     use super::*;
+
+    #[test]
+    fn what_has_no_room_says_so_and_keeps_both_ends() {
+        let cut = |text: &str| std::string::String::from(cut::<16>(text).as_str());
+        assert_eq!(cut("Portão da garagem 2"), "Portão…agem 2");
+        assert_eq!(cut("sixteen letters!"), "sixteen letters!");
+        assert!(cut(&"🐬".repeat(9)).len() <= 16);
+    }
 
     #[test]
     fn a_long_text_is_read_whole_in_pieces() {

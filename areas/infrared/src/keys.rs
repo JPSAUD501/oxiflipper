@@ -73,20 +73,30 @@ impl Saved {
     }
 }
 
+/// What was heard of a key.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Heard {
+    Known(Message),
+    /// No protocol knows it. [`Held`](crate::Held) has it at this place, with so many lengths.
+    Recorded {
+        at: u8,
+        lengths: u16,
+    },
+}
+
 /// The keys that were just learned, and are not in a file yet.
 pub struct Learned {
     kind: Kind,
-    known: [Option<Message>; Button::ALL.len()],
-    more: [Option<Message>; EXTRA],
+    known: [Option<Heard>; Button::ALL.len()],
+    more: [Option<Heard>; EXTRA],
 }
 
 impl Learned {
+    /// How many keys there is room for.
+    pub const MOST: usize = Button::ALL.len() + EXTRA;
+
     pub const fn new(kind: Kind) -> Self {
         Self { kind, known: [None; Button::ALL.len()], more: [None; EXTRA] }
-    }
-
-    pub const fn kind(&self) -> Kind {
-        self.kind
     }
 
     const fn asked(&self) -> &'static [Button] {
@@ -103,10 +113,9 @@ impl Learned {
         self.all().count()
     }
 
-    fn all(&self) -> impl Iterator<Item = (Option<Button>, Message)> {
-        let known =
-            self.asked().iter().zip(&self.known).filter_map(|(button, message)| Some((Some(*button), (*message)?)));
-        known.chain(self.more.iter().flatten().map(|message| (None, *message)))
+    fn all(&self) -> impl Iterator<Item = (Option<Button>, Heard)> {
+        let known = self.asked().iter().zip(&self.known).filter_map(|(button, heard)| Some((Some(*button), (*heard)?)));
+        known.chain(self.more.iter().flatten().map(|heard| (None, *heard)))
     }
 
     /// The buttons that were asked for, the others that came, and one more while there is room.
@@ -116,7 +125,7 @@ impl Learned {
     }
 
     /// What is on a row of the list. There is no button on those that nobody asked for, and nothing on "one more".
-    pub fn row(&self, at: usize) -> (Option<Button>, Option<Message>) {
+    pub fn row(&self, at: usize) -> (Option<Button>, Option<Heard>) {
         match self.asked().get(at) {
             Some(button) => (Some(*button), self.known[at]),
             None => (None, self.more.get(at - self.asked().len()).copied().flatten()),
@@ -125,13 +134,13 @@ impl Learned {
 
     /// Puts it on this row, and says which one waits for the next. None when it was there, as when somebody holds the
     /// button.
-    pub fn hear(&mut self, at: usize, message: Message) -> Option<usize> {
-        if self.all().any(|(_, other)| other == message) {
+    pub fn hear(&mut self, at: usize, heard: Heard) -> Option<usize> {
+        if self.all().any(|(_, other)| other == heard) {
             return None;
         }
         let asked = self.asked().len();
         let place = if at < asked { self.known.get_mut(at) } else { self.more.get_mut(at - asked) }?;
-        *place = Some(message);
+        *place = Some(heard);
         Some(self.next())
     }
 
@@ -140,16 +149,28 @@ impl Learned {
         (0..self.rows()).find(|at| self.row(*at).1.is_none()).unwrap_or(0)
     }
 
-    /// What a key that nobody asked for is called: "NEC 08". When another one would be the same, it has its address too.
-    pub fn name(&self, message: Message) -> Line {
-        let is_like = |other: &Message| {
-            (other.protocol(), other.command()) == (message.protocol(), message.command()) && *other != message
-        };
-        let protocol = message.protocol().name();
-        if self.more.iter().flatten().any(is_like) {
-            return Line::from_format(format_args!("{protocol} {:02X} {:02X}", message.address(), message.command()));
+    /// What a key that nobody asked for is called: "NEC 08", or "RAW 67", for its 67 lengths, when no protocol
+    /// knows it. When another one
+    /// would be the same, it has its address too, or its place.
+    pub fn name(&self, heard: Heard) -> Line {
+        let others = || self.more.iter().flatten().filter(|other| **other != heard);
+        match heard {
+            Heard::Known(message) => {
+                let is_like = |other: &Heard| matches!(other, Heard::Known(other) if (other.protocol(), other.command()) == (message.protocol(), message.command()));
+                let (protocol, address, command) = (message.protocol().name(), message.address(), message.command());
+                match others().any(is_like) {
+                    true => Line::from_format(format_args!("{protocol} {address:02X} {command:02X}")),
+                    false => Line::from_format(format_args!("{protocol} {command:02X}")),
+                }
+            }
+            Heard::Recorded { at, lengths } => {
+                match others().any(|other| matches!(other, Heard::Recorded { lengths: other, .. } if *other == lengths))
+                {
+                    true => Line::from_format(format_args!("RAW {lengths} #{}", at + 1)),
+                    false => Line::from_format(format_args!("RAW {lengths}")),
+                }
+            }
         }
-        Line::from_format(format_args!("{protocol} {:02X}", message.command()))
     }
 }
 
@@ -171,7 +192,7 @@ impl Keys {
     pub fn what(&self, at: usize) -> Option<What> {
         match self {
             Self::Saved(saved) => saved.what(at),
-            Self::Learned(learned) => learned.all().nth(at).map(|(_, message)| What::Learned(message)),
+            Self::Learned(learned) => learned.all().nth(at).map(|(_, heard)| What::Learned(heard)),
         }
     }
 
@@ -196,7 +217,7 @@ impl Keys {
             (None, Self::Saved(saved)) if saved.name(at).is_empty() => Line::from_format(format_args!("#{}", at + 1)),
             (None, Self::Saved(saved)) => Line::of(saved.name(at)),
             (None, Self::Learned(learned)) => {
-                learned.all().nth(at).map_or(Line::default(), |(_, message)| learned.name(message))
+                learned.all().nth(at).map_or(Line::default(), |(_, heard)| learned.name(heard))
             }
         }
     }

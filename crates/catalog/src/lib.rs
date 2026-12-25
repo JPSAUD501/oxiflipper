@@ -8,18 +8,18 @@
 
 mod system;
 
-pub use system::System;
+pub use system::{OPEN, System};
 
 system::areas! {
     // A line that says `begun` shows only where the feature of that name is on, which is never on the device. The menu
     // has them in this order.
-    home: Home = oxiflipper_area_home::Home;
+    first home: Home = oxiflipper_area_home::Home;
     infrared: Infrared = oxiflipper_area_infrared::Infrared, begun;
     subghz: Subghz = oxiflipper_area_subghz::Subghz;
     nfc: Nfc = oxiflipper_area_nfc::Nfc;
     rfid: Rfid = oxiflipper_area_rfid::Rfid;
     ibutton: Ibutton = oxiflipper_area_ibutton::Ibutton;
-    files: Files = oxiflipper_area_files::Files;
+    files: Files = oxiflipper_area_files::Files, begun;
     badusb: Badusb = oxiflipper_area_badusb::Badusb;
     remote: Remote = oxiflipper_area_remote::Remote;
     u2f: U2f = oxiflipper_area_u2f::U2f;

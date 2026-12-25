@@ -5,10 +5,14 @@
 use std::collections::HashSet;
 
 use oxiflipper_catalog::System;
-use oxiflipper_design::{Fit, HOLD, Key, Takes, Turn};
+use oxiflipper_design::{Fit, HOLD, Key, Takes, Text, Turn};
+use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_gallery::Child;
-use oxiflipper_protocol::oxi::{ScreenAction, ScreenContent};
-use oxiflipper_ui::{Language, Settings, Shell};
+use oxiflipper_protocol::oxi::{ScreenAction, ScreenContent, ScreenSays};
+use oxiflipper_ui::{
+    Both, By, Ending, Language, Options, Told, Work as _, options,
+    options::{Kind, Number, Rgb, Setting, Unset},
+};
 
 mod device;
 
@@ -181,22 +185,115 @@ fn the_back_that_stops_a_program_does_not_leave_the_screen_too() {
     assert_eq!(device.screen(), "settings");
 }
 
-/// The settings of the areas and of the device, as whoever keeps them in a file goes through them.
+/// Whoever does a work can end it, also without the person.
+#[test]
+fn a_work_that_is_over_leaves_no_screen_that_says_it_goes_on() {
+    let mut works = HashSet::new();
+    each_new_scene(|name, mut device| {
+        let Some(order) = device.shell.order(|_| Some(1)) else { return };
+        works.insert(order.work.name());
+        device.shell.tell(order.number, Told::Over(Ending::Stopped));
+        assert_eq!(device.shell.look(0).lend(|screen| screen.says), ScreenSays::Nothing, "{name}");
+        assert!(device.shell.order(|_| Some(2)).is_none(), "{name}");
+    });
+    assert!(works.contains("infrared.learn") && works.contains("files.list"), "{works:?}");
+}
+
+options! {
+    /// One of each kind.
+    struct Kinds {
+        shows: bool = true => Both("Shows", "Mostra"),
+        kind: Turn = Turn::Portrait => Both("Kind", "Tipo"),
+        contrast: Number<-8, 8, 2> = Number::near(3) => Both("Contrast", "Contraste"),
+        name: Text<16> = Text::of("Portão da casa") => Both("Shown as", "Aparece como"),
+        color: Rgb = Rgb([0xff, 0x80, 0]) => Both("Color", "Cor"),
+        pairs: bool = false => @person Both("Pairs", "Pareia"),
+    }
+}
+
+/// The settings of the areas and of the device, as whoever keeps them in a file goes through them, and as a program does.
 #[test]
 fn every_setting_can_be_given_back_as_it_was_read() {
+    fn keep(options: &dyn Options) -> Vec<(String, String, Kind, bool)> {
+        let mut kept = Vec::new();
+        options.each(&mut |Setting { key, words, kind, is_only_for_person }, now| {
+            assert!(!words.0.is_empty() && !words.1.is_empty(), "{key}");
+            kept.push(((*key).to_owned(), now.to_owned(), *kind, *is_only_for_person));
+        });
+        kept
+    }
+    fn check(options: &mut dyn Options) {
+        for (key, now, kind, is_only_for_person) in keep(options) {
+            assert!(options.set(&key, Some(&now), By::Person).is_ok(), "{key} is {now}");
+            let agent = options.set(&key, Some(&now), By::Agent);
+            assert_eq!(matches!(agent, Err(Unset::OnlyForPerson)), is_only_for_person, "{key}");
+            // What it says that it can be, it can be.
+            let ends = match kind {
+                Kind::Switch => vec!["on".to_owned(), "off".to_owned()],
+                Kind::Choice(give) => (0..).map_while(give).map(|(choice, _)| choice.to_owned()).collect(),
+                Kind::Number { least, most, step } => {
+                    [least, least + step, most].into_iter().map(|number| number.to_string()).collect()
+                }
+                Kind::Text { most } => vec!["a".repeat(most), String::new()],
+                Kind::Color => vec!["#000000".to_owned(), "#FFFFFF".to_owned()],
+            };
+            assert!(ends.len() > 1, "{key} is no choice");
+            for end in &ends {
+                assert!(options.set(&key, Some(end), By::Person).is_ok(), "{key}: {end}");
+                assert!(keep(options).iter().any(|(other, now, ..)| *other == key && now == end), "{key}: {end}");
+            }
+            // And it can be nothing else.
+            for wrong in ["none\nof them", "1", "9", "#12", "#+12345", "a name that is far too long for it"] {
+                let refused = options.set(&key, Some(wrong), By::Person);
+                let is_kept = keep(options).iter().any(|(other, now, ..)| *other == key && now == wrong);
+                assert_eq!(refused.is_ok(), is_kept, "{key}: {wrong}");
+                assert!(is_kept || matches!(refused, Err(Unset::Invalid(_))), "{key}: {wrong}");
+            }
+            assert!(options.set(&key, None, By::Person).is_ok());
+        }
+        assert!(matches!(options.set("nobody", None, By::Person), Err(Unset::NotFound)));
+    }
+
+    let mut kinds = Kinds::default();
+    let first = keep(&kinds);
+    check(&mut kinds);
+    // Without a value each has its first one again.
+    let texts = |kept: &[(String, String, Kind, bool)]| {
+        kept.iter().map(|(key, now, ..)| (key.clone(), now.clone())).collect::<Vec<_>>()
+    };
+    assert_eq!(texts(&keep(&kinds)), texts(&first));
+    assert_eq!(kinds.contrast.get(), 2);
+
+    // Through a file, with whatever a person can type.
+    kinds.name = Text::of(" #a: b ");
+    kinds.contrast = Number::near(-8);
+    let kept = keep(&kinds);
+    let lines = kept.iter().map(|(key, now, ..)| Line::Field(key, Data::Text(now)));
+    let mut writer = Writer::new(lines);
+    let mut file = Vec::new();
+    let mut piece = [0; 7];
+    while let count @ 1.. = writer.fill(&mut piece) {
+        file.extend_from_slice(&piece[..count]);
+    }
+    let mut back = Kinds::default();
+    parts(&file, |part| {
+        if let Some(field) = part.field {
+            back.set(field.key, Some(field.value.text().expect(field.key)), By::Person).expect(field.key);
+        }
+        Ok::<_, ()>(())
+    })
+    .expect("nothing was wrong");
+    assert_eq!(texts(&keep(&back)), texts(&kept));
+
     let mut system = System::default();
-    let mut kept = Vec::new();
-    system.options.each(&mut |area, key, now| kept.push((format!("{area}.{key}"), now)));
-    assert!(!kept.is_empty());
-    for (name, now) in kept {
-        assert!(system.options.set(&name, now), "{name} is {now}");
-        assert!(!system.options.set(&name, "none of them"), "{name}");
+    let mut names = Vec::new();
+    system.options.each(&mut |area, setting, now| names.push((format!("{area}.{}", setting.key), now.to_owned())));
+    assert!(!names.is_empty());
+    for (name, now) in names {
+        assert!(system.options.set(&name, Some(&now), By::Agent).is_ok(), "{name} is {now}");
     }
-    let shell: Shell<System> = Device::new(system, Turn::Landscape, Language::Portuguese).shell;
-    let mut settings: Settings = shell.settings;
-    let mut kept = Vec::new();
-    oxiflipper_ui::Options::each(&settings, &mut |key, now| kept.push((key, now)));
-    for (key, now) in kept {
-        assert!(oxiflipper_ui::Options::set(&mut settings, key, now), "{key} is {now}");
-    }
+    check(&mut system.options.infrared);
+    let mut settings = Device::new(system, Turn::Landscape, Language::Portuguese).shell.settings;
+    settings.sound = Some(true);
+    check(&mut settings);
 }

@@ -8,7 +8,7 @@ use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use crate::{
     shell::Settings,
     shown::Shown,
-    work::{Told, Work},
+    work::{Place, Told, Work},
 };
 
 /// What the shell runs: the screens, and what they are about.
@@ -32,8 +32,9 @@ pub trait App {
     /// The time of this screen is over.
     fn end(&mut self) -> Change;
 
-    /// The person stops the work, or says no to the question. What was found so far stays on the screen. When there is
-    /// nothing to keep, it goes one step back.
+    /// The person stops the work, or says no to the question. It also comes when the work is over and the screen still
+    /// wants it. What was found so far stays on the screen. When there is nothing to keep, it goes one step back. After
+    /// this, [`App::work`] is another one or none.
     fn stop(&mut self) -> Change;
 
     /// To the first screen, where nothing goes on.
@@ -42,13 +43,18 @@ pub trait App {
     /// What the screen that is on wants done, for as long as it does. See [`Shell::order`](crate::Shell::order).
     fn work(&self) -> Option<Self::Work>;
 
+    /// Whose work that is.
+    fn place(&self) -> Place {
+        Place::default()
+    }
+
     /// What a work that it asked for says.
     fn heard(&mut self, _: &Self::Work, _: Told<Self::Found>) -> Change {
         Change::Stay
     }
 
-    /// Does what a program asks for by the name of the operation, on the screen that shows it. What does nothing yet, or
-    /// not with this, is a problem.
+    /// Does what a program asks for by the name of the operation, on the screen that shows it. That screen wants the work
+    /// for it as soon as it is there. What does nothing yet, or not with this, is a problem, and then nothing changes.
     fn ask(&mut self, _: &Request<'_>, _: &mut Settings, _: u32) -> Result<Change, ProblemCode> {
         Err(ProblemCode::Unsupported)
     }

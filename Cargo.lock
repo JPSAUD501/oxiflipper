@@ -1118,6 +1118,8 @@ dependencies = [
 name = "oxiflipper-area-files"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-protocol",
  "oxiflipper-ui",
 ]
 
@@ -1158,6 +1160,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-infrared",
  "oxiflipper-protocol",
+ "oxiflipper-signal",
  "oxiflipper-ui",
 ]
 

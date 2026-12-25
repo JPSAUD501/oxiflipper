@@ -4,7 +4,10 @@ use oxiflipper_design::{Axis, Graph, HOLD, Message, Name, Pad, Picture, Progress
 use oxiflipper_protocol::oxi::ProblemCode;
 
 use super::*;
-use crate::{app::Nature, work::NoWork};
+use crate::{
+    app::Nature,
+    work::{Ending, NoWork},
+};
 
 /// What any of them sends.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -13,6 +16,10 @@ struct Sending;
 impl Work for Sending {
     fn effect(&self) -> Effect {
         Effect::Sends
+    }
+
+    fn name(&self) -> &'static str {
+        "test.send"
     }
 }
 
@@ -741,7 +748,7 @@ fn keys_that_overlap_send_all_that_they_did() {
         let mut wait = |remote: &mut Shell<Remote>, time| {
             for _ in 0..time / 10 {
                 remote.tick(remote.now + 10);
-                commands += u32::from(remote.order().is_some());
+                commands += u32::from(remote.order(|_| Some(1)).is_some());
             }
             core::mem::take(&mut commands)
         };
@@ -754,7 +761,7 @@ fn keys_that_overlap_send_all_that_they_did() {
                 remote.down(*key, remote.now)
             }
             *is_down = !*is_down;
-            all += u32::from(remote.order().is_some()) + wait(&mut remote, gap);
+            all += u32::from(remote.order(|_| Some(1)).is_some()) + wait(&mut remote, gap);
         }
         all += wait(&mut remote, 200);
         assert_eq!((remote.app().0, all), (order.len() as u32 / 2, order.len() as u32 / 2), "{order:?} {gap}");
@@ -1106,7 +1113,8 @@ fn back_held_as_the_work_ends_still_opens_the_panel() {
 /// Who may send, and how each one is told apart afterwards.
 #[test]
 fn the_permit_comes_from_whoever_did_it() {
-    let by = |shell: &mut Shell<Screen>| shell.order().and_then(|order| order.permit).map(|permit| permit.by());
+    let by =
+        |shell: &mut Shell<Screen>| shell.order(|_| Some(1)).and_then(|order| order.permit).map(|permit| permit.by());
     let mut held = shell(Screen::Gate);
     held.down(Key::Ok, 0);
     assert_eq!(by(&mut held), None);
@@ -1114,9 +1122,9 @@ fn the_permit_comes_from_whoever_did_it() {
     assert_eq!(by(&mut held), Some(By::Person));
     // It is one for each time that somebody does it.
     assert_eq!(by(&mut held), None);
-    assert!(held.wants(&Sending));
+    assert!(held.wants(1));
     held.up(Key::Ok, held.now);
-    assert!(!held.wants(&Sending));
+    assert!(!held.wants(1));
 
     let mut chosen = shell(Screen::Gate);
     let revision = chosen.revision();
@@ -1134,12 +1142,98 @@ fn a_command_that_nobody_took_is_not_sent_later() {
     let mut remote = Shell::new(Remote(0), shell(Screen::Home).settings);
     remote.tick(1000);
     remote.down(Key::Up, 1000);
-    assert!(remote.order().is_some_and(|order| order.permit.is_some()));
+    assert!(remote.order(|_| Some(1)).is_some_and(|order| order.permit.is_some()));
     remote.up(Key::Up, 1050);
     remote.tick(2000);
     remote.down(Key::Up, 2000);
     happen(&mut remote, |_| Change::Moved);
-    assert!(remote.order().is_none());
+    assert!(remote.order(|_| Some(1)).is_none());
+}
+
+/// The one before still goes out. The next key is not lost by that, nor by how it ends.
+#[test]
+fn a_command_waits_for_the_one_before() {
+    let mut remote = Shell::new(Remote(0), shell(Screen::Home).settings);
+    // Whoever runs it asks after every key, and has room for this one when `number` is there.
+    let press = |remote: &mut Shell<Remote>, key, number| {
+        remote.tick(remote.now + 1000);
+        remote.down(key, remote.now);
+        let is_given = remote.order(|_| number).is_some();
+        remote.up(key, remote.now + 50);
+        is_given
+    };
+    assert!(press(&mut remote, Key::Up, Some(1)));
+    assert!(!press(&mut remote, Key::Down, None));
+    remote.tick(remote.now + 10);
+    assert!(remote.order(|_| None).is_none());
+    assert!(remote.tell(1, Told::Over(Ending::Done)));
+    assert!(remote.order(|_| Some(2)).is_some_and(|order| order.number == 2 && order.permit.is_some()));
+    // It is over, whatever is said of it.
+    assert!(!remote.tell(1, Told::Over(Ending::Done)));
+}
+
+/// A list that is longer than what a program reads at once.
+struct Rows {
+    names: [&'static str; 40],
+    selected: usize,
+}
+
+impl App for Rows {
+    type Work = NoWork;
+    type Found = NoWork;
+
+    fn work(&self) -> Option<NoWork> {
+        None
+    }
+
+    fn nature(&self) -> Nature {
+        Nature::STILL
+    }
+
+    fn show(&self, to: &mut Shown<'_>, _: &Settings) {
+        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| show(Row::new(self.names[at], Action::press("Open")));
+        let list = List { count: self.names.len(), selected: self.selected, row: &row, empty: None };
+        to.view("test", &View::new("Rows", Content::List(list)));
+    }
+
+    fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Settings, _: u32) -> Change {
+        if is_ok {
+            self.names[self.selected] = "Opened";
+            return Change::Opened;
+        }
+        self.selected = step(self.selected, self.names.len(), touch);
+        Change::Moved
+    }
+
+    fn end(&mut self) -> Change {
+        Change::Stay
+    }
+
+    fn stop(&mut self) -> Change {
+        Change::Stay
+    }
+
+    fn home(&mut self) {}
+}
+
+#[test]
+fn a_program_chooses_nothing_that_changed_since_it_read_it() {
+    let rows = || Shell::new(Rows { names: ["Same"; 40], selected: 20 }, shell(Screen::Home).settings);
+    let mut same = rows();
+    let revision = same.look(0).revision();
+    assert_eq!(same.look(30).revision(), revision, "to read further down makes it no other screen");
+    assert_eq!(same.choose(revision, 3), Ok(()));
+    assert_eq!(same.app.names[2], "Opened");
+
+    // It is neither on the part that was read last nor the selected one.
+    let mut other = rows();
+    let revision = other.look(0).revision();
+    other.look(30);
+    happen(&mut other, |rows| {
+        rows.names[2] = "Other";
+        Change::Stay
+    });
+    assert_eq!(other.choose(revision, 3), Err(ProblemCode::Changed));
 }
 
 #[test]
@@ -1173,9 +1267,9 @@ fn a_person_comes_before_a_program() {
 fn back_stops_the_program_until_the_person_lets_it_go_on() {
     let mut shell = shell(Screen::Gate);
     assert_eq!(shell.press_key(0, Key::Ok, true), Ok(()));
-    assert!(shell.order().is_some());
+    assert!(shell.order(|_| Some(1)).is_some());
     press(&mut shell, Key::Back);
-    assert!(!shell.wants(&Sending));
+    assert!(!shell.wants(1));
     assert_eq!(shell.press_key(0, Key::Ok, true), Err(ProblemCode::StoppedByPerson));
     wait(&mut shell, 60_000);
     assert_eq!(shell.press_key(0, Key::Down, false), Err(ProblemCode::StoppedByPerson));

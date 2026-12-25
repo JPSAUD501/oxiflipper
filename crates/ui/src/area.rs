@@ -43,11 +43,15 @@ pub struct Entry {
 impl Card {
     /// Whether it opens this file.
     pub fn opens(&self, path: &str) -> bool {
-        let path = path.as_bytes();
-        self.files.iter().any(|end| {
-            path.len().checked_sub(end.len()).is_some_and(|start| path[start..].eq_ignore_ascii_case(end.as_bytes()))
-        })
+        is_one_of(self.files, path)
     }
+}
+
+fn is_one_of(ends: &[&str], path: &str) -> bool {
+    let path = path.as_bytes();
+    ends.iter().any(|end| {
+        path.len().checked_sub(end.len()).is_some_and(|start| path[start..].eq_ignore_ascii_case(end.as_bytes()))
+    })
 }
 
 /// Where to open an area.
@@ -59,6 +63,27 @@ pub enum To<'a> {
     Entry(&'a str),
     /// A file that its card says it opens.
     File(&'a str),
+    /// The person picks something for another area. One area does this for all of them, and the others do not open.
+    Pick(&'a Pick),
+}
+
+/// What an area lets the person pick on the card.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Pick {
+    /// What it is for: "Which remote".
+    pub title: Both,
+    /// The ends of the names of the files that it can be: ".ir".
+    pub files: &'static [&'static str],
+    /// Whether it can be a folder.
+    pub takes_folder: bool,
+    /// Where to begin.
+    pub folder: Line,
+}
+
+impl Pick {
+    pub fn takes(&self, path: &str) -> bool {
+        is_one_of(self.files, path)
+    }
 }
 
 /// What an area has at hand when something is done in it.
@@ -127,7 +152,10 @@ pub enum Step {
     Here(Change),
     /// Back from its first screen, to whoever opened it.
     Leave,
-    /// Another area comes over this one, which is still there when the person comes back. Nothing may go on here.
+    /// The same, with the path that the person picked, for an area that was opened with [`To::Pick`].
+    Give(Line),
+    /// Another area comes over this one, which hears with [`Area::returned`] what came of it. Nothing may go on here.
+    /// It only comes of a touch, because nothing opens over what the person sees by itself.
     Go(Route),
 }
 
@@ -137,31 +165,28 @@ impl From<Change> for Step {
     }
 }
 
-/// The way to another area. It has only its name, because no area knows another one.
+/// The way to another area. No area knows another one, so it has only a name, a file or what is wanted.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Route {
-    /// Of the area, "infrared", or of one of its entries, "infrared.learn". Empty for whoever opens the file.
-    name: &'static str,
-    file: Option<Line>,
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
+pub enum Route {
+    /// "infrared", or one of its entries, "infrared.learn".
+    Area(&'static str),
+    /// To the area that opens this file.
+    File(Line),
+    Pick(Pick),
 }
 
-impl Route {
-    pub const fn to(name: &'static str) -> Self {
-        Self { name, file: None }
-    }
-
-    /// To the area that opens this file. There is none for a path that is longer than any on the card.
-    pub fn file(path: &str) -> Option<Self> {
-        Some(Self { name: "", file: Some(Line::whole(path)?) })
-    }
-
-    pub const fn name(&self) -> &'static str {
-        self.name
-    }
-
-    pub fn path(&self) -> Option<&str> {
-        self.file.as_ref().map(Line::as_str)
-    }
+/// What came of a [`Step::Go`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Returned<'a> {
+    /// The person came back, and picked nothing. This is also what comes after something that a program opened over the
+    /// area, which it did not ask for.
+    Left,
+    /// The path of what the person picked.
+    Picked(&'a str),
+    /// It did not open. [`ProblemCode::NotFound`] is for what this device does not have, and [`ProblemCode::Busy`] for
+    /// too many areas that are open already.
+    NotOpened(ProblemCode),
 }
 
 /// One area, and where the person is in it. The value is the whole of it: it is made when the area opens and is gone
@@ -176,6 +201,10 @@ pub trait Area: Sized {
     type Work: Work;
     /// What its work finds, as values: a screen never waits for a pin.
     type Found;
+    /// What its works keep for the next one and is too large for a screen: the timings of a signal that was heard, until
+    /// it is sent or saved. Whoever does the work has it, and gives an empty one to each area that opens. See
+    /// [`Rooms`](crate::Rooms). It is `()` when there is nothing.
+    type Held: Default;
 
     /// There is none when it does not have this, as when a file is not what its name says.
     fn open(to: To<'_>, around: &mut Around<'_, Self::Options>) -> Option<Self>;
@@ -202,6 +231,13 @@ pub trait Area: Sized {
 
     fn heard(&mut self, _: &Self::Work, _: Told<Self::Found>) -> Step {
         Change::Stay.into()
+    }
+
+    /// The area is on again, after another one was over it. One that goes to a file or lets the person pick has to have an
+    /// answer for each [`Returned`]: whether something opens is not for it to know.
+    fn returned(&mut self, with: Returned<'_>) -> Step {
+        debug_assert!(!matches!(with, Returned::NotOpened(_)), "nothing says so to the person");
+        Change::Returned.into()
     }
 
     /// One of the operations of its card. The area opens where its screen shows that, with the same work as if the person
@@ -237,6 +273,7 @@ impl Area for Planned {
     type Options = NoOptions;
     type Work = NoWork;
     type Found = NoWork;
+    type Held = ();
 
     fn open(_: To<'_>, _: &mut Around<'_, NoOptions>) -> Option<Self> {
         None

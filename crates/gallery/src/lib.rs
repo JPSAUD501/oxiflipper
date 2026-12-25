@@ -624,6 +624,10 @@ impl Work for Sending {
     fn effect(&self) -> Effect {
         Effect::Sends
     }
+
+    fn name(&self) -> &'static str {
+        "gallery.send"
+    }
 }
 
 impl App for Flows {

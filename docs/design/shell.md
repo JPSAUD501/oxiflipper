@@ -36,12 +36,13 @@ One idea is behind all of them: **a key is for the picture that was there as it 
 
 ## Work, and stopping it
 
-- **Only the person starts what acts on something else.** No event starts to send, a gate stops when OK is up whatever is on the screen by then, and a gate or a script that a question interrupted does not go on after the answer. Listening and reading do. Apart from a paired agent, nothing else lets a signal out. What lets it is a `Permit`, which the shell makes for one work and gives once. The next key or event takes it back when nobody took it.
+- **Only the person starts what acts on something else.** No event starts to send, a gate stops when OK is up whatever is on the screen by then, and a gate or a script that a question interrupted does not go on after the answer. Listening and reading do. Apart from a paired agent, nothing else lets a signal out. What lets it is a `Permit`, which the shell makes for one work and gives once. The next key, or an event that changes the screen, takes it back when nobody took it. How the job before it ends does not.
 - **A Back that goes down where work goes on always stops it,** however new that screen is: to stop is safe, and what comes next may be the part that cannot be stopped. Nothing may be sent from the moment it goes down, whether it then leaves or opens the panel. While it is down, `Shell::happened` takes no event, so a login that comes just then does not take the Stop away.
 - **What breaks when it stops halfway does not stop.** During `Says::Critical` no key does anything, neither the panel nor the lock comes over it, and no event takes its screen away. It does not begin while `Shell::is_stopping`, and a build for tests stops when it does.
 - **A question says how it ended.** After a yes a screen says "Allowed", and when whoever asked did not wait it says "Expired", so nobody thinks that their yes came in time. The next question of the same kind takes the place of that screen, so an old answer never shows up after it. A no is silent, because the person chose it. A build for tests stops where a yes only goes back.
 - **What was found and not saved is no news when it is opened again:** no light and no sound.
 - **What comes of a work goes to the screen that wants it.** After the person left, or after another key began something else, it goes to nothing. How a command ended is the exception, because it goes out whole.
+- **When a job is over and its screen still wants it, the shell stops it there,** as Back would. So no screen says that something goes on when nothing does, whatever ended it: a program, a cable, or a job that gave up.
 - **An `End` of a pause `commits`,** so who presses OK to see a dark display does not lose the place in a script.
 
 ## Behind the panel and the lock
@@ -57,6 +58,8 @@ One idea is behind all of them: **a key is for the picture that was there as it 
 What it can do and what it is refused is in [Agents](../architecture/agents.md#the-screen-for-an-agent). The rules for fingers are not for it: it does not wait for a long name to go by, for the end of a double tap, or with a key held down. It read all of the screen as data.
 
 - **It does what OK does on the picture, and nothing else.** So it cannot send from a screen that a person could not send from.
+- **To choose a row goes through the list at once.** No picture is drawn for the rows on the way, as nobody reads them.
+- **A text that is too long for an answer has "…" in the middle.** Both ends are kept, because the names of two files are often the same until the last letter.
 - **What it does is not for the person's next key.** A key that they were about to press as the screen changed does nothing for 300 ms, as with everything that changes by itself.
 - **Back stops it at once,** while it acts and for two seconds after, and does not leave the screen, too. Held, it still opens the panel. Who sees the device do something by itself reaches for Back, and may be a moment late.
 

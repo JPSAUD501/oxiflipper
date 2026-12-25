@@ -8,13 +8,13 @@ An area is one definition, the trait [`Area`](../../crates/ui/src/area.rs), for 
 
 1. **Begin.** The crate is there, with `pub type Nfc = Planned`, which shows nothing. Put a type of your own in its place and write `begun` at the end of its line in the registry. Then the simulator and the tests have it, and the firmware does not.
 2. **Fill the `Card`:** the name, the title, the icon, the files that it opens, its entries and its operations. An entry is a screen that a shortcut or a program opens by name, such as `infrared.learn`. The name is for good, because shortcuts and scripts keep it.
-3. **Make the area a value.** It is an enum of its screens with what each one needs, and it is the whole state: there is nothing beside it. It has at most 4 KB, which the compiler checks, because every open area takes the room of the largest. What is longer stays on the card, and the area keeps where it is. When something has no room, a screen says so.
+3. **Make the area a value.** It is an enum of its screens with what each one needs, and it is the whole state: there is nothing beside it. It has at most 4 KB, which the compiler checks, because every open area takes the room of the largest. What is longer stays on the card, or is [held](#what-a-work-keeps) for the next work, and the area keeps where it is. When something has no room, a screen says so.
 4. **Show it.** `show` gives one `View` with a name, `to.view("learned", &view)`. The picture and what an agent reads both come from it. The name is the same in every language, and the first screen has an empty one. [Interface](../design/interface.md) says which piece to pick.
 5. **Write its words** as `Both("Test", "Testar")`, next to where they are used. There is no way to have only one language. Those that every area needs are in [`words::common`](../../crates/ui/src/words.rs). A text that came from a file, a radio or a person is a `Name`, and then an agent is told that it is not ours.
-6. **Answer the keys.** `touch` does what OK does when `is_ok` says so, and never because of the key. It gives a `Step`: a change here, `Leave`, or `Go` to another area by its name or by a file.
-7. **Say what is to be done, and do not do it.** An area knows no hardware. `work` gives a value with all that whoever does it needs, such as the file and the place of the key in it, and `heard` gets what came of it. To stop is to have another `work`, or none.
+6. **Answer the keys.** `touch` does what OK does when `is_ok` says so, and never because of the key. It gives a `Step`: a change here, `Leave`, or `Go` to [another area](#another-area).
+7. **Say what is to be done, and do not do it.** An area knows no hardware. `work` gives a value with all that whoever does it needs, such as the file and the place of the key in it, and `heard` gets what came of it. To stop is to have another `work`, or none. A picture has to say that a key begins it: `Action::sends` for what sends, and `commits` for anything else above listening. A build for tests stops where a key wants such a work and the picture did not say so, because nobody would ever do it.
 8. **Answer a program.** `ask` gets one operation of the card and opens the area where its screen shows that. The `work` is the same as for a key, and so is the code that does it. `found` is what it gave.
-9. **Keep settings with [`options!`](../../crates/ui/src/options.rs).** Each one is a choice between values with names, so it can go to a file and come back.
+9. **Keep settings with [`options!`](../../crates/ui/src/options.rs).** A field is a `bool`, a `Choice` with a name for each value, a `Number` in a range, a `Text` or a color, and is written with its first value and its words. That is all: the screen, a program and the file read and set it by name, and who says something else hears what it could be. `@person` is for one that no program may change.
 10. **Give its `scenes`,** one for each screen and for each way that it can go wrong, with made-up things in it. The pictures of `cargo screens` come from there, and so do [the checks](../../crates/catalog/tests/screens.rs) for all areas: the words fit in both languages and both ways to hold the device, also after a child pressed anything, Back leads out, and what an agent is told is what the person sees.
 11. **Test what it does,** with a pretend port in the place of the hardware, as [infrared does](../../crates/catalog/tests/infrared.rs): the same thing with keys and as an agent.
 12. **Finish.** When what is there is of use to a person, take `begun` away.
@@ -23,13 +23,34 @@ An operation or a kind of thing found that the protocol does not have yet goes i
 
 ## What does the work
 
-Whoever has the hardware asks the shell after every key, every tick and every event, and needs to know nothing else about an area:
+Whoever has the hardware asks the shell after every key, every tick and every event, and needs to know nothing else about an area. Each job has a number, the one that the link counts, and two works that are equal are two jobs:
 
-- **`Shell::order`** gives what to begin now, once, with a `Permit` when it sends, writes or erases.
-- **`Shell::wants`** says whether it is to go on. When it does not, the work ends at once. A command, such as one press of a key of a remote, still goes out whole.
-- **`Shell::tell`** brings back what was found, how far it is and how it ended. What comes of a work that nobody wants any more goes to nothing.
+- **`Shell::order`** gives what to begin now, once, with a `Permit` when it sends, writes or erases. It gets a function that gives the number. When that has none, because the job before still ends, the work waits for as long as its screen says that it is done. One that nobody asked for in time is not sent later.
+- **`Shell::ask`** is the same for what a program asks for by the name of an operation. The link has the number already.
+- **`Shell::wants`** says whether a job is to go on. When it does not, the work ends at once. A command, such as one press of a key of a remote, still goes out whole.
+- **`Shell::stop`** is for whoever ends a job from outside, such as `job.stop`. The screen does what it does for Back.
+- **`Shell::tell`** brings back what was found, how far it is and how it ended. What comes of a job that nobody wants any more goes to nothing. The last thing is always `Told::Over`, also for a job that nobody wants. When its screen still wanted it, the shell stops it there, so no area has to see to it that nothing says "Sending" after the end.
 
 **A `Permit` is the only way to send, write or erase.** Whatever does one of these takes a reference to it. Only the shell makes one, from a key whose picture said so or from a paired agent, it cannot be copied, and it goes with its work. It says who did it, for the record. A test gets one the same way, by pressing the key.
+
+## What a work keeps
+
+What one work finds and the next one needs can be too large for a screen: the 1,024 lengths of a raw signal, or a dump of 4 KB. An area names it as its type `Held`, whoever does the work has it, and a screen has only the place of it in there. It has at most 5 KB, which the compiler checks. [`areas/infrared`](../../areas/infrared/src/held.rs) learns a signal into it that no protocol knows, and sends it from there with no card.
+
+[`Rooms`](../../crates/ui/src/work.rs) has one for each area that can be open, and `Order::place` says which one a work has. It is empty when another area opened there. So an area that is still under another one finds what it had when the person comes back.
+
+At most three areas are open over the first screen. In RAM that is 12 KB at most for their screens and 15 KB for what they hold. With what is there now it is 9,492 and 13,956 bytes, and in the firmware, where the largest areas are not shown yet, almost nothing (measured with the compiler for the chip, December 2026). Nothing in the firmware has the rooms yet. An area that holds nothing costs nothing, and only the largest counts.
+
+## Another area
+
+An area knows no other one. It gives `Step::Go` with what it wants, and hears with `returned` what came of it:
+
+- **`Route::Area`** opens one by its name, and **`Route::File`** the one that opens this file.
+- **`Route::Pick`** lets the person pick a file or a folder. It says what for, which ends of names count, and where to begin. `returned` gets the path, or hears that nothing was picked. [`areas/files`](../../areas/files/src/lib.rs) does this for all of them: it is the one that opens with `To::Pick`, and answers with `Step::Give`.
+
+**Nothing that is open is thrown away for something new.** When three are open, the next one does not open: an area hears `NotOpened`, and a program `BUSY`. A screen that a program opened, and that nobody touched since, is the exception: the next one that it opens takes its place. So a program that sends ten signals in a row leaves the person one Back away from where they were.
+
+**The first screen is never on top of anything.** To go to `home` or `home.menu` by name closes what is open, as "Go home" in the quick panel does.
 
 ## An area on the card
 

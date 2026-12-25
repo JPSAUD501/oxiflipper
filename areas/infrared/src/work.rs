@@ -4,8 +4,10 @@
 
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::{Header, Place, Reader};
-use oxiflipper_infrared::{File, KINDS, Message, name};
+use oxiflipper_infrared::{File, KINDS, name};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
+
+use crate::Heard;
 
 /// The longest name of a button that a program can ask for, in bytes.
 pub(crate) const NAME: usize = 32;
@@ -14,7 +16,7 @@ pub(crate) const NAME: usize = 32;
 pub enum Work {
     /// Finds the keys of a remote, and gives each one as [`Found::Key`]. See [`Opening`].
     Open { path: Line },
-    /// Listens, and gives each signal as [`Found::Heard`], also when the same one comes again.
+    /// Listens with [`Held`](crate::Held), and gives what it says, also when the same signal comes again.
     Learn,
     /// It says after each time how many there were.
     Send { what: What, how: How },
@@ -32,7 +34,8 @@ pub enum What {
         path: Line,
         name: Text<NAME>,
     },
-    Learned(Message),
+    /// [`Held`](crate::Held) has it.
+    Learned(Heard),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -50,13 +53,28 @@ impl oxiflipper_ui::Work for Work {
             Self::Send { .. } => Effect::Sends,
         }
     }
+
+    fn name(&self) -> &'static str {
+        match self {
+            Self::Open { .. } => "infrared.open",
+            Self::Learn => "infrared.learn",
+            Self::Send { .. } => "infrared.send",
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the name in")]
 pub enum Found {
-    Key { name: Line, place: Place },
-    Heard(Message),
+    Key {
+        name: Line,
+        place: Place,
+    },
+    Heard(Heard),
+    /// It had more lengths than any signal may have, as when somebody holds the button.
+    TooLong,
+    /// There is no room for another one that no protocol knows.
+    Full,
 }
 
 /// Goes through the file of a remote, in pieces of any size.

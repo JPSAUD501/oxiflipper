@@ -3,8 +3,8 @@
 //! Remotes of TVs and of everything else that listens to infrared light: a saved one is a pad under the keys of the
 //! device, and a new one is learned key by key, without a question in between.
 //!
-//! It is begun and not finished, so the device does not show it yet. What is learned cannot be saved, a signal that no
-//! protocol knows is not kept, and the libraries, the air conditioners and the ways to change a remote are missing.
+//! It is begun and not finished, so the device does not show it yet. What is learned cannot be saved, and the libraries,
+//! the air conditioners and the ways to change a remote are missing.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -15,21 +15,27 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, SignalSendResult};
 use oxiflipper_ui::{
-    Area, Around, Both, Card, Change, Choice, End, Ending, Entry, Language, Nature, Says, Shown, Sight, Step, To, Told,
-    options, words::common,
+    Area, Around, Both, Card, Change, Choice, End, Ending, Entry, Language, Nature, Pick, Returned, Route, Says, Shown,
+    Sight, Step, To, Told, options, words::common,
 };
 
 mod button;
+mod held;
 mod keys;
 mod work;
 
 pub use button::{Button, Kind};
+pub use held::Held;
+pub use keys::Heard;
 use keys::{Keys, Learned, Saved};
 pub use work::{Found, How, Opening, What, Work};
 
 const REMOTES: Both = Both("Remotes", "Controles");
 const LEARN: Both = Both("Learn a remote", "Aprender controle");
-const WHAT_FOR: Both = Both("What is it for?", "É de quê?");
+const KIND: Both = Both("Kind of remote", "Tipo de controle");
+const SAVED: Both = Both("Saved ones", "Já salvos");
+const WHICH: Both = Both("Which remote", "Qual controle");
+const QUICK_TAP: Both = Both("Just a quick tap", "Só um toque");
 const POINT: Both = Both("Point and press", "Aponte e aperte");
 const ALL_READ: Both = Both("All read. More?", "Leu tudo. Mais?");
 const ONE_MORE: Both = Both("One more", "Mais uma");
@@ -58,16 +64,19 @@ const UNKNOWN: Both = Both("Unknown type", "Tipo desconhecido");
 options! {
     pub struct Options {
         /// What the last remote that was learned is for.
-        pub kind: Kind = Kind::Tv,
+        pub kind: Kind = Kind::Tv => KIND,
     }
 }
 
 pub struct Infrared {
     screen: Screen,
     keys: Keys,
-    /// The person said here what the remote is for, and goes back there.
-    has_kinds: bool,
+    /// The person began here, with what the remote is for, and goes back there.
+    kinds: Option<Kind>,
 }
+
+/// Where remotes are saved, here and in Momentum.
+const FOLDER: &str = "/ext/infrared";
 
 enum Screen {
     Kinds {
@@ -76,6 +85,8 @@ enum Screen {
     Learn {
         selected: usize,
         sent: Sent,
+        /// What was wrong with the last thing that was heard, in the place of the title.
+        wrong: Option<Both>,
     },
     Learned {
         selected: usize,
@@ -101,7 +112,18 @@ enum Screen {
     Problem {
         heading: Both,
         why: Both,
+        /// There is none where nothing is left to go back to.
+        before: Option<Before>,
     },
+}
+
+/// The screen where something failed. Nothing that is on it is lost.
+#[derive(Clone, Copy)]
+enum Before {
+    Learn { selected: usize },
+    Learned,
+    Pad(Layer),
+    Keys { selected: usize },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -141,17 +163,21 @@ enum Does {
 
 impl Infrared {
     const fn new(screen: Screen, keys: Keys) -> Self {
-        Self { screen, keys, has_kinds: false }
+        Self { screen, keys, kinds: None }
     }
 
     fn kinds(kind: Kind) -> Self {
         let selected = Kind::ALL.iter().position(|other| *other == kind).unwrap_or(0);
-        Self { screen: Screen::Kinds { selected }, has_kinds: true, ..Self::learn(kind) }
+        Self { screen: Screen::Kinds { selected }, kinds: Some(kind), ..Self::learn(kind) }
     }
 
     fn learn(kind: Kind) -> Self {
         let keys = Keys::Learned(Learned::new(kind));
-        Self::new(Screen::Learn { selected: 0, sent: Sent::Nothing }, keys)
+        Self::new(Self::listen(0), keys)
+    }
+
+    const fn listen(selected: usize) -> Screen {
+        Screen::Learn { selected, sent: Sent::Nothing, wrong: None }
     }
 
     /// The remote itself: a pad when its keys have a place there, and if not all of them in a list.
@@ -220,6 +246,15 @@ impl Infrared {
         }
     }
 
+    /// Back out of what was begun here.
+    fn leave(&mut self) -> Step {
+        let Some(kind) = self.kinds.filter(|_| !matches!(self.screen, Screen::Kinds { .. })) else {
+            return Step::Leave;
+        };
+        *self = Self::kinds(kind);
+        Change::Returned.into()
+    }
+
     /// From the remote to where the person came from.
     fn back(&mut self) -> Step {
         self.screen = match self.screen {
@@ -231,7 +266,15 @@ impl Infrared {
             Screen::Pad { .. } | Screen::Keys { .. } if matches!(self.keys, Keys::Learned(_)) => {
                 Screen::Learned { selected: 0 }
             }
-            _ => return Step::Leave,
+            Screen::Problem { before: Some(before), .. } => match before {
+                Before::Learn { selected } => Self::listen(selected),
+                Before::Learned => Screen::Learned { selected: 0 },
+                Before::Pad(layer) => Screen::Pad { layer, pressed: None },
+                Before::Keys { selected } => Screen::Keys { selected, sent: Sent::Nothing },
+            },
+            // There is no way back to what was learned.
+            Screen::Learned { .. } => return Step::Leave,
+            _ => return self.leave(),
         };
         Change::Returned.into()
     }
@@ -244,7 +287,20 @@ impl Infrared {
             ProblemCode::Unsupported => UNKNOWN,
             _ => Both("", ""),
         };
-        self.screen = Screen::Problem { heading, why };
+        let before = match self.screen {
+            Screen::Learn { selected, sent: Sent::Now, .. } => Some(Before::Learn { selected }),
+            Screen::Learn { .. } if self.keys.count() > 0 => Some(Before::Learned),
+            Screen::Learned { .. } => Some(Before::Learned),
+            Screen::Pad { layer, .. } => Some(Before::Pad(layer)),
+            Screen::Keys { selected, .. } => Some(Before::Keys { selected }),
+            Screen::Problem { before, .. } => before,
+            Screen::Learn { .. }
+            | Screen::Kinds { .. }
+            | Screen::Opening
+            | Screen::Sending { .. }
+            | Screen::Sent { .. } => None,
+        };
+        self.screen = Screen::Problem { heading, why, before };
         Change::Opened.into()
     }
 
@@ -256,22 +312,29 @@ impl Infrared {
         }
     }
 
-    fn show_learn(&self, learned: &Learned, selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+    fn show_learn(
+        &self,
+        learned: &Learned,
+        selected: usize,
+        wrong: Option<Both>,
+        to: &mut Shown<'_>,
+        sight: &Sight<'_, Options>,
+    ) {
         let send = Action::at_once(sight.say(common::SEND)).sends();
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let name;
             show(match learned.row(at) {
                 (Some(button), Some(_)) => Row::new(Name(sight.say(button.words())), send).detail(Detail::Chosen(true)),
                 (Some(button), None) => Row::fact(sight.say(button.words()), ""),
-                (None, Some(message)) => {
-                    name = learned.name(message);
+                (None, Some(heard)) => {
+                    name = learned.name(heard);
                     Row::new(Name(name.as_str()), send).detail(Detail::Chosen(true))
                 }
                 (None, None) => Row::fact(sight.say(ONE_MORE), ""),
             });
         };
         let count = learned.rows();
-        let title = sight.say(if learned.has_all() { ALL_READ } else { POINT });
+        let title = sight.say(wrong.unwrap_or(if learned.has_all() { ALL_READ } else { POINT }));
         let list = List { count, selected, row: &row, empty: None };
         to.view("learn", &View { back: Some(sight.say(common::STOP)), ..View::new(title, Content::List(list)) });
     }
@@ -355,13 +418,14 @@ impl Area for Infrared {
     type Options = Options;
     type Work = Work;
     type Found = Found;
+    type Held = Held;
 
     fn open(to: To<'_>, around: &mut Around<'_, Options>) -> Option<Self> {
         let kind = around.options.kind;
         match to {
             To::Start => Some(Self::kinds(kind)),
             To::Entry("learn") => Some(Self::learn(kind)),
-            To::Entry(_) => None,
+            To::Entry(_) | To::Pick(_) => None,
             To::File(path) => {
                 let keys = Keys::Saved(Saved::new(Line::whole(path)?));
                 Some(Self::new(Screen::Opening, keys))
@@ -392,19 +456,24 @@ impl Area for Infrared {
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         match (&self.screen, &self.keys) {
             (Screen::Kinds { selected }, _) => {
+                let open = Action::press(sight.say(common::OPEN));
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                    let kind = Kind::ALL[at];
+                    let Some(kind) = Kind::ALL.get(at) else {
+                        return show(Row::new(sight.say(SAVED), open).icon(Icon::Folder));
+                    };
                     let icon = match kind {
                         Kind::Tv | Kind::Projector => Icon::Tv,
                         Kind::Sound => Icon::Sound,
                         Kind::Any => Icon::Remote,
                     };
-                    show(Row::new(sight.say(kind.words()), Action::press(sight.say(common::OPEN))).icon(icon));
+                    show(Row::new(sight.say(kind.words()), open).icon(icon));
                 };
-                let list = List { count: Kind::ALL.len(), selected: *selected, row: &row, empty: None };
-                to.view("", &View::new(sight.say(WHAT_FOR), Content::List(list)));
+                let list = List { count: Kind::ALL.len() + 1, selected: *selected, row: &row, empty: None };
+                to.view("", &View::new(sight.say(LEARN), Content::List(list)));
             }
-            (Screen::Learn { selected, .. }, Keys::Learned(learned)) => self.show_learn(learned, *selected, to, sight),
+            (Screen::Learn { selected, wrong, .. }, Keys::Learned(learned)) => {
+                self.show_learn(learned, *selected, *wrong, to, sight);
+            }
             (Screen::Learned { selected }, _) => {
                 let count = self.keys.count();
                 let keys = sight.say(if count == 1 { Both("key", "tecla") } else { Both("keys", "teclas") });
@@ -446,7 +515,7 @@ impl Area for Infrared {
                     Message { picture: Picture::Icon(Icon::Check), heading: sight.say(SENT), body: "", progress: None };
                 to.view("sent", &View::new(Name(title.as_str()), Content::Message(message)));
             }
-            (Screen::Problem { heading, why }, _) => {
+            (Screen::Problem { heading, why, .. }, _) => {
                 let title = self.title(sight.language());
                 let message = Message {
                     picture: Picture::Icon(Icon::Warning),
@@ -468,8 +537,13 @@ impl Area for Infrared {
                 self.touch_pad(layer, touch, is_ok)
             }
             Screen::Kinds { selected } if is_ok => {
-                around.options.kind = Kind::ALL[within(*selected, Kind::ALL.len())];
-                *self = Self { has_kinds: true, ..Self::learn(around.options.kind) };
+                let Some(kind) = Kind::ALL.get(*selected).copied() else {
+                    let folder = Line::of(FOLDER);
+                    let pick = Pick { title: WHICH, files: Self::CARD.files, takes_folder: false, folder };
+                    return Step::Go(Route::Pick(pick));
+                };
+                around.options.kind = kind;
+                *self = Self { kinds: Some(kind), ..Self::learn(kind) };
                 Change::Opened.into()
             }
             Screen::Learned { selected: 0 } if is_ok => {
@@ -478,7 +552,7 @@ impl Area for Infrared {
             }
             Screen::Learned { .. } if is_ok => {
                 let selected = if let Keys::Learned(learned) = &self.keys { learned.next() } else { 0 };
-                self.screen = Screen::Learn { selected, sent: Sent::Nothing };
+                self.screen = Self::listen(selected);
                 Change::Opened.into()
             }
             Screen::Learn { sent, .. } | Screen::Keys { sent, .. } if is_ok => {
@@ -496,16 +570,16 @@ impl Area for Infrared {
             // What came up with a key goes with it.
             _ if !matches!(touch, Touch::Press(_) | Touch::Repeat(_)) => Change::Stay.into(),
             Screen::Kinds { selected } => {
-                *selected = step(*selected, Kind::ALL.len(), touch);
+                *selected = step(*selected, Kind::ALL.len() + 1, touch);
                 Change::Moved.into()
             }
             Screen::Learned { selected } => {
                 *selected = step(*selected, 2, touch);
                 Change::Moved.into()
             }
-            Screen::Learn { selected, sent } => {
+            Screen::Learn { selected, .. } => {
                 if let Keys::Learned(learned) = &self.keys {
-                    (*selected, *sent) = (leap(*selected, learned.rows(), touch), Sent::Nothing);
+                    self.screen = Self::listen(leap(*selected, learned.rows(), touch));
                 }
                 Change::Moved.into()
             }
@@ -540,11 +614,7 @@ impl Area for Infrared {
                 self.screen = Screen::Learned { selected: 0 };
                 return Change::Opened.into();
             }
-            Screen::Learn { .. } if self.has_kinds => {
-                let Keys::Learned(learned) = &self.keys else { return Step::Leave };
-                *self = Self::kinds(learned.kind());
-            }
-            _ => return Step::Leave,
+            _ => return self.leave(),
         }
         Change::Returned.into()
     }
@@ -553,7 +623,7 @@ impl Area for Infrared {
         let held = |what| Work::Send { what, how: How::Held };
         match (&self.screen, &self.keys) {
             (Screen::Opening, Keys::Saved(saved)) => Some(Work::Open { path: saved.path().clone() }),
-            (Screen::Learn { selected, sent: Sent::Now }, _) => self.learned(*selected).map(held),
+            (Screen::Learn { selected, sent: Sent::Now, .. }, _) => self.learned(*selected).map(held),
             (Screen::Learn { .. }, _) => Some(Work::Learn),
             (Screen::Keys { selected, sent: Sent::Now }, _) => self.keys.what(within(*selected, self.rows())).map(held),
             (Screen::Pad { pressed: Some(Pressed { at, is_held, .. }), .. }, _) => {
@@ -581,14 +651,23 @@ impl Area for Infrared {
                 Change::Opened.into()
             }
             (Work::Open { .. }, Told::Over(Ending::Failed(code))) => self.fail(DOES_NOT_OPEN, code),
-            (Work::Learn, Told::Found(Found::Heard(message))) => {
-                let (Screen::Learn { selected, sent }, Keys::Learned(learned)) = (&mut self.screen, &mut self.keys)
+            (Work::Learn, Told::Found(found)) => {
+                let (Screen::Learn { selected, wrong, .. }, Keys::Learned(learned)) =
+                    (&mut self.screen, &mut self.keys)
                 else {
                     return Change::Stay.into();
                 };
-                let Some(next) = learned.hear(*selected, message) else { return Change::Stay.into() };
-                (*selected, *sent) = (next, Sent::Nothing);
-                Change::Heard(Signal::Done).into()
+                *wrong = match found {
+                    Found::Heard(heard) => {
+                        let Some(next) = learned.hear(*selected, heard) else { return Change::Stay.into() };
+                        self.screen = Self::listen(next);
+                        return Change::Heard(Signal::Done).into();
+                    }
+                    Found::TooLong => Some(QUICK_TAP),
+                    Found::Full => Some(NOT_ALL),
+                    Found::Key { .. } => return Change::Stay.into(),
+                };
+                Change::Heard(Signal::Failed).into()
             }
             (Work::Learn, Told::Over(Ending::Failed(code))) => self.fail(NOT_READ, code),
             (Work::Send { .. }, Told::Progress { done, .. }) => {
@@ -604,6 +683,20 @@ impl Area for Infrared {
             }
             (Work::Send { .. }, Told::Over(Ending::Failed(code))) => self.fail(NOT_SENT, code),
             _ => Change::Stay.into(),
+        }
+    }
+
+    fn returned(&mut self, with: Returned<'_>) -> Step {
+        match with {
+            Returned::Left => Change::Returned.into(),
+            Returned::Picked(path) => {
+                (self.screen, self.keys) = (Screen::Opening, Keys::Saved(Saved::new(Line::of(path))));
+                Change::Opened.into()
+            }
+            Returned::NotOpened(_) => {
+                self.screen = Screen::Problem { heading: DOES_NOT_OPEN, why: Both("", ""), before: None };
+                Change::Opened.into()
+            }
         }
     }
 
@@ -629,11 +722,20 @@ impl Area for Infrared {
             names.iter().for_each(|name| saved.push(name, oxiflipper_files::Place::START));
             Keys::Saved(saved)
         };
-        let message = |command| oxiflipper_infrared::Message::new(oxiflipper_infrared::Protocol::Samsung32, 7, command);
+        let message = |command| {
+            oxiflipper_infrared::Message::new(oxiflipper_infrared::Protocol::Samsung32, 7, command).map(Heard::Known)
+        };
         let learned = |kind: Kind, count: u32| {
             let mut learned = Learned::new(kind);
-            for message in (0..count).filter_map(message) {
-                learned.hear(learned.next(), message);
+            for heard in (0..count).filter_map(message) {
+                learned.hear(learned.next(), heard);
+            }
+            Keys::Learned(learned)
+        };
+        let recorded = || {
+            let mut learned = Learned::new(Kind::Any);
+            for (at, lengths) in [(0, 67), (1, 67), (2, 1024)] {
+                learned.hear(learned.next(), Heard::Recorded { at, lengths });
             }
             Keys::Learned(learned)
         };
@@ -647,8 +749,12 @@ impl Area for Infrared {
             ("send", Kind::Any, 2, 1),
             ("all", Kind::Sound, 9, 9),
         ] {
-            give(words, Self::new(Screen::Learn { selected, sent: nothing }, learned(kind, count)));
+            give(words, Self::new(Self::listen(selected), learned(kind, count)));
         }
+        give("recorded", Self::new(Self::listen(1), recorded()));
+        let wrong = |wrong| Screen::Learn { selected: 3, sent: nothing, wrong: Some(wrong) };
+        give("too-long", Self::new(wrong(QUICK_TAP), learned(Kind::Tv, 3)));
+        give("full", Self::new(wrong(NOT_ALL), recorded()));
         give("", Self::new(Screen::Learned { selected: 0 }, learned(Kind::Tv, 12)));
         give("go-on", Self::new(Screen::Learned { selected: 1 }, learned(Kind::Tv, 1)));
         give("", Self::new(Screen::Opening, saved(&[])));
@@ -666,8 +772,8 @@ impl Area for Infrared {
         give("too-many", Self::new(keys(100), saved(&["Key"; 101])));
         // The one that sends is not here, because it only comes from a program that asks for it.
         give("", Self::new(Screen::Sent { sent: 1 }, saved(&[])));
-        give("", Self::new(Screen::Problem { heading: DOES_NOT_OPEN, why: UNKNOWN }, saved(&[])));
-        give("gone", Self::new(Screen::Problem { heading: NOT_SENT, why: GONE }, saved(&[])));
-        give("no-card", Self::new(Screen::Problem { heading: NOT_SENT, why: NO_CARD }, saved(&[])));
+        give("", Self::new(Screen::Problem { heading: DOES_NOT_OPEN, why: UNKNOWN, before: None }, saved(&[])));
+        give("gone", Self::new(Screen::Problem { heading: NOT_SENT, why: GONE, before: None }, saved(&[])));
+        give("no-card", Self::new(Screen::Problem { heading: NOT_SENT, why: NO_CARD, before: None }, saved(&[])));
     }
 }

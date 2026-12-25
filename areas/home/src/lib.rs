@@ -40,12 +40,13 @@ impl Area for Home {
     type Options = NoOptions;
     type Work = NoWork;
     type Found = NoWork;
+    type Held = ();
 
     fn open(to: To<'_>, _: &mut Around<'_, NoOptions>) -> Option<Self> {
         match to {
             To::Start => Some(Self::START),
             To::Entry("menu") => Some(Self(Screen::Menu { selected: 0 })),
-            To::Entry(_) | To::File(_) => None,
+            To::Entry(_) | To::File(_) | To::Pick(_) => None,
         }
     }
 
@@ -80,7 +81,7 @@ impl Area for Home {
             Screen::Dolphin => Change::Stay.into(),
             Screen::Menu { selected } if is_ok => {
                 let card = around.menu().nth(within(selected, count));
-                card.map_or(Change::Stay.into(), |card| Step::Go(Route::to(card.name)))
+                card.map_or(Change::Stay.into(), |card| Step::Go(Route::Area(card.name)))
             }
             Screen::Menu { .. } if touch == Touch::Press(Key::Back) => {
                 self.0 = Screen::Dolphin;

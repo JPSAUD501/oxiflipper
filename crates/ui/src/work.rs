@@ -9,6 +9,9 @@ use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 pub trait Work: Clone + PartialEq {
     /// The strongest thing it does. Above [`Effect::Listens`] it only begins with a [`Permit`].
     fn effect(&self) -> Effect;
+
+    /// What it is called while it goes on, for whoever asks the device what it does: "infrared.send".
+    fn name(&self) -> &'static str;
 }
 
 /// For an area that never needs any.
@@ -17,6 +20,10 @@ pub enum NoWork {}
 
 impl Work for NoWork {
     fn effect(&self) -> Effect {
+        match *self {}
+    }
+
+    fn name(&self) -> &'static str {
         match *self {}
     }
 }
@@ -65,9 +72,43 @@ pub(crate) fn needs_permit(work: &impl Work) -> bool {
 /// Something to begin now: see [`Shell::order`](crate::Shell::order).
 #[derive(Debug)]
 pub struct Order<W> {
+    /// The number of the job, by which the shell, the link and whoever does it know it. Two works that are equal are two
+    /// jobs.
+    pub number: u32,
     pub work: W,
     /// There is none for what only reads or listens.
     pub permit: Option<Permit>,
+    /// Whose it is, for [`Rooms::of`].
+    pub place: Place,
+}
+
+/// Where an open area is, and which time that something opened there it is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Place {
+    pub at: usize,
+    /// It is never 0 for an area that is open over the first screen.
+    pub opening: u32,
+}
+
+/// What the works of the open areas keep, one room for each area. Whoever does the work has it, because a screen never
+/// sees what is in there.
+pub struct Rooms<H, const OPEN: usize>([(u32, H); OPEN]);
+
+impl<H: Default, const OPEN: usize> Default for Rooms<H, OPEN> {
+    fn default() -> Self {
+        Self(core::array::from_fn(|_| (0, H::default())))
+    }
+}
+
+impl<H: Default, const OPEN: usize> Rooms<H, OPEN> {
+    /// The room of this area. It is empty when another one had it before.
+    pub fn of(&mut self, place: Place) -> &mut H {
+        let (opening, held) = &mut self.0[place.at.min(OPEN - 1)];
+        if *opening != place.opening {
+            (*opening, *held) = (place.opening, H::default());
+        }
+        held
+    }
 }
 
 /// What a work says while it goes on, and at its end.

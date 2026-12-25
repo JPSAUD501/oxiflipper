@@ -248,7 +248,7 @@ They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a m
 | A check at the end of a row | This is the one in use, or it was saved |
 | A switch at the end of a row | On when its right side is full |
 | Bars at the end of a row | How strong the signal was |
-| Dashes that go round the edge | An agent acts. Back stops it |
+| Dashes that go round the edge, and leave out what the picture has there | An agent acts. Back stops it |
 
 The black band with a shield is only on the firmware's own questions. Under the shield is who asks: a piece of a puzzle for a mod, a globe for a site, and a warning for a site the firmware has no address for, which has a number instead.
 

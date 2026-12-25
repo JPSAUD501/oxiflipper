@@ -108,8 +108,8 @@ pub fn close(canvas: &mut Canvas<'_>, age: u32) {
     motion::close(canvas, age);
 }
 
-/// A program acts for the person. Dashes go round the edge of whatever picture is there, over no word of it, for as long
-/// as the program acts.
+/// A program acts for the person. Dashes go round the edge of whatever picture is there for as long as the program acts.
+/// They are left out where they would touch something of the picture, so no letter and no icon is harder to read.
 pub fn draw_acting(canvas: &mut Canvas<'_>, now: u32) {
     /// They meet at the corner, because the edge has 380 dots.
     const DASH: i32 = 5;
@@ -121,8 +121,12 @@ pub fn draw_acting(canvas: &mut Canvas<'_>, now: u32) {
         .chain((0..bottom).map(|y| (0, bottom - y)));
     let step = (now / STEP % (2 * DASH) as u32) as i32;
     for ((x, y), at) in around.zip(0..) {
-        let is_dark = (at + 2 * DASH - step) / DASH % 2 == 0;
-        canvas.dot(x, y, if is_dark { Ink::Dark } else { Ink::Clear });
+        let touches = (y - 1..=y + 1)
+            .flat_map(|y| (x - 1..=x + 1).map(move |x| (x, y)))
+            .any(|(x, y)| (1..right).contains(&x) && (1..bottom).contains(&y) && canvas.is_dark(x, y));
+        if !touches && (at + 2 * DASH - step) / DASH % 2 == 0 {
+            canvas.dot(x, y, Ink::Dark);
+        }
     }
 }
 

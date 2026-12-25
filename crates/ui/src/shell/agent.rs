@@ -13,17 +13,13 @@ use super::{Digest, Does, Pending, Shell};
 use crate::{
     app::{App, Change, Says},
     look::{Finder, Look, Reader, Way},
-    work::{By, Work as _},
+    work::{By, Order, Work as _},
 };
 
 impl<A: App> Shell<A> {
     /// The screen as data, with the rows from this one on.
     pub fn look(&mut self, first: usize) -> Look {
-        let revision = self.revision();
-        // To read further down makes it no other screen.
-        self.looked = first;
-        self.said = Some(self.digest());
-        let mut look = Look::new(revision, self.says(), self.is_locked());
+        let mut look = Look::new(self.revision(), self.says(), self.is_locked());
         self.see(&mut Reader { look: &mut look, first });
         look
     }
@@ -40,7 +36,7 @@ impl<A: App> Shell<A> {
     }
 
     fn digest(&self) -> u32 {
-        let mut digest = Digest::new(self.looked);
+        let mut digest = Digest::new();
         digest.add(&[self.says() as u8, u8::from(self.is_locked()), u8::from(self.scene.is_some())]);
         self.see(&mut digest);
         digest.sum()
@@ -77,9 +73,10 @@ impl<A: App> Shell<A> {
                 Way::Step { left, .. } if before.is_some_and(|before| left >= before) => {
                     return Err(ProblemCode::Invalid);
                 }
+                // Going through a list only selects, so nobody has to look at the picture of each row.
                 Way::Step { key, left } => {
                     before = Some(left);
-                    self.press_as_program(Touch::Press(key))?;
+                    self.act_as_program(Touch::Press(key), Does::default());
                 }
             }
         }
@@ -96,14 +93,20 @@ impl<A: App> Shell<A> {
         }
     }
 
-    /// Does what a program asks for by the name of the operation. The screen that shows it opens over the one that is
-    /// there, and the work it wants comes from [`Shell::order`].
-    pub fn ask(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
+    /// Does what a program asks for by the name of the operation, and gives the work for it, which is to begin at once. The
+    /// screen that shows it opens over the one that is there. `number` is the one that the link gave the job.
+    pub fn ask(&mut self, number: u32, request: &Request<'_>) -> Result<Order<A::Work>, ProblemCode> {
         let effect = request.operation().ok_or(ProblemCode::Unsupported)?.effect();
-        self.begin_for_program(effect, |app, settings, now| app.ask(request, settings, now))
+        self.begin_for_program(effect, |app, settings, now| app.ask(request, settings, now))?;
+        // It is what was asked for, and nothing stronger.
+        let work = self.app.work().filter(|work| work.effect() <= effect);
+        debug_assert!(work.is_some(), "its screen does not do what it was asked for");
+        let work = work.ok_or(ProblemCode::Failed)?;
+        Ok(self.give(number, Pending { work, is_command: false, is_asked_for: false }))
     }
 
-    /// Opens a screen by its name, or the one for a file, without going through the menus. Nothing is sent by it.
+    /// Opens a screen by its name, or the one for a file, without going through the menus. Nothing is sent by it. What it
+    /// wants to read or to listen to comes from [`Shell::order`].
     pub fn open(&mut self, name: &str, file: Option<&str>) -> Result<(), ProblemCode> {
         self.begin_for_program(Effect::Listens, |app, settings, now| app.open(name, file, settings, now))
     }
@@ -125,9 +128,7 @@ impl<A: App> Shell<A> {
         let change = begin(&mut self.app, &mut self.settings, self.now)?;
         self.acts();
         self.follow_touch(change, effect >= Effect::Sends);
-        // It lets the work do what was asked for, and nothing stronger.
-        self.pending =
-            self.app.work().filter(|work| work.effect() <= effect).map(|work| Pending { work, is_command: false });
+        self.pending = None;
         self.settle();
         Ok(())
     }
@@ -176,13 +177,17 @@ impl<A: App> Shell<A> {
         if shown.is_too_soon(touch) || is_ok && !does.is_ok {
             return Err(ProblemCode::Invalid);
         }
+        self.act_as_program(touch, does);
+        Ok(())
+    }
+
+    fn act_as_program(&mut self, touch: Touch, does: Does) {
         self.sent = None;
         self.acts();
         self.act(touch, does);
         // Nothing that the person was about to press was for this.
         self.settle();
         self.fingers.forget();
-        Ok(())
     }
 
     fn acts(&mut self) {

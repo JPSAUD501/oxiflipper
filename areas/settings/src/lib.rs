@@ -8,11 +8,10 @@
 use oxiflipper_design::{Action, Content, Detail, Icon, Key, List, Message, Picture, Row, Touch, View, step};
 use oxiflipper_ui::{
     Area, Around, Both, Card, Change, Entry, Language, NoOptions, NoWork, Shown, Sight, Step, To,
-    words::{self, common},
+    words::{self, LANGUAGE, common},
 };
 
 const SETTINGS: Both = Both("Settings", "Ajustes");
-const LANGUAGE: Both = Both("Language", "Idioma");
 const ABOUT: Both = Both("About", "Sobre");
 const ABOUT_BODY: Both = Both("Unofficial and free, under GPL 3.0", "Não oficial e livre, sob GPL 3.0");
 const VERSION: &str = concat!("Version ", env!("CARGO_PKG_VERSION"));
@@ -51,13 +50,14 @@ impl Area for Settings {
     type Options = NoOptions;
     type Work = NoWork;
     type Found = NoWork;
+    type Held = ();
 
     fn open(to: To<'_>, around: &mut Around<'_, NoOptions>) -> Option<Self> {
         Some(Self(match to {
             To::Start => Screen::Rows { selected: Setting::Language },
             To::Entry("language") => Screen::Language { selected: around.settings().language },
             To::Entry("about") => Screen::About,
-            To::Entry(_) | To::File(_) => return None,
+            To::Entry(_) | To::File(_) | To::Pick(_) => return None,
         }))
     }
 

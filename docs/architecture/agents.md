@@ -88,11 +88,11 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 
 **One walk for the picture and for the data.** A screen is shown once, as a `View`, and what is drawn and what an agent reads both come from it: the kind, the title, the rows with what OK does on each, and what Back does. Each screen has a name that is the same in every language, such as `infrared.learn`. The words that are not ours are marked.
 
-**A revision is another one only when the screen says something else.** A name that goes by and a wave that moves do not count. An agent chooses a row of the revision that it read, and is refused with `CHANGED` when the person got there first. It chooses by the place of the row, in one step, so nothing gets in between.
+**A revision is another one only when the screen says something else,** also in a row that the agent did not read. A name that goes by and a wave that moves do not count. An agent chooses a row of the revision that it read, and is refused with `CHANGED` when the person got there first. It chooses by the place of the row, in one step, so nothing gets in between.
 
 **The person comes first.** While a key is down the agent gets `BUSY`, and on a locked device `LOCKED`. A question that only the person can answer gives `REFUSED`: an agent never says yes to a pairing or to what a mod may do.
 
-**The display says who acts.** Dashes go round the edge of whatever is there for as long as the agent does something, and for two seconds after. A Back in that time stops the agent and the work that goes on, and does not leave the screen. The agent can do nothing more until the person lets it go on, with "Agent" in the quick panel, which is only there then.
+**The display says who acts.** Dashes go round the edge of whatever is there, over nothing that can be read, for as long as the agent does something, and for two seconds after. A Back in that time stops the agent and the work that goes on, and does not leave the screen. The agent can do nothing more until the person lets it go on, with "Agent" in the quick panel, which is only there then.
 
 Still missing:
 
