@@ -2,7 +2,7 @@
 
 //! The files with settings and with keys, against what Momentum reads in them.
 
-use oxiflipper_files::{Error, Fault, parts};
+use oxiflipper_files::{Error, Fault, Reader, parts};
 use oxiflipper_subghz::{
     Cipher, Group, Hidden, LastSettings, LastSettingsReader, Learning, MakerKey, Name, Protocol, Registers,
     SecretReader, Secrets, Settings, SettingsReader,
@@ -48,6 +48,53 @@ fn a_default_frequency_that_is_not_in_the_list_is_added() {
     parts(file.as_bytes(), |part| reader.read(&part, &mut settings)).expect("it is good");
     assert_eq!(settings.default_frequency(), 433_123_000);
     assert_eq!(settings.frequencies().last(), Some(433_123_000));
+}
+
+/// The errors, and the presets that the file adds, read with so much room for a line.
+fn own_presets<const ROOM: usize>(file: &str) -> (Vec<Error>, Vec<(String, usize)>) {
+    let mut settings: Settings = Settings::new();
+    let mut reader = SettingsReader::default();
+    let mut errors = Vec::new();
+    let mut lines = Reader::<ROOM>::new();
+    let mut text = file.as_bytes();
+    while let Some(part) = lines.next(&mut text) {
+        errors.extend(reader.read(&part, &mut settings).err());
+    }
+    let standard: Vec<_> = Settings::<1, 1>::new().presets().map(|(name, _)| name.to_owned()).collect();
+    let own = settings.presets().filter(|(name, _)| !standard.iter().any(|other| other == name));
+    let own = own.map(|(name, preset)| (name.to_owned(), preset.registers().bytes().len())).collect();
+    (errors, own)
+}
+
+/// With registers missing, the radio would do something that nobody asked for.
+#[test]
+fn a_preset_with_a_damaged_line_is_not_there_at_all() {
+    let registers = (1..=45).flat_map(|register| [register, 0x11]).chain([0; 10]);
+    let bytes: Vec<String> = registers.map(|byte| format!("{byte:02X}")).collect();
+    let file = |name: &str, bytes: &[String]| {
+        format!(
+            "Filetype: Flipper SubGhz Setting File\nVersion: 1\nCustom_preset_name: First\n\
+             Custom_preset_name: {name}\nCustom_preset_data: {}\n\
+             Custom_preset_name: Good\nCustom_preset_data: 02 0D 00 00 00 C0 00 00 00 00 00 00\n",
+            bytes.join(" ")
+        )
+    };
+    let good = |name: &str, length| (name.to_owned(), length);
+    let whole = file("Mine", &bytes);
+    assert_eq!(own_presets::<256>(&whole), (vec![], vec![good("Mine", 100), good("Good", 12)]));
+    assert_eq!(own_presets::<64>(&whole), own_presets::<256>(&whole));
+    for at in 0..bytes.len() {
+        let mut damaged = bytes.clone();
+        damaged[at] = "0G".to_owned();
+        let file = file("Mine", &damaged);
+        let expected = (vec![Error { line: 5, fault: Fault::NotHex }], vec![good("Good", 12)]);
+        assert_eq!(own_presets::<256>(&file), expected, "byte {at}");
+        assert_eq!(own_presets::<64>(&file), expected, "byte {at}");
+    }
+    // Registers do not go to the name before the one that is wrong.
+    let (errors, own) = own_presets::<256>(&file(&"long".repeat(10), &bytes));
+    assert_eq!(errors.iter().map(|error| error.line).collect::<Vec<_>>(), [4, 5]);
+    assert_eq!(own, [good("Good", 12)]);
 }
 
 #[test]

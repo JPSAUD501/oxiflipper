@@ -135,7 +135,8 @@ impl<'b> SubReader<'b> {
         }
     }
 
-    /// Whether that was all it needs, which it is where a recording starts.
+    /// Whether that was all it needs, which it is where a recording starts. An error is about the whole file, which
+    /// is then not opened.
     pub fn read(&mut self, part: &Part<'_>) -> Result<bool, Error> {
         self.line = part.place.line;
         if !self.has_header {
@@ -307,7 +308,7 @@ fn eight(value: Value<'_>) -> Result<u64, Error> {
 }
 
 /// Adds the bytes of one part of a line to those that came before.
-fn collect(new: List<'_, u8>, bytes: &mut [u8], count: &mut usize, too_many: Error) -> Result<(), Error> {
+pub(crate) fn collect(new: List<'_, u8>, bytes: &mut [u8], count: &mut usize, too_many: Error) -> Result<(), Error> {
     for byte in new {
         *bytes.get_mut(*count).ok_or(too_many)? = byte?;
         *count += 1;

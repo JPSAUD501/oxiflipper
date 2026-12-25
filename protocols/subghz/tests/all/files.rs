@@ -34,11 +34,7 @@ fn a_file_is_saved_again_byte_for_byte() {
         assert_eq!(saved_again(file).as_deref(), Ok(file), "{}", case.name());
     };
     for case in oxiflipper_golden::open("subghz/captures").cases() {
-        let file = text(case, "file");
-        let is_whole = !file.contains("Manufacture: ") || file.contains("Protocol: KeeLoq\n");
-        if is_whole {
-            check(case, &whole(&file));
-        }
+        check(case, &whole(&text(case, "file")));
     }
     for case in oxiflipper_golden::open("subghz-engine/bin_raw").cases() {
         case.all("file").for_each(|file| {

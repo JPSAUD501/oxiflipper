@@ -6,6 +6,7 @@ use core::iter;
 
 use oxiflipper_files::{Error, Fault, Field, Header, Kind, Part};
 
+use crate::file::collect;
 use crate::{Name, Preset, Registers, preset};
 
 /// Upstream's list, which is for the whole world (`subghz_setting.c`).
@@ -99,8 +100,8 @@ pub struct Settings<const FREQUENCIES: usize = 32, const PRESETS: usize = 8> {
 pub struct SettingsReader {
     header: Header<()>,
     has_header: bool,
-    name: Option<Name>,
-    registers: ([u8; Registers::LONGEST], usize),
+    /// The preset that is being read: its name, and as many bytes of its registers as came. Anything wrong ends it.
+    preset: Option<(Name, [u8; Registers::LONGEST], usize)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -178,7 +179,7 @@ fn with_standard<const MOST: usize>(
 
 impl Default for SettingsReader {
     fn default() -> Self {
-        Self { header: Header::new(KINDS), has_header: false, name: None, registers: ([0; Registers::LONGEST], 0) }
+        Self { header: Header::new(KINDS), has_header: false, preset: None }
     }
 }
 
@@ -210,25 +211,25 @@ impl SettingsReader {
             "Frequency" => settings.frequencies.add(frequency()?),
             "Hopper_frequency" => settings.hopping.add(frequency()?),
             "Custom_preset_name" => {
-                self.name = Some(Name::new(value.text()?).ok_or(value.error(Fault::TooLong))?);
-                self.registers.1 = 0;
+                self.preset = None;
+                let name = Name::new(value.text()?).ok_or(value.error(Fault::TooLong))?;
+                self.preset = Some((name, [0; Registers::LONGEST], 0));
                 Ok(())
             }
-            "Custom_preset_data" => {
-                let (bytes, count) = &mut self.registers;
-                for byte in value.bytes() {
-                    *bytes.get_mut(*count).ok_or(value.error(Fault::TooMany))? = byte?;
-                    *count += 1;
-                }
-                match self.name {
-                    _ if !part.is_last => Ok(()),
-                    None => Err(Fault::Missing("Custom_preset_name")),
-                    Some(name) => {
-                        self.name = None;
-                        Registers::new(&bytes[..*count]).and_then(|new| settings.presets.add((name, new)))
+            "Custom_preset_data" => match self.preset.take() {
+                Some((name, mut bytes, mut count)) => {
+                    collect(value.bytes(), &mut bytes, &mut count, value.error(Fault::TooMany))?;
+                    if part.is_last {
+                        Registers::new(&bytes[..count]).and_then(|new| settings.presets.add((name, new)))
+                    } else {
+                        self.preset = Some((name, bytes, count));
+                        Ok(())
                     }
                 }
-            }
+                None if part.is_first => Err(Fault::Missing("Custom_preset_name")),
+                // The rest of a line that was wrong before.
+                None => Ok(()),
+            },
             _ => Ok(()),
         };
         added.map_err(|fault| value.error(fault))
