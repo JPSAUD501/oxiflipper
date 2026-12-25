@@ -991,6 +991,157 @@ down: "Protocol: Phoenix_V2\nBit: 52\nKey: 00 1E 6A 2C 58 20 9E EA\n"
 left: "Protocol: Phoenix_V2\nBit: 52\nKey: 00 1E 6A 2C 58 10 9E EA\n"
 right: "Protocol: Phoenix_V2\nBit: 52\nKey: 00 1E 6A 2C 58 C0 9E EA\n"
 
+[by hand Nice FLO 1]
+file: "Protocol: Nice FLO\nBit: 12\nKey: 00 00 00 00 00 00 06 B1\n"
+round: -25200 700 -700 1400 -1400 / 01234141234123414123232341
+rounds: 200
+text: "Nice FLO 12bit\r\nKey:0x000006B1\r\nYek:0x000008D6\r\n"
+heard_text: "Nice FLO 12bit\r\nKey:0x000006B1\r\nYek:0x000008D6\r\n"
+heard_at_percent: 88-112
+
+[by hand Nice FLO 2]
+file: "Protocol: Nice FLO\nBit: 24\nKey: 00 00 00 00 00 4C 96 B4\n"
+round: -25200 700 -700 1400 -1400 / 01234123234141232341232341234141234123414123412323
+rounds: 200
+text: "Nice FLO 24bit\r\nKey:0x004C96B4\r\nYek:0x002D6932\r\n"
+heard_text: "Nice FLO 24bit\r\nKey:0x004C96B4\r\nYek:0x002D6932\r\n"
+heard_at_percent: 88-112
+
+[by hand CAME 1]
+file: "Protocol: CAME\nBit: 12\nKey: 00 00 00 00 00 00 06 B1\n"
+round: -15040 320 -320 640 -640 / 01234141234123414123232341
+rounds: 200
+text: "CAME 12bit\r\nKey:0x000006B1\r\nYek:0x000008D6\r\n"
+heard_text: "CAME 12bit\r\nKey:0x000006B1\r\nYek:0x000008D6\r\n"
+heard_at_percent: 80-120
+
+[by hand CAME 2]
+file: "Protocol: CAME\nBit: 24\nKey: 00 00 00 00 00 4C 96 B4\n"
+round: -24320 320 -320 640 -640 / 01234123234141232341232341234141234123414123412323
+rounds: 200
+text: "CAME 24bit\r\nKey:0x004C96B4\r\nYek:0x002D6932\r\n"
+heard_text: "CAME 24bit\r\nKey:0x004C96B4\r\nYek:0x002D6932\r\n"
+heard_at_percent: 80-112
+
+[by hand CAME TWEE 1]
+file: "Protocol: CAME TWEE\nBit: 54\nKey: 00 3F FF 72 EA AC 76 5E\n"
+round: 500 -500 -1000 1000 -51000 / (01)13 02310102013231010(23)5 1020101310102310201323101010204(01)13 02310102013(2310)3 1020131010232320101310(1023)3 4(01)13 0231010201323102013201013201013101020132323201013(10)4 20104(01)13 02310102013232310102013(10)8 20132013232010101323104(01)13 023101020132323231010231010232(01)4 3102013201010131023204(01)13 02310102013232013(10)6 231020132(01)5 31020132320134(01)13 023101020132320101310201310201323201010132(01)5 310102010104(01)13 023101020132013(10)4 232013101023(10)4 20101013101020101310104(01)13 0231010201320131020101320101320132013(10)6 2310232310204(01)13 02310102013201323201310201013232310102013(10)6 2013234(01)13 0231010201320132(01)10 310231023101020131010102320104(01)13 02310102013201013102010132310102310101023231023102(01)4 3104(01)13 023101020132010132013102013102(01)4 3231010232320132013204(01)13 023101020132010101323101023232010131020101323101023201010134(01)13 023101020132(01)5 320101320101013232013102010132310201010104
+rounds: 200
+text: "CAME TWEE 54b\r\nKey:0x3FFF72EAAC765E\r\nBtn:A\r\nDIP:1100100101\r\n"
+heard_text: "CAME TWEE 54b\r\nKey:0x3FFF72DB9D476D\r\nBtn:A\r\nDIP:1100100101\r\n"
+heard: "Protocol: CAME TWEE\nBit: 54\nKey: 00 3F FF 72 DB 9D 47 6D\n"
+heard_at_percent: 92-108
+
+[by hand Princeton 1]
+file: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 4C 96 B4\nTE: 400\nGuard_time: 30\n"
+round: 400 -1200 1200 -400 -12000 / 01230101232301012301012301232301230123230123010104
+rounds: 200
+text: "Princeton 24bit\r\nKey:0x004C96B4\r\nYek:0x002D6932\r\nSn:0x4C96B Btn:4 (4b)\r\nTe:400us  GT:Te*30\r\n"
+heard_text: "Princeton 24bit\r\nKey:0x004C96B4\r\nYek:0x002D6932\r\nSn:0x4C96B Btn:4 (4b)\r\nTe:400us  GT:Te*30\r\n"
+heard_at_percent: 60-140
+up: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 4C 96 B2\nTE: 400\nGuard_time: 30\n"
+down: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 4C 96 B1\nTE: 400\nGuard_time: 30\n"
+left: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 4C 96 B8\nTE: 400\nGuard_time: 30\n"
+right: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 4C 96 BF\nTE: 400\nGuard_time: 30\n"
+
+[by hand Princeton 2]
+file: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 4C 96 30\nTE: 357\nGuard_time: 30\n"
+round: 357 -1071 1071 -357 -10710 / 0123010123230101230101230123230101012323(01)4 04
+rounds: 200
+text: "Princeton 24bit\r\nKey:0x004C9630\r\nYek:0x000C6932\r\nSn:0x04C96 Btn:30 (8b)\r\nTe:357us  GT:Te*30\r\n"
+heard_text: "Princeton 24bit\r\nKey:0x004C9630\r\nYek:0x000C6932\r\nSn:0x04C96 Btn:30 (8b)\r\nTe:357us  GT:Te*30\r\n"
+heard_at_percent: 60-140
+up: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 4C 96 C0\nTE: 357\nGuard_time: 30\n"
+down: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 4C 96 03\nTE: 357\nGuard_time: 30\n"
+left: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 4C 96 0C\nTE: 357\nGuard_time: 30\n"
+
+[by hand BETT 1]
+file: "Protocol: BETT\nBit: 18\nKey: 00 00 00 00 00 00 96 B0\n"
+round: 340 -2000 2000 -340 -16000 / 010123010123012323012301232301010104
+rounds: 200
+text: "BETT 18bit\r\nKey:096B0\r\n  +:   ______*__\r\n  o:   _*__**___\r\n  -:   *______**\r\n"
+heard_text: "BETT 18bit\r\nKey:096B0\r\n  +:   ______*__\r\n  o:   _*__**___\r\n  -:   *______**\r\n"
+heard_at_percent: 80-104
+
+[by hand GangQi 1]
+file: "Protocol: GangQi\nBit: 34\nKey: 00 00 00 02 5A C7 76 90\n"
+before: -2400
+round: 1200 -500 500 -1200 -2200 -4600 / 0123230123010123012301012323230101012301010123010123012323012323232401232301230101230123010123232301010123010101230101230123230123232324012323012301012301230101232323010101230101012301012301232301232323240123230123010123012301012323230101012301010123010123012323012323232401232301230101230123010123232301010123010101230101230123230123232325
+rounds: 199
+end: 1200 -500 500 -1200 -2200 / 0123230123010123012301012323230101012301010123010123012323012323232401232301230101230123010123232301010123010101230101230123230123232324012323012301012301230101232323010101230101012301012301232301232323240123230123010123012301012323230101012301010123010123012323012323232401232301230101230123010123232301010123010101230101230123230123232324
+text: "GangQi 34b\r\nKey: 0x25AC77690\r\nSerial: 0x25AC7\r\nSum: 0xA4   Sum2: 0x26\r\nBtn: 0xD - Arm\r\n"
+heard_text: "GangQi 34b\r\nKey: 0x25AC77690\r\nSerial: 0x25AC7\r\nSum: 0xA4   Sum2: 0x26\r\nBtn: 0xD - Arm\r\n"
+heard_at_percent: 84-116
+up: "Protocol: GangQi\nBit: 34\nKey: 00 00 00 02 5A C7 7A 8C\n"
+down: "Protocol: GangQi\nBit: 34\nKey: 00 00 00 02 5A C7 6E 98\n"
+left: "Protocol: GangQi\nBit: 34\nKey: 00 00 00 02 5A C7 5E A8\n"
+
+[by hand Hollarm 1]
+file: "Protocol: Hollarm\nBit: 42\nKey: 00 00 00 F0 BA 4C 22 18\n"
+round: 200 -1600 -1000 -2400 / (01)4 (02)4 0102010101020102020102020101(02)4 0102020201(02)4 0101(02)4 03
+rounds: 200
+text: "Hollarm 42b\r\nKey: 0xF0BA4C2218\r\nSerial: 0xF0BA4C  Sum: 18\r\nBtn: 0x2 - Arm\r\n"
+heard_text: "Hollarm 42b\r\nKey: 0xF0BA4C2218\r\nSerial: 0xF0BA4C  Sum: 18\r\nBtn: 0x2 - Arm\r\n"
+heard_at_percent: 92-108
+up: "Protocol: Hollarm\nBit: 42\nKey: 00 00 00 F0 BA 4C 21 17\n"
+down: "Protocol: Hollarm\nBit: 42\nKey: 00 00 00 F0 BA 4C 24 1A\n"
+left: "Protocol: Hollarm\nBit: 42\nKey: 00 00 00 F0 BA 4C 28 1E\n"
+
+[by hand Revers_RB2 1]
+file: "Protocol: Revers_RB2\nBit: 64\nKey: FF FF F0 00 5A 4C 9A 00\n"
+before: -250
+round: 250 -250 500 -500 -570 / (01)19 2(10)12 323012321032103012103210301232(10)8 4
+rounds: 1199
+end: 250 -250 500 -500 -320 / (01)19 2(10)12 323012321032103012103210301232(10)8 4
+text: "Revers_RB2 64b\r\nKey:FFFFF0005A4C9A00\r\nSn:0x00169326 \r\n"
+heard_text: "Revers_RB2 64b\r\nKey:FFFFF0005A4C9A00\r\nSn:0x00169326 \r\n"
+heard_at_percent: 84-112
+
+[by hand Marantec24 1]
+file: "Protocol: Marantec24\nBit: 24\nKey: 00 00 00 00 00 4C 96 B8\n"
+before: -14400
+round: 1600 -2400 800 -3200 -15200 -29600 / 012301012323010123010123012323012301232323010104012301012323010123010123012323012301232323010104012301012323010123010123012323012301232323010104012301012323010123010123012323012301232323010105
+rounds: 199
+end: 1600 -2400 800 -3200 -15200 / 012301012323010123010123012323012301232323010104012301012323010123010123012323012301232323010104012301012323010123010123012323012301232323010104012301012323010123010123012323012301232323010104
+text: "Marantec24 24b\r\nKey: 0x4C96B8\r\nSerial: 0x4C96B\r\nBtn: 8"
+heard_text: "Marantec24 24b\r\nKey: 0x4C96B8\r\nSerial: 0x4C96B\r\nBtn: 8"
+heard_at_percent: 96-100
+
+[by hand Marantec 1]
+file: "Protocol: Marantec\nBit: 49\nKey: 00 01 30 C9 6B 14 86 AE\n"
+round: -10000 2000 -1000 1000 -2000 / 01234321232323432123412341432141432123234141234123232343214141432321
+rounds: 200
+text: "Marantec 49b\r\nKey: 0x130C96B1486AE\r\nSn: 0xC96B186 \r\nCRC: 0xAE - Valid\r\nBtn: 4\r\n"
+heard_text: "Marantec 49b\r\nKey: 0x130C96B1486AE\r\nSn: 0xC96B186 \r\nCRC: 0xAE - Valid\r\nBtn: 4\r\n"
+heard_at_percent: 92-108
+
+[by hand Roger 1]
+file: "Protocol: Roger\nBit: 28\nKey: 00 00 00 00 0A 4C 91 01\n"
+round: 1000 -500 500 -1000 -9500 / 0123012323012323010123230123230123232301(23)7 04
+rounds: 200
+text: "Roger 28b\r\nKey: 0xA4C9101\r\nSerial: 0xA4C9\r\nEnd: 0x01\r\nBtn: 1"
+heard_text: "Roger 28b\r\nKey: 0xA4C9101\r\nSerial: 0xA4C9\r\nEnd: 0x01\r\nBtn: 1"
+heard_at_percent: 88-112
+up: "Protocol: Roger\nBit: 28\nKey: 00 00 00 00 0A 4C 92 02\n"
+down: "Protocol: Roger\nBit: 28\nKey: 00 00 00 00 0A 4C 94 04\n"
+left: "Protocol: Roger\nBit: 28\nKey: 00 00 00 00 0A 4C 98 08\n"
+
+[by hand Linear 1]
+file: "Protocol: Linear\nBit: 10\nKey: 00 00 00 00 00 00 02 B1\n"
+round: 1500 -500 500 -1500 -21000 / 01230123010123232304
+rounds: 200
+text: "Linear 10bit\r\nKey:0x14E\r\nYek:0x1CA\r\nDIP:0101001110\r\n"
+heard_text: "Linear 10bit\r\nKey:0x14E\r\nYek:0x1CA\r\nDIP:0101001110\r\n"
+heard_at_percent: 80-120
+
+[by hand GateTX 1]
+file: "Protocol: GateTX\nBit: 24\nKey: 00 00 00 00 00 02 69 F2\n"
+round: -17150 700 -350 -700 350 / 0(12)6 1342121343421342121(34)5 21213421
+rounds: 200
+text: "GateTX 24bit\r\nKey:0269F2\r\nSn:40964  Btn:F\r\n"
+heard_text: "GateTX 24bit\r\nKey:0269F2\r\nSn:40964  Btn:F\r\n"
+heard_at_percent: 72-120
+
 [KeeLoq of Test_Serial_2]
 file: "Protocol: KeeLoq\nBit: 64\nKey: 09 21 19 D9 E6 A2 C5 84\nManufacture: Test_Serial_2\n"
 round: 400 -400 -4000 800 -800 -16000 / (01)11 02(31)4 04313104313104(31)4 04313131040431310404043104043131(04)4 313104(0431)3 31310431040431313104310404(31)4 0431310405
@@ -1123,6 +1274,46 @@ text: "Cham_Code 9b\r\nKey:0x135\r\nYek:0x159\r\nDIP:100110101\r\n"
 heard_text: "Cham_Code 9b\r\nKey:0x135\r\nYek:0x159\r\nDIP:100110101\r\n"
 heard_at_percent: 96-104
 
+[made-up CAME of 12 bits]
+file: "Protocol: CAME\nBit: 12\nKey: 00 00 00 00 00 00 0A 35\n"
+round: -15040 320 -640 -320 640 / 01213421343434212134213421
+rounds: 200
+text: "CAME 12bit\r\nKey:0x00000A35\r\nYek:0x00000AC5\r\n"
+heard_text: "CAME 12bit\r\nKey:0x00000A35\r\nYek:0x00000AC5\r\n"
+heard_at_percent: 80-120
+
+[made-up CAME of 18 bits]
+file: "Protocol: CAME\nBit: 18\nKey: 00 00 00 00 00 02 C1 A5\n"
+round: -15040 320 -640 -320 640 / 0121342121(34)5 212134213434213421
+rounds: 200
+text: "Airforce 18bit\r\nKey:0x0002C1A5\r\nYek:0x0002960D\r\n"
+heard_text: "Airforce 18bit\r\nKey:0x0002C1A5\r\nYek:0x0002960D\r\n"
+heard_at_percent: 80-120
+
+[made-up CAME of 25 bits]
+file: "Protocol: CAME\nBit: 25\nKey: 00 00 00 00 01 5A C3 E1\n"
+round: -11520 320 -640 -320 640 / 012134213421213421342121(34)4 (21)5 (34)4 21
+rounds: 200
+text: "Prastel 25bit\r\nKey:0x015AC3E1\r\nYek:0x010F86B5\r\n"
+heard_text: "Prastel 25bit\r\nKey:0x015AC3E1\r\nYek:0x010F86B5\r\n"
+heard_at_percent: 80-120
+
+[made-up CAME of 42 bits]
+file: "Protocol: CAME\nBit: 42\nKey: 00 00 02 A5 1C 3E 9D 17\n"
+round: -24320 320 -640 -320 640 / 01(2134)3 34213421343434212121(34)4 (21)5 3421343421212134213434342134212121
+rounds: 200
+text: "Prastel 42bit\r\nKey:0x1C3E9D17\r\nYek:0xE5F0E295\r\n"
+heard_text: "Prastel 42bit\r\nKey:0x1C3E9D17\r\nYek:0xE5F0E295\r\n"
+heard_at_percent: 80-112
+
+[made-up Dooya with channels]
+file: "Protocol: Dooya\nBit: 40\nKey: 00 00 00 A1 B2 C3 15 33\n"
+round: -9529 4758 -1466 733 -366 366 -733 / 012345634(56)4 3434563434565634563434(56)4 34345656(5634)3 565634345656343
+rounds: 200
+text: "Dooya 40bit\r\nKey:0xA1B2C31533\r\nSn:0x00A1B2C3\r\nBtn:Down_Long\r\nCh:5\r\n"
+heard_text: "Dooya 40bit\r\nKey:0xA1B2C31533\r\nSn:0x00A1B2C3\r\nBtn:Down_Long\r\nCh:5\r\n"
+heard_at_percent: 88-112
+
 [made-up Elplast]
 file: "Protocol: Elplast\nBit: 18\nKey: 00 00 00 00 00 01 A3 46\n"
 round: 230 -1550 1550 -230 -12400 / 012323012301010123230123010101232304
@@ -1130,6 +1321,32 @@ rounds: 200
 text: "Elplast 18b\r\nKey: 0x1A346\r\nYek: 0x18B16"
 heard_text: "Elplast 18b\r\nKey: 0x1A346\r\nYek: 0x18B16"
 heard_at_percent: 92-100
+
+[made-up Holtek_HT12X with a button]
+file: "Protocol: Holtek_HT12X\nBit: 12\nKey: 00 00 00 00 00 00 0A 5E\nTE: 210\n"
+round: -7560 210 -420 -210 420 / 0121342134342134(21)4 34
+rounds: 200
+text: "Holtek_HT12X 12b\r\nKey:0xA5E\r\nBtn: B4 \r\nDIP:01011010\r\nTe:210us\r\n"
+heard_text: "Holtek_HT12X 12b\r\nKey:0xA5E\r\nBtn: B4 \r\nDIP:01011010\r\nTe:210us\r\n"
+heard_at_percent: 68-112
+
+[made-up Holtek_HT12X that is a CAME at first]
+file: "Protocol: Holtek_HT12X\nBit: 12\nKey: 00 00 00 00 00 00 0A 5E\nTE: 320\n"
+round: -11520 320 -640 -320 640 / 0121342134342134(21)4 34
+rounds: 200
+text: "Holtek_HT12X 12b\r\nKey:0xA5E\r\nBtn: B4 \r\nDIP:01011010\r\nTe:320us\r\n"
+heard_text: "CAME 12bit\r\nKey:0x00000A5E\r\nYek:0x000007A5\r\n"
+heard: "Protocol: CAME\nBit: 12\nKey: 00 00 00 00 00 00 0A 5E\n"
+heard_later: "Protocol: Holtek_HT12X\nBit: 12\nKey: 00 00 00 00 00 00 0A 5E\nTE: 320\n"
+heard_at_percent: 80-120
+
+[made-up Honeywell with a low battery]
+file: "Protocol: Honeywell\nBit: 48\nKey: 00 00 5A 3C 10 12 00 1A\n"
+round: -480 160 -320 320 -160 480 / 012341234341234121212(34)4 (12)5 34(12)7 34121234(12)12 34341234125
+rounds: 200
+text: "Honeywell 48bit\r\nKey:0x5A3C1012001A\r\nSn:0x5A3C1\r\nDT:PIR-Motion  Al:High\r\nSK:1 R:1 LBat:1\r\n"
+heard_text: "Honeywell 48bit\r\nKey:0x5A3C1012001A\r\nSn:0x5A3C1\r\nDT:PIR-Motion  Al:High\r\nSK:1 R:1 LBat:1\r\n"
+heard_at_percent: 88-112
 
 [made-up Honeywell Sec on channel 8]
 file: "Protocol: Honeywell Sec\nBit: 64\nKey: FF FE 81 23 45 80 8B 86\n"
@@ -1151,6 +1368,55 @@ text: "Honeywell Sec\r\n64bit  Sn:0660020  Ch:2\r\nLowBat:0  HB: 1  Cont: closed
 heard_text: "Honeywell Sec\r\n64bit  Sn:0660020  Ch:2\r\nLowBat:0  HB: 1  Cont: closed\r\nKey:FFFE2A123404A970\r\nState: L1:0  L2:0  L3:0  L4:0"
 heard_at_percent: 72-132
 
+[made-up Intertechno_V3 with a brightness]
+file: "Protocol: Intertechno_V3\nBit: 36\nKey: 00 00 00 05 A3 C9 6D 5B\n"
+round: 275 -10450 -2750 -275 -1375 / 01020304040303040403040303040403(0304)3 (0403)4 0304030404030304030404030304040304030304040304030304030303040403030404030403030404030403
+rounds: 200
+text: "Intertechno 36b\r\nKey:0x5A3C96D5B\r\nSn:168F25B\r\nCh:1010 Dimm:73%\r\n"
+heard_text: "Intertechno 36b\r\nKey:0x5A3C96C5B\r\nSn:168F25B\r\nCh:1010 Dimm:73%\r\n"
+heard: "Protocol: Intertechno_V3\nBit: 36\nKey: 00 00 00 05 A3 C9 6C 5B\n"
+heard_at_percent: 84-116
+
+[made-up Magellan that saw something move]
+file: "Protocol: Magellan\nBit: 32\nKey: 00 00 00 00 44 30 84 D7\n"
+round: 800 -200 200 -400 1200 400 -40000 / 0(12)13 343512351515123(51)4 2323(51)4 23(51)4 235151232351235123232326
+rounds: 200
+text: "Magellan 32bit\r\nKey:0x443084D7\r\nSn:012034, Event:0x21\r\nStat:Motion - Alarm"
+heard_text: "Magellan 32bit\r\nKey:0x443084D7\r\nSn:012034, Event:0x21\r\nStat:Motion - Alarm"
+heard_at_percent: 76-124
+
+[made-up Marantec with a wrong check]
+file: "Protocol: Marantec\nBit: 49\nKey: 00 01 30 05 A3 C4 6B 00\n"
+round: -10000 2000 -1000 1000 -2000 / 01234321(23)8 4143214123234323232123234123234321414321(23)7
+rounds: 200
+text: "Marantec 49b\r\nKey: 0x13005A3C46B00\r\nSn: 0x05A3C6B \r\nCRC: 0xD5 - Invalid\r\nBtn: 4\r\n"
+heard_text: "Marantec 49b\r\nKey: 0x13005A3C46B00\r\nSn: 0x05A3C6B \r\nCRC: 0xD5 - Invalid\r\nBtn: 4\r\n"
+heard_at_percent: 92-108
+
+[made-up Nero Radio of 56 bits]
+file: "Protocol: Nero Radio\nBit: 56\nKey: 00 5A 3C 96 0B 1D 2E 4F\n"
+round: 200 -200 830 -400 400 -4600 / (01)49 2103410341410341030303(41)4 030341030341034141(03)5 41034141030303414141034103034103414141030341030341414145
+rounds: 200
+text: "Nero Radio 56bit\r\nKey:0x5A3C960B1D2E4F\r\nYek:0xF274B8D0693C5A\r\nSn: 0x5A3C9601D2E \r\nCRC?: 0x4F\r\nBtn: B\r\n"
+heard_text: "Nero Radio 56bit\r\nKey:0x5A3C960B1D2E4F\r\nYek:0xF274B8D0693C5A\r\nSn: 0x5A3C9601D2E \r\nCRC?: 0x4F\r\nBtn: B\r\n"
+heard_at_percent: 88-104
+
+[made-up Nero Radio of 57 bits]
+file: "Protocol: Nero Radio\nBit: 57\nKey: 01 5A 3C 96 0B 1D 2E 4F\n"
+round: 200 -200 830 400 -400 -1300 / (01)49 213104310431310431040404(31)4 040431040431043131(04)5 31043131040404313131043104043104313131040431040431313135
+rounds: 200
+text: "Nero Radio 57bit\r\nKey:0x15A3C960B1D2E4F\r\nYek:0x1E4E971A0D278B5\r\nSn: 0x15A3C9601D2E \r\nCRC?: 0x4F\r\nBtn: B\r\n"
+heard_text: "Nero Radio 57bit\r\nKey:0x15A3C960B1D2E4F\r\nYek:0x1E4E971A0D278B5\r\nSn: 0x15A3C9601D2E \r\nCRC?: 0x4F\r\nBtn: B\r\n"
+heard_at_percent: 100-104
+
+[made-up Nice FLO of 12 bits]
+file: "Protocol: Nice FLO\nBit: 12\nKey: 00 00 00 00 00 00 05 A3\n"
+round: -25200 700 -700 1400 -1400 / 01234123414123412323234141
+rounds: 200
+text: "Nice FLO 12bit\r\nKey:0x000005A3\r\nYek:0x00000C5A\r\n"
+heard_text: "Nice FLO 12bit\r\nKey:0x000005A3\r\nYek:0x00000C5A\r\n"
+heard_at_percent: 88-112
+
 [made-up Princeton with its Guard_time]
 file: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 95 D5 D4\nTE: 400\nGuard_time: 20\n"
 round: 1200 -400 400 -1200 -8000 / 0123(2301)3 01(0123)3 0101(0123)3 2324
@@ -1162,6 +1428,44 @@ up: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 95 D5 D2\nTE: 400\nGuard_
 down: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 95 D5 D1\nTE: 400\nGuard_time: 20\n"
 left: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 95 D5 D8\nTE: 400\nGuard_time: 20\n"
 right: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 95 D5 DF\nTE: 400\nGuard_time: 20\n"
+
+[made-up Princeton with a button of 8 bits]
+file: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 5A 3C 0C\nTE: 357\n"
+round: 357 -1071 1071 -357 -10710 / 01230123230123010101(23)4 (01)6 2323010104
+rounds: 10
+text: "Princeton 24bit\r\nKey:0x005A3C0C\r\nYek:0x00303C5A\r\nSn:0x05A3C Btn:0C (8b)\r\nTe:357us  GT:Te*30\r\n"
+heard_text: "Princeton 24bit\r\nKey:0x005A3C0C\r\nYek:0x00303C5A\r\nSn:0x05A3C Btn:0C (8b)\r\nTe:357us  GT:Te*30\r\n"
+heard: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 5A 3C 0C\nTE: 357\nGuard_time: 30\n"
+heard_at_percent: 60-140
+up: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 5A 3C C0\nTE: 357\n"
+down: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 5A 3C 03\nTE: 357\n"
+left: "Protocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 5A 3C 30\nTE: 357\n"
+
+[made-up Roger that ends with 20]
+file: "Protocol: Roger\nBit: 28\nKey: 00 00 00 00 05 A3 C1 20\n"
+round: 500 -1000 1000 -500 -9500 / 01230123230123010101(23)4 (01)5 23010123(01)4 04
+rounds: 200
+text: "Roger 28b\r\nKey: 0x5A3C120\r\nSerial: 0x5A3C\r\nEnd: 0x20\r\nBtn: 1"
+heard_text: "Roger 28b\r\nKey: 0x5A3C120\r\nSerial: 0x5A3C\r\nEnd: 0x20\r\nBtn: 1"
+heard_at_percent: 88-112
+up: "Protocol: Roger\nBit: 28\nKey: 00 00 00 00 05 A3 C2 23\n"
+
+[made-up Roger that ends with 23]
+file: "Protocol: Roger\nBit: 28\nKey: 00 00 00 00 05 A3 C2 23\n"
+round: 500 -1000 1000 -500 -9500 / 01230123230123010101(23)4 (01)4 23010101230101012324
+rounds: 200
+text: "Roger 28b\r\nKey: 0x5A3C223\r\nSerial: 0x5A3C\r\nEnd: 0x23\r\nBtn: 2"
+heard_text: "Roger 28b\r\nKey: 0x5A3C223\r\nSerial: 0x5A3C\r\nEnd: 0x23\r\nBtn: 2"
+heard_at_percent: 88-112
+up: "Protocol: Roger\nBit: 28\nKey: 00 00 00 00 05 A3 C1 20\n"
+
+[made-up SMC5326 with two buttons]
+file: "Protocol: SMC5326\nBit: 25\nKey: 00 00 00 00 00 59 C7 98\nTE: 300\n"
+round: 300 -900 900 -300 -7500 / 0101230123230101232323010101(23)4 0101232301010104
+rounds: 200
+text: "SMC5326 25bit\r\nKey:059C798         Te:300us\r\n  +:   __*_*__*\r\n  o:   _*___*__    B1 B3 \r\n  -:   *__*__*_\r\n"
+heard_text: "SMC5326 25bit\r\nKey:059C798         Te:300us\r\n  +:   __*_*__*\r\n  o:   _*___*__    B1 B3 \r\n  -:   *__*__*_\r\n"
+heard_at_percent: 68-124
 
 [made-up Faac SLH of a master remote]
 file: "Protocol: Faac SLH\nBit: 64\nKey: 52 0F 57 44 75 66 43 00\nSeed: 00 00 00 00\n"
@@ -1370,14 +1674,6 @@ end: -500 1000 500 -1000 12000 / (01)8 023231023102323102310232323(10)5 23(2310)
 text: "Hormann HSM\r\n44bit\r\nKey:0xFF2947CAF13\r\nBtn:0xF\r\n"
 heard_text: "Hormann HSM\r\n44bit\r\nKey:0xFF2947CAF13\r\nBtn:0xF\r\n"
 heard_at_percent: 84-116
-
-[nero_radio_raw 1]
-file: "Protocol: Nero Radio\nBit: 56\nKey: 00 57 25 05 01 04 9D D3\n"
-round: 200 -200 830 -400 400 -4600 / (01)49 2(1034)3 141410303410303410341(03)5 410341(03)7 41(03)5 41030341030341414103414141034103034145
-rounds: 200
-text: "Nero Radio 56bit\r\nKey:0x57250501049DD3\r\nYek:0xCBB92080A0A4EA\r\nSn: 0x5725050049D \r\nCRC?: 0xD3\r\nBtn: 1\r\n"
-heard_text: "Nero Radio 56bit\r\nKey:0x57250501049DD3\r\nYek:0xCBB92080A0A4EA\r\nSn: 0x5725050049D \r\nCRC?: 0xD3\r\nBtn: 1\r\n"
-heard_at_percent: 88-104
 
 [nero_sketch_raw 1]
 file: "Protocol: Nero Sketch\nBit: 40\nKey: 00 00 00 85 11 13 85 11\n"
