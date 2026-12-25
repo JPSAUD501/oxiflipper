@@ -178,11 +178,7 @@ impl App for ComboCracker {
         Scene { name: "how to dial one", card: Card::Out, steps: &[UP, OK, OK, DOWN, OK] },
         Scene { name: "the codes of both third numbers", card: Card::Out, steps: &[UP, OK, UP, OK] },
         Scene { name: "none of them opened it", card: Card::Out, steps: &[UP, OK, OK, UP, OK] },
-        Scene {
-            name: "grooves with four third numbers",
-            card: Card::Out,
-            steps: &[DOWN, OK, UP, UP, OK],
-        },
+        Scene { name: "grooves with four third numbers", card: Card::Out, steps: &[DOWN, OK, UP, UP, OK] },
         Scene { name: "grooves without a code", card: Card::Out, steps: &[RIGHT, UP, OK] },
         Scene {
             name: "a code with letters",
