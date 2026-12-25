@@ -388,7 +388,8 @@ async fn hear_too_late(bench: &mut Bench) {
     }
 }
 
-async fn hear_subghz(bench: &mut Bench) {
+/// Commands for the CC1101, one after the other.
+fn order_the_chip(bench: &mut Bench, commands: &[&[u8]]) {
     let mut spi = Spi::new_blocking(
         bench.spi.reborrow(),
         bench.spi_clock.reborrow(),
@@ -396,12 +397,16 @@ async fn hear_subghz(bench: &mut Bench) {
         bench.spi_in.reborrow(),
         Config::default(),
     );
-    // The chip gives its data to the pin as it comes, on 433.92 MHz, and listens. None of it sends.
-    for command in [&[0x02_u8, 0x0d][..], &[0x4d, 0x10, 0xb0, 0x71], &[0x34]] {
+    for command in commands {
         bench.subghz_select.set_low();
         defmt::unwrap!(spi.blocking_write(command));
         bench.subghz_select.set_high();
     }
+}
+
+async fn hear_subghz(bench: &mut Bench) {
+    // The chip gives its data to the pin as it comes, on 433.92 MHz, and listens. None of it sends.
+    order_the_chip(bench, &[&[0x02, 0x0d], &[0x4d, 0x10, 0xb0, 0x71], &[0x34]]);
     let mut air = subghz::Air::new(bench.timer_2.reborrow(), dma!(bench), bench.subghz_data.reborrow());
     let mut receiver = Receiver::new(Selection::ALL);
     loop {
@@ -452,6 +457,7 @@ const ONE: Slot = Slot { low: 9, look: None, rest: 64 };
 const ZERO: Slot = Slot { low: 64, look: None, rest: 14 };
 const READ: Slot = Slot { low: 9, look: Some(9), rest: 55 };
 const READ_ROM: u8 = 0x33;
+const OVERDRIVE_SKIP_ROM: u8 = 0x3c;
 
 async fn ask_a_key(bench: &mut Bench) {
     loop {
@@ -472,32 +478,51 @@ async fn ask_a_key(bench: &mut Bench) {
     }
 }
 
-/// A key that says one number, whatever it is asked. The protocols have the whole ones.
+/// A key that says one number, at overdrive speed too when it is told to. The protocols have the whole ones.
 struct Number {
     bits: u64,
     /// How many bits of the command came, and then of the answer. None before a reset.
     at: Option<u8>,
+    command: u8,
+    is_fast: bool,
+}
+
+impl Number {
+    const fn new(bits: u64) -> Self {
+        Self { bits, at: None, command: 0, is_fast: false }
+    }
 }
 
 impl oxiflipper_edges::Key for Number {
     fn answer(&self) -> Option<u32> {
-        let bit = self.at?.checked_sub(8).filter(|bit| *bit < 64)?;
-        (self.bits >> bit & 1 == 0).then_some(30)
+        let bit = self.at?.checked_sub(8).filter(|bit| *bit < 64 && self.command == READ_ROM)?;
+        (self.bits >> bit & 1 == 0).then_some(if self.is_fast { 3 } else { 30 })
     }
 
     fn rose(&mut self, low: u32) -> Option<Hold> {
-        if low >= 400 {
+        if low >= if self.is_fast { 48 } else { 400 } {
+            self.is_fast &= low <= 80;
             self.at = None;
-            return Some(Hold { after: 20, low: 100 });
+            return Some(if self.is_fast { Hold { after: 2, low: 10 } } else { Hold { after: 20, low: 100 } });
         }
         // The first time that the wire falls after a reset is the key itself.
-        self.at = Some(self.at.map_or(0, |at| (at + 1).min(72)));
+        let at = self.at.map_or(0, |at| (at + 1).min(72));
+        if (1..=8).contains(&at) {
+            let bit = low <= if self.is_fast { 2 } else { 20 };
+            self.command = self.command >> 1 | u8::from(bit) << 7;
+            self.is_fast |= at == 8 && self.command == OVERDRIVE_SKIP_ROM;
+        }
+        self.at = Some(at);
         None
+    }
+
+    fn is_fast(&self) -> bool {
+        self.is_fast
     }
 }
 
 async fn be_a_key(bench: &mut Bench) {
-    let mut key = Number { bits: 0x8967_4523_0123_4501, at: None };
+    let mut key = Number::new(0x8967_4523_0123_4501);
     ibutton::be_key(wire(bench), &mut key).await;
 }
 
@@ -540,8 +565,28 @@ async fn send_infrared(bench: &mut Bench) {
     judge(sent.is_ok() && !has_module);
 }
 
+/// Stands where the chip on the air would be. This trial is about the pin, and the chip stays silent, with its own end
+/// of the pin let go.
+struct Silent;
+
+impl subghz::OnAir for Silent {}
+
+impl Silent {
+    fn new(bench: &mut Bench) -> Self {
+        order_the_chip(bench, &[&[0x36], &[0x02, 0x2e]]);
+        Self
+    }
+}
+
+macro_rules! sender {
+    ($bench:expr) => {{
+        let silent = Silent::new($bench);
+        subghz::Standby::new($bench.timer_2.reborrow(), dma!($bench), $bench.subghz_data.reborrow()).start(silent)
+    }};
+}
+
 async fn send_subghz(bench: &mut Bench) {
-    let mut sender = subghz::Sender::new(bench.timer_2.reborrow(), dma!(bench), bench.subghz_data.reborrow());
+    let mut sender = sender!(bench);
     for (shortest, span) in [(100, 900), (30, 20)] {
         OK.wait().await;
         judge(sender.send(&mut Pulses::new(2000, shortest, span)).await.is_ok());
@@ -593,8 +638,7 @@ async fn stop_halfway(bench: &mut Bench) {
                     .await
             }
             1 => {
-                let mut sender =
-                    subghz::Sender::new(bench.timer_2.reborrow(), dma!(bench), bench.subghz_data.reborrow());
+                let mut sender = sender!(bench);
                 is_dropped(sender.send(&mut { MANY }), stop).await
             }
             2 => {
@@ -608,12 +652,11 @@ async fn stop_halfway(bench: &mut Bench) {
                 is_dropped(ibutton::talk(timer, dma!(bench), contact, pull, &mut { MANY }), stop).await
             }
             5 => {
-                let mut key = Number { bits: 0, at: None };
+                let mut key = Number::new(0);
                 is_dropped(ibutton::be_key(wire(bench), &mut key), stop).await
             }
             _ => {
-                let mut sender =
-                    subghz::Sender::new(bench.timer_2.reborrow(), dma!(bench), bench.subghz_data.reborrow());
+                let mut sender = sender!(bench);
                 matches!(
                     sender.send(&mut Slow { pulses: Pulses::new(2000, 100, 900), was_away: false }).await,
                     Err(signals::Stopped::Late)

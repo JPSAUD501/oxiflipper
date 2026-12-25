@@ -27,6 +27,7 @@ embassy-time = { workspace = true, features = ["defmt", "tick-hz-32_768"] }
 embassy-time-driver.workspace = true
 embassy-time-queue-utils.workspace = true
 panic-probe = { version = "1.0.0", features = ["print-defmt"] }
+oxiflipper-cc1101 = { path = "../crates/cc1101" }
 oxiflipper-design.workspace = true
 oxiflipper-edges.workspace = true
 oxiflipper-parts.workspace = true

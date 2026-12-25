@@ -354,8 +354,17 @@ class Signals(Trial):
         self.tell_load(start, self.report())
 
     def hear_cards(self, demodulation: str) -> None:
+        self.trace_starts = self.trace.stat().st_size
         self.touch("ok")
         start = self.pass_time(100)
+        hertz, duty = (125_000, 0.5) if demodulation == "ASK" else (62_500, 0.25)
+        field, wave = self.look_at("rfid", "field"), self.played(1)[-1]
+        assert wave.carrier(1) > 0, "the field is not on"
+        on = 1 - wave.compare[0] / (wave.arr + 1)
+        # The emulator names both by the 125 kHz that the antenna rings at.
+        self.tell(f"a field of {hertz} Hz, on for {duty:.0%} of a wave",
+                  field == f"125000 {demodulation.lower()}" and wave.wave * hertz == BEATS * 1_000_000
+                  and abs(on - duty) < 0.005, f"{wave.wave} beats for each wave, on for {on:.1%}")
         wrong, count, most = [], 0, 0
         for name, fields in golden("lfrfid/decode"):
             fields = dict(fields)
@@ -408,30 +417,41 @@ class Signals(Trial):
     def be_a_key(self) -> None:
         number = 0x8967_4523_0123_4501
         wanted = [number >> bit & 1 for bit in range(64)]
-        # The shortest and the longest that a reader may take: a reset, a one, a zero, and the start of a bit it reads.
-        for words, reset, one, zero, start, gap in (("a fast reader", 480, 1, 60, 1, 1), ("a slow one", 960, 15, 120, 15, 10)):
-            line = [100, -reset, 480]
+
+        def write(byte: int, one: int, zero: int, slot: int, gap: int) -> Pulses:
+            row: Pulses = []
             for bit in range(8):
-                line += [-one, 60 - one + gap] if 0x33 >> bit & 1 else [-zero, gap]
+                row += [-one, slot - one + gap] if byte >> bit & 1 else [-zero, max(slot - zero, 0) + gap]
+            return row
+
+        # The shortest and the longest that a reader may take: a reset, a one, a zero, and the start of a bit it reads. Then
+        # one at overdrive speed, with the times of upstream's own, which looks at a bit 2 us after it pulled the wire.
+        fast = [100, -480, 480, *write(0x3C, 6, 60, 60, 10)]
+        for words, before, reset, rest, one, zero, slot, gap, look, presence in (
+            ("a fast reader", [100], 480, 480, 1, 60, 60, 1, 15, 68),
+            ("a slow one", [100], 960, 480, 15, 120, 60, 10, 15, 68),
+            ("one at overdrive speed", fast, 70, 49, 1, 8, 9, 1, 2, 9),
+        ):
+            line = [*before, -reset, rest, *write(0x33, one, zero, slot, gap)]
             first = len(line)
             for _ in wanted:
-                line += [-start, 60 - start + gap]
-            before = self.report()
+                line += [-one, slot - one + gap]
+            start = self.report()
             self.give("ibutton", "line", ",".join(map(str, line)))
             while (said := self.look_at("ibutton", "line")) == "busy":
                 self.touch("up")
-            self.tell_load(before, self.pass_time(50))
+            self.tell_load(start, self.pass_time(50))
             moves = [(int(at) / 1000, level == "1") for at, level in (part.split() for part in said.split(",") if part)]
             pulls = [(moves[at][0], moves[at + 1][0]) for at in range(0, len(moves) - 1, 2)]
-            at_reset, end_of_reset = 100 + reset, 100 + reset + 480
-            presence = [(low - at_reset, high - low) for low, high in pulls if at_reset <= low < end_of_reset]
-            is_right = len(presence) == 1 and 15 <= presence[0][0] <= 60 and 60 <= presence[0][1] <= 240
-            self.tell(f"{words} is told that it is there", is_right,
-                      ", ".join(f"after {after:.1f} us, for {low:.1f} us" for after, low in presence))
+            at_reset = sum(map(abs, before)) + reset
+            here = [pull for pull in pulls if at_reset <= pull[0] < at_reset + rest]
+            self.tell(f"{words} is told that it is there",
+                      len(here) == 1 and here[0][0] <= at_reset + presence < here[0][1],
+                      ", ".join(f"after {low - at_reset:.1f} us, for {high - low:.1f} us" for low, high in here))
             at, read, latest, shortest = sum(map(abs, line[:first])), [], 0.0, 1e9
             for low, high in zip(line[first::2], line[first + 1 :: 2], strict=True):
                 mine = [pull for pull in pulls if at <= pull[0] < at + abs(low) + high]
-                read.append(0 if any(pull[0] <= at + 15 < pull[1] for pull in mine) else 1)
+                read.append(0 if any(pull[0] <= at + look < pull[1] for pull in mine) else 1)
                 for pull in mine:
                     latest, shortest = max(latest, pull[0] - at), min(shortest, pull[1] - at)
                 at += abs(low) + high

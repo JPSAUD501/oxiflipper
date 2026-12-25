@@ -16,7 +16,7 @@ use embassy_stm32::{
     timer::UpDma,
 };
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
-use oxiflipper_edges::{Action, Heard, Key, PER_MICRO, Responder, Slot, Step, Tick, Waves, Width};
+use oxiflipper_edges::{Action, Contact, Heard, Key, PER_MICRO, Responder, Slot, Step, Tick, Waves, Width};
 use oxiflipper_signal::{Level, Source};
 
 use super::{
@@ -118,7 +118,7 @@ pub struct Wire<'b> {
 }
 
 /// Is a key for as long as this runs. It answers in the interrupts of the wire and of an alarm, because a reader looks 15
-/// us after it asks.
+/// us after it asks. At overdrive speed that is 2 us, and then it stays in the one of the wire until the reader is done.
 pub async fn be_key<K: Key + Send>(wire: Wire<'_>, key: &mut K) -> ! {
     let Wire { contact, line, edge, timer, alarm, pull } = wire;
     let _pull = Pull::off(pull);
@@ -145,6 +145,7 @@ pub async fn be_key<K: Key + Send>(wire: Wire<'_>, key: &mut K) -> ! {
         }
     });
     let _edge = edge.run(|| {
+        // The keys ask for the same interrupt.
         if pac::EXTI.pr(0).read().line(LINE) {
             There::answer(|device| device.moved());
         }
@@ -193,21 +194,47 @@ trait Answers {
 
 impl<K: Key> Answers for Device<'_, '_, K> {
     fn moved(&mut self) {
-        // An edge between the two would count now and ask for another interrupt too, so then it looks again.
-        let is_high = loop {
-            pac::EXTI.pr(0).write_value(Lines(1 << LINE));
-            let is_high = self.contact.is_high();
-            if !pac::EXTI.pr(0).read().line(LINE) {
-                break is_high;
-            }
-        };
-        let action = self.responder.moved(is_high, DWT::cycle_count());
+        let mut line = Line(&mut self.contact);
+        let Some(is_high) = line.moved() else { return };
+        let mut action = self.responder.moved(is_high, line.now());
+        if self.responder.is_fast() {
+            // What rings from here on is not this timer.
+            pac::TIM1.cr1().modify(|w| w.set_cen(false));
+            pac::TIM1.sr().write(|w| w.0 = !1);
+            action = self.responder.stay(&mut line, action);
+        }
         self.act(action);
     }
 
     fn ring(&mut self) {
         let action = self.responder.ring();
         self.act(action);
+    }
+}
+
+struct Line<'a, 'b>(&'a mut Flex<'b>);
+
+impl Contact for Line<'_, '_> {
+    fn moved(&mut self) -> Option<bool> {
+        let mut is_high = None;
+        // An edge between the two would count now and ask for another interrupt too, so then it looks again.
+        while pac::EXTI.pr(0).read().line(LINE) {
+            pac::EXTI.pr(0).write_value(Lines(1 << LINE));
+            is_high = Some(self.0.is_high());
+        }
+        is_high
+    }
+
+    fn now(&mut self) -> u32 {
+        DWT::cycle_count()
+    }
+
+    fn pull(&mut self) {
+        self.0.set_low();
+    }
+
+    fn let_go(&mut self) {
+        self.0.set_high();
     }
 }
 

@@ -56,6 +56,20 @@ pub trait Key {
 
     /// The wire is high again after it was low for this long, whoever pulled it. What it gives is to be done now.
     fn rose(&mut self, low: u32) -> Option<Hold>;
+
+    /// Whether the reader may go on at overdrive speed. Then it looks 2 us after it pulls the wire, and an interrupt for
+    /// each edge comes too late for that. A key that only waits for a reset says no.
+    fn is_fast(&self) -> bool;
+}
+
+/// The wire itself, for whoever stays with it.
+pub trait Contact {
+    /// Where the wire is now, if it moved since this was asked the last time.
+    fn moved(&mut self) -> Option<bool>;
+    /// In beats of the clock. It goes around.
+    fn now(&mut self) -> u32;
+    fn pull(&mut self);
+    fn let_go(&mut self);
 }
 
 /// Something that the key does by itself: wait, pull the wire, and let go.
@@ -84,9 +98,13 @@ impl<K: Key + ?Sized> Key for &mut K {
     fn rose(&mut self, low: u32) -> Option<Hold> {
         (**self).rose(low)
     }
+
+    fn is_fast(&self) -> bool {
+        (**self).is_fast()
+    }
 }
 
-/// Is a key on a wire, in the interrupts of an edge and of an alarm.
+/// Is a key on a wire, in the interrupts of an edge and of an alarm. At overdrive speed it [stays](Self::stay) in one.
 #[derive(Debug)]
 pub struct Responder<K> {
     key: K,
@@ -98,12 +116,22 @@ pub struct Responder<K> {
     pull: Option<u32>,
     /// The key itself holds the wire low now.
     is_pulling: bool,
+    /// It stayed for too long, and hears nothing until the alarm rings.
+    is_resting: bool,
 }
 
 impl<K: Key> Responder<K> {
+    /// A reader that is away for longer than this, in microseconds, has to start over. It is upstream's limit.
+    pub const PATIENCE: u32 = 15_000;
+    /// How long a key may stay. All that is less urgent waits meanwhile, and our clock is wrong when it waits for 1 s. A
+    /// DS1996 is read whole in 0.7 s.
+    pub const LONGEST_STAY: u32 = 900_000;
+    /// How long everybody else has their turn after that.
+    pub const REST: u32 = 20_000;
+
     pub fn new(key: K) -> Self {
         let answer = key.answer();
-        Self { key, answer, fell: None, pull: None, is_pulling: false }
+        Self { key, answer, fell: None, pull: None, is_pulling: false, is_resting: false }
     }
 
     pub const fn key(&mut self) -> &mut K {
@@ -115,6 +143,9 @@ impl<K: Key> Responder<K> {
     /// Two edges can be so close that there is one interrupt for both. Then the wire is where it was before, and there
     /// was a short pulse that is over.
     pub fn moved(&mut self, is_high: bool, now: u32) -> Action {
+        if self.is_resting {
+            return Action::None;
+        }
         // When the reader let go before the key answered, the key makes the wire fall again, and that is no news.
         if self.is_pulling && !is_high && self.fell.is_some() {
             return Action::None;
@@ -140,9 +171,56 @@ impl<K: Key> Responder<K> {
 
     /// The time is over.
     pub fn ring(&mut self) -> Action {
+        self.is_resting = false;
         let pull = self.pull.take();
         self.is_pulling = pull.is_some();
         pull.map_or(Action::LetGo, Action::Pull)
+    }
+
+    /// Whether the interrupt of an edge has to [stay](Self::stay).
+    pub fn is_fast(&self) -> bool {
+        !self.is_resting && self.key.is_fast()
+    }
+
+    /// Goes on with the wire itself for as long as the key is fast and the reader is there. It starts with what the last
+    /// edge asked for, and gives what is left to do at the end.
+    pub fn stay(&mut self, wire: &mut impl Contact, mut action: Action) -> Action {
+        let is_over = |now: u32, since: u32, time: u32| now.wrapping_sub(since) >= time * PER_MICRO;
+        let start = wire.now();
+        let mut moved = start;
+        let mut alarm = None;
+        loop {
+            match action {
+                Action::None => {}
+                Action::LetGo => wire.let_go(),
+                Action::Wait(time) => alarm = Some((wire.now(), time)),
+                Action::Pull(time) => {
+                    wire.pull();
+                    alarm = Some((wire.now(), time));
+                }
+            }
+            action = loop {
+                let now = wire.now();
+                if let Some(is_high) = wire.moved() {
+                    moved = now;
+                    break self.moved(is_high, now);
+                }
+                match alarm {
+                    Some((since, time)) if is_over(now, since, time) => {
+                        alarm = None;
+                        break self.ring();
+                    }
+                    Some(_) => {}
+                    None if !self.is_fast() || is_over(now, moved, Self::PATIENCE) => return Action::None,
+                    None if is_over(now, start, Self::LONGEST_STAY) => {
+                        self.is_resting = true;
+                        self.fell = None;
+                        return Action::Wait(Self::REST);
+                    }
+                    None => {}
+                }
+            };
+        }
     }
 
     fn fall(&mut self, now: u32) -> Action {

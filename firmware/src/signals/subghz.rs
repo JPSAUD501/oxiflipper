@@ -9,6 +9,7 @@ use embassy_stm32::{
     peripherals::{PA1, TIM2},
     timer::UpDma,
 };
+use oxiflipper_cc1101::{Board, Sending};
 use oxiflipper_edges::{Heard, Tick, Waves, Width};
 use oxiflipper_signal::{Level, Source};
 use oxiflipper_subghz::{Debounce, SILENCE};
@@ -64,20 +65,49 @@ impl<'b> Air<'b> {
     }
 }
 
-/// Holds the pin low, where the chip sends nothing, before a signal and after it. So the chip can be told to send while
-/// this is there, and has to be told to stop before it goes.
-pub struct Sender<'b> {
+/// The chip sends what the data pin says for as long as this is there. Before and after, it drives the pin itself.
+pub trait OnAir {}
+
+impl<B: Board> OnAir for Sending<'_, '_, B> {}
+
+/// The pin for a signal while the chip is not on the air yet. Nothing here drives it, and a weak pull keeps it low in
+/// the moment in which the chip has let go and nobody has it: with OOK, a high pin goes out.
+pub struct Standby<'b> {
     timer: Peri<'b, TIM2>,
     dma: Dma<'b>,
     pin: Flex<'b>,
 }
 
-impl<'b> Sender<'b> {
+impl<'b> Standby<'b> {
+    /// Before the chip is told to send.
     pub fn new(timer: Peri<'b, TIM2>, dma: Dma<'b>, pin: Peri<'b, PA1>) -> Self {
         let mut pin = Flex::new(pin);
+        pin.set_as_input(Pull::Down);
+        Self { timer, dma, pin }
+    }
+
+    pub fn start<A: OnAir>(self, on_air: A) -> Sender<'b, A> {
+        let Self { timer, dma, mut pin } = self;
         pin.set_low();
         pin.set_as_output(Speed::Low);
-        Self { timer, dma, pin }
+        Sender { on_air, timer, dma, pin }
+    }
+}
+
+/// Holds the pin low, where the chip sends nothing, before a signal and after it. It gives the pin back before the chip
+/// leaves the air.
+pub struct Sender<'b, A> {
+    /// It goes after the pin was given back, and before the weak pull does.
+    on_air: A,
+    timer: Peri<'b, TIM2>,
+    dma: Dma<'b>,
+    pin: Flex<'b>,
+}
+
+impl<A> Sender<'_, A> {
+    /// To ask the chip whether it still sends.
+    pub const fn on_air(&mut self) -> &mut A {
+        &mut self.on_air
     }
 
     pub async fn send<S: Source>(&mut self, source: &mut S) -> Result<(), Stopped<S::Error>> {
@@ -86,6 +116,12 @@ impl<'b> Sender<'b> {
         let request = UpDma::<TIM2>::request(&*self.dma.first);
         let feed = Feed { dma: self.dma.reborrow(), request, to: wave(wave::Output::Two, Tick::Microsecond) };
         play(feed, Waves::new(Tick::Microsecond, Width::ThirtyTwo, Level::Low), source, || pin.give_to_timer()).await
+    }
+}
+
+impl<A> Drop for Sender<'_, A> {
+    fn drop(&mut self) {
+        self.pin.set_as_input(Pull::Down);
     }
 }
 
