@@ -123,11 +123,11 @@ fn add_answer(case: &mut Case, talk: &Talk) {
     }
 }
 
-fn capture(oracle: &Oracle, name: &str) -> String {
+pub fn capture(oracle: &Oracle, name: &str) -> String {
     read(&oracle.momentum(CAPTURES).join(name).with_extension("nfc"))
 }
 
-fn file(kind: &str, uid: &str, rest: &str) -> String {
+pub fn file(kind: &str, uid: &str, rest: &str) -> String {
     format!("Filetype: Flipper NFC device\nVersion: 4\nDevice type: {kind}\nUID: {uid}\n{rest}")
 }
 

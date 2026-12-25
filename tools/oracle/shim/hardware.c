@@ -24,6 +24,10 @@ NOT_HERE(furi_thread_stdin_read)
 NOT_HERE(furi_thread_stdin_unread)
 NOT_HERE(infrared_send)
 NOT_HERE(infrared_send_raw_ext)
+NOT_HERE(mf_classic_poller_sync_auth)
+NOT_HERE(mf_classic_poller_sync_detect_type)
+NOT_HERE(mf_classic_poller_sync_read)
+NOT_HERE(mf_classic_poller_sync_read_block)
 NOT_HERE(subghz_devices_is_async_complete_tx)
 
 // The oracle plays the radio itself, and gives it no name.
@@ -39,17 +43,33 @@ FuriHalRtcLocaleUnits furi_hal_rtc_get_locale_units(void) {
     return imperial_units ? FuriHalRtcLocaleUnitsImperial : FuriHalRtcLocaleUnitsMetric;
 }
 
+// The rest of what a new Flipper is set to.
+FuriHalRtcLocaleTimeFormat furi_hal_rtc_get_locale_timeformat(void) {
+    return FuriHalRtcLocaleTimeFormat24h;
+}
+
+FuriHalRtcLocaleDateFormat furi_hal_rtc_get_locale_dateformat(void) {
+    return FuriHalRtcLocaleDateFormatDMY;
+}
+
+bool furi_hal_rtc_is_flag_set(FuriHalRtcFlag flag) {
+    (void)flag;
+    return false;
+}
+
+#define NOBODY_SETS(name, type)                                            \
+    void name(type value) {                                                \
+        (void)value;                                                       \
+        oracle_crash("the oracle has no " #name, __FILE_NAME__, __LINE__); \
+    }
+
+NOBODY_SETS(furi_hal_rtc_set_locale_dateformat, FuriHalRtcLocaleDateFormat)
+NOBODY_SETS(furi_hal_rtc_set_locale_timeformat, FuriHalRtcLocaleTimeFormat)
+NOBODY_SETS(furi_hal_rtc_set_locale_units, FuriHalRtcLocaleUnits)
+
 // The clock always says the same, so an answer is the same tomorrow.
 uint32_t furi_hal_rtc_get_timestamp(void) {
     return 1700000000;
-}
-
-float locale_fahrenheit_to_celsius(float fahrenheit) {
-    return (fahrenheit - 32.0f) / 1.8f;
-}
-
-float locale_celsius_to_fahrenheit(float celsius) {
-    return celsius * 1.8f + 32.0f;
 }
 
 // This is what a new Flipper has.

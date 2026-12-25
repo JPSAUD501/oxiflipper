@@ -1,0 +1,400 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[Gallagher]
+blank: Mifare Classic 1k 4byte UID
+change: Block 60: 01 23 45 67 89 AB CD EF FE DC BA 98 76 54 32 10
+change: Block 61: 77 77 77 2E 63 61 72 64 61 78 2E 63 6F 6D 20 20
+gallagher: "\x1B#Gallagher NZ\nFacility G23869\nCard 7250944 (IL 11)"
+
+[Gallagher whose copy is wrong]
+blank: Mifare Classic 1k 4byte UID
+change: Block 60: 01 23 45 67 89 AB CD EF FE DC BA 98 76 54 32 11
+change: Block 61: 77 77 77 2E 63 61 72 64 61 78 2E 63 6F 6D 20 20
+described: no
+
+[TRT]
+blank: Mifare Ultralight
+change: Page 8: 00 00 01 90
+change: Page 9: 30 B1 43 C0
+change: Page 11: 0B 14 3C 00
+change: Page 12: 02 00 00 00
+trt: "\x1B#TRT Tianjin Metro\nSingle-Use Ticket\nBalance: 4.00 RMB\nSale Date: \n2024-05-17 08:30"
+
+[All-In-One of layout A]
+blank: Mifare Ultralight
+change: Page 4: 45 D9 12 34
+change: Page 5: 56 78 9A 00
+change: Page 8: 05 00 00 00
+all_in_one: "\x1B#All-In-One\nNumber: 591751049\nRides left: 5"
+
+[All-In-One of layout D]
+blank: Mifare Ultralight
+change: Page 4: 45 D9 12 34
+change: Page 5: 56 78 9D 00
+change: Page 9: 00 07 00 00
+all_in_one: "\x1B#All-In-One\nNumber: 591751049\nRides left: 7"
+
+[All-In-One of another layout]
+blank: Mifare Ultralight
+change: Page 4: 45 D9 12 34
+change: Page 5: 56 78 92 00
+all_in_one: "\x1B#All-In-One\nNumber: 591751049\nRides left: 137"
+
+[Ventra]
+blank: Mifare Ultralight
+change: Page 4: 0A 04 00 F1
+change: Page 5: 32 00 03 00
+change: Page 8: 00 22 33 00
+change: Page 9: 55 00 00 00
+change: Page 10: 00 AA BB CC
+ventra: "\x1B#Ventra 1-Day (ACT)\nExp: 2025-07-17 00:00\n? BBAA 2025-05-27 04:32\n-- EMPTY --\nTVM ID: 0000\nTx count: 85\nHard Expiry: 2025-07-17"
+
+[CSC]
+blank: Mifare Classic 1k 4byte UID
+change: Block 2: 00 00 00 00 00 03 00 00 00 F4 01 00 00 00 00 F6
+change: Block 4: D2 04 07 00 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 8: D2 04 07 00 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 9: 64 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+csc: "\x1B#CSC Service Works\nUID: 50462980\nBalance: 12.34 USD\nLast Top-up: 5.00 USD\nTop-up Count: 3\nCard Usages Left: 100"
+
+[CSC that is new]
+blank: Mifare Classic 1k 4byte UID
+change: Block 2: 00 00 00 00 00 01 00 00 00 F4 01 00 00 00 00 00
+change: Block 4: D2 04 07 00 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 8: D2 04 07 00 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 9: 64 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+csc: "\x1B#CSC Service Works\nUID: 50462980\nNew Card\nCard Value: 5.00 USD\nCard Usages Left: 100"
+
+[HID]
+blank: Mifare Classic 1k 4byte UID
+change: Block 5: 00 00 00 00 00 00 00 00 00 00 00 00 06 12 34 56
+change: Block 7: 48 49 44 20 49 53 FF 07 80 69 FF FF FF FF FF FF
+hid: "\x1B#HID Card\n26bit\n2123456"
+
+[Umarsh]
+blank: Mifare Classic 1k 4byte UID
+change: Block 32: 12 34 56 78 ED CB A9 87 00 00 00 00 00 00 00 00
+change: Block 33: 00 32 51 00 00 00 00 94 67 30 03 76 49 00 00 00
+change: Block 34: 32 71 00 43 16 89 32 51 98 61 34 00 00 00 00 00
+umarsh: "\x1B#Umarsh\nCard number: 657458038\nRegion: 57\nTerminal number: 4396681\nRefill counter: 148\nBalance: 6241.52 RUR\nExpires: 17.02.2025\nValid to: 17.03.2025\nLast refill: 17.02.2025"
+
+[Aime]
+blank: Mifare Classic 1k 4byte UID
+change: Block 1: 53 42 53 44 00 00 00 00 00 00 00 00 00 12 34 56
+change: Block 2: 00 00 00 00 00 00 90 63 36 09 72 45 18 81 54 27
+change: Block 3: 57 43 43 46 76 32 FF 07 80 69 FF FF FF FF FF FF
+aime: "\x1B#Aime Card\nAccess Code: \n9063 3609 7245 1881 5427\nChecksum: 123456\n"
+
+[Metromoney]
+blank: Mifare Classic 1k 4byte UID
+change: Block 5: 39 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 7: 9C 61 65 85 E2 6D FF 07 80 69 FF FF FF FF FF FF
+metromoney: "\x1B#Metromoney\nCard number: 50462980\nBalance: 12.37 GEL"
+
+[Metromoney without money]
+blank: Mifare Classic 1k 4byte UID
+change: Block 7: 9C 61 65 85 E2 6D FF 07 80 69 FF FF FF FF FF FF
+metromoney: "\x1B#Metromoney\nCard number: 50462980\nBalance: 42949671.96 GEL"
+
+[Two Cities]
+blank: Mifare Classic 4k 4byte UID
+change: Block 16: 39 30 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 19: E5 6A C1 27 DD 45 FF 07 80 69 FF FF FF FF FF FF
+change: Block 32: 00 00 18 81 54 27 00 00 00 00 00 00 00 00 00 00
+change: Block 33: 00 00 00 00 00 58 21 00 00 00 00 00 00 00 00 00
+two_cities: "\x1B#Troika+Plantain\nPN: 589355462820100X\nPB: 123 rur.\nTN: 25695554\nTB: 902 rur.\n"
+
+[WashCity]
+blank: Mifare Classic 1k 4byte UID
+change: Block 4: 00 00 70 43 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 7: C7 8A 3D 0E 1B CD FF 07 80 69 FF FF FF FF FF FF
+washcity: "\x1B#WashCity\nCard number: 04010203\nBalance: 287.39 EUR"
+
+[Zolotaya Korona]
+blank: Mifare Classic 1k 4byte UID
+change: Block 17: 00 90 63 78 56 34 65 18 81 54 27 90 63 00 00 00
+change: Block 18: 00 41 94 67 30 00 11 56 34 65 58 21 94 67 30 00
+change: Block 24: 34 07 70 43 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 60: E2 87 80 8E 20 87 AE AB AE F2 A0 EF 20 8A AE E0
+change: Block 61: AE AD A0 00 00 00 00 00 00 00 54 00 00 00 00 00
+change: Block 62: 00 00 00 00 96 43 01 00 20 00 30 00 40 00 00 00
+zolotaya_korona: "\x1B#Zolotaya korona\nCard number: 9643010020003000400\nRegion: 54\nBalance: 11314153.48 RUR\nPrev. balance: 8120944.97 RUR\nLast refill amount: 6598494.96 RUR\nRefill counter: 25488\nLast refill: 21.10.2023 at 22:53\nRefill machine id: 25488\nLast trip: 21.10.2023 at 22:52\nTrack number: 88\nValidator: A946730"
+
+[Zolotaya Korona Online]
+blank: Mifare Classic 1k 4byte UID
+change: Block 16: 36 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 60: 00 01 21 96 43 01 00 20 00 30 00 40 00 00 00 00
+zolotaya_korona_online: "\x1B#Zolotaya korona\nCard number: 9643010020003000400\nTariff: 01.21: Standart (airtag)\nRegion: 54\n"
+
+[HI!]
+blank: Mifare Classic 1k 4byte UID
+change: Block 3: FF FF FF FF FF FF FF 07 80 69 30 87 1C F6 0C F1
+hi: "\x1B#HI! Card\nUID: 04 01 02 03 00 00 00\n"
+
+[MiZIP]
+blank: Mifare Classic 1k 4byte UID
+change: Block 3: FF FF FF FF FF FF FF 07 80 69 B4 C1 32 43 9E EF
+change: Block 8: 00 21 94 00 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 9: 00 52 25 00 00 00 00 00 00 00 00 00 00 00 00 00
+mizip: "\x1B#MiZIP Card\nUID: 04 01 02 03\nCurrent Credit: 379.21 E \nPrevious Credit: 95.54 E \n"
+
+[MiZIP Mini that points to the other credit]
+blank: Mifare Mini
+change: Block 3: FF FF FF FF FF FF FF 07 80 69 B4 C1 32 43 9E EF
+change: Block 8: 00 21 94 00 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 9: 00 52 25 00 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 10: 55 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+mizip: "\x1B#MiZIP Card\nUID: 04 01 02 03\nCurrent Credit: 95.54 E \nPrevious Credit: 379.21 E \n"
+
+[Microel]
+blank: Mifare Classic 1k 4byte UID
+change: Block 4: 00 00 00 00 00 89 52 00 00 00 00 00 00 00 00 00
+change: Block 5: 00 00 00 00 00 10 83 00 00 00 00 00 00 00 00 00
+change: Block 7: 0B 98 AD 7F 21 F3 FF 07 80 69 FF FF FF FF FF FF
+microel: "\x1B#Microel Card\nUID: 04 01 02 03\nCurrent Credit: 211.29 E \nPrevious Credit: 335.52 E \n"
+
+[H World]
+blank: Mifare Classic 1k 4byte UID
+change: Block 5: 00 00 18 05 11 08 1E 19 01 02 0C 00 00 07 0F 00
+change: Block 7: 54 30 71 54 30 71 FF 07 80 69 5F 01 01 5F 01 01
+hworld: "\x1B#H World Card\nStandard room key\nRoom Num: 715\nCheck-in Date: \n2024-05-17\n08:30:00\nExpiration Date: \n2025-01-02\n12:00:00"
+
+[H World VIP]
+blank: Mifare Classic 1k 4byte UID
+change: Block 5: 00 00 18 05 11 08 1E 19 01 02 0C 00 00 07 0F 00
+change: Block 7: 54 30 71 54 30 71 FF 07 80 69 5F 01 01 5F 01 01
+change: Block 23: FF FF FF FF FF FF FF 07 80 69 20 05 10 24 12 34
+hworld: "\x1B#H World Card\nVIP card\nRoom Num: 715\nCheck-in Date: \n2024-05-17\n08:30:00\nExpiration Date: \n2025-01-02\n12:00:00"
+
+[Banapass with an access code]
+blank: Mifare Classic 1k 4byte UID
+change: Block 1: 00 00 4E 42 47 49 43 00 05 78 41 14 87 50 23 96
+change: Block 2: 00 00 00 00 00 00 90 63 36 09 72 45 18 81 54 27
+change: Block 3: 60 90 D0 06 32 F5 FF 07 80 69 57 43 43 46 76 32
+banapass: "\x1B#Banapass\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nBandai Namco Passport\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess Code:\n9063 3609 7245 1881 5427 \nBCD valid: Yes\nPotential clone:\nAccess Code preamble\nexpected 3, got 9\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nMagic:\nNBGIC\x00\nChecksum:\n05 78 41 14 87 50 23 96 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[Banapass with a value]
+blank: Mifare Classic 1k 4byte UID
+change: Block 1: 00 00 4E 42 47 49 43 00 05 78 41 14 87 50 23 96
+change: Block 2: 2A 00 00 00 D5 FF FF FF 2A 00 00 00 02 FD 02 FD
+change: Block 3: 60 90 D0 06 32 F5 FF 07 80 69 01 97 61 AA 80 82
+banapass: "\x1B#Banapass\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nBandai Namco Passport\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nValue: 0000002A\nPlease check the back of\nyour Bandai Namco Passport\nfor the Access Code.\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nMagic:\nNBGIC\x00\nChecksum:\n05 78 41 14 87 50 23 96 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[Banapass with nothing on it]
+blank: Mifare Classic 1k 4byte UID
+change: Block 1: 00 00 4E 42 47 49 43 00 05 78 41 14 87 50 23 96
+change: Block 3: 60 90 D0 06 32 F5 FF 07 80 69 FF FF FF FF FF FF
+banapass: "\x1B#Banapass\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nBandai Namco Passport\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nPlease scan the clone at the\nnearest CHUNITHM or\nmaimai Cabinet for the\nAccess Code.\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nMagic:\nNBGIC\x00\nChecksum:\n05 78 41 14 87 50 23 96 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[SmartRider]
+blank: Mifare Classic 1k 4byte UID
+change: Block 1: 00 00 00 00 00 00 69 32 05 78 41 00 00 00 00 00
+change: Block 3: 20 31 D1 E5 7A 3B FF 07 80 69 FF FF FF FF FF FF
+change: Block 5: 00 00 00 00 47 10 83 56 29 00 00 00 00 00 00 00
+change: Block 14: 00 00 00 00 00 00 00 25 98 00 00 00 00 00 00 00
+change: Block 40: 00 00 00 00 92 65 38 00 74 47 10 83 00 29 92 00
+change: Block 41: 00 00 00 00 00 96 69 32 05 78 41 14 00 50 23 00
+change: Block 42: 00 00 00 00 00 27 90 00 36 09 72 45 00 81 54 00
+change: Block 44: 00 00 00 00 00 89 52 00 98 61 34 07 00 43 16 00
+change: Block 45: 00 00 00 00 47 10 83 56 29 92 65 38 00 74 47 00
+change: Block 46: 00 00 00 00 78 41 14 00 50 23 96 69 00 05 78 00
+change: Block 48: 00 00 00 00 00 03 76 00 12 85 58 21 00 67 30 00
+change: Block 49: 00 00 00 00 00 34 07 70 43 16 89 52 00 98 61 00
+change: Block 50: 00 00 00 00 92 65 38 00 74 47 10 83 00 29 92 00
+change: Block 52: 00 00 00 00 00 27 90 00 36 09 72 45 00 81 54 00
+smartrider: "\x1B#SmartRider\nBalance: $389.49\nConcession: Unknown\nSerial: 6932057841\nTotal Cost: $655.35\nAuto-Load: $41.67/$221.47\n\x1B#Tag On/Off History\n20/08/76 - $216.33 6\trE\n20/08/76 - $216.33 6\trE\n05/09/69 + $182.92 )\x92e8\n27/09/62 - $123.91 \x12\x85X!\n18/02/56 + $90.40 \x05xA\x14\n17/11/43 - $56.99 \x98a4\x07\n25/12/29 - $374.17 tG\x10\x83\n25/12/29 - $374.17 tG\x10\x83\n08/10/10 - $307.25 P#\x96i\n30/10/03 + $249.84 C\x16\x89R\n"
+
+[Bip!]
+blank: Mifare Classic 1k 4byte UID
+change: Block 1: 00 00 00 00 23 96 69 32 00 00 00 00 00 00 00 00
+change: Block 3: 3A 42 F3 3A F4 29 FF 07 80 69 1F C2 35 AC 13 09
+change: Block 21: 41 14 87 50 23 00 00 00 00 00 00 00 00 00 00 00
+change: Block 33: 03 76 49 12 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 40: 00 83 56 29 92 00 00 00 00 47 10 00 00 00 00 00
+change: Block 41: 41 14 87 50 23 00 00 00 00 78 41 00 00 00 00 00
+change: Block 42: 72 45 18 81 54 00 00 00 00 09 72 00 00 00 00 00
+change: Block 44: 00 07 70 43 16 00 00 00 00 00 34 07 00 00 00 00
+change: Block 45: 65 38 01 74 47 00 00 00 00 00 65 38 00 00 00 00
+change: Block 46: 96 69 32 05 78 00 00 00 00 00 96 69 00 00 00 00
+bip: "\x1B#Tarjeta Bip!\nCard Number: 845780515\nBalance: $30211 (flags 4681)\nCurrent Trip Window Ends:\n  @17.02.2014 08:40:06\n\x1B#Last Top-ups\n+$7298\n  @21.08.2016 17:00:41\n+$4190\n  @17.02.2014 08:40:06\n+$1041\n  @12.00.2013 21:20:36\n\x1B#Last Charges (Trips)\n-$6757\n  @06.13.2004 19:02:48\n-$3609\n  @01.07.2002 00:58:14\n-$461\n  @28.00.2000 23:33:44"
+
+[CharlieCard]
+blank: Mifare Classic 1k 4byte UID
+change: Block 5: 00 38 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 12: 00 00 00 00 00 00 90 63 36 00 00 00 00 00 00 00
+change: Block 13: 03 76 49 12 00 58 21 00 00 00 00 00 00 00 00 00
+change: Block 15: 5E C3 9B 02 2F 2B FF 07 80 69 F6 62 24 8E 7E 89
+change: Block 24: 34 07 70 43 16 89 52 25 98 61 34 07 70 43 00 00
+change: Block 25: 65 38 01 74 47 10 83 56 29 92 65 38 01 74 00 00
+change: Block 26: 96 69 32 05 78 41 14 87 50 23 96 69 32 05 00 00
+change: Block 28: 58 21 94 67 30 03 76 49 12 85 58 21 94 67 00 00
+change: Block 29: 89 52 25 98 61 34 07 70 43 16 89 52 25 98 00 00
+charliecard: "\x1B#CharlieCard\nSerial: 5-67174915\nBal: $112.80\nType: Unknown-13\nTrip Count: 65535\nIssued: 28.12.2020  05:42\nExpiry: 19.03.2025  21:04\nTransactions:\n28.09.2021  08:50\n+$83.30   #175\n\n26.09.2013  08:18\n+$1.86   #3239\n\n12.08.2015  13:53\n-$21.13   #3720\n\n08.09.2007  00:01\n-$143.69   #1664\n\n25.06.2009  21:36\n+$11.93   #2146\n\n27.12.2016  04:06\n+$48.12   #4394\n\n10.02.2020  15:01\n-$66.59   #4876\n\n08.02.2012  14:29\n-$26.11   #2820\n\n24.12.2013  22:44\n+$4.43   #3302\n\n11.11.2019  05:55\n-$64.02   #4813\n"
+
+[Kazan with a purse]
+blank: Mifare Classic 1k 4byte UID
+change: Block 32: 00 00 00 00 00 00 53 18 05 01 18 05 1F 00 00 00
+change: Block 34: 00 18 05 11 08 1E 00 00 00 00 00 00 00 00 00 00
+change: Block 35: E9 54 02 4E E7 54 FF 07 80 69 0C D4 64 CD C1 00
+change: Block 36: 2A 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+kazan: "\x1B#Kazan transport card\nCard number: 50462980\nType: purse\nBalance: 42 RUR\nBalance valid:\nfrom: 01.05.2024\nto: 31.05.2024\nLast trip: 17.05.2024 at 08:30"
+
+[Kazan by the month]
+blank: Mifare Classic 1k 4byte UID
+change: Block 32: 00 00 00 00 00 00 51 18 05 01 18 05 1F 00 00 00
+change: Block 35: 20 58 EA EE 84 46 FF 07 80 69 CB 9B 23 81 5F 87
+change: Block 36: 2A 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+kazan: "\x1B#Kazan transport card\nCard number: 50462980\nType: abonnement\nTariff: Social. Adult\nTotal valid time: 42 days\nCard valid:\nfrom: 01.05.2024\nto: 31.05.2024"
+
+[Plantain]
+blank: Mifare Classic 1k 4byte UID
+change: Block 16: 39 30 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 18: 00 00 10 20 70 00 00 00 00 85 58 00 00 00 00 00
+change: Block 20: 00 00 00 00 92 65 38 01 00 00 00 00 00 00 00 00
+change: Block 21: 03 05 10 20 70 00 00 00 00 00 00 00 00 00 00 00
+change: Block 35: 26 97 3E A7 43 21 FF 07 80 69 FF FF FF FF FF FF
+plantain: "\x1B#Plantain card\nNumber: 9643 3078 5046 2980 \nBalance: 123 rub\nTrips: 8\nTrip start: 21.12.2023 22:40\nValidator: 26002\nTariff: 3 rub\nTrips (Metro): 3\nTrips (Ground): 5\nLast pay: 21.12.2023 22:40\nAmount: 58012 rub"
+
+[Plantain of 4K]
+blank: Mifare Classic 4k 4byte UID
+change: Block 16: 39 30 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 18: 00 00 10 20 70 00 00 00 00 85 58 00 00 00 00 00
+change: Block 20: 00 00 00 00 92 65 38 01 00 00 00 00 00 00 00 00
+change: Block 21: 03 05 10 20 70 00 00 00 00 00 00 00 00 00 00 00
+change: Block 35: 26 97 3E A7 43 21 FF 07 80 69 FF FF FF FF FF FF
+plantain: "\x1B#Plantain card\nNumber: 9643 3078 5046 2980 \nBalance: 123 rub\nTrips: 8\nTrip start: 21.12.2023 22:40\nValidator: 26002\nTariff: 3 rub\nTrips (Metro): 3\nTrips (Ground): 5\nLast pay: 21.12.2023 22:40\nAmount: 58012 rub"
+
+[Saflok]
+blank: Mifare Classic 1k 4byte UID
+change: Block 1: 41 14 87 50 23 96 69 32 05 78 41 14 87 50 23 96
+change: Block 2: 72 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 7: 2A 2C 13 CC 24 2A FF 07 80 69 FF FF FF FF FF FF
+saflok_mfc: "\x1B#Saflok MFC 1K Card\nProperty Number: 113\nKey Level: 4, Limited Use\nKey ID: A9\nKey Record: 0D22\nSeq. & Combination: 080B\nPass Level: 9068\nOpening Key: Yes\nOverride Deadbolt: Yes\nLED Exp. Warning: No\nRestricted Weekday: Thursday\nValid Start Date: \n2143-15-27\n29:51:00\nExpiration Date: \n2151-08-17\n15:52:00\nChecksum Valid: No"
+
+[Social card of Moscow]
+blank: Mifare Classic 1k 4byte UID
+change: Block 4: 41 87 00 43 16 89 52 25 98 00 00 00 00 00 00 00
+change: Block 5: 65 38 01 74 47 10 83 56 00 00 00 00 01 74 00 00
+change: Block 16: 42 00 32 05 78 41 16 87 50 00 00 00 00 00 00 00
+change: Block 17: 27 90 63 36 09 72 45 18 81 54 27 90 63 36 00 00
+change: Block 21: 00 14 87 50 23 96 69 32 05 00 00 00 00 00 00 00
+change: Block 60: 00 12 34 56 77 12 34 56 78 90 20 31 12 20 30 00
+change: Block 63: A0 A1 A2 A3 A4 A5 FF 07 80 69 7D E0 2A 7F 60 25
+social_moscow: "\x1B#Social \x1Bcard\nNumber: 123456 77 1234567890 2\nOMC: 1487502396693205\nValid for: 12/31 2030\n::::::::::::::::::::::[ Metro ]:::::::::::::::::::::Number: 0070346901\nUse before: 07.05.2018\nTrips: 46\nValid from: 09.12.2087\nValid to: 03.07.2003\nTrips: 46\nTrip from: 17.02.1992 05:59\n:::::::::::::::::::::[ Ground ]::::::::::::::::::::Number: 0542606353\nUse before: 02.11.2086\nTrips left: 170\nValid from: 18.04.1991\nValid to: 28.11.2042\nTrips: 12699\nTrip from: 08.09.2000 21:06\nValidator: 00968\n"
+
+[Social card of Moscow whose check digit is right]
+blank: Mifare Classic 1k 4byte UID
+change: Block 60: 00 12 34 56 77 12 34 56 78 90 70 31 12 20 30 00
+change: Block 63: A0 A1 A2 A3 A4 A5 FF 07 80 69 7D E0 2A 7F 60 25
+described: no
+
+[Troika with layouts 2, 6 and 8]
+blank: Mifare Classic 1k 4byte UID
+change: Block 16: 41 89 32 05 78 41 18 00 00 00 00 00 00 00 00 00
+change: Block 17: 27 90 63 00 00 72 00 00 00 00 00 00 00 00 00 00
+change: Block 28: 41 81 94 67 30 03 76 49 12 00 00 00 00 00 00 00
+change: Block 29: 89 52 25 98 61 34 07 70 43 16 89 52 25 98 00 00
+change: Block 32: 41 85 18 81 54 27 92 63 36 00 00 00 00 00 00 00
+change: Block 33: 03 76 49 12 85 58 21 94 00 00 00 76 49 12 00 00
+change: Block 47: 08 B3 86 46 32 29 FF 07 80 69 FF FF FF FF FF FF
+troika: "\x1B#Troyka card\n::::::::::::::::::::::[ Metro ]:::::::::::::::::::::Number: 2283094649\nUse before: 14.07.2061\nTrips: 51490\nValid from: 15.07.2048\nValid to: 09.12.1994\nTrips: 51490\nTrip from: 13.11.1996 19:22\n::::::::::::::::::::::[ Ediny ]::::::::::::::::::::::Number: 1181941815\nUse before: 19.03.2043\nTrips left: 395\nValid from: 06.07.2000\nValid to: 13.05.2082\nTrips: 4812\nTrip from: 24.02.2040 04:58\nValidator: 08361\n::::::::::::::::::::::::[ TAT ]:::::::::::::::::::::::Number: 0542606353\nTrips left: 114\nValid from: 23.09.2019\nValid to: 31.12.2019\n"
+
+[Troika with layouts A, C and D]
+blank: Mifare Classic 1k 4byte UID
+change: Block 16: 41 89 32 05 78 41 1D 00 50 23 00 00 00 00 00 00
+change: Block 17: 27 90 63 00 09 72 45 18 00 00 00 00 00 00 00 00
+change: Block 28: 41 81 94 67 30 03 7C 00 00 00 00 00 00 00 00 00
+change: Block 29: 89 52 25 00 61 34 07 70 00 00 00 00 00 00 00 00
+change: Block 32: 41 85 18 81 54 27 9A 00 36 09 72 00 18 81 54 27
+change: Block 33: 03 76 49 00 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 47: 08 B3 86 46 32 29 FF 07 80 69 FF FF FF FF FF FF
+troika: "\x1B#Troyka card\n::::::::::::::::::::::[ Metro ]:::::::::::::::::::::Number: 2283094649\nUse before: 31.12.2015\nTrips left: 3\nValid from: 13.05.2018\nValid to: 13.12.2018\nTrip from: 16.06.2018 20:26\nTrip switch: 16.06.2018 20:35\nTransport: \nValidator: 30281\n::::::::::::::::::::::[ Ediny ]::::::::::::::::::::::Number: 1181941815\nTrips left: 308\nValid from: 30.03.2088\nValid to: 06.05.2088\nTrips left: 308\nValidator: 01904\n::::::::::::::::::::::::[ TAT ]:::::::::::::::::::::::Number: 0542606353\nUse before: 01.03.2048\nTrips left: 370\nValid from: 23.09.2019\nValid to: 31.12.2019\nValidator: 17688\n"
+
+[Troika with layouts E1, E2 and E3]
+blank: Mifare Classic 1k 4byte UID
+change: Block 16: 41 89 32 05 78 41 1E 18 50 23 00 00 00 00 00 00
+change: Block 17: 27 90 63 36 09 00 00 18 81 54 27 00 00 00 00 00
+change: Block 28: 41 81 94 67 30 03 7E 10 00 85 58 00 94 67 30 00
+change: Block 29: 89 52 25 98 61 34 07 70 43 16 89 00 00 00 00 00
+change: Block 32: 41 85 18 81 54 27 9E 08 36 09 00 00 00 00 00 00
+change: Block 33: 03 76 49 12 85 58 00 00 67 30 00 00 00 00 00 00
+change: Block 47: 08 B3 86 46 32 29 FF 07 80 69 FF FF FF FF FF FF
+troika: "\x1B#Troyka card\n::::::::::::::::::::::[ Metro ]:::::::::::::::::::::Number: 2283094649\nUse before: 24.09.1996\nBalance: 2355 rub\nTrip from: 19.03.2043 17:46\nTransport: MCC\nValidator: 00886\n::::::::::::::::::::::[ Ediny ]::::::::::::::::::::::Number: 1181941815\nUse before: 23.09.2038\nTrips left: 616\nValid from: 06.08.2020\nValid to: 14.02.2021\nTrip from: 11.03.1992 13:29\nTrip switch: 16.10.2020 15:06\nValidator: 03808\n::::::::::::::::::::::::[ TAT ]:::::::::::::::::::::::Number: 0542606353\nUse before: 07.01.1999\nBalance: 2229584 rub\nTrip from: 06.03.2022 14:28\nTransport: \nValidator: 10128\nFare: 90 minutes\n"
+
+[Troika with layouts E4, E5 and E6]
+blank: Mifare Classic 1k 4byte UID
+change: Block 16: 41 89 32 05 78 41 1E 30 00 23 96 69 32 05 78 00
+change: Block 17: 27 90 63 36 09 72 45 18 81 54 00 00 00 00 00 00
+change: Block 28: 41 81 94 67 30 03 7E 28 12 85 00 00 00 00 00 00
+change: Block 29: 89 52 25 98 61 34 07 70 43 00 00 00 00 00 00 00
+change: Block 32: 41 85 18 81 54 27 9E 20 00 09 72 45 18 81 54 00
+change: Block 33: 00 00 00 00 85 00 21 94 67 00 03 00 00 00 00 00
+change: Block 47: 08 B3 86 46 32 29 FF 07 80 69 FF FF FF FF FF FF
+troika: "\x1B#Troyka card\n::::::::::::::::::::::[ Metro ]:::::::::::::::::::::Number: 2283094649\nUse before: 30.05.2016\nBalance: 0 rub\nValid from: 21.02.2022\nValid to: 14.03.2022\nTransport: Metro\nValidator: 03235\n::::::::::::::::::::::[ Ediny ]::::::::::::::::::::::Number: 1181941815\nUse before: 15.03.2019\nBalance: 3154 rub\nTrip from: 21.07.2027 19:30\n(M) from: 21.07.2027 21:12\nTrip edit: 21.07.2027 19:42\nValidator: 49420\n::::::::::::::::::::::::[ TAT ]:::::::::::::::::::::::Number: 0542606353\nUse before: 22.07.2020\nTrips left: 35\nValid from: 06.10.2023\nValid to: 27.01.2024\nTrip from: 03.09.2023 07:40\n(M) from: 03.09.2023 08:37\nValidator: 04138\n"
+
+[Troika with layouts FCB, F0B and one that nobody knows]
+blank: Mifare Classic 1k 4byte UID
+change: Block 28: 41 81 00 00 00 00 7F 02 C0 00 00 00 00 00 00 00
+change: Block 32: 41 85 18 81 54 27 9F 32 C0 09 72 45 00 00 00 00
+change: Block 47: 08 B3 86 46 32 29 FF 07 80 69 FF FF FF FF FF FF
+troika: "\x1B#Troyka card\n::::::::::::::::::::::[ Metro ]:::::::::::::::::::::Number: 2283094649\nValid from: 06.02.1992\nValid to: 30.10.1996\n::::::::::::::::::::::[ Ediny ]::::::::::::::::::::::Number: 0000000000\nValid from: 31.12.1991\nValid to: 31.12.1991\n"
+
+[Sonicare]
+blank: NTAG213
+change: Page 5: 34 03 00 70
+change: Page 6: 68 69 6C 69
+change: Page 7: 70 73 2E 63
+change: Page 8: 6F 6D 2F 6E
+change: Page 9: 66 63 62 72
+change: Page 10: 75 73 68 68
+change: Page 11: 65 61 64 74
+change: Page 12: 61 70 00 00
+change: Page 34: 30 00 00 00
+change: Page 36: 2C 2E 00 00
+sonicare: "\x1B#Philips Sonicare head\nColor: White\nTime brushed: 03:17:00\n"
+
+[Skylanders]
+blank: Mifare Classic 1k 4byte UID
+change: Block 1: 0C 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 3: 4B 0B 20 10 7C CB FF 07 80 69 FF FF FF FF FF FF
+asset: skylanders.nfc "Filetype: Flipper NFC resources\nVersion: 1\n0064: Somebody Else\n100C: Made Up\n"
+skylanders: "\x1B#Skylanders\nMade Up"
+
+[Skylanders without the list of names]
+blank: Mifare Classic 1k 4byte UID
+change: Block 1: 0C 10 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+change: Block 3: 4B 0B 20 10 7C CB FF 07 80 69 FF FF FF FF FF FF
+described: no
+
+[Opal]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: Mifare DESFire\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\nPICC Version: 04 01 01 01 00 18 05 04 01 01 02 01 11 05 04 11 22 33 44 55 80 00 11 22 33 44 01 21\nPICC Change Key ID: 00\nPICC Config Changeable: true\nPICC Free Create Delete: false\nPICC Free Directory List: true\nPICC Key Changeable: true\nPICC Flags: 00\nPICC Max Keys: 01\nPICC Key 0 Version: 10\nApplication Count: 1\nApplication IDs: 31 45 53\nApplication 314553 Change Key ID: 00\nApplication 314553 Config Changeable: true\nApplication 314553 Free Create Delete: false\nApplication 314553 Free Directory List: true\nApplication 314553 Key Changeable: true\nApplication 314553 Flags: 00\nApplication 314553 Max Keys: 01\nApplication 314553 Key 0 Version: 10\nApplication 314553 File IDs: 07\nApplication 314553 File 7 Type: 00\nApplication 314553 File 7 Communication Settings: 00\nApplication 314553 File 7 Access Rights: 00 E0\nApplication 314553 File 7 Size: 16\nApplication 314553 File 7: 15 CD 5B 07 45 02 40 9A 00 40 FD FC 83 38 EF BE\n"
+opal: "\x1B#Opal: $12.34\nNo.: 3085 2212 3456 7895\nRail / Metro, Tap on: new journey\n17-05-2024 at 08:30\nWeekly journeys: 3, Txn #18\nAuto-topup enabled\n"
+
+[Clipper]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: Mifare DESFire\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\nPICC Version: 04 01 01 01 00 18 05 04 01 01 02 01 11 05 04 11 22 33 44 55 80 00 11 22 33 44 01 21\nPICC Change Key ID: 00\nPICC Config Changeable: true\nPICC Free Create Delete: false\nPICC Free Directory List: true\nPICC Key Changeable: true\nPICC Flags: 00\nPICC Max Keys: 01\nPICC Key 0 Version: 10\nApplication Count: 1\nApplication IDs: 90 11 F2\nApplication 9011f2 Change Key ID: 00\nApplication 9011f2 Config Changeable: true\nApplication 9011f2 Free Create Delete: false\nApplication 9011f2 Free Directory List: true\nApplication 9011f2 Key Changeable: true\nApplication 9011f2 Flags: 00\nApplication 9011f2 Max Keys: 01\nApplication 9011f2 Key 0 Version: 10\nApplication 9011f2 File IDs: 02 06 08 0E\nApplication 9011f2 File 2 Type: 01\nApplication 9011f2 File 2 Communication Settings: 00\nApplication 9011f2 File 2 Access Rights: 00 E0\nApplication 9011f2 File 2 Size: 34\nApplication 9011f2 File 2: 00 00 00 2A E9 F1 CC 60 04 03 00 00 00 00 00 00 00 07 04 D2 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nApplication 9011f2 File 6 Type: 01\nApplication 9011f2 File 6 Communication Settings: 00\nApplication 9011f2 File 6 Access Rights: 00 E0\nApplication 9011f2 File 6 Size: 16\nApplication 9011f2 File 6: 00 01 FF FF FF FF FF FF FF FF FF FF FF FF FF FF\nApplication 9011f2 File 8 Type: 00\nApplication 9011f2 File 8 Communication Settings: 00\nApplication 9011f2 File 8 Access Rights: 00 E0\nApplication 9011f2 File 8 Size: 5\nApplication 9011f2 File 8: 00 49 96 02 D2\nApplication 9011f2 File 14 Type: 00\nApplication 9011f2 File 14 Communication Settings: 00\nApplication 9011f2 File 14 Access Rights: 00 E0\nApplication 9011f2 File 14 Size: 512\nApplication 9011f2 File 14: 10 00 00 04 00 00 00 FA 00 00 00 00 E9 F1 C2 D0 E9 F1 CC 60 00 09 00 25 00 00 00 00 00 00 00 00 10 00 00 12 00 00 00 C8 00 00 04 D2 E9 F0 A1 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n"
+clipper: "\x1B#Clipper\nSerial: 1234567890\nBalance: $12.34\nType: Card\n\x1B#Last Update\nDate: 17-05-2024\nTime: 12:30:24 (UTC)\nTerminal: 0x0403\nTransaction Id: 7\nCounter: 42\n\x1B#Ride Record\nDate: 17-05-2024\nTime: 11:49:36 (UTC)\nFare: $2.50\nAgency: BART (0004)\nOn: Montgomery St (0009)\nOff: Fremont (0025)\nDate Off: 17-05-2024\nTime Off: 12:30:24 (UTC)\n\x1B#Ride Record\nDate: 16-05-2024\nTime: 15:13:04 (UTC)\nFare: $2.00\nAgency: Muni (0012)\nOn: City Street (0000)\nVehicle id: 1234\n"
+
+[Clipper without its history]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: Mifare DESFire\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\nPICC Version: 04 01 01 01 00 18 05 04 01 01 02 01 11 05 04 11 22 33 44 55 80 00 11 22 33 44 01 21\nPICC Change Key ID: 00\nPICC Config Changeable: true\nPICC Free Create Delete: false\nPICC Free Directory List: true\nPICC Key Changeable: true\nPICC Flags: 00\nPICC Max Keys: 01\nPICC Key 0 Version: 10\nApplication Count: 1\nApplication IDs: 91 11 F2\nApplication 9111f2 Change Key ID: 00\nApplication 9111f2 Config Changeable: true\nApplication 9111f2 Free Create Delete: false\nApplication 9111f2 Free Directory List: true\nApplication 9111f2 Key Changeable: true\nApplication 9111f2 Flags: 00\nApplication 9111f2 Max Keys: 01\nApplication 9111f2 Key 0 Version: 10\nApplication 9111f2 File IDs: 02 06\nApplication 9111f2 File 2 Type: 01\nApplication 9111f2 File 2 Communication Settings: 00\nApplication 9111f2 File 2 Access Rights: 00 E0\nApplication 9111f2 File 2 Size: 34\nApplication 9111f2 File 2: 00 00 00 2A E9 F1 CC 60 04 03 00 00 00 00 00 00 00 07 04 D2 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nApplication 9111f2 File 6 Type: 01\nApplication 9111f2 File 6 Communication Settings: 00\nApplication 9111f2 File 6 Access Rights: 00 E0\nApplication 9111f2 File 6 Size: 16\nApplication 9111f2 File 6: 00 01 FF FF FF FF FF FF FF FF FF FF FF FF FF FF\n"
+described: no
+
+[ITSO]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: Mifare DESFire\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\nPICC Version: 04 01 01 01 00 18 05 04 01 01 02 01 11 05 04 11 22 33 44 55 80 00 11 22 33 44 01 21\nPICC Change Key ID: 00\nPICC Config Changeable: true\nPICC Free Create Delete: false\nPICC Free Directory List: true\nPICC Key Changeable: true\nPICC Flags: 00\nPICC Max Keys: 01\nPICC Key 0 Version: 10\nApplication Count: 1\nApplication IDs: 16 02 A0\nApplication 1602a0 Change Key ID: 00\nApplication 1602a0 Config Changeable: true\nApplication 1602a0 Free Create Delete: false\nApplication 1602a0 Free Directory List: true\nApplication 1602a0 Key Changeable: true\nApplication 1602a0 Flags: 00\nApplication 1602a0 Max Keys: 01\nApplication 1602a0 Key 0 Version: 10\nApplication 1602a0 File IDs: 0F\nApplication 1602a0 File 15 Type: 00\nApplication 1602a0 File 15 Communication Settings: 00\nApplication 1602a0 File 15 Access Rights: 00 E0\nApplication 1602a0 File 15 Size: 32\nApplication 1602a0 File 15: 12 34 63 35 97 01 23 45 67 89 01 00 00 00 27 D8 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n"
+itso: "\x1B#ITSO Card\n633597 0123 4567 8901 \nExpiry: 05-12-2024"
+
+[myki]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: Mifare DESFire\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\nPICC Version: 04 01 01 01 00 18 05 04 01 01 02 01 11 05 04 11 22 33 44 55 80 00 11 22 33 44 01 21\nPICC Change Key ID: 00\nPICC Config Changeable: true\nPICC Free Create Delete: false\nPICC Free Directory List: true\nPICC Key Changeable: true\nPICC Flags: 00\nPICC Max Keys: 01\nPICC Key 0 Version: 10\nApplication Count: 1\nApplication IDs: 00 11 F2\nApplication 0011f2 Change Key ID: 00\nApplication 0011f2 Config Changeable: true\nApplication 0011f2 Free Create Delete: false\nApplication 0011f2 Free Directory List: true\nApplication 0011f2 Key Changeable: true\nApplication 0011f2 Flags: 00\nApplication 0011f2 Max Keys: 01\nApplication 0011f2 Key 0 Version: 10\nApplication 0011f2 File IDs: 0F\nApplication 0011f2 File 15 Type: 00\nApplication 0011f2 File 15 Communication Settings: 00\nApplication 0011f2 File 15 Access Rights: 00 E0\nApplication 0011f2 File 15 Size: 8\nApplication 0011f2 File 15: C9 B4 04 00 15 CD 5B 01\n"
+myki: "\x1B#myki\nNo.: 3 08425 2279 3493 0 "
+
+[MyKey]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: ST25TB\nUID: D0 02 1F 22 33 44 55 66\nST25TB Type: X4K\nBlock 0: FF FF FF FF\nBlock 1: FF FF FF FF\nBlock 2: FF FF FF FF\nBlock 3: FF FF FF FF\nBlock 4: FF FF FF FF\nBlock 5: 00 00 00 7F\nBlock 6: 01 02 03 04\nBlock 7: 11 22 33 44\nBlock 8: 15 08 19 00\nBlock 9: 00 00 00 00\nBlock 10: 00 00 00 00\nBlock 11: 00 00 00 00\nBlock 12: 00 00 00 00\nBlock 13: 00 00 00 00\nBlock 14: 00 00 00 00\nBlock 15: 00 00 00 00\nBlock 16: 00 00 00 00\nBlock 17: 00 00 00 00\nBlock 18: 00 00 00 2A\nBlock 19: 00 00 00 00\nBlock 20: 00 00 00 00\nBlock 21: 00 00 00 00\nBlock 22: 00 00 00 00\nBlock 23: 00 00 00 00\nBlock 24: 00 00 00 00\nBlock 25: 00 00 00 00\nBlock 26: 00 00 00 00\nBlock 27: 00 00 00 00\nBlock 28: 00 00 00 00\nBlock 29: 00 00 00 00\nBlock 30: 00 00 00 00\nBlock 31: 00 00 00 00\nBlock 32: 00 00 00 00\nBlock 33: 00 00 00 00\nBlock 34: 00 00 00 00\nBlock 35: 00 00 00 00\nBlock 36: 00 00 00 00\nBlock 37: 00 00 00 00\nBlock 38: 00 00 00 00\nBlock 39: 00 00 00 00\nBlock 40: 00 00 00 00\nBlock 41: 00 00 00 00\nBlock 42: 00 00 00 00\nBlock 43: 00 00 00 00\nBlock 44: 00 00 00 00\nBlock 45: 00 00 00 00\nBlock 46: 00 00 00 00\nBlock 47: 00 00 00 00\nBlock 48: 00 00 00 00\nBlock 49: 00 00 00 00\nBlock 50: 00 00 00 00\nBlock 51: 00 00 00 00\nBlock 52: 0A 98 01 F4\nBlock 53: 0B 18 03 20\nBlock 54: FF FF FF FF\nBlock 55: 00 00 00 00\nBlock 56: 00 00 00 00\nBlock 57: 00 00 00 00\nBlock 58: 00 00 00 00\nBlock 59: 00 00 00 00\nBlock 60: 11 22 33 54\nBlock 61: 00 00 00 00\nBlock 62: 00 00 00 00\nBlock 63: 00 00 00 00\nBlock 64: 00 00 00 00\nBlock 65: 00 00 00 00\nBlock 66: 00 00 00 00\nBlock 67: 00 00 00 00\nBlock 68: 00 00 00 00\nBlock 69: 00 00 00 00\nBlock 70: 00 00 00 00\nBlock 71: 00 00 00 00\nBlock 72: 00 00 00 00\nBlock 73: 00 00 00 00\nBlock 74: 00 00 00 00\nBlock 75: 00 00 00 00\nBlock 76: 00 00 00 00\nBlock 77: 00 00 00 00\nBlock 78: 00 00 00 00\nBlock 79: 00 00 00 00\nBlock 80: 00 00 00 00\nBlock 81: 00 00 00 00\nBlock 82: 00 00 00 00\nBlock 83: 00 00 00 00\nBlock 84: 00 00 00 00\nBlock 85: 00 00 00 00\nBlock 86: 00 00 00 00\nBlock 87: 00 00 00 00\nBlock 88: 00 00 00 00\nBlock 89: 00 00 00 00\nBlock 90: 00 00 00 00\nBlock 91: 00 00 00 00\nBlock 92: 00 00 00 00\nBlock 93: 00 00 00 00\nBlock 94: 00 00 00 00\nBlock 95: 00 00 00 00\nBlock 96: 00 00 00 00\nBlock 97: 00 00 00 00\nBlock 98: 00 00 00 00\nBlock 99: 00 00 00 00\nBlock 100: 00 00 00 00\nBlock 101: 00 00 00 00\nBlock 102: 00 00 00 00\nBlock 103: 00 00 00 00\nBlock 104: 00 00 00 00\nBlock 105: 00 00 00 00\nBlock 106: 00 00 00 00\nBlock 107: 00 00 00 00\nBlock 108: 00 00 00 00\nBlock 109: 00 00 00 00\nBlock 110: 00 00 00 00\nBlock 111: 00 00 00 00\nBlock 112: 00 00 00 00\nBlock 113: 00 00 00 00\nBlock 114: 00 00 00 00\nBlock 115: 00 00 00 00\nBlock 116: 00 00 00 00\nBlock 117: 00 00 00 00\nBlock 118: 00 00 00 00\nBlock 119: 00 00 00 00\nBlock 120: 00 00 00 00\nBlock 121: 00 00 00 00\nBlock 122: 00 00 00 00\nBlock 123: 00 00 00 00\nBlock 124: 00 00 00 00\nBlock 125: 00 00 00 00\nBlock 126: 00 00 00 00\nBlock 127: 00 00 00 00\nSystem OTP Block: FF FF FF FE\n"
+mykey: "\x1B#MyKey\nSerial#: 11223344\nProd. date: 15/08/2019\nBlank: no\nLockID: maybe\nOp. count: 42\nCurrent credit: 8.00 euros\nOp. history (newest first):\n    01/06/2024 8.00\n    01/05/2024 5.00\n    00/00/2000 0.00\n    00/00/2000 0.00\n    00/00/2000 0.00\n    00/00/2000 0.00\n    00/00/2000 0.00"
+
+[Amusement IC]
+file: "Filetype: Flipper NFC device\nVersion: 4\n# Device type can be ISO14443-3A, ISO14443-3B, ISO14443-4A, ISO14443-4B, ISO15693-3, FeliCa, NTAG/Ultralight, Mifare Classic, Mifare DESFire, SLIX, ST25TB\nDevice type: FeliCa\n# UID is common for all formats\nUID: 29 9F FA 53 AB 75 87 6E\n# FeliCa specific data\nData format version: 1\nManufacture id: 29 9F FA 53 AB 75 87 6E\nManufacture parameter: 00 F1 00 00 00 01 43 00\nBlocks total: 28\nBlocks read: 28\nBlock 0: 00 00 DE AD BE AF 00 00 00 00 00 00 00 00 DE AD BE AF\nBlock 1: 00 00 00 11 22 33 44 55 66 77 88 99 AA BB CC DD EE FF\nBlock 2: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 3: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 4: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 5: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 6: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 7: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 8: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 9: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 10: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 11: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 12: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 13: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 14: 00 00 FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF\nBlock 15: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 16: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 17: 00 00 29 9F FA 53 AB 75 87 6E 00 78 10 2A 94 16 BC 8E\nBlock 18: 00 00 29 9F FA 53 AB 75 87 6E 00 F1 00 00 00 01 43 00\nBlock 19: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 20: 00 00 88 B4 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 21: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 22: 00 00 FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF FF\nBlock 23: 00 00 FF FF FF 00 FF 00 10 00 00 00 00 00 00 00 00 00\nBlock 24: 00 00 24 FE FF 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 25: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 26: 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\nBlock 27: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00\n"
+aic: "\x1B#Amusement IC Card\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nType:\nSEGA Aime\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess Code:\n125811 1221011 8374 13527 9778 \nBCD valid: No\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nAccess code preamble wrong: expected 5, got 12\n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::\nDecrypted S-PAD 0:\n6A 96 96 E2 AB DA C5 8B \nC2 AB 83 74 D5 27 97 78 \n::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::::"
+
+[EMV]
+file: "Filetype: Flipper NFC device\nVersion: 4\nDevice type: EMV\nUID: 04 11 22 33 44 55 80\nATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\nCardholder name: NOBODY/AT ALL\nApplication name: MADE UP\nApplication label: MADE UP DEBIT\nPAN length: 8\nPAN: 00 00 00 00 00 00 00 00\nAID length: 7\nAID: A0 00 00 00 03 10 10\nApplication interchange profile: 20 00\nCountry code: 00 76\nCurrency code: 09 86\nExpiration year: 30\nExpiration month: 12\nExpiration day: 31\nEffective year: 25\nEffective month: 01\nEffective day: 01\nPIN try counter: 3\n"
+emv: "\x1B#MADE UP DEBIT\n0000 0000 0000 0000 \nCardholder name: NOBODY/AT ALL\nEffective: 01.01.2025\nExpires: 31.12.2030\nPIN attempts left: 3\n"

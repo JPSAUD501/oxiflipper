@@ -297,6 +297,7 @@ void answer_nfc(Words* words) {
         {"version", version},
         {"parse", parse},
         {"felica", felica},
+        {"describe", nfc_describe},
     };
     const char* question = next_name(words);
     for(size_t i = 0; i < COUNT_OF(questions); i++) {

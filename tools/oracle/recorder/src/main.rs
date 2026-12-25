@@ -13,6 +13,7 @@ mod lfrfid;
 mod lfrfid_blank;
 mod nfc;
 mod nfc_cards;
+mod nfc_describe;
 mod nfc_talk;
 mod subghz;
 mod subghz_raw;
@@ -32,7 +33,7 @@ const AREAS: &[(&str, &[Record])] = &[
     ("infrared", &[infrared::record]),
     ("lfrfid", &[lfrfid::record, lfrfid_blank::record]),
     ("subghz", &[subghz::record, subghz_raw::record, subghz_use::record]),
-    ("nfc", &[nfc::record, nfc_talk::record]),
+    ("nfc", &[nfc::record, nfc_talk::record, nfc_describe::record]),
     ("ibutton", &[ibutton::record]),
 ];
 

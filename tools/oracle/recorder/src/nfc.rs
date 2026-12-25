@@ -176,12 +176,12 @@ fn blanks(oracle: &mut Oracle) -> Vec<Case> {
     cases
 }
 
-const UID: &str = "04 11 22 33 44 55 80";
-const CARD_A: &str = "ATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n";
+pub const UID: &str = "04 11 22 33 44 55 80";
+pub const CARD_A: &str = "ATQA: 03 44\nSAK: 20\nT0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n";
 const MADE_BY_NXP: &str = "01 01 01 00 18 05 04 01 01 02 01 11 05 04 11 22 33 44 55 80 00 11 22 33 44 01 21";
 const MEMORY: &str = "Block Count: 4\nBlock Size: 04\nData Content: 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F\n";
 
-const EMV: &str = "Cardholder name: NOBODY/AT ALL\nApplication name: MADE UP\nApplication label: MADE UP DEBIT\nPAN \
+pub const EMV: &str = "Cardholder name: NOBODY/AT ALL\nApplication name: MADE UP\nApplication label: MADE UP DEBIT\nPAN \
                    length: 8\nPAN: 00 00 00 00 00 00 00 00\nAID length: 7\nAID: A0 00 00 00 03 10 10\nApplication \
                    interchange profile: 20 00\nCountry code: 00 76\nCurrency code: 09 86\nExpiration year: \
                    30\nExpiration month: 12\nExpiration day: 31\nEffective year: 25\nEffective month: 01\nEffective \
