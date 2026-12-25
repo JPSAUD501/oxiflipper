@@ -24,7 +24,10 @@ It also boots a release of Momentum, an update package as it is downloaded, and 
 | --- | --- |
 | Starting, clocks, interrupts, display, keys, crashes | Yes. Ours sleeps in `wfi`, and needs patch 3 for its keys to come in time. |
 | A clock on LPTIM1 | Yes, when it holds with patch 2 and without it, as ours does in its [test](hardware.md#lptim1-keeps-the-time). Not imitated are the time that the timer needs to take an alarm, and the tick between a match and its flag (**Read** in ST's errata ES0394, 2.11.3). |
-| The radio stack and the SD card | Momentum uses both there. Ours does not use them yet. |
+| The flash | Pages that are erased and written, also over a restart, and what the driver does wrong with it: a write without the lock, over something, or into the radio stack's part is refused. A write is there whole or not at all, so the torn one of a lost battery is not shown. The first page is never looked at when the chip starts, so an empty one does not lead to ST's bootloader. [`update-test`](../../scripts/update-test/run.py) installs firmwares there. |
+| The SD card | Yes. The recovery and the updater read and write one, and Momentum too. |
+| The charger, the light and the battery | Only over the I2C of the chip. A program that moves those two pins by hand talks to nobody. |
+| The radio stack | Momentum uses it there. Ours does not yet. |
 | How fast something is, and what it draws from the battery | No. A computer that is busy makes the emulated chip slower against the wall clock, and access to a device costs it no time. |
 | Limits in microseconds, noise, a radio in the air, contrast of the display | No. |
 
