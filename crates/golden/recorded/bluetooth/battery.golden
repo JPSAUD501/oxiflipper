@@ -1,0 +1,18 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[0 0]
+asked: value 2A19, 00
+asked: value 2A1A, 6F
+
+[73 0]
+asked: value 2A19, 49
+asked: value 2A1A, 6F
+
+[73 1]
+asked: value 2A19, 49
+asked: value 2A1A, 7B
+
+[100 1]
+asked: value 2A19, 64
+asked: value 2A1A, 7B

@@ -176,26 +176,6 @@ bool power_is_battery_healthy(Power* power) {
     return !is_battery_tired;
 }
 
-FuriMutex* furi_mutex_alloc(FuriMutexType type) {
-    UNUSED(type);
-    return (FuriMutex*)&home;
-}
-
-void furi_mutex_free(FuriMutex* mutex) {
-    UNUSED(mutex);
-}
-
-FuriStatus furi_mutex_acquire(FuriMutex* mutex, uint32_t timeout) {
-    UNUSED(mutex);
-    UNUSED(timeout);
-    return FuriStatusOk;
-}
-
-FuriStatus furi_mutex_release(FuriMutex* mutex) {
-    UNUSED(mutex);
-    return FuriStatusOk;
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // The display
 

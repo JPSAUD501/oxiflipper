@@ -14,7 +14,9 @@ ABI := -m32 -msse2 -mfpmath=sse -funsigned-char -fshort-enums -fsingle-precision
 INCLUDES := -Ishim/furi -Ishim \
 	$(addprefix -I$(MOMENTUM)/, . furi lib lib/mlib lib/mbedtls/include lib/toolbox lib/flipper_format lib/infrared \
 	lib/infrared/encoder_decoder lib/infrared/worker lib/lfrfid lib/nfc lib/subghz targets/furi_hal_include \
-	targets/f7/furi_hal applications/services lib/ble_profile lib/libusb_stm32/inc targets/f7/ble_glue lib/u8g2)
+	targets/f7/furi_hal applications/services applications lib/ble_profile lib/libusb_stm32/inc \
+	targets/f7/ble_glue applications/system/findmy lib/stm32wb_copro/wpan \
+	lib/stm32wb_copro/wpan/interface/patterns/ble_thread/tl lib/u8g2)
 
 # What a variable holds before someone sets it, and how the code is laid out. No answer may depend on them.
 UNSET := pattern
@@ -58,12 +60,19 @@ MOMENTUM_SOURCES := \
 	applications/main/bad_usb/helpers/ducky_script.c applications/main/bad_usb/helpers/ducky_script_commands.c \
 	applications/main/bad_usb/helpers/ducky_script_keycodes.c \
 	targets/f7/furi_hal/furi_hal_usb_hid.c lib/ble_profile/extra_profiles/hid_profile.c \
+	lib/ble_profile/extra_services/hid_service.c applications/system/hid_app/helpers/ble_hid_ext_profile.c \
+	$(patsubst %, targets/f7/ble_glue/%.c, extra_beacon gap furi_ble/event_dispatcher furi_ble/gatt \
+	profiles/serial_profile services/battery_service services/dev_info_service services/serial_service) \
+	applications/services/bt/bt_service/bt_keys_storage.c applications/services/bt/bt_settings.c \
+	applications/system/findmy/findmy_state.c applications/system/findmy/helpers/base64.c \
+	applications/system/findmy/scenes/findmy_scene_config_import.c lib/toolbox/path.c lib/toolbox/saved_struct.c \
 	lib/print/printf_tiny.c lib/print/wrappers.c \
 	lib/toolbox/float_tools.c lib/toolbox/hex.c lib/toolbox/strint.c \
 	lib/toolbox/manchester_decoder.c lib/toolbox/manchester_encoder.c \
 	lib/toolbox/protocols/protocol_dict.c lib/bit_lib/bit_lib.c \
 	lib/subghz/environment.c lib/subghz/receiver.c lib/subghz/registry.c lib/subghz/subghz_keystore.c \
-	lib/subghz/transmitter.c \
+	lib/subghz/transmitter.c lib/subghz/subghz_setting.c lib/subghz/devices/cc1101_configs.c \
+	applications/main/subghz/subghz_last_settings.c \
 	lib/lfrfid/lfrfid_dict_file.c lib/lfrfid/tools/fsk_demod.c lib/lfrfid/tools/fsk_ocs.c lib/lfrfid/tools/iso_3166.c \
 	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
 	lib/toolbox/bit_buffer.c lib/toolbox/simple_array.c \
@@ -112,6 +121,10 @@ $(OBJECTS)/theirs/applications/services/desktop/animations/animation_manager.o: 
 # It mixes the start of a cipher with ARM instructions. The shim's cipher does not look at it.
 $(OBJECTS)/theirs/lib/subghz/subghz_keystore.o: THEIRS += -Dasm= '-Dvolatile(...)='
 
+# Bad KB has a profile of its own with the same name.
+$(OBJECTS)/theirs/applications/system/hid_app/helpers/ble_hid_ext_profile.o: \
+	THEIRS += -Dble_profile_hid_ext=ble_profile_hid_remote
+
 # The parities of a Pyramid card come from memory that is not part of the card, and change from run to run (see the README).
 # This is the only file that we correct, so that the card has the parities it is meant to have.
 PYRAMID := lib/lfrfid/protocols/protocol_pyramid
@@ -124,5 +137,16 @@ $(OBJECTS)/corrected/$(PYRAMID).c: $(MOMENTUM)/$(PYRAMID).c Makefile
 $(OBJECTS)/theirs/$(PYRAMID).o: $(OBJECTS)/corrected/$(PYRAMID).c
 	@mkdir -p $(@D)
 	@gcc $(THEIRS) $(SYSROOT) -I$(MOMENTUM)/$(dir $(PYRAMID)) -MMD -c $< -o $@
+
+# It includes all of the app, by a path from where it lies. A copy that lies elsewhere finds the shim's.
+LAST_SETTINGS := applications/main/subghz/subghz_last_settings
+$(OBJECTS)/theirs/$(LAST_SETTINGS).o: $(MOMENTUM)/$(LAST_SETTINGS).c Makefile
+	@mkdir -p $(@D) $(OBJECTS)/moved
+	@cp $< $(OBJECTS)/moved/subghz_last_settings.c
+	@gcc $(THEIRS) $(SYSROOT) -Ishim/subghz -I$(MOMENTUM)/$(dir $(LAST_SETTINGS)) -MMD \
+		-c $(OBJECTS)/moved/subghz_last_settings.c -o $@
+
+$(OBJECTS)/theirs/lib/subghz/devices/cc1101_configs.o: THEIRS += -I$(MOMENTUM)/lib/drivers
+$(OBJECTS)/ours/src/subghz_engine.o: OURS += -I$(MOMENTUM)/$(dir $(LAST_SETTINGS))
 
 -include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d)

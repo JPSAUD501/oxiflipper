@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-// Bad KB's script and U2F include the keys and use nothing of them. The home screen takes an event apart, so this has what
+// Bad KB, U2F and FindMy include the keys and use nothing of them. The home screen takes an event apart, so this has what
 // it names. The real one comes with all of the chip.
 #pragma once
 
