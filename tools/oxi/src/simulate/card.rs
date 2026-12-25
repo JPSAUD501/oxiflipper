@@ -131,11 +131,16 @@ impl Card {
         Ok(())
     }
 
-    /// Over what has the new name.
+    /// Over what has the new name. Unlike Momentum, and like `crates/storage`, it also changes only the case of a name.
     pub fn rename(&mut self, from: &str, to: &str) -> Result<(), Status> {
         self.find(from)?;
-        self.check_new(to)?;
         let inside = format!("{}/", from.to_lowercase());
+        if to.to_lowercase().starts_with(&inside) {
+            return Err(Status::ErrorStorageInvalidName);
+        }
+        if !from.eq_ignore_ascii_case(to) {
+            self.check_new(to)?;
+        }
         let moved: Vec<_> =
             self.files.extract_if(.., |path, _| *path == from.to_lowercase() || path.starts_with(&inside)).collect();
         for (_, node) in moved {

@@ -105,6 +105,8 @@ fn a_file_is_there_whole_or_not_at_all() {
     let moved = |path: &str, to: &str| run(&device, "files.move", json!({ "path": path, "to": to }));
     assert_eq!(moved("/ext/nfc/long.bin", "/ext/infrared/Television.ir"), Err("EXISTS"));
     assert_eq!(moved("/ext/nfc/long.bin", "/ext/nfc/Long.bin"), Ok(json!({})));
+    assert_eq!(moved("/ext/nfc", "/ext/NFC"), Ok(json!({})));
+    assert_eq!(moved("/ext/nfc", "/ext/nfc/more"), Err("INVALID"));
 
     let delete = |path: &str, all: bool| run(&device, "files.delete", json!({ "path": path, "with_contents": all }));
     assert_eq!(delete("/ext/nfc/none", false), Err("NOT_FOUND"));

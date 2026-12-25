@@ -76,7 +76,9 @@ impl Problem {
             Old::ErrorStorageExist => (Code::Exists, Retry::AfterChange),
             Old::ErrorStorageNotExist => (Code::NotFound, Retry::AfterChange),
             Old::ErrorStorageInvalidName => {
-                return Self::invalid("A Flipper cannot save a file with this name. Use plain letters: ASCII.");
+                return Self::invalid(
+                    "A Flipper cannot use this name. Take plain letters: ASCII. A folder cannot go into itself either.",
+                );
             }
             Old::ErrorStorageDirNotEmpty => {
                 return Self::invalid("The folder is not empty. Ask for `with_contents` to delete all that is in it.");
