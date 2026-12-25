@@ -226,15 +226,20 @@ impl<'f> Canvas<'f> {
         self.frame.aim_with(value);
     }
 
-    /// The same, for words that are ours. What came from somewhere else is a [`Name`](crate::Name) or a
-    /// [`Fact`](crate::Fact) of [`Details`](crate::Details), which tell apart letters that we do not have and spaces that
-    /// nobody would see. Here nothing does, so nothing that takes a held key is offered with them.
+    /// The same, for words that are ours.
     pub(crate) fn aim_with_words(&mut self, words: &str) {
+        self.need_clear(words);
+        self.aim_with(words);
+    }
+
+    /// For words that are ours. What came from somewhere else is a [`Name`](crate::Name) or the value of a
+    /// [`Fact`](crate::Fact) of [`Details`](crate::Details), which tell apart letters that we do not have and spaces that
+    /// nobody would see. Here nothing does, so a picture where OK needs them is broken.
+    pub(crate) fn need_clear(&mut self, words: &str) {
         let is_clear = words.is_empty() || words.split([' ', '\n']).all(|word| !word.is_empty());
         if !is_clear || words.chars().any(|letter| !matches!(letter, ' ' | '\n') && !Weight::Regular.has(letter)) {
-            self.cut_name();
+            self.frame.blur_words();
         }
-        self.aim_with(words);
     }
 
     /// Makes OK do this, and says whether it does, so that its mark is not drawn if not. Draw everything else first: what

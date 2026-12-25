@@ -26,7 +26,7 @@ pub const SCREENS: &[Pose] = &[
     }),
     ("home-charging", |mut gallery| {
         gallery.shell.happened(|flows| {
-            (flows.battery, flows.is_charging) = (3, true);
+            (flows.battery, flows.is_charging) = (78, true);
             Change::Moved
         });
         gallery
@@ -69,6 +69,9 @@ pub const SCREENS: &[Pose] = &[
     ("tv-all", |gallery| gallery.show(Screen::Buttons { thing: TV, selected: 1, is_sent: true })),
     ("air", |gallery| gallery.show(Screen::Air { thing: AIR, pressed: None })),
     ("air-used", |gallery| gallery.show(Screen::Air { thing: AIR, pressed: None }).press(&[Key::Up])),
+    ("air-off", |gallery| {
+        gallery.show(Screen::Air { thing: AIR, pressed: None }).press(&[Key::Ok, Key::Ok, Key::Back])
+    }),
     ("air-more", |gallery| gallery.show(Screen::AirMore { thing: AIR, selected: 0, is_sent: false }).press(&[Key::Ok])),
     ("badge", |gallery| gallery.show(Screen::Thing(BADGE))),
     ("card", |gallery| gallery.show(Screen::Thing(BADGE)).hold(Key::Ok)),
@@ -142,8 +145,8 @@ pub const SCREENS: &[Pose] = &[
     }),
     ("frequency", |gallery| gallery.show(Screen::Frequency).press(&[Key::Right, Key::Right])),
     ("frequency-wrong", |gallery| gallery.show(Screen::Frequency).press(&[Key::Up; 5])),
-    ("spectrum", |gallery| gallery.show(Screen::Spectrum { is_on: true })),
-    ("spectrum-stopped", |gallery| gallery.show(Screen::Spectrum { is_on: true }).press(&[Key::Back])),
+    ("spectrum", |gallery| gallery.show(Screen::Spectrum { is_on: true, is_used: false })),
+    ("spectrum-stopped", |gallery| gallery.show(Screen::Spectrum { is_on: true, is_used: false }).press(&[Key::Back])),
     ("script", |gallery| gallery.show(Screen::Script { scroll: Scroll::default() })),
     ("running", |gallery| gallery.show(Screen::Script { scroll: Scroll::default() }).hold(Key::Ok).after(2000)),
     ("searching", |gallery| gallery.show(Screen::Searching)),

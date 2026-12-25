@@ -241,11 +241,11 @@ pub(crate) fn exact_value(
         if end == text.len() {
             return Some(ExactLine { goes_on: !is_first, ..ExactLine::of(text) });
         }
-        // Between two words it needs no sign.
-        let is_between = text[end..].starts_with(' ') && !text[..end].ends_with(BREAKS);
+        // Between two words it needs no sign. The last space of a text is not between two: nothing would show it.
+        let is_space = |end: usize| text[end..].starts_with(' ') && end + 1 < text.len();
+        let is_between = is_space(end) && !text[..end].ends_with(BREAKS);
         let end = if is_between { end } else { exact_end(text, room - sign_width, weight) };
-        let end =
-            if text[end..].starts_with(' ') { end + 1 } else { text[..end].rfind(BREAKS).map_or(end, |at| at + 1) };
+        let end = if is_space(end) { end + 1 } else { text[..end].rfind(BREAKS).map_or(end, |at| at + 1) };
         let (line, after) = text.split_at(end);
         let (line, has_space) = line.strip_suffix(' ').map_or((line, false), |line| (line, true));
         rest = Some(after);

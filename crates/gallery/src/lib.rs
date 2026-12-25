@@ -216,6 +216,8 @@ pub enum Screen {
     /// It stops with the last strong signal on it.
     Spectrum {
         is_on: bool,
+        /// Someone listened on that frequency, so it does not wait to be used any more.
+        is_used: bool,
     },
     Script {
         scroll: Scroll,
@@ -506,7 +508,7 @@ impl App for Flows {
             | Screen::Reading { .. }
             | Screen::Searching
             | Screen::Live { is_on: true, .. }
-            | Screen::Spectrum { is_on: true } => Says::Signal(Signal::Working),
+            | Screen::Spectrum { is_on: true, .. } => Says::Signal(Signal::Working),
             Screen::Sent(_)
             | Screen::Saved { .. }
             | Screen::Deleted { .. }
@@ -546,6 +548,7 @@ impl App for Flows {
         match next {
             Next::Stay => return Change::Stay,
             Next::Keys => return Change::Keys,
+            Next::Corrected => return Change::Corrected,
             Next::Moved => return Change::Moved,
             Next::Sent => return Change::Sent,
             Next::Open(screen) => self.open(screen),
@@ -640,7 +643,7 @@ impl App for Flows {
 
     fn stop(&mut self) -> Change {
         match self.stack.last_mut() {
-            Some(Screen::Live { count: 1.., is_on, .. } | Screen::Spectrum { is_on }) => *is_on = false,
+            Some(Screen::Live { count: 1.., is_on, .. } | Screen::Spectrum { is_on, .. }) => *is_on = false,
             Some(screen @ Screen::Reading { .. }) => {
                 let Screen::Reading { parts } = *screen else { return Change::Stay };
                 *screen = Screen::Stopped { parts };
@@ -659,6 +662,10 @@ impl App for Flows {
     }
 
     fn home(&mut self) {
+        // One that was not put down goes back to its place.
+        if let Some(Screen::Move { thing, from }) = self.stack.last() {
+            self.carry(*thing, *from);
+        }
         while self.stack.len() > 1 {
             self.back();
         }
@@ -674,7 +681,7 @@ impl Flows {
             }
             Some(Screen::Found { about: About::Read, .. }) => self.keep(Kept::Card),
             Some(Screen::Stopped { parts }) => self.keep(Kept::Parts(parts)),
-            Some(Screen::Spectrum { is_on: false }) => self.keep(Kept::Frequency),
+            Some(Screen::Spectrum { is_on: false, is_used: false }) => self.keep(Kept::Frequency),
             Some(Screen::Live { count: count @ 1.., .. }) => {
                 let is_left = (0..count).any(|signal| self.saved_as(signal).is_none());
                 if is_left {
@@ -731,8 +738,8 @@ impl Flows {
                 (Typing::Saved, Screen::Typing { about, .. }) => {
                     let name = self.free_name(self.keyboard.text(), *about);
                     if name.as_str() != self.keyboard.text() {
-                        self.keyboard.offer(name.as_str(), now);
-                        return Next::Moved;
+                        self.keyboard.offer(name.as_str());
+                        return Next::Corrected;
                     }
                     Next::Replace(if matches!(about, About::Thing(_)) {
                         self.rename(*about, name);
@@ -888,11 +895,12 @@ impl Flows {
             Screen::Prompt if is_ok => return Next::Replace(Screen::Allowed { is_login: false }),
             Screen::Login if is_ok => return Next::Replace(Screen::Allowed { is_login: true }),
             // What was found is used, or it goes on.
-            Screen::Spectrum { is_on: false } if is_ok => {
+            Screen::Spectrum { is_on: false, is_used } if is_ok => {
+                *is_used = true;
                 return Next::Open(Screen::Live { selected: 0, count: 0, is_on: true });
             }
-            Screen::Spectrum { is_on: false } if touch == Touch::Press(Key::Down) => {
-                return Next::Replace(Screen::Spectrum { is_on: true });
+            Screen::Spectrum { is_on: false, .. } if touch == Touch::Press(Key::Down) => {
+                return Next::Replace(Screen::Spectrum { is_on: true, is_used: false });
             }
             Screen::LongName(about) if is_ok => {
                 return Next::Replace(Screen::Typing { about: *about, text: Line::default() });
@@ -1102,7 +1110,7 @@ impl Flows {
                         Kept::Card => Screen::Found { about: About::Read, selected: 0 },
                         Kept::Parts(parts) => Screen::Stopped { parts },
                         Kept::Signals(count) => Screen::Live { selected: 0, count, is_on: false },
-                        Kept::Frequency => Screen::Spectrum { is_on: false },
+                        Kept::Frequency => Screen::Spectrum { is_on: false, is_used: false },
                     });
                 }
                 return Next::Open(match (*tab, selected) {
@@ -1112,7 +1120,7 @@ impl Flows {
                     (_, 0) => Screen::Prompt,
                     (_, 1) => Screen::Empty,
                     (_, 2) => Screen::Files { selected: 0 },
-                    (_, 3) => Screen::Spectrum { is_on: true },
+                    (_, 3) => Screen::Spectrum { is_on: true, is_used: false },
                     (_, 4) => Screen::Script { scroll: Scroll::default() },
                     _ => Screen::Settings { selected: 0 },
                 });
@@ -1181,6 +1189,8 @@ enum Next {
     Moved,
     /// The keys do something else now.
     Keys,
+    /// The name that was typed got a number.
+    Corrected,
     /// A key of a remote was used.
     Sent,
     Open(Screen),
@@ -1244,6 +1254,8 @@ mod tests {
         let moved = edit(&up).press(&[Key::Ok]);
         assert_eq!(order(&moved)[..4], [TV, GATE, BADGE, AIR]);
         assert_eq!(order(&edit(&up).press(&[Key::Back])), FAVORITES);
+        // The quick panel begins on "Home" when it goes up from its first row.
+        assert_eq!(order(&edit(&up).hold(Key::Back).press(&[Key::Up, Key::Ok])), FAVORITES);
         // Home is on the thing that was moved, and not on the one that is now in its place.
         let selected = |gallery: Gallery| gallery.shell.app().selected[1];
         assert_eq!((selected(moved), selected(edit(&up).press(&[Key::Back]))), (0, 2));
@@ -1581,9 +1593,12 @@ mod tests {
         let halfway = whole.press(&[Key::Back, Key::Back]);
         assert!(matches!(halfway.shell.app().kept[..], [Kept::Card, Kept::Parts(_)]));
 
-        let spectrum = gallery(Screen::Spectrum { is_on: true }).press(&[Key::Back, Key::Back]);
+        let spectrum = gallery(Screen::Spectrum { is_on: true, is_used: false }).press(&[Key::Back, Key::Back]);
         assert!(home(&spectrum));
-        assert!(matches!(screen(&spectrum.press(&kept)), Some(Screen::Spectrum { is_on: false })));
+        let spectrum = spectrum.press(&kept);
+        assert!(matches!(screen(&spectrum), Some(Screen::Spectrum { is_on: false, .. })));
+        // Once someone listened on it, it does not wait any more.
+        assert!(spectrum.press(&[Key::Ok, Key::Back, Key::Back]).shell.app().kept.is_empty());
 
         // There are more signals to save, and those that were are marked.
         assert!(matches!(screen(&live().press(&[Key::Back]).press(&kept)), Some(Screen::Live { count: 2, .. })));
@@ -1676,10 +1691,13 @@ mod tests {
             typed.draw()
                 != gallery(Screen::Typing { about: About::Read, text: line("Gate 2") }).press(&save[..5]).draw()
         );
-        // Nobody has read it by the second half of a double tap.
-        let typed = typed.after(200).press(&[Key::Ok]);
+        // Nobody has read it when the second half of a double tap begins, however late that one ends.
+        let mut typed = typed.after(200);
+        typed.down(Key::Ok);
+        let mut typed = typed.after(200);
+        typed.up(Key::Ok);
         assert!(matches!(screen(&typed), Some(Screen::Typing { .. })));
-        let saved = typed.after(200).press(&[Key::Ok]);
+        let saved = typed.press(&[Key::Ok]);
         let Some(Screen::Saved { about, .. }) = screen(&saved) else { panic!("it is not saved") };
         assert_eq!(saved.shell.app().name_of(*about, Language::English), line("Gate 2"));
     }

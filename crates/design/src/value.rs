@@ -45,7 +45,10 @@ pub struct Value<'a> {
 
 /// "On in 1 h" is not "Off in 1 h".
 fn aim_with_facts(canvas: &mut Canvas<'_>, facts: &[Fact<'_>]) {
-    facts.iter().flat_map(|fact| [fact.name, fact.value]).for_each(|text| canvas.aim_with(text));
+    for fact in facts {
+        canvas.aim_with_words(fact.name);
+        canvas.aim_with(fact.value);
+    }
 }
 
 /// How tall a number is with its arrows.
@@ -294,15 +297,17 @@ impl Dialing<'_> {
     }
 }
 
-/// Gives where each line of a text starts in it.
-type Starts<'a> = dyn Fn(&mut dyn FnMut(usize)) + 'a;
+/// Which of several texts, and how far into it. A text that changes does not move the ones after it.
+type Place = (usize, usize);
+/// Gives where each line starts.
+type Starts<'a> = dyn Fn(&mut dyn FnMut(Place)) + 'a;
 
 /// How far into a text the person is. It is a place in the text and not a number of lines, because the lines are others
 /// when the device is turned.
 #[derive(Clone, Default, Debug)]
 pub struct Scroll {
     /// Where the first line in sight starts.
-    at: Cell<usize>,
+    at: Cell<Place>,
     /// The lines to go over in the next picture, which knows where they are.
     steps: Cell<i32>,
 }
@@ -310,7 +315,7 @@ pub struct Scroll {
 impl Scroll {
     /// This many lines under the start.
     pub const fn down(lines: i32) -> Self {
-        Self { at: Cell::new(0), steps: Cell::new(lines) }
+        Self { at: Cell::new((0, 0)), steps: Cell::new(lines) }
     }
 
     /// Up and Down go line by line.
@@ -384,22 +389,19 @@ impl<'a> Details<'a> {
         Weight::Regular.width(fact.name) + value + 12 <= width
     }
 
-    /// Gives each line, and where it starts in all the names and values as if they were one text.
-    fn each(&self, width: i32, is_exact: bool, show: &mut dyn FnMut(usize, Part<'a>)) {
-        let mut start = 0;
-        for fact in self.facts {
-            show(start, Part::Name(fact));
-            start += fact.name.len() + 1;
+    /// Gives each line, and where it starts. Each name and each value is a text of its own.
+    fn each(&self, width: i32, is_exact: bool, show: &mut dyn FnMut(Place, Part<'a>)) {
+        for (fact, at) in self.facts.iter().zip(0..) {
+            show((2 * at, 0), Part::Name(fact));
+            let start = |line| (2 * at + 1, start_in(fact.value, line));
             let room = width - 8;
             let is_under = !Self::is_beside(fact, width, is_exact);
             if is_under && is_exact {
                 exact_value(fact.value, room, 0, Weight::Bold)
-                    .for_each(|line| show(start + start_in(fact.value, line.line), Part::Exact(line)));
+                    .for_each(|line| show(start(line.line), Part::Exact(line)));
             } else if is_under {
-                wrap(fact.value, room, Weight::Bold)
-                    .for_each(|line| show(start + start_in(fact.value, line), Part::Value(line)));
+                wrap(fact.value, room, Weight::Bold).for_each(|line| show(start(line), Part::Value(line)));
             }
-            start += fact.value.len() + 1;
         }
     }
 
@@ -418,8 +420,14 @@ impl<'a> Details<'a> {
         let first = self.scroll.first(&|show| self.each(width, is_exact, &mut |start, _| show(start)), furthest);
         // OK is about all of it, and not only what is in sight.
         aim_with_facts(canvas, self.facts);
-        if is_exact {
-            self.facts.iter().for_each(|fact| canvas.need_words(fact.name));
+        for fact in self.facts {
+            if is_exact {
+                canvas.need_words(fact.name);
+            }
+            // Wherever the person is in it, so that whoever makes the screen sees it at once.
+            if count_lines(fact.name, width - 4, Weight::Regular) > 1 {
+                canvas.worsen(Fit::Broken);
+            }
         }
 
         let (mut y, mut index) = (0, 0);
@@ -481,7 +489,7 @@ impl Page<'_> {
         let (mut count, shown) = (0_usize, (canvas.height() / LINE) as usize);
         each(&mut |_| count += 1);
         let furthest = count.saturating_sub(shown);
-        let first = self.scroll.first(&|show| each(&mut |line| show(start_in(self.text, line.line))), furthest);
+        let first = self.scroll.first(&|show| each(&mut |line| show((0, start_in(self.text, line.line)))), furthest);
         if furthest > 0 {
             let bar = canvas.area().take_right(3);
             scroll_bar(&mut canvas.part(bar), first as i32, shown as i32, count as i32);
@@ -540,7 +548,7 @@ impl Graph<'_> {
 mod tests {
     extern crate std;
 
-    use std::vec::Vec;
+    use std::{string::String, vec::Vec};
 
     use super::*;
     use crate::{Action, Content, Frame, Moment, Name, Turn, View};
@@ -592,6 +600,41 @@ mod tests {
                 let same = all[..at].iter().position(|other| other == picture).map(|other| VALUES[other]);
                 assert!(same.is_none(), "{turn:?}: {:?} and {same:?}", VALUES[at]);
             }
+        }
+    }
+
+    /// "9 s ago" becomes "10 s ago" while someone reads what is under it.
+    #[test]
+    fn a_value_that_grows_moves_nothing_under_it() {
+        let scroll = Scroll::down(3);
+        let draw = |heard| {
+            let facts = [Fact::new("Ouvido", heard), Fact::new("Rede", "Office"), Fact::new("Canal", "11")];
+            let facts = facts.map(|fact| [fact, Fact::new("Tipo", "Princeton"), Fact::new("Bits", "24")]).concat();
+            let mut frame = Frame::new();
+            let content = Content::Details(Details { facts: &facts, scroll: &scroll });
+            View::new("Detalhes", content).draw(&mut Canvas::new(&mut frame, Turn::Landscape, Moment::default()));
+            frame.strips().flatten().copied().collect::<Vec<u8>>()
+        };
+        assert!(draw("há 9 s") == draw("há 10 s"));
+    }
+
+    /// Wherever a line ends, a space or a "-" more is seen.
+    #[test]
+    fn a_letter_more_is_seen_at_every_end_of_a_line() {
+        const NAME: &str = "OfficeGuest-NetworkWest of the 2nd floor";
+        for turn in Turn::ALL {
+            let mut seen: Vec<(Vec<u8>, String)> = Vec::new();
+            for end in 1..=NAME.len() {
+                let name = &NAME[..end];
+                let more = (0..=end).flat_map(|at| [" ", "-"].map(|more| [&name[..at], more, &name[at..]].concat()));
+                for value in more.chain([name.into()]) {
+                    seen.push((dots(turn, &[Fact::new("Rede", &value)]), value));
+                }
+            }
+            seen.sort_unstable();
+            seen.dedup();
+            let same = seen.windows(2).find(|pair| pair[0].0 == pair[1].0).map(|pair| (&pair[0].1, &pair[1].1));
+            assert!(same.is_none(), "{turn:?}: {same:?}");
         }
     }
 

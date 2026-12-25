@@ -90,11 +90,11 @@ const SILENT: Drawing = drawing!(
 
 /// It has a clear edge of its own, and the charge shows on both sides of it.
 const BOLT: Drawing = drawing!(
-    "..#.."
-    ".##.."
-    "#####"
-    "..##."
-    "..#.."
+    "..#."
+    ".##."
+    "####"
+    ".##."
+    ".#.."
 );
 
 impl<'a> View<'a> {
@@ -325,12 +325,14 @@ impl Status<'_> {
         let battery = Area::new(right - 14, 1, 12, 7);
         canvas.outline(battery);
         canvas.fill(Area::new(battery.right(), 3, 1, 3), Ink::Dark);
-        // It looks empty when there is nearly nothing left.
-        let level = (8 * i32::from(self.battery.min(100)) + 50) / 100;
-        canvas.fill(Area::new(battery.x + 2, 3, level, 3), Ink::Dark);
+        let battery_left = i32::from(self.battery.min(100));
         if self.charging {
-            canvas.fill(Area::new(battery.x + 3, battery.y + 1, 6, 5), Ink::Clear);
-            canvas.draw(&BOLT, battery.x + 3, battery.y + 1);
+            canvas.draw(&BOLT, battery.x + 2, battery.y + 1);
+            // The last of the three parts is only there when it can be unplugged.
+            canvas.fill(Area::new(battery.x + 7, 3, 3 * battery_left / 100, 3), Ink::Dark);
+        } else {
+            // It looks empty when there is nearly nothing left.
+            canvas.fill(Area::new(battery.x + 2, 3, (8 * battery_left + 50) / 100, 3), Ink::Dark);
         }
         let (x, align) = if canvas.is_portrait() { (2, Align::Left) } else { (battery.x - 3, Align::Right) };
         canvas.write(self.time, x, 1, align, Weight::Regular);
@@ -647,7 +649,7 @@ mod tests {
     fn words_that_nobody_can_tell_apart_are_not_for_a_held_ok() {
         type Draw = fn(&mut Canvas<'_>, &str);
         const HOLD: Action<'static> = Action::hold("Gravar");
-        let pieces: [Draw; 4] = [
+        let pieces: [Draw; 5] = [
             |canvas, title| {
                 let message = Message { picture: Picture::Icon(Icon::Card), heading: "A", body: "B", progress: None };
                 View { action: Some(HOLD), ..View::new(title, Content::Message(message)) }.draw(canvas);
@@ -666,6 +668,10 @@ mod tests {
                 };
                 View::new("A", Content::List(List { count: 1, selected: 0, row: &row, empty: None })).draw(canvas);
             },
+            |canvas, name| {
+                let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| show(Row::new(name, HOLD));
+                View::new("A", Content::List(List { count: 1, selected: 0, row: &row, empty: None })).draw(canvas);
+            },
         ];
         for (turn, (draw, at)) in
             Turn::ALL.into_iter().flat_map(|turn| pieces.into_iter().zip(0..).map(move |piece| (turn, piece)))
@@ -673,7 +679,8 @@ mod tests {
             for (words, is_clear) in [("Rede", true), ("東京", false), ("Rede ", false), ("A  B", false)] {
                 let mut frame = Frame::new();
                 draw(&mut Canvas::new(&mut frame, turn, Moment::default()), words);
-                assert_eq!(frame.offers(Touch::Hold(Key::Ok)), is_clear, "{turn:?} {at}: {words:?}");
+                let is_whole = frame.fit() == Fit::Whole;
+                assert_eq!([frame.offers(Touch::Hold(Key::Ok)), is_whole], [is_clear; 2], "{turn:?} {at}: {words:?}");
             }
         }
     }

@@ -7,7 +7,7 @@ use crate::{
     action::{Action, ROW},
     canvas::{Area, Canvas},
     frame::Ink,
-    keys::{Key, SETTLE, Touch, Turn},
+    keys::{Key, Touch, Turn},
     letters::{Align, LINE, Weight, started},
     line::{LONGEST, Line},
 };
@@ -92,8 +92,8 @@ pub struct Keyboard {
     accents: Option<(&'static str, usize)>,
     /// When the last touch put a letter, which a password shows for a moment.
     new_letter: Option<u32>,
-    /// The name that was typed has another thing, and this is one that is free, since then.
-    offered: Option<u32>,
+    /// The name that was typed has another thing, and this is one that is free.
+    is_offered: bool,
 }
 
 /// What a held OK gives.
@@ -128,7 +128,7 @@ impl Keyboard {
             place: Place::Letter { row: 0, column: 0 },
             accents: None,
             new_letter: None,
-            offered: None,
+            is_offered: false,
         }
     }
 
@@ -152,10 +152,11 @@ impl Keyboard {
     }
 
     /// When another thing has the name that was to be saved: this one from [`free_name`](crate::free_name) takes its place,
-    /// and the keyboard says why until the next key. OK is still on "Save", but not for the second half of a double tap.
-    pub fn offer(&mut self, name: &str, now: u32) {
+    /// and the keyboard says why until the next key. OK is still on "Save", so whoever runs it takes no key until there was
+    /// time to see the name.
+    pub fn offer(&mut self, name: &str) {
         if let Some(changed) = self.clone().with_text(name) {
-            *self = Self { offered: Some(now), ..changed };
+            *self = Self { is_offered: true, ..changed };
         }
     }
 
@@ -244,13 +245,9 @@ impl Keyboard {
 
     /// `is_ok` is whether the touch does what the picture says a held OK does. Only then it clears everything.
     pub fn touch(&mut self, touch: Touch, is_ok: bool, turn: Turn, now: u32) -> Typing {
-        let is_new = self.offered.is_some_and(|since| now.wrapping_sub(since) < SETTLE);
-        if is_new && matches!(touch, Touch::Press(Key::Ok) | Touch::Hold(Key::Ok)) {
-            return Typing::Going;
-        }
         // Letting go of the key that gave a capital is not another touch.
         if !matches!(touch, Touch::Release(_)) {
-            (self.new_letter, self.offered) = (None, None);
+            (self.new_letter, self.is_offered) = (None, false);
         }
         if let Some((accents, selected)) = self.accents {
             self.choose_accent(accents, selected, touch, now);
@@ -413,7 +410,7 @@ impl Keyboard {
                 hint = None;
             }
         }
-        let hint = if self.offered.is_some() { Some(Held::Nothing(words.taken)) } else { hint };
+        let hint = if self.is_offered { Some(Held::Nothing(words.taken)) } else { hint };
         self.field(&mut canvas.part(field), name, hint.as_ref());
 
         let commands = if canvas.is_portrait() {
@@ -440,10 +437,8 @@ impl Keyboard {
         canvas.outline(canvas.area());
         let mut room = canvas.area().inset(3, 1);
         if !canvas.is_portrait() {
-            let count = self
-                .count()
-                .filter(|_| self.offered.is_none())
-                .map_or(0, |count| Weight::Regular.width(count.as_str()) + 4);
+            let count =
+                self.count().filter(|_| !self.is_offered).map_or(0, |count| Weight::Regular.width(count.as_str()) + 4);
             let place = room.take_right(count + hint.map_or(0, Held::width));
             self.hint(&mut canvas.part(place), hint);
         }
@@ -511,7 +506,7 @@ impl Keyboard {
         // In landscape it is in the field, which has no row to spare.
         let y = if canvas.is_portrait() { 2 } else { 1 };
         let mut room = canvas.area();
-        if let Some(count) = self.count().filter(|_| self.offered.is_none()) {
+        if let Some(count) = self.count().filter(|_| !self.is_offered) {
             let width = Weight::Regular.width(count.as_str());
             canvas.write(count.as_str(), room.right() - 1, y, Align::Right, Weight::Regular);
             if self.is_full() && self.place != Place::Field {

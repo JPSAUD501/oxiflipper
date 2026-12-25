@@ -203,7 +203,7 @@ impl Drawing<'_> {
                 let state = match self.flows.air {
                     Air::Nothing => "",
                     Air::On => self.say("Sent: on", "Enviado: ligar"),
-                    Air::Off => self.say("Sent: off", "Enviado: desligar"),
+                    Air::Off => self.say("Sent: off", "Enviado: desl."),
                 };
                 let value = Value { number: number.as_str(), facts: &facts, state, sends: true, pressed: *pressed };
                 View { action: keep(self.say("More", "Mais")), ..named(self.name(About::Thing(*thing)).as_str(), Content::Value(value)) }
@@ -501,7 +501,7 @@ impl Drawing<'_> {
                 let dialing = Dialing { dial: &self.flows.dial, unit: "MHz", note };
                 View { action, ..view(self.say("Frequency", "Frequência"), Content::Dial(dialing)) }.draw(canvas);
             }
-            Screen::Spectrum { is_on } => {
+            Screen::Spectrum { is_on, .. } => {
                 let graph = Content::Graph(Graph { number: "433.92", unit: "MHz", samples: &SAMPLES, threshold: 45 });
                 if *is_on {
                     View { back: stop, ..view(self.say("Signals", "Sinais"), graph) }

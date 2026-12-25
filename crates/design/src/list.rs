@@ -217,8 +217,11 @@ impl<'a> Row<'a> {
         let lines = Area { y: 1, height: (most - own) * LINE, ..name };
         if self.name.rule == Rule::Name {
             canvas.aim_at_name(self.name.text);
-        } else if !self.is_alone {
-            canvas.aim(self.name.text);
+        } else {
+            canvas.need_clear(self.name.text);
+            if !self.is_alone {
+                canvas.aim(self.name.text);
+            }
         }
         let taken = canvas.write_target(self.name, lines, Align::Left, Weight::Regular);
         let is_target = self.action.is_some_and(|action| action.needs_name());

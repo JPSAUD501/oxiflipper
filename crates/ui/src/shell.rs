@@ -95,6 +95,9 @@ pub enum Change {
     Sent,
     /// The keys do something else now, on the same screen. The one that is down has to be pressed again.
     Keys,
+    /// What the person is about to accept is not what they gave, on the same screen: a name got a number because another
+    /// thing has it. No key counts until there was time to see it, so the second half of a double tap accepts nothing.
+    Corrected,
     /// Something came while the work goes on, on the same screen: a radio heard a remote. This is said once, over what the
     /// work says, and the [`Moment`] goes on.
     Heard(Signal),
@@ -598,8 +601,10 @@ impl<A: App> Shell<A> {
             // It was about the keys of the screen before.
             self.unsure = [None; 6];
         }
-        if change == Change::Keys {
-            self.keys.let_go();
+        match change {
+            Change::Keys => self.keys.let_go(),
+            Change::Corrected => self.keys.settle(self.now),
+            _ => {}
         }
         let pattern = self.app.nature().pattern();
         if self.app.nature().says == Says::Asking && matches!(change, Change::Opened | Change::Returned) {

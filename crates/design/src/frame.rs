@@ -29,6 +29,8 @@ pub struct Frame {
     names: u32,
     /// What OK acts on is only named in part.
     is_name_cut: bool,
+    /// Our own words have something that nobody would see, or a letter that is not here.
+    are_words_unclear: bool,
     /// Whether what the keys act on has a name of its own, and not only our words.
     has_named_target: bool,
     /// How much of a long name went by, from 0 to 100, until all of it did.
@@ -70,7 +72,8 @@ pub enum Fit {
     Whole,
     /// A name has "…" in it, or a letter that ours do not have.
     Shortened,
-    /// Our own words are cut, or lie over something else. No screen may do this.
+    /// Our own words are cut, or lie over something else, or OK needs them and two of them could look the same. No screen
+    /// may do this.
     Broken,
 }
 
@@ -86,6 +89,7 @@ impl Frame {
             values: 0,
             names: 0,
             is_name_cut: false,
+            are_words_unclear: false,
             has_named_target: false,
             name_passed: None,
             names_read: NamesRead::NONE,
@@ -93,8 +97,10 @@ impl Frame {
         }
     }
 
-    pub const fn fit(&self) -> Fit {
-        self.fit
+    pub fn fit(&self) -> Fit {
+        // A name goes by and says so. When our own words keep OK from its action, nothing would.
+        let needs_words = self.waiting.is_some() || self.offer.is_some_and(|offer| offer.held || offer.sends);
+        if self.are_words_unclear && needs_words { Fit::Broken } else { self.fit }
     }
 
     /// Whether this touch does what the picture says OK does. The picture that is on the display is the one to ask, so
@@ -174,11 +180,15 @@ impl Frame {
     }
 
     pub(crate) fn can_offer_hold(&self) -> bool {
-        self.fit < Fit::Broken && !self.is_name_cut
+        self.fit < Fit::Broken && !self.is_name_cut && !self.are_words_unclear
     }
 
     pub(crate) const fn cut_name(&mut self) {
         self.is_name_cut = true;
+    }
+
+    pub(crate) const fn blur_words(&mut self) {
+        self.are_words_unclear = true;
     }
 
     pub(crate) fn pass_name(&mut self, percent: u8) {
