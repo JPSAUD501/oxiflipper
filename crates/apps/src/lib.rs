@@ -23,6 +23,7 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_qrcode::QrCode>();
     visit.visit::<oxiflipper_scorched_tanks::ScorchedTanks>();
     visit.visit::<oxiflipper_t_rex_runner::App>();
+    visit.visit::<oxiflipper_tama_p1::Tamagotchi>();
     visit.visit::<oxiflipper_tetris::Tetris>();
     visit.visit::<oxiflipper_yapinvaders::App>();
 }

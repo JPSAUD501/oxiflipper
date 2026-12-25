@@ -17,6 +17,7 @@ oxiflipper-jetpack-joyride = { path = "../../apps/jetpack-joyride" }
 oxiflipper-qrcode = { path = "../../apps/qrcode" }
 oxiflipper-scorched-tanks = { path = "../../apps/scorched-tanks" }
 oxiflipper-t-rex-runner = { path = "../../apps/t-rex-runner" }
+oxiflipper-tama-p1 = { path = "../../apps/tama-p1" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
 oxiflipper-yapinvaders = { path = "../../apps/yapinvaders" }
 oxiflipper-kit.workspace = true

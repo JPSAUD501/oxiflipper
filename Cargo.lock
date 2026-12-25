@@ -1586,6 +1586,7 @@ dependencies = [
  "oxiflipper-qrcode",
  "oxiflipper-scorched-tanks",
  "oxiflipper-t-rex-runner",
+ "oxiflipper-tama-p1",
  "oxiflipper-tetris",
  "oxiflipper-yapinvaders",
 ]
@@ -2071,6 +2072,17 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-tama-p1"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-e0c6s46",
+ "oxiflipper-files",
  "oxiflipper-kit",
  "oxiflipper-stage",
 ]
