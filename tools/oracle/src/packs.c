@@ -67,7 +67,8 @@ static View* home;
 
 const size_t DOLPHIN_LEVEL_COUNT = 30;
 
-MomentumSettings momentum_settings = {.anim_speed = 100};
+// The GPS of the sub-GHz app reads its port from here too.
+MomentumSettings momentum_settings = {.anim_speed = 100, .uart_nmea_channel = FuriHalSerialIdUsart};
 
 // ---------------------------------------------------------------------------------------------------------------------
 // The clock
