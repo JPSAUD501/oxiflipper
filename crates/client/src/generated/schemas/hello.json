@@ -33,12 +33,19 @@
       },
       "is_locked": {
         "type": "boolean"
+      },
+      "boot": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Another number each time that the device starts. The numbers of jobs, events and entries of the record start again then, so those from another `boot` say nothing."
       }
     },
     "required": [
       "version",
       "is_paired",
-      "is_locked"
+      "is_locked",
+      "boot"
     ]
   }
 }

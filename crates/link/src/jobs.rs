@@ -9,12 +9,7 @@ use oxiflipper_protocol::{
     oxi::{Effect, Job as Message, JobFound, JobState, LARGEST_FOUND, Operation, ProblemCode},
 };
 
-use crate::{
-    Acting, SessionId,
-    history::actor,
-    pairings::{Paired, Who},
-    problem,
-};
+use crate::{Actor, SessionId, history::actor, pairings::Paired, problem};
 
 /// How many are kept, with the one that runs. An agent asks for the result after the job ended.
 const MOST: usize = 4;
@@ -32,8 +27,7 @@ pub(crate) struct Job {
     pub number: u32,
     pub operation: Operation,
     pub session: SessionId,
-    pub paired: Option<Paired>,
-    pub who: Who,
+    pub by: Actor,
     pub state: JobState,
     /// Why it stopped or failed.
     pub code: ProblemCode,
@@ -62,7 +56,7 @@ impl Job {
         Message {
             job: self.number,
             operation: self.operation.name(),
-            by: Some(actor(&self.who)),
+            by: Some(actor(&self.by.who)),
             state: self.state,
             done: self.done,
             total: self.total,
@@ -103,16 +97,15 @@ impl Jobs {
     }
 
     /// Starts one, when none runs. It takes the place of the oldest that is kept, whose last event is given back.
-    pub fn start(&mut self, operation: Operation, by: Acting, entry: u32, now: u64) -> (u32, u32) {
+    pub fn start(&mut self, operation: Operation, session: SessionId, by: Actor, entry: u32, now: u64) -> (u32, u32) {
         self.last += 1;
         let place = &mut self.kept[self.last as usize % MOST];
         let lost = place.as_ref().map_or(0, |job| job.event);
         *place = Some(Job {
             number: self.last,
             operation,
-            session: by.session,
-            paired: by.paired,
-            who: by.who,
+            session,
+            by,
             state: JobState::Running,
             code: ProblemCode::None,
             done: 0,
@@ -126,6 +119,13 @@ impl Jobs {
             found_length: 0,
         });
         (self.last, lost)
+    }
+
+    /// A pairing is gone, and its place is free for another.
+    pub fn forget(&mut self, paired: Paired) {
+        for job in self.kept.iter_mut().flatten() {
+            job.by.paired.take_if(|own| *own == paired);
+        }
     }
 
     /// Tells the one that runs to stop, and gives its number. The first reason is the one that counts.
@@ -174,7 +174,7 @@ impl Jobs {
             End::Stopped => (JobState::Stopped, job.code),
             End::Failed(code) => (JobState::Failed, code),
         };
-        // The generator says how large it can be, so all of it fits.
+        // What is longer than the definition allows is cut when it is written, so all of it fits.
         let mut writer = Writer::new(&mut job.found);
         oxiflipper_protocol::Write::write(&found, &mut writer);
         job.found_length = writer.finish().unwrap_or(0);

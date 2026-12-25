@@ -378,11 +378,16 @@ fn field_type(definitions: &Definitions, field: &FieldDescriptor) -> String {
     }
 }
 
-fn read_value(definitions: &Definitions, field: &FieldDescriptor) -> String {
-    let most = match definitions.size(field).bytes {
+/// The most bytes that a field takes. The old definitions do not say it.
+fn most(definitions: &Definitions, field: &FieldDescriptor) -> String {
+    match definitions.size(field).bytes {
         0 => "usize::MAX".to_owned(),
         most => most.to_string(),
-    };
+    }
+}
+
+fn read_value(definitions: &Definitions, field: &FieldDescriptor) -> String {
+    let most = most(definitions, field);
     match field.kind() {
         Kind::Bool => "value.number()? != 0".into(),
         Kind::Int32 => "value.int32()?".into(),
@@ -405,10 +410,17 @@ fn write_field(definitions: &Definitions, field: &FieldDescriptor) -> String {
         Kind::Bool => format!("to.number({number}, u64::from(self.{name}));"),
         Kind::Int32 => format!("to.int32({number}, self.{name});"),
         Kind::Uint64 => format!("to.number({number}, self.{name});"),
-        Kind::String => format!("to.text({number}, self.{name});"),
+        Kind::String => format!("to.text({number}, self.{name}, {});", most(definitions, field)),
         Kind::Bytes => format!("to.bytes({number}, self.{name});"),
         Kind::Enum(_) => format!("to.number({number}, self.{name} as u64);"),
-        Kind::Message(_) if field.is_list() => format!("for item in self.{name} {{ to.message({number}, item); }}"),
+        Kind::Message(_) if field.is_list() => {
+            // The old definitions do not say how many.
+            let most = match definitions.size(field).items {
+                0 => String::new(),
+                most => format!(".iter().take({most})"),
+            };
+            format!("for item in self.{name}{most} {{ to.message({number}, item); }}")
+        }
         Kind::Message(message) if is_only_choice(&message) => {
             let unknown = path(field, &type_name(&message), "");
             format!("if !matches!(self.{name}, {unknown}::Unknown) {{ to.message({number}, &self.{name}); }}")

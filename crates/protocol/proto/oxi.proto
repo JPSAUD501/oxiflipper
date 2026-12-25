@@ -145,12 +145,18 @@ message HelloResult {
   uint32 version = 1;
   bool is_paired = 2;
   bool is_locked = 3;
+  // Another number each time that the device starts. The numbers of jobs, events and entries of the record start again
+  // then, so those from another `boot` say nothing.
+  uint32 boot = 4;
 }
 
 // Asks the person, on the device, to let this program act for them. It is answered when the person decides.
 message Pair {
   option (operation) = {effect: OPEN};
   // The person reads it in the question. In plain letters: ASCII, and no more than 32.
+  //
+  // It is the name of one program. When another one is paired with the same name, the token of the first is of no use any
+  // more, so two computers need two names.
   string program = 1 [(size) = {bytes: 32}];
   // From 0 to 9999, picked by the program and shown by it and by the question, so the person sees that they are the same.
   uint32 code = 2;
@@ -173,9 +179,10 @@ message StatusResult {
   bool is_simulated = 3;
   uint32 battery_percent = 4;
   bool is_charging = 5;
+  // False also while the device is locked, unless the person lets this way work then.
   bool has_card = 6;
   bool is_locked = 7;
-  // The job that runs, or 0.
+  // The job that runs, or 0. It is 0 also when `has_card` does not say it.
   uint32 job = 8;
 }
 

@@ -31,7 +31,8 @@
         "type": "boolean"
       },
       "has_card": {
-        "type": "boolean"
+        "type": "boolean",
+        "description": "False also while the device is locked, unless the person lets this way work then."
       },
       "is_locked": {
         "type": "boolean"
@@ -40,7 +41,7 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,
-        "description": "The job that runs, or 0."
+        "description": "The job that runs, or 0. It is 0 also when `has_card` does not say it."
       }
     },
     "required": [

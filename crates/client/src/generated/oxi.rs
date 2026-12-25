@@ -305,11 +305,18 @@ pub struct HelloResult {
     pub is_paired: bool,
     #[prost(bool, tag = "3")]
     pub is_locked: bool,
+    /// Another number each time that the device starts. The numbers of jobs, events and entries of the record start again
+    /// then, so those from another `boot` say nothing.
+    #[prost(uint32, tag = "4")]
+    pub boot: u32,
 }
 /// Asks the person, on the device, to let this program act for them. It is answered when the person decides.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Pair {
     /// The person reads it in the question. In plain letters: ASCII, and no more than 32.
+    ///
+    /// It is the name of one program. When another one is paired with the same name, the token of the first is of no use any
+    /// more, so two computers need two names.
     #[prost(string, tag = "1")]
     pub program: ::prost::alloc::string::String,
     /// From 0 to 9999, picked by the program and shown by it and by the question, so the person sees that they are the same.
@@ -338,11 +345,12 @@ pub struct StatusResult {
     pub battery_percent: u32,
     #[prost(bool, tag = "5")]
     pub is_charging: bool,
+    /// False also while the device is locked, unless the person lets this way work then.
     #[prost(bool, tag = "6")]
     pub has_card: bool,
     #[prost(bool, tag = "7")]
     pub is_locked: bool,
-    /// The job that runs, or 0.
+    /// The job that runs, or 0. It is 0 also when `has_card` does not say it.
     #[prost(uint32, tag = "8")]
     pub job: u32,
 }

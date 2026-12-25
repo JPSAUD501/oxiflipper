@@ -149,8 +149,9 @@ impl<'b> Writer<'b> {
         self.number(field, i64::from(number).cast_unsigned());
     }
 
-    pub fn text(&mut self, field: u32, text: &str) {
-        self.bytes(field, text.as_bytes());
+    /// One with more bytes than `most` is cut between two letters, so what the definitions allow always fits.
+    pub fn text(&mut self, field: u32, text: &str, most: usize) {
+        self.bytes(field, &text.as_bytes()[..text.floor_char_boundary(most)]);
     }
 
     pub fn bytes(&mut self, field: u32, bytes: &[u8]) {

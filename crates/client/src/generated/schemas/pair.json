@@ -8,7 +8,7 @@
       "program": {
         "type": "string",
         "maxLength": 32,
-        "description": "The person reads it in the question. In plain letters: ASCII, and no more than 32."
+        "description": "The person reads it in the question. In plain letters: ASCII, and no more than 32.\n\nIt is the name of one program. When another one is paired with the same name, the token of the first is of no use any more, so two computers need two names."
       },
       "code": {
         "type": "integer",

@@ -109,7 +109,7 @@ pub mod app {
     impl Write for GetErrorResponse<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.code));
-            to.text(2, self.text);
+            to.text(2, self.text, usize::MAX);
         }
     }
 
@@ -820,7 +820,7 @@ pub mod oxi {
     impl Write for Actor<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, self.way as u64);
-            to.text(2, self.program);
+            to.text(2, self.program, 32);
         }
     }
 
@@ -875,6 +875,8 @@ pub mod oxi {
         pub version: u32,
         pub is_paired: bool,
         pub is_locked: bool,
+        /// Another number each time that the device starts. The numbers of jobs, events and entries of the record start again then, so those from another `boot` say nothing.
+        pub boot: u32,
     }
 
     impl Write for HelloResult {
@@ -882,6 +884,7 @@ pub mod oxi {
             to.number(1, u64::from(self.version));
             to.number(2, u64::from(self.is_paired));
             to.number(3, u64::from(self.is_locked));
+            to.number(4, u64::from(self.boot));
         }
     }
 
@@ -889,6 +892,8 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Pair<'a> {
         /// The person reads it in the question. In plain letters: ASCII, and no more than 32.
+        ///
+        /// It is the name of one program. When another one is paired with the same name, the token of the first is of no use any more, so two computers need two names.
         pub program: &'a str,
         /// From 0 to 9999, picked by the program and shown by it and by the question, so the person sees that they are the same.
         pub code: u32,
@@ -925,16 +930,17 @@ pub mod oxi {
         pub is_simulated: bool,
         pub battery_percent: u32,
         pub is_charging: bool,
+        /// False also while the device is locked, unless the person lets this way work then.
         pub has_card: bool,
         pub is_locked: bool,
-        /// The job that runs, or 0.
+        /// The job that runs, or 0. It is 0 also when `has_card` does not say it.
         pub job: u32,
     }
 
     impl Write for StatusResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.firmware);
-            to.text(2, self.version);
+            to.text(1, self.firmware, 16);
+            to.text(2, self.version, 32);
             to.number(3, u64::from(self.is_simulated));
             to.number(4, u64::from(self.battery_percent));
             to.number(5, u64::from(self.is_charging));
@@ -964,7 +970,7 @@ pub mod oxi {
     impl Write for Job<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.job));
-            to.text(2, self.operation);
+            to.text(2, self.operation, 32);
             if let Some(message) = &self.by {
                 to.message(3, message);
             }
@@ -1137,7 +1143,7 @@ pub mod oxi {
 
     impl Write for HistoryReadResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            for item in self.entries {
+            for item in self.entries.iter().take(6) {
                 to.message(1, item);
             }
             to.number(2, u64::from(self.has_more));
@@ -1154,7 +1160,7 @@ pub mod oxi {
 
     impl Write for Text<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.text);
+            to.text(1, self.text, 64);
             to.number(2, u64::from(self.is_from_outside));
         }
     }
@@ -1200,7 +1206,7 @@ pub mod oxi {
     impl Write for Screen<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.revision));
-            to.text(2, self.name);
+            to.text(2, self.name, 32);
             to.number(3, self.kind as u64);
             to.number(4, self.says as u64);
             to.number(5, u64::from(self.is_locked));
@@ -1211,7 +1217,7 @@ pub mod oxi {
             if let Some(message) = &self.ok {
                 to.message(9, message);
             }
-            to.text(10, self.back);
+            to.text(10, self.back, 32);
         }
     }
 
@@ -1467,11 +1473,11 @@ pub mod oxi {
     impl Write for TagReadResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, self.technology as u64);
-            to.text(2, self.kind);
-            to.text(3, self.id);
+            to.text(2, self.kind, 32);
+            to.text(3, self.id, 20);
             to.number(4, u64::from(self.read));
             to.number(5, u64::from(self.total));
-            for item in self.missing {
+            for item in self.missing.iter().take(16) {
                 to.message(6, item);
             }
         }
@@ -1585,8 +1591,8 @@ pub mod oxi {
             if let Some(message) = &self.by {
                 to.message(3, message);
             }
-            to.text(4, self.operation);
-            to.text(5, self.target);
+            to.text(4, self.operation, 48);
+            to.text(5, self.target, 48);
             to.number(6, u64::from(self.times));
             to.number(7, self.problem as u64);
         }
@@ -1602,7 +1608,7 @@ pub mod oxi {
 
     impl Write for ScreenAction<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.label);
+            to.text(1, self.label, 32);
             to.number(2, u64::from(self.is_held));
             to.number(3, u64::from(self.sends));
         }
@@ -1624,7 +1630,7 @@ pub mod oxi {
             if let Some(message) = &self.text {
                 to.message(2, message);
             }
-            to.text(3, self.value);
+            to.text(3, self.value, 32);
             to.number(4, u64::from(self.is_selected));
             if let Some(message) = &self.ok {
                 to.message(5, message);
@@ -1644,7 +1650,7 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.count));
             to.number(2, u64::from(self.first));
-            for item in self.rows {
+            for item in self.rows.iter().take(5) {
                 to.message(3, item);
             }
         }
@@ -1657,7 +1663,7 @@ pub mod oxi {
 
     impl Write for ScreenLines<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            for item in self.lines {
+            for item in self.lines.iter().take(10) {
                 to.message(1, item);
             }
         }
@@ -1851,8 +1857,8 @@ pub mod property {
 
     impl Write for GetResponse<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.key);
-            to.text(2, self.value);
+            to.text(1, self.key, usize::MAX);
+            to.text(2, self.value, usize::MAX);
         }
     }
 }
@@ -1872,10 +1878,10 @@ pub mod storage {
     impl Write for File<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, self.r#type as u64);
-            to.text(2, self.name);
+            to.text(2, self.name, usize::MAX);
             to.number(3, u64::from(self.size));
             to.bytes(4, self.data);
-            to.text(5, self.md5sum);
+            to.text(5, self.md5sum, usize::MAX);
         }
     }
 
@@ -2125,7 +2131,7 @@ pub mod storage {
 
     impl Write for Md5sumResponse<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.md5sum);
+            to.text(1, self.md5sum, usize::MAX);
         }
     }
 
@@ -2267,8 +2273,8 @@ pub mod system {
 
     impl Write for DeviceInfoResponse<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.key);
-            to.text(2, self.value);
+            to.text(1, self.key, usize::MAX);
+            to.text(2, self.value, usize::MAX);
         }
     }
 
@@ -2423,8 +2429,8 @@ pub mod system {
 
     impl Write for PowerInfoResponse<'_> {
         fn write(&self, to: &mut Writer<'_>) {
-            to.text(1, self.key);
-            to.text(2, self.value);
+            to.text(1, self.key, usize::MAX);
+            to.text(2, self.value, usize::MAX);
         }
     }
 }

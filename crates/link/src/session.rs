@@ -7,7 +7,7 @@ use oxiflipper_protocol::{
 };
 
 use crate::{
-    Manners, SessionId, Ticket,
+    Manners, NotSaid, SessionId, Ticket,
     catalog::Area,
     pairings::{Paired, Program},
     problem,
@@ -27,8 +27,6 @@ pub(crate) struct Session {
     /// What it says that it is.
     pub program: Program,
     pub paired: Option<Paired>,
-    /// The person stopped it.
-    pub is_held: bool,
     /// The person did not answer whether it may act.
     pub is_unanswered: bool,
     pub outbox: Outbox,
@@ -80,7 +78,6 @@ impl Session {
             manners: Manners { asks: true, works_locked: false },
             program: Program::EMPTY,
             paired: None,
-            is_held: false,
             is_unanswered: false,
             outbox: Outbox::new(),
             is_ending: false,
@@ -101,6 +98,11 @@ impl Session {
 
     pub fn open(opened: u32, way: ActorWay, manners: Manners) -> Self {
         Self { is_open: true, opened, way, manners, ..Self::new() }
+    }
+
+    /// The person did not let it work while the device is locked.
+    pub fn is_shut_out(&self, is_locked: bool) -> bool {
+        is_locked && !self.manners.works_locked
     }
 
     /// Someone else can have its place.
@@ -185,6 +187,11 @@ impl Session {
         content: SaidMainContent<'_>,
     ) -> Result<(), Full> {
         self.outbox.put(&SaidMain { command_id, command_status, has_next, content })
+    }
+
+    /// Why something did not go out. What does not fit when nothing waits never will.
+    pub fn not_said(&self, _: Full) -> NotSaid {
+        if self.outbox.is_empty() { NotSaid::TooLong } else { NotSaid::Full }
     }
 
     /// An answer that carries nothing.

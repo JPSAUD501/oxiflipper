@@ -47,9 +47,10 @@ enum Effect {
 }
 
 message Size {
-  // The most bytes that a text or a run of bytes takes.
+  // The most bytes that a text or a run of bytes takes. The device cuts a text that is longer, and refuses one that it
+  // hears.
   uint32 bytes = 1;
-  // The most things that a list has.
+  // The most things that a list has. The device leaves out the rest.
   uint32 items = 2;
   // What the operation acts on. The record of what was done keeps it.
   bool is_target = 3;

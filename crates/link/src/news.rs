@@ -41,6 +41,11 @@ impl News {
         self.last
     }
 
+    /// The number of the last time that the device was locked or unlocked.
+    pub const fn locked_at(&self) -> u32 {
+        self.lock.number
+    }
+
     pub fn screen(&mut self, revision: u32, now: u64) {
         self.screen = Changed { number: self.next(), at: now, to: revision };
     }
