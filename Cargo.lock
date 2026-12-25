@@ -1926,6 +1926,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-bundle"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.9.1",
+ "object",
+ "oxiflipper-rescue",
+ "oxiflipper-update",
+]
+
+[[package]]
 name = "oxiflipper-caesar-cipher"
 version = "0.1.0"
 dependencies = [
@@ -1945,6 +1955,28 @@ dependencies = [
  "oxiflipper-keypad",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-calls"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-apps",
+ "oxiflipper-design",
+ "oxiflipper-hash",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "proptest",
+]
+
+[[package]]
+name = "oxiflipper-card"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "embassy-sync",
+ "oxiflipper-storage",
+ "oxiflipper-turns",
 ]
 
 [[package]]
@@ -2035,6 +2067,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-console"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+ "oxiflipper-protocol",
+]
+
+[[package]]
 name = "oxiflipper-counter"
 version = "0.1.0"
 dependencies = [
@@ -2046,6 +2086,19 @@ dependencies = [
 [[package]]
 name = "oxiflipper-design"
 version = "0.1.0"
+
+[[package]]
+name = "oxiflipper-device"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-client",
+ "oxiflipper-console",
+ "oxiflipper-golden",
+ "oxiflipper-link",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
+ "prost",
+]
 
 [[package]]
 name = "oxiflipper-doom"
@@ -2125,18 +2178,44 @@ dependencies = [
  "embassy-time-driver",
  "embassy-time-queue-utils",
  "heapless",
+ "oxiflipper-barcode",
+ "oxiflipper-bluetooth",
+ "oxiflipper-calls",
+ "oxiflipper-card",
  "oxiflipper-catalog",
+ "oxiflipper-counter",
  "oxiflipper-design",
  "oxiflipper-expansion",
  "oxiflipper-firmware-modules",
  "oxiflipper-header",
+ "oxiflipper-hid",
  "oxiflipper-infrared",
+ "oxiflipper-kit",
  "oxiflipper-modules",
  "oxiflipper-parts",
+ "oxiflipper-qrcode",
+ "oxiflipper-rescue",
+ "oxiflipper-sandbox",
+ "oxiflipper-second-core",
  "oxiflipper-signal",
+ "oxiflipper-storage",
+ "oxiflipper-tetris",
  "oxiflipper-turns",
  "oxiflipper-ui",
  "panic-probe",
+]
+
+[[package]]
+name = "oxiflipper-firmware-apps"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-barcode",
+ "oxiflipper-calls",
+ "oxiflipper-counter",
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-qrcode",
+ "oxiflipper-tetris",
 ]
 
 [[package]]
@@ -2150,6 +2229,20 @@ dependencies = [
  "oxiflipper-infrared",
  "oxiflipper-signal",
  "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-rescue"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "oxiflipper-design",
+ "oxiflipper-parts",
+ "oxiflipper-rescue",
+ "oxiflipper-storage",
+ "oxiflipper-update",
+ "stm32-metapac",
 ]
 
 [[package]]
@@ -2413,6 +2506,8 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-type4",
+ "oxiflipper-ultralight",
  "serde_json",
 ]
 
@@ -2481,6 +2576,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-ndef"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-nfc"
 version = "0.1.0"
 dependencies = [
@@ -2526,8 +2629,10 @@ name = "oxiflipper-pack"
 version = "0.1.0"
 dependencies = [
  "object",
+ "oxiflipper-calls",
  "oxiflipper-hash",
  "oxiflipper-modules",
+ "oxiflipper-sandbox",
 ]
 
 [[package]]
@@ -2669,10 +2774,22 @@ dependencies = [
 name = "oxiflipper-recorder"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-client",
  "oxiflipper-golden",
  "oxiflipper-oracle",
+ "prost",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "oxiflipper-rescue"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
+ "proptest",
 ]
 
 [[package]]
@@ -2720,6 +2837,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-sandbox"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "oxiflipper-calls",
+ "oxiflipper-design",
+ "oxiflipper-hash",
+ "oxiflipper-kit",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-scenery"
 version = "0.1.0"
 dependencies = [
@@ -2743,6 +2876,16 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-second-core"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-bluetooth",
+ "oxiflipper-golden",
+ "oxiflipper-hid",
+ "oxiflipper-parts",
 ]
 
 [[package]]
@@ -2933,6 +3076,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-type4"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-u2f"
 version = "0.1.0"
 dependencies = [
@@ -2952,6 +3105,29 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-protocol",
+]
+
+[[package]]
+name = "oxiflipper-ultralight"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-nfc",
+ "proptest",
+]
+
+[[package]]
+name = "oxiflipper-update"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.9.1",
+ "oxiflipper-bundle",
+ "oxiflipper-files",
+ "oxiflipper-pretend",
+ "oxiflipper-rescue",
+ "oxiflipper-storage",
+ "proptest",
 ]
 
 [[package]]

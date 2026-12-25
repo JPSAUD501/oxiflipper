@@ -94,7 +94,7 @@ impl Game for Arkanoid {
         Self::new(self.shape, self.speed)
     }
 
-    fn picture(&self) -> &'static Drawing {
+    fn picture(&self) -> &'static Drawing<'static> {
         &PICTURE
     }
 
