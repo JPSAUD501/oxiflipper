@@ -13,6 +13,8 @@ oxiflipper-barcode = { path = "../../apps/barcode" }
 oxiflipper-calculator = { path = "../../apps/calculator" }
 oxiflipper-counter = { path = "../../apps/counter" }
 oxiflipper-flappy-bird = { path = "../../apps/flappy-bird" }
+oxiflipper-game-2048 = { path = "../../apps/game-2048" }
+oxiflipper-gameoflife = { path = "../../apps/gameoflife" }
 oxiflipper-geometry-flip = { path = "../../apps/geometry-flip" }
 oxiflipper-jetpack-joyride = { path = "../../apps/jetpack-joyride" }
 oxiflipper-kit.workspace = true
@@ -20,9 +22,12 @@ oxiflipper-multi-converter = { path = "../../apps/multi-converter" }
 oxiflipper-programmercalc = { path = "../../apps/programmercalc" }
 oxiflipper-qrcode = { path = "../../apps/qrcode" }
 oxiflipper-resistors = { path = "../../apps/resistors" }
+oxiflipper-reversi = { path = "../../apps/reversi" }
 oxiflipper-scorched-tanks = { path = "../../apps/scorched-tanks" }
 oxiflipper-t-rex-runner = { path = "../../apps/t-rex-runner" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
+oxiflipper-tictactoe = { path = "../../apps/tictactoe" }
+oxiflipper-umpire-indicator = { path = "../../apps/umpire-indicator" }
 oxiflipper-voltcalc = { path = "../../apps/voltcalc" }
 oxiflipper-yapinvaders = { path = "../../apps/yapinvaders" }
 

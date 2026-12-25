@@ -1615,6 +1615,8 @@ dependencies = [
  "oxiflipper-calculator",
  "oxiflipper-counter",
  "oxiflipper-flappy-bird",
+ "oxiflipper-game-2048",
+ "oxiflipper-gameoflife",
  "oxiflipper-geometry-flip",
  "oxiflipper-jetpack-joyride",
  "oxiflipper-kit",
@@ -1622,9 +1624,12 @@ dependencies = [
  "oxiflipper-programmercalc",
  "oxiflipper-qrcode",
  "oxiflipper-resistors",
+ "oxiflipper-reversi",
  "oxiflipper-scorched-tanks",
  "oxiflipper-t-rex-runner",
  "oxiflipper-tetris",
+ "oxiflipper-tictactoe",
+ "oxiflipper-umpire-indicator",
  "oxiflipper-voltcalc",
  "oxiflipper-yapinvaders",
 ]
@@ -2145,6 +2150,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-game-2048"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-gameoflife"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+]
+
+[[package]]
 name = "oxiflipper-geometry-flip"
 version = "0.1.0"
 dependencies = [
@@ -2492,6 +2517,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-reversi"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-rfid"
 version = "0.1.0"
 dependencies = [
@@ -2654,6 +2690,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-tictactoe"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-turns"
 version = "0.1.0"
 dependencies = [
@@ -2702,6 +2749,17 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-nfc",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-umpire-indicator"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
