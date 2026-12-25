@@ -2,9 +2,6 @@
 
 use super::*;
 
-/// The field of Momentum is as long as its display.
-const END: i32 = 128;
-
 fn places<const COUNT: usize>(text: &str) -> [Option<Place>; COUNT] {
     let mut places = text.split(';').map(|place| {
         let (along, across) = place.split_once(',')?;
@@ -37,7 +34,7 @@ fn a_step_goes_as_in_momentum() {
                     let number = |text: &str| text.parse::<u16>().expect("a number");
                     let is_still = game.shots.iter().all(Option::is_none) && !game.wants_shot;
                     let mut came = came.split(';').filter_map(|across| across.parse().ok());
-                    game.advance(END, key == ':', || came.next().expect("one more zombie"));
+                    game.advance(key == ':', || came.next().expect("one more zombie"));
                     let theirs = Game {
                         lives: number(lives),
                         points: number(points),

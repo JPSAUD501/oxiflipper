@@ -30,18 +30,51 @@ pub struct Saved {
     pub seconds: u32,
 }
 
-/// None when there is no game in it that can go on. The endless mode is kept from a file that has it, as there.
-pub fn read(files: &mut dyn Files) -> (Option<Saved>, bool) {
+/// What tells a saved game from another one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Mark {
+    length: usize,
+    head: Cell,
+    fruit: Cell,
+    seconds: u32,
+}
+
+impl Mark {
+    fn of(game: &Game, seconds: u32) -> Self {
+        Self { length: game.length, head: game.cells[0], fruit: game.fruit, seconds }
+    }
+}
+
+impl Saved {
+    pub fn mark(&self) -> Mark {
+        Mark::of(&self.game, self.seconds)
+    }
+
+    pub fn is_over(&self) -> bool {
+        self.game.state == State::Over
+    }
+}
+
+/// None when there is no game in it. The endless mode is kept from a file that has it, as there. A card that does not
+/// say what is on it is no card without a game.
+pub fn read(files: &mut dyn Files) -> Result<(Option<Saved>, bool), Trouble> {
     let mut bytes = [0; SIZE];
     let mut count = 0;
     while count < SIZE {
         match files.read(FILE, count as u32, &mut bytes[count..]) {
-            Ok(0) | Err(_) => break,
+            Ok(0) | Err(Trouble::Gone) => break,
             Ok(more) => count += more,
+            Err(trouble) => return Err(trouble),
         }
     }
     let saved = if count == SIZE { parse(&bytes) } else { None };
-    (saved, count > ENDLESS && bytes[ENDLESS] == 1)
+    Ok((saved, count > ENDLESS && bytes[ENDLESS] == 1))
+}
+
+/// The game on the card that can go on, if there is one.
+pub fn mark(files: &mut dyn Files) -> Result<Option<Mark>, Trouble> {
+    let (saved, _) = read(files)?;
+    Ok(saved.filter(|saved| !saved.is_over()).map(|saved| saved.mark()))
 }
 
 pub fn parse(bytes: &[u8; SIZE]) -> Option<Saved> {
@@ -87,7 +120,12 @@ pub fn write(game: &Game, seconds: u32) -> [u8; SIZE] {
     bytes
 }
 
-pub fn save(files: &mut dyn Files, game: &Game, seconds: u32) -> Result<(), Trouble> {
+/// Takes the place of a game that is over, and of the one that is `known`. Any other is [`Trouble::Taken`]: the card did
+/// not say before that it has one, or is not the same card any more.
+pub fn save(files: &mut dyn Files, game: &Game, seconds: u32, known: Option<Mark>) -> Result<Mark, Trouble> {
+    if mark(files)?.is_some_and(|there| Some(there) != known) {
+        return Err(Trouble::Taken);
+    }
     let bytes = write(game, seconds);
     let mut left = &bytes[..];
     files.save(FILE, Over::Itself, &mut |piece| {
@@ -95,7 +133,8 @@ pub fn save(files: &mut dyn Files, game: &Game, seconds: u32) -> Result<(), Trou
         piece[..now.len()].copy_from_slice(now);
         left = later;
         now.len()
-    })
+    })?;
+    Ok(Mark::of(game, seconds))
 }
 
 #[cfg(test)]

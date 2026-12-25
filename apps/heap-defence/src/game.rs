@@ -84,8 +84,9 @@ pub struct Game {
     /// The steps until the next box.
     next: u8,
     dust: u8,
-    /// The keys that are down.
+    /// The keys that are down. Of Left and Right the last one counts, and the other once more when that one is up.
     held: Option<Way>,
+    under: Option<Way>,
     is_up_held: bool,
 }
 
@@ -115,6 +116,7 @@ impl Game {
             next: 0,
             dust: 0,
             held: None,
+            under: None,
             is_up_held: false,
         }
     }
@@ -127,6 +129,7 @@ impl Game {
     }
 
     pub fn press_side(&mut self, way: Way) {
+        self.under = self.held.filter(|held| *held != way);
         self.held = Some(way);
         self.sweep_row();
         self.walk(way);
@@ -137,12 +140,14 @@ impl Game {
     }
 
     pub fn release_side(&mut self, way: Way) {
-        self.held = self.held.filter(|held| *held != way);
+        let is_other = |held: &Way| *held != way;
+        self.under = self.under.filter(is_other);
+        self.held = self.held.filter(is_other).or_else(|| self.under.take());
     }
 
     /// No key is down any more.
     pub const fn let_go(&mut self) {
-        (self.held, self.is_up_held) = (None, false);
+        (self.held, self.under, self.is_up_held) = (None, None, false);
     }
 
     fn walk(&mut self, way: Way) {

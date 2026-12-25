@@ -16,7 +16,8 @@ use oxiflipper_kit::{
     About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
 };
 
-use draw::{END, count, draw};
+use best::Best;
+use draw::{count, draw};
 use game::{Game, PACE, places};
 use words::{WORDS, Words};
 
@@ -25,8 +26,7 @@ pub struct Zombiez {
     state: State,
     /// When the game last made a step.
     stepped: u32,
-    /// The most zombies that a game had, as far as this app knows.
-    best: u16,
+    best: Best,
     /// Why the best is not on the card.
     trouble: Option<Trouble>,
 }
@@ -35,7 +35,7 @@ enum State {
     Ready,
     Playing,
     Paused { selected: usize },
-    Over { selected: usize, is_best: bool },
+    Over { selected: usize },
 }
 
 #[derive(Clone, Copy)]
@@ -72,14 +72,7 @@ impl Zombiez {
     }
 
     fn keep(&mut self, with: &mut With<'_>) {
-        // What the card did not take before is tried again.
-        if self.game.points > self.best || self.trouble.is_some() {
-            self.best = self.best.max(self.game.points);
-            match best::keep(with.files, self.best) {
-                Ok(best) => (self.best, self.trouble) = (best, None),
-                Err(trouble) => self.trouble = Some(trouble),
-            }
-        }
+        self.trouble = self.best.keep(with.files, self.game.points).err();
     }
 
     fn play(&mut self, touch: Touch) -> Change {
@@ -100,7 +93,7 @@ impl Zombiez {
             // Who still shoots when the game ends does not begin another one.
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
             Some(Entry::Zombies) => show(Row::fact(words.zombies, count(self.game.points).as_str())),
-            Some(Entry::Best) => show(Row::fact(words.best, count(self.best.max(self.game.points)).as_str())),
+            Some(Entry::Best) => show(Row::fact(words.best, count(self.best.with(self.game.points)).as_str())),
             Some(Entry::NotSaved(trouble)) => {
                 show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
             }
@@ -142,14 +135,7 @@ impl App for Zombiez {
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        Self {
-            game: Game::new(),
-            state: State::Ready,
-            stepped: with.now,
-            // With no card there is still a game. It is only said when there is something to keep.
-            best: best::read(with.files).unwrap_or(0),
-            trouble: None,
-        }
+        Self { game: Game::new(), state: State::Ready, stepped: with.now, best: Best::open(with.files), trouble: None }
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -166,8 +152,9 @@ impl App for Zombiez {
                 show(&View::new(self.title(words).as_str(), Content::Drawing(&picture)));
             }
             State::Paused { selected } => self.show_list(words.paused, selected, language, show),
-            State::Over { selected, is_best } => {
-                self.show_list(if is_best { words.new_best } else { words.over }, selected, language, show);
+            State::Over { selected } => {
+                let title = if self.best.is_beaten_by(self.game.points) { words.new_best } else { words.over };
+                self.show_list(title, selected, language, show);
             }
         }
     }
@@ -178,16 +165,17 @@ impl App for Zombiez {
             State::Ready if is_ok => return self.go_on(with),
             State::Ready => return Change::Stay,
             State::Playing => return self.play(touch),
-            State::Paused { selected } | State::Over { selected, .. } if !is_ok => {
+            State::Paused { selected } | State::Over { selected } if !is_ok => {
                 *selected = step(*selected, count, touch);
                 return Change::Moved;
             }
-            State::Paused { selected } | State::Over { selected, .. } => *selected,
+            State::Paused { selected } | State::Over { selected } => *selected,
         };
         match self.entries().nth(at) {
             Some(Entry::GoOn) => self.go_on(with),
             Some(Entry::NewGame) => {
                 self.keep(with);
+                self.best.count(self.game.points);
                 self.game = Game::new();
                 self.go_on(with)
             }
@@ -212,22 +200,24 @@ impl App for Zombiez {
     }
 
     fn wake(&mut self, with: &mut With<'_>) -> Change {
-        // One step, however late it is, so that nobody gets to the wall while the device was busy.
-        self.stepped = with.now;
+        // One step, however late it is, so that nobody gets to the wall while the device was busy. Less than a
+        // step is made up for, or the game would be slower than it says.
+        let due = self.stepped.wrapping_add(PACE);
+        self.stepped = if with.now.wrapping_sub(due) < PACE { due } else { with.now };
         let (first, count) = places();
-        let is_at_wall = self.game.step(END, || first + with.random.below(count) as i32);
+        let is_at_wall = self.game.step(|| first + with.random.below(count) as i32);
         if self.game.is_over {
-            let before = self.best;
             self.keep(with);
-            self.state = State::Over { selected: 0, is_best: self.best > before && self.best == self.game.points };
+            self.state = State::Over { selected: 0 };
             return Change::Opened;
         }
         if is_at_wall { Change::Felt } else { Change::Progress }
     }
 
-    fn pause(&mut self, _with: &mut With<'_>) {
+    fn pause(&mut self, with: &mut With<'_>) {
         if self.is_playing() {
             self.state = State::Paused { selected: 0 };
+            self.keep(with);
         }
     }
 
@@ -270,8 +260,8 @@ const OK: Step = Step::Press(Key::Ok);
 const UP: Step = Step::Hold(Key::Up);
 const DOWN: Step = Step::Hold(Key::Down);
 /// Long enough for all the lives, when nobody shoots.
-const ALONE: u32 = 70_000;
+const ALONE: u32 = 100_000;
 
 const GAME: &[Step] = &[OK, OK, DOWN, OK, OK];
 const EMPTY: &[Step] = &[OK, OK, OK, UP, OK, OK, DOWN, OK, OK, UP, OK, OK, OK, OK];
-const HIT: &[Step] = &[OK, OK, UP, OK, OK, DOWN, OK, OK, UP, OK, Step::Wait(ALONE), Step::Press(Key::Up)];
+const HIT: &[Step] = &[OK, OK, UP, OK, OK, Step::Wait(ALONE), Step::Press(Key::Up)];

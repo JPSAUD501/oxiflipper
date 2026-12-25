@@ -185,7 +185,7 @@ pub const PORTER: Drawing = drawing!(
 );
 
 pub fn draw(game: &Game, best: u16, words: &Words, canvas: &mut Canvas<'_>) {
-    if canvas.is_portrait() { draw_tall(game, words, canvas) } else { draw_wide(game, best, words, canvas) }
+    if canvas.is_portrait() { draw_tall(game, best, words, canvas) } else { draw_wide(game, best, words, canvas) }
 }
 
 pub fn count(rows: u16) -> Line {
@@ -197,7 +197,7 @@ fn draw_wide(game: &Game, best: u16, words: &Words, canvas: &mut Canvas<'_>) {
     let (right, height) = (canvas.width() - 4, canvas.height());
     let line = Line::from_format(format_args!("{}: {}", words.rows, game.rows));
     canvas.write(line.as_str(), 4, 0, Align::Left, Weight::Bold);
-    let line = Line::from_format(format_args!("{}: {}", words.best, best.max(game.rows)));
+    let line = Line::from_format(format_args!("{}: {best}", words.best));
     canvas.write(line.as_str(), right, 0, Align::Right, Weight::Regular);
     for x in [0, 1, right + 2, right + 3] {
         canvas.fill(Area::new(x, 0, 1, height), Ink::Dark);
@@ -206,20 +206,22 @@ fn draw_wide(game: &Game, best: u16, words: &Words, canvas: &mut Canvas<'_>) {
     draw_field(game, &LARGE, &mut canvas.part(Area::new(4, LINE - 1, right - 4, height - LINE)));
 }
 
-fn draw_tall(game: &Game, words: &Words, canvas: &mut Canvas<'_>) {
+fn draw_tall(game: &Game, best: u16, words: &Words, canvas: &mut Canvas<'_>) {
     let (width, height) = (canvas.width(), canvas.height());
+    let field = Area::new(2, height - 8 - ROWS as i32 * SMALL.high, 5 * COLUMNS as i32, ROWS as i32 * SMALL.high);
     let rows = count(game.rows);
-    canvas.write(words.rows, width / 2, 6, Align::Center, Weight::Regular);
-    canvas.write_numerals(rows.as_str(), (width - numerals_width(rows.as_str())) / 2, 8 + LINE);
+    canvas.write(words.rows, width / 2, 8, Align::Center, Weight::Regular);
+    canvas.write_numerals(rows.as_str(), (width - numerals_width(rows.as_str())) / 2, 10 + LINE);
+    let line = Line::from_format(format_args!("{}: {best}", words.best));
+    canvas.write(line.as_str(), width / 2, 16 + LINE + NUMERAL_HEIGHT, Align::Center, Weight::Regular);
     // A beam that the boxes come from, and the ground.
-    let top = 8 + LINE + NUMERAL_HEIGHT + 14;
+    let top = field.y - 6;
     for y in [top, top + 4] {
         canvas.fill(Area::new(0, y, width, 1), Ink::Dark);
     }
     for x in (0..width).step_by(4) {
         canvas.fill(Area::new(x + (x / 4 % 2), top + 1, 2, 3), Ink::Dark);
     }
-    let field = Area::new(2, height - 8 - ROWS as i32 * SMALL.high, 5 * COLUMNS as i32, ROWS as i32 * SMALL.high);
     draw_field(game, &SMALL, &mut canvas.part(field));
     for y in field.bottom()..height {
         for x in 0..width {

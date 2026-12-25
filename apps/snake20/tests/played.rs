@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_kit::{App, Card, Language};
+use oxiflipper_kit::{App, Card, Language, Trouble};
 use oxiflipper_snake20::Snake20;
 use oxiflipper_stage::{Slot, Stage};
 
@@ -96,4 +96,34 @@ fn an_arrow_that_is_held_changes_the_pace() {
     };
     assert!(time(Some(Key::Right)) * 3 < time(None) * 2);
     assert!(time(Some(Key::Left)) * 2 > time(None) * 3);
+}
+
+/// The card did not answer as the app opened, or it is another one by now, so nobody saw the game that is on it.
+#[test]
+fn a_saved_game_that_nobody_saw_only_goes_when_the_person_says_so() {
+    let mut there = stage(empty(), Turn::Landscape);
+    there.press(Key::Ok);
+    there.wait(3_000);
+    there.press(Key::Back);
+    let there = there.slot().clone();
+    for (first, wait) in [(Some(Trouble::NoCard), 1_000), (Some(Trouble::Damaged), 10_000), (None, 1_000)] {
+        let mut slot = first.map_or_else(empty, |_| there.clone());
+        slot.trouble = first;
+        let mut stage = stage(slot, Turn::Landscape);
+        stage.press(Key::Ok);
+        stage.wait(wait);
+        stage.change_slot(|slot| *slot = there.clone());
+        stage.press(Key::Back);
+        let mut leaves = Stage::<Snake20>::new(stage.slot().clone(), Language::English, Turn::Landscape);
+        leaves.press(Key::Back);
+        assert_eq!(leaves.slot().text(SAVE), there.text(SAVE));
+        if stage.has_left() {
+            continue;
+        }
+        // The row under New game.
+        stage.press(Key::Down);
+        stage.press(Key::Down);
+        stage.press(Key::Ok);
+        assert_ne!(stage.slot().text(SAVE), there.text(SAVE));
+    }
 }

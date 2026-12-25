@@ -36,7 +36,7 @@ enum State {
     Ready { selected: usize },
     Playing,
     Paused { selected: usize },
-    Over { selected: usize, winner: Side },
+    Over { selected: usize },
 }
 
 #[derive(Clone, Copy)]
@@ -161,8 +161,8 @@ impl App for Pong {
                 show(&View::new(title.as_str(), Content::Drawing(&picture)));
             }
             State::Paused { selected } => self.show_list(words.paused, selected, language, show),
-            State::Over { selected, winner } => {
-                let title = if winner == Side::Person { words.won } else { words.lost };
+            State::Over { selected } => {
+                let title = if self.game.leader() == Some(Side::Person) { words.won } else { words.lost };
                 self.show_list(title, selected, language, show);
             }
         }
@@ -170,7 +170,7 @@ impl App for Pong {
 
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         let count = self.entries().count();
-        let (State::Ready { selected } | State::Paused { selected } | State::Over { selected, .. }) = &mut self.state
+        let (State::Ready { selected } | State::Paused { selected } | State::Over { selected }) = &mut self.state
         else {
             match touch {
                 Touch::Press(key) => way(key).into_iter().for_each(|way| self.game.go(way)),
@@ -218,12 +218,18 @@ impl App for Pong {
     }
 
     fn wake(&mut self, with: &mut With<'_>) -> Change {
-        // One step, however late it is, so that no ball goes by while the device was busy.
-        self.stepped = with.now;
-        let Some(winner) = self.game.step(|| 1 + with.random.below(3) as i32) else { return Change::Progress };
+        // One step, however late it is, so that no ball goes by while the device was busy. Less than a
+        // step is made up for, or the game would be slower than it says.
+        let due = self.stepped.wrapping_add(PACE);
+        self.stepped = if with.now.wrapping_sub(due) < PACE { due } else { with.now };
+        if !self.game.step(|| 1 + with.random.below(3) as i32) {
+            return Change::Progress;
+        }
+        // The end can be under the points that are there, because the pause has it too. When they are even then, the
+        // next point decides.
         let (person, rival) = self.game.points;
-        if self.end.points().is_some_and(|end| person.max(rival) >= end) {
-            self.state = State::Over { selected: 0, winner };
+        if self.game.leader().is_some() && self.end.points().is_some_and(|end| person.max(rival) >= end) {
+            self.state = State::Over { selected: 0 };
             return Change::Opened;
         }
         Change::Felt

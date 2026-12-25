@@ -16,6 +16,7 @@ use oxiflipper_kit::{
     About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
 };
 
+use best::Best;
 use draw::{PORTER, count, draw};
 use game::{Game, Happened, PACE, Way};
 use words::{WORDS, Words};
@@ -25,8 +26,7 @@ pub struct HeapDefence {
     state: State,
     /// When the game last made a step.
     stepped: u32,
-    /// The most rows that a game had, as far as this app knows.
-    best: u16,
+    best: Best,
     /// Why the best is not on the card.
     trouble: Option<Trouble>,
 }
@@ -35,7 +35,7 @@ enum State {
     Ready,
     Playing,
     Paused { selected: usize },
-    Over { selected: usize, is_best: bool },
+    Over { selected: usize },
 }
 
 #[derive(Clone, Copy)]
@@ -62,14 +62,7 @@ impl HeapDefence {
     }
 
     fn keep(&mut self, with: &mut With<'_>) {
-        // What the card did not take before is tried again.
-        if self.game.rows > self.best || self.trouble.is_some() {
-            self.best = self.best.max(self.game.rows);
-            match best::keep(with.files, self.best) {
-                Ok(best) => (self.best, self.trouble) = (best, None),
-                Err(trouble) => self.trouble = Some(trouble),
-            }
-        }
+        self.trouble = self.best.keep(with.files, self.game.rows).err();
     }
 
     fn play(&mut self, touch: Touch, with: &mut With<'_>) -> Change {
@@ -97,7 +90,7 @@ impl HeapDefence {
             // Who still plays when the game ends does not begin another one.
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
             Some(Entry::Rows) => show(Row::fact(words.rows, count(self.game.rows).as_str())),
-            Some(Entry::Best) => show(Row::fact(words.best, count(self.best.max(self.game.rows)).as_str())),
+            Some(Entry::Best) => show(Row::fact(words.best, count(self.best.with(self.game.rows)).as_str())),
             Some(Entry::NotSaved(trouble)) => {
                 show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
             }
@@ -138,14 +131,7 @@ impl App for HeapDefence {
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        Self {
-            game: Game::new(),
-            state: State::Ready,
-            stepped: with.now,
-            // With no card there is still a game. It is only said when there is something to keep.
-            best: best::read(with.files).unwrap_or(0),
-            trouble: None,
-        }
+        Self { game: Game::new(), state: State::Ready, stepped: with.now, best: Best::open(with.files), trouble: None }
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -158,12 +144,13 @@ impl App for HeapDefence {
                 show(&View { action: Some(Action::press(words.play)), ..view });
             }
             State::Playing => {
-                let picture = |canvas: &mut Canvas<'_>| draw(&self.game, self.best, words, canvas);
+                let picture = |canvas: &mut Canvas<'_>| draw(&self.game, self.best.with(self.game.rows), words, canvas);
                 show(&View::new(self.title(words).as_str(), Content::Drawing(&picture)));
             }
             State::Paused { selected } => self.show_list(words.paused, selected, language, show),
-            State::Over { selected, is_best } => {
-                self.show_list(if is_best { words.new_best } else { words.over }, selected, language, show);
+            State::Over { selected } => {
+                let title = if self.best.is_beaten_by(self.game.rows) { words.new_best } else { words.over };
+                self.show_list(title, selected, language, show);
             }
         }
     }
@@ -174,16 +161,17 @@ impl App for HeapDefence {
             State::Ready if is_ok => return self.go_on(with),
             State::Ready => return Change::Stay,
             State::Playing => return self.play(touch, with),
-            State::Paused { selected } | State::Over { selected, .. } if !is_ok => {
+            State::Paused { selected } | State::Over { selected } if !is_ok => {
                 *selected = step(*selected, count, touch);
                 return Change::Moved;
             }
-            State::Paused { selected } | State::Over { selected, .. } => *selected,
+            State::Paused { selected } | State::Over { selected } => *selected,
         };
         match self.entries().nth(at) {
             Some(Entry::GoOn) => self.go_on(with),
             Some(Entry::NewGame) => {
                 self.keep(with);
+                self.best.count(self.game.rows);
                 self.game = Game::new();
                 self.go_on(with)
             }
@@ -208,23 +196,25 @@ impl App for HeapDefence {
     }
 
     fn wake(&mut self, with: &mut With<'_>) -> Change {
-        // One step, however late it is, so that no box falls on somebody while the device was busy.
-        self.stepped = with.now;
+        // One step, however late it is, so that no box falls on somebody while the device was busy. Less than a
+        // step is made up for, or the game would be slower than it says.
+        let due = self.stepped.wrapping_add(PACE);
+        self.stepped = if with.now.wrapping_sub(due) < PACE { due } else { with.now };
         match self.game.step(with.random) {
             Happened::Nothing => Change::Progress,
             Happened::FullRow => Change::Felt,
             Happened::Hit => {
-                let before = self.best;
                 self.keep(with);
-                self.state = State::Over { selected: 0, is_best: self.best > before && self.best == self.game.rows };
+                self.state = State::Over { selected: 0 };
                 Change::Opened
             }
         }
     }
 
-    fn pause(&mut self, _with: &mut With<'_>) {
+    fn pause(&mut self, with: &mut With<'_>) {
         if self.is_playing() {
             self.state = State::Paused { selected: 0 };
+            self.keep(with);
         }
     }
 
@@ -268,4 +258,4 @@ const GAME: &[Step] = &[
 ];
 /// Until the first row is full, and then until a box falls on who stands there.
 const ROW: &[Step] =
-    &[OK, Step::Wait(28_000), RIGHT, BOX, RIGHT, UP, LEFT, Step::Wait(22_000), LEFT, Step::Wait(ALONE), UP];
+    &[OK, Step::Wait(27_000), RIGHT, BOX, RIGHT, UP, LEFT, Step::Wait(22_000), LEFT, Step::Wait(ALONE), UP];

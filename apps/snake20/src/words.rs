@@ -19,6 +19,9 @@ pub struct Words {
     pub done: &'static str,
     pub time: &'static str,
     pub not_saved: &'static str,
+    /// Why, when the card has one that was not seen here, and what OK does then.
+    pub other_game: &'static str,
+    pub replace: &'static str,
     /// Between a whole number and the rest of it.
     pub point: char,
 }
@@ -39,6 +42,8 @@ pub const WORDS: Both<Words> = Both {
         done: "Done",
         time: "Time",
         not_saved: "Not saved",
+        other_game: "Another game",
+        replace: "Replace it",
         point: '.',
     },
     portuguese: Words {
@@ -56,6 +61,8 @@ pub const WORDS: Both<Words> = Both {
         done: "Feito",
         time: "Tempo",
         not_saved: "Não salvo",
+        other_game: "Há outro jogo",
+        replace: "Substituir",
         point: ',',
     },
 };

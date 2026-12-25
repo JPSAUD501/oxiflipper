@@ -20,6 +20,27 @@ fn a_best_that_was_not_saved_is_saved_once_there_is_a_card() {
     }
 }
 
+/// What stands beside the field for the shots is as at the start again.
+#[test]
+fn a_held_ok_reloads() {
+    let mut stage = Stage::<Zombiez>::new(Slot::new(Card::In(&[])), Language::English, Turn::Landscape);
+    let shots = |stage: &Stage<Zombiez>| {
+        let frame = stage.draw();
+        (98..128).flat_map(|x| (30..64).map(move |y| (x, y))).filter(|(x, y)| frame.is_dark(*x, *y)).collect::<Vec<_>>()
+    };
+    stage.press(Key::Ok);
+    let full = shots(&stage);
+    for _ in 0..12 {
+        stage.tap(Key::Ok);
+    }
+    let none = shots(&stage);
+    assert_ne!(none, full);
+    stage.tap(Key::Ok);
+    assert_eq!(shots(&stage), none);
+    stage.hold(Key::Ok, 400);
+    assert_eq!(shots(&stage), full);
+}
+
 /// The key comes up while the game stands, so nothing says that it did.
 #[test]
 fn a_key_from_before_a_pause_is_no_longer_down() {

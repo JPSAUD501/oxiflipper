@@ -3,13 +3,19 @@
 use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, LINE, Line, Weight, drawing};
 
 use crate::{
-    game::{Game, LIVES, PERSON, Place, SHOTS, WALL},
+    game::{Game, LIVES, PERSON, Place, SHOTS, START, WALL},
     words::Words,
 };
 
 /// How much of the display the field takes, from the person to the zombies. What counts has the rest, so no zombie
 /// walks behind it.
-pub const END: i32 = 98;
+const LONG: i32 = 96;
+
+/// Where on the display this is. The way to the wall is as long as in Momentum, where it has the whole display, and here
+/// it is only drawn shorter.
+const fn shown(along: i32) -> i32 {
+    if along <= WALL { along } else { WALL + (along - WALL) * (LONG - 2 - WALL) / (START - WALL) }
+}
 
 /// From the side, on its way to the left.
 pub const ZOMBIE: Drawing = drawing!(
@@ -89,11 +95,11 @@ const SHOT: Drawing = drawing!(".###." "#####" "#####" "#####" ".###.");
 pub fn draw(game: &Game, words: &Words, canvas: &mut Canvas<'_>) {
     let mut area = canvas.area();
     if canvas.is_portrait() {
-        let field = area.take_bottom(END);
+        let field = area.take_bottom(LONG);
         draw_field(game, &mut canvas.part(field));
         draw_tall_counts(game, words, &mut canvas.part(area));
     } else {
-        let field = area.take_left(END);
+        let field = area.take_left(LONG);
         draw_field(game, &mut canvas.part(field));
         draw_wide_counts(game, words, &mut canvas.part(area));
     }
@@ -122,6 +128,7 @@ fn draw_field(game: &Game, canvas: &mut Canvas<'_>) {
     }
     for Place { along, across } in game.zombies.into_iter().flatten() {
         let is_stepping = along % 4 < 2;
+        let along = shown(along);
         if is_tall {
             canvas.draw(if is_stepping { &STEPPING_DOWN } else { &COMING }, across, height - along - 8);
         } else {
@@ -129,6 +136,7 @@ fn draw_field(game: &Game, canvas: &mut Canvas<'_>) {
         }
     }
     for Place { along, across } in game.shots.into_iter().flatten() {
+        let along = shown(along);
         let (x, y) = if is_tall { (across, height - 1 - along) } else { (along, across) };
         canvas.draw(&SHOT, x - 2, y - 2);
     }

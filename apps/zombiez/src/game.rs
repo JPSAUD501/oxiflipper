@@ -8,8 +8,10 @@ pub const PACE: u32 = 45;
 /// How many shots there are before the person has to reload.
 pub const SHOTS: usize = 10;
 pub const LIVES: u16 = 20;
-/// Where a zombie is at the wall.
+/// Where a zombie is at the wall, where it comes, and where a shot is gone.
 pub const WALL: i32 = 16;
+pub const START: i32 = 126;
+pub const END: i32 = 128;
 /// Where the person stands along the field.
 pub const PERSON: i32 = 8;
 /// How much a zombie takes across the field.
@@ -44,6 +46,8 @@ pub struct Game {
     wants_shot: bool,
     /// Which way the person goes, and for how many steps.
     held: Option<(i32, u8)>,
+    /// How many keys are down for each way. The last one counts, and the other way goes on once that one is up.
+    down: [u8; 2],
     is_even: bool,
 }
 
@@ -59,6 +63,7 @@ impl Game {
             zombies: [None; 3],
             wants_shot: false,
             held: None,
+            down: [0; 2],
             is_even: false,
         }
     }
@@ -80,26 +85,29 @@ impl Game {
 
     /// One dot at once, to aim, and then on for as long as the key is down.
     pub fn go(&mut self, way: i32) {
+        self.down[side(way)] += 1;
         self.held = Some((way, 0));
         self.shift(way);
     }
 
     pub fn stop(&mut self, way: i32) {
-        self.held = self.held.filter(|(held, _)| *held != way);
+        self.down[side(way)] = self.down[side(way)].saturating_sub(1);
+        if self.down[side(way)] == 0 && self.held.is_some_and(|(held, _)| held == way) {
+            self.held = (self.down[side(-way)] > 0).then_some((-way, HELD));
+        }
     }
 
     /// No key is down any more.
     pub const fn let_go(&mut self) {
-        (self.held, self.wants_shot) = (None, false);
+        (self.held, self.down, self.wants_shot) = (None, [0; 2], false);
     }
 
     fn shift(&mut self, by: i32) {
         self.person = (self.person + by).clamp(NEAR, FAR);
     }
 
-    /// `end` is how long the field is, and `chance` says where across it a new zombie comes. Says whether one got to
-    /// the wall.
-    pub fn step(&mut self, end: i32, chance: impl FnMut() -> i32) -> bool {
+    /// `chance` says where across the field a new zombie comes. Says whether one got to the wall.
+    pub fn step(&mut self, chance: impl FnMut() -> i32) -> bool {
         self.is_even = !self.is_even;
         if let Some((way, steps)) = &mut self.held {
             *steps = steps.saturating_add(1);
@@ -108,18 +116,18 @@ impl Game {
                 self.shift(by);
             }
         }
-        self.advance(end, self.is_even, chance)
+        self.advance(self.is_even, chance)
     }
 
     /// Every shot in the air makes the zombies faster, because they go on once for each of them. In Momentum they stand
     /// still while there is none, so nobody ever had to do anything. Here they go on as with one.
-    fn advance(&mut self, end: i32, is_even: bool, mut chance: impl FnMut() -> i32) -> bool {
+    fn advance(&mut self, is_even: bool, mut chance: impl FnMut() -> i32) -> bool {
         if core::mem::take(&mut self.wants_shot) && !self.is_empty() {
             self.shots[self.used] = Some(Place { along: PERSON, across: self.person });
             self.used += 1;
         }
         for zombie in &mut self.zombies {
-            zombie.get_or_insert_with(|| Place { along: end - 2, across: chance() });
+            zombie.get_or_insert_with(|| Place { along: START, across: chance() });
         }
         let lives = (self.lives, self.is_over);
         if self.shots.iter().all(Option::is_none) {
@@ -129,7 +137,7 @@ impl Game {
             if let Some(Place { along, across }) = self.shots[at] {
                 let shot = Place { along: along + 2, across };
                 self.approach(Some(shot), is_even);
-                self.shots[at] = (shot.along < end).then_some(shot);
+                self.shots[at] = (shot.along < END).then_some(shot);
             }
         }
         lives != (self.lives, self.is_over)
@@ -154,6 +162,10 @@ impl Game {
 
 fn is_hit(zombie: Place, shot: Place) -> bool {
     (shot.along - zombie.along).abs() <= 2 && (-4..=6).contains(&(shot.across - zombie.across))
+}
+
+fn side(way: i32) -> usize {
+    usize::from(way > 0)
 }
 
 /// Where across the field a new zombie may come, so that all of it is inside. In Momentum some have their feet outside.
