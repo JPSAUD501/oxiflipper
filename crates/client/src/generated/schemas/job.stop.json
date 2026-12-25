@@ -101,9 +101,15 @@
               "LINK_LOST",
               "REGION",
               "FAILED",
-              "EXISTS"
+              "EXISTS",
+              "CARD_NOT_READ",
+              "CARD_LOCKED",
+              "CARD_BLOCKED",
+              "FOLDER_FULL",
+              "PROTECTED",
+              "DAMAGED"
             ],
-            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device. TOO_LONG: It took longer than it may. LINK_LOST: The connection ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already."
+            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device. TOO_LONG: It took longer than it may. LINK_LOST: The connection ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already. CARD_NOT_READ: There is an SD card, and it cannot be read. CARD_LOCKED: The SD card only lets itself be read. CARD_BLOCKED: The file OXIFLIP.LOG in the root of the SD card is not ours. Nothing can be saved until it is deleted. FOLDER_FULL: The folder takes no more names. PROTECTED: The file says that it is only for reading. DAMAGED: What the SD card says about this file makes no sense."
           },
           "retry": {
             "type": "string",

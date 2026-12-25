@@ -90,7 +90,7 @@ pub const TOOLS: [(&str, &str); 11] = [
 ];
 
 /// Why something was not done, and what a person or a model reads about it.
-pub const PROBLEMS: [(&str, &str); 18] = [
+pub const PROBLEMS: [(&str, &str); 24] = [
     ("UNSUPPORTED", "This device does not know the operation, or cannot do it yet."),
     ("NOT_PAIRED", "Nobody paired this program. Ask with \"pair\"."),
     ("REFUSED", "The person said no. Do not ask again, unless the person says so."),
@@ -112,4 +112,13 @@ pub const PROBLEMS: [(&str, &str); 18] = [
     ("REGION", "It is not allowed where the device is."),
     ("FAILED", "It did not work."),
     ("EXISTS", "There is something with that name already."),
+    ("CARD_NOT_READ", "There is an SD card, and it cannot be read."),
+    ("CARD_LOCKED", "The SD card only lets itself be read."),
+    (
+        "CARD_BLOCKED",
+        "The file OXIFLIP.LOG in the root of the SD card is not ours. Nothing can be saved until it is deleted.",
+    ),
+    ("FOLDER_FULL", "The folder takes no more names."),
+    ("PROTECTED", "The file says that it is only for reading."),
+    ("DAMAGED", "What the SD card says about this file makes no sense."),
 ];

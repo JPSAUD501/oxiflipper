@@ -2231,6 +2231,18 @@ pub mod oxi {
         Failed = 17,
         /// There is something with that name already.
         Exists = 18,
+        /// There is an SD card, and it cannot be read.
+        CardNotRead = 19,
+        /// The SD card only lets itself be read.
+        CardLocked = 20,
+        /// The file OXIFLIP.LOG in the root of the SD card is not ours. Nothing can be saved until it is deleted.
+        CardBlocked = 21,
+        /// The folder takes no more names.
+        FolderFull = 22,
+        /// The file says that it is only for reading.
+        Protected = 23,
+        /// What the SD card says about this file makes no sense.
+        Damaged = 24,
     }
 
     impl TryFrom<Value<'_>> for ProblemCode {
@@ -2257,6 +2269,12 @@ pub mod oxi {
                 16 => Self::Region,
                 17 => Self::Failed,
                 18 => Self::Exists,
+                19 => Self::CardNotRead,
+                20 => Self::CardLocked,
+                21 => Self::CardBlocked,
+                22 => Self::FolderFull,
+                23 => Self::Protected,
+                24 => Self::Damaged,
                 _ => return Err(Broken::Value),
             })
         }

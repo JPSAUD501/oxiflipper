@@ -603,6 +603,18 @@ pub mod problem {
         Failed = 17,
         /// There is something with that name already.
         Exists = 18,
+        /// There is an SD card, and it cannot be read.
+        CardNotRead = 19,
+        /// The SD card only lets itself be read.
+        CardLocked = 20,
+        /// The file OXIFLIP.LOG in the root of the SD card is not ours. Nothing can be saved until it is deleted.
+        CardBlocked = 21,
+        /// The folder takes no more names.
+        FolderFull = 22,
+        /// The file says that it is only for reading.
+        Protected = 23,
+        /// What the SD card says about this file makes no sense.
+        Damaged = 24,
     }
     impl Code {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -630,6 +642,12 @@ pub mod problem {
                 Self::Region => "REGION",
                 Self::Failed => "FAILED",
                 Self::Exists => "EXISTS",
+                Self::CardNotRead => "CARD_NOT_READ",
+                Self::CardLocked => "CARD_LOCKED",
+                Self::CardBlocked => "CARD_BLOCKED",
+                Self::FolderFull => "FOLDER_FULL",
+                Self::Protected => "PROTECTED",
+                Self::Damaged => "DAMAGED",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -654,6 +672,12 @@ pub mod problem {
                 "REGION" => Some(Self::Region),
                 "FAILED" => Some(Self::Failed),
                 "EXISTS" => Some(Self::Exists),
+                "CARD_NOT_READ" => Some(Self::CardNotRead),
+                "CARD_LOCKED" => Some(Self::CardLocked),
+                "CARD_BLOCKED" => Some(Self::CardBlocked),
+                "FOLDER_FULL" => Some(Self::FolderFull),
+                "PROTECTED" => Some(Self::Protected),
+                "DAMAGED" => Some(Self::Damaged),
                 _ => None,
             }
         }
