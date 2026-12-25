@@ -12,8 +12,10 @@ pub type View = BTreeMap<String, Option<Vec<u8>>>;
 
 pub struct Look {
     pub view: View,
+    /// How many bytes a cluster has.
+    pub cluster: usize,
     /// Clusters that are in use and that no file has.
-    pub lost: usize,
+    pub lost: Vec<u32>,
     /// The copies of the table are the same.
     pub copies_match: bool,
     /// What every system skips: parts of a name without a file, and clusters past the size of one.
@@ -71,7 +73,8 @@ fn look_at_all(image: &Image) -> Result<Look, String> {
     let boot = image.get(at);
     check!(u16_at(&boot, 510) == 0xaa55 && is_boot(&boot), "no file system");
     let read = |from: u32, count: u32| (from..from + count).flat_map(|n| image.get(n)).collect::<Vec<u8>>();
-    let look = Look { view: View::new(), lost: 0, copies_match: true, leftovers: 0, label: String::new() };
+    let look =
+        Look { view: View::new(), cluster: 0, lost: vec![], copies_match: true, leftovers: 0, label: String::new() };
     let mut reader = Reader {
         image,
         is_exfat: false,
@@ -89,6 +92,7 @@ fn look_at_all(image: &Image) -> Result<Look, String> {
         reader.is_exfat = true;
         reader.bits = 32;
         reader.cluster = 512 << boot[109];
+        reader.look.cluster = reader.cluster;
         reader.heap = at + u32_at(&boot, 88);
         reader.clusters = u32_at(&boot, 92);
         reader.table = read(at + u32_at(&boot, 80), u32_at(&boot, 84));
@@ -97,7 +101,7 @@ fn look_at_all(image: &Image) -> Result<Look, String> {
         for n in 0..reader.clusters {
             let used = reader.bitmap[n as usize / 8] >> (n % 8) & 1 == 1;
             check!(used || !reader.seen.contains(&(n + 2)), "cluster {} is in use and marked as free", n + 2);
-            reader.look.lost += usize::from(used && !reader.seen.contains(&(n + 2)));
+            reader.look.lost.extend((used && !reader.seen.contains(&(n + 2))).then_some(n + 2));
         }
         return Ok(reader.look);
     }
@@ -106,6 +110,7 @@ fn look_at_all(image: &Image) -> Result<Look, String> {
     let total = if u16_at(&boot, 19) > 0 { u16_at(&boot, 19) } else { u32_at(&boot, 32) };
     let root = reserved + tables * length;
     reader.cluster = 512 * usize::from(boot[13]);
+    reader.look.cluster = reader.cluster;
     reader.heap = at + root + entries / 16;
     reader.clusters = (total - root - entries / 16) / u32::from(boot[13]);
     reader.bits = if entries == 0 {
@@ -122,7 +127,7 @@ fn look_at_all(image: &Image) -> Result<Look, String> {
     let root = if entries == 0 { reader.chain(u32_at(&boot, 44), None, false)? } else { read(at + root, entries / 16) };
     reader.fat_folder("", &root, 0, 0)?;
     let used = (2..reader.clusters + 2).filter(|&n| reader.next(n) != 0);
-    reader.look.lost = used.filter(|n| !reader.seen.contains(n)).count();
+    reader.look.lost = used.filter(|n| !reader.seen.contains(n)).collect();
     if entries == 0 {
         let count = u32_at(&image.get(at + 1), 488);
         let free = (2..reader.clusters + 2).filter(|&n| reader.next(n) == 0).count();

@@ -30,7 +30,7 @@ pub struct Storage<B> {
     pub(crate) freeing: Freeing,
     /// How many clusters are free, once someone counted them.
     pub(crate) free: Option<u32>,
-    /// The card itself has a count of what is free, and it still holds.
+    /// The card itself can have a count of what is free, which has to go before the next change.
     is_counted: bool,
     /// Where to look for free clusters first.
     pub(crate) near: u32,
@@ -38,7 +38,7 @@ pub struct Storage<B> {
     pub(crate) is_full: bool,
     /// The block where a plan waits, or why the card has no file for it. While there is one, nobody sees that file.
     pub(crate) note: Result<u32, Error>,
-    /// Moves on with every change, so that an open file knows when to look again.
+    /// Moves on when a change is done or given up, so that an open file knows when to look again.
     pub(crate) changes: u32,
     /// The name of the entry that was read last.
     pub(crate) name: [u16; names::LONGEST_NAME + 1],
@@ -167,13 +167,19 @@ impl<B: Blocks> Storage<B> {
     async fn find_note(&mut self, shape: &Shape) -> Result<(), Error> {
         let Some(found) = self.find(shape, Folder::root(shape), PLAN).await? else { return Ok(()) };
         // Something else can have its name, and that is a file like any other.
-        self.note = Err(Error::Exists);
-        match found.chain(shape) {
-            Ok(chain) if chain.first > 0 && found.size() == BLOCK as u64 && !found.is_folder() => {
-                self.recall(shape, shape.block_of(chain.first)).await
-            }
-            _ => Ok(()),
+        self.note = Err(Error::NoLog);
+        let chain = found.chain(shape).unwrap_or(Chain::NONE);
+        if chain.first == 0 || found.size() != BLOCK as u64 || found.is_folder() {
+            return Ok(());
         }
+        let result = self.recall(shape, shape.block_of(chain.first)).await;
+        if result == Err(Error::Damaged) {
+            // What cannot be read cannot be completed, but the rest of the card can still be used.
+            self.plan.clear();
+            self.note = Err(Error::NoLog);
+            return Ok(());
+        }
+        result
     }
 
     /// The bitmap and the large letters of exFAT, which are files without a name in the root.
@@ -283,8 +289,9 @@ impl<B: Blocks> Storage<B> {
             && !self.is_counted
             && shape.count_at.is_some()
         {
-            self.write_count(&shape, free).await?;
+            // This comes first, because a call can be dropped when the count is on the card already.
             self.is_counted = true;
+            self.write_count(&shape, free).await?;
         }
         Ok(())
     }
@@ -313,7 +320,8 @@ impl<B: Blocks> Storage<B> {
             match self.make_note(&shape).await {
                 // A card that is full, or that has something else with that name, still has to let a person delete it.
                 // [`Storage::decide`] refuses what cannot go on without the file.
-                Err(error @ (Error::Full | Error::FolderFull | Error::Exists)) => self.note = Err(error),
+                Err(error @ (Error::Full | Error::FolderFull)) => self.note = Err(error),
+                Err(Error::Exists) => self.note = Err(Error::NoLog),
                 result => result?,
             }
             self.settle().await?;
@@ -507,8 +515,6 @@ impl<B: Blocks> Storage<B> {
         let found = self.find(shape, from_folder, from_name).await?.ok_or(Error::NotFound)?;
         let mut folder = self.folder(shape, to_folder, Some(found.span)).await?;
         let chain = found.chain(shape)?;
-        // Halfway, two names lead to the same clusters, and whoever deletes one hurts the other.
-        self.plan.stands_together();
         let mut over = None;
         if replaces {
             over = self.find(shape, folder, name).await?.filter(|over| over.span != found.span);
@@ -521,12 +527,15 @@ impl<B: Blocks> Storage<B> {
                 return Err(Error::Protected);
             }
             self.plan_place(&over.span, chain, found.size(), found.valid(), true).await?;
+            // From here on, two names lead to the same clusters, and whoever deletes one hurts the other.
+            self.plan.turns_here();
             self.plan_erase(&found.span).await?;
             return self.decide(over.leaves(shape));
         }
         let (span, short) = self.make_room(shape, &mut folder, name, Some(&found)).await?;
         let sum = self.name_sum(shape, name).await?;
         self.plan_set(&span, &NewSet::new(shape, name, found.head, found.stream, short, sum)).await?;
+        self.plan.turns_here();
         self.plan_erase(&found.span).await?;
         if found.is_folder() && !shape.is_exfat() && above_of(&folder) != above_of(&from_folder) {
             let block = shape.block_of(Folder::of(&found, shape)?.chain.first);

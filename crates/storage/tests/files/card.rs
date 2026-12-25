@@ -42,6 +42,8 @@ pub struct Inside {
     pub image: Image,
     /// How many more blocks it writes before something goes wrong.
     pub left: Option<(usize, Fault)>,
+    /// A block that it can no longer read or write.
+    pub broken: Option<u32>,
 }
 
 /// Several can hold the same card, as the one who tests and the one who is tested.
@@ -50,7 +52,7 @@ pub struct Ram(pub Rc<RefCell<Inside>>);
 
 impl Ram {
     pub fn new(image: Image) -> Self {
-        Self(Rc::new(RefCell::new(Inside { image, left: None })))
+        Self(Rc::new(RefCell::new(Inside { image, left: None, broken: None })))
     }
 
     pub fn image(&self) -> Image {
@@ -66,6 +68,11 @@ impl Ram {
         self.0.borrow().left.map_or(0, |(left, _)| usize::MAX - left)
     }
 
+    /// Something went wrong since [`Ram::fail_after`].
+    pub fn has_failed(&self) -> bool {
+        self.0.borrow().left.is_some_and(|(left, _)| left == 0)
+    }
+
     pub fn heal(&self) {
         self.0.borrow_mut().left = None;
     }
@@ -73,6 +80,9 @@ impl Ram {
     fn put(&self, number: u32, block: &Block) -> Result<(), Fault> {
         let mut inside = self.0.borrow_mut();
         assert!(number < inside.image.count, "block {number} is past the end");
+        if inside.broken == Some(number) {
+            return Err(Fault::Damaged);
+        }
         if let Some((left, fault)) = &mut inside.left {
             *left = left.checked_sub(1).ok_or(*fault)?;
         }
@@ -103,6 +113,9 @@ impl Blocks for Ram {
                 return Err(Fault::Gone);
             }
             assert!(number < inside.image.count, "block {number} is past the end");
+            if inside.broken == Some(number) {
+                return Err(Fault::Damaged);
+            }
             *block = inside.image.get(number);
         }
         Pause(false).await;

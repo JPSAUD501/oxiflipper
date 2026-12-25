@@ -544,7 +544,7 @@ impl<B: Blocks> Storage<B> {
         let (second, at) = span.place(1).ok_or(Error::Corrupt)?;
         if second != block {
             // The sum in the first block is about both, and a file with a wrong one is not there.
-            self.plan.stands_together();
+            self.plan.turns_here();
         }
         self.plan.write(second, at + 1, &stream[1..])
     }

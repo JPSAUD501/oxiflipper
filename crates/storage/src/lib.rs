@@ -10,9 +10,9 @@
 //! [`Storage::unmount`].
 //!
 //! When the power goes, or the card is pulled out or mounted again without that, it is the same for the files, but
-//! clusters that were being taken or freed can stay marked as in use, which costs space. This takes a hidden file in
-//! the root. On a card that is too full for it, or that has something else with its name, what would need it is refused,
-//! and that is mostly giving a file another name.
+//! clusters that were being taken or freed can stay marked as in use, which costs space. For a few changes, mostly
+//! giving a file another name, this takes a hidden file in the root. On a card that is too full for it, or that has
+//! something else with its name, those are refused.
 //!
 //! A path has its folders separated by `/`, and starts at the root of the card.
 
@@ -60,9 +60,12 @@ pub enum Error {
     FolderFull,
     BadName,
     NotFound,
-    /// Something has that name already. A change in any folder can also get this when something in the root has the name
-    /// of the hidden file, `OXIFLIP.LOG`. A person sees that one, and can delete it.
+    /// Something has that name already.
     Exists,
+    /// The change needs the hidden file, and the `OXIFLIP.LOG` in the root is not one that it can use: someone else put
+    /// it there, or the card no longer reads or writes its block. It then shows like any other file. No file can be
+    /// saved under that name, but it can always be deleted, and then this works again.
+    NoLog,
     NotAFolder,
     IsAFolder,
     NotEmpty,

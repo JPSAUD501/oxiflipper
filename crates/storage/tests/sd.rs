@@ -73,6 +73,10 @@ struct Fake {
     busy: u32,
     /// And how long it takes to stop a long read.
     stops_for: u32,
+    /// How long it still looks for a block that someone wants to read. That can be 100 ms.
+    finds_in: u32,
+    /// Until it has sent a single block, it hears no command. The specification does not say what a card does with one.
+    is_deaf: bool,
     /// It goes on where it was after it was let go in the middle of something. Others forget what that was, and the
     /// specification allows both, because nobody may do it.
     remembers: bool,
@@ -113,6 +117,8 @@ impl Fake {
             answer: VecDeque::new(),
             busy: 0,
             stops_for: 0,
+            finds_in: 0,
+            is_deaf: false,
             remembers: false,
             reads: 0,
             writes: 0,
@@ -136,6 +142,11 @@ impl Fake {
         }
     }
 
+    fn pass(&mut self, micros: u32) {
+        self.busy = self.busy.saturating_sub(micros);
+        self.finds_in = self.finds_in.saturating_sub(micros);
+    }
+
     /// One byte in each direction, at the same time.
     fn exchange(&mut self, byte: u8) -> u8 {
         self.bytes += 1;
@@ -147,7 +158,14 @@ impl Fake {
             assert_eq!(byte, 0xff, "it got something while it was busy");
             return 0;
         }
-        let out = self.answer.pop_front().unwrap_or(0xff);
+        let is_sending = matches!(self.now, Now::Reading { is_many: false, .. }) && !self.answer.is_empty();
+        // What is left to send is the mark, the block and its sum.
+        let is_looking = self.finds_in > 0 && self.answer.len() == BLOCK + 3;
+        self.finds_in -= u32::from(is_looking);
+        let out = if is_looking { 0xff } else { self.answer.pop_front().unwrap_or(0xff) };
+        if is_sending && self.is_deaf {
+            return out;
+        }
         if let Now::Reading { at, is_many: true } = self.now
             && self.answer.is_empty()
         {
@@ -359,7 +377,7 @@ impl Slot for Socket {
     async fn wait(&mut self, micros: u32) {
         Pause(false).await;
         let mut fake = self.0.borrow_mut();
-        fake.busy = fake.busy.saturating_sub(micros);
+        fake.pass(micros);
     }
 }
 
@@ -385,8 +403,9 @@ impl Line for Selected {
         Ok(())
     }
 
-    async fn wait(&mut self, _: u32) {
+    async fn wait(&mut self, micros: u32) {
         Pause(false).await;
+        self.fake.borrow_mut().pass(micros);
     }
 
     async fn step_aside(&mut self, micros: u32) {
@@ -395,7 +414,7 @@ impl Line for Selected {
         Pause(false).await;
         let mut fake = self.fake.borrow_mut();
         fake.shared += 1;
-        fake.busy = fake.busy.saturating_sub(micros);
+        fake.pass(micros);
     }
 }
 
@@ -570,6 +589,28 @@ fn a_dropped_read_of_zeros_is_not_waited_for() {
         }
         // Only in the command that stops it can nobody tell.
         assert!(waits.iter().filter(|&&waits| waits > 0).count() <= 1, "{count} blocks: {waits:?}");
+    }
+}
+
+#[test]
+fn a_read_can_be_dropped_while_the_card_looks_for_the_block() {
+    for (is_deaf, remembers) in [(false, false), (false, true), (true, true)] {
+        for polls in (1..).step_by(13) {
+            let (socket, mut card) = started(Kind::Large);
+            run(card.write(20, &blocks(5, 2))).unwrap();
+            {
+                let mut fake = socket.0.borrow_mut();
+                (fake.remembers, fake.is_deaf, fake.finds_in) = (remembers, is_deaf, 100_000);
+            }
+            let mut into = [[0; BLOCK]];
+            if run_for(polls, card.read(20, &mut into)).is_some() {
+                assert!(into == blocks(5, 1)[..]);
+                break;
+            }
+            let result = run(card.read(21, &mut into));
+            assert_eq!(result, Ok(()), "deaf {is_deaf}, remembers {remembers}, {polls}");
+            assert!(into[0] == blocks(5, 2)[1], "deaf {is_deaf}, remembers {remembers}, {polls}");
+        }
     }
 }
 

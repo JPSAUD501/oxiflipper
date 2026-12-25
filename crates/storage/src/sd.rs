@@ -412,13 +412,24 @@ impl<S: Slot> Card<S> {
     async fn ready(&mut self) -> Result<Started, Fault> {
         let started = self.started.ok_or(Fault::Gone)?;
         let Some(unfinished) = self.unfinished else { return Ok(started) };
-        let cleared = self.clear(Pace::Fast, unfinished).await.is_ok();
-        // The first answer can be about what was cut short.
-        let answers = cleared && (self.status().await.is_ok() || self.status().await.is_ok());
-        self.unfinished = None;
-        if answers {
-            return Ok(started);
+        let mut waited = 0;
+        loop {
+            let cleared = self.clear(Pace::Fast, unfinished).await.is_ok();
+            // The first answer can be about what was cut short.
+            if cleared && (self.status().await.is_ok() || self.status().await.is_ok()) {
+                self.unfinished = None;
+                return Ok(started);
+            }
+            // A card can still be looking for the block that nobody wants anymore, and it may hear nothing until it
+            // sent that.
+            const STEP: u32 = 10_000;
+            if unfinished != Unfinished::Read || waited >= READ_LIMIT {
+                break;
+            }
+            self.slot.wait(STEP).await;
+            waited += STEP;
         }
+        self.unfinished = None;
         // Only a card that lost its power has to start again. It may be another one, or have been in another device,
         // so what we know of its files no longer counts, and starting it is for who mounts it.
         self.started = None;

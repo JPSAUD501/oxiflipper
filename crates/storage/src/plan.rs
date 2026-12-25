@@ -7,21 +7,28 @@
 //! is made. From there [`Storage::settle`] carries it out, and what keeps it is the storage, not the call. So a call
 //! that is dropped leaves either nothing that anyone can see, or a plan that the next call completes.
 //!
-//! For when the power goes, a plan of more than one block is first written to a block of its own, in a hidden file
-//! of the root. The next mount finds it there. A card that is full can have no room for that file. Then a plan is
-//! carried out only if it is right after each of its blocks, which most are, because the block that makes the others
-//! count goes last, and the one that they count by goes first.
+//! When the power goes, most plans can stop after any of their blocks, because the one that makes the others count
+//! goes last, and the one that they count by goes first. The card then has what it had or what it was to get, and at
+//! most something over that every system skips.
+//!
+//! A few are wrong from one block on until the last one, as when a file has its new name and still the old one. Such
+//! a plan is first written to a block of its own, in a hidden file of the root, where the next mount finds it. It
+//! completes the plan only if that one block, the turn, was written. Before it, the plan changed nothing for anyone,
+//! so another device may have used its clusters for something else, or deleted the folder that it is about. After it,
+//! they are in use by the change itself. A card that is full can have no room for the hidden file, and then such a
+//! plan is refused.
 
 use crate::{
     Error, Storage,
-    blocks::{BLOCK, Block, Blocks},
+    blocks::{BLOCK, Block, Blocks, Fault},
     entry::ENTRY,
     shape::{Chain, Shape, long, word},
     table::{Freeing, Loose},
 };
 
 const MARK: &[u8; 4] = b"OXI1";
-/// The mark, the sum of the rest, the serial of the card, where the writes end, and how many blocks they change.
+/// The mark, the sum of the rest, the serial of the card, where the writes end, how many blocks they change, and
+/// which of those is the turn.
 const HEAD: usize = 16;
 /// The block, the place in it and the length that each write starts with.
 const WRITE: usize = 7;
@@ -36,9 +43,10 @@ const LIMIT: usize = BLOCK - 8 * BLOCKS;
 pub(crate) struct Plan {
     block: Block,
     end: usize,
+    /// How many blocks it writes. The same one can come twice: before the turn, and again after it.
     blocks: usize,
-    /// Halfway it would be wrong, and not only leave something over that every system skips.
-    is_one: bool,
+    /// The number of the block from which on it is wrong until the last one. Most plans have none.
+    turn: Option<usize>,
     stage: Stage,
 }
 
@@ -64,17 +72,18 @@ struct Write {
 
 impl Plan {
     pub const fn new() -> Self {
-        Self { block: [0; BLOCK], end: HEAD, blocks: 0, is_one: false, stage: Stage::Open }
+        Self { block: [0; BLOCK], end: HEAD, blocks: 0, turn: None, stage: Stage::Open }
     }
 
     pub fn clear(&mut self) {
         self.block.fill(0);
-        (self.end, self.blocks, self.is_one, self.stage) = (HEAD, 0, false, Stage::Open);
+        (self.end, self.blocks, self.turn, self.stage) = (HEAD, 0, None, Stage::Open);
     }
 
-    /// Says that its blocks are only right together.
-    pub fn stands_together(&mut self) {
-        self.is_one = true;
+    /// Says that the block that was added last is the one that makes the change, and that what comes after it has to
+    /// follow. The first one that says so is the turn.
+    pub fn turns_here(&mut self) {
+        self.turn = self.turn.or(self.blocks.checked_sub(1));
     }
 
     fn at(&self, start: usize) -> Option<Write> {
@@ -93,7 +102,8 @@ impl Plan {
         })
     }
 
-    /// Room for some bytes of a block. The writes of a block stay together, so that it is written once.
+    /// Room for some bytes of a block. Its writes stay together, so that it is written once, but nothing that comes
+    /// after the turn is done before it.
     pub fn room(&mut self, block: u32, at: usize, length: usize) -> Result<&mut [u8], Error> {
         self.add(block, at as u16, length)
     }
@@ -105,12 +115,13 @@ impl Plan {
 
     fn add(&mut self, block: u32, at: u16, length: usize) -> Result<&mut [u8], Error> {
         let size = WRITE + length;
-        let (mut place, mut next) = (None, HEAD);
+        let (mut place, mut next, mut number) = (None, HEAD, 0);
         while let Some(write) = self.at(next) {
-            next = write.end;
-            if write.block == block {
+            next = self.end_of(next);
+            if write.block == block && self.turn.is_none_or(|turn| number >= turn) {
                 place = Some(next);
             }
+            number += 1;
         }
         self.blocks += usize::from(place.is_none());
         let place = place.unwrap_or(self.end);
@@ -132,29 +143,52 @@ impl Plan {
         Ok(())
     }
 
-    /// Changes one block as the plan says, from the write at `start`. Gives where the next block starts.
-    fn change(&self, mut start: usize, here: &mut Block) -> usize {
-        let first = self.at(start).map(|write| write.block);
-        while let Some(write) = self.at(start).filter(|write| Some(write.block) == first) {
-            for (n, &byte) in self.block[write.start..write.end].iter().enumerate() {
+    /// Where the writes to one block end that begin at `start`.
+    fn end_of(&self, start: usize) -> usize {
+        let (first, mut end) = (self.at(start).map(|write| write.block), start);
+        while let Some(write) = self.at(end).filter(|write| Some(write.block) == first) {
+            end = write.end;
+        }
+        end
+    }
+
+    /// Changes one block as the writes from `start` to `end` say, those that are about it.
+    fn change(&self, mut start: usize, end: usize, block: u32, here: &mut Block) {
+        while let Some(write) = self.at(start).filter(|_| start < end) {
+            for (n, &byte) in self.block[write.start..write.end].iter().enumerate().filter(|_| write.block == block) {
                 if let Some(place) = here.get_mut(write.at + n * write.apart) {
                     *place = byte;
                 }
             }
             start = write.end;
         }
-        start
+    }
+
+    /// The sum of the entries of a block that the writes from `start` to `end` touch. What a folder has next to them is
+    /// about other files, and another device can change that.
+    fn sum(&self, start: usize, end: usize, here: &Block) -> u32 {
+        let is_touched = |entry: usize| {
+            let mut next = start;
+            while let Some(write) = self.at(next).filter(|_| next < end) {
+                if (0..write.end - write.start).any(|n| (write.at + n * write.apart) / ENTRY == entry) {
+                    return true;
+                }
+                next = write.end;
+            }
+            false
+        };
+        crc32(here.iter().enumerate().filter(|(at, _)| is_touched(at / ENTRY)).map(|(_, byte)| byte))
     }
 
     fn needs_note(&self) -> bool {
-        self.blocks > 1
+        self.turn.is_some_and(|turn| turn + 1 < self.blocks)
     }
 
     fn sign(&mut self, serial: u32) {
         self.block[..4].copy_from_slice(MARK);
         self.block[8..12].copy_from_slice(&serial.to_le_bytes());
         self.block[12..14].copy_from_slice(&(self.end as u16).to_le_bytes());
-        self.block[14] = self.blocks as u8;
+        (self.block[14], self.block[15]) = (self.blocks as u8, self.turn.unwrap_or(0) as u8);
         let sum = crc32(&self.block[8..]);
         self.block[4..8].copy_from_slice(&sum.to_le_bytes());
     }
@@ -167,18 +201,18 @@ impl Plan {
             return false;
         }
         self.block = *note;
-        (self.end, self.blocks) = (end, blocks);
+        (self.end, self.blocks, self.turn) = (end, blocks, Some(note[15].into()));
         true
     }
 
-    /// The sums of a block before the change and after it.
+    /// The sums of what changes in a block, before the change and after it.
     fn sums(&mut self, number: usize) -> &mut [u8] {
         &mut self.block[BLOCK - 8 * (number + 1)..][..8]
     }
 }
 
 /// Four bits at a time: a table for eight would be 1 KB.
-pub(crate) fn crc32(bytes: &[u8]) -> u32 {
+pub(crate) fn crc32<'a>(bytes: impl IntoIterator<Item = &'a u8>) -> u32 {
     const SUMS: [u32; 16] = {
         let mut sums = [0; 16];
         let mut n = 0;
@@ -190,18 +224,17 @@ pub(crate) fn crc32(bytes: &[u8]) -> u32 {
         sums
     };
     let half = |sum: u32| sum >> 4 ^ SUMS[sum as usize & 15];
-    !bytes.iter().fold(u32::MAX, |sum, &byte| half(half(sum ^ u32::from(byte))))
+    !bytes.into_iter().fold(u32::MAX, |sum, &byte| half(half(sum ^ u32::from(byte))))
 }
 
 impl<B: Blocks> Storage<B> {
     /// The change is made. What it built now belongs to the card, and what it no longer needs is freed. When it needs
     /// the hidden file and there is none, it is not made, and the error is why there is none.
     pub(crate) fn decide(&mut self, no_longer_needed: Chain) -> Result<(), Error> {
-        if self.plan.is_one && self.plan.needs_note() {
+        if self.plan.needs_note() {
             self.note?;
         }
         self.plan.stage = Stage::Decided;
-        self.loose = Loose::NOTHING;
         self.freeing = Freeing::of(no_longer_needed);
         Ok(())
     }
@@ -212,8 +245,17 @@ impl<B: Blocks> Storage<B> {
         if self.plan.stage == Stage::Decided {
             if let Some(note) = self.note.ok().filter(|_| self.plan.needs_note()) {
                 self.sum_up(shape.serial).await?;
-                self.card.write(note, core::slice::from_ref(&self.plan.block)).await?;
+                if let Err(fault) = self.card.write(note, core::slice::from_ref(&self.plan.block)).await {
+                    if fault == Fault::Damaged {
+                        // Nothing of the change is on the card yet, so it is as if it was never made.
+                        self.plan.clear();
+                        (self.freeing, self.note) = (Freeing::NOTHING, Err(Error::NoLog));
+                        self.changes = self.changes.wrapping_add(1);
+                    }
+                    return Err(fault.into());
+                }
             }
+            self.loose = Loose::NOTHING;
             self.plan.stage = Stage::Safe;
         }
         if self.plan.stage == Stage::Safe {
@@ -225,7 +267,11 @@ impl<B: Blocks> Storage<B> {
             && let Some(note) = self.note.ok().filter(|_| self.plan.needs_note())
         {
             self.cache.forget_blocks(note, 1);
-            self.card.zero(note, 1).await?;
+            match self.card.zero(note, 1).await {
+                // What it says is done, and a mount that reads it again has nothing to do.
+                Err(Fault::Damaged) => self.note = Err(Error::NoLog),
+                result => result?,
+            }
         }
         self.plan.clear();
         self.free_all(&shape).await?;
@@ -241,9 +287,13 @@ impl<B: Blocks> Storage<B> {
         while let Some(write) = self.plan.at(next) {
             let slot = self.cache.load(&mut self.card, write.block).await?;
             let here = self.cache.change(slot);
-            let before = crc32(here);
-            next = self.plan.change(next, here);
-            let after = crc32(here);
+            // It may have been written before the turn already.
+            self.plan.change(HEAD, next, write.block, here);
+            let end = self.plan.end_of(next);
+            let before = self.plan.sum(next, end, here);
+            self.plan.change(next, end, write.block, here);
+            let after = self.plan.sum(next, end, here);
+            next = end;
             let sums = self.plan.sums(number);
             sums[..4].copy_from_slice(&before.to_le_bytes());
             sums[4..].copy_from_slice(&after.to_le_bytes());
@@ -257,15 +307,17 @@ impl<B: Blocks> Storage<B> {
         let mut next = HEAD;
         while let Some(write) = self.plan.at(next) {
             let slot = self.cache.load(&mut self.card, write.block).await?;
-            next = self.plan.change(next, self.cache.change(slot));
+            let end = self.plan.end_of(next);
+            self.plan.change(next, end, write.block, self.cache.change(slot));
+            next = end;
             self.cache.store(&mut self.card, slot, write.block).await?;
         }
         Ok(())
     }
 
-    /// Takes a block as the one of the hidden file, if that is what it is. A change that the power cut short is then
-    /// taken up, as if it was decided just now. If someone else changed one of its blocks since, the card is no longer
-    /// what the plan was made for, and only the note is left to clear.
+    /// Takes a block as the one of the hidden file, if that is what it is. A change that the power cut short after its
+    /// turn is then taken up. If it did not get there, or if someone else changed the same files since, only the note is
+    /// left to clear.
     pub(crate) async fn recall(&mut self, shape: &Shape, note: u32) -> Result<(), Error> {
         let slot = self.cache.load(&mut self.card, note).await?;
         let here = self.cache.get(slot);
@@ -276,15 +328,15 @@ impl<B: Blocks> Storage<B> {
         if !self.plan.read(here, shape.serial) {
             return Ok(());
         }
+        let turn = self.plan.turn.unwrap_or(0);
         let (mut next, mut number, mut fits) = (HEAD, 0, true);
         while let Some(write) = self.plan.at(next).filter(|_| fits && number < self.plan.blocks) {
             let slot = self.cache.load(&mut self.card, write.block).await?;
-            let sum = crc32(self.cache.get(slot));
+            let end = self.plan.end_of(next);
+            let sum = self.plan.sum(next, end, self.cache.get(slot));
             let sums = self.plan.sums(number);
-            fits = sum == long(sums, 0) || sum == long(sums, 4);
-            while let Some(same) = self.plan.at(next).filter(|same| same.block == write.block) {
-                next = same.end;
-            }
+            fits = number < turn || sum == long(sums, 4) || number > turn && sum == long(sums, 0);
+            next = end;
             number += 1;
         }
         let is_whole = fits && number == self.plan.blocks && next == self.plan.end;

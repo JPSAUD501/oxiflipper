@@ -5,7 +5,7 @@
 mod card;
 mod look;
 
-use std::ops::ControlFlow;
+use std::{collections::BTreeSet, ops::ControlFlow};
 
 use card::{Image, Ram, run, run_for};
 use look::{Look, View, look};
@@ -112,7 +112,7 @@ fn seen(files: &mut Files) -> View {
 /// What is on a card. Nothing may be left over from a change.
 fn clean(ram: &Ram, when: &str) -> Look {
     let look = look(&ram.image()).unwrap_or_else(|error| panic!("{when}: {error}"));
-    assert_eq!(look.lost, 0, "{when}: clusters that no file has");
+    assert!(look.lost.is_empty(), "{when}: clusters that no file has");
     assert!(look.copies_match, "{when}: the copies of the table differ");
     assert_eq!(look.leftovers, 0, "{when}: parts of names or clusters that no file counts");
     look
@@ -121,7 +121,7 @@ fn clean(ram: &Ram, when: &str) -> Look {
 /// Where two cards differ, without the bytes.
 fn apart(one: &View, other: &View) -> String {
     let length = |view: &View, path: &str| view.get(path).map(|bytes| bytes.as_ref().map(Vec::len));
-    let paths: std::collections::BTreeSet<_> = one.keys().chain(other.keys()).collect();
+    let paths: BTreeSet<_> = one.keys().chain(other.keys()).collect();
     let differ = paths.into_iter().filter(|&path| one.get(path) != other.get(path));
     differ.map(|path| format!("{path}: {:?} and {:?}; ", length(one, path), length(other, path))).collect()
 }
@@ -395,14 +395,15 @@ fn has_letters(entry: &[u8; 32], name: &str) -> bool {
     entry[0] == 0xc1 && entry[2..].iter().copied().eq(letters.take(30))
 }
 
-/// Cards where something else has the name of the hidden file: a folder, a file with nothing in it, a short one, and
-/// one of the same length.
+/// Cards where something else has the name of the hidden file: a folder, a file with nothing in it, a short one, one
+/// of the same length, and a short one that only has zeros, as the hidden file does.
 fn cards_with_the_name_taken() -> impl Iterator<Item = (String, Image)> {
     let others = [
         ("empty", b"EMPTY      ", None),
         ("nothing", b"NOTHING    ", None),
         ("last.txt", b"LAST    TXT", None),
         ("last.txt", b"LAST    TXT", Some(512u32)),
+        ("last.txt", b"LAST    TXT", Some(100)),
     ];
     cards().flat_map(move |(name, image)| {
         others.map(|(other, short, length)| {
@@ -435,6 +436,9 @@ fn cards_with_the_name_taken() -> impl Iterator<Item = (String, Image)> {
                 found += 1;
             });
             assert_eq!(found, 1, "{name}, {other}");
+            if length == Some(100) {
+                image.blocks.retain(|_, block| !block.starts_with(&text(10, 100)));
+            }
             (format!("{name}, {other} has the name, length {length:?}"), image)
         })
     })
@@ -510,7 +514,7 @@ fn a_card_without_the_hidden_file_is_as_safe() {
                             Err(Error::Gone) => look.view == before || look.view == after,
                             Ok(()) => look.view == after,
                             Err(Error::Full | Error::FolderFull) => look.view == before,
-                            Err(Error::Exists) => look.view == before && MOVES.contains(&change),
+                            Err(Error::NoLog) => look.view == before && MOVES.contains(&change),
                             // On some of the cards, what it would change is what has the name.
                             Err(Error::NotFound) => look.view == before && name.contains("has the name"),
                             Err(_) => false,
@@ -642,36 +646,182 @@ fn a_card_with_nonsense_on_it_gives_an_answer() {
     }
 }
 
-/// Between the cut and the next mount, the card can go through another device. What that one did counts, and a change
-/// that no longer fits is not completed.
+/// The block of the hidden file, while a change waits in it.
+fn waiting(image: &Image) -> Option<u32> {
+    image.blocks.iter().find(|(_, block)| block.starts_with(b"OXI1")).map(|(&at, _)| at)
+}
+
+/// Between the cut and the next mount, the card can go through another device. What that one did counts, and it can
+/// have done anything with what the change did not get to use.
 #[test]
-fn a_change_from_before_does_not_undo_what_came_after() {
+fn a_mount_does_not_undo_what_another_device_did() {
     let mut waited = 0;
     for (name, image) in cards() {
-        for writes in 0.. {
-            let (ram, mut files) = mounted(image.clone());
-            ram.fail_after(writes, Fault::Gone);
-            if run(files.rename("keep.txt", "dir/keep.txt")).is_ok() {
-                break;
+        for (from, to) in [("dir/keep too.txt", "empty/keep.txt"), ("keep.txt", "dir/keep.txt")] {
+            for (writes, act) in (0..).flat_map(|writes| (0..3).map(move |act| (writes, act))) {
+                let (ram, mut files) = mounted(image.clone());
+                ram.fail_after(writes, Fault::Gone);
+                if run(files.rename(from, to)).is_ok() {
+                    break;
+                }
+                let mut cut = ram.image();
+                let Some(note) = waiting(&cut) else { continue };
+                waited += 1;
+                let plan = cut.blocks.remove(&note).unwrap();
+                let (ram, mut files) = mounted(cut);
+                match act {
+                    // If the file is there already, it is not empty.
+                    0 => _ = run(files.delete("empty")),
+                    1 => run(files.rename("last.txt", "first.txt")).unwrap(),
+                    _ => run(files.make_folder("dir/two")).unwrap(),
+                }
+                run(files.rest()).unwrap();
+                let mut expected = seen(&mut files);
+                if expected.contains_key(&format!("/{to}")) {
+                    // It is under both names, and what is next to them does not matter.
+                    rename(&mut expected, &format!("/{from}"), &format!("/{to}"));
+                }
+                let mut later = ram.image();
+                later.blocks.insert(note, plan);
+                let (_, mut files) = mounted(later);
+                let when = format!("{name}, {to}, cut {writes}, act {act}");
+                assert_eq!(apart(&seen(&mut files), &expected), "", "{when}");
             }
-            let mut cut = ram.image();
-            let Some(note) = cut.blocks.iter().find(|(_, block)| block.starts_with(b"OXI1")).map(|(&at, _)| at) else {
-                continue;
-            };
-            waited += 1;
-            let plan = cut.blocks.remove(&note).unwrap();
-            let (ram, mut files) = mounted(cut);
-            run(files.rename("last.txt", "first.txt")).unwrap();
-            run(files.make_folder("dir/two")).unwrap();
-            run(files.rest()).unwrap();
-            let expected = seen(&mut files);
-            let mut later = ram.image();
-            later.blocks.insert(note, plan);
-            let (_, mut files) = mounted(later);
-            assert_eq!(apart(&seen(&mut files), &expected), "", "{name}, cut {writes}");
         }
     }
     assert!(waited > 0);
+}
+
+/// Files with something that changes in one go but lies across two blocks: on exFAT what says where a file is, and on
+/// FAT12 the link of its last cluster.
+fn cards_with_a_seam() -> Vec<(String, Image, String)> {
+    let mut all = vec![];
+    for (name, image) in cards().filter(|(name, _)| *name == "fat12" || name.contains("exfat")) {
+        let (ram, mut files) = mounted(image);
+        if name == "fat12" {
+            // The cell of cluster 341 has the last byte of the first block of the table, and one of the next.
+            let table = u32::from(ram.image().get(0)[14]);
+            run(save(&mut files, "dir/long", b"")).unwrap();
+            while ram.image().get(table)[511] < 0xf0 || ram.image().get(table + 1)[0] != 0xff {
+                let mut file = run(files.open("dir/long")).unwrap();
+                let size = file.size();
+                run(files.write(&mut file, size, &text(1, 512))).unwrap();
+            }
+            run(files.unmount()).unwrap();
+            all.push((name.into(), ram.image(), "dir/long".into()));
+            continue;
+        }
+        // Each takes three entries, so one of these is at the end of a block of 16.
+        for number in 0..16 {
+            run(save(&mut files, &format!("empty/n{number}"), &text(1, 3000))).unwrap();
+        }
+        run(files.unmount()).unwrap();
+        all.extend((0..16).map(|number| (name.into(), ram.image(), format!("empty/n{number}"))));
+    }
+    all
+}
+
+/// What a computer does with clusters that no file has: it makes one of them.
+fn recovered(image: &Image) -> Option<Image> {
+    let look = look(image).ok()?;
+    let first = *look.lost.first()?;
+    let size = look.lost.len() * look.cluster;
+    let (ram, mut files) = mounted(image.clone());
+    run(files.create("found.rec")).unwrap();
+    run(files.unmount()).unwrap();
+    let mut image = ram.image();
+    change_entries(&mut image, |entries, n| {
+        if entries[n].starts_with(b"FOUND   REC") {
+            entries[n][26..28].copy_from_slice(&(first as u16).to_le_bytes());
+            entries[n][28..].copy_from_slice(&(size as u32).to_le_bytes());
+        } else if has_letters(&entries[n], "found.rec") {
+            let set = &mut entries[n - 2..=n];
+            set[1][1] = 3;
+            set[1][20..24].copy_from_slice(&first.to_le_bytes());
+            for at in [8, 24] {
+                set[1][at..at + 8].copy_from_slice(&(size as u64).to_le_bytes());
+            }
+            sign(set);
+        }
+    });
+    Some(image)
+}
+
+#[test]
+fn a_change_across_two_blocks_is_whole_after_a_cut() {
+    let (mut waited, mut given) = (BTreeSet::new(), 0);
+    for (name, image, path) in cards_with_a_seam() {
+        for turn in 0..5 {
+            let make = |files: &mut Files| {
+                run(async {
+                    match turn {
+                        0 => save(files, &path, &text(2, 6000)).await,
+                        1 => files.replace("last.txt", &path).await,
+                        2 => {
+                            let mut file = files.open(&path).await?;
+                            let size = file.size();
+                            files.write(&mut file, size, &text(3, 6000)).await.map(|_| ())
+                        }
+                        3 => {
+                            let mut file = files.open(&path).await?;
+                            files.shorten(&mut file, 700).await
+                        }
+                        // The new name can start in the block that has the old one.
+                        _ => files.rename(&path, &format!("{path} {}", "x".repeat(200))).await,
+                    }
+                })
+            };
+            let before = look(&image).unwrap().view;
+            let (ram, mut files) = mounted(image.clone());
+            make(&mut files).unwrap();
+            run(files.rest()).unwrap();
+            let after = clean(&ram, &name).view;
+            for writes in 0.. {
+                let (ram, mut files) = mounted(image.clone());
+                ram.fail_after(writes, Fault::Gone);
+                if make(&mut files).is_ok() {
+                    break;
+                }
+                let mut cut = ram.image();
+                let when = format!("{name}, {path}, {turn}, cut {writes}");
+                let (ram, mut files) = mounted(cut.clone());
+                run(files.rest()).unwrap();
+                let look = look(&ram.image()).unwrap_or_else(|error| panic!("{when}: {error}"));
+                assert!(look.view == before || look.view == after, "{when}: {}", apart(&look.view, &before));
+
+                let Some(note) = waiting(&cut) else { continue };
+                waited.insert(name.clone());
+                let plan = cut.blocks.remove(&note).unwrap();
+                let Some(mut later) = recovered(&cut) else { continue };
+                given += 1;
+                let there = seen(&mut mounted(later.clone()).1);
+                later.blocks.insert(note, plan);
+                assert_eq!(
+                    apart(&seen(&mut mounted(later).1), &there),
+                    "",
+                    "{when}, and someone else has the clusters"
+                );
+            }
+        }
+        // An open file knows when its change was given up, because the hidden file did not take it.
+        for writes in 0.. {
+            let (ram, mut files) = mounted(image.clone());
+            let mut file = run(files.open(&path)).unwrap();
+            let size = file.size();
+            ram.fail_after(writes, Fault::Damaged);
+            _ = run(files.write(&mut file, size, &text(3, 6000)));
+            let has_failed = ram.has_failed();
+            ram.heal();
+            let mut some = [0; 6000];
+            let count = run(files.read(&mut file, size, &mut some)).unwrap();
+            let bytes = run(read_all(&mut files, &path)).unwrap();
+            assert_eq!(some[..count], bytes[size as usize..], "{name}, {path}, refused at {writes}");
+            if !has_failed {
+                break;
+            }
+        }
+    }
+    assert!(waited.len() == 3 && given > 0);
 }
 
 #[test]
@@ -684,17 +834,81 @@ fn a_block_that_does_not_take_a_write_hurts_nothing_else() {
             for writes in 0.. {
                 let (ram, mut files) = mounted(image.clone());
                 ram.fail_after(writes, Fault::Damaged);
-                match run(change.make(&mut files)) {
-                    Ok(()) => break,
-                    Err(error) => assert_eq!(error, Error::Damaged, "{name} {change:?} at {writes}"),
+                let result = run(change.make(&mut files));
+                if !ram.has_failed() {
+                    break;
                 }
+                // The change can be there already when the block of the hidden file is the one that fails.
+                assert!(matches!(result, Ok(()) | Err(Error::Damaged)), "{name} {change:?} at {writes}: {result:?}");
                 // What can still be read is read.
                 assert_eq!(run(files.stat("dir")).map(|info| info.is_folder), Ok(true), "{name} {change:?}");
                 ram.heal();
+                // If that is what happened, it is now a file like any other.
+                if run(files.stat("OXIFLIP.LOG")).is_ok() {
+                    run(files.delete("OXIFLIP.LOG")).unwrap();
+                }
                 run(files.rest()).unwrap();
                 let look = clean(&ram, &format!("{name} {change:?} at {writes}"));
                 assert!(look.view == after || look.view == before, "{name} {change:?} at {writes}");
             }
+        }
+    }
+}
+
+/// What needs the hidden file is refused once its block breaks, until someone deletes the file.
+#[test]
+fn a_hidden_file_on_a_broken_block_costs_nothing_else() {
+    let names = ["keep.txt", "dir/keep.txt"];
+    let mut found = BTreeSet::new();
+    for (name, image) in cards() {
+        let mut has_begun = false;
+        for (polls, is_mounted_again) in (0..).flat_map(|polls| [(polls, true), (polls, false)]) {
+            let (ram, mut files) = mounted(image.clone());
+            if run_for(polls, files.rename(names[0], names[1])).is_some() {
+                break;
+            }
+            let Some(block) = waiting(&ram.image()) else { continue };
+            let when = format!("{name}, dropped after {polls}");
+            ram.0.borrow_mut().broken = Some(block);
+            if is_mounted_again {
+                // Nobody can complete a change that began and then can no longer be read.
+                if std::mem::replace(&mut has_begun, true) {
+                    continue;
+                }
+                run(files.mount()).unwrap();
+            }
+            let result = run(files.rest());
+            assert!(matches!(result, Ok(()) | Err(Error::Damaged)), "{when}: {result:?}");
+            let is_moved = run(files.stat(names[0])) == Err(Error::NotFound);
+            found.insert(is_moved);
+            let [from, to] = if is_moved { [names[1], names[0]] } else { names };
+            assert_eq!(run(read_all(&mut files, from)), Ok(text(1, 5000)), "{when}");
+            run(files.delete("last.txt")).unwrap();
+            assert_eq!(run(files.rename(from, to)), Err(Error::NoLog), "{when}");
+            run(files.delete("OXIFLIP.LOG")).unwrap();
+            // The block is free now, so the next one who takes it can be the one who finds out.
+            if run(files.rename(from, to)) != Ok(()) {
+                run(files.rename(from, to)).unwrap();
+            }
+            assert_eq!(run(read_all(&mut files, to)), Ok(text(1, 5000)), "{when}");
+        }
+    }
+    assert_eq!(found.len(), 2);
+}
+
+/// FAT32 keeps how many clusters are free. It is on the card only while nobody changes anything.
+#[test]
+fn a_dropped_rest_leaves_no_count_that_gets_old() {
+    let (_, image) = cards().find(|(name, _)| *name == "fat32").unwrap();
+    for polls in 0.. {
+        let (ram, mut files) = mounted(image.clone());
+        run(files.space()).unwrap();
+        run(save(&mut files, "dir/one", &text(1, 3000))).unwrap();
+        let is_done = run_for(polls, files.rest()).is_some();
+        run(save(&mut files, "dir/two", &text(2, 20_000))).unwrap();
+        look(&ram.image()).unwrap_or_else(|error| panic!("after {polls}: {error}"));
+        if is_done {
+            break;
         }
     }
 }

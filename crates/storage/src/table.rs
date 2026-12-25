@@ -182,9 +182,7 @@ impl<B: Blocks> Storage<B> {
     /// Adds to the plan that a cluster leads somewhere else, in every table.
     pub(crate) async fn plan_link(&mut self, shape: &Shape, cluster: u32, link: Link) -> Result<(), Error> {
         // A cell of FAT12 can be in two blocks, and half of it leads anywhere.
-        if shape.system == System::Fat12 && shape.cell(cluster) as usize % BLOCK == BLOCK - 1 {
-            self.plan.stands_together();
-        }
+        let is_split = shape.system == System::Fat12 && shape.cell(cluster) as usize % BLOCK == BLOCK - 1;
         for table in (0..shape.tables).rev() {
             for (at, mask, to) in shape.cell_bytes(cluster, link) {
                 let block = shape.table + table * shape.table_length + at / BLOCK as u32;
@@ -192,6 +190,9 @@ impl<B: Blocks> Storage<B> {
                 let slot = self.cache.load(&mut self.card, block).await?;
                 let byte = self.cache.get(slot)[in_block] & !mask | to;
                 self.plan.write(block, in_block, &[byte])?;
+                if is_split && table == 0 {
+                    self.plan.turns_here();
+                }
             }
         }
         Ok(())
