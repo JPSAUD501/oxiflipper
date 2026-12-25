@@ -10,7 +10,8 @@ const OFF_BEFORE: Cycles = Cycles::millis(10);
 /// How long it is off for a card that went wrong, or that a family wants to start over. Momentum takes this.
 const OFF: Cycles = Cycles::millis(100);
 
-/// How often a card is looked for each time that it is chosen. One frame that gets lost is no reason to give up.
+/// How often a card is looked for each time that it is chosen, after it lost the field. One frame that gets lost is no
+/// reason to give up. Before that it is looked for once, and some cards of type B cannot hear it then.
 const TRIES: u8 = 3;
 
 /// How a technology finds out which card is there and talks to that one only.
@@ -282,7 +283,7 @@ impl<C: Choosing> Course<C> {
             }
             Choice::Failed(trouble) => trouble,
         };
-        self.tries += 1;
+        self.tries += u8::from(self.was_off);
         match trouble {
             _ if self.tries == TRIES => Stage::Over(Err(trouble)),
             Trouble::Gone if self.identity.is_none() => {

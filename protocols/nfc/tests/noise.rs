@@ -396,7 +396,7 @@ fn a_card_that_is_taken_away_is_gone() {
         while reader.dialog().left > 2 {
             meet(&mut reader, &mut [(Technology::A, &mut card)], |_| Harm::None, 1);
         }
-        assert!(meet(&mut reader, &mut [], |_| Harm::None, 10));
+        assert!(meet(&mut reader, &mut [], |_| Harm::None, 20));
         assert_eq!(reader.result(), Some(Err(Trouble::Gone)));
     }
 }
