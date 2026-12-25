@@ -38,6 +38,7 @@ mod semaphore;
 mod shared;
 mod speaker;
 mod time;
+mod trial;
 mod turns;
 
 use board::Board;

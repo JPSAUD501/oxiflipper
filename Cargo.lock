@@ -1804,6 +1804,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-bundle"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.9.1",
+ "object",
+ "oxiflipper-rescue",
+ "oxiflipper-update",
+]
+
+[[package]]
 name = "oxiflipper-calculator"
 version = "0.1.0"
 dependencies = [
@@ -1968,6 +1978,7 @@ dependencies = [
  "oxiflipper-modules",
  "oxiflipper-parts",
  "oxiflipper-qrcode",
+ "oxiflipper-rescue",
  "oxiflipper-sandbox",
  "oxiflipper-second-core",
  "oxiflipper-signal",
@@ -2002,6 +2013,20 @@ dependencies = [
  "oxiflipper-infrared",
  "oxiflipper-signal",
  "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-rescue"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "cortex-m-rt",
+ "oxiflipper-design",
+ "oxiflipper-parts",
+ "oxiflipper-rescue",
+ "oxiflipper-storage",
+ "oxiflipper-update",
+ "stm32-metapac",
 ]
 
 [[package]]
@@ -2309,6 +2334,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-rescue"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-resistors"
 version = "0.1.0"
 dependencies = [
@@ -2478,6 +2513,19 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-protocol",
+]
+
+[[package]]
+name = "oxiflipper-update"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.9.1",
+ "oxiflipper-bundle",
+ "oxiflipper-files",
+ "oxiflipper-pretend",
+ "oxiflipper-rescue",
+ "oxiflipper-storage",
+ "proptest",
 ]
 
 [[package]]

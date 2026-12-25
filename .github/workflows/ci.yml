@@ -31,6 +31,8 @@ jobs:
       - run: cargo firmware-lint
       - run: cargo device-lint
       - run: cargo firmware --locked
+      # Fails when the part that always stays in the flash outgrows its pages.
+      - run: cargo bundle
       - run: cargo modules --example module_test
       - run: cargo apps --example app_test
       - name: Screens, brand and protocol match the code
