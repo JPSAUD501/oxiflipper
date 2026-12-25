@@ -101,9 +101,13 @@ fn a_card_that_is_back_gets_what_it_missed() {
 #[test]
 fn a_file_that_cannot_be_is_a_new_game() {
     const INSIDE_A_WALL: &str = game!("1", "100 100 0", "100", "0 0", "");
-    for text in
-        [INSIDE_A_WALL, game!("9", "163840 163840 0", "100", "0 0", ""), game!("1", "163840 163840 0", "0", "0 0", "")]
-    {
+    const FAR_OUT: &str = game!("1", "2147483647 -2147483648 0", "100", "0 0", "");
+    for text in [
+        INSIDE_A_WALL,
+        FAR_OUT,
+        game!("9", "163840 163840 0", "100", "0 0", ""),
+        game!("1", "163840 163840 0", "0", "0 0", ""),
+    ] {
         let mut slot = Slot::new(Card::In(&[]));
         slot.put("game.txt", text.as_bytes());
         let stage = Stage::<Doom>::new(slot, Language::English, Turn::Landscape);

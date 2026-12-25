@@ -347,7 +347,7 @@ impl World {
     }
 
     pub fn step(&mut self, will: Will) -> (Went, Option<Cry>) {
-        self.steps += 1;
+        self.steps = self.steps.saturating_add(1);
         self.cry = None;
         self.hurt = self.hurt.saturating_sub(1);
         self.note = self.note.and_then(|(note, left)| Some((note, left.checked_sub(1)?)));

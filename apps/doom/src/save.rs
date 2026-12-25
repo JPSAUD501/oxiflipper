@@ -7,7 +7,7 @@ use oxiflipper_files::{Data, Error, Fault as Wrong, Header, Kind, Line, header};
 use oxiflipper_kit::{Fault, Files, Over, Trouble, read_lines, save_lines};
 
 use crate::{
-    level::{LEVELS, MOST_FOES},
+    level::{LEVELS, MOST_CELLS, MOST_FOES},
     math::{Few, ONE, Point},
     world::{FOE_HEALTH, HEALTHY, Mood, World},
 };
@@ -36,7 +36,7 @@ struct Told {
     /// A bit for each one that is taken or open.
     items: u32,
     doors: u32,
-    seen: Few<u32, 32>,
+    seen: Few<u32, MOST_CELLS>,
 }
 
 /// The game and the steps of all of it. None is that there is none, or that somebody wrote in the file what cannot be.
@@ -77,7 +77,11 @@ impl Told {
         }
         world.keys = self.keys.min(world.items.iter().filter(|item| item.is_key && item.is_taken).count() as u8);
         let [x, y, looks] = self.person?;
-        let place = |world: &World, x, y| Some(Point::new(x, y)).filter(|at| world.has_room(*at));
+        let inside = 0..MOST_CELLS as i32 * ONE;
+        let place = |world: &World, x, y| {
+            let is_inside = inside.contains(&x) && inside.contains(&y);
+            Some(Point::new(x, y)).filter(|at| is_inside && world.has_room(*at))
+        };
         (world.at, world.looks) = (place(&world, x, y)?, looks as u16);
         // One that the file does not tell of is where the level has it at first.
         for at in 0..self.foes.len().min(world.foes.len()) {

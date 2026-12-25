@@ -180,22 +180,23 @@ impl Eyes {
         // One dot more on each side, for the line around it.
         let columns = (left - 1).max(0)..(left + width + 1).min(self.width);
         let rows = (top - 1).max(0)..(top + height + 1).min(self.height);
+        // From the middle of a dot, so that both sides of a small one are alike.
+        let from = |place: i32, dots: i32, all: i32| ((2 * place + 1) * dots).div_euclid(2 * all);
         for x in columns.filter(|x| far.get(*x as usize).is_some_and(|far| *far > depth)) {
+            // One that is near fills the picture, so each place in it is worked out once.
+            let [before, column, after] = [x - 1, x, x + 1].map(|x| from(x - left, sprite.width, width));
+            let row = |y: i32| from(y - top, sprite.height, height);
+            let (mut above, mut here) = (row(rows.start - 1), row(rows.start));
             for y in rows.clone() {
-                let at = |x: i32, y: i32| {
-                    // From its middle, so that both sides of a small one are alike.
-                    let from = |place: i32, dots: i32, all: i32| ((2 * place + 1) * dots).div_euclid(2 * all);
-                    sprite.at(from(x - left, sprite.width, width), from(y - top, sprite.height, height))
-                };
-                let ink = match at(x, y) {
-                    Some(true) => Ink::Dark,
-                    Some(false) => Ink::Clear,
-                    None if [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| at(x + dx, y + dy).is_some()) => {
-                        Ink::Clear
-                    }
-                    None => continue,
-                };
-                canvas.dot(x, y, ink);
+                let below = row(y + 1);
+                let around = [(column, above), (column, below), (before, here), (after, here)];
+                match sprite.at(column, here) {
+                    Some(true) => canvas.dot(x, y, Ink::Dark),
+                    Some(false) => canvas.dot(x, y, Ink::Clear),
+                    None if around.iter().any(|(x, y)| sprite.at(*x, *y).is_some()) => canvas.dot(x, y, Ink::Clear),
+                    None => {}
+                }
+                (above, here) = (here, below);
             }
         }
     }
