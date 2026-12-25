@@ -368,11 +368,14 @@ static _Noreturn void serve(char* line) {
         void (*answer)(Words* words);
     } areas[] = {
         {"badusb", answer_badusb},
+        {"bluetooth", answer_bluetooth},
+        {"findmy", answer_findmy},
         {"infrared", answer_infrared},
         {"format", answer_format},
         {"lfrfid", answer_lfrfid},
         {"lfrfid_tools", answer_lfrfid_tools},
         {"subghz", answer_subghz},
+        {"subghz-engine", answer_subghz_engine},
         {"nfc", answer_nfc},
         {"u2f", answer_u2f},
     };

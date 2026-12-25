@@ -18,9 +18,11 @@ oxiflipper-design = { path = "crates/design" }
 oxiflipper-files = { path = "crates/files" }
 oxiflipper-gallery = { path = "crates/gallery" }
 oxiflipper-golden = { path = "crates/golden" }
+oxiflipper-hash = { path = "crates/hash" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-protocol = { path = "crates/protocol" }
 oxiflipper-signal = { path = "crates/signal" }
+oxiflipper-turns = { path = "crates/turns" }
 oxiflipper-ui = { path = "crates/ui" }
 # Every Embassy crate comes from this one revision, so they change together. See docs/architecture/overview.md.
 embassy-executor = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
@@ -54,4 +56,8 @@ debug = 2
 
 # Scripts wait for people and for radios, and the engine is one of the largest pieces.
 [profile.release.package.oxiflipper-script]
+opt-level = "z"
+
+# It hears a pulse every few hundred microseconds, and there are more than fifty protocols to come.
+[profile.release.package.oxiflipper-subghz]
 opt-level = "z"

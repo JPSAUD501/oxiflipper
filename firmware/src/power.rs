@@ -3,7 +3,7 @@
 //! The charger, and how full the battery is.
 
 use embassy_stm32::i2c::Error;
-use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
+use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::Timer;
 use oxiflipper_parts::charger::{self, ADDRESS};
 
@@ -15,13 +15,18 @@ pub struct Battery {
     pub is_charging: bool,
 }
 
-/// None when nobody knows.
-pub type Batteries = Signal<NoopRawMutex, Option<Battery>>;
+static NEWEST: Signal<CriticalSectionRawMutex, Option<Battery>> = Signal::new();
+
+/// How it is, when that was read again since the last time. Inside is none when it did not answer.
+pub fn news() -> Option<Option<Battery>> {
+    NEWEST.try_take()
+}
 
 /// How often to try to start each part, as upstream does. After that something is broken.
 const TRIES: usize = 2;
 
-pub async fn run(bus: &Bus, batteries: &Batteries) {
+#[embassy_executor::task]
+pub async fn run(bus: &'static Bus) {
     for _ in 0..TRIES {
         let Err(error) = start_charger(bus).await else { break };
         defmt::warn!("the charger does not answer: {}", error);
@@ -43,7 +48,7 @@ pub async fn run(bus: &Bus, batteries: &Batteries) {
         if let Err(error) = &battery {
             defmt::warn!("the battery could not be read: {}", error);
         }
-        batteries.signal(battery.ok());
+        NEWEST.signal(battery.ok());
         Timer::after_secs(2).await;
     }
 }
