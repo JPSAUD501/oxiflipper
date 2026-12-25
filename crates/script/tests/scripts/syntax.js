@@ -310,3 +310,36 @@ let é = 1;
 
 //--
 show(5.5e1, 5E-1, 1e+2, 00, 1.0);
+
+//--
+const a = 1; a = 2; show(a);
+
+//--
+{ var a = 1; show(a); } show(a);
+
+//--
+function* f() { }
+
+//--
+async function* f() { }
+
+//--
+for await (let x of []) { }
+
+//--
+await 5;
+
+//--
+using a = 5;
+
+//--
+export * as a from "b";
+
+//--
+import("a");
+
+//--
+show(import.meta);
+
+//--
+@a class B { }

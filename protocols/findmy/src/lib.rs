@@ -15,6 +15,7 @@
 //!   public one.
 //! - A time or a strength that the file has and nobody can choose counts as the usual. There, it stops the device.
 //! - What another app wrote down says itself whose tag it is. There, the person has to know it first.
+//! - Data whose parts do not add up is refused. There, it is sent as it is.
 //! - Base64 that is not a key of 28 bytes says why. There, the size that is looked at was never set.
 //! - The private key can stay out of the file, since the device does not need it.
 //!

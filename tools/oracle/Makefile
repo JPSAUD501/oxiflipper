@@ -59,7 +59,8 @@ MOMENTUM_SOURCES := \
 	lib/toolbox/manchester_decoder.c lib/toolbox/manchester_encoder.c \
 	lib/toolbox/protocols/protocol_dict.c lib/bit_lib/bit_lib.c \
 	lib/subghz/environment.c lib/subghz/receiver.c lib/subghz/registry.c lib/subghz/subghz_keystore.c \
-	lib/subghz/transmitter.c \
+	lib/subghz/transmitter.c lib/subghz/subghz_setting.c lib/subghz/devices/cc1101_configs.c \
+	applications/main/subghz/subghz_last_settings.c \
 	lib/lfrfid/lfrfid_dict_file.c lib/lfrfid/tools/fsk_demod.c lib/lfrfid/tools/fsk_ocs.c lib/lfrfid/tools/iso_3166.c \
 	lib/nfc/nfc_device.c lib/nfc/nfc_device_i.c lib/nfc/protocols/nfc_device_defs.c lib/nfc/protocols/nfc_protocol.c \
 	lib/toolbox/bit_buffer.c lib/toolbox/simple_array.c \
@@ -117,5 +118,16 @@ $(OBJECTS)/corrected/$(PYRAMID).c: $(MOMENTUM)/$(PYRAMID).c Makefile
 $(OBJECTS)/theirs/$(PYRAMID).o: $(OBJECTS)/corrected/$(PYRAMID).c
 	@mkdir -p $(@D)
 	@gcc $(THEIRS) $(SYSROOT) -I$(MOMENTUM)/$(dir $(PYRAMID)) -MMD -c $< -o $@
+
+# It includes all of the app, by a path from where it lies. A copy that lies elsewhere finds the shim's.
+LAST_SETTINGS := applications/main/subghz/subghz_last_settings
+$(OBJECTS)/theirs/$(LAST_SETTINGS).o: $(MOMENTUM)/$(LAST_SETTINGS).c Makefile
+	@mkdir -p $(@D) $(OBJECTS)/moved
+	@cp $< $(OBJECTS)/moved/subghz_last_settings.c
+	@gcc $(THEIRS) $(SYSROOT) -Ishim/subghz -I$(MOMENTUM)/$(dir $(LAST_SETTINGS)) -MMD \
+		-c $(OBJECTS)/moved/subghz_last_settings.c -o $@
+
+$(OBJECTS)/theirs/lib/subghz/devices/cc1101_configs.o: THEIRS += -I$(MOMENTUM)/lib/drivers
+$(OBJECTS)/ours/src/subghz_engine.o: OURS += -I$(MOMENTUM)/$(dir $(LAST_SETTINGS))
 
 -include $(OUR_OBJECTS:.o=.d) $(THEIR_OBJECTS:.o=.d)
