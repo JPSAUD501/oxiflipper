@@ -3,11 +3,14 @@
 use core::fmt::Display;
 use core::str::FromStr;
 
-use oxiflipper_files::{Decimal, Error, Header, Line, List, Part, Reader, Update, Value, Writer, header, parts};
+use oxiflipper_files::{
+    Decimal, Error, Header, Line, List, Part, Reader, Saved, Update, Value, Writer, header, parts, saved_header,
+};
 
 pub fn call() {
     keep![Reader::<256>::default, Reader::<256>::next, Reader::<256>::finish, Reader::<256>::at, whole];
     keep![Header::<u8>::new, Header::<u8>::read, Header::<u8>::missing, header];
+    keep![Saved::read, saved_header];
     keep![
         Value::text,
         Value::beginning,

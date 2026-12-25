@@ -1107,6 +1107,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-bluetooth"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-parts",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-budget"
 version = "0.1.0"
 dependencies = [
@@ -1137,8 +1147,11 @@ version = "0.1.0"
 dependencies = [
  "embassy-sync",
  "oxiflipper-badusb",
+ "oxiflipper-bluetooth",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-findmy",
+ "oxiflipper-hash",
  "oxiflipper-hid",
  "oxiflipper-infrared",
  "oxiflipper-link",
@@ -1147,6 +1160,7 @@ dependencies = [
  "oxiflipper-script",
  "oxiflipper-signal",
  "oxiflipper-storage",
+ "oxiflipper-subghz",
  "oxiflipper-turns",
  "oxiflipper-u2f",
  "oxiflipper-ui",
@@ -1158,6 +1172,16 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-findmy"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-bluetooth",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-hash",
 ]
 
 [[package]]
@@ -1196,9 +1220,19 @@ name = "oxiflipper-golden"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-hash"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "sha2",
+]
+
+[[package]]
 name = "oxiflipper-hid"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bluetooth",
+ "oxiflipper-files",
  "oxiflipper-golden",
 ]
 
@@ -1282,6 +1316,16 @@ name = "oxiflipper-storage"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-subghz"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-signal",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-turns"
 version = "0.1.0"
 dependencies = [
@@ -1297,6 +1341,7 @@ dependencies = [
  "ecdsa",
  "oxiflipper-files",
  "oxiflipper-golden",
+ "oxiflipper-hash",
  "p256",
  "proptest",
  "sha2",

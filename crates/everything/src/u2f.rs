@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_u2f::{Card, Chip, ChipFault, File, Hid, Message, Packets, Slot, Start, Token};
+use oxiflipper_u2f::{Card, Chip, ChipFault, File, Hid, Message, Packets, REPORT_MAP, Slot, Start, Token};
 
 use crate::{future, wait};
 
@@ -8,6 +8,7 @@ pub fn call() {
     keep![Hid::new, Hid::wakes_at, Hid::tick, Hid::receive, answer_with, Packets::next];
     keep![open, Token::question, Token::question_ends, Token::reply, Token::forget, answer];
     keep![File::path, File::old_path, Slot::number];
+    core::hint::black_box(&REPORT_MAP);
 }
 
 fn answer_with(message: Message<'_>, length: usize) {

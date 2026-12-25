@@ -5,8 +5,8 @@
 //! None of it ever does something: it is linked and measured. The linker keeps only what is called, and the compiler
 //! folds away what it can work out. So each file here gives the compiler the address of every function of its crate
 //! that nobody inside of it calls, and the compiler has to keep these whole, as if anyone could call them with anything.
-//! What is generic is named with the types that the device is expected to use. `cargo budget` says when something is
-//! missing.
+//! What is generic is named with the types that the device is expected to use. `cargo budget` says when a function is
+//! missing. It cannot say it of a table of constants, so one that only the firmware reads has to be thought of.
 //!
 //! A new crate has a dependency in Cargo.toml, a file of its name, and a line in [`CRATES`].
 
@@ -51,8 +51,11 @@ async fn wait<T>(answer: T) -> T {
 }
 
 mod badusb;
+mod bluetooth;
 mod design;
 mod files;
+mod findmy;
+mod hash;
 mod hid;
 mod infrared;
 mod link;
@@ -61,6 +64,7 @@ mod protocol;
 mod script;
 mod signal;
 mod storage;
+mod subghz;
 mod turns;
 mod u2f;
 mod ui;
@@ -68,8 +72,11 @@ mod ui;
 /// Each by the name of its crate, without `oxiflipper`.
 pub const CRATES: &[(&str, fn())] = &[
     ("badusb", badusb::call),
+    ("bluetooth", bluetooth::call),
     ("design", design::call),
     ("files", files::call),
+    ("findmy", findmy::call),
+    ("hash", hash::call),
     ("hid", hid::call),
     ("infrared", infrared::call),
     ("link", link::call),
@@ -78,6 +85,7 @@ pub const CRATES: &[(&str, fn())] = &[
     ("script", script::call),
     ("signal", signal::call),
     ("storage", storage::call),
+    ("subghz", subghz::call),
     ("turns", turns::call),
     ("u2f", u2f::call),
     ("ui", ui::call),

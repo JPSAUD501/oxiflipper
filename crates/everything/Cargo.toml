@@ -11,8 +11,11 @@ publish.workspace = true
 [dependencies]
 embassy-sync.workspace = true
 oxiflipper-badusb = { path = "../../protocols/badusb" }
+oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
+oxiflipper-findmy = { path = "../../protocols/findmy" }
+oxiflipper-hash.workspace = true
 oxiflipper-hid = { path = "../../protocols/hid" }
 oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-link = { path = "../link" }
@@ -21,6 +24,7 @@ oxiflipper-protocol.workspace = true
 oxiflipper-script = { path = "../script" }
 oxiflipper-signal.workspace = true
 oxiflipper-storage = { path = "../storage" }
+oxiflipper-subghz = { path = "../../protocols/subghz" }
 oxiflipper-turns.workspace = true
 oxiflipper-u2f = { path = "../../protocols/u2f" }
 oxiflipper-ui.workspace = true

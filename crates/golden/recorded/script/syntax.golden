@@ -276,3 +276,36 @@ output: "= parse error: [\xC3\xA9 = 1;\n]\nat s.js:1\n"
 
 [92]
 output: "55 0.5 100 0 1\n= undefined\n"
+
+[93]
+output: "2\n= undefined\n"
+
+[94]
+output: "1\n= [a] is not defined\nat s.js:1\n"
+
+[95]
+output: "= parse error: [* f() { }\n]\nat s.js:1\n"
+
+[96]
+output: "= parse error: [* f() { }\n]\nat s.js:1\n"
+
+[97]
+output: "= parse error: [await (let]\nat s.js:1\n"
+
+[98]
+output: "= [await] is not defined\nat s.js:1\n"
+
+[99]
+output: "= [using] is not defined\nat s.js:1\n"
+
+[100]
+output: "= [export] is not defined\nat s.js:1\n"
+
+[101]
+output: "= [import] is not defined\nat s.js:1\n"
+
+[102]
+output: "= [import] is not defined\nat s.js:1\n"
+
+[103]
+output: "= parse error: [@a class B]\nat s.js:1\n"
