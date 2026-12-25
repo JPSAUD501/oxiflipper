@@ -132,7 +132,7 @@ impl Parser<'_> {
         self.exports = Exports::No;
         let mut at = self.jump(memory, Step::Function, NOWHERE)?;
         if !self.writer.is_on {
-            told(memory, self.tables.open_space(self.spot.at))?;
+            told(memory, self.tables.open_space(self.spot.at, self.word, is_field))?;
             at = self.tables.scope;
         } else if self.tables.next_scope(self.spot.at) != Some(Region::Space) {
             return Err(memory.raise(Fault::Changed));

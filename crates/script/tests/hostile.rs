@@ -15,6 +15,11 @@ fn run(source: &str, memory: usize) -> Outcome {
     shell::run(cases::FILE, source.as_bytes(), &mut vec![0; memory], &cases::file)
 }
 
+/// The same as TypeScript. Nobody asks what it does.
+fn run_typed(source: &str, memory: usize) {
+    shell::run("s.ts", source.as_bytes(), &mut vec![0; memory], &cases::file);
+}
+
 /// The end of a script that needs more memory than there is.
 fn is_out_of_memory(outcome: &Outcome) -> bool {
     outcome.end.ends_with("out of memory")
@@ -452,6 +457,48 @@ fn soup() -> impl Strategy<Value = String> {
         "\0",
         "new",
         "var",
+        "class",
+        "extends",
+        "super",
+        "static",
+        "get",
+        "set",
+        "#x",
+        "constructor",
+        "=>",
+        "...",
+        "?.",
+        "??",
+        "??=",
+        "**",
+        "async",
+        "await",
+        "yield",
+        "`",
+        "${",
+        "import",
+        "export",
+        "default",
+        "from",
+        "as",
+        "try",
+        "catch",
+        "finally",
+        "throw",
+        "switch",
+        "case",
+        "delete",
+        "instanceof",
+        "enum",
+        "namespace",
+        "type",
+        "interface",
+        "declare",
+        "public",
+        "readonly",
+        "satisfies",
+        "abstract",
+        "\"use strict\"",
     ];
     proptest::collection::vec(proptest::sample::select(words.to_vec()), 0..60).prop_map(|words| words.join(" "))
 }
@@ -476,11 +523,13 @@ proptest! {
     #[test]
     fn words_in_any_order_are_answered(source in soup(), memory in 0usize..6000) {
         run(&source, memory);
+        run_typed(&source, memory);
     }
 
     #[test]
     fn a_broken_script_is_answered(source in broken(), memory in 200usize..6000) {
         run(&source, memory);
+        run_typed(&source, memory);
     }
 
     #[test]

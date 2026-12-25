@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::vec::Vec;
 use std::{format, fs, string::String, vec};
 
+use proptest::prelude::*;
+
 use crate::code::{Count, FILE_NAME, Step, TEXT_HEAD};
 use crate::memory::Memory;
 use crate::reader::{PAGE, Reader, Reading};
@@ -232,7 +234,7 @@ fn scripts(folder: &Path, all: &mut Vec<(PathBuf, String)>) {
         let path = entry.path();
         if path.is_dir() {
             scripts(&path, all);
-        } else if path.extension().is_some_and(|extension| extension == "js") {
+        } else if path.extension().is_some_and(|extension| extension == "js" || extension == "ts") {
             let text = fs::read_to_string(&path).expect("a script is a text");
             all.extend(text.split("\n//--").map(|script| (path.clone(), String::from(script))));
         }
@@ -245,18 +247,22 @@ fn every_way_to_a_step_leaves_the_same_on_the_stack() {
     scripts(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests"), &mut all);
     let mut taken = 0;
     for (path, script) in all {
+        let name = path.to_string_lossy();
         // The rest of the line is the name of the script.
-        if let Ok((_, code)) = read(b"a.js", format!("//{script}").as_bytes()) {
-            taken += 1;
-            assert_eq!(code, Ok(()), "{}:\n{script}", path.display());
+        match read(name.as_bytes(), format!("//{script}").as_bytes()) {
+            Ok((_, code)) => {
+                taken += 1;
+                assert_eq!(code, Ok(()), "{name}:\n{script}");
+            }
+            Err(why) => assert!(!name.contains("programs"), "{name}: {why}"),
         }
     }
     assert!(taken > 600, "{taken}");
 }
 
 /// What TypeScript has beside types gives code, and not always that of TypeScript.
-const MAKES_CODE: [&str; 7] =
-    ["enum", "namespace", "fields from", "short name", "a.ts", "require as", "a call with types"];
+const MAKES_CODE: [&str; 8] =
+    ["enum", "namespace", "fields from", "make them fields", "short name", "a.ts", "require as", "a call with types"];
 
 /// Every `.ts` file is taken or not as TypeScript does, and gives the code of what TypeScript makes of it.
 #[test]
@@ -390,10 +396,78 @@ fn a_turn_of_the_reader_is_short() {
         ("fields", format!("let f = () => ({{ {} }});", many(300, &|n| format!("name{n}: {n},")))),
         ("texts", format!("let f = [{}];", many(600, &|n| format!("'text{n}',")))),
         ("if", format!("{};", "if (1) ".repeat(300))),
+        ("methods", format!("class A {{ {} }}", many(300, &|n| format!("name{n}() {{}} ")))),
+        ("private names", format!("class A {{ {} }}", many(200, &|n| format!("#name{n} = {n}; ")))),
+        ("elements of a pattern", format!("let [{}] = [];", many(400, &|n| format!("name{n}, ")))),
+        ("fields of a pattern", format!("let {{{} ...rest}} = {{}};", many(200, &|n| format!("name{n}: [a{n}], ")))),
+        ("names that go out", many(300, &|n| format!("export let name{n} = {n};\n"))),
+        ("names that come in", format!("import {{ {} }} from 'a';", many(300, &|n| format!("name{n}, ")))),
+        ("pieces of a text", format!("`{}`;", "${1}a".repeat(400))),
+        ("types that are nested", format!("let a: {}1{};", "[".repeat(900), "]".repeat(900))),
+        ("types beside each other", format!("let a: {} 1;", many(600, &|n| format!("name{n} | ")))),
+        ("names that only types use", format!("import {{ {} }} from 'a';", many(300, &|n| format!("Name{n}, ")))),
+        ("brackets that are no types", format!("let a = {}1{};", "f < (a, ".repeat(100), ")".repeat(100))),
+        ("choices with types", format!("let a = {}1{};", "b ? (c) : d => ".repeat(150), " : 1".repeat(150))),
+        ("members of an enum", format!("enum A {{ {} }}", many(300, &|n| format!("Name{n}, ")))),
+        ("one enum inside another", {
+            format!("{}{}", many(60, &|n| format!("namespace N{n} {{ export enum E {{ A{n} }} ")), "}".repeat(60))
+        }),
+        ("blocks of a namespace", many(300, &|n| format!("namespace N {{ export let a{n} = print; }}\n"))),
+        ("blocks with only types", many(300, &|n| format!("namespace N {{ export type A{n} = 1; }}\n"))),
+        ("fields from parameters", {
+            format!("class A {{ constructor({}) {{}} }}", many(200, &|n| format!("public name{n}, ")))
+        }),
     ];
     for (name, file) in files {
-        let (longest, code) = read(b"a.js", file.as_bytes()).unwrap_or_else(|wrong| panic!("{name}: {wrong}"));
+        // Everything but the types means the same there.
+        let (longest, code) = read(b"a.ts", file.as_bytes()).unwrap_or_else(|wrong| panic!("{name}: {wrong}"));
         assert_eq!(code, Ok(()), "{name}");
         assert!(longest <= MOST_WORK, "{name}: {longest}");
+    }
+}
+
+/// A script with a piece of another one in it. Whatever comes out, both reads see the same, and the code is right.
+fn mixed() -> impl Strategy<Value = String> {
+    let mut all = Vec::new();
+    for folder in ["tests/types", "tests/modern"] {
+        scripts(&Path::new(env!("CARGO_MANIFEST_DIR")).join(folder), &mut all);
+    }
+    let all: Vec<Vec<String>> = all.into_iter().map(|(_, script)| words(&script)).collect();
+    let place = any::<prop::sample::Index>;
+    let one = proptest::sample::select(all);
+    (one.clone(), one, place(), place(), place(), place()).prop_map(|(one, other, from, to, start, end)| {
+        let (from, to) = (from.index(one.len()), to.index(one.len()));
+        let start = start.index(other.len());
+        let end = other.len().min(start + end.index(20));
+        one[..from].iter().chain(&other[start..end]).chain(&one[to..]).map(String::as_str).collect()
+    })
+}
+
+/// The words, signs and spaces of a script. The line with its name is out.
+fn words(script: &str) -> Vec<String> {
+    let mut words = Vec::from([String::new()]);
+    let mut last = ' ';
+    for letter in script.split_once('\n').map_or(script, |script| script.1).chars() {
+        let is_word = |letter: char| letter.is_alphanumeric() || letter == '_';
+        if !is_word(letter) || !is_word(last) {
+            words.push(String::new());
+        }
+        words.last_mut().expect("there is one").push(letter);
+        last = letter;
+    }
+    words
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(4000))]
+
+    #[test]
+    fn both_reads_see_the_same(source in mixed()) {
+        for name in [&b"a.ts"[..], b"a.js"] {
+            match read(name, source.as_bytes()) {
+                Ok((_, code)) => prop_assert_eq!(code, Ok(())),
+                Err(why) => prop_assert!(!why.starts_with("Changed"), "{}", why),
+            }
+        }
     }
 }

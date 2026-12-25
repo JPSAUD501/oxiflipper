@@ -318,33 +318,19 @@ modern/values: numbers that are hard to write
 modern/values: numbers that are hard to read
 types: parameters with types
 types: the type of what an arrow gives
-types: a choice of an arrow with the type of what it gives
 types: choices with arrows that have types
-types: choices with an arrow on the other side
-types: choices with an arrow whose body is a block
-types: a choice with as
 types: cases with brackets
 types: a case and an arrow after it, which TypeScript reads as the type of the arrow
 types: a call with types
 types: types without a call after them
 types: a tagged template with types
 types: types before a sign are two comparisons
-types: two comparisons that are a call with types
 types: types after ?.
 types: signs that close more than one type
-types: a type in front of a value
 types: async and types
-types: a function that is called async
-types: as and a comparison
-types: as and signs of types
 types: satisfies
-types: as const, and a value that goes on after a type
 types: not nothing
 types: not, and not equal
-types: types with a choice of their own
-types: everything that a type can be
-types: a function type that gives a function type
-types: words of types as names
 types: words of types on a line of their own
 types: fields and methods called like words
 types: functions with more than one form
@@ -366,21 +352,19 @@ types: a namespace
 types: namespaces with one name, and one inside another
 types: a namespace that belongs to a function and to a class
 types: a namespace that exports a pattern, and changes what it exports
+types: one namespace inside another, in several blocks
+types: enums in functions and in loops
+types: parameters called like the words that make them fields
 types: fields from the parameters of a constructor
 types: fields from parameters after super
 types: a field without a value
-types: require as an import
 types: a short name for something in a namespace
 types: export as a whole
-types: things that are declared and are not there
 types: catch, loops and patterns with types
 types: functions and methods with types
 types: the end of a line ends a type
-types: a type that goes on
 types/ts-blank-space: a.ts
-types/ts-blank-space: arrow-functions.ts
 types/ts-blank-space: asi.ts
-types/ts-blank-space: assertion-precedence-non-errors.ts
 types/ts-blank-space: b.ts
 types/ts-blank-space: modules.ts
 types/ts-blank-space: namespaces.ts

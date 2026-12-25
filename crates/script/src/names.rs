@@ -652,10 +652,20 @@ impl<'r> Tables<'r> {
         Ok(())
     }
 
-    /// A block of an `enum` or a `namespace` opens. Its object is the first name in it.
-    pub fn open_space(&mut self, start: u32) -> Result<(), Fault> {
+    /// A block of an `enum` or a `namespace` opens. Its object is the first name in it, and knows another block of the same
+    /// one, if there is any so far.
+    pub fn open_space(&mut self, start: u32, hash: Hash, is_exported: bool) -> Result<(), Fault> {
+        let around = self.get(self.scope).names as usize;
+        let mut other = self.find_open(hash, around, self.open).map_or(0, |index| self.name(index).slot);
+        if other == 0 && is_exported {
+            // It can also be in another block of what is around it.
+            let block = self.name(self.records + around).hash.0 as u16;
+            if block != 0 {
+                other = self.find_exported(block, hash).map_or(0, |index| self.name(index).slot);
+            }
+        }
         self.open_scope(Region::Space, start)?;
-        self.add(Name { hash: Hash::owner(0), kind: Kind::Hidden, flags: Name::CAPTURED, slot: 0 })?;
+        self.add(Name { hash: Hash::owner(other), kind: Kind::Hidden, flags: Name::CAPTURED, slot: 0 })?;
         Ok(())
     }
 
@@ -676,13 +686,12 @@ impl<'r> Tables<'r> {
     pub fn declare_space(&mut self, hash: Hash, scope: u16, flags: u8) -> Result<(), Fault> {
         let open = self.declare(hash, Kind::Space, flags)?;
         let index = self.records + open as usize;
-        let mut name = self.name(index);
-        let last = core::mem::replace(&mut name.slot, scope);
-        self.set_name(index, name);
-        let next = if last == 0 { scope } else { self.next_block(last) };
+        self.set_name(index, Name { slot: scope, ..self.name(index) });
+        let other = self.next_block(scope);
+        let next = if other == 0 { scope } else { self.next_block(other) };
         self.set_next_block(scope, next);
-        if last != 0 {
-            self.set_next_block(last, scope);
+        if other != 0 {
+            self.set_next_block(other, scope);
         }
         Ok(())
     }
@@ -870,18 +879,20 @@ impl<'r> Tables<'r> {
         names.into_iter().find(|&name| self.name(name).hash == hash)
     }
 
-    /// The same for what the other blocks of an `enum` or a `namespace` export.
-    fn find_shared(&mut self, block: u16, hash: Hash) -> Option<usize> {
-        let mut next = self.next_block(block);
-        while next != block {
+    /// The same for what the blocks of an `enum` or a `namespace` export, of which this is one.
+    fn find_exported(&mut self, block: u16, hash: Hash) -> Option<usize> {
+        let mut next = block;
+        loop {
             if let Some(index) = self.find_in(self.get(next), hash)
                 && (self.name(index).kind == Kind::Member || self.name(index).is(Name::EXPORTED))
             {
                 return Some(index);
             }
             next = self.next_block(next);
+            if next == block {
+                return None;
+            }
         }
-        None
     }
 
     /// Where the name is that a use means.
@@ -893,7 +904,7 @@ impl<'r> Tables<'r> {
                 return Some(Found { index, up, is_inside, is_shared: false });
             }
             if scope.region == Region::Space
-                && let Some(index) = self.find_shared(index, hash)
+                && let Some(index) = self.find_exported(index, hash)
             {
                 return Some(Found { index, up, is_inside, is_shared: true });
             }

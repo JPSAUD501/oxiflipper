@@ -642,7 +642,15 @@ impl Parser<'_> {
         {
             return wrong(memory);
         }
+        let ends_element =
+            matches!(token, Token::Mark(Mark::Comma | Mark::CloseGroup | Mark::CloseIndex | Mark::CloseBrace));
         if self.place == Place::Arrow {
+            if !self.writer.is_on
+                && ends_element
+                && let Some(depth) = self.element_depth()
+            {
+                self.note_element(memory, depth, false)?;
+            }
             return self.end_operand(memory, token);
         }
         if let Place::Name(_) = self.place
@@ -672,8 +680,6 @@ impl Parser<'_> {
         {
             return Ok(turn);
         }
-        let ends_element =
-            matches!(token, Token::Mark(Mark::Comma | Mark::CloseGroup | Mark::CloseIndex | Mark::CloseBrace));
         if top.open == Open::Target
             && (ends_element || token == Token::Mark(Mark::Assign(None)) || self.each_word(token).is_some())
         {
@@ -1136,7 +1142,7 @@ impl Parser<'_> {
                 if token != Token::Mark(Mark::Comma) || around == Open::Object {
                     return Ok(Next::Again);
                 } else if around == Open::Group {
-                    self.add_flags(0, HAS_SEVERAL);
+                    self.add_flags(0, if self.writer.is_on { HAS_SEVERAL } else { HAS_SEVERAL | NO_GROUP });
                 }
                 if !self.writer.is_on && around != Open::Call {
                     // Nothing comes after the rest.

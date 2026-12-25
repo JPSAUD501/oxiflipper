@@ -205,6 +205,12 @@ function f() { return f.count; } namespace f { export const count = 7; } class K
 //-- a namespace that exports a pattern, and changes what it exports
 namespace N { export const { a, b: [c] } = { a: 1, b: [2] }; export let d = 1; d += 4; export var e; e = d; } print(N.a, N.c, N.d, N.e);
 
+//-- one namespace inside another, in several blocks
+namespace A.B { export const c = 1; export const g = () => h(); } namespace A { export namespace B { export function h() { return c + 1; } } } import Short = A.B; print(A.B.g(), Short.c, Short.h());
+//-- enums in functions and in loops
+const next = () => { enum Local { One = 1, Two } return Local.Two; }, after = 5; for (let i = 0; i < 2; i++) { enum Turn { Now = i } namespace Said { export const now = () => Turn.Now; } print(Turn.Now, Said.now(), Turn[i]); } print(next(), after);
+//-- parameters called like the words that make them fields
+class A { constructor(readonly, public override, private readonly also = readonly, protected readonly readonly2?: number) { print(readonly, override, also, readonly2); } } print(Object.keys(new A(1, 2)).join());
 //-- fields from the parameters of a constructor
 class A { sum = this.a + 1; constructor(private a: number, readonly b = 2, public c?: string, d = 5) { print(this.a, this.b, this.c, d, this.sum); } } print(Object.keys(new A(1)).join());
 
