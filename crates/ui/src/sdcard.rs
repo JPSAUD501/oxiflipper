@@ -153,6 +153,7 @@ enum Lead {
 }
 
 /// What came of a key.
+#[allow(clippy::large_enum_variant, reason = "it is followed at once, and there is no heap to put the route in")]
 pub(crate) enum Next {
     Here(Change),
     /// The person does without the card.

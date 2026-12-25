@@ -72,7 +72,8 @@ fn each_screen_has_a_name_that_no_other_one_has() {
         let is_known = System::cards().any(|card| {
             name.0.strip_prefix(card.name).is_some_and(|screen| screen.is_empty() || screen.starts_with('.'))
         });
-        assert!(is_known, "{name:?} is of no area");
+        // What is wrong with the card is said over every area.
+        assert!(is_known || name.0.starts_with("sdcard."), "{name:?} is of no area");
     });
 }
 

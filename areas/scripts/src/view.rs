@@ -249,13 +249,13 @@ impl View {
         let choose = sight.say(CHOOSE);
         let action = if of == ListOf::Buttons { Action::at_once(choose) } else { Action::press(choose) };
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-            // It is on its way.
-            let Some(row) = rows.get(at as u32) else { return show(Row::new(Name("…"), action)) };
+            let Some(row) = rows.get(at as u32) else { return show(Row::new(COMES, action)) };
             let icon = row.icon.as_ref();
             let icon = icon.and_then(|icon| Drawing::of(icon.width.into(), icon.height.into(), &icon.bits));
             let line = Row::new(Name(row.name.as_str()), action);
-            let line =
-                if of == ListOf::Values { line.detail(Detail::Choice(Name(row.value.as_str()).into())) } else { line };
+            let value = row.value.as_str();
+            let value = if value == COMES { COMES.into() } else { Name(value).into() };
+            let line = if of == ListOf::Values { line.detail(Detail::Choice(value)) } else { line };
             match &icon {
                 Some(icon) => show(line.picture(icon)),
                 None => show(line),
@@ -309,7 +309,7 @@ impl View {
                         let step = if is_left { row.values - 1 } else { 1 };
                         row.at = (row.at + step) % row.values;
                         // Its words come from the script.
-                        row.value = Text::of("…");
+                        row.value = Text::of(COMES);
                         Done::Act(Act::Value(at, row.at))
                     }
                     _ if is_ok => Done::Act(Act::Row(at, Press::Tap)),
@@ -354,6 +354,9 @@ impl View {
         }
     }
 }
+
+/// In the place of what is on its way.
+const COMES: &str = "…";
 
 /// About what a line of a message has, in the way that is narrower.
 const WIDTH: i32 = 60;

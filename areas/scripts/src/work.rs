@@ -50,8 +50,8 @@ pub enum Work {
 }
 
 /// It is one work for as long as the script runs. What the person does in the meantime travels in it, and does not make it
-/// another one: see [`Shell::now`](oxiflipper_ui::Shell::now).
-#[derive(Clone, Debug)]
+/// another one.
+#[derive(Clone, PartialEq, Debug)]
 pub struct Run {
     pub path: Line,
     /// Another number each time that it is told to run or to go on.
@@ -65,12 +65,6 @@ pub struct Run {
     pub typed: Line,
     /// The byte or the row from which on there has to be something at hand.
     pub look: u32,
-}
-
-impl PartialEq for Run {
-    fn eq(&self, other: &Self) -> bool {
-        self.turn == other.turn && self.path == other.path
-    }
 }
 
 impl oxiflipper_ui::Work for Work {
@@ -93,10 +87,17 @@ impl oxiflipper_ui::Work for Work {
             Self::Try { .. } => "script.try",
         }
     }
+
+    fn becomes(&self, next: &Self) -> bool {
+        match (self, next) {
+            (Self::Run(now), Self::Run(next)) => now.turn == next.turn && now.path == next.path,
+            _ => false,
+        }
+    }
 }
 
 /// The last things that the person did on a screen of a script.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Said {
     last: [Option<Act>; Self::KEPT],
     count: u32,

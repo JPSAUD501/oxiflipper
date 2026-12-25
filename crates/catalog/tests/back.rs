@@ -9,10 +9,10 @@ use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{HOLD, Key, Line, Signal, Touch, Turn};
 use oxiflipper_files::Place as InFile;
 use oxiflipper_infrared::{Message, Protocol};
-use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, ScreenContent, SignalSend};
+use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, ScreenContent, ScreenKind, SignalSend};
 use oxiflipper_ui::{
-    App, By, Change, Device, Ending, Favorites, Language, Nature, Order, Permit, Place, Says, Settings, Shell, Shown, Spot,
-    Told, Work as _, settings::LockAfter,
+    App, By, Change, Device, Ending, Favorites, Language, Nature, Order, Permit, Place, Says, Settings, Shell, Shown,
+    Spot, Told, Work as _, settings::LockAfter,
 };
 
 /// The areas, where a program can also open the scene that is next.
@@ -225,7 +225,8 @@ impl Play {
             let says =
                 matches!(app.nature().says, Says::Signal(Signal::Working | Signal::Sending) | Says::SendingWhileHeld);
             let is_waited_for = app.work().is_some_and(|work| work.effect() <= Effect::Listens);
-            assert!(!says && !is_waited_for, "nothing does what the screen says");
+            let name = app.work().map(|work| work.name());
+            assert!(!says && !is_waited_for, "nothing does what the screen says: {name:?}");
         }
     }
 
@@ -326,8 +327,13 @@ impl Play {
             _ => Line::default(),
         };
         let place = (self.shell.app().place(), folder);
+        // The letters that a keyboard offers over its keys are only in the picture.
+        let is_keyboard = self.shell.look(0).lend(|screen| screen.kind == ScreenKind::Keyboard);
+        let frame = is_keyboard.then(|| self.shell.draw());
+        let picture: Vec<_> = frame.iter().flat_map(|frame| frame.strips().flatten().copied()).collect();
         self.shell.look(0).lend(|screen| {
-            format!("{} {place:?} {:?} {:?} {:?}", screen.name, screen.says, screen.title, screen.content)
+            let words = (screen.title, screen.content);
+            format!("{} {place:?} {:?} {words:?} {picture:?}", screen.name, screen.says)
         })
     }
 

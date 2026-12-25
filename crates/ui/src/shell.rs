@@ -244,6 +244,22 @@ pub struct Shell<A: App> {
 }
 
 impl<A: App> Shell<A> {
+    /// For the picture of a scene, where nobody does any work. What its screen wants done counts as begun, so that one that
+    /// is at it stays as it is. Nobody gets a permit.
+    pub fn of_scene(app: A, settings: Settings) -> Self {
+        let mut shell = Self::new(app, settings);
+        shell.given = shell.app.work().map(|work| Given {
+            number: 0,
+            work,
+            place: shell.app.place(),
+            by: By::Person,
+            is_command: false,
+            done: 0,
+            is_wanted: true,
+        });
+        shell
+    }
+
     pub fn new(app: A, settings: Settings) -> Self {
         let mut shell = Self {
             app,
@@ -533,19 +549,24 @@ impl<A: App> Shell<A> {
         }
     }
 
-    /// What writes or erases only begins with a touch, too. A screen that is at it with nothing that does it, and nothing
-    /// that waits to, would say so for ever. To send has [`Shell::may_send`].
+    /// What writes or erases only begins with a touch, too. A screen that wants it with nothing that does it, and nothing
+    /// that waits to, would want it for ever: so it is after the lock, and after what came over it. To send has
+    /// [`Shell::may_send`].
     fn end_what_nobody_may_begin(&mut self) {
-        let is_stuck = !self.is_covered()
-            && !self.is_stopping()
-            && self.pending.is_none()
-            && self.app.nature().is_at_work()
-            && self
-                .app
-                .work()
-                .is_some_and(|work| needs_permit(&work) && work.effect() != Effect::Sends && !self.is_going(&work));
-        if is_stuck {
-            self.stop_here();
+        let is_stuck = |shell: &Self| {
+            !shell.is_covered()
+                && !shell.is_stopping()
+                && shell.pending.is_none()
+                && shell
+                    .app
+                    .work()
+                    .is_some_and(|work| needs_permit(&work) && work.effect() != Effect::Sends && !shell.is_going(&work))
+        };
+        // On a question the first one is only a no to what it asks.
+        for _ in 0..2 {
+            if is_stuck(self) {
+                self.stop_here();
+            }
         }
     }
 
@@ -769,7 +790,10 @@ impl<A: App> Shell<A> {
     fn is_there(&self, work: &A::Work) -> bool {
         // Back on what came over it, or on what it asks itself, is a no and does not stop it.
         let is_stopping = self.is_stopping() && self.nature().says != Says::Asking;
-        !self.is_covered() && !self.is_locked() && !is_stopping && self.app.work().is_some_and(|now| is_same(work, &now))
+        !self.is_covered()
+            && !self.is_locked()
+            && !is_stopping
+            && self.app.work().is_some_and(|now| is_same(work, &now))
     }
 
     /// Whether this work of the screen that is on was given, and is not over.
@@ -812,7 +836,8 @@ impl<A: App> Shell<A> {
         // key, or by itself when it needs none.
         let is_mark = is_command && !self.app.nature().is_at_work();
         let is_another = self.pending.is_some() || !is_heard && !needs_permit(&work);
-        let is_here = |shell: &Self| shell.app.place() == place && shell.app.work().is_some_and(|now| is_same(&work, &now));
+        let is_here =
+            |shell: &Self| shell.app.place() == place && shell.app.work().is_some_and(|now| is_same(&work, &now));
         if is_over && !is_mark && !is_another && is_here(self) && self.is_wanted(&work) {
             self.go_on_with(A::stop);
             debug_assert!(!is_here(self), "its `stop` leaves the work there");
@@ -1277,7 +1302,7 @@ impl<A: App> Shell<A> {
             self.asked(by, &before, change);
             self.follow_touch(change, sends);
             self.tapped = (is_tap && change == Change::Stay).then_some(self.now);
-            let was_there = change == Change::Returned 
+            let was_there = change == Change::Returned
                 || before.work.as_ref().zip(self.app.work()).is_some_and(|(before, now)| is_same(before, &now));
             let is_sending = self.nature().says == Says::SendingWhileHeld;
             let is_command = sends && (change == Change::Sent || is_sending);

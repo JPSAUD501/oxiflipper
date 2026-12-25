@@ -41,8 +41,8 @@ pub fn give(give: &mut dyn FnMut(&'static str, Scripts)) {
     let list = |selected, first| Screen::List { selected, first, state: Some(Ok(())) };
     let unread = |code| new(Screen::List { selected: 0, first: First::Nothing, state: Some(Err(code)) }, Body::Nothing);
 
-    give("", new(list(1, First::Ran), entries(&some)));
-    give("paused", new(list(0, First::Paused), entries(&some)));
+    give("", new(list(1, First::Ran), entries(&some[1..])));
+    give("paused", new(list(0, First::Paused), entries(&some[1..])));
     give("ours", new(list(6, First::Nothing), entries(&some)));
     give("empty", new(list(0, First::Nothing), entries(&[])));
     let name = |at: usize| Line::from_format(format_args!("Script {at:02}.js"));
@@ -52,8 +52,7 @@ pub fn give(give: &mut dyn FnMut(&'static str, Scripts)) {
     let inside = Scripts { folder: Way::of("Examples"), ..new(list(0, First::Nothing), entries(&some[..1])) };
     give("folder", inside);
     give("opening", new(Scripts::list(0), Body::Nothing));
-    give("no-card", unread(ProblemCode::NoCard));
-    give("damaged", unread(ProblemCode::Failed));
+    give("not-read", unread(ProblemCode::Failed));
     let managed = Scripts { from: From::Manage, ..new(list(2, First::Nothing), entries(&some)) };
     give("", managed);
     give("", new(Screen::Item { selected: 0 }, Body::Nothing));
@@ -116,7 +115,7 @@ pub fn give(give: &mut dyn FnMut(&'static str, Scripts)) {
     }
     give("", on_its_way(Screen::Taken { by: Text::of("Claude"), selected: 0 }));
 
-    for (words, code) in [("gone", ProblemCode::NotFound), ("", ProblemCode::Failed), ("card", ProblemCode::NoCard)] {
+    for (words, code) in [("gone", ProblemCode::NotFound), ("", ProblemCode::Failed)] {
         let mut area = new(Screen::Script, Body::Nothing);
         _ = area.fail(code);
         give(words, area);
@@ -241,7 +240,7 @@ fn views(give: &mut dyn FnMut(&'static str, Scripts)) {
     };
     give("", drawn(Shown::Drawing, &dots(128, &rings)));
     let buttons = |x: usize, y: usize| {
-        let (x, y) = (x % 32, (y + 8) % 32);
+        let (x, y) = (x % 32, y % 32);
         let is_edge = matches!(x, 4 | 27) && (4..28).contains(&y) || matches!(y, 4 | 27) && (4..28).contains(&x);
         is_edge || (12..20).contains(&x) && (12..20).contains(&y)
     };

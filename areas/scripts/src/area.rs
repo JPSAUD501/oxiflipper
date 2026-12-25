@@ -79,16 +79,11 @@ impl Area for Scripts {
             (Screen::List { state: Some(Ok(())), selected, first }, _) => self.show_list(*selected, *first, to, sight),
             (Screen::List { state, .. }, _) => {
                 let (name, title) = self.title(sight);
-                let Some(Err(code)) = state else {
-                    return to.view(name, &Picturing::new(title, Content::Loading(sight.say(words::OPENING))));
+                let content = match state {
+                    Some(Err(_)) => Content::Message(message(Icon::SdCard, sight.say(words::NOT_READ), "")),
+                    _ => Content::Loading(sight.say(words::OPENING)),
                 };
-                let message = match code {
-                    ProblemCode::NoCard => {
-                        message(Icon::SdCard, sight.say(words::NO_CARD), sight.say(words::KEPT_ON_IT))
-                    }
-                    _ => message(Icon::SdCard, sight.say(words::NOT_READ), ""),
-                };
-                to.view(name, &Picturing::new(title, Content::Message(message)));
+                to.view(name, &Picturing::new(title, content));
             }
             (Screen::Item { selected }, _) => self.show_item(*selected, to, sight),
             (Screen::Script, Body::Text(window)) => self.show_script(window, to, sight),
@@ -148,7 +143,7 @@ impl Area for Scripts {
                 to.view("tried", &Picturing { action, ..Picturing::new(sight.say(words::TRY), content) });
             }
             (Screen::Tried { is_over: true }, Body::Text(_)) => {
-                let message = message(Icon::Program, sight.say(words::FINISHED), sight.say(words::SAYS_NOTHING));
+                let message = message(Icon::Program, sight.say(words::FINISHED), sight.say(words::TO_THE_END));
                 let action = Some(Action::press(sight.say(words::NEXT)));
                 let view = Picturing::new(sight.say(words::TRY), Content::Message(message));
                 to.view("tried", &Picturing { action, ..view });
@@ -159,8 +154,8 @@ impl Area for Scripts {
                 to.view("trying", &Picturing { back: Some(sight.say(common::STOP)), ..view });
             }
             (Screen::Asks { .. } | Screen::Taken { .. }, _) => self.show_question(to, sight),
-            (Screen::Problem { heading, why, icon }, _) => {
-                let message = message(*icon, sight.say(*heading), sight.say(*why));
+            (Screen::Problem { why }, _) => {
+                let message = message(Icon::Warning, sight.say(words::DOES_NOT_OPEN), sight.say(*why));
                 let content = Content::Message(message);
                 let view = if name.is_empty() {
                     Picturing::new(sight.say(words::SCRIPTS), content)
@@ -255,7 +250,7 @@ impl Area for Scripts {
             Screen::Paused { is_ending: true, .. } if !is_back => Change::Stay.into(),
             Screen::Paused { selected, is_ending } if self.hears_back && !is_back => match (is_ok, *selected) {
                 (true, 0) => {
-                    self.run.said.push(Act::Before);
+                    self.waiting.push(Act::Before);
                     self.run(false)
                 }
                 (true, 1) => self.run(false),
@@ -392,6 +387,8 @@ impl Area for Scripts {
                 }
                 Change::Stay.into()
             }
+            // It is read again when the card is back.
+            (Work::List { .. }, Told::Over(Ending::Failed(code))) if let Some(trouble) = trouble(code) => trouble,
             (Work::List { .. }, Told::Over(ending)) => {
                 if let Screen::List { state, .. } = &mut self.screen {
                     *state = Some(match ending {
@@ -451,16 +448,16 @@ impl Area for Scripts {
             // The script stood while the list of files was there, and only a key makes it go on.
             (Returned::Answer(Answer::Path(path)), Screen::Picks { .. }) => {
                 self.run.typed = path.clone();
-                self.run.said.push(Act::Picked(true));
+                self.waiting.push(Act::Picked(true));
                 self.screen = Screen::Paused { selected: 0, is_ending: false };
             }
             (Returned::Left, Screen::Picks { .. }) => {
-                self.run.said.push(Act::Picked(false));
+                self.waiting.push(Act::Picked(false));
                 self.screen = Screen::Paused { selected: 0, is_ending: false };
             }
             (Returned::NotOpened(code), _) => {
                 let why = if code == ProblemCode::TooManyOpen { common::TOO_MANY } else { Both("", "") };
-                self.screen = Screen::Problem { heading: words::DOES_NOT_OPEN, why, icon: Icon::Warning };
+                self.screen = Screen::Problem { why };
                 return Change::Opened.into();
             }
             (Returned::Left | Returned::Answer(_), _) => {}

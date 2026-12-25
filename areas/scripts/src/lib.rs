@@ -14,7 +14,9 @@ use oxiflipper_design::{
     Picture, Question, Reading, Row, Scroll, Text, Touch, View as Picturing, leap, step, within,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Around, Both, Change, Errand, Route, Shown, Sight, Step, Target, Thing, options, words::common};
+use oxiflipper_ui::{
+    Around, Both, CardTrouble, Change, Errand, Route, Shown, Sight, Step, Target, Thing, options, words::common,
+};
 
 mod area;
 mod bodies;
@@ -50,6 +52,8 @@ pub struct Scripts {
     /// The script that all of this is about. In the list it is the first one.
     run: Run,
     uses: Uses,
+    /// What the script hears of when it goes on.
+    waiting: Said,
     /// The script listens to "Screen before".
     hears_back: bool,
     /// The path of the one that ran last.
@@ -119,10 +123,9 @@ enum Screen {
         by: Text<32>,
         selected: usize,
     },
+    /// It does not open.
     Problem {
-        heading: Both,
         why: Both,
-        icon: Icon,
     },
 }
 
@@ -203,7 +206,18 @@ impl Scripts {
         let run =
             Run { path, turn: 0, is_new: true, is_sure: false, said: Said::default(), typed: Line::default(), look: 0 };
         let (folder, last) = (Way::default(), Way::default());
-        Self { screen, from, folder, row: 0, run, uses: Uses::default(), hears_back: false, last, body }
+        Self {
+            screen,
+            from,
+            folder,
+            row: 0,
+            run,
+            uses: Uses::default(),
+            waiting: Said::default(),
+            hears_back: false,
+            last,
+            body,
+        }
     }
 
     const fn list(selected: usize) -> Screen {
@@ -231,6 +245,8 @@ impl Scripts {
     fn run(&mut self, is_new: bool) -> Step {
         self.run.turn = self.run.turn.wrapping_add(1);
         self.run.is_new = is_new;
+        // What was picked or asked for while it stood is for this turn.
+        self.run.said = core::mem::take(&mut self.waiting);
         self.screen = Screen::Running;
         self.hears_back &= !is_new;
         if is_new || !matches!(self.body, Body::View(_)) {
@@ -261,17 +277,19 @@ impl Scripts {
     }
 
     fn fail(&mut self, code: ProblemCode) -> Step {
-        let warning = Icon::Warning;
-        let (heading, why, icon) = match code {
-            ProblemCode::NoCard if matches!(self.screen, Screen::Running | Screen::Script) => {
-                (words::CARD_OUT, words::PUT_IT_BACK, Icon::SdCard)
+        if let Some(trouble) = trouble(code) {
+            // A script never runs because a card went in: its page is what is there then.
+            if matches!(self.screen, Screen::Running) {
+                self.open_script(self.run.path.clone());
             }
-            ProblemCode::NoCard => (words::NO_CARD, words::KEPT_ON_IT, Icon::SdCard),
-            ProblemCode::NotFound => (words::DOES_NOT_OPEN, words::GONE, warning),
-            ProblemCode::TooManyOpen => (words::DOES_NOT_OPEN, common::TOO_MANY, warning),
-            _ => (words::DOES_NOT_OPEN, Both("", ""), warning),
+            return trouble;
+        }
+        let why = match code {
+            ProblemCode::NotFound => words::GONE,
+            ProblemCode::TooManyOpen => common::TOO_MANY,
+            _ => Both("", ""),
         };
-        (self.screen, self.body) = (Screen::Problem { heading, why, icon }, Body::Nothing);
+        (self.screen, self.body) = (Screen::Problem { why }, Body::Nothing);
         Change::Opened.into()
     }
 
@@ -682,6 +700,11 @@ impl Scripts {
         self.body = if has_printed { Body::Text(Window::end()) } else { Body::Nothing };
         Change::Opened.into()
     }
+}
+
+/// What every area says when it is the card that does not let it.
+fn trouble(code: ProblemCode) -> Option<Step> {
+    CardTrouble::of(code).map(|trouble| Step::Card(trouble.saying(words::KEPT_ON_IT)))
 }
 
 /// The first screen of a script, where nothing is yet.
