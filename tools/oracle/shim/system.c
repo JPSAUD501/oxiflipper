@@ -76,6 +76,11 @@ void furi_log_print_format(FuriLogLevel level, const char* tag, const char* form
     UNUSED(format);
 }
 
+void furi_log_print_raw_format(FuriLogLevel level, const char* format, ...) {
+    UNUSED(level);
+    UNUSED(format);
+}
+
 void* furi_record_open(const char* name) {
     furi_check(strcmp(name, RECORD_STORAGE) == 0, "a record that the oracle does not have");
     return (void*)name;

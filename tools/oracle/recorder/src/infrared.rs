@@ -62,6 +62,13 @@ struct Signal {
     pulses: Option<Vec<i32>>,
 }
 
+impl Protocol {
+    /// The address and the command with all bits set.
+    fn largest(&self) -> (u32, u32) {
+        ((1 << self.address_bits) - 1, (1 << self.command_bits) - 1)
+    }
+}
+
 impl fmt::Display for Message {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self { protocol, address, command, repeat } = self;
@@ -114,8 +121,7 @@ fn frames(oracle: &mut Oracle, protocol: &str, address: u32, command: u32, count
 /// Values that move every bit, and some that real remotes send.
 fn values(protocol: &Protocol, remotes: &[(String, Signal)]) -> Vec<(u32, u32)> {
     const REAL: usize = 10;
-    let address = (1u32 << protocol.address_bits) - 1;
-    let command = (1u32 << protocol.command_bits) - 1;
+    let (address, command) = protocol.largest();
     let mut values = vec![
         (0, 0),
         (address, command),
@@ -208,7 +214,8 @@ fn decode(oracle: &mut Oracle, protocols: &[Protocol], remotes: &[(String, Signa
     // How far from perfect a signal can be. A receiver makes the marks longer and the spaces shorter, or the reverse.
     let mut all = Vec::new();
     for protocol in protocols {
-        let frame = &frames(oracle, &protocol.protocol, 0x12, 0x35, 1, 1)[0];
+        let (address, command) = protocol.largest();
+        let frame = &frames(oracle, &protocol.protocol, 0x12 & address, 0x35 & command, 1, 1)[0];
         all.extend_from_slice(frame);
         for percent in [70, 80, 85, 90, 95, 105, 110, 115, 120, 130] {
             let pulses = frame.iter().map(|pulse| pulse * percent / 100).collect();
