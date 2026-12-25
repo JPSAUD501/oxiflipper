@@ -30,7 +30,7 @@ pub(crate) struct Job {
     operation: &'static str,
     /// None is the person, with the keys.
     pub by: Option<Actor>,
-    is_sent: bool,
+    effect: Effect,
     pub state: JobState,
     /// Why it stopped or failed.
     pub code: ProblemCode,
@@ -50,12 +50,12 @@ pub(crate) struct Job {
 }
 
 impl Job {
-    fn new(operation: &'static str, now: u64) -> Self {
+    fn new(operation: &'static str, effect: Effect, now: u64) -> Self {
         Self {
             number: 0,
             operation,
             by: None,
-            is_sent: false,
+            effect,
             state: JobState::Running,
             code: ProblemCode::None,
             done: 0,
@@ -76,6 +76,11 @@ impl Job {
 
     pub fn runs(&self) -> bool {
         matches!(self.state, JobState::Running | JobState::Stopping)
+    }
+
+    /// Whether it can still be told to stop. The device or what was saved would be broken after a critical one.
+    fn can_stop(&self) -> bool {
+        self.state == JobState::Running && self.effect != Effect::Critical
     }
 
     /// Without what it found, as an event has it.
@@ -132,16 +137,15 @@ impl Jobs {
     pub fn start(&mut self, operation: Operation, by: Actor, entry: u32, now: u64) -> (u32, u32) {
         self.put(Job {
             by: Some(by),
-            is_sent: operation.effect() == Effect::Sends,
             ends_at: Some(now + u64::from(operation.longest_ms().unwrap_or(0))),
             entry,
-            ..Job::new(operation.name(), now)
+            ..Job::new(operation.name(), operation.effect(), now)
         })
     }
 
     /// The same, for the person.
-    pub fn start_for_person(&mut self, operation: &'static str, now: u64) -> (u32, u32) {
-        self.put(Job::new(operation, now))
+    pub fn start_for_person(&mut self, operation: &'static str, effect: Effect, now: u64) -> (u32, u32) {
+        self.put(Job::new(operation, effect, now))
     }
 
     fn put(&mut self, job: Job) -> (u32, u32) {
@@ -161,17 +165,17 @@ impl Jobs {
 
     /// Tells the one that runs to stop, and gives its number. The first reason is the one that counts.
     pub fn stop(&mut self, code: ProblemCode) -> Option<u32> {
-        let job = self.kept.iter_mut().flatten().find(|job| job.state == JobState::Running)?;
+        let job = self.kept.iter_mut().flatten().find(|job| job.can_stop())?;
         job.state = JobState::Stopping;
         job.code = code;
         Some(job.number)
     }
 
-    /// The job that has to stop and does not know it yet.
-    pub fn next_to_tell(&mut self) -> Option<u32> {
+    /// The job that has to stop and does not know it yet, and why.
+    pub fn next_to_tell(&mut self) -> Option<(u32, ProblemCode)> {
         let job = self.kept.iter_mut().flatten().find(|job| job.state == JobState::Stopping && !job.is_told)?;
         job.is_told = true;
-        Some(job.number)
+        Some((job.number, job.code))
     }
 
     pub fn stop_when_too_long(&mut self, now: u64) -> Option<u32> {
@@ -180,13 +184,13 @@ impl Jobs {
     }
 
     pub fn ends_at(&self) -> Option<u64> {
-        self.iter().find(|job| job.state == JobState::Running)?.ends_at
+        self.iter().find(|job| job.can_stop())?.ends_at
     }
 
     /// Whether it sends for a program that has to be there. What reads may finish and waits for the program to come back,
     /// and what writes a tag must not leave half of it.
     pub fn sends(&self, session: SessionId) -> bool {
-        self.running().is_some_and(|job| job.is_by(session) && job.is_sent)
+        self.running().is_some_and(|job| job.is_by(session) && job.effect == Effect::Sends)
     }
 
     pub fn progress(&mut self, number: u32, done: u32, total: u32) -> bool {

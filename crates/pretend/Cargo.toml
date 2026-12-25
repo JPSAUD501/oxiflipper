@@ -15,11 +15,14 @@ oxiflipper-storage.workspace = true
 
 [dev-dependencies]
 oxiflipper-app.workspace = true
+oxiflipper-client.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-golden.workspace = true
 oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-link.workspace = true
 oxiflipper-protocol.workspace = true
+prost = "0.14.6"
+serde_json = "1"
 
 [lints]
 workspace = true

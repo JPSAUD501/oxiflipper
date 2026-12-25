@@ -5,7 +5,7 @@ use core::ops::ControlFlow;
 use oxiflipper_app::Tell;
 use oxiflipper_files::{Header, Place, header};
 use oxiflipper_infrared::{Decoder, Edit, Editor, KINDS, Message, Raw, SILENCE, Signal, SignalReader};
-use oxiflipper_ports::{Ear, Files, Heard, Listening, Path, Sender, Stop, Unsent};
+use oxiflipper_ports::{Ear, Files, Heard, Listening, Path, Saving, Sender, Stop, Unsent};
 use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse, Repeat};
 use oxiflipper_storage::Error;
 
@@ -78,8 +78,15 @@ async fn listen(ear: &mut dyn Ear, held: &mut Held, tell: &Tell<'_, Fact>) {
     let mut decoder = Decoder::default();
     let mut pulses = [Pulse::low(0); 32];
     let mut count = 0;
+    let mut is_broken = false;
     loop {
         let found = match listening.hear(&mut pulses).await {
+            // The rest of a signal is not a signal, so nothing counts until it is over.
+            Heard::Pulses(_) | Heard::Lost if is_broken => None,
+            Heard::Silence if is_broken => {
+                is_broken = false;
+                None
+            }
             Heard::Pulses(new) => {
                 let new = &pulses[..new];
                 for pulse in new {
@@ -107,6 +114,7 @@ async fn listen(ear: &mut dyn Ear, held: &mut Held, tell: &Tell<'_, Fact>) {
                 found
             }
             Heard::Lost => {
+                is_broken = true;
                 decoder.reset();
                 count = 0;
                 tell.fact(Fact::Missed).await;
@@ -121,20 +129,30 @@ async fn listen(ear: &mut dyn Ear, held: &mut Held, tell: &Tell<'_, Fact>) {
 }
 
 /// Adds a button to the end of a remote, or makes a remote with it.
-pub async fn save(files: Files<'_>, path: Path<'_>, name: &str, held: &Held, stop: &Stop, tell: &Tell<'_, Fact>) {
+pub async fn save(mut files: Files<'_>, path: Path<'_>, name: &str, held: &Held, stop: &Stop, tell: &Tell<'_, Fact>) {
     let Some(signal) = held.signal() else { return };
-    if let Ok(result) = stop.race(|| add(files, path, name, signal)).await {
-        tell.fact(result.map_or_else(Fact::Failed, |()| Fact::Saved)).await;
-    }
+    let Ok(added) = stop.race(|| add(&mut files, path, name, signal)).await else { return };
+    // From here on the file can be there, so this gets to its end, and the person hears which it is.
+    let result = match added {
+        Ok(saving) => saving.finish().await.map_err(Failure::Card),
+        Err(failure) => Err(failure),
+    };
+    tell.fact(result.map_or_else(Fact::Failed, |()| Fact::Saved)).await;
 }
 
-async fn add(mut files: Files<'_>, path: Path<'_>, name: &str, signal: Signal<'_>) -> Result<(), Failure> {
+/// Writes the remote again, with the button. It is not there until it is finished.
+async fn add<'f>(
+    files: &'f mut Files<'_>,
+    path: Path<'_>,
+    name: &str,
+    signal: Signal<'_>,
+) -> Result<Saving<'f>, Failure> {
     let mut file = match files.open(path).await {
         Ok(file) => file,
         Err(Error::NotFound) => {
             let mut saving = files.save(path).await?;
             saving.write_text(header(KINDS[0].name, 1).into_iter().chain(signal.lines(name))).await?;
-            return Ok(saving.finish().await?);
+            return Ok(saving);
         }
         Err(error) => return Err(error.into()),
     };
@@ -150,7 +168,7 @@ async fn add(mut files: Files<'_>, path: Path<'_>, name: &str, signal: Signal<'_
     }
     let mut saving = files.save(path).await?;
     saving.write_pieces(&mut file, &mut editor.pieces().into_iter().flatten()).await?;
-    Ok(saving.finish().await?)
+    Ok(saving)
 }
 
 /// Sends a button of a remote for as long as its key is held.

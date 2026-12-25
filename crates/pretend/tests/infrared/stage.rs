@@ -1,16 +1,24 @@
-//! What the firmware does around the jobs, with a pretend device: the task of the card, the task that works, and a link.
+//! What the firmware does around the jobs, with a pretend device: who decides what is done, a link with programs, and the
+//! task of the card.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::task::{Context, Poll, Waker};
 
-use oxiflipper_app::{By, Job, Needs, News, Reach, Runner, Why};
-use oxiflipper_link::{Areas, End, Link, MOST_PAIRINGS};
-use oxiflipper_ports::{Desk, Files, Folder, Permit, Sender, Slot, serve};
+use oxiflipper_app::{Job, Needs, News, Runner, Why};
+use oxiflipper_client::{
+    oxi::{Message, message::Body},
+    pb::{Main, main::Content},
+    request, result,
+};
+use oxiflipper_link::{self as link, Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, SessionId};
+use oxiflipper_ports::{self as ports, Desk, Folder, Random as _, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
-use oxiflipper_protocol::oxi::JobFound;
+use oxiflipper_protocol::oxi::{ActorWay, Effect, JobFound, ProblemCode, Request};
 use oxiflipper_storage::Storage;
+use prost::Message as _;
+use serde_json::{Value, json};
 
-use crate::jobs::{Fact, Held, learn, save, send};
+use crate::{jobs::Fact, worker::work};
 
 pub const FOLDER: Folder = Folder::new("infrared");
 pub const REMOTE: &str = "tv.ir";
@@ -26,28 +34,47 @@ pub enum Work {
 impl Work {
     pub const ALL: [Self; 3] = [Self::Learn, Self::Save { name: "A" }, Self::Send { button: 0 }];
 
-    fn job(self, number: u32) -> Job<Self> {
-        let (reach, needs) = match self {
-            Self::Learn => (Reach::Reads, Needs::INFRARED),
-            Self::Save { .. } => (Reach::Reads, Needs::NOTHING),
-            Self::Send { .. } => (Reach::Sends, Needs::INFRARED),
-        };
-        Job { number, by: By::Person, reach, needs, work: self }
+    const fn effect(self) -> Effect {
+        match self {
+            Self::Learn => Effect::Listens,
+            Self::Save { .. } => Effect::Changes,
+            Self::Send { .. } => Effect::Sends,
+        }
+    }
+
+    const fn needs(self) -> Needs {
+        match self {
+            Self::Learn | Self::Send { .. } => Needs::INFRARED,
+            Self::Save { .. } => Needs::NOTHING,
+        }
     }
 }
 
-/// The key that was pressed on a screen that says what it sends.
-struct Pressed;
+/// As the one of the shell: it cannot be copied, and nobody outside of this file can make one.
+pub struct Permit(());
 
-impl Permit for Pressed {}
+impl ports::Permit for Permit {}
 
-pub type Jobs = Runner<Work, Fact, 2>;
+/// What is to be done, and what lets it.
+pub struct Order {
+    pub work: Work,
+    pub permit: Option<Permit>,
+}
+
+impl Order {
+    /// A key was pressed on a screen that says what it does, or a program that the person paired asked for it.
+    fn asked(work: Work) -> Self {
+        Self { work, permit: (work.effect() > Effect::Listens).then_some(Permit(())) }
+    }
+}
+
+pub type Jobs = Runner<Order, Fact, 2>;
 
 /// What lives in a `static` of the firmware.
 pub struct Room {
     pub device: Device,
     pub jobs: Jobs,
-    desks: [Desk; 2],
+    pub desks: [Desk; 2],
     is_mounted: Cell<bool>,
 }
 
@@ -65,9 +92,8 @@ impl Room {
 pub struct Stage<'r> {
     room: &'r Room,
     pub tasks: Tasks<'r>,
-    pub link: RefCell<Link<1>>,
+    pub link: Link<2>,
     worker: usize,
-    pub steps: usize,
     news: Vec<(u32, News<Fact>)>,
 }
 
@@ -86,9 +112,9 @@ impl<'r> Stage<'r> {
             let mut storage = Storage::new(room.device.card.clone());
             serve(&mut storage, &[&room.desks[0], &room.desks[1]], &room.device.clock).await
         });
-        let link = RefCell::new(Link::new(Areas::NONE, [None; MOST_PAIRINGS], 1));
+        let link = Link::new(Areas::NONE.with(Area::Signals), [None; MOST_PAIRINGS], 1);
         let worker = tasks.add(work(room));
-        let mut stage = Self { room, tasks, link, worker, steps: 0, news: Vec::new() };
+        let mut stage = Self { room, tasks, link, worker, news: Vec::new() };
         stage.mount();
         stage
     }
@@ -104,23 +130,77 @@ impl<'r> Stage<'r> {
         assert!(is_mounted.get());
     }
 
-    /// Starts a job of the person, with the number that the link gives.
+    /// The person presses a key, and the job gets the number that the link gives.
     pub fn start(&mut self, work: Work) -> u32 {
-        let number = self.link.borrow_mut().begin("infrared").expect("nothing else runs");
-        self.room.jobs.start(work.job(number)).expect("nothing else runs");
+        self.start_with(Order::asked(work))
+    }
+
+    pub fn start_with(&mut self, order: Order) -> u32 {
+        let number = self.link.begin("infrared", order.work.effect()).expect("nothing else runs");
+        self.put(number, order);
         number
+    }
+
+    fn put(&self, number: u32, order: Order) {
+        let (effect, needs) = (order.work.effect(), order.work.needs());
+        self.room.jobs.start(Job { number, effect, needs, work: order }).expect("nothing else runs");
+    }
+
+    /// A program comes over the cable, and the person pairs it.
+    pub fn connect(&mut self, program: &str) -> SessionId {
+        let manners = Manners { asks: true, works_locked: false };
+        let session = self.link.open(ActorWay::Usb, manners).expect("a free place");
+        assert!(self.ask(session, "pair", json!({ "program": program }))["token"].is_string());
+        session
+    }
+
+    /// Does what a program asks for, and gives the answer.
+    pub fn ask(&mut self, session: SessionId, operation: &str, arguments: Value) -> Value {
+        let body = Body::Request(request(operation, arguments).expect("a request"));
+        let main = Main { content: Some(Content::Oxi(Message { body: Some(body) })), ..Default::default() };
+        let bytes = main.encode_length_delimited_to_vec();
+        assert_eq!(self.link.feed(session, &bytes), bytes.len());
+        self.hear_link();
+        let mut said = [0; 1024];
+        let length = self.link.take(session, &mut said);
+        let main = Main::decode_length_delimited(&said[..length]).expect("one answer");
+        match main.content {
+            Some(Content::Oxi(Message { body: Some(Body::Reply(reply)) })) => result(&reply),
+            other => panic!("not a reply: {other:?}"),
+        }
+    }
+
+    /// Does what the link says.
+    fn hear_link(&mut self) {
+        while let Some(order) = self.link.next(self.room.device.clock.time()) {
+            match order {
+                link::Order::Start { job, asked: Request::SignalSend(_), .. } => {
+                    self.put(job, Order::asked(Work::Send { button: 0 }));
+                }
+                link::Order::Stop { job, code } => {
+                    self.room.jobs.stop(job, Why::Link(code));
+                }
+                link::Order::Ask(question) => {
+                    let mut token = [0; 16];
+                    self.room.device.random.fill(&mut token);
+                    self.link.decide(question.number, Decision::Yes(token));
+                }
+                link::Order::Close(_) => {}
+                other => panic!("nobody asked for this: {other:?}"),
+            }
+        }
     }
 
     /// One turn of the device: a task that is awake, or else the time until the next one. It says no when nothing is
     /// left to happen.
     pub fn step(&mut self) -> bool {
+        self.hear_link();
         let clock = &self.room.device.clock;
         let goes_on = self.tasks.step() || {
-            let next = clock.next();
+            let next = clock.next().into_iter().chain(self.link.wakes_at()).min();
             next.into_iter().for_each(|next| clock.set_time(next));
             next.is_some()
         };
-        self.steps += usize::from(goes_on);
         self.look();
         goes_on
     }
@@ -129,8 +209,12 @@ impl<'r> Stage<'r> {
     pub fn look(&mut self) {
         while let Poll::Ready((number, news)) = self.room.jobs.poll_news(&mut Context::from_waker(Waker::noop())) {
             if let News::Ended(end) = news {
-                let end = if end.why.is_some() { End::Stopped } else { End::Done };
-                self.link.borrow_mut().end(number, end, JobFound::default());
+                let end = match end.why {
+                    None | Some(Why::LetGo) if end.is_whole => End::Done,
+                    None | Some(Why::LetGo) => End::Failed(ProblemCode::Failed),
+                    Some(Why::Person | Why::Link(_)) => End::Stopped,
+                };
+                self.link.end(number, end, JobFound::default());
             }
             self.news.push((number, news));
         }
@@ -181,33 +265,6 @@ impl<'r> Stage<'r> {
     pub fn stop(&self, why: Why) {
         if let Some(number) = self.room.jobs.front() {
             self.room.jobs.stop(number, why);
-        }
-    }
-}
-
-/// The task that has the drivers.
-async fn work(room: &Room) {
-    let mut held = Held::new();
-    loop {
-        let running = room.jobs.next().await;
-        let (stop, tell) = (running.stop(), running.tell::<Fact>());
-        let clock = &room.device.clock;
-        let path = FOLDER.path(REMOTE).expect("a name");
-        match running.job().work {
-            Work::Learn => {
-                let mut ear = room.device.ear.clone();
-                running.run(clock, || learn(&mut ear, stop, &mut held, &tell)).await;
-            }
-            Work::Save { name } => {
-                let files = Files::new(&room.desks[0]);
-                running.run(clock, || save(files, path, name, &held, stop, &tell)).await;
-            }
-            Work::Send { button } => {
-                let mut emitter = room.device.emitter.clone();
-                let sender = Sender::new(&mut emitter, &Pressed, stop);
-                let files = Files::new(&room.desks[0]);
-                running.run(clock, || send(files, sender, path, button, &mut held, stop, &tell)).await;
-            }
         }
     }
 }

@@ -6,9 +6,10 @@ use std::cell::Cell;
 use std::future::pending;
 use std::task::{Context, Poll, Waker};
 
-use oxiflipper_app::{By, End, InUse, Job, Needs, News, Progress, Reach, Runner, Why};
+use oxiflipper_app::{End, InUse, Job, Needs, News, Progress, Runner, Why};
 use oxiflipper_ports::Clock;
 use oxiflipper_pretend::{Clock as Hands, Device, Tasks};
+use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Work {
@@ -25,17 +26,17 @@ enum Work {
 type Jobs = Runner<Work, u32, 2>;
 
 fn job(number: u32, work: Work) -> Job<Work> {
-    let reach = if work == Work::Write { Reach::Writes } else { Reach::Reads };
-    Job { number, by: By::Person, reach, needs: Needs::NFC, work }
+    let effect = if work == Work::Write { Effect::WritesTag } else { Effect::Listens };
+    Job { number, effect, needs: Needs::NFC, work }
 }
 
 async fn work(jobs: &Jobs, clock: &Hands) {
     let clock: &dyn Clock = clock;
     loop {
-        let running = jobs.next().await;
+        let (running, work) = jobs.next().await;
         let (stop, tell) = (running.stop(), running.tell::<u32>());
         running
-            .run(clock, async || match running.job().work {
+            .run(clock, async || match work {
                 Work::Listen => {
                     let _ = stop.race(pending::<()>).await;
                     tell.fact(99).await;
@@ -97,15 +98,15 @@ fn the_next_job_starts_only_after_the_end_of_the_last_was_told() {
     jobs.start(job(1, Work::Listen)).expect("it is free");
     tasks.settle();
     assert_eq!(jobs.start(job(2, Work::Listen)), Err(InUse::ByJob(1)));
-    assert!(jobs.stop(1, Why::Back));
+    assert!(jobs.stop(1, Why::Person));
     tasks.settle();
     assert_eq!(jobs.start(job(2, Work::Listen)), Err(InUse::ByJob(1)));
-    assert_eq!(news(&jobs), [(1, News::Fact(99)), (1, ended(Some(Why::Back), true))]);
+    assert_eq!(news(&jobs), [(1, News::Fact(99)), (1, ended(Some(Why::Person), true))]);
 
     // A stop that comes late is not about the next one.
     jobs.start(job(2, Work::Listen)).expect("it is free");
     tasks.settle();
-    assert!(!jobs.stop(1, Why::Back));
+    assert!(!jobs.stop(1, Why::Person));
     tasks.settle();
     assert_eq!(news(&jobs), []);
 }
@@ -119,11 +120,11 @@ fn a_job_that_does_not_stop_is_dropped_after_a_moment() {
     for (number, work, end) in [(1, Work::Write, true), (2, Work::Deaf, false)] {
         jobs.start(job(number, work)).expect("it is free");
         tasks.run_for(&clock, 10);
-        jobs.stop(number, Why::Back);
+        jobs.stop(number, Why::Person);
         tasks.run_for(&clock, 500);
         assert_eq!(news(&jobs), []);
         tasks.run_for(&clock, 500);
-        assert_eq!(news(&jobs), [(number, ended(Some(Why::Back), end))]);
+        assert_eq!(news(&jobs), [(number, ended(Some(Why::Person), end))]);
     }
 }
 
@@ -132,43 +133,13 @@ fn a_critical_job_goes_on_whatever_anybody_says() {
     let (jobs, clock) = (Jobs::new(), Device::new().clock);
     let mut tasks = Tasks::new();
     tasks.add(work(&jobs, &clock));
-    jobs.start(Job { reach: Reach::Critical, ..job(1, Work::Listen) }).expect("it is free");
+    jobs.start(Job { effect: Effect::Critical, ..job(1, Work::Listen) }).expect("it is free");
     tasks.settle();
-    for why in [Why::Back, Why::LetGo, Why::Left, Why::Locked, Why::LinkLost, Why::Told, Why::TooLong] {
+    for why in [Why::Person, Why::LetGo, Why::Link(ProblemCode::Stopped)] {
         assert!(!jobs.stop(1, why));
     }
-    assert!(!jobs.wants(None));
     tasks.run_for(&clock, 10_000);
     assert_eq!(jobs.front(), Some(1));
-}
-
-#[test]
-fn what_the_person_wants_is_what_goes_on() {
-    let (jobs, clock) = (Jobs::new(), Device::new().clock);
-    let mut tasks = Tasks::new();
-    tasks.add(work(&jobs, &clock));
-    assert!(!jobs.wants(None));
-    assert!(jobs.wants(Some(&Work::Listen)));
-    jobs.start(job(1, Work::Listen)).expect("it is free");
-    tasks.settle();
-    assert!(!jobs.wants(Some(&Work::Listen)));
-    tasks.settle();
-    assert_eq!(news(&jobs), []);
-
-    // Another one has to wait until the first is over, and the first is not started again.
-    assert!(!jobs.wants(Some(&Work::Deaf)));
-    tasks.settle();
-    assert!(!jobs.wants(Some(&Work::Listen)));
-    assert_eq!(news(&jobs).last(), Some(&(1, ended(Some(Why::Left), true))));
-    assert!(jobs.wants(Some(&Work::Deaf)));
-
-    // What a program does is not of the person to want.
-    jobs.start(Job { by: By::Program, ..job(2, Work::Listen) }).expect("it is free");
-    tasks.settle();
-    assert!(!jobs.wants(Some(&Work::Deaf)));
-    assert!(!jobs.wants(None));
-    tasks.settle();
-    assert_eq!(news(&jobs), []);
 }
 
 #[test]
@@ -182,7 +153,7 @@ fn a_service_and_a_job_do_not_have_the_same_part() {
     jobs.start(job(1, Work::Listen)).expect("NFC does not use the header");
     tasks.settle();
     assert_eq!(jobs.lend(Needs::IBUTTON).err(), Some(InUse::ByJob(1)));
-    jobs.stop(1, Why::Back);
+    jobs.stop(1, Why::Person);
     tasks.settle();
     news(&jobs);
     assert_eq!(jobs.start(Job { needs: with_gps, ..job(2, Work::Listen) }), Err(InUse::ByService));
@@ -202,7 +173,7 @@ fn a_task_that_is_dropped_gives_everything_back_first() {
     }
     let mut tasks = Tasks::new();
     let worker = tasks.add(async {
-        let running = jobs.next().await;
+        let (running, _) = jobs.next().await;
         let _driver = Driver(&is_held);
         is_held.set(true);
         running.run(&clock, pending::<()>).await;

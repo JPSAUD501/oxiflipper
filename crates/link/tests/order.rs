@@ -12,7 +12,7 @@ use oxiflipper_link::{Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, 
 use oxiflipper_protocol::{
     app::AppState,
     gui::{InputKey, InputType, ScreenFrame},
-    oxi::{ActorWay, JobFound, Problem, ProblemCode, Reply, StatusResult, TagReadResult},
+    oxi::{ActorWay, Effect, JobFound, Problem, ProblemCode, Reply, StatusResult, TagReadResult},
     pb::{CommandStatus, SaidMainContent},
 };
 use prost::Message as _;
@@ -127,7 +127,7 @@ impl Device {
             did.push(match order {
                 Order::Do { ticket, .. } => Did::Do(ticket),
                 Order::Start { job, .. } => Did::Start(job),
-                Order::Stop { job } => Did::Stop(job),
+                Order::Stop { job, .. } => Did::Stop(job),
                 Order::Abandon(ticket) => Did::Abandon(ticket),
                 Order::Ask(question) => {
                     self.question = question.number;
@@ -701,7 +701,7 @@ fn a_job_of_the_person_has_a_number_like_any_other() {
     let mut device = Device::new();
     let id = device.paired();
     assert_eq!(device.ask(id, 2, "events.follow", json!({})), []);
-    let job = device.link.begin("infrared.learn").expect("nothing else runs");
+    let job = device.link.begin("infrared.learn", Effect::Listens).expect("nothing else runs");
     device.received(id);
 
     // It is in the way of a program, which hears its number and can look at it.
@@ -723,15 +723,24 @@ fn a_job_of_the_person_has_a_number_like_any_other() {
     let id = device.paired();
     let [Did::Start(next)] = device.ask(id, 2, "tag.read", json!({}))[..] else { panic!("it starts") };
     assert_eq!(next, job + 1);
-    assert_eq!(device.link.begin("infrared.learn"), Err(next));
+    assert_eq!(device.link.begin("infrared.learn", Effect::Listens), Err(next));
 }
 
 #[test]
 fn a_program_can_stop_a_job_of_the_person() {
     let mut device = Device::new();
     let id = device.paired();
-    let job = device.link.begin("infrared.learn").expect("nothing else runs");
+    let job = device.link.begin("infrared.learn", Effect::Listens).expect("nothing else runs");
     assert_eq!(device.ask(id, 2, "job.stop", json!({ "job": job })), [Did::Stop(job)]);
+}
+
+#[test]
+fn a_program_cannot_stop_what_would_break_the_device() {
+    let mut device = Device::new();
+    let id = device.paired();
+    let job = device.link.begin("backup.restore", Effect::Critical).expect("nothing else runs");
+    assert_eq!(device.ask(id, 2, "job.stop", json!({ "job": job })), []);
+    assert_eq!(device.replies(id)[0].1["state"], "RUNNING");
 }
 
 #[test]

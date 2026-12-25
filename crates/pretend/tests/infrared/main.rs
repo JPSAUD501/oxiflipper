@@ -5,17 +5,23 @@
 
 mod jobs;
 mod stage;
+mod worker;
 
 use jobs::{Fact, Failure};
 use oxiflipper_app::{End, News, Why};
 use oxiflipper_golden::{Case, Golden};
 use oxiflipper_infrared::{Message, Protocol, SILENCE};
+use oxiflipper_link::SessionId;
 use oxiflipper_pretend::Play;
+use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_signal::{Level, Pulse};
 use oxiflipper_storage::{Error, Fault};
-use stage::{ON_CARD, Room, Stage, Work, nothing_is_borrowed};
+use serde_json::json;
+use stage::{ON_CARD, Order, Room, Stage, Work, nothing_is_borrowed};
 
 const NEC: &str = "NEC 0x78 0x21";
+/// What the remote on the card has already.
+const OLD: &str = "NEC 0x0 0x4D";
 
 fn golden(file: &str, case: &str) -> (Golden, usize) {
     let golden = oxiflipper_golden::open(file);
@@ -70,7 +76,7 @@ fn learn(stage: &mut Stage<'_>, room: &Room, pulses: &[Pulse]) -> Vec<Fact> {
     let number = stage.start(Work::Learn);
     point(stage, room, pulses);
     if !stage.is_over() {
-        stage.stop(Why::Back);
+        stage.stop(Why::Person);
         stage.finish();
     }
     stage.facts(number)
@@ -136,16 +142,15 @@ fn what_came_too_fast_is_not_a_signal() {
     room.device.ear.lose();
     room.device.ear.give(frame[20..].iter().copied());
     room.device.ear.give_silence();
-    // The end of a signal is not a recording that somebody wants.
+    // The end of that signal is nothing that somebody wants. The device goes on listening, and hears the next one.
     point(&mut stage, &room, &frame);
-    let facts = stage.facts(number);
-    assert_eq!(facts.first(), Some(&Fact::Missed));
+    assert_eq!(stage.facts(number), [Fact::Missed, Fact::Learned(message(NEC))]);
     nothing_is_borrowed(&room);
 }
 
 /// What is in the golden file for a key that is held for this many codes.
-fn held(codes: usize) -> Vec<Pulse> {
-    let (golden, at) = golden("infrared/encode", NEC);
+fn held(text: &str, codes: usize) -> Vec<Pulse> {
+    let (golden, at) = golden("infrared/encode", text);
     let case = &golden.cases()[at];
     let after: Vec<&str> = case.all("held").collect();
     let after = (0..).map(|at| after.get(at).or(after.last()).expect("it changes"));
@@ -167,17 +172,20 @@ fn a_held_key_sends_what_upstream_sends_until_it_is_let_go() {
     let room = Room::new();
     room.device.card.put(ON_CARD, &remote(message(NEC)));
     let mut stage = Stage::new(&room);
-    // Let go at once, during the third code, and before it is known whether there is a fourth.
-    for (milliseconds, codes) in [(1, 1), (milliseconds(&held(2)) + 20, 3), (milliseconds(&held(3)) - 70, 3)] {
+    // Let go before the job had a turn, at once, during the third code, and before it is known whether there is a fourth.
+    let third = [milliseconds(&held(NEC, 2)) + 20, milliseconds(&held(NEC, 3)) - 70];
+    for (moment, codes) in [(None, 1), (Some(1), 1), (Some(third[0]), 3), (Some(third[1]), 3)] {
         let number = stage.start(Work::Send { button: 0 });
         let before = room.device.emitter.plays().len();
-        stage.tasks.run_for(&room.device.clock, milliseconds);
+        if let Some(moment) = moment {
+            stage.tasks.run_for(&room.device.clock, moment);
+        }
         stage.stop(Why::LetGo);
         stage.finish();
         assert_eq!(stage.facts(number), [Fact::Sent]);
         let plays = room.device.emitter.plays();
         let [play] = &plays[before..] else { panic!("it went out once: {plays:?}") };
-        assert_eq!(play.pulses, held(codes));
+        assert_eq!(play.pulses, held(NEC, codes));
         assert_eq!(play.carrier, message(NEC).protocol().carrier());
         nothing_is_borrowed(&room);
     }
@@ -193,13 +201,13 @@ fn nothing_goes_out_after_back() {
         let number = stage.start(Work::Send { button: 0 });
         stage.tasks.run_for(&room.device.clock, moment);
         let until_back = sent(&room);
-        stage.stop(Why::Back);
+        stage.stop(Why::Person);
         stage.finish();
         assert_eq!(sent(&room), until_back, "{moment}");
         assert_eq!(stage.facts(number), []);
         // Only what a held key sends, cut anywhere.
         let new = &until_back[before..];
-        let whole = held(20);
+        let whole = held(NEC, 20);
         if let Some((last, rest)) = new.split_last() {
             assert_eq!(rest, &whole[..rest.len()], "{moment}");
             assert!(last.level() == whole[rest.len()].level() && last.length() <= whole[rest.len()].length());
@@ -208,28 +216,43 @@ fn nothing_goes_out_after_back() {
     }
 }
 
-/// What can end a job from outside.
+#[test]
+fn back_cuts_the_code_that_a_key_left_on_its_way() {
+    let room = Room::new();
+    room.device.card.put(ON_CARD, &remote(message(NEC)));
+    let mut stage = Stage::new(&room);
+    let number = stage.start(Work::Send { button: 0 });
+    stage.tasks.run_for(&room.device.clock, 20);
+    stage.stop(Why::LetGo);
+    stage.tasks.run_for(&room.device.clock, 20);
+    let until_back = sent(&room);
+    assert!(room.device.emitter.is_sending());
+    stage.stop(Why::Person);
+    stage.finish();
+    assert_eq!(sent(&room), until_back);
+    assert_eq!(stage.take_news(), [(number, News::Ended(End { why: Some(Why::Person), is_whole: true }))]);
+}
+
+/// What can end a job from outside. The person, the lock and a link do it with the same call.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Way {
-    Back,
+    Stopped,
     LetGo,
-    Locked,
-    LinkLost,
     /// The task that works is dropped, with whatever it does.
     Dropped,
     CardGone,
 }
 
-const WAYS: [Way; 6] = [Way::Back, Way::LetGo, Way::Locked, Way::LinkLost, Way::Dropped, Way::CardGone];
+const WAYS: [Way; 4] = [Way::Stopped, Way::LetGo, Way::Dropped, Way::CardGone];
 
 #[test]
 fn a_job_that_is_stopped_anywhere_leaves_nothing_behind() {
     let (golden, at) = golden("infrared/encode", NEC);
     let frame = pulses(golden.cases()[at].pulses("frame"));
-    let old = remote(message("RC5 0x1 0x2"));
+    let old = remote(message(OLD));
     let both = with_button(&old, message(NEC));
-    /// A held key would go on forever. By then it has sent three codes.
-    const SENDING: usize = 60;
+    // A held key would go on forever, so it is let go after three codes at the latest.
+    let codes: Vec<_> = (1..=5).map(|codes| held(OLD, codes)).collect();
     let mut points = 0;
     for way in WAYS {
         for work in Work::ALL {
@@ -246,28 +269,26 @@ fn a_job_that_is_stopped_anywhere_leaves_nothing_behind() {
                 let number = stage.start(work);
                 let mut is_over = false;
                 let mut signal = frame.iter().copied();
-                for step in 0..steps {
+                for _ in 0..steps {
                     // It comes while the job goes on, as it would.
                     if work == Work::Learn && room.device.ear.is_listening() {
                         room.device.ear.give(signal.next());
                     }
                     let goes_on = stage.step();
-                    is_over = !goes_on || stage.is_over() || work == Work::Send { button: 0 } && step > SENDING;
+                    is_over = !goes_on || stage.is_over() || sent(&room).len() > codes[2].len();
                     if is_over {
                         break;
                     }
                 }
                 let sent_until_then = sent(&room);
                 match way {
-                    Way::Back => stage.stop(Why::Back),
+                    Way::Stopped => stage.stop(Why::Person),
                     Way::LetGo => stage.stop(Why::LetGo),
-                    Way::Locked => stage.stop(Why::Locked),
-                    Way::LinkLost => stage.stop(Why::LinkLost),
                     Way::Dropped => {
                         stage.restart_worker();
                         // One that nobody had begun goes on with the new task.
                         stage.look();
-                        stage.stop(Why::Back);
+                        stage.stop(Why::Person);
                     }
                     Way::CardGone => {
                         room.device.card.pull_out();
@@ -281,8 +302,16 @@ fn a_job_that_is_stopped_anywhere_leaves_nothing_behind() {
                 let ends = news.iter().filter(|(of, news)| *of == number && matches!(news, News::Ended(_))).count();
                 assert_eq!(ends, 1, "{place}: {news:?}");
                 nothing_is_borrowed(&room);
-                if matches!(way, Way::Back | Way::Locked | Way::LinkLost | Way::Dropped) {
-                    assert_eq!(sent(&room), sent_until_then, "{place}: it sent after that");
+                let has_told = |fact| news.contains(&(number, News::Fact(fact)));
+                match way {
+                    Way::Stopped | Way::Dropped => {
+                        assert_eq!(sent(&room), sent_until_then, "{place}: it sent after that");
+                    }
+                    Way::LetGo if work == Work::Send { button: 0 } => {
+                        assert!(has_told(Fact::Sent), "{place}: {news:?}");
+                        assert!(codes.contains(&sent(&room)), "{place}: not a whole code");
+                    }
+                    Way::LetGo | Way::CardGone => {}
                 }
 
                 // The card is as if the file was saved or was never touched, and nothing on it is lost.
@@ -290,6 +319,9 @@ fn a_job_that_is_stopped_anywhere_leaves_nothing_behind() {
                 stage.mount();
                 let file = room.device.card.file(ON_CARD).expect("it was there");
                 assert!(file == old || work == Work::Save { name: "A" } && file == both, "{place}: another file");
+                if matches!(way, Way::Stopped | Way::LetGo) {
+                    assert_eq!(file == both, has_told(Fact::Saved), "{place}: the person heard something else");
+                }
                 if way != Way::CardGone {
                     assert_eq!(room.device.card.free(), free, "{place}: some of the card is lost");
                 }
@@ -312,7 +344,7 @@ fn a_job_that_is_stopped_anywhere_leaves_nothing_behind() {
 fn a_card_that_fails_says_so_and_keeps_a_whole_file() {
     let (golden, at) = golden("infrared/encode", NEC);
     let frame = pulses(golden.cases()[at].pulses("frame"));
-    let old = remote(message("RC5 0x1 0x2"));
+    let old = remote(message(OLD));
     let both = with_button(&old, message(NEC));
     for (fault, error) in [(Fault::Gone, Error::Gone), (Fault::Damaged, Error::Damaged)] {
         for writes in 0.. {
@@ -361,12 +393,76 @@ fn a_signal_with_a_hole_is_not_one_that_was_sent() {
 }
 
 #[test]
-fn a_link_that_drops_ends_the_job_with_its_reason() {
+fn nothing_is_sent_without_a_permit() {
     let room = Room::new();
+    room.device.card.put(ON_CARD, &remote(message(NEC)));
     let mut stage = Stage::new(&room);
-    let number = stage.start(Work::Learn);
-    stage.tasks.settle();
-    stage.stop(Why::LinkLost);
+    let number = stage.start_with(Order { work: Work::Send { button: 0 }, permit: None });
     stage.finish();
-    assert_eq!(stage.take_news(), [(number, News::Ended(End { why: Some(Why::LinkLost), is_whole: true }))]);
+    assert_eq!(stage.take_news(), [(number, News::Ended(End { why: None, is_whole: false }))]);
+    assert_eq!(room.device.emitter.plays(), []);
+}
+
+#[test]
+fn a_job_has_one_number_whoever_started_it() {
+    let room = Room::new();
+    room.device.card.put(ON_CARD, &remote(message(NEC)));
+    let mut stage = Stage::new(&room);
+    let program = stage.connect("remote");
+    let of_person = stage.start(Work::Learn);
+    stage.tasks.settle();
+    let busy = stage.ask(program, "signal.send", json!({ "path": "/ext/infrared/tv.ir" }));
+    assert_eq!((&busy["code"], &busy["job"]), (&json!("BUSY"), &json!(of_person)));
+
+    // It may end what is in its way, as the person can.
+    stage.ask(program, "job.stop", json!({ "job": of_person }));
+    stage.finish();
+    let why = Some(Why::Link(ProblemCode::Stopped));
+    assert_eq!(stage.take_news(), [(of_person, News::Ended(End { why, is_whole: true }))]);
+
+    let started = stage.ask(program, "signal.send", json!({ "path": "/ext/infrared/tv.ir" }));
+    assert_eq!(started["job"], of_person + 1);
+    assert_eq!(room.jobs.front(), Some(of_person + 1));
+}
+
+#[test]
+fn what_a_program_sends_ends_for_the_reason_that_the_link_has() {
+    type End = fn(&mut Stage<'_>, &Room, SessionId, u32);
+    let ways: [(ProblemCode, &str, End); 6] = [
+        (ProblemCode::LinkLost, "LINK_LOST", |stage, _, program, _| stage.link.close(program)),
+        (ProblemCode::Locked, "LOCKED", |stage, _, _, _| stage.link.set_locked(true)),
+        (ProblemCode::Stopped, "STOPPED", |stage, _, program, job| {
+            stage.ask(program, "job.stop", json!({ "job": job }));
+        }),
+        (ProblemCode::StoppedByPerson, "STOPPED_BY_PERSON", |stage, _, _, _| assert!(stage.link.stop())),
+        (ProblemCode::NotPaired, "NOT_PAIRED", |stage, _, _, _| {
+            let first = stage.link.pairings()[0].expect("it was paired").program;
+            stage.link.forget(&first);
+        }),
+        (ProblemCode::TooLong, "TOO_LONG", |stage, room, _, _| stage.tasks.run_for(&room.device.clock, 60_000)),
+    ];
+    for (code, name, end) in ways {
+        let room = Room::new();
+        room.device.card.put(ON_CARD, &remote(message(NEC)));
+        let mut stage = Stage::new(&room);
+        let (program, other) = (stage.connect("remote"), stage.connect("other"));
+        let started = stage.ask(program, "signal.send", json!({ "path": "/ext/infrared/tv.ir" }));
+        let number = room.jobs.front().expect("it started");
+        assert_eq!(started["job"], number);
+        stage.tasks.run_for(&room.device.clock, 150);
+        assert!(room.device.emitter.is_sending());
+
+        end(&mut stage, &room, program, number);
+        let sent_until_then = sent(&room);
+        stage.finish();
+        assert_eq!(sent(&room), sent_until_then, "{name}: it sent after that");
+        let why = Some(Why::Link(code));
+        assert_eq!(stage.take_news(), [(number, News::Ended(oxiflipper_app::End { why, is_whole: true }))], "{name}");
+        nothing_is_borrowed(&room);
+
+        stage.link.set_locked(false);
+        let job = stage.ask(other, "job.get", json!({ "job": number }));
+        assert_eq!((&job["state"], &job["problem"]["code"]), (&json!("STOPPED"), &json!(name)));
+        assert_eq!(stage.start(Work::Learn), number + 1);
+    }
 }

@@ -1084,6 +1084,7 @@ name = "oxiflipper-app"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-ports",
+ "oxiflipper-protocol",
 ]
 
 [[package]]
@@ -1198,6 +1199,7 @@ name = "oxiflipper-pretend"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-app",
+ "oxiflipper-client",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-golden",
@@ -1207,6 +1209,8 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-signal",
  "oxiflipper-storage",
+ "prost",
+ "serde_json",
 ]
 
 [[package]]

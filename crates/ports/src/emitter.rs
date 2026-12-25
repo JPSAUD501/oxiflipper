@@ -8,7 +8,8 @@ use oxiflipper_signal::{Carrier, Pulse, Source};
 use crate::{Stop, Stopped};
 
 /// What shows that somebody who may send asked for it, on this screen, just now. The shell makes it, for a key or for a
-/// paired agent. Nothing else has any business to implement this.
+/// paired agent, and it cannot be copied. It comes to the task that has the drivers with the work, and never from there.
+/// Nothing else has any business to implement this.
 pub trait Permit {}
 
 /// Something that sends pulses, such as the infrared light.
@@ -39,8 +40,8 @@ pub enum Unsent<E> {
     Source(E),
 }
 
-/// Lets a job send, for as long as the permit is there and nobody said stop. Whoever starts the job makes it, so the job
-/// cannot send past Back, whatever it does.
+/// Lets a job send, for as long as the permit is there and nobody said stop. The task that has the drivers makes it, so the
+/// job cannot send past Back, whatever it does.
 pub struct Sender<'p> {
     emitter: &'p mut dyn Emitter,
     stop: &'p Stop,

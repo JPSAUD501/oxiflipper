@@ -135,8 +135,9 @@ pub enum Order<'a> {
     Do { ticket: Ticket, who: Who, asked: Asked<'a>, has_more: bool },
     /// Start a job. Its program was answered already. Tell how it goes with [`Link::progress`] and [`Link::end`].
     Start { job: u32, who: Who, asked: Request<'a> },
-    /// Stop a job as soon as it can be done cleanly, and then say so with [`Link::end`].
-    Stop { job: u32 },
+    /// Stop a job as soon as it can be done cleanly, and then say so with [`Link::end`]. `code` is why, as its program is
+    /// told too.
+    Stop { job: u32, code: ProblemCode },
     /// Nobody waits for this any more: its program is gone, or the person stopped it. End it as soon as that leaves
     /// nothing half done, and close its file. It needs no answer.
     Abandon(Ticket),
@@ -533,16 +534,17 @@ impl<const SESSIONS: usize> Link<SESSIONS> {
     }
 
     /// The person started a job with the keys. This gives its number, which the programs see too, or the number of the job
-    /// that is in the way. `operation` says what it is, as in `infrared.learn`.
+    /// that is in the way. `operation` says what it is, as in `infrared.learn`, and `effect` is the strongest thing it does.
     ///
     /// Tell how it goes with [`Link::progress`] and [`Link::end`], as with any other. A program can ask to stop it, which
-    /// comes as an [`Order::Stop`]. Back, the lock and a key that is let go are not of the link to know.
-    pub fn begin(&mut self, operation: &'static str) -> Result<u32, u32> {
+    /// comes as an [`Order::Stop`], unless it is [`Effect::Critical`]. Back, the lock and a key that is let go are not of
+    /// the link to know.
+    pub fn begin(&mut self, operation: &'static str, effect: Effect) -> Result<u32, u32> {
         let state = &mut self.state;
         if let Some(job) = state.jobs.running() {
             return Err(job.number);
         }
-        let (job, lost) = state.jobs.start_for_person(operation, state.now);
+        let (job, lost) = state.jobs.start_for_person(operation, effect, state.now);
         state.news.lose(lost);
         state.job_changed(job);
         Ok(job)
@@ -750,8 +752,8 @@ impl<const SESSIONS: usize> State<SESSIONS> {
         if let Some(job) = self.jobs.stop_when_too_long(self.now) {
             self.job_changed(job);
         }
-        if let Some(job) = self.jobs.next_to_tell() {
-            return Some(Order::Stop { job });
+        if let Some((job, code)) = self.jobs.next_to_tell() {
+            return Some(Order::Stop { job, code });
         }
         if let Some(ticket) = self.sessions.iter_mut().find_map(Session::next_abandoned) {
             return Some(Order::Abandon(ticket));
