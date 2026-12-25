@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Does the [`Work`] of the area over the coil and the files of the device.
+//!
+//! - `files` is what only reads and writes the SD card: a card file, the countries, the names, the recordings.
+//! - `hearing` raises the field to listen: a card is read, looked for, recorded or found in a recording.
+//! - `sending` makes the device a card for a reader, from a card in hand or a recording.
+//! - `blank` writes a T5577 or an EM4305 and reads it back: a copy, a password, an unlock.
+
+use core::ops::ControlFlow;
+
+use oxiflipper_app::Tell;
+use oxiflipper_files::{self as files, Fault, Field, Header, Place};
+use oxiflipper_ports::{Clock, Coil, Files, Folder, Path, Permit, Random, Saving, Stop, Stopped};
+use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_rfid::{Card, CardReader, KINDS, t5577::Password};
+use oxiflipper_storage::Error;
+
+use crate::{Found, Work};
+
+mod blank;
+mod files_group;
+mod hearing;
+mod sending;
+
+/// What the device lends to a work. `P` is the permit of one that sends or writes a tag; it is `None` for the rest.
+pub struct Ports<'t, P> {
+    pub files: Files<'t>,
+    pub coil: &'t mut dyn Coil,
+    pub clock: &'t dyn Clock,
+    pub random: &'t dyn Random,
+    /// None for a work that neither sends nor writes.
+    pub permit: Option<&'t P>,
+}
+
+/// Does it to its end, or until it is told to stop. What there is to say about a failure was told before this gives its
+/// code, and a stop ends as if it was done.
+pub async fn work<P: Permit>(
+    work: &Work,
+    ports: Ports<'_, P>,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let Ports { mut files, coil, clock, random, permit } = ports;
+    let files = &mut files;
+    let done = match work {
+        Work::Open { path } => stop.race(|| files_group::open(path.as_str(), files, tell)).await,
+        Work::Country { code } => stop.race(|| files_group::country(*code, files, tell)).await,
+        Work::Names { wanted } => stop.race(|| files_group::names(wanted, files, tell)).await,
+        Work::Save { name, card, password } => {
+            finish(stop.race(|| files_group::save(name.as_str(), card, *password, files, tell)).await).await
+        }
+        Work::Keep { path, card, password } => {
+            finish(stop.race(|| files_group::keep(path.as_str(), card, *password, files)).await).await
+        }
+        Work::Recordings { first } => stop.race(|| files_group::recordings(*first, files, tell)).await,
+        Work::Listen { way } => stop.race(|| hearing::listen(*way, coil, clock, tell)).await,
+        Work::Look => stop.race(|| hearing::look(coil, clock, tell)).await,
+        Work::Record => Ok(hearing::record(coil, clock, files, stop, tell).await),
+        Work::Analyze { recording } => stop.race(|| hearing::analyze(recording, files, tell)).await,
+        Work::Use { what } => stop.race(|| sending::use_card(what, coil, files, permit, tell)).await,
+        Work::Send { path } => stop.race(|| sending::send(path.as_str(), coil, files, permit, tell)).await,
+        Work::Suggest => stop.race(|| blank::suggest(random, tell)).await,
+        Work::Copy { card, there, old, new, path } => {
+            Ok(blank::copy(card, *there, *old, *new, path.as_ref(), coil, clock, files, permit, stop, tell).await)
+        }
+        Work::Unlock { there, typed, last } => {
+            Ok(blank::unlock(*there, *typed, *last, coil, clock, permit, stop, tell).await)
+        }
+    };
+    match done {
+        Ok(Err(trouble)) => Err(trouble.tell(tell).await),
+        // Stopped, or done.
+        _ => Ok(()),
+    }
+}
+
+/// A work that is over once its file is, and does nothing when it is stopped before that. `None` is a work that had
+/// nothing to save, such as a name that was already taken.
+async fn finish(ready: Result<Result<Option<Saving<'_>>, Trouble>, Stopped>) -> Result<Result<(), Trouble>, Stopped> {
+    Ok(match ready? {
+        Ok(Some(saving)) => saving.finish().await.map_err(Trouble::Card),
+        Ok(None) => Ok(()),
+        Err(trouble) => Err(trouble),
+    })
+}
+
+/// Why a work could not be done.
+#[derive(Debug)]
+pub(crate) enum Trouble {
+    Card(Error),
+    File(files::Error),
+    /// Nobody who may write asked for it.
+    Unasked,
+    /// The card was slower than the field.
+    Late,
+    /// The SD card could not keep up with a recording.
+    Slow,
+}
+
+impl From<Error> for Trouble {
+    fn from(error: Error) -> Self {
+        Self::Card(error)
+    }
+}
+
+impl From<files::Error> for Trouble {
+    fn from(error: files::Error) -> Self {
+        Self::File(error)
+    }
+}
+
+impl Trouble {
+    async fn tell(self, tell: &Tell<'_, Found>) -> ProblemCode {
+        match self {
+            Self::Card(error) => code(error),
+            Self::File(error) => {
+                // The screen shows where the file is wrong, and then that it did not open.
+                tell.fact(Found::Broken(error)).await;
+                ProblemCode::Invalid
+            }
+            Self::Unasked => ProblemCode::Refused,
+            Self::Late => ProblemCode::Failed,
+            Self::Slow => ProblemCode::TooLong,
+        }
+    }
+}
+
+pub(crate) const fn code(error: Error) -> ProblemCode {
+    match error {
+        Error::Gone => ProblemCode::NoCard,
+        Error::NotFound | Error::NotAFolder => ProblemCode::NotFound,
+        Error::Full | Error::FolderFull | Error::TooLarge => ProblemCode::Full,
+        Error::Exists => ProblemCode::Exists,
+        Error::BadName => ProblemCode::Invalid,
+        _ => ProblemCode::Failed,
+    }
+}
+
+/// Where cards and recordings are kept, here and in Momentum.
+pub(crate) const CARDS: Folder = Folder::new("lfrfid");
+/// The list of countries lives here.
+pub(crate) const ASSETS: Folder = Folder::new("lfrfid/assets");
+
+/// A path as the screens have it, in the innermost of our folders, so that it is made when it is missing.
+pub(crate) fn place(path: &str) -> Result<Path<'_>, Error> {
+    let rest = path.strip_prefix("/ext/").ok_or(Error::BadName)?;
+    for (folder, start) in [(ASSETS, "lfrfid/assets/"), (CARDS, "lfrfid/")] {
+        if let Some(rest) = rest.strip_prefix(start) {
+            return folder.path(rest);
+        }
+    }
+    Folder::CARD.path(rest)
+}
+
+/// Eight hex digits, or none.
+pub(crate) fn password_of(text: &str) -> Password {
+    (text.len() == 8).then(|| u32::from_str_radix(text, 16).ok()).flatten()
+}
+
+/// The field our files keep a password in, which Momentum passes over.
+pub(crate) const PASSWORD_FIELD: &str = "Oxiflipper password";
+
+/// Reads the card of a `.rfid` file, and the password that our files keep beside it.
+pub(crate) async fn read_card(files: &mut Files<'_>, path: Path<'_>) -> Result<(Card, Password), Trouble> {
+    let mut file = files.open(path).await?;
+    let mut header = Header::new(KINDS);
+    let mut reader = CardReader::new();
+    let mut card = None;
+    let mut password = None;
+    let mut wrong = None;
+    let flow = files.read_text(&mut file, Place::START, |part| {
+        if let Err(error) = header.read(&part) {
+            wrong = Some(error);
+            return ControlFlow::Break(());
+        }
+        match reader.read(&part) {
+            Ok(found) => card = card.or(found),
+            Err(error) => {
+                wrong = Some(error);
+                return ControlFlow::Break(());
+            }
+        }
+        if let Some(Field { key: PASSWORD_FIELD, value }) = part.field
+            && let Ok(text) = value.text()
+        {
+            password = password.or(password_of(text));
+        }
+        ControlFlow::Continue(())
+    });
+    let _: ControlFlow<()> = flow.await?;
+    if let Some(error) = wrong {
+        return Err(error.into());
+    }
+    if let Some(fault) = header.missing() {
+        return Err(files::Error { line: 0, fault }.into());
+    }
+    let card = card.ok_or_else(|| reader.finish().unwrap_or(files::Error { line: 0, fault: Fault::Missing("Data") }))?;
+    Ok((card, password))
+}

@@ -1,0 +1,256 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What writes a T5577 or an EM4305 and reads it back: a password that no copier knows is suggested, a card is copied to
+//! a blank, and a locked T5577 is tried with one password after another.
+//!
+//! A blank never says whether it took a write, so every write is judged by reading the card again
+//! ([`Writing`](oxiflipper_rfid::Writing)). Each try writes the blank both ways and reads, for at most a few rounds.
+
+use oxiflipper_app::Tell;
+use oxiflipper_design::{Line, Text};
+use oxiflipper_files::{Change, Data, Place, Update};
+use oxiflipper_ports::{Blanking, Clock, Coil, Files, Heard, Permit, Random, Reading, Stop};
+use oxiflipper_rfid::{
+    Card, Demodulation, Progress, Reader, Writing,
+    t5577::{self, Password},
+};
+use oxiflipper_signal::Pulse;
+use oxiflipper_tags::Copied;
+
+use super::{PASSWORD_FIELD, Trouble, place};
+use crate::{Found, Unlocked};
+
+/// How many times a blank is written before it is clear that nothing changes.
+const ROUNDS: usize = 3;
+/// How many pulses a driver gives at a time.
+const ROOM: usize = 64;
+
+/// Makes a password that no copier knows, and that is not all zeros.
+pub async fn suggest(random: &dyn Random, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+    let mut bytes = [0; 4];
+    let password = loop {
+        random.fill(&mut bytes);
+        let password = u32::from_be_bytes(bytes);
+        if password != 0 && !t5577::PASSWORDS.contains(&password) {
+            break password;
+        }
+    };
+    tell.fact(Found::Password(password)).await;
+    Ok(())
+}
+
+/// Writes one blank, both ways, and reads it back, for at most a few rounds. It says which chip took the card, or why
+/// none did. The password, when there is one, is kept in the card's file after the write worked.
+#[allow(clippy::too_many_arguments, reason = "a write touches the coil, the clock, the files and the person's answer")]
+pub async fn copy<P: Permit>(
+    card: &Card,
+    there: Option<Card>,
+    old: Password,
+    new: Password,
+    path: Option<&Line>,
+    coil: &mut dyn Coil,
+    clock: &dyn Clock,
+    files: &mut Files<'_>,
+    permit: Option<&P>,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
+    let permit = permit.ok_or(Trouble::Unasked)?;
+    let demod = card.protocol().demodulation();
+    // None when no reader would hear this card, so nobody could tell whether it was written.
+    let (Some(mut writing), Some(wanted)) = (Writing::new(card), card.as_written()) else {
+        tell.fact(Found::Copied(Copied::Never)).await;
+        return Ok(());
+    };
+    // A password only goes on a T5577, and only where the card leaves room for it.
+    let t5577 = card.t5577().filter(|image| new.is_none() || image.write(old, new).is_some());
+    let em4305 = new.is_none().then(|| card.em4305()).flatten();
+    if t5577.is_none() && em4305.is_none() {
+        tell.fact(Found::Copied(Copied::Never)).await;
+        return Ok(());
+    }
+    // What is on the back has to be the one that was approved, or silent as it was.
+    match look(coil, clock, demod).await? {
+        Some(found) if found.as_written() == Some(wanted) && new.is_none() => {
+            tell.fact(Found::Copied(Copied::Same)).await;
+            return Ok(());
+        }
+        Some(found) if Some(found) != there => {
+            tell.fact(Found::Another).await;
+            return Ok(());
+        }
+        _ => {}
+    }
+    let start = clock.now();
+    let mut saw = false;
+    for _ in 0..ROUNDS {
+        if stop.is_stopped() {
+            break;
+        }
+        if let Some(image) = &t5577
+            && let Some(mut write) = image.write(old, new)
+        {
+            let heard = write_and_read(&mut write, demod, coil, clock, permit).await?;
+            saw |= heard.is_some();
+            if writing.judge(heard, elapsed(clock, start)) == Progress::Written {
+                return done(Copied::Done { chip: "T5577", password: new }, path, new, files, tell).await;
+            }
+        }
+        if let Some(image) = &em4305 {
+            let mut write = image.write();
+            let heard = write_and_read(&mut write, demod, coil, clock, permit).await?;
+            saw |= heard.is_some();
+            if writing.judge(heard, elapsed(clock, start)) == Progress::Written {
+                return done(Copied::Done { chip: "EM4305", password: None }, path, None, files, tell).await;
+            }
+        }
+        // Between two rounds a card that is neither the one approved nor the one being written ends it.
+        if let Some(found) = look(coil, clock, demod).await?
+            && found.as_written() != Some(wanted)
+            && Some(found) != there
+        {
+            tell.fact(Found::Another).await;
+            return Ok(());
+        }
+    }
+    tell.fact(Found::Copied(if saw { Copied::NoChange } else { Copied::NoneThere })).await;
+    Ok(())
+}
+
+/// Writes the gaps and reads the card back, with the field never dropping in between.
+async fn write_and_read<P: Permit>(
+    gaps: &mut impl Iterator<Item = Pulse>,
+    demod: Demodulation,
+    coil: &mut dyn Coil,
+    clock: &dyn Clock,
+    permit: &P,
+) -> Result<Option<Card>, Trouble> {
+    let mut blanking = Blanking::new(coil, permit, demod.field());
+    blanking.write(gaps).await.map_err(|_| Trouble::Late)?;
+    let mut reader = Reader::new(demod);
+    let mut buffer = [Pulse::low(0); ROOM];
+    let end = clock.now().saturating_add(u64::from(Writing::READ_BACK));
+    loop {
+        let left = end.saturating_sub(clock.now());
+        if left == 0 {
+            return Ok(None);
+        }
+        let Some(Heard::Pulses(count)) = clock.within(left, || blanking.hear(&mut buffer)).await else {
+            continue;
+        };
+        if let Some(card) = buffer.get(..count).unwrap_or_default().iter().filter_map(|pulse| reader.feed(*pulse)).last()
+        {
+            return Ok(Some(card));
+        }
+    }
+}
+
+/// Says the copy worked, and keeps the password in the card's file. A file that will not take the password does not undo
+/// the copy: the card is written all the same.
+async fn done(
+    copied: Copied,
+    path: Option<&Line>,
+    password: Password,
+    files: &mut Files<'_>,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
+    tell.fact(Found::Copied(copied)).await;
+    if let (Some(path), Some(password)) = (path, password) {
+        let _ = keep_password(path.as_str(), password, files).await;
+    }
+    Ok(())
+}
+
+/// Puts the password into the card's file, keeping its other lines.
+async fn keep_password(path: &str, password: u32, files: &mut Files<'_>) -> Result<(), Trouble> {
+    let path = place(path)?;
+    let hex = Text::<8>::from_format(format_args!("{password:08X}"));
+    let mut file = files.open(path).await?;
+    let mut update: Update<'_, 1> = Update::new([(PASSWORD_FIELD, Change::Set(Data::Text(hex.as_str())))]);
+    let _: core::ops::ControlFlow<()> = files
+        .read_text(&mut file, Place::START, |part| {
+            update.scan(&part);
+            core::ops::ControlFlow::Continue(())
+        })
+        .await?;
+    let mut saving = files.save(path).await?;
+    saving.write_pieces(&mut file, &mut update.pieces()).await?;
+    saving.finish().await?;
+    Ok(())
+}
+
+/// Tries one password after another on a locked T5577, and says which one opened it.
+#[allow(clippy::too_many_arguments, reason = "an unlock reads the coil, the clock and the person's answer")]
+pub async fn unlock<P: Permit>(
+    there: Option<Card>,
+    typed: Password,
+    last: Password,
+    coil: &mut dyn Coil,
+    clock: &dyn Clock,
+    permit: Option<&P>,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
+    let permit = permit.ok_or(Trouble::Unasked)?;
+    let demod = Demodulation::Ask;
+    // Nothing on the back, nothing to open.
+    if look(coil, clock, demod).await?.is_none() && there.is_none() {
+        tell.fact(Found::Unlocked(Unlocked::NoneThere)).await;
+        return Ok(());
+    }
+    // The one the person typed, the last one they used, then the ones that copiers and readers are known to use.
+    let order = [typed, last].into_iter().flatten().chain(t5577::PASSWORDS);
+    let total = order.clone().count() as u32;
+    let mut tried = 0;
+    for password in order {
+        if stop.is_stopped() {
+            return Ok(());
+        }
+        tried += 1;
+        tell.progress(tried, total);
+        // A card that is neither what was approved nor silent ends it.
+        if let Some(found) = look(coil, clock, demod).await?
+            && Some(found) != there
+        {
+            tell.fact(Found::Unlocked(Unlocked::Another)).await;
+            return Ok(());
+        }
+        let mut write = t5577::unlock(password);
+        if let Some(opened) = write_and_read(&mut write, demod, coil, clock, permit).await? {
+            let is_empty = there.is_none_or(|was| was.as_written() != opened.as_written());
+            tell.fact(Found::Unlocked(Unlocked::Opened { password, is_empty })).await;
+            return Ok(());
+        }
+    }
+    tell.fact(Found::Unlocked(Unlocked::NoneOpened)).await;
+    Ok(())
+}
+
+/// Reads what is on the back once, long enough to believe a card, or nothing.
+async fn look(coil: &mut dyn Coil, clock: &dyn Clock, demod: Demodulation) -> Result<Option<Card>, Trouble> {
+    let mut reading = Reading::new(coil, demod.field());
+    let mut reader = Reader::new(demod);
+    let mut buffer = [Pulse::low(0); ROOM];
+    let start = clock.now();
+    let end = start.saturating_add(u64::from(Reader::SETTLE + Reader::PATIENCE));
+    loop {
+        let left = end.saturating_sub(clock.now());
+        if left == 0 {
+            return Ok(None);
+        }
+        let Some(Heard::Pulses(count)) = clock.within(left, || reading.hear(&mut buffer)).await else {
+            continue;
+        };
+        let settled = clock.now().saturating_sub(start) >= u64::from(Reader::SETTLE);
+        if let Some(card) = buffer.get(..count).unwrap_or_default().iter().filter_map(|pulse| reader.feed(*pulse)).last()
+            && settled
+        {
+            return Ok(Some(card));
+        }
+    }
+}
+
+/// The time since the first write, in milliseconds.
+fn elapsed(clock: &dyn Clock, start: u64) -> u32 {
+    clock.now().saturating_sub(start) as u32
+}

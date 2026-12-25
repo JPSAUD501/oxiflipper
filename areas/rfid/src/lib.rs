@@ -20,6 +20,7 @@ use oxiflipper_ui::{
 };
 
 mod card;
+mod job;
 mod scenes;
 mod screen;
 mod view;
@@ -27,6 +28,7 @@ mod work;
 
 use card::{Does, folder, numbers, with_number};
 pub use card::{InHand, Kind};
+pub use job::{Ports, work};
 use screen::{Hand, Place, Purpose, Recordings, Screen, Then, Way};
 pub use work::{Found, Half, Listen, Recording, Unlocked, What, Work};
 
