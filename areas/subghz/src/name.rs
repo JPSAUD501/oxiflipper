@@ -1,0 +1,217 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The name of something that is saved, and whatever else is typed with letters.
+
+use oxiflipper_design::{
+    Action, Alphabet, Commands, Content, Icon, Keyboard, Line, List, Message, Name, Picture, Row, Text, Touch,
+    Typing as Typed, View,
+};
+use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_storage::Stamp;
+use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Step};
+
+use crate::{About, Counter, Kind, Options, Problem, Screen, Subghz, Typing, words};
+
+const TYPE_IT: Both = Both("Type it", "Digitar");
+const IN_USE: Both = Both("Name in use", "Nome em uso");
+const SAVING: Both = Both("Saving", "Salvando");
+const IN_REMOTES: Both = Both("It is in Remotes", "Está em Controles");
+const GATE: Both = Both("Gate", "Portão");
+const SPACE: Both = Both("Space", "Espaço");
+const ERASE: Both = Both("Delete", "Apagar");
+const ALL: Both = Both("All", "Tudo");
+/// A number that is further ahead than this may be one that the receiver does not follow.
+const FAR: u32 = 1_000;
+/// In letters.
+const LONGEST: usize = 64;
+
+/// The names that the device proposes. The work says which of them are taken, in this order.
+pub(crate) const PROPOSED: [(Both, Icon); 3] = [
+    (Both("Garage", "Garagem"), Icon::Door),
+    (Both("Front gate", "Portão"), Icon::Gate),
+    (Both("Lamp", "Lâmpada"), Icon::Light),
+];
+
+#[derive(Default)]
+pub(crate) struct Naming {
+    /// One bit for each of [`PROPOSED`]. None until somebody looked.
+    pub taken: Option<u8>,
+    /// Has room for all that the keyboard takes, with an accent on each letter.
+    pub name: Text<{ LONGEST * 2 }>,
+}
+
+/// A row of the names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Wanted {
+    Proposed(usize),
+    /// What it is and when it came.
+    Made,
+    Typed,
+}
+
+/// "2026-12-25 14.30.05". A name of a file takes no colon.
+fn moment(when: Stamp) -> Line {
+    let Stamp { year, month, day, hour, minute, second } = when;
+    Line::from_format(format_args!("{year}-{month:02}-{day:02} {hour:02}.{minute:02}.{second:02}"))
+}
+
+impl Subghz {
+    pub(crate) fn go_names(&mut self, about: About) -> Step {
+        self.naming = Naming::default();
+        self.go(Screen::Names(about))
+    }
+
+    pub(crate) fn names(&self, about: About) -> impl Iterator<Item = Wanted> + use<> {
+        let taken = self.naming.taken.unwrap_or(0);
+        let proposed = (0..PROPOSED.len()).filter(move |at| taken & 1 << at == 0).map(Wanted::Proposed);
+        // Nothing says yet when it came.
+        let has_moment = self.opened.is_some() && self.opened_of == Some((about, self.of_heard(about)));
+        proposed.chain(has_moment.then_some(Wanted::Made)).chain([Wanted::Typed])
+    }
+
+    /// None for what is typed.
+    fn wanted(&self, wanted: Wanted, language: oxiflipper_ui::Language) -> Option<Line> {
+        match wanted {
+            Wanted::Proposed(at) => Some(Line::of(PROPOSED.get(at)?.0.of(language))),
+            Wanted::Made => {
+                let opened = self.opened.as_ref()?;
+                let kind = match &opened.kind {
+                    Kind::Code { code, .. } if self.radio.names_kind => code.protocol().name(),
+                    Kind::Bits { .. } if self.radio.names_kind => "BinRAW",
+                    Kind::Recording { .. } if self.radio.names_kind => "RAW",
+                    Kind::Recording { .. } => words::RECORDING.of(language),
+                    Kind::Code { .. } | Kind::Bits { .. } => GATE.of(language),
+                };
+                Some(Line::from_format(format_args!("{kind} {}", moment(opened.when).as_str())))
+            }
+            Wanted::Typed => None,
+        }
+    }
+
+    pub(crate) fn press_name(&mut self, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step {
+        let Screen::Names(about) = self.screen() else { return self.type_on(touch, true, around) };
+        let Some(wanted) = self.names(about).nth(self.row()) else { return Change::Stay.into() };
+        match self.wanted(wanted, around.settings().language) {
+            Some(name) => {
+                self.naming.name = Text::of(name.as_str());
+                self.go(Screen::Saving(about))
+            }
+            None => {
+                self.typing = Some(Typing::Letters(Keyboard::new(Alphabet::File, LONGEST)));
+                self.go(Screen::TypeName(about))
+            }
+        }
+    }
+
+    pub(crate) fn type_on(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
+        let screen = self.screen();
+        let Some(Typing::Letters(keyboard)) = &mut self.typing else { return self.leave() };
+        match keyboard.touch(touch, is_ok, around.settings().turn, around.now) {
+            Typed::Going => Change::Moved.into(),
+            Typed::Left => self.leave(),
+            Typed::Saved => match screen {
+                Screen::TypeName(about) => {
+                    self.naming.name = Text::of(keyboard.text());
+                    self.go(Screen::Saving(about))
+                }
+                _ => match self.typed_counter() {
+                    Some(number) if self.is_far(number) => self.go(Screen::FarAhead),
+                    Some(number) => self.go(Screen::Changing(Counter::Is(number))),
+                    None => Change::Stay.into(),
+                },
+            },
+        }
+    }
+
+    pub(crate) fn typed_counter(&self) -> Option<u32> {
+        let Some(Typing::Letters(keyboard)) = &self.typing else { return None };
+        u32::from_str_radix(keyboard.text(), 16).ok()
+    }
+
+    fn is_far(&self, number: u32) -> bool {
+        self.counter().is_some_and(|now| number > now && number - now > FAR)
+    }
+
+    /// Another thing has the name, and this one is free.
+    pub(crate) fn offer(&mut self, name: &Line) -> Step {
+        let Screen::Saving(about) = self.screen() else { return Change::Stay.into() };
+        self.way.pop();
+        if self.screen() != Screen::TypeName(about) {
+            self.way.push(crate::Place::new(Screen::TypeName(about)));
+            self.typing = Some(Typing::Letters(Keyboard::new(Alphabet::File, LONGEST)));
+        }
+        if let Some(Typing::Letters(keyboard)) = &mut self.typing {
+            keyboard.offer(name.as_str());
+        }
+        Change::Corrected.into()
+    }
+
+    pub(crate) fn was_saved(&mut self, failure: Option<ProblemCode>) -> Step {
+        let Screen::Saving(about) = self.screen() else { return Change::Stay.into() };
+        if let Some(code) = failure {
+            return self.fail_instead(Problem::file(words::NOT_SAVED, code).again(Screen::Saving(about)));
+        }
+        if about == About::Heard {
+            self.rows.save(self.heard, self.naming.name.as_str());
+        }
+        self.folder.is_read = false;
+        self.way.replace(Screen::Saved);
+        Change::Opened.into()
+    }
+
+    pub(crate) fn show_name(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let name = Name(self.naming.name.as_str());
+        match self.screen() {
+            Screen::Names(about) => {
+                let save = Action::press(sight.say(words::SAVE)).commits();
+                let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    let Some(wanted) = self.names(about).nth(at) else { return };
+                    let icon = match wanted {
+                        Wanted::Proposed(at) => PROPOSED[at].1,
+                        Wanted::Made => Icon::Radio,
+                        Wanted::Typed => Icon::Pencil,
+                    };
+                    match self.wanted(wanted, sight.language()) {
+                        // The time in it makes it as long as a name of the person can be.
+                        Some(name) if wanted == Wanted::Made => show(Row::new(Name(name.as_str()), save).icon(icon)),
+                        Some(name) => show(Row::new(name.as_str(), save).icon(icon)),
+                        None => show(Row::of(Action::press(sight.say(TYPE_IT))).icon(icon)),
+                    }
+                };
+                let list = List { count: self.names(about).count(), selected: self.row(), row: &row, empty: None };
+                to.view("name", &View::new(sight.say(words::SAVE_AS), Content::List(list)));
+            }
+            Screen::TypeName(_) => self.show_typing("name.type", words::SAVE_AS, to, sight),
+            Screen::Saving(_) => {
+                to.view("name.saving", &View::new(name, Content::Loading(sight.say(SAVING))));
+            }
+            _ => {
+                let message = Message {
+                    picture: Picture::Icon(Icon::Check),
+                    heading: sight.say(words::SAVED),
+                    body: sight.say(IN_REMOTES),
+                    progress: None,
+                };
+                to.view("name.saved", &View::new(name, Content::Message(message)));
+            }
+        }
+    }
+
+    pub(crate) fn show_typing(
+        &self,
+        screen: &'static str,
+        title: Both,
+        to: &mut Shown<'_>,
+        sight: &Sight<'_, Options>,
+    ) {
+        let Some(Typing::Letters(keyboard)) = &self.typing else { return };
+        let words = Commands {
+            save: sight.say(words::SAVE),
+            space: sight.say(SPACE),
+            erase: sight.say(ERASE),
+            all: sight.say(ALL),
+            taken: sight.say(IN_USE),
+        };
+        to.view(screen, &View::new(sight.say(title), Content::Keyboard { keyboard, words }));
+    }
+}

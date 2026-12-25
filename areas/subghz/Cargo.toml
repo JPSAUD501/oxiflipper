@@ -8,6 +8,14 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+oxiflipper-app.workspace = true
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-protocol.workspace = true
+oxiflipper-signal.workspace = true
+oxiflipper-storage.workspace = true
+oxiflipper-subghz = { path = "../../protocols/subghz" }
 oxiflipper-ui.workspace = true
 
 [lints]

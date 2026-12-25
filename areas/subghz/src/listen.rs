@@ -1,0 +1,351 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What is heard, as a list of remotes, and what can be done with one of them.
+
+use oxiflipper_design::{
+    Action, Content, Detail, Found as Choices, Icon, Key, Line, List, Message, Name, Picture, Progress, Row, Signal,
+    Text, Touch, View,
+};
+use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Step, words::common};
+
+use crate::{About, Heard, Modulation, Of, Options, Place, Screen, Subghz, What, heard, record::seconds, words};
+
+const HEARD: Both = Both("Heard", "Ouvidos");
+const FULL: Both = Both("List is full", "Lista cheia");
+const HOPPING: Both = Both("Hopping", "Varrendo");
+const PRESS: Both = Both("Press the remote", "Aperte o controle");
+const CLOSE: Both = Both("Close to here", "Aqui perto");
+const UNKNOWN_TOO: Both = Both("Close to here. Unknown ones too", "Aqui perto. Desconhecidos também");
+const QUIET: Both = Both("Nothing? See Options", "Nada? Veja Opções");
+const LISTEN_MORE: Both = Both("Listen more", "Ouvir mais");
+const SIGNAL_HEARD: Both = Both("Signal heard", "Sinal ouvido");
+const LOOKING: Both = Both("Looking inside", "Procurando");
+const NOTHING_FOUND: Both = Both("Nothing found", "Nada encontrado");
+const STILL_SENDS: Both = Both("You can still send it", "Ainda dá para enviar");
+
+/// The rows of the first screen.
+#[derive(Clone, Copy)]
+pub(crate) enum Signals {
+    Listen,
+    Record,
+    Saved,
+    Radio,
+}
+
+impl Signals {
+    pub const ALL: [Self; 4] = [Self::Listen, Self::Record, Self::Saved, Self::Radio];
+
+    const fn words(self) -> (Both, Icon) {
+        match self {
+            Self::Listen => (words::LISTEN, Icon::Read),
+            Self::Record => (words::RECORD, Icon::Radio),
+            Self::Saved => (words::SAVED_ONES, Icon::Folder),
+            Self::Radio => (words::RADIO, Icon::Settings),
+        }
+    }
+}
+
+/// The rows that come after what was heard, once nothing listens any more.
+pub(crate) const AFTER: [Both; 3] = [LISTEN_MORE, words::RECORD, words::OPTIONS];
+
+/// What can be done with one that was heard.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Choice {
+    Save,
+    Send,
+    Details,
+}
+
+/// In MHz, with the digits that tell it from its neighbors: 433.92, and 433.075.
+pub(crate) fn short(hertz: u32) -> Text<12> {
+    let (whole, thousandths) = (hertz / 1_000_000, hertz / 1_000 % 1_000);
+    if thousandths.is_multiple_of(10) {
+        Text::from_format(format_args!("{whole}.{:02}", thousandths / 10))
+    } else {
+        Text::from_format(format_args!("{whole}.{thousandths:03}"))
+    }
+}
+
+/// In MHz, always to the kHz, for where one stands beside the other.
+pub(crate) fn long(hertz: u32) -> Text<12> {
+    Text::from_format(format_args!("{}.{:03}", hertz / 1_000_000, hertz / 1_000 % 1_000))
+}
+
+impl Subghz {
+    pub(crate) fn hear(&mut self, heard: &Heard, of: Of) -> Step {
+        let before = self.rows.count(of);
+        let is_new = self.rows.hear(heard, of);
+        self.is_quiet = false;
+        if !is_new {
+            return Change::Progress.into();
+        }
+        for place in self.way.back_mut() {
+            let is_list = match place.screen {
+                Screen::Listen { .. } => of == Of::Air,
+                Screen::Decode { .. } => of == Of::Recording,
+                _ => false,
+            };
+            // Whoever is on the last one sees the newest. On any other the selection stays where it is.
+            if is_list && usize::from(place.row) + 1 >= before {
+                place.row = before as u8;
+            }
+        }
+        Change::Heard(Signal::Done).into()
+    }
+
+    /// Something else is in its place now.
+    pub(crate) fn forget(&mut self, at: u8) {
+        let row = self.rows.place(Of::Air, at);
+        self.rows.forget(at);
+        for place in self.way.back_mut() {
+            if let (Screen::Listen { .. }, Some(row)) = (place.screen, row)
+                && usize::from(place.row) > row
+            {
+                place.row -= 1;
+            }
+        }
+        if self.opened_of == Some((About::Heard, at)) {
+            self.opened_of = None;
+        }
+    }
+
+    fn of_list(&self) -> Of {
+        if let Screen::Decode { .. } = self.screen() { Of::Recording } else { Of::Air }
+    }
+
+    /// What a look inside is about.
+    pub(crate) fn decoded(&self) -> What {
+        let is_draft = self.way.back().any(|place| matches!(place.screen, Screen::Recorded | Screen::More));
+        self.what(if is_draft { About::Draft } else { About::File })
+    }
+
+    pub(crate) fn choices(&self) -> impl Iterator<Item = Choice> + Clone + use<> {
+        let row = self.rows.with(self.heard);
+        let (can_save, can_send) = row.map_or((false, false), |row| (row.can_be_saved(), row.can_be_sent()));
+        let all = [(Choice::Save, can_save), (Choice::Send, can_send), (Choice::Details, true)];
+        all.into_iter().filter_map(|(choice, is_there)| is_there.then_some(choice))
+    }
+
+    pub(crate) fn press_heard(&mut self, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step {
+        let row = self.row();
+        match self.screen() {
+            Screen::Signals => match Signals::ALL[row.min(Signals::ALL.len() - 1)] {
+                Signals::Listen => {
+                    if let Some(first) = around.options.first() {
+                        around.options.frequency = first;
+                    }
+                    self.go(Screen::Listen { is_on: true })
+                }
+                Signals::Record => self.go_record(),
+                Signals::Saved => {
+                    self.folder.is_read = false;
+                    self.go(Screen::Folder)
+                }
+                Signals::Radio => self.go(Screen::Radio),
+            },
+            Screen::Removed => {
+                self.rows.remove(self.heard, false);
+                self.leave()
+            }
+            Screen::Found => match self.choices().nth(row) {
+                Some(Choice::Save) => self.go_names(About::Heard),
+                Some(Choice::Send) => {
+                    self.way.top_mut().sent = crate::Sent::Now(oxiflipper_subghz::Key::Ok);
+                    Change::Moved.into()
+                }
+                Some(Choice::Details) => self.go(Screen::Details(About::Heard)),
+                None => Change::Stay.into(),
+            },
+            screen => {
+                let of = self.of_list();
+                let count = self.rows.count(of);
+                if let Some(heard) = self.rows.get(of, row).copied() {
+                    self.heard = heard.at;
+                    if touch == Touch::Hold(Key::Ok) && heard.can_be_sent() {
+                        self.way.top_mut().sent = crate::Sent::Now(oxiflipper_subghz::Key::Ok);
+                        return Change::Moved.into();
+                    }
+                    return self.go(Screen::Found);
+                }
+                match row.checked_sub(count) {
+                    // A look into a recording that found nothing.
+                    _ if screen == (Screen::Decode { is_on: false }) => self.leave(),
+                    Some(0) => {
+                        self.rows.fill(false);
+                        *self.way.top_mut() =
+                            Place::new(Screen::Listen { is_on: true }).on_row(count.saturating_sub(1));
+                        Change::Opened.into()
+                    }
+                    Some(1) => self.go_record(),
+                    Some(2) => self.go(Screen::Options),
+                    _ => Change::Stay.into(),
+                }
+            }
+        }
+    }
+
+    pub(crate) fn show_heard(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        match self.screen() {
+            Screen::Signals => {
+                let open = Action::press(sight.say(common::OPEN));
+                let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    let (name, icon) = Signals::ALL[at].words();
+                    show(Row::new(sight.say(name), open).icon(icon));
+                };
+                let list = List { count: Signals::ALL.len(), selected: self.row(), row: &row, empty: None };
+                to.view("", &View::new(sight.say(words::SIGNALS), Content::List(list)));
+            }
+            Screen::Listen { is_on } => self.show_listen(is_on, to, sight),
+            Screen::Decode { is_on } => self.show_decode(is_on, to, sight),
+            Screen::Found => self.show_found(to, sight),
+            _ => self.show_removed(to, sight),
+        }
+    }
+
+    fn show_row(&self, row: &heard::Row, sight: &Sight<'_, Options>, show: &mut dyn FnMut(Row<'_>)) {
+        let name = self.rows.name(row, sight.language());
+        let open = Row::new(Name(name.as_str()), Action::press(sight.say(common::OPEN)));
+        let detail = if row.is_saved { Detail::Chosen(true) } else { Detail::Strength(row.strength) };
+        let row =
+            if row.can_be_sent() { open.held(Action::hold(sight.say(common::SEND)).harmless().sends()) } else { open };
+        show(row.detail(detail));
+    }
+
+    fn show_listen(&self, is_on: bool, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let options = sight.options;
+        let frequency = short(options.frequency.get());
+        let is_hopping = options.hop.strength().is_some();
+        let title = match (is_on, is_hopping) {
+            _ if self.rows.is_full() && !is_on => Line::of(sight.say(FULL)),
+            (true, true) => Line::of(sight.say(HOPPING)),
+            (false, true) => Line::of(sight.say(HEARD)),
+            (true, false) => {
+                Line::from_format(format_args!("{} {}", sight.say(Both("Listening", "Ouvindo")), frequency.as_str()))
+            }
+            (false, false) => {
+                Line::from_format(format_args!("{} {}", sight.say(Both("Heard at", "Ouvido em")), frequency.as_str()))
+            }
+        };
+        let heard = self.rows.count(Of::Air);
+        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.rows.get(Of::Air, at) {
+            Some(row) => self.show_row(row, sight, show),
+            None => {
+                if let Some(words) = at.checked_sub(heard).and_then(|at| AFTER.get(at)) {
+                    show(Row::of(Action::press(sight.say(*words))));
+                }
+            }
+        };
+        let body = self.show_what_is_not_usual(sight);
+        let empty = Message {
+            picture: Picture::Receiving(Icon::Radio),
+            heading: sight.say(PRESS),
+            body: body.as_str(),
+            progress: None,
+        };
+        let back = is_on.then(|| sight.say(common::STOP));
+        if heard == 0 && is_on {
+            let more = Some(sight.say(words::OPTIONS));
+            let right = Some(Action::press(sight.say(words::RECORD)));
+            return to
+                .view("listen", &View { back, more, right, ..View::new(title.as_str(), Content::Message(empty)) });
+        }
+        let list = List { count: self.count(), selected: self.row(), row: &row, empty: Some(empty) };
+        to.view("listen", &View { back, ..View::new(title.as_str(), Content::List(list)) });
+    }
+
+    fn show_what_is_not_usual(&self, sight: &Sight<'_, Options>) -> Line {
+        let modulation = sight.options.modulation;
+        let name = sight.say(oxiflipper_ui::Choice::words(modulation));
+        let outside = sight.say(Both("outside", "externo"));
+        match (modulation == Modulation::Am650, self.is_outside) {
+            _ if self.is_quiet => Line::of(sight.say(QUIET)),
+            (true, true) => Line::of(sight.say(words::OUTSIDE_RADIO)),
+            (false, true) => Line::from_format(format_args!("{name}, {outside}")),
+            (false, false) => Line::of(name),
+            (true, false) if sight.options.unknown => Line::of(sight.say(UNKNOWN_TOO)),
+            (true, false) => Line::of(sight.say(CLOSE)),
+        }
+    }
+
+    fn show_decode(&self, is_on: bool, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let name = self.title_of(if self.decoded() == What::Draft { About::Draft } else { About::File }, sight);
+        let (count, percent) = (self.rows.count(Of::Recording), self.samples.percent);
+        let back = is_on.then(|| sight.say(common::STOP));
+        if count == 0 {
+            let message = Message {
+                picture: Picture::Icon(if is_on { Icon::Sound } else { Icon::Info }),
+                heading: sight.say(if is_on { LOOKING } else { NOTHING_FOUND }),
+                body: if is_on { "" } else { sight.say(STILL_SENDS) },
+                progress: is_on.then_some(Progress::Known(percent)),
+            };
+            let action = (!is_on).then(|| Action::press(sight.say(words::GOT_IT)));
+            let view = View::new(Name(name.as_str()), Content::Message(message));
+            return to.view("decode", &View { back, action, ..view });
+        }
+        let signals = sight.say(if count == 1 { Both("signal", "sinal") } else { Both("signals", "sinais") });
+        let title = if is_on {
+            Line::from_format(format_args!("{count} {signals}, {percent}%"))
+        } else {
+            Line::from_format(format_args!("{count} {signals}"))
+        };
+        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+            if let Some(row) = self.rows.get(Of::Recording, at) {
+                self.show_row(row, sight, show);
+            }
+        };
+        let list = List { count, selected: self.row(), row: &row, empty: None };
+        to.view("decode", &View { back, ..View::new(title.as_str(), Content::List(list)) });
+    }
+
+    /// "Princeton 3F01, 433.92, 3x", as far as it is known by now.
+    fn show_found(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let send = Action::at_once(sight.say(common::SEND)).sends();
+        let mut actions = [send; 3];
+        let count = actions.iter_mut().zip(self.choices()).map(|(place, choice)| {
+            *place = match choice {
+                Choice::Save => Action::press(sight.say(words::SAVE)),
+                Choice::Send => send,
+                Choice::Details => Action::press(sight.say(words::DETAILS)),
+            };
+        });
+        let count = count.count();
+        let mut thing = self.title_of(About::Heard, sight);
+        if let Some(opened) = self.facts() {
+            let frequency = short(opened.radio.frequency);
+            thing = Line::from_format(format_args!("{}, {}", thing.as_str(), frequency.as_str()));
+        }
+        if let Some(times) = self.rows.with(self.heard).map(|row| row.times).filter(|times| *times > 1) {
+            thing = Line::from_format(format_args!("{}, {times}x", thing.as_str()));
+        }
+        let selected = self.row().min(count.saturating_sub(1));
+        let found = Choices { icon: Icon::Radio, thing: Name(thing.as_str()), actions: &actions[..count], selected };
+        to.view("found", &View::new(sight.say(SIGNAL_HEARD), Content::Found(found)));
+    }
+
+    fn show_removed(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let title = self.title_of(About::Heard, sight);
+        let message = Message {
+            picture: Picture::Icon(Icon::Check),
+            heading: sight.say(words::REMOVED),
+            body: "",
+            progress: None,
+        };
+        let action = Some(Action::press(sight.say(words::UNDO)));
+        to.view("removed", &View { action, ..View::new(Name(title.as_str()), Content::Message(message)) });
+    }
+
+    /// What the person calls it.
+    pub(crate) fn title_of(&self, about: About, sight: &Sight<'_, Options>) -> Line {
+        match about {
+            About::File => self.title(),
+            About::Heard => {
+                let row = self.rows.with(self.heard);
+                row.map_or_else(|| Line::of(sight.say(words::UNKNOWN)), |row| self.rows.name(row, sight.language()))
+            }
+            About::Draft => {
+                let length = seconds(self.samples.tenths, sight.language());
+                Line::from_format(format_args!("{}, {}", sight.say(words::RECORDING), length.as_str()))
+            }
+        }
+    }
+}

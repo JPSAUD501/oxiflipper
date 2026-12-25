@@ -427,7 +427,7 @@ fn a_program_uses_the_same_remote() {
     assert!(port.ask(TV, "Nobody").is_ok());
     port.run();
     assert_eq!(port.device.screen(), "infrared.problem");
-    assert_eq!(port.ask("/ext/subghz/Gate.sub", ""), Err(ProblemCode::Invalid));
+    assert_eq!(port.ask("/ext/nfc/Card.nfc", ""), Err(ProblemCode::Invalid));
 }
 
 #[test]

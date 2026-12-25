@@ -11,7 +11,7 @@ oxiflipper_ui::areas! {
     // has them in this order.
     first home: Home = oxiflipper_area_home::Home;
     infrared: Infrared = oxiflipper_area_infrared::Infrared, begun;
-    subghz: Subghz = oxiflipper_area_subghz::Subghz;
+    subghz: Subghz = oxiflipper_area_subghz::Subghz, begun;
     nfc: Nfc = oxiflipper_area_nfc::Nfc;
     rfid: Rfid = oxiflipper_area_rfid::Rfid;
     ibutton: Ibutton = oxiflipper_area_ibutton::Ibutton;

@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Recording what comes, exactly as it comes.
+
+use oxiflipper_design::{
+    Action, Content, Detail, Found as Choices, Graph, Icon, Line, List, Marks, Name, Row, Text, View,
+};
+use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_subghz::Strength;
+use oxiflipper_ui::{Around, Both, Change, Choice, Errand, Language, Route, Shown, Sight, Step, Thing, words::common};
+
+use crate::{
+    About, DRAFT, For, Key, Options, Problem, Screen, Sent, Subghz,
+    listen::{long, short},
+    pages::next,
+    words,
+};
+
+const WAITING: Both = Both("Waiting for a signal", "Esperando sinal");
+const FROM_OUTSIDE: Both = Both("From outside", "Pelo externo");
+const LOST: Both = Both("Some of it was lost", "Perdeu um pedaço");
+const RECORDED: Both = Both("Recorded", "Gravado");
+const SAVE_REMOTE: Both = Both("Save remote", "Só o controle");
+const RECORD_AGAIN: Both = Both("Record again", "Gravar outra");
+const PUT_ONE_IN: Both = Both("Put one in to record", "Coloque um para gravar");
+
+/// How many rows the options of a recording have.
+pub(crate) const OPTIONS: usize = 4;
+
+/// The rows of what else can be done with what was just recorded.
+#[derive(Clone, Copy)]
+pub(crate) enum More {
+    /// Or to save only the remote, when it was recognized.
+    WhatIsIt,
+    Again,
+    Delete,
+}
+
+impl More {
+    pub const ALL: [Self; 3] = [Self::WhatIsIt, Self::Again, Self::Delete];
+}
+
+/// How loud it was, the newest last, and how much of it is recorded.
+pub(crate) struct Samples {
+    levels: [u8; Samples::MOST],
+    count: usize,
+    /// How many came in all.
+    came: u32,
+    pub tenths: u32,
+    /// The last of them went into the recording.
+    is_going_in: bool,
+    pub percent: u8,
+    pub is_cut: bool,
+    /// Since when the title says that something was lost.
+    cut_for: u8,
+    /// The remote that was recognized in it.
+    pub known: Option<u8>,
+}
+
+impl Default for Samples {
+    fn default() -> Self {
+        Self {
+            levels: [0; Self::MOST],
+            count: 0,
+            came: 0,
+            tenths: 0,
+            is_going_in: false,
+            percent: 0,
+            is_cut: false,
+            cut_for: 0,
+            known: None,
+        }
+    }
+}
+
+impl Samples {
+    /// As many as a display that lies down is wide.
+    const MOST: usize = 128;
+    /// In samples, of which there are ten each second.
+    const SHORT: u8 = 20;
+
+    pub fn told(&mut self, done: u32, total: u32) {
+        let percent = u64::from(done) * 100 / u64::from(total.max(1));
+        self.percent = percent.min(100) as u8;
+    }
+
+    pub fn add(&mut self, strength: Strength, tenths: u32) {
+        if self.count == Self::MOST {
+            self.levels.rotate_left(1);
+            self.count -= 1;
+        }
+        self.levels[self.count] = level(strength);
+        self.count += 1;
+        self.came = self.came.wrapping_add(1);
+        self.is_going_in = tenths > self.tenths;
+        self.tenths = tenths;
+        if self.is_cut {
+            self.cut_for += 1;
+            if self.cut_for == Self::SHORT {
+                (self.is_cut, self.cut_for) = (false, 0);
+            }
+        }
+    }
+}
+
+/// From the noise at -100 dBm to a remote beside the antenna at -40 dBm (Assumed), as 0 to 100.
+fn level(strength: Strength) -> u8 {
+    ((i32::from(strength.0) + 1_000) / 6).clamp(0, 100) as u8
+}
+
+/// "3.2 s", from tenths of a second.
+pub(crate) fn seconds(tenths: u32, language: Language) -> Text<16> {
+    let point = if language == Language::Portuguese { ',' } else { '.' };
+    Text::from_format(format_args!("{}{point}{} s", tenths / 10, tenths % 10))
+}
+
+impl Subghz {
+    /// Another one. What was there and had no name is kept by whoever records.
+    pub(crate) fn go_record(&mut self) -> Step {
+        self.samples = Samples::default();
+        if self.way.pop_to(|screen| screen == Screen::Recorded) {
+            self.way.replace(Screen::Record);
+            return Change::Opened.into();
+        }
+        self.go(Screen::Record)
+    }
+
+    pub(crate) fn end_record(&mut self) -> Step {
+        self.way.pop_to(|screen| screen == Screen::Record);
+        if self.samples.tenths == 0 {
+            return self.leave();
+        }
+        self.opened_of = None;
+        self.way.replace(Screen::Recorded);
+        Change::Opened.into()
+    }
+
+    /// The recording is over by itself.
+    pub(crate) fn recorded(&mut self, failure: Option<ProblemCode>) -> Step {
+        if !self.has_record() {
+            return Change::Stay.into();
+        }
+        let Some(code) = failure else { return self.end_record() };
+        let mut problem = Problem::radio(self.why.as_ref(), code);
+        if code == ProblemCode::NoCard && self.samples.tenths == 0 {
+            problem = Problem::new(words::NO_CARD, PUT_ONE_IN);
+        }
+        self.way.pop_to(|screen| screen == Screen::Record);
+        if self.samples.tenths == 0 {
+            return self.fail_instead(problem);
+        }
+        self.opened_of = None;
+        self.way.replace(Screen::Recorded);
+        self.fail(problem)
+    }
+
+    pub(crate) fn press_record(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
+        let row = self.row();
+        let options = &mut *around.options;
+        match self.screen() {
+            Screen::Record => self.end_record(),
+            Screen::Recorded => match row {
+                0 => self.go_names(About::Draft),
+                1 => {
+                    self.way.top_mut().sent = Sent::Now(oxiflipper_subghz::Key::Ok);
+                    Change::Moved.into()
+                }
+                _ => self.go(Screen::More),
+            },
+            Screen::More => match (More::ALL[row.min(More::ALL.len() - 1)], self.samples.known) {
+                (More::WhatIsIt, Some(known)) => {
+                    self.heard = known;
+                    self.go_names(About::Heard)
+                }
+                (More::WhatIsIt, None) => self.go(Screen::Decode { is_on: true }),
+                (More::Again, _) => self.go_record(),
+                (More::Delete, _) => {
+                    let name = Line::of(words::RECORDING.of(around.settings().language));
+                    let thing = Thing { path: Line::of(DRAFT), name, parts: &[] };
+                    Step::Go(Route::Errand(Errand::Delete(thing)))
+                }
+            },
+            _ if row == 0 => self.go(Screen::Frequency(For::Listening)),
+            _ => {
+                match row {
+                    1 => options.modulation = next(options.modulation, true),
+                    2 => options.above = next(options.above, true),
+                    _ => options.sound = !options.sound,
+                }
+                Change::Moved.into()
+            }
+        }
+    }
+
+    pub(crate) fn change_record_option(&mut self, key: Key, options: &mut Options) -> Option<Step> {
+        let is_next = key == Key::Right;
+        match self.row() {
+            1 => options.modulation = next(options.modulation, is_next),
+            2 => options.above = next(options.above, is_next),
+            _ => return None,
+        }
+        Some(Change::Moved.into())
+    }
+
+    pub(crate) fn show_record(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        match self.screen() {
+            Screen::Record => self.show_graph(to, sight),
+            Screen::Recorded => {
+                let length = seconds(self.samples.tenths, sight.language());
+                let what = match self.samples.known {
+                    Some(_) => self.title_of(About::Heard, sight),
+                    None => Line::of(sight.say(words::RECORDING)),
+                };
+                let frequency = long(self.radio.recording.setting.frequency);
+                let thing = format_args!("{}, {}, {}", what.as_str(), length.as_str(), frequency.as_str());
+                let thing = Line::from_format(thing);
+                let actions = [
+                    Action::press(sight.say(words::SAVE)),
+                    Action::press(sight.say(common::SEND)).sends(),
+                    Action::press(sight.say(words::MORE)),
+                ];
+                let (thing, selected) = (Name(thing.as_str()), self.row());
+                let found = Choices { icon: Icon::Sound, thing, actions: &actions, selected };
+                to.view("recorded", &View::new(sight.say(RECORDED), Content::Found(found)));
+            }
+            Screen::More => {
+                let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    let (name, words) = match More::ALL[at] {
+                        More::WhatIsIt if self.samples.known.is_some() => (SAVE_REMOTE, words::SAVE),
+                        More::WhatIsIt => return show(Row::of(Action::press(sight.say(words::WHAT_IS_IT)))),
+                        More::Again => (RECORD_AGAIN, words::RECORD),
+                        More::Delete => return show(Row::of(Action::press(sight.say(words::DELETE)))),
+                    };
+                    show(Row::new(sight.say(name), Action::press(sight.say(words))));
+                };
+                let list = List { count: More::ALL.len(), selected: self.row(), row: &row, empty: None };
+                to.view("recorded.more", &View::new(sight.say(words::MORE), Content::Menu(list)));
+            }
+            _ => {
+                let options = sight.options;
+                let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+                    let change = Action::press(sight.say(common::CHANGE));
+                    let frequency = long(options.frequency.get());
+                    show(match at {
+                        0 => Row::new(sight.say(words::FREQUENCY), change)
+                            .detail(Detail::Text(frequency.as_str().into())),
+                        1 => Row::new(sight.say(words::MODULATION), change)
+                            .detail(Detail::Choice(sight.say(options.modulation.words()).into())),
+                        2 => Row::new(sight.say(words::ABOVE), change)
+                            .detail(Detail::Choice(sight.say(options.above.words()).into())),
+                        _ => Row::new(sight.say(words::SOUND), change).detail(Detail::Switch(options.sound)),
+                    });
+                };
+                let list = List { count: OPTIONS, selected: self.row(), row: &row, empty: None };
+                to.view("record.options", &View::new(sight.say(words::OPTIONS), Content::Menu(list)));
+            }
+        }
+    }
+
+    fn show_graph(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let samples = &self.samples;
+        let length = seconds(samples.tenths, sight.language());
+        let threshold = sight.options.above.strength();
+        let title = if samples.is_cut {
+            Line::of(sight.say(LOST))
+        } else if self.is_outside && samples.came < u32::from(Samples::SHORT) {
+            Line::of(sight.say(FROM_OUTSIDE))
+        } else if threshold.is_some() && !samples.is_going_in {
+            Line::of(sight.say(WAITING))
+        } else {
+            let recording = sight.say(Both("Recording", "Gravando"));
+            Line::from_format(format_args!("{recording} {}", length.as_str()))
+        };
+        let frequency = short(sight.options.frequency.get());
+        let graph = Graph {
+            number: frequency.as_str(),
+            unit: "MHz",
+            samples: &samples.levels[..samples.count],
+            threshold: threshold.map_or(0, level),
+            marks: Some(Marks { every: 10, since: samples.came as usize % 10 }),
+        };
+        let known = samples.known.filter(|_| !samples.is_cut).map(|_| self.title_of(About::Heard, sight));
+        let view = match &known {
+            Some(known) => View::new(Name(known.as_str()), Content::Graph(graph)),
+            None => View::new(title.as_str(), Content::Graph(graph)),
+        };
+        let action = Some(Action::press(sight.say(common::STOP)));
+        let more = Some(sight.say(words::OPTIONS));
+        to.view("record", &View { action, more, ..view });
+    }
+}
