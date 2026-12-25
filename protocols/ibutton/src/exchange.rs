@@ -92,7 +92,7 @@ impl Exchange {
 }
 
 impl Job for Exchange {
-    /// What the key said, with zeros after it. None when no key was there.
+    /// What the key said, with zeros after it. None when no key said that it is there.
     type Outcome = Option<[u8; Self::LONGEST]>;
 
     fn begin(&mut self) -> Step<Self::Outcome> {
@@ -102,7 +102,7 @@ impl Job for Exchange {
 
     fn go_on(&mut self, answer: Answer) -> Step<Self::Outcome> {
         match answer {
-            Answer::Present(false) => return Step::Done(None),
+            Answer::Present(false) | Answer::Held => return Step::Done(None),
             Answer::Byte(byte) => self.got[usize::from(self.at - self.sends) - 1] = byte,
             Answer::Present(true) | Answer::Nothing | Answer::Bit(_) => {}
         }

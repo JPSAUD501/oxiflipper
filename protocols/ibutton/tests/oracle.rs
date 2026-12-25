@@ -626,7 +626,7 @@ impl Subject for Reads {
         };
         let ((found, memory), _) = at_the_key(fob, at_our_key(fob, read), read);
         match found {
-            Found::Nothing => None,
+            Found::Nothing | Found::Unknown => None,
             Found::Wrong(rom) => Some((false, save(Key::Dallas(Dallas::of(rom)), &memory))),
             Found::Whole(key) => Some((true, save(Key::Dallas(key), &memory))),
             Found::Part(key) => panic!("nobody took {key:?} away"),
@@ -727,21 +727,17 @@ impl Subject for Copies {
     }
 
     fn ours((key, memory, fob): &Self::Input) -> Self::Answer {
-        let copy = |wire: Wire<'_>| {
-            let image = Image::new(Key::Dallas(*key), memory).expect("it has all of its memory");
-            finish(&mut Host::new(Copying::new(image).expect("it has a memory")), wire)
-        };
+        let image = Image::new(Key::Dallas(*key), memory).expect("it has all of its memory");
+        if Copying::new(image, fob.rom).is_none() {
+            return (false, hex(&fob.rom.0), fob.memory.clone());
+        }
+        let copy =
+            |wire: Wire<'_>| finish(&mut Host::new(Copying::new(image, fob.rom).expect("it was one before")), wire);
         let (copied, after) = at_the_key(fob, at_our_key(fob, copy), copy);
         let is_whole = match copied {
-            Copied::Whole(rom) | Copied::Refused(rom) => {
-                assert_eq!(rom, fob.rom);
-                matches!(copied, Copied::Whole(_))
-            }
-            Copied::Other(rom) => {
-                assert_eq!(rom, fob.rom);
-                false
-            }
-            Copied::Nothing | Copied::Part(_) => panic!("nobody took it away"),
+            Copied::Whole => true,
+            Copied::Refused => false,
+            Copied::Nothing | Copied::Part | Copied::Other(_) => panic!("nobody took it away: {copied:?}"),
         };
         (is_whole, after.rom.clone(), after.memory(fob.memory.len()))
     }

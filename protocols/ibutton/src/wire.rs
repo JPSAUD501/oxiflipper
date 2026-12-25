@@ -119,6 +119,8 @@ pub enum Answer {
     Nothing,
     /// Whether a key said that it is there.
     Present(bool),
+    /// Something holds the wire low, so nobody can talk on it.
+    Held,
     Byte(u8),
     Bit(bool),
 }
@@ -239,7 +241,7 @@ impl Progress {
         match act {
             Act::Reset if !self.is_free => {
                 self.is_free = bit;
-                (!bit && self.count == LOOKS).then_some(Answer::Present(false))
+                (!bit && self.count == LOOKS).then_some(Answer::Held)
             }
             Act::Reset => Some(Answer::Present(!bit)),
             Act::WriteBit(_) => Some(Answer::Nothing),

@@ -14,6 +14,7 @@ pub struct Reading<'a> {
     key: Option<Dallas>,
     /// More than one key is on the wire, so each command has to say which one it is for.
     is_crowded: bool,
+    is_something_there: bool,
     speed: Speed,
     /// How much of the memory is certain.
     done: usize,
@@ -25,6 +26,9 @@ pub struct Reading<'a> {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Found {
     Nothing,
+    /// Something is on the wire that says no number. It holds the wire low, as a key of Cyfral or a piece of metal can,
+    /// or it is a key that nothing is known of.
+    Unknown,
     /// Something answers, but the check of its number is wrong. It is a bad contact, or a key that was made that way.
     /// Its memory was not read.
     Wrong(Rom),
@@ -53,6 +57,7 @@ impl<'a> Reading<'a> {
             now: Now::Searching(Search::new()),
             key: None,
             is_crowded: false,
+            is_something_there: false,
             speed: Speed::Regular,
             done: 0,
             is_second: false,
@@ -79,10 +84,14 @@ impl<'a> Reading<'a> {
         self.key.and_then(|key| key.model.memory()).map_or(0, |(_, size)| size)
     }
 
+    const fn no_number(&self) -> Step<Found> {
+        Step::Done(if self.is_something_there { Found::Unknown } else { Found::Nothing })
+    }
+
     fn identified(&mut self, rom: Rom) -> Step<Found> {
         // The check of nothing but zeros is a zero too. That is a wire that something holds low, and no key.
         if rom == Rom([0; 8]) {
-            return Step::Done(Found::Nothing);
+            return self.no_number();
         }
         let key = Dallas::of(rom);
         if self.key != Some(key) {
@@ -137,7 +146,7 @@ impl<'a> Reading<'a> {
 
     fn begin_exchange(&mut self) -> Step<Found> {
         match &mut self.now {
-            Now::Searching(_) => Step::Done(Found::Nothing),
+            Now::Searching(_) => self.no_number(),
             Now::ReadingRom(exchange) | Now::Hurrying(exchange) | Now::ReadingPage(exchange) => {
                 let step = exchange.begin();
                 self.said(step)
@@ -153,7 +162,7 @@ impl<'a> Reading<'a> {
         };
         match (&self.now, self.key, got) {
             (Now::ReadingRom(_), _, Some(got)) => match rom(&got) {
-                Rom([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]) => Step::Done(Found::Nothing),
+                Rom([0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]) => self.no_number(),
                 rom if rom.is_right() => self.identified(rom),
                 rom => Step::Done(Found::Wrong(rom)),
             },
@@ -164,7 +173,7 @@ impl<'a> Reading<'a> {
             (Now::ReadingPage(_), Some(key), Some(got)) => self.read_page(key, &got),
             (Now::ReadingPage(_), Some(key), None) => self.trouble(key),
             (Now::Hurrying(_), Some(key), None) => Step::Done(Found::Part(key)),
-            _ => Step::Done(Found::Nothing),
+            _ => self.no_number(),
         }
     }
 }
@@ -177,16 +186,18 @@ impl Job for Reading<'_> {
             self.key = None;
             self.done = 0;
         }
+        self.is_something_there = false;
         let mut search = Search::new();
         let step = search.begin();
         self.now = Now::Searching(search);
         match step {
             Step::Do(op) => Step::Do(op),
-            Step::Done(_) => Step::Done(Found::Nothing),
+            Step::Done(_) => self.no_number(),
         }
     }
 
     fn go_on(&mut self, answer: Answer) -> Step<Found> {
+        self.is_something_there |= matches!(answer, Answer::Present(true) | Answer::Held);
         match &mut self.now {
             Now::Searching(search) => match search.go_on(answer) {
                 Step::Do(op) => Step::Do(op),

@@ -4,7 +4,7 @@
 //! the two fit together and that a loss is noticed, and not that a real key does the same.
 
 use oxiflipper_ibutton::{
-    Copied, Copying, Dallas, Found, Host, Image, Job, Key, LARGEST, Model, Reading, Rom, Slave, Writing,
+    Copied, Copying, Dallas, Found, Host, Image, Job, Key, LARGEST, Model, Reading, Rom, Slave, Slot, Writing,
 };
 use oxiflipper_signal::Level;
 use proptest::prelude::*;
@@ -146,7 +146,7 @@ proptest! {
         run(Reading::new(&mut memory), &levels);
         run(Writing::new(key(model, 1).rom, Model::Ds1990.blanks()), &levels);
         let image = Image::new(Key::Dallas(key(model, 1)), &memory).expect("it has all of its memory");
-        run(Copying::new(image).expect("it has a memory"), &levels);
+        run(Copying::new(image, key(model, 2).rom).expect("both have a memory"), &levels);
 
         let mut slave = Slave::new(key(model, 1), &mut content).expect("it has all of its memory");
         for (command, rest) in commands {
@@ -165,7 +165,8 @@ proptest! {
         }
     }
 
-    /// The other key keeps its number, and has the memory in the end, however often it goes.
+    /// The other key keeps its number, and has the memory in the end, however often it goes. What is there while it is
+    /// gone is not touched.
     #[test]
     fn a_memory_is_copied_in_as_many_visits_as_it_takes(
         model in prop::sample::select(&MODELS[..]), visits in prop::collection::vec(300usize..60_000, 0..4)
@@ -174,45 +175,61 @@ proptest! {
         let image = Image::new(Key::Dallas(key(model, 1)), &source).expect("it has all of its memory");
         let mut target = vec![0; size(model)];
         let mut bus = Bus::new(Slave::new(key(model, 9), &mut target));
-        let mut host = Host::new(Copying::new(image).expect("it has a memory"));
+        let mut of_another = vec![0x55; size(model)];
+        let mut other = Bus::new(Slave::new(key(model, 8), &mut of_another));
+        let mut host = Host::new(Copying::new(image, key(model, 9).rom).expect("both have a memory"));
         for leaves in visits {
             bus.leaves_at = bus.slots + leaves;
             bus.run(&mut host);
             let written = host.job().written();
             prop_assert_eq!(&bus.keys[0].memory()[..written], &source[..written]);
             let is_whole = written == source.len();
-            let rom = key(model, 9).rom;
-            prop_assert_eq!(host.outcome(), Some(&if is_whole { Copied::Whole(rom) } else { Copied::Part(rom) }));
+            prop_assert_eq!(host.outcome(), Some(&if is_whole { Copied::Whole } else { Copied::Part }));
+            host.again();
+            other.run(&mut host);
+            prop_assert_eq!(host.outcome(), Some(&Copied::Other(key(model, 8).rom)));
+            prop_assert!(other.keys[0].memory().iter().all(|byte| *byte == 0x55));
             host.again();
         }
         bus.leaves_at = usize::MAX;
         bus.run(&mut host);
-        prop_assert_eq!(host.outcome(), Some(&Copied::Whole(key(model, 9).rom)));
+        prop_assert_eq!(host.outcome(), Some(&Copied::Whole));
         prop_assert_eq!(bus.keys[0].memory(), source);
     }
 }
 
-/// A person may hold the wrong key to the contacts, and what is in that one is theirs too.
 #[test]
-fn a_copy_leaves_a_key_of_another_model_alone() {
+fn a_memory_only_goes_to_a_key_that_can_have_it() {
     let source = pattern(128);
     let image = Image::new(Key::Dallas(key(Model::Ds1992, 1)), &source).expect("it has all of its memory");
-    for (model, copied) in [
-        (Model::Ds1996, Copied::Other as fn(Rom) -> Copied),
-        (Model::Ds1971, Copied::Other),
-        (Model::Ds1990, Copied::Other),
-        // It has no memory, but that is not known before it was tried.
-        (Model::Generic, Copied::Refused),
+    for model in [Model::Ds1996, Model::Ds1971, Model::Ds1990] {
+        assert!(Copying::new(image, key(model, 1).rom).is_none());
+    }
+    // It has no memory, but that is not known before it was tried.
+    let rom = key(Model::Generic, 1).rom;
+    let mut bus = Bus::new(Slave::new(Dallas::of(rom), &mut []));
+    let mut host = Host::new(Copying::new(image, rom).expect("nothing is known of it"));
+    bus.run(&mut host);
+    assert_eq!(host.outcome(), Some(&Copied::Refused));
+    bus.leaves_at = 0;
+    host.again();
+    bus.run(&mut host);
+    assert_eq!(host.outcome(), Some(&Copied::Nothing));
+}
+
+/// A wire that is held low, and one on which something is that only says that it is there.
+#[test]
+fn something_without_a_number_is_told_from_nothing() {
+    for (level_of, found) in [
+        ((|_| Level::High) as fn(Slot) -> Level, Found::Nothing),
+        (|_| Level::Low, Found::Unknown),
+        (|slot| if slot.low >= 480 { Level::Low } else { Level::High }, Found::Unknown),
     ] {
-        let mut content = vec![0x55; size(model)];
-        let mut bus = Bus::new(Slave::new(key(model, 1), &mut content));
-        let mut host = Host::new(Copying::new(image).expect("it has a memory"));
-        bus.run(&mut host);
-        assert_eq!(host.outcome(), Some(&copied(key(model, 1).rom)));
-        assert!(bus.keys[0].memory().iter().all(|byte| *byte == 0x55));
-        bus.leaves_at = 0;
-        host.again();
-        bus.run(&mut host);
-        assert_eq!(host.outcome(), Some(&Copied::Nothing));
+        let mut memory = [0; LARGEST];
+        let mut host = Host::new(Reading::new(&mut memory));
+        while let Some(slot) = host.slot() {
+            host.saw(level_of(slot));
+        }
+        assert_eq!(host.outcome(), Some(&found));
     }
 }

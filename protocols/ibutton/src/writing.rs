@@ -172,7 +172,9 @@ impl Job for Writing {
 
     fn go_on(&mut self, answer: Answer) -> Step<Written> {
         match (&mut self.now, self.blanks.first()) {
-            (Now::Telling(0), _) if answer == Answer::Present(false) => return Step::Done(Written::Gone),
+            (Now::Telling(0), _) if matches!(answer, Answer::Present(false) | Answer::Held) => {
+                return Step::Done(Written::Gone);
+            }
             // Past its end, which leads to the number that it has now.
             (Now::Telling(at), Some(blank)) if blank.is_refused(self.rom, *at, answer) => *at = u8::MAX,
             (Now::Telling(at), _) => *at += 1,

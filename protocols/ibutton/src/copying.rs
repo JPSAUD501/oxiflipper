@@ -4,16 +4,16 @@ use crate::exchange::{READ_MEMORY, rom};
 use crate::{Answer, Dallas, Exchange, Image, Job, Key, Model, Rom, Speed, Step};
 
 /// Writes the memory of a key into another key of the same model. The other one keeps its own number, because that was
-/// made in the factory. A key of another model is not touched.
+/// made in the factory, and by that it is known: whatever else is held to the contacts is not touched.
 ///
-/// Each part is read first, and only written when it is not already there. So it costs nothing to start over after the
-/// key was gone, and what is said to be written was read back from the memory itself.
+/// Each part is read first, and only written when it is not already there. So what is said to be written was read back
+/// from the memory itself. When the key was gone and is back, [`Host::again`](crate::Host::again) goes on from there.
 #[derive(Debug)]
 pub struct Copying<'a> {
     model: Model,
     memory: &'a [u8],
     /// The number of the other key.
-    target: Option<Rom>,
+    over: Rom,
     speed: Speed,
     /// How much of it is in the other key by now.
     done: usize,
@@ -26,13 +26,13 @@ pub struct Copying<'a> {
 pub enum Copied {
     /// No key, or none whose number came whole.
     Nothing,
-    /// This key is of another model, and its own memory was left as it is.
+    /// This is another key, and it was left as it is.
     Other(Rom),
     /// The key was taken away before the end. [`Copying::written`] says how much of the memory it has.
-    Part(Rom),
+    Part,
     /// The key is there and does not take it.
-    Refused(Rom),
-    Whole(Rom),
+    Refused,
+    Whole,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -62,24 +62,22 @@ const COPY_SCRATCH: u8 = 0x55;
 const REALLY: Pattern = ([0xA5, 0, 0], 1);
 
 impl<'a> Copying<'a> {
-    /// None for a key that has no memory.
-    pub fn new(image: Image<'a>) -> Option<Self> {
+    /// Over the memory of the key with this number. None for a key that has no memory, and when the other one is of
+    /// another model.
+    pub fn new(image: Image<'a>, over: Rom) -> Option<Self> {
         let (Key::Dallas(Dallas { model, .. }), [_, ..]) = (image.key(), image.memory()) else { return None };
-        Some(Self {
+        // A family that is not known here may still be a memory of the same kind.
+        let other = Model::of_family(over.family());
+        (other == model || other == Model::Generic).then_some(Self {
             model,
             memory: image.memory(),
-            target: None,
+            over,
             speed: Speed::Regular,
             done: 0,
             tries: 0,
             now: Now::Identifying,
             exchange: Exchange::read_rom(Speed::Regular),
         })
-    }
-
-    /// The number of the key that is written to, once it is known.
-    pub const fn target(&self) -> Option<Rom> {
-        self.target
     }
 
     /// How many bytes of the memory the other key has by now, from the start on.
@@ -132,21 +130,17 @@ impl<'a> Copying<'a> {
         Exchange::new(self.speed).to(None).send(&[command]).send(about).send(data).read(count).pause(pause)
     }
 
-    fn end(&self, how: fn(Rom) -> Copied) -> Copied {
-        self.target.map_or(Copied::Nothing, how)
-    }
-
     fn check(&mut self) -> Step<Copied> {
         if self.done == self.memory.len() {
-            return Step::Done(self.end(Copied::Whole));
+            return Step::Done(Copied::Whole);
         }
         self.start(Now::Checking)
     }
 
     /// Goes on at the speed that every wire can take, or gives up.
-    fn trouble(&mut self, how: fn(Rom) -> Copied) -> Step<Copied> {
+    fn trouble(&mut self, how: Copied) -> Step<Copied> {
         if self.speed == Speed::Regular {
-            return Step::Done(self.end(how));
+            return Step::Done(how);
         }
         self.speed = Speed::Regular;
         self.tries = 0;
@@ -165,6 +159,7 @@ impl<'a> Copying<'a> {
         let got = match step {
             Step::Do(op) => return Step::Do(op),
             Step::Done(Some(got)) => got,
+            Step::Done(None) if matches!(self.now, Now::Identifying) => return Step::Done(Copied::Nothing),
             Step::Done(None) => return self.trouble(Copied::Part),
         };
         let part = &self.memory[self.done..self.done + self.part()];
@@ -174,12 +169,9 @@ impl<'a> Copying<'a> {
                 if !rom.is_right() {
                     return Step::Done(Copied::Nothing);
                 }
-                // A family that is not known here may still be a memory of the same kind.
-                let model = Model::of_family(rom.family());
-                if model != self.model && model != Model::Generic {
+                if rom != self.over {
                     return Step::Done(Copied::Other(rom));
                 }
-                self.target = Some(rom);
                 if self.model.has_overdrive() { self.start(Now::Hurrying) } else { self.check() }
             }
             Now::Hurrying => {
@@ -214,9 +206,10 @@ impl Job for Copying<'_> {
     type Outcome = Copied;
 
     fn begin(&mut self) -> Step<Copied> {
-        self.target = None;
         self.speed = Speed::Regular;
-        self.done = 0;
+        if self.done == self.memory.len() {
+            self.done = 0;
+        }
         self.tries = 0;
         self.start(Now::Identifying)
     }
