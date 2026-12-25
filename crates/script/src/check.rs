@@ -126,11 +126,12 @@ impl<'c> Checker<'c> {
 /// Reads a file with the least work at a time. It gives what the longest turn did, and whether the code is right.
 fn read(source: &[u8]) -> Option<(u32, Result<(), String>)> {
     let mut bytes = vec![0; 128 * 1024];
-    let mut memory = Memory::new(&mut bytes);
-    memory.collect();
+    let mut memory = Memory::new(&mut bytes).ok()?;
+    memory.begin_whole();
     let unit = memory.add_unit(64).ok()?;
     let mut scratch = vec![0; 64 * 1024];
     let mut reader = Reader::new(&mut memory, unit, &mut scratch, b"a.js", false).ok()?;
+    memory.task.end();
     let mut longest = 0;
     loop {
         match reader.read(&mut memory, 1) {

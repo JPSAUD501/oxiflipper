@@ -12,7 +12,7 @@ use crate::word::Word;
 /// A value of a script: a number, a text, an object. It is one word, and only the script it came from can read it.
 ///
 /// What takes memory lives for as long as the script can reach it. A host that holds a value for longer than up to the next
-/// [run](crate::Script::run) asks the script to [keep](crate::Script::keep) it.
+/// [run](crate::Script::run) asks the script to [keep](crate::Values::keep) it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Value(NonZeroU32);
 
@@ -115,7 +115,7 @@ impl Value {
         Self::small(6, word as u32)
     }
 
-    /// A whole number that fits in 31 bits. [`Script::number`](crate::Script::number) takes any.
+    /// A whole number that fits in 31 bits. [`Values::new_number`](crate::Values::new_number) takes any.
     pub(crate) const fn int(number: i32) -> Self {
         Self::from_bits((number as u32) << 1 | 1)
     }
@@ -210,4 +210,23 @@ pub enum Kind {
     View,
     /// Something of the host that a script can only pass on. Its functions are, too.
     Foreign,
+}
+
+impl Kind {
+    pub(crate) fn from_index(index: u32) -> Self {
+        const KINDS: [Kind; 11] = [
+            Kind::Undefined,
+            Kind::Null,
+            Kind::Boolean,
+            Kind::Number,
+            Kind::Text,
+            Kind::Object,
+            Kind::Array,
+            Kind::Function,
+            Kind::Buffer,
+            Kind::View,
+            Kind::Foreign,
+        ];
+        KINDS.get(index as usize).copied().unwrap_or(Kind::Undefined)
+    }
 }

@@ -1,0 +1,596 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What a script sees of the device, and how the two exchange values.
+//!
+//! The engine knows none of the modules that it serves. A module brings [classes](Class), which are tables of names, and
+//! works with the values of a script through [`Values`]. So the two can be programs of their own that are loaded apart.
+
+use core::cell::Cell;
+
+use crate::fault::{Fault, Raised};
+use crate::machine::Machine;
+use crate::memory::{End, Root, Shape, WORD};
+use crate::value::{Kind, Tag, Value};
+
+/// The members of a module or of an object. They are part of the program, so a script pays no memory for them.
+pub struct Class {
+    /// For whoever shows it. A script never sees it.
+    pub name: &'static str,
+    pub members: &'static [(&'static str, Member)],
+    /// Whether the host wants to hear of an object of this class that no script reaches any more.
+    pub is_owned: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Member {
+    /// The host is asked to do it: see [`Event::Call`](crate::Event::Call).
+    Function,
+    Number(f64),
+    Text(&'static str),
+}
+
+/// The number of a class, which it gets when it is registered.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ClassId(pub(crate) u8);
+
+impl ClassId {
+    /// The class that stands so many places behind this one in the same table.
+    pub const fn plus(self, places: u8) -> Self {
+        Self(self.0.saturating_add(places))
+    }
+
+    /// How many places a class stands behind this one, which is the first of its table.
+    pub const fn places_to(self, other: Self) -> Option<u8> {
+        other.0.checked_sub(self.0)
+    }
+}
+
+/// A module as an object. It takes no memory of the script, and so the script cannot write to it.
+impl From<ClassId> for Value {
+    fn from(class: ClassId) -> Self {
+        Self::class(class.0)
+    }
+}
+
+/// How many modules can have classes at a time.
+const TABLES: usize = 32;
+
+/// The classes of the host and of its modules. They stay for as long as a script runs that can reach them.
+pub struct Classes {
+    tables: [Cell<&'static [Class]>; TABLES],
+}
+
+impl Classes {
+    /// The first of these classes has the names that a script finds without a module, such as `print`.
+    pub const fn new(first: &'static [Class]) -> Self {
+        let tables = [const { Cell::new([].as_slice()) }; TABLES];
+        let classes = Self { tables };
+        classes.tables[0].replace(first);
+        classes
+    }
+
+    /// The number of the first of the ones that every script has.
+    pub const FIRST: ClassId = ClassId(0);
+
+    /// Adds the classes of a module, and gives the number of its first one. The others follow it. There is room for 32
+    /// tables and 255 classes.
+    pub fn register(&self, classes: &'static [Class]) -> Option<ClassId> {
+        let mut first = 0;
+        for table in &self.tables {
+            if table.get().is_empty() {
+                let end = first + classes.len();
+                if end > u8::MAX as usize {
+                    return None;
+                }
+                table.set(classes);
+                return Some(ClassId(first as u8));
+            }
+            first += table.get().len();
+        }
+        None
+    }
+
+    pub(crate) fn get(&self, class: u8) -> Option<&'static Class> {
+        let mut place = class as usize;
+        for table in &self.tables {
+            let table = table.get();
+            if let Some(class) = table.get(place) {
+                return Some(class);
+            }
+            place -= table.len();
+        }
+        None
+    }
+}
+
+/// What a module can do with the values of a script while the script stands still.
+///
+/// A value that the module makes, or gets from here, lives until code of the script runs again, and an argument until its
+/// call is answered. For longer the module [keeps](Self::keep) it.
+///
+/// Nothing here looks for memory. A function of the host is called with room for a few small things, and whoever makes
+/// more asks for [room](crate::Script::room_for) first. Without it, making something fails with [`Fault::Memory`].
+///
+/// Each of these is done at once. What takes long with a long text, list or object is the time of the module, and it says
+/// itself how much of it it reads at a time.
+pub trait Values {
+    fn kind(&self, value: Value) -> Kind;
+    fn number(&self, value: Value) -> Option<f64>;
+    fn text(&self, text: Text) -> &[u8];
+    fn bytes(&self, bytes: Bytes) -> &[u8];
+    fn length(&self, list: List) -> usize;
+    /// An element of a list, or `undefined`.
+    fn element(&self, list: List, index: usize) -> Value;
+
+    /// An argument of the call that the script waits for, if it gave so many. The first one is number 0.
+    fn given(&self, index: usize) -> Option<Value>;
+    /// `this` of that call.
+    fn this_value(&self) -> Value;
+    /// The number that [`Self::new_handle`] gave to an object of this class.
+    fn handle(&self, value: Value, class: ClassId) -> Option<u32>;
+
+    /// A field of an object, or `undefined`.
+    fn get(&mut self, object: Object, name: &str) -> Result<Value, Fault>;
+    fn set(&mut self, object: Object, name: &str, value: Value) -> Result<(), Fault>;
+    /// The fields of an object that are its own, from the newest to the oldest one, for [`Self::next_field`].
+    fn fields(&self, object: Object) -> Fields;
+    /// The next field and its value.
+    fn next_field(&mut self, fields: &mut Fields) -> Result<Option<(Text, Value)>, Fault>;
+    /// The names that every file of the script sees.
+    fn global(&self) -> Object;
+
+    fn new_number(&mut self, number: f64) -> Result<Value, Fault>;
+    fn new_text(&mut self, text: &[u8]) -> Result<Value, Fault>;
+    /// An `ArrayBuffer` with these bytes.
+    fn new_buffer(&mut self, bytes: &[u8]) -> Result<Value, Fault>;
+    fn new_object(&mut self) -> Result<Object, Fault>;
+    fn new_list(&mut self) -> Result<List, Fault>;
+    fn append(&mut self, list: List, value: Value) -> Result<(), Fault>;
+    /// An object with the members of a class, and a number by which the module knows it, of 25 bits.
+    fn new_handle(&mut self, class: ClassId, handle: u32) -> Result<Object, Fault>;
+
+    /// Holds a value until its [release](Self::release), such as a function to call when a button is pressed.
+    fn keep(&mut self, value: Value) -> Result<Kept, Fault>;
+    fn kept(&self, kept: &Kept) -> Value;
+    /// Lets go of a value, also of the one that [`Self::kept`] gave.
+    fn release(&mut self, kept: Kept);
+
+    /// Writes a value as `print` shows it. An object has no text.
+    fn show(&self, value: Value, write: &mut dyn FnMut(&[u8])) -> Result<(), Fault>;
+    /// Says what the error is about with which the module ends the script: its [subject](crate::Script::subject).
+    fn blame(&mut self, name: &str);
+    /// The bytes that are free.
+    fn room(&self) -> usize;
+}
+
+/// Values as Rust types.
+impl dyn Values + '_ {
+    /// An argument of the call that the script waits for. The first one is number 0.
+    pub fn argument<T: Argument>(&self, index: u8) -> Result<T, Fault> {
+        let value = self.given(index as usize).unwrap_or(Value::UNDEFINED);
+        Site::Argument(index).read(self, value)
+    }
+
+    /// The number of the object that the function was called on.
+    pub fn this(&self, class: ClassId) -> Result<u32, Fault> {
+        let this = self.this_value();
+        let wrong = || Fault::WrongThis { wanted: Kind::Object, given: self.kind(this) };
+        self.handle(this, class).ok_or_else(wrong)
+    }
+
+    /// Reads a value as a Rust type, such as an element of a list.
+    pub fn read_as<T: Argument>(&self, value: Value) -> Option<T> {
+        if value.is_nothing() { T::missing() } else { T::read(self, value) }
+    }
+
+    /// A field of an object, such as an option for a module. An error is about its name.
+    pub fn field<T: Argument>(&mut self, object: Object, name: &str) -> Result<T, Fault> {
+        let value = self.get(object, name)?;
+        let result = Site::Field.read(self, value);
+        if result.is_err() {
+            self.blame(name);
+        }
+        result
+    }
+}
+
+/// A value that the host holds for as long as it wants. It gives it back with [`Values::release`].
+#[derive(PartialEq, Eq, Debug)]
+pub struct Kept(usize);
+
+/// The fields of an object that the host has not read yet.
+pub struct Fields {
+    object: Object,
+    cursor: Option<Value>,
+}
+
+/// A Rust type that an argument, a field or an element is read as.
+pub trait Argument: Sized {
+    const KIND: Kind;
+
+    /// Nothing when the value is of another kind, or out of range.
+    fn read(values: &dyn Values, value: Value) -> Option<Self>;
+
+    /// What it is when the script left it out, if it may.
+    fn missing() -> Option<Self> {
+        None
+    }
+
+    /// Whether [`Self::KIND`] is what was missing.
+    fn fits(kind: Kind) -> bool {
+        kind == Self::KIND
+    }
+}
+
+/// What the script may leave out.
+impl<T: Argument> Argument for Option<T> {
+    const KIND: Kind = T::KIND;
+
+    fn read(values: &dyn Values, value: Value) -> Option<Self> {
+        T::read(values, value).map(Some)
+    }
+
+    fn missing() -> Option<Self> {
+        Some(None)
+    }
+
+    fn fits(kind: Kind) -> bool {
+        T::fits(kind)
+    }
+}
+
+impl Argument for f64 {
+    const KIND: Kind = Kind::Number;
+
+    fn read(values: &dyn Values, value: Value) -> Option<Self> {
+        values.number(value)
+    }
+}
+
+impl Argument for i32 {
+    const KIND: Kind = Kind::Number;
+
+    /// Cuts a fraction off.
+    fn read(values: &dyn Values, value: Value) -> Option<Self> {
+        let number = values.number(value)?;
+        i32::try_from(number as i64).ok().filter(|_| !number.is_nan())
+    }
+}
+
+impl Argument for u32 {
+    const KIND: Kind = Kind::Number;
+
+    /// Cuts a fraction off.
+    fn read(values: &dyn Values, value: Value) -> Option<Self> {
+        let number = values.number(value)?;
+        u32::try_from(number as i64).ok().filter(|_| !number.is_nan())
+    }
+}
+
+impl Argument for bool {
+    const KIND: Kind = Kind::Boolean;
+
+    fn read(_: &dyn Values, value: Value) -> Option<Self> {
+        match value {
+            Value::TRUE => Some(true),
+            Value::FALSE => Some(false),
+            _ => None,
+        }
+    }
+}
+
+/// Any value but `undefined` and `null`.
+impl Argument for Value {
+    const KIND: Kind = Kind::Object;
+
+    fn read(_: &dyn Values, value: Value) -> Option<Self> {
+        Some(value)
+    }
+}
+
+macro_rules! handles {
+    ($($(#[$note:meta])* $name:ident = $kind:ident $(| $other:ident)*;)*) => {$(
+        $(#[$note])*
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        pub struct $name(pub(crate) Value);
+
+        impl Argument for $name {
+            const KIND: Kind = Kind::$kind;
+
+            fn read(values: &dyn Values, value: Value) -> Option<Self> {
+                Self::fits(values.kind(value)).then_some(Self(value))
+            }
+
+            fn fits(kind: Kind) -> bool {
+                matches!(kind, Kind::$kind $(| Kind::$other)*)
+            }
+        }
+
+        impl From<$name> for Value {
+            fn from(value: $name) -> Self {
+                value.0
+            }
+        }
+    )*};
+}
+
+handles! {
+    /// A text, for [`Values::text`].
+    Text = Text;
+    /// An `ArrayBuffer` or a typed array, for [`Values::bytes`].
+    Bytes = Buffer | View;
+    /// An array, for [`Values::length`] and [`Values::element`].
+    List = Array;
+    /// An object, for [`Values::get`] and [`Values::set`].
+    Object = Object;
+    /// A function, for [`Script::call`](crate::Script::call). It may be one of the host's own.
+    Function = Function | Foreign;
+}
+
+/// The texts that stand for the values of a type, such as `"8n1"` for how a serial port speaks.
+pub trait Choice: Copy + 'static {
+    const CHOICES: &'static [(&'static str, Self)];
+}
+
+/// One of the texts of a [`Choice`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct OneOf<C>(pub C);
+
+impl<C: Choice> Argument for OneOf<C> {
+    const KIND: Kind = Kind::Text;
+
+    fn read(values: &dyn Values, value: Value) -> Option<Self> {
+        let text = values.text(Text::read(values, value)?);
+        C::CHOICES.iter().find(|choice| choice.0.as_bytes() == text).map(|choice| Self(choice.1))
+    }
+}
+
+/// Where the host found a value.
+#[derive(Clone, Copy)]
+enum Site {
+    Argument(u8),
+    Field,
+}
+
+impl Site {
+    /// Reads the value, or says what is wrong with it.
+    fn read<T: Argument>(self, values: &dyn Values, value: Value) -> Result<T, Fault> {
+        if value.is_nothing() {
+            return T::missing().ok_or(match self {
+                Self::Argument(index) => Fault::MissingArgument(index),
+                Self::Field => Fault::MissingField,
+            });
+        }
+        T::read(values, value).ok_or_else(|| {
+            let (wanted, given) = (T::KIND, values.kind(value));
+            match self {
+                Self::Argument(index) if T::fits(given) => Fault::BadArgument(index),
+                Self::Argument(index) => Fault::WrongArgument { index, wanted, given },
+                Self::Field if T::fits(given) => Fault::BadField,
+                Self::Field => Fault::WrongField { wanted, given },
+            }
+        })
+    }
+}
+
+impl Values for Machine<'_> {
+    fn kind(&self, value: Value) -> Kind {
+        self.kind(value)
+    }
+
+    fn number(&self, value: Value) -> Option<f64> {
+        self.number(value)
+    }
+
+    fn text(&self, text: Text) -> &[u8] {
+        self.text(text.0).unwrap_or_default()
+    }
+
+    fn bytes(&self, bytes: Bytes) -> &[u8] {
+        self.bytes(bytes.0)
+    }
+
+    fn length(&self, list: List) -> usize {
+        self.array_length(list.0).unwrap_or(0)
+    }
+
+    fn element(&self, list: List, index: usize) -> Value {
+        self.element(list.0, index)
+    }
+
+    fn given(&self, index: usize) -> Option<Value> {
+        self.argument(index)
+    }
+
+    fn this_value(&self) -> Value {
+        self.this_of_host()
+    }
+
+    fn handle(&self, value: Value, class: ClassId) -> Option<u32> {
+        self.look(|machine| machine.handle(value, class.0))
+    }
+
+    fn get(&mut self, object: Object, name: &str) -> Result<Value, Fault> {
+        self.make(|machine| {
+            let name = machine.key_of(name)?;
+            machine.get(object.0, name)
+        })
+    }
+
+    fn set(&mut self, object: Object, name: &str, value: Value) -> Result<(), Fault> {
+        self.attempt(|machine| {
+            let name = machine.key_of(name)?;
+            machine.set(object.0, name, value)
+        })
+    }
+
+    fn fields(&self, object: Object) -> Fields {
+        Fields { object, cursor: self.look(|machine| machine.first_key(object.0)) }
+    }
+
+    fn next_field(&mut self, fields: &mut Fields) -> Result<Option<(Text, Value)>, Fault> {
+        let Some(cursor) = fields.cursor else { return Ok(None) };
+        let Some((key, value, next)) = self.look(|machine| machine.next_key(fields.object.0, cursor)) else {
+            return Ok(None);
+        };
+        let key = self.make(|machine| {
+            machine.hold(value)?;
+            machine.key_text(key)
+        })?;
+        fields.cursor = Some(next);
+        Ok(Some((Text(key), value)))
+    }
+
+    fn global(&self) -> Object {
+        Object(self.memory.root(Root::Global))
+    }
+
+    fn new_number(&mut self, number: f64) -> Result<Value, Fault> {
+        self.make(|machine| machine.new_number(number))
+    }
+
+    fn new_text(&mut self, text: &[u8]) -> Result<Value, Fault> {
+        self.make(|machine| machine.new_text(text))
+    }
+
+    fn new_buffer(&mut self, bytes: &[u8]) -> Result<Value, Fault> {
+        self.make(|machine| {
+            let buffer = machine.new_buffer(bytes.len())?;
+            if let Some(block) = buffer.as_block() {
+                machine.memory.bytes_mut(block).copy_from_slice(bytes);
+            }
+            Ok(buffer)
+        })
+    }
+
+    fn new_object(&mut self) -> Result<Object, Fault> {
+        self.make(|machine| machine.new_object(Value::NULL)).map(Object)
+    }
+
+    fn new_list(&mut self) -> Result<List, Fault> {
+        self.make(|machine| machine.new_array()).map(List)
+    }
+
+    fn append(&mut self, list: List, value: Value) -> Result<(), Fault> {
+        self.attempt(|machine| machine.append(list.0, value))
+    }
+
+    fn new_handle(&mut self, class: ClassId, handle: u32) -> Result<Object, Fault> {
+        let object = self.make(|machine| {
+            let object = machine.new_object(class.into())?;
+            if let Some(block) = object.as_block() {
+                machine.memory.set(block, 1, class.into());
+                machine.memory.set(block, 2, Value::handle(handle));
+            }
+            Ok(object)
+        })?;
+        // Not before it is sure that the host gets this one, or it would hear of the ones that were given up.
+        if let Some(block) = object.as_block()
+            && self.classes.get(class.0).is_some_and(|class| class.is_owned)
+        {
+            self.memory.set_owned(block);
+        }
+        Ok(Object(object))
+    }
+
+    fn keep(&mut self, value: Value) -> Result<Kept, Fault> {
+        self.attempt(|machine| {
+            let list = machine.list(Root::Kept)?;
+            let place = machine.first_hole(list);
+            machine.set(list, Value::int(place as i32), value)?;
+            Ok(Kept(place))
+        })
+    }
+
+    fn kept(&self, kept: &Kept) -> Value {
+        self.element(self.memory.root(Root::Kept), kept.0)
+    }
+
+    fn release(&mut self, kept: Kept) {
+        self.clear_element(self.memory.root(Root::Kept), kept.0);
+        self.memory.is_clean = false;
+    }
+
+    fn show(&self, value: Value, write: &mut dyn FnMut(&[u8])) -> Result<(), Fault> {
+        self.show(value, write).map_err(|Raised| self.memory.fault())
+    }
+
+    fn blame(&mut self, name: &str) {
+        // Without the memory for it, the error is about nothing.
+        let name = self.attempt(|machine| machine.new_text(name.as_bytes())).unwrap_or(Value::UNDEFINED);
+        self.memory.set_root(Root::Subject, name);
+    }
+
+    fn room(&self) -> usize {
+        self.memory.room() * WORD
+    }
+}
+
+/// What the host does with a script is done in one go, or not at all.
+impl Machine<'_> {
+    /// Looks for something, which takes no memory.
+    fn look<T>(&self, act: impl FnOnce(&Self) -> Result<Option<T>, Raised>) -> Option<T> {
+        self.memory.task.begin_whole();
+        let result = act(self);
+        self.memory.task.end();
+        result.ok().flatten()
+    }
+
+    pub fn attempt<T>(&mut self, act: impl FnOnce(&mut Self) -> Result<T, Raised>) -> Result<T, Fault> {
+        self.memory.begin_whole();
+        let depth = self.memory.depth;
+        let result = act(self).map_err(|Raised| match self.memory.end() {
+            End::Wrong(fault) => fault,
+            End::Lack(_) | End::Again => Fault::Memory,
+        });
+        self.memory.task.end();
+        self.memory.depth = depth;
+        result
+    }
+
+    /// Makes a value for the host, and holds it until code of the script runs again.
+    fn make(&mut self, make: impl FnOnce(&mut Self) -> Result<Value, Raised>) -> Result<Value, Fault> {
+        self.attempt(|machine| {
+            let value = make(machine)?;
+            machine.hold(value)?;
+            Ok(value)
+        })
+    }
+
+    fn hold(&mut self, value: Value) -> Result<(), Raised> {
+        if value.is_in_memory() {
+            let list = self.list(Root::Held)?;
+            self.append(list, value)?;
+        }
+        Ok(())
+    }
+
+    /// A list among the roots, which is made when it is first needed.
+    fn list(&mut self, root: Root) -> Result<Value, Raised> {
+        let list = self.memory.root(root);
+        if list.as_block().is_some_and(|list| self.memory.shape(list) == Shape::Array) {
+            return Ok(list);
+        }
+        let list = self.new_array()?;
+        self.memory.set_root(root, list);
+        Ok(list)
+    }
+
+    fn key_of(&mut self, name: &str) -> Result<Value, Raised> {
+        let name = self.new_text(name.as_bytes())?;
+        self.key(name)
+    }
+
+    /// The next object that the host has to let go of: its class, and its number there.
+    pub fn next_dropped(&mut self) -> Option<(ClassId, u32)> {
+        if !self.memory.collection.is_over() {
+            // It is putting them in a line.
+            return None;
+        }
+        let (class, handle) = self.memory.take_gone()?;
+        match (class.tag(), handle.tag()) {
+            (Tag::Class(class), Tag::Handle(handle)) => Some((ClassId(class), handle)),
+            _ => None,
+        }
+    }
+}

@@ -11,8 +11,7 @@ pub enum Fault {
     /// The subject is a word of JavaScript that scripts for the Flipper do not have, such as `new` or `try`.
     Unsupported,
     /// A file has at most 62 KB of code and 1024 digits in a number, and its names and the brackets that are open fit in the
-    /// memory of its [reader](crate::Reader). A call has at most 255 arguments, or
-    /// 16,383 with `apply`. One search for a name compares no more bytes than the script has.
+    /// scratch of the [`File`](crate::File). A call has at most 255 arguments, or 16,383 with `apply`.
     TooLarge,
     TooManyFiles,
     /// The file is not the one that was read first: it is read twice.
@@ -74,21 +73,79 @@ pub enum Fault {
     NoText,
     /// The script called `die`, with the subject.
     Died,
+
+    /// The script does not stand still, and this can only be done when it does.
+    Busy,
+    /// A reason of a module, by its number there.
+    Module(u16),
+}
+
+/// The faults that are nothing but their name.
+const PLAIN: [Fault; 25] = [
+    Fault::Syntax,
+    Fault::Unsupported,
+    Fault::TooLarge,
+    Fault::TooManyFiles,
+    Fault::Changed,
+    Fault::Twice,
+    Fault::Memory,
+    Fault::NotDefined,
+    Fault::TooEarly,
+    Fault::Constant,
+    Fault::OfTheFirmware,
+    Fault::NotCallable,
+    Fault::NoMember,
+    Fault::NotWritable,
+    Fault::MixedKinds,
+    Fault::NoKeys,
+    Fault::LooseEqual,
+    Fault::LooseNotEqual,
+    Fault::MisplacedBreak,
+    Fault::MisplacedContinue,
+    Fault::MisplacedReturn,
+    Fault::MissingField,
+    Fault::BadField,
+    Fault::NoText,
+    Fault::Died,
+];
+/// The code of the first one of them, behind [`Fault::Busy`].
+const FIRST_PLAIN: u32 = 8;
+
+/// As one word, which is not 0, for the state of a script that is put down.
+impl Fault {
+    pub(crate) fn pack(self) -> u32 {
+        let index = |index: u8| (index as u32) << 16;
+        let kinds = |wanted: Kind, given: Kind| (wanted as u32) << 8 | (given as u32) << 12;
+        match self {
+            Self::Busy => 1,
+            Self::WrongThis { wanted, given } => 2 | kinds(wanted, given),
+            Self::MissingArgument(place) => 3 | index(place),
+            Self::WrongArgument { index: place, wanted, given } => 4 | index(place) | kinds(wanted, given),
+            Self::BadArgument(place) => 5 | index(place),
+            Self::WrongField { wanted, given } => 6 | kinds(wanted, given),
+            Self::Module(reason) => 7 | (reason as u32) << 16,
+            plain => FIRST_PLAIN + PLAIN.iter().position(|other| *other == plain).unwrap_or(0) as u32,
+        }
+    }
+
+    pub(crate) fn unpack(bits: u32) -> Option<Self> {
+        let index = (bits >> 16) as u8;
+        let kind = |shift: u32| Kind::from_index(bits >> shift & 0xf);
+        let (wanted, given) = (kind(8), kind(12));
+        Some(match bits as u8 {
+            0 => return None,
+            1 => Self::Busy,
+            2 => Self::WrongThis { wanted, given },
+            3 => Self::MissingArgument(index),
+            4 => Self::WrongArgument { index, wanted, given },
+            5 => Self::BadArgument(index),
+            6 => Self::WrongField { wanted, given },
+            7 => Self::Module((bits >> 16) as u16),
+            plain => *PLAIN.get((plain as u32 - FIRST_PLAIN) as usize)?,
+        })
+    }
 }
 
 /// An error on its way up. What went wrong is in the memory of the script, so that handing it on takes no code.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Raised;
-
-/// Why a script stopped: for a reason of the language, or for one of the module that it called.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Failure<E> {
-    Script(Fault),
-    Module(E),
-}
-
-impl<E> From<Fault> for Failure<E> {
-    fn from(fault: Fault) -> Self {
-        Self::Script(fault)
-    }
-}

@@ -346,34 +346,22 @@ pub(crate) fn whole(number: f64) -> i64 {
     }
 }
 
-/// `parseInt`: a text with a number in a base, as Momentum reads it. For base 0 the text says it, as in `0x1f`, `0b11` or
-/// `017`. What is no number is 0.
-pub(crate) fn parse_int(text: &[u8], mut base: u32) -> i32 {
-    let space = text.iter().take_while(|byte| matches!(byte, b'\t'..=b'\r' | b' ')).count();
-    let mut text = text.get(space..).unwrap_or_default();
-    let negative = text.first() == Some(&b'-');
-    if let [b'-' | b'+', rest @ ..] = text {
-        text = rest;
-    }
-    let said = match text {
-        [b'0', b'x' | b'X', rest @ ..] => {
-            text = rest;
-            16
-        }
-        [b'0', b'b' | b'B', rest @ ..] => {
-            text = rest;
-            2
-        }
-        [b'0', ..] => 8,
-        _ => 10,
+/// What `parseInt` finds in front of the digits: whether there is a minus, the base, and where the digits start. For base 0
+/// the text says it, as in `0x1f`, `0b11` or `017`.
+pub(crate) fn int_head(text: &[u8], base: u32) -> (bool, u32, usize) {
+    let sign = matches!(text, [b'-' | b'+', ..]) as usize;
+    let (said, start) = match text.get(sign..).unwrap_or_default() {
+        [b'0', b'x' | b'X', ..] => (16, sign + 2),
+        [b'0', b'b' | b'B', ..] => (2, sign + 2),
+        [b'0', ..] => (8, sign),
+        _ => (10, sign),
     };
-    if base == 0 {
-        base = said;
-    }
-    // They say nothing, and a text can have thousands of them.
-    let zeros = text.iter().take_while(|byte| **byte == b'0').count();
-    text = text.get(zeros..).unwrap_or_default();
-    let limit = i32::MAX as u64 + negative as u64;
+    (text.first() == Some(&b'-'), if base == 0 { said } else { base }, start)
+}
+
+/// The number that these digits are, of which the first is not 0. What is no number is 0, and so is one that is too large.
+pub(crate) fn int_digits(text: &[u8], base: u32, is_negative: bool) -> i32 {
+    let limit = i32::MAX as u64 + is_negative as u64;
     let mut number = 0u64;
     for &byte in text {
         let Some(digit) = (byte as char).to_digit(36).filter(|digit| *digit < base) else { break };
@@ -382,7 +370,7 @@ pub(crate) fn parse_int(text: &[u8], mut base: u32) -> i32 {
             return 0;
         }
     }
-    if negative { (number as i64).wrapping_neg() as i32 } else { number as i32 }
+    if is_negative { (number as i64).wrapping_neg() as i32 } else { number as i32 }
 }
 
 #[cfg(test)]

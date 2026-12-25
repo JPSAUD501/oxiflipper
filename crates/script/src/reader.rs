@@ -5,28 +5,33 @@
 //! The first time finds out which names there are and who uses them. The second time writes the code, where every name is a
 //! place already. Both go the same way through the same [`Parser`], and the first one writes nothing.
 //!
-//! The file comes from the host in pages, by their place. Neither the page nor what the reader keeps is in the memory of
-//! the script: only the code is.
+//! The file comes from the host in pages, by their place. Neither the page nor what the reader keeps is in the block of the
+//! script: only the code is. While a file is read, the script is put down and its block is with the reader, which knows
+//! nothing of the machine. So the two do not have to be in the memory of the device at the same time.
 
+use crate::code::FILE_NAME;
+use crate::door::Object;
 use crate::fault::{Fault, Raised};
 use crate::lexer::{Lexed, Lexer, Token};
 use crate::machine::STEP;
-use crate::memory::Memory;
+use crate::memory::{Memory, Root, UNIT_HEAD, UnitWord};
 use crate::names::{NONE, Tables};
 use crate::parser::Parser;
+use crate::state::Words;
+use crate::value::{Spot, Value};
 
 /// The most bytes of a file that a reader takes at a time.
 pub const PAGE: usize = 512;
 const PAGE_WORDS: usize = PAGE / 4;
 
-/// What [`Script::read`](crate::Script::read) came to.
+/// What [`File::read`] came to.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Reading {
     /// The steps are used up.
     Paused,
-    /// It wants the bytes of the file from this place on: [`Reader::give`].
+    /// It wants the bytes of the file from this place on: [`File::give`].
     Page(u32),
-    /// The file is read, and can [start](crate::Script::start).
+    /// The file is read, and can [start](crate::Script::start) once the block is [back](File::close) with its script.
     Done,
 }
 
@@ -36,15 +41,109 @@ const NEAR: usize = 10;
 /// What was wrong with a file, and where.
 #[derive(Clone, Copy)]
 pub(crate) struct Wrong {
-    pub fault: Fault,
+    pub fault: Option<Fault>,
     pub line: u32,
     near: [u8; NEAR],
     length: u8,
+    pub unit: u8,
+}
+
+impl Default for Wrong {
+    fn default() -> Self {
+        Self { fault: None, line: 1, near: [0; NEAR], length: 0, unit: u8::MAX }
+    }
 }
 
 impl Wrong {
     pub fn near(&self) -> &[u8] {
         self.near.get(..self.length as usize).unwrap_or_default()
+    }
+
+    pub fn carry(&mut self, words: &mut Words) {
+        let mut fault = self.fault.map_or(0, Fault::pack);
+        words.word(&mut fault);
+        self.fault = Fault::unpack(fault);
+        words.word(&mut self.line);
+        let mut bytes = [0; NEAR + 2];
+        bytes[..NEAR].copy_from_slice(&self.near);
+        (bytes[NEAR], bytes[NEAR + 1]) = (self.length, self.unit);
+        for four in bytes.as_chunks_mut().0 {
+            words.bytes(four);
+        }
+        self.near.copy_from_slice(&bytes[..NEAR]);
+        (self.length, self.unit) = (bytes[NEAR], bytes[NEAR + 1]);
+    }
+}
+
+/// A file on its way into a script that was [put down](crate::Script::pause).
+///
+/// The reader works in a scratch, which has room for a page and for what is to be known about the names of the file: 4 KB
+/// are enough for most, and a file of 98 KB with 1,000 names takes 16. It is free again when the file is closed.
+pub struct File<'m, 'r> {
+    memory: Memory<'m>,
+    /// Or why there is none.
+    reader: Result<Reader<'r>, Fault>,
+}
+
+impl<'m, 'r> File<'m, 'r> {
+    /// Starts to read a file, whose name is for errors. The script has to be [ready](crate::Script::ready_to_read) for it.
+    /// There is nothing if the block has no script that was put down, or one in the middle of a step.
+    ///
+    /// The names at the top of the file are for every file. With an object they go there, and are looked for there first.
+    pub fn open(block: &'m mut [u8], name: &[u8], scratch: &'r mut [u8], names: Option<Object>) -> Option<Self> {
+        let mut memory = Memory::take_up(block)?;
+        if !memory.task.is_at_rest() || !memory.collection.is_over() {
+            memory.put_down();
+            return None;
+        }
+        memory.begin_whole();
+        let reader = Self::start(&mut memory, name, scratch, names).map_err(|Raised| memory.fault());
+        memory.task.end();
+        Some(Self { memory, reader })
+    }
+
+    fn start(
+        memory: &mut Memory,
+        name: &[u8],
+        scratch: &'r mut [u8],
+        names: Option<Object>,
+    ) -> Result<Reader<'r>, Raised> {
+        if names.is_some_and(|names| names.0.as_block().is_none()) {
+            return Err(memory.raise(Fault::NotWritable));
+        }
+        let unit = memory.add_unit(UNIT_HEAD)?;
+        memory.set_root(Root::File, Value::text(Spot { unit, at: FILE_NAME }));
+        if let Some(Object(names)) = names {
+            memory.set_unit_word(unit, UnitWord::Names, names);
+        }
+        Reader::new(memory, unit, scratch, name, names.is_some())
+    }
+
+    /// Reads for about as long as [`Script::run`](crate::Script::run) takes for so many steps, or up to where the reader
+    /// needs more of the file. What is wrong with the file is told when it [starts](crate::Script::start).
+    pub fn read(&mut self, steps: u32) -> Reading {
+        match &mut self.reader {
+            Ok(reader) => reader.read(&mut self.memory, steps),
+            Err(_) => Reading::Done,
+        }
+    }
+
+    /// The bytes that [`Reading::Page`] asked for, up to [`PAGE`] of them, and none at the end of the file.
+    pub fn give(&mut self, bytes: &[u8]) {
+        if let Ok(reader) = &mut self.reader {
+            reader.give(bytes);
+        }
+    }
+
+    /// Gives the block back, for its script to [go on](crate::Script::resume). A file that was not read to its end does not
+    /// run.
+    pub fn close(mut self) -> &'m mut [u8] {
+        let mut wrong = match self.reader {
+            Ok(reader) => reader.result().err().unwrap_or_default(),
+            Err(fault) => Wrong { fault: Some(fault), ..Wrong::default() },
+        };
+        wrong.carry(&mut self.memory.wrong(true));
+        self.memory.put_down()
     }
 }
 
@@ -61,9 +160,8 @@ enum End {
 /// What a byte does in the measure of [`Memory::add_work`].
 const BYTE: u32 = 3;
 
-/// A file on its way into a script. It works in the memory that it is given, which has room for a page and for what is to
-/// be known about the names of the file: 4 KB are enough for most, and a file of 98 KB with 1,000 names takes 16.
-pub struct Reader<'r> {
+/// It works in the memory that it is given.
+pub(crate) struct Reader<'r> {
     page: &'r mut [[u8; 4]],
     /// Where the page starts in the file, and how long it is.
     start: u32,
@@ -80,9 +178,8 @@ pub struct Reader<'r> {
     started: u32,
     line: u32,
     wrong: Wrong,
-    is_wrong: bool,
     is_done: bool,
-    pub(crate) unit: u8,
+    unit: u8,
 }
 
 impl<'r> Reader<'r> {
@@ -110,14 +207,12 @@ impl<'r> Reader<'r> {
             token: None,
             started: 0,
             line: 1,
-            wrong: Wrong { fault: Fault::Syntax, line: 1, near: [0; NEAR], length: 0 },
-            is_wrong: false,
+            wrong: Wrong { unit, ..Wrong::default() },
             is_done: false,
             unit,
         })
     }
 
-    /// The bytes that [`Reading::Page`] asked for, up to [`PAGE`] of them, and none at the end of the file.
     pub fn give(&mut self, bytes: &[u8]) {
         let bytes = bytes.get(..PAGE).unwrap_or(bytes);
         if let Some(place) = self.page.as_flattened_mut().get_mut(..bytes.len()) {
@@ -132,11 +227,11 @@ impl<'r> Reader<'r> {
 
     /// Whether the file can run.
     pub(crate) fn result(&self) -> Result<(), Wrong> {
-        match (self.is_wrong, self.is_done) {
-            (false, true) => Ok(()),
-            (true, _) => Err(self.wrong),
+        match (self.wrong.fault, self.is_done) {
+            (None, true) => Ok(()),
+            (Some(_), _) => Err(self.wrong),
             // Whoever has it did not read it to its end.
-            _ => Err(Wrong { fault: Fault::Changed, ..self.wrong }),
+            _ => Err(Wrong { fault: Some(Fault::Changed), ..self.wrong }),
         }
     }
 
@@ -155,11 +250,10 @@ impl<'r> Reader<'r> {
             if byte.is_none() && self.end == End::Ahead && self.wants_byte() {
                 return Reading::Page(self.at);
             }
-            if self.is_wrong {
+            if self.wrong.fault.is_some() {
                 self.read_near(byte);
             } else if let Err(Raised) = self.advance(memory, byte) {
-                self.is_wrong = true;
-                self.wrong.fault = memory.fault();
+                self.wrong.fault = Some(memory.fault());
             }
             left =
                 left.saturating_sub(BYTE.saturating_add(memory.work()).saturating_add(self.parser.tables.work as u32));
@@ -179,12 +273,12 @@ impl<'r> Reader<'r> {
     }
 
     fn wants_byte(&self) -> bool {
-        self.is_wrong || !self.parser.is_busy() && self.token.is_none()
+        self.wrong.fault.is_some() || !self.parser.is_busy() && self.token.is_none()
     }
 
     /// Goes on up to what an error shows. What is about a word shows that, and nothing after it.
     fn read_near(&mut self, byte: Option<u8>) {
-        let is_word = matches!(self.wrong.fault, Fault::Unsupported | Fault::Twice);
+        let is_word = matches!(self.wrong.fault, Some(Fault::Unsupported | Fault::Twice));
         match byte {
             Some(byte) if !is_word && (self.wrong.length as usize) < NEAR => {
                 self.put_near(byte);

@@ -440,7 +440,8 @@ impl<'r> Parser<'r> {
 
     /// The code is whole.
     pub fn finish(&mut self, memory: &mut Memory) -> Result<(), Raised> {
-        memory.close_code(self.writer.here() as usize)
+        memory.close_code(self.writer.here() as usize);
+        Ok(())
     }
 
     /// Whether there is something to do before the next token.

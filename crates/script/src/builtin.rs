@@ -4,9 +4,8 @@
 
 use crate::fault::{Fault, Raised};
 use crate::machine::Machine;
-use crate::memory::{Root, WORD};
+use crate::memory::{HEADROOM, Root, WORD};
 use crate::number::{self, Digits};
-use crate::object::COMPARED;
 use crate::value::{Kind, Value};
 use crate::word::Word;
 
@@ -17,70 +16,11 @@ struct Call {
     count: usize,
 }
 
-/// How many bytes are searched for a text in the time of one [`add_work`](crate::memory::Memory::add_work).
-const SEARCHED: usize = 2;
-
 /// A place in a list or a text, counted from its end when it is negative, and never outside.
 fn clamp(position: i64, length: usize) -> usize {
     let length = length as i64;
     let position = if position < 0 { position.saturating_add(length) } else { position };
     position.clamp(0, length) as usize
-}
-
-/// Where a text is in another one, in a time that grows with the length of both and not with their product, whatever they
-/// say. It is the "two-way" search of Crochemore and Perrin: the wanted text is cut in two where its right half, once it is
-/// found, says how far to go on.
-fn find(text: &[u8], wanted: &[u8]) -> Option<usize> {
-    if wanted.len() > text.len() {
-        return None;
-    }
-    let (cut, period) = last_suffix(wanted, false).max(last_suffix(wanted, true));
-    // Whether it goes on as it starts. Then what was found of it once does not have to be looked at again.
-    let repeats = wanted.get(..cut) == wanted.get(period..period + cut);
-    let step = if repeats { period } else { cut.max(wanted.len() - cut) + 1 };
-    let (mut at, mut known, mut index) = (0, 0, cut);
-    loop {
-        match (wanted.get(index), text.get(at + index)) {
-            (Some(byte), Some(other)) if byte == other => index += 1,
-            (Some(_), Some(_)) => {
-                at += index - cut + 1;
-                known = 0;
-                index = cut;
-            }
-            (Some(_), None) => return None,
-            (None, _) if known >= cut || wanted.get(known..cut) == text.get(at + known..at + cut) => return Some(at),
-            (None, _) => {
-                at += step;
-                known = if repeats { wanted.len() - period } else { 0 };
-                index = cut.max(known);
-            }
-        }
-    }
-}
-
-/// Where the end of a text starts that comes last, or first, in the order of the alphabet, and after how many bytes that
-/// end repeats itself.
-fn last_suffix(text: &[u8], is_first: bool) -> (usize, usize) {
-    let (mut best, mut other, mut same, mut period) = (0, 1, 0, 1);
-    while let (Some(new), Some(old)) = (text.get(other + same), text.get(best + same)) {
-        if new == old {
-            same += 1;
-            if same == period {
-                other += period;
-                same = 0;
-            }
-        } else if (new < old) != is_first {
-            other += same + 1;
-            same = 0;
-            period = other - best;
-        } else {
-            best = other;
-            other += 1;
-            same = 0;
-            period = 1;
-        }
-    }
-    (best, period)
 }
 
 impl Machine<'_> {
@@ -130,7 +70,10 @@ impl Machine<'_> {
                 Err(self.memory.raise(Fault::Died))
             }
             Word::Gc => {
-                self.memory.collect();
+                if self.memory.task.finished().is_none() {
+                    self.memory.task.finish(Value::EMPTY);
+                    return Err(self.memory.lack(HEADROOM));
+                }
                 Ok(self.given(call, 0).unwrap_or(Value::UNDEFINED))
             }
             Word::IsNan => {
@@ -140,10 +83,12 @@ impl Machine<'_> {
             Word::ParseInt => {
                 let text = self.wanted(call, 0, Kind::Text)?;
                 let base = self.number_or(call, 1, 10)?;
-                let text = self.text(text).unwrap_or_default();
-                self.memory.add_work(text.len() / COMPARED);
-                let number = number::parse_int(text, base.clamp(0, 36) as u32);
-                self.new_number(number as f64)
+                let start = self.skip(text, 0, |byte| matches!(byte, b'\t'..=b'\r' | b' '))?;
+                let after = |start: usize| self.text(text).and_then(|text| text.get(start..)).unwrap_or_default();
+                let (is_negative, base, digits) = number::int_head(after(start), base.clamp(0, 36) as u32);
+                // Zeros say nothing, and a text can have thousands of them.
+                let start = self.skip(text, start + digits, |byte| byte == b'0')?;
+                self.new_number(number::int_digits(after(start), base, is_negative) as f64)
             }
 
             Word::ArrayBuffer => {
@@ -207,18 +152,13 @@ impl Machine<'_> {
                 let this = self.this_of(call, Kind::Text)?;
                 let wanted = self.wanted(call, 0, Kind::Text)?;
                 let from = self.number_or(call, 1, 0)?;
-                let text = self.text(this).unwrap_or_default();
-                let wanted = self.text(wanted).unwrap_or_default();
                 // Unlike in `slice`, a place before the text is its start.
-                let from = clamp(from.max(0), text.len());
-                let place = find(text.get(from..).unwrap_or_default(), wanted);
-                self.memory.add_work((text.len() - from + wanted.len()) / SEARCHED);
-                Ok(Value::int(place.map_or(-1, |place| (from + place) as i32)))
+                self.index_of(this, wanted, clamp(from.max(0), self.text_length(this)))
             }
             Word::Slice => {
                 let this = self.memory.stack(call.this);
                 let length = match self.kind(this) {
-                    Kind::Text => self.text(this).map_or(0, <[u8]>::len),
+                    Kind::Text => self.text_length(this),
                     Kind::Buffer => self.bytes(this).len(),
                     given => return Err(self.memory.raise(Fault::WrongThis { wanted: Kind::Text, given })),
                 };
@@ -230,26 +170,19 @@ impl Machine<'_> {
                 let part = self.new_buffer(end - start)?;
                 if let (Some(from), Some(to)) = (this.as_block(), part.as_block()) {
                     let from = self.memory.span(from).start;
-                    self.memory.copy(from + start..from + end, self.memory.span(to).start);
+                    self.memory.copy(from + start..from + end, self.memory.span(to).start)?;
                 }
                 Ok(part)
             }
             Word::ToUpperCase | Word::ToLowerCase => {
                 let this = self.this_of(call, Kind::Text)?;
                 let is_upper = word == Word::ToUpperCase;
-                let length = match self.text(this).unwrap_or_default() {
-                    [] => return Ok(this),
-                    [byte] if is_upper => return Ok(Value::byte(byte.to_ascii_uppercase())),
-                    [byte] => return Ok(Value::byte(byte.to_ascii_lowercase())),
-                    text => text.len(),
-                };
-                self.memory.add_work(length / COMPARED);
-                let copy = self.copy_text(this, 0..length)?;
-                if let Some(block) = copy.as_block() {
-                    let bytes = self.memory.bytes_mut(block);
-                    if is_upper { bytes.make_ascii_uppercase() } else { bytes.make_ascii_lowercase() }
+                match self.text(this).unwrap_or_default() {
+                    [] => Ok(this),
+                    [byte] if is_upper => Ok(Value::byte(byte.to_ascii_uppercase())),
+                    [byte] => Ok(Value::byte(byte.to_ascii_lowercase())),
+                    _ => self.change_case(this, is_upper),
                 }
-                Ok(copy)
             }
 
             Word::Push => {
@@ -257,26 +190,18 @@ impl Machine<'_> {
                 self.append_all(this.as_block().unwrap_or_default(), call.this + 2, count)?;
                 Ok(Value::int(self.array_length(this).unwrap_or(0) as i32))
             }
-            Word::Splice => self.splice(call),
+            // `splice(start, count, ...)`
+            Word::Splice => {
+                let this = self.this_of(call, Kind::Array)?;
+                let length = self.array_length(this).unwrap_or(0);
+                let start = clamp(self.number_argument(call, 0)?, length);
+                let taken = self.number_or(call, 1, length as i64)?.clamp(0, (length - start) as i64) as usize;
+                let array = this.as_block().unwrap_or_default();
+                self.splice(array, start..start + taken, call.this + 4, count.saturating_sub(2))
+            }
 
             _ => Err(self.memory.raise(Fault::NotCallable)),
         }
-    }
-
-    /// `splice(start, count, ...)`: takes elements out of a list, puts others there, and gives the ones it took.
-    fn splice(&mut self, call: Call) -> Result<Value, Raised> {
-        let this = self.this_of(call, Kind::Array)?;
-        let length = self.array_length(this).unwrap_or(0);
-        let start = clamp(self.number_argument(call, 0)?, length);
-        let taken = self.number_or(call, 1, length as i64)?.clamp(0, (length - start) as i64) as usize;
-        let inserted = call.count.saturating_sub(2);
-        let list = self.new_array_from(this.as_block().unwrap_or_default(), start..start + taken)?;
-        self.move_elements(this, start + taken, start + inserted)?;
-        self.memory.add_work(2 * inserted);
-        for index in 0..inserted {
-            self.set(this, Value::int((start + index) as i32), self.memory.stack(call.this + 4 + index))?;
-        }
-        Ok(list)
     }
 
     /// A typed array over a buffer, of so many elements, or with the numbers of a list.
@@ -302,22 +227,8 @@ impl Machine<'_> {
         let buffer = self.new_buffer(length * bytes)?;
         let view = self.new_view(buffer, size, signed)?;
         if let (Kind::Array, Some(array), Some(buffer)) = (self.kind(source), source.as_block(), buffer.as_block()) {
-            self.write_elements(buffer, bytes, array, length);
+            self.write_elements(buffer, bytes, array, length)?;
         }
         Ok(view)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use proptest::prelude::*;
-
-    use super::*;
-
-    proptest! {
-        #[test]
-        fn a_text_is_found_where_it_is_first(text in "(a|ab|aab|c){0,30}", wanted in "(a|ab|aab|c){0,8}") {
-            prop_assert_eq!(find(text.as_bytes(), wanted.as_bytes()), text.find(&wanted));
-        }
     }
 }

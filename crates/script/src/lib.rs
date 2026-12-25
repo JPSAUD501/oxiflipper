@@ -3,9 +3,9 @@
 //! Runs the scripts of the Flipper: small programs in the part of JavaScript that Momentum has.
 //!
 //! ```text
-//! file --> Reader: lexer --> parser --> code --> machine <--> memory
-//!                              |                    |
-//!                            names         Script <-+-> Host
+//! file --> File: lexer --> parser --> code --> Script: machine <--> values --> host and its modules
+//!                            |          |                 |
+//!                          names        +---- the block --+
 //! ```
 //!
 //! A file is read twice. The first time says which names there are, and the second time writes the code, in which each of
@@ -14,9 +14,12 @@
 //! - **It takes no more than it is given.** A script and all that it makes live in one block of bytes. When that is full of
 //!   what the script still uses, the script ends with an error, and nothing else notices.
 //! - **It never keeps the device waiting.** [`Script::run`] takes a number of steps and comes back, also from a loop that
-//!   never ends, and [`Script::read`] does the same with a file. Stopping a script is not running it any more.
-//! - **It does nothing by itself.** A script reaches the device only through the functions of its [`Host`]. A call is an
-//!   [`Event`], and the host answers it when it is ready: after a delay, a dialog or an answer by radio.
+//!   never ends, and [`File::read`] does the same with a file. What takes long is cut in parts, whatever the script is and
+//!   however much memory it has. Stopping a script is not running it any more.
+//! - **It is its block.** Between any two runs a script can be [put down](Script::pause). Then the block can move, and the
+//!   place of the machine can be lent to something else.
+//! - **It does nothing by itself.** A script reaches the device only through the [classes](Classes) that it is given. A
+//!   call is an [`Event`], and the host answers it when it is ready: after a delay, a dialog or an answer by radio.
 //!
 //! # What it promises
 //!
@@ -37,8 +40,9 @@ mod builtin;
 #[cfg(test)]
 mod check;
 mod code;
+mod collector;
+mod door;
 mod fault;
-mod host;
 mod lexer;
 mod machine;
 mod memory;
@@ -48,11 +52,15 @@ mod object;
 mod parser;
 mod reader;
 mod script;
+mod state;
+mod task;
 mod value;
 mod word;
 
-pub use fault::{Failure, Fault};
-pub use host::{Argument, Bytes, Choice, Class, Function, Host, List, Member, Object, OneOf, Text};
-pub use reader::{PAGE, Reader, Reading};
-pub use script::{Event, Fields, Kept, Place, Script};
+pub use door::{
+    Argument, Bytes, Choice, Class, ClassId, Classes, Fields, Function, Kept, List, Member, Object, OneOf, Text, Values,
+};
+pub use fault::Fault;
+pub use reader::{File, PAGE, Reading};
+pub use script::{CallId, Event, Place, Script};
 pub use value::{Kind, Value};
