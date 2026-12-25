@@ -22,7 +22,7 @@ pub async fn run(mut display: Display, mut keys: Keys, wishes: &Wishes, patterns
     let settings = Settings {
         language: Language::English,
         turn: Turn::Landscape,
-        sideways: Turn::Landscape,
+        is_left_handed: false,
         sound: Some(true),
         code: None,
         lock_after: Some(MINUTE),
@@ -30,6 +30,7 @@ pub async fn run(mut display: Display, mut keys: Keys, wishes: &Wishes, patterns
     let mut shell = Shell::new(System::new(), settings);
     let (mut contacts, mut pace, mut wish) = (Contacts::default(), Pace::default(), Wish::default());
     let mut now = Instant::now();
+    shell.start_up(millis(now));
     loop {
         if let Some(picture) = shell.picture() {
             defmt::unwrap!(display.show(picture));

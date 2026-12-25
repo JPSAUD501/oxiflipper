@@ -10,8 +10,8 @@ use crate::language::Text;
 /// How many steps a passcode has.
 const SHORTEST: usize = 4;
 const LONGEST: usize = 10;
-/// After this many wrong ones in a row, none is taken for a while, in milliseconds. It is twice as long each time, up to
-/// four minutes, so that nobody goes through all of them in an afternoon.
+/// After this many wrong ones in a row, none is taken for a while, in milliseconds. It is twice as long each time, up
+/// to four minutes, so that nobody goes through all of them in an afternoon.
 const TRIES: u32 = 3;
 const WAIT: u32 = 30_000;
 const MOST_TIMES_LONGER: u32 = 3;
@@ -57,8 +57,8 @@ pub(crate) struct State<'a> {
     pub down_for: u32,
 }
 
-/// The device while it is locked. Only Back wakes it, so that nothing happens in a pocket. Without a passcode it has to be
-/// held, because one touch is not enough to be on purpose.
+/// The device while it is locked. Only Back wakes it, so that nothing happens in a pocket. Without a passcode it has to
+/// be held, because one touch is not enough to be on purpose.
 #[derive(Default)]
 pub(crate) struct Locked {
     /// What was given, once the passcode is asked for.
@@ -66,6 +66,8 @@ pub(crate) struct Locked {
     /// When the last key was.
     touched: u32,
     wrong: u32,
+    /// When the last wrong one was.
+    refused: Option<u32>,
     /// Since when none is taken.
     waiting: Option<u32>,
 }
@@ -88,6 +90,7 @@ impl Locked {
                 if given.count() == steps.count() {
                     *given = Steps::default();
                     self.wrong += 1;
+                    self.refused = Some(now);
                     self.waiting = self.wrong.is_multiple_of(TRIES).then_some(now);
                 }
             }
@@ -103,7 +106,9 @@ impl Locked {
 
     /// A passcode that somebody began and left is not there for the next one to end.
     pub fn tick(&mut self, now: u32) {
-        if self.wait(now) == 0 && now.wrapping_sub(self.touched) >= PATIENCE {
+        // The clock goes round, and what is over does not come back with it.
+        self.waiting = self.waiting.filter(|_| self.wait(now) > 0);
+        if self.waiting.is_none() && now.wrapping_sub(self.touched) >= PATIENCE {
             self.given = None;
         }
     }
@@ -129,7 +134,9 @@ impl Locked {
                 wait.as_str()
             }
         };
-        Passcode { heading: text.passcode, length: steps.count(), given: given.count(), hint }.draw(canvas);
+        let refused_for = self.refused.filter(|_| given.count() == 0).map(|since| now.wrapping_sub(since));
+        let heading = text.passcode;
+        Passcode { heading, length: steps.count(), given: given.count(), refused_for, hint }.draw(canvas);
     }
 }
 

@@ -61,6 +61,8 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc access BLOCK BITS` | what each key of a MIFARE Classic may do with a block |
 | `nfc version BYTES` | which Ultralight or NTAG answers that to GET_VERSION |
 | `nfc felica KEY CHALLENGE COUNTER BLOCKS DATA` | the session key and the signatures of a FeliCa Lite-S |
+| `u2f talk CERTIFICATE CERTIFICATE_KEY KEY COUNTER EVENTS...` | what the security key answers with these files on the card, and the files after it. An empty word is a file that is not there. An event is `500:ok`, or `500:00000001...` for a packet, where the zeros at its end can be left out |
+| `u2f describe` | how the security key describes itself to a computer |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
 An answer can also have:
@@ -153,6 +155,13 @@ and one digit per pulse that says which value it is.
 - **`nfc/felica`**: the name is the card key, the challenge, the write counter, the blocks and what is in them. `read_mac`
   signs what the card reads out, and `write_mac` a write of the first 16 bytes.
 - **`nfc/crc`**, **`nfc/nonces`**, **`nfc/versions`**: as in the table above.
+- **`u2f/describe`**: the descriptors by cable.
+- **`u2f/talks`**: the files before, with a certificate that we made up, then what happens: `in` is a packet to the key with its
+  time in milliseconds, `out` one from it, `agrees` a press of OK while a question is on the screen, and `shown` what the
+  app hears of. Zeros at the end of a packet are left out. `key_after` and the like are files that changed. The keys of the
+  chip are made up too: 32 times `22` for the one of the factory, and 32 times `11` for the one of the device. Of the 48
+  bytes of `Data` Momentum sets 32, and the others are written here as zeros. The files of `files that Oxiflipper made`
+  are ours.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -164,7 +173,7 @@ They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we ar
 - Each request has a process of its own, so none sees what another one left.
 - Chance gives 1, 2, 3 and so on, and the clock always says the same.
 
-Bad KB is the one worker that is here, with [a clock](shim/worker.c) that only goes by while it waits, and [a
+Bad KB and U2F are the workers that are here, with [a clock](shim/worker.c) that only goes by while it waits, and [a
 computer](shim/computer.c) that takes each report at once. So the times are those that the script asks for, and not how
 fast a real computer listens. It never answers `SET_REPORT`, because the interface refuses it.
 
@@ -321,6 +330,28 @@ In these, Momentum takes what our own code does not:
   count as not read, so a card that is opened and renamed is written as `??`. See `Mifare Classic of version 2`.
 - **Block 0 counts as a block with a value.** `nfc access 0 FF0F00`: nobody may write it, and Momentum takes that for a sign
   of a value block.
+
+### U2F
+
+Our own code does otherwise in all of these. [Its test](../../protocols/u2f/tests/momentum.rs) has a list of the cases,
+with what we answer instead.
+
+- **A touch goes to whoever asks next.** The person agrees to register at one site, and if another program asks first, it is
+  registered at that one. See `a touch for another site`. A request that only checks a key uses the touch up.
+- **A key file that cannot be read is replaced by a new key,** and every registration is lost without a word: `a damaged
+  key`. A counter file that cannot be read starts again from 0, and a site that remembers more locks the key out.
+- **It asks for a touch before it looks whose key it is,** so with two keys plugged in this one asks for the other's sites:
+  `a key of someone else`.
+- **Any consent but the usual one signs without asking.** The specification knows only 8 for that. The signature does say
+  that nobody agreed.
+- **The length and the class of a message do not count.** Half a registration is answered with a question.
+- **It has one error for all, `1`, and often none.** A program that comes in between ends the message of the first one, and
+  neither hears of it. A message that stops is waited for without end.
+- **It does as if it had no lock, and has half of one.** `LOCK` gets no answer. When the time is over, one more request is
+  refused, and all later locks end at once, because nobody takes back the signal that the time is over (read in `u2f_hid.c`).
+- **Starting over on a channel is refused.** Google's own test of a key asks for it.
+- **A signature leaves even when the counter could not be saved.** Read in `u2f_authenticate`, which does not look at what
+  `u2f_data_cnt_write` says.
 
 ### Flipper Format
 
