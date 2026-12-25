@@ -125,8 +125,7 @@ const READING: Drawing<'static> =
     drawing!("####...." "#..##..." "#...#.#." "#...#.##" "#...#.#." "#...#..." "#####...");
 const FIVE_VOLTS: Drawing<'static> =
     drawing!("###.#...#" "#...#...#" "##..#...#" "..#.#...#" "..#..#.#." "#.#..#.#." ".#....#..");
-const BEACON: Drawing<'static> =
-    drawing!(".#...#." "#..#..#" "#.###.#" "#..#..#" ".#.#.#." "...#..." "..###..");
+const BEACON: Drawing<'static> = drawing!(".#...#." "#..#..#" "#.###.#" "#..#..#" ".#.#.#." "...#..." "..###..");
 const LISTENING: Drawing<'static> = drawing!(".###." "#...#" "#.#.#" "..#.#" ".#..#" "...#." "..#..");
 const GPS: Drawing<'static> = drawing!(".###." "#####" "##.##" "#####" ".###." ".###." "..#..");
 /// It is this small so that the title keeps its room.

@@ -301,7 +301,8 @@ impl<R: Registry> System<R> {
     }
 
     fn room(&self, is_asking: bool) -> Result<Room, ProblemCode> {
-        if let Some(Link::Open(at)) = self.links().last().filter(|_| is_asking && self.is_asked && !self.top().is_unsaved())
+        if let Some(Link::Open(at)) =
+            self.links().last().filter(|_| is_asking && self.is_asked && !self.top().is_unsaved())
         {
             return Ok(Room::Last(at));
         }

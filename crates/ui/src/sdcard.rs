@@ -153,6 +153,7 @@ enum Lead {
 }
 
 /// What came of a key.
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
 pub(crate) enum Next {
     Here(Change),
     /// The person does without the card.
@@ -243,14 +244,7 @@ impl Stand {
         Nature { says, ..Nature::STILL }
     }
 
-    pub fn show(
-        &self,
-        to: &mut Shown<'_>,
-        area: &Card,
-        card: Option<SdCard>,
-        cards: &[&Card],
-        language: Language,
-    ) {
+    pub fn show(&self, to: &mut Shown<'_>, area: &Card, card: Option<SdCard>, cards: &[&Card], language: Language) {
         let say = |words: Both| words.of(language);
         let to = &mut to.of("sdcard");
         if let Some(step) = self.details {

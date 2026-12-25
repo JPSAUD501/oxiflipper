@@ -11,9 +11,9 @@ An area is one definition, the trait [`Area`](../../crates/ui/src/area.rs), for 
 3. **Make the area a value.** It is an enum of its screens with what each one needs, and it is the whole state: there is nothing beside it. It has at most 4 KB, which the compiler checks, because every open area takes the room of the largest. A long list, such as 100 favorites or what a radio heard, is a window: the rows around the selected one are in the area, and the rest is on the card or in what the work [holds](#what-a-work-keeps). What is longer stays on the card, or is [held](#what-a-work-keeps) for the next work, and the area keeps where it is. When something has no room, a screen says so.
 4. **Show it.** `show` gives one `View` with a name, `to.view("learned", &view)`. The picture and what an agent reads both come from it. The name is the same in every language, and the first screen has an empty one. [Interface](../design/interface.md) says which piece to pick.
 5. **Write its words** as `Both("Test", "Testar")`, next to where they are used. There is no way to have only one language. Those that every area needs are in [`words::common`](../../crates/ui/src/words.rs). A text that came from a file, a radio or a person is a `Name`, and then an agent is told that it is not ours.
-6. **Answer the keys.** `touch` does what OK does when `is_ok` says so, and never because of the key. It gives a `Step`: a change here, `Leave`, or `Go` to [another area](#another-area). `is_unsaved` says whether something here would be lost if the area closed now.
+6. **Answer the keys.** `touch` does what OK does when `is_ok` says so, and never because of the key. It gives a `Step`: a change here, `Leave`, `Go` to [another area](#another-area), or `Card` when [the card is in the way](#the-sd-card). `is_unsaved` says whether something here would be lost if the area closed now.
 7. **Say what is to be done, and do not do it.** An area knows no hardware. `work` gives a value with all that whoever does it needs, such as the file and the place of the key in it, and `heard` gets what came of it. To stop is to have another `work`, or none: `stop` ends any work that a screen has, also one that its `nature` says nothing of, such as reading a file. A picture has to say that a key begins it: `Action::sends` for what sends, and `commits` for anything else above listening. A build for tests stops where a key wants such a work and the picture did not say so, because nobody would ever do it.
-8. **Answer a program.** `ask` gets one operation of the card and opens the area where its screen shows that. The `work` is the same as for a key, and so is the code that does it. `found` is what it gave.
+8. **Answer a program.** `ask` gets one operation of the card and opens the area where its screen shows that. The `work` is the same as for a key, and so is the code that does it. `found` is what it gave. One that has nothing to show, such as reading a setting, is a work [without a screen](#without-a-screen).
 9. **Keep settings with [`options!`](../../crates/ui/src/options.rs).** A field is a `bool`, a `Choice` with a name for each value, a `Number` in a range, a `Text` or a color, and is written with its first value and its words. That is all: the screen, a program and the file read and set it by name, and who says something else hears what it could be. `@person` is for one that no program may change. What more than one area goes by is a [setting of the device](#what-is-of-the-device).
 10. **Give its `scenes`,** one for each screen and for each way that it can go wrong, with made-up things in it. The pictures of `cargo screens` come from there, and so do [the checks](../../crates/catalog/tests/screens.rs) for all areas: the words fit in both languages and both ways to hold the device, also after a child pressed anything, Back leads out, and what an agent is told is what the person sees.
 11. **Test what it does,** with a pretend port in the place of the hardware, as [infrared does](../../crates/catalog/tests/infrared.rs): the same thing with keys and as an agent, and with each work that finds things interrupted and [begun again](#a-work-begins-again).
@@ -27,11 +27,56 @@ Whoever has the hardware asks the shell after every key, every tick and every ev
 
 - **`Shell::order`** gives what to begin now, once, with a `Permit` when it sends, writes or erases. It gets a function that gives the number. When that has none, because the job before still ends, the work waits for as long as its screen says that it is done. One that nobody asked for in time is not sent later.
 - **`Shell::ask`** is the same for what a program asks for by the name of an operation. The link has the number already.
+- **`Shell::order_beside`** is `order` for [what goes on beside the screen](#beside-the-screen). All the others here are for both, by the number.
+- **`Shell::change`** gives another value for a job that goes on, once: see [below](#a-work-that-changes).
 - **`Shell::wants`** says whether a job is to go on. When it does not, the work ends at once. A command, such as one press of a key of a remote, still goes out whole.
 - **`Shell::stop`** is for whoever ends a job from outside, such as `job.stop`. The screen does what it does for Back.
 - **`Shell::tell`** brings back what was found, how far it is and how it ended. What comes of a job that nobody wants any more goes to nothing. The last thing is always `Told::Over`, also for a job that nobody wants. When its screen still wanted it, the shell stops it there, so no area has to see to it that nothing says "Sending" after the end.
 
 **A `Permit` is the only way to send, write or erase.** Whatever does one of these takes a reference to it. Only the shell makes one, from a key whose picture said so or from a paired agent, it cannot be copied, and it goes with its work. It says who did it, for the record. A test gets one the same way, by pressing the key.
+
+## A work that changes
+
+A radio gets another frequency, a script gets an answer, a reader pauses. The area only has another value in `work`, and `Work::becomes` says that the one that goes on can take it. Then the job keeps its number and its `Permit` is for nothing stronger, and whoever does it gets the new value with `Shell::change`. Without `becomes`, or when the new value is stronger, the job ends and another one begins. An answer has a number in it, so that the same answer twice is two.
+
+**What Back stops says how much it did.** The work says how far it is with `Told::Progress`, and `stop` leads to a screen with that number when it is worth reading: "Stopped, sent 3 times". What was on its way still goes out, so the area hears the last number with `stopped` once the job is over. `areas/infrared` does this.
+
+## Beside the screen
+
+What goes on while the person looks at something else is one of a [closed list](../../crates/ui/src/beside.rs), and there is one of each at a time. So nothing can go on that nobody sees: each has a mark in the status line, and what lasts has a row in the quick panel, too.
+
+| `Beside` | Who wants it | How it ends |
+| --- | --- | --- |
+| `FiveVolts`, `Beacon` | A switch: `around.turns`, from a key that `commits` or `sends` | The same switch, or its row in the panel. A restart ends the 5 V, and the beacon comes back |
+| `Listening`, `Gps` | An open area, with `Area::beside`, for as long as it gives a work. It at most listens | With the area. Behind the panel and the lock it pauses |
+| `Asked` | A program, for an operation without a screen | By itself, or with Back |
+
+- **What a switch does is `Area::lasting`,** of one area, from its options and not from its screen, because the area may not be open. `around.is_on` and `sight.is_on` say whether it is on. When it fails it is off, and nothing says otherwise.
+- **What one finds comes to `heard`** of the area that wanted it, also while that is under another one.
+- **All that a program has there ends with Back and with the lock,** as what it has in front. A switch that the person turned on as well is theirs.
+- **The one in front comes first.** When both need the same radio, whoever runs the jobs ends the one beside and says `Shell::gave_way`, not `tell`. It begins again as soon as it can.
+
+## Without a screen
+
+An operation that has nothing to show gives its work with `Area::does`, and whatever is open stays open, also with a finger on a key. It never sends. `gave` turns what it found into the answer, which `Shell::found_by` has for that number until the next one begins. One runs at a time. The link counts it as [the one job](agents.md) that there is, so for now a program hears `BUSY` while another one goes on in front.
+
+## The SD card
+
+**No area has words of its own for a card that is not there.** When a work fails, `CardTrouble::of` says whether the card is the reason, and the area gives that as `Step::Card`. A screen of [the shell](../../crates/ui/src/sdcard.rs) comes over it, with the name of the area or of the file as its title, and says what is wrong and what helps: no card, taken out, not read, full and by how much, the folder full, locked, or a file of somebody else in the way of the log. The area is as it was under it. What is about one file, such as one that is damaged or of another kind, is still for the area to say.
+
+- **What reads begins again by itself** when the card is back. What writes waits for a key: "Try again" calls `again`, and the work begins with that key.
+- **With another card** the area opens from its start, unless something in it `is_unsaved`.
+- **`Shell::sd_card`** is how whoever has the card says how it is, and every open area hears it with `Area::sd_card`, for what it keeps, such as the room that is left.
+- **`Shell::lacks`** says how many bytes were missing, before the job ends with `FULL`. A program gets the same number as `missing_kb`.
+
+| Problem | The card |
+| --- | --- |
+| `NO_CARD` | is not there |
+| `CARD_UNREADABLE` | is there and cannot be read |
+| `FULL`, `FOLDER_FULL` | has no room, or that folder has none |
+| `CARD_LOCKED` | can be read and not written |
+| `IN_THE_WAY` | has a file with the name of the log that keeps saving safe |
+| `DAMAGED` | is fine, and that file is not |
 
 ## A work begins again
 

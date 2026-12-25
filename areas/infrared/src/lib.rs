@@ -15,8 +15,8 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, SignalSendResult};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Both, Card, Change, Choice, End, Ending, Entry, Errand, Kinds, Language, Nature, Pick,
-    Returned, Route, Says, Shown, Sight, Spot, Step, Title, To, Told, options, words::common,
+    Answer, Area, Around, At, Both, Card, CardTrouble, Change, Choice, End, Ending, Entry, Errand, Kinds, Language,
+    Nature, Pick, Returned, Route, Says, Shown, Sight, Spot, Step, Title, To, Told, options, words::common,
 };
 
 mod button;
@@ -53,10 +53,11 @@ const NO_KEYS: Both = Both("No keys yet", "Sem teclas");
 const NOT_ALL: Both = Both("Not all fit", "Só cabe isto");
 const SENDING: Both = Both("Sending", "Enviando");
 const SENT: Both = Both("Sent", "Enviado");
+const STOPPED: Both = Both("Stopped", "Parou");
+const NOTHING_SENT: Both = Both("Nothing was sent", "Nada foi enviado");
 const NOT_SENT: Both = Both("Not sent", "Não enviou");
 const NOT_READ: Both = Both("Not read", "Não leu");
 const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
-const NO_CARD: Both = Both("No SD card", "Sem cartão SD");
 const GONE: Both = Both("It is not there any more", "Não está mais lá");
 const DAMAGED: Both = Both("Damaged", "Com defeito");
 const UNKNOWN: Both = Both("Unknown type", "Tipo desconhecido");
@@ -108,6 +109,8 @@ enum Screen {
     },
     Sent {
         sent: u32,
+        /// Before it was all of them.
+        is_stopped: bool,
     },
     Problem {
         heading: Both,
@@ -280,10 +283,15 @@ impl Infrared {
     }
 
     fn fail(&mut self, heading: Both, code: ProblemCode) -> Step {
+        if let Some(trouble) = CardTrouble::of(code) {
+            return Step::Card(match &self.keys {
+                Keys::Saved(saved) => trouble.titled(Title::Theirs(Line::of(saved.title()))),
+                Keys::Learned(_) => trouble,
+            });
+        }
         let why = match code {
-            ProblemCode::NoCard => NO_CARD,
             ProblemCode::NotFound => GONE,
-            ProblemCode::Invalid => DAMAGED,
+            ProblemCode::Invalid | ProblemCode::Damaged => DAMAGED,
             ProblemCode::Unsupported => UNKNOWN,
             _ => Both("", ""),
         };
@@ -447,15 +455,21 @@ impl Area for Infrared {
             | Screen::Keys { sent: Sent::Now, .. }
             | Screen::Pad { pressed: Some(Pressed { is_held: true, .. }), .. } => Says::SendingWhileHeld,
             Screen::Learn { .. } => Says::Signal(Signal::Working),
-            Screen::Learned { .. } | Screen::Sent { .. } => Says::Signal(Signal::Done),
+            Screen::Learned { .. } | Screen::Sent { is_stopped: false, .. } => Says::Signal(Signal::Done),
             Screen::Sending { .. } => Says::Signal(Signal::Sending),
             Screen::Problem { .. } => Says::Signal(Signal::Failed),
-            Screen::Kinds { .. } | Screen::Opening | Screen::Pad { .. } | Screen::Keys { .. } => Says::Nothing,
+            Screen::Kinds { .. }
+            | Screen::Opening
+            | Screen::Pad { .. }
+            | Screen::Keys { .. }
+            | Screen::Sent { is_stopped: true, .. } => Says::Nothing,
         };
         let end = match self.screen {
             Screen::Pad { pressed: Some(Pressed { is_held: false, .. }), .. } => Some(End::Mark(200)),
             Screen::Keys { sent: Sent::Done, .. } => Some(End::Mark(600)),
-            Screen::Sent { .. } => Some(End::Screen(1000)),
+            Screen::Sent { is_stopped: false, .. } => Some(End::Screen(1000)),
+            // It has a number to read.
+            Screen::Sent { is_stopped: true, .. } => Some(End::Screen(3000)),
             _ => None,
         };
         Nature { says, end, is_awaited: matches!(self.screen, Screen::Sending { .. }), ..Nature::STILL }
@@ -517,10 +531,16 @@ impl Area for Infrared {
                 let back = Some(sight.say(common::STOP));
                 to.view("sending", &View { back, ..View::new(Name(title.as_str()), Content::Message(message)) });
             }
-            (Screen::Sent { .. }, _) => {
+            (Screen::Sent { sent, is_stopped }, _) => {
                 let title = self.title(sight.language());
+                let times = times_sent(*sent, sight.language());
+                let (icon, heading, body) = match (is_stopped, sent) {
+                    (false, _) => (Icon::Check, SENT, ""),
+                    (true, 0) => (Icon::Remote, STOPPED, sight.say(NOTHING_SENT)),
+                    (true, _) => (Icon::Remote, STOPPED, times.as_str()),
+                };
                 let message =
-                    Message { picture: Picture::Icon(Icon::Check), heading: sight.say(SENT), body: "", progress: None };
+                    Message { picture: Picture::Icon(icon), heading: sight.say(heading), body, progress: None };
                 to.view("sent", &View::new(Name(title.as_str()), Content::Message(message)));
             }
             (Screen::Problem { heading, why, .. }, _) => {
@@ -623,9 +643,24 @@ impl Area for Infrared {
                 self.screen = Screen::Learned { selected: 0 };
                 return Change::Opened.into();
             }
+            Screen::Sending { sent, .. } => {
+                self.screen = Screen::Sent { sent: *sent, is_stopped: true };
+                return Change::Opened.into();
+            }
             _ => return self.leave(),
         }
         Change::Returned.into()
+    }
+
+    /// What was on its way when it was stopped still went out.
+    fn stopped(&mut self, work: &Work, done: u32, _: &mut Around<'_, '_, Options>) -> Step {
+        match (work, &mut self.screen) {
+            (Work::Send { .. }, Screen::Sent { sent, is_stopped: true }) if *sent != done => {
+                *sent = done;
+                Change::Progress.into()
+            }
+            _ => Change::Stay.into(),
+        }
     }
 
     fn work(&self) -> Option<Work> {
@@ -695,7 +730,7 @@ impl Area for Infrared {
             }
             (Work::Send { .. }, Told::Over(Ending::Done)) => {
                 let Screen::Sending { sent, .. } = self.screen else { return Change::Stay.into() };
-                self.screen = Screen::Sent { sent };
+                self.screen = Screen::Sent { sent, is_stopped: false };
                 Change::Opened.into()
             }
             (Work::Send { .. }, Told::Over(Ending::Failed(code))) => self.fail(NOT_SENT, code),
@@ -742,7 +777,7 @@ impl Area for Infrared {
 
     fn found(&self) -> JobFound<'_> {
         match self.screen {
-            Screen::Sending { sent, .. } | Screen::Sent { sent } => JobFound::SignalSend(SignalSendResult { sent }),
+            Screen::Sending { sent, .. } | Screen::Sent { sent, .. } => JobFound::SignalSend(SignalSendResult { sent }),
             _ => JobFound::Unknown,
         }
     }
@@ -807,9 +842,19 @@ impl Area for Infrared {
         give("empty", Self::new(keys(0), saved(&[])));
         give("too-many", Self::new(keys(99), saved(&["Key"; 101])));
         // The one that sends is not here, because it only comes from a program that asks for it.
-        give("", Self::new(Screen::Sent { sent: 1 }, saved(&[])));
+        give("", Self::new(Screen::Sent { sent: 1, is_stopped: false }, saved(&[])));
+        give("stopped", Self::new(Screen::Sent { sent: 3, is_stopped: true }, saved(&[])));
+        give("stopped-early", Self::new(Screen::Sent { sent: 0, is_stopped: true }, saved(&[])));
         give("", Self::new(Screen::Problem { heading: DOES_NOT_OPEN, why: UNKNOWN, before: None }, saved(&[])));
         give("gone", Self::new(Screen::Problem { heading: NOT_SENT, why: GONE, before: None }, saved(&[])));
-        give("no-card", Self::new(Screen::Problem { heading: NOT_SENT, why: NO_CARD, before: None }, saved(&[])));
+    }
+}
+
+fn times_sent(count: u32, language: Language) -> Line {
+    match (language, count) {
+        (Language::English, 1) => Line::of("Sent once"),
+        (Language::English, _) => Line::from_format(format_args!("Sent {count} times")),
+        (Language::Portuguese, 1) => Line::of("Enviado 1 vez"),
+        (Language::Portuguese, _) => Line::from_format(format_args!("Enviado {count} vezes")),
     }
 }

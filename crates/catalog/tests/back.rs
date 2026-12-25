@@ -3,23 +3,30 @@
 //! Back stops a program and leads out, whatever goes on. No case is written down here: a person, a program and whoever
 //! does the work each do anything at any moment, on every screen of every area.
 
+use std::{cell::Cell, rc::Rc};
+
 use oxiflipper_area_files as files;
 use oxiflipper_area_infrared as infrared;
 use oxiflipper_catalog::{Found, System, Work};
 use oxiflipper_design::{HOLD, Key, Line, Signal, Touch, Turn};
 use oxiflipper_files::Place as InFile;
 use oxiflipper_infrared::{Message, Protocol};
-use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, ScreenContent, SignalSend};
+use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, ScreenContent, SignalSend, TagRead};
 use oxiflipper_ui::{
-    App, By, Change, Device, Ending, Favorites, Language, Nature, Order, Permit, Place, Says, Settings, Shell, Shown, Spot,
-    Told, Work as _, settings::LockAfter,
+    App, Around, BadCard, Beside, By, Change, Device, Ending, Favorites, Language, Nature, NoOptions, Order, Permit,
+    Place, Says, SdCard, Settings, Shell, Shown, Spot, Told, Work as _, settings::LockAfter,
 };
 
-/// The areas, where a program can also open the scene that is next.
+/// The areas, where a program can also open the scene that is next. No real one has works beside its screen yet, so all of
+/// those are made up: every other place that opens listens, and a key that sends turns a switch as well.
 struct Stage {
     system: System,
     next: Option<System>,
+    turns: Turns,
 }
+
+/// What the key that is about to go down turns on or off.
+type Turns = Rc<Cell<Option<(Beside, bool)>>>;
 
 const SCENE: &str = "scene";
 
@@ -36,6 +43,9 @@ impl App for Stage {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
+        if let Some((beside, is_on)) = self.turns.take().filter(|_| is_ok) {
+            Around::new(&mut NoOptions, device, &[]).turns(beside, is_on);
+        }
         self.system.touch(touch, is_ok, device)
     }
 
@@ -67,6 +77,34 @@ impl App for Stage {
         self.system.heard(work, told, device)
     }
 
+    fn stopped(&mut self, work: &Work, done: u32, device: &mut Device<'_>) -> Change {
+        self.system.stopped(work, done, device)
+    }
+
+    fn beside(&self, beside: Beside) -> Option<(Work, Place)> {
+        let place = self.system.place();
+        let is_listening = place.opening % 2 == 1;
+        match beside {
+            Beside::Listening => is_listening.then_some((Work::Infrared(infrared::Work::Learn), place)),
+            Beside::Gps => is_listening.then_some((look_in("/ext/gps"), place)),
+            _ => None,
+        }
+    }
+
+    fn lasting(&self, beside: Beside) -> Option<Work> {
+        let path = Line::of(if beside == Beside::Beacon { "/ext/beacon" } else { "/ext/power" });
+        let what = infrared::What::Named { path, name: Default::default() };
+        beside.lasts().then_some(Work::Infrared(infrared::Work::Send { what, how: infrared::How::Held }))
+    }
+
+    fn sd_card(&mut self, card: SdCard, device: &mut Device<'_>) -> Change {
+        self.system.sd_card(card, device)
+    }
+
+    fn does(&mut self, request: &Request<'_>, _: &mut Device<'_>) -> Option<Result<Work, ProblemCode>> {
+        matches!(request, Request::TagRead(_)).then(|| Ok(look_in("/ext/nfc")))
+    }
+
     fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         self.system.ask(request, device)
     }
@@ -92,6 +130,10 @@ impl App for Stage {
     }
 }
 
+fn look_in(folder: &str) -> Work {
+    Work::Files(files::Work::List { folder: Line::of(folder) })
+}
+
 /// The same numbers every time.
 struct Random(u32);
 
@@ -106,7 +148,7 @@ impl Random {
     }
 }
 
-/// What does the work, one at a time.
+/// What does the work: one in front, and one of each kind beside it.
 struct Going {
     order: Order<Work>,
     /// When nobody wants it any more, it still takes this long to end.
@@ -118,7 +160,11 @@ struct Play {
     random: Random,
     now: u32,
     going: Option<Going>,
+    beside: Vec<Going>,
     jobs: u32,
+    turns: Turns,
+    /// The person turned one on, so not all that a program began there ends with it.
+    is_turned: bool,
     /// What it does comes to an end by itself, at any moment.
     is_ending: bool,
     /// By what each key is on the device. The person may turn it with a key down.
@@ -131,17 +177,21 @@ struct Play {
 
 impl Play {
     /// What says that something is done is gone by then, and no key is ignored any more because the screen changed.
-    const SEEN: u32 = 1_500;
+    const SEEN: u32 = 3_500;
 
     fn new(scene: System, next: Option<System>, seed: u32) -> Self {
         let mut settings = Settings::new(Language::English, Turn::Landscape);
         settings.lock.after = LockAfter::Never;
+        let turns = Turns::default();
         Self {
-            shell: Shell::new(Stage { system: scene, next }, settings),
+            shell: Shell::new(Stage { system: scene, next, turns: turns.clone() }, settings),
             random: Random(seed),
             now: 0,
             going: None,
+            beside: Vec::new(),
             jobs: 0,
+            turns,
+            is_turned: false,
             is_ending: true,
             down: [false; 6],
             is_asked: false,
@@ -173,6 +223,54 @@ impl Play {
         if let Some(order) = self.shell.order(|_| number) {
             self.begin(order);
         }
+        self.run_beside();
+    }
+
+    fn run_beside(&mut self) {
+        for mut going in core::mem::take(&mut self.beside) {
+            let number = going.order.number;
+            if !self.shell.wants(number) {
+                going.takes = going.takes.saturating_sub(10);
+                if going.takes == 0 {
+                    self.shell.tell(number, Told::Over(Ending::Stopped));
+                    continue;
+                }
+            } else if self.is_ending && self.random.below(100) == 0 {
+                self.shell.gave_way(number);
+                continue;
+            } else if self.is_ending
+                && let Some(ending) = self.go_on(&going.order.work, number)
+            {
+                self.shell.tell(number, Told::Over(ending));
+                continue;
+            }
+            self.beside.push(going);
+        }
+        let number = self.jobs + 1;
+        if let Some(order) = self.shell.order_beside(|_, _| Some(number)) {
+            let is_twice = self.beside.iter().any(|going| going.order.beside == order.beside);
+            assert!(!is_twice, "two of {:?} go on", order.beside);
+            self.begin(order);
+        }
+    }
+
+    /// The jobs of a program that go on.
+    fn of_program(&mut self) -> Vec<u32> {
+        let is_turned = self.is_turned;
+        let of_program = |going: &&Going| {
+            let is_of_person = is_turned && going.order.beside.is_some_and(Beside::lasts);
+            going.order.by == By::Agent && !is_of_person
+        };
+        let all = self.going.iter().chain(&self.beside).filter(of_program).map(|going| going.order.number);
+        all.collect::<Vec<_>>().into_iter().filter(|number| self.shell.wants(*number)).collect()
+    }
+
+    /// The key that comes now turns something on or off, when the picture says that it sends.
+    fn turns(&mut self, by: By) {
+        let sends = self.shell.look(0).lend(|screen| screen.ok.is_some_and(|ok| ok.sends));
+        let turn = (self.random.one(&[Beside::FiveVolts, Beside::Beacon]), self.random.below(3) != 0);
+        self.turns.set(sends.then_some(turn));
+        self.is_turned |= sends && by == By::Person;
     }
 
     fn is_covered(&mut self) -> bool {
@@ -184,14 +282,20 @@ impl Play {
         assert!(order.by == By::Person || self.is_asked, "{name} is for a program that Back stopped");
         assert!(order.permit.as_ref().is_none_or(|permit| Permit::by(permit) == order.by), "{name}");
         self.jobs = order.number;
-        self.going = Some(Going { order, takes: self.random.one(&[10, 100, 600, 2_000]) });
+        let going = Going { order, takes: self.random.one(&[10, 100, 600, 2_000]) };
+        if going.order.beside.is_some() {
+            self.beside.push(going);
+        } else {
+            self.going = Some(going);
+        }
     }
 
     /// Finds something, ends in some way, or neither.
     fn go_on(&mut self, work: &Work, number: u32) -> Option<Ending> {
         let chance = self.random.below(200);
         if chance == 0 {
-            let endings = [Ending::Done, Ending::Stopped, Ending::Failed(ProblemCode::Failed)];
+            let failed = [ProblemCode::Failed, ProblemCode::NoCard, ProblemCode::Full, ProblemCode::CardLocked];
+            let endings = [Ending::Done, Ending::Stopped, Ending::Failed(self.random.one(&failed))];
             return Some(self.random.one(&endings));
         }
         let found = match work {
@@ -231,15 +335,18 @@ impl Play {
 
     fn down(&mut self, key: Key) {
         self.down[key as usize] = true;
-        let going = self.going.as_ref().filter(|going| going.order.by == By::Agent).map(|going| going.order.number);
-        let was_on = going.is_some_and(|number| self.shell.wants(number));
+        let going = self.of_program();
+        if key == Key::Ok {
+            self.turns(By::Person);
+        }
         self.shell.down(key, self.now);
+        self.turns.take();
         if key == Key::Back {
             self.is_asked = false;
-            if was_on {
+            if !going.is_empty() {
                 self.stopped = Some(self.now);
             }
-            assert!(!going.is_some_and(|number| self.shell.wants(number)), "the job of the program goes on");
+            assert!(!going.iter().any(|number| self.shell.wants(*number)), "the job of the program goes on");
         }
         self.run();
     }
@@ -253,7 +360,8 @@ impl Play {
     /// Any of the things that a program can ask for.
     fn ask(&mut self) {
         let key = self.random.one(&Key::ALL);
-        let done = match self.random.below(8) {
+        self.turns(By::Agent);
+        let done = match self.random.below(9) {
             0 => self.shell.open(SCENE, None),
             1 => self.shell.open(self.random.one(&["infrared.learn", "infrared", "settings", "home.menu"]), None),
             2 => self.shell.open("", Some("/ext/infrared/TV.ir")),
@@ -267,8 +375,14 @@ impl Play {
                 let node = if nodes.is_empty() { 0 } else { self.random.one(&nodes) };
                 self.shell.choose(look.revision(), node)
             }
+            6 => {
+                let asked = self.shell.ask(self.jobs + 1, &Request::TagRead(TagRead::default()), None);
+                self.is_asked |= asked.is_ok();
+                asked.map(|order| self.begin(order))
+            }
             _ => self.shell.press_key(0, key, self.random.below(2) == 0),
         };
+        self.turns.take();
         let is_refused = self.stopped.is_some_and(|since| self.now - since < 10_000);
         assert!(!is_refused || done == Err(ProblemCode::StoppedByPerson), "{done:?}");
         self.is_asked |= done.is_ok();
@@ -289,7 +403,7 @@ impl Play {
 
     fn play(&mut self, steps: u32) {
         for _ in 0..steps {
-            match self.random.below(20) {
+            match self.random.below(21) {
                 0..=5 => self.ask(),
                 6..=11 => {
                     let key = self.random.one(&Key::ALL);
@@ -300,6 +414,16 @@ impl Play {
                 14 => {
                     self.shell.lock();
                     self.is_asked = false;
+                    self.run();
+                }
+                15 => {
+                    let cards = [
+                        SdCard::Missing,
+                        SdCard::Reading,
+                        SdCard::Bad(BadCard::Read),
+                        SdCard::Ready { serial: self.random.below(2), has_trash: true },
+                    ];
+                    self.shell.sd_card(self.random.one(&cards));
                     self.run();
                 }
                 _ => {

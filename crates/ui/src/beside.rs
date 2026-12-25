@@ -48,11 +48,11 @@ impl Beside {
         }
     }
 
-    /// In the quick panel.
+    /// In the quick panel, where portrait leaves room for one short word beside the switch.
     pub(crate) const fn words(self) -> Both {
         match self {
-            Self::FiveVolts => Both("5 V output", "Saída 5 V"),
-            Self::Beacon => Both("Find Flipper", "Achar"),
+            Self::FiveVolts => Both("5 V", "5 V"),
+            Self::Beacon => Both("Find me", "Achar"),
             Self::Listening | Self::Gps | Self::Asked => Both("", ""),
         }
     }

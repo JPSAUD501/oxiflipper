@@ -389,7 +389,8 @@ impl Guests {
     pub fn not_opened(&mut self, code: ProblemCode, now: u32) {
         if let Some((on, _)) = self.here() {
             self.answer(on.number, Reply::NotDone(code));
-            self.on = Some(On { since: now, stage: Stage::NotDone { is_full: code == ProblemCode::TooManyOpen }, ..on });
+            self.on =
+                Some(On { since: now, stage: Stage::NotDone { is_full: code == ProblemCode::TooManyOpen }, ..on });
         }
     }
 

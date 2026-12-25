@@ -309,8 +309,7 @@ fn batteries(canvas: &mut Canvas<'_>) {
 
 fn marks(canvas: &mut Canvas<'_>) {
     let battery = charge(70, Gauge::Hidden);
-    let (first, second) = Mark::ALL.split_at(4);
-    for (marks, y) in [(first, 10), (second, 30)] {
+    for (marks, y) in Mark::ALL.chunks(4).zip([10, 30, 50]) {
         let place = Area::new(0, y, canvas.width(), 10);
         Status { battery, marks, ..Status::default() }.draw_over(&mut canvas.part(place));
     }

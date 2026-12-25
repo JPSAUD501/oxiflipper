@@ -66,7 +66,8 @@ impl<A: App> Shell<A> {
             self.goes_on_by_itself()
         } else {
             let was_over = change == Change::Returned || before.work.as_ref().is_some_and(needs_permit);
-            let is_going_on = before.work.as_ref().zip(self.app.work()).is_some_and(|(before, now)| is_same(before, &now));
+            let is_going_on =
+                before.work.as_ref().zip(self.app.work()).is_some_and(|(before, now)| is_same(before, &now));
             !was_over && self.goes_on_by_itself() && !is_going_on
         };
         if is_theirs {

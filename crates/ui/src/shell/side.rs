@@ -50,10 +50,7 @@ impl<A: App> Shell<A> {
     ///
     /// `begin` gives no number while something else has what it needs, and is asked again. One that has to give way to the
     /// job in front says so with [`Shell::gave_way`].
-    pub fn order_beside(
-        &mut self,
-        mut begin: impl FnMut(Beside, &A::Work) -> Option<u32>,
-    ) -> Option<Order<A::Work>> {
+    pub fn order_beside(&mut self, mut begin: impl FnMut(Beside, &A::Work) -> Option<u32>) -> Option<Order<A::Work>> {
         for beside in Beside::ALL {
             self.check_beside(beside);
             if self.sides[beside as usize].runs.is_some() {

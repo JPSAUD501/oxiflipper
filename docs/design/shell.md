@@ -59,6 +59,20 @@ A `Guest` comes over the screens, and all of them are where they were when it go
 - **A question stands for a minute.** Whoever asked may also not wait that long. In both cases the display says "Expired", so nobody thinks that their yes came in time.
 - **The key that says yes is the key for what it opens.** When a yes leads to a screen that begins something, its permit goes there with it.
 
+## Beside the screen
+
+- **What goes on has a mark on every screen,** in the panel and on the lock: 5 V, "Find Flipper", a radio that listens, a GPS. Where the title has no room for it the title comes first, and the panel still has all of them.
+- **A switch has a row in the panel, right after the lock,** while it is on. The row stays until the panel closes, so a second press turns it on again and nothing else moves under the thumb.
+- **5 V and "Find Flipper" go on behind the panel and the lock,** because the person turned them on for something that is not on the display. What listens for a screen pauses there with the screen.
+- **What an agent turned on ends with Back and with the lock,** as all that it does. What the person turned on, Back never ends.
+
+## The SD card
+
+- **It says what it needs once, over the screen that needs it,** and goes by itself when the card is there. A card that goes in while nothing waits for it is one sound, and no screen.
+- **Nothing is written because a card came back.** The person does it again.
+- **Back does without the card:** it stops what waited for it, and the screen under it is there again.
+- **It waits for what is critical.** Nothing about the card comes over that.
+
 ## A work that asks
 
 A script that the person started may want to send while it runs. It is still the same work: its screen asks, and what the person says goes back to it with `Shell::lets`.
@@ -69,7 +83,7 @@ A script that the person started may want to send while it runs. It is still the
 
 ## Behind the panel and the lock
 
-- **Back, held, gets to the quick panel from anywhere,** even as a job ends. It stops the work: nothing is sent, typed, read or asked behind the panel or the lock.
+- **Back, held, gets to the quick panel from anywhere,** even as a job ends. It stops the work: nothing is sent, typed, read or asked behind the panel or the lock, but for [the switches](#beside-the-screen).
 - **What comes up behind the panel waits until it closes.** A key that began over the panel does nothing under it that `commits`.
 - **The lock says once, with light and vibration, that something came,** also when that was behind the panel before it. It has "Something is waiting" until the person opens it, but never what it is. What comes again and again does not call again for five minutes, or until Back is pressed, unless the first was only news and this one wants an answer.
 - **When the device locks by itself, a question is not answered:** it waits. What comes by itself gives the person the time before the lock once more, and only once.

@@ -13,7 +13,7 @@ use oxiflipper_protocol::oxi::{
     JobFound, ProblemCode, Request, ScreenContent, ScreenSays, SignalSend, SignalSendResult,
 };
 use oxiflipper_signal::{Decoder as _, Level, Pulse, Repeat};
-use oxiflipper_ui::{App as _, By, Ending, Language, OPEN, Order, Permit, Rooms, Told, Work as _};
+use oxiflipper_ui::{App as _, By, Ending, Language, OPEN, Order, Permit, Rooms, SdCard, Told, Work as _};
 
 mod device;
 
@@ -596,10 +596,26 @@ fn back_stops_a_program_however_long_its_work_goes_on() {
             assert_eq!(port.device.screen(), "quick", "{name}");
             port.press(&[Key::Back]);
         }
-        assert_eq!(port.device.screen(), "home.dolphin", "{name}");
+        // What sent says how often it did, for a while. That goes away behind the panel.
+        let says_so = matches!(work, Work::Sends) && length != HOLD;
+        let left = if says_so { "infrared.sent" } else { "home.dolphin" };
+        assert_eq!(port.device.screen(), left, "{name}");
         port.wait(10_000);
+        assert_eq!(port.device.screen(), "home.dolphin", "{name}");
         assert!(port.ask(TV, "Power").is_ok(), "{name}");
     }
+}
+
+#[test]
+fn back_says_how_often_it_was_sent() {
+    let mut port = Port::new();
+    port.world.is_slow = true;
+    let number = port.ask(TV, "Power").expect("nothing goes on");
+    port.device.shell.tell(number, Told::Progress { done: 1, total: 2 });
+    port.press(&[Key::Back]);
+    assert!(port.read().contains("Sent once"), "{}", port.read());
+    let sent = JobFound::SignalSend(SignalSendResult { sent: 1 });
+    assert_eq!(port.device.shell.found(), sent);
 }
 
 /// A program was over it, and the work of the person began again since. It is still theirs, so Back leaves at once.
@@ -832,7 +848,7 @@ fn no_screen_says_that_it_goes_on_when_nothing_does() {
     assert!(port.ask(TV, "Power").is_ok());
     port.world.ends_with = Some(Ending::Stopped);
     port.run();
-    assert_eq!((port.device.screen().as_str(), says(&mut port)), ("infrared.learned", ScreenSays::Nothing));
+    assert_eq!((port.device.screen().as_str(), says(&mut port)), ("infrared.sent", ScreenSays::Nothing));
 
     // A program stops each job by its number, and only that one.
     for is_listening in [true, false] {
@@ -845,7 +861,8 @@ fn no_screen_says_that_it_goes_on_when_nothing_does() {
         let number = port.world.jobs;
         assert!(!port.device.shell.stop(number - 1) && !port.device.shell.stop(number + 1));
         assert!(port.device.shell.stop(number) && !port.device.shell.wants(number));
-        assert_eq!((port.device.screen().as_str(), says(&mut port)), ("infrared.learned", ScreenSays::Nothing));
+        let left = if is_listening { "infrared.learned" } else { "infrared.sent" };
+        assert_eq!((port.device.screen().as_str(), says(&mut port)), (left, ScreenSays::Nothing));
         port.run();
         assert!(port.world.going.is_none() && !port.device.shell.stop(number));
     }
@@ -939,12 +956,20 @@ fn an_area_gets_the_file_that_the_person_picks_in_another_one() {
     port.press(&[Key::Back]);
     assert_eq!(port.device.screen(), "infrared");
 
-    // There is nothing to pick from.
-    let mut port = Port::new();
-    port.world.has_card = false;
-    assert_eq!(pick(&mut port), "files.pick.problem");
-    port.press(&[Key::Back]);
-    assert_eq!(port.device.screen(), "infrared");
+    // There is nothing to pick from, until a card comes.
+    for is_put_in in [false, true] {
+        let mut port = Port::new();
+        port.world.has_card = false;
+        assert_eq!(pick(&mut port), "sdcard.missing");
+        if is_put_in {
+            port.world.has_card = true;
+            port.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
+            port.wait(1000);
+            assert_eq!(port.device.screen(), "files.pick");
+        }
+        port.press(&[Key::Back]);
+        assert_eq!(port.device.screen(), "infrared");
+    }
 }
 
 #[test]

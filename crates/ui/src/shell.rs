@@ -769,7 +769,10 @@ impl<A: App> Shell<A> {
     fn is_there(&self, work: &A::Work) -> bool {
         // Back on what came over it, or on what it asks itself, is a no and does not stop it.
         let is_stopping = self.is_stopping() && self.nature().says != Says::Asking;
-        !self.is_covered() && !self.is_locked() && !is_stopping && self.app.work().is_some_and(|now| is_same(work, &now))
+        !self.is_covered()
+            && !self.is_locked()
+            && !is_stopping
+            && self.app.work().is_some_and(|now| is_same(work, &now))
     }
 
     /// Whether this work of the screen that is on was given, and is not over.
@@ -812,7 +815,8 @@ impl<A: App> Shell<A> {
         // key, or by itself when it needs none.
         let is_mark = is_command && !self.app.nature().is_at_work();
         let is_another = self.pending.is_some() || !is_heard && !needs_permit(&work);
-        let is_here = |shell: &Self| shell.app.place() == place && shell.app.work().is_some_and(|now| is_same(&work, &now));
+        let is_here =
+            |shell: &Self| shell.app.place() == place && shell.app.work().is_some_and(|now| is_same(&work, &now));
         if is_over && !is_mark && !is_another && is_here(self) && self.is_wanted(&work) {
             self.go_on_with(A::stop);
             debug_assert!(!is_here(self), "its `stop` leaves the work there");
@@ -1277,7 +1281,7 @@ impl<A: App> Shell<A> {
             self.asked(by, &before, change);
             self.follow_touch(change, sends);
             self.tapped = (is_tap && change == Change::Stay).then_some(self.now);
-            let was_there = change == Change::Returned 
+            let was_there = change == Change::Returned
                 || before.work.as_ref().zip(self.app.work()).is_some_and(|(before, now)| is_same(before, &now));
             let is_sending = self.nature().says == Says::SendingWhileHeld;
             let is_command = sends && (change == Change::Sent || is_sending);

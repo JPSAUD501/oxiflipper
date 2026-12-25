@@ -6,7 +6,7 @@ use std::{env, error::Error, fs, path::Path};
 
 use oxiflipper_catalog::System;
 use oxiflipper_design::{Fit, HOLD, Key, Turn};
-use oxiflipper_ui::{Language, Settings, Shell};
+use oxiflipper_ui::{Beside, Language, SdCard, Settings, Shell};
 
 mod apps;
 mod brand;
@@ -71,6 +71,18 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
             quick.tick(HOLD);
             quick.up(Key::Back, HOLD);
             save(quick, Some("shell"), "")?;
+            let on = || {
+                let mut shell = shell(System::default());
+                shell.was_on(Beside::Beacon);
+                shell.sd_card(SdCard::Missing);
+                shell
+            };
+            save(on(), Some("shell"), "while-others-find-it")?;
+            let mut quick = on();
+            quick.down(Key::Back, 0);
+            quick.tick(HOLD);
+            quick.up(Key::Back, HOLD);
+            save(quick, Some("shell"), "while-others-find-it")?;
             let mut lock = shell(System::default());
             lock.lock();
             save(lock, Some("shell"), "")?;
