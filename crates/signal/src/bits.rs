@@ -1,24 +1,58 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Fields that do not start or end where a byte does. The first bit is the highest one of the first byte.
+//!
+//! They are read and written in a hundred places, and a copy of the loop in each of them takes more flash than all else
+//! that is done there. So these are never inlined.
 
 /// Up to 64 bits from a place on, as a number. Bits past the end are zero.
+#[inline(never)]
 pub fn read(bytes: &[u8], from: usize, count: u32) -> u64 {
-    (from..).take(count as usize).fold(0, |number, at| {
-        let byte = bytes.get(at / 8).copied().unwrap_or(0);
-        number << 1 | u64::from(byte >> (7 - at % 8) & 1)
+    pieces(from, count).fold(0, |number, piece| {
+        let byte = bytes.get(piece.index).copied().unwrap_or(0);
+        number << piece.count | u64::from(byte >> piece.below & piece.mask())
     })
 }
 
 /// Puts the lowest bits of a number from a place on, the highest of them first. Bits past the end are lost.
+#[inline(never)]
 pub fn write(bytes: &mut [u8], from: usize, count: u32, number: u64) {
-    for (at, shift) in (from..).zip((0..count).rev()) {
-        if let Some(byte) = bytes.get_mut(at / 8) {
-            let mask = 0x80 >> (at % 8);
-            let is_set = number.checked_shr(shift).is_some_and(|rest| rest & 1 == 1);
-            *byte = if is_set { *byte | mask } else { *byte & !mask };
+    for piece in pieces(from, count) {
+        if let Some(byte) = bytes.get_mut(piece.index) {
+            let part = number.checked_shr(piece.rest).unwrap_or(0) as u8 & piece.mask();
+            *byte = *byte & !(piece.mask() << piece.below) | part << piece.below;
         }
     }
+}
+
+/// The bits of a field that are in the same byte.
+struct Piece {
+    index: usize,
+    count: u32,
+    /// How many bits of the byte come after them.
+    below: u32,
+    /// How many bits of the field come after them.
+    rest: u32,
+}
+
+impl Piece {
+    fn mask(&self) -> u8 {
+        u8::MAX >> (8 - self.count)
+    }
+}
+
+fn pieces(from: usize, count: u32) -> impl Iterator<Item = Piece> {
+    let (mut index, mut start, mut rest) = (from / 8, from as u32 % 8, count);
+    core::iter::from_fn(move || {
+        if rest == 0 {
+            return None;
+        }
+        let count = rest.min(8 - start);
+        rest -= count;
+        let piece = Piece { index, count, below: 8 - start - count, rest };
+        (index, start) = (index + 1, 0);
+        Some(piece)
+    })
 }
 
 /// The lowest bits of a number in the opposite order, for a code that sends the other end first.
