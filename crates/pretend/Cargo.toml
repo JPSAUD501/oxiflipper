@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-design.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-signal.workspace = true

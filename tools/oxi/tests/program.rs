@@ -29,6 +29,28 @@ fn json_of(bench: &Bench, arguments: &[&str]) -> (Option<i32>, Value) {
 }
 
 #[test]
+fn the_flipper_gets_the_keys_without_the_secret_part() {
+    let (bench, _) = Bench::paired("find", false);
+    let folder = bench.home.join("folder");
+    fs::create_dir(&folder).expect("there is room");
+    let made = Command::new(env!("CARGO_BIN_EXE_oxi"))
+        .env("OXI_HOME", &bench.home)
+        .env("OXI_DEVICE", bench.flipper.address().to_string())
+        .current_dir(&folder)
+        .args(["--json", "find", "keys", "--name", "bag", "--rotate", "2", "--to-flipper"])
+        .output()
+        .expect("it runs");
+    let said: Value = serde_json::from_slice(&made.stdout).unwrap_or_else(|error| panic!("{error}: {made:?}"));
+    let path = |part: &str| said["keys"][0][part].as_str().expect("where it is").to_owned();
+    let private = fs::read_to_string(folder.join(path("private"))).expect("it is here");
+    let (_, there) = json_of(&bench, &["files", "read", &path("public")]);
+    let public = there["text"].as_str().expect("it is text");
+    assert_eq!(public.lines().filter(|line| line.starts_with("Public key: ")).count(), 2);
+    let without: Vec<_> = private.lines().filter(|line| !line.starts_with("Private")).collect();
+    assert_eq!(public.lines().collect::<Vec<_>>(), without);
+}
+
+#[test]
 fn a_script_knows_how_it_ended() {
     let bench = Bench::new("script", true);
     let list = ["files", "list", "/ext/infrared"];

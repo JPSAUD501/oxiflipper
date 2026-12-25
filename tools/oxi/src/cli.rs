@@ -19,7 +19,7 @@ use oxiflipper_client::{
 use serde_json::{Map, Value, json};
 
 use crate::{
-    mcp,
+    find as finder, mcp,
     picture::Picture,
     simulate::{Act, Clock, Simulator, WORDS},
     text,
@@ -120,11 +120,18 @@ pub fn command() -> Command {
         );
     for group in groups() {
         let of_group = operations().iter().filter(|known| is_generated(known) && group_of(known) == group);
-        let is_planned = of_group.clone().all(|known| known.is_planned);
+        // What this computer does by itself, or out of several operations.
+        let by_hand = match group {
+            "files" => vec![get(), put()],
+            "find" => vec![finder::keys()],
+            _ => Vec::new(),
+        };
+        let is_planned = by_hand.is_empty() && of_group.clone().all(|known| known.is_planned);
         let command = match of_group.clone().next() {
             Some(alone) if !alone.name.contains('.') => command_of(alone, group),
             _ => {
                 let inner = of_group.map(|known| command_of(known, known.name.split('.').nth(1).unwrap_or(known.name)));
+                let inner = inner.chain(by_hand);
                 let names = inner.clone().filter(|command| !command.is_hide_set());
                 let names: Vec<_> = names.map(|command| command.get_name().to_owned()).collect();
                 let mut command = Command::new(group)
@@ -132,9 +139,6 @@ pub fn command() -> Command {
                     .subcommand_required(true)
                     .arg_required_else_help(true)
                     .subcommands(inner);
-                if group == "files" {
-                    command = command.subcommands([get(), put()]);
-                }
                 if group == "screen" {
                     let save = Arg::new("save")
                         .long("save")
@@ -311,6 +315,10 @@ fn obey(matches: &ArgMatches, is_json: bool) -> Result<Option<Code>, Error> {
         ("udev", _) => print(UDEV.trim_end()),
         ("files", Some(("get", typed))) => copy_here(&device()?, typed, is_json)?,
         ("files", Some(("put", typed))) => copy_there(&device()?, typed, is_json)?,
+        ("find", Some(("keys", typed))) => {
+            let (made, text) = finder::make(typed, device)?;
+            say(&made, is_json, &text);
+        }
         (_, action) => {
             let (name, typed) = match action {
                 Some((action, typed)) => (format!("{group}.{action}"), typed),

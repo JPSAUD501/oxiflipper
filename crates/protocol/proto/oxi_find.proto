@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// The Flipper as a lost key that phones find: it sends what a finder tag of Apple, Samsung or Tile sends. The beacon has
+// no end of its own, so it is no job. How often and how strong it sends, and whether the address shows, are settings:
+// "find.every", "find.strength" and "find.show_address".
+syntax = "proto3";
+package oxi;
+
+import "oxi_options.proto";
+
+// Says whether this Flipper can be found, and what it sends for that.
+message FindRead {
+  option (operation) = {effect: READS, is_planned: true};
+}
+
+// Turns on the beacon that makes this Flipper easy to find. It is only on for as long as this program is connected and the
+// device is not locked. To leave it on, the person presses OK on the device. When the beacon of the person is on already,
+// nothing changes. Without a finder tag it is INVALID: put one in with "find.save".
+message FindStart {
+  option (operation) = {effect: SENDS, tool: SEND, is_planned: true};
+}
+
+// Turns off the beacon that makes this Flipper easy to find, also when the person turned it on.
+message FindStop {
+  option (operation) = {effect: CHANGES, tool: STOP, is_planned: true};
+}
+
+// Puts in a finder tag, in the place of the one that is there. It turns nothing on. One of three: `path`; or `address`
+// and `data`; or `key`. The private key of a tag is never needed: do not send it.
+message FindSave {
+  option (operation) = {effect: REPLACES, tool: FILES_REPLACE, is_planned: true};
+  // A ".keys" file, also with several keys, or a ".txt" of nRF Connect.
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+  // The six bytes, in the order in which a phone shows them.
+  bytes address = 2 [(size) = {bytes: 6}];
+  // What the tag sends: 21 bytes for Tile, and 31 for the others.
+  bytes data = 3 [(size) = {bytes: 31}];
+  // Only counts when the data does not say it.
+  FindNetwork network = 4;
+  // The public key of a tag of Apple, in Base64.
+  string key = 5 [(size) = {bytes: 40}];
+}
+
+enum FindNetwork {
+  NOT_SAID = 0;
+  APPLE = 1;
+  SAMSUNG = 2;
+  TILE = 3;
+}
+
+message FindState {
+  enum Owner {
+    // The beacon is off.
+    NOBODY = 0;
+    // It stays on, also after a restart, until it is turned off.
+    PERSON = 1;
+    // `program` has it.
+    AGENT = 2;
+  }
+  enum Silence {
+    // Nothing is in the way.
+    NOTHING = 0;
+    // The Bluetooth firmware is missing.
+    NO_BLUETOOTH = 1;
+    // The one that is there cannot do it.
+    CANNOT = 2;
+    // An app has the signal, and the beacon goes on after it.
+    IN_USE = 3;
+  }
+  enum Battery {
+    UNSAID = 0;
+    FULL = 1;
+    MEDIUM = 2;
+    LOW = 3;
+    CRITICAL = 4;
+  }
+  bool has_tag = 1;
+  Owner owner = 2;
+  string program = 3 [(size) = {bytes: 32}];
+  // Why nothing goes out, although it is on or would be.
+  Silence silence = 4;
+  FindNetwork network = 5;
+  // The one that goes out now. Whoever reads it can follow the person.
+  bytes address = 6 [(size) = {bytes: 6}];
+  // What the tag says of the battery. Only one of Apple does.
+  Battery battery = 7;
+  // How many it goes through, 15 minutes each.
+  uint32 keys = 8;
+  // Only in the answer of "find.save": the file with the tag that was there before.
+  string old = 9 [(size) = {bytes: 255}];
+}

@@ -17,6 +17,7 @@
 #![forbid(unsafe_code)]
 
 mod asking;
+mod beacon;
 mod card;
 mod clock;
 mod ear;
@@ -31,6 +32,7 @@ mod stop;
 mod waker;
 
 pub use asking::Asking;
+pub use beacon::{Beacons, LastingYes, Silent};
 pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Saving, Slot, serve};
 pub use clock::Clock;
 pub use ear::{Ear, Heard, Listening};

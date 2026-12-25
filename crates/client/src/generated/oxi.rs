@@ -499,209 +499,6 @@ pub struct ConnectionForget {
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ConnectionForgetResult {}
-/// Says what the login key does right now: whether a computer is there, which site waits for the person and what is wrong
-/// with the key. Only the person says yes to a site, with a key of the Flipper.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct LoginRead {}
-/// Opens the login key on the Flipper, so that a computer at its cable finds it. It does not take the cable from a program
-/// that uses it, and says yes to no site: tell the person to look at the Flipper when a site asks.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct LoginOpen {}
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct LoginResult {
-    #[prost(enumeration = "login_result::State", tag = "1")]
-    pub state: i32,
-    #[prost(enumeration = "login_result::Trouble", tag = "2")]
-    pub trouble: i32,
-    #[prost(enumeration = "login_result::Wants", tag = "3")]
-    pub wants: i32,
-    /// Who asks: the address of the site, or "ssh", or a number that is always the same for a site that the Flipper does
-    /// not know.
-    #[prost(string, tag = "4")]
-    pub site: ::prost::alloc::string::String,
-    /// How long the question is there.
-    #[prost(uint32, tag = "5")]
-    pub asked_ago_ms: u32,
-    /// How often the key logged in until now.
-    #[prost(uint32, tag = "6")]
-    pub logins: u32,
-    #[prost(enumeration = "login_result::Certificate", tag = "7")]
-    pub certificate: i32,
-    /// The last day that the certificate on the card is good for: 2031-12-12.
-    #[prost(string, tag = "8")]
-    pub certificate_until: ::prost::alloc::string::String,
-}
-/// Nested message and enum types in `LoginResult`.
-pub mod login_result {
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-    #[repr(i32)]
-    pub enum State {
-        /// The login key is not open, so no computer finds it.
-        Closed = 0,
-        Opening = 1,
-        /// It waits for a computer.
-        NoComputer = 2,
-        /// A computer is there, and nobody asks.
-        Ready = 3,
-        /// A site waits for the person, who has to press OK on the Flipper.
-        Asks = 4,
-        /// Something else uses the cable, and only the person can take it.
-        InUse = 5,
-        /// The person has to make a key first, on the Flipper.
-        NoKey = 6,
-        /// The key cannot be used. `trouble` says why.
-        Broken = 7,
-    }
-    impl State {
-        /// String value of the enum field names used in the ProtoBuf definition.
-        ///
-        /// The values are not transformed in any way and thus are considered stable
-        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-        pub fn as_str_name(&self) -> &'static str {
-            match self {
-                Self::Closed => "CLOSED",
-                Self::Opening => "OPENING",
-                Self::NoComputer => "NO_COMPUTER",
-                Self::Ready => "READY",
-                Self::Asks => "ASKS",
-                Self::InUse => "IN_USE",
-                Self::NoKey => "NO_KEY",
-                Self::Broken => "BROKEN",
-            }
-        }
-        /// Creates an enum from field names used in the ProtoBuf definition.
-        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-            match value {
-                "CLOSED" => Some(Self::Closed),
-                "OPENING" => Some(Self::Opening),
-                "NO_COMPUTER" => Some(Self::NoComputer),
-                "READY" => Some(Self::Ready),
-                "ASKS" => Some(Self::Asks),
-                "IN_USE" => Some(Self::InUse),
-                "NO_KEY" => Some(Self::NoKey),
-                "BROKEN" => Some(Self::Broken),
-                _ => None,
-            }
-        }
-    }
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-    #[repr(i32)]
-    pub enum Trouble {
-        None = 0,
-        /// The file of the key is damaged.
-        Damaged = 1,
-        /// Another Flipper made this key, and it only works there.
-        OtherFlipper = 2,
-        /// It signed as often as it can.
-        UsedUp = 3,
-        /// The chip gave an error.
-        Chip = 4,
-        NoCard = 5,
-        CardNotRead = 6,
-        CardFull = 7,
-        /// Nothing can be saved on the card.
-        CardLocked = 8,
-    }
-    impl Trouble {
-        /// String value of the enum field names used in the ProtoBuf definition.
-        ///
-        /// The values are not transformed in any way and thus are considered stable
-        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-        pub fn as_str_name(&self) -> &'static str {
-            match self {
-                Self::None => "NONE",
-                Self::Damaged => "DAMAGED",
-                Self::OtherFlipper => "OTHER_FLIPPER",
-                Self::UsedUp => "USED_UP",
-                Self::Chip => "CHIP",
-                Self::NoCard => "NO_CARD",
-                Self::CardNotRead => "CARD_NOT_READ",
-                Self::CardFull => "CARD_FULL",
-                Self::CardLocked => "CARD_LOCKED",
-            }
-        }
-        /// Creates an enum from field names used in the ProtoBuf definition.
-        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-            match value {
-                "NONE" => Some(Self::None),
-                "DAMAGED" => Some(Self::Damaged),
-                "OTHER_FLIPPER" => Some(Self::OtherFlipper),
-                "USED_UP" => Some(Self::UsedUp),
-                "CHIP" => Some(Self::Chip),
-                "NO_CARD" => Some(Self::NoCard),
-                "CARD_NOT_READ" => Some(Self::CardNotRead),
-                "CARD_FULL" => Some(Self::CardFull),
-                "CARD_LOCKED" => Some(Self::CardLocked),
-                _ => None,
-            }
-        }
-    }
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-    #[repr(i32)]
-    pub enum Wants {
-        Nothing = 0,
-        ToLogIn = 1,
-        ToAddThisKey = 2,
-        /// Only a press of OK, with nothing for a site.
-        ATouch = 3,
-    }
-    impl Wants {
-        /// String value of the enum field names used in the ProtoBuf definition.
-        ///
-        /// The values are not transformed in any way and thus are considered stable
-        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-        pub fn as_str_name(&self) -> &'static str {
-            match self {
-                Self::Nothing => "NOTHING",
-                Self::ToLogIn => "TO_LOG_IN",
-                Self::ToAddThisKey => "TO_ADD_THIS_KEY",
-                Self::ATouch => "A_TOUCH",
-            }
-        }
-        /// Creates an enum from field names used in the ProtoBuf definition.
-        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-            match value {
-                "NOTHING" => Some(Self::Nothing),
-                "TO_LOG_IN" => Some(Self::ToLogIn),
-                "TO_ADD_THIS_KEY" => Some(Self::ToAddThisKey),
-                "A_TOUCH" => Some(Self::ATouch),
-                _ => None,
-            }
-        }
-    }
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
-    #[repr(i32)]
-    pub enum Certificate {
-        /// Made by this Flipper, a new one for each site.
-        Own = 0,
-        /// The one on the card.
-        FromCard = 1,
-        /// The one on the card does not open, so it is as with OWN.
-        FromCardBroken = 2,
-    }
-    impl Certificate {
-        /// String value of the enum field names used in the ProtoBuf definition.
-        ///
-        /// The values are not transformed in any way and thus are considered stable
-        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
-        pub fn as_str_name(&self) -> &'static str {
-            match self {
-                Self::Own => "OWN",
-                Self::FromCard => "FROM_CARD",
-                Self::FromCardBroken => "FROM_CARD_BROKEN",
-            }
-        }
-        /// Creates an enum from field names used in the ProtoBuf definition.
-        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
-            match value {
-                "OWN" => Some(Self::Own),
-                "FROM_CARD" => Some(Self::FromCard),
-                "FROM_CARD_BROKEN" => Some(Self::FromCardBroken),
-                _ => None,
-            }
-        }
-    }
-}
 /// Lists the settings of the device and of its areas, a few at a time.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SettingsList {
@@ -1046,6 +843,404 @@ impl SettingCounts {
             "NEXT_CONNECTION" => Some(Self::NextConnection),
             "NEXT_START" => Some(Self::NextStart),
             _ => None,
+        }
+    }
+}
+/// Says whether this Flipper can be found, and what it sends for that.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FindRead {}
+/// Turns on the beacon that makes this Flipper easy to find. It is only on for as long as this program is connected and the
+/// device is not locked. To leave it on, the person presses OK on the device. When the beacon of the person is on already,
+/// nothing changes. Without a finder tag it is INVALID: put one in with "find.save".
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FindStart {}
+/// Turns off the beacon that makes this Flipper easy to find, also when the person turned it on.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FindStop {}
+/// Puts in a finder tag, in the place of the one that is there. It turns nothing on. One of three: `path`; or `address`
+/// and `data`; or `key`. The private key of a tag is never needed: do not send it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FindSave {
+    /// A ".keys" file, also with several keys, or a ".txt" of nRF Connect.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// The six bytes, in the order in which a phone shows them.
+    #[prost(bytes = "vec", tag = "2")]
+    pub address: ::prost::alloc::vec::Vec<u8>,
+    /// What the tag sends: 21 bytes for Tile, and 31 for the others.
+    #[prost(bytes = "vec", tag = "3")]
+    pub data: ::prost::alloc::vec::Vec<u8>,
+    /// Only counts when the data does not say it.
+    #[prost(enumeration = "FindNetwork", tag = "4")]
+    pub network: i32,
+    /// The public key of a tag of Apple, in Base64.
+    #[prost(string, tag = "5")]
+    pub key: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FindState {
+    #[prost(bool, tag = "1")]
+    pub has_tag: bool,
+    #[prost(enumeration = "find_state::Owner", tag = "2")]
+    pub owner: i32,
+    #[prost(string, tag = "3")]
+    pub program: ::prost::alloc::string::String,
+    /// Why nothing goes out, although it is on or would be.
+    #[prost(enumeration = "find_state::Silence", tag = "4")]
+    pub silence: i32,
+    #[prost(enumeration = "FindNetwork", tag = "5")]
+    pub network: i32,
+    /// The one that goes out now. Whoever reads it can follow the person.
+    #[prost(bytes = "vec", tag = "6")]
+    pub address: ::prost::alloc::vec::Vec<u8>,
+    /// What the tag says of the battery. Only one of Apple does.
+    #[prost(enumeration = "find_state::Battery", tag = "7")]
+    pub battery: i32,
+    /// How many it goes through, 15 minutes each.
+    #[prost(uint32, tag = "8")]
+    pub keys: u32,
+    /// Only in the answer of "find.save": the file with the tag that was there before.
+    #[prost(string, tag = "9")]
+    pub old: ::prost::alloc::string::String,
+}
+/// Nested message and enum types in `FindState`.
+pub mod find_state {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Owner {
+        /// The beacon is off.
+        Nobody = 0,
+        /// It stays on, also after a restart, until it is turned off.
+        Person = 1,
+        /// `program` has it.
+        Agent = 2,
+    }
+    impl Owner {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Nobody => "NOBODY",
+                Self::Person => "PERSON",
+                Self::Agent => "AGENT",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NOBODY" => Some(Self::Nobody),
+                "PERSON" => Some(Self::Person),
+                "AGENT" => Some(Self::Agent),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Silence {
+        /// Nothing is in the way.
+        Nothing = 0,
+        /// The Bluetooth firmware is missing.
+        NoBluetooth = 1,
+        /// The one that is there cannot do it.
+        Cannot = 2,
+        /// An app has the signal, and the beacon goes on after it.
+        InUse = 3,
+    }
+    impl Silence {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Nothing => "NOTHING",
+                Self::NoBluetooth => "NO_BLUETOOTH",
+                Self::Cannot => "CANNOT",
+                Self::InUse => "IN_USE",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NOTHING" => Some(Self::Nothing),
+                "NO_BLUETOOTH" => Some(Self::NoBluetooth),
+                "CANNOT" => Some(Self::Cannot),
+                "IN_USE" => Some(Self::InUse),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Battery {
+        Unsaid = 0,
+        Full = 1,
+        Medium = 2,
+        Low = 3,
+        Critical = 4,
+    }
+    impl Battery {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Unsaid => "UNSAID",
+                Self::Full => "FULL",
+                Self::Medium => "MEDIUM",
+                Self::Low => "LOW",
+                Self::Critical => "CRITICAL",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "UNSAID" => Some(Self::Unsaid),
+                "FULL" => Some(Self::Full),
+                "MEDIUM" => Some(Self::Medium),
+                "LOW" => Some(Self::Low),
+                "CRITICAL" => Some(Self::Critical),
+                _ => None,
+            }
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum FindNetwork {
+    NotSaid = 0,
+    Apple = 1,
+    Samsung = 2,
+    Tile = 3,
+}
+impl FindNetwork {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::NotSaid => "NOT_SAID",
+            Self::Apple => "APPLE",
+            Self::Samsung => "SAMSUNG",
+            Self::Tile => "TILE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "NOT_SAID" => Some(Self::NotSaid),
+            "APPLE" => Some(Self::Apple),
+            "SAMSUNG" => Some(Self::Samsung),
+            "TILE" => Some(Self::Tile),
+            _ => None,
+        }
+    }
+}
+/// Says what the login key does right now: whether a computer is there, which site waits for the person and what is wrong
+/// with the key. Only the person says yes to a site, with a key of the Flipper.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LoginRead {}
+/// Opens the login key on the Flipper, so that a computer at its cable finds it. It does not take the cable from a program
+/// that uses it, and says yes to no site: tell the person to look at the Flipper when a site asks.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LoginOpen {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LoginResult {
+    #[prost(enumeration = "login_result::State", tag = "1")]
+    pub state: i32,
+    #[prost(enumeration = "login_result::Trouble", tag = "2")]
+    pub trouble: i32,
+    #[prost(enumeration = "login_result::Wants", tag = "3")]
+    pub wants: i32,
+    /// Who asks: the address of the site, or "ssh", or a number that is always the same for a site that the Flipper does
+    /// not know.
+    #[prost(string, tag = "4")]
+    pub site: ::prost::alloc::string::String,
+    /// How long the question is there.
+    #[prost(uint32, tag = "5")]
+    pub asked_ago_ms: u32,
+    /// How often the key logged in until now.
+    #[prost(uint32, tag = "6")]
+    pub logins: u32,
+    #[prost(enumeration = "login_result::Certificate", tag = "7")]
+    pub certificate: i32,
+    /// The last day that the certificate on the card is good for: 2031-12-12.
+    #[prost(string, tag = "8")]
+    pub certificate_until: ::prost::alloc::string::String,
+}
+/// Nested message and enum types in `LoginResult`.
+pub mod login_result {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum State {
+        /// The login key is not open, so no computer finds it.
+        Closed = 0,
+        Opening = 1,
+        /// It waits for a computer.
+        NoComputer = 2,
+        /// A computer is there, and nobody asks.
+        Ready = 3,
+        /// A site waits for the person, who has to press OK on the Flipper.
+        Asks = 4,
+        /// Something else uses the cable, and only the person can take it.
+        InUse = 5,
+        /// The person has to make a key first, on the Flipper.
+        NoKey = 6,
+        /// The key cannot be used. `trouble` says why.
+        Broken = 7,
+    }
+    impl State {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Closed => "CLOSED",
+                Self::Opening => "OPENING",
+                Self::NoComputer => "NO_COMPUTER",
+                Self::Ready => "READY",
+                Self::Asks => "ASKS",
+                Self::InUse => "IN_USE",
+                Self::NoKey => "NO_KEY",
+                Self::Broken => "BROKEN",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "CLOSED" => Some(Self::Closed),
+                "OPENING" => Some(Self::Opening),
+                "NO_COMPUTER" => Some(Self::NoComputer),
+                "READY" => Some(Self::Ready),
+                "ASKS" => Some(Self::Asks),
+                "IN_USE" => Some(Self::InUse),
+                "NO_KEY" => Some(Self::NoKey),
+                "BROKEN" => Some(Self::Broken),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Trouble {
+        None = 0,
+        /// The file of the key is damaged.
+        Damaged = 1,
+        /// Another Flipper made this key, and it only works there.
+        OtherFlipper = 2,
+        /// It signed as often as it can.
+        UsedUp = 3,
+        /// The chip gave an error.
+        Chip = 4,
+        NoCard = 5,
+        CardNotRead = 6,
+        CardFull = 7,
+        /// Nothing can be saved on the card.
+        CardLocked = 8,
+    }
+    impl Trouble {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::None => "NONE",
+                Self::Damaged => "DAMAGED",
+                Self::OtherFlipper => "OTHER_FLIPPER",
+                Self::UsedUp => "USED_UP",
+                Self::Chip => "CHIP",
+                Self::NoCard => "NO_CARD",
+                Self::CardNotRead => "CARD_NOT_READ",
+                Self::CardFull => "CARD_FULL",
+                Self::CardLocked => "CARD_LOCKED",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NONE" => Some(Self::None),
+                "DAMAGED" => Some(Self::Damaged),
+                "OTHER_FLIPPER" => Some(Self::OtherFlipper),
+                "USED_UP" => Some(Self::UsedUp),
+                "CHIP" => Some(Self::Chip),
+                "NO_CARD" => Some(Self::NoCard),
+                "CARD_NOT_READ" => Some(Self::CardNotRead),
+                "CARD_FULL" => Some(Self::CardFull),
+                "CARD_LOCKED" => Some(Self::CardLocked),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Wants {
+        Nothing = 0,
+        ToLogIn = 1,
+        ToAddThisKey = 2,
+        /// Only a press of OK, with nothing for a site.
+        ATouch = 3,
+    }
+    impl Wants {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Nothing => "NOTHING",
+                Self::ToLogIn => "TO_LOG_IN",
+                Self::ToAddThisKey => "TO_ADD_THIS_KEY",
+                Self::ATouch => "A_TOUCH",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NOTHING" => Some(Self::Nothing),
+                "TO_LOG_IN" => Some(Self::ToLogIn),
+                "TO_ADD_THIS_KEY" => Some(Self::ToAddThisKey),
+                "A_TOUCH" => Some(Self::ATouch),
+                _ => None,
+            }
+        }
+    }
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Certificate {
+        /// Made by this Flipper, a new one for each site.
+        Own = 0,
+        /// The one on the card.
+        FromCard = 1,
+        /// The one on the card does not open, so it is as with OWN.
+        FromCardBroken = 2,
+    }
+    impl Certificate {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Own => "OWN",
+                Self::FromCard => "FROM_CARD",
+                Self::FromCardBroken => "FROM_CARD_BROKEN",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "OWN" => Some(Self::Own),
+                "FROM_CARD" => Some(Self::FromCard),
+                "FROM_CARD_BROKEN" => Some(Self::FromCardBroken),
+                _ => None,
+            }
         }
     }
 }
@@ -1670,7 +1865,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 60, 61, 62, 80, 81, 82, 160, 161, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 120, 121, 122, 123, 124, 125, 126, 127"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -1720,6 +1915,30 @@ pub mod request {
         ConnectionLeave(super::ConnectionLeave),
         #[prost(message, tag = "82")]
         ConnectionForget(super::ConnectionForget),
+        #[prost(message, tag = "120")]
+        UpdateList(super::UpdateList),
+        #[prost(message, tag = "121")]
+        UpdateCheck(super::UpdateCheck),
+        #[prost(message, tag = "122")]
+        UpdateInstall(super::UpdateInstall),
+        #[prost(message, tag = "123")]
+        UpdateRepair(super::UpdateRepair),
+        #[prost(message, tag = "124")]
+        UpdateLast(super::UpdateLast),
+        #[prost(message, tag = "125")]
+        SettingsSave(super::SettingsSave),
+        #[prost(message, tag = "126")]
+        SettingsRestore(super::SettingsRestore),
+        #[prost(message, tag = "127")]
+        DeviceRecovery(super::DeviceRecovery),
+        #[prost(message, tag = "140")]
+        FindRead(super::FindRead),
+        #[prost(message, tag = "141")]
+        FindStart(super::FindStart),
+        #[prost(message, tag = "142")]
+        FindStop(super::FindStop),
+        #[prost(message, tag = "143")]
+        FindSave(super::FindSave),
         #[prost(message, tag = "160")]
         LoginRead(super::LoginRead),
         #[prost(message, tag = "161")]
@@ -1754,22 +1973,6 @@ pub mod request {
         DeviceReset(super::DeviceReset),
         #[prost(message, tag = "274")]
         DeviceWipe(super::DeviceWipe),
-        #[prost(message, tag = "120")]
-        UpdateList(super::UpdateList),
-        #[prost(message, tag = "121")]
-        UpdateCheck(super::UpdateCheck),
-        #[prost(message, tag = "122")]
-        UpdateInstall(super::UpdateInstall),
-        #[prost(message, tag = "123")]
-        UpdateRepair(super::UpdateRepair),
-        #[prost(message, tag = "124")]
-        UpdateLast(super::UpdateLast),
-        #[prost(message, tag = "125")]
-        SettingsSave(super::SettingsSave),
-        #[prost(message, tag = "126")]
-        SettingsRestore(super::SettingsRestore),
-        #[prost(message, tag = "127")]
-        DeviceRecovery(super::DeviceRecovery),
     }
 }
 /// An answer has the name and the number of its request. A request that starts a job is answered with `job`.
@@ -1777,7 +1980,7 @@ pub mod request {
 pub struct Reply {
     #[prost(
         oneof = "reply::Result",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 80, 81, 160, 161, 260, 261, 262, 263, 264, 265, 266, 267, 100, 101"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 80, 81, 140, 141, 142, 143, 160, 161, 260, 261, 262, 263, 264, 265, 266, 267, 100, 101"
     )]
     pub result: ::core::option::Option<reply::Result>,
 }
@@ -1813,6 +2016,14 @@ pub mod reply {
         ConnectionList(super::ConnectionListResult),
         #[prost(message, tag = "81")]
         ConnectionLeave(super::ConnectionLeaveResult),
+        #[prost(message, tag = "140")]
+        FindRead(super::FindState),
+        #[prost(message, tag = "141")]
+        FindStart(super::FindState),
+        #[prost(message, tag = "142")]
+        FindStop(super::FindState),
+        #[prost(message, tag = "143")]
+        FindSave(super::FindState),
         #[prost(message, tag = "160")]
         LoginRead(super::LoginResult),
         #[prost(message, tag = "161")]
@@ -2129,7 +2340,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 60, 61, 62, 82, 268, 269, 270, 271, 272, 273, 274, 120, 121, 122, 123, 124, 125, 126, 127"
+            tags = "13, 14, 15, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 268, 269, 270, 271, 272, 273, 274"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -2151,20 +2362,6 @@ pub mod job {
             AppDelete(super::super::AppDeleteResult),
             #[prost(message, tag = "82")]
             ConnectionForget(super::super::ConnectionForgetResult),
-            #[prost(message, tag = "268")]
-            BatteryRead(super::super::BatteryReadResult),
-            #[prost(message, tag = "269")]
-            CardRead(super::super::CardReadResult),
-            #[prost(message, tag = "270")]
-            CardRelease(super::super::CardReleaseResult),
-            #[prost(message, tag = "271")]
-            CardUse(super::super::CardUseResult),
-            #[prost(message, tag = "272")]
-            CardMeasure(super::super::CardMeasureResult),
-            #[prost(message, tag = "273")]
-            DeviceReset(super::super::DeviceResetResult),
-            #[prost(message, tag = "274")]
-            DeviceWipe(super::super::DeviceWipeResult),
             #[prost(message, tag = "120")]
             UpdateList(super::super::UpdateListResult),
             #[prost(message, tag = "121")]
@@ -2181,6 +2378,20 @@ pub mod job {
             SettingsRestore(super::super::SettingsRestoreResult),
             #[prost(message, tag = "127")]
             DeviceRecovery(super::super::DeviceRecoveryResult),
+            #[prost(message, tag = "268")]
+            BatteryRead(super::super::BatteryReadResult),
+            #[prost(message, tag = "269")]
+            CardRead(super::super::CardReadResult),
+            #[prost(message, tag = "270")]
+            CardRelease(super::super::CardReleaseResult),
+            #[prost(message, tag = "271")]
+            CardUse(super::super::CardUseResult),
+            #[prost(message, tag = "272")]
+            CardMeasure(super::super::CardMeasureResult),
+            #[prost(message, tag = "273")]
+            DeviceReset(super::super::DeviceResetResult),
+            #[prost(message, tag = "274")]
+            DeviceWipe(super::super::DeviceWipeResult),
         }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

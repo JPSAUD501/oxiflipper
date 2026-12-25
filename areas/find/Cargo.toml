@@ -8,6 +8,13 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-findmy = { path = "../../protocols/findmy" }
+oxiflipper-ports.workspace = true
+oxiflipper-protocol.workspace = true
+oxiflipper-storage.workspace = true
 oxiflipper-ui.workspace = true
 
 [lints]

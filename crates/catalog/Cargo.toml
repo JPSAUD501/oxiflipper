@@ -39,6 +39,7 @@ oxiflipper-ui.workspace = true
 aes = "0.9"
 ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
 oxiflipper-app.workspace = true
+oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-bundle = { path = "../../tools/bundle" }
 oxiflipper-catalog = { path = ".", features = ["begun"] }
 oxiflipper-design.workspace = true

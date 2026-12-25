@@ -40,6 +40,14 @@ When the quick panel, the lock or something of an agent comes over a screen, wha
 - **What the work gives again goes away first.** The shell tells the area with `begins` whenever a work begins, the first time too. `areas/files` empties its list there, or each file would be in it twice. What comes only once stays, such as the keys of a remote that were learned.
 - **What is half done belongs to the work,** and is gone with it. So whoever does it makes that new for each job, as `Hearing` and `Opening` in `areas/infrared`, and never puts it in `Held`.
 
+## What goes on without a screen
+
+A work ends with its screen. The beacon of [`areas/find`](../../areas/find/src/keeper.rs) does not: it goes on behind the lock and after a restart. Such a thing has a keeper, a value that the device has one of for as long as it is on, and that knows the ports and no screen. The area only turns it on and off, with works that are over at once, and sees how it is with a work that reads for as long as the screen is there.
+
+- A `Permit` is for one work, so a keeper makes a [`LastingYes`](../../crates/ports/src/beacon.rs) of it, and the port asks for that. After a restart it comes from what the person left on, which is in a file.
+- What an agent turned on is over with its link, with the lock and with Back. To make it last takes a key of the device.
+- Whoever has the keeper calls it from time to time. It waits for nothing by itself, so a test moves the clock and asks.
+
 ## What a work keeps
 
 What one work finds and the next one needs can be too large for a screen: the 1,024 lengths of a raw signal, or a dump of 4 KB. An area names it as its type `Held`, whoever does the work has it, and a screen has only the place of it in there. It has at most 5 KB, which the compiler checks. [`areas/infrared`](../../areas/infrared/src/held.rs) learns a signal into it that no protocol knows, and sends it from there with no card.

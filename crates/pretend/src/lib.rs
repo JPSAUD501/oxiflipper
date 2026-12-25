@@ -36,7 +36,7 @@ pub use card::Card;
 pub use clock::Clock;
 pub use machine::Machine;
 pub use tasks::{Pause, Tasks, run};
-pub use things::{Battery, Person, Random, Said, Store};
+pub use things::{Battery, Beacons, Person, Random, Said, Store};
 
 /// All the parts of a device, with a card that has a file system and no files.
 #[derive(Clone)]
@@ -51,6 +51,7 @@ pub struct Device {
     pub battery: Battery,
     pub cable: Cable,
     pub machine: Machine,
+    pub beacons: Beacons,
 }
 
 impl Device {
@@ -66,6 +67,7 @@ impl Device {
             battery: Battery::new(),
             cable: Cable::new(),
             machine: Machine::new(clock.clone()),
+            beacons: Beacons::new(),
             clock,
         }
     }

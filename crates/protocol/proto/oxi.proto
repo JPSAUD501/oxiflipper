@@ -24,8 +24,9 @@ package oxi;
 import "oxi_app.proto";
 import "oxi_card.proto";
 import "oxi_connection.proto";
-import "oxi_login.proto";
 import "oxi_device.proto";
+import "oxi_find.proto";
+import "oxi_login.proto";
 import "oxi_options.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
@@ -66,6 +67,18 @@ message Request {
     ConnectionList connection_list = 80;
     ConnectionLeave connection_leave = 81;
     ConnectionForget connection_forget = 82;
+    UpdateList update_list = 120;
+    UpdateCheck update_check = 121;
+    UpdateInstall update_install = 122;
+    UpdateRepair update_repair = 123;
+    UpdateLast update_last = 124;
+    SettingsSave settings_save = 125;
+    SettingsRestore settings_restore = 126;
+    DeviceRecovery device_recovery = 127;
+    FindRead find_read = 140;
+    FindStart find_start = 141;
+    FindStop find_stop = 142;
+    FindSave find_save = 143;
     LoginRead login_read = 160;
     LoginOpen login_open = 161;
     SettingsList settings_list = 260;
@@ -83,14 +96,6 @@ message Request {
     CardMeasure card_measure = 272;
     DeviceReset device_reset = 273;
     DeviceWipe device_wipe = 274;
-    UpdateList update_list = 120;
-    UpdateCheck update_check = 121;
-    UpdateInstall update_install = 122;
-    UpdateRepair update_repair = 123;
-    UpdateLast update_last = 124;
-    SettingsSave settings_save = 125;
-    SettingsRestore settings_restore = 126;
-    DeviceRecovery device_recovery = 127;
   }
 }
 
@@ -111,6 +116,10 @@ message Reply {
     Screen screen_press = 12;
     ConnectionListResult connection_list = 80;
     ConnectionLeaveResult connection_leave = 81;
+    FindState find_read = 140;
+    FindState find_start = 141;
+    FindState find_stop = 142;
+    FindState find_save = 143;
     LoginResult login_read = 160;
     LoginResult login_open = 161;
     SettingsListResult settings_list = 260;
@@ -275,13 +284,6 @@ message Job {
       AppInstallResult app_install = 61;
       AppDeleteResult app_delete = 62;
       ConnectionForgetResult connection_forget = 82;
-      BatteryReadResult battery_read = 268;
-      CardReadResult card_read = 269;
-      CardReleaseResult card_release = 270;
-      CardUseResult card_use = 271;
-      CardMeasureResult card_measure = 272;
-      DeviceResetResult device_reset = 273;
-      DeviceWipeResult device_wipe = 274;
       UpdateListResult update_list = 120;
       UpdateCheckResult update_check = 121;
       UpdateInstallResult update_install = 122;
@@ -290,6 +292,13 @@ message Job {
       SettingsSaveResult settings_save = 125;
       SettingsRestoreResult settings_restore = 126;
       DeviceRecoveryResult device_recovery = 127;
+      BatteryReadResult battery_read = 268;
+      CardReadResult card_read = 269;
+      CardReleaseResult card_release = 270;
+      CardUseResult card_use = 271;
+      CardMeasureResult card_measure = 272;
+      DeviceResetResult device_reset = 273;
+      DeviceWipeResult device_wipe = 274;
     }
   }
 
