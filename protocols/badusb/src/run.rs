@@ -18,8 +18,8 @@ const PART: usize = 128;
 /// Carries out a script.
 ///
 /// Call [`Run::next`] again and again, and do what it says. All times are milliseconds of one clock that never goes back.
-pub struct Run<'a> {
-    layout: &'a Layout,
+pub struct Run {
+    layout: Layout,
     file: File,
     reader: Reader,
     hands: Hands,
@@ -115,10 +115,10 @@ enum Computer {
 }
 
 #[derive(Default)]
-struct Delays {
-    command: u32,
-    text: u32,
-    next_text: Option<u32>,
+pub(crate) struct Delays {
+    pub command: u32,
+    pub text: u32,
+    pub next_text: Option<u32>,
 }
 
 /// What `REPEAT` repeats.
@@ -187,11 +187,11 @@ impl File {
     }
 }
 
-impl<'a> Run<'a> {
+impl Run {
     /// Tell it of the computer next, with [`Run::connected`].
-    pub fn new(layout: &'a Layout) -> Self {
+    pub fn new(layout: &Layout) -> Self {
         Self {
-            layout,
+            layout: *layout,
             file: File { part: [0; PART], start: 0, length: 0, next: 0, has_ended: false },
             reader: Reader::new(),
             hands: Hands::new(),
@@ -233,15 +233,15 @@ impl<'a> Run<'a> {
     }
 
     /// Nobody is there to hear that the keys go up, but a computer lets go of the keys of a keyboard that left. A script
-    /// that has started to type is over, because the computer may not be where it was when it comes back.
+    /// that types is over, because the computer may not be where it was when it comes back. One that is paused waits for
+    /// the person, who sees where the computer is.
     pub fn disconnected(&mut self, now: u64) {
         self.count(now);
-        if self.computer == Computer::Ready {
+        if self.computer == Computer::Ready && self.paused.is_none() {
             self.end = self.end.or(Some(End::Disconnected));
         }
         self.computer = Computer::Away;
         self.hands = Hands::new();
-        self.held = Pose::default();
         self.has_lit_num_lock = false;
     }
 
@@ -457,11 +457,11 @@ impl<'a> Run<'a> {
         loop {
             match self.file.next() {
                 Ok(byte) => {
-                    if let Some(piece) = self.reader.push(byte, self.layout) {
+                    if let Some(piece) = self.reader.push(byte, &self.layout) {
                         return Ok(Some(piece));
                     }
                 }
-                Err(_) if self.file.has_ended => return Ok(self.reader.finish(self.layout)),
+                Err(_) if self.file.has_ended => return Ok(self.reader.finish(&self.layout)),
                 Err(offset) => return Err(offset),
             }
         }

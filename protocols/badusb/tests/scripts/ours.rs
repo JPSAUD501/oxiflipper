@@ -181,7 +181,11 @@ proptest! {
             Trouble::Doubt(_) => None,
         });
         prop_assert_eq!(summary.can_finish, fault.is_none());
-        prop_assert_eq!(play(script.as_bytes(), &Setup::default()).end, Some(fault.unwrap_or(End::Done)));
+        let seen = play(script.as_bytes(), &Setup::default());
+        prop_assert_eq!(seen.end, Some(fault.unwrap_or(End::Done)));
+        if summary.can_finish {
+            prop_assert_eq!(seen.elapsed, summary.length.waits_ms);
+        }
     }
 
     #[test]

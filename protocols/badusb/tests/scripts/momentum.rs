@@ -3,9 +3,10 @@
 //! The same scripts here and in Momentum's own code, report by report and with the time between them.
 
 use crate::player::{Event, Setup, play};
-use oxiflipper_badusb::{Check, End, Identity, Layout, Place};
+use oxiflipper_badusb::{BuiltIn, Check, End, Identity, Layout, Place, Settings};
+use oxiflipper_files::Writer;
 use oxiflipper_golden::{Case, open};
-use oxiflipper_hid::{Address, BluetoothIdentity, Link, UsbIdentity};
+use oxiflipper_hid::{Address, BluetoothIdentity, Link, Name, Pairing, UsbIdentity};
 
 fn layout(name: &str) -> Layout {
     let golden = open("badusb/layouts");
@@ -96,6 +97,7 @@ fn every_letter_of_every_layout_has_the_same_keys() {
     assert_eq!(golden.cases().len(), 30);
     for case in golden.cases() {
         let layout = Layout::read(&case.hex("file")).expect("it is a layout");
+        assert_eq!(BuiltIn::find(case.name()).map(BuiltIn::layout), Some(layout), "{}", case.name());
         let script = [b"STRING ".to_vec(), case.quoted("text")].concat();
         let seen = play(&script, &Setup { layout: &layout, ..Setup::default() });
         assert_eq!((seen.typed.as_str(), seen.end), (case.get("typed"), Some(End::Done)), "{}", case.name());
@@ -103,6 +105,44 @@ fn every_letter_of_every_layout_has_the_same_keys() {
             assert_eq!(layout, Layout::US);
         }
     }
+}
+
+/// As Momentum writes it, by its source.
+const SETTINGS: &str = "Filetype: Flipper BadUSB Settings File
+Version: 1
+layout: /ext/badusb/assets/layouts/pt-BR.kl
+interface: 1
+ble_bonding: false
+ble_pairing: 1
+ble_name: Teclado da sala
+ble_mac: 01 02 03 04 05 C6
+usb_manuf: Acme
+usb_product:\x20
+usb_vid: 1133
+usb_pid: 0
+";
+
+#[test]
+fn the_settings_of_momentum_are_read_and_written_as_they_were() {
+    let settings = Settings::read(SETTINGS.as_bytes()).expect("it is a good file");
+    let wanted = Settings {
+        layout: Name::new("/ext/badusb/assets/layouts/pt-BR.kl"),
+        is_bluetooth: true,
+        remembers: false,
+        pairing: Pairing::ShowCode,
+        name: Name::new("Teclado da sala"),
+        address: Some(Address([0xC6, 5, 4, 3, 2, 1])),
+        maker: Name::new("Acme"),
+        product: Name::EMPTY,
+        numbers: [1133, 0],
+    };
+    assert_eq!(settings, wanted);
+
+    let mut file = [0; 1024];
+    let length = settings.with_lines(|lines| Writer::new(lines.iter().copied()).fill(&mut file));
+    assert_eq!(String::from_utf8_lossy(&file[..length]), SETTINGS);
+    let broken = SETTINGS.replace("ble_mac: 01", "ble_mac: x");
+    assert_eq!(Settings::read(broken.as_bytes()), Ok(Settings { address: None, ..wanted }));
 }
 
 #[test]

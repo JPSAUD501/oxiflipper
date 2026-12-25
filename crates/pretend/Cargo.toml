@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-design.workspace = true
+oxiflipper-hid = { path = "../../protocols/hid" }
 oxiflipper-ports.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
