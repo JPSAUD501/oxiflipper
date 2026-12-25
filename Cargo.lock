@@ -1603,16 +1603,19 @@ dependencies = [
  "oxiflipper-flappy-bird",
  "oxiflipper-game15",
  "oxiflipper-geometry-flip",
+ "oxiflipper-heap-defence",
  "oxiflipper-jetpack-joyride",
  "oxiflipper-kit",
  "oxiflipper-multi-converter",
  "oxiflipper-multi-dice",
+ "oxiflipper-pong",
  "oxiflipper-programmercalc",
  "oxiflipper-qrcode",
  "oxiflipper-resistors",
  "oxiflipper-rubiks-cube-scrambler",
  "oxiflipper-scorched-tanks",
  "oxiflipper-slotmachine",
+ "oxiflipper-snake20",
  "oxiflipper-solitaire",
  "oxiflipper-t-rex-runner",
  "oxiflipper-tetris",
@@ -1620,6 +1623,7 @@ dependencies = [
  "oxiflipper-voltcalc",
  "oxiflipper-yapinvaders",
  "oxiflipper-yatzee",
+ "oxiflipper-zombiez",
 ]
 
 [[package]]
@@ -2080,6 +2084,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-heap-defence"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-hid"
 version = "0.1.0"
 dependencies = [
@@ -2253,6 +2268,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-pong"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-ports"
 version = "0.1.0"
 dependencies = [
@@ -2420,6 +2446,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-snake20"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-solitaire"
 version = "0.1.0"
 dependencies = [
@@ -2570,6 +2607,17 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-table",
+]
+
+[[package]]
+name = "oxiflipper-zombiez"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]
