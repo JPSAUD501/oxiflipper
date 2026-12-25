@@ -2,112 +2,155 @@
 
 //! Numbers and their text. `core` can do both, and takes more flash for it than the whole machine.
 
-/// A number with 64 bits of precision, `bits` * 2^`power`, for the way between two and ten. The lowest bit is also set when
-/// something below it was lost, so that rounding to an `f64` after one step is exact.
-#[derive(Clone, Copy)]
-struct Wide {
-    /// The highest bit is set.
-    bits: u64,
-    power: i32,
+/// The digits of a number that say which `f64` it is. The exact middle between two of them has no more than 767, so what
+/// comes after these can only say that it is past the middle.
+const MOST_DIGITS: usize = 768;
+/// 16 bits each. The largest is the number with the most digits, once it has room for [`Big::times`].
+const PARTS: usize = 168;
+/// 5^6 is the last one that 16 bits hold.
+const FIVES: u32 = 6;
+
+/// A whole number that is as large as it has to be, for the way between two and ten. An `f64` that is rounded once from it
+/// is the right one, however many tens are in between.
+struct Big {
+    /// From the lowest one. Those above `length` are 0, and the one below it is not.
+    parts: [u16; PARTS],
+    length: usize,
+    /// Something below the lowest bit was lost.
+    is_more: bool,
 }
 
-/// 5^27 is the last one that 64 bits hold.
-const MOST_FIVES: i32 = 27;
-
-impl Wide {
-    /// Not of zero.
-    fn new(bits: u64, power: i32) -> Self {
-        let up = bits.leading_zeros();
-        Self { bits: bits << up, power: power - up as i32 }
+impl Big {
+    fn new(mut number: u64) -> Self {
+        let mut big = Self { parts: [0; PARTS], length: 0, is_more: false };
+        while number > 0 {
+            big.push(number as u16);
+            number >>= 16;
+        }
+        big
     }
 
-    fn times(self, other: Self) -> Self {
-        let product = self.bits as u128 * other.bits as u128;
-        let (high, low) = ((product >> 64) as u64, product as u64);
-        let power = self.power + other.power + 64;
-        if high >> 63 == 1 {
-            Self { bits: high | (low != 0) as u64, power }
-        } else {
-            Self { bits: high << 1 | low >> 63 | (low << 1 != 0) as u64, power: power - 1 }
+    fn push(&mut self, part: u16) {
+        if let Some(place) = self.parts.get_mut(self.length) {
+            *place = part;
+            self.length += 1;
         }
     }
 
-    fn over(self, other: Self) -> Self {
-        let (mut bits, mut rest, mut is_over) = (0u64, self.bits, false);
-        let mut power = self.power - other.power + 1;
-        while bits >> 63 == 0 {
-            let fits = is_over || rest >= other.bits;
-            if fits {
-                rest = rest.wrapping_sub(other.bits);
+    fn used(&mut self) -> &mut [u16] {
+        self.parts.get_mut(..self.length).unwrap_or_default()
+    }
+
+    /// Times one number, and another one added.
+    fn grow(&mut self, by: u16, mut more: u16) {
+        for part in self.used() {
+            let all = *part as u32 * by as u32 + more as u32;
+            *part = all as u16;
+            more = (all >> 16) as u16;
+        }
+        if more > 0 {
+            self.push(more);
+        }
+    }
+
+    fn shrink(&mut self, by: u16) {
+        let mut rest = 0;
+        for part in self.used().iter_mut().rev() {
+            let all = rest << 16 | *part as u32;
+            *part = (all / by as u32) as u16;
+            rest = all % by as u32;
+        }
+        self.is_more |= rest > 0;
+        while self.used().last() == Some(&0) {
+            self.length -= 1;
+        }
+    }
+
+    /// The `f64` next to this number times ten to one power and two to another one. Not of zero.
+    fn times(mut self, tens: i32, twos: i32) -> f64 {
+        let mut power = twos + tens;
+        if tens < 0 {
+            // A division keeps 64 bits and more, after the 7/3 bits that each five takes.
+            let room = (tens.unsigned_abs() as usize * 7 / 48 + 6).saturating_sub(self.length);
+            self.parts.copy_within(..PARTS - room, room);
+            self.parts.iter_mut().take(room).for_each(|part| *part = 0);
+            self.length += room;
+            power -= 16 * room as i32;
+        }
+        let mut fives = tens.unsigned_abs();
+        while fives > 0 {
+            let some = 5u16.pow(fives.min(FIVES));
+            if tens > 0 {
+                self.grow(some, 0)
+            } else {
+                self.shrink(some)
             }
-            bits = bits << 1 | fits as u64;
-            is_over = rest >> 63 == 1;
-            rest <<= 1;
-            power -= 1;
+            fives -= fives.min(FIVES);
         }
-        Self { bits: bits | (is_over || rest != 0) as u64, power }
+        // The first bit is set, so the first four parts are 64 bits that count.
+        let up = self.used().last().map_or(0, |part| part.leading_zeros());
+        self.grow(1 << up, 0);
+        power += 16 * self.length as i32 - 64 - up as i32;
+        let mut parts = self.parts.iter().take(self.length).rev();
+        let bits = (0..4).fold(0, |bits, _| bits << 16 | parts.next().copied().unwrap_or(0) as u64);
+        round(bits | (self.is_more || parts.any(|part| *part > 0)) as u64, power)
     }
+}
 
-    /// Times ten to a power.
-    fn scale(mut self, mut tens: i32) -> Self {
-        while tens != 0 {
-            let step = tens.clamp(-MOST_FIVES, MOST_FIVES);
-            let fives = Self::new(5u64.pow(step.unsigned_abs()), 0);
-            self = if step > 0 { self.times(fives) } else { self.over(fives) };
-            self.power += step;
-            tens -= step;
-        }
-        self
+/// The `f64` next to `bits` * 2^`power`. The highest bit is set, and the lowest one also when something below it was lost.
+fn round(bits: u64, power: i32) -> f64 {
+    // The power of the lowest of 53 bits. Below the smallest one, fewer bits are left.
+    let last = (power + 11).max(-1074);
+    let down = (last - power) as u32;
+    if down > 64 {
+        return 0.0;
     }
-
-    fn to_f64(self) -> f64 {
-        // The power of the lowest of 53 bits. Below the smallest one, fewer bits are left.
-        let power = (self.power + 11).max(-1074);
-        let down = (power - self.power) as u32;
-        if down > 64 {
-            return 0.0;
-        }
-        let half = 1u64 << (down - 1);
-        let kept = if down == 64 { 0 } else { self.bits >> down };
-        let rest = if down == 64 { self.bits } else { self.bits & ((1 << down) - 1) };
-        let kept = kept + (rest > half || rest == half && kept & 1 == 1) as u64;
-        if power + 1074 >= 2046 {
-            return f64::INFINITY;
-        }
-        // A carry out of the 53 bits ends in the exponent, where it belongs.
-        let exponent = (power + 1074) as u64;
-        f64::from_bits((exponent << 52) + kept)
+    let half = 1u64 << (down - 1);
+    let kept = if down == 64 { 0 } else { bits >> down };
+    let rest = if down == 64 { bits } else { bits & ((1 << down) - 1) };
+    let kept = kept + (rest > half || rest == half && kept & 1 == 1) as u64;
+    if last + 1074 >= 2046 {
+        return f64::INFINITY;
     }
+    // A carry out of the 53 bits ends in the exponent, where it belongs.
+    let exponent = (last + 1074) as u64;
+    f64::from_bits((exponent << 52) + kept)
 }
 
 /// Reads a number as a script writes it: `12`, `0x1F`, `1.5e-3`.
 pub(crate) fn parse(text: &[u8]) -> Option<f64> {
-    if let [b'0', b'x' | b'X', digits @ ..] = text {
-        let mut value = 0.0;
-        for &digit in digits {
-            value = value * 16.0 + (digit as char).to_digit(16)? as f64;
-        }
-        return Some(value);
-    }
-    let mut digits = 0u64;
+    let (base, mut rest) = match text {
+        [b'0', b'x' | b'X', digits @ ..] => (16, digits),
+        _ => (10, text),
+    };
+    let mut big = Big::new(0);
+    // Some digits go in together, because each time takes as long as the number is.
+    let (mut some, mut size) = (0, 1);
+    let mut count = 0;
     let mut tens = 0i32;
     let mut seen_point = false;
-    let mut rest = text;
     while let [byte, after @ ..] = rest {
-        match byte {
-            b'0'..=b'9' => {
-                // What is beyond 19 digits only moves the point.
-                let fits = digits < u64::MAX / 10 - 1;
-                if fits {
-                    digits = digits * 10 + (byte - b'0') as u64;
+        if let Some(digit) = (*byte as char).to_digit(base) {
+            if count < MOST_DIGITS {
+                (some, size) = (some * base + digit, size * base);
+                if size >= 4096 {
+                    big.grow(size as u16, some as u16);
+                    (some, size) = (0, 1);
                 }
-                tens += !fits as i32 - seen_point as i32;
+                count += (count > 0 || digit > 0) as usize;
+            } else {
+                big.is_more |= digit > 0;
+                tens += 1;
             }
-            b'.' if !seen_point => seen_point = true,
-            _ => break,
+            tens -= seen_point as i32;
+        } else if *byte == b'.' && base == 10 && !seen_point {
+            seen_point = true;
+        } else {
+            break;
         }
         rest = after;
     }
+    big.grow(size as u16, some as u16);
     if let [b'e' | b'E', after @ ..] = rest {
         let (down, after) = match after {
             [b'-', after @ ..] => (true, after),
@@ -117,7 +160,7 @@ pub(crate) fn parse(text: &[u8]) -> Option<f64> {
         let mut power = 0i32;
         for byte in after {
             let digit = byte.checked_sub(b'0').filter(|digit| *digit < 10)?;
-            power = (power * 10 + digit as i32).min(9999);
+            power = (power * 10 + digit as i32).min(99_999);
         }
         if after.is_empty() {
             return None;
@@ -128,10 +171,14 @@ pub(crate) fn parse(text: &[u8]) -> Option<f64> {
     if !rest.is_empty() {
         return None;
     }
-    if digits == 0 || tens < -400 {
-        return Some(0.0);
+    // Neither of the last two is near any `f64`, and both would take too long.
+    match count as i32 + tens {
+        _ if count == 0 => Some(0.0),
+        _ if base == 16 => Some(if count > 256 { f64::INFINITY } else { big.times(0, 0) }),
+        ..-330 => Some(0.0),
+        311.. => Some(f64::INFINITY),
+        _ => Some(big.times(tens, 0)),
     }
-    Some(Wide::new(digits, 0).scale(tens.min(400)).to_f64())
 }
 
 /// The text of a number.
@@ -142,6 +189,9 @@ pub(crate) struct Digits {
 }
 
 impl Digits {
+    /// What it takes to write a number, in the measure of [`add_work`](crate::memory::Memory::add_work).
+    pub const WORK: usize = 500;
+
     fn new() -> Self {
         Self { bytes: [0; 68], start: 68 }
     }
@@ -266,14 +316,34 @@ fn scientific(number: f64) -> (f64, i32) {
     let bits = number.to_bits();
     let exponent = (bits >> 52) as i32 & 0x7ff;
     let fraction = bits & ((1 << 52) - 1);
-    let wide = match exponent {
-        0 => Wide::new(fraction, -1074),
-        _ => Wide::new(fraction | 1 << 52, exponent - 1075),
+    let (bits, twos) = match exponent {
+        0 => (fraction, -1074),
+        _ => (fraction | 1 << 52, exponent - 1075),
     };
     // The power of two times the logarithm of 2 is the power of ten, or one less.
-    let tens = ((wide.power + 63) * 78913) >> 18;
-    let one_to_ten = wide.scale(-tens).to_f64();
-    if one_to_ten < 10.0 { (one_to_ten, tens) } else { (wide.scale(-tens - 1).to_f64(), tens + 1) }
+    let tens = ((bits.ilog2() as i32 + twos) * 78913) >> 18;
+    let one_to_ten = Big::new(bits).times(-tens, twos);
+    if one_to_ten < 10.0 { (one_to_ten, tens) } else { (Big::new(bits).times(-tens - 1, twos), tens + 1) }
+}
+
+/// The same as `as i64`. This core has no `f64` in hardware and the library compares the number three times first, which is
+/// long for a list with thousands of numbers.
+pub(crate) fn whole(number: f64) -> i64 {
+    let bits = number.to_bits();
+    let power = ((bits >> 52) as i32 & 0x7ff) - 1075;
+    let digits = bits & ((1 << 52) - 1) | 1 << 52;
+    let size = match power {
+        ..-52 => 0,
+        -52..0 => digits >> -power,
+        0..=10 => digits << power,
+        _ if number.is_nan() => 0,
+        _ => i64::MAX as u64,
+    } as i64;
+    match (bits >> 63 == 1, size) {
+        (true, i64::MAX) => i64::MIN,
+        (true, _) => -size,
+        _ => size,
+    }
 }
 
 /// `parseInt`: a text with a number in a base, as Momentum reads it. For base 0 the text says it, as in `0x1f`, `0b11` or
@@ -300,6 +370,9 @@ pub(crate) fn parse_int(text: &[u8], mut base: u32) -> i32 {
     if base == 0 {
         base = said;
     }
+    // They say nothing, and a text can have thousands of them.
+    let zeros = text.iter().take_while(|byte| **byte == b'0').count();
+    text = text.get(zeros..).unwrap_or_default();
     let limit = i32::MAX as u64 + negative as u64;
     let mut number = 0u64;
     for &byte in text {

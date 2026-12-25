@@ -6,6 +6,7 @@ use crate::fault::{Fault, Raised};
 use crate::machine::Machine;
 use crate::memory::{Root, WORD};
 use crate::number::{self, Digits};
+use crate::object::COMPARED;
 use crate::value::{Kind, Value};
 use crate::word::Word;
 
@@ -16,6 +17,9 @@ struct Call {
     count: usize,
 }
 
+/// How many bytes are searched for a text in the time of one [`add_work`](crate::memory::Memory::add_work).
+const SEARCHED: usize = 2;
+
 /// A place in a list or a text, counted from its end when it is negative, and never outside.
 fn clamp(position: i64, length: usize) -> usize {
     let length = length as i64;
@@ -23,23 +27,60 @@ fn clamp(position: i64, length: usize) -> usize {
     position.clamp(0, length) as usize
 }
 
-/// Where a text is in another one, in a time that grows with the longer one alone.
-fn find(text: &[u8], wanted: &[u8], from: usize) -> Option<usize> {
-    const BASE: u32 = 0x0100_0193;
-    let text = text.get(from..)?;
-    let add = |hash: u32, byte: &u8| hash.wrapping_mul(BASE).wrapping_add(*byte as u32);
-    let target = wanted.iter().fold(0, add);
-    let mut hash = text.get(..wanted.len())?.iter().fold(0, add);
-    let highest = wanted.iter().skip(1).fold(1u32, |power, _| power.wrapping_mul(BASE));
-    let mut at = 0;
-    loop {
-        if hash == target && text.get(at..at + wanted.len()) == Some(wanted) {
-            return Some(from + at);
-        }
-        let next = text.get(at + wanted.len())?;
-        hash = add(hash.wrapping_sub((*text.get(at)? as u32).wrapping_mul(highest)), next);
-        at += 1;
+/// Where a text is in another one, in a time that grows with the length of both and not with their product, whatever they
+/// say. It is the "two-way" search of Crochemore and Perrin: the wanted text is cut in two where its right half, once it is
+/// found, says how far to go on.
+fn find(text: &[u8], wanted: &[u8]) -> Option<usize> {
+    if wanted.len() > text.len() {
+        return None;
     }
+    let (cut, period) = last_suffix(wanted, false).max(last_suffix(wanted, true));
+    // Whether it goes on as it starts. Then what was found of it once does not have to be looked at again.
+    let repeats = wanted.get(..cut) == wanted.get(period..period + cut);
+    let step = if repeats { period } else { cut.max(wanted.len() - cut) + 1 };
+    let (mut at, mut known, mut index) = (0, 0, cut);
+    loop {
+        match (wanted.get(index), text.get(at + index)) {
+            (Some(byte), Some(other)) if byte == other => index += 1,
+            (Some(_), Some(_)) => {
+                at += index - cut + 1;
+                known = 0;
+                index = cut;
+            }
+            (Some(_), None) => return None,
+            (None, _) if known >= cut || wanted.get(known..cut) == text.get(at + known..at + cut) => return Some(at),
+            (None, _) => {
+                at += step;
+                known = if repeats { wanted.len() - period } else { 0 };
+                index = cut.max(known);
+            }
+        }
+    }
+}
+
+/// Where the end of a text starts that comes last, or first, in the order of the alphabet, and after how many bytes that
+/// end repeats itself.
+fn last_suffix(text: &[u8], is_first: bool) -> (usize, usize) {
+    let (mut best, mut other, mut same, mut period) = (0, 1, 0, 1);
+    while let (Some(new), Some(old)) = (text.get(other + same), text.get(best + same)) {
+        if new == old {
+            same += 1;
+            if same == period {
+                other += period;
+                same = 0;
+            }
+        } else if (new < old) != is_first {
+            other += same + 1;
+            same = 0;
+            period = other - best;
+        } else {
+            best = other;
+            other += 1;
+            same = 0;
+            period = 1;
+        }
+    }
+    (best, period)
 }
 
 impl Machine<'_> {
@@ -99,7 +140,9 @@ impl Machine<'_> {
             Word::ParseInt => {
                 let text = self.wanted(call, 0, Kind::Text)?;
                 let base = self.number_or(call, 1, 10)?;
-                let number = number::parse_int(self.text(text).unwrap_or_default(), base.clamp(0, 36) as u32);
+                let text = self.text(text).unwrap_or_default();
+                self.memory.add_work(text.len() / COMPARED);
+                let number = number::parse_int(text, base.clamp(0, 36) as u32);
                 self.new_number(number as f64)
             }
 
@@ -142,6 +185,7 @@ impl Machine<'_> {
                 let this = self.this_of(call, Kind::Number)?;
                 let base = self.number_or(call, 0, 10)?;
                 let number = self.number(this).unwrap_or(0.0);
+                self.memory.add_work(Digits::WORK);
                 let digits = match base {
                     10 => Digits::exact(number),
                     // A negative number is shown as the 32 bits that hold it.
@@ -166,10 +210,12 @@ impl Machine<'_> {
                 let wanted = self.wanted(call, 0, Kind::Text)?;
                 let from = self.number_or(call, 1, 0)?;
                 let text = self.text(this).unwrap_or_default();
+                let wanted = self.text(wanted).unwrap_or_default();
                 // Unlike in `slice`, a place before the text is its start.
-                let place = find(text, self.text(wanted).unwrap_or_default(), clamp(from.max(0), text.len()));
-                self.memory.add_work(text.len() / 8);
-                Ok(Value::int(place.map_or(-1, |place| place as i32)))
+                let from = clamp(from.max(0), text.len());
+                let place = find(text.get(from..).unwrap_or_default(), wanted);
+                self.memory.add_work((text.len() - from + wanted.len()) / SEARCHED);
+                Ok(Value::int(place.map_or(-1, |place| (from + place) as i32)))
             }
             Word::Slice => {
                 let this = self.memory.stack(call.this);
@@ -199,6 +245,7 @@ impl Machine<'_> {
                     [byte] => return Ok(Value::byte(byte.to_ascii_lowercase())),
                     text => text.len(),
                 };
+                self.memory.add_work(length / COMPARED);
                 let copy = self.copy_text(this, 0..length)?;
                 if let Some(block) = copy.as_block() {
                     let bytes = self.memory.bytes_mut(block);
@@ -209,9 +256,7 @@ impl Machine<'_> {
 
             Word::Push => {
                 let this = self.this_of(call, Kind::Array)?;
-                for index in 0..count {
-                    self.append(this, self.memory.stack(call.this + 2 + index))?;
-                }
+                self.append_all(this.as_block().unwrap_or_default(), call.this + 2, count)?;
                 Ok(Value::int(self.array_length(this).unwrap_or(0) as i32))
             }
             Word::Splice => self.splice(call),
@@ -231,12 +276,10 @@ impl Machine<'_> {
         let start = clamp(self.number_argument(call, 0)?, length);
         let taken = self.number_or(call, 1, length as i64)?.clamp(0, (length - start) as i64) as usize;
         let inserted = call.count.saturating_sub(2);
-        let list = self.new_array()?;
+        let list = self.new_array_from(this.as_block().unwrap_or_default(), start..start + taken)?;
         self.memory.push(list);
-        for index in start..start + taken {
-            self.append(list, self.element(this, index))?;
-        }
         self.move_elements(this, start + taken, start + inserted)?;
+        self.memory.add_work(2 * inserted);
         for index in 0..inserted {
             self.set(this, Value::int((start + index) as i32), self.memory.stack(call.this + 4 + index))?;
         }
@@ -267,10 +310,8 @@ impl Machine<'_> {
         self.memory.push(buffer);
         let view = self.new_view(buffer, size, signed)?;
         self.memory.pop();
-        if self.kind(source) == Kind::Array {
-            for index in 0..length {
-                self.write_element(view.as_block().unwrap_or(0), index, self.element(source, index))?;
-            }
+        if let (Kind::Array, Some(array), Some(buffer)) = (self.kind(source), source.as_block(), buffer.as_block()) {
+            self.write_elements(buffer, bytes, array, length);
         }
         Ok(view)
     }

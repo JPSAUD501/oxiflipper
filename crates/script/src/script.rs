@@ -73,10 +73,14 @@ impl<'m, H: Host> Script<'m, H> {
         Ok(())
     }
 
-    /// The next bytes of the file. It can come in pieces of any size, and no piece is needed again.
-    pub fn read(&mut self, bytes: &[u8]) {
-        if let Some(parser) = &mut self.parser {
-            parser.read(&mut self.machine.memory, bytes);
+    /// The next bytes of the file, which can come in pieces of any size. It reads for about as long as [`Self::run`] takes
+    /// for so many steps, and says how many of the bytes it took. The host gives the others again, and no byte that was
+    /// taken.
+    #[must_use]
+    pub fn read(&mut self, bytes: &[u8], steps: u32) -> usize {
+        match &mut self.parser {
+            Some(parser) => parser.read(&mut self.machine.memory, bytes, steps),
+            None => bytes.len(),
         }
     }
 
@@ -270,9 +274,8 @@ impl<'m, H: Host> Script<'m, H> {
         mut each: impl FnMut(&mut Self, Text, Value) -> Result<(), Fault>,
     ) -> Result<(), Fault> {
         let mut cursor = self.machine.first_key(object.0);
-        while let Some((key, next)) = cursor.and_then(|cursor| self.machine.next_key(object.0, cursor)) {
-            let value = self.machine.get(object.0, key);
-            let value = self.made(value)?;
+        while let Some((key, value, next)) = cursor.and_then(|cursor| self.machine.next_key(object.0, cursor)) {
+            let value = self.made(Ok(value))?;
             let key = self.machine.key_text(key);
             let key = self.made(key)?;
             each(self, Text(key), value)?;

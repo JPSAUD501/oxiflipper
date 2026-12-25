@@ -112,13 +112,15 @@ fn answer(script: &mut Script<Device>, call: Call) -> Result<Value, Fault> {
 }
 
 #[inline(never)]
-fn run(memory: &mut [u8], file: &[u8]) {
+fn run(memory: &mut [u8], mut file: &[u8]) {
     let Ok(mut script) = Script::<Device>::new(memory) else { return };
     let timer = script.module(Module::Timer);
     let global = script.global();
     black_box(script.set(global, "timer", timer)).ok();
     black_box(script.open(b"main.js")).ok();
-    script.read(file);
+    while !file.is_empty() {
+        file = file.get(script.read(file, black_box(1000))..).unwrap_or_default();
+    }
     script.start(None);
     loop {
         match script.run(black_box(1000)) {

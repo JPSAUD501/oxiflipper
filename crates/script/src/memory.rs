@@ -18,7 +18,7 @@ use core::cell::Cell;
 use core::ops::Range;
 
 use crate::fault::{Fault, Raised};
-use crate::value::{Tag, Value};
+use crate::value::Value;
 
 /// What a block holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -83,6 +83,10 @@ impl Entry {
         Self(self.0 & !0xffff | at as u32)
     }
 
+    fn is_free(self) -> bool {
+        self.0 & 0xf_0000 == Shape::Free as u32
+    }
+
     fn shape(self) -> Shape {
         SHAPES.get((self.0 >> 16 & 0xf) as usize).copied().unwrap_or(Shape::Free)
     }
@@ -101,6 +105,9 @@ impl Entry {
 const NONE: u16 = u16::MAX;
 /// The size of a word, and of the head of a block: whose block it is, and how many words follow.
 pub(crate) const WORD: usize = 4;
+/// How many bytes, and how many words, are copied or filled in the time of one [`Memory::add_work`].
+const COPIED: usize = 16;
+const COPIED_WORDS: usize = COPIED / WORD;
 /// The words that the stack has left after every allocation, so that a step can put its values there without asking.
 pub(crate) const HEADROOM: usize = 8;
 /// Files that can be loaded at a time.
@@ -142,7 +149,7 @@ pub(crate) struct Memory<'m> {
     roots: [Value; 6],
     /// How many blocks are [`Shape::Gone`].
     pub gone: usize,
-    /// Words moved and scanned, for who counts the steps.
+    /// What the step that runs has done so far, in the small things that [`Self::add_work`] counts.
     pub work: Cell<u32>,
     fault: Cell<Fault>,
 }
@@ -179,13 +186,19 @@ impl<'m> Memory<'m> {
         self.fault.get()
     }
 
-    /// Counts what a step does for longer than most steps take.
+    /// Counts what a step does for longer than most steps take, so that whoever runs the script knows. One is a word that
+    /// is looked at, a field that is compared, or some bytes that are read: up to about 75 instructions of the chip.
     pub fn add_work(&self, work: usize) {
-        self.work.set(self.work.get() + work as u32);
+        self.work.set(self.work.get().saturating_add(work as u32));
     }
 
     fn word(&self, at: usize) -> u32 {
         self.words.get(at).map_or(0, |word| u32::from_le_bytes(*word))
+    }
+
+    /// The value in a word that [`Self::span`] gave the place of.
+    pub fn value(&self, at: usize) -> Value {
+        Value::from_bits(self.word(at))
     }
 
     fn set_word(&mut self, at: usize, word: u32) {
@@ -236,6 +249,18 @@ impl<'m> Memory<'m> {
         self.set_entry(block, Entry(entry.0 | Entry::OWNED));
     }
 
+    /// The values in a block.
+    pub fn values(&self, block: u16) -> &[[u8; WORD]] {
+        let start = self.head(block) + 1;
+        self.words.get(start..start + self.words(block)).unwrap_or_default()
+    }
+
+    /// Empties the places of a block that holds values, up to its end.
+    pub fn clear(&mut self, block: u16, places: Range<usize>) {
+        self.add_work(places.len() / COPIED_WORDS);
+        self.fill(self.head(block) + 1 + places.start, places.len(), Value::EMPTY.to_bits());
+    }
+
     /// The words of a block.
     pub fn words(&self, block: u16) -> usize {
         (self.word(self.head(block)) >> 16) as usize
@@ -247,6 +272,12 @@ impl<'m> Memory<'m> {
 
     pub fn set(&mut self, block: u16, index: usize, value: Value) {
         self.set_word(self.head(block) + 1 + index, value.to_bits());
+    }
+
+    /// What a [`Shape::Number`] holds.
+    pub fn number(&self, block: u16) -> f64 {
+        let at = self.head(block) + 1;
+        f64::from_bits(self.word(at) as u64 | (self.word(at + 1) as u64) << 32)
     }
 
     /// Where the bytes of a text or a buffer are, in bytes, as is every place from here on up to the stack.
@@ -269,10 +300,16 @@ impl<'m> Memory<'m> {
     }
 
     pub fn copy(&mut self, from: Range<usize>, to: usize) {
-        self.add_work(from.len() / 16);
+        self.add_work(from.len() / COPIED);
         let bytes = self.words.as_flattened_mut();
         if fits(&from, to, bytes.len()) {
             bytes.copy_within(from, to);
+        }
+    }
+
+    pub fn set_byte(&mut self, at: usize, byte: u8) {
+        if let Some(place) = self.words.as_flattened_mut().get_mut(at) {
+            *place = byte;
         }
     }
 
@@ -339,7 +376,7 @@ impl<'m> Memory<'m> {
         let end = length + bytes.len();
         if end > self.words(self.unit) * WORD {
             // A little ahead, so that not every byte grows it.
-            self.resize(self.unit, end.div_ceil(WORD) + 15)?;
+            self.resize(self.unit, end.div_ceil(WORD), 15)?;
         }
         self.set_code(length, bytes);
         Ok(())
@@ -347,7 +384,7 @@ impl<'m> Memory<'m> {
 
     /// The code is this long and does not grow any more.
     pub fn close_code(&mut self, length: usize) -> Result<(), Raised> {
-        self.resize(self.unit, length.div_ceil(WORD))
+        self.resize(self.unit, length.div_ceil(WORD), 0)
     }
 
     pub fn set_code(&mut self, at: usize, bytes: &[u8]) {
@@ -365,6 +402,11 @@ impl<'m> Memory<'m> {
             }
         }
         Ok(())
+    }
+
+    /// All the bytes that the script has.
+    pub fn size(&self) -> usize {
+        self.words.len() * WORD
     }
 
     /// The words between the blocks and the stack.
@@ -389,6 +431,12 @@ impl<'m> Memory<'m> {
 
     pub fn stack(&self, index: usize) -> Value {
         Value::from_bits(self.word(self.place(index)))
+    }
+
+    /// Some words of the stack, from the last one that was pushed to the first.
+    pub fn stacked(&self, places: Range<usize>) -> &[[u8; WORD]] {
+        let all = self.words.len();
+        self.words.get(all.saturating_sub(places.end)..all - places.start.min(all)).unwrap_or_default()
     }
 
     pub fn set_stack(&mut self, index: usize, value: Value) {
@@ -417,7 +465,7 @@ impl<'m> Memory<'m> {
         self.set_word(self.top, block as u32 | (words as u32) << 16);
         let is_values = matches!(shape, Shape::Object | Shape::Array);
         self.fill(self.top + 1, words, if is_values { Value::EMPTY.to_bits() } else { 0 });
-        self.add_work(words / 8);
+        self.add_work(words / COPIED_WORDS);
         self.top += words + 1;
         Ok(block)
     }
@@ -429,7 +477,7 @@ impl<'m> Memory<'m> {
     }
 
     fn shift(&mut self, from: Range<usize>, to: usize) {
-        self.add_work(from.len());
+        self.add_work(from.len() / COPIED_WORDS);
         if fits(&from, to, self.words.len()) {
             self.words.copy_within(from, to);
         }
@@ -442,7 +490,11 @@ impl<'m> Memory<'m> {
 
     /// Changes the size of a block to so many words. What it had stays, as far as it fits, and the rest is
     /// [`Value::EMPTY`]. The block has to be within reach of the collector.
-    pub fn resize(&mut self, block: u16, words: usize) -> Result<(), Raised> {
+    ///
+    /// One that grows gets an even number of `spare` words more, so that it does not have to grow again soon. When memory is
+    /// short it is a small part of what is left. Then it still takes few collections to fill that part, and not one for each
+    /// word.
+    pub fn resize(&mut self, block: u16, mut words: usize, spare: usize) -> Result<(), Raised> {
         let old = self.words(block);
         if words > old {
             if words > self.words.len() {
@@ -451,10 +503,11 @@ impl<'m> Memory<'m> {
             // Next to the free part it grows where it is, and anywhere else it moves there.
             let is_last = |memory: &Self| memory.head(block) + old + 1 == memory.top;
             let needed = |memory: &Self| HEADROOM + if is_last(memory) { words - old } else { words + 1 };
-            if self.room() < needed(self) {
-                self.collect_for(needed(self));
-                self.reserve(needed(self))?;
+            if self.room() < needed(self) + spare {
+                self.collect_for(needed(self) + spare);
             }
+            let left = self.room().checked_sub(needed(self)).ok_or_else(|| self.raise(Fault::Memory))?;
+            words += if left < spare { left / 16 * 2 } else { spare };
             if !is_last(self) {
                 let from = self.head(block);
                 let to = self.top;
@@ -504,8 +557,12 @@ impl<'m> Memory<'m> {
             self.set_word(head, block as u32 | words << 16);
             if matches!(self.shape(block), Shape::Object | Shape::Array | Shape::View) {
                 self.add_work(words as usize);
-                for index in 0..words as usize {
-                    self.mark(self.get(block, index), &mut grey);
+                // Nothing moves while it looks, so it finds the block once and not for each word.
+                for at in head + 1..head + 1 + words as usize {
+                    let value = Value::from_bits(self.word(at));
+                    if value.is_in_memory() {
+                        self.mark(value, &mut grey);
+                    }
                 }
             }
         }
@@ -515,13 +572,13 @@ impl<'m> Memory<'m> {
     }
 
     fn mark(&mut self, value: Value, grey: &mut u16) {
-        let block = match value.tag() {
-            Tag::Block(block) => block,
-            Tag::Text(spot) | Tag::Function(spot) => self.unit_block(spot.unit),
+        let block = match (value.as_block(), value.as_spot()) {
+            (Some(block), _) => block,
+            (_, Some(spot)) => self.unit_block(spot.unit),
             _ => return,
         };
         let entry = self.entry(block);
-        if block as usize >= self.base || entry.has(Entry::MARK) || entry.shape() == Shape::Free {
+        if block as usize >= self.base || entry.has(Entry::MARK) || entry.is_free() {
             return;
         }
         self.set_entry(block, Entry(entry.0 | Entry::MARK));
@@ -537,6 +594,7 @@ impl<'m> Memory<'m> {
             let head = self.word(from);
             let size = (head >> 16) as usize + 1;
             let block = head as u16;
+            self.add_work(2);
             if block != NONE {
                 let mut entry = self.entry(block);
                 if !entry.has(Entry::MARK) && entry.has(Entry::OWNED) {
@@ -569,7 +627,7 @@ impl<'m> Memory<'m> {
     fn fit_table(&mut self, needed: usize) {
         let (old, mut count, mut least) = (self.base, 0, 0);
         for block in 0..old {
-            if self.shape(block as u16) != Shape::Free {
+            if !self.entry(block as u16).is_free() {
                 count += 1;
                 least = block + 1;
             }
@@ -587,7 +645,7 @@ impl<'m> Memory<'m> {
         }
         self.free = NONE;
         for block in (0..self.base as u16).rev() {
-            if self.shape(block) == Shape::Free {
+            if self.entry(block).is_free() {
                 self.release(block);
             }
         }

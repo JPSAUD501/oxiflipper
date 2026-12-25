@@ -12,10 +12,10 @@
 //! A name is looked for in the scope, in the one before it, and so on through the functions that called this one. That is
 //! how scripts for the Flipper have always worked, and some count on it.
 
-use crate::code::{Count, Step, TEXT_HEAD, name_value};
+use crate::code::{Count, Step, name_value};
 use crate::fault::{Fault, Raised};
 use crate::memory::{HEADROOM, Memory, Root, Shape};
-use crate::object::Names;
+use crate::object::{COMPARED, Names, Search};
 use crate::value::{Kind, Spot, Tag, Value};
 use crate::word::Word;
 
@@ -32,6 +32,10 @@ pub(crate) enum Stop {
 const FRAME: usize = 2;
 /// The frame was started by the host.
 const FROM_HOST: i32 = 1 << 24;
+/// What a step takes by itself, in the measure of [`Memory::add_work`].
+pub(crate) const STEP: u32 = 8;
+/// How many `apply` can call one another. Who gives `apply` to itself would go round for ever.
+const MOST_APPLIES: usize = 255;
 /// More arguments than the word of a frame has room for.
 const MOST_ARGUMENTS: usize = 1 << 14;
 
@@ -213,24 +217,24 @@ impl<'m> Machine<'m> {
     /// The line of a step that has just run.
     pub fn line(&self, spot: Spot) -> u32 {
         let start = self.memory.unit_start(spot.unit);
-        let mut at = 0;
+        let mut code = self.memory.at(start..start + spot.at as usize);
         let mut line = 1;
-        while at < spot.at as usize {
-            let Some((&step, after)) = self.memory.at(start + at..start + at + TEXT_HEAD).split_first() else { break };
+        while let Some((&step, after)) = code.split_first() {
             let step = Step::from_byte(step);
+            let mut size = step.size();
             match (step, after) {
                 (Step::Line, [down, ..]) => line += *down as u32,
-                (Step::Text, [_, _, a, b]) => at += u16::from_le_bytes([*a, *b]) as usize,
+                (Step::Text, [_, _, a, b, ..]) => size += u16::from_le_bytes([*a, *b]) as usize,
                 _ => {}
             }
-            at += 1 + step.size();
+            code = after.get(size..).unwrap_or_default();
         }
         line
     }
 
     /// Calls the function below so many arguments.
     fn call(&mut self, mut count: usize, flags: i32) -> Result<Option<Stop>, Raised> {
-        loop {
+        for _ in 0..MOST_APPLIES {
             self.memory.reserve(HEADROOM)?;
             match self.below(count).tag() {
                 Tag::Function(spot) => {
@@ -252,6 +256,7 @@ impl<'m> Machine<'m> {
                 _ => return Err(self.memory.raise(Fault::NotCallable)),
             }
         }
+        Err(self.memory.raise(Fault::TooLarge))
     }
 
     /// `f.apply(object, list)`: puts `object`, `f` and the elements of the list in the place of the call.
@@ -259,7 +264,11 @@ impl<'m> Machine<'m> {
         let base = self.memory.depth - count - 2;
         let given = |index| if index < count { self.memory.stack(base + 2 + index) } else { Value::UNDEFINED };
         let (this, list) = (given(0), given(1));
-        let length = self.array_length(list).unwrap_or(0);
+        let mut length = self.array_length(list).unwrap_or(0);
+        if self.memory.stack(base) == Value::native(Word::Apply) {
+            // It looks at no more, and it can be called again and again with the same long list.
+            length = length.min(2);
+        }
         self.memory.reserve(length + HEADROOM)?;
         if length >= MOST_ARGUMENTS {
             return Err(self.memory.raise(Fault::TooLarge));
@@ -267,16 +276,17 @@ impl<'m> Machine<'m> {
         self.memory.set_stack(base + 1, self.memory.stack(base));
         self.memory.set_stack(base, this);
         self.memory.depth = base + 2;
+        self.memory.add_work(length);
         for index in 0..length {
-            let element = self.element(list, index);
-            self.memory.push(element);
+            self.memory.push(self.element_at(list.as_block().unwrap_or_default(), index));
         }
         Ok(length)
     }
 
     // Names.
 
-    fn find(&self, name: Value) -> Option<Found> {
+    fn find(&self, name: Value) -> Result<Option<Found>, Raised> {
+        let mut search = self.search(name);
         let mut scope = self.scope;
         let mut seen = 0;
         let mut found = None;
@@ -285,31 +295,34 @@ impl<'m> Machine<'m> {
             found = match names.as_int() {
                 Some(count) => {
                     seen += count as usize;
-                    self.find_in(scope, count as usize, name).map(Found::Stack)
+                    self.find_in(scope, count as usize, &mut search).map(Found::Stack)
                 }
-                None => names.as_block().filter(|&object| self.field(object, name).is_some()).map(Found::Field),
+                None => self.find_name(names, &mut search),
             };
             scope = number_of(self.memory.stack(scope));
             seen += 1;
         }
-        self.memory.add_work(seen / 8);
-        found.or_else(|| {
-            let global = self.memory.root(Root::Global).as_block()?;
-            self.field(global, name).map(|_| Found::Field(global))
-        })
+        self.memory.add_work(seen);
+        let found = found.or_else(|| self.find_name(self.memory.root(Root::Global), &mut search));
+        self.check(&search)?;
+        Ok(found)
     }
 
-    fn find_in(&self, scope: usize, count: usize, name: Value) -> Option<usize> {
-        let first = scope + 2;
-        (0..count)
-            .rev()
-            .map(|index| first + 2 * index)
-            .find(|&at| self.is_same_key(self.memory.stack(at), name))
-            .map(|at| at + 1)
+    fn find_name(&self, names: Value, search: &mut Search) -> Option<Found> {
+        let object = names.as_block()?;
+        self.find_field(object, search).ok().map(|_| Found::Field(object))
+    }
+
+    /// Where the value of a name in this scope is. The last one with the name counts.
+    fn find_in(&self, scope: usize, count: usize, search: &mut Search) -> Option<usize> {
+        let end = scope + 2 + 2 * count;
+        let (names, _) = self.memory.stacked(scope + 2..end).as_chunks();
+        let place = names.iter().position(|&[_, name]| self.is_it(search, Value::from_word(name)))?;
+        Some(end - 1 - 2 * place)
     }
 
     fn load(&mut self, name: Value) -> Result<Value, Raised> {
-        match self.find(name) {
+        match self.find(name)? {
             Some(Found::Stack(at)) => Ok(self.memory.stack(at)),
             Some(Found::Field(object)) => {
                 Ok(self.field(object, name).map_or(Value::UNDEFINED, |at| self.memory.get(object, at)))
@@ -337,7 +350,7 @@ impl<'m> Machine<'m> {
     /// Gives the value on the stack to a name.
     fn store(&mut self, name: Value) -> Result<(), Raised> {
         let value = self.below(0);
-        match self.find(name) {
+        match self.find(name)? {
             Some(Found::Stack(at)) => {
                 self.memory.set_stack(at, value);
                 Ok(())
@@ -354,7 +367,11 @@ impl<'m> Machine<'m> {
     fn declare(&mut self, name: Value, value: Value) -> Result<(), Raised> {
         let names = self.memory.stack(self.scope + 1);
         if let Some(count) = names.as_int() {
-            if self.find_in(self.scope, count as usize, name).is_none() {
+            let mut search = self.search(name);
+            self.memory.add_work(count as usize);
+            let found = self.find_in(self.scope, count as usize, &mut search);
+            self.check(&search)?;
+            if found.is_none() {
                 self.memory.push(name);
                 self.memory.push(value);
                 self.memory.set_stack(self.scope + 1, Value::int(count + 1));
@@ -370,13 +387,13 @@ impl<'m> Machine<'m> {
     // Steps.
 
     pub fn run(&mut self, budget: u32) -> Result<Stop, Raised> {
-        let mut left = budget;
+        let mut left = budget.saturating_mul(STEP);
         while left > 0 {
             self.memory.work.set(0);
             if let Some(stop) = self.step()? {
                 return Ok(stop);
             }
-            left = left.saturating_sub(1 + self.memory.work.get());
+            left = left.saturating_sub(STEP.saturating_add(self.memory.work.get()));
         }
         Ok(Stop::Paused)
     }
@@ -575,7 +592,7 @@ impl<'m> Machine<'m> {
             Step::NextKey => {
                 let object = self.memory.stack(self.scope - 2);
                 match self.next_key(object, self.memory.stack(self.scope - 1)) {
-                    Some((key, cursor)) => {
+                    Some((key, _, cursor)) => {
                         self.memory.set_stack(self.scope - 1, cursor);
                         let key = self.key_text(key)?;
                         self.memory.push(key);
@@ -612,9 +629,7 @@ impl<'m> Machine<'m> {
     pub fn number(&self, value: Value) -> Option<f64> {
         match value.tag() {
             Tag::Int(number) => Some(number as f64),
-            Tag::Block(block) if self.memory.shape(block) == Shape::Number => {
-                Some(f64::from_le_bytes(self.memory.bytes(block).try_into().unwrap_or_default()))
-            }
+            Tag::Block(block) if self.memory.shape(block) == Shape::Number => Some(self.memory.number(block)),
             _ => None,
         }
     }
@@ -675,7 +690,7 @@ impl<'m> Machine<'m> {
         let order = if let (Some(left), Some(right)) = (self.number(left), self.number(right)) {
             left.partial_cmp(&right)
         } else if let (Some(left), Some(right)) = (self.text(left), self.text(right)) {
-            self.memory.add_work(left.len().min(right.len()) / 32);
+            self.memory.add_work(left.len().min(right.len()) / COMPARED);
             Some(left.cmp(right))
         } else if left == right {
             return matches!(step, Step::Equal);

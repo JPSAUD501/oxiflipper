@@ -168,7 +168,7 @@ fn a_loop_without_an_end_can_be_left_at_any_time() {
         let mut memory = vec![0; 2048];
         let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
         script.open(b"loop.js").expect("there is memory");
-        script.read(source.as_bytes());
+        shell::read(&mut script, source.as_bytes(), 97);
         script.start(None);
         for _ in 0..10_000 {
             assert_eq!(script.run(10), Event::Paused, "{source}");
@@ -183,7 +183,7 @@ fn a_script_that_failed_stays_that_way() {
     let mut memory = vec![0; 2048];
     let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
     script.open(b"a.js").expect("there is memory");
-    script.read(b"let a = 1;\nzork;\nprint(a);");
+    shell::read(&mut script, b"let a = 1;\nzork;\nprint(a);", 97);
     script.start(None);
     assert_eq!(script.run(100), Event::Failed(Failure::Script(Fault::NotDefined)));
     assert_eq!(script.run(100), Event::Idle);
@@ -213,7 +213,7 @@ fn what_the_host_makes_lives_until_the_next_run() {
         let mut memory = vec![0; size];
         let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
         script.open(b"loop.js").expect("there is memory");
-        script.read(source.as_bytes());
+        shell::read(&mut script, source.as_bytes(), 97);
         script.start(None);
         for _ in 0..100 {
             assert_eq!(script.run(61), Event::Paused, "in {size} bytes");

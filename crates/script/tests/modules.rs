@@ -236,9 +236,11 @@ impl<'s, 'm> Bench<'s, 'm> {
     }
 
     /// Runs a script until it ends, or until the given time.
-    fn run(&mut self, source: &[u8], until: u32) -> Event<Call, &'static str> {
+    fn run(&mut self, mut source: &[u8], until: u32) -> Event<Call, &'static str> {
         self.script.open(b"test.js").expect("there is memory");
-        self.script.read(source);
+        while !source.is_empty() {
+            source = &source[self.script.read(source, 50)..];
+        }
         self.script.start(None);
         while self.now < until {
             match self.script.run(50) {
