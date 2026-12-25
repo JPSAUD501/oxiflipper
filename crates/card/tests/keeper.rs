@@ -297,6 +297,11 @@ fn a_measurement_leaves_nothing_behind() {
         bench.pass(500);
         assert_eq!(left(), Err(Error::NotFound), "{step}");
     }
+    // The second one starts before the keeper could clean up after the first.
+    bench.run_for(100, bench.keeper.measure(&mut |_| {}));
+    bench.run(bench.keeper.measure(&mut |_| {})).unwrap();
+    bench.pass(500);
+    assert_eq!((left(), bench.has("rwfiletest3.bin")), (Err(Error::NotFound), Err(Error::NotFound)));
     let own = bench.run(async { bench.keeper.files().await.stat("rwfiletest.bin").await }).unwrap();
     assert_eq!(own.size, 3000);
 }

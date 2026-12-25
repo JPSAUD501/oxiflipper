@@ -26,6 +26,12 @@ pub async fn measure<B: Blocks>(
     now: &dyn Fn() -> u32,
     each: &mut dyn FnMut(Speed),
 ) -> Result<(), Error> {
+    if let Some(name) = *left {
+        match storage.delete(name).await {
+            Ok(()) | Err(Error::NotFound) => *left = None,
+            Err(error) => return Err(error),
+        }
+    }
     let name = free_name(storage).await?;
     let mut piece = [0; SIZES[SIZES.len() - 1]];
     for size in SIZES {

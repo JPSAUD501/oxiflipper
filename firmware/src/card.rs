@@ -178,8 +178,10 @@ impl Selected<'_> {
 impl Drop for Selected<'_> {
     fn drop(&mut self) {
         self.select.set_high();
-        // The card lets go of its wire with these clocks. Nothing can be done about an error, and none can come.
-        _ = self.spi.blocking_write(&[0xff_u8]);
+        // The card lets go of its wire with these clocks.
+        if let Err(error) = self.spi.blocking_write(&[0xff_u8]) {
+            failed(error);
+        }
     }
 }
 
