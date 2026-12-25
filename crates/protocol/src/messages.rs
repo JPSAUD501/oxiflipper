@@ -2779,6 +2779,9 @@ pub mod pb {
         }
     }
 
-    /// Where [`oxi`] travels in a [`HeardMain`] and in a [`SaidMain`].
+    /// The number of `storage_write_request`, which says what a message is when the rest of it cannot be read.
+    pub const STORAGE_WRITE_REQUEST: u32 = 11;
+
+    /// The number of `oxi`, which says what a message is when the rest of it cannot be read.
     pub const OXI: u32 = 300;
 }

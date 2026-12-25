@@ -6,11 +6,12 @@
 use oxiflipper_client::{
     oxi::{Event, Message as Ours, event, message::Body},
     pb::{CommandStatus as Status, Main, main::Content},
-    pb_gui, pb_storage as storage, pb_system as system, result,
+    pb_app, pb_gui, pb_storage as storage, pb_system as system, result,
 };
 use oxiflipper_link::{Area, Areas, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, SessionId, Ticket};
 use oxiflipper_protocol::{
-    gui::{InputKey, ScreenFrame},
+    app::AppState,
+    gui::{InputKey, InputType, ScreenFrame},
     oxi::{ActorWay, JobFound, Problem, ProblemCode, Reply, StatusResult, TagReadResult},
     pb::{CommandStatus, SaidMainContent},
 };
@@ -24,6 +25,8 @@ const AREAS: Areas = Areas::NONE
     .with(Area::Storage)
     .with(Area::Keys)
     .with(Area::Mirror)
+    .with(Area::Display)
+    .with(Area::Apps)
     .with(Area::Screen)
     .with(Area::Tags)
     .with(Area::Signals);
@@ -38,6 +41,9 @@ enum Did {
     Ask(String, Option<u32>),
     AskNoMore,
     Release(InputKey),
+    LeaveApp,
+    Draw,
+    EndDisplay,
     Close(SessionId),
 }
 
@@ -57,12 +63,34 @@ impl Device {
 
     /// One with a program that was paired, with nothing left to say or to do.
     fn paired(&mut self) -> SessionId {
-        let id = self.connect();
-        self.ask(id, 1, "pair", json!({ "program": "claude" }));
-        self.link.decide(Decision::Yes(TOKEN));
+        self.paired_as("claude", TOKEN, ASKS)
+    }
+
+    fn paired_as(&mut self, program: &str, token: [u8; 16], manners: Manners) -> SessionId {
+        let id = self.link.open(ActorWay::Usb, manners).expect("a free place");
+        self.ask(id, 1, "pair", json!({ "program": program }));
+        self.link.decide(Decision::Yes(token));
         self.settle();
-        assert_eq!(self.replies(id)[0].1["token"], "BwcHBwcHBwcHBwcHBwcHBw==");
+        assert!(self.replies(id)[0].1["token"].is_string());
         id
+    }
+
+    /// Does what the program asks for, without a problem.
+    fn does(&mut self, id: SessionId, main: Main) {
+        let did = self.send(id, main);
+        self.done(&did);
+    }
+
+    /// The first part of a file is on the card, and the next one can come.
+    fn starts_file(&mut self, id: SessionId, command_id: u32) -> Ticket {
+        let did = self.send(id, write(command_id, true));
+        let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
+        self.link.go_on(ticket);
+        ticket
+    }
+
+    fn acting(&self) -> Option<String> {
+        self.link.acting().map(|who| who.program.as_str().into())
     }
 
     /// Sends in the pieces that USB has, and gives all that the device has to do.
@@ -99,7 +127,9 @@ impl Device {
                 Order::AskNoMore => Did::AskNoMore,
                 Order::Release(key) => Did::Release(key),
                 Order::Close(id) => Did::Close(id),
-                Order::Draw(_) | Order::EndDisplay => panic!("nobody has the display here"),
+                Order::LeaveApp => Did::LeaveApp,
+                Order::Draw(_) => Did::Draw,
+                Order::EndDisplay => Did::EndDisplay,
             });
         }
         did
@@ -177,6 +207,25 @@ fn write(command_id: u32, has_next: bool) -> Main {
     let file = storage::File { data: vec![0; 512], ..Default::default() };
     let content = storage::WriteRequest { path: "/ext/a".into(), file: Some(file) };
     Main { has_next, ..old(command_id, Content::StorageWriteRequest(content)) }
+}
+
+fn key(command_id: u32, key: i32, kind: i32) -> Main {
+    let event = pb_gui::SendInputEventRequest { key, r#type: kind };
+    old(command_id, Content::GuiSendInputEventRequest(event))
+}
+
+fn display(command_id: u32) -> Main {
+    let asked = pb_gui::StartVirtualDisplayRequest { send_input: true, ..Default::default() };
+    old(command_id, Content::GuiStartVirtualDisplayRequest(asked))
+}
+
+fn picture(command_id: u32) -> Main {
+    old(command_id, Content::GuiScreenFrame(pb_gui::ScreenFrame { data: vec![0; 1024], ..Default::default() }))
+}
+
+fn start_app(command_id: u32) -> Main {
+    let asked = pb_app::StartRequest { name: "Sub-GHz".into(), args: "RPC".into() };
+    old(command_id, Content::AppStartRequest(asked))
 }
 
 fn send_signal() -> Value {
@@ -325,16 +374,161 @@ fn back_is_a_key_like_any_other_when_nobody_acts() {
 fn back_stops_a_file_that_is_being_written() {
     let mut device = Device::new();
     let id = device.paired();
-    let did = device.send(id, write(2, true));
-    let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
-    device.link.go_on(ticket);
+    let ticket = device.starts_file(id, 2);
     // The program is slow, and its file is still open.
     device.now += 60_000;
     device.settle();
     assert!(device.link.stop());
-    assert_eq!(device.send(id, write(2, true)), [Did::Abandon(ticket)]);
-    assert_eq!(device.send(id, write(2, false)), []);
+    assert_eq!(device.settle(), [Did::Abandon(ticket)]);
     assert_eq!(device.statuses(id), [(2, Status::ErrorStorageDenied)]);
+    // What still comes is of the file that was closed, also when the person lets the program go on.
+    device.link.let_go_on();
+    assert_eq!([device.send(id, write(2, true)), device.send(id, write(2, false))], [vec![], vec![]]);
+    assert_eq!(device.statuses(id), []);
+    assert!(matches!(device.send(id, write(2, false))[..], [Did::Do(_)]));
+}
+
+#[test]
+fn back_takes_what_a_program_holds() {
+    let mut device = Device::new();
+    let id = device.paired();
+    device.does(id, key(2, 4, 0));
+    device.does(id, display(3));
+    assert_eq!(device.send(id, picture(4)), [Did::Draw]);
+    device.received(id);
+    // Both were answered long ago, and still go on.
+    device.now += 60_000;
+    device.settle();
+    assert_eq!(device.acting(), Some("claude".into()));
+    assert!(device.link.stop());
+    assert_eq!(device.settle(), [Did::Release(InputKey::Ok), Did::EndDisplay]);
+    assert_eq!(device.link.key(InputKey::Back, InputType::Short), Ok(false));
+    assert_eq!([device.send(id, picture(5)), device.send(id, key(6, 4, 0))], [vec![], vec![]]);
+    assert_eq!(device.statuses(id), [(6, Status::ErrorBusy)]);
+    assert!(device.link.acting().is_none() && !device.link.stop());
+
+    // A key that could not be pressed is not held.
+    device.link.let_go_on();
+    let did = device.send(id, key(7, 4, 0));
+    let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
+    assert_eq!(device.link.say(ticket, CommandStatus::Error, SaidMainContent::Empty, false), Ok(()));
+    device.now += 60_000;
+    assert_eq!(device.settle(), []);
+    assert!(device.link.acting().is_none());
+}
+
+#[test]
+fn a_pairing_that_is_taken_back_ends_what_the_program_does() {
+    let mut device = Device::new();
+    let id = device.paired();
+    let program = device.link.pairings()[0].expect("a pairing").program;
+    device.does(id, key(2, 4, 0));
+    let ticket = device.starts_file(id, 3);
+    device.link.forget(&program);
+    assert_eq!(device.settle(), [Did::Abandon(ticket), Did::Release(InputKey::Ok)]);
+    assert_eq!(device.statuses(id), [(2, Status::Ok), (3, Status::ErrorStorageDenied)]);
+}
+
+#[test]
+fn back_ends_what_is_being_done_and_not_what_is_read() {
+    let mut device = Device::new();
+    let id = device.paired();
+    let did = device.send(id, delete(2, "/ext/a"));
+    let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
+    assert!(device.link.stop());
+    assert_eq!(device.settle(), [Did::Abandon(ticket)]);
+    assert_eq!(device.link.say(ticket, CommandStatus::Ok, SaidMainContent::Empty, false), Err(NotSaid::Gone));
+    assert_eq!(device.statuses(id), [(2, Status::ErrorStorageDenied)]);
+    let entry = device.link.history(0).next().expect("an entry");
+    assert_eq!((entry.operation, entry.problem), ("storage.delete", ProblemCode::StoppedByPerson));
+
+    device.link.let_go_on();
+    device.does(id, delete(3, "/ext/a"));
+    let did = device.send(id, old(4, Content::StorageReadRequest(storage::ReadRequest { path: "/ext/a".into() })));
+    assert!(device.link.stop());
+    device.done(&did);
+    assert_eq!(device.statuses(id), [(3, Status::Ok), (4, Status::Ok)]);
+}
+
+#[test]
+fn each_back_stops_another_program() {
+    let mut device = Device::new();
+    let claude = device.paired();
+    let codex = device.paired_as("codex", [8; 16], ASKS);
+    device.ask(claude, 2, "tag.read", json!({}));
+    let ticket = device.starts_file(codex, 2);
+    assert_eq!(device.acting(), Some("claude".into()));
+    assert!(device.link.stop());
+    assert_eq!(device.settle(), [Did::Stop(1)]);
+    // The job takes its time to end, and that keeps nobody from the next one.
+    assert_eq!(device.acting(), Some("codex".into()));
+    assert!(device.link.stop());
+    assert_eq!(device.settle(), [Did::Abandon(ticket)]);
+    assert_eq!(device.send(codex, write(2, false)), []);
+    assert_eq!(device.statuses(codex), [(2, Status::ErrorStorageDenied)]);
+    // It is seen until it is over, and there is nothing left to stop.
+    device.now += 5_000;
+    device.settle();
+    assert_eq!(device.acting(), Some("claude".into()));
+    assert!(!device.link.stop());
+    device.link.end(1, End::Stopped, JobFound::Unknown);
+    assert_eq!(device.acting(), None);
+}
+
+#[test]
+fn an_app_tells_the_program_that_leads_it_how_it_is() {
+    let mut device = Device::new();
+    let id = device.paired();
+    let did = device.send(id, start_app(2));
+    device.done(&did);
+    let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
+    let leader = ticket.session();
+    assert_eq!(device.link.app_says(leader, &[1]), Err(NotSaid::Gone));
+    assert_eq!(device.link.app_is(leader, AppState::AppStarted), Ok(()));
+    let long = [7; 1024];
+    assert_eq!(device.link.app_says(leader, &long), Ok(()));
+    assert_eq!(device.link.app_says(leader, &long), Err(NotSaid::Full));
+    let mut received = device.received(id);
+    assert_eq!(device.link.app_says(leader, &long), Ok(()));
+    assert_eq!(device.link.app_is(leader, AppState::AppClosed), Ok(()));
+    received.extend(device.received(id));
+    let state = |state: pb_app::AppState| Content::AppStateResponse(pb_app::AppStateResponse { state: state.into() });
+    let data = Content::AppDataExchangeRequest(pb_app::DataExchangeRequest { data: long.to_vec() });
+    let expected = [
+        old(2, Content::Empty(Default::default())),
+        old(0, state(pb_app::AppState::AppStarted)),
+        old(0, data.clone()),
+        old(0, data),
+        old(0, state(pb_app::AppState::AppClosed)),
+    ];
+    assert_eq!(received, expected);
+}
+
+#[test]
+fn an_app_is_left_when_its_program_is_stopped_or_gone() {
+    let mut device = Device::new();
+    let id = device.paired();
+    let did = device.send(id, start_app(2));
+    device.done(&did);
+    let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
+    let leader = ticket.session();
+    assert_eq!(device.link.app_is(leader, AppState::AppStarted), Ok(()));
+    // It acts for as long as the app is there, also when it asks for nothing.
+    device.now += 60_000;
+    device.settle();
+    assert_eq!(device.acting(), Some("claude".into()));
+    assert!(device.link.stop());
+    assert_eq!(device.settle(), [Did::LeaveApp]);
+    assert_eq!(device.link.app_says(leader, &[1]), Err(NotSaid::Gone));
+    assert_eq!(device.link.app_is(leader, AppState::AppClosed), Ok(()));
+    // One that is ready only after Back has nobody to lead it.
+    assert_eq!(device.link.app_is(leader, AppState::AppStarted), Err(NotSaid::Gone));
+
+    device.link.let_go_on();
+    assert_eq!(device.link.app_is(leader, AppState::AppStarted), Ok(()));
+    device.link.close(id);
+    assert_eq!(device.settle(), [Did::LeaveApp]);
+    assert_eq!(device.link.app_is(leader, AppState::AppClosed), Err(NotSaid::Gone));
 }
 
 #[test]
@@ -407,6 +601,30 @@ fn a_device_that_locks_stops_the_job_and_hears_no_more() {
 
     device.link.set_locked(false);
     assert!(matches!(device.ask(id, 5, "screen.look", json!({}))[..], [Did::Do(_)]));
+}
+
+#[test]
+fn a_device_that_locks_takes_back_what_a_program_has() {
+    for works_locked in [false, true] {
+        let mut device = Device::new();
+        let id = device.paired_as("claude", TOKEN, Manners { asks: true, works_locked });
+        device.send(id, old(2, Content::GuiStartScreenStreamRequest(pb_gui::StartScreenStreamRequest {})));
+        device.does(id, key(3, 4, 0));
+        device.does(id, display(4));
+        let ticket = device.starts_file(id, 5);
+        device.received(id);
+        assert!(device.link.wants_picture());
+
+        device.link.set_locked(true);
+        let taken = [Did::Abandon(ticket), Did::Release(InputKey::Ok), Did::EndDisplay];
+        assert_eq!(device.settle(), if works_locked { &[][..] } else { &taken });
+        assert_eq!(device.link.key(InputKey::Up, InputType::Short), Ok(works_locked));
+        let answer = if works_locked { (0, Status::Ok) } else { (5, Status::ErrorStorageDenied) };
+        assert_eq!(device.statuses(id), [answer]);
+        assert_eq!(device.link.wants_picture(), works_locked);
+        device.link.set_locked(false);
+        assert!(device.link.wants_picture());
+    }
 }
 
 #[test]
@@ -497,6 +715,41 @@ fn a_file_in_parts_is_answered_once() {
 }
 
 #[test]
+fn a_file_that_lost_a_part_is_closed_and_answered_once() {
+    // Longer than any message, and of a kind that does not exist.
+    for (length, kind) in [(2_000, 0), (1, 9)] {
+        let lost = |command_id, has_next| {
+            let file = storage::File { r#type: kind, data: vec![0; length], ..Default::default() };
+            let content = storage::WriteRequest { path: "/ext/a".into(), file: Some(file) };
+            Main { has_next, ..old(command_id, Content::StorageWriteRequest(content)) }
+        };
+        let mut device = Device::new();
+        let id = device.paired();
+        let ticket = device.starts_file(id, 2);
+        assert_eq!(device.send(id, lost(2, true)), [Did::Abandon(ticket)]);
+        for part in [lost(2, true), write(2, true), write(2, false)] {
+            assert_eq!(device.send(id, part), []);
+        }
+        assert_eq!(device.statuses(id), [(2, Status::ErrorInvalidParameters)]);
+
+        // The one before it is on its way to the card, and gets there first.
+        let did = device.send(id, write(3, true));
+        let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
+        assert_eq!(device.send(id, lost(3, false)), []);
+        device.link.go_on(ticket);
+        assert_eq!(device.settle(), [Did::Abandon(ticket)]);
+        assert_eq!(device.link.say(ticket, CommandStatus::Ok, SaidMainContent::Empty, false), Err(NotSaid::Gone));
+        // The first one, so nothing of it was written.
+        for part in [lost(4, true), write(4, true), write(4, false)] {
+            assert_eq!(device.send(id, part), []);
+        }
+        let expected = [(3, Status::ErrorInvalidParameters), (4, Status::ErrorInvalidParameters)];
+        assert_eq!(device.statuses(id), expected);
+        assert!(matches!(device.send(id, write(4, false))[..], [Did::Do(_)]));
+    }
+}
+
+#[test]
 fn a_file_that_is_left_halfway_is_closed_before_the_next_thing() {
     let mut device = Device::new();
     let id = device.paired();
@@ -508,21 +761,24 @@ fn a_file_that_is_left_halfway_is_closed_before_the_next_thing() {
     device.done(&did[1..]);
     assert_eq!(device.statuses(id), [(2, Status::ErrorContinuousCommandInterrupted), (3, Status::Ok)]);
 
-    let did = device.send(id, write(4, true));
+    // A file is open and something else is being done when the link drops.
+    let file = device.starts_file(id, 4);
+    let did = device.send(id, key(5, 4, 1));
     let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };
     device.link.close(id);
-    assert_eq!(device.settle(), [Did::Abandon(ticket)]);
+    let other = device.link.open(ActorWay::Usb, ASKS);
+    assert!(other.is_some() && device.link.open(ActorWay::Usb, ASKS).is_none());
+    assert_eq!(device.settle(), [Did::Abandon(file), Did::Abandon(ticket)]);
     assert_eq!(device.link.say(ticket, CommandStatus::Ok, SaidMainContent::Empty, false), Err(NotSaid::Gone));
+    assert!(device.link.open(ActorWay::Usb, ASKS).is_some());
 }
 
 #[test]
 fn a_key_that_a_program_held_is_let_go() {
     let mut device = Device::new();
     let id = device.paired();
-    for (command_id, key, kind) in [(2, 0, 0), (3, 4, 0), (4, 0, 1)] {
-        let event = pb_gui::SendInputEventRequest { key, r#type: kind };
-        let did = device.send(id, old(command_id, Content::GuiSendInputEventRequest(event)));
-        device.done(&did);
+    for event in [key(2, 0, 0), key(3, 4, 0), key(4, 0, 1)] {
+        device.does(id, event);
     }
     device.link.close(id);
     assert_eq!(device.settle(), [Did::Release(InputKey::Ok)]);
@@ -573,8 +829,7 @@ fn a_message_that_is_not_understood_ends_nothing_and_one_that_is_none_ends_the_s
     device.send_bytes(id, &[5, 0x08, 3, 0xA2, 0x1F, 0]);
     device.send(id, old(4, Content::SystemPingResponse(system::PingResponse { data: vec![] })));
     device.send(id, old(5, Content::SystemFactoryResetRequest(system::FactoryResetRequest {})));
-    let event = pb_gui::SendInputEventRequest { key: 6, r#type: 0 };
-    device.send(id, old(6, Content::GuiSendInputEventRequest(event)));
+    device.send(id, key(6, 6, 0));
     let unknown = Status::ErrorNotImplemented;
     let expected = [
         (2, Status::ErrorInvalidParameters),

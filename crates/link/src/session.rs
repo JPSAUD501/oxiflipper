@@ -2,7 +2,7 @@
 
 use oxiflipper_protocol::{
     Full, Outbox,
-    oxi::{ActorWay, ProblemCode, Reply, SaidMessage},
+    oxi::{ActorWay, Effect, ProblemCode, Reply, SaidMessage},
     pb::{CommandStatus, SaidMain, SaidMainContent},
 };
 
@@ -15,6 +15,8 @@ use crate::{
 
 /// How many requests of ours can wait for their answers in one session.
 const MOST_PENDING: usize = 4;
+/// Those, the old message that is being done and the file that is open.
+const MOST_TICKETS: usize = MOST_PENDING + 2;
 
 /// A program at the other end of a link, from the first byte to the last.
 pub(crate) struct Session {
@@ -36,10 +38,8 @@ pub(crate) struct Session {
     pub runs: Option<Ticket>,
     pub writing: Option<Writing>,
     pub pending: [Option<Ticket>; MOST_PENDING],
-    /// Something that nobody waits for any more, and the hardware does not know yet.
-    pub abandoned: Option<Ticket>,
-    /// The keys that it holds, one bit for each.
-    pub keys: u8,
+    /// What ended before its time. Nothing new is heard before it is empty, so it has a place for each ticket.
+    taken: [Option<Taken>; MOST_TICKETS],
     /// The last picture that it has, when it wants them.
     pub mirrors: Option<u32>,
     pub follows_lock: bool,
@@ -51,12 +51,24 @@ pub(crate) struct Session {
 
 /// A file that comes in parts, each in a message of its own.
 #[derive(Clone, Copy)]
-pub(crate) struct Writing {
-    pub ticket: Ticket,
-    /// The part that came last says that there is no other.
-    pub is_last: bool,
-    /// It was answered before its end, as it failed. What still comes is of no use.
-    pub is_over: bool,
+pub(crate) enum Writing {
+    Open {
+        ticket: Ticket,
+        /// The part that came last says that there is no other.
+        is_last: bool,
+    },
+    /// It was answered before its last part. What still comes is of no use.
+    Over { command_id: u32 },
+}
+
+/// A request that ended before its time.
+#[derive(Clone, Copy)]
+struct Taken {
+    ticket: Ticket,
+    /// What its program has to hear, when it did not hear it yet.
+    answer: Option<ProblemCode>,
+    /// The hardware knows it.
+    is_told: bool,
 }
 
 impl Session {
@@ -75,8 +87,7 @@ impl Session {
             runs: None,
             writing: None,
             pending: [None; MOST_PENDING],
-            abandoned: None,
-            keys: 0,
+            taken: [None; MOST_TICKETS],
             mirrors: None,
             follows_lock: false,
             is_owed_lock: false,
@@ -88,11 +99,81 @@ impl Session {
         self.is_open && self.opened == id.opened
     }
 
+    pub fn open(opened: u32, way: ActorWay, manners: Manners) -> Self {
+        Self { is_open: true, opened, way, manners, ..Self::new() }
+    }
+
+    /// Someone else can have its place.
+    pub fn is_free(&self) -> bool {
+        !self.is_open && self.taken.iter().all(Option::is_none)
+    }
+
+    /// What it asked for and is not over yet.
+    pub fn tickets(&self) -> [Option<Ticket>; MOST_TICKETS] {
+        let file = match self.writing {
+            Some(Writing::Open { ticket, .. }) => Some(ticket),
+            _ => None,
+        };
+        let [first, second, third, fourth] = self.pending;
+        [file, self.runs.filter(|runs| Some(*runs) != file), first, second, third, fourth]
+    }
+
     /// Something that does more than read is not over yet.
     pub fn is_acting(&self) -> bool {
-        let writing = self.writing.filter(|writing| !writing.is_over).map(|writing| writing.ticket);
-        let mut tickets = self.pending.iter().chain([&self.runs, &writing]).flatten();
-        self.is_open && tickets.any(|ticket| ticket.entry != 0)
+        self.is_open && self.tickets().iter().flatten().any(|ticket| ticket.effect > Effect::Reads)
+    }
+
+    /// Nothing more comes of this one.
+    pub fn finish(&mut self, ticket: Ticket) {
+        self.runs.take_if(|runs| *runs == ticket);
+        if let Some(place) = self.pending.iter_mut().find(|pending| **pending == Some(ticket)) {
+            *place = None;
+        }
+        if let Some(Writing::Open { ticket: file, is_last }) = self.writing
+            && file == ticket
+        {
+            self.writing = (!is_last).then_some(Writing::Over { command_id: ticket.command_id });
+        }
+    }
+
+    /// Ends one before its time. Without an `answer` its program knows already.
+    pub fn abandon(&mut self, ticket: Ticket, answer: Option<ProblemCode>) {
+        self.finish(ticket);
+        if let Some(place) = self.taken.iter_mut().find(|place| place.is_none()) {
+            *place = Some(Taken { ticket, answer, is_told: false });
+        }
+    }
+
+    /// One that ended before its time, and the hardware does not know it yet.
+    pub fn next_abandoned(&mut self) -> Option<Ticket> {
+        let place = self.taken.iter_mut().find(|place| place.is_some_and(|taken| !taken.is_told))?;
+        let taken = place.as_mut()?;
+        taken.is_told = true;
+        let ticket = taken.ticket;
+        place.take_if(|taken| taken.answer.is_none());
+        Some(ticket)
+    }
+
+    /// Answers those that ended before their time. The hardware knows them by then.
+    pub fn answer_abandoned(&mut self) -> Result<(), Full> {
+        for index in 0..MOST_TICKETS {
+            if let Some(Taken { ticket, answer: Some(code), .. }) = self.taken[index] {
+                self.refuse(ticket.command_id, ticket.voice, code)?;
+                self.taken[index] = None;
+            }
+        }
+        Ok(())
+    }
+
+    /// Its program is gone, so nobody hears an answer.
+    pub fn close(&mut self) {
+        self.is_open = false;
+        for place in &mut self.taken {
+            place.take_if(|taken| taken.is_told);
+            if let Some(taken) = place {
+                taken.answer = None;
+            }
+        }
     }
 
     /// An answer of the old protocol. With `has_next` there is more to come.
@@ -124,7 +205,7 @@ impl Session {
 }
 
 /// How a request was said, and so how it is refused.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Voice {
     Ours,
     Old(Area),

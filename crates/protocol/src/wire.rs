@@ -70,21 +70,30 @@ pub trait Read<'a> {
 /// Reads the fields of a message into it. When a field comes twice the last one counts.
 pub fn read<'a>(mut bytes: &'a [u8], message: &mut (dyn Read<'a> + '_)) -> Result<(), Broken> {
     while !bytes.is_empty() {
-        let key = varint(&mut bytes)?;
-        let number = u32::try_from(key >> 3).ok().filter(|number| *number != 0).ok_or(Broken::Wire)?;
-        let value = match key & 7 {
-            0 => Value::Number(varint(&mut bytes)?),
-            1 => take(&mut bytes, 8).map(|_| Value::Fixed)?,
-            2 => {
-                let length = usize::try_from(varint(&mut bytes)?).map_err(|_| Broken::Wire)?;
-                Value::Bytes(take(&mut bytes, length)?)
-            }
-            5 => take(&mut bytes, 4).map(|_| Value::Fixed)?,
-            _ => return Err(Broken::Wire),
-        };
-        message.field(number, value)?;
+        let (number, kind) = key(&mut bytes)?;
+        message.field(number, value(&mut bytes, kind)?)?;
     }
     Ok(())
+}
+
+/// The number of the next field, and which kind of value comes after it.
+pub(crate) fn key(bytes: &mut &[u8]) -> Result<(u32, u8), Broken> {
+    let key = varint(bytes)?;
+    let number = u32::try_from(key >> 3).ok().filter(|number| *number != 0).ok_or(Broken::Wire)?;
+    Ok((number, key as u8 & 7))
+}
+
+pub(crate) fn value<'a>(bytes: &mut &'a [u8], kind: u8) -> Result<Value<'a>, Broken> {
+    Ok(match kind {
+        0 => Value::Number(varint(bytes)?),
+        1 => take(bytes, 8).map(|_| Value::Fixed)?,
+        2 => {
+            let length = usize::try_from(varint(bytes)?).map_err(|_| Broken::Wire)?;
+            Value::Bytes(take(bytes, length)?)
+        }
+        5 => take(bytes, 4).map(|_| Value::Fixed)?,
+        _ => return Err(Broken::Wire),
+    })
 }
 
 fn take<'a>(bytes: &mut &'a [u8], length: usize) -> Result<&'a [u8], Broken> {

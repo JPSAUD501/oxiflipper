@@ -4,7 +4,7 @@
 
 use crate::{
     oxi,
-    wire::{Broken, Read, Value, Write, Writer, read, varint_length},
+    wire::{Write, Writer, key, value, varint_length},
 };
 
 /// The most bytes of one message, without its length. The largest old ones carry a picture or a ping of 1,024 bytes, or a
@@ -108,29 +108,29 @@ impl Default for Inbox {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Envelope {
     pub command_id: u32,
+    /// Another message with the same `command_id` belongs to this one.
+    pub has_next: bool,
     /// The number of what it carries.
     pub content: Option<u32>,
 }
 
 impl Envelope {
-    /// Reads as much as there is. The `command_id` comes first in every client that is known, so it is there also when the
-    /// rest is broken or cut.
-    pub fn read(message: &[u8]) -> Self {
+    /// Reads as much as there is. What it carries comes last in every client that is known, so the rest is there also when
+    /// that is broken or cut.
+    pub fn read(mut message: &[u8]) -> Self {
         let mut envelope = Self::default();
-        // What could be read until then is all that there is to know.
-        let _ = read(message, &mut envelope);
-        envelope
-    }
-}
-
-impl Read<'_> for Envelope {
-    fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
-        match number {
-            1 => self.command_id = value.uint32()?,
-            2 | 3 => {}
-            _ => self.content = Some(number),
+        while let Ok((number, kind)) = key(&mut message) {
+            if number > 3 {
+                envelope.content = Some(number);
+            }
+            let Ok(value) = value(&mut message, kind) else { break };
+            match number {
+                1 => envelope.command_id = value.uint32().unwrap_or(0),
+                3 => envelope.has_next = value.number().is_ok_and(|number| number != 0),
+                _ => {}
+            }
         }
-        Ok(())
+        envelope
     }
 }
 

@@ -42,7 +42,7 @@ fn a_message_that_is_too_long_does_not_hurt_the_next_one() {
     }
     assert_eq!(taken, long.len());
     let Frame::TooLong(start) = inbox.frame() else { panic!("{:?}", inbox.frame()) };
-    assert_eq!(Envelope::read(start).command_id, 7);
+    assert_eq!(Envelope::read(start), Envelope { command_id: 7, has_next: false, content: Some(5) });
     inbox.clear();
     inbox.feed(&ping(1));
     assert!(matches!(inbox.frame(), Frame::Whole(_)));
@@ -68,7 +68,7 @@ fn a_reader_takes_what_a_newer_program_adds() {
     let mut main = HeardMain::default();
     assert_eq!(read(&unknown, &mut main), Ok(()));
     assert_eq!(main.content, HeardMainContent::Unknown);
-    assert_eq!(Envelope::read(&unknown), Envelope { command_id: 1, content: Some(500) });
+    assert_eq!(Envelope::read(&unknown), Envelope { command_id: 1, has_next: false, content: Some(500) });
 }
 
 #[test]

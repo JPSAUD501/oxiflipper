@@ -49,12 +49,17 @@ pub fn types(definitions: &Definitions) -> Result<String, Box<dyn Error>> {
             }
         }
         if file.package_name() == "PB" {
-            let ours = definitions.message("PB.Main")?.get_field_by_name("oxi").ok_or("PB.Main has nothing of ours")?;
-            writeln!(
-                out,
-                "/// Where [`oxi`] travels in a [`HeardMain`] and in a [`SaidMain`].\npub const OXI: u32 = {};",
-                ours.number()
-            )?;
+            let main = definitions.message("PB.Main")?;
+            for name in ["storage_write_request", "oxi"] {
+                let field = main.get_field_by_name(name).ok_or_else(|| format!("PB.Main has no {name}"))?;
+                writeln!(
+                    out,
+                    "/// The number of `{name}`, which says what a message is when the rest of it cannot be read.\n\
+                     pub const {}: u32 = {};\n",
+                    name.to_uppercase(),
+                    field.number()
+                )?;
+            }
         }
         out.push_str("}\n\n");
     }

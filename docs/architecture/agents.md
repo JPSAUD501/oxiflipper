@@ -28,7 +28,7 @@ The `.proto` files say it all: the messages, how large each text can be, and for
 | micropb 0.8.0 | 54.4 KB | 6,584 bytes |
 | Ours | 14.5 KB | 48 bytes |
 
-Both write a full reader and writer for every message. Ours has one of each, and a message only adds which fields it has. It also has no code to write what the device only hears, nor to read what it only says, and what it reads stays in the frame that it came in. `crates/link` with all of that takes about 34 KB, in a test program that calls everything, and 8.4 KB of RAM for two sessions. Optimizing these crates for size alone (`opt-level = "z"`) would take 6.5 KB off.
+Both write a full reader and writer for every message. Ours has one of each, and a message only adds which fields it has. It also has no code to write what the device only hears, nor to read what it only says, and what it reads stays in the frame that it came in. `crates/link` with all of that takes about 42 KB, in a test program that calls everything, and 8.9 KB of RAM for two sessions. Optimizing these crates for size alone (`opt-level = "z"`) would take 3.5 KB off.
 
 ## Who may act
 
@@ -40,9 +40,11 @@ Both write a full reader and writer for every message. Ours has one of each, and
 
 **An old app cannot say who it is.** So the person is asked once whether to let whoever is on that cable act, when it first does more than read what the device is. That yes lasts until `ask_again`. The setting that never asks, as upstream does, is in `Manners`. A phone that was bonded with the code on the display was accepted by that. An old app that waits for the answer sees a request that takes long. How long each app waits is **Assumed** to be enough.
 
-**A locked device answers only what it is.** Someone who found it could otherwise read it all with a cable. The person can allow more, as upstream lets them.
+**A locked device answers only what it is.** Someone who found it could otherwise read it all with a cable. What a program has when the device locks is taken from it, or the passcode would go to a program that has the display and its keys. The session itself stays open, where upstream ends it. The person can allow more, as upstream lets them.
 
-**Back holds the program that it stopped.** It stops the job, and that program can only read until the person lets it go on, also when it connects again. If Back only ended the job, an agent that tries again would undo it. An app that never paired is not held: it only presses keys and sends files, and Back goes on being a key. One old message that is already being done, such as erasing a folder, runs to its end first. What comes after it is refused.
+**What a program has goes on after its request was answered.** It can hold a key, draw the display and lead an app, and a key that is held can be what sends. So it acts for as long as it has one of these, however long it says nothing. All of it is taken back in one place, `take_back`: when the person presses Back, when the device locks, when a pairing is taken back and when the connection ends. Whatever else a program can go on having belongs there too.
+
+**Back holds the program that it stopped.** What it asked for ends, with an answer that says so, what it has is taken back, and it can only read until the person lets it go on, also when it connects again. If Back only ended the job, an agent that tries again would undo it. When several act, each Back stops another one, also while the first takes its time to end. Something like erasing a folder ends as soon as nothing is left half done, so a part of it may be gone. An app that never paired is not held: it only presses keys and sends files, and Back goes on being a key.
 
 ## What happens at the same time
 
@@ -59,7 +61,7 @@ Both write a full reader and writer for every message. Ours has one of each, and
 ## Where we are not like upstream
 
 - An unknown message, or one with a value that makes no sense, gets an error, and the session goes on. Upstream ends it. Bytes that are no message at all still end it, as nobody knows where the next one starts.
-- When a write fails halfway, the parts that still come are ignored. Upstream opens the file again, empties it, and answers a second time.
+- When a write fails halfway, the parts that still come are ignored. Upstream opens the file again, empties it, and answers a second time. It fails too when a part of it is too long or makes no sense: a file with a hole is not a file.
 - A part of the old protocol that the device does not have yet answers `ERROR_NOT_IMPLEMENTED`, which the apps know. In ours it is `UNSUPPORTED`.
 
 Two things of upstream do not match its own definitions, and whoever writes those areas has to know them: the codes of `UpdateResponse` are one off from 7 on, and an error of a pin comes with no content.
@@ -78,4 +80,5 @@ None of this exists yet, and `screen.*` answers `UNSUPPORTED` until it does.
 - **Choosing a row by its place,** without a walk of keys that something can interrupt.
 - **The question of a pairing,** with the program, the way it came by and the four digits.
 - **Who acts,** on every screen, for as long as `Link::acting` says so.
+- **An app that a program leads.** It says when it is ready and when it closed with `Link::app_is`, and gives data with `Link::app_says`, as the phone apps wait for that without asking. `Order::LeaveApp` says that nobody leads it any more, and then it stops what it does and closes.
 - **Back goes to `Link::stop` first.** Only when it stopped nothing is it a key of the screen. The person needs a place to let the program go on, and a list of the pairings to take one back.
