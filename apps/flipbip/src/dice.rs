@@ -13,7 +13,6 @@ use crate::phrase::{Phrase, Size};
 const MOST: usize = 100;
 pub const FACES: u8 = 6;
 
-#[derive(Clone)]
 pub struct Rolls {
     /// As digits, from "1" to "6".
     faces: [u8; MOST],

@@ -184,24 +184,23 @@ pub fn load(files: &mut dyn Files) -> Result<Phrase, Lack> {
 }
 
 /// Puts the phrase in the place of the one that is there. The codes of that one go, because what is sent to them would
-/// go to a wallet that is not here any more. They go before the new phrase is the one that opens, and at each step the
-/// card has a pair that opens, so when the power goes away there is one wallet and no code of another.
+/// go to a wallet that is not here any more. Without one that opens, nobody can say whose the codes are, and they go too.
+/// They go before the new phrase is the one that opens, and at each step the card has a pair that opens, so when the
+/// power goes away there is one wallet and no code of another.
 pub fn save(files: &mut dyn Files, phrase: &Phrase) -> Result<(), Trouble> {
-    let (before, is_other) = match find(files) {
-        Ok((vault, pair)) => {
-            let is_other = vault.phrase.words() != phrase.words();
-            (Some((vault, pair)), is_other)
-        }
+    let before = match find(files) {
+        Ok(found) => Some(found),
         Err(Lack::Card(trouble)) => return Err(trouble),
-        Err(Lack::Broken) => (None, true),
-        Err(Lack::Nothing) => (None, false),
+        Err(Lack::Broken | Lack::Nothing) => None,
     };
-    // The pair that opens now is the last to change.
-    let pairs = if before.as_ref().is_some_and(|(_, pair)| *pair == COPY) { [FIRST, COPY] } else { [COPY, FIRST] };
+    let is_same = before.as_ref().is_some_and(|(vault, _)| vault.phrase == *phrase);
+    // The pair that opens now is the last to change. The new phrase opens when the first pair changes, so the codes go
+    // right before that.
+    let pairs = if before.as_ref().is_some_and(|(_, pair)| *pair == FIRST) { [COPY, FIRST] } else { [FIRST, COPY] };
     let names = || pairs.into_iter().flat_map(|pair| pair.into_iter().map(move |name| (pair, name)));
     let vault = Vault::of(phrase.clone());
     for (at, (pair, name)) in names().enumerate() {
-        let codes = if is_other && name == FIRST[0] { delete_codes(files) } else { Ok(()) };
+        let codes = if !is_same && name == FIRST[0] { delete_codes(files) } else { Ok(()) };
         let Err(trouble) = codes.and_then(|()| vault.write(files, pair, name)) else { continue };
         for (pair, name) in names().take(at + 1) {
             // What cannot be done here either leaves the pair that nobody touched.
@@ -215,11 +214,13 @@ pub fn save(files: &mut dyn Files, phrase: &Phrase) -> Result<(), Trouble> {
     Ok(())
 }
 
-/// The phrase, its copy and its codes. The phrase goes first.
+/// The codes, the phrase and its copy, in this order: when the card is pulled out halfway there is still a wallet, and so
+/// a way to delete the rest. One code that cannot be deleted does not keep the phrase.
 pub fn delete(files: &mut dyn Files) -> Result<(), Trouble> {
+    let codes = delete_codes(files);
     let [[key, data], [key_copy, data_copy]] = [FIRST, COPY];
     [data, data_copy, key, key_copy].into_iter().try_for_each(|name| delete_one(files, name))?;
-    delete_codes(files)
+    codes
 }
 
 fn delete_one(files: &mut dyn Files, name: &str) -> Result<(), Trouble> {
@@ -234,9 +235,10 @@ fn code_name(coin: Coin, at: usize) -> Line {
     Line::from_format(format_args!("{}{at:02x}.qrcode", coin.sign()))
 }
 
+/// All that can be, also when one cannot.
 fn delete_codes(files: &mut dyn Files) -> Result<(), Trouble> {
-    let mut names = Coin::ALL.into_iter().flat_map(|coin| (0..ADDRESSES).map(move |at| code_name(coin, at)));
-    names.try_for_each(|name| delete_one(files, name.as_str()))
+    let names = Coin::ALL.into_iter().flat_map(|coin| (0..ADDRESSES).map(move |at| code_name(coin, at)));
+    names.map(|name| delete_one(files, name.as_str())).fold(Ok(()), Result::and)
 }
 
 /// All of the addresses, each in a file. When one cannot be written, the new ones before it go again.

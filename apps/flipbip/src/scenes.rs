@@ -34,11 +34,17 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "how safe it is", card: SAVED, steps: &[UP, OK] },
     Scene { name: "deleting", card: SAVED, steps: &[UP, UP, OK] },
     Scene { name: "a passphrase that was typed", card: SAVED, steps: PASSPHRASE },
+    Scene { name: "a longer one, with each space told", card: SAVED, steps: LONG_PASSPHRASE },
     Scene { name: "working with it", card: SAVED, steps: WITH_PASSPHRASE },
     Scene {
         name: "what to do with it",
         card: SAVED,
         steps: &[UP, UP, UP, UP, UP, OK, Step::Type("correct horse"), BACK],
+    },
+    Scene {
+        name: "codes that are saved with it",
+        card: SAVED,
+        steps: &[UP, UP, UP, UP, UP, OK, Step::Type("correct horse"), OK, UP, UP, UP, UP, UP, OK, WORK, UP, UP, OK],
     },
     Scene {
         name: "a letter that is not for a passphrase",
@@ -54,6 +60,7 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "after the last of them", card: EMPTY, steps: ROLLED_TO_END },
     Scene { name: "a new wallet is saved", card: EMPTY, steps: ROLLED_AND_SAVED },
     Scene { name: "a wallet that is not saved", card: EMPTY, steps: ROLLED_AND_USED },
+    Scene { name: "the addresses of one that is not saved", card: EMPTY, steps: ROLLED_AND_SEEN },
     Scene { name: "leaving it", card: EMPTY, steps: ROLLED_AND_LEFT },
     Scene { name: "the first letter of a word", card: EMPTY, steps: &[DOWN, OK, OK] },
     Scene { name: "the second letter", card: EMPTY, steps: &[DOWN, OK, OK, RIGHT, OK] },
@@ -71,6 +78,7 @@ pub const SCENES: &[Scene] = &[
 
 const DAMAGED: Card = Card::In(&[(".flipbip.key", KEY), (".flipbip.dat", "fb01\n")]);
 const PASSPHRASE: &[Step] = &[UP, UP, UP, UP, UP, OK, Step::Type("correct horse")];
+const LONG_PASSPHRASE: &[Step] = &[UP, UP, UP, UP, UP, OK, Step::Type("nobody guesses it - blue_whale/2 red")];
 const WITH_PASSPHRASE: &[Step] = &[
     UP,
     UP,
@@ -126,6 +134,7 @@ const ROLLED: &[Step] = &all::<83>(&[TO_DIE, TEN, TEN, TEN, TEN, LAST_TEN]);
 const ROLLED_TO_END: &[Step] = &all::<85>(&[ROLLED, &[UP, UP]]);
 const ROLLED_AND_SAVED: &[Step] = &all::<86>(&[ROLLED_TO_END, &[OK]]);
 const ROLLED_AND_USED: &[Step] = &all::<85>(&[ROLLED, &[UP, OK]]);
+const ROLLED_AND_SEEN: &[Step] = &all::<88>(&[ROLLED_AND_USED, &[OK, WORK, UP]]);
 const ROLLED_AND_LEFT: &[Step] = &all::<86>(&[ROLLED_AND_USED, &[BACK]]);
 
 const TO_LETTERS: &[Step] = &[DOWN, OK, DOWN, OK];

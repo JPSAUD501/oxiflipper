@@ -89,7 +89,7 @@ impl Size {
 }
 
 /// Words that belong together: the last one has a few bits of a hash of the others.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Phrase {
     words: [u16; MOST],
     size: Size,

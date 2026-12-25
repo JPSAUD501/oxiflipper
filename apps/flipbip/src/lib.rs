@@ -3,8 +3,10 @@
 //! Makes a wallet, or opens one from the words of its recovery phrase, and shows its addresses. Its files are those of
 //! Momentum's FlipBIP.
 //!
-//! The words, the passphrase, the rolls of the die, the seed and the keys are wiped as they go. What is not in the reach
-//! of an app is the keyboard of the firmware, which the passphrase is typed with.
+//! The words, the passphrase, the rolls of the die, the seed and the keys are wiped as they go. For that each has one
+//! place in [`FlipBip`] and stays there, because what moves leaves its bytes where it was. The stack that they went over
+//! is wiped before each call returns. What is not in the reach of an app is the keyboard of the firmware, which the
+//! passphrase is typed with.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -61,6 +63,13 @@ pub struct FlipBip {
     /// Of the address on the display.
     code: Option<Code>,
     draft: Option<Draft>,
+    rolls: Rolls,
+    /// The letters so far of a word that is being entered.
+    spell: Spell,
+    /// What the person was asked about before it is replaced.
+    there: Option<There>,
+    /// Of the text on the display.
+    scroll: Scroll,
 }
 
 /// A phrase that is not in use yet.
@@ -72,6 +81,8 @@ struct Draft {
     is_new: bool,
 }
 
+/// Nothing secret is in it. What is would not be `Copy`.
+#[derive(Clone, Copy)]
 enum Screen {
     /// Before the card was read. [`App::open`] gives the app away, and the words would stay where it was made.
     Opening,
@@ -82,15 +93,12 @@ enum Screen {
     },
     /// What a die is for.
     Die(Size),
-    Roll {
-        rolls: Rolls,
-        face: u8,
-    },
-    Unfair(Size),
+    /// The face on the display.
+    Roll(u8),
+    Unfair,
     /// One word of the draft, letter by letter.
     Spell {
         at: usize,
-        spell: Spell,
         selected: usize,
     },
     Draft {
@@ -115,7 +123,7 @@ enum Screen {
     Passphrase {
         selected: usize,
     },
-    PassphraseText(Scroll),
+    PassphraseText,
     OtherLetter,
     TooLong,
     Addresses {
@@ -130,23 +138,28 @@ enum Screen {
     },
     KeyText {
         selected: usize,
-        scroll: Scroll,
     },
-    Safety(Scroll),
+    Safety,
 }
 
 /// What cannot be taken back.
+#[derive(Clone, Copy)]
 enum Doubt {
-    LoseRolls {
-        rolls: Rolls,
-        face: u8,
-    },
+    /// With the face that was on the display.
+    LoseRolls(u8),
     LoseWords,
     /// The wallet in use is not on the card.
     Leave,
-    /// The first and the last word of the one that is on the card, when it opens.
-    Replace(Option<[u16; 2]>),
+    /// See [`FlipBip::there`].
+    Replace,
     Delete,
+}
+
+/// What is on the card, and not the phrase that is to be saved.
+#[derive(Clone, PartialEq, Eq)]
+enum There {
+    Damaged,
+    Other(Phrase),
 }
 
 /// Where the person was before something went wrong.
@@ -199,8 +212,12 @@ enum Extra {
 const EXTRAS: [Extra; 3] = [Extra::Show, Extra::Add, Extra::Remove];
 
 /// The rows after the addresses.
-const CODES: usize = ADDRESSES;
-const KEYS: usize = ADDRESSES + 1;
+#[derive(Clone, Copy)]
+enum Below {
+    Codes,
+    Keys,
+}
+
 /// The seed comes before the others.
 const KEY_ROWS: usize = 1 + Key::ALL.len();
 
@@ -236,6 +253,26 @@ impl Draft {
 }
 
 impl FlipBip {
+    fn empty(screen: Screen, now: u32) -> Self {
+        Self {
+            screen,
+            home: 0,
+            phrase: None,
+            is_saved: false,
+            lack: None,
+            passphrase: Secret::new(),
+            wallet: None,
+            work: None,
+            due: now,
+            code: None,
+            draft: None,
+            rolls: Rolls::new(Size::Twelve),
+            spell: Spell::start(),
+            there: None,
+            scroll: Scroll::default(),
+        }
+    }
+
     fn entries(&self) -> impl Iterator<Item = Entry> + use<> {
         let (before, after): (&'static [Entry], _) = match &self.phrase {
             Some(_) if self.is_saved => (&COINS, WITH_SAVED),
@@ -251,6 +288,17 @@ impl FlipBip {
         Change::Opened
     }
 
+    /// A text, from its start.
+    fn open_text(&mut self, screen: Screen) -> Change {
+        self.scroll = Scroll::default();
+        self.open(screen)
+    }
+
+    /// The files of the codes belong to the wallet on the card, and go with it. So one that is not there has none.
+    fn below(&self) -> &'static [Below] {
+        if self.is_saved { &[Below::Codes, Below::Keys] } else { &[Below::Keys] }
+    }
+
     fn go_back(&mut self, screen: Screen) -> Option<Change> {
         self.screen = screen;
         Some(Change::Returned)
@@ -259,13 +307,25 @@ impl FlipBip {
     /// Puts another phrase in use.
     fn take(&mut self, phrase: Option<Phrase>, is_saved: bool) {
         (self.phrase, self.is_saved) = (phrase, is_saved);
-        (self.wallet, self.work, self.draft, self.home) = (None, None, None, 0);
+        (self.wallet, self.work, self.draft, self.there, self.home) = (None, None, None, None, 0);
     }
 
     fn load(&mut self, with: &mut With<'_>) {
         let loaded = vault::load(with.files);
         self.lack = loaded.as_ref().err().copied();
         self.take(loaded.ok(), true);
+    }
+
+    /// Whether the wallet in use is the one on the card. There may be another card by now.
+    fn check_card(&mut self, with: &mut With<'_>) -> Result<(), Trouble> {
+        match (vault::load(with.files), &self.phrase) {
+            (Ok(there), Some(phrase)) if there == *phrase => Ok(()),
+            (Err(Lack::Card(trouble)), _) => Err(trouble),
+            _ => {
+                (self.is_saved, self.home) = (false, 0);
+                Err(Trouble::Gone)
+            }
+        }
     }
 
     fn set_passphrase(&mut self, passphrase: Secret<PASSPHRASE>) {
@@ -298,15 +358,14 @@ impl FlipBip {
         let Some(phrase) = drafted.or_else(|| self.phrase.clone()) else { return Change::Stay };
         let there = match vault::load(with.files) {
             Err(Lack::Card(trouble)) => return self.open(Screen::Trouble { trouble, then }),
-            Err(Lack::Broken) => Some(None),
-            Ok(other) if other.words() != phrase.words() => {
-                let words = other.words();
-                Some(Some([words[0], words[words.len() - 1]]))
-            }
+            Err(Lack::Broken) => Some(There::Damaged),
+            Ok(other) if other != phrase => Some(There::Other(other)),
             Err(Lack::Nothing) | Ok(_) => None,
         };
-        if let (Some(there), false) = (there, is_sure) {
-            return self.open(Screen::Sure { doubt: Doubt::Replace(there), selected: 0 });
+        // Who said yes said it about what was there then.
+        if there.is_some() && !(is_sure && there == self.there) {
+            self.there = there;
+            return self.open(Screen::Sure { doubt: Doubt::Replace, selected: 0 });
         }
         if let Err(trouble) = vault::save(with.files, &phrase) {
             return self.open(Screen::Trouble { trouble, then });
@@ -315,15 +374,17 @@ impl FlipBip {
         if self.draft.is_some() {
             self.take(Some(phrase), true);
         }
-        self.is_saved = true;
-        self.home = 0;
+        (self.is_saved, self.there, self.home) = (true, None, 0);
         self.open(Screen::Saved)
     }
 
     fn delete(&mut self, with: &mut With<'_>) -> Change {
-        let deleted = vault::delete(with.files);
-        // Also when it went wrong in the middle, so that the screen says what is there.
-        self.load(with);
+        let deleted = self.check_card(with).and_then(|()| {
+            let deleted = vault::delete(with.files);
+            // Also when it went wrong in the middle, so that the screen says what is there.
+            self.load(with);
+            deleted
+        });
         self.screen = match deleted {
             Ok(()) => Screen::Home,
             Err(trouble) => Screen::Trouble { trouble, then: Then::Home },
@@ -332,8 +393,9 @@ impl FlipBip {
     }
 
     fn save_codes(&mut self, with: &mut With<'_>) -> Change {
+        let checked = self.check_card(with);
         let Some(wallet) = &self.wallet else { return Change::Stay };
-        self.screen = match vault::save_codes(with.files, wallet) {
+        self.screen = match checked.and_then(|()| vault::save_codes(with.files, wallet)) {
             Ok(()) => Screen::CodesSaved,
             Err(trouble) => Screen::Trouble { trouble, then: Then::Addresses },
         };
@@ -365,7 +427,7 @@ impl FlipBip {
             Some(Entry::New) => self.open(Screen::Size { selected: 0, is_new: true }),
             Some(Entry::Enter) => self.open(Screen::Size { selected: 0, is_new: false }),
             Some(Entry::Delete) => self.open(Screen::Sure { doubt: Doubt::Delete, selected: 0 }),
-            Some(Entry::Safety) => self.open(Screen::Safety(Scroll::default())),
+            Some(Entry::Safety) => self.open_text(Screen::Safety),
             None => Change::Stay,
         }
     }
@@ -377,7 +439,7 @@ impl FlipBip {
 
     fn touch_passphrase(&mut self, selected: usize, touch: Touch, is_ok: bool, with: &With<'_>) -> Change {
         match EXTRAS.get(selected) {
-            Some(Extra::Show) if is_ok => self.open(Screen::PassphraseText(Scroll::default())),
+            Some(Extra::Show) if is_ok => self.open_text(Screen::PassphraseText),
             Some(Extra::Add) if is_ok && self.passphrase.as_str().len() == PASSPHRASE => self.open(Screen::TooLong),
             Some(Extra::Add) if is_ok => self.ask_passphrase(with),
             Some(Extra::Remove) if is_ok => {
@@ -393,59 +455,64 @@ impl FlipBip {
     }
 
     /// Adds the roll on the display, and goes on to the words after the last one.
-    fn roll(&mut self) -> Change {
-        let Screen::Roll { rolls, face } = &mut self.screen else { return Change::Stay };
-        rolls.add(*face);
-        let size = rolls.size();
-        match rolls.phrase() {
+    fn roll(&mut self, face: u8) -> Change {
+        self.rolls.add(face);
+        let size = self.rolls.size();
+        match self.rolls.phrase() {
             None => Change::Moved,
-            Some(Err(dice::Unfair)) => self.open(Screen::Unfair(size)),
+            Some(Err(dice::Unfair)) => self.open(Screen::Unfair),
             Some(Ok(phrase)) => {
                 let mut words = Zeroizing::new([0; MOST]);
                 words[..size.words()].copy_from_slice(phrase.words());
                 self.draft = Some(Draft { size, words, count: size.words(), is_new: true });
+                self.rolls = Rolls::new(size);
                 self.open(Screen::Draft { selected: 0 })
             }
         }
     }
 
-    fn touch_roll(&mut self, touch: Touch, is_ok: bool) -> Change {
+    fn touch_roll(&mut self, face: u8, touch: Touch, is_ok: bool) -> Change {
         if is_ok || arrow(touch) == Some(Button::Right) {
-            return self.roll();
+            return self.roll(face);
         }
-        let Screen::Roll { rolls, face } = &mut self.screen else { return Change::Stay };
         match arrow(touch) {
-            Some(Button::Up) => *face = *face % FACES + 1,
-            Some(Button::Down) => *face = (*face + FACES - 2) % FACES + 1,
-            Some(Button::Left) => rolls.take_back(),
+            Some(Button::Up) => self.screen = Screen::Roll(face % FACES + 1),
+            Some(Button::Down) => self.screen = Screen::Roll((face + FACES - 2) % FACES + 1),
+            Some(Button::Left) => self.rolls.take_back(),
             _ => return Change::Stay,
         }
         Change::Moved
     }
 
-    fn touch_spell(&mut self, touch: Touch, is_ok: bool) -> Change {
-        let Screen::Spell { at, spell, selected } = &mut self.screen else { return Change::Stay };
+    /// From before its first letter.
+    fn start_word(&mut self, at: usize) -> Change {
+        self.spell = Spell::start();
+        self.open(Screen::Spell { at, selected: 0 })
+    }
+
+    fn touch_spell(&mut self, at: usize, selected: usize, touch: Touch, is_ok: bool) -> Change {
         if !is_ok {
-            *selected = leap(*selected, spell.count(), touch);
+            self.screen = Screen::Spell { at, selected: leap(selected, self.spell.count(), touch) };
             return Change::Moved;
         }
-        let Choice::Word(word) = spell.choice(*selected) else {
-            (*spell, *selected) = (spell.go_on(*selected), 0);
-            return Change::Opened;
+        let Choice::Word(word) = self.spell.choice(selected) else {
+            self.spell = self.spell.go_on(selected);
+            return self.open(Screen::Spell { at, selected: 0 });
         };
-        let (at, Some(draft)) = (*at, &mut self.draft) else { return Change::Stay };
+        let Some(draft) = &mut self.draft else { return Change::Stay };
         let is_next = at == draft.count;
         draft.words[at] = word;
         draft.count = draft.count.max(at + 1);
-        self.screen = if draft.count < draft.size.words() && is_next {
-            Screen::Spell { at: at + 1, spell: Spell::start(), selected: 0 }
-        } else if draft.count == draft.size.words() && draft.phrase().is_none() {
+        if draft.count < draft.size.words() && is_next {
+            return self.start_word(at + 1);
+        }
+        let screen = if draft.count == draft.size.words() && draft.phrase().is_none() {
             Screen::Mismatch
         } else {
             // What to do with them is after the last one.
             Screen::Draft { selected: if is_next { draft.end() } else { at } }
         };
-        Change::Opened
+        self.open(screen)
     }
 
     fn touch_draft(&mut self, selected: usize, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
@@ -457,7 +524,7 @@ impl FlipBip {
         }
         match selected.checked_sub(draft.count).and_then(|at| after.get(at)) {
             None if draft.is_new => Change::Stay,
-            None | Some(After::Next) => self.open(Screen::Spell { at: selected, spell: Spell::start(), selected: 0 }),
+            None | Some(After::Next) => self.start_word(selected),
             Some(After::Save) => self.save(false, with),
             Some(After::Use) => {
                 self.take(draft.phrase(), false);
@@ -467,63 +534,211 @@ impl FlipBip {
     }
 
     /// The first answer changes nothing.
-    fn answer(&mut self, is_first: bool, with: &mut With<'_>) -> Change {
-        let Screen::Sure { doubt, .. } = core::mem::replace(&mut self.screen, Screen::Home) else {
-            return Change::Stay;
-        };
-        if is_first {
-            self.stay(doubt);
-            return Change::Returned;
-        }
+    fn answer(&mut self, doubt: Doubt, is_first: bool, with: &mut With<'_>) -> Change {
+        self.screen = if is_first { self.before(doubt) } else { Screen::Home };
         match doubt {
-            Doubt::LoseRolls { .. } => {}
+            _ if is_first => {}
+            Doubt::LoseRolls(_) => self.rolls = Rolls::new(self.rolls.size()),
             Doubt::LoseWords => self.draft = None,
             Doubt::Leave => self.load(with),
-            Doubt::Replace(_) => return self.save(true, with),
+            Doubt::Replace => return self.save(true, with),
             Doubt::Delete => return self.delete(with),
         }
         Change::Returned
     }
 
-    /// Back to where the question came from.
-    fn stay(&mut self, doubt: Doubt) {
-        self.screen = match (doubt, &self.draft) {
-            (Doubt::LoseRolls { rolls, face }, _) => Screen::Roll { rolls, face },
-            (Doubt::LoseWords | Doubt::Replace(_), Some(draft)) => Screen::Draft { selected: draft.end() },
+    /// Where the question came from.
+    fn before(&self, doubt: Doubt) -> Screen {
+        match (doubt, &self.draft) {
+            (Doubt::LoseRolls(face), _) => Screen::Roll(face),
+            (Doubt::LoseWords | Doubt::Replace, Some(draft)) => Screen::Draft { selected: draft.end() },
             _ => Screen::Home,
-        };
+        }
     }
 
     fn after_trouble(&self, then: Then) -> Screen {
         match (then, &self.draft) {
             (Then::Draft, Some(draft)) => Screen::Draft { selected: draft.end() },
-            (Then::Addresses, _) => Screen::Addresses { selected: CODES },
+            (Then::Addresses, _) => Screen::Addresses { selected: ADDRESSES },
             _ => Screen::Home,
         }
     }
 
-    /// Nothing secret is left in here, nor in the part of the stack that was used for it.
-    fn wipe(&mut self) {
-        self.take(None, false);
-        self.passphrase = Secret::new();
-        self.screen = Screen::Home;
-        // So that nobody takes it for work without a use.
-        black_box(&mut *self);
-        wipe_stack();
+    fn touch_screen(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
+        match self.screen {
+            Screen::Home => self.touch_home(touch, is_ok, with),
+            Screen::Size { selected, is_new } if is_ok => {
+                let size = Size::ALL[selected];
+                if is_new {
+                    return self.open(Screen::Die(size));
+                }
+                self.draft = Some(Draft { size, words: Zeroizing::new([0; MOST]), count: 0, is_new });
+                self.start_word(0)
+            }
+            Screen::Size { selected, is_new } => {
+                self.screen = Screen::Size { selected: step(selected, Size::ALL.len(), touch), is_new };
+                Change::Moved
+            }
+            Screen::Die(size) if is_ok => {
+                self.rolls = Rolls::new(size);
+                self.open(Screen::Roll(1))
+            }
+            Screen::Unfair if is_ok => {
+                self.rolls = Rolls::new(self.rolls.size());
+                self.open(Screen::Roll(1))
+            }
+            Screen::Roll(face) => self.touch_roll(face, touch, is_ok),
+            Screen::Spell { at, selected } => self.touch_spell(at, selected, touch, is_ok),
+            Screen::Draft { selected } => self.touch_draft(selected, touch, is_ok, with),
+            Screen::Mismatch if is_ok => self.open(Screen::Draft { selected: 0 }),
+            Screen::Sure { doubt, selected } if is_ok => self.answer(doubt, selected == 0, with),
+            Screen::Sure { doubt, selected } => {
+                self.screen = Screen::Sure { doubt, selected: step(selected, 2, touch) };
+                Change::Moved
+            }
+            Screen::Saved | Screen::PassphraseText if is_ok => self.open(Screen::Home),
+            Screen::Words { selected } => {
+                let count = self.phrase.as_ref().map_or(0, |phrase| phrase.words().len());
+                self.screen = Screen::Words { selected: leap(selected, count, touch) };
+                Change::Moved
+            }
+            Screen::Passphrase { selected } => self.touch_passphrase(selected, touch, is_ok, with),
+            Screen::Addresses { selected } if is_ok => {
+                match selected.checked_sub(ADDRESSES).and_then(|at| self.below().get(at)) {
+                    Some(Below::Codes) => self.save_codes(with),
+                    Some(Below::Keys) => self.open(Screen::Keys { selected: 0 }),
+                    None => {
+                        self.show_address(selected);
+                        Change::Opened
+                    }
+                }
+            }
+            Screen::Addresses { selected } => {
+                let count = ADDRESSES + self.below().len();
+                self.screen = Screen::Addresses { selected: step(selected, count, touch) };
+                Change::Moved
+            }
+            Screen::Address { at } => {
+                match arrow(touch) {
+                    Some(Button::Right | Button::Down) => self.show_address((at + 1) % ADDRESSES),
+                    Some(Button::Left | Button::Up) => self.show_address((at + ADDRESSES - 1) % ADDRESSES),
+                    _ => return Change::Stay,
+                }
+                Change::Opened
+            }
+            Screen::Keys { selected } if is_ok => self.open_text(Screen::KeyText { selected }),
+            Screen::Keys { selected } => {
+                self.screen = Screen::Keys { selected: step(selected, KEY_ROWS, touch) };
+                Change::Moved
+            }
+            Screen::PassphraseText | Screen::KeyText { .. } | Screen::Safety => {
+                self.scroll.touch(touch);
+                Change::Stay
+            }
+            _ => Change::Stay,
+        }
+    }
+
+    fn back_from_screen(&mut self) -> Option<Change> {
+        let screen = match self.screen {
+            Screen::Home if self.phrase.is_some() && !self.is_saved => {
+                return Some(self.open(Screen::Sure { doubt: Doubt::Leave, selected: 0 }));
+            }
+            Screen::Opening | Screen::Home => return None,
+            Screen::Die(size) => Screen::Size { selected: place_of(size), is_new: true },
+            Screen::Roll(_) if self.rolls.count() == 0 => {
+                Screen::Size { selected: place_of(self.rolls.size()), is_new: true }
+            }
+            Screen::Roll(face) => {
+                return Some(self.open(Screen::Sure { doubt: Doubt::LoseRolls(face), selected: 0 }));
+            }
+            Screen::Spell { at, .. } => match (self.spell.go_back(), &self.draft) {
+                (Some((spell, selected)), _) => {
+                    self.spell = spell;
+                    Screen::Spell { at, selected }
+                }
+                (None, Some(draft)) if draft.count > 0 => Screen::Draft { selected: at },
+                (None, draft) => {
+                    let selected = draft.as_ref().map_or(0, |draft| place_of(draft.size));
+                    self.draft = None;
+                    Screen::Size { selected, is_new: false }
+                }
+            },
+            Screen::Draft { .. } => {
+                return Some(self.open(Screen::Sure { doubt: Doubt::LoseWords, selected: 0 }));
+            }
+            Screen::Mismatch => Screen::Draft { selected: 0 },
+            Screen::Sure { doubt, .. } => self.before(doubt),
+            Screen::Trouble { then, .. } => self.after_trouble(then),
+            Screen::Working => {
+                self.work = None;
+                Screen::Home
+            }
+            Screen::PassphraseText | Screen::OtherLetter | Screen::TooLong if !self.passphrase.is_empty() => {
+                Screen::Passphrase { selected: 0 }
+            }
+            Screen::Address { at } => Screen::Addresses { selected: at },
+            Screen::CodesSaved => Screen::Addresses { selected: ADDRESSES },
+            Screen::Keys { .. } => Screen::Addresses { selected: ADDRESSES + self.below().len() - 1 },
+            Screen::KeyText { selected } => Screen::Keys { selected },
+            _ => Screen::Home,
+        };
+        self.go_back(screen)
+    }
+
+    fn add_passphrase(&mut self, answer: Answer<'_>) -> Change {
+        let Answer::Text(text) = answer else { return Change::Returned };
+        if !passphrase::can_be(text) {
+            return self.open(Screen::OtherLetter);
+        }
+        let mut whole = self.passphrase.clone();
+        if !whole.push(text) {
+            return self.open(Screen::TooLong);
+        }
+        self.set_passphrase(whole);
+        // One letter that is wrong would open another wallet, so it is there to be read.
+        self.open_text(Screen::PassphraseText)
+    }
+
+    fn go_on(&mut self, with: &mut With<'_>) -> Change {
+        if let Screen::Opening = self.screen {
+            self.load(with);
+            return self.open(Screen::Home);
+        }
+        let Some(work) = &mut self.work else { return Change::Stay };
+        self.due = with.now;
+        let before = work.percent();
+        if let Some(wallet) = work.go_on() {
+            (self.wallet, self.work) = (Some(wallet), None);
+            return self.open(Screen::Addresses { selected: 0 });
+        }
+        if work.percent() == before { Change::Stay } else { Change::Progress }
     }
 }
 
-/// What a function leaves behind when it returns is still in memory. This goes over as much of it as the longest way
-/// through the keys takes.
+/// Does the work, and leaves the stack that it took clean. That cannot wait for the end: whoever called copies the
+/// answer whole, and the bytes of it that nobody set are what was on the stack.
+fn cleanly<T>(work: impl FnOnce() -> T) -> T {
+    let done = apart(work);
+    wipe_stack();
+    done
+}
+
+/// Only what is under the one who calls [`wipe_stack`] is wiped, so the work has to be there too.
+#[inline(never)]
+fn apart<T>(work: impl FnOnce() -> T) -> T {
+    work()
+}
+
+/// Goes over more than the longest way through the keys takes: 6.6 kB, and 8.5 kB with a picture, counted on an emulated
+/// Flipper.
 #[inline(never)]
 fn wipe_stack() {
-    let mut place = [0_u8; 10 * 1024];
+    let mut place = [0_u32; 10 * 1024 / 4];
     place.zeroize();
     black_box(&mut place);
 }
 
-/// None of these goes into whoever calls it. What they move from one place to another stays in memory where it was, and
-/// only what is under the caller is gone over at the end.
 impl App for FlipBip {
     const ABOUT: About = About {
         id: "flipbip",
@@ -545,195 +760,39 @@ impl App for FlipBip {
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 
-    #[inline(never)]
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        Self {
-            screen: Screen::Opening,
-            home: 0,
-            phrase: None,
-            is_saved: false,
-            lack: None,
-            passphrase: Secret::new(),
-            wallet: None,
-            work: None,
-            due: with.now,
-            code: None,
-            draft: None,
-        }
+        Self::empty(Screen::Opening, with.now)
     }
 
-    #[inline(never)]
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
-        self.show_screen(language, show);
+        cleanly(|| self.show_screen(language, show));
     }
 
-    #[inline(never)]
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
-        match &mut self.screen {
-            Screen::Home => self.touch_home(touch, is_ok, with),
-            Screen::Size { selected, is_new } if is_ok => {
-                let (size, is_new) = (Size::ALL[*selected], *is_new);
-                if is_new {
-                    return self.open(Screen::Die(size));
-                }
-                self.draft = Some(Draft { size, words: Zeroizing::new([0; MOST]), count: 0, is_new });
-                self.open(Screen::Spell { at: 0, spell: Spell::start(), selected: 0 })
-            }
-            Screen::Size { selected, .. } => {
-                *selected = step(*selected, Size::ALL.len(), touch);
-                Change::Moved
-            }
-            Screen::Die(size) | Screen::Unfair(size) if is_ok => {
-                let rolls = Rolls::new(*size);
-                self.open(Screen::Roll { rolls, face: 1 })
-            }
-            Screen::Roll { .. } => self.touch_roll(touch, is_ok),
-            Screen::Spell { .. } => self.touch_spell(touch, is_ok),
-            Screen::Draft { selected } => {
-                let selected = *selected;
-                self.touch_draft(selected, touch, is_ok, with)
-            }
-            Screen::Mismatch if is_ok => self.open(Screen::Draft { selected: 0 }),
-            Screen::Sure { selected, .. } if is_ok => {
-                let is_first = *selected == 0;
-                self.answer(is_first, with)
-            }
-            Screen::Sure { selected, .. } => {
-                *selected = step(*selected, 2, touch);
-                Change::Moved
-            }
-            Screen::Saved if is_ok => self.open(Screen::Home),
-            Screen::Words { selected } => {
-                *selected = leap(*selected, self.phrase.as_ref().map_or(0, |phrase| phrase.words().len()), touch);
-                Change::Moved
-            }
-            Screen::Passphrase { selected } => {
-                let selected = *selected;
-                self.touch_passphrase(selected, touch, is_ok, with)
-            }
-            Screen::Addresses { selected } => match *selected {
-                CODES if is_ok => self.save_codes(with),
-                KEYS if is_ok => self.open(Screen::Keys { selected: 0 }),
-                at if is_ok => {
-                    self.show_address(at);
-                    Change::Opened
-                }
-                at => {
-                    *selected = step(at, KEYS + 1, touch);
-                    Change::Moved
-                }
-            },
-            Screen::Address { at } => {
-                let at = *at;
-                match arrow(touch) {
-                    Some(Button::Right | Button::Down) => self.show_address((at + 1) % ADDRESSES),
-                    Some(Button::Left | Button::Up) => self.show_address((at + ADDRESSES - 1) % ADDRESSES),
-                    _ => return Change::Stay,
-                }
-                Change::Opened
-            }
-            Screen::Keys { selected } if is_ok => {
-                let selected = *selected;
-                self.open(Screen::KeyText { selected, scroll: Scroll::default() })
-            }
-            Screen::Keys { selected } => {
-                *selected = step(*selected, KEY_ROWS, touch);
-                Change::Moved
-            }
-            Screen::PassphraseText(scroll) | Screen::KeyText { scroll, .. } | Screen::Safety(scroll) => {
-                scroll.touch(touch);
-                Change::Stay
-            }
-            _ => Change::Stay,
-        }
+        cleanly(|| self.touch_screen(touch, is_ok, with))
     }
 
-    #[inline(never)]
     fn back(&mut self, _with: &mut With<'_>) -> Option<Change> {
-        let screen = match core::mem::replace(&mut self.screen, Screen::Home) {
-            Screen::Home if self.phrase.is_some() && !self.is_saved => {
-                return Some(self.open(Screen::Sure { doubt: Doubt::Leave, selected: 0 }));
-            }
-            Screen::Opening | Screen::Home => return None,
-            Screen::Die(size) => Screen::Size { selected: place_of(size), is_new: true },
-            Screen::Roll { rolls, .. } if rolls.count() == 0 => {
-                Screen::Size { selected: place_of(rolls.size()), is_new: true }
-            }
-            Screen::Roll { rolls, face } => {
-                return Some(self.open(Screen::Sure { doubt: Doubt::LoseRolls { rolls, face }, selected: 0 }));
-            }
-            Screen::Spell { at, spell, .. } => match (spell.go_back(), &self.draft) {
-                (Some((spell, selected)), _) => Screen::Spell { at, spell, selected },
-                (None, Some(draft)) if draft.count > 0 => Screen::Draft { selected: at },
-                (None, draft) => {
-                    let selected = draft.as_ref().map_or(0, |draft| place_of(draft.size));
-                    self.draft = None;
-                    Screen::Size { selected, is_new: false }
-                }
-            },
-            Screen::Draft { .. } => {
-                return Some(self.open(Screen::Sure { doubt: Doubt::LoseWords, selected: 0 }));
-            }
-            Screen::Mismatch => Screen::Draft { selected: 0 },
-            Screen::Sure { doubt, .. } => {
-                self.stay(doubt);
-                return Some(Change::Returned);
-            }
-            Screen::Trouble { then, .. } => self.after_trouble(then),
-            Screen::Working => {
-                self.work = None;
-                Screen::Home
-            }
-            Screen::PassphraseText(_) | Screen::OtherLetter | Screen::TooLong if !self.passphrase.is_empty() => {
-                Screen::Passphrase { selected: 0 }
-            }
-            Screen::Address { at } => Screen::Addresses { selected: at },
-            Screen::CodesSaved => Screen::Addresses { selected: CODES },
-            Screen::Keys { .. } => Screen::Addresses { selected: KEYS },
-            Screen::KeyText { selected, .. } => Screen::Keys { selected },
-            _ => Screen::Home,
-        };
-        self.go_back(screen)
+        cleanly(|| self.back_from_screen())
     }
 
-    #[inline(never)]
     fn answered(&mut self, answer: Answer<'_>, _with: &mut With<'_>) -> Change {
-        let Answer::Text(text) = answer else { return Change::Returned };
-        if !passphrase::can_be(text) {
-            return self.open(Screen::OtherLetter);
-        }
-        let mut whole = self.passphrase.clone();
-        if !whole.push(text) {
-            return self.open(Screen::TooLong);
-        }
-        self.set_passphrase(whole);
-        // One letter that is wrong would open another wallet, so it is there to be read.
-        self.open(Screen::PassphraseText(Scroll::default()))
+        cleanly(|| self.add_passphrase(answer))
     }
 
     fn wakes(&self) -> Option<u32> {
         (self.work.is_some() || matches!(self.screen, Screen::Opening)).then_some(self.due)
     }
 
-    #[inline(never)]
     fn wake(&mut self, with: &mut With<'_>) -> Change {
-        if let Screen::Opening = self.screen {
-            self.load(with);
-            return self.open(Screen::Home);
-        }
-        let Some(work) = &mut self.work else { return Change::Stay };
-        self.due = with.now;
-        let before = work.percent();
-        if let Some(wallet) = work.go_on() {
-            (self.wallet, self.work) = (Some(wallet), None);
-            return self.open(Screen::Addresses { selected: 0 });
-        }
-        if work.percent() == before { Change::Stay } else { Change::Progress }
+        cleanly(|| self.go_on(with))
     }
 
-    #[inline(never)]
     fn leave(&mut self, _with: &mut With<'_>) {
-        self.wipe();
+        // The empty one is put together on the stack, and brings along what was there. So it is clean by now.
+        cleanly(|| *self = Self::empty(Screen::Home, self.due));
+        // So that nobody takes it for work without a use.
+        black_box(self);
     }
 
     /// Whoever reads the code needs the light, for as long as it takes.

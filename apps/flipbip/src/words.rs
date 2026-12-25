@@ -65,6 +65,7 @@ pub struct Words {
 
     pub save_codes: &'static str,
     pub codes_saved: Told,
+    pub codes_saved_with_passphrase: Told,
     pub keys: &'static str,
     pub path: &'static str,
     pub seed: &'static str,
@@ -141,6 +142,7 @@ pub const WORDS: Both<Words> = Both {
 
         save_codes: "Save codes",
         codes_saved: ("Codes saved", "The files are in apps_data/flipbip"),
+        codes_saved_with_passphrase: ("Codes saved", "With the passphrase, in apps_data/flipbip"),
         keys: "Keys",
         path: "Path",
         seed: "Seed",
@@ -220,6 +222,7 @@ pub const WORDS: Both<Words> = Both {
 
         save_codes: "Salvar QR",
         codes_saved: ("Códigos salvos", "Os arquivos estão em apps_data/flipbip"),
+        codes_saved_with_passphrase: ("Códigos salvos", "Com a senha extra, em apps_data/flipbip"),
         keys: "Chaves",
         path: "Caminho",
         seed: "Semente",

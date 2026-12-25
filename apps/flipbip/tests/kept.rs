@@ -7,7 +7,7 @@ use oxiflipper_flipbip::{
     FlipBip,
     phrase::{Phrase, word},
     spell::{Choice, Spell},
-    vault::{Lack, load, save},
+    vault::{Lack, delete, load, save},
 };
 use oxiflipper_kit::{Card, Entry, Files, Language, Over, Trouble};
 use oxiflipper_stage::{Slot, Stage};
@@ -109,11 +109,15 @@ fn a_wallet_that_is_being_replaced_is_never_lost() {
             assert_eq!(on_card(slot).as_deref(), Ok(KNOWN), "after {changes}");
         });
     }
-    // Nobody can say whose the codes beside damaged files are.
-    let mut damaged = Slot::new(Card::In(&[]));
-    damaged.put(".flipbip.dat", b"fb01\n");
-    damaged.put("BTC00.qrcode", b"an address of another");
-    save_until_it_works(&damaged, 1, |_, _| {});
+    // Nobody can say whose the codes beside damaged files are, or beside none.
+    let mut codes = Slot::new(Card::In(&[]));
+    codes.put("BTC00.qrcode", b"an address of another");
+    let has_no_code_of_another = |changes: usize, slot: &Slot| {
+        assert!(on_card(slot).is_err() || slot.text("BTC00.qrcode").is_none(), "after {changes}");
+    };
+    save_until_it_works(&codes, usize::MAX, has_no_code_of_another);
+    codes.put(".flipbip.dat", b"fb01\n");
+    save_until_it_works(&codes, usize::MAX, has_no_code_of_another);
     // The same words again are the same wallet, so its codes are still good.
     let mut same = saved(KNOWN);
     same.put("BTC00.qrcode", b"an address of it");
@@ -123,6 +127,23 @@ fn a_wallet_that_is_being_replaced_is_never_lost() {
     save_until_it_works(&Slot::new(Card::In(&[])), 1, |changes, slot| {
         assert_eq!(slot.names().count(), 0, "after {changes}");
     });
+}
+
+#[test]
+fn deleting_that_stops_halfway_can_be_done_again() {
+    let mut before = saved(KNOWN);
+    ["BTC00.qrcode", "ZEC05.qrcode"].into_iter().for_each(|name| before.put(name, b"an address of it"));
+    let has_code = |slot: &Slot| slot.names().any(|name| name.ends_with(".qrcode"));
+    // The app only offers it while there is a wallet, so there may be no code without one.
+    for changes in 0..4 {
+        let mut card = Failing { slot: before.clone(), changes, wrong: usize::MAX };
+        assert_eq!(delete(&mut card), Err(Trouble::Full));
+        assert!(!has_code(&card.slot) || on_card(&card.slot).is_ok(), "after {changes}");
+    }
+    // A code that stays is told, and does not keep the words there.
+    let mut card = Failing { slot: before, changes: 0, wrong: 1 };
+    assert_eq!(delete(&mut card), Err(Trouble::Full));
+    assert_eq!(on_card(&card.slot), Err(Lack::Nothing));
 }
 
 fn press(stage: &mut Stage<FlipBip>, keys: &[Key]) {
@@ -225,13 +246,35 @@ fn a_wallet_that_is_not_saved_leaves_nothing_and_does_not_go_by_mistake() {
     let mut stage = Stage::<FlipBip>::new(Slot::new(Card::In(&[])), Language::English, Turn::Landscape);
     press(&mut stage, &[Key::Down, Key::Ok, Key::Down, Key::Ok]);
     KNOWN.split(' ').for_each(|text| spell(&mut stage, text));
-    // "Do not save", then its addresses, and the way out.
+    // "Do not save", then its addresses, all that can be done with them, and the way out.
     press(&mut stage, &[Key::Down, Key::Ok, Key::Ok]);
     stage.wait(5_000);
+    (0..8).for_each(|_| press(&mut stage, &[Key::Ok, Key::Back, Key::Down]));
     press(&mut stage, &[Key::Back, Key::Back, Key::Ok]);
     assert!(!stage.has_left());
     press(&mut stage, &[Key::Back, Key::Down, Key::Ok]);
     assert_eq!(stage.slot().names().count(), 0);
     stage.press(Key::Back);
     assert!(stage.has_left());
+}
+
+#[test]
+fn another_card_keeps_its_wallet_and_gets_no_code() {
+    let open = |keys: &[Key]| {
+        let mut stage = Stage::<FlipBip>::new(saved(KNOWN), Language::English, Turn::Landscape);
+        press(&mut stage, keys);
+        stage.wait(5_000);
+        stage.change_slot(|slot| *slot = saved(OTHER));
+        stage
+    };
+    // "Save codes" under the addresses, and "Delete" with its question answered.
+    let mut stage = open(&[Key::Ok]);
+    press(&mut stage, &[Key::Up, Key::Up, Key::Ok]);
+    assert_eq!(stage.slot().names().count(), 4);
+    let mut stage = open(&[Key::Up, Key::Up, Key::Ok, Key::Down]);
+    stage.press(Key::Ok);
+    assert_eq!(on_card(stage.slot()).as_deref(), Ok(OTHER));
+    // The one in use is not lost either: the way out asks.
+    press(&mut stage, &[Key::Back, Key::Back]);
+    assert!(!stage.has_left());
 }

@@ -7,10 +7,10 @@ use oxiflipper_design::{
 use oxiflipper_kit::Language;
 
 use crate::{
-    After, CODES, Doubt, Draft, EXTRAS, Entry, Extra, FlipBip, KEY_ROWS, KEYS, Screen, draw,
-    phrase::{Size, word},
+    After, Below, Doubt, Draft, EXTRAS, Entry, Extra, FlipBip, KEY_ROWS, Screen, There, draw,
+    phrase::{Phrase, Size, word},
     secret::Secret,
-    spell::{Choice, Spell},
+    spell::Choice,
     vault::Lack,
     wallet::{ADDRESSES, Key, Wallet, Work},
     words::{Told, WORDS, Words},
@@ -46,7 +46,7 @@ impl FlipBip {
         let mut tell = |icon, told: Told, action| {
             show(&View { action: Some(Action::press(action)), ..View::new(words.title, message(icon, told)) });
         };
-        match &self.screen {
+        match self.screen {
             Screen::Opening => show_list(words.title, 0, 0, &|_, _| {}, show),
             Screen::Home => self.show_home(words, show),
             Screen::Size { selected, .. } => {
@@ -55,16 +55,17 @@ impl FlipBip {
                     let name = Line::from_format(format_args!("{} {}", size.words(), words.count));
                     show(Row::new(name.as_str(), Action::press(words.choose)));
                 };
-                show_list(words.how_many, Size::ALL.len(), *selected, &row, show);
+                show_list(words.how_many, Size::ALL.len(), selected, &row, show);
             }
             Screen::Die(size) => {
                 let [before, after] = words.die_body;
-                let rolls = crate::dice::Rolls::new(*size).needed();
+                let rolls = crate::dice::Rolls::new(size).needed();
                 let body = Line::from_format(format_args!("{before}{rolls}{after}"));
                 let content = message(Icon::Game, (words.die, body.as_str()));
                 show(&View { action: Some(Action::press(words.begin)), ..View::new(words.new, content) });
             }
-            Screen::Roll { rolls, face } => {
+            Screen::Roll(face) => {
+                let rolls = &self.rolls;
                 let face = Line::from_format(format_args!("{face}"));
                 let count = Line::from_format(format_args!("{}/{}", rolls.count(), rolls.needed()));
                 let count = Fact { name: words.rolled, value: count.as_str(), sideways: true };
@@ -74,15 +75,15 @@ impl FlipBip {
                 let view = View::new(words.roll, Content::Value(value));
                 show(&View { action: Some(Action::press(words.add)), ..view });
             }
-            Screen::Unfair(_) => tell(Icon::Warning, words.unfair, words.begin),
-            Screen::Spell { at, spell, selected } => self.show_spell(*at, spell, *selected, words, show),
+            Screen::Unfair => tell(Icon::Warning, words.unfair, words.begin),
+            Screen::Spell { at, selected } => self.show_spell(at, selected, words, show),
             Screen::Draft { selected } => {
                 if let Some(draft) = &self.draft {
-                    show_draft(draft, *selected, words, show);
+                    show_draft(draft, selected, words, show);
                 }
             }
             Screen::Mismatch => tell(Icon::Warning, words.mismatch, words.see),
-            Screen::Sure { doubt, selected } => self.show_doubt(doubt, *selected, words, show),
+            Screen::Sure { doubt, selected } => self.show_doubt(doubt, selected, words, show),
             Screen::Saved => tell(Icon::Check, words.saved, words.go_on),
             Screen::Broken => show(&View::new(words.title, message(Icon::Warning, words.broken))),
             Screen::Trouble { trouble, .. } => {
@@ -96,7 +97,7 @@ impl FlipBip {
             Screen::Words { selected } => {
                 let numbers = self.phrase.as_ref().map_or(&[][..], |phrase| phrase.words());
                 let row = |at: usize, show: ShowRow<'_>| show(Row::fact(numbered(at, numbers[at]).as_str(), ""));
-                show_list(words.words, numbers.len(), *selected, &row, show);
+                show_list(words.words, numbers.len(), selected, &row, show);
             }
             Screen::Passphrase { selected } => {
                 let row = |at: usize, show: ShowRow<'_>| {
@@ -106,15 +107,19 @@ impl FlipBip {
                         Extra::Remove => Row::of(Action::press(words.remove_it).commits()),
                     });
                 };
-                show_list(words.passphrase, EXTRAS.len(), *selected, &row, show);
+                show_list(words.passphrase, EXTRAS.len(), selected, &row, show);
             }
-            Screen::PassphraseText(scroll) => {
-                show(&View::new(words.passphrase, Content::Page(Page { text: self.passphrase.as_str(), scroll })));
+            Screen::PassphraseText => {
+                let page = Page { text: self.passphrase.as_str(), scroll: &self.scroll };
+                // Because OK commits to all of it, every space in it is there to be seen.
+                let action = Some(Action::press(words.go_on).commits());
+                show(&View { action, ..View::new(words.passphrase, Content::Page(page)) });
             }
             Screen::OtherLetter => show(&View::new(words.passphrase, message(Icon::Warning, words.other_letter))),
             Screen::TooLong => show(&View::new(words.passphrase, message(Icon::Warning, words.too_long))),
-            Screen::Safety(scroll) => {
-                show(&View::new(words.safety, Content::Page(Page { text: words.safety_text, scroll })));
+            Screen::Safety => {
+                let page = Page { text: words.safety_text, scroll: &self.scroll };
+                show(&View::new(words.safety, Content::Page(page)));
             }
             Screen::Addresses { .. }
             | Screen::Address { .. }
@@ -153,7 +158,8 @@ impl FlipBip {
         show_list(words.title, self.entries().count(), self.home, &row, show);
     }
 
-    fn show_spell(&self, at: usize, spell: &Spell, selected: usize, words: &Words, show: Show<'_>) {
+    fn show_spell(&self, at: usize, selected: usize, words: &Words, show: Show<'_>) {
+        let spell = &self.spell;
         let title = Line::from_format(format_args!("{} {}", words.word, at + 1));
         let row = |at: usize, show: ShowRow<'_>| match spell.choice(at) {
             Choice::Word(number) => show(Row::new(word(number), Action::press(words.choose))),
@@ -165,17 +171,17 @@ impl FlipBip {
         show_list(title.as_str(), spell.count(), selected, &row, show);
     }
 
-    fn show_doubt(&self, doubt: &Doubt, selected: usize, words: &Words, show: Show<'_>) {
+    fn show_doubt(&self, doubt: Doubt, selected: usize, words: &Words, show: Show<'_>) {
         let count = self.draft.as_ref().map_or(0, |draft| draft.count);
-        let ends = |[first, last]: [u16; 2]| {
-            let mut name = Secret::<20>::new();
-            [word(first), "-", word(last)].iter().for_each(|part| _ = name.push(part));
+        let ends = |phrase: &Phrase| {
+            let (mut name, numbers) = (Secret::<20>::new(), phrase.words());
+            [word(numbers[0]), "-", word(numbers[numbers.len() - 1])].iter().for_each(|part| _ = name.push(part));
             name
         };
         let (title, name, icon, answers) = match doubt {
-            Doubt::LoseRolls { rolls, .. } => {
+            Doubt::LoseRolls(_) => {
                 let mut name = Secret::new();
-                name.push(Line::from_format(format_args!("{} {}", rolls.count(), words.rolls)).as_str());
+                name.push(Line::from_format(format_args!("{} {}", self.rolls.count(), words.rolls)).as_str());
                 (words.lose_rolls, name, Icon::Game, [words.go_on, words.leave])
             }
             Doubt::LoseWords => {
@@ -184,22 +190,20 @@ impl FlipBip {
                 (words.lose_words, name, Icon::Pencil, [words.go_on, words.leave])
             }
             Doubt::Leave | Doubt::Delete => {
-                let numbers = self.phrase.as_ref().map_or(&[0][..], |phrase| phrase.words());
-                let name = ends([numbers[0], numbers[numbers.len() - 1]]);
+                let name = self.phrase.as_ref().map_or_else(Secret::new, ends);
                 let is_delete = matches!(doubt, Doubt::Delete);
                 let second = if is_delete { words.delete } else { words.leave };
                 let title = if is_delete { words.delete_it } else { words.forget };
                 (title, name, if is_delete { Icon::Trash } else { Icon::Lock }, [words.keep, second])
             }
-            Doubt::Replace(there) => {
-                let name = there.map_or_else(
-                    || {
-                        let mut name = Secret::new();
-                        name.push(words.saved_wallet);
-                        name
-                    },
-                    ends,
-                );
+            Doubt::Replace => {
+                let name = if let Some(There::Other(phrase)) = &self.there {
+                    ends(phrase)
+                } else {
+                    let mut name = Secret::new();
+                    name.push(words.saved_wallet);
+                    name
+                };
                 (words.replace, name, Icon::Warning, [words.keep, words.do_replace])
             }
         };
@@ -210,9 +214,9 @@ impl FlipBip {
 
     fn show_wallet(&self, wallet: &Wallet, words: &Words, show: Show<'_>) {
         let coin = wallet.coin.name();
-        match &self.screen {
+        match self.screen {
             Screen::Address { at } => {
-                let address = wallet.address(*at);
+                let address = wallet.address(at);
                 let place = Line::from_format(format_args!("{}/{ADDRESSES}", at + 1));
                 // For whoever does not see the picture.
                 let title = Line::from_format(format_args!("{coin} {}: {}", place.as_str(), address.as_str()));
@@ -224,7 +228,10 @@ impl FlipBip {
                 show(&View::new(title.as_str(), Content::Drawing(&picture)));
             }
             Screen::CodesSaved => {
-                let content = message(Icon::Check, words.codes_saved);
+                // The same words without it have other addresses, and their codes would be in the same files.
+                let has_passphrase = !self.passphrase.is_empty();
+                let told = if has_passphrase { words.codes_saved_with_passphrase } else { words.codes_saved };
+                let content = message(Icon::Check, told);
                 show(&View::new(coin, content));
             }
             Screen::Keys { selected } => {
@@ -235,11 +242,11 @@ impl FlipBip {
                         None => row,
                     });
                 };
-                show_list(words.keys, KEY_ROWS, *selected, &row, show);
+                show_list(words.keys, KEY_ROWS, selected, &row, show);
             }
-            Screen::KeyText { selected, scroll } => {
-                let name = key_name(*selected, words);
-                match key_at(*selected) {
+            Screen::KeyText { selected } => {
+                let (name, scroll) = (key_name(selected, words), &self.scroll);
+                match key_at(selected) {
                     None => {
                         let mut seed = Secret::<128>::new();
                         for digit in wallet.seed.iter().flat_map(|byte| [byte >> 4, byte & 0xf]) {
@@ -257,10 +264,11 @@ impl FlipBip {
                 }
             }
             Screen::Addresses { selected } => {
-                let row = |at: usize, show: ShowRow<'_>| match at {
-                    CODES => show(Row::of(Action::press(words.save_codes))),
-                    KEYS => show(Row::new(words.keys, Action::press(words.open))),
-                    _ => {
+                let below = self.below();
+                let row = |at: usize, show: ShowRow<'_>| match at.checked_sub(ADDRESSES).map(|at| below[at]) {
+                    Some(Below::Codes) => show(Row::of(Action::press(words.save_codes))),
+                    Some(Below::Keys) => show(Row::new(words.keys, Action::press(words.open))),
+                    None => {
                         let address = wallet.address(at);
                         let address = address.as_str();
                         let (start, rest) = address.split_at(if address.starts_with("0x") { 6 } else { 4 });
@@ -269,7 +277,7 @@ impl FlipBip {
                         show(Row::new(short.as_str(), Action::press(words.open)));
                     }
                 };
-                show_list(coin, KEYS + 1, *selected, &row, show);
+                show_list(coin, ADDRESSES + below.len(), selected, &row, show);
             }
             _ => {}
         }
