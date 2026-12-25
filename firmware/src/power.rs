@@ -1,25 +1,96 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The charger, and how full the battery is.
+//! The battery and its charger, the 5 V of the header, and turning off. The rules are in `crates/services`.
 
-use embassy_stm32::i2c::Error;
-use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
-use embassy_time::Timer;
-use oxiflipper_parts::charger::{self, ADDRESS};
+use core::{
+    future::pending,
+    sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
+};
 
-use crate::{bus::Bus, gauge};
+use embassy_futures::select::select;
+use embassy_stm32::{i2c::Error, pac::GPIOA};
+use embassy_sync::{
+    blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
+    signal::Signal,
+};
+use embassy_time::{Instant, Timer};
+use oxiflipper_design::Signal as Says;
+use oxiflipper_parts::charger::{self, ADDRESS, Change, STARTS_WITHIN, STATE, State};
+use oxiflipper_services::{
+    battery::{Alone, Cap, Empty, Limit, Low, Notice, Reading, Use},
+    log::Level,
+    supply::{FiveVolts, Order},
+};
 
-pub struct Battery {
-    /// From 0 to 100.
-    pub level: u8,
-    pub is_charging: bool,
+use crate::{
+    bus::Bus,
+    calendar, feedback, gauge,
+    held::{Count, Held},
+    light, log, sleep,
+};
+
+/// What the person chose.
+#[derive(Clone, Copy)]
+pub struct Choice {
+    /// Up to where the cable fills the battery.
+    pub limit: Limit,
+    /// Turn off when nobody used it for this long, in milliseconds.
+    pub off_after: Option<u64>,
 }
 
-static NEWEST: Signal<CriticalSectionRawMutex, Option<Battery>> = Signal::new();
+static CHOICE: CriticalSectionMutex<Choice> = CriticalSectionMutex::new(Choice { limit: Limit::NONE, off_after: None });
+static NEWEST: Signal<CriticalSectionRawMutex, Option<(Reading, Use)>> = Signal::new();
+static FIVE_VOLTS: Count = Count::new();
+static FIVE_VOLTS_NOW: CriticalSectionMutex<FiveVolts> = CriticalSectionMutex::new(FiveVolts::Off);
+static NO_CHARGING: Count = Count::new();
+static IS_ENDING: AtomicBool = AtomicBool::new(false);
+/// When a key was last pressed, in seconds since the start.
+static USED: AtomicU32 = AtomicU32::new(0);
+/// Somebody wants something, so the next look comes at once.
+static ASKED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
-/// How it is, when that was read again since the last time. Inside is none when it did not answer.
-pub fn news() -> Option<Option<Battery>> {
+/// How the battery is, and what it does, when that was read again since the last time. Inside is none when nobody knows.
+pub fn news() -> Option<Option<(Reading, Use)>> {
     NEWEST.try_take()
+}
+
+#[expect(dead_code, reason = "the settings come later")]
+pub fn choose(choice: Choice) {
+    CHOICE.lock(|old| *old = choice);
+    ASKED.signal(());
+}
+
+/// The header has 5 V until this is dropped, unless something on it takes too much. They come from the cable while there
+/// is one.
+#[expect(dead_code, reason = "the header has no driver yet")]
+pub fn ask_for_five_volts() -> Held {
+    let held = FIVE_VOLTS.hold();
+    ASKED.signal(());
+    held
+}
+
+#[expect(dead_code, reason = "the header has no driver yet")]
+pub fn five_volts() -> FiveVolts {
+    FIVE_VOLTS_NOW.lock(|now| *now)
+}
+
+/// The battery does not charge until this is dropped. The charger is a source of noise for a radio.
+#[expect(dead_code, reason = "no radio has a driver yet")]
+pub fn pause_charging() -> Held {
+    let held = NO_CHARGING.hold();
+    ASKED.signal(());
+    held
+}
+
+/// Somebody pressed a key.
+pub fn used() {
+    USED.store(Instant::now().as_secs() as u32, Relaxed);
+}
+
+/// Turns the device off. While a cable feeds it, that is when the cable leaves.
+pub fn turn_off() {
+    IS_ENDING.store(true, Relaxed);
+    ASKED.signal(());
 }
 
 /// How often to try to start each part, as upstream does. After that something is broken.
@@ -29,41 +100,169 @@ const TRIES: usize = 2;
 pub async fn run(bus: &'static Bus) {
     for _ in 0..TRIES {
         let Err(error) = start_charger(bus).await else { break };
-        defmt::warn!("the charger does not answer: {}", error);
+        log::say!(Level::Error, "power", "the charger does not answer: {error:?}");
         Timer::after_secs(2).await;
     }
-    let mut left = TRIES;
-    while let Err(fault) = gauge::start(bus).await {
-        defmt::warn!("the gauge is not ready: {}", fault);
-        left -= 1;
-        if left == 0 {
-            // A gauge that does not know the battery says any number, so the person sees none.
-            return;
-        }
-        // Upstream found that it does not answer for as long as this after something went wrong.
-        Timer::after_secs(4).await;
-    }
+    let mut keeper = Keeper { has_gauge: start_gauge(bus).await, ..Keeper::default() };
     loop {
-        let battery = read(bus).await;
-        if let Err(error) = &battery {
-            defmt::warn!("the battery could not be read: {}", error);
+        if IS_ENDING.load(Relaxed) {
+            end(bus).await;
         }
-        NEWEST.signal(battery.ok());
-        Timer::after_secs(2).await;
+        let known = keeper.look(bus).await.unwrap_or_else(|error| {
+            log::say!(Level::Warning, "power", "the battery could not be read: {error:?}");
+            None
+        });
+        light::battery(known.map(|(_, does)| does));
+        NEWEST.signal(known);
+        select(ASKED.wait(), Timer::after_secs(2)).await;
     }
 }
 
 async fn start_charger(bus: &Bus) -> Result<(), Error> {
     bus.write(ADDRESS, &charger::RESET).await?;
-    for change in charger::START {
-        let [old] = bus.read(ADDRESS, change.register).await?;
-        bus.write(ADDRESS, &[change.register, change.over(old)]).await?;
+    for part in charger::START {
+        change(bus, part).await?;
     }
     Ok(())
 }
 
-async fn read(bus: &Bus) -> Result<Battery, Error> {
-    let level = gauge::level(bus).await?;
-    let [status] = bus.read(ADDRESS, charger::STATUS).await?;
-    Ok(Battery { level, is_charging: charger::is_charging(status) })
+/// A gauge that does not know the battery says any number, so then the person sees none.
+async fn start_gauge(bus: &Bus) -> bool {
+    for left in (0..TRIES).rev() {
+        let Err(fault) = gauge::start(bus).await else { return true };
+        log::say!(Level::Error, "power", "the gauge is not ready: {fault:?}");
+        if left != 0 {
+            // Upstream found that it does not answer for as long as this after something went wrong.
+            Timer::after_secs(4).await;
+        }
+    }
+    false
+}
+
+async fn change(bus: &Bus, change: Change) -> Result<(), Error> {
+    let [old] = bus.read(ADDRESS, change.register).await?;
+    let new = change.over(old);
+    if new == old { Ok(()) } else { bus.write(ADDRESS, &[change.register, new]).await }
+}
+
+async fn charger(bus: &Bus) -> Result<State, Error> {
+    Ok(State::read(bus.read::<{ State::LENGTH }>(ADDRESS, STATE).await?))
+}
+
+#[derive(Default)]
+struct Keeper {
+    has_gauge: bool,
+    five_volts: FiveVolts,
+    cap: Cap,
+    low: Low,
+    empty: Empty,
+    is_counting: bool,
+    alone: Alone,
+    /// What the charger last complained about.
+    faults: Option<charger::Faults>,
+}
+
+impl Keeper {
+    async fn look(&mut self, bus: &Bus) -> Result<Option<(Reading, Use)>, Error> {
+        let mut state = charger(bus).await?;
+        if self.faults != Some(state.faults) {
+            self.tell_faults(state.faults);
+        }
+        self.supply(bus, &mut state).await?;
+        let reading = if self.has_gauge { Some(gauge::read(bus, state).await?) } else { None };
+
+        let choice = CHOICE.lock(|choice| *choice);
+        let level = reading.map_or(0, |reading| reading.level);
+        let may_charge = self.cap.may_charge(level, choice.limit, NO_CHARGING.is_held());
+        change(bus, Change::charge(may_charge)).await?;
+
+        let has_cable = state.has_cable();
+        let now = Instant::now().as_millis();
+        let used = u64::from(USED.load(Relaxed)) * 1000;
+        if self.alone.look(now, used, has_cable || sleep::has_work(), choice.off_after) {
+            log::say!(Level::Info, "power", "nobody used it for a while");
+            turn_off();
+        }
+        let Some(reading) = reading else { return Ok(None) };
+        if self.low.look(reading.level, has_cable) {
+            log::say!(Level::Warning, "power", "{} % are left", reading.level);
+            feedback::play(Says::Attention.pattern());
+        }
+        let notice = self.empty.look(now, reading.is_empty, has_cable);
+        match notice {
+            Notice::None => {}
+            Notice::Show(seconds) if !self.is_counting => {
+                let voltage = reading.millivolts;
+                log::say!(Level::Warning, "power", "empty at {voltage} mV, so it turns off in {seconds} s");
+                feedback::play(Says::Attention.pattern());
+            }
+            Notice::Show(_) => {}
+            Notice::TurnOff => turn_off(),
+        }
+        self.is_counting = notice != Notice::None;
+        Ok(Some((reading, reading.in_use(may_charge))))
+    }
+
+    /// Turns the 5 V on or off. `state` is the newest one after it.
+    async fn supply(&mut self, bus: &Bus, state: &mut State) -> Result<(), Error> {
+        let before = self.five_volts;
+        loop {
+            match self.five_volts.look(FIVE_VOLTS.is_held(), state) {
+                Order::None => break,
+                Order::Stop => {
+                    change(bus, Change::five_volts(false)).await?;
+                    break;
+                }
+                Order::Start => {
+                    change(bus, Change::five_volts_limit(true)).await?;
+                    change(bus, Change::five_volts(true)).await?;
+                    Timer::after_millis(STARTS_WITHIN).await;
+                    *state = charger(bus).await?;
+                    change(bus, Change::five_volts_limit(false)).await?;
+                    self.five_volts.tried(state.has_five_volts);
+                    if !state.has_five_volts {
+                        change(bus, Change::five_volts(false)).await?;
+                    }
+                }
+            }
+        }
+        if let FiveVolts::Failed(why) = self.five_volts
+            && self.five_volts != before
+        {
+            log::say!(Level::Error, "power", "no 5 V on the header: {why:?}");
+        }
+        FIVE_VOLTS_NOW.lock(|now| *now = self.five_volts);
+        Ok(())
+    }
+
+    fn tell_faults(&mut self, faults: charger::Faults) {
+        let names = [
+            (faults.five_volts(), "the 5 V broke down"),
+            (faults.battery(), "the battery has too high a voltage"),
+            (faults.charging(), "charging failed"),
+            (faults.temperature(), "the battery is too cold or too hot to charge"),
+        ];
+        for (_, name) in names.into_iter().filter(|(is_there, _)| *is_there) {
+            log::say!(Level::Warning, "power", "the charger says: {name}");
+        }
+        self.faults = Some(faults);
+    }
+}
+
+/// The last thing that runs. Only a cable keeps the device going after this, until the interface sees a key and starts it
+/// again.
+async fn end(bus: &Bus) {
+    log::say!(Level::Info, "power", "turns off");
+    calendar::turn_on_with_the_alarm();
+    light::turn_off();
+    feedback::say_goodbye();
+    // Upstream found that the slow crystal stops when the 3.3 V of the header are off now, and with it the date.
+    GPIOA.bsrr().write(|w| w.set_bs(3, true));
+    // The lights fade meanwhile.
+    Timer::after_millis(150).await;
+    while let Err(error) = change(bus, Change::cut_off(true)).await {
+        log::say!(Level::Error, "power", "the charger does not turn off: {error:?}");
+        Timer::after_secs(1).await;
+    }
+    pending().await
 }

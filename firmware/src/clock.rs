@@ -7,7 +7,7 @@ use cortex_m::peripheral::SCB;
 use embassy_stm32::{
     Config, Peripherals, interrupt,
     interrupt::InterruptExt,
-    pac::{EXTI, PWR, RCC, rcc::regs::Hsecr, rcc::vals},
+    pac::{EXTI, PWR, RCC, RTC, rcc::regs::Hsecr, rcc::vals, rtc::vals::Key},
     rcc::{
         AHBPrescaler, APBPrescaler, Hse, HseMode, HsePrescaler, LsConfig, LseConfig, LseDrive, LseMode, Pll, PllMul,
         PllPreDiv, PllQDiv, PllRDiv, PllSource, RtcClockSource, Sysclk, mux,
@@ -17,9 +17,17 @@ use embassy_stm32::{
 
 use crate::semaphore::Semaphore;
 
+/// What was in the part that stays on with the device off, when that has to start from nothing: the registers of the date,
+/// and the ones that a program keeps there.
+pub struct Saved {
+    pub time: u32,
+    pub date: u32,
+    pub kept: [u32; 20],
+}
+
 /// Starts every clock, whatever the firmware before this one left behind.
-pub fn start() -> Peripherals {
-    forget_a_failure();
+pub fn start() -> (Peripherals, Option<Saved>) {
+    let saved = forget_a_failure();
     tune_the_crystal();
     let peripherals = embassy_stm32::init(config());
     save_power();
@@ -29,7 +37,7 @@ pub fn start() -> Peripherals {
         Some(held) => core::mem::forget(held),
         None => defmt::warn!("the 48 MHz belong to somebody else"),
     }
-    peripherals
+    (peripherals, saved)
 }
 
 fn config() -> Config {
@@ -71,6 +79,8 @@ fn config() -> Config {
         lsi: true,
         lse: Some(LseConfig { frequency: Hertz(32_768), mode: LseMode::Oscillator(LseDrive::High) }),
     };
+    // Embassy writes this one again after the line above, with what is here. Without it the date has no clock.
+    rcc.mux.rtcsel = RtcClockSource::Lse;
     rcc.mux.lptim1sel = mux::Lptimsel::Lse;
     rcc.mux.clk48sel = mux::Clk48sel::Pllsai1Q;
     rcc.mux.rngsel = mux::Rngsel::Clk48;
@@ -80,15 +90,27 @@ fn config() -> Config {
 }
 
 /// Clock security turns the slow crystal off for good when it fails, and that lasts through a reset. Turned off here, it
-/// is not what [`config`] asks for, so all that is kept with it starts again.
-fn forget_a_failure() {
-    if RCC.bdcr().read().lsecssd() {
-        defmt::warn!("the slow crystal had stopped, so the date is lost");
-        PWR.cr1().modify(|w| w.set_dbp(true));
-        while !PWR.cr1().read().dbp() {}
-        RCC.bdcr().modify(|w| w.set_lsecsson(false));
-        RCC.bdcr().modify(|w| w.set_lseon(false));
+/// is not what [`config`] asks for, so all that is kept with it starts again. The date stood still since the failure.
+fn forget_a_failure() -> Option<Saved> {
+    if !RCC.bdcr().read().lsecssd() {
+        return None;
     }
+    PWR.cr1().modify(|w| w.set_dbp(true));
+    while !PWR.cr1().read().dbp() {}
+    RCC.apb1enr1().modify(|w| w.set_rtcapben(true));
+    while !RCC.apb1enr1().read().rtcapben() {}
+    // The copy that a program reads needs the crystal, so this reads the date itself. The erasing turns it off again.
+    RTC.wpr().write(|w| w.set_key(Key::Deactivate1));
+    RTC.wpr().write(|w| w.set_key(Key::Deactivate2));
+    RTC.cr().modify(|w| w.set_bypshad(true));
+    let saved = Saved {
+        time: RTC.tr().read().0,
+        date: RTC.dr().read().0,
+        kept: core::array::from_fn(|register| RTC.bkpr(register).read().0),
+    };
+    RCC.bdcr().modify(|w| w.set_lsecsson(false));
+    RCC.bdcr().modify(|w| w.set_lseon(false));
+    Some(saved)
 }
 
 /// The capacitors that the board needs, which the radios are timed by. It has to be done before the crystal starts.

@@ -2,21 +2,26 @@
 
 //! Runs the shell: keys and time go in, and what the person sees, hears and feels comes out.
 
+use core::fmt::Write;
+
 use embassy_futures::select::select;
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_design::{Line, Turn};
+use oxiflipper_design::{Key, Line, Turn};
 use oxiflipper_parts::{
     identity::Panel,
     keys::{Contacts, Pace},
 };
+use oxiflipper_services::{battery::Use, kept::Boot};
 use oxiflipper_ui::{Condition, Language, Settings, Shell, System};
 
 use crate::{
+    calendar,
     display::{self, Display},
     feedback,
     keys::{self, Keys},
     light::{self, Wish},
     power,
+    restart::restart,
     shared::DisplayAndCard,
     turns::Turns,
 };
@@ -30,13 +35,16 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
     let settings = Settings {
         language: Language::English,
         turn: Turn::Landscape,
-        is_left_handed: false,
+        is_left_handed: calendar::system().is_left_handed(),
         sound: Some(true),
         code: None,
         lock_after: Some(MINUTE),
     };
     let mut shell = Shell::new(System::new(), settings);
+    shell.can_turn_off = true;
     let (mut contacts, mut pace, mut wish) = (Contacts::default(), Pace::default(), Wish::default());
+    // One that was for an alarm is not for the shell when it comes up either.
+    let mut taken = None::<Key>;
     let mut now = Instant::now();
     shell.start_up(millis(now));
     loop {
@@ -62,18 +70,53 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
         }
         now = Instant::now();
 
-        match contacts.read(keys.closed()) {
+        let mut touch = contacts.read(keys.closed());
+        match touch {
+            Some((key, true)) => {
+                power::used();
+                if calendar::key(key == Key::Back) {
+                    taken = Some(key);
+                    touch = None;
+                }
+            }
+            Some((key, false)) if taken == Some(key) => (taken, touch) = (None, None),
+            _ => {}
+        }
+        match touch {
             Some((key, true)) => shell.down(key, millis(now)),
             Some((key, false)) => shell.up(key, millis(now)),
             None => shell.tick(millis(now)),
         }
         if let Some(battery) = power::news() {
-            // Nothing keeps the time yet.
-            let time = Line::default();
-            shell.condition =
-                battery.map(|battery| Condition { time, battery: battery.level, charging: battery.is_charging });
+            shell.condition = battery.map(|(battery, does)| Condition {
+                time: time_of_day(),
+                battery: battery.level,
+                charging: does == Use::Charging,
+            });
+        }
+        if shell.is_off() {
+            power::turn_off();
+            // Only a cable keeps the device going after that. Then a key turns it on again.
+            while keys.closed() != 0 {
+                Timer::after_millis(20).await;
+            }
+            keys.close().await;
+            restart(Boot::Firmware);
         }
     }
+}
+
+fn time_of_day() -> Line {
+    let now = calendar::now();
+    let hour = match now.hour % 12 {
+        _ if !calendar::system().has_twelve_hours() => now.hour,
+        0 => 12,
+        hour => hour,
+    };
+    let mut line = Line::default();
+    // It is always short enough.
+    let _ = write!(line, "{hour:02}:{:02}", now.minute);
+    line
 }
 
 /// The clock of the interface goes round every 49 days, which it allows for.

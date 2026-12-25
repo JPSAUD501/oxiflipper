@@ -1175,6 +1175,7 @@ dependencies = [
  "oxiflipper-infrared",
  "oxiflipper-modules",
  "oxiflipper-parts",
+ "oxiflipper-services",
  "oxiflipper-signal",
  "oxiflipper-turns",
  "oxiflipper-ui",
@@ -1325,6 +1326,16 @@ name = "oxiflipper-script"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
+ "proptest",
+]
+
+[[package]]
+name = "oxiflipper-services"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-parts",
+ "oxiflipper-storage",
  "proptest",
 ]
 

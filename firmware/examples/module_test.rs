@@ -45,6 +45,7 @@ use oxiflipper_ui::Change;
 use panic_probe as _;
 
 #[path = "../src/clock.rs"]
+#[expect(dead_code, reason = "it has no date to put back")]
 mod clock;
 #[path = "../src/loader.rs"]
 mod loader;
@@ -157,8 +158,8 @@ fn LCD() {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
-    let peripherals = clock::start();
-    time::start(peripherals.LPTIM1);
+    let (peripherals, _) = clock::start();
+    time::start(peripherals.LPTIM1, |_| {});
     interrupt::LCD.set_priority(Priority::P15);
     let spawner = EXECUTOR.start(interrupt::LCD);
     spawner.spawn(defmt::unwrap!(run()));

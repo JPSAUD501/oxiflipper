@@ -16,10 +16,11 @@ use crate::{
     bus::{self, Bus},
     clock, display,
     interrupts::{self, Direct},
-    keys,
+    keys, restart,
     shared::{DisplayAndCard, LowPowerSerial, Serial, Shared, Speaker, Supply},
     time,
     turns::Turns,
+    watch,
 };
 
 pub struct Board {
@@ -36,13 +37,11 @@ pub struct Board {
     pub second_core: SecondCore,
     #[expect(dead_code, reason = "no driver yet")]
     pub secrets: Secrets,
-    #[expect(dead_code, reason = "no driver yet")]
     pub services: Services,
     /// For who writes the flash. Reading it needs nobody's leave.
     #[expect(dead_code, reason = "no driver yet")]
     pub flash: Peri<'static, FLASH>,
-    /// For who runs an app, to keep it to its own memory.
-    #[expect(dead_code, reason = "no driver yet")]
+    /// `crash.rs` has its two highest regions, and the others are for who runs an app, to keep it to its own memory.
     pub memory_protection: cortex_m::peripheral::MPU,
 }
 
@@ -74,10 +73,11 @@ pub struct Secrets {
     pub aes: Peri<'static, AES1>,
 }
 
-#[expect(dead_code, reason = "no driver yet")]
 pub struct Services {
     /// The date, the alarm, and what is kept with the device off.
     pub clock: Peri<'static, RTC>,
+    /// What was kept, when the slow crystal had to start from nothing.
+    pub saved: Option<clock::Saved>,
     pub watchdog: Peri<'static, IWDG>,
     /// How deep the core sleeps.
     pub core: cortex_m::peripheral::SCB,
@@ -85,13 +85,14 @@ pub struct Services {
 
 impl Board {
     pub fn take() -> Self {
+        restart::obey();
         let mut core = defmt::unwrap!(cortex_m::Peripherals::take());
         // It counts for everybody, through `DWT::cycle_count`.
         core.DCB.enable_trace();
         core.DWT.enable_cycle_counter();
-        let p = clock::start();
+        let (p, saved) = clock::start();
         interrupts::rank(&core.NVIC);
-        time::start(p.LPTIM1);
+        time::start(p.LPTIM1, watch::look);
         let identity = read_identity();
 
         Self {
@@ -194,7 +195,7 @@ impl Board {
             usb: Usb { usb: p.USB, minus: p.PA11, plus: p.PA12 },
             second_core: SecondCore { mailbox: p.IPCC },
             secrets: Secrets { random: p.RNG, public_key: p.PKA, aes: p.AES1 },
-            services: Services { clock: p.RTC, watchdog: p.IWDG, core: core.SCB },
+            services: Services { clock: p.RTC, saved, watchdog: p.IWDG, core: core.SCB },
             flash: p.FLASH,
             memory_protection: core.MPU,
         }
@@ -209,6 +210,7 @@ fn bus_speed(identity: &Identity) -> Hertz {
 
 fn read_identity() -> Identity {
     const FACTORY: *const [u8; identity::LENGTH] = 0x1fff_7000 as _;
-    // SAFETY: the one-time memory is always there to read, and nothing here writes it.
-    Identity::read(&unsafe { FACTORY.read_volatile() })
+    const SERIAL: *const [u8; 8] = 0x1fff_7580 as _;
+    // SAFETY: the one-time memory and the number of the chip are always there to read, and nothing here writes them.
+    unsafe { Identity::read(&FACTORY.read_volatile(), identity::Serial(SERIAL.read_volatile())) }
 }
