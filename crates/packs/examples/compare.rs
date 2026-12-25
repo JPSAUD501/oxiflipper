@@ -217,7 +217,9 @@ impl Check {
              Min level: 1\nMax level: 30\nWeight: 1\n"
         );
         for sample in self.samples(folder, meta) {
-            if sample.is_damaged && !(is_in_order(&sample.file, &ANIMATION, &BUBBLE) && has_the_same_meaning(&sample.file)) {
+            if sample.is_damaged
+                && !(is_in_order(&sample.file, &ANIMATION, &BUBBLE) && has_the_same_meaning(&sample.file))
+            {
                 self.count("damaged animations with a line that is wrong or out of place");
                 continue;
             }

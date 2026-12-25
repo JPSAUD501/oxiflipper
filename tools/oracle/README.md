@@ -57,6 +57,11 @@ the escapes `\n \r \t \" \\ \xNN`, and `@path` is the content of a file.
 | `nfc version BYTES` | which Ultralight or NTAG answers that to GET_VERSION |
 | `nfc felica KEY CHALLENGE COUNTER BLOCKS DATA` | the session key and the signatures of a FeliCa Lite-S |
 | `u2f talk CERTIFICATE CERTIFICATE_KEY KEY COUNTER EVENTS...` | what the security key answers with these files on the card, and the files after it. An empty word is a file that is not there. An event is `500:ok`, or `500:00000001...` for a packet, where the zeros at its end can be left out |
+| `packs picture WIDTH HEIGHT FILE`, `packs squeeze BYTES` | the rows of a picture, and what the firmware packs these bytes to |
+| `packs icons file PATH BYTES...` | the icon `still` and the one that moves, `moving`, as a pack with these files replaces them |
+| `packs slides FILE` | the pictures of a slideshow |
+| `packs letters FILE TEXT` | the display with that text in the letters of the file, and its measures |
+| `packs home file PATH BYTES... SETTINGS... start EVENTS...` | what the home screen shows, with the time of each change. A setting is a word and its value: `pack`, `speed`, `stay`, `all`, `butthurt`, `level`, `letter`, `tired`, `chance` or `card fine\|missing\|broken`. An event is `wait MS`, `key`, `right`, `check`, `next`, `leave`, `return`, or a setting again |
 | `u2f describe` | how the security key describes itself to a computer |
 | `format file\|buffered FILE STEPS...` | what each step answers, and the file after them. A step has the name of a function of `flipper_format.h` without its prefix, then the key and the values |
 
@@ -152,6 +157,13 @@ and one digit per pulse that says which value it is.
   chip are made up too: 32 times `22` for the one of the factory, and 32 times `11` for the one of the device. Of the 48
   bytes of `Data` Momentum sets 32, and the others are written here as zeros. The files of `files that Oxiflipper made`
   are ours.
+- **`packs/pictures`**, **`packs/slides`**: a `file` and its `rows`, first dot first. **All packs here are made up by us**, and the packed
+  ones were packed by the C.
+- **`packs/letters`**: a small `font`, a `text` on the display from dot 20 with its line on row 40, and the measures.
+- **`packs/icons`**: the files of a pack, and for each icon that it replaces the width, the height, the pictures in a second and how many
+  there are.
+- **`packs/home`**: the files of a card, where `pictures` is a folder and how many it has, then the `script`. Each `shown` is what the home
+  screen shows from that millisecond on: the animation, the picture, and the bubble if there is one.
 - **`format/steps`**: each `step`, its `answer`, and the file `after` them when it changed.
 
 They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we are.
@@ -166,6 +178,10 @@ They were made by GPL-3.0 code out of GPL-3.0 captures, and are GPL-3.0 as we ar
 Bad KB and U2F are the workers that are here, with [a clock](shim/worker.c) that only goes by while it waits, and [a
 computer](shim/computer.c) that takes each report at once. So the times are those that the script asks for, and not how
 fast a real computer listens. It never answers `SET_REPORT`, because the interface refuses it.
+
+The home screen has [a clock, a card and a battery of its own](src/packs.c). The animations that Momentum keeps inside of the firmware are
+pictures of ours there, with the same names. Its choice of an animation can divide by zero. The chip answers 0 and goes on, a computer
+stops, so the oracle answers for it. For that, `animation_manager.c` is compiled without two checks of gcc: see the [`Makefile`](Makefile).
 
 C also lets a program read past an array or before a variable is set, and the oracle does not see that. Such an answer
 changes with the build. So this has to leave no difference in git:
@@ -317,6 +333,32 @@ with what we answer instead.
 - **Starting over on a channel is refused.** Google's own test of a key asks for it.
 - **A signature leaves even when the counter could not be saved.** Read in `u2f_authenticate`, which does not look at what
   `u2f_data_cnt_write` says.
+
+### Asset packs and the home screen
+
+Our own code does otherwise in all of these. [Its test](../../crates/packs/tests/momentum.rs) has a list of the cases, with what we show
+instead. What a pack is, and what we decided, is in [its page](../../docs/architecture/packs.md).
+
+- **A picture that is too large stops the device.** The decoder has room for 1,028 bytes, and nothing looks at the size before.
+- **A picture that ends early shows what was in memory.** A packed one keeps the end of the picture before it. For a plain one the screen
+  reads past the file.
+- **One line out of order hides the rest.** `manifest.txt` ends there without a word: `a wrong one in the list`. A `meta.txt` like that does
+  not play at all: `keys in another order`. So does one with a single wrong bubble.
+- **Animations without a weight are not left to chance.** With only zeros it divides by zero, and always takes the first of its list, or
+  the second while that one plays: `no weights`.
+- **Coming back from an app starts the animation again, with its active part**: `coming back`.
+- **`Active cycles: 0` plays one step of the active part.**
+- **The active part goes wrong with more than 255 steps** in all its cycles together, because they are counted in a byte. So is the speed that
+  a person asks for: 300% of 100 pictures in a second is 44.
+- **A font with a wrong table of long codes is searched for ever.** A length of 0 in it never ends the loop.
+- **How far letters go below their line is always 0.** `asset_packs.c` takes the larger one of 0 and a number that is never above it.
+- **A text whose last letter the font does not have is measured wrong,** by what the letter before it left behind.
+
+`compare` asks both about whole packs, as they are and damaged. The packs of others stay out of git, so it is not in `cargo test`:
+
+```sh
+cargo run --release --package oxiflipper-packs --example compare CARD MORE SEED ROUNDS
+```
 
 ### Flipper Format
 
