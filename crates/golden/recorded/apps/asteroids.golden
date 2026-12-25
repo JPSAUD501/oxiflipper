@@ -1,0 +1,1210 @@
+# Games of Asteroids.
+# Made by tools/codes/arcade.py, from Momentum-Apps 85b0cdb. tools/codes/asteroids.c says what is in the lines.
+
+[game 0]
+seed: 2026
+keys: iiiiiiiiiiiiiiiiiiiiiiggffff78jjj888888mmmeeee44vvuu9
+lives: 2
+score: 0
+over: 0
+ship: 92.166 63.100 -0.802 3.237 13.642
+rock: 101.110 12.479 -0.344 0.490 2.074 5.000 9
+bullet: 55.074 13.519 9
+bullet: 61.003 12.598 7
+bullet: 12.974 38.791 16
+bullet: 1.791 5.712 18
+bullet: 82.268 12.791 25
+gift: 1 0 148 90 14
+gift: 3 0 149 15 49
+gift: 0 0 150 19 17
+taken: 0 0 0 0 0
+
+[game 1]
+seed: 9945
+keys: 11111hggggg1111111hggggggggggigggggggggggggggggggg1r111111ggggggggghgggggggggggg222222ggggkoogggg22iggggggggupooggggf99poggggggggggggpigi1ggghggggggihgggg6poog11111hggqhgggggggggggggggggggggg222222iggghgggg2222igggggi11111hgggghggg22222i222h2222iggggggghgggggggg1111111hggg22222111g8gggigggg8ggg22222iggggggggt911111hgg222222igggggggggggggggggggghg8gggoggggggggg22iggggggggghgggbggggggggggggggghggggggggggggggggggghqpggggggggggggg22iggggggglofooooggggsaahaa3222igggdaqhggggggggahg222gggg22222ggggg9igggggggg222igg11igggggggg4oogggggggggghggggggggg31111111hggggg12iggggggggdiggrggiggggggggggggiggggggg4oooggi1igggg2222222g1hggg1hgggihgggggggggggggggggggigggggggggggggggggggggigggggggghgggggggggiggggggggi11hggggggggiggggggggggggggggggggggggigggggggggggggggggggogggiggggggggggggggggg1hggggggggggggggggggggggigggggggnoggggggggggiggg5qooogggggggh2giggggg1igggggdvq999pg22211hggg2222gggggggg11ghgggggggggg1111111ggggggggggggggggggggg5iggggggghgggggggggggggggg0gh222222222iggggggggggggggiggggggggggg11hggggggggggviggggggggggggggggggjgggggigggggggggggggggggggggqgg5ooogqggggg7aaa222gggggggggigggggggjggggggggg11111hgggggggggggmpoo91114poog11111hgg9igggggggggggghgggg2hgggggggggggghgggggg11111gggggggggggggg2922222232igggghgggggggggggggghggggggggghggggggggggggggggggggggiggggggggggggggg2iggghggggggggggggggahgggghggggg9iggggggggggggggggggggggg222222ig222224qhqogiggggggg2222iggggvrgggggg4oooogggggggghgggggggghggggg3gghgggggggghgggg222222igfqo1qgigh2i111111hg5qoogbggggggggggggggggggggnoooggggggggggggnoopogg
+lives: 2
+score: 52
+over: 0
+ship: 49.077 41.253 0.248 -0.036 10.492
+rock: 92.159 24.778 -0.156 -0.011 0.675 6.000 198
+bullet: 91.695 34.664 17
+bullet: 117.337 30.737 9
+bullet: 103.553 32.824 13
+bullet: 97.624 33.744 15
+bullet: 85.766 35.584 19
+gift: 1 0 0 84 10
+gift: 3 0 12 38 15
+gift: 0 1 395 59 49
+taken: 1 0 0 0 0
+
+[game 2]
+seed: 17864
+keys: 1tkklkgggggge91gghggggt22222igiggiggig111111hggghgg0gggggggggggghggg7oigggggg22iggggggi9mkggihggigggggakk1111hggggggi1hg2iggggggggolggggggggggggggggggghgggg22ggggggggggggggggggggggggghgggggghgsgh22222iggaaikkkkggiggggggggggggigggggdi11hggggigggepsggggggggig99999paa222224mkkgggggggggdqkigaaaaaq8a001544444800000200000000000020122ataaaaqooggggggig22igggggg3ggggggggg7pggggggggggggggghggggggggggggguaoooggggggggggggg1lkkkggggggggggggg99999991hggggggghgggggggg1hgggggggggggsoo11hgfoqoogh22222gcaqogggggg1hgggggggggggggghgg222gggggggg01000000000000092000c8880004kkkggmpgg000b40000000000100000gggcokggghg9999999pgggggggggggipigg11111hg1hkkkkggggggsokgggggggghgggggggggggggggggggspepgggh99p3oooogg111hikkkkkgggggggggiggggggggggggi599poooopggjg4oooggh6p1111lkkkk88kkggggggqlgglqkgggggggggg999poo99v991h292ihggggggggggiggggggghggggggg7oogggglkkkgggggggggggggggggggggggggg94gggggg
+lives: 3
+score: 83
+over: 0
+ship: 88.543 17.467 2.092 -0.461 -8.408
+rock: 37.382 61.683 -0.640 0.391 4.552 3.500 108
+bullet: 22.721 6.195 11
+bullet: 95.345 13.255 29
+bullet: 100.446 10.097 27
+bullet: 37.409 3.150 6
+bullet: 49.127 58.618 13
+bullet: 105.548 6.938 25
+bullet: 121.346 12.285 21
+bullet: 102.997 8.517 26
+bullet: 42.444 40.579 19
+bullet: 13.909 8.022 14
+bullet: 124.283 11.676 20
+bullet: 2.158 10.458 18
+bullet: 97.896 11.676 28
+bullet: 43.588 46.480 17
+bullet: 44.565 49.282 16
+bullet: 108.098 5.358 24
+bullet: 47.611 55.414 14
+bullet: 46.077 52.311 15
+bullet: 5.096 9.849 17
+bullet: 16.846 7.413 13
+bullet: 56.953 32.337 1
+bullet: 8.034 9.240 16
+bullet: 57.116 29.340 2
+bullet: 42.880 43.576 18
+bullet: 57.124 26.307 3
+bullet: 56.979 23.245 4
+bullet: 50.564 61.955 12
+bullet: 40.346 2.541 5
+bullet: 56.682 20.157 5
+bullet: 56.236 17.046 6
+bullet: 127.221 11.067 19
+bullet: 34.471 3.759 7
+bullet: 54.907 10.768 8
+bullet: 54.030 7.603 9
+bullet: 55.644 13.916 7
+bullet: 25.659 5.586 10
+bullet: 53.012 4.418 10
+bullet: 51.857 1.207 11
+bullet: 19.784 6.804 12
+gift: 2 1 10 5 39
+gift: 3 1 311 3 17
+gift: 4 0 162 102 10
+drone: 54.872 5.134 153
+taken: 2 1 3 2 2
+
+[game 3]
+seed: 25783
+keys: 000000000079999999999999999gggggtttttuuuuuuhhhhhhhhhhhhh4444444ff777777aafdd66pppppp99uuuuuuuuuuuuubbbbnn77999999999999ccfffffffffnnnnnnnnllllaaaa44444444jjjj666nnnn44444444499
+lives: 1
+score: 7
+over: 0
+ship: 106.637 5.357 3.440 -5.878 3.492
+rock: 23.795 23.064 -0.102 0.032 0.132 11.000 118
+gift: 4 0 152 115 51
+gift: 2 0 153 32 44
+gift: 3 1 398 97 12
+taken: 0 0 0 1 0
+
+[game 4]
+seed: 33702
+keys: 11111111hggg11hggup7oooo2b2222222iggggjggggggggggupggggggdoooggggggggg22222222g2igggggggggggggggggggg61hgggggo7oooggggggg9222322222igggggggpigg1111111hggggggggggggg1111hghggggggggggkoohggggggggggggggggghggggggggggggggggggggggg11hggggg111j11hgggggggggguoggggg2hggggrggggg22222daa2igggggggggggggg1ggggggggggggggggggggg222222p2iggggg22igggggggghepoogggghgggg4oao11gggggggnoooogggggfooooggggg111111hgggggggggggghgggggggggggggggggqhgg2iggggggggggggghgggggggggggggggupogggggggggggggggghggggg11g11111hggggggigggg9iggggggghggggggggg11gggggggggggg022igggggghggggggggg7oigggghgggggigggggggiggggggigggggigggggg2gggghiggggggggigggrgggggggggg
+lives: 3
+score: 21
+over: 0
+ship: 99.540 18.681 0.212 -0.031 0.692
+rock: 35.873 34.694 0.743 0.941 4.898 3.250 102
+rock: 60.006 63.456 -0.909 0.516 0.773 3.250 255
+bullet: 90.611 29.464 27
+bullet: 68.428 57.078 15
+bullet: 100.989 34.564 5
+bullet: 79.132 43.328 21
+bullet: 94.438 24.843 29
+gift: 4 0 124 112 12
+gift: 0 0 192 72 36
+gift: 3 0 195 2 27
+taken: 0 1 0 0 0
+
+[game 5]
+seed: 41621
+keys: 111lkkkgggqoooqoo92i11f111lkkkgggggggg29999o91111111hkkkkokkaaaaaqoogihgmpgggggggggghgggfooooggggghggggg3ggggggggg22iggggg811h22igggggghggggggggdqoogggggggggggggggghggggggggggggggggggggghggggggggggg22iggggg1369psoofooooohggggggg111111hgggggggigggggggg22222222igg2hggggggggghggggggifkkkgggggggggigggaaaaaaaigggkkkk0lgggggggggggg2hggggggghggg889888a1000000020b010000001111111000b000000004444400ghggggggg000000g0100aaa8888800g0g0g122222211122p222ikk44400000g2g008888888a00000111000000002100000111499911110000220000000080a1000000200000ggggggggg000000000000000000131g0g0g0g0g00111111000022922222200000002000000000ggggggggg21111000000000000000000000000ggggggigg0078800000hgg1111hgggggg7oggggg7ooooggggiggggggggggggg1111hggg11111hggggrggggggggg1cooggggupoo1111111hgggggsggg222222iggggggg5oqhggg2222igggg9eooggggigggg11111hgggg2222ggggiggggggfoooohgggggg111q11hggggggggggggggggggggg22iggggggg1111111hgggggggggggggg2ggggggggggggggggggggggggggigbgggggggggggg111gggggggggggggiggggggggggggbggggdqoggggghvoooogggggggiiggggggggggggigggg22222iggggggg1111hgggggggg8gggahgghggghigggggg1igggggggg11hg0gggggggggigggggghggjggp2222ig222iggggggggg7oogggggggggggg4oofoooo11111hgggggggggqhggb2222eaqoggggggggggggggggcoooogg1111111hgggggg2igggg5qogggggg111ggggggggggggggcaqoggggcompoaaa222igggggggggggigg1iggggggggggggggigggggggggg6h11hggdqolqoooigggggggggggggiggggrgggigggggggigggggggggigggggggggg111111iak99p99999aaa3aqo9911hggggggggggggggggggggggg2222211111lkkkggggggggggg22222222iggggggggg
+lives: 4
+score: 84
+over: 0
+ship: 1.917 21.292 -1.971 -0.340 4.892
+rock: 111.733 7.142 -0.649 0.734 1.874 9.000 27
+bullet: 51.081 7.695 5
+bullet: 62.906 9.734 9
+bullet: 39.255 5.655 1
+bullet: 45.168 6.675 3
+bullet: 12.741 23.253 28
+gift: 4 0 157 117 29
+gift: 0 1 382 25 25
+gift: 1 0 183 85 46
+taken: 2 3 1 1 1
+
+[game 6]
+seed: 49540
+keys: 333gggggmhhhhhhh888888dddddddlljjjjjjccpmmmmm00000kkkkkkkqqqqqq77799lllllllccbbbbii11111jjjjjmmmmf000000888oop11111bbbbbbbaaaaaajffssssssssssseeeebbbuuuuuf7aaa444000aaaaaggghhh004466522fff53300333333ttttcccc777777jjjjjjjjjjjaa44lllllllllllllllllt555522222222222qqqqqccccciiiiiiiiiii2gggooooo0000aaa33333333uuuuuuuuuuuuu44444442211111iiiirrrrrrrrrrrcccccccccccccccccccccchhhhhjarrrrrrrrgaaaaaffffffhhhhhhhrrr777777777gccctffkkk115eeeeevttttttttt22222222229llnjjjj1155555555555555ttiiee255555nnnnnn66663333333qq
+lives: 1
+score: 25
+over: 0
+ship: 8.307 60.267 -1.974 -3.293 4.192
+rock: 57.843 15.730 -0.031 0.146 0.228 7.000 118
+bullet: 14.735 50.756 28
+gift: 4 0 176 12 46
+gift: 3 1 395 23 10
+gift: 2 0 189 110 40
+taken: 1 0 2 2 0
+
+[game 7]
+seed: 57459
+keys: 12222iqhggggggggggggggggghgggggggggg38ggg22iggggggggg11hgggggm991m9999222222ggggigggm9o1oggkoooogggggggggggggggggg2giggggsoooa22222igggggggglqgg111111hggggggggggiggggg111111111111hgggggggg22iggggggggiggggggggggggggggigggco9111r1hg222igggggggggg2222iggggggggggggg222igbgggggggghgggggggg11uaaiggggggm999111hggggggg22222282i111111vcpoooogggghggggggg1111hggggghggggg11111111hggggggghggggg2igggggh1111111kpgggggggggggggggrggggggggggihgggggggbggggggggggggggggg222222igggghiogh2222igggggggg2211hggggggrggggghgggg2222222iggggggggggggggggggg1igggggggggggggggggigggggggggggupoojgggggggggghggggggggggggg2221111ggggggggggggggggggggghgggggggggggggggg22iggggggggghgggggggggg111r111hggggggggggghigggigggggggggahgggggggggggg31hggsqgggggghg2ig1hg22iggggiggggggggggggiggggggpigggggggg1i22iggggggggg2hggggggghggggggggggggggggggggggg1111hgghgggghggsooooggggg2iggggggggggggggggggggggggggggoghggggggggggggggggkpoogggggggghgg222gg2222r2igl9t99e999pggg2222222gggigggahgd99911hgggi1hggggogggghggggggggggghgggggggg222igggggghgggggggggggggghggggggggg1hgggggg11111hgggggggggi1igggggggggggggggggggh21111hgggg222222iggggggigggggggggggiguhgggggggggggggggggkoqbogggggggbgggg111111hggg2222222igggggghgggggggggg11111b11hggggggg1rigggggmpoggigggg5qooogggg2222222iggggggghgggahgggg11111spov99poggdaoqggggggggggggkoo3ooggigggggggggggiggihggggggigggggg1149q99hggg799911gghggggggggggg9igggghiggggggggggg8g111111hgggggggggggggggg179991122111ap1111hgggg11111hgg11169pogg2hgggggggg1p1111gghggghgggggggggggggggggggggkoggigggggggggggggggggggggg
+lives: 2
+score: 74
+over: 0
+ship: 27.900 33.664 0.215 -0.111 -20.308
+rock: 105.697 51.128 0.157 0.778 4.315 7.000 207
+bullet: 106.045 14.192 1
+bullet: 95.474 41.259 9
+bullet: 101.437 41.929 7
+bullet: 105.644 14.798 5
+bullet: 89.512 40.589 11
+gift: 2 0 66 116 23
+gift: 1 0 163 105 53
+gift: 3 0 194 62 33
+taken: 0 0 0 0 0
+
+[game 8]
+seed: 65378
+keys: 122ikkkkgggggi
+lives: 2
+score: 0
+over: 0
+ship: 74.952 18.998 1.288 -1.530 4.192
+rock: 127.931 27.598 -0.313 0.892 0.693 17.000 88
+bullet: 88.480 2.936 19
+bullet: 90.735 0.259 21
+bullet: 91.701 63.112 23
+bullet: 87.836 3.701 25
+bullet: 83.971 8.290 27
+gift: 3 0 187 107 14
+gift: 1 0 188 87 10
+gift: 4 0 190 4 41
+taken: 0 0 0 0 0
+
+[game 9]
+seed: 73297
+keys: 000eee3111000000199999000000066666666eejjjjj1111ll4offfffaaa66666iiiirrrrrruuu666666kkk
+lives: 3
+score: 2
+over: 0
+ship: 38.039 9.204 -1.724 -3.322 9.792
+rock: 8.378 11.447 -0.092 -0.203 0.430 4.500 239
+rock: 25.420 10.800 0.810 -0.235 0.694 4.500 214
+bullet: 50.406 49.441 12
+bullet: 121.552 37.469 8
+bullet: 46.266 57.606 14
+bullet: 75.725 47.780 10
+bullet: 42.522 61.536 27
+gift: 4 0 114 24 11
+gift: 0 0 116 112 16
+gift: 3 0 172 89 47
+taken: 0 1 0 0 0
+
+[game 10]
+seed: 81216
+keys: 1222h2222iggggggupoggggggggggig1111hdqoggggggg5qooaiggggggghggcoooggggggg11s96999991hggtiggiihgggggggggggghgggggggg2igggipiggggggggggggggggggggggggghnoookoooogggggggggggggggg222q22daaigggggggghggg228igggpiggggtqog3ggg9ggggggggggggggggggggggggggggggggggggg1gggggggggggggggggggggrggg7amaaaavaaqggggggggggggggggigggggggggggggiggggggggggg11hoggggggggggiggggggggahggggggggggggigggggg5qogggggggggg222222iggggggehggghggggggg222iggggggggggghgggggggggg1111hggggggggghggggg7991111ggm9hgg2222iggbggggpigggggggggggghgggiggggghggggggggggggggggggggggggggrgggggggggg22222222igggrggigggg111spogggigggggggggggmaaaa2222iggiggggggupgggggggghiggg11111111hggggggggggg1111111hgggggggd99poggggggggggg2igggtqooggggggggggg499991111hggggggggggghggggfg22jiggggggggggggggg22220111h2222222iggggggggso91hggggggggggggggigggirgggggghgggigggg7ooog1h11hg7oogggggggiggahgggggggiggg1hggggahgggg8giggg89ig111hgggggggggggg5qogggigggiggggggggitqoogggggiggg1111111111hgg111hggggggggiggjggggggggggggggggggggggggggg1111111hggggggggghggggggghg0ggggggcaaa22222igggg2iggggggggggggigggggggggggggdi8ggcooog11ggggggggepo991111hggg3gggggggggiggggggg222igggiggggghggggt0qoa2g22gggggggg1gggggggggggggg2222222l2igggggggggggggg226aa022igggggggggiggggggggggggggggg9iggggigggggggggpiggg222222igggghgggggggg222iggggggg2222222iggggggggggggggggglqgggggg1hgjggggggggiggggggg1111111hgggggggiggbggghgggggg111111hggggggggggggggggggg11211hggggggggigggggggghggiggggigggdqooggggggggggggggigggggggggggggggg4oooo2ggggg6ptqoooojgg2222iggggggggiggggggmpggggiggggg111111
+lives: 2
+score: 79
+over: 0
+ship: 52.463 41.072 0.239 -0.044 9.092
+rock: 18.893 62.169 -0.018 -0.805 5.944 7.000 46
+bullet: 122.925 60.092 2
+gift: 0 0 138 15 10
+gift: 2 0 94 116 12
+gift: 1 0 185 51 10
+taken: 0 0 0 1 0
+
+[game 11]
+seed: 89135
+keys: 1211l11l9ikkkgggggggggg
+lives: 2
+score: 0
+over: 0
+ship: 36.561 40.385 -1.944 0.760 1.042
+rock: 107.185 60.463 0.327 0.657 1.760 9.000 35
+bullet: 1.979 60.424 11
+bullet: 3.104 58.069 14
+bullet: 11.528 55.026 16
+bullet: 5.917 58.307 18
+bullet: 6.349 58.055 20
+gift: 4 0 179 25 10
+gift: 1 0 182 24 47
+gift: 2 0 183 8 21
+taken: 0 0 0 0 0
+
+[game 12]
+seed: 97054
+keys: 00000004445555555555vvvvvvvvvvvvvvvv9999992222224ggg00gggggbbbv4665ttttttfllllllffffffntttttttttmmmmmeefffm222fhbbbbbbbbbuuueeehmmmmmmmiiiim000c6666g665pqqqqqqqqqqqqqqqqqqqhhhhhhhhhhhhhhhuuuuuuuuuuuu99hhhhccqjp444ekkkjjjjjjjjj2ssss777ppppp777777hhhhhkkkkk555555bbbbbbbuuuuujpppceee9111mm44sssss0m1d011rrrell229997777kkkpprrrmmmddddddtorrrrjjjj6bb9999uuu9999hhmmuujjjjdjjjjjjj044333333i44nnnnrrrjjjjj5tttt444vooooooooohhhbppp2222u4lllmprurrrssss1111111111111nttfffffgg7aaa9999dd9999999999990rooooooooooooo66666666rr11111eeemmmmmmmmmmmmbbbbbfooooooo333333pppppcbbbiiii11111nnnnnns6666666vddddffffffffffpppnnnaaaa222rjjjjjj899mmvv999999kkkkkkkkkkk33333tttt5555555555nnnnttggg44444rfcccccccc444pppppppaa4444444g7777777uu4444444444444dddddddddddd13udddbbbbjjj88888jjjjjjjjjj44f66666666666dddddd00000000000ccccc55sjjjjjjjjjjj55555555555ooooooo222222mmmmmmmmmm3666666668qqqqqqqqrrrrrrrllffff3gggggembbbrrrrrrrrrkkkkkkkkoff99tttt888ennnnn444nnuuuuggggggmmmm444bbbbbjjjjjjjjjjjjjjjgggg0llrrrdhhhhhhnnnnnnnnnnnnnn22227000000
+lives: 2
+score: 49
+over: 0
+ship: 8.001 18.390 2.997 6.295 6.992
+rock: 61.078 45.346 0.607 -0.627 1.970 3.500 55
+bullet: 16.337 23.049 11
+bullet: 23.671 31.907 13
+bullet: 125.842 0.713 7
+bullet: 7.727 12.651 9
+gift: 0 1 400 20 18
+gift: 4 0 72 7 34
+gift: 3 0 77 52 10
+taken: 2 2 1 2 0
+
+[game 13]
+seed: 104973
+keys: 1222igg22igggggjg1g2eaa222iggggg11118111hggggghgggghigg11111111hgg1111111hgggggggggggggghggggggggggggghgggggiggggggggggghggggggggggggggggghggggtqoggggggjgggghgggggggggggggahgggghgggggggggggg11hggggggggggggggggggg1ggggggggggggggggggggggggggg2222222ig1igg1igighgggghgggg1111111hggggggggghigepoggggggggh2iggggggggigg11gggggggggggggggggggggggggggggggggggggggghgggggggggggggggggggggggggahgggggg22ggggggggggggfooogggg8hgghigggggg111111gggoggggggggggggggggggggggggggg111hggggggggggggggggiggihgggigggggggggggggggggggggggiggggggg5qgggggggggtqoooggggggggggggg1hggggggggg11111t9hggghggggggggggggggggggghggggggggggggggggggggghgggggggggggggg2222igggggggggggggggiggggggggggg22222iggggggggghggggggggggggggiggggggggggggg22222222gggggggggggggggggg5oo22igggg222222igggggggggggggqhggggeo3hggggggiggggggdqooggggggggqhgggihi11hggggggggggggggggggggigggggggggggggggggsqovoooogg222222ig22igggggggggggg114gpi2igg1hggggggggggg222q2222naggggggggggggg11hdqooggggg222222ggggggghggggggg2222222mooogggggggggggg13hggggggggggggggggigggggiggg0gggggggggggg2hihgggggggggggg1111gggggggggggignooogsoooogggg222222ighgggg11hgggggghg11f99991hggggggggggggggg1gggg9ggggggggggggggggigggggggggbgggggggggggggggggggggggggg11d9222ggiggggggoggggggggg3a1hggggggggbggggggigggggggggggggggggggggggggggggggggggigggggggggggggghggggggahggggggg2hgggg11111111ggghggggggggg1gggggggggggggggggggghgggr11111gghggg111111111ghgggggggg1r1111hggggggg5qoggig4oooogggggggiggggggg2222igggghgigggggggggjggggghgggggg2hg8ggggggggghggggggggggggggggggggggg22igggggggghgggggg
+lives: 2
+score: 64
+over: 0
+ship: 69.108 25.615 0.104 0.135 -4.558
+rock: 26.631 16.584 0.200 0.894 3.738 5.667 154
+bullet: 46.380 22.087 24
+bullet: 38.459 8.713 20
+bullet: 33.205 5.815 18
+bullet: 43.713 11.610 22
+bullet: 52.309 23.007 26
+gift: 2 0 185 105 10
+gift: 4 0 193 14 43
+taken: 0 0 0 0 0
+
+[game 14]
+seed: 112892
+keys: 1222mkkkggggghggg11111hgggdkkkkkkkgggggggggggepgggggggk69hgg22222igggi1gggggg11hgggggrkggggggggggggggiggggggggggggiggggggigggggigg1hgiggg111hgggggggggggggggggggggigggggggggggglamg1hbkgggggga2222222ikk23222mkkkgghggggghgghghgghgghgggggolkkkkkkggggggg999aoooggggggg111hgggggggggggggggggggggggggggggggghggggggggggggggrgggggbg5qgggggggggggggggggggggggggghgggso7oooooggggggggggggggggg220002221111404440000000000000000000000006910000000022222222iggg4119ra99g9111hggiggggrkkkkgggggggghggggg9doooaaaoi2222222kkkkmgggggggggggaaaaaqogggkkkkkggggggginoggggg5aaa6qaaaqhiggggggggg221hgggggg822igggghggggggggggghlqg7ooopg1121110hgggggggg1ggggggggggggggggggg2kkkkkgggggggggiggggggaqqo9999hp11111111lkkkkgggggggggggggigggaaaaoooqgggg8gvooggggghg2hggggggg111hgggghighg22222agggg6poogggggiggggg222igg1gggggggg1111gggggggggg111a1e9poggggggggggggggggggghg11111111c9pnkooooogggggggggggigg212mk1mkggggggggoooo999111hgggggaggggcoogg1111hggggggggggggg2hgggggggggdoggggijbhgg22222222mkkkkggggggg99999999hgggg1111h22222ggggggggggggggg4ggggggmpooogg9iigggggggggggggggj3gggggoggg2222igggg2gg1hgg1111111hgggg222iggggggggggggg9i3ggggggghgggggggggggggg2ggggggggggggggggggggggggcoooggggggggggggggggggggggggggggggggggggggggjgghggggggggggiggggggggggggggggggg5aooogg922hggggggggggggggggghggggggggggggggggggghggggggggg2igggggggggggggggggggghgg4ooogggepoooggggggggggggggghgggggggggg11111hgs91hggggggggggggggggggggggggggggggggggggggggigggggggggggggggggg111111hgggggggggi111gggggggggggggggggg21ggh2222iggggggupgghggg11122ighgggggghgggggggg
+lives: 5
+score: 86
+over: 0
+ship: 52.018 21.149 -0.099 0.245 -7.708
+rock: 117.956 28.585 0.706 -0.685 0.806 7.500 14
+bullet: 93.364 43.500 16
+bullet: 91.153 1.302 12
+bullet: 68.838 23.615 26
+bullet: 80.711 25.356 22
+bullet: 62.902 22.745 28
+taken: 2 3 4 2 1
+
+[game 15]
+seed: 120811
+keys: 0ddddddddafffffffffffffb2jjjjjjjjjjooo66d999944uuu44441119999am9999000r00000088ggggglllllllllllll9r83arrrcccccccccccccccccccccccccfffffffffffffffffooooooooooooooi7777775rdaaaaccc000000e22227777777777ceeeelllllooo00ooooooooorrrrrrroooooooooo9llllllllllllt44ppppp9ffffffbb9vvvvvvvvl1oorrrjjjiii6666bb999999999999999999999999999999ooqqqqqqllhfff
+lives: 3
+score: 16
+over: 0
+ship: 98.510 61.600 0.482 2.354 -19.258
+rock: 127.464 31.065 -0.896 0.182 0.359 5.000 255
+rock: 31.865 40.377 0.053 0.483 2.528 5.000 199
+bullet: 16.735 58.728 16
+bullet: 13.754 58.393 17
+bullet: 6.733 7.751 18
+bullet: 124.178 17.052 19
+bullet: 111.946 21.593 20
+bullet: 99.913 21.423 21
+bullet: 89.707 17.258 22
+bullet: 82.480 10.315 23
+bullet: 90.568 14.384 24
+bullet: 98.494 14.813 25
+bullet: 104.076 10.446 26
+gift: 0 1 98 39 51
+gift: 1 0 10 105 10
+gift: 2 1 137 5 47
+taken: 1 1 2 0 0
+
+[game 16]
+seed: 128730
+keys: 1222igggggggbigghgggggggihggggggggggggggggg11111hggggggggggggggggggggggggggghgggjggggggggggggggggggggdoogggg4opoo4ooooggggggh11181a911hihggggggggghgggggg4ooggggggg1igggghg2222ggggggggggggggg1h2hgbggggggggggggggggggigggggggggggggggghgggggggggggg1biggg69oohggg22ig22222iggrgggiggggggggggggggg4ogggggggiggggggggggggggigggggggggg111cpooogggggggg1r111111hgggggggggggggg2va2222222iggggggglqggggggiggghiggggggigggqhggggiggg2222igggggg2122iggggggggggghggggggggghgggggggggggrgggggghggggg9igggggggggggggggggggggggghgggggggg22daqgggggggggsoooggg1111hgggghgggggghg8ggghggggggghggahggggfoghgig2taaaa222ggggggggggggggg1o111111hggggggggggggggggg11111111hgg6pg1iggggggggggghggggggggggsoooggggghggggg222giggggghgg1111f999o111hggggggggggg2igggggggggggggggggggggggvoogghgggg1111111hggggigggggggggggggggggiggggggggahggggg1111hggggfaa2iggg5qoogggg222222ggggi111111hggggggggigggggggggggiggg11111soaaa22
+lives: 2
+score: 33
+over: 0
+ship: 82.709 14.669 0.213 -0.111 -6.658
+rock: 78.323 49.101 -0.957 0.200 3.558 4.500 147
+rock: 124.527 22.674 0.106 -0.065 0.843 4.500 50
+rock: 120.006 20.927 -0.290 -0.104 0.837 4.500 28
+bullet: 119.106 57.254 13
+bullet: 123.086 61.744 11
+gift: 1 0 24 96 10
+gift: 3 0 164 117 10
+gift: 4 0 178 3 10
+taken: 0 0 0 0 0
+
+[game 17]
+seed: 136649
+keys: 111hkk22222211111hkkgggggghgggaakkgggh022222211k1111111hhggg111111hggggigggggiggggjggggfkmkkkkkgggggggggiggg9ikkiggggigggigg0igggiggg11111hggggggggiggggggggqlggggggigggggggiggggi2hgiggggiggp1111lggggggggggga2222ikkkkkigggggggggiggggggiggggggi111hggiliggggggigggggipmkggig111hggtqkggggggggq19111111544444400000000000000000000010690019999c991000007644400000000011111d1100000000000f4444444000010000da40000002200000205a000000000020000020002000111110000000000000ggggggggg000000000100
+lives: 4
+score: 20
+over: 0
+ship: 82.124 52.965 2.067 0.710 -8.058
+rock: 70.579 10.314 0.923 -0.516 0.081 8.500 250
+rock: 72.546 6.414 0.889 -0.416 0.032 8.500 18
+bullet: 15.468 61.959 11
+bullet: 21.405 62.829 9
+bullet: 9.532 61.088 13
+bullet: 3.595 60.218 15
+bullet: 125.658 59.348 17
+bullet: 50.176 31.232 29
+bullet: 64.846 24.998 20
+bullet: 63.127 24.895 21
+bullet: 61.400 24.934 22
+bullet: 59.670 25.136 23
+bullet: 57.947 25.525 24
+bullet: 56.247 26.128 25
+bullet: 54.589 26.973 26
+bullet: 53.001 28.088 27
+bullet: 51.516 29.500 28
+bullet: 49.030 33.301 30
+gift: 4 0 81 117 45
+gift: 1 0 159 97 49
+gift: 3 0 190 108 17
+drone: 49.030 33.301 112
+taken: 1 2 0 1 1
+
+[game 18]
+seed: 144568
+keys: 0000000000000000eeeeee7777777rrrrddddd
+lives: 2
+score: 0
+over: 0
+ship: 125.795 29.084 3.609 -0.805 3.492
+rock: 63.223 28.999 0.736 -0.541 3.200 12.000 168
+bullet: 35.593 49.991 21
+bullet: 17.086 44.669 23
+gift: 1 0 163 6 36
+gift: 4 0 164 37 10
+gift: 2 0 166 110 46
+taken: 0 0 0 0 0
+
+[game 19]
+seed: 152487
+keys: 6991111r222222j22ggiggggggggghggggggggggh2222iggggggggggggggggigggggggggtqoggsooo22r22iggggggggrgggggghggggggihggggggggghggggggggggg222g2igggggg2222222igggggggggggggiggggggggggggg11111111111h1222222eaqgg0gg1ig11111111hgmpggggggggg4aqoogggggggggghggggggggggggggggggggggggggggghgggggggggggggg0g22iggggggggggggh2222222iggggggggggghggggggahgggggggggg22i5qggghgggggggggggggggggggghggggggg1111111hggggggggggiggggg6hdqooggggggggg11h6pooopiggg2eqooggvooooggggiggggggggggggggigggggg22222iggggggggggggggggggggggggggahgggggggggg2222222iggg2gggggg1011
+lives: 2
+score: 18
+over: 0
+ship: 40.595 30.057 -0.168 -0.072 13.292
+rock: 31.675 63.394 -0.484 -0.055 6.168 7.000 196
+bullet: 18.074 25.388 24
+bullet: 12.199 24.170 22
+bullet: 125.060 36.440 17
+gift: 4 0 69 29 22
+gift: 1 0 72 112 44
+gift: 3 0 78 13 39
+taken: 0 0 0 0 0
+
+[game 20]
+seed: 160406
+keys: 11111kkkkhggggg
+lives: 2
+score: 0
+over: 0
+ship: 47.272 35.030 -1.968 0.356 1.042
+rock: 105.348 27.749 0.668 -0.161 0.880 11.000 25
+bullet: 24.641 39.130 20
+bullet: 22.181 39.575 22
+bullet: 27.418 46.642 24
+bullet: 32.598 43.613 26
+bullet: 37.777 40.583 28
+gift: 1 0 186 34 43
+gift: 2 0 187 104 10
+gift: 0 0 188 8 10
+taken: 0 0 0 0 0
+
+[game 21]
+seed: 168325
+keys: jjjjjjjjjjjjjjjjjjjnnnniiiiiiiiiiihhhcuuqqbbbbbccdddddddd69keeeeeaaaaaaaqqqqqqqqqqqqqqqqqfffffff2hhhqqqqqqqqqqqqqllttttttttttttttt111222111111mmmmmmmvvvv22222444pppdcco4444444oorrrrrrggggjjjjjnnnnddaaagggggrrrr222gjjvv444444444444bjjj10000000000
+lives: 1
+score: 5
+over: 0
+ship: 103.112 23.439 5.238 0.605 4.542
+rock: 16.631 57.194 -0.384 -0.415 5.001 16.000 183
+bullet: 21.359 31.816 16
+bullet: 15.455 30.747 18
+gift: 4 0 107 117 27
+gift: 3 1 386 34 28
+gift: 0 1 382 1 11
+taken: 1 0 0 1 0
+
+[game 22]
+seed: 176244
+keys: 11111hgggggggggggggggggggggggggggggggggg3ggggggggg1111phgggggggggghiggggggiggggggggggggg1111h22i2ig1111ggggggggggg22222222iggggggggggggh2222iggggggghgggggggggm99h9iggggggggggggggggggggggrggggghgggmpoogggg6po99111111hgggggggggggggg22iggggvo22222ifoooggggggggggggfooogghgggggggggggggghggggg111hggghggghigghggggcgnooooggcooooggggggghsn7oooooogoggg1111hgggggg9igggggggg1h4ogggggggggggggggggigggggjgggggg22222122igggggggggg7ipggggggg1iggggg11111a22taaoggggggig122iggggggihggggggggiggg2222igggggggliggnoooog9ggggggggggggg11111hggggggggggg0ggggggggggghggggggggggg4ocoapogggg2iggggggggggggg22222iggggggggg3gghgggggiggggggggggggggghgggggggggggggggggggg222igghghigggggg222taar2222igggggggggggiggggbggggggggggiggggggggggggggggiggggggggfogggggg4oooogig11111111111112m222ih111222iggggggggggggggggggg7haa22iggggggggmpogggi2h2222222igggggggggg1111hggggggggigdqoo2igggggqgggggggggmpoggg9igggggsooogg4oaaa2gggcq9911111hggggguporggggggiigggggigggggg2hggggggtqoooggggggggghgggggggggggggggg2227aaa2iggggggggggg11111111hggggg11111co111hgggupooggggggggggggggg111111hgggggggggg272222222i9iggggggggg0gggg1hggggggggggggg22ggggggggggggigggggggggggggg221hg11hgg22igggig7ggggggggggggggggggiggg2222222i222222iggggggup7oooooggggg2i11111hggggghggggg2222222iggigg0i2igggg111116999hgggggqhgggnooogggggggg11111111hgggggggggggggggggggg0gggggggggggegggggggq1ggggggggggggggggggggggggggghgggvoooggggggggggggggggggggjggggggggggggggggggggggggsoooog11111111hggggggggggg2222eaaqggggggigggggggggggiggggggggg22222s22iggggggggggggiggg111gggggggg
+lives: 1
+score: 66
+over: 0
+ship: 45.956 36.451 0.153 -0.202 10.492
+rock: 82.579 7.146 -0.957 0.614 1.755 3.500 196
+bullet: 109.712 49.110 10
+bullet: 103.826 47.942 12
+bullet: 97.941 46.773 14
+bullet: 115.597 50.279 8
+bullet: 66.097 25.343 24
+gift: 4 0 24 71 11
+gift: 0 1 366 28 44
+gift: 2 0 165 107 11
+taken: 1 0 0 1 0
+
+[game 23]
+seed: 184163
+keys: 122111kklkkggggghgggggghggggh22222iggggggi1111hggggggggggaqooooo1hkkkkggggg2hggggsoh6pkggggggggggh
+lives: 2
+score: 11
+over: 0
+ship: 20.968 3.141 -2.393 -0.327 1.042
+rock: 28.852 48.956 -0.027 -0.116 4.896 5.500 2
+bullet: 123.385 7.775 23
+bullet: 4.241 6.171 26
+bullet: 7.193 5.636 27
+bullet: 86.960 53.347 10
+bullet: 89.916 53.857 11
+bullet: 10.145 5.101 28
+bullet: 126.337 7.240 24
+bullet: 101.302 56.449 14
+bullet: 104.332 10.369 15
+bullet: 87.453 53.432 13
+bullet: 111.577 9.914 17
+bullet: 120.433 8.310 22
+bullet: 14.063 7.179 29
+bullet: 60.353 48.758 1
+bullet: 63.309 49.268 2
+bullet: 66.266 49.778 3
+bullet: 69.222 50.288 4
+bullet: 72.178 50.798 5
+bullet: 75.135 51.308 6
+bullet: 81.047 52.328 8
+bullet: 84.004 52.838 9
+bullet: 92.873 54.367 12
+bullet: 108.625 10.449 18
+bullet: 111.577 9.914 19
+bullet: 114.529 9.379 20
+bullet: 117.481 8.844 21
+bullet: 1.289 6.705 25
+gift: 3 1 345 115 34
+gift: 1 0 104 8 10
+gift: 2 1 118 39 12
+taken: 0 0 1 1 0
+
+[game 24]
+seed: 192082
+keys: 09dddduuu7maaaaaaaauiiiiiiiiiiirrrrrrllllllllllllllrrrrrrrrrrrrrnnn0000tt888k5njjgggg22222uuuuuuuuuuudfaaaaaa1qqnnnnnttttttttttnnnqqqqq
+lives: 2
+score: 13
+over: 0
+ship: 101.769 58.646 0.264 -0.453 9.792
+rock: 53.889 58.153 -0.528 0.038 0.259 11.000 48
+bullet: 31.476 44.100 15
+bullet: 118.404 39.586 6
+bullet: 125.668 44.000 7
+bullet: 82.675 49.271 22
+bullet: 83.658 49.458 21
+bullet: 2.341 13.949 5
+bullet: 1.986 24.768 17
+bullet: 82.184 49.178 24
+bullet: 89.455 38.342 20
+bullet: 17.993 31.387 16
+bullet: 4.505 48.154 8
+bullet: 113.875 24.346 18
+bullet: 22.452 59.059 11
+bullet: 40.110 61.855 14
+bullet: 10.915 52.049 9
+bullet: 16.897 55.684 10
+bullet: 86.214 45.613 25
+bullet: 42.031 18.723 13
+bullet: 99.824 29.354 19
+bullet: 82.184 49.178 23
+bullet: 91.828 44.102 26
+bullet: 97.512 44.862 27
+bullet: 102.042 47.497 28
+bullet: 104.638 51.178 29
+gift: 1 0 66 108 46
+gift: 2 1 104 20 14
+gift: 4 0 69 13 35
+taken: 0 0 1 0 0
+
+[game 25]
+seed: 200001
+keys: 122111hgggggggggkooggkooo91hggggggdqoogggg111111hggggggggggepogggggghihgggggggggggggggghggggg2hggggggggghggggggggrrj222igggggg111hgg2ggggggggggggggg111111hgg7ooggggigggggggggggggggggkaaaa2igggggggggg1111hgggggggggggg111h3ggggggggigggggggggg22iggihgg22222iggggggggggggggggggggggggghggg1hgggggggggg222sa22111111hggg9gggqhggggghgggggg22222iggggggiggggghggggihgggupooggggggggggggggggbgggggggggggghgggggggggggggggggggggggg21hgggggggfo9911hggg11hggg2hgggigggg5igggggggggggggg2gggggggggggggggg22222tasaaaqgggggggvoogggggggggggggggghgg1igggggahgggggggggghgggggggggggg222ivoooggggggg2222igggggggggggggggg6ogihggggggggggg222222igggggg2222iggg3gg22222igggggggggg222igggggggggghggggggg0ghhggggggggggggggggg22222222iggggggggggghgggggggggggggggggggggggggggggggggoggg7oghggggggggggsoooogggggggggggggggggg1111hgggggkooggggggriggggggg11h18h1hgg2i11111111hggggggggggggghgggggggggggggggg22faqgggggggghggggggggg7ooopggggggggggtqmpotooooogggigggggggggggggg112iggg5qoompooqggggggggnoocqooogggigggggg0gg1111h111111hggggggggggggiggihgggg1hggggg222iggggggggggghgggggggggggggggkgggggghggggggggggbgggggggggggggggggghggggggggggggggggggggggggggggggggggggglqooggggggggggg11111h1111gggggg0gggg11111122222irggigggg22iggggggggg222222iggggggggggggig11hggggggggpigggggggggggggggggggggggigggggggg2igggggggggggggg111ggggggggggggggggggggggiggggggggggggggggggggggggipiggggg222b2222igggmpogghggggggepoooggggh2222i3ggggggggggggg11gggggghgggg17999911hggggggbggggggggggggg222222h111111ggi1ggggloigg111111hgggggggggggggggggggggggigggggggggg2222
+lives: 2
+score: 59
+over: 0
+ship: 78.076 34.986 -0.205 0.143 0.692
+rock: 45.715 6.399 -0.321 -0.150 6.221 13.000 222
+bullet: 25.031 13.148 3
+bullet: 4.113 1.382 11
+bullet: 19.802 10.206 5
+bullet: 126.884 62.440 13
+gift: 1 0 16 96 10
+gift: 0 0 109 35 18
+gift: 3 0 137 38 44
+taken: 0 0 0 1 0
+
+[game 26]
+seed: 207920
+keys: 121h9ek7kgghgggg
+lives: 2
+score: 0
+over: 0
+ship: 51.760 17.468 -1.288 -1.530 2.092
+rock: 16.247 24.690 0.683 0.246 0.254 16.000 31
+bullet: 35.654 62.347 17
+bullet: 34.688 61.200 20
+bullet: 33.078 59.288 22
+bullet: 36.943 63.877 24
+bullet: 37.014 9.009 26
+gift: 3 0 185 101 10
+gift: 4 0 186 39 10
+gift: 1 0 187 3 10
+taken: 0 0 0 0 0
+
+[game 27]
+seed: 215839
+keys: 00000000kkkkkkonnnnnnndddggg88888888888ll7777uuuuuuuuuuuu555555qsrrv33333ggggggggrrs777777
+lives: 2
+score: 2
+over: 0
+ship: 29.366 32.873 2.679 -3.706 3.842
+rock: 68.349 34.137 0.123 -0.798 0.223 4.000 253
+bullet: 59.251 57.892 13
+bullet: 70.847 44.125 7
+gift: 2 0 111 96 13
+gift: 4 0 112 30 16
+gift: 3 1 364 11 31
+taken: 0 0 0 1 0
+
+[game 28]
+seed: 223758
+keys: 111hggggggggggggggg6poggg14aoqogggggggggggg11dpoogggggg11111ggggggggggggggggggggggg118hggggggigggggg111111hggggggggggiggggggggi222222a3hgggggggggg4pggggggggggggggggggggggguooooggggggggggggggg12222iigiggggggggggggg111111hggggggggggggggqhhgggggggigggg5qoogggggggggggggigg8gggggggggggggigggg1hggggggggggggghggggggggggggggggggggggggggihgh2caaqg0gggg3gggtqoooggi22222ikbggggggggggggggggggvooo6oooogggggggjggggggupooogggghsooogggggggggggggggggggggahg2222222i22igggg1iggg11hgo22gisoggggghgggggggggggg6pooogihggggggggupoaa222222gilqg8ggggggcooohgghgggg222igpigg111ggggbgggggcooogggigiggggggggg3ghb2222222ggggggggggg3mhgmpoopg22iggggg1122iggggghggggbg11gggg82hgggggggggggggggggiggggggggg1111111hggggggggg222222iggggggggmpooghgggghgggggggggggggggh22222222ig
+lives: 2
+score: 35
+over: 0
+ship: 75.046 44.705 0.267 -0.042 12.592
+rock: 43.014 30.215 0.671 0.405 6.138 6.000 43
+bullet: 104.814 31.227 4
+bullet: 5.518 41.608 2
+bullet: 91.903 0.832 16
+gift: 4 0 102 88 39
+gift: 0 0 77 111 28
+gift: 1 0 188 21 19
+taken: 0 0 0 1 0
+
+[game 29]
+seed: 231677
+keys: 122221111hkaa22igggghggg1111kkkkblgg2222222igggghgghcgtiggh2giggggggggg6ggggggg1hggggggggigggggggggggggggiggg1111111hggv
+lives: 2
+score: 4
+over: 0
+ship: 124.289 40.364 -0.722 -2.348 2.092
+rock: 103.802 51.847 0.988 -0.940 3.505 3.250 153
+rock: 43.479 16.511 0.015 0.504 0.651 3.250 141
+rock: 29.829 12.850 -0.729 0.406 0.162 3.250 138
+bullet: 37.066 47.921 18
+bullet: 78.515 26.506 4
+bullet: 48.952 31.605 14
+bullet: 42.970 48.991 16
+bullet: 109.977 32.154 26
+gift: 4 0 81 110 37
+gift: 0 1 316 40 10
+gift: 3 0 86 99 12
+taken: 1 0 0 0 0
+
+[game 30]
+seed: 239596
+keys: 000uu33mmmmmmmmmmmmaa999ooookkfffff444mmmmm66666114eeuuuee00003999999a87775999224499999999999900884444411fffiii999999999999999955555555588888888888888kkkkkk00feu44444e0aaaaaaaaaaaa77222ee0066666f999999997rsscc777778jbb88hhhhh1fffffffff330033333333355555555eeeeeee9ccccaqqqqqqooo8899999999aaa882222ddd6666sooo4gggg4444444p11133aaaaaabbrbrbbrbrbbbbbffdtddddddd1fvf5599999ee000000u66666phhhhhhhccccciiiiiiiiiiee666sssssssssshhh77666siiiillqqqqqqqlaaaqqqqqjjjjjjjjjnkkkk00jmmmooooo33oj66333bbbbb6ss1177777777ftttttttt88888cccccaaaa3333333nnnnnnnnn000ssssmmk77777777777777777ffggttttt999999m999900000000000000000000pm66666666666ffffffhhhf99999000000hhnnnnnnnnnbbbbbbbkkkvvvvvvvvvveiiaaarrrrrrrr333333333333hhlllll555555o999999nnngl1mmmm888uuuuunqqqqqqqqooooooooooooooo33nnddjfffl800tttttpfvvvvvvvvvvvvvvvvvvvk1111111111cccchh333eppp1racccc166ccccc8888uu111ppppp00000ffffffoooo44ssppppp222pppppppppp8ff99999999pppp44iiif88ppp111ggguuuuu3vvvtttgggggguu555555kk66600l36666666666666000000029tttttr9999999999999999hhhhhuuuuuhhhjjjjjjjjj666uuuuuu88888888888ooo22222l5555ooooottt11bbciiiiinnsss7777dddddd111taooooooooo7rr99944lppsssssssssvv000hhrrrrrrr44gggeeebbuj00vvvvvcccccgga11166666iiaajjjjjjjjjjjjjjjiioooaaaaaaaaaaaaaaaqqqqqqqqnnnnnnnnnnnnnnnccccccccccccc333igggggggppnnnooooooootaapppppffffkkkkkkkkggggdddd22222jjjbb444bbbmvv
+lives: 3
+score: 49
+over: 0
+ship: 1.495 54.068 -3.554 -0.237 2.092
+rock: 90.226 2.696 0.963 0.899 4.428 3.500 236
+rock: 27.517 4.138 -0.881 0.941 5.656 3.500 205
+bullet: 31.889 54.410 3
+bullet: 39.761 52.985 1
+bullet: 120.387 48.844 28
+bullet: 118.652 47.848 27
+bullet: 122.555 50.088 29
+gift: 4 0 137 114 46
+gift: 2 1 198 0 45
+taken: 2 4 2 2 1
+
+[game 31]
+seed: 247515
+keys: 122iggggghgg222222ggg22222ggggggggggggggggiggggpiglqqggg8ggggnooa222222iggggggggggggggggggiggggehggggggggg2222222igggggggggggggggvoogiggggg3ggggggg222222igggggggggggggg9iggggggg8gggggg2igggggggggggggghgggggggggg2hggghggggggggggggggggggupg2i0pgggggggggogggggggggggggoggggghggggggggggggg4oooggggggggggsoooavqlooooogggggggghi7oo99114999gggggggggtqoggghggggg75qoooogfoaaa2222igggggggggtqggggggghggggggggvoooogghggggggggh2iggggggggggggggggjggggggggggggggggggggggggghkooooggg0ggggggggepooogggg2222igggggggg1111gg22gggggggnooagggggggtaooo2g3g2222inogggggggggg2iggepoogggggg22laaaa222gggggggggggg9ioggg7ogg1gggggggggg222ggggg9igggggggiggggg11t9poogggg22222a22iggggg222ggggggggggggggggggghggggggggggggggggggggg5qgggggggggiggg6poogggggggggggggggggggtqooog1hggggggggggguqoooggghgggggg1111119gahggggggggghggggggggggggg222222iggggg7oooggggghga22igggggggnpoogggg1hgg59991hggggggggggggggggg1lggggjgggggggghggggg12ggggiggggggggggg2ggqhgggggggggggggghggggggggggggghgggghigggggnfpoooo2222iggggggg1h1hggggggggggg111111
+lives: 2
+score: 43
+over: 0
+ship: 87.101 24.169 0.255 -0.097 20.992
+rock: 14.323 7.833 0.387 0.639 0.190 6.000 99
+bullet: 22.394 38.966 10
+bullet: 112.952 11.026 22
+bullet: 118.301 8.307 20
+gift: 3 0 32 46 45
+gift: 4 0 51 98 15
+gift: 2 0 65 12 16
+taken: 0 0 0 0 0
+
+[game 32]
+seed: 255434
+keys: 1m2222mkkkkggggggggg111hhgghghg3ggh222222igggtqgggggggggggggggggggggpkgggggg7aaaqooooggggg22222i0gggggl12igggggg111m9999111lhghig2211111111hg4ggggggggg0ogggg11111111hg222iggggggkoqgg7oopo22r222iggggggggggggggggggggggggggggggg22222igggggg22222iggggggg22220222iggggggggggg1i1hgggggggggigggggggg8ggggggmkkkkgggggghggggu9999ooooggggepooggggggg111111hggggggggggggggh1111111111hgggggggggggggg111hggkogggggggggggggggggggiggggg1111hgggi222222iggmkkkgggggggggggggggp111111lkkkkkkgggg0hggggggghgg3ghggghggghggghgggggggggblkkkkkkggggggggggghgggg
+lives: 2
+score: 35
+over: 0
+ship: 84.195 31.126 -1.441 -1.476 -4.558
+rock: 5.698 43.473 0.190 -0.126 0.976 4.000 193
+rock: 122.573 49.035 -0.897 0.071 0.152 4.000 204
+bullet: 39.974 6.739 12
+bullet: 50.920 12.775 10
+bullet: 63.617 19.778 8
+bullet: 57.050 16.156 9
+bullet: 98.038 61.283 1
+bullet: 70.622 23.641 7
+bullet: 45.228 9.636 11
+bullet: 105.921 6.329 5
+bullet: 103.950 4.068 4
+bullet: 101.980 1.806 3
+bullet: 100.009 63.544 2
+gift: 4 0 115 69 32
+gift: 3 1 323 12 47
+gift: 2 0 195 8 15
+taken: 1 0 2 2 0
+
+[game 33]
+seed: 263353
+keys: 0000000jsccclllllllluuuuurgggggiiiii3333vv444114999llls333llllllmmmmmmeeeevv777tggu77aaaaaaaa2222222777eeeeeeeeeeeeeeeeeeeeeeddddddllll5llllll55rdssttk66666555ssssss0aaaukkkj4444vvdddfffffffdvvvvvvvaa2lleeejjccccc22ee
+lives: 0
+score: 9
+over: 0
+ship: 73.809 61.739 3.246 -6.478 5.592
+rock: 77.606 51.448 -0.450 -0.455 2.918 6.000 26
+bullet: 26.453 29.639 4
+bullet: 20.109 12.260 6
+bullet: 14.451 60.761 8
+bullet: 9.479 47.140 10
+bullet: 63.829 41.802 14
+gift: 0 0 169 98 17
+gift: 1 0 171 89 49
+gift: 2 0 174 4 13
+taken: 0 0 1 0 0
+
+[game 34]
+seed: 271272
+keys: kaagggi2hgggggggg111111hgggggg2hggepoogggggggggg22g222faaaigg12iggcooggggggggcqoogggggggggg111hnooqo2222ggggggggg1169991hg21ho2222222ggggggggg111hg1igghgggggigggggqhggg1111v991hggggghgggggggggggigggggggggg41q91hggpagggggggggggggiggggggggggpiggggggggggggggggggggghggggggggggggtqa2iggggggg22222222igggggahgg5qggg22i222iggggggggggggghgggggggggggggggggigggggggggggggggggggggggggggiggehgggggggggggggggiggggggggggggggggggggggggggggogggghgggggg1111111vpggggggggfooaqg8ggigggggg222gcoogigggggggggggggggggggggggggggg2igggggg5aaaq222igggggggggg232biggggggggggggghggggggggggghcoggggggggggggggggggggggg1gggggggggggg1111111hgggggggggghggggggtqgggggggggggggghigggsoooa2igggahggggggvojooggggg1hgggggggqhgggggggggggggkoqogmpooogggggggggggg1gnaqo0ogggglqoooggg7ooaap2222iggggggg11b1111222222111k99pggggggggggggghggggggggggghgggg2hggggghgggg11111a1hggggggggggi222222
+lives: 2
+score: 29
+over: 0
+ship: 58.634 20.189 -0.034 -0.174 7.692
+rock: 89.169 54.750 -0.381 0.444 2.153 4.250 124
+rock: 21.929 5.940 0.009 0.951 2.344 4.000 109
+bullet: 88.846 37.859 20
+bullet: 108.835 62.661 2
+bullet: 109.563 49.975 12
+gift: 0 0 37 93 10
+gift: 1 0 2 70 12
+gift: 3 0 183 100 49
+taken: 0 0 0 0 0
+
+[game 35]
+seed: 279191
+keys: 121hkk1mkggggghg111hhigghgga222mkh2222222iggggdiggg199999999iggggggggggggggggggpggggg8gggggggggg4ooogggg1giggggggggghggggggggggggggggggggggg0igggggggoggggggggggggggggggggggggggggggggggggiggggggggggggg1hgggmpooggggggggggggggggggiggggggg1111111ghgggggggggkkjkkkgggghg922222mkggg92mkgiggigi11111111hg2igggggghggggmpkggggggggggghgggcokggg22iggqshggggg4kogggg6pggggaaaaaooggp2ggg232iggggggggggggggggggggggdoggggggggggggi1hg2l2mkkggggggggggggggggggggggiggg11hgh22oooo99pgggggggggg111111lkkkkgg0gggggggggo999999a1111kkkkkgblgggggggggggggmpggh99999pogggghiggggggggghhgg005a2000000da88000000000000000020000000000000000000000000gggggggg2222g030g0g0i0000100i00000011111e9980000000002220004988a1006188880f8788888001hgggggggg00000000da8800g02i0000000g0g0g00300000ggg00000000000000g0g0021100000000000000c898800100101001111100000000a8100ggggggggggggg11hggggggggggggggggggggiggggggmpgggggg1111hggggggggggsoogggggggggggggr2222227qoqggggggghggggggggggggghggggggggggig1hggggggg9igg6poogiggupoooggggpiggig2gggggiggggg1gggggggggggg22h22a22ca2giggggggg2hggiggggggggggigbggggggiggggggbgigrgggggmoggggggggggg59poogggggggggigggggggg2da9991s5oooooggggggggggggggggfpooogggggggggggggggggvoopogglqooggggggggg2igggggqhgggggggg1159991hgggggggghgggggggggggggggggggggggggggggggggggggggg1hggggg2hggg1111hgggggqhggpigggggggggggggig7oogggggggggggggggggigggggggg222iggggmpgggggg9iggggiggggggggggglooog0ggggggggggggggepooqgggggggggggggggigggggggggv999pgggggggggigggggggggiggggg5qoo111111hgggggihgggggggggggggghggggggggggggiggggggghggggtim
+lives: 5
+score: 74
+over: 0
+ship: 52.246 25.034 0.661 0.202 -13.658
+rock: 86.199 31.905 -0.952 -0.536 2.495 3.750 145
+bullet: 94.717 48.167 15
+bullet: 70.173 27.701 25
+bullet: 78.741 39.875 21
+bullet: 76.124 28.472 23
+bullet: 59.347 28.720 29
+taken: 2 3 2 1 1
+
+[game 36]
+seed: 287110
+keys: 11uuu66b5555555ggeeeeeeeeqqqqqjjjgggp4444444l999999555oooooootqqqqqbbbbjjjjj77777aaammmooccooooooooooooooo2222aaa00i444444444444444444448ffbmmkkkkkbbbbbb000099999999988866622mmmm55ccccccccnnnbbbbhuuuuuuuuuh888444444c4444uuuuuu004433333333eeeeennnnnnbbb77eqqgg666666cc888888bbnnnnnnnnnnn888888ffffffffffffff554444444444bbeeee82222222222222kkgggg43333333333iiiiiiiiccnnnncccchhhhqq88aaaaatteeeeeeeeeeeeeeee
+lives: 0
+score: 13
+over: 1
+ship: 127.545 11.480 -0.029 0.135 17.842
+rock: 119.038 11.166 0.421 0.935 3.259 5.000 238
+rock: 117.503 29.995 -0.545 -0.355 4.817 5.000 81
+bullet: 13.817 19.279 27
+bullet: 69.901 42.792 1
+bullet: 6.626 23.850 23
+bullet: 8.516 23.056 24
+bullet: 10.367 22.080 25
+bullet: 12.155 20.852 26
+gift: 2 1 189 27 10
+gift: 3 1 339 95 10
+gift: 4 0 195 87 32
+drone: 22.069 12.138 291
+taken: 0 0 2 3 1
+
+[game 37]
+seed: 295029
+keys: 1222iggnoogggggggggggg22iggggggggg1igggggggggghg222224a2iggggggggggigggggggg0ggg6gpggigggggjggggggg111hgggggggg1u999911hgggggggggggggggggggggggggggg7pgggggggg2iggggggmpooog1hgggggggq1hgggggggggggggggggggggggg222iggggggggggggggggggggg2222225aa2gg222222ggggdigggg22iggggggggggg222222igggggggggggg222g22222222gggggp2ggggiggggggggggigggggggq11111hgggggg1111111hgggggggggigggggggggggsoogggggggghggggggglqq9hggggg222igggggg222222iggghoigggggggggggggggggigggghgggggggggggggggggghgggg12gg113111jhggggggggggghg
+lives: 2
+score: 19
+over: 0
+ship: 56.908 38.037 -0.185 0.110 14.342
+rock: 13.505 33.630 0.252 -0.685 0.135 15.000 191
+bullet: 122.300 3.396 7
+bullet: 29.702 21.190 21
+bullet: 2.253 63.183 4
+bullet: 26.002 62.733 15
+bullet: 49.075 36.413 29
+gift: 0 0 108 32 51
+gift: 4 0 105 55 52
+gift: 2 0 110 28 16
+taken: 0 0 0 0 0
+
+[game 38]
+seed: 302948
+keys: 11191lkkkgggggg
+lives: 2
+score: 0
+over: 0
+ship: 49.325 40.582 -1.726 1.010 1.042
+rock: 122.251 46.536 -0.982 -0.105 0.338 17.000 6
+bullet: 29.472 52.194 20
+bullet: 27.314 53.456 22
+bullet: 29.472 52.194 24
+bullet: 34.651 49.165 26
+bullet: 39.830 46.136 28
+gift: 1 0 186 37 48
+gift: 2 0 187 102 36
+gift: 4 0 191 37 10
+taken: 0 0 0 0 0
+
+[game 39]
+seed: 310867
+keys: 00000000055555p5223aaccccccccc
+lives: 2
+score: 0
+over: 0
+ship: 19.939 10.738 -4.889 -2.485 2.092
+rock: 77.006 15.441 -0.483 0.774 0.576 10.000 205
+bullet: 118.382 40.890 14
+gift: 3 0 171 91 10
+gift: 4 0 172 4 10
+gift: 0 0 173 109 29
+taken: 0 0 0 0 0
+
+[game 40]
+seed: 318786
+keys: 1222igggggcoo1111hggggggspoggggggggkooooggggggih111hggggggggiggggggggggggggggggggiggggggggggg1ghgggggggggggggggggggggggggggg111hgggggggggggggggggggigggggggggggggggg111ggg22222gggi0gggg22iggggg2222222mq9hsoooo1111hggggggggggggtqoggggg0gggggggggghgggggggggggggg222222igggggggggg9iggiggggggggsoggggiggggggg1111ggghgcoootqooaigggggdqooogggggg6poogggggggggggggigggggg0ggggggggggggigggggggg9igggggggggiggcoooggggggggggg117pooogggggggggi7okooooogggg111j11111111ggggggggggggg224iggggggggdqooogggiggggcooogggggggggghgggggg0ggggggggggggg11111111hgggggggggvggiggggggggggggggggggg2222222iggsggggggggggggggggghggggggggg1igggggg0111r111hgggggqhgggggggggggigggu90a22222iggg1gggepoggigggggggggggg22222ca22iggggkoogggggggggijgggggggg22u991hggggggnooqggggggggggggggggglaoqoggggggggvq6pooogggggigggg2222222bqggggggghggggggggggggghggggggggggggggggggggpggggggggggggggggggggggg22q2222iggigggggggghgggggggggggggggggg22222vaaaiggg8ggggggggggg7ooogg112igg2221122222222iggggg11h11111hgm9oogghgg222saaaqgggg111111hgggg1111111hgg111111hggggggggggggggggg11h
+lives: 2
+score: 44
+over: 0
+ship: 54.958 47.194 -0.182 -0.145 7.692
+rock: 5.060 61.839 -0.683 -0.582 6.058 9.000 50
+rock: 3.841 2.865 -0.442 0.849 0.024 4.500 136
+rock: 8.279 2.257 0.705 0.313 0.105 4.500 12
+bullet: 38.545 27.030 23
+bullet: 42.333 31.683 25
+bullet: 30.970 17.723 19
+bullet: 34.757 22.376 21
+bullet: 47.063 48.488 29
+gift: 1 0 24 37 10
+gift: 4 0 14 41 46
+gift: 0 0 47 115 36
+taken: 0 0 0 0 0
+
+[game 41]
+seed: 326705
+keys: 112222ikkkkgggggomk2222222iggggggihgg9mkkkkkkkgggggggggggggggg9poo2122kkmggggggggggggggggggig
+lives: 2
+score: 4
+over: 0
+ship: 46.218 54.792 -1.925 0.974 8.042
+rock: 19.902 38.554 0.089 0.164 5.480 6.000 89
+rock: 11.238 31.525 -0.608 -0.657 5.798 6.000 228
+bullet: 121.915 63.361 14
+bullet: 44.971 61.408 2
+bullet: 118.955 63.846 13
+bullet: 1.671 19.981 7
+bullet: 2.797 61.906 17
+bullet: 14.639 59.965 21
+bullet: 17.600 59.480 22
+bullet: 20.560 58.995 23
+bullet: 23.521 58.510 24
+bullet: 26.481 58.025 25
+bullet: 29.442 57.540 26
+bullet: 32.402 57.055 27
+bullet: 11.678 60.451 20
+bullet: 8.718 60.936 19
+bullet: 5.757 61.421 18
+bullet: 115.994 0.331 12
+bullet: 122.698 23.903 8
+bullet: 110.073 1.301 10
+bullet: 113.034 0.816 11
+bullet: 124.876 62.876 15
+bullet: 127.836 62.391 16
+bullet: 35.411 52.740 28
+bullet: 38.358 53.300 29
+gift: 4 0 108 31 52
+gift: 2 1 126 94 19
+gift: 1 0 111 3 40
+taken: 0 0 1 0 0
+
+[game 42]
+seed: 334624
+keys: 00uuuuuuuuuuuuuuuaacchheeeoo3qq666666qqqqqqq5cctjjjcccibbbbmmmmmmdd21ooo888gggggppppppppppp998888aaaaaaaaaaaa777777778888899999999999ssskkkddddeeejjqqqqqqqq776vvvvvvocccccc9jjjjjjjbbaaaaa122222qqmmmmsssssssssssskkkkkkkkkkkkkkkkkkkmmmttttttttt99999ooooodddddddsmmmmmmmm1rrru4kkkmmm33gggg0066uiqqqqsss11jjjjtt9jm666vjjjjjjjjjjjj66qqqqqq11111jjrrrruuooiii000000000ddddddgg0000000ggggggoooo8888888uubvvnnnnnppppppppgggggg9999kpggggn18888ppppppppppppppppppuu2222uuuuuuuuuuuuuusss333iiiiiiio1gg33v0000cccccbbqqqqqqqqqqqqbbbbo1111111111111jjjjjjjjjbbooooooo11199777gg6lllleeeeggggggggnnnn55511111eoooooo999bbnn777777
+lives: 4
+score: 30
+over: 0
+ship: 64.684 17.465 -2.458 2.694 13.292
+rock: 11.237 54.429 -0.236 0.644 1.759 4.000 226
+bullet: 46.187 19.191 13
+bullet: 66.987 41.042 11
+bullet: 38.765 40.812 15
+bullet: 54.734 28.690 22
+gift: 4 0 27 50 19
+gift: 3 0 189 5 18
+taken: 1 2 1 1 0
+
+[game 43]
+seed: 342543
+keys: 12222iggggggggggggg1111111hgggggggupogg2igg1111hgggggp22higggggghggggigg22faooggggg111hggghggggggghgggggggghggggggggggggghggggggg111hggggggg11111hggggggi11111jhgggggggggghgggggggggghg22222ig111111hggghgv0gggggggggahggggg220iggggguooogggggg2222222ig222ig2hggggggggggm9oogghgg3gggggggggggg22iggggggggggggghgggggnqooogjgmpoogh
+lives: 2
+score: 18
+over: 0
+ship: 34.952 38.737 0.230 0.190 -1.408
+rock: 80.179 57.432 -0.324 0.144 1.664 5.000 252
+bullet: 71.859 58.221 18
+bullet: 105.374 14.892 4
+bullet: 59.595 51.764 22
+bullet: 97.178 48.709 10
+bullet: 49.999 47.261 26
+gift: 4 0 80 49 39
+gift: 1 0 83 75 43
+gift: 0 0 85 20 53
+taken: 0 0 0 0 0
+
+[game 44]
+seed: 350462
+keys: 111l2222222kkmkkgggggggg1111111111000g000g0g000g0g22222222pooo2mkkgg111hg22ig
+lives: 3
+score: 4
+over: 0
+ship: 43.784 41.576 1.887 -1.011 3.842
+rock: 85.806 15.934 0.826 -0.974 0.029 4.500 100
+bullet: 69.623 35.193 23
+bullet: 68.541 37.807 24
+bullet: 48.937 35.457 29
+bullet: 36.926 22.789 25
+bullet: 100.654 21.990 2
+bullet: 45.042 1.492 14
+bullet: 54.656 56.440 12
+bullet: 49.198 61.260 13
+bullet: 73.710 24.410 16
+bullet: 70.332 19.413 17
+bullet: 76.746 22.668 17
+bullet: 70.800 21.947 18
+bullet: 79.348 21.176 18
+bullet: 71.061 24.542 19
+bullet: 76.746 22.668 19
+bullet: 71.096 27.182 20
+bullet: 74.143 24.161 20
+bullet: 70.882 29.853 21
+bullet: 70.398 32.531 22
+bullet: 35.897 19.970 24
+bullet: 69.219 41.388 25
+bullet: 66.762 43.530 26
+bullet: 64.089 45.489 27
+bullet: 61.236 47.260 28
+bullet: 50.870 33.163 28
+bullet: 58.234 48.843 29
+bullet: 55.111 50.239 30
+gift: 2 1 177 10 47
+gift: 0 0 125 24 26
+gift: 4 0 191 50 28
+drone: 55.111 50.239 247
+taken: 0 1 1 0 1
+
+[game 45]
+seed: 358381
+keys: 09111mmnr000kooovnmmpppppppppp333qqq2222222222222222222222pppppppppp07uu999999999iigggooooooodddppppcccc
+lives: 2
+score: 1
+over: 0
+ship: 45.159 11.112 -1.565 1.194 0.692
+rock: 17.848 38.927 0.143 -0.970 5.287 5.000 174
+rock: 115.306 31.147 0.154 0.028 0.527 8.000 74
+bullet: 53.124 33.398 17
+bullet: 53.299 27.500 15
+bullet: 17.315 63.397 22
+bullet: 28.012 18.296 24
+gift: 2 0 97 7 48
+gift: 1 0 98 30 10
+gift: 0 0 100 35 48
+taken: 0 0 0 0 0
+
+[game 46]
+seed: 366300
+keys: 12222igggggggggggggggg1111131hgggggggggg11hgbggggpiggigggggggghgggggggghbhuoog22222222222igggggigggggggggg111hgtigggggggggggg222igggggggggggggggggggggggggggggggggggggggggggjhgggggggggggggggggggg222222igggmpoggg11111hgggggggggggggggggg22222igggghggcoofoooogg1igmpooo112ig2s4aaqo1qgrgg1111111hggggg1u9pgggg22222222iggggigggggugh226aaaiggpigggggggggggggggggggggggggggggg222iggggggiggggggahginoogg1hgg2hgg1hgggdqogggggggggggggggggkcooooog11hgggggggggggggggggiggggggggggggiggggggg8g2vaaaa22iggggggggggghggggg22iggggggghggggggggggggggggggghgg1igggggggggggggghgggg222ggggggggggggggg22222iggghggqhggggggggggh2222igggghgggggggg21hgggggggggghtqoogggggggghgggsoooogggggggggg5aqooggggggggggggg1igggg111j111hggggggggggggggg22222igggghigggsoaaa2iggggggk991hggg111111hggghgggggggggggggggggggggqhgggggggggggggggiggggggggggg1hgggggggig3gggggghgggggggggg22ig1hgggg2iggggggggggghggggggggggggggpggggggggggiggggggggihgggggggggggggggmogggggrbgg1hggggggggggg22222igggggg11111ggggggggggggggg22naaqgggggggggggggghgggggggggggh4h999911h1111222
+lives: 2
+score: 60
+over: 0
+ship: 104.321 29.016 -0.106 -0.214 12.242
+rock: 1.514 10.707 0.502 -0.470 0.283 6.000 179
+bullet: 70.459 47.777 15
+bullet: 103.589 58.007 22
+gift: 4 0 48 74 44
+gift: 1 0 64 104 15
+gift: 2 0 81 41 14
+taken: 0 0 0 0 0
+
+[game 47]
+seed: 374219
+keys: 11222222ikkkkggggiggg11111101aaaaa8111115644400100001o11lkkkgiggggggggg2iggggggmoggigggqlk28kgggggggiggg0igigggi11o11r1111lkkg2igggggggggggalggggggigggggggggggggigggggiggigggigggiaaaaaaop999p9aa122222igg11111111lkkkv112i0000
+lives: 1
+score: 17
+over: 0
+ship: 36.900 27.326 -2.464 -0.425 1.742
+rock: 120.376 29.461 0.552 0.229 5.780 6.000 78
+rock: 110.636 23.950 -0.274 -0.118 5.557 6.000 218
+rock: 103.566 32.933 -0.587 0.419 5.872 6.000 181
+bullet: 5.863 44.655 8
+bullet: 14.235 23.417 17
+bullet: 8.815 22.482 19
+bullet: 5.366 21.887 21
+bullet: 17.191 23.927 25
+gift: 4 0 179 21 24
+gift: 3 0 192 86 38
+taken: 0 0 1 1 1
+
+[game 48]
+seed: 382138
+keys: 00000000000000llllld11fffffaaa9hhsssiiiiiiiiiiiiiiiiii88vvmmmmmcpeeeeeeeeeee444444iibbbbbbbbbddddd66ccccccccccnnnn339qqelllggggddd333366qqqanfffjv33lllll4444444444448eeeeeeeeeeeeeeddddddddj555ljjj0tttoo11111mmmmmmmmmmmmmmmmmncccjjjjgggg666aaaaabbbbb33uaaa22bbbbbbssss333333fgg44444444444442222ppppnnnnnnnnnvvvvvv666uuuulllllluuuvvvvvrrrrrr77bbbbbbbhhhhhhhggg0tooo777ssssrqlllll5mmooosskkkkkkkkkkkkkk888jjjjjjjjjjjjjjnnn6666666666ddddt00vvvv11130llllllll33311111ssssbbpppccmmmmmmmmggggggggggg555uuuuuuuuidddddddtbb9999tttnnnnppppppprrrrrrrrrrr0tffffffffffffffiiiiivvvvdd3333337777bbhhhjjjvvnmm
+lives: 1
+score: 37
+over: 0
+ship: 114.737 46.802 -5.301 5.661 1.042
+rock: 66.486 42.754 -0.694 -0.454 0.043 3.500 122
+rock: 101.957 38.324 0.918 -0.883 1.633 3.500 171
+bullet: 111.116 58.971 27
+bullet: 108.153 55.022 28
+bullet: 110.279 61.326 25
+bullet: 85.014 59.310 19
+bullet: 95.494 3.084 20
+bullet: 107.096 6.277 21
+bullet: 108.101 3.451 22
+bullet: 109.106 0.624 23
+bullet: 110.111 61.797 24
+bullet: 110.614 60.384 26
+bullet: 107.831 50.841 29
+gift: 2 1 16 10 47
+gift: 4 0 183 101 42
+gift: 1 0 184 89 10
+taken: 1 0 3 1 0
+
+[game 49]
+seed: 390057
+keys: 11111hggggg6pa2igggg6poogggggggggghgggggggggggggggggg1111111h222222igggghggggg111111hgggggiggg1gghggggiggggh2hgggggggggggggggggggighgggg3ggggggggg22viggrggggdqooggnooooggggggg11ggggggggggi2222227aqggggahgg2222222igggggggg8ggggggggbgggh7ooggggggg22iggggghgggggggihgggfoooggcoooo3ggggggigggg6pooggggggfoooogggg22111k999911hggggggghggggggggggghggggggggggggdoggggggggggg2222222igggg4gggg8ggggggggghgggggggggggggg11111hgggggkoggggggggjggggg1111111hgggggggg1iggggggggvggggggggggggggg1hgggggggfoooggggggggggggg11111111hggggcgggg0gggggggggggigggg5qoooggggggggggggiggggggggggggggg11ggghgggggggg22iggg222222ggiggggggggggggggggggggggggggggcgggiggggggggggggggggggggg4oooogggggggg2gg11hggggggggggggggggggiggggggggggggggggggggaggggggggg222eaaaig11111111hggggghgggggggggggggh5qggggggggg222iggghgggggggggg1hggggi1hgggg222igggggggggglaaa22caaiggggggupogggggggggggg227aaa22iggggggggggggggggggggghggg222iggggggggghgggggggggggggggggu1gghggggggggggggggsooo111111ggh11dogggggggigggupoqggggggggggglqooog11111111hggggggggggggggggggggggggggggggggg11f1169999hgggggggggfooghgggggggg222q2222iggggahggggggiggggggggggg11hggahgggggiggggggg7oogggggggggggggg2ig11hgggg2hggggggggg222igggggggg11111hgggg222222iggggggi22iggggggbggg11111hgggg1hggggggggkooog11111111hgggggliigggggggggggggghgggggggcpo5qooogggkooopggggggggggggggg2022igggggg22222v22gggggggggggg1iggggggg1111111hggggggggggggggggg111111hgggggggggggggggggggggggggggggqhggggggg2222iggvaiggggggggggggghgggggggggggggq1hggggggiggggggggggg111hggggggggkooog222gigg6pol999911hgggihgh
+lives: 2
+score: 76
+over: 0
+ship: 54.248 16.455 -0.237 0.109 -8.058
+rock: 113.919 4.783 -0.710 -0.826 0.040 9.000 32
+rock: 121.054 13.583 0.425 -0.026 0.097 9.000 219
+bullet: 61.017 40.037 3
+bullet: 125.450 26.949 13
+bullet: 65.132 18.050 28
+bullet: 126.172 54.934 8
+gift: 2 0 39 0 31
+gift: 4 0 7 20 15
+gift: 0 0 77 76 45
+taken: 0 0 0 0 0
+
+[game 50]
+seed: 397976
+keys: 122111111h0kkkkggggfgggg2222igggigggggg722n222222ikgdiaaqoqoogggoig11111hnmhkkghg2222222igggggggggg1hgggggggiggjggggggggd2iggggggg1hggggggigggggggggggiggggggggg1hgggggh2igggggggiggggggbkkkkkggiggggggggggiggggggh4daiggggiggggigggggiggm111111lgokgggookkggggg002222i01111999888882011111122222210111h1lkmlkaaqoo11l44
+lives: 2
+score: 9
+over: 0
+ship: 47.047 40.629 -1.821 1.018 1.042
+rock: 28.886 17.602 -0.444 -0.642 0.343 4.000 97
+bullet: 1.792 48.322 17
+bullet: 14.365 61.029 15
+bullet: 2.359 1.469 19
+bullet: 29.686 27.670 24
+bullet: 36.257 46.940 27
+gift: 4 0 184 34 49
+gift: 3 0 185 22 21
+gift: 2 0 188 107 31
+taken: 0 1 0 1 1
+
+[game 51]
+seed: 405895
+keys: nnnnnjvvvvvvuuup999lnoo00000000000000kkkkkkknnncgggggggiiiaavvvqqqfffam4444444400pjjjnnsssskkkkklllrrrrrrr6666666666666dd6aaaa22222222222222225555555544hhhh
+lives: 0
+score: 2
+over: 0
+ship: 125.242 32.935 3.695 1.665 9.092
+rock: 120.590 2.496 0.061 -0.645 2.640 5.333 130
+bullet: 8.411 20.119 26
+bullet: 125.427 21.937 28
+gift: 2 0 140 114 45
+gift: 4 0 141 2 41
+gift: 1 0 142 20 10
+taken: 0 0 0 0 0
+
+[game 52]
+seed: 413814
+keys: 1h1111hgcoogggigggggggggiggggggggghggggggggaggggggggggggggigggggggghig2222222iggggggggggggggggggggggggggggggggggghgggggggggggggggggggigggghgggiggggghgg6pgnoqopgggggggggggggggggfq9ooggggghtqooggg22icooogghiggggghgggggg1111111hggggggggiggggggggggggggggggggsqgggggg211o11hgggggigggggg2222222iggggggggg22ggggggggggggggggggggggggiggggggihgg11111111hgdqoo111111e999hgggggggghgggg111111011hggggggggg1icoooggigggggggggg2222222igggggggggggggggggg6pggggcogooggggggg8g3gggggggggggggg1hggggggggggg2iggggggtqoo1igggggggghggggggggggggggggggggggghgggvooooggggggggggg22gggggggggggggggg2222222iggggggigogggggggtqgggggcoooog3ggigg6pfoooooggggggg11hgnooogg6ooooggggg6maaa1aavaaaiggg0ggkooggggggg22222222gigggggjggggggggggg2d2222222igggggghg5qooggggggg222ggggggrggggggkaa222igggggggggggmhg22iggggggg2hggspoogggggg1iggg1hgfooooggggg3111111hggg0ggghiggggiggggggggggggggg11hgggggggiggggggggggggggggggggigggggggggghgsgggggnoooogggggggggggggggggggggggggggggggg2iggggggggggggggggggggggggggggggggggggggggg22222iggggggggggggghggggggggggggggggggggg2222iggggg22222222iggggg22222iggghggggggggggggicggggmpoooggg1111111hgggggggggggghg3ggggggglqggggggtqoo9111111hg111f111hnooogggggggggggigg1228111111hhghggggggghgggg222i8gggggggggghggggggggggggggggggggggiggggahgepoggggg2ggnoooogigqhggggggi1499911111hgggggggggggggggggggggggggggggggggggihggk111111o1gghgggggggggggg2222222igggggigggg1hggggggggggggnoopgggggggggggggggggggggggvoo4oooogigggggggggggg9ggggggg2222222igggg222igg5qgggghgggggggigahgggg111hg222igggggggggggg111hg11111hggggggggg
+lives: 2
+score: 67
+over: 0
+ship: 81.125 47.830 0.164 0.107 8.042
+rock: 9.828 27.867 0.297 -0.213 0.026 4.500 164
+rock: 6.509 28.600 -0.476 0.698 0.288 4.500 121
+rock: 8.526 28.494 0.530 -0.004 0.166 4.500 154
+bullet: 70.318 45.779 28
+bullet: 52.634 42.421 22
+bullet: 117.916 5.612 13
+bullet: 46.739 41.302 20
+gift: 4 0 60 17 36
+gift: 3 0 161 91 10
+taken: 0 0 0 1 0
+
+[game 53]
+seed: 421733
+keys: 11211lkkkgggggig3gggggg3igsggi22r222mkkkkkkkggggggggggggggggggggggggvolqkggggg
+lives: 2
+score: 5
+over: 0
+ship: 85.538 23.533 2.385 0.172 4.892
+rock: 43.668 21.154 -0.788 0.724 1.731 4.000 3
+rock: 110.265 54.099 0.132 0.550 6.195 7.000 190
+bullet: 96.362 25.494 28
+bullet: 108.170 27.633 24
+bullet: 8.386 33.013 14
+bullet: 102.266 26.563 26
+gift: 0 1 352 12 10
+gift: 1 0 124 100 30
+gift: 3 1 339 31 22
+taken: 1 0 0 1 0
+
+[game 54]
+seed: 429652
+keys: 04tt2222nuuuuuuleeeee444444466iiiiiiiii55555556rrrrrrhhhhh7ooooooooovvvvvvvvvvvvvvvjj8aaaaaakddddddddddddd00h2222222222mmmmmmmmmmmmmmmskaaann6666666666vvvvvvvfaaaaaaaasssssssccaannnaaar777777777eee
+lives: 3
+score: 9
+over: 0
+ship: 109.107 27.767 5.652 1.459 5.942
+rock: 43.757 25.764 0.369 0.655 0.042 14.000 122
+bullet: 110.062 34.814 11
+bullet: 117.470 26.018 13
+bullet: 114.879 27.195 17
+gift: 4 0 179 116 42
+gift: 3 0 180 8 10
+gift: 0 0 184 42 51
+taken: 0 2 1 1 0
+
+[game 55]
+seed: 437571
+keys: 111hggggggggggggggggggggghg3gggggggggggggghgggggggggg111111ggggggghgggggiggggggggggggggggg1hgggggggggggggggggggghggggg22iggggggggggggggloogggggggggggo2222222iggggggghggggggggjggggg2i222222igfoooggghgggggggggghggggggggg2222222giggggggcooggggigggggg222iggggggggggggggggggggggg9ig22222ggsoogggggigggggggggigggggg1111hgggggg11hgggggggh3gggg22iggggggggggggghgggggggggggg1igghgg5igggggggggg2hgggggggggggigggggggsoooo12ggggggggggggnppoo8hgggglqoogtoaaa222igggggggggggghgggggggggggg111hg5qqoogghggigggg2igggg22222igggggggupgggggggg21111111hgggggggg2222222igggggg11111911hgg2hgggggggggbgggg111111hgggg111111111hgggggggggggggggggggggggggiggggggggggfoggggggggggggggggggggggggggggggg1hgggggggggu4poooogggdaqooggggggepooggggggigggggggggggggiggggggggggmooooggggggggigg111111111cpgg22222igggggggggi2222igggggggggggggggggggggggggggggggigggggggggg11111hvooogggiggggggggggtqoogdqoooggiggg3ggggggggg22iggggggggggggggg2222iggh2hggggg11hgggrggggggg6oggggggggggggggggggg111111hggg222222igggggggghggggggggggggggggg111gggggg2igggggghgg222222iggigggg11hggggtoooepoooggggggggggggsoooogghggg0gggggg11111hggggg111hgggggg2igrgggggggggsa222iggggggg22222iggghgggggg8gggghggggggggg222222225aqoggggggggggggigggggggggggggggggggggggg11hgggggggggggggtaqooggggggg1igggg1111111111hggggggggggggdaigggggggggggggggggg1111hggggggggggg111hgggghggg4ogggggg2222222uoggggg22222igpiggg2222sa911111hggggggggggggggggggg111111hgggggg21ghggggggggggg222222iggggggggbgggggggggggggigggggggggggggggg1111118ghgggggggggggggggggggggigggggggggggggg111111hg111
+lives: 2
+score: 80
+over: 0
+ship: 22.384 46.113 -0.116 0.056 -0.708
+rock: 69.562 41.813 -0.881 -0.370 2.500 4.000 155
+rock: 114.308 46.689 0.426 -0.174 1.714 4.000 233
+bullet: 91.116 39.747 1
+bullet: 127.067 46.236 9
+gift: 1 0 22 92 47
+gift: 2 0 43 13 29
+gift: 4 0 194 50 21
+taken: 1 0 0 0 0
+
+[game 56]
+seed: 445490
+keys: 111lkkkg2ggggggg
+lives: 2
+score: 0
+over: 0
+ship: 41.335 28.091 -1.971 -0.340 2.092
+rock: 91.106 63.835 0.274 -0.011 1.092 17.000 39
+bullet: 14.235 23.417 17
+bullet: 8.815 22.482 19
+bullet: 9.800 22.652 21
+bullet: 18.782 15.154 23
+bullet: 23.986 18.139 25
+gift: 1 0 185 29 21
+gift: 0 0 186 110 31
+gift: 2 0 187 33 53
+taken: 0 0 0 0 0
+
+[game 57]
+seed: 453409
+keys: 00000kkkkk666666ddaaassssssd0000nnnnhnnn888eeeeee6666666666666666667777177777711kkk5kkkkkaaccccccjl
+lives: 1
+score: 3
+over: 0
+ship: 114.538 22.206 -5.340 -5.960 2.092
+rock: 32.019 18.207 -0.040 -0.713 0.658 4.333 16
+bullet: 71.439 4.114 17
+bullet: 66.019 3.179 19
+bullet: 107.886 14.041 28
+gift: 4 0 169 10 23
+gift: 1 0 170 99 21
+gift: 3 0 176 28 42
+taken: 0 0 0 1 0
+
+[game 58]
+seed: 461328
+keys: 14991hggggggggggggggggg11111111ghgggggggggggggg2222222iggggggggvopggggkoooogghgggggggggg2daaa22222iggggg22iggggggggggg2222222igggg22i11hgg5aa9ogggggggggg222igggggggghgggggggggggggggg2222222igvoogghggggggggggggggggggghgggggggghgggggggg2iggggggggggggggggggggggggglqmpoooogg1111e999hggggggggigggggogggfooogg111hgggggggiggggg222222222iggggnoogggggggggggggggggggggggg11111111hg2222222igggggggggghrgggggggggghgggggggggggggh222vaaaiggg1111ggggvoooo1ggggggggggggggigggggg4aaaa222iggggggggg22iggggggggggg7oggggg111hgggggggg22iggggggg222222i222iggggggggg4ggg222222iggggggggggg1j11b1hggg222iggggggggggg1111111ggggggggghgg4oq3oggggggggggigg222222igggggggggggggggggggggggggg1hgggggbg92gggiggggggggggggggggggggggggggggggggggggigggggggggggggggggggggm9hggggggggggggghtqoo8ggggu9aa2igggggggg11gggggggggggggggggggvooooggoggg222222ilqog1g1laaa922gigghnoko99911111gg9ggggggggggggggggggggrggghggggtaigg2hggggggggoggggggggggggggggggggggggggggggggggcooogg2222222ig1111111hggggrggigggggg2hggso7ooou9o4jpoo5qoooggggggg222222ihggtqog2hgg2hggggggggg11122222igggigcogggg211r1gggggghggggggggggg222igggggggg2222222igggggggggggggg5qggggggghgggggggihgggggg8hggggggiigggggggggggggggahg111hgggggggigggggggggggg2q2ig1111hggggggigggggggggh2i11111hgggg11hggggggggggggghgggggggggg222iggggso9hggg1gggggggggggfaaqg111ggggggggg2igggggggggggggghgggggg1111111hgpigggggggggggg49hgggggggggggggggggiggggggggggggggg2igggggggg1iggggggghggggggg11hgggggggggggggggggggggggggghggggggggggggg111hgggggggi5igggogg111hggggggggggigggggghggggggggggg222iggggg
+lives: 2
+score: 68
+over: 0
+ship: 71.467 21.917 0.154 0.125 18.192
+rock: 89.692 56.274 -0.740 -0.797 1.556 4.000 2
+bullet: 120.952 59.702 13
+bullet: 22.716 10.979 5
+bullet: 16.772 11.799 7
+bullet: 110.348 1.320 17
+bullet: 85.531 40.115 24
+gift: 1 0 147 3 39
+gift: 2 0 63 31 25
+gift: 4 0 184 73 53
+taken: 1 0 0 0 0
+
+[game 59]
+seed: 469247
+keys: 1222211111lkkkggggggggggg222222iggggigggggahkhkkkkkkgggggggggggmpgggggiggggggggggg1hggggggh
+lives: 2
+score: 2
+over: 0
+ship: 92.061 21.367 1.979 -0.809 3.842
+rock: 122.553 58.407 0.596 -0.131 2.886 9.000 27
+bullet: 36.985 8.789 7
+bullet: 13.261 30.279 15
+bullet: 97.215 15.248 29
+bullet: 101.603 15.893 28
+bullet: 58.761 59.958 1
+bullet: 69.451 29.954 2
+bullet: 48.810 6.749 3
+bullet: 45.854 7.259 4
+bullet: 42.897 7.769 5
+bullet: 39.941 8.279 6
+bullet: 34.028 9.299 8
+bullet: 30.972 33.487 9
+bullet: 25.068 32.418 11
+bullet: 22.117 31.883 12
+bullet: 19.165 31.348 13
+bullet: 16.213 30.814 14
+bullet: 10.309 29.744 16
+bullet: 7.357 29.209 17
+bullet: 4.405 28.675 18
+bullet: 1.453 28.140 19
+bullet: 126.501 27.605 20
+bullet: 28.020 32.953 10
+bullet: 117.217 6.937 22
+bullet: 114.614 8.430 23
+bullet: 112.012 9.922 24
+bullet: 109.410 11.415 25
+bullet: 106.808 12.908 26
+bullet: 104.205 14.401 27
+gift: 1 0 110 103 10
+gift: 3 0 113 107 40
+gift: 2 1 134 30 10
+taken: 0 0 1 0 0
