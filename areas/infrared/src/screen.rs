@@ -31,6 +31,8 @@ pub enum Screen {
     Naming {
         what: Naming,
         selected: usize,
+        /// Nobody has to look in the libraries for what it is called.
+        is_looked_up: bool,
     },
     Typing {
         what: Naming,
@@ -121,6 +123,8 @@ pub enum Screen {
         /// The first one, and the last that went out.
         from: u32,
         sent: u32,
+        /// The device that it is of, when the file says it.
+        model: Line,
     },
     NoneWorked {
         at: usize,

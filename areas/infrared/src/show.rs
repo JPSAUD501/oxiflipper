@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{
     Action, Axis, Commands, Content, Detail, Details, Fact, Found, Icon, Key, Keyboard, Line, List, Message, Name, Pad,
-    Page, Picture, Progress, Question, Row, Side, Text, Value, View,
+    Page, Picture, Progress, Question, Row, Side, Text, Value, View, Weight,
 };
 use oxiflipper_infrared::Message as Code;
 use oxiflipper_ui::{Both, Choice, Language, Shown, Sight, Target, words::common};
@@ -54,7 +54,7 @@ impl Infrared {
                     see_learn(learned, *selected, *wrong, to, sight);
                 }
             }
-            Screen::Naming { what, selected } => self.see_naming(*what, *selected, to, sight),
+            Screen::Naming { what, selected, .. } => self.see_naming(*what, *selected, to, sight),
             Screen::Typing { what, keyboard } => see_typing(*what, keyboard, to, sight),
             Screen::TooLong { at } => {
                 let name = self.keys.name(*at);
@@ -171,8 +171,7 @@ impl Infrared {
                 let code = match looks {
                     Some(Looks::Known(code)) => Line::from_format(format_args!(", {}", short(*code).as_str())),
                     Some(Looks::Raw { lengths, .. }) => {
-                        let timings = Both("timings", "tempos");
-                        Line::from_format(format_args!(", {lengths} {}", sight.say(timings)))
+                        Line::from_format(format_args!(", {lengths} {}", sight.say(words::SOME_TIMINGS)))
                     }
                     Some(Looks::Broken(_)) | None => Line::default(),
                 };
@@ -213,7 +212,7 @@ impl Infrared {
                 let list = list(self.keys.count() + 1, *selected, &row);
                 to.view("universal.keys", &View::new(Name(title.as_str()), Content::Menu(list)));
             }
-            Screen::Trying { at, sent, .. } => {
+            Screen::Trying { at, sent, model, .. } => {
                 let (total, sent) = (self.signals(*at), *sent);
                 let heading = self.keys.say(*at, sight.language());
                 let of = sight.say(Both("of", "de"));
@@ -223,6 +222,10 @@ impl Infrared {
                         let done = (sent.min(total) * 100 / total) as u8;
                         (Line::from_format(format_args!("{sent} {of} {total}")), Progress::Known(done))
                     }
+                };
+                let body = match model.as_str() {
+                    "" => body,
+                    model => Line::from_format(format_args!("{}\n{}", body.as_str(), brief(model).as_str())),
                 };
                 let message = Message {
                     picture: Picture::Emitting(self.library().map_or(Icon::Remote, |library| library.icon)),
@@ -326,9 +329,7 @@ impl Infrared {
         let save = if is_saved { save.commits() } else { save };
         let row = |at: usize, show: Give<'_>| {
             let name = match (self.offer(what, at), what, &self.keys) {
-                (Some(Offer::Own), Naming::New(own), Keys::Learned(learned)) => {
-                    learned.name(crate::keys::Slot::More(own))
-                }
+                (Some(Offer::Own), Naming::New(own), Keys::Learned(learned)) => learned.say_new(own, sight.language()),
                 (Some(Offer::Button(button)), ..) => Line::of(sight.say(button.words())),
                 (Some(Offer::Climate(climate)), ..) => climate.say(sight.language()),
                 _ => {
@@ -642,6 +643,18 @@ fn see_options(selected: usize, to: &mut Shown<'_>, sight: &See<'_>) {
 fn choice<'a, C: Choice>(words: Both, now: C, sight: &See<'a>) -> Row<'a> {
     let change = Action::press(sight.say(common::CHANGE));
     Row::new(sight.say(words), change).detail(Detail::Choice(sight.say(now.words()).into()))
+}
+
+/// As much of a model as one line beside a picture takes. What tells most is who made it, and that comes first.
+fn brief(model: &str) -> Line {
+    const ROOM: i32 = 80;
+    let model = Line::of(model);
+    if Weight::Regular.width(model.as_str()) <= ROOM {
+        return model;
+    }
+    let cut = |(end, _)| Line::from_format(format_args!("{}…", model.as_str()[..end].trim_end()));
+    let fits = |line: &Line| Weight::Regular.width(line.as_str()) <= ROOM;
+    model.as_str().char_indices().rev().map(cut).find(fits).unwrap_or_default()
 }
 
 /// "38 kHz", or "38.5 kHz".

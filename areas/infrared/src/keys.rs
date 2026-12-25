@@ -8,6 +8,7 @@ use oxiflipper_ui::Language;
 use crate::{
     Held, What,
     button::{Button, Buttons, Climate, Climates, Kind},
+    words,
     work::row,
 };
 
@@ -327,6 +328,16 @@ impl Learned {
         }
     }
 
+    /// Gives it the name that a library has for it, or one like it when the remote has that already.
+    pub fn suggest(&mut self, at: usize, name: &str) {
+        let called = match (Button::named(name), Climate::named(name)) {
+            (Some(button), _) if !self.has_button(button) => Some(Called::Button(button)),
+            (None, Some(climate)) if !self.climates.has(climate) => Some(Called::Climate(climate)),
+            _ => self.free(name, at).and_then(|free| self.typed(free.as_str())),
+        };
+        called.into_iter().for_each(|called| self.call(at, called));
+    }
+
     /// Keeps a name that was typed. There may be no room for it.
     pub fn typed(&mut self, name: &str) -> Option<Called> {
         let line = self.typed.as_str().lines().count();
@@ -386,6 +397,16 @@ impl Learned {
         let name = self.name(slot);
         let words = Button::named(name.as_str()).map(|button| Line::of(button.words().of(language)));
         words.or_else(|| Climate::named(name.as_str()).map(|climate| climate.say(language))).unwrap_or(name)
+    }
+
+    /// What a new one is before the person gave it a name.
+    pub fn say_new(&self, at: usize, language: Language) -> Line {
+        match self.heard(Slot::More(at)) {
+            Some(Heard::Recorded { lengths, .. }) if self.has_no_name(at) => {
+                Line::from_format(format_args!("{lengths} {}", words::SOME_TIMINGS.of(language)))
+            }
+            _ => self.say(Slot::More(at), language),
+        }
     }
 
     /// A name like this that nothing else has. The one that a button has now is free for it.

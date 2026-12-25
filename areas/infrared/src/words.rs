@@ -102,6 +102,8 @@ pub const ADDRESS: Both = Both("Address", "Endereço");
 pub const COMMAND: Both = Both("Command", "Comando");
 pub const UNKNOWN: Both = Both("Unknown", "Desconhecido");
 pub const TIMINGS: Both = Both("Timings", "Tempos");
+/// After how many there are.
+pub const SOME_TIMINGS: Both = Both("timings", "tempos");
 pub const LINE: Both = Both("Line", "Linha");
 
 pub const FOR_GOOD: Both = Both("Delete for good?", "Apagar de vez?");

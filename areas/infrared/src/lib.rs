@@ -271,6 +271,7 @@ impl Area for Infrared {
             }
             Screen::Learn { sent: sent @ Sent::Now, .. } => *sent = Sent::Nothing,
             Screen::Root { waits: waits @ None, .. } => *waits = Some(false),
+            Screen::Naming { is_looked_up: is_looked_up @ false, .. } => *is_looked_up = true,
             Screen::Learn { .. } if self.keys.count() > 0 => {
                 self.screen = Screen::Learned { selected: 0 };
                 return Change::Opened.into();
@@ -443,6 +444,11 @@ impl Infrared {
             ) => {
                 *looks = Some(new);
                 return Change::Moved.into();
+            }
+            (Found::Name(name), ..) => return self.was_found(&name),
+            (Found::Model(name), Screen::Trying { model, .. }, _) => {
+                *model = name;
+                return Change::Progress.into();
             }
             (Found::Row(row), ..) => self.gave.add(row.as_str()),
             (Found::More(number), ..) => self.gave.number = number,

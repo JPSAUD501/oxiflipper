@@ -295,6 +295,10 @@ impl Climates {
         self.0[climate.mode as usize] |= 1 << climate.degrees;
     }
 
+    pub const fn has(&self, climate: Climate) -> bool {
+        self.0[climate.mode as usize] & 1 << climate.degrees != 0
+    }
+
     /// Those that a person would teach next: one degree away from what is there. 23° is what the first ones ask for.
     pub fn next(self) -> impl Iterator<Item = Climate> {
         let [cool, heat, _] = self.0;

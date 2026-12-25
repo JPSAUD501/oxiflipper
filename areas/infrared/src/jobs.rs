@@ -2,14 +2,14 @@
 
 //! Does the works of the screens over the ports. It knows no driver, so it runs on a computer too.
 
-use core::{cell::Cell, ops::ControlFlow};
+use core::{cell::Cell, cmp::Ordering, ops::ControlFlow};
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, free_name, is_same_name};
 use oxiflipper_files::{Header, Line as Text, Part, Place, header};
 use oxiflipper_infrared::{
-    Edit as Change, Editor, File as Kind, Group, Index, KINDS, Message, SILENCE, Signal, SignalReader, Spot, model,
-    name,
+    Code, Edit as Change, Editor, File as Kind, Group, Index, KINDS, Message, SILENCE, Signal, SignalReader, Spot,
+    model, name,
 };
 use oxiflipper_ports::{Clock, Ear, Files, Folder, Heard as Came, Listening, Path, Saving, Sender, Stop, Unsent};
 use oxiflipper_signal::{Carrier, Pulse, Repeat};
@@ -21,6 +21,7 @@ use crate::{
     button::{Button, Kind as Of},
     held::{Lines, OnCard},
     keys::{Heard, Learned, MOST, Purpose, State},
+    screen::{LIBRARIES, Library},
     work::{Edit, How, ROWS, To, What, Which, Work, row},
 };
 
@@ -83,6 +84,7 @@ pub async fn run(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, te
         Work::Look { path, place } => stop.race(|| look(&mut files, path.as_str(), *place, held, tell)).await,
         Work::Remotes => stop.race(|| remotes(&mut files, tell)).await,
         Work::Waits => stop.race(|| waits(&mut files, tell)).await,
+        Work::Name { kind, message } => stop.race(|| name_of(&mut files, *kind, message, tell)).await,
         Work::Draft { session } => stop.race(|| draft(&mut files, *session, held, tell)).await,
         Work::Learn { hear_as, session, most, learned, path } => {
             held.begin(*session);
@@ -289,6 +291,22 @@ impl Shelf {
         None
     }
 
+    /// The name of the signals that say this.
+    async fn code(&mut self, files: &mut Files<'_>, message: &Message) -> Option<Group> {
+        let wanted = Code::order(message);
+        let (mut start, mut end) = (0, self.index.codes);
+        while start < end {
+            let middle = start + (end - start) / 2;
+            let code = Code::of(&record(files, &mut self.file, self.index.code_at(middle)).await?)?;
+            match Code::order(&code.message).cmp(&wanted) {
+                Ordering::Less => start = middle + 1,
+                Ordering::Equal => return self.group(files, code.name).await,
+                Ordering::Greater => end = middle,
+            }
+        }
+        None
+    }
+
     async fn spot(&mut self, files: &mut Files<'_>, at: u32) -> Option<Spot> {
         Some(Spot::of(&record(files, &mut self.file, self.index.spot_at(at)).await?))
     }
@@ -482,6 +500,21 @@ async fn remotes(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<()> {
             None => return Ok(()),
         }
     }
+}
+
+/// A library that is not there, or that has no index, says nothing.
+async fn name_of(files: &mut Files<'_>, kind: Of, message: &Message, tell: &Tell<'_, Found>) -> Result<()> {
+    let is_like = |library: &&Library| library.kind == kind && kind != Of::Any;
+    let others = LIBRARIES.iter().filter(|library| !is_like(library));
+    for library in LIBRARIES.iter().filter(is_like).chain(others) {
+        let path = Line::from_format(format_args!("{ASSETS}{}", library.file));
+        let Some(mut shelf) = Shelf::any(files, path.as_str(), None).await else { continue };
+        if let Some(group) = shelf.code(files, message).await {
+            tell.fact(Found::Name(Line::of(group.name()))).await;
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// Whether something was learned and not saved.
@@ -935,6 +968,16 @@ async fn named(files: &mut Files<'_>, path: &str, wanted: &str, held: &mut Held)
     Ok((at, entry))
 }
 
+/// What the comment at this place says. Empty when there is none.
+async fn model_at(files: &mut Files<'_>, file: &mut File, at: u32) -> Result<Line> {
+    if at == 0 {
+        return Ok(Line::default());
+    }
+    let see = |part: Part<'_>| ControlFlow::Break(model(part.raw).map(Line::of));
+    let said = files.read_text(file, Place { offset: at, line: 1 }, see).await?;
+    Ok(said.break_value().flatten().unwrap_or_default())
+}
+
 async fn go_through(
     files: &mut Files<'_>,
     mut sender: Sender<'_>,
@@ -945,10 +988,13 @@ async fn go_through(
     tell: &Tell<'_, Found>,
 ) -> Result<()> {
     let mut file = files.open(path_of(signals.path)?).await?;
-    let mut is_any = false;
+    let (mut is_any, mut model) = (false, 0);
     while let Some((entry, _)) = signals.next(files, &mut file, held.room()).await? {
         let start = clock.now();
         is_any = true;
+        if core::mem::replace(&mut model, signals.model) != signals.model {
+            tell.fact(Found::Model(model_at(files, &mut file, signals.model).await?)).await;
+        }
         tell.progress(signals.number, 0);
         let is_toggled = held.toggle();
         // One that is broken is not a reason to leave the others out.

@@ -70,7 +70,7 @@ impl Infrared {
                 // Nobody counted them.
                 names.push(name(asked.button)?, Mark::Group(0));
                 let from = asked.from.max(1);
-                let screen = Screen::Trying { at: 0, from, sent: from - 1 };
+                let screen = Screen::Trying { at: 0, from, sent: from - 1, model: Line::default() };
                 Self { screen, keys: Keys::Library(names), ..of(asked.path)? }
             }
             Request::InfraredListen(asked) => {

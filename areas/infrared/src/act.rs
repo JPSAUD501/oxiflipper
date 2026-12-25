@@ -5,13 +5,14 @@
 use oxiflipper_design::{
     Alphabet, Key, Keyboard, LONGEST, Line, Scroll, Signal, Touch, Typing, free_name, leap, step, within,
 };
+use oxiflipper_infrared::Message;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Around, Change, Choice, Errand, Language, Route, Step, Target, Thing};
 
 use crate::{
     ASSETS, FOLDER, Infrared, Looks, Options, REMOTE, Reason, Trouble,
     button::{Button, Climate, Kind, Mode},
-    keys::{Called, Keys, Learned, Mark, Names, Purpose, Slot, State},
+    keys::{Called, Heard, Keys, Learned, Mark, Names, Purpose, Slot, State},
     screen::{
         ANSWERS, Asked, CARRIERS, Does, EditRow, Goal, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Library,
         Naming, OPTIONS, Pressed, ROOT, SECOND, Screen, Sent, Source, VERTICAL, Wanted, Write,
@@ -37,6 +38,20 @@ impl Infrared {
 
     pub fn kinds(kind: Kind) -> Screen {
         Screen::Kinds { selected: Kind::ALL.iter().position(|other| *other == kind).unwrap_or(0) }
+    }
+
+    pub fn naming(&self, what: Naming) -> Screen {
+        let is_looked_up = self.unnamed(what).is_none();
+        Screen::Naming { what, selected: 0, is_looked_up }
+    }
+
+    /// What was heard of a button that has no name yet, when a library may have one.
+    fn unnamed(&self, what: Naming) -> Option<(Kind, Message)> {
+        let (Naming::New(at), Keys::Learned(learned)) = (what, &self.keys) else { return None };
+        match learned.heard(Slot::More(at))? {
+            Heard::Known(message) if learned.has_no_name(at) => Some((learned.kind(), message)),
+            _ => None,
+        }
     }
 
     /// The library that comes with the firmware, when that is what is open.
@@ -231,7 +246,7 @@ impl Infrared {
             }
             Screen::Typing { what: Naming::Key(at), .. } => Goal::Key(*at),
             Screen::Typing { what, .. } => {
-                self.screen = Screen::Naming { what: *what, selected: 0 };
+                self.screen = self.naming(*what);
                 return Change::Returned.into();
             }
             Screen::Names { source, .. } => Self::made_of(*source),
@@ -328,13 +343,28 @@ impl Infrared {
             (Purpose::Replace(_), _) => self.opened(Screen::Learned { selected: 0 }),
             // A program has no name for it yet, and wants to hear the others.
             (_, Slot::More(at)) if learned.has_no_name(at) && self.most.is_none() => {
-                self.opened(Screen::Naming { what: Naming::New(at), selected: 0 })
+                let naming = self.naming(Naming::New(at));
+                self.opened(naming)
             }
             _ => {
                 self.screen = Self::listen(learned.next());
                 Change::Heard(Signal::Done).into()
             }
         }
+    }
+
+    /// A library has a name for the one that is new. Whatever the person got to in the meantime stays selected.
+    pub fn was_found(&mut self, name: &Line) -> Step {
+        let Screen::Naming { what: what @ Naming::New(at), selected, .. } = self.screen else {
+            return Change::Stay.into();
+        };
+        let before = self.offer(what, selected);
+        if let Keys::Learned(learned) = &mut self.keys {
+            learned.suggest(at, name.as_str());
+        }
+        let row = (0..self.offer_count(what)).find(|row| self.offer(what, *row) == before);
+        self.screen = Screen::Naming { what, selected: row.unwrap_or(0), is_looked_up: true };
+        Change::Moved.into()
     }
 
     /// The names that a button may get, by their row.
@@ -589,7 +619,9 @@ impl Infrared {
                 Change::Keys.into()
             }
             Key::Up => self.opened(Self::names(Source::Library { at, number })),
-            Key::Down if number < most => self.opened(Screen::Trying { at, from: number + 1, sent: number }),
+            Key::Down if number < most => {
+                self.opened(Screen::Trying { at, from: number + 1, sent: number, model: Line::default() })
+            }
             Key::Down => self.opened(Screen::NoneWorked { at }),
             Key::Ok | Key::Back => Change::Stay.into(),
         }
@@ -622,7 +654,7 @@ impl Infrared {
                 }
                 Change::Moved.into()
             }
-            Screen::Naming { what, selected } => {
+            Screen::Naming { what, selected, .. } => {
                 let (what, selected) = (*what, *selected);
                 self.name(what, selected)
             }
@@ -727,10 +759,10 @@ impl Infrared {
             },
             Screen::Library { selected } if *selected < self.keys.count() => {
                 let at = *selected;
-                self.opened(Screen::Trying { at, from: 1, sent: 0 })
+                self.opened(Screen::Trying { at, from: 1, sent: 0, model: Line::default() })
             }
             Screen::Library { .. } => self.turn_favorite(around),
-            Screen::Trying { at, from, sent } => {
+            Screen::Trying { at, from, sent, .. } => {
                 // It takes a person a moment to press the key, and one more went out by then.
                 let (at, number) = (*at, sent.saturating_sub(1).max(*from));
                 self.opened(Screen::Tried { at, number, is_sending: false })
@@ -833,7 +865,7 @@ impl Infrared {
                 // It is known in a moment.
                 _ => return Change::Stay.into(),
             },
-            KeyRow::Rename => Screen::Naming { what: Naming::Key(at), selected: 0 },
+            KeyRow::Rename => self.naming(Naming::Key(at)),
             KeyRow::Details => Screen::KeyDetails { at, looks, scroll: Scroll::default() },
             KeyRow::Delete => Screen::DeleteKey { at, looks, selected: 0 },
         };
@@ -843,7 +875,8 @@ impl Infrared {
     /// The person chose a name for a button.
     fn name(&mut self, what: Naming, row: usize) -> Step {
         let called = match self.offer(what, row) {
-            Some(Offer::Own) => Called::Own,
+            // It has that name.
+            Some(Offer::Own) => return self.go(Goal::Learn),
             Some(Offer::Button(button)) => Called::Button(button),
             Some(Offer::Climate(climate)) => Called::Climate(climate),
             Some(Offer::Type) => return self.type_name(what),
@@ -946,6 +979,9 @@ impl Infrared {
                 let path = if is_added { path() } else { Line::default() };
                 Some(Work::Learn { hear_as, session, most, learned: learned.cloned(), path })
             }
+            Screen::Naming { what, is_looked_up: false, .. } => {
+                self.unnamed(*what).map(|(kind, message)| Work::Name { kind, message })
+            }
             Screen::Names { is_ready: false, .. } => Some(Work::Remotes),
             Screen::Writing(write, name) => self.writes(*write, name),
             Screen::Pad { pressed: Some(Pressed { at, is_held, .. }), .. } => {
@@ -1029,6 +1065,10 @@ impl Infrared {
                 };
                 Change::Opened.into()
             }
+            Screen::Naming { is_looked_up, .. } => {
+                *is_looked_up = true;
+                Change::Stay.into()
+            }
             Screen::Names { is_ready, .. } => {
                 *is_ready = true;
                 Change::Moved.into()
@@ -1090,6 +1130,10 @@ impl Infrared {
         if let Screen::Root { waits: waits @ None, .. } = &mut self.screen {
             *waits = Some(false);
             return Change::Moved.into();
+        }
+        if let Screen::Naming { is_looked_up, .. } = &mut self.screen {
+            *is_looked_up = true;
+            return Change::Stay.into();
         }
         let (words, before) = match &self.screen {
             Screen::Opening { .. } if self.library().is_some() && trouble.reason == Reason::Gone => {

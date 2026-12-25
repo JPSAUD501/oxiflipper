@@ -43,6 +43,12 @@ pub enum Work {
         /// The remote that it is for, when it is saved already.
         path: Line,
     },
+    /// What the libraries that come with the firmware call this code: [`Found::Name`]. Those for this kind of remote come
+    /// first.
+    Name {
+        kind: Kind,
+        message: Message,
+    },
     /// Whether something was learned and not saved: [`Found::Waits`].
     Waits,
     /// What was learned and not saved: what it is for as [`Found::Kind`], perhaps with [`Found::For`] and [`Found::Has`],
@@ -211,6 +217,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::List { .. }
             | Self::Remotes
             | Self::Waits
+            | Self::Name { .. }
             | Self::Draft { .. } => Effect::Reads,
             Self::Learn { .. } => Effect::Listens,
             Self::Save { .. } | Self::Collect { .. } => Effect::Changes,
@@ -226,6 +233,7 @@ impl oxiflipper_ui::Work for Work {
             Self::List { .. } => "infrared.facts",
             Self::Remotes => "infrared.remotes",
             Self::Waits => "infrared.waits",
+            Self::Name { .. } => "infrared.name",
             Self::Draft { .. } => "infrared.learned",
             Self::Learn { .. } => "infrared.learn",
             Self::Save { .. } | Self::Collect { .. } => "infrared.save",
@@ -261,6 +269,10 @@ pub enum Found {
     /// The name that was wanted has another remote. This one is free.
     Free(Line),
     Heard(Heard),
+    /// What a library calls it.
+    Name(Line),
+    /// The device that the signals from here on are of, as a library says it. Empty when it does not.
+    Model(Line),
     /// Something was learned and not saved.
     Waits,
     Kind(Kind),

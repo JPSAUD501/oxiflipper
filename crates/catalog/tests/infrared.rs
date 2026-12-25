@@ -754,6 +754,31 @@ fn a_remote_is_learned_and_saved_and_opens_again() {
     assert_eq!(names, ["Power", "Vol_up", "Vol_dn"]);
 }
 
+/// The person never types a name that somebody else wrote down already.
+#[test]
+fn a_button_that_a_library_knows_has_its_name() {
+    let mut port = Port::new();
+    let of = |command| format!("type: parsed\nprotocol: Kaseikyo\naddress: 41 54 32 00\ncommand: {command} 00 00 00\n");
+    let sound = format!("{LIBRARY}#\nname: Vol_up\n{}#\nname: Surround\n{}", of("1C"), of("1B"));
+    let index = oxiflipper_libraries::index(sound.as_bytes()).expect("it is a library");
+    port.world.put_bytes("infrared/assets/audio.ir.index", &index);
+    port.press(LEARN_ANY);
+    for (case, name) in [("decoder_input1", "Surround"), ("decoder_input2", "Volume +"), ("decoder_input3", "Kaseikyo")]
+    {
+        port.hear(&format!("test_kaseikyo {case}"));
+        port.wait(1000);
+        assert_eq!(port.device.screen(), "infrared.key.name");
+        assert!(port.read().contains(name), "{}", port.read());
+        // To go back keeps the first row.
+        port.press(&[if name == "Surround" { Key::Back } else { Key::Ok }]);
+        assert_eq!(port.device.screen(), "infrared.learn");
+    }
+    port.wait(500);
+    let draft = port.world.file("infrared/.draft.ir").expect("it is on the card");
+    let names: Vec<_> = draft.lines().filter_map(|line| line.strip_prefix("name: ")).collect();
+    assert_eq!(names, ["Surround", "Vol_up", "Kaseikyo 170"]);
+}
+
 /// The battery is empty, or the person leaves: it is offered again, and only once it is saved it is not.
 #[test]
 fn what_was_learned_and_not_saved_waits() {
@@ -962,6 +987,7 @@ fn find_by_trying(index: Option<&[u8]>) {
     // The second one goes out, and the TV answers.
     port.device.press_for(Key::Ok, 50, &mut |device| port.world.run(device));
     assert_eq!(port.device.screen(), "infrared.trying");
+    assert!(["One", "Two", "Three"].iter().any(|model| port.read().contains(model)), "{}", port.read());
     port.press(&[Key::Ok]);
     assert_eq!(port.device.screen(), "infrared.tried");
     let tried = |command, address| Message::new(Protocol::Nec, address, command).expect("it fits");
@@ -1195,7 +1221,7 @@ fn half_of_a_signal_is_no_part_of_the_next_one() {
     // The same area, with what it holds.
     port.press(&[Key::Ok]);
     port.hear_lengths(&[900; 9]);
-    assert!(port.read().contains("RAW 9"), "{}", port.read());
+    assert!(port.read().contains("9 timings"), "{}", port.read());
 }
 
 /// Nothing of what is open is thrown away to make room for what a program wants.
@@ -1355,7 +1381,7 @@ fn a_signal_that_no_protocol_knows_is_learned_whole_and_sent_again() {
     port.press(&[Key::Back, Key::Back]);
     port.press(&[Key::Ok, Key::Ok]);
     port.hear_lengths(&[900; 9]);
-    assert!(port.read().contains("RAW 9"), "{}", port.read());
+    assert!(port.read().contains("9 timings"), "{}", port.read());
 }
 
 #[test]

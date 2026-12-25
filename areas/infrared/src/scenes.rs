@@ -130,8 +130,15 @@ fn learning(give: Give<'_>, new: New<'_>, recorded: &dyn Fn() -> Learned, of_tv:
 }
 
 fn naming(give: Give<'_>, new: New<'_>, saved: Saved<'_>, of_tv: &[&str]) {
-    let naming = |what| Screen::Naming { what, selected: 0 };
+    let naming = |what| Screen::Naming { what, selected: 0, is_looked_up: true };
     give("", new(naming(Naming::New(0)), learned(Kind::Any, 1)));
+    let mut found = learned(Kind::Any, 1);
+    found.suggest(0, "Vol_up");
+    give("library", new(naming(Naming::New(0)), found));
+    let mut taken = Learned::more_for(&names(of_tv, State::Known));
+    code(1).map(Heard::Known).and_then(|heard| taken.hear(taken.next(), heard));
+    taken.suggest(0, "Vol_up");
+    give("library-taken", new(naming(Naming::New(0)), taken));
     let mut air = learned(Kind::Air, 7);
     air.call(0, Called::Own);
     give("air", new(naming(Naming::New(0)), air));
