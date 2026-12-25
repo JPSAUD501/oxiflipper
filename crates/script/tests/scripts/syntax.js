@@ -6,9 +6,6 @@
 let a = 5, b, c = 7; print(a, b, c);
 
 //--
-let a = 1 b = 2; print(a, b);
-
-//--
 print(1)
 print(2)
 
@@ -17,9 +14,6 @@ let a = 1;
 a = 2
 a = 3
 print(a)
-
-//--
-if (1) print(1) else print(2)
 
 //--
 let i = 0; while (i < 3) { print(i); i++; }
@@ -58,13 +52,6 @@ let f = function rec(n) { return n ? n * rec(n - 1) : 1; }; print(f(5));
 function fact(n) { return n ? n * fact(n - 1) : 1; } print(fact(5));
 
 //--
-let f = function() { }; show(f()); let g = function() { return }; show(g()); let h = function() { 5; }; show(h()); let i = function() { return
-5; }; show(i());
-
-//--
-print(f(2)); function f(x) { return x * 2; }
-
-//--
 let o = {f: function() { return this; }}; show(o.f() === o); let g = o.f; show(g()); show(this);
 
 //--
@@ -101,9 +88,6 @@ let a = 1; function f(a) { a = 9; print(a); } f(2); print(a);
 let a = 1; function f() { a = 9; let b = 1; } f(); print(a); print(b);
 
 //--
-function f() { let z = 5; function g() { return z; } return g; } let g = f(); print(g());
-
-//--
 function f() { let z = 5; let g = function() { return z; }; return g(); } print(f());
 
 //--
@@ -112,16 +96,7 @@ function f() { let z = 5; let g = function() { return z; }; return g(); } print(
 b */ print(2); zork;
 
 //--
-print(1); /* never closed
-
-//--
-let class = 1;
-
-//--
 let of = 1; let get = 2; let $a_1 = 3; print(of, get, $a_1);
-
-//--
-let undefined = 1;
 
 //--
 let o = {a: 1, a: 2}; show(o);
@@ -227,29 +202,13 @@ show(typeof Object, typeof this, typeof print, typeof chr, typeof console);
 let a = 1; a = 2, 3;
 
 //--
-show("\b\t\n\v\f\r\\\"\'\/");
-
-//--
-show("\a\d\q\0\1");
-
-//--
 show("Aé");
 
 //--
 show("\x00\xff\xAB");
 
 //--
-show('a\
-b');
-
-//--
 print(function() {});
-
-//--
-let a = [1, 2, 3]; for (let x of a) print(x);
-
-//--
-let f = function(a = 1) { };
 
 //--
 let f = function(...a) { };
@@ -285,15 +244,7 @@ show(1)// comment
 show(1..toString());
 
 //--
-show("a\\b", "\.", "\-", "\_", "\ ", "\(", "\0", "\8");
-
-//--
 show("ÿ", "Ā", "ሴ");
-
-//--
-show("a\
-b\
-c".length);
 
 //--
 let a = 1, b = 2, c; c = a + b; show(a, b, c);
@@ -309,37 +260,10 @@ show(1 & 3 === 3, 5 > 3 === true, 1 + 1 === 2 && 3 > 2, !1 + 1);
 let é = 1;
 
 //--
-show(5.5e1, 5E-1, 1e+2, 00, 1.0);
-
-//--
-const a = 1; a = 2; show(a);
-
-//--
-{ var a = 1; show(a); } show(a);
-
-//--
 function* f() { }
 
 //--
-async function* f() { }
-
-//--
 for await (let x of []) { }
-
-//--
-await 5;
-
-//--
-using a = 5;
-
-//--
-export * as a from "b";
-
-//--
-import("a");
-
-//--
-show(import.meta);
 
 //--
 @a class B { }

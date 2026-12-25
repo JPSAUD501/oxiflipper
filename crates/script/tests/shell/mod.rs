@@ -12,7 +12,9 @@ pub mod world;
 
 use std::fmt::{self, Write};
 
-use oxiflipper_script::{Class, Event, Failure, Host, Kind, Member, Object, Script, Text, Value};
+use oxiflipper_script::{
+    Class, Event, Failure, Fault, Host, Kind, Member, Object, PAGE, Reader, Reading, Script, Text, Value,
+};
 use show::{MOST_TEXT, Names, show};
 
 /// Finds a file by the name that a script gives.
@@ -173,10 +175,7 @@ impl Run<'_> {
         script.set(global, "__filename", filename)?;
         script.set(global, "__dirname", folder)?;
         script.set(global, "console", console)?;
-        script.open(name.as_bytes())?;
-        read(script, source, 97);
-        script.start(None);
-        Ok(())
+        Ok(start(script, name, source, None, 97)?)
     }
 
     fn go(&mut self, script: &mut Script<Shell>, (): ()) -> String {
@@ -231,9 +230,7 @@ impl Run<'_> {
         let names = script.argument::<Object>(1).ok();
         self.loading.push(path.clone());
         let source = (self.files)(&path).ok_or(Broken::NoFile).map_err(Failure::Module)?;
-        script.open(path.as_bytes())?;
-        read(script, &source, 1);
-        script.start(names);
+        start(script, &path, &source, names, 1)?;
         Ok(true)
     }
 
@@ -266,11 +263,38 @@ impl Run<'_> {
     }
 }
 
-/// Reads a file, for so many steps at a time.
-pub fn read(script: &mut Script<Shell>, mut source: &[u8], steps: u32) {
-    while !source.is_empty() {
-        source = &source[script.read(source, steps)..];
+/// What the reader of a file gets to work in: more than any test needs.
+pub const SCRATCH: usize = 64 * 1024;
+
+/// Reads a file, for so many steps at a time, and starts it.
+pub fn start<H: Host>(
+    script: &mut Script<H>,
+    name: &str,
+    source: &[u8],
+    names: Option<Object>,
+    steps: u32,
+) -> Result<(), Fault> {
+    let mut scratch = vec![0; SCRATCH];
+    let mut reader = script.open(name.as_bytes(), &mut scratch, names)?;
+    while read(script, &mut reader, source, steps, PAGE) != Reading::Done {}
+    script.start(reader);
+    Ok(())
+}
+
+/// One turn of a reader, which gets so many bytes of the file if it wants them.
+pub fn read<H: Host>(
+    script: &mut Script<H>,
+    reader: &mut Reader,
+    source: &[u8],
+    steps: u32,
+    page: usize,
+) -> Reading {
+    let reading = script.read(reader, steps);
+    if let Reading::Page(at) = reading {
+        let rest = &source[at as usize..];
+        reader.give(&rest[..rest.len().min(page)]);
     }
+    reading
 }
 
 fn words(failure: &Failure<Broken>, subject: &str, wrong: Option<Value>) -> String {

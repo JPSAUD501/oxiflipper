@@ -7,7 +7,7 @@ extern crate alloc;
 
 mod shell;
 
-use oxiflipper_script::{Event, Failure, Fault, Function, Script, Text, Value};
+use oxiflipper_script::{Event, Failure, Fault, Function, PAGE, Reading, Script, Text, Value};
 use proptest::prelude::*;
 use shell::{Outcome, Shell, cases};
 
@@ -114,14 +114,11 @@ fn every_break_of_a_long_loop_leaves_it() {
 fn turns(source: &str) -> (usize, usize) {
     let mut memory = vec![0; 128 * 1024];
     let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
-    script.open(b"long.js").expect("there is memory");
-    let mut rest = source.as_bytes();
-    let reads = std::iter::from_fn(|| {
-        rest = &rest[script.read(rest, 97)..];
-        (!rest.is_empty()).then_some(())
-    })
-    .count();
-    script.start(None);
+    let mut scratch = vec![0; shell::SCRATCH];
+    let mut reader = script.open(b"long.js", &mut scratch, None).expect("there is memory");
+    let reading = || shell::read(&mut script, &mut reader, source.as_bytes(), 97, PAGE);
+    let reads = std::iter::repeat_with(reading).take_while(|reading| *reading != Reading::Done).count();
+    script.start(reader);
     let runs = std::iter::from_fn(|| match script.run(97) {
         Event::Paused => Some(()),
         Event::Returned(_) => None,
@@ -254,9 +251,7 @@ fn a_loop_without_an_end_can_be_left_at_any_time() {
     ] {
         let mut memory = vec![0; 2048];
         let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
-        script.open(b"loop.js").expect("there is memory");
-        shell::read(&mut script, source.as_bytes(), 97);
-        script.start(None);
+        shell::start(&mut script, "loop.js", source.as_bytes(), None, 97).expect("there is memory");
         for _ in 0..10_000 {
             assert_eq!(script.run(10), Event::Paused, "{source}");
         }
@@ -269,9 +264,7 @@ fn a_loop_without_an_end_can_be_left_at_any_time() {
 fn a_script_that_failed_stays_that_way() {
     let mut memory = vec![0; 2048];
     let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
-    script.open(b"a.js").expect("there is memory");
-    shell::read(&mut script, b"let a = 1;\nzork;\nprint(a);", 97);
-    script.start(None);
+    shell::start(&mut script, "a.js", b"let a = 1;\nzork;\nprint(a);", None, 97).expect("there is memory");
     assert_eq!(script.run(100), Event::Failed(Failure::Script(Fault::NotDefined)));
     assert_eq!(script.run(100), Event::Idle);
     assert_eq!((script.subject(), script.place(0).map(|place| place.line)), (&b"zork"[..], Some(2)));
@@ -314,9 +307,7 @@ fn what_the_host_makes_lives_until_the_next_run() {
     for size in (700..3000).step_by(28) {
         let mut memory = vec![0; size];
         let mut script = Script::<Shell>::new(&mut memory).expect("there is memory");
-        script.open(b"loop.js").expect("there is memory");
-        shell::read(&mut script, source.as_bytes(), 97);
-        script.start(None);
+        shell::start(&mut script, "loop.js", source.as_bytes(), None, 97).expect("there is memory");
         for _ in 0..100 {
             assert_eq!(script.run(61), Event::Paused, "in {size} bytes");
             let (first, second) = (script.new_text(b"first text here, "), script.new_text(b"second text is here"));
@@ -359,21 +350,22 @@ fn a_function_can_be_called_while_a_file_is_read() {
         let Some(Event::Returned(value)) = end else { panic!("{end:?}") };
         script.read_as::<f64>(value)
     };
-    script.open(b"timer.js").expect("there is memory");
-    shell::read(&mut script, b"let count = 0; let tick = function() { gc(); return ++count; };", 97);
-    script.start(None);
+    let timer = b"let count = 0; let tick = function() { gc(); return ++count; };";
+    shell::start(&mut script, "timer.js", timer, None, 97).expect("there is memory");
     until_it_returns(&mut script);
     let global = script.global();
     let tick = script.field::<Function>(global, "tick").expect("it is there");
     let source = b"let add = function(a, b) { return a + b; }; let list = [1, 2, 3]; add(list[2], count * 1000);";
-    script.open(b"next.js").expect("there is memory");
-    for (index, byte) in source.iter().enumerate() {
-        shell::read(&mut script, &[*byte], 97);
+    let mut scratch = vec![0; shell::SCRATCH];
+    let mut reader = script.open(b"next.js", &mut scratch, None).expect("there is memory");
+    let mut turns = 0.0;
+    while shell::read(&mut script, &mut reader, source, 1, 1) != Reading::Done {
         script.call(tick, Value::UNDEFINED, &[]);
-        assert_eq!(until_it_returns(&mut script), Some(index as f64 + 1.0));
+        turns += 1.0;
+        assert_eq!(until_it_returns(&mut script), Some(turns));
     }
-    script.start(None);
-    assert_eq!(until_it_returns(&mut script), Some(source.len() as f64 * 1000.0 + 3.0));
+    script.start(reader);
+    assert_eq!(until_it_returns(&mut script), Some(turns * 1000.0 + 3.0));
 }
 
 /// The words that scripts are made of, in no order.

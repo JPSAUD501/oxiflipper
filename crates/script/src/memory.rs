@@ -513,12 +513,6 @@ impl<'m> Memory<'m> {
         Value::from_bits(self.word(self.place(index)))
     }
 
-    /// Some words of the stack, from the last one that was pushed to the first.
-    pub fn stacked(&self, places: Range<usize>) -> &[[u8; WORD]] {
-        let all = self.words.len();
-        self.words.get(all.saturating_sub(places.end)..all - places.start.min(all)).unwrap_or_default()
-    }
-
     pub fn set_stack(&mut self, index: usize, value: Value) {
         self.set_word(self.place(index), value.to_bits());
     }

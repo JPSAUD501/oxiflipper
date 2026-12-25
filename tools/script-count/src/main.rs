@@ -29,7 +29,7 @@ use core::fmt::Write;
 use core::hint::black_box;
 
 use emulator::{Terminal, timer};
-use oxiflipper_script::{Event, Script};
+use oxiflipper_script::{Event, Reader, Reading, Script};
 use shell::world::{self, Broken, Name, Pace, Session, World};
 
 /// Where the files of a session are.
@@ -64,9 +64,9 @@ struct Count {
 }
 
 impl Pace for Count {
-    fn read(&mut self, script: &mut Script<World>, bytes: &[u8]) -> usize {
+    fn read(&mut self, script: &mut Script<World>, reader: &mut Reader) -> Reading {
         let steps = self.steps;
-        self.read.of(|| script.read(bytes, steps))
+        self.read.of(|| script.read(reader, steps))
     }
 
     fn run(&mut self, script: &mut Script<World>) -> Event<Name, Broken> {

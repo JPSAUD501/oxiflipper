@@ -3,25 +3,13 @@
 // What mJS did with them is in crates/golden/recorded/script/names.golden, in the same order.
 
 //--
-let i = 0; while (i < 2) { let j; print(j); j = i; i++; }
-
-//--
 let i = 0; while (i < 2) { i++; let j = i; } print(j);
-
-//--
-let x = 1; let x = x + 1; show(x);
-
-//--
-let x = 1; let x; show(x);
 
 //--
 { let j = 1; } { let j; show(j); }
 
 //--
 if (1) { let j = 1; } show(j);
-
-//--
-let f = function(a) { let a; show(a); let a = 5; show(a); }; f(1);
 
 //--
 let f = function(a) { { let a = 2; } show(a); }; f(1);
@@ -114,9 +102,6 @@ let x = 1; if (x === 1) { print("a") } else if (x === 2) { print("b") } else { p
 let x = 3; if (x === 1) { print("a") } else if (x === 2) { print("b") } else { print("c") }
 
 //--
-if (0) if (1) print(1) else print(2)
-
-//--
 let f = function() { return }; let g = function() { return; print(1) }; show(f(), g());
 
 //--
@@ -175,9 +160,6 @@ let n = 0; while (true) { n++; if (n < 5) { continue; } { { break; } } } show(n)
 
 //--
 for (let i = 0; i < 2; i++) { let f = function() { return i; }; show(f()); }
-
-//--
-let fs = []; for (let i = 0; i < 2; i++) { fs.push(function() { return i; }); } let i = 9; show(fs[0](), fs[1]());
 
 //--
 let f = function() { y = 2; }; let y = 1; f(); show(y);

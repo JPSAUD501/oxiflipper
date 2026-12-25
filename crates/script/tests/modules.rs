@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use oxiflipper_script::{
-    Bytes, Choice, Class, Event, Failure, Fault, Function, Host, Kept, Kind, List, Member, Object, OneOf, Script, Text,
+    Bytes, Choice, Class, Event, Failure, Fault, Function, Host, Kept, Kind, List, Member, Object, OneOf, PAGE, Reading, Script, Text,
     Value,
 };
 
@@ -236,12 +236,20 @@ impl<'s, 'm> Bench<'s, 'm> {
     }
 
     /// Runs a script until it ends, or until the given time.
-    fn run(&mut self, mut source: &[u8], until: u32) -> Event<Call, &'static str> {
-        self.script.open(b"test.js").expect("there is memory");
-        while !source.is_empty() {
-            source = &source[self.script.read(source, 50)..];
+    fn run(&mut self, source: &[u8], until: u32) -> Event<Call, &'static str> {
+        let mut scratch = [0; 4096];
+        let mut reader = self.script.open(b"test.js", &mut scratch, None).expect("there is memory");
+        loop {
+            match self.script.read(&mut reader, 50) {
+                Reading::Paused => {}
+                Reading::Page(at) => {
+                    let rest = &source[at as usize..];
+                    reader.give(&rest[..rest.len().min(PAGE)]);
+                }
+                Reading::Done => break,
+            }
         }
-        self.script.start(None);
+        self.script.start(reader);
         while self.now < until {
             match self.script.run(50) {
                 Event::Paused => {}

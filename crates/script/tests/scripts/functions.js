@@ -6,12 +6,6 @@
 let s = {b: 5}; load("adds.js", s); show(s);
 
 //--
-let g = function() { let hidden = 5; load("usesprint.js"); }; g();
-
-//--
-let g = function() { let hidden = 5; load("usesprint.js", {}); }; g();
-
-//--
 let hidden = 6; load("usesprint.js", {}); show(typeof set);
 
 //--
@@ -21,9 +15,6 @@ let hidden = 6; let s = {hidden: 7}; load("usesprint.js", s); show(s, hidden); s
 let hidden = 6; load("usesprint.js"); show(hidden); show(set);
 
 //--
-let m = load("mod.js", {}); show(m.get());
-
-//--
 let m = load("mod.js"); show(m.get());
 
 //--
@@ -31,9 +22,6 @@ let f = function(g) { g(); }; let x = 1; f(function() { let x = 2; x = 3; }); sh
 
 //--
 let a = [3, 1, 2]; let s = function(a, i, j) { let t = a[i]; a[i] = a[j]; a[j] = t; }; s(a, 0, 1); show(a);
-
-//--
-let f = function(x, x) { return x; }; show(f(1, 2));
 
 //--
 let i = 0; let f = function() { i++; return i; }; show(f() + f() * f());

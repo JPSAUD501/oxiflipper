@@ -2,193 +2,175 @@
 # Made by tools/mjs. Do not edit: its README says how to record it again.
 
 [1]
-output: "undefined \n0 \n= undefined\n"
-
-[2]
 output: "= [j] is not defined\nat s.js:1\n"
 
+[2]
+output: "undefined\n= undefined\n"
+
 [3]
-output: "2\n= undefined\n"
+output: "= [j] is not defined\nat s.js:1\n"
 
 [4]
 output: "1\n= undefined\n"
 
 [5]
-output: "undefined\n= undefined\n"
+output: "5\n= undefined\n"
 
 [6]
-output: "= [j] is not defined\nat s.js:1\n"
-
-[7]
-output: "1\n5\n= undefined\n"
-
-[8]
-output: "1\n= undefined\n"
-
-[9]
-output: "5\n= undefined\n"
-
-[10]
 output: "[{\"i\": 0}, {\"i\": 1}, {\"i\": 2}]\n= undefined\n"
 
-[11]
+[7]
 output: "= view:buffer(010003)\n"
 
-[12]
+[8]
 output: "view:buffer(0001)\nview:buffer(0000)\nview:buffer(07ff)\n= undefined\n"
 
-[13]
+[9]
 output: "= type error\nat s.js:1\n"
 
-[14]
+[10]
 output: "2\n= undefined\n"
 
-[15]
+[11]
 output: "2 foreign_ptr\n[1, 2, 3]\n= undefined\n"
 
-[16]
+[12]
 output: "buffer(0102)\n= undefined\n"
 
-[17]
+[13]
 output: "done \n= undefined\n"
 
-[18]
+[14]
 output: "= can't iterate over non-object value\nat s.js:1\n"
 
-[19]
+[15]
 output: "= can't iterate over non-object value\nat s.js:1\n"
 
-[20]
+[16]
 output: "= 1\n"
 
-[21]
+[17]
 output: "{\"a\": {\"b\": 2}}\n= undefined\n"
 
-[22]
+[18]
 output: "3 66\n= undefined\n"
 
-[23]
+[19]
 output: "2147483648 -2147483649 4294967296 1.8446744073709552e+19 1000000000000\n= undefined\n"
 
-[24]
+[20]
 output: "2147483648 4294967296 1000000000000000 100000000000000000 9007199254740991 \n= undefined\n"
 
-[25]
+[21]
 output: "\"123\" \"ffffff85\" \"0\" \"11111111\"\n= undefined\n"
 
-[26]
+[22]
 output: "foreign_ptr\n= undefined\n"
 
-[27]
+[23]
 output: "= [zork] is not defined\nat s.js:1\nat s.js:1\nat s.js:1\n"
 
-[28]
+[24]
 output: "= missing argument\nat s.js:1\nat s.js:1\n"
 
-[29]
+[25]
 output: "4\n= undefined\n"
 
-[30]
+[26]
 output: "\"array\"\n= undefined\n"
 
-[31]
+[27]
 output: "1 2 3\nundefined undefined undefined\n= undefined\n"
 
-[32]
+[28]
 output: "{\"ab\": 2}\n= undefined\n"
 
-[33]
+[29]
 output: "1\n= undefined\n"
 
-[34]
+[30]
 output: "true\n= undefined\n"
 
-[35]
+[31]
 output: "a \n= undefined\n"
 
-[36]
+[32]
 output: "a \n= undefined\n"
 
-[37]
+[33]
 output: "c \n= undefined\n"
 
-[38]
-output: "= undefined\n"
-
-[39]
+[34]
 output: "undefined undefined\n= undefined\n"
 
-[40]
+[35]
 output: "= parse error: [, 2; }; sh]\nat s.js:1\n"
 
-[41]
+[36]
 output: "5\n= undefined\n"
 
-[42]
+[37]
 output: "1\n= undefined\n"
 
-[43]
+[38]
 output: "7\n= undefined\n"
 
-[44]
+[39]
 output: "a \nb \n= undefined\n"
 
-[45]
+[40]
 output: "5 6\n= undefined\n"
 
-[46]
+[41]
 output: "2\n= undefined\n"
 
-[47]
+[42]
 output: "5 5\n= undefined\n"
 
-[48]
+[43]
 output: "2 3\n= undefined\n"
 
-[49]
+[44]
 output: "{\"ax\": 1, \"bx\": 1, \"cx\": 1, \"c\": 3, \"b\": 2, \"a\": 1}\n= undefined\n"
 
-[50]
+[45]
 output: "= [k] is not defined\nat s.js:1\n"
 
-[51]
+[46]
 output: "1\n= type error\nat s.js:1\nat s.js:1\nat s.js:1\n"
 
-[52]
+[47]
 output: "undefined\n= undefined\n"
 
-[53]
+[48]
 output: "15 0\n= undefined\n"
 
-[54]
+[49]
 output: "7\n6\n5\n= undefined\n"
 
-[55]
+[50]
 output: "[1, \"b\"] [1, \"b\"]\n= undefined\n"
 
-[56]
+[51]
 output: "23\n= undefined\n"
 
-[57]
+[52]
 output: "5\n= undefined\n"
 
-[58]
+[53]
 output: "0\n1\n= undefined\n"
 
-[59]
-output: "9 9\n= undefined\n"
-
-[60]
+[54]
 output: "2\n= undefined\n"
 
-[61]
+[55]
 output: "= [y] is not defined\nat s.js:1\nat s.js:1\n"
 
-[62]
+[56]
 output: "5\n= undefined\n"
 
-[63]
+[57]
 output: "undefined\n1\n2 2\n= undefined\n"
 
-[64]
+[58]
 output: "undefined\n= undefined\n"

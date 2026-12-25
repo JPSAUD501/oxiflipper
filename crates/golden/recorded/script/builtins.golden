@@ -56,310 +56,280 @@ output: "= 1\n"
 output: "deep \n= undefined\n"
 
 [19]
-output: "5 \n= undefined\n"
-
-[20]
-output: "1 \n= undefined\n"
-
-[21]
 output: "= [g] is not defined\nat s.js:1\n"
 
-[22]
+[20]
 output: "3 \n= undefined\n"
 
+[21]
+output: "1 \n= undefined\n"
+
+[22]
+output: "1 \n= undefined\n"
+
 [23]
-output: "1 \n= undefined\n"
-
-[24]
-output: "1 \n= undefined\n"
-
-[25]
 output: "{\"a\": 1}\n= undefined\n"
 
-[26]
+[24]
 output: "= parse error: [,}; show(o]\nat s.js:1\n"
 
-[27]
+[25]
 output: "= undefined\n"
 
-[28]
+[26]
 output: "1 \n= undefined\n"
 
-[29]
+[27]
 output: "1 \n3 \n= undefined\n"
 
-[30]
+[28]
 output: "= parse error: [else { pri]\nat s.js:1\n"
 
-[31]
-output: "1 \n2 \n= undefined\n"
-
-[32]
-output: "2 \n= undefined\n"
-
-[33]
+[29]
 output: "= parse error: [) {}\n]\nat s.js:1\n"
 
-[34]
+[30]
 output: "= parse error: [{ };\n]\nat s.js:1\n"
 
-[35]
+[31]
 output: "= parse error: [;\n]\nat s.js:1\n"
 
+[32]
+output: "= parse error: []\nat s.js:2\n"
+
+[33]
+output: "= parse error: []\nat s.js:2\n"
+
+[34]
+output: "= parse error: [}\n]\nat s.js:1\n"
+
+[35]
+output: "= parse error: [}\n]\nat s.js:1\n"
+
 [36]
-output: "= parse error: []\nat s.js:2\n"
-
-[37]
-output: "= parse error: []\nat s.js:2\n"
-
-[38]
-output: "= parse error: [}\n]\nat s.js:1\n"
-
-[39]
-output: "= parse error: [}\n]\nat s.js:1\n"
-
-[40]
 output: "= parse error: [)\n]\nat s.js:1\n"
 
-[41]
-output: "= 3\n"
-
-[42]
+[37]
 output: "= parse error: [let = 1;\n]\nat s.js:1\n"
 
-[43]
+[38]
 output: "= parse error: [5 = 1;\n]\nat s.js:1\n"
 
-[44]
+[39]
 output: "= parse error: [== 1;\n]\nat s.js:1\n"
 
-[45]
+[40]
 output: "= type error\nat s.js:1\n"
 
-[46]
+[41]
 output: "= parse error: [@\n]\nat s.js:1\n"
 
-[47]
+[42]
 output: "= parse error: [#);\n]\nat s.js:1\n"
 
-[48]
+[43]
 output: "= parse error: [\\ print(2)]\nat s.js:1\n"
 
-[49]
-output: "a\nb \n= undefined\n"
-
-[50]
-output: "= parse error: [> a;\n]\nat s.js:1\n"
-
-[51]
+[44]
 output: "= parse error: [`abc`;\n]\nat s.js:1\n"
 
-[52]
+[45]
 output: "= parse error: [? 2;\n]\nat s.js:1\n"
 
-[53]
+[46]
 output: "= parse error: [.y;\n]\nat s.js:1\n"
 
-[54]
+[47]
 output: "= parse error: [* 3);\n]\nat s.js:1\n"
 
-[55]
+[48]
 output: "= parse error: [/abc/;\n]\nat s.js:1\n"
 
-[56]
-output: "= [class] is not defined\nat s.js:1\n"
-
-[57]
+[49]
 output: "= parse error: [in\n]\nat s.js:1\n"
 
-[58]
+[50]
 output: "= parse error: [in o);\n]\nat s.js:1\n"
 
-[59]
-output: "= [async] is not defined\nat s.js:1\n"
-
-[60]
+[51]
 output: "undefined\n\"undefined\"\n= undefined\n"
 
-[61]
+[52]
 output: "= calling non-callable\nat s.js:1\n"
 
-[62]
+[53]
 output: "= parse error: [[a, b] = []\nat s.js:1\n"
 
-[63]
+[54]
 output: "= parse error: [#!/bin/js\n]\nat s.js:1\n"
 
-[64]
-output: "\"\\x0a\"\n= undefined\n"
-
-[65]
+[55]
 output: "\"ab\" \"\" 1 0\n= undefined\n"
 
-[66]
+[56]
 output: "[log] a 1 \n[warn] b \n[error] c null \n[debug] \n= undefined\n"
 
-[67]
+[57]
 output: "[log] err conversion from object to string is not supported \n= conversion from object to string is not supported\nat s.js:1\n"
 
-[68]
+[58]
 output: "err conversion from object to string is not supported \n= conversion from object to string is not supported\nat s.js:1\n"
 
-[69]
+[59]
 output: "99 undefined 97 97\n= undefined\n"
 
-[70]
+[60]
 output: "2 2 3 -1 -1 0\n= undefined\n"
 
-[71]
+[61]
 output: "= argument should be a string, number given\nat s.js:1\n"
 
-[72]
+[62]
 output: "= missing argument\nat s.js:1\n"
 
-[73]
+[63]
 output: "= argument should be a number, string given\nat s.js:1\n"
 
-[74]
+[64]
 output: "= missing argument\nat s.js:1\n"
 
-[75]
+[65]
 output: "\"ABC\" \"\\xc3\\x80\\xc3\\x89\" \"AZ[`{\" \"az[`{\"\n= undefined\n"
 
-[76]
+[66]
 output: "= this should be a string, undefined given\nat s.js:1\n"
 
-[77]
+[67]
 output: "= calling non-callable\nat s.js:1\n"
 
-[78]
+[68]
 output: "false\n= undefined\n"
 
-[79]
+[69]
 output: "view:buffer(04030201feffffff) 4294967294 -2 772\n= undefined\n"
 
-[80]
+[70]
 output: "buffer(0000) 2\n= undefined\n"
 
-[81]
+[71]
 output: "5 5 5\n= 5\n"
 
-[82]
+[72]
 output: "= undefined\n"
 
-[83]
+[73]
 output: "undefined\n= undefined\n"
 
-[84]
+[74]
 output: "0 0 2 -1\n= undefined\n"
 
-[85]
+[75]
 output: "= argument should be a number, null given\nat s.js:1\n"
 
-[86]
+[76]
 output: "12 -12 12 12 12 0 0 1 31 31 \n= undefined\n"
 
-[87]
+[77]
 output: "5 5 511 511 1295 0 0 1 \n= undefined\n"
 
-[88]
+[78]
 output: "2147483647 0 -2147483648 0 0 \n= undefined\n"
 
-[89]
+[79]
 output: "1 1 0 0 11 0 0 -16 \n= undefined\n"
 
-[90]
+[80]
 output: "1 8 12 7 7 7 \n= undefined\n"
 
-[91]
+[81]
 output: "12 18 10 3 \n= undefined\n"
 
-[92]
+[82]
 output: "5 \n= undefined\n"
 
-[93]
+[83]
 output: "5 2 2\n= undefined\n"
 
-[94]
+[84]
 output: "[1, 2] [9, 8, 7, 3]\n[7] [9, 8, \"x\", 3]\n= undefined\n"
 
-[95]
+[85]
 output: "3\n{\"length\": 2}\n= undefined\n"
 
-[96]
+[86]
 output: "5 6 {\"push\": 6, \"toString\": 5}\n= undefined\n"
 
-[97]
+[87]
 output: "{\"__p\": {\"a\": 1}}\n{\"a\": 2, \"__p\": {\"a\": 1}} {\"a\": 1}\n= undefined\n"
 
-[98]
+[88]
 output: "1 undefined\n= undefined\n"
 
-[99]
+[89]
 output: "1\n2\ntrue\n= undefined\n"
+
+[90]
+output: "undefined\n= undefined\n"
+
+[91]
+output: "1\n= undefined\n"
+
+[92]
+output: "4294967295 1 view:buffer(ffffffff01000000)\n= undefined\n"
+
+[93]
+output: "127 -128\n= undefined\n"
+
+[94]
+output: "undefined undefined\n= undefined\n"
+
+[95]
+output: "view:buffer(01ff0000)\n= undefined\n"
+
+[96]
+output: "1410065408 1410065408\n= undefined\n"
+
+[97]
+output: "300 \"EFGHIJKLMN\" 23\n= undefined\n"
+
+[98]
+output: "true false undefined 5 \"a\" null {}\n= undefined\n"
+
+[99]
+output: "\"A\" false false false false\n= undefined\n"
 
 [100]
 output: "undefined\n= undefined\n"
 
 [101]
-output: "1\n= undefined\n"
+output: "undefined\n= undefined\n"
 
 [102]
-output: "4294967295 1 view:buffer(ffffffff01000000)\n= undefined\n"
-
-[103]
-output: "127 -128\n= undefined\n"
-
-[104]
-output: "undefined undefined\n= undefined\n"
-
-[105]
-output: "view:buffer(01ff0000)\n= undefined\n"
-
-[106]
-output: "1410065408 1410065408\n= undefined\n"
-
-[107]
-output: "300 \"EFGHIJKLMN\" 23\n= undefined\n"
-
-[108]
-output: "true false undefined 5 \"a\" null {}\n= undefined\n"
-
-[109]
-output: "\"A\" false false false false\n= undefined\n"
-
-[110]
-output: "undefined\n= undefined\n"
-
-[111]
-output: "undefined\n= undefined\n"
-
-[112]
 output: "2 -1 0 3 1\n= undefined\n"
 
-[113]
+[103]
 output: "4\n= undefined\n"
 
-[114]
+[104]
 output: "\"object\" {\"n\": 5}\n= undefined\n"
 
-[115]
+[105]
 output: "undefined\n= undefined\n"
 
-[116]
+[106]
 output: "undefined\n= undefined\n"
 
-[117]
+[107]
 output: "[1] 1 2 3\n= undefined\n"
 
-[118]
+[108]
 output: "%d %s 5 \n= undefined\n"
 
-[119]
+[109]
 output: "x \ny \n= undefined\n"
 
-[120]
+[110]
 output: "1\n= undefined\n"
 
-[121]
+[111]
 output: "1\n= undefined\n"

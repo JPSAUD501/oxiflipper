@@ -57,12 +57,6 @@ let v = Uint8Array([1]); show(v.slice, v.buffer.slice);
 let o = {f: function() { return [function() { return "deep"; }]; }}; print(o.f()[0]());
 
 //--
-if (1) let q = 5; print(q);
-
-//--
-if (1) function g() { return 1; } print(g());
-
-//--
 { function g() { return 1; } } print(g());
 
 //--
@@ -93,12 +87,6 @@ if (1) { print(1) } else { print(2) } print(3)
 if (1) { print(1) }; else { print(2) }
 
 //--
-if (1) print(1) print(2)
-
-//--
-while (0) print(1) print(2)
-
-//--
 if () {}
 
 //--
@@ -123,9 +111,6 @@ print(1); }
 )
 
 //--
-1 2 3
-
-//--
 let let = 1;
 
 //--
@@ -147,13 +132,6 @@ print(#);
 print(1) \ print(2)
 
 //--
-print('a
-b');
-
-//--
-let x = a => a;
-
-//--
 let x = `abc`;
 
 //--
@@ -169,16 +147,10 @@ print(2 ** 3);
 let x = /abc/;
 
 //--
-class A {}
-
-//--
 in
 
 //--
 let o = {a: 1}; print("a" in o);
-
-//--
-async function f() {}
 
 //--
 let x = this; show(x); show(typeof this);
@@ -192,10 +164,6 @@ let [a, b] = [1, 2];
 //--
 #!/bin/js
 print(1);
-
-//--
-show("\
-");
 
 //--
 show("a" + "b" + "", "" + "", "x".length, "".length);

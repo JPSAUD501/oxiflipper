@@ -100,7 +100,7 @@ output: "= \"abc\\x0a\"\n"
 [The number of a letter has all its digits.]
 output: "\"\\x004g\"\n= undefined\n"
 
-[`\c` with a letter is the key pressed together with Ctrl.]
+[A backslash before `c` changes nothing.]
 output: "\"\\x03\" \"\\x03\" \"\\x03\"\n= undefined\n"
 
 [A number ends where it ends.]
@@ -226,9 +226,6 @@ output: "= 1\n"
 [An error in the head of a `for` is in the line where it is.]
 output: "= [zork] is not defined\nat s.js:3\n"
 
-[A text that goes on in the next line is one line more.]
-output: "= [zork] is not defined\nat s.js:1\n"
-
 [A text is found also when memory is cleaned up in the middle of the search.]
 output: "143\n= undefined\n"
 
@@ -277,11 +274,146 @@ output: "= [with] is not implemented\n"
 [A whole number has no `n` after it.]
 output: "= [n] is not defined\nat s.js:1\n"
 
-[The word that is not there is named also in the middle of an `import`.]
-output: "= [with] is not implemented\n"
-
 [So it is in `new.target`.]
 output: "= parse error: [new.target]\nat s.js:1\n"
 
 [`\u` has four digits.]
 output: "\"\\x00{41}\"\n= undefined\n"
+
+[A name is declared once in a place.]
+output: "= 2\n"
+
+[A function does not see the names of the one that calls it.]
+output: "7 \n= undefined\n"
+
+[Nor does it see them through two calls.]
+output: "9 \n= undefined\n"
+
+[A `let` needs a block of its own, or the end of the loop would be the end of it.]
+output: "5 \n= undefined\n"
+
+[So does a function.]
+output: "1 \n= undefined\n"
+
+[Two statements in one line have a semicolon between them.]
+output: "1 \n2 \n= undefined\n"
+
+[Two values, too.]
+output: "= 3\n"
+
+[A text ends in the line where it starts.]
+output: "a\nb \n= undefined\n"
+
+[An arrow makes a function.]
+output: "= parse error: [> a;\n]\nat s.js:1\n"
+
+[`class` is named with its line.]
+output: "= [class] is not defined\nat s.js:1\n"
+
+[`async` is the name of nothing yet, so the file makes no sense behind it.]
+output: "= [async] is not defined\nat s.js:1\n"
+
+[A line that ends behind a backslash is no part of the text.]
+output: "\"\\x0a\"\n= undefined\n"
+
+[A file does not see the names of the function that loads it.]
+output: "h 5 \n= undefined\n"
+
+[Nor does one whose names go to an object.]
+output: "h 5 \n= undefined\n"
+
+[A function of a file finds the names of its file after that has ended.]
+output: "= [n] is not defined\nat mod.js:1\nat s.js:1\n"
+
+[Each parameter has a name of its own.]
+output: "2\n= undefined\n"
+
+[`arguments` is the list of what a function was given.]
+output: "= [arguments] is not defined\nat s.js:1\nat s.js:1\n"
+
+[A function that is handed on keeps the names of where it was written.]
+output: "3 \n= undefined\n"
+
+[The name of a loop is not the one in its block.]
+output: "10 \n= undefined\n"
+
+[A `let` without a value starts as `undefined` in each turn of a loop.]
+output: "undefined \n0 \n= undefined\n"
+
+[A name has no value before its own line, also when one around it has.]
+output: "undefined\n= undefined\n"
+
+[So it is in a function.]
+output: "5\n= undefined\n"
+
+[`\0` is the byte zero.]
+output: "a\\0b c \n= undefined\n"
+
+[A `let` cannot have the name of a parameter.]
+output: "1\n5\n= undefined\n"
+
+[An `else` has a semicolon or a bracket before it.]
+output: "= undefined\n"
+
+[Each turn of a loop has a name of its own, and a function keeps the one of its turn.]
+output: "9 9\n= undefined\n"
+
+[A number does not start with a zero, or it would be an octal one.]
+output: "10 9 5\n= undefined\n"
+
+[The names of one `let` have a comma between them.]
+output: "1 2 \n= undefined\n"
+
+[A `return` ends with its line.]
+output: "undefined\nundefined\nundefined\n5\n= undefined\n"
+
+[A function is there before its line.]
+output: "= [f] is not defined\nat s.js:1\n"
+
+[A function keeps the names around it.]
+output: "= [z] is not defined\nat s.js:1\nat s.js:1\n"
+
+[A comment has an end.]
+output: "1 \n= undefined\n"
+
+[A word of the language is no name.]
+output: "= 1\n"
+
+[`undefined` is a name like any other.]
+output: "= parse error: [undefined ]\nat s.js:1\n"
+
+[A backslash before a slash is not in the text.]
+output: "\"\\x08\\x09\\x0a\\x0b\\x0c\\x0d\\x5c\\x22'\\x5c/\"\n= undefined\n"
+
+[A backslash before a digit makes no sense, but for `\0`.]
+output: "\"\\x5ca\\x5cd\\x5cq\\x5c0\\x5c1\"\n= undefined\n"
+
+[`for ... of` is not there yet.]
+output: "= parse error: [) print(x)]\nat s.js:1\n"
+
+[A parameter can have a value for when it is not given.]
+output: "= parse error: [= 1) { };\n]\nat s.js:1\n"
+
+[Nor are there two zeros at the start of a number.]
+output: "55 0.5 100 0 1\n= undefined\n"
+
+[A `const` is not written.]
+output: "2\n= undefined\n"
+
+[A `var` is there for its whole function.]
+output: "1\n= [a] is not defined\nat s.js:1\n"
+
+[`function*` is not there yet.]
+output: "= parse error: [* f() { }\n]\nat s.js:1\n"
+
+[`await` is named with its line.]
+output: "= [await] is not defined\nat s.js:1\n"
+
+[A name after a name makes no sense.]
+output: "= [using] is not defined\nat s.js:1\n"
+
+[`export` is named with its line.]
+output: "= [export] is not defined\nat s.js:1\n"
+
+[`import` is named with its line.]
+output: "= [import] is not defined\nat s.js:1\n"

@@ -3,9 +3,6 @@
 // What mJS did with them is in crates/golden/recorded/script/basics.golden, in the same order.
 
 //--
-let x = 1; let x = 2;
-
-//--
 x = 5; print(x);
 
 //--
@@ -13,12 +10,6 @@ x += 5;
 
 //--
 print(y);
-
-//--
-function f() { return x; } { let x = 7; print(f()); }
-
-//--
-function f() { return x; } function g() { let x = 9; return f(); } print(g());
 
 //--
 let o = {a: 1, "b c": 2, 'd': 3, e: function() { return this.a; }, 5: 6};

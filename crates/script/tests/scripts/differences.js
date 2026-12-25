@@ -189,9 +189,9 @@ show("\x4g");
 //> ]
 //> at s.js:1
 
-//-- `\c` with a letter is the key pressed together with Ctrl.
+//-- A backslash before `c` changes nothing.
 show("\cA", "\cz", "\cC");
-//> "\x01" "\x1a" "\x03"
+//> "cA" "cz" "cC"
 //> = undefined
 
 //-- A number ends where it ends.
@@ -435,12 +435,6 @@ for (let i = 0;
 //> = [zork] is not defined
 //> at s.js:2
 
-//-- A text that goes on in the next line is one line more.
-let s = "one
-two"; zork;
-//> = [zork] is not defined
-//> at s.js:2
-
 //-- A text is found also when memory is cleaned up in the middle of the search.
 let wrong = 0; for (let i = 0; i < 1000; i++) { if (("0" + "Flipper").indexOf("Flipper") !== 1) { wrong++; } } show(wrong);
 //> 0
@@ -525,11 +519,6 @@ show(1n);
 //> ]
 //> at s.js:1
 
-//-- The word that is not there is named also in the middle of an `import`.
-import a from "b" with { type: "json" };
-//> = [with] is not implemented
-//> at s.js:1
-
 //-- So it is in `new.target`.
 let f = function() { return new.target; }; f();
 //> = [new] is not implemented
@@ -538,4 +527,256 @@ let f = function() { return new.target; }; f();
 //-- `\u` has four digits.
 show("\u{41}");
 //> = parse error: ["\u{41}");]
+//> at s.js:1
+
+//-- A name is declared once in a place.
+let x = 1; let x = 2;
+//> = [x] is declared twice
+//> at s.js:1
+
+//-- A function does not see the names of the one that calls it.
+function f() { return x; } { let x = 7; print(f()); }
+//> = [x] is not defined
+//> at s.js:1
+//> at s.js:1
+
+//-- Nor does it see them through two calls.
+function f() { return x; } function g() { let x = 9; return f(); } print(g());
+//> = [x] is not defined
+//> at s.js:1
+//> at s.js:1
+//> at s.js:1
+
+//-- A `let` needs a block of its own, or the end of the loop would be the end of it.
+if (1) let q = 5; print(q);
+//> = parse error: [let q = 5;]
+//> at s.js:1
+
+//-- So does a function.
+if (1) function g() { return 1; } print(g());
+//> = parse error: [function g]
+//> at s.js:1
+
+//-- Two statements in one line have a semicolon between them.
+if (1) print(1) print(2)
+//> = parse error: [print(2)
+//> ]
+//> at s.js:1
+
+//-- Two values, too.
+1 2 3
+//> = parse error: [2 3
+//> ]
+//> at s.js:1
+
+//-- A text ends in the line where it starts.
+print('a
+b');
+//> = parse error: ['a
+//> b');
+//> ]
+//> at s.js:1
+
+//-- An arrow makes a function.
+let x = a => a;
+//> = function
+
+//-- `class` is named with its line.
+class A {}
+//> = [class] is not implemented
+//> at s.js:1
+
+//-- `async` is the name of nothing yet, so the file makes no sense behind it.
+async function f() {}
+//> = parse error: [function f]
+//> at s.js:1
+
+//-- A line that ends behind a backslash is no part of the text.
+show("\
+");
+//> ""
+//> = undefined
+
+//-- A file does not see the names of the function that loads it.
+let g = function() { let hidden = 5; load("usesprint.js"); }; g();
+//> = failed to exec file "usesprint.js": [hidden] is not defined
+//> at usesprint.js:1
+//> at s.js:1
+//> at s.js:1
+
+//-- Nor does one whose names go to an object.
+let g = function() { let hidden = 5; load("usesprint.js", {}); }; g();
+//> = failed to exec file "usesprint.js": [hidden] is not defined
+//> at usesprint.js:1
+//> at s.js:1
+//> at s.js:1
+
+//-- A function of a file finds the names of its file after that has ended.
+let m = load("mod.js", {}); show(m.get());
+//> 5
+//> = undefined
+
+//-- Each parameter has a name of its own.
+let f = function(x, x) { return x; }; show(f(1, 2));
+//> = [x] is declared twice
+//> at s.js:1
+
+//-- `arguments` is the list of what a function was given.
+let f = function(){ return typeof arguments; }; show(f(1));
+//> "array"
+//> = undefined
+
+//-- A function that is handed on keeps the names of where it was written.
+let f = function(cb) { let hidden = 3; return cb(); }; print(f(function() { return hidden; }));
+//> = [hidden] is not defined
+//> at s.js:1
+//> at s.js:1
+//> at s.js:1
+
+//-- The name of a loop is not the one in its block.
+for (let i = 0; i < 2; i++) { let i = 10; print(i); }
+//> 10
+//> 10
+//> = undefined
+
+//-- A `let` without a value starts as `undefined` in each turn of a loop.
+for (let i = 0; i < 2; i++) { let j; print(j); j = i; }
+//> undefined
+//> undefined
+//> = undefined
+
+//-- A name has no value before its own line, also when one around it has.
+let x = 5; { let x = x; show(x); }
+//> = [x] has no value yet
+//> at s.js:1
+
+//-- So it is in a function.
+let x = 5; let f = function() { let y = x; let x = 3; return y; }; show(f());
+//> = [x] has no value yet
+//> at s.js:1
+//> at s.js:1
+
+//-- `\0` is the byte zero.
+print("a\0b", "c");
+//> a b c
+//> = undefined
+
+//-- A `let` cannot have the name of a parameter.
+let f = function(a) { let a; show(a); let a = 5; show(a); }; f(1);
+//> = [a] is declared twice
+//> at s.js:1
+
+//-- An `else` has a semicolon or a bracket before it.
+if (0) if (1) print(1) else print(2)
+//> = parse error: [else print]
+//> at s.js:1
+
+//-- Each turn of a loop has a name of its own, and a function keeps the one of its turn.
+let fs = []; for (let i = 0; i < 2; i++) { fs.push(function() { return i; }); } let i = 9; show(fs[0](), fs[1]());
+//> 0 1
+//> = undefined
+
+//-- A number does not start with a zero, or it would be an octal one.
+show(010, 09, 5.);
+//> = parse error: [010, 09, 5]
+//> at s.js:1
+
+//-- The names of one `let` have a comma between them.
+let a = 1 b = 2; print(a, b);
+//> = parse error: [b = 2; pri]
+//> at s.js:1
+
+//-- A `return` ends with its line.
+let f = function() { }; show(f()); let g = function() { return }; show(g()); let h = function() { 5; }; show(h()); let i = function() { return
+5; }; show(i());
+//> undefined
+//> undefined
+//> undefined
+//> undefined
+//> = undefined
+
+//-- A function is there before its line.
+print(f(2)); function f(x) { return x * 2; }
+//> 4
+//> = function
+
+//-- A function keeps the names around it.
+function f() { let z = 5; function g() { return z; } return g; } let g = f(); print(g());
+//> 5
+//> = undefined
+
+//-- A comment has an end.
+print(1); /* never closed
+//> = parse error: [/* never c]
+//> at s.js:1
+
+//-- A word of the language is no name.
+let class = 1;
+//> = [class] is not implemented
+//> at s.js:1
+
+//-- `undefined` is a name like any other.
+let undefined = 1;
+//> = 1
+
+//-- A backslash before a slash is not in the text.
+show("\b\t\n\v\f\r\\\"\'\/");
+//> "\x08\x09\x0a\x0b\x0c\x0d\x5c\x22'/"
+//> = undefined
+
+//-- A backslash before a digit makes no sense, but for `\0`.
+show("\a\d\q\0\1");
+//> = parse error: ["\a\d\q\0\]
+//> at s.js:1
+
+//-- `for ... of` is not there yet.
+let a = [1, 2, 3]; for (let x of a) print(x);
+//> = parse error: [of a) prin]
+//> at s.js:1
+
+//-- A parameter can have a value for when it is not given.
+let f = function(a = 1) { };
+//> = function
+
+//-- Nor are there two zeros at the start of a number.
+show(5.5e1, 5E-1, 1e+2, 00, 1.0);
+//> = parse error: [00, 1.0);
+//> ]
+//> at s.js:1
+
+//-- A `const` is not written.
+const a = 1; a = 2; show(a);
+//> = [a] is constant
+//> at s.js:1
+
+//-- A `var` is there for its whole function.
+{ var a = 1; show(a); } show(a);
+//> 1
+//> 1
+//> = undefined
+
+//-- `function*` is not there yet.
+async function* f() { }
+//> = parse error: [function* ]
+//> at s.js:1
+
+//-- `await` is named with its line.
+await 5;
+//> = [await] is not implemented
+//> at s.js:1
+
+//-- A name after a name makes no sense.
+using a = 5;
+//> = parse error: [a = 5;
+//> ]
+//> at s.js:1
+
+//-- `export` is named with its line.
+export * as a from "b";
+//> = [export] is not implemented
+//> at s.js:1
+
+//-- `import` is named with its line.
+import("a");
+//> = [import] is not implemented
 //> at s.js:1

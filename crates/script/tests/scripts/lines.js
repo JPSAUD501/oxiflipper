@@ -120,9 +120,6 @@ print.apply(null, [1, 2]);
 let f = function() {}; show(f.call);
 
 //--
-let f = function(){ return typeof arguments; }; show(f(1));
-
-//--
 let r = function(n) { return r(n + 1); }; let i = 0; print("x");
 
 //--
@@ -132,19 +129,10 @@ let o = {}; o.self = o; show(typeof o.self.self); print(o.self === o);
 let a = 1; let f = function() { let a = 2; let g = function() { a = 5; }; g(); return a; }; print(f(), a);
 
 //--
-let f = function(cb) { let hidden = 3; return cb(); }; print(f(function() { return hidden; }));
-
-//--
 let f = function() { x = 1; }; let x = 0; f(); print(x);
 
 //--
 let i = 7; for (let i = 0; i < 2; i++) { } print(i); for (i = 0; i < 2; i++) {} print(i);
-
-//--
-for (let i = 0; i < 2; i++) { let i = 10; print(i); }
-
-//--
-for (let i = 0; i < 2; i++) { let j; print(j); j = i; }
 
 //--
 let i = 0; while (i < 3) { let j = i; i++; if (j === 1) { continue; } print(j); }
@@ -174,12 +162,6 @@ show([1,2,3].length, "abc"[1], {a: 5}.a, [1,2][0]);
 let o = {"a": 1, 'b': 2}; show(o.a, o["b"]);
 
 //--
-let x = 5; { let x = x; show(x); }
-
-//--
-let x = 5; let f = function() { let y = x; let x = 3; return y; }; show(f());
-
-//--
 let a = 3; let b = a++ + a; show(b); show(a + a++); show(a = 1, a);
 
 //--
@@ -205,9 +187,6 @@ show(1 + 2 + "a");
 
 //--
 let s = ""; s += "a" + 1.5.toString(); show(s);
-
-//--
-print("a\0b", "c");
 
 //--
 print();

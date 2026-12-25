@@ -10,7 +10,7 @@ use oxiflipper_golden::{Golden, unquote};
 use oxiflipper_script::{Event, Failure, Fault, Script, Value};
 
 use super::cases::{self, Case};
-use super::{Broken, Function, Module, Shell, read, show};
+use super::{Broken, Function, Module, Shell, show, start};
 
 /// The files of `tests/modern`.
 pub const TOPICS: &[&str] =
@@ -50,14 +50,15 @@ impl Judged {
     /// What is wrong, if something is.
     pub fn fault(&self) -> Option<String> {
         let run = Run::new(&self.file, self.source.as_bytes(), MEMORY);
-        let is_refused = matches!(run.failure, Some(Failure::Script(Fault::Syntax | Fault::Unsupported)));
+        let is_refused = matches!(run.failure, Some(Failure::Script(Fault::Syntax | Fault::Twice | Fault::Unsupported)));
         match &self.meant {
             Meant::Prints(meant) => {
                 let ours = cases::trimmed(&run.to_string());
                 (ours != *meant).then(|| format!("meant:\n{meant}ours:\n{ours}"))
             }
             Meant::Refused => {
-                (run.failure != Some(Failure::Script(Fault::Syntax))).then(|| "it was taken\n".to_owned())
+                let is_right = matches!(run.failure, Some(Failure::Script(Fault::Syntax | Fault::Twice)));
+                (!is_right).then(|| "it was taken\n".to_owned())
             }
             Meant::Taken => is_refused.then(|| "it was refused\n".to_owned()),
         }
@@ -138,9 +139,7 @@ impl Run {
         let console = script.module(Module::Console);
         let global = script.global();
         script.set(global, "console", console)?;
-        script.open(name.as_bytes())?;
-        read(&mut script, source, STEPS);
-        script.start(None);
+        start(&mut script, name, source, None, STEPS)?;
         for _ in 0..MOST_STEPS / STEPS {
             if self.printed.len() >= show::MOST_TEXT {
                 break;
@@ -182,8 +181,8 @@ impl std::fmt::Display for Run {
         let error = match &self.failure {
             None if self.is_too_long => "too long",
             None => return Ok(()),
-            Some(Failure::Script(Fault::Syntax)) => "SyntaxError",
-            Some(Failure::Script(Fault::NotDefined)) => "ReferenceError",
+            Some(Failure::Script(Fault::Syntax | Fault::Twice)) => "SyntaxError",
+            Some(Failure::Script(Fault::NotDefined | Fault::TooEarly)) => "ReferenceError",
             Some(Failure::Script(Fault::Unsupported)) => "not supported",
             Some(Failure::Script(Fault::Died)) => "died",
             Some(Failure::Script(Fault::Memory | Fault::TooLarge | Fault::TooManyFiles)) => "too large",

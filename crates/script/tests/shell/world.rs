@@ -16,7 +16,7 @@ use alloc::vec::Vec;
 use core::fmt::Write;
 
 use oxiflipper_script::{
-    Bytes, Class, Event, Failure, Fault, Function, Host, Kept, Kind, List, Member, Object, Script, Text, Value,
+    Bytes, Class, Event, Failure, Fault, Function, Host, Kept, Kind, List, Member, Object, PAGE, Reader, Reading, Script, Text, Value,
 };
 
 use super::show::{self, MOST_TEXT, show};
@@ -302,7 +302,7 @@ enum Waiting {
 
 /// How the engine is given its turns. A test only does it, and `tools/script-count` counts what each one takes.
 pub trait Pace {
-    fn read(&mut self, script: &mut Script<World>, bytes: &[u8]) -> usize;
+    fn read(&mut self, script: &mut Script<World>, reader: &mut Reader) -> Reading;
     fn run(&mut self, script: &mut Script<World>) -> Event<Name, Broken>;
 }
 
@@ -310,8 +310,8 @@ pub trait Pace {
 pub struct Steps(pub u32);
 
 impl Pace for Steps {
-    fn read(&mut self, script: &mut Script<World>, bytes: &[u8]) -> usize {
-        script.read(bytes, self.0)
+    fn read(&mut self, script: &mut Script<World>, reader: &mut Reader) -> Reading {
+        script.read(reader, self.0)
     }
 
     fn run(&mut self, script: &mut Script<World>) -> Event<Name, Broken> {
@@ -367,11 +367,30 @@ pub fn run(session: Session, open: &dyn Fn(&str) -> Vec<u8>, memory: &mut [u8], 
     Record { text: world.text, end, place }
 }
 
-fn read(script: Values, name: &str, mut source: &[u8], pace: &mut dyn Pace) -> Result<(), Fault> {
-    script.open(name.as_bytes())?;
-    while !source.is_empty() {
-        source = &source[pace.read(script, source)..];
+/// What the reader of a file gets to work in.
+const SCRATCH: usize = 16 * 1024;
+
+/// Reads a file and starts it.
+fn start(
+    script: Values,
+    name: &str,
+    source: &[u8],
+    names: Option<Object>,
+    pace: &mut dyn Pace,
+) -> Result<(), Fault> {
+    let mut scratch = vec![0; SCRATCH];
+    let mut reader = script.open(name.as_bytes(), &mut scratch, names)?;
+    loop {
+        match pace.read(script, &mut reader) {
+            Reading::Paused => {}
+            Reading::Page(at) => {
+                let rest = &source[at as usize..];
+                reader.give(&rest[..rest.len().min(PAGE)]);
+            }
+            Reading::Done => break,
+        }
     }
+    script.start(reader);
     Ok(())
 }
 
@@ -385,9 +404,7 @@ impl World {
         script.set(global, "__dirname", folder)?;
         script.set(global, "console", console)?;
         let source = self.file(main).cloned().unwrap_or_default();
-        read(script, main, &source, pace)?;
-        script.start(None);
-        Ok(())
+        Ok(start(script, main, &source, None, pace)?)
     }
 
     fn go(&mut self, script: Values, pace: &mut dyn Pace) -> String {
@@ -709,9 +726,7 @@ impl World {
         let names = script.argument::<Object>(1).ok();
         self.waiting.push(Waiting::File(path.clone()));
         let source = self.file(&path).cloned().ok_or(Failure::Module(Broken::NoFile))?;
-        read(script, &path, &source, pace)?;
-        script.start(names);
-        Ok(())
+        Ok(start(script, &path, &source, names, pace)?)
     }
 
     fn open(&mut self, script: Values) -> Result<Value, Fault> {

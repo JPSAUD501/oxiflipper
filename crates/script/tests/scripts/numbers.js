@@ -18,9 +18,6 @@ print((10).toString(37));
 print((10).toString("a"));
 
 //--
-show(010, 09, 5.);
-
-//--
 show(0x);
 
 //--
@@ -79,9 +76,6 @@ show(isNaN());
 
 //--
 let b = ArrayBuffer(4); show(b === b, b === ArrayBuffer(4)); let v = Uint8Array(b); show(v.buffer === b, v === v);
-
-//--
-if (NaN) print(1) else print(2)
 
 //--
 show(true && "x" || "y", 1 || zork, 0 && zork);

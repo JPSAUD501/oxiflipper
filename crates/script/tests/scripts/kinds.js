@@ -99,9 +99,6 @@ let a = [1,2,3]; a.push = 5; show(a.push);
 let f = function(a) { a = 5; return a; }; show(f(1), f());
 
 //--
-let f = function(a, a) { return a; }; show(f(1, 2));
-
-//--
 show(1/3, 2/2, 7/2, 0/5, 5/0, -5/0);
 
 //--

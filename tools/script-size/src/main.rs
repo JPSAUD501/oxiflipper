@@ -17,7 +17,7 @@ use core::hint::black_box;
 use core::panic::PanicInfo;
 
 use oxiflipper_script::{
-    Choice, Class, Event, Fault, Function, Host, List, Member, Object, OneOf, Script, Text, Value,
+    Choice, Class, Event, Fault, Function, Host, List, Member, Object, OneOf, Reading, Script, Text, Value,
 };
 
 #[derive(Clone, Copy)]
@@ -112,16 +112,20 @@ fn answer(script: &mut Script<Device>, call: Call) -> Result<Value, Fault> {
 }
 
 #[inline(never)]
-fn run(memory: &mut [u8], mut file: &[u8]) {
+fn run(memory: &mut [u8], scratch: &mut [u8], file: &[u8]) {
     let Ok(mut script) = Script::<Device>::new(memory) else { return };
     let timer = script.module(Module::Timer);
     let global = script.global();
     black_box(script.set(global, "timer", timer)).ok();
-    black_box(script.open(b"main.js")).ok();
-    while !file.is_empty() {
-        file = file.get(script.read(file, black_box(1000))..).unwrap_or_default();
+    let Ok(mut reader) = script.open(b"main.js", scratch, black_box(None)) else { return };
+    loop {
+        match script.read(&mut reader, black_box(1000)) {
+            Reading::Paused => {}
+            Reading::Page(at) => reader.give(file.get(at as usize..).unwrap_or_default()),
+            Reading::Done => break,
+        }
     }
-    script.start(None);
+    script.start(reader);
     loop {
         match script.run(black_box(1000)) {
             Event::Call(call) => match answer(&mut script, call) {
@@ -158,6 +162,7 @@ fn panic(_: &PanicInfo) -> ! {
 #[unsafe(no_mangle)]
 extern "C" fn _start() -> ! {
     let mut memory = [0; 4096];
-    run(black_box(&mut memory), black_box(b"print(1)"));
+    let mut scratch = [0; 4096];
+    run(black_box(&mut memory), black_box(&mut scratch), black_box(b"print(1)"));
     loop {}
 }
