@@ -1946,6 +1946,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-rfid"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-signal",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-script"
 version = "0.1.0"
 dependencies = [
