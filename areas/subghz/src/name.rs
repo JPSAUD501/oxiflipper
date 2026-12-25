@@ -14,7 +14,6 @@ use crate::{About, Counter, Kind, Options, Problem, Screen, Subghz, Typing, word
 
 const TYPE_IT: Both = Both("Type it", "Digitar");
 const IN_USE: Both = Both("Name in use", "Nome em uso");
-const SAVING: Both = Both("Saving", "Salvando");
 const IN_REMOTES: Both = Both("It is in Remotes", "Está em Controles");
 const GATE: Both = Both("Gate", "Portão");
 const SPACE: Both = Both("Space", "Espaço");
@@ -183,7 +182,7 @@ impl Subghz {
             }
             Screen::TypeName(_) => self.show_typing("name.type", words::SAVE_AS, to, sight),
             Screen::Saving(_) => {
-                to.view("name.saving", &View::new(name, Content::Loading(sight.say(SAVING))));
+                to.view("name.saving", &View::new(name, Content::Loading(sight.say(words::SAVING))));
             }
             _ => {
                 let message = Message {

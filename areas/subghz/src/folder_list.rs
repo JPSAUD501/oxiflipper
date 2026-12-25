@@ -12,7 +12,7 @@ use crate::{FOLDER, Options, Problem, Screen, Sent, Subghz, name_of, words};
 
 const TO_SAVE_IT: Both = Both("Listen to a remote to save it", "Ouça um controle para salvar");
 const TO_SEE_THEM: Both = Both("Put one in to see them", "Coloque um para ver");
-const NOT_ALL: Both = Both("Not all fit", "Não cabe tudo");
+const NOT_ALL: Both = Both("Not all fit", "Não coube");
 
 impl Subghz {
     pub(crate) fn press_folder(&mut self, touch: Touch) -> Step {

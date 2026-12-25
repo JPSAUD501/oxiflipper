@@ -78,6 +78,7 @@ impl Problem {
             ProblemCode::NoCard => words::NO_CARD,
             ProblemCode::NotFound => words::GONE,
             ProblemCode::Full => words::CARD_FULL,
+            ProblemCode::Exists => words::NAME_TAKEN,
             ProblemCode::Invalid => words::DAMAGED,
             ProblemCode::Unsupported => words::UNKNOWN_TYPE,
             ProblemCode::Failed => words::CARD_NOT_READ,

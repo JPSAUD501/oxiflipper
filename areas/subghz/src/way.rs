@@ -2,7 +2,7 @@
 
 use oxiflipper_subghz::Key;
 
-use crate::{Counter, List, ListEdit};
+use crate::{Asked, Counter, List, ListEdit};
 
 /// The screens from the first one that opened to the one that the person sees. Back goes one of them back.
 pub(crate) struct Way {
@@ -108,10 +108,8 @@ pub(crate) enum Screen {
     Problem,
 
     /// A program asked for it.
-    Asked {
-        times: u32,
-    },
-    Done,
+    Asked(Asked),
+    Done(Asked),
 }
 
 impl Screen {

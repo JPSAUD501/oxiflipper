@@ -49,8 +49,11 @@ pub async fn work<P: Permit>(
     let files = &mut files;
     let done = match work {
         Work::Listen(how) => stop.race(|| air::listen(how, files, clock, radio, cipher, held, tell)).await,
-        Work::Record(how) => Ok(air::record(how, files, clock, radio, held, stop, tell).await),
-        Work::Decode { what } => stop.race(|| air::decode(what, files, held, tell)).await,
+        Work::Record(how) => Ok(air::record(how, crate::DRAFT, None, files, clock, radio, held, stop, tell).await),
+        Work::RecordTo { how, path, seconds } => {
+            Ok(air::record(how, path.as_str(), Some(*seconds), files, clock, radio, held, stop, tell).await)
+        }
+        Work::Decode { what, opens } => stop.race(|| air::decode(what, *opens, files, cipher, held, tell)).await,
         Work::Send(how) => Ok(air::send(how, files, radio, cipher, permit, held, stop, tell).await),
         Work::Open { what } => stop.race(|| card::open(what, files, cipher, held, tell)).await,
         Work::LookForNames => stop.race(|| card::look_for_names(files, language, tell)).await,
@@ -59,6 +62,9 @@ pub async fn work<P: Permit>(
             Ok(Ok(())) => card::finish(stop.race(|| card::save(what, name.as_str(), files, held)).await).await,
             other => other,
         },
+        Work::Make { path, radio, code } => {
+            card::finish(stop.race(|| card::make(path.as_str(), radio, code, files)).await).await
+        }
         Work::Change { path, to } => {
             card::finish(stop.race(|| card::change(path.as_str(), *to, files, cipher)).await).await
         }
@@ -68,7 +74,10 @@ pub async fn work<P: Permit>(
             Ok(Ok(()))
         }
         Work::ReadLists => stop.race(|| card::read_lists(files, tell)).await,
-        Work::ChangeLists(edit) => card::finish(stop.race(|| card::change_lists(*edit, files)).await).await,
+        Work::ChangeLists(edit) => match card::finish(stop.race(|| card::change_lists(*edit, files)).await).await {
+            Ok(Ok(())) => stop.race(|| card::read_lists(files, tell)).await,
+            other => other,
+        },
     };
     match done {
         Ok(Err(trouble)) => Err(trouble.tell(tell).await),

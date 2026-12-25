@@ -8,7 +8,7 @@ use oxiflipper_design::{Line, free_name};
 use oxiflipper_files::{Change, Data, Header, Kind as FileKind, Line as Written, Place, Update, header};
 use oxiflipper_ports::{Files, Folder, Path, Saving, Stopped};
 use oxiflipper_storage::{Error, File, Place as From, Stamp};
-use oxiflipper_subghz::{BinRaw, Cipher, Radio, Refused, Remote, Signal};
+use oxiflipper_subghz::{BinRaw, Cipher, Code, Radio, Refused, Remote, Signal};
 use oxiflipper_ui::Language;
 
 use super::air::go_through;
@@ -67,6 +67,22 @@ pub async fn finish(ready: Result<Result<Saving<'_>, Trouble>, Stopped>) -> Resu
         Ok(saving) => saving.finish().await.map_err(Trouble::Card),
         Err(trouble) => Err(trouble),
     })
+}
+
+/// The file of a remote that nobody has yet.
+pub async fn make<'f>(path: &str, radio: &Radio, code: &Code, files: &'f mut Files<'_>) -> Result<Saving<'f>, Trouble> {
+    let to = is_free(path, files).await?;
+    Ok(write(files, to, &Kept::Code(*code), radio).await?)
+}
+
+/// The place for a new file.
+pub async fn is_free<'p>(path: &'p str, files: &mut Files<'_>) -> Result<Path<'p>, Error> {
+    let to = place(path)?;
+    match files.stat(to).await {
+        Ok(_) => Err(Error::Exists),
+        Err(Error::NotFound) => Ok(to),
+        Err(error) => Err(error),
+    }
 }
 
 /// Says which name is free when this one is not.

@@ -5,6 +5,7 @@
 //!
 //! - `listen`, `gate`, `name`, `edit`, `record`, `folder_list`, `pages` and `trouble` are the screens, each file with
 //!   those that belong together. New remotes and the tools get files of their own beside them.
+//! - `asked` is what a program asks for, on a screen that says so.
 //! - `way` is how the person got to a screen. What several screens are about is in [`Subghz`] itself, so that listening
 //!   goes on under the ones that open over it.
 //! - `job` does the [`Work`], over the ports of the device.
@@ -16,13 +17,14 @@
 
 use oxiflipper_design::{Dial, Icon, Key, Keyboard, Line, Scroll, Signal, Touch, leap};
 use oxiflipper_ports::{Antenna, Limits, Region};
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, SignalSendResult};
+use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_subghz::Step as CounterMoves;
 use oxiflipper_ui::{
     Answer, Area, Around, At, Card, Change, End, Ending, Entry, Nature, Returned, Says, Shown, Sight, Spot, Step, To,
     Told,
 };
 
+mod asked;
 mod edit;
 mod facts;
 mod folder;
@@ -42,6 +44,7 @@ mod way;
 mod words;
 mod work;
 
+use asked::Asked;
 use folder::Folder;
 use heard::{Of, Rows};
 pub use held::{Hearing, Held, Kept, Moment};
@@ -93,6 +96,8 @@ pub struct Subghz {
     problem: Problem,
     /// How often a program's signal went out.
     sent: u32,
+    /// Of what is open, as a program gets it.
+    key: [u8; 8],
     which: Which,
 }
 
@@ -150,6 +155,7 @@ impl Subghz {
             why: None,
             problem: Problem::NOTHING,
             sent: 0,
+            key: [0; 8],
             which: Which::Key(oxiflipper_subghz::Key::Ok),
         }
     }
@@ -284,8 +290,8 @@ impl Subghz {
             | Screen::Fault
             | Screen::Bands
             | Screen::ChangingLists(_)
-            | Screen::Asked { .. }
-            | Screen::Done => Change::Stay.into(),
+            | Screen::Asked(_)
+            | Screen::Done(_) => Change::Stay.into(),
         }
     }
 
@@ -378,6 +384,9 @@ impl Subghz {
             Ending::Failed(code) => Some(code),
             Ending::Done | Ending::Stopped => None,
         };
+        if let Screen::Asked(asked) = self.screen() {
+            return self.was_done(asked, failure);
+        }
         match work {
             Work::Listen(_) => match failure {
                 Some(code) if self.is_listening() => {
@@ -420,6 +429,8 @@ impl Subghz {
                 Change::Moved.into()
             }
             Work::ChangeLists(edit) => self.were_changed(*edit, failure),
+            // Only a program asks for these.
+            Work::RecordTo { .. } | Work::Make { .. } => Change::Stay.into(),
         }
     }
 }
@@ -443,7 +454,7 @@ impl Area for Subghz {
             Entry { name: "radio", words: words::RADIO },
         ],
         files: &[ENDING],
-        operations: &[Operation::SignalSend],
+        operations: asked::OPERATIONS,
         guests: &[],
     };
     type Options = Options;
@@ -485,20 +496,21 @@ impl Area for Subghz {
             (_, Screen::Listen { is_on: true } | Screen::Decode { is_on: true } | Screen::Record) => {
                 Says::Signal(Signal::Working)
             }
-            (_, Screen::Asked { .. }) => Says::Signal(Signal::Sending),
-            (_, Screen::Found | Screen::Recorded | Screen::Saved | Screen::Done) => Says::Signal(Signal::Done),
+            (_, Screen::Asked(Asked::Send { .. })) => Says::Signal(Signal::Sending),
+            (_, Screen::Asked(_)) => Says::Signal(Signal::Working),
+            (_, Screen::Found | Screen::Recorded | Screen::Saved | Screen::Done(_)) => Says::Signal(Signal::Done),
             (_, Screen::Broken | Screen::Refused | Screen::Problem) => Says::Signal(Signal::Failed),
             _ => Says::Nothing,
         };
         let end = match (place.sent, place.screen) {
             (Sent::Done, _) => Some(End::Mark(1000)),
-            (_, Screen::Saved | Screen::Done) => Some(End::Screen(1000)),
+            (_, Screen::Saved | Screen::Done(_)) => Some(End::Screen(1000)),
             (_, Screen::Removed | Screen::RemovedFrequency(..)) => Some(End::Screen(4000)),
             (Sent::Nothing, Screen::Listen { is_on: true }) if is_empty && !self.is_quiet => Some(End::Mark(20_000)),
             _ => None,
         };
-        let is_awaited = matches!(place.screen, Screen::Asked { .. } | Screen::Decode { is_on: true })
-            || self.is_sending_recording();
+        let is_awaited =
+            matches!(place.screen, Screen::Asked(_) | Screen::Decode { is_on: true }) || self.is_sending_recording();
         Nature { says, end, is_awaited, ..Nature::STILL }
     }
 
@@ -508,7 +520,8 @@ impl Area for Subghz {
                 self.show_heard(to, sight);
             }
             Screen::Names(_) | Screen::TypeName(_) | Screen::Saving(_) | Screen::Saved => self.show_name(to, sight),
-            Screen::Gate | Screen::Buttons | Screen::Asked { .. } | Screen::Done => self.show_gate(to, sight),
+            Screen::Gate | Screen::Buttons => self.show_gate(to, sight),
+            Screen::Asked(_) | Screen::Done(_) => self.show_asked(to, sight),
             Screen::Details(_)
             | Screen::Edit(_)
             | Screen::Counter
@@ -569,7 +582,10 @@ impl Area for Subghz {
             }
             Touch::Hold(_) => Change::Stay.into(),
         };
-        self.radio = Radio::of(around.options);
+        // A program may have asked for others.
+        if !matches!(self.screen(), Screen::Asked(_)) {
+            self.radio = Radio::of(around.options);
+        }
         step
     }
 
@@ -580,7 +596,7 @@ impl Area for Subghz {
             (_, Screen::Listen { is_on: true }) => self.is_quiet = true,
             (_, Screen::Saved) => return self.leave_thing(),
             (_, Screen::Removed | Screen::RemovedFrequency(..)) => return self.leave(),
-            (_, Screen::Done) => return Step::Leave,
+            (_, Screen::Done(_)) => return Step::Leave,
             _ => return Change::Stay.into(),
         }
         Change::Moved.into()
@@ -590,7 +606,7 @@ impl Area for Subghz {
         let is_top = matches!(self.screen(), Screen::Listen { .. } | Screen::Decode { .. });
         let was_sending = matches!(self.way.top().sent, Sent::Now(_));
         match self.work() {
-            _ if matches!(self.screen(), Screen::Asked { .. }) => return Step::Leave,
+            _ if matches!(self.screen(), Screen::Asked(_)) => return Step::Leave,
             Some(Work::Record(_)) => return self.end_record(),
             Some(Work::Send(_) | Work::Listen(_) | Work::Decode { .. }) => {
                 self.quiet();
@@ -621,20 +637,13 @@ impl Area for Subghz {
             return Some(self.send(about, key));
         }
         let work = match place.screen {
-            Screen::Asked { times } => Some(Work::Send(Sending {
-                what: self.what(About::File),
-                which: self.which,
-                how: How::Times(times),
-                moves: self.radio.moves,
-                limits: self.radio.limits,
-                antenna: self.radio.antenna,
-            })),
+            Screen::Asked(asked) => self.asked_work(asked),
             Screen::Saving(about) => {
                 Some(Work::Save { what: self.what(about), name: Line::of(self.naming.name.as_str()) })
             }
             Screen::Changing(to) => Some(Work::Change { path: self.path.clone(), to }),
             Screen::ChangingLists(edit) => Some(Work::ChangeLists(edit)),
-            Screen::Decode { is_on: true } => Some(Work::Decode { what: self.decoded() }),
+            Screen::Decode { is_on: true } => Some(Work::Decode { what: self.decoded(), opens: None }),
             Screen::Folder if !self.folder.is_read => Some(Work::List { folder: self.inside.clone() }),
             Screen::Names(_) if self.naming.taken.is_none() => Some(Work::LookForNames),
             Screen::Region | Screen::Bands if self.region.is_none() => Some(Work::ReadRegion),
@@ -661,7 +670,7 @@ impl Area for Subghz {
         self.why = None;
         match work {
             Work::Listen(_) => self.is_outside = false,
-            Work::Record(_) => {
+            Work::Record(_) | Work::RecordTo { .. } => {
                 self.samples = Samples::default();
                 self.is_outside = false;
             }
@@ -715,6 +724,9 @@ impl Area for Subghz {
                     Work::Open { what: What::File(_) } => (About::File, 0),
                     _ => (About::Draft, 0),
                 };
+                if let Kind::Code { code, .. } = &opened.kind {
+                    self.key = code.key().to_be_bytes();
+                }
                 (self.opened, self.opened_of, self.is_old) = (Some(opened), Some(about), false);
                 Change::Moved.into()
             }
@@ -798,16 +810,12 @@ impl Area for Subghz {
     }
 
     fn ask(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<Self, ProblemCode> {
-        let Request::SignalSend(request) = request else { return Err(ProblemCode::Unsupported) };
-        let which = Which::named(request.button).ok_or(ProblemCode::NotFound)?;
-        let place = Place::new(Screen::Asked { times: request.times.max(1) });
-        let path = Line::whole(request.path).ok_or(ProblemCode::Invalid)?;
-        Ok(Self { path, which, ..Self::new(place, around.options) })
+        Self::begin_asked(request, around.options)
     }
 
     fn found(&self) -> JobFound<'_> {
         match self.screen() {
-            Screen::Asked { .. } | Screen::Done => JobFound::SignalSend(SignalSendResult { sent: self.sent }),
+            Screen::Asked(asked) | Screen::Done(asked) => self.answer(asked),
             _ => JobFound::Unknown,
         }
     }

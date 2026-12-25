@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+// Remotes of gates and bells, and other radios under 1 GHz. They are ".sub" files in "/ext/subghz". What is saved there is
+// sent with "signal.send".
+syntax = "proto3";
+package oxi;
+
+import "oxi_options.proto";
+
+// What a radio heard, or what is in a file.
+message SubghzSignal {
+  // Such as "Princeton". "BinRAW" for bits that no protocol knows, and "RAW" for a recording.
+  string protocol = 1 [(size) = {bytes: 32}];
+  uint32 bits = 2;
+  // The code. There is none for "BinRAW" and "RAW".
+  bytes key = 3 [(size) = {bytes: 8}];
+  // In hertz.
+  uint32 frequency = 4;
+  // Such as "AM650". Empty for one that was made for this file.
+  string modulation = 5 [(size) = {bytes: 16}];
+  // The length of a short pulse, in microseconds, where the remote does not always have the same.
+  uint32 pulse = 6;
+  // Who made the remote, where that is known.
+  string maker = 7 [(size) = {bytes: 31}];
+  // What tells this remote from others of its kind: the last 32 bits of it.
+  uint32 serial = 8;
+  uint32 button = 9;
+  // The code is another one with each press. `counter` says how far it is, when it can be read.
+  bool is_rolling = 10;
+  bool has_counter = 11;
+  uint32 counter = 12;
+  // How long a recording is, and how much is in it.
+  uint32 milliseconds = 13;
+  uint32 pulses = 14;
+}
+
+// Listens until it hears a remote that it knows, and says what that is. Ask the person to press the key of the remote a
+// few times, close to the Flipper.
+message SubghzListen {
+  option (operation) = {effect: LISTENS, is_job: true, longest_ms: 120000, tool: LISTEN, is_planned: true};
+  // In hertz, such as 433920000. 0 for the one that the person has set.
+  uint32 frequency = 1;
+  // Such as "AM650" or "FM476". Empty for the one that the person has set.
+  string modulation = 2 [(size) = {bytes: 16}];
+}
+
+message SubghzListenResult {
+  SubghzSignal signal = 1;
+}
+
+// Says what a file of a remote or a recording has.
+message SubghzFacts {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 60000, tool: FILES_READ, is_planned: true};
+  string path = 1 [(size) = {bytes: 255, is_target: true, is_required: true}];
+}
+
+message SubghzFactsResult {
+  SubghzSignal signal = 1;
+}
+
+// Finds the remotes that are in a recording.
+message SubghzDecode {
+  option (operation) = {effect: READS, is_job: true, longest_ms: 120000, tool: FILES_READ, is_planned: true};
+  string path = 1 [(size) = {bytes: 255, is_target: true, is_required: true}];
+  // Which of them to say all about. 0 for the first.
+  uint32 which = 2;
+}
+
+message SubghzDecodeResult {
+  uint32 count = 1;
+  // Nothing when there is no such one.
+  SubghzSignal signal = 2;
+}
+
+// Saves a remote, such as one that "subghz.listen" heard. EXISTS when there is something with that name.
+message SubghzSave {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 10000, tool: FILES_WRITE, is_planned: true};
+  // Such as "/ext/subghz/Gate.sub".
+  string path = 1 [(size) = {bytes: 255, is_target: true, is_required: true}];
+  // The rest is as in the signal that was heard. A remote that needs more than this to be made again is UNSUPPORTED.
+  string protocol = 2 [(size) = {bytes: 32, is_required: true}];
+  uint32 bits = 3 [(size) = {is_required: true}];
+  bytes key = 4 [(size) = {bytes: 8, is_required: true}];
+  uint32 frequency = 5 [(size) = {is_required: true}];
+  // Empty for "AM650".
+  string modulation = 6 [(size) = {bytes: 16}];
+  uint32 pulse = 7;
+}
+
+message SubghzSaveResult {}
+
+// Records what the radio hears into a new file, exactly as it comes. EXISTS when there is something with that name.
+message SubghzRecord {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 660000, tool: FILES_WRITE, is_planned: true};
+  string path = 1 [(size) = {bytes: 255, is_target: true, is_required: true}];
+  // For how long, up to 600.
+  uint32 seconds = 2 [(size) = {is_required: true}];
+  // As in "subghz.listen", and the next one too.
+  uint32 frequency = 3;
+  string modulation = 4 [(size) = {bytes: 16}];
+}
+
+message SubghzRecordResult {
+  // How much was recorded. With 0 nothing came, and there is no file.
+  uint32 milliseconds = 1;
+  // The card was too slow for some of it.
+  bool is_cut = 2;
+}
+
+// Changes the counter of a saved remote whose code is another one with each press. It sends nothing. A receiver that is
+// far from the new number no longer opens for this remote.
+message SubghzEdit {
+  option (operation) = {effect: REPLACES, is_job: true, longest_ms: 10000, tool: FILES_REPLACE, is_planned: true};
+  string path = 1 [(size) = {bytes: 255, is_target: true, is_required: true}];
+  uint32 counter = 2 [(size) = {is_required: true}];
+}
+
+message SubghzEditResult {}
+
+// Says which frequencies the person added to those of the firmware, and changes that list. Without a frequency it only
+// says it.
+message SubghzFrequencies {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 10000, is_planned: true};
+  // In hertz, and so is the next.
+  uint32 add = 1;
+  uint32 remove = 2;
+  // They are for the list to go through while it listens, and not for the one to choose from.
+  bool is_for_hopping = 3;
+}
+
+message SubghzFrequency {
+  uint32 hertz = 1;
+}
+
+message SubghzFrequenciesResult {
+  repeated SubghzFrequency mine = 1 [(size) = {items: 16}];
+  repeated SubghzFrequency hopping = 2 [(size) = {items: 16}];
+  // Those of the firmware are there too.
+  bool has_ours = 3;
+}

@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{Line, Text};
 use oxiflipper_ports::{Antenna, Barred, Limits, Region};
-use oxiflipper_protocol::oxi::Effect;
+use oxiflipper_protocol::oxi::{Effect, SubghzFrequency};
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{Code, Key, Name, Protocol, Radio, Secret, Selection, Step, Strength};
 
@@ -20,9 +20,17 @@ pub enum Work {
     Listen(Listening),
     /// Writes what it hears to the draft as it comes.
     Record(Recording),
+    /// The same into a new file, for so many seconds.
+    RecordTo {
+        how: Recording,
+        path: Line,
+        seconds: u32,
+    },
     /// Finds all that is in a file of recordings.
     Decode {
         what: What,
+        /// Which of them it also gives as [`Found::Opened`], where 0 is the first.
+        opens: Option<u8>,
     },
     /// Reads what there is to know about it, as [`Found::Opened`].
     Open {
@@ -36,6 +44,12 @@ pub enum Work {
         what: What,
         name: Line,
     },
+    /// Writes a remote that a program described. Never over anything either.
+    Make {
+        path: Line,
+        radio: Radio,
+        code: Code,
+    },
     /// Changes the counter of a saved remote. It sends nothing.
     Change {
         path: Line,
@@ -48,6 +62,7 @@ pub enum Work {
     ReadRegion,
     /// The frequencies of the person.
     ReadLists,
+    /// Gives them as they are after it, too.
     ChangeLists(ListEdit),
 }
 
@@ -70,6 +85,8 @@ pub struct Listening {
     pub repeats: Repeats,
     pub when_full: WhenFull,
     pub saves_all: bool,
+    /// It is over with the first remote, which it also gives as [`Found::Opened`].
+    pub ends_with_first: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -161,7 +178,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::ReadRegion
             | Self::ReadLists => Effect::Reads,
             Self::Listen(_) | Self::Record(_) => Effect::Listens,
-            Self::Save { .. } | Self::ChangeLists(_) => Effect::Changes,
+            Self::Save { .. } | Self::Make { .. } | Self::RecordTo { .. } | Self::ChangeLists(_) => Effect::Changes,
             Self::Change { .. } => Effect::Replaces,
             Self::Send(_) => Effect::Sends,
         }
@@ -170,12 +187,12 @@ impl oxiflipper_ui::Work for Work {
     fn name(&self) -> &'static str {
         match self {
             Self::Listen(_) => "subghz.listen",
-            Self::Record(_) => "subghz.record",
+            Self::Record(_) | Self::RecordTo { .. } => "subghz.record",
             Self::Decode { .. } => "subghz.decode",
             Self::Open { .. } => "subghz.facts",
             Self::Send(_) => "subghz.send",
             Self::LookForNames => "subghz.names",
-            Self::Save { .. } => "subghz.save",
+            Self::Save { .. } | Self::Make { .. } => "subghz.save",
             Self::Change { .. } => "subghz.edit",
             Self::List { .. } => "subghz.list",
             Self::ReadRegion => "subghz.region",
@@ -288,11 +305,11 @@ pub enum Kind {
     },
 }
 
-/// What a person has in `setting_user`.
+/// What a person has in `setting_user`, as a program gets it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Lists {
-    pub mine: [u32; Lists::MOST],
-    pub hopping: [u32; Lists::MOST],
+    mine: [SubghzFrequency; Lists::MOST],
+    hopping: [SubghzFrequency; Lists::MOST],
     pub has_ours: bool,
 }
 
@@ -300,21 +317,29 @@ impl Lists {
     /// Of each of the two. What is over it in the file stays there, and is used by listening all the same.
     pub const MOST: usize = 16;
 
-    pub const NONE: Self = Self { mine: [0; Self::MOST], hopping: [0; Self::MOST], has_ours: true };
+    pub const NONE: Self = Self {
+        mine: [SubghzFrequency { hertz: 0 }; Self::MOST],
+        hopping: [SubghzFrequency { hertz: 0 }; Self::MOST],
+        has_ours: true,
+    };
 
     /// At the end, as long as there is room.
     pub(crate) fn add(&mut self, list: List, frequency: u32) {
         let all = if list == List::Mine { &mut self.mine } else { &mut self.hopping };
-        if let Some(place) = all.iter_mut().find(|place| **place == 0) {
-            *place = frequency;
+        if let Some(place) = all.iter_mut().find(|place| place.hertz == 0) {
+            place.hertz = frequency;
         }
     }
 
-    /// A place without one is a zero.
     pub fn of(&self, list: List) -> impl ExactSizeIterator<Item = u32> + '_ {
+        self.all(list).iter().map(|frequency| frequency.hertz)
+    }
+
+    /// A place without one is a zero.
+    pub(crate) fn all(&self, list: List) -> &[SubghzFrequency] {
         let all = if list == List::Mine { &self.mine } else { &self.hopping };
-        let count = all.iter().position(|frequency| *frequency == 0).unwrap_or(all.len());
-        all[..count].iter().copied()
+        let count = all.iter().position(|frequency| frequency.hertz == 0).unwrap_or(all.len());
+        &all[..count]
     }
 }
 
@@ -339,6 +364,7 @@ impl Listening {
             repeats: options.repeats,
             when_full: options.when_full,
             saves_all: options.save_all,
+            ends_with_first: false,
         }
     }
 }

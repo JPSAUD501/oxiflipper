@@ -339,6 +339,176 @@ pub struct SignalSendResult {
     #[prost(uint32, tag = "1")]
     pub sent: u32,
 }
+/// What a radio heard, or what is in a file.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzSignal {
+    /// Such as "Princeton". "BinRAW" for bits that no protocol knows, and "RAW" for a recording.
+    #[prost(string, tag = "1")]
+    pub protocol: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "2")]
+    pub bits: u32,
+    /// The code. There is none for "BinRAW" and "RAW".
+    #[prost(bytes = "vec", tag = "3")]
+    pub key: ::prost::alloc::vec::Vec<u8>,
+    /// In hertz.
+    #[prost(uint32, tag = "4")]
+    pub frequency: u32,
+    /// Such as "AM650". Empty for one that was made for this file.
+    #[prost(string, tag = "5")]
+    pub modulation: ::prost::alloc::string::String,
+    /// The length of a short pulse, in microseconds, where the remote does not always have the same.
+    #[prost(uint32, tag = "6")]
+    pub pulse: u32,
+    /// Who made the remote, where that is known.
+    #[prost(string, tag = "7")]
+    pub maker: ::prost::alloc::string::String,
+    /// What tells this remote from others of its kind: the last 32 bits of it.
+    #[prost(uint32, tag = "8")]
+    pub serial: u32,
+    #[prost(uint32, tag = "9")]
+    pub button: u32,
+    /// The code is another one with each press. `counter` says how far it is, when it can be read.
+    #[prost(bool, tag = "10")]
+    pub is_rolling: bool,
+    #[prost(bool, tag = "11")]
+    pub has_counter: bool,
+    #[prost(uint32, tag = "12")]
+    pub counter: u32,
+    /// How long a recording is, and how much is in it.
+    #[prost(uint32, tag = "13")]
+    pub milliseconds: u32,
+    #[prost(uint32, tag = "14")]
+    pub pulses: u32,
+}
+/// Listens until it hears a remote that it knows, and says what that is. Ask the person to press the key of the remote a
+/// few times, close to the Flipper.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzListen {
+    /// In hertz, such as 433920000. 0 for the one that the person has set.
+    #[prost(uint32, tag = "1")]
+    pub frequency: u32,
+    /// Such as "AM650" or "FM476". Empty for the one that the person has set.
+    #[prost(string, tag = "2")]
+    pub modulation: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzListenResult {
+    #[prost(message, optional, tag = "1")]
+    pub signal: ::core::option::Option<SubghzSignal>,
+}
+/// Says what a file of a remote or a recording has.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzFacts {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzFactsResult {
+    #[prost(message, optional, tag = "1")]
+    pub signal: ::core::option::Option<SubghzSignal>,
+}
+/// Finds the remotes that are in a recording.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzDecode {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// Which of them to say all about. 0 for the first.
+    #[prost(uint32, tag = "2")]
+    pub which: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzDecodeResult {
+    #[prost(uint32, tag = "1")]
+    pub count: u32,
+    /// Nothing when there is no such one.
+    #[prost(message, optional, tag = "2")]
+    pub signal: ::core::option::Option<SubghzSignal>,
+}
+/// Saves a remote, such as one that "subghz.listen" heard. EXISTS when there is something with that name.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzSave {
+    /// Such as "/ext/subghz/Gate.sub".
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// The rest is as in the signal that was heard. A remote that needs more than this to be made again is UNSUPPORTED.
+    #[prost(string, tag = "2")]
+    pub protocol: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "3")]
+    pub bits: u32,
+    #[prost(bytes = "vec", tag = "4")]
+    pub key: ::prost::alloc::vec::Vec<u8>,
+    #[prost(uint32, tag = "5")]
+    pub frequency: u32,
+    /// Empty for "AM650".
+    #[prost(string, tag = "6")]
+    pub modulation: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "7")]
+    pub pulse: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzSaveResult {}
+/// Records what the radio hears into a new file, exactly as it comes. EXISTS when there is something with that name.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzRecord {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// For how long, up to 600.
+    #[prost(uint32, tag = "2")]
+    pub seconds: u32,
+    /// As in "subghz.listen", and the next one too.
+    #[prost(uint32, tag = "3")]
+    pub frequency: u32,
+    #[prost(string, tag = "4")]
+    pub modulation: ::prost::alloc::string::String,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzRecordResult {
+    /// How much was recorded. With 0 nothing came, and there is no file.
+    #[prost(uint32, tag = "1")]
+    pub milliseconds: u32,
+    /// The card was too slow for some of it.
+    #[prost(bool, tag = "2")]
+    pub is_cut: bool,
+}
+/// Changes the counter of a saved remote whose code is another one with each press. It sends nothing. A receiver that is
+/// far from the new number no longer opens for this remote.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzEdit {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "2")]
+    pub counter: u32,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzEditResult {}
+/// Says which frequencies the person added to those of the firmware, and changes that list. Without a frequency it only
+/// says it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzFrequencies {
+    /// In hertz, and so is the next.
+    #[prost(uint32, tag = "1")]
+    pub add: u32,
+    #[prost(uint32, tag = "2")]
+    pub remove: u32,
+    /// They are for the list to go through while it listens, and not for the one to choose from.
+    #[prost(bool, tag = "3")]
+    pub is_for_hopping: bool,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SubghzFrequency {
+    #[prost(uint32, tag = "1")]
+    pub hertz: u32,
+}
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SubghzFrequenciesResult {
+    #[prost(message, repeated, tag = "1")]
+    pub mine: ::prost::alloc::vec::Vec<SubghzFrequency>,
+    #[prost(message, repeated, tag = "2")]
+    pub hopping: ::prost::alloc::vec::Vec<SubghzFrequency>,
+    /// Those of the firmware are there too.
+    #[prost(bool, tag = "3")]
+    pub has_ours: bool,
+}
 /// Reads the tag that is on the back of the device.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TagRead {
@@ -470,7 +640,10 @@ pub mod message {
 /// The name of an operation is that of its field, with a dot: `tag_read` is "tag.read".
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Request {
-    #[prost(oneof = "request::Operation", tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15")]
+    #[prost(
+        oneof = "request::Operation",
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 30, 31, 32, 33, 34, 35, 36"
+    )]
     pub operation: ::core::option::Option<request::Operation>,
 }
 /// Nested message and enum types in `Request`.
@@ -507,6 +680,20 @@ pub mod request {
         SignalSend(super::SignalSend),
         #[prost(message, tag = "15")]
         CardFormat(super::CardFormat),
+        #[prost(message, tag = "30")]
+        SubghzListen(super::SubghzListen),
+        #[prost(message, tag = "31")]
+        SubghzFacts(super::SubghzFacts),
+        #[prost(message, tag = "32")]
+        SubghzSave(super::SubghzSave),
+        #[prost(message, tag = "33")]
+        SubghzEdit(super::SubghzEdit),
+        #[prost(message, tag = "34")]
+        SubghzRecord(super::SubghzRecord),
+        #[prost(message, tag = "35")]
+        SubghzDecode(super::SubghzDecode),
+        #[prost(message, tag = "36")]
+        SubghzFrequencies(super::SubghzFrequencies),
     }
 }
 /// An answer has the name and the number of its request. A request that starts a job is answered with `job`.
@@ -837,7 +1024,7 @@ pub struct Job {
 pub mod job {
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Found {
-        #[prost(oneof = "found::Result", tags = "13, 14, 15")]
+        #[prost(oneof = "found::Result", tags = "13, 14, 15, 30, 31, 32, 33, 34, 35, 36")]
         pub result: ::core::option::Option<found::Result>,
     }
     /// Nested message and enum types in `Found`.
@@ -850,6 +1037,20 @@ pub mod job {
             SignalSend(super::super::SignalSendResult),
             #[prost(message, tag = "15")]
             CardFormat(super::super::CardFormatResult),
+            #[prost(message, tag = "30")]
+            SubghzListen(super::super::SubghzListenResult),
+            #[prost(message, tag = "31")]
+            SubghzFacts(super::super::SubghzFactsResult),
+            #[prost(message, tag = "32")]
+            SubghzSave(super::super::SubghzSaveResult),
+            #[prost(message, tag = "33")]
+            SubghzEdit(super::super::SubghzEditResult),
+            #[prost(message, tag = "34")]
+            SubghzRecord(super::super::SubghzRecordResult),
+            #[prost(message, tag = "35")]
+            SubghzDecode(super::super::SubghzDecodeResult),
+            #[prost(message, tag = "36")]
+            SubghzFrequencies(super::super::SubghzFrequenciesResult),
         }
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]

@@ -29,7 +29,6 @@ const NOW: Both = Both("Now", "Agora");
 const MOVES: Both = Both("Moves", "Anda");
 const AS_USUAL: Both = Both("As usual", "Normal");
 const HOW_IT_MOVES: Both = Both("How it moves", "Como ele anda");
-const CHANGING: Both = Both("Saving", "Salvando");
 
 /// A row of what can be done with one.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -248,7 +247,7 @@ impl Subghz {
         let name = Name(title.as_str());
         let Some(opened) = self.facts() else {
             if let Screen::Changing(_) = self.screen() {
-                return to.view("counter.saving", &View::new(name, Content::Loading(sight.say(CHANGING))));
+                return to.view("counter.saving", &View::new(name, Content::Loading(sight.say(words::SAVING))));
             }
             return to.view("opening", &View::new(name, Content::Loading(sight.say(words::OPENING))));
         };

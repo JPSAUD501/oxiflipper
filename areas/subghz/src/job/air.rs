@@ -174,6 +174,9 @@ pub async fn listen(
                 let moment = moment(how, frequency, there.strength(), clock);
                 match keep(&code, &moment, how.repeats, how.when_full, held, tell).await {
                     None => return Ok(()),
+                    Some((at, _)) if how.ends_with_first => {
+                        return card::open(&What::Heard(at), files, cipher, held, tell).await;
+                    }
                     Some((at, false)) if how.saves_all => autosave(at, files, held).await?,
                     Some(_) => {}
                 }
@@ -247,7 +250,10 @@ async fn read_hops(files: &mut Files<'_>, into: &mut [u32; HOPS]) -> usize {
 }
 
 /// A recording on its way to the card.
-struct Draft {
+struct Draft<'p> {
+    path: &'p str,
+    /// How long it goes on, when nobody is there to stop it.
+    seconds: Option<u32>,
     file: File,
     size: u64,
     /// What did not go to the card yet.
@@ -258,21 +264,28 @@ struct Draft {
     length: u64,
 }
 
-impl Draft {
-    async fn begin(setting: &Setting, files: &mut Files<'_>) -> Result<Self, Trouble> {
-        let path = place(crate::DRAFT)?;
+impl<'p> Draft<'p> {
+    async fn begin(
+        path: &'p str,
+        seconds: Option<u32>,
+        setting: &Setting,
+        files: &mut Files<'_>,
+    ) -> Result<Self, Trouble> {
         // One that nobody gave a name is not lost.
-        if let Ok(old) = files.stat(path).await {
+        if path == crate::DRAFT
+            && let Ok(old) = files.stat(place(path)?).await
+        {
             files.make_folder(AUTOSAVE.itself()).await.or_else(|error| match error {
                 Error::Exists => Ok(()),
                 error => Err(error),
             })?;
             let name = card::free(files, AUTOSAVE, card::moment(old.modified).as_str()).await?;
-            files.rename(path, AUTOSAVE.path(card::file_of(name.as_str()).as_str())?).await?;
+            files.rename(place(path)?, AUTOSAVE.path(card::file_of(name.as_str()).as_str())?).await?;
         }
-        let file = files.create(path).await?;
+        let new = card::is_free(path, files).await?;
+        let file = files.create(new).await?;
         let recorder = Recorder::default();
-        let mut draft = Self { file, size: 0, text: [0; 512], filled: 0, recorder, length: 0 };
+        let mut draft = Self { path, seconds, file, size: 0, text: [0; 512], filled: 0, recorder, length: 0 };
         let radio = Tuned { frequency: setting.frequency, preset: setting.modulation.preset(), position: None };
         let mut writer = Writer::new(radio.recording_lines());
         loop {
@@ -325,15 +338,18 @@ impl Draft {
         let text = self.recorder.finish();
         self.write(&text, files).await?;
         if self.recorder.count() == 0 {
-            return files.delete(place(crate::DRAFT)?).await;
+            return files.delete(place(self.path)?).await;
         }
         self.flush(files).await
     }
 }
 
-/// Records until it is stopped. What came until then is whole.
+/// Records until it is stopped, or for so many seconds. What came until then is whole.
+#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send`")]
 pub async fn record(
     how: &Recording,
+    path: &str,
+    seconds: Option<u32>,
     files: &mut Files<'_>,
     clock: &dyn Clock,
     radio: &mut dyn Radio,
@@ -344,7 +360,7 @@ pub async fn record(
     if tune(radio, &how.setting, how.setting.frequency)? == Used::Outside {
         tell.fact(Found::IsOutside).await;
     }
-    let Ok(draft) = stop.race(|| Draft::begin(&how.setting, files)).await else { return Ok(()) };
+    let Ok(draft) = stop.race(|| Draft::begin(path, seconds, &how.setting, files)).await else { return Ok(()) };
     let mut draft = draft?;
     let recorded = stop.race(|| fill(&mut draft, how, files, clock, radio, held, tell)).await;
     let ended = draft.end(files).await;
@@ -353,7 +369,7 @@ pub async fn record(
 }
 
 async fn fill(
-    draft: &mut Draft,
+    draft: &mut Draft<'_>,
     how: &Recording,
     files: &mut Files<'_>,
     clock: &dyn Clock,
@@ -365,6 +381,7 @@ async fn fill(
     let mut there = There::new(radio, clock);
     let mut gate = Gate::new(how.above);
     let mut is_open = false;
+    let began = clock.now();
     loop {
         let code = match there.news().await {
             News::Pulses(count) => {
@@ -394,6 +411,13 @@ async fn fill(
                     draft.write(&text, files).await?;
                 }
                 tell.fact(Found::Louder { strength, tenths: draft.tenths() }).await;
+                if let Some(seconds) = draft.seconds {
+                    let (gone, all) = (clock.now().saturating_sub(began), u64::from(seconds) * 1_000);
+                    if gone >= all {
+                        return Ok(());
+                    }
+                    tell.progress(gone as u32, all as u32);
+                }
                 None
             }
         };
@@ -455,7 +479,9 @@ pub async fn go_through(
 /// Finds the remotes that are in a recording.
 pub async fn decode(
     what: &What,
+    opens: Option<u8>,
     files: &mut Files<'_>,
+    cipher: &mut dyn Cipher,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
@@ -475,16 +501,40 @@ pub async fn decode(
     };
     let mut hearing = Hearing::new(Selection::ALL);
     let mut is_full = false;
+    let mut news = Numbered { next: 0, wanted: opens, at: None };
     let end = go_through(files, &mut file, from, tell, async |pulse, at| {
         let Some(code) = hearing.hear(pulse, at / 1_000) else { return ControlFlow::Continue(()) };
-        is_full = keep(&code, &moment, Repeats::OneRow, WhenFull::Stop, held, tell).await.is_none();
+        let kept = keep(&code, &moment, Repeats::OneRow, WhenFull::Stop, held, tell).await;
+        is_full = kept.is_none();
+        news.count(kept);
         if is_full { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
     })
     .await?;
     if let Some(code) = hearing.silence(end / 1_000).filter(|_| !is_full) {
-        keep(&code, &moment, Repeats::OneRow, WhenFull::Stop, held, tell).await;
+        news.count(keep(&code, &moment, Repeats::OneRow, WhenFull::Stop, held, tell).await);
     }
-    Ok(())
+    match news.at {
+        Some(at) => card::open(&What::Heard(at), files, cipher, held, tell).await,
+        None => Ok(()),
+    }
+}
+
+/// Counts the remotes in the order in which they came, to find the one that somebody wants.
+struct Numbered {
+    next: u8,
+    wanted: Option<u8>,
+    at: Option<u8>,
+}
+
+impl Numbered {
+    fn count(&mut self, kept: Option<(u8, bool)>) {
+        if let Some((at, false)) = kept {
+            if self.wanted == Some(self.next) {
+                self.at = Some(at);
+            }
+            self.next = self.next.saturating_add(1);
+        }
+    }
 }
 
 /// All that is known before the first pulse goes out.

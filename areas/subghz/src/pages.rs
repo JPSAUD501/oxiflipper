@@ -40,7 +40,6 @@ const MINE: Both = Both("Mine", "Minhas");
 const FOR_HOPPING: Both = Both("For hopping", "Para varrer");
 const OURS_TOO: Both = Both("Ours too", "De fábrica");
 const NONE: Both = Both("None", "Nenhuma");
-const SAVING: Both = Both("Saving", "Salvando");
 
 /// The rows of the options of listening.
 #[derive(Clone, Copy)]
@@ -139,8 +138,8 @@ fn between(band: &Band, sight: &Sight<'_, Options>) -> Text<64> {
 
 impl Subghz {
     fn mine(&self) -> impl Iterator<Item = u32> + Clone + use<> {
-        let mine = self.lists.unwrap_or(Lists::NONE).mine;
-        mine.into_iter().take_while(|hertz| *hertz != 0)
+        let lists = self.lists.unwrap_or(Lists::NONE);
+        (0..Lists::MOST).map_while(move |at| lists.of(List::Mine).nth(at))
     }
 
     pub(crate) fn frequencies(&self, of: For) -> impl Iterator<Item = Pick> + use<> {
@@ -425,7 +424,9 @@ impl Subghz {
                 let view = View::new(Name(name.as_str()), Content::Message(message));
                 to.view("lists.removed", &View { action, ..view });
             }
-            _ => to.view("lists.saving", &View::new(sight.say(FREQUENCIES), Content::Loading(sight.say(SAVING)))),
+            _ => {
+                to.view("lists.saving", &View::new(sight.say(FREQUENCIES), Content::Loading(sight.say(words::SAVING))))
+            }
         }
     }
 

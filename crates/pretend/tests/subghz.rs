@@ -7,8 +7,8 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_subghz::{
-    Found, Hearing, Held, How, Listening, Modulation, Recording, Repeats, Sending, Setting, Tools, What, WhenFull,
-    Which, Work, work,
+    Found, Hearing, Held, How, Kind, Listening, Modulation, Opened, Recording, Repeats, Sending, Setting, Tools, What,
+    WhenFull, Which, Work, work,
 };
 use oxiflipper_design::Line;
 use oxiflipper_ports::{self as ports, Antenna, Barred, Desk, Files, Limits, Slot, serve};
@@ -23,7 +23,7 @@ use oxiflipper_ui::Language;
 
 const SETTING: Setting =
     Setting { frequency: 433_420_000, modulation: Modulation::Am650, antenna: Antenna::Inside, has_sound: false };
-const LISTEN: Work = Work::Listen(Listening {
+const LISTENING: Listening = Listening {
     setting: SETTING,
     hop: None,
     selection: Selection::ALL,
@@ -31,8 +31,11 @@ const LISTEN: Work = Work::Listen(Listening {
     repeats: Repeats::OneRow,
     when_full: WhenFull::Stop,
     saves_all: false,
-});
-const RECORD: Work = Work::Record(Recording { setting: SETTING, above: None });
+    ends_with_first: false,
+};
+const LISTEN: Work = Work::Listen(LISTENING);
+const RECORDING: Recording = Recording { setting: SETTING, above: None };
+const RECORD: Work = Work::Record(RECORDING);
 
 struct Permit;
 impl ports::Permit for Permit {}
@@ -269,4 +272,42 @@ fn a_recording_is_whole_when_it_is_stopped_and_none_is_lost_to_the_next() {
     assert_eq!(stage.does(save(What::Draft, "Bell")), (Ok(()), vec![]));
     assert_eq!(room.device.card.file("subghz/.draft.sub"), None);
     assert!(room.device.card.file("subghz/Bell.sub").is_some());
+}
+
+/// The code of what was opened, which is the last thing that a work says.
+#[track_caller]
+fn opened(found: &[Found]) -> &Code {
+    match found.last() {
+        Some(Found::Opened(Opened { kind: Kind::Code { code, .. }, .. })) => code,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_program_gets_the_whole_of_what_it_asked_for_and_never_writes_over_a_file() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    stage.start(Work::Listen(Listening { ends_with_first: true, ..LISTENING }));
+    stage.give(&pressed(&remote(7)));
+    let (result, found) = stage.end();
+    assert_eq!((result, counter_of(opened(&found))), (Ok(()), Some(7)));
+
+    let path = Line::of("/ext/subghz/Two.sub");
+    let record = Work::RecordTo { how: RECORDING, path: path.clone(), seconds: 3 };
+    stage.start(record.clone());
+    stage.give(&pressed(&remote(1)));
+    let other = Remote { serial: 0x65_4321, button: 1, counter: Some(9) };
+    let other = New { protocol: Protocol::CameAtomo, bits: 62, remote: other, seed: None };
+    stage.give(&pressed(&other.code(&Secret::None).expect("it needs no key")));
+    let (result, _) = stage.end();
+    assert_eq!(result, Ok(()), "it is over by itself");
+    let first = stage.file("subghz/Two.sub");
+    assert_eq!(stage.does(record).0, Err(ProblemCode::Exists));
+    assert_eq!(stage.file("subghz/Two.sub"), first);
+
+    let decode = |which| Work::Decode { what: What::File(path.clone()), opens: Some(which) };
+    let (_, found) = stage.does(decode(1));
+    assert_eq!(counter_of(opened(&found)), Some(9));
+    let (result, found) = stage.does(decode(2));
+    assert!(result.is_ok() && !found.iter().any(|found| matches!(found, Found::Opened(_))), "there are only two");
 }

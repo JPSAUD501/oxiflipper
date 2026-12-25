@@ -15,6 +15,7 @@ import "oxi_card.proto";
 import "oxi_options.proto";
 import "oxi_screen.proto";
 import "oxi_signal.proto";
+import "oxi_subghz.proto";
 import "oxi_tag.proto";
 
 message Message {
@@ -45,6 +46,14 @@ message Request {
     TagRead tag_read = 13;
     SignalSend signal_send = 14;
     CardFormat card_format = 15;
+
+    SubghzListen subghz_listen = 30;
+    SubghzFacts subghz_facts = 31;
+    SubghzSave subghz_save = 32;
+    SubghzEdit subghz_edit = 33;
+    SubghzRecord subghz_record = 34;
+    SubghzDecode subghz_decode = 35;
+    SubghzFrequencies subghz_frequencies = 36;
   }
 }
 
@@ -213,6 +222,14 @@ message Job {
       TagReadResult tag_read = 13;
       SignalSendResult signal_send = 14;
       CardFormatResult card_format = 15;
+
+      SubghzListenResult subghz_listen = 30;
+      SubghzFactsResult subghz_facts = 31;
+      SubghzSaveResult subghz_save = 32;
+      SubghzEditResult subghz_edit = 33;
+      SubghzRecordResult subghz_record = 34;
+      SubghzDecodeResult subghz_decode = 35;
+      SubghzFrequenciesResult subghz_frequencies = 36;
     }
   }
 

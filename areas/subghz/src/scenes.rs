@@ -9,8 +9,8 @@ use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::{Code, Extra, New, Owner, Pace, Preset, Protocol, Radio, Remote, Secret, Strength};
 
 use crate::{
-    About, Counter, Fault, For, Heard, Kind, List, ListEdit, Lists, Of, Opened, Options, Place, Problem, Screen, Sent,
-    Subghz, Typing, What, Why, Wrong, words,
+    About, Asked, Counter, Fault, For, Heard, Kind, List, ListEdit, Lists, Of, Opened, Options, Place, Problem, Screen,
+    Sent, Subghz, Typing, What, Why, Wrong, words,
 };
 
 const WHEN: Stamp = Stamp { year: 2026, month: 12, day: 25, hour: 14, minute: 30, second: 4 };
@@ -119,8 +119,12 @@ fn did_not_open(wrong: Option<Wrong>, code: ProblemCode) -> Subghz {
 
 fn listed(mut area: Subghz) -> Subghz {
     let mut lists = Lists::NONE;
-    lists.mine[..3].copy_from_slice(&[433_075_000, 434_175_000, 868_300_000]);
-    lists.hopping[..4].copy_from_slice(&[315_000_000, 433_920_000, 433_920_000, 868_350_000]);
+    for frequency in [433_075_000, 434_175_000, 868_300_000] {
+        lists.add(List::Mine, frequency);
+    }
+    for frequency in [315_000_000, 433_920_000, 433_920_000, 868_350_000] {
+        lists.add(List::Hopping, frequency);
+    }
     area.lists = Some(lists);
     area
 }
@@ -189,7 +193,19 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("", tape(Screen::Gate));
     give("after", done(tape(Screen::Gate)));
     give("", rolls(Screen::Buttons));
-    give("", file(Screen::Done));
+    give("", file(Screen::Done(Asked::Send { times: 1 })));
+
+    let asked = |asked| file(Screen::Asked(asked));
+    give("listen", asked(Asked::Listen));
+    let mut half = asked(Asked::Record { seconds: 10 });
+    half.samples.percent = 40;
+    give("record", half);
+    give("open", asked(Asked::Facts));
+    give("save", asked(Asked::Save));
+    give("listen", file(Screen::Done(Asked::Listen)));
+    give("record", file(Screen::Done(Asked::Record { seconds: 10 })));
+    give("open", file(Screen::Done(Asked::Facts)));
+    give("save", file(Screen::Done(Asked::Save)));
 
     give("", file(Screen::Details(About::File)));
     give("rolling", rolls(Screen::Details(About::File)));

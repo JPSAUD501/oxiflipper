@@ -1314,6 +1314,13 @@ impl<const SESSIONS: usize> State<SESSIONS> {
             | Request::ScreenPress(_)
             | Request::TagRead(_)
             | Request::SignalSend(_)
+            | Request::SubghzListen(_)
+            | Request::SubghzFacts(_)
+            | Request::SubghzSave(_)
+            | Request::SubghzEdit(_)
+            | Request::SubghzRecord(_)
+            | Request::SubghzDecode(_)
+            | Request::SubghzFrequencies(_)
             | Request::CardFormat(_) => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);

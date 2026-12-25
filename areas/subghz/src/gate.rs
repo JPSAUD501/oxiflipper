@@ -63,31 +63,18 @@ impl Subghz {
     }
 
     pub(crate) fn was_sent(&mut self, failure: Option<ProblemCode>) -> Step {
-        let is_asked = matches!(self.screen(), Screen::Asked { .. });
-        if failure.is_none() {
-            if is_asked {
-                self.way.replace(Screen::Done);
-                return Change::Opened.into();
-            }
+        let Some(code) = failure else {
             if let Sent::Now(_) = self.way.top().sent {
                 self.way.top_mut().sent = Sent::Done;
                 self.is_old = true;
             }
             return Change::Moved.into();
-        }
-        let code = failure.unwrap_or(ProblemCode::Failed);
-        if !is_asked {
-            self.way.top_mut().sent = Sent::Nothing;
-        }
+        };
+        self.way.top_mut().sent = Sent::Nothing;
         if let Some(Why::Barred(_)) = self.why {
-            if is_asked {
-                self.way.replace(Screen::Refused);
-                return Change::Opened.into();
-            }
             return self.go(Screen::Refused);
         }
-        let problem = Problem::sending(self.why.as_ref(), code);
-        if is_asked { self.fail_instead(problem) } else { self.fail(problem) }
+        self.fail(Problem::sending(self.why.as_ref(), code))
     }
 
     pub(crate) fn show_gate(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
@@ -95,25 +82,6 @@ impl Subghz {
         let name = Name(title.as_str());
         let sent = self.way.top().sent;
         match self.screen() {
-            Screen::Asked { .. } => {
-                let message = Message {
-                    picture: Picture::Emitting(Icon::Radio),
-                    heading: sight.say(words::SENDING),
-                    body: "",
-                    progress: None,
-                };
-                let back = Some(sight.say(common::STOP));
-                to.view("sending", &View { back, ..View::new(name, Content::Message(message)) });
-            }
-            Screen::Done => {
-                let message = Message {
-                    picture: Picture::Icon(Icon::Check),
-                    heading: sight.say(words::SENT),
-                    body: "",
-                    progress: None,
-                };
-                to.view("sent", &View::new(name, Content::Message(message)));
-            }
             _ if self.facts().is_none() && sent == Sent::Nothing => {
                 to.view("opening", &View::new(name, Content::Loading(sight.say(words::OPENING))));
             }

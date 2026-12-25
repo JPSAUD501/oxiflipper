@@ -158,7 +158,14 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
             Area::Screen
         }
         Request::TagRead(_) => Area::Tags,
-        Request::SignalSend(_) => Area::Signals,
+        Request::SignalSend(_)
+        | Request::SubghzListen(_)
+        | Request::SubghzFacts(_)
+        | Request::SubghzSave(_)
+        | Request::SubghzEdit(_)
+        | Request::SubghzRecord(_)
+        | Request::SubghzDecode(_)
+        | Request::SubghzFrequencies(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
     };
     let operation = request.operation()?;
