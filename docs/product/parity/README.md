@@ -23,7 +23,7 @@ scripts/reference.sh && scripts/ledger.py missing   # what upstream's source has
 | `owner` | Who closes it, one of the [owners](#owners) |
 | `pointer` | Only where the class asks for one: what of ours answers the line |
 | `state` | `open`, `built`, `done` or `dropped` |
-| `evidence` | How we know, once it is closed |
+| `evidence` | How we know |
 | `better` | What upstream does badly there, and what we did about it |
 
 ## Classes
@@ -44,6 +44,7 @@ A line that is not `person` or `asset` asks for less, so its class is given twic
 ## Closing a line
 
 - **`built`** has evidence from a computer, and **`done`** has a device too.
+- **`open`** may have evidence as well: what a computer already proves. It stays open for what that does not cover, such as the screen, the driver or the second reading of its class.
 - **Evidence** is a path in this repository, with `#name` for one test in a file. The ledger is not evidence of itself, and ours against ours is not evidence. When there was nothing outside to compare with, `only from our reading` stands beside the path, never in its place, and the line is among the first to try on a device.
 - **The second reading** of a class is `class: <who gave the same one, and when>`.
 - **A line for a person** also names the operation that does the same for a paired agent, as `agent: <operation>`. When seeing it is all there is to do, that is `agent: screen`.
@@ -74,7 +75,7 @@ Once, by these rules, in this order. A later one wins. Mixed groups were read li
 5. In scripts, the modules and functions that a script calls are `person`. How a module is written in C, with its checks of arguments, is `developer`. The kit on npm and its types are `client`.
 6. Tests, recorded signals, build targets, debuggers and the scripts of upstream's repository are `workshop`. Examples and guides are `document`.
 7. A protocol that upstream has in its source and turned off is `absent`, and names the external app that brings it. So is what upstream has a place for and does not do.
-8. When in doubt, `person`. The functions that a script reaches by address, in `ffi`, are there for this reason.
+8. When in doubt, `person`.
 
 ## What `missing` can and cannot find
 
