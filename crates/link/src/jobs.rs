@@ -10,7 +10,13 @@ use oxiflipper_protocol::{
     oxi::{Effect, Job as Message, JobFound, JobState, LARGEST_FOUND, Operation, ProblemCode},
 };
 
-use crate::{Actor, SessionId, history::actor, pairings::Paired, problem};
+use crate::{
+    Actor, SessionId,
+    history::actor,
+    pairings::Paired,
+    problem,
+    stops::{Place, Stops},
+};
 
 /// How many are kept, with the one that runs. An agent asks for the result after the job ended.
 const MOST: usize = 4;
@@ -83,8 +89,15 @@ impl Job {
         self.state == JobState::Running && self.effect != Effect::Critical
     }
 
-    /// Without what it found, as an event has it.
-    pub fn as_event(&self) -> Message<'_> {
+    /// Without what it found, as an event has it. Why it ended can be about its program alone, so the reader counts.
+    pub fn as_event(&self, reader: Place, stops: &Stops, now: u64) -> Message<'_> {
+        let is_own = self.by.as_ref().is_some_and(|by| by.place() == reader);
+        let why = match self.code {
+            code if is_own => stops.explain(code, reader, now),
+            ProblemCode::StoppedByPerson => problem(ProblemCode::OtherStopped),
+            ProblemCode::NotPaired => problem(ProblemCode::OtherNotPaired),
+            code => problem(code),
+        };
         Message {
             job: self.number,
             operation: self.operation,
@@ -92,13 +105,13 @@ impl Job {
             state: self.state,
             done: self.done,
             total: self.total,
-            problem: (self.code != ProblemCode::None).then(|| problem(self.code)),
+            problem: (self.code != ProblemCode::None).then_some(why),
             found: Kept::default(),
         }
     }
 
-    pub fn as_message(&self) -> Message<'_> {
-        Message { found: Kept(&self.found[..self.found_length]), ..self.as_event() }
+    pub fn as_message(&self, reader: Place, stops: &Stops, now: u64) -> Message<'_> {
+        Message { found: Kept(&self.found[..self.found_length]), ..self.as_event(reader, stops, now) }
     }
 }
 
@@ -128,8 +141,9 @@ impl Jobs {
         self.iter().find(|job| job.runs())
     }
 
-    pub fn running_mut(&mut self) -> Option<&mut Job> {
-        self.kept.iter_mut().flatten().find(|job| job.runs())
+    /// The programs that they are of.
+    pub fn owners(&mut self) -> impl Iterator<Item = &mut Actor> {
+        self.kept.iter_mut().flatten().filter_map(|job| job.by.as_mut())
     }
 
     /// Starts one for a program, when none runs. It takes the place of the oldest that is kept, whose last event is given
@@ -158,7 +172,7 @@ impl Jobs {
 
     /// A pairing is gone, and its place is free for another.
     pub fn forget(&mut self, paired: Paired) {
-        for by in self.kept.iter_mut().flatten().filter_map(|job| job.by.as_mut()) {
+        for by in self.owners() {
             by.paired.take_if(|own| *own == paired);
         }
     }

@@ -2143,6 +2143,8 @@ pub mod oxi {
         pub retry: ProblemRetry,
         /// The job that is in the way.
         pub job: u32,
+        /// For how much longer the device refuses this program, when that is only for a time. That it is over does not mean that the person agrees.
+        pub again_after_ms: u32,
     }
 
     impl Write for Problem {
@@ -2150,6 +2152,7 @@ pub mod oxi {
             to.number(1, self.code as u64);
             to.number(2, self.retry as u64);
             to.number(3, u64::from(self.job));
+            to.number(4, u64::from(self.again_after_ms));
         }
     }
 
@@ -2182,11 +2185,11 @@ pub mod oxi {
         Full = 11,
         /// A program asked the job to stop.
         Stopped = 12,
-        /// The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device.
+        /// The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again, and no other way either, until the person says so. `again_after_ms` is how long the device refuses.
         StoppedByPerson = 13,
         /// It took longer than it may.
         TooLong = 14,
-        /// The connection ended while it was sending.
+        /// The connection of its program ended while it was sending.
         LinkLost = 15,
         /// It is not allowed where the device is.
         Region = 16,
@@ -2194,6 +2197,10 @@ pub mod oxi {
         Failed = 17,
         /// There is something with that name already.
         Exists = 18,
+        /// The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This program was not stopped.
+        OtherStopped = 19,
+        /// This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program.
+        OtherNotPaired = 20,
     }
 
     impl TryFrom<Value<'_>> for ProblemCode {
@@ -2220,6 +2227,8 @@ pub mod oxi {
                 16 => Self::Region,
                 17 => Self::Failed,
                 18 => Self::Exists,
+                19 => Self::OtherStopped,
+                20 => Self::OtherNotPaired,
                 _ => return Err(Broken::Value),
             })
         }
@@ -2375,8 +2384,6 @@ pub mod oxi {
         pub is_locked: bool,
         /// The job that runs, or 0. It is 0 also when `has_card` does not say it.
         pub job: u32,
-        /// The person stopped this program with Back. It can only read until they let it go on, on the device.
-        pub is_stopped: bool,
     }
 
     impl Write for StatusResult<'_> {
@@ -2389,7 +2396,6 @@ pub mod oxi {
             to.number(6, u64::from(self.has_card));
             to.number(7, u64::from(self.is_locked));
             to.number(8, u64::from(self.job));
-            to.number(9, u64::from(self.is_stopped));
         }
     }
 
@@ -2497,6 +2503,7 @@ pub mod oxi {
         Job(Job<'a>),
         Lock(EventLockChanged),
         Card(EventCardChanged),
+        Stopped(EventStopped),
     }
 
     impl Write for EventWhat<'_> {
@@ -2507,6 +2514,7 @@ pub mod oxi {
                 Self::Job(message) => (5, message),
                 Self::Lock(message) => (6, message),
                 Self::Card(message) => (7, message),
+                Self::Stopped(message) => (8, message),
             };
             to.message(number, message);
         }
@@ -2647,6 +2655,18 @@ pub mod oxi {
         }
     }
 
+    /// The person pressed Back to stop this program, as `Problem.STOPPED_BY_PERSON` says. No other program hears it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EventStopped {
+        pub again_after_ms: u32,
+    }
+
+    impl Write for EventStopped {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.again_after_ms));
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct HistoryReadResultEntry<'a> {
         pub number: u32,
@@ -2658,7 +2678,7 @@ pub mod oxi {
         pub target: &'a str,
         /// How often it was done in a row.
         pub times: u32,
-        /// NONE when it worked.
+        /// NONE when it worked. What it says is about the program in `by`.
         pub problem: ProblemCode,
     }
 

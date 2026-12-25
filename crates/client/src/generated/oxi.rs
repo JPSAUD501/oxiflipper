@@ -539,6 +539,10 @@ pub struct Problem {
     /// The job that is in the way.
     #[prost(uint32, tag = "3")]
     pub job: u32,
+    /// For how much longer the device refuses this program, when that is only for a time. That it is over does not mean that
+    /// the person agrees.
+    #[prost(uint32, tag = "4")]
+    pub again_after_ms: u32,
 }
 /// Nested message and enum types in `Problem`.
 pub mod problem {
@@ -571,11 +575,12 @@ pub mod problem {
         Full = 11,
         /// A program asked the job to stop.
         Stopped = 12,
-        /// The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device.
+        /// The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again,
+        /// and no other way either, until the person says so. `again_after_ms` is how long the device refuses.
         StoppedByPerson = 13,
         /// It took longer than it may.
         TooLong = 14,
-        /// The connection ended while it was sending.
+        /// The connection of its program ended while it was sending.
         LinkLost = 15,
         /// It is not allowed where the device is.
         Region = 16,
@@ -583,6 +588,11 @@ pub mod problem {
         Failed = 17,
         /// There is something with that name already.
         Exists = 18,
+        /// The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This
+        /// program was not stopped.
+        OtherStopped = 19,
+        /// This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program.
+        OtherNotPaired = 20,
     }
     impl Code {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -610,6 +620,8 @@ pub mod problem {
                 Self::Region => "REGION",
                 Self::Failed => "FAILED",
                 Self::Exists => "EXISTS",
+                Self::OtherStopped => "OTHER_STOPPED",
+                Self::OtherNotPaired => "OTHER_NOT_PAIRED",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -634,6 +646,8 @@ pub mod problem {
                 "REGION" => Some(Self::Region),
                 "FAILED" => Some(Self::Failed),
                 "EXISTS" => Some(Self::Exists),
+                "OTHER_STOPPED" => Some(Self::OtherStopped),
+                "OTHER_NOT_PAIRED" => Some(Self::OtherNotPaired),
                 _ => None,
             }
         }
@@ -784,9 +798,6 @@ pub struct StatusResult {
     /// The job that runs, or 0. It is 0 also when `has_card` does not say it.
     #[prost(uint32, tag = "8")]
     pub job: u32,
-    /// The person stopped this program with Back. It can only read until they let it go on, on the device.
-    #[prost(bool, tag = "9")]
-    pub is_stopped: bool,
 }
 /// Work that goes on after its answer. One runs at a time.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -890,7 +901,7 @@ pub struct Event {
     /// There was more before this one, and it is gone. Read the state again.
     #[prost(bool, tag = "3")]
     pub is_after_loss: bool,
-    #[prost(oneof = "event::What", tags = "4, 5, 6, 7")]
+    #[prost(oneof = "event::What", tags = "4, 5, 6, 7, 8")]
     pub what: ::core::option::Option<event::What>,
 }
 /// Nested message and enum types in `Event`.
@@ -910,6 +921,12 @@ pub mod event {
         #[prost(bool, tag = "1")]
         pub has_card: bool,
     }
+    /// The person pressed Back to stop this program, as `Problem.STOPPED_BY_PERSON` says. No other program hears it.
+    #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+    pub struct Stopped {
+        #[prost(uint32, tag = "1")]
+        pub again_after_ms: u32,
+    }
     #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum What {
         #[prost(message, tag = "4")]
@@ -920,6 +937,8 @@ pub mod event {
         Lock(LockChanged),
         #[prost(message, tag = "7")]
         Card(CardChanged),
+        #[prost(message, tag = "8")]
+        Stopped(Stopped),
     }
 }
 /// Sends each event as it happens, from the one after a number.
@@ -975,7 +994,7 @@ pub mod history_read_result {
         /// How often it was done in a row.
         #[prost(uint32, tag = "6")]
         pub times: u32,
-        /// NONE when it worked.
+        /// NONE when it worked. What it says is about the program in `by`.
         #[prost(enumeration = "super::problem::Code", tag = "7")]
         pub problem: i32,
     }

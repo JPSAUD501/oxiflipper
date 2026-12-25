@@ -2,8 +2,6 @@
 
 //! What an operation gives, for a person to read. It follows the shape of the JSON, so that it needs no code for each one.
 
-use std::fmt::Display;
-
 use serde_json::{Map, Value};
 
 /// How `oxi.Problem.Code` says that all went well.
@@ -29,10 +27,15 @@ pub fn value(said: &Value) -> String {
 pub fn job(job: &Value) -> String {
     let (number, operation) = (&job["job"], job["operation"].as_str().unwrap_or_default());
     let state = job["state"].as_str().unwrap_or_default().to_lowercase();
-    let mut said = format!("Job {number}, {operation}: {state}");
-    if let Some(code) = job["problem"]["code"].as_str().filter(|code| *code != NO_PROBLEM) {
-        let why = oxiflipper_client::PROBLEMS.iter().find(|(known, _)| *known == code).map(|(_, why)| *why);
-        said += &format!(". {}", why.unwrap_or(code));
+    let by =
+        Some(one(&job["by"]["program"])).filter(|by| !by.is_empty()).map_or(String::new(), |by| format!(" by {by}"));
+    let mut said = format!("Job {number}, {operation}{by}: {state}");
+    let (done, total) = (number_of(&job["done"]), number_of(&job["total"]));
+    if (done, total) != (0, 0) {
+        said += &format!(", {}", progress(done, total));
+    }
+    if let Some(why) = why(&job["problem"]) {
+        said += &format!(". {why}");
     }
     if let Some(found) = job["found"].as_object().and_then(|found| found.values().next()) {
         said += &format!("\n{}", value(found));
@@ -40,7 +43,23 @@ pub fn job(job: &Value) -> String {
     said
 }
 
-pub fn progress(done: impl Display + PartialEq, total: u32) -> String {
+/// The words for a problem, when there is one.
+pub fn why(problem: &Value) -> Option<String> {
+    let code = problem["code"].as_str().filter(|code| *code != NO_PROBLEM)?;
+    let said = oxiflipper_client::said(code, number_of(&problem["again_after_ms"]));
+    Some(said.map_or_else(|| code.into(), Into::into))
+}
+
+/// The words for an event that says that Back stopped this program.
+pub fn stopped(event: &Value) -> String {
+    oxiflipper_client::said("STOPPED_BY_PERSON", number_of(&event["again_after_ms"])).unwrap_or_default().into()
+}
+
+fn number_of(value: &Value) -> u32 {
+    value.as_u64().and_then(|number| u32::try_from(number).ok()).unwrap_or(0)
+}
+
+pub fn progress(done: u32, total: u32) -> String {
     if total == 0 { done.to_string() } else { format!("{done} of {total}") }
 }
 
@@ -49,10 +68,8 @@ pub fn event(event: &Value) -> String {
     let lost = if event["is_after_loss"] == true { " (some before it are gone)" } else { "" };
     let what = fields.iter().find(|(_, value)| value.is_object());
     let what = match what {
-        Some((name, value)) if name == "job" => {
-            let total = value["total"].as_u64().and_then(|total| u32::try_from(total).ok());
-            format!("{}, {}", job(value), progress(&value["done"], total.unwrap_or(0)))
-        }
+        Some((name, value)) if name == "job" => job(value),
+        Some((name, value)) if name == "stopped" => stopped(value),
         Some((name, value)) => {
             let said = value.as_object().into_iter().flatten();
             let said: Vec<_> = said.map(|(field, value)| format!("{} {}", words(field), one(value))).collect();
