@@ -593,157 +593,159 @@ impl Rows<'_> {
         let sets = |words| Row::new(say(words), press(common::CHANGE).commits());
         let held = |words| Row::of(Action::hold(say(words)));
         let now = self.known.now;
-        let short = short_name(item).filter(|_| self.is_short);
-        let show = &mut |mut row: Row<'_>| {
-            if let Some(short) = short {
-                row.name = say(short).into();
-            }
-            match self.note {
-                Some(note) => show(row.detail(Detail::Text(say(note).into()))),
-                None => show(row),
-            }
-        };
-        match item {
-            Item::Open(Page::Language) => show(open(LANGUAGE).detail(Detail::Text(language.name().into()))),
-            Item::Open(Page::Name) => show(open(NAME).detail(Detail::Text(Name(self.name()).into()))),
+        // One row is made for all, and shown in one place, because a copy of both for each item takes 5 KB.
+        let text;
+        let row = match item {
+            Item::Open(Page::Language) => open(LANGUAGE).detail(Detail::Text(language.name().into())),
+            Item::Open(Page::Name) => open(NAME).detail(Detail::Text(Name(self.name()).into())),
             Item::Open(Page::Alarms) => {
                 let next = say::next_alarm(self.alarms, now);
-                let next = next.map(|alarm| say::time(alarm.hour(), alarm.minute(), &settings.clock));
-                let next = next.as_ref().map_or(say(NONE), Short::as_str);
-                show(open(Page::Alarms.title()).detail(Detail::Text(next.into())));
+                text =
+                    next.map_or(Short::of(say(NONE)), |alarm| say::time(alarm.hour(), alarm.minute(), &settings.clock));
+                open(Page::Alarms.title()).detail(Detail::Text(text.as_str().into()))
             }
             // Held upright its whole name has no room.
-            Item::Open(Page::Line) => show(open(Both("Status line", "Status")).detail(Detail::More)),
-            Item::Open(page) => show(open(page.title()).detail(Detail::More)),
-            Item::About => show(open(ABOUT).detail(Detail::More)),
-            Item::Area(_, words) => show(open(words).detail(Detail::More)),
-            Item::Set(name) | Item::Person(name) => self.show_setting(name, show),
-            Item::Favorite => {
-                show(change(Both("Favorite", "Favorito")).detail(Detail::Switch(self.is_favorite())));
+            Item::Open(Page::Line) => open(Both("Status line", "Status")).detail(Detail::More),
+            Item::Open(page) => open(page.title()).detail(Detail::More),
+            Item::About => open(ABOUT).detail(Detail::More),
+            Item::Area(_, words) => open(words).detail(Detail::More),
+            Item::Set(name) | Item::Person(name) => {
+                return self.show_setting(name, &mut |row| self.finish(item, row, show));
             }
-            Item::Language(one) => {
-                show(Row::new(one.name(), press(common::USE)).detail(Detail::Chosen(one == language)));
-            }
+            Item::Favorite => change(Both("Favorite", "Favorito")).detail(Detail::Switch(self.is_favorite())),
+            Item::Language(one) => Row::new(one.name(), press(common::USE)).detail(Detail::Chosen(one == language)),
             Item::Time => {
-                let time = now.map_or(Short::of(NOTHING), |now| say::time(now.hour, now.minute, &settings.clock));
-                show(open(TIME).detail(Detail::News(time.as_str().into())));
+                text = now.map_or(Short::of(NOTHING), |now| say::time(now.hour, now.minute, &settings.clock));
+                open(TIME).detail(Detail::News(text.as_str().into()))
             }
             Item::Date => {
-                let date = now.map_or(Short::of(NOTHING), |now| say::date(now, settings.clock.date));
-                show(open(Page::Date.title()).detail(Detail::News(date.as_str().into())));
+                text = now.map_or(Short::of(NOTHING), |now| say::date(now, settings.clock.date));
+                open(Page::Date.title()).detail(Detail::News(text.as_str().into()))
             }
-            Item::Save => show(does(SAVE)),
+            Item::Save => does(SAVE),
             Item::Day => {
-                let day = now.map_or(Short::of(NOTHING), |now| short!("{}", now.day));
-                show(sets(Both("Day", "Dia")).detail(Detail::Choice(day.as_str().into())));
+                text = now.map_or(Short::of(NOTHING), |now| short!("{}", now.day));
+                sets(Both("Day", "Dia")).detail(Detail::Choice(text.as_str().into()))
             }
             Item::Month => {
                 let month = now.map_or(NOTHING, |now| say(say::month(now.month)));
-                show(sets(Both("Month", "Mês")).detail(Detail::Choice(month.into())));
+                sets(Both("Month", "Mês")).detail(Detail::Choice(month.into()))
             }
             Item::Year => {
-                let year = now.map_or(Short::of(NOTHING), |now| short!("{}", now.year));
-                show(sets(Both("Year", "Ano")).detail(Detail::Choice(year.as_str().into())));
+                text = now.map_or(Short::of(NOTHING), |now| short!("{}", now.year));
+                sets(Both("Year", "Ano")).detail(Detail::Choice(text.as_str().into()))
             }
             Item::Weekday => {
                 let day = now.map_or(NOTHING, |now| say(say::DAYS[say::weekday(now)]));
-                show(Row::fact(say(Both("It is a", "Cai em")), day));
+                Row::fact(say(Both("It is a", "Cai em")), day)
             }
             Item::Alarm(at) => {
                 let Some(alarm) = self.alarms.get(at) else { return };
-                let time = say::time(alarm.hour(), alarm.minute(), &settings.clock);
+                text = say::time(alarm.hour(), alarm.minute(), &settings.clock);
                 let when = if alarm.is_on { say::repeats(alarm.days).0 } else { OFF };
-                show(Row::new(time.as_str(), press(common::OPEN)).detail(Detail::Text(say(when).into())));
+                Row::new(text.as_str(), press(common::OPEN)).detail(Detail::Text(say(when).into()))
             }
             // At the foot its whole name has no room.
-            Item::NewAlarm => show(Row::new(say(NEW_ALARM), press(Both("Create", "Criar")))),
+            Item::NewAlarm => Row::new(say(NEW_ALARM), press(Both("Create", "Criar"))),
             Item::AlarmTime | Item::AlarmOn | Item::Repeats => {
                 let Some(alarm) = self.alarms.get(self.alarm) else { return };
-                let time = say::time(alarm.hour(), alarm.minute(), &settings.clock);
-                show(match item {
-                    Item::AlarmTime => open(TIME).detail(Detail::Text(time.as_str().into())),
+                text = say::time(alarm.hour(), alarm.minute(), &settings.clock);
+                match item {
+                    Item::AlarmTime => open(TIME).detail(Detail::Text(text.as_str().into())),
                     Item::AlarmOn => change(Both("On", "Ligado")).detail(Detail::Switch(alarm.is_on)),
                     _ => open(REPEATS).detail(Detail::Choice(say(say::repeats(alarm.days).0).into())),
-                });
+                }
             }
-            Item::DeleteAlarm => show(does(DELETE)),
+            Item::DeleteAlarm => does(DELETE),
             Item::On(day) => {
                 let is_on = self.alarms.get(self.alarm).is_some_and(|alarm| alarm.days.has(day));
-                show(change(say::DAYS[day]).detail(Detail::Switch(is_on)));
+                change(say::DAYS[day]).detail(Detail::Switch(is_on))
             }
             Item::Charge => {
                 let power = self.known.power.flatten();
-                let charge = power.map_or(Short::of(NOTHING), |power| short!("{}%", power.percent));
-                show(open(CHARGE).detail(Detail::News(charge.as_str().into())));
+                text = power.map_or(Short::of(NOTHING), |power| short!("{}%", power.percent));
+                open(CHARGE).detail(Detail::News(text.as_str().into()))
             }
-            Item::Restart => show(held(Both("Restart", "Reiniciar"))),
-            Item::TurnOff => show(held(TURN_OFF)),
-            Item::NoCard => show(Row::fact(say(card::MISSING), say(Both("Put one in", "Coloque um")))),
-            Item::ReadingCard => show(Row::fact(say(Both("Reading", "Lendo")), "")),
+            Item::Restart => held(Both("Restart", "Reiniciar")),
+            Item::TurnOff => held(TURN_OFF),
+            Item::NoCard => Row::fact(say(card::MISSING), say(Both("Put one in", "Coloque um"))),
+            Item::ReadingCard => Row::fact(say(Both("Reading", "Lendo")), ""),
             Item::NotRead => {
                 let format = say(Both("Format it", "Formate"));
-                show(open(Both("Not read", "Não lido")).detail(Detail::Text(format.into())));
+                open(Both("Not read", "Não lido")).detail(Detail::Text(format.into()))
             }
-            Item::UseCard => show(Row::of(press(USE_IT).commits())),
+            Item::UseCard => Row::of(press(USE_IT).commits()),
             Item::FreeSpace => {
-                let free = match &self.known.card {
+                text = match &self.known.card {
                     Some(CardIs::InUse(card)) => say::size(card.free_kilobytes, language),
                     _ => Short::of(NOTHING),
                 };
-                show(open(Both("Free space", "Espaço livre")).detail(Detail::News(free.as_str().into())));
+                open(Both("Free space", "Espaço livre")).detail(Detail::News(text.as_str().into()))
             }
-            Item::TakeOut => show(Row::of(press(Both("Take it out", "Retirar")).commits())),
+            Item::TakeOut => Row::of(press(Both("Take it out", "Retirar")).commits()),
             // It writes a file.
-            Item::Speed => show(Row::new(say(SPEED), press(Both("Measure", "Medir")).commits())),
+            Item::Speed => Row::new(say(SPEED), press(Both("Measure", "Medir")).commits()),
             Item::NewNames => {
                 let (.., name) = NEW_NAMES[new_names(settings)];
-                show(change(Both("New names", "Nomes novos")).detail(Detail::Choice(say(name).into())));
+                change(Both("New names", "Nomes novos")).detail(Detail::Choice(say(name).into()))
             }
-            Item::Format => show(does(FORMAT)),
+            Item::Format => does(FORMAT),
             Item::RealName => {
                 let real = self.known.facts.as_ref().map_or(FLIPPER, |facts| facts.name.as_str());
                 let is_used = settings.identity.name.get().is_none();
-                show(Row::new(Name(real), press(common::USE)).detail(Detail::Chosen(is_used)));
+                Row::new(Name(real), press(common::USE)).detail(Detail::Chosen(is_used))
             }
             Item::TypeName => {
                 let row = open(Both("Type it", "Digitar"));
-                show(match settings.identity.name.get() {
+                match settings.identity.name.get() {
                     Some(name) => row.detail(Detail::Text(Name(name).into())),
                     None => row,
-                });
+                }
             }
-            Item::Recovery => show(held(Both("Recovery", "Recuperar"))),
-            Item::Reset => show(does(RESET)),
-            Item::Wipe => show(does(DELETE_ALL)),
+            Item::Recovery => held(Both("Recovery", "Recuperar")),
+            Item::Reset => does(RESET),
+            Item::Wipe => does(DELETE_ALL),
             Item::Passcode => {
                 let has = if settings.code.is_some() { Detail::More } else { Detail::Text(say(NONE).into()) };
-                show(open(PASSCODE).detail(has));
+                open(PASSCODE).detail(has)
             }
-            Item::NewPasscode => show(open(NEW_PASSCODE)),
-            Item::RemovePasscode => show(does(Both("Remove", "Tirar"))),
+            Item::NewPasscode => open(NEW_PASSCODE),
+            Item::RemovePasscode => does(Both("Remove", "Tirar")),
             Item::LockKeys => {
                 let lock = press(Both("Lock", "Bloquear"));
-                show(Row::new(say(Both("Lock the keys only", "Bloquear só as teclas")), lock));
+                Row::new(say(Both("Lock the keys only", "Bloquear só as teclas")), lock)
             }
             Item::LockAndTurnOff => {
                 let off = Action::hold(say(TURN_OFF));
-                show(Row::new(say(Both("Lock and turn off", "Bloquear e desligar")), off));
+                Row::new(say(Both("Lock and turn off", "Bloquear e desligar")), off)
             }
             Item::Steps(count) => {
-                let steps = short!("{count}");
-                let row = Row::new(steps.as_str(), press(NEXT));
+                text = short!("{count}");
+                let row = Row::new(text.as_str(), press(NEXT));
                 let weak = Detail::Text(say(Both("Weak", "Fraco")).into());
-                show(if count == oxiflipper_ui::Code::SHORTEST { row.detail(weak) } else { row });
+                if count == oxiflipper_ui::Code::SHORTEST { row.detail(weak) } else { row }
             }
             Item::Level => {
-                let level = short!("{}", settings.dolphin.level());
+                text = short!("{}", settings.dolphin.level());
                 let row = Row::fact(say(Both("Level", "Nível")), "");
-                show(row.detail(Detail::Choice(level.as_str().into())));
+                row.detail(Detail::Choice(text.as_str().into()))
             }
             Item::Points => {
-                let points = short!("{}", settings.dolphin.points.get());
-                show(open(POINTS).detail(Detail::Text(points.as_str().into())));
+                text = short!("{}", settings.dolphin.points.get());
+                open(POINTS).detail(Detail::Text(text.as_str().into()))
             }
+        };
+        self.finish(item, row, show);
+    }
+
+    /// Gives it, with the note when there is one, and with the short name where the whole one has no room.
+    fn finish(&self, item: Item, mut row: Row<'_>, show: &mut dyn FnMut(Row<'_>)) {
+        if let Some(short) = short_name(item).filter(|_| self.is_short) {
+            row.name = self.sight.say(short).into();
+        }
+        match self.note {
+            Some(note) => show(row.detail(Detail::Text(self.sight.say(note).into()))),
+            None => show(row),
         }
     }
 

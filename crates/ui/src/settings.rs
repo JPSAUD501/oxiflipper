@@ -340,7 +340,7 @@ impl Settings {
         ) {
             let (is_only_for_person, counts) = (false, Counts::AtOnce);
             let setting = Setting { key, words, kind: V::KIND, is_only_for_person, page, counts, now: "", first: "" };
-            give(setting, now, first, &mut |setting| to(DEVICE, setting));
+            give(&setting, now, first, &mut |setting| to(DEVICE, setting));
         }
         say((LANGUAGE, words::LANGUAGE, "settings.language"), &self.language, &Language::English, to);
         say((GRIP, words::GRIP, "settings.display"), &self.turn, &Turn::Landscape, to);

@@ -151,7 +151,7 @@ impl Options for Alarms {
                 now: "",
                 first: "",
             };
-            give(setting, &Kept(alarm), &Kept(None), to);
+            give(&setting, &Kept(alarm), &Kept(None), to);
         }
     }
 
