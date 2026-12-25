@@ -105,8 +105,8 @@ impl Classes {
 
 /// What a module can do with the values of a script while the script stands still.
 ///
-/// A value that the module makes, or gets from here, lives until code of the script runs again, and an argument until its
-/// call is answered. For longer the module [keeps](Self::keep) it.
+/// A value that the module makes, or gets from here, lives until code of the script runs again or a run finds nothing to
+/// do, and an argument until its call is answered. For longer the module [keeps](Self::keep) it.
 ///
 /// Nothing here looks for memory. A function of the host is called with room for a few small things, and whoever makes
 /// more asks for [room](crate::Script::room_for) first. Without it, making something fails with [`Fault::Memory`].

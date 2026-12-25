@@ -698,6 +698,11 @@ impl<'m> Machine<'m> {
         } else if let Some(call) = self.memory.root(Root::FirstCall).as_block() {
             self.enter(call)?;
         } else {
+            if self.memory.root(Root::Held) != Value::UNDEFINED {
+                // The host made something for nobody.
+                self.memory.set_root(Root::Held, Value::UNDEFINED);
+                self.memory.is_clean = false;
+            }
             return Ok(Some(Stop::Idle));
         }
         Ok(None)

@@ -6,113 +6,58 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use oxiflipper_script::{
-    Bytes, Choice, Class, Event, Failure, Fault, Function, Host, Kept, Kind, List, Member, Object, OneOf, PAGE,
-    Reading, Script, Text, Value,
+    Bytes, CallId, Choice, Class, ClassId, Classes, Event, Fault, File, Function, Kept, Kind, List, Member, Object,
+    OneOf, PAGE, Reading, Script, Text, Value, Values,
 };
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Call {
-    Print,
-    Require,
-    CheckSdk,
-    DoesSdkSupport,
-    Floor,
-    GetName,
-    Timer,
-    Subscribe,
-    Run,
-    Stop,
-    Cancel,
-    GetBuiltin,
-    PickFile,
-    Make,
-    MakeWith,
-    Set,
-    SetChildren,
-    SwitchTo,
-    ViewDropped,
-    SerialSetup,
-    SerialWrite,
-    SerialRead,
+const fn class(name: &'static str, members: &'static [(&'static str, Member)]) -> Class {
+    Class { name, members, is_owned: false }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Module {
-    Global,
-    EventLoop,
-    Subscription,
-    Contract,
-    Gui,
-    Dispatcher,
-    /// `gui/submenu` and its kind. The number says which one.
-    Factory,
-    View,
-    Icons,
-    Icon,
-    FilePicker,
-    Flipper,
-    Math,
-    Serial,
+static CLASSES: &[Class] = &[
+    class(
+        "global",
+        &[
+            ("print", Member::Function),
+            ("require", Member::Function),
+            ("checkSdkCompatibility", Member::Function),
+            ("doesSdkSupport", Member::Function),
+        ],
+    ),
+    class(
+        "event_loop",
+        &[
+            ("timer", Member::Function),
+            ("subscribe", Member::Function),
+            ("run", Member::Function),
+            ("stop", Member::Function),
+        ],
+    ),
+    class("subscription", &[("cancel", Member::Function)]),
+    class("contract", &[]),
+    class("gui", &[]),
+    class("dispatcher", &[("switchTo", Member::Function)]),
+    // `gui/submenu` and its kind. The number of the object says which one.
+    class("factory", &[("make", Member::Function), ("makeWith", Member::Function)]),
+    Class { name: "view", members: &[("set", Member::Function), ("setChildren", Member::Function)], is_owned: true },
+    class("icons", &[("getBuiltin", Member::Function)]),
+    class("icon", &[]),
+    class("file_picker", &[("pickFile", Member::Function)]),
+    class("flipper", &[("getName", Member::Function)]),
+    class("math", &[("floor", Member::Function), ("PI", Member::Number(core::f64::consts::PI))]),
+    class("serial", &[("setup", Member::Function), ("write", Member::Function), ("readBytes", Member::Function)]),
+];
+
+/// The number of a class.
+fn id(name: &str) -> ClassId {
+    let place = CLASSES.iter().position(|class| class.name == name).expect("there is such a class");
+    Classes::FIRST.plus(place as u8)
 }
 
-const fn class(name: Module, members: &'static [(&'static str, Member<Call>)]) -> Class<Module, Call> {
-    Class { name, members, dropped: None }
-}
-
-struct Device;
-
-impl Host for Device {
-    type Function = Call;
-    type Class = Module;
-    type Fault = &'static str;
-
-    const CLASSES: &'static [Class<Module, Call>] = &[
-        class(
-            Module::Global,
-            &[
-                ("print", Member::Function(Call::Print)),
-                ("require", Member::Function(Call::Require)),
-                ("checkSdkCompatibility", Member::Function(Call::CheckSdk)),
-                ("doesSdkSupport", Member::Function(Call::DoesSdkSupport)),
-            ],
-        ),
-        class(
-            Module::EventLoop,
-            &[
-                ("timer", Member::Function(Call::Timer)),
-                ("subscribe", Member::Function(Call::Subscribe)),
-                ("run", Member::Function(Call::Run)),
-                ("stop", Member::Function(Call::Stop)),
-            ],
-        ),
-        class(Module::Subscription, &[("cancel", Member::Function(Call::Cancel))]),
-        class(Module::Contract, &[]),
-        class(Module::Gui, &[]),
-        class(Module::Dispatcher, &[("switchTo", Member::Function(Call::SwitchTo))]),
-        class(
-            Module::Factory,
-            &[("make", Member::Function(Call::Make)), ("makeWith", Member::Function(Call::MakeWith))],
-        ),
-        Class {
-            name: Module::View,
-            members: &[("set", Member::Function(Call::Set)), ("setChildren", Member::Function(Call::SetChildren))],
-            dropped: Some(Call::ViewDropped),
-        },
-        class(Module::Icons, &[("getBuiltin", Member::Function(Call::GetBuiltin))]),
-        class(Module::Icon, &[]),
-        class(Module::FilePicker, &[("pickFile", Member::Function(Call::PickFile))]),
-        class(Module::Flipper, &[("getName", Member::Function(Call::GetName))]),
-        class(Module::Math, &[("floor", Member::Function(Call::Floor)), ("PI", Member::Number(core::f64::consts::PI))]),
-        class(
-            Module::Serial,
-            &[
-                ("setup", Member::Function(Call::SerialSetup)),
-                ("write", Member::Function(Call::SerialWrite)),
-                ("readBytes", Member::Function(Call::SerialRead)),
-            ],
-        ),
-    ];
-}
+// What went wrong in a module, by its number.
+const NO_MODULE: Fault = Fault::Module(0);
+const WRONG_SDK: Fault = Fault::Module(1);
+const NO_PORT: Fault = Fault::Module(2);
 
 /// The modules in `gui/`, and what a person can do in the view of each one.
 const VIEWS: &[(&str, &[&str])] = &[
@@ -181,13 +126,13 @@ struct View {
 
 /// What the script waits for.
 enum Waiting {
-    Loop,
-    File,
-    Bytes { count: usize, until: Option<u32> },
+    Loop(CallId),
+    File(CallId),
+    Bytes { call: CallId, count: usize, until: Option<u32> },
 }
 
-struct Bench<'s, 'm> {
-    script: &'s mut Script<'m, Device>,
+struct Bench<'m> {
+    script: Script<'m>,
     now: u32,
     /// What happens later, and when.
     acts: VecDeque<(u32, Act)>,
@@ -209,12 +154,12 @@ struct Bench<'s, 'm> {
     sent: Vec<u8>,
 }
 
-type Answer = Result<Option<Value>, Failure<&'static str>>;
+type Answer = Result<Option<Value>, Fault>;
 
 const DONE: Answer = Ok(Some(Value::UNDEFINED));
 
-impl<'s, 'm> Bench<'s, 'm> {
-    fn new(script: &'s mut Script<'m, Device>, acts: &[(u32, Act)]) -> Self {
+impl<'m> Bench<'m> {
+    fn new(script: Script<'m>, acts: &[(u32, Act)]) -> Self {
         Self {
             script,
             now: 0,
@@ -235,59 +180,77 @@ impl<'s, 'm> Bench<'s, 'm> {
         }
     }
 
-    /// Runs a script until it ends, or until the given time.
-    fn run(&mut self, source: &[u8], until: u32) -> Event<Call, &'static str> {
-        let mut scratch = [0; 4096];
-        let mut reader = self.script.open(b"test.js", &mut scratch, None).expect("there is memory");
-        loop {
-            match self.script.read(&mut reader, 50) {
-                Reading::Paused => {}
-                Reading::Page(at) => {
-                    let rest = &source[at as usize..];
-                    reader.give(&rest[..rest.len().min(PAGE)]);
-                }
-                Reading::Done => break,
-            }
-        }
-        self.script.start(reader);
+    /// Runs the script until it ends, or until the given time.
+    fn run(&mut self, until: u32) -> Event {
         while self.now < until {
             match self.script.run(50) {
-                Event::Paused => {}
-                Event::Call(function) => match self.call(function) {
-                    Ok(Some(value)) => self.script.answer(value),
-                    Ok(None) => {}
-                    Err(failure) => self.script.fail(failure),
-                },
+                Event::Paused { .. } => {}
+                Event::Call(call, class, item) => {
+                    self.make_room();
+                    let class = &CLASSES[Classes::FIRST.places_to(class).expect("a class") as usize];
+                    match self.call(call, class.name, class.members[item as usize].0) {
+                        Ok(Some(value)) => self.answer(call, value),
+                        Ok(None) => {}
+                        Err(fault) => self.script.fail(fault),
+                    }
+                }
                 Event::Dropped(_, view) => self.shown.push(format!("view {view} is gone")),
-                Event::Returned(value) => match self.running.take() {
-                    None => return Event::Returned(value),
+                Event::Returned(call, value) => match self.running.take() {
+                    None => return Event::Returned(call, value),
                     Some(subscription) => self.called_back(subscription, value),
                 },
-                Event::Idle => self.wait(),
+                Event::Idle => {
+                    self.make_room();
+                    self.wait();
+                }
                 failed @ Event::Failed(_) => return failed,
             }
         }
         Event::Idle
     }
 
+    fn values(&mut self) -> &mut (dyn Values + 'm) {
+        self.script.values().expect("it is at rest")
+    }
+
+    fn answer(&mut self, call: CallId, value: Value) {
+        assert!(self.script.answer(call, value), "nobody waits for it");
+    }
+
+    /// None of these modules makes more than this for one call.
+    fn make_room(&mut self) {
+        while !self.script.room_for(1024, 32).expect("there is memory") {
+            self.keep_running();
+        }
+    }
+
+    /// Only the collector has something to do.
+    fn keep_running(&mut self) {
+        match self.script.run(50) {
+            Event::Paused { .. } => {}
+            Event::Dropped(_, view) => self.shown.push(format!("view {view} is gone")),
+            event => panic!("{event:?}"),
+        }
+    }
+
     /// Nothing runs: lets the next thing happen.
     fn wait(&mut self) {
-        if let Some(Waiting::Loop) = self.waiting.last()
+        if let Some(&Waiting::Loop(call)) = self.waiting.last()
             && std::mem::take(&mut self.is_stopped)
         {
             self.waiting.pop();
-            return self.script.answer(Value::UNDEFINED);
+            return self.answer(call, Value::UNDEFINED);
         }
-        if let Some(&Waiting::Bytes { count, until }) = self.waiting.last() {
+        if let Some(&Waiting::Bytes { call, count, until }) = self.waiting.last() {
             if self.received.len() >= count {
                 let bytes: Vec<u8> = self.received.drain(..count).collect();
-                let bytes = self.script.new_buffer(&bytes).expect("there is memory");
+                let bytes = self.values().new_buffer(&bytes).expect("there is memory");
                 self.waiting.pop();
-                return self.script.answer(bytes);
+                return self.answer(call, bytes);
             }
             if until.is_some_and(|until| self.now >= until) {
                 self.waiting.pop();
-                return self.script.answer(Value::UNDEFINED);
+                return self.answer(call, Value::UNDEFINED);
             }
         }
         if self.acts.front().is_some_and(|act| act.0 <= self.now)
@@ -298,7 +261,7 @@ impl<'s, 'm> Bench<'s, 'm> {
         // Only the loop hears a timer. A function that waits for a file is not called again in the middle.
         let now = self.now;
         let is_due = |contract: &Contract| matches!(contract, Contract::Timer { next, .. } if *next <= now);
-        if let Some(Waiting::Loop) = self.waiting.last()
+        if let Some(Waiting::Loop(_)) = self.waiting.last()
             && let Some(due) = self.contracts.iter().position(is_due)
         {
             if let Contract::Timer { every, next } = &mut self.contracts[due] {
@@ -311,13 +274,13 @@ impl<'s, 'm> Bench<'s, 'm> {
 
     fn act(&mut self, act: Act) {
         let (name, item) = match act {
-            Act::Number(name, number) => (name, self.script.new_number(number).expect("there is memory")),
-            Act::Text(name, text) => (name, self.script.new_text(text.as_bytes()).expect("there is memory")),
+            Act::Number(name, number) => (name, self.values().new_number(number).expect("there is memory")),
+            Act::Text(name, text) => (name, self.values().new_text(text.as_bytes()).expect("there is memory")),
             Act::Back => ("", Value::UNDEFINED),
             Act::Pick(path) => {
-                assert!(matches!(self.waiting.pop(), Some(Waiting::File)), "nobody asked for a file");
-                let path = self.script.new_text(path.as_bytes()).expect("there is memory");
-                return self.script.answer(path);
+                let Some(Waiting::File(call)) = self.waiting.pop() else { panic!("nobody asked for a file") };
+                let path = self.values().new_text(path.as_bytes()).expect("there is memory");
+                return self.answer(call, path);
             }
             Act::Receive(bytes) => return self.received.extend(bytes),
         };
@@ -339,218 +302,235 @@ impl<'s, 'm> Bench<'s, 'm> {
             subscription.as_ref().filter(|subscription| subscription.contract == contract).map(|found| (index, found))
         });
         let Some((index, subscription)) = found else { return };
-        let mut arguments = vec![self.script.kept(&subscription.itself), item];
-        let more: List = self.script.read_as(self.script.kept(&subscription.arguments)).expect("it is a list");
-        arguments.extend((0..self.script.length(more)).map(|index| self.script.element(more, index)));
-        let callback: Function =
-            self.script.read_as(self.script.kept(&subscription.callback)).expect("it is a function");
+        let values = self.script.values().expect("it is at rest");
+        let mut arguments = vec![values.kept(&subscription.itself), item];
+        let more: List = values.read_as(values.kept(&subscription.arguments)).expect("it is a list");
+        arguments.extend((0..values.length(more)).map(|index| values.element(more, index)));
+        let callback: Function = values.read_as(values.kept(&subscription.callback)).expect("it is a function");
         self.running = Some(index);
-        self.script.call(callback, Value::UNDEFINED, &arguments);
+        self.script.call(callback, Value::UNDEFINED, &arguments).expect("there is memory");
     }
 
     /// A list that the function gave back is what it gets the next time.
     fn called_back(&mut self, index: usize, value: Value) {
-        if self.script.kind(value) == Kind::Array
+        self.make_room();
+        let values = self.script.values().expect("it is at rest");
+        if values.kind(value) == Kind::Array
             && let Some(subscription) = &mut self.subscriptions[index]
         {
-            let new = self.script.keep(value).expect("there is memory");
-            self.script.release(std::mem::replace(&mut subscription.arguments, new));
+            let new = values.keep(value).expect("there is memory");
+            values.release(std::mem::replace(&mut subscription.arguments, new));
         }
     }
 
-    fn text(&self, index: u8) -> Result<String, Fault> {
-        let text: Text = self.script.argument(index)?;
-        Ok(String::from_utf8_lossy(self.script.text(text)).into_owned())
+    fn text(&mut self, index: u8) -> Result<String, Fault> {
+        let values = self.values();
+        let text: Text = values.argument(index)?;
+        Ok(String::from_utf8_lossy(values.text(text)).into_owned())
     }
 
     fn contract(&mut self, contract: Contract) -> Result<Value, Fault> {
         self.contracts.push(contract);
-        Ok(self.script.new_handle(Module::Contract, self.contracts.len() as u32 - 1)?.into())
+        let number = self.contracts.len() as u32 - 1;
+        Ok(self.values().new_handle(id("contract"), number)?.into())
     }
 
-    fn call(&mut self, function: Call) -> Answer {
-        match function {
-            Call::Print => {
+    fn call(&mut self, call: CallId, class: &str, member: &str) -> Answer {
+        let now = self.now;
+        let values = self.script.values().expect("it is at rest");
+        match (class, member) {
+            (_, "print") => {
                 let mut line = Vec::new();
-                for value in self.script.arguments() {
-                    self.script.show(value, &mut |bytes| line.extend_from_slice(bytes))?;
+                for value in (0..).map_while(|index| values.given(index)) {
+                    values.show(value, &mut |bytes| line.extend_from_slice(bytes))?;
                     line.push(b' ');
                 }
                 self.printed.push(String::from_utf8_lossy(&line).trim_end().to_owned());
                 DONE
             }
-            Call::Require => self.require().map(Some),
-            Call::CheckSdk => {
-                let wanted: (u32, u32) = (self.script.argument(0)?, self.script.argument(1)?);
-                if wanted == (1, 0) { DONE } else { Err(Failure::Module("made for another SDK")) }
+            (_, "require") => self.require().map(Some),
+            (_, "checkSdkCompatibility") => {
+                let wanted: (u32, u32) = (values.argument(0)?, values.argument(1)?);
+                if wanted == (1, 0) { DONE } else { Err(WRONG_SDK) }
             }
-            Call::DoesSdkSupport => {
-                let names: List = self.script.argument(0)?;
-                let is_known = |name: Text| self.script.text(name) == b"gui-textinput-illegalsymbols";
-                let mut names = (0..self.script.length(names)).map(|index| self.script.element(names, index));
-                Ok(Some(Value::bool(names.all(|name| self.script.read_as(name).is_some_and(is_known)))))
+            (_, "doesSdkSupport") => {
+                let names: List = values.argument(0)?;
+                let is_known = |name: Text| values.text(name) == b"gui-textinput-illegalsymbols";
+                let mut names = (0..values.length(names)).map(|index| values.element(names, index));
+                Ok(Some(Value::bool(names.all(|name| values.read_as(name).is_some_and(is_known)))))
             }
-            Call::Floor => {
-                let number: f64 = self.script.argument(0)?;
-                Ok(Some(self.script.new_number(number.floor())?))
+            ("math", "floor") => {
+                let number: f64 = values.argument(0)?;
+                values.new_number(number.floor()).map(Some)
             }
-            Call::GetName => Ok(Some(self.script.new_text(b"Oxi")?)),
-            Call::Timer => {
-                let often: Option<OneOf<Often>> = self.script.argument(0).unwrap_or(None);
-                let time: u32 = self.script.argument(1)?;
-                let every = often.map(|_| time);
-                Ok(Some(self.contract(Contract::Timer { every, next: self.now + time })?))
+            ("flipper", "getName") => values.new_text(b"Oxi").map(Some),
+            ("event_loop", "timer") => {
+                let often: Option<OneOf<Often>> = values.argument(0).unwrap_or(None);
+                let time: u32 = values.argument(1)?;
+                self.contract(Contract::Timer { every: often.map(|_| time), next: now + time }).map(Some)
             }
-            Call::Subscribe => self.subscribe().map(Some),
-            Call::Run => {
-                self.waiting.push(Waiting::Loop);
+            ("event_loop", "subscribe") => self.subscribe().map(Some),
+            ("event_loop", "run") => {
+                self.waiting.push(Waiting::Loop(call));
                 Ok(None)
             }
-            Call::Stop => {
+            ("event_loop", "stop") => {
                 self.is_stopped = true;
                 DONE
             }
-            Call::Cancel => {
-                let index = self.script.this(Module::Subscription)?;
+            ("subscription", "cancel") => {
+                let index = values.this(id("subscription"))?;
                 if let Some(gone) = self.subscriptions[index as usize].take() {
-                    self.script.release(gone.itself);
-                    self.script.release(gone.callback);
-                    self.script.release(gone.arguments);
+                    values.release(gone.itself);
+                    values.release(gone.callback);
+                    values.release(gone.arguments);
                 }
                 DONE
             }
-            Call::GetBuiltin => {
-                self.script.argument::<Text>(0)?;
-                Ok(Some(self.script.new_handle(Module::Icon, 0)?.into()))
+            ("icons", "getBuiltin") => {
+                values.argument::<Text>(0)?;
+                Ok(Some(values.new_handle(id("icon"), 0)?.into()))
             }
-            Call::PickFile => {
-                self.shown.push(format!("files in {}", self.text(0)?));
-                self.waiting.push(Waiting::File);
+            ("file_picker", "pickFile") => {
+                let folder = self.text(0)?;
+                self.shown.push(format!("files in {folder}"));
+                self.waiting.push(Waiting::File(call));
                 Ok(None)
             }
-            Call::Make => self.make(None).map(Some),
-            Call::MakeWith => self.make(self.script.argument(0)?).map(Some),
-            Call::Set => {
-                let view = self.script.this(Module::View)?;
+            ("factory", "make") => self.make(None).map(Some),
+            ("factory", "makeWith") => {
+                let fields = values.argument(0)?;
+                self.make(fields).map(Some)
+            }
+            ("view", "set") => {
+                let view = values.this(id("view"))?;
+                let value = values.argument(1)?;
                 let name = self.text(0)?;
-                let value = self.script.argument(1)?;
                 self.set(view, name, value)?;
                 DONE
             }
-            Call::SetChildren => {
-                let view = self.script.this(Module::View)?;
-                let children: List = self.script.argument(0)?;
-                let first: Object =
-                    self.script.read_as(self.script.element(children, 0)).ok_or(Fault::BadArgument(0))?;
-                let text: Value = self.script.field(first, "text")?;
+            ("view", "setChildren") => {
+                let view = values.this(id("view"))?;
+                let children: List = values.argument(0)?;
+                let first: Object = values.read_as(values.element(children, 0)).ok_or(Fault::BadArgument(0))?;
+                let text: Value = values.field(first, "text")?;
                 self.set(view, "text".to_owned(), text)?;
                 DONE
             }
-            Call::SwitchTo => {
-                let view: Object = self.script.argument(0)?;
-                let number = self.script.handle(view.into(), Module::View).ok_or(Fault::BadArgument(0))?;
+            ("dispatcher", "switchTo") => {
+                let view: Object = values.argument(0)?;
+                let number = values.handle(view.into(), id("view")).ok_or(Fault::BadArgument(0))?;
                 let dispatcher = self.module("viewDispatcher").expect("the script has it from there");
-                let dispatcher: Object = self.script.read_as(dispatcher).expect("it is an object");
-                self.script.set(dispatcher, "currentView", view.into())?;
+                let values = self.values();
+                let dispatcher: Object = values.read_as(dispatcher).expect("it is an object");
+                values.set(dispatcher, "currentView", view.into())?;
                 let View { kind, fields } = &self.views[number as usize];
                 let text = fields.get("text").or(fields.get("header")).map_or("", String::as_str);
                 self.shown.push(format!("{}: {text}", VIEWS[*kind].0));
                 DONE
             }
-            Call::ViewDropped => unreachable!("it comes as an event of its own"),
-            Call::SerialSetup => {
-                self.script.argument::<Text>(0)?;
-                self.speed = self.script.argument(1)?;
-                if let Some(options) = self.script.argument::<Option<Object>>(2)? {
-                    self.parity = self.script.field::<Option<OneOf<Parity>>>(options, "parity")?.map(|parity| parity.0);
+            ("serial", "setup") => {
+                values.argument::<Text>(0)?;
+                self.speed = values.argument(1)?;
+                if let Some(options) = values.argument::<Option<Object>>(2)? {
+                    self.parity = values.field::<Option<OneOf<Parity>>>(options, "parity")?.map(|parity| parity.0);
                 }
                 DONE
             }
-            Call::SerialWrite => {
-                let bytes: Bytes = self.script.argument(0)?;
-                self.sent.extend_from_slice(self.script.bytes(bytes));
+            ("serial", "write") => {
+                let bytes: Bytes = values.argument(0)?;
+                self.sent.extend_from_slice(values.bytes(bytes));
                 DONE
             }
-            Call::SerialRead => {
+            ("serial", "readBytes") => {
                 if self.speed == 0 {
-                    return Err(Failure::Module("the serial port is not set up"));
+                    return Err(NO_PORT);
                 }
-                let count = self.script.argument::<u32>(0)? as usize;
-                let until = self.script.argument::<Option<u32>>(1)?.map(|time| self.now + time);
-                self.waiting.push(Waiting::Bytes { count, until });
+                let count = values.argument::<u32>(0)? as usize;
+                let until = values.argument::<Option<u32>>(1)?.map(|time| now + time);
+                self.waiting.push(Waiting::Bytes { call, count, until });
                 Ok(None)
             }
+            function => panic!("nobody has {function:?}"),
         }
     }
 
-    fn module(&self, name: &str) -> Option<Value> {
-        self.modules.iter().find(|module| module.0 == name).map(|module| self.script.kept(&module.1))
+    fn module(&mut self, name: &str) -> Option<Value> {
+        let values = self.script.values().expect("it is at rest");
+        self.modules.iter().find(|module| module.0 == name).map(|module| values.kept(&module.1))
     }
 
-    fn require(&mut self) -> Result<Value, Failure<&'static str>> {
+    fn require(&mut self) -> Result<Value, Fault> {
         let name = self.text(0)?;
         let name = name.strip_prefix("@flipperdevices/fz-sdk/").unwrap_or(&name);
         if let Some(module) = self.module(name) {
             return Ok(module);
         }
+        let values = self.values();
         let module: Value = match name {
-            "event_loop" => self.script.module(Module::EventLoop),
-            "gui/icon" => self.script.module(Module::Icons),
-            "gui/file_picker" => self.script.module(Module::FilePicker),
-            "flipper" => self.script.module(Module::Flipper),
-            "math" => self.script.module(Module::Math),
-            "serial" => self.script.module(Module::Serial),
+            "event_loop" => id("event_loop").into(),
+            "gui/icon" => id("icons").into(),
+            "gui/file_picker" => id("file_picker").into(),
+            "flipper" => id("flipper").into(),
+            "math" => id("math").into(),
+            "serial" => id("serial").into(),
             "gui" => {
-                let gui = self.script.new_handle(Module::Gui, 0)?;
-                let dispatcher = self.script.new_handle(Module::Dispatcher, 0)?;
-                self.script.set(gui, "viewDispatcher", dispatcher.into())?;
+                let gui = values.new_handle(id("gui"), 0)?;
+                let dispatcher = values.new_handle(id("dispatcher"), 0)?;
+                values.set(gui, "viewDispatcher", dispatcher.into())?;
                 let navigation = self.contract(Contract::Navigation)?;
-                self.script.set(dispatcher, "navigation", navigation)?;
-                self.modules.push(("viewDispatcher".to_owned(), self.script.keep(dispatcher.into())?));
+                let values = self.values();
+                values.set(dispatcher, "navigation", navigation)?;
+                let dispatcher = values.keep(dispatcher.into())?;
+                self.modules.push(("viewDispatcher".to_owned(), dispatcher));
                 gui.into()
             }
             _ => match VIEWS.iter().position(|view| view.0 == name) {
-                Some(kind) => self.script.new_handle(Module::Factory, kind as u32)?.into(),
-                None => return Err(Failure::Module("no such module")),
+                Some(kind) => values.new_handle(id("factory"), kind as u32)?.into(),
+                None => return Err(NO_MODULE),
             },
         };
-        self.modules.push((name.to_owned(), self.script.keep(module)?));
+        let kept = self.values().keep(module)?;
+        self.modules.push((name.to_owned(), kept));
         Ok(module)
     }
 
-    fn subscribe(&mut self) -> Result<Value, Failure<&'static str>> {
-        let contract: Object = self.script.argument(0)?;
-        let contract = self.script.handle(contract.into(), Module::Contract).ok_or(Fault::BadArgument(0))?;
-        let callback: Function = self.script.argument(1)?;
-        let more: Vec<Value> = self.script.arguments().skip(2).collect();
-        let arguments = self.script.new_list()?;
-        for value in more {
-            self.script.append(arguments, value)?;
+    fn subscribe(&mut self) -> Result<Value, Fault> {
+        let number = self.subscriptions.len() as u32;
+        let values = self.values();
+        let contract: Object = values.argument(0)?;
+        let contract = values.handle(contract.into(), id("contract")).ok_or(Fault::BadArgument(0))?;
+        let callback: Function = values.argument(1)?;
+        let arguments = values.new_list()?;
+        for value in (2..).map_while(|index| values.given(index)).collect::<Vec<_>>() {
+            values.append(arguments, value)?;
         }
-        let itself = self.script.new_handle(Module::Subscription, self.subscriptions.len() as u32)?;
-        self.subscriptions.push(Some(Subscription {
+        let itself = values.new_handle(id("subscription"), number)?;
+        let subscription = Subscription {
             contract,
-            itself: self.script.keep(itself.into())?,
-            callback: self.script.keep(callback.into())?,
-            arguments: self.script.keep(arguments.into())?,
-        }));
+            itself: values.keep(itself.into())?,
+            callback: values.keep(callback.into())?,
+            arguments: values.keep(arguments.into())?,
+        };
+        self.subscriptions.push(Some(subscription));
         Ok(itself.into())
     }
 
-    fn make(&mut self, fields: Option<Object>) -> Result<Value, Failure<&'static str>> {
-        let kind = self.script.this(Module::Factory)? as usize;
+    fn make(&mut self, fields: Option<Object>) -> Result<Value, Fault> {
+        let kind = self.values().this(id("factory"))? as usize;
         let number = self.views.len();
         self.views.push(View { kind, fields: BTreeMap::new() });
-        let view = self.script.new_handle(Module::View, number as u32)?;
+        let view = self.values().new_handle(id("view"), number as u32)?;
         for name in VIEWS[kind].1 {
             let contract = self.contract(Contract::View(number, name))?;
-            self.script.set(view, name, contract)?;
+            self.values().set(view, name, contract)?;
         }
         if let Some(fields) = fields {
+            let values = self.values();
             let mut all = Vec::new();
-            let mut fields = self.script.fields(fields);
-            while let Some((name, value)) = self.script.next_field(&mut fields)? {
-                all.push((String::from_utf8_lossy(self.script.text(name)).into_owned(), value));
+            let mut fields = values.fields(fields);
+            while let Some((name, value)) = values.next_field(&mut fields)? {
+                all.push((String::from_utf8_lossy(values.text(name)).into_owned(), value));
             }
             for (name, value) in all {
                 self.set(number as u32, name, value)?;
@@ -561,10 +541,32 @@ impl<'s, 'm> Bench<'s, 'm> {
 
     fn set(&mut self, view: u32, name: String, value: Value) -> Result<(), Fault> {
         let mut text = Vec::new();
-        self.script.show(value, &mut |bytes| text.extend_from_slice(bytes))?;
+        self.values().show(value, &mut |bytes| text.extend_from_slice(bytes))?;
         self.views[view as usize].fields.insert(name, String::from_utf8_lossy(&text).into_owned());
         Ok(())
     }
+}
+
+/// Reads a file, which runs next.
+fn read<'m>(mut script: Script<'m>, classes: &'m Classes, source: &[u8]) -> Script<'m> {
+    while !script.ready_to_read() {
+        script.run(50);
+    }
+    let mut scratch = [0; 4096];
+    let mut file = File::open(script.pause(), b"test.js", &mut scratch, None).expect("there is a script");
+    loop {
+        match file.read(50) {
+            Reading::Paused => {}
+            Reading::Page(at) => {
+                let rest = &source[at as usize..];
+                file.give(&rest[..rest.len().min(PAGE)]);
+            }
+            Reading::Done => break,
+        }
+    }
+    let mut script = Script::resume(file.close(), classes).expect("there is a script");
+    script.start();
+    script
 }
 
 fn example(name: &str) -> Vec<u8> {
@@ -572,23 +574,19 @@ fn example(name: &str) -> Vec<u8> {
 }
 
 /// Runs a script until the given time, and gives what it left behind.
-fn on_bench<T>(
-    source: &[u8],
-    acts: &[(u32, Act)],
-    until: u32,
-    look: impl FnOnce(&mut Bench, Event<Call, &'static str>) -> T,
-) -> T {
+fn on_bench<T>(source: &[u8], acts: &[(u32, Act)], until: u32, look: impl FnOnce(&mut Bench, Event) -> T) -> T {
     let mut memory = vec![0; 48 * 1024];
-    let mut script = Script::new(&mut memory).expect("there is memory");
-    let mut bench = Bench::new(&mut script, acts);
-    let end = bench.run(source, until);
+    let classes = Classes::new(CLASSES);
+    let script = Script::new(&mut memory, &classes).expect("there is memory");
+    let mut bench = Bench::new(read(script, &classes, source), acts);
+    let end = bench.run(until);
     look(&mut bench, end)
 }
 
 #[test]
 fn the_event_loop_example_counts_with_two_timers() {
     on_bench(&example("event_loop.js"), &[], 10_000, |bench, end| {
-        assert!(matches!(end, Event::Returned(_)), "{end:?}");
+        assert!(matches!(end, Event::Returned(..)), "{end:?}");
         assert_eq!(bench.printed.iter().filter(|line| line.starts_with("Counter one:")).count(), 16);
         assert_eq!(bench.printed.iter().filter(|line| line.starts_with("Counter two:")).count(), 6);
         assert_eq!(bench.printed.last().map(String::as_str), Some("Counter one: 15"));
@@ -612,7 +610,7 @@ fn the_gui_example_goes_through_its_screens() {
         (5200, Act::Back),
     ];
     on_bench(&example("gui.js"), &acts, 10_000, |bench, end| {
-        assert!(matches!(end, Event::Returned(_)), "{end:?} {:?}", bench.script.place(0));
+        assert!(matches!(end, Event::Returned(..)), "{end:?} {:?}", bench.script.place(0));
         let shown: Vec<&str> = bench.shown.iter().map(String::as_str).collect();
         assert_eq!(
             shown,
@@ -657,7 +655,10 @@ fn a_loop_takes_no_more_memory_after_many_events() {
                 assert!(bench.acts.is_empty());
                 assert_eq!(bench.text(0).as_deref(), Ok("still here"));
                 bench.script.collect();
-                bench.script.room()
+                while bench.script.values().is_none() {
+                    bench.keep_running();
+                }
+                bench.values().room()
             })
         };
         assert_eq!(room(10), room(100_000), "{act:?}");
@@ -670,7 +671,7 @@ fn an_app_made_with_the_sdk_ends_with_its_button_and_with_back() {
     for name in ["template.js", "template.min.js"] {
         for act in [Act::Text("input", "center"), Act::Back] {
             on_bench(&example(name), &[(100, act)], 1000, |bench, end| {
-                assert!(matches!(end, Event::Returned(_)), "{name}: {end:?}");
+                assert!(matches!(end, Event::Returned(..)), "{name}: {end:?}");
                 assert_eq!(bench.shown, ["gui/dialog: Check out index.ts and\nchange something :)"], "{name}");
                 assert_eq!(bench.now, 100, "{name}");
             });
@@ -691,7 +692,7 @@ fn the_serial_example_sends_back_what_it_hears() {
 
 #[test]
 fn a_module_says_what_is_wrong_with_a_call() {
-    let fails = |source: &str, wanted: Failure<&'static str>, about: &str| {
+    let fails = |source: &str, wanted: Fault, about: &str| {
         on_bench(source.as_bytes(), &[], 100, |bench, end| {
             assert_eq!(end, Event::Failed(wanted), "{source}");
             assert_eq!(bench.script.place(0).map(|place| place.line), Some(2), "{source}");
@@ -700,18 +701,18 @@ fn a_module_says_what_is_wrong_with_a_call() {
     };
     let serial = |call: &str| format!("let serial = require('serial');\nserial.{call};");
     let number = |index| Fault::WrongArgument { index, wanted: Kind::Number, given: Kind::Text };
-    fails(&serial("setup('usart', 'fast')"), number(1).into(), "");
-    fails(&serial("setup('usart')"), Fault::MissingArgument(1).into(), "");
-    fails(&serial("setup('usart', -5)"), Fault::BadArgument(1).into(), "");
-    fails(&serial("setup('usart', 9600, {parity: 'strange'})"), Fault::BadField.into(), "parity");
+    fails(&serial("setup('usart', 'fast')"), number(1), "");
+    fails(&serial("setup('usart')"), Fault::MissingArgument(1), "");
+    fails(&serial("setup('usart', -5)"), Fault::BadArgument(1), "");
+    fails(&serial("setup('usart', 9600, {parity: 'strange'})"), Fault::BadField, "parity");
     let given = Fault::WrongField { wanted: Kind::Text, given: Kind::Number };
-    fails(&serial("setup('usart', 9600, {parity: 1})"), given.into(), "parity");
-    fails(&serial("readBytes(1)"), Failure::Module("the serial port is not set up"), "");
-    fails(&serial("nothing()"), Fault::NotCallable.into(), "nothing");
-    fails("let list = [1, 2];\nlist.map(function(x) { return x.y; });", Fault::NotCallable.into(), "map");
-    fails("let text = 'a,b';\ntext.split(',');", Fault::NoMember.into(), "split");
+    fails(&serial("setup('usart', 9600, {parity: 1})"), given, "parity");
+    fails(&serial("readBytes(1)"), NO_PORT, "");
+    fails(&serial("nothing()"), Fault::NotCallable, "nothing");
+    fails("let list = [1, 2];\nlist.map(function(x) { return x.y; });", Fault::NotCallable, "map");
+    fails("let text = 'a,b';\ntext.split(',');", Fault::NoMember, "split");
     let view = "let make = require('gui/dialog').make;\nmake();";
-    fails(view, Fault::WrongThis { wanted: Kind::Object, given: Kind::Undefined }.into(), "");
+    fails(view, Fault::WrongThis { wanted: Kind::Object, given: Kind::Undefined }, "");
 }
 
 #[test]

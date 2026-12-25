@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use oxiflipper_script::{Failure, Fault};
+use oxiflipper_script::Fault;
 
 use crate::shell::judged::{self, Run};
 
@@ -234,8 +234,7 @@ impl Test {
         let run = panic::catch_unwind(|| Run::new("test.js", source.as_bytes(), MEMORY));
         let Ok(run) = run else { return Some("the engine panics".to_owned()) };
         if self.is_wrong() {
-            let is_refused =
-                matches!(run.failure, Some(Failure::Script(Fault::Syntax | Fault::Twice | Fault::Unsupported)));
+            let is_refused = matches!(run.failure, Some(Fault::Syntax | Fault::Twice | Fault::Unsupported));
             return (!is_refused).then(|| "it is taken".to_owned());
         }
         let text = run.to_string();
