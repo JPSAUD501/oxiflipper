@@ -39,6 +39,17 @@ impl Number {
         if goes_on { Some(Self { goes_on, ..Self::cut(value, EXACT)? }) } else { Some(near) }
     }
 
+    /// `whole` × 10^`power`. An app that needs no more than this leaves out all that reads and writes an `f64`, which is
+    /// more than half of what it would weigh.
+    pub fn of_whole(whole: u32, power: i32) -> Self {
+        let text = Line::from_format(format_args!("{whole}"));
+        let mut digits = [0; DIGITS];
+        digits.iter_mut().zip(text.as_str().bytes()).for_each(|(to, from)| *to = from);
+        let count = text.as_str().trim_end_matches('0').len();
+        let exponent = if count == 0 { 0 } else { text.as_str().len() as i32 - 1 + power };
+        Self { is_negative: false, digits, count, exponent, goes_on: false }
+    }
+
     /// The first digits of a number that is rounded to this many.
     fn cut(value: f64, rounded: usize) -> Option<Self> {
         let text = Line::from_format(format_args!("{:.*e}", rounded - 1, value.abs()));
@@ -160,6 +171,20 @@ mod tests {
         is(f64::MIN_POSITIVE, 4, "2.225…e-308");
         is(5e-324, 15, "4.94065645841247e-324");
         assert_eq!([f64::NAN, f64::INFINITY, f64::NEG_INFINITY].map(Number::new), [None; 3]);
+    }
+
+    #[test]
+    fn a_whole_number_and_a_power_of_ten_are_the_same_number() {
+        for (whole, power, value) in [
+            (0, 9, 0.0),
+            (47, 2, 4700.0),
+            (22, -1, 2.2),
+            (100, -2, 1.0),
+            (999, 9, 999e9),
+            (u32::MAX, 0, 4_294_967_295.0),
+        ] {
+            assert_eq!(Number::of_whole(whole, power).text(15), Number::new(value).expect("a number").text(15));
+        }
     }
 
     #[test]

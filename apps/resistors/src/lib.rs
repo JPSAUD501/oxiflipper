@@ -50,16 +50,10 @@ impl Resistors {
     }
 
     fn reading(&self) -> Reading {
-        // Both are whole, so this is as exact as a number gets.
-        let value =
-            Line::from_format(format_args!("{}e{}", self.colors.number(self.count), self.colors.multiplier.power()));
-        let number = Number::new(value.as_str().parse().unwrap_or(0.0));
-        let (number, prefix) = number.map_or((Line::default(), ""), |number| {
-            let (number, prefix) = number.scaled(&["", "k", "M", "G"], 0);
-            (number.text(4), prefix)
-        });
+        let number = Number::of_whole(self.colors.number(self.count), self.colors.multiplier.power());
+        let (number, prefix) = number.scaled(&["", "k", "M", "G"], 0);
         Reading {
-            number,
+            number: number.text(4),
             unit: Line::from_format(format_args!("{prefix}Ω")),
             tolerance: Line::from_format(format_args!("±{}%", self.colors.tolerance(self.count))),
             coefficient: (self.colors.coefficient(self.count))
