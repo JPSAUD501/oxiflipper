@@ -28,6 +28,14 @@ fn the_files_that_momentum_describes_open() {
     assert_eq!(wish, Wish { mode: Some(Mode::Bytes), version: Some(6), level: Some(Level::Low) });
 }
 
+#[test]
+fn the_first_of_two_wishes_counts() {
+    let twice = "Filetype: QRCode\nVersion: 1\nQRMode: B\nQRMode: N\nQRVersion: 6\nQRVersion: 2\nQRECC: ?\nQRECC: L\n\
+        Message: 123\n";
+    let (_, wish) = read_text(twice).expect("a file");
+    assert_eq!(wish, Wish { mode: Some(Mode::Bytes), version: Some(6), level: None });
+}
+
 /// The dots of these four bytes are in `crates/golden/recorded/apps/qr.golden`.
 #[test]
 fn the_bytes_of_a_file_go_into_the_code_as_they_are() {

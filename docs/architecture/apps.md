@@ -4,18 +4,18 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 
 ## The shape
 
-**An app is a value.** It implements [`App`](../../crates/kit/src/app.rs): keys, time, random numbers and files go in, and a `View` comes out. It has no loop, waits for nothing and starts nothing. So a test plays a whole game in a millisecond, and the same game every time.
+**An app is a value.** It implements [`App`](../../crates/kit/src/app.rs): keys, time, random numbers and files go in, and a `View` and sound come out. It has no loop, waits for nothing and starts nothing. So a test plays a whole game in a millisecond, and the same game every time.
 
 | Where | What |
 | --- | --- |
 | `apps/<name>` | One crate per app: its screens, its words, its files, its rules |
 | [`crates/kit`](../../crates/kit/src/lib.rs) | All that an app may use, besides the design system and the text format of the files |
-| [`crates/stage`](../../crates/stage/src/lib.rs) | Runs an app in the real shell, with a card in memory and a clock that a test moves. It is in the place of the platform |
+| [`crates/stage`](../../crates/stage/src/lib.rs) | Runs an app in the real shell, with a card in memory, a speaker that writes down what it plays, and a clock that a test moves. It is in the place of the platform |
 | [`crates/apps`](../../crates/apps/src/lib.rs) | The list of all apps, for whatever goes through them |
 
 **An app depends on `kit`, `design`, `files`, and libraries that need no hardware either.** Never on `ui`, `firmware`, `storage`, `stage` or another app. What two apps need is a library of its own, as [`crates/qr`](../../crates/qr/src/lib.rs) is, or [`crates/arcade`](../../crates/arcade/src/lib.rs), with the pause, the end, the best and the fingers on Left and Right of our small games, or a crate in `protocols`. It is `no_std`, has no heap and no `unsafe`, and `cargo device-lint` goes through it with the others.
 
-**What an app needs from outside is asked for as a value.** The keyboard, the list of files and the search for a free name are the firmware's: an app returns `Change::Ask` and hears the answer. So they are the same everywhere, take no room in each app, and a permission can go the same way. A new kind of app, one that reads a card or a pin, brings one more thing to ask for, and the apps that are there do not change. Nothing of that kind is here yet, and it comes with the first app that needs it.
+**What an app needs from outside is asked for as a value.** The keyboards for text and for hex, the number that is set digit by digit, the list of files and the search for a free name are the firmware's: an app returns `Change::Ask` and hears the answer. So they are the same everywhere and take no room in each app. A person who typed an answer never hears that it is wrong afterwards: how many bytes, and from which number to which, is a part of the question. A new kind of app, one that reads a card or a pin, brings one more thing to ask for, and the apps that are there do not change. Nothing of that kind is here yet, and it comes with the first app that needs it.
 
 **The firmware has the last word on the keys.** A held Back never reaches an app. A short one is `App::back`, in which the app goes one step back or says that there is none, and then it closes. While something is sent, typed or written, Back stops that first. What [Interface](../design/interface.md#what-belongs-to-the-firmware) says of Back and a mod is stricter, and the platform has to settle which of the two holds. An app is right with either, because it saves in `leave`, or as it happens, and not on the way back.
 
@@ -29,6 +29,45 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 
 **A game says when it goes on, with `App::wakes`,** and is not called before that. Time is a number in `With::now`, from a clock that goes round. When something covers the screen, `App::pause` says so, and a game does not go on by itself.
 
+## Time
+
+**An app never waits.** It says when it wants to be called, with `App::wakes`, and is called then or a little later. `With::now` counts milliseconds and never jumps. `With::clock` is the time of day, with the way in which this person writes it, and it jumps when somebody sets it: `App::clock_set` says so. An app that shows the time wakes at the next minute with `Clock::until_next(60)`.
+
+**The device has no time zone.** Its clock has what the person reads on the wall, and so do the files of Momentum's apps. An app that needs UTC, as a TOTP does, asks for the distance and keeps it in its own settings, as Momentum's does.
+
+**Work that takes minutes is done in pieces.** While there is more to do, `wakes` gives a time that is over, and the app is called again after the 10 ms that the keys and the display get. A piece takes about 30 ms, or one call of the card. Each one returns `Change::Progress`, and a `Message` or a `Journey` shows how far it is. Back comes between two pieces, and the app stops there.
+
+## When something else is on the screen
+
+The panel and the lock cover an app at any time, and its own questions do when it asks. What the app sees is the same in the three cases, and `stage` does what the platform will:
+
+| | While it is covered |
+| --- | --- |
+| `App::wake` | Comes as ever, so a timer rings and long work is done |
+| `Change::Says` | Gets to the person at once, under a question and behind the lock. Under the panel they hear it as they close it, because the shell is quiet there. Of several only what matters most is said, so a timer is not lost under a "done" |
+| `Change::Ask` | Is there when the person is back. A second question takes the place of the first, and only the last is answered |
+| Any other change | Nobody sees it. The app shows itself as it is by then |
+| `Sound` | Stops, and takes nothing. It does not come back by itself |
+| `App::pause` | Comes once or more for the panel and the lock, and not for the app's own question |
+| `App::clock_set` | Comes as ever |
+
+The light that goes off covers nothing. Nothing says that the person is back, because no app needed it so far: a game waits for a key, and what beats, such as a metronome, plays its next beat when it wakes.
+
+**The shell of the firmware lacks three things for this.** It has no way to say that it no longer covers an app: `stage` finds out because it draws again. It locks by itself after a time without a key, also over an app that works or keeps the light on, and Momentum does not lock while an app is open. And nobody hears the clock being set.
+
+## Sound
+
+**There is one speaker, and it gives one tone or one stream.** `Sound::play` takes notes, which go on by themselves for as long as they say. So a tune is right to the millisecond, whatever the app draws meanwhile, and an app with a long song adds notes a while before the last ones end. `Sound::stream` is for samples: from then on the platform asks for the next 512 with `App::samples`.
+
+**The person says how loud, and an app never asks.** With the sound off everything takes the same time in silence. An app has its own volume below that of the person, and a switch of its own only where Momentum's has one.
+
+What the speaker can do, and what that asks of whoever writes its driver:
+
+- **Read,** in Momentum's `furi_hal_speaker.c`: a tone is TIM16 on its pin, and how wide the pulses are is how loud it is, up to half of the time. The volume is cubed first, so that its steps are even to the ear, and ours are the same numbers. Its timer counts at 128 kHz, which makes high notes wrong: 4186 Hz, the highest C of a piano, comes out as 4267 Hz. The timer can count at 64 MHz, and nothing here needs it slower than the lowest note asks for.
+- **Read,** in the players that Momentum ships: a stream is pulses faster than anybody hears, each as wide as its sample. WAV Player does it with 8 bits, at the rate of the file, and Flizzer Tracker with 10 bits at 44,100 samples in a second.
+- **Assumed:** TIM16 alone can do both, with its repetition counter for the rates where the pulses themselves would be heard, such as 8,000 in a second, and DMA1 2, which [nobody has](hardware.md). At 44,100 that leaves 1451 steps, a little more than 10 bits. Nobody has heard it on a device.
+- **Four pieces wait at most,** 2048 samples. At 44,100 that is 46 ms, which is how late an app may be. Later than that is silence for as long as it takes, and then the stream goes on.
+
 ## Words
 
 They are in one constant of the app, `Both<Words>`: a struct with a field for each sentence, once in English and once in Portuguese. A sentence that is missing in one of them does not compile. `ABOUT` has the name and the purpose the same way, for the list of apps. What every app says alike, such as that there is no card, comes from `kit`.
@@ -37,9 +76,11 @@ They are in one constant of the app, `Both<Words>`: a struct with a field for ea
 
 **They are those of Momentum's app,** in the same folder and with the same names, so a person can go back and forth. What an app reads there it reads here, also from older versions. What is new, such as the best of a game, goes in a file that Momentum's app never looks at. A setting that Momentum's app would not know never goes into a file of its own.
 
-**A file is its whole path.** The list of files goes into the folders of the app's folder, as Momentum's does. So `Answer::File` is `shop/Book.txt`, and there may be another `Book.txt` outside. What acts on a file keeps the path as it came. The name without folder and ending is only for the person, and `file_named` puts a new one in the same folder.
+**A file is its whole path.** The list of files goes into the folders of the app's folder, as Momentum's does. So `Answer::File` is `shop/Book.txt`, and there may be another `Book.txt` outside. A path has at most 256 bytes. The card can have longer ones, and the list says how many it does not show for that reason. What acts on a file keeps the path as it came. The name without folder and ending is only for the person, and `file_named` puts a new one in the same folder.
 
-**Nobody loses a file.** A save says whether it may take the place of something: `Over::Nothing` or `Over::Itself`. When it cannot be written whole, the one from before is still there. An app sees its own folder, and the one file that the person opened with it.
+**Nobody loses a file.** A save says whether it may take the place of something: `Over::Nothing` or `Over::Itself`. When it cannot be written whole, the one from before is still there, also when the card goes away in the middle. What is too large to be written at once has three more calls, and `Files` says for each what is there after the card went away: `add` to the end, as a log does, `write` over a part, as a hex editor does, and `replace`, which puts a file that was made piece by piece in the place of another. Only `write` can leave a file half new and half old, and it says where the one ends and the other begins. Whoever converts a file makes a new one with `add`, and gives it the name at the end.
+
+**An app has its own folder, and asks the person for the rest.** A name that starts with `/ext` is anywhere on the card. `Ask::Browse` is the list of the firmware for all of it, or for one folder such as `/ext/subghz`, with one ending or a few, and what the person chooses there may be read without any right, because they chose it. To look around by itself an app has `Right::AllFiles` in `App::RIGHTS`, and `Right::Write` to change what is not its own, or to put a file in the folder of another area. The person can say no to either, so `Trouble::NotAllowed` has its sentence as every other trouble. A converter that writes to `/ext/lfrfid` asks for the name with `Ask::Name` and that folder, so nothing there is lost to a name that was taken.
 
 ## How we know that it works
 

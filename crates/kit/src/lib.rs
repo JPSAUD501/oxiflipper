@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What an external app of ours is written with. An app is a value: keys, time, random numbers and files go in, and a
-//! [`View`](oxiflipper_design::View) comes out. It knows neither the shell nor the chip, so all of it runs on a
+//! [`View`](oxiflipper_design::View) and sound come out. It knows neither the shell nor the chip, so all of it runs on a
 //! computer. How to write one is in docs/architecture/apps.md.
 //!
-//! An app implements [`App`] and calls the rest. So a new thing to ask for is one more [`Ask`] or one more method of
-//! [`Files`], and a new thing to be told is a method of [`App`] that does nothing by itself. Neither changes the apps
-//! that are there.
+//! An app implements [`App`] and calls the rest. So a new thing to ask for is one more [`Ask`], or one more method of
+//! what [`With`] has, and a new thing to be told is a method of [`App`] that does nothing by itself. Neither changes the
+//! apps that are there.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -16,13 +16,19 @@ mod app;
 mod files;
 mod path;
 mod random;
+mod rights;
 mod scene;
+mod sound;
+mod time;
 mod words;
 
 pub use about::{About, Group, License, Origin};
-pub use app::{Answer, App, Ask, Change, With};
+pub use app::{Answer, App, Ask, Bytes, Change, With};
 pub use files::{Entry, Fault, Files, Over, Trouble, read_lines, save_lines};
 pub use path::{file_named, name_of};
 pub use random::Random;
+pub use rights::{Right, Rights};
 pub use scene::{Card, Scene, Step};
+pub use sound::{NOTES, Note, Pitch, RATES, SAMPLES, Sound};
+pub use time::{Clock, DateTime, Hours, Order, Weekday};
 pub use words::{Both, Language};
