@@ -169,7 +169,10 @@ const FAAC_SLH: Tested = Tested {
     protocol: Protocol::FaacSlh,
     text: faac_slh,
     // To count back, upstream goes to 0 and close to the last number in turns, and a receiver would follow it there.
-    better: &["step -1", "step -2", "step -3", "step -4", "step -5", "step -10", "step -50"],
+    better: &[
+        "step -1", "step -2", "step -3", "step -4", "step -5", "step -10", "step -50", "up -1", "up -2", "up -3",
+        "up -4", "up -5", "up -10", "up -50",
+    ],
 };
 
 #[test]
@@ -231,13 +234,13 @@ fn without_the_key_of_its_maker_a_code_is_only_said_again() {
     assert_eq!(code.press(&Press::of(Key::Up), &Secret::None).err(), Some(Refused::NoMaker));
 }
 
-/// No key has such a name either, and the code is still good.
+/// No key has such a name, so another one that seems to fit is not the right one. The code is still good.
 #[test]
 fn a_remote_whose_maker_has_too_long_a_name_opens_without_one() {
     let name = "A".repeat(Name::LONGEST + 1);
     let file = format!("{START}Protocol: KeeLoq\nBit: 64\nKey: 01 23 45 67 89 AB CD EF\nManufacture: {name}\n");
     let Signal::Code(code) = open(&file).expect("it is good").signal else { panic!("it has a code") };
-    assert_eq!((code.key(), code.maker().name), (0x0123_4567_89AB_CDEF, None));
+    assert_eq!((code.key(), code.maker().name), (0x0123_4567_89AB_CDEF, Some(Name::UNKNOWN)));
 }
 
 fn faac_remote(counter: u32) -> (MakerKey, New) {

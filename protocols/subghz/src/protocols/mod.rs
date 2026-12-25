@@ -99,8 +99,9 @@ pub(crate) trait Kind {
         remote::next(counter, press.step)
     }
 
-    /// Whether this button does not open anything, but shows the remote to a receiver. Then the counter does not move.
-    fn is_teaching(_button: u8, _secret: &Secret) -> bool {
+    /// Whether the counter does not move when this key sends this button, which shows the remote to a receiver and opens
+    /// nothing.
+    fn keeps_counter(_button: u8, _key: Key, _secret: &Secret) -> bool {
         false
     }
 
@@ -270,9 +271,9 @@ macro_rules! protocols {
             }
         }
 
-        pub(crate) fn is_teaching(protocol: Protocol, button: u8, secret: &Secret) -> bool {
+        pub(crate) fn keeps_counter(protocol: Protocol, button: u8, key: Key, secret: &Secret) -> bool {
             match protocol {
-                $(Protocol::$Name => $file::$Name::is_teaching(button, secret),)+
+                $(Protocol::$Name => $file::$Name::keeps_counter(button, key, secret),)+
             }
         }
 

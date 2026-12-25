@@ -190,7 +190,9 @@ impl Tested {
                 let expected = case.find(field).map_or(after.clone(), |_| START.to_owned() + &text(case, field));
                 assert_eq!(updated(&file, &other.sent), expected, "{name} {field}");
                 // The button that was saved stays. Only its counter moves, and not when another one teaches a receiver.
-                assert!([code, sending.kept].contains(&other.kept), "{name} {field}");
+                let is_that_button = code.button(key, &secret) == code.button(Key::Ok, &secret);
+                let kept = if is_that_button { vec![other.sent] } else { vec![code, sending.kept] };
+                assert!(kept.contains(&other.kept), "{name} {field}");
             }
         });
     }
@@ -253,9 +255,13 @@ impl Tested {
         for (key, value) in case.fields() {
             let expected: Vec<&str> = value.split(' ').collect();
             let (what, which) = key.split_once(' ').unwrap_or_default();
+            let step = |key| match which {
+                "-2147483647" => Press { step: Step::AroundZero, ..Press::of(key) },
+                _ => Press { step: Step::By(which.parse().expect("it is a number")), ..Press::of(key) },
+            };
             let press = match what {
-                "step" if which == "-2147483647" => Press { step: Step::AroundZero, ..Press::of(Key::Ok) },
-                "step" => Press { step: Step::By(which.parse().expect("it is a number")), ..Press::of(Key::Ok) },
+                "step" => step(Key::Ok),
+                "up" => step(Key::Up),
                 "mode" => Press { mode: which.parse().expect("it is a number"), ..Press::of(Key::Ok) },
                 "button" => {
                     // The code that teaches a receiver may say no button.
@@ -282,7 +288,7 @@ impl Tested {
             }
             let mut code = code;
             for counter in expected {
-                code = code.press(&press, &secret).expect("it can be sent").kept;
+                code = code.press(&press, &secret).expect("it can be sent").sent;
                 assert_eq!(read_out(&say(&code), "Cnt:"), counter, "{} {key}", case.name());
             }
         }

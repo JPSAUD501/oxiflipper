@@ -268,7 +268,7 @@ impl Kind for KeeLoq {
         }
     }
 
-    fn is_teaching(button: u8, secret: &Secret) -> bool {
+    fn keeps_counter(button: u8, _key: Key, secret: &Secret) -> bool {
         button == TEACHING && matches!(name(secret), BFT | "Aprimatic" | "Dea_Mio")
     }
 

@@ -193,9 +193,10 @@ impl<'b> SubReader<'b> {
             "Seed" => first(&mut self.seed, u32::from_be_bytes(value.bytes().all()?)),
             "AllowZeroSeed" => first(&mut self.allows_zero, value.switches().one()?),
             "Manufacture" => {
-                // No key has a longer name than that, so it is a remote whose maker nobody looked for yet.
-                if let Some(name) = Name::new(value.text()?).filter(|name| !name.as_str().is_empty()) {
-                    first(&mut self.maker, name);
+                let name = value.text()?;
+                if !name.is_empty() {
+                    // No key has a longer name than we take, so none of them is the one of this remote.
+                    first(&mut self.maker, Name::new(name).unwrap_or(Name::UNKNOWN));
                 }
             }
             "CRC" => first(&mut self.checksum, value.numbers().one()?),

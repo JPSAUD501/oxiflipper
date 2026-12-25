@@ -91,8 +91,13 @@ fn counter(key: u64, maker: u64, seed: u32) -> Option<u32> {
     (plain & !LAST_COUNTER == digits(fixed, counter)).then_some(counter)
 }
 
+/// The code of a master remote says it, whatever its file says.
 fn seed(code: &Code) -> Option<u32> {
-    if let Extra::Seed(seed) = *code.extra() { seed } else { None }
+    match (taught(code.key()), *code.extra()) {
+        (Some((seed, _)), _) => Some(seed),
+        (None, Extra::Seed(seed)) => seed,
+        _ => None,
+    }
 }
 
 fn maker(secret: &Secret) -> Option<u64> {
@@ -128,24 +133,27 @@ impl Kind for FaacSlh {
         }
     }
 
-    /// A master remote does not say which one it is.
     fn remote(code: &Code, secret: &Secret) -> Option<Remote> {
         let key = code.key();
+        if let Some((_, counter)) = taught(key) {
+            // It does not say which remote it is.
+            return Some(Remote { serial: 0, button: TEACHING, counter: Some(counter) });
+        }
         let counter = maker(secret).zip(seed(code)).and_then(|(maker, seed)| counter(key, maker, seed));
-        let remote = Remote { serial: key >> 36, button: (key >> 32) as u8 & 0xF, counter };
-        taught(key).is_none().then_some(remote)
+        Some(Remote { serial: key >> 36, button: (key >> 32) as u8 & 0xF, counter })
     }
 
     fn make(code: &Code, remote: &Remote, secret: &Secret) -> Result<Code, Refused> {
         let seed = seed(code).ok_or(Refused::NoSeed)?;
-        let maker = maker(secret).ok_or(Refused::NoMaker)?;
-        let counter = remote.counter.unwrap_or(0) & LAST_COUNTER;
         if remote.button == TEACHING {
-            return Ok(code.with_key(teach(seed, counter)));
+            // Only the key of the maker says how far another remote is, and a receiver would learn a wrong number.
+            return remote.counter.map(|counter| code.with_key(teach(seed, counter))).ok_or(Refused::NoMaker);
         }
         if remote.button > 0xF {
             return Err(Refused::NoSuchButton);
         }
+        let maker = maker(secret).ok_or(Refused::NoMaker)?;
+        let counter = remote.counter.unwrap_or(0) & LAST_COUNTER;
         let fixed = (remote.serial as u32) << 4 | u32::from(remote.button);
         let key = key_of_remote(Learning::Faac, maker, fixed, seed).ok_or(Refused::NoMaker)?;
         let hopping = encrypt(digits(fixed, counter) | counter, key);
@@ -158,10 +166,17 @@ impl Kind for FaacSlh {
     }
 
     fn count(counter: u32, press: &Press) -> u32 {
-        match press.step {
-            Step::By(_) => next_up_to(LAST_COUNTER, counter, press.step),
-            Step::AroundZero => around(counter, [0, LAST_COUNTER]),
+        match (press.step, press.key) {
+            // What a receiver learns is how far the remote is.
+            (Step::AroundZero, Key::Up) => next_up_to(LAST_COUNTER, counter, Step::By(1)),
+            (Step::AroundZero, _) => around(counter, [0, LAST_COUNTER]),
+            (step, _) => next_up_to(LAST_COUNTER, counter, step),
         }
+    }
+
+    /// OK says the code of a master remote again.
+    fn keeps_counter(button: u8, key: Key, _secret: &Secret) -> bool {
+        button == TEACHING && key == Key::Ok
     }
 
     fn blank(bits: u16) -> Option<Code> {
