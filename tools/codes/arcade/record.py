@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Writes what our arcade games are compared with, in crates/golden/recorded/apps.
 
-    python3 tools/codes/arcade.py MOMENTUM_APPS crates/golden/recorded/apps
+    python3 tools/codes/arcade/record.py MOMENTUM_APPS crates/golden/recorded/apps
 
 MOMENTUM_APPS is a clone of github.com/Next-Flip/Momentum-Apps at 85b0cdb4e7dec08d16db6ceea3ec3fc5078bedb4, and gcc is
 needed. Each game is the whole source of Momentum's app over the stand-ins in tools/codes/arcade, with a player that
@@ -14,9 +14,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-HERE = Path(__file__).with_name("arcade")
+HERE = Path(__file__).parent
 COMMENT = """# Games of {name}. tools/codes/arcade/{file}.c says what is in the lines.
-# Made by tools/codes/arcade.py, from Momentum-Apps 85b0cdb.
+# Made by tools/codes/arcade/record.py, from Momentum-Apps 85b0cdb.
 """
 # As the compiler of the firmware has it: a number with a point is a float, also without an f.
 FLAGS = ["-std=gnu11", "-O1", "-w", "-fsingle-precision-constant", "-msse2", "-mfpmath=sse"]

@@ -1,5 +1,5 @@
 # Games of Flappy Bird. tools/codes/arcade/flappy_bird.c says what is in the lines.
-# Made by tools/codes/arcade.py, from Momentum-Apps 85b0cdb.
+# Made by tools/codes/arcade/record.py, from Momentum-Apps 85b0cdb.
 
 [game 0]
 bird: 0
