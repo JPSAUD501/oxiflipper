@@ -12,7 +12,7 @@ The goal is that a person who uses Momentum can move to Oxiflipper and miss noth
 
 The first four can be proven on a computer, and an area where they hold is **built**. Only the fifth makes it **done**. The first run on a device waits until all that a computer can prove is proven, so until then no area is called done.
 
-An area may land in parts. Protocols go in one at a time, starting with the ones people meet every day.
+An area may land in parts. Each protocol goes in by itself, starting with the ones people meet every day.
 
 ## Areas
 
@@ -40,6 +40,6 @@ The paths are in upstream, under `applications/` and `lib/`.
 
 ## The order
 
-The firmware and its main areas come first, whole. The external apps come after them, on the platform that those areas proved.
+The firmware and its main areas come first, whole. The external apps come after them, on an app platform of our own.
 
 Within the firmware there are two lines of work. What needs no hardware, which is every protocol and file format, goes on in parallel, since nothing holds one back from another. What joins them to the chip goes in order. Foundation and recovery come first, because nothing should run on a person's device without a way back. Then connection, which makes testing fast. Then home, files and the simple radios. Sub-GHz and NFC come last: they are the largest, and need everything before them to be solid.
