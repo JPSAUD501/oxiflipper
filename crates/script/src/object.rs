@@ -425,8 +425,16 @@ impl Machine<'_> {
     }
 
     fn no_member(&mut self, key: Value) -> Raised {
-        self.memory.set_root(Root::Subject, key);
-        self.memory.raise(Fault::NoMember)
+        self.unknown(key, Fault::NoMember)
+    }
+
+    /// There is nothing under a name.
+    pub fn unknown(&mut self, name: Value, fault: Fault) -> Raised {
+        self.memory.set_root(Root::Subject, name);
+        self.memory.raise(match name.tag() {
+            Tag::Known(word) if word.is_of_the_firmware() => Fault::OfTheFirmware,
+            _ => fault,
+        })
     }
 
     pub fn get(&mut self, value: Value, key: Value) -> Result<Value, Raised> {
@@ -468,7 +476,7 @@ impl Machine<'_> {
             }
             Kind::Buffer => match word {
                 Some(Word::ByteLength) => Ok(Value::int(self.bytes(value).len() as i32)),
-                _ => native(&[Word::Slice, Word::GetPtr]).ok_or_else(|| self.no_member(key)),
+                _ => native(&[Word::Slice]).ok_or_else(|| self.no_member(key)),
             },
             Kind::View => {
                 let block = value.as_block().unwrap_or_default();

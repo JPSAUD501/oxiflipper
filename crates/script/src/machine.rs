@@ -329,10 +329,7 @@ impl<'m> Machine<'m> {
             }
             None => match self.global(name)? {
                 Some(value) => Ok(value),
-                None => {
-                    self.memory.set_root(Root::Subject, name);
-                    Err(self.memory.raise(Fault::NotDefined))
-                }
+                None => Err(self.unknown(name, Fault::NotDefined)),
             },
         }
     }

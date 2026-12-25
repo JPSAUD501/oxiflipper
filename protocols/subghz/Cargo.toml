@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-subghz"
+description = "The protocols of remotes below 1 GHz, and the files that keep them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-files.workspace = true
+oxiflipper-signal.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+proptest.workspace = true
+
+[lints]
+workspace = true

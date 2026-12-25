@@ -193,7 +193,14 @@ fn a_script_that_failed_stays_that_way() {
 /// What was thrown away leaves its memory whole, also when it was a great many small things.
 #[test]
 fn garbage_takes_no_memory_from_what_comes_later() {
-    for garbage in ["x = x + 1", "x = 'abc'.slice(0, 2)", "x = {}", "x = [i]", "x = function() { return i; }"] {
+    for garbage in [
+        "x = x + 1",
+        "x = 'abc'.slice(0, 2)",
+        "x = {}",
+        "x = [i]",
+        "x = function() { return i; }",
+        "x = Uint8Array(100)",
+    ] {
         for times in [0, 20_000] {
             let source = format!(
                 "let x = 0.5; for (let i = 0; i < {times}; i++) {{ {garbage}; }} print(ArrayBuffer(47000).byteLength);"
@@ -201,6 +208,14 @@ fn garbage_takes_no_memory_from_what_comes_later() {
             assert_eq!(run(&source, 48 * 1024).printed, "47000 \n", "{garbage}, {times} times");
         }
     }
+}
+
+/// mJS counts it with 8 bits, and never ends with more than 255.
+#[test]
+fn a_typed_array_takes_a_list_of_any_length() {
+    let source =
+        "let a = []; for (let i = 0; i < 300; i++) { a.push(i); } let v = Uint16Array(a); print(v.length, v[299]);";
+    assert_eq!(run(source, 48 * 1024).printed, "300 299 \n");
 }
 
 /// A radio or a timer can want something of a script that is in the middle of a loop.

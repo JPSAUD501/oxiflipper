@@ -261,10 +261,6 @@ impl Machine<'_> {
             }
             Word::Splice => self.splice(call),
 
-            Word::GetPtr => {
-                let this = self.this_of(call, Kind::Buffer)?;
-                Ok(Value::handle(this.as_block().unwrap_or(0) as u32))
-            }
             _ => Err(self.memory.raise(Fault::NotCallable)),
         }
     }
