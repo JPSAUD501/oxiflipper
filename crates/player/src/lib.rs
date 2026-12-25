@@ -9,7 +9,9 @@
 mod ahead;
 mod draw;
 mod heard;
+mod settings;
 
 pub use ahead::Ahead;
 pub use draw::{Mark, bar, level, mark, time};
 pub use heard::Heard;
+pub use settings::Kept;

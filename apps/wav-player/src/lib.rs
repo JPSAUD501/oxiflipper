@@ -136,9 +136,10 @@ impl Song {
         let part = (self.wave.length / 100).max(1);
         let at = self.at(with.now);
         let plays = self.heard.is_some();
-        self.next = if is_forward { at.saturating_add(part).min(self.wave.length) } else { at.saturating_sub(part) };
+        let last = self.wave.length - 1;
+        self.next = if is_forward { at.saturating_add(part).min(last) } else { at.saturating_sub(part) };
         self.shown = self.next;
-        if plays && self.next < self.wave.length {
+        if plays {
             self.play(with);
         }
     }

@@ -26,4 +26,5 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_tetris::Tetris>();
     visit.visit::<oxiflipper_yapinvaders::App>();
     visit.visit::<oxiflipper_wav_player::WavPlayer>();
+    visit.visit::<oxiflipper_video_player::VideoPlayer>();
 }

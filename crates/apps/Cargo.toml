@@ -20,6 +20,7 @@ oxiflipper-t-rex-runner = { path = "../../apps/t-rex-runner" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
 oxiflipper-yapinvaders = { path = "../../apps/yapinvaders" }
 oxiflipper-wav-player = { path = "../../apps/wav-player" }
+oxiflipper-video-player = { path = "../../apps/video-player" }
 oxiflipper-kit.workspace = true
 
 [lints]
