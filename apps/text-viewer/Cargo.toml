@@ -1,0 +1,20 @@
+[package]
+name = "oxiflipper-text-viewer"
+description = "Reads a text file of any size"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-kit.workspace = true
+oxiflipper-viewer.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+oxiflipper-stage.workspace = true
+
+[lints]
+workspace = true

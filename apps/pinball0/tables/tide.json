@@ -1,0 +1,31 @@
+// What goes out at the bottom comes back at the top. Only the lanes at the sides keep the ball, and there is one.
+{
+    "lives": {"value": 1},
+    "tilt_detect": false,
+    "score": {"display": true, "position": [63, 1]},
+    "balls": [{"position": [330, 120], "velocity": [1.0, 0.0]}],
+    "flippers": [
+        {"position": [150, 1180], "side": "LEFT"},
+        {"position": [490, 1180], "side": "RIGHT"}
+    ],
+    "bumpers": [
+        {"position": [320, 340], "radius": 50},
+        {"position": [150, 520]},
+        {"position": [490, 520]},
+        {"position": [235, 740]},
+        {"position": [405, 740]}
+    ],
+    "portals": [
+        {"a_start": [110, 1270], "a_end": [530, 1270], "b_start": [530, 10], "b_end": [110, 10]}
+    ],
+    "rails": [
+        {"start": [110, 10], "end": [10, 110]},
+        {"start": [10, 110], "end": [10, 1280]},
+        {"start": [630, 1280], "end": [630, 110]},
+        {"start": [630, 110], "end": [530, 10]},
+        {"start": [90, 1010], "end": [90, 1110], "double_sided": true},
+        {"start": [90, 1110], "end": [167, 1166]},
+        {"start": [473, 1166], "end": [550, 1110]},
+        {"start": [550, 1110], "end": [550, 1010], "double_sided": true}
+    ]
+}

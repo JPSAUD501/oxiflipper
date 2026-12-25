@@ -19,7 +19,7 @@ use oxiflipper_ui::{Change, Settings, Shell};
 
 use host::{Host, World};
 pub use slot::Slot;
-pub use speaker::Heard;
+pub use speaker::{Heard, Silence};
 
 /// How often the clock ticks, as the shell asks for while a key is down.
 const TICK: u32 = 10;
@@ -32,6 +32,7 @@ const LOOK: u32 = 700;
 const LIGHT: u32 = 10_000;
 /// When every app opens: 25/12/2026, 14:32.
 const START: DateTime = DateTime::from_seconds(1_798_209_120);
+pub const CLOCK: Clock = Clock { time: START, millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear };
 
 pub struct Stage<A: App> {
     shell: Shell<Host<A>>,
@@ -83,8 +84,7 @@ impl<A: App> Stage<A> {
             Settings { language: spoken, turn, is_left_handed: false, sound: None, code: None, lock_after: None };
         // Not at zero, because no app may count on it.
         let now = u32::MAX - 3_000;
-        let clock = Clock { time: START, millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear };
-        let host = Host::new(World::new(slot, clock, now, language, turn), file);
+        let host = Host::new(World::new(slot, CLOCK, now, language, turn), file);
         let mut stage = Self { shell: Shell::new(host, settings), now, lit: now, held: Vec::new(), said: Vec::new() };
         stage.shell.tick(now);
         stage.shell.went_on(|_| Change::Opened);

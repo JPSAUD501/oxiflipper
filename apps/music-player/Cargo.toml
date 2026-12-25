@@ -1,0 +1,20 @@
+[package]
+name = "oxiflipper-music-player"
+description = "Plays songs in FMF and RTTTL"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-kit.workspace = true
+oxiflipper-tones.workspace = true
+oxiflipper-tunes.workspace = true
+
+[dev-dependencies]
+oxiflipper-stage.workspace = true
+
+[lints]
+workspace = true

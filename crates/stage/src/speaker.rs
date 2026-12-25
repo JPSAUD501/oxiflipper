@@ -49,6 +49,25 @@ pub struct Mouth<'a> {
     pub is_on: bool,
 }
 
+/// A speaker that nobody hears, for a test that calls the inside of an app and not the app on a stage.
+pub struct Silence;
+
+impl Sound for Silence {
+    fn play(&mut self, notes: &[Note]) -> usize {
+        notes.len().min(NOTES)
+    }
+
+    fn add(&mut self, notes: &[Note]) -> usize {
+        self.play(notes)
+    }
+
+    fn stream(&mut self, _rate: u32) -> bool {
+        false
+    }
+
+    fn stop(&mut self) {}
+}
+
 impl Speaker {
     pub fn heard(&self) -> &[Heard] {
         &self.heard
