@@ -14,12 +14,12 @@ use crate::{
 struct Set {
     wide: i32,
     high: i32,
-    whole: [Drawing; LOOKS],
-    broken: Drawing,
+    whole: [Drawing<'static>; LOOKS],
+    broken: Drawing<'static>,
     /// They look to the right.
-    stands: Drawing,
-    walks: Drawing,
-    leaps: Drawing,
+    stands: Drawing<'static>,
+    walks: Drawing<'static>,
+    leaps: Drawing<'static>,
 }
 
 const LARGE: Set = Set {

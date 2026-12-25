@@ -9,6 +9,8 @@ use core::ops::RangeInclusive;
 /// covers the screen, a question of the app too, and when the app closes. Until the app is on the screen again the
 /// speaker takes nothing, and nothing comes back by itself: the app begins again when there is a reason to.
 ///
+/// While a call of [`Files`](crate::Files) gives or takes something piece by piece, the speaker takes nothing from in there.
+///
 /// How loud it is belongs to the person. With the sound of the device off everything here takes as long as ever, in
 /// silence, so an app does not ask, and nothing waits for what nobody hears.
 pub trait Sound {
