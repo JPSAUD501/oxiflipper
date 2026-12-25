@@ -28,6 +28,9 @@ use panic_probe as _;
 
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/bluetooth.rs"]
+#[allow(dead_code, reason = "the board has it")]
+mod bluetooth;
 #[path = "../src/board.rs"]
 #[allow(dead_code, reason = "this takes only some of it")]
 mod board;
@@ -38,6 +41,9 @@ mod clock;
 #[path = "../src/display.rs"]
 #[allow(dead_code, reason = "the board has its wires")]
 mod display;
+#[path = "../src/flash.rs"]
+#[allow(dead_code, reason = "the board has it")]
+mod flash;
 #[path = "../src/header/mod.rs"]
 mod header;
 #[path = "../src/interrupts.rs"]
@@ -45,6 +51,15 @@ mod interrupts;
 #[path = "../src/keys.rs"]
 #[allow(dead_code, reason = "the board has its wires")]
 mod keys;
+#[path = "../src/random.rs"]
+#[allow(dead_code, reason = "the board has it")]
+mod random;
+#[path = "../src/second_core.rs"]
+#[allow(dead_code, reason = "the board has it")]
+mod second_core;
+#[path = "../src/secrets.rs"]
+#[allow(dead_code, reason = "the board has it")]
+mod secrets;
 #[path = "../src/semaphore.rs"]
 mod semaphore;
 #[path = "../src/shared.rs"]
