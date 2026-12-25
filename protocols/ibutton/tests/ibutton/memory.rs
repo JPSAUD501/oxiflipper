@@ -191,16 +191,27 @@ proptest! {
     }
 }
 
+/// A person may hold the wrong key to the contacts, and what is in that one is theirs too.
 #[test]
-fn a_key_that_takes_no_memory_says_so() {
+fn a_copy_leaves_a_key_of_another_model_alone() {
     let source = pattern(128);
     let image = Image::new(Key::Dallas(key(Model::Ds1992, 1)), &source).expect("it has all of its memory");
-    let mut bus = Bus::new(Slave::new(key(Model::Ds1990, 1), &mut []));
-    let mut host = Host::new(Copying::new(image).expect("it has a memory"));
-    bus.run(&mut host);
-    assert_eq!(host.outcome(), Some(&Copied::Refused(key(Model::Ds1990, 1).rom)));
-    bus.leaves_at = 0;
-    host.again();
-    bus.run(&mut host);
-    assert_eq!(host.outcome(), Some(&Copied::Nothing));
+    for (model, copied) in [
+        (Model::Ds1996, Copied::Other as fn(Rom) -> Copied),
+        (Model::Ds1971, Copied::Other),
+        (Model::Ds1990, Copied::Other),
+        // It has no memory, but that is not known before it was tried.
+        (Model::Generic, Copied::Refused),
+    ] {
+        let mut content = vec![0x55; size(model)];
+        let mut bus = Bus::new(Slave::new(key(model, 1), &mut content));
+        let mut host = Host::new(Copying::new(image).expect("it has a memory"));
+        bus.run(&mut host);
+        assert_eq!(host.outcome(), Some(&copied(key(model, 1).rom)));
+        assert!(bus.keys[0].memory().iter().all(|byte| *byte == 0x55));
+        bus.leaves_at = 0;
+        host.again();
+        bus.run(&mut host);
+        assert_eq!(host.outcome(), Some(&Copied::Nothing));
+    }
 }

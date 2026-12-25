@@ -72,8 +72,8 @@ impl CyfralBits {
             *self = Self::NEW;
             return None;
         }
-        // A third more or a quarter less is no bit of the same key. The bits of a Metakom can look like a Cyfral, but cut in
-        // this way they are not all as long, and there is always a gap between two rounds in them.
+        // A third more or a quarter less is no bit of the same key. The bits of a Metakom can look like a Cyfral, but cut
+        // in this way they are not all as long.
         if length * 3 > self.four || length * 16 < self.four * 3 {
             *self = Self { bits: 0, four: length * 4 };
         }

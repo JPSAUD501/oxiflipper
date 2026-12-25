@@ -4,7 +4,7 @@ use crate::exchange::{READ_MEMORY, rom};
 use crate::{Answer, Dallas, Exchange, Image, Job, Key, Model, Rom, Speed, Step};
 
 /// Writes the memory of a key into another key of the same model. The other one keeps its own number, because that was
-/// made in the factory.
+/// made in the factory. A key of another model is not touched.
 ///
 /// Each part is read first, and only written when it is not already there. So it costs nothing to start over after the
 /// key was gone, and what is said to be written was read back from the memory itself.
@@ -24,7 +24,10 @@ pub struct Copying<'a> {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Copied {
+    /// No key, or none whose number came whole.
     Nothing,
+    /// This key is of another model, and its own memory was left as it is.
+    Other(Rom),
     /// The key was taken away before the end. [`Copying::written`] says how much of the memory it has.
     Part(Rom),
     /// The key is there and does not take it.
@@ -167,7 +170,16 @@ impl<'a> Copying<'a> {
         let part = &self.memory[self.done..self.done + self.part()];
         match self.now {
             Now::Identifying => {
-                self.target = Some(rom(&got));
+                let rom = rom(&got);
+                if !rom.is_right() {
+                    return Step::Done(Copied::Nothing);
+                }
+                // A family that is not known here may still be a memory of the same kind.
+                let model = Model::of_family(rom.family());
+                if model != self.model && model != Model::Generic {
+                    return Step::Done(Copied::Other(rom));
+                }
+                self.target = Some(rom);
                 if self.model.has_overdrive() { self.start(Now::Hurrying) } else { self.check() }
             }
             Now::Hurrying => {

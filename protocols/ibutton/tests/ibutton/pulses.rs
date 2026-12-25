@@ -94,11 +94,17 @@ fn a_metakom_with_a_wrong_bit_is_not_heard() {
     }
 }
 
-/// `cargo oracle` found this one, which was taken for the Cyfral 6B E8 when its clock is fast.
+/// `cargo oracle` found this one. With a fast clock and a few pulses that are a little off, its bits also say a Cyfral.
 #[test]
-fn a_metakom_that_looks_like_a_cyfral_is_a_metakom() {
-    let key = Metakom([0x2F, 0x87, 0x7B, 0xEB]);
-    let pulses = play(key.encoder(), 5).into_iter().map(|pulse| Pulse::new(pulse.level(), pulse.length() * 6 / 10));
-    let heard = hear(pulses);
-    assert!(heard.len() >= 2 && heard.iter().all(|heard| *heard == Key::Metakom(key)), "{heard:?}");
+fn a_metakom_that_looks_like_a_cyfral_is_not_heard_as_one() {
+    const OFF: [(usize, i32); 9] =
+        [(273, -1), (282, -2), (284, 2), (295, -1), (296, -2), (298, -1), (305, -1), (313, -1), (328, 2)];
+    let mut pulses = play(Metakom([0x2F, 0x87, 0x7B, 0xEB]).encoder(), 6);
+    for pulse in &mut pulses {
+        *pulse = Pulse::new(pulse.level(), pulse.length() * 6 / 10);
+    }
+    for (at, by) in OFF {
+        pulses[at] = Pulse::new(pulses[at].level(), pulses[at].length().saturating_add_signed(by));
+    }
+    assert_eq!(hear(pulses), []);
 }

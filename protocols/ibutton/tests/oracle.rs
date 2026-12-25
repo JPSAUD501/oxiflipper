@@ -128,6 +128,16 @@ impl Damage {
     }
 }
 
+fn has_a_known_name(text: &str) -> bool {
+    let is_known = |name: &str| {
+        ["Dallas", "DSGeneric"].contains(&name) || Protocol::ALL.iter().any(|protocol| protocol.name() == name)
+    };
+    let names = |line: &str| line.starts_with("Protocol:") || line.starts_with("Key type:");
+    text.lines()
+        .filter(|line| names(line))
+        .all(|line| line.split_once(": ").is_some_and(|(_, name)| is_known(name.trim_end_matches('\r'))))
+}
+
 impl Subject for Files {
     type Input = String;
     type Answer = Option<(String, bool, String)>;
@@ -162,7 +172,9 @@ impl Subject for Files {
                 let key = Key::by_hand(protocol, &number[..protocol.size()]).expect("it is as long as it has to be");
                 // The large memory has nothing that the small ones do not have, and takes long.
                 let memory: Vec<u8> = (0..LARGEST).map(|at| (at as u8).wrapping_mul(fill)).collect();
-                let text = if is_old && size(protocol) == 0 {
+                let text = if is_old && protocol == Protocol::Dallas(Model::Generic) {
+                    save(key, &[]).replace(protocol.name(), "DSGeneric")
+                } else if is_old && size(protocol) == 0 {
                     let name = if matches!(protocol, Protocol::Dallas(_)) { "Dallas" } else { protocol.name() };
                     let digits: Vec<String> = number.iter().map(|byte| format!("{byte:02X}")).collect();
                     let digits = digits.join(" ");
@@ -174,6 +186,7 @@ impl Subject for Files {
                 damages.iter().for_each(|damage| damage.apply(&mut lines));
                 lines.iter().map(|line| format!("{line}\n")).collect()
             })
+            .prop_filter("Momentum crashes, which says nothing and takes long", |text| has_a_known_name(text))
             .boxed()
     }
 
@@ -324,42 +337,52 @@ struct Talk {
 
 impl Talk {
     fn sessions(key: Dallas) -> impl Strategy<Value = Vec<String>> {
-        let model = key.model;
         let number = hex(&key.rom.0);
-        let last = size(Protocol::Dallas(model)) as u16;
-        let place =
-            move |at: u16| if model == Model::Ds1971 { hex(&at.to_le_bytes()[..1]) } else { hex(&at.to_le_bytes()) };
-        let memory = prop_oneof![
-            4 => (0..last + 40, 1..70usize).prop_map(move |(at, count)| {
-                // A DS1971 goes round, and nobody asked Momentum's to.
-                let (at, count) = if model == Model::Ds1971 { (at % 32, count.min(32 - usize::from(at % 32))) } else { (at, count) };
-                format!("write F0{} read {count}", place(at))
-            }),
-            1 => Just("read 3".to_owned()),
-            1 => (0..last + 1, any::<[u8; 3]>())
-                .prop_map(move |(at, data)| format!("write 0F{}{}", place(at), hex(&data))),
-        ];
-        let memory = if last == 0 { Just("read 2".to_owned()).boxed() } else { memory.boxed() };
+        let after_the_number =
+            |command: String| talk_to_the_memory(key.model).prop_map(move |talk| vec![command.clone(), talk]);
         let session = prop_oneof![
             1 => Just(vec!["write 33 read 8".to_owned()]),
             1 => (1..8usize).prop_map(|count| vec![format!("write 33 read {count}")]),
             1 => Just(vec![format!("search {number}")]),
             1 => any::<[u8; 8]>().prop_map(|other| vec![format!("search {}", hex(&other))]),
-            1 => memory.clone().prop_map(|memory| vec!["write 33 read 8".to_owned(), memory]),
-            1 => (Just(number.clone()), memory.clone())
-                .prop_map(|(number, memory)| vec![format!("search {number}"), memory]),
-            1 => (Just(number), memory.clone()).prop_map(|(number, memory)| vec![format!("write 55{number}"), memory]),
-            3 => memory.clone().prop_map(|memory| vec!["write CC".to_owned(), memory]),
-            1 => memory.prop_map(move |memory| {
-                let is_fast = model == Model::Ds1996;
-                vec!["write 3C".to_owned(), if is_fast { format!("fast {memory} slow") } else { "read 1".to_owned() }]
-            }),
+            1 => after_the_number("write 33 read 8".to_owned()),
+            1 => after_the_number(format!("search {number}")),
+            1 => after_the_number(format!("write 55{number}")),
+            3 => after_the_number("write CC".to_owned()),
+            1 => overdrive(key.model),
             // One that no key knows.
-            1 => select(&["00", "69", "A5", "BB", "FF"][..]).prop_map(|command| vec![format!("write {command} read 1")]),
+            1 => select(&["00", "69", "A5", "BB", "FF"][..])
+                .prop_map(|command| vec![format!("write {command} read 1")]),
         ];
-        let session = session.prop_map(|steps| format!("reset {}", steps.join(" ")));
-        prop::collection::vec(session, 1..5)
+        prop::collection::vec(session.prop_map(|steps| format!("reset {}", steps.join(" "))), 1..5)
     }
+}
+
+/// What a reader can want of a key that listens to it.
+fn talk_to_the_memory(model: Model) -> BoxedStrategy<String> {
+    let last = size(Protocol::Dallas(model)) as u16;
+    if last == 0 {
+        return Just("read 2".to_owned()).boxed();
+    }
+    // Nobody asked for what a DS1971 says after its end: it goes round, and Momentum's does not.
+    let is_eeprom = model == Model::Ds1971;
+    let (length, places) = if is_eeprom { (1, 0..last) } else { (2, 0..last + 40) };
+    let place = move |at: u16| hex(&at.to_le_bytes()[..length]);
+    prop_oneof![
+        4 => (places, 1..70u16).prop_map(move |(at, count)| {
+            format!("write F0{} read {}", place(at), if is_eeprom { count.min(last - at) } else { count })
+        }),
+        1 => Just("read 3".to_owned()),
+        1 => (0..last, any::<[u8; 3]>()).prop_map(move |(at, data)| format!("write 0F{}{}", place(at), hex(&data))),
+    ]
+    .boxed()
+}
+
+fn overdrive(model: Model) -> BoxedStrategy<Vec<String>> {
+    if model != Model::Ds1996 {
+        return Just(vec!["write 3C read 1".to_owned()]).boxed();
+    }
+    talk_to_the_memory(model).prop_map(|talk| vec![format!("write 3C fast {talk} slow")]).boxed()
 }
 
 /// How many answers a reader gets in these sessions.
@@ -381,8 +404,16 @@ impl Subject for Talks {
     const NAME: &'static str = "what a reader hears from an emulated key";
     const ON_PURPOSE: &'static [Difference<Self::Input, Self::Answer>] = &[
         Difference {
-            why: "a key with a memory answers when it is called by its number, and Momentum's does not know that command",
+            why: "a key with a memory answers when it is called by its number, and Momentum's does not",
             is: |talk, ours, theirs| differs_first(talk, ours, theirs, |session| session.contains("write 55")),
+        },
+        Difference {
+            why: "a key takes what a reader writes, and Momentum's hears the zeros in it as resets",
+            is: |talk, ours, theirs| {
+                let writes = talk.sessions.iter().position(|session| session.contains("write 0F"));
+                let differs = ours.iter().zip(theirs).position(|(ours, theirs)| ours != theirs);
+                writes.zip(differs).is_some_and(|(writes, differs)| differs >= answers(&talk.sessions[..writes]))
+            },
         },
         Difference {
             why: "a key is quiet once a search went on with another one, and Momentum's goes on",
@@ -458,7 +489,7 @@ impl After {
 }
 
 /// Momentum takes its time at a key, and each of its microseconds is gone through here.
-const SHARE: u32 = 50;
+const SHARE: u32 = 20;
 
 /// Carries out a slot, and says what is on the wire.
 type Wire<'a> = &'a mut dyn FnMut(Slot) -> Level;
@@ -657,7 +688,13 @@ impl Subject for Copies {
     type Answer = (bool, String, Vec<u8>);
     const NAME: &'static str = "a memory that is copied to another key";
     const SHARE: u32 = SHARE;
-    const ON_PURPOSE: &'static [Difference<Self::Input, Self::Answer>] = &[];
+    const ON_PURPOSE: &'static [Difference<Self::Input, Self::Answer>] = &[Difference {
+        why: "a key of another model keeps its memory, and Momentum writes over what is there",
+        is: |(key, _, fob), ours, _| {
+            let model = Model::of_family(fob.rom.family());
+            model != key.model && *ours == (false, hex(&fob.rom.0), fob.memory.clone())
+        },
+    }];
 
     fn inputs() -> BoxedStrategy<Self::Input> {
         let same = with_memory().prop_map(|to| (to.1, to));
@@ -681,6 +718,10 @@ impl Subject for Copies {
             Copied::Whole(rom) | Copied::Refused(rom) => {
                 assert_eq!(rom, fob.rom);
                 matches!(copied, Copied::Whole(_))
+            }
+            Copied::Other(rom) => {
+                assert_eq!(rom, fob.rom);
+                false
             }
             Copied::Nothing | Copied::Part(_) => panic!("nobody took it away"),
         };
