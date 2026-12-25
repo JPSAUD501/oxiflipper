@@ -1,0 +1,86 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// What a library names, but nothing here may reach: no request sends anything, and nobody types.
+//
+// The headers that declare these are left out on purpose, because only the names count.
+#include <furi_hal_crypto.h>
+#include <furi_hal_random.h>
+#include <furi_hal_rtc.h>
+#include <furi_hal_subghz.h>
+#include <string.h>
+
+_Noreturn void oracle_crash(const char* what, const char* file, int line);
+
+#define NOT_HERE(name)                                                     \
+    void name(void);                                                       \
+    void name(void) {                                                      \
+        oracle_crash("the oracle has no " #name, __FILE_NAME__, __LINE__); \
+    }
+
+NOT_HERE(furi_delay_ms)
+NOT_HERE(furi_thread_stdin_read)
+NOT_HERE(furi_thread_stdin_unread)
+NOT_HERE(infrared_send)
+NOT_HERE(infrared_send_raw_ext)
+NOT_HERE(subghz_file_encoder_worker_alloc)
+NOT_HERE(subghz_file_encoder_worker_callback_end)
+NOT_HERE(subghz_file_encoder_worker_free)
+NOT_HERE(subghz_file_encoder_worker_get_level_duration)
+NOT_HERE(subghz_file_encoder_worker_is_running)
+NOT_HERE(subghz_file_encoder_worker_start)
+NOT_HERE(subghz_file_encoder_worker_stop)
+
+bool imperial_units;
+
+FuriHalRtcLocaleUnits furi_hal_rtc_get_locale_units(void) {
+    return imperial_units ? FuriHalRtcLocaleUnitsImperial : FuriHalRtcLocaleUnitsMetric;
+}
+
+// The clock always says the same, so an answer is the same tomorrow.
+uint32_t furi_hal_rtc_get_timestamp(void) {
+    return 1700000000;
+}
+
+float locale_fahrenheit_to_celsius(float fahrenheit) {
+    return (fahrenheit - 32.0f) / 1.8f;
+}
+
+float locale_celsius_to_fahrenheit(float celsius) {
+    return celsius * 1.8f + 32.0f;
+}
+
+// This is what a new Flipper has.
+int32_t counter_step = 1;
+
+int32_t furi_hal_subghz_get_rolling_counter_mult(void) {
+    return counter_step;
+}
+
+// Chance gives the same bytes each time: 1, 2, 3 and so on.
+void furi_hal_random_fill_buf(uint8_t* bytes, uint32_t size) {
+    static uint8_t next = 1;
+    for(uint32_t i = 0; i < size; i++) {
+        bytes[i] = next++;
+    }
+}
+
+// The real cipher has a key that never leaves the Flipper. This one changes nothing, so a table can be written plainly.
+bool furi_hal_crypto_enclave_load_key(uint8_t slot, const uint8_t* start) {
+    (void)slot;
+    (void)start;
+    return true;
+}
+
+bool furi_hal_crypto_enclave_unload_key(uint8_t slot) {
+    (void)slot;
+    return true;
+}
+
+bool furi_hal_crypto_encrypt(const uint8_t* input, uint8_t* output, size_t size) {
+    memcpy(output, input, size);
+    return true;
+}
+
+bool furi_hal_crypto_decrypt(const uint8_t* input, uint8_t* output, size_t size) {
+    memcpy(output, input, size);
+    return true;
+}

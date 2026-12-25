@@ -109,10 +109,10 @@ Most code changes need no change to the docs. Agents can read the code. But when
 - `crates/design` - the design system: letters, icons, every piece of a screen, what a touch of a key means, and the signals of light, vibration and sound. No dependencies.
 - `crates/ui` - every screen, in both languages, and the shell they all run in: keys and time go in, frames and signals come out. It knows no hardware.
 - `crates/gallery` - the pieces at work with made-up things, for what no real screen uses yet. When a real screen covers a piece, its made-up one goes.
-- `crates/protocol` - what agents, phones and computers say to the device, and how it travels. Its `.proto` files are the source, and `crates/protocol-gen` makes the types from them.
-- `crates/link` - who acts from outside, what they may do and in which order: sessions, pairing, jobs, events and the record.
-- `crates/client` - the other end of that protocol, for programs on a computer.
 - `crates/simulator` - draws on a computer, with the same code: `docs/screens`, `docs/design/gallery` and `assets/brand`.
+- `protocols/*` - one crate per family of protocols, with its codes and its files. No screens, no hardware, no waiting. `protocols/infrared` is the first, and shows the shape.
+- `crates/*`, the others - what protocols, screens and the firmware share. Each says what it is for at the top of its `lib.rs`.
+- `tools/*` - programs for whoever works here, such as the oracle, which asks Momentum's own C.
 - `firmware` - the device: display, keys, and the program that joins them to the UI. The only crate that knows the chip.
 - `scripts` - what is not Rust.
 
