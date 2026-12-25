@@ -18,6 +18,7 @@ flowchart LR
     signal["crates/signal<br>pulses, encoders, decoders"]
     files["crates/files<br>the text format of the files"]
     storage["crates/storage<br>the SD card and its files"]
+    card["crates/card<br>who keeps the card of the device"]
     app["crates/app<br>runs the jobs"]
     ports["crates/ports<br>what a job may ask of the device"]
     pretend["crates/pretend<br>a device in memory, for tests"]
@@ -51,6 +52,8 @@ flowchart LR
   fw --> protocols
   protocols --> signal
   protocols --> files
+  fw --> card
+  card --> storage
   app --> ports
   pretend --> ports
   ports --> storage

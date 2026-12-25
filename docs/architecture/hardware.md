@@ -24,7 +24,7 @@ Unless it says otherwise, everything here was **Read** in Momentum at `mntm-012`
 | Something outside, on TX, while a job gives it one | MSI, the slow crystal or the core | What the job asked for |
 
 - **The 32 MHz crystal needs a tuning of `0x26`,** set before it starts. The radios are timed by it.
-- **The date lives in the backup domain,** which stays on through a reset. Embassy erases that domain when what it finds there is not what it was asked for (**Read** in Embassy), so the slow crystal is set exactly as upstream sets it. Installing one firmware over the other should then keep the date (**Assumed**).
+- **The date lives in the backup domain,** which stays on through a reset. Embassy erases that domain when what it finds there is not what it was asked for (**Read** in Embassy), so the slow crystal is set exactly as upstream sets it, and the source of its clock in both places where Embassy writes it. By default the second takes it away again, which the chip should not allow (**Read** in RM0434) and the emulator does: there the date was lost at each reset. Installing one firmware over the other should then keep the date (**Assumed**).
 - **Clock security on the slow crystal outlives a reset.** Upstream turns it on, and so do we. If the crystal ever stops, it stays off until security is turned off, so that comes first when the mark of a failure is there. The date is lost then.
 - **After a drop in power, that security can see a failure that is not there** (**Read** in ST's errata ES0394, 2.2.2). It stays off after such a start.
 - **When a crystal dies:** without the slow one no task wakes, so the chip restarts. Without the fast one Embassy's handler panics. If either is dead at the start, Embassy waits for it forever, with the display dark (**Read** in Embassy).
@@ -74,6 +74,7 @@ The second core uses the flash, the clocks and the random numbers too. The chip 
 | TIM16 | `shared.rs`, as the speaker |
 | `PA3`, the 3.3 V of the header and of the SD card | `shared.rs`, as the supply |
 | SPI2 with its three wires, DMA1 3 (in) and 4 (out) | `shared.rs`, as the display and the card |
+| The select of the card and its contact, C12 and C10 | [`card.rs`](../../firmware/src/card.rs) |
 | I2C1 | [`bus.rs`](../../firmware/src/bus.rs) |
 | LPTIM1 | `time.rs`, and nobody else gets it |
 | USB | Its driver |
@@ -122,8 +123,10 @@ There are fewer timers than radios, so the bench has what more than one of them 
 - **A part always comes back at rest,** when a job ends and also when it is dropped halfway, because dropping the turn is what does it. The bench stops its DMA and puts its timers and SPI1 as after a reset. It also closes its interrupt lines, holds each select high, and low each pin that sends. So no driver finds what the one before it left.
 - **What is behind the part is up to the driver.** A radio chip goes to sleep in the `Drop` of its driver, over a blocking transfer. Code after an `await` does not run when a job is dropped.
 - **Whoever needs two parts takes them in the order of `Shared`,** from the top. Otherwise two could wait for each other forever.
-- **A turn on SPI2 or I2C1 is short,** a frame or a transfer, because the display and the light cannot wait. The others last as long as the job.
-- **The one long turn on SPI2 is a card that has to start again.** For 250 ms its 3.3 V are off, and the three wires, its select and its contact are low, or it would get power through them. The display stands still meanwhile, as upstream's does. The driver of the card takes the supply and then SPI2, and makes plain outputs of the wires, so if it is dropped halfway both come back at rest.
+- **A turn on SPI2 or I2C1 is short,** a frame, a transfer or up to 32 blocks of the card, because the display and the light cannot wait. A card that reads can take up to 100 ms to find them, and has to stay selected meanwhile (**Assumed**, from what we know of the specification). The others last as long as the job.
+- **The one long turn on SPI2 is a card that has to start again.** For 250 ms its 3.3 V are off, and the three wires, its select and its contact are low, or it would get power through them. The display stands still meanwhile, as upstream's does, but the keys and the time go on: the interface waits for the bus and for them together, and draws the newest picture when it has it. The driver of the card takes the supply and then SPI2, and makes plain outputs of the wires, so if it is dropped halfway both come back at rest.
+- **A card that takes a read and then sends nothing holds SPI2 for up to 300 ms,** because it has to stay selected until we give up. A card that works sends its first block long before that.
+- **Whoever needs the 3.3 V of the header keeps the supply for as long.** The card starts again without losing its power then, which is enough for most, and nothing that hangs on the header is turned off by it.
 - **A dropped transfer can leave I2C1 stuck.** The part itself starts again, but a chip that was in the middle of a byte still holds the data line low until the clock moves. Nothing drops one today. The first driver that does has to give the bus those clock pulses, in the `rest` of `bus.rs`.
 - **Nobody is told that somebody waits.** So what works in the background all the time has to be asked for its part. The serial ports have such a thing: see [who has a serial port](#who-has-a-serial-port).
 - **Eight can wait for the same part.** A ninth asks again and again until it has a place, and what is less urgent than the tasks stands still meanwhile.
@@ -226,9 +229,10 @@ The first is the one to take. The times of the two are instructions counted in a
 
 ## Traps
 
-- **The display and the SD card share SPI2,** at different speeds. Whoever has the turn sets its own, and both selects are high in between.
+- **The display and the SD card share SPI2,** at different speeds. Whoever has the turn sets its own, and both selects are high in between. A driver builds its `Spi` before its select goes low and keeps it until the select is high again. A new one for each transfer would reset SPI2 and let the wires float with the card listening, and it could take that for a clock.
+- **The contact of the card is never driven high.** With a card in the slot it is tied to ground, so it is an open drain while it has to be low, and is let go before it is an input again.
 - **A card holds the bus until its select goes up,** and it needs one more byte of clocks after that, which upstream sends too. A write can keep it busy for hundreds of milliseconds, so [`sd.rs`](../../crates/storage/src/sd.rs) lets go of the bus while it waits, and the display goes on.
-- **Upstream drives the card at 32 MHz,** although it calls that 16 MHz. The limit is 25 MHz until a card is asked to change to high speed, which upstream does not do (**Assumed**, from what we know of the specification). Upstream also does not check the sums of what it reads. We ask the card to check them, check them ourselves and try again, so a card that cannot keep up is noticed.
+- **Upstream drives the card at 32 MHz,** although it calls that 16 MHz. The limit is 25 MHz until a card is asked to change to high speed, which upstream does not do (**Assumed**, from what we know of the specification). We ask it. A card that changes gets 32 MHz, and any other 16 MHz, because SPI2 only halves its clock. Upstream also does not check the sums of what it reads. We ask the card to check them, check them ourselves and try again, and after the first trouble at 32 MHz the card stays at 16 MHz until it starts again.
 - **OK is the chip's boot pin.** It reads high when pressed, and the other five read low. Held during a reset, it starts ST's bootloader instead of the firmware.
 - **There are two displays,** ERC and MGG. They need different contrast settings, and the one-time memory says which one a device has. One that does not say has the ERC.
 - **RFID and NFC share a pin.** `PA2` is the RFID pull and also the interrupt of the NFC chip, so only one can be active. While nobody has it, it is high, and `PB13` is low. That is how upstream leaves them at the start and after RFID, and it says that this pulls the antenna down from both sides. After NFC upstream leaves `PA2` open instead.

@@ -13,6 +13,7 @@ use embassy_stm32::{interrupt, interrupt::InterruptExt};
 mod bench;
 mod board;
 mod bus;
+mod card;
 mod clock;
 mod display;
 mod feedback;
@@ -54,6 +55,9 @@ fn main() -> ! {
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(feedback::run(board.motor, &shared.speaker)));
+    let card: &card::Keeper =
+        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
+    tasks.spawn(defmt::unwrap!(card::run(card)));
     tasks.spawn(defmt::unwrap!(header::five_volts::run(&shared.bus)));
     for port in header::serial::Which::ALL {
         tasks.spawn(defmt::unwrap!(header::modules::run(port, shared)));

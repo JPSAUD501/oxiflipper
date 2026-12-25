@@ -2,7 +2,12 @@
 
 //! Runs the shell: keys and time go in, and what the person sees, hears and feels comes out.
 
-use embassy_futures::select::select;
+use core::{
+    future::{Future, pending},
+    pin::pin,
+};
+
+use embassy_futures::select::{Either3, select3};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_catalog::System;
 use oxiflipper_design::{Line, Turn};
@@ -40,10 +45,8 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
     let (mut contacts, mut pace, mut wish) = (Contacts::default(), Pace::default(), Wish::default());
     let mut now = Instant::now();
     shell.start_up(millis(now));
+    let mut turn = pin!(bus.take());
     loop {
-        if let Some(picture) = shell.picture() {
-            defmt::unwrap!(display.show(picture).await);
-        }
         let new = Wish { color: shell.light(), is_display_lit: shell.is_lit() };
         if new != wish {
             wish = new;
@@ -55,11 +58,20 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
         }
 
         let is_busy = wish != Wish::default() || started.is_some() || !contacts.is_at_rest();
-        let next = Timer::at(now + Duration::from_millis(pace.wait(millis(now), is_busy).into()));
-        if contacts.is_at_rest() {
-            select(next, keys.close()).await;
-        } else {
-            next.await;
+        if !shell.is_due() {
+            // A place in the line that nobody asks about any more would keep the card waiting.
+            turn.set(bus.take());
+        }
+        let mut next = pin!(Timer::at(now + Duration::from_millis(pace.wait(millis(now), is_busy).into())));
+        // The bus can be the card's for a while. The keys go on then, and what is drawn after it is the newest picture.
+        while let Either3::First(mine) =
+            select3(only_if(shell.is_due(), turn.as_mut()), only_if(contacts.is_at_rest(), keys.close()), next.as_mut())
+                .await
+        {
+            if let Some(picture) = shell.picture() {
+                defmt::unwrap!(display.show(mine, picture));
+            }
+            turn.set(bus.take());
         }
         now = Instant::now();
 
@@ -75,6 +87,11 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
                 battery.map(|battery| Condition { time, battery: battery.level, charging: battery.is_charging });
         }
     }
+}
+
+/// What does not count is never done.
+async fn only_if<T>(counts: bool, future: impl Future<Output = T>) -> T {
+    if counts { future.await } else { pending().await }
 }
 
 /// The clock of the interface goes round every 49 days, which it allows for.

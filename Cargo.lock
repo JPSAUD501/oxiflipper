@@ -1816,6 +1816,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-calls"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-apps",
+ "oxiflipper-design",
+ "oxiflipper-hash",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "proptest",
+]
+
+[[package]]
+name = "oxiflipper-card"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "embassy-sync",
+ "oxiflipper-storage",
+ "oxiflipper-turns",
+]
+
+[[package]]
 name = "oxiflipper-catalog"
 version = "0.1.0"
 dependencies = [
@@ -1930,18 +1952,40 @@ dependencies = [
  "embassy-time-driver",
  "embassy-time-queue-utils",
  "heapless",
+ "oxiflipper-barcode",
+ "oxiflipper-calls",
+ "oxiflipper-card",
  "oxiflipper-catalog",
+ "oxiflipper-counter",
  "oxiflipper-design",
  "oxiflipper-expansion",
  "oxiflipper-firmware-modules",
  "oxiflipper-header",
  "oxiflipper-infrared",
+ "oxiflipper-kit",
  "oxiflipper-modules",
  "oxiflipper-parts",
+ "oxiflipper-qrcode",
+ "oxiflipper-sandbox",
  "oxiflipper-signal",
+ "oxiflipper-storage",
+ "oxiflipper-tetris",
  "oxiflipper-turns",
  "oxiflipper-ui",
  "panic-probe",
+]
+
+[[package]]
+name = "oxiflipper-firmware-apps"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-barcode",
+ "oxiflipper-calls",
+ "oxiflipper-counter",
+ "oxiflipper-design",
+ "oxiflipper-kit",
+ "oxiflipper-qrcode",
+ "oxiflipper-tetris",
 ]
 
 [[package]]
@@ -2152,8 +2196,10 @@ name = "oxiflipper-pack"
 version = "0.1.0"
 dependencies = [
  "object",
+ "oxiflipper-calls",
  "oxiflipper-hash",
  "oxiflipper-modules",
+ "oxiflipper-sandbox",
 ]
 
 [[package]]
@@ -2277,6 +2323,22 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
+ "proptest",
+]
+
+[[package]]
+name = "oxiflipper-sandbox"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "oxiflipper-calls",
+ "oxiflipper-design",
+ "oxiflipper-hash",
+ "oxiflipper-kit",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
  "proptest",
 ]
 
