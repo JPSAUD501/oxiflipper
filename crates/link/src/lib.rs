@@ -1462,7 +1462,7 @@ pub(crate) const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::Invalid
         | ProblemCode::StoppedByPerson
         | ProblemCode::Damaged
-        | ProblemCode::Region =>ProblemRetry::Never,
+        | ProblemCode::Region => ProblemRetry::Never,
         ProblemCode::NotAnswered
         | ProblemCode::Busy
         | ProblemCode::Stopped

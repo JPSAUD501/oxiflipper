@@ -1,136 +1,1142 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The files of the SD card. It is begun: it lets the person pick a file or a folder for another area, and the list of
-//! all files, with what can be done to them, is missing. So the menu does not have it yet.
+//! The files of the SD card: what is in each folder, and all that can be done with a file. The other areas have it do
+//! what is the same for every thing on the card: to pick, delete, name and place a file, and to show what is known about
+//! it.
 
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+extern crate std;
+
+use core::fmt::Write as _;
+
 use oxiflipper_design::{
-    Action, Content, Icon, Key, Line, List, Message, Name, Picture, Row, Signal, Touch, View, leap,
+    Alphabet, Icon, Key, Keyboard, LONGEST, Line, Scroll, Signal, Text, Touch, Typing, leap, step,
 };
-use oxiflipper_protocol::oxi::{Effect, ProblemCode};
+use oxiflipper_protocol::oxi::{
+    FileCopyResult, FileDeleteResult, FileMoveResult, FileRows, FileUnpackResult, JobFound, OnTaken, Operation,
+    ProblemCode, Request, TrashEmptyResult, TrashRestoreResult,
+};
+use oxiflipper_storage::Info;
+use oxiflipper_trash::{Kept, Measured, join, split};
 use oxiflipper_ui::{
-    Answer, Area, Around, Both, Card, Change, Ending, Errand, Kinds, Language, Nature, NoOptions, Pick, Says, Shown,
-    Sight, Step, Title, To, Told,
-    settings::{Files as Options, Order},
+    Answer, Area, Around, At, Both, Card, Change, Choice, End, Ending, Entry, Errand, Kinds, Nature, NoOptions, Pick,
+    Returned, Route, Says, Shown, Sight, Spot, Step, Target, Thing, To, Told,
+    options::Number,
+    sdcard::{Trouble, Way},
+    settings::{Order, PathShown},
     words::common,
 };
 
-mod entries;
+mod job;
+mod list;
+mod menu;
+mod names;
+mod reader;
+mod rows;
+mod scenes;
+mod show;
+mod work;
+mod worker;
 
-use entries::{Entries, Entry};
+use job::{Job, Now, State, Task};
+use list::{Act, Kind, List, On, Seek};
+use menu::{Do, Menu, Of};
+use names::{ending, ends_with};
+use reader::Reader;
+pub use rows::From;
+use rows::Row;
+use work::{ANSWER, Parts, WORD};
+pub use work::{About, Found, Held, Show, Size, Work};
+pub use worker::Worker;
 
 const FILES: Both = Both("Files", "Arquivos");
-const OPENING: Both = Both("Opening", "Abrindo");
-const USE_THIS: Both = Both("Use this", "Usar esta");
-const NOT_ALL: Both = Both("Not all fit", "Não cabe tudo");
-const NONE: Both = Both("None here", "Nenhum aqui");
-const NO_CARD: Both = Both("No SD card", "Sem cartão SD");
-const NOT_READ: Both = Both("The card was not read", "O cartão não foi lido");
-const PUT_ONE: Both = Both("Put one in the device", "Coloque um no aparelho");
+const LIST: Both = Both("All files", "Ver tudo");
+const CARD: &str = "/ext";
+
+type Us<'a, 'b> = Around<'a, 'b, NoOptions>;
 
 pub struct Files {
-    pick: Pick,
-    /// The one that is open, which is in the one where the person began.
+    why: Why,
+    /// The first screen, from which Back leaves.
+    begin: Begin,
+    /// The folder whose list is open, or was before a menu came over it.
     folder: Line,
-    screen: Screen,
+    /// How many folders the person went into. At 0 Back goes to what is under the list.
+    depth: usize,
+    under: Under,
+    /// What the menu and all that comes after it are about.
+    path: Line,
+    is_folder: bool,
+    parts: Parts,
+    /// Where it was chosen.
+    source: Source,
+    /// The row of its menu.
+    chosen: Do,
+    /// A name to look for in a list.
+    mark: Line,
+    is_mark_folder: bool,
+    /// What the last search was for, and where.
+    word: Text<WORD>,
+    root: Line,
     order: Order,
-    /// Whether it shows what the computer hides.
     hidden: bool,
+    screen: Screen,
+}
+
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the paths in")]
+enum Why {
+    Browse,
+    Pick(Pick),
+    /// Something of another area, by the name that the person knows.
+    Errand {
+        name: Line,
+    },
+    /// A program asked for one thing.
+    Program,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Begin {
+    List,
+    Item,
+    Trash,
+    Options,
+    Find,
+}
+
+#[derive(Clone, Copy)]
+enum Under {
+    Out,
+    /// On this row.
+    Trash(usize),
+    Results(usize),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    List,
+    /// It is the folder that is open.
+    Here,
+    Results(usize),
+    Trash {
+        id: u32,
+        row: usize,
+    },
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the names in")]
 enum Screen {
-    Opening { entries: Entries },
-    List { entries: Entries, selected: usize },
-    Problem(ProblemCode),
+    List(List),
+    /// Its row is `chosen`.
+    Menu,
+    Typing {
+        naming: Naming,
+        keyboard: Keyboard,
+        is_saving: bool,
+        now: Option<Now>,
+    },
+    /// The new name has another ending.
+    Ending {
+        name: Line,
+        selected: usize,
+    },
+    /// Something has to be known before the question.
+    Weighing,
+    Question {
+        ask: Ask,
+        selected: usize,
+    },
+    Job(Job),
+    Reader(Reader),
+    Details(Known),
+    Options {
+        selected: usize,
+    },
+    Note(Note, After),
+    Trouble(Trouble, After),
+    /// A program reads.
+    Answer {
+        about: About,
+        from: u32,
+        rows: Text<ANSWER>,
+        next: u32,
+        is_over: bool,
+    },
 }
 
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Work {
-    /// Goes through a folder, and gives each thing in it as [`Found`], in any order.
-    List { folder: Line },
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Naming {
+    Rename,
+    /// It is made on the way to another folder.
+    NewFolder(Option<Act>),
+    /// The one that it has is taken there.
+    New(Act),
+    Find,
 }
 
-impl oxiflipper_ui::Work for Work {
-    fn effect(&self) -> Effect {
-        match self {
-            Self::List { .. } => Effect::Reads,
-        }
+#[derive(Clone, Copy)]
+enum Ask {
+    /// It is the login key. After it comes the question.
+    Key {
+        fits_trash: bool,
+    },
+    Delete {
+        has_something: bool,
+    },
+    ForGood,
+    Empty {
+        things: usize,
+        bytes: u64,
+    },
+}
+
+/// All that there is to know about something, as it comes.
+#[derive(Default)]
+struct Known {
+    scroll: Scroll,
+    info: Option<Info>,
+    md5: Option<[u8; 16]>,
+    measured: Option<Measured>,
+    kept: Option<Kept>,
+    end: Option<Ending>,
+}
+
+/// What a message says when something is not there or does not work.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Note {
+    /// The folder.
+    Gone,
+    FolderNotRead,
+    DoesNotOpen(Both),
+    NoMod(&'static str),
+    TooLong,
+    /// The file.
+    Damaged,
+    NotRead(ProblemCode),
+    NotSaved(ProblemCode, Naming),
+}
+
+/// Where a screen leads when it is over.
+#[derive(Clone, Copy)]
+enum After {
+    Folder(Seek),
+    Trash(usize),
+    Results(usize),
+    Menu,
+    Place(Act),
+    /// What came of it for whoever asked.
+    Out(Outcome),
+    Leave,
+}
+
+#[derive(Clone, Copy)]
+enum Outcome {
+    /// It is at `path` now.
+    Path,
+    Trashed(u32),
+    Deleted,
+    NotDone(ProblemCode),
+}
+
+/// How many folders are over this one on the card.
+fn levels(folder: &str) -> usize {
+    folder.matches('/').count().saturating_sub(1)
+}
+
+/// A path that a program gave: its other name for the card is the same card.
+fn on_card(path: &str) -> Result<Line, ProblemCode> {
+    let path = path.trim_end_matches('/');
+    let path = match path.strip_prefix("/any") {
+        Some(rest) => Line::from_format(format_args!("{CARD}{rest}")),
+        None => Line::whole(path).ok_or(ProblemCode::Invalid)?,
+    };
+    match path.as_str().strip_prefix(CARD) {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => Ok(path),
+        _ if path.as_str().starts_with("/int") => Err(ProblemCode::Unsupported),
+        _ => Err(ProblemCode::Invalid),
     }
-
-    fn name(&self) -> &'static str {
-        match self {
-            Self::List { .. } => "files.list",
-        }
-    }
 }
 
-/// One thing in a folder.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Found {
-    pub name: Line,
-    pub is_folder: bool,
+/// On the name, before its ending.
+fn before_ending(keyboard: Keyboard) -> Keyboard {
+    let name = keyboard.text();
+    let at = name.chars().count() - ending(name).chars().count();
+    keyboard.with_cursor(at)
 }
 
 impl Files {
-    fn open_folder(&mut self, folder: Line) {
-        (self.folder, self.screen) = (folder, Screen::Opening { entries: Entries::new(self.order) });
-    }
-
-    /// The path of something in the folder that is open, if there is room for it.
-    fn path(&self, name: &str) -> Option<Line> {
-        let folder = self.folder.as_str().trim_end_matches('/');
-        let path = Line::from_format(format_args!("{folder}/{name}"));
-        (path.as_str().len() == folder.len() + 1 + name.len()).then_some(path)
-    }
-
-    /// The folder that this one is in.
-    fn above(&self) -> Option<Line> {
-        let (above, _) = self.folder.as_str().trim_end_matches('/').rsplit_once('/')?;
-        (!above.is_empty()).then(|| Line::of(above))
-    }
-
-    fn rows(&self, entries: &Entries) -> usize {
-        usize::from(self.pick.takes_folder) + entries.count() + usize::from(entries.is_cut())
-    }
-
-    /// What is on a row of the list, when it is something in the folder.
-    fn at<'e>(&self, entries: &'e Entries, row: usize) -> Option<Entry<'e>> {
-        entries.get(row.checked_sub(usize::from(self.pick.takes_folder))?)
-    }
-
-    fn show_list(&self, entries: &Entries, selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let picks = Action::press(sight.say(common::USE));
-        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-            show(match self.at(entries, at) {
-                Some(Entry { name, is_folder: true }) => {
-                    Row::new(Name(name), Action::press(sight.say(common::OPEN))).icon(Icon::Folder)
-                }
-                Some(Entry { name, .. }) => Row::new(Name(name), picks),
-                None if at == 0 && self.pick.takes_folder => Row::new(sight.say(USE_THIS), picks).icon(Icon::Check),
-                None => Row::fact(sight.say(NOT_ALL), ""),
-            });
-        };
-        let mut kinds = Line::default();
-        for (at, end) in self.pick.files.all().enumerate() {
-            let _ = core::fmt::Write::write_fmt(&mut kinds, format_args!("{}{end}", if at == 0 { "" } else { ", " }));
+    fn new(why: Why, begin: Begin, path: &str, screen: Screen) -> Self {
+        Self {
+            why,
+            begin,
+            folder: Line::of(split(path).0),
+            depth: 0,
+            under: Under::Out,
+            path: Line::of(path),
+            is_folder: false,
+            parts: names::parts_of(path),
+            source: Source::List,
+            chosen: Do::Open,
+            mark: Line::default(),
+            is_mark_folder: false,
+            word: Text::default(),
+            root: Line::of(CARD),
+            order: Order::FoldersFirst,
+            hidden: false,
+            screen,
         }
-        let kinds = kinds.as_str();
-        let body = match sight.language() {
-            Language::English => Line::from_format(format_args!("It looks for {kinds} files")),
-            Language::Portuguese => Line::from_format(format_args!("Procura arquivos {kinds}")),
-        };
-        let empty = Message {
-            picture: Picture::Icon(Icon::Folder),
-            heading: sight.say(NONE),
-            body: body.as_str(),
-            progress: None,
-        };
-        let list = List { count: self.rows(entries), selected, row: &row, empty: Some(empty) };
-        to.view("pick", &View::new(self.pick.title.label(sight.language()), Content::List(list)));
     }
+
+    fn list(folder: &str, seek: Seek) -> Self {
+        let screen = Screen::List(List::new(Kind::Browse, seek));
+        Self { folder: Line::of(folder), ..Self::new(Why::Browse, Begin::List, folder, screen) }
+    }
+
+    fn follow(&mut self, around: &Us<'_, '_>) {
+        (self.order, self.hidden) = (around.settings().files.order, around.settings().files.hidden);
+    }
+
+    fn is_root(&self) -> bool {
+        self.folder.as_str() == CARD
+    }
+
+    /// How many rows of ours are before those of the folder.
+    fn front(&self, kind: Kind) -> usize {
+        match (kind, &self.why) {
+            // It is there already.
+            (Kind::Place(Act::Move), _) => usize::from(split(self.path.as_str()).0 != self.folder.as_str()),
+            (Kind::Place(_), _) => 1,
+            (Kind::Pick, Why::Pick(pick)) => usize::from(pick.takes_folder),
+            _ => 0,
+        }
+    }
+
+    fn shows(&self, kind: Kind) -> Show {
+        let files = match (kind, &self.why) {
+            (Kind::Place(_), _) => Kinds::none(),
+            (Kind::Pick, Why::Pick(pick)) => pick.files.clone(),
+            _ => Kinds::new(&[Kinds::ANY]).unwrap_or_default(),
+        };
+        let without = match kind {
+            Kind::Place(_) if self.is_folder => self.path.clone(),
+            _ => Line::default(),
+        };
+        Show { order: self.order, hidden: self.hidden, files, without }
+    }
+
+    fn open_list(&mut self, kind: Kind, seek: Seek) {
+        self.screen = Screen::List(List::new(kind, seek));
+    }
+
+    fn mark(&mut self, path: &str, is_folder: bool) {
+        (self.mark, self.is_mark_folder) = (Line::of(split(path).1), is_folder);
+    }
+
+    /// Opens the folder over this one, on the row of this one.
+    fn go_up(&mut self, kind: Kind) -> Step {
+        let folder = self.folder.clone();
+        self.mark(folder.as_str(), true);
+        self.folder = Line::of(split(folder.as_str()).0);
+        self.depth = self.depth.saturating_sub(1);
+        self.open_list(kind, Seek::Mark);
+        Change::Returned.into()
+    }
+
+    fn enter(&mut self, name: &str, kind: Kind) -> Step {
+        match join(self.folder.as_str(), name) {
+            Some(folder) => {
+                (self.folder, self.depth) = (folder, self.depth + 1);
+                self.open_list(kind, Seek::Start);
+            }
+            None => self.screen = Screen::Note(Note::TooLong, self.here(kind)),
+        }
+        Change::Opened.into()
+    }
+
+    /// The same list again.
+    fn here(&self, kind: Kind) -> After {
+        let row = match &self.screen {
+            Screen::List(list) if list.was_there => {
+                Some(list.selected.saturating_sub(self.front(kind))).filter(|row| *row > 0)
+            }
+            _ => None,
+        };
+        match kind {
+            Kind::Browse => After::Folder(row.map_or(Seek::Start, Seek::Row)),
+            Kind::Place(act) => After::Place(act),
+            Kind::Trash => After::Trash(row.unwrap_or(0)),
+            Kind::Results => After::Results(row.unwrap_or(0)),
+            Kind::Pick => After::Leave,
+        }
+    }
+
+    fn take(&mut self, path: Line, is_folder: bool, source: Source) {
+        self.parts = if is_folder { &[] } else { names::parts_of(path.as_str()) };
+        (self.path, self.is_folder, self.source) = (path, is_folder, source);
+    }
+
+    /// What can be done with the folder that is open.
+    fn open_folder_menu(&mut self, chosen: Do) {
+        self.take(self.folder.clone(), true, Source::Here);
+        (self.chosen, self.screen) = (chosen, Screen::Menu);
+    }
+
+    fn menu(&self, opens: bool, is_favorite: bool) -> Menu {
+        let of = match self.source {
+            Source::Trash { .. } => Of::InTrash,
+            _ if self.is_folder => Of::Folder { is_root: self.path.as_str() == CARD },
+            _ => Of::File { opens, is_archive: ends_with(self.path.as_str(), ".tar") },
+        };
+        Menu::new(of, is_favorite)
+    }
+
+    /// Whether an area, or a mod, is there for it.
+    fn opens(&self, mut cards: impl Iterator<Item = &'static Card>) -> bool {
+        cards.any(|card| card.opens(self.path.as_str()))
+            || names::kind_of(self.path.as_str()).is_some_and(|kind| kind.of_mod.is_some())
+    }
+
+    fn target(&self) -> Target {
+        if self.is_folder { Target::Folder(self.path.clone()) } else { Target::File(self.path.clone()) }
+    }
+
+    /// From what was done with a thing back to its menu, or out when another area or a program sent it here.
+    fn back_to_menu(&mut self) -> Step {
+        if !matches!(self.why, Why::Browse) {
+            return Step::Leave;
+        }
+        // The way to another folder went through others.
+        self.folder = match self.source {
+            Source::Here => self.path.clone(),
+            _ => Line::of(split(self.path.as_str()).0),
+        };
+        self.screen = Screen::Menu;
+        Change::Returned.into()
+    }
+
+    fn back_from_menu(&mut self) -> Step {
+        if self.begin == Begin::Item {
+            return Step::Leave;
+        }
+        match self.source {
+            Source::Here => self.open_list(Kind::Browse, Seek::End),
+            Source::List => {
+                let path = self.path.clone();
+                self.mark(path.as_str(), self.is_folder);
+                self.open_list(Kind::Browse, Seek::Mark);
+            }
+            Source::Results(row) => self.open_list(Kind::Results, Seek::Row(row)),
+            Source::Trash { row, .. } => self.open_list(Kind::Trash, Seek::Row(row)),
+        }
+        Change::Returned.into()
+    }
+
+    fn back_from_list(&mut self, kind: Kind) -> Step {
+        match kind {
+            Kind::Browse if self.depth > 0 && !self.is_root() => return self.go_up(kind),
+            Kind::Browse => match self.under {
+                Under::Out => return Step::Leave,
+                Under::Trash(row) => self.open_list(Kind::Trash, Seek::Row(row)),
+                Under::Results(row) => self.open_list(Kind::Results, Seek::Row(row)),
+            },
+            Kind::Pick => match &self.why {
+                Why::Pick(pick) if pick.folder != self.folder && !self.is_root() => return self.go_up(kind),
+                _ => return Step::Leave,
+            },
+            Kind::Place(_) if !self.is_root() => return self.go_up(kind),
+            Kind::Place(_) => return self.back_to_menu(),
+            Kind::Trash if self.begin == Begin::Trash => return Step::Leave,
+            Kind::Trash => {
+                (self.folder, self.depth, self.under) = (Line::of(CARD), 0, Under::Out);
+                self.open_folder_menu(Do::Trash);
+            }
+            Kind::Results if self.begin == Begin::Find => return Step::Leave,
+            Kind::Results => {
+                (self.folder, self.under) = (self.root.clone(), Under::Out);
+                self.depth = levels(self.folder.as_str());
+                self.open_list(Kind::Browse, Seek::End);
+            }
+        }
+        Change::Returned.into()
+    }
+
+    fn go(&mut self, after: After) -> Step {
+        match after {
+            After::Folder(seek) => self.open_list(Kind::Browse, seek),
+            After::Trash(row) => self.open_list(Kind::Trash, Seek::Row(row)),
+            After::Results(row) => self.open_list(Kind::Results, Seek::Row(row)),
+            After::Place(act) => self.open_list(Kind::Place(act), Seek::Start),
+            After::Menu => return self.back_to_menu(),
+            After::Out(_) if matches!(self.why, Why::Program) => return Step::Leave,
+            After::Out(outcome) => {
+                return Step::Give(match outcome {
+                    Outcome::Path => Answer::Path(self.path.clone()),
+                    Outcome::Trashed(id) => Answer::Trashed(id),
+                    Outcome::Deleted => Answer::Deleted,
+                    Outcome::NotDone(code) => Answer::NotDone(code),
+                });
+            }
+            After::Leave => return Step::Leave,
+        }
+        Change::Returned.into()
+    }
+
+    /// The list of the folder where the thing is, on it.
+    fn go_to_it(&mut self, under: Under) -> Step {
+        let path = self.path.clone();
+        self.mark(path.as_str(), self.is_folder);
+        self.folder = Line::of(split(path.as_str()).0);
+        self.depth = if matches!(under, Under::Out) { levels(self.folder.as_str()) } else { 0 };
+        (self.begin, self.under) = (Begin::List, under);
+        self.open_list(Kind::Browse, Seek::Mark);
+        Change::Opened.into()
+    }
+
+    /// The list where the thing was, on what took its place.
+    fn go_from_it(&mut self) -> Step {
+        match self.source {
+            Source::Trash { row, .. } => self.go(After::Trash(row)),
+            Source::Results(row) => self.go(After::Results(row)),
+            Source::List | Source::Here => {
+                let depth = self.depth.saturating_sub(usize::from(self.source == Source::Here));
+                let under = self.under;
+                let step = self.go_to_it(under);
+                self.depth = depth;
+                step
+            }
+        }
+    }
+
+    fn no_other_kind(&self, code: ProblemCode) -> After {
+        if matches!(self.why, Why::Browse) { After::Menu } else { After::Out(Outcome::NotDone(code)) }
+    }
+
+    /// Something that has nothing of its own to say about it did not work.
+    fn fail(&mut self, code: ProblemCode, note: Note, after: After, was_there: bool) -> Step {
+        self.screen = match Trouble::of(code, was_there) {
+            Some(trouble) => Screen::Trouble(trouble, after),
+            None => Screen::Note(note, after),
+        };
+        Change::Opened.into()
+    }
+
+    /// The end of the name that the person does not see, because another area shows the thing without it.
+    fn hidden_end(&self) -> &str {
+        let name = split(self.path.as_str()).1;
+        match &self.why {
+            Why::Errand { .. } => {
+                let part = self.parts.iter().find(|part| ends_with(name, part));
+                part.map_or(ending(name), |part| &name[name.len() - part.len()..])
+            }
+            _ => "",
+        }
+    }
+
+    fn type_name(&mut self, naming: Naming, name: &str) {
+        let name = name.strip_suffix(self.hidden_end()).unwrap_or(name);
+        let keyboard = match naming {
+            // A part of a name can have any letter that a name has.
+            Naming::Find => Keyboard::new(Alphabet::File, 32).with_text(self.word.as_str()),
+            _ => Keyboard::new(Alphabet::File, LONGEST).with_text(name),
+        };
+        self.screen = match keyboard {
+            Some(keyboard) => {
+                let keyboard = if naming == Naming::Find { keyboard } else { before_ending(keyboard) };
+                Screen::Typing { naming, keyboard, is_saving: false, now: None }
+            }
+            None => Screen::Note(Note::TooLong, self.after_typing(naming)),
+        };
+    }
+
+    fn after_typing(&self, naming: Naming) -> After {
+        match naming {
+            Naming::NewFolder(Some(act)) | Naming::New(act) => After::Place(act),
+            Naming::Rename => self.no_other_kind(ProblemCode::TooLong),
+            Naming::NewFolder(None) | Naming::Find => After::Menu,
+        }
+    }
+
+    /// The whole path for a name that was typed.
+    fn typed(&self, naming: Naming, name: &str) -> Option<Line> {
+        let (folder, end) = match naming {
+            Naming::Rename => (split(self.path.as_str()).0, self.hidden_end()),
+            Naming::New(_) => (self.folder.as_str(), self.hidden_end()),
+            Naming::NewFolder(_) | Naming::Find => (self.folder.as_str(), ""),
+        };
+        let name = Line::from_format(format_args!("{name}{end}"));
+        join(folder, name.as_str())
+    }
+
+    fn begin_job(&mut self, task: Task, to: Line, around: &mut Us<'_, '_>) -> Step {
+        let favorite = around.favorites().row(&self.target()).map(|row| row as u32);
+        self.screen = Screen::Job(Job { favorite, ..Job::new(task, to) });
+        Change::Opened.into()
+    }
+
+    /// Puts it in the folder that is open, under this name.
+    fn place(&mut self, act: Act, to: Option<Line>, around: &mut Us<'_, '_>) -> Step {
+        let Some(to) = to else {
+            self.screen = Screen::Note(Note::TooLong, After::Place(act));
+            return Change::Opened.into();
+        };
+        let task = match act {
+            Act::Copy => Task::Copy,
+            Act::Move => Task::Move { merges: false },
+            Act::Unpack => Task::Unpack,
+        };
+        self.begin_job(task, to, around)
+    }
+
+    fn touch_list(&mut self, touch: Touch, is_ok: bool, around: &mut Us<'_, '_>) -> Step {
+        let Screen::List(list) = &mut self.screen else { return Change::Stay.into() };
+        let kind = list.kind;
+        if !is_ok {
+            let Screen::List(list) = &self.screen else { return Change::Stay.into() };
+            let (front, before) = (self.front(kind), list.selected);
+            let Screen::List(list) = &mut self.screen else { return Change::Stay.into() };
+            // There is no list to go through before all of it is in order.
+            if !list.was_there && !list.is_searching() {
+                return Change::Stay.into();
+            }
+            list.selected = leap(before, list.count(front), touch);
+            list.look(front);
+            return if list.selected == before { Change::Stay } else { Change::Moved }.into();
+        }
+        let front = self.front(kind);
+        let Screen::List(list) = &self.screen else { return Change::Stay.into() };
+        let (selected, total, bytes, failed) = (list.selected, list.total, list.bytes, list.failed);
+        let on = list.on(front, selected);
+        let thing =
+            if let On::Thing(Row { name, is_folder, id }) = on { Some((Line::of(name), is_folder, id)) } else { None };
+        let is_last = matches!(on, On::Last);
+        if let Some((name, is_folder, id)) = thing {
+            let row = selected - front;
+            return match kind {
+                Kind::Browse | Kind::Place(_) | Kind::Pick if is_folder => self.enter(name.as_str(), kind),
+                Kind::Pick => match join(self.folder.as_str(), name.as_str()) {
+                    Some(path) => Step::Give(Answer::Path(path)),
+                    None => {
+                        self.screen = Screen::Note(Note::TooLong, After::Leave);
+                        Change::Opened.into()
+                    }
+                },
+                Kind::Browse | Kind::Place(_) => {
+                    let Some(path) = join(self.folder.as_str(), name.as_str()) else {
+                        self.screen = Screen::Note(Note::TooLong, After::Folder(Seek::Row(row)));
+                        return Change::Opened.into();
+                    };
+                    self.take(path, false, Source::List);
+                    (self.chosen, self.screen) = (Do::Open, Screen::Menu);
+                    Change::Opened.into()
+                }
+                Kind::Results if is_folder => {
+                    (self.folder, self.depth, self.under) = (name, 0, Under::Results(row));
+                    self.open_list(Kind::Browse, Seek::Start);
+                    Change::Opened.into()
+                }
+                Kind::Results | Kind::Trash => {
+                    let source = if kind == Kind::Trash { Source::Trash { id, row } } else { Source::Results(row) };
+                    self.take(name, is_folder, source);
+                    self.chosen = if kind == Kind::Trash { Do::Restore } else { Do::Open };
+                    self.screen = Screen::Menu;
+                    Change::Opened.into()
+                }
+            };
+        }
+        match kind {
+            Kind::Pick => return Step::Give(Answer::Path(self.folder.clone())),
+            Kind::Place(act) if is_last => self.type_name(Naming::NewFolder(Some(act)), ""),
+            Kind::Place(act) => {
+                let name = split(self.path.as_str()).1;
+                // An archive goes into a folder with its name.
+                let end = if act == Act::Unpack { ending(name).len() } else { 0 };
+                let to = join(self.folder.as_str(), &name[..name.len() - end]);
+                return self.place(act, to, around);
+            }
+            Kind::Browse => self.open_folder_menu(Do::Find),
+            Kind::Trash if total > 0 => {
+                self.take(Line::of(CARD), true, Source::Trash { id: 0, row: selected });
+                self.screen = Screen::Question { ask: Ask::Empty { things: total, bytes }, selected: 0 };
+            }
+            Kind::Trash => return Change::Stay.into(),
+            Kind::Results if failed.is_some() => self.open_list(Kind::Results, Seek::Start),
+            Kind::Results => {
+                self.folder = self.root.clone();
+                self.open_folder_menu(Do::Find);
+                self.type_name(Naming::Find, "");
+            }
+        }
+        Change::Opened.into()
+    }
+
+    fn touch_menu(&mut self, touch: Touch, is_ok: bool, around: &mut Us<'_, '_>) -> Step {
+        let opens = self.opens(around.menu());
+        let target = self.target();
+        let favorite = around.favorites().row(&target);
+        let menu = self.menu(opens, favorite.is_some());
+        let row = menu.row(self.chosen);
+        let Some(chosen) = menu.get(row) else { return Change::Stay.into() };
+        self.chosen = chosen;
+        if chosen == Do::Favorite && (is_ok || matches!(touch, Touch::Press(Key::Left | Key::Right))) {
+            let is_area = around.menu().any(|card| card.opens(self.path.as_str()));
+            let done = match favorite {
+                Some(_) => around.favorites().remove(&target).map(|_| ()),
+                None => {
+                    // What an area opens is a thing of that area there.
+                    let target = if is_area && !self.is_folder { Target::Thing(self.path.clone()) } else { target };
+                    around.favorites().add(target, None).map(|_| ())
+                }
+            };
+            return if done.is_ok() { Change::Moved } else { Change::Heard(Signal::Failed) }.into();
+        }
+        if !is_ok {
+            self.chosen = menu.get(step(row, menu.count(), touch)).unwrap_or(chosen);
+            return if self.chosen == chosen { Change::Stay } else { Change::Moved }.into();
+        }
+        let name = Line::of(split(self.path.as_str()).1);
+        match chosen {
+            Do::Open => return Step::Go(Route::File(self.path.clone())),
+            Do::Move => {
+                let spot = Spot::new("settings.home.favorites").on_row(favorite.unwrap_or(0));
+                return Step::Go(Route::Spot(spot));
+            }
+            Do::SdCard => return Step::Go(Route::to("settings.card")),
+            Do::View => self.screen = Screen::Reader(Reader::default()),
+            Do::Unpack | Do::Copy | Do::MoveTo => {
+                let act = match chosen {
+                    Do::Unpack => Act::Unpack,
+                    Do::Copy => Act::Copy,
+                    _ => Act::Move,
+                };
+                self.folder = Line::of(CARD);
+                self.open_list(Kind::Place(act), Seek::Start);
+            }
+            Do::Find => self.type_name(Naming::Find, ""),
+            Do::NewFolder => self.type_name(Naming::NewFolder(None), ""),
+            Do::Trash => self.open_list(Kind::Trash, Seek::Start),
+            Do::Options => self.screen = Screen::Options { selected: 0 },
+            Do::Rename => self.type_name(Naming::Rename, name.as_str()),
+            Do::Details => self.screen = Screen::Details(Known::default()),
+            Do::Restore | Do::Delete => {
+                if let Source::Trash { id, .. } = self.source {
+                    if chosen == Do::Restore {
+                        return self.begin_job(Task::Restore(id), Line::default(), around);
+                    }
+                    self.screen = Screen::Question { ask: Ask::ForGood, selected: 0 };
+                } else {
+                    self.screen = Screen::Weighing;
+                }
+            }
+            Do::Favorite => {}
+        }
+        Change::Opened.into()
+    }
+
+    fn touch_keyboard(&mut self, touch: Touch, is_ok: bool, around: &mut Us<'_, '_>) -> Step {
+        let Screen::Typing { naming, keyboard, is_saving, .. } = &mut self.screen else { return Change::Stay.into() };
+        let naming = *naming;
+        if *is_saving {
+            return Change::Stay.into();
+        }
+        match keyboard.touch(touch, is_ok, around.settings().turn, around.now) {
+            Typing::Going => return Change::Moved.into(),
+            Typing::Left => {
+                let after = self.after_typing(naming);
+                return match after {
+                    After::Menu if self.begin == Begin::Find => Step::Leave,
+                    After::Out(_) => Step::Leave,
+                    after => self.go(after),
+                };
+            }
+            Typing::Saved => {}
+        }
+        let name = Line::of(keyboard.text());
+        if naming == Naming::Find {
+            (self.word, self.root) = (Text::of(name.as_str()), self.folder.clone());
+            self.open_list(Kind::Results, Seek::Start);
+            return Change::Opened.into();
+        }
+        let Some(path) = self.typed(naming, name.as_str()) else {
+            self.screen = Screen::Note(Note::TooLong, self.after_typing(naming));
+            return Change::Opened.into();
+        };
+        match naming {
+            Naming::New(act) => return self.place(act, Some(path), around),
+            Naming::Rename if path == self.path => return self.back_to_menu(),
+            Naming::Rename if matches!(self.why, Why::Browse) && !self.is_folder && self.has_other_end(&name) => {
+                self.screen = Screen::Ending { name, selected: 0 };
+                return Change::Opened.into();
+            }
+            Naming::Rename | Naming::NewFolder(_) | Naming::Find => {}
+        }
+        if let Screen::Typing { is_saving, .. } = &mut self.screen {
+            *is_saving = true;
+        }
+        Change::Moved.into()
+    }
+
+    fn has_other_end(&self, name: &Line) -> bool {
+        !ending(name.as_str()).eq_ignore_ascii_case(ending(self.path.as_str()))
+    }
+
+    fn touch_question(&mut self, touch: Touch, is_ok: bool, around: &mut Us<'_, '_>) -> Step {
+        let Screen::Question { ask, selected } = &mut self.screen else { return Change::Stay.into() };
+        let count = match ask {
+            Ask::Key { .. } => 1,
+            Ask::Delete { .. } => 3,
+            Ask::ForGood | Ask::Empty { .. } => 2,
+        };
+        if !is_ok {
+            let before = core::mem::replace(selected, step(*selected, count, touch));
+            return if before == *selected { Change::Stay } else { Change::Moved }.into();
+        }
+        let task = match (*ask, *selected) {
+            (Ask::Key { fits_trash }, _) => {
+                let ask = if fits_trash { Ask::Delete { has_something: false } } else { Ask::ForGood };
+                self.screen = Screen::Question { ask, selected: 0 };
+                return Change::Opened.into();
+            }
+            (_, 0) => return self.keep(),
+            (Ask::Delete { .. }, 1) => Task::ToTrash,
+            (Ask::Empty { .. }, _) => Task::Empty,
+            (Ask::Delete { .. } | Ask::ForGood, _) => match self.source {
+                Source::Trash { id, .. } => Task::Remove(id),
+                _ => Task::Delete,
+            },
+        };
+        self.begin_job(task, Line::default(), around)
+    }
+
+    /// A no to the question.
+    fn keep(&mut self) -> Step {
+        match (&self.screen, self.source) {
+            (Screen::Question { ask: Ask::Empty { .. }, .. }, Source::Trash { row, .. }) => self.go(After::Trash(row)),
+            _ => self.back_to_menu(),
+        }
+    }
+
+    /// Where a job leads that did not work, or that was stopped.
+    fn after_no(&self, task: Task, code: ProblemCode) -> After {
+        if !matches!(self.why, Why::Browse) {
+            return After::Out(Outcome::NotDone(code));
+        }
+        match (task, self.source) {
+            (Task::Copy, _) => After::Place(Act::Copy),
+            (Task::Move { .. }, _) => After::Place(Act::Move),
+            (Task::Unpack, _) => After::Place(Act::Unpack),
+            (Task::Empty, Source::Trash { row, .. }) => After::Trash(row),
+            _ => After::Menu,
+        }
+    }
+
+    fn end_job(&mut self, task: Task, number: u32) -> Step {
+        if !matches!(self.why, Why::Browse) {
+            return self.go(After::Out(match task {
+                Task::ToTrash => Outcome::Trashed(number),
+                Task::Delete | Task::Remove(_) | Task::Empty => Outcome::Deleted,
+                _ => Outcome::Path,
+            }));
+        }
+        match (task, self.source) {
+            (Task::Rename, _) => self.back_to_menu(),
+            (Task::Restore(_), Source::Trash { row, .. }) => self.go_to_it(Under::Trash(row)),
+            (Task::Copy | Task::Move { .. } | Task::Unpack | Task::Restore(_), _) => self.go_to_it(Under::Out),
+            (Task::ToTrash | Task::Delete | Task::Remove(_) | Task::Empty, _) => self.go_from_it(),
+        }
+    }
+
+    fn touch_job(&mut self, touch: Touch, is_ok: bool) -> Step {
+        let Screen::Job(job) = &mut self.screen else { return Change::Stay.into() };
+        let (task, number, is_back) = (job.task, job.number, touch == Touch::Press(Key::Back));
+        match job.state {
+            State::Done if matches!(touch, Touch::Press(_)) => self.end_job(task, number),
+            State::Failed(code) if is_back => self.go(self.after_no(task, code)),
+            State::Stopped if is_back || is_ok => self.go(self.after_no(task, ProblemCode::StoppedByPerson)),
+            State::Failed(code) if is_ok => {
+                if job.has_to_go_for_good() {
+                    self.screen = Screen::Question { ask: Ask::ForGood, selected: 0 };
+                } else if code == ProblemCode::NotFound {
+                    return if matches!(self.why, Why::Browse) {
+                        self.go_from_it()
+                    } else {
+                        self.go(self.after_no(task, code))
+                    };
+                } else {
+                    job.state = State::BEGINS;
+                }
+                Change::Opened.into()
+            }
+            _ => Change::Stay.into(),
+        }
+    }
+
+    fn stop_job(&mut self) -> Step {
+        let Screen::Job(job) = &mut self.screen else { return Change::Stay.into() };
+        if job.task.is_long() || matches!(self.why, Why::Program) {
+            job.state = State::Stopped;
+            return Change::Opened.into();
+        }
+        // It is done or it is not, and only the card knows.
+        match self.no_other_kind(ProblemCode::StoppedByPerson) {
+            After::Menu => self.go_from_it(),
+            after => self.go(after),
+        }
+    }
+
+    fn touch_options(&mut self, touch: Touch, is_ok: bool, around: &mut Us<'_, '_>) -> Step {
+        let Screen::Options { selected } = &mut self.screen else { return Change::Stay.into() };
+        let is_number = *selected == 3;
+        let by = match touch {
+            _ if is_ok => 1,
+            Touch::Press(Key::Right) => 1,
+            Touch::Press(Key::Left) => -1,
+            Touch::Repeat(Key::Right) if is_number => 1,
+            Touch::Repeat(Key::Left) if is_number => -1,
+            _ => {
+                let before = core::mem::replace(selected, step(*selected, 4, touch));
+                return if before == *selected { Change::Stay } else { Change::Moved }.into();
+            }
+        };
+        let files = &mut around.change_device().files;
+        match *selected {
+            0 => files.order = other(files.order, by),
+            1 => files.hidden = !files.hidden,
+            2 => files.path = other::<PathShown>(files.path, by),
+            // OK goes round, because it has only one way to go.
+            _ if is_ok && files.closes_after.get() == 60 => files.closes_after = Number::near(0),
+            _ => files.closes_after = files.closes_after.step(by),
+        }
+        self.follow(around);
+        Change::Moved.into()
+    }
+
+    fn hear_job(&mut self, told: Told<Found>, around: &mut Us<'_, '_>) -> Step {
+        let Screen::Job(job) = &mut self.screen else { return Change::Stay.into() };
+        let task = job.task;
+        match told {
+            Told::Progress { done, total } => {
+                job.state = State::Going { done, total };
+                return Change::Progress.into();
+            }
+            Told::Found(Found::Now { path, is_folder, favorite }) => job.now = Some(Now { path, is_folder, favorite }),
+            Told::Found(Found::Free(path)) if !matches!(self.why, Why::Program) => {
+                let act = match task {
+                    Task::Unpack => Act::Unpack,
+                    Task::Move { .. } => Act::Move,
+                    _ => Act::Copy,
+                };
+                self.type_name(Naming::New(act), split(path.as_str()).1);
+                return Change::Opened.into();
+            }
+            Told::Found(Found::Trashed(id)) => job.number = id,
+            Told::Found(Found::Count(count)) => job.number = count,
+            Told::Found(Found::Freed { bytes, left }) => (job.bytes, job.number) = (bytes, left),
+            Told::Found(Found::Missing { bytes, has_trash }) => (job.bytes, job.has_trash) = (bytes, has_trash),
+            Told::Found(_) => {}
+            Told::Over(Ending::Done) => {
+                job.state = State::Done;
+                let now = job.now.take();
+                if let Task::ToTrash | Task::Delete = task {
+                    let _ = around.favorites().remove(&self.target());
+                }
+                if let Some(Now { path, is_folder, favorite }) = now {
+                    if let Task::Move { .. } = task {
+                        // Nothing says it to the person when no more changes can wait. Its row leads to nowhere then, and
+                        // says so.
+                        let _ = around.favorites().moved(&self.path, &path, is_folder);
+                    }
+                    self.take(path, is_folder, self.source);
+                    if let (Task::Restore(_), Some(row)) = (task, favorite) {
+                        let _ = around.favorites().add(self.target(), Some(row as usize));
+                    }
+                }
+                return Change::Opened.into();
+            }
+            Told::Over(Ending::Failed(code)) => {
+                job.state = State::Failed(code);
+                let trouble = match code {
+                    ProblemCode::Full if task == Task::ToTrash => None,
+                    ProblemCode::Full => {
+                        let missing = Some(job.bytes).filter(|bytes| *bytes > 0);
+                        Some(Trouble::Full { missing, has_trash: missing.is_none() || job.has_trash })
+                    }
+                    code => Trouble::of(code, true),
+                };
+                if let Some(trouble) = trouble {
+                    self.screen = Screen::Trouble(trouble, self.after_no(task, code));
+                }
+                return Change::Opened.into();
+            }
+            Told::Over(Ending::Stopped) => {}
+        }
+        Change::Stay.into()
+    }
+
+    /// The keyboard waits until its name is on the card.
+    fn hear_saved(&mut self, told: Told<Found>, around: &mut Us<'_, '_>) -> Step {
+        let Screen::Typing { naming, now, .. } = &mut self.screen else { return Change::Stay.into() };
+        let naming = *naming;
+        match told {
+            Told::Found(Found::Free(path)) => {
+                let name = split(path.as_str()).1;
+                let name = Line::of(name.strip_suffix(self.hidden_end()).unwrap_or(name));
+                if let Screen::Typing { keyboard, is_saving, .. } = &mut self.screen {
+                    keyboard.offer(name.as_str());
+                    *keyboard = before_ending(keyboard.clone());
+                    *is_saving = false;
+                }
+                Change::Corrected.into()
+            }
+            Told::Found(Found::Now { path, is_folder, favorite }) => {
+                *now = Some(Now { path, is_folder, favorite });
+                Change::Stay.into()
+            }
+            Told::Over(Ending::Done) => {
+                match now.take() {
+                    Some(Now { path, is_folder, .. }) if naming == Naming::Rename => {
+                        let _ = around.favorites().moved(&self.path, &path, is_folder);
+                        self.take(path, is_folder, self.source);
+                    }
+                    Some(Now { path, .. }) => self.folder = path,
+                    None => {}
+                }
+                match naming {
+                    Naming::NewFolder(Some(act)) => self.open_list(Kind::Place(act), Seek::Start),
+                    Naming::NewFolder(None) => {
+                        (self.depth, self.under) = (levels(self.folder.as_str()), Under::Out);
+                        self.open_list(Kind::Browse, Seek::Start);
+                    }
+                    _ => {
+                        let state = State::Done;
+                        self.screen = Screen::Job(Job { state, ..Job::new(Task::Rename, Line::default()) });
+                    }
+                }
+                Change::Opened.into()
+            }
+            Told::Over(Ending::Failed(code)) => {
+                let after = match naming {
+                    Naming::Rename => self.no_other_kind(code),
+                    naming => self.after_typing(naming),
+                };
+                self.fail(code, Note::NotSaved(code, naming), after, true)
+            }
+            _ => Change::Stay.into(),
+        }
+    }
+
+    fn hear_list(&mut self, told: Told<Found>) -> Step {
+        let is_root = self.is_root();
+        let Screen::List(list) = &mut self.screen else { return Change::Stay.into() };
+        let (kind, was_there, seek) = (list.kind, list.was_there, list.seek);
+        let is_search = kind == Kind::Results && seek == Some(Seek::Start);
+        match told {
+            Told::Progress { done, .. } => {
+                list.seen = done;
+                Change::Progress.into()
+            }
+            Told::Found(found) => if list.hear(found) { Change::Moved } else { Change::Stay }.into(),
+            Told::Over(Ending::Done) => {
+                let front = self.front(kind);
+                let Screen::List(list) = &mut self.screen else { return Change::Stay.into() };
+                match list.is_over(front) {
+                    true => Change::Opened.into(),
+                    false if is_search => Change::Heard(Signal::Done).into(),
+                    false => Change::Stay.into(),
+                }
+            }
+            // The card says that it is a file, so its folder is meant.
+            Told::Over(Ending::Failed(ProblemCode::Unsupported)) if !is_root => {
+                let step = self.go_up(kind);
+                self.is_mark_folder = false;
+                step
+            }
+            Told::Over(Ending::Failed(code)) if is_search => {
+                (list.seek, list.failed, list.was_there) = (None, Some(code), true);
+                Change::Heard(Signal::Failed).into()
+            }
+            Told::Over(Ending::Failed(ProblemCode::NotFound)) if kind == Kind::Pick && !is_root => {
+                // The person begins in the nearest folder that is there.
+                let step = self.go_up(kind);
+                if let Why::Pick(pick) = &mut self.why {
+                    pick.folder = self.folder.clone();
+                }
+                step
+            }
+            Told::Over(Ending::Failed(code)) => {
+                let note = if code == ProblemCode::NotFound { Note::Gone } else { Note::FolderNotRead };
+                let after = if Trouble::of(code, was_there).is_some() { self.here(kind) } else { After::Leave };
+                self.fail(code, note, after, was_there)
+            }
+            Told::Over(Ending::Stopped) => Change::Stay.into(),
+        }
+    }
+
+    fn weighed(&mut self, is_folder: bool, has_something: bool, fits_trash: bool) -> Step {
+        self.is_folder = is_folder;
+        let ask = match fits_trash {
+            _ if names::is_login(self.path.as_str()) => Ask::Key { fits_trash },
+            true => Ask::Delete { has_something },
+            false => Ask::ForGood,
+        };
+        self.screen = Screen::Question { ask, selected: 0 };
+        Change::Opened.into()
+    }
+
+    fn after_trouble(&mut self, after: After) -> Step {
+        match after {
+            // Without the card there is nothing to go back to.
+            After::Folder(_) | After::Trash(_) | After::Results(_) => Step::Leave,
+            after => self.go(after),
+        }
+    }
+
+    fn touch_trouble(&mut self, trouble: Trouble, after: After, touch: Touch, is_ok: bool) -> Step {
+        if touch == Touch::Press(Key::Back) {
+            return self.after_trouble(after);
+        }
+        match trouble.touch(touch, is_ok) {
+            None => Change::Stay.into(),
+            Some(Way::Go(route)) => Step::Go(route),
+            Some(Way::Again | Way::Stop) => self.go(after),
+        }
+    }
+
+    fn touch_note(&mut self, note: Note, after: After, touch: Touch, is_ok: bool) -> Step {
+        if touch == Touch::Press(Key::Back) {
+            // The folder around it can be read.
+            if note == Note::FolderNotRead && self.depth > 0 && !self.is_root() {
+                return self.go_up(Kind::Browse);
+            }
+            return self.go(after);
+        }
+        match note {
+            Note::Gone if is_ok => {
+                let (order, hidden) = (self.order, self.hidden);
+                *self = Self { order, hidden, ..Self::list(CARD, Seek::Start) };
+                Change::Opened.into()
+            }
+            Note::NoMod(_) if is_ok => Step::Go(Route::to("update.repair")),
+            Note::NotSaved(_, naming) if is_ok => {
+                let name = Line::of(if naming == Naming::Rename { split(self.path.as_str()).1 } else { "" });
+                self.type_name(naming, name.as_str());
+                Change::Opened.into()
+            }
+            _ => Change::Stay.into(),
+        }
+    }
+
+    fn job(&self) -> Option<&Job> {
+        if let Screen::Job(job) = &self.screen { Some(job) } else { None }
+    }
+}
+
+/// The one after it, or before it, going round.
+fn other<C: Choice>(now: C, by: i32) -> C {
+    let at = C::ALL.iter().position(|choice| *choice == now).unwrap_or(0) as i32;
+    C::ALL.get((at + by).rem_euclid(C::ALL.len() as i32) as usize).copied().unwrap_or(now)
 }
 
 impl Area for Files {
@@ -138,146 +1144,475 @@ impl Area for Files {
         name: "files",
         title: FILES,
         icon: Icon::Folder,
-        is_in_menu: false,
-        entries: &[],
+        is_in_menu: true,
+        entries: &[
+            Entry { name: "list", words: LIST },
+            Entry { name: "find", words: Both("Find a file", "Procurar arquivo") },
+            Entry { name: "trash", words: Both("Trash", "Lixeira") },
+            Entry { name: "options", words: Both("File list", "Lista de arquivos") },
+        ],
         files: &[],
-        operations: &[],
+        operations: &[
+            Operation::FileFind,
+            Operation::FileTree,
+            Operation::FileCopy,
+            Operation::FileMove,
+            Operation::FileUnpack,
+            Operation::FileDelete,
+            Operation::TrashList,
+            Operation::TrashRestore,
+            Operation::TrashEmpty,
+        ],
         guests: &[],
     };
     type Options = NoOptions;
     type Work = Work;
     type Found = Found;
-    type Held = ();
+    type Held = Held;
 
-    fn open(to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
-        let To::Errand(Errand::Pick(pick)) = to else { return None };
-        let Options { order, hidden, .. } = around.settings().files;
-        let screen = Screen::Opening { entries: Entries::new(order) };
-        Some(Self { folder: pick.folder.clone(), pick: pick.clone(), screen, order, hidden })
+    fn open(to: To<'_>, around: &mut Us<'_, '_>) -> Option<Self> {
+        let mut area = match to {
+            To::Screen(At { entry: "" | "list", about, row }) => {
+                let folder = Line::whole(if about.is_empty() { CARD } else { about.trim_end_matches('/') })?;
+                let mut area = Self::list(folder.as_str(), row.map_or(Seek::Start, Seek::Row));
+                // A place that somebody marked is all there is to go back from. One with a row is where the person was.
+                area.depth = if row.is_some() { levels(folder.as_str()) } else { 0 };
+                area
+            }
+            To::Screen(At { entry: "item", about, .. }) if !about.is_empty() => {
+                let path = Line::whole(about)?;
+                Self::new(Why::Browse, Begin::Item, path.as_str(), Screen::Menu)
+            }
+            To::Screen(At { entry: "trash", row, .. }) => {
+                let screen = Screen::List(List::new(Kind::Trash, row.map_or(Seek::Start, Seek::Row)));
+                Self { begin: Begin::Trash, screen, ..Self::list(CARD, Seek::Start) }
+            }
+            To::Screen(At { entry: "options", row, .. }) => {
+                let screen = Screen::Options { selected: row.unwrap_or(0).min(3) };
+                Self { begin: Begin::Options, screen, ..Self::list(CARD, Seek::Start) }
+            }
+            To::Screen(At { entry: "find", about, .. }) => {
+                let folder = Line::whole(if about.is_empty() { CARD } else { about })?;
+                let mut area = Self { begin: Begin::Find, ..Self::list(folder.as_str(), Seek::Start) };
+                area.type_name(Naming::Find, "");
+                area
+            }
+            To::Errand(Errand::Pick(pick)) => {
+                let screen = Screen::List(List::new(Kind::Pick, Seek::Start));
+                let folder = pick.folder.clone();
+                Self { folder, ..Self::new(Why::Pick(pick.clone()), Begin::Item, CARD, screen) }
+            }
+            To::Errand(
+                errand @ (Errand::Delete(thing) | Errand::Name(thing) | Errand::Place(thing) | Errand::Details(thing)),
+            ) => {
+                let Thing { path, name, parts } = thing;
+                let why = Why::Errand { name: name.clone() };
+                let mut area = Self { parts, ..Self::new(why, Begin::Item, path.as_str(), Screen::Weighing) };
+                match errand {
+                    Errand::Name(_) => area.type_name(Naming::Rename, split(path.as_str()).1),
+                    Errand::Place(_) => {
+                        area.folder = Line::of(CARD);
+                        area.open_list(Kind::Place(Act::Move), Seek::Start);
+                    }
+                    Errand::Details(_) => area.screen = Screen::Details(Known::default()),
+                    _ => {}
+                }
+                area
+            }
+            To::Screen(_) | To::File(_) | To::Use(_) | To::Errand(Errand::TakeOver(_)) => return None,
+        };
+        area.follow(around);
+        Some(area)
     }
 
     fn nature(&self) -> Nature {
-        let says = match self.screen {
-            Screen::Problem(_) => Says::Signal(Signal::Failed),
-            Screen::Opening { .. } | Screen::List { .. } => Says::Nothing,
+        let says = match &self.screen {
+            Screen::List(list) if list.is_searching() => Says::Signal(Signal::Working),
+            Screen::Answer { is_over: false, .. } | Screen::Typing { is_saving: true, .. } => {
+                Says::Signal(Signal::Working)
+            }
+            Screen::Answer { .. } => Says::Signal(Signal::Done),
+            Screen::Job(job) => match job.state {
+                State::Going { .. } => Says::Signal(Signal::Working),
+                State::Stopped => Says::Nothing,
+                State::Done => Says::Signal(Signal::Done),
+                State::Failed(_) => Says::Signal(Signal::Failed),
+            },
+            Screen::Note(..) | Screen::Trouble(..) => Says::Signal(Signal::Failed),
+            _ => Says::Nothing,
         };
-        Nature { says, ..Nature::STILL }
+        let end = match &self.screen {
+            Screen::Job(Job { state: State::Done, .. }) | Screen::Answer { is_over: true, .. } => {
+                Some(End::Screen(1000))
+            }
+            _ => None,
+        };
+        Nature { says, end, is_awaited: says == Says::Signal(Signal::Working), ..Nature::STILL }
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let title = self.pick.title.label(sight.language());
-        match &self.screen {
-            Screen::Opening { .. } => {
-                to.view("pick.opening", &View::new(title, Content::Loading(sight.say(OPENING))));
+        self.show_screen(to, sight);
+    }
+
+    fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Us<'_, '_>) -> Step {
+        self.follow(around);
+        let is_back = touch == Touch::Press(Key::Back);
+        match &mut self.screen {
+            Screen::Typing { .. } => self.touch_keyboard(touch, is_ok, around),
+            Screen::Job(_) => self.touch_job(touch, is_ok),
+            Screen::Trouble(trouble, after) => {
+                let (trouble, after) = (*trouble, *after);
+                self.touch_trouble(trouble, after, touch, is_ok)
             }
-            Screen::List { entries, selected } => self.show_list(entries, *selected, to, sight),
-            Screen::Problem(code) => {
-                let (heading, body) = match code {
-                    ProblemCode::NoCard => (sight.say(NO_CARD), sight.say(PUT_ONE)),
-                    _ => (sight.say(NOT_READ), ""),
-                };
-                let message = Message { picture: Picture::Icon(Icon::SdCard), heading, body, progress: None };
-                to.view("pick.problem", &View::new(title, Content::Message(message)));
+            Screen::Note(note, after) => {
+                let (note, after) = (*note, *after);
+                self.touch_note(note, after, touch, is_ok)
             }
+            Screen::List(list) if is_back => {
+                let kind = list.kind;
+                self.back_from_list(kind)
+            }
+            Screen::Menu if is_back => self.back_from_menu(),
+            Screen::Question { .. } if is_back => self.keep(),
+            Screen::Options { .. } if is_back && self.begin == Begin::Options => Step::Leave,
+            Screen::Answer { .. } if is_back => Step::Leave,
+            _ if is_back => self.back_to_menu(),
+            // What came up with a key goes with it.
+            _ if !is_ok && !matches!(touch, Touch::Press(_) | Touch::Repeat(_)) => Change::Stay.into(),
+            Screen::List(_) => self.touch_list(touch, is_ok, around),
+            Screen::Menu => self.touch_menu(touch, is_ok, around),
+            Screen::Question { .. } => self.touch_question(touch, is_ok, around),
+            Screen::Options { .. } => self.touch_options(touch, is_ok, around),
+            Screen::Ending { name, selected } => {
+                if !is_ok {
+                    *selected = step(*selected, 2, touch);
+                    return Change::Moved.into();
+                }
+                let (name, keeps) = (name.clone(), *selected == 0);
+                let (name, end) = (name.as_str(), ending(self.path.as_str()));
+                let stem = &name[..name.len() - ending(name).len()];
+                let name = if keeps { Line::from_format(format_args!("{stem}{end}")) } else { Line::of(name) };
+                self.type_name(Naming::Rename, name.as_str());
+                if self.typed(Naming::Rename, name.as_str()).as_ref() == Some(&self.path) {
+                    return self.back_to_menu();
+                }
+                if let Screen::Typing { is_saving, .. } = &mut self.screen {
+                    *is_saving = true;
+                }
+                Change::Opened.into()
+            }
+            Screen::Reader(reader) => {
+                if is_ok {
+                    reader.is_hex = reader.is_hex.map(|is_hex| !is_hex);
+                    return Change::Keys.into();
+                }
+                reader.halted = None;
+                reader.scroll.touch(touch);
+                Change::Stay.into()
+            }
+            Screen::Details(known) => {
+                known.scroll.touch(touch);
+                Change::Stay.into()
+            }
+            Screen::Weighing | Screen::Answer { .. } => Change::Stay.into(),
         }
     }
 
-    fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
-        if touch == Touch::Press(Key::Back) {
-            // What did not open leads nowhere but out.
-            let is_problem = matches!(self.screen, Screen::Problem(_));
-            let above = self.above().filter(|_| !is_problem && self.folder != self.pick.folder);
-            let Some(above) = above else { return Step::Leave };
-            self.open_folder(above);
-            return Change::Returned.into();
+    fn end(&mut self, _: &mut Us<'_, '_>) -> Step {
+        match self.job().map(|job| (job.task, job.number)) {
+            Some((task, number)) => self.end_job(task, number),
+            None => Step::Leave,
         }
-        let Screen::List { entries, selected } = &self.screen else { return Change::Stay.into() };
-        if !is_ok {
-            let selected = leap(*selected, self.rows(entries), touch);
-            if let Screen::List { selected: now, .. } = &mut self.screen {
-                *now = selected;
-            }
-            return Change::Moved.into();
-        }
-        let Some(Entry { name, is_folder }) = self.at(entries, *selected) else {
-            return Step::Give(Answer::Path(self.folder.clone()));
-        };
-        match self.path(name) {
-            Some(path) if is_folder => self.open_folder(path),
-            Some(path) => return Step::Give(Answer::Path(path)),
-            None => self.screen = Screen::Problem(ProblemCode::TooLong),
-        }
-        Change::Opened.into()
     }
 
-    fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
-        Step::Leave
+    fn stop(&mut self, _: &mut Us<'_, '_>) -> Step {
+        match &mut self.screen {
+            Screen::List(list) if list.is_searching() => {
+                (list.seek, list.was_there) = (None, true);
+                Change::Returned.into()
+            }
+            Screen::List(list) if list.was_there => {
+                list.seek = None;
+                Change::Stay.into()
+            }
+            Screen::Typing { is_saving, .. } => {
+                *is_saving = false;
+                Change::Moved.into()
+            }
+            Screen::Reader(reader) => {
+                reader.halted = Some(ProblemCode::Stopped);
+                Change::Stay.into()
+            }
+            Screen::Details(known) => {
+                known.end = Some(Ending::Stopped);
+                Change::Stay.into()
+            }
+            Screen::Job(_) => self.stop_job(),
+            Screen::Weighing => self.back_to_menu(),
+            _ => Step::Leave,
+        }
     }
 
     fn work(&self) -> Option<Work> {
-        matches!(self.screen, Screen::Opening { .. }).then(|| Work::List { folder: self.folder.clone() })
+        match &self.screen {
+            Screen::List(list) => {
+                let seek = list.seek?;
+                Some(match list.kind {
+                    Kind::Trash => Work::Trash { row: if let Seek::Row(row) = seek { row } else { 0 } },
+                    Kind::Results if seek == Seek::Start => {
+                        Work::Find { word: self.word.clone(), folder: self.root.clone(), hidden: self.hidden }
+                    }
+                    Kind::Results => Work::FoundAgain,
+                    Kind::Browse | Kind::Pick | Kind::Place(_) => {
+                        let from = match seek {
+                            Seek::Start => From::Start,
+                            Seek::End => From::End,
+                            Seek::Row(row) => From::Row(row),
+                            Seek::Mark => From::Name { name: self.mark.clone(), is_folder: self.is_mark_folder },
+                        };
+                        Work::List { folder: self.folder.clone(), from, show: self.shows(list.kind) }
+                    }
+                })
+            }
+            Screen::Typing { naming, keyboard, is_saving: true, .. } => {
+                let path = self.typed(*naming, keyboard.text())?;
+                match naming {
+                    Naming::Rename => Job::new(Task::Rename, path).work(&self.path, self.parts),
+                    _ => Some(Work::MakeFolder { path }),
+                }
+            }
+            Screen::Weighing => Some(Work::Weigh { path: self.path.clone() }),
+            Screen::Job(job) => job.work(&self.path, self.parts),
+            Screen::Reader(reader) => reader.work(&self.path),
+            Screen::Details(Known { end: None, .. }) => {
+                let id = if let Source::Trash { id, .. } = self.source { Some(id) } else { None };
+                Some(Work::Details { path: self.path.clone(), id })
+            }
+            Screen::Trouble(trouble, _) => trouble.waits_for_card().then_some(Work::Wait),
+            Screen::Answer { about, from, is_over: false, .. } => {
+                Some(Work::Answer { about: about.clone(), from: *from })
+            }
+            Screen::Typing { .. }
+            | Screen::Details(_)
+            | Screen::Menu
+            | Screen::Ending { .. }
+            | Screen::Question { .. }
+            | Screen::Options { .. }
+            | Screen::Note(..)
+            | Screen::Answer { .. } => None,
+        }
     }
 
     fn begins(&mut self, work: &Work) {
-        let Work::List { folder } = work;
-        self.open_folder(folder.clone());
+        match (&mut self.screen, work) {
+            (Screen::List(list), Work::Find { .. } | Work::FoundAgain) => {
+                list.rows.clear();
+                (list.total, list.is_cut, list.failed) = (0, false, None);
+            }
+            (Screen::Reader(reader), Work::Read { from, .. }) => reader.begin(*from),
+            (Screen::Details(known), _) => {
+                (known.info, known.md5, known.measured, known.kept) = (None, None, None, None);
+            }
+            (Screen::Job(job), _) => (job.state, job.now) = (State::BEGINS, None),
+            (Screen::Typing { now, .. }, _) => *now = None,
+            (Screen::Answer { rows, next, .. }, _) => (*rows, *next) = (Text::default(), 0),
+            _ => {}
+        }
     }
 
-    fn heard(&mut self, _: &Work, told: Told<Found>, _: &mut Around<'_, '_, NoOptions>) -> Step {
-        let Screen::Opening { entries } = &mut self.screen else { return Change::Stay.into() };
-        self.screen = match told {
-            Told::Found(Found { name, is_folder }) => {
-                // A name that begins with a dot is one that the computer hides.
-                let is_wanted = (self.hidden || !name.as_str().starts_with('.'))
-                    && (is_folder || self.pick.files.have(name.as_str()));
-                if is_wanted {
-                    entries.push(name.as_str(), is_folder);
+    fn heard(&mut self, _: &Work, told: Told<Found>, around: &mut Us<'_, '_>) -> Step {
+        match (&mut self.screen, told) {
+            (Screen::List(_), told) => self.hear_list(told),
+            (Screen::Job(_), told) => self.hear_job(told, around),
+            (Screen::Typing { .. }, told) => self.hear_saved(told, around),
+            (Screen::Weighing, Told::Found(Found::Weighed { is_folder, has_something, fits_trash })) => {
+                self.weighed(is_folder, has_something, fits_trash)
+            }
+            (Screen::Weighing, Told::Over(Ending::Failed(code))) => {
+                let after = self.no_other_kind(code);
+                self.fail(code, Note::NotRead(code), after, true)
+            }
+            (Screen::Reader(reader), Told::Found(Found::Length(length))) => {
+                reader.length = Some(length);
+                Change::Stay.into()
+            }
+            (Screen::Reader(reader), Told::Found(Found::Bytes { at, bytes, count })) => {
+                reader.hear(at, &bytes[..usize::from(count).min(bytes.len())]);
+                Change::Stay.into()
+            }
+            (Screen::Reader(reader), Told::Over(Ending::Done)) => {
+                let is_first = reader.is_hex.is_none();
+                reader.is_over();
+                if is_first { Change::Opened } else { Change::Stay }.into()
+            }
+            (Screen::Reader(_), Told::Over(Ending::Failed(code))) => {
+                let note = if code == ProblemCode::Damaged { Note::Damaged } else { Note::NotRead(code) };
+                self.fail(code, note, After::Menu, true)
+            }
+            (Screen::Details(known), Told::Found(found)) => {
+                match found {
+                    Found::Info(info) => known.info = Some(info),
+                    Found::Md5(md5) => known.md5 = Some(md5),
+                    Found::Measured(measured) => known.measured = Some(measured),
+                    Found::Kept(kept) => known.kept = Some(kept),
+                    _ => {}
                 }
-                return Change::Stay.into();
+                Change::Progress.into()
             }
-            Told::Over(Ending::Done) => {
-                Screen::List { entries: core::mem::replace(entries, Entries::new(self.order)), selected: 0 }
+            (Screen::Details(known), Told::Over(ending)) => {
+                known.end = Some(ending);
+                Change::Stay.into()
             }
-            Told::Over(Ending::Failed(ProblemCode::NotFound)) if self.above().is_some() => {
-                // It is gone, so the person begins in the nearest folder that is there.
-                let above = self.above().unwrap_or_default();
-                self.pick.folder = above.clone();
-                self.open_folder(above);
-                return Change::Stay.into();
+            (Screen::Trouble(_, after), Told::Over(Ending::Done)) => {
+                let after = *after;
+                self.go(after)
             }
-            Told::Over(Ending::Failed(code)) => Screen::Problem(code),
-            Told::Progress { .. } | Told::Over(Ending::Stopped) => return Change::Stay.into(),
+            (Screen::Answer { rows, .. }, Told::Found(Found::Told { path, when, size, id })) => {
+                let line = if rows.as_str().is_empty() { "" } else { "\n" };
+                let _ = write!(rows, "{line}{}", work::told(path.as_str(), when, size, id).as_str());
+                Change::Progress.into()
+            }
+            (Screen::Answer { next, .. }, Told::Found(Found::Next(from))) => {
+                *next = from;
+                Change::Stay.into()
+            }
+            (Screen::Answer { is_over, .. }, Told::Over(Ending::Done)) => {
+                *is_over = true;
+                Change::Opened.into()
+            }
+            (Screen::Answer { .. }, Told::Over(Ending::Failed(code))) => {
+                self.fail(code, Note::NotRead(code), After::Leave, true)
+            }
+            _ => Change::Stay.into(),
+        }
+    }
+
+    fn returned(&mut self, with: Returned<'_>, around: &mut Us<'_, '_>) -> Step {
+        self.follow(around);
+        match (with, &self.screen) {
+            (Returned::NotOpened(code), screen) => {
+                let of_mod = names::kind_of(self.path.as_str()).and_then(|kind| kind.of_mod);
+                let note = match (code, of_mod) {
+                    (ProblemCode::Busy, _) => Note::DoesNotOpen(common::TOO_MANY),
+                    (ProblemCode::NotFound, Some(name)) if self.chosen == Do::Open => Note::NoMod(name),
+                    _ => Note::DoesNotOpen(Both("", "")),
+                };
+                let after =
+                    if let Screen::Trouble(_, after) | Screen::Note(_, after) = screen { *after } else { After::Menu };
+                self.screen = Screen::Note(note, after);
+                Change::Opened.into()
+            }
+            // Something may be other than it was: there is room again, or the file in the way is gone.
+            (_, Screen::Trouble(_, after)) => {
+                let after = *after;
+                self.go(after)
+            }
+            _ => Change::Returned.into(),
+        }
+    }
+
+    fn fold(&self) -> Option<Spot> {
+        let Why::Browse = self.why else { return None };
+        match &self.screen {
+            Screen::List(list) if list.was_there => match list.kind {
+                Kind::Browse if matches!(self.under, Under::Out) => {
+                    Some(Spot::new("files.list").about(self.folder.clone()).on_row(list.selected))
+                }
+                Kind::Trash if self.begin == Begin::Trash => Some(Spot::new("files.trash").on_row(list.selected)),
+                _ => None,
+            },
+            Screen::Menu if self.begin == Begin::Item => Some(Spot::new("files.item").about(self.path.clone())),
+            Screen::Options { selected } if self.begin == Begin::Options => {
+                Some(Spot::new("files.options").on_row(*selected))
+            }
+            _ => None,
+        }
+    }
+
+    fn ask(request: &Request<'_>, around: &mut Us<'_, '_>) -> Result<Self, ProblemCode> {
+        let read = |about, from| Screen::Answer { about, from, rows: Text::default(), next: 0, is_over: false };
+        let new = |path: &str, screen| Self::new(Why::Program, Begin::Item, path, screen);
+        let job = |path: &str, task, to: Line, on_taken| {
+            let area = new(path, Screen::Menu);
+            Self { screen: Screen::Job(Job { on_taken, ..Job::new(task, to) }), ..area }
         };
-        Change::Opened.into()
+        let nowhere = Line::default;
+        let mut area = match request {
+            Request::FileFind(request) => {
+                let folder = on_card(if request.folder.is_empty() { CARD } else { request.folder })?;
+                let word = Text::whole(request.text).filter(|word| !word.as_str().is_empty());
+                let about = About::Find { word: word.ok_or(ProblemCode::Invalid)?, folder };
+                new(CARD, read(about, request.from))
+            }
+            Request::FileTree(request) => {
+                let about = About::Tree { folder: on_card(request.folder)?, depth: request.depth };
+                new(CARD, read(about, request.from))
+            }
+            Request::TrashList(request) => new(CARD, read(About::Trash, request.from)),
+            Request::FileCopy(request) => {
+                job(on_card(request.path)?.as_str(), Task::Copy, on_card(request.to)?, request.on_taken)
+            }
+            Request::FileMove(request) => {
+                let task = Task::Move { merges: request.merge };
+                job(on_card(request.path)?.as_str(), task, on_card(request.to)?, request.on_taken)
+            }
+            Request::FileUnpack(request) => {
+                job(on_card(request.path)?.as_str(), Task::Unpack, on_card(request.to)?, OnTaken::Refuse)
+            }
+            Request::FileDelete(request) => {
+                let task = if request.for_good { Task::Delete } else { Task::ToTrash };
+                job(on_card(request.path)?.as_str(), task, nowhere(), OnTaken::Refuse)
+            }
+            Request::TrashRestore(request) => job(CARD, Task::Restore(request.id), nowhere(), OnTaken::Refuse),
+            Request::TrashEmpty(request) => {
+                let task = if request.id == 0 { Task::Empty } else { Task::Remove(request.id) };
+                job(CARD, task, nowhere(), OnTaken::Refuse)
+            }
+            _ => return Err(ProblemCode::Unsupported),
+        };
+        area.follow(around);
+        let favorite = around.favorites().row(&area.target()).map(|row| row as u32);
+        if let Screen::Job(job) = &mut area.screen {
+            // The card itself is no thing on it.
+            if area.path.as_str() == CARD && matches!(job.task, Task::ToTrash | Task::Delete | Task::Move { .. }) {
+                return Err(ProblemCode::Protected);
+            }
+            job.favorite = favorite;
+        }
+        Ok(area)
+    }
+
+    fn found(&self) -> JobFound<'_> {
+        match &self.screen {
+            Screen::Answer { about, rows, next, .. } => {
+                let rows = FileRows { rows: rows.as_str(), next: *next };
+                match about {
+                    About::Find { .. } => JobFound::FileFind(rows),
+                    About::Tree { .. } => JobFound::FileTree(rows),
+                    About::Trash => JobFound::TrashList(rows),
+                }
+            }
+            Screen::Job(Job { task, number, bytes, state: State::Done, .. }) => {
+                let path = self.path.as_str();
+                match task {
+                    Task::Copy => JobFound::FileCopy(FileCopyResult { path }),
+                    Task::Move { .. } => JobFound::FileMove(FileMoveResult { path, renamed: *number }),
+                    Task::Unpack => JobFound::FileUnpack(FileUnpackResult { files: *number }),
+                    Task::ToTrash => JobFound::FileDelete(FileDeleteResult { id: *number }),
+                    Task::Delete => JobFound::FileDelete(FileDeleteResult { id: 0 }),
+                    Task::Restore(_) => JobFound::TrashRestore(TrashRestoreResult { path }),
+                    Task::Remove(_) | Task::Empty => {
+                        let freed_kilobytes = bytes.div_ceil(1024).min(u32::MAX.into()) as u32;
+                        JobFound::TrashEmpty(TrashEmptyResult { freed_kilobytes, left: *number })
+                    }
+                    Task::Rename => JobFound::Unknown,
+                }
+            }
+            _ => JobFound::Unknown,
+        }
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-        let order = Order::FoldersFirst;
-        let folder = || Line::of("/ext/infrared");
-        let list = |names: &[(&str, bool)]| {
-            let mut entries = Entries::new(order);
-            names.iter().for_each(|(name, is_folder)| entries.push(name, *is_folder));
-            Screen::List { entries, selected: 0 }
-        };
-        let remote = |screen| {
-            let title = Title::Ours(Both("Which remote", "Qual controle"));
-            let files = Kinds::new(&[".ir"]).unwrap_or_default();
-            let pick = Pick { title, files, takes_folder: false, folder: folder() };
-            Self { pick, folder: folder(), screen, order, hidden: false }
-        };
-        let some = [("TV da sala.ir", false), ("Ar.ir", false), ("assets", true)];
-        give("", remote(list(&some)));
-        give("empty", remote(list(&[])));
-        give("too-many", remote(list(&[("Key", true); 101])));
-        let title = Title::Ours(Both("Where to", "Para onde"));
-        let pick = Pick { title, files: Kinds::none(), takes_folder: true, folder: folder() };
-        give("folder", Self { pick, folder: folder(), screen: list(&some[2..]), order, hidden: false });
-        let files = Kinds::new(&[".bmp", ".png"]).unwrap_or_default();
-        let title = Title::Theirs(Line::of("Wallpaper"));
-        let pick = Pick { title, files, takes_folder: false, folder: folder() };
-        give("script", Self { pick, folder: folder(), screen: list(&[("beach.png", false)]), order, hidden: false });
-        give("", remote(Screen::Opening { entries: Entries::new(order) }));
-        give("", remote(Screen::Problem(ProblemCode::NoCard)));
-        give("broken", remote(Screen::Problem(ProblemCode::Failed)));
+        scenes::each(give);
     }
 }

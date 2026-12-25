@@ -56,6 +56,14 @@ pub struct Kept {
     parts: Text<64>,
 }
 
+impl Kept {
+    /// A file with a record.
+    pub fn new(name: Line, was_in: Line, when: Stamp, who: Who) -> Self {
+        let (was_in, when) = (Some(was_in), Some(when));
+        Self { name, is_folder: false, was_in, when, who, bytes: None, favorite: None, parts: Text::default() }
+    }
+}
+
 /// Where a thing is again.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Back {

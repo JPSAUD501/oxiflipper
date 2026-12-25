@@ -1,6 +1,6 @@
 [package]
 name = "oxiflipper-area-files"
-description = "The files of the SD card"
+description = "The files of the SD card, their trash, and what is done with them for the other areas"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,8 +8,13 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+oxiflipper-app.workspace = true
 oxiflipper-design.workspace = true
+oxiflipper-hash.workspace = true
+oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
+oxiflipper-storage.workspace = true
+oxiflipper-trash.workspace = true
 oxiflipper-ui.workspace = true
 
 [lints]

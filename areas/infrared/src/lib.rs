@@ -378,7 +378,7 @@ impl Infrared {
         let send = Action::at_once(sight.say(common::SEND)).sends();
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             if at == self.keys.count() {
-                return show(Row::fact(sight.say(NOT_ALL), ""));
+                return show(Row::fact(sight.say(Both("Not all fit", "E há outros")), ""));
             }
             let name = self.keys.say(at, sight.language());
             let is_sent = at == selected && sent != Sent::Nothing;

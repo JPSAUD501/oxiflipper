@@ -97,13 +97,7 @@ impl Trouble {
 
     /// Shows it in the place of a screen of an area. `body` is for an area that has more to say about a card that is
     /// missing: "Updates come on it".
-    pub fn show<'a>(
-        self,
-        title: impl Into<Label<'a>>,
-        body: Option<Both>,
-        language: Language,
-        to: &mut Shown<'_>,
-    ) {
+    pub fn show<'a>(self, title: impl Into<Label<'a>>, body: Option<Both>, language: Language, to: &mut Shown<'_>) {
         let title: Label<'_> = title.into();
         let say = |words: Both| words.of(language);
         let missing;

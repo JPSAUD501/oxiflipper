@@ -206,19 +206,26 @@ impl World {
         let held = self.rooms.of(order.place);
         let work = match &order.work {
             Work::Infrared(work) => work,
-            Work::Files(files::Work::List { folder }) => {
+            Work::Files(files::Work::List { folder, show, .. }) => {
                 let there: &[_] = match folder.as_str() {
                     _ if !self.has_card => return ended(Err(ProblemCode::NoCard)),
                     "/ext/infrared" => &[("TV.ir", false), ("notes.txt", false), ("attic", true), (".draft.ir", false)],
                     "/ext/infrared/attic" => &[],
                     _ => return ended(Err(ProblemCode::NotFound)),
                 };
-                for (name, is_folder) in there.iter().take(most) {
-                    let found = files::Found { name: Line::of(name), is_folder: *is_folder };
+                let is_shown =
+                    |(name, is_folder): &&(&str, bool)| *is_folder || (show.files.have(name) && !name.starts_with('.'));
+                let mut rows: Vec<_> = there.iter().filter(is_shown).collect();
+                rows.sort_by_key(|(_, is_folder)| !is_folder);
+                let window = files::Found::Window { first: 0, total: rows.len(), at: 0 };
+                shell.tell(order.number, Told::Found(Found::Files(window)));
+                for (name, is_folder) in rows.into_iter().take(most) {
+                    let found = files::Found::Row { name: Line::of(name), is_folder: *is_folder, id: 0 };
                     shell.tell(order.number, Told::Found(Found::Files(found)));
                 }
                 return is_whole.then_some(Ending::Done);
             }
+            Work::Files(files::Work::Wait) => return None,
             _ => panic!("nothing else has any work"),
         };
         let held = held.infrared();
@@ -613,7 +620,7 @@ fn a_work_that_begins_again_brings_nothing_twice() {
                 port.world.hangs_after = hangs_after;
                 port.press(&[Key::Ok]);
                 if hangs_after.is_some() {
-                    assert_eq!(port.device.screen().rsplit('.').next(), Some("opening"));
+                    assert!(port.read().contains("Opening"), "{}", port.read());
                     interrupt(&mut port);
                 }
                 port.wait(1000);
@@ -839,7 +846,7 @@ fn an_area_gets_the_file_that_the_person_picks_in_another_one() {
     // There is nothing to pick from.
     let mut port = Port::new();
     port.world.has_card = false;
-    assert_eq!(pick(&mut port), "files.pick.problem");
+    assert_eq!(pick(&mut port), "files.sdcard.missing");
     port.press(&[Key::Back]);
     assert_eq!(port.device.screen(), "infrared");
 }
