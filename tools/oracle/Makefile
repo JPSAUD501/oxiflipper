@@ -52,7 +52,7 @@ MOMENTUM_SOURCES := \
 	lib/toolbox/manchester_decoder.c lib/toolbox/manchester_encoder.c \
 	lib/toolbox/protocols/protocol_dict.c lib/bit_lib/bit_lib.c \
 	lib/subghz/environment.c lib/subghz/receiver.c lib/subghz/registry.c lib/subghz/subghz_keystore.c \
-	lib/subghz/transmitter.c \
+	lib/subghz/transmitter.c lib/subghz/subghz_file_encoder_worker.c \
 	lib/lfrfid/lfrfid_dict_file.c lib/lfrfid/tools/fsk_demod.c lib/lfrfid/tools/fsk_ocs.c lib/lfrfid/tools/iso_3166.c \
 	lib/lfrfid/tools/t5577.c lib/lfrfid/tools/em4305.c \
 	lib/ibutton/ibutton_key.c lib/ibutton/ibutton_protocols.c lib/toolbox/pretty_format.c \
@@ -96,6 +96,9 @@ $(OBJECTS)/theirs/%.o: $(MOMENTUM)/%.c Makefile
 
 # It mixes the start of a cipher with ARM instructions. The shim's cipher does not look at it.
 $(OBJECTS)/theirs/lib/subghz/subghz_keystore.o: THEIRS += -Dasm= '-Dvolatile(...)='
+
+# On the Flipper, a header of the radio brings furi.h before it is needed.
+$(OBJECTS)/theirs/lib/subghz/subghz_file_encoder_worker.o: THEIRS += -include furi.h
 
 # The parities of a Pyramid card come from memory that is not part of the card, and change from run to run (see the README).
 # This is the only file that we correct, so that the card has the parities it is meant to have.

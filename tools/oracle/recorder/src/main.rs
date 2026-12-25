@@ -15,6 +15,8 @@ mod nfc;
 mod nfc_cards;
 mod nfc_talk;
 mod subghz;
+mod subghz_raw;
+mod subghz_use;
 
 use std::path::{Path, PathBuf};
 
@@ -29,7 +31,7 @@ const AREAS: &[(&str, &[Record])] = &[
     ("format", &[format::record]),
     ("infrared", &[infrared::record]),
     ("lfrfid", &[lfrfid::record, lfrfid_blank::record]),
-    ("subghz", &[subghz::record]),
+    ("subghz", &[subghz::record, subghz_raw::record, subghz_use::record]),
     ("nfc", &[nfc::record, nfc_talk::record]),
     ("ibutton", &[ibutton::record]),
 ];

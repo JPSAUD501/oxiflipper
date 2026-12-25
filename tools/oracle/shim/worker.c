@@ -2,6 +2,7 @@
 #include "worker.h"
 
 #include <furi.h>
+#include <ucontext.h>
 
 #include "../src/oracle.h"
 #include "wire.h"
@@ -15,10 +16,17 @@ typedef struct {
     uint32_t value;
 } Plan;
 
+#define STACK_SIZE (256 * 1024)
+
 struct FuriThread {
     FuriThreadCallback callback;
     void* context;
     uint32_t flags;
+    // From its start to its end, unless worker_run runs it.
+    bool takes_turns;
+    uint32_t wakes_at;
+    ucontext_t place;
+    uint8_t stack[STACK_SIZE];
 };
 
 static Plan plans[PLANS_CAPACITY];
@@ -27,6 +35,9 @@ static size_t plans_done;
 static uint32_t now;
 static uint32_t flags_at_the_end;
 static FuriThread* thread;
+// Where whoever waits for the thread is.
+static ucontext_t waiting_place;
+static bool in_thread;
 
 uint32_t worker_now(void) {
     return now;
@@ -40,6 +51,7 @@ void worker_plan(uint32_t at, Event event, void* context, uint32_t value) {
 
 void worker_run(uint32_t last_flags) {
     flags_at_the_end = last_flags;
+    thread->takes_turns = false;
     thread->callback(thread->context);
 }
 
@@ -51,6 +63,21 @@ static bool next_event(uint32_t until) {
     return true;
 }
 
+// A thread that nobody planned for goes on while the others wait, and stops where it waits itself.
+static bool next_turn(uint32_t until) {
+    if(!thread || !thread->takes_turns || thread->wakes_at > until) return false;
+    now = MAX(now, thread->wakes_at);
+    in_thread = true;
+    swapcontext(&waiting_place, &thread->place);
+    in_thread = false;
+    return true;
+}
+
+static void run_thread(void) {
+    thread->callback(thread->context);
+    thread->takes_turns = false;
+}
+
 uint32_t furi_get_tick(void) {
     // Zero is how the worker writes "do not count this time".
     return now + 1;
@@ -58,21 +85,59 @@ uint32_t furi_get_tick(void) {
 
 void furi_delay_ms(uint32_t milliseconds) {
     uint32_t end = now + milliseconds;
-    while(next_event(end)) {
+    if(in_thread) {
+        thread->wakes_at = end;
+        swapcontext(&thread->place, &waiting_place);
+        return;
+    }
+    while(next_event(end) || next_turn(end)) {
     }
     now = end;
     wire_wait_ticks(milliseconds * 1000 * WIRE_TICKS_IN_A_MICROSECOND);
 }
 
-// Nothing here writes to one, so whoever waits for it waits to the end.
+struct FuriStreamBuffer {
+    size_t capacity;
+    size_t size;
+    uint8_t bytes[];
+};
+
 FuriStreamBuffer* furi_stream_buffer_alloc(size_t size, size_t trigger_level) {
-    UNUSED(size);
     UNUSED(trigger_level);
-    return calloc(1, 1);
+    FuriStreamBuffer* buffer = calloc(1, sizeof(FuriStreamBuffer) + size);
+    buffer->capacity = size;
+    return buffer;
 }
 
 void furi_stream_buffer_free(FuriStreamBuffer* stream_buffer) {
     free(stream_buffer);
+}
+
+FuriStatus furi_stream_buffer_reset(FuriStreamBuffer* stream_buffer) {
+    stream_buffer->size = 0;
+    return FuriStatusOk;
+}
+
+size_t furi_stream_buffer_spaces_available(FuriStreamBuffer* stream_buffer) {
+    return stream_buffer->capacity - stream_buffer->size;
+}
+
+size_t furi_stream_buffer_bytes_available(FuriStreamBuffer* stream_buffer) {
+    return stream_buffer->size;
+}
+
+size_t furi_stream_buffer_send(
+    FuriStreamBuffer* stream_buffer,
+    const void* data,
+    size_t length,
+    uint32_t timeout) {
+    while(furi_stream_buffer_spaces_available(stream_buffer) < length && timeout--) {
+        furi_delay_ms(1);
+    }
+    size_t sent = MIN(length, furi_stream_buffer_spaces_available(stream_buffer));
+    memcpy(&stream_buffer->bytes[stream_buffer->size], data, sent);
+    stream_buffer->size += sent;
+    return sent;
 }
 
 size_t furi_stream_buffer_receive(
@@ -80,11 +145,12 @@ size_t furi_stream_buffer_receive(
     void* data,
     size_t length,
     uint32_t timeout) {
-    UNUSED(stream_buffer);
-    UNUSED(data);
-    UNUSED(length);
-    furi_delay_ms(timeout);
-    return 0;
+    if(!stream_buffer->size && timeout) furi_delay_ms(timeout);
+    size_t received = MIN(length, stream_buffer->size);
+    memcpy(data, stream_buffer->bytes, received);
+    stream_buffer->size -= received;
+    memmove(stream_buffer->bytes, &stream_buffer->bytes[received], stream_buffer->size);
+    return received;
 }
 
 // Only one thing runs at a time.
@@ -131,13 +197,21 @@ void furi_thread_set_callback(FuriThread* of, FuriThreadCallback callback) {
     of->callback = callback;
 }
 
-// It runs in worker_run, when all that will happen is known.
+// It runs in worker_run, when all that will happen is known, or while somebody waits.
 void furi_thread_start(FuriThread* started) {
-    UNUSED(started);
+    started->takes_turns = true;
+    started->wakes_at = now;
+    getcontext(&started->place);
+    started->place.uc_stack.ss_sp = started->stack;
+    started->place.uc_stack.ss_size = sizeof(started->stack);
+    started->place.uc_link = &waiting_place;
+    makecontext(&started->place, run_thread, 0);
 }
 
 bool furi_thread_join(FuriThread* ended) {
-    UNUSED(ended);
+    while(ended->takes_turns) {
+        furi_delay_ms(1);
+    }
     return true;
 }
 

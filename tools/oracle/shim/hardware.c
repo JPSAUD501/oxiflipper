@@ -20,18 +20,18 @@ _Noreturn void oracle_crash(const char* what, const char* file, int line);
 NOT_HERE(furi_hal_ibutton_emulate_set_next)
 NOT_HERE(furi_hal_ibutton_emulate_start)
 NOT_HERE(furi_hal_ibutton_emulate_stop)
-NOT_HERE(furi_stream_buffer_send)
 NOT_HERE(furi_thread_stdin_read)
 NOT_HERE(furi_thread_stdin_unread)
 NOT_HERE(infrared_send)
 NOT_HERE(infrared_send_raw_ext)
-NOT_HERE(subghz_file_encoder_worker_alloc)
-NOT_HERE(subghz_file_encoder_worker_callback_end)
-NOT_HERE(subghz_file_encoder_worker_free)
-NOT_HERE(subghz_file_encoder_worker_get_level_duration)
-NOT_HERE(subghz_file_encoder_worker_is_running)
-NOT_HERE(subghz_file_encoder_worker_start)
-NOT_HERE(subghz_file_encoder_worker_stop)
+NOT_HERE(subghz_devices_is_async_complete_tx)
+
+// The oracle plays the radio itself, and gives it no name.
+const void* subghz_devices_get_by_name(const char* name);
+const void* subghz_devices_get_by_name(const char* name) {
+    (void)name;
+    return NULL;
+}
 
 bool imperial_units;
 

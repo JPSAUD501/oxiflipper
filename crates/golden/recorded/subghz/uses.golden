@@ -1,0 +1,668 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[KeeLoq: ok up ok down left right ok again ok]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 82 B6 1E 3A E6 A2 C5 84\nManufacture: Test_Simple\n"
+app: ok
+sent: 7EDCB38FE6A2C584
+text: "KeeLoq 64bit\r\nKey:7EDCB38FE6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0xF1CD3B7E    Btn:2\r\nMF:Test_Simple"
+app: up
+sent: 133C64A7E6A2C588
+sent_on_release: B72C8FF5E6A2C584 B72C8FF5E6A2C584
+text: "KeeLoq 64bit\r\nKey:133C64A7E6A2C588\r\nFix:0x11A34567    Cnt:0043\r\nHop:0xE5263CC8    Btn:1\r\nMF:Test_Simple"
+app: ok
+sent: 0BE5428EE6A2C584
+text: "KeeLoq 64bit\r\nKey:0BE5428EE6A2C584\r\nFix:0x21A34567    Cnt:0044\r\nHop:0x7142A7D0    Btn:2\r\nMF:Test_Simple"
+app: down
+sent: 0262DEB0E6A2C582
+sent_on_release: E3E5956EE6A2C584 E3E5956EE6A2C584
+text: "KeeLoq 64bit\r\nKey:0262DEB0E6A2C582\r\nFix:0x41A34567    Cnt:0045\r\nHop:0x0D7B4640    Btn:4\r\nMF:Test_Simple"
+app: left
+sent: 2F4CD129E6A2C581
+sent_on_release: 170F870DE6A2C584 170F870DE6A2C584
+text: "KeeLoq 64bit\r\nKey:2F4CD129E6A2C581\r\nFix:0x81A34567    Cnt:0046\r\nHop:0x948B32F4    Btn:8\r\nMF:Test_Simple"
+app: right
+sent: 68ED05F3E6A2C585
+sent_on_release: 8B7D15B9E6A2C584 8B7D15B9E6A2C584
+text: "KeeLoq 64bit\r\nKey:68ED05F3E6A2C585\r\nFix:0xA1A34567    Cnt:0047\r\nHop:0xCFA0B716    Btn:A\r\nMF:Test_Simple"
+app: ok
+sent: 28384847E6A2C584
+text: "KeeLoq 64bit\r\nKey:28384847E6A2C584\r\nFix:0x21A34567    Cnt:0048\r\nHop:0xE2121C14    Btn:2\r\nMF:Test_Simple"
+app: again
+text: "KeeLoq 64bit\r\nKey:28384847E6A2C584\r\nFix:0x21A34567    Cnt:0048\r\nHop:0xE2121C14    Btn:2\r\nMF:Test_Simple"
+app: ok
+sent: E26A556AE6A2C584
+text: "KeeLoq 64bit\r\nKey:E26A556AE6A2C584\r\nFix:0x21A34567    Cnt:0049\r\nHop:0x56AA5647    Btn:2\r\nMF:Test_Simple"
+after: "Protocol: KeeLoq\nBit: 64\nKey: E2 6A 55 6A E6 A2 C5 84\nManufacture: Test_Simple\n"
+
+[KeeLoq: counter 4660 ok counter 0 ok]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 82 B6 1E 3A E6 A2 C5 84\nManufacture: Test_Simple\n"
+app: counter 4660
+sent: EC36198AE6A2C584 5EEE77D5E6A2C584
+text: "KeeLoq 64bit\r\nKey:5EEE77D5E6A2C584\r\nFix:0x21A34567    Cnt:1234\r\nHop:0xABEE777A    Btn:2\r\nMF:Test_Simple"
+app: ok
+sent: 2AAF5133E6A2C584
+text: "KeeLoq 64bit\r\nKey:2AAF5133E6A2C584\r\nFix:0x21A34567    Cnt:1235\r\nHop:0xCC8AF554    Btn:2\r\nMF:Test_Simple"
+app: counter 0
+sent: EC36198AE6A2C584 EC36198AE6A2C584
+text: "KeeLoq 64bit\r\nKey:EC36198AE6A2C584\r\nFix:0x21A34567    Cnt:0000\r\nHop:0x51986C37    Btn:2\r\nMF:Test_Simple"
+app: ok
+sent: 7E5671BFE6A2C584
+text: "KeeLoq 64bit\r\nKey:7E5671BFE6A2C584\r\nFix:0x21A34567    Cnt:0001\r\nHop:0xFD8E6A7E    Btn:2\r\nMF:Test_Simple"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 7E 56 71 BF E6 A2 C5 84\nManufacture: Test_Simple\n"
+
+[KeeLoq: mode 1 ok ok ok mode 0 ok]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 82 B6 1E 3A E6 A2 C5 84\nManufacture: Test_Simple\n"
+app: mode 1
+text: "KeeLoq 64bit\r\nKey:82B61E3AE6A2C584\r\nFix:0x21A34567    Cnt:0041\r\nHop:0x5C786D41    Btn:2\r\nMF:Test_Simple"
+app: ok
+sent: F7911530E6A2C584
+text: "KeeLoq 64bit\r\nKey:F7911530E6A2C584\r\nFix:0x21A34567    Cnt:FFFE\r\nHop:0x0CA889EF    Btn:2\r\nMF:Test_Simple"
+app: ok
+sent: 9177884BE6A2C584
+text: "KeeLoq 64bit\r\nKey:9177884BE6A2C584\r\nFix:0x21A34567    Cnt:FFFF\r\nHop:0xD211EE89    Btn:2\r\nMF:Test_Simple"
+app: ok
+sent: EC36198AE6A2C584
+text: "KeeLoq 64bit\r\nKey:EC36198AE6A2C584\r\nFix:0x21A34567    Cnt:0000\r\nHop:0x51986C37    Btn:2\r\nMF:Test_Simple"
+app: mode 0
+text: "KeeLoq 64bit\r\nKey:EC36198AE6A2C584\r\nFix:0x21A34567    Cnt:0000\r\nHop:0x51986C37    Btn:2\r\nMF:Test_Simple"
+app: ok
+sent: 7E5671BFE6A2C584
+text: "KeeLoq 64bit\r\nKey:7E5671BFE6A2C584\r\nFix:0x21A34567    Cnt:0001\r\nHop:0xFD8E6A7E    Btn:2\r\nMF:Test_Simple"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 7E 56 71 BF E6 A2 C5 84\nManufacture: Test_Simple\nCounterMode: 0\n"
+
+[KeeLoq: step 5 ok up ok]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 82 B6 1E 3A E6 A2 C5 84\nManufacture: Test_Simple\n"
+app: step 5
+app: ok
+sent: 170F870DE6A2C584
+text: "KeeLoq 64bit\r\nKey:170F870DE6A2C584\r\nFix:0x21A34567    Cnt:0046\r\nHop:0xB0E1F0E8    Btn:2\r\nMF:Test_Simple"
+app: up
+sent: 80C6419BE6A2C588
+sent_on_release: BB2F82B2E6A2C584 BB2F82B2E6A2C584
+text: "KeeLoq 64bit\r\nKey:80C6419BE6A2C588\r\nFix:0x11A34567    Cnt:004B\r\nHop:0xD9826301    Btn:1\r\nMF:Test_Simple"
+app: ok
+sent: 683ABDC3E6A2C584
+text: "KeeLoq 64bit\r\nKey:683ABDC3E6A2C584\r\nFix:0x21A34567    Cnt:0050\r\nHop:0xC3BD5C16    Btn:2\r\nMF:Test_Simple"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 68 3A BD C3 E6 A2 C5 84\nManufacture: Test_Simple\n"
+
+[KeeLoq of BFT: ok up ok down left right ok again ok]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 77 E0 B6 BF E6 A2 C5 84\nSeed: 01 A3 45 67\nManufacture: BFT\n"
+app: ok
+sent: 8AA8ECD7E6A2C584
+text: "KeeLoq 64bit\r\nKey:8AA8ECD7E6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0xEB371551    Btn:2\r\nMF:BFT Sd:01A34567"
+app: up
+sent: 9E9FE10BE6A2C588
+sent_on_release: 1CE6942AE6A2C584 1CE6942AE6A2C584
+text: "KeeLoq 64bit\r\nKey:9E9FE10BE6A2C588\r\nFix:0x11A34567    Cnt:0043\r\nHop:0xD087F979    Btn:1\r\nMF:BFT Sd:01A34567"
+app: ok
+sent: 576DF5D7E6A2C584
+text: "KeeLoq 64bit\r\nKey:576DF5D7E6A2C584\r\nFix:0x21A34567    Cnt:0044\r\nHop:0xEBAFB6EA    Btn:2\r\nMF:BFT Sd:01A34567"
+app: down
+sent: E70C9C72E6A2C582
+sent_on_release: F663EA1AE6A2C584 F663EA1AE6A2C584
+text: "KeeLoq 64bit\r\nKey:E70C9C72E6A2C582\r\nFix:0x41A34567    Cnt:0045\r\nHop:0x4E3930E7    Btn:4\r\nMF:BFT Sd:01A34567"
+app: left
+sent: 244975FBE6A2C581
+sent_on_release: 574B9686E6A2C584 574B9686E6A2C584
+text: "KeeLoq 64bit\r\nKey:244975FBE6A2C581\r\nFix:0x81A34567    Cnt:0046\r\nHop:0xDFAE9224    Btn:8\r\nMF:BFT Sd:01A34567"
+app: right
+sent: E6A2C580E6A2C58F
+sent_on_release: 574B9686E6A2C584 574B9686E6A2C584
+text: "KeeLoq 64bit\r\nKey:E6A2C580E6A2C58F\r\nFix:0xF1A34567    Cnt:0046\r\nHop:0x01A34567    Btn:F\r\nMF:BFT Sd:01A34567"
+app: ok
+sent: A734BD2CE6A2C584
+text: "KeeLoq 64bit\r\nKey:A734BD2CE6A2C584\r\nFix:0x21A34567    Cnt:0047\r\nHop:0x34BD2CE5    Btn:2\r\nMF:BFT Sd:01A34567"
+app: again
+text: "KeeLoq 64bit\r\nKey:A734BD2CE6A2C584\r\nFix:0x21A34567    Cnt:0047\r\nHop:0x34BD2CE5    Btn:2\r\nMF:BFT Sd:01A34567"
+app: ok
+sent: 16914DA5E6A2C584
+text: "KeeLoq 64bit\r\nKey:16914DA5E6A2C584\r\nFix:0x21A34567    Cnt:0048\r\nHop:0xA5B28968    Btn:2\r\nMF:BFT Sd:01A34567"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 16 91 4D A5 E6 A2 C5 84\nSeed: 01 A3 45 67\nManufacture: BFT\n"
+
+[KeeLoq of BFT: up up up ok]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 77 E0 B6 BF E6 A2 C5 84\nSeed: 01 A3 45 67\nManufacture: BFT\n"
+app: up
+sent: 2FDB7686E6A2C588
+sent_on_release: 8AA8ECD7E6A2C584 8AA8ECD7E6A2C584
+text: "KeeLoq 64bit\r\nKey:2FDB7686E6A2C588\r\nFix:0x11A34567    Cnt:0042\r\nHop:0x616EDBF4    Btn:1\r\nMF:BFT Sd:01A34567"
+app: up
+sent: 9E9FE10BE6A2C588
+sent_on_release: 1CE6942AE6A2C584 1CE6942AE6A2C584
+text: "KeeLoq 64bit\r\nKey:9E9FE10BE6A2C588\r\nFix:0x11A34567    Cnt:0043\r\nHop:0xD087F979    Btn:1\r\nMF:BFT Sd:01A34567"
+app: up
+sent: 6402F6DCE6A2C588
+sent_on_release: 576DF5D7E6A2C584 576DF5D7E6A2C584
+text: "KeeLoq 64bit\r\nKey:6402F6DCE6A2C588\r\nFix:0x11A34567    Cnt:0044\r\nHop:0x3B6F4026    Btn:1\r\nMF:BFT Sd:01A34567"
+app: ok
+sent: F663EA1AE6A2C584
+text: "KeeLoq 64bit\r\nKey:F663EA1AE6A2C584\r\nFix:0x21A34567    Cnt:0045\r\nHop:0x5857C66F    Btn:2\r\nMF:BFT Sd:01A34567"
+after: "Protocol: KeeLoq\nBit: 64\nKey: F6 63 EA 1A E6 A2 C5 84\nSeed: 01 A3 45 67\nManufacture: BFT\n"
+
+[KeeLoq of BFT: up again ok]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 77 E0 B6 BF E6 A2 C5 84\nSeed: 01 A3 45 67\nManufacture: BFT\n"
+app: up
+sent: 2FDB7686E6A2C588
+sent_on_release: 8AA8ECD7E6A2C584 8AA8ECD7E6A2C584
+text: "KeeLoq 64bit\r\nKey:2FDB7686E6A2C588\r\nFix:0x11A34567    Cnt:0042\r\nHop:0x616EDBF4    Btn:1\r\nMF:BFT Sd:01A34567"
+app: again
+text: "KeeLoq 64bit\r\nKey:8AA8ECD7E6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0xEB371551    Btn:2\r\nMF:BFT Sd:01A34567"
+app: ok
+sent: 1CE6942AE6A2C584
+text: "KeeLoq 64bit\r\nKey:1CE6942AE6A2C584\r\nFix:0x21A34567    Cnt:0043\r\nHop:0x54296738    Btn:2\r\nMF:BFT Sd:01A34567"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 1C E6 94 2A E6 A2 C5 84\nSeed: 01 A3 45 67\nManufacture: BFT\n"
+
+[KeeLoq of Aprimatic: ok up ok down left right ok again ok]
+file: "Protocol: KeeLoq\nBit: 64\nKey: BD 0F 57 73 E6 A2 C5 84\nManufacture: Aprimatic\n"
+app: ok
+sent: 2D9F8E3FE6A2C584
+text: "KeeLoq 64bit\r\nKey:2D9F8E3FE6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0xFC71F9B4    Btn:2\r\nMF:Aprimatic"
+app: up
+sent: 9CA397B8E6A2C588
+sent_on_release: 58244585E6A2C584 58244585E6A2C584
+text: "KeeLoq 64bit\r\nKey:9CA397B8E6A2C588\r\nFix:0x11A34567    Cnt:0043\r\nHop:0x1DE9C539    Btn:1\r\nMF:Aprimatic"
+app: ok
+sent: C42723E5E6A2C584
+text: "KeeLoq 64bit\r\nKey:C42723E5E6A2C584\r\nFix:0x21A34567    Cnt:0044\r\nHop:0xA7C4E423    Btn:2\r\nMF:Aprimatic"
+app: down
+sent: 55AA6E55E6A2C582
+sent_on_release: AC8F5D7AE6A2C584 AC8F5D7AE6A2C584
+text: "KeeLoq 64bit\r\nKey:55AA6E55E6A2C582\r\nFix:0x41A34567    Cnt:0045\r\nHop:0xAA7655AA    Btn:4\r\nMF:Aprimatic"
+app: left
+sent: DF7460B4E6A2C581
+sent_on_release: CF3D15CDE6A2C584 CF3D15CDE6A2C584
+text: "KeeLoq 64bit\r\nKey:DF7460B4E6A2C581\r\nFix:0x81A34567    Cnt:0046\r\nHop:0x2D062EFB    Btn:8\r\nMF:Aprimatic"
+app: right
+sent: B23CD458E6A2C58F
+sent_on_release: CF3D15CDE6A2C584 CF3D15CDE6A2C584
+text: "KeeLoq 64bit\r\nKey:B23CD458E6A2C58F\r\nFix:0xF1A34567    Cnt:0046\r\nHop:0x1A2B3C4D    Btn:F\r\nMF:Aprimatic"
+app: ok
+sent: 50CE61E8E6A2C584
+text: "KeeLoq 64bit\r\nKey:50CE61E8E6A2C584\r\nFix:0x21A34567    Cnt:0047\r\nHop:0x1786730A    Btn:2\r\nMF:Aprimatic"
+app: again
+text: "KeeLoq 64bit\r\nKey:50CE61E8E6A2C584\r\nFix:0x21A34567    Cnt:0047\r\nHop:0x1786730A    Btn:2\r\nMF:Aprimatic"
+app: ok
+sent: 281C436CE6A2C584
+text: "KeeLoq 64bit\r\nKey:281C436CE6A2C584\r\nFix:0x21A34567    Cnt:0048\r\nHop:0x36C23814    Btn:2\r\nMF:Aprimatic"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 28 1C 43 6C E6 A2 C5 84\nManufacture: Aprimatic\n"
+
+[KeeLoq of Dea_Mio: ok up ok down left right ok again ok]
+file: "Protocol: KeeLoq\nBit: 64\nKey: 6C E5 0C E6 E6 A2 C5 84\nManufacture: Dea_Mio\n"
+app: ok
+sent: C7C28E88E6A2C584
+text: "KeeLoq 64bit\r\nKey:C7C28E88E6A2C584\r\nFix:0x21A34567    Cnt:0042\r\nHop:0x117143E3    Btn:2\r\nMF:Dea_Mio"
+app: up
+sent: 30C22A42E6A2C588
+sent_on_release: EC8CE09CE6A2C584 EC8CE09CE6A2C584
+text: "KeeLoq 64bit\r\nKey:30C22A42E6A2C588\r\nFix:0x11A34567    Cnt:0043\r\nHop:0x4254430C    Btn:1\r\nMF:Dea_Mio"
+app: ok
+sent: DE261093E6A2C584
+text: "KeeLoq 64bit\r\nKey:DE261093E6A2C584\r\nFix:0x21A34567    Cnt:0044\r\nHop:0xC908647B    Btn:2\r\nMF:Dea_Mio"
+app: down
+sent: BA1DF492E6A2C582
+sent_on_release: 6901182BE6A2C584 6901182BE6A2C584
+text: "KeeLoq 64bit\r\nKey:BA1DF492E6A2C582\r\nFix:0x41A34567    Cnt:0045\r\nHop:0x492FB85D    Btn:4\r\nMF:Dea_Mio"
+app: left
+sent: 783BEF93E6A2C581
+sent_on_release: 604004ECE6A2C584 604004ECE6A2C584
+text: "KeeLoq 64bit\r\nKey:783BEF93E6A2C581\r\nFix:0x81A34567    Cnt:0046\r\nHop:0xC9F7DC1E    Btn:8\r\nMF:Dea_Mio"
+app: right
+sent: 00000000E6A2C58F
+sent_on_release: 604004ECE6A2C584 604004ECE6A2C584
+text: "KeeLoq 64bit\r\nKey:00000000E6A2C58F\r\nFix:0xF1A34567    Cnt:0046\r\nHop:0x00000000    Btn:F\r\nMF:Dea_Mio"
+app: ok
+sent: E8D9D40CE6A2C584
+text: "KeeLoq 64bit\r\nKey:E8D9D40CE6A2C584\r\nFix:0x21A34567    Cnt:0047\r\nHop:0x302B9B17    Btn:2\r\nMF:Dea_Mio"
+app: again
+text: "KeeLoq 64bit\r\nKey:E8D9D40CE6A2C584\r\nFix:0x21A34567    Cnt:0047\r\nHop:0x302B9B17    Btn:2\r\nMF:Dea_Mio"
+app: ok
+sent: 6AFB2624E6A2C584
+text: "KeeLoq 64bit\r\nKey:6AFB2624E6A2C584\r\nFix:0x21A34567    Cnt:0048\r\nHop:0x2464DF56    Btn:2\r\nMF:Dea_Mio"
+after: "Protocol: KeeLoq\nBit: 64\nKey: 6A FB 26 24 E6 A2 C5 84\nManufacture: Dea_Mio\n"
+
+[Faac SLH: ok up ok down left right ok again ok]
+file: "Protocol: Faac SLH\nBit: 64\nKey: A3 45 67 86 DB EA 9D 64\nSeed: 89 AB CD EF\nAllowZeroSeed: true\n"
+app: ok
+sent: A3456786CF625AAB
+text: "Faac SLH 64bit\r\nKey:A3456786CF625AAB\r\nFix:A3456786    Cnt:00043\r\nHop:CF625AAB    Btn:6\r\nSn:A345678 Sd:89ABCDEF"
+app: up
+sent: 520FDEF89ABC4400
+sent_on_release: 520FDEF89ABC4400 520FDEF89ABC4400
+text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
+app: ok
+sent: 520FDEF89ABC4400
+text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
+app: down
+sent: 520FDEF89ABC4400
+text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
+app: left
+sent: 520FDEF89ABC4400
+text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
+app: right
+sent: 520FDEF89ABC4400
+text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
+app: ok
+sent: 520FDEF89ABC4400
+text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
+app: again
+text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
+app: ok
+sent: 520FDEF89ABC4400
+text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
+after: "Protocol: Faac SLH\nBit: 64\nKey: 52 0F DE F8 9A BC 44 00\nSeed: 89 AB CD EF\nAllowZeroSeed: true\n"
+
+[Faac SLH: counter 4660 ok counter 0 ok]
+file: "Protocol: Faac SLH\nBit: 64\nKey: A3 45 67 86 DB EA 9D 64\nSeed: 89 AB CD EF\nAllowZeroSeed: true\n"
+app: counter 4660
+sent: A3456786FDD1DC79 A34567866E37B902
+text: "Faac SLH 64bit\r\nKey:A34567866E37B902\r\nFix:A3456786    Cnt:01234\r\nHop:6E37B902    Btn:6\r\nSn:A345678 Sd:89ABCDEF"
+app: ok
+sent: A3456786F1E1A732
+text: "Faac SLH 64bit\r\nKey:A3456786F1E1A732\r\nFix:A3456786    Cnt:01235\r\nHop:F1E1A732    Btn:6\r\nSn:A345678 Sd:89ABCDEF"
+app: counter 0
+sent: A3456786FDD1DC79 A3456786FDD1DC79
+text: "Faac SLH 64bit\r\nKey:A3456786FDD1DC79\r\nFix:A3456786    Cnt:00000\r\nHop:FDD1DC79    Btn:6\r\nSn:A345678 Sd:89ABCDEF"
+app: ok
+sent: A345678637320C5F
+text: "Faac SLH 64bit\r\nKey:A345678637320C5F\r\nFix:A3456786    Cnt:00001\r\nHop:37320C5F    Btn:6\r\nSn:A345678 Sd:89ABCDEF"
+after: "Protocol: Faac SLH\nBit: 64\nKey: A3 45 67 86 37 32 0C 5F\nSeed: 89 AB CD EF\nAllowZeroSeed: true\n"
+
+[Faac SLH: up up ok]
+file: "Protocol: Faac SLH\nBit: 64\nKey: A3 45 67 86 DB EA 9D 64\nSeed: 89 AB CD EF\nAllowZeroSeed: true\n"
+app: up
+sent: 520F574475664300
+sent_on_release: 520F574475664300 520F574475664300
+text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520F574475664300\r\nKd:520F89ABCDEF4300\r\nSeed:89ABCDEF mCnt:43"
+app: up
+sent: 520FDEF89ABC4400
+sent_on_release: 520FDEF89ABC4400 520FDEF89ABC4400
+text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
+app: ok
+sent: 520FDEF89ABC4400
+text: "Faac SLH 64bit\r\nMaster Remote Prog Mode\r\nKe:520FDEF89ABC4400\r\nKd:520F89ABCDEF4400\r\nSeed:89ABCDEF mCnt:44"
+after: "Protocol: Faac SLH\nBit: 64\nKey: 52 0F DE F8 9A BC 44 00\nSeed: 89 AB CD EF\nAllowZeroSeed: true\n"
+
+[Star Line: ok up ok down left right ok again ok]
+file: "Protocol: Star Line\nBit: 64\nKey: FD 74 02 69 6A 2C 58 40\nManufacture: Test_Simple\n"
+app: ok
+sent: 44940BF06A2C5840
+text: "Star Line 64bit\r\nKey:44940BF06A2C5840\r\nFix:0x021A3456    Cnt:0043\r\nHop:0x0FD02922    Btn:02\r\nMF:Test_Simple\r\n"
+app: up
+has_buttons: false
+app: ok
+sent: 3BFB7E5A6A2C5840
+text: "Star Line 64bit\r\nKey:3BFB7E5A6A2C5840\r\nFix:0x021A3456    Cnt:0044\r\nHop:0x5A7EDFDC    Btn:02\r\nMF:Test_Simple\r\n"
+app: down
+has_buttons: false
+app: left
+has_buttons: false
+app: right
+has_buttons: false
+app: ok
+sent: EAEE2CF56A2C5840
+text: "Star Line 64bit\r\nKey:EAEE2CF56A2C5840\r\nFix:0x021A3456    Cnt:0045\r\nHop:0xAF347757    Btn:02\r\nMF:Test_Simple\r\n"
+app: again
+text: "Star Line 64bit\r\nKey:EAEE2CF56A2C5840\r\nFix:0x021A3456    Cnt:0045\r\nHop:0xAF347757    Btn:02\r\nMF:Test_Simple\r\n"
+app: ok
+sent: 8B4ABEE06A2C5840
+text: "Star Line 64bit\r\nKey:8B4ABEE06A2C5840\r\nFix:0x021A3456    Cnt:0046\r\nHop:0x077D52D1    Btn:02\r\nMF:Test_Simple\r\n"
+after: "Protocol: Star Line\nBit: 64\nKey: 8B 4A BE E0 6A 2C 58 40\nManufacture: Test_Simple\n"
+
+[Star Line: counter 4660 ok counter 0 ok]
+file: "Protocol: Star Line\nBit: 64\nKey: FD 74 02 69 6A 2C 58 40\nManufacture: Test_Simple\n"
+app: counter 4660
+sent: 22A092EE6A2C5840 AE6B51A26A2C5840
+text: "Star Line 64bit\r\nKey:AE6B51A26A2C5840\r\nFix:0x021A3456    Cnt:1234\r\nHop:0x458AD675    Btn:02\r\nMF:Test_Simple\r\n"
+app: ok
+sent: 6010C1DE6A2C5840
+text: "Star Line 64bit\r\nKey:6010C1DE6A2C5840\r\nFix:0x021A3456    Cnt:1235\r\nHop:0x7B830806    Btn:02\r\nMF:Test_Simple\r\n"
+app: counter 0
+sent: 22A092EE6A2C5840 22A092EE6A2C5840
+text: "Star Line 64bit\r\nKey:22A092EE6A2C5840\r\nFix:0x021A3456    Cnt:0000\r\nHop:0x77490544    Btn:02\r\nMF:Test_Simple\r\n"
+app: ok
+sent: 604574616A2C5840
+text: "Star Line 64bit\r\nKey:604574616A2C5840\r\nFix:0x021A3456    Cnt:0001\r\nHop:0x862EA206    Btn:02\r\nMF:Test_Simple\r\n"
+after: "Protocol: Star Line\nBit: 64\nKey: 60 45 74 61 6A 2C 58 40\nManufacture: Test_Simple\n"
+
+[Nice FloR-S: ok up ok down left right ok again ok]
+file: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 02 E1 61 A8 73 95 B7\n"
+app: ok
+sent: 00022454BAD63012
+text: "Nice FloR-S 52bit\r\nKey:0x22454BAD63012\r\nSn:1A34567\r\nCnt:0042 Btn:02\r\n"
+app: up
+sent: 00011245BF806644
+sent_on_release: 00022245BF806644 00022245BF806644
+text: "Nice FloR-S 52bit\r\nKey:0x11245BF806644\r\nSn:1A34567\r\nCnt:0043 Btn:01\r\n"
+app: ok
+sent: 0002288DAA1AFCDE
+text: "Nice FloR-S 52bit\r\nKey:0x2288DAA1AFCDE\r\nSn:1A34567\r\nCnt:0044 Btn:02\r\n"
+app: down
+sent: 00044AD654789EBC
+sent_on_release: 00022AD654789EBC 00022AD654789EBC
+text: "Nice FloR-S 52bit\r\nKey:0x44AD654789EBC\r\nSn:1A34567\r\nCnt:0045 Btn:04\r\n"
+app: left
+sent: 00088DDE2A0FE9CB
+sent_on_release: 00022DDE2A0FE9CB 00022DDE2A0FE9CB
+text: "Nice FloR-S 52bit\r\nKey:0x88DDE2A0FE9CB\r\nSn:1A34567\r\nCnt:0046 Btn:08\r\n"
+app: right
+sent: 0003392042DB3D1F
+sent_on_release: 0002292042DB3D1F 0002292042DB3D1F
+text: "Nice FloR-S 52bit\r\nKey:0x3392042DB3D1F\r\nSn:1A34567\r\nCnt:0047 Btn:03\r\n"
+app: ok
+sent: 0002285CB13ADCFE
+text: "Nice FloR-S 52bit\r\nKey:0x2285CB13ADCFE\r\nSn:1A34567\r\nCnt:0048 Btn:02\r\n"
+app: again
+text: "Nice FloR-S 52bit\r\nKey:0x2285CB13ADCFE\r\nSn:1A34567\r\nCnt:0048 Btn:02\r\n"
+app: ok
+sent: 00022F46699D7B59
+text: "Nice FloR-S 52bit\r\nKey:0x22F46699D7B59\r\nSn:1A34567\r\nCnt:0049 Btn:02\r\n"
+after: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 02 2F 46 69 9D 7B 59\n"
+
+[Nice FloR-S: counter 4660 ok counter 0 ok]
+file: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 02 E1 61 A8 73 95 B7\n"
+app: counter 4660
+sent: 00022EB275BC5A78 00022EEC5CAC4A68
+text: "Nice FloR-S 52bit\r\nKey:0x22EEC5CAC4A68\r\nSn:1A34567\r\nCnt:1234 Btn:02\r\n"
+app: ok
+sent: 00022B8245F91F3D
+text: "Nice FloR-S 52bit\r\nKey:0x22B8245F91F3D\r\nSn:1A34567\r\nCnt:1235 Btn:02\r\n"
+app: counter 0
+sent: 00022EB275BC5A78 00022EB275BC5A78
+text: "Nice FloR-S 52bit\r\nKey:0x22EB275BC5A78\r\nSn:1A34567\r\nCnt:0000 Btn:02\r\n"
+app: ok
+sent: 00022FE3566D8BA9
+text: "Nice FloR-S 52bit\r\nKey:0x22FE3566D8BA9\r\nSn:1A34567\r\nCnt:0001 Btn:02\r\n"
+after: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 02 2F E3 56 6D 8B A9\n"
+
+[Nice FloR-S: mode 1 ok ok mode 0 ok]
+file: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 02 E1 61 A8 73 95 B7\n"
+app: mode 1
+text: "Nice FloR-S 52bit\r\nKey:0x2E161A87395B7\r\nSn:1A34567\r\nCnt:0041 Btn:02\r\n"
+app: ok
+sent: 000226BD5534D2F0
+text: "Nice FloR-S 52bit\r\nKey:0x226BD5534D2F0\r\nSn:1A34567\r\nCnt:FFFE Btn:02\r\n"
+app: ok
+sent: 00022FE3566D8BA9
+text: "Nice FloR-S 52bit\r\nKey:0x22FE3566D8BA9\r\nSn:1A34567\r\nCnt:0001 Btn:02\r\n"
+app: mode 0
+text: "Nice FloR-S 52bit\r\nKey:0x22FE3566D8BA9\r\nSn:1A34567\r\nCnt:0001 Btn:02\r\n"
+app: ok
+sent: 000229B337BB5D7F
+text: "Nice FloR-S 52bit\r\nKey:0x229B337BB5D7F\r\nSn:1A34567\r\nCnt:0002 Btn:02\r\n"
+after: "Protocol: Nice FloR-S\nBit: 52\nKey: 00 02 29 B3 37 BB 5D 7F\nCounterMode: 0\n"
+
+[Alutech AT-4N: ok up ok down left right ok again ok]
+file: "Protocol: Alutech AT-4N\nBit: 72\nKey: 62 BE 36 1C 5D 2D 9E 35\nCRC: 27\n"
+app: ok
+sent: 3B79E5BBAC1F7223
+text: "Alutech AT-4N\r\nKey:0x3B79E5BBAC1F7223\nCRC:64  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:0043\r\n"
+app: up
+sent: B5F150D6C5A314C2
+sent_on_release: C0C7D1ACF3CFA492 C0C7D1ACF3CFA492
+text: "Alutech AT-4N\r\nKey:0xB5F150D6C5A314C2\nCRC:7B  72bit\r\nSn:0x1A345678  Btn:0x11\r\nCnt:0044\r\n"
+app: ok
+sent: E20B650E89C02744
+text: "Alutech AT-4N\r\nKey:0xE20B650E89C02744\nCRC:85  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:0045\r\n"
+app: down
+sent: 1E6466DE43877A28
+sent_on_release: AFD89B50FBC92427 AFD89B50FBC92427
+text: "Alutech AT-4N\r\nKey:0x1E6466DE43877A28\nCRC:A1  72bit\r\nSn:0x1A345678  Btn:0xFF\r\nCnt:0046\r\n"
+app: left
+sent: C873D6E797771F0B
+sent_on_release: E4CFB8B4344664A5 E4CFB8B4344664A5
+text: "Alutech AT-4N\r\nKey:0xC873D6E797771F0B\nCRC:63  72bit\r\nSn:0x1A345678  Btn:0x33\r\nCnt:0047\r\n"
+app: right
+sent: 9516279026B30DBC
+sent_on_release: 7CFDAB33F7FFA9D7 7CFDAB33F7FFA9D7
+text: "Alutech AT-4N\r\nKey:0x9516279026B30DBC\nCRC:85  72bit\r\nSn:0x1A345678  Btn:0x22\r\nCnt:0048\r\n"
+app: ok
+sent: 743DCF806E4D4B8E
+text: "Alutech AT-4N\r\nKey:0x743DCF806E4D4B8E\nCRC:AE  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:0049\r\n"
+app: again
+text: "Alutech AT-4N\r\nKey:0x743DCF806E4D4B8E\nCRC:AE  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:0049\r\n"
+app: ok
+sent: 835A1D53636DCDE4
+text: "Alutech AT-4N\r\nKey:0x835A1D53636DCDE4\nCRC:EF  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:004A\r\n"
+after: "Protocol: Alutech AT-4N\nBit: 72\nKey: 83 5A 1D 53 63 6D CD E4\nCRC: 239\n"
+
+[Alutech AT-4N: counter 4660 ok counter 0 ok]
+file: "Protocol: Alutech AT-4N\nBit: 72\nKey: 62 BE 36 1C 5D 2D 9E 35\nCRC: 27\n"
+app: counter 4660
+sent: B01FAFC6C47CF6AB 389907086F5AFB33
+text: "Alutech AT-4N\r\nKey:0x389907086F5AFB33\nCRC:ED  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:1234\r\n"
+app: ok
+sent: 1FB52F185BD80297
+text: "Alutech AT-4N\r\nKey:0x1FB52F185BD80297\nCRC:9A  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:1235\r\n"
+app: counter 0
+sent: B01FAFC6C47CF6AB B01FAFC6C47CF6AB
+text: "Alutech AT-4N\r\nKey:0xB01FAFC6C47CF6AB\nCRC:13  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:0000\r\n"
+app: ok
+sent: 66AF41621C79DA96
+text: "Alutech AT-4N\r\nKey:0x66AF41621C79DA96\nCRC:7D  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:0001\r\n"
+after: "Protocol: Alutech AT-4N\nBit: 72\nKey: 66 AF 41 62 1C 79 DA 96\nCRC: 125\n"
+
+[Alutech AT-4N: mode 1 ok ok mode 0 ok]
+file: "Protocol: Alutech AT-4N\nBit: 72\nKey: 62 BE 36 1C 5D 2D 9E 35\nCRC: 27\n"
+app: mode 1
+text: "Alutech AT-4N\r\nKey:0x62BE361C5D2D9E35\nCRC:1B  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:0042\r\n"
+app: ok
+sent: 78FDA52D74954541
+text: "Alutech AT-4N\r\nKey:0x78FDA52D74954541\nCRC:5A  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:FFFE\r\n"
+app: ok
+sent: 0978B36B9E489D40
+text: "Alutech AT-4N\r\nKey:0x0978B36B9E489D40\nCRC:45  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:FFFF\r\n"
+app: mode 0
+text: "Alutech AT-4N\r\nKey:0x0978B36B9E489D40\nCRC:45  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:FFFF\r\n"
+app: ok
+sent: B01FAFC6C47CF6AB
+text: "Alutech AT-4N\r\nKey:0xB01FAFC6C47CF6AB\nCRC:13  72bit\r\nSn:0x1A345678  Btn:0x44\r\nCnt:0000\r\n"
+after: "Protocol: Alutech AT-4N\nBit: 72\nKey: B0 1F AF C6 C4 7C F6 AB\nCRC: 19\nCounterMode: 0\n"
+
+[CAME Atomo: ok up ok down left right ok again ok]
+file: "Protocol: CAME Atomo\nBit: 62\nKey: 08 4F BD B9 9E 88 26 6F\n"
+app: ok
+sent: 085FD8F5BDA3C777
+text: "CAME Atomo 62b\r\nKey:7A0270A425C38880\r\nSn:0x1A345678       Btn:1\r\nCnt:0042\r\nBtn_Cnt:0x7F"
+app: up
+sent: 0FAFFBCE5CBA987D
+sent_on_release: 0FB01AD703B25287 0F8039FCE2AB0D8F
+text: "CAME Atomo 62b\r\nKey:0500431A34567820\r\nSn:0x1A345678       Btn:2\r\nCnt:0043\r\nBtn_Cnt:0x00"
+app: ok
+sent: 0F905CF0C180EC97
+text: "CAME Atomo 62b\r\nKey:06FA30F3E7F13680\r\nSn:0x1A345678       Btn:1\r\nCnt:0044\r\nBtn_Cnt:0x03"
+app: down
+sent: 0FE07FCB2099B39B
+sent_on_release: 0FF0961887D72EA5 0FC0B53366CE71AD
+text: "CAME Atomo 62b\r\nKey:01F8034DF664C640\r\nSn:0x1A345678       Btn:3\r\nCnt:0045\r\nBtn_Cnt:0x04"
+app: left
+sent: 0FD0D07F45E590B3
+sent_on_release: 0F20F354A4FCCFBD 0F3103D80B78AAC1
+text: "CAME Atomo 62b\r\nKey:02F2F80BA1A6F4C0\r\nSn:0x1A345678       Btn:4\r\nCnt:0046\r\nBtn_Cnt:0x07"
+app: right
+sent: 0F0120E3EA61F5C9
+text: "CAME Atomo 62b\r\nKey:0FEDF1C159E0A360\r\nSn:0x1A345678       Btn:1\r\nCnt:0047\r\nBtn_Cnt:0x0A"
+app: ok
+sent: 0F11456FC94A14D1
+text: "CAME Atomo 62b\r\nKey:0EEBA9036B5EB2E0\r\nSn:0x1A345678       Btn:1\r\nCnt:0048\r\nBtn_Cnt:0x0B"
+app: again
+text: "CAME Atomo 62b\r\nKey:0EEBA9036B5EB2E0\r\nSn:0x1A345678       Btn:1\r\nCnt:0048\r\nBtn_Cnt:0x0B"
+app: ok
+sent: 0F61665428534BD9
+text: "CAME Atomo 62b\r\nKey:09E99ABD7ACB4260\r\nSn:0x1A345678       Btn:1\r\nCnt:0049\r\nBtn_Cnt:0x0C"
+after: "Protocol: CAME Atomo\nBit: 62\nKey: 0F 61 66 54 28 53 4B D9\n"
+
+[CAME Atomo: counter 4660 ok counter 0 ok]
+file: "Protocol: CAME Atomo\nBit: 62\nKey: 08 4F BD B9 9E 88 26 6F\n"
+app: counter 4660
+sent: 085FDCD5BDA3C777 0FAEDCBE5CBA987F
+text: "CAME Atomo 62b\r\nKey:0512341A34567800\r\nSn:0x1A345678       Btn:1\r\nCnt:1234\r\nBtn_Cnt:0x00"
+app: ok
+sent: 0FB13DB703B25287
+text: "CAME Atomo 62b\r\nKey:04EC248FC4DAD780\r\nSn:0x1A345678       Btn:1\r\nCnt:1235\r\nBtn_Cnt:0x01"
+app: counter 0
+sent: 0F803DCCE2AB0D8F 0F9058B0C180EC97
+text: "CAME Atomo 62b\r\nKey:06FA74F3E7F13680\r\nSn:0x1A345678       Btn:1\r\nCnt:0000\r\nBtn_Cnt:0x03"
+app: ok
+sent: 0FE07B8B2099B39F
+text: "CAME Atomo 62b\r\nKey:01F8474DF664C600\r\nSn:0x1A345678       Btn:1\r\nCnt:0001\r\nBtn_Cnt:0x04"
+after: "Protocol: CAME Atomo\nBit: 62\nKey: 0F E0 7B 8B 20 99 B3 9F\n"
+
+[CAME Atomo: mode 1 ok ok mode 0 ok]
+file: "Protocol: CAME Atomo\nBit: 62\nKey: 08 4F BD B9 9E 88 26 6F\n"
+app: mode 1
+text: "CAME Atomo 62b\r\nKey:7B042466177D9900\r\nSn:0x1A345678       Btn:1\r\nCnt:0041\r\nBtn_Cnt:0x7E"
+app: ok
+sent: 08502335BDA3C777
+text: "CAME Atomo 62b\r\nKey:7AFDCCA425C38880\r\nSn:0x1A345678       Btn:1\r\nCnt:FFFE\r\nBtn_Cnt:0x7F"
+app: ok
+sent: 0FA0000E5CBA987F
+text: "CAME Atomo 62b\r\nKey:05FFFF1A34567800\r\nSn:0x1A345678       Btn:1\r\nCnt:FFFF\r\nBtn_Cnt:0x00"
+app: mode 0
+text: "CAME Atomo 62b\r\nKey:05FFFF1A34567800\r\nSn:0x1A345678       Btn:1\r\nCnt:FFFF\r\nBtn_Cnt:0x00"
+app: ok
+sent: 0FB01EE703B25287
+text: "CAME Atomo 62b\r\nKey:04FE118FC4DAD780\r\nSn:0x1A345678       Btn:1\r\nCnt:0000\r\nBtn_Cnt:0x01"
+after: "Protocol: CAME Atomo\nBit: 62\nKey: 0F B0 1E E7 03 B2 52 87\nCounterMode: 0\n"
+
+[Somfy Telis: ok up ok down left right ok again ok]
+file: "Protocol: Somfy Telis\nBit: 56\nKey: 00 A7 81 81 C3 D9 ED BB\n"
+app: ok
+sent: 00A78080C3D9EDBB
+text: "Somfy Telis 56b\r\nKey:0xA78080C3D9EDBB\r\nSn:0x1A3456 \r\nCnt:0043\r\nBtn:Up\r\n"
+app: up
+sent: 00A7B4B4F0EADE88
+sent_on_release: 00A78787C3D9EDBB 00A78787C3D9EDBB
+text: "Somfy Telis 56b\r\nKey:0xA7B4B4F0EADE88\r\nSn:0x1A3456 \r\nCnt:0044\r\nBtn:My\r\n"
+app: ok
+sent: 00A78686C3D9EDBB
+text: "Somfy Telis 56b\r\nKey:0xA78686C3D9EDBB\r\nSn:0x1A3456 \r\nCnt:0045\r\nBtn:Up\r\n"
+app: down
+sent: 00A7E3E3A5BF8BDD
+sent_on_release: 00A78585C3D9EDBB 00A78585C3D9EDBB
+text: "Somfy Telis 56b\r\nKey:0xA7E3E3A5BF8BDD\r\nSn:0x1A3456 \r\nCnt:0046\r\nBtn:Down\r\n"
+app: left
+sent: 00A72E2E69734711
+sent_on_release: 00A78484C3D9EDBB 00A78484C3D9EDBB
+text: "Somfy Telis 56b\r\nKey:0xA72E2E69734711\r\nSn:0x1A3456 \r\nCnt:0047\r\nBtn:Prog\r\n"
+app: right
+sent: 00A78B8BC3D9EDBB
+text: "Somfy Telis 56b\r\nKey:0xA78B8BC3D9EDBB\r\nSn:0x1A3456 \r\nCnt:0048\r\nBtn:Up\r\n"
+app: ok
+sent: 00A78A8AC3D9EDBB
+text: "Somfy Telis 56b\r\nKey:0xA78A8AC3D9EDBB\r\nSn:0x1A3456 \r\nCnt:0049\r\nBtn:Up\r\n"
+app: again
+text: "Somfy Telis 56b\r\nKey:0xA78A8AC3D9EDBB\r\nSn:0x1A3456 \r\nCnt:0049\r\nBtn:Up\r\n"
+app: ok
+sent: 00A78989C3D9EDBB
+text: "Somfy Telis 56b\r\nKey:0xA78989C3D9EDBB\r\nSn:0x1A3456 \r\nCnt:004A\r\nBtn:Up\r\n"
+after: "Protocol: Somfy Telis\nBit: 56\nKey: 00 A7 89 89 C3 D9 ED BB\n"
+
+[Somfy Telis: counter 4660 ok counter 0 ok]
+file: "Protocol: Somfy Telis\nBit: 56\nKey: 00 A7 81 81 C3 D9 ED BB\n"
+app: counter 4660
+sent: 00A78787879DA9FF 00A78391A5BF8BDD
+text: "Somfy Telis 56b\r\nKey:0xA78391A5BF8BDD\r\nSn:0x1A3456 \r\nCnt:1234\r\nBtn:Up\r\n"
+app: ok
+sent: 00A78290A5BF8BDD
+text: "Somfy Telis 56b\r\nKey:0xA78290A5BF8BDD\r\nSn:0x1A3456 \r\nCnt:1235\r\nBtn:Up\r\n"
+app: counter 0
+sent: 00A78787879DA9FF 00A78787879DA9FF
+text: "Somfy Telis 56b\r\nKey:0xA78787879DA9FF\r\nSn:0x1A3456 \r\nCnt:0000\r\nBtn:Up\r\n"
+app: ok
+sent: 00A78686879DA9FF
+text: "Somfy Telis 56b\r\nKey:0xA78686879DA9FF\r\nSn:0x1A3456 \r\nCnt:0001\r\nBtn:Up\r\n"
+after: "Protocol: Somfy Telis\nBit: 56\nKey: 00 A7 86 86 87 9D A9 FF\n"
+
+[Security+ 2.0: ok up ok down left right ok again ok]
+file: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 02 4E 44 F3 84\nSecplus_packet_1: 00 00 3C 09 39 1C FF EC\n"
+app: ok
+sent: 00003D2AB1BFAE28
+text: "Security+ 2.0 62b\r\nPk1:0x3C0887E7105A\r\nPk2:0x3D2AB1BFAE28\r\nSn:0x1A345678  Btn:0x68\r\nCnt:0000043\r\n"
+app: up
+sent: 00003D2671197541
+sent_on_release: 00003D2671197541 00003D2671197541
+text: "Security+ 2.0 62b\r\nPk1:0x3C007368A49B\r\nPk2:0x3D2671197541\r\nSn:0x1A345678  Btn:0x80\r\nCnt:0000044\r\n"
+app: ok
+sent: 00003D229CE4A3AE
+text: "Security+ 2.0 62b\r\nPk1:0x3C003138EDBF\r\nPk2:0x3D229CE4A3AE\r\nSn:0x1A345678  Btn:0x68\r\nCnt:0000045\r\n"
+app: down
+sent: 00003D0A55097544
+sent_on_release: 00003D0A55097544 00003D0A55097544
+text: "Security+ 2.0 62b\r\nPk1:0x3C158EEFB477\r\nPk2:0x3D0A55097544\r\nSn:0x1A345678  Btn:0x81\r\nCnt:0000046\r\n"
+app: left
+sent: 00003D06A3A228EB
+sent_on_release: 00003D06A3A228EB 00003D06A3A228EB
+text: "Security+ 2.0 62b\r\nPk1:0x3C157354DD41\r\nPk2:0x3D06A3A228EB\r\nSn:0x1A345678  Btn:0xE2\r\nCnt:0000047\r\n"
+app: right
+sent: 00003D2207811565
+sent_on_release: 00003D2207811565 00003D2207811565
+text: "Security+ 2.0 62b\r\nPk1:0x3C28310C7FA4\r\nPk2:0x3D2207811565\r\nSn:0x1A345678  Btn:0x78\r\nCnt:0000048\r\n"
+app: ok
+sent: 00003D1A55893445
+text: "Security+ 2.0 62b\r\nPk1:0x3C26AED7137F\r\nPk2:0x3D1A55893445\r\nSn:0x1A345678  Btn:0x68\r\nCnt:0000049\r\n"
+app: again
+text: "Security+ 2.0 62b\r\nPk1:0x3C26AED7137F\r\nPk2:0x3D1A55893445\r\nSn:0x1A345678  Btn:0x68\r\nCnt:0000049\r\n"
+app: ok
+sent: 00003D066A86BA82
+text: "Security+ 2.0 62b\r\nPk1:0x3C11781C5BCB\r\nPk2:0x3D066A86BA82\r\nSn:0x1A345678  Btn:0x68\r\nCnt:000004A\r\n"
+after: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 06 6A 86 BA 82\nSecplus_packet_1: 00 00 3C 11 78 1C 5B CB\n"
+
+[Security+ 2.0: counter 305419896 ok]
+file: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 02 4E 44 F3 84\nSecplus_packet_1: 00 00 3C 09 39 1C FF EC\n"
+app: counter 305419896
+sent: 00003D003ADFBEB2 00003D008520414D
+text: "Security+ 2.0 62b\r\nPk1:0x3C019ECF36D2\r\nPk2:0x3D008520414D\r\nSn:0x1A345678  Btn:0x68\r\nCnt:E500000\r\n"
+app: ok
+sent: 00003D292BF29AFA
+text: "Security+ 2.0 62b\r\nPk1:0x3C016A1D5F64\r\nPk2:0x3D292BF29AFA\r\nSn:0x1A345678  Btn:0x68\r\nCnt:E500001\r\n"
+after: "Protocol: Security+ 2.0\nBit: 62\nKey: 00 00 3D 29 2B F2 9A FA\nSecplus_packet_1: 00 00 3C 01 6A 1D 5F 64\n"
+
+[Phoenix_V2: ok up ok down left right ok again ok]
+file: "Protocol: Phoenix_V2\nBit: 52\nKey: 00 1E 6A 2C 58 80 47 C5\n"
+app: ok
+sent: 001E6A2C58809CF6
+text: "V2 Phoenix 52bit\r\nKey:1E6A2C58809CF6\r\nSn:0x1A345678 \r\nCnt:0042\r\nBtn:1\r\n"
+app: up
+sent: 001E6A2C5840CEBB
+sent_on_release: 001E6A2C5880CEBB 001E6A2C5880CEBB
+text: "V2 Phoenix 52bit\r\nKey:1E6A2C5840CEBB\r\nSn:0x1A345678 \r\nCnt:0043\r\nBtn:2\r\n"
+app: ok
+sent: 001E6A2C58800737
+text: "V2 Phoenix 52bit\r\nKey:1E6A2C58800737\r\nSn:0x1A345678 \r\nCnt:0044\r\nBtn:1\r\n"
+app: down
+sent: 001E6A2C5820557A
+sent_on_release: 001E6A2C5880557A 001E6A2C5880557A
+text: "V2 Phoenix 52bit\r\nKey:1E6A2C5820557A\r\nSn:0x1A345678 \r\nCnt:0045\r\nBtn:4\r\n"
+app: left
+sent: 001E6A2C58108E49
+sent_on_release: 001E6A2C58808E49 001E6A2C58808E49
+text: "V2 Phoenix 52bit\r\nKey:1E6A2C58108E49\r\nSn:0x1A345678 \r\nCnt:0046\r\nBtn:8\r\n"
+app: right
+sent: 001E6A2C58C0DC04
+sent_on_release: 001E6A2C5880DC04 001E6A2C5880DC04
+text: "V2 Phoenix 52bit\r\nKey:1E6A2C58C0DC04\r\nSn:0x1A345678 \r\nCnt:0047\r\nBtn:3\r\n"
+app: ok
+sent: 001E6A2C58801C8F
+text: "V2 Phoenix 52bit\r\nKey:1E6A2C58801C8F\r\nSn:0x1A345678 \r\nCnt:0048\r\nBtn:1\r\n"
+app: again
+text: "V2 Phoenix 52bit\r\nKey:1E6A2C58801C8F\r\nSn:0x1A345678 \r\nCnt:0048\r\nBtn:1\r\n"
+app: ok
+sent: 001E6A2C58804EC2
+text: "V2 Phoenix 52bit\r\nKey:1E6A2C58804EC2\r\nSn:0x1A345678 \r\nCnt:0049\r\nBtn:1\r\n"
+after: "Protocol: Phoenix_V2\nBit: 52\nKey: 00 1E 6A 2C 58 80 4E C2\n"
+
+[Phoenix_V2: counter 4660 ok counter 0 ok]
+file: "Protocol: Phoenix_V2\nBit: 52\nKey: 00 1E 6A 2C 58 80 47 C5\n"
+app: counter 4660
+sent: 001E6A2C58809EEA 001E6A2C5880D9B4
+text: "V2 Phoenix 52bit\r\nKey:1E6A2C5880D9B4\r\nSn:0x1A345678 \r\nCnt:1234\r\nBtn:1\r\n"
+app: ok
+sent: 001E6A2C58808BF9
+text: "V2 Phoenix 52bit\r\nKey:1E6A2C58808BF9\r\nSn:0x1A345678 \r\nCnt:1235\r\nBtn:1\r\n"
+app: counter 0
+sent: 001E6A2C58809EEA 001E6A2C58809EEA
+text: "V2 Phoenix 52bit\r\nKey:1E6A2C58809EEA\r\nSn:0x1A345678 \r\nCnt:0000\r\nBtn:1\r\n"
+app: ok
+sent: 001E6A2C5880CCA7
+text: "V2 Phoenix 52bit\r\nKey:1E6A2C5880CCA7\r\nSn:0x1A345678 \r\nCnt:0001\r\nBtn:1\r\n"
+after: "Protocol: Phoenix_V2\nBit: 52\nKey: 00 1E 6A 2C 58 80 CC A7\n"

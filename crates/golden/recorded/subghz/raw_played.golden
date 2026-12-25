@@ -1,0 +1,58 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[two lines]
+rest_of_the_file: "RAW_Data: 100 -200 300 -400\nRAW_Data: 500 -600\n"
+sent: 100 -200 300 -400 500 -600
+
+[the level is the same in two lines]
+rest_of_the_file: "RAW_Data: 100 -200 300\nRAW_Data: 400 -500\n"
+sent: 100 -200 700 -500
+
+[it starts low]
+rest_of_the_file: "RAW_Data: -100 200 -300\n"
+sent: -100 200 -300
+
+[a zero]
+rest_of_the_file: "RAW_Data: 100 -200 0 300 -400\nRAW_Data: 500 -600\n"
+sent: 100 -200
+
+[more than a second]
+rest_of_the_file: "RAW_Data: 100 -1000000 1000001 -3000000 300\n"
+sent: 100 -1000000 100 -100 300
+
+[more than 32 bits]
+rest_of_the_file: "RAW_Data: 100 -200 5000000000 -300\nRAW_Data: 400 -500\n"
+sent: 100 -200 400 -500
+
+[commas]
+rest_of_the_file: "RAW_Data: 100, -200, 300 -400\n"
+sent: 100 -200 300 -400
+
+[something that is no number]
+rest_of_the_file: "RAW_Data: 100 -200 x 300\nRAW_Data: 400 -500\n"
+sent: 100 -200 400 -500
+
+[an empty line]
+rest_of_the_file: "RAW_Data: 100 -200\n\nRAW_Data: 300 -400\n"
+sent: 100 -200
+
+[a comment]
+rest_of_the_file: "RAW_Data: 100 -200\n# 300\nRAW_Data: 400 -500\n"
+sent: 100 -200
+
+[lines that end as in Windows]
+rest_of_the_file: "RAW_Data: 100 -200\r\nRAW_Data: 300 -400\r\n"
+sent: 100 -200 300 -400
+
+[no end of the last line]
+rest_of_the_file: "RAW_Data: 100 -200"
+sent: 100 -200
+
+[no pulses]
+rest_of_the_file: ""
+sent: 
+
+[3000 pulses in one line]
+rest_of_the_file: 3000 pulses of 100, -101, 102 and so on
+sends_all: false
