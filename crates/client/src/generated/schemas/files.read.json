@@ -1,0 +1,68 @@
+{
+  "name": "files.read",
+  "description": "Reads a file, or a part of it.",
+  "effect": "READS",
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "Such as \"/ext/infrared/tv.ir\"."
+      },
+      "skip": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many bytes to leave out, to read the rest of a long file."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string",
+        "maxLength": 32768,
+        "description": "What it says, when it is text. Empty when it is not."
+      },
+      "data": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 43692,
+        "description": "What it has, when it is not text."
+      },
+      "is_text": {
+        "type": "boolean"
+      },
+      "size": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many bytes the whole file has."
+      },
+      "has_more": {
+        "type": "boolean",
+        "description": "There is more after this part. Read it with a `skip` of `next`."
+      },
+      "next": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "text",
+      "data",
+      "is_text",
+      "size",
+      "has_more",
+      "next"
+    ]
+  }
+}
