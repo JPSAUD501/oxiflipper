@@ -23,6 +23,8 @@ pub enum Area {
     Update,
     FactoryReset,
     Storage,
+    /// What goes on by itself over many files, as a job: finding, copying, unpacking and the trash.
+    Files,
     /// Deleting all of the card at once.
     Format,
     /// The copy of what is in the internal memory.
@@ -168,7 +170,7 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::FileDelete(_)
         | Request::TrashList(_)
         | Request::TrashRestore(_)
-        | Request::TrashEmpty(_) => Area::Storage,
+        | Request::TrashEmpty(_) => Area::Files,
     };
     let operation = request.operation()?;
     Some(means(area, operation.effect(), operation.name(), request.target()))

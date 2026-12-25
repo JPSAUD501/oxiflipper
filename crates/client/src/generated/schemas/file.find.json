@@ -3,6 +3,7 @@
   "description": "Looks for files and folders by a part of their name. Upper and lower case are the same, and so is a letter with an accent and without it.",
   "effect": "READS",
   "longestMs": 120000,
+  "isPlanned": true,
   "tool": "files_read",
   "inputSchema": {
     "type": "object",

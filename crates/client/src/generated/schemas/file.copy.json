@@ -3,6 +3,7 @@
   "description": "Copies a file, or a folder with all that is in it. When it stops halfway, nothing of the copy is left.",
   "effect": "CHANGES",
   "longestMs": 1800000,
+  "isPlanned": true,
   "tool": "files_write",
   "inputSchema": {
     "type": "object",

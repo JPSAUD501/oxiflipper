@@ -3,6 +3,7 @@
   "description": "Takes the files out of a .tar archive.",
   "effect": "CHANGES",
   "longestMs": 1800000,
+  "isPlanned": true,
   "tool": "files_write",
   "inputSchema": {
     "type": "object",

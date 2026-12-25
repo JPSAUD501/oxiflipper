@@ -1060,7 +1060,7 @@ impl<const SESSIONS: usize> State<SESSIONS> {
                 session.writing.take_if(|_| !main.has_next);
                 return Ok(Heard::Done);
             }
-            Some(_) if matches!(meaning.area, Area::Storage | Area::Backup) => {
+            Some(_) if matches!(meaning.area, Area::Storage | Area::Files | Area::Backup) => {
                 self.interrupt_file(index)?;
                 return Ok(Heard::Again);
             }

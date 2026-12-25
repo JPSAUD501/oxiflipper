@@ -3,6 +3,7 @@
   "description": "Puts a file or a folder in another place, or gives it another name. The mark of a favorite goes with it.",
   "effect": "CHANGES",
   "longestMs": 600000,
+  "isPlanned": true,
   "tool": "files_write",
   "inputSchema": {
     "type": "object",

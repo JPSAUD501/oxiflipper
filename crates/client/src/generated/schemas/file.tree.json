@@ -3,6 +3,7 @@
   "description": "Lists a folder with all that is in it, however deep.",
   "effect": "READS",
   "longestMs": 120000,
+  "isPlanned": true,
   "tool": "files_read",
   "inputSchema": {
     "type": "object",

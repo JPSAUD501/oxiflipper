@@ -3,6 +3,7 @@
   "description": "Deletes one thing in the trash for good, or all of them.",
   "effect": "REPLACES",
   "longestMs": 1800000,
+  "isPlanned": true,
   "tool": "files_replace",
   "inputSchema": {
     "type": "object",

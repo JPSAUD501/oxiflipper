@@ -3,6 +3,7 @@
   "description": "Deletes a file, or a folder with all that is in it. It goes to the trash, from where \"trash.restore\" brings it back. Say `for_good` only when the person wants it gone.",
   "effect": "REPLACES",
   "longestMs": 600000,
+  "isPlanned": true,
   "tool": "files_replace",
   "inputSchema": {
     "type": "object",

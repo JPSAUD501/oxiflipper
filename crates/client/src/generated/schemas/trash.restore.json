@@ -3,6 +3,7 @@
   "description": "Puts something from the trash back where it was. When its name is taken there by now, it gets a number.",
   "effect": "CHANGES",
   "longestMs": 60000,
+  "isPlanned": true,
   "tool": "files_write",
   "inputSchema": {
     "type": "object",

@@ -32,7 +32,7 @@ message FileRows {
 // Looks for files and folders by a part of their name. Upper and lower case are the same, and so is a letter with an accent
 // and without it.
 message FileFind {
-  option (operation) = {effect: READS, is_job: true, longest_ms: 120000, tool: FILES_READ};
+  option (operation) = {effect: READS, is_job: true, longest_ms: 120000, tool: FILES_READ, is_planned: true};
   string text = 1 [(size) = {bytes: 64, is_required: true}];
   // It looks in this folder and in all that are in it. Without one, on the whole card.
   string folder = 2 [(size) = {bytes: 255}];
@@ -41,7 +41,7 @@ message FileFind {
 
 // Lists a folder with all that is in it, however deep.
 message FileTree {
-  option (operation) = {effect: READS, is_job: true, longest_ms: 120000, tool: FILES_READ};
+  option (operation) = {effect: READS, is_job: true, longest_ms: 120000, tool: FILES_READ, is_planned: true};
   string folder = 1 [(size) = {bytes: 255, is_target: true}];
   // 1 is what is right in it. 0 has no end.
   uint32 depth = 2;
@@ -50,7 +50,7 @@ message FileTree {
 
 // Copies a file, or a folder with all that is in it. When it stops halfway, nothing of the copy is left.
 message FileCopy {
-  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 1800000, tool: FILES_WRITE};
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 1800000, tool: FILES_WRITE, is_planned: true};
   string path = 1 [(size) = {bytes: 255, is_target: true}];
   // The whole path of the copy, with its name.
   string to = 2 [(size) = {bytes: 255, is_required: true}];
@@ -64,7 +64,7 @@ message FileCopyResult {
 
 // Puts a file or a folder in another place, or gives it another name. The mark of a favorite goes with it.
 message FileMove {
-  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 600000, tool: FILES_WRITE};
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 600000, tool: FILES_WRITE, is_planned: true};
   string path = 1 [(size) = {bytes: 255, is_target: true}];
   // The whole path that it gets, with its name.
   string to = 2 [(size) = {bytes: 255, is_required: true}];
@@ -82,7 +82,7 @@ message FileMoveResult {
 
 // Takes the files out of a .tar archive.
 message FileUnpack {
-  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 1800000, tool: FILES_WRITE};
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 1800000, tool: FILES_WRITE, is_planned: true};
   string path = 1 [(size) = {bytes: 255, is_target: true}];
   // The folder for them, which must not be there yet.
   string to = 2 [(size) = {bytes: 255, is_required: true}];
@@ -95,7 +95,7 @@ message FileUnpackResult {
 // Deletes a file, or a folder with all that is in it. It goes to the trash, from where "trash.restore" brings it back. Say
 // `for_good` only when the person wants it gone.
 message FileDelete {
-  option (operation) = {effect: REPLACES, is_job: true, longest_ms: 600000, tool: FILES_REPLACE};
+  option (operation) = {effect: REPLACES, is_job: true, longest_ms: 600000, tool: FILES_REPLACE, is_planned: true};
   string path = 1 [(size) = {bytes: 255, is_target: true}];
   // It does not go to the trash, and there is no way back. Without this, something that is too large for the trash is
   // answered with UNSUPPORTED.
@@ -110,13 +110,13 @@ message FileDeleteResult {
 // Lists what is in the trash, the last thing first. A row has the number for "trash.restore", when it was deleted, its size in
 // bytes or "?", and the path that it had.
 message TrashList {
-  option (operation) = {effect: READS, is_job: true, longest_ms: 60000, tool: FILES_READ};
+  option (operation) = {effect: READS, is_job: true, longest_ms: 60000, tool: FILES_READ, is_planned: true};
   uint32 from = 1;
 }
 
 // Puts something from the trash back where it was. When its name is taken there by now, it gets a number.
 message TrashRestore {
-  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 60000, tool: FILES_WRITE};
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 60000, tool: FILES_WRITE, is_planned: true};
   uint32 id = 1 [(size) = {is_required: true}];
 }
 
@@ -127,7 +127,7 @@ message TrashRestoreResult {
 
 // Deletes one thing in the trash for good, or all of them.
 message TrashEmpty {
-  option (operation) = {effect: REPLACES, is_job: true, longest_ms: 1800000, tool: FILES_REPLACE};
+  option (operation) = {effect: REPLACES, is_job: true, longest_ms: 1800000, tool: FILES_REPLACE, is_planned: true};
   // 0 is all of them.
   uint32 id = 1;
 }
