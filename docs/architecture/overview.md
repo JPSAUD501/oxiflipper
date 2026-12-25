@@ -7,8 +7,15 @@ flowchart LR
     ui["crates/ui<br>screens, languages"]
     gallery["crates/gallery<br>the pieces at work"]
     sim["crates/simulator<br>draws the pictures"]
+    parts["crates/parts<br>what to write to each chip on the board"]
+    link["crates/link<br>who acts from outside"]
+    protocol["crates/protocol<br>what they say"]
+    client["crates/client<br>the same, on a computer"]
+    gen["crates/protocol-gen<br>makes the types of both"]
+    protocols["protocols/*<br>one crate per family"]
+    signal["crates/signal<br>pulses, encoders, decoders"]
+    files["crates/files<br>the text format of the files"]
     storage["crates/storage<br>the SD card and its files"]
-    later["one crate per protocol family<br>or file format, as they come"]
   end
   fw["firmware<br>the chip and its peripherals"]
   ui --> design
@@ -16,11 +23,19 @@ flowchart LR
   sim --> ui
   sim --> gallery
   fw --> ui
+  fw --> parts
+  parts --> design
+  fw --> link
+  link --> protocol
+  gen -.-> protocol
+  gen -.-> client
+  fw --> protocols
+  protocols --> signal
+  protocols --> files
   fw -. to come .-> storage
-  fw --> later
 ```
 
-The arrows point at what a crate depends on. Nothing depends on `firmware`.
+The arrows point at what a crate depends on, and the dotted ones at what is generated. Nothing depends on `firmware`, which does not use `crates/link` yet.
 
 ## One boundary: hardware or not
 
@@ -32,6 +47,12 @@ This is what makes the project testable. A protocol is checked against captures 
 
 **Embassy, with no operating system.** Each task is an `async` function, and waiting for a key, a timer or a transfer lets the others run. Upstream gives each task a thread with a stack of its own, which is where much of its RAM goes. The price is that a task that never waits holds up the rest. So timing that cannot slip, such as the edges of a signal, belongs to a timer, a DMA channel or an interrupt.
 
+**Our tasks run inside an interrupt.** It is the lowest one, so every driver can cut in while a picture is drawn. Below it, where `main` ends up, there is nothing yet: that is where an app will run. An app that never waits then cannot keep the device from answering Back, and nobody has to count its instructions for that. Upstream gets the same from the priorities of its threads.
+
+**One owner for each peripheral.** `Board::take` takes the chip apart once and hands each driver what is its own. What several radios need goes to the bench, and a driver borrows from it only the parts that it names ([Hardware](hardware.md#who-takes-turns)). Two radios fighting over a timer is a mistake that does not compile, and a radio beside a GPS on the header is not. A pin that sends when it is high goes back to rest by itself.
+
+**One revision of Embassy's repository.** All its crates come from the same commit, named in [`Cargo.toml`](../../Cargo.toml), and change together. Bluetooth needs `embassy-stm32-wpan`, which has only an empty release on crates.io (**Verified**, December 2026), and it does not work with the released versions of the others. The price is a first download of several hundred megabytes, and that whoever moves the revision reads what changed. Release versions come back when there is one of each. What keeps the time is ours and not Embassy's, for [what that one does wrong on this chip](hardware.md#lptim1-keeps-the-time). It costs less to avoid in about 130 lines than in a fork of the whole repository. When Embassy does it right, ours goes.
+
 **One state, drawn whole.** What the person is looking at is one value. A key or the time changes it, and it is drawn as a full frame. A frame is 1 KB, so there is nothing to gain from tracking what changed, and a screen cannot be left half drawn.
 
 **One shell around every screen.** [`Shell`](../../crates/ui/src/shell.rs) has the keys, the time, the quick panel, the lock and the signals. A screen says what it is like: whether it is at work or asks something, and when it goes on by itself. What a radio, a cable or a mod brings comes in by one door, `Shell::happened`. The shell does the rest: Back stops the work before it leaves, a held one does so before the panel opens, no key lands on a screen it was not meant for, nothing starts behind the lock, and the light ends with what it says. Whoever sends, whether by radio, to a reader or to a computer, only goes by `Shell::may_send`. An action that says it sends, `Action::sends`, has to start it, done by the person on the picture that shows it, and not a screen, an event or the answer to something else, and it is over as soon as anything covers the screen that sends, something else takes its place there, or the key is up when it was to be held. A key of a remote is one command, and `Shell::command` gives it once: only for a key that the picture shows, and never for an event. Whoever sends asks after every key and tick, because the next one takes it back. So who writes a screen does not have to remember any of it, and cannot forget. The gallery runs in the same shell.
@@ -42,7 +63,11 @@ This is what makes the project testable. A protocol is checked against captures 
 
 **Not all of our own code lives in flash.** Upstream fills the 860 KB that the radio stack leaves, and already keeps more than half a megabyte of its own code on the SD card (**Read** in its release `mntm-012`). We expect to have to do the same (**Assumed**: the size of our own code is not measured yet). So an area that is not needed to start the device, to use it without a card or to recover it can be built as a module that is loaded from the card. A module is ours, comes from the same commit as the firmware, and is refused when it does not. A table that can live on the card is not compiled in without need. How modules are loaded is still to be proven, so nothing may count on it yet. What it asks of the code today is that each area has a narrow door.
 
+**A protocol never waits.** It is given pulses, or pieces of a file, and gives back what it found, so the same code runs against a capture and against a radio. Waiting for a card or a timer is up to whoever has it. Nothing has to fit in memory as a whole: a signal is sent a piece at a time from a `Source`, and a line of a file can be longer than the room there is for it.
+
 **Files stay compatible.** The formats are described in upstream's `documentation/file_formats`. They are part of our contract with the person.
+
+**A save copies what it does not change.** A new file is made of ranges of the old one, byte by byte, and of the lines that are new. So a comment, and a field that only another firmware knows, are still there after a change here. Upstream writes some files again from what it understood of them, and loses the rest.
 
 **The file system is our own.** Every key can stop what is going on, and in `async` code that means dropping a call wherever it waits. We ran the crates that write files without a heap on images of cards, cut the power before each write, and dropped the call at each wait where the crate has any (December 2026). With `deluge-embedded-fatfs`, `exfat-slim` and `sdmmc-async`, a dropped call could lose a file, or leave it under no name or cut short, and with `sdmmc-async` one could lose the whole card. `hadris-fat` recovers from a dropped call on FAT, but not from a power cut in a rename, and it cannot write exFAT without a heap, which is what cards over 32 GB come with. `file_allocation_table` has no `async`, no exFAT, and leaves two names after the same cut. So [`crates/storage`](../../crates/storage) makes one promise for FAT12, FAT16, FAT32 and exFAT: dropping any call at any point leaves the card as if the call was done or was never made.
 
@@ -60,11 +85,13 @@ These limits are known:
 - If the card goes to another device right after a cut, before we mount it again, a file that was being renamed, moved or put in the place of another can show under both names. Whoever deletes one of them there also takes the bytes of the other, and a mount cannot undo that.
 - On exFAT, the entry of a file can lie across two blocks. If a change to it is cut between them and the card goes to another device before we mount it, FatFs cannot list that folder, and `fsck.exfat -y` deletes the file, with what it had before too. A mount of ours that comes first repairs it. FatFs leaves the same when its own write is cut there (**Verified** on a computer).
 - If a block of a folder can still be read but takes no write again, and a rename was cut there, every mount tries to complete it, and every change after that gives `Damaged`. From then on the card can only be read. To give up instead would leave two names for the same bytes, and nobody would know that deleting one takes the other.
-- On FAT12, a card that is nearly full can say so for a file or a folder that cannot grow into the few clusters that are left. A new file or a `Save` still takes them. For the same reason a file that was cut shorter can keep more clusters than it needs, until it grows again.
+- On FAT12, a file or a folder can be told that the card is full while there is still room, when its last cluster is one of the few whose number lies across two blocks and none of the clusters that fit is free. On cards of 1 and 2 MB this happened with up to 14% free. A new file or a `Save` still takes that room. For the same reason a file that was cut shorter can keep more clusters than it needs, until it grows again.
 - Writing over the middle of a file is only whole for each block of 512 bytes, so a file that must never be half new is replaced with a `Save`.
 - A file whose size or first cluster cannot be true is refused as damaged, and deleting it frees nothing. A wrong size on exFAT that still fits on the card cannot be told from a right one, so deleting that file can free clusters of another.
 - Upstream cannot read the root of an exFAT card once it has more files than fit in one cluster (**Verified** with its code on a computer). Ours can make such a root. It does read other folders that we made longer than that.
 
-**The radio stack stays as it is.** It is a closed binary from ST that already comes on the device. We talk to it and never replace it. The Embassy crate for it, `embassy-stm32-wpan`, has only an empty release on crates.io (**Verified**, December 2026), so Bluetooth will mean pinning a revision of Embassy's repository.
+**Numbers in a file are read strictly.** Upstream takes the `38000` of `38000Hz`, ignores values that are left over, and reads any word that is not `true` as `false`. Here each of these is an error with its line, because a signal that is sent wrong is worse than one that is not sent. What is between two values is space, a comma, or a comma and then space, because Momentum has recordings with commas and reads them. Two commas with no value between them are an error. A `nan` in a number with a point is no value, and not an error: Momentum writes it when it does not know the number.
 
-**An agent is a person's hands, not a guest.** Once a person pairs an agent on the device, it can do what the person can, without a question each time. A question that comes every time gets a yes without being read, and stops the work that the agent was asked to do alone. What protects the person is the pairing itself, which happens on the device, a display that says who is acting, and Back, which stops it. The rules of `Shell::may_send` above are for keys pressed on the device. A paired agent needs a way of its own through the shell, which does not exist yet.
+**The radio stack stays as it is.** It is a closed binary from ST that already comes on the device. We talk to it and never replace it.
+
+**An agent is a person's hands, not a guest.** Once a person pairs an agent on the device, it can do what the person can, without a question each time. A question that comes every time gets a yes without being read, and stops the work that the agent was asked to do alone. What protects the person is the pairing itself, which happens on the device, a display that says who is acting, and Back, which stops it. The rules of `Shell::may_send` above are for keys pressed on the device. A paired agent needs a way of its own through the shell, which does not exist yet. [Agents](agents.md) has the protocol, the pairing and what the shell has to offer.

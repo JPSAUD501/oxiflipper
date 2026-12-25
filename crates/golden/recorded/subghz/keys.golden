@@ -1,0 +1,130 @@
+# The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.
+# Made by tools/oracle. Do not edit: `make -C tools/oracle record`.
+
+[Test_Simple]
+learning: 1
+key: 1A2B3C4D5E6F7081
+
+[Test_Normal]
+learning: 2
+key: 2B3C4D5E6F708192
+
+[Test_Secure]
+learning: 3
+key: 3C4D5E6F708192A3
+
+[Test_Xor]
+learning: 4
+key: 4D5E6F708192A3B4
+
+[Test_Faac]
+learning: 5
+key: 5E6F708192A3B4C5
+
+[Test_Serial_1]
+learning: 6
+key: 6F708192A3B4C5D6
+
+[Test_Serial_2]
+learning: 7
+key: 708192A3B4C5D6E7
+
+[Test_Serial_3]
+learning: 8
+key: 8192A3B4C5D6E7F8
+
+[Test_Any]
+learning: 0
+key: 92A3B4C5D6E7F809
+
+[BFT]
+learning: 3
+key: A3B4C5D6E7F8091A
+
+[Aprimatic]
+learning: 1
+key: B4C5D6E7F8091A2B
+
+[Dea_Mio]
+learning: 1
+key: C5D6E7F8091A2B3C
+
+[Centurion]
+learning: 2
+key: D6E7F8091A2B3C4D
+
+[Monarch]
+learning: 2
+key: E7F8091A2B3C4D5E
+
+[NICE_Smilo]
+learning: 1
+key: F8091A2B3C4D5E6F
+
+[DTM_Neo]
+learning: 1
+key: 091A2B3C4D5E6F70
+
+[Beninca]
+learning: 1
+key: 8A9BACBDCEDFE0F1
+
+[Kingates_Stylo4k]
+learning: 1
+key: 9BACBDCEDFE0F102
+
+[NICE_MHOUSE]
+learning: 1
+key: ACBDCEDFE0F10213
+
+[JCM_Tech]
+learning: 1
+key: BDCEDFE0F1021324
+
+[Novoferm]
+learning: 1
+key: CEDFE0F102132435
+
+[EcoStar]
+learning: 1
+key: DFE0F10213243546
+
+[FAAC_RC,XT]
+learning: 2
+key: E0F1021324354657
+
+[Mutanco_Mutancode]
+learning: 2
+key: F102132435465768
+
+[Came_Space]
+learning: 1
+key: 0213243546576879
+
+[Genius_Bravo]
+learning: 2
+key: 132435465768798A
+
+[GSN]
+learning: 2
+key: 2435465768798A9B
+
+[Rosh]
+learning: 1
+key: 35465768798A9BAC
+
+[Rossi]
+learning: 1
+key: 465768798A9BACBD
+
+[Pecinin]
+learning: 1
+key: 5768798A9BACBDCE
+
+[Steelmate]
+learning: 2
+key: 68798A9BACBDCEDF
+
+[Merlin]
+learning: 4
+key: 798A9BACBDCEDFE0

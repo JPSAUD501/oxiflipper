@@ -1,0 +1,17 @@
+[package]
+name = "oxiflipper-protocol-gen"
+description = "Makes the types of the protocol, for the device and for a computer, out of its definitions"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+prost-build = "0.14.6"
+prost-reflect = "0.16.5"
+protox = "0.10.0"
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[lints]
+workspace = true

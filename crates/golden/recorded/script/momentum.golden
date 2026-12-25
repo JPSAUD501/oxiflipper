@@ -1,0 +1,20 @@
+# What mJS does with crates/script/tests/scripts, as Momentum mntm-012 (e1784e7) has it.
+# Made by tools/mjs. Do not edit: its README says how to record it again.
+
+[array_buf_test.js]
+output: "len = 10 \nslice len = 4 \n2 \n3 \n4 \n5 \n= undefined\n"
+
+[console.js]
+output: "print 1 \n[log] log 2 \n[warn] warn 3 \n[error] error 4 \n[debug] debug 5 \n= undefined\n"
+
+[delay.js]
+output: "start \n1 \n2 \n3 \nend \n= undefined\n"
+
+[load.js]
+output: "15 \n= undefined\n"
+
+[load_api.js]
+output: "= {\"add\": function}\n"
+
+[stringutils.js]
+output: "Length of text: 13 \nWorld \n7 \nText in upper case: HELLO, WORLD! \nText in lower case: hello, world! \n= undefined\n"

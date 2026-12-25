@@ -1,0 +1,40 @@
+{
+  "name": "screen.image",
+  "description": "Reads the picture itself.",
+  "effect": "READS",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "revision": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "turn": {
+        "type": "string",
+        "enum": [
+          "LANDSCAPE",
+          "LANDSCAPE_FLIPPED",
+          "PORTRAIT",
+          "PORTRAIT_FLIPPED"
+        ]
+      },
+      "picture": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 1368,
+        "description": "128 by 64, one bit for each dot, in the order of the display: eight bands of 128 columns, with the top dot of each band in the lowest bit."
+      }
+    },
+    "required": [
+      "revision",
+      "turn",
+      "picture"
+    ]
+  }
+}

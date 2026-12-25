@@ -12,11 +12,13 @@ The goal is that a person who uses Momentum can move to Oxiflipper and miss noth
 
 The first four can be proven on a computer, and an area where they hold is **built**. Only the fifth makes it **done**. The first run on a device waits until all that a computer can prove is proven, so until then no area is called done.
 
+**Every function, feature and option** is a line in [the ledger](parity/README.md), with its place in upstream, who answers for it here, and how we know that it works. The first two of the five are read there: an area is built when none of its lines is open. The ledger also has what a person never sees but someone counts on, such as the messages of the phone apps and the functions that apps call, and says for each kind what closing it takes. A line that turns out to be missing is added before the work that it asks for.
+
 An area may land in parts. Each protocol goes in by itself, starting with the ones people meet every day.
 
 ## Areas
 
-The paths are in upstream, under `applications/` and `lib/`.
+The paths are in upstream, under `applications/` and `lib/`. The pages of the ledger follow this list and cut some areas finer: settings, the keyboard and mouse remote, FindMy and the debug tools have pages of their own.
 
 | Area | What it covers | Where to look | Where we can do better |
 | --- | --- | --- | --- |
@@ -33,7 +35,7 @@ The paths are in upstream, under `applications/` and `lib/`.
 | Sub-GHz | Read, save, send, raw, add by hand, frequency analyzer | `main/subghz`, `lib/subghz` | Recognize the remote first and leave radio details for later |
 | NFC | Read, write, emulate, keys, card parsers | `main/nfc`, `lib/nfc` | Show the progress of a long read, and what is missing |
 | U2F | Security key over USB | `main/u2f` | Say which site is asking |
-| Scripts | JavaScript | `system/js_app` | An error that says which line, and what to do about it |
+| Scripts | JavaScript | `system/js_app` | An error that says which line, and a script that can be stopped at any time |
 | Apps | Every one that ships with upstream, from the clock to the games | `external` | They look and behave like the rest of the device |
 | Look | Themes, asset packs, animations, menu styles | `lib/momentum`, `main/momentum_app` | A default so good that few people change it |
 | Agents | Not in upstream: a person's assistant sees and does what the person can | | All of it is ours to make |
