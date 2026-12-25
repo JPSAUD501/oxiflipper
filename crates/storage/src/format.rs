@@ -187,7 +187,8 @@ impl<B: Blocks> Storage<B> {
     /// Deletes everything on the card, and makes it ready for files. The serial is any number that another card is
     /// not likely to have.
     ///
-    /// When this is dropped, or the power goes, the card is either ready or has no file system at all.
+    /// When this is dropped, or the power goes, the card is either ready or has no file system at all. After any error
+    /// no card is mounted. With [`Error::BadName`], which is about the label, nothing on it has changed.
     pub async fn format(&mut self, label: &str, serial: u32, progress: Progress<'_>) -> Result<System, Error> {
         self.forget_card();
         self.card.start().await?;

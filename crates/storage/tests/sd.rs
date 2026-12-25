@@ -13,7 +13,7 @@ use std::{
 };
 
 use oxiflipper_storage::{
-    BLOCK, Block, Blocks, Fault, Storage,
+    BLOCK, Block, Blocks, Error, Fault, Storage,
     sd::{Card, Line, Pace, Slot},
 };
 
@@ -40,6 +40,8 @@ enum Now {
         is_many: bool,
         bytes: Option<Vec<u8>>,
     },
+    /// A block of a long write was wrong. It takes no more of them, and only a command ends this.
+    Failed,
 }
 
 /// What is wrong with the card in a test.
@@ -58,7 +60,6 @@ struct Fake {
     kind: Kind,
     blocks: BTreeMap<u32, Block>,
     count: u32,
-    serial: u8,
     now: Now,
     is_idle: bool,
     is_started: bool,
@@ -102,7 +103,6 @@ impl Fake {
             kind,
             blocks: BTreeMap::new(),
             count: 0x4000,
-            serial: 7,
             now: Now::Waiting,
             is_idle: false,
             is_started: false,
@@ -177,16 +177,15 @@ impl Fake {
                     block[100] ^= 4;
                 }
                 let is_right = crc(16, 0x1021, &block) == 0;
-                self.now = if is_many {
-                    Now::Writing { at: at + u32::from(is_right), is_many, bytes: None }
-                } else {
-                    Now::Waiting
-                };
+                self.now = if is_many { Now::Failed } else { Now::Waiting };
                 if !is_right {
                     self.answer.push_back(0xeb);
                 } else if self.faults.refuses == Some(at) || at >= self.count {
                     self.answer.push_back(0xed);
                 } else {
+                    if is_many {
+                        self.now = Now::Writing { at: at + 1, is_many, bytes: None };
+                    }
                     self.blocks.insert(at, block[..BLOCK].try_into().unwrap());
                     self.answer.push_back(0xe5);
                     self.busy = 40;
@@ -244,10 +243,14 @@ impl Fake {
             self.answer.clear();
             return;
         }
+        if matches!(self.now, Now::Failed) && !matches!(index, 0 | 12) {
+            self.answer.push_back(4);
+            return;
+        }
         let at = if self.kind == Kind::Large { value } else { value / BLOCK as u32 };
         let mut more = vec![];
         let mut state = u8::from(self.is_idle);
-        let was_reading = matches!(self.now, Now::Reading { .. });
+        let was_busy = !matches!(self.now, Now::Waiting);
         self.now = Now::Waiting;
         match index {
             0 => {
@@ -286,27 +289,10 @@ impl Fake {
             }
             10 => {
                 self.answer.push_back(state);
-                self.offer_bytes(&[
-                    3,
-                    b'S',
-                    b'D',
-                    b'S',
-                    b'C',
-                    b'3',
-                    b'2',
-                    b'G',
-                    0x80,
-                    0,
-                    0,
-                    0,
-                    self.serial,
-                    1,
-                    0xa3,
-                    1,
-                ]);
+                self.offer_bytes(&[3, b'S', b'D', b'S', b'C', b'3', b'2', b'G', 0x80, 0, 0, 0, 7, 1, 0xa3, 1]);
                 return;
             }
-            12 if was_reading => self.busy = self.stops_for,
+            12 if was_busy => self.busy = self.stops_for,
             13 => more.push(0),
             16 if self.kind != Kind::Large => assert_eq!(value, 512),
             17 | 18 => {
@@ -547,18 +533,43 @@ fn an_empty_slot_and_a_card_that_is_pulled_out() {
     }
 }
 
+/// Someone can be quick: the card is back before anyone asked for it. What was known of its files is then old, also
+/// when it is the same card.
 #[test]
-fn another_card_is_not_taken_for_the_same() {
-    for serial in [7, 8] {
-        let (socket, mut card) = started(Kind::Large);
-        run(card.write(0, &blocks(5, 1))).unwrap();
-        // It lost its power for a moment, or someone was quick.
-        let mut other = Fake::new(Kind::Large);
-        other.serial = serial;
-        *socket.0.borrow_mut() = other;
-        let expected = if serial == 7 { Ok(()) } else { Err(Fault::Gone) };
-        assert_eq!(run(card.write(1, &blocks(5, 1))), expected);
-        assert_eq!(socket.0.borrow().blocks.is_empty(), serial == 8);
+fn a_card_that_comes_back_is_mounted_again() {
+    let (socket, card) = started(Kind::Large);
+    let mut files = Storage::new(card);
+    run(files.format("", 1, &mut |_| {})).unwrap();
+    run(files.create("ours")).unwrap();
+    let mut elsewhere = Storage::new(Card::new(socket.clone()));
+    run(elsewhere.mount()).unwrap();
+    run(elsewhere.create("theirs")).unwrap();
+    run(elsewhere.unmount()).unwrap();
+    run(socket.clone().power_cycle());
+    assert_eq!(run(files.create("later")).err(), Some(Error::Gone));
+    run(files.mount()).unwrap();
+    run(files.create("later")).unwrap();
+    for path in ["ours", "theirs", "later"] {
+        assert!(run(files.stat(path)).is_ok(), "{path}");
+    }
+}
+
+/// A block of zeros that is still on its way looks like a card that is busy.
+#[test]
+fn a_dropped_read_of_zeros_is_not_waited_for() {
+    for count in [1, 5] {
+        let mut waits = vec![];
+        for polls in 1.. {
+            let (socket, mut card) = started(Kind::Large);
+            socket.0.borrow_mut().remembers = true;
+            if run_for(polls, card.read(20, &mut vec![[1; BLOCK]; count])).is_some() {
+                break;
+            }
+            run(card.read(20, &mut [[1; BLOCK]])).unwrap();
+            waits.push(socket.0.borrow().shared);
+        }
+        // Only in the command that stops it can nobody tell.
+        assert!(waits.iter().filter(|&&waits| waits > 0).count() <= 1, "{count} blocks: {waits:?}");
     }
 }
 

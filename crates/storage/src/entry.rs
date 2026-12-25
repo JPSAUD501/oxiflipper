@@ -153,17 +153,21 @@ impl Found {
     pub fn modified(&self) -> Stamp {
         Stamp::unpacked(if self.is_exfat { long(&self.head, 12) } else { long(&self.head, 22) })
     }
+}
 
-    /// What tells it from another one that later has its place.
-    pub fn mark(&self) -> [u8; 16] {
-        if self.is_exfat {
-            // The length and sum of the name, and when it was made.
-            core::array::from_fn(|n| if n < 4 { self.stream[2 + n] } else { self.head[8 + n % 4] })
-        } else {
-            // The same: the letters come first, and when it was made is from the 13th byte on.
-            core::array::from_fn(|n| self.head[if n < 11 { n } else { n + 2 }])
-        }
-    }
+/// What an entry has for as long as the file keeps its name: the name itself, and when it was made. The rest becomes
+/// zeros.
+pub(crate) fn lasting(mut entry: Raw, is_exfat: bool) -> Raw {
+    // A bit for each byte that stays.
+    let stays: u32 = match entry[0] {
+        FILE if is_exfat => 0x0010_0f03,
+        // The length of the name, and its sum.
+        STREAM if is_exfat => 0x39,
+        _ if is_exfat || entry[11] & 0x3f == LONG_NAME => u32::MAX,
+        _ => 0x0003_f7ff,
+    };
+    entry.iter_mut().enumerate().filter(|(at, _)| stays >> at & 1 == 0).for_each(|(_, byte)| *byte = 0);
+    entry
 }
 
 /// The sum that ties the entries of a long name to the short one.

@@ -93,10 +93,10 @@ struct Started {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Unfinished {
     Read,
+    /// It was told to stop a long read, and can be busy with that.
+    Stop,
     Write,
     WriteMany,
-    /// It does not answer as it should, and has to start again.
-    Everything,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -288,7 +288,6 @@ impl<S: Slot> Card<S> {
         if !self.go_idle(2).await {
             // It may still be in the middle of what it did before the device started over.
             self.clear(Pace::Slow, Unfinished::WriteMany).await?;
-            self.clear(Pace::Slow, Unfinished::Read).await?;
             if !self.go_idle(8).await {
                 return Err(Trouble::Silent);
             }
@@ -376,7 +375,10 @@ impl<S: Slot> Card<S> {
     /// Leads the card out of whatever it is in the middle of.
     async fn clear(&mut self, pace: Pace, unfinished: Unfinished) -> Result<(), Trouble> {
         let line = &mut self.slot.select(pace).await;
-        until_ready(line).await?;
+        // In the middle of a read it is not busy, and zeros are what it reads.
+        if unfinished != Unfinished::Read {
+            until_ready(line).await?;
+        }
         // The rest of the block that was on its way. The card counts it, sees that the sum is wrong, and drops it.
         for _ in 0..9 {
             line.write(&ONES).await?;
@@ -389,11 +391,10 @@ impl<S: Slot> Card<S> {
             }
             line.write(&[0, 0, 0xff, 0xff]).await?;
         }
-        match unfinished {
-            Unfinished::WriteMany => line.write(&[NO_MORE, 0xff]).await?,
-            // When it was not reading, it says so, and that is fine.
-            Unfinished::Read => _ = command(line, STOP, 0).await,
-            _ => {}
+        if unfinished != Unfinished::Write {
+            // After a block with a wrong sum, a long write ends with this too, and not with the mark that it has for
+            // its end (7.3.3.1). When there is nothing to stop, the card says so, and that is fine.
+            _ = command(line, STOP, 0).await;
         }
         until_ready(line).await
     }
@@ -411,26 +412,17 @@ impl<S: Slot> Card<S> {
     async fn ready(&mut self) -> Result<Started, Fault> {
         let started = self.started.ok_or(Fault::Gone)?;
         let Some(unfinished) = self.unfinished else { return Ok(started) };
-        if unfinished != Unfinished::Everything {
-            let cleared = self.clear(Pace::Fast, unfinished).await.is_ok();
-            // The first answer can be about what was cut short.
-            let answers = cleared && (self.status().await.is_ok() || self.status().await.is_ok());
-            if answers {
-                self.unfinished = None;
-                return Ok(started);
-            }
-            self.unfinished = Some(Unfinished::Everything);
-        }
-        let again = self.begin().await;
+        let cleared = self.clear(Pace::Fast, unfinished).await.is_ok();
+        // The first answer can be about what was cut short.
+        let answers = cleared && (self.status().await.is_ok() || self.status().await.is_ok());
         self.unfinished = None;
-        // Another card in the same slot is not the one that the files are on.
-        match again {
-            Ok(again) if again.identity == started.identity => Ok(again),
-            _ => {
-                self.started = None;
-                Err(Fault::Gone)
-            }
+        if answers {
+            return Ok(started);
         }
+        // Only a card that lost its power has to start again. It may be another one, or have been in another device,
+        // so what we know of its files no longer counts, and starting it is for who mounts it.
+        self.started = None;
+        Err(Fault::Gone)
     }
 
     /// Reads as many blocks as go well, and counts them.
@@ -444,6 +436,7 @@ impl<S: Slot> Card<S> {
             *done += 1;
         }
         if is_many {
+            self.unfinished = Some(Unfinished::Stop);
             // Past the last block of a card some complain here, and what was read is still right.
             command(line, STOP, 0).await?;
             until_ready(line).await?;
@@ -473,20 +466,6 @@ impl<S: Slot> Card<S> {
         self.status().await.inspect_err(|_| *done = start)
     }
 
-    /// Whether to try again after some trouble.
-    fn bear(&mut self, trouble: Trouble, tries: &mut u32) -> Result<(), Fault> {
-        *tries += 1;
-        match trouble {
-            Trouble::Damaged => Err(Fault::Damaged),
-            _ if *tries == TRIES => Err(Fault::Damaged),
-            Trouble::Silent => {
-                self.unfinished = Some(Unfinished::Everything);
-                Ok(())
-            }
-            Trouble::Garbled => Ok(()),
-        }
-    }
-
     fn address(started: &Started, block: u32) -> u32 {
         if started.counts_blocks { block } else { block * BLOCK as u32 }
     }
@@ -498,11 +477,17 @@ impl<S: Slot> Card<S> {
             check(&started, first, from.len())?;
             let (at, start) = (Self::address(&started, first + done), done);
             if let Err(trouble) = self.write_run(at, from, start, &mut done).await {
-                self.bear(trouble, &mut tries)?;
+                bear(trouble, &mut tries)?;
             }
         }
         Ok(())
     }
+}
+
+/// Whether to try again after some trouble.
+fn bear(trouble: Trouble, tries: &mut u32) -> Result<(), Fault> {
+    *tries += 1;
+    if trouble == Trouble::Damaged || *tries == TRIES { Err(Fault::Damaged) } else { Ok(()) }
 }
 
 fn check(started: &Started, first: u32, count: u32) -> Result<(), Fault> {
@@ -529,7 +514,7 @@ impl<S: Slot> Blocks for Card<S> {
             let at = Self::address(&started, first + done);
             let rest = &mut into[done as usize..];
             if let Err(trouble) = self.read_run(at, rest, &mut done).await {
-                self.bear(trouble, &mut tries)?;
+                bear(trouble, &mut tries)?;
             }
         }
         Ok(())

@@ -34,8 +34,6 @@ pub(crate) struct Walk {
     pub index: u32,
     /// The cluster of the entry before it.
     cluster: u32,
-    /// Also gives the file of the plan, which is ours, and which nobody is to see, much less to delete.
-    shows_plan: bool,
 }
 
 /// What a look through a folder is for, besides what it finds.
@@ -119,11 +117,11 @@ impl<B: Blocks> Storage<B> {
             for number in 0..index.saturating_sub(1) / (PER_BLOCK << shape.shift) {
                 match self.after(shape, folder.chain, cluster, number).await? {
                     Some(next) => cluster = next,
-                    None => return Ok(Walk { folder, index: u32::MAX, cluster: 0, shows_plan: false }),
+                    None => return Ok(Walk { folder, index: u32::MAX, cluster: 0 }),
                 }
             }
         }
-        Ok(Walk { folder, index, cluster, shows_plan: false })
+        Ok(Walk { folder, index, cluster })
     }
 
     /// The block and the place of the next entry. `None` at the end of the folder, which can grow from there.
@@ -200,8 +198,9 @@ impl<B: Blocks> Storage<B> {
                 self.gather_fat(&mut set, index, &entry, (block, at))
             };
             if let Some(found) = found {
-                let is_plan = walk.folder.is_root && Name(&self.name[..found.letters.into()]).is(PLAN);
-                if !is_plan || walk.shows_plan {
+                // The hidden file is ours, and nobody is to see it, much less to delete it.
+                let is_ours = self.note.is_ok() && walk.folder.is_root;
+                if !is_ours || !Name(&self.name[..found.letters.into()]).is(PLAN) {
                     return Ok(Some(found));
                 }
             }
@@ -313,13 +312,6 @@ impl<B: Blocks> Storage<B> {
             letters,
             is_exfat: true,
         })
-    }
-
-    /// The hidden file of the root where a change waits.
-    pub(crate) async fn find_plan(&mut self, shape: &Shape) -> Result<Option<Found>, Error> {
-        let mut walk = self.walk(shape, Folder::root(shape), 0).await?;
-        walk.shows_plan = true;
-        self.find_with(shape, &mut walk, PLAN, None).await
     }
 
     pub(crate) async fn find(&mut self, shape: &Shape, folder: Folder, name: &str) -> Result<Option<Found>, Error> {

@@ -5,6 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::card::Image;
 
+const HIDDEN: &str = "/OXIFLIP.LOG";
+
 /// Every path of a card, with what the file has. A folder has nothing.
 pub type View = BTreeMap<String, Option<Vec<u8>>>;
 
@@ -51,6 +53,18 @@ macro_rules! check {
 }
 
 pub fn look(image: &Image) -> Result<Look, String> {
+    let mut look = look_at_all(image)?;
+    // Anything else with that name is a file like the others.
+    if let Some(Some(there)) = look.view.get(HIDDEN) {
+        check!(!there.starts_with(b"OXI1"), "a change still waits in the hidden file");
+        if there == &[0; 512] {
+            look.view.remove(HIDDEN);
+        }
+    }
+    Ok(look)
+}
+
+fn look_at_all(image: &Image) -> Result<Look, String> {
     let first = image.get(0);
     let is_boot = |block: &[u8]| &block[3..11] == b"EXFAT   " || (u16_at(block, 11) == 512 && block[13] > 0);
     let at = if is_boot(&first) { 0 } else { u32_at(&first, 454) };
@@ -170,10 +184,6 @@ impl Reader<'_> {
     }
 
     fn add(&mut self, path: &str, what: Option<Vec<u8>>) -> Result<(), String> {
-        if path == "/OXIFLIP.LOG" {
-            check!(what.is_some_and(|it| it == [0; 512]), "a change still waits in the hidden file");
-            return Ok(());
-        }
         check!(self.look.view.insert(path.into(), what).is_none(), "{path} is there twice");
         Ok(())
     }

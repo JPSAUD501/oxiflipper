@@ -168,6 +168,9 @@ const CHANGES: [Change; 17] = [
     Change::Label,
 ];
 
+/// Those that are wrong halfway, with a file under two names.
+const MOVES: [Change; 4] = [Change::Rename, Change::MoveLong, Change::MoveFolder, Change::Replace];
+
 async fn save(files: &mut Files, path: &str, bytes: &[u8]) -> Result<(), Error> {
     let mut save = files.save(path).await?;
     for part in bytes.chunks(1337) {
@@ -379,10 +382,62 @@ fn change_entries(image: &mut Image, mut change: impl FnMut(&mut [[u8; 32]], usi
     }
 }
 
+/// Gives the entries of a file of exFAT the sum that fits them.
+fn sign(set: &mut [[u8; 32]]) {
+    let bytes = set.concat().into_iter().enumerate().filter(|(at, _)| !(2..4).contains(at));
+    let sum = bytes.fold(0u16, |sum, (_, byte)| sum.rotate_right(1).wrapping_add(byte.into()));
+    set[0][2..4].copy_from_slice(&sum.to_le_bytes());
+}
+
 /// Whether an entry of exFAT has the letters of this name, which is short enough for one.
 fn has_letters(entry: &[u8; 32], name: &str) -> bool {
     let letters = name.encode_utf16().chain(std::iter::repeat(0)).flat_map(u16::to_le_bytes);
     entry[0] == 0xc1 && entry[2..].iter().copied().eq(letters.take(30))
+}
+
+/// Cards where something else has the name of the hidden file: a folder, a file with nothing in it, a short one, and
+/// one of the same length.
+fn cards_with_the_name_taken() -> impl Iterator<Item = (String, Image)> {
+    let others = [
+        ("empty", b"EMPTY      ", None),
+        ("nothing", b"NOTHING    ", None),
+        ("last.txt", b"LAST    TXT", None),
+        ("last.txt", b"LAST    TXT", Some(512u32)),
+    ];
+    cards().flat_map(move |(name, image)| {
+        others.map(|(other, short, length)| {
+            let (mut image, mut found) = (image.clone(), 0);
+            change_entries(&mut image, |entries, n| {
+                if entries[n].starts_with(short) {
+                    entries[n][..11].copy_from_slice(b"OXIFLIP LOG");
+                    if let Some(length) = length {
+                        entries[n][28..].copy_from_slice(&length.to_le_bytes());
+                    }
+                    if n > 0 && entries[n - 1][11] == 0x0f {
+                        entries[n - 1][0] = 0xe5;
+                    }
+                } else if has_letters(&entries[n], other) {
+                    let letters: Vec<u8> = "OXIFLIP.LOG".encode_utf16().flat_map(u16::to_le_bytes).collect();
+                    let set = &mut entries[n - 2..=n];
+                    set[2][2..24].copy_from_slice(&letters);
+                    set[1][3] = 11;
+                    let sum = letters.iter().fold(0u16, |sum, &byte| sum.rotate_right(1).wrapping_add(byte.into()));
+                    set[1][4..6].copy_from_slice(&sum.to_le_bytes());
+                    if let Some(length) = length {
+                        for at in [8, 24] {
+                            set[1][at..at + 8].copy_from_slice(&u64::from(length).to_le_bytes());
+                        }
+                    }
+                    sign(set);
+                } else {
+                    return;
+                }
+                found += 1;
+            });
+            assert_eq!(found, 1, "{name}, {other}");
+            (format!("{name}, {other} has the name, length {length:?}"), image)
+        })
+    })
 }
 
 /// Cards that were filled elsewhere, so that the hidden file, which comes with the first change, finds no room: no
@@ -432,9 +487,11 @@ fn full_cards() -> Vec<(String, Image)> {
 /// Without the hidden file, a power cut in the middle of a change cannot be completed. So a change that would be
 /// wrong halfway is refused, and the others only leave something over that every system skips.
 #[test]
-fn a_card_with_no_room_for_the_hidden_file_is_as_safe() {
+fn a_card_without_the_hidden_file_is_as_safe() {
     let (mut refused, mut wrong) = (vec![], vec![]);
-    for (name, image) in full_cards() {
+    let full = full_cards().into_iter().map(|(name, image)| (name, image, ["pieces a.bin", "last.txt"].as_slice()));
+    let taken = cards_with_the_name_taken().map(|(name, image)| (name, image, ["OXIFLIP.LOG"].as_slice()));
+    for (name, image, in_the_way) in full.chain(taken) {
         let before = look(&image).unwrap().view;
         for change in CHANGES {
             let mut after = before.clone();
@@ -453,6 +510,9 @@ fn a_card_with_no_room_for_the_hidden_file_is_as_safe() {
                             Err(Error::Gone) => look.view == before || look.view == after,
                             Ok(()) => look.view == after,
                             Err(Error::Full | Error::FolderFull) => look.view == before,
+                            Err(Error::Exists) => look.view == before && MOVES.contains(&change),
+                            // On some of the cards, what it would change is what has the name.
+                            Err(Error::NotFound) => look.view == before && name.contains("has the name"),
                             Err(_) => false,
                         };
                         if !fits {
@@ -462,14 +522,14 @@ fn a_card_with_no_room_for_the_hidden_file_is_as_safe() {
                     Err(error) => wrong.push(format!("{when}: {error}")),
                 }
                 if result != Err(Error::Gone) {
-                    refused.extend(result.is_err().then_some(change));
+                    refused.extend(result.is_err_and(|error| error != Error::NotFound).then_some(change));
                     break;
                 }
             }
         }
-        // Once something is deleted, there is room again.
+        // Once that is deleted, there is room again.
         let (ram, mut files) = mounted(image);
-        for path in ["pieces a.bin", "last.txt"] {
+        for path in in_the_way {
             run(files.delete(path)).unwrap_or_else(|error| panic!("{name}: {error:?}"));
         }
         run(files.replace("dir/keep too.txt", REMOTE)).unwrap_or_else(|error| panic!("{name}: {error:?}"));
@@ -499,9 +559,7 @@ fn a_file_with_a_wrong_size_hurts_no_other() {
                 set[1][1] = flags;
                 set[1][8..16].copy_from_slice(&size.to_le_bytes());
                 set[1][24..32].copy_from_slice(&size.to_le_bytes());
-                let bytes = set.concat().into_iter().enumerate().filter(|(at, _)| !(2..4).contains(at));
-                let sum = bytes.fold(0u16, |sum, (_, byte)| sum.rotate_right(1).wrapping_add(byte.into()));
-                set[0][2..4].copy_from_slice(&sum.to_le_bytes());
+                sign(set);
             });
             assert_eq!(found, 1);
             for turn in 0..5 {
@@ -749,6 +807,34 @@ fn an_open_file_knows_when_it_is_no_longer_there() {
         let mut other = run(files.open("keep.txt")).unwrap();
         run(files.shorten(&mut keep, 2)).unwrap();
         assert_eq!(run(files.read(&mut other, 0, &mut some)), Ok(2), "{name}");
+        run(save(&mut files, "keep.txt", b"new")).unwrap();
+        assert_eq!(run(files.read(&mut other, 0, &mut some)), Ok(3), "{name}");
+        assert_eq!(some[..3], *b"new", "{name}");
+    }
+}
+
+/// What comes after a file that went can get its entries, its short name and its date.
+#[test]
+fn an_open_file_never_becomes_another() {
+    for (name, image) in cards() {
+        for way in 0..3 {
+            let (_, mut files) = mounted(image.clone());
+            run(save(&mut files, "dir/remote one.ir", b"one")).unwrap();
+            let mut one = run(files.open("dir/remote one.ir")).unwrap();
+            run(async {
+                if way == 0 {
+                    return files.rename("dir/remote one.ir", "one.ir").await;
+                }
+                files.delete("dir/remote one.ir").await?;
+                if way == 1 { files.make_folder("dir/remote one.ir").await } else { Ok(()) }
+            })
+            .unwrap();
+            run(save(&mut files, "dir/remote two.ir", b"two two")).unwrap();
+            assert_eq!(run(files.read(&mut one, 0, &mut [0; 8])), Err(Error::Changed), "{name}");
+            assert_eq!(run(files.write(&mut one, 0, b"XXX")), Err(Error::Changed), "{name}");
+            assert_eq!(run(files.shorten(&mut one, 1)), Err(Error::Changed), "{name}");
+            assert_eq!(run(read_all(&mut files, "dir/remote two.ir")).unwrap(), b"two two", "{name}");
+        }
     }
 }
 

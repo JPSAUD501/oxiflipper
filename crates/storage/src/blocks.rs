@@ -15,11 +15,13 @@ pub enum Fault {
 
 /// A card, as numbered blocks.
 ///
-/// Whoever implements this promises two things, because the files stand on them:
+/// Whoever implements this promises a few things, because the files stand on them:
 ///
 /// - A block is written whole or not at all, also when the power goes.
 /// - A call can be dropped at any point. Each of its blocks then has what it had or what it was to get, and the
 ///   next call works. A block that was written stays written before a later one.
+/// - A card that lost its power is [`Fault::Gone`], also when it is there again, because it may have been in another
+///   device meanwhile.
 #[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
 pub trait Blocks {
     /// Finds the card that is in the slot now. After [`Fault::Gone`] nothing works until this did.

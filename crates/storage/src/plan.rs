@@ -178,7 +178,7 @@ impl Plan {
 }
 
 /// Four bits at a time: a table for eight would be 1 KB.
-fn crc32(bytes: &[u8]) -> u32 {
+pub(crate) fn crc32(bytes: &[u8]) -> u32 {
     const SUMS: [u32; 16] = {
         let mut sums = [0; 16];
         let mut n = 0;
@@ -263,11 +263,17 @@ impl<B: Blocks> Storage<B> {
         Ok(())
     }
 
-    /// Takes up a change that the power cut short, as if it was decided just now. If someone else changed one of its
-    /// blocks since, the card is no longer what the plan was made for, and only the note is left to clear.
+    /// Takes a block as the one of the hidden file, if that is what it is. A change that the power cut short is then
+    /// taken up, as if it was decided just now. If someone else changed one of its blocks since, the card is no longer
+    /// what the plan was made for, and only the note is left to clear.
     pub(crate) async fn recall(&mut self, shape: &Shape, note: u32) -> Result<(), Error> {
         let slot = self.cache.load(&mut self.card, note).await?;
-        if !self.plan.read(self.cache.get(slot), shape.serial) {
+        let here = self.cache.get(slot);
+        if !here.starts_with(MARK) && *here != [0; BLOCK] {
+            return Ok(());
+        }
+        self.note = Ok(note);
+        if !self.plan.read(here, shape.serial) {
             return Ok(());
         }
         let (mut next, mut number, mut fits) = (HEAD, 0, true);

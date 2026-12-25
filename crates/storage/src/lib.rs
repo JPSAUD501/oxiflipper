@@ -11,8 +11,8 @@
 //!
 //! When the power goes, or the card is pulled out or mounted again without that, it is the same for the files, but
 //! clusters that were being taken or freed can stay marked as in use, which costs space. This takes a hidden file in
-//! the root. On a card that is too full for it, what would need it is refused, and that is mostly giving a file
-//! another name.
+//! the root. On a card that is too full for it, or that has something else with its name, what would need it is refused,
+//! and that is mostly giving a file another name.
 //!
 //! A path has its folders separated by `/`, and starts at the root of the card.
 
@@ -60,6 +60,8 @@ pub enum Error {
     FolderFull,
     BadName,
     NotFound,
+    /// Something has that name already. A change in any folder can also get this when something in the root has the name
+    /// of the hidden file, `OXIFLIP.LOG`. A person sees that one, and can delete it.
     Exists,
     NotAFolder,
     IsAFolder,

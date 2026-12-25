@@ -90,7 +90,7 @@ impl Shape {
     /// The table has to have a place for each cluster, and to end before the first one. Clusters past the end of the
     /// card, as after a copy to a smaller one, are not counted, so nobody ever asks for them.
     fn checked(mut self, count: u32) -> Option<Self> {
-        let needed = (self.cell(self.clusters + 1) + 4).div_ceil(BLOCK as u32);
+        let needed = (self.cell(self.clusters + 1) + 2).div_ceil(BLOCK as u32);
         let end = u64::from(self.table) + u64::from(self.tables) * u64::from(self.table_length);
         self.clusters = self.clusters.min(count.checked_sub(self.heap)? >> self.shift);
         let has_root = self.fixed_root.1 > 0 || self.has(self.root.first);
@@ -201,5 +201,26 @@ impl Shape {
 
     pub fn has(&self, cluster: u32) -> bool {
         (2..self.clusters + 2).contains(&cluster)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `mkfs.fat` makes such cards, where the last cell ends with the table.
+    #[test]
+    fn a_table_can_be_full_to_its_last_byte() {
+        let card = |clusters: u32| {
+            let mut boot = [0; BLOCK];
+            boot[0] = 0xeb;
+            // One block in a cluster, one before the two tables, and 16 entries in the root.
+            boot[11..18].copy_from_slice(&[0, 2, 1, 1, 0, 2, 16]);
+            boot[19..21].copy_from_slice(&(clusters as u16 + 4).to_le_bytes());
+            boot[22] = 1;
+            boot[510..].copy_from_slice(&[0x55, 0xaa]);
+            Shape::new(&boot, 0, clusters + 4).map(|shape| shape.clusters)
+        };
+        assert_eq!((card(339), card(340)), (Some(339), None));
     }
 }

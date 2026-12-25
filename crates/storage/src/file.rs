@@ -3,8 +3,9 @@
 use crate::{
     Error, Storage,
     blocks::{BLOCK, Blocks},
-    entry::{FILE, Found, NewSet, STREAM, Span, raw},
+    entry::{ENTRY, Found, NewSet, Span, lasting, raw},
     names,
+    plan::crc32,
     shape::{Chain, Shape},
     storage::NEW_FILE,
     table::Link,
@@ -13,11 +14,16 @@ use crate::{
 const BLOCK_SIZE: u64 = BLOCK as u64;
 
 /// A file that was opened. It is only a note of where the file is, so there is nothing to close, and dropping it
-/// loses nothing. If the file is renamed or deleted, the next use gives [`Error::Changed`].
+/// loses nothing.
+///
+/// It stays with the name: after a [`Storage::save`] or a [`Storage::replace`] over the file, it has what is there
+/// now. If the file is renamed or deleted, the next use gives [`Error::Changed`]. Only one that takes its entries
+/// with the same name and the same date of creation, to two seconds, cannot be told from it.
 #[derive(Clone)]
 pub struct File {
     span: Span,
-    mark: [u8; 16],
+    /// The sum of what tells it from another one that later has its entries.
+    mark: u32,
     serial: u32,
     /// When it was last compared with the card.
     changes: u32,
@@ -36,10 +42,10 @@ pub(crate) struct Cursor {
 }
 
 impl File {
-    fn of(found: &Found, shape: &Shape, changes: u32) -> Result<Self, Error> {
+    fn of(found: &Found, mark: u32, shape: &Shape, changes: u32) -> Result<Self, Error> {
         Ok(Self {
             span: found.span,
-            mark: found.mark(),
+            mark,
             serial: shape.serial,
             changes,
             chain: found.chain(shape)?,
@@ -92,11 +98,39 @@ impl<'a> Bytes<'a> {
 impl<B: Blocks> Storage<B> {
     pub async fn open(&mut self, path: &str) -> Result<File, Error> {
         let shape = self.begin_to_read().await?;
-        match self.at(&shape, path).await {
-            Ok(found) if found.is_folder() => Err(Error::IsAFolder),
-            Ok(found) => File::of(&found, &shape, self.changes),
+        match self.open_inside(&shape, path).await {
+            Ok(file) => Ok(file),
             Err(error) => self.failed(error),
         }
+    }
+
+    async fn open_inside(&mut self, shape: &Shape, path: &str) -> Result<File, Error> {
+        let found = self.at(shape, path).await?;
+        if found.is_folder() {
+            return Err(Error::IsAFolder);
+        }
+        let (found, mark) = self.found_at(shape, found.span).await?;
+        File::of(&found, mark, shape, self.changes)
+    }
+
+    /// What some entries have now, and the sum of what lasts in them.
+    async fn found_at(&mut self, shape: &Shape, span: Span) -> Result<(Found, u32), Error> {
+        let is_exfat = shape.is_exfat();
+        let mut found = Found { index: 0, span, head: [0; ENTRY], stream: [0; ENTRY], letters: 0, is_exfat };
+        let mut mark = 0u32;
+        for number in 0..span.len() {
+            let (block, at) = span.place(number).ok_or(Error::Corrupt)?;
+            let slot = self.cache.load(&mut self.card, block).await?;
+            let entry = raw(self.cache.get(slot), at);
+            match number {
+                1 if is_exfat => found.stream = entry,
+                // On FAT it is the last one.
+                _ if number == 0 || !is_exfat => found.head = entry,
+                _ => {}
+            }
+            mark = mark.rotate_left(1) ^ crc32(&lasting(entry, is_exfat));
+        }
+        Ok((found, mark))
     }
 
     /// Makes a file with nothing in it. For one that is complete from the start, there is [`Storage::save`].
@@ -126,29 +160,11 @@ impl<B: Blocks> Storage<B> {
         if file.changes == self.changes {
             return Ok(());
         }
-        let place = if shape.is_exfat() { file.span.place(0) } else { file.span.last() };
-        let (block, at) = place.ok_or(Error::Changed)?;
-        let slot = self.cache.load(&mut self.card, block).await?;
-        let mut found = Found {
-            index: 0,
-            span: file.span,
-            head: raw(self.cache.get(slot), at),
-            stream: [0; 32],
-            letters: 0,
-            is_exfat: shape.is_exfat(),
-        };
-        if shape.is_exfat() {
-            let (block, at) = file.span.place(1).ok_or(Error::Changed)?;
-            let slot = self.cache.load(&mut self.card, block).await?;
-            found.stream = raw(self.cache.get(slot), at);
-            if found.head[0] != FILE || found.stream[0] != STREAM {
-                return Err(Error::Changed);
-            }
-        }
-        if found.mark() != file.mark || found.is_folder() {
+        let (found, mark) = self.found_at(shape, file.span).await?;
+        if mark != file.mark || found.is_folder() {
             return Err(Error::Changed);
         }
-        *file = File::of(&found, shape, self.changes)?;
+        *file = File::of(&found, mark, shape, self.changes)?;
         Ok(())
     }
 

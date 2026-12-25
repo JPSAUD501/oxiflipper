@@ -36,7 +36,7 @@ pub struct Storage<B> {
     pub(crate) near: u32,
     /// Someone looked for a free cluster everywhere, and there was none.
     pub(crate) is_full: bool,
-    /// The block where a plan waits, or why the card has no file for it.
+    /// The block where a plan waits, or why the card has no file for it. While there is one, nobody sees that file.
     pub(crate) note: Result<u32, Error>,
     /// Moves on with every change, so that an open file knows when to look again.
     pub(crate) changes: u32,
@@ -154,9 +154,6 @@ impl<B: Blocks> Storage<B> {
         }
         self.read_count(&mut shape).await?;
         self.find_note(&shape).await?;
-        if let Ok(note) = self.note {
-            self.recall(&shape, note).await?;
-        }
         // From here on, dropping this is like dropping any other call.
         self.shape = Some(shape);
         match self.settle().await {
@@ -166,15 +163,17 @@ impl<B: Blocks> Storage<B> {
         }
     }
 
+    /// Looks for the hidden file, and for the change that waits in it.
     async fn find_note(&mut self, shape: &Shape) -> Result<(), Error> {
-        let found = self.find_plan(shape).await?;
-        self.note = found.ok_or(Error::NotFound).and_then(|found| {
-            let Chain { first, count, .. } = found.chain(shape)?;
-            // Something else has its name, and its place is not ours to take.
-            let is_ours = !found.is_folder() && found.size() >= BLOCK as u64 && count > 0;
-            if is_ours { Ok(shape.block_of(first)) } else { Err(Error::Exists) }
-        });
-        Ok(())
+        let Some(found) = self.find(shape, Folder::root(shape), PLAN).await? else { return Ok(()) };
+        // Something else can have its name, and that is a file like any other.
+        self.note = Err(Error::Exists);
+        match found.chain(shape) {
+            Ok(chain) if chain.first > 0 && found.size() == BLOCK as u64 && !found.is_folder() => {
+                self.recall(shape, shape.block_of(chain.first)).await
+            }
+            _ => Ok(()),
+        }
     }
 
     /// The bitmap and the large letters of exFAT, which are files without a name in the root.
@@ -312,8 +311,8 @@ impl<B: Blocks> Storage<B> {
         let shape = self.shape.ok_or(Error::Gone)?;
         if self.note.is_err() {
             match self.make_note(&shape).await {
-                // A card that is full still has to let a person delete something. [`Storage::decide`] refuses what
-                // cannot go on without it.
+                // A card that is full, or that has something else with that name, still has to let a person delete it.
+                // [`Storage::decide`] refuses what cannot go on without the file.
                 Err(error @ (Error::Full | Error::FolderFull | Error::Exists)) => self.note = Err(error),
                 result => result?,
             }
@@ -339,11 +338,6 @@ impl<B: Blocks> Storage<B> {
     }
 
     async fn make_note(&mut self, shape: &Shape) -> Result<(), Error> {
-        // A dropped call can have made it already.
-        self.find_note(shape).await?;
-        if self.note.is_ok() {
-            return Ok(());
-        }
         let mut root = Folder::root(shape);
         let (span, short) = self.make_room(shape, &mut root, PLAN, None).await?;
         let (cluster, _) = self.take(shape, self.near, 1).await?;
@@ -355,9 +349,9 @@ impl<B: Blocks> Storage<B> {
         let sum = self.name_sum(shape, PLAN).await?;
         self.plan_set(&span, &NewSet::new(shape, PLAN, head, stream, short, sum)).await?;
         self.decide(Chain::NONE)?;
-        self.settle().await?;
+        // It is there from here on, also when this is dropped, and then the next call completes it.
         self.note = Ok(block);
-        Ok(())
+        self.settle().await
     }
 
     /// The entries of a new file, with its dates and without a place.
