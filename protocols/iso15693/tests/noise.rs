@@ -180,12 +180,18 @@ fn two_tags_are_never_mixed() {
 
 #[test]
 fn orders_are_carried_out_up_to_the_first_refusal() {
-    let mut tags = [tag(UID, 6, 4)];
-    let orders =
-        [Order::write_afi(0x99), Order::lock_afi(), Order::lock_block(1), Order::write_afi(0), Order::write_dsfid(7)];
+    let mut tags = [tag(UID, 300, 4)];
+    let orders = [
+        Order::write_afi(0x99),
+        Order::lock_afi(),
+        Order::lock_block(1),
+        Order::lock_block(299),
+        Order::write_afi(0),
+        Order::write_dsfid(7),
+    ];
     let reader = talk(Orders::new(&orders), &mut tags, |_| Harm::None);
-    assert_eq!((reader.dialog().done(), reader.dialog().refusal()), (3, Some(Refusal::Locked)));
+    assert_eq!((reader.dialog().done(), reader.dialog().refusal()), (4, Some(Refusal::Locked)));
     let [tag] = &tags;
     assert_eq!((tag.afi, tag.is_afi_locked, tag.dsfid), (Some(0x99), true, Some(0x12)));
-    assert!(tag.block(1).is_some_and(|block| block.is_locked()));
+    assert!([1, 299].iter().all(|at| tag.block(*at).is_some_and(|block| block.is_locked())));
 }

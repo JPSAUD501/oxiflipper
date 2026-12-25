@@ -2,7 +2,7 @@
 
 use oxiflipper_nfc::{Ask, Bytes, Dialog, Frame, Question, Receive, Told, Trouble};
 
-use crate::command::{LOCK, LOCK_AFI, LOCK_DSFID, READ, WRITE, WRITE_AFI, WRITE_DSFID, ask_block, ask_with};
+use crate::command::{LOCK, LOCK_AFI, LOCK_DSFID, LONG, READ, WRITE, WRITE_AFI, WRITE_DSFID, ask_block, ask_with};
 use crate::{ANSWER, Card, Named, Refusal, WRITTEN, answered};
 
 const TRIES: u8 = 3;
@@ -32,8 +32,11 @@ impl Order {
     }
 
     /// Nobody can take this back, and the same goes for the next two.
-    pub fn lock_block(at: u8) -> Self {
-        Self::new(LOCK, None, &[at])
+    pub fn lock_block(at: u16) -> Self {
+        match u8::try_from(at) {
+            Ok(at) => Self::new(LOCK, None, &[at]),
+            Err(_) => Self::new(LOCK | LONG, None, &at.to_le_bytes()),
+        }
     }
 
     pub fn lock_afi() -> Self {
