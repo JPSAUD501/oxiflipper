@@ -36,6 +36,7 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_flip_crypt::FlipCrypt>();
     visit.visit::<oxiflipper_flipbip::FlipBip>();
     visit.visit::<oxiflipper_flipp_pomodoro::Pomodoro>();
+    visit.visit::<oxiflipper_flizzer_tracker::FlizzerTracker>();
     visit.visit::<oxiflipper_fmatrix::App>();
     visit.visit::<oxiflipper_fmf_to_sub::FmfToSub>();
     visit.visit::<oxiflipper_fzspground::App>();

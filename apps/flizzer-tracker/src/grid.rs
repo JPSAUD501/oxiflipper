@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The patterns, row by row, as they are played. With the device flat all four channels are there, and with it upright
+//! two at a time, with more rows and more words.
+
+use oxiflipper_design::{Align, Area, Canvas, Ink, LINE, Line, Name, Weight, wrap};
+use oxiflipper_kit::Language;
+use oxiflipper_synth::VOICES;
+
+use crate::{
+    effects::{self, digit},
+    player::{Player, Plays},
+    song::{Note, Song, Step},
+    words::WORDS,
+};
+
+/// What of a step the cursor is on. The note has two places: one goes by semitones, the other by octaves.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Field {
+    Note,
+    Octave,
+    Instrument,
+    Volume,
+    Effect,
+    High,
+    Low,
+}
+
+impl Field {
+    pub const ALL: [Self; 7] =
+        [Self::Note, Self::Octave, Self::Instrument, Self::Volume, Self::Effect, Self::High, Self::Low];
+
+    /// Where its signs are in the eight of a step, and how many there are.
+    const fn signs(self) -> (i32, i32) {
+        match self {
+            Self::Note => (0, 2),
+            _ => (self as i32 + 1, 1),
+        }
+    }
+
+    pub const fn is_note(self) -> bool {
+        matches!(self, Self::Note | Self::Octave)
+    }
+}
+
+/// The cursor goes through all fields of all channels.
+#[derive(Clone, Copy, Default)]
+pub struct Cursor(usize);
+
+impl Cursor {
+    pub const COUNT: usize = Field::ALL.len() * VOICES;
+
+    pub const fn channel(self) -> usize {
+        self.0 / Field::ALL.len()
+    }
+
+    pub const fn field(self) -> Field {
+        Field::ALL[self.0 % Field::ALL.len()]
+    }
+
+    pub const fn step(&mut self, by: isize) {
+        self.0 = (self.0 + Self::COUNT).wrapping_add_signed(by) % Self::COUNT;
+    }
+
+    /// To the value of the effect of this step.
+    pub const fn select_effect(&mut self) {
+        self.0 = self.channel() * Field::ALL.len() + Field::High as usize;
+    }
+
+    /// To the same field of the channel beside this one.
+    pub const fn step_channel(&mut self, by: isize) {
+        self.step(by * Field::ALL.len() as isize);
+    }
+}
+
+pub const NOTES: [&[u8; 2]; 12] = [b"C-", b"C#", b"D-", b"D#", b"E-", b"F-", b"F#", b"G-", b"G#", b"A-", b"A#", b"B-"];
+
+/// "C#4", as everybody who makes music on a computer writes it.
+pub fn note_signs(note: Note) -> [u8; 3] {
+    match note {
+        Note::Nothing => *b"...",
+        Note::Release => *b"===",
+        Note::Cut => *b"^^^",
+        Note::Key(key) => {
+            let [letter, sign] = *NOTES[usize::from(key % 12)];
+            [letter, sign, digit(key / 12)]
+        }
+    }
+}
+
+fn signs(step: Step) -> [u8; 8] {
+    let [letter, sign, octave] = note_signs(step.note());
+    let [effect, high, low] = if step.command() == 0 { *b"..." } else { effects::signs(step.command()) };
+    let value = |value: Option<u8>| value.map_or(b'.', digit);
+    [letter, sign, octave, value(step.instrument()), value(step.volume()), effect, high, low]
+}
+
+/// A letter of three by five dots, for this grid only: eight of them are as wide as a quarter of the display. Each
+/// digit is a row, from the top, and its bits are the dots.
+const fn letter(sign: u8) -> u16 {
+    match sign {
+        b'0' => 0o75557,
+        b'1' => 0o26227,
+        b'2' => 0o71747,
+        b'3' => 0o71317,
+        b'4' => 0o55711,
+        b'5' => 0o74717,
+        b'6' => 0o74757,
+        b'7' => 0o71122,
+        b'8' => 0o75757,
+        b'9' => 0o75717,
+        b'A' => 0o25755,
+        b'B' => 0o65656,
+        b'C' => 0o34443,
+        b'D' => 0o65556,
+        b'E' => 0o74647,
+        b'F' => 0o74644,
+        b'G' => 0o34553,
+        b'H' => 0o55755,
+        b'I' => 0o72227,
+        b'J' => 0o11152,
+        b'K' => 0o55655,
+        b'L' => 0o44447,
+        b'M' => 0o57755,
+        b'N' => 0o65555,
+        b'O' => 0o25552,
+        b'P' => 0o65644,
+        b'Q' => 0o25563,
+        b'R' => 0o65655,
+        b'S' => 0o34216,
+        b'T' => 0o72222,
+        b'U' => 0o55557,
+        b'V' => 0o55552,
+        b'W' => 0o55775,
+        b'X' => 0o55255,
+        b'Y' => 0o55222,
+        b'Z' => 0o71247,
+        b'-' => 0o00700,
+        b'#' => 0o57575,
+        b'=' => 0o07070,
+        b'^' => 0o02500,
+        b'<' => 0o12421,
+        b'>' => 0o42124,
+        _ => 0o00002,
+    }
+}
+
+/// From one letter to the next, and from one row to the next.
+const WIDE: i32 = 4;
+const HIGH: i32 = 6;
+/// A step has eight signs, and the first column of dots is between two channels.
+const CHANNEL: i32 = 8 * WIDE;
+const LEFT: i32 = 1;
+const HEADER: i32 = LINE;
+
+fn write(canvas: &mut Canvas<'_>, signs: &[u8], x: i32, y: i32) {
+    for (sign, x) in signs.iter().zip((x..).step_by(WIDE as usize)) {
+        let dots = letter(*sign);
+        for at in (0..15).filter(|at| dots >> (14 - at) & 1 != 0) {
+            canvas.dot(x + at % 3, y + at / 3, Ink::Dark);
+        }
+    }
+}
+
+pub struct Grid<'a> {
+    pub song: &'a Song,
+    pub player: &'a Player,
+    pub cursor: Cursor,
+    pub is_editing: bool,
+    pub language: Language,
+}
+
+impl Grid<'_> {
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let area = canvas.area();
+        if canvas.is_portrait() {
+            const FOOT: i32 = 2 * LINE + 2;
+            const LABELS: i32 = HIGH;
+            let first = self.cursor.channel() / 2 * 2;
+            self.draw_channels(canvas.width() - 24, 2, canvas);
+            for side in 0..2 {
+                let place = Area::new(side * CHANNEL, HEADER + 1, CHANNEL - 1, LABELS);
+                write(canvas, &[b'C', b'H', digit(first as u8 + side as u8 + 1)], place.x + 10, place.y);
+            }
+            let top = HEADER + LABELS + 2;
+            let rows = Area::new(0, top, area.width, area.height - top - FOOT);
+            self.draw_rows(first, 2, &mut canvas.part(rows));
+            canvas.rule(area.height - FOOT);
+            let foot = Area::new(0, area.height - FOOT + 2, area.width, 2 * LINE);
+            self.draw_words(foot, Align::Center, canvas);
+        } else {
+            let rows = Area::new(0, HEADER, area.width, area.height - HEADER);
+            self.draw_rows(0, VOICES, &mut canvas.part(rows));
+            let mut words = Area::new(46, 0, area.width - 47, LINE);
+            if self.player.plays == Plays::Song {
+                self.draw_channels(46, 2, canvas);
+                words.take_left(26);
+            }
+            self.draw_words(words, Align::Right, canvas);
+        }
+        let place = Line::from_format(format_args!(
+            "{}/{} · {}",
+            self.player.position + 1,
+            self.song.positions(),
+            self.player.row
+        ));
+        // The largest song leaves no room for all three.
+        let place = if Weight::Regular.width(place.as_str()) > 38 {
+            Line::from_format(format_args!("{}·{}", self.player.position + 1, self.player.row))
+        } else {
+            place
+        };
+        canvas.write(place.as_str(), 1, 1, Align::Left, Weight::Regular);
+        if self.is_editing {
+            canvas.fill(Area::new(0, 0, area.width, HEADER), Ink::Flip);
+        }
+    }
+
+    /// A box for each channel: full when it is heard, and empty when it is muted.
+    fn draw_channels(&self, x: i32, y: i32, canvas: &mut Canvas<'_>) {
+        for (channel, is_muted) in self.player.muted.into_iter().enumerate() {
+            let place = Area::new(x + 6 * channel as i32, y, 5, 6);
+            canvas.outline(place);
+            if !is_muted {
+                canvas.fill(place.inset(1, 1), Ink::Dark);
+            }
+        }
+    }
+
+    /// The row where the song is stays in the middle, and what comes next is under it.
+    fn draw_rows(&self, first: usize, channels: usize, canvas: &mut Canvas<'_>) {
+        let (width, count) = (canvas.width(), canvas.height() / HIGH);
+        let patterns = self.song.at(self.player.position);
+        for line in 0..count {
+            let row = i32::from(self.player.row) + line - count / 2;
+            let Ok(row) = u16::try_from(row) else { continue };
+            if row >= self.song.rows() {
+                break;
+            }
+            // Under the dark row there is a dot of air.
+            let y = line * HIGH + i32::from(row > self.player.row);
+            for (at, pattern) in patterns[first..first + channels].iter().enumerate() {
+                let x = LEFT + at as i32 * CHANNEL;
+                let step = self.song.step(*pattern, row);
+                write(canvas, &signs(step), x, y);
+                // Beside a note the line would be a part of its letter.
+                if at > 0 && step.note() == Note::Nothing {
+                    // Each fourth row is a beat, and its line has no gaps.
+                    let gap = if row % 4 == 0 { 1 } else { 2 };
+                    (0..5).step_by(gap).for_each(|dot| canvas.dot(x - 1, y + dot, Ink::Dark));
+                }
+            }
+            if row == self.player.row {
+                canvas.fill(Area::new(0, y - 1, width, HIGH + 1), Ink::Flip);
+                let channel = LEFT + (self.cursor.channel() - first) as i32 * CHANNEL;
+                // Only the channel counts while it plays.
+                let (start, length) = match self.player.plays {
+                    Plays::Song => (0, 8),
+                    Plays::Nothing | Plays::Key => self.cursor.field().signs(),
+                };
+                canvas.fill(Area::new(channel + start * WIDE - 1, y, length * WIDE + 1, HIGH - 1), Ink::Flip);
+            }
+        }
+    }
+
+    /// What is under the cursor, or what the keys do while the song plays.
+    fn draw_words(&self, area: Area, align: Align, canvas: &mut Canvas<'_>) {
+        let words = WORDS.of(self.language);
+        if self.player.plays == Plays::Song {
+            let (place, is_two) = (area, area.height > LINE);
+            let hint = if is_two { words.mute_hint } else { words.short_mute_hint };
+            canvas.write_lines(hint, place, align, Weight::Regular);
+            return;
+        }
+        let pattern = self.song.at(self.player.position)[self.cursor.channel()];
+        let step = self.song.step(pattern, self.player.row);
+        let field = self.cursor.field();
+        let text = if field.is_note() {
+            match step.note() {
+                Note::Release => words.release,
+                Note::Cut => words.cut,
+                Note::Nothing | Note::Key(_) if field == Field::Octave => words.octave,
+                Note::Nothing | Note::Key(_) => words.note,
+            }
+        } else if field == Field::Instrument {
+            // Its name came from a person or a file.
+            let name = step.instrument().and_then(|number| self.song.instrument(number)).map_or("", |own| own.name());
+            if !name.is_empty() {
+                let name = if align == Align::Center {
+                    name
+                } else {
+                    wrap(name, area.width, Weight::Regular).next().unwrap_or(name)
+                };
+                canvas.write_lines(Name(name), area, align, Weight::Regular);
+                return;
+            }
+            words.instrument
+        } else if field == Field::Volume {
+            words.volume
+        } else if step.command() == 0 {
+            words.effect
+        } else {
+            effects::name(step.command()).map_or(words.effect, |name| name.of(self.language))
+        };
+        canvas.write_lines(text, area, align, Weight::Regular);
+    }
+}

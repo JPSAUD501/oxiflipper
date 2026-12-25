@@ -30,6 +30,7 @@ oxiflipper-flappy-bird = { path = "../../apps/flappy-bird" }
 oxiflipper-flip-crypt = { path = "../../apps/flip-crypt" }
 oxiflipper-flipbip = { path = "../../apps/flipbip" }
 oxiflipper-flipp-pomodoro = { path = "../../apps/flipp-pomodoro" }
+oxiflipper-flizzer-tracker = { path = "../../apps/flizzer-tracker" }
 oxiflipper-fmatrix = { path = "../../apps/fmatrix" }
 oxiflipper-fmf-to-sub = { path = "../../apps/fmf-to-sub" }
 oxiflipper-fzspground = { path = "../../apps/fzspground" }

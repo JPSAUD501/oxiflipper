@@ -1649,6 +1649,7 @@ dependencies = [
  "oxiflipper-flip-crypt",
  "oxiflipper-flipbip",
  "oxiflipper-flipp-pomodoro",
+ "oxiflipper-flizzer-tracker",
  "oxiflipper-fmatrix",
  "oxiflipper-fmf-to-sub",
  "oxiflipper-fzspground",
@@ -2415,6 +2416,18 @@ name = "oxiflipper-flipper-http"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-files",
+]
+
+[[package]]
+name = "oxiflipper-flizzer-tracker"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+ "oxiflipper-synth",
 ]
 
 [[package]]
@@ -3253,6 +3266,10 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
 ]
+
+[[package]]
+name = "oxiflipper-synth"
+version = "0.1.0"
 
 [[package]]
 name = "oxiflipper-t-rex-runner"

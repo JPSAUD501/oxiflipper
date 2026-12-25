@@ -54,6 +54,7 @@ device-lint = [
     "--package=oxiflipper-storage",
     "--package=oxiflipper-subghz",
     "--package=oxiflipper-swd",
+    "--package=oxiflipper-synth",
     "--package=oxiflipper-timepiece",
     "--package=oxiflipper-tones",
     "--package=oxiflipper-tunes",
