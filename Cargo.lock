@@ -1690,6 +1690,7 @@ dependencies = [
  "oxiflipper-sub-analyzer",
  "oxiflipper-subghz-playlist-creator",
  "oxiflipper-t-rex-runner",
+ "oxiflipper-tama-p1",
  "oxiflipper-tasks",
  "oxiflipper-tetris",
  "oxiflipper-text-viewer",
@@ -2204,6 +2205,10 @@ dependencies = [
  "oxiflipper-stage",
  "oxiflipper-tones",
 ]
+
+[[package]]
+name = "oxiflipper-e0c6s46"
+version = "0.1.0"
 
 [[package]]
 name = "oxiflipper-em4100-generator"
@@ -3289,6 +3294,17 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-kit",
+]
+
+[[package]]
+name = "oxiflipper-tama-p1"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-e0c6s46",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
 ]
 
 [[package]]

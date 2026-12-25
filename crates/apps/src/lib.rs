@@ -76,6 +76,7 @@ pub fn each(visit: &mut impl Visit) {
     visit.visit::<oxiflipper_sub_analyzer::SubAnalyzer>();
     visit.visit::<oxiflipper_subghz_playlist_creator::PlaylistCreator>();
     visit.visit::<oxiflipper_t_rex_runner::App>();
+    visit.visit::<oxiflipper_tama_p1::Tamagotchi>();
     visit.visit::<oxiflipper_tasks::Tasks>();
     visit.visit::<oxiflipper_tetris::Tetris>();
     visit.visit::<oxiflipper_text_viewer::TextViewer>();

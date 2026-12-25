@@ -71,6 +71,7 @@ oxiflipper-solitaire = { path = "../../apps/solitaire" }
 oxiflipper-sub-analyzer = { path = "../../apps/sub-analyzer" }
 oxiflipper-subghz-playlist-creator = { path = "../../apps/subghz-playlist-creator" }
 oxiflipper-t-rex-runner = { path = "../../apps/t-rex-runner" }
+oxiflipper-tama-p1 = { path = "../../apps/tama-p1" }
 oxiflipper-tasks = { path = "../../apps/tasks" }
 oxiflipper-tetris = { path = "../../apps/tetris" }
 oxiflipper-text-viewer = { path = "../../apps/text-viewer" }

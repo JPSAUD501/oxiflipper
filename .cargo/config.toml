@@ -19,6 +19,7 @@ device-lint = [
     "--package=oxiflipper-console",
     "--package=oxiflipper-device",
     "--package=oxiflipper-dither",
+    "--package=oxiflipper-e0c6s46",
     "--package=oxiflipper-esp-boot",
     "--package=oxiflipper-expansion",
     "--package=oxiflipper-files",

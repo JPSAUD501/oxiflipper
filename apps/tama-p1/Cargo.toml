@@ -1,0 +1,20 @@
+[package]
+name = "oxiflipper-tama-p1"
+description = "Tamagotchi: the pet of 1996, run from the program of the toy"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-e0c6s46.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-kit.workspace = true
+
+[dev-dependencies]
+oxiflipper-stage.workspace = true
+
+[lints]
+workspace = true
