@@ -8,7 +8,7 @@
 CARD is an image with a file system, and what the test writes stays in it. The firmware saves and reads files without a
 pause, and lets the card hang every few seconds. Meanwhile this
 
-    walks    goes from the home screen to the menu and back, and wants every picture as `cargo screens` draws it
+    walks    goes from the home screen to the settings and back, and wants both pictures as `cargo screens` draws them
     pulls    pulls the card out at any moment, and puts it back
     cuts     ends the emulator at any moment, starts it again, and wants every file that was finished before
 
@@ -103,9 +103,9 @@ def judge(report: Report) -> None:
 
 def walk(device: Device, count: int) -> None:
     """While the card has no power two keys still count, and the picture comes after them."""
-    screens = {name: ROOT / f"docs/screens/{name}.landscape.en.png" for name in ("home", "menu")}
+    screens = {name: ROOT / f"docs/screens/{name}.landscape.en.png" for name in ("home/dolphin", "settings/first")}
     wanted = {name: boot.read_screen(path) for name, path in screens.items()}
-    device.expect(screens["home"], wanted["home"])
+    device.expect(screens["home/dolphin"], wanted["home/dolphin"])
     device.until("began", lambda report: report.is_copied)
     for n in range(count):
         if n % 2 == 0:
@@ -114,8 +114,10 @@ def walk(device: Device, count: int) -> None:
             device.press("back", 40)
             if device.report().cuts != cuts:
                 print("  those keys came after the card had its power again")
-            device.expect(screens["home"], wanted["home"])
-        for key, name in (("ok", "menu"), ("back", "home")):
+            device.expect(screens["home/dolphin"], wanted["home/dolphin"])
+        # The menu is between them. It has only the areas that are done, and `cargo screens` draws all.
+        for key, name in (("ok", "settings/first"), ("back", "home/dolphin")):
+            device.press(key, 60)
             device.press(key, 60)
             device.expect(screens[name], wanted[name])
     report = device.report()
