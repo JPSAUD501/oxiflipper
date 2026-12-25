@@ -99,7 +99,7 @@ mod tests {
         for case in golden.cases().iter().filter(|case| case.find("frames").is_some()) {
             let number = |name| case.get(name).parse::<i32>().expect("a number");
             let mut column = Column::at(number("y"), number("length") as usize, number("speed"));
-            for (at, frame) in case.get("frames").split(" / ").enumerate() {
+            for (at, frame) in case.get("frames").split(", ").enumerate() {
                 let feet = column.letters().map(|(_, y)| y).filter(|y| (0..64).contains(y));
                 let feet = feet.map(|y| y.to_string()).collect::<Vec<_>>().join(" ");
                 assert_eq!(feet, if frame == "-" { "" } else { frame }, "{}, step {at}", case.name());

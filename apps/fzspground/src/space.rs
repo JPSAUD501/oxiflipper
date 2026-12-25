@@ -246,7 +246,7 @@ mod tests {
             let mut random = Random::new(1);
             let mut space = Space::new(&options, &mut random);
             space.planets = [None; _];
-            for (place, planet) in space.planets.iter_mut().zip(case.get("planets").split(" / ").map(numbers)) {
+            for (place, planet) in space.planets.iter_mut().zip(case.get("planets").split(", ").map(numbers)) {
                 let [x, y, radius] = planet[..] else { panic!("{}", case.name()) };
                 *place = Some(Planet { place: Vector { x, y }, radius: radius as i32 });
             }
@@ -254,14 +254,14 @@ mod tests {
             space.rocks[0] = Some(Body { place: Vector { x, y }, speed: Vector { x: across, y: down } });
 
             // Where it is after each ten ticks, and then after how many it was gone.
-            for (at, place) in case.get("way").split(" / ").map(numbers).enumerate() {
+            for (at, place) in case.get("way").split(", ").map(numbers).enumerate() {
                 (0..10).for_each(|_| space.tick(&options, &mut random));
                 let rock = space.rocks[0].unwrap_or_else(|| panic!("{} is gone at {at}", case.name()));
                 let off = rock.place.to(Vector { x: place[0], y: place[1] });
                 assert!(off.square() < 0.25, "{}, {at}: {:?} and not {place:?}", case.name(), rock.place);
             }
             if let Some(ticks) = case.find("gone") {
-                let before = 10 * case.get("way").split(" / ").count();
+                let before = 10 * case.get("way").split(", ").count();
                 let mut after = before;
                 while space.rocks[0].is_some() {
                     space.tick(&options, &mut random);

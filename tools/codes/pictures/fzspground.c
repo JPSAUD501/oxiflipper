@@ -54,7 +54,7 @@ int main(int count, char** words) {
         planet->pos = vec2(atof(words[i]), atof(words[i + 1]));
         planet->r = atof(words[i + 2]);
         list_push(&planets, planet);
-        printf(i > 7 ? " / %s %s %s" : "%s %s %s", words[i], words[i + 1], words[i + 2]);
+        printf(i > 7 ? ", %s %s %s" : "%s %s %s", words[i], words[i + 1], words[i + 2]);
     }
     asteroid_init();
     Asteroid* asteroid = asteroid_create(atof(words[3]), atof(words[4]), atof(words[5]), atof(words[6]));
@@ -68,7 +68,7 @@ int main(int count, char** words) {
             return 0;
         }
         if (tick % 10 == 0) {
-            printf(tick > 10 ? " / %.2f %.2f" : "%.2f %.2f", asteroid->p.x, asteroid->p.y);
+            printf(tick > 10 ? ", %.2f %.2f" : "%.2f %.2f", asteroid->p.x, asteroid->p.y);
         }
     }
     printf("\n");

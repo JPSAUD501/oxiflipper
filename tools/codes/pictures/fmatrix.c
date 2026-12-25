@@ -50,7 +50,7 @@ int main(int count, char** words) {
         before = column->y;
         feet[0] = 0;
         matrix_render(NULL, &app);
-        printf(column->y > before ? "%s / " : "%s\n", feet[0] ? feet : "-");
+        printf(column->y > before ? "%s, " : "%s\n", feet[0] ? feet : "-");
     }
     return 0;
 }
