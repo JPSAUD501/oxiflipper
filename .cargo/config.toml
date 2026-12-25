@@ -47,4 +47,8 @@ oxi = "run --quiet --package oxiflipper-oxi --"
 modules = "run --quiet --package oxiflipper-pack --"
 
 [target.thumbv7em-none-eabihf]
-rustflags = ["-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tdefmt.x"]
+rustflags = [
+    "-C", "link-arg=-Tlink.x", "-C", "link-arg=-Tdefmt.x",
+    # SHA-512 in 0.9 kB of flash and not in 27. It takes 1.3 times as many instructions.
+    "--cfg", "sha2_backend=\"soft\"", "--cfg", "sha2_backend_soft=\"compact\"",
+]

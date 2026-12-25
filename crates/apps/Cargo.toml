@@ -21,6 +21,7 @@ oxiflipper-combo-cracker = { path = "../../apps/combo-cracker" }
 oxiflipper-counter = { path = "../../apps/counter" }
 oxiflipper-flappy-bird = { path = "../../apps/flappy-bird" }
 oxiflipper-flip-crypt = { path = "../../apps/flip-crypt" }
+oxiflipper-flipbip = { path = "../../apps/flipbip" }
 oxiflipper-game15 = { path = "../../apps/game15" }
 oxiflipper-geometry-flip = { path = "../../apps/geometry-flip" }
 oxiflipper-heap-defence = { path = "../../apps/heap-defence" }
