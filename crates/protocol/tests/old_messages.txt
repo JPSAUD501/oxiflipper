@@ -151,3 +151,147 @@ command_id: 51 storage_tar_extract_request { tar_path: "/ext/a.tar" out_path: "/
 = 190833ba04140a0a2f6578742f612e74617212062f6578742f61
 command_id: 52 gui_send_ascii_event_request { value: 65 }
 = 070834a206020841
+
+# Every value of what is one of a few.
+command_status: OK empty {}
+= 022200
+command_status: ERROR empty {}
+= 0410012200
+command_status: ERROR_DECODE empty {}
+= 0410022200
+command_status: ERROR_NOT_IMPLEMENTED empty {}
+= 0410032200
+command_status: ERROR_BUSY empty {}
+= 0410042200
+command_status: ERROR_STORAGE_NOT_READY empty {}
+= 0410052200
+command_status: ERROR_STORAGE_EXIST empty {}
+= 0410062200
+command_status: ERROR_STORAGE_NOT_EXIST empty {}
+= 0410072200
+command_status: ERROR_STORAGE_INVALID_PARAMETER empty {}
+= 0410082200
+command_status: ERROR_STORAGE_DENIED empty {}
+= 0410092200
+command_status: ERROR_STORAGE_INVALID_NAME empty {}
+= 04100a2200
+command_status: ERROR_STORAGE_INTERNAL empty {}
+= 04100b2200
+command_status: ERROR_STORAGE_NOT_IMPLEMENTED empty {}
+= 04100c2200
+command_status: ERROR_STORAGE_ALREADY_OPEN empty {}
+= 04100d2200
+command_status: ERROR_CONTINUOUS_COMMAND_INTERRUPTED empty {}
+= 04100e2200
+command_status: ERROR_INVALID_PARAMETERS empty {}
+= 04100f2200
+command_status: ERROR_APP_CANT_START empty {}
+= 0410102200
+command_status: ERROR_APP_SYSTEM_LOCKED empty {}
+= 0410112200
+command_status: ERROR_STORAGE_DIR_NOT_EMPTY empty {}
+= 0410122200
+command_status: ERROR_VIRTUAL_DISPLAY_ALREADY_STARTED empty {}
+= 0410132200
+command_status: ERROR_VIRTUAL_DISPLAY_NOT_STARTED empty {}
+= 0410142200
+command_status: ERROR_APP_NOT_RUNNING empty {}
+= 0410152200
+command_status: ERROR_APP_CMD_ERROR empty {}
+= 0410162200
+command_status: ERROR_GPIO_MODE_INCORRECT empty {}
+= 04103a2200
+command_status: ERROR_GPIO_UNKNOWN_PIN_MODE empty {}
+= 04103b2200
+gui_send_input_event_request { key: UP }
+= 03ba0100
+gui_send_input_event_request { key: DOWN }
+= 05ba01020801
+gui_send_input_event_request { key: RIGHT }
+= 05ba01020802
+gui_send_input_event_request { key: LEFT }
+= 05ba01020803
+gui_send_input_event_request { key: OK }
+= 05ba01020804
+gui_send_input_event_request { key: BACK }
+= 05ba01020805
+gui_send_input_event_request { type: PRESS }
+= 03ba0100
+gui_send_input_event_request { type: RELEASE }
+= 05ba01021001
+gui_send_input_event_request { type: SHORT }
+= 05ba01021002
+gui_send_input_event_request { type: LONG }
+= 05ba01021003
+gui_send_input_event_request { type: REPEAT }
+= 05ba01021004
+gui_screen_frame { orientation: HORIZONTAL }
+= 03b20100
+gui_screen_frame { orientation: HORIZONTAL_FLIP }
+= 05b201021001
+gui_screen_frame { orientation: VERTICAL }
+= 05b201021002
+gui_screen_frame { orientation: VERTICAL_FLIP }
+= 05b201021003
+system_reboot_request { mode: OS }
+= 03fa0100
+system_reboot_request { mode: DFU }
+= 05fa01020801
+system_reboot_request { mode: UPDATE }
+= 05fa01020802
+system_update_response { code: OK }
+= 03f20200
+system_update_response { code: ManifestPathInvalid }
+= 05f202020801
+system_update_response { code: ManifestFolderNotFound }
+= 05f202020802
+system_update_response { code: ManifestInvalid }
+= 05f202020803
+system_update_response { code: StageMissing }
+= 05f202020804
+system_update_response { code: StageIntegrityError }
+= 05f202020805
+system_update_response { code: ManifestPointerError }
+= 05f202020806
+system_update_response { code: TargetMismatch }
+= 05f202020807
+system_update_response { code: OutdatedManifestVersion }
+= 05f202020808
+system_update_response { code: IntFull }
+= 05f202020809
+system_update_response { code: UnspecifiedError }
+= 05f20202080a
+gpio_read_pin { pin: PC0 }
+= 03ba0300
+gpio_read_pin { pin: PC1 }
+= 05ba03020801
+gpio_read_pin { pin: PC3 }
+= 05ba03020802
+gpio_read_pin { pin: PB2 }
+= 05ba03020803
+gpio_read_pin { pin: PB3 }
+= 05ba03020804
+gpio_read_pin { pin: PA4 }
+= 05ba03020805
+gpio_read_pin { pin: PA6 }
+= 05ba03020806
+gpio_read_pin { pin: PA7 }
+= 05ba03020807
+gpio_get_pin_mode_response { mode: OUTPUT }
+= 03b20300
+gpio_get_pin_mode_response { mode: INPUT }
+= 05b203020801
+gpio_set_input_pull { pull_mode: NO }
+= 03a20300
+gpio_set_input_pull { pull_mode: UP }
+= 05a203021001
+gpio_set_input_pull { pull_mode: DOWN }
+= 05a203021002
+gpio_set_otg_mode { mode: OFF }
+= 03d20400
+gpio_set_otg_mode { mode: ON }
+= 05d204020801
+app_state_response { state: APP_CLOSED }
+= 03d20300
+app_state_response { state: APP_STARTED }
+= 05d203020801

@@ -91,7 +91,8 @@ pub fn is_frequency(frequency: u32) -> bool {
 /// person.
 #[derive(Clone, Debug)]
 pub struct Settings<const FREQUENCIES: usize = 32, const PRESETS: usize = 8> {
-    has_standard: bool,
+    /// What the file said first, here and in the next one, as upstream has it.
+    has_standard: Option<bool>,
     default: Option<u32>,
     frequencies: List<u32, FREQUENCIES>,
     hopping: List<u32, FREQUENCIES>,
@@ -134,7 +135,7 @@ impl<const FREQUENCIES: usize, const PRESETS: usize> Default for Settings<FREQUE
 impl<const FREQUENCIES: usize, const PRESETS: usize> Settings<FREQUENCIES, PRESETS> {
     /// Without a file of the person.
     pub const fn new() -> Self {
-        Self { has_standard: true, default: None, frequencies: List::EMPTY, hopping: List::EMPTY, presets: List::EMPTY }
+        Self { has_standard: None, default: None, frequencies: List::EMPTY, hopping: List::EMPTY, presets: List::EMPTY }
     }
 
     /// In hertz, those of the person after the standard ones.
@@ -150,7 +151,7 @@ impl<const FREQUENCIES: usize, const PRESETS: usize> Settings<FREQUENCIES, PRESE
     }
 
     pub fn hopping(&self) -> impl Iterator<Item = u32> {
-        with_standard(&STANDARD_HOPPING, self.has_standard, &self.hopping)
+        with_standard(&STANDARD_HOPPING, self.has_standard.unwrap_or(true), &self.hopping)
     }
 
     /// The presets with their names. They are numbered in files, so those of the person stay between the others, where
@@ -165,7 +166,7 @@ impl<const FREQUENCIES: usize, const PRESETS: usize> Settings<FREQUENCIES, PRESE
     }
 
     fn listed(&self) -> impl Iterator<Item = u32> {
-        with_standard(&STANDARD, self.has_standard, &self.frequencies)
+        with_standard(&STANDARD, self.has_standard.unwrap_or(true), &self.frequencies)
     }
 }
 
@@ -204,11 +205,11 @@ impl SettingsReader {
         };
         let added = match key {
             "Add_standard_frequencies" => {
-                settings.has_standard = value.switches().one()?;
+                settings.has_standard.get_or_insert(value.switches().one()?);
                 Ok(())
             }
             "Default_frequency" => {
-                settings.default = Some(frequency()?);
+                settings.default.get_or_insert(frequency()?);
                 Ok(())
             }
             "Frequency" => settings.frequencies.add(frequency()?),
